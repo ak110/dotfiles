@@ -15,7 +15,7 @@ from session_evidence_lane_plans import SavedPlan
 _PHASES = (
     ("観測", r"観測|実機|実描画|tmux|隔離"),
     ("レビュー", r"レビュー|指摘|review|読者|読み手|再発"),
-    ("統合", r"統合|merge|rebase|追随"),
+    ("取り込み", r"統合|merge|rebase|追随"),
     ("公開CI", r"公開|CI|push|リリース"),
     ("検証", r"検証|pytest|pyfltr|テスト"),
     ("計画", r"計画|選定|起草"),

@@ -437,7 +437,7 @@ class DraftBasis:
             self._reject(reason, DRAFT_BASIS_NEXT)
         if not overlaps and not missing:
             if separate:
-                basis = "宛先へ未統合の基点を含む" if base != self.oid else "宛先refの先端かその祖先に基点を持つ"
+                basis = "宛先へ未取り込みの基点を含む" if base != self.oid else "宛先refの先端かその祖先に基点を持つ"
                 relation = f"{basis}ブランチ{branch}を受け付けた。共通祖先から宛先ref（{ref}）までの"
             else:
                 relation = f"起草の基点は取得済みの宛先ref（{ref}）の先端の祖先で、その間の"

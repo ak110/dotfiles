@@ -87,7 +87,7 @@ def _finalize(repo: pathlib.Path, record: dict, wi: str) -> str:
 
 
 @pytest.mark.parametrize("with_delete_procedure", [False, True], ids=["plain", "external-delete"])
-@pytest.mark.cpu_limit(3.0, reason="実Gitで部分統合済みレーンの中断・番号の再利用・残りの処置後の回収を確かめる。")
+@pytest.mark.cpu_limit(3.0, reason="実Gitで部分取り込み済みレーンの中断・番号の再利用・残りの処置後の回収を確かめる。")
 def test_recovered_lane_is_deleted_without_touching_lane_reusing_its_slot(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], with_delete_procedure: bool
 ) -> None:

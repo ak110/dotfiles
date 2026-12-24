@@ -137,7 +137,7 @@ def test_stash_header_does_not_hide_worktree_changes(tmp_path: pathlib.Path) -> 
     assert lane_integration_input.has_worktree_changes(repo)
 
 
-@pytest.mark.cpu_limit(5.0, reason="実Gitの統合・途中停止・同じ入力での再試行・回収の状態列を通す。")
+@pytest.mark.cpu_limit(5.0, reason="実Gitの取り込み・途中停止・同じ入力での再試行・回収の状態列を通す。")
 def test_integrate_resumes_finalization_and_can_be_deleted(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

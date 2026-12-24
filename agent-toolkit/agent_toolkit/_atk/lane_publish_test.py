@@ -109,7 +109,7 @@ def _site(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Site:
     return site
 
 
-@pytest.mark.cpu_limit(6.0, reason="実Gitで統合した候補を、CIの失敗・再開・完了まで同じコマンドで公開する。")
+@pytest.mark.cpu_limit(6.0, reason="実Gitで取り込んだ候補を、CIの失敗・再開・完了まで同じコマンドで公開する。")
 def test_publication_returns_once_and_resumes_without_repeating(site: _Site) -> None:
     site.ci = [("completed", "failure"), ("in_progress", None)]
     code, result, err = site.publish(branch="refs/heads/main")
@@ -131,7 +131,7 @@ def test_publication_returns_once_and_resumes_without_repeating(site: _Site) -> 
     assert len(site.pushes) == 1
 
 
-@pytest.mark.cpu_limit(6.0, reason="実Gitで統合した候補を、送信前に止まる条件ごとに公開し、解消後に続ける。")
+@pytest.mark.cpu_limit(6.0, reason="実Gitで取り込んだ候補を、送信前に止まる条件ごとに公開し、解消後に続ける。")
 @pytest.mark.parametrize("stage", ["check", "baseline", "push"])
 def test_publication_stops_before_sending(site: _Site, stage: str) -> None:
     repo = site.flow.repo
@@ -156,7 +156,7 @@ def test_publication_stops_before_sending(site: _Site, stage: str) -> None:
     assert code == 0 and site.published() == site.candidate, err
 
 
-@pytest.mark.cpu_limit(6.0, reason="実Gitで統合した候補を、統合先の前進の後に公開する（送信前に一時的に失敗した時を含む）。")
+@pytest.mark.cpu_limit(6.0, reason="実Gitで取り込んだ候補を、統合先の前進の後に公開する（送信前に一時的に失敗した時を含む）。")
 @pytest.mark.parametrize("stage", ["check", "baseline", "push"])
 def test_checked_candidate_is_sent_after_integration_advances(site: _Site, monkeypatch: pytest.MonkeyPatch, stage: str) -> None:
     run = git_command.run
@@ -173,14 +173,14 @@ def test_checked_candidate_is_sent_after_integration_advances(site: _Site, monke
             site.ci_down = stage == "baseline"
             code, result, err = site.publish()
         assert (code, result["stopped_at"], result["pushed"]) == (1, stage, False), err
-    git_repository.run_git(site.flow.repo, "commit", "--allow-empty", "-m", "別のレーンの統合")
+    git_repository.run_git(site.flow.repo, "commit", "--allow-empty", "-m", "別のレーンの取り込み")
 
     site.ci_down = False
     code, result, err = site.publish()
     assert code == 0 and site.published() == site.candidate, err
 
 
-@pytest.mark.cpu_limit(5.0, reason="実Gitで統合した候補を照合する間に、公開先branchを進めるか、候補を含まない位置へ動かす。")
+@pytest.mark.cpu_limit(5.0, reason="実Gitで取り込んだ候補を照合する間に、公開先branchを進めるか、候補を含まない位置へ動かす。")
 @pytest.mark.parametrize("contained", [True, False], ids=["先端が進む", "候補を含まなくなる"])
 def test_branch_moved_during_check(site: _Site, monkeypatch: pytest.MonkeyPatch, contained: bool) -> None:
     repo = site.flow.repo
@@ -188,7 +188,7 @@ def test_branch_moved_during_check(site: _Site, monkeypatch: pytest.MonkeyPatch,
 
     def move(*args: Any, **kwargs: Any) -> Any:
         parent = site.candidate if contained else site.base
-        moved = git_repository.git_output(repo, "commit-tree", f"{parent}^{{tree}}", "-p", parent, "-m", "照合中の統合")
+        moved = git_repository.git_output(repo, "commit-tree", f"{parent}^{{tree}}", "-p", parent, "-m", "照合中の取り込み")
         git_repository.run_git(repo, "update-ref", "refs/heads/main", moved)
         return read(*args, **kwargs)
 
@@ -200,7 +200,7 @@ def test_branch_moved_during_check(site: _Site, monkeypatch: pytest.MonkeyPatch,
         assert (code, result["stopped_at"], site.pushes) == (1, "check", []) and "照合中に" in err, err
 
 
-@pytest.mark.cpu_limit(5.0, reason="実Gitで統合した候補を公開し、明示起動した実行を同じコマンドで待つ。")
+@pytest.mark.cpu_limit(5.0, reason="実Gitで取り込んだ候補を公開し、明示起動した実行を同じコマンドで待つ。")
 @pytest.mark.parametrize("first", [wait_ci.EXIT_CI_EXCLUDED, wait_ci.EXIT_SUCCESS])
 def test_explicit_pipeline_is_waited_by_the_same_command(site: _Site, monkeypatch: pytest.MonkeyPatch, first: int) -> None:
     waits: list[list[str]] = []
@@ -221,7 +221,7 @@ def test_explicit_pipeline_is_waited_by_the_same_command(site: _Site, monkeypatc
     assert len(site.pushes) == 1
 
 
-@pytest.mark.cpu_limit(5.0, reason="実Gitで統合した候補を、監視するCIがない公開先へ公開し、CIの後の工程と再開を確かめる。")
+@pytest.mark.cpu_limit(5.0, reason="実Gitで取り込んだ候補を、監視するCIがない公開先へ公開し、CIの後の工程と再開を確かめる。")
 @pytest.mark.parametrize("passed", [wait_ci.EXIT_NO_CI_CONFIG, wait_ci.EXIT_CI_EXCLUDED])
 def test_publication_without_monitored_ci_completes(site: _Site, monkeypatch: pytest.MonkeyPatch, passed: int) -> None:
     site.ci_defined = False
@@ -245,7 +245,7 @@ def test_publication_without_monitored_ci_completes(site: _Site, monkeypatch: py
     assert (code, result["ci_exit"]) == (0, passed) and waits.count("--baseline") == 1, err
 
 
-@pytest.mark.cpu_limit(5.0, reason="実Gitで統合した候補を、使用中のレーンを残して公開する。")
+@pytest.mark.cpu_limit(5.0, reason="実Gitで取り込んだ候補を、使用中のレーンを残して公開する。")
 @pytest.mark.parametrize("released", [True, False])
 def test_publication_judges_busy_lane_again_after_ci(site: _Site, monkeypatch: pytest.MonkeyPatch, released: bool) -> None:
     monkeypatch.setattr(
@@ -270,7 +270,7 @@ def test_publish_full_destination_and_resume_with_short_name(site: _Site) -> Non
     assert code == 0 and len(site.pushes) == 1, err
 
 
-@pytest.mark.cpu_limit(4.0, reason="実Gitで統合した候補を、CIを待たずに公開し、別の候補の記録の流用を拒む。")
+@pytest.mark.cpu_limit(4.0, reason="実Gitで取り込んだ候補を、CIを待たずに公開し、別の候補の記録の流用を拒む。")
 def test_publication_without_ci_and_foreign_record(site: _Site) -> None:
     code, result, err = site.publish("--skip-ci")
     assert code == 0 and result["ci_exit"] is None and not site.queries, err
@@ -338,7 +338,7 @@ def test_publication_removes_settled_contained_branches_and_explains_the_rest(
     git_repository.run_git(site.flow.repo, "add", "unpublished")
     tree = git_repository.git_output(site.flow.repo, "write-tree")
     git_repository.run_git(site.flow.repo, "rm", "--quiet", "-f", "unpublished")
-    unmerged = git_repository.git_output(site.flow.repo, "commit-tree", tree, "-p", site.base, "-m", "未統合")
+    unmerged = git_repository.git_output(site.flow.repo, "commit-tree", tree, "-p", site.base, "-m", "未取り込み")
     merged = git_repository.git_output(
         *(site.flow.repo, "commit-tree", f"{site.candidate}^{{tree}}", "-p", site.base, "-p", rebased, "-m", "merge")
     )
@@ -349,8 +349,8 @@ def test_publication_removes_settled_contained_branches_and_explains_the_rest(
         "rebased": (rebased, ["adopted"], rebased, None),
         "pending": (site.base, ["adopted", "processing"], site.base, "（processing）"),
         "changed": (site.candidate, ["adopted"], site.base, "WIの記録と違い"),
-        "unmerged": (unmerged, ["rejected"], unmerged, "未統合"),
-        "merged": (merged, ["adopted"], merged, "未統合"),
+        "unmerged": (unmerged, ["rejected"], unmerged, "未取り込み"),
+        "merged": (merged, ["adopted"], merged, "未取り込み"),
     }
     number = 0
     for branch, (head, states, body, _) in cases.items():
@@ -398,7 +398,7 @@ def test_publication_removes_ci_branches_only_after_their_ci_ended(site: _Site) 
     code, _, err = site.publish()
 
     assert code == 0 and _remaining(site) == {running, absent, unknown, ahead}, err
-    for branch, reason in {running: "使用中", absent: "判定不能", unknown: "判定不能", ahead: "未統合"}.items():
+    for branch, reason in {running: "使用中", absent: "判定不能", unknown: "判定不能", ahead: "未取り込み"}.items():
         assert f"- {branch}: {reason}" in err
 
 

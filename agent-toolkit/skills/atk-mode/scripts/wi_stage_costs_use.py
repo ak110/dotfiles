@@ -366,7 +366,7 @@ class _Context:
 
 
 class _Conversation:
-    """会話の記録を順に読み、会話へ加わった本文を区分ごとに集める。 pyfltr: allow-comment(判断の理由)"""
+    """セッション記録を順に読み、会話へ加わった本文を区分ごとに集める。 pyfltr: allow-comment(判断の理由)"""
 
     def __init__(self, runtime: str) -> None:
         self._runtime = runtime

@@ -35,7 +35,7 @@ from agent_toolkit._testing.process_flow_support import _flow as _flow
 pytestmark = [
     pytest.mark.timeout(120),
     pytest.mark.usefixtures("own_process_tree"),
-    pytest.mark.cpu_limit(4.0, reason="WIの投入・レーンの作成・工程・統合・採用を実Gitと公開CLIで通す。"),
+    pytest.mark.cpu_limit(4.0, reason="WIの投入・レーンの作成・工程・取り込み・採用を実Gitと公開CLIで通す。"),
 ]
 
 _FAKE = """\
@@ -139,7 +139,7 @@ def _lane(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Lane:
     monkeypatch.setenv(host_homes.CLAUDE_CONFIG_DIR_ENV, str(root / "claude"))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     (flow.repo / "pyproject.toml").write_text(_VERIFICATION, encoding="utf-8")
-    git_repository.commit_all(flow.repo, "統合の検証を足す")
+    git_repository.commit_all(flow.repo, "統合時の検証を足す")
     wi = _add_awi(flow, "first")
     return _Lane(flow, root, wi, _create_lane(flow, "lane-01", wi))
 
@@ -225,7 +225,7 @@ def test_completes_all_steps_and_reports_once(lane: _Lane) -> None:
     assert read["env"]["BASH_MAX_OUTPUT_LENGTH"] == "30000" and work["env"]["BASH_MAX_OUTPUT_LENGTH"] == "10000"
 
     code, out = lane.run()
-    assert code != 0 and _last(out).startswith("続行できない区分: 未起動（統合済み")
+    assert code != 0 and _last(out).startswith("続行できない区分: 未起動（取り込み済み")
     assert len(lane.calls()) == 5
 
 
@@ -255,7 +255,7 @@ def _require_verification(lane: _Lane, *, retry_code: int | None = None) -> path
     if retry_code is not None:
         policy += f"verification-retry-exit-code = {retry_code}\n"
     (lane.flow.repo / "pyproject.toml").write_text(policy, encoding="utf-8")
-    git_repository.commit_all(lane.flow.repo, "統合の前の検証を足す")
+    git_repository.commit_all(lane.flow.repo, "取り込みの前の検証を足す")
     git_repository.run_git(lane.worktree, "merge", "--quiet", "--ff-only", "main")
     return log
 
@@ -346,7 +346,7 @@ def test_integration_verification_waits_for_its_turn_and_takes_in_the_advanced_t
         f"integration-verification = {json.dumps([sys.executable, str(script)])}\nverification-retry-exit-code = 75\n"
     )
     (lane.flow.repo / "pyproject.toml").write_text(policy, encoding="utf-8")
-    git_repository.commit_all(lane.flow.repo, "統合の時だけの検証を足す")
+    git_repository.commit_all(lane.flow.repo, "取り込みの時だけの検証を足す")
     git_repository.run_git(lane.worktree, "merge", "--quiet", "--ff-only", "main")
     lane.respond(_RESEARCH, lane.work(), _PASS)
     code, out = lane.run()
@@ -447,9 +447,9 @@ def _refuse_queue(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
         (_refuse_merge, "lane-runの対象外"),
         (_refuse_followup, "execで担当を起動する"),
         (_refuse_quota, "週次枠 次の操作: 待つ"),
-        (_refuse_integrated, "統合済み"),
+        (_refuse_integrated, "取り込み済み"),
         (_refuse_elsewhere, "公開担当は別の場所"),
-        (_refuse_queue, "列（マージキュー）が統合先へ入れる"),
+        (_refuse_queue, "マージキューが統合先へ取り込む"),
     ],
 )
 def test_refuses_to_start(lane: _Lane, monkeypatch: pytest.MonkeyPatch, prepare: Any, reason: str) -> None:
@@ -478,7 +478,7 @@ def _finish_by_exec(lane: _Lane) -> None:
 def _conflict(lane: _Lane) -> None:
     path = lane.flow.repo / "src" / "first.py"
     path.write_text("先行\n", encoding="utf-8")
-    git_repository.commit_all(lane.flow.repo, "他レーンの先行統合")
+    git_repository.commit_all(lane.flow.repo, "他レーンの先行取り込み")
 
 
 _OVER_BUDGET = {"result": {"subtype": "error_max_budget_usd", "is_error": True}}
@@ -551,7 +551,7 @@ def test_target_advanced_during_verification_is_merged_in_the_same_run(lane: _La
     lister = [sys.executable, "-c", f"import pathlib; pathlib.Path({str(listed)!r}).touch(); print('[]')"]
     policy += f"[tool.agent-toolkit.lane-integration-checks]\nlist = {json.dumps(lister)}\n"
     (repo / "pyproject.toml").write_text(policy, encoding="utf-8")
-    git_repository.commit_all(repo, "検証中に他レーンの統合が入る")
+    git_repository.commit_all(repo, "検証中に他レーンの取り込みが入る")
     pending.touch()
     lane.respond(_RESEARCH, lane.work(), _PASS)
     code, out = lane.run()

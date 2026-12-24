@@ -213,7 +213,7 @@ def test_changed_entry_is_not_landed(queue: _Queue, change: str) -> None:
     place = "waiting" if change == "hold" else "unfit"
     assert [item["branch"] for item in listed[place]] == [branch]
     code, _, err = queue.land(branch)
-    assert code == 2 and "列にない枝は入れない" in err
+    assert code == 2 and "マージキューにない枝は取り込まない" in err
     assert queue.tip() == queue.base
 
 
@@ -298,6 +298,17 @@ def test_returned_branch_keeps_the_user_comment_readable(queue: _Queue) -> None:
     text = entries.entry_path(queue.flow.notes, wi).read_text(encoding="utf-8")
     assert user_comment.extract_user_comment(text) == comment
     assert text.index("## 列から戻した変更") < text.index("## ユーザーコメント")
+
+
+def test_overlapped_wi_takes_only_its_branch_off_the_queue(queue: _Queue) -> None:
+    overlapped, other = queue.add("overlapped", {"a": "1"}), queue.add("other", {"b": "1"})
+    copy = queue.flow.notes / "attachments" / overlapped[0].removesuffix(".md") / "conflict-0123456789ab.md"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_text("別の場所の版", encoding="utf-8")
+    listed = queue.listed()
+    assert [item["branch"] for item in listed["entries"]] == [other[1]]
+    (unfit,) = listed["unfit"]
+    assert unfit["branch"] == overlapped[1] and copy.name in unfit["reason"] and "atk wi detach" in unfit["reason"]
 
 
 def _dependent_pair(queue: _Queue) -> tuple[str, str, str, str]:

@@ -262,7 +262,7 @@ def test_lane_splits_phases_and_maps_turns_to_starting_prompts(
     assert stages == {
         "計画": 101,
         "実行レビュー対応": 51,
-        "統合": 31,
+        "取り込み": 31,
         "実行レビュー": 11 + 21 + 5 + 8,
         "公開とCIの修正": 6,
         "UI/UXレビュー": 4 + 6,
@@ -281,7 +281,7 @@ def test_lane_splits_phases_and_maps_turns_to_starting_prompts(
         "turns_without_prompt": 1,
     }
     assert lane["roles"]["reader-fit-review"]["total_tokens"] == 8
-    assert lane["stages"]["統合"]["rereads"] == {"count": 1, "utf8_bytes": len("本文".encode())}
+    assert lane["stages"]["取り込み"]["rereads"] == {"count": 1, "utf8_bytes": len("本文".encode())}
     assert lane["review_reruns"]["starts"] == 4
     assert lane["review_reruns"]["unmatched"]["count"] == 2
 
@@ -444,12 +444,12 @@ def _at(hour: int) -> datetime.datetime:
         (1, True, True, "計画"),
         (3, True, True, "実装・セルフレビュー"),
         (5, True, True, "実行レビュー対応"),
-        (8, True, True, "統合"),
+        (8, True, True, "取り込み"),
         (3, True, False, "実装・セルフレビュー"),
-        (8, True, False, "統合"),
+        (8, True, False, "取り込み"),
         (3, False, True, "計画・実装・セルフレビュー"),
         (5, False, True, "実行レビュー対応"),
-        (7, False, True, "統合"),
+        (7, False, True, "取り込み"),
         (3, False, False, "レーン担当（区切り不明）"),
     ],
 )
@@ -485,7 +485,7 @@ def test_is_read_finds_read_commands_in_compound_commands(command: str, expected
         ("round 2 として再判定してください（対象HEADは同じ 2daeac0d8）。", 2),
         ("round 3 の依頼（lane-10）です。範囲は指摘1の修正だけです。", 3),
         ("別単位の実行レビューの依頼です（lane-10）。CI修正の commit ab7a2ac37 です。", 0),
-        ("round 5（同じ契約の追加分）: 統合済みの 25bdfe854 を確かめてください。", 5),
+        ("round 5（同じ契約の追加分）: 取り込み済みの 25bdfe854 を確かめてください。", 5),
     ],
 )
 def test_requested_round_reads_rereview_requests_without_round_line(prompt: str, expected: int | None) -> None:

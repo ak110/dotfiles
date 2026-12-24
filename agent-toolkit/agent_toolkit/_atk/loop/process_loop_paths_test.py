@@ -164,7 +164,7 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
 def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundary(
     agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    code, out = _atk(["wi", "process-loop", "tell", "lane-01を先に統合する"], capsys)
+    code, out = _atk(["wi", "process-loop", "tell", "lane-01を先に取り込む"], capsys)
     assert code == 0 and "このホストのスーパーバイザーは止まっている" in out and "private-notesへpushした" in out
     seen: dict[str, tuple[int, str]] = {}
 
@@ -190,7 +190,7 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     assert arguments["prompt"] == sv.BOOT_PROMPT and "`agent-toolkit:process-loop`" in arguments["prompt"]
     assert [session for session, _ in agents.sent] == ["orch-1"]
     text = agents.sent[0][1]
-    assert "ユーザーの指示（/intervene経由）: lane-01を先に統合する" in text
+    assert "ユーザーの指示（/intervene経由）: lane-01を先に取り込む" in text
     assert "担当 worker-1 のturnが終わった。状態 completed" in text
     assert (
         seen["status"][0] == 0
@@ -213,7 +213,7 @@ def test_drain_stops_the_run_after_the_work_and_the_next_run_starts_normally(
     seen: list[tuple[int, str]] = []
     agents.turns.append(lambda _session: seen.append(_atk(["wi", "process-loop", "stop", "--drain"], capsys)))
     agents.turns.append(lambda _session: seen.append(_atk(["wi", "process-loop", "status", "--local"], capsys)))
-    _atk(["wi", "process-loop", "tell", "lane-01を先に統合する"], capsys)
+    _atk(["wi", "process-loop", "tell", "lane-01を先に取り込む"], capsys)
 
     code, out = _atk(["wi", "process-loop", "run"], capsys)
 

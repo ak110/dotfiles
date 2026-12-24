@@ -324,7 +324,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         "completed": resumed.get("completed", []) if resumed is not None else [],
     }
     record["handoff_pending"] = state
-    # 統合先へ入れる前に止まった取り込みは、枝で渡せば続きが要らない。 pyfltr: allow-comment(判断の理由)
+    # 統合先へ取り込む前に止まった取り込みは、枝で渡せば続きが要らない。 pyfltr: allow-comment(判断の理由)
     if (record.get("integration") or {}).get("phase", "finalized") != "finalized":
         del record["integration"]
     lane_records.save(path, record)

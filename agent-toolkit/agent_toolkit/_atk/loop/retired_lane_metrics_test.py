@@ -123,7 +123,7 @@ def _snapshot(capsys: pytest.CaptureFixture[str], *, as_json: bool) -> str:
         "publish-error",
     ],
 )
-@pytest.mark.cpu_limit(4.0, reason="実Gitの作成・統合・回収と、回収後に集計を読むCLIを通す。")
+@pytest.mark.cpu_limit(4.0, reason="実Gitの作成・取り込み・回収と、回収後に集計を読むCLIを通す。")
 def test_retired_lane_metrics_through_cleanup_and_cli(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], route: str
 ) -> None:
@@ -266,7 +266,7 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
     }:
         assert not list(summary_dir.glob("[0-9a-f]*.json"))
         assert not list(summary_dir.glob("receipt-*.json"))
-        assert "起動から統合まで 未記録" in _snapshot(capsys, as_json=False)
+        assert "起動から取り込みまで 未記録" in _snapshot(capsys, as_json=False)
         return
     if route == "publish-error":
         assert cleanup["metrics_issues"] == [{"lane": lane_id, "reason": "登録を外した直後の合成中断"}]
@@ -283,8 +283,8 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
     assert timeline["verification_runs"] == 2 and timeline["verification_failures"] == [now - 799]
     assert timeline["review_count"] == 2
     text = _snapshot(capsys, as_json=False)
-    assert "起動から統合まで 18分20秒" in text
-    for expected in ("取り込みの検証 2回・失敗 1回", "実行レビュー 2回", "段階: 起動 "):
+    assert "起動から取り込みまで 18分20秒" in text
+    for expected in ("統合時の検証 2回・失敗 1回", "実行レビュー 2回", "段階: 起動 "):
         assert expected in text
     assert "起動 未記録" not in text
     if route == "publish-error":
@@ -326,7 +326,7 @@ def test_summary_follows_the_exact_report_and_is_pruned_at_24_hours(
     registration.replace(receipt)
     retired_lane_metrics.complete(registration, evidence)
     stored = retired_lane_metrics.read([owned], now)
-    assert stored == (summary, report.parent), "同じ統合報告での再試行は初回の証拠を保持する"
+    assert stored == (summary, report.parent), "同じ取り込み報告での再試行は初回の証拠を保持する"
     assert retired_lane_metrics.read([owned, other], now) is None, "別repoの新しい同名レーンへ転用しない"
     assert retired_lane_metrics.read([owned, (integrated, "integrated", unrelated)], now) is None, "曖昧な報告は保留する"
 

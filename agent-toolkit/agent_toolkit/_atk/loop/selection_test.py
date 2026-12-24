@@ -77,7 +77,7 @@ def test_successor_sees_judgments_and_only_body_changes(tmp_path: pathlib.Path, 
     assert run("candidates").count("〔新〕") == 1 + 1 + 4
 
     _change(notes, before_record, "本文", "読んだ後の追記")
-    _judge(run, tmp_path, dict.fromkeys((same, metadata_only, before_record, after_record), "lane-02の統合の後"))
+    _judge(run, tmp_path, dict.fromkeys((same, metadata_only, before_record, after_record), "lane-02の取り込みの後"))
     _change(notes, after_record, "本文", "記録の後の追記")
     _change(notes, metadata_only, "type: awi\n", "type: awi\nsource: intervene\n")
     _write_awi_file(notes, fresh, body="# 新着\n\n本文")
@@ -85,7 +85,7 @@ def test_successor_sees_judgments_and_only_body_changes(tmp_path: pathlib.Path, 
     table = run("candidates", session="second")
     marks = {name: _line(table, name).split("〔")[1][0] for name in (same, metadata_only, before_record, after_record, fresh)}
     assert marks == {same: "済", metadata_only: "済", before_record: "変", after_record: "変", fresh: "新"}
-    assert f"表題{same}" in _line(table, same) and _line(table, same).endswith("lane-02の統合の後")
+    assert f"表題{same}" in _line(table, same) and _line(table, same).endswith("lane-02の取り込みの後")
 
     _judge(run, tmp_path, {same: ""}, session="second")
     assert "〔新〕" in _line(run("candidates", session="second"), same)
@@ -165,13 +165,13 @@ def test_newer_settled_rows_are_grouped_by_judgment(tmp_path: pathlib.Path, note
         _write_awi_file(notes, name)
     _change(notes, names[-1], "type: awi\n", f"type: awi\ndepends_on: [{names[-2]}]\n")
     run("candidates")
-    _judge(run, tmp_path, {**dict.fromkeys(names, "順番待ち"), names[-2]: "lane-02の統合の後"})
+    _judge(run, tmp_path, {**dict.fromkeys(names, "順番待ち"), names[-2]: "lane-02の取り込みの後"})
 
     table = run("candidates", session="second")
     assert _listed(table) == names[: selection.OLDEST_LIMIT]
     assert "残りの〔済〕4件" in table
     assert f"- 順番待ち: {names[-4]}、{names[-3]}\n" in table
-    assert f"- lane-02の統合の後: {names[-2]}\n" in table
+    assert f"- lane-02の取り込みの後: {names[-2]}\n" in table
     assert f"- 一括着手可（{names[-2]}） 順番待ち: {names[-1]}\n" in f"{table}\n"
     assert _listed(run("candidates", "--all", session="second")) == names
 
@@ -213,7 +213,7 @@ def test_judgment_is_reviewed_when_the_prerequisite_starts_or_ends(
     table = run("candidates", "--all")
     assert f"先行の処理待ち: 1件（先行: {second}）" in table and waiting not in _listed(table)
 
-    _judge(run, tmp_path, {waiting: "lane-02の統合の後"})
+    _judge(run, tmp_path, {waiting: "lane-02の取り込みの後"})
     _change(notes, second, "state: processing\n", "state: adopted\n")
     assert "〔変〕" in _line(run("candidates", "--all"), waiting)
 

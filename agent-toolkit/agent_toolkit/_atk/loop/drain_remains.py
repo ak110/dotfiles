@@ -95,7 +95,7 @@ def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, re
             if lane_run.is_running(path, record):
                 working.append(f"動いているlane-run: {name}")
             if (record.get("integration") or {}).get("phase") in _INTEGRATING:
-                judgments.append(f"統合の途中のレーン: {name}")
+                judgments.append(f"取り込みの途中のレーン: {name}")
 
     def releases() -> None:
         working.extend(f"進行中の定時便: {slot}" for slot in scheduled_release.active(directory))

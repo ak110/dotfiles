@@ -1,15 +1,14 @@
 import datetime
 import os
-import re
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from agent_toolkit._atk import git_sync
-from agent_toolkit._atk.wi import archive, archive_writer, background_sync, mutations, sync, uwi, uwi_thread
+from agent_toolkit._atk.wi import archive, archive_writer, background_sync, conflict_copy, mutations, sync, uwi, uwi_thread
 from agent_toolkit._atk.wi.mutations import targets
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_archive import records
 from agent_toolkit._testing.git_repository import (
     commit_all,
@@ -109,6 +108,37 @@ def test_changes_made_before_receiving_the_archive(clones: tuple[Path, Path], sy
     assert _live(first) == {name: expected[name] for name in changed}
     assert "追伸の返事" in _live(first)[_UWI] and "state: inbox" in _live(first)[_name(1)]
     assert archive.bodies(first, records(first))[_name(3)] == _awi(3)
+
+
+@pytest.mark.parametrize(
+    ("beside", "attached_first"),
+    [("archive", False), ("reopen", True), ("reopen", False), ("reply", True), ("reply", False)],
+)
+def test_attachment_added_beside_a_move_leaves_one_place(clones: tuple[Path, Path], beside: str, attached_first: bool) -> None:
+    first, second = clones
+    name = _UWI if beside == "reply" else _name(1)
+    if beside != "archive":
+        assert archive_writer.run(first, _NOW)
+        _worker(first)
+        _worker(second)
+    folder = second / "attachments" / name.removesuffix(".md")
+    folder.mkdir(parents=True)
+    (folder / "note.txt").write_text("後からの添付", encoding="utf-8")
+    commit_all(second, "添付")
+    if attached_first:
+        _worker(second)
+    if beside == "archive":
+        assert archive_writer.run(first, _NOW)
+    elif beside == "reopen":
+        _reopen(first, name)
+    else:
+        _reply(first, "返事")
+    _worker(first)
+    _worker(second)
+
+    _assert_shared(first, second)
+    assert name in (_live(first) if beside != "archive" else records(first))
+    assert (first / folder.relative_to(second) / "note.txt").read_text(encoding="utf-8") == "後からの添付"
 
 
 def test_reopen_is_not_written_into_a_similar_new_item(clones: tuple[Path, Path]) -> None:
@@ -225,22 +255,26 @@ def test_reopen_wins_over_removal_of_the_archived_item(clones: tuple[Path, Path]
     assert _live(first).keys() == {_name(1), _name(2), _name(3)}
 
 
-def test_two_replies_to_one_archived_item_stop_with_the_name(clones: tuple[Path, Path]) -> None:
+def _copies(notes: Path, name: str) -> list[str]:
+    return [
+        (notes / "attachments" / name[:-3] / copy).read_text(encoding="utf-8") for copy in conflict_copy.pending(notes, name)
+    ]
+
+
+def test_two_replies_to_one_archived_item_keep_both_versions(clones: tuple[Path, Path]) -> None:
     first, second = clones
     assert archive_writer.run(first, _NOW)
     _worker(second)
     _reply(first, "上流の返事")
     _worker(first)
     _reply(second, "手元の返事")
-    saved = git_output(second, "rev-parse", "HEAD")
 
-    assert not background_sync.run(second)
+    _worker(second)
 
-    status = background_sync.read_status(second)
-    assert status["state"] == "recovery-required" and f"2026/01/{_UWI}" in status["reason"]
-    assert "手元の返事" in git_output(second, "show", f"{saved}:2026/01/{_UWI}")
-    assert "上流の返事" in git_output(second, "show", f"HEAD:2026/01/{_UWI}")
-    assert records(second).keys() == {_name(number) for number in range(1, 6)}
+    _assert_shared(first, second)
+    (copy,) = _copies(first, _UWI)
+    assert "上流の返事" in _live(first)[_UWI] and "手元の返事" in copy
+    assert records(first).keys() == {_name(number) for number in range(1, 6)}
 
 
 def _add_similar_item(notes: Path) -> tuple[Path, str]:
@@ -253,14 +287,6 @@ def _add_similar_item(notes: Path) -> tuple[Path, str]:
     return path, content
 
 
-def _keep_both(path: Path) -> None:
-    header, separator, body = path.read_text(encoding="utf-8").partition("\n---\n")
-    assert "<<<<<<< HEAD\n" in body and "\n>>>>>>> " in body
-    header = re.sub(r"<<<<<<< HEAD\n.*?=======\n(.*?)>>>>>>> [^\n]*(?:\n|$)", r"\1", header, flags=re.DOTALL)
-    body = re.sub(r"^(?:<<<<<<< |=======$|>>>>>>> ).*\n", "", body, flags=re.MULTILINE)
-    path.write_text(header.rstrip() + separator + body, encoding="utf-8")
-
-
 def _conflicting_replies(first: Path, second: Path) -> None:
     _reply(second, "手元の返事")
     _reply(first, "上流の返事")
@@ -270,20 +296,16 @@ def _conflicting_replies(first: Path, second: Path) -> None:
     assert _UWI in records(first)
 
 
-def test_dirty_divergence_guidance_keeps_similar_item(clones: tuple[Path, Path], capsys: pytest.CaptureFixture[str]) -> None:
+def test_unsaved_file_and_similar_item_are_kept(clones: tuple[Path, Path]) -> None:
     first, second = clones
     assert archive_writer.run(first, _NOW)
     new, content = _add_similar_item(first)
     _reopen(second, _name(1))
-    (second / "memo.txt").write_text("無関係", encoding="utf-8")
-    with git_sync.repo_lock(second), pytest.raises(subprocess.CalledProcessError):
+    (second / "plans").mkdir()
+    (second / "plans/memo.md").write_text("書きかけ", encoding="utf-8")
+    with git_sync.repo_lock(second):
         sync.pull(second)
-    guidance = capsys.readouterr().err
-    assert (
-        "memo.txt" in git_output(second, "status", "--porcelain")
-        and "`atk wi commit`" in guidance
-        and " rebase " not in guidance
-    )
+    assert git_output(second, "status", "--porcelain", "--untracked-files=all") == "?? plans/memo.md"
 
     targets.commit_entries(second)
 
@@ -292,38 +314,46 @@ def test_dirty_divergence_guidance_keeps_similar_item(clones: tuple[Path, Path],
     assert "state: inbox" in _live(first)[_name(1)]
 
 
-@pytest.mark.parametrize("staged", [False, True])
-def test_commit_continues_after_editing_the_conflict(clones: tuple[Path, Path], staged: bool) -> None:
+@pytest.mark.parametrize("name", ["__pycache__/a.pyc", "attachments/__pycache__/a.pyc", "memo.txt"])
+def test_untracked_files_outside_the_queue_neither_block_nor_are_sent(clones: tuple[Path, Path], name: str) -> None:
+    first, second = clones
+    _append(first, _name(1), "上流の追記")
+    run_git(first, "push")
+    _append(second, _name(2), "手元の追記")
+    stray = second / name
+    stray.parent.mkdir(parents=True, exist_ok=True)
+    stray.write_text("無関係", encoding="utf-8")
+
+    _worker(second)
+    result = targets.commit_entries(second)
+
+    assert not result.changed and stray.exists()
+    assert name not in git_output(second, "ls-tree", "-r", "--name-only", "origin/main").splitlines()
+    assert "手元の追記" in git_output(second, "show", f"origin/main:2026/01/{_name(2)}")
+
+
+def test_conflict_beside_an_archive_keeps_every_other_item(clones: tuple[Path, Path]) -> None:
     first, second = clones
     _conflicting_replies(first, second)
     new, content = _add_similar_item(first)
     _reopen(second, _name(1))
     _reopen(second, _name(2))
-    assert not background_sync.run(second)
-    assert not background_sync.run(second)
-    assert f"2026/01/{_UWI}" in background_sync.read_status(second)["reason"]
-    assert git_output(second, "diff", "--name-only", "--diff-filter=U") == f"2026/01/{_UWI}"
-    assert _UWI not in records(second)
 
-    with pytest.raises(git_sync.RebaseInProgressError, match=_UWI):
-        targets.commit_entries(second)
-    _keep_both(_path(second, _UWI))
-    if staged:
-        run_git(second, "add", "--", f"2026/01/{_UWI}")
-    result = targets.commit_entries(second)
+    _worker(second)
 
-    assert result.has_remote and result.pushed_commits
     _assert_shared(first, second)
     assert new.read_text(encoding="utf-8") == content
     live = _live(first)
     assert live.keys() == {_UWI, _name(1), _name(2)}
-    assert "上流の返事" in live[_UWI] and "手元の返事" in live[_UWI]
+    (copy,) = _copies(first, _UWI)
+    assert {"上流の返事", "手元の返事"} == {text for text in ("上流の返事", "手元の返事") if text in live[_UWI] or text in copy}
+    assert "state: adopted" not in live[_UWI]
     _reply(second, "さらに返事")
     assert "さらに返事" in _live(second)[_UWI]
 
 
 @pytest.mark.parametrize("attachment", [True, False], ids=["image", "quoted-marker"])
-def test_guidance_finishes_a_conflict_that_cannot_be_judged_by_markers(clones: tuple[Path, Path], attachment: bool) -> None:
+def test_other_version_is_attached_as_it_was(clones: tuple[Path, Path], attachment: bool) -> None:
     first, second = clones
     quoted = "\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> 0123abc (件名)\n"
     name = f"attachments/{_name(1)[:-3]}/image.png" if attachment else f"2026/01/{_name(1)}"
@@ -336,48 +366,60 @@ def test_guidance_finishes_a_conflict_that_cannot_be_judged_by_markers(clones: t
         (notes / name).write_bytes(content)
         commit_all(notes, "変更")
     run_git(first, "push")
-    assert not background_sync.run(second)
-    (second / name).write_bytes(local)
 
-    with pytest.raises(git_sync.RebaseInProgressError, match="image.png" if attachment else _name(1)) as caught:
-        targets.commit_entries(second)
-    assert " add -- '<ファイル>'" in caught.value.next_action
-    run_git(second, "add", "--", name)
-    targets.commit_entries(second)
+    _worker(second)
 
     _assert_shared(first, second)
-    assert (first / name).read_bytes() == local
+    (copy,) = conflict_copy.pending(first, _name(1))
+    assert (first / name).read_bytes() == upstream
+    assert (first / "attachments" / _name(1)[:-3] / copy).read_bytes() == local
 
 
-def test_commit_keeps_the_text_edited_before_the_ledger_was_merged(clones: tuple[Path, Path]) -> None:
+def test_adopting_after_an_unseen_append_leaves_the_item_open(clones: tuple[Path, Path]) -> None:
     first, second = clones
-    _conflicting_replies(first, second)
-    run_git(second, "fetch")
-    run_git(second, *git_sync.REBASE, "@{u}", check=False)
-    path = _path(second, _UWI)
-    edited = path.read_text(encoding="utf-8") + "\n上流の返事も読んだ\n"
-    path.write_text(edited, encoding="utf-8")
-
-    targets.commit_entries(second)
-
-    _assert_shared(first, second)
-    assert _live(first) == {_UWI: edited}
-
-
-def test_adopting_the_upstream_text_drops_the_local_commit(clones: tuple[Path, Path]) -> None:
-    first, second = clones
-    for notes, text in ((first, "上流"), (second, "手元")):
-        path = _path(notes, _name(1))
-        path.write_text(_awi(1).replace("本文1", text), encoding="utf-8")
-        commit_all(notes, text)
+    text = _awi(1).replace(_CLOSED, "state: inbox")
+    _path(first, _name(1)).write_text(text, encoding="utf-8")
+    commit_all(first, "開いたWI")
     run_git(first, "push")
-    assert not background_sync.run(second)
-    _path(second, _name(1)).write_text(_awi(1).replace("本文1", "上流"), encoding="utf-8")
+    _worker(second)
+    _path(first, _name(1)).write_text(text.replace("本文1", "直した要求"), encoding="utf-8")
+    commit_all(first, "要求を直す")
+    run_git(first, "push")
+    _path(second, _name(1)).write_text(text.replace("本文1", "本文1の記録"), encoding="utf-8")
+    commit_all(second, "記録")
+    adopted = _path(second, _name(1)).read_text(encoding="utf-8").replace("state: inbox", "state: adopted")
+    _path(second, _name(1)).write_text(adopted, encoding="utf-8")
+    commit_all(second, "採用")
+    _append(second, _name(2), "別のWIの追記")
 
-    targets.commit_entries(second)
+    _worker(second)
 
     _assert_shared(first, second)
-    assert "上流" in _live(second)[_name(1)]
+    live = _live(first)
+    assert live[_name(1)] == text.replace("本文1", "直した要求")
+    assert _copies(first, _name(1)) == [adopted] and "別のWIの追記" in live[_name(2)]
+
+
+def test_closing_waits_until_the_other_version_is_removed(clones: tuple[Path, Path]) -> None:
+    first, second = clones
+    _reopen(first, _name(1))
+    run_git(first, "push")
+    _worker(second)
+    for notes, action in ((first, "adopt"), (second, "hold")):
+        mutations.transition_entries(notes, action=action, filenames=[_name(1)], now=_NOW, note="理由", storage=_LOCAL)
+    _worker(first)
+    _worker(second)
+    _assert_shared(first, second)
+    assert "state: hold" in _live(first)[_name(1)]
+
+    with pytest.raises(ActionableError, match="conflict-") as caught:
+        mutations.transition_entries(second, action="adopt", filenames=[_name(1)], now=_NOW, storage=_LOCAL)
+    assert "atk wi detach" in caught.value.next_action
+    for copy in conflict_copy.pending(second, _name(1)):
+        (second / "attachments" / _name(1)[:-3] / copy).unlink()
+    commit_all(second, "写しを外す")
+    mutations.transition_entries(second, action="adopt", filenames=[_name(1)], now=_NOW, storage=_LOCAL)
+    assert "state: adopted" in _live(second)[_name(1)]
 
 
 def test_other_items_of_the_month_are_merged_beside_a_conflict(clones: tuple[Path, Path]) -> None:
@@ -389,7 +431,8 @@ def test_other_items_of_the_month_are_merged_beside_a_conflict(clones: tuple[Pat
             notes, action=action, filenames=[_name(n) for n in names], state="adopted", now=_NOW, note="理由", storage=_LOCAL
         )
     _worker(first)
-    assert not background_sync.run(second)
-    assert git_output(second, "diff", "--name-only", "--diff-filter=U") == f"2026/01/{_name(1)}"
+    _worker(second)
+    _assert_shared(first, second)
+    assert "state: inbox" in _live(first)[_name(1)] and "state: hold" in "".join(_copies(first, _name(1)))
     assert records(second).keys() == {_name(3), _name(4), _name(5), _UWI}
     assert "state: hold" in _live(second)[_name(2)]

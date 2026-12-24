@@ -256,7 +256,7 @@ def _export(output: pathlib.Path, values: Iterable[Identifier], protected: Itera
     encoded = _encode(values)
     if output.resolve() in {path.resolve() for path in protected}:
         if output.read_bytes() != encoded:
-            _unavailable("明示出力の指定先が巡回の開始時記録と同じ", output)
+            _unavailable("明示出力の指定先が単回実行の開始時記録と同じ", output)
         return
     _write_snapshot(output, encoded)
 

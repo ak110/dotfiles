@@ -10,7 +10,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from agent_toolkit._atk import git_sync
+from agent_toolkit._atk import git_sync, notes_merge
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._git import command
@@ -20,6 +20,7 @@ _STEP_SECONDS = 0.5
 _BUDGETS = (120.0, 16.0, 9.0, 6.0)
 _LOCK_CONFLICT = " ! [remote rejected] main -> main (cannot lock ref 'refs/heads/main': is at {} but expected {})\n"
 _PADDED = "     "
+_REPLAYED = "replayed"
 _TEMPORARY = (
     " ! [remote rejected] main -> main (incorrect old value provided)\n",
     " \x1b[31m! [remote rejected]\x1b[m main -> main (unable to migrate objects to permanent storage)\n",
@@ -106,7 +107,7 @@ class _Model:
             if not self.tracking_has_head:
                 raise subprocess.CalledProcessError(128, ["git", *args])
             self.base = self.tracking
-        elif args == [*git_sync.REBASE, "@{u}"]:
+        elif args[-3:] == ["reset", "--keep", _REPLAYED]:
             self.base = self.tracking
             self.integrations += 1
         elif args[:2] == ["reset", "--keep"]:
@@ -161,10 +162,8 @@ def _model_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(git_sync, "has_remote", lambda _path: True)
     monkeypatch.setattr(git_sync, "assert_repo_lock_held", lambda _path: None)
     monkeypatch.setattr(git_sync, "ensure_not_rebasing", lambda _path: None)
-    monkeypatch.setattr(git_sync, "is_rebase_in_progress", lambda _path, **_kwargs: False)
-    monkeypatch.setattr(git_sync, "is_worktree_dirty", lambda _path, **_kwargs: False)
     monkeypatch.setattr(git_sync, "_recover_matching_tree_divergence", lambda _path, **_kwargs: False)
-    monkeypatch.setattr(git_sync, "_keep_remote_initial_file", lambda *_args: False)
+    monkeypatch.setattr(notes_merge, "replay", lambda _path: notes_merge.Replayed(_REPLAYED))
     monkeypatch.setattr(git_sync, "_report_sync_failure", lambda *_args: None)
     monkeypatch.setattr(command, "output", lambda _args, _cwd: "before")
 

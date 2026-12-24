@@ -168,7 +168,7 @@ def retire_record(path: pathlib.Path, lock: LaneLock, *, receipt: pathlib.Path |
 
 
 def ci_fix_marker(record_path: pathlib.Path) -> pathlib.Path:
-    """統合は登録を読み込んだまま保存し直すため、登録の外のファイルに置いて統合中の起動でも失わない。
+    """取り込みは登録を読み込んだまま保存し直すため、登録の外のファイルに置いて取り込み中の起動でも失わない。
     pyfltr: allow-comment(判断の理由)
     """
     return record_path.with_suffix(".ci-fix")

@@ -50,7 +50,7 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     target = tmp_path / "integration"
     git_repository.run_git(repo, "worktree", "add", "-b", "process-loop", str(target))
-    target_head = git_repository.commit_all(target, "統合側の先頭")
+    target_head = git_repository.commit_all(target, "取り込み側の先頭")
     fixed = ("--lane", "lane-01", "--wi", _REPO_WI)
     create = ("create", "--integration-worktree", str(target), *fixed)
 
@@ -133,7 +133,7 @@ def test_allocation_beyond_the_limit_keeps_its_id_when_recreated(tmp_path, monke
         code, old, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", *fixed)
         assert code == 0 and old["lane"] == lane_id and old["display_lane"] == "lane-01", stderr
         area = pathlib.Path(old["worktree"])
-        (area / "pending").write_text("未統合の成果\n", encoding="utf-8")
+        (area / "pending").write_text("未取り込みの成果\n", encoding="utf-8")
         expected = git_repository.commit_all(area, "保全される成果")
         if prior in {"owned_branch", "transfer_branch"}:
             git_repository.run_git(repo, "worktree", "remove", str(area))
@@ -149,7 +149,7 @@ def test_allocation_beyond_the_limit_keeps_its_id_when_recreated(tmp_path, monke
         assert result["record_path"] == str(source_path) and source_path.is_file()
 
 
-@pytest.mark.cpu_limit(2.0, reason="実Gitで中断・別割当の統合・元成果の回復までを通す。LinuxのテストCPU実測は0.638秒。")
+@pytest.mark.cpu_limit(2.0, reason="実Gitで中断・別割当の取り込み・元成果の回復までを通す。LinuxのテストCPU実測は0.638秒。")
 def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv(lane.SESSION_ENV, "lane-target-worktree")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
@@ -161,7 +161,7 @@ def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch,
     code, first, stderr = _invoke(capsys, *resume)
     assert code == 0, stderr
     area = pathlib.Path(first["worktree"])
-    (area / "pending").write_text("未統合の成果\n", encoding="utf-8")
+    (area / "pending").write_text("未取り込みの成果\n", encoding="utf-8")
     pending = git_repository.commit_all(area, "次に続ける成果")
     record = pathlib.Path(first["record_path"])
     info = json.loads(record.read_bytes())

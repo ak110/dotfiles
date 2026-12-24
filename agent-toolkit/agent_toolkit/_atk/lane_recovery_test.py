@@ -44,8 +44,8 @@ def test_delete_keeps_finalized_lane_while_its_wi_is_leased(
     repo, record = _create(tmp_path, monkeypatch, capsys)
     assign_wis(record, _HELD_WI)
     worktree = pathlib.Path(record["worktree"])
-    (worktree / "result.txt").write_text("統合した成果\n", encoding="utf-8")
-    head = git_repository.commit_all(worktree, "統合した成果")
+    (worktree / "result.txt").write_text("取り込んだ成果\n", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "取り込んだ成果")
     git_repository.run_git(repo, "merge", "--ff-only", head)
     saved = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     saved.update(processed_wis=[_HELD_WI], integration={"phase": "finalized", "new_head": head})
@@ -387,8 +387,8 @@ def test_delete_keeps_unmerged_branch_of_registration(
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
-    (worktree / "unmerged.txt").write_text("未統合の成果", encoding="utf-8")
-    head = git_repository.commit_all(worktree, "未統合の成果")
+    (worktree / "unmerged.txt").write_text("未取り込みの成果", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "未取り込みの成果")
     if entity == "missing":
         subprocess.run(["rm", "-rf", str(worktree)], check=True)
     for _ in range(2):
@@ -502,7 +502,7 @@ def test_reuse_switches_allocation_to_the_requested_wis(
 
 
 @pytest.mark.parametrize("state", ["unchanged", "edited", "unrecorded", "legacy"])
-@pytest.mark.cpu_limit(3.0, reason="統合済みの原本と生成物を実Gitと公開の回収操作で比較する。")
+@pytest.mark.cpu_limit(3.0, reason="取り込み済みの原本と生成物を実Gitと公開の回収操作で比較する。")
 def test_retired_lane_removes_plugin_content_in_any_state(tmp_path, monkeypatch, capsys, state):
     from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST, projection_manifest
 

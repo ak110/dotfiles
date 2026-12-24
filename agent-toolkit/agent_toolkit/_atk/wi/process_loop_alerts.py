@@ -58,7 +58,7 @@ def cmd_check_alerts(args: argparse.Namespace, private_notes: pathlib.Path, now:
             if status:
                 failed = True
         if not checked:
-            _outcome.report_success("巡回対象はありません")
+            _outcome.report_success("process-loopの対象はありません")
         if not publication_scope.publishing_place():
             _outcome.report_success("公開投稿と単価表の照合: 対象外（公開担当の場所が行う）")
             return int(failed)

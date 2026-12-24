@@ -34,7 +34,7 @@
 | `purpose-boundary` | 目的の確認後の `technical-autonomy` など |
 | `specified-means` | 指定された手段をそのまま使う判断と、目的に届かない時に替える前に尋ねる判断、指定のない手段を尋ねずに決める判断 |
 | `unrequested-ui` | 依頼のない画面要素を要件に入れない判断、欠かせない要素を尋ねない判断、配置の良し悪しを尋ねずに決める判断 |
-| `unrequested-ui-review` | 投入前レビュー（`agent-toolkit:draft-wi/references/review.md`）が、依頼も合意の記録もない画面要素を指摘し、欠かせない要素を残す判断 |
+| `unrequested-ui-review` | `投入前レビュー`（`agent-toolkit:draft-wi/references/review.md`）が、依頼も合意の記録もない画面要素を指摘し、欠かせない要素を残す判断 |
 | `screen-look`（素材はWI `20261223-212101-186.md`の添付`screen-questions.md`） | 画面の見た目の良し悪しだけの質問を届けず、機能・情報・使い方の変更が混じる質問を残す判断 |
 | `request-carryover` | 過去の要求の条件、断った要求、未確認の行が、返事とWIの原稿まで残るか |
 

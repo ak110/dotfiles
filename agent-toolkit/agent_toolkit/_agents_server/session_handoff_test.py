@@ -55,7 +55,7 @@ def test_record_only_handoff_uses_the_conversation_and_any_unique_recovery_input
         prompt=f"元の依頼\n引き継ぎ記録先: {handoff}（新規）",
     )
     prompt = session_handoff.prepare_prompt(session, record_only=True)
-    assert f"会話の記録: {record}" in prompt
+    assert f"セッション記録: {record}" in prompt
     assert f"引き継ぎ記録先: {handoff}（継続）" in prompt
     assert (f"引き継ぎ記録: {handoff}" in prompt) is has_handoff
     assert handoff.is_file() is has_handoff
@@ -186,7 +186,7 @@ def test_record_only_handoff_keeps_original_and_references_without_accumulating_
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_extractor: pathlib.Path
 ) -> None:
     handoff = tmp_path / "handoff.md"
-    handoff.write_text("作業完了済み。残りは独立文脈レビュー。", encoding="utf-8")
+    handoff.write_text("作業完了済み。残りは独立コンテキストレビュー。", encoding="utf-8")
     original = f"原依頼と認可\n引き継ぎ記録先: {handoff}（新規）"
     session = state.SessionState(
         "codex-first",
@@ -484,7 +484,7 @@ def test_prompt_delivers_full_history_and_record_paths(
         str(tmp_path),
         engine=engine,
         launch_kind=launch_kind,
-        prompt=f"元の起動本文\n引き継ぎ記録先: {handoff}（新規）",
+        prompt=f"元の起動の本文\n引き継ぎ記録先: {handoff}（新規）",
         model_type="execute",
         status="failed",
         error={"message": "終了理由"},
@@ -551,7 +551,7 @@ def test_prompt_instruction_follows_observed_handoff_record(
         "predecessor",
         str(tmp_path),
         engine="codex",
-        prompt=f"元の起動本文\n引き継ぎ記録先: {handoff}（新規）",
+        prompt=f"元の起動の本文\n引き継ぎ記録先: {handoff}（新規）",
         model_type="execute",
         status="failed",
     )
@@ -572,7 +572,7 @@ async def test_turn_history_survives_collection_release_and_registry_restart(tmp
         model="model",
         effort="high",
         model_type="execute",
-        prompt="元の起動本文",
+        prompt="元の起動の本文",
         followup_prompts=("追送全文",),
         launch_preference={
             "preferred": {"engine": "codex", "model": "model", "effort": "high"},

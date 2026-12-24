@@ -75,56 +75,6 @@ def _create_matching_tree_divergence(local: pathlib.Path, peer: pathlib.Path) ->
     return git_repository.run_git(peer, "rev-parse", "HEAD").stdout.strip()
 
 
-@pytest.mark.usefixtures("remote_sync")
-def test_push_pending_defers_diverged_history_when_worktree_is_dirty(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    repo = tmp_path / "repo with spaces"
-    repo.mkdir()
-    calls: list[list[str]] = []
-
-    def run_git(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
-        del forward_error_output
-        del cwd
-        calls.append(args)
-        if args == ["push"]:
-            raise subprocess.CalledProcessError(1, ["git", *args], stderr=_HISTORY_REJECTION)
-        if args in (["merge", "--ff-only", "@{u}"], ["merge-base", "--is-ancestor", "HEAD", "@{u}"]):
-            raise subprocess.CalledProcessError(1, ["git", *args])
-        if args == ["merge-base", "--is-ancestor", "@{u}", "HEAD"]:
-            raise subprocess.CalledProcessError(1, ["git", *args])
-
-    def result_runner(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
-        del cwd
-        if args == ["diff", "--quiet", "HEAD", "@{u}"]:
-            return subprocess.CompletedProcess(["git", *args], 1, "", "")
-        if args == ["status", "--porcelain"]:
-            return subprocess.CompletedProcess(["git", *args], 0, " M unrelated.txt\n", "")
-        if args == ["rev-list", "--left-right", "--count", "HEAD...@{u}"]:
-            return subprocess.CompletedProcess(["git", *args], 0, "1\t1\n", "")
-        if args == ["rev-list", "--count", "@{u}..HEAD"]:
-            return subprocess.CompletedProcess(["git", *args], 0, "1\n", "")
-        return subprocess.CompletedProcess(["git", *args], 0, "", "")
-
-    with _atk_git_sync.repo_lock(repo):
-        _atk_git_sync.push_pending_commits(repo, run_git=run_git, result_runner=result_runner)
-
-    assert [*_atk_git_sync.REBASE, "@{u}"] not in calls
-    stderr = capsys.readouterr().err
-    assert "Git履歴が分岐している" in stderr
-    lines = stderr.splitlines()
-    assert lines[0].startswith(f"警告: {_atk_git_sync.PUSH_DEFERRED_MESSAGE}")
-    assert "ローカルのみ1件、upstreamのみ1件" in stderr
-    assert "未push commit: 1件" in stderr
-    assert "失敗: " not in stderr
-    assert lines[-1].startswith("次の操作: ")
-    commands = [shlex.split(text) for text in re.findall(r"`(git -C [^`]+)`", lines[-1])]
-    assert commands == [["git", "-C", str(repo), "status"]]
-    assert "`atk wi commit`を実行してください。" in lines[-1]
-    assert "元の`atk`操作" not in lines[-1]
-
-
 @REAL_GIT_CPU
 def test_wi_hold_defers_dirty_divergence_and_commit_recovers(
     tmp_path: pathlib.Path,
@@ -136,17 +86,21 @@ def test_wi_hold_defers_dirty_divergence_and_commit_recovers(
     monkeypatch.chdir(tmp_path)
     original_run = _wi_sync.run_git
     injected = False
-    dirty = local / "unrelated.tmp"
+    dirty = local / "plans" / "memo.md"
+    dirty.parent.mkdir()
+    (local / "__pycache__").mkdir()
+    (local / "__pycache__" / "a.pyc").write_bytes(b"cache")
 
     def run_git(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True, **_kwargs: object) -> None:
         nonlocal injected
         if args[0] == "commit" and not injected:
             injected = True
-            (peer / "peer.txt").write_text("他のcloneの変更\n", encoding="utf-8")
-            git_repository.run_git(peer, "add", "peer.txt")
+            (peer / "plans").mkdir()
+            (peer / "plans" / "memo.md").write_text("他のcloneの変更\n", encoding="utf-8")
+            git_repository.run_git(peer, "add", "plans/memo.md")
             git_repository.run_git(peer, "commit", "-m", "peer update")
             git_repository.run_git(peer, "push")
-            dirty.write_text("無関係な未追跡差分\n", encoding="utf-8")
+            dirty.write_text("書きかけ\n", encoding="utf-8")
         original_run(args, cwd, forward_error_output=forward_error_output)
 
     monkeypatch.setattr(_wi_sync, "run_git", run_git)
@@ -160,10 +114,13 @@ def test_wi_hold_defers_dirty_divergence_and_commit_recovers(
     assert background_sync.read_status(local)["state"] == "recovery-required"
     assert entry_state_of(entry_path(local, "20260831-101752-001.md")) == "hold"
 
-    with pytest.raises(SystemExit, match="0"):
+    with pytest.raises(SystemExit, match="1"):
         atk.main(["wi", "commit"], home=tmp_path)
-    assert "2件" in capsys.readouterr().out
-    assert git_repository.git_output(local, "ls-files", dirty.name) == dirty.name
+    assert "plans/memo.md" in capsys.readouterr().err
+    assert dirty.read_text(encoding="utf-8") == "他のcloneの変更\n"
+    (copy,) = (local / "conflicts").glob("*/plans/memo.md")
+    assert copy.read_text(encoding="utf-8") == "書きかけ\n"
+    assert git_repository.git_output(local, "status", "--porcelain") == "?? __pycache__/"
     assert git_repository.run_git(local, "rev-list", "--left-right", "--count", "HEAD...@{u}").stdout.split() == ["0", "0"]
 
 
@@ -259,60 +216,6 @@ def test_next_sync_keeps_one_update_after_failed_push(tmp_path: pathlib.Path, re
     assert not git_repository.git_output(local, "status", "--porcelain")
 
 
-@pytest.mark.usefixtures("remote_sync")
-def test_pull_suppresses_output_of_recovered_first_merge(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    calls: list[tuple[list[str], bool]] = []
-
-    def run_git(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
-        del cwd
-        calls.append((args, forward_error_output))
-        if args == ["merge", "--ff-only", "@{u}"]:
-            raise subprocess.CalledProcessError(
-                1,
-                ["git", *args],
-                output="merge stdout\n",
-                stderr="merge stderr\n",
-            )
-        if args[:2] == ["merge-base", "--is-ancestor"]:
-            raise subprocess.CalledProcessError(1, ["git", *args])
-
-    def result_runner(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
-        del cwd
-        return subprocess.CompletedProcess(["git", *args], 1 if args[:2] == ["diff", "--quiet"] else 0, "", "")
-
-    monkeypatch.setattr(_atk_git_sync, "_keep_remote_initial_file", lambda *_args: False)
-    with _atk_git_sync.repo_lock(repo):
-        _atk_git_sync.pull(repo, run_git=run_git, result_runner=result_runner)
-
-    assert (["merge", "--ff-only", "@{u}"], False) in calls
-    assert calls[-1] == ([*_atk_git_sync.REBASE, "@{u}"], False)
-    assert capsys.readouterr().err == ""
-
-
-@REAL_GIT_CPU
-def test_rebase_that_does_not_start_is_reported_as_failure(tmp_path: pathlib.Path) -> None:
-    local, peer = _init_diverged_mq_repos(tmp_path)
-    for repo, name in ((local, "local.md"), (peer, "peer.md")):
-        (repo / name).write_text(name, encoding="utf-8")
-        git_repository.commit_all(repo, name)
-    git_repository.run_git(peer, "push")
-    hook = local / ".git" / "hooks" / "pre-rebase"
-    hook.parent.mkdir(exist_ok=True)
-    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-    hook.chmod(0o755)
-
-    with _atk_git_sync.repo_lock(local), pytest.raises(subprocess.CalledProcessError):
-        _wi_sync.pull(local)
-
-    assert not (local / "peer.md").exists()
-
-
 @pytest.mark.parametrize("operation", ["pull", "push"])
 @pytest.mark.parametrize("dirty", [False, True])
 @pytest.mark.parametrize("agent_environment", [False, True])
@@ -389,7 +292,7 @@ def test_mq_sync_recovers_duplicate_terminal_commit(
 
 
 @REAL_GIT_CPU
-def test_mq_pull_rebases_clean_divergence(
+def test_mq_pull_combines_clean_divergence(
     tmp_path: pathlib.Path,
 ) -> None:
     local, peer = _init_diverged_mq_repos(tmp_path)
@@ -426,7 +329,7 @@ def test_mq_pull_reports_dirty_divergence_without_rewriting(
     git_repository.run_git(peer, "add", "remote.txt")
     git_repository.run_git(peer, "commit", "-m", "remote change")
     git_repository.run_git(peer, "push")
-    (local / "untracked.txt").write_text("dirty\n", encoding="utf-8")
+    (local / "remote.txt").write_text("dirty\n", encoding="utf-8")
 
     with _atk_git_sync.repo_lock(local), pytest.raises(subprocess.CalledProcessError):
         _wi_sync.pull(local)
@@ -440,99 +343,9 @@ def test_mq_pull_reports_dirty_divergence_without_rewriting(
     commands = [shlex.split(text) for text in re.findall(r"`(git -C [^`]+)`", stderr)]
     assert commands and all(argv[:3] == ["git", "-C", str(local)] for argv in commands)
     assert [argv[-1] for argv in commands] == ["status"]
-    assert "untracked.txt" in git_repository.git_output(peer, *commands[0][1:])
+    assert "remote.txt" in git_repository.git_output(peer, *commands[0][1:])
     assert stderr.count("失敗: ") == 1
     assert "private-notesのpullに失敗した" not in stderr
     lines = stderr.splitlines()
     failure_end = next(index for index, line in enumerate(lines) if line.startswith("次の操作: "))
     assert "`atk wi commit`" in lines[failure_end] and "rebase" not in lines[failure_end]
-
-
-@pytest.mark.parametrize(
-    "filename",
-    [
-        "20260831-101752-001.md",
-        "日本語 space.md",
-        pytest.param(
-            "日本語 space\n改行.md",
-            marks=pytest.mark.skipif(os.name == "nt", reason="Windowsのファイル名は改行を許可しない"),
-        ),
-    ],
-)
-@REAL_GIT_CPU
-def test_mq_pull_reports_rebase_failure_and_preserves_state(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-    filename: str,
-) -> None:
-    notes_root = tmp_path / "notes with spaces"
-    notes_root.mkdir()
-    local, peer = _init_diverged_mq_repos(notes_root, filename=filename)
-    _finish_entry(local, "2026-08-31T20:42:20+00:00", note="local", filename=filename)
-    local_head = git_repository.run_git(local, "rev-parse", "HEAD").stdout.strip()
-    _finish_entry(peer, "2026-08-31T20:48:40+00:00", note="remote", filename=filename)
-    git_repository.run_git(peer, "push")
-
-    with _atk_git_sync.repo_lock(local), pytest.raises(subprocess.CalledProcessError) as exc_info:
-        _wi_sync.pull(local)
-
-    assert exc_info.value.cmd[-4:] == ["rebase", "-s", "recursive", "@{u}"]
-    assert _atk_git_sync.is_rebase_in_progress(local)
-    assert git_repository.run_git(local, "rev-parse", "ORIG_HEAD").stdout.strip() == local_head
-    stderr = capsys.readouterr().err
-    assert "rebaseに失敗したため、rebase状態を保持した" in stderr
-    relative = entry_path(local, filename).relative_to(local).as_posix()
-    assert f"競合ファイル: {relative}\n" in stderr
-    assert "Git履歴が分岐している" not in stderr
-    assert stderr.count("失敗: ") == 1
-    assert "`atk wi commit`" in next(line for line in stderr.splitlines() if line.startswith("次の操作: "))
-    commands = [shlex.split(text) for text in re.findall(r"`(git -C [^`]+)`", stderr)]
-    assert commands and all(argv[:3] == ["git", "-C", str(local)] for argv in commands)
-    assert [argv[-1] for argv in commands] == ["<ファイル>", "--abort"]
-    peer_head = git_repository.git_output(peer, "rev-parse", "HEAD")
-    git_repository.run_git(peer, *commands[-1][1:])
-    assert not _atk_git_sync.is_rebase_in_progress(local)
-    assert git_repository.git_output(local, "rev-parse", "HEAD") == local_head
-    assert git_repository.git_output(peer, "rev-parse", "HEAD") == peer_head
-
-
-@REAL_GIT_CPU
-def test_conflicting_divergence_keeps_rebase_and_rejects_next_mutation(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    local, peer = _init_diverged_mq_repos(tmp_path)
-    original = "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/repo\n---\n\n別の項目\n"
-    other = entry_path(local, "20260831-101800-001.md")
-    other.parent.mkdir(parents=True, exist_ok=True)
-    other.write_text(original, encoding="utf-8")
-    git_repository.run_git(local, "add", "--all")
-    git_repository.run_git(local, "commit", "-m", "add other entry")
-    git_repository.run_git(local, "push")
-    git_repository.run_git(peer, "pull")
-    _finish_entry(local, "2026-08-31T20:42:20+00:00", note="local")
-    local_head = git_repository.run_git(local, "rev-parse", "HEAD").stdout.strip()
-    _finish_entry(peer, "2026-08-31T20:48:40+00:00", note="remote")
-    git_repository.run_git(peer, "push")
-
-    with pytest.raises(subprocess.CalledProcessError):
-        _wi_sync.synchronize(local, lock_timeout=5)
-
-    stderr = capsys.readouterr().err
-    _, _, next_action = stderr.partition("次の操作: ")
-    assert "`atk wi commit`" in next_action
-    assert _atk_git_sync.is_rebase_in_progress(local)
-    status = git_repository.run_git(local, "status", "--porcelain=v1").stdout
-    with pytest.raises(_atk_git_sync.RebaseInProgressError):
-        _atk_wi_mutations.edit_entry_content(
-            local,
-            state="inbox",
-            filename=other.name,
-            content="変更後の本文\n",
-            expected_content=original,
-            storage=_wi_sync.Storage(local_only=True),
-        )
-
-    assert other.read_text(encoding="utf-8") == original
-    assert git_repository.run_git(local, "status", "--porcelain=v1").stdout == status
-    assert _atk_git_sync.is_rebase_in_progress(local)
-    assert git_repository.run_git(local, "rev-parse", "ORIG_HEAD").stdout.strip() == local_head

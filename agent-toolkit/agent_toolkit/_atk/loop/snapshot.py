@@ -85,7 +85,7 @@ class QueueSummary(TypedDict):
     repositories: list[RepositoryRow] | None
     unassigned: dict[str, Unassigned] | None
     merge_elsewhere: Unassigned
-    """公開担当の場所か列の担当が取り込むため、未割当と滞留に数えない。 pyfltr: allow-comment(判断の理由)"""
+    """公開担当の場所かマージキュー担当が取り込むため、未割当と滞留に数えない。 pyfltr: allow-comment(判断の理由)"""
     merge: dict[str, int]
     hold: int
     cooldown: int
@@ -504,7 +504,7 @@ def queue_lines(
     if elsewhere := queue.get("merge_elsewhere", {}).get("count"):
         lines.append(
             f"  - 公開担当の取り込み待ち: マージ用{elsewhere}件。"
-            "公開担当の場所か列（マージキュー）の担当が取り込むため、ここでは割り当てない。"
+            "公開担当の場所かマージキュー担当が取り込むため、ここでは割り当てない。"
         )
     efficiency = _efficiency_wi_line(directory, entries)
     return lines if efficiency is None else [*lines, efficiency]

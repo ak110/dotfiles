@@ -139,7 +139,7 @@ def needs_review_static(repo_root: pathlib.Path, head: str) -> bool:
 
 
 _SCREEN_ASSETS = "agent-toolkit/agent_toolkit/_atk/serve/static/"
-"""画面のJavaScriptとCSSだけの変更をCIに通さないと、当たる画面の試験を統合の検証がホストで動かす。
+"""画面のJavaScriptとCSSだけの変更をCIに通さないと、当たる画面の試験を統合時の検証がホストで動かす。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -249,11 +249,12 @@ def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -
     if (head := head_without_impact_record(repo_root, base_commit)) is None:
         return 0
     print(
-        f"統合の検証: 候補HEAD {head} にPythonファイル、役割文書"
+        f"統合時の検証: 候補HEAD {head} にPythonファイル、役割文書"
         "（agent-toolkit/skills/delegate/roles/*.subagent.md）、画面の資産（_atk/serve/static/）のどれかの変更が含まれるが、"
         "候補のCIの成功記録が無い。\n"
-        "次の操作: 候補HEADで `uv run --frozen python scripts/ci_candidate.py` を実行し、成功してから統合の検証を再実行する。\n"
-        "列か公開担当へ渡すレーンは、統合の検証を実行せず、`atk lane submit`へ進む。",
+        "次の操作: 候補HEADで `uv run --frozen python scripts/ci_candidate.py` を実行し、"
+        "成功してから統合時の検証を再実行する。\n"
+        "マージキューか公開担当へ渡すレーンは、統合時の検証を実行せず、`atk lane submit`へ進む。",
         file=sys.stderr,
     )
     print(Check.MISTAKE, file=sys.stderr)

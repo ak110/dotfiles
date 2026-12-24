@@ -1,6 +1,6 @@
 """process-wiのレーンとオーケストレーターの利用量を、工程・役割・round別に集計する。
 
-`lane`はレーン担当のIDから、`period`は期間に統合を終えたレーンのすべてと、レーンを起動した主体（オーケストレーター）から集計する。
+`lane`はレーン担当のIDから、`period`は期間に取り込みを終えたレーンのすべてと、レーンを起動した主体（オーケストレーター）から集計する。
 担当の木と役割は`agents_server`の登録記録（`launcher_session_id`・`task_role`・`label`・`handoff_successor`）、
 トークンは各担当のセッション記録（Claude Codeのtranscript、Codexのrollout）から取る。
 pyfltr: allow-comment(判断の理由)
@@ -95,9 +95,9 @@ def lane_instances(
     cache: dict[str, _Usage],
     only: str | None = None,
 ) -> list[dict[str, Any]]:
-    """レーン担当を所有登録（なければ交代の列）ごとにまとめ、統合を区切りとしてレーンの1回分に分ける。
+    """レーン担当を所有登録（なければ交代の列）ごとにまとめ、取り込みを区切りとしてレーンの1回分に分ける。
 
-    同じレーン識別子は統合と削除の後に別の割当で作り直されるため、統合までの担当を1回分とする。
+    同じレーン識別子は取り込みと削除の後に別の割当で作り直されるため、取り込みまでの担当を1回分とする。
     交代と担当の起動し直しは同じ所有登録を受け取るため、同じ1回分に入る。
     `only`を渡すと、その担当と同じまとまりの記録だけを読む。 pyfltr: allow-comment(判断の理由)
     """
@@ -167,8 +167,8 @@ def assign_wis(
 ) -> list[dict[str, Any]]:
     """処理したWIを、1件につき1つのレーンの1回分へ割り当てる。
 
-    統合の出力の`processed_wis`にあるWIは、そのレーンへ付ける（複数のレーンにあれば最後に統合したレーン）。
-    残りは、会話でそのWIに触れ、処理日時から統合までの差が最も小さいレーンへ付ける。
+    取り込みの出力の`processed_wis`にあるWIは、そのレーンへ付ける（複数のレーンにあれば最後に取り込んだレーン）。
+    残りは、会話でそのWIに触れ、処理日時から取り込みまでの差が最も小さいレーンへ付ける。
     割り当てられないWIは返り値に残す。 pyfltr: allow-comment(判断の理由)
     """
     owner: dict[str, tuple[datetime.datetime, int]] = {}
@@ -227,7 +227,7 @@ def launcher_costs(
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
     """レーンを起動した主体が直接起動した、レーン担当以外の担当（公開、WIの登録、回復・検収など）の期間内の消費。
 
-    子孫は直下の担当の工程へ含める。母集団に入らなかったレーン担当（統合に至らないか期間外に統合）は、工程へ数えず別に返す。
+    子孫は直下の担当の工程へ含める。母集団に入らなかったレーン担当（取り込みに至らないか期間外に取り込み）は、工程へ数えず別に返す。
     pyfltr: allow-comment(判断の理由)
     """
     children = _children(sessions)
@@ -543,7 +543,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         "since": _iso(period[0]),
         "until": _iso(period[1]),
         "warnings": warnings,
-        "wi_denominator": "期間内に統合したレーンが処理したWI（採用と却下）を、1件につき1レーンで数える",
+        "wi_denominator": "期間内に取り込んだレーンが処理したWI（採用と却下）を、1件につき1レーンで数える",
         "registry_sessions": len(sessions),
         "lane_instances": len(instances),
         "lanes_without_integration_in_period": len(instances) - len(population),
@@ -625,9 +625,9 @@ def build_parser() -> argparse.ArgumentParser:
     period = sub.add_parser(
         "period",
         parents=[common],
-        help="期間に統合したレーンとオーケストレーターの費用、採用単価を集計する。",
+        help="期間に取り込んだレーンとオーケストレーターの費用、採用単価を集計する。",
         description=(
-            "統合分の工程別集計に加え、未統合も含む期間中の応答をAPI単価で換算する。"
+            "取り込み分の工程別集計に加え、未取り込みも含む期間中の応答をAPI単価で換算する。"
             "採用1件あたりの費用（api_cost.usd_per_adopted）は採用ゼロや費用・帰属が不明の場合はnullになる。"
         ),
     )
@@ -650,7 +650,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=pathlib.Path,
         default=None,
         metavar="DIR",
-        help="処理したWIをレーンへ割り当てるWIの保存先（private-notes）。既定は--private-notesか設定先。--state-dirだけを指定した時は統合の出力だけを数える。",
+        help="処理したWIをレーンへ割り当てるWIの保存先（private-notes）。既定は--private-notesか設定先。--state-dirだけを指定した時は取り込みの出力だけを数える。",
     )
     period.add_argument(
         "--supervisor-dir",
@@ -671,7 +671,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=pathlib.Path,
         default=None,
         metavar="DIR",
-        help="実行レビューの管理表を保存したprivate-notesの作業ツリー。指定すると、指摘の区分とroundの消費を結ぶ集計を足す。",
+        help="実行レビューのレビュー指摘管理表を保存したprivate-notesの作業ツリー。指定すると、指摘の区分とroundの消費を結ぶ集計を足す。",
     )
     period.add_argument(
         "--table",
@@ -775,7 +775,7 @@ def _requested_lanes(args: argparse.Namespace) -> list[dict[str, Any]]:
         if not measured:
             missing.append(requested)
     if missing:
-        raise ValueError(f"担当の会話の記録が見つからない: {', '.join(missing)}")
+        raise ValueError(f"担当のセッション記録が見つからない: {', '.join(missing)}")
     return lanes
 
 

@@ -28,7 +28,7 @@ function costSummary(cost: Cost): string {
   const partial = cost.estimated_usd === null;
   const parts = [`推定${partial ? "（既知分）" : ""} USD ${cost.known_usd > 0 && cost.known_usd < 0.01 ? "0.01未満" : cost.known_usd.toFixed(2)}`];
   if (cost.unknown_responses > 0) parts.push(`単価不明 ${cost.unknown_responses}件`);
-  if (cost.incomplete) parts.push("会話の記録の不足あり");
+  if (cost.incomplete) parts.push("セッション記録の不足あり");
   return parts.join(" · ");
 }
 

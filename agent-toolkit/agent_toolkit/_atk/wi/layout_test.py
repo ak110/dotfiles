@@ -1,6 +1,5 @@
 import datetime
 import pathlib
-import subprocess
 
 import pytest
 
@@ -123,15 +122,16 @@ def test_concurrent_terminal_commits_compare_fixed_path_state_and_result(tmp_pat
         note="同じ成果" if same_result else "別の成果",
         storage=sync.Storage(local_only=True),
     )
+    sync.synchronize(second)
+    copies = [path.read_text(encoding="utf-8") for path in second.glob("attachments/*/conflict-*.md")]
     if same_result:
-        sync.synchronize(second)
+        assert not copies
         saved = frontmatter.parse_frontmatter(entries.entry_path(second, names[0]).read_text(encoding="utf-8"))
         assert saved is not None and datetime.datetime.fromisoformat(saved[0]["adopted_at"]) == first_time
         assert git_repository.git_output(second, "rev-parse", "HEAD") == git_repository.git_output(first, "rev-parse", "HEAD")
     else:
-        with pytest.raises(subprocess.CalledProcessError):
-            sync.synchronize(second)
-        assert "別の成果" in entries.entry_path(second, names[0]).read_text(encoding="utf-8")
+        assert "同じ成果" in entries.entry_path(second, names[0]).read_text(encoding="utf-8")
+        assert len(copies) == 1 and "別の成果" in copies[0]
 
 
 @pytest.mark.parametrize(

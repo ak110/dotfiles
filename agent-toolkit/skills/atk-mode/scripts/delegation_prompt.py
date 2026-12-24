@@ -41,7 +41,7 @@ def generate(request: PromptRequest) -> dict[str, Any]:
         prompt = launch_requests.builtin_task_prompt(request.role, _named_inputs(request) or {}, cwd=request.cwd)
     else:
         if request.cwd is not None:
-            raise ValueError("cwdは初回の起動本文を作る時だけ指定する")
+            raise ValueError("cwdは初回の起動の本文を作る時だけ指定する")
         if request.session_id and request.history_file:
             raise ValueError("session_idとhistory_fileは排他的に指定する")
         history = session_registry.LaunchInfo()

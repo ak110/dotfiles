@@ -466,19 +466,19 @@ def eligibility(
 ) -> WorktreeData:
     """登録済みレーンの回収の可否を返す。
 
-    割当のWIが処理中（リースを持つprocessing）の間は保持し、不要の明示（discard）はリースを持つ会話だけが行える。
+    割当のWIが処理中（所有のあるprocessing）の間は保持し、不要の明示（discard）は所有する会話だけが行える。
     稼働中の利用、主・統合先のworktree、upstreamのbranch、ロック、別のworktreeの内包は常に保持する。
     同じworktreeかbranchを別の登録が指すときは保持し、不要の明示では登録だけを外して資源には触れない。
     終了済みの委譲先だけが使った作業ツリーに残るCLIは、止めてから利用を判定する。
     branchのcommitは、統合先から辿れるか、引き渡しの記録の先端と一致するときだけ回収する（`lane_retirement.prove`）。
     引き渡しを終えた割当と、返却の後に別の場所が着手したWIは、その処理中を保持の理由にしない。
     早期回収では最終化済みの割当も中身を検査し、外部の削除手順と強制除去を使わない。
-    通常の回収では割当の全WIの処置（統合の記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
+    通常の回収では割当の全WIの処置（取り込みの記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
     最終化後に今の採否か返却の後に着手し直していないことで処置を確かめた登録は回収するが、未commit・未追跡の変更があれば保持する。
-    処置を確かめられない割当は、Gitの状態（部分統合、最終化の未完了、branchの切替、開始HEADのまま）に依らず、
-    準備を終えていれば保持する。担当がリースを取る前の再開と回収の競合で作業を失わないためである。
+    処置を確かめられない割当は、Gitの状態（部分取り込み、最終化の未完了、branchの切替、開始HEADのまま）に依らず、
+    準備を終えていれば保持する。担当が所有を取る前の再開と回収の競合で作業を失わないためである。
     準備未完了の割当は、未commit・未追跡の変更がないときだけ回収し、除去は強制せずGitの検査に任せる。
-    force=Trueのときは、主・呼出元・統合先worktree、共有・upstream付きbranch、他会話のリース中（foreign_leases）などの
+    force=Trueのときは、主・呼出元・統合先worktree、共有・upstream付きbranch、他会話の所有中（foreign_leases）などの
     硬い制約を維持したまま、うっかり対策や誤検出（稼働プロセス・未処置WI・作業ツリーbranch不一致）を警告にして通過させる。
     pyfltr: allow-comment(判断の理由)
     """
@@ -613,7 +613,7 @@ def eligibility(
         # pyfltr: allow-comment(判断の理由)
         remaining -= _lane_records.settled_wis(record, remaining)
         if not remaining and not early:
-            # 統合で取り込まない中身は返却や採否で不要と決まらないため、強制除去にしない。
+            # 取り込みで取り込まない中身は返却や採否で不要と決まらないため、強制除去にしない。
             # pyfltr: allow-comment(判断の理由)
             if state.worktree_path:
                 data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)

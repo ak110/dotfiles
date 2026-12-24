@@ -1,6 +1,6 @@
 """少数の試験だけを指定したpytestを、共有実行枠とは別の小さな上限で実行する。
 
-共有実行枠（pyfltrの`execution_slot`、ホスト全体で2つ）は統合時検証などの長い検証も持つ。
+共有実行枠（pyfltrの`execution_slot`、ホスト全体で2つ）は統合時の検証などの長い検証も持つ。
 試験を数件だけ指定した実行が長い検証の終わりを待たないよう、専用の枠（上限`CONCURRENCY`）で動かし、
 xdistのworkerを使わせずに最大CPUを`MAX_CPUS`へ固定する。判定と理由はdocs/development/design-packages.md「テストの実行環境の隔離」にある。
 pyfltr: allow-comment(判断の理由)

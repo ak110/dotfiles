@@ -128,7 +128,7 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
 
 def _drain_text(item: PendingItem) -> str:
     if item["drain"] == "resumed":
-        return "終了待ちが解除された。通常の巡回に戻り、新しいWIの割当とレーンの作成を再開する。"
+        return "終了待ちが解除された。通常の動作に戻り、新しいWIの割当とレーンの作成を再開する。"
     if item["drain"] == "start":
         return (
             "ユーザーがこの場所を終了待ちにした。agent-toolkit:process-loop「終了待ち」に従う。"
