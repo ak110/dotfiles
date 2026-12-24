@@ -217,10 +217,14 @@ async def test_subscribing_again_replaces_the_subscription_left_in_the_browser(
     [
         (
             403,
-            "Web Pushを断り（HTTP 403）、この端末へ通知が届きません。「閉じていても通知する」で購読し直してください。",
+            "この端末へ通知が届きません。「閉じていても通知する」で購読し直してください。",
         ),
         (410, "購読が失効し、この端末へ通知が届きません。「閉じていても通知する」で購読し直してください。"),
-        (413, "（HTTP 413）、この端末へ通知が届きません。購読し直しても直らないため、AWIで修正を依頼してください。"),
+        (
+            413,
+            "この端末へ通知が届きません。購読し直しても直らないため、AWIで修正を依頼してください"
+            "（配信サービスの拒否、HTTP 413）。",
+        ),
     ],
 )
 async def test_refused_device_shows_the_failure_and_next_action(
@@ -313,7 +317,7 @@ def _is_check(response: playwright.async_api.Response) -> bool:
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize(("status", "text"), [(403, "（HTTP 403）"), (410, "購読が失効し"), (413, "（HTTP 413）"), (201, "")])
+@pytest.mark.parametrize(("status", "text"), [(403, "HTTP 403）"), (410, "購読が失効し"), (413, "HTTP 413）"), (201, "")])
 async def test_open_page_learns_the_result_of_the_first_item(
     notification_browser: playwright.async_api.Browser,
     tmp_path: pathlib.Path,
@@ -355,8 +359,11 @@ async def test_refusal_is_shown_together_with_another_failure(
         await page.wait_for_function("window.pageNotices.length > 0")
         assert await page.evaluate("window.pageNotices") == [item]
         notice = page.locator("#operation-notice")
-        await playwright.async_api.expect(notice).to_contain_text("（HTTP 403）")
+        await playwright.async_api.expect(notice).to_contain_text("HTTP 403）")
         await playwright.async_api.expect(notice).to_contain_text("別の操作の失敗")
+        await page.evaluate("async () => (await import('/static/wi_feedback.js')).setGlobalError('後から出た失敗')")
+        text = await notice.inner_text()
+        assert text.index("届きません") < text.index("後から出た失敗") < text.index("別の操作の失敗")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -367,7 +374,7 @@ async def test_check_started_before_subscribing_again_does_not_bring_back_the_re
         page, _push, decide, _item = opened
         decide.set()
         notice = page.locator("#operation-notice")
-        await playwright.async_api.expect(notice).to_contain_text("（HTTP 403）")
+        await playwright.async_api.expect(notice).to_contain_text("HTTP 403）")
         answered = asyncio.Event()
         release = asyncio.Event()
 
@@ -414,4 +421,4 @@ async def test_page_that_missed_the_result_learns_it_after_reconnecting(
         notice = page.locator("#operation-notice")
         await playwright.async_api.expect(notice).to_be_hidden()
         await page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
-        await playwright.async_api.expect(notice).to_contain_text("（HTTP 403）")
+        await playwright.async_api.expect(notice).to_contain_text("HTTP 403）")

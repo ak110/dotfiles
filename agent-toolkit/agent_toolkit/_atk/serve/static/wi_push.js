@@ -1,5 +1,5 @@
 import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, isTransportWorker, setBusy} from "./common.js";
-import {api, resolveFailure, setGlobalError, showToast} from "./wi_feedback.js";
+import {api, reportFailure, resolveFailure, setGlobalError, showToast} from "./wi_feedback.js";
 import {byId} from "./wi_state.js";
 
 const route = '/api/web-push';
@@ -29,10 +29,10 @@ const resubscribe = '「閉じていても通知する」で購読し直して�
 function deliveryFailure(state) {
   if (!state.subscribed) return `購読が失効し、この端末へ通知が届きません。${resubscribe}`;
   const {refused} = state;
-  const reason = refused === null ? 'Web Pushを送れず、' : `配信サービスがWeb Pushを断り（HTTP ${refused}）、`;
-  return `${reason}この端末へ通知が届きません。` + (canResubscribe(state)
-    ? `${resubscribe}再発したら、AWIで調査を依頼してください。`
-    : '購読し直しても直らないため、AWIで修正を依頼してください。');
+  const reason = refused === null ? '送信の失敗' : `配信サービスの拒否、HTTP ${refused}`;
+  return 'この端末へ通知が届きません。' + (canResubscribe(state)
+    ? `${resubscribe}再発したら、AWIで調査を依頼してください（${reason}）。`
+    : `購読し直しても直らないため、AWIで修正を依頼してください（${reason}）。`);
 }
 
 function canResubscribe({subscribed, refused}) {
@@ -73,7 +73,7 @@ function checkDelivery({repeat = false} = {}) {
 }
 
 function showFailure() {
-  if (failure) setGlobalError(failure, 'push-delivery');
+  if (failure) reportFailure(failure, {key: 'push-delivery', place: 'page', lasting: true});
   else resolveFailure('push-delivery');
 }
 
@@ -150,7 +150,7 @@ async function changeSubscription(remove) {
     const next = !remove && (Notification.permission === 'denied' || error?.name === 'NotAllowedError')
       ? 'ブラウザーのこのサイトの通知設定で許可してから、もう一度購読してください。'
       : subscriptionRetry;
-    setGlobalError(failed + next, 'push');
+    reportFailure(failed + next, {key: 'push', place: 'page'});
   } finally {
     try {
       if (!await syncButtons()) {
