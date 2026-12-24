@@ -166,7 +166,8 @@ button.choice-button:hover { background: var(--color-normal-hover); }
 button.choice-button[aria-current="page"] {
   color: var(--color-primary);
   background: var(--color-primary-quiet);
-  font-weight: var(--weight-label);
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
 }
 .button-icon {
   display: inline-grid;

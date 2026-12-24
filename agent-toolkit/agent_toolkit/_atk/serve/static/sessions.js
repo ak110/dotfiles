@@ -5,7 +5,7 @@ import {
 } from "./common.js";
 import {decorateWiReferences} from "./wi_reference.js";
 import {MISSING_REASON, createSessionDetail} from "./sessions_detail.js";
-import {registerScreen} from "./shell.js";
+import {registerScreen, restoreSearch, writeSearch} from "./shell.js";
 import {isPlainPrimaryClick} from "./wi_state.js";
 
 const ENGINE_LABELS = { claude: "Claude Code", codex: "Codex" };
@@ -338,7 +338,10 @@ function clearMissingSelection(target) {
   if (focusWasInDetail) {
     (window.matchMedia("(width <= 48rem)").matches ? listStatus : detailStatus).focus();
   }
-  if (location.pathname.endsWith("/sessions") && location.search) history.replaceState({atkSession: true}, "", location.pathname);
+  if (location.pathname.endsWith("/sessions") && location.search) {
+    history.replaceState({atkSession: true}, "", location.pathname);
+    writeSearch(filterEl);
+  }
 }
 
 function changesSelectedFamily(message) {
@@ -510,6 +513,7 @@ async function init() {
     void applySessionFilter();
   });
   filterEl.addEventListener("input", () => {
+    writeSearch(filterEl);
     clearTimeout(filterTimer);
     cancelFullTextSearch();
     filterTimer = setTimeout(() => void applySessionFilter(), 300);
@@ -523,6 +527,7 @@ async function init() {
   document.getElementById("sessions-menu-btn").addEventListener("click", () => showSessionList({focus: true}));
   document.getElementById("sessions-clear-filter").addEventListener("click", () => {
     filterEl.value = "";
+    writeSearch(filterEl);
     clearTimeout(filterTimer);
     void applySessionFilter();
     filterEl.focus();
@@ -535,6 +540,10 @@ async function init() {
   }, {root: document.querySelector("#sessions-app > aside"), rootMargin: "400px"})
     .observe(document.getElementById("sessions-sentinel"));
   window.addEventListener("popstate", () => {
+    if (location.pathname === `${BASE_PATH}/sessions` && restoreSearch(filterEl)) {
+      clearTimeout(filterTimer);
+      void applySessionFilter();
+    }
     const entry = selectedRecordFromUrl();
     if (entry && !isSelected(entry, selected ?? {})) void openSession(entry.host, entry.engine, entry.path, [], false);
     else if (!entry && location.pathname === `${BASE_PATH}/sessions`) {
@@ -542,6 +551,7 @@ async function init() {
     }
   });
   const fromUrl = selectedRecordFromUrl();
+  if (location.pathname === `${BASE_PATH}/sessions` && restoreSearch(filterEl)) queryText = filterEl.value.trim().toLowerCase();
   subscribeEvents();
   await Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
   initialLoadStarted = true;
@@ -549,6 +559,7 @@ async function init() {
   initialDetail = fromUrl && !selected
     ? openSession(fromUrl.host, fromUrl.engine, fromUrl.path, [], false, false) : null;
   await initialList;
+  if (queryText) void applySessionFilter();
   const mobile = window.matchMedia("(width <= 48rem)").matches;
   if (initialDetail) {
     await initialDetail;

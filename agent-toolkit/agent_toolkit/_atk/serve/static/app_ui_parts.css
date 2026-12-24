@@ -297,7 +297,6 @@
   .ui-segmented label:has(:checked) {
     border-block-end-color: var(--color-primary);
     color: var(--color-primary);
-    font-weight: var(--weight-label);
   }
   .ui-segmented label:has(:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: 2px; }
   .ui-segmented input { position: absolute; opacity: 0; }

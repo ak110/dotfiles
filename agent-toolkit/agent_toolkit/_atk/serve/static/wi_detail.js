@@ -1,4 +1,3 @@
-import {BASE_PATH} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {reloadFromExternalChange} from "./wi.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
@@ -12,9 +11,9 @@ import {
   renderDialogMessages, resolveFailure, setGlobalError, setTextMessage
 } from "./wi_feedback.js";
 import {loadEntries, renderListLoading} from "./wi_list.js";
-import {entrySelectionFromUrl, refreshCooldownDisplays, stateLabel} from "./wi_list_render.js";
+import {entrySelectionFromUrl, refreshCooldownDisplays, stateLabel, writeListUrl} from "./wi_list_render.js";
 import {renderMetadata} from "./wi_metadata.js";
-import {closeWiReferences, configureWiReferences, entryPageUrl} from "./wi_reference.js";
+import {closeWiReferences, configureWiReferences} from "./wi_reference.js";
 import {byId, deleteEntrySnapshot, entryKey, pendingDetailButton, wiState} from "./wi_state.js";
 
 configureWiReferences(renderDetailView, entry => {
@@ -155,7 +154,7 @@ export function displayEntry(entry) {
   setDetailMode('view');
   if (!sameEntry) restoreAnswerDraft();
   updateCurrentRowSelection();
-  if (entrySelectionFromUrl()) history.replaceState({atkEntry: true}, '', entryPageUrl(entry));
+  if (entrySelectionFromUrl()) writeListUrl(entry.filename);
 }
 
 export const failureKey = (filename, operation) => `${operation}:${filename}`;
@@ -309,9 +308,7 @@ export function closeDetailDialog({updateUrl = true, read = false} = {}) {
   setTextMessage('detail-alert', '');
   setDetailMode('view');
   updateCurrentRowSelection();
-  if (updateUrl && globalThis.location?.pathname === `${BASE_PATH}/` && entrySelectionFromUrl()) {
-    history.replaceState({atkEntry: false}, '', `${BASE_PATH}/`);
-  }
+  if (updateUrl && entrySelectionFromUrl()) writeListUrl('');
   if (hadOpenDialog && returnTarget && typeof returnTarget.focus === 'function') returnTarget.focus();
 }
 

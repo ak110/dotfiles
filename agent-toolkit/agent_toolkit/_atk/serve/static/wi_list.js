@@ -8,7 +8,7 @@ import {
   reloadFromExternalChange
 } from "./wi.js";
 import {
-  buildQuery, refreshRepositoryDisplays, renderEntries, setDisplayMode
+  buildQuery, refreshRepositoryDisplays, renderEntries, resetConditions, setDisplayMode, writeListUrl
 } from "./wi_list_render.js";
 import {
   api, resolveFailure, setGlobalError
@@ -91,6 +91,7 @@ export async function movePage(offset) {
   );
   if (targetPage === wiState.currentPage) return;
   wiState.currentPage = targetPage;
+  writeListUrl();
   await (loadEntries({announce: true}));
 }
 
@@ -409,20 +410,11 @@ export async function clearFilters({timing, mode = 'normal'} = {}) {
   const visibleClearOrigin = scrollArea && listViewportShift(origin, scrollArea) === 0 ? origin : null;
   cancelSearchTimer();
   const operation = beginUserListOperation();
-  byId('search-input').value = '';
-  byId('kind-filter').value = 'all';
-  byId('state-filter').value = 'all';
-  byId('period-filter').value = 'all';
-  byId('answer-filter').value = 'all';
-  byId('target-filter').value = '';
-  byId('target-branch-filter').value = '';
-  byId('source-filter').value = 'all';
-  byId('merge-pending-filter').value = 'all';
-  byId('cooldown-filter').value = 'all';
-  byId('priority-filter').value = 'all';
+  resetConditions();
   setDisplayMode(mode);
   wiState.currentPage = 1;
   wiState.pagination.page = 1;
+  writeListUrl();
   try {
     await (loadTargetRepos({timing}));
     if (!isCurrentUserListOperation(operation)) return;

@@ -532,7 +532,8 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     selected = { host, engine, path };
     if (updateUrl && location.pathname.endsWith("/sessions")) {
       const url = new URL(location.href);
-      url.search = new URLSearchParams({host, engine, path}).toString();
+      const search = url.searchParams.get("q");
+      url.search = new URLSearchParams({host, engine, path, ...(search ? {q: search} : {})}).toString();
       history.pushState({atkSession: true}, "", url);
     }
     parentTrail = trail;

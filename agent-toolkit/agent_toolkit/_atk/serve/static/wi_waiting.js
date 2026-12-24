@@ -9,7 +9,7 @@ import {
   api, deliverOperationFailure, deliverOperationMessage, resolveFailure
 } from "./wi_feedback.js";
 import {
-  buildQuery, renderEntries
+  buildQuery, renderEntries, writeListUrl
 } from "./wi_list_render.js";
 import {
   detailRead, displayEntry, focusLatestPost, reloadOpenDetailFromExternalChange
@@ -51,6 +51,7 @@ function applyWaitingList(payload) {
   wiState.entries = payload.entries;
   applyPagination(payload);
   adoptDisplayedList();
+  writeListUrl();
 }
 
 export async function moveWaiting(direction) {
