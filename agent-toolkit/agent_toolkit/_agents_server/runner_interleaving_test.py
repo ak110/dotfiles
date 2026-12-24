@@ -45,6 +45,8 @@ _MUTANT = interleaving_mutants.selected(
         "consume-before-print",
         "drop-previous-result",
         "forget-conversation",
+        "hide-waiting-replacement",
+        "silent-failed-opening",
     ),
 )
 _AGENT = "a2-model"
@@ -73,6 +75,8 @@ class _World:
     dead: bool = False
     arrived: bool = False
     posted: int | None = None
+    hidden: bool = False
+    """始まる前の交代を持つ担当が、終わった担当に見えたか。  pyfltr: allow-comment"""
     shown: Counter[tuple[int, str]] = dataclasses.field(default_factory=Counter)
     """待機が出力した結果の、turnと返答ごとの回数。交代の後の会話では、turnの番号が1から始まる。  pyfltr: allow-comment"""
 
@@ -85,6 +89,8 @@ class _World:
         self.alive()
         if not self.arrived and (self.boundary == self.arrives or self.operation == "replace" and self.boundary > self.arrives):
             self.arrive()
+        if self.operation == "replace" and self.posted is not None:
+            self.hidden |= _waiting_replacement_is_hidden()
         if self.boundary == self.kill_at:
             self.boundary += 1
             self.dead = True
@@ -145,13 +151,22 @@ def _request_replacement() -> int | None:
         return agents_db.request_replacement(
             connection,
             _AGENT,
-            {"instruction": _TOKENS[1]},
+            {"instruction": _TOKENS[1], "reply_awaited": False},
             owner_root="root",
             owner_writer="root.json",
             launcher="launcher",
             parent_id=None,
             caller=None,
             plugin_root="/plugin",
+        )
+
+
+def _waiting_replacement_is_hidden() -> bool:
+    with _writes_uncounted(), agents_db.connect() as connection:
+        requested = any(request["kind"] == "replace" for request in agents_db.open_requests(connection, _AGENT))
+        # 前のturnの結果が未回収なら待機の対象に残るため、待機の対象では見分けられない。  # pyfltr: allow-comment
+        return requested and (
+            agents_db.rows()[0]["status"] not in {"starting", "running"} or not agents_db.launched()[0].working
         )
 
 
@@ -277,6 +292,7 @@ def _create() -> None:
                 "model_type": "claude:haiku/low",
                 "label": "l",
                 "model_override_record": _OVERRIDE,
+                "reply_awaited": False,
             },
             row={
                 "session_id": _AGENT,
@@ -337,6 +353,15 @@ def _violations(world: _World) -> list[str]:
         token = _TOKENS[1] if row["kind"] == "replace" else json.loads(row["body"])["prompt"]
         if "message" not in (json.loads(row["response"]).get("error") or {}) and world.executed[token] != 1:
             found.append(f"性質2: 受け付けた依頼を実行していない {token}")
+    if world.hidden:
+        found.append("性質6: 始まる前の交代を持つ担当が、終わった担当に見えた")
+    failed = sum(
+        row["kind"] in agents_db.OPENINGS and row["response"] is not None and "error" in json.loads(row["response"])
+        for row in messages
+    )
+    told = sum(row["kind"] == "notice" for row in messages)
+    if told > failed or told < failed and world.operation not in {"interrupt", "stop", "close"}:
+        found.append(f"性質2: 失敗した起動と交代{failed}件を、頼んだ側へ{told}件知らせた")
     if remaining := world.wait():
         found.append(f"性質6: 終わった担当が待機の対象に残った {remaining}")
     for result in results:
@@ -422,6 +447,18 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
         case "forget-conversation":
             interleaving_mutants.replace(
                 monkeypatch, agents_db, "_remember_conversation", _MUTANT, lambda _original: lambda *_arguments: None
+            )
+        case "hide-waiting-replacement":
+            interleaving_mutants.replace(
+                monkeypatch,
+                agents_db,
+                "working",
+                _MUTANT,
+                lambda _original: lambda _connection, selected: selected["state"] in agents_db.OPEN_STATES,
+            )
+        case "silent-failed-opening":
+            interleaving_mutants.replace(
+                monkeypatch, agents_db, "_report_failed_opening", _MUTANT, lambda _original: lambda *_arguments: None
             )
         case "consume-before-print":
             interleaving_mutants.replace(monkeypatch, runner_wait, "collect", _MUTANT, _consume_first)

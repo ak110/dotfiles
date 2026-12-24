@@ -177,7 +177,7 @@ def test_a_restarted_supervisor_receives_the_running_command(tmp_path: pathlib.P
 def test_a_command_waits_until_its_previous_result_is_delivered(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.results["queue"] = CommandResult(True, "候補がある")
-    ops.replies = [sv.SEND_FAILED] * 3
+    ops.replies = ["refused"] * 3
     supervisor.step(_DUE, "gen-1")
     supervisor.step(_DUE + 30, "gen-1")
     supervisor.step(_DUE + periodic.INTERVAL_SECONDS, "gen-1")

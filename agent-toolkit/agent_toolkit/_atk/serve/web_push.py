@@ -32,6 +32,8 @@ _DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:notify\.win
 _KEY = re.compile(r"[A-Za-z0-9_-]+")
 _SEND_TIMEOUT = 5.0
 _SCAN_INTERVAL_SECONDS = 5.0
+# 406は、WNSが送信の頻度の超過を知らせる番号。 pyfltr: allow-comment
+_RETRY_STATUSES = frozenset({*network_failures.TRANSIENT_HTTP_STATUS_CODES, 406})
 WORKER_SCRIPT = Path(__file__).with_name("static") / "wi_push_worker.js"
 
 
@@ -141,12 +143,10 @@ def _send_with_retry(subscription: dict, payload: str, key_path: Path) -> int:
     def attempt(remaining: float) -> int:
         try:
             status = _send(subscription, payload, key_path, remaining)
-        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as error:
-            if isinstance(error, requests.exceptions.SSLError):
-                raise
+        except requests.exceptions.ConnectionError, requests.exceptions.Timeout:
             # 宛先の認証付きURLと応答本文を再試行のログに渡さない。 pyfltr: allow-comment
             raise _DeliveryPending("Web Pushの接続が切断されたか時間切れになった") from None
-        if status in network_failures.TRANSIENT_HTTP_STATUS_CODES:
+        if status in _RETRY_STATUSES:
             raise _DeliveryPending(f"Web Pushの一時失敗（HTTP {status}）")
         return status
 
@@ -189,6 +189,11 @@ class WebPush:
         except FileNotFoundError:
             return {}
 
+    def outcomes(self) -> dict[str, object]:
+        """購読ごとの、最後の送信の結果を返す。断られていなければ番号の代わりに`"ok"`にする。  pyfltr: allow-comment"""
+        with self.lock:
+            return {endpoint: item.get("refused", "ok") for endpoint, item in self._subscriptions().items()}
+
     def _recipients(self) -> dict:
         """送ってよい購読を返す。`serve_auth`が有効な間は、続いているログインの購読だけにする。  pyfltr: allow-comment"""
         subscriptions = self._subscriptions()
@@ -199,7 +204,8 @@ class WebPush:
 
     def update_subscription(
         self, endpoint: str, subscription: dict | None = None, *, remove: bool = False, login: str | None = None
-    ) -> bool:
+    ) -> dict | None:
+        """保存した購読を返す。購読が無ければ`None`を返す。  pyfltr: allow-comment"""
         with self.lock:
             subscriptions = self._subscriptions()
             if remove:
@@ -209,31 +215,51 @@ class WebPush:
                 stored = subscriptions.get(endpoint)
                 updated = subscription if subscription is not None else stored
                 if updated is None:
-                    return False
+                    return None
                 if login is not None:
                     updated = {**updated, "login": login}
                 if updated == stored:
-                    return True
+                    return updated
                 subscriptions[endpoint] = updated
             atomic_write(self.subscriptions_path, json.dumps(subscriptions))
-            return endpoint in subscriptions
+            return subscriptions.get(endpoint)
 
-    def _deliver(self, endpoint: str, subscription: dict, payload: str) -> bool | None:
+    def _deliver(self, endpoint: str, payload: str) -> bool | None:
+        """1つの宛先へ送り、届いたかを返す。宛先がもう無ければ`None`を返す。  pyfltr: allow-comment
+
+        届かなかった理由は購読に`refused`として残し、その端末の画面が次の操作を示す。次に届いた時に消す。  pyfltr: allow-comment
+        """
         with self.lock:
-            if self._recipients().get(endpoint) != subscription:
-                return None
-        status = _send_with_retry(subscription, payload, self.key_path)
+            subscription = self._recipients().get(endpoint)
+        if subscription is None:
+            return None
+        try:
+            status = _send_with_retry(subscription, payload, self.key_path)
+        except _DeliveryPending:
+            raise
+        except Exception:  # noqa: BLE001  # 1宛先の失敗で他の送信を止めない。詳細は秘匿のため記録しない
+            # ライブラリの例外文字列には宛先や応答本文が含まれ得る。 pyfltr: allow-comment
+            _LOGGER.warning("Web Pushの送信に失敗しました")
+            status = None
+        delivered = status is not None and 200 <= status < 300
         if status in (404, 410):
+            updated = None
+        else:
+            updated = {name: value for name, value in subscription.items() if name != "refused"}
+            if not delivered:
+                updated["refused"] = status
+                if status is not None:
+                    _LOGGER.warning("Web Pushの送信に失敗しました (HTTP %d)", status)
+        if updated != subscription:
             with self.lock:
                 latest = self._subscriptions()
                 if latest.get(endpoint) == subscription:
-                    del latest[endpoint]
+                    if updated is None:
+                        del latest[endpoint]
+                    else:
+                        latest[endpoint] = updated
                     atomic_write(self.subscriptions_path, json.dumps(latest))
-            return False
-        if not 200 <= status < 300:
-            _LOGGER.warning("Web Pushの送信に失敗しました (HTTP %d)", status)
-            return False
-        return True
+        return delivered
 
     def notify(self, title: str, url: str) -> Delivery:
         # 題名はロック画面にも出るため、呼び出し元は報告の中身を入れない。 pyfltr: allow-comment
@@ -241,21 +267,22 @@ class WebPush:
         with self.lock:
             subscriptions = self._recipients()
         subscribed = delivered = 0
-        for endpoint, subscription in subscriptions.items():
+        for endpoint in subscriptions:
             try:
-                outcome = self._deliver(endpoint, subscription, payload)
-            except Exception:  # noqa: BLE001  # 1宛先の失敗で他の送信を止めず、警告に残す
+                outcome = self._deliver(endpoint, payload)
+            except _DeliveryPending:
                 _LOGGER.warning("Web Pushの送信に失敗しました")
                 outcome = False
             subscribed += outcome is not None
             delivered += bool(outcome)
         return Delivery(subscribed, delivered)
 
-    def scan(self, entries: Sequence[Mapping[str, Any]], warnings: list[dict[str, str]] | None = None) -> None:
+    def scan(self, entries: Sequence[Mapping[str, Any]], warnings: list[dict[str, str]] | None = None) -> bool:
+        """新しいUWIを送り、届いたか断られたかが決まった宛先があったかを返す。  pyfltr: allow-comment"""
         with self.scan_lock:
-            self._scan(entries, warnings or [])
+            return self._scan(entries, warnings or [])
 
-    def _scan(self, entries: Sequence[Mapping[str, Any]], warnings: list[dict[str, str]]) -> None:
+    def _scan(self, entries: Sequence[Mapping[str, Any]], warnings: list[dict[str, str]]) -> bool:
         with self.lock:
             try:
                 stored = json.loads(self.known_path.read_text(encoding="utf-8"))
@@ -318,22 +345,22 @@ class WebPush:
             known.update((observed | settled) - targets.keys())
             added = [(name, entry) for name, entry in targets.items() if name not in known]
             subscriptions = self._recipients() if added else {}
+        decided = False
         for name, entry in added:
             payload = _payload(entry, name)
             sent = pending.get(name, set())
             remaining = False
-            for endpoint, subscription in subscriptions.items():
+            for endpoint in subscriptions:
                 recipient = hashlib.sha256(endpoint.encode()).hexdigest()
                 if recipient in sent:
                     continue
                 try:
-                    if self._deliver(endpoint, subscription, payload) is not None:
+                    # 断られた宛先には送り直さない。購読し直す画面の一覧に、未回答のUWIが出ている。 pyfltr: allow-comment
+                    if self._deliver(endpoint, payload) is not None:
                         sent.add(recipient)
+                        decided = True
                 except _DeliveryPending:
                     remaining = True
-                except Exception:  # noqa: BLE001  # 1宛先の失敗で他の送信を止めない。詳細は秘匿のため記録しない
-                    # ライブラリの例外文字列には宛先や応答本文が含まれ得る。 pyfltr: allow-comment
-                    _LOGGER.warning("Web Pushの送信に失敗しました")
             if remaining:
                 pending[name] = sent
                 if "notice_path" in entry:
@@ -352,6 +379,7 @@ class WebPush:
             state["baseline_unknown"] = sorted(baseline_unknown)
         if state != stored:
             atomic_write(self.known_path, json.dumps(state), fsync=True)
+        return decided
 
 
 def default_directory() -> Path:
@@ -385,6 +413,7 @@ def send(title: str, path: str) -> Delivery:
 def register(
     app: quart.Quart,
     load_entries: Callable[[], tuple[list[wi_operations.NotificationEntry], list[dict[str, str]]]],
+    publish: Callable[[], None],
     *,
     directory: Path | None = None,
 ) -> None:
@@ -414,7 +443,8 @@ def register(
             subscription = None if remove or data.get("check") is True else _subscription(data)
             login = (quart.request.scope.get("atk_session") or {}).get("id")
             saved = await asyncio.to_thread(push.update_subscription, endpoint, subscription, remove=remove, login=login)
-            return {"subscribed": saved}
+            refused = {"refused": saved["refused"]} if saved is not None and "refused" in saved else {}
+            return {"subscribed": saved is not None, **refused}
         except ValueError:
             return {"error": "購読情報が不正です"}, 400
         except Exception:  # noqa: BLE001  # HTTP境界。失敗を500の応答へ変換する
@@ -436,15 +466,30 @@ def register(
     async def scan_for_new_entries():
         stop = asyncio.Event()
 
-        def scan():
+        outcomes: dict[str, object] = {}
+
+        def scan() -> bool:
+            """開いている画面が、届くかを調べ直す時かを返す。  pyfltr: allow-comment"""
+            nonlocal outcomes
+            decided = False
             try:
-                push.scan(*load_entries())
+                decided = push.scan(*load_entries())
             except Exception:  # noqa: BLE001  # 定期走査の境界。失敗を警告に残して継続する
                 _LOGGER.warning("Web Pushの通知対象を取得できませんでした")
+            try:
+                # process-loopなど別のプロセスの送信の結果も、購読の記録から分かる。 pyfltr: allow-comment
+                latest = push.outcomes()
+            except Exception:  # noqa: BLE001  # 定期走査の境界。失敗を警告に残して継続する
+                _LOGGER.warning("Web Pushの購読情報を読めませんでした")
+                return decided
+            changed = latest != outcomes
+            outcomes = latest
+            return decided or changed
 
         async def run():
             while not stop.is_set():
-                await asyncio.to_thread(scan)
+                if await asyncio.to_thread(scan):
+                    publish()
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=_SCAN_INTERVAL_SECONDS)
 

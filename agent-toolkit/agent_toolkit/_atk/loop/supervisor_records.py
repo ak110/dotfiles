@@ -242,11 +242,15 @@ def launch_releases(launch: Launch, engines: Iterable[str], now: float, wait: fl
     return {engine: min(values, default=now + wait) for engine, values in times.items()}
 
 
-class WakeResult(enum.StrEnum):
+class Delivery(enum.StrEnum):
+    """担当へ渡す伝言の状態（`runner_client.deliver`）。  pyfltr: allow-comment"""
+
+    WAITING = "reserved"
     ACCEPTED = "accepted"
-    RETRY = "not_delivered_retry"
-    HANDOFF = "not_delivered_handoff"
+    NOT_DELIVERED = "not_delivered"
     UNCONFIRMED = "unconfirmed"
+    GONE = "gone"
+    """担当がないか、破棄されていて、どの伝言も渡せない。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -283,26 +287,18 @@ class CommandState(enum.Enum):
 
 class WakeAttempt(TypedDict):
     session: str
+    text: str | None
+    """渡す本文。前の版が送った伝言ではNoneで、担当のDBの行だけを確かめる。  pyfltr: allow-comment"""
     items: list[str]
     at: float
     periodic: dict[str, float | None]
     rotation: str | None
     cutoff: float | None
     token_notice: bool
+    in_turn: bool
+    idle_since: float | None
+    """伝言が渡らないまま、会話が動いていないと初めて見た時刻。  pyfltr: allow-comment"""
     policies: NotRequired[str]
-
-
-def wake_result(delivery: str | None) -> WakeResult:
-    if delivery == "reply_queued":
-        # 起こしは、担当が受け取るまで受理の照会を続ける。  # pyfltr: allow-comment
-        return WakeResult.UNCONFIRMED
-    if delivery in DELIVERED:
-        return WakeResult.ACCEPTED
-    if delivery in ("reply_handoff_required", UNRESUMABLE):
-        return WakeResult.HANDOFF
-    if delivery == SEND_FAILED:
-        return WakeResult.RETRY
-    return WakeResult.UNCONFIRMED
 
 
 class _StartArguments(TypedDict):
@@ -341,10 +337,17 @@ class Operations(Protocol):
     def start(self, key: str, arguments: LaunchArguments) -> Launch: ...
     def stop(self, session_id: str) -> None: ...
     def info(self, session_id: str) -> SessionInfo: ...
-    def send(self, session_id: str, text: str) -> str | None: ...
-    def send_wake(self, session_id: str, text: str, delivery_id: str) -> WakeResult: ...
-    def wake_status(self, session_id: str, delivery_id: str) -> WakeResult: ...
-    def release_predecessor(self, session_id: str) -> bool: ...
+    def deliver(self, session_id: str, delivery_id: str, text: str | None) -> Delivery:
+        """伝言を担当のDBへ1回だけ足し、今の状態を返す。確かめられなければ`OSError`を送出する。  pyfltr: allow-comment
+
+        同じ配送IDで何度呼んでも、足すのは1回である。
+        """
+        ...
+
+    def release_predecessor(self, session_id: str) -> bool:
+        """前任を破棄し、残る伝言で動き出さないと確かめられたかを返す。  pyfltr: allow-comment"""
+        ...
+
     def take_over_children(self, predecessor: str) -> str | None:
         """交代したオーケストレーターの全世代の未回収の担当を引き取る。失敗したら理由を返す。  pyfltr: allow-comment"""
 
@@ -385,19 +388,12 @@ class Operations(Protocol):
 
 Outcome = Literal["continue", "stop"]
 
-DELIVERED = frozenset({"reply_started", "steered", "queued", "reply_queued", "reply_duplicate"})
-"""agents_serverが本文をオーケストレーターへ渡したか、渡すまで預かった配送の結果。  pyfltr: allow-comment
+UNDELIVERED_LIMIT = 2
+"""続けてこの回数渡せなかった会話は、伝言を受け取れないとみなして交代する。  pyfltr: allow-comment"""
+WAKE_TIMEOUT_SECONDS = 900
+"""会話が動かないまま伝言を受け取らない時間がこの長さに達したら交代する。  pyfltr: allow-comment
 
-預かった追送（`reply_queued`）を後で渡せなければ、スーパーバイザーの待機へ通知が届く。
-"""
-UNRESUMABLE = "unresumable"
-"""送信先の会話の記録が無く、どの送信でも再開できない送信の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
-SEND_FAILED = "send_failed"
-"""送信が失敗した結果。一時的な失敗を含むので、`SEND_FAILURE_LIMIT_SECONDS`続いた時だけ交代する。  pyfltr: allow-comment"""
-SEND_FAILURE_LIMIT_SECONDS = 900
-"""送信の失敗がこの時間続いたら、再開できないとみなして交代する。  pyfltr: allow-comment
-
-起動枠の待ち、配送の成否の未確定、再開の競合は送信の上限（120秒）の数回分で解ける。
+起動枠の空きを待つ間も含む。
 """
 FAILURE_WINDOW_SECONDS = 3600
 """この時間内に`supervisor.FAILURE_LIMIT`回オーケストレーターが止まったら、起こし直しを休む。  pyfltr: allow-comment"""
@@ -410,7 +406,7 @@ FAILURE_PAUSE_SECONDS = 1800
 FAILURE_NOTICE_SECONDS = 1800
 """監査役の起動照会かオーケストレーターへの送信が同じ理由でこの時間失敗し続けたら、1回通知する。  pyfltr: allow-comment
 
-送信の交代（`SEND_FAILURE_LIMIT_SECONDS`）と起動の待ち（`LAUNCH_TIMEOUT_SECONDS`）で解けない失敗だけを通知する長さにする。
+伝言を受け取らない会話の交代（`WAKE_TIMEOUT_SECONDS`）と起動の待ち（`LAUNCH_TIMEOUT_SECONDS`）で解けない失敗だけを通知する長さにする。
 """
 LATE_LAUNCH_SECONDS = 3600
 """見限った起動を点検のたびに照会する時間。  pyfltr: allow-comment"""
@@ -448,11 +444,6 @@ HANDOFF_STALL_SECONDS = 600
 """交代を求めた会話が結果を保留したままでも、伝言を届けずに区切りを待つ秒数。  pyfltr: allow-comment
 
     残るバックグラウンドの処理が終わらない間は区切りが来ず、待ち続けると交代も起こしも止まる（2026-12-22に約4時間）。
-"""
-IN_TURN_RETRY_SECONDS = 60
-"""turnの途中か保留中に送れなかった時、同じ会話へ送り直すまでの間隔。  pyfltr: allow-comment
-
-交代はturnの区切りの判定に任せる。
 """
 
 
@@ -492,7 +483,8 @@ AUDIT_REQUESTS_SAVED = (
 class PendingItem(TypedDict, total=False):
     id: Required[str]
     queued_at: float
-    unconfirmed_predecessor: str
+    unconfirmed: list[str]
+    """担当へ渡ったか確かめられない伝言が運んだ項目のID。  pyfltr: allow-comment"""
     lost: int
     session: str | None
     status: str | None
@@ -513,7 +505,7 @@ class PendingItem(TypedDict, total=False):
     release: str
     keep: bool
     superseded: bool
-    """受理を確かめている間に取り消しか置き換えが届いた指示。一覧へ入れず、送り直さない。  pyfltr: allow-comment"""
+    """渡るのを待つ間に取り消しか置き換えが届いた指示。一覧へ入れず、送り直さない。  pyfltr: allow-comment"""
     revokes: list[str]
     """取り消しか置き換えが遡る伝言の全部。届いた時に、続けて守る指示の一覧から外す。  pyfltr: allow-comment"""
     audit: str
@@ -720,8 +712,13 @@ class State:
     成功したら消し、最後の失敗から時間が過ぎた記録は止んだとみなす（`supervisor_streaks.alive`）。
     交代の後も同じ理由の失敗なら続きとして数える。  pyfltr: allow-comment
     """
-    send_failed_since: float | None = None
-    """今のオーケストレーターへの送信が失敗し続けている最初の時刻。届くか動いていると分かれば消す。  pyfltr: allow-comment"""
+    undelivered: int = 0
+    """今のオーケストレーターへ続けて渡せなかったか、確かめられなかった伝言の数。渡るか交代したら0へ戻す。
+
+    pyfltr: allow-comment
+    """
+    undelivered_at: float | None = None
+    """最後に渡せなかった時刻。区切りの来ない会話へは、上限の後も間隔を空けて送り直す。  pyfltr: allow-comment"""
     journal_restarts: int = 0
     """待機記録が消えて番号が1から始まり直した回数。項目のIDと本文のファイル名を前の記録と分ける。  pyfltr: allow-comment"""
     legacy_scheduler_id: str | None = None
@@ -754,14 +751,10 @@ class State:
 
     pyfltr: allow-comment
     """
-    in_turn_retry_at: float | None = None
-    """turnの途中か保留中の送信が届かなかった時、次に送り直してよい時刻。  pyfltr: allow-comment"""
     wake_attempts: dict[str, WakeAttempt] = dataclasses.field(default_factory=dict)
+    """担当へ渡るのを待つ伝言。この版が足すのは同時に1つだけである。  pyfltr: allow-comment"""
     wake_sequence: int = 0
     drain: DrainState | None = None
-    wake_release_required: bool = False
-    """現在のオーケストレーターへの起こしが一時でも未確定なら、交代時に書き込みの解放を先に確かめる。  pyfltr: allow-comment"""
-
     children_from: str | None = None
     """担当の引き取りが済んでいない前任のオーケストレーター。成功するまで点検のたびに試す。  pyfltr: allow-comment"""
 
@@ -797,21 +790,11 @@ def load(directory: pathlib.Path) -> State:
         state.abandoned = dict.fromkeys(raw["abandoned"], 0.0)
     if "cutoff_delivered" not in raw and state.last_wake_at:
         state.cutoff_delivered = state.last_wake_at
-    legacy_unconfirmed = raw.get("wake_unconfirmed") or state.send_failed_since is not None
-    if "wake_attempts" not in raw and legacy_unconfirmed and state.orchestrator:
-        state.wake_release_required = True
-        state.send_failed_since = None
-        if state.pending_handoff is not None:
-            state.pending_handoff["release"] = "waiting"
-        state.wake_attempts["legacy"] = WakeAttempt(
-            session=state.orchestrator,
-            items=[item["id"] for item in state.pending],
-            at=state.last_wake_at,
-            periodic={},
-            rotation=None,
-            cutoff=None,
-            token_notice=False,
-        )
+    for attempt in state.wake_attempts.values():
+        # 前の版は、マージ待ちの知らせを含む伝言だけに本文を残した。  # pyfltr: allow-comment
+        attempt.setdefault("text", None)
+        attempt.setdefault("in_turn", False)
+        attempt.setdefault("idle_since", None)
     return state
 
 

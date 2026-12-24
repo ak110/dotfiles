@@ -106,6 +106,20 @@ MUTANTS = (
         ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
     ),
     Mutant(
+        f"{_SERVER}/runner_interleaving_test.py",
+        "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+        "hide-waiting-replacement",
+        "性質6: 始まる前の交代を持つ担当が、終わった担当に見えた",
+        ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
+    ),
+    Mutant(
+        f"{_SERVER}/runner_interleaving_test.py",
+        "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+        "silent-failed-opening",
+        "を、頼んだ側へ0件知らせた",
+        ("test_every_kill_and_arrival_keeps_requests_and_results[none]",),
+    ),
+    Mutant(
         f"{_ATK}/git_sync_interleaving_test.py",
         "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
         "rebase-prefers-local",
@@ -276,7 +290,7 @@ MUTANTS = (
         f"{_ATK}/loop/supervisor_interleaving_test.py",
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "wake-timeout-ignored",
-        "性質14: 起こしの失敗が期限で交代に至らない",
+        "性質14: 渡らない伝言が期限で交代に至らない",
         ("test_wake_deadline",),
     ),
     Mutant(

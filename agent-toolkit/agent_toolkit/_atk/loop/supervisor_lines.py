@@ -64,6 +64,12 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
     head = f"- [{item['id']}]"
     if "drain" in item:
         return f"{head} {_drain_text(item)}"
+    if "unconfirmed" in item:
+        carried = "、".join(item["unconfirmed"]) or "項目なし"
+        return (
+            f"{head} 前の伝言（{carried}）が{item.get('session')}へ渡ったか確かめられなかった。送り直していない。"
+            f"処置した伝言IDと状態を確かめ、処置していない項目だけを処置する。本文 {item.get('body') or '（残っていない）'}"
+        )
     if "lost" in item:
         return (
             f"{head} 待機記録が古い行を畳んだため、"
@@ -77,7 +83,6 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
             f"{head} 定期: {title}。{capacity}{action}。"
             f"スーパーバイザーは出力の取得だけを済ませた。判断と処置はこのturnで行う。コマンドの出力 {item.get('body')}"
             + _inlined(item.get("body"), shown, "出力の全文", item)
-            + _predecessor_note(item)
         )
     if "uwi_answered" in item:
         return (
@@ -115,7 +120,6 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
             "\n  本文の事項へ対処する。担当のturnは続いており、終了は別の項目で届く。"
             + _inlined(item.get("body"), shown)
             + _improvement_note(item)
-            + _predecessor_note(item)
         )
     body = item.get("body") or "（本文なし）"
     line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
@@ -134,7 +138,7 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
         line += "\n  失敗の診断（同じ追送を再送してよいかの判断に使う）: " + json.dumps(diagnostic, ensure_ascii=False)
     if action := item.get("next_action"):
         line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
-    return line + _improvement_note(item) + _predecessor_note(item)
+    return line + _improvement_note(item)
 
 
 def _drain_text(item: PendingItem) -> str:
@@ -244,14 +248,6 @@ def _quoted(label: str, text: str) -> str:
         return ""
     quoted = "\n".join(f"    {line}".rstrip() for line in text.splitlines())
     return f"\n  {label}:\n{quoted}"
-
-
-def _predecessor_note(item: PendingItem) -> str:
-    if not (predecessor := item.get("unconfirmed_predecessor")):
-        return ""
-    return (
-        f"\n  前任（{predecessor}）へ送ったが受理を確かめられなかった。atk agents showなどで処置済みかを確かめてから着手する。"
-    )
 
 
 def _improvement_note(item: PendingItem) -> str:

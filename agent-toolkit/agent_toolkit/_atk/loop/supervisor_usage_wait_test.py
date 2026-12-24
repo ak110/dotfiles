@@ -95,20 +95,19 @@ def test_long_wait_keeps_predecessor_until_a_successor_can_start(tmp_path: pathl
     assert ops.stopped == [orchestrator] and ops.arguments[-1]["excluded_engines"] == ["claude"]
 
 
-def test_long_wait_after_lost_wake_response_does_not_block_delivery(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_a_long_wait_does_not_replace_the_orchestrator_while_a_message_is_waiting(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     ops.status[orchestrator] = "completed"
-    ops.replies = ["lost_response"]
+    ops.replies = ["reserved"]
     supervisor.step(NOW + 10, "gen-1")
+    ops.status[orchestrator] = "running"
     ops.quota[orchestrator] = _waiting(NOW + 3600)
-    ops.end("worker-b")
     supervisor.step(NOW + 40, "gen-1")
-    assert supervisor.state.wake_release_required and not supervisor.state.wake_attempts
-    assert supervisor.state.pending_handoff is None
-    supervisor.step(NOW + 1800, "gen-1")
-    assert ops.sent[-1][0] == orchestrator and "worker-b" in ops.sent[-1][1]
-    assert not ops.stopped
+    assert supervisor.state.pending_handoff is None and not ops.stopped
+    ops.settle(supervisor_records.Delivery.ACCEPTED)
+    supervisor.step(NOW + 70, "gen-1")
+    assert supervisor.state.orchestrator != orchestrator and ops.stopped == [orchestrator]
 
 
 def test_running_without_usage_wait_is_not_read_as_quota() -> None:

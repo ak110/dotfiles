@@ -146,7 +146,7 @@ def format_text(data: Snapshot) -> str:
     if sup["pending_count"] and sup["oldest_pending_age_seconds"] is not None:
         pending_text += f"（最古 {_fmt_age(sup['oldest_pending_age_seconds'])}）"
     if held := sup.get("held_wakes"):
-        pending_text += f"、受理・未配送の確証待ち {len(held)}配送"
+        pending_text += f"、担当へ渡るのを待つ伝言 {len(held)}通"
     if sup.get("overdue_periodic") is None:
         pending_text += "、定期の期限超過 未確認（状態か実施の記録を読めない）"
     elif overdue := sup["overdue_periodic"]:

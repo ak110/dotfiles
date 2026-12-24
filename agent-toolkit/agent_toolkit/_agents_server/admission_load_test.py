@@ -227,7 +227,7 @@ def test_waiting_start_reports_the_reason_before_the_caller_gives_up(host: _Host
             host.start("new", limit=admission.Limit(1, "agents_concurrency=1"), wait_limit=admission.START_WAIT_SECONDS)
         )
     assert "agents_concurrency=1" in str(raised.value) and "担当を起動していない" in str(raised.value)
-    assert "もう一度出せる" in raised.value.next_action
+    assert "もう一度出せる" in raised.value.next_action and "`start_submit`" in raised.value.next_action
     assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE
     assert admission.observe(host.root, now=host.now).waiting == 0
     assert admission.LOAD_INTERVAL_SECONDS < admission.START_WAIT_SECONDS

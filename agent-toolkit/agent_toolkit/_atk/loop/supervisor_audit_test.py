@@ -271,7 +271,7 @@ def test_audit_starts_while_only_due_periodic_jobs_keep_failing_to_arrive(tmp_pa
     """
     supervisor, orchestrator = _started(tmp_path, ops)
     supervisor.state.periodic_origin = NOW - 24 * 3600
-    ops.replies = [supervisor_records.SEND_FAILED] * 1000
+    ops.replies = ["refused"] * 1000
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
     auditor = supervisor.state.audit_session
     assert auditor is not None
@@ -414,12 +414,15 @@ def test_only_exhausted_periodic_wakes_extend_the_interval(tmp_path, ops, monkey
         st.pending.append({"id": "m", "periodic": "publication"} if decision == "publication" else {"id": "m"})
         attempt = supervisor_records.WakeAttempt(
             session=orchestrator,
+            text="伝言",
             items=["m"],
             at=NOW + 10,
             periodic={},
             rotation=None,
             cutoff=None,
             token_notice=False,
+            in_turn=False,
+            idle_since=None,
         )
         supervisor._accept_wake(attempt)  # noqa: SLF001
     if decision == "pending":
