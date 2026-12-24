@@ -3,6 +3,7 @@
 隔離 `$HOME` に現在のリポジトリを複製して install.sh を実行し、chezmoi による
 デプロイが行われることを検証する。隔離の対象は `$HOME` と `PATH` であり、外部到達性は
 遮断しない。install.sh 配下の `uv tool install` は PyPI へ到達できる状態を保つ。
+ただし、公開されたばかりの大きなパッケージの取得で時間切れになるのを防ぐため、依存は `uv.lock` の版に固定する。
 uvのキャッシュと検証用Pythonは親環境から再利用し、外部到達性設定（プロキシ変数）も引き継ぐ。
 
 到達先を差し替えられる分岐は、次の手段で実 GitHub・実 HTTP への接続を置き換える。
@@ -14,12 +15,16 @@ uvのキャッシュと検証用Pythonは親環境から再利用し、外部到
 - Codex CLIの導入分岐は複製したリポジトリ内の導入モジュールをテスト用実装へ置き換えて回避
 - miseのツールチェーン導入は隔離HOME内の代替miseで模擬し、規範配置の検査を維持する
 - systemd user managerは隔離HOME内の代替systemctlで模擬する
+
+pyfltr: allow-comment
 """
 
 import http.server
+import importlib.metadata
 import json
 import os
 import pathlib
+import re
 import shutil
 import socketserver
 import subprocess
@@ -119,6 +124,9 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
     _write_fake_mise(local_bin / "mise")
     _write_fake_systemctl(local_bin / "systemctl")
 
+    constraints = tmp_path / "constraints.txt"
+    versions = _write_locked_constraints(constraints, uv_bin)
+
     # 3. tmuxプラグインのclone元をローカルミラーへ差し替える（実GitHubへの接続を置き換える）。
     # 戻り値のコミットSHAは末尾のアサーションで実際のclone結果と一致するか確かめる。
     mirror_base = tmp_path / "git-mirrors"
@@ -140,6 +148,7 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
                 "LANG": "C.UTF-8",
                 "UV_CACHE_DIR": uv_cache_dir,
                 "UV_PYTHON": sys.executable,
+                "UV_CONSTRAINT": str(constraints),
                 "DOTFILES_TMUX_PLUGIN_ORIGIN_BASE": f"file://{mirror_base}",
                 "DOTFILES_STATUSLINE_DOWNLOAD_URL": f"http://127.0.0.1:{port}/binary",
                 **_external_reachability_env(),
@@ -168,6 +177,11 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
     )
     assert not (rules_dir / "agent-toolkit").exists(), "廃止した常時規範の配布先が作られた"
 
+    installed = _tool_versions(fake_home)
+    assert "claude-agent-sdk" in installed, "pytoolsの依存が導入されていない"
+    unlocked = {name: version for name, version in installed.items() if versions.get(name, version) != version}
+    assert not unlocked, f"uv.lockと違う版を取得した: {unlocked}"
+
     plugins_dir = fake_home / ".tmux" / "plugins"
     assert (plugins_dir / "tpm").is_dir(), "tpmが導入されていない"
     assert _rev_parse_head(plugins_dir / "tpm") == tpm_sha, "tpmのclone内容がミラーと一致しない"
@@ -178,6 +192,22 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
     assert (fake_home / ".local" / "bin" / "claude-statusline").read_bytes() == _FAKE_BINARY, (
         "claude-statuslineバイナリが配置されていない"
     )
+
+
+def _write_locked_constraints(path: pathlib.Path, uv: pathlib.Path) -> dict[str, str]:
+    """`uv.lock`の版だけを許す制約を書き、名前と版の対応を返す。  pyfltr: allow-comment"""
+    argv = [str(uv), "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project", "--no-annotate", "--no-header"]
+    text = subprocess.run(argv, cwd=REPO_ROOT, check=True, capture_output=True, text=True).stdout
+    path.write_text(text, encoding="utf-8")
+    pins = (line.partition(";")[0].strip().partition("==") for line in text.splitlines())
+    return {name: version for name, separator, version in pins if separator}
+
+
+def _tool_versions(home: pathlib.Path) -> dict[str, str]:
+    """隔離したHOMEの`uv tool`の環境に入ったパッケージの名前と版を返す。  pyfltr: allow-comment"""
+    paths = [str(path) for path in (home / ".local" / "share" / "uv" / "tools").glob("*/lib/python*/site-packages")]
+    found = importlib.metadata.distributions(path=paths)
+    return {re.sub(r"[-_.]+", "-", item.metadata["Name"]).lower(): item.version for item in found}
 
 
 def _copy_repo(src: pathlib.Path, dst: pathlib.Path) -> None:
