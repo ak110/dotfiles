@@ -42,7 +42,7 @@ atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<そ�
   直し方は[対話で起票・コメント反映する](#対話で起票コメント反映する)の「着手前後の編集境界」で選ぶ
 - 処理中の項目: 画面か `atk wi list` で所有者の種類・場所（`<ユーザー>@<ホスト>`）・判定・着手からの経過を確認する。
   同じPCでもOSユーザーが異なる場合やWindowsとWSLでは別の場所になる。
-  時間だけでは戻らず、所有者の場所でセッションや担当の終了を確認すると `inbox` に戻る。
+  時間が経つだけでは戻らず、所有者の場所の`atk`がセッションや担当の終了を確かめると、自動で `inbox` に戻る。
   長期化・判定不能は `atk status` の要対応を見る。
   `atk wi process-loop status` と `atk config repos` で、所有者の場所に限らず、稼働中の場所に対象のcloneがあり `process_loop` の対象なら、手で戻さず巡回に任せる。
   どこも稼働していないか、稼働中の全場所で対象外と確かめた場合だけ、WI詳細の「inboxへ戻す」を使うか判断する。
@@ -165,7 +165,8 @@ AWIには`priority`を`high`・`normal`・`low`の3つから付けられ、省�
 
 process-loopは、全リポジトリの着手できるAWIを`high`・`normal`・`low`の順、同じ優先度では登録の古い順に1列に並べ、上から割り当てる。
 依存でつながる項目は同じレーンにまとめる。
-順番は選び直さず、待つ条件を付けるか、見送りで閉じるか、同じ箇所を変えている別の場所に1回だけ任せる時にだけ外す。
+この順番は選び直さない。
+項目を列から外すのは、待つ条件を付ける時、見送りで閉じる時、同じ箇所を変えている別の場所に1回だけ任せる時だけである。
 
 ### 一覧・検索コマンド
 
@@ -197,7 +198,7 @@ process-loopは、全リポジトリの着手できるAWIを`high`・`normal`・
 未完了のWIや未保存の変更は退避しない。
 
 退避後は対象リポジトリの作業ツリーで `atk wi grep --summary-only --state=all <検索語>` でファイル名と状態を調べ、`atk wi show <WIのファイル名>` で本文を読む。添付の場所は変わらない。
-浅い複製のprivate-notesでは退避時と本文の読み取り時に `git fetch --unshallow` で履歴を自動取得し、取得に失敗したときだけ `git fetch`（浅い複製なら `git fetch --unshallow`）を案内する。
+浅い複製のprivate-notesでは退避時と本文の読み取り時に `git fetch --unshallow` で履歴を自動取得し、取得に失敗したときは、private-notesで実行する `git fetch`（浅い複製なら `git fetch --unshallow`）を案内する。
 手動で調べる場合は `wi-archive/YYYYMM.json`（採番月）のファイル名に対応する `commit` と `path` を使い、`git show <commit>:<path>` で読む。
 再開には手動でファイルを複製せず、採用済みなら `atk wi return-to-inbox --state=adopted <WIのファイル名>`、不採用なら `atk wi return-to-inbox --state=rejected <WIのファイル名>` を使う。
 本文の`## 処理結果`から最後の採否の記録（採否・処理日時・対応commit・メモ）が除かれ、同じ名前でinboxへ戻り、台帳からその項目が消える。
@@ -281,15 +282,20 @@ process-loopは、別のPC、同じPCの別のOSユーザー、同じPCのWindow
 2. 処理するリポジトリをcloneし、`atk config repos set <リポジトリ> --process-loop --path <作業ツリー>`で対象にする。
 3. 各場所で、互いのSSHの接続先を`atk config add remote_hosts <ユーザー>@<ホスト>`で登録する。
    稼働の表示と画面に使うため、登録しなくても処理は進む。
-   同じPCのWindowsとWSLでユーザー名も同じなら、先にWSLのホスト名を変える。
-   WSLは既定でWindowsと同じホスト名を使うので、そのままでは`status`で見分けられず、`--to`を付けた伝言が両方に当たる。
-   変える前の名前で処理中のWIは、変えた後は自動で戻らない。
-   WSLでprocess-loopを動かしていたなら、止めてから`atk wi list`で、WSLが処理中のWIが無いことを確かめる。
-   WSLの`/etc/wsl.conf`の`[network]`に`hostname = <別の名前>`を書き、Windows側で`wsl --shutdown`（動いているWSLがすべて止まる）を実行してから起動し直す（[WSLの設定](https://learn.microsoft.com/windows/wsl/wsl-config)）。
+   同じPCのWindowsとWSLでユーザー名も同じなら、先に[WSLのホスト名を変える](#同じpcのwindowsとwslで動かす時)。
 4. `atk wi process-loop run`を実行するか、Linuxでは[サービスとして常駐](#linuxでサービスとして常駐させる)させる。
 5. `atk wi process-loop status`で、どの場所も稼働中と出ることを確かめる。
    接続できない場所は「応答なし」と出て、停止と区別できる。
    この端末だけを見るなら`--local`を付ける。
+
+#### 同じPCのWindowsとWSLで動かす時
+
+WSLは既定でWindowsと同じホスト名を使うので、そのままでは`status`で見分けられず、`--to`を付けた伝言が両方に当たる。
+変える前の名前で処理中のWIは、変えた後は自動で戻らない。
+WSLでprocess-loopを動かしていたなら、止めてから`atk wi list`で、WSLが処理中のWIが無いことを確かめる。
+WSLの`/etc/wsl.conf`の`[network]`に`hostname = <別の名前>`を書き、Windows側で`wsl --shutdown`（動いているWSLがすべて止まる）を実行してから起動し直す（[WSLの設定](https://learn.microsoft.com/windows/wsl/wsl-config)）。
+
+#### 伝言の届き方
 
 伝言（`atk wi process-loop tell`）は次のように届く。
 

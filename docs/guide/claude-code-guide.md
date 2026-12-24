@@ -69,7 +69,7 @@
 止める時は`atk agents kill --arguments='{"session_id":"<session-id>"}'`を使う（作業は中断される）。
 
 終わった委譲先は、起動したセッションで`atk agents wait`を実行して結果を受け取る。
-通知やほかの担当の結果だけなら、対象の終了結果を受け取るまで待つ。
+通知やほかの担当の結果だけが返った時は、対象の終了結果を受け取るまで`atk agents wait`を繰り返す。
 受け取った後に`atk agents stop --arguments='{"session_id":"<session-id>"}'`で破棄する。
 
 IDが`a2-`で始まらない委譲先は、古い版の管理サービスが動かしている。

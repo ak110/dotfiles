@@ -68,7 +68,8 @@ codex-daemon-restart
 
 - OSごとの接続判定の差:
   - Linux: ソケット接続を`/proc/net/unix`で数え、相手プロセスを`ss`で示す
-  - Windows: 稼働中のCodexからdaemon接続し得る起動形（引数なし対話・`resume`・`app-server proxy`など）を接続とみなす（`exec`・`--no-daemon`・`app-server --stdio`・`unix:`以外の`--remote`は除外。未接続を数えて延期する場合がある）
+  - Windows: 稼働中のCodexからdaemon接続し得る起動形（引数なし対話・`resume`・`app-server proxy`など）を接続とみなす（`exec`・`--no-daemon`・`app-server --stdio`・`unix:`以外の`--remote`は除く）。
+    このため、実際には接続していないCodexがあるだけでも延期する場合がある
 - 共通の制約: リモート操作が有効なdaemon（`--remote-control`または`~/.codex/app-server-daemon/settings.json`の設定）では遠隔接続を数えられないため延期する。
   `daemon version`や`thread/loaded/list`は疎通とロード済みスレッドを示すだけで、無接続確認に使えない
 

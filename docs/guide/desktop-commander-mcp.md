@@ -80,7 +80,9 @@ Disable-ScheduledTask -TaskName McpAuthProxy
 手動でタスクを再起動すると実行中の処理が失われるため、処理を終えてから再起動する。
 30分使わずに時間切れになったセッションは、次の呼び出しでMcpAuthProxyが作り直す。
 
-旧版からの移行時は、先にdotfilesの作業ツリーで追跡先を確認し、`git pull --ff-only`で新版に更新する。
+### 旧版から移行する時
+
+先にdotfilesの作業ツリーで追跡先を確認し、`git pull --ff-only`で新版に更新する。
 更新に失敗した場合や、次のコマンドで停止処理が見つかった場合は、旧版のままなので`update-dotfiles`を実行しない。
 
 ```powershell
