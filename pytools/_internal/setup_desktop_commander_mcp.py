@@ -77,9 +77,10 @@ def _prerequisites() -> str | tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
     if missing:
         return (
             f"{', '.join(missing)} が {directory} にないため、DesktopCommanderBridge・McpAuthProxyの導入を見送った。"
-            "公開ホスト名（`tailscale funnel --bg 8020`で公開した名前）をpublic_hostへ、"
+            "公開ホスト名（`tailscale status`で分かる`<マシン名>.<tailnet名>.ts.net`）をpublic_hostへ、"
             "承認画面で入力するパスワードをowner_codeへ書き、"
-            "`update-dotfiles`を再実行する。手順はdocs/guide/desktop-commander-mcp.mdにある"
+            "`update-dotfiles`を再実行してから`tailscale funnel --bg 8020`で公開する。"
+            "手順はdocs/guide/desktop-commander-mcp.mdにある"
         )
     mise_bin = setup_mise_binary.find_mise_binary()
     if mise_bin is None:

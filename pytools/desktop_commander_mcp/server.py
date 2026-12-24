@@ -2,7 +2,8 @@
 # （commit c47a6a8496ab16252b587a8db16ce51964c2d896）。
 # dotfilesでの変更は、承認画面のCSPからform-actionを外したことと、複数接続を1つの上流セッションへ集約し
 # JSON-RPCのidを中継の間だけ一意な値へ置き換え、失われたセッションを作り直す（_sessions.py）ことと、
-# owner_codeの失敗を送信元ごとに数えることの3つで、該当箇所にコメントを付けた。  pyfltr: allow-comment
+# owner_codeの失敗を送信元ごとに数えることと、同時に扱う接続の数に上限を設けることと、
+# ログへ時刻と重大度を付けることと、承認画面の文字を14px以上にすることの6つで、該当箇所にコメントを付けた。  pyfltr: allow-comment
 # 許諾表示（MIT License）:
 #
 # MIT License
@@ -69,16 +70,18 @@ import hmac
 import html as _htmlmod
 import ipaddress
 import json
+import logging
 import os
 import pathlib
 import re
 import secrets
+import sys
 import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from pytools.desktop_commander_mcp._sessions import SESSION_HEADER, UpstreamSessions
+from pytools.desktop_commander_mcp._sessions import LOGGER, SESSION_HEADER, UpstreamSessions
 
 LISTEN_HOST = os.environ.get("MCP_PROXY_HOST", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("MCP_PROXY_PORT", "8020"))
@@ -121,6 +124,7 @@ DCR_WINDOW = int(os.environ.get("MCP_DCR_WINDOW", "3600"))
 DCR_MAX_PER_WINDOW = int(os.environ.get("MCP_DCR_MAX_PER_WINDOW", "30"))
 DCR_MAX_CLIENTS = int(os.environ.get("MCP_DCR_MAX_CLIENTS", "200"))
 CLIENT_SOCKET_TIMEOUT = float(os.environ.get("MCP_CLIENT_TIMEOUT", "30"))
+MAX_CONNECTIONS = int(os.environ.get("MCP_MAX_CONNECTIONS", "128"))
 
 _HEX_CHUNK_RE = re.compile(rb"^[0-9a-fA-F]{1,8}$")
 _rate_lock = threading.Lock()
@@ -435,6 +439,45 @@ def _cors(handler):
                         "Content-Type, Authorization, Accept, Mcp-Session-Id")
 
 
+# dotfilesでの変更: 認証の前の接続でスレッドが増え続けないよう、同時に扱う数に上限を設ける。
+class ProxyServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address, handler, limit=MAX_CONNECTIONS):
+        self._slots = threading.BoundedSemaphore(limit)
+        self._full = False
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            if not self._full:
+                LOGGER.warning("connection limit reached; refusing new connections")
+            self._full = True
+            self.shutdown_request(request)
+            return
+        self._full = False
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+    def handle_error(self, request, client_address):
+        LOGGER.error("request handling failed", exc_info=True)
+
+
+# dotfilesでの変更: 時刻と重大度で失敗を絞れるよう、標準のloggingで出力する。
+def configure_logging():
+    logging.basicConfig(stream=sys.stdout, level=logging.INFO, force=True,
+                        format="%(asctime)s %(levelname)s %(message)s", datefmt="%Y-%m-%dT%H:%M:%S%z")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MCPAuthProxy/1.2"
     sys_version = ""
@@ -444,13 +487,21 @@ class Handler(BaseHTTPRequestHandler):
         if CLIENT_SOCKET_TIMEOUT > 0:
             self.connection.settimeout(CLIENT_SOCKET_TIMEOUT)
 
+    def log_request(self, code="-", size="-"):
+        status = int(code) if str(code).isdigit() else 0
+        level = logging.ERROR if status >= 500 else logging.WARNING if status >= 400 else logging.INFO
+        self._log(level, self.requestline, int(code) if status else code, size)
+
     def log_message(self, format, *args):
+        self._log(logging.WARNING, *args)
+
+    def _log(self, level, *args):
         # Never log Authorization headers / tokens or raw newlines.
         msg = " ".join(str(a) for a in args).replace("\r", "\\r").replace("\n", "\\n")
         low = msg.lower()
         if "bearer" in low or "code=" in low or "secret" in low:
             msg = "[redacted]"
-        print(f"{self.address_string()} {msg}")
+        LOGGER.log(level, "%s %s", self.address_string(), msg)
 
     # ---- generic helpers ----
     def _body(self):
@@ -711,7 +762,7 @@ class Handler(BaseHTTPRequestHandler):
 <title>MCP 接続の承認</title></head><body style="font-family:sans-serif;max-width:560px;margin:40px auto">
 <h2>MCP 接続の承認</h2>
 <p>クライアント {who}（名前は自己申告で未検証）が <code>/mcp</code> へのアクセスを求めています。</p>
-<p style="word-break:break-all">リダイレクト先: <b>{esc(rhost)}</b><br><span style="font-size:0.85em;color:#555"><code>{esc(redirect_uri)}</code></span></p>
+<p style="word-break:break-all">リダイレクト先: <b>{esc(rhost)}</b><br><span style="font-size:0.875em;color:#555"><code>{esc(redirect_uri)}</code></span></p>
 {warn}
 <form method="post" action="/oauth/authorize">
 {auth_block}
@@ -794,9 +845,8 @@ class Handler(BaseHTTPRequestHandler):
                 "used": False,
             }
             _save_store(data)
-        print(f"{self.address_string()} approved client={client_id} "
-              f"redirect_host={_redirect_host(redirect_uri)} "
-              f"via={'cookie' if one_click else 'owner_code'}")
+        LOGGER.info("%s approved client=%s redirect_host=%s via=%s", self.address_string(), client_id,
+                    _redirect_host(redirect_uri), "cookie" if one_click else "owner_code")
         dest = redirect_uri + ("&" if "?" in redirect_uri else "?") + urllib.parse.urlencode(
             {"code": code, "state": state} if state else {"code": code})
         self.send_response(302)
@@ -945,7 +995,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             conn, resp, head = _upstream.forward(self.command, body, fwd)
         except OSError as e:
-            print(f"{self.address_string()} upstream error: {e}")
+            LOGGER.error("%s upstream error: %s", self.address_string(), e)
             return _send_json(self, 502, {"error": "upstream unavailable"})
         try:
             self.send_response(resp.status)
@@ -972,6 +1022,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    configure_logging()
     os.makedirs(CONF_DIR, mode=0o700, exist_ok=True)
     try:
         os.chmod(CONF_DIR, 0o700)
@@ -980,15 +1031,14 @@ def main():
     for name in (MASTER_BEARER_FILE, OWNER_CODE_FILE, COOKIE_SECRET_FILE):
         if not os.path.exists(name):
             _write_secret_file(name, secrets.token_urlsafe(32))
-            print(f"generated {name}")
+            LOGGER.info("generated %s", name)
     with _lock:
         data = _load_store()
         _save_store(data)
     _upstream.restore(pathlib.Path(CONF_DIR) / "upstream_session.json")
-    srv = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), Handler)
-    srv.daemon_threads = True
-    print(f"mcp-auth-proxy listening on {LISTEN_HOST}:{LISTEN_PORT} -> upstream "
-          f"{UPSTREAM_HOST}:{UPSTREAM_PORT}/mcp")
+    srv = ProxyServer((LISTEN_HOST, LISTEN_PORT), Handler)
+    LOGGER.info("mcp-auth-proxy listening on %s:%s -> upstream %s:%s/mcp",
+                LISTEN_HOST, LISTEN_PORT, UPSTREAM_HOST, UPSTREAM_PORT)
     srv.serve_forever()
 
 
