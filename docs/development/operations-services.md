@@ -68,8 +68,9 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    照会に失敗しただけのサービスは外さない。
    `agents_server`は常駐せず、担当ごとに起動した時の版で動くため、照合の対象外と表示される（更新後に起動した担当から新しい版になる）。
    比べるサービスがないホストでは、作業ツリーのHEADが公開OIDを含むかで一致を判定する。
-5. Codexプラグインを更新した公開担当は、自分がCodex以外で作業していても、更新先の共有daemonを確認する。
-   [daemonの再起動](../guide/codex-guide.md#daemonの再起動)に従って反映し、接続中の作業を失う場合はその手順で延期する。
+5. Codexの共有daemonの再起動は`update-dotfiles`に任せる。
+   見送りの案内は記録するだけでよく、次の`update-dotfiles`がもう一度試す（[daemonの再起動](../guide/codex-guide.md#daemonの再起動)）。
+   再起動の失敗の警告が出た時だけ、案内された操作で復旧する。
    developのみの公開とmasterへのリリースの両方に適用する。
 
 公開担当は、既存の返却の `実行した公開工程` に、公開OIDと系統、候補一覧を取得した接続元、候補一覧、

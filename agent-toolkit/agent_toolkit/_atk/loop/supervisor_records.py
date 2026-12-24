@@ -515,6 +515,7 @@ class State:
     audit_last_failure_at: float | None = None
     audit_last_failure_reason: str | None = None
     audit_launching: bool = False
+    audit_refused_full: bool = False
     audit_ended: bool = False
     wake_attempts: dict[str, WakeAttempt] = dataclasses.field(default_factory=dict)
     wake_sequence: int = 0

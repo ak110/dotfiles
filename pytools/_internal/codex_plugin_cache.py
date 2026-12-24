@@ -1,5 +1,6 @@
 import contextlib
 import logging
+import os
 import re
 import shutil
 from pathlib import Path
@@ -29,6 +30,25 @@ def valid_version_name(value: str) -> bool:
 
 def path_exists(path: Path) -> bool:
     return path.exists() or path.is_symlink() or common.is_link_like(path)
+
+
+def _manifest(version_dir: Path) -> Path:
+    return version_dir / ".codex-plugin" / "plugin.json"
+
+
+def stamp_installed(version_dir: Path) -> None:
+    """Windowsのファイルの複製は元の更新時刻を保ち、名前の変更も更新時刻を変えないため、導入を終えた時刻を付ける。
+    pyfltr: allow-comment(外部制約)
+    """
+    if _manifest(version_dir).is_file():
+        os.utime(_manifest(version_dir))
+
+
+def last_installed_at(marketplace_cache: Path) -> float | None:
+    """版のディレクトリの更新時刻は使い始めた後のファイルの追加でも進むため、manifestの時刻で見る。
+    pyfltr: allow-comment(判断の理由)
+    """
+    return max((path.stat().st_mtime for path in marketplace_cache.glob(str(_manifest(Path("*/*"))))), default=None)
 
 
 def prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:

@@ -81,7 +81,7 @@ def test_registers_and_installs_with_official_cli(plugin_env: Path, monkeypatch:
     outcome = install_codex_plugins.run()
 
     assert outcome.changed is True
-    assert [notice.command for notice in outcome.notices] == ["/hooks", "codex-daemon-restart"]
+    assert [notice.command for notice in outcome.notices] == ["/hooks"]
     assert ["plugin", "marketplace", "add", str(plugin_env)] in calls
     assert ["plugin", "add", "agent-toolkit@ak110-dotfiles"] in calls
     assert not destination.exists()
@@ -221,7 +221,7 @@ def test_running_codex_session_updates_without_removing_old_cache(
             (cache / "1.2.3/agent_toolkit/hook.py").write_text("new hook", encoding="utf-8")
             current.update(version="1.2.3", enabled=True)
             return True
-        return args != ["app-server", "daemon", "version"]
+        return True
 
     monkeypatch.setattr(install_codex_plugins, "_codex_json", codex_json)
     monkeypatch.setattr(install_codex_plugins, "_command", command)
@@ -248,7 +248,7 @@ def test_plugin_update_does_not_query_running_codex(
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: pytest.fail("更新時にプロセス一覧を参照しない"))
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2"), _installed_state()])
     calls: list[list[str]] = []
-    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls, daemon_running=False))
+    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls))
 
     outcome = install_codex_plugins.run()
     assert outcome.changed is True
@@ -274,7 +274,7 @@ def test_post_apply_update_continues_with_new_warmup_version(
             target_script.parent.mkdir(parents=True, exist_ok=True)
             target_script.write_text("new mcp", encoding="utf-8")
             current.update(version="1.2.3", enabled=True)
-        return args != ["app-server", "daemon", "version"]
+        return True
 
     monkeypatch.setattr(install_codex_plugins, "_codex_json", codex_json)
     monkeypatch.setattr(install_codex_plugins, "_command", command)
@@ -349,7 +349,7 @@ def test_reinstalls_when_state_requires_it(
     assert outcome.changed is True
     assert ["plugin", "add", "agent-toolkit@ak110-dotfiles"] in calls
     assert calls.count(["plugin", "add", "agent-toolkit@ak110-dotfiles"]) == 1
-    assert [notice.command for notice in outcome.notices] == ["/hooks", "codex-daemon-restart"]
+    assert [notice.command for notice in outcome.notices] == ["/hooks"]
 
 
 @pytest.mark.parametrize("version", ["1.2.2", "1.2.3"])

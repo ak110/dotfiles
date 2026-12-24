@@ -15,14 +15,21 @@ description: >
 ## 本文の検索
 
 セッションIDか`agents_server`登録簿から記録を特定し、`atk run-script session-review-evidence`か`atk agents logs`で調べる。
-よく使う照会は次の4つで、Codexの記録は`--claude-session-id`を`--codex-thread-id`に替える。
+よく使う照会は次の5つで、Codexの記録は`--claude-session-id`を`--codex-thread-id`に替える。
 
 ```sh
 atk run-script session-review-evidence -- --claude-session-id <ID> --user-events
 atk run-script session-review-evidence -- --claude-session-id <ID> --grep '<正規表現>'
+atk run-script session-review-evidence -- --claude-session-id <ID> --detail <記録>:<開始行>-<終了行>
 atk run-script session-review-evidence -- --claude-session-id <ID> --detail <記録>:<行番号>
 atk run-script session-review-evidence -- --claude-session-id <ID> --stats --summary-only
 ```
+
+会話を通して読む時は、行の範囲を渡す。
+その間の発話・本文・ツールの入力と結果の抜粋が、行番号と時刻付きで返るので、記録を読むコードを自分で書かない。
+範囲の照会は、発話も結果も1件約1000字で切り、切った行に`omitted`の印を付ける。
+原文で判断する時は、印のある行を`--detail <記録>:<行番号>`で読む。
+`main`はメインの記録を指し、範囲の始点は`--grep`や`--user-events`が返す行番号から決める。
 
 記録のファイルを直接指す時は`--transcript <絶対パス>`を使う。
 Claude Codeの記録はプロジェクト別のJSONLで、親会話とsubagentの会話に分かれる。
