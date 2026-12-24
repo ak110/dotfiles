@@ -189,7 +189,8 @@ export async function showPageNotifications(notices) {
 // 新しいUWIを受け取った時の確認は、サーバーの送信より先に終わるため、最初の1件が断られたことはここで分かる。 pyfltr: allow-comment
 export async function recheckPush() {
   await pushInitialization;
-  if (!subscription) return;
+  // 購読のないタブも調べる。別のタブが購読し直す途中で調べていると、購読がないと覚えたままになる。 pyfltr: allow-comment
+  if (!publicKey) return;
   let failing;
   try {
     failing = await checkDelivery();

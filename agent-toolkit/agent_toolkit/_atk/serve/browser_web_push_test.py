@@ -440,8 +440,22 @@ async def test_subscribing_again_in_one_tab_clears_the_refusal_in_the_other(
         await other.goto(page.url)
         for tab in (page, other):
             await playwright.async_api.expect(tab.locator("#operation-notice")).to_contain_text("届きません")
+        # 購読し直しは、古い購読の解除と新しい購読の間に、別のタブから購読のない状態に見える。  # pyfltr: allow-comment
+        await page.evaluate(
+            """() => {
+              const subscribe = PushManager.prototype.subscribe;
+              PushManager.prototype.subscribe = async function (options) {
+                await new Promise(resolve => { window.finishSubscribing = resolve; });
+                return subscribe.call(this, options);
+              };
+            }"""
+        )
         await page.get_by_role("button", name="閉じていても通知する").click()
-        await playwright.async_api.expect(page.locator("#operation-notice")).not_to_contain_text("届きません")
+        await page.wait_for_function("Boolean(window.finishSubscribing)")
+        await other.evaluate("async () => (await import('/static/wi_push.js')).recheckPush()")
         # 隠した知らせの要素には、直前の文が残る。  # pyfltr: allow-comment
-        await playwright.async_api.expect(other.locator("#operation-notice")).to_be_hidden(timeout=15_000)
+        await playwright.async_api.expect(other.locator("#operation-notice")).to_be_hidden()
+        await page.evaluate("window.finishSubscribing()")
+        await playwright.async_api.expect(page.locator("#operation-notice")).not_to_contain_text("届きません")
+        await playwright.async_api.expect(other.get_by_role("button", name="Web Pushを解除")).to_be_visible(timeout=15_000)
         await playwright.async_api.expect(other.get_by_role("button", name="閉じていても通知する")).to_be_hidden()
