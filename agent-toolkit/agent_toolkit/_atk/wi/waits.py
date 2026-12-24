@@ -10,19 +10,27 @@ pyfltr: allow-comment
 from __future__ import annotations
 
 import datetime
+import pathlib
 import re
 from collections.abc import Mapping, MutableMapping
 
 from agent_toolkit._atk.wi.constants import (
     DEFERRAL_LIMIT,
+    OBSERVATION_KEY,
     RECHECK_INTERVAL_HOURS,
     RECHECK_PROCEDURE_HEADING,
+    WI_ACTIVE_STATES,
     WI_COOLDOWN_COUNT_KEY,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
     WI_NEXT_STEP_MISSING_KEY,
+    WI_TYPE_AWI,
+    normalized_wi_type,
 )
+from agent_toolkit._atk.wi.frontmatter import has_merge_branch
+from agent_toolkit._atk.wi.layout import entry_path, entry_state_of
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import display_time
 from agent_toolkit._common.rejection import Check
 
 COOLDOWN_REASON_NEXT_ACTION = (
@@ -172,3 +180,25 @@ def basis_line(data: Mapping[str, object]) -> str | None:
     if recheck is not None:
         return f"cooldown_recheck: {recheck}（時刻の分からない出来事の再確認待ち。数値は待ち直した回数）"
     return f"cooldown_reason: {data.get(WI_COOLDOWN_REASON_KEY) or '未記録'}"
+
+
+def flag_missing_next_step(data: MutableMapping[str, object], private_notes: pathlib.Path, now: datetime.datetime) -> None:
+    """次の一手を渡さずに処理中から戻すAWIへ印を付ける。  pyfltr: allow-comment
+
+    前の回の次の一手、済んだ依存、過ぎた期限はfrontmatterに残るが、今回の続きを示さないため数えない。
+    """
+    data.pop(WI_NEXT_STEP_MISSING_KEY, None)
+    if normalized_wi_type(data.get("type")) != WI_TYPE_AWI or has_merge_branch(data) or data.get(OBSERVATION_KEY):
+        return
+    deadline = display_time.parse_aware(data.get("cooldown_until"))
+    if deadline is not None and deadline > now.astimezone():
+        return
+    dependencies = data.get("depends_on")
+    if isinstance(dependencies, list) and any(_is_open(private_notes, str(name)) for name in dependencies):
+        return
+    data[WI_NEXT_STEP_MISSING_KEY] = True
+
+
+def _is_open(private_notes: pathlib.Path, name: str) -> bool:
+    path = entry_path(private_notes, name)
+    return path.is_file() and entry_state_of(path) in WI_ACTIVE_STATES

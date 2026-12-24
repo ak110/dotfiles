@@ -37,7 +37,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._atk.wi import unattended_returns
+from agent_toolkit._atk.wi import waits
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
 from agent_toolkit._atk.wi.frontmatter import (
     normalize_newlines,
@@ -535,7 +535,7 @@ def _apply(private_notes: pathlib.Path, change: Change, now: datetime.datetime, 
         data[KEY] = change.verdict.owner.to_frontmatter()
     else:
         data["state"] = WI_STATE_INBOX
-        unattended_returns.flag(data, private_notes, now)
+        waits.flag_missing_next_step(data, private_notes, now)
         records[change.path.name] = [f"## {RELEASE_HEADING}\n\n{_trace(change, data, now)}\n"]
     return normalize_newlines(serialize_frontmatter(data, body)).encode()
 
