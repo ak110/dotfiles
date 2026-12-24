@@ -240,7 +240,8 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
   有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるcommit、ブランチ以外のrefは`--review-static`の照合対象外とする。
   `ci-candidate/*`は、`scripts/ci_candidate.py`がpushの前に同じ条件で照合し、記録がなければ検査を動かす（列の検証`scripts/merge_queue_verify.py`から呼ぶ時は省く）。
-  `handoff/*`は、`atk lane submit`がpushの前に`scripts/merge_queue_verify.py`で先端を確かめる（CI全体と、CIが動かさない検査を含む）。
+  `handoff/*`は、`atk lane submit`がpushの前に`scripts/merge_queue_verify.py`で先端を確かめる。
+  取り消しの手順が直接pushする`handoff/revert-*`は確かめる仕組みがないため、手順どおり先に`--review-static`を通す。
 
 ## CIで持つ検証
 
