@@ -223,6 +223,8 @@ class CodexManager(typing.Protocol):
 
     async def _fail_stopped_start(self, session: SessionState, client: Any) -> None: ...
 
+    async def _stop_silent_start(self, session: SessionState, client: Any, turn_seq: int) -> None: ...
+
     async def _start_turn(
         self,
         session: SessionState,

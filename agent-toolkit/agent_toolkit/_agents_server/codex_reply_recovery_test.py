@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import codex, codex_replies, mcp_tools, state
+from agent_toolkit._agents_server import codex, codex_replies, codex_rpc, mcp_tools, state
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import manager_conversation
@@ -197,22 +197,26 @@ async def test_late_lifecycle_recovers_non_reply_turn(caller: str, tmp_path: Pat
         assert session.status == "completed" and session.turn_id == turn_id
 
 
+@pytest.mark.parametrize("failure", ["exit", "hang"])
 @pytest.mark.parametrize("caller", ["initial", "cold_resume", "reply"])
 @pytest.mark.usefixtures("subscription_only_backend")
-async def test_turn_ends_when_its_app_server_exits_before_responding(
-    caller: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_turn_ends_when_its_app_server_never_responds(
+    caller: str, failure: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, _backend, fake):
+        if failure == "hang":
+            monkeypatch.setattr(codex_rpc, "RESPONSE_TIMEOUT", 3.0)
+            monkeypatch.setattr(codex_replies, "REPLY_START_RESPONSE_TIMEOUT", 1.0)
         case = fake.log_path.with_suffix(".reply-scenario")
         if caller == "initial":
-            case.write_text("exit", encoding="utf-8")
+            case.write_text(failure, encoding="utf-8")
             session_id = (await manager.start("plan", "初回の要求", str(tmp_path)))["session_id"]
         else:
             session_id = (await manager.start("plan", "初回の要求", str(tmp_path)))["session_id"]
             await _wait_terminal(manager, session_id, fake)
             if caller == "cold_resume":
                 assert await manager.stop(session_id) == {}
-            case.write_text("exit", encoding="utf-8")
+            case.write_text(failure, encoding="utf-8")
             assert (await manager.send_message(session_id, "追送"))["delivery"] == "reply_ambiguous"
         session = manager.sessions[session_id]
         async with asyncio.timeout(30):
