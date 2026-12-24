@@ -18,7 +18,7 @@ from agent_toolkit._agents_server.launch_requests_materials import (
     material_paths,
     prepare_reader_materials,
 )
-from agent_toolkit._common import delivery_class, storage_locations, task_documents
+from agent_toolkit._common import delivery_class, renamed_fields, storage_locations, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._git import command as git_command
@@ -134,6 +134,7 @@ def continuation_prompt(
         raise ActionableError(
             Check.MISTAKE.explain(str(error)), next_action="最小の再実行形: " + minimal_form + guidance
         ) from error
+    params = renamed_fields.with_accepted_names(params, contract.accepted)
     missing = [name for name in contract.required if not params.get(name)]
     undeclared = [name for name in params if name not in contract.accepted]
     minimal = {name: params.get(name, f"<{name}>") for name in contract.required}

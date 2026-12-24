@@ -61,7 +61,7 @@ def test_treatment_without_choice(facts: Facts, expected: str | None, stops: boo
         ("reject", Facts("adopted"), "done", "既にadoptedで終わっている"),
         ("adopt", Facts("rejected"), "done", "既にrejectedで終わっている"),
         ("continue", Facts("adopted"), "done", "既にadoptedで終わっている"),
-        ("adopt", Facts(None), "adopt", "原本が見つからない"),
+        ("adopt", Facts(None), "adopt", "WIのファイルが見つからない"),
         ("continue", Facts(commits=1), "continue", None),
         ("return", Facts(commits=1), "return", None),
         ("return", Facts("inbox"), "return", "処理中でない"),

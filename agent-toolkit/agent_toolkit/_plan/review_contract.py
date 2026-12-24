@@ -138,7 +138,7 @@ def numbered_items(original: str, heading: str) -> list[tuple[int, str, str | No
         duplicated = sorted({number for number in reserved if reserved.count(number) > 1})
         raise ValueError(
             f"{heading}に同じ表示番号がある: {'、'.join(map(str, duplicated))}。"
-            "順序付きリストの開始番号が重ならないよう原本を見直す"
+            "順序付きリストの開始番号が重ならないようWIの本文を見直す"
             + ("。追記の項目は本文と前の追記の番号から続けて付ける" if appendix else "")
         )
     used = set(reserved)
@@ -189,7 +189,7 @@ def _show_body(content: str, count: str | None, header: str) -> str:
         remaining = wi_show_attachments.without_list(lines, int(count))
         if remaining is None:
             raise ValueError(
-                f"WI原本の表示見出しの添付の件数（{count}件）と、本文の後の添付一覧の行が一致しない: {header}。"
+                f"WIの本文の表示見出しの添付の件数（{count}件）と、本文の後の添付一覧の行が一致しない: {header}。"
                 f"{_ORIGINAL_GUIDANCE}"
             )
         lines = remaining
@@ -227,13 +227,13 @@ def normalize_wi_original(original: str, name: str | None = None) -> str:
             or (name is not None and match[1] != name)
             or any(heading.startswith("target_repo: ") for heading, _ in h2_sections(content))
         ):
-            raise ValueError(f"WI原本の表示見出しが不正か対象WI名と一致しない: {header}。{_ORIGINAL_GUIDANCE}")
+            raise ValueError(f"WIの本文の表示見出しが不正か対象WI名と一致しない: {header}。{_ORIGINAL_GUIDANCE}")
         text = _show_body(content, match["attachments"], header)
     if text.startswith("---\n"):
         if parse_frontmatter(text) is None:
-            raise ValueError(f"WI原本の先頭のfrontmatterを読めない。{_ORIGINAL_GUIDANCE}")
+            raise ValueError(f"WIの本文の先頭のfrontmatterを読めない。{_ORIGINAL_GUIDANCE}")
     elif _frontmatter_after_prelude(text) or _SHOW_WI.fullmatch(text.partition("\n")[0]):
-        raise ValueError(f"WI原本のfrontmatterが本文の先頭に無い。{_ORIGINAL_GUIDANCE}")
+        raise ValueError(f"WIのfrontmatterが本文の先頭に無い。{_ORIGINAL_GUIDANCE}")
     return text
 
 
@@ -275,7 +275,7 @@ def read_wi_originals(path: pathlib.Path, names: Set[str]) -> dict[str, tuple[pa
             for name, original in paths.items()
         }
     except (OSError, ValueError) as error:
-        raise ValueError(f"評価用WI原本を読み込めない: {path}: {error}。一覧と保存本文を直して再準備する") from error
+        raise ValueError(f"評価用WIの一覧を読み込めない: {path}: {error}。一覧と保存本文を直して再準備する") from error
 
 
 type _Verdict = Literal["達成", "未達", "根拠不足"]
@@ -492,7 +492,7 @@ def validate(
                 continue
             number = row[1]
             if number not in numbered:
-                errors.append(f"{name}: 原本にない補足条件 {number}。{numbers_hint(numbered)}")
+                errors.append(f"{name}: WIの本文にない補足条件 {number}。{numbers_hint(numbered)}")
                 continue
             content = _normalized_condition(row[3])
             original_item = " ".join(numbered[number].split())
@@ -509,15 +509,15 @@ def validate(
                 and not _condition_reference(content, original_path, number)
             ):
                 reference = f"参照: {original_path}「完成条件」項目{number}"
-                hint = "内容欄に原本の項目の全文を書く。折返しには空白1個か <br> を残し、縦棒は \\| とする"
+                hint = "内容欄にWIの本文の項目の全文を書く。折返しには空白1個か <br> を残し、縦棒は \\| とする"
                 if _condition_reference(_normalized_condition(reference), original_path, number):
                     escaped_reference = reference.replace("|", r"\|")
                     hint += f"。参照で書く場合は「{escaped_reference}」を内容欄へ貼る"
-                errors.append(f"{name}: 補足条件 {number} が原本の全文と一致しない。{hint}")
+                errors.append(f"{name}: 補足条件 {number} がWIの本文の項目の全文と一致しない。{hint}")
         present = {row[1] for row in own if row[2] == "補足条件"}
         for number in numbered:
             if number not in present:
-                errors.append(f"{name}: 原本の補足条件 {number} が表にない。{numbers_hint(numbered)}")
+                errors.append(f"{name}: WIの本文の補足条件 {number} が表にない。{numbers_hint(numbered)}")
                 _add_appendix_missing(appendix_missing, condition_labels, "完成条件", int(number))
         covered = {int(number) for row in own for number in re.findall(r"反映内容([1-9][0-9]*)(?![0-9])", row[4])}
         original_reflections = numbered_items(original, _REFLECTION_HEADING) if reflection_count is not None else []

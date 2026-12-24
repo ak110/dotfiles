@@ -46,7 +46,13 @@ _DENIED_PATTERNS = {
     "失効が効く": r"失効が効く",
     _ATTRIBUTION_TERM: r"[（(]ユーザーの(?:決定|指定|方針)",
 }
+_NAME_THE_OBJECT = (
+    "1つの抽象語で済ませると、何を指すか、どれを編集するか、どう反映するか、食い違ったらどうするかが読めない。"
+    "「ソース」「一次情報」など別の抽象語へ置き換えず、指している物の名前（ファイル、WI、会話の記録など）へ書き直す。"
+    "写しや自動で作るファイルがある時は、編集するファイル、反映の方法、食い違った時の扱いも書く"
+)
 _DENIED_MESSAGES = {
+    "正本": _NAME_THE_OBJECT,
     _ATTRIBUTION_TERM: (
         "条文に付けた帰属の注記は、技術的な規則を見直せない固定の制約にし、決めた責任をユーザーへ回す。"
         "技術的な規則なら守る害と理由で書き直す。"
@@ -61,6 +67,7 @@ _NAMING = "naming"
 _ABSTRACT = "abstract"
 _CONTRAST = "contrast"
 _VERSION = "version"
+_ORIGINAL = "original"
 _VERSION_SUBJECT = (
     r"(?:ソフトウェア|プラグイン|パッケージ|配布物|実行ファイル|CLI|SDK|API|ツール|ファイルの内容"
     r"|Claude Code|Codex|agent-toolkit|agent-basics|pyfltr|pytilpack|pnpm|Python|Node\.js|mise)"
@@ -83,6 +90,7 @@ _PREVIOUS_SOFTWARE_FALLBACK = re.compile(
     r"[^。！？\n]*[、,] *既存版で(?:続行|起動|実行)"
 )
 _CAUTION_PATTERNS = {
+    "原本": (r"原本(?!文)", _ORIGINAL),
     "道具": (r"道具", _NAMING),
     "置き場": (r"置き場(?!所)", _NAMING),
     "物差し": (r"物差し", _NAMING),
@@ -122,6 +130,7 @@ _CAUTION_PATTERNS = {
     ),
 }
 _CAUTION_MESSAGES = {
+    _ORIGINAL: f"{_NAME_THE_OBJECT}。引用、過去の記録、取得した資料そのものを指す時は残す",
     _NAMING: (
         "`agent-basics:writing-standards/references/naming.md`「名前の出所」に従い、"
         "画面・設定の名前か、分野で通じる名称（ツール、保存先、基準、仮説、バッジなど）に直す"
@@ -144,6 +153,10 @@ _CAUTION_MESSAGES = {
 _TERM_PATTERNS = tuple((name, re.compile(pattern)) for name, pattern in _DENIED_PATTERNS.items())
 _CAUTION_TERM_PATTERNS = tuple((name, re.compile(pattern)) for name, (pattern, _category) in _CAUTION_PATTERNS.items())
 _VERSION_TERM_PATTERNS = tuple(pattern for pattern in _CAUTION_TERM_PATTERNS if _CAUTION_PATTERNS[pattern[0]][1] == _VERSION)
+_ORIGINAL_TERM_PATTERNS = (
+    *(pattern for pattern in _TERM_PATTERNS if _DENIED_MESSAGES.get(pattern[0]) == _NAME_THE_OBJECT),
+    *(pattern for pattern in _CAUTION_TERM_PATTERNS if _CAUTION_PATTERNS[pattern[0]][1] == _ORIGINAL),
+)
 
 # 計画の列・メタ情報と担当の返却値として保存する名称。周辺の説明も判定する。
 # 「前提を疑う観点」はユーザーが確認で選んだ定義済みの名前であるため、この完全一致だけを除く。  pyfltr: allow-comment
@@ -800,6 +813,11 @@ class _Diagnostics:
         return 1 if self._has_error else 0
 
 
+def _caution_text(term: str) -> str:
+    message = _DENIED_MESSAGES[term] if term in _DENIED_PATTERNS else _CAUTION_MESSAGES[_CAUTION_PATTERNS[term][1]]
+    return f"警告: 「{term}」を説明に使用している。{message}（終了コードには影響しない）。"
+
+
 def main(argv: list[str] | None = None) -> int:
     """説明文の語と文体指標を確認し、失敗対象の語か閾値超過があれば1を返す。"""
     parser = argparse.ArgumentParser(description="説明文の語と文体の密度を確認する。")
@@ -826,6 +844,13 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="従来の文体指標に、バージョンの表記の警告だけを加えるディレクトリまたはファイル。",
     )
+    parser.add_argument(
+        "--original-warning-root",
+        type=pathlib.Path,
+        action="append",
+        default=[],
+        help="バージョンの表記だけを調べる対象のうち、編集するファイルを抽象語で呼ぶ書き方の警告も加えるディレクトリ。",
+    )
     args = parser.parse_args(argv)
 
     diagnostics = _Diagnostics()
@@ -845,6 +870,7 @@ def main(argv: list[str] | None = None) -> int:
     term_roots = [root.resolve() for root in args.term_root or []]
     version_roots = [root.resolve() for root in args.version_only_root]
     version_warning_roots = [root.resolve() for root in args.version_warning_root]
+    original_roots = [root.resolve() for root in args.original_warning_root]
     full_terms: set[pathlib.Path] = set()
     version_only: set[pathlib.Path] = set()
     version_warnings: set[pathlib.Path] = set()
@@ -876,14 +902,10 @@ def main(argv: list[str] | None = None) -> int:
                         message = _DENIED_MESSAGES.get(term, "対象と動作が分かる文へ書き直す")
                         diagnostics.emit(path, line, Severity.ERROR, f"「{term}」を説明に使用している。{message}。")
                 cautions = _CAUTION_TERM_PATTERNS if path in full_terms else _VERSION_TERM_PATTERNS
+                if path not in full_terms and any(path.resolve().is_relative_to(root) for root in original_roots):
+                    cautions += _ORIGINAL_TERM_PATTERNS
                 for line, term in _term_matches(fragments, cautions):
-                    diagnostics.emit(
-                        path,
-                        line,
-                        Severity.WARNING,
-                        f"警告: 「{term}」を説明に使用している。{_CAUTION_MESSAGES[_CAUTION_PATTERNS[term][1]]}"
-                        "（終了コードには影響しない）。",
-                    )
+                    diagnostics.emit(path, line, Severity.WARNING, _caution_text(term))
         except (SyntaxError, tokenize.TokenError, json.JSONDecodeError, tomllib.TOMLDecodeError) as error:
             diagnostics.emit(
                 path,

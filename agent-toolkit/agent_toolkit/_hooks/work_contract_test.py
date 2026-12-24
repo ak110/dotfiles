@@ -38,7 +38,7 @@ def test_compact_contract_announces_location_without_body(tmp_path: pathlib.Path
     notice, details = result
     assert str(path) in notice and not details
     assert "長" * 50 not in notice
-    assert "作業契約の原本を読み取りツールで全文読み" in notice
+    assert "作業契約のファイルを読み取りツールで全文読み" in notice
     assert "作業契約が4000文字を超えています" not in notice
     assert "成果物を編集する前に作業契約を直して" in notice
     assert _WORK_CONTRACT_SKILL in notice

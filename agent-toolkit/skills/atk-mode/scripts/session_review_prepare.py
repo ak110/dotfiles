@@ -109,7 +109,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--conversation-only",
         action="store_true",
-        help="引き継ぎ用の会話の流れと原本範囲を保存する。全量分析・候補文書・統計・failure ledgerは生成・更新しない。",
+        help="引き継ぎ用の会話の流れと、会話の記録のうち対象にした範囲を保存する。"
+        "全量分析・候補文書・統計・failure ledgerは生成・更新しない。",
     )
     extent = parser.add_mutually_exclusive_group()
     extent.add_argument("--after", metavar="PATH", help="前回範囲に使うscope JSONを明示する。")
@@ -273,7 +274,7 @@ def _unconfirmed_lines(events: list[dict[str, Any]], recovered: list[dict[str, A
                 "NULで始まる断片の行は、前後の完全な行のordinalが連続する場合だけ解析対象から除いた（除外と表示する）。"
                 "途切れた断片と完全な記録が連結された行は、断片だけを除いて後半の記録を同じ行番号で読んだ"
                 "（断片に対応する完全な本文が同じ記録にあればその行番号、無ければ「同じ記録に完全な本文なし」と表示する）。"
-                "原本は変更していない。全件はbundle/recovered.jsonlへ保持する。",
+                "会話の記録は変更していない。全件はbundle/recovered.jsonlへ保持する。",
                 *(_recovered_line(event) for event in recovered[:10]),
             ]
         )

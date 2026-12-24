@@ -90,7 +90,7 @@ def _automatic(facts: Facts) -> tuple[Treatment, str | None]:
     if facts.state in _FINISHED:
         return "done", None
     if facts.state is None:
-        return "untouched", "原本が見つからない。`atk wi pull`で取得する" if facts.commits else None
+        return "untouched", "WIのファイルが見つからない。`atk wi pull`で取得する" if facts.commits else None
     settled = lane_deferred.disposition(facts.state, facts.text, recorded=lambda _heads: True)
     if settled == "observation":
         return "observe", None
@@ -118,7 +118,7 @@ def _chosen(row: Row, facts: Facts) -> tuple[Row, str | None]:
             return row, f"扱わないWIのcommitが統合の範囲にある。{CHOICES}。外すなら、そのcommitを除いて再レビューする"
         return {**row, "treatment": automatic}, None
     if facts.state is None:
-        return row, "原本が見つからない。`atk wi pull`で取得する"
+        return row, "WIのファイルが見つからない。`atk wi pull`で取得する"
     if treatment == "return" and facts.state != WI_STATE_PROCESSING:
         return row, f"処理中でない（状態 {facts.state}）ため戻せない。指定を外す"
     return row, None
@@ -244,7 +244,7 @@ def resolve(rows: Mapping[str, Row], tree: pathlib.Path, reviewed: str, target_h
                 problems.append(f"{name}: 統合の後も統合先に入らないcommitでは採用できない: {row['commit']}")
         for upstream in row.get("upstream", ()):
             if upstream == name or lane_integration_steps.local_wi_state(upstream) is None:
-                problems.append(f"{name}: 待つWIの原本が見つからない: {upstream}")
+                problems.append(f"{name}: 待つWIのファイルが見つからない: {upstream}")
     require(problems)
 
 
@@ -337,4 +337,4 @@ def describe(row: Row, facts: Facts) -> str:
         for label, value in (("commit", row.get("commit")), ("待つWI", "・".join(row.get("upstream", ()))))
         if value
     )
-    return f"{row['name']}: {LABELS[row['treatment']]}（{basis}、状態 {facts.state or '原本なし'}{detail}）"
+    return f"{row['name']}: {LABELS[row['treatment']]}（{basis}、状態 {facts.state or 'ファイルなし'}{detail}）"

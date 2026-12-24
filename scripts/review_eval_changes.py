@@ -48,7 +48,7 @@ _ROLE_ENVIRONMENT = {
 - 指摘管理表への登録は、最後の返却の`findings`へ1件ずつ書くことで代える。
   `level`は重大度、`location`は場所、`issue`は管理表の本文である。
   `agent-basics:review-standards`の`追加改善`に当たるものは`additional_improvement`を真にする。
-- 読者別探索と、検証結果の返却原本の照合は行わない。
+- 読者別探索と、検証結果のファイルの照合は行わない。
 - 役割文書「出力」の規定行は、`report`に書く。
 """,
     ORDER_REVIEW: """- 役割文書「出力」の指摘は、最後の返却の`findings`へ1件ずつ書く。

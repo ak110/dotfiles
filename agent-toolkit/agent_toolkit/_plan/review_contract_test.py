@@ -47,7 +47,7 @@ def test_supplement_diagnostic_explains_the_accepted_form(tmp_path: pathlib.Path
             expected = "補足条件 0/2件。## 完成条件の各項目から補足条件を1行ずつ、計2行作る"
         case "numbers":
             bad = table.replace(first, first.replace("| 1 |", "| 3 |")).replace(second, second.replace("| 2 |", "| 4 |"))
-            expected = "原本にない補足条件 3。使用する補足条件の番号: 1、2"
+            expected = "WIの本文にない補足条件 3。使用する補足条件の番号: 1、2"
         case "summary" | "summary-spaced-path" | "summary-pipe-path":
             bad = table.replace("先頭の文。<br>末尾も保つ。", "先頭の文。")
             if case == "summary-spaced-path":
@@ -62,7 +62,7 @@ def test_supplement_diagnostic_explains_the_accepted_form(tmp_path: pathlib.Path
         review_contract.validate(bad, required, originals=original, original_paths=paths)
     assert expected in str(rejected.value)
     if case == "numbers":
-        assert "原本の補足条件 1 が表にない。使用する補足条件の番号: 1、2" in str(rejected.value)
+        assert "WIの本文の補足条件 1 が表にない。使用する補足条件の番号: 1、2" in str(rejected.value)
     if case == "summary-spaced-path":
         assert "参照:" not in str(rejected.value)
     if case in {"summary", "summary-pipe-path"}:
@@ -125,7 +125,7 @@ def test_numbered_conditions_preserve_multiline_content_for_each_wi() -> None:
 
 
 def test_numbered_condition_rejects_truncation_with_same_count_and_number() -> None:
-    with pytest.raises(ValueError, match="補足条件 1 が原本の全文と一致しない"):
+    with pytest.raises(ValueError, match="補足条件 1 がWIの本文の項目の全文と一致しない"):
         review_contract.validate(_TABLE.replace("<br>末尾も保つ。", ""), _REQUIRED, originals=_ORIGINALS)
 
 
@@ -138,7 +138,7 @@ def test_unescaped_pipe_in_content_is_rejected_with_its_position() -> None:
 
 def test_numbered_conditions_reject_extra_requirement() -> None:
     table = _TABLE + f"| {_SECOND} | 3 | 補足条件 | 比較候補を実装する。 | 背景 |\n"
-    with pytest.raises(ValueError, match="原本にない補足条件 3"):
+    with pytest.raises(ValueError, match="WIの本文にない補足条件 3"):
         review_contract.validate(table, _REQUIRED, originals=_ORIGINALS)
 
 
@@ -171,7 +171,7 @@ def test_numbered_reference_must_name_the_registered_original_and_item(tmp_path:
         originals=_ORIGINALS,
         original_paths=paths,
     )
-    with pytest.raises(ValueError, match="原本の全文と一致しない"):
+    with pytest.raises(ValueError, match="WIの本文の項目の全文と一致しない"):
         review_contract.validate(
             table.replace("#完成条件1", "#完成条件2"), _REQUIRED, originals=_ORIGINALS, original_paths=paths
         )
@@ -197,11 +197,11 @@ def test_bulleted_conditions_are_compared_with_the_assigned_number(tmp_path: pat
             table.replace("先頭の文。<br>末尾も保つ。", content), required, originals=originals, original_paths=paths
         )
     incorrect = [
-        (table.replace("<br>末尾も保つ。", ""), "補足条件 1 が原本の全文と一致しない"),
-        (table.replace("先頭の文。<br>末尾も保つ。", "別の条件。"), "補足条件 1 が原本の全文と一致しない"),
+        (table.replace("<br>末尾も保つ。", ""), "補足条件 1 がWIの本文の項目の全文と一致しない"),
+        (table.replace("先頭の文。<br>末尾も保つ。", "別の条件。"), "補足条件 1 がWIの本文の項目の全文と一致しない"),
         (table.replace(second, second.replace(f"| {number} |", "| 1 |")), "条件番号が不正または重複"),
-        (table + f"| {_FIRST} | 5 | 補足条件 | 新しい要件。 | 背景 |\n", "原本にない補足条件 5"),
-        (table.replace("先頭の文。<br>末尾も保つ。", f"参照: `{source}#完成条件{number}`"), "補足条件 1 が原本"),
+        (table + f"| {_FIRST} | 5 | 補足条件 | 新しい要件。 | 背景 |\n", "WIの本文にない補足条件 5"),
+        (table.replace("先頭の文。<br>末尾も保つ。", f"参照: `{source}#完成条件{number}`"), "補足条件 1 がWIの本文"),
     ]
     for text, diagnostic in incorrect:
         with pytest.raises(ValueError, match=diagnostic):
@@ -217,7 +217,7 @@ def test_automatically_numbered_conditions_follow_item_order() -> None:
     required = {**_REQUIRED, _FIRST: (2, 1)}
     review_contract.validate(table, required, originals=originals)
 
-    with pytest.raises(ValueError, match="補足条件 2 が原本の全文と一致しない"):
+    with pytest.raises(ValueError, match="補足条件 2 がWIの本文の項目の全文と一致しない"):
         review_contract.validate(table.replace("<br>最後まで保つ。", ""), required, originals=originals)
 
 
@@ -232,7 +232,7 @@ def test_preserve_the_start_number_of_a_markdown_ordered_list(second_marker: str
     required = {**_REQUIRED, _FIRST: (2, 1)}
     originals = {**_ORIGINALS, _FIRST: original}
     review_contract.validate(table, required, originals=originals)
-    with pytest.raises(ValueError, match="補足条件 4 が原本の全文と一致しない"):
+    with pytest.raises(ValueError, match="補足条件 4 がWIの本文の項目の全文と一致しない"):
         review_contract.validate(table.replace("第四の条件。", "省略。"), required, originals=originals)
 
 

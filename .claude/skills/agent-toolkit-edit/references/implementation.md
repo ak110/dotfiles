@@ -122,11 +122,11 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
 
 ## 権限設定の配置
 
-- すべてのエンドユーザーに共通の権限設定は、配布原本の`share/claude_settings_json_managed*.json`に書き、`pytools/_internal/update_claude_settings.py`が`~/.claude/settings.json`へ反映する。
+- すべてのエンドユーザーに共通の権限設定は、`share/claude_settings_json_managed*.json`に書き、`pytools/_internal/update_claude_settings.py`が`~/.claude/settings.json`へ反映する。
   特定のホストか本リポジトリだけの設定は、リポジトリ直下の`.claude/settings.local.json`（Gitの管理外）に置く。
   読み取り専用のコマンドには、引数を指定しない`Bash`の許可ルールを使う。
 - auto modeの許可ルールの文面は、`agent-basics:agent-hook-design/references/hook-implementation.md`「カスタムルール記述の注意点」に従う。
-- 秘匿ファイルの読み取りを禁じる`permissions.deny`は共通の配布原本に書かず、そのファイルがある各プロジェクトの`.claude/settings.json`に置く。
+- 秘匿ファイルの読み取りを禁じる`permissions.deny`は`share/claude_settings_json_managed*.json`に書かず、そのファイルがある各プロジェクトの`.claude/settings.json`に置く。
   ディレクトリを含まないglob（`Read(*.key)`など）は任意の深さに一致し、すべてのプロジェクトのディレクトリの探索で確認のダイアログを出すためである。
   globの一致の仕方は`agent-basics:agent-hook-design/references/hook-implementation.md`「PermissionRequest」にある。
 - プラグインの有効化は、永続設定への追記で済むなら`share/claude_settings_json_managed*.json`の`enabledPlugins`に書く。

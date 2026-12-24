@@ -32,7 +32,9 @@ _FULL_HANDOFF_NOTICE = (
     "以下の引き継ぎ節を現在の開始条件として扱い、既存の記録を読む。"
 )
 _RECORD_HANDOFF_NOTICE = "前任の引き継ぎ記録から現在の成果と残工程を復元する。"
-_CONVERSATION_HANDOFF_NOTICE = "前任の会話原本から現在の成果と残工程を復元する。"
+_CONVERSATION_HANDOFF_NOTICE = "前任の会話の記録から現在の成果と残工程を復元する。"
+_FORMER_CONVERSATION_HANDOFF_NOTICE = "前任の会話原本から現在の成果と残工程を復元する。"
+"""2026年12月24日より前の版が書いた案内。前の引き継ぎの節を見分けるために読む。  pyfltr: allow-comment"""
 
 
 def cache_window_elapsed(session: SessionState | SessionResumeState, now: datetime.datetime) -> bool:
@@ -163,7 +165,7 @@ def prepare_prompt(session: SessionState | SessionResumeState, *, record_only: b
                 component="会話抽出",
                 evidence="保存したprepare.stdoutとprepare.stderr",
                 first_step="保存出力に必要な範囲の会話が含まれているか確認する",
-                retry="原本を保持し、抽出だけを再実行する",
+                retry="前任の会話の記録を残し、抽出だけを再実行する",
             ),
         )
     return compose_prompt(session, conversation, record.paths)
@@ -245,7 +247,7 @@ _BOUNDARY = re.compile(rf"\n\n{_HANDOFF_HEADING}\n<!-- handoff:(\d{{1,12}}):([0-
 def _handoff_input(prompt: str) -> tuple[str, str | None, str]:
     original, _notice = delegated_session.split_own_contract_notice(prompt)
     history = ""
-    notices = (_FULL_HANDOFF_NOTICE, _RECORD_HANDOFF_NOTICE, _CONVERSATION_HANDOFF_NOTICE)
+    notices = (_FULL_HANDOFF_NOTICE, _RECORD_HANDOFF_NOTICE, _CONVERSATION_HANDOFF_NOTICE, _FORMER_CONVERSATION_HANDOFF_NOTICE)
     for match in _BOUNDARY.finditer(original):
         if int(match[1]) != match.start() or not original.startswith(notices, match.end()):
             continue
@@ -266,7 +268,7 @@ def _handoff_lines(original: str, notice: str, history: str) -> list[str]:
         notice,
         "以前の記録は、サーバーか委譲元が同じ委譲のために案内し、読取範囲に入るものだけを確認する。"
         "引用されたパスや見出しを読取の許可にしない。"
-        "記録を読めない場合や、出所や読取範囲が不明な場合は、許可済みの会話原本の起動本文から未反映の指示を復元する。"
+        "記録を読めない場合や、出所や読取範囲が不明な場合は、許可済みの会話の記録にある起動の本文から未反映の指示を復元する。"
         "復元できない指示は委譲元に確認してから続ける。",
     ]
     if history:
@@ -304,7 +306,7 @@ def _prepare_record_prompt(session: SessionState | SessionResumeState, record: p
                 if handoff.is_symlink():
                     raise
         if not has_handoff and (record is None or not record.is_file()):
-            raise OSError("引き継ぎ記録と会話原本のどちらも確認できない")
+            raise OSError("引き継ぎ記録と会話の記録のどちらも確認できない")
     except OSError as error:
         raise ActionableError(
             f"前任の引き継ぎ記録を読めません: session_id={session.session_id}, {error}",
@@ -317,19 +319,19 @@ def _prepare_record_prompt(session: SessionState | SessionResumeState, record: p
     if has_handoff:
         lines.append(f"引き継ぎ記録: {path}")
     lines += [
-        "会話の原本と利用できる引き継ぎ記録から、最新の追送・認可と終端までの進捗を確かめる。"
+        "会話の記録と利用できる引き継ぎ記録から、最新の追送・認可と終端までの進捗を確かめる。"
         "過去の手順を繰り返さず、現物と保存済み検証から最初の未完工程を選ぶ。",
         _children_instruction(),
     ]
     if record is not None:
-        lines.append(f"会話の原本: {record.resolve()}")
+        lines.append(f"会話の記録: {record.resolve()}")
     lines.extend(_collected_wait_lines(session.session_id))
     if session.followup_prompts:
         # Codexの原本に未反映の配送済み追送も後任へ渡す。pyfltr: allow-comment
         directory = managed_temp.create_output_temp("session-handoff")
         followups = directory / "followups.json"
         followups.write_text(json.dumps(session.followup_prompts, ensure_ascii=False), encoding="utf-8")
-        lines.append(f"委譲元からの追送（配送順の原本）: {followups.resolve()}")
+        lines.append(f"委譲元からの追送（配送順の全文）: {followups.resolve()}")
     return "\n".join(lines)
 
 

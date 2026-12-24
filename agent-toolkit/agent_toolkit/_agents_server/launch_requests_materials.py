@@ -13,7 +13,7 @@ from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIM
 from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import entries as wi_entries
-from agent_toolkit._common import private_notes, storage_locations, task_documents
+from agent_toolkit._common import private_notes, renamed_fields, storage_locations, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
@@ -302,7 +302,9 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
         if not params.get(name):
             raise _material_error(name, Check.MISTAKE.explain(f"{stage}段階で必要"))
         material_paths(name, params[name])
-        for material in ("要求原本", "調査原本", "ユーザー向け部分", "dry-run出力"):
+        for material in ("要求の全文", "調査の記録"):
+            check_shown_paths(material, renamed_fields.value(params, material) or "")
+        for material in ("ユーザー向け部分", "dry-run出力"):
             check_shown_paths(material, params.get(material, ""))
     elif role == "exec-review":
         _check_exec_review_materials(params)
@@ -529,14 +531,14 @@ def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
 
 def exec_review_originals(params: Mapping[str, str]) -> dict[str, tuple[pathlib.Path, str]]:
     names = exec_review_wi_names(params)
-    if original := params.get("評価用WI原本"):
+    if original := renamed_fields.value(params, renamed_fields.EVALUATION_WIS):
         try:
             if not pathlib.Path(original).is_absolute() or "\n" in original:
                 raise ValueError(Check.MISTAKE.explain("一覧ファイル1件の絶対パスが必要"))
-            originals = material_paths("評価用WI原本", original)
+            originals = material_paths(renamed_fields.EVALUATION_WIS, original)
             return review_contract.read_wi_originals(originals[0], names)
         except ValueError as error:
-            raise _material_error("評価用WI原本", Check.MISTAKE.explain(str(error))) from error
+            raise _material_error(renamed_fields.EVALUATION_WIS, Check.MISTAKE.explain(str(error))) from error
     else:
         if not names:
             return {}
@@ -552,7 +554,7 @@ def exec_review_originals(params: Mapping[str, str]) -> dict[str, tuple[pathlib.
 
 def _check_exec_review_materials(params: Mapping[str, str]) -> None:
     _check_review_bases(params)
-    if "評価用WI原本" in params:
+    if renamed_fields.value(params, renamed_fields.EVALUATION_WIS) is not None:
         exec_review_originals(params)
     else:
         exec_review_wi_names(params)

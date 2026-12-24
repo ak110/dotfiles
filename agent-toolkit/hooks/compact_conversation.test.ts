@@ -32,7 +32,7 @@ test("圧縮置換以外の実登録matcherは組織ガードの保護対象を�
 });
 
 for (const trigger of ["manual", "auto", "plugin", "precompute"] as const) {
-  test(`main会話の${trigger}は原本を参照して要約を呼ばない`, async ($, on) => {
+  test(`main会話の${trigger}は会話の記録を参照して要約を呼ばない`, async ($, on) => {
     mock.env(on, {});
     let summaries = 0;
     on("session.id", () => ({ value: "current-session" }));
@@ -101,7 +101,7 @@ for (const { name, messages, kept, omitted } of [
 }
 
 for (const condition of ["subagent", "unresolved", "failure", "truncated"] as const) {
-  test(`原本置換できない${condition}では標準圧縮を保つ`, async ($, on) => {
+  test(`会話の記録の参照へ置換できない${condition}では標準圧縮を保つ`, async ($, on) => {
     mock.env(on, {});
     let summaries = 0;
     let resolutions = 0;

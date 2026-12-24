@@ -119,7 +119,7 @@ def _read(path: pathlib.Path, *, allow_missing_status: bool = False) -> dict[str
 
 @functools.lru_cache(maxsize=128)
 def _warn_unreadable(message: str) -> None:
-    _LOG.warning("終了結果を読めないため原本を保持した: %s。権限と内容を確認してから再回収する", message)
+    _LOG.warning("終了結果を読めないためファイルを残した: %s。権限と内容を確認してから再回収する", message)
 
 
 def _entries(
@@ -374,7 +374,7 @@ def publish_result(path: pathlib.Path, payload: Mapping[str, object]) -> None:
         if next(_entries(path, end=end), None) is None:
             destination = path.with_suffix(f".{_suffix(end)}.json") if path.exists() else path
             if destination.exists():
-                raise _UnreadableResult(f"{destination}: 既存の原本を上書きしません")
+                raise _UnreadableResult(f"{destination}: 既にある結果のファイルを上書きしません")
             atomic_write(destination, json.dumps(payload, ensure_ascii=False) + "\n")
         mark_published(path, end)
 

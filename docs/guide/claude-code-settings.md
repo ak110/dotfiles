@@ -27,7 +27,7 @@
   同じ更新で、`/autocompact <値>`が保存したモデルごとの境界（`modelSettings.<モデル>.autoCompactWindow`）も消し、全モデルの境界を配布値へ戻す（`/autocompact auto`で保存した値も消す。仕様は[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
   このため`/autocompact`による変更は、次に`full`モードの`update-dotfiles`を実行するまでの一時的な変更である。
   `minimal`モードの`update-dotfiles`はClaude設定を更新しないため、これらの値をどれも変えない。
-  `feedbackDrafts`を恒久的に変える場合は配布原本`share/claude_settings_json_managed.json`を編集して`full`モードで`update-dotfiles`を実行する。
+  `feedbackDrafts`を恒久的に変える場合は`share/claude_settings_json_managed.json`を編集して`full`モードで`update-dotfiles`を実行する。
 
 ### `~/.claude/keybindings.json`
 

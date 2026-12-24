@@ -13,7 +13,7 @@ from typing import Any
 from agent_toolkit._agents_server import service_owner_lookup, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_types import GenerationTarget
-from agent_toolkit._common import runtime_environment, service_distribution, session_launchers, session_registry
+from agent_toolkit._common import renamed_fields, runtime_environment, service_distribution, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError
 
 RESPONSE_SECONDS = 900.0
@@ -51,6 +51,14 @@ def targets(caller: runtime_environment.CallerContext, session_id: object) -> li
     return [target for target in reversed(unique.values()) if service_transport.process_alive(target["process"])]
 
 
+def _with_former_input_names(arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+    """入力の項目を改名前の名前へ戻す。ここで渡す相手は必ず改名の前の版で、新しい名前を拒否する。  pyfltr: allow-comment"""
+    if not isinstance(params := arguments.get("extra_params"), Mapping):
+        return arguments
+    former = renamed_fields.with_accepted_names(params, renamed_fields.CURRENT_NAMES)
+    return {**arguments, "extra_params": former}
+
+
 def call(
     caller: runtime_environment.CallerContext,
     found: Sequence[GenerationTarget],
@@ -59,6 +67,7 @@ def call(
 ) -> dict[str, Any]:
     """ツールの応答をそのまま返す。どこへも送れなかった時と、成否が分からない時は例外を送出する。  pyfltr: allow-comment"""
     selected = _caller(caller)
+    arguments = _with_former_input_names(arguments)
     requested = arguments.get("timeout")
     numeric = isinstance(requested, (int, float)) and not isinstance(requested, bool)
     timeout = max(RESPONSE_SECONDS, float(requested) + 60) if numeric else RESPONSE_SECONDS

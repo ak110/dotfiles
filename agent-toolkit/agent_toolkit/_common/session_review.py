@@ -771,7 +771,7 @@ def cleanup_prepared(
         return _cleanup_prepared(prepared, completed_before, allow_partial_analysis, active_bundles)
     except (OSError, ValueError, KeyError, TypeError) as error:
         logging.getLogger(__name__).warning(
-            "bundle回収を保留: %s: %s。対象の内容とアクセス権を確認し、破損した記録は原本から復元してください。"
+            "bundle回収を保留: %s: %s。対象の内容とアクセス権を確認し、破損した記録は元の会話の記録から作り直してください。"
             "原因の解消後、atk run-skill --args batch agent-toolkit:review-session で回収を再試行できます",
             prepared.get("scope_path", "scopeの所在不明"),
             error,
@@ -807,7 +807,8 @@ def _cleanup_prepared(prepared: Mapping[str, Any], before: float | None, partial
         except (OSError, ValueError, KeyError) as error:
             logging.getLogger(__name__).warning(
                 "旧bundle回収を保留: %s: %s。scopeと成功済み範囲記録の内容・アクセス権を確認してください。"
-                "破損した記録は原本から復元し、atk run-skill --args batch agent-toolkit:review-session で再試行してください",
+                "破損した記録は元の会話の記録から作り直し、"
+                "atk run-skill --args batch agent-toolkit:review-session で再試行してください",
                 scope,
                 error,
             )

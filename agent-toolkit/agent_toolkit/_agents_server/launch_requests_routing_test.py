@@ -450,12 +450,12 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
             "引き継ぎ記録先": str(tmp_path / "handoff.md"),
             "round": "1",
         },
-        "wi-draft-review": {key: str(tmp_path / f"{key}.md") for key in ("原稿", "要求原本", "引き継ぎ記録先")},
+        "wi-draft-review": {key: str(tmp_path / f"{key}.md") for key in ("原稿", "要求の全文", "引き継ぎ記録先")},
         "refine-prompt": {"対象プロンプト": str(tmp_path / "prompt.md"), "シナリオ": "なし"},
     }
     inputs = additional_inputs[role] if role in additional_inputs else _observed_input_params(f"{role}.subagent.md", tmp_path)
     if role == "wi-draft-review":
-        for key in ("原稿", "要求原本"):
+        for key in ("原稿", "要求の全文"):
             pathlib.Path(inputs[key]).write_text("# 資料\n", encoding="utf-8")
     if role == "ui-ux-review":
         pathlib.Path(inputs["ユーザー像"]).write_text("## ユーザー像\n", encoding="utf-8")
@@ -534,7 +534,7 @@ def test_wi_draft_review_requires_material_for_selected_stage(tmp_path: pathlib.
     document = launch_requests.resolve_task_document_path("wi-draft-review")
     path = tmp_path / "資料.md"
     path.write_text("# 資料\n", encoding="utf-8")
-    params = {name: str(path) for name in ("要求原本", "引き継ぎ記録先")}
+    params = {name: str(path) for name in ("要求の全文", "引き継ぎ記録先")}
     if stage is not None:
         params["確認段階"] = stage
     material = launch_requests_materials.WI_DRAFT_REVIEW_STAGE_MATERIALS[stage or "本文"]

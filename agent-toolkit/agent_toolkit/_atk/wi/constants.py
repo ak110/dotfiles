@@ -242,9 +242,9 @@ def is_confirm_plan(data: typing.Mapping[str, object]) -> bool:
 def unrepairable_entry_next_action(name: str) -> str:
     return recover_from_failure(
         component="WIの保存内容",
-        evidence="保存原本",
+        evidence="保存されたWIのファイル",
         first_step=f"`atk wi show {name}`で保存内容を確かめる。この状態では `atk wi edit --body-file` も拒否される",
-        retry="原本を保持し、保存内容を回復してから未反映の操作だけを再実行する",
+        retry="そのファイルを残し、保存内容を回復してから未反映の操作だけを再実行する",
     )
 
 

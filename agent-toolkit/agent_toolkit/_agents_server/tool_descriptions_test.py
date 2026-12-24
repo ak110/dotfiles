@@ -115,7 +115,7 @@ async def test_draft_review_guidance_example_reaches_assigned_review_on_first_se
             str(tmp_path),
             subagent_md_path="wi-draft-review",
             extra_params={
-                "要求原本": str(request),
+                "要求の全文": str(request),
                 "確認段階": "本文",
                 "原稿": str(draft),
                 "引き継ぎ記録先": str(tmp_path / "handoff.md"),

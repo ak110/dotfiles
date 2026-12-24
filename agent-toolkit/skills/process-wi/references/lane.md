@@ -93,7 +93,7 @@ atk lane integrate --record <所有登録> --check-only
 実装者と別の担当に、原要求と実物を比べさせる。
 
 ```sh
-atk agents start --arguments '{"cwd":"<作業ツリー>","subagent_md_path":"exec-review","extra_params":{"レビュー基準":"WI","WI記録":"<WIのファイル名（複数は「、」区切り）>","開始時のHEAD":"<完全OID>","対象HEAD":"<完全OID>","検証結果の返却原本":"<検証結果の絶対パス>"}}'
+atk agents start --arguments '{"cwd":"<作業ツリー>","subagent_md_path":"exec-review","extra_params":{"レビュー基準":"WI","WI記録":"<WIのファイル名（複数は「、」区切り）>","開始時のHEAD":"<完全OID>","対象HEAD":"<完全OID>","検証結果のファイル":"<検証結果の絶対パス>"}}'
 atk agents wait
 ```
 

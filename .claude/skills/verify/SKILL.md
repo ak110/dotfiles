@@ -144,13 +144,13 @@ hook入力には`hook_event_name: SessionStart`、`source: startup`、合成の`
 ### 委譲先の起動本文とhookの案内の参照の確認
 
 スキル・参照資料・役割文書の移動、改名、節名の変更の後と、役割の起動入力に求める内容を変えたときに行う。
-起動本文と案内は実装が組み立てるため、組み立て後に残る古い参照は原本の検索では見つからない。
+起動本文と案内は実装が組み立てるため、組み立て後に残る古い参照は、スキルや役割文書のファイルの検索では見つからない。
 隔離はpytestのfixtureが行うため、`<sandbox>`の準備は要らない。
 
 1. 結果の置き場所`<B>`を、セッションのmanaged-tempの中に`mktemp -d`で作る。
 2. 検証対象のworktreeのルートで`VERIFY_OUT=<B> uv run --frozen pytest -p no:cacheprovider .claude/skills/verify/scripts/capture_startup_bodies.py`を実行する。
 3. 全件が成功し、不成立の参照（`NOFILE`・`NOSECTION`・`NOITEM`・`NOPATH`）が0件であることを確かめる。
-   不成立があれば、原本か組み立ての実装を直し、同じコマンドで0件になるまで繰り返す。
+   不成立があれば、参照を書いた文書か組み立ての実装を直し、同じコマンドで0件になるまで繰り返す。
 4. 確認を終えたら`rm -r -- <B>`で`<B>`を消す。
 
 採取する対象、結果の読み方、不成立に数えない参照は`.claude/skills/verify/references/startup-body-references.md`にある。

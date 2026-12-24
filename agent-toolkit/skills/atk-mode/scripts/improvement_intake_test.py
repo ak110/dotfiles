@@ -71,7 +71,7 @@ def test_invalid_draft_and_saved_state_have_distinct_recovery(tmp_path, monkeypa
     (tmp_path / "improvement-intake.json").write_bytes(body.read_bytes())
     assert improvement_intake.main(["list", "--target-repo", "repo"]) == 2
     error = capsys.readouterr().err
-    assert "原本を保全し、破損前の正常な受付記録から復元" in error and invalid not in error
+    assert "そのファイルを残し、破損前の正常な受付記録から復元" in error and invalid not in error
 
 
 def test_list_matches_repository_notations_and_reads_all_or_undecided(tmp_path, monkeypatch, capsys):

@@ -452,6 +452,9 @@ args = [
     "--version-only-root", "install-claude.ps1",
     "--version-warning-root", ".claude/skills",
     "--version-warning-root", ".chezmoi-source/dot_claude",
+    "--original-warning-root", "docs",
+    "--original-warning-root", ".claude/skills",
+    "--original-warning-root", ".chezmoi-source/dot_claude",
 ]
 # 終了コードに影響しない語の警告も位置付きの診断として取り込み、終了コード1の原因になる診断と
 # 重大度（error・warning）で区別する。JSONLなどの消費側は本文の文言を解析せずに両者を分けられる。

@@ -407,7 +407,9 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     record.add_argument(
         "--reflected-at", metavar="DATETIME", default=None, help="反映を確かめた時刻。タイムゾーン付きISO 8601。"
     )
-    record.add_argument("--reflected-result", metavar="TEXT", default=None, help="反映の結果の原本の所在と、観測した版。")
+    record.add_argument(
+        "--reflected-result", metavar="TEXT", default=None, help="反映の結果を保存したファイルの所在と、観測した版。"
+    )
     record.add_argument("--no-wait", action="store_true", help="観測を待つ理由が残っていないことを記録する。")
     _arguments.add_target_repo_arg(record, help_extra="指定時は対象ファイル名のfrontmatterと一致するか検証する。")
     record.set_defaults(subparser=record)

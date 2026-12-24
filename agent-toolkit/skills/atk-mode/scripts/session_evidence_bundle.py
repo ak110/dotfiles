@@ -92,7 +92,7 @@ def _bundle_events(
     `record-provenance`を加えたものと一致する。単独実行の標準出力は結果が参照する記録の由来だけを返すが、
     `session_review_prepare.py`は`timeline.jsonl`から候補の記録の由来を取得するため、ファイルは全記録の由来を保つ。
     conversationのツール本文は原文量と抜粋だけを保存し、表示用の入力は呼出側へメモリー上で渡す。
-    結果全文の取得はdetailと原本位置へ分離する。
+    結果全文の取得はdetailと会話の記録の行の位置へ分離する。
     """
     if not directory.is_dir():
         return [

@@ -204,7 +204,8 @@ def test_formal_review_requires_initial_verdict_and_condition_evidence() -> None
     assert unknown["unknown_count"] == 1
 
 
-def test_formal_original_and_quoted_status_are_not_confused(tmp_path: Path) -> None:
+@pytest.mark.parametrize("labels", [("正式原本",), ("レビュー結果のファイル",), ("正式原本", "レビュー結果のファイル")])
+def test_formal_original_and_quoted_status_are_not_confused(tmp_path: Path, labels: tuple[str, ...]) -> None:
     header = (
         "状態: completed\nレビューHEAD: "
         + "a" * 40
@@ -214,9 +215,8 @@ def test_formal_original_and_quoted_status_are_not_confused(tmp_path: Path) -> N
     )
     original = tmp_path / "verdict.md"
     original.write_text(header + "work.md 原文要求1「未達と根拠不足を区別する」: 達成 — 根拠: 判定の試験\n", encoding="utf-8")
-    row = next(
-        row for row in _metrics([("atk agents wait", f"状態: completed\n正式原本: {original}\n")]) if row["stage"] == "review"
-    )
+    notice = "状態: completed\n" + "".join(f"{label}: {original}\n" for label in labels)
+    row = next(row for row in _metrics([("atk agents wait", notice)]) if row["stage"] == "review")
     assert row["first_success_count"] == 1
 
 
@@ -406,7 +406,7 @@ def test_added_requirement_is_a_new_verdict_without_erasing_initial_failure() ->
 )
 @pytest.mark.parametrize("table_mapping", [False, True])
 def test_wait_keeps_each_original_or_missing_review(tmp_path: Path, forms: tuple[str, str], table_mapping: bool) -> None:
-    """同じ待機の正式原本・本文・取得不能を各作業へ保持し、成功だけの分母へ縮めない。"""
+    """同じ待機のレビュー結果のファイル・本文・取得不能を各作業へ保持し、成功だけの分母へ縮めない。"""
     bodies = []
     outputs = []
     for index, form in enumerate(forms):
@@ -424,7 +424,7 @@ def test_wait_keeps_each_original_or_missing_review(tmp_path: Path, forms: tuple
         path = tmp_path / f"review-{index}.md"
         if form == "original":
             path.write_text(verdict, encoding="utf-8")
-        content = verdict if form == "inline" else f"状態: completed\n正式原本: {path}\n"
+        content = verdict if form == "inline" else f"状態: completed\nレビュー結果のファイル: {path}\n"
         bodies.append(f"本文開始: session_id={session}\n{content}本文終了: session_id={session}\n")
     outputs.append(("atk agents wait", "".join(bodies)))
     row = next(row for row in _metrics(outputs) if row["stage"] == "review")

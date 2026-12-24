@@ -398,7 +398,7 @@ def _update_manifests(target: PluginTarget, new_version: str) -> bool:
             except OSError as restore_error:
                 print(
                     f"採番に失敗: {error}。書き込み前の状態への復元にも失敗: {restore_error}。"
-                    "同じ採番を再実行する前に、今回変更した正本と派生を採番前の状態に戻してください。",
+                    "同じ採番を再実行する前に、今回変更したプラグインのマニフェストと、そこから生成したファイルを採番前の状態に戻してください。",
                     file=sys.stderr,
                 )
             else:

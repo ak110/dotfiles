@@ -158,25 +158,25 @@ def test_narrowing_wis_keeps_the_reuse_path(
 def test_lane_started_from_a_removed_selection_file_continues_with_registered_wis(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """選定原本で始めた古い登録は、そのことを1行で知らせ、登録の割当のWIで追加・統合・回収まで続く。  pyfltr: allow-comment"""
+    """選定の記録ファイルで始めた登録は1行で知らせ、登録の割当のWIで追加・統合・回収まで続く。  pyfltr: allow-comment"""
     repo, created, head = _ready_lane(tmp_path, monkeypatch, capsys, None)
     _edit(created, selection_file=str(tmp_path / "pick-wi.yaml"))
 
     code, result, stderr = _create(capsys, repo, _LANE, _DONE, _PENDING, _ADDED)
 
     assert code == 0 and result["reused"], stderr
-    notices = [line for line in stderr.splitlines() if "選定原本で始めたレーン" in line]
+    notices = [line for line in stderr.splitlines() if "選定の記録ファイルで始めたレーン" in line]
     assert len(notices) == 1 and _LANE in notices[0] and "登録の割当のWIで続ける" in notices[0]
     stored = _stored(created)
     assert stored["wis"] == [_DONE, _PENDING, _ADDED] and "selection_file" not in stored
     code, _result, stderr = _create(capsys, repo, _LANE, _DONE, _PENDING, _ADDED)
-    assert code == 0 and "選定原本" not in stderr, stderr
+    assert code == 0 and "選定の記録ファイル" not in stderr, stderr
 
     _edit(created, selection_file=str(tmp_path / "pick-wi.yaml"))
     wis = [_DONE, _PENDING, _ADDED]
     code, integrated, stderr = _integrate(capsys, tmp_path, repo, created, head, wis, wis)
     assert code == 0 and integrated["phase"] == "finalized", stderr
-    assert "選定原本で始めたレーン" in stderr
+    assert "選定の記録ファイルで始めたレーン" in stderr
     assert "selection_file" not in _stored(created)
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", _LANE)
     assert code == 0 and deleted["removed"] == [_LANE], stderr

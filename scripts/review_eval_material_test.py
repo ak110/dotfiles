@@ -38,9 +38,9 @@ def test_prepare_body_review_extracts_the_opening_of_the_same_draft(tmp_path, ca
     params = prepared["start"]["extra_params"]
     assert params["確認段階"] == "本文"
     draft = pathlib.Path(params["原稿"])
-    source = pathlib.Path(params["要求原本"])
+    source = pathlib.Path(params["要求の全文"])
     assert source.is_file()
-    assert pathlib.Path(params["調査原本"]).is_file()
+    assert pathlib.Path(params["調査の記録"]).is_file()
     opening = pathlib.Path(params["ユーザー向け部分"]).read_text(encoding="utf-8")
     body = draft.read_text(encoding="utf-8")
     assert opening.startswith("# ")
@@ -57,9 +57,9 @@ def test_prepare_body_review_requires_inputs_before_creating_worktree(tmp_path, 
     case = next(case for case in cases if case["id"] == "intent-fixed-defect")
     params = case["extra_params"]
     if failure == "unreadable-file":
-        params["要求原本"] = "{worktree}/missing.md"
+        params["要求の全文"] = "{worktree}/missing.md"
     else:
-        del params["要求原本"]
+        del params["要求の全文"]
         if failure == "omitted-stage":
             del params["確認段階"]
     path = tmp_path / "cases.json"
@@ -68,7 +68,7 @@ def test_prepare_body_review_requires_inputs_before_creating_worktree(tmp_path, 
     out = trial_paths.temp_root() / "out"
     assert review_eval.main(["prepare", "--out", str(out)]) == 1
     errors = capsys.readouterr().err
-    assert "要求原本" in errors and "次の操作: " in errors
+    assert "要求の全文" in errors and "次の操作: " in errors
     if failure == "unreadable-file":
         assert "同じ指定でprepareをやり直す" in errors
         assert not list(out.glob("*"))
@@ -148,7 +148,7 @@ def test_prepare_builds_small_case_from_material(tmp_path, capsys, case_id) -> N
     assert _git(worktree, "diff", "--name-only", "HEAD^", "HEAD")
     plan_text = pathlib.Path(extra_params["計画"]).read_text(encoding="utf-8")
     assert f"- 対象リポジトリ: `{worktree}`" in plan_text
-    originals = json.loads(pathlib.Path(extra_params["評価用WI原本"]).read_text(encoding="utf-8"))
+    originals = json.loads(pathlib.Path(extra_params["評価用WIの一覧"]).read_text(encoding="utf-8"))
     assert len(originals) == 1
     assert "| 補足条件 |" in pathlib.Path(extra_params["review_contract"]).read_text(encoding="utf-8")
     assert prepared["temporary_evidence"] == {"referenced": 0, "missing": []}

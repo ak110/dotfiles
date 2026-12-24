@@ -9,7 +9,7 @@ optional_inputs:
 - CI記録
 - WI記録
 - review_contract
-- 評価用WI原本
+- 評価用WIの一覧
 - 修正系列の開始時のHEAD
 - 原因commitOID
 - 開始時のHEAD
@@ -23,7 +23,7 @@ optional_inputs:
 - 担当モデル
 - rewrite_map
 - 受理済みの完成条件証拠
-- 検証結果の返却原本
+- 検証結果のファイル
 writes_worktree: false
 continuations:
 - instruction: 再レビューせよ
@@ -33,14 +33,14 @@ continuations:
   - 対象HEAD
   - review_contract
   - rewrite_map
-  - 検証結果の返却原本
+  - 検証結果のファイル
   paths:
   - rewrite_map
   path_lists:
-  - 検証結果の返却原本
+  - 検証結果のファイル
   references:
   - review_contract
-  condition: 計画外の認可が更新された場合はreview_contract、前回レビュー後の履歴書換えではrewrite_map、返却を検証結果の原本にした場合は今回の対象HEADと検証結果の返却原本を渡す
+  condition: 計画外の認可が更新された場合はreview_contract、前回レビュー後の履歴書換えではrewrite_map、実装か修正の担当の返却を検証結果として使う場合は今回の対象HEADと検証結果のファイルを渡す
 startup_documents:
 - agent-toolkit:exec-review/references/reviewer.md
 ---
@@ -67,7 +67,7 @@ startup_documents:
 
 ```text
 状態: completed
-正式原本: <今回の返却原本の絶対パス>
+レビュー結果のファイル: <今回の返却の全文を保存したファイルの絶対パス>
 ```
 
 ```text

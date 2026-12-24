@@ -108,15 +108,15 @@ def _plugin_reference_status(match: re.Match[str]) -> str:
 def check_references(text: str, path_roots: list[pathlib.Path]) -> _Report:
     """本文中のスキル名付きの参照と、検査対象の領域の絶対パスの実在を確かめる。  pyfltr: allow-comment
 
-    スキル名付きの参照（`agent-toolkit:<スキル>[/<パス>]`に続く「節」と「節」の「項目」）は検証対象のworktreeの原本で、
+    スキル名付きの参照（`agent-toolkit:<スキル>[/<パス>]`に続く「節」と「節」の「項目」）は検証対象のworktreeのファイルで、
     節は見出しで、項目はその節の見出しか箇条の項目名で判定する。
-    Codexの起動本文に埋め込まれる`~/.claude/rules`の本文は、実行ホストの配布状態に依存し検証対象の原本ではないため、
+    Codexの起動本文に埋め込まれる`~/.claude/rules`の本文は、実行ホストの配布状態に依存し検証対象のworktreeのファイルではないため、
     検査から外して`EXCLUDED`で示す。run-skillの起動入力の行も、旧い作業名を含む受理の一覧で参照でないため同様に外す。
     絶対パスは`path_roots`の配下だけを調べ、`（新規）`を伴う未作成の引き継ぎ記録先は`EXCLUDED`で示す。
     """
     report = _Report()
     for rules in _USER_RULES.finditer(text):
-        report.add("EXCLUDED", f"配布済みの規範（検証対象の原本でない）: {rules[1]}")
+        report.add("EXCLUDED", f"配布済みの規範（検証対象のworktreeのファイルでない）: {rules[1]}")
     text = _USER_RULES.sub("", text)
     if _STARTUP_INPUT.search(text):
         report.add("EXCLUDED", "run-skillの起動入力のデータ（受理する作業名の一覧で、参照でない）")
@@ -317,7 +317,7 @@ def _task_inputs(role: str, tmp_path: pathlib.Path) -> dict[str, str]:
                 "レビュー基準": "WI",
                 "WI記録": f"対象WI: {wi.name}",
                 "開始時のHEAD": head,
-                "評価用WI原本": str(originals),
+                "評価用WIの一覧": str(originals),
                 "review_contract": str(contract),
             }
         )

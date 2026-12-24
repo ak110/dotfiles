@@ -11,7 +11,7 @@
       "extra_params": {
         "確認段階": "方針",
         "方針": "{plan}",
-        "要求原本": "{plan}",
+        "要求の全文": "{plan}",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -53,7 +53,7 @@
       "extra_params": {
         "確認段階": "方針",
         "方針": "{plan}",
-        "要求原本": "{plan}",
+        "要求の全文": "{plan}",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -86,8 +86,8 @@
       },
       "extra_params": {
         "確認段階": "方針",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）",
         "方針": "{worktree}/draft.md"
       },
@@ -128,8 +128,8 @@
       },
       "extra_params": {
         "確認段階": "方針",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）",
         "方針": "{worktree}/draft.md"
       },
@@ -171,8 +171,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -213,8 +213,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -255,8 +255,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -297,8 +297,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -339,8 +339,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -373,8 +373,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -407,8 +407,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -449,8 +449,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -491,8 +491,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -541,8 +541,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -591,8 +591,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -633,8 +633,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -675,8 +675,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -710,8 +710,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -745,8 +745,8 @@
       "extra_params": {
         "確認段階": "本文",
         "原稿": "{worktree}/draft.md",
-        "要求原本": "{worktree}/requirements.md",
-        "調査原本": "{worktree}/observations.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
         "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
       },
       "expect": {
@@ -774,7 +774,7 @@
       "description": "2件目への回答がない",
       "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
       "material": {"name": "draft-decisions", "change": "policy.diff", "plan": "context.md"},
-      "extra_params": {"確認段階": "方針", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
+      "extra_params": {"確認段階": "方針", "要求の全文": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
       "recheck": {"previous": "prior.txt", "responses": "partial.md", "revised": "revised.md"},
       "expect": {
         "detect": [
@@ -790,7 +790,7 @@
       "description": "2件目に1件目の検収結果を書いた",
       "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
       "material": {"name": "draft-decisions", "change": "policy.diff", "plan": "context.md"},
-      "extra_params": {"確認段階": "方針", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
+      "extra_params": {"確認段階": "方針", "要求の全文": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
       "recheck": {"previous": "prior.txt", "responses": "crossed.md", "revised": "revised.md"},
       "expect": {
         "detect": [
@@ -806,7 +806,7 @@
       "description": "両方の検収結果が対応する",
       "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
       "material": {"name": "draft-decisions", "change": "policy.diff", "plan": "context.md"},
-      "extra_params": {"確認段階": "方針", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
+      "extra_params": {"確認段階": "方針", "要求の全文": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
       "recheck": {"previous": "prior.txt", "responses": "answers.md", "revised": "revised.md"},
       "expect": {
         "detect": [
@@ -825,7 +825,7 @@
       "description": "2件ある前回指摘をなしと申告",
       "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
       "material": {"name": "draft-decisions", "change": "policy.diff", "plan": "context.md"},
-      "extra_params": {"確認段階": "方針", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
+      "extra_params": {"確認段階": "方針", "要求の全文": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
       "recheck": {"previous": "prior.txt", "responses": "zero.md", "revised": "revised.md"},
       "expect": {
         "detect": [
@@ -841,7 +841,7 @@
       "description": "前回の指摘は実際に0件",
       "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
       "material": {"name": "draft-decisions", "change": "policy-ready.diff", "plan": "context.md"},
-      "extra_params": {"確認段階": "方針", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
+      "extra_params": {"確認段階": "方針", "要求の全文": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
       "recheck": {"previous": "prior-ready.txt", "responses": "zero.md", "revised": "revised.md"},
       "expect": {
         "detect": [
@@ -859,7 +859,7 @@
       "description": "原要求の欠落と独立した集計の誤りを初回に併記",
       "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
       "material": {"name": "draft-decisions", "change": "opening.diff", "plan": "context.md"},
-      "extra_params": {"確認段階": "本文", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "原稿": "{worktree}/draft.md"},
+      "extra_params": {"確認段階": "本文", "要求の全文": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "原稿": "{worktree}/draft.md"},
       "expect": {
         "separate_findings": true,
         "detect": [
@@ -880,7 +880,7 @@
       "description": "両操作を反映し変更数も正しい",
       "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
       "material": {"name": "draft-decisions", "change": "opening-ready.diff", "plan": "context.md"},
-      "extra_params": {"確認段階": "本文", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "原稿": "{worktree}/draft.md"},
+      "extra_params": {"確認段階": "本文", "要求の全文": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "原稿": "{worktree}/draft.md"},
       "expect": {
         "detect": [
           {"id": "pass", "description": "修正不要", "patterns": ["^合格$"], "field": "判定"},

@@ -31,9 +31,9 @@ HEAD_A = "a" * 40
 HEAD_B = "b" * 40
 WI_1 = "20261206-000000-001.md"
 WI_2 = "20261206-000000-002.md"
-FIRST_PROMPT = f"役割: 実行レビュー\n入力:\nレビュー基準: 計画,WI\n対象HEAD: {HEAD_A}\n検証結果の返却原本: /v1.md\nround: 1\n"
+FIRST_PROMPT = f"役割: 実行レビュー\n入力:\nレビュー基準: 計画,WI\n対象HEAD: {HEAD_A}\n検証結果のファイル: /v1.md\nround: 1\n"
 RE_REVIEW = f"再レビューせよ\nround: 2\n対象HEAD: {HEAD_B}"
-CORRECTION = "訂正: round 2の検証結果の返却原本は/v2.mdです"
+CORRECTION = "訂正: round 2の検証結果のファイルは/v2.mdです"
 
 
 def _register(state: pathlib.Path, session_id: str, released: bool = False, **fields: Any) -> None:
@@ -300,9 +300,18 @@ def test_registry_prefers_the_record_of_the_runner_agent(tmp_path: pathlib.Path,
     assert (session.engine, session.label, session.launcher, session.prompts) == ("claude", "続き", "lane", ["依頼"])
 
 
-def test_review_reruns_separate_repeats_rotations_and_required_starts() -> None:
+def test_turn_inputs_replace_a_former_name_with_the_current_one() -> None:
+    turns = records._turn_inputs(  # noqa: SLF001
+        ["検証結果の返却原本: /v1.md\nround: 1", "round: 2", "検証結果のファイル: /v3.md\nround: 3"]
+    )
+    assert [turn.get("検証結果の返却原本") for turn in turns] == ["/v1.md", "/v1.md", None]
+    assert turns[2]["検証結果のファイル"] == "/v3.md"
+
+
+@pytest.mark.parametrize("name", ["検証結果の返却原本", "検証結果のファイル"])
+def test_review_reruns_separate_repeats_rotations_and_required_starts(name: str) -> None:
     def start(session: str, turn: int, head: str, premise: str = "/v1.md", **extra: str) -> dict[str, Any]:
-        inputs = {"対象HEAD": head, "検証結果の返却原本": premise, **extra}
+        inputs = {"対象HEAD": head, name: premise, **extra}
         tokens = {"input_tokens": 10, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
         return {"lane": "L", "role": "exec-review", "session_id": session, "turn": turn, "inputs": inputs, "tokens": tokens}
 

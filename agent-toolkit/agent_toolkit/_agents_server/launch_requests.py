@@ -60,6 +60,7 @@ from agent_toolkit._common import (
     codex_models,
     delegated_session,
     delivery_class,
+    renamed_fields,
     runtime_environment,
     session_registry,
     task_documents,
@@ -622,6 +623,9 @@ def task_start_inputs(subagent_md_path: str, params: Mapping[str, str], cwd: str
 
 def builtin_task_prompt(subagent_md_path: str, extra_params: Mapping[str, str], *, cwd: str | None = None) -> str:
     document = resolve_task_document_path(subagent_md_path)
+    declaration = _task_document_declaration(document, None)
+    if isinstance(declaration, task_documents.TaskDocumentDeclaration):
+        extra_params = renamed_fields.with_accepted_names(extra_params, declaration.accepted)
     extra_params = prepare_lane_owner_inputs(document, extra_params, launch_cwd=cwd)
     warning = _validate_required_prompt_inputs(document, extra_params)
     if warning is not None:
@@ -803,12 +807,13 @@ def whole_contract_reference(
     )
     if instructions is None:
         body += (
-            "着手前にRead（他のホストではその読み取り手段）で原本を全文読み、割当の位置付け、守る成果、検収の証拠を確かめる。"
+            "着手前にRead（他のホストではその読み取り手段）でこのファイルを全文読み、"
+            "割当の位置付け、守る成果、検収の証拠を確かめる。"
         )
     else:
         body += (
             "この契約はprocess-loopのオーケストレーターの記録で、担当が従う分は次の有効なユーザーの指示だけである。"
-            f"原本は着手前に読まなくてよい。\n\n{instructions}\n\n"
+            f"ファイルの全文は着手前に読まなくてよい。\n\n{instructions}\n\n"
         )
     body += "全体記録の更新は委譲元が所有する。"
     return auto_message(body, source="agents-server", kind=delegated_session.WHOLE_CONTRACT_KIND)
@@ -859,7 +864,7 @@ def whole_contract_lifetime_warning(
         return None
     return (
         f"全体作業契約が一時領域にある: {path}。"
-        "委譲元が交代して会話が終わると一時領域ごと回収され、委譲先と孫は原本を読めなくなる。"
+        "委譲元が交代して会話が終わると一時領域ごと回収され、委譲先と孫は契約のファイルを読めなくなる。"
         "交代の前に一時領域の外の長く残る場所へ置き直し、以後の`start`は`whole_contract_path`でそのパスを渡す"
     )
 
@@ -867,9 +872,10 @@ def whole_contract_lifetime_warning(
 def handoff_notice(path: pathlib.Path | None) -> str:
     record_line = f"引き継ぎ記録先: {path}（新規）\n" if path is not None else ""
     return auto_message(
-        record_line + "継続なら既存の引き継ぎ記録を読む。原本から戻せない再開情報がなければファイルを作らない。"
-        "書く時は、OSで観測した現在時刻と、(1)開く原本の所在、"
-        "(2)原本から戻せない値（未回収のID、未commitの差分、棄却した案と理由）、(3)次に行う操作だけを短く書く。",
+        record_line
+        + "継続なら既存の引き継ぎ記録を読む。会話の記録・WI・計画・Git履歴から戻せない再開情報がなければファイルを作らない。"
+        "書く時は、OSで観測した現在時刻と、(1)開くファイルや記録の所在、"
+        "(2)そこから戻せない値（未回収のID、未commitの差分、棄却した案と理由）、(3)次に行う操作だけを短く書く。",
         source="agents-server",
         kind="work-contract",
     )
@@ -930,6 +936,7 @@ def task_document_request(
         )
     model_type = declaration.model_type
     launch_kind: LaunchKind = declaration.launch_kind
+    extra_params = renamed_fields.with_accepted_names(extra_params, declaration.accepted)
 
     whole_contract = (
         whole_contract_reference(whole_contract_path=whole_contract_path, launcher_session_id=launcher_session_id)

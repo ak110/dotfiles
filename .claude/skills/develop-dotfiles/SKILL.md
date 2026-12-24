@@ -33,7 +33,7 @@ description: >
 - `atk` のCLIを変更したら、commit前に実プロセスで確かめるため `.claude/skills/verify/SKILL.md` を使う。
 - `/atk-mode review-session` で本リポジトリを振り返るときは、ホストに合う資料を読む。
   Claude Codeでは `~/.claude/docs/session-review-dotfiles.md`、Codexでは `~/.codex/docs/session-review-dotfiles.md` を使う。
-  原本は `.chezmoi-source/dot_claude/docs/session-review-dotfiles.md` にある。
+  直す時は、どちらも直接編集せず `.chezmoi-source/dot_claude/docs/session-review-dotfiles.md` を編集する。
 
 ## 依存関係の更新
 

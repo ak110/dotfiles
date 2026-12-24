@@ -40,7 +40,7 @@ from session_evidence_stats import _parse_cli_timestamp
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
-# 自動の回復の文面は`manager_resume.py`が送る本文の先頭で、試験が原本との一致を確かめる。  # pyfltr: allow-comment
+# 自動の回復の文面は`manager_resume.py`が送る本文の先頭で、試験が一致を確かめる。  # pyfltr: allow-comment
 # 文面が示すのは形式の診断か不足申告の有無だけで、担当内で続けられる作業を残した返却かは  # pyfltr: allow-comment
 # どの文面でも判別できない。このため回復は全件をその点で理由不明として別に数える。  # pyfltr: allow-comment
 AUTO_FORMAT_PREFIX = "直前の返却は返却形式の契約に適合しない。"

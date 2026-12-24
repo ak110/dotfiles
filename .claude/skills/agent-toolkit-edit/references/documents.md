@@ -30,7 +30,7 @@
   `uv run --frozen python scripts/sync_generated_files.py`で同期し、計画では生成物として扱う。
 - 入口`agent-toolkit/skills/atk-mode/SKILL.md`と`agent-toolkit/skills/delegate/references/subagent.md`の編集は生成物を変えないが、リリース時の採番の対象となる。
   各起動の区分へ届く文書は`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「配送範囲表」で確かめる。
-  `agent-toolkit/skills/delegate/references/subagent.md`は、`agents_server`が全modeの委譲先の起動の本文へ組み立てる原本であり、`Agent`ツールの委譲先はSubagentStartの通知の案内で読む。
+  `agent-toolkit/skills/delegate/references/subagent.md`は、`agents_server`が全modeの委譲先の起動の本文へ組み立てる元のファイルであり、`Agent`ツールの委譲先はSubagentStartの通知の案内で読む。
 - 読込表は各文書の本文の表に置く。
   読込表の別ファイル化の再発は`agent_basics_standalone_invariant_test.py`が検出する。
 
@@ -38,7 +38,7 @@
 
 成果物の品質基準は`agent-basics/skills/`へ置き、toolkitの側からは品質のスキルと自身の運用の契約を参照する。
 常駐のhook、MCP、ホームディレクトリ向けの運用の規範は、toolkitの側に置く。
-basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で、掲載の原本は同じmarketplaceのagent-basicsのエントリである。
+basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で、marketplaceに載せる内容は、toolkitと同じ`marketplace.json`のagent-basicsのエントリを編集する。
 `version`と`description`の同期は`.claude/skills/agent-toolkit-edit/references/distribution.md`「生成物の同期」に従う。
 未対応フィールドによる導入失敗を防ぐため、toolkitのClaudeの依存配列は`.claude-plugin/plugin.json`だけに保ち、Agent Pluginsのルートマニフェストへは複製しない。
 

@@ -80,8 +80,8 @@ def _normative(body: str, *, kind: str) -> str:
 def _missing(what: str) -> session_errors.ActionableRuntimeError:
     """原本の欠落を、空の本文で起動する代わりに起動の失敗として返す。"""
     return session_errors.ActionableRuntimeError(
-        f"起動の本文の原本`{SUBAGENT_PLAYBOOK}`に{what}",
-        next_action="原本の見出しと標識を直すか、agent-toolkitの配布物を更新してから起動し直す",
+        f"起動の本文を取り出すファイル`{SUBAGENT_PLAYBOOK}`に{what}",
+        next_action="そのファイルの見出しと標識を直すか、agent-toolkitの配布物を更新してから起動し直す",
     )
 
 

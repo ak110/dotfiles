@@ -407,7 +407,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         if result_owner is not None and not isinstance(result_owner, str):
             raise ActionableError(
                 Check.OWNER.explain(f"保存結果の書込主体が不正です: {session_id}"),
-                next_action="結果の原本を保全し、owner_status_fileが文字列であるか確認して同じwaitを再実行する",
+                next_action="保存された結果のファイルを保全し、owner_status_fileが文字列であるか確認して同じwaitを再実行する",
             )
 
         registry_error = result_projection.resolution_interruption_error(resolution)

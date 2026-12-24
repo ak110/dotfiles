@@ -19,10 +19,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     found = session_record_paths.find_session_record(args.session_id)
     if found is None or len(found.paths) != 1:
-        raise ValueError("費用計算の原本記録を一意に解決できない")
+        raise ValueError("費用計算に使う会話の記録を一意に解決できない")
     loaded = _load_records_checked(str(found.paths[0]))
     if loaded.records is None:
-        raise ValueError(loaded.failure.reason if loaded.failure else "費用計算の原本記録を読み取れない")
+        raise ValueError(loaded.failure.reason if loaded.failure else "費用計算に使う会話の記録を読み取れない")
     print(
         json.dumps(
             session_cost_records.estimate_detail_cost(

@@ -18,7 +18,7 @@ from agent_toolkit._agents_server.runtime_result_evidence import has_runtime_evi
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._agents_server.tool_descriptions import FREEFORM_RESULT_CONTRACT_KINDS
 from agent_toolkit._agents_server.turn_state import ResultContractWait
-from agent_toolkit._common import task_documents
+from agent_toolkit._common import renamed_fields, task_documents
 from agent_toolkit._common.next_action import ActionableError
 
 _REASON_PREFIX = "続行できない理由:"
@@ -138,12 +138,13 @@ def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str 
 
 
 def _missing_reader_check(message: str) -> str | None:
-    """実行レビューの返却か、それが指す原本に、読者別探索の結果がなければ示す。  pyfltr: allow-comment"""
+    """実行レビューの返却か、それが指すレビュー結果のファイルに、読者別探索の結果がなければ示す。  pyfltr: allow-comment"""
     text = message
     for line in result_lines(message):
-        if line.startswith("正式原本:"):
+        label, separator, path = line.partition(":")
+        if separator and label in renamed_fields.REVIEW_RESULT_FILE_LABELS:
             with contextlib.suppress(OSError, UnicodeDecodeError, ValueError):
-                text += "\n" + pathlib.Path(line.removeprefix("正式原本:").strip()).read_text(encoding="utf-8")
+                text += "\n" + pathlib.Path(path.strip()).read_text(encoding="utf-8")
     if "レビューHEAD" not in text:
         return None
     if "読者別探索" in text and not re.search(

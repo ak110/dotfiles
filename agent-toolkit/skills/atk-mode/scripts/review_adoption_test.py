@@ -22,7 +22,8 @@ _ROLE_PROMPT = "出所: /plugin/agent-toolkit/skills/delegate/roles/exec-review.
 _LEGACY_ROLE_PROMPT = "出所: /plugin/agent-toolkit/share/exec-review.subagent.md"
 
 
-def test_free_review_uses_own_successful_add_and_formal_result(tmp_path: Path) -> None:
+@pytest.mark.parametrize("label", ["正式原本", "レビュー結果のファイル"])
+def test_free_review_uses_own_successful_add_and_formal_result(tmp_path: Path, label: str) -> None:
     table = "lane-04.exec-review.tsv"
     plan = "/plans/lane-04.md"
     path = f"/plans/{table}"
@@ -31,7 +32,7 @@ def test_free_review_uses_own_successful_add_and_formal_result(tmp_path: Path) -
     addition = f"成功: 指摘行を1件追加した: {path}（1件）\n"
 
     original = "/results/own.md"
-    notice = f"状態: completed\n正式原本: {original}"
+    notice = f"状態: completed\n{label}: {original}"
 
     def write(name: str, prompt: str, *, add: int, returned: str, final: str = "", model: str = "gpt-6.2-sol") -> None:
         payloads = [
@@ -68,7 +69,7 @@ def test_free_review_uses_own_successful_add_and_formal_result(tmp_path: Path) -
         "unmatched",
         kickoff,
         add=0,
-        returned=result + f"正式原本: {original}\n",
+        returned=result + f"{label}: {original}\n",
         final=notice.replace("own", "other"),
         model="gpt-6.1-sol",
     )

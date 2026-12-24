@@ -90,7 +90,7 @@ def _return_body(source: str, role: str) -> str:
 
 
 def sync_return_contracts(root: Path = REPO_ROOT) -> None:
-    """役割の正本から既存の呼出側文書へ返却契約だけを同期する。"""
+    """`<役割名>.subagent.md`の返却契約だけを、既存の呼出側文書へ同期する。"""
     plugin = root / "agent-toolkit"
     updated: dict[Path, str] = {}
     for role, relative, title, level in RETURN_TARGETS:
@@ -188,7 +188,7 @@ def quality_marker(key: str) -> str:
 
 
 def sync_quality_principles(root: Path = REPO_ROOT) -> None:
-    """正本の指定節だけを、既存の配置先へ同期する。
+    """`QUALITY_SOURCES`が挙げるファイルの指定節だけを、既存の配置先へ同期する。
 
     同梱した本文で判断できるよう生成時に取り込み、配布先ではtoolkit内の本文だけで品質判断を完結させる。
     後続のCodex・Antigravity生成は更新後の本文を使う。
@@ -322,7 +322,8 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, KeyError, ValueError) as error:
         _diagnostic(
             "scripts/sync_generated_files.py",
-            f"契約本文の同期に失敗: {error}。次の操作: 正本の節と配置先の生成境界を修正してください。",
+            f"契約本文の同期に失敗: {error}。次の操作: 役割文書か`QUALITY_SOURCES`が挙げるファイルの節と、"
+            "配置先の生成境界を修正してください。",
         )
         return 1
     failures: list[str] = []

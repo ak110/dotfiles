@@ -301,7 +301,7 @@ def _receipt_branches(
             stored = git_command.run(["show", f"{ref}:{relative}"], notes, capture_output=True, check=False)
             if stored.returncode != 0 or _note_hash(stored.stdout) != expected:
                 raise ValueError(
-                    Check.MISTAKE.explain(f"反映後の観測だけが残るWI（延期adopt）の保存済み原本を確かめられない: {relative}")
+                    Check.MISTAKE.explain(f"反映後の観測だけが残るWI（延期adopt）の保存済みの本文を確かめられない: {relative}")
                 )
         result[name] = intent.branch
     return result
@@ -358,7 +358,7 @@ def finalize_observation_metadata(
                 if before.returncode != 0 or _note_hash(before.stdout) != _note_hash(update.original):
                     raise ValueError(
                         Check.DATA.explain(
-                            f"反映後の観測だけが残るWI（延期adopt）の原本が変わった: {relative}。同じ入力で最終化をやり直す"
+                            f"反映後の観測だけが残るWI（延期adopt）の本文が変わった: {relative}。同じ入力で最終化をやり直す"
                         )
                     )
 
@@ -420,7 +420,7 @@ def reported_deferred_problems(record: lane_report.ReportRecord, report: lane_re
     for item in report.outcome.deferred:
         entry = texts.get(item.awi)
         if entry is None:
-            result.append(f"{item.awi}: WIの原本をprivate-notesで見つけられない")
+            result.append(f"{item.awi}: WIのファイルをprivate-notesで見つけられない")
             continue
         if observable is not None and item.awi not in observable:
             result.append(f"{item.awi}: 統合で観測待ちとして扱っていない。報告の`outcome.deferred`から外す")

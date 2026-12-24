@@ -473,7 +473,7 @@ def test_delegate_notification_rejects_malformed_native_notice_without_affecting
             changed = original.replace(native, f"## 別の節\n\n{native}")
     playbook.write_text(changed, encoding="utf-8")
 
-    with pytest.raises(session_errors.ActionableRuntimeError, match="起動の本文の原本"):
+    with pytest.raises(session_errors.ActionableRuntimeError, match="起動の本文を取り出すファイル"):
         launch_prompts.launch_prompt("delegate")
     for kind in ("explore", "shell", "write"):
         assert "atk agents notify" not in launch_prompts.launch_prompt(kind)

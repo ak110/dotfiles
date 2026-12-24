@@ -25,7 +25,7 @@ function costOf(input: unknown): Cost {
 }
 
 function costSummary(cost: Cost): string {
-  return `推定合計: ${cost.estimated_usd === null ? "未確定" : `${cost.estimated_usd} USD`} / 既知額: ${cost.known_usd} USD\n単価不明: ${cost.unknown_responses}応答 / 原本不足: ${cost.incomplete ? "あり" : "なし"}`;
+  return `推定合計: ${cost.estimated_usd === null ? "未確定" : `${cost.estimated_usd} USD`} / 既知額: ${cost.known_usd} USD\n単価不明: ${cost.unknown_responses}応答 / 会話の記録の不足: ${cost.incomplete ? "あり" : "なし"}`;
 }
 
 function objectOf(value: unknown): Record<string, unknown> {

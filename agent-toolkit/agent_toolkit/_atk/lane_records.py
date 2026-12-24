@@ -565,7 +565,10 @@ def drop_selection_file(record: dict[str, typing.Any]) -> None:
     """選定原本で始めたレーンを、登録の割当のWIで続ける。登録を保存すれば、次の操作からは知らせない。  pyfltr: allow-comment"""
     if record.pop("selection_file", None) is not None:
         # 標準出力はレーンの操作の結果のJSONに使う。  # pyfltr: allow-comment
-        print(f"{outcome.INFO_PREFIX}{record['lane']}は選定原本で始めたレーンのため、登録の割当のWIで続ける", file=sys.stderr)
+        print(
+            f"{outcome.INFO_PREFIX}{record['lane']}は選定の記録ファイルで始めたレーンのため、登録の割当のWIで続ける",
+            file=sys.stderr,
+        )
 
 
 def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str], *, local_only: bool = True) -> list[str]:

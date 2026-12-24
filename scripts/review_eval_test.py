@@ -293,7 +293,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
     for n in range(2, 5):
         assert f"| 20261001-000000-00{n}.md | 1 | 補足条件 | - 条件 | 完成条件 1 |" in contract
     assert "20261001-000000-005.md" not in contract
-    originals = json.loads(pathlib.Path(extra_params["評価用WI原本"]).read_text(encoding="utf-8"))
+    originals = json.loads(pathlib.Path(extra_params["評価用WIの一覧"]).read_text(encoding="utf-8"))
     assert set(originals) == {f"20261001-000000-00{n}.md" for n in range(1, 6)}
     assert pathlib.Path(originals["20261001-000000-001.md"]).read_bytes() == original_bytes
     saved_text = pathlib.Path(originals["20261001-000000-001.md"]).read_text(encoding="utf-8")
@@ -311,7 +311,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
         pathlib.Path(again["start"]["cwd"]).parent.joinpath("wi-commits.jsonl").read_bytes()
         == pathlib.Path(prepared["start"]["cwd"]).parent.joinpath("wi-commits.jsonl").read_bytes()
     )
-    again_originals = json.loads(pathlib.Path(again["start"]["extra_params"]["評価用WI原本"]).read_text(encoding="utf-8"))
+    again_originals = json.loads(pathlib.Path(again["start"]["extra_params"]["評価用WIの一覧"]).read_text(encoding="utf-8"))
     assert pathlib.Path(again_originals["20261001-000000-001.md"]).read_text(encoding="utf-8") == saved_text
     subprocess.run(_cleanup_argv(again), check=True)
     try:
@@ -495,7 +495,7 @@ def test_store_then_prepare_uses_saved_plan_and_contract(tmp_path, monkeypatch, 
     plan_text = pathlib.Path(saved["start"]["extra_params"]["計画"]).read_text(encoding="utf-8")
     assert f"- 対象リポジトリ: `{saved['start']['cwd']}`" in plan_text
     assert "実機証拠は欠測として扱う" in plan_text and "指摘1を採用した" not in plan_text
-    originals = json.loads(pathlib.Path(saved["start"]["extra_params"]["評価用WI原本"]).read_text(encoding="utf-8"))
+    originals = json.loads(pathlib.Path(saved["start"]["extra_params"]["評価用WIの一覧"]).read_text(encoding="utf-8"))
     assert pathlib.Path(saved["start"]["extra_params"]["review_contract"]).read_text(
         encoding="utf-8"
     ) == checked_contract.read_text(encoding="utf-8").replace(stale_original, originals["20261001-000000-001.md"])
