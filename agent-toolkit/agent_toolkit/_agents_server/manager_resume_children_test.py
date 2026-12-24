@@ -169,7 +169,7 @@ async def test_wait_delivers_child_session_result_without_kill(
         _complete(child, message="子sessionの結果")
         child_writer.flush()
 
-        pending = await manager_conversation.wait(manager)
+        pending = await manager_conversation.wait(manager, once=True)
 
         # 子sessionの終了を観測した待機が、killを伴わずに継続指示を1回配送する。
         assert pending["status"] == "running"
@@ -290,8 +290,6 @@ async def test_wait_and_monitor_send_child_completion_once(
         assert parent.turn_seq == 3
         assert parent.status == "completed"
         assert isinstance(result, dict)
-        if result["status"] == "running":
-            result = await manager_conversation.wait(manager)
         assert result["status"] == "completed"
         assert result["agent_message"] == "再開後の結果"
         assert "終了したsession/thread: child-terminal" in backend.prompts[-1]
@@ -315,7 +313,6 @@ async def test_claude_child_completion_orders(
     async with server_manager.AgentsServerManager() as manager:
         backend = manager._backend("claude")
         assert isinstance(backend, claude.ClaudeServerManager)
-        manager_conversation.WAIT_SECONDS[manager] = 0
         parent = state.SessionState("parent-session", str(tmp_path), engine="claude", turn_seq=2)
         parent.cli_turn_state = "idle"
         parent.live_child_session_ids.add("child-terminal")
@@ -383,7 +380,7 @@ async def test_claude_child_completion_orders(
         async def monitor() -> None:
             await manager._process_auto_resume()
 
-        waiting = functools.partial(manager_conversation.wait, manager)
+        waiting = functools.partial(manager_conversation.wait, manager, once=True)
         first, second = (waiting, monitor) if first_driver == "wait" else (monitor, waiting)
 
         async def run_second() -> dict[str, Any] | None:
@@ -581,9 +578,8 @@ async def test_claude_child_completion_rehomes_only_after_unsent(
 
             channel = Channel()
             backend._channels[parent_id] = channel
-            manager_conversation.WAIT_SECONDS[manager] = 0
             first = asyncio.create_task(
-                manager_conversation.wait(manager) if source == "eof-wait" else manager._process_auto_resume()
+                manager_conversation.wait(manager, once=True) if source == "eof-wait" else manager._process_auto_resume()
             )
             await enqueued.wait()
             await backend._receive_idle(parent)
@@ -596,7 +592,6 @@ async def test_claude_child_completion_rehomes_only_after_unsent(
         assert not writes and parent.pending_result == body
         assert parent.terminal_child_session_ids == {"child-terminal"}
 
-        manager_conversation.WAIT_SECONDS[manager] = 5
         result = await manager_conversation.wait(manager)
         if write_fails:
             assert result["status"] == "failed" and result["error"]["delivery"] == "reply_ambiguous"

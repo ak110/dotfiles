@@ -19,9 +19,8 @@ from agent_toolkit._agents_server import (
     wait_journal,
     wait_output,
 )
-from agent_toolkit._testing import legacy_registry
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
-    _RESUME_WAIT_TIMEOUT,
     AssistantMessage,
     ControlledClaudeClient,
     ResultMessage,
@@ -32,7 +31,6 @@ from agent_toolkit._testing.agents_server_resume_support import (
     _emit_child_start,
     _manager,
     _start,
-    _wait_with_timeout,
 )
 from agent_toolkit._testing.agents_server_resume_support import _isolate_session_registry as _isolate_session_registry
 from agent_toolkit._testing.agents_wait_support import _write_own_status
@@ -108,7 +106,7 @@ async def test_send_message_preserves_background_and_mixed_waits(
         client.emit(TaskUpdatedMessage("task-1", "completed"))
         if mixed:
             legacy_registry.publish("mixed-child", state=legacy_registry.PublicationState.RESULT_COMPLETED)
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         if mixed:
             await _await_state(lambda: len(client.queries) == 3)
         client.emit(ResultMessage("状態: completed\n結果: reply結果", origin={"kind": "task-notification"}))
@@ -172,12 +170,12 @@ async def test_send_message_wait_survives_failure_and_completion_order(
             await _await_state(lambda: session.awaiting_auto_resume)
         if completion_order == "after":
             legacy_registry.publish(child, state=legacy_registry.PublicationState.RESULT_COMPLETED)
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         await _await_state(lambda: len(client.queries) == 4)
         client.emit(ResultMessage("状態: completed\n結果: 子の結果を確認した"))
         result = await wait_task
         assert result["agent_message"] == "状態: completed\n結果: 子の結果を確認した"
         assert "error" not in result
         assert len(client.queries) == 4
-        assert "agent_message" not in await _wait_with_timeout(manager, 0)
+        assert "agent_message" not in await manager_conversation.wait(manager, once=True)
         assert session.result_delivered

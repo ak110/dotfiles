@@ -53,7 +53,7 @@ async def test_consumed_resume_waits_for_uncollected_child_result(tmp_path, monk
         async with owner._condition:
             await owner._condition.wait_for(lambda: parent.awaiting_auto_resume)
         legacy_registry.publish("first-child", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-        await manager_conversation.wait(owner)
+        await manager_conversation.wait(owner, once=True)
         async with owner._condition:
             await owner._condition.wait_for(lambda: len(client.queries) == 2 and not parent.awaiting_auto_resume)
 
@@ -71,14 +71,10 @@ async def test_consumed_resume_waits_for_uncollected_child_result(tmp_path, monk
         shown = await manager_conversation.show(owner, parent.session_id)
         assert shown["status"] == "running" and shown["result_held"]
         assert not parent.result_available
-        assert (await manager_conversation.wait(owner))["status"] == "running"
+        assert (await manager_conversation.wait(owner, once=True))["status"] == "running"
         assert len(client.queries) == 2
         legacy_registry.publish("second-child", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
         result = await manager_conversation.wait(owner)
-        if result["status"] == "running":
-            async with owner._condition:
-                await owner._condition.wait_for(lambda: parent.result_available)
-            result = await manager_conversation.wait(owner)
         assert result["status"] == "completed" and result["agent_message"] == "状態: completed\n結果: 全工程を確認した最終結果"
         assert len(client.queries) == 3
         assert not parent.live_child_session_ids and not parent.terminal_child_session_ids

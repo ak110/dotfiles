@@ -196,6 +196,8 @@ def main(argv: list[str] | None = None) -> int:
     with git_environment.index_scope(os.environ.get("GIT_INDEX_FILE")):
         if arguments == ["sweep"]:
             return sweep()
+        if len(arguments) == 2 and arguments[0] == "put-back":
+            return worktree_stash.put_back(arguments[1])
         parser = argparse.ArgumentParser(description=__doc__)
         worktree_stash.build_parser(parser)
         return worktree_stash.dispatch(parser.parse_args(arguments), private_notes=private_notes.default_private_notes())

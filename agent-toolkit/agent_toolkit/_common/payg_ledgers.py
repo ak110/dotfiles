@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import datetime
 import json
 import math
 import pathlib
+import time
 from collections.abc import Iterator
 from typing import Any, NamedTuple
 
 from agent_toolkit._common import display_time, session_record_paths
 lazy from agent_toolkit._common import derived_index, model_pricing, session_cost, session_cost_records, state_paths
+
+_CODE_CHARS = 16
+_UNUSED_SECONDS = 24 * 3600.0
+"""今週の別の版の索引を、最後の書き込みから残す時間。過ぎても使う版があれば、1回だけ作り直す。  pyfltr: allow-comment"""
 
 
 def read_record(path: pathlib.Path) -> tuple[list[dict[str, Any]], bool]:
@@ -130,13 +136,14 @@ def record_ledgers(
 
     週の判定は記録の中身の時刻で行い、ファイルの更新時刻を使わない（移動・複製した記録の週内の課金を数えない誤りを防ぐ）。
     明細は記録の内容と週の範囲だけで決まるため、エンジンと週の開始ごとの索引へ保存し、別のプロセスの集計も再利用する。
+    索引はコードの版ごとに分ける。1つにすると、更新をまたいで2つの版が動く間、交互に相手の索引を無効にし、毎回全件を読み直す。
     pyfltr: allow-comment
     """
     directory = (state_paths.state_dir() if state_root is None else state_root) / "payg-budget"
-    index = directory / f"{engine}-{int(start.timestamp())}.json"
-    for previous in directory.glob(f"{engine}-*.json"):
-        if previous != index:
-            previous.unlink(missing_ok=True)
+    code = derived_index.code_version(__name__)
+    week = f"{engine}-{int(start.timestamp())}"
+    index = directory / f"{week}-{code[:_CODE_CHARS]}.json"
+    _discard_unused(directory, engine, week, index)
     listed = []
     for path in dict.fromkeys(paths.values()):
         try:
@@ -159,10 +166,17 @@ def record_ledgers(
         readable = complete and valid
         return _RecordLedgers(weekly, legacy, readable and not weekly.unseparated, itemized, readable)
 
-    values = derived_index.refreshed(
-        index, derived_index.code_version(__name__), listed, derive, _encode_ledgers, _decode_ledgers
-    )
+    values = derived_index.refreshed(index, code, listed, derive, _encode_ledgers, _decode_ledgers)
     return {key: values[str(path)] for key, path in paths.items() if str(path) in values}
+
+
+def _discard_unused(directory: pathlib.Path, engine: str, week: str, index: pathlib.Path) -> None:
+    """別の週の索引と、使われなくなった版の索引を消す。  pyfltr: allow-comment"""
+    unused = time.time() - _UNUSED_SECONDS
+    for previous in directory.glob(f"{engine}-*.json"):
+        with contextlib.suppress(OSError):
+            if previous != index and (not previous.name.startswith(f"{week}-") or previous.stat().st_mtime < unused):
+                previous.unlink()
 
 
 def _encode_value(value: object) -> object:

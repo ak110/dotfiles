@@ -159,3 +159,28 @@ def test_publication_hands_over_lanes_that_are_left_or_unreadable(
     _publication(atk)
     atk.reply("lane delete --list", lanes, code)
     assert periodic_commands.execute("publication", context).handoff
+
+
+def test_the_subject_follows_what_is_left_and_not_the_judgment_written_in_the_record(
+    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path
+) -> None:
+    """記録へ判断を書き足しても対象は変わらず、残るものとレーンの理由が変われば変わる。  pyfltr: allow-comment"""
+    pending = context.directory.parent / "publications" / "dotfiles" / "pending.md"
+    pending.parent.mkdir(parents=True)
+    lane = {"lane": "lane-1", "delete_action": "retained", "reason": "回答待ち", "worker_running": False, "idle_seconds": 1}
+
+    def subject(note: str, **changes: Any) -> str | None:
+        pending.write_text(note, encoding="utf-8")
+        _publication(atk, lanes=json.dumps(lane | changes))
+        return periodic_commands.execute("publication", context).subject
+
+    first = subject("反映待ち")
+    assert first is not None and subject("反映待ち\n今は公開しない", idle_seconds=1801) == first
+    assert subject("反映待ち", reason="統合の途中") != first
+    git(worktree, "commit", "--allow-empty", "-m", "second")
+    second = subject("反映待ち")
+    assert second not in {first, None}
+    git(worktree, "commit", "--amend", "--allow-empty", "-m", "third")
+    assert subject("反映待ち") != second, "公開の後に入った同じ件数の別の変更を、変化と分からない"
+    atk.reply("lane delete --list", "", 1)
+    assert periodic_commands.execute("publication", context).subject is None, "失敗を毎回渡せない"

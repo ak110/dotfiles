@@ -285,7 +285,7 @@ def read_facts(
     return facts, [oid for oid in outgoing if oid not in labeled]
 
 
-def commands(row: Row, directory: pathlib.Path, head: str) -> list[list[str]]:
+def commands(row: Row, directory: pathlib.Path, default_note: str) -> list[list[str]]:
     """統合先へ取り込んだ後に、WIの状態を変えるargvを返す。  pyfltr: allow-comment"""
     name, treatment = row["name"], row["treatment"]
     if treatment == "return":
@@ -298,7 +298,7 @@ def commands(row: Row, directory: pathlib.Path, head: str) -> list[list[str]]:
         return []
     draft = directory / f"note-{name}"
     draft.parent.mkdir(parents=True, exist_ok=True)
-    atomic_file.atomic_write(draft, (row.get("note") or f"実行レビューを通した統合（{head[:7]}）で完了した") + "\n")
+    atomic_file.atomic_write(draft, (row.get("note") or default_note) + "\n")
     commit = ("--commit", row["commit"]) if "commit" in row else ()
     return [atk_script("wi", treatment, name, "--note-file", str(draft), *commit)]
 

@@ -6,11 +6,12 @@ import argparse
 import json
 import os
 import pathlib
+import re
 from unittest import mock
 
 import pytest
 
-from agent_toolkit._atk import config, place
+from agent_toolkit._atk import config, help_text, place
 from agent_toolkit._atk.loop import cli, orchestrator_status, runner, service, state_file
 from agent_toolkit._atk.serve import entry_index, process_loop_remote, process_loop_status
 from agent_toolkit._atk.wi import frontmatter
@@ -233,6 +234,55 @@ def test_status_shows_when_a_waiting_orchestrator_resumes(monkeypatch: pytest.Mo
     assert "turnを実行中" not in line
 
 
+@pytest.mark.parametrize("wait", [{}, {"failure_pause_until": 1_800_000_000.0}], ids=["idle", "paused"])
+def test_status_of_a_stopped_supervisor_promises_no_next_launch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], wait: dict[str, float]
+) -> None:
+    """止まったスーパーバイザーの記録に残る再開の予定を、これから起きることとして示さない。  pyfltr: allow-comment"""
+    _status(tmp_path, monkeypatch, running=False, answers={})
+    monkeypatch.setattr(state_file, "read", lambda _directory: {**_ORCHESTRATOR, **wait})
+    monkeypatch.setattr(orchestrator_status, "session_state", lambda _state: ("completed", {"status": "completed"}))
+    (tmp_path / "stopped.json").write_text(
+        json.dumps({"at": 1, "detail": "起動できない", "resume_at": 1_800_000_000.0}), encoding="utf-8"
+    )
+
+    cli.print_status(local=True)
+
+    output = capsys.readouterr().out
+    assert "オーケストレーター: 動いていない（スーパーバイザーが停止中）。直前のセッション: orch-1（第344世代）" in output
+    assert not any(promise in output for promise in ("に再び試す", "再開する", "休止中"))
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_status_promises_a_handoff_and_an_audit_only_while_supervised(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], running: bool
+) -> None:
+    _status(tmp_path, monkeypatch, running=running, answers={})
+    audit = {"audit_started_at": 1_800_000_000.0, "audit_failure_count": 1}
+    monkeypatch.setattr(state_file, "read", lambda _directory: {**_ORCHESTRATOR, **audit})
+    monkeypatch.setattr(orchestrator_status, "session_state", lambda _state: ("completed", {"status": "completed"}))
+    (tmp_path / "handoff.json").write_text(json.dumps({"session_id": "orch-1", "at": 1_800_000_000.0}), encoding="utf-8")
+
+    cli.print_status(local=True)
+
+    output = capsys.readouterr().out
+    assert "交代の求め: " in output and "監査役: " in output and "失敗 1件" in output
+    assert ("後任を起動する" in output, "次の試行" in output) == (running, running)
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_status_shows_an_accepted_stop_until_the_supervisor_stops(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], running: bool
+) -> None:
+    _status(tmp_path, monkeypatch, running=running, answers={})
+    (tmp_path / "stop.json").write_text(json.dumps({"at": 1_800_000_000.0}), encoding="utf-8")
+
+    cli.print_status(local=True)
+
+    line = f"停止の求め: {display_time.format_display_time(1_800_000_000.0)}に受け付け、まだ止まっていない"
+    assert (line in capsys.readouterr().out) is running
+
+
 def test_status_shows_the_launch_wait_of_an_ended_orchestrator(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -327,3 +377,9 @@ def test_publisher_status_groups_repositories_by_owner_and_state(
     assert f"publisher {owner_stopped} 停止、取り込み待ち 1件。" in single
     assert "atk config repos set github.com/ak110/glatasks --publisher here" in single
     assert all("smpr" not in line for line in notices)
+
+
+def test_help_names_only_existing_subcommands() -> None:
+    text = help_text.HELP["atk wi process-loop"]["description"]
+    named = set(re.findall(r"（([a-z-]+)(?: [a-z]+)?）", text))
+    assert named and {f"atk wi process-loop {name}" for name in named} <= set(help_text.HELP)

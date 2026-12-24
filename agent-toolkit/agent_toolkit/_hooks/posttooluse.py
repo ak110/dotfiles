@@ -447,24 +447,18 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
     # pyfltr: allow-comment -- 容量の区切りはメイン、委譲先、組み込みの子のそれぞれに処置があるため、主体の判別は通知側が持つ。
     if notice := boundary_notice(session_id, payload):
         notices.append(_llm_notice(notice, tag="notice"))
-    if is_main_agent_context(payload):
-        uwi_notice = _uwi_completion.build_notice(session_id)
-        if uwi_notice is not None:
-            notices.append(_llm_notice(uwi_notice, tag="notice"))
-        if queue_notice := process_wi_notifications.build_notice(session_id):
-            text = _llm_notice(queue_notice.text, tag="notice")
+    if is_main_agent_context(payload) and (queue_notice := process_wi_notifications.build_notice(session_id)):
+        text = _llm_notice(queue_notice.text, tag="notice")
+        stage_delivery(text, session_id, "process_wi_change_notifications", "notified", queue_notice.receipt, effect="wi_queue")
+        if queue_notice.full_guidance:
             stage_delivery(
-                text, session_id, "process_wi_change_notifications", "notified", queue_notice.receipt, effect="wi_queue"
+                text,
+                session_id,
+                output_policy.GUIDANCE_STATE,
+                process_wi_notifications.GUIDANCE_SUBJECT,
+                process_wi_notifications.GUIDANCE_NAME,
             )
-            if queue_notice.full_guidance:
-                stage_delivery(
-                    text,
-                    session_id,
-                    output_policy.GUIDANCE_STATE,
-                    process_wi_notifications.GUIDANCE_SUBJECT,
-                    process_wi_notifications.GUIDANCE_NAME,
-                )
-            notices.append(text)
+        notices.append(text)
 
     if tool_name == _ASK_USER_QUESTION_TOOL:
         if answers := _free_text_answers(payload.get("tool_response")):
@@ -515,6 +509,15 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
     return notices
 
 
+def _uwi_answer_notice(payload: dict, session_id: str) -> str | None:
+    if not is_main_agent_context(payload) or (answer := _uwi_completion.build_notice(session_id)) is None:
+        return None
+    # 2回目以降の回答も通知の文は同じになるため、同文の抑止を通さず、届けた印だけで抑える。  pyfltr: allow-comment
+    text = message_format.llm_notice(answer.text, _HOOK_ID, tag="notice")
+    stage_delivery(text, session_id, "uwi_answers", "main", answer.receipt, effect="uwi_answers")
+    return text
+
+
 def _redacted_result(payload: dict) -> str | None:
     if payload.get("hook_event_name") != "PostToolUse" or not is_codex_payload(payload):
         return None
@@ -533,6 +536,7 @@ def main(payload_text: str) -> int:
     notices: list[str] = []
     self_check_notice: str | None = None
     utterance_notices: list[str] = []
+    answer_notice: str | None = None
     contract_error: str | None = None
     try:
         payload = json.loads(payload_text)
@@ -559,6 +563,8 @@ def main(payload_text: str) -> int:
         ):
             notices.append(_llm_notice(truncated))
         notices.extend(_observe_tool(payload, session_id, tool_name, tool_input, cwd, event_name))
+        if event_name != "PostToolUseFailure":
+            answer_notice = _uwi_answer_notice(payload, session_id)
         utterance_notices = queued_utterances.notices(payload, session_id, content_notices)
         if event_name == "PostToolUse" and (upstream := _upstream_notice.observe(payload, session_id)):
             notices.append(upstream)
@@ -583,6 +589,8 @@ def main(payload_text: str) -> int:
         new_notices(session if isinstance(session, str) else "", resolve_hook_agent_id(payload), "posttooluse", notices)
     )
     notices = list(dict.fromkeys(text for text in notices if text in fresh))
+    if answer_notice is not None:
+        notices.append(answer_notice)
     # 途中の発話の通知は本文でなく発話の識別子で抑止する。  pyfltr: allow-comment
     notices.extend(text for text in dict.fromkeys(utterance_notices) if text not in notices)
     # 点検通知は期日ごとに同じ本文を届けるため、周期の管理に任せて重複の除外から外す。  pyfltr: allow-comment

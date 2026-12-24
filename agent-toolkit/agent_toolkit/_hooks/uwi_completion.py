@@ -1,8 +1,9 @@
-"""この会話が投入したUWIへの回答を検出し、通知本文を組み立てる。
+"""この会話が投入したUWIへの回答を検出し、通知本文を組み立てる。  pyfltr: allow-comment
 
 PostToolUseフックから毎回呼ばれる。確かめる対象は、`atk wi add`が投入時にセッション状態へ記録したUWI
 （`_common/uwi_watch.py`）だけであり、記録が空の会話はprivate-notesを読まない。
-回答が付いたUWIは通知して記録から外し、採用・不採用で終了したUWIは通知せずに外す。
+回答が付いたUWIは通知し、通知を出力した後に届けた回答の鍵を残す（`finish_notice`）。
+採用・不採用で終了したUWIは通知せずに記録から外す。
 
 投入元の会話は`atk wi add`が解決する。委譲先が投入したUWIは委譲の最上位の会話へ記録される。
 投入元を解決できずに投入されたUWIは、どの会話へも通知しない。
@@ -12,6 +13,8 @@ PostToolUseフックから毎回呼ばれる。確かめる対象は、`atk wi a
 実行されるまで観測できない。
 """
 
+from typing import NamedTuple
+lazy import json
 lazy import time
 
 lazy from agent_toolkit._atk.wi import uwi_answers as _uwi_answers
@@ -97,9 +100,22 @@ def _adopt_scan_state(session_id: str, state: dict) -> list[str]:
     return adopted if update_state(session_id, _adopt) else []
 
 
+_CLAIMS_KEY = "uwi_answer_claims"
+"""通知を組み立てたが、出力の完了を記録していない回答の鍵と、組み立てた時刻（エポック秒）の状態キー。  pyfltr: allow-comment"""
+
+_CLAIM_SECONDS = 120.0
+"""出力の完了を待つ秒数。過ぎても記録がなければ、hookが止まったとみなして通知し直す。  pyfltr: allow-comment"""
+
+
+class AnswerNotice(NamedTuple):
+    text: str
+    receipt: str
+
+
 def _discard(session_id: str, finished: list[str], answered: dict[str, list[str]], keys: list[str]) -> bool:
     def _update(current: dict) -> dict:
         _uwi_answers.record_settled(current, finished, answered, keys)
+        _store_claims(current, {key: at for key, at in _claims(current).items() if key not in keys})
         baseline = _baseline(current)
         if baseline is not None:
             for target_repo, filenames in answered.items():
@@ -111,7 +127,42 @@ def _discard(session_id: str, finished: list[str], answered: dict[str, list[str]
     return update_state(session_id, _update)
 
 
-def build_notice(session_id: str) -> str | None:
+def _claims(state: dict) -> dict[str, float]:
+    claims = state.get(_CLAIMS_KEY)
+    return {key: at for key, at in claims.items() if isinstance(at, (int, float))} if isinstance(claims, dict) else {}
+
+
+def _store_claims(state: dict, claims: dict[str, float]) -> None:
+    if claims:
+        state[_CLAIMS_KEY] = claims
+    else:
+        state.pop(_CLAIMS_KEY, None)
+
+
+def _claim(session_id: str, keys: list[str]) -> bool:
+    """並行して動くhookが同じ回答を重ねて通知しないよう、出力の前に回答を押さえる。  pyfltr: allow-comment
+
+    別のhookが押さえているか、届け終えた回答を含むときは押さえずに偽を返し、次の呼び出しで判定し直す。
+    """
+    now = time.time()
+    claimed = False
+
+    def _update(current: dict) -> dict | None:
+        nonlocal claimed
+        live = {key: at for key, at in _claims(current).items() if at <= now < at + _CLAIM_SECONDS}
+        awaiting = _uwi_watch.awaiting(current)
+        for key in keys:
+            filename, separator, _post = key.partition("#")
+            if key in live or filename not in awaiting or (separator and _uwi_answers.delivered(current, key)):
+                return None
+        _store_claims(current, live | dict.fromkeys(keys, now))
+        claimed = True
+        return current
+
+    return update_state(session_id, _update) and claimed
+
+
+def build_notice(session_id: str) -> AnswerNotice | None:
     state = read_state(session_id)
     if any(key in state for key in _SCAN_ANSWERED_KEYS):
         awaiting = _adopt_scan_state(session_id, state)
@@ -124,7 +175,17 @@ def build_notice(session_id: str) -> str | None:
         return None
 
     finished, answered, keys = _uwi_answers.find_settled(root, awaiting, state)
-    if not (finished or keys) or not _discard(session_id, finished, answered, keys) or not answered:
+    if not answered:
+        if finished:
+            _discard(session_id, finished, answered, keys)
         return None
+    if not _claim(session_id, keys):
+        return None
+    receipt = json.dumps({"finished": finished, "answered": answered, "keys": keys}, ensure_ascii=False)
+    return AnswerNotice(notice_render.uwi_answered(answered=answered), receipt)
 
-    return notice_render.uwi_answered(answered=answered)
+
+def finish_notice(session_id: str, receipt: str) -> None:
+    delivered = json.loads(receipt)
+    if not _discard(session_id, delivered["finished"], delivered["answered"], delivered["keys"]):
+        raise OSError("UWIへの回答の送達を記録できない")

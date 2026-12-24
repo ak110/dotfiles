@@ -20,8 +20,7 @@ from agent_toolkit._testing.agents_server_support import FakeBackend
 
 async def _wait_now(manager: server_manager.AgentsServerManager) -> dict[str, typing.Any]:
     """待機せずに現在の終了状態を返すwaitを発行する。"""
-    manager_conversation.WAIT_SECONDS[manager] = 0.0
-    return await manager_conversation.wait(manager)
+    return await manager_conversation.wait(manager, once=True)
 
 
 class _WindowsAccessDenied(PermissionError):

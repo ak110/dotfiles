@@ -11,7 +11,6 @@ import pytest
 from agent_toolkit._agents_server import resume_waits
 from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
-    _RESUME_WAIT_TIMEOUT,
     AssistantMessage,
     ControlledClaudeClient,
     ResultMessage,
@@ -22,7 +21,6 @@ from agent_toolkit._testing.agents_server_resume_support import (
     _manager,
     _session_state,
     _start,
-    _wait_with_timeout,
 )
 from agent_toolkit._testing.agents_server_resume_support import _isolate_session_registry as _isolate_session_registry
 
@@ -51,7 +49,7 @@ async def test_wait_returns_resumed_result_regardless_of_notification_order(
     async with _manager(client, monkeypatch) as (manager, _backend):
         caplog.set_level("WARNING", logger="agent-toolkit.agents-server.claude")
         session = await _start(manager, tmp_path, monkeypatch)
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         client.emit(TaskStartedMessage("bg-1", task_type=task_type))
         if notification == "before_result":
             client.emit(TaskNotificationMessage("bg-1", "completed"))
@@ -81,7 +79,7 @@ async def test_result_without_background_task_is_published_on_idle(
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
         client.finish_turn(ResultMessage("状態: completed\n結果: 通常結果"))
-        result = await _wait_with_timeout(manager, 1)
+        result = await manager_conversation.wait(manager)
 
         assert result["agent_message"] == "状態: completed\n結果: 通常結果"
         assert session.cli_turn_state == "idle"
@@ -95,7 +93,7 @@ async def test_idle_with_live_shell_task_keeps_result_pending(
     client = ControlledClaudeClient("claude-idle-live-task", report_state=True)
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         client.emit(TaskStartedMessage("shell-1"))
         client.finish_turn(ResultMessage("待機中: shell-1"))
         await _await_state(lambda: session.awaiting_auto_resume and session.cli_turn_state == "idle")
@@ -127,7 +125,7 @@ async def test_unreported_turn_state_falls_back_with_single_warning(
         await _await_state(lambda: session.awaiting_auto_resume)
         client.emit(TaskNotificationMessage("task-1", "completed"))
         client.emit(ResultMessage("状態: completed\n結果: 再開結果", origin={"kind": "task-notification"}))
-        result = await _wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT)
+        result = await manager_conversation.wait(manager)
 
         assert result["agent_message"] == "状態: completed\n結果: 再開結果"
         assert session.cli_turn_state is None
@@ -149,7 +147,7 @@ async def test_resumed_turn_is_not_finalized_by_previous_held_deadline(
     client = ControlledClaudeClient("claude-stale-deadline", report_state=True)
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         client.emit(TaskStartedMessage("bg-1"))
         client.finish_turn(ResultMessage("待機中: bg-1"))
         await _await_state(lambda: session.awaiting_auto_resume and session.cli_turn_state == "idle")
@@ -193,7 +191,7 @@ async def test_previous_held_result_is_released_on_resumed_turn_start(
     client = ControlledClaudeClient(f"claude-release-{notification}-{task_type}", report_state=True)
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         client.emit(TaskStartedMessage("bg-1", task_type=task_type))
         if notification == "before_result":
             client.emit(TaskNotificationMessage("bg-1", "completed"))
@@ -236,7 +234,7 @@ async def test_all_tasks_done_running_then_stream_end_is_distinguishable(
         client.emit(_session_state("running"))
         await _await_state(lambda: session.cli_turn_state == "running" and not session.live_tasks)
         client.end_stream()
-        result = await _wait_with_timeout(manager, 5)
+        result = await manager_conversation.wait(manager)
         assert result["status"] != "running"
         assert result["status"] != "completed" or (result.get("error") or {}).get("heldResultFinalized"), result
 
@@ -263,7 +261,7 @@ async def test_child_then_stream_end_then_child_done(
         client.end_stream()
         await asyncio.sleep(0.3)
         legacy_registry.publish(child, state=legacy_registry.PublicationState.RESULT_COMPLETED)
-        result = await _wait_with_timeout(manager, 8)
+        result = await manager_conversation.wait(manager)
         assert result["status"] != "running", "期限も解除契機も無い保留が残った"
 
 
@@ -286,7 +284,7 @@ async def test_child_only_then_stream_end_then_child_done(monkeypatch: pytest.Mo
 
         monkeypatch.setattr(client, "query", dead_query)
         legacy_registry.publish(child, state=legacy_registry.PublicationState.RESULT_COMPLETED)
-        result = await _wait_with_timeout(manager, 8)
+        result = await manager_conversation.wait(manager)
         assert result["status"] != "running"
         assert result["status"] != "completed" or (result.get("error") or {}).get("heldResultFinalized"), result
 
@@ -315,7 +313,7 @@ async def test_model_less_notification_does_not_replace_background_result(
         if not complete_before_result:
             client.emit(TaskNotificationMessage("bg-1", "completed"))
         client.emit(_session_state("idle"))
-        result = await _wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT)
+        result = await manager_conversation.wait(manager)
         if is_error:
             assert result["status"] == "failed"
             assert result["error"]["message"] == "setup-failed"

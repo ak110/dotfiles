@@ -1,6 +1,6 @@
 """ローカル導入用marketplaceの配布物を公開ごとの不変ディレクトリへ置き、旧版を回収する。
 
-公開OIDのGitオブジェクトから配布物の原本を取り出すスナップショットと、追跡先との関係の判定も持つ。
+commitのGitオブジェクトからの配布物の原本の読み取りと、追跡先との関係の判定も持つ。
 設計は`docs/development/design-hosts.md`「ローカル導入用marketplaceの公開」にある。pyfltr: allow-comment
 """
 
@@ -16,7 +16,7 @@ import stat
 import subprocess
 import tarfile
 import time
-from collections.abc import Generator
+from collections.abc import Iterable
 from pathlib import Path
 
 from agent_toolkit._common import json_file, private_directory
@@ -35,8 +35,8 @@ _LEGACY_LOCAL_ROOTS = (Path("agent-toolkit"), Path("agent-basics"), CODEX_PLUGIN
 _LEGACY_RETIREMENTS = Path("retired-releases.json")
 _PUBLISHED_SOURCE = Path("published-source.json")
 _LOCAL_CATALOGS = (MARKETPLACE_TARGET, MARKETPLACE_SOURCE)
-# 公開OIDのスナップショットへ書き出す範囲。配布物の生成が読むファイルはこの中にある。  pyfltr: allow-comment
-_SNAPSHOT_PATHS = (Path("agent-toolkit"), Path("agent-basics"), MARKETPLACE_SOURCE.parent)
+# 配布物の原本としてcommitから読む範囲。  pyfltr: allow-comment
+_SOURCE_PATHS = (Path("agent-toolkit"), Path("agent-basics"), MARKETPLACE_SOURCE.parent)
 
 
 def local_marketplace(root: Path) -> Path:
@@ -68,7 +68,7 @@ def local_release(root: Path) -> Path | None:
     return local / LOCAL_RELEASES / source.parts[1]
 
 
-def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit: str | None) -> bool:
+def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit: str) -> bool:
     """配布物を公開ごとの不変ディレクトリへ置き、marketplaceの参照先をそこへ切り替える。
 
     Claude Codeはdirectory型marketplaceのpluginをcacheへ複製せず、sourceのディレクトリからhookとMCPを起動する。
@@ -101,7 +101,7 @@ def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit
         if not common.atomic_write_bytes(target, content, mode=mode, tag="local plugin marketplace"):
             raise OSError(f"ローカル導入用marketplaceの書き込みに失敗: {path}")
         changed = True
-    if source_commit is not None and published_source(root) != source_commit:
+    if published_source(root) != source_commit:
         content = (json.dumps({"commit": source_commit}, ensure_ascii=False, indent=2) + "\n").encode()
         if not common.atomic_write_bytes(local / _PUBLISHED_SOURCE, content, mode=0o644, tag="local plugin source"):
             raise OSError(f"配布物の元commitの記録の書き込みに失敗: {local / _PUBLISHED_SOURCE}")
@@ -246,7 +246,26 @@ def _discard(path: Path, releases: Path) -> bool:
     return True
 
 
-def unpublished_commits(root: Path) -> int | None:
+def head_commit(root: Path) -> str:
+    return subprocess.run(  # noqa: S603
+        ["git", "rev-parse", "--verify", "HEAD"], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def uncommitted_files(root: Path, *, excluded: Iterable[Path]) -> int:
+    """配布物の範囲で、commitと内容が違うファイルの数を返す。`excluded`の派生物は数えない。  pyfltr: allow-comment"""
+    pathspecs = (*(path.as_posix() for path in _SOURCE_PATHS), *(f":(exclude){path.as_posix()}" for path in excluded))
+    status = subprocess.run(  # noqa: S603
+        ["git", "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all", "--", *pathspecs],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    ).stdout
+    return len(status.splitlines())
+
+
+def unpublished_commits(root: Path, commit: str) -> int | None:
+    """`commit`までのうち、追跡先にないcommitの数を返す。追跡先がなければ`None`を返す。  pyfltr: allow-comment"""
     upstream = subprocess.run(  # noqa: S603
         ["git", "rev-parse", "--verify", "--quiet", "@{upstream}"], cwd=root, check=False, capture_output=True, text=True
     )
@@ -254,7 +273,7 @@ def unpublished_commits(root: Path) -> int | None:
         return None
     return int(
         subprocess.run(  # noqa: S603
-            ["git", "rev-list", "--count", "@{upstream}..HEAD"], cwd=root, check=True, capture_output=True, text=True
+            ["git", "rev-list", "--count", f"@{{upstream}}..{commit}"], cwd=root, check=True, capture_output=True, text=True
         ).stdout.strip()
     )
 
@@ -264,16 +283,13 @@ def published_source(root: Path) -> str | None:
     return commit if isinstance(commit, str) and commit else None
 
 
-def precedes_head(root: Path, commit: str) -> bool:
-    """`commit`が追跡先に含まれ、HEADの祖先でHEADと異なる（手元の統合が先行している）かを返す。
+def precedes(root: Path, commit: str, head: str) -> bool:
+    """`commit`が追跡先に含まれ、`head`の祖先で`head`と異なる（手元の統合が先行している）かを返す。
 
     古い公開OIDで今より古い版の配布物を作らないことは、呼び出し元が`newer_release_reason`で先に確かめる。
     pyfltr: allow-comment
     """
     upstream = _upstream_head(root)
-    head = subprocess.run(  # noqa: S603
-        ["git", "rev-parse", "--verify", "HEAD"], cwd=root, check=True, capture_output=True, text=True
-    ).stdout.strip()
     if upstream is None or head == commit:
         return False
     return _is_ancestor(root, commit, upstream) and _is_ancestor(root, commit, head)
@@ -328,36 +344,29 @@ def _is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:
     )
 
 
-@contextlib.contextmanager
-def published_snapshot(root: Path, commit: str) -> Generator[Path]:
-    """`commit`のGitオブジェクトから配布物の原本を書き出した一時ディレクトリを渡す。
+def committed_files(root: Path, commit: str) -> dict[Path, tuple[bytes, int]]:
+    """`commit`のGitオブジェクトから、配布物の原本の内容とmodeを読む。
 
-    作業ツリーとHEADに触れずに公開OIDの内容を読むためにある。
-    `git archive`は公開OIDの`.gitattributes`の改行変換（`*.cmd`のCRLFなど）を作業ツリーへのcheckoutと同じく適用する。
-    modeは実行ビットの有無から0755か0644に決め、同じcommitの作業ツリーから作る配布物と同じ`release_id`になるようにする。
-    途中で止まって残った一時ディレクトリは、`.staging-`の接頭辞により`_remove_unused_releases`が回収する。pyfltr: allow-comment
+    作業ツリーに触れず、読む間に始まった別のGit操作の影響も受けずに、1つのcommitの内容を読むためにある。
+    ファイルへ書き出すと、Windowsでは変更のない更新でも毎回約18秒かかるため、メモリー上に置く。
+    `git archive`は`commit`の`.gitattributes`の改行変換（`*.cmd`のCRLFなど）を作業ツリーへのcheckoutと同じく適用する。
+    tarのmodeは`tar.umask`に依存するため、実行ビットの有無から0755か0644に決め、同じcommitなら同じ`release_id`にする。
+    pyfltr: allow-comment
     """
     archive = subprocess.run(  # noqa: S603
-        ["git", "archive", "--format=tar", commit, "--", *(path.as_posix() for path in _SNAPSHOT_PATHS)],
+        ["git", "archive", "--format=tar", commit, "--", *(path.as_posix() for path in _SOURCE_PATHS)],
         cwd=root,
         check=True,
         capture_output=True,
     ).stdout
-    releases = root / LOCAL_MARKETPLACE / LOCAL_RELEASES
-    releases.mkdir(parents=True, exist_ok=True)
-    with (
-        private_directory.temporary(releases, ".staging-snapshot-") as snapshot,
-        tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as package,
-    ):
+    files: dict[Path, tuple[bytes, int]] = {}
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as package:
         for member in package:
             if member.isdir():
                 continue
             contents = package.extractfile(member) if member.isfile() else None
             if contents is None:
                 raise ValueError(f"プラグイン原本が通常ファイルではない: {member.name}")
-            target = snapshot / Path(member.name)
-            target.parent.mkdir(parents=True, exist_ok=True)
             with contents:
-                target.write_bytes(contents.read())
-            target.chmod(0o755 if member.mode & 0o111 else 0o644)
-        yield snapshot
+                files[Path(member.name)] = (contents.read(), 0o755 if member.mode & 0o111 else 0o644)
+    return files

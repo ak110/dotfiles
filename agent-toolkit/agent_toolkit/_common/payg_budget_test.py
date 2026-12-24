@@ -440,6 +440,51 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
     assert read == [paths[0].resolve()]
 
 
+def test_two_code_versions_do_not_discard_each_others_index(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """更新をまたいで2つの版が交互に集計しても、版ごとの初回の後は変わらない記録を読まない。  pyfltr: allow-comment"""
+    start = datetime.datetime(2026, 11, 29, tzinfo=payg_budget.JST)
+    record = tmp_path / "record.jsonl"
+    moment = start.timestamp() + 1
+
+    def write(count: int) -> None:
+        rows = [
+            {
+                "type": "assistant",
+                "timestamp": (start + datetime.timedelta(minutes=number)).isoformat(),
+                "message": {"id": f"r{number}", "model": "claude-opus-5-5", "usage": {"output_tokens": 50_000}},
+            }
+            for number in range(count)
+        ]
+        record.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        os.utime(record, (moment + count, moment + count))
+
+    read: list[pathlib.Path] = []
+    original = payg_ledgers.read_record
+    monkeypatch.setattr(payg_ledgers, "read_record", lambda path: read.append(path) or original(path))
+
+    def collect(version: str) -> object:
+        monkeypatch.setattr(payg_ledgers.derived_index, "code_version", lambda _: version * 64)
+        return payg_ledgers.record_ledgers(
+            "claude", {record: record}, start, start + datetime.timedelta(days=7), state_root=tmp_path
+        )
+
+    write(1)
+    alone = collect("a")
+    assert collect("b") == alone and len(read) == 2
+    read.clear()
+    assert [collect(version) for version in "abab"] == [alone] * 4 and read == []
+    write(2)
+    appended = collect("a")
+    assert appended != alone and collect("b") == appended and len(read) == 2
+
+    indexes = {path.name.rsplit("-", 1)[1][0]: path for path in (tmp_path / "payg-budget").glob("claude-*.json")}
+    assert indexes.keys() == {"a", "b"}
+    unused = indexes["a"].stat().st_mtime - 25 * 3600
+    os.utime(indexes["a"], (unused, unused))
+    collect("b")
+    assert not indexes["a"].exists() and indexes["b"].exists(), "使われなくなった版の索引が残った"
+
+
 def _gemini_records(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, records: dict[str, list[dict]]) -> None:
     monkeypatch.setattr(
         payg_budget.session_record_paths,

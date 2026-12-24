@@ -307,6 +307,23 @@ def test_held_codex_snapshot_reports_unpushed_commits(monkeypatch: pytest.Monkey
     assert "pushするか上流へ合わせて" in outcome.notices[0].message
 
 
+def test_codex_snapshot_reports_uncommitted_changes_left_out(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(post_apply.setup_atk_launcher, "setup_atk_launcher", lambda _: post_apply_outcome.PostApplyOutcome())
+    monkeypatch.setattr(post_apply.codex_plugin_manifests, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        post_apply.codex_plugin_manifests,
+        "sync_install",
+        lambda _root, **_kwargs: post_apply.codex_plugin_manifests.InstallSync(
+            changed=True, held_commits=0, uncommitted_files=2
+        ),
+    )
+
+    outcome = post_apply._sync_codex_plugin_manifests()
+
+    assert outcome.failure is None
+    assert [notice.message for notice in outcome.notices if notice.warning and "未commitの変更2件" in notice.message]
+
+
 def test_kept_codex_snapshot_reports_reason(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(post_apply.setup_atk_launcher, "setup_atk_launcher", lambda _: post_apply_outcome.PostApplyOutcome())
     monkeypatch.setattr(post_apply.codex_plugin_manifests, "repo_root", lambda: tmp_path)

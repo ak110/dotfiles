@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import datetime
 import json
-import math
 import pathlib
 import time
 from collections.abc import Mapping
@@ -60,7 +59,6 @@ async def test_started_claude_keeps_wait_target_despite_stage_model_change(
             cli.messages.put_nowait(ResultMessage("API Error: 429", is_error=True, api_error_status=429))
         else:
             cli.messages.put_nowait(_retry())
-        manager_conversation.WAIT_SECONDS[owner] = 5
         if route in {"changed", "result"} and kind == "seven_day_overage_included":
             result = await manager_conversation.wait(owner)
             assert result["status"] == "failed", result
@@ -339,7 +337,6 @@ async def test_weekly_retry_continues_same_session_on_api(
         assert owner.sessions[session_id].claude_connection == "payg"
         completed = "状態: completed\n結果: APIで残る作業を完了した"
         resumed.messages.put_nowait(ResultMessage(completed))
-        manager_conversation.WAIT_SECONDS[owner] = 5
         result = await manager_conversation.wait(owner)
         assert (result["session_id"], result["agent_message"]) == (session_id, completed)
 
@@ -405,7 +402,6 @@ async def test_weekly_api_resume_retains_request_followup_and_completed_work(
         manager_conversation.activate(owner)
         clients[0].messages.put_nowait(_limit("seven_day"))
         clients[0].messages.put_nowait(_retry())
-        manager_conversation.WAIT_SECONDS[owner] = 5
         result = await manager_conversation.wait(owner)
         assert len(clients) == 2
         assert clients[0].disconnected
@@ -538,7 +534,6 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
         cli.messages.put_nowait(_retry())
         await connect_started.wait()
         if switch_fails:
-            manager_conversation.WAIT_SECONDS[owner] = math.inf
             session = owner.sessions[started["session_id"]]
             terminal_during_init_log: list[bool] = []
             original_public = claude._InitializationDiagnostic.public_async

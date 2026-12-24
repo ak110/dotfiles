@@ -219,7 +219,7 @@ async def test_claude_resume_timeout_drops_prompt_without_duplicate_resume(
                 release_connect.set()
                 client.release_query.set()
             assert not client.queries
-            response = await manager_conversation.wait(manager)
+            response = await manager_conversation.wait(manager, once=True)
             assert response["status"] == "running"
             assert session_id not in manager.expired_sessions
 

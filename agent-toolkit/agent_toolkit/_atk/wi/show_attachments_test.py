@@ -139,3 +139,21 @@ def test_show_leaves_unrelated_history_attachment_alone(tmp_path: pathlib.Path, 
     assert "添付: history.md" in out
     assert "経緯:" not in out
     assert _show(tmp_path, capsys, _NAME, "--history") == out
+
+
+def test_show_tells_skipped_items_apart_from_the_body(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    notes = _setup_notes(tmp_path)
+    stored = _write_awi_file(notes, _NAME, body="# 本文").read_text(encoding="utf-8")
+    _attach(notes, "log.txt")
+    (notes / "attachments" / _STEM / "__pycache__").mkdir()
+
+    with pytest.raises(SystemExit) as exited:
+        atk.main(["wi", "show", "--skip-pull", _NAME], home=tmp_path)
+    shown = capsys.readouterr()
+
+    assert exited.value.code == 0
+    assert parse_show_batch(shown.out)[0].raw_text == stored
+    assert "添付: log.txt" in shown.out
+    assert [line for line in shown.err.splitlines() if "__pycache__" in line] == [
+        f"情報: {_NAME}の添付のディレクトリにある、添付でないものは表示しない: __pycache__"
+    ]

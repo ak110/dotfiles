@@ -37,7 +37,7 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加の指示を送るか�
 指示と入力の名前は`atk run-script delegation-prompt -- --kind inputs <役割名>`で確かめる。
 
 完了した担当へ別の仕事を頼む時も、`new_assignment`を付けなければ同じ会話を続ける。
-待つのは届くまでで（最長270秒）、担当の応答は待たない。結果は`atk agents wait`で受け取る。
+待つのは届くまでで（最長270秒）、担当の応答は待たない。結果の受け取り方は、このサーバーの説明に従う。
 
 応答の`delivery`:
 - `steered`: 実行中のturnへ届いた。既読は示さず、長いコマンドの実行中はturnの区切りまで届かない。
@@ -47,7 +47,7 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加の指示を送るか�
 応答の`label`で、意図した担当へ届いたかを確かめる。
 届いたか分からない時（`reply_ambiguous`や応答の喪失）は、届いていないと確かめるまで送り直さず、
 応答の`delivery_id`で`show`を照会する（`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」）。
-前のturnの未回収の結果は、追送の後も`atk agents wait`で受け取る。
+前のturnの未回収の結果は、追送の後も同じ方法で受け取れる。
 IDが`a2-`で始まらない担当（更新の前の版が起動した担当）だけは、受け取った前の結果を応答の`previous_result`で返し、再取得できない。
 """
 
@@ -91,10 +91,10 @@ START_DESCRIPTION = "\n".join(
         "新規起動は、Agentツールと同様に依頼を`prompt`へ書く。"
         "定型作業は`role`に役割名を渡し、軽い仕事は`role`に`explore`（調査）・`write`（起草）・`shell`（コマンド）を渡す。",
         "省いた値は、作業ディレクトリは呼出元、工程は役割の設定から決め、決めた値を応答の`defaults`に示す。",
-        "返った`session_id`の終了と結果本文は`atk agents wait`で受け取る。waitはsession_idを引数に取らない。",
+        "返った`session_id`の終了と結果本文の受け取り方は、このサーバーの説明に従う。",
         "Claude Codeでは`start`を他のツール呼び出しと同じ応答に並べず、単独の応答で出す。"
         "hookがstartの入力を書き換えるため、同じ応答の他の呼び出しの判定が取り消される。"
-        "起動後の`atk agents wait`は、startの応答を受け取った後の別の応答で出す。",
+        "起動した担当を待つか中断する操作は、startの応答を受け取った後の別の応答で出す。",
         "",
         "例:",
         '- 通常の委譲: `{"prompt": "<依頼本文>", "step": "chores"}`',

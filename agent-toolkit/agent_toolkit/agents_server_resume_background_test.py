@@ -16,7 +16,6 @@ from agent_toolkit._atk.loop import runner
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import legacy_registry, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
-    _RESUME_WAIT_TIMEOUT,
     AssistantMessage,
     ControlledClaudeClient,
     ResultMessage,
@@ -30,7 +29,6 @@ from agent_toolkit._testing.agents_server_resume_support import (
     _manager,
     _session_state,
     _start,
-    _wait_with_timeout,
 )
 from agent_toolkit._testing.agents_server_resume_support import _isolate_session_registry as _isolate_session_registry
 from agent_toolkit._testing.agents_server_support_claude import claude_manager
@@ -48,7 +46,7 @@ async def test_wait_returns_last_result_after_chained_auto_resumes(
     client = ControlledClaudeClient("claude-chain")
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         client.emit(TaskStartedMessage("task-1"))
         client.emit(ResultMessage("待機中: task-1"))
         await _await_state(lambda: session.awaiting_auto_resume)
@@ -88,7 +86,7 @@ async def test_wait_skips_initial_result_and_returns_auto_resumed_result(
     client = ControlledClaudeClient()
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         client.emit(TaskStartedMessage("task-1"))
         client.emit(ResultMessage("状態: completed\n結果: 初回結果"))
         await _await_state(lambda: session.awaiting_auto_resume)
@@ -106,7 +104,7 @@ async def test_wait_skips_initial_result_and_returns_auto_resumed_result(
         assert result["agent_message"] == "状態: completed\n結果: 再開結果"
         assert not session.live_tasks
         await _await_state(lambda: session.session_id not in manager.sessions)
-        assert await _wait_with_timeout(manager, 0) == {"status": "expired"}
+        assert await manager_conversation.wait(manager, once=True) == {"status": "expired"}
 
 
 @pytest.mark.asyncio
@@ -161,7 +159,7 @@ async def test_claude_collects_background_wait_before_holding_result(
             client.emit(ResultMessage("状態: completed\n結果: 残作業後の結果", origin={"kind": "task-notification"}))
         elif remaining == "child":
             legacy_registry.publish("remaining-child", state=legacy_registry.PublicationState.RESULT_COMPLETED)
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         if remaining == "child":
             await _await_state(lambda: len(client.queries) == 2)
             assert child not in client.queries[-1]
@@ -185,7 +183,7 @@ async def test_result_without_background_task_is_immediately_available(
     async with _manager(client, monkeypatch) as (manager, _backend):
         await _start(manager, tmp_path, monkeypatch)
         client.emit(ResultMessage("状態: completed\n結果: 通常結果"))
-        result = await _wait_with_timeout(manager, 1)
+        result = await manager_conversation.wait(manager)
 
         assert result["agent_message"] == "状態: completed\n結果: 通常結果"
 
@@ -202,7 +200,7 @@ async def test_pending_result_waits_for_background_task_up_to_bash_limit(
     client = ControlledClaudeClient("claude-bash-limit")
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         client.emit(TaskStartedMessage("long-ci-wait"))
         client.emit(ResultMessage("待機中: long-ci-wait"))
         await _await_state(lambda: session.awaiting_auto_resume)
@@ -233,14 +231,14 @@ async def test_background_agent_survives_bash_notification_deadline(
         session.set_background_deadline(0.0)
         # メッセージ受信を進め、backendとmanager双方の期限判定を通す。
         client.emit(TaskUpdatedMessage("agent", "running"))
-        assert (await _wait_with_timeout(manager, 0))["status"] == "running"
+        assert (await manager_conversation.wait(manager, once=True))["status"] == "running"
         assert session.awaiting_auto_resume
         client.emit(TaskNotificationMessage("agent", "completed"))
         client.emit(_session_state("running"))
         client.finish_turn(
             ResultMessage("状態: completed\n結果: 背景エージェントの成果を反映した", origin={"kind": "task-notification"})
         )
-        result = await _wait_with_timeout(manager, 1)
+        result = await manager_conversation.wait(manager)
         assert result["agent_message"] == "状態: completed\n結果: 背景エージェントの成果を反映した"
         assert "error" not in result
 
@@ -267,14 +265,14 @@ async def test_pending_result_is_finalized_without_auto_resume(
         if completion == "stream_end":
             client.end_stream()
 
-        result = await _wait_with_timeout(manager, 1)
+        result = await manager_conversation.wait(manager)
 
         assert result["agent_message"] == "状態: completed\n結果: 保留結果"
         assert result["error"] == {"unfinishedBackgroundTasks": ["task-1"], "heldResultFinalized": True}
         assert session.awaiting_auto_resume is False
         assert session.pending_result is None
         await _await_state(lambda: session.session_id not in manager.sessions)
-        assert await _wait_with_timeout(manager, 0) == {"status": "expired"}
+        assert await manager_conversation.wait(manager, once=True) == {"status": "expired"}
 
 
 @pytest.mark.asyncio
@@ -329,7 +327,7 @@ async def test_replaced_cli_process_forgets_background_tasks_of_stopped_process(
         await backend._resume_next_turn(session, "続行")
         assert stopped.disconnected
         replacement.emit(ResultMessage("状態: completed\n結果: 最終結果"))
-        result = await _wait_with_timeout(manager, 1)
+        result = await manager_conversation.wait(manager)
 
         assert result["status"] == "completed"
         assert result["agent_message"] == "状態: completed\n結果: 最終結果"
@@ -379,7 +377,7 @@ async def test_new_reply_can_auto_resume_after_prior_auto_resume(
             client.emit(ResultMessage("状態: completed\n結果: 再開結果", origin={"kind": "task-notification"}))
         else:
             client.emit(ResultMessage("状態: completed\n結果: 通常結果"))
-        await _wait_with_timeout(manager, 1)
+        await manager_conversation.wait(manager)
 
         response = await manager.send_message(session.session_id, "次の作業", timeout=1)
         assert response["delivery"] == "reply_started"
@@ -389,7 +387,7 @@ async def test_new_reply_can_auto_resume_after_prior_auto_resume(
         await _await_state(lambda: session.awaiting_auto_resume)
         client.emit(TaskNotificationMessage("task-2", "completed"))
         client.emit(ResultMessage("状態: completed\n結果: 次の再開結果", origin={"kind": "task-notification"}))
-        result = await _wait_with_timeout(manager, 1)
+        result = await manager_conversation.wait(manager)
 
         assert result["agent_message"] == "状態: completed\n結果: 次の再開結果"
 

@@ -16,6 +16,7 @@ from agent_toolkit._atk.loop import drain
 from agent_toolkit._atk.wi import deferred_merge, entries
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._common import private_notes, worktree_hooks
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as git_remote
@@ -84,10 +85,7 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     absent = lane_prepare_outputs.absent_roots(worktree, outputs)
     _lane_records.procedure(record, "prepare")
     if outputs:
-        record["prepare_outputs"] = {
-            "roots": outputs,
-            "entries": lane_prepare_outputs.capture(worktree, absent) if record["commands"].get("prepare") else {},
-        }
+        record["prepare_outputs"] = {"roots": [root.as_posix() for root in absent] if record["commands"].get("prepare") else []}
     record["ready"] = True
     _record_start_if_missing(record)
     if resuming:
@@ -394,7 +392,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 current = _lane_records.allocation(existing)
             removed = set(previous_wis) - set(current["lane_wis"])
             if wis_only:
-                result = dict(_lane_records.record_summary(saved), record_path=str(path), reused=True, **claims.result())
+                result = dict(saved, record_path=str(path), reused=True, **claims.result())
                 result["returned_wis"] = _lane_claims.release(removed, callers)
                 if bypass_warnings:
                     result["bypass_warnings"] = bypass_warnings
@@ -422,7 +420,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                         f"既存の割当（{len(previous_wis)}件）を全て--wiへ含めて足すと、branchを動かさずに割当だけを増やせる"
                     )
                 if isinstance(error, ValueError):
-                    raise ValueError("。".join([str(error).rstrip("。"), *filter(None, notes)])) from error
+                    reason = "。".join([str(error).rstrip("。"), *filter(None, notes)])
+                    if isinstance(error, ActionableError):
+                        raise ActionableError(reason, next_action=error.next_action) from error
+                    raise ValueError(reason) from error
                 raise
             returned = _lane_claims.release(removed, callers)
             return {**result, **claims.result(), "returned_wis": returned}
@@ -516,7 +517,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         except BaseException:
             _lane_claims.release(claims.started, callers)
             raise
-        return dict(_lane_records.record_summary(record), record_path=str(path), reused=False, **claims.result())
+        return dict(record, record_path=str(path), reused=False, **claims.result())
 
 
 def _claim(callers: frozenset[str], current: dict[str, typing.Any], *, requested: set[str]) -> _lane_claims.Claims:
@@ -551,6 +552,28 @@ def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> b
     return bool(taken)
 
 
+def _keep_detached_commits(repo: pathlib.Path, existing: dict[str, typing.Any]) -> None:
+    """消えた作業ツリーの登録だけが指すcommitがあれば、残し方を示して止める。  pyfltr: allow-comment
+
+    登録を外すと、どの枝にも含まれないcommitへ辿れなくなる。
+    """
+    rows = _lane_records.git(repo, "worktree", "list", "--porcelain", "-z").split("\0\0")
+    fields = [dict(line.partition(" ")[::2] for line in row.split("\0")) for row in rows]
+    head = next(
+        (row["HEAD"] for row in fields if str(pathlib.Path(row.get("worktree", "")).resolve()) == existing["worktree"]), None
+    )
+    if head is None:
+        raise ValueError(f"消えた作業ツリーのHEADを読めないため、登録を外さない: {existing['worktree']}")
+    if _lane_records.git(repo, "for-each-ref", "--count=1", f"--contains={head}", "refs/heads", "refs/remotes"):
+        return
+    kept = shlex.join(["git", "-C", str(repo), "branch", f"{existing['branch']}-detached", head])
+    raise ActionableError(
+        f"作業ツリーが消えたレーンのHEADが、どの枝にも含まれないcommitを指している: {head}",
+        next_action=f"`{kept}`でcommitを残してから、同じ引数で再実行する。"
+        f"作業ツリーは{existing['branch']}の成果から作り直すため、要る変更は残した枝から取り込む",
+    )
+
+
 def _reuse(
     args: argparse.Namespace,
     callers: frozenset[str],
@@ -570,18 +593,33 @@ def _reuse(
     if recovery.get("suspended") and recovery.get("phase") == "started":
         raise ValueError("中断でworktreeの解放が未完了。同じlane recoverを再実行する")
     registered = _lane_records.worktrees(repo).get(existing["worktree"])
-    if bounded and registered is None and not recovery and existing.get("ready") and _has_pending(current):
-        state = _lane_records.resource_state(existing)
-        if _only_owned_branch(existing, state):
-            head = _lane_records.git(repo, "rev-parse", f"refs/heads/{existing['branch']}")
-            existing["recovery"] = {"phase": "done", "head": head}
+    # 中断したレーンの番号は別のレーンが使っていることがあり、その登録は外さない。  # pyfltr: allow-comment
+    if (
+        registered is not None
+        and not _lane_records.recovered(existing)
+        and _lane_records.path_absent(pathlib.Path(existing["worktree"]))
+    ):
+        if not registered:
+            _keep_detached_commits(repo, existing)
+        # 実体の無い登録が残ると、branchの成果から作業ツリーを作り直せない。  # pyfltr: allow-comment
+        _lane_records.git(repo, "worktree", "remove", "--force", existing["worktree"])
+        registered = None
+    lost_worktree = (
+        registered is None
+        and not recovery
+        and _has_pending(current)
+        and _only_owned_branch(existing, _lane_records.resource_state(existing))
+    )
+    if lost_worktree:
+        head = _lane_records.git(repo, "rev-parse", f"refs/heads/{existing['branch']}")
+        existing["recovery"] = {"phase": "done", "head": head}
     if _lane_records.recovered(existing):
-        if not bounded:
+        if not bounded and not lost_worktree:
             raise ValueError(Check.MISTAKE.explain("中断したレーンは--integration-worktreeで再開する"))
         _resume_suspended(repo, scope, existing, path, limit)
     if not existing.get("ready"):
         prepare(existing, path)
-        return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
+        return dict(existing, record_path=str(path), reused=True)
     if not pathlib.Path(existing["worktree"]).is_dir():
         raise ValueError(
             f"再利用元のworktreeが無い: {existing['worktree']}。"
@@ -591,7 +629,7 @@ def _reuse(
         refresh_finalized_lane(existing, current, callers)
         _record_start_if_missing(existing)
         _lane_records.save(path, existing)
-        return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
+        return dict(existing, record_path=str(path), reused=True)
     raise ValueError(f"レーンの作成が未完了: {path}。記録と残った資源を確認して回復する")
 
 

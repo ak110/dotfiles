@@ -515,7 +515,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"永続ログの開始に失敗しました: {error}", file=sys.stderr)
             log_handler = None
         try:
-            sync_report.write_start(update_dotfiles_runtime.current_run_id, sync_report.now_text())
             update_dotfiles_runtime.logger.info("update-dotfiles開始: root=%s", update_dotfiles_runtime.DOTFILES_ROOT)
             if log_handler is None:
                 update_dotfiles_runtime.continue_after_failure(
@@ -535,6 +534,7 @@ def main(argv: list[str] | None = None) -> int:
             lock_dir.mkdir(parents=True, exist_ok=True)
             try:
                 with _acquire_update_lock():
+                    sync_report.write_start(update_dotfiles_runtime.current_run_id, sync_report.now_text())
                     dotfiles_mode.select(args.mode)
                     returncode = update_dotfiles_stages.run_stages(
                         _runners(_Context(args=args, total=total, git_timeout=git_timeout)),

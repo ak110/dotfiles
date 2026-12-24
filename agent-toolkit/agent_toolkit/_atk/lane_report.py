@@ -307,7 +307,11 @@ def facts(record: ReportRecord, report: LaneReport) -> ReportFacts:
         == 0
     )
     detached = None
-    if isinstance(worktree := record.get("worktree"), str) and _git(worktree, "symbolic-ref", "-q", "HEAD").returncode == 1:
+    if (
+        isinstance(worktree := record.get("worktree"), str)
+        and pathlib.Path(worktree).is_dir()
+        and _git(worktree, "symbolic-ref", "-q", "HEAD").returncode == 1
+    ):
         current = _git(worktree, "rev-parse", "--verify", "--quiet", "HEAD")
         detached = current.stdout.strip() if current.returncode == 0 else None
     return ReportFacts(

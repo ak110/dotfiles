@@ -55,7 +55,6 @@ async def test_turn_start_rejection_keeps_diagnostic_log_for_generic_error(monke
             manager_conversation.activate(root)
             try:
                 started = await root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path))
-                manager_conversation.WAIT_SECONDS[root] = 3
                 result = await manager_conversation.wait(root)
                 session = root.sessions["thread-codex"]
                 message = result["error"]["message"]
@@ -117,7 +116,6 @@ async def test_manager_turn_start_failure_finishes_without_provider_details(
             manager_conversation.activate(root)
             try:
                 started = await root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path))
-                manager_conversation.WAIT_SECONDS[root] = 3
                 result = await manager_conversation.wait(root)
                 assert result["status"] == "failed"
                 assert attempted_turns == (["openai", "paid-b"] if subscription else ["paid-b"])
@@ -295,7 +293,6 @@ async def test_provider_failover_result_collection(monkeypatch, tmp_path, provid
                 start_task = asyncio.create_task(root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path)))
                 pending.append(start_task)
                 await read_started.wait()
-                manager_conversation.WAIT_SECONDS[root] = 3
                 wait_task = asyncio.create_task(manager_conversation.wait(root))
                 pending.append(wait_task)
                 await asyncio.sleep(0.05)

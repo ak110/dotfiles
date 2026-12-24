@@ -231,6 +231,12 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     )
     return_to_inbox.add_argument("--cooldown-reason", metavar="TEXT", default=None, help=_REASON_HELP)
     return_to_inbox.add_argument("--recheck", action="store_true", help=_RECHECK_HELP)
+    return_to_inbox.add_argument(
+        "--next-step",
+        metavar="TEXT",
+        default=None,
+        help="後で引き受ける担当が次にすることを1文で残す（戻す理由も書く）。省くと、前に残した文を変えない。",
+    )
     _arguments.add_force_lease_arg(return_to_inbox)
     _arguments.add_bulk_transition_args(return_to_inbox, action_label="差し戻し")
     return_to_inbox.set_defaults(state=None)

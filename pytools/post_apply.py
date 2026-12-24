@@ -239,6 +239,13 @@ def _sync_codex_plugin_manifests() -> post_apply_outcome.PostApplyOutcome:
                 "pushするか上流へ合わせてから`update-dotfiles`を再実行すると更新する。"
             ),
         )
+    if projected.uncommitted_files:
+        notices += (
+            post_apply_outcome.PostApplyNotice(
+                f"agent-toolkitとagent-basicsの未commitの変更{projected.uncommitted_files}件は、配布物に入れていない。"
+                "使うには、commitしてpushしてから`update-dotfiles`を再実行する。"
+            ),
+        )
     if projected.kept_reason is not None:
         notices += (
             post_apply_outcome.PostApplyNotice(

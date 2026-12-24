@@ -28,7 +28,7 @@ skills: []
 
 1. `atk config allocation claim --save-claim`で、材料（`materials`）と提出用（`submission`）のファイルを作る。
    材料の欄の意味は`materials`の`field_notes`、判断の欄の意味は`decision_schema`にある。
-   候補にできる接続が1つも残らないか、判断に要る観測が欠けている時は、両ファイルを消して`続行できない区分: inaccessible_input`と`続行できない理由: <欠落項目>`を返す。
+   候補にできる接続が1つも残らないか、判断に要る観測（`codex_global_resets`は含まない）が欠けている時は、両ファイルを消して`続行できない区分: inaccessible_input`と`続行できない理由: <欠落項目>`を返す。
 2. `submission`の`decision`の値だけを書き換える（直前の判断が入っている。`reason`は空なので必ず書き、`read`は変えない）。
    - 「配分の基準」に従い、枠の残量、従量課金の週予算、`active_wis`の締切、`demand`、`pacing`から、工程別の`candidates`の順を決める。
      候補は`materials`の`candidate_choices`から写す。
@@ -36,6 +36,8 @@ skills: []
    - agyのGemini系は、枠切れや並列化の価値と、付与から1年で失効する特典の使い残しを比べる（`credits`は同時1担当）。
    - 見直しは材料が変わると始まるため、`next_review_at`は、締切など決まった時刻に見直したい時だけ書く。
 3. Codexのリセット権の自動使用を許可したアカウントでは、`pacing`・仕事量・`codex_global_resets`から、上限で使うか温存（`reset_hold`を`true`）するかを選び、理由を`reason`へ書く。
+   許可したアカウントがなければ、この判断を省く。
+   許可があるのに`codex_global_resets`が`null`なら、予測を取り直さず、利用枠の残量・上限解除までの時間・リセット権の在庫・仕事量から選び、予測を使えなかったことも`reason`へ書く。
 4. `atk config allocation commit --decision-file <submission>`で保存し、両ファイルを消す。
    使えない候補は外して保存され、`dropped`に理由が出る。
    保存し直すのは、`dropped`が`reset_hold`の保存し直しを求めた時だけとする。

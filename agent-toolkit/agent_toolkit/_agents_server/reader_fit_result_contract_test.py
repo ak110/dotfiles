@@ -163,10 +163,6 @@ async def test_reader_fit_recovery_receives_complete_resubmission(tmp_path, monk
         async with owner._condition:
             await owner._condition.wait_for(lambda: session.result_available or session.result_contract_recovery_pending)
         result = await manager_conversation.wait(owner)
-        if result["status"] == "running":
-            async with owner._condition:
-                await owner._condition.wait_for(lambda: session.result_available)
-            result = await manager_conversation.wait(owner)
         assert result["status"] == "completed" and result["agent_message"] == final
         assert len(client.queries) == 2 and session.result_contract_recovery_consumed
 

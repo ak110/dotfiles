@@ -2,13 +2,18 @@ import pathlib
 import typing
 
 from agent_toolkit._atk.wi.constants import (
+    OBSERVATION_KEY,
+    WI_ACTIVE_STATES,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
     WI_LEASE_KEY,
     WI_LEGACY_LOW_KEY,
+    WI_NEXT_STEP_KEY,
+    WI_NEXT_STEP_MISSING_KEY,
     WI_OBSERVES_KEY,
     WI_OWNER_KEY,
     WI_PRIORITY_KEY,
+    WI_PROCESSABLE_STATES,
     WI_STATE_PROCESSING,
 )
 from agent_toolkit._common import frontmatter
@@ -85,6 +90,7 @@ def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> s
     """WIを保存する唯一の書き出しで、役目を終えた付随の記録を削除する。
 
     processing以外の項目から所有を、冷却期限のない項目から根拠を、冷却期限のないprocessing以外の項目から再確認の回数を、すべての項目から撤去した記録を除く。
+    次の一手が未記録の印は、観測の再開記録がある時と、保留か採否を終えた時に、次の一手は採否を終えた時に除く。
     状態や期限を変える経路ごとに消すと、消し忘れた経路で役目を終えた記録が残る。
     pyfltr: allow-comment
     """
@@ -95,6 +101,10 @@ def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> s
         stale.add(WI_COOLDOWN_REASON_KEY)
         if data.get("state") != WI_STATE_PROCESSING:
             stale.add(WI_COOLDOWN_RECHECK_KEY)
+    if data.get("state") not in WI_PROCESSABLE_STATES or data.get(OBSERVATION_KEY):
+        stale.add(WI_NEXT_STEP_MISSING_KEY)
+    if data.get("state") not in WI_ACTIVE_STATES:
+        stale.add(WI_NEXT_STEP_KEY)
     if stale & data.keys():
         data = {key: value for key, value in data.items() if key not in stale}
     return frontmatter.serialize_frontmatter(data, body)

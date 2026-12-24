@@ -161,18 +161,82 @@ def test_fixed_creation_reclaims_missing_previous_resource(
     assert pathlib.Path(created["worktree"]).is_dir()
 
 
-@pytest.mark.cpu_limit(
-    1.5,
-    reason=(
-        "実Gitの登録だけ残したworktree消失を、同じ登録の再利用拒否と回復案内で検収する。"
-        "同じ実Git資源群の所有CPU観測と起動数から有限上限を設定する。"
-    ),
-)
-def test_reuse_rejects_record_whose_worktree_is_missing(
+@pytest.mark.parametrize("pruned", [False, True], ids=["registered", "pruned"])
+@pytest.mark.cpu_limit(2.0, reason="実Gitの作業ツリーの消失とbranchの成果からの再開を、公開CLIで確かめる最小の状態列。")
+def test_missing_worktree_is_rebuilt_from_the_lane_commits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], pruned: bool
+) -> None:
+    """作業ツリーの実体だけが消えた割当は、回収を求めず、同じcreateでcommit済みの成果から再開する。  pyfltr: allow-comment"""
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "result.txt").write_text("commit済みの成果\n", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "成果")
+    shutil.rmtree(worktree)
+    if pruned:
+        git_repository.run_git(repo, "worktree", "prune", "--expire", "now")
+
+    code, resumed, stderr = _create_in(capsys, monkeypatch, "next-session", repo)
+
+    assert code == 0 and resumed["reused"] and resumed["branch"] == record["branch"], stderr
+    assert git_repository.git_output(resumed["worktree"], "rev-parse", "HEAD") == head
+    assert (pathlib.Path(resumed["worktree"]) / "result.txt").is_file()
+
+
+@pytest.mark.cpu_limit(2.0, reason="実Gitの作業ツリーを切り離して失い、公開CLIで作り直すまでを確かめる最小の状態列。")
+@pytest.mark.parametrize("extra", [False, True], ids=["on-branch", "only-detached"])
+def test_missing_detached_worktree_is_rebuilt_without_losing_commits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], extra: bool
+) -> None:
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "result.txt").write_text("成果\n", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "成果")
+    git_repository.run_git(worktree, "checkout", "--quiet", "--detach")
+    if extra:
+        (worktree / "extra.txt").write_text("枝の外\n", encoding="utf-8")
+        lost = git_repository.commit_all(worktree, "枝の外")
+        shutil.rmtree(worktree)
+        code, _, stderr = _create_in(capsys, monkeypatch, "next-session", repo)
+        assert code == 2 and lost in stderr and f"{record['branch']}-detached" in stderr, stderr
+        assert lost in git_repository.git_output(repo, "worktree", "list", "--porcelain"), "示したcommitへの登録を残す"
+        git_repository.run_git(repo, "branch", f"{record['branch']}-detached", lost)
+    else:
+        shutil.rmtree(worktree)
+
+    code, resumed, stderr = _create_in(capsys, monkeypatch, "next-session", repo)
+
+    assert code == 0 and resumed["reused"], stderr
+    assert git_repository.git_output(resumed["worktree"], "rev-parse", "HEAD") == head
+
+
+@pytest.mark.cpu_limit(2.0, reason="実Gitの作業ツリーを別の枝のまま失い、公開CLIで作り直すまでを確かめる最小の状態列。")
+def test_worktree_lost_on_another_branch_is_rebuilt_and_keeps_that_branch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
-    shutil.rmtree(record["worktree"])
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "result.txt").write_text("成果\n", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "成果")
+    git_repository.run_git(worktree, "checkout", "--quiet", "-b", "other")
+    (worktree / "extra.txt").write_text("別の枝\n", encoding="utf-8")
+    other = git_repository.commit_all(worktree, "別の枝")
+    shutil.rmtree(worktree)
+
+    code, resumed, stderr = _create_in(capsys, monkeypatch, "next-session", repo)
+
+    assert code == 0 and resumed["reused"], stderr
+    assert git_repository.git_output(resumed["worktree"], "symbolic-ref", "HEAD") == f"refs/heads/{record['branch']}"
+    assert git_repository.git_output(resumed["worktree"], "rev-parse", "HEAD") == head
+    assert git_repository.git_output(repo, "rev-parse", "refs/heads/other") == other
+
+
+@pytest.mark.cpu_limit(1.5, reason="実Gitのbranchごと失った割当の拒否を、公開CLIで確かめる最小の状態列。")
+def test_reuse_rejects_record_whose_worktree_and_branch_are_missing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    git_repository.run_git(repo, "worktree", "remove", "--force", record["worktree"])
+    git_repository.run_git(repo, "branch", "-D", record["branch"])
 
     code, _created, stderr = _create_in(capsys, monkeypatch, "next-session", repo)
 

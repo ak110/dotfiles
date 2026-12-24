@@ -79,6 +79,10 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     ),
     "cooldown_count": "frontmatterからcooldown_countを除く。見送りの回数はatkが記録する",
     "cooldown_recheck": "frontmatterからcooldown_recheckを除き、再確認は`atk wi edit <FILE> --recheck`で設定する",
+    "next_step_missing": (
+        "frontmatterからnext_step_missingを除く"
+        "（`atk wi start-processing`の後に`atk wi return-to-inbox --next-step <文>`で外れる）"
+    ),
     "owner": "frontmatterからownerを除いて再実行する（所有は`atk wi start-processing`が記録する）",
     "lease": "frontmatterからleaseを除いて再実行する（旧版の所有の記録で、atkが読み取りにだけ使う）",
     "hold_record": "frontmatterからhold_recordを除いて再実行する（撤去した保留の記録で、新しく書けない）",
