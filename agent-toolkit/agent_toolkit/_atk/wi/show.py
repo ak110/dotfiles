@@ -306,7 +306,8 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
 
 
 def _attachment_entries(private_notes: pathlib.Path, name: str) -> list[tuple[str, str]]:
-    return [(path.name, path.relative_to(private_notes).as_posix()) for path in attachments.paths(private_notes, name)]
+    """相対パスで示した時は、担当が添付の置き場所をディスク全体の検索で探していた。 pyfltr: allow-comment(判断の理由)"""
+    return [(path.name, path.absolute().as_posix()) for path in attachments.paths(private_notes, name)]
 
 
 def _branch_label(text: str, target_repo: str, branch_settings: _wi_branches.Registry) -> str:

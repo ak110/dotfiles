@@ -55,7 +55,7 @@ def test_show_output_round_trips_to_the_stored_body(
     out = _show(tmp_path, capsys, *(["--all"] if listing else [_NAME]))
 
     for name in attached:
-        assert f"添付: {name} (attachments/{_STEM}/{name})" in out.splitlines()
+        assert f"添付: {name} ({(notes / 'attachments' / _STEM / name).as_posix()})" in out.splitlines()
     assert (f" attachments={len(attached)}" in out) is bool(attached)
     entries = parse_show_batch(out)
     assert [entry.raw_text for entry in entries] == [stored]
