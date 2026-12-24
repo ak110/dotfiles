@@ -5,8 +5,10 @@
 対象のファイルを足す・改名する・消す変更では、同じ変更でこの一覧を直す。
 検査の内容と手元での実行は、`.claude/skills/<名前>-interleavings/SKILL.md`にある。
 網羅検査の実行枠はホストに1つで、pytestの終了まで放されない。
-そこで`run --full`は、10分ほどを目安に重いシナリオを区切って別のpytestで動かし、合間に、待っている別の検査を通す。
-細かく分けるほど枠に並び直す回数が増え、自分の終わりが遅れるため、全体で10分ほどの検査は分けない。
+そこで`run --full`は、全範囲（`audit`）の重いシナリオを、10分ほどを目安に区切って別のpytestで動かす。
+合間に、待っている別の検査を通す。
+細かく分けるほど枠に並び直す回数が増え、自分の終わりが遅れるため、短いシナリオは何件かずつまとめる。
+シナリオを足すうちに長くなっても枠を持ち続けないよう、全範囲には区切らない指定を設けない。
 この起動の外側で枠を取ると合間に譲れない。
 そのため、`atk run-command`などで包んでも外側は枠を取らない（`agent_toolkit._common.short_pytest`）。
 `select`と`audit-names`は依存を入れる前のjobで動くため、標準ライブラリだけを使う。
@@ -31,8 +33,14 @@ class Run:
     tests: tuple[str, ...]
     variable: tuple[str, str] | None = None
     """検査の範囲を選ぶ環境変数の名前と値。なければ通常の範囲で動く。  pyfltr: allow-comment"""
-    heavy_per_section: int | None = None
-    """1回のpytestで動かす重いシナリオの数。なければ分けずに1回で動かす。  pyfltr: allow-comment"""
+
+
+@dataclasses.dataclass(frozen=True)
+class SectionedRun(Run):
+    """重いシナリオを区切って、別々のpytestで動かす起動。  pyfltr: allow-comment"""
+
+    heavy_per_section: int = dataclasses.field(kw_only=True)
+    """1回のpytestで動かす重いシナリオの数。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -44,7 +52,7 @@ class Check:
     targets: tuple[str, ...]
     """変えたらこの検査を動かすファイル（リポジトリ相対）。検査のファイルも含む。  pyfltr: allow-comment"""
     candidate: tuple[Run, ...]
-    audit: tuple[Run, ...] = ()
+    audit: tuple[SectionedRun, ...] = ()
     """候補のCIに収まらない全範囲。空なら`candidate`が全範囲である。  pyfltr: allow-comment"""
 
 
@@ -102,7 +110,7 @@ CHECKS = (
             ),
         ),
         audit=(
-            Run(
+            SectionedRun(
                 (f"{_ATK}/git_sync_interleaving_test.py", f"{_ATK}/loop/message_box_interleaving_test.py"),
                 ("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "all"),
                 heavy_per_section=4,
@@ -186,7 +194,7 @@ CHECKS = (
         ),
         candidate=(Run((f"{_ATK}/loop/supervisor_interleaving_test.py",)),),
         audit=(
-            Run(
+            SectionedRun(
                 (f"{_ATK}/loop/supervisor_interleaving_test.py",),
                 ("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS", "all"),
                 heavy_per_section=1,
@@ -208,7 +216,13 @@ CHECKS = (
             f"{_SERVER}/runner_interleaving_test.py",
         ),
         candidate=(Run((f"{_SERVER}/runner_interleaving_test.py",)),),
-        audit=(Run((f"{_SERVER}/runner_interleaving_test.py",), ("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "all")),),
+        audit=(
+            SectionedRun(
+                (f"{_SERVER}/runner_interleaving_test.py",),
+                ("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "all"),
+                heavy_per_section=2,
+            ),
+        ),
     ),
 )
 
@@ -279,8 +293,11 @@ def _run(names: list[str], *, full: bool, file: str | None = None) -> int:
                 continue
             print(f"網羅検査: {check.name} {' '.join(tests)}", flush=True)
             environment = {**os.environ, **dict([run.variable] if run.variable else [])}
-            size = run.heavy_per_section
-            if not (_run_sections(tests, environment, size) if size else _pytest(tests, environment).returncode == 0):
+            if isinstance(run, SectionedRun):
+                passed = _run_sections(tests, environment, run.heavy_per_section)
+            else:
+                passed = _pytest(tests, environment).returncode == 0
+            if not passed:
                 failed.append(check.name)
     if failed:
         skills = "、".join(f".claude/skills/{name}-interleavings/SKILL.md" for name in dict.fromkeys(failed))
