@@ -1,7 +1,9 @@
 import asyncio
+import pathlib
 
 import pytest
 
+from agent_toolkit._common import agents_db
 from agent_toolkit._testing.agents_server_support import FakeBackend
 
 
@@ -38,3 +40,10 @@ async def test_fake_backend_context_reclaims_pending_tasks(exit_kind: str) -> No
             await run()
     assert stopped.is_set()
     assert all(task.done() for task in backend.pending)
+
+
+def test_databases_in_tests_never_wait_for_the_disk(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        assert connection.execute("PRAGMA synchronous").fetchone()[0] == 0
+        connection.execute("PRAGMA synchronous=NORMAL")
+        assert connection.execute("PRAGMA synchronous").fetchone()[0] == 0
