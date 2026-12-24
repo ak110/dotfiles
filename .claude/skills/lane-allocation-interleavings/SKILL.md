@@ -97,7 +97,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 | 性質4: 統合と回収のどの順序でも、レーンの成果のcommitが統合先かレーンのbranchから辿れ、統合が成功したら統合先が成果を含み、統合先が成果を含むなら失敗と返さない。回収したレーンの仕上がりの記録は、登録の場所に残らない | 統合途中の回収で成果が失われる。終わった取り込みを失敗と報告し、担当がやり直す。後で同じ番号のレーンが、前のレーンの記録を自分の結果として読まれる | `integrate-vs-delete`、`resume-vs-delete` |
 | 性質5: 作った会話が終わっても、使い終えた枠は他の会話の回収で解放される。割当のWIを別の会話が処理中（リースを持つprocessing）なら回収しない | 枠が誰にも回収されずに番号を占め続ける。処理中の作業場が消える | `handover`、`handover-early`、`handover-leased` |
 | 性質6: 公開範囲（最初の統合先の先端から候補まで）に処置を終えていないWIのcommitがあれば公開前の照合を通らず、全て終えていれば通る。判定は照合のコードを使わず、commitの本文とWIの状態から求める | WIの採否を終えていないレーンの変更が公開される。正しい公開が止まる | `integrate-vs-publish`（並行する照合）、統合先が進んだ全シナリオ（終了時の照合） |
-| 性質7: 割り当てたWIのうち着手できるもの（冷却期限・回答などの待ちも採否の確定もないもの。シナリオのWIは全てこれに当たる）は、割り当てた会話が処理中にしている。どの割り当てにもないWIを、操作した会話が処理中のまま残さない（別の場所の会話が処理中にしたWIを除く）。判定は着手と返却のコードを使わず、登録とWIのファイルから求める | 別の場所から未割当に見えて同じWIを二重に処理する。担当のいないWIが処理中のまま残り、次の割り当てに出ない | `start-vs-elsewhere`、`discard-vs-create` |
+| 性質7: 割り当てたWIのうち着手できるもの（冷却期限・回答などの待ちも採否の確定もなく、このレーンが渡して列にあるものでもないもの。シナリオのWIは全てこれに当たる）は、割り当てた会話が処理中にしている。どの割り当てにもないWIを、操作した会話が処理中のまま残さない（別の場所の会話が処理中にしたWIを除く）。判定は着手と返却のコードを使わず、登録とWIのファイルから求める | 別の場所から未割当に見えて同じWIを二重に処理する。担当のいないWIが処理中のまま残り、次の割り当てに出ない | `start-vs-elsewhere`、`discard-vs-create` |
 | 性質8: 初回登録の両者の返却値と共有先の担当が一致する | 公開を2か所で始める | `claim` |
 | 性質9: 統合の判定時に担当の場所だけが進む | 移転後も旧担当が統合するか、新担当が止まる | `move` |
 | 性質10: その時点の組がそろう時だけ割当と取り込みの照合を通る | 未割当のWIの変更が混入する | `group` |
@@ -131,7 +131,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - 公開済みの系統を複数持つ構成（`lane_integration_published_test.py`）、残ったCLIを持つ構成（`lane_leftover_test.py`）、終わった担当が持つWI（`lane_claims_test.py`）はシナリオにない。
 - 確かめている間にほかの担当がレーンへ足すcommitはシナリオになく、`lane_submit_test.py`の`test_a_commit_added_while_submitting_is_not_integrated`で、mergeの前・mergeの後・検証中の3つの時点を確かめる。
 - 次はシナリオになく、試験で確かめる。
-  枝で渡す経路は`lane_push_test.py`、統合先が進んだ時の取り込み直しは`lane_submit_test.py`で確かめる。
+  枝で渡す経路と、渡した後のレーンへ割り当て直しても渡したWIに着手しないことは`lane_push_test.py`、統合先が進んだ時の取り込み直しは`lane_submit_test.py`で確かめる。
   要約と重なる差し戻しは`process_flow_returned_publication_e2e_test.py`、統合の強制終了は`process_flow_e2e_test.py`で確かめる。
 - 別の場所の所有の区別と、他会話リースの縮小・回収・統合・手動統合後の照合は`wi/lease_test.py`と`lane_foreign_lease_test.py`で確かめる。
 - 待ちのあるWI、準備の失敗と縮小での返却は`lane_claims_test.py`で確かめる。

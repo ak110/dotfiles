@@ -155,6 +155,6 @@ def _result_call_ids(entry: dict[str, Any]) -> set[str]:
 
 
 _RECORD_LOCATOR_NEXT_ACTION = (
-    "`--detail`・`--context-at`へ`<記録ID>:<行番号>`の形で、"
+    "`--detail`・`--context-at`へ`<記録ID>:<行番号>`の形（`--detail`は`<記録ID>:<開始>-<終了>`も可）で、"
     "オプションを指定しないときの出力が示す記録IDと行番号を渡して再実行する"
 )

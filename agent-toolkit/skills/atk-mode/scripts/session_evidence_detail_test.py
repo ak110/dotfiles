@@ -555,3 +555,28 @@ def test_detail_and_grep_include_timestamp(tmp_path: pathlib.Path, capsys: pytes
         (1, display_time.local_iso("2026-09-25T01:02:03Z")),
         (2, None),
     ]
+
+
+def test_line_range_reads_the_conversation_in_order(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    call = {"type": "tool_use", "name": "Bash", "id": "c1", "input": {"command": "ls"}}
+    result = {"type": "tool_result", "tool_use_id": "c1", "content": "結果" * 1000}
+    transcript = _write_transcript(
+        tmp_path,
+        [
+            {"type": "user", "message": {"role": "user", "content": "範囲の前"}},
+            {"type": "user", "message": {"role": "user", "content": "依頼" * 1000}},
+            {"type": "file-history-snapshot", "snapshot": {}},
+            {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "返答"}, call]}},
+            {"type": "user", "message": {"role": "user", "content": [result]}},
+            {"type": "user", "message": {"role": "user", "content": "範囲の後"}},
+        ],
+    )
+    for locator in ("main:2-5", "2-5"):
+        assert evidence.main([str(transcript), "--detail", locator]) == 0
+        events = read_jsonl(capsys)
+        assert [event["line"] for event in events] == [2, 4, 4, 5]
+        assert events[1]["text"] == "返答" and events[2]["input"] == {"command": "ls"}
+        assert all(event["omitted"] and len(event["text"]) < 1100 for event in (events[0], events[3]))
+    assert evidence.main([str(transcript), "--detail", "2"]) == 0
+    assert read_jsonl(capsys)[0]["text"] == "依頼" * 1000, "1行の照会は全文を返す"
+    assert evidence.main([str(transcript), "--detail", "main:90-99"]) == 2

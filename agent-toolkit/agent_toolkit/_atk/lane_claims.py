@@ -10,13 +10,14 @@ import dataclasses
 import datetime
 import pathlib
 import subprocess
+import types
 import typing
 
 from agent_toolkit._atk import lane_merge_groups, outcome
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop_state import drain
-from agent_toolkit._atk.wi import branches, deferred_merge, entries, readiness
+from agent_toolkit._atk.wi import branches, deferred_merge, entries, frontmatter, readiness
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
@@ -27,6 +28,7 @@ from agent_toolkit._common.rejection import Check
 _ATTEMPTS = 3
 
 _STARTABLE_WAITS = frozenset({"dependency-unmet-internal"})
+_HANDED_OFF = "このレーンが渡した変更の取り込み待ち"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -43,23 +45,50 @@ class Claims:
         }
 
 
-def _plan(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> Claims:
+def handed_off(record: dict[str, typing.Any]) -> dict[str, str]:
+    """このレーンが枝で渡したWIと、その枝を返す。
+
+    渡したWIは処置の記録を持たず、割当では未処置に見える。
+    着手すると、列が渡した枝を取り込めなくなる。 pyfltr: allow-comment(判断の理由)
+    """
+    return {
+        name: handoff["merge_branch"]
+        for key in ("handoff", "handoff_pending")
+        if (handoff := record.get(key)) and handoff.get("merge_branch")
+        for name in handoff["finished"]
+    }
+
+
+def _waits_in_queue(text: str, branch: str | None) -> bool:
+    return branch is not None and (frontmatter.parse_frontmatter(text) or ({}, ""))[0].get("merge_branch") == branch
+
+
+def _plan(notes: pathlib.Path, names: list[str], callers: frozenset[str], handed: collections.abc.Mapping[str, str]) -> Claims:
     with _wi_sync.repo_lock(notes):
         _wi_sync.pull(notes)
-        return _snapshot(notes, names, callers)
+        return _snapshot(notes, names, callers, handed)
 
 
-def _snapshot(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> Claims:
+def _snapshot(
+    notes: pathlib.Path,
+    names: list[str],
+    callers: frozenset[str],
+    handed: collections.abc.Mapping[str, str] = types.MappingProxyType({}),
+) -> Claims:
     found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
     foreign = _lane_records.foreign_holders(names, callers)
     available = {path.name: text for path, _, text, _, _ in found if path.name not in foreign}
     lane_merge_groups.require_complete(notes, available)
     states = {path.name: state for path, _repo, _text, state, _kind in found}
+    queued = {path.name for path, _, text, _, _ in found if _waits_in_queue(text, handed.get(path.name))}
     inbox = {name for name in names if states.get(name) == WI_STATE_INBOX}
     waits = readiness.calculate_readiness(notes, None, branch_settings=branches.registry()).blocked_reasons if inbox else {}
     started, not_started = [], []
     for name in names:
         if name in foreign or states.get(name) == WI_STATE_PROCESSING:
+            continue
+        if name in queued and name in inbox:
+            not_started.append((name, _HANDED_OFF))
             continue
         reason = waits.get(name) if name in inbox else states.get(name, "キューに無い")
         if reason is None or (name in inbox and reason in _STARTABLE_WAITS):
@@ -80,13 +109,14 @@ def claim(
     callers: frozenset[str],
     *,
     requested: collections.abc.Set[str] = frozenset(),
+    handed: collections.abc.Mapping[str, str] = types.MappingProxyType({}),
 ) -> Claims:
     notes = private_notes.default_private_notes()
     targets = sorted(set(names))
     if not targets or not notes.is_dir():
         return Claims()
     for attempt in range(1, _ATTEMPTS + 1):
-        plan = _plan(notes, targets, callers)
+        plan = _plan(notes, targets, callers, handed)
         taken = {name for name, _reason in plan.taken}
         if taken and (requested or set(targets)) <= taken:
             raise ValueError(
@@ -109,7 +139,7 @@ def claim(
                 now=now,
                 actor_is_agent=is_agent_environment(),
                 lease=owner,
-                validate_start=lambda expected=plan: _snapshot(notes, targets, callers) == expected,
+                validate_start=lambda expected=plan: _snapshot(notes, targets, callers, handed) == expected,
             )
         except (subprocess.CalledProcessError, ValueError, SystemExit) as error:
             if attempt == _ATTEMPTS:

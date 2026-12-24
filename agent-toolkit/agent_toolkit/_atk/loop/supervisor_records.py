@@ -527,6 +527,7 @@ class State:
     audit_last_failure_at: float | None = None
     audit_last_failure_reason: str | None = None
     audit_launching: bool = False
+    audit_refused_full: bool = False
     audit_ended: bool = False
     audit_abandoned: dict[str, float] = dataclasses.field(default_factory=dict)
     audit_discarded: list[str] = dataclasses.field(default_factory=list)
