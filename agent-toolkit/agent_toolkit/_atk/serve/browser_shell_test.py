@@ -496,14 +496,17 @@ async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(
     offline = False
     failed = 0
 
-    async def connect(route: playwright.async_api.Route) -> None:
+    def count_failure(request: playwright.async_api.Request) -> None:
         nonlocal failed
+        failed += read in request.url
+
+    async def connect(route: playwright.async_api.Route) -> None:
         if offline:
-            failed += read in route.request.url
             await route.abort("internetdisconnected")
         else:
             await route.fallback()
 
+    page.on("requestfailed", count_failure)
     await page.clock.install()
     await page.route("**/*", connect)
     async with page.expect_response(lambda response: response.url.endswith("/events")):
@@ -521,16 +524,21 @@ async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(
     assert failed >= 6
     await expect(status).to_contain_text(_UPDATE_FAILED)
 
+    # 時計を止めないと、延びた間隔のやり直しが実時間の経過で始まり、合格してしまう。 pyfltr: allow-comment(判断の理由)
+    await page.clock.pause_at(await page.evaluate("Date.now() + 100"))
     await page.evaluate(_SET_VISIBILITY, "hidden")
     await page.evaluate(_SET_VISIBILITY, "visible")
     before = failed
-    for _ in range(10):
+    # 1回の取得は中で2回まで試し、延びた間隔が残れば、3回目の失敗は30秒近く後になる。 pyfltr: allow-comment(判断の理由)
+    for _ in range(40):
         await page.clock.run_for(300)
-        if failed > before:
+        if failed >= before + 3:
             break
-    assert failed > before
+    assert failed >= before + 3
     offline = False
     async with page.expect_response(lambda response: read in response.url and response.ok):
-        await page.clock.run_for(7_000)
+        # 一度に進めると、失敗を受け取る前に時計が進み終わり、やり直しが始まらないことがある。 pyfltr: allow-comment(判断の理由)
+        for _ in range(25):
+            await page.clock.run_for(300)
     await page.clock.run_for(8_000)
     await expect(status).to_be_hidden()
