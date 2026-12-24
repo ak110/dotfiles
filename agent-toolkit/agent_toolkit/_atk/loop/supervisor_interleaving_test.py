@@ -14,6 +14,7 @@ import contextlib
 import copy
 import dataclasses
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -51,6 +52,7 @@ _MUTANT = interleaving_mutants.selected(
         "stop-ignored",
         "stage-candidate-return-ignored",
         "claude-recovery-ignored",
+        "usage-wait-renewed",
         "command-result-dropped",
         "wake-timeout-ignored",
         "remote-audit-ignored",
@@ -186,6 +188,16 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
         interleaving_mutants.replace(
             monkeypatch, sv.Supervisor, "_release_recovered_claude", _MUTANT, lambda _real: lambda *_args: None
         )
+    elif _MUTANT == "usage-wait-renewed":
+
+        def renewed(real: Any) -> Any:
+            def note(supervisor: sv.Supervisor, *arguments: Any) -> None:
+                supervisor.state.usage_wait_seen = None
+                real(supervisor, *arguments)
+
+            return note
+
+        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_note_usage_wait", _MUTANT, renewed)
     elif _MUTANT == "drain-starts-audit":
 
         def with_audit(real: Any) -> Any:
@@ -270,19 +282,19 @@ def test_sequences_from_caller_only_wait_check_candidate_recovery(
     assert "start" in visited
 
 
-@pytest.mark.parametrize("wait", ["launch", "conversation"])
+@pytest.mark.parametrize("wait", ["launch", "conversation", "kept-conversation"])
 @pytest.mark.parametrize("recorded", [True, False])
 def test_early_recovery_ends_the_claude_wait(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, wait: str, recorded: bool
 ) -> None:
-    """後任を起動できずに待つ時と、止まった会話の解除を待つ時の、回復の前後の2点検を列挙する。
+    """後任を起動できずに待つ時、止まった会話の解除を待つ時、解除を待つ会話を残す時の、回復の前後の2点検を列挙する。
 
     `recorded`が偽なら、確認の起点を書かない版が保存した状態から起動し直す。  pyfltr: allow-comment
     """
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
     explorer = Explorer(tmp_path / "supervisor")
     _mock_stage_candidates(explorer, monkeypatch)
-    if _MUTANT == "claude-recovery-ignored":
+    if _MUTANT in {"claude-recovery-ignored", "usage-wait-renewed"}:
         _mutate(monkeypatch)
     state = explorer.supervisor.state
     if recorded:
@@ -292,6 +304,13 @@ def test_early_recovery_ends_the_claude_wait(
     if wait == "launch":
         state.rejected_engines = {"claude": NOW + 4 * _LIMIT_RELEASE}
         state.launch_wait_until = NOW + 4 * _LIMIT_RELEASE
+    elif wait == "kept-conversation":
+        state.orchestrator = world._launch("orchestrator:0")  # noqa: SLF001
+        world.sessions[state.orchestrator].quota = failure("running-wait", NOW)
+        state.launch_attempt = 1
+        state.claude_rejection = None
+        if not recorded:
+            state.rejected_engines = {"claude": NOW + _LIMIT_RELEASE}
     else:
         state.usage_limit_until = NOW + 4 * _LIMIT_RELEASE
         state.usage_wait_claude = True
@@ -299,14 +318,16 @@ def test_early_recovery_ends_the_claude_wait(
         world.sessions[state.orchestrator].status = "failed"
         state.launch_attempt = 1
     node = Node(state, world, ())
-    if recorded:
+    if recorded and wait != "kept-conversation":
         world.note_claude_wait({})
     else:
         explorer.step(node)
     recovery = {"なし", "Claudeの枠が早く回復"}
     launched = set()
-    for first in sorted(events(world).keys() & recovery):
-        for child, _outcome, _choices in explorer.branches(node, supervisor_payg.CHECK_SECONDS, first):
+    for first, elapsed in itertools.product(
+        sorted(events(world).keys() & recovery), (supervisor_payg.CHECK_SECONDS, ADVANCES[1])
+    ):
+        for child, _outcome, _choices in explorer.branches(node, elapsed, first):
             explorer.judge(child)
             for second in sorted(events(child.world).keys() & recovery):
                 for outcome, _status, choices in explorer.branches(child, supervisor_payg.CHECK_SECONDS, second):

@@ -640,6 +640,8 @@ class State:
     `at`より後の観測だけを回復の根拠にする。
     pyfltr: allow-comment
     """
+    usage_wait_seen: list[Any] | None = None
+    """今の会話が解除を待つ拒否のうち、記録し終えたもの（世代、turnの開始、engine、枠、解除予定）。  pyfltr: allow-comment"""
     exhaustion: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     rejected_payg: dict[str, float] = dataclasses.field(default_factory=dict)
     """`rejected_engines`のうち従量課金の接続も使えなかったengineと、従量課金も外しておく期限。  pyfltr: allow-comment"""

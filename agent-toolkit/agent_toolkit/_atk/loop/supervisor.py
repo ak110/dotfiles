@@ -449,6 +449,7 @@ class Supervisor(Commands, Drains):
         """
         quota = info.quota
         if quota is None or quota.kind != quota_failure.USAGE_LIMIT:
+            self.state.usage_wait_seen = None
             return None
         resets = quota.resets()
         engine = quota.engine
@@ -457,11 +458,7 @@ class Supervisor(Commands, Drains):
             and engine not in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES
             and (resets is None or resets - now >= USAGE_LIMIT_HANDOFF_SECONDS)
         ):
-            until = _retry_at(now, quota)
-            rejected = self.state.rejected_engines
-            rejected[engine] = max(until, rejected.get(engine, 0.0))
-            self._note_claude_rejection(now, quota)
-            supervisor_payg.record_failure(self.state, quota, until)
+            self._note_usage_wait(now, engine, quota, info)
             if not self._can_launch(now):
                 # 会話を替えると、解除で再開する会話も失う。使える候補が戻るまで前任の再開を待つ。  # pyfltr: allow-comment
                 supervisor_records.record_exhaustion(self.state, now, [f"{engine}: 利用上限"])
@@ -474,6 +471,22 @@ class Supervisor(Commands, Drains):
             return None
         print(f"オーケストレーターが利用上限の解除予定（{clock(resets)}）を過ぎても再開しない。後任を起動する", flush=True)
         return self._begin_handoff(now, distribution, "利用上限の解除予定を過ぎても再開しない", kind=HANDOFF_USAGE)
+
+    def _note_usage_wait(self, now: float, engine: str, quota: quota_failure.Failure, info: SessionInfo) -> None:
+        """会話が解除を待ち始めた拒否を、1回だけ記録する。  pyfltr: allow-comment
+
+        会話を残して待つ間は、同じ拒否が点検のたびに見える。
+        そのたびに記録すると、回復を確かめる起点と試し直す期限が先へ進み続け、どちらも始まらない。
+        """
+        st = self.state
+        seen = [st.generation, info.started_at, engine, quota.limit_type, quota.resets_at]
+        if seen == st.usage_wait_seen:
+            return
+        until = _retry_at(now, quota)
+        st.usage_wait_seen = seen
+        st.rejected_engines[engine] = max(until, st.rejected_engines.get(engine, 0.0))
+        self._note_claude_rejection(now, quota)
+        supervisor_payg.record_failure(st, quota, until)
 
     def _cancel_usage_handoff(self, now: float) -> Outcome | None:
         """利用上限で決めた交代の途中に前任が再開したら、後任を始めずに前任へ配送を戻す。  pyfltr: allow-comment

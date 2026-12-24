@@ -189,6 +189,30 @@ def test_every_claude_wait_ends_soon_after_an_early_recovery(
     assert supervisor.state.orchestrator is not None and "excluded_engines" not in ops.arguments[-1]
 
 
+@pytest.mark.parametrize("limit_type", ["five_hour", "seven_day_overage_included"])
+def test_a_kept_conversation_ends_the_claude_wait_when_claude_is_the_only_candidate(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, limit_type: str
+) -> None:
+    """替える先がなく会話を残す間も、点検のたびに同じ拒否を新しい拒否として扱わない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
+    supervisor, _ = _started(tmp_path, ops)
+    monkeypatch.setattr(
+        supervisor,
+        "_stage_candidates",
+        lambda at, *_args: [] if supervisor.state.rejected_engines.get("claude", 0.0) > at else ["claude:opus/medium"],
+    )
+    ops.quota["orch-1"] = dataclasses.replace(_waiting(NOW + 4 * 86400), limit_type=limit_type)
+    now = NOW + 10
+    observable = limit_type == "five_hour"
+    recovered = now + (900 if observable else 0)
+    while supervisor.state.generation == 1 and now < NOW + 86400:
+        ops.recovered = observable and now >= recovered
+        supervisor.step(now, "gen-1")
+        now += 30
+    assert recovered < now <= recovered + (sv.supervisor_payg.CHECK_SECONDS if observable else sv.USAGE_LIMIT_WAIT_SECONDS) + 60
+    assert "excluded_engines" not in ops.arguments[-1] and "claude" not in supervisor.state.rejected_engines
+
+
 @pytest.mark.parametrize("status", ["running", "failed"])
 def test_claude_quota_without_observations_is_retried_before_its_reset(
     tmp_path: pathlib.Path, ops: FakeOps, status: str
@@ -244,7 +268,7 @@ def test_early_recovery_ends_the_wait_of_a_stopped_orchestrator(tmp_path: pathli
     )
 
 
-def test_a_long_wait_does_not_replace_the_orchestrator_while_a_message_is_waiting(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_a_long_wait_replaces_the_conversation_after_its_message_is_accepted(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     ops.status[orchestrator] = "completed"
