@@ -545,7 +545,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "応答の書き方は問わない。"
         "書く内容は`agent-toolkit:exec-review/references/fix.md`「採否と応答の記録」を参照する。\n復元・後始末: 判定前の応答は上書きできる。判定後の修正は次の再レビューで前回のレビューHEADとの差分を確かめる。",
         "epilog": "実行例:\n\n"
-        "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --decision=<採用|不採用|移管> --decision-file=<理由の絶対パス>\n"
+        "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --decision=移管 --decision-file=<理由の絶対パス>\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --response-file=<応答原稿の絶対パス>\n"
         "  判定前の訂正: atk review-table respond <表の絶対パス> --row-id=<N> --decision=採用 --response-file=<応答原稿の絶対パス>"
         "\n\n実値の取得:\n\n  atk review-table show <レビュー指摘管理表の絶対パス>",

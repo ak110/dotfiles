@@ -118,7 +118,7 @@ atk agents wait
    直しが返却の示した前提を変えた時は、変えた前提を同じ担当に伝えて要否を尋ねる。
 
 ```sh
-atk review-table respond <表> --row-id=<N> --decision=<採用|不採用|移管> --decision-file=<理由のファイル。省略可>
+atk review-table respond <表> --row-id=<N> --decision=採用
 atk review-table respond <表> --row-id=<N> --response-file=<応答のファイル>
 atk review-table respond <表> --row-id=<N> --no-response-reason-file=<不採用・移管の理由のファイル>
 atk agents send-message '<レビュー担当>' --instruction 再レビューせよ --param round='<今回の回数>' --param 対象HEAD='<完全OID>'
