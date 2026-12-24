@@ -197,7 +197,7 @@ def test_each_added_expression_matches_on_its_own(line: str) -> None:
         "- 一時ブランチ: `fix/usage-credits-and-help`。先端: `87ada156a39e97b4ae4e5798fe3678287efd6df8`。基点: "
         "`6c5adb8212910f819e9f5dfa908f9a1e44091161`（着手時の `origin/develop`）。",
         "- 並行するレーンとの関係（2026-12-08 lane-01の着手時）: "
-        "同じ`review_contract.py`に触れる20261207-160529-001はlane-06で処理中である。先に統合された側の変更を、"
+        "同じ`related_wis.py`に触れる20261207-160529-001はlane-06で処理中である。先に統合された側の変更を、"
         "後の側が統合時に取り込んで前提を読み直す。",
         "処理時の具体化（エージェントの判断）: 現行の集計主体は "
         "`agent-toolkit/agent_toolkit/_agents_server/progress_evidence.py` に移っている。",

@@ -105,7 +105,6 @@
   "agent-toolkit/agent_toolkit/_agents_server/session_handoff_test.py::test_handoff_prepares_conversation_through_registered_script[claude]": 3.006,
   "agent-toolkit/agent_toolkit/_agents_server/session_handoff_test.py::test_handoff_prepares_conversation_through_registered_script[codex]": 3.011,
   "agent-toolkit/agent_toolkit/_agents_server/state_test.py::test_generated_turn_operations_preserve_state_edges": 1.188,
-  "agent-toolkit/agent_toolkit/_agents_server/status_file_failures_test.py::test_terminal_result_write_failure_is_not_reported_as_projection_failure": 1.965,
   "agent-toolkit/agent_toolkit/_atk/check_dash_test.py::test_batch_with_unreadable_target_fails[invalid-utf8]": 1.21,
   "agent-toolkit/agent_toolkit/_atk/config_env_test.py::test_public_cli_process_saves_and_masks_host_environment": 3.765,
   "agent-toolkit/agent_toolkit/_atk/git_sync_property_test.py::test_generated_operations_preserve_history_and_uncommitted_content": 3.395,
