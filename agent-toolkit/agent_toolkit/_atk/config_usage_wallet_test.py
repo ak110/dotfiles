@@ -10,7 +10,7 @@ from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolat
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
 
-def test_usage_explains_pending_reservation_without_settling_it(
+def test_usage_shows_the_estimate_of_running_turns_and_the_remaining_room(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "25")
@@ -29,16 +29,13 @@ def test_usage_explains_pending_reservation_without_settling_it(
     monkeypatch.setattr(payg_spending, "default", lambda: spending)
     monkeypatch.setattr(spending, "estimate_usd", lambda *_args: 4.0)
     budget = payg_budget.check_payg_budget("claude", "25", account="shared")
-    turn = spending.open(budget, launch="fixture", turn="1", model="fixture", role="delegate")
-    spending.end(turn, "finished")
-    assert spending.reserved_usd("claude", "shared") == 4.0
-    monkeypatch.setattr(spending, "settle", lambda: pytest.fail("表示から精算を呼んだ"))
+    spending.open(budget, launch="fixture", turn="1", model="fixture", role="delegate")
+    assert spending.reserved_usd("claude") == 4.0
     assert _main(tmp_path, "config", "usage") == 0
     line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 従量課金 週次予算"))
     assert "日曜0:00 JST起点" in line
     assert "仮計上=$4.00" in line and "新しい起動に使える額=$13.00" in line, line
-    assert "終了済みの未精算分" in line and "精算前の参考額" in line, line
-    assert spending.reserved_usd("claude", "shared") == 4.0
+    assert spending.reserved_usd("claude") == 4.0
     assert _main(tmp_path, "config", "usage", "--json") == 0
     shown = json.loads(capsys.readouterr().out)["payg_budget"]["claude"]
     assert (shown["budget_usd"], shown["used_usd"], shown["remaining_usd"]) == (25.0, 7.5, 17.5)

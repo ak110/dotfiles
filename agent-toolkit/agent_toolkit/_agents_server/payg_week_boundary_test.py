@@ -1,6 +1,5 @@
 import datetime
 import json
-import os
 
 import pytest
 import quart
@@ -8,8 +7,7 @@ import quart
 from agent_toolkit._agents_server import launch_admission
 from agent_toolkit._atk import claude_connection, codex_connection, config, config_resolution, config_usage, usage_refresh
 from agent_toolkit._atk.serve import retained, usage_routes
-from agent_toolkit._common import payg_budget, session_cost, session_registry, state_paths
-from agent_toolkit._testing import legacy_registry
+from agent_toolkit._common import payg_budget, payg_spending, session_cost
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolate_serve_environment_fixture, _main
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
@@ -54,18 +52,18 @@ pytestmark = pytest.mark.usefixtures("subscription_only_backend")
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("engine", "already_running", "budget", "used", "remaining", "total", "allowed", "first"),
+    ("engine", "budget", "used", "remaining", "total", "allowed", "first"),
     [
-        ("claude", False, "3", 1, 2, 4, True, "payg"),
-        ("claude", True, "1", 1, 0, 4, False, "subscription"),
-        ("claude", False, "5", 1, 4, 4, True, "payg"),
-        ("codex", False, "4.5", 1.5, 3, 6, True, "payg"),
-        ("codex", True, "1.5", 1.5, 0, 6, False, "subscription"),
-        ("codex", False, "7.5", 1.5, 6, 6, True, "payg"),
+        ("claude", "3", 1, 2, 4, True, "payg"),
+        ("claude", "1", 1, 0, 4, False, "subscription"),
+        ("claude", "5", 1, 4, 4, True, "payg"),
+        ("codex", "4.5", 1.5, 3, 6, True, "payg"),
+        ("codex", "1.5", 1.5, 0, 6, False, "subscription"),
+        ("codex", "7.5", 1.5, 6, 6, True, "payg"),
     ],
 )
 async def test_payg_week_boundary_corrects_accounting_and_permission(
-    tmp_path, monkeypatch, capsys, engine, already_running, budget, used, remaining, total, allowed, first
+    tmp_path, monkeypatch, capsys, engine, budget, used, remaining, total, allowed, first
 ) -> None:
     monkeypatch.setattr(config_usage.time, "time", lambda: 100.0)
     monkeypatch.setattr(usage_refresh, "ensure_fresh", lambda **_kwargs: None)
@@ -81,20 +79,14 @@ async def test_payg_week_boundary_corrects_accounting_and_permission(
     rows = _weekly_payg_entries(engine, sunday)
     record_path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
     assert session_cost.estimate_record(session_cost.CostRecord(session_id, engine, rows)).to_json()["known_usd"] == total
-    legacy_registry.publish(
-        session_id,
-        state=legacy_registry.PublicationState.PENDING_RUNNING,
-        engine=engine,
-        cwd=str(tmp_path),
-        claude_connection="payg" if engine == "claude" else None,
-        codex_model_provider=provider if engine == "codex" else None,
-        state_root=state_paths.state_dir(),
-    )
-    published = session_registry.registry_directory(state_paths.state_dir()) / f"{session_id}.json"
-    current = sunday.timestamp() + 1
-    registry_update = sunday.timestamp() - 1 if already_running else current
-    os.utime(published, (registry_update, registry_update))
-    os.utime(record_path, (registry_update, registry_update))
+    instant = [sunday - datetime.timedelta(seconds=2)]
+    spending = payg_spending.Spending(clock=lambda: instant[0])
+    monkeypatch.setattr(payg_spending, "_default", spending)
+    status = payg_budget.PaygBudgetStatus(engine, "unlimited", None, True, 0.0, sunday, True)
+    model = "claude-opus-5-5" if engine == "claude" else "gpt-5.6-sol"
+    turn = spending.open(status, launch=session_id, turn="1", model=model, role="delegate", session_id=session_id)
+    instant[0] = sunday + datetime.timedelta(seconds=2)
+    spending.end(turn, "finished")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{engine.upper()}_PAYG_WEEKLY_BUDGET_USD", budget)
@@ -145,22 +137,3 @@ async def test_payg_week_boundary_corrects_accounting_and_permission(
     assert orders == ([first, "subscription"] if allowed else ["subscription"])
     candidate = (engine, "isolated-fixture", "medium")
     assert launch_admission.payg_pass_candidates([candidate], "execute") == ([candidate] if allowed else [])
-
-    old_spend = 0.0 if already_running else total
-    old_allowed = old_spend < float(budget)
-    with monkeypatch.context() as old:
-        old.setattr(payg_budget, "weekly_payg_spend_usd", lambda *_args, **_kwargs: old_spend)
-        old.setattr(payg_budget, "_spend_cache", {})
-        assert (payg_budget.check_payg_budget(engine, budget, codex_payg_provider=provider).allowed) is old_allowed
-        if engine == "claude":
-            old_order = [item.kind for item in claude_connection.candidates("cli", env={}, cli=True).connections]
-        else:
-            old_order = [kind for kind, _ in codex_connection.provider_entries("cli")]
-        expected_old = (
-            ["subscription", "payg"]
-            if old_allowed and old_spend
-            else ["payg", "subscription"]
-            if old_allowed
-            else ["subscription"]
-        )
-        assert old_order == expected_old

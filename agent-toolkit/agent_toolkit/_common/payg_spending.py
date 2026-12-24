@@ -3,8 +3,8 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import datetime
-import functools
 import math
+import secrets
 import socket
 import sqlite3
 import threading
@@ -12,14 +12,15 @@ import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal, NamedTuple, TypedDict
+
+import pydantic
 
 from agent_toolkit._common import delivery_class as delivery_classes
 from agent_toolkit._common import (
     model_pricing,
     payg_budget,
     payg_ledgers,
-    payg_wallet,
     session_registry,
     state_paths,
     usage_observation,
@@ -29,8 +30,9 @@ from agent_toolkit._common.rejection import Check
 MICRO_USD = 1_000_000
 HISTORY_SAMPLES = 10
 MIN_HISTORY_SAMPLES = 3
-POLICY_SECONDS = 60.0
 LATE_RESPONSE_SECONDS = 1800.0
+COUNTED_AFTER_END_SECONDS = 24 * 3600.0
+CLAIM_SECONDS = 90.0
 ASSUMED_TURN_TOKENS = {
     "input_tokens": 50_000,
     "cache_creation_input_tokens": 200_000,
@@ -40,6 +42,8 @@ ASSUMED_TURN_TOKENS = {
 
 type Outcome = Literal["finished", "failed", "launch_failed"]
 
+# `actual`は見込みを外した時に書く。空の間だけ見込みを足し、負の値は実績を見積もりの材料にしない印とする。
+# pyfltr: allow-comment(判断の理由)
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS payg_turn(
     request TEXT PRIMARY KEY NOT NULL,
@@ -54,19 +58,29 @@ CREATE TABLE IF NOT EXISTS payg_turn(
     started_at REAL NOT NULL,
     ended_at REAL,
     outcome TEXT,
-    actual INTEGER
+    actual INTEGER,
+    estimate INTEGER,
+    closed_at REAL
 );
-CREATE TABLE IF NOT EXISTS payg_confirmed(
-    engine TEXT NOT NULL,
-    account TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS payg_recorded(
+    request TEXT NOT NULL,
     week TEXT NOT NULL,
-    session_id TEXT NOT NULL,
     amount INTEGER NOT NULL,
     measured_at INTEGER NOT NULL,
-    PRIMARY KEY(engine, account, week, session_id)
+    PRIMARY KEY(request, week)
 );
+CREATE TABLE IF NOT EXISTS payg_claim(
+    nonce TEXT PRIMARY KEY NOT NULL,
+    engine TEXT NOT NULL,
+    members TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    margin INTEGER NOT NULL,
+    expires REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS payg_issued(nonce TEXT PRIMARY KEY NOT NULL, expires REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS payg_turn_launch ON payg_turn(engine, launch, turn);
 CREATE INDEX IF NOT EXISTS payg_turn_history ON payg_turn(engine, model, role, actual);
+CREATE INDEX IF NOT EXISTS payg_turn_session ON payg_turn(session_id, started_at);
 """
 
 
@@ -77,13 +91,91 @@ class Refused(ValueError):
 @dataclasses.dataclass(frozen=True)
 class Turn:
     engine: str
-    topology: payg_wallet.Topology
-    receipt: payg_wallet.Receipt
-    started_at: datetime.datetime
+    request: str
+
+
+class Balance(NamedTuple):
+    used: int
+    held: int
 
     @property
-    def request(self) -> str:
-        return self.receipt.request.key
+    def used_usd(self) -> float:
+        return self.used / MICRO_USD
+
+    @property
+    def held_usd(self) -> float:
+        return self.held / MICRO_USD
+
+
+class Claim(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(frozen=True, extra="forbid", strict=True)
+    nonce: str
+    members: tuple[str, ...]
+    amount: pydantic.NonNegativeInt
+    margin: pydantic.NonNegativeInt
+
+
+class Observation(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(frozen=True, extra="ignore", strict=True)
+    host: str
+    members: tuple[str, ...]
+    week: datetime.date
+    budget: pydantic.NonNegativeInt | None
+    used: pydantic.NonNegativeInt
+    held: pydantic.NonNegativeInt
+    claims: tuple[Claim, ...]
+
+
+@dataclasses.dataclass
+class _Row:
+    request: str
+    session_id: str | None
+    started_at: float
+    ended_at: float | None
+    closed_at: float | None
+    outcome: str | None
+    turn: str
+    actual: int | None
+    estimate: int | None
+    model: str
+    role: str
+    following: float | None
+    earlier: int
+
+    @property
+    def until(self) -> float:
+        """見込み額の記録がない更新前の仕事は、別の接続へ移った時刻も残っていないため、早く区切る。
+        pyfltr: allow-comment(判断の理由)
+        """
+        return self._limited(LATE_RESPONSE_SECONDS if self.estimate is None else COUNTED_AFTER_END_SECONDS)
+
+    def _limited(self, seconds: float) -> float:
+        late = None if self.ended_at is None else self.ended_at + seconds
+        return min((end for end in (self.following, self.closed_at, late) if end is not None), default=math.inf)
+
+    @property
+    def state(self) -> tuple[float | None, float | None, int | None, int | None]:
+        return self.ended_at, self.closed_at, self.estimate, self.actual
+
+    def counted_after(self, start: float) -> bool:
+        return self.outcome != "launch_failed" and self.until > start
+
+    def settled(self, total: int, *, measured: bool, now: float, week_start: float) -> int | None:
+        """終わった仕事は、応答を読めた時か、後から届く応答を待つ時間が過ぎた時に、見込みを外す。
+        記録を1件も読めない仕事は、使った額が分からないまま枠を空けないよう、終わった週の間だけ残す。
+        pyfltr: allow-comment(判断の理由)
+        """
+        if self.outcome == "launch_failed":
+            return -1
+        if self.ended_at is None:
+            return None
+        if total > 0:
+            return max(total, self.actual or 0)
+        if self.actual is not None:
+            return self.actual
+        if now >= self._limited(LATE_RESPONSE_SECONDS) and (measured or self.outcome == "failed"):
+            return 0
+        return -1 if self.ended_at <= week_start else None
 
 
 def _micro(amount_usd: float) -> int:
@@ -108,12 +200,6 @@ def _assumed_price(engine: str, model: str | None) -> float | None:
     ]
     prices = [price for name in names if (price := model_pricing.response_price(name, ASSUMED_TURN_TOKENS)) is not None]
     return max(prices, default=None)
-
-
-def topology(engine: str, account: str, host: str) -> payg_wallet.Topology:
-    return payg_wallet.Topology.model_validate(
-        {"wallet": {"environment": host, "engine": engine, "account": account}, "generation": 1, "members": (host,)}
-    )
 
 
 class _Homes(TypedDict):
@@ -142,18 +228,23 @@ class Spending:
     def _root(self) -> Path:
         return state_paths.state_dir() if self._fixed_root is None else self._fixed_root
 
-    def _ledger(self) -> payg_wallet.Ledger:
-        return payg_wallet.Ledger(self._root, self._host, clock=self._clock)
-
     def _write(self) -> contextlib.AbstractContextManager[sqlite3.Connection | None]:
         return usage_observation.allocation_database(self._root, write=True)
 
-    def _execute_schema(self, db: sqlite3.Connection) -> None:
+    def _read(self) -> contextlib.AbstractContextManager[sqlite3.Connection | None]:
+        return usage_observation.allocation_database(self._root, write=False)
+
+    @staticmethod
+    def _execute_schema(db: sqlite3.Connection) -> None:
+        if _ready(db):
+            return
         for statement in _SCHEMA.split(";"):
             if statement.strip():
                 db.execute(statement)
-        if not _has_settled_until(db):
-            db.execute("ALTER TABLE payg_turn ADD COLUMN settled_until REAL")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(payg_turn)")}
+        for name, kind in (("estimate", "INTEGER"), ("closed_at", "REAL")):
+            if name not in columns:
+                db.execute(f"ALTER TABLE payg_turn ADD COLUMN {name} {kind}")
 
     def estimate_usd(self, engine: str, model: str | None, role: str) -> float | None:
         all_models = model is None and role == "orchestrate" and engine == "claude"
@@ -175,102 +266,166 @@ class Spending:
             return None
         return max([priced, *(sample / MICRO_USD for sample in samples)])
 
-    def _tracked(
-        self, wallet_topology: payg_wallet.Topology, week: datetime.datetime, reported: dict[str, float]
-    ) -> dict[str, payg_budget.Tracked]:
-        posted = self._ledger().posted(wallet_topology, week.date())
-        windows: dict[str, list[payg_ledgers.Window]] = {}
-        amounts: dict[str, int] = {}
-        with usage_observation.allocation_database(self._root, write=False) as db:
-            if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
-                return {}
-            rows = db.execute(
-                "SELECT request, session_id, started_at, COALESCE(settled_until, ended_at), actual FROM payg_turn"
-                " WHERE engine=? AND account=? AND session_id IS NOT NULL",
-                (wallet_topology.wallet.engine, wallet_topology.wallet.account),
-            ).fetchall()
-        for request, session_id, started_at, end, actual in rows:
-            if request not in posted:
-                continue
-            amounts[session_id] = amounts.get(session_id, 0) + posted[request]
-            until = reported.get(request) if actual is None else end
-            if until is not None:
-                windows.setdefault(session_id, []).append(
-                    (
-                        datetime.datetime.fromtimestamp(started_at, datetime.UTC),
-                        datetime.datetime.fromtimestamp(until, datetime.UTC),
-                    )
-                )
-        return {
-            session_id: payg_budget.Tracked(tuple(items), amounts[session_id] / MICRO_USD)
-            for session_id, items in windows.items()
-        }
+    def _rows(self, db: sqlite3.Connection, engine: str, start: float) -> list[_Row]:
+        """見込みを足している仕事と、今週の応答を持ちうる仕事だけを返す。 pyfltr: allow-comment(判断の理由)"""
+        rows = [
+            _Row(**dict(row))
+            for row in db.execute(
+                "SELECT request, session_id, started_at, ended_at, closed_at, outcome, turn, actual, estimate, model, role,"
+                " (SELECT MIN(later.started_at) FROM payg_turn later WHERE later.session_id=payg_turn.session_id"
+                "   AND later.started_at>payg_turn.started_at) AS following,"
+                " (SELECT COALESCE(SUM(amount), 0) FROM payg_recorded WHERE payg_recorded.request=payg_turn.request"
+                "   AND week<?) AS earlier"
+                " FROM payg_turn WHERE engine=? AND (actual IS NULL OR ended_at IS NULL OR ended_at>=?) ORDER BY started_at",
+                (_week(start), engine, start - COUNTED_AFTER_END_SECONDS),
+            )
+        ]
+        return [row for row in rows if row.actual is None or row.counted_after(start)]
 
-    def _confirmed(
-        self, wallet_topology: payg_wallet.Topology, week: datetime.datetime, provider: str, now: datetime.datetime
-    ) -> tuple[int, int]:
+    def refresh(self, engine: str, *, now: datetime.datetime | None = None, held_only: bool = False) -> bool:
+        """会話の記録から仕事ごとの今週の額を求め直し、全部の記録を読めたかを返す。
+        記録を読めない間は前に読めた額より下げず、先に測り始めた側の結果で後の結果を上書きしない。
+        pyfltr: allow-comment(判断の理由)
+        """
         measured_at = time.time_ns()
-        reported = self._refresh_charges(wallet_topology, now)
-        spend = payg_budget.UntrackedSpend(self._tracked(wallet_topology, week, reported))
-        payg_budget.weekly_payg_spend_usd(
-            wallet_topology.wallet.engine,
-            codex_payg_provider=provider,
-            now=now,
-            state_root=self._state_root,
-            untracked=spend,
-            **self._homes,
-        )
-        engine, account = wallet_topology.wallet.engine, wallet_topology.wallet.account
-        previous = self._ledger().current_policy(wallet_topology, week.date())
-        key = (engine, account, week.date().isoformat())
-        with self._write() as db:
+        moment = self._clock() if now is None else now
+        week = payg_budget.week_start_jst(moment)
+        start = week.timestamp()
+        with self._read() as db:
+            if db is None or not _exists(db, "payg_turn"):
+                return True
+            ready = _ready(db)
+        if not ready:
+            with self._write() as db:
+                assert db is not None
+                self._execute_schema(db)
+        with self._read() as db:
             assert db is not None
-            self._execute_schema(db)
-            db.execute("DELETE FROM payg_confirmed WHERE week<?", ((week - datetime.timedelta(days=7)).date().isoformat(),))
-            kept = {
-                session_id: (amount, measured)
-                for session_id, amount, measured in db.execute(
-                    "SELECT session_id, amount, measured_at FROM payg_confirmed WHERE engine=? AND account=? AND week=?", key
+            rows = self._rows(db, engine, start)
+            stored: dict[str, int] = {
+                request: amount
+                for request, amount in db.execute("SELECT request, amount FROM payg_recorded WHERE week=?", (_week(start),))
+            }
+        if held_only and all(row.actual is not None for row in rows):
+            return True
+        saved = {row.request: row.state for row in rows}
+        for row in rows:
+            self._confirm_end(engine, row, moment.timestamp())
+        weekly = [row for row in rows if row.counted_after(start)]
+        sessions = {row.session_id for row in weekly if row.session_id is not None}
+        charges = (
+            payg_ledgers.session_charges(
+                engine, sessions, week, week + datetime.timedelta(days=7), state_root=self._state_root, **self._homes
+            )
+            if sessions
+            else {}
+        )
+        measured = {session_id for session_id, found in charges.items() if found.complete}
+        amounts = _attributed(weekly, charges)
+        for row in weekly:
+            if row.session_id not in measured:
+                amounts[row.request] = max(amounts[row.request], stored.get(row.request, 0))
+        for row in rows:
+            row.actual = row.settled(
+                row.earlier + amounts.get(row.request, 0),
+                measured=row.session_id in measured,
+                now=moment.timestamp(),
+                week_start=start,
+            )
+        recorded = [
+            (request, _week(start), amount, measured_at)
+            for request, amount in amounts.items()
+            if amount != stored.get(request, 0)
+        ]
+        states = [(*row.state, row.request) for row in rows if row.state != saved[row.request]]
+        if recorded or states:
+            with self._write() as db:
+                assert db is not None
+                db.executemany(
+                    "INSERT INTO payg_recorded VALUES (?, ?, ?, ?) ON CONFLICT(request, week) DO UPDATE"
+                    " SET amount=excluded.amount, measured_at=excluded.measured_at WHERE excluded.measured_at>measured_at",
+                    recorded,
+                )
+                db.executemany(
+                    "UPDATE payg_turn SET ended_at=COALESCE(ended_at, ?), closed_at=COALESCE(closed_at, ?),"
+                    " estimate=COALESCE(estimate, ?), actual=? WHERE request=?",
+                    states,
+                )
+        return sessions == measured and all(row.session_id is not None for row in weekly)
+
+    def _confirm_end(self, engine: str, row: _Row, now: float) -> None:
+        if row.estimate is None and row.actual is None and row.ended_at is None:
+            # 更新の前に始まった仕事には見込み額の記録がない。終わりを確かめられなくても、始まった週の中だけ残す。
+            # pyfltr: allow-comment(判断の理由)
+            row.estimate = _micro(self.estimate_usd(engine, row.model or None, row.role) or 0.0)
+            if row.closed_at is None:
+                begun = payg_budget.week_start_jst(datetime.datetime.fromtimestamp(row.started_at, datetime.UTC))
+                row.closed_at = (begun + datetime.timedelta(days=7)).timestamp()
+        if row.ended_at is None and row.session_id is not None:
+            ends = (self._completion(row.session_id, engine, row.turn, row.started_at), row.following, row.closed_at)
+            row.ended_at = min((end for end in ends if end is not None and end <= now), default=None)
+        elif row.ended_at is None and row.closed_at is not None and row.closed_at <= now:
+            row.ended_at = row.closed_at
+
+    def _completion(self, session_id: str, engine: str, turn: str, started_at: float) -> float | None:
+        try:
+            resolution = session_registry.resolve_conversation(
+                session_id, state_root=self._state_root, include_recorded_at=True
+            )
+            info = resolution.resume_info
+            if resolution.phase in session_registry.RELEASED_PHASES:
+                timestamp = resolution.released_at or resolution.recorded_at
+            elif (
+                resolution.phase is session_registry.Phase.ENDED
+                and info is not None
+                and info.engine == ("agy" if engine == "gemini" else engine)
+                and turn in {str(info.turn_seq), f"turn-{info.turn_seq}", info.turn_id}
+            ):
+                timestamp = info.session_updated_at or resolution.recorded_at
+            else:
+                return None
+            end = datetime.datetime.fromisoformat(timestamp or "")
+            if end.tzinfo is not None and end.timestamp() >= started_at:
+                return end.timestamp()
+        except ValueError, OverflowError, OSError:
+            return None
+        return None
+
+    def balance(self, engine: str, *, now: datetime.datetime | None = None) -> Balance:
+        with self._read() as db:
+            if db is None or not _ready(db):
+                return Balance(0, 0)
+            return _balance(db, engine, payg_budget.week_start_jst(self._clock() if now is None else now).timestamp())
+
+    def ended_sessions(self, engine: str) -> set[str]:
+        with self._read() as db:
+            if db is None or not _exists(db, "payg_turn"):
+                return set()
+            return {
+                row[0]
+                for row in db.execute(
+                    "SELECT session_id FROM payg_turn WHERE engine=? AND session_id IS NOT NULL AND ended_at>=?"
+                    " AND outcome IS NOT 'launch_failed'",
+                    (engine, payg_budget.week_start_jst(self._clock()).timestamp()),
                 )
             }
-            floor = kept.pop("", None)
-            if floor is None:
-                old = previous.other_confirmed if previous is not None else None
-                floor = (0 if old is None else old, 0)
-            if spend.complete:
-                floor = (0, measured_at)
-            rows = {"": floor}
-            for group in spend.groups:
-                known = [kept.pop(session_id) for session_id in group.sessions if session_id in kept]
-                amount = _micro(group.usd)
-                stamp = max([measured_at, *(measured for _, measured in known)])
-                if not group.readable or any(measured > measured_at for _, measured in known):
-                    amount = max(amount, sum(value for value, _ in known))
-                rows |= {session_id: (0, stamp) for session_id in group.sessions}
-                rows[group.sessions[0]] = (amount, stamp)
-            db.executemany(
-                "INSERT OR REPLACE INTO payg_confirmed VALUES (?, ?, ?, ?, ?, ?)",
-                [(*key, session_id, amount, measured) for session_id, (amount, measured) in rows.items()],
-            )
-            confirmed = sum(amount for name, (amount, _) in rows.items() if name) + sum(amount for amount, _ in kept.values())
-            return max(confirmed, floor[0]), time.time_ns()
 
     def open(
         self,
         status: payg_budget.PaygBudgetStatus,
         *,
-        codex_payg_provider: str = "",
         launch: str,
         turn: str,
         model: str | None,
         role: str,
         session_id: str | None = None,
-        reserve_shared: Callable[[payg_budget.PaygBudgetStatus, payg_wallet.Request], payg_wallet.Receipt] | None = None,
+        reserve_shared: Callable[[payg_budget.PaygBudgetStatus, int, int], str] | None = None,
     ) -> Turn:
         engine = status.engine
-        self.settle()
-        if status.requires_shared_authority and (not status.wallet_protocol or reserve_shared is None):
-            raise Refused(Check.AUTHORITY.explain(f"{engine}の共有財布の代表・構成世代を相互確認できない"))
+        shared = status.requires_shared_authority
+        self.refresh(engine)
+        if shared and (not status.wallet_protocol or reserve_shared is None):
+            raise Refused(Check.AUTHORITY.explain(f"{engine}の共有財布の参加端末を相互確認できない"))
         if not status.allowed:
             raise Refused(Check.AUTHORITY.explain(f"{engine}の週予算が無効か上限に達している"))
         estimate = self.estimate_usd(engine, model, role)
@@ -287,102 +442,49 @@ class Spending:
             reserve = self.estimate_usd("claude", None, "orchestrate")
             if reserve is None:
                 raise Refused(Check.AUTHORITY.explain("Claudeのオーケストレーターの取り置き額を見積もれない"))
-        wallet_topology = topology(engine, status.account, self._host)
-        ledger = self._ledger()
-        if not ledger.register(wallet_topology, approved=True):
-            raise Refused(Check.AUTHORITY.explain(f"{engine}の財布をこの端末で管理できない"))
-        now = self._clock()
-        week = payg_budget.week_start_jst(now)
+        margin = _micro(status.margin_usd) + _micro(reserve)
         with self._write() as db:
             assert db is not None
             self._execute_schema(db)
-            latest = db.execute(
-                "SELECT request, attempt FROM payg_turn WHERE engine=? AND launch=? AND turn=? ORDER BY attempt DESC LIMIT 1",
-                (engine, launch, turn),
-            ).fetchone()
-        attempt = 1
-        if latest is not None:
-            active = {receipt.request.key for receipt in ledger.unsettled(wallet_topology) or ()}
-            attempt = latest[1] if latest[0] in active else latest[1] + 1
-        request = payg_wallet.Request(
-            host=self._host.casefold() if status.requires_shared_authority else self._host,
-            session=launch,
-            turn=f"{turn}#{attempt}",
-            estimate=_micro(estimate),
-            margin=_micro(status.margin_usd) + _micro(reserve),
-        )
-        if status.requires_shared_authority:
+            running, _ = _attempt(db, engine, launch, turn)
+        nonce = ""
+        if shared:
             assert reserve_shared is not None
-            remote = reserve_shared(status, request)
-            receipt = ledger.mirror(wallet_topology, remote)
-        else:
-            own, revision = self._confirmed(wallet_topology, week, codex_payg_provider, now)
-            peers = status.used_usd - (status.used_usd if status.own_used_usd is None else status.own_used_usd)
-            confirmed = own + _micro(max(0.0, peers))
-            ledger.record_policy(
-                wallet_topology,
-                payg_wallet.Policy(
-                    week=week.date(),
-                    revision=revision,
-                    budget=None if status.unlimited or status.budget_usd is None else _micro(status.budget_usd),
-                    other_confirmed=confirmed,
-                    valid_until=now.timestamp() + POLICY_SECONDS,
-                ),
-                measured=True,
-            )
-            policy = ledger.current_policy(wallet_topology, week.date())
-            if policy is None or now.timestamp() >= policy.valid_until:
-                raise Refused(Check.AUTHORITY.explain(f"{engine}の今週の確定額を記録できない"))
-            receipt = ledger.reserve(
-                wallet_topology,
-                request,
-                approved=True,
-                reachable=frozenset(wallet_topology.members),
-                policy_revision=policy.revision,
-                observed=_micro(status.used_usd),
-            )
-        if receipt is None:
-            raise Refused(Check.AUTHORITY.explain(self._refusal(status, wallet_topology, week, estimate, reserve)))
+            nonce = reserve_shared(status, 0 if running else _micro(estimate), margin)
+        now = self._clock().timestamp()
+        week = payg_budget.week_start_jst(self._clock()).timestamp()
         with self._write() as db:
             assert db is not None
-            self._execute_schema(db)
-            db.execute(
-                "INSERT OR IGNORE INTO payg_turn(request, engine, account, launch, turn, attempt, model, role, session_id,"
-                " started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    request.key,
-                    engine,
-                    status.account,
-                    launch,
-                    turn,
-                    attempt,
-                    model or "",
-                    role,
-                    session_id,
-                    now.timestamp(),
-                ),
-            )
-        return Turn(engine, wallet_topology, receipt, now)
-
-    def _refusal(
-        self,
-        status: payg_budget.PaygBudgetStatus,
-        wallet_topology: payg_wallet.Topology,
-        week: datetime.datetime,
-        estimate: float,
-        reserve: float,
-    ) -> str:
-        ledger = self._ledger()
-        posted, unposted = ledger.totals(wallet_topology, week.date())
-        policy = ledger.current_policy(wallet_topology, week.date())
-        confirmed = (policy.other_confirmed or 0) if policy is not None else 0
-        budget = "無制限" if status.unlimited or status.budget_usd is None else f"${status.budget_usd:.2f}"
-        reserved = f"オーケストレーターの取り置き${reserve:.2f}、" if reserve else ""
-        return (
-            f"{status.engine}の実績・未計上の見込み・今回の見込みと余裕の合計が週予算を超える"
-            f"（確定額${(confirmed + posted) / MICRO_USD:.2f}、仮計上${unposted / MICRO_USD:.2f}、"
-            f"今回の見込み${estimate:.2f}、反映遅れの余裕${status.margin_usd:.2f}、{reserved}週予算{budget}）"
-        )
+            running, attempt = _attempt(db, engine, launch, turn)
+            if shared:
+                if not db.execute("DELETE FROM payg_claim WHERE nonce=? AND expires>?", (nonce, now)).rowcount:
+                    raise Refused(Check.AUTHORITY.explain("共有財布で起動の確認の期限が切れた"))
+            elif not status.unlimited and status.budget_usd is not None:
+                balance = _balance(db, engine, week)
+                used = max(balance.used, _micro(status.used_usd))
+                needed = used + balance.held + (0 if running else _micro(estimate)) + margin
+                if needed > _micro(status.budget_usd):
+                    raise Refused(Check.AUTHORITY.explain(_refusal(status, balance._replace(used=used), estimate, reserve)))
+            request = running or f"{launch}/{turn}#{attempt}"
+            if not running:
+                db.execute(
+                    "INSERT INTO payg_turn(request, engine, account, launch, turn, attempt, model, role, session_id,"
+                    " started_at, estimate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        request,
+                        engine,
+                        status.account,
+                        launch,
+                        turn,
+                        attempt,
+                        model or "",
+                        role,
+                        session_id,
+                        now,
+                        _micro(estimate),
+                    ),
+                )
+        return Turn(engine, request)
 
     def fits(self, status: payg_budget.PaygBudgetStatus, model: str | None, role: str) -> bool:
         status = self.with_reservations(status)
@@ -412,231 +514,188 @@ class Spending:
     def bind(self, turn: Turn, session_id: str) -> None:
         with self._write() as db:
             assert db is not None
-            self._execute_schema(db)
             db.execute("UPDATE payg_turn SET session_id=? WHERE request=? AND session_id IS NULL", (session_id, turn.request))
 
     def end(self, turn: Turn, outcome: Outcome, *, session_id: str | None = None) -> None:
         with self._write() as db:
             assert db is not None
             db.execute(
-                "UPDATE payg_turn SET ended_at=?, outcome=?, session_id=COALESCE(session_id, ?)"
-                " WHERE request=? AND ended_at IS NULL",
+                "UPDATE payg_turn SET ended_at=COALESCE(ended_at, ?), outcome=?, session_id=COALESCE(session_id, ?)"
+                " WHERE request=? AND outcome IS NULL",
                 (self._clock().timestamp(), outcome, session_id, turn.request),
             )
 
-    def _refresh_charges(self, wallet_topology: payg_wallet.Topology, now: datetime.datetime) -> dict[str, float]:
-        reported: dict[str, float] = {}
-        ledger = self._ledger()
-        receipts = ledger.legacy_finished(wallet_topology, payg_budget.week_start_jst(now).date())
-        active = ledger.unsettled(wallet_topology) or frozenset()
-        if not (receipts or active):
-            return reported
-        wallet = wallet_topology.wallet
-        with usage_observation.allocation_database(self._root, write=False) as db:
-            assert db is not None
-            if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
-                return reported
-            starts = _session_starts(db)
-            query = (
-                "SELECT session_id, started_at, COALESCE(settled_until, ended_at), actual FROM payg_turn WHERE request=?"
-                if _has_settled_until(db)
-                else "SELECT session_id, started_at, ended_at, actual FROM payg_turn WHERE request=?"
-            )
-            turns = [
-                (receipt, row) for receipt in receipts | active if (row := db.execute(query, (receipt.request.key,)).fetchone())
-            ]
-        for receipt, (session_id, started_at, ended_at, actual) in turns:
-            if receipt in active:
-                if ended_at is not None or started_at >= now.timestamp():
-                    continue
-                following = _following_start(starts, session_id, started_at)
-                ended_at = now.timestamp() if following is None else min(following, now.timestamp())
-            elif ended_at is None or actual is None:
-                continue
-            started = datetime.datetime.fromtimestamp(started_at, datetime.UTC)
-            charges = self._charges(wallet.engine, session_id, started, ended_at)
-            if charges:
-                items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items())
-                if actual is None or sum(item.amount for item in items) >= actual:
-                    phase = "running" if receipt in active else "finished"
-                    if ledger.report(wallet_topology, receipt, payg_wallet.Report(phase=phase, charges=items)):
-                        reported[receipt.request.key] = ended_at
-        return reported
-
-    def _completion(self, session_id: str, engine: str, turn: str, started_at: float) -> float | None:
-        try:
-            resolution = session_registry.resolve_conversation(
-                session_id, state_root=self._state_root, include_recorded_at=True
-            )
-            info = resolution.resume_info
-            if (
-                resolution.phase is not session_registry.Phase.ENDED
-                or info is None
-                or info.status != "completed"
-                or info.engine != ("agy" if engine == "gemini" else engine)
-                or turn not in {str(info.turn_seq), f"turn-{info.turn_seq}", info.turn_id}
-            ):
-                return None
-            timestamp = info.session_updated_at or resolution.recorded_at
-            if not timestamp:
-                return None
-            end = datetime.datetime.fromisoformat(timestamp)
-            if end.tzinfo is not None and end.timestamp() >= started_at:
-                return end.timestamp()
-        except ValueError, OverflowError, OSError:
-            return None
-        return None
-
-    def settle(self) -> None:
-        with usage_observation.allocation_database(self._root, write=False) as db:
-            if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
+    def leave(self, session_id: str | None) -> None:
+        """応答は接続の区別を持たないため、会話が従量課金でない接続の仕事を始めた時刻を残し、その後の応答を数えない。
+        pyfltr: allow-comment(判断の理由)
+        """
+        query = "FROM payg_turn WHERE session_id=? AND closed_at IS NULL"
+        with self._read() as db:
+            if db is None or not _ready(db) or not db.execute(f"SELECT 1 {query} LIMIT 1", (session_id,)).fetchone():
                 return
-            pending = db.execute(
-                "SELECT request, engine, account, session_id, started_at, ended_at, outcome, turn FROM payg_turn"
-                " WHERE actual IS NULL AND (outcome IS NOT NULL OR session_id IS NOT NULL)"
-            ).fetchall()
-            starts = _session_starts(db)
-        ledger = self._ledger()
-        now = self._clock().timestamp()
-        for request, engine, account, session_id, started_at, ended_at, outcome, turn in pending:
-            recovered = ended_at is None
-            if recovered:
-                ended_at = self._completion(session_id, engine, turn, started_at) or _following_start(
-                    starts, session_id, started_at
-                )
-                if ended_at is None:
-                    continue
-            wallet_topology = topology(engine, account, self._host)
-            receipt = next(
-                (item for item in ledger.unsettled(wallet_topology) or () if item.request.key == request),
-                None,
+        with self._write() as db:
+            assert db is not None
+            db.execute(
+                "UPDATE payg_turn SET closed_at=? WHERE session_id=? AND closed_at IS NULL",
+                (self._clock().timestamp(), session_id),
             )
-            if receipt is None:
-                continue
-            if outcome == "launch_failed":
-                ledger.report(
-                    wallet_topology,
-                    receipt,
-                    payg_wallet.Report(phase="launch_failed"),
-                    also=functools.partial(self._record_actual, request, None, None),
-                )
-                continue
-            started = datetime.datetime.fromtimestamp(started_at, datetime.UTC)
-            settled_until = ended_at
-            charges = self._charges(engine, session_id, started, settled_until)
-            if charges == {}:
-                settled_until = _settlement_end(starts, session_id, started_at, ended_at)
-                if settled_until > now:
-                    continue
-                charges = self._charges(engine, session_id, started, settled_until)
-            if charges is None:
-                continue
-            items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items()) or (
-                payg_wallet.Charge(week=payg_budget.week_start_jst(started).date(), amount=0),
-            )
-            if recovered:
-                with self._write() as db:
-                    assert db is not None
-                    if not db.execute(
-                        "UPDATE payg_turn SET ended_at=?, outcome='finished' WHERE request=? AND ended_at IS NULL",
-                        (ended_at, request),
-                    ).rowcount:
-                        continue
-            ledger.report(
-                wallet_topology,
-                receipt,
-                payg_wallet.Report(phase="finished", charges=items),
-                also=functools.partial(self._record_actual, request, sum(item.amount for item in items), settled_until),
-            )
-
-    def _charges(
-        self, engine: str, session_id: str | None, start: datetime.datetime, end: float
-    ) -> dict[datetime.date, float] | None:
-        if not session_id:
-            return None
-        return payg_budget.session_charges_usd(
-            engine, session_id, start, datetime.datetime.fromtimestamp(end, datetime.UTC), **self._homes
-        )
-
-    def _record_actual(self, request: str, actual: int | None, settled_until: float | None, db: sqlite3.Connection) -> None:
-        self._execute_schema(db)
-        db.execute(
-            "UPDATE payg_turn SET actual=?, settled_until=? WHERE request=?",
-            (-1 if actual is None else actual, settled_until, request),
-        )
 
     @property
     def host(self) -> str:
         return self._host
 
-    def member_observation(
-        self, status: payg_budget.PaygBudgetStatus, provider: str, requests: tuple[payg_wallet.Request, ...]
-    ) -> tuple[int, int, int, dict[str, payg_wallet.Report]]:
-        self.settle()
-        local = topology(status.engine, status.account, self._host)
-        now = self._clock()
-        other, _ = self._confirmed(local, status.week_start, provider, now)
-        ledger = self._ledger()
-        posted, unposted = ledger.totals(local, status.week_start.date(), standalone=True)
-        confirmed = other + posted
-        return max(_micro(status.used_usd), confirmed), confirmed, unposted, ledger.reports(local, requests)
-
-    def reserved_usd(self, engine: str, account: str) -> float:
-        _, unposted = self._ledger().totals(
-            topology(engine, account, self._host), payg_budget.week_start_jst(self._clock()).date()
-        )
-        return unposted / MICRO_USD
+    def reserved_usd(self, engine: str) -> float:
+        return self.balance(engine).held_usd
 
     def with_reservations(self, status: payg_budget.PaygBudgetStatus, *, refresh: bool = True) -> payg_budget.PaygBudgetStatus:
-        if refresh:
-            self.settle()
-        if status.requires_shared_authority:
-            return dataclasses.replace(status, allowed=status.allowed and status.wallet_protocol)
+        status = dataclasses.replace(
+            status, allowed=status.allowed and (status.wallet_protocol or not status.requires_shared_authority)
+        )
         if not status.allowed or status.unlimited or status.budget_usd is None:
             return status
-        wallet = topology(status.engine, status.account, self._host)
         if refresh:
-            self._refresh_charges(wallet, self._clock())
-        ledger = self._ledger()
-        week = status.week_start.date()
-        posted, unposted = ledger.totals(wallet, week)
-        policy = ledger.current_policy(wallet, week)
-        confirmed = policy.other_confirmed if policy is not None else None
-        used = max(status.used_usd, ((confirmed or 0) + posted) / MICRO_USD)
+            self.refresh(status.engine, held_only=True)
+        balance = self.balance(status.engine)
+        own = status.used_usd if status.own_used_usd is None else status.own_used_usd
+        used = status.used_usd + max(0.0, balance.used_usd - own)
+        reserved = balance.held_usd + status.peer_reserved_usd
         return dataclasses.replace(
             status,
             used_usd=used,
-            reserved_usd=unposted / MICRO_USD,
-            allowed=_micro(used) + unposted + _micro(status.margin_usd) < _micro(status.budget_usd),
+            reserved_usd=reserved,
+            allowed=_micro(used) + _micro(reserved) + _micro(status.margin_usd) < _micro(status.budget_usd),
         )
+
+    def claim(self, engine: str, members: tuple[str, ...], amount: int, margin: int) -> str:
+        nonce = secrets.token_hex(32)
+        now = self._clock().timestamp()
+        with self._write() as db:
+            assert db is not None
+            self._execute_schema(db)
+            db.execute("DELETE FROM payg_claim WHERE expires<=?", (now,))
+            db.execute(
+                "INSERT INTO payg_claim VALUES (?, ?, ?, ?, ?, ?)",
+                (nonce, engine, "\n".join(members), amount, margin, now + CLAIM_SECONDS),
+            )
+        return nonce
+
+    def withdraw(self, nonce: str) -> None:
+        with self._write() as db:
+            assert db is not None
+            db.execute("DELETE FROM payg_claim WHERE nonce=?", (nonce,))
+
+    def observe(self, status: payg_budget.PaygBudgetStatus, host: str, members: tuple[str, ...]) -> Observation:
+        self.refresh(status.engine)
+        balance, claims = Balance(0, 0), ()
+        now = self._clock()
+        with self._read() as db:
+            if db is not None and _ready(db):
+                balance = _balance(db, status.engine, payg_budget.week_start_jst(now).timestamp())
+                claims = tuple(
+                    Claim(nonce=nonce, members=tuple(names.split("\n")), amount=amount, margin=margin)
+                    for nonce, names, amount, margin in db.execute(
+                        "SELECT nonce, members, amount, margin FROM payg_claim WHERE engine=? AND expires>?",
+                        (status.engine, now.timestamp()),
+                    )
+                )
+        return Observation(
+            host=host,
+            members=members,
+            week=payg_budget.week_start_jst(now).date(),
+            budget=None if status.unlimited or status.budget_usd is None else int(status.budget_usd * MICRO_USD),
+            used=max(balance.used, _micro(status.used_usd)),
+            held=balance.held,
+            claims=claims,
+        )
+
+    def issue(self, nonce: str, members: tuple[str, ...], observations: tuple[Observation, ...]) -> bool:
+        """代表が、観測と判定を1件ずつ行う前提で呼ぶ（観測の後に別の起動を認めると、その額が漏れる）。
+        認めた額は、起動側の記録に仕事が載るまで、起動側が申し出た要求として観測に現れる。
+        代表が認めていない要求は足さない。
+        参加端末の構成が違う要求は、別の代表が認めたかを確かめられないため、足す。 pyfltr: allow-comment(判断の理由)
+        """
+        now = self._clock().timestamp()
+        claims = [claim for item in observations for claim in item.claims]
+        mine = [claim for claim in claims if claim.nonce == nonce and claim.members == members]
+        if len(mine) != 1:
+            return False
+        budgets = [item.budget for item in observations if item.budget is not None]
+        with self._write() as db:
+            assert db is not None
+            self._execute_schema(db)
+            db.execute("DELETE FROM payg_issued WHERE expires<=?", (now,))
+            issued = {row[0] for row in db.execute("SELECT nonce FROM payg_issued")}
+            pending = sum(
+                claim.amount for claim in claims if claim.nonce != nonce and (claim.nonce in issued or claim.members != members)
+            )
+            total = sum(item.used + item.held for item in observations) + pending + mine[0].amount + mine[0].margin
+            if budgets and total > min(budgets):
+                return False
+            db.execute("INSERT OR REPLACE INTO payg_issued VALUES (?, ?)", (nonce, now + 2 * CLAIM_SECONDS))
+            return True
+
+
+def _week(start: float) -> str:
+    return datetime.datetime.fromtimestamp(start, payg_budget.JST).date().isoformat()
+
+
+def _exists(db: sqlite3.Connection, table: str) -> bool:
+    return db.execute("SELECT 1 FROM sqlite_schema WHERE name=?", (table,)).fetchone() is not None
+
+
+def _ready(db: sqlite3.Connection) -> bool:
+    return _exists(db, "payg_recorded")
+
+
+def _balance(db: sqlite3.Connection, engine: str, start: float) -> Balance:
+    (used,) = db.execute(
+        "SELECT COALESCE(SUM(amount), 0) FROM payg_recorded JOIN payg_turn USING(request) WHERE engine=? AND week=?",
+        (engine, _week(start)),
+    ).fetchone()
+    (held,) = db.execute(
+        "SELECT COALESCE(SUM(MAX(0, COALESCE(estimate, 0) - (SELECT COALESCE(SUM(amount), 0) FROM payg_recorded"
+        " WHERE payg_recorded.request=payg_turn.request))), 0) FROM payg_turn WHERE engine=? AND actual IS NULL",
+        (engine,),
+    ).fetchone()
+    return Balance(used, held)
+
+
+def _attempt(db: sqlite3.Connection, engine: str, launch: str, turn: str) -> tuple[str | None, int]:
+    latest = db.execute(
+        "SELECT request, attempt, actual IS NULL AND ended_at IS NULL AND closed_at IS NULL FROM payg_turn"
+        " WHERE engine=? AND launch=? AND turn=? ORDER BY attempt DESC LIMIT 1",
+        (engine, launch, turn),
+    ).fetchone()
+    if latest is None:
+        return None, 1
+    return (latest[0], latest[1]) if latest[2] else (None, latest[1] + 1)
+
+
+def _attributed(rows: list[_Row], charges: dict[str, payg_ledgers.Charges]) -> dict[str, int]:
+    """複製や引き継ぎで別の会話の記録にも載る同じ応答は1回だけ数える。 pyfltr: allow-comment(判断の理由)"""
+    amounts = {row.request: 0.0 for row in rows}
+    counted: set[str] = set()
+    for row in sorted(rows, key=lambda row: -row.started_at):
+        found = charges.get(row.session_id or "")
+        for key, (moment, usd) in (found.amounts if found is not None else {}).items():
+            if key not in counted and row.started_at <= moment < row.until:
+                counted.add(key)
+                amounts[row.request] += usd
+    return {request: _micro(amount) for request, amount in amounts.items()}
+
+
+def _refusal(status: payg_budget.PaygBudgetStatus, balance: Balance, estimate: float, reserve: float) -> str:
+    budget = "無制限" if status.unlimited or status.budget_usd is None else f"${status.budget_usd:.2f}"
+    reserved = f"オーケストレーターの取り置き${reserve:.2f}、" if reserve else ""
+    return (
+        f"{status.engine}の使用額・動いている仕事の見込み・今回の見込みと余裕の合計が週予算を超える"
+        f"（使用額${balance.used_usd:.2f}、仮計上${balance.held_usd:.2f}、"
+        f"今回の見込み${estimate:.2f}、反映遅れの余裕${status.margin_usd:.2f}、{reserved}週予算{budget}）"
+    )
 
 
 _default: Spending | None = None
 _default_lock = threading.Lock()
-
-
-def _has_settled_until(db: sqlite3.Connection) -> bool:
-    return any(row[1] == "settled_until" for row in db.execute("PRAGMA table_info(payg_turn)"))
-
-
-def _session_starts(db: sqlite3.Connection) -> dict[str, list[float]]:
-    starts: dict[str, list[float]] = {}
-    for session_id, started_at in db.execute(
-        "SELECT session_id, started_at FROM payg_turn WHERE session_id IS NOT NULL ORDER BY started_at"
-    ):
-        starts.setdefault(session_id, []).append(started_at)
-    return starts
-
-
-def _following_start(starts: dict[str, list[float]], session_id: str | None, started_at: float) -> float | None:
-    return next((start for start in starts.get(session_id or "", ()) if start > started_at), None)
-
-
-def _settlement_end(starts: dict[str, list[float]], session_id: str | None, started_at: float, ended_at: float) -> float:
-    following = _following_start(starts, session_id, started_at)
-    if following is not None:
-        return max(ended_at, following)
-    return ended_at + LATE_RESPONSE_SECONDS
 
 
 def default() -> Spending:

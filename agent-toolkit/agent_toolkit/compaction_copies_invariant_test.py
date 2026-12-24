@@ -15,7 +15,7 @@ from agent_toolkit._atk.completion_correction import claim_unresolved_correction
 from agent_toolkit._atk.managed_temp.creation import resolve_session_temp
 from agent_toolkit._atk.serve.process_loop_transcript import read_page
 from agent_toolkit._atk.session_record_format import claude_events, parse_records, parsed_records
-from agent_toolkit._common import host_homes, payg_budget, payg_ledgers, session_cost, session_cost_records, session_cost_slim
+from agent_toolkit._common import host_homes, payg_ledgers, session_cost, session_cost_records, session_cost_slim
 from agent_toolkit._common.correction_evidence import latest_turn, source_lines_match
 from agent_toolkit._common.session_record_data import _load_records_checked
 from agent_toolkit._common.transcript import read_transcript_entries
@@ -170,12 +170,8 @@ def _slim_cost(path: pathlib.Path, directory: pathlib.Path) -> session_cost.Fami
 
 
 def _itemized_usd(path: pathlib.Path) -> float:
-    entries, complete = payg_ledgers.read_record(path)
-    assert complete
-    record = session_cost.CostRecord(_SESSION, "claude", entries)
-    ledger = session_cost.weekly_record_ledger(record, *_PERIOD, itemize_untimed=True)
-    assert not ledger.unseparated
-    return sum(amount for _, amount in ledger.charges.values())
+    prices = session_cost.response_prices("claude", payg_ledgers.read_record(path)[0])
+    return sum(price.usd or 0.0 for price in prices)
 
 
 @pytest.mark.parametrize("cost_state", ["none", "before-compaction", "end"])
@@ -198,8 +194,8 @@ def test_rewritten_responses_do_not_erase_their_cost(tmp_path: pathlib.Path, cos
         }[cost_state]
     )
     assert _itemized_usd(record) == _itemized_usd(plain) == _EXPECTED_USD
-    charges = payg_budget.session_charges_usd("claude", _SESSION, *_PERIOD)
-    assert charges is not None and sum(charges.values()) == _EXPECTED_USD
+    charges = payg_ledgers.session_charges("claude", {_SESSION}, *_PERIOD)[_SESSION]
+    assert charges.complete and sum(usd for _, usd in charges.amounts.values()) == _EXPECTED_USD
 
 
 def test_fork_does_not_count_rewritten_responses(tmp_path: pathlib.Path) -> None:
