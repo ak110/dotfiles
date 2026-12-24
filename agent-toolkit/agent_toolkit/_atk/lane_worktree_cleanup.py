@@ -487,7 +487,7 @@ def eligibility(
     worktree = pathlib.Path(record["worktree"])
     if early:
         if discard or force or not record.get("ready") or (record.get("integration") or {}).get("phase") != "finalized":
-            return WorktreeData(["早期回収には最終化済みの割当を指定し、破棄や強制は指定しない"])
+            return WorktreeData(["早期回収には取り込みを終えた割当を指定し、破棄や強制は指定しない"])
         if record.get("project_hook") or record["commands"].get("delete"):
             return WorktreeData(["外部の削除手順を持つ割当は公開の検収後に回収する"])
         if "early_removed_head" in record:

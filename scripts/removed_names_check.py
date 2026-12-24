@@ -1,5 +1,6 @@
 """撤去した名前を文字列や属性で参照する箇所（`monkeypatch.setattr`の対象名、`getattr`の名前、`mock.patch`の対象パス）は
-型検査で見つからないため、`--review-static`から呼んで統合準備の前に見つける。 pyfltr: allow-comment(判断の理由)
+型検査で見つからないため、`--review-static`から呼んで、レビューへ渡す前に見つける。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -498,7 +499,7 @@ def check(root: pathlib.Path, base: str) -> Report:
 def render(report: Report, *, all_candidates: bool = False) -> str:
     out: list[str] = [f"注記: {notice}" for notice in report.notices]
     if report.blocking:
-        out.append("撤去・改名した定義への参照が残っている。統合準備の前に、参照を新しい名前へ直すか削除する:")
+        out.append("撤去・改名した定義への参照が残っている。レビューへ渡す前に、参照を新しい名前へ直すか削除する:")
         for target, entries in report.blocking.items():
             out.append(f"  {target.label}（撤去元: {target.path}）")
             out.extend(f"    {entry}" for entry in entries)

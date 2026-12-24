@@ -310,13 +310,9 @@ def execute(
     descendant_slot: bool = False,
     slot_wait_timeout: float | None = None,
 ) -> tuple[CommandRecord, int, str | None]:
-    """コマンドを実行して記録を返す。
-
-    公開の`atk run-command`は撤去したが、`atk lane integrate`が統合の各段を記録して再開するために使う。
+    """公開の`atk run-command`は撤去したが、`atk lane submit`が統合の各段を記録して再開するために使う。
     `descendant_slot`は、子孫（pyfltrなど）が共有の実行枠を取る検証を示す。
     外側は枠を取らず、枠を子孫以外が埋めている区間を待ちとして`timeout`の計時から除き、`slot_waits`へ残す。
-    `slot_wait_timeout`は検証が外側で枠を取るときの待ちの上限（秒）で、`None`なら上限なく待つ。
-    上限に達したら子を起動せず、記録の`slot_wait_timed_out`を真にして`_EXIT_SLOT_WAIT_TIMEOUT`を返す。
     pyfltr: allow-comment(判断の理由)
     """
     started = time.monotonic()

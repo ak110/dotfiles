@@ -105,7 +105,7 @@ def _run_stop(
         ("待機中: child\n説明", {"child"}),
         ("説明\n```text\n待機中: child\n```", {"child"}),
         ("説明\n待機中: child\n```text\n待機中: other\n```", {"child"}),
-        ("統合準備完了\n待機中: child", {"child"}),
+        ("実装完了\n待機中: child", {"child"}),
         ("状態: completed\n結果: 完了", set()),
     ],
 )
@@ -740,7 +740,11 @@ def test_recovered_results_only_warn_for_child_still_awaiting_reply(monkeypatch:
 
     def resolve(identifier, **_kwargs):
         seq = 2 if identifier == "answered" else 1
-        head = "統合完了" if identifier == "finished" else "続行できない区分: owner_input\n続行できない理由: 統合先の選択が要る"
+        head = (
+            "取り込み完了"
+            if identifier == "finished"
+            else "続行できない区分: owner_input\n続行できない理由: 統合先の選択が要る"
+        )
         launch = session_registry.LaunchInfo(prompt=task_documents.task_prompt_header(path), final_responses=((1, head),))
         return session_registry.SessionResolution(
             session_registry.Resolution.TERMINAL,

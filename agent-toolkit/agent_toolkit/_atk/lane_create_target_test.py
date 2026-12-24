@@ -167,7 +167,7 @@ def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch,
     info = json.loads(record.read_bytes())
     info.update(integration={"phase": "finalized"}, processed_wis=[done])
     record.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
-    code, recovered, stderr = _invoke(capsys, "recover", "--lane", original)
+    code, recovered, stderr = _invoke(capsys, "delete", "--suspend", "--lane", original)
     assert code == 0 and recovered["recovered"][0]["head"] == pending, stderr
     assert not area.exists() and record.is_file()
     code, repair, stderr = _invoke(capsys, *base, ci, "--wi", lane_wi(ci))
@@ -182,9 +182,9 @@ def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch,
     )
     code, integrated, stderr = _invoke(
         capsys,
-        "integrate",
-        "--record",
-        repair["record_path"],
+        "submit",
+        "--lane",
+        repair["lane"],
         "--reviewed-head",
         repaired,
     )

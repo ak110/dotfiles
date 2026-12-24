@@ -144,15 +144,10 @@ def test_snapshot_includes_recent_partial_integration_and_its_verification(
     data = snapshot.collect(sup_dir, notes, now=now)
     assert data["lanes"] is not None and data["recent_integrated_lanes"] is not None
     assert [row["lane"] for row in data["recent_integrated_lanes"]] == ["lane-05"]
-    active = next(row for row in data["lanes"] if row["lane"] == "lane-05")["timeline"]
     (latest,) = data["recent_integrated_lanes"]
-    assert active["ready_to_integrated_running"] is True and active["ready_to_integrated_seconds"] == 900
-    assert latest["timeline"]["ready_to_integrated_running"] is False
-    assert latest["timeline"]["ready_to_integrated_seconds"] == 2700
     assert latest["timeline"]["stages"][-1]["phase"] == "integrated"
     lines = _attached_timeline(data, "lane-05")
-    assert "統合時検証 2回・失敗 1回（" in lines[-1]
-    assert "統合準備から統合まで 45分" in lines[-1]
+    assert "取り込みの検証 2回・失敗 1回（" in lines[-1]
 
     event = sup_dir / "events" / "2.md"
     reports = (lanes_dir / "reports").glob("lane-05-*.json")
@@ -162,7 +157,7 @@ def test_snapshot_includes_recent_partial_integration_and_its_verification(
     recent = snapshot.collect(sup_dir, notes, now=now)["recent_integrated_lanes"]
     assert recent is not None
     (retired,) = recent
-    assert retired["registration"] == "retired" and retired["timeline"]["ready_to_integrated_seconds"] == 2700
+    assert retired["registration"] == "retired"
     assert retired["timeline"]["stages"][-1]["phase"] == "integrated"
 
 

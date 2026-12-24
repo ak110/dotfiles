@@ -109,7 +109,14 @@ def test_lane_prepare_outputs_reclaims_or_lists_all_blockers(tmp_path, monkeypat
         return
     if operation == "delete":
         settle(record)
-    code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
+    code, result, stderr = _invoke(
+        capsys,
+        *(("delete", "--suspend") if operation == "recover" else (operation,)),
+        "--session-id",
+        "lane-test-session",
+        "--lane",
+        "lane-01",
+    )
     if case == "locked":
         assert code == 1 and "ロック" in result["retained"][0]["reason"], stderr
         assert (worktree / "ignored-output").read_text(encoding="ascii") == "prepare"
@@ -198,7 +205,14 @@ def test_lane_prepare_outputs_does_not_adopt_unproven_data(tmp_path, monkeypatch
     else:
         settle(output)
     operation = "recover" if case == "failed" else "delete"
-    code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
+    code, result, stderr = _invoke(
+        capsys,
+        *(("delete", "--suspend") if operation == "recover" else (operation,)),
+        "--session-id",
+        "lane-test-session",
+        "--lane",
+        "lane-01",
+    )
     if operation == "recover":
         assert code == 1, stderr
         assert ".cache/" in result["retained"][0]["reason"]
@@ -243,7 +257,7 @@ def test_recover_keeps_an_output_git_does_not_ignore(tmp_path, monkeypatch, caps
     assert code == 0, stderr
     partially_integrated(record)
 
-    code, result, stderr = _invoke(capsys, "recover", "--session-id", "lane-test-session", "--lane", "lane-01")
+    code, result, stderr = _invoke(capsys, "delete", "--suspend", "--session-id", "lane-test-session", "--lane", "lane-01")
 
     assert code == 1, stderr
     assert "out" in result["retained"][0]["reason"]

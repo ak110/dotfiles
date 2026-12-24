@@ -137,7 +137,7 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
             assert result["record_path"] == record["record_path"] and result["error"] in stderr
             assert result["results"]["verification-0"]["child_exit_code"] == 42
             assert "execution_conditions" not in json.dumps(result)
-            args = _integration_args(record, repo, current, "--restart-review", *_verify_with([sys.executable, "-c", script]))
+            args = _integration_args(record, repo, current, *_verify_with([sys.executable, "-c", script]))
 
             git_repository.run_git(worktree / name, "commit", "--allow-empty", "-m", "別の子HEAD")
             alternate = git_repository.git_output(worktree / name, "rev-parse", "HEAD")
@@ -242,9 +242,7 @@ def test_integrate_restarts_after_reviewed_correction(
     (worktree / "feature").write_text("是正済み", encoding="utf-8")
     reviewed = git_repository.commit_all(worktree, "是正")
     args = _integration_args(record, repo, reviewed, *_verify_with([sys.executable, "-c", "pass"]))
-    code, _result, stderr = _invoke(capsys, *args)
-    assert code == 2 and "--restart-review" in stderr
-    code, result, stderr = _invoke(capsys, *args, "--restart-review")
+    code, result, stderr = _invoke(capsys, *args)
     assert code == 0 and result["phase"] == "finalized", stderr
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert stored["previous_integration"]["phase"] == "verified"
@@ -278,8 +276,8 @@ def test_integrate_uses_reviewed_oid_when_branch_advances_before_merge(
     assert (worktree / "unreviewed").exists()
 
 
-@pytest.mark.parametrize("target_case", ["original", "linked", "not-checked-out", "explicit-wrong"])
-def test_integrate_defaults_target_worktree_and_branch_from_record(
+@pytest.mark.parametrize("target_case", ["original", "linked", "not-checked-out"])
+def test_submit_finds_the_target_worktree_from_the_record(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], target_case: str
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
@@ -296,17 +294,9 @@ def test_integrate_defaults_target_worktree_and_branch_from_record(
         if target_case != "not-checked-out":
             target = tmp_path / "integration-target"
             git_repository.run_git(repo, "worktree", "add", str(target), branch)
-    omitted = [
-        value
-        for index, value in enumerate(arguments)
-        if value not in ("--target-worktree", "--target-branch")
-        and arguments[index - 1] not in ("--target-worktree", "--target-branch")
-    ]
-    code, integrated, stderr = _invoke(capsys, *(arguments if target_case == "explicit-wrong" else omitted))
-    if target_case in {"not-checked-out", "explicit-wrong"}:
-        assert code == 2 and branch in stderr and "--target-worktree" in stderr, stderr
-        if target_case == "explicit-wrong":
-            assert str(target) in stderr and "other" in stderr
+    code, integrated, stderr = _invoke(capsys, *arguments)
+    if target_case == "not-checked-out":
+        assert code == 2 and branch in stderr, stderr
         assert git_repository.git_output(repo, "rev-parse", branch) == original
         return
     assert code == 0 and integrated["phase"] == "finalized", stderr

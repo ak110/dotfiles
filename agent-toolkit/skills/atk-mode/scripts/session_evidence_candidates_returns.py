@@ -31,13 +31,11 @@ _ESCALATION_REASON_PREFIXES = (_ESCALATION_REASON_PREFIX, "reason:")
 
 _DELEGATE_COMPLETION_VALUES = frozenset(
     {
-        "計画作成完了",
-        "計画なし準備完了",
-        "計画検査完了",
         "実装完了",
         "対応完了",
         "対応完了（再レビュー不要）",
-        "統合完了",
+        "取り込み完了",
+        "取り込み待ち",
         "公開完了",
     }
 )

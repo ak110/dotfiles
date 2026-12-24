@@ -35,13 +35,13 @@ def test_candidate_events_excludes_delegate_returns_that_only_report_success() -
         "status: completed\nreviewed_head: abc1234\nunresolved: 0",
         "状態: completed\nレビューしたHEAD: abc1234\n未解決の指摘数: 0",
         "受け取り済みの結果を返し直す。\n状態: completed\n未解決の指摘数: 0",
-        "```text\n統合完了\nmerged_head: abc1234\n```",
+        "```text\n取り込み完了\nmerged_head: abc1234\n```",
         "実装完了\n検証結果: 終了コード0、警告なし",
         "```text\n判定: 合格\nround: 1\n```",
         "## 判定結果: 適合\n**判定1（読者適合）: 適合**。根拠は次のとおり。",
     ]
     kept_texts = [
-        "統合完了\nmerged_head: abc1234\n想定外事象: 統合後の検査が1件失敗した",
+        "取り込み完了\nmerged_head: abc1234\n想定外事象: 統合後の検査が1件失敗した",
         "status: completed\nreviewed_head: abc1234\nunresolved: 2",
         "状態: completed\nレビューしたHEAD: abc1234\n未解決の指摘数: 2",
         "判定1: 適合\n判定2: 不適合。参照先の見出しが無い",
@@ -165,7 +165,7 @@ def test_candidate_events_aggregates_delegate_returns_sharing_a_reason() -> None
     [
         ("状態: completed\n未解決の指摘数: 0", False),
         ("status: completed\nunresolved: 0", False),
-        ("統合完了", False),
+        ("取り込み完了", False),
         ("実装完了\n検証結果: 成功", False),
         ("判定: 合格", False),
         ("判定1: 適合\n判定2: 適合", False),

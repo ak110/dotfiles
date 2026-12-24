@@ -102,7 +102,7 @@ def test_publication_rejects_integration_stopped_before_settlement(flow: _Flow, 
         assert _integrate(flow, lane, head)[0] != 0
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == head
     code, out, err = _check_publication(flow, base, head)
-    assert code == 1 and not out and f"- {wi}（状態 processing）: {head}" in err and "atk lane integrate" in err, err
+    assert code == 1 and not out and f"- {wi}（状態 processing）: {head}" in err and "atk lane submit" in err, err
     code, result, err = _integrate(flow, lane, head)
     assert code == 0 and result["phase"] == "finalized", err
     assert _published(flow, base, head) == {wi: "adopted"}

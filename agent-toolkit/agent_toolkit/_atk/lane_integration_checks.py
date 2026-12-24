@@ -1,6 +1,6 @@
 """統合の事前確認で示す、統合時の必須検査の内訳を取得する。
 
-設定を`lane-integration`と別の表に置くのは、旧版の`atk lane integrate`が`lane-integration`の知らないキーを拒否し、
+設定を`lane-integration`と別の表に置くのは、旧版の統合の処理が`lane-integration`の知らないキーを拒否し、
 設定を加えたcommitを統合できなくなるためである。 pyfltr: allow-comment(判断の理由)
 """
 
@@ -26,10 +26,7 @@ class Listing(typing.TypedDict):
     reason: str | None
 
 
-def describe(cwd: pathlib.Path, base: str, candidate: str, project: list[list[str]], *, skip: bool = False) -> list[Listing]:
-    if skip:
-        reason = "--omit-check-namesの指定により、内訳を取得していない"
-        return [{"argv": argv, "status": "未実行", "checks": None, "reason": reason} for argv in project]
+def describe(cwd: pathlib.Path, base: str, candidate: str, project: list[list[str]]) -> list[Listing]:
     listers = _listers(cwd, base, candidate) if project else {}
     result: list[Listing] = []
     for argv in project:

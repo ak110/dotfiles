@@ -508,9 +508,9 @@ def test_lane_name_shared_by_two_repositories_needs_the_target_worktree(
         (pathlib.Path(created["worktree"]) / "f").write_text("未統合\n", encoding="utf-8")
         git_repository.commit_all(pathlib.Path(created["worktree"]), "未統合")
         made[name] = (repo, created)
-    extra = ("--discard",) if command == "delete" else ()
+    extra = ("--discard",) if command == "delete" else ("--suspend",)
 
-    code, _result, stderr = _invoke(capsys, command, "--lane", "lane-01", *extra)
+    code, _result, stderr = _invoke(capsys, "delete", "--lane", "lane-01", *extra)
     assert code == 2 and "登録が2件あり" in stderr and "--repo" in stderr
     assert all(pathlib.Path(created["worktree"]).is_dir() for _repo_path, created in made.values())
     assert all(pathlib.Path(created["record_path"]).is_file() for _repo_path, created in made.values())

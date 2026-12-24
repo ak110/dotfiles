@@ -179,7 +179,7 @@ def terminal_handoff(result_waiting: Callable[[], bool], info: ResumeInfo, now: 
     if info.status != "completed" or stamp is None or now - stamp < 1800.0 or not responses:
         return None
     first = responses[-1][1].split("\n", 1)[0]
-    if first not in {"実装完了", "統合準備完了", "引き渡し完了"}:
+    if first != "実装完了":
         return None
     if result_waiting():
         return "完了返却が未回収"

@@ -86,7 +86,7 @@ CIへの対策の効果を確かめる時は、対策を含む最初のOIDと反
 同じWIの変更から2個目の不具合が見つかった時は、工程`execute`の担当が、取り消すか直すかを影響で決める。
 
 追加修正で直すのは、「取り消しの手順」で戻せなかった時と、コードだけを戻すと別の害が出る変更（保存済みのデータの形式を変えた後など）の時に限る。
-追加修正は、レビューを受けて`atk lane handoff`で渡す。
+追加修正は、レビューを受けて`atk lane submit`で渡す。
 
 Git上の取り消しだけで稼働環境は戻らない。
 反映済みの障害では稼働環境の復旧の要否と認可を別に確かめる。
@@ -236,10 +236,11 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 フックは作業ツリーではなくGitが渡す各行の新旧OIDを使い、送信先ごとに次を確かめる。
 
 - `refs/heads/master`（非削除行）: 配布物に差分があるプラグインのバージョンが上がっていることを確かめ、比較基点が無いときは失敗にする。
-- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`以外のブランチ（implementの一時ブランチ。修正や統合先のmerge後の再pushを含む）: 送るcommitに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
+- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`以外のブランチ（一時ブランチ。再pushを含む）: 送るcommitに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
   有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
-- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるcommit、ブランチ以外のrefは`--review-static`の照合対象外とする。
+- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるcommit、ブランチ以外のrefは`--review-static`の照合対象外とする。
   `ci-candidate/*`は、`scripts/ci_candidate.py`がpushの前に同じ条件で照合し、記録がなければ検査を動かす（列の検証`scripts/merge_queue_verify.py`から呼ぶ時は省く）。
+  `handoff/*`は、`atk lane submit`がpushの後にその枝のCIの成功を待ち、全体の型検査と影響する試験をCIが動かす。
 
 ## CIで持つ検証
 

@@ -6,7 +6,6 @@ import pathlib
 from typing import Any
 
 import pytest
-from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs import main
 from wi_stage_costs_period import cost_table
@@ -14,8 +13,9 @@ from wi_stage_costs_records import wake_kind
 from wi_stage_costs_test import ORCHESTRATOR, SUPERVISOR, _run
 
 _MODEL = "claude-sonnet-5"
-_REPEATED = supervisor_lines.item_line(
-    {"id": "end-2", "session": "a", "status": "completed", "body": "/events/2.md", "repeat": True, "next_action": "応答待ち"}
+_REPEATED = (
+    "- [end-2] 担当 a のturnが終わった。状態 completed。本文 /events/2.md"
+    "\n  本文は先に通知で届いた報告を指すだけで、新しい事項は無い。\n  次の操作: 応答待ち"
 )
 
 

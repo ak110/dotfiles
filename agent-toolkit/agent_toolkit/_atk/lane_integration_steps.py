@@ -19,10 +19,7 @@ from agent_toolkit._common.rejection import Check
 
 PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
 
-RESUME_WITHOUT_RESTART_REVIEW = (
-    "--restart-reviewを付けていれば外し、同じ--reviewed-headで同じatk lane integrateを再実行する"
-    "（Git統合後の再開では--restart-reviewを受け付けない）"
-)
+_RESUME = "同じ`atk lane submit`を再実行する"
 
 
 def _local_wi(name: str) -> tuple[pathlib.Path, str] | None:
@@ -155,10 +152,9 @@ def integration_command(
         history = pathlib.Path(observed["record_path"]).parents[1]
         unstable = verification_failures.unstable_note(history, {**result, "record_path": observed["record_path"]})
     if code:
-        resume = RESUME_WITHOUT_RESTART_REVIEW if state["phase"] == "git-integrated" else "同じlane integrateで再開する"
         notes = (verification_failures.describe_running(observed.get("running")), unstable)
         detail = "".join(f"。{note}" for note in notes if note)
-        message = f"統合の{key}が終了{code}: {failure or observed['record_path']}{detail}。{resume}"
+        message = f"統合の{key}が終了{code}: {failure or observed['record_path']}{detail}。{_RESUME}"
         raise IntegrationStepError(message, state, record["record_path"], key)
     if unstable:
         outcome.report_warning(
@@ -188,10 +184,7 @@ def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typ
             wi_sync.push_pending_commits(notes)
         background_sync.explicit_sync_finished(notes)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, git_sync_diagnostics.GitSyncError) as error:
-        message = (
-            f"統合の{key}: ローカルで済んだWIの状態変更をprivate-notesへ送れなかった: {error}。"
-            f"原因を解消し、{RESUME_WITHOUT_RESTART_REVIEW}"
-        )
+        message = f"統合の{key}: ローカルで済んだWIの状態変更をprivate-notesへ送れなかった: {error}。原因を解消し、{_RESUME}"
         raise IntegrationStepError(message, state, record["record_path"], key) from error
     results = state.setdefault("results", {})
     results[key] = {

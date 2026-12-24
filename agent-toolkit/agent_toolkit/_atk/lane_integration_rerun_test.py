@@ -40,30 +40,28 @@ def _project(worktree: pathlib.Path, argv: list[str]) -> str:
     return git_repository.commit_all(worktree, "必須検証")
 
 
-@pytest.mark.parametrize("restart", [False, True])
 @pytest.mark.cpu_limit(3.0, reason="同じHEADの統合時検証を4回やり直し、段の実行と失敗の表示を回ごとに比べる。")
 def test_rerun_skips_passed_stage_and_reports_changing_failures(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], restart: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     calls = tmp_path / "calls"
     head = _project(pathlib.Path(record["worktree"]), [sys.executable, "-c", _TWO_STAGES, str(calls)])
     args = (*_integration_args(record, repo, head), "--run-verification")
-    again = (*args, "--restart-review") if restart else args
 
     code, first, stderr = _invoke(capsys, *args)
     assert code != 0 and first["results"]["verification-project-0"]["failed_tests"] == ["a_test.py::test_a[x y]"], stderr
     assert calls.read_text() == "lint tests" and "不安定な試験" not in stderr
 
-    code, second, stderr = _invoke(capsys, *again)
+    code, second, stderr = _invoke(capsys, *args)
     assert code != 0 and calls.read_text() == "lint tests tests", stderr
     assert "不安定な試験の疑い）: 今回 b_test.py::test_b / 前の回 a_test.py::test_a[x y]" in second["error"]
 
-    code, third, stderr = _invoke(capsys, *again)
+    code, third, stderr = _invoke(capsys, *args)
     assert code != 0 and "不安定な試験" not in third["error"], stderr
 
-    code, last, stderr = _invoke(capsys, *again)
+    code, last, stderr = _invoke(capsys, *args)
     assert code == 0 and last["phase"] == "finalized", stderr
     assert calls.read_text() == "lint tests tests tests tests"
     assert "今回 失敗なし / 前の回 b_test.py::test_b" in stderr
@@ -121,14 +119,17 @@ def test_summary_tells_empty_range_apart_from_project_verification_that_ran(
     source = "import pathlib, sys; pathlib.Path(sys.argv[1]).write_text(sys.argv[2])"
     head = _project(pathlib.Path(record["worktree"]), [sys.executable, "-c", source, str(calls)])
     git_repository.git_output(repo, "merge", "--ff-only", head)
+    base = head
+    git_repository.run_git(record["worktree"], "commit", "--quiet", "--allow-empty", "-m", "差分のない成果")
+    head = git_repository.git_output(record["worktree"], "rev-parse", "HEAD")
     args = (*_integration_args(record, repo, head), "--run-verification")
 
     code, state, stderr = _invoke(capsys, *args)
 
     assert code == 0 and state["phase"] == "finalized", stderr
-    assert calls.read_text(encoding="utf-8") == head
+    assert calls.read_text(encoding="utf-8") == base
     assert state["verification_summary"] == [
-        f"差分（{head}..{head}）: 対象が空で検査なし。差分によらない検査は各行のrcで示す",
+        f"差分（{base}..{head}）: 対象が空で検査なし。差分によらない検査は各行のrcで示す",
         "verification-project-0: rc=0",
     ]
     assert "verification-skipped" not in state["results"]

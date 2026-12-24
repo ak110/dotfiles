@@ -14,7 +14,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_records, lane_treatments
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository
 
@@ -73,6 +73,27 @@ def _add_awi(flow: _Flow, title: str) -> str:
     assert match is not None, out
     flow.titles[match[1]] = title
     return match[1]
+
+
+def _answered_uwi(flow: _Flow, answer: str) -> str:
+    name = "20261220-000000-001.md"
+    question = uwi_thread.QuestionInput("どちらにしますか？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")), None, None)
+    thread = uwi_thread.new_question_thread(question)
+    data = {"state": "inbox", "type": "uwi", "target_repo": "github.com/test/repo", "question_type": "choice"}
+    path = flow.notes / "2026" / "12" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = dataclasses.replace(thread, posts=(*thread.posts, uwi_thread.user_post(answer))).render()
+    path.write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")
+    git_repository.commit_all(flow.notes, "chore: 回答済みの質問")
+    git_repository.run_git(flow.notes, "push", "--quiet")
+    return name
+
+
+def _answer_options(stderr: str, reflected: str) -> list[str]:
+    lines = [line for line in stderr.splitlines() if "atk lane submit --answer-dispositions" in line]
+    assert len(lines) == 1, stderr
+    options = shlex.split(lines[0][lines[0].index("atk lane submit") :])[3:]
+    return [value.replace("<反映箇所と判断の1行>", reflected) for value in options]
 
 
 def _help_lines(flow: _Flow, *command: str) -> list[str]:
@@ -174,19 +195,23 @@ def _integrate(
         flow.assert_notes_synced()
     code, out, err = flow.atk(
         "lane",
-        "integrate",
-        "--record",
-        record["record_path"],
+        "submit",
+        "--lane",
+        record["lane"],
         "--reviewed-head",
         head,
         "--run-verification",
         shlex.join(check or [sys.executable, "-c", "pass"]),
         *options,
     )
+    result = json.loads(out) if out.strip() else {}
     if code == 0:
         flow.ok("wi", "commit")
         flow.assert_notes_synced()
-    return code, json.loads(out) if out.strip() else {}, err
+        if "report" in result:
+            # 応答にない統合の途中経過も試すため、登録に残る状態を合わせて返す。 pyfltr: allow-comment(判断の理由)
+            result |= json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))["integration"]
+    return code, result, err
 
 
 def _ready(flow: _Flow) -> set[str]:

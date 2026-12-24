@@ -610,7 +610,7 @@ async def test_lane_returns_independent_activity_after_owner_release_without_rep
     worktree = pathlib.Path(record["worktree"])
     if operation == "recover":
         partially_integrated(record, (_LEASED_WI, "20261023-000000-002.md"))
-        argv: tuple[str, ...] = ("recover", "--lane", "lane-01")
+        argv: tuple[str, ...] = ("delete", "--suspend", "--lane", "lane-01")
     else:
         argv = ("delete",)
     original_activity = lane._session_activity  # noqa: SLF001

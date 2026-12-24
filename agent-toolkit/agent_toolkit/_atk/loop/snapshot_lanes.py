@@ -5,7 +5,7 @@ import re
 from collections.abc import Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._atk import lane_records, lane_report
+from agent_toolkit._atk import lane_records, lane_result
 from agent_toolkit._atk.loop import (
     lane_review_rounds,
     lane_timeline,
@@ -30,17 +30,14 @@ class LaneRow(TypedDict):
     age_seconds: int | None
     latest_report_phase: str | None
     latest_report_age_seconds: int | None
-    integration_ready: bool
-    integration_ready_count: int | None
     timeline: lane_timeline.Timeline
 
 
-def _lane_reports_summary(entries: Sequence[tuple[float, str, pathlib.Path]], now: float) -> tuple[str | None, int | None, int]:
+def _lane_reports_summary(entries: Sequence[tuple[float, str, pathlib.Path]], now: float) -> tuple[str | None, int | None]:
     if not entries:
-        return None, None, 0
+        return None, None
     latest_stamp, latest_phase, _path = entries[-1]
-    ready_count = sum(phase == "integration_ready" for _stamp, phase, _path in entries)
-    return latest_phase, max(0, int(now - latest_stamp)), ready_count
+    return latest_phase, max(0, int(now - latest_stamp))
 
 
 def _allocated_wis(record: dict[str, Any]) -> list[str] | None:
@@ -85,7 +82,7 @@ def _lane_row(
     lane_name = str(record.get("lane") or "")
     repo_raw = str(record.get("repo") or "")
     entries = [entry for entry in lane_timeline.report_entries(record_path, lane_name) if entry[0] <= now]
-    latest_phase, latest_age, ready_count = _lane_reports_summary(entries, now)
+    latest_phase, latest_age = _lane_reports_summary(entries, now)
     return {
         "lane": lane_name,
         "display_lane": record.get("display_lane"),
@@ -95,8 +92,6 @@ def _lane_row(
         "age_seconds": _age_seconds(record.get("lane_started_at"), now),
         "latest_report_phase": latest_phase,
         "latest_report_age_seconds": latest_age,
-        "integration_ready": latest_phase == "integration_ready",
-        "integration_ready_count": ready_count,
         "timeline": lane_timeline.collect(record, record_path, now, entries, review_sessions=reviews.get(lane_name, [])),
     }
 
@@ -120,7 +115,7 @@ def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list
             continue
         for match in _EVENT_REPORT.finditer(text):
             report = pathlib.Path(match.group(1))
-            if (parsed := lane_report.parse_report_name(report)) is not None and parsed[1] / 1_000_000_000 <= now:
+            if (parsed := lane_result.parse_report_name(report)) is not None and parsed[1] / 1_000_000_000 <= now:
                 found.setdefault(parsed[0], set()).add((parsed[1] / 1_000_000_000, parsed[2], report))
     return {lane: sorted(entries, key=lambda item: item[0]) for lane, entries in found.items()}
 
@@ -136,10 +131,6 @@ def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now:
         ]
     latest_stamp, latest_phase, _path = entries[-1]
     timeline = lane_timeline.collect({"lane": lane, "lane_started_at": started}, pathlib.Path(), now, entries)
-    ready_count: int | None = sum(phase == "integration_ready" for _stamp, phase, _path in entries) or None
-    if ready_count is None:
-        timeline["integration_ready_count"] = None
-        timeline["review_count"] = None
     if metrics is not None:
         timeline.update(
             verification_runs=metrics.verification_runs,
@@ -157,8 +148,6 @@ def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now:
         "age_seconds": _age_seconds(started, now),
         "latest_report_phase": latest_phase,
         "latest_report_age_seconds": max(0, int(now - latest_stamp)),
-        "integration_ready": latest_phase == "integration_ready",
-        "integration_ready_count": ready_count,
         "timeline": timeline,
     }
 

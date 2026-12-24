@@ -18,7 +18,6 @@ from typing import Any
 
 from agent_toolkit._agents_server import peer_sessions
 from agent_toolkit._atk.lane_records import FINALIZED_TREATMENTS
-from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._common import background_priority, display_time, renamed_fields, session_cost, session_record_paths
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
 from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _compaction_event, _latest_claude_usages
@@ -54,11 +53,10 @@ _STAGES = {
 }
 """直下の担当の役割から工程を決める。孫以下の担当は直下の担当の工程とroundへ含める。
 
-レーン担当の本体は、`atk lane report`の`plan_ready`より前を計画、
-最初のレビュー（実行・UI/UX）の起動までを実装・セルフレビュー、
-そこから最後の`integration_ready`までを実行レビュー対応、その後を統合に分ける。
-報告を持たない旧方式のレーンは、最初のレビューの起動までを計画・実装・セルフレビュー、最後のレビューの終了までを実行レビュー対応、
-その後を統合と推定する。報告もレビューも無いレーンは`レーン担当（区切り不明）`とする。
+レーン担当の本体は、最初のレビューの起動までを計画・実装・セルフレビュー、最後のレビューの終了までを実行レビュー対応、
+その後を統合と推定する。
+過去の会話に`plan_ready`・`integration_ready`の報告があれば、その時刻で計画の終わりとレビュー対応の終わりを分ける。
+レビューも無いレーンは`レーン担当（区切り不明）`とする。
 pyfltr: allow-comment(判断の理由)
 """
 _KNOWN_ROLES = tuple(sorted({*_STAGES, _LANE_ROLE}, key=len, reverse=True))
@@ -364,11 +362,17 @@ def _json_objects(text: str) -> list[dict[str, Any]]:
     return found
 
 
-def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str, Any]], list[tuple[datetime.datetime, str]]]:
-    """ツール出力から統合（`finalized`の統合か`integrated`の報告）と、レーンの報告の段階を読む。
+def _settled(output: dict[str, Any]) -> list[str]:
+    """`atk lane submit`の応答の`treatments`（`<WI>: <扱い>`）から、処置を終えたWIを得る。 pyfltr: allow-comment(判断の理由)"""
+    lines = [line.partition(": ") for line in output.get("treatments", []) if isinstance(line, str)]
+    return [name for name, _, label in lines if label.startswith(("採用", "不採用", "差し戻し"))]
 
-    統合のコマンドは出力をファイルへ移すか背景で実行されることが多く、その後の`integrated`の報告の出力の方が会話に残る。
-    WIは`atk lane integrate`の出力が会話に残ったときだけ、その統合が処置を終えたWIから得る。
+
+def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str, Any]], list[tuple[datetime.datetime, str]]]:
+    """ツール出力から、取り込みの完了とレーンの段階を読む。
+
+    今の会話には`atk lane submit`の出力が残る。過去の会話には、なくした`atk lane integrate`（`finalized`）と
+    `atk lane report`（`plan_ready`・`integration_ready`・`integrated`）の出力が残るため、両方を読む。
     pyfltr: allow-comment(判断の理由)
     """
     events: list[dict[str, Any]] = []
@@ -392,7 +396,7 @@ def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str
             )
         elif isinstance(value.get("report"), str) and isinstance(phase, str):
             if phase == "integrated":
-                events.append({"at": at, "lane": str(value.get("lane_id")), "source": value["report"], "wis": []})
+                events.append({"at": at, "lane": str(value.get("lane_id")), "source": value["report"], "wis": _settled(value)})
             if at is not None:
                 markers.append((at, phase))
     return events, markers
@@ -505,7 +509,7 @@ _WAKE_KINDS = (
 """オーケストレーターを起こした伝言の種類。複数の契機を運ぶ伝言は、先に並ぶ種類で数える。
 pyfltr: allow-comment(判断の理由)
 """
-_REPEATED_END = re.compile(rf"^- \[end-\d+\] .*{re.escape(supervisor_lines.REPEAT_NOTE)}$", re.MULTILINE)
+_REPEATED_END = re.compile(r"^- \[end-\d+\] .*\n  本文は先に通知で届いた報告を指すだけで、新しい事項は無い。$", re.MULTILINE)
 """報告済みの内容だけの終了。他の契機の伝言へ添えられるので、ほかの項目があれば契機に数えない。
 pyfltr: allow-comment(判断の理由)
 """

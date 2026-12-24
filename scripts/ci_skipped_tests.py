@@ -65,7 +65,7 @@ def never_run(paths: list[pathlib.Path]) -> dict[str, str]:
     found = {}
     for (module, name), reason in sorted(skipped.items()):
         # ファイルごと収集で飛ばした時は、classnameが空で、nameがモジュール名になる。 pyfltr: allow-comment(外部制約)
-        if (module, name) in ran or (not module and name in modules) or _excluded(module, name):
+        if (module, name) in ran or (not module and name in modules) or _excluded(module or name, name):
             continue
         found[f"{module}::{name}" if module else name] = " ".join(reason.split())
     return found

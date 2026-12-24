@@ -24,7 +24,7 @@ description: >
 | テストの作成とレビュー | `.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」 |
 | 実装とレビュー | `.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」「実行の記録と検証範囲」「テストとCIの所要基準」 |
 | 画面・通知の設計、委譲、レビュー、実ブラウザーでの検証 | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」 |
-| レーンの統合 | `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合準備での行数検査」「統合の最終検証」。合成・競合解消の直後は「合成直後の短い検査」も使う |
+| レーンの統合 | `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」。合成・競合解消の直後は「合成直後の短い検査」も使う |
 | 公開 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」「push前のチェックとCIだけが実行するチェック」「CI試験の初回結果を確認する」 |
 | 公開した変更でCIが失敗したか、反映したホストが止まった時の復旧 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」 |
 | Windowsでの更新全体の試行 | `.claude/skills/develop-dotfiles/references/worktree.md`「Windowsの更新を最後まで試す」 |
@@ -39,7 +39,7 @@ description: >
   広い範囲の試験（`make test`など）は手元で実行せず、候補のCIに任せる。
   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
 - 初回の実行レビューの前に、未commitの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`を実行し、成功記録をレビューへ渡す。
-  レビュー指摘の修正をcommitしたら、統合準備の報告の前に実行し直す。
+  レビュー指摘の修正や統合先の取り込みの後は、実行し直さず`atk lane submit`へ進む（引き渡しの枝のCIが同じ検査を動かす）。
   別の検査や別のHEADの成功では代えられず、依頼文が全体検証をCIに任せていても省けない。
 - 公開する担当は、`make sync`・`function-hooks-types`・`claude-plugin-validate`の3つを、pushの前に実行する。
   CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや統合時の検証の合格では代えられない。

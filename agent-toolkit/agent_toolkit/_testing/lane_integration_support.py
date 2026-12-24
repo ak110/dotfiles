@@ -36,18 +36,7 @@ def _finalize_lane_for_cleanup(
 
 
 def _integration_args(record: dict[str, Any], repo: pathlib.Path, head: str, *options: str) -> tuple[str, ...]:
-    return (
-        "integrate",
-        "--record",
-        record["record_path"],
-        "--reviewed-head",
-        head,
-        "--target-worktree",
-        str(repo),
-        "--target-branch",
-        "main",
-        *options,
-    )
+    return ("submit", "--lane", record["lane"], "--reviewed-head", head, *options)
 
 
 def _verify_with(argv: list[str]) -> tuple[str, str]:
