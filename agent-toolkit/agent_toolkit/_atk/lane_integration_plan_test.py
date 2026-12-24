@@ -147,15 +147,13 @@ def test_unsaved_plan_is_reported_without_stopping(
     before = source.read_bytes(), review.read_bytes()
     head = _commit(record, _WI)
     args = _integration_args(record, repo, head)
-    before_review = [value for value in args if value not in {"--reviewed-head", head}]
-    code, _, stderr = _invoke(capsys, *before_review, "--check-only")
-    assert code == 0 and "計画が保存されずに残っている" not in stderr, "レビューの前は保存を求めない"
-    for options in (("--check-only",), ()):
-        code, result, stderr = _invoke(capsys, *args, *options)
-        assert code == 0, stderr
-        [line] = [line for line in stderr.splitlines() if "計画が保存されずに残っている" in line]
-        assert str(source) in line and unrelated.name not in line and unreadable.name not in line
-        assert "atk wi-processing-lists commit" in stderr
+    code, _, stderr = _invoke(capsys, *args, "--check-only")
+    assert code == 0 and "計画が保存されずに残っている" not in stderr, "渡す前の確認では保存を求めない"
+    code, result, stderr = _invoke(capsys, *args)
+    assert code == 0, stderr
+    [line] = [line for line in stderr.splitlines() if "計画が保存されずに残っている" in line]
+    assert str(source) in line and unrelated.name not in line and unreadable.name not in line
+    assert "atk wi-processing-lists commit" in stderr
     assert result["phase"] == "finalized"
     assert (source.read_bytes(), review.read_bytes()) == before
 

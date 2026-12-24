@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import filelock
 
-from agent_toolkit._atk.loop import intake_status, message_box, retention, supervisor_lines
+from agent_toolkit._atk.loop import intake_status, message_box, retention
 from agent_toolkit._atk.loop.supervisor_audit import Audits
 from agent_toolkit._atk.loop.supervisor_records import KeptInstruction, PendingItem
 from agent_toolkit._atk.wi import uwi_answers
@@ -72,7 +72,6 @@ class Inbox(Audits):
                 }
                 if unsaved := _capture_improvements(session, notices=item["body"]):
                     item["unsaved_improvements"] = unsaved
-                self._remember_reports(item["body"])
                 st.pending.append(item)
             elif (
                 session not in own
@@ -94,9 +93,6 @@ class Inbox(Audits):
                     item["notices"] = notices
                 if unsaved := _capture_improvements(session, item["body"], notices):
                     item["unsaved_improvements"] = unsaved
-                if item.keys() <= _REPEATABLE_KEYS and item["status"] == "completed" and self._repeats_report(item["body"]):
-                    item["repeat"] = True
-                self._remember_reports(notices)
                 st.pending.append(item)
             st.ingested = entry["seq"]
         claimed = self._claim_messages(now)
@@ -251,20 +247,6 @@ class Inbox(Audits):
         if st.kept != before:
             self._write_contract()
 
-    def _remember_reports(self, body: str | None) -> None:
-        for path in supervisor_lines.report_paths(supervisor_lines.read_body(body)):
-            if path not in self.state.reported:
-                self.state.reported = [*self.state.reported, path][-REPORTED_LIMIT:]
-
-    def _repeats_report(self, body: str | None) -> bool:
-        lines = [line for line in (supervisor_lines.read_body(body) or "").splitlines() if line.strip()]
-        return (
-            len(lines) == 2
-            and lines[0].strip() in PHASE_HEADINGS
-            and bool(paths := supervisor_lines.report_paths(lines[1]))
-            and paths[0] in self.state.reported
-        )
-
     def _keep_body(self, seq: int, source: object, suffix: str = "") -> str | None:
         if not isinstance(source, str):
             return None
@@ -327,9 +309,6 @@ def _notice(entry: Mapping[str, Any]) -> bool:
     return any(isinstance(key, str) and key.startswith("notice:") for key in entry.get("keys") or ())
 
 
-_REPEATABLE_KEYS = {"id", "session", "status", "body", "next_action"}
-PHASE_HEADINGS = frozenset({"引き渡し完了", "統合完了"})
-REPORTED_LIMIT = 50
 MESSAGE_POLL_SECONDS = 60.0
 
 

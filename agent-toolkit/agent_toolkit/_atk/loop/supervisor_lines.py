@@ -23,7 +23,6 @@ RECEIPT_LINE = (
 )
 INLINE_LIMIT_BYTES = 4096
 NOTICE_LABEL = "通知の全文（担当の出力）"
-REPEAT_NOTE = "\n  本文は先に通知で届いた報告を指すだけで、新しい事項は無い。"
 _REPORT_PATH = re.compile(r"^報告: (\S+\.json)\s*$", re.MULTILINE)
 _WRAPPER = re.compile(rf"^</?(?:{message_format.AUTO_ELEMENT_NAME_PATTERN})(?:\s[^>\n]*)?>[ \t]*$\n?", re.MULTILINE)
 
@@ -107,10 +106,7 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
         )
     body = item.get("body") or "（本文なし）"
     line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
-    if item.get("repeat"):
-        line += REPEAT_NOTE
-    else:
-        line += _inlined(item.get("body"), shown)
+    line += _inlined(item.get("body"), shown)
     if notices := item.get("notices"):
         quoted = _inlined(notices, shown, NOTICE_LABEL)
         unread = "" if quoted.startswith(f"\n  {NOTICE_LABEL}") else "通知のファイルも読み、"

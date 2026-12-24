@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Literal
 
-from agent_toolkit._atk import lane_records, lane_report
+from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import deferred_merge, entries, frontmatter, lease, observation_record, partial_record, sync, waits
 from agent_toolkit._atk.wi.constants import (
     WI_MERGE_KEYS,
@@ -25,7 +25,6 @@ from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations
-lazy from agent_toolkit._atk import lane_treatments
 
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
@@ -331,7 +330,7 @@ def finalize_observation_metadata(
                 if before.returncode != 0 or _note_hash(before.stdout) != _note_hash(update.original):
                     raise ValueError(
                         Check.DATA.explain(
-                            f"反映後の観測だけが残るWI（延期adopt）の原本が変わった: {relative}。同じ入力で最終化をやり直す"
+                            f"反映後の観測だけが残るWI（延期adopt）の原本が変わった: {relative}。同じ入力で取り込みをやり直す"
                         )
                     )
 
@@ -356,45 +355,14 @@ def integrating_deferred_wis(
                 "反映後の観測の再開記録を持ち、実装commitが承認HEADに含まれ未公開の延期の候補がprocessingでない: "
                 + "、".join(idle)
                 + "。延期として統合するなら`atk wi start-processing <ファイル名>`でprocessingにしてから"
-                "同じlane integrateを再実行する。"
+                "同じ`atk lane submit`を再実行する。"
                 "延期しないなら、観測を含めて終えたWIを`--adopt <WI>`で、行わないWIを`--reject <WI>=<理由>`で指定する"
             )
         )
     return {name for name, (_, commit) in candidates.items() if not lane_records.is_ancestor(tree, commit, target_head)}
 
 
-def reported_deferred_problems(record: lane_report.ReportRecord, report: lane_report.LaneReport) -> list[str]:
-    if report.phase != "integrated" or report.outcome is None or not report.outcome.deferred:
-        return []
-    integration = record.get("integration")
-    saved = integration.get("input") if isinstance(integration, dict) else None
-    observable = lane_treatments.observable(saved["wis"]) if isinstance(saved, dict) else None
-    names = [item.awi for item in report.outcome.deferred]
-    notes = locations.private_notes_root()
-    found = []
-    if notes.is_dir():
-        found = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)[0]
-    texts = {path.name: (repo, kind, state, text) for path, repo, text, state, kind in found}
-    repository = git_remote.resolve_repo_identifier(record["repo"])
-    result = []
-    for item in report.outcome.deferred:
-        entry = texts.get(item.awi)
-        if entry is None:
-            result.append(f"{item.awi}: WIの原本をprivate-notesで見つけられない")
-            continue
-        if observable is not None and item.awi not in observable:
-            result.append(f"{item.awi}: 統合で観測待ちとして扱っていない。報告の`outcome.deferred`から外す")
-            continue
-        if deferred_commit(entry, repository) != item.commit:
-            result.append(_deferred_mismatch(item.awi, entry, repository, f"{item.commit}の1件"))
-    return result
-
-
-DEFERRED_PROBLEMS_REASON = "延期と報告したWIが、統合前と同じ延期WIの条件を満たさない"
-DEFERRED_PROBLEMS_NEXT_ACTION = (
-    "`atk wi record-observation <AWI>`で、実装commitを報告の`outcome.deferred`のcommitとした再開記録を保存してから、"
-    "同じ報告を同じコマンドで出し直す"
-)
+DEFERRED_PROBLEMS_REASON = "公開後の確認だけを残すと扱うWIが、その条件を満たさない"
 
 
 def _deferred_mismatch(name: str, entry: tuple[str, str | None, str, str], repository: str | None, expected: str) -> str:

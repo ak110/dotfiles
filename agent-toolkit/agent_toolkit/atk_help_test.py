@@ -505,18 +505,6 @@ def test_every_leaf_command_belongs_to_one_result_kind() -> None:
     assert classified - leaves == set(), "実在しないコマンドを区分表が持つ"
 
 
-def test_lane_integrate_help_passes_complete_writer_set_initially_and_on_resume(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["lane", "integrate", "--help"])
-    output = capsys.readouterr()
-    assert not output.err
-    text = "".join(output.out.split())
-    assert "初回と再開の両方" in text and "実sessionID全要素" in text
-    assert "追加・交代後" in text and "更新後の全要素" in text
-
-
 def test_bulk_transition_commands_accept_the_same_filter_options() -> None:
     commands = {name: parser for name, parser, _summary in _walk_commands()}
     expected = {"--all", "--type", "--status", "--answered", "--source", "--yes", "--skip-pull", "--target-repo"}
@@ -549,8 +537,7 @@ def test_check_alerts_help_exposes_finite_operation_without_saving(
     ("command", "details"),
     [
         ("lane delete", ("retained", "未回収のレーン資源を保持した", "errors")),
-        ("lane recover", ("retained", "中断できない登録を保持した")),
-        ("lane integrate", ("target_advanced", "merge_verification_required")),
+        ("lane submit", ("target_advanced", "merge_verification_required")),
         ("run-skill", ("振り返りの子", "回収", "batch", "接頭辞のない本文", "標準エラーをcronのメール通知へ渡す")),
         ("trial-worktree create", ("標準出力なし", "接頭辞のない本文")),
         ("trial-worktree finish", ("path", "removed", "reason", "標準エラーなし", "標準出力なし", "接頭辞のない本文")),
@@ -573,8 +560,7 @@ def test_help_distinguishes_incomplete_results(command, details, capsys):
 def test_other_result_lines_are_unchanged():
     special = {
         "atk lane delete",
-        "atk lane recover",
-        "atk lane integrate",
+        "atk lane submit",
         "atk run-skill",
         "atk trial-worktree create",
         "atk trial-worktree finish",
@@ -593,8 +579,7 @@ def test_other_result_lines_are_unchanged():
     "arguments",
     [
         ["lane", "delete", "--discard"],
-        ["lane", "recover", "--lane", "lane-99"],
-        ["lane", "integrate", "--record", "absent", "--reviewed-head", "0" * 40, "--reason", "確認"],
+        ["lane", "submit", "--lane", "lane-99", "--reason", "確認"],
         ["run-skill", "--timeout", "0", "--args", "batch", "agent-toolkit:review-session"],
     ],
 )

@@ -270,8 +270,8 @@ def test_agy_delegate_failures_become_candidates_and_stats(
         ("status: completed\noutput_file: /tmp/out.md", []),
         ("状態: completed\n未解決の指摘数: 0\n続行できない理由: なし", []),
         (
-            "統合完了\nmerged_head: abc1234\n想定外事象: 統合後の検査が1件失敗した",
-            ["統合完了\nmerged_head: abc1234\n想定外事象: 統合後の検査が1件失敗した"],
+            "取り込み完了\nmerged_head: abc1234\n想定外事象: 統合後の検査が1件失敗した",
+            ["取り込み完了\nmerged_head: abc1234\n想定外事象: 統合後の検査が1件失敗した"],
         ),
         *[
             (f"状態: completed\n未解決の指摘数: 0\n{role}: 指摘なし", [])

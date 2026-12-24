@@ -378,7 +378,6 @@ class PendingItem(TypedDict, total=False):
     next_action: str
     diagnostic: dict[str, Any]
     notices: str
-    repeat: bool
     unsaved_improvements: int
     uwi_answered: str
     target_repo: str
@@ -500,7 +499,6 @@ class State:
     periodic_handed: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     neglect: NeglectHistory | None = None
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
-    reported: list[str] = dataclasses.field(default_factory=list)
     periodic_origin: float | None = None
     orchestrators_pruned_until: float | None = None
     messages_done: list[str] = dataclasses.field(default_factory=list)

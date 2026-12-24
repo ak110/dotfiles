@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--verification-manages-slot",
         action="store_true",
-        help="atk lane integrateへ、共有実行枠をこのスクリプトが取ることを示す。--integrationと組で指定する。",
+        help="atk lane submitへ、共有実行枠をこのスクリプトが取ることを示す。--integrationと組で指定する。",
     )
     parser.add_argument(
         "--list-checks",

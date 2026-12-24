@@ -55,7 +55,7 @@ WIにない認可・基準や、判定の対象から外すcommitがある時は
 
 指摘と応答を追跡するレビュー指摘管理表（7列TSV）は`atk review-table`で操作し、初回レビュー担当が指摘登録時に`atk review-table init`で作成する（指摘0件の単一AWIレビューでは表ファイルなしで完了してよい）。
 レビュー指摘ではない実装側の自主メモ（条件除外や競合解消の記録）を表へ残す時だけ、箇所列を`担当の記録:`で書き始める。
-計画の表は統合か引き渡しの前に`atk wi-processing-lists commit`で保存し、計画のないレーンのWI単独の表は`atk lane integrate`が保存する。
+計画の表は`atk lane submit`の前に`atk wi-processing-lists commit`で保存し、計画のないレーンのWI単独の表は、統合先へ取り込む`atk lane submit`が保存する。
 
 ### 返却に含まれる既存不良の受領
 

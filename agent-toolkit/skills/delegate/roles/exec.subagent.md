@@ -3,8 +3,8 @@ mode: delegate
 model_type: execute
 result_heads:
 - 実装完了
-- 引き渡し完了
-- 統合完了
+- 取り込み完了
+- 取り込み待ち
 - 対応完了
 required_inputs:
 - 担当種別
@@ -80,9 +80,9 @@ skills:
 
 # レーン実行タスク
 
-割当WIを詳細化から実行レビュー・統合まで一貫して進め、検収済みの変更を統合先へ届ける（`実装担当`・`レビュー修正担当`・`CI修正担当`は割当範囲の実装・検証を仕上げて返す）。
+割当WIを詳細化から実行レビュー・取り込みまで一貫して進め、検収済みの変更を統合先へ届ける（`実装担当`・`レビュー修正担当`・`CI修正担当`は割当範囲の実装・検証を仕上げて返す）。
 
 ## 手順
 
-`レーン担当`は、起動の本文に入っている`agent-toolkit:process-wi/references/lane.md`に従い、着手から相の報告まで進める。
+`レーン担当`は、起動の本文に入っている`agent-toolkit:process-wi/references/lane.md`に従い、着手から取り込みまで進める。
 ほかの担当は、起動の本文に入っている`agent-toolkit:delegate/references/exec-worker.md`に従う。

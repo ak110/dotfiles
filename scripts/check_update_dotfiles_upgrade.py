@@ -176,7 +176,7 @@ def require_ancestor(repo: pathlib.Path, old_oid: str, current_oid: str, *, runn
                 f"更新元{old_oid}が更新先{current_oid}の祖先ではない。"
                 "masterのリリースが更新先のbranchへ取り込まれていないと、配布物のバージョンが更新元より下がる。"
                 "リリースの取り込み漏れなら統合先のworktreeで"
-                f"atk lane merge-release --target-worktree <統合先> --release-head {old_oid}を実行し、"
+                f"atk run-script merge-release -- --target-worktree <統合先> --release-head {old_oid}を実行し、"
                 "取り込んだcommitで検証を再実行する。意図した更新元なら更新先の祖先を--old-refへ指定する"
             )
         )

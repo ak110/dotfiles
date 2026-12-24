@@ -26,7 +26,7 @@ description: >
    - 単一AWIの実装では処理対象WI一覧（計画ファイル）の作成を省き、AWI本文を基準にそのまま次工程へ進んでよい（複数のWIをまとめて追跡する時だけ、`agent-toolkit:process-wi/references/lane.md`「複数のWIの一覧を作る時」に従って作る）。
 3. **独立コンテキストの実行レビュー収束**:
    - `agent-toolkit:exec-review`に従い、実装者と別コンテキストのレビュー担当で収束させる（画面差分がある場合は`ui-ux-review`合格も通す）。
-4. **一時ブランチpushとマージ用AWI引き渡し**:
+4. **一時ブランチのpushとマージ用AWIの登録**:
    - ユーザーやプロジェクトがpushを禁じた時は公開せず、隔離worktreeを保ち、所在・完全OID・検証結果と未統合であることをAWIに残す。
    - 公開できる単発の実装は作業ブランチを`git push origin HEAD:refs/heads/<ブランチ名>`で送る。
      原稿先頭のfrontmatterに`merge_branch: <ブランチ名>`を書く。
@@ -41,8 +41,8 @@ description: >
      入力不正・ブランチ不在は直し、CI対象外で同等検証の記録を求められたら補って再検査する。
    - 常駐へ渡す時は`atk wi return-to-inbox`で戻して隔離worktreeを回収する。
      後続のCIは取り込み側が確かめるため、完了を待たずに会話を終えてよい。
-     `agent-toolkit:process-wi/SKILL.md`「統合・公開を行える場所」で自分が統合・公開してよい場合は、常駐へ渡さず主作業ツリーへの取り込みと`agent-toolkit:publish-changes`まで完遂する。
-     レーンをまとめて渡す時は単発と違い、`agent-toolkit:process-wi/references/lane.md`「公開担当へ渡す」に従いCI成功を待つ。
+     `agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」で自分が取り込み・公開してよい場合は、常駐へ渡さず主作業ツリーへの取り込みと`agent-toolkit:publish-changes`まで完遂する。
+     レーンをまとめて渡す時は単発と違い、`agent-toolkit:process-wi/references/lane.md`「取り込み」に従って渡す。
 
 ## 注意点
 

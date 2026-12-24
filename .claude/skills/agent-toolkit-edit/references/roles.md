@@ -48,7 +48,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 - 作業ツリーへ書く手順を含む役割、対象のプロンプトを自由に操作する役割、書き込み先を限らない検証環境を起動する役割は`writes_worktree: true`にする。
 - 統合対象の誤除外を防ぐため、作業ツリー外（managed-temp・引き継ぎ記録・private-notes）だけに書込が閉じる役割のみ`writes_worktree: false`とし、それ以外は`true`にする。
   新しい役割は書き込み先を明確にし、`writes_worktree`を明示する。
-- `atk lane integrate`は、`false`の担当を書き込み主体の対象から除く。
+- `atk lane submit`は、`false`の担当を書き込み主体の対象から除く。
 - 軽量の起動で届く規範とスキルは`.claude/skills/agent-toolkit-edit/references/agent-documents.md`の配送範囲の表で確かめ、必要な判定基準と手順は役割文書の中で完結させる。
 - `explore`のmodeでは、すべてのバックエンドで通常の読み取りのコマンドと読み取り用のMCPを使える。
   対象の成果物、委譲の入力、ユーザーデータの変更の禁止は共通のプロンプトから指示し、実行環境が管理するキャッシュ、内部状態、保存出力とは区別する。

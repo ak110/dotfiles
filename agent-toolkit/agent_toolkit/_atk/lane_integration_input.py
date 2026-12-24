@@ -95,13 +95,12 @@ def default_target_worktree(repo: pathlib.Path, branch: str) -> pathlib.Path:
     if targets:
         raise ValueError(
             Check.DATA.explain(
-                f"統合先branch {branch} をcheckoutするworktreeが複数ある: {targets}。--target-worktree <絶対パス>で指定する"
+                f"統合先branch {branch} をcheckoutするworktreeが複数ある: {targets}。取り込みに使う1つだけを残す"
             )
         )
     raise ValueError(
         Check.DATA.explain(
-            f"統合先branch {branch} をcheckoutするworktreeがない。"
-            f"git worktree listで確認し、{branch}をcheckoutした後に--target-worktree <絶対パス>で指定する"
+            f"統合先branch {branch} をcheckoutするworktreeがない。リポジトリ（{repo}）で{branch}をcheckoutしてから再実行する"
         )
     )
 
@@ -141,11 +140,10 @@ def assert_integration_tree(
         actual = registered.get(str(tree))
         if tree == target and actual != expected:
             candidates = sorted(path for path, checked_out in registered.items() if checked_out == expected)
-            suggestion = f"--target-worktree {candidates[0]}" if len(candidates) == 1 else "--target-worktree <絶対パス>"
             raise ValueError(
                 Check.DATA.explain(
                     f"worktreeとbranchの登録が所有記録と異なる: {tree}（期待: {expected}、現在: {actual or 'なし'}、"
-                    f"候補: {candidates}）。{suggestion}を指定する"
+                    f"候補: {candidates}）"
                 )
             )
         if actual != expected or _lane_records.common(tree) != record["common_dir"]:
@@ -187,6 +185,6 @@ def assert_target_untracked_clear(target: pathlib.Path, new_head: str) -> None:
         raise ValueError(
             Check.DATA.explain(
                 f"統合先の作業ツリーに、統合の差分のパスと衝突する未追跡ファイルがある: {target}: {conflicts}。"
-                "統合先を変えずに止めた。担当外のファイルは削除せず統合先の外へ移して退避し、同じlane integrateを再実行する"
+                "統合先を変えずに止めた。担当外のファイルは削除せず統合先の外へ移して退避し、同じ`atk lane submit`を再実行する"
             )
         )

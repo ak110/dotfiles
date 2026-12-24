@@ -538,19 +538,10 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
             summary[mode]["self_reviews"] = wi_review_findings.self_review_costs(
                 items, receipts, lambda session_id: _cached(cache, session_id, homes)
             )
-    integration_ready_count = sum(
-        1
-        for lane in lanes
-        for sid in lane["lane_sessions"]
-        for stamp, phase in _cached(cache, sid, homes).markers
-        if phase == "integration_ready" and period[0] <= stamp < period[1]
-    )
     return {
         "kind": "wi-stage-costs-period",
         "api_cost": api_cost_result,
-        "quota_efficiency": quota_efficiency(
-            args.state_dir, period[0], period[1], api_cost_result, integration_ready_count, warnings
-        ),
+        "quota_efficiency": quota_efficiency(args.state_dir, period[0], period[1], api_cost_result, warnings),
         "since": _iso(period[0]),
         "until": _iso(period[1]),
         "warnings": warnings,

@@ -270,38 +270,12 @@ def test_manual_integration_report_force_passes_check_lane_publication(
     head = git_repository.commit_all(worktree, f"手作業統合\n\nWI: {_WI_A}")
     git_repository.run_git(repo, "merge", "--ff-only", head)
 
-    report_file = tmp_path / "integrated-report.json"
-    report_file.write_text(
-        json.dumps(
-            {
-                "lane_id": _LANE,
-                "phase": "integrated",
-                "head": head,
-                "summary": "手作業統合の報告",
-                "plan_files": [],
-                "integrated_head": head,
-                "wis": [_WI_A],
-                "uwi_drafts": [],
-                "outcome": {
-                    "plans": [],
-                    "adopted": [_WI_A],
-                    "rejected": [],
-                    "deferred": [],
-                    "agent_docs": [],
-                    "agent_docs_total": [],
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-    code, _res, stderr = _invoke(
-        capsys, "report", "--record", str(record_path), "--file", str(report_file), "--force", "--reason", "手動統合"
-    )
+    code, _res, stderr = _invoke(capsys, "submit", "--lane", _LANE)
     assert code == 0, stderr
 
     saved = json.loads(record_path.read_text(encoding="utf-8"))
     assert saved["integration"]["phase"] == "finalized"
-    assert saved["integration"]["verified_base"] == base_oid
+    assert saved["treatments"] == {_WI_A: "done"}
     assert saved["integration"]["input"]["target"] == str(repo)
     assert saved["integration"]["input"]["branch"] == "main"
 

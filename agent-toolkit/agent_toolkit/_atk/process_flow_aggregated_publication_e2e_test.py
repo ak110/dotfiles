@@ -39,7 +39,7 @@ def test_aggregate_is_published_after_every_lane_is_finalized(flow: _Flow, monke
     _finalize(flow, primary, candidate)
     code, out, err = _check_publication(flow, base, candidate)
     assert code == 1 and not out and f"- {second}（状態 processing）: {second_head}" in err and f"- {first}" not in err, err
-    _finalize(flow, member, second_head, "--no-merge")
+    _finalize(flow, member, second_head)
     assert _published(flow, base, candidate) == {first: "adopted", second: "adopted"}
 
 

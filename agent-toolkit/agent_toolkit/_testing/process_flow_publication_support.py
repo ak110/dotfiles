@@ -88,34 +88,3 @@ def _observation_resume(flow: _Flow, wi: str, commit: str, *, resume: str = "obs
     values = ["--resume", resume, "--commit", commit, "--remaining-file", str(draft), "--plan", "計画なし", *times]
     flow.ok("wi", "record-observation", wi, *values, "--target-repo", str(flow.repo))
     flow.ok("wi", "commit")
-
-
-def _integrated_report(
-    flow: _Flow,
-    owner: pathlib.Path,
-    lane: str,
-    head: str,
-    deferred: str | None = None,
-    commit: str = "",
-    *others: tuple[str, str],
-    integrated: str | None = None,
-) -> pathlib.Path:
-    payload = {
-        "lane_id": lane,
-        "phase": "integrated",
-        "head": head,
-        "integrated_head": integrated or head,
-        "summary": "観測の再開を残す",
-        "outcome": {
-            "plans": [],
-            "adopted": [],
-            "rejected": [],
-            "deferred": [{"awi": name, "commit": oid} for name, oid in ((deferred, commit), *others) if name is not None],
-            "agent_docs": [],
-            "agent_docs_total": [],
-        },
-    }
-    path = flow.tmp / "integrated.json"
-    path.write_text(json.dumps(payload), encoding="utf-8")
-    output = flow.ok("lane", "report", "--record", str(owner), "--file", str(path))
-    return pathlib.Path(json.loads(output)["report"])

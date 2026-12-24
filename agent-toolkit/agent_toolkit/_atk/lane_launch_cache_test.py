@@ -89,7 +89,9 @@ def test_old_launch_cache_blocks_only_recover_when_it_contains_unrecognized_data
         assert ended.value.code == 0 and cleanup["removed"] == ["lane-01"], output.err
         assert not worktree.exists()
         return
-    code, cleanup, stderr = _invoke(capsys, operation, *(("--lane", "lane-01") if operation == "recover" else ()))
+    code, cleanup, stderr = _invoke(
+        capsys, *(("delete", "--suspend", "--lane", "lane-01") if operation == "recover" else (operation,))
+    )
     retained = operation == "recover" and change != "none"
     if not retained:
         assert code == 0, stderr

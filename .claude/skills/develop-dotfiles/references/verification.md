@@ -43,7 +43,7 @@
 - コミットフックは、変更ファイルの整形・軽量なlint・textlint・行数上限と、鍵やトークンの混入だけを確かめる。
   鍵やトークンの誤検出は、その行へ`gitleaks:allow`のコメントを付けて通す。
   Rustの`cargo fmt --check`と`cargo clippy`は対象クレートで手動実行するか、CIの`rust-lint`で確かめる。
-- 共有契約（`_common/`配下、通知の`source`や`kind`、`atk`のサブコマンド登録・終了コード・標準出力・標準エラー、2つ以上のサブコマンドが呼ぶ共通処理、`agents_server`のMCPツールと`atk agents wait`の公開レスポンス）を変えたら、利用側を統合準備の前に追従させる。
+- 共有契約（`_common/`配下、通知の`source`や`kind`、`atk`のサブコマンド登録・終了コード・標準出力・標準エラー、2つ以上のサブコマンドが呼ぶ共通処理、`agents_server`のMCPツールと`atk agents wait`の公開レスポンス）を変えたら、渡す前に利用側も追従させる。
   変えた関数名、旧い値の比較（`returncode == 3`など）、旧い値を返す条件を作る入力を`git grep`で試験と呼び出し側の全体から探す。
   パッケージ外の呼び出し元（`agent-toolkit/skills/*/scripts/`、`agent-toolkit/`直下、`pytools/`、`scripts/`、`libexec/`、リポジトリ直下の結合テスト）も含める。
   `atk`などのコマンド名だけで子プロセスを起動する試験は、統合時の検証に選ばれない。
@@ -60,7 +60,7 @@
 | `start`の公開入力の受理条件 | `agent-toolkit/agent_toolkit/_agents_server`全体 |
 | `_agents_server/`の`codex_*.py`のうち接続先・利用上限・`thread/resume`の処理と、`_common/quota_failure.py`のCodexの判定 | `agent-toolkit/agent_toolkit/_agents_server/codex_usage_limit_integration_test.py`（CIでは動かない。`codex`のあるLinuxで実行し、skipを成功に数えない） |
 | 会話・委譲の環境変数入力 | `agent-toolkit/session_environment_invariant_test.py` |
-| `_atk/serve/static/`の`common.js`・`wi.js`・`wi_*.js`・`index.html`と`_testing/serve_support.py` | `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`。`_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、統合準備の報告の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」も行う |
+| `_atk/serve/static/`の`common.js`・`wi.js`・`wi_*.js`・`index.html`と`_testing/serve_support.py` | `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`。`_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、`atk lane submit`の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」も行う |
 | serveのAPIの辞書の項目 | 辞書全体を完全一致で比べる試験（`_atk/serve/`の`assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など） |
 | `.github/workflows/`のジョブ名・ステップ名やpytestの対象指定 | `ci_workflow_test.py`、`ci_workflow_ownership_test.py`、`ci_workflow_windows_test.py` |
 | `agent-toolkit/hooks/hooks.json`・`hooks.codex.json`の登録、`hook.py`と各イベント処理が読むモジュール | `agent-toolkit/agent_toolkit/hook_test.py`（hooks設定を新たに読む処理では、その処理を実行する試験のfixtureも） |

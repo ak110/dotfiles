@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Container
 from typing import TYPE_CHECKING
 
 from agent_toolkit._atk.loop import intake_status, periodic
@@ -37,8 +36,9 @@ SEND = "send"
 _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MULTILINE)
 
 
-def _urgent(item: PendingItem, reported: Container[str]) -> bool:
+def _urgent(item: PendingItem) -> bool:
     """通知は委譲元の判断が要る事項に限る契約なので、終了と同じ回収で届いた通知も急ぐ。
+    レーンの仕上がり（`報告:`の行）を示す終了は、回収と次の割り当てを待たせるため急ぐ。
     pyfltr: allow-comment(判断の理由)
     """
     if "audit" in item:
@@ -53,12 +53,12 @@ def _urgent(item: PendingItem, reported: Container[str]) -> bool:
         or "notices" in item
         or "diagnostic" in item
         or _BLOCKED.search(body) is not None
-        or any(path not in reported for path in report_paths(body))
+        or bool(report_paths(body))
     )
 
 
-def _can_wait(item: PendingItem, now: float, reported: Container[str]) -> bool:
-    return now - float(item.get("queued_at", now)) < DELIVERY_DEADLINE_SECONDS and not _urgent(item, reported)
+def _can_wait(item: PendingItem, now: float) -> bool:
+    return now - float(item.get("queued_at", now)) < DELIVERY_DEADLINE_SECONDS and not _urgent(item)
 
 
 class Wakes(Inbox):
@@ -159,7 +159,7 @@ class Wakes(Inbox):
         items = list(st.pending)
         # 起こすたびに会話全体を読み直すため、1件ずつ起こすより1回にまとめるほうが安い。
         # pyfltr: allow-comment(判断の理由)
-        waiting = [item for item in items if _can_wait(item, now, st.reported)]
+        waiting = [item for item in items if _can_wait(item, now)]
         shown: set[str] = set()
         lines = [item_line(item, shown) for item in items if "audit" not in item and item not in waiting]
         audits = [item_line(item) for item in items if "audit" in item]

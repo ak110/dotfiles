@@ -6,7 +6,6 @@ import pathlib
 import subprocess
 import sys
 import time
-from collections.abc import Callable
 
 import pytest
 
@@ -90,32 +89,13 @@ def test_integrate_timeout_reclaims_verification_descendants(
         "実Gitの履歴・所有作業先・公開CLIでしか判定できない状態を最小構成" + "で確認する。同群Linux CI所有CPU最大0.403秒。"
     ),
 )
-def test_integrate_restart_review_after_failed_rebased_verification(
+def test_submit_continues_after_a_failed_verification(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record, original = _merged_integration(tmp_path, monkeypatch, capsys, failed=True)
     args = _integration_args(record, repo, original["new_head"])
-    code, final, stderr = _invoke(capsys, *args, "--restart-review")
+    code, final, stderr = _invoke(capsys, *args)
     assert code == 0 and final["phase"] == "finalized", stderr
-
-
-@pytest.mark.cpu_limit(
-    2.0,
-    reason=(
-        "実Gitの履歴・所有作業先・公開CLIでしか判定できない状態を最小構成" + "で確認する。同群Linux CI所有CPU最大0.403秒。"
-    ),
-)
-def test_integrate_rejects_changed_input_with_restart_guidance(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    record_property: Callable[[str, object], None],
-) -> None:
-    repo, record, original = _merged_integration(tmp_path, monkeypatch, capsys, failed=True)
-    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, original["new_head"]))
-    record_property("restart_diagnostic", stderr)
-    assert code == 2
-    assert "--restart-review" in stderr and "統合途中の入力が異なる" in stderr
 
 
 @pytest.mark.parametrize("rebased", [False, True])
