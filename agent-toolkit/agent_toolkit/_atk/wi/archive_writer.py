@@ -1,15 +1,17 @@
 import dataclasses
 import datetime
+import json
 import logging
-import tempfile
+import subprocess
 from collections import defaultdict
 from pathlib import Path
 
-from agent_toolkit._atk import git_sync
+from agent_toolkit._atk import detached_commit, git_sync
 from agent_toolkit._atk.wi import archive, background_sync, filters, sync, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import EntryText
 from agent_toolkit._common import wi_archive, wi_layout
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_archive import Record
 from agent_toolkit._git import command as git
@@ -90,26 +92,6 @@ def _candidate(notes: Path, path: str, head: str, blob: str, history: _History) 
     return record, text
 
 
-def _commit(notes: Path, head: str, ledger: str, content: bytes, additions: dict[str, Record]) -> str:
-    with tempfile.TemporaryDirectory() as directory:
-        env = git.repository_environment(GIT_INDEX_FILE=str(Path(directory) / "index"))
-
-        def run(args: list[str], data: bytes | None = None) -> str:
-            return git.run(args, notes, check=True, capture_output=True, input=data, env=env).stdout.decode().strip()
-
-        run(["read-tree", head])
-        blob = run(["hash-object", "-w", "--stdin"], content)
-        changes = "".join(f"0 {'0' * len(head)}\t{item.path}\n" for item in additions.values())
-        run(["update-index", "--index-info"], (changes + f"100644 {blob}\t{ledger}\n").encode())
-        tree = run(["write-tree"])
-        return run(["commit-tree", tree, "-p", head, "-m", f"完了WIを退避: {ledger}（{len(additions)}件）"])
-
-
-def _stopped() -> bool:
-    stop = background_sync.PERIODIC_STOP.get()
-    return stop is not None and stop.is_set()
-
-
 def _publish(notes: Path, head: str, month: str, additions: dict[str, Record]) -> str | None:
     ledger = wi_archive.ledger_path(notes, month).relative_to(notes).as_posix()
     with git_sync.repo_lock(notes):
@@ -118,30 +100,26 @@ def _publish(notes: Path, head: str, month: str, additions: dict[str, Record]) -
         existing = {k: v for k, v in wi_archive.records(notes).items() if k.startswith(month)}
         if additions.keys() & existing.keys():
             raise ValueError(f"退避台帳と現物に同じWIがあります: {month}")
-        commit = _commit(notes, head, ledger, wi_archive.encode(existing | additions), additions)
-        remote, ref, _ = background_sync._upstream_refs(notes)
-        affected = {item.path for item in additions.values()} | {ledger}
-        if _stopped() or _shared(notes) != head or affected & _dirty(notes):
+        changes = {item.path: None for item in additions.values()} | {ledger: wi_archive.encode(existing | additions)}
+        commit = detached_commit.create(notes, head, changes, f"完了WIを退避: {ledger}（{len(additions)}件）")
+        if _shared(notes) != head or changes.keys() & _dirty(notes):
             return None
-        with background_sync._periodic_transfer(background_sync.PERIODIC_STOP.get()):
-            pushed = git.run(["push", "--", remote, f"{commit}:{ref}"], notes, capture_output=True)
-    if _stopped() or not background_sync.run(notes):
-        return None
-    if pushed.returncode:
-        logger.warning("完了WIの退避を送信できませんでした。次の同期後に判定し直します: %s", month)
-        return None
-    return commit
+        try:
+            detached_commit.send(notes, commit, detached_commit.upstream(notes))
+        except subprocess.CalledProcessError:
+            logger.warning("完了WIの退避を送信できませんでした。次の同期後に判定し直します: %s", month)
+            commit = None
+    return commit if background_sync.run(notes) else None
 
 
 def _previous_before_cutoff(notes: Path, head: str, cutoff: datetime.datetime) -> str | None:
     previous = git.output(["rev-list", "--first-parent", "-1", f"--before={cutoff.isoformat()}", head], notes)
     if not previous and archive.is_shallow(notes):
-        with background_sync._periodic_transfer(background_sync.PERIODIC_STOP.get()):
-            if not archive.unshallow(notes):
-                raise ActionableError(
-                    "浅い複製のprivate-notesで退避判定に必要な履歴を取得できません",
-                    next_action=archive.UNSHALLOW_NEXT_ACTION,
-                )
+        if not archive.unshallow(notes):
+            raise ActionableError(
+                "浅い複製のprivate-notesで退避判定に必要な履歴を取得できません",
+                next_action=archive.UNSHALLOW_NEXT_ACTION,
+            )
         if _shared(notes) != head:
             return None
         previous = git.output(["rev-list", "--first-parent", "-1", f"--before={cutoff.isoformat()}", head], notes)
@@ -171,8 +149,6 @@ def run(notes: Path, now: datetime.datetime) -> bool:
         additions = {}
         texts = {}
         for path in paths:
-            if _stopped():
-                return False
             candidate = _candidate(notes, path, head, tree[path], history)
             if candidate:
                 name = Path(path).name
@@ -186,3 +162,36 @@ def run(notes: Path, now: datetime.datetime) -> bool:
             return False
         head = sent
     return True
+
+
+def _record_path(notes: Path) -> Path:
+    return background_sync._files(notes)[0].with_suffix(".archive")
+
+
+def _last_attempt(notes: Path) -> dict:
+    try:
+        return json.loads(_record_path(notes).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {}
+
+
+def due(notes: Path) -> bool:
+    now = datetime.datetime.now(datetime.UTC)
+    return now >= START_AT and _last_attempt(notes).get("day") != now.date().isoformat()
+
+
+def failure_today(notes: Path) -> str | None:
+    attempt = _last_attempt(notes)
+    today = datetime.datetime.now(datetime.UTC).date()
+    return attempt.get("reason") if attempt.get("day") == today.isoformat() else None
+
+
+def run_recorded(notes: Path) -> None:
+    now = datetime.datetime.now(datetime.UTC)
+    reason = None
+    try:
+        if not run(notes, now):
+            return
+    except Exception as error:  # noqa: BLE001  # 退避の失敗は同期の成否と分ける
+        reason = f"{type(error).__name__}: {error}"
+    atomic_write(_record_path(notes), json.dumps({"day": now.date().isoformat(), "reason": reason}, ensure_ascii=False))

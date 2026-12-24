@@ -48,6 +48,7 @@ CHECKS = (
             f"{_ATK}/wi/entry_merge.py",
             f"{_ATK}/wi/attachments.py",
             f"{_ATK}/git_sync_diagnostics.py",
+            f"{_ATK}/detached_commit.py",
             f"{_ATK}/wi/sync.py",
             f"{_ATK}/wi/background_sync.py",
             f"{_ATK}/wi/background_sync_test.py",

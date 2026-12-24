@@ -25,6 +25,7 @@
 # 依存解決器と解析器が書く機械データ。人が編集する設定とは分ける。
 *.lock linguist-generated
 aube-lock.yaml linguist-generated
+pnpm-lock.yaml linguist-generated
 arid-baseline.json linguist-generated
 /agent-toolkit/agent_toolkit/_testing/test_durations.json linguist-generated
 /agent-toolkit/agent_toolkit/_testing/test_file_seconds.json linguist-generated

@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
             "着手時のコミットからHEADまでに.pyで撤去・改名したPythonの定義名への残った参照の検査"
             "（元の定義を指すと静的に解決できた参照だけで止め、同名の候補は表示して続行する。"
             "実行時に組み立てる名前は解決できない）、変わったファイルのlint、"
-            "リポジトリ全体の型検査、横断の不変条件の試験を初回実行レビューの前に実行する。"
+            "リポジトリ全体の型検査、変わった試験と横断の不変条件の試験を初回実行レビューの前に実行する。"
         ),
     )
     parser.add_argument(
@@ -317,8 +317,10 @@ def _run_review_static(
         if whole := _run_whole_tree_linters(root, executable, config):
             return whole
         always = _always_tests(root, config.values.get("pytest-always-targets", []))
-        selected = _collected_files(root, always, []) if always else set()
-        targets = always if selected is None else [path for path in always if path in selected]
+        tests = list(dict.fromkeys([*(path for path in paths if path.endswith("_test.py")), *always]))
+        # 既定の印で全件が外れるファイルだけを渡すとpytestが終了5になるため、外す。 pyfltr: allow-comment(外部制約)
+        selected = _collected_files(root, tests, []) if tests else set()
+        targets = tests if selected is None else [path for path in tests if path in selected]
         if not targets:
             return 0
         others = [name for name in config.commands if name != "pytest"]

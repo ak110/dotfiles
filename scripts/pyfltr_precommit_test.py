@@ -122,7 +122,7 @@ def test_review_static_uses_only_existing_committed_changes(
 
 
 @pytest.mark.parametrize("configured", [None, "10"])
-def test_review_static_types_whole_repository_and_runs_always_target_tests(
+def test_review_static_types_whole_repository_and_runs_changed_and_always_target_tests(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, slot_events: list[str], configured: str | None
 ) -> None:
     repo = _repository(tmp_path)
@@ -131,6 +131,7 @@ def test_review_static_types_whole_repository_and_runs_always_target_tests(
     commit_all(repo, "init")
     base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
     (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (repo / "changed_test.py").write_text("def test_changed():\n    pass\n", encoding="utf-8")
     commit_all(repo, "change")
     monkeypatch.chdir(repo)
     if configured is None:
@@ -147,11 +148,14 @@ def test_review_static_types_whole_repository_and_runs_always_target_tests(
     [typed] = whole
     commands = set(load_config(config_dir=repo).commands)
     assert {"ty", "arid", "pytest"} <= set(lint[3].split(","))
-    assert [path for path in lint if path.startswith(str(repo))] == [str(repo / "src" / "a.py")]
+    assert [path for path in lint if path.startswith(str(repo))] == [str(repo / "changed_test.py"), str(repo / "src" / "a.py")]
     assert set(typed[3].split(",")) == commands - {"ty", "arid"}
     assert not [path for path in typed if path.startswith(str(repo))]
     assert set(tests[3].split(",")) == commands - {"pytest"}
-    assert [path for path in tests if path.startswith(str(repo))] == [str(repo / "scan_invariant_test.py")]
+    assert [path for path in tests if path.startswith(str(repo))] == [
+        str(repo / "changed_test.py"),
+        str(repo / "scan_invariant_test.py"),
+    ]
     assert lint_env is None
     assert tests_env is not None and tests_env["PYTEST_TIMEOUT"] == (configured or "60")
 

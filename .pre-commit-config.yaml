@@ -38,8 +38,9 @@ repos:
         # BOM を保持する。
         exclude: '\.(cmd|ps1)(\.tmpl)?$'
       # シンタックス検証。
+      # pnpm-lock.yamlは複数の文書を1つのファイルに持つ。
       - id: check-yaml
-        exclude: '\.tmpl$'
+        exclude: '\.tmpl$|^pnpm-lock\.yaml$'
       - id: check-json
         exclude: '(^|/)modify_|environment\.json$'
       - id: check-toml

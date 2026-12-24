@@ -8,6 +8,7 @@ import sys
 import time
 
 import integration_turn
+import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
 from agent_toolkit._atk import lane_records, publisher_gate, wait_ci_records
@@ -29,6 +30,7 @@ _DESCRIPTION = (
     "順番は、統合先へ入った時、CIが失敗した時、候補を直すcommitを足した時、blockedを報告した時、担当が終わった時に次のレーンへ移る。"
     "順番が来た時に統合先が進んでいれば終了2を返すので、統合先を取り込んでから再実行する。"
     "候補がorigin/masterを含まない時は、pushせずに終了2を返す。"
+    "手元の検査（pyfltr_precommit.py --review-static）の成功記録がない候補は、pushの前に検査し、落ちたらpushせずに終了1を返す。"
     "--required-onlyは実行レビューの前に使い、手元で確かめられない変更がある時だけ、順番に並ばずに候補のCIを待つ。"
     "時間内に終わらない時は終了2、CIの結果を照会できない時は終了3を返し、どちらも一時ブランチを残す。"
     "同じ引数で再実行すると同じrunの待機を再開する。"
@@ -143,6 +145,24 @@ def _missing_released(candidate: str) -> str | None:
     return None if lane_records.is_ancestor(pathlib.Path.cwd(), released, candidate) else released
 
 
+def _check_locally(candidate: str) -> int:
+    root = pathlib.Path.cwd()
+    if not verification_records.needs_review_static(root, candidate):
+        return 0
+    if not (refs := verification_records.integration_refs(root)):
+        raise ValueError("統合先のdevelopが見つからない")
+    base = _run("git", "merge-base", candidate, *refs)
+    print(f"ci-candidate: 候補 {candidate} は手元の検査の成功記録がない。{base} からの変更をpushの前に検査する。", flush=True)
+    if pyfltr_precommit.main(["--review-static", base]) == 0:
+        return 0
+    print(
+        f"ci-candidate: 候補 {candidate} は手元の検査を通らなかったため、pushしなかった。"
+        "次の操作: 上に出た失敗を直してcommitし、同じ引数で再実行する。",
+        flush=True,
+    )
+    return wait_ci.EXIT_CI_FAILED
+
+
 def _delete(branch: str, candidate: str) -> None:
     remote = _remote_head(branch)
     if remote == candidate:
@@ -193,6 +213,9 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
             print(f"ci-candidate: 候補 {candidate} はCI全体に成功済み: {url}")
             verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
             return 0
+        if code := _check_locally(candidate):
+            return code
+        # 手元の検査は順番待ちを含めて数分かかりうるので、その間のリリースも見る。 pyfltr: allow-comment(判断の理由)
         if (released := _missing_released(candidate)) is not None:
             print(
                 f"ci-candidate: 候補 {candidate} がorigin/{_RELEASED}（{released}）を含まないため、pushしなかった。"

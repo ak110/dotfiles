@@ -78,8 +78,9 @@ class _OfflineOperations(wi_operations.Operations):
     def sync(self) -> bool:
         return True
 
-    def background_sync(self, begin: Callable[[], bool]) -> bool | None:
-        return False if begin() else None
+    def background_sync(self, stop: threading.Event, *, archive: bool = False) -> bool | None:
+        del archive
+        return None if stop.is_set() else False
 
 
 async def _serve(root: pathlib.Path, failure: bool) -> None:

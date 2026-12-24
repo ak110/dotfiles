@@ -102,7 +102,6 @@ class _Scenario:
     updates: tuple[_Update, ...]
     conflict: bool
     worker_clone: str | None = None
-    periodic: bool = False
     archived: bool = False
 
     @property
@@ -515,7 +514,8 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
             verdict.violate("競合が無い操作は成功する", f"{update.actor}は他の主体がremoteを変えていない間に失敗した")
     for clone in sorted(rebasing):
         if not any(
-            update.clone == clone and verdict.outcomes.get(update.actor) == "CalledProcessError" for update in scenario.updates
+            update.clone == clone and verdict.outcomes.get(update.actor) in {"CalledProcessError", "DivergenceError"}
+            for update in scenario.updates
         ) and not (clone == scenario.worker_clone and verdict.outcomes.get("W") == "recovery-required"):
             verdict.violate("rebaseの停止は報告される", f"{clone}がrebaseの途中だが、失敗を返した主体が無い")
     if not scenario.conflict:
@@ -672,9 +672,7 @@ def _schedules(
         _ACTOR.name = "W"
         assert scenario.worker_clone is not None
         notes = repositories.path(scenario.worker_clone)
-        with background_sync.PERIODIC_STOP.set(threading.Event() if scenario.periodic else None):
-            reached = background_sync.run(notes)
-        if reached:
+        if background_sync.run(notes):
             return "synced"
         return str(background_sync.read_status(notes).get("state") or "unknown")
 
@@ -778,8 +776,6 @@ _SCENARIOS = (
     _SAME_SECOND_ADD,
     _ARCHIVE_REOPEN,
     _REOPEN_TWO,
-    dataclasses.replace(_WORKER_EXTERNAL, key="periodic-external", periodic=True),
-    dataclasses.replace(_WORKER_CONFLICT, key="periodic-conflict", periodic=True),
 )
 _KNOWN_FINDINGS: dict[str, set[str]] = {}
 
@@ -788,7 +784,7 @@ _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
     (
         "rebase-prefers-local",
-        "unlocked-periodic-tracking",
+        "unlocked-worker-tracking",
         "merge-takes-local",
         "shared-attachment-total",
         "first-seq-always-one",
@@ -810,15 +806,16 @@ pytestmark = list(HEAVY_SCENARIO_MARKS)
 
 @pytest.fixture(name="mutant")
 def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
-    if _MUTANT == "unlocked-periodic-tracking":
+    if _MUTANT == "unlocked-worker-tracking":
 
-        def unlocked(real: Callable[..., str]) -> Callable[..., str]:
-            def receive(notes: pathlib.Path, remote: str, ref: str, _before: str, env: dict[str, str]) -> str:
-                return real(notes, remote, ref, git_command.output(["rev-parse", "@{u}"], notes), env)
+        def unlocked(real: Callable[..., None]) -> Callable[..., None]:
+            def fetch(transfer: background_sync._Transfer) -> None:
+                git_command.output(["rev-parse", "@{u}"], transfer.notes)
+                real(transfer)
 
-            return receive
+            return fetch
 
-        interleaving_mutants.replace(monkeypatch, background_sync, "_receive", _MUTANT, unlocked)
+        interleaving_mutants.replace(monkeypatch, background_sync._Transfer, "fetch", _MUTANT, unlocked)
         return
     if _MUTANT == "merge-takes-local":
 
@@ -866,18 +863,18 @@ def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
         return
 
     def make(real: Callable[..., None]) -> Callable[..., None]:
-        def rebase_onto_upstream(private_notes: pathlib.Path, *, run_git: Callable[..., None]) -> None:
+        def integrate(private_notes: pathlib.Path, *, run_git: Callable[..., None] = git_sync._run_git, **options: Any) -> None:
             def prefer_local(args: list[str], cwd: pathlib.Path, **kwargs: object) -> None:
                 if "rebase" in args:
                     index = args.index("rebase") + 1
                     args = [*args[:index], "-Xtheirs", *args[index:]]
                 run_git(args, cwd, **kwargs)
 
-            real(private_notes, run_git=prefer_local)
+            real(private_notes, run_git=prefer_local, **options)
 
-        return rebase_onto_upstream
+        return integrate
 
-    interleaving_mutants.replace(monkeypatch, git_sync, "_rebase_onto_upstream", _MUTANT, make)
+    interleaving_mutants.replace(monkeypatch, git_sync, "integrate_upstream", _MUTANT, make)
 
 
 def _explored(tmp_path: pathlib.Path, scenario: _Scenario) -> _Exploration:

@@ -3,8 +3,8 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk import publisher
-from agent_toolkit._atk.wi import archive_writer, background_sync
+from agent_toolkit._atk import detached_commit
+from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._git import command, environment
 from agent_toolkit._testing import git_repository
 
@@ -77,16 +77,11 @@ def test_worker_receives_into_private_notes(notes_from_public, tmp_path) -> None
 def test_commits_built_on_a_separate_index_stay_in_private_notes(notes_from_public) -> None:
     notes, _notes_remote, public = notes_from_public
     head = command.output(["rev-parse", "HEAD"], notes)
-    owner = publisher.Publisher(**dict.fromkeys(publisher.Publisher.__dataclass_fields__, "値"))
 
-    archived = archive_writer._commit(notes, head, "ledger.gz", b"ledger", {})
-    candidate = publisher._candidate(notes, "publisher.json", head, owner)
+    commit = detached_commit.create(notes, head, {"ledger.gz": b"ledger", "notes.md": None}, "退避")
 
-    for commit, added in ((archived, "ledger.gz"), (candidate, "publisher.json")):
-        assert command.output(["ls-tree", "--name-only", commit], notes).splitlines() == sorted(
-            ["notes.md", "private.md", added]
-        )
-        assert command.run(["cat-file", "-e", commit], public, capture_output=True).returncode != 0
+    assert command.output(["ls-tree", "--name-only", commit], notes).splitlines() == ["ledger.gz", "private.md"]
+    assert command.run(["cat-file", "-e", commit], public, capture_output=True).returncode != 0
 
 
 def test_only_calls_that_name_a_repository_leave_the_callers_one(notes_from_public) -> None:

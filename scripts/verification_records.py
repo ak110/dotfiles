@@ -119,6 +119,25 @@ def matching_review_static_bases(repo_root: pathlib.Path, head: str) -> list[str
     return seen
 
 
+def integration_refs(repo_root: pathlib.Path) -> list[str]:
+    refs = ("refs/heads/develop", "refs/remotes/origin/develop")
+    return [ref for ref in refs if _git(repo_root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode == 0]
+
+
+def _is_ancestor(repo_root: pathlib.Path, ancestor: str, descendant: str) -> bool:
+    return _git(repo_root, "merge-base", "--is-ancestor", ancestor, descendant).returncode == 0
+
+
+def needs_review_static(repo_root: pathlib.Path, head: str) -> bool:
+    refs = integration_refs(repo_root)
+    if any(_is_ancestor(repo_root, head, ref) for ref in refs):
+        return False
+    return not any(
+        base != head and _is_ancestor(repo_root, base, head) and any(_is_ancestor(repo_root, base, ref) for ref in refs)
+        for base in matching_review_static_bases(repo_root, head)
+    )
+
+
 def requires_impact_record(relative_paths: list[str]) -> bool:
     return any(
         path.endswith(".py") or (path.startswith("agent-toolkit/skills/delegate/roles/") and path.endswith(".subagent.md"))

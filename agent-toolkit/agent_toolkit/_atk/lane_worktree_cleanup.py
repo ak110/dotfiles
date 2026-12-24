@@ -202,6 +202,8 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
         return False
     if relative == _TEST_IMPACT_RECORDS:
         return _test_impact_records(path)
+    if relative == pathlib.Path("node_modules"):
+        return (path / ".modules.yaml").is_file() and (worktree / "pnpm-lock.yaml").is_file()
     if path.name == "__pycache__":
         return all(child.is_file() and not child.is_symlink() and child.suffix == ".pyc" for child in path.iterdir())
     if path.name in {".pytest_cache", ".ruff_cache"}:

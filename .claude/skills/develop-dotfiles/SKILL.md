@@ -37,7 +37,9 @@ description: >
 
 ## 依存関係の更新
 
-`make update` の主な対象は `uv.lock`、`agent-toolkit/scripts/launch.py.lock`（`uv lock --upgrade --script`）、Git管理下のすべての `Cargo.lock` である。
+`make update` の主な対象は `uv.lock`、`agent-toolkit/scripts/launch.py.lock`（`uv lock --upgrade --script`）、`pnpm-lock.yaml`、Git管理下のすべての `Cargo.lock` である。
+`pnpm-lock.yaml`はtextlint・markdownlint・oxlintの版を固定し、`make update-lint-tools`だけでも更新できる。
+新しい版が文書へ新しい指摘を出したら、同じ変更で直す。
 公開から日の浅い版を採用しない方針は`docs/development/development.md`「サプライチェーン攻撃対策」にある。
 期間（`exclude-newer`）と除外（`exclude-newer-package`）は2か所にある。
 プロジェクトの解決では`pyproject.toml`の`[tool.uv]`、ランチャーの解決では`agent-toolkit/scripts/launch.py`冒頭の`[tool.uv]`が別々に定める。

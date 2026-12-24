@@ -478,3 +478,14 @@ def test_packaged_cleanup_preserves_projection_without_manifest(tmp_path):
     root.mkdir()
     (root / "GENERATED.md").write_text("# 自動生成ファイル\n", encoding="utf-8")
     assert not lane_worktree_cleanup._registered_generated_directory(tmp_path, root.name + "/")
+
+
+def test_only_pnpm_installation_with_lockfile_is_regenerable(tmp_path):
+    from agent_toolkit._atk import lane_worktree_cleanup
+
+    modules = tmp_path / "node_modules"
+    modules.mkdir()
+    (modules / ".modules.yaml").write_text("layoutVersion: 5\n", encoding="utf-8")
+    assert not lane_worktree_cleanup._registered_generated_directory(tmp_path, "node_modules/")
+    (tmp_path / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
+    assert lane_worktree_cleanup._registered_generated_directory(tmp_path, "node_modules/")

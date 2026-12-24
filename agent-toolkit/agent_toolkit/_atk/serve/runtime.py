@@ -1,9 +1,7 @@
 import asyncio
 import contextlib
-import datetime
 import json
 import logging
-import threading
 import time
 import typing
 
@@ -16,7 +14,7 @@ from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import timings as _timings
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
-from agent_toolkit._atk.wi import archive_writer, background_sync
+from agent_toolkit._atk.wi import archive_writer
 from agent_toolkit._common.async_operations import finish_task
 
 logger = logging.getLogger(__name__)
@@ -78,42 +76,6 @@ class BoundedWorkers:
             self._detached.add(task)
             task.add_done_callback(self._finish_detached)
             raise
-
-    async def run_periodic(
-        self, function: typing.Callable[[typing.Callable[[], bool]], bool | None], stop: threading.Event
-    ) -> bool | None:
-        async def run_worker() -> bool | None:
-            lock = threading.Lock()
-            started = abandoned = False
-
-            def begin() -> bool:
-                nonlocal started
-                with lock:
-                    if abandoned or stop.is_set():
-                        return False
-                    started = True
-                    return True
-
-            ref_stop = threading.Event()
-            with background_sync.REF_STOP.set(ref_stop):
-                task = asyncio.create_task(asyncio.to_thread(_invoke_worker, lambda: function(begin)))
-            try:
-                return await asyncio.shield(task)
-            except asyncio.CancelledError:
-                with lock:
-                    abandoned = True
-                    if not started:
-                        task.cancel()
-                timer = asyncio.get_running_loop().call_later(1.0, ref_stop.set)
-                try:
-                    await finish_task(task)
-                except Exception as error:  # noqa: BLE001  # 停止時の失敗は記録し、元の中断を伝える
-                    _log_worker_failure("停止時の定期Git同期", error)
-                finally:
-                    timer.cancel()
-                raise
-
-        return await self._run_in_slot(run_worker, time.perf_counter())
 
     async def _run_in_slot[R](self, run_worker: typing.Callable[[], typing.Awaitable[R]], queued_at: float) -> R:
         timing = _timings.CURRENT.get()
@@ -274,17 +236,13 @@ class ServeRuntime:
         self.background_task: asyncio.Task[None] | None = None
         self.remote_stop_task: asyncio.Task[None] | None = None
         self.sync_requested = asyncio.Event()
-        self._archive_day: datetime.date | None = None
 
-    def _periodic_sync(self, begin: typing.Callable[[], bool]) -> bool | None:
-        result = self.operations.background_sync(begin)
-        today = datetime.datetime.now(datetime.UTC)
-        if result and not self.state.stop_requested.is_set() and today.date() != self._archive_day:
-            try:
-                if archive_writer.run(self.operations.private_notes, today):
-                    self._archive_day = today.date()
-            except Exception as error:  # noqa: BLE001  # 退避の失敗は同期の成否と分ける
-                _log_worker_failure("完了WIの退避", error)
+    def _periodic_sync(self) -> bool | None:
+        notes = self.operations.private_notes
+        archive = archive_writer.due(notes)
+        result = self.operations.background_sync(self.state.stop_requested, archive=archive)
+        if archive and result and (reason := archive_writer.failure_today(notes)):
+            logger.error("完了WIの退避に失敗しました: %s", reason)
         return result
 
     async def warm_index(self) -> None:
@@ -344,18 +302,14 @@ class ServeRuntime:
             started = time.perf_counter()
             timing = _timings.RequestTiming("background-sync", started)
             token = _timings.CURRENT.set(timing)
-            lock_token = _git_sync.LOCK_OBSERVER.set(timing)
             try:
-                with _git_sync.LOCK_OPERATION.set("serve-periodic-sync"), background_sync.PERIODIC_STOP.set(stop):
-                    pulled = await self.workers.run_periodic(self._periodic_sync, stop)
+                pulled = await self.workers.run(self._periodic_sync)
                 _timings.record_event(
                     self.timing_log,
                     "background-sync",
                     outcome="skipped" if pulled is None else "pulled" if pulled else "fresh",
                     total_ms=round((time.perf_counter() - started) * 1000, 1),
                     queue_ms=round(timing.queue_ms, 1),
-                    lock_wait_ms=round(timing.lock_wait_ms, 1),
-                    lock_hold_ms=round(timing.lock_hold_ms, 1),
                 )
                 if pulled is not None and not stop.is_set():
                     self.state.publish("sync-ok")
@@ -376,7 +330,6 @@ class ServeRuntime:
                 interval = retry_interval
                 retry_interval = min(retry_interval * 2, _BACKGROUND_SYNC_INTERVAL_SECONDS)
             finally:
-                _git_sync.LOCK_OBSERVER.reset(lock_token)
                 _timings.CURRENT.reset(token)
 
 

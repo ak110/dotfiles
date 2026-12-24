@@ -306,7 +306,7 @@ def _terminal_commit_is_redundant(private_notes: pathlib.Path, commit: str) -> b
     return True
 
 
-def _redundant_terminal_divergence(private_notes: pathlib.Path) -> bool:
+def redundant_terminal_divergence(private_notes: pathlib.Path) -> bool:
     try:
         commits = _git_command.lines(["rev-list", "--reverse", "@{u}..HEAD"], private_notes)
         if not commits:
@@ -335,7 +335,7 @@ def pull_remote(private_notes: pathlib.Path, *, before_update: Callable[[], None
     _atk_git_sync.pull(
         private_notes,
         run_git=run_git,
-        redundant_divergence=_redundant_terminal_divergence,
+        redundant_divergence=redundant_terminal_divergence,
         before_update=before_update,
     )
 
@@ -407,9 +407,9 @@ def commit_guarded(
     before = _git_command.output(["rev-parse", "HEAD"], private_notes)
 
     def push_guarded(notes: pathlib.Path) -> None:
-        def integrate(_error: subprocess.CalledProcessError) -> bool:
+        def integrate() -> bool:
             verify_upstream()
-            run_git([*_atk_git_sync.REBASE, "@{u}"], notes, forward_error_output=False)
+            _atk_git_sync.integrate_upstream(notes, run_git=run_git)
             return True
 
         try:
@@ -491,7 +491,7 @@ def push_pending_commits(private_notes: pathlib.Path) -> int | None:
     return _atk_git_sync.push_pending_commits(
         private_notes,
         run_git=run_git,
-        redundant_divergence=_redundant_terminal_divergence,
+        redundant_divergence=redundant_terminal_divergence,
     )
 
 

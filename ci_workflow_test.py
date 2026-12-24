@@ -410,8 +410,11 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
 
 def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dict[str, object]) -> None:
     jobs = workflow_jobs(workflow_data)
-    job = workflow_mapping(jobs["skipped-tests"])
+    job = workflow_mapping(jobs["skip-check"])
     assert job["needs"] == ["common-ci-owner", "test-linux", "test-windows-tests", "pytest-root", "pytest-toolkit"]
+    # 影響する試験だけを選ぶrunでは飛ばすので、マージ用の候補の確認が試験の未実行とみなす名前にしない。
+    # pyfltr: allow-comment(判断の理由)
+    assert "test" not in str(job["name"])
     assert job["if"] == f"{_OWNS} && needs.common-ci-owner.outputs.pytest_impact == 'false'"
     vm_steps = expanded_workflow_steps(workflow_mapping(jobs["test-linux"]))
     command = next(str(step["run"]) for step in vm_steps if step.get("id") == "vm-tests")
@@ -463,9 +466,9 @@ def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, obje
     count = 0
     for name, value in workflow_jobs(workflow_data).items():
         job = workflow_mapping(value)
-        # interleavingはcommon-ci-ownerの、skipped-testsは試験の各jobの終了後に、入れ替わりで動く。
+        # interleavingはcommon-ci-ownerの、skip-checkは試験の各jobの終了後に、入れ替わりで動く。
         # pyfltr: allow-comment(判断の理由)
-        if name in {"interleaving", "skipped-tests"} or name.endswith(("-result", "-build", "-version")):
+        if name in {"interleaving", "skip-check"} or name.endswith(("-result", "-build", "-version")):
             continue
         matrix = workflow_mapping(workflow_mapping(job.get("strategy", {})).get("matrix", {}))
         shards = matrix.get("shard", [""])

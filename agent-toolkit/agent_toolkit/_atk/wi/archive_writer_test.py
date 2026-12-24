@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit._atk import detached_commit
 from agent_toolkit._atk.wi import archive, archive_writer, background_sync, entries
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_archive import records
@@ -188,14 +189,14 @@ def test_race_before_or_after_push(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
 def test_edit_during_preparation_cancels_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     first, second = _clones(tmp_path, {_PATH: _CLOSED})
-    original = archive_writer._commit
+    original = detached_commit.create
 
     def edit(*args: Any) -> str:
         commit = original(*args)
         (first / _PATH).write_text(_CLOSED + "編集中", encoding="utf-8")
         return commit
 
-    monkeypatch.setattr(archive_writer, "_commit", edit)
+    monkeypatch.setattr(detached_commit, "create", edit)
     assert not archive_writer.run(first, _NOW)
     assert background_sync.run(second)
     assert not records(second)
