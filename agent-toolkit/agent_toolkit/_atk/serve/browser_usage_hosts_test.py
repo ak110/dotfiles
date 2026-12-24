@@ -131,6 +131,8 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         content = page.locator("#usage-content")
         notices = content.locator(".usage-host-notices")
         await expect(notices).to_contain_text("down-hostの利用枠を取得できません。SSH先が時間内に応答しませんでした。")
+        text_left = "node => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft)"
+        assert await notices.evaluate(text_left) == await page.locator("#usage-payg-heading").evaluate(text_left)
         await expect(notices).to_contain_text("old-host: SSH先のatkを更新してください。最後の観測: 2020-09-13")
         await expect(notices.get_by_text("old-empty: SSH先のatkを更新してください。", exact=True)).to_be_visible()
         await expect(circe).to_contain_text("Claude: 認証に失敗。claude auth statusで認証状態を確認してください。")
@@ -285,7 +287,7 @@ async def test_official_links_share_the_refresh_row_and_refresh_stays_at_the_rig
         assert boxes["refresh"]["top"] <= boxes["links"][0]["bottom"]
 
 
-async def test_usage_suggests_retry_without_an_account_identifier(
+async def test_usage_shows_only_values_without_an_account_identifier(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = time.time()
@@ -299,7 +301,7 @@ async def test_usage_suggests_retry_without_an_account_identifier(
     section = page.locator('section[aria-labelledby="usage-claude"]')
     await expect(section.locator(".account-settings")).to_have_count(0)
     await expect(section.locator(".metric-percent")).not_to_have_count(0)
-    await expect(section).to_contain_text("アカウントを識別できません。利用枠を再取得してください。")
+    await expect(section).not_to_contain_text("アカウントを識別できません")
 
 
 async def test_used_percent_is_shown_as_a_rounded_integer(

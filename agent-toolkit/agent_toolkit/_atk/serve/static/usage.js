@@ -129,7 +129,7 @@ function render(payload, reportFailure = lastReportFailure) {
   };
   const body = document.createDocumentFragment();
   const entries = hostEntries(payload, reportFailure);
-  const notices = element("div", "", "usage-host-notices ui-stack");
+  const notices = element("div", "", "usage-host-notices ui-stack ui-nested");
   notices.dataset.density = "compact";
   for (const entry of entries) {
     if (entry.error) notices.append(element("p", `${hostName(entry.host)}の利用枠を取得できません。${entry.error}`, "secondary-text"));
@@ -241,10 +241,7 @@ function render(payload, reportFailure = lastReportFailure) {
         values(recovery, [["在庫", `${available}回`]]);
         section.append(recovery);
       }
-      const observed = section.childElementCount > 1;
-      if (observed && !members[0].usage.accounts?.[engine]?.key && entries.filter(entry => entry.usage).length === 1) {
-        section.append(element("p", "アカウントを識別できません。利用枠を再取得してください。", "secondary-text"));
-      } else if (!observed && engine === "claude" && members.some(member => !member.host)) {
+      if (section.childElementCount === 1 && engine === "claude" && members.some(member => !member.host)) {
         section.append(element("p", "利用枠をまだ観測していません。", "empty-state"));
       }
       if (section.childElementCount > 1) {
