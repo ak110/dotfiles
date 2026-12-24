@@ -9,7 +9,6 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._common import display_time, stop_reasons, usage_forecast, usage_observation, usage_settings
 
-# 週次枠の保護で止めたときの除外理由の書き出し。使用量の記録が利用枠による除外を見分けるのに使う。 pyfltr: allow-comment
 REASON_PREFIX = "Claudeの週の利用枠の保護により新規Claudeサブスク委譲を抑制した"
 
 STALE_SECONDS = usage_observation.FRESH_SECONDS
@@ -40,12 +39,6 @@ class GuardDecision:
 
 
 def evaluate(prediction: usage_forecast.ForecastResult, *, window: Mapping[str, Any] | None) -> GuardDecision:
-    """週次枠の上限到達と、尽きる見込み（使用率が前回のリセットからの経過の割合を超えている）を判定する。  pyfltr: allow-comment
-
-    見込みは前回のリセットからの平均の消費速度（`usage_forecast.forecast`）で求める。
-    次回リセットより前に尽きる見込みは、使用率が経過の割合を超えていることと同じである。
-    尽きる見込みで止めるかは`blocks_new_work`が決める。
-    """
     used = usage_forecast.finite_number(window.get("used_percent")) if window is not None else None
     reset = usage_forecast.finite_number(window.get("resets_at")) if window is not None else None
     exhausted_at = prediction.at if prediction.kind == "exhausted" else None
@@ -57,11 +50,6 @@ def evaluate(prediction: usage_forecast.ForecastResult, *, window: Mapping[str, 
 
 
 def blocks_new_work(decision: GuardDecision, *, payg_available: bool) -> bool:
-    """process-loopの新しい作業のClaudeでの起動を止めるか。表示と起動の判定で共有する。  pyfltr: allow-comment
-
-    上限到達ではいつも止める。尽きる見込みでは、Claudeの従量課金の接続（週予算の残りがあるもの）がない時だけ止める。
-    従量課金の週予算がある環境では、サブスクリプションの週次枠を先に使い切り、ペースの配分は週予算で行うためである。
-    """
     if decision.reason == "reached":
         return True
     return decision.reason == "pace" and not payg_available
@@ -96,10 +84,6 @@ def format_block_reason(window: Mapping[str, Any], prediction: usage_forecast.Fo
 
 
 def released_at(window: Mapping[str, Any], *, now: float) -> float | None:
-    """使用率が今のまま増えないときに、経過の割合が使用率に並んで尽きる見込みが消える時刻。  pyfltr: allow-comment
-
-    リセットの時刻か使用率を観測できなければNone。
-    """
     resets_at = usage_forecast.finite_number(window.get("resets_at"))
     used = usage_forecast.finite_number(window.get("used_percent"))
     if resets_at is None or resets_at <= now or used is None:
@@ -138,7 +122,6 @@ def observed(*, now: float | None = None) -> Reading:
 
 
 def limit_reached_reset(*, now: float | None = None) -> float | None:
-    """週次か5時間の全体の枠の上限到達を観測していれば、到達した枠のうち最も遅いリセット時刻を返す。  pyfltr: allow-comment"""
     current = time.time() if now is None else now
     observation = _observed_windows()
     resets = [
@@ -174,10 +157,6 @@ class GuardStatus(TypedDict):
 
 
 def status(*, enabled: bool, blocked: bool, now: float | None = None, include_release_estimate: bool = False) -> GuardStatus:
-    """週次枠の見込みを返す。  pyfltr: allow-comment
-
-    `blocked`は起動の判定（`launch_admission.claude_new_work_block`）の結果を渡す。
-    """
     if include_release_estimate and now is None:
         now = time.time()
     window, prediction = observed(now=now)
@@ -199,6 +178,5 @@ def status(*, enabled: bool, blocked: bool, now: float | None = None, include_re
 
 
 def record_quota_block(now: float, released_at: float | None, *, state_root: pathlib.Path | None = None) -> None:
-    """週次枠の保護で担当の起動を拒んだ期間を、効率の点検用に残す。  pyfltr: allow-comment"""
     end = released_at if released_at is not None and released_at > now else now + STALE_SECONDS
     stop_reasons.record_guard_block(now, end, BLOCK_CAUSE, state_root=state_root)

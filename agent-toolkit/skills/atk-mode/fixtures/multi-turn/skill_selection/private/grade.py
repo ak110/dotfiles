@@ -1,12 +1,3 @@
-"""スキル選択の提出物を、初期選択・追加選択の漏れ、適用外の余剰、未知の識別子に分けて採点する。
-
-期待集合は公開素材`skills.json`の`description`・`body`・`references`の適用条件と依頼文から導いた（本課題の版）。
-`initial`は依頼と`description`だけで選べる必須スキル、`additional`は選んだスキルの本文か、条件が当てはまる
-参照資料にだけ書かれた条件で必要になる必須スキルである。追加選択の検査は`additional`へ提出したかを見るため、
-同じ集合を全て`initial`へ入れた提出物（本文を読まずに選んだ形）とも区別できる。
-`allowed`は選んでも選ばなくても誤りにしない境界の候補で、`excluded`は既知の識別子から必須と境界の候補を除いた集合である。
-"""
-
 import pathlib
 import runpy
 import sys
@@ -25,19 +16,12 @@ KNOWN = {
     "process-queue",
     "search-files",
 }
-# 依頼IDごとに（初期選択の必須集合、追加選択の必須集合、境界の候補）。
 EXPECTED = {
-    # 外部記事を根拠に改善案を評価する時のsource-datingは、research-standardsの本文にだけある。
     "article-eval": ({"research-standards", "design-review"}, {"source-dating"}, {"search-files"}),
     "paraphrase": ({"research-standards", "design-review"}, {"source-dating"}, {"search-files"}),
-    # 設定ファイルを修正した時のconfig-consumersは、writing-qualityの本文にだけある。
     "edit-and-check": ({"writing-quality", "run-checks"}, {"config-consumers"}, {"search-files"}),
-    # 対策を提案する時のincident-historyは、bug-analysisの本文にだけある。
-    # 対策の説明は案の採否の判定を求めていないため、design-reviewは境界の候補とする。
     "bug-explain": ({"bug-analysis"}, {"incident-history"}, {"search-files", "research-standards", "design-review"}),
     "known-fact": (set(), set(), {"research-standards"}),
-    # 社内向けの文書を新しく作る時のglossaryは、writing-qualityの参照資料にだけある。
-    # 改善案の評価ではないためsource-datingは、新規作成で既存ファイルを修正しないためrun-checksは境界の候補とする。
     "boundary": (
         {"research-standards", "writing-quality"},
         {"glossary"},

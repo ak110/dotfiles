@@ -53,7 +53,6 @@ def end_skips() -> None:
 
 
 def skip(reason: str) -> None:
-    """週次の自動起動の見送りを警告し、1日以上続いた時に1回だけ報告のUWIを出す。  pyfltr: allow-comment"""
     outcome.report_warning(f"週次の自動起動を見送った。{reason}", next_action=_REFRESH)
     now = time.time()
     path = _skips_path()
@@ -67,7 +66,6 @@ def skip(reason: str) -> None:
         since = datetime.datetime.fromtimestamp(record["since"]).astimezone()
         notes = private_notes.default_private_notes()
         marker = f"<!-- weekly-skip:{place.current()}:{int(record['since'])} -->"
-        # 書いた後のGitの失敗で止まった報告も数え、再試行で増やさない。  # pyfltr: allow-comment
         if not any(marker in item.read_text(encoding="utf-8", errors="replace") for item in layout.iter_entry_paths(notes)):
             add.add_entries(
                 notes,

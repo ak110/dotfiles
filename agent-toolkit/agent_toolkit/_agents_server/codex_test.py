@@ -1,5 +1,3 @@
-"""Codexの開始と設定変更を検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -27,7 +25,6 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._atk import codex_connection, config_resolution, config_settings
 from agent_toolkit._common import (
     codex_fast_mode,
-    process_identity,
     session_registry,
     usage_allocation,
     usage_permissions,
@@ -39,8 +36,6 @@ from agent_toolkit._testing.agents_server_support import _complete
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _ProcessTierClient, _TierClient
 from agent_toolkit._testing.codex_plugin_support import _owned_async_child
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
-
-# backendの内部境界を直接検証する。
 
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 
@@ -106,7 +101,6 @@ async def test_only_start_records_auto_decision(tmp_path, monkeypatch):
 async def test_owned_async_child_reclaims_process_on_failure(
     monkeypatch: pytest.MonkeyPatch, failure: str, tmp_path: pathlib.Path
 ) -> None:
-    """利用失敗と正常終了待ちの失敗で、所有済みasyncio子とpipeを残さない。"""
     error_type = RuntimeError if failure == "body" else TimeoutError
     script = "import sys; sys.stdin.read()" if failure == "body" else late_descendant.held_source(tmp_path / "async.release")
     acquired: list[asyncio.subprocess.Process] = []
@@ -143,7 +137,6 @@ async def test_owned_async_child_reclaims_process_on_failure(
 async def test_start_rejects_existing_thread_before_alias_and_client_registration(
     existing: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """重複threadは既存接続と状態を維持し、新規接続だけを回収して索引作成前に失敗する。"""
     async with subject.AppServerManager(root_session_id="tier-thread" if existing == "root" else "owner") as backend:
         old = state.SessionState("tier-thread", str(tmp_path), engine="codex")
         if existing == "completed":
@@ -219,28 +212,20 @@ async def test_resume_retains_request_delivery(
 
 
 @pytest.mark.asyncio
-async def test_start_and_resume_record_owner_and_app_server_processes(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_start_and_resume_record_the_app_server_process(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config_settings, "config_dir", lambda: tmp_path / "config")
     owner = session_registry.owner_process()
     assert owner is not None
-    expected = [owner] * 2
-    record = session_registry.registry_directory() / "tier-thread.json"
     client = _ProcessTierClient(owner.pid)
-    async with subject.AppServerManager({}, asyncio.Condition(), publish_registry=True) as manager:
+    async with subject.AppServerManager({}, asyncio.Condition()) as manager:
         monkeypatch.setattr(manager, "_ensure_client", AsyncMock(return_value=client))
 
-        await manager.start("開始", str(tmp_path))
-        recorded = json.loads(record.read_text(encoding="utf-8"))["processes"]
-        assert [process_identity.ProcessIdentity.parse(item) for item in recorded] == expected
+        assert (await manager.start("開始", str(tmp_path))).executor_process == owner
 
-        record.unlink()
-        async with subject.AppServerManager({}, asyncio.Condition(), publish_registry=True) as restarted:
+        async with subject.AppServerManager({}, asyncio.Condition()) as restarted:
             monkeypatch.setattr(restarted, "_ensure_client", AsyncMock(return_value=client))
-            await restarted.resume("tier-thread", state.ResumePrompt("再開"), str(tmp_path))
-            recorded = json.loads(record.read_text(encoding="utf-8"))["processes"]
-            assert [process_identity.ProcessIdentity.parse(item) for item in recorded] == expected
+            resumed = await restarted.resume("tier-thread", state.ResumePrompt("再開"), str(tmp_path))
+            assert resumed.executor_process == owner
 
 
 def _allocate_fast(
@@ -272,7 +257,7 @@ async def test_allocation_changes_apply_to_new_reply_and_restored_turns(
     usage_settings.record_metadata("codex", {"account": "codex-a", "billing_account": "codex-a", "contract": "pro"})
     _allocate_fast(monkeypatch, initial)
     client = _TierClient()
-    async with subject.AppServerManager({}, asyncio.Condition(), publish_registry=True) as manager:
+    async with subject.AppServerManager({}, asyncio.Condition()) as manager:
         monkeypatch.setattr(manager, "_ensure_client", AsyncMock(return_value=client))
         session = await manager.start("開始", str(tmp_path), "gpt-6-sol", "medium", model_type="execute")
         tier = "priority" if initial else "default"

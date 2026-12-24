@@ -1,7 +1,5 @@
-"""会話圧縮後の要約へ載せる、委譲先の結果と他のセッションからの連絡の到着を記録から取り出す。
-
-実行環境が挿入した本文は発話から除かれ、`atk agents wait`の結果はツールの結果に入るため、
-到着を別の種類のイベントとして示さないと、要約から結果が届いたことも処理の進み具合も読み取れない。  pyfltr: allow-comment
+"""実行環境が挿入した本文は発話から除かれ、`atk agents wait`の結果はツールの結果に入るため、到着を別の種類のイベントとし
+て示さないと、要約から結果が届いたことも処理の進み具合も読み取れない。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -61,11 +59,6 @@ def completion_arrival(text: str) -> dict[str, str]:
 
 
 def task_notification_events(records: list[_Record]) -> list[dict[str, Any]]:
-    """Claude Codeのバックグラウンドの処理とAgentツールの完了・失敗の通知を、状態によらず到着のイベントにする。
-
-    抽出の共通イベントは完了した通知だけを完了報告として残すため、
-    失敗や停止の通知はここで記録から直接読む。  pyfltr: allow-comment
-    """
     events: list[dict[str, Any]] = []
     for record in records:
         entry = record.entry
@@ -129,7 +122,6 @@ def _agent_handback(text: str) -> dict[str, str]:
     return {
         "source": "agent hand-back",
         "who": sender[1] if sender else "不明",
-        # 委譲先の返却は先頭行に状態（`状態: completed`や役割文書の固定行）を置く。  pyfltr: allow-comment
         "status": lines[0] if lines else "不明",
         "text": " ".join(lines[1:]),
     }

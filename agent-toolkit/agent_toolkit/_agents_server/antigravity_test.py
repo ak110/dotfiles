@@ -20,7 +20,7 @@ from agent_toolkit._agents_server import (
     shared_roots,
 )
 from agent_toolkit._agents_server import state as shared_state
-from agent_toolkit._common import mcp_environment, runtime_environment, session_registry, state_paths
+from agent_toolkit._common import delivery_class, mcp_environment, runtime_environment, state_paths
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
 
 _FAKE_AGY = """#!{python}
@@ -226,13 +226,11 @@ def test_send_message_starts_a_new_turn_on_the_same_conversation(
     assert session.agent_message.endswith("続けて短くして")
 
 
-def test_each_turn_records_owner_and_cli_processes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_each_turn_records_its_cli_process(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake = _install_fake_agy(tmp_path, monkeypatch)
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     gates = tmp_path / "executor-gates"
     gates.mkdir()
-    # この試験は生存するCLIの識別を要求するため、workerでの照会と保存が終わるまで子を保持する。
-    # 他の_FAKE_AGY利用試験はイベント・本文・子環境が対象で、終了後のCLI識別を要求しない。
     marker = "for line in sys.stdin:"
     waiting = f"""
 import os
@@ -247,7 +245,7 @@ gates = pathlib.Path({str(gates)!r})
 deadline = time.monotonic() + 10
 while not (gates / str(os.getpid())).exists():
     if time.monotonic() >= deadline:
-        raise TimeoutError("PID登録完了の通知が届かない")
+        raise TimeoutError("PID記録完了の通知が届かない")
     time.sleep(0.01)
 """
     source = fake.read_text(encoding="utf-8")
@@ -271,41 +269,30 @@ while not (gates / str(os.getpid())).exists():
 
         await wait_for_child()
         await original_attach(manager, session, process, turn_seq)
-        await session.drain_registration()
         assert session.executor_process is not None and session.executor_process.pid == process.pid
-        assert any(entry["pid"] == process.pid for entry in recorded())
         (gates / str(process.pid)).touch()
 
     monkeypatch.setattr(antigravity.AntigravityManager, "_attach_session", attach_and_release)
-    owner = session_registry.owner_process()
-    assert owner is not None
 
-    def recorded() -> list[dict[str, Any]]:
-        path = session_registry.registry_directory() / "conv-1.json"
-        return json.loads(path.read_text(encoding="utf-8"))["processes"]
-
-    async def scenario() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        async with antigravity.AntigravityManager(publish_registry=True) as manager:
+    async def scenario() -> tuple[object, object]:
+        async with antigravity.AntigravityManager() as manager:
             session = await manager.start("原稿を推敲して", str(tmp_path))
             for _ in range(200):
                 if session.terminal:
                     break
                 await asyncio.sleep(0.02)
-            first = recorded()
+            first = session.executor_process
             await manager.send_message(session, "続けて短くして")
             for _ in range(200):
                 if session.terminal:
                     break
                 await asyncio.sleep(0.02)
             await manager.close()
-            return first, recorded()
+            return first, session.executor_process
 
     first, second = asyncio.run(scenario())
 
-    owner_entry = owner.payload()
-    assert first[0] == owner_entry and second[0] == owner_entry
-    assert len(first) == len(second) == 2
-    assert first[1] != second[1]
+    assert first is not None and second is not None and first != second
 
 
 def test_stream_events_are_saved_across_turns(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -359,7 +346,6 @@ def test_event_log_write_failure_does_not_fail_session(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """イベントログの書込失敗を警告し、resultの終了処理を続ける。"""
     _install_fake_agy(tmp_path, monkeypatch)
     log_directory = tmp_path / "logs"
 
@@ -397,9 +383,10 @@ def test_send_message_refuses_to_replace_an_unreachable_turn() -> None:
 
     async def scenario() -> None:
         async with antigravity.AntigravityManager() as manager:
-            with pytest.raises(ValueError, match="先行turnの終了を確認できない") as raised:
+            with pytest.raises(ValueError, match="turn has not finished") as raised:
                 await manager.send_message(session, "続けて")
             assert isinstance(raised.value, ActionableError)
+            assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE
             assert f"{NEXT_ACTION_PREFIX}`atk agents wait`" in raised.value.message
 
     asyncio.run(scenario())
@@ -517,10 +504,6 @@ def test_agy_mcp_and_shell_are_one_conversation(tmp_path: pathlib.Path, monkeypa
 async def test_start_and_resume_deliver_public_wait_notice(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch_kind: shared_state.LaunchKind
 ) -> None:
-    """起動と再開へ、ホスト規範の現行本文、公開待機の指示、保持CLIの位置を配送する。
-
-    Antigravityのイベント処理は子の起動結果を追跡集合へ登録しないため、自動再開の保証は配送しない。
-    """
     from agent_toolkit._common import host_homes  # noqa: PLC0415
 
     config = host_homes.claude_config_dir()
@@ -566,12 +549,6 @@ async def test_start_and_resume_deliver_public_wait_notice(
 async def test_pending_child_result_is_held_and_continues_same_conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """孫待機の結果は公開を保留し、完了通知の継続を同じ会話へ配送できる。
-
-    子IDを追跡集合へ直接設定し、集合が既にある場合の保留分岐だけを確かめる。Antigravityのイベント処理は
-    子の起動結果を集合へ登録しないため、本試験は公開起動から自動再開へ到達する能力の根拠にならない。
-    結果の回収は、起動時に案内する`atk agents wait`が担う。
-    """
     _install_fake_agy(tmp_path, monkeypatch)
     async with antigravity.AntigravityManager() as backend:
         session = await backend.start("開始", str(tmp_path))

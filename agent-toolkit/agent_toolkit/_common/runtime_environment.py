@@ -1,5 +1,3 @@
-"""共有管理サービスの呼出元環境を、taskと同期workerへ非永続で引き継ぐ。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -13,8 +11,6 @@ from collections.abc import Generator, Mapping
 
 @dataclasses.dataclass(frozen=True)
 class CallerContext:
-    """呼出元の環境とcwd。認証値をreprや復旧記録へ含めない。"""
-
     environment: Mapping[str, str] = dataclasses.field(repr=False)
     cwd: pathlib.Path
     credit_shortages: dict[str, float] = dataclasses.field(default_factory=dict, repr=False, compare=False)

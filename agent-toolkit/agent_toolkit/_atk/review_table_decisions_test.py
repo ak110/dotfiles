@@ -34,19 +34,41 @@ def test_optional_repair_decision_tracks_disposition_when_recorded(tmp_path: Pat
         review_table.respond(path, "", "", "", "", "", "対象外とする", 2)
 
 
-@pytest.mark.parametrize(
-    "body",
-    ["不採用。実害がない", "採否: 不採用（要求外）", "採否: 移管する（採用しない）", "採否:", "採否: 採用\n採否: 移管"],
-)
-def test_ambiguous_decision_leaves_table_unchanged(tmp_path: Path, body: str) -> None:
+@pytest.mark.parametrize("body", ["実害がない", "採否:", "採否: 採用\n採否: 移管"])
+def test_undecidable_decision_leaves_table_unchanged(tmp_path: Path, body: str) -> None:
     path = tmp_path / "current.exec-review.tsv"
     review_table.add(path, "1", "exec-review", "file.py", "追加要求の指摘")
     before = path.read_bytes()
-    with pytest.raises(ValueError, match="採否"):
+    with pytest.raises(ValueError, match="採否") as failed:
         review_table.record_decision(path, 1, body)
+    assert "--decision" in getattr(failed.value, "next_action", "")
     assert path.read_bytes() == before
-    review_table.record_decision(path, 1, "採否: 不採用\n理由: 採用する実益がない")
-    assert review_table.respond(path, "", "", "", "", "", "要求外", 1) == 0
+
+
+@pytest.mark.parametrize(
+    ("body", "value"),
+    [
+        ("採否: 不採用\n理由: 採用する実益がない", "不採用"),
+        ("採否: 不採用（要求外）", "不採用"),
+        ("- **採否**: 移管する（採用しない）", "移管"),
+        ("採用\n欠落を補う", "採用"),
+    ],
+)
+def test_decision_is_read_from_free_text(body: str, value: str) -> None:
+    assert review_table_format.parse_decision(body) == value
+
+
+def test_decision_option_takes_the_value_and_a_free_reason(tmp_path: Path) -> None:
+    path = tmp_path / "current.exec-review.tsv"
+    review_table.add(path, "1", "exec-review", "file.py", "追加要求の指摘")
+    reason = tmp_path / "reason.txt"
+    reason.write_text("20261104-183257-001.mdで扱う", encoding="utf-8")
+    base = ["review-table", "respond", str(path), "--row-id=1"]
+    assert review_table_cli.dispatch(_parser().parse_args([*base, "--decision=移管", f"--decision-file={reason}"])) == 0
+    assert review_table_cli.dispatch(_parser().parse_args([*base, f"--no-response-reason-file={reason}"])) == 0
+    (row,) = review_table.read_rows(path)
+    assert review_table_format.decision_content(row) == "採否: 移管\n20261104-183257-001.mdで扱う"
+    assert review_table_format.response_state(row) == "transferred"
 
 
 def test_respond_records_transfer_without_ceremony(tmp_path: Path) -> None:

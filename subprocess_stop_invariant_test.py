@@ -167,7 +167,6 @@ def _is_owned_start_cleanup(node: ast.Call, owner: ast.AST, parents: dict[ast.AS
 
 def _violations(path: pathlib.Path, source: str) -> list[str]:
     normalized_source = unicodedata.normalize("NFKC", source)
-    # 違反は、停止のメソッド名か、subprocessの呼び出しとtimeoutの指定の組を必ず本文に持つ。  pyfltr: allow-comment
     if not (
         ("subprocess" in normalized_source and "timeout" in normalized_source)
         or ".kill" in normalized_source
@@ -264,7 +263,6 @@ def test_goal_grader_exception_is_limited_to_report():
 
 
 def test_windows_owned_start_stop_exception_is_limited_to_its_resources():
-    """Windowsの起動時回収の許可は、その場で所有するJobと起点だけに限る。"""
     source = (
         "def start_owned_process(job):\n"
         "    process = subprocess.Popen(['child'])\n"

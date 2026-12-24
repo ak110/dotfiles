@@ -1,8 +1,3 @@
-"""Codexの通知の処理が止まったか滞った下でも、killが有限時間で確定する。  pyfltr: allow-comment
-
-App Serverの模擬は`codex_memory_app_server`を使う。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +17,6 @@ from agent_toolkit._testing import codex_memory_app_server as harness
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _overloaded_turn
 
-# 模擬環境の組み立てと接続の診断を、試験から内部境界のまま使う。
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 _FAILURE = "通知を処理できない"
@@ -82,7 +76,6 @@ def _before_each_notification(backend: codex.AppServerManager, before: Callable[
 async def test_a_failed_notification_stops_own_app_server_before_failure_is_published(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """受信処理が止まった委譲先は、自身のApp Serverを止めてから失敗として公開し、別の委譲先のApp Serverとturnは続く。"""
     failing = asyncio.Event()
 
     async def before() -> None:
@@ -118,7 +111,6 @@ async def test_a_failed_notification_stops_own_app_server_before_failure_is_publ
 async def test_reader_failure_stops_app_server_before_failure_is_published(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """App Serverの出力を読めなくなった委譲先は、App Serverを止めてから失敗として公開する。"""
     async with harness.environment(tmp_path, monkeypatch) as (owner, backend, clients):
         session = await backend.start("作業", str(tmp_path))
         with _stopped_when_published(clients) as stopped:
@@ -132,7 +124,6 @@ async def test_reader_failure_stops_app_server_before_failure_is_published(
 
 @pytest.mark.asyncio
 async def test_kill_while_app_server_stops_waits_for_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """受信処理の停止からApp Serverを止めている間に届いたkillは、中断要求を送らずに失敗の公開を待って返す。"""
     failing = asyncio.Event()
 
     async def before() -> None:
@@ -152,7 +143,6 @@ async def test_kill_while_app_server_stops_waits_for_failure(tmp_path: Path, mon
             kill = asyncio.create_task(owner.kill(session.session_id, timeout=5))
             while not session.interrupt_requested and not kill.done():
                 await asyncio.sleep(0.01)
-            # killの受付後もApp Serverの停止が終わるまでは、失敗を公開せず、killも返さない。
             await asyncio.sleep(0.1)
             assert not kill.done()
             assert not session.terminal

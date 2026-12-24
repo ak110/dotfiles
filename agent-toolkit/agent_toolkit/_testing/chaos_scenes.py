@@ -1,9 +1,3 @@
-"""管理サービス、process-loop、複数の担当へ、障害と同時実行を重ねる場面。  pyfltr: allow-comment
-
-どれも公開のコマンド、MCP、保存先の範囲、偽のエンジンの記録だけを見る。製品の内部の関数は呼ばない。
-条件が破れたら`SceneFailed`、条件を確かめる所まで進めなかったら`NotReady`を送出する。
-"""
-
 from __future__ import annotations
 
 import concurrent.futures
@@ -19,7 +13,6 @@ import psutil
 from agent_toolkit._testing.chaos_world import NotReady, SceneFailed, World, until, world
 
 CPU_LIMIT = 0.5
-"""担当10人で、管理サービス、常駐、担当ごとのプロセスの合計が使ってよいCPUのコア数。  pyfltr: allow-comment"""
 _WORKERS = 10
 _MEASURE_SECONDS = 60
 
@@ -29,7 +22,7 @@ def _work(**plan: object) -> str:
 
 
 def _launch(directory: pathlib.Path | str, **plan: object) -> dict[str, str]:
-    return {"cwd": str(directory), "mode": "delegate", "prompt": _work(**plan), "model_type": "execute"}
+    return {"cwd": str(directory), "prompt": _work(**plan), "step": "execute"}
 
 
 def _started(answer: Mapping[str, Any]) -> str:
@@ -46,7 +39,6 @@ def _done(result: tuple[int, str], what: str) -> str:
 
 
 def double_start(w: World) -> str:
-    """同じレーンの担当を、MCPとCLIから同時に起動する。1人だけが動くこと（条件2）。  pyfltr: allow-comment"""
     repository = w.repository()
     item = w.item(repository, "レーンの仕事")
     conversation = w.supervise()
@@ -66,7 +58,6 @@ def double_start(w: World) -> str:
         raise NotReady("どちらの経路でも担当が動かなかった")
     if len(running) > 1:
         raise SceneFailed(f"同じレーンの作業ツリーで担当が{len(running)}人動いた: {running}")
-    # 起動の失敗を、製品が断ったことと取り違えない。  # pyfltr: allow-comment
     refused = [text for failed, text in ((answer["is_error"], answer["text"]), (code != 0, out)) if failed]
     if len(refused) != 1 or not (running[0] in refused[0] or "起動中か再開中" in refused[0]):
         raise NotReady(f"片方だけが断られた形になっていない: {json.dumps(answer, ensure_ascii=False)[-1000:]} / {out[-1000:]}")
@@ -74,7 +65,6 @@ def double_start(w: World) -> str:
 
 
 def crash(w: World) -> str:
-    """全部のプロセスが強制終了した後、担当が同じ会話を続け、結果が届くこと（条件1）。  pyfltr: allow-comment"""
     host = w.host()
     worker = _started(host.tool("start", _launch(w.work)))
     until(lambda: w.turns(worker), 60, "担当のturnの開始")
@@ -91,7 +81,6 @@ def crash(w: World) -> str:
 
 
 def service_restart(w: World) -> str:
-    """管理サービスが入れ替わっても担当が途切れず、受け取った後に動き直さないこと（条件1・2）。  pyfltr: allow-comment"""
     host = w.host()
     worker = _started(host.tool("start", _launch(w.work)))
     until(lambda: w.turns(worker), 60, "担当のturnの開始")
@@ -112,8 +101,6 @@ def service_restart(w: World) -> str:
 
 
 def rotation(w: World) -> str:
-    """オーケストレーターの2回の交代の後に終わる担当の結果が、今の会話へ1回届くこと（条件1）。  pyfltr: allow-comment"""
-    # 正常な終了は最長9分ためてから届くため、すぐ届く約束の「続行できない」結果を使う。  # pyfltr: allow-comment
     blocked = "続行できない区分: owner_input\n続行できない理由: 場面の仕事"
     current = w.supervise()
     worker = _started(w.inner_host(current).tool("start", _launch(w.work, result=blocked)))
@@ -122,7 +109,6 @@ def rotation(w: World) -> str:
     ended = time.time()
     w.finish(worker)
     time.sleep(20)
-    # 結果は、今のturnの区切りで次の入力として渡される。  # pyfltr: allow-comment
     w.finish(current)
 
     def delivered() -> list[dict[str, Any]]:
@@ -138,7 +124,6 @@ def rotation(w: World) -> str:
 
 
 def orphaned_item(w: World) -> str:
-    """WIを持つ担当が終わった後、そのWIがprocess-loopの「再開」の候補に戻ること（条件3）。  pyfltr: allow-comment"""
     repository = w.repository()
     item = w.item(repository, "持ち主が終わる仕事")
     register = ("config", "repos", "add", str(repository), "--edit", "allow", "--path", str(repository), "--process-loop")
@@ -159,13 +144,9 @@ def orphaned_item(w: World) -> str:
 
 
 def two_hosts(w: World) -> str:
-    """片方が送り先と通信できない間に2つのホストが同じWIを変えても、両方の変更が残り、操作が止まらないこと（条件3）。
-
-    pyfltr: allow-comment
-    """
     repository = w.repository()
     item = w.item(repository, "2つのホストが変える仕事")
-    time.sleep(1.1)  # WIのファイル名は秒の単位で決まる。  # pyfltr: allow-comment
+    time.sleep(1.1)
     other = w.item(repository, "無関係な仕事")
     _done(w.atk("wi", "commit"), "WIの送信")
     target = ("--target-repo", str(repository))
@@ -192,10 +173,6 @@ def two_hosts(w: World) -> str:
 
 
 def load(w: World) -> str:
-    """途中経過を送り続ける担当10人で、エンジンを除くCPUの合計が0.5コア以下であること（条件4）。  pyfltr: allow-comment
-
-    エンジンの子は除く。担当は1人につき毎秒5件の途中経過を送る。
-    """
     host = w.host()
     for _ in range(_WORKERS):
         _started(host.tool("start", _launch(w.work, delta=5)))

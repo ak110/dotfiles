@@ -1,5 +1,3 @@
-# SDKの制御境界と監視資源の終了を直接検証する。
-
 import asyncio
 import json
 import os
@@ -31,7 +29,6 @@ def _plugin(root: Path, version: str = "1.0.0") -> Path:
 
 
 def _installed(root: Path, **overrides: Any) -> dict[str, Any]:
-    # Claude plugin list --jsonの既存標本（plugin_roots_test.py）と同じ公開項目を使う。
     return {"id": "agent-toolkit@mine", "enabled": True, "scope": "user", "installPath": str(root), **overrides}
 
 
@@ -116,7 +113,6 @@ async def test_versioned_input_is_separate_from_server_copy(tmp_path: Path, inve
         assert (held / "skills/content.md").read_text(encoding="utf-8") == "初期内容"
         assert not (mirror / ".venv").exists()
         assert not mirror.is_symlink()
-        # 起動のたびに配布物を2回複製しないよう、切替先は世代の実体を共有する。  pyfltr: allow-comment
         assert reloader.resource_root is not None
         assert (mirror / "skills/content.md").samefile(reloader.resource_root / "skills/content.md")
         assert not reloader.matches(mirror / "skills/content.md")
@@ -209,14 +205,12 @@ async def test_invalid_inventory_never_enables_toolkit(tmp_path: Path, inventory
 async def test_copy_failure_preserves_previous_input(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inventory: SimpleNamespace, at: int | str
 ) -> None:
-    """コピー途中の失敗では固定pathに以前の完全な内容を残し、SDKの制御リクエストを送らない。"""
     root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
     inventory.items = [_installed(root)]
     options = _options(tmp_path, root)
     client = SimpleNamespace(_query=SimpleNamespace(_send_control_request=AsyncMock()))
     async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
         mirror = Path(options["plugins"][0]["path"])
-        # 内容が変わらない通知は複製しないため、導入元を更新して複製へ進ませる。  # pyfltr: allow-comment
         (root / "skills/content.md").write_text("更新後", encoding="utf-8")
         reloader.mark_changed()
         generations = tuple(mirror.parent.glob("generation-*"))
@@ -283,7 +277,6 @@ def test_source_root_keeps_development_path(tmp_path: Path) -> None:
 async def test_reload_switches_complete_input_before_control_request(
     tmp_path: Path, inventory: SimpleNamespace, new_version: str
 ) -> None:
-    """同版変更と版変更を固定pathへ先に反映し、SDK失敗時には前の完全な入力を復元する。"""
     root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
     inventory.items = [_installed(root)]
     options = _options(tmp_path, root)
@@ -348,7 +341,6 @@ async def test_settings_and_enabled_plugins_are_watched(tmp_path: Path, inventor
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("manual_observer")
 async def test_changes_are_coalesced_until_reload(tmp_path: Path, inventory: SimpleNamespace) -> None:
-    """連続通知は1回の待機で集約し、未反映状態はSDK成功まで保持する。"""
     root = _plugin(tmp_path / "checkout")
     inventory.items = [_installed(root)]
     async with claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop()) as reloader:
@@ -367,8 +359,6 @@ async def test_changes_are_coalesced_until_reload(tmp_path: Path, inventory: Sim
 
 
 def _response(root: Path, version: str = "1.0.0") -> dict[str, Any]:
-    # 2026-11-05にCLI 2.1.318 / SDK 0.2.177のinitialize→reload_pluginsで取得した応答を最小化。
-    # builtinはversionを持たず、失敗件数の項目名はerror_countである。
     return {
         "plugins": [
             {"name": "agent-toolkit", "path": str(root), "source": "agent-toolkit@inline", "version": version},
@@ -419,7 +409,6 @@ async def test_successful_reload_confirms_updated_input(tmp_path: Path, inventor
 async def test_unchanged_input_reloads_without_copying(
     tmp_path: Path, inventory: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """導入元の内容が変わらない変更通知では複製と世代の追加を省き、CLIへの再読み込みの指示だけを送る。  pyfltr: allow-comment"""
     root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
     inventory.items = [_installed(root)]
     options = _options(tmp_path, root)
@@ -726,7 +715,6 @@ async def test_inventory_unavailable_keeps_explicit_input_and_only_disables_watc
 async def test_unreclaimed_inventory_still_fails_and_hands_over_owned_processes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, versioned: bool
 ) -> None:
-    """子孫の停止を確認できない一覧取得は、版付き・非版付きとも作業を失敗させ、所有対象を回収へ渡す。"""
     root = _plugin(tmp_path / ("cache/mine/agent-toolkit/1.0.0" if versioned else "checkout"))
     unreclaimed = claude_plugins.process_tree.ReclaimError(["1234: claude plugin list"], [], context="run_with_timeout")
 
@@ -747,7 +735,6 @@ async def test_unreclaimed_inventory_still_fails_and_hands_over_owned_processes(
 async def test_monitor_start_failure_preserves_prepared_input_and_reclaims_monitor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inventory: SimpleNamespace, versioned: bool, failure: str
 ) -> None:
-    """必須入力を保ち、補助監視の外部失敗時も停止を確認して縮退する。"""
     root = _plugin(tmp_path / ("cache/mine/agent-toolkit/1.0.0" if versioned else "checkout"))
     inventory.items = [_installed(root)]
     stopped: list[bool] = []
@@ -803,7 +790,6 @@ async def test_reload_ignores_unused_source_and_builtin_fields(tmp_path: Path, i
 async def test_reschedule_failure_keeps_confirmed_reload_and_stops_monitor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inventory: SimpleNamespace
 ) -> None:
-    """SDK成功後の補助監視の失敗を、入力反映の失敗へ戻さない。"""
     root = _plugin(tmp_path / "checkout")
     inventory.items = [_installed(root)]
     async with claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop()) as reloader:
@@ -845,7 +831,6 @@ async def test_monitor_cleanup_and_programming_failures_are_not_hidden(
     with pytest.raises(expected, match="停止を確認できない|実装不良"):
         async with claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop()):
             pytest.fail("未解決の不良を縮退成功として扱った")
-    # 停止できなかった監視threadは、接続の終了処理で停止を再試行する。
     assert stops == ([True, True] if failure == "cleanup" else [True])
 
 
@@ -883,7 +868,7 @@ async def test_connections_share_one_registration_per_watch_target(tmp_path: Pat
 async def test_reload_accepts_listed_plugin_without_manifest(tmp_path: Path, inventory: SimpleNamespace) -> None:
     root = _plugin(tmp_path / "checkout")
     # 2026-11-07のCLI 2.1.319の`claude plugin list --json`で、typescript-lsp@claude-plugins-officialの導入先は
-    # LICENSEとREADME.mdだけを持ち、`.claude-plugin/plugin.json`を持たなかった。
+    # LICENSEとREADME.mdだけを持ち、`.claude-plugin/plugin.json`を持たなかった。 pyfltr: allow-comment(外部制約)
     bare = tmp_path / "cache/claude-plugins-official/typescript-lsp/1.0.0"
     bare.mkdir(parents=True)
     (bare / "README.md").write_text("readme", encoding="utf-8")
@@ -902,7 +887,6 @@ async def test_reload_accepts_listed_plugin_without_manifest(tmp_path: Path, inv
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("manual_observer")
 async def test_explicit_plugin_without_manifest_still_fails_reload(tmp_path: Path, inventory: SimpleNamespace) -> None:
-    """明示入力のmanifestの欠落は、一覧由来の省略と区別して再読み込みを失敗させる。"""
     root = _plugin(tmp_path / "checkout")
     inventory.items = [_installed(root)]
     async with claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop()) as reloader:
@@ -923,6 +907,7 @@ async def test_failed_reload_is_not_retriggered_by_inventory_in_use_markers(
 
     def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         # CLI 2.1.319の`claude plugin list --json`と同じく、一時ファイルを作成・改名・削除する。
+        # pyfltr: allow-comment(外部制約)
         marker = root / ".in_use/4242"
         marker.parent.mkdir(exist_ok=True)
         temporary = marker.with_name("4242.tmp.abcd")
@@ -961,7 +946,6 @@ def _marketplaces(path: Path, updated: str, **extra: dict[str, Any]) -> None:
 
 @pytest.mark.asyncio
 async def test_marketplace_timestamp_only_update_does_not_reload(tmp_path: Path, inventory: SimpleNamespace) -> None:
-    """2026-12-09、`lastUpdated`の書き換えのたびに全委譲先が再読み込みし、24分で156件を数えた。  pyfltr: allow-comment"""
     root = _plugin(tmp_path / "checkout")
     inventory.items = [_installed(root)]
     config = tmp_path / "config"

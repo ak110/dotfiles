@@ -19,8 +19,6 @@ class Account:
 
 @dataclasses.dataclass(frozen=True)
 class PaygPermission:
-    """週予算のNoneはunlimited、財布のNoneは未確認、空文字列は自ホスト分を表す。pyfltr: allow-comment"""
-
     wallet: str | None
     weekly_budget_usd: float | None
 
@@ -35,8 +33,6 @@ class Permissions:
 
 @dataclasses.dataclass(frozen=True)
 class Route:
-    """同一アカウント内の経路。枯渇後の空タプルは停止、Noneは経路・課金先の未確認を表す。pyfltr: allow-comment"""
-
     account: Account
     initial: Payment | None
     after_exhaustion: tuple[Payment, ...] | None
@@ -94,7 +90,6 @@ def _payment_denial(payment: Payment | None, route: Route, permissions: Permissi
 
 
 def check_route(route: Route, permissions: Permissions) -> Denial | None:
-    """最新の許可を渡して判定する。残枠と従量の見込み額は判定しない。pyfltr: allow-comment"""
     if (
         not route.account.identity
         or not permissions.account.identity

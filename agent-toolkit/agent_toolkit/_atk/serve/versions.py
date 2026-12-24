@@ -35,10 +35,8 @@ class VersionCheck:
     service: Service
     running: str | None
     published: str | None
-    # 比較はGitコミットで行い、読み手にはOIDの代わりに配布バージョンを示す。 pyfltr: allow-comment
     running_label: str | None = None
     published_label: str | None = None
-    # 公開先のOIDは特定できたが、そのcommitが手元に無く公開側を読めない。接続の失敗と分けて示す。 pyfltr: allow-comment
     unfetched: str | None = None
     contains_published: bool | None = False
     at_checkout_head: bool | None = None
@@ -254,13 +252,11 @@ def serve_running(host: str, port: int, *, strict: bool = False) -> str | None:
 
 
 def serves_without_revision(host: str, port: int) -> bool:
-    """サービスが応答するのに、動いているコードの版を返さない。  pyfltr: allow-comment"""
     answered, revision, _reason = _serve_identity(host, port, strict=True)
     return answered and revision is None
 
 
 def _serve_identity(host: str, port: int, *, strict: bool) -> tuple[bool, str | None, str]:
-    """稼働中のサービスの`(応答を読めたか, 版, 版がない理由)`を返す。  pyfltr: allow-comment"""
     connection = http.client.HTTPConnection({"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host), port, timeout=5)
     try:
         connection.request("GET", IDENTITY_PATH)
@@ -377,7 +373,6 @@ def comparison_checkout(cwd: pathlib.Path) -> pathlib.Path | None:
 
 
 def _comparison_status(checks: list[VersionCheck]) -> Literal["match", "mismatch"] | None:
-    """全ての対象を照合した結果。照合できない対象があれば、標準エラーへ理由を書いてNoneを返す。  pyfltr: allow-comment"""
     unknown = [
         check
         for check in checks
@@ -392,7 +387,6 @@ def _comparison_status(checks: list[VersionCheck]) -> Literal["match", "mismatch
 
 
 def _checkout_status(repo: pathlib.Path, target: str | None) -> Literal["match", "mismatch"] | None:
-    """`atk serve`を動かさないホストでは、作業ツリーが公開commitを含むかで判定する。  pyfltr: allow-comment"""
     try:
         head = full_oid(_git(repo, "rev-parse", "--verify", "HEAD"))
     except _GIT_ERRORS:
@@ -440,7 +434,6 @@ def show_versions(
         print(check.message(explain_serve_oid=True, other_publication=other))
         unresolved |= check.status != "match" and other is None
     if not checks:
-        # 比べるサービスがないホストでも、反映の確認が何も比べずに成り立たないようにする。  # pyfltr: allow-comment
         status = _checkout_status(repo, target)
         labels = {"match": "公開commitを含む", "mismatch": "公開commitを含まない", None: "確認不能"}
         print(f"作業ツリー（{repo}）: {labels[status]}")

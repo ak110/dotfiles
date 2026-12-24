@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import pathlib
+from collections.abc import Mapping
 from typing import Literal, TypedDict
 
 from agent_toolkit._agents_server import delegation_ownership, result_contract, result_projection, shared_layout
-from agent_toolkit._common import session_registry, session_state, task_documents
+from agent_toolkit._common import agents_db, session_registry, session_state, task_documents
 
 _REPLY_CLASSIFICATIONS = frozenset({"user_decision", "owner_input", "authorization"})
 
@@ -56,7 +57,9 @@ class ReplyNotice(TypedDict):
     next_action: str
 
 
-def continuation_notices(host_session_id: str | None, targets: set[str], state_root: pathlib.Path | None) -> list[ReplyNotice]:
+def continuation_notices(
+    host_session_id: str | None, targets: set[str], state_root: pathlib.Path | None, runner_agents: Mapping[str, bool]
+) -> list[ReplyNotice]:
     if host_session_id is None:
         return []
     tracked = session_state.read_state(host_session_id).get("agents_server_sessions")
@@ -70,7 +73,11 @@ def continuation_notices(host_session_id: str | None, targets: set[str], state_r
         and identifier not in targets
         and isinstance(record, dict)
         and record.get("owner_agent_id") == "main"
-        and record.get("pending_observation") is False
+        and (
+            runner_agents.get(identifier) is False
+            if agents_db.is_agent_id(identifier)
+            else record.get("pending_observation") is False
+        )
         and not record.get("kill_requested")
         and _owned_by(identifier, host_session_id, state_root)
         and (seconds := continuation_wait_seconds(identifier, state_root=state_root)) is not None

@@ -1,5 +1,3 @@
-"""ユーザーコメント節の改行保持契約を検証する。"""
-
 import pytest
 
 from agent_toolkit._atk.wi import user_comment
@@ -19,7 +17,6 @@ def test_split_returns_substrings_of_input(newline: str, has_heading: bool) -> N
 
 
 def test_update_user_comment_keeps_preserved_part_bytes() -> None:
-    """既存のCRLF部分を保持し、新しいコメント節だけをLFで組み立てる。"""
     original = "---\r\ntype: awi\r\n---\r\n\r\n本文\r\n\r\n## ユーザーコメント\r\n\r\n旧コメント\r\n"
 
     updated = user_comment.update_user_comment(original, "新コメント")
@@ -51,7 +48,6 @@ def test_empty_comment_keeps_structure_errors() -> None:
 
 
 def test_extract_and_has_reserved_heading_accept_crlf() -> None:
-    """CRLF本文の予約見出しを検出し、抽出結果をLFへ正規化する。"""
     text = "---\r\ntype: awi\r\n---\r\n\r\n本文\r\n\r\n## ユーザーコメント\r\n\r\n1行目\r\n2行目\r\n"
 
     assert user_comment.has_reserved_heading(text)

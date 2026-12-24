@@ -30,7 +30,6 @@ def test_state_dir_follows_xdg_state_home_rules(
 
 
 def test_state_dir_uses_local_app_data_on_windows(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """Windowsでは`LOCALAPPDATA`配下の`agent-toolkit`を使う。"""
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
 
     assert state_paths.state_dir(os_name="nt") == tmp_path / "local" / "agent-toolkit"

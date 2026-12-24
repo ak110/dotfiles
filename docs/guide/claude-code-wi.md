@@ -2,7 +2,8 @@
 
 作業を頼むときはAWIを[登録](#登録方法)する。
 質問や報告を受け取ったときは[UWIを確認して答える](#uwiへ回答する)。
-画面での操作は[atk serve](claude-code-serve.md#ワークアイテムの閲覧検索回答)、別ホストに結果を確認できない場合は[同期](#同期のタイミングとローカル操作)を確認する。
+画面での操作は[atk serve](claude-code-serve.md#ワークアイテムの閲覧検索回答)を参照する。
+登録や回答が別のホストの一覧に出ないときは、[同期](#同期のタイミングとローカル操作)を確認する。
 
 ## 登録方法
 
@@ -18,21 +19,6 @@
 
 モデル別ランチャーで作業した場合の自動終了と再開は[Claude Codeのモデル別ランチャー](claude-code-guide.md#claude-codeのモデル別ランチャー)を参照。
 
-### 別環境へ経緯を残して移す
-
-`atk wi add --batch`と画面の一括登録では、添付ファイルは移らない。
-経緯のあるWIは、移送先で経緯の保存と照合が終わるまで、移送元の`atk wi rm`を実行しない。
-削除まで自動で行うバッチは使わない。
-添付の相対パスは、移送元と移送先のそれぞれで`private-notes`のルートからたどる。
-
-1. 添付一覧は移送元の `atk wi show --all`（`--history` なし）で確認する。
-2. 許可された環境間で、一覧の相対パスにある添付を `history-source.md` など別の名前で渡す。
-   `history.md` は移送先で今後の経緯に使う予約名である。
-3. 移送先で登録結果のWI名を確かめ、`atk wi attach <移送先のWI名> <history-source.mdのパス>`で保存する。
-   `atk wi attachments <移送先のWI名>`で保存先を確認し、保存したファイルと移送元のファイルのSHA-256を比べる。
-   移送元で経緯が増えたときや照合できないときは、元の項目を残す。
-   別送分は通常の添付として読み、移送先で追加された経緯は`--history`で読む。
-
 ### コマンドで直接登録・編集する
 
 自分で書いた本文を登録するには`--body-file`を使う。
@@ -47,7 +33,6 @@ atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<そ�
 - 方針を確認してから進めるAWI（`--confirm-plan`）: frontmatterに`confirm_plan: true`を付けて登録する。
   `process-loop`や`process-wi`が詳細化と実装の前に方針案をUWIスレッドで提示し、合意を得てから進める（UWI・`--batch`・`--detailed`とは併用できない）。
   提供中の機能を止めるなど、製品の使い方が変わる変更の範囲をエージェントが決めたAWIには、エージェントもこの印を付ける
-
 - 抑制期限（cooldown）の使い方: 利用枠の回復時刻や公開の予定日のように時刻が分かる待ちに使う（競合の解消やCI修正のように作業で解ける条件には使わない）。
   上流の版の公開のように時刻が分からない出来事を待つときは、本文に`## 再確認の手順`（条件を確かめるコマンドか手順）を書いて`--recheck`を付けると、24時間後の期限の後の選定でオーケストレーターが手順を実行して確かめ、成り立たなければ再び24時間待つ。
   期限だけの変更は`atk wi edit <ファイル名> --cooldown-until <日時> --cooldown-reason <その時刻の根拠>`か`--recheck`、解除は`--cooldown-until ''`で行う
@@ -57,7 +42,7 @@ atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<そ�
   直し方は[対話で起票・コメント反映する](#対話で起票コメント反映する)の「着手前後の編集境界」で選ぶ
 - 処理中の項目: 画面か `atk wi list` で所有者の種類・場所（`<ユーザー>@<ホスト>`）・判定・着手からの経過を確認する。
   同じPCでもOSユーザーが異なる場合やWindowsとWSLでは別の場所になる。
-  時間だけでは戻らず、所有者の場所でセッションや担当の終了を確認すると `inbox` に戻る。
+  時間が経つだけでは戻らず、所有者の場所の`atk`がセッションや担当の終了を確かめると、自動で `inbox` に戻る。
   長期化・判定不能は `atk status` の要対応を見る。
   `atk wi process-loop status` と `atk config repos` で、所有者の場所に限らず、稼働中の場所に対象のcloneがあり `process_loop` の対象なら、手で戻さず巡回に任せる。
   どこも稼働していないか、稼働中の全場所で対象外と確かめた場合だけ、WI詳細の「inboxへ戻す」を使うか判断する。
@@ -114,6 +99,21 @@ AWIの本文は原稿の本文に変わり、マージ指定と関連する検�
 訂正や撤回は、該当するAWIにコメントを書いて対話で反映する。
 コメントの反映待ち、保留中、採用後、却下後は先行適用から外れる。
 
+### 別環境へ経緯を残して移す
+
+`atk wi add --batch`と画面の一括登録では、添付ファイルは移らない。
+経緯のあるWIは、移送先で経緯の保存と照合が終わるまで、移送元の`atk wi rm`を実行しない。
+削除まで自動で行うバッチは使わない。
+添付の相対パスは、移送元と移送先のそれぞれで`private-notes`のルートからたどる。
+
+1. 添付一覧は移送元の `atk wi show --all`（`--history` なし）で確認する。
+2. 許可された環境間で、一覧の相対パスにある添付を `history-source.md` など別の名前で渡す。
+   `history.md` は移送先で今後の経緯に使う予約名である。
+3. 移送先で登録結果のWI名を確かめ、`atk wi attach <移送先のWI名> <history-source.mdのパス>`で保存する。
+   `atk wi attachments <移送先のWI名>`で保存先を確認し、保存したファイルと移送元のファイルのSHA-256を比べる。
+   移送元で経緯が増えたときや照合できないときは、元の項目を残す。
+   別送分は通常の添付として読み、移送先で追加された経緯は`--history`で読む。
+
 ## UWIへの回答と状態確認
 
 ### UWIへ回答する
@@ -159,7 +159,8 @@ AWIには`priority`を`high`・`normal`・`low`の3つから付けられ、省�
 
 process-loopは、全リポジトリの着手できるAWIを`high`・`normal`・`low`の順、同じ優先度では登録の古い順に1列に並べ、上から割り当てる。
 依存でつながる項目は同じレーンにまとめる。
-順番は選び直さず、待つ条件を付けるか、見送りで閉じるか、同じ箇所を変えている別の場所に1回だけ任せる時にだけ外す。
+この順番は選び直さない。
+項目を列から外すのは、待つ条件を付ける時、見送りで閉じる時、同じ箇所を変えている別の場所に1回だけ任せる時だけである。
 
 ### 一覧・検索コマンド
 
@@ -184,12 +185,12 @@ process-loopは、全リポジトリの着手できるAWIを`high`・`normal`・
 
 ### 完了したWIをGit履歴に退避する
 
-2027年1月3日（UTC）以降、`atk serve` は裏の同期が成功した後、原則1日1回、採用・不採用から30日を過ぎたAWIとUWIを自動で退避する。
+2027年1月3日9時（日本時間）以降、`atk serve` は裏の同期が成功した後、原則1日1回、採用・不採用から30日を過ぎたAWIとUWIを自動で退避する。
 処理日時が分からない旧形式は、30日前までの履歴に同じパスと内容がある場合に限る。
 未完了のWIや未保存の変更は退避しない。
 
 退避後は対象リポジトリの作業ツリーで `atk wi grep --summary-only --state=all <検索語>` でファイル名と状態を調べ、`atk wi show <WIのファイル名>` で本文を読む。添付の場所は変わらない。
-浅い複製のprivate-notesでは退避時と本文の読み取り時に `git fetch --unshallow` で履歴を自動取得し、取得に失敗したときだけ `git fetch`（浅い複製なら `git fetch --unshallow`）を案内する。
+浅い複製のprivate-notesでは退避時と本文の読み取り時に `git fetch --unshallow` で履歴を自動取得し、取得に失敗したときは、private-notesで実行する `git fetch`（浅い複製なら `git fetch --unshallow`）を案内する。
 手動で調べる場合は `wi-archive/YYYYMM.json`（採番月）のファイル名に対応する `commit` と `path` を使い、`git show <commit>:<path>` で読む。
 再開には手動でファイルを複製せず、採用済みなら `atk wi return-to-inbox --state=adopted <WIのファイル名>`、不採用なら `atk wi return-to-inbox --state=rejected <WIのファイル名>` を使う。
 本文の`## 処理結果`から最後の採否の記録（採否・処理日時・対応commit・メモ）が除かれ、同じ名前でinboxへ戻り、台帳からその項目が消える。
@@ -270,15 +271,20 @@ process-loopは、別のPC、同じPCの別のOSユーザー、同じPCのWindow
 2. 処理するリポジトリをcloneし、`atk config repos set <リポジトリ> --process-loop --path <作業ツリー>`で対象にする。
 3. 各場所で、互いのSSHの接続先を`atk config add remote_hosts <ユーザー>@<ホスト>`で登録する。
    稼働の表示と画面に使うため、登録しなくても処理は進む。
-   同じPCのWindowsとWSLでユーザー名も同じなら、先にWSLのホスト名を変える。
-   WSLは既定でWindowsと同じホスト名を使うので、そのままでは`status`で見分けられず、`--to`を付けた伝言が両方に当たる。
-   変える前の名前で処理中のWIは、変えた後は自動で戻らない。
-   WSLでprocess-loopを動かしていたなら、止めてから`atk wi list`で、WSLが処理中のWIが無いことを確かめる。
-   WSLの`/etc/wsl.conf`の`[network]`に`hostname = <別の名前>`を書き、Windows側で`wsl --shutdown`（動いているWSLがすべて止まる）を実行してから起動し直す（[WSLの設定](https://learn.microsoft.com/windows/wsl/wsl-config)）。
+   同じPCのWindowsとWSLでユーザー名も同じなら、先に[WSLのホスト名を変える](#同じpcのwindowsとwslで動かす時)。
 4. `atk wi process-loop run`を実行するか、Linuxでは[サービスとして常駐](#linuxでサービスとして常駐させる)させる。
 5. `atk wi process-loop status`で、どの場所も稼働中と出ることを確かめる。
    接続できない場所は「応答なし」と出て、停止と区別できる。
    この端末だけを見るなら`--local`を付ける。
+
+#### 同じPCのWindowsとWSLで動かす時
+
+WSLは既定でWindowsと同じホスト名を使うので、そのままでは`status`で見分けられず、`--to`を付けた伝言が両方に当たる。
+変える前の名前で処理中のWIは、変えた後は自動で戻らない。
+WSLでprocess-loopを動かしていたなら、止めてから`atk wi list`で、WSLが処理中のWIが無いことを確かめる。
+WSLの`/etc/wsl.conf`の`[network]`に`hostname = <別の名前>`を書き、Windows側で`wsl --shutdown`（動いているWSLがすべて止まる）を実行してから起動し直す（[WSLの設定](https://learn.microsoft.com/windows/wsl/wsl-config)）。
+
+#### 伝言の届き方
 
 伝言（`atk wi process-loop tell`）は次のように届く。
 
@@ -325,7 +331,7 @@ atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":
 
 - 横断状況（`atk status`）: ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先の要対応・WI件数・レーン・取得不能情報を系統別に表示する。
   `--target-repo ~/project`で限定でき、最新のprivate-notesが必要なときだけ`--pull`を付ける
-- スーパーバイザー稼働（`atk wi process-loop status`）: スーパーバイザー自身の稼働と、直近3時間・30分の採用件数（参考値。3時間は要望・不具合・種別なしの内訳付き）、6時間以上放置されたWIを表示する。
+- スーパーバイザー稼働（`atk wi process-loop status`）: スーパーバイザー自身の稼働と、直近3時間・30分の採用件数（参考値。複数のAWIを束ねた代表と公開後の確認は数えない。3時間は要望・不具合・種別なしの内訳付き）、6時間以上放置されたWIを表示する。
   放置は、進められるのに担当がいない時間の合計で数える。
   利用枠のために始められない間は数えず、「枠待ち」の件数と最長の時間を分けて示す
 - CI失敗とGitHub Issue・PRの取り込み: オーケストレーターは30分ごとに`atk wi check-alerts --configured-repos`で巡回が有効な手元の全リポジトリを確認する。

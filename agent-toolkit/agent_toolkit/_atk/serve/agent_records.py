@@ -11,7 +11,6 @@ def agent_ids(roots: list[dict]) -> set[str]:
 
 
 def record_id(row: dict) -> str:
-    """記録を探すIDを返す。runnerで動く担当だけは、担当のIDと会話のIDが違う。  pyfltr: allow-comment"""
     return row.get("record_id") or row["id"]
 
 
@@ -46,9 +45,10 @@ def _select(records: dict[str, list[dict[str, str]]], wanted: set[str]) -> dict[
 
 
 class AgentRecordIndex:
-    """識別子から記録パスへの対応を、変更監視が記録の集合の変化を観測するまで再利用する。  pyfltr: allow-comment
+    """識別子から記録パスへの対応を、変更監視が記録の集合の変化を観測するまで再利用する。
 
     エージェント画面は一覧を数秒ごとに取得し直し、全記録の列挙は記録の総数に比例するためである。
+    pyfltr: allow-comment(判断の理由)
     """
 
     def __init__(self) -> None:
@@ -68,7 +68,6 @@ class AgentRecordIndex:
         if tracker is None:
             return locate_agent_records(claude_home, codex_home, wanted)
         with self._lock:
-            # 列挙の前に世代を読み、列挙の途中の変化は次の要求で列挙し直させる。  pyfltr: allow-comment
             generation = tracker.paths_generation()
             cached = self._cached
             if cached is None or cached[0] is not tracker or cached[1] != generation:
@@ -77,28 +76,17 @@ class AgentRecordIndex:
 
 
 def single_record(row: dict, records: dict[str, list[dict[str, str]]]) -> dict[str, str] | None:
-    """行の識別子とエンジンに合う記録が1件に定まれば返す。  pyfltr: allow-comment"""
     engine = row.get("engine")
     candidates = [record for record in records.get(record_id(row), []) if not engine or engine == record["engine"]]
     return candidates[0] if len(candidates) == 1 else None
 
 
 class TitleCache:
-    """根の行へ、会話の最初の発話を題名として付ける。  pyfltr: allow-comment
-
-    根の行は委譲先と違いラベルを持たず、エンジン名だけではどの会話か区別できない。
-    serveのホストの根はserveが、他のホストの根はそのホストの補助プロセスが、同じ規則で付ける。
-    最初の発話は変わらないため、読めた題名を記録のパスごとに保ち、一覧から消えた根の分は捨てる。
-    読めなかった題名は保たず、記録が書き足された後の取得で読み直す。
-    一覧の取得は別々のスレッドで重なるため、保持する題名の読み書きはロックの中で行う。
-    """
-
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._titles: dict[str, str] = {}
 
     def attach(self, roots: list[dict], records: dict[str, list[dict[str, str]]] | None = None) -> None:
-        """`record`を持つ根はそれを、持たない根は`records`から1件に定まる記録を読む。  pyfltr: allow-comment"""
         located = {id(row): row.get("record") or single_record(row, records or {}) for row in roots}
         current = {record["path"] for record in located.values() if record is not None}
         with self._lock:

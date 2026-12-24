@@ -7,7 +7,6 @@ from types import ModuleType
 from agent_toolkit._common import network_failures
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
-# pyfltr: allow-comment update-dotfilesの依存導入前は同じGit起動部をローカルの退避操作だけに使う。
 _retry_functools: ModuleType | None
 _retry_http: ModuleType | None
 try:
@@ -116,7 +115,6 @@ def retry_call[T](
     logger: logging.Logger = _LOG,
     loglevel: int = logging.WARNING,
 ) -> T:
-    """操作に残り秒数を渡す。期限は既存のmonotonic時刻を指定し、試行ごとに延長しない。 pyfltr: allow-comment"""
     schedule = _Schedule(deadline, max_retries, initial_delay, retry_if, logger, loglevel)
 
     @schedule.decorator

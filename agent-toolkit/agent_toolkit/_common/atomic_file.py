@@ -1,9 +1,3 @@
-"""Claude Code agent-toolkit: 一時ファイル経由の原子的書き込み共通ヘルパー。
-
-`_common/session_state.py`のセッション状態書き込みと`_atk/review_table.py`のレビュー指摘管理表の書き込みが
-同一の一時ファイル経由`os.replace`パターンを個別に持っていたため、本モジュールへ集約する。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -13,8 +7,6 @@ import time
 from pathlib import Path
 lazy import logging
 
-# 短命な読取ハンドルとの競合だけを待つ。保存やbackendの起動は繰り返さない。
-# 表示更新を長く止めないため、待つ時間の合計は1秒未満に収める。
 _REPLACE_RETRY_DELAYS = (0.01, 0.02, 0.04, 0.08, 0.16)
 
 
@@ -32,14 +24,6 @@ def _replace(source: str, destination: Path) -> None:
 
 
 def atomic_write(path: Path, content: str | bytes, *, fsync: bool = False) -> None:
-    """同一ディレクトリの一時ファイル経由で`content`を原子的に書き込む。
-
-    一時ファイル作成→書き込み→（`fsync=True`時はディスクへの同期→）`os.replace`の順で実行し、
-    書き込み中断時は旧ファイル内容が残るよう保証する。
-    `fsync`は呼び出し元の耐障害性要件に応じて指定する（指定しなければ無効）。
-    `content`が文字列ならUTF-8で、バイト列ならそのまま書く。
-    """
-    # 符号化の失敗（単独サロゲートなど）で一時ファイルの記述子を開いたまま抜けないよう、確保より前に符号化する。
     data = content if isinstance(content, bytes) else content.encode("utf-8")
     parent = path.parent
     parent.mkdir(parents=True, exist_ok=True)

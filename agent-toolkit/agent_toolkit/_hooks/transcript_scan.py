@@ -1,11 +1,3 @@
-"""Stop系の判定とPreToolUse・PostToolUseが共有する、transcriptのエントリの取得と走査。
-
-判定用の記録と待機の末尾署名は`agent_toolkit._common.transcript`が読み、本モジュールは同じhookプロセスでの解析結果の再利用、
-Stop時の書き込み完了の待機、走査範囲（sidechainの扱い）とtool_use・tool_resultの取り出しを担う。
-
-pyfltr: allow-comment
-"""
-
 import contextlib
 import contextvars
 import dataclasses
@@ -16,12 +8,9 @@ lazy import time
 
 lazy from agent_toolkit._common import transcript as _transcript
 
-# 同一hookプロセスで複数判定モジュールが同じtranscriptの解析済みエントリを再利用するためのキャッシュ。
-# 1エントリー限定（`background_tasks._PENDING_ASYNC_WORK_CACHE`と同じ方式）。`transcript_path`のみをキーとし、
-# フラッシュ待機（`wait_for_end_turn`）と解析（`_transcript.read_transcript_entries`）の両方を1回に集約する。
 _TRANSCRIPT_ENTRIES_CACHE: dict[str, list[dict]] = {}
 
-# 末尾到着待ちが変更の検出に読む末尾の長さ。Claude Codeは記録へ追記するため、同サイズの更新は末尾に現れる。
+# Claude Codeは記録へ追記するため、同サイズの更新は末尾に現れる。 pyfltr: allow-comment(外部制約)
 _TAIL_BYTES = 65536
 
 
@@ -59,14 +48,6 @@ def read_stop_entries(path: str) -> list[dict]:
 
 
 def read_transcript_entries_cached(transcript_path: str) -> list[dict]:
-    """transcriptのフラッシュ待機と解析を同一プロセス内で1回に集約して返す。  pyfltr: allow-comment
-
-    `is_pending_async_work`と他の判定モジュールが
-    同じStop入力のtranscriptを走査する際、`wait_for_end_turn`によるポーリングと
-    `_transcript.read_transcript_entries`によるJSONL解析の重複実行を避ける。
-    同一`transcript_path`への2回目以降の呼び出しは、直前の解析結果をそのまま返す。
-    `transcript_path`が変わった場合はキャッシュを入れ替える。
-    """
     scope = _STOP_TRANSCRIPT.get()
     if scope is not None and scope.path == transcript_path:
         return read_stop_entries(transcript_path)
@@ -95,8 +76,7 @@ def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcr
     前回のpollから変わっていない間は全量の読取・デコード・行分割を省いて直前の判定（未到着）を使い続ける。
     追記、置換と縮小はファイルの観測値で、更新時刻の分解能の内側で起きた同サイズの更新は末尾の内容で検出する。
     未変更の記録をpollごとに全量で読むと、待機あたりのコストが記録の大きさに比例して増えるためである。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     deadline = time.monotonic() + timeout
     poll = 0.05
@@ -154,11 +134,6 @@ def iter_assistant_blocks(entries: list[dict], *, include_sidechain: bool = Fals
 
 
 def last_tool_use_block(entries: list[dict]) -> dict | None:
-    """最新assistantメッセージ内で最後に現れたtool_useブロックを返す。
-
-    最初に得た（最新の）メッセージのtool_useのみ対象とし、ターン内で最後に出現したtool_useを使う。
-    メッセージをまたいで探さない。tool_useが存在しない場合は`None`を返す。
-    """
     for entry in reversed(entries):
         if entry.get("type") != "assistant" or entry.get("isSidechain"):
             continue
@@ -184,7 +159,6 @@ def tool_result_text_blocks(content: object) -> list[str]:
 
 
 def extract_tool_result_id(message: dict) -> str | None:
-    """userメッセージの`content`配列内の`tool_result`ブロックから`tool_use_id`を抽出する。"""
     content = message.get("content")
     if not isinstance(content, list):
         return None

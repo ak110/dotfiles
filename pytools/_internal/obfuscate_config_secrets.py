@@ -1,8 +1,3 @@
-"""`atk config`に平文で残る資格情報を、旧版の読み手が残っていなければ難読化した形へ移す。  pyfltr: allow-comment
-
-旧版の読み手が残る間は移さず、次の更新の適用で再び試す。
-"""
-
 import logging
 
 from agent_toolkit._atk import config_settings

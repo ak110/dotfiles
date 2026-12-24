@@ -59,7 +59,6 @@ def test_a_bundled_request_is_counted_once_and_a_solo_merge_counts(tmp_path: Pat
         "20261202-000000-001.md": f"depends_on: [{bundle}]",
         bundle: "source: implement\nmerge_branch: bundle",
         "20261202-000000-003.md": "source: implement\nmerge_branch: solo",
-        # 引き渡した通常のAWIと、それに後から依存したAWIは、束ねた組ではない。  pyfltr: allow-comment
         "20261202-000000-004.md": "source: agent\nmerge_branch: handoff/lane-01",
         "20261202-000000-005.md": "depends_on: [20261202-000000-003.md, 20261202-000000-004.md]",
     }.items():

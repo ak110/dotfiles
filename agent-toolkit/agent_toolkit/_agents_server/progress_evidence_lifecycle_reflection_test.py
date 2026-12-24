@@ -47,7 +47,6 @@ def _reflection(tmp_path: pathlib.Path, text: str) -> progress_evidence_lifecycl
     ids=["no-fields", "environment-differs", "target-with-branch", "target-differs"],
 )
 def test_reflection_ignores_target_and_environment_fields(tmp_path: pathlib.Path, extra: dict[str, str]) -> None:
-    """`対象`と`環境`の表記を問わず残る欄が正しい記録は反映済みと読み、担当が無ければ`action`にする。  pyfltr: allow-comment"""
     reflected, waiting, available = _reflection(tmp_path, _record({**_VALID, **extra}))
     assert (reflected, waiting) == (True, False)
     status = progress_findings.observation_status(
@@ -67,7 +66,6 @@ def test_reflection_ignores_target_and_environment_fields(tmp_path: pathlib.Path
     ids=["short-oid", "no-time", "naive-time", "empty-result"],
 )
 def test_reflection_rejects_malformed_evidence(tmp_path: pathlib.Path, evidence: dict[str, str]) -> None:
-    """残る欄の書式が誤った記録は反映済みと読まず、点検は`unknown`にする。  pyfltr: allow-comment"""
     reflected, waiting, available = _reflection(tmp_path, _record(evidence))
     assert reflected is None
     status = progress_findings.observation_status(

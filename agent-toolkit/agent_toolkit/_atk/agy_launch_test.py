@@ -1,5 +1,3 @@
-"""agyの公開CLI契約（実機agy --help）へ、各ランチャーの入力を接続する。"""
-
 import argparse
 import json
 import os

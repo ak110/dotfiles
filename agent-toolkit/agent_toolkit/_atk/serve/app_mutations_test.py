@@ -117,10 +117,6 @@ async def test_mutations_reject_rebase_in_progress_with_409(
 async def test_mutation_waits_for_sync_lock(
     tmp_path: pathlib.Path, make_clean_repo: typing.Callable[..., pathlib.Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """共通ロックを保持する同期の間に届いた更新は、同期の終了を待ってから保存する。
-
-    待たずに書き込むと、同期が作業ツリーを書き換えている途中の状態へ変更を書き込む。
-    """
     notes = _rebasing_notes(tmp_path, make_clean_repo)
     rebase_dir = subprocess.run(
         ["git", "-C", str(notes), "rev-parse", "--git-path", "rebase-merge"], check=True, capture_output=True, text=True
@@ -199,7 +195,6 @@ async def test_commit_api_keeps_changed_boolean(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry_state", ["inbox", "adopted", "rejected"])
 async def test_web_edits_commit_locally_before_remote_sync(tmp_path: pathlib.Path, entry_state: str) -> None:
-    """画面の連続編集はremoteの応答を待たず、明示同期で両commitを反映する。"""
     remote = tmp_path / "remote.git"
     notes = tmp_path / "private-notes"
 
@@ -329,10 +324,6 @@ async def test_answer_api_waits_for_lock_held_by_another_writer(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """回答APIは定期同期の待機上限を超えて保持されたロックの解放を待ち、競合で失敗しない。
-
-    低速な環境では定期同期のfetch・pushが数秒に及ぶため、その間の保存を409で失敗させない。
-    """
     lock_path = tmp_path / "repo.lock"
     attempting: asyncio.Queue[float] = asyncio.Queue()
     loop = asyncio.get_running_loop()
@@ -386,7 +377,6 @@ async def test_answer_api_waits_for_lock_held_by_another_writer(
             )
         )
         first_attempt = await attempting.get()
-        # 定期同期の短い期限を越えても取得失敗が続くことを観測してから解放する。
         while await attempting.get() - first_attempt < contention_interval:
             pass
         assert not request.done()
@@ -434,8 +424,6 @@ async def test_remove_api_returns_edit_conflict_before_target_repo_validation(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """取得後に非UTF-8へ書き換えられた削除対象は、対象リポジトリの一致を確かめる前に削除の競合として返す。"""
-
     _disable_wi_git(monkeypatch)
     inbox = _fixed_path(tmp_path, "entry.md").parent
     inbox.mkdir(parents=True, exist_ok=True)
@@ -473,8 +461,6 @@ async def test_answer_and_remove_apis_return_edit_conflict_when_concurrent_chang
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """別主体が移動した回答・削除対象を409競合として保全する。"""
-
     @contextlib.contextmanager
     def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
         for path in (answer_inbox, remove_inbox):

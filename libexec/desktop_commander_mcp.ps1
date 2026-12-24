@@ -1,6 +1,4 @@
-﻿# DesktopCommanderBridge・McpAuthProxyの停止と再開を、bootstrap、post-apply、`update_stopped.ps1`の共通の再開で共用する。  pyfltr: allow-comment
-# 止めたことは`update_stopped.ps1`と同じ目印のファイルで渡す。停止の対象はタスクとその起動したプロセスの木に限る。  pyfltr: allow-comment
-$DesktopCommanderMcpTaskNames = @('DesktopCommanderBridge', 'McpAuthProxy')
+﻿$DesktopCommanderMcpTaskNames = @('DesktopCommanderBridge', 'McpAuthProxy')
 $DesktopCommanderMcpPorts = @{ DesktopCommanderBridge = 8010; McpAuthProxy = 8020 }
 $DesktopCommanderMcpWaitSeconds = 30
 
@@ -25,7 +23,6 @@ function Get-DesktopCommanderMcpTaskFolder {
     return $service.GetFolder('\')
 }
 
-# タスク名だけでは所有を判断できない。登録工程の単一の実行アクションと旧配置を区別する。  pyfltr: allow-comment
 function Get-DesktopCommanderMcpDefinitionKind {
     param($Task, [string]$Name)
     if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
@@ -77,7 +74,8 @@ function Assert-DesktopCommanderMcpMigration {
     elseif ($conf -match '^~[\\/]') { $conf = Join-Path $env:USERPROFILE $conf.Substring(2) }
     try {
         $path = Join-Path $conf 'store.json'
-        # PowerShellのJSON処理はBOMや末尾のカンマを許すため、移行元と同じPythonで検査する。  pyfltr: allow-comment
+        # PowerShellのJSON処理はBOMや末尾のカンマを許すため、移行元と同じPythonで検査する。
+        # pyfltr: allow-comment(外部制約)
         $python = Get-DesktopCommanderMcpPython $Task
         $check = "import json, pathlib, sys; data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')); sys.exit(not isinstance(data, dict))"
         & $python -I -S -c $check $path 2>$null
@@ -133,7 +131,6 @@ function Get-DesktopCommanderMcpProcessTree {
                 $missing = if ($null -eq $parent.CreationDate) { $parent } else { $process }
                 throw "PID=$($missing.ProcessId) のCreationDateがありません。"
             }
-            # 親より古い子は、同じPIDを以前に使っていたプロセスの子である。  pyfltr: allow-comment
             if ($process.CreationDate -lt $parent.CreationDate) { continue }
             $found[$process.ProcessId] = $process
             $queue.Enqueue($process)
@@ -147,14 +144,14 @@ function Open-DesktopCommanderMcpProcess {
     $id = $Listed.ProcessId
     $current = Get-DesktopCommanderMcpProcess $id
     if (-not $current) { return }
-    # 時刻を比較する前にハンドルを保持し、停止と終了待ちにもこの個体を使う。  pyfltr: allow-comment
     try {
         if (-not $current.Handle) { throw "PID=$id のハンドルを取得できません。" }
         if ($current.HasExited) { return }
         $started = $current.StartTime
         if ($null -eq $started) { throw "PID=$id のStartTimeがありません。" }
         if ($null -eq $Listed.CreationDate) { throw "PID=$id のCreationDateがありません。" }
-        # CIMの生成日時はマイクロ秒精度なので、100nsの末尾桁をそろえてPIDの再利用を見分ける。  pyfltr: allow-comment
+        # CIMの生成日時はマイクロ秒精度なので、100nsの末尾桁をそろえてPIDの再利用を見分ける。
+        # pyfltr: allow-comment(外部制約)
         $started = $started.ToUniversalTime()
         if ($started.AddTicks(-($started.Ticks % 10)) -ne $Listed.CreationDate.ToUniversalTime()) { return }
         $current
@@ -243,7 +240,6 @@ function Test-DesktopCommanderMcpReady {
         }
         return $true
     } catch {
-        # 旧配置を消す条件なので、タスクがないときも照会に失敗したときも残す。  pyfltr: allow-comment
         return $false
     }
 }
@@ -277,7 +273,8 @@ function Invoke-DesktopCommanderMcpTask {
         if ($Resume) {
             $legacy = Join-Path $env:LOCALAPPDATA 'dotfiles\update-stopped\desktop-commander-mcp'
             if (Test-Path -LiteralPath $legacy) {
-                # 旧目印は両方の起動を要求していた。両方に引き継いでから旧目印を消す。  pyfltr: allow-comment
+                # 旧目印は両方の起動を要求していた。両方に引き継いでから旧目印を消す。
+                # pyfltr: allow-comment(判断の理由)
                 foreach ($name in $DesktopCommanderMcpTaskNames) { Set-DesktopCommanderMcpMarker $name }
                 Remove-Item -LiteralPath $legacy -Force
             }

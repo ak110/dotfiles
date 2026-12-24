@@ -24,8 +24,6 @@ _SCRIPT = pathlib.Path(__file__).with_name("update_dotfiles.py")
 
 @dataclass(frozen=True)
 class _UvOutput:
-    """uvが標準エラーへ書いた1行と、その保存先を運ぶ。"""
-
     raw: bytes
     log: pathlib.Path | None = None
 
@@ -44,7 +42,6 @@ def _event(line: bytes) -> _UvOutput:
 def _forward(event: _UvOutput) -> None:
     if (log := event.log) is not None:
         try:
-            # agent_toolkitをimportしない単体スクリプトのため、共有のatomic_writeを使わない。  pyfltr: allow-comment
             log.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=log.parent, delete_on_close=False) as output:
                 output.write(event.raw)
@@ -85,19 +82,16 @@ def restore_stderr() -> None:
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         if not kernel.SetStdHandle(-12, ctypes.c_void_p(msvcrt.get_osfhandle(2))):
             raise ctypes.WinError(ctypes.get_last_error())
-        # コンソールではWindowsConsoleIO、リダイレクト先ではFileIOを選び直す。
-        # 標準ストリームとしてプロセスの終了まで使う。
         sys.stderr = sys.__stderr__ = open(  # noqa: SIM115
             2, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False
         )
 
 
 def _child_environment(value: str) -> dict[str, str]:
-    """更新本体へ渡す環境を返す。中継自身の仮想環境の実行ファイルの場所はPATHから外す。 pyfltr: allow-comment
-
-    `uv run --no-cache`で起動した中継は実行ごとに名前の変わる一時環境で動き、uvがその場所をPATHの先頭へ加える。
+    """`uv run --no-cache`で起動した中継は実行ごとに名前の変わる一時環境で動き、uvがその場所をPATHの先頭へ加える。
     中継は依存を持たず、更新本体は自分の`uv run`環境を使うため、この場所を子へ渡す必要はない。
     渡すと、post-applyが起動条件の同一性に使うPATHが実行ごとに変わり、変更がない回の再利用判定が成立しなくなる。
+    pyfltr: allow-comment(判断の理由)
     """
     environment = {**os.environ, _STDERR: value}
     if sys.prefix == sys.base_prefix:

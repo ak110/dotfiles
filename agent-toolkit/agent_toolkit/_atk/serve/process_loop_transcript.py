@@ -1,10 +1,5 @@
-"""process-loop画面の発話を、process-loopの歴代のオーケストレーターの記録から新しい側のページ単位で読む。  pyfltr: allow-comment
-
-歴代のオーケストレーターはスーパーバイザーの`state.json`の`orchestrators`（採用と同じ1回の保存で書く）にあり、各世代の記録はセッションの記録の探索で引く。
-ページの位置は（世代の番号, 記録内のバイト位置）の組で、記録は追記だけなので後から読んでも同じ発話を指す。
-交代の後も担当のIDは変わらないため、世代の会話は`orchestrator_identity.generations`が決める。1世代の中で会話が替わった時は、前の会話の記録に今の会話の記録を続けた1本とみなして位置を決める。
-1ページは指定の位置より前を末尾から逆向きに読み、必要な世代の必要な範囲だけを読む。
-発話の形はセッション画面の詳細のイベントと同じにし、画面は同じ部品で描画する。send_to_userの呼び出しの`message`もアシスタントの発話として含める（送達の成否は区別しない）。
+"""ページの位置は（世代の番号, 記録内のバイト位置）の組で、記録は追記だけなので後から読んでも同じ発話を指す。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -37,8 +32,6 @@ _CURSOR = re.compile(r"(\d{1,9}):(\d{1,15})")
 
 @dataclasses.dataclass(frozen=True)
 class Cursor:
-    """この位置より前（古い側）を次のページとして読む。  pyfltr: allow-comment"""
-
     generation: int
     offset: int
 
@@ -56,13 +49,10 @@ class Cursor:
 @dataclasses.dataclass(frozen=True)
 class Page:
     events: list[dict[str, typing.Any]]
-    """古い順の発話。各発話の`position`（世代, 行頭のバイト位置, 行内の順）で新しい発話を見分ける。  pyfltr: allow-comment"""
     before: Cursor | None
-    """さらに古い発話を読む位置。無ければ`None`。  pyfltr: allow-comment"""
 
 
 def generations(directory: pathlib.Path) -> list[tuple[int, tuple[str, ...]]]:
-    """歴代のオーケストレーターの（世代の番号, 会話のIDの並び）を古い順に返す。  pyfltr: allow-comment"""
     rows = orchestrator_identity.generations(state_file.read(directory), directory.parent.parent)
     found = {row["generation"]: names for row, names in rows if isinstance(row.get("generation"), int)}
     return sorted(found.items())
@@ -71,7 +61,6 @@ def generations(directory: pathlib.Path) -> list[tuple[int, tuple[str, ...]]]:
 def _records(
     names: tuple[str, ...], claude_home: pathlib.Path, codex_home: pathlib.Path
 ) -> list[tuple[str, pathlib.Path, int]]:
-    """1世代の会話の記録を、（エンジン, 記録, 世代の中での先頭の位置）で古い順に返す。  pyfltr: allow-comment"""
     records = [find_session_record(name, claude_home=claude_home, codex_home=codex_home) for name in names]
     found = []
     for record in records:
@@ -95,11 +84,6 @@ def read_page(
     codex_home: pathlib.Path,
     after: Sequence[int] | None = None,
 ) -> Page:
-    """`before`より前の発話を新しい側から`limit`件以上（1行の発話は分けない）読み、古い順で返す。  pyfltr: allow-comment
-
-    `after`（読み終えた最後の発話の`position`）を渡すと、その発話を含む行まで読んで止め、古い記録を読み直さない。
-    その位置に今も発話が無ければ、記録が替わったとみなして`after`を使わない。
-    """
     history = generations(directory)
     numbers = [number for number, _ in history]
 
@@ -143,7 +127,6 @@ def _floor(
     after: Sequence[int],
     records_of: Callable[[tuple[str, ...]], list[tuple[str, pathlib.Path, int]]],
 ) -> Cursor | None:
-    """`after`の発話が今も同じ位置にあれば、その行頭を返す。  pyfltr: allow-comment"""
     generation, target, ordinal = after
     names = dict(history).get(generation)
     if names is None:
@@ -166,10 +149,6 @@ def _oldest_first(pages: list[list[dict[str, typing.Any]]]) -> list[dict[str, ty
 
 
 def _lines_before(path: pathlib.Path, end: int | None, first: int = 0) -> Iterator[tuple[int, bytes]]:
-    """行頭の位置`first`から`end`より前までの完全な行を、行頭の位置と新しい順に返す。
-
-    `end`の`None`は書きかけの最終行を除く末尾。  pyfltr: allow-comment
-    """
     try:
         stream = path.open("rb")
     except FileNotFoundError:
@@ -185,7 +164,6 @@ def _lines_before(path: pathlib.Path, end: int | None, first: int = 0) -> Iterat
             block = stream.read(position - start) + carry
             position = start
             if trim:
-                # 書き込み中の最終行（LFで終わらない）はまだ発話として読まない。  pyfltr: allow-comment
                 cut = block.rfind(b"\n")
                 if cut < 0:
                     carry = b""
@@ -215,7 +193,6 @@ def _utterances(engine: str, line: bytes, path: pathlib.Path, offset: int) -> li
     for event in session_record_format.record_events(engine, [record]):
         report = report_message(event)
         if report is not None:
-            # send_to_userの呼び出しの`message`をアシスタントの発話として出す。送達の成否は区別しない。  pyfltr: allow-comment
             event = dataclasses.replace(event, kind="assistant", text=report, name=None, detail=None, call_id=None)
         if event.text and event.kind in {"user", "assistant", "injected"}:
             utterances.append(event.to_json())
@@ -227,8 +204,6 @@ def register(
     context: SessionsContext,
     directory: Callable[[], pathlib.Path] = orchestrator_identity.supervisor_directory,
 ) -> None:
-    # SSH先のヘルパーはページの読み取りだけを使い、quartを持たない。  pyfltr: allow-comment
-    # 画面の部品は遠隔の読み取りを経て本モジュールへ戻るため、登録のときに読む。  pyfltr: allow-comment
     import quart
 
     from agent_toolkit._atk.serve import loop_observations, process_loop_remote
@@ -269,7 +244,6 @@ def register(
                     report["next_release"] = row["next_release"]
                 reports.append(report)
         except Exception:  # noqa: BLE001
-            # pyfltr: allow-comment 旧版の遠隔ヘルパーや読めない履歴は「未報告」と区別する。
             return json_no_store({"host": host, "state": "unavailable"})
         return json_no_store(
             {"host": host, "state": "ok" if reports else "none", "reports": reports, "scheduled": result.get("scheduled", [])}
@@ -291,7 +265,6 @@ def register(
                 raise ValueError("指示の形式が不正")
         except Exception:  # noqa: BLE001
             return json_no_store({"host": host, "state": "unavailable"})
-        # pyfltr: allow-comment 段取りを返さない旧版の遠隔ヘルパーは、続けて守る指示だけを示し段取りは読めないと示す。
         reason = result.get("lane_reason")
         if result.get("lane_reason_state") == "ok" and isinstance(reason, dict):
             lane_reason = {"lane_reason_state": "ok", "lane_reason": {"text": reason.get("text"), "at": reason.get("at")}}
@@ -320,7 +293,6 @@ def register(
         running = await read_thread.run(state_file.is_running, root)
         host = loop_observations.active(store, quart.request.args.get("place"))
         if before is not None and "host" in arguments and arguments["host"] != (host or ""):
-            # pyfltr: allow-comment 古い側の位置は読んだホストの記録の中の位置なので、表示するホストが替わったら空で返す。
             return json_no_store({"events": [], "before": None, "running": running, "host": host})
         if host is not None:
             events, older = loop_observations.page_for(store, host, before, limit)
@@ -335,7 +307,6 @@ def register(
             events, older = page.events, None if page.before is None else str(page.before)
         joined = {}
         if after is not None:
-            # 画面が持つ発話は送り直さない。`joined`が偽なら、間の発話がこのページに入りきっていない。  pyfltr: allow-comment
             joined = {"joined": older is None or any(event["position"] <= after for event in events)}
             events = [event for event in events if event["position"] > after]
         return json_no_store(

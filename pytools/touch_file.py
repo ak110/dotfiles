@@ -46,21 +46,12 @@ def main() -> None:
     for target in args.targets:
         touch_path(target, target_time, recursive=args.recursive)
 
-    # Windowsの「送る」経由実行ではコマンドプロンプトが自動で閉じるため、
-    # 結果を確認できるようキー入力待ちで停止する (C# 版踏襲)。
-    # パイプ入力ではコンソールから次のキーを受け取れないため待機しない。
     if interactive and sys.platform == "win32" and sys.stdin.isatty():
         _wait_keypress()
     sys.exit(0)
 
 
 def _print_targets(targets: list[pathlib.Path]) -> None:
-    """対象一覧と現在 mtime を表示する。
-
-    シンボリックリンクとジャンクションは `touch_path` がリンク自身を処理するため、
-    表示側も同じ条件で判定する（参照先消失時の挙動を実処理と揃える）。
-    `lstat` を使い、リンクの場合はリンク自身の mtime を表示する。
-    """
     print("対象ファイル：")
     for target in targets:
         if _is_link(target) or target.exists():
@@ -90,7 +81,6 @@ def touch_path(path: pathlib.Path, time: datetime.datetime, *, recursive: bool =
 
 
 def _is_link(path: pathlib.Path) -> bool:
-    """シンボリックリンクまたはWindowsのディレクトリジャンクションかを返す。"""
     return path.is_symlink() or path.is_junction()
 
 
@@ -102,7 +92,6 @@ def _touch_link(path: pathlib.Path, timestamp: float) -> None:
 
 
 def _wait_keypress() -> None:
-    """Windows でキー入力を待つ。msvcrt 未導入環境では no-op。"""
     try:
         msvcrt = winutils.import_msvcrt()
     except ImportError:

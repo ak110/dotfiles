@@ -22,7 +22,6 @@ pytestmark = [
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_initial_sync_shows_work_item_loading(browser_harness: _BrowserHarness) -> None:
-    """初回表示はGit同期を待たず、一覧取得中だけナビゲーションへ表示する。"""
     page = browser_harness.page
     entries_started = asyncio.Event()
     release_entries = asyncio.Event()
@@ -81,7 +80,6 @@ async def test_external_work_item_refresh_keeps_existing_list(browser_harness: _
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_switching_between_normal_and_waiting_does_not_wait_for_the_server(browser_harness: _BrowserHarness) -> None:
-    """通常表示と判断待ちの両方を持っておき、切り替えた瞬間に表示してから裏で取り直す。  pyfltr: allow-comment"""
     page = browser_harness.page
     expect = playwright.async_api.expect
     async with page.expect_request_finished(lambda request: "/api/entries?view=waiting" in request.url):
@@ -109,7 +107,6 @@ async def test_switching_between_normal_and_waiting_does_not_wait_for_the_server
 @pytest.mark.parametrize("operation", ["sync", "hold"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_switching_does_not_wait_after_an_operation(browser_harness: _BrowserHarness, operation: str) -> None:
-    """同期や状態の変更の後も両方の一覧を持ち直し、切り替えを待たせない。  pyfltr: allow-comment"""
     page = browser_harness.page
     expect = playwright.async_api.expect
 
@@ -159,7 +156,6 @@ async def test_proxy_page_instead_of_the_list_is_not_shown_as_an_empty_list(brow
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_manual_sync_refreshes_work_items_without_page_reload(browser_harness: _BrowserHarness) -> None:
-    """同期後の一覧取得で新着がページ再読込なしに現れる。"""
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")

@@ -1,8 +1,5 @@
-"""`send_message`の拒否が配送についてどこまで確定したかを、拒否文の固定接頭辞の行で示す。
-
-MCPのエラー応答は多くのクライアントが本文だけをモデルへ渡すため、構造化した欄でなく`次の操作: `と同じ形の行で載せる。
-CLIの`atk agents send-message`も同じ本文を出す。拒否を作る箇所が`mark`で区分を付け、付かない例外は`UNDETERMINED`とする。
-pyfltr: allow-comment
+"""MCPのエラー応答は多くのクライアントが本文だけをモデルへ渡すため、構造化した欄でなく`次の操作: `と同じ形の行で載せる。
+pyfltr: allow-comment(判断の理由)
 """
 
 import re
@@ -12,11 +9,8 @@ from agent_toolkit._common.next_action import ActionableError
 
 PREFIX = "配送区分: "
 RESENDABLE = "resendable"
-"""未配送。待つか条件が整えば同じ内容を送り直せる。  pyfltr: allow-comment"""
 REJECTED = "rejected"
-"""この会話へは同じ内容では送れない（再開不能か入力の不備）。  pyfltr: allow-comment"""
 UNDETERMINED = "undetermined"
-"""配送されたか不明。確かめてから判断する。  pyfltr: allow-comment"""
 UNCONFIRMED_REPLY_NEXT_ACTION = (
     "同じIDでも別IDでも送り直さない。"
     "`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」に従い、受信側の記録から当該指示の受理の根拠を照合する。"
@@ -29,7 +23,6 @@ _ATTRIBUTE = "delivery_class"
 
 
 def wake_attempt(delivery_id: str) -> str | None:
-    """新しい起こしだけが配送IDに含める、一度の送信に固有の識別子を返す。  pyfltr: allow-comment"""
     match = re.fullmatch(r".+-wake-[0-9]+-([a-f0-9]{32})", delivery_id)
     return match[1] if match else None
 
@@ -54,7 +47,6 @@ def annotate(error: ActionableError) -> ActionableError:
 
 
 async def classified[T](call: Awaitable[T]) -> T:
-    """追送の失敗を、配送区分の行と次の操作を持つ拒否にする。MCPとCLIのどちらの追送も通す。  pyfltr: allow-comment"""
     try:
         return await call
     except ActionableError as error:

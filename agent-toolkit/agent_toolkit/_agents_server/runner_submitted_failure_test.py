@@ -1,5 +1,3 @@
-"""応答を待たずに受け付けた起動と交代の失敗が、頼んだ側の待機へ届くことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -46,16 +44,15 @@ async def test_failed_start_reaches_the_wait_of_the_caller_that_did_not_wait_for
     awaited: bool,
 ) -> None:
     if cause == "stopped":
-        # 起動を引き受けた後、会話が始まる前にプロセスが止まった担当。  # pyfltr: allow-comment
         place.takes = False
     elif cause == "refused":
         place.start_error = RuntimeError("起動を拒否した")
     else:
         place.takes = False
         monkeypatch.setattr(runner_client, "TAKE_SECONDS", 0.0)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+    async with conversation(tmp_path, monkeypatch) as asker:
         with admission.REPLY_AWAITED.set(awaited):
-            starting = asyncio.create_task(start_explore(manager, caller))
+            starting = asyncio.create_task(start_explore(asker, caller))
         if cause == "stopped":
             await until(agents_db.rows)
             with agents_db.connect() as connection:
@@ -89,7 +86,6 @@ async def test_submitted_replacement_is_accepted_before_a_slot_opens_and_settles
     fails: bool,
     receiver_stops: bool,
 ) -> None:
-    """受付のプロセスが終わっても、照会と待機が同じ成否と次の操作を答え、同じ要求で2回交代しない。  pyfltr: allow-comment"""
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     working = 0
     monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
@@ -115,7 +111,6 @@ async def test_submitted_replacement_is_accepted_before_a_slot_opens_and_settles
         accepted = asyncio.create_task(call("start_submit", **submission))
         try:
             await until(lambda: list(admission.admission_directory(None).glob("*.json")))
-            # 空きを待たずに返る。返らなければ、試験の打ち切りで止まる。  # pyfltr: allow-comment
             assert (await accepted)["request_status"] == "pending"
             if receiver_stops:
                 await requests.close()
@@ -160,8 +155,8 @@ async def test_submitted_replacement_refused_before_it_is_saved_can_be_requested
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch: Any
 ) -> None:
     requests = service_start_requests.StartRequests(tmp_path / "submissions", service_transport.process_identity(os.getpid()))
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        started = await start_explore(manager, caller)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        started = await start_explore(asker, caller)
         params = CallToolRequestParams(
             name="start_submit",
             arguments={"request_id": str(uuid.uuid4()), "arguments": {"handoff_from": started["session_id"]}},

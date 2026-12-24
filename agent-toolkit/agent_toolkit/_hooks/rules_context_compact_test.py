@@ -1,5 +1,3 @@
-"""rules_context_compactの契約テスト。"""
-
 from __future__ import annotations
 
 import json
@@ -51,7 +49,6 @@ def test_compact_restores_answered_uwi_notice(tmp_path, monkeypatch, capsys, res
 @pytest.mark.parametrize("host", ["claude", "codex", "agy"])
 @pytest.mark.parametrize("waiting", [False, True])
 def test_compact_public_notice_uses_current_stage(tmp_path, monkeypatch, capsys, host, waiting):
-    """待機の有無に依存せず、圧縮後に読む範囲を通知する。"""
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
@@ -77,7 +74,6 @@ def test_compact_public_notice_uses_current_stage(tmp_path, monkeypatch, capsys,
 
 @pytest.mark.parametrize("own_wait", [False, True])
 def test_compact_delegation_wait_is_scoped_to_current_owner(tmp_path, monkeypatch, capsys, own_wait):
-    """未回収と応答待ちを分け、別主体のロックを自分の待機に数えない。"""
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "state")
     monkeypatch.setattr(rules_context, "compose_session_start", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(rules_context.managed_temp, "resolve_session_temp", lambda *_args: tmp_path)

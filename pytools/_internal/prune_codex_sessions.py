@@ -1,11 +1,6 @@
-"""Codexの保存済みセッションのうち、最終更新から保持期間を過ぎたものを公式の`codex delete`で削除する。 pyfltr: allow-comment
-
-Codexにはセッションの保持期間の設定がなく、`codex delete --force <UUID>`が1件ずつ削除する公式の手段である（0.172.0で確認）。
-記録ファイルを直接消すとCodexのスレッド索引と一致しなくなるため、公式のコマンドで削除する。
-1件の削除に10秒以上かかり（0.172.0の実測で12〜47秒）、件数が多いと更新を長く止めるため、
-更新の終了を待たない独立プロセスで実行し、更新ロックも取らない。1回の独立プロセスは時間の上限まで削除し、残りは次の更新で続ける。
-保持期間はClaude Codeの`cleanupPeriodDays`とそろえ、最終更新の時刻（記録ファイルのmtime）から数える。
-結果は記録ファイルへ残し、次の更新で表示する。
+"""記録ファイルを直接消すとCodexのスレッド索引と一致しなくなるため、公式のコマンドで削除する。
+1件の削除に10秒以上かかり（0.172.0の実測で12〜47秒）、件数が多いと更新を長く止めるため、更新の終了を待たない独立プロ
+セスで実行し、更新ロックも取らない。 pyfltr: allow-comment(判断の理由)
 """
 
 import dataclasses
@@ -100,7 +95,6 @@ def delete_expired(*, budget_seconds: float = _BUDGET_SECONDS) -> tuple[Result, 
             remaining = len(candidates) - index
             logger.info("%s: 時間の上限に達したため残り%d件は次回の更新で削除する", _TAG, remaining)
             break
-        # 1件の削除に10秒以上かかるため、一覧を作った後に再開された会話を削除の直前に外す。  pyfltr: allow-comment
         if not _modified_before(path, time.time() - RETENTION_DAYS * 86_400):
             continue
         result = common.run_subprocess(

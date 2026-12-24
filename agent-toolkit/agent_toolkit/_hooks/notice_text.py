@@ -1,9 +1,6 @@
-"""フック通知の定型文と次の操作。条件と差し込み値の組み立ては notice_render に置く。  pyfltr: allow-comment"""
-
 from agent_toolkit._common import user_utterance
 from agent_toolkit._hooks.notice import NoticeText
 
-# 回答の言語と完了  # pyfltr: allow-comment
 LANGUAGE_FINAL_REPLY = NoticeText(
     "最後の本文を日本語の説明として判定できない。",
     "次の回答は通常のテキストで日本語で書いてください。"
@@ -13,7 +10,6 @@ PROGRESS_SELF_CHECK_MAIN = (
     "通知時刻は点検結果ではない。完成条件の根拠と残工程を照合し、差があれば記録を更新して未達と処置を報告してください。"
 )
 
-# 進捗、委譲の待機と観測  # pyfltr: allow-comment
 PROGRESS_SELF_CHECK_DELEGATED = (
     "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
 )
@@ -26,7 +22,6 @@ TRUNCATED_OUTPUT_GUIDANCE = (
     "（`agent-toolkit:host-codex/SKILL.md`「出力の上限と省略時の取り直し」）。"
 )
 
-# 秘匿値の伏せ字  # pyfltr: allow-comment
 SECRET_VALUES_REDACTED = (
     "ツールは実行済みで、以下はその結果である。秘匿値だけを`[伏せた秘匿値: 名前]`に置き換えた。"
     "再実行せず、値が要る操作では、環境変数や設定ファイルなど値の元の場所を参照するコマンドにしてください。"
@@ -36,15 +31,11 @@ REDACTED_VALUE_WRITE = NoticeText(
     "印を含まない範囲だけを編集するか、環境変数や設定ファイルなど値の元の場所を参照する内容に直してください。",
 )
 
-# 実装の結果と巡回  # pyfltr: allow-comment
-
-# コマンド・ファイル・起動入力  # pyfltr: allow-comment
 SUBAGENT_EMPTY_RESULT = NoticeText(
     "委譲元へ返す最終応答の本文が空である。",
     "委譲元で成果・判断・未達を確認してください。",
 )
 
-# タスク起動と発話  # pyfltr: allow-comment
 VERIFICATION_NOTICE_BODY = (
     "応答の前に、`agent-toolkit:atk-mode/SKILL.md`「割り込み・訂正・中止」に従い、現物との比較の要否を判定してください。"
 )
@@ -52,12 +43,10 @@ _UNDERSTAND_UTTERANCE_BODY = (
     "調査より先に「発話の理解」を伝えてください。送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。"
 )
 UNDERSTAND_UTTERANCE = NoticeText(_UNDERSTAND_UTTERANCE_BODY)
-# 自由記述の検証の要否は発話の文面から選別せず、受領側が現物と比べて決める。  pyfltr: allow-comment
 FREE_TEXT_ANSWER = NoticeText(
     VERIFICATION_NOTICE_BODY + "自由記述の回答も同節に従ってください。" + _UNDERSTAND_UTTERANCE_BODY,
 )
 
-# 実行の停止と進捗の報告  # pyfltr: allow-comment
 REPORT_DELIVERY_CONTINUED_AFTER_TEXT = NoticeText(
     "送達指定のあるセッションで、通常本文だけの応答の後、ユーザーの発話が無いままツール呼び出しが続いています。",
     "途中の報告は `send_to_user` で送ってからツールを呼び、通常の本文はターンの最後の回答だけにしてください。",
@@ -75,10 +64,6 @@ SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI = NoticeText(
 REPORT_DELIVERY_SHARED_WITH_TOOL = NoticeText(
     "送達指定のあるセッションで、ツール呼び出しと同じ応答に通常本文があります。",
     "後にツール呼び出しが続く報告や確認の前置きは `send_to_user` で送り、最後の回答は通常のテキストで書いてください。",
-)
-TASK_STOP_OWNER_MISMATCH = NoticeText(
-    "起動を回復した主体と操作の呼出主体が異なる。",
-    "起動時の主体から操作してください。",
 )
 GENERIC_AGENT_LAUNCH = NoticeText(
     "汎用の担当を`Agent`で起動しようとした。`Agent`の担当は、人数の上限にもホストの負荷での待ちにも入らない。",
@@ -103,7 +88,6 @@ HOOK_OUTPUT_NO_SESSION_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "セッションID
 HOOK_OUTPUT_PATH_TOO_LONG_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細の保存先パスが長すぎるため参照を返せなかった。"
 _HOOK_OUTPUT_SAVE_FAILED_BODY = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細を保存できなかった（{error_type}）。"
 
-# 出力の上限、回答通知と報告  # pyfltr: allow-comment
 _HOOK_OUTPUT_REFERENCE_BODY = (
     HOOK_OUTPUT_OVER_LIMIT_BODY + "退避した詳細: `{path}`。通知の詳細が必要ならこのファイルを開いてください。"
 )
@@ -119,7 +103,7 @@ USER_OUTPUT_MAIN_ONLY = NoticeText(
 )
 SUBAGENT_KILL_MAIN_ONLY = NoticeText(
     "サブエージェントからの`atk agents kill`で、対象が`process-loop`の会話か、対象を読み取れないため実行していない。",
-    "自分が起動した会話なら、`--arguments`に会話IDを直接書いて再実行してください。"
+    "自分が起動した会話なら、`atk agents kill <会話ID>`のように会話IDを直接書いて再実行してください。"
     "`process-loop`の会話の中断が要るなら、理由と会話IDを最終応答でメインの会話へ返してください。",
 )
 USER_OUTPUT_CONFLICTING_BODY = NoticeText(
@@ -159,8 +143,6 @@ GIT_STASH_SHARED = NoticeText(
 )
 GIT_COMMIT_RECHECK_FIX = "`git commit`の件名と本文の書式を確認してください。"
 
-# Gitとファイルの編集  # pyfltr: allow-comment
-# 出力の欠落とリポジトリの編集制約  # pyfltr: allow-comment
 PROCESS_OWNER_NOT_CONFIRMED = NoticeText(
     "blocked: パターン一致によるプロセス終了（`pkill`／`killall`）は、対象プロセスの所有を確認できないため禁止する。",
     "自身が起動しPIDで特定したプロセスに対して`kill <PID>`か、その子だけを止める`pkill -P <PID>`を使ってください。"
@@ -179,7 +161,6 @@ REPOSITORY_AUTHORIZATION_UNAVAILABLE = NoticeText(
     "`origin`がローカルのパスの複製は登録できないため、試すだけなら一時領域（managed-temp）に複製し直してください。",
 )
 
-# セッションの開始、圧縮と一時領域  # pyfltr: allow-comment
 FINAL_REPLY_WITHOUT_SCREEN = NoticeText(
     "この実行は画面が無いため、ユーザー向けの本文は最終応答に書いてください。",
 )
@@ -225,7 +206,6 @@ SKILL_TRIAL_SAVE_TARGET_MISSING = NoticeText(
     "報告を保存せず、起動元で実行記録と隔離環境を確認してください。",
 )
 
-# 調査結果と許可の診断  # pyfltr: allow-comment
 TASK_COMPLETION_RESUMED = NoticeText(
     "このターンは`Claude Code`のバックグラウンドタスク完了の自動通知で始まった。"
     "ユーザーの発話ではない。"
@@ -236,12 +216,10 @@ _PERMISSION_DENIAL_COMMON = "`agent-toolkit:handle-permission-denial/SKILL.md`�
 
 
 ASSEMBLY: dict[str, str] = {
-    # 回答の言語と完了  # pyfltr: allow-comment
     "EXCERPT_BODY": "（残りは省略）",
     "LANGUAGE_COMPLETION_BODY": "今回の完了本文を日本語の説明として判定できない。判定対象の冒頭: {plain_text}\n",
     "LANGUAGE_COMPLETION_FIX": "検出された箇所が自身の説明なら、成果・判断・未達と指定の返却形式、引用・入力素材を保って次の"
     "説明は日本語で書いてください。日本語以外が引用・入力素材・技術的な識別子だけなら、完了本文の書き直しや再出力は不要です。",
-    # 進捗、委譲の待機と観測  # pyfltr: allow-comment
     "PROGRESS_SELF_CHECK_ELAPSED_TEXT": "この主体の初回観測から{elapsed}たった。",
     "PROGRESS_SELF_CHECK_ELAPSED_TEXT_2": "初回観測の保存時刻が通知生成時刻より後にあるため、経過時間は不明。",
     "PROGRESS_SELF_CHECK_PREVIOUS_TEXT": "前回の通知から{previous}たった。",
@@ -288,16 +266,13 @@ ASSEMBLY: dict[str, str] = {
     "AGENTS_SERVER_WAIT_REGISTRATION_FAILED_FIX": "`atk agents wait`はこのセッションを待機対象として扱わないため、終了は`agen"
     "ts_server`の`show`で確認してください。",
     "TRUNCATED_OUTPUT_BODY": "観測した元の出力量は{tokens}トークン。{truncated_output_guidance}",
-    # 実装の結果と巡回  # pyfltr: allow-comment
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
-    # 作業契約と観測記録  # pyfltr: allow-comment
     "REVIEW_RECEIPT_MATERIALS_TOPIC": "レビュー返却を受領した。採否を判断する前に、返却が指定した資料を確認してください: ",
     "BASH_COMPLETION_RECORD_FAILED_BODY": "完了通知の結果を記録できなかった。元の操作の成否とは別の記録失敗である。",
     "BASH_COMPLETION_RECORD_FAILED_COMPONENT": "`Bash`のバックグラウンド実行の完了記録",
     "BASH_COMPLETION_RECORD_FAILED_EVIDENCE": "完了通知の終了状態と保存出力",
     "HOOK_RECORD_FAILURE_FIRST_STEP": "元の結果で成否と必要な出力を確認する",
     "HOOK_RECORD_FAILURE_RETRY": "二重実行を防ぐため元の操作は再発行せず、記録だけを回復する",
-    # コマンド・ファイル・起動入力  # pyfltr: allow-comment
     "TRAILING_TOOL_BOUNDARY_BODY": "warn: `{name}`の末尾にツール境界タグ`</content>`と`</invoke>`が混入している。",
     "TRAILING_TOOL_BOUNDARY_FIX": "末尾のツール境界タグを削除してください。",
     "POWERSHELL_LINE_ENDINGS_BODY": "`{tool_name}.{field}`に`LF`だけの内容を検出した。この書き込みでは`UTF-8`の`BOM`が失われ"
@@ -318,7 +293,6 @@ ASSEMBLY: dict[str, str] = {
     "GIT_BASH_PATH_FIX": "`/c/Users/...`の形で書くか、`\"$(cygpath -u '<Windows形式のパス>')\"`で変換した値を`PATH`へ加えて再"
     "実行してください。",
     "USER_FACING_LANGUAGE_BODY": "対象の入力欄: `{field_name}`。この入力本文を日本語の説明として判定できない。",
-    # タスク起動と発話  # pyfltr: allow-comment
     "ENTRY_WORK_MODE_NOTICE": "続く `{mode}` はモードの指定である。",
     "ENTRY_WORK_BODY": "起動入力の先頭の語 `{work}` は作業の指定である。スキル`agent-toolkit:{work_other}`を起動し、その手順"
     "に従ってください。{mode_notice}指定の後ろにある本文だけを入力として扱ってください。",
@@ -332,10 +306,7 @@ ASSEMBLY: dict[str, str] = {
     "伝えてください。送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。",
     "WI_FILENAME_LOOKUP_BODY": "発話にWIのファイル名がある: {names}。本文は`atk wi show {names}`で取得できる。"
     "`--target-repo`を省くと全リポジトリから探すため、ファイルシステムを検索する前にこのコマンドを使ってください。",
-    # 実行の停止と進捗の報告  # pyfltr: allow-comment
-    # 出力の上限、回答通知と報告  # pyfltr: allow-comment
     "USER_OUTPUT_INVALID_REFERENCE_FIX": "同じセッションの拒否通知にある`body_ref`を指定してください。",
-    # Gitとファイルの編集  # pyfltr: allow-comment
     "GIT_AUTOSQUASH_AMBIGUOUS_ACTION": "`amend/reword`の`fixup`を作らず`autosquash`を中止してください。",
     "GIT_AUTOSQUASH_AMBIGUOUS_ACTION_2": "`{flag}`を外し、`git commit -m '{value}! {oid}'` で作り直してください。",
     "GIT_AUTOSQUASH_AMBIGUOUS_BODY": "未公開の履歴に同じ件名のコミットがあり、`autosquash`の統合先を一意に決められない。",
@@ -353,7 +324,6 @@ ASSEMBLY: dict[str, str] = {
     "CLI自身の期限で返る結果と終了コードを同じターン内に回収してください。",
     "ATK_OUTPUT_LOSS_TIMEOUT": "`Claude Code`の`Bash`では`timeout=600000`を指定してください。",
     "ATK_OUTPUT_LOSS_BODY": "`{label}`の結果と終了状態を直接受領できない入力（{causes}）を検出した。",
-    # 出力の欠落とリポジトリの編集制約  # pyfltr: allow-comment
     "REPOSITORY_EDIT_RESTRICTION_FIX": "直接編集せず、`agent-toolkit:draft-wi/SKILL.md`を全文読んでください。同書の手順に従い"
     "、対象リポジトリに`{repo_id}`を指定してAWIを投入してください（`clone`は不要）。",
     "REPOSITORY_EDIT_RESTRICTION_FIX_2": "編集せず、必要な変更をユーザーへ報告してください。",
@@ -361,7 +331,6 @@ ASSEMBLY: dict[str, str] = {
     "に従って登録を確認してください。承認後に`atk config repos add {repo_id} --edit allow`を実行してください。",
     "REPOSITORY_EDIT_REGISTRATION_DEFAULT": "未登録（既定の`deny`）",
     "REPOSITORY_EDIT_RESTRICTION_BODY": "リポジトリ {repo_id}は{value}のため直接編集できない。",
-    # セッションの開始、圧縮と一時領域  # pyfltr: allow-comment
     "SUBAGENT_ENTRY_BODY": "委譲を受けた担当は、作業の前に共通の手順書`{playbook}`を全文読んでください。",
     "DELEGATED_COMPACTION_TARGETS": "委譲先に共通の手順書`{playbook}`",
     "DELEGATED_COMPACTION_TARGETS_2": "起動の入力が示した役割文書",
@@ -395,7 +364,6 @@ ASSEMBLY: dict[str, str] = {
     "CODEX_NOTICE_UNAVAILABLE_BODY": "{cause} 詳細は未配送。",
     "CODEX_NOTICE_UNAVAILABLE_FIX": "`agent-toolkit:run-commands/references/managed-temp.md` を読み、{check}を確認してくださ"
     "い。{retry}",
-    # 調査結果と許可の診断  # pyfltr: allow-comment
     "SKILL_REPORT_UNSAVED_BODY": "`atk run-skill`が起動したこのセッションで、この実行の報告用UWIの保存（コミットと必要なプッ"
     "シュ）を確認できない。\n作業の完了・未完了は判定していない。",
     "SKILL_REPORT_UNSAVED_FIX": "残る工程を進めた上で、完了報告の手順書`{playbook}`を全文読み、その手順で報告用UWIを保存して"

@@ -1,5 +1,3 @@
-"""Codexの記録を作成日の日付ディレクトリから探すことと、多数の識別子を続けて探す`RecordLocator`が`find_session_record`と同じ記録を返すことを検証する。"""
-
 import datetime
 import os
 import pathlib
@@ -41,7 +39,6 @@ def _touch(path: pathlib.Path) -> pathlib.Path:
     ],
 )
 def test_locator_matches_find_session_record(tmp_path: pathlib.Path, session_id: str) -> None:
-    """Claude Codeの複数project、Codex、サブエージェント、未作成と一覧の後に作られた記録で同じ結果を返す。"""
     claude_home, codex_home = tmp_path / "claude", tmp_path / "codex"
     _touch(claude_home / f"projects/b-project/{_CLAUDE_ID}.jsonl")
     _touch(claude_home / f"projects/a-project/{_CLAUDE_ID}.jsonl")
@@ -61,7 +58,6 @@ def test_locator_matches_find_session_record(tmp_path: pathlib.Path, session_id:
 def test_locator_finds_antigravity_record_without_rescanning_claude_and_codex(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """一覧に無いAntigravityの委譲先は、Claude CodeとCodexの保存先を走査し直さずに同じ結果を返す。"""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     agy_id = "33333333-2222-3333-4444-555555555555"
     _touch(tmp_path / f"home/.gemini/antigravity-cli/brain/{agy_id}/.system_generated/logs/transcript_full.jsonl")
@@ -141,7 +137,6 @@ def test_codex_records_outside_thread_days_are_found_from_all_days(tmp_path: pat
 def test_locator_resolves_uuid7_codex_thread_from_thread_day_directories(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """UUIDv7のCodexのthread IDは、Codexの全期間の一覧を読まずに`find_session_record`と同じ記録を返す。"""
     homes = {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex", "state_root": tmp_path / "state"}
     sessions = homes["codex_home"] / "sessions"
     _touch_other_days(sessions)
@@ -164,7 +159,6 @@ def test_codex_thread_is_found_with_only_an_archived_rollout(tmp_path: pathlib.P
 
 @pytest.mark.parametrize("copies", [["archived_sessions"], ["sessions"], [], ["sessions", "archived_sessions"]])
 def test_moved_codex_record_returns_the_only_current_location(tmp_path: pathlib.Path, copies: list[str]) -> None:
-    """読めなかった記録の現在の所在は、両方の保存先で一意に見つかった時だけ返す。  pyfltr: allow-comment"""
     name = "rollout-2026-09-05T00-00-00-01a24ad2-42bf-7d90-881b-55c4580673f5.jsonl"
     locations = {
         "sessions": tmp_path / "sessions" / "2026" / "09" / "05" / name,

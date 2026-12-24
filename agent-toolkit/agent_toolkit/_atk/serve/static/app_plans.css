@@ -1,13 +1,11 @@
-/* 処理対象WI一覧の画面と、セッションの画面と共有する2ペインの閲覧の形。間隔は部品（app_ui.css）が持つ。 pyfltr: allow-comment
-   共有の規則を画面ごとに複製すると片方だけの変更で見た目がずれるため、画面固有の規則には構造上の差だけを置く。 */
 @layer screens {
 .plans-screen { overflow-wrap: anywhere; text-autospace: normal; }
-/* ヘッダーの実際の高さへ追随させるため、残りの高さをflexで割り当てる。固定値の高さ変数は用いない。 */
+/* ヘッダーの実際の高さへ追随させるため、残りの高さをflexで割り当てる。固定値の高さ変数は用いない。
+   pyfltr: allow-comment(判断の理由) */
 .browse-workspace { flex: 1 1 auto; min-block-size: 0; }
 .pane-sidebar input { inline-size: 100%; }
 .pane-sidebar .pane-search > [role="status"]:empty { display: none; }
-.pane-search > [role="status"],
-.plans-search-loading { grid-column: 1 / -1; }
+.pane-search > :is([role="status"], [role="progressbar"]) { grid-column: 1 / -1; }
 .plans-screen .file .name { display: flex; }
 .plans-screen .file-name-prefix {
   min-inline-size: 0;
@@ -15,7 +13,6 @@
   text-overflow: ellipsis;
 }
 .plans-screen .file .name > :last-child { flex: none; }
-/* 末尾の段階展開の目印。`hidden`属性を外したときは高さ1pxの不可視の塊としてIntersectionObserverの検出に使う。 pyfltr: allow-comment */
 .files-sentinel { block-size: 1px; }
 .plans-screen .meta .host { overflow-wrap: anywhere; }
 .plans-screen .meta .ctime { white-space: nowrap; }
@@ -68,8 +65,6 @@
 }
 .plan-heading { flex: 1 1 14ch; min-inline-size: 0; }
 .plan-metadata a { white-space: nowrap; }
-.plan-metadata { font-size: var(--font-size-secondary); }
-.plan-metadata dt { color: var(--color-secondary-text); font-weight: normal; }
 .plan-source-identity { display: none; }
 @media (width <= 48rem) {
   .plan-heading { display: contents; }

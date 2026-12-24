@@ -1,5 +1,3 @@
-"""原本を解決できないときに圧縮指示を変更しない。"""
-
 import json
 import pathlib
 

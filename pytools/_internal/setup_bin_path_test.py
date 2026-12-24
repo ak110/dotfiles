@@ -61,7 +61,6 @@ def test_run_appends_local_bin_once(monkeypatch: pytest.MonkeyPatch, existing: i
 
 
 def test_run_entry_write_failure_continues_and_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    """最初の書込失敗後も残りを保存し、失敗と保存変更の通知を返す。"""
     monkeypatch.setenv("USERPROFILE", r"C:\Users\test")
     registry = FakeEnvironmentRegistry(user_path=r"C:\Windows")
     registry.install(monkeypatch)

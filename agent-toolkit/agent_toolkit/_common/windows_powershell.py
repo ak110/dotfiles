@@ -1,5 +1,3 @@
-"""Windows PowerShell 5.1で配布スクリプトを案内できるかを判定する。"""
-
 import os
 import subprocess
 import sys
@@ -9,7 +7,6 @@ lazy from agent_toolkit._common import process_tree
 
 
 def _execution_policy() -> str:
-    """通常の設定はレジストリから読み、グループポリシーがある場合と設定がない場合はPowerShellに照会する。"""
     if sys.platform != "win32":
         return ""
     import winreg  # noqa: PLC0415

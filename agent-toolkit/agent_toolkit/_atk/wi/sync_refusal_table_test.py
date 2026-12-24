@@ -1,7 +1,5 @@
-"""private-notesへ送る全ての操作へ、同じpushの失敗の表を当て、同じ規則で終わることを確かめる。
-
-`atk serve`の定期の同期は裏の同期と同じプロセスを始めるだけなので、`worker`で確かめる。
-新しい送信の操作は`_OPERATIONS`へ足す。  pyfltr: allow-comment
+"""`atk serve`の定期の同期は裏の同期と同じプロセスを始めるだけなので、`worker`で確かめる。
+新しい送信の操作は`_OPERATIONS`へ足す。 pyfltr: allow-comment(判断の理由)
 """
 
 import pathlib
@@ -101,7 +99,7 @@ def test_every_sending_operation_follows_the_same_rule(
     monkeypatch.setattr(background_sync, "time", clock)
 
     if operation == "claim":
-        # 着手は、拒否の後に根拠を確かめ直せないため送り直さない。  # pyfltr: allow-comment
+        # 着手は、拒否の後に根拠を確かめ直せないため送り直さない。 pyfltr: allow-comment(判断の理由)
         with pytest.raises(subprocess.CalledProcessError):
             _claim(notes)
         assert waited == []

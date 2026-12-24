@@ -1,5 +1,3 @@
-"""Windowsの実named pipeとOSが返す接続相手の世代を検証する。"""
-
 import os
 import subprocess
 import sys
@@ -16,7 +14,6 @@ pytestmark = [pytest.mark.windows, pytest.mark.skipif(os.name != "nt", reason="�
 
 
 def test_pipe_connection_checks_the_expected_process() -> None:
-    """古い版の管理サービスへつなぐ側が、相手のプロセスを確かめてからメッセージを往復させる。  pyfltr: allow-comment"""
     address = rf"\\.\pipe\agent-toolkit-test-{uuid.uuid4()}"
     identity = transport.process_identity(os.getpid())
     with connection.Listener(address, family="AF_PIPE") as listener:

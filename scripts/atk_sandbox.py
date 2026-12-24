@@ -1,16 +1,3 @@
-"""作業ツリーの`atk`を隔離した作業領域で実プロセスとして動かす。  pyfltr: allow-comment
-
-実ユーザーのホーム・設定・状態・private-notes・依存環境から切り離す。
-
-隔離の変数は試験の隔離（`agent_toolkit._testing.isolation`）と同じ定義（`agent_toolkit._common.isolated_environment`）から作り、
-空の環境へ必要な変数だけを与えて起動する。LinuxとWindowsで動く。使い方と判定は`.claude/skills/verify/SKILL.md`にある。
-
-    uv run --frozen python scripts/atk_sandbox.py setup <作業領域> <証拠の置き場所>
-    uv run --frozen python scripts/atk_sandbox.py doctor <作業領域>
-    uv run --frozen python scripts/atk_sandbox.py run <作業領域> <ラベル> <コマンド...>
-    uv run --frozen python scripts/atk_sandbox.py cleanup <作業領域>
-"""
-
 import argparse
 import io
 import json
@@ -92,10 +79,8 @@ def _load(scratch: pathlib.Path) -> dict[str, str]:
 
 
 def environment(scratch: pathlib.Path, state: Mapping[str, str]) -> dict[str, str]:
-    """作業領域の中で`atk`を動かす環境を、空の環境から組み立てて返す。  pyfltr: allow-comment
-
-    保存先の変数は作業領域の位置から毎回作り直し、記録した値は使わない。
-    uvとmiseの取得物と信頼登録だけは実環境のものを使う。隔離すると依存とPythonを取得し直し、miseのshimが未信頼で止まる。
+    """uvとmiseの取得物と信頼登録だけは実環境のものを使う。
+    隔離すると依存とPythonを取得し直し、miseのshimが未信頼で止まる。 pyfltr: allow-comment(判断の理由)
     """
     scratch = pathlib.Path(os.path.realpath(scratch))
     home = scratch / "home"
@@ -277,7 +262,6 @@ def doctor(scratch: pathlib.Path) -> int:
 
 
 def _remove_readonly(function: Callable[[str], object], path: str, error: BaseException) -> None:
-    """Windowsで読み取り専用のファイル（Gitのオブジェクトなど）は属性を外して消し直す。  pyfltr: allow-comment"""
     if isinstance(error, FileNotFoundError):
         return
     if not isinstance(error, PermissionError):

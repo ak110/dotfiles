@@ -35,7 +35,6 @@ async def test_worker_displays_notification_without_work_item_page(
     notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _isolate_screen_server(tmp_path, monkeypatch)
-    # 撤去した設定が残っていても、Web Pushは提供され通知の本文は空のまま送られる。 pyfltr: allow-comment
     config_settings.save_config({"serve_web_push": "false", "serve_web_push_details": "true"})
     plans = tmp_path / "plans"
     plans.mkdir()
@@ -54,7 +53,6 @@ async def test_worker_displays_notification_without_work_item_page(
     async with _serve(app, notification_browser) as (context, page, port):
         base = f"http://127.0.0.1:{port}"
         await context.grant_permissions(["notifications"], origin=base)
-        # CDPの受信操作を使うため、外部のPushサービスとの購読だけを代用する。 pyfltr: allow-comment
         endpoint = "https://fcm.googleapis.com/fcm/send/fixture"
         receiver_key = ec.generate_private_key(ec.SECP256R1())
         public = receiver_key.public_key().public_bytes(
@@ -85,7 +83,6 @@ async def test_worker_displays_notification_without_work_item_page(
         await _observe_screen_requests(page)
         await page.goto(base + "/")
         await playwright.async_api.expect(page.locator("#entry-list .entry-row").first).to_be_visible()
-        # pyfltr: allow-comment 新規UWIの通知は初期読み込みで取った基準との差で決まるため、基準を取り終えてから項目を足す。
         await _wait_wi_initial_load(page)
         subscribe = page.get_by_role("button", name="閉じていても通知する")
         await playwright.async_api.expect(subscribe).to_be_visible()
@@ -149,8 +146,8 @@ async def test_worker_displays_notification_without_work_item_page(
         )
 
 
-# 外部のPushサービスとの購読だけを、Push APIの仕様の動きで代用する。 pyfltr: allow-comment
-# 購読が残っていれば、鍵が同じなら同じ購読を返し、鍵が違えば失敗する。 pyfltr: allow-comment
+# 外部のPushサービスとの購読だけを、Push APIの仕様の動きで代用する。
+# 購読が残っていれば、鍵が同じなら同じ購読を返し、鍵が違えば失敗する。 pyfltr: allow-comment(外部制約)
 _FAKE_PUSH_MANAGER = """(() => {
   const read = () => JSON.parse(localStorage.getItem('fake-subscription'));
   const wrap = saved => saved && {
@@ -196,7 +193,6 @@ async def test_subscribing_again_replaces_the_subscription_left_in_the_browser(
     monkeypatch: pytest.MonkeyPatch,
     same_key: bool,
 ) -> None:
-    """失効した購読や、作り直す前の鍵の購読がブラウザーに残っていても、押せば届く宛先に替わる。  pyfltr: allow-comment"""
     _isolate_screen_server(tmp_path, monkeypatch)
     plans = tmp_path / "plans"
     plans.mkdir()
@@ -262,7 +258,6 @@ async def test_refused_device_shows_the_failure_and_next_action(
 async def _open_page_with_undecided_first_item(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: int
 ) -> AsyncGenerator[tuple[playwright.async_api.Page, web_push.WebPush, threading.Event, str]]:
-    """購読した画面が最初のUWIを受け取り終え、サーバーの送信の結果がまだ決まらない状態にする。  pyfltr: allow-comment"""
     _isolate_screen_server(tmp_path, monkeypatch)
     plans = tmp_path / "plans"
     plans.mkdir()
@@ -321,7 +316,6 @@ async def test_open_page_learns_the_result_of_the_first_item(
     status: int,
     text: str,
 ) -> None:
-    """開いたままの画面が、次のUWIも操作もなしに、最初の1件が断られたことと次の操作を出す。  pyfltr: allow-comment"""
     async with _open_page_with_undecided_first_item(notification_browser, tmp_path, monkeypatch, status) as opened:
         page, _push, decide, item = opened
         notice = page.locator("#operation-notice")
@@ -331,7 +325,6 @@ async def test_open_page_learns_the_result_of_the_first_item(
             decide.set()
         await (await rechecked.value).finished()
         if status == 201:
-            # 次の確認まで終われば、前の確認の結果は画面へ反映済みになる。 pyfltr: allow-comment
             await page.evaluate("async () => (await import('/static/wi_push.js')).recheckPush()")
             await playwright.async_api.expect(notice).to_be_hidden()
             assert await page.evaluate("window.pageNotices") == []
@@ -390,7 +383,8 @@ async def test_check_started_before_subscribing_again_does_not_bring_back_the_re
         await subscribe.click()
         await playwright.async_api.expect(notice).to_contain_text("この端末のWeb Pushを購読し直しました。")
         await playwright.async_api.expect(page.get_by_role("button", name="Web Pushを解除")).to_be_visible()
-        # サーバーの知らせによる次の確認が直してしまうため、途中で一度でもボタンが戻ったかを見る。 pyfltr: allow-comment
+        # サーバーの知らせによる次の確認が直してしまうため、途中で一度でもボタンが戻ったかを見る。
+        # pyfltr: allow-comment(判断の理由)
         await page.locator("#push-subscribe-button").evaluate(
             """button => {
               window.reappeared = false;
@@ -442,6 +436,5 @@ async def test_subscribing_again_in_one_tab_clears_the_refusal_in_the_other(
             await playwright.async_api.expect(tab.locator("#operation-notice")).to_contain_text("届きません")
         await page.get_by_role("button", name="閉じていても通知する").click()
         await playwright.async_api.expect(page.locator("#operation-notice")).not_to_contain_text("届きません")
-        # 隠した知らせの要素には、直前の文が残る。  # pyfltr: allow-comment
         await playwright.async_api.expect(other.locator("#operation-notice")).to_be_hidden(timeout=15_000)
         await playwright.async_api.expect(other.get_by_role("button", name="閉じていても通知する")).to_be_hidden()

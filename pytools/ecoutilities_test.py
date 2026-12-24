@@ -32,7 +32,6 @@ def _make_file(path: Path, when: datetime.datetime) -> None:
 class TestYearMonthFolder256:
     @pytest.mark.parametrize(("count", "expected_folders"), [(255, 1), (256, 1), (257, 2)])
     def test_block_split(self, tmp_path: Path, count: int, expected_folders: int):
-        """256件の境界でブロックが分割され、全ファイルが移動する。"""
         base = tmp_path / "src"
         base.mkdir()
         start = datetime.datetime(2020, 1, 1)
@@ -48,7 +47,6 @@ class TestYearMonthFolder256:
         assert len(moved) == count
 
     def test_month_reset(self, tmp_path: Path):
-        """ブロック先頭の年月が変わると連番がリセットされる。"""
         base = tmp_path / "src"
         base.mkdir()
         jan = datetime.datetime(2020, 1, 1)
@@ -205,7 +203,6 @@ class TestRandomList:
         assert len([line for line in text.splitlines() if line]) == expected
 
     def test_bom_utf8_sig(self, tmp_path: Path):
-        """utf-8-sig指定時はBOMが付与される。"""
         src = tmp_path / "src"
         src.mkdir()
         (src / "a.txt").write_bytes(b"x")
@@ -379,8 +376,6 @@ def test_crawl_skips_existing_file(tmp_path: Path):
 
 
 class TestMainExitCode:
-    """続行した失敗を`EcoUtilities`の終了コードへ反映するテスト。"""
-
     @staticmethod
     def _run_main(monkeypatch: pytest.MonkeyPatch, *args: str) -> int | str | None:
         monkeypatch.setattr(sys, "argv", ["EcoUtilities", *args])
@@ -391,7 +386,6 @@ class TestMainExitCode:
     def test_delete_empty_folders_exit_code_one_on_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """空でないこと以外の理由のrmdir失敗があれば、残りを削除して終了コード1で終える。"""
         base = tmp_path / "src"
         (base / "locked").mkdir(parents=True)
         (base / "empty").mkdir()
@@ -414,7 +408,6 @@ class TestMainExitCode:
     def test_delete_empty_folders_exit_code_zero_with_only_non_empty(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """空でないディレクトリだけが残る場合は失敗に数えず終了コード0で終える。"""
         base = tmp_path / "src"
         (base / "keep").mkdir(parents=True)
         (base / "keep" / "f.txt").write_bytes(b"x")
@@ -458,7 +451,6 @@ class TestMainExitCode:
     def test_download_custom_exit_code_one_when_data_download_fails(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """データ1件の取得が失敗しても他を保存し、終了コード1で終える。"""
         dl = tmp_path / "dl"
         sites = tmp_path / "Sites.xml"
         self._write_sites(sites, dl, [r"/img/.*\.jpg"])
@@ -480,7 +472,6 @@ class TestMainExitCode:
     def test_download_custom_exit_code_one_when_page_download_fails(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """一覧ページの取得が失敗した場合も終了コード1で終える。"""
         dl = tmp_path / "dl"
         sites = tmp_path / "Sites.xml"
         self._write_sites(sites, dl, [r"/img/.*\.jpg"])
@@ -494,7 +485,6 @@ class TestMainExitCode:
         assert self._run_main(monkeypatch, "DownloadCustom", str(sites)) == 1
 
     def test_download_custom_exit_code_zero_without_failure(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """失敗が無ければ保存して終了コード0で終える。"""
         dl = tmp_path / "dl"
         sites = tmp_path / "Sites.xml"
         self._write_sites(sites, dl, [r"/img/.*\.jpg"])

@@ -1,5 +1,3 @@
-"""利用枠の確認と、通常設定を変更しない期限付きの一時指定。"""
-
 from __future__ import annotations
 
 import argparse
@@ -238,10 +236,6 @@ def _quota_report(observed: usage_observation.Snapshot, raw_windows: list[Stored
 def _codex_reserve(
     metadata: dict[str, Any], *, configured: bool, auto_reset: bool, margin_percent: str, account: str | None
 ) -> CodexReserve:
-    """`codex_auto_reset`がONなら取り置きを無効として扱う（`enabled`が偽）。  pyfltr: allow-comment
-
-    `reset_held`は、期間配分の判断が今の週窓のリセット権の温存を選んでいるかを示す。
-    """
     enabled = configured and not auto_reset
     observed = codex_reserve.observed(margin_percent=margin_percent)
     held = (
@@ -288,7 +282,6 @@ def limit_policy_line(engine: str) -> str:
         elif origin == "decision":
             source = "期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先"
     if engine == "claude":
-        # Claudeは週枠を取り置かず、方針の`reserve_percent`も見ない。保護を外すのは一時指定だけ。  pyfltr: allow-comment
         guarded = config_resolution.claude_weekly_guard_enabled()
         reserve = f"取り置かない、尽きる見込みの保護={'有効' if guarded else '無効'}"
     wait = _WAIT_TEXT[policy.wait]

@@ -1,5 +1,3 @@
-"""通常Codexの公開RPCから、同じ会話を再開するための条件を保持する。"""
-
 from __future__ import annotations
 
 import copy
@@ -172,12 +170,6 @@ type ConversationState = UnselectedConversation | SelectedConversation | Running
 
 @dataclasses.dataclass
 class ConversationRecovery:
-    """1個の通常TUIが選択した会話と、再起動で失われた仕事を保持する。
-
-    タイトル生成などの一時threadは同じ接続上にも現れるため、ユーザーの会話と分離する。
-    RPC本文は中継プロセスの寿命内だけで保持し、プロンプトや認証値を記録へ複製しない。
-    """
-
     _conversation: ConversationState = dataclasses.field(default_factory=UnselectedConversation, init=False)
     initialize: dict[str, object] | None = None
     _pending: dict[str | int, PendingThreadRequest] = dataclasses.field(default_factory=dict)
@@ -211,8 +203,8 @@ class ConversationRecovery:
         if method == "initialize":
             self.initialize = copy.deepcopy(params)
         identifier = message.get("id")
-        # Codexは会話とは別にタイトル生成などの一時的なthreadを作るため、それらと同じcwdの別会話を  pyfltr: allow-comment
-        # 再開の対象と取り違えないよう、実際の開始・再開の応答のIDで会話を選ぶ。  pyfltr: allow-comment
+        # Codexは会話とは別にタイトル生成などの一時的なthreadを作るため、それらと同じcwdの別会話を
+        # 再開の対象と取り違えないよう、実際の開始・再開の応答のIDで会話を選ぶ。 pyfltr: allow-comment(判断の理由)
         if (
             method in {"thread/start", "thread/resume"}
             and not params.get("ephemeral")

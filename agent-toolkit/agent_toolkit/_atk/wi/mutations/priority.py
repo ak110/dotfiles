@@ -36,5 +36,4 @@ def set_priority(
         storage=storage,
         expected_content=expected_content,
         check_request_body=False,
-        check_layout=False,
     )

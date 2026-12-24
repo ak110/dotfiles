@@ -14,10 +14,8 @@ from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
 _REPORTED_ATTRIBUTE = "_atk_sync_failure_reported"
-"""失敗の原因と次の操作を本モジュールが出力済みであることを例外へ記録する属性名。"""
 
 GIT_TIMEOUT_NEXT_ACTION = "リモートへの接続（ネットワーク、VPN、認証）を確かめてから、失敗した操作を再実行する"
-"""gitの時間切れの失敗行に続けて案内する次の操作。"""
 
 
 class GitResultRunner(Protocol):
@@ -31,8 +29,6 @@ class RebaseInProgressError(RuntimeError):
 
 
 class GitSyncError(RuntimeError):
-    """Git同期の前提を満たせない。`str()`は理由だけを返し、`next_action`に次の操作を持つ。"""
-
     def __init__(self, reason: str, *, next_action: str) -> None:
         _next_action.next_action_line(next_action)
         super().__init__(reason)
@@ -49,15 +45,10 @@ def git_timeout_reason(error: subprocess.TimeoutExpired) -> str:
 
 
 def mark_reported(error: subprocess.SubprocessError) -> None:
-    """失敗の原因と次の操作を出力済みであることを例外へ記録する。"""
     setattr(error, _REPORTED_ATTRIBUTE, True)
 
 
 def is_reported(error: subprocess.SubprocessError) -> bool:
-    """本モジュールが失敗の原因と次の操作を出力済みの例外か返す。
-
-    呼び出し元のCLIは出力済みの失敗へ汎用の失敗行を重ねず、原因別の失敗行を1本に保つ。
-    """
     return bool(getattr(error, _REPORTED_ATTRIBUTE, False))
 
 
@@ -105,7 +96,6 @@ def push_deferred_next_action(private_notes: pathlib.Path) -> str:
 
 
 def report_divergence(private_notes: pathlib.Path, *, result_runner: GitResultRunner) -> None:
-    """未コミット差分があるため、分岐を自動で解消できない失敗を案内する。  pyfltr: allow-comment"""
     _outcome.report_failure(
         divergence_details(private_notes, result_runner=result_runner),
         next_action=(
@@ -117,10 +107,8 @@ def report_divergence(private_notes: pathlib.Path, *, result_runner: GitResultRu
 
 
 def rebase_next_action(private_notes: pathlib.Path) -> str:
-    """競合で止まった同期の続け方を返す。
-
-    続きを手の`git rebase`に任せると、改名の検出と台帳の合成が自動の同期と食い違うため、続きは`atk wi commit`だけにする。
-    pyfltr: allow-comment
+    """続きを手の`git rebase`に任せると、改名の検出と台帳の合成が自動の同期と食い違うため、続きは`atk wi commit`
+    だけにする。 pyfltr: allow-comment(判断の理由)
     """
     abort = _recovery_command(private_notes, "-c", "submodule.recurse=false", "rebase", "--abort")
     add = _recovery_command(private_notes, "add", "--", "<ファイル>")
@@ -136,7 +124,6 @@ def rebase_next_action(private_notes: pathlib.Path) -> str:
 
 
 def report_rebase_failure(private_notes: pathlib.Path, *, result_runner: GitResultRunner) -> None:
-    """rebase失敗時に状態保持と復旧手順を表示する。"""
     try:
         conflicts = result_runner(
             ["diff", "--name-only", "--diff-filter=U", "-z"],
@@ -153,7 +140,6 @@ def report_rebase_failure(private_notes: pathlib.Path, *, result_runner: GitResu
 
 
 def _sync_failure_next_action(resolved: pathlib.Path, error: subprocess.CalledProcessError) -> tuple[str, str]:
-    """gitの出力から失敗の原因を分類し、原因の説明と次の操作を返す。"""
     outputs = [output for output in (error.output, error.stderr) if isinstance(output, str)]
     text = "\n".join(outputs)
     retry = "解消後、失敗した`atk`操作を再実行すると同期を完了できる"
@@ -190,14 +176,12 @@ def report_sync_failure(
     operation: str,
     error: subprocess.CalledProcessError,
 ) -> None:
-    """pullまたはpush失敗後に原因別の確認と再実行の手順を表示する。"""
     resolved = private_notes.resolve()
     cause, next_action = _sync_failure_next_action(resolved, error)
     _outcome.report_failure(f"private-notesの{operation}に失敗した: {resolved}。{cause}", next_action=next_action)
 
 
 def report_sync_timeout(private_notes: pathlib.Path, operation: str, error: subprocess.TimeoutExpired) -> None:
-    """pullまたはpushのgitが時間切れになった場合に、同期の失敗として1本の失敗行を出力する。"""
     if is_reported(error):
         return
     _outcome.report_failure(

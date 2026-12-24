@@ -1,10 +1,3 @@
-"""スーパーバイザーの点検を、外部の操作の結果・出来事・時間の経過の全ての組で進める探索と、到達した状態の判定。
-
-性質と範囲は`.claude/skills/process-loop-supervisor-interleavings/SKILL.md`にある。
-
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import copy
@@ -24,7 +17,6 @@ from agent_toolkit._testing.supervisor_world_support import NOW, Choices, Sessio
 ADVANCES = (30.0, sv.USAGE_LIMIT_WAIT_SECONDS + 1.0, supervisor_records.AUDIT_INTERVAL_SECONDS + 1.0)
 RECOVERY_STEP = 300.0
 RECOVERY_STEPS = 48
-"""環境が回復してから4時間以内に、動くオーケストレーターへ全ての項目が届くことを求める。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass
@@ -33,7 +25,6 @@ class Node:
     world: World
     trace: tuple[str, ...]
     deviations: int = 0
-    """起こした出来事と、成功以外を選んだ外部の操作の数。  pyfltr: allow-comment"""
 
 
 class Explorer:
@@ -45,14 +36,12 @@ class Explorer:
         self.steps = 0
 
     def step(self, node: Node) -> sv.Outcome:
-        """`node`の状態と世界をその場で1回進める。  pyfltr: allow-comment"""
         self.steps += 1
         self.supervisor.state = node.state
         self.supervisor.ops = node.world
         node.world.supervisor_id = node.state.supervisor_id
         node.world.state = node.state
         node.world.draining = drain.read(self.directory) is not None
-        # 点検の間隔を空けるための手元の記録は状態の外にあり、枝の間で混ざる。毎回確かめる側に寄せる。  # pyfltr: allow-comment
         self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001
         self.supervisor._recovery_checked_at = float("-inf")  # noqa: SLF001
         waits = node.world.claude_waits()
@@ -100,13 +89,11 @@ class Explorer:
                 paused = session.role == "orchestrator" and st.failure_pause_until is not None
                 if not paused:
                     self.violate(f"性質2: 誰も持たない{session.role}の会話が残った", node)
-        # 起動の結果が未確定の会話は、確定した時に項目から除く。  # pyfltr: allow-comment
         if any(item.get("session") in world.sessions.keys() - unresolved for item in st.pending if "unconfirmed" not in item):
             self.violate("性質3: オーケストレーターか監査役の終了を担当の項目にした", node)
         ended = {entry["row"]["session_id"] for entry in world.entries if entry["seq"] <= st.ingested}
         if st.audit_session in ended and not st.audit_ended:
             self.violate("性質4: 監査役の終了を受け取らなかった", node)
-        # 渡ったか確かめられない伝言の項目は、その知らせがオーケストレーターへ届くまで残る。  # pyfltr: allow-comment
         doubted = world.told("\n".join(item_line(item) for item in st.pending if "unconfirmed" in item))
         worker_ends = {f"end-{entry['seq']}" for entry in world.entries if entry["row"]["session_id"] == "worker"}
         if (
@@ -116,7 +103,6 @@ class Explorer:
         ):
             self.violate("性質5: 担当の終了が失われた", node)
 
-        # 待つ上限（`usage_limit_until`）は、従量課金より解除の待ちを優先する仕様のため含めない。  # pyfltr: allow-comment
         if st.launch_wait_until is not None and st.launch_wait_until > world.now and supervisor_payg.usable(st, world.now):
             self.violate("性質8: 従量課金で起動できるのに、使える候補が無いとして待った", node)
 
@@ -142,7 +128,6 @@ class Explorer:
             self.violate("性質13: コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した", node)
 
     def _probe_stop(self, node: Node) -> None:
-        """停止要求を置いて次の点検を行う。モデルのturnが進む間と、1回目の照会の失敗だけは続けてよい。  pyfltr: allow-comment"""
         stop = self.directory / "stop.json"
         prefixes: list[tuple[int, ...]] = [()]
         while prefixes:
@@ -162,7 +147,6 @@ class Explorer:
         stop.unlink(missing_ok=True)
 
     def probe_recovery(self, node: Node) -> None:
-        """以後の外部の操作が全て成功し、動く会話のturnが毎回終わる時、期限内に届け終えること。  pyfltr: allow-comment"""
         child = copy.deepcopy(node)
         child.world.hidden.clear()
         child.world.end("probe", "completed")
@@ -191,7 +175,6 @@ class Explorer:
         self.violate("性質7: 環境が回復しても、オーケストレーターへ項目が届かなかった", child)
 
     def _probe_handoff_recovery(self, node: Node) -> None:
-        """渡るのを待つ伝言を抱えたまま交代した時、残る伝言を後任へ届け終えること。  pyfltr: allow-comment"""
         if not node.state.wake_attempts or node.state.orchestrator is None:
             return
         predecessor, generation = node.state.orchestrator, node.state.generation
@@ -232,10 +215,6 @@ class Explorer:
         self._probe_handoff_recovery(node)
 
     def explore(self, depth: int, deviations: int, probe: Callable[[Node], None] | None = None) -> int:
-        """点検`depth`回までの列のうち、出来事と失敗が合わせて`deviations`個以内のものを全て調べる。
-
-        到達した状態ごとに`probe`（既定は停止要求・回復・交代）を行う。  pyfltr: allow-comment
-        """
         probe = probe or self.probe_all
         initial = Node(self.supervisor.state, World(), ())
         initial.world.supervisor_id = initial.state.supervisor_id
@@ -261,7 +240,6 @@ class Explorer:
 
 
 def fingerprint(node: Node) -> str:
-    """同じ振る舞いをする状態を1つにまとめる鍵。時刻は今からの差にし、履歴の表示だけに使う値を除く。  pyfltr: allow-comment"""
     raw = dataclasses.asdict(node.state)
     for name in (
         "supervisor_id",
@@ -282,7 +260,6 @@ def fingerprint(node: Node) -> str:
         "distribution_update_status",
     ):
         raw.pop(name)
-    # 後の点検を変えるのは、今の待ちを記録し終えたかだけである。  # pyfltr: allow-comment
     session = node.world.sessions.get(node.state.orchestrator or "")
     quota = None if session is None else session.quota
     raw["usage_wait_seen"] = (
@@ -306,7 +283,7 @@ def fingerprint(node: Node) -> str:
         return [relative(item) for item in value] if isinstance(value, (list, tuple)) else value
 
     world = node.world
-    # 本文は時刻を含み、会話が受け取る内容は項目で決まる。  # pyfltr: allow-comment
+    # 本文は時刻を含み、会話が受け取る内容は項目で決まる。 pyfltr: allow-comment(判断の理由)
     raw["wake_attempts"] = [
         ({**attempt, "text": attempt["text"] is None}, ident in world.rows)
         for ident, attempt in node.state.wake_attempts.items()
@@ -346,7 +323,6 @@ def fingerprint(node: Node) -> str:
         sort_keys=True,
         default=str,
     )
-    # 実行と項目の識別子は、起動の時刻を含む。  # pyfltr: allow-comment
     text = re.sub(r"unconfirmed-[0-9a-f]{12}", "unconfirmed", text)
     return re.sub(r"(?<=queue-)\d+", lambda found: str(int(found[0]) - round(world.now)), text)
 

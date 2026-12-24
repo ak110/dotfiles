@@ -1,5 +1,3 @@
-"""振り返りのbatchの準備の失敗・対象の除外・中断からの復帰を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -18,7 +16,6 @@ from agent_toolkit._common import session_activity, session_review
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.run_skill_support import no_host_sessions as no_host_sessions
 from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -95,7 +92,6 @@ def test_orphan_executor_prevents_new_model_before_pid_publish(tmp_path: pathlib
 
 @run_skill_batch_test._REAL_REPORT_CPU
 def test_prepare_failure_isolates_target_and_runs_model_for_rest(tmp_path, monkeypatch) -> None:
-    """1対象の準備失敗でも残りの対象でモデルを起動し、失敗対象だけを配布元への是正AWIとともに待ちへ残す。"""
     notes = run_skill_batch_test._notes()
     run_skill_batch_test._target(tmp_path, "one")
     run_skill_batch_test._target(tmp_path, "bad")
@@ -109,9 +105,7 @@ def test_prepare_failure_isolates_target_and_runs_model_for_rest(tmp_path, monke
         monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
         add.add_entries(
             notes,
-            messages=[
-                f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n1件を確認した。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
-            ],
+            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n1件を確認した。"],
             target_repo=args.target_repo,
             source="run-skill",
             now=datetime.datetime.now(datetime.UTC),
@@ -140,7 +134,6 @@ def test_prepare_failure_isolates_target_and_runs_model_for_rest(tmp_path, monke
 
 @run_skill_batch_test._REAL_REPORT_CPU
 def test_manual_prepare_failure_does_not_retry_same_target(tmp_path, monkeypatch) -> None:
-    """失敗中の対象も選ぶ手動実行で、同じ呼び出しの中では準備の失敗を繰り返さない。"""
     run_skill_batch_test._notes()
     run_skill_batch_test._target(tmp_path, "bad")
     calls = run_skill_batch_test._fail_prepare_for(monkeypatch, {"bad"})
@@ -155,7 +148,6 @@ def test_manual_prepare_failure_does_not_retry_same_target(tmp_path, monkeypatch
 
 @run_skill_batch_test._REAL_REPORT_CPU
 def test_prepare_failure_diagnostic_reaches_run_record_and_awi(tmp_path) -> None:
-    """prepareがstderrへ出す不足項目と詳細を、失敗理由としてrun記録と配布元への是正AWIへ残す。"""
     notes = run_skill_batch_test._notes()
     run_skill_batch_test._target(tmp_path, "gone")
     (tmp_path / "gone.jsonl").unlink()
@@ -197,7 +189,6 @@ def test_prepare_success_keeps_json_and_forwards_stderr(tmp_path, monkeypatch, c
 @pytest.mark.parametrize("detail", ["記録が存在しない", "作業領域を準備できない", "bundleが不正", "表示予算を超えた"])
 @run_skill_batch_test._REAL_REPORT_CPU
 def test_prepare_exit_two_preserves_both_diagnostic_streams(tmp_path, monkeypatch, detail) -> None:
-    """準備の失敗原因と次操作を、batchの失敗記録と是正AWIまで保持する。"""
     notes = run_skill_batch_test._notes()
     run_skill_batch_test._target(tmp_path, "one")
 
@@ -224,7 +215,6 @@ def test_prepare_exit_two_preserves_both_diagnostic_streams(tmp_path, monkeypatc
 
 @pytest.mark.parametrize("reason", ["prepare-or-state: prepareが終了2: 不足", "run-skill-exit-1: 子の回収失敗"])
 def test_failure_awi_requires_success_through_failed_phase(reason) -> None:
-    """準備成功だけで準備以降の失敗を完了扱いしない完成条件を保存する。"""
     message = run_skill_batch.run_skill_batch_evidence.failure_message(
         "failure", reason, {"targets": [{"session_id": "one"}]}, "github.com/example/dotfiles"
     )
@@ -235,7 +225,6 @@ def test_failure_awi_requires_success_through_failed_phase(reason) -> None:
 @pytest.mark.parametrize("resume", [False, True])
 @run_skill_batch_test._REAL_REPORT_CPU
 def test_child_failure_keeps_scope_unprocessed(tmp_path, resume) -> None:
-    """準備後の子回収失敗は具体理由を保存し、対象範囲を未処理のまま保持する。"""
     notes = run_skill_batch_test._notes()
     run_skill_batch_test._target(tmp_path, "one")
     reason = "run-skill-exit-1: 子の結果回収に失敗した"
@@ -276,7 +265,6 @@ def test_child_failure_keeps_scope_unprocessed(tmp_path, resume) -> None:
 
 @run_skill_batch_test._REAL_REPORT_CPU
 def test_prepare_failure_awi_close_retries_and_files_new_diagnostic_awi(tmp_path, monkeypatch) -> None:
-    """準備失敗の是正AWIが未完了の間は再試行を止め、終了後の自動起動で再試行して再失敗すれば診断付きの新AWIを投入する。"""
     notes = run_skill_batch_test._notes()
     run_skill_batch_test._target(tmp_path, "gone")
     (tmp_path / "gone.jsonl").unlink()
@@ -286,7 +274,7 @@ def test_prepare_failure_awi_close_retries_and_files_new_diagnostic_awi(tmp_path
         raise AssertionError("準備できた対象が無いためモデルは起動しない")
 
     assert run_skill_batch.dispatch(run_skill_batch_test._args(), unexpected) == 1
-    assert run_skill_batch.dispatch(run_skill_batch_test._args(), unexpected) == 0  # 未完了AWIの間は準備自体を再試行しない
+    assert run_skill_batch.dispatch(run_skill_batch_test._args(), unexpected) == 0
     assert len(run_skill_batch_test._failure_awis(notes)) == 1
     first = run_skill_batch_test._failure_awis(notes)[0]
     first.write_text(first.read_text(encoding="utf-8").replace("state: inbox\n", "state: adopted\n", 1), encoding="utf-8")
@@ -299,7 +287,6 @@ def test_prepare_failure_awi_close_retries_and_files_new_diagnostic_awi(tmp_path
 @pytest.mark.parametrize("other", [False, True])
 @run_skill_batch_test._REAL_REPORT_CPU
 def test_target_without_record_file_is_dropped_without_failure_report(tmp_path, monkeypatch, capsys, other) -> None:
-    """発話せずに終了して記録ファイルが作られなかった対象は、失敗報告と抑止にせず待ちから外し、他の対象は処理する。"""
     notes = run_skill_batch_test._notes()
     if other:
         run_skill_batch_test._target(tmp_path, "one")
@@ -365,12 +352,11 @@ def test_codex_target_without_rollout_waits_until_record_exists(tmp_path, monkey
 
 
 class _ProcessDied(BaseException):
-    """実行プロセスの強制終了を模す。batchの失敗処理が捕捉しない例外で、実行記録を実行中のまま残す。"""
+    pass
 
 
 @run_skill_batch_test._REAL_REPORT_CPU
 def test_interrupted_run_is_retried_once_before_failure_report(tmp_path, monkeypatch) -> None:
-    """診断を残さず実行プロセスが終了した回は、1回目は報告せずに再試行し、同じ対象が続けて中断したら失敗として報告する。"""
     notes = run_skill_batch_test._notes()
     run_skill_batch_test._target(tmp_path, "one")
 
@@ -384,7 +370,6 @@ def test_interrupted_run_is_retried_once_before_failure_report(tmp_path, monkeyp
         run_skill_batch.dispatch(run_skill_batch_test._args("manual"), die)
     assert not run_skill_batch_test._failure_awis(notes)
     assert [item["session_id"] for item in session_review.pending()] == ["one"]
-    # 同じ対象の2回目の中断: 失敗として報告し、実行へ進まない。
     calls: list[dict] = []
     assert (
         run_skill_batch.dispatch(
@@ -419,7 +404,6 @@ def test_interrupted_run_is_retried_once_before_failure_report(tmp_path, monkeyp
 
 @run_skill_batch_test._REAL_REPORT_CPU
 def test_interrupted_run_recovers_on_next_start(tmp_path, monkeypatch) -> None:
-    """1回の中断の後、次の起動で同じ対象の振り返りが完了し、失敗報告を残さない。"""
     notes = run_skill_batch_test._notes()
     run_skill_batch_test._target(tmp_path, "one")
 

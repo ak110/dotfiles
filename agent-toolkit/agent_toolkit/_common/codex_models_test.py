@@ -1,5 +1,3 @@
-"""Codex App Serverのモデル一覧と系列指定の契約テスト。"""
-
 import asyncio
 import json
 import pathlib
@@ -13,7 +11,6 @@ from agent_toolkit._common import codex_models, next_action
 from agent_toolkit._testing import late_descendant
 
 _UNPATCHED_LIST_MODELS = codex_models.list_models
-"""conftestが固定一覧へ差し替える前の`list_models`。取得失敗の出力を検証するテストが使う。"""
 
 
 def _model(model: str, *efforts: str, hidden: bool = False) -> dict[str, Any]:
@@ -61,8 +58,6 @@ def test_family_resolution_reports_unavailable_family_and_effort() -> None:
 
 @pytest.mark.asyncio
 async def test_model_list_rejects_repeated_cursor() -> None:
-    """ページ送りが循環したときは一部の一覧を完全な結果として扱わない。"""
-
     async def request(_method: str, _params: dict[str, Any]) -> dict[str, Any]:
         return {"data": [], "nextCursor": "same"}
 
@@ -71,7 +66,6 @@ async def test_model_list_rejects_repeated_cursor() -> None:
 
 
 def test_family_resolution_failure_names_candidate_change() -> None:
-    """系列を解決できない失敗は候補を変える操作を次の操作として持つ。"""
     with pytest.raises(next_action.ActionableError) as exc_info:
         codex_models.resolve_candidates([("codex", "terra", "medium")], [])
     assert "atk config usage" in exc_info.value.next_action
@@ -80,7 +74,6 @@ def test_family_resolution_failure_names_candidate_change() -> None:
 
 
 def test_model_list_failure_names_login_check_and_candidate_change(monkeypatch: pytest.MonkeyPatch) -> None:
-    """App Serverを起動できない失敗はログインの確認と候補の変更を次の操作として持つ。"""
     monkeypatch.setattr(codex_models, "_APP_SERVER_COMMAND", ("agent-toolkit-missing-codex-executable",))
     with pytest.raises(next_action.ActionableError) as exc_info:
         _UNPATCHED_LIST_MODELS()
@@ -172,7 +165,6 @@ for line in sys.stdin:
 
 
 def test_app_server_closes_pipes_held_by_grandchild_before_loop_closes(monkeypatch: pytest.MonkeyPatch) -> None:
-    # pyfltr: allow-comment 利用枠の更新と同じく、asyncio.runの中で使い、子の終了後も孫が標準出力を持つ場合。
     processes: list[asyncio.subprocess.Process] = []
     original = asyncio.create_subprocess_exec
 

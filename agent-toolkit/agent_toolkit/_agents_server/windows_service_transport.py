@@ -1,5 +1,3 @@
-"""現在のアカウントだけに許可したWindows named pipeと相手世代の検証。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -12,7 +10,6 @@ from typing import Any
 from agent_toolkit._agents_server.session_errors import ProcessIdentityMismatch
 from agent_toolkit._common.rejection import Check
 
-# Windows専用属性はLinuxの型情報にないため、OS境界内で動的に解決する。
 _windows: Any = ctypes
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _SYNCHRONIZE = 0x100000
@@ -58,16 +55,14 @@ def _process(pid: int, *, require_running: bool = False):
     if not handle:
         code = _windows.get_last_error()
         error = _windows.WinError(code)
-        # 終了済みPIDのOpenProcessはERROR_INVALID_PARAMETERを返す。古い世代を
-        # 再利用しない判定へ渡し、アクセス拒否など他のAPI失敗はそのまま保持する。
         if pid > 0 and code == 87:
             raise ProcessLookupError(errno.ESRCH, os.strerror(errno.ESRCH), pid) from error
         raise error
     try:
         if require_running:
             status = kernel.WaitForSingleObject(handle, 0)
-            _check(status != 0xFFFFFFFF)  # WAIT_FAILED
-            if status == 0:  # WAIT_OBJECT_0: プロセスが終了した。
+            _check(status != 0xFFFFFFFF)  # WAIT_FAILED pyfltr: allow-comment(外部制約)
+            if status == 0:
                 raise ProcessLookupError(errno.ESRCH, os.strerror(errno.ESRCH), pid)
         yield handle
     finally:
@@ -126,7 +121,6 @@ def _find_create_time(snapshot: Any, pid: int) -> int | None:
 
 
 def _listed_create_time(pid: int) -> int | None:
-    """開く権限の要らないシステムのプロセス一覧から、指定PIDの作成時刻（FILETIME）を返す。"""
     query = _windows.WinDLL("ntdll").NtQuerySystemInformation
     query.argtypes = [ctypes.c_int, ctypes.c_void_p, w.ULONG, ctypes.POINTER(w.ULONG)]
     query.restype = ctypes.c_long

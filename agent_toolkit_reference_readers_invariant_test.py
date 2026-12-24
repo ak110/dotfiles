@@ -82,12 +82,10 @@ def _read_paths(node: ast.AST, values: dict[str, list[pathlib.Path]], source: pa
 
 def _read_name_lines(text: str) -> list[int]:
     lines: list[int] = []
-    # 行ごとの正規化は長い本文で時間がかかるため、本文全体に名前が無いファイルを先に除く。  # pyfltr: allow-comment
     normalized = unicodedata.normalize("NFKC", text)
     if not any(method in normalized for method in _READ_METHODS):
         return lines
     for line_number, line in enumerate(text.split("\n"), start=1):
-        # Pythonの識別子は物理行をまたがず、ASTではNFKCで正規化される。  # pyfltr: allow-comment
         if not line.isascii():
             line = unicodedata.normalize("NFKC", line)
         if any(method in line for method in _READ_METHODS):
@@ -115,7 +113,6 @@ def _function_reads(
                 continue
             if not read_lines:
                 continue
-            # デコレータはstatementのlinenoより前でも、従来のast.walkは読む。  # pyfltr: allow-comment
             start = statement.lineno
             if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and statement.decorator_list:
                 start = statement.decorator_list[0].lineno
@@ -176,10 +173,6 @@ def _shard(sources: tuple[pathlib.Path, ...], shard: int) -> list[pathlib.Path]:
 )
 @pytest.mark.parametrize("shard", range(_SHARDS))
 def test_agent_doc_readers_are_in_invariant_tests(shard: int) -> None:
-    """追跡試験を分けた1片を検査する。判定はファイルごとに閉じる。  pyfltr: allow-comment
-
-    全量を1つの試験で解析すると単独で約8秒かかり、負荷下で10秒の上限を超えた。
-    """
     violations = _agent_doc_reader_violations(_REPOSITORY, _shard(_tracked_tests(), shard))
     assert not violations, "エージェント向けMarkdownを直接読むテストを同じ領域の*_invariant_test.pyへ移す: " + ", ".join(
         violations

@@ -124,7 +124,6 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
 def test_resuming_a_merged_lane_with_nothing_to_verify_is_refused(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """初回と同じく、検証が1つもないmerge後のHEADを`--run-verification`で統合しない。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
@@ -201,7 +200,6 @@ def test_submit_after_a_manual_merge_settles_the_wi_and_allows_delete(
 def test_next_integration_follows_manual_integration(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], legacy: bool
 ) -> None:
-    """手動の統合を整合させた記録の後も、旧い版の記録を含めて、次の統合の検査を通る。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
@@ -209,7 +207,6 @@ def test_next_integration_follows_manual_integration(
     (worktree / "manual.txt").write_text("手動統合", encoding="utf-8")
     head = git_repository.commit_all(worktree, "手動統合")
     git_repository.run_git(repo, "merge", "--ff-only", head)
-    # 古い版が、手動の統合を報告の時に整合させて書いた記録。  pyfltr: allow-comment
     stored = json.loads(record_path.read_text(encoding="utf-8"))
     rows: dict[str, Any] = {"wis": [{"name": lane_wi(), "treatment": "adopt"}]}
     if legacy:

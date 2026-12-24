@@ -1,8 +1,3 @@
-"""agent-toolkit/agent_toolkit/_common/session_state.py のテスト。
-
-並行書き込み時のキー保持・アトミック書き込みの保証・OS別ロックの動作を検証する。
-"""
-
 from __future__ import annotations
 
 import json
@@ -361,8 +356,6 @@ class TestDeleteState:
 
 
 class TestSweepStaleStates:
-    """期限を過ぎた状態ファイルとロックファイルの回収。"""
-
     def test_open_consultation_survives_expiry(self, monkeypatch: pytest.MonkeyPatch) -> None:
         update_state("open", lambda state: {**state, "add_awi_skill_invoked": True})
         update_state("ordinary", lambda state: {**state, "add_awi_skill_invoked": False})
@@ -381,7 +374,6 @@ class TestSweepStaleStates:
         assert not state_path("open").exists()
 
     def test_living_sessions_are_not_listed_without_expired_states(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """期限切れの候補が無い掃引では、生存する会話の全件確認を行わない。"""
         update_state("fresh", lambda state: {**state, "add_awi_skill_invoked": True})
 
         def list_living(**_kwargs: object) -> frozenset[str]:
@@ -433,11 +425,6 @@ class TestSweepStaleStates:
         os.utime(path, (stamp, stamp))
 
     def test_sweep_collects_only_expired_states_and_never_locks(self, tmp_path: pathlib.Path) -> None:
-        """期限切れの状態だけを回収する。ロックは、対の状態が古くても新しくても、孤立していても削除しない。
-
-        ロックは`open(path, "a+")`で開くだけなので更新時刻が進まず、再開したセッションでは作成時刻が期限を超えうる。
-        `keep_session_id`の状態は期限を過ぎても回収しない。  pyfltr: allow-comment
-        """
         old = STALE_STATE_MAX_AGE_SECONDS + 60
         for session in ("fresh", "resumed", "stale", "ending"):
             update_state(session, lambda current: {**current, "a": 1})
@@ -460,7 +447,6 @@ class TestSweepStaleStates:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """期限判定後に更新された通常状態を回収しない。"""
         session_id = "stale-refresh-race"
         update_state(session_id, lambda current: {**current, "expired": True})
         target = state_path(session_id)

@@ -1,8 +1,3 @@
-"""重要経路の一覧（`scripts/golden_paths.json`）が現在のファイルと試験を指していることを確かめる。  pyfltr: allow-comment
-
-一覧の手順と項目は`agent-basics:lock-golden-paths`に従う。経路の試験の選定と実行の確認は`scripts/golden_paths.py`が持つ。
-"""
-
 import ast
 import json
 import pathlib

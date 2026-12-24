@@ -123,7 +123,6 @@ def test_allows_pushes_outside_the_check(repo: pathlib.Path, monkeypatch: pytest
 
 
 def test_repository_setting_skips_check_for_imported_published_history(repo: pathlib.Path) -> None:
-    """別の場所で公開済みの履歴を取り込むリポジトリは、設定で検査を外してpushできる。pyfltr: allow-comment"""
     _publish_base(repo)
     _commit(repo, _BAD)
     assert _git(repo, "config", "agent-toolkit.pushFormatCheck", "false").returncode == 0

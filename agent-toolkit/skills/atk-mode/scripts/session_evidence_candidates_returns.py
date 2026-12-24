@@ -17,7 +17,6 @@ _ESCALATION_REASON_PREFIX = "続行できない理由:"
 _NO_ESCALATION_REASONS = frozenset({"", "なし"})
 
 
-# 続行不能を状態値で示した旧形式の返却。過去のセッション記録に残るため読み取り互換として判定する。
 _ESCALATION_RETURN_STATUS = "needs_escalation"
 
 
@@ -40,7 +39,6 @@ _DELEGATE_COMPLETION_VALUES = frozenset(
         "公開完了",
     }
 )
-"""`<役割名>.subagent.md`が成功の返却値として定める固定の先頭行。各値が役割文書の置き場所にある`<役割名>.subagent.md`に現れることをテストが確かめる。"""
 
 
 _UNEXPECTED_EVENT_PREFIXES = ("想定外事象:", "想定外事象：")
@@ -50,7 +48,6 @@ _VERDICT_LINE = re.compile(r"^(?:#+\s*)?(?:\*\*)?\s*判定[^:：]{0,30}[:：]\s*
 
 
 _SHELL_DELEGATION_MARKER = "次のコマンドを実行し、結果を報告せよ。"
-"""`agents_server`の`start`のshellが委譲先へ渡す指示本文の冒頭の文。値が同サーバーの指示本文と一致することをテストが確かめる。"""
 
 
 _REPORTED_EXIT_CODE = re.compile(r"(?:終了コード|exit(?:[_ ]?code)?|(?<![A-Za-z])rc)[^0-9\n]{0,15}?(\d+)", re.IGNORECASE)
@@ -101,17 +98,9 @@ def _is_escalation_return(event: dict[str, Any]) -> bool:
 
 
 def _is_normal_delegate_return(event: dict[str, Any], *, shell: bool = False, resumed: bool = False) -> bool:
-    """想定外事象や改善点を持たず、正常な完了だけを示す委譲返却であるかを返す。
-
-    正常な完了は、`状態: completed`（旧形式の`status: completed`を含む）の行を持ち未解決の指摘が0件の返却、
-    `<役割名>.subagent.md`が定める返却値で始まる返却、
-    すべての判定が適合または合格の返却、およびコマンド実行の委譲（`shell`）で報告した終了コードがすべて0で
-    失敗・警告・診断の件数に1以上がない返却とする。
-    `状態: completed`の前に置いた前置きの文は、1回の配送で終えた委譲先に限って正常な完了に含める。
+    """`状態: completed`の前に置いた前置きの文は、1回の配送で終えた委譲先に限って正常な完了に含める。
     再開された委譲先（`resumed`）の前置きは、受け取り済みの報告の返し直しのような異常を述べる場合があるためである。
-    委譲先は想定外の事象を`想定外事象:`行で返すため、この行を持つ返却と、調査結果のような
-    自由記述の返却は、本文の意味の判断を要するため候補に残す。
-    改善点の標識行は、完了・適合・shellの各正常分岐より先に候補へ保持する。
+    pyfltr: allow-comment(判断の理由)
     """
     text = event.get("text")
     if not isinstance(text, str):
@@ -139,11 +128,6 @@ def _is_normal_delegate_return(event: dict[str, Any], *, shell: bool = False, re
 
 
 def _delegation_record_kinds(timeline: list[dict[str, Any]], *, main_record_id: str = "main") -> tuple[set[str], set[str]]:
-    """コマンド実行の委譲（`start`のshell）を受け取った委譲先と、再開された委譲先の記録IDを返す。
-
-    実行環境が先に注入したユーザーロールの本文を除き、最初の配送本文で
-    コマンド実行の委譲かを判定する。配送本文が2件以上ある記録を再開されたものとする。
-    """
     user_texts: dict[str, list[str]] = collections.defaultdict(list)
     for event in timeline:
         record, text = event.get("record"), event.get("text")

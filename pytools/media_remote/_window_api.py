@@ -1,9 +1,3 @@
-"""ローカルマウス監視とウィンドウ移動のWin32境界。
-
-ポインター幅の引数・戻り値とWindows固定幅構造体を明示する。
-DLLを差し替えれば、Linuxでも登録されたコールバックから検証できる。
-"""
-
 import contextlib
 import ctypes
 import logging
@@ -28,14 +22,10 @@ EVENT_OBJECT_DESTROY = 0x8001
 
 
 class Rect(ctypes.Structure):
-    """Windowsの画面上の矩形。"""
-
     _fields_ = [(name, ctypes.c_int32) for name in ("left", "top", "right", "bottom")]
 
 
 class MouseInput(ctypes.Structure):
-    """WH_MOUSE_LLが渡すMSLLHOOKSTRUCT。"""
-
     _fields_ = [
         ("pt", _window_uia.Point),
         ("mouseData", ctypes.c_uint32),
@@ -46,8 +36,6 @@ class MouseInput(ctypes.Structure):
 
 
 class KeyboardInput(ctypes.Structure):
-    """WH_KEYBOARD_LLが渡すKBDLLHOOKSTRUCT。"""
-
     _fields_ = [
         ("vkCode", ctypes.c_uint32),
         ("scanCode", ctypes.c_uint32),

@@ -10,7 +10,6 @@ import {confirmPasskeys, createPasskeyCard} from "./settings_passkeys.js";
 import {confirmPublisher, createRepositorySection} from "./settings_repositories.js";
 
 
-// SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。codex_auto_resetはアカウント別の設定として除く。 pyfltr: allow-comment
 const resetSettings = new Set(["usage_reset_permissions", "account_settings"]);
 const GROUPS = [
   ["connections", "接続・資格情報", "claude-code-connections.md#接続の使い分け"],
@@ -25,7 +24,6 @@ const GROUPS = [
 const GUIDE = "https://github.com/ak110/dotfiles/blob/master/docs/guide/";
 
 
-// 一時指定か環境変数が保存値と既定値より優先しているか。  pyfltr: allow-comment
 function overridden(item) {
   return ["一時指定", "環境変数"].includes(publicSource(item.source));
 }
@@ -94,7 +92,6 @@ export function createSettingsView({content, navigation, actions}) {
     glatasksCard.message.textContent = text;
   }
 
-  // pyfltr: allow-comment 押したボタンは無効にせず処理中の印を出し、フォーカスを保つ。ほかのボタンだけを無効にする。
   function setGlatasksBusy(pressed) {
     glatasksBusy = pressed !== null;
     if (!glatasksCard) return;
@@ -170,7 +167,6 @@ export function createSettingsView({content, navigation, actions}) {
       setGlatasksBusy(retryButton);
       await refreshGlatasksStatus();
       setGlatasksBusy(null);
-      // pyfltr: allow-comment 隠れたボタンは、次の描画までフォーカスを持ったままに見える。
       if (retryButton.hidden && [document.body, retryButton].includes(document.activeElement)) summary.focus();
     }, "button-secondary");
     retryButton.hidden = true;
@@ -232,7 +228,6 @@ export function createSettingsView({content, navigation, actions}) {
   function chooseGroup(id) {
     activeGroup = id;
     showGroup();
-    // pyfltr: allow-comment 選んだ分類をURLに残し、再読込と別の画面からの復帰で同じ分類を開く。
     const url = new URL(location.href);
     url.searchParams.set("group", activeGroup);
     history.replaceState(history.state, "", url);
@@ -243,9 +238,9 @@ export function createSettingsView({content, navigation, actions}) {
     if (sections.size) return;
     for (const [id, title, url] of GROUPS) {
       const target = element("section", "", "settings-group ui-panel");
-      target.dataset.size = "page";
       target.dataset.plain = "";
       target.id = `settings-group-${id}`;
+      target.dataset.size = "rows";
       target.dataset.settingsGroup = id;
       const header = element("header", "", "settings-section-heading");
       const heading = element("h3", title, "section-heading ui-panel-title");
@@ -300,7 +295,6 @@ export function createSettingsView({content, navigation, actions}) {
     return false;
   }
 
-  // 保存中・編集中の入力欄は書き換えず、保存済みの値だけを最新にする。  pyfltr: allow-comment
   function reconcileInputs(row, values) {
     const first = row.saved === undefined;
     const editing = !first && rowDirty(row);
@@ -319,7 +313,6 @@ export function createSettingsView({content, navigation, actions}) {
     }
   }
 
-  // pyfltr: allow-comment 同じ従量課金アカウント名で同じ共有先の端末。週予算をその名前の1つの値で持つ版の端末だけをまとめる。
   function budgetHosts(key, host) {
     const rowOf = name => {
       const row = ready(name) && data(name).settings[key]?.account_row;
@@ -329,8 +322,6 @@ export function createSettingsView({content, navigation, actions}) {
     return wanted ? state.names.filter(name => rowOf(name) === wanted) : [host];
   }
 
-  // pyfltr: allow-comment アカウントの値があればその値、無ければ判定と同じく端末の値の最小値を持つ項目を返す。
-  // pyfltr: allow-comment 実効値は、一時指定か環境変数で上書きした端末があれば最小値にする。
   function budgetItem(key, hosts, field) {
     const items = hosts.map(host => data(host).settings[key]);
     const amount = item => item[field] === "unlimited" ? Infinity : Number(item[field]);
@@ -568,7 +559,6 @@ export function createSettingsView({content, navigation, actions}) {
     form.addEventListener("submit", async event => {
       event.preventDefault();
       const rows = record.collect();
-      // 保存済みの値へ戻した行の古い失敗は、新しい操作の結果と取り違えるため消す。他の行の未解消の失敗は残す。  pyfltr: allow-comment
       for (const row of rows) {
         if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
       }
@@ -596,7 +586,6 @@ export function createSettingsView({content, navigation, actions}) {
     baseline.textContent = baseline.hidden ? "" : `既定値: ${valueLabel(key, item, item.default)}`;
   }
 
-  // 登録を足す必要があるかを見て分かるよう、自動で集めた名前も値を出さずに並べる。  pyfltr: allow-comment
   function protectedNames() {
     const states = {
       short: "短いため伏せられない", ordinary: "普通の語やパスのため伏せていない", unset: "この端末では未設定",
@@ -635,8 +624,6 @@ export function createSettingsView({content, navigation, actions}) {
     updateDetails(record, key, local);
     const wanted = hostsFor(key);
     const keep = new Set(wanted.map(([host]) => host));
-    // pyfltr: allow-comment 共有の判明などで行がまとまる時、消える行にあったフォーカスを、まとめた先の行の入力欄へ移す。
-    // pyfltr: allow-comment 週予算を1つの欄にまとめた時は、入力中の値もまとめた欄へ移す。
     const drafts = [];
     let lostFocus;
     for (const [host, row] of record.hostRows) {
@@ -655,7 +642,6 @@ export function createSettingsView({content, navigation, actions}) {
         record.hostRows.set(host, row);
         fillSettingRow(row, key);
       } else refreshRowValues(row, key);
-      // pyfltr: allow-comment 見出しだけが変わる行（端末名から「共通」へ、週予算の端末がまとまる時）は作り直さず、入力欄とフォーカスを保つ。
       setHostCaption(row.element.querySelector("label"), names);
       place(record.rows, row.element, index);
     }
@@ -686,7 +672,6 @@ export function createSettingsView({content, navigation, actions}) {
       const id = usage?.accounts?.codex?.key;
       const item = usage?.account_settings?.codex?.find(item => item.key === key);
       if (!id || !item) continue;
-      // pyfltr: allow-comment 旧版の端末は現在のアカウントの利用枠から名前を取る。
       const account = snapshot.usage?.find(window => window.engine === "codex")?.account;
       const name = snapshot.codex_account || (account ? "codex:" + account : hostLabel(host));
       if (!groups.has(id)) groups.set(id, {name, hosts: new Map()});
@@ -711,7 +696,6 @@ export function createSettingsView({content, navigation, actions}) {
         sections.get("usage").append(record.group);
         accounts.set(id, record);
       }
-      // pyfltr: allow-comment 同じ共有先の同じアカウントは一度だけ書き、共有外の端末は個別に編集する。
       showDefaultValue(record, key, data("").settings[key]);
       const shared = new Set([...hosts.keys()].filter(host => sharedWith("account_settings", host)));
       const first = shared.values().next().value;
@@ -784,7 +768,6 @@ export function createSettingsView({content, navigation, actions}) {
   const banner = element("div", "", "ui-notice ui-stack settings-host-failures");
   banner.dataset.tone = "warning";
   banner.dataset.hostFailures = "";
-  // ホストごとの行を使い回し、再取得の間も押したボタンを残してフォーカスを保つ。 pyfltr: allow-comment
   const failureLines = new Map();
   function failureLine(host) {
     if (failureLines.has(host)) return failureLines.get(host);
@@ -862,6 +845,7 @@ export function createSettingsView({content, navigation, actions}) {
     state = next;
     ensureSections();
     const local = data("");
+    document.getElementById("settings-loading").hidden = Boolean(local?.settings) || state.entries.get("").state !== "loading";
     if (!local?.settings) {
       showGroup();
       return;

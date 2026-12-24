@@ -46,7 +46,6 @@ async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness
     await expect(detail.get_by_role("heading", name=title, exact=True)).to_be_visible()
     await expect(detail.get_by_role("heading", name="本文", exact=True)).to_have_count(0)
     await expect(detail.get_by_role("heading", name="本来の節", exact=True)).to_be_in_viewport()
-    # pyfltr: allow-comment メタデータの箱は、文字の左右の端を本文とそろえる。
     edges = await detail.evaluate(
         """dialog => ["#detail-content", "#detail-metadata"].map(selector => {
           const node = dialog.querySelector(selector), box = node.getBoundingClientRect(), style = getComputedStyle(node);
@@ -122,7 +121,6 @@ async def test_user_comment_ui_empty_save_removes_section(browser_harness: _Brow
 async def test_user_comment_ui_appends_replaces_and_recovers_from_external_updates(
     browser_harness: _BrowserHarness,
 ) -> None:
-    """sourceを持つAWIの画面の追記・置換・pending・SSE・競合復旧を実ブラウザーで検証する。"""
     harness = browser_harness
     page = harness.page
     path = _entry_path(harness.root, "awi.md")

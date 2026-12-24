@@ -1,5 +1,3 @@
-"""configの契約を検証する。"""
-
 from __future__ import annotations
 
 import datetime
@@ -241,7 +239,6 @@ class TestConfigGet:
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """相対XDG_STATE_HOMEはHOME配下へ退避し、状態読取側と同じ絶対パスを返す。"""
         monkeypatch.setenv("XDG_STATE_HOME", "relative-state")
         monkeypatch.setenv("HOME", str(tmp_path / "home"))
         monkeypatch.setattr(

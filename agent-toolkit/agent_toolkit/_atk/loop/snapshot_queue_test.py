@@ -1,5 +1,3 @@
-"""`snapshot`のレーンの工程と、キューの再判定の伝言へ添える未割当の仕事の試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -244,10 +242,6 @@ def test_queue_distinguishes_lane_assignment_before_processing(tmp_path: pathlib
 def test_efficiency_linked_wi_persists_in_queue_until_started_or_closed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """効率の点検でつないだWIはinboxの間キュー再判定に毎回載り、判断置換や交代で消えず、着手・終了で消える。
-
-    pyfltr: allow-comment
-    """
     notes, directory, now = _case(tmp_path, monkeypatch)
     monkeypatch.setattr(assignments, "lane_wis", dict)
     target = "20261207-100200-001.md"
@@ -265,7 +259,6 @@ def test_efficiency_linked_wi_persists_in_queue_until_started_or_closed(
     periodic.record(directory, "orch-session-2", ["efficiency"], at=now, wi=target)
     assert periodic.efficiency_wi(directory) == target
 
-    # 段取りの書き直しやオーケストレーター交代後も載り続ける。  # pyfltr: allow-comment
     loop_judgment.update_lane_reason(directory, "orch-session-2", "段取りA")
     loop_judgment.update_lane_reason(directory, "orch-session-2", "段取りB")
     state_path = directory / "state.json"

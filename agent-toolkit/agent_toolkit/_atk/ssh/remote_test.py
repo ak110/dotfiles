@@ -82,7 +82,6 @@ def test_helper_imports_from_checkout_of_bound_file(
 @pytest.mark.parametrize("bootstrap", [bootstrap for bootstrap, _ in _HELPERS])
 def test_bootstrap_avoids_shell_metacharacters(bootstrap: str) -> None:
     # test-copy-contract: SSHが遠隔シェルへ連結するbootstrapの引用符・展開制御文字を禁止し、POSIX/cmd.exeで引数境界を保つ。
-    """bootstrapはPOSIXシェルとcmd.exeの双方で1つのダブルクォート引数として渡せる文字だけで構成する。"""
     assert not set(bootstrap) & set('"$%<>|&^\\')
 
 
@@ -98,16 +97,8 @@ _INSTALLED_PYTHONS = json.dumps(
 
 
 class _RemoteHost:
-    """SSHの接続先を模す。導入済みのPythonの一覧に応じ、ヘルパーの依存を専用キャッシュから、または索引から用意して起動する。
-
-    昇格したSSHのセッションのWindowsでは、マイナー版（`3.15`）の指定はjunctionをたどれずに失敗し、
-    導入済みのパッチ版の指定だけが起動する（2026-11-19、sthenoで観測）。
-    索引へ出ない起動（`--offline`）は、依存が専用キャッシュにある場合だけ成功する。
-    uvが起動するPythonの代わりに、起動形の`python -B`以降を試験のPythonで接続先のホームから実行する。
-    ホームのセッション画面のヘルパーは一覧を返し、記録の`read`では記録が消えた場合と同じく`FileNotFoundError`を示して終わる。
-    示す誤りは1行とし、警告本文が末尾だけを残して切り詰めても、ヘルパーが開始の印として書く行が本文に残るかを観測できる形にする。
-    `trace`は、接続先のシェルが`sh -x`と同じく実行するコマンドを標準エラー出力へ書く場合を模す。
-    `newline`は、接続先が標準エラー出力に書く改行で、WindowsのPythonはCRLFで書く。
+    """昇格したSSHのセッションのWindowsでは、マイナー版（`3.15`）の指定はjunctionをたどれずに失敗し、導入済みのパッチ版
+    の指定だけが起動する（2026-11-19、sthenoで観測）。 pyfltr: allow-comment(外部制約)
     """
 
     def __init__(
@@ -230,13 +221,6 @@ _Launch = typing.Callable[[str], typing.Awaitable[None]]
 async def test_helper_launch_names_newest_installed_python_patch(
     add_remote_host: _AddRemoteHost, launch: _Launch, listing: tuple[int, bytes, bytes], expected: str
 ) -> None:
-    """ヘルパーは、リモートに導入済みのCPython 3.15の正式版のうち最新のパッチ版を指定して起動する。
-
-    uvは`3.15`の指定を、管理Pythonのマイナー版のjunction（`cpython-3.15-windows-x86_64-none`）を経由して解決する。
-    junctionは非昇格のuvが作り、WindowsのSSHのセッションは昇格したtokenで動くため、RedirectionGuardがjunctionを
-    たどらせず、`os error 448`で起動できなかった（2026-11-19、sthenoで観測）。パッチ版の指定は実体のディレクトリを使う。
-    一覧を得られない場合は`3.15`を指定し、uv自身の探索と診断に任せる。
-    """
     name, host = add_remote_host("3.15", "3.15.10", listing=listing)
 
     await launch(name)
@@ -262,11 +246,6 @@ async def test_launches_reuse_python_resolved_for_each_host(add_remote_host: _Ad
 @pytest.mark.asyncio
 @_LAUNCHES
 async def test_launch_after_warm_up_needs_no_package_index(add_remote_host: _AddRemoteHost, launch: _Launch) -> None:
-    """依存を一度専用キャッシュへ取得した後は、パッケージの索引へ出ずに起動し、索引へ到達できなくても起動する。
-
-    uvは`--with`の依存を起動のたびに解決し、索引の応答のキャッシュの期限を過ぎると索引へ問い合わせる。
-    依存が専用キャッシュにある接続先は、`atk serve`を起動し直した後の初回も索引へ出ない。
-    """
     cold_name, cold = add_remote_host("3.15.2")
     warm_name, warm = add_remote_host("3.15.2", cached=True)
 
@@ -307,7 +286,6 @@ async def test_launch_reresolves_when_remembered_python_is_gone(
 
 @pytest.mark.asyncio
 async def test_launch_failure_after_reresolution_reports_the_last_failure(add_remote_host: _AddRemoteHost) -> None:
-    """選び直した版でも起動できなければ、版の照会を1回、起動を選び直した版での2回までに留め、最後の起動の失敗を示す。"""
     name, host = add_remote_host("3.15.2")
     await _run_one_shot(name)
     host.installed = set()
@@ -322,10 +300,6 @@ async def test_launch_failure_after_reresolution_reports_the_last_failure(add_re
 
 @pytest.mark.asyncio
 async def test_launch_does_not_repeat_a_failed_attempt(add_remote_host: _AddRemoteHost) -> None:
-    """選び直した版が覚えた版と同じなら、失敗した索引へ出ない起動を繰り返さず、索引から依存を取得して起動する。
-
-    専用キャッシュだけが消えた接続先で、同じ起動を繰り返すとSSHの往復だけが増える。
-    """
     name, host = add_remote_host("3.15.2")
     await _run_one_shot(name)
     host.cached = False
@@ -333,7 +307,6 @@ async def test_launch_does_not_repeat_a_failed_attempt(add_remote_host: _AddRemo
 
     await _run_one_shot(name)
 
-    # 覚えた版で索引へ出ない起動の失敗、版の照会、索引を使う起動。
     assert (host.attempts - attempts, host.helpers) == (3, ["3.15.2", "3.15.2"])
 
 
@@ -343,12 +316,6 @@ async def test_launch_does_not_repeat_a_failed_attempt(add_remote_host: _AddRemo
 async def test_helper_operation_error_is_reported_without_relaunch(
     add_remote_host: _AddRemoteHost, cached: bool, newline: bytes
 ) -> None:
-    """起動した後のヘルパーの操作のエラーは、版を選び直したり起動し直したりせず、ヘルパーの標準エラー出力のまま示す。
-
-    一覧の表示の後に消えた記録の`read`で、ヘルパーの`FileNotFoundError`を起動の失敗として扱って索引を使う形で起動し直し、
-    索引へ届かない接続先では`Failed to fetch`だけが返って本当の原因が消えた（2026-11-19の検証で観測）。
-    ヘルパーが開始の印として書く行は、改行がCRLFでも印と判定し、エンドユーザーへ示す誤りの文には含めない。
-    """
     name, host = add_remote_host("3.15.2", cached=cached)
     host.newline = newline
     if cached:
@@ -364,7 +331,6 @@ async def test_helper_operation_error_is_reported_without_relaunch(
     assert str(error.value).endswith("FileNotFoundError: gone.jsonl")
     assert "atk-remote-helper-started" not in str(error.value)
     assert host.helpers[-1:] == ["3.15.2"]
-    # 温まった接続先は覚えた版での起動だけ、初めての接続先は照会と、索引へ出ない起動の失敗と、索引を使う起動。
     assert (host.attempts - attempts, host.listings - listings) == ((1, 0) if cached else (3, 1))
 
 
@@ -392,11 +358,6 @@ async def test_one_shot_does_not_accept_another_requests_result(monkeypatch: pyt
 async def test_command_trace_of_remote_shell_is_not_taken_for_helper_start(
     add_remote_host: _AddRemoteHost, remembered: bool
 ) -> None:
-    """接続先のシェルがコマンドのトレースを標準エラー出力へ書いても、uvが起動できなかった試行から次の試行へ進む。
-
-    トレースにはコマンドの文字列の中の開始の印も現れる。印を標準エラー出力の部分文字列で探すと、ヘルパーが動いたと誤って判定し、
-    専用キャッシュが空の初めての起動も、消えた版の選び直しも失敗し続けた（2026-11-19の検証で、`/bin/sh -x`で観測）。
-    """
     name, host = add_remote_host("3.15.2")
     if remembered:
         await _run_one_shot(name)
@@ -430,13 +391,6 @@ _UNRESPONSIVE = "import time; time.sleep(120)"
 async def test_one_shot_to_unresponsive_host_ends_within_its_timeout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, resolve_timeout: float, remote_code: str, ssh_runs: int
 ) -> None:
-    """応答しない接続先への単発の要求は、版の照会と起動を合わせて要求の上限で、その上限を示す`subprocess.TimeoutExpired`になる。
-
-    版を覚えていない接続先で、版の照会が別の上限を持ち、`read`の上限30秒に対して90秒待った（2026-11-19の検証で観測）。
-    照会が自身の上限で打ち切られた場合は残り時間で起動を試し、要求の期限に達した後はSSHを増やさない。
-    照会の子がSIGTERMで終わらず、子の終了を待つ間に要求の期限を過ぎた場合も、新しいSSHを始めない。
-    期限の後に`3.15`で起動を始めた（同日の検証で観測）。
-    """
     monkeypatch.setattr(serve_remote, "_RESOLVE_TIMEOUT_SEC", resolve_timeout)
     real_exec = asyncio.create_subprocess_exec
     runs: list[tuple[str, ...]] = []
@@ -467,10 +421,6 @@ async def test_one_shot_to_unresponsive_host_ends_within_its_timeout(
 async def test_unreachable_host_costs_one_ssh_attempt_per_launch(
     add_remote_host: _AddRemoteHost, launch: _Launch, seen: bool
 ) -> None:
-    """接続先へ接続できない場合は、版の照会や起動し直しを重ねず、1回のSSHの失敗をそのまま示す。
-
-    常駐の接続が途絶えている間、画面の要求は単発のSSHで同じ接続先へ向かうため、接続の待ちを要求ごとに重ねない。
-    """
     name, host = add_remote_host("3.15.2")
     if seen:
         await launch(name)
@@ -505,16 +455,6 @@ async def test_helper_launch_writes_only_its_own_uv_cache_and_starts_offline_onc
     monkeypatch: pytest.MonkeyPatch,
     launch: typing.Callable[[str], typing.Coroutine[typing.Any, typing.Any, str]],
 ) -> None:
-    """実際のuvで起動したヘルパーは、専用キャッシュの外へ書かず、接続先が普段使うuvキャッシュを使用中にせず、温まった後は索引なしで起動する。
-
-    `uv run`は子の終了まで、使ったuvキャッシュの共有ロックを持つ。
-    接続先が普段使うuvキャッシュでヘルパーが動くと、接続先の`uv cache prune`がロック待ちで保留され続けた
-    （2026-11-19、sthenoで観測）。
-    Windowsのsshのセッションは昇格したtokenで動くため、接続先が普段使うuvキャッシュとcheckoutの`.pyc`へも書かない。
-    uvは`--with`の依存を起動のたびに解決し、索引の応答のキャッシュの期限を過ぎると索引へ問い合わせるため、
-    索引は期限0の応答を返し、温めた後に止めて、`atk serve`を起動し直した後と同じ初めての接続先として起動する。
-    SSHが接続先のシェルへ渡すのと同じく、起動形の要素を空白で連結して接続先のホームでシェルにより実行する。
-    """
     uv = shutil.which("uv")
     assert uv is not None
     home = tmp_path / "home"
@@ -543,7 +483,6 @@ async def test_helper_launch_writes_only_its_own_uv_cache_and_starts_offline_onc
     wheels = tmp_path / "wheels"
     _write_dependency_wheels(wheels)
     environment = _remote_host_environment(home, cache, signals)
-    # 接続先が普段使うuvキャッシュを作り、整理がロックを取る対象を実在させる。
     seeded = process_tree.run_with_timeout(
         [uv, "run", "--no-project", "--offline", "--python", "3.15", "python", "-c", "pass"],
         cwd=home,
@@ -598,16 +537,6 @@ async def test_helper_launch_writes_only_its_own_uv_cache_and_starts_offline_onc
 async def test_one_shot_launches_when_python_listing_stalls(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, responds_after: float | None, minor_launches: bool
 ) -> None:
-    """実際のuvで、接続先のPATHの後方に応答の遅い`python3.15`があっても、版の照会を打ち切って起動し、一覧を返す。
-
-    `uv python list`はPATHの全てのPythonを調べ、`uv run --python 3.15`は最初に見つけたPythonで起動する。
-    照会が要求の期限まで待つと、起動できる接続先で一度も起動を試さずに一覧の取得が失敗した（2026-11-19の検証で観測）。
-    昇格したSSHのsthenoのように`3.15`の指定だけが`os error 448`で起動できない接続先では、
-    要求の期限まで照会し直してパッチ版で起動する。
-    照会を打ち切ったまま`3.15`の起動の失敗を返すと、パッチ版なら起動できる接続先で一覧の取得が失敗した（同日の検証で観測）。
-    専用キャッシュが空の初めての接続先で、索引から依存を取得して起動する。
-    照会の上限と要求の上限は、`atk serve`の値（照会10秒、一覧300秒）を縮めて使う。
-    """
     home = tmp_path / "home"
     helper = home / "dotfiles" / "agent-toolkit" / "scripts" / "atk_serve_sessions_remote_helper.py"
     helper.parent.mkdir(parents=True)
@@ -655,12 +584,6 @@ async def test_one_shot_launches_when_python_listing_stalls(
 
 
 def _route_ssh_to_local_shell(monkeypatch: pytest.MonkeyPatch, home: pathlib.Path, environment: dict[str, str]) -> None:
-    """単発と常駐のSSHを、接続先のホームで起動形の要素を空白で連結したコマンドをシェルで実行する形へ置き換える。
-
-    `ssh_options`を空にした呼び出しの`["ssh", host, ...]`の3要素目以降が、接続先のシェルへ渡る起動形である。
-    POSIXのシェルは`exec`で起動形のuvに置き換わる。
-    単発SSHが上限で子プロセスを終了すると、sshの場合と同じく標準出力と標準エラー出力の書き手が終わる。
-    """
     replace_shell = "exec " if os.name == "posix" else ""
 
     async def fake_exec(*cmd: str, **kwargs: typing.Any) -> asyncio.subprocess.Process:
@@ -671,11 +594,6 @@ def _route_ssh_to_local_shell(monkeypatch: pytest.MonkeyPatch, home: pathlib.Pat
 
 @contextlib.contextmanager
 def _package_index(wheels: pathlib.Path) -> Generator[str]:
-    """`wheels`の配布物を、応答のキャッシュの期限を0とする簡易索引（PEP 691）としてloopbackで配り、索引のURLを返す。
-
-    配布物の公開日時は、uvの設定の`exclude-newer`で除外されないよう過去の日時とする。
-    """
-
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_HEAD(self) -> None:  # noqa: N802  # uvは取得の前に範囲指定の可否をHEADで確かめる
             self._respond(head=True)
@@ -725,9 +643,7 @@ def _package_index(wheels: pathlib.Path) -> Generator[str]:
 
 
 def _remote_host_environment(home: pathlib.Path, cache: pathlib.Path, signals: pathlib.Path) -> dict[str, str]:
-    """接続先ホームを模した環境を返す。`cache`を接続先が普段使うuvキャッシュとし、依存は試験の索引だけから取得させる。"""
     environment = dict(os.environ)
-    # `.pyc`の書込、キャッシュ、索引とプロキシの指定は、接続先の通常の環境に無いため外す。
     for name in (
         "PYTHONDONTWRITEBYTECODE",
         "PYTHONPYCACHEPREFIX",

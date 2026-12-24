@@ -1,5 +1,3 @@
-"""スーパーバイザーの移動と発話の変更を、画面の購読とは別に監視する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -54,7 +52,6 @@ def register_history(store: retained.Observations, context: SessionsContext, dir
     async def read(host: str, op: str) -> dict[str, Any]:
         if host:
             return await remote.read(context, host, op, {})
-        # serveの動く場所の変化も画面へ知らせ、表示していない間の内容を画面が差し替えられるようにする。  pyfltr: allow-comment
         return await read_thread.run(remote.payload, op, {}, directory())
 
     async def reports(host: str) -> dict[str, Any]:
@@ -72,7 +69,6 @@ def register_history(store: retained.Observations, context: SessionsContext, dir
         before = None
         pages = []
         while True:
-            # pyfltr: allow-comment 相手のどの会話の記録が変わっても呼ばれるため、読み終えた位置より後だけを読ませる。
             page = await remote.read(
                 context, host, remote.TRANSCRIPT, {"before": before, "limit": MAX_PAGE_LIMIT, "after": last}
             )

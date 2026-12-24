@@ -1,5 +1,3 @@
-"""`atk`のコマンド木全体のヘルプ契約を検証する。"""
-
 from __future__ import annotations
 
 import argparse
@@ -38,8 +36,8 @@ def test_agents_help_matches_mcp_and_cli_operations(capsys: pytest.CaptureFixtur
     assert not output.err
     assert "agents_server" in output.out
     assert "atk run-script cost-metrics -- --only mcp --since YYYY-MM-DD" in output.out
-    # 更新の前の版が示した手順のためだけに残すツールは、使い方を案内しない。  # pyfltr: allow-comment
-    assert all(name in output.out for name in registered - {"collect_handoff"} | cli)
+    commands = {tool: command for command, tool in tool_commands.TOOLS.items()}
+    assert all(commands.get(name, name) in output.out for name in registered - {"collect_handoff"} | cli)
 
 
 def test_info_reports_current_environment_without_creating_config(
@@ -188,7 +186,6 @@ def test_command_without_subcommand_prints_help(
 
 
 def test_wi_grep_rejects_conflicting_search_modes(capsys: pytest.CaptureFixture[str]) -> None:
-    """Python正規表現の明示と固定文字列の同時指定を検索前に拒否する。"""
     with pytest.raises(SystemExit) as rejected:
         atk.main(["wi", "grep", "-E", "-F", "alpha|beta"])
     assert rejected.value.code == 2
@@ -385,11 +382,6 @@ def test_wrapped_help_keeps_identifiers_intact(monkeypatch: pytest.MonkeyPatch) 
 def test_agents_wait_help_states_own_limit_and_standalone_invocation(
     monkeypatch: pytest.MonkeyPatch, environment: dict[str, str]
 ) -> None:
-    """`atk agents wait`の公開説明が、各条件で実装が導く待機上限の秒数を示す。
-
-    説明の上限が実装と異なると、待機する主体が上限の無い待機と判断して外側の`timeout`とパイプで包み、
-    自前の上限より先に待機を打ち切るうえ、続行の判定に使う終了コードを覆い隠す。
-    """
     for name in (
         "CLAUDECODE",
         "CLAUDE_CODE_PROMPT_CACHE_TTL",
@@ -408,7 +400,6 @@ def test_agents_wait_help_states_own_limit_and_standalone_invocation(
     assert description is not None
     assert limit.is_integer()
     assert f"{int(limit)}秒" in description
-    # 委譲先の短縮はMCPの待機だけに適用するため、CLIの説明は240秒を示さない。
     assert "240秒" not in description
 
 
@@ -426,7 +417,6 @@ def test_agents_wait_help_lists_every_supported_exit_code(capsys: pytest.Capture
     ("command", "result"),
     [
         (["agents", "wait"], "終了コード3（待機上限）は失敗ではない"),
-        (["wi", "grep"], "終了コード1（該当0件）は失敗ではない"),
         (["wait-background"], "非0で終了する実行は標準エラーへ"),
     ],
 )
@@ -437,7 +427,7 @@ def test_read_only_help_distinguishes_non_failure_exit_codes(
         atk.main([*command, "--help"])
     help_text = capsys.readouterr().out
     assert result in " ".join(help_text.split())
-    if command[0] != "wait-background":
+    if command[0] == "agents":
         assert "非0で終了する実行は標準エラーへ" not in help_text
     if command[0] == "agents":
         assert re.search(r"^ +3 +.*同じコマンドを再発行する", help_text, re.MULTILINE)
@@ -517,8 +507,6 @@ def test_every_leaf_command_belongs_to_one_result_kind() -> None:
 
 def test_bulk_transition_commands_accept_the_same_filter_options() -> None:
     commands = {name: parser for name, parser, _summary in _walk_commands()}
-    # `--state`は`return-to-inbox`が差し戻し元の指定に使う綴りと重なるため、このテストの期待集合から除く。
-    # フィルターの綴りの別名は`listing_test.py`が検証する。
     expected = {"--all", "--type", "--status", "--answered", "--source", "--yes", "--skip-pull", "--target-repo"}
 
     for command in (*_atk_help.BULK_TRANSITION_COMMANDS, "atk wi rm"):

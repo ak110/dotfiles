@@ -1,13 +1,6 @@
-"""GitHubの失敗jobのログを取得して保存し、pytestの失敗した試験名を抜き出す。  pyfltr: allow-comment
-
-失敗の早期報告（終了コード6）と全体終了（終了コード1）の出力に添える診断であり、終了コードを変えない。
-次の操作は、保存できたログを取り直させずにその所在を示す。
-ログの取得はjob単位のAPI（`gh api repos/<owner>/<repo>/actions/jobs/<job ID>/logs`）で行う。
-`gh run view --log-failed`と`--job <ID> --log`はrun全体の終了までログを返さないため使わない。
-
-取得は1つのjobの期限と1回の出力の合計の期限を持ち、失敗jobが複数あっても並行して取得し合計を超えて待たない。
+"""`gh run view --log-failed`と`--job <ID> --log`はrun全体の終了までログを返さないため使わない。
 期限の値は手元の実測（約4.7MBのpytestのjobログで約68秒、約70KB/秒）と、ログが倍増する余地から180秒に決めた。
-保存済みのjobのログは取り直さない。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -32,7 +25,8 @@ TOTAL_LOG_TIMEOUT = 180.0
 
 LogFetchFn = Callable[[Sequence[str], float], bytes]
 
-# パラメーターIDは「 - 」を含みうるため、角括弧の中は区切りか行末の直前の「]」までとする。 pyfltr: allow-comment
+# パラメーターIDは「 - 」を含みうるため、角括弧の中は区切りか行末の直前の「]」までとする。
+# pyfltr: allow-comment(外部制約)
 _ERROR_ANNOTATION = re.compile(r"^(?:\d{4}-\d{2}-\d{2}T\S+Z )?##\[error\](?P<message>.+?)\s*$")
 _MAX_ERROR_ANNOTATIONS = 3
 _SUMMARY_LINE = re.compile(
@@ -118,7 +112,6 @@ def _describe(future: concurrent.futures.Future[bytes] | None, path: pathlib.Pat
     if nodes := extract_failed_tests(text):
         lines = [f"  失敗した試験: {node}" for node in nodes]
     else:
-        # 依存jobの結果を集約するjobなどは試験を実行しないため、エラーの注記で失敗の種類を示す。 pyfltr: allow-comment
         lines = ["  失敗した試験: 試験名を抜き出せなかった: ログにpytestの失敗の行（FAILED・ERROR）が無い"]
         lines += [f"  エラーの注記: {message}" for message in extract_error_annotations(text)]
     return [*lines, f"  ログ: {path}"]

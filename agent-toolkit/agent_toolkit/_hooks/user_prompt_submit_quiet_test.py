@@ -1,5 +1,3 @@
-"""UserPromptSubmitの同時通知が必要な指示を1回届けることを検証する。"""
-
 import json
 
 import pytest

@@ -3,38 +3,8 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""statusline（`rust/claude-statusline/`配下）のバージョンとタグの判定を1か所で持つ。  pyfltr: allow-comment
-
-`release-statusline.yaml`は`rust/claude-statusline/`配下に公開済みの`master`との差分があるrelease branchに対して、
-マージより前にタグ`statusline-v<version>`とGitHub Releaseを作成する。バージョンを据え置くと既存タグと衝突するため、
-テストコードとテスト入力だけの変更、`Cargo.lock`だけの変更もバージョン更新の対象とする。
-
-指定なしの起動（バージョン更新の検査）は、統合時の`pyfltr_precommit.py --integration`と、CIの`statusline-version` jobと
-`rust-lint` job（developへのpush）が呼ぶ。ローカルでpyfltrの`statusline-version`を明示的に有効化して実行することもできる。
-
-- 比較基点: 環境変数`BASE_SHA`があればその値、なければ`git fetch --no-tags origin master`の後の
-  `git merge-base FETCH_HEAD <比較先>`とする
-- 比較先: 環境変数`CURRENT_SHA`があればそのcommit、なければ作業ツリー（未commitの変更と未追跡ファイルを含む）とする。
-  ローカル検証はcommit前にも実行されるため、作業ツリーを比較先にする
-- 差分がなければ成功とし、差分があり基点と現在の`[package].version`が等しければ失敗とする
-- `cargo metadata --locked`で`Cargo.lock`との整合を確かめ、`statusline-v<version>`タグがoriginに既にあれば失敗とする。
-  ただしタグのcommitの`rust/claude-statusline/`が比較先と同一なら、release branchで公開済みの同じソースとして成功とする
-  比較先がcommitなら、そのcommitの`rust/claude-statusline/`を一時ディレクトリへ取り出して確かめ、
-  作業ツリーがどのcommitを指していても同じ判定にする
-
-`release-statusline.yaml`は次の2つの指定で同じ判定を使い、結果を`--github-output`のファイルへ`key=value`行で追記する。
-いずれも環境変数`CURRENT_SHA`（release branchの先端）を対象にし、
-バージョンの据え置きは指定なしの起動が検査済みのため検査しない。
-
-- `--release-prepare`: 比較基点を公開済みの`master`と`CURRENT_SHA`のmerge-baseとし、差分がなければ`changed=false`を書く。
-  差分があれば`cargo metadata --locked`を確かめ、`changed=true`、`version`、`tag`を書く
-- `--release-tag-state`: タグの有無を`tag_exists`へ書く。cargoを起動しない
-
-release用の指定では、originから取得したタグのcommitの`rust/claude-statusline/`が`CURRENT_SHA`と異なる場合に失敗とする。
-同じソースを指す既存タグは、Releaseの再実行かrelease branchへの追加のpushで作成済みのものとして受け入れる。
-
-`git fetch`、`git ls-remote`および`cargo metadata`の失敗は成功扱いにせず、失敗した操作を標準エラーへ書いて
-終了コード2で終える。ネットワークに到達できない環境で検査を黙って通過させないためである。
+"""バージョンを据え置くと既存タグと衝突するため、テストコードとテスト入力だけの変更、`Cargo.lock`だけの変更もバージョン
+更新の対象とする。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -69,7 +39,7 @@ _DEFAULT_METADATA_COMMAND = (
 
 
 class CheckError(Exception):
-    """検査の前提となる操作が失敗したことを表す。"""
+    pass
 
 
 def _git(repo_root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -106,7 +76,6 @@ def _has_changes(repo_root: pathlib.Path, base: str, current: str | None) -> boo
 
 
 def _require_metadata(repo_root: pathlib.Path, metadata_command: collections.abc.Sequence[str], revision: str | None) -> None:
-    """`revision`（省略時は作業ツリー）のstatuslineで`cargo metadata --locked`を確かめる。  pyfltr: allow-comment"""
     if revision is None:
         _require(
             subprocess.run(list(metadata_command), cwd=repo_root, capture_output=True, text=True, check=False),
@@ -137,10 +106,6 @@ def _read_version(text: str) -> str:
 def check(
     repo_root: pathlib.Path, *, metadata_command: collections.abc.Sequence[str] = _DEFAULT_METADATA_COMMAND
 ) -> str | None:
-    """検査を実行し、失敗理由を返す。成功時は`None`を返す。
-
-    前提となる操作の失敗は`CheckError`を送出する。
-    """
     current = os.environ.get("CURRENT_SHA") or None
     base = _base_revision(repo_root, current)
     if not _has_changes(repo_root, base, current):
@@ -171,7 +136,6 @@ def check(
 
 
 def _published_same_source(repo_root: pathlib.Path, tag: str, current: str | None) -> bool:
-    """originのタグのcommitの`rust/claude-statusline/`が比較先（省略時は作業ツリー）と同一かを返す。  pyfltr: allow-comment"""
     _require(
         _git(repo_root, "fetch", "--no-tags", "--force", "origin", f"refs/tags/{tag}:refs/tags/{tag}"),
         f"git fetch origin refs/tags/{tag}",
@@ -184,11 +148,8 @@ def _manifest_version_at(repo_root: pathlib.Path, revision: str) -> str:
 
 
 def _release_tag_failure(repo_root: pathlib.Path, tag: str, current: str) -> tuple[str | None, bool]:
-    """originのタグを取得し、`current`以外を指すタグの失敗理由とタグの有無を返す。"""
     _require(_git(repo_root, "fetch", "--tags", "--force", "origin"), "git fetch --tags origin")
     tagged = _git(repo_root, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}")
-    # `--quiet`はタグがない場合だけ診断を出さずに終了1を返す。commit以外を指すタグ（終了1と診断）と
-    # 参照の読取失敗（終了128）は不在として扱わず、前提の失敗としてリリースを止める。
     if tagged.returncode == 1 and not tagged.stderr.strip():
         return None, False
     _require(tagged, f"タグ{tag}の照会")
@@ -208,7 +169,6 @@ def release_prepare(
     *,
     metadata_command: collections.abc.Sequence[str] = _DEFAULT_METADATA_COMMAND,
 ) -> tuple[str | None, dict[str, str]]:
-    """`current`を公開済みのmasterと比べてリリースの要否とバージョンを判定し、失敗理由と出力値を返す。  pyfltr: allow-comment"""
     base = _base_revision(repo_root, current)
     if not _has_changes(repo_root, base, current):
         print("statuslineの変更がないため、リリースを省略する。対応不要。")
@@ -221,7 +181,6 @@ def release_prepare(
 
 
 def release_tag_state(repo_root: pathlib.Path, current: str) -> tuple[str | None, dict[str, str]]:
-    """`current`のバージョンのタグがoriginにあるかを判定し、失敗理由と出力値を返す。"""
     tag = f"statusline-v{_manifest_version_at(repo_root, current)}"
     failure, exists = _release_tag_failure(repo_root, tag, current)
     return failure, {"tag_exists": "true" if exists else "false"}

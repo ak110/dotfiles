@@ -1,5 +1,3 @@
-"""任意のWeb品質資料を各ホストの公式管理操作で導入する。"""
-
 import json
 import logging
 import os
@@ -17,7 +15,8 @@ from pytools._internal import claude_common, common
 logger = logging.getLogger(__name__)
 PLUGIN = "modern-web-guidance@googlechrome"
 SOURCE = "GoogleChrome/modern-web-guidance"
-# 1.11.0はWindowsでgitへcore.hooksPath=\\.\nulを渡してcloneに失敗するため、動作を確かめた版に固定する。  pyfltr: allow-comment
+# 1.11.0はWindowsでgitへcore.hooksPath=\\.\nulを渡してcloneに失敗するため、動作を確かめた版に固定する。
+# pyfltr: allow-comment(外部制約)
 SKILLS_CLI = "skills@1.10.1"
 
 
@@ -44,7 +43,6 @@ def _restore_claude_registration(path: Path, previous: dict) -> None:
 
 
 def _preserve_cache(host: str, operation: Callable[[], bool]) -> bool:
-    """公式CLIがプラグインのバージョンディレクトリを置換しても、既存セッションの参照先を保持する。"""
     home_variable = "CODEX_HOME" if host == "codex" else "CLAUDE_CONFIG_DIR"
     home = Path(os.environ.get(home_variable, str(Path.home() / (".codex" if host == "codex" else ".claude"))))
     registry = home / "plugins/installed_plugins.json"
@@ -62,11 +60,10 @@ def _preserve_cache(host: str, operation: Callable[[], bool]) -> bool:
         if root.is_dir() and not root.is_symlink()
         else []
     )
-    # Codexの公開一覧が示すgit marketplace実体も、upgradeで直接書き換えられる。
+    # Codexの公開一覧が示すgit marketplace実体も、upgradeで直接書き換えられる。 pyfltr: allow-comment(外部制約)
     marketplace = home / ".tmp/marketplaces/googlechrome"
     if host == "codex" and marketplace.is_dir() and not marketplace.is_symlink():
         paths.append(marketplace)
-    # CLIがcacheやmarketplaceを置換しても、復旧用実体が巻き込まれない場所へ置く。
     saved = private_directory.make_temporary(home, ".web-guidance-backup-") if paths else None
     try:
         for number, path in enumerate(paths):
@@ -112,10 +109,8 @@ def _preserve_cache(host: str, operation: Callable[[], bool]) -> bool:
 
 
 def _run_agy(executable: Path) -> bool:
-    """公式skills CLIの上書きを隔離し、検証できた単一skillだけを配置する。"""
     destination = Path.home() / ".gemini/config/skills/modern-web-guidance"
     destination.parent.mkdir(parents=True, exist_ok=True)
-    # 配置先と同じfilesystem上でrenameし、失敗中も導入済みのプラグインには触れない。
     with private_directory.temporary(destination.parent, ".web-guidance-") as staging:
         result = common.run_subprocess(
             [
@@ -138,7 +133,6 @@ def _run_agy(executable: Path) -> bool:
                 "HOME": str(staging),
                 "USERPROFILE": str(staging),
                 "DISABLE_TELEMETRY": "1",
-                # 隔離homeでも、既存の公開待機と認証設定は元の場所から参照する。
                 "NPM_CONFIG_USERCONFIG": os.environ.get("NPM_CONFIG_USERCONFIG", str(Path.home() / ".npmrc")),
             },
         )
@@ -190,10 +184,9 @@ def _verify_plugin(host: str, execute: Callable[[list[str]], subprocess.Complete
 
 
 def run(host: Literal["claude", "codex", "antigravity"], listing: claude_common.PluginListing | None = None) -> bool:
-    """fullだけを対象にし、失敗や無効状態を他の更新へ伝播させない。"""
     if dotfiles_mode.is_minimal():
         return False
-    # Nodeはmise shimが唯一の提供元になり得る。CLI本体は従来のnative探索を使う。
+    # Nodeはmise shimが唯一の提供元になり得る。 pyfltr: allow-comment(外部制約)
     executable = {
         "antigravity": lambda: shutil.which("npx"),
         "claude": claude_common.resolve_claude,

@@ -7,12 +7,10 @@ import pytest
 from agent_toolkit._testing.history_compare_support import _commit, _compare, _git
 from agent_toolkit._testing.history_compare_support import _repo as _repo
 
-# `agent-toolkit:commit-changes/SKILL.md`がautosquashに指示する、`<base>`を除くGitの引数。  pyfltr: allow-comment
 AUTOSQUASH_ARGUMENTS = ("-c", "submodule.recurse=false", "-c", "rebase.updateRefs=false", "rebase", "-i", "--autosquash")
 
 
 def _autosquash(repo: pathlib.Path, base: str) -> None:
-    """手順書と同じ引数で、編集を素通しする`GIT_SEQUENCE_EDITOR`のautosquashを実行する。"""
     _git(repo, "config", "rebase.updateRefs", "true")
     _git(repo, "branch", "retained", "HEAD~1")
     retained = _git(repo, "rev-parse", "refs/heads/retained")
@@ -108,7 +106,6 @@ def test_autosquash_accepts_fixup_near_untouched_change(repo: pathlib.Path, tmp_
     ),
 )
 def test_autosquash_accepts_conflict_resolved_later_change(repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
-    """fixup競合の解消後も、後続commitの変更内容を保つ系列を受理する。"""
     base = _commit(repo, "content.txt", "before\ntarget\nlater\nafter\n", "準備")
     target = _commit(repo, "content.txt", "before\ntarget-old\nlater\nafter\n", "対象")
     later = _commit(repo, "content.txt", "before\ntarget-old\nLATER\nafter\n", "後続の変更")

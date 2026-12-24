@@ -1,5 +1,3 @@
-"""runnerの1回の実行の、前の残りの扱いと、接続の切り替え。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -81,7 +79,6 @@ def test_leftovers_are_checked_until_they_stop(tmp_path: pathlib.Path, monkeypat
 
 @pytest.mark.parametrize("endless", [False, True])
 def test_leftovers_started_while_stopping_are_stopped(monkeypatch: pytest.MonkeyPatch, endless: bool) -> None:
-    """列挙した後に始まった子も止め、増え続ける時は残ったと答える。  pyfltr: allow-comment"""
     running = [Mock(pid=-1)]
     reclaimed: list[int] = []
 
@@ -116,7 +113,6 @@ def test_finished_run_leaves_detached_processes(tmp_path: pathlib.Path, monkeypa
 def test_start_lost_before_its_input_was_recorded_is_reported(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answered: bool, record: str
 ) -> None:
-    """依頼が会話に入ったと確かめられない起動を、続きの指示だけで進めない。  pyfltr: allow-comment"""
     path = tmp_path / "record.jsonl"
     path.write_text('{"type": "system"}\n', encoding="utf-8")
     monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id: (path,) if record == "empty" else ())
@@ -186,9 +182,7 @@ def test_credit_shortage_moves_to_subscription_in_the_runner(tmp_path: pathlib.P
 
     def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         if engine not in self._backends:
-            self._backends[engine] = claude.ClaudeServerManager(
-                self.sessions, self._condition, client_factory=factory, publish_registry=False
-            )
+            self._backends[engine] = claude.ClaudeServerManager(self.sessions, self._condition, client_factory=factory)
         return self._backends[engine]
 
     monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
@@ -230,9 +224,7 @@ def test_followup_around_a_credit_shortage_reaches_the_restarted_conversation(
 
     def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         if engine not in self._backends:
-            self._backends[engine] = claude.ClaudeServerManager(
-                self.sessions, self._condition, client_factory=factory, publish_registry=False
-            )
+            self._backends[engine] = claude.ClaudeServerManager(self.sessions, self._condition, client_factory=factory)
         return self._backends[engine]
 
     if moment == "after_failure":
@@ -321,9 +313,7 @@ def test_limited_conversation_is_handed_to_another_candidate(tmp_path: pathlib.P
 
     def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         if engine not in self._backends:
-            self._backends[engine] = claude.ClaudeServerManager(
-                self.sessions, self._condition, client_factory=factory, publish_registry=False
-            )
+            self._backends[engine] = claude.ClaudeServerManager(self.sessions, self._condition, client_factory=factory)
         return self._backends[engine]
 
     monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
@@ -359,7 +349,6 @@ class _UnclosableBackend(_CompletingBackend):
 def test_finished_turn_survives_an_engine_that_is_slow_to_stop(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stoppable: bool
 ) -> None:
-    """残りを止められれば結果を1回だけ記録し、止められなければ見せずに次の実行へ任せる。  pyfltr: allow-comment"""
     reclaimed: list[tuple[str | None, int, bool]] = []
 
     def stop_leftovers(run_id: str | None) -> list[str]:
@@ -368,7 +357,6 @@ def test_finished_turn_survives_an_engine_that_is_slow_to_stop(
         with agents_db.connect() as connection:
             reports = len(agents_db.pending_reports(connection, [_AGENT]))
         reclaimed.append((run_id, reports, threading.current_thread() is threading.main_thread()))
-        # 結果を記録した後の後始末の失敗が、記録した結果に影響しないことも確かめる。  # pyfltr: allow-comment
         return [] if stoppable and len(reclaimed) == 1 else ["pid 1"]
 
     monkeypatch.setattr(runner, "stop_leftovers", stop_leftovers)
@@ -391,7 +379,6 @@ def test_finished_turn_survives_an_engine_that_is_slow_to_stop(
 
 
 def _refuse_the_first_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
-    """最初の候補は始まる前に利用上限で断り、次の候補は1回で終える。  pyfltr: allow-comment"""
     limited = {"message": "上限", "codexErrorInfo": "usageLimitExceeded", "configuredModelChanged": True}
     candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
@@ -416,7 +403,6 @@ def _refuse_the_first_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_first_turn_refused_before_any_work_moves_to_the_next_candidate(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """起動した側は、始まらずに断られた担当の失敗を受け取らず、次の候補の結果だけを受け取る。  pyfltr: allow-comment"""
     _refuse_the_first_candidate(monkeypatch)
     message_id = _create(tmp_path, model_type="plan")
     assert runner.run(_AGENT) == 0
@@ -461,7 +447,6 @@ def test_agent_stopped_just_before_the_switch_does_not_start_the_next_candidate(
 def test_agent_stopped_without_waiting_does_not_start_the_next_candidate(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, timeout: float
 ) -> None:
-    """終わりを待たないか、待つ時間を過ぎた中断の後に断られても、始め直さず、終わりを待機で1回届ける。  pyfltr: allow-comment"""
     _refuse_the_first_candidate(monkeypatch)
     monkeypatch.setattr(_LateRefusal, "interrupt", AsyncMock())
     interrupted = asyncio.Event()

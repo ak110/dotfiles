@@ -111,17 +111,12 @@ def _validate_initial_state(args: argparse.Namespace, *, hold: bool, start: bool
 
 
 def read_question_files(args: argparse.Namespace, paths: list[str], now: datetime.datetime) -> list[str]:
-    """質問の入力（JSON）を読み、スレッド形式の本文にする。
-
-    回答形式はJSONか`--question-type`で決め、既定は`choice`とする。  pyfltr: allow-comment
-    """
     messages = []
     question_types = set()
     for path, text in zip(paths, add.read_body_files(paths, option="--question-file"), strict=True):
         question, frontmatter, question_type = _uwi_thread.question_input_from_json(text, source_name=path)
         resolved_type = question_type or args.question_type or QUESTION_TYPE_CHOICE
         question_types.add(resolved_type)
-        # 選択肢0件の問いは本文として解析できないため、本文にする前に確かめる。  pyfltr: allow-comment
         question = _uwi_thread.validate_question(
             question,
             require_grounds=False,
@@ -144,7 +139,6 @@ def read_question_files(args: argparse.Namespace, paths: list[str], now: datetim
 
 
 def _attachment_changes(bodies: list[str], body_files: list[str] | None) -> _attachments.Changes | None:
-    """本文が参照する添付を、原稿（エディター入力では作業ディレクトリ）から読む。  pyfltr: allow-comment"""
     paths = [pathlib.Path(path).expanduser().absolute().parent for path in body_files or []] or [pathlib.Path.cwd()]
     found = [
         _attachment_references.changes(_attachment_references.entry_text(body), directory)
@@ -184,21 +178,11 @@ def cmd_add(
 
 
 def _warn_basis_mismatch(error: _add_drafts.BasisMismatch) -> _add_drafts.BasisMismatch:
-    """`--dry-run`では基点の不一致を警告にして、冒頭の抽出と原稿の検証を続ける。  pyfltr: allow-comment
-
-    投入前レビューは冒頭の抽出と原稿の診断を要し、基点の照合は保存時に同じ判定で再び確かめるため。
-    """
     _outcome.report_warning(f"保存時は拒否される: {error.reason}", next_action=error.next_action)
     return error
 
 
 def _take_dependencies_from_bodies(args: argparse.Namespace, messages: list[str]) -> None:
-    """`atk wi show`が出す本文をそのまま渡せるよう、全件で同じ`depends_on`を省略した`--depends-on`の値に使う。
-
-    オプションと違う値と、原稿ごとに違う値は残し、予約キーの検査に任せる。
-    `detailed`は、写した本文に残った印で未詳細のAWIを詳細化済みにしないよう、受け取らない。
-    pyfltr: allow-comment
-    """
     parsed = [parse_frontmatter(message) for message in messages]
     rows = [item for item in parsed if item is not None]
     if args.type != WI_TYPE_AWI or not rows or len(rows) != len(parsed):

@@ -1,5 +1,3 @@
-"""期限切れの領域を保存先にする管理サービスを、掃引が領域を消す前に止めることの試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import os
@@ -21,7 +19,6 @@ _NAMESPACE = pathlib.Path("trial/state/agent-toolkit/services/agents-server")
 
 
 def _trial(name: str, *, days: float) -> pathlib.Path:
-    """試行の領域を作り、サービスが書き続ける負荷の記録だけを今の時刻にする。  pyfltr: allow-comment"""
     area = _area(name, days=days, files={"note.txt": "x", str(_NAMESPACE / "generation.load.json"): "{}"})
     stamp = _NOW.timestamp()
     for path in (area / _NAMESPACE / "generation.load.json", area / _NAMESPACE, (area / _NAMESPACE).parent):

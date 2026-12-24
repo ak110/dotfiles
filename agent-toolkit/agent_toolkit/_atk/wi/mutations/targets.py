@@ -222,7 +222,6 @@ def commit_values_by_path(
     )
     if not discover:
         return dict.fromkeys(paths, resolved)
-    # 指定したcommitに加え、同じWIの印を持つcommitも記録し、指定の漏れで対応commitが欠けないようにする。  pyfltr: allow-comment
     specified = resolved if isinstance(resolved, list) else [resolved]
     combined: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None] = {}
     for path in paths:
@@ -273,7 +272,6 @@ def commit_entries(private_notes: pathlib.Path, *, lock_timeout: float | None = 
             restore.resolve_duplicates(private_notes)
         status = _git_command.run(["status", "--porcelain"], private_notes, check=True, capture_output=True, text=True)
         changed = bool(status.stdout.strip())
-        # 未commitの変更が残ると取り込みは分岐を解消しないため、先にcommitする。  pyfltr: allow-comment
         pushed = (
             _wi_sync.commit_and_push(private_notes, "chore: edit private notes externally", ["."])
             if changed
@@ -289,7 +287,6 @@ def resolve_editable_targets(
     *,
     missing_is_conflict: bool = False,
 ) -> list[pathlib.Path]:
-    """編集できる項目を解決する。ユーザーが確認して`adopted`にした報告も、再開時の更新のために含める。  pyfltr: allow-comment"""
     return _resolve_state_targets(
         filenames,
         private_notes,
@@ -313,7 +310,6 @@ def resolve_active_targets(
 
 
 def atomic_write_text(path: pathlib.Path, content: str) -> None:
-    """同一ディレクトリの一時ファイルから置換してUTF-8本文を原子的に保存する。"""
     atomic_write(path, _frontmatter.normalize_newlines(content))
 
 

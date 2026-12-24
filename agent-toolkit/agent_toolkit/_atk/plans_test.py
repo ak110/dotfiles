@@ -1,5 +1,3 @@
-"""plansの契約を検証する。"""
-
 from __future__ import annotations
 
 import pathlib
@@ -95,7 +93,6 @@ def test_commit_resumes_checked_out_plan_after_local_save_failure(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """保存更新後のローカル処理失敗では作業側と記録を保持し、再実行で完了する。  pyfltr: allow-comment"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     remote = tmp_path / "origin.git"
@@ -319,7 +316,6 @@ def test_commit_fails_and_keeps_source_when_replace_fails(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """保存の確定に失敗した場合は例外を返して作業側を残す。"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     _init_local_notes(notes)
@@ -343,7 +339,6 @@ def test_commit_resumes_after_partial_bundle_move_failure(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """メイン計画を最後に移すため、途中失敗後も再実行で全バンドルを回収する。"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     _init_local_notes(notes)
@@ -425,7 +420,6 @@ def test_commit_plan_retries_identical_destination_after_commit_failure(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """保存先複製後の失敗では作業側を保持し、同内容の再実行で完了する。"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     _init_local_notes(notes)
@@ -476,7 +470,6 @@ def test_commit_plan_rejects_different_saved_content_without_removing_source(tmp
 
 
 def test_commit_saved_bundle_rejects_working_root_residue(tmp_path: pathlib.Path) -> None:
-    """保存済み計画と同じstemのファイルが`~/.claude/plans`直下に残っていれば失敗を返す。"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     _init_local_notes(notes)

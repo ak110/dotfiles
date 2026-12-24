@@ -1,5 +1,3 @@
-"""同期操作の回収と、成功の反映を行うthreadを検証する。"""
-
 import asyncio
 import threading
 

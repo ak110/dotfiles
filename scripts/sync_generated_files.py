@@ -64,7 +64,6 @@ RETURN_SOURCES = {"exec": "skills/delegate/references/exec-worker.md"}
 
 
 def _return_body(source: str, role: str) -> str:
-    """フェンス外の見出し境界で出力節全体を抽出する。"""
     lines: list[str] = []
     selected = False
     fence = ""
@@ -90,7 +89,6 @@ def _return_body(source: str, role: str) -> str:
 
 
 def sync_return_contracts(root: Path = REPO_ROOT) -> None:
-    """役割の正本から既存の呼出側文書へ返却契約だけを同期する。"""
     plugin = root / "agent-toolkit"
     updated: dict[Path, str] = {}
     for role, relative, title, level in RETURN_TARGETS:
@@ -99,7 +97,6 @@ def sync_return_contracts(root: Path = REPO_ROOT) -> None:
         path = plugin / relative
         body = _return_body(source.read_text(encoding="utf-8"), role)
         task_documents.require_caller_facing(body, source, "「出力」")
-        # コード例の見出しは出力リテラルなので、フェンス外だけ階層を変える。
         lines = []
         fenced = False
         for line in body.splitlines():
@@ -123,7 +120,6 @@ def sync_return_contracts(root: Path = REPO_ROOT) -> None:
         body = re.sub(r"`([^`\n]+\.md(?:#[^`\n]*)?)`", relocate, body)
 
         def relocate_link(match: re.Match[str], source: Path = source, path: Path = path) -> str:
-            """リンク先だけを相対化し、ラベルと節の指定を保つ。"""
             return relocate_path(match[0], source, path)
 
         body = re.sub(
@@ -148,7 +144,6 @@ def sync_return_contracts(root: Path = REPO_ROOT) -> None:
 
 
 def sync_input_contracts(root: Path = REPO_ROOT) -> None:
-    """起動対象の宣言から全入力一覧を同期し、境界不正時は書き込まない。"""
     plugin = root / "agent-toolkit"
     updated: dict[Path, str] = {}
     for path, role in task_documents.launch_contract_documents(plugin):
@@ -172,7 +167,6 @@ def sync_input_contracts(root: Path = REPO_ROOT) -> None:
 
 
 def relocate_path(reference: str, source: Path, target: Path) -> str:
-    """Markdownリンクの相対参照を配置先から解決できる形にする。"""
     name, separator, heading = reference.partition("#")
     if name.startswith(("/", "${")) or ":" in name:
         return reference
@@ -188,11 +182,8 @@ def quality_marker(key: str) -> str:
 
 
 def sync_quality_principles(root: Path = REPO_ROOT) -> None:
-    """正本の指定節だけを、既存の配置先へ同期する。
-
-    同梱した本文で判断できるよう生成時に取り込み、配布先ではtoolkit内の本文だけで品質判断を完結させる。
-    後続のCodex・Antigravity生成は更新後の本文を使う。
-    pyfltr: allow-comment
+    """同梱した本文で判断できるよう生成時に取り込み、配布先ではtoolkit内の本文だけで品質判断を完結させる。
+    pyfltr: allow-comment(判断の理由)
     """
     updated: dict[Path, str] = {}
     for relative, key, title, target_level in QUALITY_TARGETS:
@@ -209,7 +200,6 @@ def sync_quality_principles(root: Path = REPO_ROOT) -> None:
         level, body = sections[title]
 
         def shift_heading(match: re.Match[str], shift: int = target_level - level) -> str:
-            """配置先の見出し階層へそろえる。"""
             return "#" * (len(match[1]) + shift)
 
         body = re.sub(
@@ -254,12 +244,10 @@ def sync_context_settings(root: Path = REPO_ROOT) -> None:
 
 
 def run_generator(path: str) -> int:
-    """個別生成器を現在のPythonで実行する。"""
     return subprocess.run([sys.executable, "-E", path], cwd=REPO_ROOT, check=False).returncode
 
 
 def _worktree_changes(root: Path) -> dict[str, bytes | str | None]:
-    """状態の差分だけでは書き換え前後とも変更済みのファイルを判別できない。  pyfltr: allow-comment"""
     status = git_command.run(
         ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"],
         root,
@@ -306,7 +294,6 @@ def _changes_after_sync(before: dict[str, bytes | str | None]) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """全生成器を固定順で実行し、失敗を集約する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fail-on-change", action="store_true", help="同期で生成物を更新したときは変更したパスを示して終了1")
     args = parser.parse_args(argv)

@@ -1,5 +1,3 @@
-"""公開整理CLIから、公式の選択先とプロセスの保持契約を検証する。"""
-
 import contextlib
 import json
 import os
@@ -20,7 +18,6 @@ _TARGET = "x86_64-unknown-linux-musl"
 
 
 def _release(home: pathlib.Path, package: str, name: str) -> pathlib.Path:
-    """公式install.shのpackage配置に必要なファイルを隔離領域へ配置する。"""
     release = home / "packages" / package / "releases" / f"{name}-{_TARGET}"
     version = "0.162.1" if name.startswith("local-") else name
     for relative in (
@@ -35,7 +32,6 @@ def _release(home: pathlib.Path, package: str, name: str) -> pathlib.Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("{}", encoding="utf-8")
         path.chmod(0o755)
-    # Codex 0.162.1の配布manifest（codex-package.json）の公開項目。
     (release / "codex-package.json").write_text(
         json.dumps({"version": version, "target": _TARGET, "entrypoint": "bin/codex"}),
         encoding="utf-8",
@@ -114,7 +110,6 @@ def test_cli_failure_and_deferral_contracts(
     capsys: pytest.CaptureFixture[str],
     condition: str,
 ) -> None:
-    """運用不良は保持してCLIと後処理へ失敗を渡し、更新競合は正常延期する。"""
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     root = tmp_path / "packages" / "standalone"
     current = _release(tmp_path, "standalone", "0.162.1")
@@ -225,10 +220,6 @@ def test_windows_defers_only_for_codex_sessions(
     role: codex_processes.CodexRole | None,
     deferred: bool,
 ) -> None:
-    """Windowsでは会話のCodexだけで整理を延期し、常駐する管理daemonと更新ループの版は使用中として保持する。
-
-    WindowsのOS方針を隔離入力で検証し、実際の共有不可排他はWindows実機へ分ける。
-    """
     current = _release(tmp_path, "standalone", "0.162.1")
     busy = _release(tmp_path, "standalone", "0.160.0")
     old = _release(tmp_path, "standalone", "0.150.0")
@@ -253,7 +244,6 @@ def test_windows_defers_only_for_codex_sessions(
 def test_windows_prunes_while_only_the_desktop_app_is_running(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, executable: str | None, deferred: bool
 ) -> None:
-    """整理先の外と確認できた実行体は延期の理由にせず、所在を読めない実行体では延期する。  pyfltr: allow-comment"""
     current = _release(tmp_path, "standalone", "0.162.1")
     old = _release(tmp_path, "standalone", "0.150.0")
     (current.parent.parent / "current").symlink_to(current, target_is_directory=True)
@@ -299,16 +289,11 @@ def test_windows_keeps_every_file_of_a_release_whose_executable_is_running(
 def test_previous_selection_in_history_is_retained(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, package: str, running: bool, windows: bool
 ) -> None:
-    """公式の整理と同じく、selection-historyの直前の版を実行中のプロセスの有無に関係なく残す。
-
-    2行目の直前の版は公式のrelease_pruning.rsとinstall.shが残す版であり、選択中の版の更新の直後に必ず生じる。
-    """
     current = _release(tmp_path, package, "0.170.0")
     previous = _release(tmp_path, package, "0.169.0")
     old = _release(tmp_path, package, "0.168.0")
     root = current.parent.parent
     (root / "current").symlink_to(current, target_is_directory=True)
-    # 公式install.shとrelease_pruning.rsの書式（選択した版、直前の版、currentの識別子）。
     (root / "selection-history").write_text(f"{current.name}\n{previous.name}\n2049 1234 1795023560.0\n", encoding="utf-8")
     monkeypatch.setattr(prune_codex_packages, "_install_lock", lambda *args, **kwargs: contextlib.nullcontext())
     executable = str(current / "bin" / "codex")
@@ -333,10 +318,6 @@ def test_previous_selection_in_history_is_retained(
 
 
 def test_stale_selection_history_skips_only_its_package(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """選択中の版の記録ではない古いselection-historyでは、公式の整理と同じくそのパッケージの整理を見送る。
-
-    記録の後にcurrentが切り替わると、記録に無い実際の直前の版を特定できない。
-    """
     current = _release(tmp_path, "app-server-daemon", "0.172.0")
     unrecorded_previous = _release(tmp_path, "app-server-daemon", "0.171.0")
     recorded = _release(tmp_path, "app-server-daemon", "0.170.0")
@@ -368,7 +349,6 @@ def test_stale_selection_history_skips_only_its_package(monkeypatch: pytest.Monk
 def test_invalid_selection_history_fails_without_removal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], history: str
 ) -> None:
-    """releasesの外を指すselection-historyは不正として整理せず、CLIへ失敗を返す。"""
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     current = _release(tmp_path, "standalone", "0.170.0")
     old = _release(tmp_path, "standalone", "0.150.0")

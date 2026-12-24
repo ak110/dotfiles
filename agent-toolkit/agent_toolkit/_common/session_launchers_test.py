@@ -1,5 +1,3 @@
-"""`_common/session_launchers.py`の登録簿の読み取りを検証する。"""
-
 import json
 import os
 import pathlib
@@ -65,7 +63,6 @@ class _FailingScandir:
 
 
 def test_launcher_reader_closes_scandir_on_enumeration_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """列挙の途中で失敗しても、ディレクトリのハンドルを閉じてから常に`None`を返す関数へ切り替える。"""
     _write_record(tmp_path, "child", {session_launchers.LAUNCHER_KEY: "parent"})
     iterator = _FailingScandir()
     monkeypatch.setattr(session_launchers.os, "scandir", lambda _path: iterator)

@@ -51,9 +51,7 @@ def _holds_resources(process: psutil.Process) -> bool:
 
 @pytest.mark.skipif(os.name != "posix", reason="Git hookとSIGINTの公開操作はPOSIX専用")
 def test_public_commit_finishes_hook_with_a_waiting_verification(tmp_path: pathlib.Path) -> None:
-    """競合待機者がいてもhookを自己待機させず、commit終了後に次の検証へ枠を返す。"""
     environment = dict(os.environ)
-    # 競合状態の故障注入を他の検証から分離し、このテストの子だけで同じ枠を共有する。
     environment.update(PYTHONPATH=str(run_script.PLUGIN_ROOT), PYFLTR_CACHE_DIR=str(tmp_path / "cache"))
     repo = git_repository.init_repository(tmp_path / "repo", files={"tracked": "base"}, commit_message="基点")
     ready, waiting, release, complete, acquired = [
@@ -396,10 +394,6 @@ def test_public_commit_interruption_waits_for_restore_slower_than_reclaim_grace(
 def test_commit_goes_only_to_the_specified_repository_and_shows_it_first(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], inherited: bool
 ) -> None:
-    """作業ディレクトリや`GIT_DIR`と別のリポジトリを指定すると、指定した方にだけcommitする。
-
-    Gitの起動前にcommit先を表示する。  pyfltr: allow-comment
-    """
     current = git_repository.init_repository(tmp_path / "current", files={"a": "base"}, commit_message="作業ディレクトリ側")
     target = git_repository.init_repository(tmp_path / "target", files={"b": "base"}, commit_message="指定した側")
     current_head = git_repository.git_output(current, "rev-parse", "HEAD")
@@ -451,7 +445,6 @@ def test_commit_without_an_absolute_worktree_fails_before_commit(
 def test_slow_target_query_counts_in_timeout_and_does_not_start_commit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """commit先の確認も`--timeout`の上限に含め、確認の段階で止まったことを示す。  pyfltr: allow-comment"""
     target = git_repository.init_repository(tmp_path / "target", files={"b": "base"}, commit_message="基点")
     head = git_repository.git_output(target, "rev-parse", "HEAD")
     real_git = pathlib.Path(git_repository.git_output(target, "--exec-path")).parent.parent / "bin" / "git"
@@ -497,10 +490,6 @@ def test_slow_target_query_counts_in_timeout_and_does_not_start_commit(
 def test_runner_accepts_exactly_the_forms_the_hook_reads_as_a_commit(
     tmp_path: pathlib.Path, options: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """実行側が受け付ける形と、hookがcommitと読む形を一致させる。
-
-    hookが別の先と読むcommitを実行しない。  pyfltr: allow-comment
-    """
     target = git_repository.init_repository(tmp_path / "target", files={"b": "base"}, commit_message="基点")
     head = git_repository.git_output(target, "rev-parse", "HEAD")
     arguments = [option.format(target=target) for option in options] + ["--allow-empty", "-m", "形の確認"]

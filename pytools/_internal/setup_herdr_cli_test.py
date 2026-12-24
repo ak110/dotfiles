@@ -13,7 +13,6 @@ from pytools._internal import http_retry, post_apply_outcome, setup_herdr_cli
 @pytest.mark.parametrize("operation", ["readlink", "resolve", "stat"])
 @pytest.mark.parametrize("error_number", [errno.EACCES, errno.EIO])
 def test_windows_io_failure_never_reinstalls(monkeypatch, tmp_path: Path, operation: str, error_number: int) -> None:
-    """リンク・本体の権限不足と未知I/O失敗は未導入に変換しない。"""
     monkeypatch.setattr(setup_herdr_cli.sys, "platform", "win32")
     home = tmp_path / "home"
     monkeypatch.setenv("HERDR_HOME", str(home))
@@ -83,7 +82,6 @@ def test_windows_unowned_launcher_is_not_executed(monkeypatch, tmp_path: Path, k
 
 @pytest.mark.parametrize("failure", [False, True])
 def test_windows_owned_release_update_avoids_visible_alias(monkeypatch, tmp_path: Path, failure: bool) -> None:
-    """設定先の版実体で更新と確認を行い、本体の失敗は変更成功にしない。"""
     monkeypatch.setattr(setup_herdr_cli.sys, "platform", "win32")
     home = tmp_path / "custom-home"
     monkeypatch.setenv("HERDR_HOME", str(home))
@@ -114,7 +112,6 @@ def _fake_client(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.Cl
 
 
 def test_run_updates_existing_direct_install_and_prepends_path(monkeypatch, tmp_path: Path) -> None:
-    """既存の公式直接インストール版を更新し、確認後にPATHの先頭へ加える。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_herdr_cli.sys, "platform", "linux")
     launcher = tmp_path / ".local" / "bin" / "herdr"
@@ -137,7 +134,6 @@ def test_run_updates_existing_direct_install_and_prepends_path(monkeypatch, tmp_
 
 
 def test_run_installs_posix_direct_install(monkeypatch, tmp_path: Path) -> None:
-    """POSIXの未導入環境では公式インストーラーを実行して確認する。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_herdr_cli.sys, "platform", "linux")
     launcher = tmp_path / ".local" / "bin" / "herdr"
@@ -229,7 +225,6 @@ def test_run_skips_deferred_update_when_existing_launcher_is_unhealthy(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """既知の更新制約でも既存版を確認できなければ、導入の失敗として警告しスキップと数える。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_herdr_cli.sys, "platform", "linux")
     launcher = tmp_path / ".local" / "bin" / "herdr"
@@ -260,7 +255,6 @@ def test_run_installs_windows_direct_install(
     tmp_path: Path,
     use_local_app_data: bool,
 ) -> None:
-    """Windowsでは安定互換パスを対象にPowerShellで公式インストーラーを実行する。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_herdr_cli.sys, "platform", "win32")
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "find_powershell", lambda: "pwsh")
@@ -322,12 +316,6 @@ def test_run_passes_same_curl_home_to_all_windows_children(
     installed: bool,
     update_returncode: int,
 ) -> None:
-    """Windowsではステップが起動する全子プロセスへ同じ失効確認の設定を渡し、終了後に除去する。
-
-    導入済みの`herdr update`もmanifestの取得で`curl`を起動する。設定が導入経路にだけ渡ると、
-    失効確認先へ到達できないネットワークで更新が失敗し、Herdrを更新できない。
-    起動を個別に列挙せず記録した全起動を判定し、ステップへ加わる子プロセスの漏れも検出する。
-    """
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_herdr_cli.sys, "platform", "win32")
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "find_powershell", lambda: "pwsh")
@@ -381,7 +369,6 @@ def test_run_does_not_pass_curl_home_outside_windows(
     tmp_path: Path,
     installed: bool,
 ) -> None:
-    """Windows以外では失効確認の設定がSchannelに作用しないため、子プロセスへ環境上書きを渡さない。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_herdr_cli.sys, "platform", "linux")
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "prepend_path", lambda path: None)
@@ -412,7 +399,6 @@ def test_run_does_not_pass_curl_home_outside_windows(
 
 
 def test_run_skips_when_installer_is_unreachable(monkeypatch, tmp_path: Path, caplog) -> None:
-    """公式インストーラーを取得できない場合は失敗を呼び出し元へ伝える。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_herdr_cli.sys, "platform", "linux")
 
@@ -426,7 +412,6 @@ def test_run_skips_when_installer_is_unreachable(monkeypatch, tmp_path: Path, ca
 
 
 def test_run_skips_when_installer_fails(monkeypatch, tmp_path: Path, caplog) -> None:
-    """公式インストーラーの非0終了を成功として扱わない。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_herdr_cli.sys, "platform", "linux")
 
@@ -451,7 +436,6 @@ def test_run_skips_on_update_or_verification_failure(
     tmp_path: Path,
     failure_command: str,
 ) -> None:
-    """更新または更新後の確認が失敗した状態でPATHを変更しない。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_herdr_cli.sys, "platform", "linux")
     launcher = tmp_path / ".local" / "bin" / "herdr"

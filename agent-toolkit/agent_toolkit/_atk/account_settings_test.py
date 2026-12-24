@@ -62,7 +62,6 @@ def test_permission_flags_are_retired(engine, kind, tmp_path, capsys):
 
 
 def _write_host_values(values: Mapping[str, str]) -> None:
-    """廃止前の版が端末の保存値へ書いた値を、設定ファイルへ直接置く。  pyfltr: allow-comment"""
     path = config_settings.config_file_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(config_settings.load_config_strict() | dict(values)), encoding="utf-8")
@@ -228,7 +227,6 @@ def test_shared_values_move_to_every_known_row_and_leave_the_shared_file(
 def test_shared_rows_written_by_a_newer_version_stay_readable_and_are_kept(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """新しい版が共有設定の行へ足したキーとengineの行を、古い版は読み飛ばし、書き戻しても消さない。  pyfltr: allow-comment"""
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     table = _table(
         **{
@@ -260,7 +258,6 @@ def test_shared_rows_written_by_a_newer_version_stay_readable_and_are_kept(
 def test_row_update_and_migration_without_shared_storage_keep_the_terminal_table(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Git管理でないprivate-notesに表があっても、端末へ書く更新と移行は端末の表から作る。  pyfltr: allow-comment"""
     notes = tmp_path / "notes"
     notes.mkdir()
     (notes / "atk-config.json").write_text(

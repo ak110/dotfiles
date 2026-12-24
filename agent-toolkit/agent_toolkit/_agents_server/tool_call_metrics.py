@@ -16,11 +16,9 @@ lazy from agent_toolkit._agents_server import plugin_root
 FILE_NAME = "agents-server-tool-calls.jsonl"
 _MAX_BYTES = 32 * 1024 * 1024
 
-# quota_exhaustedはすべての起動候補が利用枠で外れた`start`で、障害でも入力の不備でもない。 pyfltr: allow-comment
 type Result = typing.Literal[
     "success", "invalid_input", "authorization_denied", "cancelled", "waiting", "quota_exhausted", "unexpected_error"
 ]
-# 入力の不備を直す先（ツール名、引数名、必須項目、型）を選べるよう、エラー文に頼らず分類する。 pyfltr: allow-comment
 type InputError = typing.Literal["unknown_tool", "missing_required", "type_mismatch", "other"]
 
 
@@ -44,7 +42,6 @@ class _Log:
                 self._dropped += 1
 
     def _write(self, path: pathlib.Path, row: dict[str, str | int | float]) -> None:
-        # ファイルを書いている間に競合で捨てた行は、次の追記に残す。 pyfltr: allow-comment
         with self._counter_lock:
             dropped = self._dropped
         if dropped:
@@ -76,7 +73,6 @@ class Call:
 
     @classmethod
     def start(cls, instance: logging_config.ServerInstance, tool: str, mode: str | None, ignored_fields: int = 0) -> Call:
-        # 呼出元の環境で解決し直さず、管理サービスの起動時に確定した状態領域を使う。 pyfltr: allow-comment
         call = cls(
             instance.path.parent.parent / FILE_NAME,
             tool,
@@ -111,6 +107,6 @@ class Call:
         if exception_type is not None:
             row["exception_type"] = exception_type
         if self.ignored_fields:
-            # SDKは宣言外の引数を通知せずに捨てるため、名前と値は残さず件数だけを残す。 pyfltr: allow-comment
+            # SDKは宣言外の引数を通知せずに捨てるため、名前と値は残さず件数だけを残す。 pyfltr: allow-comment(外部制約)
             row["ignored_fields"] = self.ignored_fields
         _LOG.append(self.path, row)

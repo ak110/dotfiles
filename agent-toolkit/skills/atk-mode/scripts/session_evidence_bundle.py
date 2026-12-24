@@ -80,19 +80,12 @@ def _bundle_events(
     after: Path | None = None,
     conversation_output: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """4走査を1回の記録読み込みで行い、走査ごとの全量をファイルへ書いて要約だけを返す。
-
-    標準出力へ返す要約の項目は、抽出担当が走査ごとの全量をファイルへ保存し、自作の集計コマンドで
-    再加工していた工程を代替する目的で設けた。項目を減らすと抽出担当がその集計を再び自ら行うことになるため、
-    取捨は代替対象の集計を確認してから判断する。
-    保存先のファイルと同じ内容になる集計と通知の走査は標準出力へ返さない。呼び出し元が同じ内容を
-    ファイルと標準出力の双方から受け取ると、標準出力の分量が実行環境の切り詰めの上限に達するためである。
-    未解決記録と回復した記録行のイベントはどのファイルにも保存しないため、標準出力へ1回だけ書く。各ファイルの内容は、
-    その走査を単独で実行した出力から未解決記録のイベントと`record-provenance`を除き、全収集記録の
-    `record-provenance`を加えたものと一致する。単独実行の標準出力は結果が参照する記録の由来だけを返すが、
-    `session_review_prepare.py`は`timeline.jsonl`から候補の記録の由来を取得するため、ファイルは全記録の由来を保つ。
-    conversationのツール本文は原文量と抜粋だけを保存し、表示用の入力は呼出側へメモリー上で渡す。
-    結果全文の取得はdetailと原本位置へ分離する。
+    """項目を減らすと抽出担当がその集計を再び自ら行うことになるため、取捨は代替対象の集計を確認してから判断する。
+    保存先のファイルと同じ内容になる集計と通知の走査は標準出力へ返さない。
+    呼び出し元が同じ内容をファイルと標準出力の双方から受け取ると、標準出力の分量が実行環境の切り詰めの上限に
+    達するためである。
+    単独実行の標準出力は結果が参照する記録の由来だけを返すが、`session_review_prepare.py`は`timeline.jsonl`から候補の
+    記録の由来を取得するため、ファイルは全記録の由来を保つ。 pyfltr: allow-comment(判断の理由)
     """
     if not directory.is_dir():
         return [
@@ -161,7 +154,6 @@ def _bundle_events(
         if filename == "conversation.jsonl":
             scan_events, _ = compact_assistant_reports(scan_events)
             scan_events = [
-                # 問い合わせの文は回答と照らして読むため、他の呼び出しの入力と違い省略しない。  pyfltr: allow-comment
                 {**event, **_conversation_body(event["text"], True)}
                 if event.get("kind") == "tool-call" and not session_record_format.is_question_tool(str(event.get("tool") or ""))
                 else event

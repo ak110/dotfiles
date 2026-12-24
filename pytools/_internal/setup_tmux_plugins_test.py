@@ -119,7 +119,6 @@ def test_update_failure_warning_includes_git_error(
     failing_subcommand: str,
     warning_prefix: str,
 ) -> None:
-    """更新に失敗した場合の警告へ、対象と併せてGitが返した失敗理由を含める。"""
     plugins_dir = tmp_path / "plugins"
     plugin = _make_plugin(plugins_dir, pin_is_tag=pin_is_tag)
     _install_env(monkeypatch, plugins_dir, plugin)
@@ -148,7 +147,6 @@ def test_effective_origin_uses_override_when_set(
     branch_env: tuple[Path, list[list[str]]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`DOTFILES_TMUX_PLUGIN_ORIGIN_BASE`設定時は`origin`がオーバーライド値へ差し替わる。"""
     plugins_dir, calls = branch_env
     monkeypatch.setenv("DOTFILES_TMUX_PLUGIN_ORIGIN_BASE", "file:///tmp/mirrors")
     assert setup_tmux_plugins.run().changed is True

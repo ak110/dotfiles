@@ -1,8 +1,3 @@
-//! agents_serverのsession行の描画補助。
-//!
-//! 表示幅の計算、省略記号付きの切り詰め、経過時間の整形と、名前列・説明・右寄せ要素の
-//! 共通レイアウトを持つ。行の内容を組み立てる各モジュールは、ここから同じレイアウトを使う。
-
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde_json::Value;
 use unicode_width::UnicodeWidthChar;
@@ -12,7 +7,6 @@ pub(crate) const ELLIPSIS: &str = "…";
 const GAP_MIN: usize = 2;
 pub(crate) const DEFAULT_COLUMNS: usize = 80;
 
-/// 名前列・説明・右寄せ要素を、端末幅内の共通レイアウトへ整形する。
 pub(crate) fn render_line(
     name_column: &str,
     description: &str,
@@ -77,7 +71,6 @@ pub(crate) fn render_line(
     }
 }
 
-/// `startTime`からの経過時間を`1h23m`・`4m56s`・`45s`形式へ整形する。解釈不能・未来時刻はNone。
 pub(crate) fn format_elapsed(start_time: Option<&Value>, now: DateTime<Utc>) -> Option<String> {
     let start = parse_start_time(start_time?)?;
     let seconds = (now - start).num_seconds();
@@ -93,7 +86,6 @@ pub(crate) fn format_elapsed(start_time: Option<&Value>, now: DateTime<Utc>) -> 
     }
 }
 
-/// エポックミリ秒数値またはISO 8601文字列をaware datetimeへ変換する。解釈不能はNone。
 fn parse_start_time(value: &Value) -> Option<DateTime<Utc>> {
     match value {
         Value::Number(n) => {
@@ -107,7 +99,6 @@ fn parse_start_time(value: &Value) -> Option<DateTime<Utc>> {
             if let Ok(dt) = DateTime::parse_from_rfc3339(&normalized) {
                 return Some(dt.with_timezone(&Utc));
             }
-            // オフセット省略のnaive ISO 8601も許容する（オフセットを省略した値をUTCとして扱うPython側のfromisoformatの解釈に合わせる）。
             NaiveDateTime::parse_from_str(&normalized, "%Y-%m-%dT%H:%M:%S%.f")
                 .ok()
                 .map(|naive| naive.and_utc())
@@ -116,21 +107,15 @@ fn parse_start_time(value: &Value) -> Option<DateTime<Utc>> {
     }
 }
 
-/// `description`内の改行を空白へ置換し、連続する空白を1個へ畳んで1行化する。
 pub(crate) fn normalize_description(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// 対象端末の描画に合わせ、曖昧幅を1セルとして表示幅を返す。
-///
-/// 日本語の全角文字は2セル、区切り記号や省略記号などの曖昧幅は1セルとして描画される。
+/// 日本語の全角文字は2セル、区切り記号や省略記号などの曖昧幅は1セルとして描画される。 pyfltr: allow-comment(外部制約)
 pub(crate) fn display_width(text: &str) -> usize {
     text.chars().map(|c| c.width().unwrap_or(1)).sum()
 }
 
-/// 文字列を表示幅`budget`セル以内へ省略記号付きで切り詰める。
-///
-/// 省略記号`…`（U+2026）は対象端末で1セルを占めるため、`display_width`の実測幅を予約する。
 pub(crate) fn truncate(text: &str, budget: usize) -> String {
     if budget == 0 {
         return String::new();

@@ -23,7 +23,6 @@ def test_normal_main_root_failure_reports_recovery_before_side_effects(
     sync_report_path: Path,
     missing_root: bool,
 ) -> None:
-    """ルート解決に失敗した通常の起動処理は確認対象と再実行手段を示し、工程とログを開始しない。"""
     root = tmp_path / "dotfiles"
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: None if missing_root else root)
 
@@ -62,7 +61,6 @@ def test_normal_main_reports_failure_and_runs_successor(
     log_available: bool,
     sync_report_path: Path,
 ) -> None:
-    """通常の起動処理で失敗理由・次操作を表示し、実出力先へ記録して後続を完了する。"""
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -133,12 +131,10 @@ def test_normal_main_applies_host_settings_and_preserves_user_values(
     platform: str,
     existing: bool,
 ) -> None:
-    """通常の起動処理のClaude・Gemini工程は未作成と既存設定を管理値へ収束させ、再適用でも値を保つ。"""
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
-    # Gitの照会は実OSのまま行い、Claude更新処理だけへ対象OS値を与える。
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: pytestconfig.rootpath)
     monkeypatch.setattr(post_apply.update_claude_settings, "sys", type("_Platform", (), {"platform": platform}))
     claude_path = home / ".claude/settings.json"
@@ -229,7 +225,6 @@ def test_standalone_prune_entry_runs_on_both_platforms(monkeypatch: pytest.Monke
 def test_prune_only_invalid_arguments_preserve_mode(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, arguments: list[str]
 ) -> None:
-    """排他的な引数は設定保存やpruneの前に拒否する。"""
     configuration = tmp_path / "config.json"
     configuration.write_text('{"dotfiles_mode": "full"}\n', encoding="utf-8")
     monkeypatch.setattr(post_apply.dotfiles_mode, "configuration_path", lambda: configuration)

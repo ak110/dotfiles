@@ -1,5 +1,3 @@
-"""atk agent parserの契約を検証する。"""
-
 from __future__ import annotations
 
 import pathlib
@@ -47,7 +45,6 @@ class TestWorktreeStashDispatch:
 
 class TestAgentsWaitParser:
     def test_accepts_no_arguments(self) -> None:
-        """待機対象と待機上限の入力を持たない。"""
         parser = atk._build_parser()  # noqa: SLF001
         args = parser.parse_args(["agents", "wait"])
         assert args.command == "agents"
@@ -64,14 +61,12 @@ class TestAgentsWaitParser:
         ],
     )
     def test_rejects_wait_target_arguments(self, argv: list[str]) -> None:
-        """撤去した待機対象の指定を拒否する。"""
         parser = atk._build_parser()  # noqa: SLF001
         with pytest.raises(SystemExit) as exc_info:
             parser.parse_args(argv)
         assert exc_info.value.code == 2
 
     def test_publishes_only_one_wait_subcommand(self) -> None:
-        """待機を`agents wait`だけで公開する。"""
         parser = atk._build_parser()  # noqa: SLF001
         command_action = next(
             action

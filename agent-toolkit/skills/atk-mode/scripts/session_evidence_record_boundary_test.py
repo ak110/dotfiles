@@ -1,5 +1,3 @@
-"""Claude Code 2.1.301で観測したAPI要求のコピーと読取不能記録の境界を検証する。  pyfltr: allow-comment"""
-
 import collections
 import json
 import pathlib
@@ -92,7 +90,6 @@ def test_unreadable_main_record_is_query_error(tmp_path: pathlib.Path, capsys, c
 @pytest.mark.parametrize("query", [[], ["--tool-calls"], ["--user-events"]])
 @pytest.mark.parametrize("runtime", ["claude", "codex"])
 def test_catalog_retains_readable_records_and_unconfirmed_scope(tmp_path: pathlib.Path, capsys, broken, query, runtime) -> None:
-    """カタログの3照会がUTF-8・JSON・I/O失敗を正常な兄弟から分離する。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -178,7 +175,6 @@ def test_catalog_second_pass_read_failure_is_actionable(
 
 @pytest.mark.parametrize("broken", [b"\xff", b"not-json", None])
 def test_subagent_read_failure_keeps_normal_sibling(tmp_path: pathlib.Path, capsys, broken) -> None:
-    """付随記録の読取失敗を未解決へ渡し、正常な記録の操作を収集する。"""
     transcript = _write_transcript(tmp_path, [{"type": "user", "message": {"role": "user", "content": "依頼"}}])
     directory = transcript.with_suffix("") / "subagents"
     directory.mkdir(parents=True)

@@ -1,5 +1,3 @@
-"""Antigravityの対話記録とJSONストリームを、原本を保持した会話エントリへ変換する。"""
-
 from __future__ import annotations
 
 import json
@@ -38,7 +36,6 @@ def _arguments(value: Any) -> dict[str, Any]:
 
 
 def user_text(content: Any) -> str:
-    """USER_REQUESTの内側を逐語で返し、ホストが付加したmetadataを除く。"""
     if not isinstance(content, str):
         return ""
     match = re.fullmatch(r"<USER_REQUEST>\n(.*)\n</USER_REQUEST>(?:\n.*)?", content, re.DOTALL)
@@ -69,7 +66,6 @@ def normalize_entries(entries: list[dict[str, Any]], *, hook_view: bool = False)
             result.append(entry)
             continue
         if entry.get("method") == "session/update" or entry.get("type") == "agent_toolkit_input":
-            # 呼出元は元の行と順に対応付けるため、発話でない行も元のまま残す。  # pyfltr: allow-comment
             result.append(_normalize_acp_entry(entry, len(result)) or entry)
             continue
         original = entry
@@ -194,7 +190,6 @@ def _normalize_acp_entry(entry: dict[str, Any], index: int) -> dict[str, Any] | 
 
 
 def normalize_tool_call(name: str, args: Any) -> tuple[str, dict[str, Any]]:
-    """実機ツールの名前とJSON符号化された引数を、既存hookの契約へそろえる。"""
     return _canonical_tool_call(name, _arguments(args))
 
 

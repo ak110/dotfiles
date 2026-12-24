@@ -1,5 +1,3 @@
-"""共通の文言へ通知ごとの値を差し込み、必要に応じて表示範囲を制限する。  pyfltr: allow-comment"""
-
 from collections.abc import Mapping, Sequence
 lazy import shlex
 lazy from typing import Literal
@@ -28,7 +26,6 @@ def posted_content_not_checked(locations: Sequence[str]) -> NoticeText:
 
 
 def progress_self_check(*, elapsed: str | None, previous: str | None, substance: str, answered: str) -> NoticeText:
-    # 未回収・回答済み項目の案内は共通の出力制限で全文を保存できるようにする。  pyfltr: allow-comment
     elapsed_text = (
         templates.ASSEMBLY["PROGRESS_SELF_CHECK_ELAPSED_TEXT"].format(elapsed=elapsed)
         if elapsed is not None
@@ -69,7 +66,6 @@ def compact_wait(pending: Sequence[str], own_wait: Sequence[str], missing: Seque
 def agents_server_pending_results(
     *, pending: Sequence[str], awaiting: dict[str, int], continued: bool, background_wait: bool, recover_wait: bool
 ) -> NoticeText:
-    # 全識別子を保ち、一覧が長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
     lines: list[str] = []
     actions: list[str] = []
     if pending:
@@ -141,7 +137,6 @@ def agents_server_missing_response(*, operation: str, missing: Sequence[str]) ->
 
 
 def agents_server_wait_registration_failed(*, error: str) -> NoticeText:
-    # 診断の全文が長いときは、共通の出力制限で保存する。  pyfltr: allow-comment
     return NoticeText(
         templates.ASSEMBLY["AGENTS_SERVER_WAIT_REGISTRATION_FAILED_BODY"].format(error=error),
         templates.ASSEMBLY["AGENTS_SERVER_WAIT_REGISTRATION_FAILED_FIX"],
@@ -157,11 +152,9 @@ def truncated_output(*, tokens: str) -> NoticeText:
 
 
 def wi_queue_changes(*, changes: Sequence[Sequence[str] | str], guidance: str) -> NoticeText:
-    # 種類と対象repoが同じ項目は件数を添えてまとめる。長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
     groups: dict[tuple[str, ...], list[str]] = {}
     for change in changes:
         if isinstance(change, str):
-            # 旧形式で保留した回答の1行は、そのまま1つの群として示す。  pyfltr: allow-comment
             groups.setdefault((change,), [])
             continue
         label, repo, item = change
@@ -174,7 +167,6 @@ def wi_queue_changes(*, changes: Sequence[Sequence[str] | str], guidance: str) -
 
 def review_receipt_materials(*, paths: Sequence[str]) -> NoticeText:
     topic = templates.ASSEMBLY["REVIEW_RECEIPT_MATERIALS_TOPIC"]
-    # すべての資料名を共有の出力制限による保存・参照の対象にする。 pyfltr: allow-comment
     return NoticeText(topic + "、".join(paths))
 
 
@@ -228,7 +220,6 @@ def user_facing_language(*, field_name: str) -> NoticeText:
 
 
 def entry_work(*, work: str, mode: str | None) -> NoticeText:
-    # 作業とモードは起動時に登録済みの名前から選ぶため、任意長の入力ではない。  pyfltr: allow-comment
     mode_notice = templates.ASSEMBLY["ENTRY_WORK_MODE_NOTICE"].format(mode=mode) if mode else ""
     return NoticeText(templates.ASSEMBLY["ENTRY_WORK_BODY"].format(work=work, work_other=work, mode_notice=mode_notice))
 
@@ -271,7 +262,6 @@ def hook_output_reference(*, path: str) -> str:
 
 
 def uwi_answered(*, answered: Mapping[str, Sequence[str]]) -> str:
-    # 回答済みの全UWIを対象にするため、共通の出力制限で一覧の全文を退避する。 pyfltr: allow-comment
     found = "".join(
         templates._UWI_ANSWERED_REPOSITORY_BODY.format(target_repo=target_repo, filenames=", ".join(filenames))
         for target_repo, filenames in sorted(answered.items())
@@ -284,7 +274,6 @@ def user_output_invalid_reference(*, diagnostic: str) -> NoticeText:
 
 
 def git_commit_guidance(*, violations: Sequence[NoticeText]) -> NoticeText:
-    # 修正箇所を特定するには全項目が要る。長い場合は共通の出力制限で全文を保存する。  pyfltr: allow-comment
     return NoticeText(
         "\n".join(item.body for item in violations),
         " ".join(item.fix for item in violations if item.fix is not None),
@@ -363,7 +352,6 @@ def subagent_entry(*, playbook: str) -> NoticeText:
 def delegated_compaction(
     *, playbook: str, own_records: Sequence[str], whole_contract: str | None, handoff: str | None
 ) -> NoticeText:
-    # すべてのパスを示し、通知が長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
     targets = [
         templates.ASSEMBLY["DELEGATED_COMPACTION_TARGETS"].format(playbook=playbook),
         templates.ASSEMBLY["DELEGATED_COMPACTION_TARGETS_2"],
@@ -383,7 +371,6 @@ def claude_conversation_source(*, command: str | None) -> NoticeText:
 
 
 def batch_analysis_record(*, path: str, missing: Sequence[str] | None) -> NoticeText:
-    # 未完了の対象を伝える一覧が長いときは、共通の出力制限で全文を保存する。  pyfltr: allow-comment
     if missing is None:
         return NoticeText(templates.ASSEMBLY["BATCH_ANALYSIS_RECORD_BODY"].format(path=path))
     return NoticeText(
@@ -402,22 +389,18 @@ def startup_input_reference(*, escaped_path: str) -> str:
 
 
 def session_temp(*, path: str) -> NoticeText:
-    # 案内どおりに操作するには完全なパスが要るため、共通の出力制限で全文を回収できる形にする。  pyfltr: allow-comment
     return NoticeText(templates.ASSEMBLY["SESSION_TEMP_BODY"].format(path=path))
 
 
 def subagent_temp(*, path: str, session_path: str) -> NoticeText:
-    # 両方のパスが必要なため、長い通知は共通の出力制限で全文を回収できる形にする。  pyfltr: allow-comment
     return NoticeText(templates.ASSEMBLY["SUBAGENT_TEMP_BODY"].format(path=path, session_path=session_path))
 
 
 def claude_code_mode_synced(*, path: str, variable: str, value: str) -> NoticeText:
-    # 変更した設定を特定できるようパスを省略せず、長いときは共通の出力制限に任せる。  pyfltr: allow-comment
     return NoticeText(templates.ASSEMBLY["CLAUDE_CODE_MODE_SYNCED_BODY"].format(path=path, variable=variable, value=value))
 
 
 def codex_notice_reference(*, path: str) -> NoticeText:
-    # 完全なパスが通知枠に収まらない場合は呼び出し側で保存を見送り、その理由を案内する。  pyfltr: allow-comment
     return NoticeText(f"{CODEX_NOTICE_REFERENCE_PREFIX}{path}", templates.ASSEMBLY["CODEX_NOTICE_REFERENCE_FIX"])
 
 
@@ -451,7 +434,6 @@ def codex_notice_unavailable(
 
 
 def skill_report_unsaved(*, playbook: str) -> NoticeText:
-    # 読む資料を一意に特定するため、長いパスは共通の出力制限で全文を回収できる形にする。  pyfltr: allow-comment
     return NoticeText(
         templates.ASSEMBLY["SKILL_REPORT_UNSAVED_BODY"],
         templates.ASSEMBLY["SKILL_REPORT_UNSAVED_FIX"].format(playbook=playbook),
@@ -459,7 +441,6 @@ def skill_report_unsaved(*, playbook: str) -> NoticeText:
 
 
 def queued_task_results(*, items: Sequence[tuple[str, str | None]], agent_tasks: bool) -> NoticeText:
-    # 結果回収に必要な識別子とパスは省略せず、長い場合は共通の出力制限で全文を保存する。  pyfltr: allow-comment
     listed = "\n".join(
         f"- task-id: {task_id}"
         if path is None

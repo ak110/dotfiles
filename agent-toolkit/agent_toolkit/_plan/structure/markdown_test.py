@@ -26,7 +26,6 @@ def test_markdown_table_keeps_first_and_last_row_locations() -> None:
     ],
 )
 def test_bom_structure_matches_plain_input(content: str) -> None:
-    """見出し・管理情報・先頭フェンスで同じ行位置を認識し、文中のBOMは保持する。"""
     marked = "\ufeff" + content
     assert plan_markdown.extract_headings(marked) == plan_markdown.extract_headings(content)
     assert plan_markdown.markdown_body_start_index(marked) == plan_markdown.markdown_body_start_index(content)

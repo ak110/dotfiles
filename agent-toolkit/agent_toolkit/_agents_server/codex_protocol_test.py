@@ -1,5 +1,3 @@
-"""Codexの拒否診断が公開結果とログへ資格情報を残さないことを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -14,8 +12,6 @@ from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client, set_connections
 
-# 公開start/waitを実行するため、実backendをテスト用RPCへ接続する。
-
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
@@ -24,7 +20,6 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
     [{"apiKey": "short synthetic value"}, 'token="short synthetic value"', {"Authorization": "Bearer short-synthetic-value"}],
 )
 def test_jsonrpc_diagnostic_redacts_encoded_credentials(info):
-    """構造化dataとその文字列内の認証値を、code・拒否理由を保持して伏せる。"""
     error = codex.JsonRpcResponseError("turn/start", -32600, "authentication denied\n401", {"codexErrorInfo": info})
     for diagnostic in error.diagnostic():
         assert "short synthetic value" not in diagnostic and "short-synthetic-value" not in diagnostic
@@ -38,7 +33,6 @@ def test_jsonrpc_diagnostic_redacts_encoded_credentials(info):
 )
 @pytest.mark.asyncio
 async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, provider_environment, caplog, stage, rpc):
-    """合成した拒否のcode・原因を保ち、全記録経路から認証値を取り除く。"""
     del provider_environment
     monkeypatch.setattr(usage_refresh, "record_codex", lambda *_args, **_kwargs: None)
     reached = False
@@ -67,7 +61,6 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
     async with manager.AgentsServerManager() as root:
         client = ProviderClient()
         client.allowed = stage == "thread/resume"
-        # 起動の受付が返る前に再開の失敗が届くと、別の接続先で起動し直す。  pyfltr: allow-comment
         returned = asyncio.Event()
         async with backend_with_client(monkeypatch, client, root) as backend:
             install_backend(root, "codex", backend)

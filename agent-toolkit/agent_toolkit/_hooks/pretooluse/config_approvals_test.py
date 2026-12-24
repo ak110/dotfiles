@@ -1,5 +1,3 @@
-"""接続・課金の設定の承認のUWIを出し、回答と中身が一致する変更だけをhookが通すことを検証する。  pyfltr: allow-comment"""
-
 import datetime
 import io
 import json
@@ -209,7 +207,6 @@ def test_two_requests_share_the_fixed_form(tmp_path: pathlib.Path, notes: pathli
             if fenced or line.startswith("| `"):
                 line = "<値>"
             elif line.startswith(uwi_thread.POST_MARKER_PREFIX):
-                # 投稿の標識は時刻・IDと問いのコマンドだけが要求ごとに変わる。  # pyfltr: allow-comment
                 post = json.loads(line.removeprefix(uwi_thread.POST_MARKER_PREFIX).removesuffix(" -->"))
                 post.update(id="<値>", at="<値>", question=re.sub(r"`[^`]*`", "`<値>`", post["question"]))
                 line = json.dumps(post, ensure_ascii=False)

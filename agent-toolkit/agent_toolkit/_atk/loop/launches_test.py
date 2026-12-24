@@ -1,5 +1,3 @@
-"""起動の成否を、担当のDBの1行だけで決めること。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -47,8 +45,6 @@ def _answer(response: dict[str, typing.Any]) -> None:
 
 
 class _Submissions:
-    """受付の子。応答を返す前に担当を足すか、足す前に終わる。  pyfltr: allow-comment"""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.count = 0
         self.act: Callable[[], None] = _create
@@ -97,7 +93,6 @@ def test_a_refused_submission_is_final_and_keeps_its_reason(tmp_path: pathlib.Pa
 
 
 def test_a_submission_still_running_is_waited_for(tmp_path: pathlib.Path, submissions: _Submissions) -> None:
-    """前のスーパーバイザーの受付の子が、担当を足す前に見つかった時。  pyfltr: allow-comment"""
     submissions.act = lambda: None
     assert _ensure(tmp_path).state == "pending"
     _create()

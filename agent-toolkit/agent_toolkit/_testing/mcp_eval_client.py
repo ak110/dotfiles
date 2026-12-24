@@ -1,10 +1,3 @@
-"""隔離評価クライアントが実際のMCP入口へ呼び出し系列を送り、初回成功率と回復率を数える。  pyfltr: allow-comment
-
-サーバーの`call_id`は1回の呼び出しの開始と終了だけを結ぶため、再試行の対応は評価側が系列の識別子で持つ。
-各呼び出しの分類はサーバーの記録（`tool_call_metrics`）から読み、応答の文面には依存しない。
-記録には引数の値を残さず、集計結果にも系列の識別子とツール名と件数だけを返す。
-"""
-
 from __future__ import annotations
 
 import collections
@@ -46,11 +39,6 @@ class EvalClient:
 
 
 def rates(attempts: list[Attempt]) -> dict[str, dict[str, typing.Any]]:
-    """ツール別に、系列を識別できた呼び出しだけを母集団として率を返す。  pyfltr: allow-comment
-
-    初回成功率は初回成功の系列数／系列数、回復率は初回が入力不正で後に成功した系列数／初回が入力不正の系列数。
-    系列の識別子がない呼び出しは`unknown_series`へ件数だけを数え、率の母集団に入れない。
-    """
     series: dict[tuple[str, str], list[Attempt]] = collections.defaultdict(list)
     unknown: collections.Counter[str] = collections.Counter()
     for attempt in attempts:

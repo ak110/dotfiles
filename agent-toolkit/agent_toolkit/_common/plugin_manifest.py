@@ -1,12 +1,3 @@
-"""配布物のmanifest（plugin.json）を読む窓口。
-
-ソース配置とClaude Code・Codex・Antigravityの配布物はどれも`.claude-plugin/plugin.json`を持ち、
-同じ配布物にある他のmanifest（`.codex-plugin/plugin.json`、root直下の`plugin.json`）と名前・版は同じ値になる。
-そのため`.claude-plugin/plugin.json`を正とし、無い配置だけ残りを順に使う。
-読めないときの扱いは呼び出し側が関数で選ぶ。必須なら`read`・`required_text`、
-無ければ省く用途は`read_if_present`、不明として扱う用途は`load`を使う。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import json

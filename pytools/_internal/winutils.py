@@ -1,9 +1,6 @@
-"""Windows 専用のユーティリティ関数。
-
-Windows専用標準モジュール（winreg・msvcrt・ctypes.windllなど）はLinux上の型チェッカ
-（pyright・ty・mypy）が属性アクセスを`reportAttributeAccessIssue`などとして誤検出するため、
-`importlib.import_module()`経由で`typing.Any`型として取り扱う方針とする。
-実行はWindows限定のため、`Any`型で動的アクセスして型解析を回避する。
+"""Windows専用標準モジュール（winreg・msvcrt・ctypes.windllなど）はLinux上の型チェッカ（pyright・ty・mypy）が属性アクセ
+スを`reportAttributeAccessIssue`などとして誤検出するため、`importlib.import_module()`経由で`typing.Any`型として取り扱
+う方針とする。 pyfltr: allow-comment(外部制約)
 """
 
 import logging
@@ -40,28 +37,17 @@ def _read_env_var(root: str, key_path: str, name: str) -> tuple[str | None, int]
 
 
 def read_user_env_var(name: str) -> tuple[str | None, int]:
-    r"""`HKCU\\Environment` からユーザー環境変数を読み取る。
-
-    戻り値は `(値, 値型)` のタプル。値が存在しない場合は `(None, winreg.REG_SZ)`。
-    """
     return _read_env_var("HKEY_CURRENT_USER", "Environment", name)
 
 
-# システム側環境変数の格納先。Windows のセッションマネージャーが起動時に参照する。
 _SYSTEM_ENV_KEY = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 
 
 def read_system_env_var(name: str) -> tuple[str | None, int]:
-    r"""`HKLM\\SYSTEM\\...\\Environment` からシステム環境変数を読み取る。
-
-    戻り値は `(値, 値型)` のタプル。値が存在しない場合は `(None, winreg.REG_SZ)`。
-    通常ユーザーでも読み取りは可能（書き込みは管理者権限が必要）。
-    """
     return _read_env_var("HKEY_LOCAL_MACHINE", _SYSTEM_ENV_KEY, name)
 
 
 def read_git_install_path() -> str | None:
-    """Git for Windowsのインストーラーが登録した導入先を返す。登録がなければNone。  pyfltr: allow-comment"""
     wr = import_winreg()
     for hive in (wr.HKEY_LOCAL_MACHINE, wr.HKEY_CURRENT_USER):
         try:
@@ -79,7 +65,6 @@ def write_user_env_var(name: str, value: str, reg_type: int) -> None:
 
 
 def delete_user_env_var(name: str) -> None:
-    r"""`HKCU\\Environment`からユーザー環境変数を削除する。未登録なら何もしない。"""
     wr = import_winreg()
     with wr.OpenKey(wr.HKEY_CURRENT_USER, "Environment", 0, wr.KEY_SET_VALUE) as key:
         try:
@@ -89,11 +74,6 @@ def delete_user_env_var(name: str) -> None:
 
 
 def broadcast_environment_change() -> None:
-    """Explorerなどに環境変数変更を通知する（`WM_SETTINGCHANGE` / `Environment`）。
-
-    `ctypes.windll`はWindows専用属性のためモジュールdocstringの方針に従いgetattrで取得する。
-    通知失敗は致命的でないため、例外は吸収してログ出力に留める。
-    """
     try:
         import ctypes  # noqa: PLC0415
 
@@ -145,10 +125,8 @@ def _open_without_following(kernel32: typing.Any, path: str, *, access: int, sha
 
 
 def set_link_times(path: str, timestamp: float) -> None:
-    """Windowsのリンク自身の atime/mtime を設定する。"""
     import ctypes  # noqa: PLC0415
 
-    # Windows専用属性は、モジュールの方針に従って動的な型として扱う。
     windows_ctypes = typing.cast(typing.Any, ctypes)
 
     class _FileTime(ctypes.Structure):
@@ -161,7 +139,6 @@ def set_link_times(path: str, timestamp: float) -> None:
     file_share_write = 0x00000002
     file_share_delete = 0x00000004
 
-    # リパースポイントを開くことで、参照先でなくリンク自身へ時刻を設定する。
     kernel32 = _load_kernel32(ctypes)
     handle = _open_without_following(
         kernel32, path, access=file_write_attributes, share=file_share_read | file_share_write | file_share_delete
@@ -183,12 +160,6 @@ def set_link_times(path: str, timestamp: float) -> None:
 
 
 def path_key(entry: str) -> str:
-    """PATHのエントリーを、登録済みかどうかの比較に使う正規化キーへ変換する。
-
-    `ntpath.expandvars`で環境変数を展開し`PureWindowsPath`を通したうえで小文字化し、
-    `%USERPROFILE%`表記と展開済みの表記、区切り文字の向き、末尾の区切り、大文字小文字の差を吸収する。
-    展開後が空のエントリーは空文字を返す。
-    """
     expanded = ntpath.expandvars(entry)
     if not expanded:
         return ""
@@ -196,16 +167,6 @@ def path_key(entry: str) -> str:
 
 
 def append_user_path(entry: str) -> bool:
-    """ユーザースコープのPATH環境変数の末尾へ`entry`を追記する。
-
-    ユーザー側またはシステム側に`path_key`が同じエントリーが1件でもあれば登録済みとして書き込まない。
-    PATHへ登録する処理は、独自の比較を持たずに本関数を使う。比較の方法が処理ごとに異なると、
-    登録する処理とユーザーPATHを整理する処理（`cleanup_user_path`）が実行のたびに同じ値を書き換え合う。
-    `%`を含む値を書き込む場合、既存の値型がREG_SZならREG_EXPAND_SZへ改めて展開させる。
-
-    Returns:
-        実際に追記した場合True、既に含まれていればFalse。
-    """
     wr = import_winreg()
     current, reg_type = read_user_env_var("Path")
     if current is None:
@@ -225,11 +186,9 @@ def append_user_path(entry: str) -> bool:
 
 
 def describe_tree_users(root: Path, *, limit: int = 10) -> str:
-    """`root`配下を使用中のプロセスと、他から開かれている項目を診断の文で返す。
-
-    Restart Managerはディレクトリのハンドルを報告しないため、共有なしで開き直して共有違反になる項目も数える。
-    ハードリンクは、`root`の外のパスで開いたプロセスも使用者に数えられるが、それだけでは`root`の改名を妨げないため分けて示す。
-    診断自体の失敗は種類を問わず文に含めて返し、呼び出し元の例外を隠さない。pyfltr: allow-comment
+    """Restart Managerはディレクトリのハンドルを報告しないため、共有なしで開き直して共有違反になる項目も数える。
+    ハードリンクは、`root`の外のパスで開いたプロセスも使用者に数えられるが、それだけでは`root`の改名を妨げな
+    いため分けて示す。 pyfltr: allow-comment(外部制約)
     """
     unlisted: list[str] = []
     own = [root]

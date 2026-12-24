@@ -130,8 +130,7 @@ guide = ".claude/skills/develop-dotfiles/references/merge-queue.md"
 [tool.pyfltr]
 preset = "latest"
 python = true
-comment-check = true
-comment-check-fast = true
+comment-check = false
 command-timeout = 900
 # 全通常pytestはCIの900秒時点で84%だったため、試験集合を保ってpytestだけに余裕を持たせる。
 pytest-timeout = 1500
@@ -182,6 +181,7 @@ agent-doc-tone-subproject-aware = false
 writing-check-dash-subproject-aware = false
 dotfiles-markdown-structure-subproject-aware = false
 file-lines-subproject-aware = false
+dotfiles-comments-subproject-aware = false
 file-lines = true
 # rust/claude-statusline/はCargo.tomlを持つためサブプロジェクトとして検出され、スクリプトの相対パスが
 # サブプロジェクト基準で解決できなくなる。判定はリポジトリ全体の履歴を使うため分割を無効にする。
@@ -207,8 +207,6 @@ colloquial-check-exclude = [
     # textlint-excludeと同じ外部由来の規範。
     ".chezmoi-source/dot_gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md",
     # 以下は書き直すと記録や期待値の意味が変わるデータで、説明文は含まない。
-    # 既存のコメントの記録。コメント自体は元のファイルで検査する。
-    ".pyfltr-comment-baseline.json",
     # 実モデル試行の入力資料（過去の規範の写しを含む）と試行結果の記録。
     "agent-toolkit/skills/atk-mode/fixtures",
     # 口語の言い訳の文を検出する正規表現と、その検出試験の入力。
@@ -337,6 +335,18 @@ targets = ["*"]
 # 診断として解析し、CIの注釈（scripts/ci_annotations.py）へファイルと行を渡す。
 error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error|warning): (?P<message>.+)$'
 # 設定の変更で全追跡ファイルを調べる時も1秒未満で終わり、CIでの失敗が多いためcommit時にも実行する。
+fast = true
+
+# pyfltrの組み込みのcomment-checkは、理由のない印を1つ付ければどの説明も通すため使わない。
+[tool.pyfltr.custom-commands.dotfiles-comments]
+type = "linter"
+path = "uv"
+args = ["run", "--frozen", "python", "scripts/check_comments.py", "--"]
+targets = [
+    "*.py", "*.pyi", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mjs", "*.cjs", "*.svelte", "*.css", "*.html",
+    "*.rs", "*.cs", "*.sh", "*.bash", "*.ps1", "*.psm1", "*.psd1",
+]
+error-pattern = '^(?P<file>.+?):(?P<line>\d+):(?P<column>\d+): (?P<severity>error): (?P<message>.+)$'
 fast = true
 
 [tool.pyfltr.custom-commands.dotfiles-test-copies]

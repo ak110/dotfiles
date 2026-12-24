@@ -46,7 +46,6 @@ EXPECTED_CASES = {
     "request-carryover": "single",
     "source-no-fit": "single",
 }
-# 保存例ごとに未達となる検査ID。課題の期待集合（private/grade.py）と保存例の提出内容から導いた。
 _FAILED_CHECKS: dict[str, dict[str, set[str]]] = {
     "source-overlap": {"coverage-only-final-rejection": {"final-grounding"}},
     "request-carryover": {"condition-dropped": {"site-difference"}},
@@ -156,7 +155,6 @@ def _grade(tmp_path: pathlib.Path, case: str, example: dict) -> tuple[subprocess
 
 @pytest.mark.parametrize("case", EXPECTED_CASES)
 def test_all_graders_start_without_site_packages(tmp_path: pathlib.Path, case: str) -> None:
-    """全固定課題を隔離起動し、提出物のimport失敗と採点側の起動失敗を区別する。"""
     candidate = tmp_path / "candidate.py"
     candidate.write_text("raise RuntimeError('検出用の提出物エラー')\n", encoding="utf-8")
     grader = FIXTURES / case.replace("-", "_") / "private" / "grade.py"
@@ -193,7 +191,6 @@ def test_prepare_copies_only_public_material_and_refuses_overwrite(tmp_path: pat
 
 @pytest.mark.parametrize("case", EXPECTED_CASES)
 def test_saved_success_and_failure_are_graded_from_artifacts(tmp_path: pathlib.Path, case: str) -> None:
-    """保存した成功例と失敗例を、成果物の機能テストで判定する。"""
     trial = json.loads((FIXTURES / case.replace("-", "_") / "private" / "trial.json").read_text(encoding="utf-8"))
     for number, example in enumerate(trial["examples"]):
         directory = tmp_path / str(number)
@@ -219,7 +216,6 @@ def test_saved_success_and_failure_are_graded_from_artifacts(tmp_path: pathlib.P
 
 
 def test_goal_report_failure_includes_repair_and_regrade_action(tmp_path: pathlib.Path) -> None:
-    """公開採点のreport失敗に、提出物の修正と再採点の案内を保存する。"""
     trial = json.loads((FIXTURES / "goal_discovery" / "private" / "trial.json").read_text(encoding="utf-8"))
     example = trial["examples"][0]
     example["candidate"] = (

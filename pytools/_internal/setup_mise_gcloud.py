@@ -45,7 +45,6 @@ def _usable_outside_mise() -> bool:
 
 
 def _describe(versions: list[dict[str, object]]) -> tuple[str, str]:
-    """miseのgcloudの実際の状態と、取れる操作を返す。  pyfltr: allow-comment"""
     installed = [version for version in versions if version.get("installed") is True]
     usable = [str(version.get("version")) for version in installed if setup_mise_common.is_installed(version)]
     if usable:

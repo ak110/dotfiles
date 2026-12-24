@@ -7,8 +7,6 @@ function isAbsolute(path: string): boolean {
   return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
 }
 
-// 終了要求の状態ファイルのパスを、セッションIDと設定ディレクトリの環境変数の値から求める。
-// `$`を受け取らない形で`register.ts`の`session.start`・`ui_requests.tsx`と共有する。
 export function exitStatePath(
   sessionId: string,
   configured: string | undefined,
@@ -61,14 +59,11 @@ async function completeAndExit(
     const terminalOnly = surfaces.includes("terminal") && surfaces.every((surface) => surface === "terminal");
     if (aborted || state.status !== "approved" || !terminalOnly ||
         Object.keys((await $.state.get({ plugin: "agent-toolkit", key: "backgroundWaits" })).value ?? {}).length > 0 ||
-        // 圧縮の予約は会話を続ける意思なので終了しない。圧縮の開始前の取り消しは compact_conversation.ts が行う。pyfltr: allow-comment
         (await $.state.get({ plugin: "agent-toolkit", key: "compactRequested" })).value ||
         await $.fs.read(path) !== raw || !unchanged()) {
       await cancelCompletion($, path);
       return;
     }
-    // `/exit`は終了の完了前に戻るため、戻った後も`exiting`を残し、終了後のランチャーが報告を表示できるようにする。pyfltr: allow-comment
-    // 終了しなかった場合は次の入力かターン開始で取り消す。pyfltr: allow-comment
     await $.fs.write(path, JSON.stringify({ ...state, status: "exiting" }));
     await $.command.run({ command: "exit" });
   } catch {
@@ -76,8 +71,8 @@ async function completeAndExit(
   }
 }
 
-// 人か別のセッションが、担当に扱わせるために送った入力。バックグラウンドの完了通知などを含めると、 pyfltr: allow-comment
-// 終了を要求した無人のセッションが、通知のたびに終わらずに残る。 pyfltr: allow-comment
+// 人か別のセッションが、担当に扱わせるために送った入力。バックグラウンドの完了通知などを含めると、
+// 終了を要求した無人のセッションが、通知のたびに終わらずに残る。 pyfltr: allow-comment(判断の理由)
 const INPUT_ORIGINS: ReadonlySet<PromptOrigin["kind"]> = new Set([
   "composer", "bridge", "sdk", "peer", "peer-send-message", "projects-relay", "channel", "coordinator", "slack-ping",
 ]);
@@ -108,7 +103,6 @@ export function register(on: On): void {
           $.ui.toast(exitCancelledNotice);
         }
       } catch {
-        // 取り消しに失敗しても、届いた入力は必ず担当へ渡す。 pyfltr: allow-comment
       }
     }
     return next(e);

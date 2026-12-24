@@ -1,11 +1,3 @@
-"""post-applyの工程の失敗を、失敗した操作の種類で分類することを`post_apply.main`の終了コードで確かめる。
-
-分類の基準は`pytools._internal.post_apply_outcome.PostApplyOutcome`が定める。
-取得・導入の失敗は警告とスキップで終了コード0、設定の書き換え・撤去の失敗は失敗で終了コード1になる。
-`DEFAULT_STEPS`の全工程について、各工程の失敗経路を模す手段を`_SIMULATIONS`に持ち、
-工程を加えたときに表への追加漏れを`test_simulations_cover_all_default_steps`が検出する。
-"""
-
 import datetime
 import json
 import os
@@ -82,9 +74,6 @@ def _raise(error: Exception) -> Callable[..., object]:
         raise error
 
     return fail
-
-
-# --- 取得・導入の失敗（スキップ、終了コード0） ---
 
 
 def _mise_install_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -308,9 +297,6 @@ def _statusline_build_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     monkeypatch.setattr(setup_statusline_binary, "_find_development_tree", _raise(RuntimeError("ビルドに失敗")))
 
 
-# --- 設定の書き換え・撤去の失敗（失敗、終了コード1） ---
-
-
 def _bin_path_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     del tmp_path
     monkeypatch.setattr(winutils, "append_user_path", _raise(PermissionError("denied")))
@@ -406,7 +392,6 @@ def _plugin_cache_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
         os.utime(version, (index + 1, index + 1))
     monkeypatch.setattr(prune_claude_plugin_cache, "_INSTALLED_PLUGINS_PATH", tmp_path / "plugins" / "installed_plugins.json")
     monkeypatch.setattr(prune_claude_plugin_cache, "_current_install_paths", lambda: {("market", "plugin"): {cache / "1.0.3"}})
-    # 開発機で稼働中のClaude Codeを参照判定へ混ぜず、削除の失敗の分類だけを確かめる。
     monkeypatch.setattr(claude_plugin_references, "scan", lambda: ())
     monkeypatch.setattr(prune_claude_plugin_cache.shutil, "rmtree", _raise(PermissionError("denied")))
 
@@ -578,8 +563,6 @@ def _config_secrets_write_fails(monkeypatch: pytest.MonkeyPatch, _tmp_path: Path
     )
 
 
-# 工程名ごとに、失敗を模す手段と期待する終了コードの組を並べる。
-# 1つの工程が取得と書き換えの両方を行う場合は、両方の組を並べる。
 _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "bin PATH 登録 (Windows)": [(_bin_path_write_fails, 1)],
     "MSYS 環境変数 (Windows)": [(_msys_env_write_fails, 1)],
@@ -646,7 +629,6 @@ _CASES = [
 
 
 def test_simulations_cover_all_default_steps() -> None:
-    """分類の表が`DEFAULT_STEPS`の全工程を持つ。"""
     assert set(_SIMULATIONS) == {step.name for step in post_apply.DEFAULT_STEPS}
 
 
@@ -659,7 +641,6 @@ def test_failure_classification_per_step(
     exit_code: int,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """取得・導入の失敗はスキップで終了コード0、設定の書き換え・撤去の失敗は失敗で終了コード1になる。"""
     monkeypatch.setattr(post_apply, "_UPDATE_LOG_PATH", tmp_path / "update-dotfiles.log")
     monkeypatch.setattr(post_apply.sync_report, "REPORT_PATH", tmp_path / "state" / "sync-report.json")
     step = next(step for step in post_apply.DEFAULT_STEPS if step.name == name)
@@ -674,7 +655,6 @@ def test_failure_classification_per_step(
     if simulation is _desktop_commander_mcp_register_fails:
         assert "Access is denied" in failed_steps[0]["reason"]
     assert [failed["name"] for failed in failed_steps] == ([name] if exit_code else [])
-    # 模した失敗とは別の不具合（属性の誤りなど）で失敗していないことを確かめる。
     assert not [failed for failed in failed_steps if (failed["reason"] or "").startswith(_PROGRAMMING_ERRORS)]
     if failed_steps:
         captured = capsys.readouterr()
@@ -686,7 +666,6 @@ def test_failure_classification_per_step(
 def test_install_and_write_failures_in_one_step_are_classified_separately(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """取得と書き換えの両方を行う工程は、書き換えの失敗だけを失敗と数える。"""
     del tmp_path
     monkeypatch.setattr(install_libarchive, "_is_loadable", lambda: True)
     monkeypatch.setattr(install_libarchive, "_persist_libarchive_env_var", _raise(PermissionError("denied")))

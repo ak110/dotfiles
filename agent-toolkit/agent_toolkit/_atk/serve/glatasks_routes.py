@@ -1,5 +1,3 @@
-"""atk serveの設定画面からGLATasksのOAuth 2.0連携を行うルート。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -48,8 +46,6 @@ def register(app: quart.Quart) -> None:
 
     @app.post("/api/glatasks/oauth/start")
     async def glatasks_oauth_start() -> tuple[dict[str, typing.Any], int]:
-        if quart.request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
-            return {"error": "別のサイトから開始できません"}, 403
         data = await quart.request.get_json(silent=True)
         requested_url = data.get("url") if isinstance(data, dict) and isinstance(data.get("url"), str) else None
         raw_url = requested_url if requested_url else (await read_thread.run(glatasks.configured_settings))[0]
@@ -108,7 +104,5 @@ def register(app: quart.Quart) -> None:
 
     @app.post("/api/glatasks/oauth/disconnect")
     async def glatasks_oauth_disconnect() -> tuple[dict[str, typing.Any], int]:
-        if quart.request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
-            return {"error": "別のサイトから実行できません"}, 403
         removed = await asyncio.to_thread(glatasks.clear_auth)
         return {"disconnected": True, "removed": removed}, 200

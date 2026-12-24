@@ -1,5 +1,3 @@
-"""同じ従量課金アカウント名の端末が、週予算を1つの値として持つことを、2つの端末の設定で検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -46,7 +44,6 @@ def test_saving_on_one_host_reaches_hosts_with_the_same_account_name(hosts, caps
         assert (item["saved"], item["source"]) == ("50", "アカウントの設定")
         assert hosts.local(name) == before[name]
 
-    # 既定値へ戻しても、端末に残る古い値へは戻らない。  # pyfltr: allow-comment
     assert _main(hosts.tmp_path, "config", "set", key, "--clear") == 0
     for name in before:
         hosts.use(name)

@@ -1,5 +1,3 @@
-"""オーケストレーターの呼び出しを実行し直す子を、起動部分と同じ環境から実際に起動して確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -21,12 +19,6 @@ from agent_toolkit._testing import dependency_only_python, subprocess_diagnostic
     ],
 )
 def test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath(tmp_path: pathlib.Path, args: list[str]) -> None:
-    """今のオーケストレーターの呼び出しを実行し直す子が、起動部分（`scripts/launch.py`）から起動しても動く。
-
-    atk-launcherとuvの経路はどちらも`launch.py`へ委ね、`launch.py`は準備済みの共有依存環境のPythonで`atk.py`を起動する。
-    共有依存環境は`agent_toolkit`を持たないため、依存だけを持つ環境をその場所へ作って同じ条件にする。
-    呼出元の`PYTHONPATH`は無く、作業ディレクトリは配布rootの外にする。  pyfltr: allow-comment
-    """
     storage = tmp_path / "storage"
     supervisor = storage / "state" / "agent-toolkit" / "process-loop" / "supervisor"
     supervisor.mkdir(parents=True)
@@ -60,7 +52,6 @@ def test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath(tmp_path: 
 
 
 def test_generations_split_the_conversations_of_an_unchanged_agent(tmp_path: pathlib.Path) -> None:
-    """担当のIDが同じ世代は、世代を始めた会話で区切る。前の版の世代や刈り込んだ世代と混ざらない。  pyfltr: allow-comment"""
     columns = dict.fromkeys(("owner_root", "owner_writer", "launcher", "cwd", "plugin_root"), "x")
     with agents_db.connect(tmp_path) as connection:
         agent_id = agents_db.adopt(connection, "c0", caller={}, resume={}, row={"turn_seq": 1}, **columns)

@@ -2,13 +2,15 @@
 name: runner-agent-interleavings
 user-invocable: false
 description: >
-  runnerで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB（`agent-toolkit/agent_toolkit/_common/agents_db.py`と、会話を替える`agents_replacement.py`）、
+  runnerで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB（`agent-toolkit/agent_toolkit/_common/agents_db.py`・`agents_db_reads.py`・`agents_db_storage.py`と、会話を替える`agents_replacement.py`）、
   担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、依頼ごとの処理（`runner_requests.py`）、渡す本文と子の終わりを扱うmanager（`runner_manager.py`）、依頼への返答（`runner_answers.py`）、追送の配送の状態の判定（`agent-toolkit/agent_toolkit/_common/agents_replies.py`）、会話の記録の照合（`conversation_inputs.py`・`unread_sends.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序か照合の判定を変える時と、
   それらへ触れた変更を検査せずに統合した後に、追送・交代・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
 ---
 
 # runnerで動く担当の、強制終了と依頼の重なりの網羅検査
+
+このスキルが扱う網羅検査は、強制終了と依頼がどこで重なっても、依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないことを確かめるためにある。
 
 担当1人について、DBの各書き込みの直前と直後でrunnerを止め、依頼か待機が届く位置と組み合わせて全部実行する。
 検査は`agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py`で、実際の`runner`・`agents_db`・`runner_wait`とSQLiteを、模擬のエンジンで動かす。
@@ -63,7 +65,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   起動と交代は、どちらも応答を待たない受付（`start_submit`）で頼んだものとする。
   結果と所有が別の会話へ移る交代と、前の所有者の待機との重なりは範囲の外である。
   終わった会話の担当の引き取り（`agents_db.take_over`）も範囲の外である。
-  1回のトランザクションで、runnerが書かない所有者と起動元の列だけを替えるため、性質1〜5の書き込みとは重ならない。
+  1回のトランザクションで、runnerが書かない所有者・起動元・親の列だけを替えるため、性質1〜5の書き込みとは重ならない。
   結果が新しい届け先へ1回だけ届くことは`direct_test.py`が確かめる。
   1つの実行で届くのは1件、止まるのは1回で、2件以上の追送と2回以上の強制終了の重なりは範囲の外である。
   追送、強制終了、中断の順の重なり（落ちた担当を止めた時の、先の追送の取りやめ）は、`runner_admission_test.py`が扱う。

@@ -1,10 +1,6 @@
-"""ブラウザー試験の描画に使うフォントを、手元とCIで同じ1組に固定する。  pyfltr: allow-comment
-
-文字幅に依存する判定（選択欄の切れなど）が、環境に入っているフォントの違いで手元とCIで食い違わないよう、
-CIの描画に使われるDebianのパッケージを版とハッシュで固定して取得・展開し、Chromiumにそのフォントだけを読ませる。
-取得はroot権限を要さず、ホストのキャッシュへ置いて次回から使う。
-
-    python -m agent_toolkit._testing.browser_fonts <展開先のディレクトリ>
+"""文字幅に依存する判定（選択欄の切れなど）が、環境に入っているフォントの違いで手元とCIで食い違わないよう、CIの描画に使
+われるDebianのパッケージを版とハッシュで固定して取得・展開し、Chromiumにそのフォントだけを読ませる。
+pyfltr: allow-comment(判断の理由)
 """
 
 import hashlib
@@ -18,7 +14,7 @@ import tarfile
 import tempfile
 import urllib.request
 
-# Debian trixieの版。CIの`browser-e2e`のコンテナーが描画に使うフォントと同じ。  pyfltr: allow-comment
+# CIの`browser-e2e`のコンテナーが描画に使うフォントと同じ。 pyfltr: allow-comment(連動先)
 _PACKAGES = (
     (
         "fonts-wqy-zenhei_0.9.45-8_all.deb",
@@ -42,7 +38,6 @@ class FontFetchError(RuntimeError):
 
 
 def cache_root(cache_home: pathlib.Path) -> pathlib.Path:
-    """`cache_home`（ホストのキャッシュの保存先）の下で、固定した版の組ごとの展開先を返す。  pyfltr: allow-comment"""
     key = hashlib.sha256("\n".join(digest for _, digest, _ in _PACKAGES).encode()).hexdigest()[:16]
     return cache_home / FONT_DIRECTORY_NAME / key
 
@@ -52,7 +47,6 @@ def fetch_command(root: pathlib.Path) -> list[str]:
 
 
 def ensure(root: pathlib.Path) -> None:
-    """展開先にフォントがなければ取得する。取得できなければ理由と取得のコマンドを示して失敗する。  pyfltr: allow-comment"""
     if (root / _COMPLETE).is_file():
         return
     command = fetch_command(root)
@@ -66,9 +60,8 @@ def ensure(root: pathlib.Path) -> None:
 
 
 def chromium_environment(root: pathlib.Path) -> dict[str, str]:
-    """固定したフォントだけを読むfontconfigの設定を渡す、Chromiumの起動の環境を返す。  pyfltr: allow-comment
-
-    設定ファイルは`prefix="xdg"`でフォントを`XDG_DATA_HOME`、キャッシュを`XDG_CACHE_HOME`の下から探す。
+    """設定ファイルは`prefix="xdg"`でフォントを`XDG_DATA_HOME`、キャッシュを`XDG_CACHE_HOME`の下から探す。
+    pyfltr: allow-comment(外部制約)
     """
     return {
         **os.environ,
@@ -83,7 +76,8 @@ def _download(name: str, digest: str, url: str) -> bytes:
         with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310
             content = response.read()
     except OSError as error:
-        # trixieの更新で版が消えたときはCIの版も変わるため、_PACKAGESをCIの版へ更新する。  pyfltr: allow-comment
+        # trixieの更新で版が消えたときはCIの版も変わるため、_PACKAGESをCIの版へ更新する。
+        # pyfltr: allow-comment(外部制約)
         raise FontFetchError(f"{name}を取得できない（{url}: {error}）") from error
     if hashlib.sha256(content).hexdigest() != digest:
         raise FontFetchError(f"{name}のSHA-256が一致しない（{url}）")

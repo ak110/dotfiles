@@ -1,8 +1,5 @@
-"""`_agents_server/launch_requests.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import pathlib
 import re
 from typing import Any
@@ -13,9 +10,9 @@ import pytest
 from agent_toolkit._agents_server import launch_requests, mcp_tools, result_contract, resume_waits, tool_descriptions
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
-from agent_toolkit._common import session_registry, task_documents
+from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _actionable_message,
     _manager_with_fake,
@@ -128,8 +125,8 @@ async def test_every_delivery_path_wraps_body_with_sender_label(
         await manager.send_message(session_id, "継続本文", timeout=1)
 
         session = manager.sessions[session_id]
-        session_registry.publish(
-            "child-session", state=session_registry.PublicationState.RESULT_COMPLETED, engine=engine, cwd=str(tmp_path)
+        legacy_registry.publish(
+            "child-session", state=legacy_registry.PublicationState.RESULT_COMPLETED, engine=engine, cwd=str(tmp_path)
         )
         session.live_child_session_ids.add("child-session")
         resume_waits.begin_auto_resume_wait(
@@ -139,7 +136,6 @@ async def test_every_delivery_path_wraps_body_with_sender_label(
 
         payloads = [delivery_payload(value) for value in backend.prompts]
 
-        # 自由本文の初回依頼だけが返却書式の案内を持ち、shellと継続は元のまま届く。 pyfltr: allow-comment
         guidance = "\n\n" + result_contract.INITIAL_FREEFORM_RESULT_GUIDANCE
         assert payloads[0] == "起動本文" + guidance
         assert payloads[1:4] == [
@@ -199,10 +195,9 @@ async def test_start_validates_required_input_for_task_document_from_other_plugi
     with pytest.raises(ValueError) as exc_info:
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
     message = _actionable_message(exc_info.value)
-    assert "`extra_params`" in message.split(NEXT_ACTION_PREFIX, 1)[1]
+    assert "`params`" in message.split(NEXT_ACTION_PREFIX, 1)[1]
     assert "必須入力が欠けています: 対象" in message
     assert str(task_document) in message
-    assert "必須入力の行は`<項目名>:`で始める" in message
 
 
 @pytest.mark.asyncio
@@ -210,7 +205,6 @@ async def test_start_expands_plugin_root_variable_in_task_document(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """startは`<役割名>.subagent.md`の本文のプラグインルート変数を、そのファイルが属するプラグインルートへ展開して配送する。"""
     plugin_root = tmp_path / "plugin root"
     task_document = _plugin_task_document(
         plugin_root,
@@ -255,7 +249,7 @@ async def test_start_rejects_task_document_that_cannot_be_read(
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
 
     next_action = _actionable_message(raised.value).split(NEXT_ACTION_PREFIX, 1)[1]
-    assert "task" in next_action and "再発行" in next_action
+    assert "`role`" in next_action and "再発行" in next_action
     assert "`delegate`" not in next_action
     manager.start.assert_not_awaited()
 
@@ -273,7 +267,7 @@ async def test_start_rejects_task_document_outside_toolkit_role_directory(
         task_document.write_text("## 入力\n", encoding="utf-8")
     manager = _start_manager(monkeypatch, task_document)
 
-    with pytest.raises(ValueError, match="is not an agent-toolkit task document"):
+    with pytest.raises(ValueError, match="agent-toolkitの役割文書ではありません"):
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
 
     manager.start.assert_not_awaited()

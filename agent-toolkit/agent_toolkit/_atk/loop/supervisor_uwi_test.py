@@ -1,10 +1,3 @@
-"""オーケストレーターが投入したUWIへの回答を、スーパーバイザーが定期のキューの再判定を待たずに届けること。
-
-オーケストレーターが投入したUWIの投入元はスーパーバイザーの会話IDになり、その会話ではPostToolUseのhookが働かない。
-2026-12-11、回答から反映まで定期の`queue`（30分ごと）を待った。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -72,7 +65,6 @@ def test_an_answer_reaches_the_orchestrator_once_at_its_next_turn_boundary(tmp_p
 
 
 def test_an_answer_waiting_for_delivery_reaches_the_successor(tmp_path: pathlib.Path) -> None:
-    """届ける前にオーケストレーターが交代しても、項目はスーパーバイザーに残り後任へ届く。  pyfltr: allow-comment"""
     ops = FakeOps(tmp_path)
     supervisor, orchestrator, notes = _boxed(tmp_path, ops)
     sid = supervisor.supervisor_id

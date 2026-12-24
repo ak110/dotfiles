@@ -31,7 +31,7 @@ async def test_public_start_waits_for_free_slot_and_reports_wait(
         return admission.Observation(observed.working + busy["working"], observed.admitted, observed.waiting)
 
     monkeypatch.setattr(admission, "observe", observe)
-    async with server_manager.AgentsServerManager(None) as current:
+    async with server_manager.AgentsServerManager() as current:
         backend = agents_server_support.FakeBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
@@ -92,7 +92,6 @@ def test_resume_wait_is_recorded_in_last_action() -> None:
 async def test_orchestrator_send_and_start_do_not_wait_for_full_slots(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """枠が埋まり先行の待ちがあっても、オーケストレーターへの追送と起動は待たず、通常の起動は待つ。pyfltr: allow-comment"""
     state_root = tmp_path / "state"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "1")
@@ -132,7 +131,6 @@ async def test_orchestrator_send_and_start_do_not_wait_for_full_slots(
 async def test_result_recovery_uses_the_slot_the_session_already_holds(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """返却の形式を直させる会話は、保留の間も動作中と数えるため、満杯でも空きを待たない。  pyfltr: allow-comment"""
     state_root = tmp_path / "state"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "1")

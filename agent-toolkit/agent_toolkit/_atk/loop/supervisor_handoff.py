@@ -1,5 +1,3 @@
-"""スーパーバイザーによるオーケストレーターの起動・交代・配布更新観測・後始末。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -36,18 +34,13 @@ from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
 from agent_toolkit._common.atomic_file import atomic_write
 
 FAILURE_LIMIT = 3
-"""`FAILURE_WINDOW_SECONDS`内にこの回数止まったら、起こし直しを`FAILURE_PAUSE_SECONDS`休む。  pyfltr: allow-comment"""
 DISTRIBUTION_QUIET_SECONDS = 600
 DISTRIBUTION_LIMIT_SECONDS = 1800
 DISTRIBUTION_MIN_AGE_SECONDS = 7200
-"""配布物の更新による交代は、現世代の起動からMIN_AGE以上たち、最後の変化からQUIETたつか最初の不一致からLIMITたった後のturnの区切りで行う。
-
-手元の統合は数分おきの塊で起きるのでQUIETで1回にまとめ、30〜60分おきの配布物更新による起動直後の連続交代はMIN_AGE（120分）で抑える。
-変化が続いても修正が届くまでの遅れはLIMITで抑える。
-pyfltr: allow-comment
+"""手元の統合は数分おきの塊で起きるのでQUIETで1回にまとめ、30〜60分おきの配布物更新による起動直後の連続交代はMIN_AGE（
+120分）で抑える。 pyfltr: allow-comment(判断の理由)
 """
 USAGE_LIMIT_WAIT_SECONDS = 1800
-"""利用上限・残高不足の解除予定時刻が取れない時に、待つか、拒否されたengineを外しておく間隔。  pyfltr: allow-comment"""
 LABEL = "オーケストレーター"
 LAUNCH = "launch"
 LAUNCH_LABEL = "オーケストレーターの起動"
@@ -58,10 +51,8 @@ BOOT_PROMPT = "`agent-toolkit:process-loop`スキルを読み、その手順に�
 HANDOFF_HEADING = "## 前任からの引き継ぎ"
 HANDOFF_FULL_BYTES = 8192
 HANDOFF_EXCERPT_BYTES = 4096
-"""引き継ぎの全文を載せる上限と、超えた時に載せる冒頭の大きさ。  pyfltr: allow-comment
-
-2026年12月21日の記録49件（euryale 45件、circe 4件）は43件が8,192バイト以下で、最大は214,929バイトだった。
-数KBの記録を切ると、残りを開く1応答の費用が省いた分を上回る。
+"""2026年12月21日の記録49件（euryale 45件、circe 4件）は43件が8,192バイト以下で、最大は214,929バイトだった。
+数KBの記録を切ると、残りを開く1応答の費用が省いた分を上回る。 pyfltr: allow-comment(判断の理由)
 """
 _HANDOFF_HEADINGS_SHOWN = 40
 
@@ -80,7 +71,6 @@ DRAIN_SECTION = """## 終了待ち
 
 
 def _handoff_text(note: str, text: str) -> tuple[str, str]:
-    """起動の依頼に載せる案内と引き継ぎの本文。長い記録は冒頭と、省いた節の見出しと行番号にする。  pyfltr: allow-comment"""
     if len(text.strip().encode()) <= HANDOFF_FULL_BYTES:
         return f"次は`{note}`の全文なので、開き直さない。", text.strip()
     lines = text.splitlines()
@@ -103,8 +93,6 @@ def _handoff_text(note: str, text: str) -> tuple[str, str]:
 
 
 class Handoffs(Wakes):
-    """オーケストレーターの起動・交代・配布更新観測・後始末。`Supervisor`が継承する。  pyfltr: allow-comment"""
-
     _swept_at: float | None
 
     if TYPE_CHECKING:
@@ -122,10 +110,6 @@ class Handoffs(Wakes):
         def _failed(self, now: float, detail: str, cause: str | None = None) -> Outcome: ...
 
     def _observe_distribution(self, now: float, distribution: str) -> None:
-        """採用済みの配布物との不一致と、値が変わった時刻を記録する。  pyfltr: allow-comment
-
-        オーケストレーターのturnの実行中も記録する。
-        """
         st = self.state
         if distribution == st.distribution:
             if st.distribution_seen is None:
@@ -161,7 +145,6 @@ class Handoffs(Wakes):
         )
 
     def _write_contract(self) -> pathlib.Path:
-        """契約を、固定の目的・制約と、届けた続けて守る指示と、その場所の段取りから書く。  pyfltr: allow-comment"""
         contract = self.directory / "contract.md"
         text = CONTRACT
         if self.state.kept:
@@ -181,7 +164,6 @@ class Handoffs(Wakes):
         return contract
 
     def _place_sections(self) -> list[str]:
-        """この場所の終了待ちと、前任が残した段取りの節。  pyfltr: allow-comment"""
         sections = [] if self.state.drain is None else [DRAIN_SECTION]
         try:
             reason = judgment.lane_reason(self.directory)
@@ -210,12 +192,6 @@ class Handoffs(Wakes):
         return sections
 
     def _boot_prompt(self) -> str:
-        """起動の依頼。交代では、前任の引き継ぎを載せて開き直しを減らす。  pyfltr: allow-comment
-
-        この場所の終了待ちと段取りも載せる。
-        起動の本文は、契約に有効なユーザーの指示があるとその節だけを届ける（`launch_requests.whole_contract_reference`）。
-        起動時点の状態は、受け付けさせる時に`Operations.start`の実装が足す（`boot_state.py`）。
-        """
         sections = "".join(f"\n\n{section.rstrip()}" for section in self._place_sections())
         pending = self.state.pending_handoff
         if pending is None:
@@ -243,8 +219,7 @@ class Handoffs(Wakes):
         contract = self._write_contract()
         arguments: supervisor_records.OrchestratorArguments = {
             "cwd": str(self.directory / WORK_DIRECTORY),
-            "mode": "delegate",
-            "model_type": "orchestrate",
+            "step": "orchestrate",
             "prompt": self._boot_prompt(),
             "whole_contract_path": str(contract),
             "label": LABEL,
@@ -257,22 +232,18 @@ class Handoffs(Wakes):
         return arguments
 
     def _stage_candidates(self, now: float, filtered: list[str] | None = None) -> list[str]:
-        """利用状況と同じ工程の行から、呼出元で外していない候補を読む。  pyfltr: allow-comment"""
         excluded = {engine for engine, until in self.state.rejected_engines.items() if until > now}
         value, _ = config_resolution.stage_model_candidates("orchestrate", filtered=filtered)
         return [raw for raw in value.split(",") if config_stage_models.parse_stage_model(raw)[0] not in excluded]
 
     def _launch(self, now: float, replaces: str | None = None) -> tuple[supervisor_records.Launch | None, Outcome | None]:
-        """オーケストレーターを起動するか、`replaces`の会話を新しい会話へ替える。  pyfltr: allow-comment
-
-        要求は試行番号ごとに1回で、失敗が確定したときだけ次の番号で起動し直す。
-        照会できない間は成否が分からないため、番号を進めずに次の点検で同じ要求を照会する（進めると二重に起動しうる）。
+        """照会できない間は成否が分からないため、番号を進めずに次の点検で同じ要求を照会する（進めると二重に起動
+        しうる）。 pyfltr: allow-comment(判断の理由)
         """
         st = self.state
         key = f"orchestrator:{st.launch_attempt}"
         excluded = self._excluded_engines(now)
         payg = supervisor_payg.usable(st, now)
-        # 従量課金だけで試すengineの結果は、外したengineと違い、起動できない理由の判定に使う。  # pyfltr: allow-comment
         skipped = [engine for engine in excluded if engine not in payg]
         supervisor_payg.record_request(st, payg)
         self._save()
@@ -294,10 +265,6 @@ class Handoffs(Wakes):
         if quota:
             supervisor_records.record_exhaustion(st, now, supervisor_records.blocked_connections(launch, skipped))
             self._failure_ended(LAUNCH)
-            # 使える候補が利用上限・残高不足でない。失敗に数えず、外したengineが回復しうるまで  # pyfltr: allow-comment
-            # 起動を試さない。  # pyfltr: allow-comment
-            # 外したengineを戻す時刻と起動を試し直す時刻を同じ値から決める。  # pyfltr: allow-comment
-            # 別々に決めると、試し直すときにまだ外れていて起動できない。  # pyfltr: allow-comment
             releases = supervisor_records.launch_releases(launch, rejected, now, USAGE_LIMIT_WAIT_SECONDS)
             for engine in rejected - candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
                 st.rejected_engines[engine] = max(releases[engine], st.rejected_engines.get(engine, 0.0))
@@ -332,7 +299,6 @@ class Handoffs(Wakes):
                         diagnosis = "。orchestrate工程に外していない候補がない"
                     else:
                         diagnosis = "。orchestrate工程に候補あり（起動側では理由を取得できない）"
-            # 同じ組で待ちと試行を繰り返す間は、journalへ書き直さない。  # pyfltr: allow-comment
             if engines != st.launch_wait_engines:
                 st.launch_wait_engines = engines
                 items = (launch.failure or {}).get("excluded") or ()
@@ -352,7 +318,8 @@ class Handoffs(Wakes):
                 st.launch_since = now
                 self._save()
             reason = f"起動を{LAUNCH_TIMEOUT_SECONDS}秒以内に引き受けるプロセスがなかった"
-            # 引き受けた後の起動は、必ず成功か失敗で終わるため待つ。取り下げずに次を始めると2つ動く。  # pyfltr: allow-comment
+            # 引き受けた後の起動は、必ず成功か失敗で終わるため待つ。取り下げずに次を始めると2つ動く。
+            # pyfltr: allow-comment(判断の理由)
             if now - st.launch_since < LAUNCH_TIMEOUT_SECONDS or not self._withdraw_launch(now, key, reason):
                 return None, None
             launch = supervisor_records.Launch("failed", detail=reason)
@@ -388,18 +355,12 @@ class Handoffs(Wakes):
         info: SessionInfo | None = None,
         kind: str = "",
     ) -> Outcome:
-        """交代を決める。`kind`は、後任の起動が成立しない間に前任へ配送を戻せる交代の種類。  pyfltr: allow-comment
-
-        前任が書いた引き継ぎは、交代の理由によらず後任へ渡すため、ここで読む。
-        """
         st = self.state
         assert st.orchestrator is not None
         note = self._handoff_note()
         if not failure:
             self._failure_ended(STOPS)
         elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, now):
-            # 休止の後も止まり続けるなら、ユーザーが原因を確かめられるよう1回だけ通知する。  # pyfltr: allow-comment
-            # 利用上限に起因する停止は枠のリセットで戻るため、記録と表示だけにする。  # pyfltr: allow-comment
             cause = supervisor_limits.cause(st)
             self._failure_continues(
                 now,
@@ -417,7 +378,6 @@ class Handoffs(Wakes):
         return self._continue_handoff(now, distribution)
 
     def _record_handoff(self, reason: str, note: str, kind: str = "") -> None:
-        """交代を記録する。後任は、続く点検か次の起動の点検が立てる。  pyfltr: allow-comment"""
         st = self.state
         assert st.orchestrator is not None
         st.handoff_suspended = st.handoff_retry_at = None
@@ -430,18 +390,15 @@ class Handoffs(Wakes):
         return (self.state.handoff_suspended or {}).get("note") or self._requested_note()
 
     def _received_note(self) -> str:
-        """今のオーケストレーターが受け取った引き継ぎの所在。なければ、その前任が受け取ったもの。  pyfltr: allow-comment"""
         rows = self.state.orchestrators
         return str(rows[-1].get("note") or "") if rows else ""
 
     def _requested_now(self, request: Mapping[str, Any] | None) -> TypeGuard[Mapping[str, Any]]:
-        """今の世代のオーケストレーターの求めか。  pyfltr: allow-comment"""
         st = self.state
         state = {"orchestrator": st.orchestrator, "orchestrators": st.orchestrators}
         return request is not None and orchestrator_identity.requested_by_current(request, state, self.directory.parent.parent)
 
     def _requested_note(self) -> str:
-        """今のオーケストレーターが`handoff.json`に残した引き継ぎの所在。なければ空。  pyfltr: allow-comment"""
         request = self._read_request("handoff.json")
         if not self._requested_now(request):
             return ""
@@ -451,9 +408,6 @@ class Handoffs(Wakes):
         st = self.state
         pending = st.pending_handoff
         assert pending is not None
-        # 後任は会話を引き継がずに始める。  # pyfltr: allow-comment
-        # 状態はレーンの登録・WI・Gitにあり、所有はスーパーバイザーの会話IDにあるため。  # pyfltr: allow-comment
-        # 前任が受け取らなかった伝言は同じ宛先に残り、後任へ渡る。  # pyfltr: allow-comment
         attempt = st.launch_attempt
         launch, stopped = self._launch(now, pending["predecessor"])
         if launch is None:
@@ -470,11 +424,6 @@ class Handoffs(Wakes):
         return "continue"
 
     def _suspend_handoff(self, now: float, pending: dict[str, str]) -> Outcome:
-        """後任の起動が成立しなかった。動ける前任へ配送を戻し、前任のturnの区切りで交代を試し直す。  pyfltr: allow-comment
-
-        後任の起動が失敗し続ける間も、届いた伝言・担当の起動を前任が進めるため。
-        オーケストレーターを1つに保つため、起動の結果が確定した（失敗か時間切れで放棄した）時だけ戻す。
-        """
         st = self.state
         st.handoff_suspended = {key: value for key, value in pending.items() if key in ("reason", "note", "kind")}
         st.handoff_retry_at = now + HANDOFF_RETRY_SECONDS
@@ -496,7 +445,6 @@ class Handoffs(Wakes):
         reason: str,
         pending: Mapping[str, str] | None = None,
     ) -> None:
-        """後任を今のオーケストレーターにする。`pending`は、前任から交代する時の記録である。  pyfltr: allow-comment"""
         st = self.state
         received = "" if pending is None else pending["note"] or self._received_note()
         session_id = launch.session_id
@@ -504,9 +452,9 @@ class Handoffs(Wakes):
         if session_id not in self.orchestrator_sessions():
             self._claim_early_end(session_id)
         for wake in st.wake_attempts.values():
-            # 前任の会話について観測した値を、後任の期限と使用量の知らせに使わない。  # pyfltr: allow-comment
             wake["idle_since"], wake["token_notice"] = None, False
-        # 前の会話へ渡した先行適用の一覧は、後任の依頼に載せた一覧より古いことがある。  # pyfltr: allow-comment
+        # 前の会話へ渡した先行適用の一覧は、後任の依頼に載せた一覧より古いことがある。
+        # pyfltr: allow-comment(判断の理由)
         self._accepted_policies = None
         st.orchestrator = session_id
         st.generation += 1
@@ -535,15 +483,12 @@ class Handoffs(Wakes):
         )
         request = self._read_request("handoff.json")
         if request is not None and (request.get("conversation_id") is None or not self._requested_now(request)):
-            # 会話を書かない前の版の求めを残すと、担当のIDが同じ後任の求めと見分けられない。  # pyfltr: allow-comment
+            # 会話を書かない前の版の求めを残すと、担当のIDが同じ後任の求めと見分けられない。
+            # pyfltr: allow-comment(判断の理由)
             (self.directory / "handoff.json").unlink(missing_ok=True)
         self._save()
 
     def _housekeep(self, now: float) -> None:
-        """周期ごとに、期限を過ぎた記録と世代を消す。  pyfltr: allow-comment
-
-        配達前の項目が指す本文、交代の途中と今の世代の引き継ぎは期限を過ぎても残す。
-        """
         loop = self.directory.parent
         if self._swept_at is not None and now - self._swept_at < retention.SWEEP_INTERVAL_SECONDS:
             return
@@ -563,12 +508,10 @@ class Handoffs(Wakes):
         kept += scheduled_release.open_records(self.directory)
         handoffs = self.directory / "handoffs"
         recent = orchestrator_identity.generations({"orchestrators": st.orchestrators[-2:]}, self.directory.parent.parent)
-        # 担当のIDの名前は、会話のIDのない担当と前の版が書いた記録である。  # pyfltr: allow-comment
         kept += [handoffs / f"{name}.md" for row, names in recent for name in (row["session_id"], *names)]
         return kept
 
     def _prune_orchestrators(self, now: float) -> None:
-        """次の世代へ替わってから保持期間を過ぎた世代を`orchestrators`から除く。今の世代は残す。  pyfltr: allow-comment"""
         st = self.state
         rows = st.orchestrators
         drop = 0

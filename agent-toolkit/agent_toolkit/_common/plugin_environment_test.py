@@ -1,5 +1,3 @@
-"""ホストの保存先と版別依存環境を、配布rootへ書かずに解決する契約を検証する。"""
-
 import errno
 import json
 import os
@@ -34,7 +32,6 @@ def _root(directory: Path) -> Path:
     directory.mkdir()
     script = directory / subject.DEPENDENCY_SCRIPT
     script.parent.mkdir()
-    # 依存の宣言は実uvで同期する試験だけが`_relock_offline`で加える。
     script.write_text('"""依存を持たない起動部分。"""\n', encoding="utf-8")
     subject.dependency_lock(directory).write_text("lock", encoding="utf-8")
     manifest = directory / ".claude-plugin" / "plugin.json"
@@ -44,7 +41,6 @@ def _root(directory: Path) -> Path:
 
 
 def _user_data(directory: Path) -> dict[str, str]:
-    """LinuxとWindowsのユーザーデータ領域を同じ一時ディレクトリへ向ける。"""
     return {
         "HOME": str(directory),
         "USERPROFILE": str(directory),
@@ -54,7 +50,6 @@ def _user_data(directory: Path) -> dict[str, str]:
 
 
 def _prepared(root: Path, environment: dict[str, str]) -> None:
-    """実際の同期をせず、隔離したテスト環境を準備済みとして公開する。"""
     temporary = subject.project_environment(root, environment)
     executable = subject.python_path(temporary)
     executable.parent.mkdir(parents=True)
@@ -85,12 +80,6 @@ def test_dependency_environments_share_roots_and_ignore_non_dependency_metadata(
 
 
 def test_environment_selection_survives_failed_architecture_query(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """環境変数を限定した子が、OSのアーキテクチャ照会に失敗しても起動元と同じ共有環境を選ぶ。  pyfltr: allow-comment
-
-    当時の管理サービスの子は起動元が選んだ環境変数だけを受け取っていた。
-    WindowsのPythonはアーキテクチャをWMIで照会し、失敗すると`PROCESSOR_ARCHITECTURE`へ戻る。
-    2026-12-04、Windows CIで子だけがWMIの照会に失敗して別の共有環境を選び、「共有依存環境が未準備」で終了した。
-    """
     import platform  # noqa: PLC0415
 
     root = _root(tmp_path / "root")
@@ -198,10 +187,8 @@ def _copy_plugin_code(root: Path) -> None:
 
 
 def _prepared_without_project(root: Path, environment: dict[str, str]) -> None:
-    """`agent_toolkit`を導入しない共有依存環境を、試験用venvの依存だけで模して公開する。
-
-    試験用venvは`agent_toolkit`を編集可能導入しており、そのsite-packagesを読むと継承値なしでも読込が成立する。
-    `.pth`の行が加えるディレクトリ内の`.pth`は処理されないため、依存だけを読込先へ加えられる。
+    """`.pth`の行が加えるディレクトリ内の`.pth`は処理されないため、依存だけを読込先へ加えられる。
+    pyfltr: allow-comment(外部制約)
     """
     target = subject.project_environment(root, environment)
     executable = subject.python_path(target)
@@ -254,11 +241,6 @@ print(json.dumps({
 def test_public_launcher_child_receives_caller_environment_and_internal_restarts_succeed(
     tmp_path: Path, caller_pythonpath: bool
 ) -> None:
-    """公開の起動口から起動した処理の子は呼出元と同じ環境を受け取り、内部の再起動は継承値なしで成立する。
-
-    `uv run --no-project`が`PATH`の先頭へ加えるインタープリターの`bin`を模し、起動層がそれも呼出元の値へ戻すことを確かめる。
-    内部の再起動は`lane._atk_script`、`api_key_helper`、`direct_environment`を渡す起動（委譲の引き継ぎ・hook）の3形を通す。
-    """
     root = tmp_path / "plugin"
     _copy_plugin_code(root)
     scripts = Path(subject.__file__).resolve().parents[2] / "skills/atk-mode/scripts"
@@ -307,6 +289,7 @@ def test_public_launcher_child_receives_caller_environment_and_internal_restarts
 
     def normalized(environment: dict[str, str]) -> dict[str, str]:
         # Windowsの環境変数名は大文字小文字を区別せず、子の`os.environ`は大文字の名前を返す。
+        # pyfltr: allow-comment(外部制約)
         return {key.upper(): value for key, value in environment.items()} if os.name == "nt" else environment
 
     assert normalized(observed["child"]) == normalized(caller)
@@ -367,9 +350,9 @@ def test_session_start_persists_before_uv_and_keeps_other_hooks_and_user_path(tm
     assert saved.startswith(original)
     assert "UV_PROJECT_ENVIRONMENT" not in saved
     environment["PATH"] = "user-first::user-last"
-    # Git Bash自身が追加するPATHも、hookが保持すべき呼出元の値に含める。
     command = 'before=$PATH; source "$1"; printf "%s\\n%s\\n%s\\n" "$before" "$PATH" "$OTHER_HOOK"'
     # MSYSは一時領域を/tmpにもマウントするため、表記ではなくnative側のパス同一性を確かめる。
+    # pyfltr: allow-comment(外部制約)
     command += '; cygpath -aw "${PATH%%:*}"' if os.name == "nt" else '; printf "%s\\n" "${PATH%%:*}"'
     observed = subprocess.run(
         [bash, "--noprofile", "--norc", "-c", command, "bash", str(env_file)],
@@ -459,7 +442,7 @@ def test_bootstrap_executes_from_readonly_root_and_preserves_process_contract(
     environment["UV_PYTHON"] = sys.executable
     environment["CLAUDE_PLUGIN_DATA"] = str(tmp_path / "host-data")
     # WindowsのCreateProcessは実行ファイルのパスにMAX_PATH制約があるため、
-    # テスト名を含まないfixture直下へ64桁の環境キーを持つruntimeを置く。
+    # テスト名を含まないfixture直下へ64桁の環境キーを持つruntimeを置く。 pyfltr: allow-comment(外部制約)
     writable_data = tmp_path_factory.mktemp("rt")
     environment.update({"XDG_DATA_HOME": str(writable_data), "LOCALAPPDATA": str(writable_data)})
     environment.pop(subject.RUNTIME_DATA_ENV, None)
@@ -525,6 +508,7 @@ def _relock_offline(uv: str, root: Path, environment: dict[str, str]) -> None:
         completed = subprocess.run(
             [uv, *arguments],
             # uvは`--script`の設定を作業ディレクトリから探すため、bootstrapの同期と同じく配布rootで固定する。
+            # pyfltr: allow-comment(外部制約)
             cwd=root,
             env={**environment, "UV_FROZEN": "0"},
             capture_output=True,
@@ -540,10 +524,6 @@ def _relock_offline(uv: str, root: Path, environment: dict[str, str]) -> None:
 def test_cli_launcher_prepares_missing_environment_and_hooks_fail_fast(
     tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, host_environ: Callable[[], dict[str, str]]
 ) -> None:
-    """依存の固定内容が変わり未準備の配布rootで、CLIの起動部分は準備してから起動し、hookの起動対象は即座に終了する。
-
-    dotfilesの更新直後に主checkoutの`atk`が「共有依存環境が未準備」で終了していた事象の回帰試験である。
-    """
     root = _root(tmp_path / "updated-plugin")
     environment = host_environ()
     uv = shutil.which("uv", path=environment["PATH"])
@@ -577,7 +557,6 @@ def test_cli_launcher_prepares_missing_environment_and_hooks_fail_fast(
 
     hook = launch("agent_toolkit/hook.py")
     assert hook.returncode == 1 and "共有依存環境が未準備" in hook.stderr
-    # 関数hookが起動する`atk.py`も、CLIの起動部分の指定が無ければ待たずに終了する。
     function_hook = launch("agent_toolkit/atk.py")
     assert function_hook.returncode == 1 and "共有依存環境が未準備" in function_hook.stderr
     assert subject.prepared_python(root, environment) is None
@@ -681,7 +660,6 @@ def test_session_start_hook_separates_real_uv_and_restores_child_environment(
 
 
 def test_prepare_lock_reports_timeout_for_windows_lock_contention(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """公開prepare lockはWindowsの既知競合を有限時間で診断付き失敗へ変換する。"""
     lock_error = OSError(errno.EDEADLK, "Resource deadlock avoided")
     fake_msvcrt = types.SimpleNamespace(LK_NBLCK=1, LK_UNLCK=2, locking=lambda *_args: (_ for _ in ()).throw(lock_error))
     monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
@@ -695,7 +673,6 @@ def test_prepare_lock_reports_timeout_for_windows_lock_contention(tmp_path: Path
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのflockを別プロセスから検証する")
 def test_prepare_lock_reacquires_after_posix_holder_exits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """POSIXでは保有者プロセスの終了後に同じprepare lockを取得できる。"""
     import multiprocessing  # noqa: PLC0415
     import threading  # noqa: PLC0415
 
@@ -746,7 +723,6 @@ def test_prepare_lock_reacquires_after_posix_holder_exits(tmp_path: Path, monkey
 
 
 def test_prepare_lock_reacquires_after_windows_contention_is_released(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Windowsの既知競合は10秒超の保持後でも解放時に再取得する。"""
     logical_time = [0.0]
     attempts = [OSError(errno.EDEADLK, "Resource deadlock avoided"), OSError(errno.EACCES, "Access is denied"), None]
 
@@ -783,7 +759,6 @@ def test_prepare_lock_reacquires_after_windows_contention_is_released(tmp_path: 
 def test_prepare_lock_propagates_noncontention_error_without_waiting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool
 ) -> None:
-    """POSIXとWindowsの容量不足は競合として待機せず、元の例外を返す。"""
     error = OSError(errno.ENOSPC, "No space left on device")
     monkeypatch.setattr(subject.time, "sleep", lambda _interval: pytest.fail("非競合例外では待機しない"))
     lock = tmp_path / "environment.prepare-lock"
@@ -844,7 +819,6 @@ def test_prepared_python_is_found_from_inside_shared_environment(tmp_path: Path)
 
 
 def test_shared_environment_resolves_venv_creator_to_base_python(tmp_path: Path) -> None:
-    """Windowsの標準venvが作成元のvenvを記録しても、共有環境のキーは本体で一致する。"""
     root = _root(tmp_path / "plugin")
     environment = {subject.RUNTIME_DATA_ENV: str(tmp_path / "runtime")}
     home = tmp_path / "python"
@@ -868,15 +842,13 @@ def test_shared_environment_resolves_venv_creator_to_base_python(tmp_path: Path)
 @pytest.mark.parametrize(
     ("linked", "settings", "expected"),
     [
-        # リンクで作られた環境は、`home`の同名ファイルが別の版でもリンク先の本体になる。
         pytest.param(
             True,
             "version_info = 3.15",
             "python3.15",
-            # Windowsのリンク作成は権限に依存し、仮想環境も複製で作られる。
+            # Windowsのリンク作成は権限に依存し、仮想環境も複製で作られる。 pyfltr: allow-comment(外部制約)
             marks=pytest.mark.skipif(sys.platform == "win32", reason="リンク式の仮想環境はPOSIXだけで作られる"),
         ),
-        # 複製で作られた環境は、`home`の同名ファイルより版を含む名前を選ぶ。
         (False, "version_info = 3.15", "python3.15"),
         (False, "version = 3.15.0", "python3.15"),
         (False, "version = 3.14.0\nexecutable = {home}/python3.15", "python3.15"),

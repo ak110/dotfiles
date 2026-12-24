@@ -6,8 +6,7 @@
 入力を失わないため、元の行が同じ記録の前にある時だけ書き直した行とみなし、`copyOf`がない行は残す。
 費用と使用量だけは、元の行がなくても`original_id`で除く。
 書き直した応答の行は、元の行と同じ`message.id`を持ちながら使用量が0になり、後の行を採ると元の使用量が消えるため。
-
-pyfltr: allow-comment
+pyfltr: allow-comment(外部制約)
 """
 
 import os
@@ -23,8 +22,6 @@ def original_id(entry: dict[str, typing.Any]) -> str | None:
 
 
 class RowHistory:
-    """記録の行を先頭から順に受け取り、書き直した行かを答える。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self._identifiers: set[str] = set()
 
@@ -35,12 +32,7 @@ class RowHistory:
 
 
 def recorded_before(path: str | os.PathLike[str], entry: dict[str, typing.Any], end: int | None = None) -> bool:
-    """記録を途中や末尾から読む処理のために、元の行が`end`のバイト位置（省略時は末尾）より前にあるかを返す。
-
-    元の行は境界の直前にあるため、後ろから探す。
-
-    pyfltr: allow-comment
-    """
+    """元の行は境界の直前にあるため、後ろから探す。 pyfltr: allow-comment(判断の理由)"""
     if (identifier := original_id(entry)) is None:
         return False
     pattern = re.compile(rb'"uuid":\s?"' + re.escape(identifier.encode()) + b'"')

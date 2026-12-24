@@ -73,7 +73,6 @@ process.stdout.write(JSON.stringify({
   decisionHidden: elements['decision-panel'].hidden
 }));
 """,
-        # pyfltr: allow-comment updated_atはブラウザーの時差で表すため、実行環境の時差に依らないよう子のNodeの時差を固定する。
         environment={**isolation.build_host_environ(), "TZ": "Asia/Tokyo"},
     )
     assert result == {
@@ -290,7 +289,6 @@ process.stdout.write(JSON.stringify({
 
 
 def test_assets_close_delete_confirmation_before_detail_refresh_failure() -> None:
-    """一覧の反映後に詳細の取得が失敗しても、古い削除確認を閉じて詳細のダイアログへ復旧手順を示す。"""
     result = _run_node_ui(
         """
 async function exercise(updatedEntries, warnings) {
@@ -347,7 +345,6 @@ process.stdout.write(JSON.stringify({changed, unreadable}));
 
 
 def test_failed_dialog_updates_restore_actionable_focus() -> None:
-    """更新失敗後は開いたダイアログ内の再操作可能な要素へフォーカスを戻す。"""
     result = _run_node_ui(
         """
 fetchHandler = async () => ({

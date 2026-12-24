@@ -119,7 +119,6 @@ def test_prepare_rejudges_env_representative_events(tmp_path, capsys) -> None:
 def test_failure_variable_values_share_signature(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], failure_kind: str
 ) -> None:
-    """別セッションの新規失敗でパス・UUID・記録IDだけを変え、反復をセッション単位で数える。"""
     signatures = set()
     ledger = tmp_path / "state" / "session-review" / "failure-signatures.jsonl"
     for index in range(3):
@@ -198,12 +197,6 @@ def test_prepare_recomputes_legacy_failure_ledger(tmp_path: pathlib.Path, capsys
 def test_failure_ledger_rejudges_records_with_current_exclusions(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """管理表の記録へ抽出と同じ除外判定を読込時に適用し、現在の判定が除く記録を反復に数えず管理表からも除く。
-    pyfltr: allow-comment
-
-    除外規則を後から広げても、判定の結論だけを保持する管理表では旧規則で記録した失敗が30日の期限まで反復に数えられる。
-    旧規則で記録された状態を、判定に使う欄を持つ記録として管理表へ置いて再現する。
-    """
     no_match = "Exit code 1\n該当0件: 条件に一致するWIは無い"
     excluded_session = tmp_path / "excluded-session.jsonl"
     entries: list[dict] = [{"type": "user", "message": {"role": "user", "content": "依頼"}}]
@@ -253,7 +246,6 @@ def test_failure_ledger_rejudges_records_with_current_exclusions(
         bundle = [json.loads(line) for line in (work / "bundle" / "candidates.jsonl").read_text(encoding="utf-8").splitlines()]
         chained_failures = [row for row in bundle if row.get("candidate_kind") == "tool-failure"]
         assert len(chained_failures) == 1
-        # 除かれる単独の`atk wi grep`の記録は、連結した失敗と同じ署名を持つ。
         assert chained_failures[0]["failure_signature"] == excluded_records[0]["failure_signature"]
         if index == 0:
             assert result["candidate_total"] == 0
@@ -267,7 +259,6 @@ def test_failure_ledger_rejudges_records_with_current_exclusions(
 
 
 def _write_failed_codex_transcript(tmp_path: pathlib.Path, session_id: str) -> pathlib.Path:
-    """同じ原因のCommandExecution失敗を持つ最上位セッション記録を作成する。"""
     path = tmp_path / f"{session_id}.jsonl"
     entries = [
         {
@@ -324,7 +315,6 @@ def test_prepare_promotes_failure_only_after_another_session(
 def test_prepare_counts_wait_continuations_without_repeated_failure_signature(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """待機継続は別セッションで反復しても署名へ集計せず、実際の待機失敗だけを候補にする。"""
     for session in ("wait-session-a", "wait-session-b"):
         entries = [
             {

@@ -1,8 +1,3 @@
-"""chezmoiのCodex設定原本`modify_private_config.toml`の評価結果を検証する。
-
-原本を置く`.chezmoi-source/`はpytestの通常の収集から外れる隠しディレクトリのため、リポジトリ直下へ置く。
-"""
-
 import ctypes
 import pathlib
 import signal
@@ -140,7 +135,6 @@ def test_config_template_keeps_effort_and_profile_model() -> None:
 
 
 def test_config_template_applies_shared_limits_and_preserves_existing_values() -> None:
-    """chezmoiの実行結果へ共有設定を反映し、無関係なユーザー設定を保持する。"""
     template = REPO_ROOT / ".chezmoi-source/dot_codex/modify_private_config.toml"
     result = subprocess.run(
         [
@@ -179,11 +173,6 @@ def test_config_template_applies_shared_limits_and_preserves_existing_values() -
     ids=["absent", "old-400k", "old-900k", "different"],
 )
 def test_config_template_applies_context_overrides(context_config: str) -> None:
-    """コンテキスト設定の有無と値によらず指定値を反映し、無関係な設定を保つ。
-
-    固定値の目的は`docs/development/concepts-codex-context.md`、値を変える前に観測する条件は`docs/development/design-hooks.md`の「Codexのコンテキスト長設定」にある。
-    このテストは生成値だけを確かめ、目的（圧縮の頻度と待ち時間）の達成は確かめない。
-    """
     template = REPO_ROOT / ".chezmoi-source/dot_codex/modify_private_config.toml"
     result = subprocess.run(
         ["chezmoi", "execute-template", "--file", str(template), "--with-stdin", "--working-tree", str(REPO_ROOT)],
@@ -235,10 +224,6 @@ def test_config_template_removes_reasoning_overrides(reasoning_config: str) -> N
 
 @pytest.mark.parametrize("existing", ["", "[tui]\nmouse_scroll_speed = 1.0\nstatus_line_use_colors = true\n"])
 def test_config_template_sets_mouse_scroll_speed_and_keeps_tui_keys(existing: str) -> None:
-    """マウスホイールの移動量を浮動小数点数の5.0にし、Codexが書いた他の`tui`キーを再適用後も保持する。
-
-    codex 0.165.0では値が1イベントあたりの行数になり、正の有限数でない値は起動時に拒否される。
-    """
     content = existing
     for _ in range(2):
         content = _render_config(content)

@@ -1,4 +1,4 @@
-"""既存のGit hookを先に実行し、新規commitの本文の書式を検査する。pyfltr: allow-comment"""
+"""既存のGit hookを先に実行し、新規commitの本文の書式を検査する。"""
 
 from __future__ import annotations
 
@@ -11,8 +11,6 @@ import stat
 import subprocess
 import sys
 
-# 1回のcommitでGitは全hook名ぶんこのモジュールを起動し、多くは既存hookへの転送だけで終わる。  # pyfltr: allow-comment
-# commit本文の検査と一時リポジトリの判定だけが使う依存は、使うときまで読み込まない。  # pyfltr: allow-comment
 lazy import psutil
 
 from agent_toolkit._common import commit_hook_environment, inherited_venv, process_scan
@@ -58,7 +56,7 @@ def _forward_existing(
 
 
 def _initial_hook_path(git_dir: pathlib.Path, name: str, original: dict[str, str]) -> pathlib.Path:
-    """Gitは参照DBを先に作るため、未認識のリポジトリの設定を明示して読む。pyfltr: allow-comment"""
+    """Gitは参照DBを先に作るため、未認識のリポジトリの設定を明示して読む。 pyfltr: allow-comment(外部制約)"""
     if (
         original.get("GIT_COMMON_DIR")
         or _path_exists(git_dir / "commondir")
@@ -157,7 +155,6 @@ def _git_text(original: dict[str, str], *arguments: str) -> str:
 
 
 def _push_format_violations(refs: bytes, original: dict[str, str]) -> list[tuple[str, str, list[str]]]:
-    """pushする未公開のcommitのうち、エージェントが作ったcommitの書式の違反を古い順に返す。pyfltr: allow-comment"""
     updates = []
     for line in refs.decode("utf-8", errors="replace").splitlines():
         fields = line.split()
@@ -197,7 +194,6 @@ def _check_push(refs: bytes, original: dict[str, str]) -> int:
 
 
 def _delegates_active(original: dict[str, str]) -> bool:
-    """同じ作業ツリーで自分の委譲先が稼働中なら、既存hookの退避の前に理由を出して真を返す。  pyfltr: allow-comment"""
     try:
         worktree = pathlib.Path(_git_text(original, "rev-parse", "--show-toplevel").strip())
     except (OSError, subprocess.SubprocessError) as error:
@@ -208,7 +204,6 @@ def _delegates_active(original: dict[str, str]) -> bool:
         )
         return False
     if git_command.run(["diff", "--quiet"], None, env=original, check=False, recover_stale_lock=False).returncode == 0:
-        # 未stageの変更がなければ退避は起きず、委譲先が読む内容は変わらない。  # pyfltr: allow-comment
         return False
     finding = commit_delegate_guard.inspect(worktree, os.environ)
     if finding.warning is not None:
@@ -241,9 +236,8 @@ _POWERSHELL_SWITCHES = ("nologo", "noexit", "noprofile", "noninteractive", "logi
 
 
 def _powershell_script(name: str, arguments: list[str]) -> str:
-    """PowerShellのコマンド行に書かれた本文を返す。`-File`と対話の起動は空にする。  pyfltr: allow-comment
-
-    オプションの名前は先頭の一部だけでも通り、名前のない引数は`powershell`では本文、`pwsh`ではファイルになる。
+    """オプションの名前は先頭の一部だけでも通り、名前のない引数は`powershell`では本文、`pwsh`ではファイルになる。
+    pyfltr: allow-comment(外部制約)
     """
     takes_value = False
     for index, item in enumerate(arguments):
@@ -268,9 +262,9 @@ def _powershell_script(name: str, arguments: list[str]) -> str:
 
 
 def _shell_script(name: str, arguments: list[str]) -> str:
-    """シェルのコマンド行に書かれた本文を返す。本文がなければ空にする。  pyfltr: allow-comment
-
-    本文の後ろの引数は含めない。プログラムが`sh -c 'exec git "$@"' sh commit`の形で作るcommitと区別するためである。
+    """本文の後ろの引数は含めない。
+    プログラムが`sh -c 'exec git "$@"' sh commit`の形で作るcommitと区別するためである。
+    pyfltr: allow-comment(判断の理由)
     """
     if name in {"powershell", "pwsh"}:
         return _powershell_script(name, arguments)
@@ -283,10 +277,9 @@ def _shell_script(name: str, arguments: list[str]) -> str:
 
 
 def _commit_written_in_shell_command() -> bool:
-    """エージェントのシェルのコマンドに直接書いたcommitかを返す。  pyfltr: allow-comment
-
-    試験やプログラムが一時リポジトリへ作るcommitを、未登録のリポジトリとして止めないために区別する。
+    """試験やプログラムが一時リポジトリへ作るcommitを、未登録のリポジトリとして止めないために区別する。
     シェルは最後のコマンドへ自分を置き換えることがあり、その時はGitの親がホストのCLIになる。
+    pyfltr: allow-comment(外部制約)
     """
     git_found = False
     try:
@@ -304,7 +297,6 @@ def _commit_written_in_shell_command() -> bool:
 
 
 def _repository_restricted(original: dict[str, str]) -> bool:
-    """コマンドの文字列から行き先を読めないcommitも、実際の作業ツリーで編集の可否を判定する。  pyfltr: allow-comment"""
     if not _commit_written_in_shell_command():
         return False
     try:
@@ -334,7 +326,6 @@ def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
     original = commit_hook_environment.original_environment(directory, os.environ)
     inherited_venv.restore_launch_environment(original)
     if name == "pre-push" and has_agent_commit_context():
-        # 既存hookが標準入力を先に消費すると検査へrefの行が届かないため、先に読んで両方へ渡す。  # pyfltr: allow-comment
         refs = sys.stdin.buffer.read()
         status = _forward_existing(name, arguments, directory, original, stdin=refs)
         return status or _check_push(refs, original)

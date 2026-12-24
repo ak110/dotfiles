@@ -88,7 +88,6 @@ def test_api_error_must_belong_to_current_turn(
 
 
 def test_codex_outer_exec_result_is_evidence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Codexの外側exec結果に含まれる下位診断を、親API障害なしで受理する。"""
     path = tmp_path / "codex.jsonl"
     records = [
         {

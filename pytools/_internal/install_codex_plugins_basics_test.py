@@ -1,5 +1,3 @@
-"""公開導入処理とfake Codex CLIを通して、2プラグインの配布契約を検証する。"""
-
 import json
 import pathlib
 import subprocess
@@ -10,7 +8,6 @@ import pytest
 
 from pytools._internal import common, install_codex_plugins
 
-# CLIのinstalled/marketplacesの形式は既存install_codex_plugins_testのCodex観測fixtureと同じ。
 _CLI = r"""
 import json, pathlib, shutil, sys
 root = pathlib.Path(__file__).parent
@@ -140,7 +137,6 @@ def test_plugin_list_queries_are_limited_to_marketplace(codex_fixture: pathlib.P
 
 @pytest.mark.parametrize("fault", ["add", "version", "enabled", "skills"])
 def test_run_stops_after_invalid_basics_and_keeps_previous_cache(codex_fixture: pathlib.Path, fault: str) -> None:
-    """basicsの導入失敗・状態不一致・実体欠落を成功と数えず、toolkit導入へ進まない。"""
     (codex_fixture / "fault").write_text(fault)
     outcome = install_codex_plugins.run()
     assert not outcome.changed

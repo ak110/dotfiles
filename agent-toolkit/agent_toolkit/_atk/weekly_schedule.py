@@ -1,15 +1,3 @@
-"""Claudeの週間上限のリセットから12時間後に、週次の作業の起動を判定する。  pyfltr: allow-comment
-
-週次の作業は`review-session`のモードとして起動する。
-回の完了の根拠は、その回の結果のUWIがキューに保存されていることとする。
-結果のUWIは`weekly_slot`を持ち、全状態のどこかに同じ週枠があればその回を実行しない。
-UWIの保存の直後、ローカルの記録の前に止まっても、同じ回の再実行・再課金・二重の通知は起きない。
-保存の前に止まった回は未完了のまま残り、次の判定で再実行する。続けて失敗した回は1日1回だけ再実行する。
-
-判定は最新の到来済みの週枠だけを対象にする。リセットを観測できない間、自動起動は見送る。
-2回以上逃した場合も、過去の枠は対象にせず最新の枠だけを実行する。
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -63,10 +51,8 @@ def _reset_times(now: datetime.datetime) -> tuple[datetime.datetime, ...]:
             if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)) or not math.isfinite(timestamp):
                 continue
             reset = datetime.datetime.fromtimestamp(timestamp, datetime.UTC)
-            # 同じ回の時刻が補正された場合は、最後に確認した時刻を使う。  # pyfltr: allow-comment
             if oldest <= reset <= now + _WEEK and all(abs(reset - previous).days >= 1 for previous in resets):
                 resets.append(reset)
-        # 他の窓の観測で履歴が埋まり、過去のリセットが消えたときだけ次回から逆算する。  pyfltr: allow-comment
         if resets and (upcoming := min(resets)) > now:
             resets.extend((upcoming - _WEEK, upcoming - 2 * _WEEK))
         return tuple(resets)
@@ -148,10 +134,6 @@ def read_record(work: str) -> dict[str, Any]:
 
 
 def retry_waiting(record: dict[str, Any], identifier: str, *, now: float) -> bool:
-    """続けて失敗した回が、次の自動の再実行を待つ間かを返す。  pyfltr: allow-comment
-
-    判定は15分ごとに動き、再実行のたびに会話1回分の費用が掛かるため、原因が残る失敗では間隔を空ける。
-    """
     failed_at = record.get("failed_at")
     if (
         record.get("slot") != identifier
@@ -224,7 +206,6 @@ def _completed(work: str, identifiers: tuple[str, ...]) -> str | None:
         return None
     _, identifier = match
     if weekly_work.DEFINITIONS[work].require_saved_result:
-        # 排他の外の予定判定は、実行中に読み書きされる週枠の状態を更新しない。  # pyfltr: allow-comment
         return identifier if committed_result(work, identifier) else None
     write_record(work, {**record, "completed_slot": identifier})
     return identifier
@@ -242,12 +223,10 @@ def _legacy_slot_for_utc_day(day: datetime.date) -> datetime.date:
 def completed_slot(work: str, slot: datetime.date) -> str | None:
     identifier = slot_id(work, slot)
     if not isinstance(slot, datetime.datetime):
-        # 旧日曜の境界をUTCの日付へそろえ、1日が隣接する旧枠の両方に入らないようにする。  # pyfltr: allow-comment
         first, end = _legacy_utc_day(slot), _legacy_utc_day(slot + _WEEK)
         dates = (first + datetime.timedelta(days=offset) for offset in range((end - first).days))
         return _completed(work, (identifier, *(_encode_slot_id(work, date, utc=True) for date in dates)))
     utc_date = slot.astimezone(datetime.UTC).date()
     legacy = slot_id(work, _legacy_slot_for_utc_day(utc_date))
-    # アカウントの時差変更で同じ回の観測日時がUTCの日付をまたいでも、同じ回を再実行しない。  # pyfltr: allow-comment
     adjusted = tuple(_encode_slot_id(work, utc_date + datetime.timedelta(days=days), utc=True) for days in (-1, 0, 1))
     return _completed(work, (identifier, legacy, *adjusted))

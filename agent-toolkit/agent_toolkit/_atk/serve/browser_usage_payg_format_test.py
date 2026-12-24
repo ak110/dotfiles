@@ -1,5 +1,3 @@
-"""従量課金の行が、サブスクリプションの行と同じ形式で状態ごとに示すことを実ブラウザーで確かめる。  pyfltr: allow-comment"""
-
 import datetime
 import os
 import re
@@ -59,8 +57,6 @@ async def _row_parts(row: playwright.async_api.Locator) -> dict:
 async def test_payg_rows_follow_the_subscription_format_for_each_state(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    # pyfltr: allow-comment 見込みの有無は週の経過に依るため、ページの時計を止め、週の始まりを今の3.5日前（経過50%）に置く。
-    # pyfltr: allow-comment 合算67.5%は経過50%で週内に上限へ達し、単独10%は達しない。観測時刻もページの時計と同じにする。
     now = time.time()
     fixed = datetime.datetime.fromtimestamp(now, datetime.UTC)
     start = fixed - datetime.timedelta(days=3.5)
@@ -119,7 +115,6 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
     await expect(shared.locator(".metric-reading")).to_have_text("USD 14 / 20")
     await expect(within.locator(".metric-reading")).to_have_text("USD 3 / 30")
 
-    # pyfltr: allow-comment 期間の分かる行はサブスクリプションと同じく、週の目盛り6本・経過・次回リセットを示す。
     expected = await _row_parts(subscription)
     assert expected["ticks"] == 6
     assert expected["reset"] == ["次回リセット"]
@@ -129,8 +124,6 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
         assert parts["marker"] == "期間の経過 50%", parts
         assert parts["reset"] == expected["reset"]
 
-    # pyfltr: allow-comment 有効な週予算の行は使用率と見込みを示す。
-    # pyfltr: allow-comment 算出できれば到達の見込み、到達済みなら到達を示し、余裕があれば見込みを示さない。
     await expect(shared.locator(".metric-percent")).to_have_text("68%")
     await expect(shared.locator(".metric-warning")).to_have_text(re.compile(r"^上限に達する見込み: \d{4}-\d{2}-\d{2}"))
     await expect(shared.get_by_role("progressbar")).to_have_attribute("data-warning", "")
@@ -177,7 +170,6 @@ async def test_payg_rows_without_a_known_week_show_no_period(screen_harness: _Sc
         assert parts["marker"] is None
         assert parts["reset"] == []
         assert parts["progress"]
-    # pyfltr: allow-comment 期間が分からなくても到達済みは示し、到達の時刻は作らない。
     await expect(claude.locator(".metric-warning")).to_have_text("上限に到達")
     await expect(codex.locator(".metric-warning")).to_have_count(0)
 
@@ -230,7 +222,6 @@ async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reas
     ],
 )
 async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarness, case: str) -> None:
-    """実績にかかわらず予算が0か鍵のない端末を省く。  pyfltr: allow-comment"""
     page = screen_harness.page
     week = datetime.datetime.now(datetime.UTC).isoformat()
     unused = {"budget_usd": 0, "used_usd": 0, "unlimited": False, "account": "", "week_start": week, "usage_state": "zero"}
@@ -325,7 +316,6 @@ async def test_payg_card_width_aligns_with_subscription_columns_and_wraps_when_m
         )
     ]
     usage_settings.record_metadata("codex", {"account": "fixture-codex", "contract": "promax", "reset_available_count": 0})
-    # 上の利用枠は観測の有無によらずClaudeとCodexの2枠を出す。 pyfltr: allow-comment
     usage_settings.record_metadata("claude", {"account": "fixture-claude", "contract": "team"})
     windows.append(
         usage_observation.QuotaWindow(

@@ -14,7 +14,6 @@ from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger(__name__)
 PLUGIN_ROOT_PREFIX = "agents-server-plugin-root"
-"""稼働中のagents_serverが特定のバージョンの配布物を複製する領域の接頭辞。旧形式と共有形式の両方がこの名前で始まる。"""
 
 
 def validate_managed_temp(path_arg: pathlib.Path | str) -> pathlib.Path:
@@ -54,10 +53,6 @@ def top_level_area(path: pathlib.Path) -> pathlib.Path:
 
 
 def plugin_root_in_use(area: pathlib.Path) -> bool:
-    """保持配布物の領域を使用中か、使用状態を確認できない場合に真を返す。
-
-    使用登録と回収を直列にするロックを即時取得できない場合も、別の主体が登録・回収中として真を返す。
-    """
     if not area.name.startswith(PLUGIN_ROOT_PREFIX):
         return False
     try:
@@ -68,12 +63,10 @@ def plugin_root_in_use(area: pathlib.Path) -> bool:
 
 
 def _retry_writable(function: typing.Callable[[str], object], path: str, error: BaseException) -> None:
-    """削除できない読み取り専用のエントリに所有者の書込権限を補い、同じ削除を再試行する。"""
     if isinstance(error, FileNotFoundError):
         return
     if not isinstance(error, PermissionError):
         raise error
-    # rmtreeはopenやscandirの失敗も渡す。走査関数の再実行はprepare_treeによる木全体の補修へ任せる。
     if function not in (os.unlink, os.remove, os.rmdir):
         raise error
     target = path if os.name == "nt" else os.path.dirname(path)
@@ -96,7 +89,6 @@ def remove_tree(path: pathlib.Path) -> None:
 
 
 def remove_directory(path: pathlib.Path) -> None:
-    """使用登録との排他が必要な対象は、呼び出し側がロックを保持する。"""
     try:
         metadata = path.lstat()
     except FileNotFoundError:
@@ -109,7 +101,6 @@ def remove_directory(path: pathlib.Path) -> None:
     except PermissionError:
         if os.name != "posix":
             raise
-        # 走査できない配下（所有者の読取・実行権限を外したディレクトリ）だけが残る。所有者の権限を補って再削除する。
         permissions.prepare_tree(path)
         shutil.rmtree(path, onexc=_retry_writable)
 
@@ -133,9 +124,9 @@ def cleanup_managed_temp(path_arg: pathlib.Path | str) -> None:
 
 
 def release_stable_plugin_root(root: pathlib.Path) -> None:
-    """呼出元の使用登録を外す。実体は消さず、最終使用から期限を過ぎた後に掃引が回収する。
-
-    起動した担当はサーバーの世代より長く生き、起動本文が指す実体を使い続けるためである。 pyfltr: allow-comment
+    """実体は消さず、最終使用から期限を過ぎた後に掃引が回収する。
+    起動した担当はサーバーの世代より長く生き、起動本文が指す実体を使い続けるためである。
+    pyfltr: allow-comment(判断の理由)
     """
     area = root.parent
     if area.parent != paths.temp_root_path() or plugin_root_leases.completed_plugin_copy(area) != root:

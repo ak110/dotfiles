@@ -39,7 +39,6 @@ def _shard(tests: tuple[pathlib.Path, ...], shard: int) -> list[pathlib.Path]:
     return list(tests[shard::_SHARDS])
 
 
-# 文字列の中の行も含めて、importする名前の候補を本文から拾う。行継続は別に扱う。  pyfltr: allow-comment
 _IMPORT_LINE = re.compile(
     r"(?:^|[;:])[ \t]*(?:lazy[ \t]+)?(?:from[ \t]+(?P<module>[^\s;#]+)|import[ \t]+(?P<names>[^;#\n]+))",
     re.MULTILINE,
@@ -48,12 +47,6 @@ _CONTINUED_IMPORT = re.compile(r"\b(?:from|import)\b[^\n]*\\\n")
 
 
 def _may_have_unresolved_import(source: str, directory: pathlib.Path, search_path: tuple[str, ...]) -> bool:
-    """本文のimportらしい行に、解決できない名前がありうるかを返す。
-
-    試験の全件の構文解析は毎回10秒を超えるため、全ての候補が解決するファイルを先に除く。
-    候補は実際のimportを必ず含むので、見逃しは増えない。
-    pyfltr: allow-comment
-    """
     if _CONTINUED_IMPORT.search(source) is not None:
         return True
     names: set[str] = set()
@@ -68,7 +61,6 @@ def _may_have_unresolved_import(source: str, directory: pathlib.Path, search_pat
 
 def _imports(tree: ast.Module) -> set[str]:
     names: set[str] = set()
-    # importは文にだけ現れるため、式の中はたどらない。  pyfltr: allow-comment
     statements: list[ast.AST] = [tree]
     for node in statements:
         if isinstance(node, ast.Import):
@@ -110,7 +102,6 @@ def _unresolved_imports(path: pathlib.Path, search_path: tuple[str, ...]) -> lis
         return []
     tree = ast.parse(source, filename=str(path))
     unresolved = [name for name in sorted(_imports(tree)) if not _resolves(name, path.parent, search_path)]
-    # 探索パスを加える試験は対象外にする。全節をたどる判定のため、解決できない名前がある時だけ確かめる。  pyfltr: allow-comment
     return [] if unresolved and _changes_search_path(tree) else unresolved
 
 
@@ -146,10 +137,6 @@ def _violations(root: pathlib.Path, tests: list[pathlib.Path], search_path: tupl
 )
 @pytest.mark.parametrize("shard", range(_SHARDS))
 def test_tracked_tests_resolve_imports_without_run_state(shard: int) -> None:
-    """追跡試験を分けた1片を検査する。判定はファイルごとに閉じる。  pyfltr: allow-comment
-
-    全量を1つの試験で解析すると単独で6.5〜12秒かかり、負荷下で10秒の上限を超えた。
-    """
     violations = _violations(_ROOT, _shard(_tracked_tests(), shard), _installed_search_path())
     assert not violations, (
         "別ディレクトリのモジュールを裸の名前でimportしている。"

@@ -17,12 +17,11 @@ _PAYMENT_REQUIRED = re.compile(r"(?:HTTP(?:/\d(?:\.\d)?)?\s+402\b|\(402\)|\b402 
 
 
 def payment_required(message: str) -> bool:
-    """Gemini APIの残高不足（402）を示す文面か。agyは`Error 402`の警告文、APIは`HTTP 402`などで返す。  pyfltr: allow-comment"""
+    """agyは`Error 402`の警告文、APIは`HTTP 402`などで返す。 pyfltr: allow-comment(外部制約)"""
     return _PAYMENT_REQUIRED.search(message) is not None
 
 
 def payment_required_notice(message: str) -> bool:
-    """モデル出力でない`⚠`の警告応答が402を示すか。通常の出力中の`Error 402`は数えない。  pyfltr: allow-comment"""
     return message.lstrip(" \n").startswith("⚠") and payment_required(message)
 
 
@@ -98,7 +97,6 @@ def acquire(
     path = state_paths.lock_dir() / "gemini-payg.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        # 同時の起動が予算判定の版を互いに更新しないよう、仮計上だけを直列にする。 pyfltr: allow-comment
         with path.open("a+b") as handle:
             file_lock.acquire_lock(handle)
             try:

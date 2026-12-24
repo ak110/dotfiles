@@ -1,5 +1,3 @@
-"""単体インストーラー（agent-basicsだけを導入する）の失敗時の契約を検証する。"""
-
 import pathlib
 
 import pytest
@@ -80,7 +78,6 @@ def test_required_claude_update_failure_keeps_diagnostics_and_next_action(
     tmp_path: pathlib.Path,
     raw_base_url: str,
 ) -> None:
-    """必須のClaude更新が失敗したら、両ストリームの元診断・失敗コマンド・終了コード・次の操作を残して止まる。"""
     home = tmp_path / "home"
     home.mkdir()
     stub_bin, stub_log = make_command_stubs(tmp_path)
@@ -91,7 +88,6 @@ def test_required_claude_update_failure_keeps_diagnostics_and_next_action(
     )
 
     assert result.returncode != 0
-    # 失敗した呼び出しで導入を止め、後続のコマンドを起動しない。
     assert read_log_lines(stub_log)[-1] == command
     failed_command = f"失敗したコマンド: {command}（終了コード: 7）"
     next_action = "次の操作: 上の診断から原因を解消し、失敗したコマンドを再実行"
@@ -117,7 +113,6 @@ def test_ignorable_claude_failures_continue_without_failure_guidance(
     tmp_path: pathlib.Path,
     raw_base_url: str,
 ) -> None:
-    """後続の更新成功で目的を達成できるClaude呼び出しの失敗では、導入を続け、失敗の案内を出さない。"""
     home = tmp_path / "home"
     home.mkdir()
     stub_bin, stub_log = make_command_stubs(tmp_path)

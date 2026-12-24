@@ -1,5 +1,3 @@
-"""背景Bashの完了通知を、起動した呼び出しの結果として受け取る。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib

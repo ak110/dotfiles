@@ -1,5 +1,3 @@
-"""登録されたWin32コールバックと、復元後のタイトルバー配置の契約。"""
-
 import ctypes
 from collections.abc import Callable
 from typing import Any

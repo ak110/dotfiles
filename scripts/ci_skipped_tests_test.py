@@ -61,6 +61,13 @@ def test_module_skipped_at_collection_needs_a_job_that_collects_it(
     assert ("scripts.a_test: " in capsys.readouterr().out) is not collected
 
 
+def test_heavy_module_skipped_at_collection_is_excluded(tmp_path: pathlib.Path) -> None:
+    skip = '<skipped type="pytest.skip" message="collection skipped">("a", 1, "Skipped: 重い検査")</skipped>'
+    _write(tmp_path, toolkit=[_case("", "x.b_interleaving_test", skip)])
+
+    assert ci_skipped_tests.main([str(tmp_path)]) == 0
+
+
 def test_exclusion_covers_only_the_named_function(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     module = "pytools._internal.codex_plugin_manifests_proxy_test"
     _write(

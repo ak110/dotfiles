@@ -1,26 +1,3 @@
-"""private-notesのpushの送り直しを、他の主体の更新の位置・一時拒否の継続・残り時間の全組合せで確かめる有界の列挙。
-
-製品の`git_sync.push_pending_commits`と`wi.sync.commit_guarded`へ、remoteを模したGitの応答と時計を与える。
-列挙の範囲:
-
-- remoteの応答は、pushの試行ごとに一時拒否を0〜5回続けた後に受理か認証の失敗で終わる12通りと、一時拒否が続く1通り。
-  一時拒否の理由と色の装飾は試行ごとに入れ替える。
-  上流が進んだ後の拒否は、標準のGitが返す`fetch first`と`failed to update ref`、
-  GitHubが返す`cannot lock ref`を試行ごとに入れ替える。
-- 他の主体のpushは、自分のremote操作（fetch・push）の0〜9番目の直前に1回か2回、または起きない。
-  1回目の更新は、別のcommitを足すか、同じcloneの別の実行が手元のHEADを送るかの2通り。
-  後者ではremoteが手元のHEADを既に持ち、続く自分のpushを直前のpushの反映前の値で照合した`cannot lock ref`で1回拒否する。
-  上流の照合付きの経路では、別のcommitが対象のWIを変えるか、別のファイルだけを変えるかも分け、3通りとする。
-  2回目の更新は、1回目が対象のWIの外へ別のcommitを足し、残り時間が120秒の時に限り、その後の位置で別のcommitを足す
-  （照合付きの経路では対象のWIを変えるかも分ける）。
-- 拒否行は、省略したOIDの桁に揃えて状態の列の後を複数の空白で区切る形（偶数回目の試行）と、空白1つで区切る形を入れ替える。
-- 排他ロックの残り時間は120・16・9・6秒の4通り。Gitの1回の起動は0.5秒とする。
-
-範囲外: 他の主体の3回以上のpush、Gitの起動途中の割り込み、rebaseの競合、手元の未保存の変更。
-これらは`git_sync_interleaving_test.py`と`git_sync_recovery_test.py`が扱う。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -248,10 +225,9 @@ def _violations(model: _Model, budget: float, outcome: str, stderr: str, *, guar
 
 
 def _cases(guarded: bool) -> Iterator[tuple[tuple[str, ...], dict[int, str], float]]:
-    """応答・他の主体のpush（位置と更新の種類）・残り時間の組。
-
-    2回目の他の主体のpushは、1回目が対象のWIの外へcommitを足し、残り時間が120秒の時だけ置く。
-    上流の前進のたびに取り込む性質は期限に余裕がある時に問われ、件数を試験の所要に収めるためである。  pyfltr: allow-comment
+    """2回目の他の主体のpushは、1回目が対象のWIの外へcommitを足し、残り時間が120秒の時だけ置く。
+    上流の前進のたびに取り込む性質は期限に余裕がある時に問われ、件数を試験の所要に収めるためである。
+    pyfltr: allow-comment(判断の理由)
     """
     first_peers = _PEERS if guarded else ("other", "head")
     second_peers = _SECOND_PEERS if guarded else ("other",)

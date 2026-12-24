@@ -34,7 +34,6 @@ def _serve(monkeypatch: pytest.MonkeyPatch, paths: list[str], error: Exception |
 
 
 def test_read_keeps_probabilities_and_gap_statistics(monkeypatch: pytest.MonkeyPatch) -> None:
-    """予測の確率・予告を除いた確率・間隔の統計だけを渡し、見出しなどの文章は渡さない。  pyfltr: allow-comment"""
     paths: list[str] = []
     _serve(monkeypatch, paths)
     assert codex_global_resets.read(now=1000.0) == {
@@ -65,7 +64,6 @@ def test_read_keeps_probabilities_and_gap_statistics(monkeypatch: pytest.MonkeyP
     ],
 )
 def test_read_reuses_the_last_result_for_300_seconds(monkeypatch: pytest.MonkeyPatch, error: Exception | None) -> None:
-    """成功も失敗も300秒は保存した結果を使い、外部へ取り直さない。失敗は未取得（None）として返す。  pyfltr: allow-comment"""
     paths: list[str] = []
     _serve(monkeypatch, paths, error)
     first = codex_global_resets.read(now=1000.0)

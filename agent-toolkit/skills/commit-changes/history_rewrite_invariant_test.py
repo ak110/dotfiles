@@ -1,5 +1,3 @@
-"""`agent-toolkit:commit-changes/SKILL.md`が指示するautosquashのコマンドを、実Gitで確かめる。  pyfltr: allow-comment"""
-
 import os
 import pathlib
 import re
@@ -12,7 +10,6 @@ _COMMIT_CHANGES = run_script.PLUGIN_ROOT / "skills/commit-changes/SKILL.md"
 
 
 def _autosquash_command(base: str) -> list[str]:
-    """手順書が指示するautosquashのコマンドを、`<base>`を置き換えた引数列で返す。"""
     text = _COMMIT_CHANGES.read_text(encoding="utf-8")
     found = re.findall(r"`GIT_SEQUENCE_EDITOR=: (git [^`]*<base>)`", text)
     assert len(found) == 1, found

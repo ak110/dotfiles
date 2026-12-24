@@ -1,5 +1,3 @@
-"""報告未同期で失敗した振り返りbatchの診断を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -99,11 +97,6 @@ sys.exit(finish())
     ],
 )
 def test_unsynced_report_failure_names_stage_and_stop_decisions(tmp_path, monkeypatch, saved, reason):
-    """子が終了コード0で終わり、finishだけが失敗した事例を合成する。  pyfltr: allow-comment
-
-    埋め込みの入力（準備済み、終了コード0、失敗イベントなし）を合成し、失敗本文から確認できなかった段階、
-    近い候補のUWI、Stop hookの判定、配布元のcommitを読めることを確かめる。
-    """
     notes = run_skill_batch_test._notes()
     origin = git_repository.init_bare_repository(tmp_path / "origin.git")
     git_repository.run_git(notes, "remote", "add", "origin", str(origin))
@@ -274,7 +267,6 @@ def test_report_lock_contention_keeps_analysis_and_resumes_without_child(tmp_pat
     ],
 )
 def test_plugin_source_reads_claude_install_record(tmp_path, monkeypatch, install_path, version, expected):
-    """Gitで管理されない導入先では、Claude Codeの導入記録から配布元のcommitを取る。  pyfltr: allow-comment"""
     root = tmp_path / "root"
     (root / ".claude-plugin").mkdir(parents=True)
     config = tmp_path / "claude"

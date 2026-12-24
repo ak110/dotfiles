@@ -1,5 +1,3 @@
-"""進捗点検の要対応項目の集計と分類を共有する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -35,7 +33,6 @@ CATEGORY_LABELS: dict[str, str] = {
     "handoff": "担当の引継・途中終了",
     "lane_issue": "公開・検証・レビューの要確認",
     "stalled": "レーンの停滞・遊休候補",
-    "transfer": "移管の要照合",
     "unconfirmed": "未確認",
 }
 VALID_CATEGORIES: tuple[str, ...] = tuple(CATEGORY_LABELS.keys())
@@ -102,95 +99,6 @@ def start_status(
     return "action" if now - ready_since >= SELF_CHECK_INTERVAL_SECONDS else "clear"
 
 
-type TransferStatus = Literal[
-    "完了",
-    "待機中",
-    "操作・終了の根拠未確認",
-    "新担当が実受領済み・旧担当の終了待ち",
-    "起動受付のみ・実受領未確認",
-    "未実行",
-    "旧担当は終了・新担当の実受領なし",
-]
-
-
-def transfer_status(
-    assigned: progress_evidence.Assignments, *, target: str, wi: str, previous: str, successor: str | None, waiting: bool
-) -> TransferStatus:
-    live = assigned.live_sessions
-    received = successor is not None and (successor, target, wi) in assigned.receipts
-    ended = previous in assigned.terminal_sessions
-    if ended and received:
-        return "完了"
-    if waiting:
-        return "待機中"
-    if live is None:
-        return "操作・終了の根拠未確認"
-    if successor is not None and successor in live:
-        return "新担当が実受領済み・旧担当の終了待ち" if received else "起動受付のみ・実受領未確認"
-    if not assigned.complete or (previous not in live and not ended):
-        return "操作・終了の根拠未確認"
-    return "未実行" if previous in live else "旧担当は終了・新担当の実受領なし"
-
-
-def transfers(
-    root: pathlib.Path,
-    assigned: progress_evidence.Assignments,
-    targets: frozenset[str],
-    now: float,
-) -> tuple[str, ...]:
-    import json
-    from functools import partial
-
-    from agent_toolkit._agents_server import progress_evidence_lifecycle, progress_history
-    from agent_toolkit._agents_server.shared_layout import valid_session_id
-    from agent_toolkit._atk.wi import headings
-    from agent_toolkit._common.wi_layout import DATED_NAME
-
-    contract = root / "work-contract.md"
-    if not contract.is_file():
-        return ()
-    body = progress_history.checked(partial(progress_evidence_lifecycle.read_evidence, contract), None)
-    if body is None:
-        return ("オーケストレーターが決めた移管の根拠未確認（作業契約を読めない）",)
-    prefix = "- 移管: "
-    details: list[str] = []
-    scheduled: dict[tuple[str, str, str], str] = {}
-    for line in headings.last_h2_section_lines(body, "完遂事項") or ():
-        if not line.startswith(prefix):
-            continue
-        row = progress_history.checked(partial(json.loads, line.removeprefix(prefix)), None)
-        if not isinstance(row, dict):
-            details.append("オーケストレーターが決めた移管の根拠未確認（作業契約の移管行が不正）")
-            continue
-        target, wi, previous, successor = (row.get(key) for key in ("対象", "WI", "旧担当", "新担当"))
-        if (
-            not isinstance(target, str)
-            or not isinstance(wi, str)
-            or not isinstance(previous, str)
-            or target not in targets
-            or not DATED_NAME.fullmatch(wi)
-            or previous == successor
-            or not valid_session_id(previous)
-            or (successor is not None and (not isinstance(successor, str) or not valid_session_id(successor)))
-        ):
-            details.append("オーケストレーターが決めた移管の根拠未確認（対象・担当の対応を確かめる）")
-            continue
-        deadline = progress_history.checked(
-            partial(progress_history.read_timestamp, row.get("再確認時刻"), now, future=True), None
-        )
-        reason = row.get("待機理由")
-        waiting = deadline is not None and deadline > now and isinstance(reason, str) and bool(reason.strip())
-        status = transfer_status(assigned, target=target, wi=wi, previous=previous, successor=successor, waiting=waiting)
-        if status == "待機中" and deadline is not None:
-            scheduled[(previous, target, wi)] = f"{row['再確認時刻']}、{reason}"
-        if status != "完了":
-            suffix = f"（{scheduled[(previous, target, wi)]}）" if (previous, target, wi) in scheduled else ""
-            details.append(
-                f"{target} {wi}: オーケストレーターが決めた移管（{status}）{suffix}。作業契約と担当の操作・受領を照合する"
-            )
-    return tuple(details)
-
-
 def time_overruns(
     scope: RepositorySnapshot,
     processing: dict[str, float] | None,
@@ -215,7 +123,6 @@ def time_overruns(
     durations: list[float] = []
     for path, _, body, state, kind in scope.entries:
         if state == constants.WI_STATE_ADOPTED and kind == constants.WI_TYPE_AWI and path.name in processing:
-            # 終了済みWIの本文は省かれることがあるため、frontmatterの採用日時を先に使う。  # pyfltr: allow-comment
             adopted_at = (parse_frontmatter(body) or ({}, ""))[0].get("adopted_at")
             if adopted_at is None:
                 adopted_at = evidence_field(headings.last_h2_section_lines(body, "処理結果") or (), "処理日時")
@@ -245,23 +152,14 @@ def time_overruns(
 
 
 type Overrun = tuple[str, float, float, int]
-"""WI、着手からの経過、採用までの中央値、その件数。  pyfltr: allow-comment"""
 
 
 NEW_LANE_MIN_WIS = 8
-"""稼働中のレーンがある時に、新しいレーンを起こす未割当WIの最少件数。
-
-これ未満なら新しいレーンを作らず、稼働中のレーンへ加える（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
-pyfltr: allow-comment
-"""
 
 
 def new_lane_wis(unassigned: tuple[str, ...], *, running: bool) -> tuple[str, ...]:
-    """新しいレーンを起こして割り当てられる未割当WIを返す。
-
-    稼働中のレーンが無ければ件数によらず全件を、あれば最少件数に届いた時だけ全件を返し、届かなければ空を返す。
-    稼働中のレーンとの書き込みの重なりは、割り当てを待つ理由にならないため見ない。
-    pyfltr: allow-comment
+    """稼働中のレーンとの書き込みの重なりは、割り当てを待つ理由にならないため見ない。
+    pyfltr: allow-comment(判断の理由)
     """
     if not running or len(unassigned) >= NEW_LANE_MIN_WIS:
         return unassigned
@@ -286,7 +184,6 @@ class ScopeEvidence:
 
 
 def elsewhere(scope: RepositorySnapshot) -> frozenset[str]:
-    """別の場所が持つ処理中のWI。その場所の照会が扱うため、この場所の上限と要対応から除く。  pyfltr: allow-comment"""
     from agent_toolkit._atk.wi import constants, frontmatter, lease
 
     here = None
@@ -327,10 +224,8 @@ def observation_deadlines(
 
 
 def _unattended(names: set[str], divisions: Divisions, usage: Usage, lane_rows: list[dict[str, Any]]) -> tuple[str, ...]:
-    """動いている担当がいない対象で、この場所が担当を付けられる`names`のWI。
-
-    会話の委譲の記録には、担当ごとのプロセスで動くprocess-loopの担当が残らないため、レーンの登録と担当の生死で決める。
-    pyfltr: allow-comment
+    """会話の委譲の記録には、担当ごとのプロセスで動くprocess-loopの担当が残らないため、レーンの登録と担当の生死
+    で決める。 pyfltr: allow-comment(判断の理由)
     """
     from agent_toolkit._atk.loop import lane_presence
     from agent_toolkit._atk.wi import listing_candidates
@@ -355,7 +250,6 @@ def inspect_scope(
     processing_times: Callable[[pathlib.Path, float, str], dict[str, float] | None],
     lane_rows: list[dict[str, Any]] | None = None,
 ) -> ScopeEvidence:
-    """`lane_rows`は`lane_presence.resources`の結果で、対象をまたいで使い回す。省略時はその場で読む。  pyfltr: allow-comment"""
     from agent_toolkit._agents_server import progress_evidence_lifecycle
     from agent_toolkit._atk import lane_create, lane_records
     from agent_toolkit._atk.loop import lane_presence, runner, selection
@@ -373,7 +267,6 @@ def inspect_scope(
     )
     here = selection.observer(runner.root())
     divisions = here.divisions(scope)
-    # 公開後の確認はレーンに割り当てないため、配分を促す件数と対象に入れない。  # pyfltr: allow-comment
     checks = {
         path.name
         for path, _, text, _, _ in scope.entries
@@ -383,7 +276,6 @@ def inspect_scope(
     rows = lane_presence.resources()[0] if lane_rows is None else lane_rows
     usage = lane_presence.usage(scope, rows)
     live_lanes = {session for target, session in assigned.lane_worktrees if target == key}
-    # レーンの登録を読めない時は、割り当て済みのWIも未割当と区別できないため判定しない。  # pyfltr: allow-comment
     unattended = (
         _unattended(ready - observations, divisions, usage, rows) if here.lanes_readable and key not in assigned.targets else ()
     )
@@ -439,7 +331,6 @@ def collect_progress_findings(
     from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_history
     from agent_toolkit._agents_server.progress_history import processing_times
     from agent_toolkit._atk.loop import lane_presence
-    from agent_toolkit._atk.managed_temp import find_session_temp
     from agent_toolkit._atk.wi import constants, uwi_scan
 
     assigned = progress_evidence.assignments(session_id, progress, state, now)
@@ -453,7 +344,6 @@ def collect_progress_findings(
     handoff_rows: list[tuple[str, str, str]] = []
     lane_issue_rows: list[tuple[str, str, str]] = []
     stalled_rows: list[tuple[float, str, str, str, float, float]] = []
-    transfer_rows: list[str] = []
     answered_uwi_rows: list[tuple[str, str]] = []
     unconfirmed_rows: list[tuple[str, str]] = []
 
@@ -583,12 +473,6 @@ def collect_progress_findings(
             continue
         label = "停滞" if received else "遊休"
         stalled_rows.append((-(now - activity), key, session, label, now - activity, now - latest))
-    if (root := find_session_temp(session_id)) is not None:
-        for line in transfers(root, assigned, frozenset(row.key for row in progress.registered), now):
-            if "根拠未確認" in line:
-                unconfirmed_rows.append(("", line))
-            else:
-                transfer_rows.append(line)
 
     categories: dict[str, ProgressCategory] = {}
 
@@ -627,7 +511,6 @@ def collect_progress_findings(
             for _, target, session, label, act, com in sorted(stalled_rows)
         ),
     )
-    register("transfer", tuple(sorted(transfer_rows)))
     register(
         "unconfirmed",
         tuple(f"{target}: {summary}" if target else summary for target, summary in sorted(set(unconfirmed_rows))),

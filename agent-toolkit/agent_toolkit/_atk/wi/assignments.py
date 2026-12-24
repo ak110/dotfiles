@@ -1,8 +1,3 @@
-"""レーンへの割当の登録（割り当てたWI、扱い、返却）の読み書き。  pyfltr: allow-comment
-
-WIの一覧と状態の変更は、どのWIが割り当て中かを読み、差し戻しを残す。レーンの作成・統合・回収はその上に載る。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -26,7 +21,6 @@ class LaneLock:
         self.retired = False
 
     def retire(self) -> None:
-        """回収した登録のロックを、解放のときに消す。待つ側は取得後に同じ実体かを確かめて取り直す。  pyfltr: allow-comment"""
         self.retired = True
 
 
@@ -39,10 +33,8 @@ def _same_file(stream: typing.IO[str], path: pathlib.Path) -> bool:
 
 @contextlib.contextmanager
 def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generator[LaneLock]:
-    """同じ割当の登録を変える操作（統合・作成・回収）を互いに排他する。
-
-    統合はrebase・検証・最終化の間この排他を保持する。取得順はレーン単位、統合先単位、作成先の番号の順に固定する。
-    回収した登録のロックは消すため、取得後にパスと開いたファイルが同じ実体かを確かめ、違えば取り直す。 pyfltr: allow-comment
+    """回収した登録のロックは消すため、取得後にパスと開いたファイルが同じ実体かを確かめ、違えば取り直す。
+    pyfltr: allow-comment(判断の理由)
     """
     lock_path = record_path.with_suffix(".lock")
     while True:
@@ -71,7 +63,6 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
                 file_lock.release_lock(stream)
         if handle.retired:
             if os.name == "nt":
-                # Windowsは保持中に消せない。解放後に他が開いていれば消せずに残り、sweepが片付ける。  pyfltr: allow-comment
                 with contextlib.suppress(OSError):
                     lock_path.unlink(missing_ok=True)
             with contextlib.suppress(OSError):
@@ -85,16 +76,12 @@ def save(path: pathlib.Path, record: dict[str, typing.Any]) -> None:
 
 
 SETTLED_TREATMENTS = frozenset({"adopt", "reject", "return", "done"})
-"""割当のWIの処置を終えたとみなす扱い（`lane_treatments.Treatment`）。  pyfltr: allow-comment"""
 
 
 def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    """割当のWI（`lane_wis`）・処置を終えていないWI（`remaining_wis`）・すべて処置済みか（`integrated`）を返す。
-
-    登録の`wis`と、統合が最終化で記録した扱い`treatments`から導く。
-    処置を終えたWIは、着手し直した後に`atk lane create`で割り当て直すと扱いを外す（`lane_create._reopen`）。
+    """処置を終えたWIは、着手し直した後に`atk lane create`で割り当て直すと扱いを外す（`lane_create._reopen`）。
     WIの状態だけでは、このレーンが着手し直したのか、別のレーンが引き取ったのかを区別できないためである。
-    旧い版が書いた処置済みWIの一覧は、終了済みの扱いへ移す。 pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     legacy = record.pop("selection", None)
     processed = record.pop("processed_wis", [])
@@ -114,11 +101,6 @@ RETURNED_KEY = "returned_wis"
 
 
 def record_returns(names: set[str], at: float) -> list[str]:
-    """明示的にinboxへ戻したWIを、そのWIを割り当てた登録へ返却として残し、残した割当識別子を返す。
-
-    回収の判定（`settled_wis`）が、成果を残さずに返したWIを割当の処置済みと見分けるための記録である。
-    統合中で登録を書けない割当では例外になり、記録の無い割当は回収が従来どおり保持する。 pyfltr: allow-comment
-    """
     recorded: list[str] = []
     for row in list_resources()["records"]:
         if not names & set(allocation(dict(row["record"]))["lane_wis"]):
@@ -158,7 +140,6 @@ def list_resources() -> dict[str, typing.Any]:
 
 
 def lane_wis() -> dict[str, frozenset[str]] | None:
-    """統合を終えていない割当ごとのWI。読めない登録があればNone。  pyfltr: allow-comment"""
     try:
         registrations = list_resources()
         if registrations["errors"]:

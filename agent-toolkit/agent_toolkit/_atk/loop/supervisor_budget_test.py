@@ -1,5 +1,3 @@
-"""週予算による起動待ちと通常の利用上限を、承認依頼と復帰を含めて照合する。  pyfltr: allow-comment"""
-
 import dataclasses
 import datetime
 

@@ -1,9 +1,3 @@
-"""期日の定期の仕事のうち、コマンドで進めるものの起動・回収・実施の記録。  pyfltr: allow-comment
-
-点検は子の起動と結果の読み取りだけを行い、終わりを待たない。
-子はスーパーバイザーの起動し直し（`execv`）の後も動き続けるので、記録した実行から結果を受け取る。
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -15,14 +9,10 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 COMMAND_TIMEOUT_SECONDS = 1500.0
-"""コマンドの仕事1回の上限。次の期日（最短30分）より前に打ち切って失敗を届ける。  pyfltr: allow-comment"""
 REVIEW_SECONDS = 24 * 3600.0
-"""理由と対象が変わらない結果を、オーケストレーターの判断を見直させるためにもう一度渡すまでの時間。  pyfltr: allow-comment"""
 
 
 class Commands:
-    """コマンドの仕事の進行。`Supervisor`が継承する。  pyfltr: allow-comment"""
-
     directory: pathlib.Path
     ops: Operations
     state: State
@@ -38,9 +28,8 @@ class Commands:
         periodic.record_command(self.directory, key, at)
 
     def _advance_commands(self, now: float) -> None:
-        """終わったコマンドの結果を受け取り、期日の来た仕事のコマンドを起動する。  pyfltr: allow-comment
-
-        前の結果が届いていない仕事は、届くまで次を動かさない（同じ仕事の項目を溜めないため）。
+        """前の結果が届いていない仕事は、届くまで次を動かさない（同じ仕事の項目を溜めないため）。
+        pyfltr: allow-comment(判断の理由)
         """
         st = self.state
         for key in list(st.periodic_runs):
@@ -66,11 +55,6 @@ class Commands:
                 self._start_command(key, now, done.get(key, st.periodic_origin or now), lost=False)
 
     def _take_glatasks_request(self) -> None:
-        """その場で始めた取り込みを、急ぐ定期の結果として項目にする。  pyfltr: allow-comment
-
-        定期の回が動いている間は、その結果と重ねないよう終わるまで残す。前の結果が届いていなければ、それを急がせて依頼は捨てる。
-        途中で落ちても同じ依頼からやり直せるよう、ファイルは状態を保存した後に消す。
-        """
         st, key = self.state, glatasks_request.JOB
         if key in st.periodic_runs or (request := glatasks_request.read(self.directory)) is None:
             return
@@ -93,7 +77,6 @@ class Commands:
 
     def _start_command(self, key: str, now: float, since: float, *, lost: bool) -> None:
         ident = f"{key}-{int(now)}"
-        # 起動の直後に落ちても、起動し直した後に結果を受け取れるよう先に記録する。  # pyfltr: allow-comment
         self.state.periodic_runs[key] = {"id": ident, "at": now, "since": since, "lost": lost}
         self._save()
         try:
@@ -105,12 +88,10 @@ class Commands:
         run = self.state.periodic_runs[key]
         result = self.ops.command_result(run["id"])
         if result is CommandState.LOST and self.state.drain is not None and periodic.is_new_work(key):
-            # 実施を記録しないので、終了待ちの解除か次の起動の後にやり直す。  # pyfltr: allow-comment
             del self.state.periodic_runs[key]
             self._save()
             return
         if result is CommandState.LOST:
-            # 実行中のホストかサービスの停止で消えた分は1回だけやり直し、続けて消えたら失敗として渡す。  # pyfltr: allow-comment
             if not run["lost"]:
                 self._start_command(key, now, run["since"], lost=True)
                 return
@@ -124,10 +105,8 @@ class Commands:
         self._finish_command(key, result)
 
     def _hands_over(self, key: str, result: CommandResult, now: float) -> bool:
-        """結果をオーケストレーターへ渡すかを決め、渡す理由と対象を記録する。  pyfltr: allow-comment
-
-        判断を済ませた同じ公開待ちを30分ごとに渡すと、1日48回の起こしが同じ判断を繰り返した（2026年12月24日）。
-        失敗のように`subject`のない結果は毎回渡し、記録も変えない。
+        """判断を済ませた同じ公開待ちを30分ごとに渡すと、1日48回の起こしが同じ判断を繰り返した（2026年12月24日）。
+        pyfltr: allow-comment(判断の理由)
         """
         handed = self.state.periodic_handed
         if not result.handoff:
@@ -142,7 +121,6 @@ class Commands:
         return True
 
     def _finish_command(self, key: str, result: CommandResult) -> None:
-        """実施を記録してから、渡す結果を項目にする。途中で落ちても、同じ実行から同じ項目を作り直す。  pyfltr: allow-comment"""
         st = self.state
         run = st.periodic_runs[key]
         self._record_command(key, run["at"])

@@ -1,8 +1,3 @@
-"""監査役の起動照会とオーケストレーターへの送信が同じ理由で失敗し続けた時の通知。  pyfltr: allow-comment
-
-外部（agents_server）は`supervisor_test`の偽物の操作で置き換える。
-"""
-
 from __future__ import annotations
 
 import json
@@ -24,8 +19,6 @@ def _ops(tmp_path: pathlib.Path) -> FakeOps:
 
 
 class _FailingAudits(FakeOps):
-    """監査役の起動照会だけを、`error`が設定されている間は例外で失敗させる。  pyfltr: allow-comment"""
-
     def __init__(self, tmp_path: pathlib.Path) -> None:
         super().__init__(tmp_path)
         self.error: Exception | None = None
@@ -105,7 +98,6 @@ def test_a_different_reason_restarts_the_count(tmp_path: pathlib.Path) -> None:
 
 
 def test_an_unsaved_message_notifies_once_and_again_after_a_delivery(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """turnの途中の送信は交代しないため、失敗が続けば通知の上限まで続く。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     supervisor.step(NOW + 10, "gen-1")
@@ -141,7 +133,6 @@ def test_an_unsaved_message_notifies_once_and_again_after_a_delivery(tmp_path: p
 def test_failures_of_other_operations_are_not_notified_while_one_is_notified(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """管理サービスの停止では監査役の照会と送信が同時に失敗するため、続く間の通知は1回にする。  pyfltr: allow-comment"""
     supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
     ops = supervisor.ops
     assert isinstance(ops, FakeOps)
@@ -161,7 +152,6 @@ def test_failures_of_other_operations_are_not_notified_while_one_is_notified(
 
 
 def test_a_failure_that_stopped_without_a_success_neither_suppresses_others_nor_lingers(tmp_path: pathlib.Path) -> None:
-    """送る伝言が無いと送信の成功も呼ばれないため、止んだ失敗の記録が残っても後の別の失敗を通知する。  pyfltr: allow-comment"""
     supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
     ops = supervisor.ops
     assert isinstance(ops, FakeOps)
@@ -181,7 +171,6 @@ def test_a_failure_that_stopped_without_a_success_neither_suppresses_others_nor_
 
 
 def test_a_continuing_failure_is_saved_only_at_the_save_interval(tmp_path: pathlib.Path) -> None:
-    """管理サービスが止まっている間の点検ごとの失敗で、state.jsonを毎回書き直さない。  pyfltr: allow-comment"""
     supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
     saves = []
     supervisor._save = lambda: saves.append(supervisor.state.failure_streaks["send"]["last"])  # type: ignore[method-assign]
@@ -193,7 +182,6 @@ def test_a_continuing_failure_is_saved_only_at_the_save_interval(tmp_path: pathl
 def test_failures_written_to_the_journal_are_found_by_the_service_check(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """続く失敗と点検の例外は候補になり、試し直しで直る1回だけの失敗は候補にならない。  pyfltr: allow-comment"""
     supervisor, _ = _started(tmp_path, ops)
 
     def broken(*_args: object, **_kwargs: object) -> object:

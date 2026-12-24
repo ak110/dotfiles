@@ -1,11 +1,15 @@
 import collections.abc
 import concurrent.futures
 import contextlib
+import html
 import http.client
 import http.server
 import json
+import logging
 import pathlib
 import queue
+import re
+import socket
 import threading
 import time
 import types
@@ -19,7 +23,6 @@ _TOKEN = "test-bearer"
 
 
 class _Gateway(http.server.ThreadingHTTPServer):
-    # supergatewayのセッションの扱い（初期化でIDを発行し、知らないIDへ404を返す）だけを再現する。  pyfltr: allow-comment
     daemon_threads = True
 
     def __init__(self) -> None:
@@ -103,7 +106,6 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
                 self._reply(202, None, session)
 
     def _reply_after_other_request(self, message: dict[str, object]) -> None:
-        # 上流のSDKは応答先を`id`だけで引き、後から来た同じ`id`の要求で上書きする。  pyfltr: allow-comment
         stream: queue.SimpleQueue[list[dict[str, object]]] = queue.SimpleQueue()
         self.gateway.streams[message["id"]] = stream
         self.gateway.both_waiting.wait()
@@ -188,8 +190,7 @@ def _client(gateway: _Gateway, monkeypatch: pytest.MonkeyPatch, tmp_path: pathli
     monkeypatch.setattr(server, "MASTER_BEARER_FILE", str(bearer))
     monkeypatch.setattr(server, "STORE_FILE", str(tmp_path / "store.json"))
     monkeypatch.setattr(server, "_upstream", _sessions.UpstreamSessions("127.0.0.1", gateway.server_port))
-    proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-    proxy.daemon_threads = True
+    proxy = server.ProxyServer(("127.0.0.1", 0), server.Handler)
     with _serving(proxy):
         yield _Client(proxy.server_port)
 
@@ -299,7 +300,6 @@ def test_restarted_proxy_keeps_the_upstream_session(
     assert client.send("POST", session, call)[0] == 200
     restart_proxy()
     assert client.send("POST", session, call)[0] == 200
-    # 上流では再起動前の要求が実行中の場合があり、同じ値だと古い結果が新しい要求へ届く。  # pyfltr: allow-comment
     before, after = gateway.requests
     assert before["id"] != after["id"] and before["params"] != after["params"]
     status, other, body = client.send("POST", None, {"id": 2, "method": "initialize", "params": {}})
@@ -351,10 +351,7 @@ def test_conflicting_get_stream_returns_method_not_allowed(gateway: _Gateway, cl
     assert client.send("GET", session)[0] == 405
 
 
-def test_owner_can_approve_while_others_keep_failing(
-    client: _Client, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    redirect = "https://client.example/callback"
+def _register_client(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, redirect: str) -> None:
     (tmp_path / "owner_code").write_text("correct", encoding="utf-8")
     (tmp_path / "cookie_secret").write_text("secret", encoding="utf-8")
     (tmp_path / "store.json").write_text(
@@ -366,6 +363,50 @@ def test_owner_can_approve_while_others_keep_failing(
     monkeypatch.setattr(server, "OWNER_CODE_FILE", str(tmp_path / "owner_code"))
     monkeypatch.setattr(server, "COOKIE_SECRET_FILE", str(tmp_path / "cookie_secret"))
     monkeypatch.setattr(server, "_auth_fails", {})
+
+
+def test_failed_approval_keeps_the_form_and_tells_what_to_do(
+    client: _Client, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    redirect = "https://client.example/callback"
+    _register_client(monkeypatch, tmp_path, redirect)
+    fields = {
+        "client_id": "cli",
+        "redirect_uri": redirect,
+        "state": "state<1>",
+        "code_challenge": "challenge",
+        "code_challenge_method": "S256",
+        "resource": "https://pc.example/mcp",
+    }
+
+    def approve(code: str, **changes: str) -> tuple[int, str]:
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", client.port, timeout=10)) as connection:
+            form = urllib.parse.urlencode({**fields, "owner_code": code, **changes})
+            connection.request("POST", "/oauth/authorize", form, {"Content-Type": "application/x-www-form-urlencoded"})
+            response = connection.getresponse()
+            return response.status, html.unescape(response.read().decode())
+
+    status, page = approve("wrong")
+    assert status == 403
+    assert "owner_codeが違います" in page
+    assert 'name="owner_code"' in page
+    assert "wrong" not in page
+    for name, value in fields.items():
+        assert f'name="{name}" value="{value}"' in page
+    assert approve("wrong", redirect_uri="https://evil.example/") == (403, '{"error": "access_denied"}')
+    for _ in range(server.AUTH_FAIL_MAX):
+        approve("wrong")
+    status, page = approve("correct")
+    assert status == 429
+    assert f"約{server.AUTH_FAIL_WINDOW // 60}分後に入力し直してください" in page
+    assert 'name="owner_code"' in page
+
+
+def test_owner_can_approve_while_others_keep_failing(
+    client: _Client, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    redirect = "https://client.example/callback"
+    _register_client(monkeypatch, tmp_path, redirect)
     clock = [1000.0]
     monkeypatch.setattr(server, "time", types.SimpleNamespace(time=time.time, monotonic=lambda: clock[0]))
 
@@ -398,3 +439,44 @@ def test_owner_can_approve_while_others_keep_failing(
 
     clock[0] += server.AUTH_FAIL_WINDOW + 1
     assert approve("correct", "203.0.113.1")[0] == 302
+
+
+def test_idle_connections_do_not_add_threads_beyond_the_limit() -> None:
+    proxy = server.ProxyServer(("127.0.0.1", 0), server.Handler, limit=1)
+
+    def healthy() -> bool:
+        connection = http.client.HTTPConnection("127.0.0.1", proxy.server_port, timeout=10)
+        with contextlib.closing(connection):
+            try:
+                connection.request("GET", "/healthz")
+                return connection.getresponse().status == 200
+            except ConnectionError:
+                return False
+
+    with _serving(proxy):
+        with socket.create_connection(("127.0.0.1", proxy.server_port), timeout=10):
+            assert not healthy()
+        while not healthy():
+            time.sleep(0.01)
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [("/healthz", "INFO 127.0.0.1 GET /healthz"), ("/none?code=value", "WARNING 127.0.0.1 [redacted]")],
+)
+def test_log_shows_when_and_how_severe(client: _Client, capsys: pytest.CaptureFixture[str], path: str, expected: str) -> None:
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    root.handlers = []
+    try:
+        server.configure_logging()
+        connection = http.client.HTTPConnection("127.0.0.1", client.port, timeout=10)
+        with contextlib.closing(connection):
+            connection.request("GET", path)
+            connection.getresponse().read()
+    finally:
+        root.handlers = handlers
+        root.setLevel(level)
+    line = capsys.readouterr().out
+    assert re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4} ", line)
+    assert expected in line and "value" not in line

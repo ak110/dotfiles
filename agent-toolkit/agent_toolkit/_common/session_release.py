@@ -1,5 +1,3 @@
-"""レーン回収の解放要求を所有MCPサーバーへ渡す、一時ファイルのプロトコル。"""
-
 from __future__ import annotations
 
 import hashlib
@@ -45,11 +43,6 @@ def request_release(
     state_root: pathlib.Path | None = None,
     worktree_paths: tuple[pathlib.Path, ...] | None = None,
 ) -> str | None:
-    """終了済みの資源の解放応答を期限まで待ち、保持が必要なら理由を返す。
-
-    所有者のプロセスは登録順の先頭であり、解放後も存続する。後続の実行プロセスと、
-    worktreeのcwd保持は呼出側の再走査と合わせて検収する。
-    """
     resolution = session_registry.resolve(session_id, state_root=state_root)
     if resolution.phase not in session_registry.END_PHASES:
         return None

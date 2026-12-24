@@ -1,8 +1,5 @@
-"""Codex App Serverを再現する共有クライアント。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import contextlib
 import json
@@ -20,8 +17,6 @@ from agent_toolkit._testing.agents_server_support_common import install_backend
 
 
 class FakeCodexClient:
-    """Codex App Server要求を記録する偽クライアント。"""
-
     def __init__(self) -> None:
         self.requests: list[tuple[str, dict[str, Any]]] = []
         self.closed = False
@@ -55,7 +50,6 @@ class FakeCodexClient:
                         tempfile.TemporaryDirectory(prefix="fake-codex-rollout-")
                     )
                 path = pathlib.Path(self._rollout_directory) / f"{thread_id}.jsonl"
-                # Codex CLI 0.164.0のsession_metaを保存し、thread/readのpathとして返す。
                 path.write_text(
                     json.dumps(
                         {
@@ -128,8 +122,6 @@ class LostTurnStartClient(FakeCodexClient):
 
 
 class SteerRaceClient(FakeCodexClient):
-    """steer拒否とturn終了の競合を再現する偽クライアント。"""
-
     def __init__(self) -> None:
         super().__init__()
         self.steer_called = asyncio.Event()
@@ -246,7 +238,6 @@ class HoldingTurnStartClient(FakeCodexClient):
 async def _pending_codex_manager[PendingCodexClient: HoldingTurnStartClient](
     monkeypatch: pytest.MonkeyPatch, client_type: type[PendingCodexClient]
 ) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, codex_backend.AppServerManager, PendingCodexClient]]:
-    """保留したturn/start応答を持つCodex再開テストの共通入力を作成する。"""
     async with server_manager.AgentsServerManager() as manager:
         backend = codex_backend.AppServerManager(manager.sessions, manager._condition)
         client = client_type(backend)
@@ -264,7 +255,6 @@ async def _start_blocked_codex_resume(
     client: HoldingTurnStartClient,
     session_id: str,
 ) -> None:
-    """turn開始を確認した後、別の継続要求の短い期限切れを起こす。"""
     manager._start_resume(manager.expired_sessions[session_id], "準備指示", None)
     await client.turn_start_received.wait()
     with pytest.raises(TimeoutError, match=f"send_message timed out: {session_id}"):

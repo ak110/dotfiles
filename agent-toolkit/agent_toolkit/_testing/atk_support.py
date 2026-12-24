@@ -28,7 +28,6 @@ _PROJECT_ROOT = _ATK_PATH.parents[1]
 
 
 def _install_myrepo_git_fake(monkeypatch: pytest.MonkeyPatch, myrepo: pathlib.Path) -> list[_GitCall]:
-    """`myrepo`を`github.com/example/myrepo`の作業ツリーとして答えるGitの偽装へ`subprocess.run`を差し替え、記録する呼び出しの列を返す。"""
     git_calls: list[_GitCall] = []
 
     def fake_run(cmd: list[str], *_args: object, **kwargs: object) -> subprocess.CompletedProcess[Any]:
@@ -78,11 +77,6 @@ def _isolate_agent_and_managed_temp_environment(
 
 
 def _child_config_env() -> dict[str, str]:
-    """子の`atk`へ渡す全設定キーの環境変数を、設定の初期値から組み立てる。
-
-    `config show`がCodexの系列名を解決するために`codex` CLIを起動しないよう、
-    工程別候補のCodex系列名を完全IDで上書きする。
-    """
     env: dict[str, str] = {}
     for key in _config._MUTABLE_KEY_DEFAULTS:  # noqa: SLF001
         value = _config.mutable_setting_default(key)
@@ -95,10 +89,6 @@ def _child_config_env() -> dict[str, str]:
             )
         env[f"AGENT_TOOLKIT_CONFIG_{key.upper()}"] = value
     return env
-
-
-# 端末幅の固定化は`_testing.pytest_plugin`の`_fixed_terminal_size`autouseフィクスチャへ集約する
-# （`shutil`モジュール差し替えのため個別テストファイルへの重複定義は不要）。
 
 
 def _make_subprocess_fake(
@@ -165,8 +155,6 @@ def _setup_notes_with_pending_commit(tmp_path: pathlib.Path, *, pending: bool = 
 
 _SYNC_MUTATION_ENTRIES = ("wi start-processing",)
 
-"""終了時に未pushを判定する操作のコマンド。`wi start-processing`は代役が実際にcommitし、送信を試みる。"""
-
 _NON_SAVING_ENTRIES = (
     "add --dry-run",
     "edit --dry-run",
@@ -175,8 +163,6 @@ _NON_SAVING_ENTRIES = (
     "answer without target",
     "check-alerts",
 )
-
-"""commitも未pushの送信も試みずに成功で終わる`atk wi`の操作。"""
 
 _EDIT_TARGET = "20260714-000001-001.md"
 
@@ -187,11 +173,9 @@ _DRY_RUN_SUCCESS = "成功: 投入前の検証が成立した（--dry-runのた�
 
 
 def _prepare_sync_mutation(entry: str, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """同期対象操作のコマンドごとに外部への作用を差し替え、`atk.main`へ渡す引数を返す。"""
     if entry == "wi start-processing":
 
         def commit_in_lock(_args: Any, notes: pathlib.Path, *_rest: Any) -> None:
-            # 実物と同じく、ロック内でcommitしてから未pushの送信を試みる。
             with _wi_sync.repo_lock(notes):
                 (notes / "started.txt").write_text("started\n", encoding="utf-8")
                 _wi_sync.commit_and_push(notes, "chore: start", ["started.txt"])
@@ -232,7 +216,6 @@ def _prepare_non_saving_operation(
         monkeypatch.setenv("EDITOR", "true")
         return ["wi", "answer"]
     del notes
-    # CIの照会は外部サービスを呼ぶため、失敗のない監視結果（投入0件）へ差し替える。
     monkeypatch.setattr(
         _wi_alerts, "check_and_submit_alerts", lambda *_args, **_kwargs: types.SimpleNamespace(submitted=0, failures=())
     )
@@ -264,7 +247,6 @@ with git_sync.repo_lock(notes):
 
 
 def _assert_review_table_recovery_error(error: str) -> None:
-    """失敗行に続く次の操作の行が、列位置とtrack値の修復案内を含むことを確かめる。"""
     error_lines = error.splitlines()
     assert error_lines[0].startswith("失敗: ")
     next_action = error_lines[1]

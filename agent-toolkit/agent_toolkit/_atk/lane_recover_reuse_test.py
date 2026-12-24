@@ -1,5 +1,3 @@
-"""中断した部分統合済みレーンの番号を別のレーンが使う間に、旧登録だけを回収する契約を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json

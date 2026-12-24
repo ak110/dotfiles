@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
-import os
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +13,7 @@ import session_ci_first_runs
 from agent_toolkit._atk import run_script
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from cost_metrics import _new_week, _queue_metrics, _week, first_pass_metrics
-from cost_metrics_test import _claude, _codex, _commit, _run
+from cost_metrics_test import _commit, _run
 from cost_metrics_test import _dataset as _dataset
 
 
@@ -167,11 +166,6 @@ def test_review_metrics_exclude_judgments_from_both_public_metrics(dataset, caps
 
 
 def test_review_metrics_exclude_rows_written_with_the_documented_self_record_label(dataset, capsys) -> None:
-    """規範が定める書き出しで担当が足した3種類の行を、両CLIが指摘の件数から外す。
-
-    書き出しと規範の現物の一致は`agent-toolkit/review_table_label_invariant_test.py`が確かめる。
-    pyfltr: allow-comment
-    """
     label = "担当の記録:"
     _claude, _codex, repo = dataset
     table = repo / "plans/ci/check.exec-review.tsv"
@@ -250,7 +244,7 @@ def test_first_pass_preserves_failure_and_period() -> None:
     end = datetime.datetime.fromisoformat("2026-11-01T00:00:00+00:00")
     first = {
         "work": "plans/a.md",
-        "stage": "ci",
+        "stage": "review",
         "timestamp": start,
         "source": "run:1",
         "workflow": "process-wi",
@@ -305,80 +299,14 @@ def test_ci_period_leaves_failed_list_unsettled(
     previous, current = [row for row in rows if row["kind"] == "cost-metrics-ci-period"]
     assert previous["first_failure_count"] is previous["rerun_comparison_missing_count"] is None
     assert current["first_failure_count"] is None and current["rerun_comparison_missing_count"] == 1
-    assert current["first_failures"] == [] and current["session_coverage"]["by_runtime"] is not None
+    assert current["first_failures"] == []
     assert shared["issues"] == rows[-1]["ci_runs"]["issues"]
 
 
-def test_first_ci_failure_evidence_is_opt_in_and_uses_the_recorded_run(
+def test_first_ci_failure_evidence_is_opt_in_and_ci_only_reads_no_conversation(
     dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _, codex, _ = dataset
-    time = "2026-10-06T12:00:00+00:00"
     url = "https://github.com/example/project/actions/runs/21"
-    entries = _codex(time, "publisher")
-    entries[0]["payload"].update(
-        {"cwd": "/repo", "git": {"branch": "main", "repository_url": "https://github.com/example/project.git"}}
-    )
-    child_id = "33333333-3333-4333-8333-333333333333"
-    child = _codex(time, child_id)
-    child[0]["payload"].update(entries[0]["payload"] | {"id": child_id})
-    write_jsonl(codex / f"2026/10/06/rollout-reviewer-{child_id}.jsonl", child)
-    calls_and_results = (
-        ("table", "atk review-table show /plans/one.exec-review.tsv", ""),
-        (
-            "review-start",
-            "agents_server start "
-            + json.dumps({"subagent_md_path": "exec-review", "計画": "/plans/one.md"}, ensure_ascii=False),
-            json.dumps({"session_id": child_id}),
-        ),
-        (
-            "formal-review",
-            "atk agents wait",
-            f"本文開始: session_id={child_id}\n状態: completed\nレビューHEAD: {'b' * 40}\n未解決の指摘数: 0\n読者別探索: {{}}\n"
-            f"レビュー開始時点: {'c' * 40}\n前回確認版の開始時点: なし\n前回確認版HEAD: なし\n"
-            f"work.md 完成条件1: 達成 — 根拠: test PASSED\n本文終了: session_id={child_id}\n",
-        ),
-        (
-            "baseline",
-            "atk run-script wait-ci -- --write-baseline /before --repo example/project --ref refs/heads/main "
-            "--source-ref HEAD --sha " + "b" * 40,
-            "[wait_ci] baseline保存: /before (0件)",
-        ),
-        ("first", "atk run-script wait-ci -- --baseline /before", f"CI: completed/failure {url}"),
-        ("retry", "atk run-script wait-ci -- --baseline /before", f"CI: completed/success {url}"),
-        (
-            "unlinked",
-            "atk run-script wait-ci -- --wait-sha " + "a" * 40,
-            "CI: completed/success https://github.com/other/project/actions/runs/9",
-        ),
-    )
-    for second, (call_id, command, result) in enumerate(calls_and_results, 1):
-        stamp = f"2026-10-06T12:00:0{second}+00:00"
-        entries.extend(
-            (
-                {
-                    "timestamp": stamp,
-                    "type": "response_item",
-                    "payload": {
-                        "type": "function_call",
-                        "name": "mcp__agents_server__start" if call_id == "review-start" else "exec_command",
-                        "call_id": call_id,
-                        "arguments": json.dumps(
-                            {"subagent_md_path": "exec-review", "extra_params": {"計画": "/plans/one.md"}}
-                            if call_id == "review-start"
-                            else {"cmd": command, "workdir": "/repo"},
-                            ensure_ascii=False,
-                        ),
-                    },
-                },
-                {
-                    "timestamp": stamp,
-                    "type": "response_item",
-                    "payload": {"type": "function_call_output", "call_id": call_id, "output": result},
-                },
-            )
-        )
-    write_jsonl(codex / "2026/10/06/rollout-publisher.jsonl", entries)
     calls = []
 
     def collect(run_url: str, **_kwargs: Any) -> dict[str, Any]:
@@ -405,14 +333,16 @@ def test_first_ci_failure_evidence_is_opt_in_and_uses_the_recorded_run(
     failed = units[url]
     assert (failed["first_outcome"], failed["latest_outcome"], failed["attempts"]) == ("failure", "success", 2)
     assert failed["ci_failure_evidence"]["jobs"] == [{"job": "unit-tests", "steps": ["pytest"]}]
-    assert failed["source"].startswith("codex:") and failed["review_tables"] == ["one.exec-review.tsv"]
-    unlinked = units["https://github.com/example/project/actions/runs/22"]
-    assert (unlinked["first_outcome"], unlinked["source"], unlinked["review_tables"]) == ("success", None, [])
-    assert all("ci_observations" not in item for item in ci_groups)
+    assert units["https://github.com/example/project/actions/runs/22"]["first_outcome"] == "success"
 
     calls.clear()
     monkeypatch.setattr(cost_metrics, "collect_ci_failure", collect)
     claude_root, codex_root, notes = map(str, dataset)
+
+    def unexpected(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("公開CIの集計は会話の記録を開かない")
+
+    monkeypatch.setattr(cost_metrics, "_session_metrics", unexpected)
     assert (
         cost_metrics.main(
             [
@@ -538,41 +468,11 @@ def test_only_mode_rejects_conflicting_switch(other: str, capsys: pytest.Capture
     assert "--only" in stderr and other in stderr and "併用できません" in stderr
 
 
-def test_ci_first_runs_in_continued_session_are_attributed_in_each_period(
+def test_ci_comparison_prints_each_period_as_a_single_period_run(
     dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    claude, _, _ = dataset
-    start = "2026-10-06T12:00:00+09:00"
     later = "2026-10-12T00:00:00+09:00"
-    entries = _claude(start)
     base = "https://github.com/example/project/actions/runs/"
-    for index, (stamp, run) in enumerate(((start, 1), (later, 1), (later, 2)), 1):
-        call = str(index)
-        entries.extend(
-            (
-                {
-                    "timestamp": stamp,
-                    "type": "assistant",
-                    "message": {
-                        "role": "assistant",
-                        "content": [
-                            {"type": "tool_use", "id": call, "name": "Bash", "input": {"command": "atk run-script wait-ci"}}
-                        ],
-                    },
-                },
-                {
-                    "timestamp": stamp,
-                    "type": "user",
-                    "message": {
-                        "role": "user",
-                        "content": [
-                            {"type": "tool_result", "tool_use_id": call, "content": f"CI: completed/failure {base}{run}"}
-                        ],
-                    },
-                },
-            )
-        )
-    write_jsonl(claude / "project-a" / "parent.jsonl", entries)
     _github_runs(
         monkeypatch,
         [
@@ -581,49 +481,28 @@ def test_ci_first_runs_in_continued_session_are_attributed_in_each_period(
         ],
         {},
     )
+    monkeypatch.setattr(cost_metrics, "collect_ci_failure", lambda _url, **_kwargs: {"jobs": []})
     periods = (
         ("2026-10-05T00:00:00+09:00", "2026-10-11T23:59:59.999999+09:00", 1),
         (later, "2026-10-19T00:00:00+09:00", 2),
     )
-    damaged = claude / "one-broken-record.jsonl"
-    damaged.write_text("not JSON\n", encoding="utf-8")
-    before_later = datetime.datetime.fromisoformat(periods[0][1]).timestamp()
-    os.utime(damaged, (before_later, before_later))
-    baseline = []
+    single = []
     for since, until, run in periods:
-        found = []
-        for mode in [("--ci-failure-evidence",), ("--only", "ci")]:
-            monkeypatch.setattr(session_ci_failure_evidence, "collect", lambda _url, **_kwargs: {"jobs": []})
-            monkeypatch.setattr(cost_metrics, "collect_ci_failure", lambda _url, **_kwargs: {"jobs": []})
-            rows = _run(dataset, capsys, "--since", since, "--until", until, *mode)
-            groups = [g for row in rows if row["kind"] == "cost-metrics-week" for g in row["first_pass"] if g["stage"] == "ci"]
-            units = [unit for group in groups for unit in group["units"]]
-            assert [unit["run_url"] for unit in units] == [f"{base}{run}"]
-            assert units[0]["first_outcome"] == "failure" and units[0]["source"].startswith("claude:parent:")
-            assert sum(group["observed_count"] for group in groups) == 1
-            found.append(units)
-        assert found[0] == found[1]
-        baseline.append(rows)
+        rows = _run_in_process(dataset, capsys, "--only", "ci", "--since", since, "--until", until)
+        (group,) = [group for row in rows if row["kind"] == "cost-metrics-week" for group in row["first_pass"]]
+        assert [(unit["run_url"], unit["first_outcome"]) for unit in group["units"]] == [(f"{base}{run}", "failure")]
+        assert group["observed_count"] == 1
+        single.append([row for row in rows if row["kind"] != "cost-metrics-ci-period"])
 
     rows = _run_in_process(
         dataset, capsys, "--only", "ci", "--previous-since", periods[0][0], "--since", later, "--until", periods[1][1]
     )
-    for index, period in enumerate(("previous", "current")):
-        details = [
-            {k: v for k, v in row.items() if k != "period"}
+    for expected, period in zip(single, ("previous", "current"), strict=True):
+        assert [
+            {key: value for key, value in row.items() if key != "period"}
             for row in rows
             if row.get("period") == period and row["kind"] != "cost-metrics-ci-period"
-        ]
-        expected = [row for row in baseline[index] if row["kind"] != "cost-metrics-ci-period"]
-        assert details == expected
-    coverage = {
-        row["period"]: row["by_runtime"]["claude"]["unreadable_record_count"]
-        for row in rows
-        if row["kind"] == "cost-metrics-coverage"
-    }
-    assert coverage == {"previous": 1, "current": 0}
-    assert rows[-1]["since"] == datetime.datetime.fromisoformat(later).astimezone().isoformat()
-    assert rows[-1]["until"] == datetime.datetime.fromisoformat(periods[1][1]).astimezone().isoformat()
+        ] == expected
 
 
 @pytest.mark.parametrize("repo", ["ak110/dotfiles", "example/project"])

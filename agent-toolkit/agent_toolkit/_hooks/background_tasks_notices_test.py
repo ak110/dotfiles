@@ -1,5 +1,3 @@
-"""background_tasks_noticesの契約テスト。"""
-
 import pathlib
 
 import pytest

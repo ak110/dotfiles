@@ -1,5 +1,3 @@
-"""接続と記録先の起動契約を、backendから子環境への受け渡しで検証する。"""
-
 import asyncio
 import contextlib
 import json
@@ -28,7 +26,7 @@ from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_
 
 
 async def _ignore_message(_value: dict[str, Any]) -> None:
-    """起動失敗までの試験で使う非同期受信先。"""
+    pass
 
 
 @pytest.mark.parametrize("kind", ["subscription", "payg", "inherit"])

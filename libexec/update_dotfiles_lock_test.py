@@ -1,5 +1,3 @@
-"""update_dotfilesの標準indexロックの待機・残存ロック回収の試験。"""
-
 import contextlib
 import json
 import os
@@ -129,7 +127,6 @@ def test_update_waits_for_lock_released_by_live_owner(monkeypatch: pytest.Monkey
     ),
 )
 def test_update_reclaims_lock_without_owner_record(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """従来のupdate-dotfilesが残したロック（所有記録なし）をGit・更新主体の不在を確認して回収し、更新を進める。"""
     local, lock = _repository(monkeypatch, tmp_path)
     before = _dirty_snapshot(local)
     lock.write_bytes(b"")
@@ -150,7 +147,6 @@ def test_update_reclaims_lock_without_owner_record(monkeypatch: pytest.MonkeyPat
 )
 @pytest.mark.parametrize("reuse", [False, True])
 def test_update_reclaims_lock_of_finished_owner(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, reuse: bool) -> None:
-    """所有者が終了した記録つきロックを、再観測を待たずに回収する。PIDの再利用も終了とみなす。"""
     _local, lock = _repository(monkeypatch, tmp_path)
     lock.write_bytes(b"")
     if reuse:
@@ -192,7 +188,6 @@ def test_update_keeps_lock_and_explains_when_owner_is_not_gone(
     capsys: pytest.CaptureFixture[str],
     cause: str,
 ) -> None:
-    """生存中・照会不能・Git操作中・他の更新主体ありのロックは回収せず、期限内に非0で終え、診断を残す。"""
     local, lock = _repository(monkeypatch, tmp_path)
     before = _dirty_snapshot(local)
     lock.write_bytes(b"")
@@ -223,7 +218,6 @@ def test_update_keeps_lock_and_explains_when_owner_is_not_gone(
             lambda *_args, **_kwargs: iter([_FakeUpdater("python", ["python", "update_dotfiles.py"])]),
         )
     if cause == "worker":
-        # 更新jobの実worker（`update_dotfiles_job.py --worker <job ID>`）のコマンドライン。
         worker = _FakeUpdater("python", [sys.executable, "libexec/update_dotfiles_job.py", "--worker", "job-1"])
         monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([worker]))
     if cause == "scan-denied":
@@ -332,7 +326,6 @@ def test_update_reruns_after_real_forced_stop(
 def test_lock_creation_only_file_exists_error_is_classified_as_lock(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """ロック作成以外の`FileExistsError`は標準ロックの競合として扱わない。"""
     local, lock = _repository(monkeypatch, tmp_path)
     before = _dirty_snapshot(local)
 
@@ -410,7 +403,6 @@ def test_update_waits_for_real_git_holding_index_lock(monkeypatch: pytest.Monkey
     ),
 )
 def test_update_deducts_lock_wait_from_timeout(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """ロックの待機に使った時間を、更新へ渡す上限から差し引く。"""
     _local, lock = _repository(monkeypatch, tmp_path)
     lock.write_bytes(b"")
     _live_record(lock)
@@ -479,7 +471,6 @@ def test_plugin_pull_recovers_from_stale_lock_and_shares_deadline(
 def test_plugin_pull_does_not_retry_when_lock_is_live(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """生存中の所有者のロックでは再実行せず、診断を標準エラーへ出す。"""
     plugin, lock = _repository(monkeypatch, tmp_path)
     lock.write_bytes(b"")
     _live_record(lock)

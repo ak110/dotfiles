@@ -1,8 +1,3 @@
-"""共通の再開（`libexec/update_stopped.ps1`）と、cmd.exeの終了経路からの再開をWindowsで実行して検証する。
-
-pyfltr: allow-comment
-"""
-
 import os
 import pathlib
 import shutil
@@ -77,7 +72,6 @@ def _calls(tmp_path: pathlib.Path) -> list[str]:
 
 
 def test_resume_starts_stopped_and_keeps_unknown_markers(tmp_path: pathlib.Path) -> None:
-    """目印のある常駐を起動して目印を消し、知らない名前の目印は新しい版の再開に任せて残す。  pyfltr: allow-comment"""
     environment = _environment(tmp_path, "desktop-commander-mcp", "future-service")
     result = _resume(_libexec(tmp_path), environment)
     assert result.returncode == 0, result.stderr
@@ -88,7 +82,6 @@ def test_resume_starts_stopped_and_keeps_unknown_markers(tmp_path: pathlib.Path)
 
 
 def test_media_remote_resume_failure_keeps_marker(tmp_path: pathlib.Path) -> None:
-    """pytoolsがなく起動できない回は、失敗を伝えて目印を残し、終了コードは変えない。  pyfltr: allow-comment"""
     environment = _environment(tmp_path, "media-remote")
     result = _resume(_libexec(tmp_path), environment)
     assert result.returncode == 0, result.stderr
@@ -117,10 +110,6 @@ def _copy_launcher(tmp_path: pathlib.Path) -> pathlib.Path:
 @pytest.mark.parametrize("stopped", [True, False], ids=["止めた常駐あり", "止めた常駐なし"])
 @pytest.mark.parametrize("route", ["bootstrap", "body", "job-bootstrap"])
 def test_launcher_resumes_on_exit_paths(tmp_path: pathlib.Path, route: str, stopped: bool) -> None:
-    """bootstrapの失敗、本体を起動できない回、jobのbootstrapの失敗のどれでも、終了前に共通の再開を通る。
-
-    pyfltr: allow-comment
-    """
     bootstrap = "exit 7\n" if route == "bootstrap" else "if ($PrepareOnly) { exit 1 }\nexit 0\n"
     if route != "bootstrap":
         bootstrap = "param($UvPath, [switch]$PrepareOnly, [switch]$PrintPython, [switch]$ReportOnly)\n" + bootstrap
@@ -130,7 +119,6 @@ def test_launcher_resumes_on_exit_paths(tmp_path: pathlib.Path, route: str, stop
     environment.pop("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", None)
     if route == "job-bootstrap":
         environment["CODEX_THREAD_ID"] = "fixture"
-    # uv.exeがないため、本体の経路では本体を起動できずに終わる。  pyfltr: allow-comment
     result = subprocess.run(
         ["cmd.exe", "/d", "/c", str(launcher)],
         env=environment,
@@ -240,8 +228,6 @@ public class Body {
     return root / "body.exe"
 
 
-# CTRL_C_EVENTは同じconsole全体へ届く。新規consoleで起動した専用の送信役だけが、  pyfltr: allow-comment
-# 参加者を照合してから送る。cmdの表示を待って、実際の入力バッファに回答する。  pyfltr: allow-comment
 _CONSOLE_DRIVER = r"""
 import ctypes as c
 import msvcrt

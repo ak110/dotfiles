@@ -1,5 +1,3 @@
-"""証拠抽出の`--user-events`照会（`session_evidence_user_events.py`）を、`session_review_evidence.py`の起動で検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -50,7 +48,6 @@ def test_user_events_includes_queued_image_caption(tmp_path: pathlib.Path, capsy
 def test_plugin_origin_and_human_inputs(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], command: str, *, content_array: bool
 ) -> None:
-    """Claude Code 2.1.295のorigin付き記録と同形の人間入力を、生成元だけ変えて対照する。"""
     content = [{"type": "text", "text": command}] if content_array else command
     entries = [{"type": "user", "message": {"role": "user", "content": "依頼"}}]
     for origin in (
@@ -168,12 +165,10 @@ def test_claude_session_id_unknown_returns_error(
 
 
 def _claude_user_record(content: object, timestamp: str, **fields: object) -> dict:
-    """Claude Codeのユーザーロールの記録を返す。"""
     return {"type": "user", "message": {"role": "user", "content": content}, "timestamp": timestamp, **fields}
 
 
 def _codex_user_record(text: str, timestamp: str) -> dict:
-    """Codexのユーザーロールのmessage記録を返す。"""
     return {
         "timestamp": timestamp,
         "type": "response_item",
@@ -181,9 +176,6 @@ def _codex_user_record(text: str, timestamp: str) -> dict:
     }
 
 
-# 中断の標識、`<bash-stdout>`、`<command-message>`、`<bash-input>`、`<pasted_content`の各記録は
-# Claude Code 2.1.281〜2.1.291の実記録（`~/.claude/projects`配下）から、本文の格納先（文字列かtext要素の配列か）と
-# 中断の標識に付く`interruptedMessageId`、人間の入力に付く`origin`の形を写した。本文は短縮した。
 _CLAUDE_INTERRUPT = "[Request interrupted by user]"
 
 
@@ -211,7 +203,6 @@ _CLAUDE_BASH_STDOUT = "<bash-stdout>+ FS_UUID=24d572ab\n+ MD_SECTORS=620976256</
 _CLAUDE_PASTED = '\n\n<pasted_content id="261b">\n言ってること逆では…？\n</pasted_content id="261b">\n'
 
 
-# Codexの各記録は2026年8月〜10月のrollout（`~/.codex/sessions`配下）の`response_item`の`message`から形を写した。
 _CODEX_INTERNAL_CONTEXT = (
     '<codex_internal_context source="goal">\nContinue working toward the active thread goal.\n</codex_internal_context>'
 )
@@ -331,12 +322,6 @@ def test_codex_async_answers_keep_identity_context_and_candidate_kind(
 def test_user_events_excludes_runtime_markers_and_keeps_human_forms(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], host: str
 ) -> None:
-    """実行環境の出力と中断の標識を発話から除き、人間が入力した形式は本文を変えずに返す。
-
-    除き損なうと、WI投入担当が実行環境の出力や中断の定型文を人間の発話として逐語引用する。
-    人間の形式を除くと、手動のスキル起動や貼り付けた本文が出所から失われる。
-    `--since`を省略した照会で、記録の最初の発話から返ることも確かめる。
-    """
     if host == "claude":
         entries = [
             _claude_user_record("最初の依頼", "2026-09-01T00:00:01Z", origin={"kind": "human"}),

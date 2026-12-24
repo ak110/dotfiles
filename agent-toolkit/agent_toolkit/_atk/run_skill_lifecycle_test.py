@@ -1,5 +1,3 @@
-"""run skill lifecycleの契約を検証する。"""
-
 from __future__ import annotations
 
 import argparse
@@ -325,10 +323,6 @@ def test_batch_parent_exit_preserves_live_child(
 def test_child_session_does_not_inherit_restart_spec(
     engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """本作業のセッションへ再起動要求の受け渡し先を渡さない。  pyfltr: allow-comment
-
-    渡ると、セッションの子孫が起動元へ再起動対象を書き込める。
-    """
     monkeypatch.setenv("AGENT_TOOLKIT_RESTART_SPEC", str(engine_env.records / "restart-spec.json"))
 
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "my-skill"], capsys)
@@ -342,10 +336,6 @@ def test_child_session_does_not_inherit_restart_spec(
 def test_child_session_carries_launcher_pid(
     engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """起動した会話へ自身のPIDを渡す。  pyfltr: allow-comment
-
-    エージェントのツールから実行しても、振り返りの待ちへの登録を外させない。
-    """
     monkeypatch.setenv(session_activity.LAUNCHER_PID_ENV, "0")
 
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "my-skill"], capsys)
@@ -382,7 +372,6 @@ def test_descendant_holding_output_does_not_delay_result(
 def test_abnormal_session_exit_propagates_code_with_failure_line(
     engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """子セッションの非0終了はその終了コードと、ログの場所を含む失敗行を標準エラーへ返す。"""
     monkeypatch.setenv("FAKE_SESSION_EXIT", "3")
 
     code, out, err = _run(["--target-repo", str(engine_env.repo), "my-skill"], capsys)
@@ -445,10 +434,6 @@ def test_same_skill_is_not_started_twice_but_other_skill_runs(
 def test_timeout_terminates_session_and_descendants(
     engine_env: _Env, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """時間上限を超えると子セッションと子孫を終了させ、124と失敗行で終わる。
-
-    子孫が残ると、定期実行のたびに終わらないプロセスが積み上がる。
-    """
     pid_file = tmp_path / "grandchild.pid"
     monkeypatch.setenv("FAKE_SESSION_SPAWN_PID_FILE", str(pid_file))
 
@@ -477,7 +462,6 @@ def test_unreclaimed_timeout_is_failure_and_resume_reclaims_same_descendant(
     real_stop = process_tree.stop_tree_by_pid
 
     def leave_grandchild(pid: int, **kwargs: typing.Any) -> process_tree.TreeStopResult | None:
-        # 子だけを終了させ、停止できない孫が残った停止結果を返す（停止の失敗の注入）。
         del kwargs
         root = psutil.Process(pid)
         grandchild = psutil.Process(int(pid_file.read_text(encoding="utf-8")))
@@ -644,7 +628,6 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
         )
     launcher = [sys.executable, "-c", "import sys; from agent_toolkit import atk; atk.main(sys.argv[1:])", "run-skill"]
     if os.name == "nt":
-        # WindowsのCreateProcessは試験用のshebangを実行しない。偽Codexの起動だけを実Pythonへ変換する。  # pyfltr: allow-comment
         bootstrap = textwrap.dedent("""
             import subprocess
             import sys

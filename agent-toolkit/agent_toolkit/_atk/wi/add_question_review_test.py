@@ -17,7 +17,6 @@ _CODEX_SESSION = "01a2aaaa-1111-7222-8333-444455556666"
 
 
 def _launch(role: str) -> str:
-    """runnerが渡した本文と同じく、末尾に印を付けた起動の依頼を返す。  pyfltr: allow-comment"""
     header = task_documents.task_prompt_header(pathlib.Path(f"/plugin/skills/delegate/roles/{role}.subagent.md"))
     body = message_format.xml_message(
         "atk-auto", f"{header}\n質問原稿: /tmp/question.json", {"source": "agents-server", "kind": "delivery"}
@@ -77,7 +76,6 @@ def _add(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, session: str, 
 @pytest.mark.parametrize("engine", ["claude", "codex"])
 @pytest.mark.parametrize("prefix", ["", "状態: completed\n結果: "])
 def test_last_recorded_verdict_is_saved(tmp_path, monkeypatch, engine, prefix):
-    """取り消せない失効は尋ねる。書き直した後の最後の判定と、複数行の理由を保存する。  pyfltr: allow-comment"""
     reason = "失効は取り消せず、利用中の端末をユーザーだけが知っている。\n- 失効すると、その証明書の端末は接続できない。"
     session = _record(
         tmp_path, engine, ["判定: rewrite\n理由: 証明書の用途が画面に無い。", f"{prefix}判定: ask_user\n理由: {reason}"]
@@ -89,7 +87,6 @@ def test_last_recorded_verdict_is_saved(tmp_path, monkeypatch, engine, prefix):
 
 @pytest.mark.parametrize(("role", "status"), [("uwi-question-review", 0), ("exec", 1)], ids=["reviewer", "another-role"])
 def test_agent_identifier_reads_the_current_conversation(tmp_path, monkeypatch, capsys, role, status):
-    """担当のIDでも、交代の後の会話の判定を1回で取り込む。別の役割の担当は断る。  pyfltr: allow-comment"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     previous = _record(tmp_path, "codex", ["判定: rewrite\n理由: 前の会話の判定。"], role)
     current = _record(tmp_path, "claude", ["判定: ask_user\n理由: ユーザーだけが知っている。"], role)
@@ -120,7 +117,6 @@ def test_agent_identifier_reads_the_current_conversation(tmp_path, monkeypatch, 
     ],
 )
 def test_question_the_reviewer_turned_down_is_not_saved(tmp_path, monkeypatch, capsys, question, verdict, reason, next_action):
-    """2026-12-22、報告の要判断をそのまま質問にした2件へ、ユーザーが「何言ってるか分からん」と答えた。  pyfltr: allow-comment"""
     session = _record(tmp_path, "claude", [f"判定: {verdict}\n理由: {reason}"])
     code, saved = _add(tmp_path, monkeypatch, session, question=question)
     assert (code, saved) == (1, [])

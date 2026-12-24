@@ -1,11 +1,3 @@
-"""全体作業契約が委譲元の会話の交代後も読めるか、読めなくなる場所なら起動時に委譲元へ警告が届くかを検証する。
-
-managed-tempの日次掃引は、終了した会話の領域を委譲先が実行中でない間に回収する。
-交代する委譲元（session登録簿にある担当）が一時領域の契約を渡すと、交代後に委譲先と孫が原本を読めなくなる。
-明示指定・継承・既定の3つの経路について、一時領域の外の契約は交代後も同じパスで読め、一時領域の契約は起動時に警告する。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -18,7 +10,7 @@ import pytest
 from agent_toolkit._agents_server import launch_requests, mcp_tools
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import session_registry, task_documents
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import _role_document_text
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -48,9 +40,9 @@ def _inputs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: Liter
 
 
 def _register(session_id: str, prompt: str, cwd: pathlib.Path) -> None:
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         engine="claude",
         cwd=str(cwd),
         launch_info=session_registry.LaunchInfo(prompt=prompt),

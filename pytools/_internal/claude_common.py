@@ -1,8 +1,3 @@
-"""Claude Code固有の定数と`claude` CLIの呼び出し。
-
-Claudeに依存しない汎用部品は`pytools._internal.common`が持つ。
-"""
-
 import json
 import logging
 import subprocess
@@ -17,10 +12,8 @@ CLAUDE_HOME = Path.home() / ".claude"
 CLAUDE_CONFIG_PATH = Path.home() / ".claude.json"
 SETTINGS_JSON_PATH = CLAUDE_HOME / "settings.json"
 
-# CLI 呼び出しを回避するための直接読み取り用
 INSTALLED_PLUGINS_PATH = CLAUDE_HOME / "plugins" / "installed_plugins.json"
 
-# marketplace.json の `name` と一致させる (.claude-plugin/marketplace.json を参照)
 MARKETPLACE_NAME = "ak110-dotfiles"
 
 CLAUDE_TIMEOUT = 30
@@ -28,7 +21,6 @@ PLUGIN_OPERATION_TIMEOUT = 300
 
 
 def resolve_claude() -> Path | None:
-    """post-applyが操作する`claude`を返す。公式導入先の`~/.local/bin`をPATHより優先する。  pyfltr: allow-comment"""
     return common.resolve_executable("claude", preferred_directories=(Path.home() / ".local" / "bin",))
 
 
@@ -38,14 +30,7 @@ def run_claude(
     cwd: Path | None = None,
     timeout: float | None = CLAUDE_TIMEOUT,
 ) -> subprocess.CompletedProcess[str] | None:
-    """`claude` CLIを呼び出す共通ヘルパー。
-
-    タイムアウト・例外・非ゼロ終了をすべて吸収して呼び出し元に返す。
-    `cwd` を指定すると project scope など cwd で動作が変わるサブコマンドに対応できる。
-    `timeout`を省略した場合は30秒とし、長時間を要する操作だけ呼び出し元が上書きする。
-    原因追跡のため、実行コマンドと戻り値を永続ログに残す。ユーザーの判断には使わないため、
-    post-applyの画面へは出力しない。
-    """
+    """ユーザーの判断には使わないため、post-applyの画面へは出力しない。 pyfltr: allow-comment(判断の理由)"""
     claude = resolve_claude()
     if claude is None:
         logger.warning(
@@ -74,13 +59,6 @@ def run_claude(
 
 @dataclass(frozen=True)
 class PluginListing:
-    """`claude plugin list --json`と`claude plugin marketplace list --json`の結果。  pyfltr: allow-comment
-
-    post-applyのClaude Code plugin工程は、外部pluginと管理対象pluginの処理で同じ一覧を共有し、
-    CLIの起動（1回約0.7秒）を重ねない。各処理は自分が管理するplugin・marketplaceの項目だけを変更するため、
-    他の処理が先に変更しても、各処理が読む項目は取得時と同じ値を保つ。
-    """
-
     plugins: list[object]
     marketplaces: list[object]
 

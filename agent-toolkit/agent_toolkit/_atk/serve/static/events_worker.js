@@ -69,8 +69,6 @@ function createStream(path, limit) {
   };
 }
 
-// 暗号化した通信では、このworkerの要求がService Workerを経由しないブラウザだと要求が拒否される。 pyfltr: allow-comment
-// 購読の前に1回確かめ、届かなければページ側の接続へ切り替えるよう伝える（平文へは切り替えない）。 pyfltr: allow-comment
 let reachable;
 function checkReachable() {
   reachable ??= fetch(self.location.href, {cache: "no-store"}).then(response => response.ok, () => false);

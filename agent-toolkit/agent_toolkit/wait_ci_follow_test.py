@@ -1,5 +1,3 @@
-"""CI待機の主題別テスト。"""
-
 from __future__ import annotations
 
 import json
@@ -23,10 +21,7 @@ __all__ = ["_git_repository"]
 
 
 class TestUnifiedCompletionLoop:
-    """主SHA・後続SHAが共有する完了待機ループを同一条件で検証する。"""
-
     def _run_completion(self, fetch, follow_mode: bool, now_fn):
-        """共通の待機条件でsnapshotの取得と時刻だけを差し替える。"""
         return wait_ci._wait_for_completion(  # noqa: SLF001
             start=0.0,
             timeout=10.0,
@@ -47,7 +42,6 @@ class TestUnifiedCompletionLoop:
 
     @pytest.mark.parametrize("follow_mode", [False, True])
     def test_snapshot_failure_recovers(self, follow_mode: bool) -> None:
-        """一時的な取得失敗後の成功を両方の待機処理で受理する。"""
         calls = 0
 
         def fetch() -> wait_ci_polling._WaitSnapshot:  # noqa: SLF001
@@ -64,8 +58,6 @@ class TestUnifiedCompletionLoop:
 
     @pytest.mark.parametrize("follow_mode", [False, True])
     def test_three_snapshot_failures_return_gh_error(self, follow_mode: bool) -> None:
-        """3回連続取得失敗を両方の待機処理で同じ終了コードへ変換する。"""
-
         def fetch() -> wait_ci_polling._WaitSnapshot:  # noqa: SLF001
             raise wait_ci.RunListError("completion failure")
 
@@ -87,7 +79,6 @@ class TestFollowCancelled:
 
     @pytest.mark.parametrize(("registration_grace", "failing_from_call"), [(100.0, 1), (0.0, 2)])
     def test_failed_job_of_running_follow_run_ends_wait(self, registration_grace: float, failing_from_call: int):
-        """後続runが実行中のまま、登録時か登録後の完了待ちで現れた失敗ジョブで待機を終える。  pyfltr: allow-comment"""
         cancelled = [_run(conclusion="cancelled", db_id=1, head_sha="sha1")]
         follow = [_run(status="in_progress", conclusion=None, db_id=2, head_sha="sha2")]
         calls = {"n": 0}
@@ -131,7 +122,6 @@ class TestFollowCancelled:
         )
 
     def test_follow_registration_grace_ending_on_job_failure_returns_gh_error(self):
-        """後続SHA登録猶予末の直近ジョブ取得失敗は、1回の呼び出しの失敗だけで即時GH_ERRORとする。"""
         cancelled = [_run(conclusion="cancelled", db_id=1, head_sha="sha1")]
         follow = [_run(db_id=2, head_sha="sha2")]
         calls = {"n": 0}
@@ -321,7 +311,6 @@ class TestFollowCancelled:
         )
 
     def test_follow_run_fetch_error_returns_gh_error(self):
-        """後続SHAのrun取得で`gh`呼び出しが失敗した場合。"""
         cancelled = [_run(conclusion="cancelled", db_id=1, head_sha="sha1")]
 
         def failing_run_list(sha):
@@ -340,7 +329,6 @@ class TestFollowCancelled:
         )
 
     def test_multiple_follow_shas_all_must_succeed(self):
-        """複数の後続SHAに跨るrunが全て成功して初めてEXIT_SUCCESSとなる。"""
         cancelled = [_run(conclusion="cancelled", db_id=1, head_sha="sha1")]
         follow_sha2 = [_run(name="wf2", conclusion="success", db_id=2, head_sha="sha2")]
         follow_sha3 = [_run(name="wf3", conclusion="success", db_id=3, head_sha="sha3")]
@@ -356,8 +344,6 @@ class TestFollowCancelled:
 
 
 class TestRepeatedCancellation:
-    """取り消された実行の後続が、さらに新しいpushで取り消される並びを、実際の間隔の時計で確かめる。  pyfltr: allow-comment"""
-
     _A, _B, _C = "a" * 40, "b" * 40, "c" * 40
 
     def _wait(self, runs_at, shas_at, *, forge: str = "github") -> tuple[int, float]:
@@ -415,8 +401,6 @@ class TestRepeatedCancellation:
         assert ended >= pushed_at + 200
 
     def test_cancelled_run_without_a_successor_is_a_failure(self, capsys: pytest.CaptureFixture[str]) -> None:
-        """人が止めた実行は、後続が現れないことを登録の猶予の分だけ確かめて失敗にする。  pyfltr: allow-comment"""
-
         def runs_at(now: float, sha: str) -> list[dict[str, Any]]:
             if sha == self._A:
                 return [_run(conclusion="cancelled", db_id=1, head_sha=sha)]
@@ -430,8 +414,6 @@ class TestRepeatedCancellation:
         assert _next_action(capsys.readouterr().err)
 
     def test_other_workflow_does_not_replace_a_cancelled_run(self) -> None:
-        """最新のcommitで動いた別のworkflowの成功は、取り消されたworkflowの成功にならない。  pyfltr: allow-comment"""
-
         def runs_at(_now: float, sha: str) -> list[dict[str, Any]]:
             if sha == self._C:
                 return [_run(name="Docs", db_id=3, head_sha=sha)]
@@ -442,7 +424,6 @@ class TestRepeatedCancellation:
         assert code == wait_ci.EXIT_CI_FAILED
 
     def test_earlier_failure_is_kept(self) -> None:
-        """途中のcommitで確定した失敗は、最新のcommitの成功で消さない。  pyfltr: allow-comment"""
         conclusions = {self._A: "cancelled", self._B: "failure", self._C: "success"}
 
         def runs_at(_now: float, sha: str) -> list[dict[str, Any]]:
@@ -593,11 +574,6 @@ class TestFollowFromPushDestination:
         follow_conclusion: str,
         expected: int,
     ) -> None:
-        """push先がPRのマージなどで手元に無いmerge commitへ進んだ時、後続runの結果で終わる。
-
-        修正前は`git log <SHA>..<source_ref>`で後続を探したため、`--source-ref`が完全SHAなら範囲が空になり、
-        ブランチ名でも手元に無いcommitを見つけられず、時間切れ（終了2）で終わっていた。  pyfltr: allow-comment
-        """
         repository, base_sha = git_repository
         source_ref = source_ref or base_sha
         merge_sha = "f" * 40

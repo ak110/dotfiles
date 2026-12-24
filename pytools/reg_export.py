@@ -1,5 +1,3 @@
-"""Windowsレジストリキーを、Windows標準の`reg export`で.reg形式に書き出す。  pyfltr: allow-comment"""
-
 import argparse
 import pathlib
 import subprocess
@@ -22,7 +20,6 @@ def main() -> None:
 
 
 def export_key(key: str, output: pathlib.Path | None) -> int:
-    """キーの配下を書き出し、`reg.exe`の終了コードを返す。  pyfltr: allow-comment"""
     with tempfile.TemporaryDirectory() as directory:
         target = pathlib.Path(directory) / "export.reg" if output is None else output
         result = subprocess.run(["reg", "export", key, str(target), "/y"], check=False, stdout=subprocess.DEVNULL)

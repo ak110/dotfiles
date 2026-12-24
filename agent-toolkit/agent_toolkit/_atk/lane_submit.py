@@ -1,10 +1,3 @@
-"""`atk lane submit`: レーンの仕上がりを渡す。
-
-登録・先端・枝・割当のWIは、作業ツリーと登録から決める。
-統合先が列（マージキュー）を使うか、取り込みを別の場所の担当が行う時は枝をpushして渡し、ほかはその場で取り込む。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -112,13 +105,12 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument("--reason", metavar="TEXT", default=None, help="--forceを使う理由。")
-    # `lane-run`だけが使う。取り込んだ候補を自分で検証するため、このコマンドでは統合先を取り込まない。  # pyfltr: allow-comment
+    # `lane-run`は、取り込んだ候補を自分で検証するため、このコマンドでは統合先を取り込まない。 pyfltr: allow-comment(判断の理由)
     parser.add_argument("--without-merge", action="store_true", help=argparse.SUPPRESS)
     parser.set_defaults(session_id=None)
 
 
 def registration(lane: str | None, repo: pathlib.Path | None) -> pathlib.Path:
-    """対象のレーンの登録を返す。`--lane`がなければ、今いる作業ツリーから決める。  pyfltr: allow-comment"""
     if lane is not None:
         return lane_records.find_lane(lane, repo.resolve() if repo else None)
     here = pathlib.Path.cwd().resolve()
@@ -139,7 +131,6 @@ def registration(lane: str | None, repo: pathlib.Path | None) -> pathlib.Path:
 
 
 def _same_review(tree: pathlib.Path, reviewed: str, head: str, target: str) -> bool:
-    """レビューした先端との差が、統合先の自動のmergeか、commitメッセージの訂正だけか。  pyfltr: allow-comment"""
     if reviewed == head:
         return True
     try:
@@ -147,7 +138,6 @@ def _same_review(tree: pathlib.Path, reviewed: str, head: str, target: str) -> b
         merged = lane_records.git(tree, "merge-tree", "--write-tree", reviewed, base)
         return merged.splitlines()[0] == lane_records.git(tree, "rev-parse", f"{head}^{{tree}}")
     except ValueError:
-        # 競合かレビューしたcommitの不在。どちらもGitだけでは同じと言えない。  # pyfltr: allow-comment
         return False
 
 
@@ -163,9 +153,8 @@ def _automatic_merge(tree: pathlib.Path, commit: str) -> bool:
 
 
 def _unreviewed(tree: pathlib.Path, reviewed: typing.Iterable[str], head: str, target: str) -> list[str]:
-    """先端に残るどのレビューの対象にも、統合先にも入らないcommit。Gitの自動のmergeは除く。  pyfltr: allow-comment
-
-    WIごとに別の作業ツリーでレビューを受けて合流したレーンを、合流のたびに止めないために使う。
+    """WIごとに別の作業ツリーでレビューを受けて合流したレーンを、合流のたびに止めないために使う。
+    pyfltr: allow-comment(判断の理由)
     """
     covered = []
     for commit in reviewed:
@@ -173,14 +162,12 @@ def _unreviewed(tree: pathlib.Path, reviewed: typing.Iterable[str], head: str, t
             if lane_records.is_ancestor(tree, commit, head):
                 covered.append(commit)
         except ValueError:
-            # レビューの後に消したcommit。  # pyfltr: allow-comment
             continue
     listed = lane_records.git(tree, "rev-list", head, f"^{target}", *(f"^{commit}" for commit in covered))
     return [commit for commit in listed.splitlines() if not _automatic_merge(tree, commit)]
 
 
 def _check_review(record: dict[str, typing.Any], tree: pathlib.Path, head: str, target: str, given: str | None) -> str | None:
-    """レビューの後に変わった枝なら、止める理由を返す。  pyfltr: allow-comment"""
     if given is not None:
         try:
             reviewed = lane_records.git(tree, "rev-parse", "--verify", f"{given}^{{commit}}")
@@ -226,9 +213,9 @@ def _integrate(request: lane_integration.Request, callers: frozenset[str], head:
         result = lane_integration.integrate(request, callers, head)
         if "target_advanced" not in result or request.without_merge:
             break
-        # 進んだ統合先の取り込みは、担当が確かめた先端に含まれない。  # pyfltr: allow-comment
+        # 進んだ統合先の取り込みは、担当が確かめた先端に含まれない。 pyfltr: allow-comment(判断の理由)
         request = dataclasses.replace(request, confirmed=False)
-        # 作業ツリーの先端は読み直さない。その間にほかの担当が足したcommitは、確かめていない。  # pyfltr: allow-comment
+        # 作業ツリーの先端は読み直さない。その間にほかの担当が足したcommitは、確かめていない。 pyfltr: allow-comment(判断の理由)
         head = result["new_head"]
     return result
 
@@ -237,7 +224,7 @@ def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typin
     if not args.force and args.reason is not None:
         raise ValueError(Check.MISTAKE.explain("--reasonは--forceと併せて指定する"))
     path = registration(args.lane, args.repo)
-    # 仕上がりの記録を保存するまで、ほかの会話にレーンを回収させない。  # pyfltr: allow-comment
+    # 仕上がりの記録を保存するまで、ほかの会話にレーンを回収させない。 pyfltr: allow-comment(判断の理由)
     with lane_records.lane_locked(path):
         return _submit(args, callers, path)
 
@@ -279,7 +266,7 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
     base = lane_push.published_base(tree, record["base_branch"]) if pushes else target
     warnings: list[str] = []
     review = None if lane_records.is_ancestor(tree, head, base) else _check_review(record, tree, head, base, args.reviewed_head)
-    # レビューを頼む前の事前の確認では、まだレビューがないことを理由に止めない。  # pyfltr: allow-comment
+    # レビューを頼む前の事前の確認では、まだレビューがないことを理由に止めない。 pyfltr: allow-comment(判断の理由)
     if review is not None and not args.check_only:
         if not args.force:
             raise ActionableError(

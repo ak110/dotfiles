@@ -1,5 +1,3 @@
-"""要求の逐語と前提の出所だけを採点し、報告の文面は仲介採点へ分離する。"""
-
 import pathlib
 import runpy
 import sys

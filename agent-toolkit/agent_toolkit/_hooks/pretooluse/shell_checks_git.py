@@ -1,5 +1,3 @@
-"""Gitの引数とcommitメッセージの検査。"""
-
 from __future__ import annotations
 
 import pathlib
@@ -27,22 +25,9 @@ _GLOBAL_OPTIONS_WITH_VALUE = git_invocation.GLOBAL_OPTIONS_WITH_VALUE
 _GLOBAL_OPTIONS_LOCATING_REPOSITORY: frozenset[str] = frozenset({"-C", "--git-dir", "--work-tree"})
 
 
-"""値が対象リポジトリと実行位置だけを変え、commitメッセージの本文に作用しない大域オプション。
-
-値に展開や置換を含んでもcommitの書式検査を行い、実行位置を不明として扱う。
-"""
-
-
 _GLOBAL_OPTIONS_POSSIBLY_AFFECTING_MESSAGE: frozenset[str] = frozenset(
     {"-c", "--namespace", "--super-prefix", "--config-env", "--list-cmds"}
 )
-
-
-"""値がcommitメッセージやその入力に作用しうるか、作用しないと確かめていない大域オプション。
-
-値に展開や置換を含むcommitは、検証済みと推定せず書式検査の対象から外す。
-`_GLOBAL_OPTIONS_WITH_VALUE`へ加えるオプションは、どちらかへ必ず分類する（テストが強制する）。
-"""
 
 
 git_subcommand_tokens = _git_subcommand_tokens = git_invocation.git_subcommand_tokens
@@ -115,7 +100,6 @@ def _has_single_worktree(cwd: str, options: Sequence[str]) -> bool:
 
 
 def _stash_stays_in_one_worktree(segment: ExecutionSegment, position: shell_cwd.CwdResolution, *, created: bool) -> bool:
-    """退避を共有する別の作業ツリーがないと分かるかを返す。分からなければ偽。  pyfltr: allow-comment"""
     options = git_invocation.git_global_options(segment) or ()
     if not position.resolved or not pathlib.Path(position.path).is_dir() or any(is_unknown_word(option) for option in options):
         return created
@@ -149,7 +133,7 @@ def check_shared_stash_creation(command: str, cwd: str = "") -> str | None:
                 continue
         if _stash_stays_in_one_worktree(segment, position, created=created):
             continue
-        return _llm_notice(GIT_STASH_SHARED, tag="warn", removable_cause=True)
+        return _llm_notice(GIT_STASH_SHARED, tag="warn")
     return None
 
 
@@ -268,11 +252,8 @@ def _git_commit_messages(command: str, *, cwd: str = "") -> Iterable[str]:
 
 
 def duplicate_autosquash_subject(command: str, cwd: str) -> tuple[str, bool] | None:
-    """未公開の履歴の同じ件名で統合先を決められない`--fixup`・`--squash`の通知と、遮断するかを返す。
-
-    通常の`--fixup`・`--squash`は`-m 'fixup! <完全OID>'`で作り直せるため遮断し、
-    作り直す一意の操作がない`amend:`・`reword:`は警告に留める。
-    pyfltr: allow-comment
+    """通常の`--fixup`・`--squash`は`-m 'fixup! <完全OID>'`で作り直せるため遮断し、作り直す一意の操作がない`amend:`・
+    `reword:`は警告に留める。 pyfltr: allow-comment(判断の理由)
     """
     for invocation, current in shell_cwd.bash_invocation_cwds(command, cwd):
         parsed = git_subcommand_tokens(invocation.segment)
@@ -291,7 +272,7 @@ def duplicate_autosquash_subject(command: str, cwd: str) -> tuple[str, bool] | N
                 continue
             notice = git_autosquash_ambiguous(flag=flag, oid=subject, revise=bool(revise))
             if revise:
-                return _llm_notice(notice, tag="warn", removable_cause=True), False
+                return _llm_notice(notice, tag="warn"), False
             return _block_notice(notice, check=Check.MISTAKE), True
     return None
 
@@ -349,7 +330,6 @@ def _git_commit_warning(messages: Iterable[str]) -> str | None:
     return _llm_notice(
         git_commit_guidance(violations=violations),
         tag="warn",
-        removable_cause=True,
     )
 
 

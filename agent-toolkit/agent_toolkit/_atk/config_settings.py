@@ -30,8 +30,6 @@ CONFIG_FILENAME = "config.json"
 
 MODEL_TYPES = usage_settings.MODEL_TYPES
 
-"""工程ごとに直接解決するモデル候補列の種別。"""
-
 MODEL_DEFAULTS = {
     "orchestrate_model": "claude:opus[1m]/medium,codex:astra/high",
     "execute_model": "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium",
@@ -44,17 +42,6 @@ MODEL_DEFAULTS = {
     "write_model": "agy:gemini-4-neon/medium,agy:gemini-helium/medium,claude:opus[1m]/medium,codex:astra/medium",
 }
 
-"""工程別モデルの初回候補。期間配分の移行で保存値を一度だけ読み、保存値がない工程はこの値を使う。  pyfltr: allow-comment
-
-冷開始では、オーケストレーターはユーザーが好むClaude、choresは定型作業を軽いClaudeモデルへ回すためSonnetを先頭に置き、執筆以外の他の工程はCodexのサブスク枠を先に使う。
-agyのClaude系（Antigravityのサブスクの「Claude and GPT models」の枠）は、
-Claude・Codex・agyのGemini系が尽きた時にも担当を起動できるよう、オーケストレーターと執筆以外の工程の末尾に置く。
-Codexの系列は現在の品質の選好（SolよりAstra）を表す初回の値で、判断が保存されれば判断の候補を使う。
-
-キーは編集項目ではない。保存済みの値は移行の参考値として読むだけで、`atk config set`・一時指定・設定画面では変えない。
-環境変数`AGENT_TOOLKIT_CONFIG_<キー名の大文字>`は、その起動に限ってユーザーが明示した候補として期間配分の判断より優先する。
-"""
-
 STAGE_MODEL_GUIDANCE = (
     "工程別モデルは通常、期間配分の判断が許可・予算の範囲で選ぶ。"
     "候補と出所は`atk config usage`で確認し、上書きは`atk serve`の設定画面か"
@@ -62,9 +49,8 @@ STAGE_MODEL_GUIDANCE = (
 )
 
 
-# IDEのリモート開発拡張はLinux側の待受ポートをWindows側へ自動転送するため、Windowsでも同じ番号を
-# 未指定時の値にすると、Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。
-# Windowsだけ別の番号にして衝突を避ける。
+# IDEのリモート開発拡張はLinux側の待受ポートをWindows側へ自動転送するため、Windowsでも同じ番号を未指定時の値にすると、
+# Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。 pyfltr: allow-comment(外部制約)
 SERVE_LINUX_DEFAULT_PORT = 28766
 
 SERVE_WINDOWS_DEFAULT_PORT = 28876
@@ -98,7 +84,6 @@ PROVIDER_KEYS = frozenset({"codex_payg_provider", "codex_credits_provider"})
 
 PAYG_BUDGET_KEYS = frozenset(payg_budget.budget_setting_key(engine) for engine in payg_budget.ENGINES)
 PAYG_ACCOUNT_KEYS = frozenset(payg_budget.account_setting_key(engine) for engine in payg_budget.ENGINES)
-# 従量課金のアカウント名ごとに週予算を持つ`account_settings`の行のengineと、対象のengine。  pyfltr: allow-comment
 PAYG_ROW_ENGINES = {f"{engine}-payg": engine for engine in payg_budget.ENGINES}
 _BUDGET_ENGINES = {payg_budget.budget_setting_key(engine): engine for engine in payg_budget.ENGINES}
 
@@ -114,10 +99,9 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 
 
 PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
-# サービスの起動（process_loop_service）と、パスキーの登録の確認（serve_auth）を保存時に行うため、 pyfltr: allow-comment
-# 環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
 SAVED_ONLY_KEYS = ("ops_sources", "private_terms", PROCESS_LOOP_SERVICE_SETTING, "serve_auth", *env_values.GEMINI_KEYS)
-# 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
+# 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。
+# pyfltr: allow-comment(判断の理由)
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
 MUTABLE_KEY_DEFAULTS = {
@@ -143,7 +127,8 @@ MUTABLE_KEY_DEFAULTS = {
     "glatasks_url": "",
     "glatasks_list_name": "",
     "private_terms": "[]",
-    # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server.md  pyfltr: allow-comment
+    # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server.md
+    # pyfltr: allow-comment(判断の理由)
     "agents_concurrency": "1.5x",
     "ops_sources": "[]",
     "dotfiles_mode": "full",
@@ -152,7 +137,6 @@ MUTABLE_KEY_DEFAULTS = {
     **dict.fromkeys(usage_settings.STAGE_MODEL_KEYS, ""),
 }
 
-# 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
 HOST_SETTING_REASONS = {
     "ops_sources": "読み取れるサービスと操作の認可がホストごとに異なるため",
     **dict.fromkeys(PAYG_BUDGET_KEYS, "アカウント名の無い端末の値を、別のアカウントの端末へ及ぼさないため"),
@@ -182,7 +166,6 @@ HOST_SETTING_REASONS = {
     "codex_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
 }
 
-# アカウントごとに値を持つ設定キー。値は共有設定の`account_settings`の行だけに置き、端末の値を持たない。  pyfltr: allow-comment
 ACCOUNT_SETTING_KEYS = {"codex": ("codex_auto_reset",)}
 RETIRED_PERMISSIONS = frozenset(
     f"{engine}_{kind}_permitted" for engine in ("claude", "codex") for kind in ("subscription", "credits")
@@ -192,9 +175,6 @@ ACCOUNT_SETTING_ENGINE = {key: engine for engine, keys in ACCOUNT_SETTING_KEYS.i
 
 SPLIT_SETTING_KEYS = frozenset({"repositories"})
 
-"""共有属性と端末側のパス・巡回設定へ分けて保存するキー。  pyfltr: allow-comment"""
-
-# 工程別モデルの保存値は移行の参考値として共有設定から読むため、編集項目から外しても共有のキーに残す。  pyfltr: allow-comment
 SHARED_SETTING_KEYS = (frozenset(MUTABLE_KEY_DEFAULTS) - HOST_SETTING_REASONS.keys() - SPLIT_SETTING_KEYS) | frozenset(
     MODEL_DEFAULTS
 )
@@ -285,17 +265,16 @@ def _plaintext_secret_keys(config: Mapping[str, Any]) -> list[str]:
 
 
 def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None:
-    """共有設定のパスを返す。  pyfltr: allow-comment
-
-    `fetch_if_stale`は値を読むだけの入口が指定し、`atk wi`を使わないホストでも他ホストの変更が届くよう、
-    最終取得が古ければ裏の取得を予約する。同期で送信する書込の入口は、予約したworkerの送信と衝突するため指定しない。
+    """`fetch_if_stale`は値を読むだけの入口が指定し、`atk wi`を使わないホストでも他ホストの変更が届くよう、最終取得が古
+    ければ裏の取得を予約する。
+    同期で送信する書込の入口は、予約したworkerの送信と衝突するため指定しない。 pyfltr: allow-comment(判断の理由)
     """
     root = private_notes.default_private_notes(storage_locations.home())
     if not root.is_dir():
         return None
     if fetch_if_stale:
-        # background_syncは同期を経て本モジュールの定数を読み返すため、遅延importを無効にした実行でも  # pyfltr: allow-comment
-        # 循環しないよう、定数の定義を終えた後の呼び出し時に読む。  # pyfltr: allow-comment
+        # background_syncは同期を経て本モジュールの定数を読み返すため、遅延importを無効にした実行でも
+        # 循環しないよう、定数の定義を終えた後の呼び出し時に読む。 pyfltr: allow-comment(判断の理由)
         from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,cyclic-import
 
         background_sync.schedule_if_stale(root)
@@ -303,10 +282,6 @@ def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None
 
 
 def shared_storage_path() -> pathlib.Path | None:
-    """共有する値の保存先を返す。  pyfltr: allow-comment
-
-    private-notesがないかGitの作業ツリーでない端末は共有先がないため`None`を返す。
-    """
     path = shared_settings_path()
     return path if path is not None and (path.parent / ".git").exists() else None
 
@@ -319,7 +294,6 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
         if not isinstance(data, dict):
             raise ValueError(Check.MISTAKE.explain("共有する設定キーだけをJSON objectで指定してください"))
         data = {key: value for key, value in data.items() if key in SHARED_FILE_KEYS}
-        # 工程別モデルの保存値は編集できないため、読めない値で共有設定を止めず参考から外す。  pyfltr: allow-comment
         for key in MODEL_DEFAULTS.keys() & data.keys():
             try:
                 validate_mutable_setting(key, data[key], stored=True)
@@ -596,14 +570,12 @@ def parse_ops_sources(value: str) -> list[OpsSource]:
 
 
 def account_identifier(engine: str, raw: object) -> str | None:
-    """観測したアカウントの識別子から、表の行のキーを返す。代替値や未取得の値は行のキーにしない。  pyfltr: allow-comment"""
     if not isinstance(raw, str) or not raw.strip() or raw.startswith(("unknown", "local")):
         return None
     return f"{engine}:{raw}"
 
 
 def _account_row_keys(engine: str, identifier: str) -> tuple[str, ...] | None:
-    """行に置けるキーを返す。行のキーとして使えない名前は`None`にする。  pyfltr: allow-comment"""
     if payg_engine := PAYG_ROW_ENGINES.get(engine):
         valid = bool(identifier) and payg_budget.parse_account(identifier) == identifier
         return (payg_budget.budget_setting_key(payg_engine),) if valid else None
@@ -613,11 +585,8 @@ def _account_row_keys(engine: str, identifier: str) -> tuple[str, ...] | None:
 
 
 def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[str, dict[str, str]]:
-    """`account_settings`の値を検査し、行のキーごとの設定値の表として返す。  pyfltr: allow-comment
-
-    `keep_unknown`は保存済みの表を読むときに使う。
-    共有設定は版の異なる端末が読み書きするため、新しい版が足したengineの行とキーを検査せずに保ち、
-    書き戻しても消さない（共有設定の最上位の未知のキーを読み飛ばすのと同じ扱い）。
+    """共有設定は版の異なる端末が読み書きするため、新しい版が足したengineの行とキーを検査せずに保ち、書き戻しても消さな
+    い（共有設定の最上位の未知のキーを読み飛ばすのと同じ扱い）。 pyfltr: allow-comment(判断の理由)
     """
     try:
         table = json.loads(value)
@@ -655,11 +624,6 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
 
 
 def payg_budget_row(key: str, *, local: Mapping[str, str]) -> str | None:
-    """この端末の従量課金のアカウント名から、週予算を置く`account_settings`の行のキーを返す。  pyfltr: allow-comment
-
-    アカウント名が空の端末と、週予算でないキーは`None`にし、端末の保存値を使わせる。
-    アカウント名は一時指定できないため、環境変数と端末の保存値だけを見る。
-    """
     engine = _BUDGET_ENGINES.get(key)
     if engine is None:
         return None
@@ -673,7 +637,6 @@ def payg_budget_row(key: str, *, local: Mapping[str, str]) -> str | None:
 def payg_account_budget(
     key: str, *, local: Mapping[str, str], shared: Mapping[str, str] | None = None
 ) -> tuple[str | None, str | None]:
-    """週予算を置く行のキーと、その行に保存された値を返す。  pyfltr: allow-comment"""
     row = payg_budget_row(key, local=local)
     return row, account_row(row, local=local, shared=shared).get(key) if row else None
 
@@ -702,7 +665,6 @@ def saved_private_terms() -> tuple[str, ...]:
 
 
 def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> None:
-    """設定値を検査する。`stored`は保存済みの値を読むときに付け、版の差で増えた項目を拒否しない。  pyfltr: allow-comment"""
     if key in env_values.GEMINI_KEYS:
         if (
             value == env_values.MASK
@@ -744,7 +706,6 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         if key == "serve_port" and not 1 <= number <= 65535:
             raise ValueError(Check.MISTAKE.explain(diagnostic))
     elif key in SERVE_HOSTS_KEYS:
-        # 保存すると`atk serve`が次から起動できない。保存済みの値の読み取りと、外す操作は妨げない。  pyfltr: allow-comment
         if (own := socket.gethostname()) in parse_remote_hosts(value) and not stored:
             raise ValueError(Check.MISTAKE.explain(f"このホスト自身（{own}）を除き、ほかのホストだけを指定する"))
     elif key == "repositories":
@@ -798,7 +759,6 @@ def resolve_configured_repositories(
         repositories = repository_settings() if settings is None else settings
         result = []
         for repo_id, item in repositories.items():
-            # pathのない共有登録は、この端末にcloneを関連付けるまで巡回しない。  # pyfltr: allow-comment
             if not item["process_loop"] or not item.get("path"):
                 continue
             location = config_repositories.locate(pathlib.Path(item["path"]))
@@ -880,7 +840,6 @@ REPOSITORY_SCOPE_LABELS = {
 
 
 def repository_scopes() -> dict[str, str]:
-    """登録ごとに、共通属性の保存先（`REPOSITORY_SCOPE_LABELS`のキー）を返す。  pyfltr: allow-comment"""
     local = load_config_strict().get("repositories", "{}")
     path = shared_storage_path()
     shared = config_repositories.parse_shared(
@@ -934,14 +893,6 @@ def raw_mutable_setting(
     shared: Mapping[str, str] | None = None,
     account: str | None = None,
 ) -> str:
-    """変更可能な設定の検証前の値を、環境変数、アカウントの行、保存値、初期値の順に解決して返す。  pyfltr: allow-comment
-
-    未知のキーは`KeyError`を送出する。
-
-    `account`は`account_identifier`の形の行のキーで、アカウントごとに値を持てるキーだけが表を引く。
-    アカウントごとに値を持てるキーはホストの保存値を読まず、行に値がなければ初期値を返す。
-    従量課金の週予算は、アカウント名のある端末ではその名前の行を端末の保存値より先に使う。
-    """
     default = mutable_setting_default(key)
     explicit = runtime_environment.environment().get(config_env_name(key), "")
     if explicit and key not in SAVED_ONLY_KEYS:
@@ -956,7 +907,6 @@ def raw_mutable_setting(
     if key in PAYG_BUDGET_KEYS and (budget := payg_account_budget(key, local=local, shared=shared)[1]) is not None:
         return budget
     if key in SHARED_SETTING_KEYS:
-        # 端末側に残る共有キーは共有設定へ移すまでの値で、共有に値があれば共有の値で動く。  pyfltr: allow-comment
         if shared is None:
             path = shared_settings_path(fetch_if_stale=True)
             shared = load_shared_settings(path) if path is not None else {}
@@ -970,13 +920,11 @@ def raw_mutable_setting(
 def account_row(
     account: str, *, local: Mapping[str, str] | None = None, shared: Mapping[str, str] | None = None
 ) -> dict[str, str]:
-    """共有設定の`account_settings`から、アカウントの行を返す。行がなければ空にする。  pyfltr: allow-comment"""
     table = raw_mutable_setting("account_settings", local=local, shared=shared)
     return parse_account_settings(table, keep_unknown=True).get(account, {})
 
 
 def normalize_setting(key: str, value: str) -> str:
-    """検証済みの値を保存・表示する正規形へ揃える。"""
     if key == "repositories":
         return json.dumps(config_repositories.parse_local(value), ensure_ascii=False)
     if key in PAYG_BUDGET_KEYS:

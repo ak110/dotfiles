@@ -9,10 +9,11 @@ _SESSION_ID_PATTERN = re.compile(r"^[0-9A-Za-z_-]+$")
 
 
 CODEX_AUTO_RESET_DIRECTORY_NAME = "codex-auto-reset"
-"""今の実装は使わないが、旧版が残した領域を会話のディレクトリと取り違えないよう予約名に残す。  pyfltr: allow-comment"""
+"""今の実装は使わないが、旧版が残した領域を会話のディレクトリと取り違えないよう予約名に残す。
+pyfltr: allow-comment(判断の理由)
+"""
 SETTINGS_DIRECTORY_PREFIX = "settings-"
 RESERVED_DIRECTORY_NAMES = frozenset({"aliases", "sessions", "compaction", "admission", CODEX_AUTO_RESET_DIRECTORY_NAME})
-"""状態ディレクトリ直下でrootに属さない管理用ディレクトリの名前（索引・session登録簿・計測記録・起動待ち）。"""
 
 
 def status_directory(root_session_id: str, state_root: pathlib.Path | None = None) -> pathlib.Path:
@@ -36,7 +37,6 @@ def session_log_path(
 def session_log_paths(
     session_id: str, state_root: pathlib.Path | None = None, *, engine: str = "agy"
 ) -> tuple[pathlib.Path, ...]:
-    """`session_log_path`の置き場所を全てのrootから探し、実在するものをrootの順で返す。  pyfltr: allow-comment"""
     sample = session_log_path("root", session_id, state_root, engine=engine)
     base = status_directory("root", state_root).parent
     pattern = pathlib.PurePath("*", *sample.relative_to(base).parts[1:])
@@ -51,12 +51,6 @@ def _is_root_name(name: str) -> bool:
 def list_status_files(
     root_session_id: str, state_root: pathlib.Path | None = None, *, strict: bool = False
 ) -> list[pathlib.Path]:
-    """書込主体ごとの状態ファイルを絶対パスの安定順で返す。
-
-    書込主体ごとに`root.json`と`<host_session_id>.json`へ分かれるため、
-    読取主体は単一のファイル名を組み立てない。ファイル名の規則を定めるのは
-    `resolve_status_file_identity`である。
-    """
     directory = status_directory(root_session_id, state_root)
     try:
         paths = [path.absolute() for path in directory.iterdir() if path.suffix == ".json" and path.is_file()]
@@ -97,10 +91,6 @@ def results_directory(root_session_id: str, state_root: pathlib.Path | None = No
 
 
 def published_markers_directory(results: pathlib.Path, session_id: str) -> pathlib.Path:
-    """結果を公開した終了ごとの印（`<turn番号>-<終了時刻のSHA-256>`）を置く、sessionごとのディレクトリを返す。
-
-    原本を回収した後も印は残るため、印があり原本がない終了は回収済みを表す。
-    """
     return results / ".published" / session_id
 
 
@@ -109,7 +99,6 @@ def wait_targets_directory(
     owner_status_file: str,
     state_root: pathlib.Path | None = None,
 ) -> pathlib.Path:
-    """書込主体ごとの待機対象登録簿のディレクトリを返す。"""
     return status_directory(root_session_id, state_root) / "wait-targets" / owner_status_file
 
 

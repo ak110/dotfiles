@@ -15,7 +15,6 @@ _LEGACY_WI_TYPES = {"feedback": WI_TYPE_AWI, "tbd": WI_TYPE_UWI}
 
 
 def normalized_wi_type(value: object) -> str | None:
-    """旧形式の値も読み取る。保存時は現行の値だけを使う。  pyfltr: allow-comment"""
     if not isinstance(value, str) or not value:
         return None
     if value in WI_TYPES:
@@ -24,7 +23,6 @@ def normalized_wi_type(value: object) -> str | None:
 
 
 DATED_NAME = re.compile(r"\d{8}-\d{6}-\d{3,}\.md")
-"""年月の固定保存先を名前から決められるWIファイル名。"""
 
 
 def entry_path(private_notes: pathlib.Path, filename: str, *, fallback_date: datetime.date | None = None) -> pathlib.Path:
@@ -80,7 +78,6 @@ def iter_entry_paths(
     legacy_states: tuple[str, ...] = (),
     on_error: Callable[[OSError], None] | None = None,
 ) -> Iterator[pathlib.Path]:
-    # Path.globは読めないディレクトリも空として扱う。報告の不在を決める呼出側には失敗を通知する。  # pyfltr: allow-comment
     names: set[str] = set()
 
     for path in sorted(

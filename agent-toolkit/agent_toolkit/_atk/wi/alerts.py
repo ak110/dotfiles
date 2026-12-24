@@ -1,14 +1,6 @@
-"""単発コマンドと`atk wi process-loop`が共有するCI失敗監視。  pyfltr: allow-comment
-
-対象リポジトリのCI失敗（GitHub Actions run失敗・GitLabパイプライン失敗）を収集し、
-AWIへの重複投入を防いだうえで`add_entries`へ引き渡す本文を組み立てる。
-GitLabでは、昇格MRの`allow_failure`のジョブの失敗も収集する。
-定期実行の失敗は、同じブランチで後に起動した別の起動元（push、別のスケジュール）の実行に隠れないよう、
-GitHubではワークフローとイベントの組ごと、GitLabでは有効なPipeline Scheduleごとに直近の実行を確かめる。
-GitHubの`schedule`は既定ブランチでだけ動くため、ほかのブランチを監視する時も読む。
-GitHubのDependabotアラートはprocess-wiの実行ごとの自動コードレビュー監査（`atk review-audit pending`）が扱い、
-本モジュールはAWIを起票しない。GitLabの脆弱性アラート（Dependency Scanningなど）は
-GitLab Ultimateプラン限定機能のため対象外とする。
+"""GitHubの`schedule`は既定ブランチでだけ動くため、ほかのブランチを監視する時も読む。
+GitLabの脆弱性アラート（Dependency Scanningなど）はGitLab Ultimateプラン限定機能のため対象外とする。
+pyfltr: allow-comment(外部制約)
 """
 
 from __future__ import annotations
@@ -55,13 +47,10 @@ _DIAGNOSTIC_TAIL_LINES = 20
 _DIAGNOSTIC_LINE_CHARS = 300
 _ERROR_LINE = re.compile(r"##\[error\]|error|fail|traceback|exception", re.IGNORECASE)
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-"""重複投入の判定で走査する保存状態。全ての保存状態を対象とする。"""
 
 GhRunListFn = Callable[[str, str | None], list[dict]]
-"""リポジトリとブランチを受け取る。ブランチが`None`なら、全ブランチの`schedule`の実行を返す。  pyfltr: allow-comment"""
 GlabCiListFn = Callable[[str, str], list[dict]]
 GlabApiFn = Callable[[str, str], Any]
-"""`glab api`をホスト名とエンドポイントで呼び、JSON応答を返す関数。"""
 GitCaptureFn = Callable[[pathlib.Path, list[str]], str | None]
 HeadFn = Callable[[str, str], str]
 
@@ -69,7 +58,6 @@ HeadFn = Callable[[str, str], str]
 ALERT_FAILURE_NEXT_ACTION = (
     "対応不要（待機は継続しました）。繰り返す場合は`gh auth status`（GitLabは`glab auth status`）で認証を確認してください"
 )
-"""アラート取得の失敗に続ける次の操作。取得失敗は待機ループを止めないため、認証の確認だけを案内する。"""
 
 
 _CLOSING = (
@@ -81,19 +69,11 @@ _CLOSING = (
 
 
 class AlertCollectError(RuntimeError):
-    """CI状態の収集中に発生した回復不能な失敗（CLI不在・非ゼロ終了・JSON不正など）。"""
+    pass
 
 
 @dataclasses.dataclass(frozen=True)
 class Alert:
-    """収集した1件のアラート候補。  pyfltr: allow-comment
-
-    `keys`は重複除外に使う安定識別子の集合。`completion`はAWIの`## 完成条件`へ書く文であり、
-    アラートの種別ごとに、外部から観測できる解消後の状態と、AWIの処理主体に追加の変更を求めるかを示す。
-    `diagnostics`は失敗の診断を取得して本文の節を返す。外部CLIを複数回呼ぶため、重複除外で残った候補だけが`details`で呼ぶ。
-    `target_branch`は、確認した系統と別の系統で直すアラートの宛先とする。
-    """
-
     keys: tuple[str, ...]
     title: str
     body: str
@@ -102,7 +82,6 @@ class Alert:
     target_branch: str | None = None
 
     def details(self) -> str:
-        """AWIの`## 詳細`へ書く本文を、失敗の診断を取得して返す。"""
         return f"{self.body}\n\n{self.diagnostics()}" if self.diagnostics else self.body
 
 
@@ -182,7 +161,6 @@ def _run_git_capture(local_path: pathlib.Path, args: list[str]) -> str | None:
 
 
 def resolve_target_branch(local_path: pathlib.Path, *, git_fn: GitCaptureFn = _run_git_capture) -> str | None:
-    """CI失敗収集の対象ブランチを解決する。"""
     resolved = _git_refs.resolve_branch(local_path, git_fn=git_fn, upstream=True)
     return resolved.branch if resolved else None
 
@@ -233,9 +211,8 @@ def _run_alert_text_command(command: list[str], *, timeout: float, operation: st
 
 
 def _log_excerpt(text: str) -> str:
-    """失敗jobのログから、失敗を示す行と末尾を有限の量で抜き出し、秘匿値を伏せる。
-
-    末尾だけでは、後処理の出力が続いた回に失敗した検査の行が失われるため、失敗を示す行を別に残す。
+    """末尾だけでは、後処理の出力が続いた回に失敗した検査の行が失われるため、失敗を示す行を別に残す。
+    pyfltr: allow-comment(判断の理由)
     """
 
     def select(lines: list[str]) -> list[int | str]:
@@ -248,7 +225,6 @@ def _log_excerpt(text: str) -> str:
 
 
 def _diagnostics_section(jobs: list[tuple[str, str, Callable[[], str]]]) -> str:
-    """失敗jobごとの要約とログの抜粋を、本文の節へ組み立てる。jobは(名前, 要約, ログ取得)の組で渡す。"""
     parts = ["### 失敗の診断（検知時に取得）\n"]
     for name, summary, fetch_log in jobs[:_DIAGNOSTIC_JOBS]:
         try:
@@ -268,7 +244,6 @@ def _unavailable_diagnostics(exc: Exception) -> str:
 
 
 def _github_failure_diagnostics(repo: str, run_id: str) -> str:
-    """失敗runのjob・step・ログの抜粋を取得する。取得の失敗は通知を止めず、理由を本文へ残す。"""
     try:
         payload = run_alert_json_command(
             ["gh", "run", "view", run_id, "--repo", repo, "--json", "jobs"],
@@ -300,7 +275,6 @@ def _github_failure_diagnostics(repo: str, run_id: str) -> str:
 
 
 def _gitlab_failure_diagnostics(repo: str, pipeline_id: str) -> str:
-    """失敗パイプラインのjob・失敗理由・traceの抜粋を取得する。取得の失敗は通知を止めず、理由を本文へ残す。"""
     try:
         payload = run_alert_json_command(
             [
@@ -356,20 +330,12 @@ def _run_gh_run_list(repo: str, branch: str | None) -> list[dict]:
 def collect_github_ci_failures(
     repo: str, branch: str, *, run_list_fn: GhRunListFn = _run_gh_run_list, head_fn: HeadFn | None = None
 ) -> list[Alert]:
-    """ワークフローとイベントの組ごとに、直近に完了したrunが失敗している場合だけアラート候補を返す。
-
-    同じワークフローを`push`と`schedule`の両方で起動する場合も、後の`push`の成功に関係なく`schedule`の直近の失敗を返す。
-    """
     return _github_run_alerts(repo, [(branch, run) for run in run_list_fn(repo, branch)], head_fn or _github_head)
 
 
 def collect_github_schedule_failures(
     repo: str, monitored: Collection[str], *, run_list_fn: GhRunListFn = _run_gh_run_list, head_fn: HeadFn | None = None
 ) -> list[Alert]:
-    """`monitored`以外のブランチで動いた定期実行の失敗を返す。  pyfltr: allow-comment
-
-    GitHubの`schedule`は既定ブランチでだけ動くため、監視するブランチが既定ブランチと違うと、ブランチの照会には出ない。
-    """
     runs = [
         (ref, run)
         for run in run_list_fn(repo, None)
@@ -449,7 +415,6 @@ def _run_glab_ci_list(repo: str, ref: str) -> list[dict]:
 def collect_gitlab_ci_failures(
     repo: str, branch: str, *, ci_list_fn: GlabCiListFn = _run_glab_ci_list, head_fn: HeadFn | None = None
 ) -> list[Alert]:
-    """対象ブランチの最新パイプラインが失敗している場合だけアラート候補を返す。"""
     pipelines = ci_list_fn(repo, branch)
     if not pipelines or pipelines[0].get("status") != "failed" or pipelines[0].get("id") is None:
         return []
@@ -461,7 +426,6 @@ def collect_gitlab_ci_failures(
 
 
 def _gitlab_pipeline_alert(pipeline: dict, repo: str, ref: str, *, context: RunContext, origin: str = "") -> Alert:
-    """失敗したGitLabパイプライン1件のアラートを組み立てる。`origin`は起動元の説明を本文の先頭へ加える。"""
     pipeline_id = pipeline["id"]
     body = (
         f"{origin}パイプライン`{pipeline_id}`がブランチ`{ref}`で失敗している。\n\n"
@@ -502,10 +466,8 @@ def _run_glab_api(host: str, endpoint: str) -> Any:
 def collect_gitlab_schedule_failures(
     host: str, repo: str, *, api_fn: GlabApiFn = _run_glab_api, repository_url: str | None = None
 ) -> list[Alert]:
-    """有効なPipeline Scheduleごとに、直近のパイプラインが失敗している場合にアラート候補を返す。
-
-    スケジュールの一覧は`last_pipeline`を持たないため、有効なスケジュールごとに個別の取得で直近のパイプラインを得る。
-    スケジュールの`ref`は対象ブランチに限らない。
+    """スケジュールの一覧は`last_pipeline`を持たないため、有効なスケジュールごとに個別の取得で直近のパイプラインを得る。
+    pyfltr: allow-comment(外部制約)
     """
     project = f"projects/{urllib.parse.quote(repo, safe='')}/pipeline_schedules"
     api_target = repository_url or host
@@ -548,7 +510,6 @@ def collect_gitlab_schedule_failures(
 
 
 def _gitlab_list(api_fn: GlabApiFn, api_target: str, endpoint: str) -> list[dict]:
-    """GitLabの一覧を最後のページまで取得する。  pyfltr: allow-comment"""
     items: list[dict] = []
     page = 1
     while True:
@@ -571,13 +532,8 @@ def collect_gitlab_promotion_failures(
     api_fn: GlabApiFn = _run_glab_api,
     repository_url: str | None = None,
 ) -> list[Alert]:
-    """昇格MRの最新のパイプラインで失敗した、`allow_failure`のジョブごとにアラート候補を返す。  pyfltr: allow-comment
-
-    昇格MRは、元ブランチと宛先ブランチがどちらも保護ブランチのMRとし、openのものと、直近にmergeしたものを確かめる。
-    作業ブランチのMRは、作業中の失敗が続くため対象にしない。
-    GitLabは`allow_failure`のジョブだけが失敗したパイプラインを`success`にするため、パイプラインの状態は条件にしない。
-    キーはMRとジョブ名で作り、同じMRでの再実行と、AWIを終えた後の再登録を防ぐ。
-    `branches`は登録した系統で、MRの元ブランチがその1つなら、AWIをその系統へ向ける。
+    """GitLabは`allow_failure`のジョブだけが失敗したパイプラインを`success`にするため、パイプラインの状態は条件
+    にしない。 pyfltr: allow-comment(外部制約)
     """
     project = f"projects/{urllib.parse.quote(repo, safe='')}"
     api_target = repository_url or host
@@ -590,7 +546,7 @@ def collect_gitlab_promotion_failures(
     updated = urllib.parse.quote(since.strftime("%Y-%m-%dT%H:%M:%SZ"), safe="")
     requests = _gitlab_list(api_fn, api_target, f"{project}/merge_requests?state=opened")
     for request in _gitlab_list(api_fn, api_target, f"{project}/merge_requests?state=merged&updated_after={updated}"):
-        # コメントなどの後の更新でも`updated_at`は進むため、mergeの時刻で絞り直す。  # pyfltr: allow-comment
+        # コメントなどの後の更新でも`updated_at`は進むため、mergeの時刻で絞り直す。 pyfltr: allow-comment(外部制約)
         merged_at = request.get("merged_at")
         if isinstance(merged_at, str) and datetime.datetime.fromisoformat(merged_at) >= since:
             requests.append(request)
@@ -607,7 +563,6 @@ def collect_gitlab_promotion_failures(
         pipeline = detail.get("head_pipeline") if isinstance(detail, dict) else None
         if not isinstance(pipeline, dict) or pipeline.get("id") is None:
             continue
-        # 再実行で置き換わったジョブは、`include_retried`を付けない一覧に出ない。  # pyfltr: allow-comment
         jobs = _gitlab_list(api_fn, api_target, f"{project}/pipelines/{pipeline['id']}/jobs?scope%5B%5D=failed")
         alerts.extend(
             _gitlab_promotion_alert(request, pipeline, job, repository, target_branch=source if source in branches else None)
@@ -629,7 +584,6 @@ def _gitlab_promotion_alert(request: dict, pipeline: dict, job: dict, repo: str,
         f"{_forge_cli.failure_next_action('gitlab', repo, str(job['id']), job=True, prefer_environment=True)}。"
     )
     return Alert(
-        # ジョブ名は、キーの区切りのカンマを含むことがある。  # pyfltr: allow-comment
         keys=(f"gitlab-mr-job:{request['iid']}:{urllib.parse.quote(name, safe='')}",),
         title=f"MR !{request['iid']}のジョブ{name}失敗",
         body=body,
@@ -698,12 +652,6 @@ def collect_new_alerts(
     branches: tuple[str, ...] = (),
     now: datetime.datetime | None = None,
 ) -> list[Alert]:
-    """収集に失敗した種別を警告し、未投入の新規アラート一覧を返す。  pyfltr: allow-comment
-
-    ブランチの確認と定期実行の確認が同じ実行を見つけた場合は、同じキーの候補を1件にまとめる。
-    `include_repository_alerts`が偽の呼び出し（default_branch以外の系統）は、repository単位の定期実行と昇格MRを確認しない。
-    重複の除外はアラートのキー（実行の識別子）で行い、キーが実行ごとに異なるため系統を区別する。
-    """
     host = repo_id.split("/", 1)[0]
     resolved_forge = forge if forge != "auto" else ("github" if host == "github.com" else "gitlab")
     repo_path = repo_id.split("/", 1)[1] if "/" in repo_id else repo_id
@@ -779,12 +727,6 @@ def check_and_submit_alerts(
     include_repository_alerts: bool = True,
     branches: tuple[str, ...] = (),
 ) -> AlertCheckResult:
-    """共有の収集・重複除外・AWI保存を実行し、保存件数と取得失敗を返す。  pyfltr: allow-comment
-
-    系統（`branch`）を渡した場合はそのブランチのCIを照会し、起票するAWIの`target_branch`をその系統にする。
-    渡さない場合は作業ツリーの追跡先（なければorigin/HEAD）を照会する。
-    `branches`は登録した系統の全件で、昇格MRの元ブランチがその1つなら、AWIをその系統へ向ける。
-    """
     failures: list[str] = []
     alerts = collect_new_alerts(
         repo_id,

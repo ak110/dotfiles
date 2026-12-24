@@ -298,7 +298,6 @@ def _run(
     evidence = area.resolve() / EVIDENCE_NAME
     argv = recorded_argv(command)
     record: dict[str, object] = {"area": str(area.resolve()), "cwd": str(cwd), "argv": argv}
-    # 子の会話を評価領域の待ちへ登録させ、隔離の照合に使う。ツールからの直接起動として外させない。  # pyfltr: allow-comment
     environ[session_activity.LAUNCHER_PID_ENV] = str(os.getpid())
     rows, problems = check(environ, cwd, area, command)
     if not cwd.is_dir():

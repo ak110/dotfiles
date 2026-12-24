@@ -1,10 +1,3 @@
-"""セッション一覧の親子付けを検証するテスト用の記録を作成する。
-
-ローカルの一覧、リモートヘルパーおよびセッション画面のテストが同じテスト用の記録を使い、
-親子の情報源（サブエージェントのmetadata、`start`系の結果、Codexの親thread、登録簿の委譲元）と
-実行系の異なる親子、件数上限で外れる親を同じ期待値で確かめる。
-"""
-
 import dataclasses
 import json
 import pathlib
@@ -23,7 +16,6 @@ NEW_CHILD_ID = "aaaaaaaa-0000-0000-0000-000000000010"
 SUBAGENT_ID = "agent-sub1"
 
 TOTAL_ENTRIES = 11
-"""テスト用の記録のうち一覧へ載せる記録の件数。件数上限をこれより1件少なくすると、最古の親だけが切り詰めで外れる。"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -82,7 +74,8 @@ def _codex(
         {"type": "session_meta", "payload": {"id": session_id, "timestamp": timestamp, "cwd": "/work", "source": source}},
     ]
     if parent_thread_id is not None:
-        # pyfltr: allow-comment Codex自身のサブエージェントの記録は、2行目に親thread側の`session_meta`のコピーを持つことがある。
+        # Codex自身のサブエージェントの記録は、2行目に親thread側の`session_meta`のコピーを持つことがある。
+        # pyfltr: allow-comment(外部制約)
         records.append(
             {
                 "type": "session_meta",

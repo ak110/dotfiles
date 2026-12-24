@@ -1,19 +1,11 @@
-"""Claudeの結果生成から、子完了の継続と最終wait受領までの観測寿命を検証する。
-
-SDKの入出力だけをキューで代替する。2番目の子集合は、待機未起動から復元された
-所有状態の入力として与え、過去の継続を消費した後でも観測責任が残る条件を作る。
-"""
-
 from types import SimpleNamespace
 
-# SDK受信とManagerの公開観測の間を決定的に同期する。
 import pytest
 from claude_agent_sdk import SystemMessage as SdkSystemMessage
 
 from agent_toolkit._agents_server import claude, manager, wait_output_tracking
 from agent_toolkit._atk import config
-from agent_toolkit._common import session_registry
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     QueueClaudeClient,
@@ -40,7 +32,7 @@ async def test_consumed_resume_waits_for_uncollected_child_result(tmp_path, monk
         ]
     )
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: client) as backend,
     ):
         monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
@@ -48,12 +40,12 @@ async def test_consumed_resume_waits_for_uncollected_child_result(tmp_path, monk
         started = await owner.start("execute", "子の結果を確認する", str(tmp_path))
         parent = owner.sessions[started["session_id"]]
         parent.live_child_session_ids.add("first-child")
-        session_registry.publish("first-child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
+        legacy_registry.publish("first-child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
         client.messages.put_nowait(SdkSystemMessage(subtype="session_state_changed", data={"state": "idle"}))
         client.messages.put_nowait(ResultMessage("待機中: first-child"))
         async with owner._condition:
             await owner._condition.wait_for(lambda: parent.awaiting_auto_resume)
-        session_registry.publish("first-child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
+        legacy_registry.publish("first-child", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
         await manager_conversation.wait(owner, once=True)
         async with owner._condition:
             await owner._condition.wait_for(lambda: len(client.queries) == 2 and not parent.awaiting_auto_resume)
@@ -64,7 +56,7 @@ async def test_consumed_resume_waits_for_uncollected_child_result(tmp_path, monk
             )
             assert "first-child" not in parent.live_child_session_ids | parent.terminal_child_session_ids
         parent.live_child_session_ids.add("second-child")
-        session_registry.publish("second-child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
+        legacy_registry.publish("second-child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
         client.messages.put_nowait(SdkSystemMessage(subtype="session_state_changed", data={"state": "idle"}))
         client.messages.put_nowait(ResultMessage("待機中: second-child"))
         async with owner._condition:
@@ -74,7 +66,7 @@ async def test_consumed_resume_waits_for_uncollected_child_result(tmp_path, monk
         assert not parent.result_available
         assert (await manager_conversation.wait(owner, once=True))["status"] == "running"
         assert len(client.queries) == 2
-        session_registry.publish("second-child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
+        legacy_registry.publish("second-child", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
         result = await manager_conversation.wait(owner)
         assert result["status"] == "completed" and result["agent_message"] == "状態: completed\n結果: 全工程を確認した最終結果"
         assert len(client.queries) == 3

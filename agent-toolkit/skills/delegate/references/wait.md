@@ -51,9 +51,9 @@ CIは`agent-toolkit:publish-changes`の`wait-ci`で待ち、その他は完了�
 
 ## 継続と新規起動
 
-- 同じタスクの未完作業・指摘対応・再レビューで`model_type`が一致する間は、同一`session_id`へ`send_message`で差分だけを追送する。
+- 同じタスクの未完作業・指摘対応・再レビューで工程（`step`）が一致する間は、同一`session_id`へ`send_message`で差分だけを追送する。
   配送が未確定の追送がある時は「追送の配送が未確定の場合」で先に確定させる。
-- `model_type`変更・独立性が必要な別観点レビュー・前提崩壊・`context_handoff`・`cwd`消失時は新規起動（または前任終了確認後の`start(handoff_from=前任ID)`）へ切り替える。
+- 工程の変更・独立性が必要な別観点レビュー・前提崩壊・`context_handoff`・`cwd`消失時は新規起動（または前任終了確認後の`start(handoff_from=前任ID)`）へ切り替える。
 - 安全方針拒否を隠して別モデルへ迂回させることはせず、質問や提案のたびに稼働中担当を強制終了しない。
 - Codex組み込み委譲やMCP再起動後（`owner_lost`・`turn_unobserved`）では、元担当の終了と書込解放を確かめるまで同じ作業ツリーへ新担当を重ねない。
 

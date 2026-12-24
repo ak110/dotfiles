@@ -1,5 +1,3 @@
-"""利用枠の履歴が、見積もりに要る期間だけ残ることの試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -41,10 +39,6 @@ def _stored() -> list[usage_observation.StoredWindow]:
 
 
 def test_notifications_of_unchanged_values_do_not_push_out_four_weeks(clock: list[float], tmp_path) -> None:
-    """同時に動く担当の通知が1日5000行の速さで届いても、4週前の同じ時間帯の消費を見積もれる。  pyfltr: allow-comment
-
-    2026-12-24のcirceでは、値が変わらない通知が履歴の1万行を2日で使い切った。
-    """
     past = _NOW - 7 * _DAY
     old_reset = _RESET - 7 * _DAY
     slot = int(past) // 1800
@@ -62,7 +56,6 @@ def test_notifications_of_unchanged_values_do_not_push_out_four_weeks(clock: lis
 
 
 def test_steady_use_is_measured_in_every_half_hour() -> None:
-    """使用率が長く変わらない間も、30分ごとの区間が「測った結果0%」として残る。  pyfltr: allow-comment"""
     past = _NOW - 7 * _DAY
     old_reset = _RESET - 7 * _DAY
     slot = int(past) // 1800
@@ -76,7 +69,6 @@ def test_steady_use_is_measured_in_every_half_hour() -> None:
 
 
 def test_latest_unchanged_observation_ends_the_history() -> None:
-    """履歴へ足さなかった最新の観測も、見積もりの最新値として新しい時刻で読める。  pyfltr: allow-comment"""
     usage_observation.observe([_weekly(_NOW - 600, 50), _weekly(_NOW - 300, 50), _weekly(_NOW, 50)])
 
     history = usage_observation.claude_weekly_history("a", observed_since=_NOW - 28 * _DAY)
@@ -105,7 +97,6 @@ def test_every_change_is_kept(change: dict) -> None:
 
 
 def test_jitter_of_the_reset_time_is_not_a_change() -> None:
-    """Codexの解除予定は観測ごとに数秒揺れる。  pyfltr: allow-comment"""
     window = usage_observation.QuotaWindow("codex", "a", "codex:primary", 5, _RESET, _NOW - 90, contract="pro")
     usage_observation.observe(
         [replace(window, observed_at=_NOW - 90 + step, resets_at=_RESET + step % 3) for step in range(90)]
@@ -114,7 +105,6 @@ def test_jitter_of_the_reset_time_is_not_a_change() -> None:
 
 
 def test_capacity_counts_the_increase_from_the_start_of_the_short_window() -> None:
-    """短い枠の開始の前後で値が同じでも、枠の中の増え方を開始の値から数える。  pyfltr: allow-comment"""
     start = (int(_NOW) // 18000 - 2) * 18000.0 + 600
     reset = start + 18000
     weekly = [(start - 9000, 7), (start - 200, 10), (start + 100, 10), (start + 300, 11), (start + 9000, 14), (reset - 100, 16)]
@@ -133,7 +123,6 @@ def test_history_limit_removes_the_oldest_rows(monkeypatch: pytest.MonkeyPatch) 
 
 
 def _read_and_raw(rows: list[usage_observation.QuotaWindow]) -> tuple[list[usage_observation.StoredWindow], list]:
-    """保存して読み戻した履歴と、まとめずに全ての観測を並べた履歴を返す。  pyfltr: allow-comment"""
     usage_observation.observe(rows)
     raw = [usage_observation.stored_window(row) for row in reversed(rows)]
     return usage_observation.claude_weekly_history("a", observed_since=_NOW - 28 * _DAY), raw
@@ -142,7 +131,6 @@ def _read_and_raw(rows: list[usage_observation.QuotaWindow]) -> tuple[list[usage
 @pytest.mark.parametrize("phase", [0, 700])
 @pytest.mark.parametrize("interval", [305, 420, 900, 1200, 1800])
 def test_sparse_observations_are_measured_like_the_full_history(interval: int, phase: int) -> None:
-    """観測が5分より空くホストでも、手動の8時間の全ての30分が測れ、消費の合計が真の値と合う。  pyfltr: allow-comment"""
     start = (int(_NOW) // 1800 - 336) * 1800.0
     stamps = [start + phase + step * interval for step in range((8 * 3600 - phase) // interval + 1)]
     rows = [_weekly(stamp, 20 + (stamp - start) // 6000, _RESET - 7 * _DAY) for stamp in stamps]
@@ -157,7 +145,6 @@ def test_sparse_observations_are_measured_like_the_full_history(interval: int, p
 
 
 def test_interrupted_observation_stays_unmeasured() -> None:
-    """30分を超えて観測が途切れた区間は、途切れの前後の値が同じでも測ったことにしない。  pyfltr: allow-comment"""
     slot = int(_NOW) // 1800 - 336
     reset = _RESET - 7 * _DAY
     rows = [_weekly(slot * 1800 + offset, used, reset) for offset, used in ((1790, 20), (3700, 20), (3900, 24), (5300, 24))]
@@ -170,7 +157,6 @@ def test_interrupted_observation_stays_unmeasured() -> None:
 
 @pytest.mark.parametrize("seed", range(12))
 def test_merged_history_gives_the_same_estimate_as_every_observation(seed: int) -> None:
-    """間隔・途切れ・使用率のない通知・解除予定の補正が混ざっても、まとめる前と同じ見積もりになる。  pyfltr: allow-comment"""
     chance = random.Random(seed)
     stamp, used, reset = _NOW - 23 * 3600, 5, _RESET
     rows = []
@@ -191,7 +177,6 @@ def test_merged_history_gives_the_same_estimate_as_every_observation(seed: int) 
 
 
 def test_last_value_before_a_notification_keeps_its_observed_time() -> None:
-    """使用率のない通知が続いても、直前の値を最後に観測した時刻が残る。  pyfltr: allow-comment"""
     usage_observation.observe([_weekly(_NOW - 900, 50), _weekly(_NOW - 300, 50), _weekly(_NOW, None)])
     observed = usage_observation.snapshot(include_history=True)
     latest: dict = {**observed["windows"][0]}
@@ -199,7 +184,6 @@ def test_last_value_before_a_notification_keeps_its_observed_time() -> None:
 
 
 def test_rows_of_the_previous_version_are_read_and_continued(tmp_path) -> None:
-    """旧版は観測ごとに1行を足し、まとめた最後の時刻を書かない。続けて書いても時刻を失わない。  pyfltr: allow-comment"""
     usage_observation.observe([_weekly(_NOW - 900, 50)])
     with usage_observation.allocation_database(tmp_path, write=True) as db:
         assert db is not None

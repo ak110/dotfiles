@@ -57,12 +57,6 @@ _WARNING_LINE_PATTERN = re.compile(
 
 
 _ZERO_COUNT_ANNOTATION = r"(?:[\s]*[(（](?:warnings?|エラー|警告)?[\s:：]*0(?:件)?[)）])?"
-"""不在を表す語の後に続く、件数が0であることを示す注記。
-
-`警告: なし(warning: 0)`のように、自動チェックの正常終了に件数の注記を添える形で書かれる。
-注記を不在判定の対象外にすると、正常終了の本文が警告候補として上がる。
-一致の条件を件数が0の場合へ限り、0でない件数が続く本文を除外しない。
-"""
 
 
 _WARNING_ABSENCE_PATTERN = re.compile(
@@ -167,7 +161,8 @@ def _is_execution_tool_name(name: str | None) -> bool:
 def _execution_kind_name(name: str, arguments: Any) -> str:
     """`agents_server`の`start`のうちshellのmodeを、コマンド実行のツール名`start_shell`へ揃えて返す。
 
-    統合前の記録はツール名`start_shell`でコマンド実行を表し、統合後は`start`の`mode`で表す。
+    統合前の記録はツール名`start_shell`でコマンド実行を表し、統合後は`start`の`role`か`mode`で表す。
+    pyfltr: allow-comment(判断の理由)
     """
     leaf = name.rsplit("__", maxsplit=1)[-1]
     if leaf in _agents_server_tool_names.START_OPERATIONS and _agents_server_tool_names.start_mode(leaf, arguments) == "shell":
@@ -460,7 +455,6 @@ _DRAFT_OUTPUT_BOUNDARY = re.compile(
     r"|失敗: (?:HEADコミットの取得|remote同期)に失敗した。確定済みの本文を以下に再表示する\r?$)"
 )
 _DRAFT_PREVIEW_END = re.compile(r"\r?\n冒頭本文終了(?=\r?\n|$)")
-# 一致した語句を添える前の形も、過去のセッション記録を読むために受け付ける。  # pyfltr: allow-comment
 _DRAFT_CANDIDATE_LINE = re.compile(r"(?m)^情報: 先送りの候補 [0-9]+行目(?:（一致: [^）\r\n]*）)?: [^\r\n]*")
 
 
@@ -597,7 +591,7 @@ def _written_before(path: Path, since: datetime.datetime) -> bool:
     """最後の書き込みが範囲の開始より前の記録かを返す。
 
     セッション記録は追記だけで増えるため、その記録は範囲内の行を持たない。全記録の読み直しでHDDを飽和させないために読まずに外す。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     try:
         return path.stat().st_mtime < since.timestamp()
@@ -683,7 +677,6 @@ def _codex_stop_contexts(rollout: Path, occurrences: set[str]) -> tuple[dict[str
 def _codex_stop_warnings(
     paths: list[tuple[str, Path, str]], since: datetime.datetime, until: datetime.datetime, found: dict[tuple, dict[str, Any]]
 ) -> tuple[set[Path], int]:
-    """直接Stopの診断ログは会話単位で読み、旧世代と現行に重複する事象を一度だけ数える。  pyfltr: allow-comment"""
     partial: set[Path] = set()
     undated = 0
     seen: set[str] = set()

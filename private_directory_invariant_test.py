@@ -1,7 +1,6 @@
-"""所有者だけが使うディレクトリの作成を`agent_toolkit._common.private_directory`へ集めたことを検証する。
-
-Windowsで`mode=0o700`の`mkdir`と`tempfile.mkdtemp`は、OWNER RIGHTSだけに依存する保護付きDACLを付ける。
+"""Windowsで`mode=0o700`の`mkdir`と`tempfile.mkdtemp`は、OWNER RIGHTSだけに依存する保護付きDACLを付ける。
 昇格したプロセスがその配下へ書いたファイルを、同じユーザーの非昇格のプロセスが読めなくなる（2026-11-19）。
+pyfltr: allow-comment(外部制約)
 """
 
 from __future__ import annotations
@@ -19,9 +18,7 @@ _SCANNED = (
 )
 _EXEMPT = (
     _ROOT / "agent-toolkit" / "agent_toolkit" / "_common" / "private_directory.py",
-    # 試験の隔離環境はプロセスごとに作成して破棄し、昇格の異なるプロセスと共有しない。
     _ROOT / "agent-toolkit" / "agent_toolkit" / "_testing",
-    # 上流から取り込んだコード。秘密情報の置き場所は起動モジュールが先に非昇格で作る。  pyfltr: allow-comment
     _ROOT / "pytools" / "desktop_commander_mcp" / "server.py",
 )
 _OWNER_ONLY_MODE = 0o700

@@ -9,6 +9,7 @@ from agent_toolkit._agents_server import launch_admission
 from agent_toolkit._atk import claude_connection, codex_connection, config, config_resolution, config_usage, usage_refresh
 from agent_toolkit._atk.serve import retained, usage_routes
 from agent_toolkit._common import payg_budget, session_cost, session_registry, state_paths
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolate_serve_environment_fixture, _main
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
@@ -80,9 +81,9 @@ async def test_payg_week_boundary_corrects_accounting_and_permission(
     rows = _weekly_payg_entries(engine, sunday)
     record_path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
     assert session_cost.estimate_record(session_cost.CostRecord(session_id, engine, rows)).to_json()["known_usd"] == total
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine=engine,
         cwd=str(tmp_path),
         claude_connection="payg" if engine == "claude" else None,

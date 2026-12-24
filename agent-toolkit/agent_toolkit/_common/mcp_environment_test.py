@@ -14,7 +14,6 @@ def test_environment_names_preserve_supplied_names() -> None:
 
 
 def test_environment_names_do_not_capture_values(monkeypatch: pytest.MonkeyPatch) -> None:
-    """列挙は環境値と無関係で、prefixだけが一致する未公開名や認証名を許可しない。"""
     setting_names = ("AGENT_TOOLKIT_CONFIG_BASE_ENGINE",)
     names = mcp_environment.environment_variable_names(setting_names)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_UNPUBLISHED", "diagnostic-value")
@@ -44,8 +43,6 @@ def test_mise_directory_names_preserve_resolver_locations(monkeypatch: pytest.Mo
 
 @pytest.mark.parametrize("lowercase", [False, True])
 def test_runtime_names_preserve_open_environment_and_exclude_parent_context(lowercase: bool) -> None:
-    """WIの除外名は大小文字によらず除き、共有資源・認証・独自名は値へ触れずに配送する。"""
-    # 20261014-145521-001.md「起動元に固有の名前」の全名。
     excluded = [
         "CLAUDECODE",
         "CLAUDE_CODE_CHILD_SESSION",
@@ -119,8 +116,6 @@ def test_runtime_names_preserve_open_environment_and_exclude_parent_context(lowe
     )
 
     class NamesOnly(dict[str, str]):
-        """名前列挙で値を参照すると失敗する環境mapping。"""
-
         def __getitem__(self, key: str) -> str:
             raise AssertionError(key)
 

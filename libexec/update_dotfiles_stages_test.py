@@ -1,5 +1,3 @@
-"""宣言した段へ未知の失敗を注入し、続行と中断の契約を検証する。"""
-
 import pathlib
 import re
 import subprocess
@@ -53,7 +51,6 @@ def test_unknown_optional_stage_never_prevents_known_updates(monkeypatch: pytest
 @pytest.mark.parametrize("failed", stages.STAGES, ids=lambda item: item.name)
 @pytest.mark.parametrize("error", [RuntimeError("injected"), subprocess.TimeoutExpired("injected", 1)])
 def test_injected_failure_preserves_progress(failed: stages.Stage, error: Exception, monkeypatch: pytest.MonkeyPatch) -> None:
-    """新しい段も、宣言に従って再試行または最後まで続行する。"""
     monkeypatch.setattr(update_dotfiles_runtime, "continued_failures", [])
     visited: list[str] = []
 
@@ -86,7 +83,6 @@ def test_injected_failure_preserves_progress(failed: stages.Stage, error: Except
 
 
 def test_stage_exception_detail_is_redacted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """段の未知例外の本文は、続行の記録と同期報告へ渡す前に共通の抜粋で伏せる。"""
     monkeypatch.setattr(update_dotfiles_runtime, "continued_failures", [])
     item = stages.Stage("future optional stage")
 

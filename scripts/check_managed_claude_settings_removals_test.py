@@ -18,7 +18,6 @@ def test_former_compaction_env_removals_require_registry(monkeypatch: pytest.Mon
 
 
 def test_list_removals_distinguish_replaced_label_from_residue() -> None:
-    """自動置換するラベルは除き、unionマージで残る権限だけを列挙する。"""
     before = {"autoMode": {"allow": ["Example: old"]}, "permissions": {"allow": ["Read", "Grep"]}}
     after = {"autoMode": {"allow": ["Example: new"]}, "permissions": {"allow": ["Read"]}}
     assert check.removals_left_after_update(before, after) == [('$["permissions"]["allow"][1]', "配列要素")]
@@ -59,7 +58,6 @@ def test_hook_moved_to_new_matcher_is_replaced() -> None:
 
 
 def test_cli_diagnoses_invalid_worktree_json(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    """Gitの比較元がある場合、現行JSONの構文エラーを取得失敗と区別する。"""
     monkeypatch.setattr("sys.argv", ["check", "--base", "HEAD"])
     monkeypatch.setattr(check, "_from_worktree", lambda path, **_: check._read_object("{", str(path)))
     assert check.main() == 2

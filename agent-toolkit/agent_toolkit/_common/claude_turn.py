@@ -3,7 +3,6 @@ import re
 from agent_toolkit._common import transcript
 from agent_toolkit._common.message_format import starts_with_auto_element
 
-# pyfltr: allow-comment -- 組み込みコマンドにはoriginがない。内容の判定には包装を外した引数を渡す。
 _COMMAND_INPUT = re.compile(
     r"\s*<command-name>/[^<\s]+</command-name>\s*"
     r"<command-message>[^<]*</command-message>\s*<command-args>([\s\S]*)</command-args>\s*"
@@ -33,8 +32,7 @@ def _is_human_input(entry: dict) -> bool:
     """ホストの`origin.kind=human`で人の入力を決める。
 
     要素の種別と既知の機械文言の除外だけでは、圧縮・peer・自動継続・SDKなど未知の機械入力まで応答の対象になるためである。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     source = entry.get("attachment") if entry.get("type") == "attachment" else entry
     origin = source.get("origin") if isinstance(source, dict) else None
@@ -48,6 +46,5 @@ def human_prompt(entry: dict, text: str) -> str | None:
     if entry.get("type") == "user" and (human or "origin" not in entry):
         command = _COMMAND_INPUT.fullmatch(text)
         if command is not None:
-            # pyfltr: allow-comment -- 引数の無い組み込みコマンドには返す内容が無い（圧縮の予約が送る`/compact`など）。
             return command[1].strip() or None
     return text if human else None

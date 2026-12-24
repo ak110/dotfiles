@@ -227,7 +227,6 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
         await page.locator("#source-filter").select_option("human")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("source: human")
-    # pyfltr: allow-comment implementとadd-awi-by-userは、sourceが一致する投入元の項目だけを出す。
     async with page.expect_response(
         lambda response: response.url.endswith(
             "/api/entries?type=awi&status=active&answered=all&period=all&source=implement&page=1"
@@ -299,12 +298,10 @@ async def test_search_input_switches_to_search_mode_without_opening_filters(brow
     for width in (1366, 390, 320):
         await page.set_viewport_size({"width": width, "height": 700})
         await expect(filters).to_be_hidden()
-        # pyfltr: allow-comment 入力で条件検索へ移るが、条件の欄は開かず一覧の位置を動かさない。
         await search.press("a")
         await expect(search_mode).to_be_checked()
         await expect(filters).to_be_hidden()
         await expect(search).to_be_focused()
-        # pyfltr: allow-comment 条件検索を選び直すと条件の欄を開く。
         await search_mode.click()
         await expect(filters).to_be_visible()
         await page.locator("#state-filter").select_option("inbox")
@@ -437,7 +434,6 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
     conditions = page.locator("#wi-effective-conditions")
     await playwright.async_api.expect(conditions).to_be_hidden()
-    # pyfltr: allow-comment 条件の欄を閉じたまま条件が効く時だけ、一覧の先頭に条件を示す。
     await page.get_by_label("ワークアイテムを検索", exact=True).fill("過去の採用項目")
     await playwright.async_api.expect(conditions).to_be_visible()
     await page.get_by_role("radio", name="条件検索", exact=True).click()
@@ -466,7 +462,6 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
 
 
 async def _tab_to_filters(page: playwright.async_api.Page) -> None:
-    """検索欄から、同じ行の操作を順に通って条件の欄へ進む。  pyfltr: allow-comment"""
     toolbar = page.locator("#wi-page-toolbar button")
     for index in range(await toolbar.count()):
         if await toolbar.nth(index).is_visible():
@@ -491,7 +486,6 @@ async def test_clear_search_preserves_keyboard_position(
     await search.fill("検索結果にない語" if source == "empty" else "編集対象")
     await playwright.async_api.expect(rows).to_have_count(0 if source == "empty" else 1)
     if source != "empty":
-        # pyfltr: allow-comment 入力では条件の欄を開かないため、条件検索を選んで欄を開いてからクリアする。
         await page.locator("#wi-mode-search").click()
     button = page.locator("#empty-clear-button" if source == "empty" else "#clear-filters-button")
     await button.focus()

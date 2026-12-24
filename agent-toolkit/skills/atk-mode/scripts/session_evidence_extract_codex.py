@@ -1,5 +1,3 @@
-"""記録からの証拠イベント抽出（session_evidence_extract_codex）。"""
-
 from __future__ import annotations
 
 import json
@@ -19,7 +17,6 @@ from session_evidence_extract_questions import (
 
 
 def _codex_agent_message(payload: dict[str, Any]) -> str:
-    """agent_messageの文字列互換を保ち、contentのblock配列を結合する。"""
     for key in ("message", "text"):
         value = payload.get(key)
         if isinstance(value, str):
@@ -28,7 +25,6 @@ def _codex_agent_message(payload: dict[str, Any]) -> str:
 
 
 def _codex_command_output(item: dict[str, Any]) -> str:
-    """Codexコマンド実行項目から標準出力相当の本文を取得する。"""
     for key in ("aggregated_output", "output", "stdout"):
         value = item.get(key)
         if isinstance(value, str) and value:
@@ -37,7 +33,6 @@ def _codex_command_output(item: dict[str, Any]) -> str:
 
 
 def _extract_codex(entries: list[dict[str, Any]], lines: list[int]) -> list[dict[str, Any]]:
-    """Codex rollout形式を共通イベントへ変換する。"""
     events: list[dict[str, Any]] = []
     pending_questions: _CodexPendingQuestions = {}
     for line, entry in zip(lines, entries, strict=True):
@@ -53,7 +48,6 @@ def _codex_entry_events(
     line: int,
     pending_questions: _CodexPendingQuestions,
 ) -> list[dict[str, Any]]:
-    """Codexの1エントリから共通イベントを取得する。"""
     events: list[dict[str, Any]] = []
     entry_type = entry.get("type")
     payload = entry.get("payload")
@@ -104,7 +98,6 @@ def _codex_entry_events(
 
 
 def _codex_command_event(payload: dict[str, Any]) -> dict[str, Any] | None:
-    """完了したCodexコマンド実行から証拠となるイベントだけを取得する。"""
     item = payload.get("item")
     if not isinstance(item, dict) or item.get("type") != "CommandExecution":
         return None

@@ -33,30 +33,19 @@ def canonical_metadata_field(field: str) -> str:
 @dataclass(frozen=True)
 class PlanMetadata:
     parent: str
-    """親H2の見出し。frontmatterとH1直下では空文字列、8節形式では`概要`。 pyfltr: allow-comment"""
 
     entries: tuple[tuple[str, str], ...]
-    """記載順の(項目名, 生の値)。項目の順序と記法が基準を満たすかの判定に使う。"""
 
     values: dict[str, str]
-    """認識した項目の値。バッククォートは除去済みで、欠落項目は含めない。"""
 
     related_wi: tuple[tuple[str, str], ...]
-    """`関連WI`の(WIファイル名, 1行要約)。記載順を保持する。"""
 
     base_commit_candidates: tuple[str, ...]
-    """`ベースコミット`と旧別名から抽出した16進値の全候補。"""
 
 
 _METADATA_ENTRY_PATTERN = re.compile(r"^- (?P<field>[^:]+):(?: (?P<value>.*?))?\s*$")
 _METADATA_RELATED_WI_PATTERN = re.compile(r"^  - (?P<filename>[^:]+):(?: (?P<summary>.*?))?\s*$")
 _METADATA_BASE_COMMIT_LINE = re.compile(r"^\s*-\s*(?:ベースコミット|基準コミット):\s*`(?P<oid>[0-9a-fA-F]+)`.*$")
-"""ベースコミットを記載した箇条書きからOIDを読み取る互換パターン。
-
-正規形の記法に従うかは`entries`側で判定するため、値抽出は既存計画の記法差を受け入れる。
-行頭の字下げ、コロン前後の空白、閉じバッククォート以降の注記を許容し、
-旧別名も対象とする。
-"""
 
 
 def _strip_backticks(value: str) -> str:
@@ -66,7 +55,6 @@ def _strip_backticks(value: str) -> str:
 
 
 PLAN_METADATA_TOP_PARENT: str = ""
-"""計画メタ情報をH1直下（最初のH2より前）に置く現行の配置を表す、親H2の値。"""
 
 
 def metadata_parent_label(parent: str) -> str:
@@ -79,10 +67,6 @@ def is_awi_plan(content: str) -> bool:
 
 
 def is_wi_list_plan(content: str) -> bool:
-    """対象WIの一覧だけを持つ現行のWIリスト形式の計画かを返す。  pyfltr: allow-comment
-
-    frontmatterの計画のうち`work_kind`を持つものは、本文にAWIと同じ節を置いた前回のAWI書式として区別する。
-    """
     if not is_awi_plan(content):
         return False
     parsed = parse_frontmatter(normalize_newlines(content.lstrip(BOM)))
@@ -117,13 +101,6 @@ def _awi_plan_metadata(content: str) -> tuple[PlanMetadata | None, list[str]]:
 
 
 def parse_plan_metadata(content: str) -> tuple[PlanMetadata | None, list[str]]:
-    """計画メタ情報を正規配置優先で解析し、(解析結果, 曖昧性エラー)を返す。 pyfltr: allow-comment
-
-    WIリスト形式とAWI書式の計画はfrontmatterを読む。旧形式の計画は`## 概要`直下かH1直下の`### 計画メタ情報`を読む。
-    どちらもない既存計画に限り`PLAN_METADATA_FALLBACK_H2`の旧配置を読み取り互換として使う。
-    同一親に複数の`### 計画メタ情報`がある場合と、旧配置の候補が複数の親に散在する場合は
-    曖昧として解析結果を返さない。
-    """
     if is_awi_plan(content):
         return _awi_plan_metadata(content)
     body = list(iter_markdown_body_lines(content))
@@ -202,6 +179,7 @@ def parse_plan_metadata(content: str) -> tuple[PlanMetadata | None, list[str]]:
 
 # `(^|/)`接頭辞で先頭一致・任意の親ディレクトリ配下一致の両方を許容する
 # （`pretooluse.py`側が絶対パス・tmp_path配下等の任意接頭辞パスを渡す既存挙動を保つ）。
+# pyfltr: allow-comment(判断の理由)
 AGENT_DOC_TARGET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(^|/)agent-toolkit/skills/[^/]+/SKILL\.md$"),
     re.compile(r"(^|/)agent-toolkit/skills/[^/]+/references/.+\.md$"),
@@ -211,11 +189,12 @@ AGENT_DOC_TARGET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(^|/)agent-toolkit/agents/.+\.md$"),
     # chezmoi配布元のテンプレート（`<name>.md.tmpl`）も配布先ではエージェント向け文書として読み込まれるため、
     # `.tmpl`終了を受理する。原本側だけが対象から外れると、テンプレートによる規範の改訂を判定できなくなる。
+    # pyfltr: allow-comment(判断の理由)
     re.compile(r"(^|/)\.chezmoi-source/dot_claude/rules/.+\.md(\.tmpl)?$"),
     re.compile(r"(^|/)\.chezmoi-source/dot_claude/skills/.+\.md(\.tmpl)?$"),
-    # ユーザーのプロジェクトが直接持つエージェント向け文書。配布元固有パスだけを対象にすると、
-    # プラグインとして配布された先のプロジェクトで改訂を判定できなくなる。
-    # `skills`配下の粒度は`agent-toolkit/skills/`側と揃え、`SKILL.md`と`references/`配下に限定する。
+    # ユーザーのプロジェクトが直接持つエージェント向け文書。
+    # 配布元固有パスだけを対象にすると、プラグインとして配布された先のプロジェクトで改訂を判定できなくなる。
+    # pyfltr: allow-comment(判断の理由)
     re.compile(r"(^|/)\.claude/rules/.+\.md$"),
     re.compile(r"(^|/)\.claude/skills/[^/]+/SKILL\.md$"),
     re.compile(r"(^|/)\.claude/skills/[^/]+/references/.+\.md$"),
@@ -227,18 +206,9 @@ AGENT_DOC_TARGET_BASENAMES: frozenset[str] = frozenset({"AGENTS.md", "CLAUDE.md"
 
 
 def is_agent_doc_target_file(file_path: str | pathlib.Path) -> bool:
-    """パス文字列がエージェント向け文書の判定対象かを判定する。
-
-    実行時の呼び出し元は`agent-toolkit/skills/atk-mode/scripts/list_agent_doc_changes.py`
-    （`atk run-script agent-doc-changes`）であり、
-    レーン統合の`今回変更したエージェント向け文書`の対象集合を定める。
-    対象集合は`agent-basics:writing-standards`の成果物種別表が定めるエージェント向け文書
-    （`AGENTS.md`・`CLAUDE.md`・ルール・`SKILL.md`・サブエージェント定義・`references/`）と
-    スキルの`roles/`にある役割文書とし、
-    chezmoiの配布元にあるルールとスキルも含む。
-    種類ごとに`agent-toolkit/`直下とプロジェクトの`.claude/`直下の両方の層を判定する。
-    `AGENT_DOC_TARGET_PATTERNS`のいずれかへ一致するか、
-    basenameが`AGENT_DOC_TARGET_BASENAMES`に含まれる場合に真を返す。
+    """対象集合は`agent-basics:writing-standards`の成果物種別表が定めるエージェント向け文書（`AGENTS.md`・`CLAUDE.md`・
+    ルール・`SKILL.md`・サブエージェント定義・`references/`）とスキルの`roles/`にある役割文書とし、chezmoiの配布元に
+    あるルールとスキルも含む。 pyfltr: allow-comment(連動先)
     """
     normalized = str(file_path).replace("\\", "/")
     if not normalized:

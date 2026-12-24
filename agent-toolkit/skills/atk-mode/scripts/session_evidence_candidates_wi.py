@@ -20,25 +20,18 @@ from session_evidence_extract import _CollectedRecord
 from session_evidence_tool_calls import _record_tool_calls, _recorded_input
 
 _ADHOC_SHELL_TOOLS = frozenset({"bash", "exec", "exec_command", "shell", "local_shell", "shell_command"})
-"""シェルのコマンドを実行するツール名の末尾部分。Codexの`exec`はJavaScript本文から`exec_command`を呼ぶ形でコマンドを渡す。"""
 
 
 _REPORT_UWI_QUESTION = re.compile(r"(?:の作業結果(?:と振り返り)?|）の結果)について、この対応で問題ありませんか？$")
-"""`agent-toolkit:report-to-user/SKILL.md`の手順が投入する作業完了報告の冒頭の問い。
-
-作業完了報告は個別の確認ではないため確認の候補から除き、回答欄の是正は候補に残す。  pyfltr: allow-comment
-"""
 
 
 _WI_PROCESSING_OPERATIONS = frozenset({"start-processing", "adopt", "reject", "unhold"})
-"""対象セッションが処理したWIとみなす`atk wi`のサブコマンド。`show`などで読んだだけのWIは含めない。"""
 
 
 _WI_FILENAME = re.compile(r"\d{8}-\d{6}-\d{3}\.md")
 
 
 _YES_NO_CHOICES = ("はい", "いいえ")
-"""`question_type: yes-no`のUWIで回答画面が示す選択肢。"""
 
 
 def _processed_wi_filenames(collected: list[_CollectedRecord]) -> set[str]:
@@ -91,15 +84,6 @@ def _wi_choices(metadata: dict[str, Any]) -> tuple[str, ...]:
 
 
 def _wi_candidate_events(collected: list[_CollectedRecord], session_id: str) -> list[dict[str, Any]]:
-    """private-notesのWIから、対象セッションが投入したUWIと、WIの記入欄で行われた是正を返す。
-
-    `submitted-uwi`は`submitter_session`が対象セッションと一致するUWIで、報告用UWIを除く。
-    確認をUWIへ送った判断の要否を振り返るため、回答の有無によらず載せる。
-    `wi-user-response`は、対象セッションが投入したUWIと`_processed_wi_filenames`が返すWIのうち、
-    準備の時点で記入を持つものとする。UWIの`## 回答`は選択肢のいずれかと完全に一致する記入を除き、
-    AWIの`## ユーザーコメント`は空でなければ載せる。記録位置を持たないため、`record`へWIのファイル名を示す値を置く。
-    private-notesを解決できない環境では空を返す。
-    """
     root = _uwi_scan.private_notes_root()
     if root is None:
         return []
@@ -132,7 +116,6 @@ def _wi_candidate_events(collected: list[_CollectedRecord], session_id: str) -> 
         section = "回答" if is_uwi else "ユーザーコメント"
         thread = _uwi_thread.parse_or_none(parsed[1]) if is_uwi and parsed is not None else None
         if thread is not None:
-            # スレッド形式は、直前の問いの選択肢と完全に一致する投稿を除いたユーザーの投稿を載せる。  pyfltr: allow-comment
             choices: tuple[str, ...] = ()
             replies = []
             for post in thread.posts:
@@ -174,20 +157,6 @@ def _adhoc_processing_events(collected: list[_CollectedRecord]) -> list[dict[str
 
 
 def _is_adhoc_processing(tool: str, command: str) -> bool:
-    """シェル呼び出しが、その場のコードによる加工に当たるかを判定する。
-
-    対象はシェルのコマンドを実行するツール（Claude Codeの`Bash`、Codexのコマンド実行）の呼び出しとし、
-    終了コードによらず成功した呼び出しも含む。次のいずれかに当たるコマンドを加工とする。
-
-    - インタプリタへその場で書いたコードを渡す実行: `python`・`python3`・`uv run … python`への`-c`の引数または
-      ヒアドキュメントの標準入力、managed-tempへ書いたスクリプトファイルの`python`・`uv run`による実行、`node -e`
-    - 保存されたツール出力の後加工: `atk`が標準出力の代わりに示す保存先（`atk-output-`を含むパス）、
-      `atk agents wait`の結果ファイル（`agents-wait-`を含むパス）、ホストが退避したツール結果（`/tool-results/`）と
-      バックグラウンドタスクの出力（`/tasks/`配下の`.output`）を、`jq`・`awk`・`cut`・`sed`・Pythonで加工する呼び出し
-
-    リポジトリのファイルや保存出力を`cat`・`rg`で読むだけの呼び出しと、保存出力を含まないパイプラインの
-    `cut`・`sed`（検索結果の整形など）は含めない。
-    """
     leaf = tool.casefold().rsplit("__", maxsplit=1)[-1].rsplit(".", maxsplit=1)[-1]
     if leaf not in _ADHOC_SHELL_TOOLS:
         return False

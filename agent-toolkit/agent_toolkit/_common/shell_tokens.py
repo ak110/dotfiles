@@ -9,10 +9,6 @@ from typing import Literal
 type Redirection = Literal["attached", "separate"]
 
 _REDIRECTION_OPERATOR_PATTERN = re.compile(r"^(?:\d+|&)?(?:>>|>\||>&|>|<<<|<<-|<<|<>|<&|<)")
-"""リダイレクト演算子で始まるトークンの先頭部分。
-
-先頭のファイル記述子番号（`2>`）と、標準出力・標準エラーの同時指定（`&>`）を含む。
-"""
 
 _DOUBLE_QUOTE_ESCAPABLE = frozenset('$`"\\\n')
 
@@ -168,7 +164,6 @@ def is_agents_wait_command(tokens: Sequence[str]) -> bool:
 
 
 def is_agents_wait_arguments(arguments: Sequence[str]) -> bool:
-    """`atk`の引数が担当の終了待ちかを返す。結果を受け取らない使い方の表示では偽を返す。  pyfltr: allow-comment"""
     return tuple(arguments[:2]) == ("agents", "wait") and {"-h", "--help"}.isdisjoint(arguments)
 
 

@@ -1,14 +1,14 @@
-import {identifierElement, orderedRepositories, repositoryShortName} from "./common.js";
-import {READING, UNKNOWN, keptFor, readPlace, tabTops} from "./process_loop_places.js";
+import {identifierElement, orderedRepositories, repositoryShortName, loadingState} from "./common.js";
+import {createCurrentRead} from "./current_read.js";
+import {UNKNOWN, keptFor, readPlace, tabTops} from "./process_loop_places.js";
 
-// pyfltr: allow-comment ワークアイテム画面の一覧の上にある件数（wi_list.js）と同じ名前・順・数え方にする。並びはindex.htmlの表の列と合わせる。
+// ワークアイテム画面の一覧の上にある件数（`wi_list.js`）と同じ名前・順・数え方にする。
+// 並びは`index.html`の表の列と合わせる。 pyfltr: allow-comment(連動先)
 const REPOSITORY_COUNTS = ["unstarted", "waiting", "processing"];
 const LANE_STATE_LABELS = {"担当が動作中": "動作中"};
 const repositoriesState = document.getElementById("process-loop-repositories-state");
 const repositoryTable = document.getElementById("process-loop-repositories");
 const repositoryRows = document.getElementById("process-loop-repositories-body");
-let repositoriesHost = null;
-let repositoriesRead = new AbortController();
 let repositoriesKey = null;
 let repositoriesCurrent = false;
 
@@ -19,7 +19,6 @@ function tableCell(tag, role, ...children) {
   return cell;
 }
 
-// pyfltr: allow-comment 0件は空欄に見せ、件数のある所が目立つようにする。
 function countCell(count) {
   if (count !== 0) return tableCell("td", "cell", String(count));
   const zero = document.createElement("span");
@@ -54,7 +53,6 @@ function renderRepositories(rows) {
   repositoryRows.replaceChildren(...listed.map(row => {
     const line = document.createElement("tr");
     line.setAttribute("role", "row");
-    // pyfltr: allow-comment 短い名前が重なる別のリポジトリは、見分けられるよう識別子で示す。
     const shared = listed.some(other => other.repo !== row.repo && shortName(other) === shortName(row));
     const name = shared ? row.repo : shortName(row);
     const heading = tableCell("th", "rowheader", identifierElement(row.branch === null ? name : `${name}（${row.branch}）`));
@@ -76,7 +74,6 @@ export function repositoriesUnavailable(host) {
 }
 
 function applyRepositories(data) {
-  // pyfltr: allow-comment 取得に失敗した後は、同じ内容が返っても失敗の文を消す。
   repositoriesState.hidden = data.repositories.length > 0;
   repositoriesState.textContent = data.repositories.length ? "" : "process-loopの対象のリポジトリはありません。";
   const key = JSON.stringify(data.repositories);
@@ -85,30 +82,30 @@ function applyRepositories(data) {
   renderRepositories(data.repositories);
 }
 
-// pyfltr: allow-comment 件数はserveが集計し、変わった時に知らせる（changed）。知らせのない更新では、読めていない時だけ読む。
-export async function refreshRepositories(host, changed = false) {
-  if (repositoriesHost !== host) {
-    repositoriesRead.abort();
-    repositoriesRead = new AbortController();
-    repositoriesHost = host;
-    repositoriesKey = null;
-    repositoriesCurrent = false;
-    tabTops.repositories = 0;
-    const data = keptFor("repositories", host);
-    if (data) applyRepositories(data);
-    else {
-      repositoryTable.hidden = true;
-      repositoriesState.hidden = false;
-      repositoriesState.textContent = READING;
-    }
-  } else if (repositoriesCurrent && !changed) return;
-  const {signal} = repositoriesRead;
-  try {
-    const data = await readPlace("repositories", host, {signal, fresh: changed});
-    if (signal.aborted || data.state === "reading") return;
+const repositoriesRead = createCurrentRead({
+  read: (host, {signal}) => readPlace("repositories", host, {signal, fresh: true}),
+  show: data => {
+    if (data.state === "reading") return;
     repositoriesCurrent = true;
     applyRepositories(data);
-  } catch {
-    if (!signal.aborted) repositoriesUnavailable(host);
+  },
+  refuse: () => repositoriesUnavailable(repositoriesRead.target),
+});
+
+export function refreshRepositories(host, changed = false) {
+  if (repositoriesRead.target === host) {
+    if (changed || !(repositoriesCurrent || repositoriesRead.reading)) void repositoriesRead.refresh();
+    return;
   }
+  repositoriesKey = null;
+  repositoriesCurrent = false;
+  tabTops.repositories = 0;
+  const data = keptFor("repositories", host);
+  if (data) applyRepositories(data);
+  else {
+    repositoryTable.hidden = true;
+    repositoriesState.hidden = false;
+    repositoriesState.replaceChildren(loadingState("リポジトリごとの件数を取得中"));
+  }
+  void repositoriesRead.open(host);
 }

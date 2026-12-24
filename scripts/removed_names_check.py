@@ -1,12 +1,6 @@
-"""基点からHEADまでに撤去・改名した定義名への、残った参照を探す。  pyfltr: allow-comment
-
-撤去した名前を文字列や属性で参照する箇所（`monkeypatch.setattr`の対象名、`getattr`の名前、`mock.patch`の対象パス）は
+"""撤去した名前を文字列や属性で参照する箇所（`monkeypatch.setattr`の対象名、`getattr`の名前、`mock.patch`の対象パス）は
 型検査で見つからないため、`--review-static`から呼んで、レビューへ渡す前に見つける。
-変わった`.py`と削除した`.py`の構文木を前後で比べ、消えた最上位の定義（関数、クラス、代入、import）、
-クラスの属性、fixtureを集め、追跡ファイル全体から語の単位で引く。
-参照先が撤去した定義だと分かる一致（元のモジュールを経由する参照、元のモジュールから名前をimportする文とその利用）
-が残るときだけ終了コード1とし、他の同名の一致は調査候補として出すだけにする。
-実行時に名前を組み立てる参照（文字列の連結で作る属性名や対象パス）は静的に解決できず、候補にも出ないことがある。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -64,7 +58,6 @@ def _git(root: pathlib.Path, *args: str, check: bool = True) -> subprocess.Compl
 
 
 def module_name(root: pathlib.Path, relative: str, packages: frozenset[str] | None = None) -> str:
-    """`packages`を渡すと、その`__init__.py`の一覧でパッケージを判定する（削除済みのファイル用）。  pyfltr: allow-comment"""
     path = pathlib.PurePosixPath(relative)
     parts = [] if path.name == "__init__.py" else [path.stem]
     directory = path.parent
@@ -112,7 +105,6 @@ def _target_names(target: ast.expr) -> list[str]:
 
 
 def definitions(tree: ast.Module) -> tuple[dict[str, str], dict[tuple[str, str], str], bool]:
-    """最上位の名前と種類、クラスの属性、`import *`の有無を返す。  pyfltr: allow-comment"""
     names: dict[str, str] = {}
     attributes: dict[tuple[str, str], str] = {}
     star = False
@@ -178,10 +170,8 @@ def _fixture_alias(tree: ast.Module | None, function: str) -> str | None:
 
 
 def _fixture_still_provided(root: pathlib.Path, relative: str, after: ast.Module, name: str, modules: dict[str, str]) -> bool:
-    """HEADで同じ名前のfixtureを、importした関数、上位の`conftest.py`、`addopts`の`-p`のプラグインが提供するかを返す。
-
-    プラグインは別のモジュールのfixtureを代入で公開するため、最上位の名前があれば提供しているとみなす。
-    pyfltr: allow-comment
+    """プラグインは別のモジュールのfixtureを代入で公開するため、最上位の名前があれば提供しているとみなす。
+    pyfltr: allow-comment(判断の理由)
     """
     module = module_name(root, relative)
     for node in _top_level_statements(after.body):
@@ -205,7 +195,6 @@ def _fixture_still_provided(root: pathlib.Path, relative: str, after: ast.Module
 
 
 def _blobs(root: pathlib.Path, specs: list[str]) -> dict[str, bytes]:
-    """`<commit>:<パス>`ごとの内容を、1回の`git cat-file`で読む。  pyfltr: allow-comment"""
     output = git_command.run(
         ["cat-file", "--batch", "-z"],
         root,
@@ -289,8 +278,6 @@ class _Bindings:
 
 @dataclasses.dataclass
 class _File:
-    """1つのファイルの構文木と、撤去した名前ごとに作り直さず使い回す中間結果。  pyfltr: allow-comment"""
-
     tree: ast.Module
     walks: dict[frozenset[tuple[int, str]], list[tuple[ast.AST, frozenset[str]]]] = dataclasses.field(default_factory=dict)
 
@@ -310,7 +297,6 @@ _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
 
 
 def _local_names(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, matching: set[tuple[int, str]]) -> set[str]:
-    """関数の中で束縛する名前を返す。撤去した定義を指すimportの束縛は除く。  pyfltr: allow-comment"""
     arguments = function.args
     names = {
         argument.arg
@@ -344,10 +330,9 @@ def _local_names(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, 
 def _scoped_children(
     node: ast.AST, shadowed: frozenset[str], matching: set[tuple[int, str]]
 ) -> list[tuple[ast.AST, frozenset[str]]]:
-    """子ノードと、その子を評価するスコープで隠れる名前の組を返す。  pyfltr: allow-comment
-
-    関数の本体と内包表記は自身のスコープで評価し、デコレーター・既定値・注釈・最初の`for`の反復対象は
-    定義の外側で評価する（Pythonの名前解決と同じ）。クラスの本体の束縛はメソッドを隠さないため数えない。
+    """関数の本体と内包表記は自身のスコープで評価し、デコレーター・既定値・注釈・最初の`for`の反復対象は定義の外側で評価
+    する（Pythonの名前解決と同じ）。
+    クラスの本体の束縛はメソッドを隠さないため数えない。 pyfltr: allow-comment(外部制約)
     """
     if isinstance(node, _SCOPES):
         inner = shadowed | _local_names(node, matching)
@@ -370,7 +355,6 @@ def _comprehension_parts(node: ast.ListComp | ast.SetComp | ast.GeneratorExp | a
 
 
 def _walk_with_shadows(tree: ast.Module, matching: set[tuple[int, str]]) -> list[tuple[ast.AST, frozenset[str]]]:
-    """各ノードと、そのノードを評価するスコープで束縛し直されて外側の名前を隠す名前の組を返す。  pyfltr: allow-comment"""
     result: list[tuple[ast.AST, frozenset[str]]] = []
     stack: list[tuple[ast.AST, frozenset[str]]] = [(tree, frozenset())]
     while stack:
@@ -497,11 +481,8 @@ def _in_fixture_scope(root: pathlib.Path, target: Removed, relative: str, tree: 
 
 
 def _occurrences(root: pathlib.Path, names: set[str]) -> dict[str, dict[str, list[tuple[int, str]]]]:
-    """名前ごとに、`git grep -w -F -I`と同じ一致のファイルと行を返す。
-
-    改名の多い変更では名前が1000件を超え、1件ずつ検索すると約10分、まとめて検索しても1分を超える。
-    追跡ファイルを1回だけ読み、語に分けて名前と照合する。
-    pyfltr: allow-comment
+    """改名の多い変更では名前が1000件を超え、1件ずつ検索すると約10分、まとめて検索しても1分を超える。
+    pyfltr: allow-comment(判断の理由)
     """
     hits: dict[str, dict[str, list[tuple[int, str]]]] = {name: {} for name in names}
     if not names:
@@ -538,7 +519,9 @@ def _may_bind(root: pathlib.Path, relative: str, target: Removed, sources: dict[
 
 @contextlib.contextmanager
 def _collector_paused() -> Generator[None]:
-    """大量の構文木を保持する間、循環GCを止める。GCが何度も走査し、所要が2倍近くになるため。  pyfltr: allow-comment"""
+    """大量の構文木を保持する間にGCが何度も走査し、所要が2倍近くになるため止める。
+    pyfltr: allow-comment(判断の理由)
+    """
     enabled = gc.isenabled()
     gc.disable()
     try:

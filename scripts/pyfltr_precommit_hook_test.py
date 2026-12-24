@@ -242,9 +242,13 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
             "other.py": "other = 1\n",
             "pyproject.toml": (
                 '[project]\nname = "slot-test"\nversion = "0"\n'
-                "[tool.pyfltr]\npython = true\ncomment-check = true\ncomment-check-fast = true\n"
+                "[tool.pyfltr]\npython = true\ncomment-check = false\n"
                 'pytest = true\npytest-fast-targets = ["*_test.py"]\npytest-always-targets = ["*_test.py"]\n'
                 'pytest-args = ["-q", "-p", "no:cacheprovider"]\n'
+                "[tool.pyfltr.custom-commands.dotfiles-comments]\n"
+                'type = "linter"\nfast = true\ntargets = ["*.py"]\n'
+                f"path = {json.dumps(sys.executable)}\n"
+                f"args = {json.dumps([str(project / 'scripts' / 'check_comments.py'), '--'])}\n"
                 "[tool.pyfltr.custom-commands.dotfiles-test-copies]\n"
                 'type = "linter"\nfast = true\ntargets = ["input.py"]\n'
                 f"path = {json.dumps(sys.executable)}\nargs = {json.dumps(['-c', mark_short])}\n"
@@ -296,7 +300,7 @@ def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
     assert result.returncode == 1 and f"{stage.name}:1" in result.stdout + result.stderr
     static[3] = str(tmp_path / "invalid.json")
     result = run(static)
-    assert result.returncode != 0 and "comment-check" in result.stdout + result.stderr
+    assert result.returncode != 0 and "dotfiles-comments" in result.stdout + result.stderr
     assert not (tmp_path / "invalid.json").exists()
     result = run(["git", "commit", "-m", "静的検査の失敗"])
     assert result.returncode != 0 and "comment-check" in result.stdout + result.stderr

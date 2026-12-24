@@ -75,7 +75,6 @@ def archive_review(
             git_sync.push_pending_commits(notes)
             git_sync.pull(notes)
         relative = _saved_relative(notes, directory, table)
-        # 次の統合で変わった表は更新する。未commitの版は履歴に残らないため、下の複写が断る。  # pyfltr: allow-comment
         destination = locations.saved_plan_path(notes, directory, relative).parent
         present = tuple(path for source in sources if (path := destination / source.name).is_file() and not path.is_symlink())
         pathspecs = [plans_bundle.as_relative_notes_path(path, notes) for path in present]
@@ -98,7 +97,6 @@ def archive_review(
 
 
 def _saved_relative(notes: pathlib.Path, directory: locations.PlanDirectory, table: pathlib.Path) -> pathlib.Path:
-    """保存済みの同じ表があればその年月へ、なければ作成した年月へ保存する。  pyfltr: allow-comment"""
     root = locations.saved_plans_root(notes, directory)
     saved = [path.relative_to(root) for path in root.glob(f"*/*/{table.name}") if saved_wi_review(path.relative_to(root))]
     if saved:

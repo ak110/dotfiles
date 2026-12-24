@@ -17,7 +17,6 @@ def _runtime_source(path: pathlib.Path) -> str:
     source = path.read_text(encoding="utf-8")
     if path.suffix != ".py" and path.name != "atk-hook":
         return source
-    # 本文に旧起動形式が無いファイルは、説明を除いても検出されないため構文解析を省く。  pyfltr: allow-comment
     if path.name != "atk-hook" and not _uses_old_project_launch(source):
         return source
     tree = ast.parse(source)
@@ -28,7 +27,6 @@ def _runtime_source(path: pathlib.Path) -> str:
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
     ]
     if path.name == "atk-hook":
-        # 個人binのshimが未更新の旧配布物を起動する分岐だけは、旧契約を保持する。
         guard = "not bundled and not launcher.is_file() and (root / 'agent_toolkit/hook.py').is_file()"
         expected = ast.dump(ast.parse(guard, mode="eval").body)
         legacy = [node for node in ast.walk(tree) if isinstance(node, ast.If) and ast.dump(node.test) == expected]

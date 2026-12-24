@@ -1,8 +1,3 @@
-"""計画バンドルの所有セッションの記録（`<stem>.owner.json`）と、記録へ書くセッション識別子の解決。
-
-所有記録は`~/.claude/plans`の局所状態であり、private-notesへ保存しない。
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -15,11 +10,6 @@ from agent_toolkit._common import json_file
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 
 PROCESS_ROOT_SESSION_PREFIX = "mcp-"
-"""`agents_server`が会話の識別子を受け取らずに生成するプロセス専用のrootの接頭辞。
-
-`_agents_server.shared_roots.create_process_root_identity`が生成し、状態ファイルのrootと通知の配送には使うが、
-会話のセッションを表さない。
-"""
 
 
 def owner_record_path(main_plan_path: pathlib.Path | str) -> pathlib.Path:
@@ -28,14 +18,11 @@ def owner_record_path(main_plan_path: pathlib.Path | str) -> pathlib.Path:
 
 
 def resolve_owner_session_id() -> str | None:
-    """所有記録へ書くセッション識別子を環境から解決する。
-
-    委譲先には委譲元が`AGENT_TOOLKIT_OWNER_SESSION`で自身の識別子を渡す。
-    この値がない場合は、実行中の会話自身の識別子（Claude Codeの`CLAUDE_CODE_SESSION_ID`、
-    Codexのシェルの`CODEX_THREAD_ID`）を用いる。
-    Codex CLIが直接起動するMCPサーバーにはいずれの識別子も渡らないため、
-    そのMCPサーバーが作成した計画バンドルは所有記録を持たない。
-    いずれも非空の値を持たない場合は解決しない。
+    """委譲先には委譲元が`AGENT_TOOLKIT_OWNER_SESSION`で自身の識別子を渡す。
+    この値がない場合は、実行中の会話自身の識別子（Claude Codeの`CLAUDE_CODE_SESSION_ID`、Codexのシェルの
+    `CODEX_THREAD_ID`）を用いる。
+    Codex CLIが直接起動するMCPサーバーにはいずれの識別子も渡らないため、そのMCPサーバーが作成した計画バンドルは所有記
+    録を持たない。 pyfltr: allow-comment(外部制約)
     """
     return _delegated_session.owner_session_id(os.environ) or _delegated_session.current_conversation_session_id(os.environ)
 

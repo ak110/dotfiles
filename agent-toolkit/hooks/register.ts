@@ -15,9 +15,8 @@ const SEND_TO_USER = "mcp__plugin_agent-toolkit_agents_server__send_to_user";
 const GOAL_PROMPT = /^\s*<atk-auto\s(?:[^>]*\s)?kind="goal"/;
 
 // hooks.jsonの`modules`は1つのプラグインにつき1つのhooks moduleだけを受け付け、照合条件の無い同じイベントのhookは
-// 1回しか登録できないため、各機能の`session.start`の処理をここへまとめる。
+// 1回しか登録できないため、各機能の`session.start`の処理をここへまとめる。 pyfltr: allow-comment(外部制約)
 
-// pyfltr: allow-comment Codex backendの委譲先は前者の印を持たないため、Python版と同様に所有元の印も使う。
 export async function isDelegated($: EngineInterface): Promise<boolean> {
   return (await $.env.get("AGENT_TOOLKIT_DELEGATED_SESSION")) === "1" || Boolean(await $.env.get("AGENT_TOOLKIT_OWNER_SESSION"));
 }
@@ -28,7 +27,6 @@ async function isTerminalMain($: EngineInterface): Promise<boolean> {
 
 export const register: Register = (on) => {
   const usageLimitSession = { delegated: true };
-  // MCPはmodの無い会話にも同じツールを公開する。画面を持つmodが、その会話の説明だけを初期公開する。
   on("tool.describe", { tool: SEND_TO_USER }, async ($, e, next) => {
     const result = await next(e);
     if (!(await isTerminalMain($))) return result;
@@ -39,7 +37,6 @@ export const register: Register = (on) => {
       isDeferred: false,
     };
   });
-  // Code Modeのツール探索はtool.describeの指定を返さないため、現在の入力にも添える。
   on("prompt.submit", async ($, e, next) => {
     const typed = e.origin.kind === "composer" && !e.text.trimStart().startsWith("<atk-auto");
     if (!(typed || GOAL_PROMPT.test(e.text)) || !(await isTerminalMain($))) return next(e);
@@ -54,13 +51,11 @@ export const register: Register = (on) => {
   });
   on("session.start", async ($, e, next) => {
     usageLimitSession.delegated = await isDelegated($);
-    // 操作パネルはメイン会話だけへ、最初の発話より前に登録する。
     if (!(await isDelegated($))) {
       await $.command.register({ name: "atk", description: "担当への追送・effort変更・推定費用を表示する", immediate: true });
     }
     const result = await next(e);
     await restoreRuntimeChange($);
-    // `atk agents-exit-session`の終了要求を受け付ける準備ができたことを示す印を書き、前の要求を消費済みにする。
     const sessionId = await $.session.id();
     const configured = await $.env.get("CLAUDE_CONFIG_DIR");
     const home = (await $.env.get("HOME")) || (await $.env.get("USERPROFILE"));

@@ -1,5 +1,3 @@
-"""振り返り失敗の入力メタ情報と、実行ログから抜き出した有限の診断を、移送できる本文へ変換する。"""
-
 from __future__ import annotations
 
 import collections
@@ -32,11 +30,9 @@ from agent_toolkit._common.diagnostic_redaction import (
 from agent_toolkit._git import command as git_command
 
 _EXCERPT_BYTES = 8192
-"""実行条件・診断イベント・末尾を合わせた抜粋の上限。末尾だけを抜き出していた以前の上限と同じ量に保つ。"""
 _HEADER_BYTES = 2048
 _EVENT_BYTES = 4096
 _LINE_BYTES = 2000
-"""1行の上限。実行条件と診断イベントの各上限より小さくし、どの区分にも少なくとも1行が入るようにする。"""
 _HEADER_LINES = 20
 _EVENT_LIMIT = 20
 _TARGET_FIELDS = ("host", "session_id", "target_repo", "started_at", "updated_at", "generation", "review_batch")
@@ -157,9 +153,8 @@ class _TargetEvidence(TypedDict):
 
 
 def plugin_source(root: pathlib.Path, version: str) -> PluginSource:
-    """実行したagent-toolkitの配布元commitを、別環境で同じコードを取り出せる形で返す。  pyfltr: allow-comment
-
-    Claude Codeの導入記録で導入先が一致する項目、Gitで管理された作業ツリー、導入記録でバージョンが一致する項目の順に探す。
+    """実行したagent-toolkitの配布元commitを、別環境で同じコードを取り出せる形で返す。
+    pyfltr: allow-comment(判断の理由)
     """
     resolved = root.resolve()
     entries: list[dict[str, Any]] = []
@@ -193,7 +188,6 @@ def plugin_source(root: pathlib.Path, version: str) -> PluginSource:
 
 
 def _stop_log(run_id: Any) -> _StopLog:
-    """会話本文を含まないStop hookの判定ログの末尾を返す。  pyfltr: allow-comment"""
     if not isinstance(run_id, str) or not run_id:
         return {"status": "実行識別子なし"}
     try:

@@ -1,8 +1,3 @@
-"""定期の仕事ごとに、処置の対象がある時だけ出力を渡すことの試験。  pyfltr: allow-comment
-
-`atk`の子の呼び出しは偽物で置き換え、Gitと記録のファイルは一時ディレクトリの実物を使う。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -37,8 +32,6 @@ REPO = "github.com/example/app"
 
 
 class _Atk:
-    """`children.atk`の偽物。引数の先頭が一致する応答を返し、決めていない操作は試験を失敗させる。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self.responses: dict[tuple[str, ...], tuple[int, str]] = {}
         self.calls: list[list[str]] = []
@@ -69,7 +62,6 @@ def _context(tmp_path: pathlib.Path) -> periodic_commands.Context:
 
 @pytest.fixture(name="worktree")
 def _worktree(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """公開先と一致した`develop`を持つ、巡回の対象の作業ツリー。  pyfltr: allow-comment"""
     remote, worktree = tmp_path / "remote.git", tmp_path / "app"
     remote.mkdir()
     worktree.mkdir()
@@ -133,7 +125,6 @@ def test_dotfiles_update(
 def test_dotfiles_update_output_includes_the_step_times(
     context: periodic_commands.Context, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """工程ごとの所要時間は保存ログにだけ出るので、画面の出力と合わせて残す。  pyfltr: allow-comment"""
     (tmp_path / "dotfiles" / ".git").mkdir(parents=True)
     monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
     result = dotfiles_update.UpdateResult(
@@ -158,7 +149,6 @@ def test_dotfiles_update_output_includes_the_step_times(
 def test_dotfiles_update_output_is_kept_for_comparison_with_earlier_runs(
     context: periodic_commands.Context, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """成功した更新でも、出力の全文と、前の回と比べられる所要時間を渡す。  pyfltr: allow-comment"""
     (tmp_path / "dotfiles" / ".git").mkdir(parents=True)
     monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
     monkeypatch.setattr(dotfiles_update, "saved_log", lambda _repo: "記録なし")
@@ -204,13 +194,10 @@ def _startable(count: int) -> dict[str, Any]:
 
 
 def _status_row(target: str, waiting: int, used: int, limit: int) -> dict[str, Any]:
-    """`atk status --json`の対象ごとの行。区分とレーン数だけを持たせる。  pyfltr: allow-comment"""
     return {"target": target, "divisions": {listing_candidates.UNASSIGNED: waiting}, "lanes": {"used": used, "limit": limit}}
 
 
 class _Queue:
-    """`queue`が照会する既存の関数の結果。既定は対象が1件もない。  pyfltr: allow-comment"""
-
     def __init__(self, atk: _Atk, monkeypatch: pytest.MonkeyPatch) -> None:
         self.status: dict[str, Any] = {"attention": [], "unconfirmed": [], "repositories": []}
         self.entries: list[entry_index.IndexedEntry] = []
@@ -225,7 +212,6 @@ class _Queue:
         monkeypatch.setattr(snapshot, "queue_lines", lambda *_args: ["未割当の内訳"])
 
     def neglect(self, name: str) -> None:
-        """5時間40分の間、担当がいないまま待っているWIを1件足す。  pyfltr: allow-comment"""
         self.entries.append(_entry(name))
         self.queue["neglect_candidates"][name] = listing_candidates.UNASSIGNED
 
@@ -280,7 +266,6 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
 
 
 def test_queue_leaves_a_few_waiting_wis_to_the_running_lanes(context: periodic_commands.Context, queue: _Queue) -> None:
-    """空きレーンがあっても、`lane_capacity_idle`の指摘が無ければオーケストレーターを起こさない。  pyfltr: allow-comment"""
     queue.status["repositories"].append(_status_row(REPO, 3, 2, 3))
     result = queue.run(context)
     assert not result.handoff
@@ -311,7 +296,6 @@ def test_queue_hands_over_each_kind_of_target(context: periodic_commands.Context
 def test_queue_reads_what_the_status_child_actually_prints(
     context: periodic_commands.Context, queue: _Queue, atk: _Atk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """スーパーバイザーの子の環境はエージェント環境でないので、実際の子の出力を読めることを確かめる。  pyfltr: allow-comment"""
     remote = git_repository.init_bare_repository(context.notes.parent / "notes.git")
     git_repository.init_repository(context.notes, initial_branch="main", origin=str(remote))
     _write_awi_file(context.notes, "20261123-144500-001.md", target_repo=REPO)
@@ -453,7 +437,6 @@ def test_glatasks(
 def test_main_writes_the_result_for_the_supervisor(
     context: periodic_commands.Context, atk: _Atk, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """結果を書き、起動のために足した`PYTHONPATH`を子（`update-dotfiles`など）へ渡さない。  pyfltr: allow-comment"""
     monkeypatch.setenv("PYTHONPATH", "/release/agent-toolkit")
     monkeypatch.setenv(inherited_venv.LAUNCH_RESTORE_KEY, json.dumps({"PYTHONPATH": [None, "/release/agent-toolkit"]}))
     atk.reply("ops check", [])
@@ -571,13 +554,13 @@ def test_contended_queue_counts_adoptions_at_the_reported_revision(
     assert locked.queue_counts["処理量"] == normal["処理量"]
     assert locked.queue_counts["観測時刻"] == normal["観測時刻"]
     assert "放置" not in locked.queue_counts and locked.neglect is None
-    assert "非マージ採用 2件" in locked.text
+    assert "3時間の採用 2件" in locked.text
     monkeypatch.setattr(snapshot.process_loop_status, "_history_blobs", lambda *_: None)
     unreadable = queue.run(context)
     assert unreadable.queue_counts["処理量"] is None and "未確認" in unreadable.text
     queue.status["freshness"]["wi_queue_revision"] = git_repository.git_output(notes, "rev-list", "--max-parents=0", "HEAD")
     empty = queue.run(context)
-    assert empty.queue_counts["処理量"] == 0 and "非マージ採用 0件" in empty.text
+    assert empty.queue_counts["処理量"] == 0 and "3時間の採用 0件" in empty.text
 
 
 def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, queue: _Queue) -> None:
@@ -597,7 +580,6 @@ def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, 
 def test_a_failing_remote_reconciliation_does_not_stop_the_neglect_count(
     context: periodic_commands.Context, queue: _Queue
 ) -> None:
-    """別ホストの照合は、設定が直るまで毎回失敗しうる。  pyfltr: allow-comment"""
     queue.neglect("idle.md")
     result = queue.run(context, reconcile=1)
     assert "reconcile-remoteが失敗した" in result.text and "idle.md（6.2時間）" in result.text

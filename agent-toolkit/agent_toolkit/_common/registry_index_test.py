@@ -12,13 +12,14 @@ import pytest
 
 from agent_toolkit._common import registry_index, session_layout, session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
+from agent_toolkit._testing import legacy_registry
 
 _SETTLED = time.time() - 3600
 
 
 def _publish(state_root: pathlib.Path, session_id: str, **kwargs: Any) -> pathlib.Path:
-    kwargs.setdefault("state", session_registry.PublicationState.RESULT_COMPLETED)
-    session_registry.publish(session_id, state_root=state_root, **kwargs)
+    kwargs.setdefault("state", legacy_registry.PublicationState.RESULT_COMPLETED)
+    legacy_registry.publish(session_id, state_root=state_root, **kwargs)
     return session_registry.registry_directory(state_root) / f"{session_id}.json"
 
 
@@ -73,7 +74,7 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
     assert len(_children(tmp_path)) == count
     assert registry_index.recorded_server_instances(tmp_path) == set()
     assert not parsed
-    _publish(tmp_path, "session-0", launcher_session_id="parent", state=session_registry.PublicationState.RESULT_FAILED)
+    _publish(tmp_path, "session-0", launcher_session_id="parent", state=legacy_registry.PublicationState.RESULT_FAILED)
     assert len(_children(tmp_path)) == count
     assert parsed == ["session-0"]
 
@@ -109,11 +110,11 @@ def test_recently_written_record_is_parsed_until_it_settles(tmp_path: pathlib.Pa
 def test_pending_sessions_follow_states_results_waits_and_ancestors(tmp_path: pathlib.Path) -> None:
     root = "root-session"
     paths = [
-        _publish(tmp_path, "running", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="lead"),
+        _publish(tmp_path, "running", state=legacy_registry.PublicationState.PENDING_RUNNING, launcher_session_id="lead"),
         _publish(
             tmp_path,
             "stopped-owner",
-            state=session_registry.PublicationState.RESULT_INTERRUPTED,
+            state=legacy_registry.PublicationState.RESULT_INTERRUPTED,
             interruption=session_registry.OWNER_SERVER_STOPPED,
         ),
         _publish(tmp_path, "finished", launcher_session_id="idle-parent"),
@@ -123,7 +124,7 @@ def test_pending_sessions_follow_states_results_waits_and_ancestors(tmp_path: pa
         _publish(tmp_path, "awaited"),
         _publish(tmp_path, "collected"),
     ]
-    assert session_registry.release("released", reason="stopped", state_root=tmp_path)
+    legacy_registry.release("released", reason="stopped", state_root=tmp_path)
     paths.append(_publish(tmp_path, "claimed"))
     payload = json.loads(paths[-1].read_text(encoding="utf-8"))
     process = ProcessIdentity.of(os.getpid())

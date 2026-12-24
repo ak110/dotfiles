@@ -30,7 +30,6 @@ class _Collector:
         self.event.set()
 
     def wait(self, predicate: typing.Callable[[], bool], seconds: float | None = None) -> bool:
-        """条件の成立を待つ。secondsは、成立しないことを確かめる時に見続ける秒数。  pyfltr: allow-comment"""
         deadline = None if seconds is None else time.monotonic() + seconds
         while not predicate():
             remaining = None if deadline is None else deadline - time.monotonic()
@@ -68,16 +67,16 @@ def test_summary_skips_plugin_origin_and_keeps_human(tmp_path: pathlib.Path) -> 
     assert session_watch.first_user_message(human, "claude") == "/status"
 
 
-def test_summary_fields_distinguishes_no_user_record_from_textless_user_message(tmp_path: pathlib.Path) -> None:
+def test_scan_record_distinguishes_no_user_record_from_textless_user_message(tmp_path: pathlib.Path) -> None:
     operational = _write(tmp_path / "a.jsonl", [{"type": "mode", "cwd": "/w"}, {"type": "system", "subtype": "x"}])
     textless = _write(tmp_path / "b.jsonl", [{"type": "user", "message": {"content": [{"type": "tool_result"}]}}])
     codex_meta_only = _write(tmp_path / "c.jsonl", [{"type": "session_meta", "payload": {"cwd": "/w"}}])
 
-    assert session_watch.summary_fields(operational, "claude")[2] is False
-    assert session_watch.summary_fields(textless, "claude")[2] is True
+    assert session_watch.scan_record(operational, "claude").fields[2] is False
+    assert session_watch.scan_record(textless, "claude").fields[2] is True
     assert session_watch.first_user_message(textless, "claude") is None
-    assert session_watch.summary_fields(codex_meta_only, "codex")[2] is False
-    assert session_watch.summary_fields(tmp_path / "missing.jsonl", "claude")[2] is None
+    assert session_watch.scan_record(codex_meta_only, "codex").fields[2] is False
+    assert session_watch.scan_record(tmp_path / "missing.jsonl", "claude").fields[2] is None
     assert session_watch.has_user_message(textless, "claude") is True
     assert session_watch.has_user_message(codex_meta_only, "codex") is False
 
@@ -104,7 +103,7 @@ def test_summary_skips_runtime_inserted(tmp_path: pathlib.Path) -> None:
     assert session_watch.first_user_message(claude, "claude") == "本当の発話"
     assert session_watch.first_user_message(codex, "codex") == "Codexの本当の発話"
     assert session_watch.first_user_message(only_inserted, "claude") is None
-    assert session_watch.summary_fields(only_inserted, "claude")[2] is True
+    assert session_watch.scan_record(only_inserted, "claude").fields[2] is True
     assert session_watch.has_user_message(only_inserted, "claude") is True
 
 
@@ -124,11 +123,6 @@ _FILLER = {"type": "event_msg", "payload": {"type": "token_count", "info": {"tot
 
 
 def test_scan_parses_only_relevant_lines(tmp_path: pathlib.Path, monkeypatch: typing.Any) -> None:
-    """表示できる発話を持たないCodex記録の走査は、`"user"`も`agents_server`も含まない行を解析しない。
-
-    最初のユーザー発話が挿入本文だけの記録（委譲先の記録）は終端まで読むため、全行を解析すると
-    初回走査の費用の大半を占める。解析を省いても要約と子セッションIDの値は変わらない。
-    """
     records = [
         {"type": "session_meta", "payload": {"cwd": "/work", "timestamp": "2026-09-01T00:00:00Z"}},
         {"type": "response_item", "payload": {"role": "user", "content": [{"text": "<skills_instructions>自動本文"}]}},
@@ -208,10 +202,8 @@ def test_scan_record_returns_same_values_as_separate_reads(tmp_path: pathlib.Pat
     codex_scan = session_watch.scan_record(codex, "codex")
 
     assert claude_scan.fields == ("/w", "2026-09-01", True, None)
-    assert claude_scan.fields == session_watch.summary_fields(claude, "claude")
     assert claude_scan.delegated_ids == frozenset({"child-a", "child-b"})
     assert codex_scan.fields == ("/c", "2026-09-02", True, "p")
-    assert codex_scan.fields == session_watch.summary_fields(codex, "codex")
     assert codex_scan.delegated_ids == frozenset({"child-c"})
     missing = session_watch.scan_record(tmp_path / "missing.jsonl", "claude")
     assert (missing.fields[2], missing.delegated_ids) == (None, frozenset())

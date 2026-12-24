@@ -1,10 +1,3 @@
-"""委譲先の候補を起動できるかを、候補ごとに1つの判定で決める。  pyfltr: allow-comment
-
-起動（`start`）・直接起動（`claude -p`・`codex exec`）・追送の入口と、画面とコマンドの表示が、同じ`judge`の結果を使う。
-入口ごとの違い（直接起動の認証、追送は取り置きだけを見ること）は引数で渡す。
-観測を取り直すのは起動と追送の時だけで、表示は手元の観測だけで判定する。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -44,7 +37,6 @@ from agent_toolkit._common.rejection import Check
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 type Entry = Literal["start", "direct", "reply"]
-"""起動の入口。`start`は`start`、`direct`は`claude -p`・`codex exec`の直接起動、`reply`は追送。  pyfltr: allow-comment"""
 
 CLAUDE_PACE_NEXT_ACTION = (
     "使用率が前回のリセットからの経過の割合を超え、Claudeの従量課金の週予算もないため、"
@@ -57,26 +49,19 @@ CLAUDE_PACE_NEXT_ACTION = (
 
 
 RECOVERY_FRESH_SECONDS = resume_waits.RECOVERY_CHECK_SECONDS / 2
-"""回復の点検で、観測を取り直さずに使う長さ。  pyfltr: allow-comment
-
-点検の間隔と同じにすると、前の点検で取った観測をまだ新しいとみなし、1回おきにしか取り直さない。
+"""点検の間隔と同じにすると、前の点検で取った観測をまだ新しいとみなし、1回おきにしか取り直さない。
+pyfltr: allow-comment(判断の理由)
 """
 
 
 @dataclasses.dataclass(frozen=True)
 class Admission:
-    """候補1つの起動の可否。`blocked`がNoneなら起動できる。  pyfltr: allow-comment"""
-
     candidate: ModelCandidate
     blocked: backends.StartCandidateUnavailable | None
     agy_subscription_exhausted: bool = False
-    """agyのサブスクリプションが尽き、特典の経路で起動する。  pyfltr: allow-comment"""
     review_at: datetime.datetime | None = None
-    """観測から分かる見直しの時刻（解除見込み・リセット）。除外の期限として保存はしない。  pyfltr: allow-comment"""
     cause: Literal["pace", "reached"] | None = None
-    """Claudeの週次枠で止めた時の区分。  pyfltr: allow-comment"""
     payment: _config_resolution.PaygMode | Literal["recorded"] = "all"
-    """起動が試す支払いの巡（`trial_passes`）。`only`は従量課金の巡。  pyfltr: allow-comment"""
 
     @property
     def reason(self) -> str | None:
@@ -90,13 +75,6 @@ class Admission:
 
 
 def new_work(caller: str | None, *, finishing: bool, env: Mapping[str, str] | None = None) -> bool:
-    """起動がprocess-loopの新しい作業か。  pyfltr: allow-comment
-
-    オーケストレーターが始める、仕上げでない起動だけを新しい作業とする。
-
-    レーンの担当などがオーケストレーターの下で起動するレビュー・調査・検証は、申告がなくても仕上げとして扱う。
-    `finishing`は後任の起動か`claude_quota_override`を渡した起動である。
-    """
     environment = runtime_environment.environment() if env is None else env
     return not finishing and managed_interrupt.launched_by_supervisor(
         caller, rerun_caller=environment.get(delegated_session.RERUN_CALLER)
@@ -124,10 +102,6 @@ def _refresh_claude_quota(role: str) -> bool:
 
 
 def claude_usage_recovered(limit_type: str | None, since: float, model_type: str) -> bool:
-    """`since`から待っているClaudeの枠が、解除予定より前に回復したかを返す。  pyfltr: allow-comment
-
-    待つ会話だけになると利用枠の通知が届かないため、古い観測は取り直してから判定する。
-    """
     if resume_waits.usage_recovered(limit_type, since):
         return True
     observed_at = resume_waits.usage_observed_at(limit_type)
@@ -161,7 +135,6 @@ def _timestamp(value: object) -> datetime.datetime | None:
 
 
 def _claude_block(candidate: ModelCandidate, model_type: str, *, new_work: bool, refresh: bool, record: bool) -> Admission:
-    """週次枠で止めるか。見直しの時刻は、ペース超過なら解除見込み、上限到達ならリセットとする。  pyfltr: allow-comment"""
     block = configured_model.claude_quota_block(
         new_work=new_work,
         model_type=model_type,
@@ -175,7 +148,6 @@ def _claude_block(candidate: ModelCandidate, model_type: str, *, new_work: bool,
     review_at = _timestamp(released_at if decision.reason == "pace" else window.get("resets_at"))
     if record:
         claude_quota_guard.record_quota_block(now.timestamp(), released_at)
-    # 除外の期限（retain_until）は起動の記録だけに使う。表示は保存せずに見直しの時刻（review_at）を出す。  pyfltr: allow-comment
     if not record:
         released_at = None
     blocked = backends.StartCandidateUnavailable(
@@ -192,11 +164,6 @@ def _claude_block(candidate: ModelCandidate, model_type: str, *, new_work: bool,
 
 
 def check_antigravity_quota(model: str | None, recorded: str | None = None) -> bool:
-    """サブスクリプションで起動する候補の枯渇を観測と除外の記録（`recorded`）で判定する。  pyfltr: allow-comment
-
-    尽きていれば、特典の経路で起動できる候補はTrueを返し、他の候補は観測の解除の時刻まで外す。
-    記録だけの枯渇は候補の解決が外す（`recorded_exclusions`）ため、ここでは外さない。
-    """
     if _config_resolution.agy_payment(model) != "subscription":
         return False
     now = datetime.datetime.now(datetime.UTC)
@@ -222,13 +189,6 @@ def judge(
     record: bool = False,
     subscription: bool = True,
 ) -> Admission:
-    """候補を今起動できるかを決める。起動の入口と表示が使う唯一の判定。  pyfltr: allow-comment
-
-    `refresh`はClaudeの古い観測を取り直す（起動の時だけ）。Codexの観測の取り直しは`check`が先に済ませる。
-    `record`はClaudeの保護で止めた記録を残す（起動の時だけ）。
-    `env`は直接起動の呼出元の環境で、APIキーの認証ならサブスクリプションの保護を通さない。
-    追送（`entry="reply"`）は実行中の会話の続きで、Codexのサブスクリプション（`subscription`）の取り置きだけを見る。
-    """
     engine = candidate[0]
     if entry == "reply":
         reason = codex_weekly_reserve.reply_block(subscription=subscription) if engine == "codex" else None
@@ -259,10 +219,6 @@ def judge(
 def check_claude_quota(
     model_type: str, *, new_work: bool, entry: Entry = "start", env: Mapping[str, str] | None = None
 ) -> None:
-    """Claudeの起動の直前の判定。  pyfltr: allow-comment
-
-    古い観測を取り直し、止めるなら記録して`StartCandidateUnavailable`を送出する。
-    """
     blocked = judge(("claude", "", ""), model_type, new_work=new_work, entry=entry, env=env, refresh=True, record=True).blocked
     if blocked is not None:
         raise blocked
@@ -277,10 +233,6 @@ async def check(
     entry: Entry = "start",
     env: Mapping[str, str] | None = None,
 ) -> bool:
-    """起動の直前に古い観測を取り直して`judge`で判定し、止めるなら`StartCandidateUnavailable`を送出する。  pyfltr: allow-comment
-
-    返り値はagyのサブスクリプションが尽きて特典の経路で起動するか。
-    """
     if candidate[0] == "claude":
         await run_file_operation(check_claude_quota, model_type, new_work=new_work, entry=entry, env=env)
         return False
@@ -304,18 +256,10 @@ async def check(
 
 
 def claude_subscription_block(model_type: str, *, new_work: bool) -> backends.StartCandidateUnavailable | None:
-    """Claudeのサブスクリプションへ切り替える前の判定。接続の順は呼出元が決め、観測は取り直さない。  pyfltr: allow-comment
-
-    API接続で動く会話がサブスクリプションへ戻る時（`resume_waits`）に使う。
-    """
     return _claude_block(("claude", "", ""), model_type, new_work=new_work, refresh=False, record=False).blocked
 
 
 async def check_reply(*, subscription: bool) -> None:
-    """追送の直前の判定。古い取り置きの観測を取り直して`judge`（`entry="reply"`）で判定する。  pyfltr: allow-comment
-
-    止めるなら`ActionableError`を送出する。実行中のturnは止めない。
-    """
     if not subscription:
         return
     await codex_weekly_reserve.refresh_stale(reserve_only=True)
@@ -331,10 +275,6 @@ async def check_reply(*, subscription: bool) -> None:
 
 @_config_resolution.budget_preview()
 def claude_new_work_block(model_type: str = "execute") -> Admission | None:
-    """表示用。process-loopの新しい作業をClaudeで始める時に、利用枠の保護が止める判定。  pyfltr: allow-comment
-
-    観測は取り直さない。
-    """
     admission = judge(("claude", "", ""), model_type, new_work=True)
     return None if admission.blocked is None else admission
 
@@ -343,7 +283,6 @@ type Passes = list[tuple[_config_resolution.PaygMode | Literal["recorded"], list
 
 
 def payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> list[ModelCandidate]:
-    """従量課金の巡で試す候補。従量課金で今起動できるエンジンの候補に限る。  pyfltr: allow-comment"""
     engines = {engine for engine in {candidate[0] for candidate in candidates} if payg_launch.available(engine, model_type)}
     return [candidate for candidate in candidates if candidate[0] in engines]
 
@@ -357,13 +296,6 @@ def trial_passes(
     explicit: bool,
     last_candidate: ModelCandidate | None = None,
 ) -> Passes:
-    """起動が候補を試す順を、支払いの巡ごとに返す。起動（`start`）と表示（`evaluate`）が同じ順を使う。  pyfltr: allow-comment
-
-    接続限定と`cli`は1巡で試す。それ以外は、サブスクリプションの巡と従量課金の巡（`payment_passes`）に分け、
-    利用枠の記録で外した候補（`recorded`）は、従量課金だけの最後の巡の前に再試行の巡として試す。
-    サブスクリプションで拒否済みのengine（`PAYG_ONLY_ENGINES`）は`excluded`へ加え、従量課金の巡だけで試す。
-    `last_candidate`は前任が使った候補で、各巡の最後へ回す。
-    """
     passes: Passes
     if connection_limit.current() is not None or model_type == "cli":
         passes = [("all", candidates)]
@@ -393,7 +325,6 @@ def trial_passes(
 
 
 def quota_recorded(excluded: Mapping[ModelCandidate, str], candidates: list[ModelCandidate]) -> dict[ModelCandidate, str]:
-    """除外のうち、利用枠の記録だけで外した候補。起動は再試行の巡で試し直す。  pyfltr: allow-comment"""
     return {
         candidate: excluded[candidate]
         for candidate in candidates
@@ -403,13 +334,6 @@ def quota_recorded(excluded: Mapping[ModelCandidate, str], candidates: list[Mode
 
 @_config_resolution.budget_preview()
 def evaluate(model_type: str, *, launch_kind: LaunchKind = "delegate") -> list[Admission]:
-    """表示用。新しい作業を`launch_kind`で始める時の候補ごとの可否を、起動が試す順に返す。  pyfltr: allow-comment
-
-    最初の起動できる候補が、起動が使う候補である。どの巡でも起動できない候補は、最初に外れた理由で返す。
-    除外の記録・全滅時の記録の解除・利用枠の記録の再試行・支払いの順・接続限定は、起動と同じ
-    `effective_recorded_exclusions`・`trial_passes`で決める。
-    モデル一覧による候補の解決と、起動の後の失敗（429など）は、起動してみないと分からないため含めない。
-    """
     candidates = atk_config.parse_unresolved_model_candidates(model_type, launch_kind=launch_kind)
     if limit := connection_limit.current():
         candidates = [candidate for candidate in candidates if candidate[0] == limit.engine]
@@ -437,7 +361,6 @@ def evaluate(model_type: str, *, launch_kind: LaunchKind = "delegate") -> list[A
                 admitted[candidate] = result
                 continue
             refused.setdefault(candidate, result)
-            # 起動と同じく、エンジン単位の拒否は同じ巡の同じエンジンを、利用枠の不足は候補だけを外す。  pyfltr: allow-comment
             if result.blocked.scope == "launch_engine" and not candidate_exclusions.quota_exclusion(
                 candidate[0], result.blocked.reason
             ):
@@ -455,5 +378,4 @@ def evaluate(model_type: str, *, launch_kind: LaunchKind = "delegate") -> list[A
 
 
 def next_candidate(admissions: list[Admission]) -> Admission | None:
-    """`evaluate`の結果のうち、新しい作業の起動が使う候補。どれも起動できなければNone。  pyfltr: allow-comment"""
     return next((item for item in admissions if item.blocked is None), None)

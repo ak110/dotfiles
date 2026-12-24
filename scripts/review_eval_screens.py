@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""画面の良否を判定する担当を評価するため、修正の前後の画面を同じデータ・同じ幅で撮り直す。  pyfltr: allow-comment
+"""画面の良否を判定する担当を評価するため、修正の前後の画面を同じデータ・同じ幅で撮り直す。
 
 題材と正解は`review_eval_materials/screens/cases.json`にあり、画像は保存しない。
 修正の直前と直後のcommitを取り出し、各版の試験用アプリを隔離して起動し、同じ応答を差し込んで撮る。
@@ -38,8 +38,6 @@ _START_SECONDS = 60
 
 @dataclasses.dataclass(frozen=True)
 class Case:
-    """1件の題材。`points`はユーザーが直す前の画面に指摘した点で、判定する担当には渡さない。  pyfltr: allow-comment"""
-
     id: str
     revision: str
     path: str
@@ -82,18 +80,12 @@ def load_cases(path: pathlib.Path = CASES_PATH) -> CaseSet:
 
 
 def neutral_labels(cases: Sequence[Case], seed: int) -> dict[tuple[str, str], str]:
-    """画像の名前から前後と題材を読み取れないよう、(題材, before/after)を通し番号へ混ぜて割り当てる。  pyfltr: allow-comment"""
     pairs = [(case.id, side) for case in cases for side in ("before", "after")]
     random.Random(seed).shuffle(pairs)
     return {pair: f"image-{number:02d}" for number, pair in enumerate(pairs, start=1)}
 
 
 def seen_through(key: dict[str, dict[str, str]], hits: dict[str, bool]) -> dict[str, bool]:
-    """題材ごとに見抜けたかを返す。  pyfltr: allow-comment
-
-    修正前の画像で同じ点を挙げ、修正後の画像では同じ点を挙げない時だけ、見抜けたと数える。
-    `hits`は、画像の名前から、判定の返却が題材の`points`のどれかを挙げたかを引く。
-    """
     if key.keys() != hits.keys():
         raise ValueError(f"判定と画像が一致しない: {sorted(key.keys() ^ hits.keys())}")
     sides: dict[str, dict[str, bool]] = {}
@@ -118,7 +110,6 @@ def _extract(revision: str, destination: pathlib.Path) -> pathlib.Path:
 
 @contextlib.asynccontextmanager
 async def _serve(plugin: pathlib.Path, work: pathlib.Path) -> AsyncGenerator[str]:
-    # pyfltr: allow-comment 手動確認の入口は、2026-12-08より前の版では試験の補助のファイルにある。
     manual = plugin / "agent_toolkit/_testing/serve_browser_manual.py"
     module = (
         "agent_toolkit._testing.serve_browser_manual" if manual.exists() else "agent_toolkit._atk.serve.browser_support_test"
@@ -150,7 +141,6 @@ async def _serve(plugin: pathlib.Path, work: pathlib.Path) -> AsyncGenerator[str
                     await asyncio.sleep(0.2)
             yield f"http://127.0.0.1:{port}"
         finally:
-            # pyfltr: allow-comment 起動役を止めるだけでは、起動役が分けた子のサーバーが残る。
             process_tree.stop_process_tree(process)
 
 
@@ -158,7 +148,6 @@ def _respond(case: Case) -> typing.Callable[[playwright.async_api.Route], typing
     async def handle(route: playwright.async_api.Route) -> None:
         url = urllib.parse.urlsplit(route.request.url)
         fixed = case.responses.get(url.path)
-        # pyfltr: allow-comment 2台目のホストへの問い合わせには、試験用アプリの合成した応答をそのまま使う。
         if fixed is None or "host" in urllib.parse.parse_qs(url.query):
             await route.continue_()
             return
@@ -189,7 +178,7 @@ async def _capture(
                 await page.locator(selector).first.click()
                 await page.wait_for_timeout(300)
             await page.screenshot(path=image)
-            # pyfltr: allow-comment 画面は裏で取得を続けるため、差し込みを外してから閉じる。
+            # 画面は裏で取得を続けるため、差し込みを外してから閉じる。 pyfltr: allow-comment(判断の理由)
             await page.unroute_all(behavior="ignoreErrors")
             await context.close()
             if errors:
@@ -239,7 +228,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     images = args.out / "images"
     images.mkdir(parents=True)
     key = asyncio.run(capture(cases, selected, images, args.seed))
-    # pyfltr: allow-comment 判定する担当へは画像のディレクトリだけを渡すため、正解の対応は外へ置く。
+    # 判定する担当へは画像のディレクトリだけを渡すため、正解の対応は外へ置く。 pyfltr: allow-comment(判断の理由)
     (args.out / "key.json").write_text(json.dumps(key, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(args.out)
     return 0

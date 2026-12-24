@@ -32,7 +32,6 @@ async def test_parts_are_joined_once_even_when_resent_with_other_sizes() -> None
     app = request_parts.RequestParts(_echo, lambda: 10)
     parts = "/base/api/request-parts/id/"
     assert await _call(app, "PUT", parts + "0", b"abcd") == (200, {"received": 4})
-    # 応答を失った後は、小さく分け直して同じ位置から送る。  # pyfltr: allow-comment
     assert await _call(app, "PUT", parts + "0", b"ab") == (200, {"received": 4})
     assert await _call(app, "PUT", parts + "2", b"cdef") == (200, {"received": 6})
     for _ in range(2):

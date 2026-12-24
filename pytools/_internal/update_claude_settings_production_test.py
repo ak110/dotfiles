@@ -1,5 +1,3 @@
-"""update_claude_settingsのproductionの試験。"""
-
 import json
 import os
 import shlex
@@ -21,11 +19,8 @@ from pytools._internal.update_claude_settings_test_helpers import (
 
 
 class TestProductionManagedSettings:
-    """配布原本のプラットフォーム別記述規約とWindows向けhookの起動契約を検証する。"""
-
     @pytest.mark.parametrize("suffix", ["posix", "win32"])
     def test_personal_stop_hooks_match_platform_contract(self, suffix: str):
-        """OS別設定の個人Stop hookが各プラットフォームの契約と一致する。"""
         path = _PROD_MANAGED_SETTINGS.with_suffix(f".{suffix}.json")
         data = json.loads(path.read_text(encoding="utf-8"))
         assert "Stop" not in data["hooks"]
@@ -37,7 +32,6 @@ class TestProductionManagedSettings:
 
     @pytest.mark.parametrize("hook_exit_code", [0, 1, 2])
     def test_posix_hook_commands_preserve_exit_contract(self, tmp_path: Path, hook_exit_code: int) -> None:
-        """POSIX個人hookは警告だけを返すため、どの終了コードも呼び出し元へ伝えず0で終える。"""
         path = _PROD_MANAGED_SETTINGS.with_suffix(".posix.json")
         command = json.loads(path.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         bin_dir = tmp_path / "bin"
@@ -64,7 +58,6 @@ class TestProductionManagedSettings:
         assert args_path.read_text(encoding="utf-8") == "pretooluse"
 
     def test_posix_hook_commands_allow_missing_console_script(self, tmp_path: Path) -> None:
-        """POSIX個人hookはconsole scriptが存在しない場合も通過させる。"""
         path = _PROD_MANAGED_SETTINGS.with_suffix(".posix.json")
         command = json.loads(path.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         empty_bin = tmp_path / "bin"
@@ -80,7 +73,6 @@ class TestProductionManagedSettings:
 
     # test-copy-contract: Windows PowerShell 5.1が読む配布PreToolUseスクリプトのBOM付きUTF-8/CRLF形式を保つ。
     def test_windows_pretooluse_script_uses_bom_and_crlf(self):
-        """PowerShellスクリプトはBOM付きUTF-8とCRLF改行で書く。"""
         raw = _PROD_PRETOOLUSE_SCRIPT.read_bytes()
         assert raw.startswith(b"\xef\xbb\xbf")
         assert b"\r\n" in raw
@@ -88,7 +80,6 @@ class TestProductionManagedSettings:
 
     # test-copy-contract: Windows PowerShell 5.1が読む配布PostToolUseスクリプトのBOM付きUTF-8/CRLF形式を保つ。
     def test_windows_posttooluse_script_uses_bom_and_crlf(self):
-        """PostToolUseの互換起動用のPowerShellスクリプトもBOM付きUTF-8とCRLF改行で書く。"""
         raw = _PROD_POSTTOOLUSE_SCRIPT.read_bytes()
         assert raw.startswith(b"\xef\xbb\xbf")
         assert b"\r\n" in raw
@@ -104,7 +95,6 @@ class TestProductionManagedSettings:
         expected_exit_code: int,
         invocation: str,
     ) -> None:
-        """PowerShell実行時も引数境界を維持し、警告だけを返すhookとしてどの終了コードも0で終える。"""
         pwsh = shutil.which("pwsh")
         if pwsh is None:
             pytest.skip("pwshを利用できないためPowerShell実行時テストを省略する")
@@ -159,7 +149,6 @@ sys.exit(int(os.environ["HOOK_EXIT_CODE"]))
 
     @pytest.mark.linux_vm
     def test_windows_pretooluse_script_allows_missing_console_script(self, tmp_path: Path) -> None:
-        """PowerShellスクリプトはconsole scriptが存在しない場合も通過させる。"""
         pwsh = shutil.which("pwsh")
         if pwsh is None:
             pytest.skip("pwshを利用できないためPowerShell実行時テストを省略する")
@@ -179,7 +168,6 @@ sys.exit(int(os.environ["HOOK_EXIT_CODE"]))
     @pytest.mark.linux_vm
     @pytest.mark.parametrize("hook_exit_code", [0, 1, 2])
     def test_windows_posttooluse_command_always_succeeds(self, tmp_path: Path, hook_exit_code: int) -> None:
-        """撤去前の設定が起動するPostToolUseの互換起動スクリプトは、console scriptの有無によらず正常終了する。"""
         pwsh = shutil.which("pwsh")
         if pwsh is None:
             pytest.skip("pwshを利用できないためPowerShell実行時テストを省略する")
@@ -197,7 +185,6 @@ sys.exit(int(os.environ["HOOK_EXIT_CODE"]))
 
     @pytest.mark.linux_vm
     def test_windows_posttooluse_command_allows_missing_console_script(self, tmp_path: Path) -> None:
-        """PostToolUseの互換起動スクリプトは、console scriptが存在しない場合も出力なしで正常終了する。"""
         pwsh = shutil.which("pwsh")
         if pwsh is None:
             pytest.skip("pwshを利用できないためPowerShell実行時テストを省略する")
@@ -218,7 +205,6 @@ sys.exit(int(os.environ["HOOK_EXIT_CODE"]))
         assert result.stderr == b""
 
     def test_windows_hook_generation_quotes_home_path_with_spaces(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-        """Windows個人hookの生成結果は空白を含むホームパスを単一引数として扱う。"""
         monkeypatch.setattr(sys, "platform", "win32")
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("C:\\Users\\Aki User")))
         target_path = tmp_path / "settings.json"
@@ -297,11 +283,7 @@ sys.exit(int(os.environ["HOOK_EXIT_CODE"]))
 
 
 class TestManagedAutoModeSchema:
-    """配布原本の`autoMode`サブキーが公式スキーマの許容集合に含まれるか確かめる。"""
-
     def test_subkeys_match_official_schema_snapshot(self) -> None:
-        """配布原本3ファイルの`autoMode`サブキーは公式スキーマの許容集合に含まれる。"""
-        # https://json.schemastore.org/claude-code-settings.json の autoMode.properties、2026-08-16時点
         allowed = {"allow", "soft_deny", "environment", "hard_deny", "classifyAllShell"}
         for path in _PROD_MANAGED_SETTINGS_FILES:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -310,13 +292,6 @@ class TestManagedAutoModeSchema:
 
 
 class TestManagedAutoModeAllowLabelFormat:
-    """配布原本`autoMode.allow`の自作要素がラベル形式であることを検査する自動チェック。
-
-    `_strip_stale_labeled_list_items`によるラベル単位の旧文面除去は、配布原本側の要素が
-    ラベル形式（`^([A-Za-z][A-Za-z0-9 -]*): `）に一致することを前提とする。
-    公式仕様の`"$defaults"`以外にラベルを持たない要素を追加すると保護対象にならないため、機械的に検出する。
-    """
-
     def test_all_entries_match_labeled_format(self) -> None:
         managed = json.loads(_PROD_MANAGED_SETTINGS.read_text(encoding="utf-8"))
         allow = managed["autoMode"]["allow"]

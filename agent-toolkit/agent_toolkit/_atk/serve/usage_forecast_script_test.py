@@ -1,5 +1,3 @@
-"""画面とサーバーが、同じ利用枠の値から同じ見込みを出すことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses

@@ -130,7 +130,6 @@ def _display_records(
     *,
     is_subagent: bool = False,
 ) -> list[dict[str, typing.Any]]:
-    """Markdownの読者に見せるClaude Code記録を選ぶ。"""
     if engine != "claude":
         return records
     absorbed = _absorbed_enqueues(records)

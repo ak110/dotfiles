@@ -43,7 +43,6 @@ def _verification_environment(record: pathlib.Path, monkeypatch: pytest.MonkeyPa
 def test_ci_fix_launch_marks_lane_and_integration_verification_requests_priority(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CI修正担当を起動したレーンの統合時検証だけが印を受け取り、他のレーンと検証以外は受け取らない。  pyfltr: allow-comment"""
     worktree = tmp_path / "lane"
     worktree.mkdir()
     record = _record(worktree)
@@ -66,7 +65,6 @@ def test_ci_fix_mark_goes_to_the_lane_that_borrowed_the_slot(tmp_path: pathlib.P
 
 
 def test_ci_fix_mark_is_removed_with_the_lane_record(tmp_path: pathlib.Path) -> None:
-    """印は登録の回収で消え、登録の無い印は片付けで消える。  pyfltr: allow-comment"""
     worktree = tmp_path / "lane"
     worktree.mkdir()
     record = _record(worktree)

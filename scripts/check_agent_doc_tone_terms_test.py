@@ -1,5 +1,3 @@
-"""文体検査の主題別契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -46,7 +44,6 @@ def test_cli_rejects_terms_in_explanations(
     term: str,
     line: int,
 ) -> None:
-    """文書の構造や媒体が違っても、説明の語を行番号付きで報告して失敗する。"""
     path = _write(tmp_path, body, name=name)
 
     assert check_agent_doc_tone.main([str(path)]) == 1
@@ -242,7 +239,6 @@ def test_cli_ignores_common_technical_terms(tmp_path: pathlib.Path, capsys: pyte
 
 
 def test_cli_fails_on_denied_term_beside_caution_term(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """失敗対象の語と警告対象の語が並ぶ場合は、両方を報告して失敗する。"""
     path = _write(tmp_path, "正本の受け口を使う。\n")
 
     assert check_agent_doc_tone.main([str(path)]) == 1

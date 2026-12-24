@@ -14,7 +14,6 @@ from agent_toolkit._testing.session_evidence_support import events_by_kind, read
     ("entries", "expected"),
     [
         pytest.param(
-            # Claude Code 2.1.291の記録の形。モデルは`message.model`、推論量は最上位の`effort`に置かれる。
             [
                 {"type": "user", "timestamp": "2026-10-06T00:00:00Z", "message": {"role": "user", "content": "依頼"}},
                 {
@@ -28,7 +27,6 @@ from agent_toolkit._testing.session_evidence_support import events_by_kind, read
             id="claude",
         ),
         pytest.param(
-            # Codex 0.160.1の記録の形。最上位の`type`が`turn_context`の行の`payload`に`model`と`effort`を持つ。
             [
                 {
                     "type": "turn_context",
@@ -49,10 +47,6 @@ from agent_toolkit._testing.session_evidence_support import events_by_kind, read
 def test_stats_reports_observed_identity_from_host_records(
     tmp_path: pathlib.Path, capsys, entries: list[dict], expected: list[dict]
 ) -> None:
-    """実記録の形のClaude CodeとCodexの記録から、`--stats`が観測したモデルと推論量を表示する。
-
-    記録の形と異なる場所から読むと、振り返りの統計が実行したモデルと推論量を欠く。
-    """
     transcript = _write_transcript(tmp_path, entries)
 
     assert evidence.main([str(transcript), "--stats"]) == 0
@@ -60,7 +54,6 @@ def test_stats_reports_observed_identity_from_host_records(
 
 
 def test_stats_deduplicates_claude_usage_and_reports_tool_breakdown(tmp_path: pathlib.Path, capsys) -> None:
-    """Claudeの重複messageとツール所要時間を集計し、呼び出し行を保持する。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -191,7 +184,6 @@ def test_stats_reports_gap_repeat_and_token_peak_union(tmp_path: pathlib.Path, c
 
 
 def test_stats_sums_codex_last_token_usage_and_pairs_tool_calls(tmp_path: pathlib.Path, capsys) -> None:
-    """Codexのトークンは各`token_count`の実消費の加算とし、call_idで所要時間を対応付ける。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -248,7 +240,6 @@ def test_stats_sums_codex_last_token_usage_and_pairs_tool_calls(tmp_path: pathli
 
 
 def _codex_usage(input_tokens: int, cached: int, cache_write: int, output_tokens: int, reasoning: int) -> dict[str, int]:
-    """Codex形式の6成分`token_usage`を作成する。`total_tokens`は入力と出力の合計とする。"""
     return {
         "input_tokens": input_tokens,
         "cached_input_tokens": cached,
@@ -260,12 +251,6 @@ def _codex_usage(input_tokens: int, cached: int, cache_write: int, output_tokens
 
 
 def test_stats_sums_codex_last_token_usage_across_rewind(tmp_path: pathlib.Path, capsys) -> None:
-    """累積値が巻き戻る記録でも、各リクエストの実消費の単純加算として集計する。
-
-    Codexは過去のチェックポイントへ戻ると`total_token_usage`を巻き戻し先の値へ戻して再累積するため、
-    累積値の減少を区間境界とみなして減少前の値を加算すると、巻き戻し先までの消費を二重計上する。
-    本フィクスチャでは減少前の累積（入力150）を加算すると入力が280となり、実消費の合計180と一致しない。
-    """
     transcript = _write_transcript(
         tmp_path,
         [
@@ -291,8 +276,6 @@ def test_stats_sums_codex_last_token_usage_across_rewind(tmp_path: pathlib.Path,
 
 
 def test_stats_skips_rewritten_response_in_forked_record(tmp_path: pathlib.Path, capsys) -> None:
-    """圧縮の境界から始まる分岐の記録では、元の行がないまま使用量0の応答が残る。  pyfltr: allow-comment"""
-
     def response(identifier: str, tokens: int, **extra: str) -> dict:
         usage = {"input_tokens": tokens, "output_tokens": tokens}
         return {
@@ -309,11 +292,6 @@ def test_stats_skips_rewritten_response_in_forked_record(tmp_path: pathlib.Path,
 
 
 def test_stats_skips_codex_duplicate_token_count_records(tmp_path: pathlib.Path, capsys) -> None:
-    """同一リクエストを再送した`token_count`は合計へ加算しない。
-
-    Codexはターン終了時に直前と同一の`total_token_usage`・`last_token_usage`を持つレコードを
-    再記録する。無条件加算では入力が200となり、実際のリクエスト2件分の150と一致しない。
-    """
     duplicated = _codex_usage(150, 120, 7, 30, 14)
     transcript = _write_transcript(
         tmp_path,
@@ -349,7 +327,6 @@ def test_stats_skips_codex_zero_usage_record_after_compact(tmp_path: pathlib.Pat
 
 
 def test_stats_token_peak_normalizes_codex_cache_components(tmp_path: pathlib.Path, capsys) -> None:
-    """Codexの`stats-token-peak`はキャッシュ成分をClaude形式へ変換して出力する。"""
     transcript = _write_transcript(
         tmp_path,
         [_codex_token_count_entry("2026-08-19T00:00:00Z", _codex_usage(300, 250, 7, 40, 20))],
@@ -464,7 +441,6 @@ def test_stats_repeat_uses_target_input_keys_of_tools_without_command(tmp_path: 
 
 
 def _bash_call_entries(commands: list[str]) -> list[dict]:
-    """Bashの呼び出しと結果を2秒間隔で交互に並べたClaude Codeの記録を返す。"""
     entries: list[dict] = []
     for index, command in enumerate(commands):
         call_id = f"call-{index}"
@@ -513,7 +489,6 @@ def test_stats_repeat_distinguishes_long_commands_sharing_clipped_prefix(tmp_pat
 
 
 def test_stats_takes_codex_hint_from_input_without_arguments(tmp_path: pathlib.Path, capsys) -> None:
-    """`arguments`を持たないCodexの呼び出しでは`input`の本文をヒントとする。"""
     command_input = 'const out = await sh({cmd: "rg -n \'foo\' src", workdir: "/repo"});'
     entries: list[dict] = [
         {
@@ -559,7 +534,6 @@ def test_stats_takes_codex_hint_from_input_without_arguments(tmp_path: pathlib.P
 
 
 def test_unit_costs_exclude_human_wait_and_count_codex_reports(tmp_path: pathlib.Path, capsys) -> None:
-    """人の入力待ちは応答の所要に入れず、Codex形式のsend_to_userも報告として数える。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -590,7 +564,6 @@ def test_unit_costs_exclude_human_wait_and_count_codex_reports(tmp_path: pathlib
 
 
 def test_unit_costs_measure_codex_response_from_request_not_intermediate_records(tmp_path: pathlib.Path, capsys) -> None:
-    """Codexの依頼→応答本文→token_countでは、応答本文の記録を始点にせず依頼からの5秒を応答の所要とする。"""
     usage = {"input_tokens": 2, "output_tokens": 3, "total_tokens": 5}
     transcript = _write_transcript(
         tmp_path,

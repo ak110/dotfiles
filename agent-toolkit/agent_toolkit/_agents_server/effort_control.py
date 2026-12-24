@@ -45,7 +45,6 @@ async def change(
     apply: Callable[[SessionState, str], Awaitable[None]],
     deadline: float,
 ) -> AppliedEffort:
-    """会話の段を次のturnから変える。`session.turn_control_lock`を持って呼ぶ。  pyfltr: allow-comment"""
     previous = session.effort
     updated = _relative(previous, direction, levels)
     session.effort_levels = levels
@@ -63,7 +62,6 @@ async def change(
 def change_ended(
     resume: SessionResumeState, direction: object, actor: str, levels: tuple[str, ...]
 ) -> tuple[SessionResumeState, AppliedEffort]:
-    """終わった会話を次に再開する時の段を変える。  pyfltr: allow-comment"""
     updated = _relative(resume.effort, direction, levels)
     history = resume.effort_history
     if updated != resume.effort:
@@ -96,10 +94,8 @@ async def resume_changed(
         reserved = session.effort_resume_turn is not None
         if not session.begin_effort_resume():
             if reserved and session.effort_resume_turn is None:
-                # 予約の取消で公開できる状態になった結果へ、公開に要る終了時刻を付ける。  pyfltr: allow-comment
                 session.touch()
             continue
-        # 応答喪失時にも重複送信せず、失敗はsessionに残して親へ返す。
         body = message_format.auto_message(
             "自身が要求したeffort変更を次のturnへ適用して同じ会話を再開した。"
             "引き継ぎ記録と直前の成果を確認し、残る作業を続けよ。",

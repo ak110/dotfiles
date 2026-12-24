@@ -1,8 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/pretooluse/content_checks.py のテスト。
-
-subprocessで起動しexit code・stderr・stdoutを検証する。
-"""
-
 import json
 import pathlib
 
@@ -123,7 +118,6 @@ class TestGeneralBehavior:
         assert result.returncode == 0
 
     def test_invalid_json(self):
-        """不正JSONはフックを無効化（安全側）。"""
         result = _run("this is not json")
         assert result.returncode == 0
 

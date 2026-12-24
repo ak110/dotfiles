@@ -1,5 +1,3 @@
-"""process-loopの外の会話の分を合計から外し、2か所以上の場所の費用と利用枠を足す集計。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime
@@ -28,7 +26,6 @@ def _paths(homes: dict[str, pathlib.Path]) -> list[str]:
 
 
 def _interactive(homes: dict[str, pathlib.Path]) -> None:
-    """process-loopの外の対話が、`exec`のレーンと`lane-run`を起動した記録を足す。  pyfltr: allow-comment"""
     state, claude = homes["state"], homes["claude"]
     _claude(claude, INTERACTIVE, (_at(2), 2))
     _register(state, OUTSIDE_LANE, engine="claude", task_role="exec.subagent.md", launcher_session_id=INTERACTIVE)
@@ -47,7 +44,6 @@ def _interactive(homes: dict[str, pathlib.Path]) -> None:
 def test_conversations_outside_the_process_loop_are_shown_apart(
     homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """対話から始めた`exec`・`lane-run`とその配下を、オーケストレーターと合計に入れず、別の行に示す。  pyfltr: allow-comment"""
     before = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)["api_cost"]
     _interactive(homes)
     after = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)["api_cost"]
@@ -109,14 +105,10 @@ def _places() -> list[dict[str, Any]]:
 
 
 def test_the_table_adds_every_place_and_counts_a_shared_account_once() -> None:
-    """同じアカウントの消費は1つ分、別のアカウントの利用枠は足し、全体の採用で割る。  pyfltr: allow-comment"""
     lines = cost_table(_API, {"claude": 20.0, "codex": 10.0}, _SINCE, _UNTIL, places=_places(), excluded={}).splitlines()
     assert "合計（API換算、2か所）: 150.00ドル、採用: 3件" in lines
     assert "| euryale | 80.00 | 0.00 |" in lines and "| circe | 70.00 | 0.00 |" in lines
-    # claudeは同じアカウントで、100ドルで20%を使ったので枠は500ドル。900件で割ると1件0.56ドル、  pyfltr: allow-comment
-    # 実績は100ドル÷3件。  pyfltr: allow-comment
     assert "| claude | 20.0% | 100.00 | 0.56 | 33.33 | 60.0倍 |" in lines
-    # codexは別のアカウントで、20ドルで10%と30ドルで15%。枠は200ドルと200ドルで、1件0.44ドル。  pyfltr: allow-comment
     assert "| codex | 25.0% | 50.00 | 0.44 | 16.67 | 37.5倍 |" in lines
     assert "| 合計 |  | 150.00 | 1.00 | 50.00 | 50.0倍 |" in lines
     assert "以下の表は、この場所（euryale）の分である。" in lines

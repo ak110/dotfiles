@@ -1,5 +1,3 @@
-"""担当のIDを変えずに会話を替える依頼を、担当のDBへ足して引き受ける。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -14,7 +12,8 @@ def _accepts_replacement(connection: sqlite3.Connection, selected: sqlite3.Row, 
     kinds = {request["kind"] for request in agents_db.open_requests(connection, selected["id"])}
     if not fresh:
         return selected["state"] == "done" and not kinds
-    # 動作中の担当を扱えない版のrunnerは、turnを止めずに交代を始めて失敗する。  # pyfltr: allow-comment
+    # 動作中の担当を扱えない版のrunnerは、turnを止めずに交代を始めて失敗する。
+    # pyfltr: allow-comment(判断の理由)
     running = selected["state"] == "active" and str(selected["run_id"]).startswith(agents_db.FRESH_RUN)
     if selected["conv_id"] is None or not (selected["state"] == "done" or running):
         return False
@@ -22,7 +21,6 @@ def _accepts_replacement(connection: sqlite3.Connection, selected: sqlite3.Row, 
 
 
 def replaceable(connection: sqlite3.Connection, agent_id: str) -> bool:
-    """`fresh`の交代を今受け付けられる担当かを返す。  pyfltr: allow-comment"""
     selected = agents_db.agent(connection, agent_id)
     return selected is not None and _accepts_replacement(connection, selected, fresh=True)
 
@@ -42,14 +40,6 @@ def request_replacement(
     request_id: str | None = None,
     fresh: bool = False,
 ) -> int | None:
-    """担当へ、会話を新しいものへ替える依頼を足す。受け付けられない担当ならNoneを返す。  pyfltr: allow-comment
-
-    新しい会話は頼んだ側の版と環境で始め、結果も頼んだ側へ届ける。`caller`がNoneなら、起動した時の環境を使う。
-    依頼には、交代が失敗した時に戻す前の会話の状態も残す。
-    `body`は、前の会話から依頼を作り直す交代では`start_handoff`の引数、`fresh`では新しい起動と同じ依頼である。
-    `fresh`は動作中の担当と、追送の残る担当でも受け付ける。動作中のturnは止まり、残る追送は新しい会話へ渡る。
-    `request_id`の依頼が失敗で確定していれば、足さずにNoneを返す。
-    """
     with agents_db.transaction(connection):
         if request_id is not None and agents_db.submission(connection, request_id) is not None:
             return None
@@ -90,10 +80,6 @@ def _conversation(selected: sqlite3.Row, caller: Mapping[str, Any]) -> dict[str,
 
 
 def take_replacement(connection: sqlite3.Connection, message_id: int, run_id: str) -> dict[str, Any] | None:
-    """交代を引き受け、失敗した時に戻す会話を今の状態へ直した依頼を返す。取り下げられていればNoneを返す。
-
-    受け付けてから始めるまでに、動作中だったturnが終わるか、残っていた追送で会話が進む。  pyfltr: allow-comment
-    """
     with agents_db.transaction(connection):
         request = agents_db.message(connection, message_id)
         if request["consumed_at"] is not None:
@@ -111,19 +97,13 @@ def take_replacement(connection: sqlite3.Connection, message_id: int, run_id: st
 
 
 class Carried(TypedDict):
-    """新しい会話の依頼に載せる、前の会話の追送の番号。  pyfltr: allow-comment"""
-
     received: list[int]
-    """前の会話の最後のturnが受け取った追送。  pyfltr: allow-comment"""
     inherited: list[int]
-    """前の会話が始まる時に引き継ぎ、最初のturnを終える前に止まったため、処置したか分からない追送。  pyfltr: allow-comment"""
 
 
 def carried(connection: sqlite3.Connection, agent_id: str) -> Carried:
-    """今の会話が処置する前に止まったことがある追送を、受け取った順に返す。
-
-    担当のIDは交代の後も変わらないため、今の会話を始めた依頼より後に渡った分だけを見る。
-    前の会話から引き継いだ分は、1つでもturnを終えた会話なら処置を終えている。  pyfltr: allow-comment
+    """担当のIDは交代の後も変わらないため、今の会話を始めた依頼より後に渡った分だけを見る。
+    pyfltr: allow-comment(判断の理由)
     """
     opening = agents_db.opening_request(connection, agent_id)
     opened = None if opening is None else agents_db.message(connection, opening)
@@ -148,7 +128,6 @@ def carried(connection: sqlite3.Connection, agent_id: str) -> Carried:
 
 
 def carried_section(connection: sqlite3.Connection, value: Carried) -> str:
-    """`carried`の追送の本文を、新しい会話の依頼の末尾へ載せる節にする。  pyfltr: allow-comment"""
 
     def bodies(message_ids: list[int]) -> list[str]:
         return [json.loads(agents_db.message(connection, message_id)["body"])["prompt"] for message_id in message_ids]

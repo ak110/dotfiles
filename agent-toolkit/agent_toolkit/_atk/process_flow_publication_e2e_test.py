@@ -1,10 +1,3 @@
-"""統合した変更を公開前に照合する公開CLIの通し試験（統合の形ごとの受理と、処置を終えていないWI・古いrefの拒否）。
-
-CI修正と集約は`process_flow_aggregated_publication_e2e_test.py`、延期は`process_flow_deferred_publication_e2e_test.py`、
-差し戻しと途中成果は`process_flow_returned_publication_e2e_test.py`にある。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import json
@@ -30,7 +23,6 @@ from agent_toolkit._testing.process_flow_support import _implement as _implement
 from agent_toolkit._testing.process_flow_support import _integrate as _integrate
 from agent_toolkit._testing.process_flow_support import _state as _state
 
-# 実Gitとprivate-notesの送信、統合の子プロセスを段ごとに動かすため、既定の10秒では-n 2の並列で足りない。  pyfltr: allow-comment
 pytestmark = pytest.mark.timeout(120)
 
 
@@ -55,12 +47,10 @@ def test_publication_lists_settled_wis_and_rejects_stale_refs(flow: _Flow, monke
     candidate = _implement(flow, second, other)
     _finalize(flow, second, candidate)
     assert _published(flow, base, candidate) == {first: "adopted", other: "adopted"}
-    # 所有登録を回収しても、照合はcommitとWIだけを読むため変わらない。  pyfltr: allow-comment
     flow.ok("lane", "delete", "--lane", second["lane"])
     assert not pathlib.Path(second["record_path"]).exists()
     assert _published(flow, base, candidate) == {first: "adopted", other: "adopted"}
 
-    # 後続のレーンが統合先を進めた後も、手前の候補の範囲だけを照合する。  pyfltr: allow-comment
     assert _published(flow, base, head) == {first: "adopted"}
     for outside in (
         git_repository.git_output(flow.repo, "commit-tree", f"{head}^{{tree}}", "-p", head, "-m", "統合先にない変更"),

@@ -75,7 +75,6 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
     def racing_free_slot(
         repo: pathlib.Path, scope: str | None, occupied: dict[str, str], limit: int
     ) -> tuple[str, pathlib.Path]:
-        # 排他が無ければ両方が同じ空き番号を見てから登録する時点まで進める。  # pyfltr: allow-comment
         with contextlib.suppress(threading.BrokenBarrierError):
             barrier.wait(timeout=2)
         return original(repo, scope, occupied, limit)

@@ -1,12 +1,3 @@
-//! Claude Code statusLine: セッション状況とagents_server sessionを可視化する。
-//!
-//! stdinから公式statusLine JSON入力を受け取る。
-//! 1行目はモデル名・effort・cwdを半角スペース区切りで
-//! 結合したのち、コンテキスト・コスト・経過時間・消費量とパイプ区切りで連結する。
-//! 2行目はセッションID・セッション名を半角スペース区切りで結合したのち、worktree情報（存在時のみ）
-//! とプロンプトキャッシュ（観測時のみ）をパイプ区切りで連結する。
-//! 数値項目には日本語ラベルを付与し、欠落・null・空文字列の要素は省略する。
-
 use serde_json::Value;
 
 pub(crate) const RESET: &str = "\x1b[0m";
@@ -23,7 +14,6 @@ const LABEL_DURATION: &str = "経過時間";
 const LABEL_SESSION: &str = "セッション";
 const LABEL_WORKTREE: &str = "worktree";
 
-/// stdinから受け取った生JSON文字列を解釈し、標準出力へ最大2行を出力する。
 pub fn run(raw: &str) {
     let Ok(data) = serde_json::from_str::<Value>(raw) else {
         return;
@@ -42,12 +32,9 @@ pub fn run(raw: &str) {
     }
 }
 
-/// 入力JSON値を最大2行のステータス文字列へレンダリングする（テスト容易性のため`home`を引数化）。
-///
-/// `home`はcwd短縮（`~`置換）専用の注入値。本番経路は`home_dir()`を使う。
-/// `home_dir()`は`HOME`→`USERPROFILE`の順に参照する簡易実装であり、Windowsの正式な
-/// ホーム解決にはレジストリ参照を要する。本ツールはstatusLine表示専用であり、
-/// cwd短縮が失敗しても絶対パス表示にフォールバックするだけのためこの簡易実装を許容する。
+/// `home_dir()`は`HOME`→`USERPROFILE`の順に参照する簡易実装であり、Windowsの正式なホーム解決にはレジストリ参照を要する。
+/// 本ツールはstatusLine表示専用であり、cwd短縮が失敗しても絶対パス表示にフォールバックするだけのためこの簡易実装
+/// を許容する。 pyfltr: allow-comment(判断の理由)
 fn render_lines(data: &Value, home: Option<&str>) -> Vec<String> {
     let mut lines = Vec::new();
     let line1 = render_primary_line(data, home);
@@ -146,7 +133,6 @@ fn build_rate_limits_segment(five_hour: Option<f64>, seven_day: Option<f64>) -> 
     ))
 }
 
-/// 2行目: セッションID・セッション名・worktree情報（いずれも存在時のみ）。
 fn render_session_line(data: &Value) -> String {
     let session_name = get_nested_str(data, &["session_name"]);
     let session_id = get_nested_str(data, &["session_id"]);
@@ -252,7 +238,6 @@ fn build_model_label(model_name: Option<&str>, effort_level: Option<&str>) -> St
     }
 }
 
-/// ホームディレクトリ部分を`~`へ短縮する。
 pub(crate) fn shorten_home(path: &str, home: Option<&str>) -> String {
     let Some(home) = home else {
         return path.to_string();
@@ -269,7 +254,6 @@ pub(crate) fn shorten_home(path: &str, home: Option<&str>) -> String {
     path.to_string()
 }
 
-/// `.claude/worktrees/<名前>`を親ディレクトリに続く` (<名前>)`へ短縮する。
 pub(crate) fn shorten_worktree_path(path: &str) -> String {
     let match_ = ["/", "\\"]
         .into_iter()
@@ -305,7 +289,6 @@ pub(crate) fn home_dir() -> Option<String> {
         .or_else(|| std::env::var("USERPROFILE").ok())
 }
 
-/// ミリ秒を`分秒`または`時間分秒`の日本語形式へ整形する。
 fn format_duration(ms: f64) -> String {
     let seconds = (ms / 1000.0) as i64;
     let hours = seconds / 3600;
@@ -319,7 +302,6 @@ fn format_duration(ms: f64) -> String {
     }
 }
 
-/// 80%超で赤・50%超で黄・それ以下で緑を返す。
 pub(crate) fn threshold_color(percentage: f64) -> &'static str {
     if percentage > 80.0 {
         RED

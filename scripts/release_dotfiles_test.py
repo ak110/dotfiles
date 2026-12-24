@@ -486,7 +486,6 @@ def _write(repo: pathlib.Path, relative: str, text: str) -> None:
 
 @pytest.fixture(name="release_repo")
 def _release_repo(tmp_path: pathlib.Path) -> pathlib.Path:
-    """公開済みのmasterと、atk-launcherとstatusLineを変えたrelease branchを持つ作業ツリー。  pyfltr: allow-comment"""
     origin = tmp_path / "origin.git"
     _git(tmp_path, "init", "--quiet", "--bare", "--initial-branch=master", str(origin))
     repo = tmp_path / "work"
@@ -507,7 +506,6 @@ def _release_repo(tmp_path: pathlib.Path) -> pathlib.Path:
 
 
 def _fake_gh(monkeypatch: pytest.MonkeyPatch, releases: dict[str, dict[str, object]]) -> list[list[str]]:
-    """`gh release view`だけを`releases`の内容で差し替え、gitはそのまま実行する。  pyfltr: allow-comment"""
     calls: list[list[str]] = []
     original = subprocess.run
 
@@ -537,7 +535,6 @@ def _launcher_tag(repo: pathlib.Path, revision: str = "HEAD") -> str:
 
 
 def test_release_assets_names_match_release_workflows() -> None:
-    """確認する配布物名を、Releaseを作る2つのworkflowの定義と照合する。  pyfltr: allow-comment"""
     workflows = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows"
     launcher = (workflows / "release-atk-launcher.yaml").read_text(encoding="utf-8")
     statusline = (workflows / "release-statusline.yaml").read_text(encoding="utf-8")
@@ -730,11 +727,10 @@ def test_timeout_and_progress(tmp_path, monkeypatch):
     first, second, third = ops.start.call_args_list
     assert first.args[0] == second.args[0] != third.args[0]
     args = third.args[1]
-    # 担当名が起動入力の検査で拒まれると、便は一度も始まらない。  # pyfltr: allow-comment
     label = launch_requests.normalize_start_label(args["label"])
     launch_requests.validate_start_label(label)
     assert label is not None and re.fullmatch(r"定時公開-\d{4}-\d{2}-\d{2}-\d{2}", label)
-    assert "定時便" in launch_requests.builtin_task_prompt(args["subagent_md_path"], args["extra_params"], cwd=args["cwd"])
+    assert "定時便" in launch_requests.builtin_task_prompt(args["role"], args["params"], cwd=args["cwd"])
     base = tmp_path / third.args[0]
     (base / "progress.json").write_text(
         json.dumps({"reason": "CI修正待ち", "step": "工程8", "wait_for": "a" * 40}), encoding="utf-8"
@@ -745,7 +741,7 @@ def test_timeout_and_progress(tmp_path, monkeypatch):
     assert ops.start.call_count == 3 and "CI修正待ち" in schedule.history(tmp_path)[0]
     monkeypatch.setattr(schedule, "_ancestor", lambda *a: True)
     tick(1027)
-    follow = ops.start.call_args.args[1]["extra_params"]["プロジェクト固有の公開後の操作"]
+    follow = ops.start.call_args.args[1]["params"]["プロジェクト固有の公開後の操作"]
     assert "工程8" in follow and str(base) in follow
 
 
@@ -795,7 +791,7 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     stale = tmp_path / ops.start.call_args.args[0]
     tick(783)
     tick(1024)
-    task = ops.start.call_args.args[1]["extra_params"]["プロジェクト固有の公開後の操作"]
+    task = ops.start.call_args.args[1]["params"]["プロジェクト固有の公開後の操作"]
     assert str(receipt) in task and "工程8" in task
     second = tmp_path / ops.start.call_args.args[0]
     monkeypatch.chdir(repo)

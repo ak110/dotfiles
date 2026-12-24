@@ -80,7 +80,6 @@ def _write_bulk_uwi(notes: pathlib.Path, state: str, filename: str) -> pathlib.P
 
 
 def _set_agent_environment(monkeypatch: pytest.MonkeyPatch, *, agent: bool) -> None:
-    """エージェント環境の判定に使う環境変数をそろえる。"""
     for name in _AGENT_ENVIRONMENT_VARIABLES:
         monkeypatch.delenv(name, raising=False)
     if agent:

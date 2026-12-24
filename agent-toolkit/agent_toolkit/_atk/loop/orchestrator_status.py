@@ -1,5 +1,3 @@
-"""CLIと画面が同じ待ち理由と会話の状態を使って稼働を判定する。  pyfltr: allow-comment"""
-
 from collections.abc import Mapping
 from typing import Any, Literal
 
@@ -10,7 +8,6 @@ UNREACHABLE = "照会できない"
 
 
 def launch_waits(state: dict[str, Any]) -> list[str]:
-    """後任の起動を待っている理由と、次に起動を試す時刻。  pyfltr: allow-comment"""
     waits: list[str] = []
     if isinstance(until := state.get("failure_pause_until"), (int, float)):
         cause = f"原因: {cause}、" if (cause := state.get("failure_pause_cause")) else ""
@@ -44,11 +41,6 @@ def launch_waits(state: dict[str, Any]) -> list[str]:
 
 
 def session_state(state: Mapping[str, Any]) -> tuple[str | None, Mapping[str, Any] | None]:
-    """記録上のオーケストレーターの会話の状態と記録の行。CLIと画面が同じ取得元から読む。  pyfltr: allow-comment
-
-    取得元はスーパーバイザーをrootとする会話の状態の記録（`status_reader.load_root`）である。
-    読めない時は`UNREACHABLE`、記録に無い会話と会話の記録がない時はNoneを状態として返す。
-    """
     owner, session = state.get("supervisor_id"), state.get("orchestrator")
     if not isinstance(session, str) or not session:
         return None, None
@@ -64,7 +56,6 @@ def session_state(state: Mapping[str, Any]) -> tuple[str | None, Mapping[str, An
 
 
 def usage_wait_resets(value: Mapping[str, Any]) -> tuple[bool, str | None]:
-    """実行中の会話が利用上限の解除を待っているかと、表示用の解除予定時刻（取れない時はNone）を返す。  pyfltr: allow-comment"""
     error = value.get("api_error")
     if value.get("status") != "running" or not isinstance(error, Mapping) or error.get("type") != quota_failure.USAGE_LIMIT:
         return False, None
@@ -76,7 +67,6 @@ def usage_wait_resets(value: Mapping[str, Any]) -> tuple[bool, str | None]:
 
 
 def usage_wait(value: Mapping[str, Any]) -> str | None:
-    """実行中の会話が利用上限の解除を待っていれば、解除予定と次に再開を試す予定を返す。  pyfltr: allow-comment"""
     waiting, resets_text = usage_wait_resets(value)
     if not waiting:
         return None

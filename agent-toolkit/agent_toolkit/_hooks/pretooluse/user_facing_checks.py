@@ -50,8 +50,8 @@ def decide_user_facing_text_tool(payload: dict, tool_name: str, tool_input: dict
     for name, text in fields:
         if tool_name == "AskUserQuestion":
             if name.endswith(".label"):
-                # pyfltr: allow-comment 規範（host-claude-code「ユーザー確認（AskUserQuestion）」）が付ける固定表記なので、
-                # pyfltr: allow-comment 言語の判定から除く。
+                # 規範（host-claude-code「ユーザー確認（AskUserQuestion）」）が付ける固定表記なので、
+                # 言語の判定から除く。 pyfltr: allow-comment(判断の理由)
                 text = text.removesuffix("(Recommended)").rstrip()
             elif name.endswith(".question"):
                 text = _SUBJECT_LINE_RE.sub("", text, count=1)
@@ -61,7 +61,6 @@ def decide_user_facing_text_tool(payload: dict, tool_name: str, tool_input: dict
                 _llm_notice(
                     user_facing_language(field_name=name),
                     tag="warn",
-                    removable_cause=True,
                 )
             )
             break

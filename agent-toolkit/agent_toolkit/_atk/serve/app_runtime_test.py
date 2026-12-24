@@ -46,11 +46,6 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
 ) -> None:
-    """停止要求の時点で常駐接続を止め、`after_serving`までの間に常駐SSHを起動し直さない。
-
-    systemdがcgroup全体へSIGTERMを送ると常駐SSHが停止処理と同時に終わり、常駐接続はバックオフの後に
-    新しい常駐SSHを起動する。停止要求で止めないと、`after_serving`まで再接続を繰り返す。
-    """
     started: list[str] = []
     expected_helpers = {f'"{serve_plan_remote.REMOTE_BOOTSTRAP}"', f'"{sessions_remote.REMOTE_BOOTSTRAP}"'}
     started_helpers: set[str] = set()
@@ -74,7 +69,6 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
                 "import socket, sys, threading; s = socket.socket(socket.AF_UNIX); "
                 "s.bind(sys.argv[1]); threading.Event().wait()"
             )
-            # pyfltr: allow-comment ソケットのパス長制限に対し、pytestの実行領域の深さに依存させない。
             assert not args and kwargs.keys() == {"stdin", "stdout", "stderr", "start_new_session"}
             process = real_popen(
                 [sys.executable, "-c", script, path.name],
@@ -91,7 +85,6 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
     async def fake_exec(*cmd: typing.Any, **kwargs: typing.Any) -> asyncio.subprocess.Process:
         started.append(" ".join(str(part) for part in cmd))
 
-        # リモートの起動は空白区切りの1要素で渡る（remote._remote_command_line）。 pyfltr: allow-comment
         remote = str(cmd[-1])
         if not remote.endswith(" serve"):
             return await real_exec(sys.executable, "-c", "print('[]')", **kwargs)
@@ -127,7 +120,6 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
     async with serving(app):
         assert plans_context.state.remote_tasks, "リモート計画の監視を起動していない"
         assert sessions_context.state.tasks, "リモートセッションの監視を起動していない"
-        # pyfltr: allow-comment 負荷下では補助の起動に数秒以上かかる。止まった時は試験の上限で検出する。
         await helpers_ready.wait()
         assert len(masters) == (1 if os.name == "posix" else 0)
         assert all(process.poll() is None for process in masters)
@@ -152,11 +144,6 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
 async def test_reads_respond_while_updates_wait_for_lock(
     tmp_path: pathlib.Path, make_clean_repo: typing.Callable[..., pathlib.Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """更新が共通ロックを待って更新用の実行枠を全て占める間も、一覧・詳細・検索・候補はローカル内容で応答する。
-
-    参照が更新と同じ枠を共有すると、ロックの解放（最大30秒）まで参照が待つ。所要記録には更新のロック待機と
-    参照の各区間がリクエストIDで残り、本文と検索語は含まれない。
-    """
     notes = _rebasing_notes(tmp_path, make_clean_repo)
     rebase_dir = subprocess.run(
         ["git", "-C", str(notes), "rev-parse", "--git-path", "rebase-merge"], check=True, capture_output=True, text=True

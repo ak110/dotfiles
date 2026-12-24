@@ -23,6 +23,7 @@ import session_ci_first_runs as ci_first_runs
 import yaml
 from agent_toolkit._agents_server import record_paths, tool_call_metrics
 from agent_toolkit._atk import config_settings, git_sync_diagnostics, output_file, review_table, session_record_format
+from agent_toolkit._atk.wi import bundle_origins
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import layout as wi_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
@@ -56,9 +57,6 @@ from session_quality_metrics import collect_quality_events, first_pass_metrics
 
 _TOKEN_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 _JUDGMENT_LABEL = re.compile(r"(?:実装時|実装中)の(?:技術)?(?:判断|解釈)\s*[:：]")
-# 担当が自分で足す行の指摘箇所の書き出し。
-# 定義は`skills/exec-review/SKILL.md`「指摘管理表」にある。
-# 通常の指摘の本文がこの語を引用しても外さないよう、指摘箇所の列だけで判定する。
 _SELF_RECORD_LABEL = re.compile(r"担当の記録\s*[:：]")
 _JUDGMENT_RECORD = re.compile(r"(?:実装時|実装中)の(?:技術)?(?:判断|解釈)の(?:記録|引き継ぎ)")
 
@@ -67,8 +65,6 @@ _JUDGMENT_RECORD = re.compile(r"(?:実装時|実装中)の(?:技術)?(?:判断|�
 class _Session:
     item: _CollectedRecord
     start: datetime.datetime | None
-    end: datetime.datetime | None = None
-    mtime: float | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -112,7 +108,6 @@ def _new_week(day: str) -> dict[str, Any]:
 
 
 def _git(repo: Path, *args: str) -> str:
-    # 全履歴の照会は約10秒かかり、混んだホストでは照会の既定の上限（30秒）を超える。  pyfltr: allow-comment
     result = git_command.run(args, cwd=repo, capture_output=True, text=True, check=True, timeout=300)
     return result.stdout
 
@@ -154,13 +149,7 @@ def _history(repo: Path) -> list[tuple[str, str, datetime.datetime]]:
 def _wi_texts(
     repo: Path, history: list[tuple[str, str, datetime.datetime]], since: datetime.datetime
 ) -> Iterator[tuple[str, str, datetime.datetime, str]]:
-    """期間の開始後に変更があったWIの版を、期間前の版も含めて履歴の順に返す。
-
-    期間の開始後に変更がないWIは採用数に影響しない。
-    終了後の変更は、束ねた代表を数えない判定に使う。
-    WIの版は増え続けるため、版ごとにgitを起動せずまとめて読む。  pyfltr: allow-comment
-    """
-    # WI共通の列挙契約と同じ年月配置・旧状態配置だけを解析する。
+    """WIの版は増え続けるため、版ごとにgitを起動せずまとめて読む。 pyfltr: allow-comment(判断の理由)"""
     entries = [
         (path, commit, timestamp)
         for path, commit, timestamp in history
@@ -254,13 +243,8 @@ def saved_review_tables(
 def _queue_metrics(
     repo: Path, weeks: dict[str, dict[str, Any]], since: datetime.datetime, until: datetime.datetime
 ) -> dict[str, Any]:
-    """採用AWI数とレビュー表の集計を週へ入れる。
-
-    `adopted_awi_count`は、private-notesのGit履歴で期間内に採用状態へ変わったAWIを、同名ファイルを週内で1件として数える。
-    初出から採用済みのAWIも数え、配置移行・本文編集と、複数のAWIを束ねた代表は数えない。  pyfltr: allow-comment
-    """
     history = _history(repo)
-    adopted: dict[str, set[str]] = collections.defaultdict(set)
+    adopted: dict[str, dict[str, dict[str, Any]]] = collections.defaultdict(dict)
     states: dict[str, str] = {}
     headers: dict[str, dict[str, Any]] = {}
     for path, commit, timestamp, text in _wi_texts(repo, history, since):
@@ -277,18 +261,14 @@ def _queue_metrics(
                 except ActionableError as error:
                     raise ValueError(f"AWI履歴の状態が不正: {path} (commit={commit}): {error}") from error
                 name = location.name
-                if (
-                    state == "adopted"
-                    and states.get(name) != "adopted"
-                    and since <= timestamp <= until
-                    and not wi_frontmatter.is_observation(metadata)
-                ):
-                    adopted[_week(timestamp)].add(name)
+                if state == "adopted" and states.get(name) != "adopted" and since <= timestamp <= until:
+                    adopted[_week(timestamp)][name] = metadata
                 states[name] = state
                 headers[name] = metadata
-    bundled = wi_frontmatter.bundled_adoptions({name: headers[name] for name, state in states.items() if state == "adopted"})
-    for week, names in adopted.items():
-        weeks[week]["adopted_awi_count"] = len(names - bundled)
+    for week, metadata_by_name in adopted.items():
+        origins = bundle_origins.read(repo, metadata_by_name)
+        origins |= {name: headers[name] for name, state in states.items() if state == "adopted"}
+        weeks[week]["adopted_awi_count"] = len(wi_frontmatter.counted_adoptions(metadata_by_name, origins))
 
     saved = saved_review_tables(repo, history, since, until)
     unique_saved_names = saved.unique_names()
@@ -336,24 +316,17 @@ def _scan_sessions(
     since: datetime.datetime,
     codex_archive: Path | None = None,
     *,
-    extra_coverage: tuple[datetime.datetime, dict[str, Any]] | None = None,
     reuse_metadata: bool = False,
-    progress: bool = False,
 ) -> tuple[list[_Session], dict[str, tuple[Path, _Runtime]], dict[str, Any]]:
     sessions: list[_Session] = []
     paths: dict[str, list[tuple[Path, _Runtime]]] = collections.defaultdict(list)
     referenced: set[str] = set()
-    coverage: dict[str, Any] = {}
-    periods = ((since, coverage),) if extra_coverage is None else ((since, coverage), extra_coverage)
-    for _, counters in periods:
-        counters.update(
-            by_runtime={runtime: {"oldest_record_at": None, "unreadable_record_count": 0} for runtime in roots},
-            unknown_start_count=0,
-        )
+    by_runtime: dict[str, dict[str, Any]] = {
+        runtime: {"oldest_record_at": None, "unreadable_record_count": 0} for runtime in roots
+    }
+    coverage: dict[str, Any] = {"by_runtime": by_runtime, "unknown_start_count": 0}
     for runtime, root in roots.items():
-        if progress:
-            _ci_progress(f"セッション記録の索引を確認中: {runtime}")
-        oldest: dict[datetime.datetime, datetime.datetime] = {}
+        oldest: datetime.datetime | None = None
         records = list(root.rglob("*.jsonl"))
         archives: list[Path] = []
         if runtime == "codex":
@@ -375,12 +348,11 @@ def _scan_sessions(
             if archives and codex_archive is not None:
                 summaries.update(record_metadata_index.summaries(codex_archive, runtime, archives))
         for path in sorted([*records, *archives]):
-            included = [counters for _, counters in periods]
+            included = True
             try:
-                mtime = path.stat().st_mtime
-                included = [counters for start, counters in periods if mtime >= start.timestamp()]
+                included = path.stat().st_mtime >= since.timestamp()
                 meta = summaries[path] if reuse_metadata else _scan_record_metadata(path)
-                if mtime < since.timestamp():
+                if not included:
                     identity = (
                         session_record_format.codex_session_id(path)
                         if runtime == "codex"
@@ -394,32 +366,25 @@ def _scan_sessions(
                         referenced.update(meta.child_ids)
                     continue
             except OSError:
-                for counters in included:
-                    counters["by_runtime"][runtime]["unreadable_record_count"] += 1
+                by_runtime[runtime]["unreadable_record_count"] += included
                 continue
             if meta.failure is not None or meta.runtime is None:
-                for counters in included:
-                    counters["by_runtime"][runtime]["unreadable_record_count"] += 1
+                by_runtime[runtime]["unreadable_record_count"] += 1
                 continue
             item = _CollectedRecord(meta.record_id, path, [], meta.runtime, None, None, None, "main", ("main",))
             start = meta.start
             if start is not None:
-                for boundary, _ in periods:
-                    if mtime >= boundary.timestamp():
-                        oldest[boundary] = min(oldest.get(boundary, start), start)
+                oldest = start if oldest is None else min(oldest, start)
             else:
-                for counters in included:
-                    counters["unknown_start_count"] += 1
+                coverage["unknown_start_count"] += 1
             session_id = item.record_id.partition(":")[2]
             paths[session_id].append((path, meta.runtime))
             referenced.update(meta.child_ids)
             if meta.is_subagent:
                 referenced.add(session_id)
 
-            sessions.append(_Session(item, start, meta.end, mtime))
-        for boundary, counters in periods:
-            earliest = oldest.get(boundary)
-            counters["by_runtime"][runtime]["oldest_record_at"] = earliest.astimezone().isoformat() if earliest else None
+            sessions.append(_Session(item, start))
+        by_runtime[runtime]["oldest_record_at"] = oldest.astimezone().isoformat() if oldest else None
     candidates = {identity: items[0] for identity, items in paths.items() if len(items) == 1}
     return [session for session in sessions if session.item.record_id.partition(":")[2] not in referenced], candidates, coverage
 
@@ -430,31 +395,10 @@ def _session_metrics(
     since: datetime.datetime,
     until: datetime.datetime,
     codex_archive: Path | None = None,
-    *,
-    ci_only: bool = False,
-    ci_sources: dict[tuple[str, int], dict[str, Any]] | None = None,
-    previous_ci: _CiPeriod | None = None,
-    previous_coverage: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    periods = (_CiPeriod(weeks, since, until),) if previous_ci is None else (previous_ci, _CiPeriod(weeks, since, until))
-    current_coverage: dict[str, Any] = {}
-    sessions, candidates, scanned = _scan_sessions(
-        roots,
-        periods[0].since,
-        codex_archive,
-        extra_coverage=(since, current_coverage) if previous_ci is not None else None,
-        reuse_metadata=True,
-        progress=ci_only,
-    )
-    coverage = scanned if previous_ci is None else current_coverage
-    coverages = {since: coverage}
-    if previous_ci is not None and previous_coverage is not None:
-        previous_coverage.update(scanned)
-        coverages[previous_ci.since] = previous_coverage
+    sessions, candidates, coverage = _scan_sessions(roots, since, codex_archive, reuse_metadata=True)
     cli_resolved: dict[str, _Runtime] = {}
-    cli_unreadable: dict[datetime.datetime, dict[_Runtime, set[str]]] = collections.defaultdict(
-        lambda: collections.defaultdict(set)
-    )
+    cli_unreadable: dict[_Runtime, set[str]] = collections.defaultdict(set)
 
     def resolve(session_id: str) -> tuple[Path, _Runtime] | None:
         if session_id in candidates:
@@ -467,59 +411,25 @@ def _session_metrics(
         return None
 
     seen: set[Path] = set()
-    unresolved: dict[datetime.datetime, set[tuple[str, int, str]]] = collections.defaultdict(set)
-    unreadable: dict[datetime.datetime, set[Path]] = collections.defaultdict(set)
+    unresolved: set[tuple[str, int, str]] = set()
+    unreadable: set[Path] = set()
     session_rows: list[dict[str, Any]] = []
-    session_progress = time.monotonic() + 20
-    if ci_only:
-        _ci_progress(f"候補セッション {len(sessions)} 件のCI実行を照合中")
-    for index, session in enumerate(sorted(sessions, key=lambda value: (value.start or until, str(value.item.path))), 1):
-        if ci_only and time.monotonic() >= session_progress:
-            _ci_progress(f"候補セッションのCI実行を照合中 ({index}/{len(sessions)} 件)")
-            session_progress = time.monotonic() + 20
-        if session.start is None:
+    for session in sorted(sessions, key=lambda value: (value.start or until, str(value.item.path))):
+        if session.start is None or not since <= session.start <= until:
             continue
-        eligible = [
-            period
-            for period in periods
-            if session.start <= period.until
-            and (session.mtime is None or session.mtime >= period.since.timestamp())
-            and (session.start >= period.since or (session.end is not None and session.end >= period.since))
-        ]
-        if not eligible:
-            continue
-        observations_only = session.start < since
         records = _load_records(str(session.item.path))
         if records is None:
-            for period in eligible:
-                unreadable[period.since].add(session.item.path)
+            unreadable.add(session.item.path)
             continue
         family, missing = _collect_records(str(session.item.path), records, session_resolver=resolve)
-        for period in eligible:
-            unresolved[period.since].update((item.record_id, item.line, item.kind) for item in missing)
-            for item in missing:
-                if item.record_id in cli_resolved:
-                    cli_unreadable[period.since][cli_resolved[item.record_id]].add(item.record_id)
+        unresolved.update((item.record_id, item.line, item.kind) for item in missing)
+        for item in missing:
+            if item.record_id in cli_resolved:
+                cli_unreadable[cli_resolved[item.record_id]].add(item.record_id)
         item = family[0]
         workflow, _ = _workflow_evidence(item)
-        events = collect_quality_events(family, workflow)
-        if ci_sources is not None:
-            for event in events:
-                if event["stage"] == "ci" and (key := ci_first_runs.run_key(event["identity"])) is not None:
-                    ci_sources.setdefault(
-                        key,
-                        {"source": event["source"], "review_tables": event.get("review_tables", []), "workflow": workflow},
-                    )
-        if not ci_only:
-            stages = [event for event in events if event["stage"] != "ci"]
-            for period in eligible:
-                if session.start < period.since:
-                    continue
-                for quality in first_pass_metrics(stages, period.since, period.until):
-                    period.weeks[quality["week"]]["first_pass"].append(quality)
-        if ci_only or observations_only:
-            del records, family, item
-            continue
+        for quality in first_pass_metrics(collect_quality_events(family, workflow), since, until):
+            weeks[quality["week"]]["first_pass"].append(quality)
         week = weeks[_week(session.start)]
         family_cost = session_cost.estimate_family(
             [
@@ -577,15 +487,11 @@ def _session_metrics(
                 _add_tokens(target["total"], tokens)
                 _add_tokens(target["by_runtime"].setdefault(item.runtime, _empty_tokens()), tokens)
         del records, family, item
-    for boundary, counters in coverages.items():
-        counters["unresolved_delegate_count"] = len(unresolved[boundary])
-        counters["records_lost_during_collection_count"] = len(unreadable[boundary])
-        for runtime, unreadable_ids in cli_unreadable[boundary].items():
-            counters["by_runtime"].setdefault(runtime, {"oldest_record_at": None})["unreadable_record_count"] = len(
-                unreadable_ids
-            )
-    if not ci_only:
-        coverage["pricing"] = model_pricing.pricing_metadata()
+    coverage["unresolved_delegate_count"] = len(unresolved)
+    coverage["records_lost_during_collection_count"] = len(unreadable)
+    for runtime, unreadable_ids in cli_unreadable.items():
+        coverage["by_runtime"].setdefault(runtime, {"oldest_record_at": None})["unreadable_record_count"] = len(unreadable_ids)
+    coverage["pricing"] = model_pricing.pricing_metadata()
     return coverage, session_rows
 
 
@@ -604,9 +510,7 @@ def _ci_progress(text: str) -> None:
     output_file.write_progress(f"cost-metrics: {text}")
 
 
-def _add_ci_first_runs(
-    periods: list[_CiPeriod], sources: dict[tuple[str, int], dict[str, Any]], *, progress: bool = False
-) -> dict[str, Any]:
+def _add_ci_first_runs(periods: list[_CiPeriod], *, progress: bool = False) -> dict[str, Any]:
     repositories = ci_first_runs.github_repositories(config_settings.repository_settings(check_paths=False, read_only=True))
     since = min(period.since for period in periods)
     until = max(period.until for period in periods)
@@ -623,7 +527,7 @@ def _add_ci_first_runs(
         units.extend(found)
         issues.extend({"repository": repo, "missing": problem} for problem in problems)
     for period in periods:
-        for group in ci_first_runs.first_pass_groups(units, period.since, period.until, sources, _week):
+        for group in ci_first_runs.first_pass_groups(units, period.since, period.until, _week):
             period.weeks[group["week"]]["first_pass"].append(group)
     return {"repositories": repositories, "lookback_days": ci_first_runs.LOOKBACK.days, "issues": issues}
 
@@ -689,7 +593,7 @@ def _ci_units(weeks: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _print_ci_summary(period: _CiPeriod, coverage: dict[str, Any], period_name: str) -> None:
+def _print_ci_summary(period: _CiPeriod, issues: list[dict[str, str]], period_name: str) -> None:
     units = _ci_units(period.weeks)
     failures = [
         {key: unit[key] for key in ("work", "run_url", "latest_outcome")}
@@ -697,7 +601,6 @@ def _print_ci_summary(period: _CiPeriod, coverage: dict[str, Any], period_name: 
         if unit["first_outcome"] == "failure"
     ]
     missing = collections.Counter(unit["rerun_comparison_missing"] for unit in units if "rerun_comparison_missing" in unit)
-    issues = coverage["ci_runs"]["issues"]
     row = {
         "kind": "cost-metrics-ci-period",
         "period": period_name,
@@ -708,9 +611,38 @@ def _print_ci_summary(period: _CiPeriod, coverage: dict[str, Any], period_name: 
         "first_failures": failures,
         "rerun_comparison_missing_count": sum(missing.values()) if missing or not issues else None,
         "rerun_comparison_missing": dict(missing),
-        "session_coverage": {key: value for key, value in coverage.items() if key != "ci_runs"},
     }
     print(json.dumps(row, ensure_ascii=False))
+
+
+def _print_ci(current: _CiPeriod, previous: _CiPeriod | None) -> None:
+    periods = [("current", current)] if previous is None else [("previous", previous), ("current", current)]
+    ci_runs = _add_ci_first_runs([period for _, period in periods], progress=True)
+    issues = ci_runs["issues"]
+    if previous is not None:
+        row = {
+            "kind": "cost-metrics-ci-comparison-coverage",
+            "issues": issues,
+            "affected_repository_count": len({issue["repository"] for issue in issues}),
+        }
+        print(json.dumps(row, ensure_ascii=False))
+    evidence_cache: dict[str, dict[str, Any]] = {}
+    for name, period in periods:
+        label = {} if previous is None else {"period": name}
+        _add_ci_failure_evidence(period.weeks, evidence_cache, progress=True)
+        _print_ci_summary(period, issues, name)
+        for week in period.weeks.values():
+            row = {key: week[key] for key in ("kind", "week", "first_pass")}
+            print(json.dumps({**row, **label}, ensure_ascii=False))
+        coverage = {
+            "kind": "cost-metrics-coverage",
+            **label,
+            "since": period.since.astimezone().isoformat(),
+            "until": period.until.astimezone().isoformat(),
+            "scan_roots": {},
+            "ci_runs": ci_runs,
+        }
+        print(json.dumps(coverage, ensure_ascii=False))
 
 
 def _fill_weeks(weeks: dict[str, dict[str, Any]], since: datetime.datetime, until: datetime.datetime) -> None:
@@ -827,6 +759,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         weeks: dict[str, dict[str, Any]] = {}
         _fill_weeks(weeks, since, until)
+        if args.only == "ci":
+            _print_ci(_CiPeriod(weeks, since, until), previous_ci)
+            return 0
         codex_sessions, codex_archive = session_record_paths.codex_record_roots(host_homes.codex_home())
         roots = {
             "claude": args.claude_projects_dir or Path.home() / ".claude" / "projects",
@@ -840,32 +775,14 @@ def main(argv: list[str] | None = None) -> int:
         scan_roots = {key: str(value) for key, value in roots.items()}
         if archive_root is not None:
             scan_roots["codex_archive"] = str(archive_root)
-        ci_only = args.only == "ci"
-        ci_sources: dict[tuple[str, int], dict[str, Any]] | None = {} if ci_only or args.ci_failure_evidence else None
-        previous_coverage: dict[str, Any] = {}
-        if ci_only:
-            _ci_progress("セッション記録とCI実行の対応を収集中")
-        coverage, session_rows = _session_metrics(
-            roots,
-            weeks,
-            since,
-            until,
-            codex_archive=archive_root,
-            ci_only=ci_only,
-            ci_sources=ci_sources,
-            previous_ci=previous_ci,
-            previous_coverage=previous_coverage,
+        coverage, session_rows = _session_metrics(roots, weeks, since, until, codex_archive=archive_root)
+        if args.ci_failure_evidence:
+            coverage["ci_runs"] = _add_ci_first_runs([_CiPeriod(weeks, since, until)])
+        notes = (args.private_notes or private_notes.default_private_notes()).expanduser().resolve()
+        coverage.update(_queue_metrics(notes, weeks, since, until))
+        mcp_rows, coverage["mcp_tool_calls"] = measure_mcp_tool_calls(
+            state_paths.state_dir() / tool_call_metrics.FILE_NAME, since, until, _week
         )
-        if ci_sources is not None:
-            periods = [_CiPeriod(weeks, since, until)] if previous_ci is None else [previous_ci, _CiPeriod(weeks, since, until)]
-            coverage["ci_runs"] = previous_coverage["ci_runs"] = _add_ci_first_runs(periods, ci_sources, progress=ci_only)
-        mcp_rows = []
-        if not ci_only:
-            notes = (args.private_notes or private_notes.default_private_notes()).expanduser().resolve()
-            coverage.update(_queue_metrics(notes, weeks, since, until))
-            mcp_rows, coverage["mcp_tool_calls"] = measure_mcp_tool_calls(
-                state_paths.state_dir() / tool_call_metrics.FILE_NAME, since, until, _week
-            )
     except (ValueError, OSError, yaml.YAMLError, subprocess.SubprocessError) as error:
         print(
             json.dumps(
@@ -880,50 +797,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         return 2
-    if previous_ci is not None:
-        evidence_cache: dict[str, dict[str, Any]] = {}
-        ci_issues = coverage["ci_runs"]["issues"]
-        print(
-            json.dumps(
-                {
-                    "kind": "cost-metrics-ci-comparison-coverage",
-                    "issues": ci_issues,
-                    "affected_repository_count": len({issue["repository"] for issue in ci_issues}),
-                },
-                ensure_ascii=False,
-            )
-        )
-        for period_name, period, counters in (
-            ("previous", previous_ci, previous_coverage),
-            ("current", _CiPeriod(weeks, since, until), coverage),
-        ):
-            _add_ci_failure_evidence(period.weeks, evidence_cache, progress=True)
-            _print_ci_summary(period, counters, period_name)
-            for week in period.weeks.values():
-                row = {key: week[key] for key in ("kind", "week", "first_pass")}
-                print(json.dumps({**row, "period": period_name}, ensure_ascii=False))
-            print(
-                json.dumps(
-                    {
-                        "kind": "cost-metrics-coverage",
-                        "period": period_name,
-                        "since": period.since.astimezone().isoformat(),
-                        "until": period.until.astimezone().isoformat(),
-                        "scan_roots": scan_roots,
-                        **counters,
-                    },
-                    ensure_ascii=False,
-                )
-            )
-        return 0
-    if ci_only or args.ci_failure_evidence:
-        _add_ci_failure_evidence(weeks, progress=ci_only)
-    if ci_only:
-        _print_ci_summary(_CiPeriod(weeks, since, until), coverage, "current")
+    if args.ci_failure_evidence:
+        _add_ci_failure_evidence(weeks)
     for week in weeks.values():
-        if ci_only:
-            print(json.dumps({key: week[key] for key in ("kind", "week", "first_pass")}, ensure_ascii=False))
-            continue
         notices = week.pop("hook_notices")
         notice_counts: collections.Counter[tuple[Any, ...]] = collections.Counter()
         for notice in notices:

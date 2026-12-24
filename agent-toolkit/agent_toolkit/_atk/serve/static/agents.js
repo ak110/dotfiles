@@ -1,18 +1,19 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {SERVE_HOST, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setBusy, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
+import {SERVE_HOST, orderedHosts, BASE_PATH, loadingState, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setBusy, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
 import {registerScreen} from "./shell.js";
 
 const hosts = document.getElementById("agents-hosts");
 const rootStatuses = {"稼働中": "running", "終了": "terminated", "不明": "unknown"};
 const waitingLabel = "利用上限の解除待ち";
 const retryLabel = "API再試行";
+const LIST_FAILURE = "エージェント一覧を取得できません。";
 
 async function fetchJson(url, preload = false) {
   const response = await recoverRead("agents", BASE_PATH + url, preload ? {headers: {"X-Atk-Preload": "1"}} : {});
   if (!response.ok) {
     const kind = response.headers.get("X-Atk-Read-Failure");
     const body = kind ? await response.json().catch(() => null) : null;
-    throw Object.assign(new Error(body?.error ?? `一覧の取得に失敗しました（HTTP ${response.status}）。`), {
+    throw Object.assign(new Error(body?.error ?? `HTTP ${response.status}`), {
       status: response.status, kind
     });
   }
@@ -24,13 +25,6 @@ function agentText(className, value) {
   span.className = className;
   span.textContent = value;
   return span;
-}
-
-function agentProgress(label) {
-  const progress = document.createElement("progress");
-  progress.className = "monitor-progress";
-  progress.setAttribute("aria-label", label);
-  return progress;
 }
 
 function statusOf(agent) {
@@ -51,7 +45,8 @@ function attentionReasons(agent, state, kind = displayKind(agent, state)) {
   ];
 }
 
-// pyfltr: allow-comment 解除時刻が不明な時にサーバーが返す文言で、statuslineとの共有契約のため値そのものは変えない。
+// 解除時刻が不明な時にサーバーが返す文言で、statuslineとの共有契約のため値そのものは変えない。
+// pyfltr: allow-comment(判断の理由)
 const UNKNOWN_RESET = "解除時刻確認中";
 
 function elapsedLabel(kind) {
@@ -111,7 +106,6 @@ function agentRow(agent, depth) {
   }
   target.className = "agent-name";
   const name = agent.name || agent.engine || "エージェント";
-  // pyfltr: allow-comment 「label (engine:model/effort)」の括弧の中は識別子なので、ハイフンなどの途中で折らない。
   const [, label, engine] = name.match(/^(.*\S) (\([^()]+\))$/) ?? [];
   if (engine) target.append(`${label} `, agentText("agent-engine identifier", engine));
   else target.textContent = name;
@@ -148,9 +142,7 @@ function agentRow(agent, depth) {
   const kind = displayKind(agent, state);
   if (attentionReasons(agent, state, kind).length) row.dataset.attention = "";
   row.append(identity, agentMetrics(agent, state, kind));
-  // pyfltr: allow-comment 一覧は稼働中の行が主で、runningのバッジは全行で同じ値になるため出さない。結果の保持など他の状態だけをバッジで示す。
   if (kind === "normal" && state && state !== "running") {
-    // pyfltr: allow-comment 状態は狭い幅でも名前と同じ1行目に置くため、経過時間などの列とは別の格子の項目にする。
     const status = document.createElement("span");
     status.className = "agent-status";
     fillMetric(status, "status", "状態", state, state);
@@ -167,7 +159,6 @@ function agentList() {
   return list;
 }
 
-// pyfltr: allow-comment 名前も活動の記録も無い起動元は、見出しにしても読み取れることが無いため、担当だけを並べる。
 function anonymous(root) {
   return !root.name && !root.engine && !root.title && statusOf(root) === "unknown";
 }
@@ -252,6 +243,7 @@ function updateElapsed(content, roots) {
 }
 
 function watchHost(content, host, heading, signal) {
+  const key = host === null ? "list" : `host:${host}`;
   let pending = false;
   let timer;
   let failed = false;
@@ -294,19 +286,23 @@ function watchHost(content, host, heading, signal) {
       if (failure.contains(document.activeElement)) heading.focus({preventScroll: true});
       failure.hidden = true;
       message.textContent = "";
-      recordUpdateSuccess("agents", host);
+      recordUpdateSuccess("agents", key);
     } catch (error) {
       failed = true;
       if (lastSuccess === undefined) content.replaceChildren();
+      if (host === null) {
+        setDisplayedReadError("agents", key, LIST_FAILURE, refresh);
+        return;
+      }
       const temporary = readFailure(error?.status, error?.kind) === "temporary";
       const summary = lastSuccess === undefined ? "一覧を取得できません。" : "一覧を更新できません。";
       const text = temporary ? summary : `${summary} ${error.message}`;
       if (message.textContent !== text) message.textContent = text;
       failure.hidden = false;
       if (temporary) {
-        button.onclick = retryDisplayedRead("agents", host, refresh);
+        button.onclick = retryDisplayedRead("agents", key, refresh);
       } else {
-        stopDisplayedRetry("agents", host);
+        stopDisplayedRetry("agents", key);
         button.onclick = refresh;
       }
     } finally {
@@ -323,13 +319,12 @@ function watchHost(content, host, heading, signal) {
       if (detail.kind === "resync" || (detail.kind === "agents-list" && detail.host === host)) void refresh();
     }, {signal});
   }
-  // pyfltr: allow-comment 裏の更新は間隔が長いため、画面を開いた時にも取り直す。
   document.addEventListener("atk-screen-change", ({detail}) => {
     if (detail === "agents") void refresh();
   }, {signal});
   signal.addEventListener("abort", () => {
     clearTimeout(timer);
-    stopDisplayedRetry("agents", host);
+    stopDisplayedRetry("agents", key);
   });
   void refresh();
 }
@@ -344,7 +339,7 @@ function addHost(hostname, signal) {
   heading.textContent = hostname ?? SERVE_HOST;
   heading.tabIndex = -1;
   const content = document.createElement("div");
-  content.append(agentProgress(`${heading.textContent}のエージェント一覧を取得中`));
+  content.append(loadingState(`${heading.textContent}のエージェント一覧を取得中`));
   section.append(heading, content);
   hosts.append(section);
   watchHost(content, hostname, heading, signal);
@@ -365,10 +360,9 @@ async function init() {
   if (!listening || listening.signal.aborted) {
     listening = new AbortController();
     addHost(null, listening.signal);
+    hosts.append(loadingState("ホスト一覧を取得中"));
   }
   const signal = listening.signal;
-  const hostProgress = agentProgress("ホスト一覧を取得中");
-  hosts.append(hostProgress);
   try {
     const data = await fetchJson("/api/agents/hosts");
     if (signal.aborted) return;
@@ -376,11 +370,11 @@ async function init() {
     for (const hostname of orderedHosts(data.remote, null)) {
       if (hostname !== null) addHost(hostname, signal);
     }
-  } catch (cause) {
-    setDisplayedReadError("agents", "hosts", cause.message, init);
+  } catch {
+    setDisplayedReadError("agents", "hosts", LIST_FAILURE, init);
     delete hosts.dataset.initialized;
   } finally {
-    hostProgress.remove();
+    hosts.querySelector(":scope > .loading-state")?.remove();
   }
 }
 registerScreen("agents", {init});

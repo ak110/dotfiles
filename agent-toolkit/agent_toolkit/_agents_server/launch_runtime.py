@@ -1,4 +1,4 @@
-"""標準ライブラリだけで起動し、配布root外の依存環境から指定スクリプトを実行する。  pyfltr: allow-comment
+"""標準ライブラリだけで起動し、配布root外の依存環境から指定スクリプトを実行する。
 
 `scripts/launch.py`から起動される。実行依存は`scripts/launch.py`のインラインメタデータが宣言する。
 `--prepare`はこの宣言を共有依存環境へ同期する。配布rootにはuvのプロジェクトを置かず、仮想環境を作らない。
@@ -7,8 +7,6 @@ agents_serverのMCPサーバーだけは子プロセスとして起動して終�
 サーバーが報告した起動単位の終了診断へ追記する。サーバー自身が記録できない終了も観測するためである。
 通常hookは起動準備と本体を有限時間で監視し、終了時に同じ所有回収を使う。
 """
-
-# stdlib bootstrapを保ち、依存環境内の実装とWindows専用APIは該当分岐だけで読み込む。
 
 import contextlib
 import dataclasses
@@ -69,7 +67,8 @@ class _Options:
 
 def _options(arguments: list[str]) -> argparse.Namespace | _Options:
     if arguments and not any(argument.startswith("-") for argument in arguments):
-        # hookの起動は対象と引数だけで、ツール呼び出しのたびに動くため、argparseを読み込まない。  pyfltr: allow-comment
+        # hookの起動は対象と引数だけで、ツール呼び出しのたびに動くため、argparseを読み込まない。
+        # pyfltr: allow-comment(判断の理由)
         return _Options(Path(arguments[0]), arguments[1:])
     return _parser().parse_args(arguments)
 
@@ -145,9 +144,8 @@ def main() -> int:
     if options.prepare:
         return _prepare(root, uv, caller_environment)
     if python is None and options.prepare_if_missing:
-        # dotfilesの更新直後は依存の固定内容が変わり、後段の準備まで共有依存環境がない。
-        # CLIは呼び出し元が結果を待つため、準備してから起動する。hook・MCPと関数hookから起動する`atk.py`は
-        # ホストの短い時間上限で起動されるため待たせず、CLIの起動部分だけがこの指定を渡す。
+        # hook・MCPと関数hookから起動する`atk.py`はホストの短い時間上限で起動されるため待たせず、CLIの起動部分だけがこ
+        # の指定を渡す。 pyfltr: allow-comment(判断の理由)
         print(
             "agent-toolkitの共有依存環境を準備してから起動します（通常は数十秒。並行する準備があれば完了を待ちます）。",
             file=sys.stderr,
@@ -165,7 +163,6 @@ def main() -> int:
             _report_unprepared_hook(f"{reason}。共有環境の指定と準備状態、直近の環境変更を確認してください。{action}")
         return 1
     if target == root / _AGENTS_SERVER_TARGET and not options.arguments and (root / _MCP_DOOR_TARGET).is_file():
-        # 中継は標準ライブラリだけで動き、依存環境の使用ロックは、ツールのプロセスだけが持つ。  # pyfltr: allow-comment
         from agent_toolkit._agents_server import mcp_door
 
         launcher = Path(__file__).resolve().parents[2] / "scripts" / "launch.py"
@@ -175,7 +172,6 @@ def main() -> int:
         with environment_usage.lock(selected) as usage_lock:
             if plugin_environment.project_environment(root, caller_environment) != selected:
                 raise OSError("共有環境を選択した後に依存の固定内容が変わったため、起動を中止しました")
-            # 準備確認と使用開始の間に回収されていないことを、回収と同じ排他下で確かめる。
             python = plugin_environment.prepared_environment_python(selected)
             if python is None:
                 raise FileNotFoundError("共有依存環境が回収されたため、update-dotfilesで再準備してください")
@@ -186,7 +182,6 @@ def main() -> int:
                 if os.name == "nt" and sys.flags.no_site and Path(sys.executable) == python and Path(sys.prefix) == selected:
                     return _run_prepared_git_hook(target, options.arguments, environment)
             if target == root / "agent_toolkit/hook.py":
-                # 親の強制終了時も、POSIXの子が依存環境を使う間は回収を防ぐ。
                 pass_fds = () if os.name == "nt" else (usage_lock.fileno(),)
                 return _run_hook(arguments, environment, pass_fds=pass_fds, selected=selected)
             if options.agents_service:
@@ -208,7 +203,6 @@ def main() -> int:
             if target == root / _AGENTS_SERVER_TARGET:
                 return _run_agents_server(arguments, environment)
             if os.name == "nt":
-                # Windowsでは親が子の終了まで共有ロックと終了状態を保持する。
                 return subprocess.run(arguments, env=environment, check=False).returncode
             os.execve(str(python), arguments, environment)
             return 1
@@ -221,7 +215,6 @@ def _run_prepared_git_hook(target: Path, arguments: list[str], environment: dict
     import runpy
     import site
 
-    # -Sで起動したPythonを使用中ロックの取得後にだけ依存環境へ接続する。  # pyfltr: allow-comment
     os.environ.clear()
     os.environ.update(environment)
     if not sys.flags.safe_path:
@@ -267,7 +260,6 @@ def _run_hook(
         input_stream.write(payload)
         input_stream.seek(0)
         received: list[dict[str, str]] = []
-        # 依存環境のPythonが同じ処理系なら、2つ目の処理系を起動せずに分岐した子で本体を実行する。  pyfltr: allow-comment
         site_packages = None if selected is None else forked_hook.environment_site_packages(Path(arguments[0]), selected)
         try:
             with _server_lifetime(
@@ -302,7 +294,6 @@ def _run_hook(
 
 
 def _prepare(root: Path, uv: str, environment: dict[str, str]) -> int:
-    """依存だけを一時環境へ同期し、完了後に共有環境として公開する。"""
     started = time.monotonic()
     try:
         environment = plugin_environment.launch_environment(root, environment)
@@ -316,7 +307,6 @@ def _prepare(root: Path, uv: str, environment: dict[str, str]) -> int:
             remaining = _PREPARE_TIMEOUT - (time.monotonic() - started)
             if remaining <= 0:
                 raise TimeoutError(f"共有依存環境のprepareが{_PREPARE_TIMEOUT:.0f}秒以内に完了しませんでした: {target}")
-            # `--active`で同期先を`VIRTUAL_ENV`の共有環境にし、スクリプト用の環境をuvのキャッシュへ作らない。
             prepare_environment = {**environment, "VIRTUAL_ENV": str(target)}
 
             with _server_lifetime(
@@ -407,7 +397,6 @@ def _run_agents_server(
 
 
 def _relay_server_exit(returncode: int) -> int:
-    """POSIXのシグナル終了を、従来のuv起動と同じ128+signalへ変換する。"""
     if returncode < 0 and os.name != "nt":
         return 128 - returncode
     return returncode
@@ -440,7 +429,7 @@ def _parent_monitor() -> Generator[Callable[[], bool]]:
     if sys.platform != "win32":
         yield lambda: 1 < _PARENT_PID == os.getppid()
         return
-    # WindowsのPPIDは親の終了後も変わらないため、親のkernel handleを保持する。
+    # WindowsのPPIDは親の終了後も変わらないため、親のkernel handleを保持する。 pyfltr: allow-comment(外部制約)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenProcess.restype = ctypes.wintypes.HANDLE
     kernel.OpenProcess.argtypes = [ctypes.wintypes.DWORD, ctypes.wintypes.BOOL, ctypes.wintypes.DWORD]
@@ -472,6 +461,7 @@ def _server_lifetime(
 ) -> Generator[subprocess.Popen[bytes]]:
     # Popen.__exit__の無期限waitを避け、bootstrap自身の有限なprocess group回収を使う。
     # 時間上限なし: 起動元（hook、MCP、CLI）へ終了状態を渡す中継であり、上限は起動元が持つ。
+    # pyfltr: allow-comment(判断の理由)
     with contextlib.ExitStack() as cleanup:
         job = cleanup.enter_context(windows_job.WindowsJob()) if os.name == "nt" else None
         if fork_site_packages is not None and stdin is not None and cwd is not None and not inherit_stderr:
@@ -537,11 +527,9 @@ def _stop_server_process(
         try:
             job.terminate(timeout=_STOP_TIMEOUT)
         except BaseException:
-            # 所属照会の失敗を伝播しつつ、所有handleを閉じてpipe writerを解放する。
             job.close()
             raise
         finally:
-            # Jobの回収に失敗しても、起点は元のPopenから回収する。
             if process.poll() is None:
                 process.kill()
             process.wait(timeout=_STOP_TIMEOUT)

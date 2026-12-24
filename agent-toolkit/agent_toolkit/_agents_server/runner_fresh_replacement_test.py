@@ -1,5 +1,3 @@
-"""同じIDの担当を、新しい依頼の新しい会話へ替えること（process-loopの交代）。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -23,7 +21,6 @@ _SUCCESSOR = "後任の依頼"
 
 
 async def _replace(manager: typing.Any, agent_id: str, cwd: pathlib.Path, request_id: str | None = None) -> typing.Any:
-    """process-loopの受付の子と同じ形で頼む。  pyfltr: allow-comment"""
     caller = runtime_environment.current()
     assert caller is not None
     environment = {**caller.environment, agents_db.REPLACES_ENV: agent_id}
@@ -48,7 +45,6 @@ def _state(agent_id: str) -> sqlite3.Row:
 
 
 async def _delivered(place: Place, agent_id: str) -> None:
-    """残りの伝言が渡り、担当の仕事がなくなるまで、常駐の代わりにrunnerを始める。  pyfltr: allow-comment"""
 
     def idle() -> bool:
         place.ensure()
@@ -66,11 +62,11 @@ async def _send(agent_id: str, text: str) -> None:
 async def test_a_running_conversation_gives_way_and_its_messages_reach_the_successor_once(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await _send(agent_id, "前任が受け取った伝言")
         await until(lambda: all(row["response"] for row in _rows("send")))
-        response = await _replace(manager, agent_id, caller)
+        response = await _replace(asker, agent_id, caller)
         await _send(agent_id, "後任への伝言")
         place.release.set()
         await _delivered(place, agent_id)
@@ -89,13 +85,13 @@ async def test_an_ended_conversation_with_a_waiting_message_is_replaced_before_i
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
         place.takes = False
         with agents_db.connect() as connection:
             agents_db.post(connection, agent_id, "send", {"prompt": "待っていた伝言"})
-        await _replace(manager, agent_id, caller)
+        await _replace(asker, agent_id, caller)
         place.takes = True
         await _delivered(place, agent_id)
     assert [(_SUCCESSOR in prompt, "待っていた伝言" in prompt) for prompt in place.prompts[1:]] == [
@@ -108,11 +104,11 @@ async def test_an_ended_conversation_with_a_waiting_message_is_replaced_before_i
 async def test_a_failed_replacement_returns_to_the_previous_conversation_with_its_messages(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         place.start_error = RuntimeError("始められない")
         with pytest.raises(ActionableError, match="始められない"):
-            await _replace(manager, agent_id, caller)
+            await _replace(asker, agent_id, caller)
         place.start_error = None
         place.release.set()
         await _send(agent_id, "失敗の後の伝言")
@@ -127,14 +123,14 @@ async def test_a_withdrawn_replacement_neither_starts_nor_can_be_requested_again
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
         before = _state(agent_id)["caller"]
         monkeypatch.setattr(runner_client, "_spawn_directly", lambda *_args: None)
         place.takes = False
         requested, lost = str(uuid.uuid4()), str(uuid.uuid4())
-        waiting = asyncio.create_task(_replace(manager, agent_id, caller, requested))
+        waiting = asyncio.create_task(_replace(asker, agent_id, caller, requested))
         await until(lambda: _rows("replace"))
         with agents_db.connect() as connection:
             assert agents_db.settle_unstarted(connection, requested, {"message": "遅い"})
@@ -145,7 +141,7 @@ async def test_a_withdrawn_replacement_neither_starts_nor_can_be_requested_again
         assert _state(agent_id)["caller"] == before
         for request_id in (requested, lost):
             with pytest.raises(ActionableError):
-                await _replace(manager, agent_id, caller, request_id)
+                await _replace(asker, agent_id, caller, request_id)
         assert len(_rows("replace")) == 1 and len(place.prompts) == 1
 
 
@@ -180,14 +176,14 @@ async def test_a_runner_without_support_and_a_stopping_agent_are_not_replaced(tm
 async def test_a_conversation_that_crashed_before_the_replacement_is_not_resumed(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         place.crashes = True
         await ended(agent_id)
         place.crashes = False
         assert _state(agent_id)["state"] == "active"
         place.release.set()
-        await _replace(manager, agent_id, caller)
+        await _replace(asker, agent_id, caller)
         await ended(agent_id)
     assert not any(runner._CONTINUE in prompt for prompt in place.prompts)
     assert [_SUCCESSOR in prompt for prompt in place.prompts[1:]] == [True]
@@ -195,7 +191,6 @@ async def test_a_conversation_that_crashed_before_the_replacement_is_not_resumed
 
 @pytest.mark.parametrize("ended", [False, True])
 def test_only_sends_of_the_current_conversation_are_carried(ended: bool) -> None:
-    """世代を越えて残る追送は、前の会話がturnを1つも終えずに止まった時だけ、分けて載る。  pyfltr: allow-comment"""
     with agents_db.connect() as connection:
         agents_db.create(
             connection,
@@ -233,7 +228,6 @@ def test_only_sends_of_the_current_conversation_are_carried(ended: bool) -> None
         opened("c1", 1)
         received("前のturn", {"delivery": "reply_started"})
         first = received("X", {"delivery": "reply_started"})
-        # 返答を書く前に落ち、会話の記録から渡ったと分かった追送。  # pyfltr: allow-comment
         second = received("Y", runner_answers.DELIVERED)
         assert replace("c2") == {"received": [first, second], "inherited": []}
         third = received("Z", {"delivery": "steered"})
@@ -249,7 +243,6 @@ def test_only_sends_of_the_current_conversation_are_carried(ended: bool) -> None
 def test_a_direct_runner_outwaits_the_previous_one_only_for_a_replacement(
     monkeypatch: pytest.MonkeyPatch, replacing: bool
 ) -> None:
-    """渡された値を持つrunnerは、前のrunnerが長いturnを止め終えるまで待つ。  pyfltr: allow-comment"""
     waited: list[float] = []
     monkeypatch.setattr(runner, "HANDOVER_SECONDS", 0.0)
     monkeypatch.setattr(runner.time, "sleep", waited.append)

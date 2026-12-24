@@ -1,21 +1,6 @@
-r"""メディアリモコン自動起動セットアップ（Windows / 役割media_remoteのホストのみ）。  pyfltr: allow-comment
-
-Windowsスタートアップフォルダー
-（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`）配下に
-`dotfiles-media-remote.lnk`を冪等配置する。
-
-`.lnk`は`wscript.exe`経由でVBSラッパー
-（`%LOCALAPPDATA%\dotfiles\media-remote\launch.vbs`）を起動し、
-VBSラッパーが`dotfiles-media-remote.exe serve`を非表示ウィンドウで実行する。
-これによりコンソール窓・タスクバーアイコンを抑止しつつ、
-uv tool venvの`dotfiles-media-remote.exe`を確実に解決する。
-役割media_remoteを持たないホストでは既存のショートカットとVBSラッパーを削除する。
-
-役割media_remoteのホストでは、再導入しない回に配置に続けてmedia-remoteを停止してから起動する。
+r"""役割media_remoteのホストでは、再導入しない回に配置に続けてmedia-remoteを停止してから起動する。
 これはハングして応答しなくなったmedia-remoteを回復する対症療法であり、ハングの原因は未特定である。
-停止の前に目印`%LOCALAPPDATA%\dotfiles\update-stopped\media-remote`を書き、起動できたら消す。
-update-dotfilesが更新の間に止めたもの（目印がある場合）は本工程では起動せず、
-更新を終える各層の共通の再開（`libexec/update_stopped.ps1`）が`resume_stopped`を呼んで起動し直す。`launch.vbs`と実行ファイルのパスは本モジュールだけが持つ。
+pyfltr: allow-comment(判断の理由)
 """
 
 import base64
@@ -41,7 +26,6 @@ _TEMP_TASK_PREFIX = "dotfiles-media-remote-"
 _TEMP_TASK_TIME_FORMAT = "%Y%m%dT%H%M%SZ"
 _TEMP_TASK_NAME = re.compile(rf"{re.escape(_TEMP_TASK_PREFIX)}(?P<started>\d{{8}}T\d{{6}}Z)-[0-9a-f]{{32}}")
 _LEGACY_TEMP_TASK_NAME = re.compile(rf"{re.escape(_TEMP_TASK_PREFIX)}[0-9a-f]{{32}}")
-# 起動はPowerShell全体を60秒で打ち切るため、その10倍より古い一時タスクは起動中の他方のものではない。  # pyfltr: allow-comment
 _STALE_TASK_AGE = datetime.timedelta(minutes=10)
 _REMOVABLE_TASK_STATES = frozenset({"Ready", "Disabled"})
 
@@ -52,11 +36,6 @@ _STOP_TIMEOUT_SEC = 5.0
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """役割media_remoteのホストの場合のみショートカット配置、それ以外では既存ショートカットを削除する。
-
-    役割media_remoteのホストでは続けてmedia-remoteを再起動する。ショートカットとVBSラッパーの配置と削除、
-    media-remoteの停止と起動の失敗は失敗と数える。
-    """
     startup_dir = _startup_dir()
     if not startup_dir.is_dir():
         logger.info(
@@ -95,7 +74,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
 
 def stopped_marker() -> pathlib.Path:
-    """update-dotfilesが更新の間にmedia-remoteを止めたことを示す目印のパスを返す。  pyfltr: allow-comment"""
     local = os.environ.get("LOCALAPPDATA")
     base = pathlib.Path(local) if local else pathlib.Path.home() / "AppData" / "Local"
     return base / "dotfiles" / "update-stopped" / STOPPED_MARKER_NAME
@@ -106,12 +84,6 @@ def _clear_stopped() -> None:
 
 
 def resume_stopped() -> bool:
-    """更新時に止めたmedia-remoteの稼働を確認した場合だけTrueを返す。
-
-    共通の再開（`libexec/update_stopped.ps1`）がpytoolsのPythonで呼ぶ。起動できなければ目印を残してOSErrorを送る。
-    終了処理が重なっても、目印の確認から消去までを直列化し、重複起動を防ぐ。
-    pyfltr: allow-comment
-    """
     marker = stopped_marker()
     if not marker.exists():
         return False
@@ -137,7 +109,6 @@ def _restart(vbs: pathlib.Path, exe: pathlib.Path) -> None:
         return
     if os.environ.get(REINSTALL_ENV) == "1":
         return
-    # 停止から起動までの間に失敗・中断しても、共通の再開が起動し直せるよう先に目印を書く。  pyfltr: allow-comment
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
     _stop_running(exe)
@@ -190,7 +161,7 @@ def _start(vbs: pathlib.Path, exe: pathlib.Path) -> None:
     _cleanup_stale_tasks(now)
     task_name = _temp_task_name(now)
     # DETACHED_PROCESSだけではWindows OpenSSHの起動単位から独立せず、CIM起動ではSession0になる。
-    # 一時タスクに既存VBSを実行させることで、非表示・対話セッション・接続終了後の寿命をそろえる。
+    # pyfltr: allow-comment(外部制約)
     script = rf"""
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -247,14 +218,6 @@ def _temp_task_name(now: datetime.datetime) -> str:
 
 
 def _is_stale_task(name: str, state: str, last_run: datetime.datetime | None, now: datetime.datetime) -> bool:
-    """一時タスクが、起動中の他方のものではない残留かを返す。  pyfltr: allow-comment
-
-    Queued・Running・Unknownは他方の起動が進行中でありうるため残す。
-    新形式の名前は埋め込んだ起動時刻で古さを判定する。
-    時刻を持たない旧形式は登録日時を確実に得られないため、最終実行時刻で判定し、未実行なら残留とみなす。
-    旧形式は名前に時刻を入れる前の版だけが作り、その版との同時起動はpytoolsの更新をまたぐ場面に限られるためである。
-    いずれの形式にも当たらない名前は、他の用途のタスクでありうるため消さない。
-    """
     if state not in _REMOVABLE_TASK_STATES:
         return False
     matched = _TEMP_TASK_NAME.fullmatch(name)
@@ -392,12 +355,6 @@ def _ensure_absent(lnk: pathlib.Path, vbs: pathlib.Path) -> bool:
 
 
 def _build_vbs_content(exe: pathlib.Path) -> str:
-    """VBSラッパー本文を生成する。
-
-    `WScript.Shell.Run`の第1引数（コマンド文字列）でexe絶対パスをダブルクオートで
-    囲む。VBS文字列リテラル内のダブルクオートは`""`でエスケープする。
-    `WindowStyle=0`で非表示、`bWaitOnReturn=False`で即時復帰する。
-    """
     exe_str = str(exe).replace('"', '""')
     return f'CreateObject("WScript.Shell").Run """{exe_str}"" serve", 0, False\n'
 
@@ -433,16 +390,10 @@ def _is_up_to_date(lnk: pathlib.Path, vbs: pathlib.Path) -> bool:
         return False
     actual_target, actual_args = actual
     expected_args = _shortcut_arguments(vbs)
-    # Windowsのファイルシステムはcase-insensitiveのため大小文字を揃えて比較する。
     return actual_target.lower() == WSCRIPT_PATH.lower() and actual_args.lower() == expected_args.lower()
 
 
 def _read_shortcut(lnk: pathlib.Path) -> tuple[str, str] | None:
-    """PowerShellで`WScript.Shell` COM経由でTargetPath/Argumentsを取得する。
-
-    タブ文字（`[char]9`）をフィールド区切りに使う。
-    Arguments・TargetPathにはタブが現れないため曖昧化しない。
-    """
     sep = "\t"
     script = (
         "$ws = New-Object -ComObject WScript.Shell; "
@@ -465,7 +416,6 @@ def _read_shortcut(lnk: pathlib.Path) -> tuple[str, str] | None:
 
 
 def _create_shortcut(lnk: pathlib.Path, vbs: pathlib.Path) -> bool:
-    """PowerShellで`WScript.Shell` COM経由でショートカットを生成・上書きする。"""
     home = str(pathlib.Path.home())
     arguments = _shortcut_arguments(vbs)
     script = (
@@ -486,5 +436,4 @@ def _create_shortcut(lnk: pathlib.Path, vbs: pathlib.Path) -> bool:
 
 
 def _ps_escape(value: str) -> str:
-    """PowerShellシングルクオート文字列内のエスケープ（`'`は`''`で表現する）。"""
     return value.replace("'", "''")

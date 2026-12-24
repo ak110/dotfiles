@@ -14,8 +14,8 @@ from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import logging_config, mcp_transport, tool_call_metrics
 from agent_toolkit._agents_server.session_errors import CandidatesQuotaExhausted
-from agent_toolkit._agents_server.tool_descriptions import StartMode
 from agent_toolkit._common import file_lock, process_tree
+from agent_toolkit._common.agents_server_tools import StartMode
 from agent_toolkit._common.next_action import ActionableError
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -41,8 +41,8 @@ def _read(path: pathlib.Path) -> list[dict[str, Any]]:
         ("start", {"mode": "delegate"}, "success", "delegate"),
         ("start", {"mode": "mode-secret"}, "invalid_input", "その他"),
         ("start", {"mode": {"secret": "mode-secret"}}, "invalid_input", "その他"),
-        ("start", {"mode": None}, "success", "その他"),
-        ("start", {}, "success", "省略"),
+        ("start", {"mode": None}, "success", "task"),
+        ("start", {}, "success", "task"),
         ("unregistered-secret", {}, "invalid_input", None),
         ("send_message", {"instruction": "instruction-secret"}, "success", None),
         ("send_message", {}, "invalid_input", None),

@@ -1,10 +1,5 @@
-"""Codex App ServerとのJSON-RPC通信を担当する。
-
-App Serverのwire protocolはJSON-RPC 2.0に準拠するが、stdioの各行では
-``jsonrpc``フィールドを省略できる（OpenAI公式資料）。この実装では送信時に
-``jsonrpc``を省略し、受信時は存在していても受理する。
-
-公式資料: https://developers.openai.com/codex/app-server
+"""App Serverのwire protocolはJSON-RPC 2.0に準拠するが、stdioの各行では``jsonrpc``フィールドを省略できる（OpenAI
+公式資料）。 pyfltr: allow-comment(外部制約)
 """
 
 from __future__ import annotations
@@ -60,7 +55,7 @@ APP_SERVER_COMMAND = ("codex", "app-server", "--stdio", "-c", "thread_unload_del
 
 
 # Codexホストでは親の作業ディレクトリがバージョンごとのプラグインキャッシュとなり、
-# plugin更新で消失すると生存中のApp Serverが設定を読み込めないため継承しない。
+# plugin更新で消失すると生存中のApp Serverが設定を読み込めないため継承しない。 pyfltr: allow-comment(判断の理由)
 def app_server_working_directory() -> str:
     return str(storage_locations.home())
 
@@ -69,7 +64,7 @@ APP_SERVER_STREAM_LIMIT_BYTES = 8 * 1024 * 1024
 APP_SERVER_STDERR_LIMIT_CHARS = 4000
 APP_SERVER_EXIT_DIAGNOSTIC_TIMEOUT = 1.0
 RESPONSE_TIMEOUT = 120.0
-"""応答を待つ上限。App Serverはturnの完了を待たずに答えるため、これを超えたら動かなくなったとみなす。  pyfltr: allow-comment"""
+"""App Serverはturnの完了を待たずに答えるため、この時間を超えたら動かなくなったとみなす。 pyfltr: allow-comment(外部制約)"""
 
 
 class JsonRpcProcess:
@@ -123,7 +118,6 @@ class JsonRpcProcess:
         self._initialization_stage = "created"
         self._received_message_types: dict[str, int] = {}
         self._residual: list[psutil.Process] = []
-        # 生成の停止を確認できなかった前回の停止の理由と、その停止が所有した対象。再closeで同じ対象から回収を再試行する。
         self._unresolved: list[str] = []
         self._owned: list[psutil.Process] = []
         self._job: windows_job.WindowsJob | None = None
@@ -203,7 +197,6 @@ class JsonRpcProcess:
         self._initialization_stage = "process_started"
         _LOG.info("Codex App Server初期化段階: %s", self.initialization_diagnostic())
         try:
-            # 子プロセスが応答を返さないまま生存する場合、読取taskが失敗してもリクエストの応答futureは解消しない。
             async with asyncio.timeout(shared_state.SESSION_INITIALIZATION_TIMEOUT):
                 self._initialization_stage = "initialize_requested"
                 initialize_result = await self.request(
@@ -339,7 +332,6 @@ class JsonRpcProcess:
         return result if isinstance(result, dict) else {}
 
     def stop_unresponsive(self, reason: str) -> AppServerError:
-        """動いたまま答えないApp Serverを、出力が途切れた時と同じ経路で止めて失敗を知らせる。  pyfltr: allow-comment"""
         failure = AppServerError(f"Codex App Serverが{reason}")
         if self._reader_failure is None and not self._closed:
             _LOG.error("%s。停止する: pid=%s", failure, self.process.pid if self.process is not None else None)
@@ -388,17 +380,17 @@ class JsonRpcProcess:
 
     @property
     def reader_failure(self) -> BaseException | None:
-        """Stdout readerが検出した失敗を返す。"""
         return self._reader_failure
 
     async def send(self, message: dict[str, Any]) -> None:
         await self._send(message)
 
     async def _read_stdout(self) -> None:
-        """固定長のchunkを蓄積して改行ごとにJSON-RPC recordへ復元し、1 recordの長さに上限を置かない。  pyfltr: allow-comment
+        """固定長のchunkを蓄積して改行ごとにJSON-RPC recordへ復元し、1 recordの長さに上限を置かない。
 
         `StreamReader.readline()`のlimitを大きくする案は、その値を超えたplanやdiffの応答でreaderを止めるため採らない。
         無制限に一度で読む案も、backpressureとメモリー使用量を有界にできないため採らない。
+        pyfltr: allow-comment(判断の理由)
         """
         assert self.process is not None and self.process.stdout is not None
         buffer = bytearray()
@@ -423,7 +415,6 @@ class JsonRpcProcess:
             self._failure_task = asyncio.create_task(self._finish_read_failure(exc))
 
     async def _finish_read_failure(self, exc: BaseException) -> None:
-        """読取taskの外で停止を待ち、停止を確かめられなければ失敗報告にその理由を含める。"""
         try:
             residual = await self.close()
         except Exception as error:  # noqa: BLE001  # 停止の失敗を記録し、報告へ含める
@@ -499,7 +490,6 @@ class JsonRpcProcess:
         return AppServerError(f"Codex App Server stdout closed: {await self._exit_diagnostic()}")
 
     async def _exit_diagnostic(self) -> str:
-        """子の終了と標準エラーを上限まで待ち、起動コマンド・終了コード・標準エラーの診断を返す。  pyfltr: allow-comment"""
         assert self.process is not None
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(
@@ -522,15 +512,6 @@ class JsonRpcProcess:
         return message
 
     async def close(self) -> list[str]:
-        """自身が起動した子プロセスと、その子孫プロセスを終了し、関連taskを回収する。
-
-        対象は自身が起動したプロセスからの子孫関係だけで特定する。
-        戻り値は資源を保持したまま残った対象（App Server自身を含む）と、生成の停止を確認できなかった理由の記述であり、
-        空なら所有を確認できた対象はすべて終了している。
-        POSIXで一時停止できなかった対象が終了前に起動した子は辿れないため、再closeで所有対象を回収した後は
-        確認できないまま解放へ進み、その可能性を残存診断へ記録する（`_common/process_tree.py`の保証境界）。
-        残った対象は保持し、同じ接続への再度の`close`で回収を再試行する。
-        """
         task = self._close_task
         if task is None or task.done() and (task.cancelled() or task.exception() is not None or task.result()):
             task = self._close_task = asyncio.create_task(self._close())
@@ -560,7 +541,7 @@ class JsonRpcProcess:
                 if not task.done():
                     task.cancel()
             # App Serverと子孫の生成を止めてから終了させる。終了要求前の1回の列挙だけを回収すると、
-            # その直後に起動した孫が漏れ、Windowsではcodex-homeを保持したまま残った。
+            # その直後に起動した孫が漏れ、Windowsではcodex-homeを保持したまま残った。 pyfltr: allow-comment(判断の理由)
             if self._job is None and process is not None and process.returncode is None:
                 result = await asyncio.to_thread(process_tree.stop_tree_by_pid, process.pid)
                 if result is not None:
@@ -576,7 +557,6 @@ class JsonRpcProcess:
                 await run_file_operation(self._job.terminate)
                 await run_file_operation(self._job.close)
             except OSError as error:
-                # Jobの所有を保ち、失敗とActiveProcesses未確認を成功へ変換しない。
                 self._unresolved = [f"Windows Jobの終了を確認できない: {error}"]
             else:
                 self._job = None
@@ -607,6 +587,7 @@ class JsonRpcProcess:
                 # POSIXでは親を失った子がinitへ付け替わり、再試行の列挙でも見つけられない（保証境界）。
                 # 未確定を保持し続けると解放もサーバーの停止も完了しないため、再試行で所有対象を回収した後は
                 # 解放へ進み、確認できないまま残る可能性を残存診断へ記録して観測できるようにする。
+                # pyfltr: allow-comment(判断の理由)
                 process_tree.log_residual(
                     [f"再試行でも確認できない: {reason}" for reason in self._unresolved],
                     context="codex app-server retry",

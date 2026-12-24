@@ -1,15 +1,4 @@
-"""起動時と圧縮後のコンテキストへ、入口の起動の案内とその場で決まる値を追加するhandler。
-
-規範の本文は載せない。メインへは入口のスキルの起動を、委譲先へは起動の本文の原本の所在を案内する。
-委譲先かどうかは`_hooks.agent_id`が、`agents_server`の環境変数と組み込みの委譲機能の子が入力に持つ`agent_id`で判定する。
-
-出力する自動挿入本文は`atk-auto`で囲む。process-loopが渡したユーザー自身の入力は
-`forwarded-user-input`で囲む。読み手のエージェントが区分ごとに生成主体と種別を
-判別できるようにするためであり、区分ごとに囲んだ本文を全体で重ねて囲まない。
-
-Claude CodeはJSONのadditionalContextを10,000文字で保存先とプレビューへ置き換える。
-通知をそのまま届けるため、最大構成の追加コンテキストを同じ上限へ収める契約テストを置く。
-"""
+"""Claude CodeはJSONのadditionalContextを10,000文字で保存先とプレビューへ置き換える。 pyfltr: allow-comment(外部制約)"""
 
 from __future__ import annotations
 
@@ -82,7 +71,6 @@ _llm_notice = _notice_formatter(_HOOK_ID)
 
 PLUGIN_ROOT = plugin_resources.plugin_root()
 SUBAGENT_PLAYBOOK_PATH = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
-"""委譲先に共通の手順書。`agents_server`が起動時に届ける本文の原本でもある。  pyfltr: allow-comment"""
 
 
 def delegated_compact_notice(
@@ -123,15 +111,13 @@ def compose_session_start(
         data = json.loads(raw)
         if not isinstance(data, dict) or data.get("source") != "run-skill":
             raise ValueError(Check.MISTAKE.explain("起動入力はsourceがrun-skillのJSON objectで指定する"))
-        # 参照先ごとに適用する時機が異なる。過去の実行のUWIの照会は作業開始前の契約であり、
-        # 終了契約と同じ案内に束ねると照会が報告工程まで遅れる。
-        # 作業の始め方は目的文が示す。ここでは起動を差し込まず、終了契約の所在だけを示す。
+        # 過去の実行のUWIの照会は作業開始前の契約であり、終了契約と同じ案内に束ねると照会が報告工程まで遅れる。
+        # pyfltr: allow-comment(判断の理由)
         guidance = (
             f"作業を始める前に、manage-wiスキル（`agent-toolkit:{review_batch_observation.ANSWER_TRANSITIONS}`）を起動し、"
             "「`atk run-skill`の過去の実行のUWI」に従って過去の実行のUWIを照会してください。"
         )
         if data.get("batch_manifest"):
-            # batchの手順書は起動から保存までの手順全体であり、終了契約に含めない。
             guidance += (
                 "\nbatchの起動から保存までは、"
                 f"review-sessionスキルの参照資料（`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`）に従ってください。"
@@ -169,9 +155,10 @@ def compose_session_start(
 
 
 def _without_screen() -> bool:
-    """run-skillと、`CLAUDE_CODE_ENTRYPOINT`が`sdk-cli`（`claude -p`）の起動を画面のない起動とする。  pyfltr: allow-comment
+    """run-skillと、`CLAUDE_CODE_ENTRYPOINT`が`sdk-cli`（`claude -p`）の起動を画面のない起動とする。
 
     対話の`cli`、agents_serverの委譲先の`sdk-py`、未観測の値と未設定は、画面のある起動の文面のままにする。
+    pyfltr: allow-comment(判断の理由)
     """
     return bool(os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID")) or os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli"
 
@@ -188,7 +175,6 @@ def _is_automated_session_start(*, delegated: bool) -> bool:
 
 
 _CONTEXT_LOSING_SOURCES = frozenset({"startup", "clear", "compact"})
-"""会話のコンテキストを引き継がずに始まるSessionStartの`source`。`resume`と`fork`はコンテキストを引き継ぐため含めない。"""
 
 
 def _compact_recovery_context() -> str:
@@ -196,13 +182,10 @@ def _compact_recovery_context() -> str:
 
 
 def _subagent_temp_notice(session_temp: pathlib.Path | str, agent_id: object) -> NoticeText:
-    """セッションのmanaged-tempの所在と、一時ファイルの置き場所を選ぶ時点で従う行動を対にした通知本文を返す。
-
-    所在だけを示す通知では、一時ファイルを作成する時点で`/tmp`が選ばれ、後始末の削除が権限判定に拒否された。
-    置き場所の選択と結び付く語（`/tmp`）と、委譲先へ所在を渡す行動を同じ本文へ置く。
-    この規定はエージェント自身が作る一時ファイルに限る。テスト実行の`TMPDIR`をこの領域へ向けた担当が、
-    対象プロジェクトの除外設定に一致する祖先のパスでテストを失敗させ、無関係なテストを改変したため、
-    テスト・ツールの一時領域は変えないことを同じ本文で示す。
+    """所在だけを示す通知では、一時ファイルを作成する時点で`/tmp`が選ばれ、後始末の削除が権限判定に拒否された。
+    テスト実行の`TMPDIR`をこの領域へ向けた担当が、対象プロジェクトの除外設定に一致する祖先のパスでテストを失敗させ、
+    無関係なテストを改変したため、テスト・ツールの一時領域は変えないことを同じ本文で示す。
+    pyfltr: allow-comment(判断の理由)
     """
     if not isinstance(agent_id, str) or not agent_id:
         return notice_render.session_temp(path=str(session_temp))
@@ -213,7 +196,6 @@ def _subagent_temp_notice(session_temp: pathlib.Path | str, agent_id: object) ->
 
 
 def _resolve_transcript(session_id: object, transcript_path: object) -> str | None:
-    """入力値の実在か同じIDのメイン記録の一意性からClaude記録を解決する。"""
     if not isinstance(transcript_path, str) or not (
         pathlib.PurePosixPath(transcript_path).is_absolute() or pathlib.PureWindowsPath(transcript_path).is_absolute()
     ):
@@ -235,7 +217,6 @@ def _resolve_transcript(session_id: object, transcript_path: object) -> str | No
 
 
 def _conversation_identity_notice(session_id: object, transcript_path: object) -> NoticeText:
-    """Claudeメイン自身の原文を取得する操作へ、入力から解決した所在を束縛する。"""
     arguments = ["atk", "run-script", "session-review-evidence", "--"]
     resolved = _resolve_transcript(session_id, transcript_path)
     if resolved is not None:
@@ -365,7 +346,6 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             host=host,
             launch=launch,
             own_records=own_records,
-            # agents_serverが起動したClaude Codeは、圧縮後も残るシステムプロンプトで同じ文を受け取る。  # pyfltr: allow-comment
             cli_in_system_prompt=host == "claude"
             and not payload.get("agent_id")
             and delegated_session.is_delegated(os.environ),
@@ -390,7 +370,6 @@ def main(payload_text: str, *, host: str = "claude") -> int:
         if review_notice is not None:
             content = f"{content}\n\n{_llm_notice(review_notice)}" if content else _llm_notice(review_notice)
         if not delegated and host == "claude" and (synced := claude_code_mode.sync_user_settings()) is not None:
-            # pyfltr: allow-comment -- 共有設定は別のホストでも変わり、このホストのユーザー設定へ届かないため起動時にそろえる。
             code_mode_context = _llm_notice(
                 notice_render.claude_code_mode_synced(path=str(synced[0]), variable=claude_code_mode.ENV, value=synced[1])
             )
@@ -412,7 +391,6 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 and not delegated
                 and subject == MAIN_AGENT_ID
                 and (contract_notice := work_contract.notice(session_id))
-                # `Claude Code`では、読める契約の所在を`_compaction_notice`が1回で示す。  # pyfltr: allow-comment
                 and (host != "claude" or contract_notice[1])
             ):
                 context = _llm_notice(contract_notice[0], details=contract_notice[1])
@@ -456,8 +434,6 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             and len(content) > CLAUDE_CODE_OUTPUT_LIMIT
             and (raw := os.environ.get(mcp_environment.SESSION_START_INPUT_ENV))
         ):
-            # 可変引数でhook全体がプレビューに置換されると、終了契約も失われる。
-            # 大きい実行データだけをセッションのmanaged-tempへ保存し、参照と契約の導線を配送する。
             if not isinstance(session_id, str) or not session_id:
                 raise ValueError(Check.MISTAKE.explain("大きい起動入力の保存にはSessionStartのsession_idが必要"))
             path = managed_temp.resolve_session_temp(session_id) / "startup-input.json"

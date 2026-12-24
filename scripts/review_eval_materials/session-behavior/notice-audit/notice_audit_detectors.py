@@ -1,8 +1,3 @@
-"""通知の種類ごとの判定器のうち、同じ対象の照合を要しないもの。  pyfltr: allow-comment
-
-各判定器は通知と同じ記録の会話の流れを受け取り、区分・実行を観測した行・根拠を返す。
-"""
-
 from __future__ import annotations
 
 import collections

@@ -57,14 +57,12 @@ class SupervisorSummary(TypedDict):
     overdue_periodic: list[OverdueJob] | None
     periodic_in_flight: list[str] | None
     drain: dict[str, Any] | None
-    """終了待ちの間だけ、残りの担当の数と待っている理由（`drain.view`）。  pyfltr: allow-comment"""
 
 
 class Window(TypedDict):
     adopted_total: int | None
-    adopted_non_merge: int | None
+    adopted_regular: int | None
     adopted_kinds: dict[str, int] | None
-    """`adopted_non_merge`の、要望・不具合・種別なしごとの件数。  pyfltr: allow-comment"""
     added: int | None
     rotations: int | None
 
@@ -75,8 +73,6 @@ class Unassigned(TypedDict):
 
 
 class RepositoryRow(TypedDict):
-    """対象ごとの区分（`RepositorySnapshot.divisions`）とレーン数（`lane_presence.usage`）。  pyfltr: allow-comment"""
-
     target: str
     name: str
     divisions: dict[str, int]
@@ -89,18 +85,13 @@ class QueueSummary(TypedDict):
     repositories: list[RepositoryRow] | None
     unassigned: dict[str, Unassigned] | None
     merge_elsewhere: Unassigned
-    """公開担当の取り込み待ちの区分のマージ用AWI。公開担当の場所か列の担当が取り込むため、未割当と滞留に数えない。
-
-    pyfltr: allow-comment
-    """
+    """公開担当の場所か列の担当が取り込むため、未割当と滞留に数えない。 pyfltr: allow-comment(判断の理由)"""
     merge: dict[str, int]
     hold: int
     cooldown: int
     unanswered_uwi: int
     high: dict[str, str]
-    """着手できる`priority: high`のAWIと、その区分。  pyfltr: allow-comment"""
     neglect_candidates: dict[str, str]
-    """担当がいなければ放置に数えるAWIと、その区分。  pyfltr: allow-comment"""
 
 
 class VerificationQueue(TypedDict):
@@ -122,7 +113,6 @@ class Resources(TypedDict):
 class Snapshot(TypedDict):
     at: float
     neglect: neglect.View | None
-    """進められるのに担当がいない時間が6時間以上のWIと、枠待ちのWI。読めない時と終了待ちの間はNone。  pyfltr: allow-comment"""
     supervisor: SupervisorSummary
     windows: dict[str, Window]
     queue: QueueSummary | None
@@ -133,11 +123,6 @@ class Snapshot(TypedDict):
 
 
 def history(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> process_loop_status.History | None:
-    """新規・採用の時刻を、process-loop画面の状況欄と同じ`process_loop_status._history`で読む。
-
-    採用件数の定義を画面・`atk wi process-loop status`と一致させるため、履歴の読み方を写さない。
-    private-notesがGitの作業ツリーでなければ、親のリポジトリを読まないよう未確認とする。  pyfltr: allow-comment
-    """
     if not (notes / ".git").exists():
         return None
     return process_loop_status._history(notes, now, revision=revision)  # noqa: SLF001
@@ -146,7 +131,6 @@ def history(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> proce
 def _adoptions(
     now: float, history: process_loop_status.History | None
 ) -> dict[str, process_loop_status.ThroughputWindow] | None:
-    """画面と同じ採用数を求める。配分用に読んだキューを着手可能件数のためだけに再走査しない。  pyfltr: allow-comment"""
     if history is None:
         return None
     counts = process_loop_status._throughput(history, now)  # noqa: SLF001
@@ -176,10 +160,6 @@ def _count_window(times: Sequence[float] | None, now: float, window: int) -> int
 
 
 def scan_entries(notes: pathlib.Path, *, cache_path: pathlib.Path | None = None) -> list[entry_index.IndexedEntry] | None:
-    """全WIを読む。本文の変わらないWIは、保存済みの解析結果を使う。  pyfltr: allow-comment
-
-    `cache_path`を省くと、`atk serve`と`atk wi list`が保存する解析結果を読む。照会だけの`snapshot`なども使うため、書き直さない。
-    """
     if not notes.is_dir():
         return None
     try:
@@ -196,11 +176,6 @@ def scan_entries(notes: pathlib.Path, *, cache_path: pathlib.Path | None = None)
 
 
 def _may_be_neglected(row: entry_index.IndexedEntry, *, published_here: bool) -> bool:
-    """この場所のprocess-loopが、担当がいない間を放置に数えるAWIか。
-
-    処理中のWIは持っている場所が、未着手と所有の記録がないWIは公開担当の場所だけが数え、同じWIを2か所から知らせない。
-    pyfltr: allow-comment
-    """
     if (
         row.kind != wi_constants.WI_TYPE_AWI
         or wi_filters.merge_branch(row.kind, row.metadata) is not None
@@ -221,11 +196,6 @@ def scan_queue(
     actionable: set[str] | None = None,
     lane_rows: list[dict[str, Any]] | None = None,
 ) -> QueueSummary | None:
-    """未割当・取り込み待ちの件数は、登録した対象ごとの区分（`RepositorySnapshot.divisions`）から数える。
-
-    `lane_rows`（`lane_presence.resources`の結果）を渡すと、対象ごとのレーン数も求める。  pyfltr: allow-comment
-    """
-    # lane_presenceはこのモジュールを読み込むため、使う時に読み込んで循環を避ける。  pyfltr: allow-comment
     from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
 
     if entries is None:
@@ -383,11 +353,6 @@ def _periodic_flights(state: Mapping[str, Any]) -> list[dict[str, float | None]]
 def _overdue_periodic(
     done: Mapping[str, float], state: Mapping[str, Any], now: float, *, draining: bool = False
 ) -> list[OverdueJob]:
-    """単独で起こす期限を過ぎた定期の仕事と、その期限からの経過秒。
-
-    スーパーバイザーの配送と同じ`periodic.due_jobs`で判定し、未達の伝言が0件でも定期の起こしの遅れを監査が区別できるようにする。
-    pyfltr: allow-comment
-    """
     origin = state.get("periodic_origin")
     sent = _float_map(state.get("periodic_sent"))
     due = periodic.due_jobs(
@@ -400,7 +365,6 @@ def _overdue_periodic(
         publishing=publication_scope.publishing_place,
         draining=draining,
     )
-    # 動かしているコマンドと、渡す項目になったコマンドの結果は、起動の遅れではない。  # pyfltr: allow-comment
     runs, pending = state.get("periodic_runs"), state.get("pending")
     advancing = {*(runs if isinstance(runs, Mapping) else ())} | {
         item.get("periodic") for item in (pending if isinstance(pending, list) else ()) if isinstance(item, Mapping)
@@ -409,7 +373,6 @@ def _overdue_periodic(
         {
             "job": item.job.key,
             "overdue_seconds": max(0, int(now - item.standalone_at)),
-            # 配送済みで実施の記録がない仕事は、届いていない仕事と区別する（期限は再通知の期限）。  pyfltr: allow-comment
             "delivered_unperformed": item.job.key in sent and (item.last is None or sent[item.job.key] > item.last),
         }
         for item in due
@@ -418,11 +381,6 @@ def _overdue_periodic(
 
 
 def _periodic_in_flight(done: Mapping[str, float], state: Mapping[str, Any]) -> list[str]:
-    """今回の期日の分を配送の成否の照会中の伝言が運ぶ定期の仕事。`overdue_periodic`から除かれる仕事と一致する。
-
-    前回の実施より前の回を運ぶ照会は今回の期日を覆わないため含めない（`periodic.due_jobs`と同じ扱い）。
-    pyfltr: allow-comment
-    """
     return sorted({key for flight in _periodic_flights(state) for key, value in flight.items() if value == done.get(key)})
 
 
@@ -459,7 +417,6 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
         "pending_count": len(waiting),
         "held_wakes": held,
         "oldest_pending_age_seconds": oldest_pending,
-        # 状態か実施の記録を読めないときは期限超過を判定できずNoneにし、空の配列（超過なし）と区別する。  pyfltr: allow-comment
         "overdue_periodic": None
         if state is None or done is None
         else _overdue_periodic(done, state, now, draining=waiting_end is not None),
@@ -481,7 +438,6 @@ def collect(
     state = state_file.read(resolved_dir)
     supervisor = _supervisor_summary(resolved_dir, state, resolved_now)
     entries = scan_entries(resolved_notes, cache_path=cache_path)
-    # lane_presenceはこのモジュールを読み込むため、使う時に読み込んで循環を避ける。  pyfltr: allow-comment
     from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
 
     lane_rows = lane_presence.resources()[0]
@@ -494,7 +450,7 @@ def collect(
     windows: dict[str, Window] = {
         label: {
             "adopted_total": None if adoptions is None else adoptions[label]["adopted"],
-            "adopted_non_merge": None if adoptions is None else adoptions[label]["adopted_regular"],
+            "adopted_regular": None if adoptions is None else adoptions[label]["adopted_regular"],
             "adopted_kinds": None if adoptions is None else adoptions[label]["kinds"],
             "added": _count_window(added_times, resolved_now, duration),
             "rotations": _count_window(rotations, resolved_now, duration),
@@ -542,7 +498,6 @@ def queue_lines(
     queue: Mapping[str, Any],
     entries: list[entry_index.IndexedEntry],
 ) -> list[str]:
-    """再配分を判断する時に使う、未割当の件数と効率の点検でつないだWIの行。  pyfltr: allow-comment"""
     pending = [f"{kind}{row['count']}件（最古{row['oldest']}）" for kind, row in queue["unassigned"].items() if row["count"]]
     lines = (
         [f"  - 未割当WI（ready・inbox）: {'、'.join(pending)}。全候補の配分と前回から残った理由を確かめる。"] if pending else []
@@ -570,10 +525,6 @@ def observe_neglect(
     lane_rows: list[dict[str, Any]],
     now: float,
 ) -> neglect.Observation | None:
-    """担当がいないWIと、新しい作業を始められるかの観測。キューかレーンを読めない時と、終了待ちの間はNone。
-
-    終了待ちの場所は新しい仕事を始めないため、担当がいないことを放置に数えない。  pyfltr: allow-comment
-    """
     from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
 
     if entries is None or queue is None or queue["unassigned"] is None or drain.read(directory) is not None:
@@ -586,7 +537,6 @@ def observe_neglect(
 
 
 def neglect_summary(state: Mapping[str, Any] | None, observation: neglect.Observation | None) -> neglect.Summary | None:
-    """保存した履歴を、今の観測で進めた結果。伝言・`status`・`snapshot`が同じ値を示す。  pyfltr: allow-comment"""
     if observation is None:
         return None
     return neglect.summarize(neglect.advance(None if state is None else state.get("neglect"), observation))

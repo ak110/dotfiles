@@ -1,5 +1,3 @@
-"""画面に依存せず値を更新する。接続の寿命は既存のセッションと計画の監視処理が持つ。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -30,13 +28,10 @@ class Sample:
 
     @property
     def shown_error(self) -> Exception | None:
-        """前回の値で補える1回だけの失敗を除いた、画面に示す失敗。  pyfltr: allow-comment"""
         return self.error if self.value is None or self.failures >= SHOWN_FAILURES else None
 
 
 class Observations:
-    """更新中も前回値を返す。設定変更で対象から外れた仕事の結果は新しい登録に反映しない。  pyfltr: allow-comment"""
-
     def __init__(self, app: quart.Quart) -> None:
         self.app = app
         self.sources: dict[str, tuple[Reader, float | None, Callable[[], tuple[str, ...]]]] = {}
@@ -44,7 +39,6 @@ class Observations:
         self.watched_only: set[str] = set()
         self.started = False
         self.loop_hosts: tuple[str, ...] = ("",)
-        """process-loopの観測を読む場所。`loop-host`の観測が、スーパーバイザーの動く場所に合わせる。  pyfltr: allow-comment"""
         app.before_serving(self.start)
         app.after_serving(self.stop)
 
@@ -57,7 +51,6 @@ class Observations:
         *,
         watched_only: bool = False,
     ) -> None:
-        """`watched_only`の観測は、画面がイベントを購読していない間は間隔の読み直しを止める。  pyfltr: allow-comment"""
         self.sources[kind] = read, interval, hosts
         if watched_only:
             self.watched_only.add(kind)
@@ -181,7 +174,6 @@ class Observations:
         return asyncio.get_running_loop().time() - sample.refreshed_at > interval * 2
 
     async def _pause_while_unwatched(self, sample: Sample, delay: float | None) -> None:
-        """購読がない間は読み直さずに待ち、購読が戻るか要求で起こされたら次の読み直しへ進む。  pyfltr: allow-comment"""
         loop = asyncio.get_running_loop()
         end = None if delay is None else loop.time() + delay
         unwatched = False

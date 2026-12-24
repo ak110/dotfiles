@@ -1,5 +1,4 @@
 import { expect, mock, test } from "claude-code/testing";
-import { reportWarnings } from "./send_to_user.tsx";
 
 for (const [surface, delegated, tool, shouldDeliver] of [
   ["terminal", false, "mcp__plugin_agent-toolkit_agents_server__send_to_user", true],
@@ -57,7 +56,6 @@ for (const [surface, delegated, owner, registered, shouldDeliver] of [
       [runSkillGoal, "unclassified"],
     ] as const) {
       const previous = text === "続き" ? ["既存の案内"] : undefined;
-      // 同じ文脈では最初に届く発話にだけ案内を添える（同じ文面の繰り返しは読まれずに見過ごされる）。 pyfltr: allow-comment
       const first = !delivered;
       await $.prompt.submit({ text, context: previous, wait: false, origin: { kind: origin } });
       const submitted = received.shift();
@@ -148,8 +146,4 @@ test("送達ツールの利用可否が変わった時だけ案内を更新す�
   expect(contexts.map((context) => context.length)).toEqual([1, 0, 1, 0]);
   expect(contexts[0]?.[0]).toContain('source="send-to-user-search"');
   expect(contexts[2]?.[0]).toContain('source="send-to-user-contract"');
-});
-
-test("改善点の書式を機械検査せず自由記述の報告をそのまま通す", () => {
-  expect(reportWarnings("気付いた改善点:\n- 自由記述のメモ")).toEqual([]);
 });

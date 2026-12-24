@@ -1,8 +1,6 @@
-"""公開先へ取り込んだときに、候補の内容が未反映のまま残るかの判定。  pyfltr: allow-comment
-
-リリース候補の選定（`scripts/release_dotfiles.py`）が使う。
-commitの数え方（`--no-merges`など）では、競合解消などでmergeのcommitだけが持つ内容を見落とし、
-公開先を開発ブランチへ戻すだけのmergeを未反映に数える。そのため内容（ファイル）で判定する。
+"""commitの数え方（`--no-merges`など）では、競合解消などでmergeのcommitだけが持つ内容を見落とし、公開先を開発ブランチへ
+戻すだけのmergeを未反映に数える。
+そのため内容（ファイル）で判定する。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -20,11 +18,6 @@ def _paths(repo: pathlib.Path, *args: str) -> set[str] | None:
 
 
 def unreleased(repo: pathlib.Path, released: str, candidate: str) -> bool | None:
-    """`candidate`を`released`へ3-way mergeしたときに、`released`と異なる内容が残るかを返す。Gitが失敗すれば`None`。
-
-    mergeは、共通祖先から`candidate`が変え、かつ`released`の内容と異なるファイルだけを`released`から変える。
-    共通祖先が複数ある（同じ親から別の解消をしたmergeなど）場合は、どれか1つで残れば未反映とする。  pyfltr: allow-comment
-    """
     differing = _paths(repo, released, candidate)
     if differing is None:
         return None

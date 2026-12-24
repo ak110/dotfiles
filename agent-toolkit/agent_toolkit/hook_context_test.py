@@ -1,9 +1,3 @@
-"""登録hook入口の最終通知と、保存した全文・配送記録の対応を検証する。
-
-handler出力だけを合成し、hook.mainの合流・保存・最終配送を実行する。
-入力のturn_idによるホスト識別はhost.pyの公開契約を使う。
-"""
-
 import importlib
 import json
 import pathlib

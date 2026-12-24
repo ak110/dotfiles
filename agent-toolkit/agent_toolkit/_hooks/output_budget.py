@@ -122,7 +122,6 @@ def _middle_elided(line: str, limit: int) -> str:
 
 
 def _notice_excerpt(item: GeneratedMessage, body: str) -> str:
-    """先頭の行と次の操作の行（生成元が組み立てた通知は最後の行）を、中央を省いて残す。  pyfltr: allow-comment"""
     lines = body.strip().splitlines() or [""]
     kept = [_middle_elided(lines[0], _BLOCK_INLINE_LIMIT // 3)]
     next_action = next((line for line in reversed(lines[1:]) if line.startswith("次の操作: ")), None)
@@ -134,11 +133,6 @@ def _notice_excerpt(item: GeneratedMessage, body: str) -> str:
 
 
 def _lead_and_details(item: GeneratedMessage) -> tuple[str, str]:
-    """通知を、欄に残す本文・次の操作と、退避してよい詳細へ分ける。
-
-    生成元が詳細を分けた通知はその境界を使う。分けていない通知は、先頭の行（検出した事実と求める操作）と
-    最後の`次の操作:`以降の行を本文とし、間の行を詳細とみなす。 pyfltr: allow-comment
-    """
     if item.lead:
         return item.lead, item.details
     lines = item.body.strip().splitlines()
@@ -161,13 +155,11 @@ class _Segment:
         return self.text if self.state == "keep" else self.lead
 
     def excerpt(self) -> None:
-        """本文と次の操作を中央省略で残し、全文を退避する。  pyfltr: allow-comment"""
         if self.item is not None and self.state in {"keep", "split"}:
             lead, _ = _lead_and_details(self.item)
             self.state, self.lead, self.saved = "excerpt", _notice_excerpt(self.item, lead), self.text
 
     def split(self, cap: int, size: Callable[[str], int]) -> bool:
-        """詳細だけを退避へ回す。本文と次の操作が上限を超えるときは抜粋を残し、全文を退避する。  pyfltr: allow-comment"""
         if self.state != "keep":
             return False
         if self.item is None:
@@ -218,8 +210,6 @@ def _segments(text: str, generated: Sequence[GeneratedMessage]) -> list[_Segment
 
 
 class _Field:
-    """警告・通知の欄。各通知の本文と次の操作を欄に残し、詳細と生成元の外の本文だけを退避する。  pyfltr: allow-comment"""
-
     def __init__(self, text: str, generated: Sequence[GeneratedMessage], reference: Callable[[str], str]) -> None:
         self.text = text
         self.segments = _segments(text, generated)
@@ -245,10 +235,6 @@ class _Field:
 
 
 def _shrink(fields: Sequence[_Field], fits: Callable[[], bool], size: Callable[[str], int], cap: int) -> None:
-    """収まるまで、長い通知の詳細、生成元の外の本文、短い通知の詳細の順に退避する。
-
-    それでも収まらないときは長い通知を大きい順に中央省略へ、次に全文の退避へ回し、短い通知を残す。 pyfltr: allow-comment
-    """
     notices = sorted((s for field in fields for s in field.notices()), key=lambda s: size(s.text), reverse=True)
     steps = [
         *(s for s in notices if size(s.text) > _BLOCK_INLINE_LIMIT),
@@ -271,8 +257,6 @@ def _shrink(fields: Sequence[_Field], fits: Callable[[], bool], size: Callable[[
 
 
 class CodexField(_Field):
-    """CodexのPreToolUseの文脈。退避先の案内は呼び出し側が付けるため、欄の大きさは残す本文だけで測る。  pyfltr: allow-comment"""
-
     def __init__(self, text: str, generated: Sequence[GeneratedMessage]) -> None:
         super().__init__(text, generated, lambda _saved: "")
 
@@ -359,7 +343,8 @@ def _is_block(response: dict, owner: dict, key: str) -> bool:
 def bound_response(response: dict, session_id: str, generated: Sequence[GeneratedMessage] = ()) -> bool:
     specific = response.get("hookSpecificOutput")
     event = specific.get("hookEventName") if isinstance(specific, dict) else None
-    # この時の`reason`は通知でなく、秘匿値を伏せたツール結果の全文なので、通知の上限で切らない。  # pyfltr: allow-comment
+    # この時の`reason`は通知でなく、秘匿値を伏せたツール結果の全文なので、通知の上限で切らない。
+    # pyfltr: allow-comment(判断の理由)
     replaced_result = event == "PostToolUse" and response.get("decision") == "block"
     fields = [item for item in notice.model_context_fields(response) if not (replaced_result and item[1] == "reason")]
     originals = [owner[key] for owner, key in fields]

@@ -1,12 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/background_tasks.py のテスト（`<task-id>`フォールバック解決）。
-
-`<task-notification>`要素に`<tool-use-id>`が含まれない通知形式に対する
-`<task-id>`要素経由のフォールバック解決を、旧形式（userエントリ）・
-新形式（`type=="attachment"`）の双方で検証する。不変条件
-「起動として記録した全バックグラウンドタスクはいずれかの完了通知形式で完了集合へ解決できる」を担保する。
-基幹テストは`background_tasks_*_test.py`に、共通ヘルパーは`_testing/background_tasks_support.py`に置く。
-"""
-
 import pathlib
 import typing
 

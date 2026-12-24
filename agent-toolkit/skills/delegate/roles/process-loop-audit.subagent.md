@@ -27,7 +27,7 @@ writes_worktree: false
 
 1. この場所の`atk wi process-loop status`・`atk wi process-loop snapshot --json`・`atk wi process-loop logs`を読み、前回の監査より後の発話は`atk agents logs <セッションID> --verbose`で全文を読む。
    合わせて`atk run-script improvement-intake -- list --undecided`、`atk lane delete --list --summary`と、あれば`スーパーバイザーの記録`の`audit/releases.txt`（未処理の定時便と見送りの根拠）を確かめる。
-   採用の件数は`atk wi process-loop status --local`でマージ用AWIを除いて数え（参考値で、少なさを指摘の理由にしない）、効率点検の後や週の利用枠の保護中は用途別・役割別のコストも見る。
+   採用の件数は`atk wi process-loop status --local`の値を使い（参考値で、少なさを指摘の理由にしない）、効率点検の後や週の利用枠の保護中は用途別・役割別のコストも見る。
    大きな出力になる照会は、件数・節・要約のオプションで絞る。
 2. 放置されたWI（`snapshot`の`neglect.neglected`）、止まっているレーン、起こしの途絶、前回の指摘と伝言の処置、古いworktreeや記録の蓄積を、配布済みの規範と照合する。
    停滞があれば原因を突き止め、オーケストレーターの主な判断と待ちを、外す・迂回する・まとめて1回にする案と比べる。

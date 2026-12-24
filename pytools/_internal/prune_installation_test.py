@@ -102,7 +102,6 @@ def test_full_keeps_project_development_tools_and_old_environments(tmp_path, mon
 @pytest.mark.parametrize("missing", ["exe", "cmdline", "both"])
 @pytest.mark.parametrize("referenced", [False, True])
 def test_minimal_cleanup_uses_available_process_references(tmp_path, monkeypatch, missing, referenced):
-    """argvでexeの取得失敗を補い、argv不明の間接利用と実参照は保持する。"""
     active_users = prune_installation._active_users
     _, calls = prepare(tmp_path, monkeypatch, "minimal")
     target = tmp_path / "old-environment"

@@ -9,7 +9,6 @@ from agent_toolkit._common.session_record_paths import find_session_record
 
 
 def main(argv: list[str] | None = None) -> int:
-    """一意なClaudeセッション記録だけを返し、不明な記録で圧縮を置き換えない。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session-id", required=True)
     args = parser.parse_args(argv)

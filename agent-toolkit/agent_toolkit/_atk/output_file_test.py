@@ -58,9 +58,6 @@ def test_saved_streams_report_path_and_line_count(tmp_path: pathlib.Path, capsys
 def test_destination_chosen_in_claude_code_receives_the_full_output(
     tmp_path: pathlib.Path, variables: dict[str, str], name: str | None, full: bool
 ) -> None:
-    """Claude Codeの受け皿（`tasks/<ID>.output`）だけを保存先の案内に替え、担当が選んだ送り先には全文を流す。
-    pyfltr: allow-comment
-    """
     script = (
         "import pathlib, sys\nfrom agent_toolkit._atk import output_file\n"
         "with output_file.auto_save(lambda: pathlib.Path(sys.argv[1])):\n"
@@ -87,7 +84,6 @@ def test_destination_chosen_in_claude_code_receives_the_full_output(
 def test_each_stream_preserves_boundary_and_entire_output(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], stderr: bool, offset: int
 ) -> None:
-    """両ストリームを混ぜず、UTF-8境界の上下で同じ全量を受領する。"""
     length = output_file.AUTO_SAVE_THRESHOLD_BYTES + offset
     text = "x" * length
     with output_file.auto_save(lambda: tmp_path):
@@ -121,7 +117,6 @@ def test_forced_save_is_open_before_result_and_keeps_exception(
 
 
 def test_forced_save_failure_does_not_consume_result(capsys: pytest.CaptureFixture[str]) -> None:
-    """保存準備が失敗した場合、本体と結果回収へ到達しない。"""
     consumed = False
 
     def fail() -> pathlib.Path:
@@ -134,8 +129,6 @@ def test_forced_save_failure_does_not_consume_result(capsys: pytest.CaptureFixtu
 
 
 def test_general_save_failure_keeps_both_outputs_and_exit(capsys: pytest.CaptureFixture[str]) -> None:
-    """一般の取得では保存失敗を示して全量と元の終了コードを維持する。"""
-
     def fail() -> pathlib.Path:
         raise OSError("作成できない")
 
@@ -312,7 +305,6 @@ def test_common_notice_does_not_replace_saved_failure(tmp_path: pathlib.Path, ca
 def test_multibyte_output_uses_utf8_size_and_preserves_callback(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """文字数が小さくてもUTF-8の長い本文を保存し、保存後の消費側へ同じ全量を渡す。"""
     text = "診断" * 9000
     observed = []
     with output_file.auto_save(lambda: tmp_path, after_save=lambda path, _: observed.append(path.read_text(encoding="utf-8"))):
@@ -367,7 +359,6 @@ def run_atk(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[object
 def test_main_draft_output_preserves_large_raw_text(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, subcommand: str, agent: bool
 ) -> None:
-    """公開mainのadd/edit dry-runで大容量原稿を直接表示し、Windows相当の改行変換も抑える。"""
     opening = "# 表題\r\n\r\n" + "原文\r\n単独CR\r末尾空白  \n" * 2000
     body = opening + "## 反映内容と反映先\n対象へ反映する。\n"
     draft = tmp_path / "draft.md"
@@ -491,7 +482,6 @@ def test_evidence_saved_matches_list_positions_and_heads(
 ) -> None:
     monkeypatch.setenv("AI_AGENT", "1")
     trace = tmp_path / "trace.jsonl"
-    # 既存のClaude Code記録fixtureと同じmessage/tool_use形式で入力境界を通す。
     command = "echo 検索語" + ("\n" if mode == "--tool-calls" else "") + "長" * 1000
     entries = [
         {
@@ -601,7 +591,6 @@ def test_evidence_saved_empty_and_summary_modes(
 def test_evidence_failure_preserves_output_and_exit_when_saved(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """失敗した照会の両ストリームと終了コードは保存前後で同じにする。"""
     monkeypatch.setenv("AI_AGENT", "1")
     argv = ["run-script", "session-review-evidence", "--", str(tmp_path / "missing.jsonl"), "--grep", "検索語"]
     code, output, error = run_atk(argv, capsys)
@@ -662,10 +651,6 @@ def test_help_and_early_returns_use_same_capture(
 def test_failed_user_events_query_shows_error_instead_of_zero_count(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """失敗した`--user-events`の照会は「発話: 0件」を出さず、エラーの本文と次の操作を表示して終了コードを保つ。
-
-    成功して発話が無い照会は、従来どおり「発話: 0件」を表示する。
-    """
     monkeypatch.setenv("CLAUDECODE", "1")
     missing = "00000000-0000-4000-8000-000000000000"
     argv = ["run-script", "session-review-evidence", "--", "--claude-session-id", missing, "--user-events"]

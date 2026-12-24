@@ -1,8 +1,3 @@
-"""Bashの命令とPythonのコードから、書込先のファイルを静的に求める。  pyfltr: allow-comment
-
-hookの書込先の判定と、評価の被験の書込先の制限・検出が共有する。
-"""
-
 from __future__ import annotations
 
 import os
@@ -207,14 +202,8 @@ def is_discard_path(path: pathlib.Path) -> bool:
 
 
 def bash_write_paths(command: str, cwd: str | None = None) -> list[str]:
-    """リダイレクト・tee・sponge・gawk・sed・cp・mv・install・rsync・perl・dd・Pythonの書込先を返す。  pyfltr: allow-comment
-
-    リダイレクト先は実行するコマンドの確定と独立して構文から決まるため、未知の実行
-    （`$COMMAND > out`、リダイレクトだけの文など）の静的な出力先も返す。コマンド名に依存する書込先は、
-    実行するコマンドを確定できた呼び出しだけから求める。本文と環境変数を実行して解決しない。
-    未知の展開を含むパスは返さない。
-    gawkのinplaceとspongeも内容の書込先として扱う。touch・ln・mkdir・truncateは本文の編集とは限らず、
-    書込先の指定にも別の解釈を要するため対象へ含めない。
+    """touch・ln・mkdir・truncateは本文の編集とは限らず、書込先の指定にも別の解釈を要するため対象へ含めない。
+    pyfltr: allow-comment(判断の理由)
     """
     paths: list[str] = []
 

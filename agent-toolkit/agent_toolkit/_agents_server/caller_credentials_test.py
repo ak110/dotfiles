@@ -1,5 +1,3 @@
-"""runnerの担当へ、DBに残さず渡す値と、課金先を決める値の見分け。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -45,7 +43,6 @@ def test_credentials_are_never_kept_for_the_runner(tmp_path: pathlib.Path, name:
 def test_authentication_follows_the_session_unless_a_connection_added_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, managed: bool, context: str
 ) -> None:
-    """接続を設定したホストの担当の中の鍵だけは、その担当の接続が足した値なので、子へ渡さない。  pyfltr: allow-comment"""
     monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: managed)
     mark = {agents_db.AGENT_ENV: "a2-parent"} if context == "agent" else {delegated_session.RERUN_CALLER: "conversation"}
     environment = {"PATH": "/bin", _KEY: "dummy", **mark}
@@ -102,7 +99,6 @@ def test_settings_given_as_text_are_passed_without_being_stored(
 
 @pytest.mark.parametrize("temporary", [False, True])
 def test_authentication_command_survives_the_end_of_the_parent(tmp_path: pathlib.Path, temporary: bool) -> None:
-    """担当へ渡した一時の設定は担当の終わりに消えるため、場所でなく中身を子へ渡す。  pyfltr: allow-comment"""
     settings: str | None = json.dumps({"apiKeyHelper": "print dummy"})
     path = tmp_path / "settings.json"
     if temporary:

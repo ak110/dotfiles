@@ -1,5 +1,3 @@
-"""WinGetで導入したGitの更新が、端末・使用中・更新の有無で分かれることを検証する。  pyfltr: allow-comment"""
-
 import subprocess
 import types
 
@@ -11,7 +9,6 @@ from pytools._internal import common, setup_git_windows, winutils
 
 _INSTALL = r"C:\Program Files\Git"
 _UPGRADE = ["winget", "upgrade", "--id", "Git.Git", "--exact"]
-# sthenoの`winget list`（1.30.320）の出力。更新できる版の列は、更新がある時だけ現れる。  pyfltr: allow-comment
 _CURRENT = "名前 ID      バージョン ソース\r\n-----\r\nGit  Git.Git 2.56.1.2   winget\r\n"
 _OUTDATED = "名前 ID      バージョン 利用可能 ソース\r\n-----\r\nGit  Git.Git 2.56.1.2 2.57.0 winget\r\n"
 
@@ -83,7 +80,6 @@ def test_declined_confirmation_warns_and_continues(host: _Host, caplog: pytest.L
     "listed",
     [
         subprocess.CompletedProcess([], 0, _CURRENT, ""),
-        # WinGetの管理外のGit（APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND）。  pyfltr: allow-comment
         subprocess.CompletedProcess([], -1978335212, "", ""),
     ],
 )
@@ -117,7 +113,6 @@ def test_unattended_run_only_reports_command(host: _Host, monkeypatch: pytest.Mo
 
 @pytest.mark.parametrize("process", [r"C:\Program Files\Git\usr\bin\bash.exe", None])
 def test_running_git_defers_upgrade(host: _Host, process: str | None) -> None:
-    """Gitの導入先か、場所を読めないgitのプロセスが動いていれば、閉じずに見送る。  pyfltr: allow-comment"""
     host.processes.append(process)
 
     (notice,) = setup_git_windows.run().notices

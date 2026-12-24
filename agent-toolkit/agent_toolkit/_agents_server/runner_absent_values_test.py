@@ -1,5 +1,3 @@
-"""起動した側が渡した環境変数が、担当を動かす実行に届いていない時の扱い。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -38,11 +36,10 @@ async def test_stopping_an_ended_agent_does_not_report_absent_values(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """終わった担当の中断と破棄は会話を動かさないため、値がないことを記録しない。  pyfltr: allow-comment"""
     place.skips_backoff = False
     place.release.set()
-    async with conversation(tmp_path, monkeypatch, **{_NAME: _VALUE}) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch, **{_NAME: _VALUE}) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
     place.skips_backoff = True
     async with conversation(tmp_path, monkeypatch):
@@ -62,17 +59,15 @@ async def test_absent_values_are_named_to_the_agent_until_they_are_supplied(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """復旧と値のない追送では、届いていない変数の名前を担当へ伝え、値が届けば伝えない。  pyfltr: allow-comment"""
     monkeypatch.setattr("agent_toolkit._agents_server.conversation_inputs.recorded", lambda *_arguments: True)
     place.skips_backoff = False
     place.release.set()
-    async with conversation(tmp_path, monkeypatch, **{_NAME: _VALUE}) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch, **{_NAME: _VALUE}) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
     assert _RECORD not in caplog.text
 
     with agents_db.connect() as connection:
-        # turnの途中でプロセスが止まった状態を作る。  # pyfltr: allow-comment
         agents_db.update(connection, agent_id, state="active")
     place.skips_backoff = True
     place.ensure()
@@ -102,19 +97,17 @@ async def test_a_start_without_the_values_names_them_to_the_agent(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """起動した側が渡した値を持たないrunnerが始めた担当にも、最初の依頼で名前を伝える。  pyfltr: allow-comment"""
     monkeypatch.setattr(steward, "spawn", lambda _module, agent_id, **_options: place.run(agent_id))
     place.skips_backoff = False
     place.release.set()
-    async with conversation(tmp_path, monkeypatch, **{_NAME: _VALUE}) as (manager, _backend):
-        await ended((await start_explore(manager, caller))["session_id"])
+    async with conversation(tmp_path, monkeypatch, **{_NAME: _VALUE}) as asker:
+        await ended((await start_explore(asker, caller))["session_id"])
     assert len(place.prompts) == 1 and place.prompts[0].count(_NAME) == 1
     assert caplog.text.count(_RECORD) == 1
     _assert_not_stored(caplog)
 
 
 async def test_absent_values_are_named_in_every_text_the_run_hands_over(monkeypatch: pytest.MonkeyPatch) -> None:
-    """届かなかった追送の後も、最初の候補が断られて次の候補で始め直す時も、作業する担当へ伝わる。  pyfltr: allow-comment"""
     prompts: list[str] = []
 
     async def take(_self: Any, _target: str, prompt: str, **_arguments: Any) -> dict[str, Any]:

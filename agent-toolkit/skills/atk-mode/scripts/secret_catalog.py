@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""会話から伏せる値の一覧を、ツール結果を置き換えるmod（`hooks/redact_secrets.ts`）へJSONで渡す。  pyfltr: allow-comment
-
-値を含むため、modがメモリで受け取る標準出力だけへ書く。
-"""
+"""値を含むため、modがメモリで受け取る標準出力だけへ書く。 pyfltr: allow-comment(判断の理由)"""
 
 import json
 import sys

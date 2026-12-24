@@ -342,7 +342,6 @@ def test_warn_mode_accepts_codex_custom_tool_call_output_structured_warning(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Codexの実行結果出力を構造化警告として受理し、入力は`--grep`だけで検索する。"""
     transcript = _write_transcript(
         tmp_path,
         [

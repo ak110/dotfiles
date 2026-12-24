@@ -1,5 +1,3 @@
-"""実行中のMCPが更新元のPythonとmiseに依存しないように、起動用の版を分ける。  pyfltr: allow-comment"""
-
 import hashlib
 import os
 import re
@@ -15,7 +13,6 @@ from agent_toolkit._common import private_directory, process_tree
 from pytools._internal import common
 from pytools.desktop_commander_mcp import _launch
 
-# 入口の本体の先頭に終了を差し込み、サーバーを起動せずに依存の解決と読み込みだけを確かめる。  pyfltr: allow-comment
 _LOAD_DEPENDENCIES = """\
 import { registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -52,7 +49,6 @@ def _modules(entry: Path) -> Path:
 
 
 def _copy_python(base: Path, target: Path, source: Path) -> None:
-    # uvのWindows版CPythonの実行ファイル、DLL、標準ライブラリだけを使う。  pyfltr: allow-comment
     for pattern in ("python*.exe", "*.dll", "*.pyd", "*.zip"):
         for path in base.glob(pattern):
             shutil.copy2(path, target)
@@ -76,7 +72,6 @@ def _verify_entry(directory: Path, path: Path) -> None:
 
 
 def _run(directory: Path, executable: str, *arguments: str) -> None:
-    # 複製の直後は、ウイルス対策ソフトの走査でNodeの読み込みに時間がかかる。  pyfltr: allow-comment
     try:
         result = process_tree.run_with_timeout(
             [str(directory / executable), *arguments],
@@ -93,7 +88,7 @@ def _run(directory: Path, executable: str, *arguments: str) -> None:
 
 
 def prepare(node: Path, gateway: Path, commander: Path) -> tuple[Path, Path, Path, Path]:
-    # miseは依存をjunctionの先の隣に置くため、入口も実体のパスで起動する。  pyfltr: allow-comment
+    # miseは依存をjunctionの先の隣に置くため、入口も実体のパスで起動する。 pyfltr: allow-comment(外部制約)
     gateway, commander = gateway.resolve(), commander.resolve()
     base = Path(sys.base_prefix)
     source = Path(_launch.__file__).parent
@@ -126,7 +121,6 @@ def prepare(node: Path, gateway: Path, commander: Path) -> tuple[Path, Path, Pat
 
 
 def uses_shared_tools() -> bool:
-    """初回の切替前は旧bridgeの次のツール要求もmiseの旧版を使う。  pyfltr: allow-comment"""
     if sys.platform != "win32":
         return False
     root = runtime_root()

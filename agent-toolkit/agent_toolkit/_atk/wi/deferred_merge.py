@@ -14,13 +14,11 @@ _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
 def observation_only(text: str) -> bool:
-    """再開記録の値が反映後の観測だけを残すかを返す。実装commitの有無は問わない。  pyfltr: allow-comment"""
     value = observation_record.read(text)
     return value is not None and value.observing
 
 
 def observed_commit(text: str) -> str | None:
-    """再開記録の値が反映後の観測だけを残すとき、その実装commitを返す。  pyfltr: allow-comment"""
     value = observation_record.read(text)
     return value.commit if value is not None and value.observing else None
 
@@ -126,7 +124,6 @@ def obsolete(
 def _base_head(
     tree: pathlib.Path, base_branch: str | None, options: tuple[str, ...], *, local: bool = False
 ) -> tuple[str, str] | None:
-    """統合先の先端のrefとremoteを返す。系統の指定がなければ、作業ツリーのupstreamを統合先とする。  pyfltr: allow-comment"""
     if base_branch is None:
         target = git_refs.resolve_branch(tree, git_fn=partial(_capture, prefix=options), upstream=True)
         return None if target is None or target.remote is None else (target.ref, target.remote)
@@ -137,14 +134,9 @@ def _base_head(
 
 
 _PUBLISHED: set[tuple[pathlib.Path, str | None, str]] = set()
-"""公開済みと確かめたcommit。`atk serve`が一覧のたびにgitを動かさないよう、プロセスの間だけ覚える。  pyfltr: allow-comment"""
 
 
 def published(tree: pathlib.Path, text: str, *, base_branch: str | None) -> bool:
-    """反映後の観測だけが残るWIの実装commitが、公開された系統の取得済みrefに含まれるかを返す。
-
-    確かめられない時は偽を返し、後続を待たせる。  pyfltr: allow-comment
-    """
     commit = observed_commit(text)
     if commit is None or not _OID.fullmatch(commit) or partial_record.follows_observation(text):
         return False
@@ -162,11 +154,10 @@ def published(tree: pathlib.Path, text: str, *, base_branch: str | None) -> bool
 
 _RECHECK_SECONDS = 60.0
 _awaiting: dict[tuple[pathlib.Path, str | None, tuple[str, ...]], tuple[float, bool]] = {}
-"""公開待ちかを確かめた時刻と結果。`atk serve`が一覧のたびにgitを動かさないために持つ。  pyfltr: allow-comment"""
+"""`atk serve`が一覧のたびにgitを動かさないために持つ。 pyfltr: allow-comment(判断の理由)"""
 
 
 def base_known(tree: pathlib.Path, base_branch: str | None) -> bool:
-    """公開された系統の取得済みrefが手元にあるかを返す。  pyfltr: allow-comment"""
     if not tree.is_dir() or (options := _local_options(tree)) is None:
         return False
     base = _base_head(tree, base_branch, options)
@@ -174,10 +165,8 @@ def base_known(tree: pathlib.Path, base_branch: str | None) -> bool:
 
 
 def awaits_release(tree: pathlib.Path, commits: tuple[str, ...], *, base_branch: str | None) -> bool:
-    """commitのどれかが、公開された系統の取得済みrefにまだ含まれないかを返す。
-
-    手元にないcommitは、ほかの場所で採用されてまだ公開されていないとみなす。
-    系統のrefが手元になければ、待っても判定が変わらないため、待たせない。  pyfltr: allow-comment
+    """手元にないcommitは、ほかの場所で採用されてまだ公開されていないとみなす。
+    系統のrefが手元になければ、待っても判定が変わらないため、待たせない。 pyfltr: allow-comment(判断の理由)
     """
     if all((tree, base_branch, commit) in _PUBLISHED for commit in commits):
         return False

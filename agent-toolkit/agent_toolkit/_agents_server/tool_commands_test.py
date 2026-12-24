@@ -1,5 +1,3 @@
-"""`atk agents`が、更新の前から動く管理サービスへ操作を渡す時の動きを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -14,8 +12,9 @@ from mcp.types import CallToolResult, TextContent
 from agent_toolkit import atk
 from agent_toolkit._agents_server import legacy_service, service_owner_lookup, service_rpc, service_transport, tool_commands
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import delegated_session, delivery_class, runtime_environment, session_registry
-from agent_toolkit._testing.service_index_support import own_as
+from agent_toolkit._common import delegated_session, delivery_class, runtime_environment
+from agent_toolkit._testing import legacy_registry
+from agent_toolkit._testing.legacy_registry import own_as
 
 _TARGET: Any = {"endpoint": "endpoint", "process": "1:1", "generation": "g1"}
 _OWNER: Any = {"endpoint": "old", "process": "2:2", "generation": "g0"}
@@ -33,7 +32,6 @@ def _caller(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> str:
 
 
 def _serve(monkeypatch: pytest.MonkeyPatch, respond: Any) -> list[tuple[str, dict[str, Any], float]]:
-    """古い管理サービスが受付先として1つ動いている状態を作る。  pyfltr: allow-comment"""
     sent: list[tuple[str, dict[str, Any], float]] = []
     monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [_TARGET])
 
@@ -134,9 +132,9 @@ def test_an_agent_without_its_old_service_is_refused_with_the_next_step(
 ) -> None:
     monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [])
     if registered:
-        session_registry.publish(
+        legacy_registry.publish(
             _SESSION,
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             cwd="/work",
             turn_seq=1,
@@ -177,9 +175,9 @@ def test_schema_shows_mcp_tool_definition(command: str, tool: str, capsys: pytes
 
 def _register(monkeypatch: pytest.MonkeyPatch, *, alive: set[str], current: Any) -> None:
     own_as(monkeypatch, "owner")
-    session_registry.publish(
+    legacy_registry.publish(
         _SESSION,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd="/work",
         turn_seq=1,
@@ -231,7 +229,6 @@ def test_a_closed_owner_falls_back_to_the_accepting_service(
 def test_a_service_that_cannot_be_reached_is_reported_as_not_sent(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """接続できなければ要求は届いていないため、成否が不明とは案内しない。  pyfltr: allow-comment"""
     monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [{**_TARGET, "endpoint": "missing"}])
     assert _run("send-message", {"session_id": _SESSION, "prompt": "m"}) == 1
     output = capsys.readouterr().out

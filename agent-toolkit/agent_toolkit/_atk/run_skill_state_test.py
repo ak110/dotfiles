@@ -1,5 +1,3 @@
-"""run-skillの実行記録の互換読込と、読めない記録があっても起動を止めない契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -80,7 +78,6 @@ def test_legacy_isolation_env_file_record_starts_new_run(engine_env: _Env, capsy
 
 
 def test_unreadable_record_does_not_block_new_run(engine_env: _Env, capsys: pytest.CaptureFixture[str]) -> None:
-    """読めない記録は診断して残し、参照先を特定できないログを回収せずに新しい実行を起動する。"""
     root = engine_env.state / "agent-toolkit" / "run-skill"
     (root / "runs").mkdir(parents=True)
     broken = root / "runs" / f"{'3' * 32}.json"
@@ -98,7 +95,6 @@ def test_unreadable_record_does_not_block_new_run(engine_env: _Env, capsys: pyte
 
 
 def _prepare_batch_run(engine_env: _Env, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
-    """発生時と同じく待ち対象を用意し、報告の同期先を隔離したGitにする。"""
     session_id = "11111111-1111-4111-8111-111111111111"
     codex_home = tmp_path / "codex"
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
@@ -133,8 +129,6 @@ def _prepare_batch_run(engine_env: _Env, tmp_path: pathlib.Path, monkeypatch: py
 
 @pytest.mark.cpu_limit(1.0, reason="実prepare・偽ホストの子プロセス・実Gitの報告同期を通してbatchの完了を検収する。")
 def test_batch_finishes_codex_target_with_completed_old_format_record(engine_env, tmp_path, monkeypatch, capsys) -> None:
-    """旧形式の完了記録が残っていても、Codexの待ち対象を準備し、同期済み報告と処理済み範囲を残す。"""
-
     monkeypatch.setattr(session_activity, "host_processes", lambda: ())
     _write_record(
         engine_env,
@@ -179,7 +173,6 @@ def test_batch_preserves_failure_log(
     exit_code: int,
     diagnostic: str,
 ) -> None:
-    """起動前と子実行のいずれの失敗でも、同じbatchからログと診断を取得できる。"""
     session_id, notes, _remote = _prepare_batch_run(engine_env, tmp_path, monkeypatch)
     if case == "preflight":
 

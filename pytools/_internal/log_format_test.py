@@ -23,6 +23,5 @@ class TestHomeShort:
         assert _log_format.home_short(outside, home=tmp_path / "user") == str(outside)
 
     def test_nested_path(self, tmp_path: Path):
-        """深い階層も `~/.../` で短縮される (POSIX 区切り固定)。"""
         path = tmp_path / "a" / "b" / "c.txt"
         assert _log_format.home_short(path, home=tmp_path) == "~/a/b/c.txt"

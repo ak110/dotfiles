@@ -24,10 +24,6 @@ async def _fetch() -> None:
 
 
 async def refresh() -> bool:
-    """起動・継続の判定の前に観測を取り直す。  pyfltr: allow-comment
-
-    失敗の扱いと合流は`launch_refresh.refresh_for_launch_async`に従う。
-    """
     return await launch_refresh.refresh_for_launch_async("codex", _fetch)
 
 
@@ -39,10 +35,6 @@ def _observed() -> tuple[bool, codex_reserve.Reserve | None]:
 
 
 def _recoverable(limit: codex_reserve.Limit) -> bool:
-    """`codex_auto_reset`のリセット権で回復しうるかを返す。在庫が未観測なら回復しうるとする。  pyfltr: allow-comment
-
-    期間配分の判断が今のアカウントの権利の温存を選んでいれば、起動しても使わないため回復しないとする。
-    """
     if not limit.weekly_only or not config_resolution.codex_auto_reset_enabled():
         return False
     current = config_resolution.current_account("codex")
@@ -53,10 +45,6 @@ def _recoverable(limit: codex_reserve.Limit) -> bool:
 
 
 def blocking_limit() -> codex_reserve.Limit | None:
-    """手元の観測だけで、起動を止める上限到達を返す。観測は取り直さない。  pyfltr: allow-comment
-
-    起動前の検査（`start_block`）と、従量課金へ移る前に他の候補を数える判定（`configured_model`）が同じ条件を使う。
-    """
     limit = codex_reserve.limit_reached()
     if limit is None or codex_reserve.stale(limit) or should_wait("codex", limit.limit_type) or _recoverable(limit):
         return None
@@ -80,10 +68,6 @@ def _check_providers(role: str) -> bool:
 
 
 def _subscription_applies(model_type: str | None, *, direct: bool) -> bool:
-    """この起動がサブスクリプションの利用枠を使うか。  pyfltr: allow-comment
-
-    接続先が1つもなければ`StartCandidateUnavailable`を送出する。
-    """
     if direct:
         _check_providers(codex_connection.role_of(model_type))
         return True
@@ -107,7 +91,6 @@ def _subscription_block() -> StartCandidateUnavailable | None:
 
 
 def block_reset() -> float | None:
-    """`_subscription_block`が止める根拠の窓のリセット時刻。不明ならNone。表示の見直しの時刻。  pyfltr: allow-comment"""
     _, reserve = _observed()
     if reserve is not None and reserve.reached:
         return reserve.resets_at
@@ -116,11 +99,6 @@ def block_reset() -> float | None:
 
 
 def start_block(model_type: str | None, *, direct: bool = False) -> StartCandidateUnavailable | None:
-    """手元の観測だけで、Codexの候補の起動を止める理由を返す。止めなければNone。観測は取り直さない。  pyfltr: allow-comment
-
-    `direct`は`codex exec`を直接起動する入口で、委譲用の接続順・接続限定によるスキップを通さない。
-    起動の入口（`check_start`）は古い観測を取り直してからこの判定を使い、表示はこの判定をそのまま使う。
-    """
     try:
         applies = _subscription_applies(model_type, direct=direct)
     except StartCandidateUnavailable as error:
@@ -129,7 +107,6 @@ def start_block(model_type: str | None, *, direct: bool = False) -> StartCandida
 
 
 def reply_block(*, subscription: bool) -> str | None:
-    """追送を止める理由。追送は取り置きだけを見る（実行中のturnは止めない）。  pyfltr: allow-comment"""
     if not subscription:
         return None
     _, reserve = _observed()
@@ -137,10 +114,8 @@ def reply_block(*, subscription: bool) -> str | None:
 
 
 async def refresh_stale(*, reserve_only: bool = False) -> None:
-    """起動・追送の判定の前に、古い観測だけを取り直す。上限未満の古い上限の観測は取り直さない。  pyfltr: allow-comment
-
-    取り置きの観測は古ければ取り直す。上限到達の観測は古ければ取り直す（リセット予定より早い不定期のリセットを起動の前に反映するため）。
-    上限未満の古い観測は取り直さない（起動の失敗が観測を更新し、次の起動で判定できるため）。
+    """上限到達の観測は古ければ取り直す（リセット予定より早い不定期のリセットを起動の前に反映するため）。
+    pyfltr: allow-comment(判断の理由)
     """
     enabled, reserve = await run_file_operation(_observed)
     if enabled and codex_reserve.stale(reserve):

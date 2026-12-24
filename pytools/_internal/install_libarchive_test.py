@@ -66,7 +66,6 @@ def test_extract_dlls_places_only_bin_dlls(tmp_path: pathlib.Path, monkeypatch: 
 
 
 def test_decompress_zst_rejects_output_over_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """展開後のサイズが上限を超える入力は途中の内容を返さず失敗させる。"""
     monkeypatch.setattr(install_libarchive, "_MAX_DECOMPRESSED_SIZE", 16)
 
     with pytest.raises(ValueError, match="上限"):
@@ -118,10 +117,6 @@ class _Repository:
 
 @pytest.fixture(name="windows_env")
 def windows_env_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, _Repository, list[str]]:
-    """Windowsの導入先・DLL探索・HTTP・ユーザーPATHを隔離し、消費側と同じ解決条件で判定させる。
-
-    ロードは配置先に本体と全依存DLLが揃う場合だけ成功する（`ctypes`のDLL loaderと同じ成立条件）。
-    """
     install_dir = tmp_path / "libarchive"
     repository = _Repository()
     path_writes: list[str] = []
@@ -132,7 +127,6 @@ def windows_env_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(libarchive_resolver.sys, "platform", "win32")
     monkeypatch.setattr(libarchive_resolver.os, "add_dll_directory", lambda _path: None, raising=False)
     monkeypatch.setattr(libarchive_resolver.ctypes.util, "find_library", lambda _name: None)
-    # 導入処理はプロセス環境の`LIBARCHIVE`を設定するため、終了時に元の状態へ戻すよう記録してから外す。
     monkeypatch.setenv("LIBARCHIVE", "")
     monkeypatch.delenv("LIBARCHIVE")
 
@@ -162,7 +156,6 @@ class _Records(logging.Handler):
 
 
 def _run(monkeypatch: pytest.MonkeyPatch) -> tuple[bool, str]:
-    """導入処理を1回実行し、更新の有無とログを返す。プロセス環境の`LIBARCHIVE`は実行ごとに戻す。"""
     monkeypatch.delenv("LIBARCHIVE", raising=False)
     handler = _Records()
     install_libarchive.logger.addHandler(handler)
@@ -191,7 +184,6 @@ def test_partial_placement_is_reinstalled(windows_env, monkeypatch: pytest.Monke
 
 @pytest.mark.parametrize("failure", ["unreachable", "broken", "missing"])
 def test_rerun_after_interrupted_download_completes(windows_env, monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
-    """後続パッケージの取得（HTTP）・展開・最新版の検出の失敗で本体だけ残っても、再実行で取得して完了する。"""
     install_dir, repository, path_writes = windows_env
     getattr(repository, failure).add("pkg-zlib")
 
@@ -320,10 +312,6 @@ def _repack(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) 
 def test_consumer_detects_missing_dependency_and_recovers_after_reinstall(
     windows_env, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """依存DLLが欠けた導入先では公開`repack-archive`も読み込み失敗を検出し、再導入後は同じ入力を再パックできる。
-
-    導入側と消費側の判定がずれると、導入は完了と表示されたままアーカイブ処理だけが失敗するか、その逆になる。
-    """
     install_dir, repository, _path_writes = windows_env
     assert _run(monkeypatch)[0]
     (tmp_path / "work").mkdir()
@@ -350,7 +338,6 @@ def test_consumer_detects_missing_dependency_and_recovers_after_reinstall(
 
 
 def test_database_uses_exact_name_and_current_filename_with_transitive_dependencies(windows_env, monkeypatch):
-    """類似名や文字列版順を使わず、メタパッケージ・重複・循環を含む依存を各1回取得する。"""
     _install_dir, repository, _path_writes = windows_env
     empty = _package({})
     repository.catalog = {
@@ -392,7 +379,6 @@ def test_database_rejects_unsafe_download_filename(windows_env, monkeypatch, fil
 
 
 def test_hardlink_dll_uses_archive_member_without_extracting_target_path(windows_env, monkeypatch):
-    """必要な別名を配置し、参照先をディスク上の相対パスへ展開しない。"""
     install_dir, repository, _path_writes = windows_env
     package = _package(
         {
@@ -422,7 +408,6 @@ def test_hardlink_dll_uses_archive_member_without_extracting_target_path(windows
     ],
 )
 def test_hardlink_dll_rejects_missing_or_cyclic_target(windows_env, monkeypatch, members):
-    """参照先欠落と循環を無視して導入完了へ進めない。"""
     install_dir, repository, path_writes = windows_env
     repository.catalog = {"pkg-archive": ("pkg-archive-1.pkg.tar.zst", _package(members), ())}
 
@@ -436,7 +421,6 @@ def test_hardlink_dll_rejects_missing_or_cyclic_target(windows_env, monkeypatch,
 
 @pytest.mark.parametrize("name", ["mingw64/bin/CON.dll", "mingw64/bin/other:stream.dll", "mingw64/bin/C:escape.dll"])
 def test_dll_rejects_windows_reserved_filename(windows_env, monkeypatch, name):
-    """Windowsの予約名や代替データストリームへの書き込みを拒否する。"""
     install_dir, repository, path_writes = windows_env
     repository.catalog = {"pkg-archive": ("pkg-archive-1.pkg.tar.zst", _package({name: b"dll"}), ())}
 

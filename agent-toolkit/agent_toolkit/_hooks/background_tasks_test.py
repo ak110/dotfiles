@@ -1,5 +1,3 @@
-"""background_tasksの契約テスト。"""
-
 import pathlib
 
 import pytest
@@ -29,7 +27,6 @@ _TEXT = "作業途中です。"
 
 
 def test_waiting_tool_does_not_count_as_running_background_task(tmp_path: pathlib.Path) -> None:
-    """待機系ツールだけで定期確認を再装着しないが、実背景が残る時は装着する。"""
     path = str(_write_transcript(tmp_path, [_assistant_entry([{"type": "tool_use", "id": "cron", "name": "CronCreate"}])]))
     assert pending_async_status(path, "background-status", session_state=None) == "pending"
     assert (
@@ -44,28 +41,6 @@ def test_waiting_tool_does_not_count_as_running_background_task(tmp_path: pathli
 
 
 class TestIsPendingAsyncWork:
-    """`is_pending_async_work` の判定を網羅するテスト。
-
-    tool_use 種別 × {Agent / ScheduleWakeup / CronCreate / Monitor / Bash背景 / Bash前景 / その他 / なし}
-    と未完了background task（Agent・Bash双方）× {なし / 起動のみ / 起動と通知ペア} の
-    同値分割で組み合わせを検証する。
-
-    SendMessage背景再開テスト群は以下の観点を網羅する。
-
-    - SendMessage呼び出しと背景再開tool_resultが存在する場合に`True`を返す（誤発動防止のコア）
-    - 現行形式（`toolUseResult.resumedAgentId`を持ち本文に旧マーカーを含まない）でも`True`を返し、
-      同`tool_use_id`の完了通知で`False`へ相殺される
-    - `resumedAgentId`を持たない旧形式は本文マーカーとの一致判定へフォールバックして`True`を返す（後方互換）
-    - `resumedAgentId`が非文字列の場合は構造化フィールド判定が成立せず本文マーカーの有無で決まる
-    - 現行形式でもSendMessage呼び出し由来でない`tool_use_id`は加算しない（誤検知防止）
-    - 同`tool_use_id`の旧形式完了通知（user textブロック内`<task-notification>`）で`False`へ相殺される
-    - 同`tool_use_id`の新形式完了通知（`type=="attachment"`・`commandMode=="task-notification"`）でも`False`へ相殺される
-    - tool_result contentが文字列形式でも`True`を返す（content形式バリエーション）
-    - マーカーを含まない同期SendMessage tool_resultのみの場合は`False`を返す（過剰抑止防止）
-    - SendMessage呼び出しなしでマーカー文字列が他ツール出力に含まれる場合は`False`を返す（誤検知防止）
-    - sidechain内のSendMessage呼び出し・背景再開tool_resultは対象外で`False`を返す
-    """
-
     @pytest.mark.parametrize(
         ("tool_block", "expected"),
         [
@@ -132,10 +107,6 @@ class TestIsPendingAsyncWork:
         ],
     )
     def test_pending_background_agent(self, tmp_path: pathlib.Path, pending_entries: list[dict], expected: bool):
-        """直前ターンの最後のtool_useはRead（非同期でない）。
-
-        background Agentの起動・通知の有無のみで結果が決まることを検証する。
-        """
         entries: list[dict] = [_user_entry("hello")]
         entries.extend(pending_entries)
         entries.append(_user_entry("続きをお願いします"))
@@ -330,7 +301,6 @@ class TestIsPendingAsyncWork:
 
     @pytest.mark.parametrize("phrase", _QUOTED_NOTICE_PHRASES)
     def test_mcp_result_quoting_notice_is_not_pending(self, tmp_path: pathlib.Path, phrase: str) -> None:
-        """MCPの`tool_result`本文の途中に移行通知の文言を含むだけでは未完了の非同期作業にしない。"""
         quoted = f"background_tasks_test.py:1: {phrase.format(task_id='task-1')}"
         transcript = _write_transcript(
             tmp_path,

@@ -1,5 +1,3 @@
-"""担当のDBに残した返答の読み方と、返答を待たない側へ届ける通知の文面。DBは読み書きしない。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -10,11 +8,9 @@ from typing import Any, Literal
 from agent_toolkit._common import delivery_class
 
 type DeliveryMark = Literal["reserved", "accepted", "unconfirmed", "not_delivered"]
-"""追送の配送の状態。管理サービスの配送の記録と同じ値を使う。  pyfltr: allow-comment"""
 
 
 def delivery_mark(request: sqlite3.Row, response: Mapping[str, Any]) -> DeliveryMark:
-    """追送が担当へ渡ったかを、確定した返答から決める。  pyfltr: allow-comment"""
     delivery, error = response.get("delivery"), response.get("error") or {}
     if delivery in {"steered", "reply_started", "queued"}:
         return "accepted"
@@ -28,7 +24,6 @@ def delivery_mark(request: sqlite3.Row, response: Mapping[str, Any]) -> Delivery
 
 
 def sent_mark(request: sqlite3.Row) -> DeliveryMark:
-    """保存した追送の、今の配送の状態を返す。  pyfltr: allow-comment"""
     response = json.loads(request["response"] or "{}")
     if request["consumed_at"] is None and response.get("delivery") != "steered":
         return "reserved"
@@ -36,10 +31,6 @@ def sent_mark(request: sqlite3.Row) -> DeliveryMark:
 
 
 def unhandled_section(received: Sequence[str], inherited: Sequence[str]) -> str:
-    """前の会話が処置していないことがある追送を、新しい会話の依頼の末尾へ載せる節にする。
-
-    `inherited`は、前の会話も同じ形で引き継ぎ、最初のturnを終える前に止まったために残る追送である。  pyfltr: allow-comment
-    """
     section = ""
     if received:
         section += (
@@ -58,9 +49,8 @@ def unhandled_section(received: Sequence[str], inherited: Sequence[str]) -> str:
 
 
 def undelivered_notice(request: sqlite3.Row, response: Mapping[str, Any]) -> str | None:
-    """受け付けたと答えた追送が渡らなかった時の通知を返す。渡っていればNoneを返す。  pyfltr: allow-comment
-
-    届いたか分からない時に送り直しを勧めると、始まった依頼が2回実行されるため、未配送と確定した時だけ勧める。
+    """届いたか分からない時に送り直しを勧めると、始まった依頼が2回実行されるため、未配送と確定した時だけ勧める。
+    pyfltr: allow-comment(判断の理由)
     """
     if (mark := delivery_mark(request, response)) == "accepted":
         return None
@@ -78,10 +68,10 @@ def undelivered_notice(request: sqlite3.Row, response: Mapping[str, Any]) -> str
 
 
 def failed_opening(error: Mapping[str, Any], *, stopped: bool) -> tuple[str, str]:
-    """失敗した起動か交代の、理由と次の操作を返す。  pyfltr: allow-comment
+    """失敗した起動か交代の、理由と次の操作を返す。
 
     待機で届く通知と`start_status`の両方が使い、頼み直してよいかの答えを食い違わせない。
-    同じ要求IDでは起動し直さないため、頼み直す時の要求IDも示す。
+    同じ要求IDでは起動し直さないため、頼み直す時の要求IDも示す。 pyfltr: allow-comment(判断の理由)
     """
     if stopped:
         action = "中断を頼んでいない場合だけ、新しい要求IDで頼み直す"

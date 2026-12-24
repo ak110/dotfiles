@@ -66,10 +66,6 @@ def test_pytest_replay_registers_pending_under_test_root(
 
 @pytest.mark.parametrize("isolated", [True, False], ids=["isolated-probe", "default-store"])
 def test_one_shot_probe_registers_pending_only_in_its_store(tmp_path: pathlib.Path, isolated: bool) -> None:
-    """単発スクリプトは隔離の区間内で再生した入力を試験用の保存先へ登録し、プロセス環境が指す保存先を変えない。
-
-    対照では、隔離を指定しない最上位のSessionStartが、実運用の代わりにプロセス環境が指す一時領域へ登録される。
-    """
     probe_root = tmp_path / "probe-root"
     default_store = tmp_path / "default-store"
     script_dir = tmp_path / "script"

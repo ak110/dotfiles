@@ -1,5 +1,3 @@
-"""setup_miseのwindowsの試験。"""
-
 import os
 from pathlib import Path
 
@@ -18,8 +16,6 @@ from pytools._internal.setup_mise_test_helpers import _windows_env as _windows_e
 
 
 class TestRunWindowsPathSetup:
-    """Windows 分岐: ユーザー PATH への shims 追加と既存検出を `run()` 経由で検証する。"""
-
     def test_appends_shims_when_missing(self, windows_env: _WindowsState):
         windows_env["existing"] = (r"C:\Windows", _WinregFake.REG_SZ)
         _setup_mise.run()
@@ -27,7 +23,6 @@ class TestRunWindowsPathSetup:
         assert len(writes) == 1
         assert writes[0]["name"] == "Path"
         assert writes[0]["value"] == r"C:\Windows;%LOCALAPPDATA%\mise\shims"
-        # REG_SZ で保持されていても REG_EXPAND_SZ へ昇格させる
         assert writes[0]["type"] == _WinregFake.REG_EXPAND_SZ
         assert windows_env["broadcasts"] == 1
 
@@ -113,8 +108,6 @@ class TestWindowsProcessPathPriority:
 
 
 class TestWindowsMiseSubprocessEnvironment:
-    """Windowsのmise子プロセスが管理対象の.NET共有ルートを優先することを検証する。"""
-
     def test_prepends_default_dotnet_root(
         self,
         windows_env: _WindowsState,
@@ -159,13 +152,6 @@ class TestWindowsMiseSubprocessEnvironment:
 
 
 class TestNonInteractiveEnvInjection:
-    """全mise CLI呼び出しに無人セットアップ用の環境変数が注入されることを確認する。
-
-    aqua/npm バックエンドの初回ダウンロード時に確認プロンプトでブロックする事象を
-    防ぎ、版一覧取得の上限を延長するため、trust・ls・installの各サブコマンドが
-    env_overrides付きで呼ばれる。
-    """
-
     def test_all_mise_invocations_receive_env_overrides(
         self,
         monkeypatch: pytest.MonkeyPatch,

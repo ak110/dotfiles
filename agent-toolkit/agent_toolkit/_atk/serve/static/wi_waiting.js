@@ -1,4 +1,3 @@
-// 判断待ちの一覧の並びで、開いている詳細から前後の項目へ移る。 pyfltr: allow-comment
 import {
   setBusy
 } from "./common.js";
@@ -6,7 +5,7 @@ import {
   byId, pendingDetailButton, wiState
 } from "./wi_state.js";
 import {
-  applyPagination, beginUserListOperation, endUserListOperation
+  adoptDisplayedList, applyPagination, beginUserListOperation, endUserListOperation
 } from "./wi_list.js";
 import {
   api, deliverOperationFailure, deliverOperationMessage, resolveFailure
@@ -15,7 +14,7 @@ import {
   buildQuery, renderEntries
 } from "./wi_list_render.js";
 import {
-  displayEntry, focusLatestPost
+  detailRead, displayEntry, focusLatestPost, reloadOpenDetailFromExternalChange
 } from "./wi_detail.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 
@@ -28,9 +27,7 @@ export function renderWaitingNavigation() {
   byId('waiting-progress').textContent = index < 0
     ? `判断待ち ${wiState.pagination.total_count}件（現在の項目は一覧の対象外）`
     : `判断待ち ${(wiState.currentPage - 1) * wiState.pagination.page_size + index + 1} / ${wiState.pagination.total_count}件`;
-  // 移動か送信を待つ間は止める。移動で押したボタンは受け付けだけを止め、フォーカスを残す。 pyfltr: allow-comment
   const waitingFor = button => pendingDetailButton() || wiState.waitingMovePending && button.getAttribute('aria-busy') !== 'true';
-  // 一覧はファイル名の昇順なので、一覧から外れた項目でも前後を名前の比較で決められる。 pyfltr: allow-comment
   const [previous, next] = [byId('waiting-previous-button'), byId('waiting-next-button')];
   previous.disabled = Boolean(waitingFor(previous)) ||
     !(wiState.currentPage > 1 || wiState.entries.some(item => item.filename < entry.filename));
@@ -38,7 +35,6 @@ export function renderWaitingNavigation() {
     !(wiState.currentPage < wiState.pagination.page_count || wiState.entries.some(item => item.filename > entry.filename));
 }
 
-// 指定した方向の項目を近い順に返す。`payload`は、その項目を含むページの一覧の応答。 pyfltr: allow-comment
 async function waitingNeighbors(filename, direction) {
   const found = [];
   let payload;
@@ -56,15 +52,16 @@ async function waitingNeighbors(filename, direction) {
 function applyWaitingList(payload) {
   wiState.entries = payload.entries;
   applyPagination(payload);
+  adoptDisplayedList();
 }
 
 export async function moveWaiting(direction) {
   const origin = wiState.currentEntry;
   if (!origin || wiState.displayMode !== 'waiting' || wiState.waitingMovePending || pendingDetailButton()) return;
-  const sessionGeneration = wiState.detailSessionGeneration;
+  const {visit} = detailRead;
   const button = byId(direction > 0 ? 'waiting-next-button' : 'waiting-previous-button');
   const stillCurrent = () => wiState.displayMode === 'waiting' && byId('detail-dialog').open &&
-    sessionGeneration === wiState.detailSessionGeneration && wiState.currentEntry?.filename === origin.filename;
+    detailRead.isCurrent(visit) && wiState.currentEntry?.filename === origin.filename;
   const listOperation = beginUserListOperation();
   setBusy(button, true);
   wiState.waitingMovePending = true;
@@ -85,8 +82,6 @@ export async function moveWaiting(direction) {
       if (!stillCurrent()) return;
       applyWaitingList(payload);
       renderEntries(payload.warnings || []);
-      wiState.detailSessionGeneration += 1;
-      wiState.detailRequestGeneration += 1;
       wiState.detailOriginKey = detail.filename;
       displayEntry(detail);
       byId('detail-dialog-body').scrollTop = 0;
@@ -102,9 +97,9 @@ export async function moveWaiting(direction) {
   } finally {
     setBusy(button, false);
     wiState.waitingMovePending = false;
-    wiState.detailReloadDeferred = false;
     syncDetailMutationAvailability();
     endUserListOperation(listOperation);
+    if (detailRead.takePending()) void reloadOpenDetailFromExternalChange();
   }
   if (!stillCurrent()) return;
   if (exhausted) deliverOperationMessage(`判断待ちの${direction > 0 ? '後ろ' : '前'}に項目はありません。`);

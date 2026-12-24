@@ -1,11 +1,3 @@
-"""列の担当が2人に重なった時の、「入れる」（`lane_merge_queue.land`）の有界の網羅検査。
-
-実際の`land`を、統合先・WI・検証をメモリーに置いて動かし、読み書きの直前で止めて全ての順序を列挙する。
-2人の担当AとBが同じ列の別々の候補を入れ、ユーザーUがWIを取り消し、Aは統合先を進めた直後に止まることがある。
-最後に、次の担当が残った変更の採用を終える。
-性質と範囲は`.claude/skills/lane-allocation-interleavings/SKILL.md`「マージキュー」にある。  pyfltr: allow-comment
-"""
-
 import contextlib
 import pathlib
 from typing import Any
@@ -22,11 +14,10 @@ _MUTANT = interleaving_mutants.selected(
 )
 _BASE = "base"
 _CHANGES = {"x": "X.md", "y": "Y.md"}
-"""枝（先端も同じ名前で表す）と、そのWI。  pyfltr: allow-comment"""
 
 
 class _Killed(BaseException):
-    """担当のプロセスが止まったことを表す。  pyfltr: allow-comment"""
+    pass
 
 
 class _World:
@@ -35,7 +26,6 @@ class _World:
 
     def reset(self) -> None:
         self.contents = {_BASE: frozenset[str]()}
-        """commitと、それが含む変更。  pyfltr: allow-comment"""
         self.develop = _BASE
         self.wis = dict.fromkeys(_CHANGES.values(), "inbox")
         self.fetched: dict[str, str] = {}
@@ -107,7 +97,7 @@ class _World:
                 self.wis[name] = "adopted"
 
     def cancel(self) -> None:
-        """検証の間に取り消す。検証を終えた後の列の読み直しより後の取り消しは、間に合わなくてよい。  pyfltr: allow-comment"""
+        """検証を終えた後の列の読み直しより後の取り消しは、間に合わなくてよい。 pyfltr: allow-comment(判断の理由)"""
         modelcheck.step("wis", write=True, label="cancel")
         if self.wis["X.md"] == "inbox" and "x" not in self.contents[self.develop]:
             self.wis["X.md"] = "hold"
@@ -130,7 +120,6 @@ def _install(monkeypatch: pytest.MonkeyPatch, world: _World, *, kill: bool) -> N
     monkeypatch.setattr(
         lane_merge_queue, "settings", lambda _tree, _commit: merge_queue_settings.Settings(["check"], "guide.md")
     )
-    # 候補の形と中身の検査は、実Gitを使う`lane_merge_queue_test.py`で確かめる。  # pyfltr: allow-comment
     for name in ("_verify_merges", "_verify_wis"):
         monkeypatch.setattr(lane_merge_queue, name, lambda *_values: None)
     for name in ("_delete_branch", "_advance_checkout"):
@@ -238,7 +227,8 @@ def test_two_workers_never_lose_or_repeat_a_change(
             world.land(tmp_path / "next", left)
         states = tuple(f"{name}={state}{'+' if name[0].lower() in landed else ''}" for name, state in world.wis.items())
         results[states] = results.get(states, 0) + 1
-        # pushの直前の読み直しより後の取り消しは間に合わず、変更だけが入る。取り消したWIは採用しない。  # pyfltr: allow-comment
+        # pushの直前の読み直しより後の取り消しは間に合わず、変更だけが入る。取り消したWIは採用しない。
+        # pyfltr: allow-comment(判断の理由)
         if any((world.wis[wi] == "adopted") != (name in landed and world.wis[wi] != "hold") for name, wi in _CHANGES.items()):
             found.append("性質14: 入った変更とWIの採用が一致しない")
         if not landed:

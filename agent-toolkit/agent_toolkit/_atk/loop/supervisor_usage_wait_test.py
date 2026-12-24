@@ -1,8 +1,3 @@
-"""`running`のまま利用上限の解除を待つオーケストレーターを交代させる振る舞い。  pyfltr: allow-comment
-
-外部（agents_server）は`supervisor_test`の偽物で置き換え、照会の判定は`atk agents show`の形から作る。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -36,7 +31,6 @@ def _ops(tmp_path: pathlib.Path) -> FakeOps:
 
 
 def test_running_orchestrator_past_the_reset_is_replaced(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """2026-12-09、agents_serverが解除待ちを再開せず、誰もオーケストレーターを起こさなかった。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     resets = NOW + 10 + 899
     ops.quota[orchestrator] = _waiting(resets)
@@ -100,7 +94,6 @@ def test_long_wait_keeps_predecessor_until_a_successor_can_start(tmp_path: pathl
 def test_early_recovery_returns_claude_before_the_reset(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, successor: str
 ) -> None:
-    """2026-12-24、週の解除まで数日残してリセット権を使うと、枠が戻っても巡回が止まり続ける形だった。  pyfltr: allow-comment"""
     monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
     supervisor, predecessor = _started(tmp_path, ops)
     now = NOW + 10
@@ -133,7 +126,6 @@ def test_early_recovery_returns_claude_before_the_reset(
 
 
 def _restart_with_state_of_the_previous_version(tmp_path: pathlib.Path, ops: FakeOps) -> sv.Supervisor:
-    """回復の確認の起点を書かない版が保存した状態を読み、起動し直す。  pyfltr: allow-comment"""
     path = tmp_path / "supervisor" / "state.json"
     raw = json.loads(path.read_text(encoding="utf-8"))
     del raw["claude_rejection"]
@@ -146,7 +138,6 @@ def _restart_with_state_of_the_previous_version(tmp_path: pathlib.Path, ops: Fak
 def test_every_claude_wait_ends_soon_after_an_early_recovery(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, wait: str, restarted: bool
 ) -> None:
-    """2026-12-24、確認の起点の記録がない待ちでは、枠が戻っても元の期限まで回復を1度も確かめなかった。  pyfltr: allow-comment"""
     monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
     release = NOW + 4 * 86400
     now = NOW + 10
@@ -193,7 +184,6 @@ def test_every_claude_wait_ends_soon_after_an_early_recovery(
 def test_a_kept_conversation_ends_the_claude_wait_when_claude_is_the_only_candidate(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, limit_type: str
 ) -> None:
-    """替える先がなく会話を残す間も、点検のたびに同じ拒否を新しい拒否として扱わない。  pyfltr: allow-comment"""
     monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
     supervisor, _ = _started(tmp_path, ops)
     monkeypatch.setattr(
@@ -217,7 +207,6 @@ def test_a_kept_conversation_ends_the_claude_wait_when_claude_is_the_only_candid
 def test_claude_quota_without_observations_is_retried_before_its_reset(
     tmp_path: pathlib.Path, ops: FakeOps, status: str
 ) -> None:
-    """回復を観測できない種類の枠では、解除予定が数日先でも、起動を断られた時と同じ間隔で試し直す。  pyfltr: allow-comment"""
     supervisor, predecessor = _started(tmp_path, ops)
     quota = dataclasses.replace(_waiting(NOW + 4 * 86400), waits=False, limit_type="seven_day_overage_included")
     ops.quota[predecessor] = quota
@@ -238,7 +227,6 @@ def test_claude_quota_without_observations_is_retried_before_its_reset(
 
 
 def test_a_new_claude_wait_ignores_observations_before_its_rejection(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """期限が切れて起動を試し、また断られたら、2度目の拒否より後の観測だけで回復を確かめる。  pyfltr: allow-comment"""
     ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", _GUARDED))
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     supervisor.step(NOW, "gen-1")
@@ -460,7 +448,6 @@ def test_candidate_absence_is_saved_but_failed_reads_keep_the_last_observation(
 def test_no_candidates_is_a_quota_wait_when_every_engine_is_limited(
     items: list[tuple[str, str, str]], expected: tuple[bool, set[str]]
 ) -> None:
-    """2026-12-09、利用枠で候補が残らない起動を失敗に数え、休みの通知を繰り返していた。  pyfltr: allow-comment"""
     assert supervisor_records.launch_quota(_no_candidates(*items), ()) == expected
 
 
@@ -484,7 +471,6 @@ def test_quota_exhausted_uses_observed_engines_without_reclassifying_the_failure
 
 
 def test_quota_only_resolution_failure_neither_counts_nor_notifies(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """利用枠で候補が残らない起動は、ユーザーにできることが無いため、停止の回数に数えず通知もしない。  pyfltr: allow-comment"""
     ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "test", _GUARDED), ("codex", "model-a", _LIMITED))
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     at = NOW
@@ -517,7 +503,6 @@ def test_unavailable_with_only_quota_reasons_is_a_quota_wait() -> None:
 
 
 def test_agy_quota_with_other_engines_limited_is_a_quota_wait() -> None:
-    """2026-12-09、agyの利用上限が理由の無い失敗として届き、利用枠の待ちにならなかった。  pyfltr: allow-comment"""
     agy = antigravity_cli.describe_quota("Third-party quota reached. Resets in 150h1m59s.", None)
     launch = _unavailable(("agy", "model-c", agy), ("claude", "test", _GUARDED), ("codex", "model-a", _LIMITED))
     assert supervisor_records.launch_quota(launch, ()) == (True, {"agy", "claude", "codex"})
@@ -525,10 +510,6 @@ def test_agy_quota_with_other_engines_limited_is_a_quota_wait() -> None:
 
 
 def test_persistent_non_quota_launch_failure_notifies_once_with_the_reason(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """2026-12-09、agyの失敗と他のengineの利用枠が重なり、30分ごとに理由の無い休止の通知が届いていた。  pyfltr: allow-comment
-
-    休止は自動で試し直すため通知しない。利用枠以外の同じ理由で起動できない状態が続いた時だけ、その理由を添えて1回通知する。
-    """
     launch = _unavailable(("agy", "model-c", _AGY_FAILED), ("claude", "test", _GUARDED), ("codex", "model-a", _LIMITED))
     assert supervisor_records.launch_failure_reason(launch) == "agy: agy CLI failed"
     ops.server_start = lambda _key, _arguments: launch
@@ -568,10 +549,6 @@ def test_orchestrator_that_keeps_stopping_notifies_once(tmp_path: pathlib.Path, 
 
 
 def test_orchestrator_that_stops_slowly_across_pauses_notifies_once(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """各世代が25分生きて止まると、止まり続ける記録の間隔は休止と停止の窓をまたいで2時間近く空く。  pyfltr: allow-comment
-
-    記録の間隔で止んだとみなして数え直すと、通知の上限に届かず永久に通知されない。
-    """
     supervisor, _orchestrator = _started(tmp_path, ops)
     at = NOW
     for _ in range(sv.FAILURE_LIMIT * 6):
@@ -585,7 +562,6 @@ def test_orchestrator_that_stops_slowly_across_pauses_notifies_once(tmp_path: pa
 
 
 def test_agy_quota_at_launch_keeps_other_agy_models(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """agyの上限はモデルの系統ごとのため、engine全体を外さず、agents_serverの候補ごとの記録に任せる。  pyfltr: allow-comment"""
     agy = antigravity_cli.describe_quota("Third-party quota reached. Resets in 150h1m59s.", None)
     launch = _unavailable(("agy", "model-c", agy), ("claude", "test", _GUARDED), ("codex", "model-a", _LIMITED))
     ops.server_start = lambda _key, _arguments: launch
@@ -625,7 +601,6 @@ def _with_resets(launch: supervisor_records.Launch, resets: dict[str, float]) ->
 def test_launch_waits_until_the_earliest_reset_when_every_limited_candidate_has_one(
     tmp_path: pathlib.Path, ops: FakeOps
 ) -> None:
-    """2026-12-09、全候補が利用枠で塞がる間も30分ごとに後任の起動を試していた。  pyfltr: allow-comment"""
     agy = antigravity_cli.describe_quota("観測残量0%", None)
     earliest = NOW + 7 * 3600
     launch = _with_resets(
@@ -652,7 +627,6 @@ def test_launch_keeps_the_regular_retry_when_a_limited_candidate_has_no_reset(tm
 
 
 def test_launch_refused_by_a_model_quota_waits_for_that_quota(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """全体の枠に余りがあっても、起動を断ったモデル別の枠が戻るまで、起動の間隔を縮めない。  pyfltr: allow-comment"""
     kind = "seven_day_overage_included"
     ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", f"429:{kind}"))
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
@@ -666,7 +640,6 @@ def test_launch_refused_by_a_model_quota_waits_for_that_quota(tmp_path: pathlib.
 def test_a_predecessor_that_resumes_before_the_handoff_starts_keeps_its_turn(
     tmp_path: pathlib.Path, ops: FakeOps, resumed: bool
 ) -> None:
-    """後任を始められない間に解除されると、前任は次のturnを進めている。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.quota[orchestrator] = _waiting(NOW + 3600)
     ops.connections[orchestrator] = ("claude", "subscription")

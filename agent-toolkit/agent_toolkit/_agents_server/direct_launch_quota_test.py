@@ -67,17 +67,12 @@ def test_claude_direct_launch_blocks_even_when_credits_lead_delegation_order(mon
 def test_claude_direct_launch_paces_only_new_process_loop_work(
     monkeypatch: pytest.MonkeyPatch, caller: str, finishing: bool, blocked: bool
 ) -> None:
-    """起動元の会話（環境変数）がオーケストレーターの、仕上げでない起動だけを止める。  pyfltr: allow-comment
-
-    レーンの担当などの起動は申告（`finishing`）がなくても止めない。変更前はレーンの担当の起動も止めていた。
-    """
     from agent_toolkit._agents_server import managed_interrupt
 
     now = 2_000_000_000
     monkeypatch.setattr(usage_refresh.time, "time", lambda: now)
     monkeypatch.setattr(time, "time", lambda: now)
     usage_settings.record_metadata("claude", {"account": "direct-test", "contract": "max"})
-    # 週の半分の経過で使用率60%は、経過の割合を超えている。  pyfltr: allow-comment
     weekly = {"kind": "weekly_all", "percent": 60.0, "resets_at": now + 7 * 86400 // 2}
     usage_refresh.record_claude_report({"rate_limits": {"limits": [weekly]}}, contract="max")
     monkeypatch.setattr(managed_interrupt, "launched_by_supervisor", lambda session_id, **_kwargs: session_id == "orchestrator")

@@ -43,7 +43,6 @@ type _Given = str | tuple[str, str] | None
 
 
 def _answer(monkeypatch: pytest.MonkeyPatch, given: dict[str, _Given]) -> list[tuple[str, ...]]:
-    """接続先が名乗る名前（とOSの種類）を与え、照会した接続先の記録を返す。Noneなら応答しない。  pyfltr: allow-comment"""
     asked: list[tuple[str, ...]] = []
 
     def one(value: _Given) -> place_status.Answer:
@@ -80,7 +79,6 @@ def _run(notes: pathlib.Path, runner: _Runner) -> int:
 def test_asks_the_owner_host_to_reconcile_through_its_remote_hosts_entry(
     notes: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """別ホストの処理中は、ホスト名が一致するremote_hostsの接続先で確かめさせ、ここでは書き換えない。  pyfltr: allow-comment"""
     path = _write(notes, "circe")
     before = path.read_text(encoding="utf-8")
     runner = _Runner()
@@ -98,7 +96,6 @@ def test_asks_the_owner_host_to_reconcile_through_its_remote_hosts_entry(
 def test_unreachable_owner_host_leaves_the_item_processing(
     notes: pathlib.Path, capsys: pytest.CaptureFixture[str], runner: _Runner
 ) -> None:
-    """所有者のホストへ届かない時は、このホストで戻さずに失敗を示す。  pyfltr: allow-comment"""
     path = _write(notes, "circe")
     assert _run(notes, runner) == 1
     assert "戻していない" in capsys.readouterr().err
@@ -109,7 +106,6 @@ def test_unreachable_owner_host_leaves_the_item_processing(
 def test_an_owner_behind_an_ssh_alias_is_found_by_the_name_it_gives(
     notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """SSHの別名で登録した場所の所有は、相手が名乗った名前で接続先を見つけ、別名で接続する。  pyfltr: allow-comment"""
     _write(notes, "helios")
     asked = _answer(monkeypatch, {"stheno": "aki@helios", "eco@circe": "eco@circe"})
     runner = _Runner()
@@ -121,7 +117,6 @@ def test_an_owner_behind_an_ssh_alias_is_found_by_the_name_it_gives(
 def test_an_owner_matching_no_place_is_left_processing(
     notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """応答した名前にも当たらない所有者は、照合を頼まず、戻さずに示す。  pyfltr: allow-comment"""
     path = _write(notes, "helios")
     before = path.read_text(encoding="utf-8")
     _answer(monkeypatch, {"stheno": None, "eco@circe": "eco@circe"})
@@ -153,7 +148,6 @@ def test_nothing_to_ask_without_other_host_items(notes: pathlib.Path, capsys: py
 def test_match_hosts_compares_the_host_and_the_named_user(
     monkeypatch: pytest.MonkeyPatch, owner: Place, expected: str | None
 ) -> None:
-    """OSの種類を持たない応答か記録では、名前だけで当てる。  pyfltr: allow-comment"""
     _answer(monkeypatch, {"stheno": ("ms@STHENO", "Windows"), "eco@circe": "eco@circe"})
     assert _matched(owner, ["stheno", "eco@circe"]) == ([] if expected is None else [expected])
 
@@ -191,7 +185,6 @@ def test_windows_and_wsl_with_the_same_name_are_told_apart(
 def test_an_owner_without_a_system_is_asked_at_every_place_of_that_name(
     notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """旧版の記録でWindowsとWSLのどちらかが決まらなければ、両方で照合し、片方の失敗を成功と示さない。  pyfltr: allow-comment"""
     _write(notes, "circe")
     given: dict[str, _Given] = {"stheno": ("eco@circe", "Windows"), "eco@circe": ("eco@circe", "Linux")}
     _answer(monkeypatch, given)
@@ -206,7 +199,6 @@ def test_an_owner_without_a_system_is_asked_at_every_place_of_that_name(
 def test_a_silent_entry_is_tried_but_not_reported_as_the_owners_place(
     notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """稼働の照会に応答しない接続先は値で当てて試し、届いても所有者の場所で照合したとは示さない。  pyfltr: allow-comment"""
     _write(notes, "circe")
     _answer(monkeypatch, {"stheno": None, "eco@circe": None})
     runner = _Runner()

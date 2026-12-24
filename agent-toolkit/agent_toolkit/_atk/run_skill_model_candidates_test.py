@@ -1,5 +1,3 @@
-"""run-skillの起動前確認で、解決できないCodexの候補だけを外して残りの候補で起動する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -129,7 +127,6 @@ def test_review_session_batch_runs_when_sol_family_is_missing(
 def test_shared_row_key_added_by_newer_version_does_not_fail_preflight(
     engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """新しい版が共有設定の行へ足したキーがあっても、起動前確認でorchestrateのモデル設定を読める。  pyfltr: allow-comment"""
     set_orchestrate_environment(monkeypatch, "claude:opus[1m]/medium")
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL")
     notes = engine_env.repo.parent / "notes"

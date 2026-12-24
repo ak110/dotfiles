@@ -1,5 +1,3 @@
-"""反復失敗の起票と、利用できないキューの扱いを検証する。"""
-
 import json
 import pathlib
 import subprocess
@@ -45,7 +43,6 @@ def test_advance_state_builds_unique_candidates_and_resets_when_failures_stop() 
 
 @pytest.mark.parametrize("available", [True, False])
 def test_repeated_failure_reports_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, available: bool) -> None:
-    """3回連続の失敗だけを投入し、成功した回があれば連続回数を戻す。"""
     monkeypatch.setattr(report.shutil, "which", lambda _name: "/fake/atk" if available else None)
     monkeypatch.setattr(report.private_notes, "default_private_notes", lambda: tmp_path)
     calls: list[list[str]] = []
@@ -70,7 +67,6 @@ def test_repeated_failure_reports_once(tmp_path: pathlib.Path, monkeypatch: pyte
 
 
 def test_queue_error_does_not_interrupt_update(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """起票子プロセスが時間切れでも、更新の失敗表示を妨げない。"""
     monkeypatch.setattr(report.shutil, "which", lambda _name: "/fake/atk")
     monkeypatch.setattr(report.private_notes, "default_private_notes", lambda: tmp_path)
 
@@ -118,7 +114,6 @@ def test_finish_aggregates_bootstrap_failures_and_preserves_body_failure(
     expected: int,
     transport: str,
 ) -> None:
-    """外側の失敗も一覧と1へ集約し、本体が失敗した場合はその終了値を保つ。"""
     recorded: list[tuple[str, str]] = []
 
     def collect(failures: list[tuple[str, str]], _state: pathlib.Path, _root: pathlib.Path) -> None:

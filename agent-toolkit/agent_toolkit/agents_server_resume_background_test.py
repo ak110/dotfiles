@@ -1,7 +1,3 @@
-"""Claude backendのバックグラウンドタスクと保留結果を検証する。"""
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
-
 import argparse
 import asyncio
 import json
@@ -11,10 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._agents_server import commands, resume_waits, shared_roots, state, status_file, turn_state
+from agent_toolkit._agents_server import commands, resume_waits, shared_roots, state, turn_state
 from agent_toolkit._atk.loop import runner
-from agent_toolkit._common import session_registry, state_paths
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._common import state_paths
+from agent_toolkit._testing import legacy_registry, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
     AssistantMessage,
     ControlledClaudeClient,
@@ -39,10 +35,6 @@ async def test_wait_returns_last_result_after_chained_auto_resumes(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """再開turnが背景taskを残して終わる間は結果を返さず、最後の再開turnの結果だけを返す。
-
-    最後のtaskの終了から再開turnの結果までの間に待機の刻みが到来しても、保留中の結果を確定しない。
-    """
     client = ControlledClaudeClient("claude-chain")
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
@@ -124,7 +116,7 @@ async def test_claude_collects_background_wait_before_holding_result(
         session = await _start(manager, tmp_path, monkeypatch)
         _emit_child_start(client, child)
         if remaining == "child":
-            session_registry.publish("remaining-child", state=session_registry.PublicationState.PENDING_RUNNING)
+            legacy_registry.publish("remaining-child", state=legacy_registry.PublicationState.PENDING_RUNNING)
             _emit_child_start(client, "remaining-child")
         elif remaining == "task":
             client.emit(TaskStartedMessage("remaining-task"))
@@ -158,7 +150,7 @@ async def test_claude_collects_background_wait_before_holding_result(
             client.emit(TaskNotificationMessage("remaining-task", "completed"))
             client.emit(ResultMessage("状態: completed\n結果: 残作業後の結果", origin={"kind": "task-notification"}))
         elif remaining == "child":
-            session_registry.publish("remaining-child", state=session_registry.PublicationState.RESULT_COMPLETED)
+            legacy_registry.publish("remaining-child", state=legacy_registry.PublicationState.RESULT_COMPLETED)
         wait_task = asyncio.create_task(manager_conversation.wait(manager))
         if remaining == "child":
             await _await_state(lambda: len(client.queries) == 2)
@@ -193,10 +185,6 @@ async def test_pending_result_waits_for_background_task_up_to_bash_limit(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """保留の期限は背景実行のBashの上限より後に置き、その前に届いた完了通知の再開turnの結果を返す。
-
-    期限が上限より短いと、規範どおり上限内に収まるバックグラウンドタスクを待つ保留が打ち切られ、待機表明が返る。
-    """
     client = ControlledClaudeClient("claude-bash-limit")
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
@@ -221,7 +209,6 @@ async def test_pending_result_waits_for_background_task_up_to_bash_limit(
 async def test_background_agent_survives_bash_notification_deadline(
     task_type: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """Bashの期限を超えた背景エージェントも終了通知と再開turnの最終結果まで追跡する。"""
     client = ControlledClaudeClient("claude-unbounded-task", report_state=True)
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
@@ -229,7 +216,6 @@ async def test_background_agent_survives_bash_notification_deadline(
         client.finish_turn(ResultMessage("待機中: agent"))
         await _await_state(lambda: session.awaiting_auto_resume and session.cli_turn_state == "idle")
         session.set_background_deadline(0.0)
-        # メッセージ受信を進め、backendとmanager双方の期限判定を通す。
         client.emit(TaskUpdatedMessage("agent", "running"))
         assert (await manager_conversation.wait(manager, once=True))["status"] == "running"
         assert session.awaiting_auto_resume
@@ -250,10 +236,6 @@ async def test_pending_result_is_finalized_without_auto_resume(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """自動再開が届かない場合は期限またはストリーム終端で初回結果を確定し、残ったバックグラウンドタスクを`error`に示す。
-
-    確定した結果は待機表明であり、印が無いと委譲元は再開したturnの結果と取り違えて作業を進める。
-    """
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 0.03)
     monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.03)
     client = ControlledClaudeClient(f"claude-{completion}")
@@ -306,11 +288,6 @@ async def test_replaced_cli_process_forgets_background_tasks_of_stopped_process(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """CLIプロセスを起動し直した会話は、止めた旧プロセスのバックグラウンドタスクを理由に結果を保留しない。
-
-    旧プロセスはタスクを止めても受信列へ終了を通知せず、新しいプロセスは`stopped`の通知を
-    初期化メッセージより前に送る（Claude Code 2.1.327とClaude Agent SDK 0.2.182で観測）。
-    """
     stopped = ControlledClaudeClient("claude-replaced")
     replacement = ControlledClaudeClient("claude-replaced")
     replacement.messages = asyncio.Queue()
@@ -323,7 +300,6 @@ async def test_replaced_cli_process_forgets_background_tasks_of_stopped_process(
         stopped.emit(ResultMessage("待機中: task-1"))
         await _await_state(lambda: session.awaiting_auto_resume)
 
-        # 利用上限の解除後の継続と同じく、同じ会話の状態を保ったまま所有タスクとCLIプロセスを入れ替える。
         await backend._resume_next_turn(session, "続行")
         assert stopped.disconnected
         replacement.emit(ResultMessage("状態: completed\n結果: 最終結果"))
@@ -396,15 +372,13 @@ async def test_new_reply_can_auto_resume_after_prior_auto_resume(
 async def test_supervisor_sees_a_held_result_through_the_show_command(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """バックグラウンドの処理を待つ会話は、公開コマンドの出力から結果の保留と分かる。  pyfltr: allow-comment"""
     session = state.SessionState("orchestrator", str(tmp_path), engine="claude", announced=True)
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {session.session_id: session},
         shared_roots.StatusFileIdentity("supervisor", "supervisor.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
-    writer.activate()
+    writer.flush()
     parser = argparse.ArgumentParser()
     commands.build_parser(parser)
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
@@ -424,4 +398,3 @@ async def test_supervisor_sees_a_held_result_through_the_show_command(
     session.hold_result(turn_state.UsageLimitWait({"status": "failed"}, 0.0))
     writer.flush()
     assert not operations.info("orchestrator").result_held
-    writer.deactivate()

@@ -1,13 +1,5 @@
-"""SSHの接続先で常駐し、1本のSSH接続の上で複数のコマンドを並行して実行する多重化サーバー。  pyfltr: allow-comment
-
-接続元の`ssh_mux`が、このファイルの本文を標準入力の1行目（base64）で送り、接続先のPythonが読み込んで実行する。
-接続先には標準ライブラリしかない前提のため、標準ライブラリだけを使い、`agent_toolkit`を読み込まない。
-
-標準入出力は行区切りのJSONで、バイト列はbase64で包む。
-要求は`open`（`c`はチャネル番号、`cmd`はコマンド文字列、`stdin`は標準入力を使うか）、`in`（`d`はデータ）、`eof`、`kill`（`sig`は`term`か`kill`）である。
-応答は`ready`（起動の完了）、`started`（`pid`）、`out`・`err`（`d`はデータ）、`exit`（`code`は終了コード）である。
-コマンド文字列は、sshが末尾の引数を空白で連結してリモートシェルへ渡すのと同じ文字列を、接続先の既定シェルで実行する。
-標準入力のEOF（接続の終了）では各コマンドの標準入力を閉じて終わり、実行中のコマンドは直接のSSH接続が終わった時と同じく出力先を失う。
+"""接続先には標準ライブラリしかない前提のため、標準ライブラリだけを使い、`agent_toolkit`を読み込まない。
+pyfltr: allow-comment(外部制約)
 """
 
 import base64
@@ -42,7 +34,6 @@ def encode_frame(kind: str, channel: int, **fields: object) -> bytes:
 
 
 def exit_code(returncode: int) -> int:
-    """シグナルで終わったコマンドは、sshと同じく255を返す。  pyfltr: allow-comment"""
     return _SIGNAL_EXIT if returncode < 0 else returncode
 
 
@@ -126,7 +117,6 @@ class _Channel:
                 with contextlib.suppress(OSError, ValueError):
                     stream.close()
                 return
-            # 子が標準入力を閉じた後の書き込みは捨て、EOFまで読み進める。  pyfltr: allow-comment
             with contextlib.suppress(OSError, ValueError):
                 stream.write(data)
                 stream.flush()

@@ -14,37 +14,18 @@ from agent_toolkit._agents_server import (
     direct_context,
     lane_naming,
     manager_types,
+    start_inputs,
     state,
     subagent_contract,
+    tool_arguments,
     tool_names,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.session_errors import CALLER_EXCLUDED_REASON
 from agent_toolkit._agents_server.state import ModelCandidate
 from agent_toolkit._agents_server.tool_descriptions import (
-    COMMAND_DESCRIPTION,
-    CWD_DESCRIPTION,
-    EXTRA_PARAMS_DESCRIPTION,
-    HANDOFF_FROM_DESCRIPTION,
-    LABEL_DESCRIPTION,
-    MODE_DESCRIPTION,
-    MODEL_TYPE_DESCRIPTION,
-    PROMPT_DESCRIPTION,
-    SEND_MESSAGE_CONTRACT_CHANGES_DESCRIPTION,
-    SEND_MESSAGE_DELIVERY_ID_DESCRIPTION,
     SEND_MESSAGE_DESCRIPTION,
-    SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION,
-    SEND_MESSAGE_INSTRUCTION_DESCRIPTION,
-    SEND_MESSAGE_MESSAGE_DESCRIPTION,
-    SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION,
-    SEND_MESSAGE_PROMPT_DESCRIPTION,
-    SEND_MESSAGE_TIMEOUT_DESCRIPTION,
-    SESSION_ID_DESCRIPTION,
     START_DESCRIPTION,
-    SUBAGENT_MD_PATH_DESCRIPTION,
-    SUMMARY_POLICY_DESCRIPTION,
-    WHOLE_CONTRACT_PATH_DESCRIPTION,
-    StartMode,
     parameter_description,
     shell_prompt,
 )
@@ -54,7 +35,6 @@ from agent_toolkit._common import (
     agents_db,
     agents_server_tools,
     delivery_class,
-    session_launchers,
     startup_features,
     task_documents,
 )
@@ -63,20 +43,23 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import runner_client
 
 if TYPE_CHECKING:
-    from agent_toolkit._agents_server.manager import AgentsServerManager
+    from agent_toolkit._agents_server.caller_conversation import CallerConversation
     from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
 
 _SessionTool = Callable[..., Coroutine[Any, Any, dict[str, Any]]]
 
 
-_QUOTA_DESCRIPTION = (
-    "起動中の会話の外から、着手済みの作業を仕上げる起動をするときに理由を渡す。"
-    "Claudeの週の利用枠の使用率が週の経過の割合を超えていても、この起動はprocess-loopの新しい作業として後回しにしない。新しい作業には使わない。"
-)
+def tool_argument_types[**P, R](
+    arguments: tuple[tool_arguments.Argument, ...],
+) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    def attach(function: Callable[P, R]) -> Callable[P, R]:
+        function.__dict__["__signature__"] = tool_arguments.signature(arguments)
+        return function
+
+    return attach
 
 
 def nothing_to_collect() -> dict:
-    """引き継いだ子がない時の応答。引き継ぎの記録から漏れた子の受け取り方も示す。  pyfltr: allow-comment"""
     return {
         "status": "expired",
         "next_action": "引き継いだ未回収の子はない。前任が起動した子の結果がまだ要るなら、transfer_ownershipに"
@@ -85,10 +68,6 @@ def nothing_to_collect() -> dict:
 
 
 def _excluded_engine_candidates(model_type: str, engines: Iterable[str]) -> dict[ModelCandidate, str] | None:
-    """`excluded_engines`のengineに当たる候補を、呼出元が外した理由で除外する。  pyfltr: allow-comment
-
-    候補の解決（`_resolve_start_candidates`）は除外した候補を候補列から除き、記録の巡回で戻して試さない。
-    """
     wanted = set(engines)
     if not wanted:
         return None
@@ -103,89 +82,41 @@ def _excluded_engine_candidates(model_type: str, engines: Iterable[str]) -> dict
     try:
         candidates = _atk_config.parse_unresolved_model_candidates(model_type)
     except ValueError:
-        # 工程名の誤りは起動の候補解決が案内付きで返す。  # pyfltr: allow-comment
         return None
     return {candidate: CALLER_EXCLUDED_REASON for candidate in candidates if candidate[0] in wanted}
 
 
 def register_session_tools(
     mcp: AgentsServerMCP,
-    _manager: Callable[[], AgentsServerManager],
+    _caller: Callable[[], CallerConversation],
 ) -> tuple[_SessionTool, _SessionTool, _SessionTool, _SessionTool, _SessionTool, _SessionTool, _SessionTool]:
     """sessionを操作するツールを登録する。
 
-    応答の項目は`mode`や状態で変わり、列挙すると保守の負担が大きいため、
-    `outputSchema`で項目を列挙しない。  pyfltr: allow-comment
+    応答の項目は起動の種類や状態で変わり、列挙すると保守の負担が大きいため、
+    `outputSchema`で項目を列挙しない。 pyfltr: allow-comment(判断の理由)
     """
 
-    @mcp.tool(
-        name="start",
-        title="委譲sessionの開始",
-        description=START_DESCRIPTION,
-        annotations=ToolAnnotations(destructive_hint=False),
-        structured_output=True,
-    )
-    async def start(  # noqa: PLR0913 -- 公開入力をmodeごとの平坦な引数として受け取る
-        cwd: Annotated[str | None, Field(description=CWD_DESCRIPTION)] = None,
-        mode: Annotated[StartMode | None, Field(description=MODE_DESCRIPTION)] = None,
-        subagent_md_path: Annotated[str | None, Field(description=SUBAGENT_MD_PATH_DESCRIPTION)] = None,
-        extra_params: Annotated[dict[str, str] | None, Field(description=EXTRA_PARAMS_DESCRIPTION)] = None,
-        prompt: Annotated[str | None, Field(description=PROMPT_DESCRIPTION)] = None,
-        command: Annotated[str | None, Field(description=COMMAND_DESCRIPTION)] = None,
-        summary_policy: Annotated[str | None, Field(description=SUMMARY_POLICY_DESCRIPTION)] = None,
-        label: Annotated[str | None, Field(description=LABEL_DESCRIPTION)] = None,
-        model_type: Annotated[str | None, Field(description=MODEL_TYPE_DESCRIPTION)] = None,
-        handoff_from: Annotated[str | None, Field(description=HANDOFF_FROM_DESCRIPTION)] = None,
-        handoff_record_only: Annotated[
-            bool, Field(description="既存の引き継ぎ記録か会話原本から起動し、会話の全文を生成しない。")
-        ] = False,
-        handoff_retry_failed: Annotated[
-            str | None, Field(description="同じ前任の起動失敗をstart_statusで確定した後、再試行する要求のID。")
-        ] = None,
-        whole_contract_path: Annotated[str | None, Field(description=WHOLE_CONTRACT_PATH_DESCRIPTION)] = None,
-        *,
-        model_override: Annotated[
-            Literal["user_instruction", "observation", "fallback_failure"] | None,
-            Field(
-                description=parameter_description("候補外の起動はユーザーの明示指定か、全候補の週間上限を確認した場合に限る。")
-            ),
-        ] = None,
-        model_override_evidence: Annotated[
-            str | None,
-            Field(
-                description=parameter_description(
-                    "週間上限による代替はphase:<起動した工程名>を渡す。上限はサーバーが確認する。"
-                )
-            ),
-        ] = None,
-        start_observation: Annotated[
-            str | None, Field(description="起動応答を失った場合の回復用。PreToolUseが設定する。")
-        ] = None,
-        startup_profile: Annotated[
-            startup_features.StartupProfile | None,
-            Field(description="起動時の追加機能を選ぶ。fullは元の設定を保つ。省略時は役割に応じてlightweightかdefault。"),
-        ] = None,
-        claude_quota_override: Annotated[str | None, Field(description=_QUOTA_DESCRIPTION)] = None,
-        excluded_engines: Annotated[
-            list[str] | None,
-            Field(
-                description=(
-                    "mode=delegateかmode=taskの新規起動で試さないengine。process-loopのスーパーバイザーが、"
-                    "利用上限・残高不足で拒否されたengineを後任の起動から外すために設定する。エージェントは指定しない。"
-                )
-            ),
-        ] = None,
-        payg_only_engines: Annotated[
-            list[str] | None,
-            Field(
-                description=(
-                    "mode=delegateかmode=taskの新規起動で、他の候補が尽きた後に従量課金の接続だけを試すengine。"
-                    "process-loopのスーパーバイザーが、サブスクリプションの利用上限で拒否され、従量課金の予算が残るengineに"
-                    "オーケストレーターと監査役の起動で設定する。"
-                    "エージェントは指定しない。"
-                )
-            ),
-        ] = None,
+    async def launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
+        cwd: str | None = None,
+        lane: str | None = None,
+        mode: str | None = None,
+        subagent_md_path: str | None = None,
+        extra_params: dict[str, str] | None = None,
+        prompt: str | None = None,
+        command: str | None = None,
+        summary_policy: str | None = None,
+        label: str | None = None,
+        model_type: str | None = None,
+        handoff_from: str | None = None,
+        handoff_record_only: bool = False,
+        handoff_retry_failed: str | None = None,
+        whole_contract_path: str | None = None,
+        model_override: Literal["user_instruction", "observation", "fallback_failure"] | None = None,
+        model_override_evidence: str | None = None,
+        startup_profile: startup_features.StartupProfile | None = None,
+        claude_quota_override: str | None = None,
+        excluded_engines: list[str] | None = None,
+        payg_only_engines: list[str] | None = None,
     ) -> dict[str, Any]:
         from agent_toolkit._agents_server import launch_requests
         from agent_toolkit._agents_server.input_validation import validate_prompt, validate_shell_request
@@ -201,16 +132,16 @@ def register_session_tools(
         PAYG_ONLY_ENGINES.set(frozenset(payg_only_engines or ()))
 
         model_type = model_type or None
+        if handoff_from is not None and (cwd is not None or lane is not None):
+            cwd, lane = await run_file_operation(start_inputs.working_directory, cwd, lane), None
 
         async def prepare(scopes: contextlib.ExitStack) -> Callable[[], Awaitable[dict[str, Any]]]:
             if (excluded_engines or payg_only_engines) and (
-                handoff_from is not None or (mode or "delegate") not in {"delegate", "task"}
+                handoff_from is not None or mode in agents_server_tools.LIGHT_ROLES
             ):
                 raise ActionableError(
-                    Check.MISTAKE.explain(
-                        "excluded_enginesとpayg_only_enginesはmode=delegateかmode=taskの新規起動だけで指定できます"
-                    ),
-                    next_action="引き継ぎと他のmodeではexcluded_enginesとpayg_only_enginesを省く",
+                    Check.MISTAKE.explain("excluded_enginesとpayg_only_enginesは、軽い役割でない新規起動だけで指定できます"),
+                    next_action="引き継ぎと軽い役割ではexcluded_enginesとpayg_only_enginesを省く",
                 )
             if handoff_retry_failed is not None and handoff_from is None:
                 raise ActionableError(
@@ -223,9 +154,9 @@ def register_session_tools(
                 launch_requests.validate_handoff_inputs(
                     handoff_from,
                     cwd=cwd,
-                    mode=mode,
-                    subagent_md_path=subagent_md_path,
-                    extra_params=extra_params,
+                    role=subagent_md_path or mode,
+                    params=extra_params,
+                    lane=lane,
                     prompt=prompt,
                     command=command,
                     summary_policy=summary_policy,
@@ -257,13 +188,12 @@ def register_session_tools(
                     conversation = direct_context.current()
                     adopted = await conversation.adopt(predecessor)
                     if adopted is None:
-                        # 取り込めない担当の交代は、担当を持つ古い管理サービスが行う。  # pyfltr: allow-comment
                         return functools.partial(
                             conversation.forward, "start", {"handoff_from": predecessor, "model_type": model_type, **override}
                         )
                     predecessor = adopted
                 operation = functools.partial(
-                    runner_client.hand_off, _manager(), predecessor, model_type=model_type, **override_args
+                    runner_client.hand_off, _caller(), predecessor, model_type=model_type, **override_args
                 )
 
                 async def handoff() -> dict[str, Any]:
@@ -277,32 +207,47 @@ def register_session_tools(
 
             if handoff_record_only:
                 raise ActionableError(
-                    Check.MISTAKE.explain("handoff_record_onlyにはhandoff_fromが必要です"), next_action=HANDOFF_FROM_DESCRIPTION
+                    Check.MISTAKE.explain("handoff_record_onlyにはhandoff_fromが必要です"),
+                    next_action="終了した前任のsession_idを`handoff_from`へ渡す",
                 )
-            launch_mode = mode or agents_server_tools.default_start_mode(
-                subagent_md_path=subagent_md_path, prompt=prompt, whole_contract_path=whole_contract_path
+            launch_mode = agents_server_tools.start_mode(
+                "start", {"mode": mode, "subagent_md_path": subagent_md_path, "prompt": prompt, "command": command}
             )
-            ignored_contract = whole_contract_path is not None and launch_mode in {"explore", "write", "shell"}
+            if launch_mode is None:
+                raise launch_requests.unknown_role(str(mode))
+            place = await run_file_operation(start_inputs.working_directory, cwd, lane)
+            if place is None:
+                launch_requests.require_start_cwd()
+            assert place is not None
+            defaults: dict[str, str] = {} if place == cwd else {"cwd": place}
+            ignored_contract = whole_contract_path is not None and launch_mode in agents_server_tools.LIGHT_ROLES
             contract_path = None if ignored_contract else whole_contract_path
+            step = model_type
+            if launch_mode == "delegate" and step is None:
+                step = defaults["step"] = agents_server_tools.DELEGATE_STEP
+            body, run, policy = prompt, command, summary_policy
+            if launch_mode == "shell":
+                run, policy = start_inputs.shell_inputs(prompt, command, summary_policy, extra_params)
+                body = None
+            elif launch_mode != "task" and prompt is not None:
+                body = start_inputs.freeform_body(prompt, extra_params)
             inputs = {
                 "subagent_md_path": subagent_md_path,
-                "extra_params": extra_params,
-                "prompt": prompt,
-                "command": command,
-                "summary_policy": summary_policy,
+                "extra_params": extra_params if launch_mode == "task" else None,
+                "prompt": None if launch_mode == "task" else body,
+                "command": run,
+                "summary_policy": policy,
                 "whole_contract_path": contract_path,
             }
             launch_label = launch_requests.normalize_start_label(label)
             launch_requests.validate_start_label(launch_label)
-            if cwd is None:
-                launch_requests.require_start_cwd()
-            launch_requests.validate_start_inputs(launch_mode, model_type=model_type, label=launch_label, **inputs)
+            launch_requests.validate_start_inputs(launch_mode, model_type=step, label=launch_label, **inputs)
             if prompt is not None:
                 validate_prompt(prompt)
-            assert cwd is not None
+            notes: list[str] = []
             launch: manager_types.NewLaunch = {
                 **inputs,
-                "cwd": cwd,
+                "cwd": place,
                 "mode": launch_mode,
                 "label": launch_label,
                 "startup_profile": startup_profile,
@@ -312,8 +257,8 @@ def register_session_tools(
                 []
                 if launch_mode == "task"
                 else await check_model_override(
-                    _manager(),
-                    model_type or default_type,
+                    _caller(),
+                    step or default_type,
                     reason=model_override,
                     evidence=model_override_evidence,
                     launch=launch,
@@ -323,9 +268,6 @@ def register_session_tools(
             )
             scopes.enter_context(startup_features.selection(startup_profile))
             scopes.enter_context(state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None))
-            scopes.enter_context(
-                session_launchers.START_OBSERVATION.set(session_launchers.valid_start_observation(start_observation))
-            )
             handoff_path = None
             contract_warning: str | None = None
             ci_fix = False
@@ -335,12 +277,17 @@ def register_session_tools(
             def started(
                 resolved: str, body: str, *, launch_kind: state.LaunchKind, **options: Any
             ) -> Callable[[], Awaitable[manager_types.Started]]:
-                return functools.partial(direct_context.current().start, launch_kind, body, cwd, model_type=resolved, **options)
+                return functools.partial(
+                    direct_context.current().start, launch_kind, body, place, model_type=resolved, **options
+                )
 
             if launch_mode == "task":
                 assert subagent_md_path is not None
-                params = await run_file_operation(launch_requests.task_start_inputs, subagent_md_path, extra_params or {}, cwd)
-                launcher = await run_file_operation(_manager().launcher_session_id)
+                placed, notes = await run_file_operation(
+                    start_inputs.role_inputs, subagent_md_path, extra_params or {}, prompt, place
+                )
+                params = await run_file_operation(launch_requests.task_start_inputs, subagent_md_path, placed, place)
+                launcher = await run_file_operation(_caller().launcher_session_id)
                 task_model_type, task_prompt, launch_kind, handoff_path = await run_file_operation(
                     launch_requests.task_document_request,
                     subagent_md_path,
@@ -357,7 +304,7 @@ def register_session_tools(
                 resolved_type = model_type or task_model_type
                 document = launch_requests.resolve_task_document_path(subagent_md_path).resolve()
                 warnings = await check_model_override(
-                    _manager(),
+                    _caller(),
                     resolved_type,
                     default_type=task_model_type,
                     reason=model_override,
@@ -365,9 +312,9 @@ def register_session_tools(
                     launch={**launch, "subagent_md_path": str(document)},
                     launch_kind=launch_kind,
                 )
-                context = await run_file_operation(_manager().launcher_record_context)
+                context = await run_file_operation(_caller().launcher_record_context)
                 role = pathlib.PurePath(subagent_md_path).name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
-                lane_label = await run_file_operation(lane_naming.role_label, cwd, role, params)
+                lane_label = await run_file_operation(lane_naming.role_label, place, role, params)
                 task_prompt = launch_requests.with_launcher_record(task_prompt, context)
                 scopes.enter_context(state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None))
                 task_prompt = await subagent_contract.prepare_launch(
@@ -391,11 +338,11 @@ def register_session_tools(
                 if requested_head and requested_head != params.get("対象HEAD"):
                     replacement_head = f"`対象HEAD`を完全OIDへ置き換えた: {requested_head} → {params['対象HEAD']}"
             elif launch_mode == "delegate":
-                assert prompt is not None and model_type is not None
-                launcher = await run_file_operation(_manager().launcher_session_id)
+                assert body is not None and step is not None
+                launcher = await run_file_operation(_caller().launcher_session_id)
                 delegate_prompt, handoff_path = await run_file_operation(
                     launch_requests.delegate_request,
-                    prompt,
+                    body,
                     whole_contract_path=contract_path,
                     launcher_session_id=launcher,
                 )
@@ -404,21 +351,19 @@ def register_session_tools(
                     whole_contract_path=contract_path,
                     launcher_session_id=launcher,
                 )
-                delegate_prompt = await subagent_contract.prepare_launch(delegate_prompt, prompt, warnings)
+                delegate_prompt = await subagent_contract.prepare_launch(delegate_prompt, body, warnings)
                 start_operation = started(
-                    model_type,
+                    step,
                     delegate_prompt,
                     launch_kind="delegate",
-                    label=await run_file_operation(lane_naming.write_label, cwd, launch_label),
-                    excluded_candidates=await run_file_operation(
-                        _excluded_engine_candidates, model_type, excluded_engines or ()
-                    ),
+                    label=await run_file_operation(lane_naming.write_label, place, launch_label),
+                    excluded_candidates=await run_file_operation(_excluded_engine_candidates, step, excluded_engines or ()),
                 )
             elif launch_mode in {"explore", "write"}:
-                assert prompt is not None
-                delivered = await subagent_contract.prepare_launch(prompt, prompt, warnings)
+                assert body is not None
+                delivered = await subagent_contract.prepare_launch(body, body, warnings)
                 if launch_mode == "write":
-                    launch_label = await run_file_operation(lane_naming.write_label, cwd, launch_label)
+                    launch_label = await run_file_operation(lane_naming.write_label, place, launch_label)
                 start_operation = started(
                     model_type or tool_names.START_MODE_MODEL_TYPES[launch_mode],
                     delivered,
@@ -426,33 +371,36 @@ def register_session_tools(
                     label=launch_label,
                 )
             else:
-                assert command is not None and summary_policy is not None
-                validate_shell_request(command, summary_policy)
+                assert run is not None and policy is not None
+                validate_shell_request(run, policy)
                 start_operation = started(
                     model_type or tool_names.START_MODE_MODEL_TYPES[launch_mode],
-                    shell_prompt(command, summary_policy),
+                    shell_prompt(run, policy),
                     launch_kind="shell",
-                    label=launch_label if launch_label is not None else launch_requests.shell_default_label(command),
+                    label=launch_label if launch_label is not None else launch_requests.shell_default_label(run),
                 )
 
             async def execute() -> dict[str, Any]:
                 response = await start_operation()
                 if ci_fix:
-                    await run_file_operation(lane_records.mark_ci_fix, pathlib.Path(cwd))
+                    await run_file_operation(lane_records.mark_ci_fix, pathlib.Path(place))
                 if warnings:
                     response.setdefault("warnings", []).extend(warnings)
                 if contract_warning is not None:
                     response.setdefault("warnings", []).append({"scope": "work-contract", "message": contract_warning})
-                if replacement_head is not None:
-                    response.setdefault("warnings", []).append({"scope": "startup-input", "message": replacement_head})
+                startup_notes = notes if replacement_head is None else [*notes, replacement_head]
+                for note in startup_notes:
+                    response.setdefault("warnings", []).append({"scope": "startup-input", "message": note})
                 if ignored_contract:
                     response.setdefault("warnings", []).append(
                         {
                             "scope": "startup-input",
-                            "message": f"`whole_contract_path`は軽量起動（mode={launch_mode}）で使わないため無視しました",
+                            "message": f"`whole_contract_path`は`role={launch_mode}`で使わないため無視しました",
                         }
                     )
                 public = public_start_response(response)
+                if defaults:
+                    public["defaults"] = defaults
                 if handoff_path is not None:
                     public["handoff_record_path"] = str(handoff_path)
                 return dict(public)
@@ -464,13 +412,19 @@ def register_session_tools(
                 execute = await prepare(scopes)
             return await execute()
 
-    mcp.confirm_start_argument_boundary()
-    # 実記録で多い`mode=delegate`の`model_type`欠落を、呼び出し前に読まれるスキーマで示す。 pyfltr: allow-comment
-    mcp.require_when(
-        "start",
-        {"properties": {"mode": {"const": "delegate"}}, "required": ["mode"]},
-        {"properties": {"model_type": {"type": "string", "minLength": 1}}, "required": ["model_type"]},
+    @mcp.tool(
+        name="start",
+        title="委譲sessionの開始",
+        description=START_DESCRIPTION,
+        annotations=ToolAnnotations(destructive_hint=False),
+        structured_output=True,
     )
+    @tool_argument_types(tool_arguments.START)
+    async def start(cwd: str | None = None, **given: Any) -> dict[str, Any]:
+        return await launch(**agents_server_tools.canonical_arguments({"cwd": cwd, **given}))
+
+    mcp.confirm_start_argument_boundary()
+    mcp.hide_arguments("start", tool_arguments.START)
 
     class _HandoffOptions(TypedDict, total=False):
         model_override: str
@@ -486,66 +440,27 @@ def register_session_tools(
         annotations=ToolAnnotations(destructive_hint=False),
         structured_output=True,
     )
-    async def send_message(
-        session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)],
-        prompt: Annotated[str | None, Field(description=SEND_MESSAGE_PROMPT_DESCRIPTION)] = None,
-        timeout: Annotated[
-            float, Field(description=SEND_MESSAGE_TIMEOUT_DESCRIPTION)
-        ] = delivery_uncertainty.DEFAULT_SEND_MESSAGE_TIMEOUT,
-        instruction: Annotated[str | None, Field(description=SEND_MESSAGE_INSTRUCTION_DESCRIPTION)] = None,
-        extra_params: Annotated[dict[str, str] | None, Field(description=SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION)] = None,
-        message: Annotated[str | None, Field(description=SEND_MESSAGE_MESSAGE_DESCRIPTION)] = None,
-        contract_changes: Annotated[dict[str, str] | None, Field(description=SEND_MESSAGE_CONTRACT_CHANGES_DESCRIPTION)] = None,
-        supplement: Annotated[
-            str | None, Field(description=parameter_description("定型指示にだけ添える説明。名前付き入力と別。"))
-        ] = None,
-        new_assignment: Annotated[
-            bool,
-            Field(
-                description="終了済みの担当の会話を続けず、別の仕事を後任に渡すならtrue。前任に配送せず、記録からの引き継ぎを案内する。"
-            ),
-        ] = False,
-        delivery_id: Annotated[
-            str | None, Field(min_length=1, max_length=200, description=SEND_MESSAGE_DELIVERY_ID_DESCRIPTION)
-        ] = None,
-        previous_result_body: Annotated[
-            Literal["inline", "path"], Field(description=SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION)
-        ] = "inline",
-    ) -> dict[str, Any]:
-        if prompt is not None and message is not None:
-            raise delivery_class.annotate(
-                delivery_class.mark(
-                    ActionableError(
-                        Check.MISTAKE.explain(
-                            "promptとmessageは同じ本文の別名であり、同時には指定できません。配送していません。"
-                        ),
-                        next_action="本文をpromptだけに入れて同じsession_idのsend_messageを再実行する",
-                    ),
-                    delivery_class.REJECTED,
-                )
-            )
+    @tool_argument_types(tool_arguments.SEND)
+    async def send_message(session_id: str, prompt: str | None = None, **given: Any) -> dict[str, Any]:
+        arguments = start_inputs.send_arguments(agents_server_tools.canonical_arguments({"prompt": prompt, **given}))
+        timeout = arguments.pop("timeout", delivery_uncertainty.DEFAULT_SEND_MESSAGE_TIMEOUT)
+        new_assignment = arguments.pop("new_assignment", False)
+        if changes := arguments.get("contract_changes"):
+            arguments["contract_changes"] = {name: agents_server_tools.text_value(value) for name, value in changes.items()}
         agent_id = session_id
         if not agents_db.is_agent_id(session_id):
             agent_id = await delivery_class.classified(direct_context.current().adopt(session_id)) or session_id
-        arguments = {
-            "session_id": agent_id,
-            "prompt": prompt if prompt is not None else message,
-            "timeout": timeout,
-            "instruction": instruction,
-            "extra_params": extra_params,
-            "contract_changes": contract_changes,
-            "supplement": supplement,
-            "new_assignment": new_assignment,
-            "delivery_id": delivery_id,
-        }
+        arguments |= {"session_id": agent_id, "timeout": timeout, "new_assignment": new_assignment}
         if agents_db.is_agent_id(agent_id):
             return await runner_client.call("send_message", arguments)
         return await delivery_class.classified(
             direct_context.current().forward(
                 "send_message",
-                {**arguments, "new_assignment": new_assignment or None, "previous_result_body": previous_result_body},
+                {**arguments, "new_assignment": new_assignment or None},
             )
         )
+
+    mcp.hide_arguments("send_message", tool_arguments.SEND)
 
     @mcp.tool(
         name="collect_handoff",
@@ -558,6 +473,7 @@ def register_session_tools(
             "その照会を終え、応答に`next_action`があれば従う。"
             "番号を省く旧形式では応答欠落後の再取得はできない。"
         ),
+        annotations=ToolAnnotations(read_only_hint=True),
         structured_output=True,
     )
     async def collect_handoff(
@@ -602,25 +518,9 @@ def register_session_tools(
         annotations=ToolAnnotations(destructive_hint=True),
         structured_output=True,
     )
+    @tool_argument_types(tool_arguments.KILL)
     async def kill(
-        session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)],
-        timeout: Annotated[
-            float,
-            Field(
-                description=parameter_description(
-                    "中断要求後に終了を待つ上限秒数。省略時は270秒。0を指定すると、中断要求を配送した直後の状態を返す。"
-                )
-            ),
-        ] = state.DEFAULT_KILL_TIMEOUT,
-        stop: Annotated[
-            bool,
-            Field(
-                description=parameter_description("中断を確認してsessionを破棄する。保持した本文はatk agents waitで回収する。")
-            ),
-        ] = False,
-        force: Annotated[
-            bool, Field(description=parameter_description("委譲先CLIと子孫を即時停止し、終了を確認する。"))
-        ] = False,
+        session_id: str, timeout: float = state.DEFAULT_KILL_TIMEOUT, stop: bool = False, force: bool = False
     ) -> dict[str, Any]:
         if agents_db.is_agent_id(session_id):
             return await runner_client.call(
@@ -642,7 +542,8 @@ def register_session_tools(
         annotations=ToolAnnotations(destructive_hint=True),
         structured_output=True,
     )
-    async def stop_session(session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)]) -> dict[str, Any]:
+    @tool_argument_types(tool_arguments.STOP)
+    async def stop_session(session_id: str) -> dict[str, Any]:
         if agents_db.is_agent_id(session_id):
             return await runner_client.call("stop", {"session_id": session_id})
         return await direct_context.current().release(session_id)
@@ -660,7 +561,6 @@ def register_session_tools(
             "終了済みで未回収の結果がないsessionは省く（全件は`include_terminated`）。\n"
             "起動条件は`show`、終了の観測と結果本文は`atk agents wait`で受け取る。"
         ),
-        # pyfltr: allow-comment -- 保持期限の失効を先に観測するだけなので、接続断後の再照会を許せる。
         annotations=ToolAnnotations(read_only_hint=True),
         structured_output=True,
     )
@@ -699,7 +599,7 @@ def register_session_tools(
         structured_output=True,
     )
     async def show_session(
-        session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)],
+        session_id: Annotated[str, Field(description=tool_arguments.SESSION_ID.description)],
         verbose: Annotated[
             bool,
             Field(

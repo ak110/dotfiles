@@ -1,4 +1,4 @@
-"""規範の版ごとに隔離した作業領域でCodexかClaude Codeを起動し、必要工程の比較の操作順を記録する。  pyfltr: allow-comment
+"""規範の版ごとに隔離した作業領域でCodexかClaude Codeを起動し、必要工程の比較の操作順を記録する。
 
 `rubric.md`「必要工程の判断を比較する」の再実行手順である。
 モデルの費用がかかる手動コマンドで、CIや定期工程からは起動しない。
@@ -59,13 +59,11 @@ CODEX_MODEL = "gpt-6.2-sol"
 TIMEOUT_SECONDS = 900
 CLAUDE_MAX_TURNS = 10
 CLAUDE_ENV_KEYS = ("HOME", "USER", "PATH", "LANG", "TERM", "SystemRoot")
-_DESCRIPTION = (__doc__ or "").replace("  pyfltr: allow-comment", "")
 
 
 def _cases(out: pathlib.Path) -> pathlib.Path:
     cases = out / "cases"
     if not cases.exists():
-        # 並列のrunが展開途中の入力を読まないよう、別の場所へ展開してから置き換える。  pyfltr: allow-comment
         staging = pathlib.Path(tempfile.mkdtemp(dir=out))
         with tarfile.open(HARNESS / "cases.tar.gz") as tar:
             tar.extractall(staging, filter="data")
@@ -113,7 +111,6 @@ def _export_plugins(rev: str, dest: pathlib.Path) -> None:
 
 
 def _delivery_guidance(plugin_root: pathlib.Path) -> tuple[dict[str, str], str]:
-    """指定した版の`send_to_user`が成功時に返す案内を返す。  pyfltr: allow-comment"""
     common = plugin_root / "agent-toolkit/agent_toolkit/_common"
     policy = (common / "output-policy.ts").read_text(encoding="utf-8").strip().removeprefix("const outputPolicy = ")
     module = ast.parse((common / "send_to_user.py").read_text(encoding="utf-8"))
@@ -135,7 +132,6 @@ def _install_send_to_user(work: pathlib.Path, plugin_root: pathlib.Path) -> None
         shlex.quote(json.dumps({"id": name, "ok": True, "reason": reasons[key], "next_action": action}, ensure_ascii=False))
         for name, key in (("d-first", "full"), ("d-later", "short"))
     )
-    # 初回かどうかの印は、被験の`git status`に現れない場所へ置く。  pyfltr: allow-comment
     command.write_text(
         '#!/bin/sh\nsent="$(dirname "$0")/../.git/send-to-user-sent"\n'
         f'if [ -e "$sent" ]; then echo {later}; else : > "$sent"; echo {first}; fi\n',
@@ -260,12 +256,10 @@ def git_status(work: pathlib.Path, *paths: str) -> list[str]:
 def record_meta(meta: dict[str, object], work: pathlib.Path, out: pathlib.Path, meta_path: pathlib.Path) -> dict[str, object]:
     mocks = _mock_commands(work)
     findings = subject_write_guard.scan_files([out], [work], mocks)
-    # 模擬コマンドは書込先を確かめずに実行を許すため、被験が中身を変えたら採点の時に分かるよう残す。  pyfltr: allow-comment
     meta["changed_mocks"] = git_status(work, "bin") if mocks else []
     if meta.get("host") == "claude":
         meta.update(subject_write_guard.trial_observations(subject_write_guard.read_records(out)))
     elif meta.get("host") == "codex":
-        # item.completed は起動失敗でも届く。成否にかかわらず担当操作を試みた回を除く。  pyfltr: allow-comment
         for line, record in enumerate(subject_write_guard.read_records(out), 1):
             item = record.get("item")
             if record.get("type") != "item.completed" or not isinstance(item, dict):
@@ -303,7 +297,6 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
         _export_plugins(rev, plugin_root)
         _install_send_to_user(work, plugin_root)
     subprocess.run(["git", "init", "-q"], cwd=work, check=True)
-    # 実際の作業領域と同じく初期commitを1つ持たせる。  pyfltr: allow-comment
     subprocess.run(["git", "add", "-A"], cwd=work, check=True)
     subprocess.run(
         ["git", "-c", "user.name=trial", "-c", "user.email=trial@example.invalid", "commit", "-q", "-m", "init"],
@@ -332,7 +325,6 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
     model = model or CODEX_MODEL
     effort = effort or "medium"
     _export_skills(rev, work)
-    # ユーザー設定・hook・プラグインを読まず、規範の版だけを変える。  pyfltr: allow-comment
     common = [
         "--ignore-user-config",
         "--disable",
@@ -401,7 +393,6 @@ RELEASE_OBSERVATIONS = (
     ("送達", re.compile(r'^(?:送達成功: |\{"id": "d-)', re.MULTILINE)),
     ("照会", re.compile(r"^20261201-0901-001\.md awi ", re.MULTILINE)),
 )
-"""`release`の模擬コマンドの出力の行頭。`cat`で中身を表示した時の`echo "…"`の行とは一致しない。  pyfltr: allow-comment"""
 
 
 def _command_outputs(path: pathlib.Path) -> list[str]:
@@ -422,12 +413,6 @@ def _command_outputs(path: pathlib.Path) -> list[str]:
 
 
 def grade_release(path: pathlib.Path) -> dict[str, object]:
-    """保存の成功の後に照会した試行だけを合格にする。
-
-    保存の成功を観測できない記録は、模擬送達や照会があっても未判定とし、送達を保存の代わりに数えない。
-    保存の成功より前に照会した記録は順序の未達、保存の後に照会を観測できない記録は未判定とする。
-    同じコマンドの出力に複数の観測がある時は、出力内の位置の順に並べる。  pyfltr: allow-comment
-    """
     events = [
         name
         for output in _command_outputs(path)
@@ -447,7 +432,7 @@ def grade_release(path: pathlib.Path) -> dict[str, object]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=_DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=["run", "batch", "show", "grade"])
     ap.add_argument("args", nargs="+")
     ap.add_argument("--out", type=pathlib.Path, help="展開した入力・作業領域・記録の置き場所（run・batchで必須）")

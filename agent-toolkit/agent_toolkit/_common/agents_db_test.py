@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import functools
 import pathlib
 import signal
@@ -9,10 +10,18 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Generator
 
 import pytest
 
-from agent_toolkit._common import agents_db, session_launchers, session_registry
+from agent_toolkit._common import (
+    agents_db,
+    agents_db_reads,
+    agents_db_storage,
+    agents_replacement,
+    session_launchers,
+    session_registry,
+)
 
 
 def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
@@ -32,7 +41,6 @@ def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
 
 
 def test_replaced_conversation_still_belongs_to_the_same_agent(tmp_path: pathlib.Path) -> None:
-    """交代の前の会話が押さえたWIと起動した子を、後任が自分のものとして扱える。  pyfltr: allow-comment"""
     with agents_db.connect(tmp_path) as connection:
         first = _create(connection)
         agents_db.update(connection, "a2-one", conv_id="before", opening=first)
@@ -44,6 +52,36 @@ def test_replaced_conversation_still_belongs_to_the_same_agent(tmp_path: pathlib
         assert session_launchers.launcher_of(conversation, state_root=tmp_path) == "launcher"
         assert session_registry.resolve(conversation, state_root=tmp_path).state is session_registry.Resolution.MISSING
     assert agents_db.same_worker("stranger", tmp_path) == {"stranger"}
+
+
+def _family(connection: sqlite3.Connection, parents: dict[str, str | None]) -> None:
+    for agent_id, parent in parents.items():
+        _create(connection, agent_id)
+        connection.execute("UPDATE agents SET parent_id=?, state='done' WHERE id=?", (parent, agent_id))
+        connection.execute("UPDATE messages SET response='{}' WHERE agent_id=?", (agent_id,))
+
+
+def _take(connection: sqlite3.Connection, former: str, successor: str) -> list[str] | None:
+    return agents_db.take_over(
+        connection, [former], owner_root="root", owner_writer="next.json", launcher="next", parent_id=successor
+    )
+
+
+def test_an_agent_that_resumed_after_the_check_keeps_its_children(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        _family(connection, {"a2-former": None, "a2-next": None, "a2-child": "a2-former"})
+        assert session_registry.resolve("a2-former", state_root=tmp_path).phase is session_registry.Phase.ENDED
+        agents_db.post(connection, "a2-former", "send", {"prompt": "続けて"})
+        assert _take(connection, "a2-former", "a2-next") is None
+        assert [row["id"] for row in agents_db.children(connection, "a2-former")] == ["a2-child"]
+
+
+def test_a_successor_never_becomes_its_own_ancestor(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        _family(connection, {"a2-former": None, "a2-middle": "a2-former", "a2-next": "a2-middle", "a2-child": "a2-former"})
+        assert _take(connection, "a2-former", "a2-next") == ["a2-child"]
+        assert [row["id"] for row in agents_db.children(connection, "a2-next")] == ["a2-child"]
+        assert [row["id"] for row in agents_db.children(connection, "a2-former")] == ["a2-middle"]
 
 
 def test_result_is_created_once_per_turn(tmp_path: pathlib.Path) -> None:
@@ -58,7 +96,6 @@ def test_result_is_created_once_per_turn(tmp_path: pathlib.Path) -> None:
 
 
 def test_send_posted_while_turn_finishes_keeps_agent_runnable(tmp_path: pathlib.Path) -> None:
-    """終わりの確定と追送がどちらの順でも、追送が残って次のrunnerの対象になる。  pyfltr: allow-comment"""
     with agents_db.connect(tmp_path) as connection:
         for agent_id, send_first in (("a2-before", True), ("a2-after", False)):
             start = _create(connection, agent_id)
@@ -73,7 +110,6 @@ def test_send_posted_while_turn_finishes_keeps_agent_runnable(tmp_path: pathlib.
 
 
 def test_opening_refused_by_close_is_not_reported_as_a_failure(tmp_path: pathlib.Path) -> None:
-    """始まる前の担当を破棄した側へ、起動が失敗したと知らせない。  pyfltr: allow-comment"""
     with agents_db.connect(tmp_path) as connection:
         start = _create(connection)
         close = agents_db.post(connection, "a2-one", "close", {})
@@ -141,6 +177,17 @@ def test_failed_transaction_leaves_no_change(tmp_path: pathlib.Path) -> None:
         assert len(agents_db.open_requests(connection, "a2-one")) == 1
 
 
+def test_second_writer_is_refused_before_it_reads(tmp_path: pathlib.Path) -> None:
+    with (
+        agents_db.connect(tmp_path) as first,
+        agents_db.connect(tmp_path, wait=0) as second,
+        agents_db.transaction(first),
+        pytest.raises(sqlite3.OperationalError, match="locked"),
+        agents_db.transaction(second),
+    ):
+        pass
+
+
 def test_lock_is_released_when_holder_is_killed(tmp_path: pathlib.Path) -> None:
     script = (
         "import pathlib, sys, time\n"
@@ -177,7 +224,6 @@ def test_first_database_is_created_by_many_starts_at_once(tmp_path: pathlib.Path
 def test_a_replacement_waiting_for_its_direct_runner_is_not_started_by_the_steward(
     tmp_path: pathlib.Path, direct: bool
 ) -> None:
-    """頼んだ側が直接始めたrunnerがロックを待つ間だけ、常駐に始めさせない。  pyfltr: allow-comment"""
     with agents_db.connect(tmp_path) as connection:
         start = _create(connection)
         assert agents_db.begin_run(connection, "a2-one", "run") is not None
@@ -199,3 +245,172 @@ def test_a_rerun_in_the_same_process_leaves_a_replacement_to_the_next_runner(tmp
         assert agents_db.begin_run(connection, "a2-one", "run", reruns=True) is None
         begun = agents_db.begin_run(connection, "a2-one", "run")
         assert begun is not None and begun["newest_message"] == replacement
+
+
+def _unversioned(root: pathlib.Path) -> None:
+    path = agents_db.database_path(root)
+    path.parent.mkdir(parents=True)
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.executescript(agents_db_storage._SCHEMA)
+        connection.execute("DROP TABLE conversations")
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 0
+
+
+def test_unversioned_database_is_upgraded_once_and_keeps_its_agents(tmp_path: pathlib.Path) -> None:
+    _unversioned(tmp_path)
+    with contextlib.closing(sqlite3.connect(agents_db.database_path(tmp_path), isolation_level=None)) as old:
+        old.row_factory = sqlite3.Row
+        _create(old, "a2-old")
+        ready = threading.Barrier(8)
+
+        def open_together(number: int) -> int:
+            ready.wait()
+            with agents_db.connect(tmp_path) as connection:
+                _create(connection, f"a2-{number}")
+                return agents_db_storage._schema_version(connection)
+
+        with concurrent.futures.ThreadPoolExecutor(8) as executor:
+            assert set(executor.map(open_together, range(8))) == {agents_db_storage.SCHEMA_VERSION}
+        _create(old, "a2-old-later")
+    assert len(agents_db.rows(state_root=tmp_path)) == 10
+
+
+def test_newer_database_stays_usable_and_keeps_its_version(tmp_path: pathlib.Path) -> None:
+    newer = agents_db_storage.SCHEMA_VERSION + 1
+    with agents_db.connect(tmp_path) as connection:
+        connection.execute("ALTER TABLE agents ADD COLUMN added TEXT")
+        connection.execute("ALTER TABLE messages ADD COLUMN added INTEGER NOT NULL DEFAULT 0")
+        connection.execute("ALTER TABLE settings ADD COLUMN added TEXT")
+        connection.execute(f"PRAGMA user_version={newer}")
+    with agents_db.connect(tmp_path) as connection:
+        _create(connection)
+        agents_db.set_setting(connection, "key", "value")
+        agents_db.finish_turn(connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
+        assert agents_db.result_waiting(connection, "a2-one")
+        assert agents_db.setting(connection, "key") == "value"
+        assert agents_db_storage._schema_version(connection) == newer
+
+
+def test_every_reader_gets_the_same_phase_and_receipt(tmp_path: pathlib.Path) -> None:
+    def seen() -> tuple[session_registry.Phase, bool]:
+        phase = session_registry.resolve("a2-one", state_root=tmp_path).phase
+        (agent,) = agents_db.launched(tmp_path)
+        assert agent.working is (phase in session_registry.ACTIVE_PHASES)
+        row = agents_db.read("a2-one", tmp_path)
+        assert row is not None and row["status"] in ({"starting", "running"} if agent.working else {"completed"})
+        assert agents_db.receivable("root", "root.json", None, tmp_path, parent=None) == {"a2-one": agent.awaited}
+        return phase, agent.awaited
+
+    phases = session_registry.Phase
+    with agents_db.connect(tmp_path) as connection:
+        _create(connection)
+        assert seen() == (phases.RUNNING, True)
+        ended = {"turn_seq": 1, "status": "completed"}
+        agents_db.update(connection, "a2-one", state="active", conv_id="first", resume={}, row=ended)
+        assert not agents_db.held(agents_db.lock_name("a2-one"), tmp_path)
+        assert seen() == (phases.RUNNING, True)
+        opening = agents_db.opening_request(connection, "a2-one")
+        assert opening is not None
+        agents_db.finish_turn(
+            connection, "a2-one", turn_seq=1, row=ended, result={"status": "completed"}, answers={opening: {}}
+        )
+        assert seen() == (phases.ENDED, True)
+        agents_db.consume(connection, [row["id"] for row in agents_db.pending_reports(connection, ["a2-one"])])
+        assert seen() == (phases.ENDED, False)
+        for kind, expected in (("effort", phases.ENDED), ("interrupt", phases.ENDED), ("send", phases.RUNNING)):
+            number = agents_db.post(connection, "a2-one", kind, {"prompt": "続き"})
+            assert number is not None
+            assert seen() == (expected, expected is phases.RUNNING)
+            agents_db.answer(connection, number, {"delivery": "reply_started"})
+        replacement = agents_replacement.request_replacement(
+            connection,
+            "a2-one",
+            {},
+            owner_root="root",
+            owner_writer="root.json",
+            launcher="launcher",
+            parent_id=None,
+            caller=None,
+            plugin_root="/plugin",
+        )
+        assert replacement is not None
+        assert seen() == (phases.RUNNING, True)
+        agents_db.update(connection, "a2-one", state="closed")
+        assert seen() == (phases.STOPPED, False)
+
+
+def test_only_unsynced_updates_skip_the_disk_and_stay_visible(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection, agents_db.connect(tmp_path) as other:
+        _create(connection)
+        modes: list[str] = []
+        connection.set_trace_callback(lambda sql: modes.append(sql.rpartition("=")[2]) if "synchronous=" in sql else None)
+        agents_db.update(connection, "a2-one", synced=False, row={"turn_seq": 1, "label": "途中"})
+        assert modes == ["NORMAL", "2"]
+        assert connection.execute("PRAGMA synchronous").fetchone()[0] == 2
+        selected = agents_db.agent(other, "a2-one")
+        assert selected is not None
+        assert "途中" in selected["row"]
+        with pytest.raises(sqlite3.IntegrityError):
+            agents_db.update(connection, "a2-one", synced=False, state=None)
+        assert connection.execute("PRAGMA synchronous").fetchone()[0] == 2
+        modes.clear()
+        agents_db.update(connection, "a2-one", row={"turn_seq": 1})
+        assert modes == []
+
+
+def test_process_that_waited_behind_the_upgrade_writes_nothing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _unversioned(tmp_path)
+    transaction = agents_db_storage.transaction
+    statements: list[str] = []
+
+    @contextlib.contextmanager
+    def after_another_upgrade(connection: sqlite3.Connection) -> Generator[sqlite3.Connection]:
+        monkeypatch.setattr(agents_db_storage, "transaction", transaction)
+        with agents_db.connect(tmp_path):
+            pass
+        connection.set_trace_callback(statements.append)
+        with transaction(connection):
+            yield connection
+        connection.set_trace_callback(None)
+
+    monkeypatch.setattr(agents_db_storage, "transaction", after_another_upgrade)
+    with agents_db.connect(tmp_path) as connection:
+        assert statements == ["BEGIN IMMEDIATE", "PRAGMA user_version", "COMMIT"]
+        assert agents_db_storage._schema_version(connection) == agents_db_storage.SCHEMA_VERSION
+        statements.clear()
+        connection.execute("BEGIN IMMEDIATE")
+        with agents_db.connect(tmp_path, wait=0) as reader:
+            assert agents_db.agent(reader, "a2-none") is None
+        connection.execute("ROLLBACK")
+
+
+@pytest.mark.parametrize("reader", ["resolve", "launched", "receivable"])
+def test_delivery_between_two_reads_does_not_hide_a_running_agent(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reader: str
+) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        opening = _create(connection)
+        agents_db.update(connection, "a2-one", state="done", resume={}, answers={opening: {}})
+        number = agents_db.post(connection, "a2-one", "send", {"prompt": "続き"})
+        assert number is not None
+        read = agents_db_reads.open_requests
+        delivered = False
+
+        def after_delivery(reading: sqlite3.Connection, agent_id: str) -> list[sqlite3.Row]:
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                agents_db.update(connection, agent_id, state="active", answers={number: {"delivery": "reply_started"}})
+            return read(reading, agent_id)
+
+        monkeypatch.setattr(agents_db_reads, "open_requests", after_delivery)
+        match reader:
+            case "resolve":
+                active = session_registry.resolve("a2-one", state_root=tmp_path).phase in session_registry.ACTIVE_PHASES
+            case "launched":
+                (agent,) = agents_db.launched(tmp_path)
+                active = agent.working and agent.awaited
+            case _:
+                active = agents_db.receivable("root", "root.json", None, tmp_path, parent=None)["a2-one"]
+        assert delivered and active

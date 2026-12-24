@@ -143,20 +143,12 @@ def item_scope(data: dict[str, object], scope: str | None) -> str | None:
 
 
 def _runs_for_one_report() -> bool:
-    """結果のUWIを保存するためだけの実行（振り返りのbatchと週次の作業）の中かを返す。  pyfltr: allow-comment
-
-    この実行が保存するUWIは必ず実行の結果なので、担当が書いた`source`によらず`run-skill`とする。
-    """
     return bool(os.environ.get(session_review.BATCH_ENV)) or bool(
         os.environ.get(run_skill_state.RUN_ID_ENV) and os.environ.get(session_review.WEEKLY_SLOT_ENV)
     )
 
 
 def _result_scope(data: dict[str, object], scope: str | None, *, source: str | None) -> str | None:
-    """UWIの起動単位を返す。指定がないrun-skillの結果は、起動入力から補う。  pyfltr: allow-comment
-
-    起動単位は、後の実行が過去の同じ作業のUWIを探すための記録であり、保存の確認には使わない。
-    """
     explicit = item_scope(data, scope)
     if explicit is not None or not os.environ.get(run_skill_state.RUN_ID_ENV) or item_source(data, source) != "run-skill":
         return explicit
@@ -195,11 +187,6 @@ def validate_report_destination(
 def needs_run_skill_report_mark(
     data: dict[str, object], *, source: str | None, question_type: str | None, body: str = ""
 ) -> bool:
-    """run-skillの実行中に新しく保存する作業完了の報告で、本文に`run_skill_report`がないかを返す。  pyfltr: allow-comment
-
-    印の要否は実行中か、`source`、報告の判定から機械的に決まるため、担当の書き忘れをCLIが補う。
-    本文の明示値は`false`も含めて優先する。
-    """
     kind = question_type if question_type is not None else data.get("question_type")
     return (
         "run_skill_report" not in data
@@ -343,12 +330,6 @@ def missing_dependency_warnings(
 
 
 def resolve_submitter_session() -> str | None:
-    """WIを投入したセッションの識別子を環境から解決する。  pyfltr: allow-comment
-
-    委譲先は委譲元のセッションを返すため、委譲先が投入したUWIも委譲元のセッションへ通知される。
-    解決できない場合と、会話へ対応しないプロセス専用の識別子だった場合は`None`を返す。
-    計画ファイルを所有する会話の判定と同じ処理を使う。
-    """
     return _owner_records.resolve_conversation_session_id()
 
 
@@ -381,16 +362,6 @@ def add_entries_locked(
     owner: _lease.Owner | None = None,
     attachment_changes: _attachments.Changes | None = None,
 ) -> list[tuple[str, str]]:
-    """取得済みrepoロック内でエントリを書き込み、生成ファイル名と確定本文の組を返す。  pyfltr: allow-comment
-
-    `target_repo`が`None`の場合は各メッセージのfrontmatterの`target_repo`だけを採用する
-    （呼び出し元の`add_entries`が全件の存在と解決可否を検証済みとする）。
-    `item_branches`は呼び出し元が検証済みの各メッセージの宛先の系統で、`target_commit`はその系統が
-    `target_commit_branch`と一致する項目にだけ記録する。
-    `dry_run`では保存用データで再投入を照合し、ファイルを書かない。
-    `auto_marked`には、`run_skill_report`の印をCLIが補った項目のファイル名を加える。
-    `attachment_changes`は1件だけの追加に添え、添付を先に書いて、どちらかに失敗すれば両方を残さない。
-    """
     if attachment_changes is not None and len(parsed_messages) != 1:
         raise ValueError("添付は1件だけの追加に指定してください")
     effective_branches: list[str | None] = [None for _ in parsed_messages] if item_branches is None else item_branches
@@ -528,25 +499,6 @@ def add_entries(
     diagnose_commit_identity: bool = False,
     attachment_changes: _attachments.Changes | None = None,
 ) -> list[str]:
-    """個別の引数を受け取ってキューへエントリを追加し、生成ファイル名を返す。  pyfltr: allow-comment
-
-    frontmatterの予約キー（`_RESERVED_FRONTMATTER_KEYS`）以外のキーは入力順で出力frontmatterへ引き継ぐ。
-    UWI種別では、`parse_entry_message`が保存形式の未回答外枠を取り除いた本文を保存する。
-    残った予約見出し・回答欄マーカーは`WebInputError`で拒否する（CLIとWeb UIの共通処理）。
-    `target_repo`を省略（`None`）した場合は、各メッセージのfrontmatterの`target_repo`を必須とし、
-    `_wi_sync.repo_lock`取得前に全件の型・非空・解決可否を検証する。
-    `submitter_session`はUWI種別のfrontmatterへだけ保存し、回答の通知先としてその会話のセッション状態へファイル名を記録する。
-    `target_branch`はfrontmatterに`target_branch`のない`target_repo`宛ての項目の宛先の系統とする。
-    系統を登録したrepository宛てで省略した項目はdefault_branchの系統で保存し、登録にない系統は保存前に拒否する。
-    `initial_state`は保存する状態で、`WI_STATE_HOLD`なら保存した時点から自動処理の対象に入れない。
-    `WI_STATE_PROCESSING`では`owner`の所有を書き、保存と同時に着手した状態にする。
-    `recheck`はAWIへ再確認の冷却期限（ツールが決めた間隔の後）を書く。
-    回答を求めない報告（`QUESTION_TYPE_REPORT`）も指定どおりの状態で保存し、ユーザーが確認して採用するまで画面に残す。
-    `target_commit`は`target_repo`と`target_branch`の解決結果が一致する項目にだけ記録する。
-    `detailed`はAWIへ詳細化済みの印（`detailed: true`）を付け、計画を作る時点の詳細化の対象から外す。
-    `confirm_plan`はAWIへ方針確認の印（`confirm_plan: true`）を付け、詳細化と実装の前にUWIスレッドで方針案の合意を求める。
-    `draft_sources`は`messages`と同じ順の原稿の所在で、複数の原稿のときに原稿の内容に由来する警告へ添える。
-    """
     if confirm_plan and entry_type != WI_TYPE_AWI:
         raise WebInputError(
             Check.MISTAKE.explain("confirm_planはAWIでのみ指定できます"), next_action="--confirm-planを外して再実行する"
@@ -697,11 +649,6 @@ def resolve_item_branches(
     target_repo: str | None,
     target_branch: str | None,
 ) -> tuple[list[str | None], str | None]:
-    """項目ごとの宛先の系統と、`target_repo`の基点と照合する系統を返す。  pyfltr: allow-comment
-
-    照合する系統は、`target_repo`宛ての項目が全て同じ系統ならその系統とする。
-    食い違う時と該当の項目が無い時は、`target_branch`と登録の既定から決める。
-    """
     branch_settings = _wi_branches.registry()
     commit_branch = (
         _wi_branches.resolve_for_save(target_repo, target_branch, branch_settings) if target_repo is not None else None
@@ -726,11 +673,6 @@ def resolve_item_branches(
 
 
 def read_body_files(paths: list[str], *, option: str = "--body-file") -> list[str]:
-    """`--body-file`で指定された各パスの内容を本文として読む。
-
-    引用符・改行を含む長文を、シェルの引用規則による解釈を介さずに渡すために使う。
-    読み込みに失敗したパスは`WebInputError`を送出し、部分的に読み込んだ内容を投入へ進めない。
-    """
     bodies: list[str] = []
     for raw in paths:
         path = pathlib.Path(raw).expanduser()

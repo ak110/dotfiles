@@ -1,5 +1,3 @@
-"""pytools._internal.setup_claude_cliのテスト。"""
-
 import os
 import subprocess
 from pathlib import Path
@@ -48,7 +46,6 @@ def test_run_updates_existing_native_and_migrates_after_verification(monkeypatch
 
 
 def test_run_does_not_search_for_claude_outside_path(monkeypatch, tmp_path: Path) -> None:
-    """Codex用の追加走査先に相当する場所のClaude Codeは削除対象へ含めない。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     launcher = tmp_path / ".local" / "bin" / "claude"
     launcher.parent.mkdir(parents=True)
@@ -171,12 +168,10 @@ def test_run_skips_all_work_when_windows_process_is_running(
 def test_windows_defers_only_while_files_to_replace_are_in_use(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, running: str, updated: bool
 ) -> None:
-    """Windowsでは公式インストーラーのCLIの実行中だけ更新を延期し、npmで導入したCLIは残す。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     launcher = tmp_path / ".local" / "bin" / "claude.exe"
     launcher.parent.mkdir(parents=True)
     launcher.write_bytes(b"native")
-    # PATH上のnpmがグローバルに導入したClaude Code。
     npm_prefix = tmp_path / "npm"
     package = npm_prefix / "node_modules" / "@anthropic-ai" / "claude-code"
     package.mkdir(parents=True)
@@ -195,7 +190,6 @@ def test_windows_defers_only_while_files_to_replace_are_in_use(
                 node, r"C:\Users\Me\AppData\Local\npm-cache\_npx\4b1e\node_modules\@anthropic-ai\claude-code\cli.js"
             )
         ],
-        # Claudeデスクトップアプリ本体と、アプリが会話用に取得したClaude Code。
         "desktop-app": [
             windows_process(r"C:\Program Files\WindowsApps\Claude_5.11492.5.0_x64__pzs8sxrjxfjjc\app\claude.exe"),
             windows_process(r"C:\Users\Me\AppData\Roaming\Claude\claude-code\2.1.325\806e0a45e6f5\claude.exe"),

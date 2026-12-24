@@ -45,21 +45,12 @@ _GLOBAL_OPTIONS_WITHOUT_VALUE: frozenset[str] = frozenset(
 
 @dataclasses.dataclass(frozen=True)
 class CommitWithTimeoutArguments:
-    """`commit-with-timeout`の`--`より後の引数を分けた結果。  pyfltr: allow-comment"""
-
     repository: str | None
     timeout: str
     commit_arguments: tuple[str, ...]
 
 
 def parse_commit_with_timeout(arguments: Sequence[str]) -> CommitWithTimeoutArguments | None:
-    """`commit-with-timeout`の引数を、commit先・時間上限・commitの引数に分ける。
-
-    受け付けるのは`-C <パス>`と`--timeout <秒>`（`--timeout=<秒>`）を任意の順に1回ずつ並べ、
-    `--`の後にcommitの引数を続けた形だけで、
-    それ以外はNoneを返す。実行側（`run_commit.py`）とhookが同じ関数で分け、両者が受け付ける形を一致させる。
-    pyfltr: allow-comment
-    """
     repository: str | None = None
     timeout: str | None = None
     index = 0
@@ -86,11 +77,6 @@ def parse_commit_with_timeout(arguments: Sequence[str]) -> CommitWithTimeoutArgu
 
 
 def git_global_options(segment: ExecutionSegment) -> tuple[str, ...] | None:
-    """Gitの呼び出しのサブコマンドより前の全体オプション。
-
-    `atk run-script commit-with-timeout`では、commit先の指定を`("-C", <パス>)`として返す（指定が無ければ空）。
-    Gitの呼び出しでなければNone。  pyfltr: allow-comment
-    """
     parsed = git_subcommand_tokens(segment)
     if parsed is None:
         return None

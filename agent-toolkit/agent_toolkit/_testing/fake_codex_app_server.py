@@ -1,17 +1,8 @@
-"""Codex App Serverの資源の持ち方を模すstdioのJSON-RPCサーバー。
-
-試験から`python <本ファイル> <イベント記録のパス>`で起動する。agent_toolkitを読み込まず、標準ライブラリと`psutil`だけを使う。
-
-実Codex（CLI 0.163.0）で観測した次の挙動を再現する。
-
+"""実Codex（CLI 0.163.0）で観測した次の挙動を再現する。
 - `thread/start`と未ロードのthreadの`thread/resume`は、thread用のstdio MCPサーバー役の子プロセスを`cwd`で起動する
 - `thread/unsubscribe`は購読解除の応答と`thread/closed`の通知を返すが、MCPサーバー役の子プロセスを終了させない
 - MCPサーバー役の子プロセスは標準入力を読まず、親のApp Serverが終了しても自ら終了しない
-
-`turn/start`は応答と`turn/started`を送信し、試験側の解放通知の後に`turn/completed`を送る。
-`model`が`fake-unavailable`のturnは、間隔を置かずに接続先の可用性を理由とする失敗として終わる。
-起動したプロセスのPIDと起動時刻、受けた要求をイベント記録へJSON Linesで追記する。
-試験はこの記録のPIDと起動時刻の組から、自身が起動させたプロセスだけを特定して生存を確かめる。
+pyfltr: allow-comment(外部制約)
 """
 
 import json
@@ -29,7 +20,6 @@ from agent_toolkit._agents_server import result_contract
 from agent_toolkit._common import process_identity
 
 UNAVAILABLE_MODEL = "fake-unavailable"
-"""このモデルを指定したturnを、接続先の可用性を理由とする失敗として終える。"""
 
 _MCP_SCRIPT = """
 import pathlib, sys, time
@@ -101,6 +91,7 @@ class _Server:
         if method == "thread/start":
             self.thread_count += 1
             # 実CodexはthreadにUUIDを割り当て、agents_serverは未保持のUUID以外の識別子を体系相違として拒否する。
+            # pyfltr: allow-comment(外部制約)
             thread_id = str(uuid.uuid4())
             self.models[thread_id] = _text(params.get("model"))
             self.load(thread_id, str(params["cwd"]))
@@ -127,7 +118,7 @@ class _Server:
         if method == "turn/start":
             return self.start_turn(request_id, params)
         if method == "turn/interrupt":
-            # 実Codexと同じく応答の後に中断したturnの終了を通知する。
+            # 実Codexと同じく応答の後に中断したturnの終了を通知する。 pyfltr: allow-comment(外部制約)
             thread_id = str(params["threadId"])
             turn_id = str(params.get("turnId"))
             self.record({"event": "turn/interrupt", "thread": thread_id, "turn": turn_id})
@@ -169,7 +160,6 @@ class _Server:
         items = params.get("input")
         if isinstance(items, list) and items and isinstance(items[0], dict):
             text = str(items[0].get("text", ""))
-        # 初回依頼の返却書式の雛形を結果へコピーすると、契約違反の再提出が起きるため除く。 pyfltr: allow-comment
         text = text.replace("\n\n" + result_contract.INITIAL_FREEFORM_RESULT_GUIDANCE, "")
         self.record({"event": "turn/start", "thread": thread_id, "turn": turn_id, "text": text})
         started: dict[str, object] = {"method": "turn/started", "params": {"threadId": thread_id, "turn": {"id": turn_id}}}
@@ -218,7 +208,6 @@ class _Server:
             self.send({"id": request_id, "result": {"turn": {"id": turn_id}}})
         model = _text(params.get("model")) or self.models.get(thread_id)
         if model == UNAVAILABLE_MODEL:
-            # 可用性の失敗はモデル出力より前に起き、起動直後の可用性確認の間に終了を観測できる。
             failed = {
                 "id": turn_id,
                 "status": "failed",

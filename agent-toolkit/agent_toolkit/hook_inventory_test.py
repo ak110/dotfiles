@@ -1,5 +1,3 @@
-"""hook_inventoryの契約テスト。"""
-
 import json
 import pathlib
 

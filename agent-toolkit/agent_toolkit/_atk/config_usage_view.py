@@ -25,7 +25,6 @@ from agent_toolkit._common.usage_settings import deadline, read_metadata, read_s
 
 
 def _payg_reservation_text(budget: payg_budget.PaygBudgetStatus) -> str:
-    """残額とは別に、この端末の財布の仮計上と、新しい従量課金の起動に使える額を返す。  pyfltr: allow-comment"""
     try:
         reserved = payg_spending.default().reserved_usd(budget.engine, budget.account)
     except OSError, ValueError:
@@ -49,7 +48,6 @@ class ResolvedStage(TypedDict):
     candidates: str
     origin: str
     next: NotRequired[str | None]
-    """新しい作業を`delegate`で始める時に次に使う候補。全候補が外れればNone。  pyfltr: allow-comment"""
     excluded: NotRequired[list[ExcludedCandidate]]
     admission_error: NotRequired[str]
 
@@ -123,7 +121,6 @@ def _candidate_text(candidate: tuple[str, str, str]) -> str:
 
 
 def _with_admissions(row: ResolvedStage) -> ResolvedStage:
-    """起動の判定（`launch_admission.evaluate`）の結果を加える。表示の側で起動の条件を計算しない。  pyfltr: allow-comment"""
     launch_admission = launch_admission_port.admissions()
 
     try:
@@ -147,10 +144,6 @@ def _with_admissions(row: ResolvedStage) -> ResolvedStage:
 
 
 def stage_models_view(*, admissions: bool = True) -> list[StageView]:
-    """工程ごとの現在の候補列と出所を返す。読めない工程は`error`に理由を入れる。  pyfltr: allow-comment
-
-    `admissions`は、新しい作業を始める時に次に使う候補と、外れる候補の理由を加える。
-    """
     rows: list[StageView] = []
     for stage in config_settings.MODEL_TYPES:
         try:
@@ -164,7 +157,6 @@ def stage_models_view(*, admissions: bool = True) -> list[StageView]:
 
 
 def startable(stage: str) -> bool | None:
-    """その工程の新しい作業を今始められる候補があるか。判定できなければNone。  pyfltr: allow-comment"""
     try:
         candidates, origin = config_resolution.stage_model_candidates(stage)
     except ValueError:
@@ -397,7 +389,6 @@ def report_fetch(account: object) -> dict[str, Any] | None:
 
 
 def drop_missing_from_report(windows: list[DisplayWindow], fetch: dict[str, Any] | None) -> list[DisplayWindow]:
-    # pyfltr: allow-comment 最新の完全取得より前の観測で、その取得にないClaudeの枠だけを除く。後で届いたイベントの枠は残す。
     if fetch is None:
         return windows
     reported = {tuple(key) for key in fetch["windows"] if isinstance(key, list)}
@@ -497,7 +488,6 @@ USAGE_METADATA_FIELDS = {
 
 
 def payg_share_lines(budget: payg_budget.PaygBudgetStatus) -> list[str]:
-    """同じアカウント名の端末との合算の状態を、CLIの補足行として返す。 pyfltr: allow-comment"""
     prefix = f"アカウント{budget.account}"
     lines = []
     if budget.shared_hosts:
@@ -521,7 +511,6 @@ def _display_account(engine: str, profile: dict[str, Any]) -> str | None:
 
 
 def account_display_key(engine: str) -> str | None:
-    """画面がアカウントの照合に使う鍵（端末をまたいで一致する識別子のハッシュ）を返す。  pyfltr: allow-comment"""
     profile = read_metadata(engine)
     return _account_key(engine, profile.get("account_key" if engine == "claude" else "account"))
 
@@ -531,7 +520,6 @@ def _setting_origin(key: str, account: str) -> Literal["account", "default"]:
 
 
 def fast_start_snapshot() -> dict[str, str] | None:
-    """このホストで最後にCodexの委譲を起動したときの速度の判定を、画面と一覧の表示の形で返す。  pyfltr: allow-comment"""
     previous = codex_fast_mode.latest_start_decision()
     if previous is None:
         return None
@@ -549,13 +537,11 @@ def fast_start_snapshot() -> dict[str, str] | None:
         "source": {"current": "今回確認", "previous": "直前の成功判定", "unavailable": "確認不能"}[decision.source],
     }
     if decision.source != "unavailable":
-        # 自動判定が高速を選ぶのは対象契約の同額期間内だけで、対象外の接続は通常になる。  pyfltr: allow-comment
         start["speed"] = "高速・同額期間" if decision.tier == "priority" else "通常"
     return start
 
 
 def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, list[AccountSetting]]:
-    """アカウントごとの設定の現在値と出所を、観測したアカウントがあるengineについて返す。  pyfltr: allow-comment"""
     view: dict[str, list[AccountSetting]] = {}
     for engine, keys in config_settings.ACCOUNT_SETTING_KEYS.items():
         account = _display_account(engine, profiles[engine])
@@ -576,17 +562,12 @@ def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, list
 
 
 def _display_window(window: DisplayWindow) -> dict[str, Any]:
-    """画面へ渡す枠。  pyfltr: allow-comment
-
-    見込みは画面が窓の開始からの平均で計算し、保護の判定（`usage_forecast.forecast`）と一致する。
-    """
     fields: Mapping[str, Any] = window
     return {key: fields[key] for key in USAGE_WINDOW_FIELDS if key in fields}
 
 
 def usage_display_snapshot(observed: usage_observation.Snapshot, state: dict[str, Any]) -> UsageDisplay:
     profiles = {engine: read_metadata(engine) for engine in USAGE_METADATA_FIELDS}
-    # agyは画面が`/api/usage/antigravity`で直接取得して表示するため、観測を重ねない。  # pyfltr: allow-comment
     observed_windows = [window for window in profile_windows(observed) if window["engine"] in USAGE_METADATA_FIELDS]
     windows = display_windows(observed_windows, observed.get("history"))
     claude_account = profiles["claude"].get("account")

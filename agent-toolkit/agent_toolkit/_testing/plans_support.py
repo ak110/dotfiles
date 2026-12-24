@@ -11,7 +11,6 @@ from agent_toolkit._testing import git_repository
 
 @pytest.fixture(autouse=True)
 def _isolate_state_directory(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """POSIXとWindowsの状態ディレクトリ解決をテスト固有の場所へ隔離する。"""
     state_root = tmp_path / "state"
     monkeypatch.setenv("XDG_STATE_HOME", str(state_root))
     monkeypatch.setenv("LOCALAPPDATA", str(state_root))
@@ -22,8 +21,6 @@ def _isolate_state_directory(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyP
 
 
 _OWNER_SESSION = "plans-test-session"
-
-"""テスト中に計画の所有記録へ書かれるセッション識別子。"""
 
 
 def _init_local_notes(root: pathlib.Path) -> None:
@@ -85,17 +82,8 @@ def _create_saved_plan(notes: pathlib.Path, relative: pathlib.Path) -> tuple[pat
 
 _SERIES_HEAD = "修正系列の開始時のHEAD"
 
-"""表の名前の識別子の呼称。
-
-`retired_terms_invariant_test.py`が撤去した旧呼称の置き換え先として記録する。  pyfltr: allow-comment
-"""
-
 
 def _assert_guides_series_head_name(text: str) -> None:
-    """案内文が表の名前を修正系列の開始時のHEADで示し、原因commitで示さないことを確かめる。
-
-    原因commitは再帰的なCI失敗のたびに変わるため、その短縮OIDで名付けると同じ修正系列の表を継続できない。
-    """
     assert f"ci-<{_SERIES_HEAD}" in text
     assert "原因commit" not in text
 

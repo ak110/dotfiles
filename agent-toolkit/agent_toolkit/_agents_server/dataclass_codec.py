@@ -5,7 +5,6 @@ import inspect
 import math
 from typing import Any, cast
 
-# JSONの組み込み型と許可したSDK型だけを受理し、同名の派生型を混ぜない。  # pyfltr: allow-comment
 from agent_toolkit._agents_server import service_types
 
 
@@ -73,6 +72,7 @@ class DataclassCodec:
             }
             if missing := sorted(required - set(fields)):
                 raise ValueError(f"保存した{value['type']}に必要な項目がない: {', '.join(missing)}")
-            # 更新の前後の版が同じDBを読むため、知らない項目は使わず、ない項目は既定の値にする。  # pyfltr: allow-comment
+            # 更新の前後の版が同じDBを読むため、知らない項目は使わず、ない項目は既定の値にする。
+            # pyfltr: allow-comment(判断の理由)
             return cls(**{key: self.decode(item) for key, item in fields.items() if key in allowed})
         raise ValueError("未対応のcodec種別です")

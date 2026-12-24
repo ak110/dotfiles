@@ -19,7 +19,6 @@ from agent_toolkit._testing.lane_support import _create, _invoke
 def test_restart_review_hands_previous_failure_to_project_verification_of_fixed_candidate(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fixed: bool
 ) -> None:
-    """失敗後に直した候補の再開では前回の実行記録を渡し、直していなければ統合先を進めない。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
@@ -66,7 +65,6 @@ def test_restart_review_hands_previous_failure_to_project_verification_of_fixed_
 def test_narrowing_compares_conditions_like_reuse(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str, same: bool
 ) -> None:
-    """失敗後の試験の絞り込みも、起動ごとの値の違いだけでは条件を変えたと扱わない。  pyfltr: allow-comment"""
     monkeypatch.setenv(name, "first")
     record = tmp_path / "record.json"
     record.write_text(json.dumps({"execution_conditions": run_command.execution_conditions()}), encoding="utf-8")

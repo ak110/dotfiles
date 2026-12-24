@@ -2,13 +2,6 @@ import asyncio
 
 
 class NoticeQueue(asyncio.Queue[str]):
-    """画面の購読1本が受け取る通知。画面へ送る前に重なった通知は、同じ種類と対象の最新だけを残す。
-
-    件数の上限で捨てると、別の種類の通知を失った画面が次の変更まで古いまま残る。
-
-    pyfltr: allow-comment
-    """
-
     def __init__(self) -> None:
         super().__init__()
         self._payloads: dict[str, str] = {}

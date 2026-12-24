@@ -1,5 +1,3 @@
-"""`Operations`の確認状態の同期失敗で返す案内文のテスト。"""
-
 import datetime
 import json
 import pathlib
@@ -12,8 +10,6 @@ from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import add, branches, entries, frontmatter, listing, listing_candidates, readiness, sync, uwi_thread
-from agent_toolkit._atk.wi import mutations as wi_mutations
-from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_loop_snapshot_support import configure_repository
 from agent_toolkit._testing.wi_bodies import question_json
@@ -274,7 +270,7 @@ _APPENDED_LAYOUT = (
     "edited_body",
     ["本文だけ直す", "必須節", "H1", "空の節"],
 )
-def test_web_edit_checks_only_missing_parts_of_agent_awi(tmp_path: pathlib.Path, edited_body: str) -> None:
+def test_web_edit_accepts_any_layout_of_agent_awi(tmp_path: pathlib.Path, edited_body: str) -> None:
     notes = git_repository.init_repository(tmp_path / "notes", commit_message="初期状態")
     path = entries.entry_path(notes, "20261214-151508-001.md")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -291,10 +287,6 @@ def test_web_edit_checks_only_missing_parts_of_agent_awi(tmp_path: pathlib.Path,
     }[edited_body]
     assert wi_operations.Operations(notes).edit("inbox", path.name, edited, original)
     assert path.read_text(encoding="utf-8") == edited
-    with pytest.raises(WebInputError, match="未置換のプレースホルダー"):
-        wi_mutations.edit_entry_content(
-            notes, state="inbox", filename=path.name, content=edited.replace("実装誤り", "別の原因")
-        )
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -310,7 +302,6 @@ def test_storage_saves_locally_and_preserves_commit_failure(
     operation: str,
     commit_fails: bool,
 ) -> None:
-    """画面の各保存操作はremoteへ接続せず、commit失敗でも書込済み内容を保持する。"""
     notes = git_repository.init_repository(tmp_path / "notes", commit_message="初期状態")
     filename = add.add_entries(
         notes,

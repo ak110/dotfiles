@@ -24,7 +24,6 @@ process.stdout.write(JSON.stringify({
 
 
 def test_assets_search_failure_keeps_initial_empty_result() -> None:
-    """検索が失敗しても初回の空一覧とエラー表示を維持する。"""
     result = _run_node_ui(
         """
 bindEvents();
@@ -98,7 +97,6 @@ process.stdout.write(JSON.stringify({
 }));
 """
     )
-    # 表示していない一覧は、切り替えに備えて裏で用意するため（`view=`の取得）、数えない。  pyfltr: allow-comment
     result["listUrls"] = [url for url in result["listUrls"] if "view=" not in url]
     assert result == {
         "repoCountDuringUser": 1,

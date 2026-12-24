@@ -1,5 +1,3 @@
-"""`lane-run`と、進め方ごとの費用の集計。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -37,7 +35,6 @@ def _at(hour: int, minute: int = 0) -> str:
 
 
 def _claude(claude: pathlib.Path, session_id: str, *responses: tuple[str, int]) -> None:
-    """応答ごとに、入力だけで`tokens`百万トークンを使った会話を書く。  pyfltr: allow-comment"""
     write_jsonl(
         claude / "projects" / "p" / f"{session_id}.jsonl",
         [
@@ -108,14 +105,12 @@ def _homes(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
     for lane, wi in ((LANE, WI_1), (OTHER_LANE, WI_2)):
         used = _usage(_at(2), 1_000_000, 1_000_001)
         _rollout(codex, lane, [_started(_at(1)), model, used, _finalized(_at(3), f"lane-{wi}", [wi])])
-    # マージ用のレーンの配下の担当も、マージ用の取り込みの費用に入る。  pyfltr: allow-comment
     _register(state, REVIEW, engine="claude", task_role="exec-review.subagent.md", launcher_session_id=OTHER_LANE)
     _claude(claude, REVIEW, (_at(2), 3))
     command = "POSIX shellでの起動部分: atk run-script lane-run -- --record /state/lanes/x/lane-03.json --model sonnet"
     _register(state, SHELL, engine="claude", launch_kind="shell", prompt=command, launcher_session_id=ORCHESTRATOR)
     _claude(claude, SHELL, (_at(4), 1))
 
-    # 実装と直しは同じ会話で、直しは期間の内、実装の前半は期間の前にある。  pyfltr: allow-comment
     _claude(claude, WORK, ("2026-12-05T23:00:00Z", 50), (_at(4), 5), (_at(6), 2))
     _claude(claude, CHECK, (_at(5), 1))
     steps = [
@@ -159,7 +154,6 @@ def test_period_attributes_lane_run_conversations_and_splits_methods(
     regular = (lane + unit * 9) / 2
     assert api["methods"]["regular_usd_per_adopted"] == pytest.approx(regular)
     assert api["methods"]["weekly_forecast_usd"] == pytest.approx(sum(roles.values()) / 3 * 900)
-    # 登録に無い会話の採用も割り当て済みとし、採用1件あたりの費用を不明にしない。  pyfltr: allow-comment
     assert api["adopted"] == 3 and api["usd_per_adopted"] is not None
     (run,) = api["lane_runs"]
     assert run["wis"] == [WI_RUN] and run["known_usd"] == pytest.approx(unit * 8)
@@ -202,7 +196,6 @@ def test_blocked_run_costs_stay_in_lane_run_and_adoption_goes_to_exec(
 
 
 def test_merge_run_is_counted_as_merge(homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]) -> None:
-    """マージ用の取り込みは、複数件の採用も、コマンドを動かした担当の費用も`merge`に入る。  pyfltr: allow-comment"""
     wis = [f"20261206-000000-01{n}.md" for n in (1, 2, 3)]
     for name in wis:
         _wi(homes["notes"], name, "adopted", _at(9))

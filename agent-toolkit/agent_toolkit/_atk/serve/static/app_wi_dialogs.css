@@ -1,14 +1,9 @@
-/* WIのダイアログ（詳細・登録・削除・参照）と操作通知。枠・間隔は部品（ui-dialog・ui-toastなど）が持つ。 pyfltr: allow-comment */
 @layer screens {
-/* 見出し・本文・操作の3段をダイアログ（ui-dialog）の直下の並びとして扱う。 pyfltr: allow-comment */
 .wi-dialog-frame { display: contents; }
-/* pyfltr: allow-comment 参照のWIは読み込みの前後で枠の位置と大きさを変えないよう、最初から最大の高さで開く。 */
 dialog.wi-reference-dialog { block-size: calc(100svh - 2 * var(--space-3)); }
-/* pyfltr: allow-comment 判断待ちを続けて見る間は、内容の長さで「前へ」「次へ」を動かさないよう、いつも最大の高さで開く。 */
 dialog.detail-dialog:has(.waiting-navigation:not([hidden])) { block-size: calc(100svh - 2 * var(--space-3)); }
-/* pyfltr: allow-comment 重ねて開く参照は親の枠（アンカー）と同じ範囲に置き、左上を1remずらして重なりを見せる。
-   ずらした後の枠が読める大きさ（幅32rem・高さ20rem）を下回る時と狭い画面では、ずらさない。
-   ずらす幅は`top`と`left`の両方で使うため、縦横を問わず有効な`anchor-size()`で求める（`top`に`anchor(left)`を使うと指定全体が無効になる）。 */
+/* ずらす幅は`top`と`left`の両方で使うため、縦横を問わず有効な`anchor-size()`で求める（`top`に`anchor(left)`を使うと指定
+   全体が無効になる）。 pyfltr: allow-comment(外部制約) */
 dialog.detail-dialog:not([data-depth]) { anchor-name: --wi-reference-0; }
 dialog.wi-reference-dialog[data-depth="1"] { anchor-name: --wi-reference-1; position-anchor: --wi-reference-0; }
 dialog.wi-reference-dialog[data-depth="2"] { anchor-name: --wi-reference-2; position-anchor: --wi-reference-1; }
@@ -35,10 +30,9 @@ dialog.wi-reference-dialog[data-depth] {
 .detail-dialog:has(.user-comment-panel:not([hidden])) .detail-footer { display: none; }
 .detail-more { min-inline-size: 0; }
 .detail-more > summary { display: none; }
-.detail-more[data-answering="true"] > summary { display: list-item; }
+.detail-more[data-answering="true"] > summary { display: block; }
 .detail-footer { align-items: center; }
 .detail-footer-answer { flex: 1 0 100%; }
-/* pyfltr: allow-comment 選択肢と選んだファイルは、入力と送信の行の上に置く。 */
 @media (width > 48rem) {
   .detail-footer-answer > [role="group"] { order: -2; }
   .detail-footer-answer > .answer-attachment-list { order: -1; }
@@ -50,8 +44,7 @@ dialog.wi-reference-dialog[data-depth] {
   field-sizing: content;
   resize: vertical;
 }
-.detail-metadata { font-size: var(--font-size-secondary); }
-.detail-metadata dt { color: var(--color-secondary-text); font-weight: normal; overflow-wrap: anywhere; }
+.detail-metadata dt { overflow-wrap: anywhere; }
 .detail-metadata dd { white-space: pre-wrap; }
 .entry-content { max-inline-size: var(--reading-width); overflow-wrap: anywhere; }
 .edit-content { min-block-size: clamp(14rem, 38svh, 30rem); }
@@ -73,7 +66,6 @@ dialog.wi-reference-dialog[data-depth] {
   overflow-wrap: anywhere;
 }
 .attachment-error { white-space: pre-wrap; }
-/* 回答欄の下では、読む本文の高さを残すため、1件を1行に収める。 pyfltr: allow-comment */
 .answer-attachment-list { max-block-size: 20svh; overflow-y: auto; }
 .answer-attachment-list .attachment-preview { inline-size: 3rem; block-size: 2.5rem; }
 .answer-attachment-list .attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -97,7 +89,7 @@ dialog[data-dropping] .ui-dialog-body {
 }
 .detail-dialog::backdrop { overflow: hidden; }
 @media (width <= 700px) {
-  .detail-more > summary { display: list-item; }
+  .detail-more > summary { display: block; }
   .detail-more[open] { flex-basis: 100%; }
 }
 @keyframes spin {

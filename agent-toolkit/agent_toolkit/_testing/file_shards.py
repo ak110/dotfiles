@@ -1,8 +1,5 @@
-"""`--test-shard`の分割を、試験ファイルの単位で決める。  pyfltr: allow-comment
-
-試験ごとに配ると、どの分割も全ファイルを読み込んでから大半を捨てる。CIではこの収集に1分割あたり約75〜110秒かかっていた。
-ファイル単位で配れば各分割は自分のファイルだけを読み込み、moduleのfixtureも1つの分割で1回だけ準備する。
-配分はcontrollerが1回だけ計算してworkerへ渡すため、どのworkerも同じ配分に従う。
+"""試験ごとに配ると、どの分割も全ファイルを読み込んでから大半を捨てる。
+CIではこの収集に1分割あたり約75〜110秒かかっていた。 pyfltr: allow-comment(判断の理由)
 """
 
 import fnmatch
@@ -17,9 +14,8 @@ import pytest
 
 _ASSIGNMENTS = pytest.StashKey[tuple[int, dict[str, int]]]()
 _WORKER_INPUT = "test_shard_files"
-# 記録の所要が0に近いファイルも読み込みの時間を使うため、件数の偏りを防ぐ下駄を足す。  pyfltr: allow-comment
+# 記録の所要が0に近いファイルも読み込みの時間を使うため、件数の偏りを防ぐ下駄を足す。 pyfltr: allow-comment(判断の理由)
 _COLLECT_SECONDS = 0.2
-# 記録は2秒以上のファイルだけを持つ（`scripts/update_test_durations.py`）。ほかは短いものとして数える。  pyfltr: allow-comment
 _UNRECORDED_SECONDS = 0.5
 
 
@@ -35,7 +31,9 @@ def parse(value: str) -> tuple[int, int]:
 
 
 def file_seconds(record: pathlib.Path, platform: str) -> dict[str, float]:
-    """試験ファイルごとの所要の記録を読む。同じファイルでもWindowsでは所要の比が違うため、OS別に持つ。  pyfltr: allow-comment"""
+    """試験ファイルごとの所要の記録を読む。同じファイルでもWindowsでは所要の比が違うため、OS別に持つ。
+    pyfltr: allow-comment(判断の理由)
+    """
     seconds = json.loads(record.read_text(encoding="utf-8")).get(platform, {}) if record.exists() else {}
     if any(
         isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0
@@ -48,7 +46,6 @@ def file_seconds(record: pathlib.Path, platform: str) -> dict[str, float]:
 def assign(
     files: Iterable[str], seconds: Mapping[str, float], count: int, idle: frozenset[str] = frozenset()
 ) -> dict[str, int]:
-    """所要の長いファイルから、合計が最小の分割へ配る。`idle`は選択から外れて実行しないファイル。  pyfltr: allow-comment"""
     weights = {
         path: _COLLECT_SECONDS + (0.0 if path in idle else seconds.get(path, _UNRECORDED_SECONDS)) for path in set(files)
     }
@@ -98,7 +95,6 @@ def _deselected(path: pathlib.Path, markexpr: str) -> bool:
 
 
 def configure(config: pytest.Config, record: pathlib.Path) -> None:
-    """分割の指定があれば配分を決め、引数で名指しされた他の分割のファイルを外す。  pyfltr: allow-comment"""
     if (value := config.getoption("test_shard")) is None:
         return
     index, count = parse(value)
@@ -111,7 +107,7 @@ def configure(config: pytest.Config, record: pathlib.Path) -> None:
         idle = frozenset(key for key, path in files.items() if _deselected(path, markexpr))
         assignments = assign(files, seconds, count, idle)
     config.stash[_ASSIGNMENTS] = (index, assignments)
-    # xdistのworkerは元の起動引数を受け取るため、controllerとworkerのそれぞれで外す。  pyfltr: allow-comment
+    # xdistのworkerは元の起動引数を受け取るため、controllerとworkerのそれぞれで外す。 pyfltr: allow-comment(外部制約)
     config.args[:] = [
         argument
         for argument in config.args
@@ -120,10 +116,6 @@ def configure(config: pytest.Config, record: pathlib.Path) -> None:
 
 
 def belongs_to_other_shard(path: pathlib.Path, config: pytest.Config) -> bool:
-    """他の分割が実行する試験ファイルかを返す。  pyfltr: allow-comment
-
-    配分にない試験ファイルは、どの分割からも漏れないよう先頭の分割が実行する。
-    """
     if (assigned := config.stash.get(_ASSIGNMENTS, None)) is None or not _matches(path, config.getini("python_files")):
         return False
     index, assignments = assigned

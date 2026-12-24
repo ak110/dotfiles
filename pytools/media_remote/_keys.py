@@ -1,16 +1,8 @@
-"""メディアキーをWindowsへ送出するモジュール。
-
-`user32.SendInput`を経由してキーボードイベントを注入する。
-非Windowsでは`RuntimeError`を送出する。
-"""
-
 import ctypes
 import sys
 from ctypes import wintypes
 from typing import Any
 
-# 操作対象キーと仮想キーコード。
-# 値はMicrosoft Learn "Virtual-Key Codes"のVK_MEDIA_*/VK_VOLUME_*に対応する。
 VK_CODES: dict[str, int] = {
     "play_pause": 0xB3,
     "next": 0xB0,
@@ -79,18 +71,6 @@ def _build_input(vk: int, flags: int) -> INPUT:
 
 
 def send_key(name: str, *, user32: Any | None = None) -> None:
-    """`name`に対応するメディアキーの押下+解放を1回の`SendInput`で送出する。
-
-    Args:
-        name: `VK_CODES`に登録されたキー名。
-        user32: `user32.dll`相当のオブジェクトを差し替える注入点（テスト用）。
-            省略時の`None`では実Windowsの`user32`をロードする。
-
-    Raises:
-        RuntimeError: 非Windowsで`user32`未指定のとき。
-        KeyError: 未知のキー名のとき。
-        OSError: `SendInput`が想定外の戻り値を返したとき。
-    """
     if name not in VK_CODES:
         raise KeyError(name)
     if user32 is None:
@@ -100,7 +80,7 @@ def send_key(name: str, *, user32: Any | None = None) -> None:
 
     vk = VK_CODES[name]
     # メディアキー（VK_MEDIA_*）と音量キー（VK_VOLUME_*）はいずれも拡張キー扱いで、
-    # OSが期待するスキャン形式に揃えるためKEYEVENTF_EXTENDEDKEYを付ける。
+    # OSが期待するスキャン形式に揃えるためKEYEVENTF_EXTENDEDKEYを付ける。 pyfltr: allow-comment(外部制約)
     down = _build_input(vk, KEYEVENTF_EXTENDEDKEY)
     up = _build_input(vk, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP)
     inputs = (INPUT * 2)(down, up)

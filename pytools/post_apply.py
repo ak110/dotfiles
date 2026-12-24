@@ -4,7 +4,7 @@
 ステップ間の順序は先行工程の宣言（`_StepSpec.after`）で表し、互いの成果を使わない
 ステップは同時に実行する。画面には各ステップの出力を列挙順にまとめて表示する。
 同時実行は2026-11-11の測定で維持を決めた（同じcommit・同じホストで交互に実行し、同時実行は17.3〜23.7秒、
-同時1工程の実行は31.4〜45.5秒で、平均の差16.4秒が同じ条件の回の幅を超えた）。  pyfltr: allow-comment
+同時1工程の実行は31.4〜45.5秒で、平均の差16.4秒が同じ条件の回の幅を超えた）。 pyfltr: allow-comment(判断の理由)
 """
 
 import argparse
@@ -189,7 +189,6 @@ class _StepResult:
     ok: bool
     changed: bool
     notices: tuple[post_apply_outcome.PostApplyNotice, ...] = ()
-    # 失敗の内容は同期結果の記録へ残すため、ログ出力とは別に保持する。
     reason: str | None = None
     detail: str | None = None
     deferred: bool = False
@@ -207,12 +206,12 @@ class _StepSpec:
     全ステップを先行工程とする指定、`platforms`は実行対象の`sys.platform`値（空なら全OS）を表す。
     `after`は、同じ資源（設定ファイル、PATH、npmとmiseの管理領域、plugin cache、`agent-toolkit/`、依存環境のデータ領域、
     systemd、codexプロセスの稼働判定。サービスの再起動などで間接的に書き換えるものを含む）を扱う工程の組と、
-    先行工程が導入する実行ファイルを使う工程に宣言する。  pyfltr: allow-comment
+    先行工程が導入する実行ファイルを使う工程に宣言する。
     `host_resources`は、HOMEで解決されない実機の共有資源（systemdのユーザーマネージャー、`/dev/shm`など）を
     操作するステップであることを表す。HOMEを差し替えた実行（手動観測やテスト）ではこのステップを実行しない。
     `systemctl --user`は`XDG_RUNTIME_DIR`とD-Busで接続先を決めるため、HOMEの差し替えでは隔離できない。
     `run`の戻り値と失敗の分類の基準は`post_apply_outcome.PostApplyOutcome`が定める。
-    対象OSは`platforms`だけで宣言し、`run`の側では対象OSを判定しない。
+    対象OSは`platforms`だけで宣言し、`run`の側では対象OSを判定しない。 pyfltr: allow-comment(判断の理由)
     """
 
     name: str
@@ -258,15 +257,12 @@ def _sync_codex_plugin_manifests() -> post_apply_outcome.PostApplyOutcome:
 
 
 def _install_antigravity_web_guidance() -> post_apply_outcome.PostApplyOutcome:
-    """Antigravityへ対象を限定した外部Web品質スキルを導入する。"""
     return post_apply_outcome.PostApplyOutcome(changed=external_web_guidance.run("antigravity"))
 
 
 _STAGE_DEADLINE_ENV = "UPDATE_DOTFILES_STAGE_DEADLINE"
-"""`update-dotfiles`がこの段を打ち切る時刻（UNIX時刻の秒）。単独の実行では無い。  pyfltr: allow-comment"""
 
 _AFTER_UPDATES_SECONDS = 120.0
-"""更新の期限から段の打ち切りまでに、使えるかの確認と後の工程（PATHの整理など）を終える時間。  pyfltr: allow-comment"""
 
 
 def _update_deadline() -> float | None:
@@ -282,14 +278,11 @@ def _no_notices() -> tuple[post_apply_outcome.PostApplyNotice, ...]:
 
 @dataclass(frozen=True)
 class _Update:
-    """期限までに終わらなければ次回へ見送る、導入済みのツールの更新。  pyfltr: allow-comment"""
-
     target: str
     update: Callable[[], post_apply_outcome.PostApplyOutcome]
     is_installed: Callable[[], bool]
     is_usable: Callable[[], bool]
     postponed_notices: Callable[[], tuple[post_apply_outcome.PostApplyNotice, ...]] = _no_notices
-    """見送った時だけ添える、使えない範囲の案内。  pyfltr: allow-comment"""
 
 
 def _run_update(spec: _Update) -> post_apply_outcome.PostApplyOutcome:
@@ -347,11 +340,10 @@ _AGENTS_WARMUP = "agents_serverのuv環境ウォームアップ"
 _ATK_ACL = "agent-toolkit 状態ディレクトリのACL修復 (Windows)"
 _FOREIGN_TOOLS = "mise 管理ツールと重複する導入物の削除"
 
-# 先行工程は、同じ資源（設定ファイルの読み書き、プロセスとユーザーのPATH、npmとmiseの管理領域、
-# plugin cache、Claude Code pluginの複製元である`agent-toolkit/`（`.venv`を含む）、systemd、
-# codexプロセスの稼働判定）を扱うステップの組と、先行ステップが導入する実行ファイルを使うステップへ宣言する。
-# 資源は子プロセスやサービスの再起動を経由して間接的に書き換える場合も含める。
-# 宣言のないステップは他と同時に実行してよい。
+# 先行工程は、同じ資源（設定ファイルの読み書き、プロセスとユーザーのPATH、npmとmiseの管理領域、plugin cache、Claude
+# Code pluginの複製元である`agent-toolkit/`（`.venv`を含む）、systemd、codexプロセスの稼働判定）を扱うステップの組と、
+# 先行ステップが導入する実行ファイルを使うステップへ宣言する。
+# 資源は子プロセスやサービスの再起動を経由して間接的に書き換える場合も含める。 pyfltr: allow-comment(判断の理由)
 DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec(_BIN_PATH, setup_bin_path.run, platforms=_WINDOWS),
     _StepSpec("MSYS 環境変数 (Windows)", setup_msys_env.run, platforms=_WINDOWS),
@@ -361,11 +353,9 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("SSH config", update_ssh_config.run),
     _StepSpec(_CLEANUP, removed_paths.cleanup),
     _StepSpec(_NPM_SUPPLY_CHAIN, update_npmrc.run),
-    # Windowsでは bin PATH 登録と同じユーザーPATHを読んで書き戻す。
     _StepSpec(_MISE, setup_mise.run, after=(_NPM_SUPPLY_CHAIN, _BIN_PATH)),
     _StepSpec(_FOREIGN_TOOLS, prune_foreign_tools.run, after=(_MISE, _BIN_PATH)),
     _StepSpec("pnpm サプライチェーン対策", update_npmrc.configure_pnpm, after=(_MISE, _FOREIGN_TOOLS)),
-    # miseのinstalls・shimsを操作し、codexを起動するため診断ログの復元後に実行する。
     _StepSpec(_CODEX_CLI, setup_codex_cli.run, after=(_MISE, _CODEX_LOGS), full_only=True),
     _StepSpec(_CODEX_CLAUDE_MCP, remove_codex_claude_mcp.run, after=(_CODEX_CLI,), full_only=True),
     _StepSpec(_CLAUDE_CLI, setup_claude_cli.run, after=(_MISE,), full_only=True),
@@ -381,10 +371,8 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("tmux プラグインの導入 (Linux)", setup_tmux_plugins.run, platforms=_LINUX),
     _StepSpec(_CODEX_SNAPSHOT, _sync_codex_plugin_manifests, after=(_CODEX_CLI,), full_only=True),
     _StepSpec(_CLAUDE_PLUGIN, install_claude_plugins.run, after=(_CLAUDE_CLI, _CODEX_SNAPSHOT), full_only=True),
-    # 更新後に installed_plugins.json が参照するプラグインを現行として判定する。
     _StepSpec("Claude Code plugin cache の旧版削除", prune_claude_plugin_cache.run, after=(_CLAUDE_PLUGIN,), full_only=True),
-    # 稼働判定の前にCodex CLI工程とMCP照会を終え、後続のwarmupのCodex照会と重ねない。
-    # 診断ログの稼働判定もCodex CLI工程より先に終わるため、この順序を共有する。
+    # 稼働判定の前にCodex CLI工程とMCP照会を終え、後続のwarmupのCodex照会と重ねない。 pyfltr: allow-comment(判断の理由)
     _StepSpec(
         _CODEX_PLUGIN,
         install_codex_plugins.run,
@@ -394,14 +382,11 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec(
         _AGENTS_WARMUP, warmup_agents_server.run, after=(_CLAUDE_PLUGIN, _CODEX_PLUGIN, _AGY_PLUGIN, _ATK_ACL), full_only=True
     ),
-    # 新しい版のMCPが動くことを確かめた後に、古い版の管理サービスへ終了を求める。 pyfltr: allow-comment
     _StepSpec("agents_server 旧世代の片付け", prune_agents_generations.run, after=(_AGENTS_WARMUP,), full_only=True),
-    # 旧世代の片付けの後に、旧版の読み手が残っていないかを判定する。 pyfltr: allow-comment
     _StepSpec(
         "atk config の資格情報の難読化", obfuscate_config_secrets.run, after=("agents_server 旧世代の片付け",), full_only=True
     ),
     _StepSpec(_LEGACY_CODEX_MCP, remove_legacy_codex_mcp_from_claude.run, after=(_CLAUDE_CLI, _CODEX_PLUGIN), full_only=True),
-    # settings.json（plugin導入）と~/.claude.json（MCP移行）を読んでマージして書き戻す。
     _StepSpec("Claude 設定", update_claude_settings.run, after=(_CLAUDE_PLUGIN, _LEGACY_CODEX_MCP), full_only=True),
     _StepSpec(_GEMINI_SETTINGS, update_gemini_settings.run, full_only=True),
     _StepSpec(
@@ -412,10 +397,10 @@ DEFAULT_STEPS: list[_StepSpec] = [
     ),
     _StepSpec("Antigravity Web品質ガイド", _install_antigravity_web_guidance, after=(_AGY_CLI,), full_only=True),
     _StepSpec("libarchive (Windows)", install_libarchive.run, after=(_MISE,), platforms=_WINDOWS),
-    # claude-statuslineの開発ビルドの取得はmise経由でcargoを使うため、Codex CLI工程のmise操作の後に行う。
     _StepSpec("claude-statusline バイナリの取得", setup_statusline_binary.run, after=(_CODEX_CLI,), full_only=True),
     # サービスの再起動は`<dotfiles>/agent-toolkit/scripts/launch.py`から配布物を起動するため、
     # `claude plugin install`・`update`が同じ`agent-toolkit/`を複製し終えてから実行する。
+    # pyfltr: allow-comment(判断の理由)
     _StepSpec(
         _ATK_SERVE,
         setup_atk_serve.run,
@@ -434,11 +419,10 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("SendTo ショートカット (Windows)", setup_sendto_shortcuts.run, platforms=_WINDOWS),
     _StepSpec("メディアリモコン自動起動 (Windows/media_remote)", setup_media_remote.run, platforms=_WINDOWS),
     _StepSpec("dotfilesプラグインの反映", apply_dotfiles_plugins.run, after_all_preceding=True),
-    # 導入済みのツールの更新は、回線が遅い日にも上の工程が終わるよう、最後に1つずつ期限付きで行う。  pyfltr: allow-comment
-    # 1つずつ行うのは、npmとmiseの管理領域を同時に書き換えないためである。  pyfltr: allow-comment
+    # 導入済みのツールの更新は、回線が遅い日にも上の工程が終わるよう、最後に1つずつ期限付きで行う。
+    # 1つずつ行うのは、npmとmiseの管理領域を同時に書き換えないためである。 pyfltr: allow-comment(判断の理由)
     _update_step(_CODEX_CLI_UPDATE, _cli_update("Codex CLI", setup_codex_cli)),
     _update_step("Claude Code CLI の更新", _cli_update("Claude Code CLI", setup_claude_cli)),
-    # Linuxの更新は、Antigravity CLI自身が行う。  pyfltr: allow-comment
     _update_step("Antigravity CLI の更新", _cli_update("Antigravity CLI", setup_agy_cli), platforms=_WINDOWS),
     _update_step("Herdr CLI の更新", _cli_update("Herdr CLI", setup_herdr_cli)),
     _update_step(
@@ -446,20 +430,17 @@ DEFAULT_STEPS: list[_StepSpec] = [
         replace(_cli_update("miseとmiseが管理するツール", setup_mise), postponed_notices=setup_mise.working_tree_notices),
         full_only=False,
     ),
-    # 作業ツリーのlockが指す版のprekを使う。  pyfltr: allow-comment
     _StepSpec("dotfiles の commit・push 検査 hook", setup_commit_hook.run, after=(_MISE_UPDATE,)),
-    # codex deleteは稼働中のCodexと数えられるため、稼働判定を使うplugin工程とCLIの更新の後に起動する。 pyfltr: allow-comment
     _StepSpec("Codex 古いセッションの削除", prune_codex_sessions.run, after=(_CODEX_PLUGIN, _CODEX_CLI_UPDATE), full_only=True),
-    # Gitを使う他の工程が全て終わってから更新する。  pyfltr: allow-comment
-    # 確認の後に動くGitのインストーラーは管理者の権限を持つため、  pyfltr: allow-comment
-    # 期限で`winget`を止めても、そのまま終わりうる。  pyfltr: allow-comment
+    # Gitを使う他の工程が全て終わってから更新する。
+    # 確認の後に動くGitのインストーラーは管理者の権限を持つため、
+    # 期限で`winget`を止めても、そのまま終わりうる。 pyfltr: allow-comment(外部制約)
     _update_step(
         "Git の更新 (Windows)",
         _Update("Git for Windows", setup_git_windows.run, setup_git_windows.is_installed, setup_git_windows.is_usable),
         platforms=_WINDOWS,
         full_only=False,
     ),
-    # bootstrapが止めたタスクを、miseの更新（mise.exeの`winget upgrade`）を含む他の工程の後に再開する。  pyfltr: allow-comment
     _StepSpec(
         "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
         setup_desktop_commander_mcp.run,
@@ -493,7 +474,6 @@ def main(
     if args.published_head is not None and not args.prune_only_if_minimal:
         parser.error("--published-headはupdate-dotfilesで指定してください")
     if args.internal_uv_cache_maintenance:
-        # 整理が起動した独立プロセス。モードは起動元が環境変数で渡す。
         with _configure_logging():
             prune_installation.maintain_caches()
         return
@@ -507,7 +487,6 @@ def main(
         parser.error("--prune-onlyと--prune-only-if-minimalは同時に指定できません")
     dotfiles_mode.select(args.mode)
     if runner is None:
-        # どの工程も対象をcwdか`-C`で選ぶため、呼び出し元のリポジトリの指定を子へ渡さない。  # pyfltr: allow-comment
         for name in REPOSITORY_NAMES:
             os.environ.pop(name, None)
         root = common.find_dotfiles_root()
@@ -599,11 +578,6 @@ def _record_sync_report(
     failed: list[_StepResult],
     notices: list[post_apply_outcome.PostApplyNotice],
 ) -> None:
-    """post-apply段の結果を同期結果の記録へ残す。
-
-    次に起動するコーディングエージェントが、失敗したステップと例外の内容から
-    AWIの処理を完遂できるかを判定するための入力とする。
-    """
     sync_report.write_post_apply(
         _run_id(),
         {
@@ -621,9 +595,8 @@ def _print_plugin_recommendations(recommendations: list[str], *, windows: bool) 
         return
     print(flush=True)
     logger.info("推奨プラグイン設定:", extra=log_format.SHOW)
-    # コマンド行はそのままコピー&ペーストで実行されるため、ログのformatterが付けるインデントを避けて
-    # stdout に直接出力する。cmd.exe では `^` 継続後に行頭空白が前行へ連結されたまま残り、
-    # `&& <空白>...` の空白がコマンド名として解釈されて貼り付けが失敗するため、行頭は無インデントとする。
+    # cmd.exe では `^` 継続後に行頭空白が前行へ連結されたまま残り、`&& <空白>...` の空白がコマンド名として解釈されて貼
+    # り付けが失敗するため、行頭は無インデントとする。 pyfltr: allow-comment(外部制約)
     if len(recommendations) == 1:
         print(recommendations[0], flush=True)
         return
@@ -700,15 +673,10 @@ _RECLAIM_BLOCKED = (
 
 
 def _execute_step(step: _StepSpec) -> tuple[_StepResult, list[str], float]:
-    """1ステップを実行し、例外、戻り値、所要時間を共通形式へ変換する。
-
-    失敗の数え方は戻り値の`failure`で決め、予期しない例外も失敗と数える。
-    """
     started_at = time.monotonic()
     try:
         ret = step.run()
     except Exception as error:  # noqa: BLE001 -- 他ステップを止めないため広く捕捉する
-        # 画面へは1行の理由だけを出力し、Tracebackは永続ログだけへ残す。案内は実行の最後に1回だけ出力する。
         logger.error("    %s: 失敗: %s: %s", step.name, type(error).__name__, error)
         logger.error("    %s: Traceback", step.name, exc_info=True, extra=log_format.LOG_ONLY)
         failure = _StepResult(
@@ -721,7 +689,6 @@ def _execute_step(step: _StepSpec) -> tuple[_StepResult, list[str], float]:
         )
         return failure, [], time.monotonic() - started_at
     if not isinstance(ret, post_apply_outcome.PostApplyOutcome):
-        # 型注釈は実行時に検査されないため、契約に反する戻り値を工程の失敗として扱い、後続の集計を止めない。
         ret = post_apply_outcome.PostApplyOutcome(
             failure=f"戻り値が PostApplyOutcome ではない: {ret!r}",
             next_action="工程の実装が返す値をPostApplyOutcomeへ直してください。",
@@ -766,7 +733,6 @@ def _normalize_step(step: _StepSpec | tuple[str, Callable[[], post_apply_outcome
 
 
 def _resolve_predecessors(steps: Sequence[_StepSpec]) -> list[frozenset[int]]:
-    """各ステップの先行工程を添字の集合へ解決し、未知の名前と循環を拒否する。"""
     index_by_name = {step.name: index for index, step in enumerate(steps)}
     predecessors: list[frozenset[int]] = []
     for index, step in enumerate(steps):
@@ -776,7 +742,6 @@ def _resolve_predecessors(steps: Sequence[_StepSpec]) -> list[frozenset[int]]:
                 raise ValueError(f"先行工程が見つかりません: {step.name} -> {name}")
             resolved.add(index_by_name[name])
         predecessors.append(frozenset(resolved))
-    # 全ステップを処理できる順序が存在しなければ循環がある。
     done: set[int] = set()
     while len(done) < len(steps):
         ready = {index for index in range(len(steps)) if index not in done and predecessors[index] <= done}
@@ -794,10 +759,6 @@ _SKIP_SUBSTITUTED_HOME = (
 
 
 def _home_is_substituted() -> bool:
-    """HOMEが実行ユーザーのパスワードデータベース上のホームと異なるかを返す。
-
-    `pwd`を持たないWindowsでは判定せず偽を返す。`host_resources`を持つステップはいずれもLinux専用である。
-    """
     if sys.platform == "win32":
         return False
     import pwd  # noqa: PLC0415  # POSIX専用でありWindowsには存在しない。
@@ -838,12 +799,6 @@ def _emit_outcome(label: str, outcome: _StepOutcome) -> None:
 def run(
     steps: Sequence[_StepSpec | tuple[str, Callable[[], post_apply_outcome.PostApplyOutcome]]] | None = None,
 ) -> tuple[list[_StepResult], list[str]]:
-    """各ステップを先行工程の順序を守って並列に実行し、`(results, recommendations)` を返す。
-
-    先行工程が失敗しても後続ステップは実行する。出力と`results`は列挙順に並べ、
-    各ステップの出力はそのステップと列挙順でそれより前の全ステップが完了した時点で出力する。
-    `recommendations` は各ステップが`PostApplyOutcome.recommendations`で返した推奨コマンドを列挙順に並べたもの。
-    """
     selected_steps = list(DEFAULT_STEPS if steps is None else steps)
     if steps is None and os.environ.get("DOTFILES_PRUNE_OUTSIDE_UV") != "1":
         selected_steps.append(

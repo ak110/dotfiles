@@ -1,8 +1,5 @@
-"""commandsのlogsの契約を検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import datetime
 import json
 import pathlib
@@ -24,7 +21,6 @@ def _shown(second: int) -> str:
 def test_agents_logs_reads_claude_record(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """一覧の識別子から既存のClaude Code記録を時系列で読める。"""
     project = tmp_path / "projects" / "sample"
     project.mkdir(parents=True)
     (project / "session-1.jsonl").write_text(
@@ -51,7 +47,6 @@ def test_agents_logs_reads_claude_record(
 def test_agents_logs_markdown_keeps_turns_and_tool_result_together(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """公開CLIがClaudeのメタデータ、会話、思考、ツール結果を同じ形式で出力する。"""
     path = tmp_path / "projects" / "sample" / "session-1.jsonl"
     _write_jsonl(
         path,
@@ -114,7 +109,6 @@ def test_agents_logs_markdown_keeps_turns_and_tool_result_together(
 def test_agents_logs_markdown_renders_codex_record(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Codexの公開記録もClaudeと同じ見出し・表・ツール詳細で出力する。"""
     thread_id = "55555555-5555-4555-8555-555555555555"
     path = tmp_path / "sessions" / "2026" / "09" / "24" / f"rollout-2026-09-24T00-00-00-{thread_id}.jsonl"
     _write_jsonl(
@@ -205,7 +199,6 @@ def test_agents_logs_reads_subagent_and_appends_it_to_parent_markdown(
     ],
 )
 def test_agents_logs_rejects_incompatible_scopes(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
-    """対象の排他、件数、追尾とmarkdown専用オプションの受理条件を確かめ、受理される指定を次の操作で示す。"""
     with pytest.raises(SystemExit, match="2"):
         atk.main(["agents", "logs", *argv])
     error = capsys.readouterr().err
@@ -216,7 +209,6 @@ def test_agents_logs_rejects_incompatible_scopes(argv: list[str], capsys: pytest
 def test_agents_logs_bulk_export_filters_projects_and_preserves_existing_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """ClaudeとCodexを全件変換し、同じ日時から作るファイル名の衝突と既存ファイルを安全に扱う。"""
     project = tmp_path / "work" / "sample"
     encoded = str(project).replace("/", "-").replace(".", "-")
     claude_root = tmp_path / "claude" / "projects" / encoded
@@ -280,7 +272,6 @@ def test_agents_logs_reports_missing_record(
 def test_agents_logs_shows_first_of_ambiguous_codex_records(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Codexの記録が複数一致する識別子でも、従来どおり先頭の記録を表示する。"""
     thread_id = "55555555-5555-4555-8555-555555555555"
     for day, text in (("01", "先頭の記録"), ("02", "後続の記録")):
         rollout = tmp_path / "sessions" / "2026" / "09" / day / f"rollout-2026-09-{day}T00-00-00-{thread_id}.jsonl"
@@ -312,7 +303,6 @@ def test_agents_logs_shows_first_of_ambiguous_codex_records(
 def test_agents_logs_reads_and_follows_antigravity_events(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Antigravityの保存済み出力と、その後に追記された行を順に表示する。"""
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
@@ -372,10 +362,6 @@ def test_agents_logs_reads_and_follows_antigravity_events(
 def test_logs_text_default_follows_conversation_with_blank_lines(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], argv: list[str]
 ) -> None:
-    """`--verbose`を付けないtext表示は振り返りの通常表示と同じ基準で会話の流れを要約し、項目の間に空行を1行置く。
-
-    ツール呼び出し・成功したツール結果・思考を除き、失敗したツール結果は残し、長い本文を同じ上限で切り詰める。
-    """
     _write_mixed_claude_record(tmp_path)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))

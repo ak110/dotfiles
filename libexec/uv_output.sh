@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# 管理Pythonの導入前にも使う。前景のコマンドの出力を読みながら、対処が必要な行を端末へ渡す。
 with_uv_output() (
     local stage=$1
     shift
@@ -16,10 +15,8 @@ with_uv_output() (
     local saved='' hidden='' summary='' cause='' continuation=0 private_key=0
     local interrupted=0 code=0 line plain sgr=$'\e''\[[0-9;:]*m'
     trap 'interrupted=1' INT
-    # lastpipeで読み手をこのシェルに置く。INTでuvが終了してもパイプに残る末尾まで読む。
     set +e +m
     shopt -s lastpipe
-    # 準備段階にはPythonが無い場合もあるため、分類済みのイベントをこのシェルで表示する。
     publish_uv_event() {
         local kind=$1 message=$2 location=${3:-}
         case "$kind" in

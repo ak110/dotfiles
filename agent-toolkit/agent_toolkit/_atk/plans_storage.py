@@ -52,7 +52,6 @@ def copy_working_bundle(
                     output.write(content)
                     output.flush()
                     os.fsync(output.fileno())
-            # 既存の保存を上書きしないよう、置換するatomic_writeではなくos.linkで置く。  pyfltr: allow-comment
             try:
                 os.link(temporary, destination)
             except FileExistsError:
@@ -149,10 +148,8 @@ def update_saved_bundle(
     saved_bundle: tuple[pathlib.Path, ...],
     working_contents: dict[str, bytes],
 ) -> tuple[pathlib.Path, ...]:
-    """保存側のinodeを維持して作業側の内容へ更新する。
-
-    claude-plans-viewerは作成日時を計画の並び順へ使うため、同名の既存ファイルは
-    置換せず書き込み、新規ファイルだけを排他的に作成する。
+    """claude-plans-viewerは作成日時を計画の並び順へ使うため、同名の既存ファイルは置換せず書き込み、新規ファイルだけを排
+    他的に作成する。 pyfltr: allow-comment(判断の理由)
     """
     saved_by_name = {path.name: path for path in saved_bundle}
     for name, content in working_contents.items():
@@ -173,13 +170,9 @@ def update_saved_bundle(
 
 
 def finalize_plan_file(source: pathlib.Path, destination: pathlib.Path, content: bytes) -> None:
-    """commit済みの移し先を、移し元の内容と日時を保って確定する。
-
-    移し元の内容が確認時の`content`と一致する場合だけ`os.replace`でinodeごと移す。
-    確認から読取までの間に作業ファイルが書き換わった場合は、作業ファイルを移さずに失敗させる。
-
-    `atk serve`の計画ファイル画面は作成日時を計画の並び順へ使う。Linuxには作成日時を設定するAPIが
-    ないため、移し元のinodeを`os.replace`で移して作成日時を保つ。
+    """`atk serve`の計画ファイル画面は作成日時を計画の並び順へ使う。
+    Linuxには作成日時を設定するAPIがないため、移し元のinodeを`os.replace`で移して作成日時を保つ。
+    pyfltr: allow-comment(判断の理由)
     """
     if source.read_bytes() != content:
         raise _wi_web_input.WebInputError(

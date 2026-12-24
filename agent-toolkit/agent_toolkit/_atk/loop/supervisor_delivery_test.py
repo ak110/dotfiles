@@ -1,8 +1,3 @@
-"""スーパーバイザーが伝言の配送の失敗、利用上限、kill -9、負荷の告知を扱う振る舞い。  pyfltr: allow-comment
-
-外部（agents_server）は`supervisor_test`の偽物の操作で置き換える。
-"""
-
 from __future__ import annotations
 
 import collections
@@ -36,7 +31,6 @@ _EFFICIENCY_SECONDS = next(job.interval for job in periodic.JOBS if job.key == "
 def test_usage_limit_failure_waits_for_the_reset_instead_of_rotating(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """待つ上限が残高不足と同居する失敗は、候補を変えずに解除を待つ（待てば回復する接続があるため）。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     resets = NOW + 3 * 3600
     ops.status[orchestrator] = "failed"
@@ -89,7 +83,6 @@ def test_stop_request_is_honored_while_waiting_for_the_usage_limit(
 
 
 def test_stop_ends_an_orchestrator_that_keeps_resuming_its_turn(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """担当の終了のたびに同じturnが再開し、区切りが来なくても、停止を求めた後は伝言を足さずに止まる。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")
@@ -110,7 +103,6 @@ def test_stop_ends_an_orchestrator_that_keeps_resuming_its_turn(tmp_path: pathli
 
 
 def _restarted(tmp_path: pathlib.Path, ops: FakeOps, now: float, box: pathlib.Path | None = None) -> sv.Supervisor:
-    """kill -9の後の起動し直し。状態はファイルから読み直す。  pyfltr: allow-comment"""
     again = sv.Supervisor(tmp_path / "supervisor", ops, box=box)
     again.step(now, "gen-1")
     return again
@@ -188,7 +180,6 @@ def test_an_unconfirmed_message_is_reported_instead_of_repeated(tmp_path: pathli
 
 
 def test_repeatedly_unconfirmed_messages_replace_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """終わった会話を再開できない間も、同じ会話へ足し続けず、後任が元の項目と本文を直接読める。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     ops.status[orchestrator] = "completed"
@@ -222,7 +213,6 @@ def test_a_rotation_of_the_previous_version_is_told_once(tmp_path: pathlib.Path,
 
 
 def test_a_held_conversation_receives_the_message_after_it_recovers(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """バックグラウンドの処理を待つ会話は区切りが来ないため、続けて渡せなくても送り直しを続ける。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     ops.held.add(orchestrator)
@@ -234,7 +224,6 @@ def test_a_held_conversation_receives_the_message_after_it_recovers(tmp_path: pa
 
 
 def test_a_message_of_the_previous_version_is_only_checked(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """前の版が送った伝言は、渡っていれば消し込み、渡っていなければ新しい伝言で運ぶ。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     ops.end("worker-b")
@@ -272,7 +261,6 @@ def test_a_crash_after_delivery_recovers_the_receipt_without_repeating_items(
 
 @pytest.mark.parametrize("replaceable", [True, False])
 def test_a_waiting_message_reaches_the_successor_once(tmp_path: pathlib.Path, ops: FakeOps, replaceable: bool) -> None:
-    """会話を替えれば同じ行が後任へ渡り、破棄した前任へ渡らなかった項目は後任へ足し直す。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     ops.status[orchestrator] = "completed"
@@ -297,7 +285,6 @@ def test_a_waiting_message_reaches_the_successor_once(tmp_path: pathlib.Path, op
 def test_a_crash_after_pushing_the_mark_keeps_one_item(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """配達の印をpushした後、状態を保存する前に落ちても、起動し直した後に1回だけ届く。  pyfltr: allow-comment"""
     supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     first, second = put(notes, "指示1"), put(notes, "指示2")
     real = message_box.claim
@@ -365,7 +352,6 @@ def test_only_a_launch_nobody_took_is_withdrawn_at_the_deadline(tmp_path: pathli
 
 
 _LAUNCHING = ("start", "stop", "deliver", "start_command", "open_failure", "close_failure")
-"""外の操作のうち、プログラムを起動するか管理サービスへ要求するもの。記録を読むだけの照会は含めない。  pyfltr: allow-comment"""
 
 
 @pytest.mark.timeout(60)
@@ -373,10 +359,6 @@ _LAUNCHING = ("start", "stop", "deliver", "start_command", "open_failure", "clos
 def test_an_operation_that_never_settles_does_not_add_work_every_hour(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, stuck: str
 ) -> None:
-    """結果が分からないままの操作が2日続いても、点検が起動するプログラムの数は増え続けない。
-
-    見限った起動を点検のたびに照会すると、1件は軽くても、見限るたびに常時の負荷が積み上がる。  pyfltr: allow-comment
-    """
     calls = collections.Counter[str]()
 
     def counted(name: str, operation: Callable[..., Any]) -> Callable[..., Any]:
@@ -407,7 +389,6 @@ def test_an_operation_that_never_settles_does_not_add_work_every_hour(
                     ops.replies = ["reserved"]
             supervisor.step(NOW + hour * 3600 + second, "gen-1")
         hourly.append(calls.total())
-    # 定期の仕事の時刻のずれによる揺れは1%未満。1時間に3件ずつ増えると、後半は3割以上多い。  # pyfltr: allow-comment
     assert sum(hourly[25:48]) <= sum(hourly[2:25]) * 1.01, f"1時間ごとの起動の数が増え続ける: {hourly}"
 
 
@@ -509,7 +490,6 @@ def test_a_crash_right_after_a_replacement_adopts_the_same_conversation(tmp_path
 
 
 def test_items_reach_a_held_orchestrator_without_waiting_for_the_turn_boundary(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """結果の保留中（バックグラウンドの処理が残る間）は、turnの区切りと同じくすぐに送る。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     ops.held.add(orchestrator)
@@ -519,7 +499,6 @@ def test_items_reach_a_held_orchestrator_without_waiting_for_the_turn_boundary(t
 
 
 def test_items_reach_a_busy_orchestrator_only_after_the_deadline(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """モデルのturnの途中は、最古の項目が期限を超えるまで送らず、超えたら送る。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     supervisor.step(NOW + 10, "gen-1")
@@ -540,7 +519,6 @@ def test_a_quiet_audit_alone_does_not_interrupt_a_busy_orchestrator(tmp_path: pa
 
 
 def test_a_refused_message_during_a_turn_never_rotates(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """会話の途中で続けて断られても、turnの区切りまで交代せず、送り続けない。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     supervisor.step(NOW + 10, "gen-1")
@@ -560,7 +538,6 @@ def test_a_refused_message_during_a_turn_never_rotates(tmp_path: pathlib.Path, o
 
 
 def test_items_left_by_a_predecessor_reach_the_successor_by_the_deadline(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """交代の直後でも、前任の時から残る項目は後任の最初のturnの区切りを待たずに期限で送る。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     supervisor.step(NOW + 10, "gen-1")
@@ -579,10 +556,6 @@ def _periodic_keys(text: str) -> list[str]:
 def test_due_periodic_jobs_reach_a_busy_orchestrator_without_any_event(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """モデルのturnが続き伝言の積残が0件でも、定期の仕事が単独で起こす期限を過ぎたら1通にまとめて送る。
-
-    期限前には割り込まず、届け済みで未実施の仕事は間隔より早く送り直さない。  pyfltr: allow-comment
-    """
     supervisor, orchestrator = _started(tmp_path, ops)
     assert set(NOTICES) == set(periodic.KEYS)
     monkeypatch.setitem(NOTICES, "efficiency", ("変更した題名", "変更した案内"))
@@ -629,7 +602,6 @@ def test_an_undelivered_periodic_notice_is_carried_by_the_next_message(tmp_path:
 def test_the_efficiency_check_comes_early_while_the_weekly_quota_is_pressed(
     tmp_path: pathlib.Path, ops: FakeOps, pressed: bool
 ) -> None:
-    """週次枠が尽きそうな間は、消費の偏りの点検を24時間待たずに行う。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     directory = tmp_path / "supervisor"
     early = NOW + periodic.PRESSED_EFFICIENCY_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS
@@ -645,10 +617,6 @@ def test_the_efficiency_check_comes_early_while_the_weekly_quota_is_pressed(
 def test_another_place_checks_efficiency_only_while_its_weekly_quota_is_pressed(
     tmp_path: pathlib.Path, ops: FakeOps, pressed: bool
 ) -> None:
-    """公開担当でない場所は、その場所の週の利用枠が尽きる見込みの間だけ効率の点検を行い、それ以外は起こさない。
-
-    pyfltr: allow-comment
-    """
     supervisor, orchestrator = _started(tmp_path, ops)
     periodic.record(tmp_path / "supervisor", orchestrator, ["efficiency"], at=NOW)
     ops.publishing = False

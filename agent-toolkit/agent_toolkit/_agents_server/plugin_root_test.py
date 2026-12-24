@@ -275,7 +275,6 @@ def test_service_start_reservation_keeps_shared_root_until_the_child_registers(t
             return plugin_root_leases.psutil.STATUS_RUNNING
 
     monkeypatch.setattr(plugin_root_leases, "_current_processes", lambda: [ElevatedChild()])
-    # 更新の前の版が残す、起動の途中の印。  # pyfltr: allow-comment
     (plugin_root_leases._directory() / f"{plugin_root_leases._key(root.parent)}.start").touch()
     future = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=30)
     managed_temp.sweep_managed_temp(now=future)

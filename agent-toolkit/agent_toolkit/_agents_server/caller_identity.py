@@ -1,5 +1,3 @@
-"""操作を頼んだ会話のIDと、担当の状態を置く場所を、呼出元の環境から決める。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 from mcp.types import CallToolRequestParams
@@ -44,14 +42,12 @@ def resolve(
 
 
 def status_identity(identifier: str, env: dict[str, str], native_codex: bool) -> shared_roots.StatusFileIdentity:
-    """会話の状態の置き場所を返す。Codexの通常の会話では、`env`へ会話IDを書き足す。  pyfltr: allow-comment"""
     writer = env.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
     if native_codex and not writer:
         env["CODEX_THREAD_ID"] = identifier
         return shared_roots.StatusFileIdentity(identifier, "root.json", None)
     identity_env = env
     if writer and writer == identifier:
-        # agyの実会話IDは通知の送信元に使うため保持する。  # pyfltr: allow-comment
         identity_env = {key: value for key, value in env.items() if key != "ANTIGRAVITY_CONVERSATION_ID"}
     identity = shared_roots.resolve_status_file_identity(identity_env)
     if identity is None and not identifier.startswith(shared_roots.PROCESS_ROOT_PREFIX):

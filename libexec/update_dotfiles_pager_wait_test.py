@@ -1,5 +1,3 @@
-"""表示の終了待ちだけが残った`git branch`の判別を、端末とpagerを持つ実際のgitで確かめる。  pyfltr: allow-comment"""
-
 import contextlib
 import os
 import pathlib
@@ -41,7 +39,6 @@ _LINUX_ONLY = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/
 
 @pytest.fixture(autouse=True)
 def _unambiguous_git(monkeypatch: pytest.MonkeyPatch) -> None:
-    """別名の試験は実行環境の相対PATHやGIT_EXEC_PATHを継承せず、曖昧な条件は個別に加える。  pyfltr: allow-comment"""
     if sys.platform.startswith("linux"):
         paths = [item for item in os.get_exec_path() if os.path.isabs(item)]
         monkeypatch.setenv("PATH", os.pathsep.join(paths))
@@ -82,7 +79,6 @@ def _paged_git(
     pager_reads: bool = True,
     extra_env: dict[str, str] | None = None,
 ) -> Generator[subprocess.Popen[bytes]]:
-    """端末を標準入出力に持つgitを起動してpagerを開いたままにし、終了時にpagerを閉じてgitを回収する。  pyfltr: allow-comment"""
     if sys.platform == "win32":
         pytest.skip("端末はPOSIXで作る")
     pager, ready, release = _hold_command(tmp_path, "pager", "read" if pager_reads else "hold")
@@ -103,7 +99,6 @@ def _paged_git(
 
 @contextlib.contextmanager
 def _other_git(tmp_path: pathlib.Path, local: pathlib.Path) -> Generator[None]:
-    """表示待ちではない、同じリポジトリで動作中のgit。  pyfltr: allow-comment"""
     hold, ready, release = _hold_command(tmp_path, "other", "hold")
     process = subprocess.Popen(  # noqa: S603
         ["git", "-c", f"alias.linger=!{hold}", "linger"], cwd=local, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
@@ -117,7 +112,6 @@ def _other_git(tmp_path: pathlib.Path, local: pathlib.Path) -> Generator[None]:
 
 
 def _pager_owner(process: subprocess.Popen[bytes], tmp_path: pathlib.Path) -> int | None:
-    """試験のpager（`pager-ready`を引数に持つプロセス）から親をたどり、最も近いgitのPIDを返す。  pyfltr: allow-comment"""
     marker = str(tmp_path / "pager-ready")
     for candidate in psutil.Process(process.pid).children(recursive=True):
         if marker in candidate.cmdline():
@@ -144,7 +138,6 @@ def _wait_listing_finished(process: subprocess.Popen[bytes], tmp_path: pathlib.P
 
 
 def _assert_skipped(capsys: pytest.CaptureFixture[str], *, waited: bool = True) -> None:
-    """見送りを確かめる。ロックの無い経路では、関連gitの終了を待った後の見送りであることも確かめる。  pyfltr: allow-comment"""
     err = capsys.readouterr().err
     assert "のためGit更新は未完了です。" in err
     if waited:
@@ -159,7 +152,6 @@ def test_update_proceeds_while_branch_listing_waits_for_pager(
     capsys: pytest.CaptureFixture[str],
     arguments: list[str],
 ) -> None:
-    """表示の終了待ちだけが残った`git branch`（別名`b`経由を含む）は待たずに更新する。  pyfltr: allow-comment"""
     local, seed, _remote = _create_git_pair(tmp_path)
     _git(local, "config", "alias.b", "branch")
     head = _git(local, "rev-parse", "HEAD")
@@ -170,7 +162,6 @@ def test_update_proceeds_while_branch_listing_waits_for_pager(
         assert process.pid in {item.pid for item in update_dotfiles_git._scan_git_processes().processes}
         assert update_dotfiles_git._any_git_operation()
 
-        # 判別がなければ、従来どおり待機の上限で見送る（実ログの失敗の再現）。  pyfltr: allow-comment
         with monkeypatch.context() as before:
             before.setattr(update_dotfiles_pager_wait, "finished_branch_listings", lambda *_args, **_kwargs: frozenset())
             before.setattr(update_dotfiles_git, "time", _PacedTime())
@@ -219,19 +210,15 @@ def test_update_keeps_skipping_for_other_paged_git(
     arguments: list[str],
     pager_reads: bool,
 ) -> None:
-    """引数・別名・組込コマンド・pagerの状態が確実に判別できる形でなければ、従来どおり見送る。  pyfltr: allow-comment"""
     local, seed, _remote = _create_git_pair(tmp_path)
     _git(local, "config", "alias.b", alias)
     if arguments[0] == "commit":
-        # 組込コマンドは同名の別名より優先される。hookが`git branch`へexecしても別名の実行ではない。  pyfltr: allow-comment
         _git(local, "config", "alias.commit", "branch")
         _install_exec_hook(local)
-        # exec-pathの`git-commit`の有無によらず、組込コマンドの判定で見送ることを確かめる。  pyfltr: allow-comment
         monkeypatch.setattr(update_dotfiles_pager_wait, "_external_command_exists", lambda *_args: False)
         (local / "tracked.txt").write_text("staged\n", encoding="utf-8")
         _git(local, "add", "tracked.txt")
     if not pager_reads:
-        # pagerが読まない間、gitはpipeへの書き込みで止まり、標準出力を閉じない。  pyfltr: allow-comment
         refs = "".join(f"create refs/heads/{'x' * 120}{number} HEAD\n" for number in range(1200))
         subprocess.run(["git", "update-ref", "--stdin"], cwd=local, input=refs, text=True, check=True)  # noqa: S603
     head = _git(local, "rev-parse", "HEAD")
@@ -293,7 +280,6 @@ def test_listing_is_not_exempt_when_state_is_unreadable(
 
 @_LINUX_ONLY
 def test_alias_resolution_ignores_unrelated_git_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """別名の解決に使う子へ、親の設定解決に関係しないGitの環境変数（trace先など）を渡さない。  pyfltr: allow-comment"""
     local, _seed, _remote = _create_git_pair(tmp_path)
     _git(local, "config", "alias.b", "branch")
     trace = tmp_path / "trace.log"
@@ -308,7 +294,6 @@ def test_alias_resolution_ignores_unrelated_git_environment(monkeypatch: pytest.
 
 @_LINUX_ONLY
 def test_update_main_reaches_later_stages_beside_listing(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """表示待ちの`git b`が残っていても、Git更新の後のchezmoiの段まで完了する。  pyfltr: allow-comment"""
     local, seed, _remote = _create_git_pair(tmp_path)
     _git(local, "config", "alias.b", "branch")
     upstream = _push_upstream_change(local, seed)
@@ -324,7 +309,6 @@ def test_update_main_reaches_later_stages_beside_listing(monkeypatch: pytest.Mon
         real_run = subprocess.run
 
         def run(argv: list[str], *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
-            # 走査・判別・pullのgitは実体で通し、chezmoiなど後続の段だけを代用する。  pyfltr: allow-comment
             if os.path.basename(str(argv[0])) == "git":
                 return real_run(argv, *args, **kwargs)
             return fake_run(argv, *args, **kwargs)
@@ -341,7 +325,6 @@ def test_update_main_reaches_later_stages_beside_listing(monkeypatch: pytest.Mon
 def test_alias_parent_is_not_exempt_when_resolution_is_ambiguous(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, ambiguity: str
 ) -> None:
-    """外部コマンドの存在や、親の環境で別名の解決を確かめられない場合は、別名の親を待機対象に残す。  pyfltr: allow-comment"""
     local, _seed, _remote = _create_git_pair(tmp_path)
     _git(local, "config", "alias.b", "branch")
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
@@ -355,7 +338,6 @@ def test_alias_parent_is_not_exempt_when_resolution_is_ambiguous(
     with _paged_git(tmp_path, local, ["b"], extra_env=extra_env) as process:
         _wait_listing_finished(process, tmp_path)
         if ambiguity == "external-command":
-            # 同名の外部コマンドは別名より優先されるため、親を別名の実行と確かめられない。  pyfltr: allow-comment
             (commands / "git-b").write_text("#!/bin/sh\n", encoding="utf-8")
         blocking = {item.pid for item in update_dotfiles_git._scan_blocking_git_processes().processes}
         assert blocking == {process.pid}
@@ -365,7 +347,6 @@ def test_alias_parent_is_not_exempt_when_resolution_is_ambiguous(
 def test_stale_index_lock_is_kept_while_listing_waits_for_pager(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """所有記録のない標準ロックは、表示待ちの`git b`が残る間は回収せず見送る。  pyfltr: allow-comment"""
     local, _seed, _remote = _create_git_pair(tmp_path)
     _git(local, "config", "alias.b", "branch")
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)

@@ -1,16 +1,6 @@
-"""1担当1プロセス（runner）で動く担当の状態を持つ、ホストに1つのDB。  pyfltr: allow-comment
-
-担当の状態・依頼・結果の置き場所はこのDBだけで、登録簿や状態ファイルへは写さない。
-担当が動いているかは、runnerが保持するOSのロックで判定する。プロセスが終わればOSが必ず放すため、
-PIDの再利用、心拍の遅れ、別の名前空間からの照会で判定を誤らない。
-
-`agents`の状態を変えるのは、その担当のロックを持つrunnerだけとする（作成の挿入を除く）。
-例外は、引き受けのない起動と交代の取り下げ（`withdraw`・`settle_unstarted`）と、終わった担当への追送（`post`）・交代（`agents_replacement.request_replacement`）で、
-次のrunnerの始め方（`retry_at`と版。交代では呼出元と結果の届け先も）を決める列である。
-動作中の担当の交代（`agents_replacement.request_replacement`の`fresh`）も同じ列だけを替え、動作中のrunnerはturnを止めてから次のrunnerに交代を任せる。
-終わった会話の担当の引き取り（`take_over`）は、runnerが書かない所有者と起動元の列だけを替える。
-ほかの主体は`messages`へ1行を足し、依頼を失うような状態での分岐をしないため、終わりと追送が重なっても依頼を失わない。
-トランザクションの中ではファイル・Git・ネットワーク・子プロセスを使わない。
+"""担当のプロセスが生きているかは、runnerが保持するOSのロックで判定する。
+プロセスが終わればOSが必ず放すため、PIDの再利用、心拍の遅れ、別の名前空間からの照会で判定を誤らない。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -23,201 +13,185 @@ import sqlite3
 import time
 import uuid
 from collections.abc import Generator, Iterable, Mapping
-from typing import Any, BinaryIO, Literal, NamedTuple
+from typing import Any
 
-from agent_toolkit._common import agents_replies, file_lock, private_directory, state_paths
+from agent_toolkit._common import agents_replies
+from agent_toolkit._common.agents_db_reads import (
+    ID_PREFIX,
+    OPEN_STATES,
+    OPENINGS,
+    STOPS,
+    Kind,
+    Launched,
+    State,
+    agent,
+    agent_of_conversation,
+    awaited,
+    children,
+    conversation_history,
+    conversations,
+    current_conversation,
+    has_work,
+    is_agent_id,
+    launched,
+    launched_by,
+    message,
+    open_requests,
+    opening_request,
+    owned,
+    pending_reports,
+    phase,
+    public_row,
+    public_status,
+    read,
+    receivable,
+    records_conversations,
+    result_waiting,
+    rows,
+    runnable,
+    same_worker,
+    seat,
+    sent,
+    stop_requested,
+    with_conversations,
+    working,
+)
+from agent_toolkit._common.agents_db_storage import (
+    RETENTION,
+    _lock_path,
+    connect,
+    database_path,
+    directory,
+    event_log_directory,
+    event_log_path,
+    exists,
+    held,
+    hold,
+    lock_name,
+    now,
+    setting,
+    snapshot,
+    transaction,
+)
 
-ID_PREFIX = "a2-"
+__all__ = [
+    "AGENT_ENV",
+    "Answers",
+    "FRESH_RUN",
+    "GIVE_WAY_SECONDS",
+    "ID_PREFIX",
+    "Kind",
+    "Launched",
+    "OPENINGS",
+    "OPEN_STATES",
+    "REPLACES_ENV",
+    "REPORTS",
+    "REQUESTS",
+    "RETENTION",
+    "RUN_ENV",
+    "STOPS",
+    "State",
+    "WITHHELD_ENV",
+    "acknowledge",
+    "add_result",
+    "adopt",
+    "agent",
+    "agent_of_conversation",
+    "answer",
+    "awaited",
+    "begin_run",
+    "children",
+    "connect",
+    "consume",
+    "conversation_history",
+    "conversations",
+    "create",
+    "current_conversation",
+    "database_path",
+    "directory",
+    "end_run",
+    "event_log_directory",
+    "event_log_path",
+    "exists",
+    "finish_turn",
+    "has_work",
+    "held",
+    "hold",
+    "insert_message",
+    "is_agent_id",
+    "launched",
+    "launched_by",
+    "lock_name",
+    "message",
+    "new_agent_id",
+    "now",
+    "open_requests",
+    "opening_request",
+    "owned",
+    "pending_reports",
+    "phase",
+    "post",
+    "prune",
+    "public_row",
+    "public_status",
+    "read",
+    "receivable",
+    "records_conversations",
+    "result_waiting",
+    "rows",
+    "runnable",
+    "same_worker",
+    "seat",
+    "sent",
+    "set_setting",
+    "setting",
+    "settle_unstarted",
+    "snapshot",
+    "stop_requested",
+    "stopped_after",
+    "submission",
+    "submission_key",
+    "submitted_agent_id",
+    "take",
+    "take_over",
+    "transaction",
+    "untake",
+    "update",
+    "with_conversations",
+    "withdraw",
+    "working",
+]
+
 AGENT_ENV = "AGENT_TOOLKIT_RUNNER_AGENT"
-"""runnerが担当のCLIへ、担当自身のIDを渡す環境変数。子の起動と通知の宛先に使う。  pyfltr: allow-comment"""
 RUN_ENV = "AGENT_TOOLKIT_RUNNER_RUN"
-"""runnerの1回の実行の識別子。落ちたrunnerが残したプロセスを見分ける印に使う。  pyfltr: allow-comment"""
 REPLACES_ENV = "AGENT_TOOLKIT_RUNNER_REPLACES"
-"""process-loopが起動の受付の子へ、新しい担当を作らずに会話を替える担当のIDを渡す環境変数。  pyfltr: allow-comment"""
 WITHHELD_ENV = "AGENT_TOOLKIT_RUNNER_WITHHELD"
-"""DBに残さない資格情報を、起動した側がrunnerへ直接渡す環境変数。JSONの名前と値。  pyfltr: allow-comment"""
 
 GIVE_WAY_SECONDS = 30.0
-"""交代のために終わるrunnerの後を、頼んだ側が直接始めたrunnerが継ぐまで、常駐が待つ時間。  pyfltr: allow-comment"""
 FRESH_RUN = "fresh-"
-"""動作中の交代（`agents_replacement`の`fresh`）を扱える版のrunnerが、`run_id`の先頭に付ける印。  pyfltr: allow-comment"""
-
-type State = Literal["starting", "active", "done", "closed"]
-type Kind = Literal["start", "replace", "send", "interrupt", "close", "effort", "result", "notice"]
 
 REQUESTS: tuple[Kind, ...] = ("start", "replace", "send", "interrupt", "close", "effort")
-OPENINGS: tuple[Kind, ...] = ("start", "replace")
-"""新しい会話を始める依頼。  pyfltr: allow-comment"""
-STOPS: tuple[Kind, ...] = ("interrupt", "close")
 REPORTS: tuple[Kind, ...] = ("result", "notice")
-RETENTION = datetime.timedelta(days=30)
-OPEN_STATES: tuple[State, ...] = ("starting", "active")
-
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS agents(
-  id TEXT PRIMARY KEY,
-  owner_root TEXT NOT NULL,
-  owner_writer TEXT NOT NULL,
-  launcher TEXT,
-  parent_id TEXT,
-  cwd TEXT NOT NULL,
-  caller TEXT NOT NULL,
-  plugin_root TEXT NOT NULL,
-  state TEXT NOT NULL,
-  conv_id TEXT,
-  resume TEXT,
-  row TEXT,
-  run_id TEXT,
-  engine_pid INTEGER,
-  engine_start REAL,
-  retry_at REAL,
-  fail_count INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS agents_owner ON agents(owner_root, owner_writer);
-CREATE INDEX IF NOT EXISTS agents_state ON agents(state);
-CREATE INDEX IF NOT EXISTS agents_conversation ON agents(conv_id);
-CREATE TABLE IF NOT EXISTS messages(
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  agent_id TEXT NOT NULL REFERENCES agents(id),
-  kind TEXT NOT NULL,
-  body TEXT NOT NULL,
-  turn_seq INTEGER,
-  dedup_key TEXT UNIQUE,
-  created_at TEXT NOT NULL,
-  taken_by TEXT,
-  response TEXT,
-  consumed_at TEXT
-);
-CREATE INDEX IF NOT EXISTS messages_open ON messages(agent_id, consumed_at);
-CREATE TABLE IF NOT EXISTS conversations(
-  conv_id TEXT PRIMARY KEY,
-  agent_id TEXT NOT NULL REFERENCES agents(id),
-  opening_id INTEGER
-);
-CREATE INDEX IF NOT EXISTS conversations_agent ON conversations(agent_id);
-CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-"""
-
-
-def is_agent_id(value: object) -> bool:
-    return isinstance(value, str) and value.startswith(ID_PREFIX)
 
 
 def new_agent_id() -> str:
     return f"{ID_PREFIX}{uuid.uuid4()}"
 
 
-def now() -> str:
-    return datetime.datetime.now().astimezone().isoformat()
+@contextlib.contextmanager
+def _unsynced(connection: sqlite3.Connection) -> Generator[None]:
+    """ディスクへの同期を待たない`transaction`。
 
-
-def directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
-    return (state_paths.state_dir() if state_root is None else state_root) / "agents-runner"
-
-
-def database_path(state_root: pathlib.Path | None = None) -> pathlib.Path:
-    return directory(state_root) / "state.db"
-
-
-def event_log_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
-    return directory(state_root) / "logs"
-
-
-def event_log_path(conversation_id: str, engine: str, state_root: pathlib.Path | None = None) -> pathlib.Path:
-    """自分で記録を残さないCLIの、イベントの記録の場所を返す。  pyfltr: allow-comment"""
-    parent = event_log_directory(state_root)
-    return (parent / "opencode" if engine == "opencode" else parent) / f"{conversation_id}.jsonl"
-
-
-WRITE_WAIT_SECONDS = 20.0
-
-
-def _create_database(path: pathlib.Path) -> None:
-    """最初のDBを、1つのプロセスが作り終えてから置く。  pyfltr: allow-comment
-
-    WALへの切り替えは、ほかの接続があると待たずに失敗する。
+    同期は書き込みの順番を握ったまま待つ。動作中の担当が数秒ごとに書く分まで同期すると、ディスクの混んだホストで順番が
+    回らなくなり、ほかのプロセスが待ち切れずに`database is locked`で失敗する。 pyfltr: allow-comment(判断の理由)
     """
-    with path.with_suffix(".lock").open("a+b") as handle:
-        file_lock.acquire_lock(handle)
-        try:
-            if path.exists():
-                return
-            draft = path.with_suffix(".new")
-            draft.unlink(missing_ok=True)
-            with contextlib.closing(sqlite3.connect(draft)) as connection:
-                connection.execute("PRAGMA journal_mode=WAL")
-                connection.executescript(_SCHEMA)
-            draft.replace(path)
-        finally:
-            file_lock.release_lock(handle)
-
-
-@contextlib.contextmanager
-def connect(state_root: pathlib.Path | None = None, *, wait: float | None = None) -> Generator[sqlite3.Connection]:
-    """`wait`は、ほかのプロセスの書き込みが終わるのを待つ秒数。  pyfltr: allow-comment"""
-    path = database_path(state_root)
-    path.parent.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
-    if not path.exists():
-        _create_database(path)
-    connection = sqlite3.connect(path, timeout=WRITE_WAIT_SECONDS if wait is None else wait, isolation_level=None)
+    previous = connection.execute("PRAGMA synchronous").fetchone()[0]
+    connection.execute("PRAGMA synchronous=NORMAL")
     try:
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA synchronous=FULL")
-        if connection.execute("SELECT 1 FROM sqlite_master WHERE name='conversations'").fetchone() is None:
-            connection.executescript(_SCHEMA)
-        yield connection
+        with transaction(connection):
+            yield
     finally:
-        connection.close()
-
-
-def exists(state_root: pathlib.Path | None = None) -> bool:
-    """担当が一度も作られていないホストで、読み取りだけの処理がDBを作らないようにする。  pyfltr: allow-comment"""
-    return database_path(state_root).exists()
-
-
-@contextlib.contextmanager
-def transaction(connection: sqlite3.Connection) -> Generator[sqlite3.Connection]:
-    connection.execute("BEGIN IMMEDIATE")
-    try:
-        yield connection
-    except BaseException:
-        connection.execute("ROLLBACK")
-        raise
-    connection.execute("COMMIT")
-
-
-def lock_name(agent_id: str) -> str:
-    return f"agent-{agent_id}"
-
-
-def _lock_path(name: str, state_root: pathlib.Path | None) -> pathlib.Path:
-    return directory(state_root) / "locks" / f"{name}.lock"
-
-
-@contextlib.contextmanager
-def hold(name: str, state_root: pathlib.Path | None = None) -> Generator[BinaryIO | None]:
-    """ロックを取れれば保持し、ほかのプロセスが保持中ならNoneを渡す。ロックファイルは消さない。  pyfltr: allow-comment"""
-    path = _lock_path(name, state_root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as handle:
-        try:
-            file_lock.acquire_lock(handle, blocking=False)
-        except OSError:
-            yield None
-            return
-        try:
-            yield handle
-        finally:
-            file_lock.release_lock(handle)
-
-
-def held(name: str, state_root: pathlib.Path | None = None) -> bool:
-    if not _lock_path(name, state_root).exists():
-        return False
-    with hold(name, state_root) as handle:
-        return handle is None
+        connection.execute(f"PRAGMA synchronous={previous}")
 
 
 def create(
@@ -235,7 +209,6 @@ def create(
     row: Mapping[str, Any],
     steward_after: float | None = None,
 ) -> int:
-    """担当と最初の依頼を足す。`steward_after`は、起動した側がrunnerを始める時に、常駐が待つ時刻。  pyfltr: allow-comment"""
     with transaction(connection):
         moment = now()
         connection.execute(
@@ -268,7 +241,6 @@ def adopt(
     row: Mapping[str, Any],
     **columns: str | None,
 ) -> str:
-    """別の仕組みで終わった会話を、終わった担当として足す。先に足してあれば、その担当のIDを返す。  pyfltr: allow-comment"""
     with transaction(connection):
         if (existing := agent_of_conversation(connection, conversation)) is not None:
             return existing["id"]
@@ -320,12 +292,6 @@ def post(
     plugin_root: str | None = None,
     resend: bool = False,
 ) -> int | None:
-    """依頼を1行足す。同じ`dedup_key`の、未配送と確定していない依頼があれば足さず、その番号を返す。  pyfltr: allow-comment
-
-    `resend`は、結果不明の依頼が会話の記録にないと確かめた時に、未配送と同じに扱う。
-    破棄した担当か、ない担当なら、足さずにNoneを返す。
-    `plugin_root`は、終わった担当を起動した時の版が扱えない依頼を足す時に、代わりに動かす版とする。
-    """
     with transaction(connection):
         selected = agent(connection, agent_id)
         if selected is None or selected["state"] == "closed":
@@ -336,7 +302,6 @@ def post(
                 undelivered = {"not_delivered", *(["unconfirmed"] if resend else [])}
                 if agents_replies.sent_mark(previous) not in undelivered:
                     return previous["id"]
-                # 渡らなかった追送だけは、同じ配送IDで送り直せるようにする。  # pyfltr: allow-comment
                 connection.execute("UPDATE messages SET dedup_key=NULL WHERE id=?", (previous["id"],))
         if steward_after is not None and selected["state"] == "done":
             connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (steward_after, agent_id))
@@ -348,26 +313,22 @@ def post(
 
 
 def submission_key(request_id: str) -> str:
-    """受け付けた交代を、要求IDから引く鍵を作る。起動は、要求IDから決まる担当のIDで引く。  pyfltr: allow-comment"""
     return f"submission:{request_id}"
 
 
 def submitted_agent_id(request_id: str) -> str:
-    """受け付けた起動の担当のIDを、要求IDから決める。  pyfltr: allow-comment"""
     return f"{ID_PREFIX}{request_id}"
 
 
 def submission(connection: sqlite3.Connection, request_id: str) -> sqlite3.Row | None:
-    """要求IDで受け付けた起動か交代の依頼を返す。保存されていなければNoneを返す。  pyfltr: allow-comment"""
     return connection.execute(
         "SELECT * FROM messages WHERE agent_id=? AND kind='start'", (submitted_agent_id(request_id),)
     ).fetchone() or sent(connection, submission_key(request_id))
 
 
 def settle_unstarted(connection: sqlite3.Connection, request_id: str, error: Mapping[str, Any]) -> bool:
-    """要求IDの起動か交代を、runnerが引き受けていなければ失敗で確定し、真を返す。引き受けた後なら偽を返す。
-
-    まだ保存されていない依頼も失敗として残すため、受付の途中のプロセスが後から同じ依頼を足せない。  pyfltr: allow-comment
+    """まだ保存されていない依頼も失敗として残す。残さないと、受付の途中のプロセスが後から同じ依頼を足す。
+    pyfltr: allow-comment(判断の理由)
     """
     agent_id = submitted_agent_id(request_id)
     with transaction(connection):
@@ -393,17 +354,6 @@ def settle_unstarted(connection: sqlite3.Connection, request_id: str, error: Map
     return withdraw(connection, agent_id, error)
 
 
-def launched_by(connection: sqlite3.Connection, launchers: Iterable[str], agent_id: str | None = None) -> list[str]:
-    """会話が起動し、別の担当の子ではない、破棄していない担当のIDを返す。  pyfltr: allow-comment"""
-    names = sorted(set(launchers))
-    rows = connection.execute(
-        f"SELECT id FROM agents WHERE launcher IN ({','.join('?' * len(names))}) AND parent_id IS NULL AND state<>'closed'"  # noqa: S608
-        " ORDER BY created_at",
-        names,
-    )
-    return [row["id"] for row in rows if agent_id in {None, row["id"]}]
-
-
 def take_over(
     connection: sqlite3.Connection,
     launchers: Iterable[str],
@@ -412,25 +362,21 @@ def take_over(
     owner_root: str,
     owner_writer: str,
     launcher: str | None,
-) -> list[str]:
-    """終わった会話が起動した担当の、所有と結果の届け先を替える。担当の実行は止めない。  pyfltr: allow-comment
-
-    runnerはこの3列を書かず、結果は届け先を持たないので、受け取っていない結果も新しい届け先へ届く。
-    """
+    parent_id: str | None,
+) -> list[str] | None:
     with transaction(connection):
-        taken = launched_by(connection, launchers, agent_id)
+        taken = launched_by(connection, launchers, agent_id, successor=parent_id)
+        parents = [agent(connection, parent) for parent in {row["parent_id"] for row in taken} - {None}]
+        if any(parent is not None and working(connection, parent) for parent in parents):
+            return None
         connection.executemany(
-            "UPDATE agents SET owner_root=?, owner_writer=?, launcher=? WHERE id=?",
-            [(owner_root, owner_writer, launcher, identifier) for identifier in taken],
+            "UPDATE agents SET owner_root=?, owner_writer=?, launcher=?, parent_id=? WHERE id=?",
+            [(owner_root, owner_writer, launcher, parent_id, row["id"]) for row in taken],
         )
-    return taken
+    return [row["id"] for row in taken]
 
 
 def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None:
-    """破棄と同じトランザクションで残りの依頼に返答し、受け取る相手のない依頼を残さない。  pyfltr: allow-comment
-
-    中断と破棄は、担当が止まって目的を果たしたので、成功として返す。
-    """
     refusal = {"error": {"type": "Closed", "message": f"担当は破棄された: {agent_id}"}}
     stopped = {"status": "interrupted", "kill_requested": True}
     _answer(
@@ -439,30 +385,7 @@ def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None
     )
 
 
-def stop_requested(connection: sqlite3.Connection, agent_id: str) -> bool:
-    """中断か破棄を頼まれたことがあるかを返す。破棄の後は依頼を足せないため、答えは変わらない。  pyfltr: allow-comment"""
-    return (
-        connection.execute(
-            "SELECT 1 FROM messages WHERE agent_id=? AND kind IN ('interrupt','close') LIMIT 1", (agent_id,)
-        ).fetchone()
-        is not None
-    )
-
-
-def message(connection: sqlite3.Connection, message_id: int) -> sqlite3.Row:
-    return connection.execute("SELECT * FROM messages WHERE id=?", (message_id,)).fetchone()
-
-
-def agent(connection: sqlite3.Connection, agent_id: str) -> sqlite3.Row | None:
-    return connection.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
-
-
 def begin_run(connection: sqlite3.Connection, agent_id: str, run_id: str, *, reruns: bool = False) -> sqlite3.Row | None:
-    """ロックを持つrunnerが、する仕事の残る担当だけを引き受ける。仕事がなければNoneを返す。
-
-    返す行の`newest_message`は、この時点の最後の依頼の番号である。
-    `reruns`は同じプロセスの2回目以降の実行で、交代は頼んだ側の版と環境の次のrunnerに任せる。  pyfltr: allow-comment
-    """
     with transaction(connection):
         selected = connection.execute(
             "SELECT agents.*, (SELECT MAX(id) FROM messages WHERE agent_id=agents.id) AS newest_message FROM agents WHERE id=?",
@@ -477,13 +400,11 @@ def begin_run(connection: sqlite3.Connection, agent_id: str, run_id: str, *, rer
 
 
 def end_run(connection: sqlite3.Connection, agent_id: str) -> None:
-    """最後まで進んだ実行の印を消し、次のrunnerに残りのプロセスを止めさせない。  pyfltr: allow-comment"""
     with transaction(connection):
         connection.execute("UPDATE agents SET run_id=NULL WHERE id=?", (agent_id,))
 
 
 def withdraw(connection: sqlite3.Connection, agent_id: str, error: Mapping[str, Any]) -> bool:
-    """引き受けたrunnerのない起動を、`error`を理由に取り下げる。引き受けた後なら何もせず偽を返す。  pyfltr: allow-comment"""
     with transaction(connection):
         withdrawn = connection.execute(
             "UPDATE agents SET state='closed', updated_at=? WHERE id=? AND run_id IS NULL AND state='starting'",
@@ -496,33 +417,17 @@ def withdraw(connection: sqlite3.Connection, agent_id: str, error: Mapping[str, 
         return bool(withdrawn)
 
 
-def has_work(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
-    return selected["state"] in OPEN_STATES or bool(open_requests(connection, selected["id"]))
-
-
-def open_requests(connection: sqlite3.Connection, agent_id: str) -> list[sqlite3.Row]:
-    return connection.execute(
-        "SELECT * FROM messages WHERE agent_id=? AND consumed_at IS NULL"
-        " AND kind IN ('start','replace','send','interrupt','close','effort')"
-        " ORDER BY id",
-        (agent_id,),
-    ).fetchall()
-
-
 def take(connection: sqlite3.Connection, message_id: int, run_id: str) -> None:
-    """エンジンへ送る前に記録し、送った後に落ちた依頼を次のrunnerが見分けられるようにする。  pyfltr: allow-comment"""
     with transaction(connection):
         connection.execute("UPDATE messages SET taken_by=? WHERE id=?", (run_id, message_id))
 
 
 def untake(connection: sqlite3.Connection, message_id: int) -> None:
-    """会話が受け取らずに終わった依頼を、次の会話が受け取れるように戻す。  pyfltr: allow-comment"""
     with transaction(connection):
         connection.execute("UPDATE messages SET taken_by=NULL WHERE id=?", (message_id,))
 
 
 type Answers = Mapping[int, Mapping[str, Any]]
-"""依頼の番号ごとの返答。  pyfltr: allow-comment"""
 
 
 def answer(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
@@ -531,7 +436,6 @@ def answer(connection: sqlite3.Connection, message_id: int, response: Mapping[st
 
 
 def acknowledge(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> bool:
-    """未処理の依頼に、受け付けた旨だけを返す。既に返答があれば、書かずに偽を返す。  pyfltr: allow-comment"""
     with transaction(connection):
         return bool(
             connection.execute(
@@ -541,27 +445,7 @@ def acknowledge(connection: sqlite3.Connection, message_id: int, response: Mappi
         )
 
 
-def opening_request(connection: sqlite3.Connection, agent_id: str) -> int | None:
-    """今の会話を始めた依頼の番号を返す。会話の一覧を書かない版の会話では、起動の依頼とする。  pyfltr: allow-comment
-
-    取り込んだ会話（`adopt`）は依頼で始まっていないため、Noneを返す。
-    """
-    opened = connection.execute(
-        "SELECT opening_id FROM conversations JOIN agents USING(conv_id) WHERE agents.id=? AND opening_id IS NOT NULL",
-        (agent_id,),
-    ).fetchone()
-    if opened is not None:
-        return opened["opening_id"]
-    started = connection.execute("SELECT id FROM messages WHERE agent_id=? AND kind='start'", (agent_id,)).fetchone()
-    return None if started is None else started["id"]
-
-
-def sent(connection: sqlite3.Connection, dedup_key: str) -> sqlite3.Row | None:
-    return connection.execute("SELECT * FROM messages WHERE dedup_key=?", (dedup_key,)).fetchone()
-
-
 def stopped_after(connection: sqlite3.Connection, request: sqlite3.Row) -> bool:
-    """依頼の後、返答までの間に中断か破棄を頼まれたかを返す。  pyfltr: allow-comment"""
     return (
         connection.execute(
             "SELECT 1 FROM messages WHERE agent_id=? AND id>? AND created_at<=? AND kind IN ('interrupt','close') LIMIT 1",
@@ -576,10 +460,10 @@ def _notify(connection: sqlite3.Connection, agent_id: str, text: str, **marks: b
 
 
 def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> bool:
-    """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。  pyfltr: allow-comment
+    """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。
 
     送った側が行を読んで結果を確かめる追送（`watched`）は、動作中の担当へ届けたと答えた後に失った時だけ知らせる。
-    送った側は、届いたと読んだ行を確かめ直さない。
+    送った側は、届いたと読んだ行を確かめ直さない。 pyfltr: allow-comment(判断の理由)
     """
     request = message(connection, message_id)
     if request["kind"] != "send" or request["response"] is None:
@@ -593,9 +477,10 @@ def _report_undelivered(connection: sqlite3.Connection, message_id: int, respons
 
 
 def _report_failed_opening(connection: sqlite3.Connection, request: sqlite3.Row, error: Mapping[str, Any] | None) -> None:
-    """応答を待たずに受け付けた起動と交代の失敗を、頼んだ側の待機で届く通知にする。  pyfltr: allow-comment
+    """応答を待たずに受け付けた起動と交代の失敗を、頼んだ側の待機で届く通知にする。
 
     止める依頼が残る時と、破棄に伴って断った時は、止めた側へ終わりを返すので知らせない。
+    pyfltr: allow-comment(判断の理由)
     """
     if request["kind"] not in OPENINGS or error is None or error.get("type") == "Closed":
         return
@@ -625,13 +510,9 @@ def update(
     *,
     answers: Answers | None = None,
     opening: int | None = None,
+    synced: bool = True,
     **columns: Any,
 ) -> None:
-    """状態と、その状態を前提にする返答を1回で確定する。  pyfltr: allow-comment
-
-    別々に書くと、間で止まった時に返答と違う状態が残る。
-    `opening`は、`conv_id`の会話を始めた依頼の番号である。
-    """
     allowed = {"state", "conv_id", "resume", "row", "engine_pid", "engine_start", "retry_at", "fail_count", "caller"}
     if unknown := columns.keys() - allowed:
         raise ValueError(f"agentsにない列: {sorted(unknown)}")
@@ -640,7 +521,7 @@ def update(
         for key, value in columns.items()
     }
     assignments = ", ".join(f"{key}=?" for key in values)
-    with transaction(connection):
+    with transaction(connection) if synced else _unsynced(connection):
         if (conversation := columns.get("conv_id")) is not None:
             _remember_conversation(connection, agent_id, conversation, opening)
         connection.execute(
@@ -653,7 +534,6 @@ def update(
 
 
 def _remember_conversation(connection: sqlite3.Connection, agent_id: str, conversation: str, opening: int | None) -> None:
-    """会話のIDから担当を引けるよう、替わった前の会話も残す。  pyfltr: allow-comment"""
     previous = agent(connection, agent_id)
     assert previous is not None
     connection.executemany(
@@ -672,11 +552,6 @@ def finish_turn(
     state: State = "done",
     answers: Answers | None = None,
 ) -> None:
-    """turnの終わりと結果と返答を1回で確定する。同じturnの結果は1行しか作らない。  pyfltr: allow-comment
-
-    `result`がNoneの時は、中断した側へ既に返した結果として、起動した側へ改めて届けない。
-    動作中に交代を頼まれ、値を持つrunnerがロックを待つ間は、常駐が値なしの次のrunnerを先に始めないようにする。
-    """
     with transaction(connection):
         yields = any(
             request["kind"] == "replace" and request["taken_by"] is None for request in open_requests(connection, agent_id)
@@ -694,14 +569,12 @@ def finish_turn(
 
 
 def add_result(connection: sqlite3.Connection, agent_id: str, turn_seq: int, result: Mapping[str, Any]) -> None:
-    """次のturnが始まった後に分かった、前のturnの結果を足す。  pyfltr: allow-comment"""
     with transaction(connection):
         _add_result(connection, agent_id, turn_seq, result)
 
 
 def _add_result(connection: sqlite3.Connection, agent_id: str, turn_seq: int, result: Mapping[str, Any]) -> None:
     key = f"result:{agent_id}:{turn_seq}"
-    # turnの番号は会話ごとに1から始まるため、替えた後の会話では会話のIDを足して区別する。  # pyfltr: allow-comment
     current = connection.execute(
         "SELECT conv_id FROM agents WHERE id=? AND EXISTS("
         "SELECT 1 FROM conversations WHERE agent_id=agents.id AND conv_id<>agents.conv_id)",
@@ -715,216 +588,6 @@ def _add_result(connection: sqlite3.Connection, agent_id: str, turn_seq: int, re
     )
 
 
-def owned(connection: sqlite3.Connection, owner_root: str, owner_writer: str | None = None) -> list[sqlite3.Row]:
-    if owner_writer is None:
-        return connection.execute("SELECT * FROM agents WHERE owner_root=? ORDER BY created_at", (owner_root,)).fetchall()
-    return connection.execute(
-        "SELECT * FROM agents WHERE owner_root=? AND owner_writer=? ORDER BY created_at", (owner_root, owner_writer)
-    ).fetchall()
-
-
-def children(connection: sqlite3.Connection, parent_id: str) -> list[sqlite3.Row]:
-    return connection.execute("SELECT * FROM agents WHERE parent_id=? ORDER BY created_at", (parent_id,)).fetchall()
-
-
-def public_status(connection: sqlite3.Connection, selected: sqlite3.Row, recorded: str | None) -> str | None:
-    """runnerが行に残した状態`recorded`を、担当のDBの`state`と残りの依頼に合わせた公開用の状態にする。  pyfltr: allow-comment"""
-    if selected["state"] == "done" and any(
-        request["kind"] == "replace" for request in open_requests(connection, selected["id"])
-    ):
-        # 新しい会話が空きを待つ間に、前の会話の終わりを担当の終わりと見せない。  # pyfltr: allow-comment
-        return "starting"
-    live = recorded in {"starting", "running"}
-    if selected["state"] == "active" and not live:
-        return "running"
-    if selected["state"] == "closed" and live:
-        # 起動に失敗して閉じた担当には終わったturnがなく、行に動作中の状態が残る。  # pyfltr: allow-comment
-        return "interrupted" if stop_requested(connection, selected["id"]) else "failed"
-    return recorded
-
-
-def public_row(connection: sqlite3.Connection, selected: sqlite3.Row) -> dict[str, Any]:
-    """一覧・画面・上限の計数が読む形の1行を返す。項目は今の側の状態ファイルの行と同じにする。  pyfltr: allow-comment"""
-    row = json.loads(selected["row"])
-    row.update(
-        session_id=selected["id"],
-        owner_status_file=selected["owner_writer"],
-        host_session_id=selected["parent_id"],
-        conversation_id=selected["conv_id"],
-        result_available=any(report["kind"] == "result" for report in pending_reports(connection, [selected["id"]])),
-    )
-    recorded = row.get("status")
-    if (status := public_status(connection, selected, recorded)) != recorded:
-        row["status"] = status
-    if selected["state"] == "closed" and status != recorded:
-        # 終わったturnがないため、終わり方は起動の返答から示す。  # pyfltr: allow-comment
-        opening = opening_request(connection, selected["id"])
-        response = None if opening is None else message(connection, opening)["response"]
-        if response is not None and (error := json.loads(response).get("error")) is not None:
-            row["error"] = {"message": error["message"]}
-    return row
-
-
-def rows(
-    owner_root: str | None = None,
-    state_root: pathlib.Path | None = None,
-    *,
-    owner_writer: str | None = None,
-    parent_id: str | None = None,
-    states: Iterable[State] = ("starting", "active", "done"),
-) -> list[dict[str, Any]]:
-    """公開用の行を返す。担当が一度も作られていなければ、DBを作らずに空を返す。  pyfltr: allow-comment"""
-    if not exists(state_root):
-        return []
-    wanted = set(states)
-    with connect(state_root) as connection:
-        selected = (
-            children(connection, parent_id)
-            if parent_id is not None
-            else connection.execute("SELECT * FROM agents WHERE state<>'closed' ORDER BY created_at").fetchall()
-            if owner_root is None
-            else owned(connection, owner_root, owner_writer)
-        )
-        return [public_row(connection, agent_row) for agent_row in selected if agent_row["state"] in wanted]
-
-
-def read(agent_id: str, state_root: pathlib.Path | None = None) -> dict[str, Any] | None:
-    if not exists(state_root):
-        return None
-    with connect(state_root) as connection:
-        selected = agent(connection, agent_id)
-        return None if selected is None else public_row(connection, selected)
-
-
-def current_conversation(session_id: str) -> str:
-    """担当のIDなら、会話の記録を探せる今の会話のIDを返す。ほかのIDはそのまま返す。  pyfltr: allow-comment"""
-    if not is_agent_id(session_id):
-        return session_id
-    return (read(session_id) or {}).get("conversation_id") or session_id
-
-
-def working(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
-    """終わっていないか、終わった後の追送か交代がまだ始まっていない担当かを返す。  pyfltr: allow-comment"""
-    return selected["state"] in OPEN_STATES or any(
-        request["kind"] in {"send", "replace"} for request in open_requests(connection, selected["id"])
-    )
-
-
-def agent_of_conversation(connection: sqlite3.Connection, conversation: str) -> sqlite3.Row | None:
-    """今か前の会話のIDから担当を引く。  pyfltr: allow-comment"""
-    return connection.execute(
-        "SELECT * FROM agents WHERE conv_id=? OR id IN (SELECT agent_id FROM conversations WHERE conv_id=?)",
-        (conversation, conversation),
-    ).fetchone()
-
-
-def conversations(connection: sqlite3.Connection, agent_id: str) -> tuple[str, ...]:
-    """担当の今の会話と、交代の前の会話のIDを返す。  pyfltr: allow-comment"""
-    return tuple(
-        row["conv_id"]
-        for row in connection.execute(
-            "SELECT conv_id FROM agents WHERE id=? AND conv_id IS NOT NULL"
-            " UNION SELECT conv_id FROM conversations WHERE agent_id=?",
-            (agent_id, agent_id),
-        )
-    )
-
-
-def conversation_history(agent_id: str, state_root: pathlib.Path | None = None) -> list[str]:
-    """担当の会話のIDを、始めた順に返す。  pyfltr: allow-comment"""
-    if not exists(state_root):
-        return []
-    with connect(state_root) as connection:
-        known = [
-            row["conv_id"]
-            for row in connection.execute("SELECT conv_id FROM conversations WHERE agent_id=? ORDER BY rowid", (agent_id,))
-        ]
-        return known or list(conversations(connection, agent_id))
-
-
-def records_conversations(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
-    """今の会話を、会話の一覧を書く版のrunnerが動かしているかを返す。  pyfltr: allow-comment"""
-    return connection.execute("SELECT 1 FROM conversations WHERE conv_id=?", (selected["conv_id"],)).fetchone() is not None
-
-
-def seat(session_id: str, state_root: pathlib.Path | None = None) -> str | None:
-    """担当のIDか、担当の会話のIDから、担当のIDを返す。runnerの担当でなければNoneを返す。  pyfltr: allow-comment"""
-    if is_agent_id(session_id):
-        return session_id
-    if not exists(state_root):
-        return None
-    with connect(state_root) as connection:
-        selected = agent_of_conversation(connection, session_id)
-        return None if selected is None else selected["id"]
-
-
-def same_worker(session_id: str, state_root: pathlib.Path | None = None) -> frozenset[str]:
-    """同じ担当の今と前の会話を返す。起動元と所有は会話のIDで残るため、交代の後もこの集まりで照らす。  pyfltr: allow-comment"""
-    if (agent_id := seat(session_id, state_root)) is None:
-        return frozenset({session_id})
-    with connect(state_root) as connection:
-        return frozenset({session_id, *conversations(connection, agent_id)})
-
-
-def with_conversations(session_ids: Iterable[str], state_root: pathlib.Path | None = None) -> frozenset[str]:
-    """担当のIDに、その担当の今と前の会話のIDを加える。担当でないIDはそのまま返す。  pyfltr: allow-comment"""
-    found = set(session_ids)
-    agents = [value for value in found if is_agent_id(value)]
-    if agents and exists(state_root):
-        with connect(state_root) as connection:
-            for agent_id in agents:
-                found.update(conversations(connection, agent_id))
-    return frozenset(found)
-
-
-class Launched(NamedTuple):
-    """起動した会話から見た担当。  pyfltr: allow-comment"""
-
-    agent_id: str
-    conversation_id: str | None
-    conversations: tuple[str, ...]
-    launcher: str | None
-    cwd: str
-    label: str
-    prompt: str
-    state: State
-    working: bool
-    uncollected: bool
-
-
-def launched(state_root: pathlib.Path | None = None) -> list[Launched]:
-    """登録簿の代わりに、担当と起動した会話の対応を返す。  pyfltr: allow-comment"""
-    if not exists(state_root):
-        return []
-    with connect(state_root) as connection:
-        return [
-            Launched(
-                row["id"],
-                row["conv_id"],
-                conversations(connection, row["id"]),
-                row["launcher"],
-                row["cwd"],
-                json.loads(row["row"]).get("label") or "",
-                json.loads(row["row"]).get("prompt") or "",
-                row["state"],
-                working(connection, row),
-                bool(pending_reports(connection, [row["id"]])),
-            )
-            for row in connection.execute("SELECT * FROM agents ORDER BY created_at").fetchall()
-        ]
-
-
-def pending_reports(connection: sqlite3.Connection, agent_ids: Iterable[str]) -> list[sqlite3.Row]:
-    return [
-        row
-        for agent_id in agent_ids
-        for row in connection.execute(
-            "SELECT * FROM messages WHERE agent_id=? AND consumed_at IS NULL AND kind IN ('result','notice') ORDER BY id",
-            (agent_id,),
-        )
-    ]
-
-
 def consume(connection: sqlite3.Connection, message_ids: Iterable[int]) -> None:
     with transaction(connection):
         connection.executemany(
@@ -933,24 +596,7 @@ def consume(connection: sqlite3.Connection, message_ids: Iterable[int]) -> None:
         )
 
 
-def runnable(connection: sqlite3.Connection, moment: float) -> list[sqlite3.Row]:
-    """runnerが要る担当を返す。動作中かは呼び出し側がロックで確かめる。  pyfltr: allow-comment
-
-    中断と破棄は、再試行の時刻を待たずに対象にする。
-    """
-    return connection.execute(
-        "SELECT * FROM agents WHERE state<>'closed' AND ("
-        " (state IN ('starting','active') AND (retry_at IS NULL OR retry_at<=?))"
-        " OR EXISTS(SELECT 1 FROM messages WHERE agent_id=agents.id AND consumed_at IS NULL"
-        "   AND (kind IN ('interrupt','close')"
-        "        OR (kind IN ('start','replace','send') AND (agents.retry_at IS NULL OR agents.retry_at<=?))))"
-        ") ORDER BY created_at",
-        (moment, moment),
-    ).fetchall()
-
-
 def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None) -> None:
-    """終わってから保持期間を過ぎた担当を、依頼と結果ごと消す。  pyfltr: allow-comment"""
     limit = (datetime.datetime.now().astimezone() - RETENTION).isoformat()
     with transaction(connection):
         removed = [
@@ -964,7 +610,6 @@ def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None
             connection.executemany(f"DELETE FROM {table} WHERE {column}=?", [(row["id"],) for row in removed])  # noqa: S608 -- 表と列は固定
         connection.execute("DELETE FROM settings WHERE key LIKE 'announced:%' AND value<?", (limit,))
     for row in removed:
-        # IDは使い回さないため、行を消した後のロックファイルを使うプロセスはいない。  # pyfltr: allow-comment
         files = [_lock_path(lock_name(row["id"]), state_root)]
         if row["conv_id"] is not None:
             files += [event_log_path(row["conv_id"], engine, state_root) for engine in ("agy", "opencode")]
@@ -973,11 +618,8 @@ def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None
                 path.unlink(missing_ok=True)
 
 
-def setting(connection: sqlite3.Connection, key: str) -> str | None:
-    row = connection.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
-    return None if row is None else row["value"]
-
-
 def set_setting(connection: sqlite3.Connection, key: str, value: str) -> None:
     with transaction(connection):
-        connection.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+        connection.execute(
+            "INSERT INTO settings(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value)
+        )

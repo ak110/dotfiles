@@ -81,13 +81,6 @@ def test_bundle_writes_conversation_of_main_utterances_with_full_text_detail(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """会話の流れはメイン記録の発話を全文で、ツール呼び出しを代表入力で、失敗したツール結果を診断の1行で時系列に載せる。
-
-    振り返りは会話の流れからセッション全体の試行と遠回りを探すため、ツール呼び出しと失敗が流れに欠けると
-    候補の観点に当たらない問題が分析の入力から欠ける。成功した結果の本文、書き込む本文、配送本文、実行環境の挿入、
-    スキル展開を含めると量が膨らみ、ユーザーの発話と区別できなくなる。
-    長い発話は会話の流れの表示で先頭と末尾だけになるため、記録位置の照会が全文を返す必要がある。
-    """
     long_reply = "長い応答の先頭。" + "あ" * 1500 + "長い応答の末尾。"
     transcript = _write_transcript(
         tmp_path,
@@ -235,11 +228,6 @@ _CODEX_EXEC_INPUT = (
 def test_bundle_collects_adhoc_processing_per_record_including_delegates(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """委譲先を含む記録ごとに、その場のコードによる加工を1件の候補へまとめ、読むだけの呼び出しを含めない。
-
-    Codex形式の委譲先記録は、Codex CLIのrollout（2026年10月4日の記録）の`exec`ツールがJavaScript本文から
-    `exec_command`を呼ぶ形を写した。
-    """
     root = tmp_path / "project"
     transcript = root / "parent-session.jsonl"
     saved_output = "/home/u/.cache/agent-toolkit/managed-temp/atk-output-abc/output.txt"

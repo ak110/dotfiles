@@ -7,14 +7,6 @@ import pytest
 
 from _test_helpers import _AUDIT_RECORDS, _SOURCE_SUFFIXES, _tracked_source_paths
 
-# 監査記録の見出しを、索引元の条文またはコードが同じ文字列で指すことを検査する。
-# 索引元は、テスト（`*_test.py`）と`docs/`配下を除く追跡ファイルと、見出しのファイル部分が指すファイル自身とする。
-# pyfltr: allow-comment テスト、設計記録と判定管理表は見出しを索引元として持たずに引用するため、そこだけの見出しは参照元がない。
-# agent-toolkitのスキルの規範（各スキルの`SKILL.md`、`references/`、`roles/`）は作業のたびに読む。
-# そのため条文へ索引の文を置かず、見出しそのものを索引とする。
-# ファイル部分がスキルの規範を指す見出しは、そのファイルに節名と同じ見出しがあることでも参照ありとする。
-# agent-basicsの配布物はagent-basicsユーザーにも配り、配布物の外の記録を指すとリンク切れになる。
-# そのため条文へ索引の文を置かず、ファイルに節名と同じ見出しがあることでも参照ありとする。
 _AUDIT_HEADING_PATTERN = re.compile(r"^## (?P<heading>.+)$", re.MULTILINE)
 
 
@@ -38,10 +30,6 @@ def _reference_text(root: pathlib.Path, source: pathlib.Path) -> str:
 
 
 def _is_rule_document(path: pathlib.Path) -> bool:
-    """agent-toolkitのスキルの規範（各スキルの`SKILL.md`、`references/`、`roles/`のMarkdown）のパスかを返す。
-
-    規範へ監査記録の索引の文を置くと、作業のたびに読む量が増えるため、見出しのファイルと節の実在で判定する。
-    """
     parts = path.parts
     if path.suffix != ".md" or parts[:2] != ("agent-toolkit", "skills") or len(parts) < 4:
         return False

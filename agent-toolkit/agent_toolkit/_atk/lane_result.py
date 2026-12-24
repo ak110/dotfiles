@@ -1,9 +1,3 @@
-"""レーンの仕上がりの記録（`atk lane submit`と`lane-run`が書く）の保存と読み取り。  pyfltr: allow-comment
-
-登録と同じディレクトリの`reports/`へ、1件1ファイルで置く。
-担当の会話がどう終わっても、オーケストレーターがこの記録とGitの事実で取り込みの完了を確かめられる。
-"""
-
 from __future__ import annotations
 
 import json
@@ -30,17 +24,13 @@ class Blocker(pydantic.BaseModel):
 
 
 class LaneResult(pydantic.BaseModel):
-    """古い版の報告の、使わなくなった欄は読み飛ばす。  pyfltr: allow-comment"""
-
     model_config = pydantic.ConfigDict(frozen=True)
 
     lane_id: str
     phase: Literal["integrated", "submitted", "blocked"]
-    """統合先へ取り込んだ・取り込む担当へ渡した・`lane-run`が止まった。  pyfltr: allow-comment"""
     head: GitOid
     summary: str = ""
     branch: str | None = None
-    """渡した枝。  pyfltr: allow-comment"""
     integrated_head: GitOid | None = None
     treatments: tuple[str, ...] = ()
     blocker: Blocker | None = None
@@ -62,7 +52,6 @@ def read_report(path: pathlib.Path) -> LaneResult:
 
 
 def save(record_path: pathlib.Path, result: LaneResult) -> pathlib.Path:
-    """最後に保存した記録と同じ内容なら、新しく作らずにそのパスを返す。  pyfltr: allow-comment"""
     directory = reports_directory(record_path)
     names = [(parsed[1], path) for path in directory.glob("*.json") if (parsed := parse_report_name(path)) is not None]
     own = sorted(item for item in names if item[1].name.startswith(f"{result.lane_id}-{item[0]}-"))

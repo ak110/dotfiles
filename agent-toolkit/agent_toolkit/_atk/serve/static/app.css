@@ -1,35 +1,44 @@
-/* 層の順序。後の層ほど優先する。間隔・整列はprimitivesとcomponentsの部品が持ち、screensでは書かない。 pyfltr: allow-comment
-   vendorは外から取り込む見た目（構文の色分け・図の描画）で、部品と画面の指定より優先度を下げる。 */
+/* 層の順序。後の層ほど優先する。間隔・整列はprimitivesとcomponentsの部品が持ち、screensでは書かない。
+   vendorは外から取り込む見た目（構文の色分け・図の描画）で、部品と画面の指定より優先度を下げる。
+   pyfltr: allow-comment(判断の理由) */
 @layer reset, tokens, base, vendor, primitives, components, screens;
 
+/* 文字・色・角丸の値の表。Atlassianのデザイン体系の値を手本にし、画面のCSSは値を直に書かずここから選ぶ。
+   文字は、本文と操作17px、補足14px、見出し20px、文書の題名24px。Atlassianの本文14pxは小さいため使わない。
+   文字の色は、本文、説明（secondary）、見出しの行・日時・項目名（hint）の3段で強弱を付ける。
+   角丸は、印4px、ボタンと入力欄6px、区画8px、ダイアログ12px。
+   アイコンは、icons.svgの線の1体系（24の升目に太さ2の線、端は丸）だけを使い、絵文字や別の体系を混ぜない。
+   大きさは、文字と並べる時18px、アイコンだけのボタン16px、開閉の印10px。
+   地の色は、手本の値だと白い面との差が小さいため、手本の中立色を重ねて濃くした。 pyfltr: allow-comment(判断の理由) */
 @layer tokens {
 :root {
   color-scheme: light dark;
-  --color-background: #eef3f4;
+  --color-background: #f0f1f2;
   --color-surface: #ffffff;
-  --color-text: #17292d;
-  --color-secondary-text: #4b5d63;
-  --color-diagram-paper: #f0f5f3;
-  --color-border: #d7e1e3;
-  --color-control-border: #6c8186;
-  --color-primary: #17645f;
-  --color-primary-hover: #114e4b;
-  --color-primary-quiet: #e4f3ee;
+  --color-text: #292a2e;
+  --color-secondary-text: #505258;
+  --color-hint-text: #666970;
+  --color-diagram-paper: #f0f1f2;
+  --color-border: #dddee1;
+  --color-control-border: #7d818a;
+  --color-primary: #1868db;
+  --color-primary-hover: #1558bc;
+  --color-primary-quiet: #e9f2fe;
   --color-on-primary: #ffffff;
   --color-normal: var(--color-surface);
-  --color-normal-hover: #edf3f3;
+  --color-normal-hover: #f0f1f2;
   --color-button: color-mix(in srgb, var(--color-text) 7%, transparent);
   --color-button-hover: color-mix(in srgb, var(--color-text) 12%, transparent);
-  --color-danger: #a82225;
-  --color-danger-fill: #a82225;
+  --color-danger: #ae2e24;
+  --color-danger-fill: #c9372c;
   --color-on-danger: #ffffff;
-  --color-danger-hover: #83191d;
-  --color-danger-quiet: #fff0f0;
-  --color-success: #16623b;
-  --color-success-quiet: #e9f7ef;
-  --color-warning: #774700;
-  --color-warning-quiet: #fdf4df;
-  --color-focus: #0b514d;
+  --color-danger-hover: #ae2e24;
+  --color-danger-quiet: #ffeceb;
+  --color-success: #4c6b1f;
+  --color-success-quiet: #efffd6;
+  --color-warning: #9e4c00;
+  --color-warning-quiet: #fff5db;
+  --color-focus: #1868db;
   --color-backdrop: rgb(0 0 0 / 0.55);
   --space-chip: 0.125rem;
   --space-1: 0.25rem;
@@ -43,15 +52,21 @@
   --page-gutter: clamp(var(--space-3), 3vw, var(--space-7));
   --workspace-width: 64rem;
   --reading-width: 52rem;
-  --disclosure-mark-half-height: 0.25rem;
-  --disclosure-mark-width: 0.375rem;
+  --reading-tools-width: 14rem;
+  --icon-size: 1.125rem;
+  --icon-size-button: 1rem;
+  --disclosure-mark-size: 0.625rem;
+  --choice-size: 1rem;
+  --disclosure-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='5 5 14 14' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
   --radius-tight: 0.25rem;
   --radius-small: 0.375rem;
-  --radius-medium: 0.625rem;
+  --radius-block: 0.5rem;
+  --radius-medium: 0.75rem;
   --shadow-selection: inset 2px 0 var(--color-primary);
   --shadow-overlay: 0 0.5rem 2rem rgb(0 0 0 / 0.2);
   --layer-raised: 1;
   --layer-toolbar: 2;
+  --layer-reading-title: 3;
   --layer-tooltip: 4;
   --layer-header: 10;
   --layer-notice: 30;
@@ -74,7 +89,7 @@
   --font-size-base: 1.0625rem;
   --line-height-base: 1.5;
   --letter-spacing-base: normal;
-  --font-size-body: 1.125rem;
+  --font-size-body: 1.0625rem;
   --line-height-body: 1.7;
   --letter-spacing-body: normal;
   --font-size-secondary: 0.875rem;
@@ -83,37 +98,35 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-background: #101d22;
-    --color-surface: #1a2a30;
-    --color-text: #edf5f5;
-    --color-secondary-text: #adc1c6;
-    --color-diagram-paper: #bfceca;
-    --color-focus: #baf0df;
-    --color-border: #344951;
-    --color-control-border: #829da4;
-    --color-primary: #96dbcd;
-    --color-primary-hover: #b3eadf;
-    --color-primary-quiet: #254441;
-    --color-on-primary: #102e2b;
-    --color-normal-hover: #253941;
-    --color-danger: #ffaaaa;
-    --color-danger-quiet: #48272a;
-    --color-success: #93dfb3;
-    --color-success-quiet: #243b30;
-    --color-warning: #ffcf81;
-    --color-warning-quiet: #44351f;
+    --color-background: #18191a;
+    --color-surface: #242528;
+    --color-text: #e2e3e6;
+    --color-secondary-text: #a9abaf;
+    --color-hint-text: #96999e;
+    --color-diagram-paper: #ced0d4;
+    --color-focus: #8fb8f6;
+    --color-border: #3b3c40;
+    --color-control-border: #7e8188;
+    --color-primary: #669df1;
+    --color-primary-hover: #8fb8f6;
+    --color-primary-quiet: #1c2b42;
+    --color-on-primary: #1f1f21;
+    --color-normal-hover: #303134;
+    --color-danger: #fd9891;
+    --color-danger-quiet: #42221f;
+    --color-success: #b3df72;
+    --color-success-quiet: #28311b;
+    --color-warning: #fbc828;
+    --color-warning-quiet: #3a2c1f;
   }
 }
-/* 指で押す端末では、ボタンと入力欄をアイコンのボタンと同じ高さにする。 pyfltr: allow-comment */
 @media (any-pointer: coarse) {
   :root { --field-height: var(--control-height); }
 }
 }
 
 
-/* 全画面で共有する部品（ボタンの種類・状態の印・見出し・本文の列・空と読み込み中の表示・ヘッダーとナビ）。 pyfltr: allow-comment */
 @layer components {
-/* ボタンは枠を持たず塗りで示す。枠は入力欄だけに使い、押す場所と書く場所を見分けられるようにする。 pyfltr: allow-comment */
 .button-primary {
   font-weight: var(--weight-button);
   border-color: var(--color-primary);
@@ -161,7 +174,7 @@ button.choice-button[aria-current="page"] {
   inline-size: var(--control-height);
   padding: 0;
 }
-.button-icon svg { inline-size: 1rem; block-size: 1rem; }
+.button-icon svg { inline-size: var(--icon-size-button); block-size: var(--icon-size-button); }
 
 .status-chip {
   display: inline-block;
@@ -176,7 +189,6 @@ button.choice-button[aria-current="page"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 注意の色は、ユーザーが答えるものか止まっているものだけに使う。塗りつぶしはユーザーの回答を待つものだけに使う。 pyfltr: allow-comment */
 .status-chip[data-state="processing"],
 .status-chip[data-state="running"] {
   color: var(--color-primary);
@@ -222,7 +234,6 @@ button.choice-button[aria-current="page"] {
   color: var(--color-secondary-text);
   overflow-wrap: anywhere;
 }
-/* pyfltr: allow-comment 本文の列や枠の中の空状態は、外側の余白に合わせて二重に字下げしない。 */
 .reading-column > :is(.empty-state, .loading-state) { padding-inline: 0; }
 .inline-loading { color: var(--color-primary); font-size: var(--font-size-secondary); }
 :is(.inline-loading, .loading-state, button[aria-busy="true"])::before {
@@ -239,14 +250,12 @@ button.choice-button[aria-current="page"] {
 @media (prefers-reduced-motion: reduce) {
   :is(.inline-loading, .loading-state, button[aria-busy="true"])::before { animation: none; }
 }
-/* pyfltr: allow-comment 処理中のボタンは寸法を変えない。アイコンを持つボタンはアイコンの位置に、文字だけのボタンは文言に重ねてスピナーを出す。 */
-/* pyfltr: allow-comment 文言は透明にするだけで残し、ボタンの幅と支援技術が読む名前を保つ。 */
 button[aria-busy="true"] { opacity: 1; cursor: progress; }
 button[aria-busy="true"] > .app-icon { display: none; }
 button[aria-busy="true"]:has(> .app-icon)::before {
   box-sizing: border-box;
-  inline-size: 1.125rem;
-  block-size: 1.125rem;
+  inline-size: var(--icon-size);
+  block-size: var(--icon-size);
   margin: 0;
 }
 button[aria-busy="true"]:not(:has(> .app-icon)) { position: relative; -webkit-text-fill-color: transparent; }
@@ -263,7 +272,6 @@ button[aria-busy="true"]:not(:has(> .app-icon))::before {
   z-index: var(--layer-header);
   inset-block-start: 0;
   display: grid;
-  /* pyfltr: allow-comment ナビの文字を本文の列（ui-page）と同じ左端から始める。スクロールバーの幅を除いた中で中央に置く。 */
   grid-template-columns: minmax(0, var(--workspace-width));
   justify-content: center;
   align-items: center;
@@ -272,7 +280,6 @@ button[aria-busy="true"]:not(:has(> .app-icon))::before {
   border-block-end: 1px solid var(--color-border);
   background: var(--color-surface);
 }
-/* pyfltr: allow-comment エージェントだけは文書全体がスクロールする。他の画面もナビの右端に同じ幅を取る。 */
 .screen:not(#screen-agents) > .app-header {
   overflow: hidden;
   scrollbar-gutter: stable;
@@ -291,8 +298,8 @@ button[aria-busy="true"]:not(:has(> .app-icon))::before {
 .icon-library { position: absolute; inline-size: 0; block-size: 0; }
 .app-icon {
   flex: none;
-  inline-size: 1.125rem;
-  block-size: 1.125rem;
+  inline-size: var(--icon-size);
+  block-size: var(--icon-size);
   fill: none;
   stroke: currentcolor;
   stroke-width: 2;
@@ -359,27 +366,20 @@ button[aria-busy="true"]:not(:has(> .app-icon))::before {
 .secondary-text { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
 
 .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
-/* pyfltr: allow-comment フォームの末尾の操作は入力から離し、行頭に置く補足や操作（form-actions-start）は後ろの操作を行末へ寄せる。 */
 form > .form-actions { margin-block-start: var(--space-2); }
 .form-actions > .form-actions-start { margin-inline-end: auto; }
 
-/* 動作を付けるスクリプトの読み込みを待つ範囲。HTMLで`inert`と一緒に付け、動作を付けた後に両方を外す。
-   すぐ終わる読み込みでは点滅に見えるため、少し遅らせて薄くする。ui-segmentedのラジオは見えない部品なので、枠ごと薄くする。 pyfltr: allow-comment */
 [data-starting] :is(button, select, input:not([type="radio"]), .ui-segmented) { animation: starting-controls 0s 150ms forwards; }
 @keyframes starting-controls { to { opacity: 0.55; } }
-/* pyfltr: allow-comment 動きを減らす設定ではアニメーションが全部止まるため、遅らせずに薄くする。 */
 @media (prefers-reduced-motion: reduce) {
   [data-starting] :is(button, select, input:not([type="radio"]), .ui-segmented) { opacity: 0.55; }
 }
 
-/* 画面の上端に出す読み込み失敗の帯。文と再取得の操作をui-splitで並べる。 pyfltr: allow-comment */
 .update-status:not([hidden]) {
   flex: none;
   border-inline: 0;
   border-radius: 0;
 }
-/* 長い説明は文だけを折り返し、再取得ボタンを同じ行に保つ。 pyfltr: allow-comment */
 .update-status .ui-split > :first-child { flex-basis: 14rem; }
-/* 失敗の説明が隠れても再取得ボタンの右端を保ち、「再取得中」の4文字が入る幅を確保する。 pyfltr: allow-comment */
 .update-status button { min-inline-size: calc(4em + 2 * var(--space-row) + 2px); }
 }

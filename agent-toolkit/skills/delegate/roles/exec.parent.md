@@ -27,11 +27,11 @@
 `書込担当一覧`は起動時に必ず渡す。
 WIごとの扱いなど取り込みの指定はレーン担当が自分で決めるため、委譲元は取り込みの前に追送しない。
 
-`atk lane create`で用意した専用worktreeを`cwd`とし、`subagent_md_path: "exec"`で起動する（対象リポジトリのpushは委譲元が担い、`atk lane submit`の一時ブランチのpushとprivate-notesのWI/計画更新はレーン担当が行う）。
+`atk lane create`で用意した専用worktreeを`cwd`とし、`role: "exec"`で起動する（対象リポジトリのpushは委譲元が担い、`atk lane submit`の一時ブランチのpushとprivate-notesのWI/計画更新はレーン担当が行う）。
 
 ## 起動
 
-`agents_server`の`start`で`subagent_md_path`に`exec`を指定して起動する。
+`agents_server`の`start`で`role`に`exec`を指定して起動する。
 
 ## 読込表
 

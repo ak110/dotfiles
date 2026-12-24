@@ -1,4 +1,4 @@
-"""Codexの完成済み旧パッケージを整理するCLI。"""
+"""Codexの完成済み旧パッケージを整理するCLI。 pyfltr: allow-comment(判断の理由)"""
 
 import argparse
 import sys
@@ -10,7 +10,7 @@ from pytools._internal import prune_codex_packages
 
 
 def main(argv: list[str] | None = None) -> int:
-    """実効CODEX_HOMEの選択中・使用中のCodexパッケージを保持して整理する。"""
+    """実効CODEX_HOMEの選択中・使用中のCodexパッケージを保持して整理する。 pyfltr: allow-comment(判断の理由)"""
     outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(description="CODEX_HOME（未設定時は~/.codex）のCodex旧パッケージを整理する")
     parser.add_argument("--dry-run", action="store_true", help="保持理由と削除候補を表示し、パッケージを保持する")

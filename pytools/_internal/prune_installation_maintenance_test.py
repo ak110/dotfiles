@@ -71,8 +71,8 @@ def test_update_does_not_wait_for_uv_cache_in_use(tmp_path, monkeypatch, host_en
         pytest.skip("uvが無い環境では実際のキャッシュロックを再現できない")
     which = shutil.which
     prepare(tmp_path, monkeypatch, "full")
-    # 独立プロセスは回収の前に自然に終了し得る。Windowsは終了後のPIDの世代を後から確かめられないため、
-    # 起動直後から回収まで同じ世代のhandleを保持し、終了の前後どちらでも同じ所有として回収する。
+    # Windowsは終了後のPIDの世代を後から確かめられないため、起動直後から回収まで同じ世代のhandleを保持し、終了の前後ど
+    # ちらでも同じ所有として回収する。 pyfltr: allow-comment(外部制約)
     pins = process_tree.ProcessIdentityPins()
     request.addfinalizer(pins.close)
     maintenance: list[psutil.Process] = []
@@ -83,7 +83,6 @@ def test_update_does_not_wait_for_uv_cache_in_use(tmp_path, monkeypatch, host_en
         return pid
 
     monkeypatch.setattr(prune_installation, "start_cache_maintenance", start)
-    # 隔離PATHはmise shimを別名で置くため、整理側が解決するuvをshimを経由しない本体にそろえる。
     monkeypatch.setenv("PATH", os.pathsep.join((str(Path(uv).parent), os.environ["PATH"])))
     monkeypatch.setattr(common, "resolve_executable", _REAL_RESOLVE_EXECUTABLE)
     monkeypatch.setattr(common, "run_subprocess", _REAL_RUN_SUBPROCESS)
@@ -94,8 +93,6 @@ def test_update_does_not_wait_for_uv_cache_in_use(tmp_path, monkeypatch, host_en
     marker.mkdir(parents=True)
     monkeypatch.setenv("UV_CACHE_DIR", str(cache))
     monkeypatch.setenv("UV_PYTHON_DOWNLOADS", "never")
-    # 実行中の`uv run`はキャッシュの共有ロックを終了まで保持する。
-    # 時間上限なし: 標準入力の終了で止まる保持役であり、終了時のcloseで止まる。
     with subprocess.Popen(
         [uv, "run", "--no-project", "--python", sys.executable, "python", "-c", _HOLDER_SCRIPT],
         stdin=subprocess.PIPE,
@@ -112,16 +109,12 @@ def test_update_does_not_wait_for_uv_cache_in_use(tmp_path, monkeypatch, host_en
     assert published is not None, "独立プロセスが30秒以内に結果を記録しなかった"
     assert json.loads(published)["result"] == "completed"
     assert not marker.exists()
-    # 独立プロセスは記録の後もuv以外の整理とMCPの事前構築を続ける。どちらもこの試験の対象外で、
-    # 所要は実行環境の負荷と導入済みのツールで変わる（Windows CIで記録の後20秒を超えた）。
-    # 自然な終了を待たずに回収し、独立プロセスを試験の外へ残さない。
     assert maintenance, "起動直後の独立プロセスの世代を保持できなかった"
     stopped = process_tree.stop_tree(None, known=maintenance, pins=pins)
     assert not stopped.residual and not stopped.unresolved, stopped.descriptions()
 
 
 def _uv_clean_failure(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]]) -> dict[str, str | None]:
-    """uvの全消去・pruneを、返す辞書の`stderr`の診断で失敗させる。`None`の間は成功させる。"""
     normal = common.run_subprocess
     failure: dict[str, str | None] = {"stderr": None}
 
@@ -137,10 +130,6 @@ def _uv_clean_failure(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]]) -
 
 
 def test_failed_maintenance_fails_following_updates_until_resolved(tmp_path, monkeypatch):
-    """独立プロセスの失敗は、解消するまで次の更新の失敗として診断・次の操作・永続ログのパスとともに返す。
-
-    保留は未解消の失敗を上書きしない。修正前は失敗が永続ログにだけ残り、更新の画面と終了コードから消えていた。
-    """
     _, calls = prepare(tmp_path, monkeypatch, "full")
     failure = _uv_clean_failure(monkeypatch, calls)
     failure["stderr"] = "error: fixture disk failure"
@@ -152,7 +141,6 @@ def test_failed_maintenance_fails_following_updates_until_resolved(tmp_path, mon
     maintain(monkeypatch, tmp_path)
     still_failed = prune_installation.run()
     assert still_failed.failure is not None and "fixture disk failure" in still_failed.failure
-    # 保留は整理を試していないため失敗を残し、最後の試行が保留だったことと、その診断を添える。
     assert "保留" in still_failed.failure and "when waiting for lock" not in still_failed.failure
     failure["stderr"] = None
     maintain(monkeypatch, tmp_path)
@@ -227,7 +215,6 @@ def test_uv_lock_holder_in_persistent_log_only(tmp_path, monkeypatch, capsys, ho
 
 
 def test_deferred_maintenance_is_announced_with_log_path(tmp_path, monkeypatch, capsys):
-    """使用中で保留した独立プロセスの結果は、次の更新が失敗にせず、永続ログのパスとともに案内する。"""
     _, calls = prepare(tmp_path, monkeypatch, "full")
     detail = "Cache is currently in-use\nerror: Timeout (30s) when waiting for lock on cache"
     _uv_clean_failure(monkeypatch, calls)["stderr"] = detail
@@ -253,7 +240,6 @@ def test_deferred_maintenance_is_announced_with_log_path(tmp_path, monkeypatch, 
 
 
 def test_unexpected_maintenance_exception_is_logged_and_reported(tmp_path, monkeypatch):
-    """独立プロセスの想定外の例外は、出力を持たないプロセスから永続ログと次の更新の失敗へ届く。"""
     prepare(tmp_path, monkeypatch, "full")
 
     def explode(_uv: Path) -> None:
@@ -297,7 +283,6 @@ def test_tool_cleanup_is_deferred_when_uv_cleanup_runs_long(tmp_path, monkeypatc
 
 
 def test_maintenance_defers_while_update_is_running(tmp_path, monkeypatch):
-    """更新が更新ロックを保持する間、独立プロセスはロックを待たずに整理を保留し、uvの排他操作を重ねない。"""
     _, calls = prepare(tmp_path, monkeypatch, "full")
     lock = state_path("locks/update-dotfiles.lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
@@ -309,7 +294,6 @@ def test_maintenance_defers_while_update_is_running(tmp_path, monkeypatch):
 
 
 def test_prune_after_update_starts_maintenance_after_releasing_update_lock(tmp_path, monkeypatch):
-    """更新後の整理は、更新ロックを解放してから独立プロセスを開始し、独立プロセスがロックを取得できる。"""
     _, calls = prepare(tmp_path, monkeypatch, "full")
     monkeypatch.setattr(post_apply, "_UPDATE_LOG_PATH", tmp_path / "update-dotfiles.log")
     acquirable: list[bool] = []
@@ -342,7 +326,6 @@ def test_cleanup_failure_without_maintenance_process(tmp_path, monkeypatch, caus
     result = prune_installation.run()
     assert result.failure is not None
     if cause == "installation":
-        # 導入実体の整理に失敗した場合は、従来どおり取得キャッシュを整理しない。
         assert not calls
     else:
         assert "独立プロセスを起動できません" in result.failure
@@ -359,7 +342,6 @@ def test_missing_uv_is_not_a_maintenance_failure(tmp_path, monkeypatch):
 
 
 def test_breakaway_refusal_is_reported(tmp_path, monkeypatch, caplog):
-    """起動元のWindows Jobに離脱を拒まれ、離脱なしで独立プロセスを開始した場合は警告で記録する。"""
     prepare(tmp_path, monkeypatch, "full")
     started: list[int] = []
 
@@ -382,10 +364,6 @@ def test_breakaway_refusal_is_reported(tmp_path, monkeypatch, caplog):
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Jobの終了が所属プロセスを止める条件を実APIで確かめる")
 @pytest.mark.timeout(240)
 def test_maintenance_outlives_killing_job_of_its_launcher(tmp_path, monkeypatch, host_environ, request):
-    """離脱を許すKILL_ON_JOB_CLOSEのJobの中から開始したuvの整理は、そのJobの終了後も続いて完了を記録する。
-
-    更新jobとprocess-loopは、起動した子孫をこの種類のJobで所有し、終了時にまとめて止める。
-    """
     native_path = os.pathsep.join(part for part in host_environ()["PATH"].split(os.pathsep) if Path(part).name != "shims")
     uv = shutil.which("uv", path=native_path)
     assert uv is not None
@@ -400,8 +378,6 @@ def test_maintenance_outlives_killing_job_of_its_launcher(tmp_path, monkeypatch,
     starter = "from pytools._internal import prune_installation as p; print(p.start_cache_maintenance(), flush=True)"
     pins = process_tree.ProcessIdentityPins()
     request.addfinalizer(pins.close)
-    # 実行中の`uv run`はキャッシュの共有ロックを終了まで保持し、独立プロセスの全消去をJobの終了後まで待たせる。
-    # 時間上限なし: 標準入力の終了で止まる保持役であり、終了時のcloseで止まる。
     with subprocess.Popen(
         [uv, "run", "--no-project", "--python", sys.executable, "python", "-c", _HOLDER_SCRIPT],
         stdin=subprocess.PIPE,
@@ -414,12 +390,12 @@ def test_maintenance_outlives_killing_job_of_its_launcher(tmp_path, monkeypatch,
             with windows_job.WindowsJob() as job:
 
                 def member(command: list[str]) -> subprocess.Popen[str]:
-                    # 時間上限なし: Jobの終了で止まる所属プロセスであり、終了はfinallyで回収する。
                     process = subprocess.Popen(
                         command, stdout=subprocess.PIPE, text=True, creationflags=windows_job.CREATE_SUSPENDED
                     )
                     members.append(process)
                     # _handleはWindows版CPythonの属性であり、Linux上の型検査からは解決できない。
+                    # pyfltr: allow-comment(外部制約)
                     job.assign_suspended(
                         int(typing.cast(typing.Any, process)._handle),
                         process.pid,
@@ -431,14 +407,10 @@ def test_maintenance_outlives_killing_job_of_its_launcher(tmp_path, monkeypatch,
                 output, _ = launcher.communicate(timeout=60)
                 assert launcher.returncode == 0, output
                 maintenance = psutil.Process(int(output.strip()))
-                # 保持役のロックで整理を待っている間に独立プロセスの世代を保持し、記録の後に同じ所有として回収する。
                 owned = process_tree.collect_descendants(maintenance.pid, pins=pins, include_root=True)
                 assert owned, "独立プロセスの世代を保持できなかった"
 
                 def reap_maintenance() -> None:
-                    # 独立プロセスは記録の後もuv以外の整理を続け、一時領域のロックを保持する。
-                    # この試験の対象外で、所要は負荷で変わる（Windows CIで試験の終了から55秒後もロックを保持し、
-                    # pytestの一時領域の回収が失敗した）。試験の成否によらず`pins.close`より先に回収し、残存を報告する。
                     stopped = process_tree.stop_tree(None, known=owned, pins=pins)
                     assert not stopped.residual and not stopped.unresolved, stopped.descriptions()
 

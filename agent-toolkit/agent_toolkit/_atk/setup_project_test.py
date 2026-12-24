@@ -29,7 +29,7 @@ def test_default_migrates_instructions_and_links_skills_without_rules(tmp_path: 
     link = target / ".agents" / "skills"
     assert link.resolve() == (target / ".claude" / "skills").resolve()
     if os.name != "nt":
-        # プロジェクトを移しても辿れる相対リンクにする。Windowsは絶対パスのジャンクションになる。
+        # Windowsは絶対パスのジャンクションになる。 pyfltr: allow-comment(外部制約)
         assert os.readlink(link) == "../.claude/skills"
     assert not (target / ".claude" / "rules" / "agent-toolkit").exists()
 
@@ -82,10 +82,6 @@ def test_clean_rejects_unexpected_skills_link(
 def test_windows_shares_skills_without_symlink_privilege(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: str
 ) -> None:
-    """シンボリックリンクの作成特権が無くてもスキルを共有し、以前の版の壊れたリンクを直し、再実行とcleanで同じリンクを扱う。
-
-    Git for Windowsはジャンクションを辿って中身を未追跡に並べるため、共有した中身をGitの対象に出さない。
-    """
     target = git_repository.init_repository(tmp_path / "project")
     skill = target / ".claude" / "skills" / "example" / "SKILL.md"
     skill.parent.mkdir(parents=True)

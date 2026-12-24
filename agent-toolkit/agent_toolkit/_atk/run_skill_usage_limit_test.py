@@ -1,5 +1,3 @@
-"""run skill usage limitの契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -39,7 +37,6 @@ __all__ = ["_engine_env"]
 def test_nonwaiting_probe_skips_to_the_next_candidate_or_waits(
     engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], candidates: str
 ) -> None:
-    """起動前の判定でも、待たない判断なら次の候補を使い、候補がなければ失敗にせず解除を待つ。  pyfltr: allow-comment"""
     limit_policies.use(monkeypatch, "claude", wait="never")
     set_orchestrate_environment(monkeypatch, candidates)
     monkeypatch.setenv("FAKE_PROBE_REJECT_COUNT", "1")
@@ -56,7 +53,6 @@ def test_nonwaiting_probe_skips_to_the_next_candidate_or_waits(
 def test_usage_limit_retries_same_claude_candidate(
     engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """可用性判定がClaudeの利用上限を返した場合は次の候補へ進まず、解除を待って同じ候補を判定し直す。"""
     set_orchestrate_environment(monkeypatch, "claude:opus/high,codex:gpt-5.6-sol/low")
     monkeypatch.setenv("FAKE_PROBE_REJECT_COUNT", "1")
     sleeps: list[float] = []
@@ -90,7 +86,6 @@ def test_claude_limit_continues_by_the_decision(
     candidates: str,
     engines: list[str],
 ) -> None:
-    """作業の途中の上限は、待たない判断なら別の候補が同じ実行を引き継ぎ、先がなければ解除を待つ。  pyfltr: allow-comment"""
     limit_policies.use(monkeypatch, "claude", wait=wait)
     set_orchestrate_environment(monkeypatch, candidates)
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
@@ -167,7 +162,6 @@ def test_payg_refused_by_the_weekly_budget_moves_on(
     wait: str | None,
     candidates: str,
 ) -> None:
-    """従量課金を週予算が拒否したら残る続け方へ進み、判断が待つなら従量課金を選ばない。  pyfltr: allow-comment"""
     if wait is not None:
         limit_policies.use(monkeypatch, "claude", wait=wait)
     set_orchestrate_environment(monkeypatch, candidates)
@@ -224,7 +218,6 @@ def test_payg_refused_by_the_weekly_budget_moves_on(
 def test_startup_limit_uses_payg_only_when_allowed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, wait: str | None, fits: bool
 ) -> None:
-    """起動前の判定でも、判断が待つ時と見込み額が週予算に収まらない時は、従量課金を選ばずに待つ。  pyfltr: allow-comment"""
     if wait is not None:
         limit_policies.use(monkeypatch, "claude", wait=wait)
     subscription, payg = claude_connection.Connection("subscription"), claude_connection.Connection("payg")
@@ -341,7 +334,6 @@ def test_usage_limit_outside_wait_policy_returns_failure(
     limit_type: str,
     policy: str,
 ) -> None:
-    """解除を待たない設定は公開CLIから元の失敗を返し、会話の自動再開を行わない。"""
     set_orchestrate_environment(monkeypatch, f"{engine}:test-model/high")
     limit_policies.use(monkeypatch, engine, wait=policy)
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")

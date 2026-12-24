@@ -1,5 +1,3 @@
-"""dotfiles同梱のCodex pluginを自動導入・更新する。"""
-
 import contextvars
 import json
 import logging
@@ -26,16 +24,14 @@ from pytools._internal import (
 logger = logging.getLogger(__name__)
 CODEX_HOME = Path.home() / ".codex"
 _TIMEOUT = 60.0
-# 失敗の原因はCLIの出力の末尾にあるため、ログへ残す量を末尾から制限する。  # pyfltr: allow-comment
 _FAILURE_OUTPUT_LIMIT = 2000
 # nativeのoperation lock最大375秒、停止猶予最大300秒、強制終了確認10秒、起動30秒と応答の余裕。
-# https://github.com/openai/codex/tree/rust-v0.166.0/codex-rs/app-server-daemon
+# pyfltr: allow-comment(判断の理由)
 _SAVED_CACHE_RETRY = (
     "次回のupdate-dotfilesが退避先から戻します。解消しない場合は退避先を変更せず、"
     "表示された内容とパスをdotfilesの作者へ報告してください。"
 )
 
-# 失敗の診断は非0終了・中断・起動失敗のどれでも`codex`の行として永続ログに残る。  # pyfltr: allow-comment
 _PLUGIN_ADD_DIAGNOSTIC = "原因はupdate-dotfiles logsで、`plugin add`を含む`codex`の行を確認してください。"
 
 _CODEX_PLUGIN_RESTART_NOTICE = post_apply_outcome.PostApplyNotice(
@@ -55,7 +51,6 @@ _CODEX_PLUGIN_RESTART_NOTICE = post_apply_outcome.PostApplyNotice(
 )
 _CODEX_EXECUTABLE: contextvars.ContextVar[Path] = contextvars.ContextVar("codex_executable", default=Path("codex"))
 
-# Codexでは使用しないため、導入済みなら除去するプラグイン。
 _UNUSED_PLUGINS: tuple[str, ...] = ("compact-plus@compact-plus",)
 _MANAGED_PLUGINS: tuple[str, ...] = ("agent-basics", "agent-toolkit")
 
@@ -63,7 +58,6 @@ _MANAGED_PLUGINS: tuple[str, ...] = ("agent-basics", "agent-toolkit")
 def _run(args: list[str]) -> subprocess.CompletedProcess[str] | None:
     result = common.run_subprocess([str(_CODEX_EXECUTABLE.get()), *args], timeout=_TIMEOUT, tag="codex")
     if result is not None and result.returncode != 0:
-        # 呼び出し元の警告は失敗だけを伝えるため、Codexが示した原因をログへ残す。  # pyfltr: allow-comment
         output = "\n".join(text.strip() for text in (result.stdout, result.stderr) if text and text.strip())
         logger.info(
             log_format.format_status(
@@ -86,11 +80,9 @@ def _codex_json(args: list[str]) -> dict[str, Any] | None:
 
 
 def plugin_list_args(marketplace: str) -> list[str]:
-    """対象を指定したmarketplaceに限定してplugin一覧をJSONで取得する`codex`の引数を返す。
-
-    marketplaceを指定しない`codex plugin list`はリモートカタログ（chatgpt.com）へ接続して応答を待つ。
+    """marketplaceを指定しない`codex plugin list`はリモートカタログ（chatgpt.com）へ接続して応答を待つ。
     codex-cli 0.165.0では、応答しないプロキシ経由で約30秒かかり、`--marketplace`を付けると接続せず0.1秒で終わった。
-    導入状態の確認に必要なのは対象marketplaceのローカル状態だけなので、引数にmarketplace名を必須とする。
+    pyfltr: allow-comment(外部制約)
     """
     return ["plugin", "list", "--json", "--marketplace", marketplace]
 
@@ -187,7 +179,6 @@ def _plugin_source(root: Path, marketplace_name: str, plugin_name: str) -> Path 
 
 
 def _marketplace_root(data: dict[str, Any], name: str) -> Path | None:
-    """公開されたlocal sourceを登録元とし、Codexが複製した表示用rootと区別する。"""
     for item in data.get("marketplaces", []):
         if item.get("name") == name and isinstance(item.get("root"), str):
             source = item.get("marketplaceSource")
@@ -200,7 +191,6 @@ def _marketplace_root(data: dict[str, Any], name: str) -> Path | None:
 
 
 def _migrate_cached_marketplace(root: Path, name: str, registered_root: Path) -> bool:
-    """CodexのGit複製を使う既存登録をlocal配布元へ移し、追加失敗時は元の登録を復元する。"""
     if root.name == codex_plugin_manifests.LOCAL_MARKETPLACE and registered_root == root.parent.resolve():
         restore = ["plugin", "marketplace", "add", str(registered_root)]
         return _replace_marketplace(root, name, restore)
@@ -267,7 +257,6 @@ def _outcome(
 
 
 def _append_restart_notice_if_daemon_running(notices: list[post_apply_outcome.PostApplyNotice]) -> None:
-    """稼働中のCodex daemonがある場合だけ再起動案内を追加する。"""
     if _command(["app-server", "daemon", "version"]):
         notices.append(_CODEX_PLUGIN_RESTART_NOTICE)
 
@@ -318,11 +307,6 @@ def _install_hook_wrapper(root: Path) -> bool:
 
 
 def _saved_cache_root(marketplace_name: str, plugin_name: str) -> Path:
-    """CLI更新中に旧versionを退避する場所を返す。
-
-    cacheと同じ`CODEX_HOME`の配下に置き、通常はプラグインのバージョンディレクトリの名前の変更だけで退避・復元する。
-    場所を固定し、中断した実行が残した退避は次回の実行が戻す。
-    """
     return _codex_home() / ".dotfiles-plugin-cache-saved" / marketplace_name / plugin_name
 
 
@@ -334,7 +318,6 @@ def _check_cache(new_cache: Path, *, toolkit_plugin: bool) -> None:
 
 
 def _stage_update(root: Path, destination: Path, plugin_id: str, *, toolkit_plugin: bool) -> None:
-    """公式CLIが旧版を消す範囲を隔離し、更新中も会話が参照するパスを残す。  pyfltr: allow-comment"""
     plugin, _, marketplace = plugin_id.partition("@")
     with private_directory.temporary(destination.parent, ".codex-update-") as directory:
         for args in (["plugin", "marketplace", "add", str(root)], ["plugin", "add", plugin_id]):
@@ -392,7 +375,6 @@ def _sync_local_plugin(
     current: dict[str, Any] | None,
     notices: list[post_apply_outcome.PostApplyNotice],
 ) -> tuple[bool, bool]:
-    """Local marketplaceのpluginを指定のバージョンへ同期し、変更の有無を返す。"""
     cache_root = _codex_home() / "plugins" / "cache" / marketplace_name / plugin_name
     saved_root = _saved_cache_root(marketplace_name, plugin_name)
     try:
@@ -421,15 +403,13 @@ def _sync_local_plugin(
         else:
             _install_directly(cache_root, saved_root, version, plugin_id, toolkit_plugin=toolkit_plugin)
         if kept := codex_plugin_cache.retire_shadowing_versions(cache_root, version):
-            # 更新前のキャッシュを選ぶ間は信頼の更新も`/hooks`の案内も行わない。  # pyfltr: allow-comment
             notices.append(codex_plugin_cache.shadowing_notice(plugin_id, version, kept))
             if toolkit_plugin:
                 _remove_legacy_links(root)
             return True, True
-        # 戻す前に照合すると、復元したキャッシュをCodexが選ぶ状態を見逃す。  # pyfltr: allow-comment
+        # 戻す前に照合すると、復元したキャッシュをCodexが選ぶ状態を見逃す。 pyfltr: allow-comment(判断の理由)
         _verify_expected_state(plugin_id, version)
     if toolkit_plugin:
-        # 同じバージョンでも、導入済みの実体が配布元と同じ内容なら信頼を更新する。  # pyfltr: allow-comment
         expected_bundle = codex_hook_trust.installed_bundle(
             _plugin_source(root, marketplace_name, plugin_name), cache_root / version
         )
@@ -445,7 +425,6 @@ def _sync_local_plugin(
 
 
 def _remove_unused_plugins() -> post_apply_outcome.PostApplyOutcome:
-    """Codexで使用しない導入済みpluginを除去する。"""
     changed = False
     deferred = False
     notices: list[post_apply_outcome.PostApplyNotice] = []
@@ -472,7 +451,6 @@ def _remove_unused_plugins() -> post_apply_outcome.PostApplyOutcome:
             continue
         if installed is None:
             continue
-        # removeもキャッシュ整理と同様に実体を回収するため、参照し得るCodexが稼働中なら延期する。
         if running := codex_plugin_cache.codex_sessions_using_plugin():
             running_text = codex_processes.format_running_processes(running)
             logger.warning(
@@ -533,10 +511,6 @@ def _append_notices_to_exception(error: Exception, notices: list[post_apply_outc
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """marketplaceを登録してagent-toolkitを導入・更新する。
-
-    導入・更新と状態確認の失敗は警告を出力してスキップと数え、配布先ファイルの書き込みの失敗は例外として失敗と数える。
-    """
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
     external_changed = external_web_guidance.run("codex")
@@ -646,7 +620,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             _append_restart_notice_if_daemon_running(notices)
         return _outcome(changed or local_changed, notices, deferred=deferred or unused_deferred)
     except RuntimeError as error:
-        # 導入・更新とその後の状態確認の失敗。設定ファイルとランチャーの書き込みの失敗（OSError）は失敗として送出する。
         logger.warning(
             log_format.format_status(
                 "codex plugins",

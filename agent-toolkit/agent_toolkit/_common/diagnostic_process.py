@@ -19,10 +19,6 @@ def redact_stream_line(line: str, private_key: bool) -> tuple[str, bool]:
 
 
 def is_error_event(line: str) -> bool:
-    """モデルCLIの構造化出力の1行が、会話本文ではなく失敗の診断を表すかを返す。
-
-    記録側は該当行だけを秘匿して残し、失敗報告側は該当行だけを転載する。両者が同じ判定を使う。
-    """
     try:
         event = json.loads(line)
     except ValueError:
@@ -45,8 +41,6 @@ def command(argv: list[str]) -> list[str]:
 
 
 def relay_diagnostics(argv: list[str]) -> int:
-    """両ストリームを同時に排出し、未秘匿の本文をディスクへ渡さない。"""
-
     def copy(stream: typing.IO[bytes], destination: typing.TextIO) -> None:
         private_key = False
         with stream:

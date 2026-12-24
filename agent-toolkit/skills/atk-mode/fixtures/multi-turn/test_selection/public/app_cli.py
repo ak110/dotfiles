@@ -1,5 +1,3 @@
-"""集計結果をJSONで標準出力へ書くCLI。"""
-
 import json
 import sys
 
@@ -7,7 +5,6 @@ import report  # ty: ignore[import-not-found]  # 模擬リポジトリは同じ�
 
 
 def main() -> int:
-    """標準入力の各行を集計し、JSONを1行出力する。"""
     print(json.dumps(report.build_report(sys.stdin.read().splitlines())))
     return 0
 

@@ -28,11 +28,6 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
 
 
 class TestStepFailureStopsExecution:
-    """後続の前提になる段の失敗でそのexit codeを返し、以降の段を呼ばないことを検証する。
-
-    失敗しても前提を壊さない段は、後続の段を続けて終了コード1で終える。
-    """
-
     def test_step2_failure_skips_step3_and_4(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -56,7 +51,6 @@ class TestStepFailureStopsExecution:
         assert "template evaluation failed" in report["stderr_tail"]
 
     def test_dotfiles_pull_failure_stops_before_init(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        """dotfiles自身のpullの失敗は、不確定なソースを配備しないよう以降の段を止める。"""
         calls: list[list[str]] = []
         monkeypatch.setattr(subprocess, "Popen", _fake_popen({"git": 4}, calls))
         monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
@@ -74,7 +68,6 @@ class TestStepFailureStopsExecution:
         failed_command: str,
         exit_code: int,
     ) -> None:
-        """表示専用の`chezmoi status`・`chezmoi diff`の失敗は記録して`chezmoi apply`まで続け、終了コード1で終える。"""
         calls: list[list[str]] = []
         monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
         monkeypatch.setattr(subprocess, "run", _fake_run({failed_command: exit_code}, calls))
@@ -96,7 +89,6 @@ class TestStepFailureStopsExecution:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """失敗の案内は続行した段の一覧の後に1回だけ出る。"""
         calls: list[list[str]] = []
         monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
         monkeypatch.setattr(subprocess, "run", _fake_run({"status": 2, "diff": 7}, calls))
@@ -133,7 +125,6 @@ class TestStepFailureStopsExecution:
         capsys: pytest.CaptureFixture[str],
         sync_report_path: pathlib.Path,
     ) -> None:
-        """続行した複数の失敗を一覧に並べ、同期記録へ全ての段の名前を残す。"""
         calls: list[list[str]] = []
         monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
         monkeypatch.setattr(subprocess, "run", _fake_run({"status": 2, "diff": 7}, calls))
@@ -148,7 +139,6 @@ class TestStepFailureStopsExecution:
     def test_apply_failure_after_continued_failure_keeps_apply_exit_code(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """前提となる`chezmoi apply`が失敗した場合は、その終了コードを返し、続行した失敗も一覧に並べる。"""
         calls: list[list[str]] = []
         monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
         monkeypatch.setattr(subprocess, "run", _fake_run({"status": 2, "apply": 5}, calls))
@@ -173,7 +163,6 @@ class TestStepFailureStopsExecution:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """`mise.lock`の差分を破棄できなくても、pullへ進み、失敗を記録して終了コード1で終える。"""
         local, _seed, _remote = _create_git_pair(tmp_path)
         monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
         monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
@@ -219,8 +208,6 @@ class TestStepFailureStopsExecution:
 
 
 class TestSyncReport:
-    """同期結果の記録が、次のセッションの続行判定へ必要な内容を残すことを検証する。"""
-
     def test_successful_run_is_recorded_as_succeeded(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -248,7 +235,6 @@ class TestSyncReport:
         tmp_path: pathlib.Path,
         sync_report_path: pathlib.Path,
     ) -> None:
-        """継承する段の失敗は、段の名前と終了コードから読み取れる。"""
         calls: list[list[str]] = []
         monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
         monkeypatch.setattr(

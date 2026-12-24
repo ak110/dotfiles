@@ -1,5 +1,3 @@
-"""spawn子がbackendやテスト本体を読み込まずに行う、OS間共有ロックの照会。"""
-
 import errno
 import pathlib
 from multiprocessing.connection import Connection
@@ -8,7 +6,6 @@ from agent_toolkit._common import file_lock
 
 
 def probe_lock(path: str, connection: Connection) -> None:
-    """起動準備、ロック可否、照会中の例外を別々のメッセージで返す。"""
     with connection:
         connection.send(("ready", None))
         try:

@@ -1,17 +1,3 @@
-"""網羅検査へ既知の誤り（変異）を1つずつ適用し、各検査が今もその誤りを検出できるかを確かめる。  pyfltr: allow-comment
-
-変異は各網羅検査のファイルが定義し、専用の環境変数で選ぶ（部品は`agent_toolkit/_testing/interleaving_mutants.py`）。
-本スクリプトは`MUTANTS`の各変異について検査を別プロセスのpytestで実行し、次をすべて満たすときだけ検出とする。
-
-- 検査が変異の適用を出力した（変異が黙って当たらなかった実行を検出と数えない）。
-- 差し替え先が見つからない失敗（`MissingTarget`）が出ていない。
-- pytestが試験の失敗（終了コード1）で終わり、期待する性質の違反（`Mutant.violation`）が出力にある。
-
-適用した変異を検出しなかった場合と、検査が終わらず判定できなかった場合を、別々の注釈と件数で示す。どちらも終了1とする。
-毎日の定期workflow（`.github/workflows/audit.yaml`の`interleaving-mutants`）と手元から実行する。
-変異の内容と期待する失敗は、各検査のスキル（`.claude/skills/*-interleavings/SKILL.md`）の「検査が働く証拠」にある。
-"""
-
 import argparse
 import dataclasses
 import enum
@@ -28,31 +14,22 @@ from pyfltr.command import execution_slot
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TIMEOUT_SECONDS = 600
-"""枠を取得してから適用する変異1つの検査の上限。正常時の最長（実Gitを使う検査）は約10秒である。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
 class Mutant:
-    """1つの変異と、それを当てる検査。  pyfltr: allow-comment"""
-
     path: str
-    """検査のファイル（リポジトリ相対）。  pyfltr: allow-comment"""
     variable: str
     name: str
     violation: str
-    """検査が出力する、期待する性質の違反の文字列。例外で落ちた失敗を検出と数えないために照合する。  pyfltr: allow-comment"""
+    """例外で落ちた失敗を検出と数えないために照合する。 pyfltr: allow-comment(判断の理由)"""
     tests: tuple[str, ...] = ()
-    """実行する試験のnode IDの`::`以降。空ならファイル全体を実行する。  pyfltr: allow-comment"""
     extended: tuple[tuple[str, str], ...] = ()
-    """通常の範囲では検出できない検査に付ける、拡張の範囲の環境変数。
-
-    理由はスキルの「検査が働く証拠」にある。  pyfltr: allow-comment
-    """
 
     def argv(self) -> list[str]:
         targets = [f"{self.path}::{test}" for test in self.tests] or [self.path]
-        # 変異で探索が広がった試験を通常の1件ごとの上限で打ち切らず、検査全体の上限に合わせる。  # pyfltr: allow-comment
-        # 検出には違反が1件あればよいので、最初に落ちた試験で終える。  # pyfltr: allow-comment
+        # 変異で探索が広がった試験を通常の1件ごとの上限で打ち切らず、検査全体の上限に合わせる。
+        # 検出には違反が1件あればよいので、最初に落ちた試験で終える。 pyfltr: allow-comment(判断の理由)
         options = ["-s", "-n0", "-x", "-p", "no:cacheprovider", f"--timeout={TIMEOUT_SECONDS}"]
         return [sys.executable, "-m", "pytest", *options, *targets]
 
@@ -472,7 +449,6 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(Check.MISTAKE.explain(f"定義されていない変異: {', '.join(unknown)}"))
     selected = [mutant for mutant in MUTANTS if not names or mutant.name in names]
     if short_pytest.ancestor_slot_directory() is not None:
-        # 祖先の枠を持ったまま別の枠を待つと、その枠を使わずに塞ぐ。  # pyfltr: allow-comment
         return _check_mutants(selected)
     with short_pytest.hold(
         label="interleaving-mutants", on_wait=_notify_slot_wait, directory=short_pytest.exhaustive_lock_dir()

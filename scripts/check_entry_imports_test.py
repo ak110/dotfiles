@@ -46,7 +46,6 @@ _LAZY_PSUTIL = "lazy import psutil\n\n\ndef wait():\n    return psutil.Process()
 def test_stdlib_entry_points_reject_external_import_reached_lazily(
     _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """負の対照: 遅延importでたどれる外部依存を、静的な経路と遅延なしの読み込みの両方で不合格にする。  pyfltr: allow-comment"""
     _write_forward_tree(_isolate_repo_root, {"forward": _FORWARD, "delivery": _LAZY_PSUTIL}, monkeypatch, "forward")
     assert check_entry_imports.main() == 1
     err = capsys.readouterr().err
@@ -61,7 +60,6 @@ def test_stdlib_entry_points_reject_external_import_reached_lazily(
 def test_stdlib_entry_points_reject_cycle_hidden_by_lazy_import(
     _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """負の対照: 遅延importが隠す循環importを、遅延なしの読み込みで不合格にする。  pyfltr: allow-comment"""
     modules = {
         "forward": "from agent_toolkit._agents_server import delivery\n\nVALUE = 1\n",
         "delivery": "lazy from agent_toolkit._agents_server.forward import VALUE\n",
@@ -74,10 +72,6 @@ def test_stdlib_entry_points_reject_cycle_hidden_by_lazy_import(
 def test_stdlib_entry_points_accept_guarded_type_only_and_allowed_lazy_imports(
     _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """型検査専用のimportと、依存が無くても続けられると確かめて許容した辺は、依存の無いPythonでも起動を妨げない。
-
-    pyfltr: allow-comment
-    """
     guarded = (
         "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    import yaml\n\n\n"
         "def load():\n    try:\n        import yaml\n    except Exception:\n        return None\n    return yaml\n"
@@ -102,7 +96,6 @@ def test_stdlib_entry_points_accept_guarded_type_only_and_allowed_lazy_imports(
 def test_stdlib_entry_points_reject_guarded_import_that_reraises(
     _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], handler: str
 ) -> None:
-    """負の対照: 例外を捕捉しても再送出する必須のimportは、許容一覧に無ければ不合格にする。  pyfltr: allow-comment"""
     required = f"def send():\n    try:\n        import psutil\n    {handler}\n    return psutil.Process()\n"
     modules = {
         "forward": "from agent_toolkit._agents_server import delivery\n\n\ndef run():\n    return delivery.send()\n",
@@ -117,17 +110,12 @@ def test_stdlib_entry_points_reject_guarded_import_that_reraises(
 @pytest.mark.skipif(sys.platform != "win32", reason="Linuxではpyfltrのcheck-entry-importsが同じ検査を実行する")
 @pytest.mark.timeout(600)
 def test_real_entries_load_on_windows() -> None:
-    """Windowsでも実際の入口と対象一覧で子プロセスを起動し、結果を取得できる。  pyfltr: allow-comment
-
-    全モジュールの一覧はWindowsのコマンドラインの上限を超える長さのため、標準入力で渡すことを実機で確かめる。
-    """
     assert check_entry_imports.main() == 0
 
 
 def test_stdlib_entry_points_allowed_edge_must_be_deferred_and_in_use(
     _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """起動時に読み込む辺と、読み込み範囲から消えた辺は、許容一覧にあっても不合格にする。  pyfltr: allow-comment"""
     _write_forward_tree(_isolate_repo_root, {"forward": _FORWARD, "delivery": "import psutil\n"}, monkeypatch)
     allowed = {
         ("agent_toolkit._agents_server.delivery", "psutil"): "起動時に読み込む",
@@ -154,7 +142,6 @@ def _write_package(root: pathlib.Path, modules: dict[str, str], monkeypatch: pyt
 def test_package_entry_rejects_installed_distribution_missing_from_lock(
     _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """負の対照: 開発環境に導入済みでも、入口の固定内容に無い配布物を遅延importで読めば不合格にする。  pyfltr: allow-comment"""
     _write_package(_isolate_repo_root, {"reader": "lazy import yaml\n"}, monkeypatch, "version = 1\n")
     assert check_entry_imports.main() == 1
     assert (
@@ -175,7 +162,6 @@ def test_package_entry_accepts_distribution_in_lock(_isolate_repo_root: pathlib.
 def test_package_entry_rejects_cycle_hidden_by_load_order(
     _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """負の対照: 名前順の一括読み込みでは成功し、bから読んだ時だけ失敗する循環importを不合格にする。  pyfltr: allow-comment"""
     modules = {"a": "lazy from pkg.b import VALUE\n", "b": "from pkg import a\n\nVALUE = 2\n"}
     _write_package(_isolate_repo_root, modules, monkeypatch, "version = 1\n")
     assert check_entry_imports.main() == 1
@@ -187,7 +173,6 @@ def test_package_entry_rejects_cycle_hidden_by_load_order(
 def test_lazy_syntax_outside_entries_is_rejected(
     _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """負の対照: どの入口にも属さないファイルの`lazy`構文を不合格にし、入口内と試験は対象外にする。  pyfltr: allow-comment"""
     _write_package(_isolate_repo_root, {"inside": "lazy import json\n"}, monkeypatch, "version = 1\n")
     (_isolate_repo_root / "tool.py").write_text("lazy import json\n", encoding="utf-8")
     (_isolate_repo_root / "tool_test.py").write_text("lazy import json\n", encoding="utf-8")

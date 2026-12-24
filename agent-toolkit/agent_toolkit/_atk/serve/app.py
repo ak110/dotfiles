@@ -47,12 +47,7 @@ def _well_formed(value: typing.Any) -> typing.Any:
 
 
 class JsonProvider(quart.json.provider.DefaultJSONProvider):
-    """途中で切れた絵文字の片割れを、ブラウザーのフォーム送信と同じくU+FFFDに替える。
-
-    片割れはUTF-8で保存できず、書き込みの途中で失敗する。
-
-    pyfltr: allow-comment
-    """
+    """片割れはUTF-8で保存できず、書き込みの途中で失敗する。 pyfltr: allow-comment(外部制約)"""
 
     def loads(self, s: str | bytes, **kwargs: typing.Any) -> typing.Any:
         return _well_formed(super().loads(s, **kwargs))
@@ -108,7 +103,6 @@ def create_app(
     app = quart.Quart(__name__)
     app.json = JsonProvider(app)
     app.request_class = _wi_routes.UploadRequest  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
-    # 暗号化の鍵を導く値。無効な時も作り、解除モードが有効だった時の要求を同じ鍵で処理する。  pyfltr: allow-comment
     app.secret_key = pytilpack.secrets.generate_secret_key(secret_key_path())
     app.config["SERVE_CONFIG"] = config
     app.config["SERVE_STATE"] = state
@@ -151,13 +145,11 @@ def create_app(
     parts = request_parts.RequestParts(app.asgi_app, lambda: _wi_routes.upload_body_limit(app.config["MAX_CONTENT_LENGTH"]))
     gate = auth.Gate(parts, plans.hostname)
     auth.register(app, gate)
-    app.asgi_app = gate  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
+    app.asgi_app = auth.SiteGuard(gate)  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
     _runtime.register_lifecycle(app, runtime, plans, sessions)
 
     plans.state.stop_requested = state.stop_requested
     sessions.state.stop_requested = state.stop_requested
-    # 無効な時も解除モードで包み、有効だった時に端末へ残ったService Workerの登録を解除させる。  pyfltr: allow-comment
-    # `ProxyFix`はその外側に置き、前置きの下で受付パスとService Workerのスコープを動かす。  pyfltr: allow-comment
     if config.encrypted_transport:
         app.asgi_app = _runtime.respond_before_encryption(app.asgi_app, state.shutdown_requested)  # type: ignore[method-assign]
     transport = pytilpack.quart.EncryptedTransport(
@@ -166,12 +158,11 @@ def create_app(
         service_worker_script_file=web_push.WORKER_SCRIPT if config.encrypted_transport else None,
         uninstall=not config.encrypted_transport,
     )
-    # 復号するまで送り先が分からないため、添付を送れる上限で受け取り、復号の後に経路ごとに調べる。  pyfltr: allow-comment
     body_limit = transport.get_max_body_size
     transport.get_max_body_size = lambda: _wi_routes.upload_body_limit(body_limit() if body_limit is not None else None)
     app.asgi_app = transport  # type: ignore[method-assign,assignment]
     app.asgi_app = _runtime.ShutdownAwareAsgi(  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
-        pytilpack.quart.ProxyFix(app, x_host=1), state.shutdown_requested
+        auth.SiteGuard(pytilpack.quart.ProxyFix(app, x_host=1)), state.shutdown_requested
     )
     return app
 

@@ -61,7 +61,6 @@ def _no_failure_diagnostics(monkeypatch: pytest.MonkeyPatch) -> None:
             ],
             2,
         ),
-        # `schedule`の直近完了runの失敗は、同じワークフローの後の`push`の成功に隠されない。  pyfltr: allow-comment
         (
             [
                 {"workflowName": "Audit", "event": "push", "status": "completed", "conclusion": "success", "databaseId": 5},
@@ -107,10 +106,6 @@ def _gitlab_schedule_api(endpoints: list[str]) -> alerts.GlabApiFn:
 
 
 def test_collect_new_alerts_reports_schedule_failure_hidden_by_later_pipeline(tmp_path: pathlib.Path) -> None:
-    """後に起動したpushのパイプラインが実行中でも、有効なスケジュールの失敗したパイプラインを1件のアラート候補として返す。
-
-    無効なスケジュールは照会しない。ブランチの直近1件だけを確かめると、失敗が後の実行に隠れてAWIへ入らない。
-    """
     endpoints: list[str] = []
     branch_pipelines = [{"id": 437860, "status": "running"}, {"id": 437813, "status": "failed"}]
     result = alerts.collect_new_alerts(
@@ -150,7 +145,6 @@ def test_check_and_submit_alerts_submits_one_awi_per_pipeline(monkeypatch: pytes
 
 
 def test_collect_gitlab_ci_failures_only_when_latest_failed() -> None:
-    """最新パイプラインが失敗した場合だけアラート候補を返す。"""
     success = [{"id": 1, "status": "success"}]
     assert not alerts.collect_gitlab_ci_failures("owner/repo", "master", ci_list_fn=lambda _r, _b: success)
     failed = [{"id": 2, "status": "failed", "web_url": "u", "sha": "abc12345"}]
@@ -380,8 +374,6 @@ def test_check_and_submit_alerts_returns_zero_when_empty(tmp_path: pathlib.Path)
 
 
 def test_collect_new_alerts_warns_on_generic_failure(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """CI状態の取得失敗は待機を止めずに警告を出力する。"""
-
     def failing_fn(_repo: str, _branch: str | None) -> list[dict]:
         raise alerts.AlertCollectError("gh run list（o/r）が失敗しました（exit=1）")
 
@@ -395,14 +387,12 @@ def test_collect_new_alerts_warns_on_generic_failure(tmp_path: pathlib.Path, cap
     assert not result
     stderr = capsys.readouterr().err
     assert "GitHub CI状態の取得に失敗しました" in stderr
-    # 認証の確認手段を次の操作として続ける。
     assert "gh auth status" in stderr.split("\n次の操作: ", 1)[1]
 
 
 def test_collect_new_alerts_decodes_utf8_json_bytes_without_locale_dependency(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """公開された収集コマンドが非ASCIIのUTF-8 JSON bytesをアラートへ変換する。"""
     payload = [{"workflowName": "日本語CI", "status": "completed", "conclusion": "failure", "databaseId": 21}]
 
     def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
@@ -420,8 +410,6 @@ def test_collect_new_alerts_decodes_utf8_json_bytes_without_locale_dependency(
 def test_collect_new_alerts_warns_when_json_stdout_is_not_utf8(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """公開された収集コマンドが不正UTF-8 stdoutを原因付き収集エラーとして警告する。"""
-
     def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
         return subprocess.CompletedProcess(command, 0, stdout=b"\xff", stderr=b"")
 
@@ -434,8 +422,6 @@ def test_collect_new_alerts_warns_when_json_stdout_is_not_utf8(
 def test_collect_new_alerts_keeps_non_utf8_stderr_as_bytes_notation(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """公開された収集コマンドが非UTF-8診断bytesを警告へ残す。"""
-
     def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
         return subprocess.CompletedProcess(command, 1, stdout=b"", stderr=b"failed: \x81")
 
@@ -453,7 +439,6 @@ def _prepare_alert_cli(
     branch: bool = True,
     mock_notes: bool = True,
 ) -> tuple[pathlib.Path, pathlib.Path]:
-    """実Git対象と保存領域を作成し、private-notesの外部同期だけを隔離する。"""
     host = "github.com" if forge == "github" else "gitlab.example.com"
     repo = git_repository.init_repository(root / "repo", origin=f"https://{host}/owner/repo.git")
     if branch:
@@ -538,7 +523,6 @@ def test_local_origin_preserves_monitor_api_endpoint(
 def test_check_alerts_cli_submits_and_exits(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], explicit_target: bool
 ) -> None:
-    """単発CLIは対象を解決し、CI失敗を保存して終了する。"""
     repo, notes = _prepare_alert_cli(monkeypatch, tmp_path)
     monkeypatch.chdir(repo if not explicit_target else tmp_path)
     calls: list[list[str]] = []
@@ -592,7 +576,6 @@ def test_check_alerts_cli_and_loop_deduplicate(
 def test_check_alerts_cli_reports_collection_failures(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    """正常0件と取得不能を区別し、部分成功の実件数と保存失敗を報告する。"""
     forge = "gitlab" if case == "gitlab-partial" else "github"
     repo, notes = _prepare_alert_cli(monkeypatch, tmp_path, forge=forge, branch=case != "branch-unresolved")
 
@@ -649,7 +632,6 @@ def test_check_alerts_cli_rejects_invalid_target(
 @pytest.mark.parametrize("collector", ["github", "gitlab", "schedule"])
 @pytest.mark.parametrize("head", ["new", "old", None])
 def test_collectors_report_stale_run_context(collector: str, head: str | None) -> None:
-    # GitLab Pipelines API / GitHub branches APIの公開フィールドを使い、古い失敗実行だけが残る応答を検証する。
     created = "2019-01-01T21:37:15+09:00"
     pipeline = {"id": 24, "status": "failed", "ref": "topic/ref", "sha": "old", "created_at": created}
 
@@ -706,8 +688,6 @@ def test_collectors_report_stale_run_context(collector: str, head: str | None) -
 
 
 def test_successful_collection_does_not_fetch_head() -> None:
-    """失敗候補が無い通常の監視回はHEAD APIを呼ばない。"""
-
     def unexpected_head(*_args: object) -> str:
         pytest.fail("失敗候補の無い回にHEADを取得した")
 
@@ -826,7 +806,6 @@ def test_alert_log_guidance_uses_shared_commands(monkeypatch: pytest.MonkeyPatch
 
 @pytest.mark.usefixtures("api_branch_heads")
 @pytest.mark.parametrize("selection", ["identifier", "ssh", "environment", "explicit", "override"])
-# 実際のCLIを起動するため、負荷に応じて所要が伸びる。  # pyfltr: allow-comment
 @pytest.mark.timeout(60)
 def test_real_glab_resolves_configuration_through_ci_and_failure_logs(
     monkeypatch: pytest.MonkeyPatch,
@@ -835,9 +814,6 @@ def test_real_glab_resolves_configuration_through_ci_and_failure_logs(
     capsys: pytest.CaptureFixture[str],
     selection: str,
 ) -> None:
-    """実glabでbaseline・待機・通知・失敗ログを取得し、ホスト別API設定と認証を確かめる。"""
-    # glab 1.122.0のconfig --helpにあるホスト別api_host/api_protocol/tokenと
-    # https://docs.gitlab.com/api/pipelines/ 、jobs/ の応答を使う。
     runtime_environment = host_environ()
     executable = shutil.which("glab", path=runtime_environment["PATH"])
     if executable is None:

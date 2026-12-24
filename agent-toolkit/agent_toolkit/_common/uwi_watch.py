@@ -4,10 +4,6 @@ from agent_toolkit._common import wi_layout
 from agent_toolkit._common.session_state import update_state
 
 STATE_KEY = "uwi_awaiting_answer"
-"""回答を待つUWIのファイル名の一覧を保持するセッション状態キー。
-
-値は年月の固定保存先を名前から決められるファイル名（`wi_layout.DATED_NAME`）の昇順の一覧とする。
-"""
 
 
 def awaiting(state: dict) -> list[str]:

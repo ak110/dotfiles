@@ -1,14 +1,9 @@
-"""agents_server共有状態の期限掃引テスト。"""
-
 from __future__ import annotations
 
 import os
 import pathlib
-import time
 
-import pytest
-
-from agent_toolkit._agents_server import shared_roots, shared_sweep, status_file
+from agent_toolkit._agents_server import shared_sweep
 
 
 def _aged_file(path: pathlib.Path, timestamp: float) -> None:
@@ -57,7 +52,6 @@ def test_sweep_stale_shared_state_continues_after_root_removal_failure(
     tmp_path: pathlib.Path,
     monkeypatch,
 ) -> None:
-    """root削除の個別失敗が登録簿の掃引を妨げない。"""
     now = 1_000_000.0
     old = now - shared_sweep.STALE_SHARED_STATE_SECONDS - 1
     _aged_file(tmp_path / "agents-server" / "stale" / "root.json", old)
@@ -68,46 +62,3 @@ def test_sweep_stale_shared_state_continues_after_root_removal_failure(
     shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
 
     assert not registry.exists()
-
-
-@pytest.mark.asyncio
-async def test_activation_sweeps_once_per_interval_across_writers(tmp_path: pathlib.Path, monkeypatch) -> None:
-    old = time.time() - shared_sweep.STALE_SHARED_STATE_SECONDS - 60
-
-    def writer(root: str) -> status_file.StatusFileWriter:
-        return status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity(root, "root.json", None), state_root=tmp_path)
-
-    first_stale = tmp_path / "agents-server" / "stale-a" / "root.json"
-    _aged_file(first_stale, old)
-    first = writer("current-a")
-    await first.activate_async()
-    assert not first_stale.exists()
-
-    second_stale = tmp_path / "agents-server" / "stale-b" / "root.json"
-    _aged_file(second_stale, old)
-    second = writer("current-b")
-    await second.activate_async()
-    assert second_stale.is_file()
-
-    monkeypatch.setattr(status_file, "SHARED_SWEEP_INTERVAL_SECONDS", 0)
-    third = writer("current-c")
-    third.activate()
-    assert not second_stale.exists()
-    third.deactivate()
-    for item in (first, second):
-        await item.deactivate_async()
-
-
-@pytest.mark.asyncio
-async def test_status_writer_activate_continues_when_sweep_fails(tmp_path: pathlib.Path, monkeypatch) -> None:
-    monkeypatch.setattr(status_file, "sweep_stale_shared_state", lambda **_kwargs: (_ for _ in ()).throw(OSError("x")))
-    writer = status_file.StatusFileWriter(
-        {},
-        shared_roots.StatusFileIdentity("current", "root.json", None),
-        state_root=tmp_path,
-    )
-
-    writer.activate()
-
-    assert writer.path.is_file()
-    writer.deactivate()

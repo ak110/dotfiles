@@ -328,7 +328,6 @@ def test_period_counts_launcher_sessions_modes_and_orchestrator_wakes(
     homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], runner: bool
 ) -> None:
     if runner:
-        # スーパーバイザーは、runnerの担当を会話のIDでなく担当のIDで記録する。  # pyfltr: allow-comment
         columns = {"owner_root": SUPERVISOR, "owner_writer": "root.json", "cwd": "/", "plugin_root": "/"}
         with agents_db.connect(homes["state"]) as connection:
             agent_id = agents_db.adopt(connection, ORCHESTRATOR, caller={}, resume={}, row={"turn_seq": 1}, **columns)
@@ -473,7 +472,6 @@ def test_read_paths_treats_ranges_of_the_same_file_as_one_document() -> None:
 def test_period_warns_about_pruned_generations_and_missing_records(
     homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """刈り込んだ世代より前から始まる期間と、使った可能性のある旧方式の記録の不在を警告する。  pyfltr: allow-comment"""
     period = ("period", "--since", "2026-12-05T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")
     (homes["state"] / "process-loop" / "state.json").unlink()
     supervisor = homes["state"] / "process-loop" / "supervisor" / "state.json"
@@ -644,7 +642,6 @@ def _epoch(day: int, hour: float) -> float:
 
 
 def _observe(state: pathlib.Path, engine: str, window_id: str, points: list[tuple[float, float, float]]) -> None:
-    """`(観測時刻, リセット時刻, 使用率)`を利用枠の観測の記録へ足す。  pyfltr: allow-comment"""
     state.mkdir(parents=True, exist_ok=True)
     identity = json.dumps([engine, "acct", window_id, "all"])
     with contextlib.closing(sqlite3.connect(state / "usage-observations.sqlite3")) as db, db:
@@ -671,7 +668,6 @@ def _observe(state: pathlib.Path, engine: str, window_id: str, points: list[tupl
 
 
 def test_weekly_quota_counts_each_percent_once(tmp_path: pathlib.Path) -> None:
-    """読み取りの揺れや、同じ枠の別の識別子の値を数えると、枠の大きさを小さく見積もる。  pyfltr: allow-comment"""
     reset = _epoch(13, 0)
     gemini = [(0, 10.0), (1, 10.0), (2, 14.0), (3, 13.0), (4, 14.0), (5, 13.5), (6, 20.0)]
     _observe(tmp_path, "agy", "gemini-weekly", [(_epoch(6, hour), reset, used) for hour, used in gemini])
@@ -683,7 +679,6 @@ def test_weekly_quota_counts_each_percent_once(tmp_path: pathlib.Path) -> None:
 
 
 def test_weekly_quota_counts_consumption_on_both_sides_of_recovery(tmp_path: pathlib.Path) -> None:
-    """リセット時刻が変わらない回復の後を数えないと、週枠1%あたりの採用件数を多く見積もる。  pyfltr: allow-comment"""
     reset = _epoch(13, 0)
     _observe(tmp_path, "claude", "weekly_all", [(_epoch(6, h), reset, used) for h, used in enumerate((97.0, 99.0, 0.0, 2.0))])
     _observe(tmp_path, "claude", "seven_day", [(_epoch(6, h), reset, used) for h, used in enumerate((97.0, 98.0, 98.0, 2.0))])
@@ -692,7 +687,6 @@ def test_weekly_quota_counts_consumption_on_both_sides_of_recovery(tmp_path: pat
 
 
 def test_weekly_quota_counts_only_values_observed_in_the_period(tmp_path: pathlib.Path) -> None:
-    """期間の前に始まりまとめた行は、最後の観測が期間に入る時だけ開始の値になる。  pyfltr: allow-comment"""
     reset = _epoch(13, 0)
     _observe(tmp_path, "claude", "weekly_all", [(_epoch(6, hour), reset, used) for hour, used in ((0, 10.0), (5.9, 20.0))])
     _observe(tmp_path, "claude", "weekly_all", [(_epoch(6, 6.4), reset, 21.0), (_epoch(6, 7), reset, 22.0)])

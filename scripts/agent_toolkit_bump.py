@@ -18,7 +18,9 @@ from pytools._internal import antigravity_plugin, codex_plugin_manifests, common
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _MARKETPLACE_MANIFEST = _REPO_ROOT / ".claude-plugin" / "marketplace.json"
 DEFAULT_PLUGIN = "agent-toolkit"
-"""`--plugin`省略時の対象。既存の規範・計画・手順書が`scripts/agent_toolkit_bump.py minor`の形で呼ぶため維持する。"""
+"""`--plugin`省略時の対象。既存の規範・計画・手順書が`scripts/agent_toolkit_bump.py minor`の形で呼ぶため維持する。
+pyfltr: allow-comment(判断の理由)
+"""
 
 BumpKind = Literal["patch", "minor", "major"]
 BUMP_RANKS: dict[BumpKind, int] = {"patch": 1, "minor": 2, "major": 3}
@@ -26,14 +28,11 @@ BUMP_RANKS: dict[BumpKind, int] = {"patch": 1, "minor": 2, "major": 3}
 
 @dataclasses.dataclass(frozen=True)
 class PluginTarget:
-    """バージョンを更新するプラグインの名前と、Claude Code向けplugin manifestのパス。"""
-
     name: str
     manifest: Path
 
 
 def plugin_targets() -> dict[str, PluginTarget]:
-    """`marketplace.json`の`plugins[]`から、名前ごとの更新対象を返す。"""
     data = json.loads(_MARKETPLACE_MANIFEST.read_text(encoding="utf-8"))
     return {
         entry["name"]: PluginTarget(entry["name"], _REPO_ROOT / entry["source"] / ".claude-plugin" / "plugin.json")
@@ -95,7 +94,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  現在: {current}（既存bump: {existing}）")
         return 0
 
-    # 上書き格上げ。基準は公開済み時点のバージョン。
     new_version = compute_new_version(base, requested)
     if not _update_manifests(target, new_version):
         return 1
@@ -160,11 +158,6 @@ _FALLBACK_BASE_REFS = ("@{u}", "origin/HEAD")
 
 
 def resolve_base_version(target: PluginTarget) -> tuple[str, str] | None:
-    """公開済み時点のplugin.jsonから`version`と、取得に使った参照名を返す。  pyfltr: allow-comment
-
-    masterへのpush前の検査はリモート先端を基点とする。採番は通信せず、その追跡refを優先する。
-    追跡refがない場合だけ上流、origin/HEADの順に試す。追跡refのバージョン表記を解釈できなければ取得不能とする。
-    """
     published = _read_version_at(_PUBLISHED_MASTER_REF, target)
     if published is not None:
         return published, _PUBLISHED_MASTER_REF

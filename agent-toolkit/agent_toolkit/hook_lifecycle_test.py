@@ -1,5 +1,3 @@
-"""hook_lifecycleの契約テスト。"""
-
 import json
 import os
 import pathlib
@@ -26,7 +24,6 @@ def test_repeated_calls_in_one_process_follow_input_and_session_state(
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     empty_transcript = tmp_path / "empty.jsonl"
     empty_transcript.write_text("", encoding="utf-8")
-    # キューの記録の形は`_hooks/queued_notification_advisor_test.py`の生成と同じとする。
     notification = (
         "<task-notification>\n<task-id>repeat-task</task-id>\n"
         "<output-file>/tmp/repeat-task.output</output-file>\n<status>completed</status>\n</task-notification>"

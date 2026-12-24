@@ -1,5 +1,3 @@
-# 旧レイアウトの読取互換では、現行状態名を独立した定数として固定する。
-
 import datetime
 import pathlib
 import shutil
@@ -21,9 +19,7 @@ WI_STATE_PROCESSING = "processing"
 WI_STATE_ADOPTED = "adopted"
 WI_STATE_REJECTED = "rejected"
 WI_STATES = (WI_STATE_INBOX, WI_STATE_PROCESSING, "hold", WI_STATE_PLANNING, WI_STATE_ADOPTED, WI_STATE_REJECTED)
-"""旧ディレクトリ構成を読み取るための状態名。現行の保存状態が廃止した`planning`も走査対象に残す。"""
 _LEGACY_TYPE_DIRECTORIES = {"feedback": WI_TYPE_AWI, "tbd": WI_TYPE_UWI}
-"""旧2階層レイアウトの種別ディレクトリ名と、平坦レイアウトへ書き込む現行の`type`値の対応。"""
 
 
 def legacy_entry_layout(path: pathlib.Path) -> tuple[str, str | None] | None:
@@ -101,10 +97,8 @@ def _plan_legacy_migration(
 
 
 def _tracked_names(private_notes: pathlib.Path, names: Iterable[str]) -> list[str]:
-    """指定名のうち、gitの追跡対象を含むものだけを返す。
-
-    追跡対象を1件も含まないパスを`git add`へ渡すとpathspec不一致で失敗するため、
-    削除済みディレクトリをcommit対象へ含める際の限定に用いる。
+    """追跡対象を1件も含まないパスを`git add`へ渡すとpathspec不一致で失敗するため、削除済みディレクトリをcommit対象へ含
+    める際の限定に用いる。 pyfltr: allow-comment(外部制約)
     """
     name_list = list(names)
     result = _git_command.run(["ls-files", "-z", "--", *name_list], private_notes, capture_output=True, text=True, check=True)
@@ -120,12 +114,6 @@ def migrate_legacy_layout(
     pull_fn: Callable[[pathlib.Path], None],
     commit_fn: Callable[[pathlib.Path, str, Iterable[str]], object],
 ) -> None:
-    """状態配置と旧種別配置を、状態を持つ年月固定配置へ一括移行する。
-
-    全件の衝突・書式を検証してからtypeとstateを補い、旧ディレクトリを除去する。
-    Gitリポジトリではロック下のpull後に再判定し、単一commitで保存する。
-    版管理しない既存キューはファイルの移行だけを行う。空の旧ディレクトリはcommitを作らず除去する。
-    """
     legacy_names = (*_LEGACY_TYPE_DIRECTORIES, *WI_STATES, "editing")
     if not any((private_notes / name).is_dir() for name in legacy_names):
         return

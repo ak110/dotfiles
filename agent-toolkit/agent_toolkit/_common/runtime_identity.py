@@ -32,13 +32,10 @@ class RuntimeIdentity:
 
 
 def observed_identity(entry: dict[str, Any], runtime: str) -> RuntimeIdentity | None:
-    """ホスト記録1件からモデルと推論量の組を取り出し、両方が明記されている場合だけ返す。
-
-    Claude Codeの記録はassistant行の`message.model`と最上位の`effort`に、Codexの記録は最上位の`type`が
-    `turn_context`の行の`payload.model`と`payload.effort`に組を持つ（Claude Code 2.1.291とCodex 0.160.1の記録で確認）。
+    """Claude Codeの記録はassistant行の`message.model`と最上位の`effort`に、Codexの記録は最上位の`type`が`turn_context`
+    の行の`payload.model`と`payload.effort`に組を持つ（Claude Code 2.1.291とCodex 0.160.1の記録で確認）。
     Claude Codeが合成した応答の行は`effort`がnullのため、組を持たない行として除く。
-    OpenCode v1.19.3のSQLite入力は原本assistantの`providerID`・`modelID`・`variant`を使い、
-    `variant`がない場合は推論量を未確認として返さない。
+    pyfltr: allow-comment(外部制約)
     """
     fields = _observed_model_effort(entry, runtime)
     if fields is None:

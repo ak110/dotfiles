@@ -34,7 +34,6 @@ def _verification(record: dict[str, object], key: str, run: str, offset: int, ex
 
 
 def _session(state_root: pathlib.Path, name: str, lane: str) -> None:
-    """レーン担当の会話の記録。実行レビューの会話は、起動元のこの会話でレーンに結び付く。  pyfltr: allow-comment"""
     directory = state_root / "agents-server" / "sessions"
     directory.mkdir(parents=True, exist_ok=True)
     info = {
@@ -76,12 +75,10 @@ def _setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dic
         "record_path": str(record_path),
         "lane_started_at": datetime.datetime.fromtimestamp(NOW - 10_800, tz=datetime.UTC).isoformat(),
     }
-    # 起動 -3h、plan_ready -2h50m、integration_ready -2h15m と -1h、integrated -20m。  # pyfltr: allow-comment
     _report(reports, 10_200, "plan_ready")
     _report(reports, 8_100, "integration_ready", review="/reviews/r1.md")
     _report(reports, 3_600, "integration_ready", review="/reviews/r2.md")
     _report(reports, 1_200, "integrated")
-    # 別のレーンの報告は混ぜない。  # pyfltr: allow-comment
     (reports / f"{LANE}-extra-{(NOW - 60) * 1_000_000_000}-plan_ready.json").write_text("{}", encoding="utf-8")
     _verification(record, "verification-0-aaaa", "atk-command-1", 7_000, 1)
     _verification(record, "verification-0-aaaa", "atk-command-2", 2_400, 0)

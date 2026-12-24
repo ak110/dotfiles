@@ -21,7 +21,6 @@ def _default_free_ratio(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _set_times(path: pathlib.Path, stamp: float) -> None:
-    """リンクは辿らずに更新時刻を設定する。Windowsはリンク自身の時刻を変えられないため、リンクは据え置く。"""
     if not path.is_symlink():
         os.utime(path, (stamp, stamp))
     elif os.utime in os.supports_follow_symlinks:
@@ -29,7 +28,6 @@ def _set_times(path: pathlib.Path, stamp: float) -> None:
 
 
 def _age(path: pathlib.Path, days: float) -> None:
-    """対象と配下の更新時刻を`days`日前へ揃える。"""
     stamp = (_NOW - datetime.timedelta(days=days)).timestamp()
     for item in sorted(path.rglob("*"), reverse=True) if path.is_dir() and not path.is_symlink() else []:
         _set_times(item, stamp)

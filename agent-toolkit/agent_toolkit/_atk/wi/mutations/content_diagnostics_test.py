@@ -125,7 +125,7 @@ class TestEditBodyFile:
         assert add_exit.value.code == 1
         filename = f"{_FIXED_DT:%Y%m%d-%H%M%S}-001.md"
         assert not list(notes.rglob("*.md"))
-        assert "UWIの質問の冒頭が空です" in capsys.readouterr().err
+        assert "UWIの本文が空です" in capsys.readouterr().err
 
         path = _write_uwi_entry(notes, filename)
         original = path.read_bytes()
@@ -134,7 +134,7 @@ class TestEditBodyFile:
 
         assert edit_exit.value.code == 1
         captured = capsys.readouterr()
-        assert "UWIの質問の冒頭が空です" in captured.err
+        assert "UWIの本文が空です" in captured.err
         assert "Traceback" not in captured.err
         assert path.read_bytes() == original
 
@@ -266,7 +266,6 @@ def test_editor_failure_keeps_entry_and_names_retry_command(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """エディターが非0で終わった場合は、失敗行と再実行の手段を示す。"""
     notes = _setup_notes(tmp_path)
     path = _write_awi_file(notes, "fb-001.md")
     original = path.read_text(encoding="utf-8")
@@ -313,7 +312,6 @@ def test_appended_observation_record_resumes_observation_and_keeps_legacy_metada
 
     notes = _setup_notes(tmp_path)
     path = _write_awi_file(notes, "fb-001.md", body="旧記録\n\n## ユーザーコメント\n\nユーザーの記入")
-    # 撤去したeffect-checkが書いた旧キーを残す保存済みWIも、拒否せず追記できる。  pyfltr: allow-comment
     legacy = path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\neffect_check: pending\n")
     path.write_text(legacy, encoding="utf-8")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))

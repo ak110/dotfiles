@@ -125,7 +125,6 @@ def test_set_dependencies_detects_cycle_through_held_entry(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """循環検出の母集団へhold状態の項目を含める。"""
     notes = _setup_notes(tmp_path)
     held = _write_convert_awi(notes, "held.md", state="hold")
     held.write_text(
@@ -336,7 +335,6 @@ def test_set_dependencies_reports_body_mismatch_and_omits_body_on_success(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """依存更新は正常出力へ本文を含めず、保存後の本文改変を診断して失敗する。"""
     notes = _setup_notes(tmp_path)
     _write_convert_awi(notes, "dependency.md")
     _write_convert_awi(notes, "success.md")
@@ -519,11 +517,6 @@ def _replace_edit_message_with_body_file(command: list[str], tmp_path: pathlib.P
 
 
 class TestTargetRepoVerification:
-    """mutation系サブコマンド: `--target-repo`指定時のfrontmatter一致検証を検証する。
-
-    テストの準備で書くfrontmatterの`target_repo`は`github.com/example/foo`（`_write_awi_file`で指定を省いた場合の値）。
-    """
-
     @pytest.mark.parametrize(
         "command",
         [
@@ -543,7 +536,6 @@ class TestTargetRepoVerification:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """旧パス形の保存値は対応するパス形・URL形のどちらとも一致する。"""
         notes = _setup_notes(tmp_path)
         local_repo = tmp_path / "target-repo"
         local_repo.mkdir()
@@ -623,7 +615,6 @@ class TestTargetRepoVerification:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """旧パス形の保存値は別リポジトリのURL形と一致しない。"""
         notes = _setup_notes(tmp_path)
         local_repo = tmp_path / "target-repo"
         local_repo.mkdir()
@@ -682,7 +673,6 @@ class TestTargetRepoVerification:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """解決不能な保存値は不一致としてTraceback無しのexit 2で拒否する。"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", target_repo=str(tmp_path / "missing-repo"))
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
@@ -715,7 +705,6 @@ class TestTargetRepoVerification:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """別のinbox項目が併存していても実際の操作対象のtarget_repoを検証する。"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "inbox-other.md", target_repo="github.com/example/foo")
         processing = notes / "2026" / "10"
@@ -893,7 +882,6 @@ class TestTargetRepoVerification:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """adopt: 拡張子.md省略入力でも`--target-repo`不一致時に検証が回避されない（回帰確認）。"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", target_repo="github.com/example/foo")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))

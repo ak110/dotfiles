@@ -1,5 +1,3 @@
-"""lane recoveryの契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -14,7 +12,7 @@ from agent_toolkit._atk import lane, lane_integration_input, lane_retirement, la
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import paths as temp_paths
 from agent_toolkit._common import session_registry
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
 from agent_toolkit._testing.lane_support import (
     _create,
@@ -55,7 +53,6 @@ def test_delete_keeps_finalized_lane_while_its_wi_is_leased(
     hold_leases(monkeypatch, {_HELD_WI: "another-session"} if leased else {})
     code, result, stderr = _invoke(capsys, "delete")
     if leased:
-        # 処置を終えた割当でも、登録が持つ割当のWIのリースで保持する。  # pyfltr: allow-comment
         assert code == 1 and "割当のWIが処理中" in result["retained"][0]["reason"]
         assert _HELD_WI in result["retained"][0]["reason"]
         assert pathlib.Path(record["worktree"]).is_dir() and pathlib.Path(record["record_path"]).is_file()
@@ -138,12 +135,10 @@ def test_retired_lane_only_removes_covered_changes(
         monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: "使用中")
     git_repository.run_git(repo, "branch", "user-owned")
 
-    # 入れ子のレーンは回収対象から外し、外側のレーンの判定だけを確かめる。  # pyfltr: allow-comment
     mode = ("--lane", "lane-01") if kind == "nested" else ("--repo", str(repo))
     code, result, stderr = _invoke(capsys, "delete", *mode)
 
     if kind in {"merged", "same-tree", "cache", "dirty", "ignored", "cache-note", "cached-repo", "initial"}:
-        # 全WIを処置済みで成果が辿れる登録は、作業ツリーに残る中身を保持の理由にしない。  # pyfltr: allow-comment
         assert code == 0 and result["removed"] == ["lane-01"], stderr
         assert not record_path.exists() and not worktree.exists()
         proof = result["proofs"]["lane-01"]
@@ -218,7 +213,6 @@ def test_delete_sweeps_orphans(
         str(other_path),
     )
     assert code == 0, stderr
-    # 別の会話がリース中のWIを割り当てたレーンは、回収せずに保持する。  # pyfltr: allow-comment
     hold_leases(monkeypatch, {_HELD_WI: other_session})
     monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
     original = pathlib.Path(record["worktree"])
@@ -434,7 +428,6 @@ def test_recover_keeps_registrations_that_cannot_be_suspended(
 def test_recover_protects_unfinished_work_and_resumes_after_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], condition: str
 ) -> None:
-    """dirty・稼働中・別の会話のリース中の割当を保持し、途中失敗は同じ中断操作で残りから再開する。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     record_path = partially_integrated(record, ("20261023-000000-001.md", _HELD_WI), new_head=record["initial_head"])
@@ -451,8 +444,8 @@ def test_recover_protects_unfinished_work_and_resumes_after_failure(
     elif condition == "active-session":
         owner = session_registry.owner_process()
         assert owner is not None
-        session_registry.publish(
-            "child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree), processes=(owner,)
+        legacy_registry.publish(
+            "child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree), processes=(owner,)
         )
     elif condition == "foreign-owner":
         hold_leases(monkeypatch, {_HELD_WI: "another-session"})
@@ -497,7 +490,6 @@ def test_reuse_switches_allocation_to_the_requested_wis(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
-    # 作った会話と別の会話が、同じ割当識別子で別のWIの割当へ引き継ぐ。  # pyfltr: allow-comment
     monkeypatch.setenv(lane.SESSION_ENV, "next-session")
     code, resumed, stderr = _invoke(capsys, *_create_args(repo, "lane-01", _HELD_WI))
     assert code == 0 and resumed["reused"] and resumed["record_path"] == record["record_path"], stderr
@@ -540,7 +532,6 @@ def test_retired_lane_removes_plugin_content_in_any_state(tmp_path, monkeypatch,
 
     status, result, stderr = _invoke(capsys, "delete")
 
-    # 取込みを確かめた登録は、生成物の照合の結果によらず退避を作らずに回収する。  # pyfltr: allow-comment
     assert status == 0 and result["removed"] == ["lane-01"], stderr
     assert not worktree.exists()
 
@@ -598,10 +589,6 @@ def test_recover_keeps_main_worktree_even_when_record_points_to_it(tmp_path, mon
 def test_delete_collects_suspended_lane_once_its_allocation_is_processed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    """中断した割当は処置を終えて成果が統合先から辿れれば回収し、未処置なら再開を待って残す。  pyfltr: allow-comment
-
-    2026-12-08にeuryaleの旧lane-01が、割当をadoptして成果がdevelopに含まれても`lane delete`で消えなかった事例。
-    """
     repo, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "lane.txt").write_text("成果", encoding="utf-8")
@@ -617,7 +604,6 @@ def test_delete_collects_suspended_lane_once_its_allocation_is_processed(
         record_path.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
     mode = ("--repo", str(repo)) if case == "processed-all" else ("--record", str(record_path))
     extra = ("--discard",) if case == "processed-discard" else ()
-    # 残す場合は同じ操作を繰り返しても残ることを、回収する場合は1回で消えることを確かめる。  # pyfltr: allow-comment
     for _ in range(2 if case == "pending" else 1):
         code, result, stderr = _invoke(capsys, "delete", *mode, *extra)
         branches = git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()

@@ -31,7 +31,6 @@ async def test_plain_requests_are_refused_only_when_encrypted(tmp_path: pathlib.
     client = app.test_client()
     response = await client.get("/api/repos")
     assert (response.status_code == 403) is encrypted
-    # 稼働中のatk serveの版の照会はブラウザーを経由しないため、暗号化の対象外にする。 pyfltr: allow-comment
     identity = await client.get(versions.IDENTITY_PATH)
     assert identity.status_code != 403
     worker = await client.get("/__transport/sw.js")

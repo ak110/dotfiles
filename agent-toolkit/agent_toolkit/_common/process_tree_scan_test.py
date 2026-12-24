@@ -20,11 +20,6 @@ def _fake_process(pid: int) -> mock.Mock:
 @pytest.mark.parametrize("platform", ["linux", "win32"])
 @pytest.mark.parametrize("unrelated", [10, 1000])
 def test_scan_queries_do_not_grow_with_host_processes(monkeypatch, unrelated, platform):
-    """子孫の走査は、親PIDの照会とProcessの作成をホストのプロセス数に比例させない。
-
-    Windowsの`Process.ppid()`は呼ぶたびに全プロセスのsnapshotを取るため、全PIDへ呼ぶと走査がプロセス数の2乗になる。
-    Windowsは全プロセスの親PIDを一括で得る。Linuxは辿る親とその子の/procだけを読む。
-    """
     root, child = _fake_process(900001), _fake_process(900002)
     parents = {root.pid: 1, child.pid: root.pid, **{910000 + index: 1 for index in range(unrelated)}}
     processes = {pid: _fake_process(pid) for pid in parents} | {root.pid: root, child.pid: child}
@@ -111,7 +106,6 @@ def test_ancestors_match_psutil_parents_for_a_live_process():
 
 @pytest.mark.parametrize("platform", ["linux", "win32"])
 def test_ancestors_list_host_processes_once_and_stop_where_the_caller_stops(monkeypatch, platform):
-    """Windowsは祖先1段ごとに全プロセスを列挙せず、呼び出し側が止めた段より上のProcessを作らない。pyfltr: allow-comment"""
     chain = [900005, 900004, 900003, 900002, 900001]
     parents = dict(zip(chain, chain[1:], strict=False)) | {chain[-1]: 0}
     processes = {pid: _fake_process(pid) for pid in chain}
@@ -134,7 +128,6 @@ def test_ancestors_list_host_processes_once_and_stop_where_the_caller_stops(monk
 
 
 def test_ancestors_stop_at_a_parent_started_after_the_child(monkeypatch):
-    """親PIDが別のプロセスへ再利用されていれば、`Process.parent`と同じくそこで打ち切る。pyfltr: allow-comment"""
     child, reused = _fake_process(900002), _fake_process(900001)
     child.create_time.return_value, reused.create_time.return_value = 10.0, 20.0
     monkeypatch.setattr(process_scan, "_parent_pids", lambda _pids: {child.pid: reused.pid, reused.pid: 1})

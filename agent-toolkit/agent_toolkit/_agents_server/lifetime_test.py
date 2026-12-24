@@ -8,7 +8,6 @@ from agent_toolkit._agents_server import lifetime
 
 @pytest.mark.asyncio
 async def test_shutdown_wait_is_bounded_when_task_ignores_cancellation() -> None:
-    """taskの取消し受理を完了待機の前提にせず、後続の所有資源回収へ進む。"""
     started = asyncio.Event()
     release = asyncio.Event()
 

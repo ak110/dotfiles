@@ -1,5 +1,3 @@
-"""Codexの通信例外と通知識別子を扱う。"""
-
 from __future__ import annotations
 
 import datetime
@@ -20,18 +18,15 @@ _DIAGNOSTIC_KEY = re.compile(r"[A-Za-z0-9_+/=-]{32,}")
 
 
 def redact_diagnostic(message: str) -> str:
-    """Codexの拒否診断から認証値と長い鍵状文字列を伏せ、1行へ整形する。"""
     message = _DIAGNOSTIC_KEY.sub(diagnostic_redaction.REDACTED, diagnostic_redaction.redact_secrets(message))
     return message.replace("\r", r"\r").replace("\n", r"\n")
 
 
 class AppServerError(session_errors.DelegateBackendError):
-    """App Serverとの通信または要求検証に失敗した。"""
+    pass
 
 
 class StartCandidateUnavailable(AppServerError):
-    """backendから直接送出する場合は、この候補の試行で会話を作っていないことを表す。  pyfltr: allow-comment"""
-
     def __init__(
         self,
         reason: str,
@@ -42,11 +37,9 @@ class StartCandidateUnavailable(AppServerError):
     ) -> None:
         super().__init__(reason)
         self.reason = reason
-        # 解除の時刻が分かる除外（観測した利用枠の上限など）に限り、その時刻まで候補を外す。  # pyfltr: allow-comment
         self.retain_until = retain_until
 
         self.scope: typing.Literal["candidate", "launch_engine"] = scope
-        # CLIの導入と認証の確認では解消しない原因（利用上限など）に限り、原因に応じた次の操作を持つ。
         self.next_action = next_action
 
 
@@ -71,10 +64,6 @@ class JsonRpcResponseError(AppServerError):
         self.data = data
 
     def diagnostic(self) -> tuple[str, str]:
-        """拒否理由を、エラー本文に使う形とログに使う形で返す。
-
-        `data`は任意の構造を持ちうるため、`codexErrorInfo`の値だけを含め、認証値を伏せる。
-        """
         info = self.data.get("codexErrorInfo") if isinstance(self.data, dict) else None
         encoded = None if info is None else json.dumps(info, ensure_ascii=False)
         return (
@@ -84,7 +73,7 @@ class JsonRpcResponseError(AppServerError):
 
 
 class RequestNotSentError(AppServerError):
-    """App Serverへ要求を書き込む前の検査で失敗した（相手は要求を受け取っていない）。  pyfltr: allow-comment"""
+    pass
 
 
 class TurnStartNotSentError(RequestNotSentError):

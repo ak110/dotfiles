@@ -1,5 +1,3 @@
-"""並行会話とバックグラウンドtask・同期workerで環境の帰属を保つ。"""
-
 import asyncio
 import os
 import pathlib

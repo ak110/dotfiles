@@ -68,7 +68,6 @@ def test_prepare_resolves_processed_wi_from_the_same_input(
     command: str,
     expected: bool,
 ) -> None:
-    """同一入力の固定値だけを処理済みWIへ対応付け、コメントの振り返りへ渡す。"""
     root = tmp_path / "private-notes"
     directory = root / "processing"
     directory.mkdir(parents=True)

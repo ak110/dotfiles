@@ -87,7 +87,6 @@ async def test_post_approval_fixed_choices_show_saved_state(
     saved = (_entry_path(harness.root, filename)).read_text(encoding="utf-8")
     assert "<!-- ユーザーはこの行以降に回答を追記する -->" in saved
     assert choice + addition in saved
-    # 送っても閉じず、変わった状態をその場に出す。  pyfltr: allow-comment
     await playwright.async_api.expect(detail.locator("#detail-state")).to_have_attribute("data-state", saved_state)
     await playwright.async_api.expect(detail.locator("#answer-panel")).to_be_visible(visible=saved_state == "inbox")
     await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(choice + addition)
@@ -421,10 +420,6 @@ async def test_work_item_url_and_selection_survive_state_change(
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_uwi_detail_offers_answer_and_other_operations_at_once(browser_harness: _BrowserHarness) -> None:
-    """回答できるUWIの詳細を開いた時点で、選択肢・1行の回答欄・保存と他の操作を同時に表示し、2操作で回答を保存する。
-
-    回答の前にモードを切り替える操作が要ると、回答のたびに余計なクリックが増える。
-    """
     harness = browser_harness
     page = harness.page
     await page.set_viewport_size({"width": 1600, "height": 900})
@@ -597,7 +592,6 @@ async def test_wi_reference_stops_offset_at_readable_boundary(
 @pytest.mark.parametrize(("width", "height"), [(1280, 976), (320, 640)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_long_wi_references_stay_inside_the_viewport(browser_harness: _BrowserHarness, width: int, height: int) -> None:
-    """重ねて開いた長いWIも、題名と閉じるボタンが画面の中にあり、本文の末尾までスクロールできる。  pyfltr: allow-comment"""
     harness = browser_harness
     names = ["long-parent.md", "long-child.md", "long-grandchild.md"]
     for name, target in zip(names, [*names[1:], ""], strict=True):

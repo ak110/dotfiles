@@ -1,9 +1,3 @@
-"""pytools._internal.install_claude_plugins のメインフローテスト。
-
-subprocess.run / shutil.which をモックして、前提条件分岐・plugin install / update の
-各パスを検証する。
-"""
-
 import json
 import pathlib
 import subprocess
@@ -34,8 +28,6 @@ from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup
 
 
 class TestPrerequisites:
-    """前提条件 (claude / uv の存在) のチェック。"""
-
     def test_missing_claude_skips(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(
             _common,
@@ -56,12 +48,6 @@ class TestPrerequisites:
 
 @pytest.fixture(name="disable_file_reads")
 def _disable_file_reads(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """初回はCLIフォールバックを通し、最終検証では導入後の状態を返す。
-
-    本フィクスチャは ``is_directory_type_registered`` を False に差し替える (= 旧 GitHub 型残存環境の挙動)。
-    directory 型経路を検証したい個別テストが必要に応じて上書きする。
-    cacheの直接読取にも同じ導入後の登録と必須ファイルを渡し、実ホストの登録から隔離する。
-    """
     plugins_root = tmp_path / "plugins"
     installed_entries: dict[str, list[dict[str, str]]] = {}
     for name, version in (("agent-toolkit", "0.2.0"), ("sample-plugin", "1.0.0")):
@@ -99,12 +85,6 @@ def _disable_file_reads(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path)
 
 @pytest.mark.usefixtures("fake_which_present", "fake_target_info", "disable_file_reads", "disable_auto_managed_plugins")
 class TestRunFlow:
-    """メインフローのテスト (前提条件は満たしている状態、CLIフォールバックパス)。
-
-    ``disable_file_reads`` により ``is_directory_type_registered`` は False となる (旧 GitHub 型残存環境)。
-    directory 型経路の追加検証は ``TestRunFlowDirectoryType`` で行う。
-    """
-
     @pytest.mark.parametrize(
         ("before", "after", "expected_exit"),
         [
@@ -128,7 +108,6 @@ class TestRunFlow:
         expected_exit: int,
         encoding: str,
     ) -> None:
-        """明示した無効化と、導入後に設定が反映されない場合を画面と失敗件数で区別する。"""
         plugin_id = "agent-toolkit@ak110-dotfiles"
         settings = _claude_common.SETTINGS_JSON_PATH
 
@@ -176,7 +155,6 @@ class TestRunFlow:
 
     @pytest.mark.parametrize("disable_exit", [0, 1])
     def test_failed_restore_reports_reason(self, monkeypatch: pytest.MonkeyPatch, disable_exit: int) -> None:
-        """disable の診断と、成功終了しても設定に反映されない失敗を区別する。"""
         plugin_id = "agent-toolkit@ak110-dotfiles"
         settings = _claude_common.SETTINGS_JSON_PATH
         settings.write_text(json.dumps({"enabledPlugins": {plugin_id: False}}), encoding="utf-8")
@@ -211,7 +189,6 @@ class TestRunFlow:
         assert (settings.read_text(encoding="utf-8") if settings.exists() else None) == content
 
     def test_already_installed_up_to_date_skips(self, monkeypatch: pytest.MonkeyPatch):
-        """GitHub 型残存環境: version 一致で update も install も呼ばれない (回帰防止)。"""
         calls: list[list[str]] = []
 
         def _extra(cmd: list[str]) -> _FakeResult | None:
@@ -228,11 +205,6 @@ class TestRunFlow:
         assert [c for c in calls if command_matches(c, ["claude", "plugin", "install"])] == []
 
     def test_already_installed_version_drift_updates(self, monkeypatch: pytest.MonkeyPatch):
-        """インストール済みでも version が古ければ refresh + update が実行される。
-
-        片方のプラグインだけ version が古いケース。もう片方は最新のため
-        update 呼び出しは古い側にのみ発行されることも併せて検証する。
-        """
         calls: list[list[str]] = []
 
         def fake_run(cmd, **_kwargs):  # noqa: ANN001
@@ -307,7 +279,6 @@ class TestRunFlow:
         assert [c for c in calls if command_matches(c, ["claude", "plugin", "marketplace", "add"])] == []
 
     def test_empty_target_versions_skips(self, monkeypatch: pytest.MonkeyPatch):
-        """marketplace.json に対象 plugin が無ければ claude コマンドを一切呼ばずにスキップする。"""
         monkeypatch.setattr(_install_claude_plugins, "_read_target_info", lambda _root: ({}, set()))
         calls: list[list[str]] = []
 
@@ -321,7 +292,6 @@ class TestRunFlow:
         assert not calls
 
     def test_plugin_list_failure_skips(self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
-        """list が失敗したら後続は何もしない。"""
         seen: list[list[str]] = []
 
         def fake_run(cmd, **_kwargs):  # noqa: ANN001
@@ -334,15 +304,12 @@ class TestRunFlow:
 
         assert _install_claude_plugins.run().changed is False
         plugin_list_index = next(i for i, command in enumerate(seen) if command_matches(command, ["claude", "plugin", "list"]))
-        # marketplace確認後のplugin list失敗により、後続plugin処理を実行しないこと。
         assert not seen[plugin_list_index + 1 :]
         assert any(record.levelname == "WARNING" and "一覧の取得に失敗" in record.message for record in caplog.records)
 
     def test_install_failure_is_skipped_after_verification(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ):
-        """他marketplaceの同名pluginは導入済みとみなさず、対象の取得失敗は警告してスキップする。"""
-
         def fake_run(cmd, **_kwargs):  # noqa: ANN001
             if command_matches(cmd, ["claude", "plugin", "list"]):
                 synced: dict[str, object] = {"id": "agent-toolkit@synced", "version": "0.2.0", "scope": "user"}
@@ -365,8 +332,6 @@ class TestRunFlow:
         assert any(record.levelname == "WARNING" and "install に失敗" in record.message for record in caplog.records)
 
     def test_claude_timeout_is_swallowed(self, monkeypatch: pytest.MonkeyPatch):
-        """claude CLI のタイムアウトはスキップとして扱う (post-apply を中断させない)。"""
-
         def fake_run(cmd, **_kwargs):  # noqa: ANN001
             raise subprocess.TimeoutExpired(cmd, timeout=1)
 
@@ -375,11 +340,6 @@ class TestRunFlow:
         assert _install_claude_plugins.run().changed is False
 
     def test_project_scope_ignored_in_version_check(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path):
-        """project scope のエントリは install/update 判定に使われず、除去もされない。
-
-        project scope の登録はプロジェクトの共有設定（`.claude/settings.json`の`enabledPlugins`）が
-        意図して有効化した結果であり、除去するとGit管理下の設定ファイルを書き換えるため。
-        """
         calls: list[tuple[list[str], object]] = []
 
         def fake_run(cmd, **kwargs):  # noqa: ANN001
@@ -449,12 +409,6 @@ class TestRunFlow:
 
 @pytest.fixture(name="directory_type_env")
 def _directory_type_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """directory 型登録が健全な環境を模擬する。
-
-    ``disable_file_reads`` は ``is_directory_type_registered`` を False に差し替えるため、
-    directory 型経路を検証したい個別テストではこのフィクスチャで True に上書きする。
-    ``disable_file_reads`` より後に適用される必要があるため、``usefixtures`` の列挙順に注意する。
-    """
     monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: True)
 
     monkeypatch.setattr(_claude_marketplace, "ensure_marketplace", lambda: True)
@@ -468,15 +422,7 @@ def _directory_type_env(monkeypatch: pytest.MonkeyPatch) -> None:
     "directory_type_env",
 )
 class TestRunFlowDirectoryType:
-    """directory 型登録が健全な環境での追加検証。
-
-    この環境では version 乖離の有無によらず、毎回 ``plugin install <plugin>@<mp> --scope=user`` を
-    再実行してキャッシュを最新化する (dotfiles 実体からの同期経路)。
-    ``plugin update`` と ``marketplace update`` は version 一致時 no-op になるため呼ばない。
-    """
-
     def test_version_match_triggers_reinstall(self, monkeypatch: pytest.MonkeyPatch):
-        """version 一致でも各プラグインに対して install が再実行される (directory 型キャッシュ同期)。"""
         calls: list[list[str]] = []
 
         def fake_run(cmd, **_kwargs):  # noqa: ANN001
@@ -532,8 +478,6 @@ class TestRunFlowDirectoryType:
 
 
 def _drifted_plugins_fake(calls: list[list[str]], *, update_returncode: int) -> typing.Callable[..., _FakeResult]:
-    """agent-toolkitだけが目標より古い版で導入済みの`claude` CLIフェイクを返す。"""
-
     def _extra(cmd: list[str]) -> _FakeResult | None:
         if command_matches(cmd, ["claude", "plugin", "update"]):
             return _FakeResult(returncode=update_returncode, stderr="ENOENT: no such file or directory")
@@ -558,12 +502,6 @@ def _drifted_plugins_fake(calls: list[list[str]], *, update_returncode: int) -> 
 
 @pytest.mark.usefixtures("fake_which_present", "fake_target_info", "disable_file_reads", "disable_auto_managed_plugins")
 class TestManagedPluginFailures:
-    """管理対象pluginが目標の版へ到達しない回の扱い。
-
-    pluginの導入・更新の失敗は取得と導入の失敗に当たるため、内容を警告してスキップと数える。
-    外部pluginの自動無効化は設定の書き換えに当たるため、その失敗は工程の失敗と数える。
-    """
-
     def test_update_failure_is_skipped_with_plugin_and_operation(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -574,16 +512,13 @@ class TestManagedPluginFailures:
             outcome = _install_claude_plugins.run()
         assert outcome.failure is None
         assert "agent-toolkit (update)" in caplog.text
-        # 失敗件数はサマリ行にも残す。
         assert "失敗 1 件" in caplog.text
         assert any(record.levelname == "WARNING" and "update に失敗" in record.message for record in caplog.records)
 
     def test_install_failure_of_installed_plugin_is_skipped(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        # directory型では導入済みでも再同期のためinstallを実行する。
         monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: True)
-        # installが失敗したpluginの設定キーが無くても、取得失敗を設定失敗とは数えない。
         _claude_common.SETTINGS_JSON_PATH.write_text('{"enabledPlugins": {}}', encoding="utf-8")
         calls: list[list[str]] = []
 
@@ -602,7 +537,6 @@ class TestManagedPluginFailures:
     def test_version_unchanged_after_successful_update_is_skipped(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        # CLIが成功終了しても導入済みの版が目標へ変わらない状態を返す。
         monkeypatch.setattr(
             _install_claude_plugins,
             "_read_installed_plugins_from_file",

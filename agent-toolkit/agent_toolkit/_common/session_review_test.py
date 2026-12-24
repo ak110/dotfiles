@@ -60,7 +60,6 @@ def test_cleanup_prepared_preserves_scope_and_referenced_evidence(tmp_path, chan
 
 
 def test_batch_completion_reclaims_only_after_report_sync(tmp_path, capsys, monkeypatch) -> None:
-    """prepareから報告同期の成功保存まで通し、失敗時保持と成功時回収を観測する。"""
     transcript = tmp_path / "session.jsonl"
     _transcript(transcript, "要求")
     prepared = _prepare(transcript, capsys)
@@ -93,7 +92,6 @@ def test_batch_completion_reclaims_only_after_report_sync(tmp_path, capsys, monk
 
 
 def test_legacy_bundle_cleanup_and_individual_failure(tmp_path, capsys, monkeypatch, caplog) -> None:
-    """旧manifestの成功scopeを再確認し、個別削除失敗でも他の抽出物を回収して再試行する。"""
     transcript = tmp_path / "session.jsonl"
     _transcript(transcript, "要求")
     prepared = _prepare(transcript, capsys)
@@ -263,7 +261,6 @@ def test_record_skips_session_launched_by_agent_tool(host, parent, registered, t
 
 @pytest.mark.parametrize("transcript", [None, "", 123, "digest-benchmark.jsonl"])
 def test_claude_record_requires_preparable_transcript(transcript: object) -> None:
-    """記録先の無いClaude入力を待ちへ追加せず、準備不能な再試行を防ぐ。"""
     assert not session_review.record(
         {"hook_event_name": "SessionStart", "session_id": "session-1", "transcript_path": transcript}, host="claude"
     )
@@ -326,7 +323,6 @@ def test_after_rejects_replaced_history(tmp_path, capsys) -> None:
 
 
 def test_increment_keeps_tool_input_for_result_after_checkpoint(tmp_path, capsys) -> None:
-    """前回範囲にある入力と今回の失敗結果を対応付け、入力の操作内容を保持する。"""
     transcript = tmp_path / "session.jsonl"
     _transcript(transcript, "要求")
     with transcript.open("a", encoding="utf-8") as stream:

@@ -1,48 +1,5 @@
-"""Claude Code agent-toolkit: バックグラウンドタスクと非同期待機の追跡から、セッションが構造的に継続中かを判定する。
-
-Claude CodeのStop入力に完全に有効な`background_tasks`一覧が含まれる場合は、現在のtask申告から実行中のtaskを確定する。
-フィールドがない旧ホスト、無効な申告およびCodexでは、transcript JSONLから復元した判定へフォールバックする。
-本モジュールは構造的な継続判定（`is_pending_async_work`）を提供する。
-完了文言・質問・待機語など言語面の判定はLLM側（スキル本体の起動方針節）へ委譲する。
-
-transcript上のbackground task起動の検出条件は次の4種を統合して扱う。
-- `toolUseResult.status == "async_launched"`、または対応するAgent・Taskの`tool_result`本文に
-  `_AGENT_ASYNC_LAUNCH_MARKER`を含み、同期完了statusでない（背景Agent初回起動）
-- `toolUseResult.backgroundTaskId`が文字列として存在する（背景Bash起動）
-- `tool_result`ブロックの`tool_use_id`がSendMessage呼び出し由来かつ、`toolUseResult.resumedAgentId`が
-  文字列で存在するか、text本文に`_SENDMESSAGE_BG_RESUME_MARKER`を含む
-  （SendMessageによるサブエージェント背景再開）
-- 非sidechainのMCP tool_useに対応するtool_result本文がホストのMCP移行通知の形で始まる
-  （MCPバックグラウンドタスク。形は`_MCP_BACKGROUND_NOTICE_RE`）
-
-SendMessage背景再開は前2者と異なり`toolUseResult`側に起動状態を示すstatusを持たないため、
-SendMessage呼び出し由来のtool_resultへ限定したうえで`resumedAgentId`の有無で識別する。
-このフィールドを持たない旧形式に限りテキストマーカー判定へフォールバックする。
-
-完了集合は`<task-notification>`による完了通知、最上位transcriptの
-`queue-operation`に含まれる完了通知およびTaskStopの停止成功結果から構成する。
-停止成功は`toolUseResult`が文字列の`task_id`と`_TASK_STOP_SUCCESS_PREFIX`で始まる`message`を持ち、
-対応する`tool_result`の`is_error`が真でない場合に限る。
-走査範囲は呼び出し元に応じて切り替え、メインのStop判定では非sidechainに限定し、
-SubagentStop判定ではsidechainを含める。
-
-`<task-notification>`要素に`<tool-use-id>`が含まれない通知形式では、
-`<task-id>`要素とagentId→tool_use_id集合マップ（`_collect_task_id_tool_use_ids`）による
-フォールバック解決を行う。両者で解決できない通知のうち、対応するassistant側`tool_use`の
-`name`が`"Monitor"`と突合できたもの（`_collect_monitor_task_ids`）は追跡対象外の既知通知として
-ログへ記録せず無視する。それ以外で解決できない通知は`task_notification_unresolved`として常時ログへ明示出力し、
-通知形式が変わって完了を解決できず、起動済みのタスクが未完了として残り続ける事象を検出できるようにする。
-
-本モジュールへ判定不能時に終了を拒否する関数を追加する場合は次の2点を守る。
-完了の判定には複数キーによるフォールバック解決を使い、どのキーでも解決できない通知または停止結果は
-永続ログへ明示出力して未解決状態を可視化する（起動時に記録した全background taskが
-完了通知または停止成功結果のいずれかで完了集合へ解決できることを不変条件として維持する）。
-判定は`launched - completed`の残りが空でないことで行う
-（起動集合だけで判定すると完了通知を受け取った後も真を返し続け、以後のターンが状態を述べただけで終わってもすべて判定を通過する）。
-
-判定根拠の常時ログは`stop_session.append_stop_log`へ書き、詳細stderr出力（`_emit_debug`）は
-環境変数`AGENT_TOOLKIT_STOP_GATE_DEBUG`が真値の場合のみ発火するDEBUG相当
-（last_tool・launched・pending・pending_ids・payload task件数・判定源）で、原因を特定する用途に限定する。
+"""判定は`launched - completed`の残りが空でないことで行う（起動集合だけで判定すると完了通知を受け取った後も真を返し続
+け、以後のターンが状態を述べただけで終わってもすべて判定を通過する）。 pyfltr: allow-comment(判断の理由)
 """
 
 import json
@@ -87,7 +44,6 @@ __all__ = [
 
 
 def observe_repl_bash(payload: dict, *, completed: bool = False) -> None:
-    """Code ModeのBashを圧縮だけの待機として観測し、TaskStopの所有記録とは分ける。"""
     identifier = payload.get("tool_use_id")
     session = payload.get("session_id")
     if (
@@ -107,7 +63,6 @@ def observe_repl_bash(payload: dict, *, completed: bool = False) -> None:
         inputs = payload.get("tool_input")
         if not isinstance(inputs, dict) or not isinstance(inputs.get("command"), str):
             return
-        # 公開Bashのデフォルト値。取消時のPostが届かなくても、実行期限の5秒後に圧縮候補から外す。
         timeout = inputs.get("timeout", int(os.environ.get("BASH_DEFAULT_TIMEOUT_MS", "120000")))
         if not isinstance(timeout, int) or isinstance(timeout, bool) or not 0 < timeout <= 7_200_000:
             return
@@ -165,6 +120,7 @@ def is_pending_async_work_from_payload(payload: dict, session_id: str, *, sessio
 
     Codexの入力では常に偽を返す。Codexの最上位には背景の完了通知で同じ会話を再開する待機がなく、
     待機を理由に終了を許すと対話のオーケストレーターが入力待ちで止まるためである（結果は同じターンの中で回収する）。
+    pyfltr: allow-comment(判断の理由)
     """
     if is_codex_payload(payload):
         return False
@@ -205,63 +161,8 @@ def pending_async_status(
     session_state: object,
     owner_agent_id: str = "main",
 ) -> str:
-    """待機の状態を`complete`・`pending`・`pending-background`（実行中のバックグラウンドタスクあり）で返す。
-
-    以下のいずれかの場合に真を返す。
-    - 直前アシスタントターンの最後のtool_useが非同期待機系（`Agent`・`ScheduleWakeup`・
-      `CronCreate`・`Monitor`、または`Bash`かつ`input.run_in_background == true`）
-    - 未完了のbackground task（Agent・Bash・SendMessage背景再開・MCP）が存在する
-    - 最上位transcriptのキューへ投入され、モデルへまだ配送されていない完了通知が存在する
-    - 呼出主体がまだ回収していないagents_serverの終了時の結果がセッション状態に存在する
-
-    Stop入力の`background_tasks`に有効な非`teammate` taskがあれば、無効な要素の混在に
-    かかわらず真を返す。個別taskの`status`その他の任意フィールドは判定に使わない。
-    `background_tasks`がlistで全要素が有効な場合は空listと`teammate`だけの一覧も現在状態の
-    権威ある申告とし、この入力が申告する背景Agent、背景BashおよびSendMessage背景再開の
-    transcript由来残差を根拠にしない。MCPツールのバックグラウンドタスクへの移行はStop入力へ現れないため、
-    transcriptから復元した残差を独立した根拠とする。フィールド欠落、listでない入力、
-    無効な要素を含むlistおよびCodexでは、transcriptから復元した全種別の判定を代替入力として用いる。
-    直前の非同期待機系tool_useと有効な非`teammate` taskは、一覧の権威性にかかわらず独立した根拠とする。
-
-    transcript由来の後者はtranscript全体を走査して判定する。
-    起動集合は非sidechainの`type=="user"`エントリのうち、次のいずれかを持つものから抽出する。
-    - `toolUseResult.status == "async_launched"`、または対応するAgent・Taskの`tool_result`本文に
-      `_AGENT_ASYNC_LAUNCH_MARKER`を含み、同期完了statusでない（背景Agent起動）
-    - `toolUseResult.backgroundTaskId`が文字列として存在する（背景Bash起動）
-    - `message.content`内の`tool_result`ブロックの`tool_use_id`がSendMessage呼び出し由来かつ、
-      `toolUseResult.resumedAgentId`が文字列で存在するか、text本文に
-      `_SENDMESSAGE_BG_RESUME_MARKER`を含む（SendMessageによるサブエージェント背景再開）
-    - 非sidechainのMCP tool_useに対応するuser tool_result本文がホストのMCP移行通知の形で始まる
-      （MCPバックグラウンドタスク）
-
-    完了集合は後続エントリの`<task-notification>`要素、最上位transcriptの
-    `queue-operation`に含まれる完了通知およびTaskStopの停止成功結果から構成する。
-    停止成功結果は`toolUseResult.task_id`を背景Bashの`backgroundTaskId`対応表または
-    agentId→tool_use_id集合マップで解決する。
-    完了通知エントリは次の3形式が併存する。
-    - 旧形式: 非sidechainの`type=="user"`エントリのtext content内に含まれる`<task-notification>`要素
-    - 新形式: `type=="attachment"`かつ`attachment.commandMode=="task-notification"`のエントリの
-      `attachment.prompt`文字列に含まれる`<task-notification>`要素（Claude Code 2.1系以降）
-    - 多段委譲形式: `type=="queue-operation"`かつ`operation`が`enqueue`または`remove`のエントリの
-      `content`文字列に含まれる`<task-notification>`要素
-    `<task-notification>`要素に`<tool-use-id>`が含まれない場合は`<task-id>`要素と
-    agentId→tool_use_id集合マップによるフォールバック解決を試み、それでも解決できない通知は
-    `task_notification_unresolved`として常時ログへ明示出力する。
-    停止成功結果を同じ2つのキーで解決できない場合も同形式で常時ログへ明示出力する。
-    起動集合から完了集合を差し引いて1件以上残れば「未完了background taskあり」と判断する。
-
-    `transcript_path`が与えられた最上位Stop判定では、同じstemの`subagents`配下にある
-    `agent-*.jsonl`をmetadataの親子関係で直接の子に限定して読み、サブエージェント記録から孫Agent起動と
-    task-id対応表を起動集合へ加える。サブエージェント記録の不在・破損・無関係なmetadataは無視する。
-    この追加走査は非sidechainの最上位Stop判定だけで行い、SubagentStopの走査範囲は拡張しない。
-
-    この処理は非sidechainエントリだけを走査する。
-
-    transcriptを読み取れない異常系ではtranscript由来の根拠を偽とし、
-    Stop入力とセッション状態の根拠は独立に判定する。
-    `session_id`は常時ログ（`append_stop_log`）の宛先ファイル特定にのみ使う。
-    `session_state`は省略できない。省くとagents_serverの未回収の終了結果を根拠にした待機を判定できず、
-    呼び出し元ごとの付け忘れが待機中のセッションの誤判定になるため、状態を持たない呼び出しは`None`を明示する。
+    """MCPツールのバックグラウンドタスクへの移行はStop入力へ現れないため、transcriptから復元した残差を独立した根
+    拠とする。 pyfltr: allow-comment(外部制約)
     """
     pending_observation = _agents_server_observations.has_pending_owned_observation(
         session_state, owner_agent_id, conversation_id=session_id
@@ -346,12 +247,6 @@ def _emit_debug(
     payload_authoritative: bool,
     source: str,
 ) -> None:
-    """環境変数`AGENT_TOOLKIT_STOP_GATE_DEBUG`が真値の場合のみstderrへ判定根拠を1行出力する。
-
-    出力形式は`key=value`空白区切りとする。
-    Stop hookの誤判定時にlast_tool_use名・transcriptの起動と残差・payloadのtask件数および判定源から
-    原因を特定するために用いる。
-    """
     raw = os.environ.get("AGENT_TOOLKIT_STOP_GATE_DEBUG", "")
     if raw.lower() not in _DEBUG_TRUTHY_VALUES:
         return
@@ -367,12 +262,6 @@ def _emit_debug(
 
 
 def _last_tool_use_is_async_wait(last_tool_use: dict | None) -> bool:
-    """直前アシスタントターンの最後のtool_useが非同期待機系の場合に真を返す。
-
-    `_ASYNC_WAIT_TOOLS`に含まれるツール名、または`Bash`かつ
-    `input.run_in_background == true`の場合に真を返す。
-    バックグラウンド処理中のStop hook誤発動を防ぐための判定。
-    """
     if last_tool_use is None:
         return False
     name = last_tool_use.get("name", "")

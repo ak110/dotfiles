@@ -1,8 +1,3 @@
-"""交代の途中も伝言を処置する主体を絶やさず、前任が処置しなかった伝言を後任が特定できる振る舞い。  pyfltr: allow-comment
-
-外部（agents_server）は`supervisor_test`の偽物の操作で置き換える。
-"""
-
 from __future__ import annotations
 
 import json
@@ -32,7 +27,6 @@ def _request_handoff(tmp_path: pathlib.Path, orchestrator: str, at: float = NOW)
 
 @pytest.mark.parametrize("held", [True, False])
 def test_a_handoff_blocked_by_background_work_resumes_wakes(tmp_path: pathlib.Path, ops: FakeOps, held: bool) -> None:
-    """求めた会話にバックグラウンドの処理が残ると区切りが来ず、交代も起こしも止まり続ける。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = "running"
     if held:
@@ -114,7 +108,6 @@ def test_a_failing_successor_launch_returns_delivery_to_the_requesting_predecess
 def test_a_waiting_predecessor_is_replaced_only_when_another_candidate_can_start(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, candidates: list[str]
 ) -> None:
-    """会話を替えると解除で再開する会話も失うため、使える候補がない間は前任の再開を待つ。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     monkeypatch.setattr(supervisor, "_stage_candidates", lambda _now: candidates)
     ops.quota[orchestrator] = _waiting(NOW + 3600)
@@ -187,7 +180,6 @@ def test_a_long_handoff_without_headings_points_to_the_rest(tmp_path: pathlib.Pa
 def test_a_written_handoff_reaches_the_successor_of_a_failed_predecessor(
     tmp_path: pathlib.Path, ops: FakeOps, failed_launch: bool
 ) -> None:
-    """後任の起動が1回失敗して前任へ戻った後に、前任が失敗で終わる場合を含む。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     note = tmp_path / "note.md"
     note.write_text("lane-02の判断は保留", encoding="utf-8")
@@ -222,7 +214,6 @@ def test_a_handoff_survives_the_pause_after_repeated_failures(tmp_path: pathlib.
 
 
 def test_a_request_of_an_earlier_version_does_not_replace_the_successor(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """会話を書かない求めは担当のIDだけで照らすため、別の理由の交代で替わった後任の求めに見える。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     _request_handoff(tmp_path, orchestrator)
     ops.status[orchestrator] = "failed"
@@ -237,7 +228,6 @@ def test_a_request_of_an_earlier_version_does_not_replace_the_successor(tmp_path
 def test_policies_are_told_again_after_the_conversation_changes(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """後任の依頼に載った一覧が、前任へ伝えた一覧へ戻っても伝える。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     supervisor.box = tmp_path
     monkeypatch.setattr(supervisor_wakes.provisional, "orchestrator_notice", lambda *_args: "一覧1")

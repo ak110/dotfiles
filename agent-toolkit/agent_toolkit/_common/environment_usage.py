@@ -11,10 +11,8 @@ lazy import ctypes.wintypes
 
 @contextlib.contextmanager
 def lock(environment: Path, *, exclusive: bool = False) -> Generator[BinaryIO]:
-    """起動は共有、回収は即時の排他を取り、使用中の環境を削除させない。
-
-    ロックは環境の外へ置き、回収・再作成で排他対象のinodeを変えない。
-    POSIXのexecではハンドルを継承して、Pythonの置換後も使用中保護を保つ。
+    """ロックは環境の外へ置き、回収・再作成で排他対象のinodeを変えない。
+    POSIXのexecではハンドルを継承して、Pythonの置換後も使用中保護を保つ。 pyfltr: allow-comment(判断の理由)
     """
     path = environment.with_name(environment.name + ".usage-lock")
     try:
@@ -40,14 +38,11 @@ def lock(environment: Path, *, exclusive: bool = False) -> Generator[BinaryIO]:
 
 
 def _windows_lock(handle: BinaryIO, *, exclusive: bool) -> None:
-    """LockFileExの共有ロックを使い、複数の起動を直列化しない。"""
     if sys.platform != "win32":
         raise OSError("Windows専用のファイルロックです")
     import msvcrt  # noqa: PLC0415
 
     class Overlapped(ctypes.Structure):
-        """同期ファイルハンドルで使う、offset 0のOVERLAPPED。"""
-
         _fields_ = [
             ("Internal", ctypes.c_size_t),
             ("InternalHigh", ctypes.c_size_t),

@@ -1,8 +1,3 @@
-"""処理を続けるWIの途中成果を統合した記録の書式と読み取り。
-
-`atk lane submit`の最終化がWIの本文へ書き、統合前の検査と公開前の照合が読む。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import re
@@ -19,7 +14,6 @@ def body(head: str) -> str:
 
 
 def heads(text: str) -> set[str]:
-    """全ての記録が示す統合commitを返す。  pyfltr: allow-comment"""
     if PARTIAL_INTEGRATION_HEADING not in text:
         return set()
     lines = normalize_newlines(text).split("\n")
@@ -39,6 +33,5 @@ def count(text: str) -> int:
 
 
 def follows_observation(text: str) -> bool:
-    """最後の途中成果の記録が、再開記録より後に書かれたかを返す。  pyfltr: allow-comment"""
     value = observation_record.read(text)
     return count(text) > (value.partials if value is not None else 0)

@@ -53,18 +53,11 @@ IN_LANE = "レーンに割り当て済み"
 ELSEWHERE = "他のセッションが処理中"
 PUBLISHER_WAIT = "公開担当の取り込み待ち"
 DIVISIONS = (UNASSIGNED, RESUME, TOGETHER, WAITING, IN_LANE, ELSEWHERE, PUBLISHER_WAIT)
-"""WIの区分。process-loopの選定の表と、件数を出すコマンド・画面は、この名前と順でこの区分だけを数える。
-
-pyfltr: allow-comment
-"""
 UNSELECTED = (UNASSIGNED, RESUME, TOGETHER, WAITING)
-"""選定の表に並べる、オーケストレーターがまだ割り当てていない区分。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
 class Divisions:
-    """候補のWIの区分（ファイル名から区分の名前）。  pyfltr: allow-comment"""
-
     of: dict[str, str]
 
     def names(self, division: str) -> list[str]:
@@ -77,12 +70,11 @@ class Divisions:
         return {division: self.count(division) for division in DIVISIONS}
 
     def text(self) -> str:
-        """未割当は0件でも出し、ほかの区分は1件以上の時だけ出す。  pyfltr: allow-comment"""
         return "、".join(f"{division}{count}件" for division, count in self.counts().items() if count or division == UNASSIGNED)
 
 
 def responsible_here(repo: str) -> bool:
-    """この場所が公開を担当するか。公開担当を読めない時は、待ちを見落とさないよう担当に数える。  pyfltr: allow-comment"""
+    """公開担当を読めない時は、待ちを見落とさないよう担当に数える。 pyfltr: allow-comment(判断の理由)"""
     try:
         return _publication_scope.responsible(repo)
     except OSError, ValueError:
@@ -90,10 +82,6 @@ def responsible_here(repo: str) -> bool:
 
 
 def publishable_here(repo: str) -> bool:
-    """この場所のprocess-loopがマージ用AWIをレーンに割り当てて取り込むか。列を使うリポジトリでは、列の担当が取り込む。
-
-    pyfltr: allow-comment
-    """
     try:
         return responsible_here(repo) and _publication_scope.merge_queue_of(repo) is None
     except OSError, ValueError, subprocess.SubprocessError:
@@ -165,11 +153,6 @@ class RepositorySnapshot:
 
     @property
     def lane_limit(self) -> int:
-        """この場所のレーンの上限。別の場所が持つ処理中は、その場所のレーンが扱うため数えない。公開後の確認もレーンへ割り当てないため数えない。
-
-        候補が0件でも統合先全体の修正などに1本は使えるよう、下限を1とする。`atk lane create`も同じ値で作る。
-        pyfltr: allow-comment
-        """
         return max(
             1,
             _plan_selection.lane_bound(
@@ -189,13 +172,6 @@ class RepositorySnapshot:
         *,
         publishable: Callable[[str], bool] = publishable_here,
     ) -> Divisions:
-        """候補のWIを区分に分ける。
-
-        `assigned`はこの場所のレーンに割り当てたWI、`supervisor_id`はこの場所のスーパーバイザーの会話である。
-        処理中のWIは、この場所のスーパーバイザーが持つか引き継ぐ時（`lease.inherited`）と所有の記録がない時だけ再開とし、
-        ほかは他のセッションが処理中とする。
-        pyfltr: allow-comment
-        """
         ready = set(self.readiness.ready)
         together = set(self.readiness.startable_together)
         here = None
@@ -263,7 +239,6 @@ def text_priority(text: str, kind: str | None) -> Priority:
 def selection_candidates(
     entries: tuple[_wi_entries.EntryRecord, ...], readiness: ReadinessResult
 ) -> tuple[_wi_entries.EntryRecord, ...]:
-    """候補を優先度の順に並べ、同じ優先度では古い順にする。  pyfltr: allow-comment"""
     names = {*readiness.ready, *readiness.internal_dependency_waits}
     unique: dict[tuple[str, str], _wi_entries.EntryRecord] = {}
     for entry in entries:
@@ -346,15 +321,6 @@ def configured_entries(
 
 
 def staleness(text: str, local_worktree: pathlib.Path | None, now: datetime.datetime, *, base: str = "HEAD") -> Staleness:
-    """target_commit以後に12時間以上経過したcommitがあるかを返す。  pyfltr: allow-comment
-
-    `base`は比較先のrevisionで、系統を持つ項目ではその系統のリモートブランチを渡す。
-
-    履歴は項目の`target_repo`に対応するローカル作業ツリーで調べる。
-    frontmatterの`target_repo`は正規化リモートURLであり`git -C`へ渡せないため、引数を作業ツリーのパスに限る。
-    対応する作業ツリーがない場合は`git`を起動せず`local-worktree-unavailable`を返し、
-    作業ツリーで`git rev-list`が失敗した場合（`target_commit`が履歴にない場合など）の`history-unavailable`と区別する。
-    """
     parsed = parse_frontmatter(text)
     target_commit = parsed[0].get("target_commit") if parsed is not None else None
     if not isinstance(target_commit, str) or not target_commit:

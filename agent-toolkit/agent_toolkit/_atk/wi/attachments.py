@@ -20,7 +20,7 @@ from agent_toolkit._common.rejection import Check
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _RESERVED = re.compile(r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", re.IGNORECASE)
 _RETIRED_COUNTER = "cumulative-bytes"
-"""旧版が全WIの合計を書くファイル。旧版が動くホストのために残し、読み書きしない。  pyfltr: allow-comment"""
+"""旧版が全WIの合計を書くファイル。旧版が動くホストのために残し、読み書きしない。 pyfltr: allow-comment(判断の理由)"""
 
 
 HISTORY_MARKER = re.compile(
@@ -78,7 +78,6 @@ def _items(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
 
 
 def _is_attachment(item: pathlib.Path) -> bool:
-    # 添付の場所でPythonを動かすとできる`__pycache__`などは添付ではないため、数えない。  # pyfltr: allow-comment
     return _valid_name(item.name) and stat.S_ISREG(item.lstat().st_mode)
 
 
@@ -109,7 +108,6 @@ def _limit(kind: str) -> int:
 
 
 SCREEN_LIMITS = {kind: _limit(kind) for kind in ("file", "item")}
-"""画面が選んだ時点で確かめる上限（バイト）。合計の上限は保存時にだけ確かめる。  pyfltr: allow-comment"""
 
 
 _LIMIT_LABELS = {"file": "1ファイル", "item": "1件のWIの合計", "total": "全WIの合計"}
@@ -197,7 +195,6 @@ def _contains_secret(data: bytes) -> bool:
 
 
 def _stored(root: pathlib.Path) -> int:
-    """全WIの添付と経緯の今の大きさの合計。  pyfltr: allow-comment"""
     return sum(item.stat().st_size for item in root.glob("*/*") if item.is_file())
 
 
@@ -207,15 +204,9 @@ def _rejected(reason: str, *, next_action: str, check: Check = Check.MISTAKE) ->
 
 @dataclasses.dataclass
 class Changes:
-    """1件のWIへ同時に加える添付と外す添付。CLIと画面が同じ検査と保存を使う。  pyfltr: allow-comment
-
-    `applied`は呼出元の編集ロックの中で使う。検査で拒否する時は何も書かず、ブロックの中の失敗では添付を元へ戻す。
-    """
-
     added: Iterable[tuple[str, bytes]] = ()
     removed: Iterable[str] = ()
     paths: list[pathlib.Path] = dataclasses.field(default_factory=list, init=False)
-    """書いたか消したパス。本文と同じcommitへ渡す。  pyfltr: allow-comment"""
 
     @contextlib.contextmanager
     def applied(self, private_notes: pathlib.Path, filename: str) -> Generator[None]:
@@ -264,7 +255,6 @@ def _removable(existing: dict[str, pathlib.Path], name: str) -> pathlib.Path:
 def _checked_additions(
     folder: pathlib.Path, existing: list[pathlib.Path], added: Iterable[tuple[str, bytes]], *, stored: int
 ) -> dict[pathlib.Path, bytes]:
-    """名前・上限・秘匿値を確かめ、書き込む添付の内容を返す。  pyfltr: allow-comment"""
     total = stored
     current = sum(item.stat().st_size for item in existing)
     names = {item.name.casefold() for item in existing}
@@ -298,7 +288,6 @@ def _checked_additions(
 def read_source(source: pathlib.Path) -> bytes:
     try:
         with source.open("rb") as file:
-            # 上限を超えたことが分かる分だけ読み、拒否は保存と同じ検査に任せる。  # pyfltr: allow-comment
             return file.read(_limit("file") + 1)
     except OSError as error:
         raise WebInputError(
@@ -354,11 +343,6 @@ def write_histories(
     *,
     dry_run: bool = False,
 ) -> list[str]:
-    """呼出元の編集ロック内で本文・経緯をそろえ、同じcommitへ渡すパスを返す。
-
-    全件の容量を確かめてから書き、書き込み途中の失敗では元へ戻す。
-    commitと送信の失敗は他のWIと同じく同期側で扱う。  pyfltr: allow-comment
-    """
     pending: dict[pathlib.Path, bytes] = {}
     growth = 0
     stamp = now.astimezone(datetime.UTC).isoformat(timespec="seconds")

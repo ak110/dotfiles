@@ -58,7 +58,6 @@ async def test_answer_save_records_whole_operation_linked_to_requests(browser_ha
         record for record in records if record.get("operation_id") == operation["operation_id"] and record is not operation
     ]
     routes = {record.get("route") for record in linked}
-    # 送った結果はその応答で表示し、一覧の取り直しを待たない。  pyfltr: allow-comment
     assert routes == {"/api/entries/answer"}
     assert all(isinstance(record.get("request_id"), str) and record["request_id"] for record in linked)
     saved = next(record for record in linked if record.get("route") == "/api/entries/answer")
@@ -72,13 +71,11 @@ async def test_initial_load_fetches_list_once_after_subscription(browser_harness
     harness = browser_harness
     page = harness.page
     await _observe_screen_requests(page)
-    # pyfltr: allow-comment 表示していない「判断待ち」の一覧は、切り替えに備えて裏で用意するため、表示中の一覧だけを数える。
     count_list_fetches = (
         "() => Object.entries(window.__screenRequests.completedByUrl)"
         ".filter(([url]) => new URL(url).pathname === '/api/entries' && new URL(url).searchParams.get('view') === 'normal')"
         ".reduce((total, [, count]) => total + count, 0)"
     )
-    # pyfltr: allow-comment 合図が初期取得の待ちに間に合うかは負荷で変わるため、合図を遅らせて取り直しの経路に固定する。
     async with _hold_event_subscription(page, "/api/events"):
         await page.goto(harness.base_url + "/")
         await page.locator("#entry-list .entry-row").first.wait_for(state="visible")
@@ -86,7 +83,6 @@ async def test_initial_load_fetches_list_once_after_subscription(browser_harness
         assert await page.evaluate(count_list_fetches) == 1
     await _wait_connected(page)
     await _wait_screen_requests_consumed(page, ("/api/events",))
-    # pyfltr: allow-comment 遅れた合図の後は、待つ間の変更を取りこぼさないよう一覧を1回だけ取り直す。
     assert await page.evaluate(count_list_fetches) == 2
     _entry_path(harness.root, "after-subscription.md").write_text(
         "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: browser\n---\n\n購読後に追加した項目\n",

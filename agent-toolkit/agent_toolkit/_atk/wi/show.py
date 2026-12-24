@@ -40,7 +40,6 @@ def user_field_location(text: str, kind: str | None) -> tuple[str, int] | None:
     body = parsed[1] if parsed is not None else normalized
     prefix_lines = normalized.count("\n") - body.count("\n")
     if kind == WI_TYPE_UWI and _uwi_thread.is_thread(body):
-        # 投稿の本文の見出しを記入欄と取り違えないよう、スレッドは投稿の標識から探す。  pyfltr: allow-comment
         line = _uwi_thread.first_user_post_line(body)
         return None if line is None else (THREAD_USER_FIELD, prefix_lines + line)
     for token, content in top_level_atx_headings(body, 2):
@@ -61,7 +60,6 @@ class _ShowOutput:
         self.line += text.count("\n") + 1
 
     def body(self, name: str, text: str, kind: str | None, args: argparse.Namespace) -> None:
-        """本文と記入欄の開始行を、表示する元の項目から同時に取得する。"""
         start = self.line
         self.write(_display_body(text, kind, args))
         self._last_user_post(text, kind, args)
@@ -155,7 +153,6 @@ def _display_body(text: str, kind: str | None, args: argparse.Namespace) -> str:
     names = {current_heading(name) for name in sections_option}
     answer_section = _uwi.ANSWER_HEADING.removeprefix("## ")
     if kind == WI_TYPE_UWI and answer_section in names and (thread := _thread_of(text)) is not None:
-        # スレッド形式は回答の見出しを持たないため、`回答`の節としてユーザーの投稿を時刻付きで並べる。  pyfltr: allow-comment
         posts = [
             f"- {display_time.format_display_iso(post.at, seconds=True)}\n\n{post.body.strip()}"
             for post in thread.posts
@@ -201,12 +198,6 @@ def _report_missing(
 
 
 def _is_own_run_skill_report(text: str) -> bool:
-    """`atk run-skill`の担当が自分で保存した報告用UWIかを返す。
-
-    run-skillの担当は非対話で、ユーザーから回答したと告げられる場面がないため、
-    保存直後の自己検収で未回答と表示しても取り直す必要がない。
-    pyfltr: allow-comment
-    """
     parsed = _frontmatter.parse_frontmatter(text)
     if parsed is None or str(parsed[0].get("run_skill_report")).lower() != "true":
         return False
@@ -215,11 +206,6 @@ def _is_own_run_skill_report(text: str) -> bool:
 
 
 def _warn_unanswered(name: str, *, pulled: bool) -> None:
-    """名前で指定した回答待ちのUWIに、回答待ちの状態と取り直しの操作を標準エラーへ示す。
-
-    標準出力の本文は`parse_show_batch`が取り込むため、案内は標準エラーへ出す。
-    pyfltr: allow-comment
-    """
     retry = f"`atk wi show {name} --pull`"
     _outcome.report_warning(
         f"{name}は回答待ち",
@@ -233,7 +219,6 @@ def _warn_unanswered(name: str, *, pulled: bool) -> None:
 
 def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     if getattr(args, "expect_revisions", None) is not None and not args.filenames and not args.all:
-        # 撤去したWIの版の照合だけを求める旧い呼び出しは、照合せずに成功で終える。  pyfltr: allow-comment
         return
     output = _ShowOutput(getattr(args, "_saved_show_fields", None))
     if not args.filenames and not args.all:

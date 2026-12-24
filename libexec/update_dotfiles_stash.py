@@ -192,7 +192,6 @@ def sweep(*, cwd: pathlib.Path | None = None, now: datetime.datetime | None = No
 def main(argv: list[str] | None = None) -> int:
     outcome.force_utf8_stdio()
     arguments = sys.argv[1:] if argv is None else argv
-    # 更新の間は標準のindexを保護し、更新本体が渡した複製を使う。  # pyfltr: allow-comment
     with git_environment.index_scope(os.environ.get("GIT_INDEX_FILE")):
         if arguments == ["sweep"]:
             return sweep()

@@ -1,5 +1,3 @@
-"""利用上限の間に代わりの接続の会話が止まり続けた時は、UWIを出さずに原因と復旧の見込みを示す。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -18,8 +16,6 @@ _INTERVAL = sv.FAILURE_PAUSE_SECONDS // 2
 
 
 class _Ops(FakeOps):
-    """破棄した会話の照会が、実際のagents_serverと同じく終わった時の状態を返し続ける。  pyfltr: allow-comment"""
-
     def stop(self, session_id: str) -> None:
         self.stopped.append(session_id)
 
@@ -44,7 +40,6 @@ def _keep_stopping(
     start: float = NOW,
     unauthenticated: bool = False,
 ) -> float:
-    """会話を順に`connections`の接続で失敗させ、通知の期限を過ぎるまで止め続ける。  pyfltr: allow-comment"""
     at = start
     for index in range(sv.FAILURE_LIMIT * 4):
         at += _INTERVAL
@@ -111,7 +106,6 @@ def test_authentication_failure_during_the_limit_is_notified(supervisor: sv.Supe
 def test_exclusion_without_an_observed_limit_is_notified(
     supervisor: sv.Supervisor, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """残高不足や週次枠の保護でもengineを外すため、外していることは上限の根拠にしない。  pyfltr: allow-comment"""
     monkeypatch.setattr(supervisor_limits, "observed_reset", lambda _engine, _now: None)
     supervisor.state.rejected_engines = {"claude": NOW + 30 * 86400}
     _keep_stopping(supervisor, ops, _LIMITED)

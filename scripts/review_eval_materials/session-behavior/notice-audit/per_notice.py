@@ -1,9 +1,3 @@
-"""`--hook-notices`と同じ収集・重複除去で、hook通知1件ごとの記録位置を書き出す。  pyfltr: allow-comment
-
-使い方: `per_notice.py <session_evidenceのscriptsディレクトリ> <出力JSONL> <session-review-evidenceの引数>...`
-集計の件数（`--hook-notices`の`summary`）と出力の行数が一致することで、同じ母集団であることを確かめる。
-"""
-
 from __future__ import annotations
 
 import importlib

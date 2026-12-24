@@ -1,5 +1,3 @@
-"""run-skillの非同期振り返り向け前後処理。モデル起動はrun_skillへ委ねる。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -79,14 +77,11 @@ _PREPARE_TEMP_PREFIX = "review-batch"
 
 
 _FAILURE_SOURCE = "session-review"
-"""失敗報告AWIの由来。失敗キーによる旧保存記録の抑止も維持する。"""
 
 _ACTIVE_FAILURE_STATES = frozenset({WI_STATE_INBOX, WI_STATE_PROCESSING, WI_STATE_HOLD})
-"""失敗報告AWIが未完了で、同じ原因の対象の自動再試行を止める状態。"""
 
 
 def _failure_entry(failure_key: str, states: frozenset[str]) -> tuple[pathlib.Path, dict[str, Any]] | None:
-    """同じ原因の失敗報告AWIを指定状態から返す。"""
     root = private_notes.default_private_notes()
     for path in layout.iter_entry_paths(root):
         if path.is_file():
@@ -143,7 +138,6 @@ def weekly_auto_start_due(work: str, *, now: float) -> bool:
 def _targets(*, manual: bool, attempted: set[str]) -> list[session_review_storage.PendingTarget]:
     selected: list[session_review_storage.PendingTarget] = []
     for target in session_review.pending():
-        # 同じ呼び出しで準備に失敗した対象は、manualでも再選定せず同じ失敗の反復を避ける。
         if target["key"] in attempted:
             continue
         if session_activity.review_activity({target["session_id"]}).has_activity:
@@ -181,7 +175,6 @@ def _report_target(targets: Sequence[_ReportTarget]) -> tuple[str, pathlib.Path]
 
 
 def _batch_work_dir(preferred: pathlib.Path, notes: pathlib.Path) -> pathlib.Path:
-    """報告先とは別に、Codexの通常のGit検査を通れる既存作業ツリーを選ぶ。  pyfltr: allow-comment"""
     for path in dict.fromkeys((preferred, PLUGIN_ROOT, notes)):
         if path.is_dir() and git_command.optional_output(["rev-parse", "--is-inside-work-tree"], path, timeout=5) == "true":
             return path.resolve()
@@ -253,7 +246,6 @@ def _prepare(target: session_review_storage.PendingTarget) -> _Prepared | None:
     arguments.append("--allow-partial-records")
     output = io.StringIO()
     diagnostics = io.StringIO()
-    # prepareは成功JSONをstdout、不足項目などの失敗診断をstderrへ出す。分けて捕捉しないと失敗理由が空になる。
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(diagnostics):
         code = run_script.dispatch(argparse.Namespace(script_name="session-review-prepare", script_args=arguments))
     if code:
@@ -338,7 +330,6 @@ def _save_failure_report(failure_key: str, message: Callable[[], str], *, defer_
     if existing is not None:
         report_path, _data = existing
         try:
-            # 同じ原因の是正AWIが未完了なら重複投入せず、保存済みの報告の同期だけを確かめる。
             notes = private_notes.default_private_notes()
             with sync.repo_lock(notes, timeout=30):
                 relative = report_path.relative_to(notes).as_posix()
@@ -636,7 +627,6 @@ def launch_access(path: pathlib.Path) -> Generator[bool]:
 
 
 def record_executor(args: argparse.Namespace, pid: int) -> None:
-    """起動した実プロセスを、親の中断後も排他の検収で使えるよう保存する。"""
     value = getattr(args, "batch_manifest", None)
     if value is None:
         return
@@ -655,7 +645,6 @@ def _pin_prepared(manifest: dict[str, Any], *, executor: session_registry.Proces
             continue
         path = pathlib.Path(value)
         dedicated = path.parent == managed_temp.temp_root_path() and path.name.startswith(f"{_PREPARE_TEMP_PREFIX}-")
-        # 旧prepareの親は元記録のstemから決まり、待ちのセッションIDと異なる場合がある。  # pyfltr: allow-comment
         legacy = path.parent.parent == managed_temp.temp_root_path() and path.name.startswith("session-review-")
         if not dedicated and not legacy:
             continue
@@ -663,7 +652,6 @@ def _pin_prepared(manifest: dict[str, Any], *, executor: session_registry.Proces
             scope = managed_temp.contained_target(path / "bundle/scope.json")
             if not scope.is_file():
                 raise ValueError(f"準備資料が見つからない: {path}。元の記録を確かめ、新しいbatchとして準備し直してください")
-            # 旧領域はwork-dirの親が掃引単位なので、実行者の表示もその直下に置く。  # pyfltr: allow-comment
             directory = path
             if executor is not None:
                 directory = managed_temp.create_session_temp("review-batch-owner", path.parent) if legacy else scope.parent
@@ -674,7 +662,6 @@ def _pin_prepared(manifest: dict[str, Any], *, executor: session_registry.Proces
 
 
 def dispatch(args: argparse.Namespace, execute: Callable[[argparse.Namespace], int]) -> int:
-    """全repo共通排他の下で、既存run-skillによる各回の実行と結果確定を行う。"""
     if args.timeout <= 0 and getattr(args, "resume_record", None) is None:
         outcome.report_failure(
             "--timeoutは正の秒数で指定する", next_action="--timeoutを省略するか正の秒数で再実行する", check=Check.MISTAKE
@@ -683,7 +670,6 @@ def dispatch(args: argparse.Namespace, execute: Callable[[argparse.Namespace], i
 
     manual = not os.environ.get(session_review.LAUNCH_ENV) and not getattr(args, "scheduled", False)
     weekly = weekly_schedule.work_of_scope(skill_modes.invocation_scope(args.skill, args.args))
-    # 週次の作業の可否は_run_weeklyが作業ごとの共通の判定で決める。  # pyfltr: allow-comment
     if not manual and weekly is None and config.resolve_mutable_setting("session_review_auto_start") == "false":
         session_review.launch_result()
         return 0
@@ -707,7 +693,6 @@ def dispatch(args: argparse.Namespace, execute: Callable[[argparse.Namespace], i
 
 
 def _finish_batch(manifest: dict[str, Any], path: pathlib.Path) -> int:
-    """保存済み範囲の分析と報告のローカルcommitを確認して、同じbatchだけを確定する。  pyfltr: allow-comment"""
     diagnostics: _FailureDiagnostics | None = None
     try:
         notes = session_review.resolve_report_notes(manifest.get("report_notes"))
@@ -717,7 +702,6 @@ def _finish_batch(manifest: dict[str, Any], path: pathlib.Path) -> int:
             {"notes": str(notes), "status": "report-committed" if gap is None else gap.reason},
         )
         if gap is not None:
-            # ファイル名やOIDを失敗キーに含めると同じ原因のAWIが重複する。  # pyfltr: allow-comment
             diagnostics = {"report_sync": {"reason": gap.reason, **gap.detail}}
             raise ValueError(f"report-unsynced: 報告の同期を確認できない（{gap.reason}）")
         return run_skill_batch_finalize.complete_batch(manifest, path)
@@ -753,7 +737,6 @@ def _resume_batch(args: argparse.Namespace, execute: Callable[[argparse.Namespac
         if (finished := run_skill_batch_finalize.resume_finished_analysis(manifest, path)) is not None:
             return finished
         if any(prepared.get("work_dir") for prepared in manifest["prepared"]):
-            # 掃引の使用中判定から削除までの間に、期限超過の準備資料を再び使い始めない。  # pyfltr: allow-comment
             with sweep_access(managed_temp_paths.temp_root(), managed_temp_paths.state_root(create=False)) as locked:
                 if not locked:
                     outcome.report_failure(
@@ -841,8 +824,6 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             old = run_skill_batch_interruption.judge(path)
         earlier = run_skill_batch_interruption.earlier_runs(runs, old) if interrupted else []
         if interrupted and not earlier:
-            # 端末の停止などで実行プロセスだけが終了した回は、原因を示す診断を持たない。
-            # 1回目は報告と抑止にせず対象を待ちに残し、同じ対象が続けて中断した場合に失敗として報告する。
             session_review.BatchWriter(path).retry_interrupted(_INTERRUPTED_REASON)
             print(f"実行プロセスが終了した振り返りを再試行の対象へ戻した: {path}", file=sys.stderr)
         elif old["status"] == "running" or any(
@@ -860,7 +841,6 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
     attempted: set[str] = set()
     prepare_failed = False
     while targets := _targets(manual=manual, attempted=attempted):
-        # hookから排他取得までの競合と、同じ呼び出し内での連続自動起動も防ぐ。
         if not manual and not session_review.auto_start_due(now=time.time()):
             break
         attempted.update(target["key"] for target in targets)
@@ -890,7 +870,6 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
                 with session_review_preparation.batch():
                     prepared_items, failed, deferred = _prepare_targets(targets)
             except session_review_preparation.LedgerSaveError:
-                # 未確定の資料を回収してから、従来どおり対象ごとの管理表保存と縮退判定で準備し直す。 pyfltr: allow-comment
                 for _, prepared in prepared_items:
                     with contextlib.suppress(managed_temp.ManagedTempError):
                         managed_temp.cleanup_managed_temp(prepared["work_dir"])
@@ -955,11 +934,9 @@ def _prepare_targets(
         try:
             prepared = _prepare(target)
         except ValueError as error:
-            # 1対象の準備失敗で残りの対象と、回答済みの過去UWIを取り込むモデル起動を止めない。
             failed.append((target, str(error)))
             continue
         if prepared is None:
-            # 選定後の活動再開は正常な延期であり、失敗抑止せず次の機会へ残す。
             deferred.add(target["key"])
             continue
         prepared_items.append((target["key"], prepared))
@@ -969,7 +946,6 @@ def _prepare_targets(
 def _prepare_failure(
     runs: pathlib.Path, target_repo: str, failed: list[tuple[session_review_storage.PendingTarget, str]]
 ) -> None:
-    """準備に失敗した対象群だけを独立した失敗記録へ移し、既存の失敗報告と抑止へ渡す。"""
     run_id = uuid.uuid4().hex
     path = runs / f"{run_id}.json"
     initial: session_review_storage.BatchInput = {

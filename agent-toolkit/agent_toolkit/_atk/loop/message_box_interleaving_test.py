@@ -1,19 +1,3 @@
-"""`tell`の共有の受付で、並行する送り手と2つのスーパーバイザーの全ての順序を列挙して確かめる（有界の網羅検査）。
-
-実際の`message_box.post`・`message_box.claim`と実Gitを、`git_sync_interleaving_test.py`と同じ枠組み（Gitの起動と
-ロックの取得の直前で止め、1つずつ進める全ての組み合わせを列挙する）で動かす。
-送り手Tと2つのスーパーバイザーS1・S2は別々のprivate-notesの複製を使い、共有の資源はremoteだけである。
-各スーパーバイザーは1回だけ受付を取得して印をpushし、後続の取得は他の主体が動かない状態でS1・S2の順に2回ずつ行う。
-届けた伝言は、製品の取り込み（`Inbox._claim_messages`）で項目にし、契約に残る指示（`kept`）まで反映する。
-性質: 伝言は失われず（remoteにある）、印の順序は全ての複製で同じである。どの伝言も同じ場所へ2回届かない。
-1回限りの伝言は1つのスーパーバイザーからだけ届き、宛先があればその場所に限る。
-1回限りの伝言の取り消しの知らせは、伝言を受け取ったスーパーバイザーへ1回だけ届き、届く前に取り下げた伝言には出さない。
-続けて守る指示は、取り消しと置き換えの後の有効な指示が、全部の場所の契約へ同じ形で残る。
-範囲と実行コマンドは`.claude/skills/git-sync-interleavings/SKILL.md`の「tellの共有の受付」にある。
-
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -37,15 +21,10 @@ from agent_toolkit._testing import git_repository, interleaving_mutants
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _MESSAGE = "1800000000000000000-sender-1"
-"""取り消しのシナリオで、先に受付へ置いておく伝言の名前。  pyfltr: allow-comment"""
 _SUPERVISORS = ("S1", "S2")
 _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT", ("last-mark-wins", "kept-to-one-place", "follower-by-own-mark")
 )
-"""既知の誤りの版。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「検査が働く証拠」にある。
-
-pyfltr: allow-comment
-"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -53,9 +32,7 @@ class _Scenario:
     key: str
     name: str
     sent: dict[str, object]
-    """送り手が書く伝言。  pyfltr: allow-comment"""
     kept: bool = False
-    """先に置く伝言か、送る伝言が、続けて守る指示か。  pyfltr: allow-comment"""
 
     @property
     def target(self) -> str | None:
@@ -108,8 +85,6 @@ class _Verdict:
 
 
 class _Receiver(supervisor_inbox.Inbox):
-    """製品の取り込みだけを動かし、届けた項目はその場で受理されたとする。  pyfltr: allow-comment"""
-
     def __init__(self, name: str, notes: pathlib.Path) -> None:  # pylint: disable=super-init-not-called
         self.state = supervisor_records.State(supervisor_id=name)
         self.box = notes
@@ -133,7 +108,6 @@ class _Receiver(supervisor_inbox.Inbox):
 
 
 _HERE = threading.local()
-"""実行中のスレッドが演じるスーパーバイザーの場所。`place.current`の代わりに読ませる。  pyfltr: allow-comment"""
 
 
 def _judge(repositories: _Repositories, scenario: _Scenario, run: frame._Run, receivers: dict[str, _Receiver]) -> _Verdict:  # noqa: SLF001
@@ -258,7 +232,6 @@ def _summary(scenario: _Scenario, verdicts: list[_Verdict], seconds: float) -> s
 
 
 def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
-    """既知の誤りの版を当てる。  pyfltr: allow-comment"""
     if _MUTANT == "kept-to-one-place":
         interleaving_mutants.replace(
             monkeypatch, message_box.View, "broadcast", _MUTANT, lambda _real: lambda _view, _stem: False
@@ -288,13 +261,7 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
     interleaving_mutants.replace(monkeypatch, message_box, "git_command", _MUTANT, make)
 
 
-pytestmark = [
-    pytest.mark.skipif(
-        frame._MODE not in ("all", "first"),  # noqa: SLF001
-        reason="全ての順序を実Gitで実行する重い検査のため通常の試験から外す。実行方法は.claude/skills/git-sync-interleavings/SKILL.md",
-    ),
-    *HEAVY_SCENARIO_MARKS,
-]
+pytestmark = list(HEAVY_SCENARIO_MARKS)
 
 
 @pytest.mark.usefixtures("scheduled_git")

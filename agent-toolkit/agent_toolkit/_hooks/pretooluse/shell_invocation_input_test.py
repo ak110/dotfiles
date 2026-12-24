@@ -1,5 +1,3 @@
-"""公開PreToolUse入力で、シェル起動の値付きオプションと本文を区別する。"""
-
 import pytest
 
 from agent_toolkit._testing.pretooluse_support import _additional_context, _run

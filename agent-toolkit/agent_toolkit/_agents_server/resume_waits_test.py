@@ -1,5 +1,3 @@
-"""`_agents_server/resume_waits.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
 import pytest
@@ -26,12 +24,6 @@ def test_finalize_normal_body_keeps_unobserved_child_at_idle_or_eof(finished: bo
 
 @pytest.mark.parametrize("keep_resume_chain", [False, True])
 def test_finalize_pending_result_records_remaining_wait_targets_and_keeps_error(keep_resume_chain: bool) -> None:
-    """保留結果の確定は残ったバックグラウンドタスクと孫sessionを既存の`error`へ併合し、継続の連鎖では記録しない。
-
-    全ての確定の契機（期限到来、ストリーム終端、`kill`、`send_message`、孫sessionの監視）でこの共通処理を実行する。
-    既存の`error`を置き換えると、失敗の内容や先に記録した未観測の孫sessionが失われる。
-    継続の連鎖（過負荷と利用上限の待機後の継続）は同じsessionで新しいturnを始めるため、確定した結果を公開しない。
-    """
     session = state.SessionState("parent-1", "/tmp")
     session.hold_result(
         turn_state.BackgroundWait(
@@ -136,7 +128,6 @@ def test_clearing_wait_only_removes_the_matching_reason(clear_overload: bool, ho
 def test_usage_recovery_requires_a_newer_measured_window_of_the_same_limit(
     limit_type: str, row: dict[str, object], account: str | None, observed_offset: int, expected: bool, monkeypatch
 ) -> None:
-    """同じアカウント・同じ枠の、再試行待ちより新しい観測で使用率が上限未満の時だけ回復とする。  pyfltr: allow-comment"""
     monkeypatch.setattr(usage_settings, "read_metadata", lambda _engine: {"account": "fixture", "contract": "max"})
     usage_refresh.record_claude_report({"rate_limits": {"limits": [row]}}, account=account or "fixture", contract="max")
     observed = max(window["observed_at"] for window in usage_observation.latest_windows("claude", account or "fixture"))
@@ -154,7 +145,6 @@ def test_usage_recovery_ignores_a_rejected_window(monkeypatch) -> None:
 
 @pytest.mark.usefixtures("agents_server_isolation")
 def test_usage_recovery_is_not_hidden_by_a_later_notice_without_usage(monkeypatch) -> None:
-    """ほかの担当が動く間、使用率のない5時間枠の通知が届き続けても、`/usage`が示した回復を読む。  pyfltr: allow-comment"""
     monkeypatch.setattr(usage_settings, "read_metadata", lambda _engine: {"account": "fixture", "contract": "max"})
     rows = [{"kind": "session", "percent": 0}]
     usage_refresh.record_claude_report({"rate_limits": {"limits": rows}}, account="fixture", contract="max")
@@ -180,7 +170,6 @@ def test_usage_recovery_is_not_hidden_by_a_later_notice_without_usage(monkeypatc
 def test_usage_recovery_of_an_unknown_limit_needs_both_windows(
     weekly: int | None, session: int | None, offset: int, expected: bool, monkeypatch
 ) -> None:
-    """拒否された枠が不明なら、週の枠の新しい回復と、5時間枠が尽きていないことの両方を見る。  pyfltr: allow-comment"""
     monkeypatch.setattr(usage_settings, "read_metadata", lambda _engine: {"account": "fixture", "contract": "max"})
     values = {"weekly_all": weekly, "session": session}
     rows = [{"kind": kind, "percent": used} for kind, used in values.items() if used is not None]

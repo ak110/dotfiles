@@ -19,7 +19,7 @@ SessionStartが作成するセッションのmanaged-tempも、同じ理由でSe
 
 本処理は`agent-toolkit/hooks/hooks.json`で非同期（`"async": true`）に登録する。
 監査記録は`docs/development/audit-records-hooks-lifecycle.md`の「agent-toolkit/hooks/hooks.json：SessionEndの非同期化：2026年9月24日」にある。
-pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -44,14 +44,9 @@ lazy from agent_toolkit._hooks.background_tasks_entries import sweep_nested_laun
 _DISCARDED_REASON = "clear"
 
 _EXPIRY_SWEEP_INTERVAL_SECONDS = 24 * 60 * 60
-"""期限切れ状態の回収の間隔。保持期限（共有状態7日、hook状態14日）に対し、1日遅れても回収の結果は変わらない。"""
 
 
 def main(payload_text: str) -> int:
-    """期限切れ状態を回収し、会話破棄時だけ自セッション状態も削除する。
-
-    失敗時もSessionEndを通過させる。
-    """
     try:
         payload = json.loads(payload_text or "{}")
     except json.JSONDecodeError, ValueError:
@@ -65,7 +60,6 @@ def main(payload_text: str) -> int:
     if not isinstance(session_id, str) or not session_id:
         session_id = None
     discarded = payload.get("reason") == _DISCARDED_REASON
-    # SessionEndはモデルへの配送先を持たない。失敗した回収は次回の期限掃引で再試行する。
     if interval_gate.claim(state_paths.state_dir() / "sweeps" / "session-end", interval_seconds=_EXPIRY_SWEEP_INTERVAL_SECONDS):
         keep_root_session_id = (
             shared_roots.resolve_conversation_root_session_id({"CLAUDE_CODE_SESSION_ID": session_id})

@@ -27,15 +27,17 @@ def test_prepare_recheck_delivery(name, capsys) -> None:
     assert review_eval.main(["prepare", "--out", str(out), "--case", "draft-" + name]) == 0
     (prepared,) = _results(capsys)
     try:
-        initial = prepared["start"]["extra_params"]
+        initial = prepared["start"]["params"]
         assert "指摘の扱い" not in initial
         previous = pathlib.Path(prepared["previous"]).read_text(encoding="utf-8")
         assert initial["方針"] in previous
         assert f"未解決指摘: {count}" in previous
         followup = prepared["send_message"]
-        params = followup["extra_params"]
+        params = followup["params"]
         role = review_eval.CASES_PATH.parents[1] / "agent-toolkit/skills/delegate/roles/wi-draft-review.subagent.md"
-        prompt = launch_requests_continuation.continuation_prompt(f"出所: {role}", **followup)
+        prompt = launch_requests_continuation.continuation_prompt(
+            f"出所: {role}", instruction=followup["instruction"], extra_params=params
+        )
         assert params["方針"] in prompt and params["方針"] != initial["方針"]
         assert "再判定せよ" in prompt and params["指摘の扱い"] in prompt
         response = pathlib.Path(params["指摘の扱い"]).read_text(encoding="utf-8")

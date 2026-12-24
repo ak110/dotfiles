@@ -1,5 +1,3 @@
-"""posttooluseの契約テスト。"""
-
 import json
 import pathlib
 
@@ -94,7 +92,6 @@ def test_start_status_warns_only_when_the_same_request_makes_no_progress(capsys)
 def test_started_response_without_status_registers_the_child(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, tool: str, request_id: str
 ) -> None:
-    """非同期の起動が返す実際の応答で、子の終了観測・cwd・待機対象を登録する。  pyfltr: allow-comment"""
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
     for name in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION", "CODEX_THREAD_ID"):
         monkeypatch.delenv(name, raising=False)
@@ -147,12 +144,10 @@ def test_list_response_writes_conversation_root_alias(monkeypatch: pytest.Monkey
     ("operation", "structured", "expected"),
     [
         ("start", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}, {"remote-session"}),
-        # 統合前の起動ツール名を公開する従来のサーバーの応答も同じく扱う。
         ("start_custom", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}, {"remote-session"}),
         ("start_shell", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}, {"remote-session"}),
         ("send_message", {"delivery": "reply_started"}, {"remote-session"}),
         ("send_message", {"delivery": "reply_ambiguous"}, {"remote-session"}),
-        # 既存turnへ追送するsteerは、新しい待機対象として登録しない。
         ("send_message", {"delivery": "steered"}, set()),
     ],
 )
@@ -163,7 +158,6 @@ def test_start_and_reply_register_wait_target_for_caller(
     structured: dict[str, object],
     expected: set[str],
 ) -> None:
-    """開始または再開したsessionを、PostToolUseの呼出主体の待機対象へ登録する。"""
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
@@ -200,12 +194,6 @@ def test_reply_after_resume_registers_under_mcp_root_and_wait_collects_result(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`claude --resume`後の最初の操作が`send_message`でも、`atk agents wait`がそのturnの結果を受け取る。
-
-    MCPサーバーは起動時の識別子のルートへ書き、会話側は再開した会話の識別子で動く。
-    旧ルートの状態ディレクトリが残り索引が無い状態で、応答の`root_session_id`から索引を作成せず
-    環境変数のルートへ登録すると、待機は旧ルートを読んで対象不在で終わる。
-    """
     _isolate_conversation(monkeypatch, tmp_path, "conversation-session")
     _write_root_status(tmp_path, "conversation-session", [])
     mcp_root = _write_root_status(tmp_path, "mcp-root", [{"session_id": "remote-session", "status": "running"}])

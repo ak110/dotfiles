@@ -10,14 +10,13 @@ from pytools._internal._test_helpers import ok_result as _ok
 
 @pytest.fixture(name="windows_home")
 def _windows_home(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
-    """Windows 環境を装い、ホームと APPDATA を tmp_path 配下に振り向ける。"""
     monkeypatch.setattr(setup_sendto_shortcuts.pathlib.Path, "home", lambda: tmp_path)
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData" / "Roaming"))
     return tmp_path
 
 
 class TestRunPlatformGuard:
-    """非 Windows での no-op 動作。"""
+    pass
 
 
 class TestRunSendToMissing:
@@ -78,9 +77,6 @@ class TestRunShortcutCreation:
 
         assert setup_sendto_shortcuts.run().changed is True
         cmd_strings = [" ".join(c) for c in calls]
-        # .lnk 不在のため読み取りは行われず、Save() を含む生成コマンドのみ呼ばれる。
-        # 差し替えていないモジュール定義の `_SHORTCUTS` (TouchFile.lnk) のターゲットと .lnk パスが
-        # PowerShell コマンドに正しく組み込まれることもここで担保される。
         assert any("Save()" in s for s in cmd_strings)
         assert any(str(target) in s for s in cmd_strings)
         assert any(str(lnk) in s for s in cmd_strings)
@@ -108,8 +104,6 @@ class TestRunShortcutCreation:
         _, target, lnk = prepared
         lnk.touch()
         calls: list[list[str]] = []
-        # Windows のファイルシステムは case-insensitive。
-        # 大文字小文字が異なるだけのターゲットは一致とみなす。
         monkeypatch.setattr(
             setup_sendto_shortcuts.common,
             "run_subprocess",
@@ -140,7 +134,6 @@ class TestRunShortcutCreation:
         self, prepared: tuple[pathlib.Path, pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch
     ):
         _, _target, _lnk = prepared
-        # 生成側が exit 1 で失敗 → run() は False を返し、他の副作用は残さない
         calls: list[list[str]] = []
         monkeypatch.setattr(
             setup_sendto_shortcuts.common,
@@ -153,7 +146,6 @@ class TestRunShortcutCreation:
     def test_single_quote_in_path_is_escaped_in_powershell_command(
         self, windows_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ):
-        """PowerShell シングルクオート文字列内のエスケープが実コマンドへ反映される。"""
         sendto = windows_home / "AppData" / "Roaming" / "Microsoft" / "Windows" / "SendTo"
         sendto.mkdir(parents=True)
         odd = windows_home / "O'Dir"
@@ -181,7 +173,6 @@ class TestRunShortcutCreation:
 
         assert setup_sendto_shortcuts.run().changed is True
         cmd_strings = [" ".join(c) for c in calls]
-        # シングルクオートが PowerShell の '' (2連) へエスケープされている
         assert any("O''Dir" in s for s in cmd_strings)
         assert any("O''Tool.lnk" in s for s in cmd_strings)
 
@@ -218,6 +209,5 @@ class TestRunShortcutCreation:
 
         assert setup_sendto_shortcuts.run().changed is True
         cmd_strings = [" ".join(c) for c in calls]
-        # 両エントリの .lnk とターゲットが PowerShell コマンドへ展開される
         assert any("Tool1.lnk" in s and str(target1) in s for s in cmd_strings)
         assert any("Tool2.lnk" in s and str(target2) in s for s in cmd_strings)

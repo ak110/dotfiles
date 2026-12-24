@@ -10,13 +10,7 @@ else:
 
 
 class _LiteralScalarLoader(_SafeLoaderBase):
-    """スカラーノードの字面をそのまま`str`として構築する。 pyfltr: allow-comment
-
-    bool・int・float・null・timestampの各タグで標準的に使うコンストラクターを、
-    `construct_scalar`が返すノード文字列
-    （引用符解決後の生のYAML字面）へ差し替える。マッピング・シーケンスの構築は
-    選択した安全な基底ローダーの標準動作を維持するため、入れ子構造そのものは保持される。
-    """
+    pass
 
 
 def _construct_literal_scalar(loader: yaml.SafeLoader, node: yaml.Node) -> str:
@@ -55,17 +49,6 @@ def normalize_newlines(text: str) -> str:
 
 
 def parse_frontmatter(text: str, *, typed_keys: frozenset[str] = frozenset()) -> tuple[dict[str, typing.Any], str] | None:
-    r"""先頭のYAML frontmatterをマッピングとして解析し、本文とともに返す。 pyfltr: allow-comment
-
-    frontmatter区切り（先頭`---\\n`と閉じ`\\n---\\n`）がない場合、YAML構文が不正な場合、
-    トップレベルがマッピングでない場合はNoneを返す。空のfrontmatter（`---\\n---\\n`）は
-    空dictとして扱う。
-    スカラーは暗黙の型推論を経ない字面のままの文字列とする。`typed_keys`に属する項目だけは
-    YAML標準の推論結果を保持し、その項目が存在する入力に限り型付きのローダーで再解析する。
-    空のマッピングとYAML nullは区別し、後者はマッピングではないため受理しない。
-    本文は区切り直後から末尾までを一切加工せず（先頭改行の除去も末尾改行の追加もせず）返す
-    （本文が変化しないことは、`serialize_frontmatter`との往復後の本文文字列を直接比較して確認する）。
-    """
     text = text.removeprefix("\ufeff")
     if not text.startswith("---\n"):
         return None

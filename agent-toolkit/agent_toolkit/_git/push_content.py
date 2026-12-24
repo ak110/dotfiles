@@ -13,7 +13,6 @@ def _added_lines(commit: str, patch: str) -> Iterator[Content]:
         if line.startswith("diff --git "):
             number = 0
         elif not number and line.startswith("+++ "):
-            # core.quotePath=true の引用符内では非ASCII文字がUTF-8のバイトごとに8進表記される。  pyfltr: allow-comment
             name = line[4:].removesuffix("\t")
             path = ast.literal_eval("b" + name).decode("utf-8", "replace") if name.startswith('"') else name
         elif line.startswith("@@ "):
@@ -24,7 +23,6 @@ def _added_lines(commit: str, patch: str) -> Iterator[Content]:
 
 
 def _history(repo: pathlib.Path, revisions: list[str]) -> Iterator[Content]:
-    # 改名は新しいパスを取り出し、マージで解決された行は第一親からの差で拾う。  pyfltr: allow-comment
     log = ["-c", "core.quotePath=true", "log", "--root", "--diff-merges=first-parent", "--find-renames", "--no-color"]
     paths = command.run(
         [*log, "--format=%x00%H", "--name-only", "-z", "--diff-filter=AR", *revisions, "--"],
@@ -55,7 +53,6 @@ def _history(repo: pathlib.Path, revisions: list[str]) -> Iterator[Content]:
 
 
 def push_content(repo: pathlib.Path, updates: Iterable[str], *, remote_tips: Iterable[str]) -> Iterator[Content]:
-    """remote_tips には送信先で確認した全refのOIDを渡す。ローカルの追跡refは使わない。  pyfltr: allow-comment"""
     tips: set[str] = set()
     known = set(remote_tips)
     for line in updates:
@@ -72,7 +69,6 @@ def push_content(repo: pathlib.Path, updates: Iterable[str], *, remote_tips: Ite
             oid = header.splitlines()[0].removeprefix("object ")
         tips.add(oid)
     if tips:
-        # 別端末から送られた未取得の枝は履歴の除外に使えない。送信する側の欠落はgit logで失敗させる。  pyfltr: allow-comment
         objects = command.run(
             ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
             repo,

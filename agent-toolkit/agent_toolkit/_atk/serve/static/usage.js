@@ -1,4 +1,5 @@
-import {orderedHosts, textWithIdentifiers, recordUpdateSuccess, recentlyObserved, runUpdateRetry, setBusy, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
+import {orderedHosts, textWithIdentifiers, recentlyObserved, loadingState, runUpdateRetry, setBusy, BASE_PATH, SERVE_HOST} from "./common.js";
+import {createCurrentRead} from "./current_read.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, meterRow, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 import {renderPayg, usePaygSnapshot, updateRemotePaygHosts} from "./usage_payg.js";
@@ -8,13 +9,8 @@ const refreshButton = document.getElementById("usage-refresh");
 const antigravity = document.getElementById("usage-antigravity");
 const antigravityLoading = document.getElementById("usage-antigravity-loading");
 const antigravityWindows = document.getElementById("usage-antigravity-windows");
-let waitingForUpdate = false;
-// pyfltr: allow-comment 自動の読み直しの間に押された「再取得」。読み直しが終わったら、改めて取得を求める。
-let waitingForRefresh = false;
-let refreshingByUser = false;
 const providerNames = {claude: "Claude", codex: "Codex"};
 const providers = Object.keys(providerNames);
-let pending = false;
 let timer;
 let data;
 
@@ -24,7 +20,6 @@ function link(text, href) {
   return node;
 }
 
-// pyfltr: allow-comment リセット予定を過ぎた枠は今の値を持たないため、行を出さない。
 function settleWindow(window, now) {
   return Number.isFinite(window.resets_at) && window.resets_at <= now ? null : window;
 }
@@ -33,7 +28,6 @@ function measuredAt(window) {
   return window.usage_observed_at ?? window.observed_at ?? -Infinity;
 }
 
-// pyfltr: allow-comment 端末をまたぐ統合では、行は最新の観測を採用し、Claudeの使用率は同じ枠（サーバーが分の境界にそろえたリセット時刻の一致）で最も新しく読み取った値を使う。
 function mergedWindow(windows) {
   const latest = windows.reduce((kept, window) => (window.observed_at ?? -Infinity) > (kept.observed_at ?? -Infinity) ? window : kept);
   if (latest.engine !== "claude" || !Number.isFinite(latest.resets_at)) return latest;
@@ -43,7 +37,6 @@ function mergedWindow(windows) {
   return {...latest, used_percent: reading.used_percent, usage_observed_at: measuredAt(reading), forecast: reading.forecast};
 }
 
-// pyfltr: allow-comment 期間のある枠は時刻が分からなくても次回リセットの行を残し、過ぎた時刻は次回として示さない。
 function nextReset(seconds, now) {
   return Number.isFinite(seconds) && seconds > now ? resetTime(seconds, now) : "不明";
 }
@@ -69,14 +62,12 @@ function quota(window, now, id, prediction, sharedPeriod) {
   return row;
 }
 
-// pyfltr: allow-comment 同じ対象（全体・モデルなど）の枠の行のまとまり。行は自分の余白を持つため、間を空けずに積む。
 function quotaGroup() {
   const group = element("section", "", "metric-quota-group ui-stack");
   group.dataset.density = "flush";
   return group;
 }
 
-// pyfltr: allow-comment 対象が複数ある時だけ見出しを付け、行を字下げして見出しとの対応を示す。
 function headQuotaGroup(group, name) {
   for (const row of group.children) row.classList.add("ui-nested");
   group.prepend(element("h4", name));
@@ -98,14 +89,12 @@ function observedRecently(usage, engine) {
   return times.length > 0 && recentlyObserved(Math.max(...times) * 1000);
 }
 
-// pyfltr: allow-comment 失敗した製品の表示中の値が全て最近の観測なら、自動更新の失敗を知らせない。通信自体の失敗は、値を持つ製品を対象にする。
 function quietFailure(usage) {
   const reported = usage?.refresh_failures?.length ? providers.filter(engine => refreshFailure(usage, engine)) : [];
   const engines = reported.length ? reported : providers.filter(engine => usage?.windows?.some(window => window.engine === engine));
   return engines.length > 0 && engines.every(engine => quietEngine(usage, engine));
 }
 
-// pyfltr: allow-comment 認証の失敗は待っても直らず、ユーザーの操作が要るため、値が新しくても知らせる。
 function quietEngine(usage, engine) {
   return observedRecently(usage, engine) && !refreshFailure(usage, engine)?.includes("認証");
 }
@@ -125,7 +114,6 @@ function hostEntries(payload, reportFailure) {
 }
 
 let lastReportFailure = false;
-// pyfltr: allow-comment 同じアカウントの全ホストのうち最新の完全取得を境界にし、それより前の観測でその取得に無い枠を除く。
 function latestReportFetch(members) {
   return members.map(member => member.usage.report_fetch)
     .filter(fetch => Number.isFinite(fetch?.at) && Array.isArray(fetch.windows))
@@ -156,7 +144,6 @@ function render(payload, reportFailure = lastReportFailure) {
   }
   if (notices.childElementCount) body.append(notices);
   const showLinks = entries.some(entry => entry.usage);
-  // pyfltr: allow-comment 公式の利用状況へのリンクは、画面上部の縦の領域を増やさないよう再取得ボタンと同じ行に置く。
   const links = document.getElementById("usage-official-links");
   if (!links.childElementCount) {
     links.append(...providers.map(engine => link(providerNames[engine] + "公式", url[engine])));
@@ -191,7 +178,7 @@ function render(payload, reportFailure = lastReportFailure) {
       section.append(provider);
       if (members[0].pending) {
         section.setAttribute("aria-busy", "true");
-        section.append(element("p", "取得中…", "secondary-text"));
+        section.append(loadingState(`${name}の利用枠を取得中`));
         headings.set(heading, hosts);
         body.append(section);
         continue;
@@ -254,7 +241,6 @@ function render(payload, reportFailure = lastReportFailure) {
         values(recovery, [["在庫", `${available}回`]]);
         section.append(recovery);
       }
-      // pyfltr: allow-comment アカウントを確認できない端末は別の区画に分け、見出しの端末名で示す。理由の文は、消す操作のない端末で出続け、一時的な失敗で出入りするため出さない。
       if (section.childElementCount === 1 && engine === "claude" && members.some(member => !member.host)) {
         section.append(element("p", "利用枠をまだ観測していません。", "empty-state"));
       }
@@ -302,20 +288,15 @@ async function request(path, body) {
   return result;
 }
 
-async function update(force) {
-  if (pending) {
-    waitingForUpdate = true;
-    if (force) waitingForRefresh = true;
-    renderRefreshButton();
-    return;
-  }
-  pending = true;
-  refreshingByUser = force;
-  if (!data) document.getElementById("usage-loading").hidden = false;
-  renderRefreshButton();
-  try {
+let usageBusy = {reading: false, options: null, queued: null};
+const usageRead = createCurrentRead({
+  screen: "usage", key: "refresh", message: "利用枠を取得できません。", target: "usage",
+  read: async (_target, {options}) => {
     const requestedAt = Date.now();
-    const next = force ? await request("/api/usage/refresh", {force: true}) : await request("/api/usage");
+    const next = options.force ? await request("/api/usage/refresh", {force: true}) : await request("/api/usage");
+    return {next, requestedAt};
+  },
+  show: ({next, requestedAt}) => {
     remoteHostList = orderedHosts(next.payg_remote_hosts).slice(1);
     remoteUsage.clear();
     for (const [host, sample] of Object.entries(next.remote_usage ?? {})) remoteUsage.set(host, sample);
@@ -325,29 +306,30 @@ async function update(force) {
       renderAntigravity(next.antigravity);
     }
     data = next;
-    const failed = Boolean(data.refresh_failures?.length) && (data.manual || !quietFailure(data));
-    render(data, failed);
-    if (failed) {
-      setDisplayedReadError("usage", "refresh", "利用枠を取得できません。", () => update(false), retryFromNotice);
-    } else {
-      recordUpdateSuccess("usage", "refresh");
-    }
-    refreshButton.toggleAttribute("data-concealed", failed && !data.refreshing);
-  } catch {
-    setDisplayedReadError("usage", "refresh", "利用枠を取得できません。", () => update(false), retryFromNotice);
-  } finally {
-    pending = false;
-    refreshingByUser = false;
-    const refreshNext = waitingForRefresh;
-    waitingForRefresh = false;
+    render(data, reportsFailure(data));
+  },
+  problem: ({next}) => reportsFailure(next) ? new Error("利用枠を取得できません。") : null,
+  // 失敗の帯が出ると見出しの再取得は隠れるため、そこにあった操作位置を帯の再取得へ移す。
+  // pyfltr: allow-comment(判断の理由)
+  beforeNotice: () => {
+    const pressed = document.activeElement === refreshButton;
+    return () => { if (pressed) document.querySelector("#update-status button").focus({preventScroll: true}); };
+  },
+  retryManually: retryFromNotice,
+  onBusy: state => {
+    usageBusy = state;
     renderRefreshButton();
-    document.getElementById("usage-loading").hidden = true;
-    antigravityLoading.hidden = !data?.antigravity_refreshing;
-    if (waitingForUpdate) {
-      waitingForUpdate = false;
-      void update(refreshNext);
-    }
-  }
+    document.getElementById("usage-loading").hidden = !state.reading || Boolean(data);
+    antigravityLoading.hidden = state.reading ? antigravityLoading.hidden : !data?.antigravity_refreshing;
+  },
+});
+
+function reportsFailure(usage) {
+  return Boolean(usage.refresh_failures?.length) && (usage.manual || !quietFailure(usage));
+}
+
+function update(force) {
+  return usageRead.refresh(force ? {force} : {});
 }
 
 function renderAntigravity(result) {
@@ -377,7 +359,6 @@ function renderAntigravity(result) {
       const expired = Number.isFinite(window.resets_at) && window.resets_at <= now;
       const showRemaining = Number.isFinite(window.remaining_fraction) && !expired;
       const used = showRemaining ? 100 * (1 - window.remaining_fraction) : null;
-      // pyfltr: allow-comment 期間の分かる枠だけを、ClaudeとCodexと同じ見込みの計算へ載せる。観測時刻は取得した時刻とする。
       const prediction = duration && showRemaining
         ? forecast({used_percent: used, resets_at: window.resets_at, duration_seconds: duration, observed_at: result.observed_at}, now)
         : {kind: "missing"};
@@ -405,14 +386,16 @@ function retryFromNotice() {
   return runUpdateRetry("usage", refreshProviders);
 }
 
+function refreshRequested() {
+  return Boolean(usageBusy.options?.force || usageBusy.queued?.force);
+}
+
 function renderRefreshButton() {
-  // pyfltr: allow-comment 値を示した後の自動の読み直しの間は押せるので、処理中と示さない。
-  const busy = (pending && !data) || refreshingByUser || waitingForRefresh || Boolean(data?.refreshing);
-  setBusy(refreshButton, busy);
+  setBusy(refreshButton, (usageBusy.reading && !data) || refreshRequested() || Boolean(data?.refreshing));
 }
 
 function refreshProviders() {
-  if (!refreshingByUser && !waitingForRefresh && !data?.refreshing) return update(true);
+  if (!refreshRequested() && !data?.refreshing) return update(true);
 }
 
 function visibility() {

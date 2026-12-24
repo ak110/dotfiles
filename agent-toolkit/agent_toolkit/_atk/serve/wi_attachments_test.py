@@ -46,7 +46,6 @@ def _item(name: str, data: bytes) -> dict[str, str]:
 
 
 def _repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, quart.Quart, str]:
-    """WIと添付を1件ずつcommitしたprivate-notesと、その画面のアプリ、WIの本文を返す。  pyfltr: allow-comment"""
     notes = git.init_repository(tmp_path / "notes", initial_branch="main")
     entry = write_awi(notes, _NAME)
     folder = notes / "attachments" / _STEM
@@ -216,7 +215,6 @@ async def test_oversized_body_is_refused_without_an_internal_error(
     tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, path: str
 ) -> None:
     _notes, app, _content = _repository(tmp_path)
-    # ブラウザーと同じく大きさを先に伝える。サーバーは本文を読まずに断る。  pyfltr: allow-comment
     headers = {"Content-Type": "application/json", "Content-Length": str(1 << 40)}
     response = await app.test_client().post(path, data=b"{}", headers=headers)
     assert response.status_code == 413
@@ -250,16 +248,13 @@ async def test_answer_posts_and_edits_keep_attachments_in_the_same_commit(tmp_pa
     assert names() == ["a.txt", "b.txt", "old.txt"]
     assert git.git_output(notes, "status", "--porcelain") == ""
 
-    # 拒否した添付があれば、投稿も書かない。  pyfltr: allow-comment
     before = _snapshot(notes)
     assert (await answer("3件目", edit_latest=False, attachments=[_item("a.txt", b"x")])).status_code == 400
     assert (await answer("3件目", edit_latest="no")).status_code == 400
     assert _snapshot(notes) == before
 
-    # 文が同じでも、添付の変更は保存する。  pyfltr: allow-comment
     assert (await answer("2件目 attachment:b.txt", edit_latest=True, attachments=[_item("c.txt", b"c")])).status_code == 200
     assert names() == ["a.txt", "b.txt", "c.txt", "old.txt"]
-    # `edit_latest`を省いた要求は、最後の投稿を書き換える。  pyfltr: allow-comment
     assert (await answer("", removed_attachments=["b.txt", "c.txt"])).status_code == 200
     assert bodies() == ["1件目 attachment:a.txt"]
     assert names() == ["a.txt", "old.txt"]

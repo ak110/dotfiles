@@ -47,14 +47,13 @@ _AGE_HOURS = 72
 
 
 class UnsafeWindowsUpgradeEnvironment(UpgradeCheckError):
-    """フル更新検証がWindowsの実ユーザーの状態を変えうる。"""
+    pass
 
 
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 
 
 def _configure_standard_streams() -> None:
-    """標準出力と標準エラーをUTF-8へ統一する。"""
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if isinstance(sys.stderr, io.TextIOWrapper):
@@ -69,7 +68,6 @@ def run_command(
     runner: Runner = subprocess.run,
     diagnostic: pathlib.Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """子プロセスを実行し、失敗時は診断出力を保った例外を送出する。"""
     command = [os.fspath(argument) for argument in arguments]
     started = time.perf_counter()
     status: int | str = "起動失敗"
@@ -120,7 +118,7 @@ def resolve_old_commit(repo: pathlib.Path, current_oid: str, *, runner: Runner =
     """更新元にする旧版の公開commitを、公開履歴の第一親から選ぶ。
 
     第一親だけをたどるのは、配布されなかった統合前のcommitを旧版の候補から除くためである。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     timestamp = int(_git_value(repo, "show", "-s", "--format=%ct", current_oid, runner=runner))
     cutoff = timestamp - (_AGE_HOURS * 60 * 60)
@@ -139,7 +137,7 @@ def windows_old_commit(repo: pathlib.Path, event: str, branch: str) -> str:
 
     作業ブランチのpushでは、現在のcommitの祖先にある公開版から選ぶ。
     分岐後の公開を取り込んでいない作業ブランチでも検証できるようにするためである。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     current = _git_value(repo, "rev-parse", "HEAD")
     published = "refs/remotes/origin/master"
@@ -158,11 +156,10 @@ def windows_old_commit(repo: pathlib.Path, event: str, branch: str) -> str:
 
 
 def require_ancestor(repo: pathlib.Path, old_oid: str, current_oid: str, *, runner: Runner = subprocess.run) -> None:
-    """更新元が更新先の祖先であることを確かめる。 pyfltr: allow-comment
-
-    masterのリリースがdevelopへ取り込まれる前のdevelopを更新先にすると、配布物のバージョンが更新元より下がり、
+    """masterのリリースがdevelopへ取り込まれる前のdevelopを更新先にすると、配布物のバージョンが更新元より下がり、
     dotfilesユーザーの更新では起きない降格を検証する。
     2026-12-06には、降格でWindowsの`codex plugin add`が失敗し、原因を取り込み漏れと区別できなかった。
+    pyfltr: allow-comment(判断の理由)
     """
     command = ["git", "-C", os.fspath(repo), "merge-base", "--is-ancestor", old_oid, current_oid]
     try:
@@ -235,13 +232,8 @@ def run_upgrade_check(
     keep_verification_root: bool = False,
     old_ref: str | None = None,
 ) -> None:
-    r"""ローカルremoteから更新元コミットを導入し、検証対象コミットへの更新を最後まで試す。
-
-    検証はユーザーの永続状態を前後で変えないことも成功条件とする。
-    `keep_verification_root`は、job終了時に破棄される使い捨てのCI runnerで検証rootの削除を省く。
-    Windowsでは導入物を含む検証rootの削除だけで約1分を要するためである。
-    Windowsでは使い捨てのGitHub-hosted runnerに限り、`HKCU\\Environment`を検証前の状態へ戻す。
-    両プラットフォームで通常profile側の監視ディレクトリの直下の項目名を前後で比べ、差分があれば検証を失敗させる。
+    r"""`keep_verification_root`は、job終了時に破棄される使い捨てのCI runnerで検証rootの削除を省く。
+    Windowsでは導入物を含む検証rootの削除だけで約1分を要するためである。 pyfltr: allow-comment(判断の理由)
     """
     if (platform_name == "windows" or sys.platform == "win32") and not (
         os.environ.get("GITHUB_ACTIONS") == "true"
@@ -256,6 +248,7 @@ def run_upgrade_check(
         )
     # 名前解決は親のmiseのshimを返し得るため、このスクリプトを起動したuv本体を環境変数`UV`から取る。
     # uvは0.6.0以降、起動したすべての子プロセスへ`UV`を渡す（https://docs.astral.sh/uv/reference/environment/ ）。
+    # pyfltr: allow-comment(外部制約)
     uv_path = os.environ.get("UV")
     if not uv_path:
         raise UpgradeCheckError(
@@ -294,7 +287,6 @@ def run_upgrade_check(
             keep_verification_root=keep_verification_root,
         )
     except BaseException:
-        # 検証自体の失敗を優先して返すため、差分は元の例外を保ったまま標準エラーへ書く。
         leaks = restore_and_compare(registry, saved_registry, watch_dirs, profile_before)
         if leaks:
             print(leak_message(leaks), file=sys.stderr)
@@ -362,7 +354,6 @@ def verify_upgrade_inputs(
     requirement = script_python_requirement(script)
     env.pop("UV_PYTHON", None)
     if platform_name == "windows":
-        # 初期適用が成功しても検証先に管理Pythonがない場合がある。  # pyfltr: allow-comment
         run_command(
             (uv, "python", "install", "--no-bin", "--no-registry", "--", requirement), cwd=checkout, env=env, runner=runner
         )
@@ -372,7 +363,8 @@ def verify_upgrade_inputs(
     env["UV_PYTHON"] = str(require_inside(install_dir, "Python", python))
 
 
-# 単独起動でagent_toolkitをimportせず、_common/service_distribution.pyのNAMESPACE_NAMEをコピーする。  pyfltr: allow-comment
+# 単独起動で`agent_toolkit`をimportせず、`_common/service_distribution.py`の`NAMESPACE_NAME`をコピーする。
+# pyfltr: allow-comment(連動先)
 _SERVICE_NAMESPACE = re.compile(r"agents-server(?:-(?:standard|elevated))?(?:-isolated-[0-9a-f]{64})?")
 
 
@@ -483,7 +475,8 @@ def _perform_isolated_upgrade(
     run_command(("git", "clone", "--branch", _BRANCH, bare_repo, checkout), runner=runner)
     env = isolated_environment(home, pathlib.Path(uv_path), platform_name, temp_root)
     verify_upgrade_environment(temp_root.resolve(), env, platform_name)
-    # 更新元のlockに対応するwheelがないPythonをuvが選ばないよう、初期適用だけ固定する。  pyfltr: allow-comment
+    # 更新元のlockに対応するwheelがないPythonをuvが選ばないよう、初期適用だけ固定する。
+    # pyfltr: allow-comment(判断の理由)
     initial_env = dict(env)
     if (pin := old_python_pin(source_repo, old_oid, runner=runner)) is not None:
         initial_env["UV_PYTHON"] = pin
@@ -512,7 +505,8 @@ def _perform_isolated_upgrade(
     try:
         apply_old_version(1)
     except UpgradeCheckError as first_error:
-        # 更新元の並行起動の競合は検証対象で直せないため、同じ検証homeで1回だけ再試行する。  pyfltr: allow-comment
+        # 更新元の並行起動の競合は検証対象で直せないため、同じ検証homeで1回だけ再試行する。
+        # pyfltr: allow-comment(判断の理由)
         print(
             redact_secrets(
                 f"更新元コミット{old_oid}の初期適用に失敗したため、同じコミットで1回だけ再試行する。元の診断: {first_error}"
@@ -536,7 +530,6 @@ def _perform_isolated_upgrade(
     verify_upgrade_environment(temp_root.resolve(), env, platform_name)
     register_upgrade_checkout(checkout, env, platform_name)
     verify_upgrade_inputs(temp_root.resolve(), checkout, bare_repo, env, platform_name, runner=runner)
-    # 初期適用の警告は、検証対象への更新の判定から分離する。
     for log in update_log_files(home):
         log.unlink()
     updated = run_command(platform_entrypoint(checkout, platform_name), cwd=checkout, env=env, runner=runner)
@@ -556,7 +549,7 @@ def release_tags(repo: pathlib.Path, current_oid: str, *, runner: Runner = subpr
     """検証対象のcommitのランチャーとstatusLineに対応する配布タグを返す。
 
     配布物はCIの成功後にリリースのワークフローが公開するため、同じCIの検証の時点では存在しない場合がある。
-    このタグだけを探して見つからない案内に限り、更新の失敗と区別する。  pyfltr: allow-comment
+    このタグだけを探して見つからない案内に限り、更新の失敗と区別する。 pyfltr: allow-comment(判断の理由)
     """
     oid = _git_value(repo, "rev-parse", f"{current_oid}:rust/atk-launcher", runner=runner)
     manifest = _git_value(repo, "show", f"{current_oid}:rust/claude-statusline/Cargo.toml", runner=runner)

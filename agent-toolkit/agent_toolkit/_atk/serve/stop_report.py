@@ -1,7 +1,5 @@
-"""停止が長引いた時に、終わりを待たせている処理をログへ残す。
-
-systemdは停止の上限（`TimeoutStopSec`、10秒）でSIGKILLを送り、その後は何を待っていたかを調べられない。
-pyfltr: allow-comment
+"""systemdは停止の上限（`TimeoutStopSec`、10秒）でSIGKILLを送り、その後は何を待っていたかを調べられない。
+pyfltr: allow-comment(外部制約)
 """
 
 import asyncio
@@ -17,7 +15,7 @@ import psutil
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 REPORT_SECONDS = 7.0
-"""停止要求から記録までの時間。2026-12-24のeuryaleの正常な停止は最長5秒だった。  pyfltr: allow-comment"""
+"""停止要求から記録までの時間。2026-12-24のeuryaleの正常な停止は最長5秒だった。 pyfltr: allow-comment(判断の理由)"""
 
 _COMMAND_CHARS = 300
 
@@ -25,7 +23,6 @@ _logger = logging.getLogger(__name__)
 
 
 def arm(loop: asyncio.AbstractEventLoop) -> None:
-    """プロセスが先に終われば、何も残さない。  pyfltr: allow-comment"""
     timer = threading.Timer(REPORT_SECONDS, _report, (loop,))
     timer.name = "atk-serve-stop-report"
     timer.daemon = True
@@ -60,7 +57,7 @@ def _threads() -> list[str]:
 
 
 def _tasks(loop: asyncio.AbstractEventLoop) -> list[str]:
-    """別のスレッドから読むため、読む途中で終わったタスクは読めないことがある。  pyfltr: allow-comment"""
+    """別のスレッドから読むため、読む途中で終わったタスクは読めないことがある。 pyfltr: allow-comment(判断の理由)"""
     lines = []
     for task in asyncio.all_tasks(loop):
         try:

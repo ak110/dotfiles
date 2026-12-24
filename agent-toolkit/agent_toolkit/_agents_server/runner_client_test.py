@@ -1,9 +1,3 @@
-"""runnerで動く担当を、起動した側の操作だけで起動・追送・中断・破棄し、結果を受け取る。
-
-常駐とプロセスの分離は、同じプロセスのスレッドで動かすrunnerに、モデルのCLIは代役に置き換える。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -19,6 +13,7 @@ from agent_toolkit._agents_server import (
     runner,
     runner_client,
     runner_manager,
+    runner_requests,
     runner_wait,
     session_handoff,
     state,
@@ -27,6 +22,7 @@ from agent_toolkit._atk import lane_records, lane_workers, managed_temp
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import (
     agents_db,
+    agents_db_storage,
     delegated_session,
     message_format,
     session_registry,
@@ -49,11 +45,10 @@ async def test_start_followup_wait_and_stop(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    async with conversation(tmp_path, monkeypatch) as (_manager, backend):
+    async with conversation(tmp_path, monkeypatch):
         started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="調べ")
         agent_id = started["session_id"]
         assert agents_db.is_agent_id(agent_id) and started["root_session_id"] == "root-session"
-        assert backend.prompts == [], "今の側でも起動した"
         assert session_registry.resolve(agent_id).phase is session_registry.Phase.RUNNING
         assert [row["session_id"] for row in (await mcp_tools.list_sessions())["sessions"]] == [agent_id]
         assert (await mcp_tools.show_session(agent_id))["label"] == "調べ"
@@ -66,7 +61,6 @@ async def test_start_followup_wait_and_stop(
         assert request is not None and _REQUEST in request and "<!-- atk m" not in request, "起動の依頼として読めない"
         assert session_registry.resolve(agent_id).phase is session_registry.Phase.ENDED
 
-        # 終わった担当への追送は、別のrunnerが同じ会話を再開して答える。  pyfltr: allow-comment
         reply = await mcp_tools.send_message(agent_id, "追加: 書き込み順も調べる", delivery_id="d1")
         assert reply["delivery"] == "reply_started", reply
         assert "previous_result" not in reply
@@ -86,10 +80,9 @@ async def test_start_followup_wait_and_stop(
 async def test_send_reads_agents_saved_by_a_version_with_more_fields(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """続ける担当か、同じ会話のほかの担当を、項目の多い新しい版が保存した後も追送できる。  pyfltr: allow-comment"""
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agents = [(await start_explore(manager, caller))["session_id"] for _ in range(2)]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agents = [(await start_explore(asker, caller))["session_id"] for _ in range(2)]
         for agent_id in agents:
             await ended(agent_id)
         with agents_db.connect() as connection:
@@ -177,7 +170,6 @@ async def test_kill_without_waiting_leaves_the_result_to_the_wait(
 async def test_kill_result_survives_a_runner_that_stops_before_the_end(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, timeout: int
 ) -> None:
-    """落ちた後の担当の終わりは、応答を待つ中断へ返すか、待機で1回だけ届ける。  pyfltr: allow-comment"""
     monkeypatch.setattr(Engine, "interrupt", AsyncMock())
     async with conversation(tmp_path, monkeypatch):
         agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
@@ -204,9 +196,9 @@ async def test_kill_result_survives_a_runner_that_stops_before_the_end(
 async def test_agent_survives_a_long_write_of_another_process(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(agents_db, "WRITE_WAIT_SECONDS", 0.3)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    monkeypatch.setattr(agents_db_storage, "WRITE_WAIT_SECONDS", 0.3)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         with agents_db.connect() as writer:
             writer.execute("BEGIN IMMEDIATE")
             place.release.set()
@@ -225,9 +217,9 @@ async def test_start_nobody_takes_is_withdrawn_and_runs_on_the_current_side(
 ) -> None:
     place.takes = False
     monkeypatch.setattr(runner_client, "TAKE_SECONDS", 0.05)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+    async with conversation(tmp_path, monkeypatch) as asker:
         with pytest.raises(ActionableError):
-            await start_explore(manager, caller)
+            await start_explore(asker, caller)
     with agents_db.connect() as connection:
         (row,) = connection.execute("SELECT id, state FROM agents").fetchall()
     assert row["state"] == "closed"
@@ -240,25 +232,23 @@ async def test_start_nobody_takes_is_withdrawn_and_runs_on_the_current_side(
 async def test_process_loop_agents_belong_to_the_supervisor(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, starter: str
 ) -> None:
-    """オーケストレーターが始めた担当も、交代で宛先が変わらないようスーパーバイザーに属す。  pyfltr: allow-comment"""
     directory = orchestrator_identity.supervisor_directory()
     directory.mkdir(parents=True)
     (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": "root-session"}), encoding="utf-8")
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        orchestrator = await start_explore(manager, caller, "orchestrate")
+    async with conversation(tmp_path, monkeypatch) as asker:
+        orchestrator = await start_explore(asker, caller, "orchestrate")
     environment = {
         "supervisor": {},
         "new-orchestrator": {agents_db.AGENT_ENV: orchestrator["session_id"], "AGENT_TOOLKIT_DELEGATED_SESSION": "1"},
         "orchestrator-command": {
             delegated_session.RERUN_CALLER: orchestrator["session_id"],
             "AGENT_TOOLKIT_DELEGATED_SESSION": "1",
-            # 従量課金の接続で動くオーケストレーターの環境には、その接続の鍵がある。  # pyfltr: allow-comment
             "ANTHROPIC_API_KEY": "dummy-connection-key",
         },
     }[starter]
-    async with conversation(tmp_path, monkeypatch, **environment) as (manager, _backend):
-        started = await start_explore(manager, caller)
+    async with conversation(tmp_path, monkeypatch, **environment) as asker:
+        started = await start_explore(asker, caller)
     with agents_db.connect() as connection:
         agent = agents_db.agent(connection, started["session_id"])
     assert agent is not None
@@ -274,9 +264,9 @@ async def test_failed_start_is_reported_without_a_second_attempt(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     place.start_error = RuntimeError("起動の失敗")
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+    async with conversation(tmp_path, monkeypatch) as asker:
         with pytest.raises(ActionableError, match="起動の失敗"):
-            await start_explore(manager, caller)
+            await start_explore(asker, caller)
 
 
 @pytest.mark.asyncio
@@ -290,8 +280,8 @@ async def test_every_engine_runs_and_continues_on_the_new_side(
     engine: str,
 ) -> None:
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        started = await start_explore(manager, caller, f"{engine}:gpt-test/medium")
+    async with conversation(tmp_path, monkeypatch) as asker:
+        started = await start_explore(asker, caller, f"{engine}:gpt-test/medium")
         agent_id = started["session_id"]
         assert agents_db.is_agent_id(agent_id) and started["engine"] == engine
         await ended(agent_id)
@@ -306,8 +296,8 @@ async def test_next_candidate_may_use_another_engine(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     place.missing = {"agy"}
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        started = await start_explore(manager, caller, f"agy:gemini-test/low,{HAIKU}")
+    async with conversation(tmp_path, monkeypatch) as asker:
+        started = await start_explore(asker, caller, f"agy:gemini-test/low,{HAIKU}")
         assert started["engine"] == "claude"
 
 
@@ -319,10 +309,9 @@ async def test_agent_waiting_for_its_child_continues_and_returns_only_the_last_r
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """子の起動をエンジンの出力から読めなくても、DBの親子の対応から子を待つ。  pyfltr: allow-comment"""
     place.waits_for_child = True
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        parent = (await start_explore(manager, caller, "opencode:test/model"))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        parent = (await start_explore(asker, caller, "opencode:test/model"))["session_id"]
         child: dict[str, Any] = {
             "agent_id": "a2-child",
             "owner_root": "root-session",
@@ -355,8 +344,8 @@ async def test_agent_waiting_for_its_child_continues_and_returns_only_the_last_r
 async def test_send_to_a_busy_engine_is_answered_at_once_and_delivered_next(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller, "agy:gemini-test/low"))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller, "agy:gemini-test/low"))["session_id"]
         assert (await mcp_tools.send_message(agent_id, "追加", delivery_id="d"))["delivery"] == "queued"
         assert len(place.prompts) == 1
         place.release.set()
@@ -370,12 +359,11 @@ async def test_runner_agent_starts_only_children_of_the_new_side(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     place.release.set()
-    async with conversation(tmp_path, monkeypatch, **{agents_db.AGENT_ENV: "a2-parent"}) as (manager, backend):
+    async with conversation(tmp_path, monkeypatch, **{agents_db.AGENT_ENV: "a2-parent"}) as asker:
         writer = await mcp_tools.start(
             str(caller), prompt=_REQUEST, mode="write", model_type=HAIKU, model_override="user_instruction"
         )
-        child = await start_explore(manager, caller)
-        assert backend.prompts == []
+        child = await start_explore(asker, caller)
         with agents_db.connect() as connection:
             children = [row["id"] for row in agents_db.children(connection, "a2-parent")]
         assert children == [writer["session_id"], child["session_id"]]
@@ -404,7 +392,6 @@ async def test_handoff_replaces_the_conversation_and_keeps_the_agent(
             successor = await mcp_tools.start(handoff_from=agent_id, prompt="残りの工程")
             assert successor["session_id"] == agent_id and successor["cwd"] == str(caller)
             await ended(agent_id)
-            # 会話を再開した後も、起動の時に認めたモデルの指定で交代できる。  # pyfltr: allow-comment
             await mcp_tools.send_message(agent_id, "追加の指示")
             await ended(agent_id)
         assert agents_db.seat(before) == agent_id and len(agents_db.same_worker(before)) >= 2
@@ -430,7 +417,6 @@ async def test_agent_whose_process_stopped_can_be_handed_off(
     capsys: pytest.CaptureFixture[str],
     ending: str,
 ) -> None:
-    """続けて失敗したか、落ちている間に中断した担当も、終わった担当として交代と追送ができる。  pyfltr: allow-comment"""
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, _message_id: True)
     async with conversation(tmp_path, monkeypatch):
@@ -468,8 +454,8 @@ async def test_result_after_a_failed_agent_is_continued_is_delivered(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, _message_id: True)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         place.crashes = True
         await ended(agent_id)
         while _conversation_state(agent_id)[0] != "done":
@@ -487,7 +473,6 @@ async def test_result_after_a_failed_agent_is_continued_is_delivered(
 async def test_failed_handoff_returns_to_the_previous_conversation(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """会話を始めた候補が枠切れになり、次の候補も始められない交代は、失敗と返した後で動かない。  pyfltr: allow-comment"""
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     place.release.set()
     unavailable: set[str] = {"claude-session-2"}
@@ -524,7 +509,6 @@ async def test_failed_handoff_returns_to_the_previous_conversation(
 async def test_handoff_starts_without_a_steward_that_knows_it(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """更新の前から残る常駐は、交代の依頼を持つ担当を始めない。  pyfltr: allow-comment"""
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     place.release.set()
     async with conversation(tmp_path, monkeypatch):
@@ -565,12 +549,12 @@ async def test_lane_has_one_worker_until_it_ends_and_its_successor_may_take_over
     prompt = f"{header}\n担当種別: レーン担当\n所有登録: {path}"
     lane = lane_workers.Lane(path, record)
 
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+    async with conversation(tmp_path, monkeypatch) as asker:
 
         async def start() -> Any:
             override = "モデル設定の上書き: 工程=delegate; 指定値=claude:haiku/low; 区分=user_instruction。"
             with state.MODEL_OVERRIDE_RECORD.set(override):
-                return await runner_client.start(manager, "delegate", prompt, str(caller), label=None, model_type=HAIKU)
+                return await runner_client.start(asker, "delegate", prompt, str(caller), label=None, model_type=HAIKU)
 
         worker = (await start())["session_id"]
         assert lane_workers.is_working(lane)
@@ -601,3 +585,33 @@ async def test_contract_change_reaches_the_agent_and_its_record(
     assert not reply.get("warnings"), reply
     assert "work-contract-update" in place.prompts[-1] and "担当Bへ訂正する。" in place.prompts[-1]
     assert "- 担当B: 書式確認" in contract.read_text(encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_first_save_of_a_conversation_waits_for_the_disk(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner_requests, "SAVE_SECONDS", 0.0)
+    saved: list[bool] = []
+    update = agents_db.update
+
+    def record(connection: Any, agent_id: str, *, synced: bool = True, **options: Any) -> None:
+        update(connection, agent_id, synced=synced, **options)
+        if options.get("conv_id") is not None:
+            saved.append(synced)
+
+    started = runner_manager.RunnerManager._save_started_session
+
+    async def after_periodic_saves(self: runner_manager.RunnerManager, session: state.SessionState) -> Any:
+        await until(lambda: bool(saved))
+        session.touch()
+        await until(lambda: len(saved) > 1)
+        return await started(self, session)
+
+    monkeypatch.setattr(agents_db, "update", record)
+    monkeypatch.setattr(runner_manager.RunnerManager, "_save_started_session", after_periodic_saves)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        assert saved[:2] == [True, False]
+        place.release.set()
+        await ended(agent_id)

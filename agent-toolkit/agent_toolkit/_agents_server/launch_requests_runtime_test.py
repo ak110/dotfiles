@@ -1,10 +1,6 @@
-"""`_agents_server/launch_requests.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
 import importlib.util
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import json
 import pathlib
 import shutil
@@ -53,7 +49,6 @@ def _declare_startup_document(document: pathlib.Path, reference: str) -> None:
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_public_start_native_recovery_uses_an_available_generator(tmp_path, monkeypatch, host, case, entry_available):
-    """native資料の公開start失敗で、検出した生成元の公開コマンドだけを案内する。"""
     document = _write_declared_task_document(tmp_path)
     if case == "sibling":
         original_root = task_documents.document_plugin_root(document)
@@ -92,7 +87,6 @@ async def test_public_start_native_recovery_uses_an_available_generator(tmp_path
             return str(generator) if entry_available else None
         return original_which(name, *args, **kwargs)
 
-    # 修正前も公開startを呼び出すため、標準ライブラリ側の検出境界を差し替える。
     monkeypatch.setattr(shutil, "which", which)
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kw: [(host, "model", "high")])
     async with _manager_with_fake("claude") as (manager, _backend):
@@ -189,7 +183,6 @@ async def test_public_task_start_delivers_the_actual_child_host_and_project_mate
     codex_cli = codex_plugin_cli(codex["installed"], other=claude_inventory)
 
     def run(args, **kwargs):
-        # Codexは設定済みmarketplaceの一覧から照会を始めるため、一覧の取得を1回の導入情報の取得と数える。
         if args[0] == "codex" and args[1:3] == ["plugin", "marketplace"]:
             observed.append((args[0], kwargs["cwd"]))
         return codex_cli(args, **kwargs)
@@ -322,7 +315,6 @@ def test_imported_server_keeps_role_documents_after_distribution_removal(
     else:
         assert stable != source
         shutil.rmtree(source)
-    # 読み込み直したモジュールは共通fixtureの差し替えを受けないため、全体作業契約を明示する。
     whole = tmp_path / "work-contract.md"
     whole.write_text("目的: 配布物の消失後の解決を確かめる\n", encoding="utf-8")
     model_type, prompt, _kind, _handoff = requests.task_document_request(

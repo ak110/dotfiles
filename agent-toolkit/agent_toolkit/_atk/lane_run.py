@@ -1,6 +1,5 @@
-"""レーンの通常AWI1件を、下調べから統合まで順に進める。  pyfltr: allow-comment
-
-工程の順序とモデルの根拠は`docs/development/design-process-loop.md`「1件を進めるコマンド」にある。
+"""工程の順序とモデルの根拠は`docs/development/design-process-loop.md`「1件を進めるコマンド」にある。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -48,7 +47,9 @@ lazy from agent_toolkit._atk import lane_merge_queue, publisher_gate
 
 _MANUALS = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-wi" / "references" / "lane-run"
 _RETENTION_SECONDS = 30 * 24 * 60 * 60
-"""`lane-runs/`の工程の記録を残す秒数。レーンの回収後もコストを数えるため、回収とは別に期限で消す。  pyfltr: allow-comment"""
+"""`lane-runs/`の工程の記録を残す秒数。レーンの回収後もコストを数えるため、回収とは別に期限で消す。
+pyfltr: allow-comment(判断の理由)
+"""
 _READ_TOOLS = "Bash,Read"
 _WRITE_TOOLS = "Bash,Read,Edit,Write,Skill"
 _BUDGETS = {"read": 1, "work": 8, "repair": 5, "review": 3, "fix": 5, "check": 3}
@@ -79,13 +80,12 @@ _RESUME = (
 )
 
 _NEXT_ACTION = "\n次の操作: "
-"""利用枠の保護が返す文で、理由と次の操作を分ける区切り。  pyfltr: allow-comment"""
 
 _BlockerKind = typing.Literal["conflict", "environment", "question", "other"]
 
 
 class _Refused(Exception):
-    """何も起動せずに断る。  pyfltr: allow-comment"""
+    pass
 
 
 class _Verification(typing.NamedTuple):
@@ -99,8 +99,6 @@ class _VerificationFailure(typing.NamedTuple):
 
 
 class _Blocked(Exception):
-    """作業ツリーとcommitを残して止まり、`blocked`を報告する。  pyfltr: allow-comment"""
-
     def __init__(self, step: str, kind: _BlockerKind, reason: str, *, handoff: str = "") -> None:
         super().__init__(reason)
         self.step = step
@@ -109,11 +107,11 @@ class _Blocked(Exception):
 
 
 class _TargetAdvanced(Exception):
-    """`atk lane submit`の検証中に統合先が進み、取り込み直しが要る。  pyfltr: allow-comment"""
+    pass
 
 
 class _Unreported(Exception):
-    """起動した後に止まり、報告も保存できない。  pyfltr: allow-comment"""
+    pass
 
 
 _STOPS = (_Blocked, ValueError, OSError, subprocess.SubprocessError)
@@ -143,7 +141,6 @@ def _sweep(current: pathlib.Path) -> None:
 
 @contextlib.contextmanager
 def _exclusive(directory: pathlib.Path) -> Generator[int]:
-    """同じ登録での二重の実行を断る。子へ渡したロックは、本体だけが止まっても子が終わるまで残る。  pyfltr: allow-comment"""
     with (directory / "run.lock").open("a+", encoding="utf-8") as stream:
         try:
             file_lock.acquire_lock(stream, blocking=False)
@@ -166,7 +163,6 @@ def _sole_worker(record_path: pathlib.Path, registration: dict[str, typing.Any])
 
 
 def is_running(record_path: pathlib.Path, registration: dict[str, typing.Any]) -> bool:
-    """この登録の`lane-run`か、その子が動いているか。  pyfltr: allow-comment"""
     directory = _run_directory(record_path, registration)
     if not (directory / "run.lock").exists():
         return False
@@ -184,7 +180,6 @@ def _child_environment(step: str) -> dict[str, str]:
     for name in (
         lane_records.SESSION_ENV,
         delegated_session.HANDOFF_PATH_ENV,
-        # `shell`の担当の5分の保持を引き継ぐと、試験を待つ間にキャッシュが失効して作り直しになる。  pyfltr: allow-comment
         "CLAUDE_CODE_PROMPT_CACHE_TTL",
     ):
         environment.pop(name, None)
@@ -269,13 +264,10 @@ class _Run:
         return lane_records.git(self.worktree, *argv)
 
     def check_startable(self) -> None:
-        # 判定が登録を正規化して書き換えるため、複製に対して呼ぶ。  pyfltr: allow-comment
         allocated = lane_records.allocation(copy.deepcopy(self.registration))
         outcome = self.data["outcome"]
-        # 統合を終えて報告の前に止まった時だけは、続きから報告する。  pyfltr: allow-comment
         reported = (outcome or {}).get("phase") == "integrated"
         integrating = self.steps and self.steps[-1]["step"] == "integrate"
-        # 外した項目が残るレーンも、報告まで終えた後は担当が続ける。  pyfltr: allow-comment
         if reported or (allocated["integrated"] and not integrating):
             raise _Refused(Check.MISTAKE.explain("統合済み" + (f"。報告は{outcome['report']}" if outcome else "")))
         self.wis = allocated["lane_wis"]
@@ -305,7 +297,6 @@ class _Run:
             raise _Refused(Check.DATA.explain("このコマンドの記録がないのに、作業ツリーに未commitの変更がある"))
 
     def check_integrable(self) -> None:
-        """統合できない場所では、統合の直前で止まらないよう、始める前に断る。  pyfltr: allow-comment"""
         root = pathlib.Path(self.registration["repo"])
         if lane_merge_queue.settings(root, f"refs/heads/{self.registration['base_branch']}") is not None:
             raise _Refused(
@@ -353,7 +344,6 @@ class _Run:
 
     @contextlib.contextmanager
     def command_step(self, name: str) -> Generator[None]:
-        """会話を持たない工程を記録し、止まれば失敗として残す。  pyfltr: allow-comment"""
         step = self.begin(name, None, None)
         try:
             yield
@@ -370,12 +360,9 @@ class _Run:
     def check_quota(self, name: str) -> None:
         if self.override is not None and self.override not in self.data["quota_overrides"]:
             self.data["quota_overrides"].append(self.override)
-        # 起動済みのレーンの続きの工程と、理由を渡した起動は、着手済みの作業を仕上げる起動に数える。  pyfltr: allow-comment
         if (reason := self.blocked_reason(self.launched or self.override is not None)) is None:
             return
-        # 仕上げの起動なら通る時は、上限到達ではなくペース保護が新しい作業を止めている。  pyfltr: allow-comment
         if not self.launched and self.override is None and self.blocked_reason(True) is None:
-            # 理由に続く共用の「次の操作」はリセット待ちだけを示すため、この入口の操作へ置き換える。  pyfltr: allow-comment
             raise _Refused(
                 f"Claudeの週の利用枠のペース保護が起動を止めている: {reason.partition(_NEXT_ACTION)[0]}{_NEXT_ACTION}"
                 "着手済みの作業の仕上げなら、同じコマンドに`--quota-override <理由>`を付けて再実行する。"
@@ -407,7 +394,8 @@ class _Run:
             *("-p", "--model", model, "--effort", "medium", "--output-format", "json"),
             *("--tools", tools, "--allowedTools", tools, "--disallowedTools", *_DENIED),
             *("--setting-sources", "project", "--strict-mcp-config"),
-            # commitのhookがプロジェクトのスキルの起動を求めるため、書き込む工程では無効にしない。  pyfltr: allow-comment
+            # commitのhookがプロジェクトのスキルの起動を求めるため、書き込む工程では無効にしない。
+            # pyfltr: allow-comment(判断の理由)
             *(() if writes else ("--disable-slash-commands",)),
             *("--max-budget-usd", str(_BUDGETS[name]), "--resume" if resume else "--session-id", session_id),
         ]
@@ -431,7 +419,6 @@ class _Run:
         output.write_text(text, encoding="utf-8")
         total = result.get("total_cost_usd")
         if total is not None:
-            # 再開した会話の`total_cost_usd`は前の工程の分を含む累計で返る。  # pyfltr: allow-comment
             total -= sum(past["cost_usd"] or 0 for past in self.steps if past["session_id"] == session_id)
         step.update(output=str(output), cost_usd=total)
         failure: _Blocked | None
@@ -464,7 +451,6 @@ class _Run:
         return None
 
     def write(self, name: str, model: str, session_id: str | None = None, request: str = "") -> dict[str, typing.Any]:
-        """実装か直しを1回行う。会話の記録があれば続け、なければ手順と下調べから新しく始める。  pyfltr: allow-comment"""
         last = self.steps[-1]
         if last["step"] == name and last["status"] == "failed":
             session_id = last["session_id"]
@@ -477,7 +463,6 @@ class _Run:
         return self.claude(name, model, request, resume=resume, check=lambda text: self.check_written(name, text))
 
     def judge(self, name: str, written: dict[str, typing.Any], base: str, session_id: str | None) -> dict[str, typing.Any]:
-        """レビューか直しの確認を1回行い、判定を読む。  pyfltr: allow-comment"""
         diff = self.git("diff", base, written["head"])
         material = f"# 差分（{base}..{written['head']}）\n\n{diff}\n\n# 実装の担当の返却\n\n{_text(written)}\n"
         if command := self.verification().argv:
@@ -496,11 +481,6 @@ class _Run:
         return self.claude(name, "sonnet", prompt, resume=resume, check=check)
 
     def verification(self, *, integrating: bool = False) -> _Verification:
-        """プロジェクトが統合の前に求める検証のargvを返す。定めがなければ空。
-
-        `integrating`では、統合先を取り込んだ後の検証（`integration-verification`、なければ`verification`）を返す。
-        pyfltr: allow-comment
-        """
         path = self.worktree / "pyproject.toml"
         if not path.is_file():
             return _Verification([], None)
@@ -519,7 +499,6 @@ class _Run:
         return _Verification([*command, self.git("merge-base", self.target, "HEAD")] if command else [], retry_code)
 
     def run_verification(self, *, integrating: bool = False) -> _VerificationFailure | None:
-        """今のHEADで検証を実行し、失敗した時だけ出力の末尾と全文の所在を返す。  pyfltr: allow-comment"""
         command, retry_code = self.verification(integrating=integrating)
         if not command:
             return None
@@ -562,15 +541,12 @@ class _Run:
         return failure.detail if failure is not None else None
 
     def verified(self, written: dict[str, typing.Any]) -> dict[str, typing.Any]:
-        """実装か直しの結果を検証に通し、失敗は同じ会話が1回だけ直す。合格した書き込みの工程を返す。  pyfltr: allow-comment"""
         following = self.steps[self.steps.index(written) + 1 :]
         own = list(itertools.takewhile(lambda step: step["step"] in {"verify", "repair"}, following))
         repairs = [step for step in own if step["step"] == "repair"]
         repaired = next((step for step in repairs if step["status"] == "done"), None)
-        # 次の工程へ進んだ後の再開では、作業ツリーは後の直しか取り込みの状態なので、合格を取り直さない。  pyfltr: allow-comment
         if len(own) < len(following):
             return repaired or written
-        # 直しの途中で止まった時は、残った変更があるため検証せずに直しを続ける。  pyfltr: allow-comment
         failure = "" if repairs and repaired is None else self.verify()
         if failure is None:
             return repaired or written
@@ -590,14 +566,12 @@ class _Run:
         return f"出力の全文: {step['output']}\n{_text(step)[-_FAILURE_LENGTH:]}"
 
     def develop(self) -> tuple[dict[str, typing.Any], dict[str, typing.Any]]:
-        """下調べからレビューの合格まで進め、最後の実装の工程と、合格を出した工程を返す。  pyfltr: allow-comment"""
         model = self.data["model"]
         if self.completed("read") is None:
             self.claude("read", "haiku", self.manual("reader"))
         written = self.verified(self.completed("work") or self.write("work", model))
         base = self.git("merge-base", self.target, written["head"])
         verdict = review = self.completed("review") or self.judge("review", written, base, None)
-        # Sonnetの直しで修正要が残った時だけ、Opusが同じ会話を引き継いでもう1回直す。  pyfltr: allow-comment
         for index, fixer in enumerate([model, "opus"] if model == "sonnet" else [model]):
             if _passed(verdict):
                 break
@@ -622,7 +596,6 @@ class _Run:
             f"実装の担当の返却:\n{returns}",
             f"レビューの判定:\n{_text(verdict).strip()}",
         ]
-        # 作業項目の節の構造を変えないよう、返却の見出し記号を外す。  pyfltr: allow-comment
         note = re.sub(r"^#+ +", "", "\n\n".join(sections), flags=re.MULTILINE)
         if sources := list(dict.fromkeys(source for found in _WATCH.findall(returns) for source in found.split(","))):
             note = "\n".join(line for line in note.splitlines() if not _WATCH.search(line))
@@ -630,7 +603,6 @@ class _Run:
         return note
 
     def adoptions(self, notes: dict[str, str]) -> list[str]:
-        """採用メモのある項目を採用し、割当の残りを処置せずに残すオプションを返す。  pyfltr: allow-comment"""
         options = []
         for wi in self.wis:
             if wi in notes:
@@ -676,7 +648,6 @@ class _Run:
         return True
 
     def integrate(self, approved: str, notes: dict[str, str]) -> pathlib.Path:
-        """合格したHEADへ統合先を取り込み、`atk lane submit`で採用まで終えて、結果のパスを返す。  pyfltr: allow-comment"""
         if not lane_integration.in_progress(json.loads(self.record_path.read_text(encoding="utf-8")), self.worktree):
             try:
                 self.check_integrable()
@@ -698,11 +669,11 @@ class _Run:
                     raise _Blocked("integrate", "other", Check.MISTAKE.explain(f"合格したHEAD（{approved}）の後に変更がある"))
                 if not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
                     self.merge("integrate", self.target, "統合先")
-                # 専用の検証は、合格したHEADのままでも、まだ確かめていない内容を含む。  pyfltr: allow-comment
+                # 専用の検証は、合格したHEADのままでも、まだ確かめていない内容を含む。
+                # pyfltr: allow-comment(判断の理由)
                 changed = self.git("rev-parse", "HEAD") != approved
                 unverified = changed or self.verification(integrating=True) != self.verification()
                 if unverified and (failure := self.run_verification(integrating=True)):
-                    # 順番を待つ検証の間に統合先が進んだ時は、取り込み直して検証する。  pyfltr: allow-comment
                     if failure.retry_same_head and not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
                         continue
                     status = "は判定待ち" if failure.retry_same_head else "が失敗した"
@@ -714,7 +685,6 @@ class _Run:
                 continue
             except ValueError as error:
                 conflicted = self.abort_merge()
-                # 失敗の間に統合先が進んでいれば、取り込み直して検証からやり直す。  pyfltr: allow-comment
                 if not conflicted and not landed and not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
                     continue
                 kind: _BlockerKind = "conflict" if conflicted else "other"
@@ -811,10 +781,6 @@ def _start(args: argparse.Namespace, blocked_reason: Callable[[bool], str | None
 
 
 def main(argv: Sequence[str] | None = None, *, blocked_reason: Callable[[bool], str | None]) -> int:
-    """`blocked_reason`はClaudeの利用枠の保護が起動を止める理由を返し、層をまたぐため入口が渡す。  pyfltr: allow-comment
-
-    引数は、着手済みの作業を仕上げる起動か。
-    """
     args = _build_parser().parse_args(argv)
     try:
         return _start(args, blocked_reason)

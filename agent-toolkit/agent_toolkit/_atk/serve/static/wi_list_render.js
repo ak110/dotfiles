@@ -1,4 +1,3 @@
-// WI一覧の行・状態・条件の描画と検索パラメーター。
 import {
   KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, repositoryName, wiState
 } from "./wi_state.js";
@@ -21,8 +20,6 @@ function unansweredQuestion(entry) {
   return entry.kind === 'uwi' && entry.answered === false && !TERMINAL_STATES.has(entry.state);
 }
 export function stateLabel(state) { return STATE_LABELS[state] || state || '不明'; }
-// inboxの回答済みuwiは表示だけをansweredにし、色は保存状態inboxのバッジと同じにする。
-// 状態フィルター・件数・操作の可否は保存状態で判定する。
 function displayState(entry) {
   if (entry.state === 'inbox' && Date.parse(entry.cooldown_until) > Date.now()) return 'cooldown';
   if (entry.state === 'inbox' && entry.kind === 'uwi' && entry.answered === true) return 'answered';
@@ -38,14 +35,14 @@ const DISPLAY_REASONS = {
   'release-pending': 'blocked',
 };
 
-// UWIの回答待ちと、公開後の確認の公開待ちも、依存の未充足と同じく、ユーザーが一覧で区別する必要はないため`blocked`にまとめる。 pyfltr: allow-comment
+// UWIの回答待ちと、公開後の確認の公開待ちも、依存の未充足と同じく、ユーザーが一覧で区別する必要はないため`blocked`にまとめる。
+// pyfltr: allow-comment(判断の理由)
 function blockedLabel(entry) {
   if (!entry.blocked_reason || entry.blocked_reason === 'cooldown-until') return '';
   if (entry.startable_together) return '一括着手可';
   return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }
 
-// pyfltr: allow-comment 行のリンクの読み上げは、表示（略称・バッジ）と同じ文字を同じ順で並べる。未確認の返事は行の地の色だけで示すため、言葉で補う。
 function updateEntryStateDisplay(entry, button, badge, title, repository) {
   const state = displayState(entry);
   const label = entryStateText(entry);
@@ -75,7 +72,6 @@ export function refreshCooldownDisplays() {
     .map(entry => Date.parse(entry.cooldown_until)).filter(value => value > Date.now());
   if (remaining.length) {
     const next = Math.min(...remaining);
-    // setTimeoutが扱える遅延の範囲で予約し、長い期限は次の予約で再判定する。
     wiState.cooldownTimer = setTimeout(() => {
       refreshCooldownDisplays();
       if (Date.now() >= next) void loadEntries({showLoading: false});
@@ -96,9 +92,6 @@ function appendTextCell(row, className, value) {
   return cell;
 }
 
-// ラベル列（状態のセル）に出すチップの種類はここだけで決める。 pyfltr: allow-comment
-// ユーザーの要件（2026-12-08の発話「この列は幅を狭く保って、余計な情報勝手に足すな」）により、列の幅を狭く保ち、 pyfltr: allow-comment
-// ユーザーが求めた情報だけを置く。種類を足す時は、その表示をユーザーが求めたかを確かめ、画面試験の種類の一覧も直す。 pyfltr: allow-comment
 export const STATUS_CHIP_KINDS = Object.freeze({
   state: 'state-badge',
   mergePending: 'merge-pending-badge',
@@ -147,7 +140,6 @@ export function refreshRepositoryDisplays() {
 function renderEntry(entry) {
   const item = document.createElement('li');
   item.className = 'entry-row list-row ui-table-row';
-  // 未確認の返事がある行は、閉じたUWIでも読む対象なので、済んだ行の灰色にしない。 pyfltr: allow-comment
   item.dataset.terminal = String(TERMINAL_STATES.has(entry.state) && entry.unconfirmed_reply !== true);
   item.setAttribute('role', 'row');
   if (wiState.detailPendingKeys.has(entryKey(entry))) item.setAttribute('aria-busy', 'true');
@@ -197,7 +189,6 @@ function renderEntry(entry) {
     history.pushState({atkEntry: true}, '', button.href);
     void selectEntry(entry, button);
   });
-  // 狭幅の固定列ではリンクの当たり判定がセル内に収まる。行の余白でも同じ項目を開く。  pyfltr: allow-comment
   item.addEventListener('click', event => {
     if (!isPlainPrimaryClick(event) || event.target.closest('a, button') || getSelection()?.toString()) return;
     button.click();
@@ -261,19 +252,14 @@ function renderEmptyState() {
   }
 }
 
-// 一覧から除外したファイルの警告を表示する。実際の保存先と次の操作を含む全文は長く、狭い幅では一覧を画面の外へ
-// 押し下げるため、警告があることと件数だけを常に示し、全文は折り畳む。
-// detailsは作り直さずに中の行だけを差し替え、更新通知による再描画でも開閉状態を保つ。
 function renderListWarnings(lines) {
   renderWarnings(byId('list-warning'), lines);
   const summary = byId('list-warning-summary');
   const text = `一覧から除外したファイルの警告: ${lines.length}件`;
-  // 外枠は通知領域（role="alert"）のため、同じ件数での再描画で読み上げを繰り返さないよう、変わった時だけ書き換える。
   if (summary.textContent !== text) summary.textContent = text;
   byId('list-warning-box').hidden = lines.length === 0;
 }
 
-// 行は項目のクロージャーを持つため、再利用せずに毎回作り直す。
 export function renderEntries(warnings = [], announce = false) {
   const list = byId('entry-list');
   const focusedKey = document.activeElement?.classList?.contains('entry-select')
@@ -300,7 +286,6 @@ export function renderEntries(warnings = [], announce = false) {
   }
   renderPagination();
   renderEffectiveConditions();
-  // 除外したファイルは状態を読めず、状態とファイル名では年月の保存先を特定できないため、応答が持つ実際のパスを対象に示す。
   renderListWarnings(warnings.map(item => diagnostic(
     'WI', SERVE_HOST, item.path || `${WI_ROOT} / ${item.state}/${item.filename}`,
     withNextAction(`一覧から除外したファイル: ${item.reason}`, item.next_action)
@@ -352,8 +337,6 @@ function renderEffectiveConditions() {
     if (state !== 'all') labels.push(`state: ${stateLabel(state)}`);
     if (period) labels.push(period);
   }
-  // pyfltr: allow-comment 検索語は検索欄に見えているため再掲しない（入力のたびに行が増えて一覧を押し下げない）。
-  // pyfltr: allow-comment 条件の名前と値は`atk wi list`のオプション（--type・--answered・--merge-branchなど）と同じ語で示す。
   for (const [key, label] of [['type', 'type'], ['answered', 'answered'],
     ['target_repo', 'target_repo'], ['target_branch', 'target_branch'], ['source', 'source'],
     ['merge_pending', 'merge_branch'], ['cooldown', 'cooldown'], ['priority', 'priority']]) {
@@ -365,11 +348,10 @@ function renderEffectiveConditions() {
   }
   const status = byId('wi-effective-conditions');
   status.textContent = labels.join('、');
-  // pyfltr: allow-comment 条件の欄が開いている間は、選択欄が同じ条件を示しているため出さない。
+  // 条件の欄が開いている間は、選択欄が同じ条件を示しているため出さない。 pyfltr: allow-comment(判断の理由)
   status.hidden = !labels.length || !byId('wi-filter-options').hidden;
 }
 
-// pyfltr: allow-comment 条件の欄はユーザーが条件検索を選んだ時だけ開く。検索欄への入力で条件検索へ移っても開かず、一覧の位置を動かさない。
 export function setDisplayMode(mode, {openOptions = true} = {}) {
   if (wiState.displayMode !== mode) byId('wi-state-counts').hidden = true;
   const options = byId('wi-filter-options');

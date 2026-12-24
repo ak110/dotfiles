@@ -1,5 +1,3 @@
-"""共通のCodex稼働判定と表示ラベルのテスト。"""
-
 import os
 import pathlib
 import subprocess
@@ -17,7 +15,6 @@ from pytools._internal import codex_processes
 
 @pytest.fixture(autouse=True)
 def _posix_owner(monkeypatch: pytest.MonkeyPatch) -> None:
-    """既存のuids入力のテストを全OSで同じ所有者条件にそろえる。"""
     monkeypatch.setattr(codex_processes, "os", SimpleNamespace(name="posix", getuid=lambda: 1000))
 
 
@@ -69,7 +66,6 @@ def test_daemon_detection_excludes_other_users_and_prompt_arguments(monkeypatch:
 
 
 def test_daemon_detection_excludes_zombie_of_same_user(monkeypatch: pytest.MonkeyPatch) -> None:
-    """同じ所有者でも、ゾンビと終了済みのCodexは稼働中に数えず、生存中のCodexだけを保護する。"""
     uid = 1000
     monkeypatch.setattr(codex_processes.os, "getuid", lambda: uid, raising=False)
     owner = SimpleNamespace(real=uid)
@@ -161,7 +157,6 @@ def test_update_loop_alone_is_not_running(monkeypatch: pytest.MonkeyPatch) -> No
     ],
 )
 def test_use_sessions_are_not_mistaken_for_daemon_processes(monkeypatch: pytest.MonkeyPatch, cmdline: list[str]) -> None:
-    """公開された起動形と一致しないCodexは、引数に同じ語を含んでも利用セッションとして保護する。"""
     _patch_processes(monkeypatch, [_process(20, cmdline, exe="/bin/codex")])
     assert [process.role for process in codex_processes.codex_processes()] == ["session"]
     assert codex_processes.running_codex_processes()
@@ -193,7 +188,6 @@ def test_node_package_update_loop_is_recognized(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_windows_process_owner_and_executable(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Windowsではusernameで自ユーザーを選び、使用版の実行パスを返す。"""
     monkeypatch.setattr(codex_processes, "os", SimpleNamespace(name="nt"))
     own = _process(20, ["codex.exe"], exe="C:/codex/releases/old/bin/codex.exe")
     own.info["username"] = "host\\user"
@@ -223,11 +217,6 @@ def _inject_previous_generation(monkeypatch: pytest.MonkeyPatch, pid: int, *, na
 def test_stale_enumeration_cache_does_not_change_classification(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, current_is_codex: bool
 ) -> None:
-    """列挙キャッシュに以前の世代の実行名と実行ファイルが残っていても、現在の属性で分類し、現在の実行パスを返す。
-
-    現在の起動形がCodexの実プロセスは現在の実行ファイルとともに検出し、
-    以前の世代だけがCodexだった実プロセスは検出しない。古いCodexパッケージの整理は返した実行パスで使用中のパッケージを保持する。
-    """
     monkeypatch.setattr(codex_processes, "os", SimpleNamespace(name="posix", getuid=os.getuid))
     launcher = tmp_path / "releases" / "new" / "bin" / "codex"
     launcher.parent.mkdir(parents=True)

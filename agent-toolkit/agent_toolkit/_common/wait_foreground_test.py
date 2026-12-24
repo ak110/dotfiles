@@ -1,5 +1,3 @@
-"""背景機能とTTLに対応するCLI専用期限。"""
-
 import pytest
 
 from agent_toolkit._common import wait_schedule

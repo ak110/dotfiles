@@ -1,9 +1,3 @@
-"""工程別モデルの設定を、公開の操作と試験専用の初回候補で確かめる。  pyfltr: allow-comment
-
-候補の並びと出所は`atk config snapshot`（設定画面が読む値）、起動に渡る候補は`orchestrator.resolve_specs`で観測する。
-製品の初回候補を読むのは`test_product_initial_candidates`だけで、ほかは`config`のfixtureが渡す固定の値を使う。
-"""
-
 from __future__ import annotations
 
 import io
@@ -47,19 +41,16 @@ class _Config:
         return _Result(code, *self._capsys.readouterr())
 
     def screen(self, **operation: str) -> _Result:
-        """設定画面と同じ操作を、`atk config update`の標準入力から渡す。  pyfltr: allow-comment"""
         stdin = types.SimpleNamespace(buffer=io.BytesIO(json.dumps(operation).encode()))
         with self._monkeypatch.context() as patch:
             patch.setattr("sys.stdin", stdin)
             return self("update")
 
     def candidates(self, stage: str) -> tuple[str, str]:
-        """工程の現在の候補列と出所を返す。  pyfltr: allow-comment"""
         row = json.loads(self("snapshot", "--read-only").out)["settings"][f"{stage}_models"]["stage"]
         return row["candidates"], row["origin"]
 
     def migrate(self) -> None:
-        """期間配分の最初の見直しを始め、その時の保存値を移行の記録に残す。  pyfltr: allow-comment"""
         assert self("allocation", "claim").code == 0
 
 
@@ -80,7 +71,6 @@ def _codex_model(name: str, *levels: str) -> dict[str, typing.Any]:
 
 
 def test_product_initial_candidates(tmp_path, capsys):
-    """利用ガイドの「候補の決まり方と確認」の表にある、設定がない時の候補を保つ。  pyfltr: allow-comment"""
     documented = {
         "orchestrate_model": "claude:opus[1m]/medium,codex:astra/high",
         "execute_model": "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium",
@@ -129,7 +119,6 @@ def test_environment_then_temporary_then_saved_then_initial(tmp_path, monkeypatc
     key = f"{stage}_models"
     saved = f"agy:two/low,agy:one/high,{_BOTH}"
     assert config("set", key, saved).code == 0
-    # この環境はClaudeとCodexの利用条件を確認できないため、保存値のうちagyの候補だけを指定順に使う。  pyfltr: allow-comment
     assert config.candidates(stage) == ("agy:two/low,agy:one/high", "user")
     assert config("temporary", "set", key, "claude:haiku").code == 0
     assert config.candidates(stage) == ("claude:haiku", "temporary")
@@ -165,7 +154,6 @@ def test_legacy_value_is_read_until_migration_and_then_only_the_recorded_value(t
     _write_config(tmp_path, {"execute_model": "agy:two/high"})
     assert config.candidates("execute") == recorded
     with monkeypatch.context() as older:
-        # reviewがまだ無かった版で移行した記録を作る。  pyfltr: allow-comment
         older.delitem(config_settings.MODEL_DEFAULTS, "review_model")
         config.migrate()
     path = _write_config(tmp_path, dict.fromkeys(("execute_model", "chores_model", "review_model"), "agy:one/high"))
@@ -279,7 +267,6 @@ def test_rejected_effort_keeps_saved_and_temporary_values(tmp_path, config, stag
 @pytest.mark.parametrize("setting", ["codex_credits_provider", "codex_payg_provider", "gemini_credits_api_key"])
 @pytest.mark.parametrize("known", [True, False])
 def test_effort_is_checked_across_configured_connections(monkeypatch, config, setting, known):
-    """追加の接続の一覧も合わせて判定し、どこかの接続で推論強度の情報が欠ければ拒否しない。  pyfltr: allow-comment"""
     engine = "codex" if setting.startswith("codex") else "agy"
     extra = ["ultra"] if known else None
     monkeypatch.setattr(effort, "fetch_agy_models", lambda key="": {"chosen": extra if key else ["low"]})

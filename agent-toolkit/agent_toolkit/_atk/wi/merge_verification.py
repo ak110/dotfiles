@@ -22,7 +22,6 @@ from agent_toolkit._git import remote as git_remote
 
 _SHA = re.compile(r"[a-f0-9]{40}")
 _TIMEOUT = 15.0
-# 条件付きのジョブのskipは許し、試験のジョブのskipは検証の欠落として拒否する。  pyfltr: allow-comment
 _TEST_JOB = re.compile(r"test", re.IGNORECASE)
 _RETRY = (
     "対象ブランチと完全OIDのCIを確認する。"
@@ -35,15 +34,13 @@ _PUBLISH_CI = "取り込み先ブランチへのpush後、公開工程のCI成�
 
 
 class PendingCiError(ActionableError):
-    """CIの結果がまだ出ていない。後で同じ照合をすれば決まる。  pyfltr: allow-comment"""
-
     def __init__(self, reason: str, *, registered: bool) -> None:
         super().__init__(reason, next_action=_RETRY)
         self.registered = registered
 
 
 class FailedCiError(ActionableError):
-    """対象OIDのCIが終わり、失敗した実行がある。  pyfltr: allow-comment"""
+    pass
 
 
 class Verification(NamedTuple):
@@ -91,14 +88,12 @@ def _check_local_evidence(reference: object, repository: str, sha: str) -> str:
             or not pathlib.Path(output).is_file()
             or not isinstance(review := record.get("review"), str)
             or not pathlib.Path(review).is_absolute()
-            or not isinstance(record.get("output_sha256"), str)
         ):
             raise ValueError(
                 Check.MISTAKE.explain("リポジトリ、OID、終了値、コマンド、出力、独立コンテキストレビューのいずれかが一致しない")
             )
-        captured = pathlib.Path(output).read_bytes()
-        if not captured.strip() or hashlib.sha256(captured).hexdigest() != record["output_sha256"]:
-            raise ValueError(Check.MISTAKE.explain("出力が空か、検証記録のSHA-256と一致しない"))
+        if not pathlib.Path(output).read_bytes().strip():
+            raise ValueError(Check.MISTAKE.explain("検証の出力が空"))
         reviewed = pathlib.Path(review).read_text(encoding="utf-8").splitlines()
         if not all(
             line in reviewed
@@ -276,7 +271,6 @@ def _no_run_verification(
 
 
 def _gitlab_push_confirmed(location: str, sha: str, branch: str) -> bool:
-    # dry runのlocal includeは取り込み先の内容を読み得る。候補OIDの静的展開と照合する。 pyfltr: allow-comment
     lint = wait_ci_forge._gitlab_ci_lint(location, sha, branch, _TIMEOUT)
     if not (
         lint

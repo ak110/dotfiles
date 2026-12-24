@@ -26,9 +26,8 @@ SETTING_FILES = {
 }
 PROTECTED_ENV_NAMES = "protected_env_names"
 PROTECTED_VALUES = "protected_values"
-# 短い値は普通の語や番号にも一致し、関係のない出力まで伏せるため守らない。  # pyfltr: allow-comment
+# 短い値は普通の語や番号にも一致し、関係のない出力まで伏せるため守らない。 pyfltr: allow-comment(判断の理由)
 PROTECTED_MINIMUM_LENGTH = 8
-# 1行1つのKEY=VALUEを難読化して端末の設定ファイルだけに置くキー。  # pyfltr: allow-comment
 SECRET_LINE_KEYS = (*SETTING_FILES, PROTECTED_VALUES)
 _VARIABLE_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
 _PROTECTED_NAME = r"[^\[\]=]+"
@@ -42,7 +41,6 @@ def _mix(data: bytes) -> bytes:
 
 
 def obfuscate(value: str) -> str:
-    """設定ファイルに書く資格情報の値を、目視で読めない可逆な形にする。暗号としての保護は持たない。  pyfltr: allow-comment"""
     if not value or value.startswith(OBFUSCATED_PREFIX):
         return value
     return OBFUSCATED_PREFIX + base64.urlsafe_b64encode(_mix(value.encode("utf-8"))).decode("ascii")
@@ -58,7 +56,6 @@ def reveal(value: str) -> str:
 
 
 def _portable_token(token: str) -> str:
-    """定義がPythonとJavaScriptで違う構文を、両方で同じ意味になる書き方へ替える。  pyfltr: allow-comment"""
     if token.startswith("["):
         if token in {"[]", "[^]"}:
             raise ValueError("[]の中に文字を書く")
@@ -69,10 +66,8 @@ def _portable_token(token: str) -> str:
 
 
 def portable_pattern(source: str) -> re.Pattern[str]:
-    """Pythonとmodの両方で同じ意味になる正規表現だけを受け付ける。  pyfltr: allow-comment
-
-    Claude CodeではJavaScript、Codexと設定の検査ではPythonが同じ正規表現を使うため、片方にしかない構文は拒否する。
-    返す`pattern`は、`.`・`$`・`\\s`・`\\S`を両方で同じ意味になる書き方へ替えたもので、modにもこれを渡す。
+    """Claude CodeではJavaScript、Codexと設定の検査ではPythonが同じ正規表現を使うため、片方にしかない構文は拒否する。
+    pyfltr: allow-comment(判断の理由)
     """
     for match in _ESCAPED_PAIR.finditer(source):
         if match[0][1:].isalnum() and not re.match(
@@ -95,7 +90,6 @@ def portable_pattern(source: str) -> re.Pattern[str]:
 
 
 def parse_names(text: str) -> tuple[str, ...]:
-    """1行1つの環境変数名（正規表現も可）を返す。  pyfltr: allow-comment"""
     names: list[str] = []
     for number, line in enumerate(text.splitlines(), 1):
         line = line.strip()
@@ -110,12 +104,10 @@ def parse_names(text: str) -> tuple[str, ...]:
 
 
 def expression(value: str) -> str | None:
-    """`/`で囲んだ値の中の正規表現を返し、文字どおりの値ならNoneを返す。  pyfltr: allow-comment"""
     return value[1:-1] if len(value) > 2 and value[0] == value[-1] == "/" else None
 
 
 def parse_protected(text: str) -> dict[str, str]:
-    """保護する値を読み、守れない短い値と使えない正規表現を拒否する。診断には値を含めない。  pyfltr: allow-comment"""
     values = parse(text, _PROTECTED_NAME)
     for name, value in values.items():
         source = expression(value)

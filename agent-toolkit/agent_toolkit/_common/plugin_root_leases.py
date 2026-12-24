@@ -1,5 +1,3 @@
-"""保持した配布物の起動側と回収側で、排他とプロセスの使用記録を共有する。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -106,10 +104,10 @@ def _directory() -> Path:
 
 @contextlib.contextmanager
 def plugin_root_lock(path: Path, *, blocking: bool = True) -> Generator[None]:
-    """使用の登録と回収で共有する領域ごとのロック。  pyfltr: allow-comment
+    """使用の登録と回収で共有する領域ごとのロック。
 
     共有するのは、回収側の生存確認と起動側の新しい登録の合間に実体が削除されるのを防ぐためである。
-    `atk`の自動掃引は`blocking=False`で待たず、競合した領域を次回に回す。
+    `atk`の自動掃引は`blocking=False`で待たず、競合した領域を次回に回す。 pyfltr: allow-comment(判断の理由)
     """
     with _lock(_directory() / f"{_key(path)}.lock", blocking=blocking):
         yield
@@ -117,7 +115,6 @@ def plugin_root_lock(path: Path, *, blocking: bool = True) -> Generator[None]:
 
 @contextlib.contextmanager
 def _lock(path: Path, *, blocking: bool) -> Generator[None]:
-    """待機中に掃引されたinodeでは登録せず、現在のロック実体を取り直す。"""
     while True:
         with path.open("a+", encoding="utf-8") as handle:
             file_lock.acquire_lock(handle, blocking=blocking)
@@ -134,10 +131,6 @@ def _lock(path: Path, *, blocking: bool) -> Generator[None]:
 
 
 def register_plugin_root_use(area: Path) -> None:
-    """呼出元のPIDと作成時刻を記録し、期限の掃引が数える最終使用を更新する。
-
-    呼出元は領域のロックを保持する。 pyfltr: allow-comment
-    """
     if (area / SHARED_PLUGIN_ROOT_MARKER).is_file():
         os.utime(area / SHARED_PLUGIN_ROOT_MARKER)
         retain_from_previous_versions(area)
@@ -155,17 +148,12 @@ def register_plugin_root_use(area: Path) -> None:
 
 
 def retain_from_previous_versions(area: Path) -> None:
-    """PIDを持たない記録を置き、プロセスの終了や1時間の猶予で回収していた更新前の版に、使用中と判定させる。
-
-    pyfltr: allow-comment
-    """
     destination = _directory() / f"{_key(area)}-{_RETAINED}.json"
     if not destination.exists():
         destination.write_text(json.dumps({"path": str(area)}), encoding="utf-8")
 
 
 def leased_areas() -> set[Path]:
-    """使用記録のある保持配布物の領域を返す。終了したプロセスの記録も、回収されるまでは含める。  pyfltr: allow-comment"""
     areas = set()
     for path in _directory().glob("*.json"):
         if path.name.startswith("capability-"):
@@ -206,11 +194,9 @@ def _record_is_live(record: typing.Any) -> bool:
 
 
 def sweep_plugin_root_records() -> None:
-    """終了したプロセスの記録と、使用記録がなく即時取得できるロックを回収する。
-
-    対応能力の記録（`capability-*.json`）はロック取得後の再検査を実装していないサーバーだけが起動時に書く。
-    そのサーバーはロックを開いてから取得した後、開いたファイルがまだ同じパスにあるかを確かめないため、その間にロックを消すと、
-    異なる世代が別のinodeで同時に排他を得る。そのサーバーの生存を否定できない間はロックファイルを残す。
+    """対応能力の記録（`capability-*.json`）はロック取得後の再検査を実装していないサーバーだけが起動時に書く。
+    そのサーバーはロックを開いてから取得した後、開いたファイルがまだ同じパスにあるかを確かめないため、その間にロック
+    を消すと、異なる世代が別のinodeで同時に排他を得る。 pyfltr: allow-comment(判断の理由)
     """
     directory = _directory()
     legacy_holder = False
@@ -250,8 +236,8 @@ def sweep_plugin_root_records() -> None:
             with _lock(path, blocking=False):
                 if any(directory.glob(f"{path.stem}-*.json")):
                     continue
-                # POSIXでは排他中に消す。Windowsは開いたファイルの削除を拒否するため、
-                # 閉じた後に消す（他の取得者が開いていればその削除も拒否される）。
+                # Windowsは開いたファイルの削除を拒否するため、閉じた後に消す（他の取得者が開いていればその削除
+                # も拒否される）。 pyfltr: allow-comment(外部制約)
                 if os.name != "nt":
                     path.unlink(missing_ok=True)
             if os.name == "nt":
@@ -261,7 +247,6 @@ def sweep_plugin_root_records() -> None:
 
 
 def plugin_root_in_use(area: Path) -> bool:
-    """同じPIDと作成時刻の生存を調べ、取得不能な記録も保持する。ロック下で呼ぶ。"""
     _usage_details.set("")
     _usage_basis.set(None)
     for path in _directory().glob(f"{_key(area)}-*.json"):
@@ -345,11 +330,8 @@ type _ServerEntry = tuple[psutil.Process | None, list[str], str | None]
 
 
 def _agents_server_processes() -> list[_ServerEntry]:
-    """agents_serverを起動し得る自ユーザーのプロセスと起動引数を、走査順に返す。 pyfltr: allow-comment
-
-    判定の素材を取得できないプロセスは、その位置に理由を置いて返し、利用側は使用中とみなす。
-    観測の共有（`reuse_process_observation`）の間は1回だけ走査し、領域ごとの判定で使い回す。
-    領域ごとに全プロセスの所有者・状態・起動引数を取り直すと、領域数とプロセス数の積に比例して時間がかかる。
+    """領域ごとに全プロセスの所有者・状態・起動引数を取り直すと、領域数とプロセス数の積に比例して時間がかかる。
+    pyfltr: allow-comment(判断の理由)
     """
     snapshot = _process_snapshot.get()
     if snapshot is not None and "servers" in snapshot:

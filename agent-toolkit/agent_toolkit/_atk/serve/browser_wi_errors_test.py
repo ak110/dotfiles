@@ -39,7 +39,6 @@ pytestmark = [
 async def test_global_error_closed_during_sync_restores_refresh_focus(
     browser_harness: _BrowserHarness,
 ) -> None:
-    """同期進行中に共通エラーを閉じても、同期完了時に同期ボタンへフォーカスが戻る。"""
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
@@ -65,7 +64,6 @@ async def test_global_error_closed_during_sync_restores_refresh_focus(
         await page.locator("#detail-dialog").get_by_role("button", name="削除", exact=True).click()
         await page.locator("#delete-submit-button").click()
         await playwright.async_api.expect(page.locator("#operation-notice")).to_contain_text("削除しました。")
-        # pyfltr: allow-comment 通知を閉じたフォーカスは通知を出した行へ戻るため、削除後の一覧の再取得で行が消えてから閉じる。
         await playwright.async_api.expect(page.locator('.entry-select[data-key="awi.md"]')).to_have_count(0)
 
         await close_button.focus()
@@ -83,7 +81,6 @@ async def test_global_error_closed_during_sync_restores_refresh_focus(
 async def test_manual_sync_git_failure_shows_check_and_retry_actions(
     browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """「今すぐ同期」が一般的なGitコマンドの失敗で終わっても、ローカルの一覧を保ち、確認と再試行の操作を表示する。"""
     harness = browser_harness
     page = harness.page
     await page.goto(harness.base_url + "/")
@@ -114,7 +111,6 @@ async def test_invalid_state_warning_shows_saved_path_and_fix_action(browser_har
     await page.goto(harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
 
-    # 既存fixtureの`invalid.md`と合わせて2件を、折り畳んだ見出しの件数で示す。
     summary = page.get_by_role("alert").locator("summary")
     await playwright.async_api.expect(summary).to_contain_text("一覧から除外したファイルの警告: 2件")
     warning = page.locator("#list-warning > div").filter(has_text="bad-state.md")
@@ -258,7 +254,6 @@ async def test_work_item_warnings_identify_storage_state_and_file(screen_harness
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_work_item_list_failure_names_server_and_operation(screen_harness: _ScreenHarness) -> None:
-    """API取得失敗の理由を保ち、通知自身が保存先と一覧操作を示す。"""
     harness = screen_harness
     page = harness.page
     failing = _CountedRoute(lambda route: route.fulfill(status=503, json={"error": "同じ取得失敗"}))
@@ -275,7 +270,6 @@ async def test_detail_retry_preserves_unsaved_input(browser_harness: _BrowserHar
     page = browser_harness.page
     await _observe_screen_requests(page)
     await page.goto(browser_harness.base_url + "/")
-    # pyfltr: allow-comment 合図が遅れた時の取り直しは開いた詳細も取り直すため、初期読み込みを終えてから取得回数を数える。
     await _wait_wi_initial_load(page)
     await page.locator('.entry-select[data-key="awi.md"]').click()
     detail = page.locator("#detail-dialog")

@@ -37,7 +37,6 @@ def test_bundle_excludes_cd_prefixed_commands_like_standalone(
 def test_bundle_keeps_cd_failures_and_unsupported_prefixes(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], runtime: str
 ) -> None:
-    """`cd`の失敗を示す結果と、外す対象にしない前置の形は候補に残す。"""
     no_match = outcome.NO_MATCH_PREFIX + "検索は正常に完了した"
     cd_failure = "bash: line 1: cd: /missing: No such file or directory"
     cases = [

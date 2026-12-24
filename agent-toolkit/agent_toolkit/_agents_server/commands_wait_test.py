@@ -1,8 +1,5 @@
-"""commandsのwaitの契約を検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import argparse
 import json
 import os
@@ -35,7 +32,6 @@ def _summary(output: str) -> list[str]:
 def test_agents_wait_passes_explicit_root_to_waiter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """CLIの明示ルートを環境変数へ変換せず待機処理へ渡す。"""
     received: list[str | None] = []
 
     def fake_wait(**kwargs) -> int:
@@ -56,11 +52,6 @@ def test_agents_wait_without_target_returns_no_empty_saved_summary(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """待機対象の無い非0終了では、標準出力へ空の保存先と行数を返さず、生成した保存先の領域も残さない。
-
-    空の要約を返すと、呼び出し元はヘルプが示す対象不在の動作と異なる出力を受け取り、
-    読む結果の無いファイルを開いてから委譲元の応答の確認へ進む。
-    """
     root = shared_layout.status_directory("root-session", tmp_path) / "root.json"
     document = json.loads(root.read_text(encoding="utf-8"))
     document["sessions"] = []
@@ -83,10 +74,6 @@ def test_agents_wait_writes_summary_directly_with_one_body_file(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """短い回収結果は要約を標準出力へ直接書き、本文はセッションのmanaged-tempの`agents-wait/<session_id>.md`だけが持つ。
-
-    出力の保存物と記録へ本文を重ねると、同じ本文の複製が待機のたびに増える。  pyfltr: allow-comment
-    """
     results = shared_layout.results_directory("root-session", tmp_path)
     results.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -170,7 +157,6 @@ def test_agents_wait_omits_long_body_and_keeps_collection_readable(
 def test_agents_wait_writes_notice_summary_and_running_line(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """通知だけの待機では、送信元と通知件数と本文に続け、通知を除いた`status: running`の行を返す。"""
     notices = shared_layout.notices_directory("root-session", tmp_path)
     notices.mkdir(parents=True)
     (notices / "session-1.1.json").write_text(
@@ -246,8 +232,6 @@ def test_agents_wait_writes_notice_and_terminal_summary(
     [
         pytest.param(None, "", id="no-record"),
         pytest.param({"message": "失敗"}, ' error={"message":"失敗"}', id="other-error"),
-        # 自動再開を消費した後のturnの終了が残った子sessionを記録した結果（`codex.py`の`turn/completed`）。
-        # 再開したturnの最終の結果であり、待機表明と取り違えさせない。
         pytest.param(
             {"unobservedSessions": ["child-1"]},
             ' error={"unobservedSessions":["child-1"]}',
@@ -274,10 +258,6 @@ def test_agents_wait_terminal_line_marks_result_finalized_with_remaining_waits(
     error: dict[str, Any] | None,
     suffix: str,
 ) -> None:
-    """待機対象が残ったまま確定した結果は、終了行だけから再開したturnの結果でないと分かる。
-
-    委譲元は結果本文のファイルと終了行だけを読んで次の操作を選ぶため、終了行へ残す。
-    """
     results = shared_layout.results_directory("root-session", tmp_path)
     results.mkdir(parents=True)
     payload: dict[str, Any] = {"status": "completed", "owner_status_file": "root.json", "agent_message": "待機中: buaqxv1xf"}
@@ -413,7 +393,6 @@ def test_wait_summary_required_lines_do_not_grow_with_notices(tmp_path: pathlib.
 def test_wait_public_output_when_notice_file_cannot_be_written(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """通知の全文をファイルへ書けなければ、標準出力へ全文を出す（案内の記録は本文を持たない）。  pyfltr: allow-comment"""
     monkeypatch.setenv("CLAUDECODE", "1")
 
     def fail_write(*_args: Any, **_kwargs: Any) -> pathlib.Path:
@@ -466,10 +445,6 @@ def test_wait_summary_keeps_earlier_bodies_and_skips_oversized_or_unreadable(tmp
 
 
 def test_wait_summary_shows_error_and_next_action_for_failed_row(tmp_path: pathlib.Path) -> None:
-    """失敗で終了した行の要約は`error`と`next_action`を示し、委譲元が原因と次の操作を読める。
-
-    `error`と`next_action`が要約に無いと、本文が空か作業途中の文である失敗を、委譲元が原因不明として継続を送る。
-    """
     body_path = tmp_path / "body.md"
     body_path.write_text("", encoding="utf-8")
     next_action = "利用上限による失敗なら別のmodel_typeでstartし直す（例: model_type=review）"
@@ -566,7 +541,6 @@ def test_wait_summary_shows_all_fields_except_body_and_notices() -> None:
 def test_agents_list_keeps_long_usage_limit_waits_read_only(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """古い活動記録の待機rootと利用上限待機中の委譲先を表示し、保存状態を維持する。"""
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     identity = session_registry.ProcessIdentity.of(os.getpid())
     assert identity is not None
@@ -622,10 +596,6 @@ def test_agents_list_keeps_long_usage_limit_waits_read_only(
 def test_wait_frontloads_finished_and_handoff_sessions_among_many_long_results(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """17件の終了と長い本文でも、先頭で終了・後任起動が必要・起動済みの担当を区別できる。  pyfltr: allow-comment
-
-    2026-11-29、22KBの待機出力の冒頭だけを読んだオーケストレーターが、11本のレーンの失敗に約10分気付かなかった。
-    """
     body = tmp_path / "body.md"
     body.write_text("長い本文" * wait_summary.BODY_BUDGET_BYTES, encoding="utf-8")
     rows: list[dict[str, Any]] = []

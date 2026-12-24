@@ -1,5 +1,3 @@
-"""WIエントリの依存先（`depends_on`）の設定と、依存関係の循環の検出（`atk wi set-dependencies`）。"""
-
 from __future__ import annotations
 
 import argparse
@@ -141,7 +139,6 @@ def _active_dependency_graph(
     processing_dir: pathlib.Path,
     hold_dir: pathlib.Path | None = None,
 ) -> dict[str, set[str]]:
-    """ロック内で取得したactiveなAWIの依存グラフを返す。"""
     del processing_dir
     states = (WI_STATE_INBOX, WI_STATE_PROCESSING) if hold_dir is None else (WI_STATE_INBOX, WI_STATE_HOLD, WI_STATE_PROCESSING)
     entries = {entry[0].name: entry[0] for entry in _wi_entries.iter_entries(inbox_dir.parent, states, None)}
@@ -187,10 +184,6 @@ def _dependency_cycle(
     name: str,
     dependencies: typing.Iterable[str],
 ) -> tuple[str, ...] | None:
-    """nameから依存先を経てnameへ戻る循環を構成する依存先の並びを返す。循環がない場合は`None`を返す。
-
-    受信側が循環の原因となる依存先を特定できるよう、拒否の理由へ依存先の並びを載せるために使う。
-    """
     for dependency in dependencies:
         route = _dependency_path(graph, dependency, name)
         if route is not None:

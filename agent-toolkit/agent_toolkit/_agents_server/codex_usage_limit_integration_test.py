@@ -1,10 +1,7 @@
-"""利用上限に達したCodexの担当の終わり方を、実際の`codex app-server`とloopbackの擬似APIで確かめる。
-
+"""実際の`codex app-server`を使う。
 ほかの試験はCodexの応答を偽物で作るため、Codex CLIがHTTP 429を`usageLimitExceeded`へ分類しなくなっても、
 会話の接続先を替える`thread/resume`を拒否しても失敗しない（後者は2026年12月に、この試験で見つかった）。
-動かす時機は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」の表が定める。CIでは動かない。
-`codex`がない環境と、ツール呼び出しのコマンドが動かないWindowsではskipする。
-モデルを呼ばず、課金も利用枠の消費も起きない。  pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 
 import http.server
@@ -34,12 +31,10 @@ _TOOL_COMMAND = "printf 'USAGE_LIMIT_%s' TOOL_OUTPUT"
 
 
 class _PseudoResponsesApi:
-    """loopbackだけで待ち受け、受けた`/responses`要求の本文を接続先ごとに記録するResponses API互換の擬似API。
-
-    最初の要求へツール呼び出しを返し、その実行結果を含む要求へ利用上限のHTTP 429を返す。
-    応答の形はCodex CLI 0.162.1が解釈するResponses APIのSSEイベント
+    """応答の形はCodex CLI 0.162.1が解釈するResponses APIのSSEイベント
     （`response.created`・`response.output_item.done`・`response.completed`）と、
-    同版が`usageLimitExceeded`へ分類する429本文（`error.type`が`usage_limit_reached`）に合わせる。  pyfltr: allow-comment
+    同版が`usageLimitExceeded`へ分類する429本文（`error.type`が`usage_limit_reached`）に合わせる。
+    pyfltr: allow-comment(外部制約)
     """
 
     def __init__(self) -> None:
@@ -148,11 +143,6 @@ def _tool_call(body: dict[str, Any]) -> dict[str, Any]:
 async def test_usage_limit_hands_off_when_codex_refuses_another_provider(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """作業の途中で利用上限に達し、接続先を替えられない会話は、途中の応答を残し、引き継ぎを案内して終える。
-
-    Codexが接続先の変更を受け入れる版に変われば、`fallback`へ要求が届いて失敗する。その時は切替の記述と期待値を見直す。
-    pyfltr: allow-comment
-    """
     monkeypatch.setenv("PATH", isolation.build_host_environ()["PATH"])
     if shutil.which("codex") is None:
         pytest.skip("codexコマンドが導入されていません")

@@ -1,5 +1,3 @@
-"""新しい会話のcontext除外と、Codexのstdio MCPサーバーへ認証・設定・一般環境を引き継ぐ名前。"""
-
 from collections.abc import Iterable, Mapping, MutableMapping
 
 from agent_toolkit._common import (
@@ -13,7 +11,6 @@ from agent_toolkit._common import (
 )
 
 SESSION_START_INPUT_ENV = "AGENT_TOOLKIT_SESSION_START_INPUT"
-"""最上位の自動起動がSessionStartへ渡す実行データ。新しい会話には継承しない。"""
 
 PROXY_ENVIRONMENT_VARIABLES = (
     "http_proxy",
@@ -39,7 +36,8 @@ NAMESPACE_ENVIRONMENT_VARIABLES = (
     "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",
     "XDG_CACHE_HOME",
-    # XDG環境変数を変えても呼び出し元が選んだmiseの配置先と信頼設定を保つため、公開名でも引き継ぐ。  pyfltr: allow-comment
+    # XDG環境変数を変えても呼び出し元が選んだmiseの配置先と信頼設定を保つため、公開名でも引き継ぐ。
+    # pyfltr: allow-comment(判断の理由)
     "MISE_STATE_DIR",
     "MISE_CACHE_DIR",
     "MISE_DATA_DIR",
@@ -756,11 +754,7 @@ _NON_INHERITABLE_NAMES = frozenset(
 
 
 def environment_variable_names(setting_names: Iterable[str]) -> tuple[str, ...]:
-    """公開設定の名前を加え、MCPの許可リストを返す。値の取得や未設定値の補完は行わない。
-
-    設定キーの所有者が具体名を渡すため、共通層から設定CLIへの逆依存を持たない。
-    Codexの`env_vars`は名前だけを受け取り、親に存在する値だけを子へ配送する。
-    """
+    """Codexの`env_vars`は名前だけを受け取り、親に存在する値だけを子へ配送する。 pyfltr: allow-comment(外部制約)"""
     return tuple(
         name
         for name in dict.fromkeys(
@@ -771,11 +765,11 @@ def environment_variable_names(setting_names: Iterable[str]) -> tuple[str, ...]:
 
 
 def runtime_environment_variable_names(parent_environment: Mapping[str, str]) -> tuple[str, ...]:
-    """実行時の親環境から継承名を返す。値はCodexの環境配送に委ねる。  pyfltr: allow-comment
+    """実行時の親環境から継承名を返す。値はCodexの環境配送に委ねる。
 
     Codex CLIはstdio MCPへ、既定の許可リスト、`env_vars`のうち親に値があるもの、`env`の明示値だけを渡す。
     名前にTOKENやKEYを含むだけでは認証の変数を除かない。外側の静的なMCP境界で既に欠けた変数は、
-    親プロセスや認証ファイルを読み直して内側から補わない。
+    親プロセスや認証ファイルを読み直して内側から補わない。 pyfltr: allow-comment(判断の理由)
     """
     return tuple(name for name in parent_environment if name.casefold() not in _NON_INHERITABLE_NAMES)
 
@@ -843,7 +837,7 @@ CREDENTIAL_SUFFIXES = (
 
 
 def shared_service_environment(environment: Mapping[str, str], *, retained: Iterable[str]) -> dict[str, str]:
-    """共有管理サービスの起動環境を、起動者の環境から除外リストで作る。  pyfltr: allow-comment
+    """共有管理サービスの起動環境を、起動者の環境から除外リストで作る。
 
     管理サービスは複数の会話が共有し、各要求の設定・認証は要求ごとに受け取る呼出元の環境から使う。
     Claude Agent SDKは本プロセスの環境へ委譲先の環境を重ねるため、ここに残った名前は呼出元にないときの値になる。
@@ -854,6 +848,7 @@ def shared_service_environment(environment: Mapping[str, str], *, retained: Iter
     `retained`はサービスの起動自体が使う名前で、除外の対象でも残す。
     許可した名前だけを渡す案は採らない。2026-12-04、Windowsで子が`PROCESSOR_ARCHITECTURE`を持たず
     別の共有依存環境を探して起動に失敗し、ロケール・プロキシ・証明書などの通常の名前も同じ理由で落ちていた。
+    pyfltr: allow-comment(判断の理由)
     """
     kept = {name.casefold() for name in retained}
     return commit_hook_environment.without_unrunnable_session_hooks(
@@ -872,7 +867,7 @@ def shared_service_environment(environment: Mapping[str, str], *, retained: Iter
 
 
 def strip_conversation_context(environment: MutableMapping[str, str]) -> None:
-    """委譲先CLIや最上位の自動起動へ、起動元の会話・端末・プロセスのcontextを継承させない。  pyfltr: allow-comment
+    """委譲先CLIや最上位の自動起動へ、起動元の会話・端末・プロセスのcontextを継承させない。
 
     2026-10-16の調査（一次記録はリポジトリ外）で、Claude Code 2.1.301のstdio MCP起動は
     自身の環境と`CLAUDE_CODE_SESSION_ID`を渡し、
@@ -884,7 +879,7 @@ def strip_conversation_context(environment: MutableMapping[str, str]) -> None:
     実MCPへClaudeの`start`を2件並行に送り、起動応答の識別子が互いと親で異なることと、`show`・`atk agents wait`の
     回収件数・終了コードを、除去前の実装（重複して回収1件）と比べる。偽のclientでの再現は`manager_identity_test.py`の
     `test_parallel_claude_delegates_get_distinct_session_ids`にあり、環境除去の単体の再検証は`mcp_environment_test.py`と
-    `_atk/orchestrator_test.py`で行う。
+    `_atk/orchestrator_test.py`で行う。 pyfltr: allow-comment(判断の理由)
     """
     for name in tuple(environment):
         if name.casefold() in _NON_INHERITABLE_NAMES:

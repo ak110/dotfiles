@@ -1,5 +1,3 @@
-"""CIのpytestの分割ごとのtestscope記録を、分割なしの1つの記録へまとめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -12,8 +10,6 @@ from check_rejection import Check
 
 @dataclasses.dataclass(frozen=True)
 class Shard:
-    """CIのpytestの1分割と、その記録の成果物名。  pyfltr: allow-comment"""
-
     job: str
     index: int
     count: int
@@ -27,7 +23,6 @@ class Shard:
         return f"{self.index}/{self.count}"
 
 
-# `ci.yaml`の`pytest-root`・`pytest-toolkit`の分割と対象。違いは`ci_pytest_fetch_test.py`が検出する。  pyfltr: allow-comment
 SHARDS = (
     Shard("pytest-root", 1, 2),
     Shard("pytest-root", 2, 2),
@@ -41,7 +36,6 @@ JOBS = tuple(dict.fromkeys(shard.job for shard in SHARDS))
 
 
 def job_shards(job: str) -> tuple[Shard, ...]:
-    """指定ジョブの全分割を返す。未知のジョブ名ではValueErrorを送出する。  pyfltr: allow-comment"""
     found = tuple(shard for shard in SHARDS if shard.job == job)
     if not found:
         raise ValueError(Check.MISTAKE.explain(f"未知のpytestジョブ: {job}"))
@@ -49,10 +43,9 @@ def job_shards(job: str) -> tuple[Shard, ...]:
 
 
 def merge_records(directories: list[pathlib.Path], destination: pathlib.Path) -> None:
-    """同じcommitで記録した分割の記録を、分割なしの1つの記録へまとめる。  pyfltr: allow-comment
-
-    分割は`test_file_seconds.json`の所要で試験ファイルを配るため、ファイルや所要が変わると多くのファイルが別の分割へ移り、
-    分割ごとの記録との照合では移ったファイルの試験がすべて未記録として選ばれる。まとめた記録で照合して避ける。
+    """分割は`test_file_seconds.json`の所要で試験ファイルを配るため、ファイルや所要が変わると多くのファイルが別の分割へ
+    移り、分割ごとの記録との照合では移ったファイルの試験がすべて未記録として選ばれる。
+    まとめた記録で照合して避ける。 pyfltr: allow-comment(判断の理由)
     """
     if not directories:
         raise ValueError(Check.MISTAKE.explain("まとめる分割の記録が無い"))

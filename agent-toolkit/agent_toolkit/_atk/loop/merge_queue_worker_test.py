@@ -85,7 +85,6 @@ def test_worker_is_followed_to_its_end_after_the_publisher_moves(world: _World) 
 
 
 def test_accepted_launch_is_followed_while_draining(world: _World) -> None:
-    """空きを待つ起動は、終了待ちが始まっても後で始まる。始まる前に残る仕事なしと数えない。  pyfltr: allow-comment"""
     started = world.ops.start.side_effect
     world.ops.start.side_effect = lambda _key, _arguments: supervisor_records.Launch("pending", None)
     world.advance()

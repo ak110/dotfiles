@@ -1,8 +1,5 @@
-"""agents_serverの共通診断ログと、サーバー起動単位の終了診断を扱う。
-
-終了診断は起動単位ごとのJSON Linesファイル（`<state_dir>/agents-server-instances/<識別子>.jsonl`）へ追記する。
-サーバー自身と、終了を待つ起動ランチャー（`scripts/launch.py`）の双方が書く。
-ランチャーは依存導入前の環境から本モジュールを読むため、本モジュールは標準ライブラリと`_common/state_paths`だけに依存する。
+"""ランチャーは依存導入前の環境から本モジュールを読むため、本モジュールは標準ライブラリと`_common/state_paths`だ
+けに依存する。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -30,28 +27,25 @@ from agent_toolkit._common.next_action import next_action_line
 
 LOG_MAX_BYTES = 8 * 1024 * 1024
 LOG_BACKUP_COUNT = 3
-"""共通ログ`agents-server.log`の回転のしきい値と世代数。  pyfltr: allow-comment
+"""共通ログ`agents-server.log`の回転のしきい値と世代数。
 
 2026-12-11のeuryaleの共通ログ4ファイル（約26分）から、実行中0件のルートを除いた出力量は平均約315 kB/時、
 完全な5分区間の最大の時間換算で約594 kB/時だった。その区間の頻度で作った合成入力1時間分
 （ルート1,230件・資源記録216件・その他2,484行）は、資源記録の減量で12,048,006バイトから628,776バイトになった。
 現行ファイルを数えず、各バックアップの回転時の空きに最大レコード（10,953バイト）を見込んだ`3 × (8 MiB − 10,953バイト)`を
 628,776バイト/時で割ると、8 MiBで回ったバックアップが3世代揃った状態で約40時間の保持を見込める。
+pyfltr: allow-comment(判断の理由)
 """
 
 INSTANCE_DIRECTORY_NAME = "agents-server-instances"
 INSTANCE_FILE_MAX_BYTES = 64 * 1024
-"""1起動単位の診断ファイルの上限。超える追記は行わず`truncated`を1行だけ書く。"""
 INSTANCE_DIRECTORY_MAX_BYTES = 64 * 1024 * 1024
-"""診断ディレクトリ全体の上限。掃引は合計がこの値以下になるまで、参照元の無いファイルを古い順に削除する。"""
 LAUNCH_RECORD_ENV = "AGENT_TOOLKIT_AGENTS_SERVER_LAUNCH_RECORD"
-"""ランチャーが作成した合流ファイルの絶対パス。サーバーは開始時に起動単位と診断ファイルの所在を書く。"""
 TERMINATION_EVENTS = frozenset({"exited", "signal_received", "process_exited"})
 _INSTANCE_LOCK = threading.Lock()
 
 
 def _warning_text(reason: str, impact: str, action: str) -> str:
-    """警告の理由・影響・次の操作を1行のログ本文へそろえる。`%`の書式指定は理由に含めたものをそのまま使う。"""
     return f"{reason}。{impact}。{next_action_line(action)}"
 
 
@@ -107,11 +101,6 @@ def configure_logging(*, state_root: pathlib.Path | None = None) -> pathlib.Path
 
 
 def configure_command_logging() -> None:
-    """1回のコマンドのログを、ほかの部品の警告も含めてファイルだけへ書く。  pyfltr: allow-comment
-
-    MCPのSDKは読み込んだ時に、折り返して表示するログを標準エラーへ出す設定を足し、呼び出し元が読むJSONに混ざる。
-    ルートに先にhandlerがあれば足さない。
-    """
     configure_logging()
     handlers = logging.getLogger("agent-toolkit.agents-server").handlers
     logging.basicConfig(handlers=[handler for handler in handlers if isinstance(handler, LogFileHandler)])
@@ -148,10 +137,6 @@ def _now() -> str:
 
 
 def append_instance_event(path: pathlib.Path, *, writer: str, event: str, **fields: Any) -> bool:
-    """診断ファイルへ1イベントを追記し、成否を返す。
-
-    上限を超える追記は行わず、上限に達した時点で`truncated`を1行だけ書く。書込失敗は例外を送出しない。
-    """
     line = (
         json.dumps({"at": _now(), "event": event, "writer": writer, **redact_diagnostic_values(fields)}, ensure_ascii=False)
         + "\n"
@@ -230,7 +215,6 @@ def start_server_instance(
 
 
 def _process_create_time() -> float | None:
-    """psutilを使える環境では自身の起動時刻を返す。ランチャーと同じ標準ライブラリだけの環境では`None`を返す。"""
     try:
         import psutil  # noqa: PLC0415
     except ImportError:
@@ -267,7 +251,6 @@ def read_launch_record(path: pathlib.Path) -> pathlib.Path | None:
 
 
 def claude_cache_root(environment: Mapping[str, str], *, os_name: str | None = None) -> pathlib.Path | None:
-    """Claude CLIのキャッシュディレクトリを返す。解決できなければ`None`を返す。"""
     if (os.name if os_name is None else os_name) == "nt":
         local = storage_locations.environment_directory("LOCALAPPDATA", environment)
         return pathlib.Path(local) / "claude-cli-nodejs" / "Cache" if local else None
@@ -275,7 +258,6 @@ def claude_cache_root(environment: Mapping[str, str], *, os_name: str | None = N
 
 
 def cwd_slug(cwd: pathlib.Path) -> str:
-    """Claude Codeが作業ディレクトリごとの記録に使うスラッグ（英数字以外をハイフンへ置換）を返す。"""
     return "".join(character if character.isascii() and character.isalnum() else "-" for character in str(cwd))
 
 
@@ -390,10 +372,6 @@ def sweep_instance_diagnostics(
     referenced: set[str],
     max_total_bytes: int = INSTANCE_DIRECTORY_MAX_BYTES,
 ) -> None:
-    """参照元のない期限切れの診断と、容量上限を超えた分の参照元のない古い診断を削除する。
-
-    参照元のある診断と、このプロセス自身の起動単位は削除しない。個別の失敗は警告を残して続行する。
-    """
     logger = logging.getLogger("agent-toolkit.agents-server.status-file")
     directory = instance_directory(state_root)
     current = _CURRENT_INSTANCE.instance_id if _CURRENT_INSTANCE is not None else None

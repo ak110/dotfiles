@@ -1,5 +1,3 @@
-"""公式パッケージ排他と安全な削除範囲の結合試験。"""
-
 import errno
 import os
 import pathlib
@@ -16,7 +14,6 @@ pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("own_process_tree")]
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのflock競合を実物で検証する")
 def test_official_flock_blocks_pruning(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """別fdが保持する公式flockとの競合中は古いCodexパッケージを保持する。"""
     import fcntl  # noqa: PLC0415  # POSIX専用でありWindowsには存在しない。
 
     current = _release(tmp_path, "standalone", "0.162.1")
@@ -66,7 +63,6 @@ def test_running_rg_retains_only_its_own_release(monkeypatch: pytest.MonkeyPatch
 
 
 def test_codex_home_alias_preserves_selected_release(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """CODEX_HOMEへリンク経由で到達しても、選択先の実体と削除候補を正しく対応付ける。"""
     home = tmp_path / "actual"
     current = _release(home, "standalone", "0.162.1")
     old = _release(home, "standalone", "0.150.0")
@@ -86,7 +82,6 @@ def test_windows_lock_uses_exclusive_open(
     tmp_path: pathlib.Path,
     error_code: int | None,
 ) -> None:
-    """共有違反は正常延期し、アクセス拒否は古いCodexパッケージを保持して失敗として返す。"""
     current = _release(tmp_path, "standalone", "0.162.1")
     old = _release(tmp_path, "standalone", "0.150.0")
     (current.parent.parent / "current").symlink_to(current, target_is_directory=True)
@@ -120,7 +115,6 @@ def test_posix_lock_failure_contract(
     tmp_path: pathlib.Path,
     error_number: int,
 ) -> None:
-    """非ブロック排他の競合だけを延期し、I/O失敗は保持と失敗を返す。"""
     import fcntl  # noqa: PLC0415  # POSIX専用でありWindowsには存在しない。
 
     current = _release(tmp_path, "standalone", "0.162.1")
@@ -144,7 +138,6 @@ def test_windows_native_open_conflict(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """公式のcurrent junctionと共有不可排他を実機で検証し、解放後の次回に回収する。"""
     current = _release(tmp_path, "standalone", "0.162.1")
     old = _release(tmp_path, "standalone", "0.150.0")
     root = current.parent.parent

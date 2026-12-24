@@ -75,13 +75,6 @@ def test_stats_omits_subagent_events_without_subagents_directory(tmp_path: pathl
 
 
 def test_stats_discovers_codex_threads_from_structured_shapes(tmp_path: pathlib.Path, monkeypatch, capsys) -> None:
-    """起動ツールの構造化終了時の結果からthreadIdを収集し、引用と既存session操作は除外する。
-
-    `mcpMeta.structuredContent`・JSON文字列型`toolUseResult`は起動`tool_result`へ対応付け、
-    同一threadIdへ重複排除する。タスク通知の`<result>`要素だけで到達するthreadIdも収集する。
-    引用UUIDにも対応するrolloutを配置するため、誤って収集した場合はそのスレッドの
-    `stats-agent-thread`が出力され、本テストが失敗する。
-    """
     thread_id = "11111111-1111-4111-8111-111111111111"
     notified_id = "33333333-3333-4333-8333-333333333333"
     quoted_id = "22222222-2222-4222-8222-222222222222"
@@ -183,7 +176,6 @@ def test_stats_resolves_claude_session_from_codex_rollout_tool_result(
     monkeypatch,
     capsys,
 ) -> None:
-    """Codex rolloutのcustom tool call終了時の結果からClaude sessionを解決し、エンジン別に集計する。"""
     session_id = "claude-session-11111111"
     claude_home = tmp_path / "home"
     claude_transcript = claude_home / ".claude" / "projects" / "repo" / f"{session_id}.jsonl"
@@ -298,7 +290,6 @@ def test_collect_includes_start_custom_and_start_write_delegates(
 def test_collect_resolves_codex_agents_server_delegations(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Codexの3つの完了形状から`structuredContent`直下の識別子を解決する。"""
     codex_home = tmp_path / "codex"
     thread_ids = [
         "11111111-1111-4111-8111-111111111111",
