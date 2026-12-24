@@ -2,7 +2,6 @@ import hashlib
 import json
 import os
 import pathlib
-import re
 from collections.abc import Iterator
 
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
@@ -16,9 +15,9 @@ lazy from agent_toolkit._common import (
     task_documents,
 )
 lazy from agent_toolkit._common import delegated_session as _delegated_session
+lazy from agent_toolkit._common.bash_invocations import bash_commands
 lazy from agent_toolkit._common.file_lock import acquire_lock, release_lock
 lazy from agent_toolkit._common.session_state import read_state, update_state
-lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_agents_wait_command
 lazy from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
 lazy from agent_toolkit._hooks.notice import NoticeText, resolve_notice_in_state
@@ -565,31 +564,8 @@ def _record_agents_server_observation_attempt(
     update_state(session_id, _mutator)
 
 
-_SIMPLE_ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=([^\s$`\\'\"]+)")
-_VARIABLE_WORD = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")
-
-
 def runs_agents_wait(command: object) -> bool:
-    if not isinstance(command, str):
-        return False
-    assigned: dict[str, str] = {}
-    for segment in extract_execution_segments(command):
-        if not segment.resolved:
-            for word in segment.raw_tokens:
-                if match := _SIMPLE_ASSIGNMENT.fullmatch(word):
-                    assigned[match[1]] = match[2]
-                elif (name := word.partition("=")[0]) and "=" in word:
-                    assigned.pop(name, None)
-            continue
-        tokens = segment.tokens
-        if tokens and (variable := _VARIABLE_WORD.fullmatch(tokens[0])) is not None:
-            value = assigned.get(variable[1] or variable[2])
-            if value is None:
-                continue
-            tokens = (value, *tokens[1:])
-        if is_agents_wait_command(tokens):
-            return True
-    return False
+    return isinstance(command, str) and any(map(is_agents_wait_command, bash_commands(command)))
 
 
 def record_wait_observation_attempt(session_id: str, command: str, owner_agent_id: str) -> None:

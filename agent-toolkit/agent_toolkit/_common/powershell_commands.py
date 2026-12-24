@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import re
 
+from agent_toolkit._common.bash_invocations import bash_commands
 from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN
-from agent_toolkit._common.shell_segments import extract_execution_segments, resolve_execution_segment, shell_c_argument
+from agent_toolkit._common.shell_segments import resolve_execution_segment, shell_c_argument
 
 # 引用の中の記号を区切りと読まないよう、先に1文字の印へ置き換える。 pyfltr: allow-comment(判断の理由)
 _FIRST_MARK = 0xF0000
@@ -67,5 +68,5 @@ def powershell_commands(command: str) -> tuple[list[tuple[str, ...]], list[str]]
             if script is None:
                 commands.append(segment.tokens)
             else:
-                commands.extend(inner.tokens for inner in extract_execution_segments(script) if inner.resolved)
+                commands.extend(bash_commands(script))
     return commands, outputs

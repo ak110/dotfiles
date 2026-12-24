@@ -395,7 +395,7 @@ def _bash_posts(command: str, cwd: str) -> Iterator[_Post]:
     flow = _BashFlow()
     # 変数で名前を渡すコマンドが場所を移すことはまれなので、元の場所のファイルを読む。
     # pyfltr: allow-comment(判断の理由)
-    for invocation, position in bash_invocation_cwds(command, cwd, effects=True, script_bodies=True, unknown_moves=False):
+    for invocation, position in bash_invocation_cwds(command, cwd, effects=True, unknown_moves=False):
         post = flow.post(invocation, position)
         if post.tokens and Path(post.tokens[0]).name in {"gh", "gh.exe"}:
             yield post

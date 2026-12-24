@@ -14,10 +14,10 @@ class TestBashWindowsDriveLetterPath:
     @pytest.mark.parametrize(
         ("command", "expected_element"),
         [
-            ('T="C:/x"; mkdir -p "$T/bin"; export PATH="$T/bin:$PATH"; command -v jq', "$T（代入値: C:/x）"),
-            ('D=C:/x; PATH="$D:$PATH" bash hook.sh', "$D（代入値: C:/x）"),
+            ('T="C:/x"; mkdir -p "$T/bin"; export PATH="$T/bin:$PATH"; command -v jq', "C:/x/bin"),
+            ('D=C:/x; PATH="$D:$PATH" bash hook.sh', "C:/x"),
             ('export PATH="$PATH:C:\\tools\\bin"', "C:\\tools\\bin"),
-            ('T=C:/x; PATH="${T}/bin:$PATH" cmd', "$T（代入値: C:/x）"),
+            ('T=C:/x; PATH="${T}/bin:$PATH" cmd', "C:/x/bin"),
             ('export PATH="C:/Users/me/bin:$PATH"', "C:/Users/me/bin"),
         ],
     )

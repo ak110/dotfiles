@@ -12,6 +12,7 @@ import pytest
 import yaml
 from agent_toolkit._atk import run_script
 from agent_toolkit._common import commit_hook_environment, process_tree
+from agent_toolkit._common.bash_invocations import extract_bash_invocations
 from agent_toolkit._hooks.pretooluse import shell_checks
 from agent_toolkit._testing import git_repository
 
@@ -493,10 +494,8 @@ def test_runner_accepts_exactly_the_forms_the_hook_reads_as_a_commit(
     target = git_repository.init_repository(tmp_path / "target", files={"b": "base"}, commit_message="基点")
     head = git_repository.git_output(target, "rev-parse", "HEAD")
     arguments = [option.format(target=target) for option in options] + ["--allow-empty", "-m", "形の確認"]
-    segments = shell_checks.extract_execution_segments(
-        shlex.join(["atk", "run-script", "commit-with-timeout", "--", *arguments])
-    )
-    hook_reads = shell_checks.git_subcommand_tokens(segments[0])
+    segments = extract_bash_invocations(shlex.join(["atk", "run-script", "commit-with-timeout", "--", *arguments]))
+    hook_reads = shell_checks.git_subcommand_tokens(segments[0].segment)
     try:
         result = run_script.dispatch(argparse.Namespace(script_name="commit-with-timeout", script_args=arguments))
     except SystemExit as error:

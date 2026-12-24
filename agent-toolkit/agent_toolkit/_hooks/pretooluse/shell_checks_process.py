@@ -9,14 +9,13 @@ lazy from collections.abc import Sequence
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import shell_file_reads
 lazy from agent_toolkit._common.bash_invocations import (
-    extract_bash_invocations,
-    heredoc_substitution_commands,
-    is_unknown_word,
+    BashInvocation,
+    captured_in,
+    extract_bash_effects,
+    is_readable,
+    is_upstream,
 )
-lazy from agent_toolkit._common.bash_tokens import bash_substitution
-lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
-lazy from agent_toolkit._common.shell_segments import extract_execution_segments, split_bash_segments
-lazy from agent_toolkit._common.shell_tokens import split_words
+lazy from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN
 lazy from agent_toolkit._common.uv_arguments import is_python_token
 lazy from agent_toolkit._hooks.notice_text import (
     PROCESS_OWNER_NOT_CONFIRMED,
@@ -29,48 +28,6 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import (
     _git_grep_literal_pattern_indices,
     _git_log_literal_search_indices,
 )
-
-_SHELL_PREFIX_WORDS = frozenset({"(", "{", "!", "if", "then", "else", "elif", "while", "until", "do"})
-_ASSIGNMENT_RE = re.compile(r"[A-Za-z_]\w*=")
-
-
-def _has_process_kill_substitution(segment: str) -> bool:
-    quote: str | None = None
-    escaped = False
-    index = 0
-    while index < len(segment):
-        character = segment[index]
-        index += 1
-        if escaped:
-            escaped = False
-            continue
-        if quote != "'" and character == "\\":
-            escaped = True
-            continue
-        if quote == "'":
-            if character == "'":
-                quote = None
-            continue
-        start = index - 1
-        if character == "`" or segment.startswith("$(", start) or quote is None and segment.startswith(("<(", ">("), start):
-            try:
-                _, end = bash_substitution(segment, start)
-            except ValueError:
-                return True
-            if _PROCESS_KILL_BY_PATTERN_RE.search(segment[start:end]):
-                return True
-            index = end
-            continue
-        if quote == '"':
-            if character == '"':
-                quote = None
-            continue
-        if character in {"'", '"'}:
-            quote = character
-        elif character in "\n\r":
-            return True
-    return False
-
 
 _ARGUMENT_EXECUTORS = frozenset(
     {
@@ -141,49 +98,6 @@ def _process_kill_command_shaped(token: str) -> bool:
     )
 
 
-def _command_position_tokens(tokens: Sequence[str]) -> Sequence[str]:
-    index = 0
-    while index < len(tokens) and (tokens[index] in _SHELL_PREFIX_WORDS or _ASSIGNMENT_RE.match(tokens[index])):
-        index += 1
-    return tokens[index:]
-
-
-def _expands_command_name(segment: str) -> bool:
-    try:
-        tokens = _command_position_tokens(split_words(segment))
-    except ValueError:
-        return False
-    return bool(tokens) and any(character in tokens[0] for character in "$`")
-
-
-def _git_process_kill_match(segment: str, raw_tokens: Sequence[str]) -> bool:
-    parsed_segments = extract_execution_segments(segment)
-    if len(parsed_segments) != 1 or tuple(raw_tokens) != parsed_segments[0].tokens:
-        return True
-    subcommand = git_subcommand_tokens(parsed_segments[0])
-    if subcommand is None or subcommand[0] not in {"commit", "grep", "log", "tag"}:
-        return True
-    name, arguments = subcommand
-    if any(_PROCESS_KILL_BY_PATTERN_RE.search(token) for token in raw_tokens[: len(raw_tokens) - len(arguments)]):
-        return True
-    if name in {"commit", "tag"}:
-        return False
-    safe_indices = (
-        _git_grep_literal_pattern_indices(arguments) if name == "grep" else _git_log_literal_search_indices(arguments)
-    )
-    return any(_PROCESS_KILL_BY_PATTERN_RE.search(token) and index not in safe_indices for index, token in enumerate(arguments))
-
-
-def _script_without_documents(script: str) -> str:
-    if "<<" not in script:
-        return script
-    remaining = mask_heredoc_bodies(script)
-    names = [pathlib.PurePosixPath(word).name for word in _WORD_RE.findall(remaining)]
-    if any(name in _SCRIPT_RUNNERS or is_python_token(name) for name in names):
-        return script
-    return "\n".join((remaining, *heredoc_substitution_commands(script)))
-
-
 def _runs_arguments(name: str, tokens: Sequence[str]) -> bool:
     if name in _ARGUMENT_EXECUTORS or is_python_token(name):
         return not shell_file_reads.arguments_are_data(tokens)
@@ -196,109 +110,161 @@ def _runs_arguments(name: str, tokens: Sequence[str]) -> bool:
 
 
 _USAGE_ARGUMENTS = frozenset({("--help",), ("-h",), ("--version",), ("-V",)})
-_PARENT_PID_RE = re.compile(r"[1-9]\d+|\$[!$]|\$\w+|\$\{\w+\}")
-_PRINT_COMMANDS = frozenset({"echo", "printf"})
+_PARENT_PID_RE = re.compile(rf"[1-9]\d+|{STATIC_UNKNOWN}")
+_KILL_NAMES = frozenset({"pkill", "killall"})
+_SCRIPT_RUNNERS = frozenset({"bash", "dash", "ksh", "sh", "zsh", "ssh"})
+_LANGUAGE_RUNNERS = frozenset({"awk", "deno", "gawk", "lua", "mawk", "node", "perl", "php", "ruby"})
 _INPUT_RUNNERS = frozenset({".", "at", "batch", "crontab", "source"})
 _SED_LINES_RE = re.compile(r"(?:\d+|\$)(?:,(?:\d+|\$))?p")
-_DATA_COMMANDS = _PRINT_COMMANDS | {"atk", "egrep", "fgrep", "gh", "grep", "rg"}
+_DATA_COMMANDS = frozenset({"atk", "cat", "echo", "egrep", "fgrep", "gh", "grep", "printf", "rg", "tee"})
+_LANGUAGE_KILL_RE = re.compile(
+    r"(?:system|popen|run|call|check_call|check_output|Popen|exec\w*|spawn\w*)"
+    r"\(\s*(?:[\[(]\s*)?[bfru]?['\"`](?:\S*/)?(?:pkill|killall)\b"
+    r"|['\"]-c['\"]\s*,\s*[bfru]?['\"][^'\"]*\b(?:pkill|killall)\b"
+)
+_SED_KILL_RE = re.compile(r"(?:^|[\s\d$/;{,])e\s+(?:\S*/)?(?:pkill|killall)\b")
 
 
-def _may_run_output(segment: str) -> bool:
-    try:
-        tokens = _command_position_tokens(split_words(segment))
-    except ValueError:
-        return True
-    if not tokens:
+def _name(item: BashInvocation) -> str:
+    return pathlib.PurePosixPath(item.variable_tokens[0]).name if item.variable_tokens else ""
+
+
+def _has_unknown_name(item: BashInvocation) -> bool:
+    return STATIC_UNKNOWN in _name(item)
+
+
+def _may_run_input(item: BashInvocation) -> bool:
+    tokens = item.variable_tokens
+    name = _name(item)
+    if not tokens or name == "git" or name == "sed" and len(tokens) == 3 and _SED_LINES_RE.fullmatch(tokens[2]):
         return False
-    command = tokens[0].strip("()")
-    name = pathlib.PurePosixPath(command).name
-    if name == "git" or name == "sed" and len(tokens) == 3 and tokens[1] == "-n" and _SED_LINES_RE.fullmatch(tokens[2]):
+    return (
+        _has_unknown_name(item)
+        or name in _INPUT_RUNNERS
+        or tokens[0].startswith(("./", "../"))
+        or _runs_arguments(name, tokens)
+    )
+
+
+def _written_files(item: BashInvocation, items: Sequence[BashInvocation]) -> list[str]:
+    files = [target for target in item.variable_outputs[:1] if isinstance(target, str) and target != "/dev/null"]
+    for other in items:
+        if _name(other) == "tee" and is_upstream(item, other):
+            files.extend(value for value in other.variable_tokens[1:] if not value.startswith("-"))
+    return [pathlib.PurePosixPath(path).name for path in files]
+
+
+def _text_may_kill(text: str, runner: BashInvocation) -> bool:
+    names = {pathlib.PurePosixPath(token).name for token in runner.variable_tokens}
+    if names.isdisjoint(_SCRIPT_RUNNERS) and any(name in _LANGUAGE_RUNNERS or is_python_token(name) for name in names):
+        return _LANGUAGE_KILL_RE.search(text) is not None
+    return _may_kill_by_pattern(text)
+
+
+def _output_may_run(item: BashInvocation, text: str, items: Sequence[BashInvocation]) -> bool:
+    files = _written_files(item, items)
+    if not (item.output_pipe or item.captured or files):
         return False
-    return name in _INPUT_RUNNERS or command.startswith(("./", "../")) or _runs_arguments(name, tokens)
+    for other in items:
+        if other is item or not other.variable_tokens:
+            continue
+        if any(scope in item.cwd_scope for scopes in other.token_substitutions for scope in scopes) and _name(other) == "git":
+            subcommand = git_subcommand_tokens(other.segment)
+            if subcommand is None or subcommand[0] not in {"commit", "tag"}:
+                return True
+        reached = (
+            item.captured or is_upstream(item, other) or any(name in word for name in files for word in other.variable_tokens)
+        )
+        if reached and _may_run_input(other) and _text_may_kill(text, other):
+            return True
+    return False
 
 
-def _keeps_arguments_as_data(segment: str, name: str, segments: Sequence[str]) -> bool:
-    if name not in _DATA_COMMANDS or name in _PRINT_COMMANDS and ">" in segment or name == "gh" and "ssh" in segment:
-        return False
-    return not any(other is not segment and _may_run_output(other) for other in segments)
-
-
-def _kills_only_known_children(tokens: Sequence[str]) -> bool:
+def _kills_only_known_children(item: BashInvocation) -> bool:
     """`pkill -P <PID>`と使い方の表示は、パターンに一致した他者のプロセスへ届かない。
     pyfltr: allow-comment(判断の理由)
     """
-    if pathlib.PurePosixPath(tokens[0]).name != "pkill":
+    tokens = item.variable_tokens
+    if _name(item) != "pkill":
         return False
     return tuple(tokens[1:]) in _USAGE_ARGUMENTS or any(
-        option in {"-P", "--parent"} and (is_unknown_word(value) or _PARENT_PID_RE.fullmatch(value))
-        for option, value in itertools.pairwise(tokens[1:])
+        option in {"-P", "--parent"} and not scopes and _PARENT_PID_RE.fullmatch(value)
+        for (option, _), (value, scopes) in itertools.pairwise(zip(tokens[1:], item.token_substitutions[1:], strict=True))
     )
 
 
-def _is_known_children_segment(segment: str) -> bool:
-    try:
-        tokens = _command_position_tokens(split_words(segment))
-    except ValueError:
-        return False
-    return bool(tokens) and not _has_process_kill_substitution(segment) and _kills_only_known_children(tokens)
-
-
-def _has_unsafe_process_kill_match(segment: str, segments: Sequence[str]) -> bool:
-    try:
-        raw_tokens = split_words(segment)
-    except ValueError:
+def _git_may_kill(item: BashInvocation) -> bool:
+    subcommand = git_subcommand_tokens(item.segment)
+    if subcommand is None:
         return True
-    if not raw_tokens:
-        return False
-    if _has_process_kill_substitution(segment):
-        return True
-    tokens = _command_position_tokens(raw_tokens)
-    if not tokens or _PROCESS_KILL_BY_PATTERN_RE.search(tokens[0]):
-        return bool(tokens)
-    name = pathlib.PurePosixPath(tokens[0]).name
-    arguments = tokens[1:]
-    if name == "git":
-        return _git_process_kill_match(segment, raw_tokens)
-    if any(pathlib.PurePosixPath(token).name in _SCRIPT_RUNNERS for token in tokens):
-        arguments = [_script_without_documents(token) for token in arguments]
-    if any(_process_kill_command_shaped(token) for token in arguments) and not _keeps_arguments_as_data(
-        segment, name, segments
+    name, arguments = subcommand
+    tokens = item.variable_tokens
+    arguments = tokens[len(tokens) - len(arguments) :] if arguments else ()
+    if name not in {"commit", "grep", "log", "tag"} or any(
+        _PROCESS_KILL_BY_PATTERN_RE.search(token) for token in tokens[: len(tokens) - len(arguments)]
     ):
         return True
+    if name in {"commit", "tag"}:
+        return False
+    safe_indices = (
+        _git_grep_literal_pattern_indices(arguments) if name == "grep" else _git_log_literal_search_indices(arguments)
+    )
+    return any(_PROCESS_KILL_BY_PATTERN_RE.search(token) and index not in safe_indices for index, token in enumerate(arguments))
+
+
+def _document_may_kill(item: BashInvocation, items: Sequence[BashInvocation]) -> bool:
+    text = item.stdin_text
+    if text is None or not _PROCESS_KILL_BY_PATTERN_RE.search(text):
+        return False
+    if item.stdin_expands:
+        text = re.sub(r"\\([$`\\])", r"\1", text)
+    return _may_run_input(item) and _text_may_kill(text, item) or _output_may_run(item, text, items)
+
+
+def _may_kill(item: BashInvocation, items: Sequence[BashInvocation]) -> bool:
+    tokens = item.variable_tokens
+    if not tokens:
+        return False
+    if _kills_only_known_children(item):
+        return False
+    if _PROCESS_KILL_BY_PATTERN_RE.search(tokens[0]) and (_name(item) in _KILL_NAMES or not tokens[0].startswith("/")):
+        return True
+    if _document_may_kill(item, items):
+        return True
+    arguments = tokens[1:]
     if not any(_PROCESS_KILL_BY_PATTERN_RE.search(token) for token in arguments):
         return False
-    return _runs_arguments(name, tokens)
+    name = _name(item)
+    if name == "git":
+        return _git_may_kill(item)
+    if any(pathlib.PurePosixPath(token).name in _SCRIPT_RUNNERS for token in tokens):
+        return any(_may_kill_by_pattern(token) for token in arguments)
+    if name == "sed":
+        return any(_SED_KILL_RE.search(token) for token in arguments)
+    if is_python_token(name) or name in {"deno", "node"}:
+        return any(_LANGUAGE_KILL_RE.search(token) for token in arguments)
+    if _has_unknown_name(item) or _runs_arguments(name, tokens):
+        return True
+    if name in _DATA_COMMANDS and not (name == "gh" and "ssh" in tokens):
+        return _output_may_run(item, " ".join(arguments), items)
+    return any(_process_kill_command_shaped(token) for token in arguments)
+
+
+def _may_kill_by_pattern(command: str) -> bool:
+    if _PROCESS_KILL_BY_PATTERN_RE.search(command) is None:
+        return False
+    items = extract_bash_effects(command)
+    return not is_readable(command) or any(_may_kill(item, items) for item in items)
 
 
 def _check_bash_process_kill_by_pattern(command: str) -> str | None:
-    """判定は、語の出現ではなく、語が実行され得る位置にあるかで行う（`_has_unsafe_process_kill_match`）。
+    """判定は、語の出現ではなく、語が実行され得る位置にあるかで行う（`_may_kill`）。
     形ごとの許可を足して誤遮断を直す方式は、列挙外の正常な形が必ず誤遮断になるため、同じ種類の誤遮断を繰り返した。
     許可リストへ戻さず、実行位置の列挙を直すこと。 pyfltr: allow-comment(判断の理由)
     """
-    if any(_has_process_kill_command(source) for source in (command, *heredoc_substitution_commands(command))):
-        return _block_notice(PROCESS_OWNER_NOT_CONFIRMED, check=Check.OWNER)
-    return None
+    return _block_notice(PROCESS_OWNER_NOT_CONFIRMED, check=Check.OWNER) if _may_kill_by_pattern(command) else None
 
 
-def _has_process_kill_command(command: str) -> bool:
-    segments = split_bash_segments(command)
-    matching_segments = [
-        segment
-        for segment in segments
-        if ("pkill" in segment or "killall" in segment) and not _is_known_children_segment(segment)
-    ]
-    return bool(matching_segments) and (
-        any(
-            pathlib.PurePosixPath(invocation.segment.tokens[0]).name in {"pkill", "killall"}
-            and not _kills_only_known_children(invocation.segment.tokens)
-            for invocation in extract_bash_invocations(command)
-        )
-        or any(_has_unsafe_process_kill_match(segment, segments) for segment in matching_segments)
-        or any(_expands_command_name(segment) for segment in segments)
-    )
-
-
-_LEADING_WORD_RE = re.compile(r"(until|while|do|then|else|elif|if|!|\{|\(|[A-Za-z_]\w*=\S*)(?:\s+|(?<=\())")
 _PGREP_VALUE_OPTIONS = frozenset(
     {
         "-d",
@@ -370,100 +336,41 @@ def _check_bash_self_matching_pgrep(command: str) -> str | None:
     """
     if "pgrep" not in command:
         return None
-    for source in _loop_conditions_and_kill_arguments(command):
-        if notice := _self_matching_pgrep(source, command):
-            return notice
+    if any(_matches_itself(item, command) for item in _loop_conditions_and_kill_arguments(extract_bash_effects(command))):
+        return _llm_notice(PROCESS_SEARCH_MATCHES_SELF, tag="warn")
     return None
 
 
-_COMMAND_PREFIX_RE = re.compile(
-    r"(?:(?:\S*/)?(?:sudo|doas)\s+(?:-[ugCDhpRT]\s+\S+\s+|-\S+\s+)*"
-    r"|(?:\S*/)?timeout\s+(?:-[ks]\s+\S+\s+|-\S+\s+)*\S+\s+"
-    r"|(?:\S*/)?(?:env|command|exec|nohup|time)\s+(?:-\S+\s+|[A-Za-z_]\w*=\S*\s+)*)"
-)
-_FOR_RE = re.compile(r"for\s+(\w+)\s+in\s+(.*)", re.DOTALL)
-_ASSIGNED_RE = re.compile(r"(?:(?:export|local|declare|readonly)\s+)?(\w+)=(.*)", re.DOTALL)
-_READ_RE = re.compile(r"read\s+(?:-\w+\s+)*(\w+)")
-_XARGS_KILL_RE = re.compile(r"xargs\s(?:.*[\s/])?kill(?:\s|$)", re.DOTALL)
-_SHELL_NAMES = frozenset({"bash", "dash", "ksh", "sh", "zsh"})
-_SCRIPT_RUNNERS = _SHELL_NAMES | {"ssh"}
-_WORD_RE = re.compile(r"[\w./+-]+")
-
-
-def _nested_script(command: str) -> str | None:
-    try:
-        words = split_words(command)
-    except ValueError:
-        return None
-    if not words or pathlib.PurePosixPath(words[0]).name not in _SHELL_NAMES:
-        return None
-    for index, word in enumerate(words[1:-1], 1):
-        if re.fullmatch(r"-\w*c", word):
-            return words[index + 1]
-    return None
-
-
-def _loop_conditions_and_kill_arguments(command: str) -> list[str]:
-    found: list[str] = []
-    variables: dict[str, list[str]] = {}
-    pipeline: list[str] = []
-    in_condition = False
-    position = 0
-    for segment in split_bash_segments(command):
-        start = command.find(segment, position)
-        if start >= 0:
-            if command[position:start].strip() != "|":
-                pipeline = []
-            position = start + len(segment)
-        rest = segment.strip()
-        if rest.startswith("(") and rest.endswith(")"):
-            found.extend(_loop_conditions_and_kill_arguments(rest[1:-1]))
-            continue
-        while (word := _LEADING_WORD_RE.match(rest)) is not None and "$(" not in word[0] and "`" not in word[0]:
-            if word[1] in {"until", "while"}:
-                in_condition = True
-            elif word[1] == "do":
-                in_condition = False
-            rest = rest[word.end() :]
-        if (prefix := _COMMAND_PREFIX_RE.match(rest)) is not None:
-            rest = rest[prefix.end() :]
-        if (script := _nested_script(rest)) is not None:
-            found.extend(_loop_conditions_and_kill_arguments(script))
-        if (loop := _FOR_RE.match(rest)) is not None:
-            variables[loop[1]] = [f"echo {loop[2]}"]
-        elif (assigned := _ASSIGNED_RE.match(rest)) is not None:
-            variables[assigned[1]] = [f"echo {assigned[2]}"]
-        elif (read := _READ_RE.match(rest)) is not None:
-            variables[read[1]] = list(pipeline)
-        if _XARGS_KILL_RE.match(rest):
-            found.extend(pipeline)
-        if pathlib.PurePosixPath(rest.partition(" ")[0]).name == "kill":
-            found.append(rest)
-            for name in re.findall(r"\$\{?(\w+)", rest):
+def _loop_conditions_and_kill_arguments(items: Sequence[BashInvocation]) -> list[BashInvocation]:
+    found: list[BashInvocation] = []
+    variables: dict[str, list[BashInvocation]] = {}
+    for item in items:
+        variables.update((name, captured_in(scopes, items)) for name, scopes in item.bindings)
+        names = {pathlib.PurePosixPath(token).name for token in item.variable_tokens}
+        if _name(item) == "read":
+            variables[item.variable_tokens[-1]] = [source for source in items if is_upstream(source, item)]
+        if item.loop_condition:
+            found.append(item)
+        if _name(item) == "kill" or "kill" in names and not names.isdisjoint({"sudo", "doas", "xargs"}):
+            found.extend(captured_in((scope for scopes in item.token_substitutions for scope in scopes), items))
+            found.extend(source for source in items if is_upstream(source, item))
+            for name in item.references:
                 found.extend(variables.get(name, ()))
-        elif in_condition:
-            found.append(rest)
-        pipeline.append(rest)
     return found
 
 
-def _self_matching_pgrep(source: str, command: str) -> str | None:
-    for invocation in extract_bash_invocations(source):
-        tokens = invocation.segment.tokens
-        if not invocation.arguments_known or not tokens or pathlib.PurePosixPath(tokens[0]).name != "pgrep":
-            continue
-        pattern = _pgrep_full_pattern(tokens)
-        # pgrepのEREにあるPOSIXの文字クラス（`[[:alpha:]]`）はPythonの正規表現と解釈が異なる。
-        # 単一引用符はラッパーの引用で別の文字列へ置き換わり、本文に一致しても実際のコマンド行に一致しない。
-        # pyfltr: allow-comment(外部制約)
-        if pattern is None or "[:" in pattern or "'" in pattern:
-            continue
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                matches_itself = re.search(pattern, command) is not None
-        except re.error:
-            continue
-        if matches_itself:
-            return _llm_notice(PROCESS_SEARCH_MATCHES_SELF, tag="warn")
-    return None
+def _matches_itself(item: BashInvocation, command: str) -> bool:
+    if not item.execution_known or not item.arguments_known or _name(item) != "pgrep":
+        return False
+    pattern = _pgrep_full_pattern(item.segment.tokens)
+    # pgrepのEREにあるPOSIXの文字クラス（`[[:alpha:]]`）はPythonの正規表現と解釈が異なる。
+    # 単一引用符はラッパーの引用で別の文字列へ置き換わり、本文に一致しても実際のコマンド行に一致しない。
+    # pyfltr: allow-comment(外部制約)
+    if pattern is None or "[:" in pattern or "'" in pattern:
+        return False
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return re.search(pattern, command) is not None
+    except re.error:
+        return False
