@@ -1,6 +1,6 @@
-import {identifierElement, orderedRepositories, repositoryShortName} from "./common.js";
+import {identifierElement, orderedRepositories, repositoryShortName, loadingState} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
-import {READING, UNKNOWN, keptFor, readPlace, tabTops} from "./process_loop_places.js";
+import {UNKNOWN, keptFor, readPlace, tabTops} from "./process_loop_places.js";
 
 // pyfltr: allow-comment ワークアイテム画面の一覧の上にある件数（wi_list.js）と同じ名前・順・数え方にする。並びはindex.htmlの表の列と合わせる。
 const REPOSITORY_COUNTS = ["unstarted", "waiting", "processing"];
@@ -109,7 +109,7 @@ export function refreshRepositories(host, changed = false) {
   else {
     repositoryTable.hidden = true;
     repositoriesState.hidden = false;
-    repositoriesState.textContent = READING;
+    repositoriesState.replaceChildren(loadingState("リポジトリごとの件数を取得中"));
   }
   void repositoriesRead.open(host);
 }

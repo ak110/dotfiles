@@ -310,13 +310,14 @@ function renderUpdateStatus() {
   const failures = [...(updateErrors.get(screen)?.values() ?? [])];
   const button = updateStatus.querySelector("button");
   const panel = document.getElementById(`screen-${screen}`);
-  const fixedAnchor = panel?.querySelector("[data-update-status-anchor]");
-  const dialog = fixedAnchor ? null : [...document.querySelectorAll("dialog[open]")].at(-1);
-  const anchor = fixedAnchor ?? panel?.querySelector(".app-header");
+  const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
+  const anchor = panel?.querySelector(".app-header");
   const retryFocused = document.activeElement === button;
   if (dialog && updateStatus.parentElement !== dialog) dialog.prepend(updateStatus);
   if (!dialog && anchor && anchor.nextElementSibling !== updateStatus) anchor.after(updateStatus);
   setBusy(button, retrying);
+  // 帯が出ている間だけ隠れる操作（利用枠の再取得）へも戻せるよう、先に帯を消す。 pyfltr: allow-comment
+  updateStatus.hidden = failures.length === 0 && !retrying;
   if (!failures.length && !retrying && retryFocused) {
     const origin = retryFocus;
     const editor = origin?.slot && [...document.querySelectorAll("[data-editor]")]
@@ -324,16 +325,16 @@ function renderUpdateStatus() {
     const target = origin?.node.isConnected ? origin.node :
       (origin?.id && document.getElementById(origin.id)) ??
       editor?.querySelectorAll("input, select, textarea, button, summary")[origin.index];
-    if (target && !target.closest("[hidden]") && !target.disabled) target.focus();
+    if (target && !target.closest("[hidden]") && !target.disabled) target.focus({preventScroll: true});
     else focusScreenContent(screen);
   }
-  updateStatus.hidden = failures.length === 0 && !retrying;
   if (retrying) delete updateStatus.dataset.tone;
   else updateStatus.dataset.tone = "warning";
-  const status = updateStatus.querySelector("[role=status]");
-  const message = retrying ? "再取得しています。" :
-    failures.length > 1 && !failures.some(item => item.stale) ? "一部の情報を更新できません。" :
-    [...new Set(failures.map(error => error.message))].join(" ");
+  const status = updateStatus.querySelector("[data-update-message]");
+  const messages = [...new Set(failures.map(error => error.message))];
+  // 再取得の間も失敗の文を残す。短い文へ替えると、狭い幅で帯の行数が変わり、押したボタンが動く。 pyfltr: allow-comment
+  updateStatus.querySelector("[data-update-retrying]").textContent = retrying ? "再取得しています。" : "";
+  const message = messages.length > 1 && !failures.some(item => item.stale) ? "一部の情報を更新できません。" : messages.join(" ");
   if (status.textContent !== message) status.textContent = message;
   const advice = updateStatus.querySelector("[data-update-advice]");
   // 再取得の間に消すと欄が縮み、押したボタンが動くため、失敗が解消するまで残す。 pyfltr: allow-comment
@@ -917,6 +918,15 @@ export function orderedHosts(remote, local = "") {
 }
 
 // 処理中の操作。disabledにするとフォーカスが外れるため、aria-disabledで受け付けを止める。 pyfltr: allow-comment
+// 画面・区画・一覧の最初の内容を待つ間の印。値や操作の1か所を待つ印は、文を添えた`inline-loading`を使う。 pyfltr: allow-comment
+export function loadingState(label) {
+  const mark = document.createElement("span");
+  mark.className = "loading-state";
+  mark.setAttribute("role", "progressbar");
+  mark.setAttribute("aria-label", label);
+  return mark;
+}
+
 // 処理中の印（回転）はapp.cssの`button[aria-busy="true"]`が、ボタンの外寸を保ったまま出す。 pyfltr: allow-comment
 export function setBusy(button, busy) {
   if (busy) {

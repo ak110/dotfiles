@@ -6,6 +6,8 @@
    文字は、本文と操作17px、補足14px、見出し20px、文書の題名24px。Atlassianの本文14pxは小さいため使わない。
    文字の色は、本文、説明（secondary）、見出しの行・日時・項目名（hint）の3段で強弱を付ける。
    角丸は、印4px、ボタンと入力欄6px、区画8px、ダイアログ12px。
+   アイコンは、icons.svgの線の1体系（24の升目に太さ2の線、端は丸）だけを使い、絵文字や別の体系を混ぜない。
+   大きさは、文字と並べる時18px、アイコンだけのボタン16px、開閉の印10px。
    地の色は、手本の値だと白い面との差が小さいため、手本の中立色を重ねて濃くした。 */
 @layer tokens {
 :root {
@@ -50,7 +52,11 @@
   --workspace-width: 64rem;
   --reading-width: 52rem;
   --reading-tools-width: 14rem;
-  --disclosure-mark-size: 0.5rem;
+  --icon-size: 1.125rem;
+  --icon-size-button: 1rem;
+  --disclosure-mark-size: 0.625rem;
+  --choice-size: 1rem;
+  --disclosure-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='5 5 14 14' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
   --radius-tight: 0.25rem;
   --radius-small: 0.375rem;
   --radius-block: 0.5rem;
@@ -170,7 +176,7 @@ button.choice-button[aria-current="page"] {
   inline-size: var(--control-height);
   padding: 0;
 }
-.button-icon svg { inline-size: 1rem; block-size: 1rem; }
+.button-icon svg { inline-size: var(--icon-size-button); block-size: var(--icon-size-button); }
 
 .status-chip {
   display: inline-block;
@@ -254,8 +260,8 @@ button[aria-busy="true"] { opacity: 1; cursor: progress; }
 button[aria-busy="true"] > .app-icon { display: none; }
 button[aria-busy="true"]:has(> .app-icon)::before {
   box-sizing: border-box;
-  inline-size: 1.125rem;
-  block-size: 1.125rem;
+  inline-size: var(--icon-size);
+  block-size: var(--icon-size);
   margin: 0;
 }
 button[aria-busy="true"]:not(:has(> .app-icon)) { position: relative; -webkit-text-fill-color: transparent; }
@@ -300,8 +306,8 @@ button[aria-busy="true"]:not(:has(> .app-icon))::before {
 .icon-library { position: absolute; inline-size: 0; block-size: 0; }
 .app-icon {
   flex: none;
-  inline-size: 1.125rem;
-  block-size: 1.125rem;
+  inline-size: var(--icon-size);
+  block-size: var(--icon-size);
   fill: none;
   stroke: currentcolor;
   stroke-width: 2;

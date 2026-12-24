@@ -30,6 +30,7 @@ _KEYWORD = re.compile(r"[a-z][\w-]*", re.IGNORECASE)
 _DIMENSION = re.compile(r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[a-z]+|%)", re.IGNORECASE)
 _KEYWORDS = {
     "auto",
+    "canvastext",
     "calc",
     "center",
     "currentcolor",
@@ -141,10 +142,21 @@ def test_style_guard_accepts_shared_values_and_content_geometry() -> None:
         ".detail-toolbar { border: 1px solid var(--color-border); font: inherit; padding: var(--space-2); }"
         "#screen-plans .diagram-source summary { font-size: var(--font-size-base); color: var(--color-secondary-text); }"
         "#screen-plans .diagram-source pre { font-size: 0.875rem; }"
-        ""
         "#screen-plans .diagram-output { margin: 1rem; }"
         ".ui-indent { padding-inline-start: min(calc(var(--ui-depth) * 0.875rem), 20%); }"
     )
+
+
+@pytest.mark.parametrize("name", list(assets.STYLES))
+def test_icon_sizes_come_from_the_value_table(name: str) -> None:
+    violations = [
+        (selectors.strip(), prop, value)
+        for selectors, body in _BLOCK.findall(_COMMENT.sub("", assets.STYLES[name]))
+        if re.search(r"(?:\.app-icon|\bsvg)(?:::?[\w-]+)?\s*(?:,|$)", selectors)
+        for prop, value in _DECLARATION.findall(body)
+        if prop in {"inline-size", "block-size", "width", "height"} and _DIMENSION.search(_TOKEN.sub("", value))
+    ]
+    assert not violations
 
 
 _RADIUS_OR_LAYER = re.compile(r"(?:^|[;{\s])((?:border(?:-[\w-]+)?-radius)|z-index)\s*:\s*([^;}]+)")

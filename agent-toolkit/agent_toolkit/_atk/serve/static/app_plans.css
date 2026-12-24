@@ -6,8 +6,7 @@
 .browse-workspace { flex: 1 1 auto; min-block-size: 0; }
 .pane-sidebar input { inline-size: 100%; }
 .pane-sidebar .pane-search > [role="status"]:empty { display: none; }
-.pane-search > [role="status"],
-.plans-search-loading { grid-column: 1 / -1; }
+.pane-search > :is([role="status"], [role="progressbar"]) { grid-column: 1 / -1; }
 .plans-screen .file .name { display: flex; }
 .plans-screen .file-name-prefix {
   min-inline-size: 0;
@@ -68,8 +67,6 @@
 }
 .plan-heading { flex: 1 1 14ch; min-inline-size: 0; }
 .plan-metadata a { white-space: nowrap; }
-.plan-metadata { font-size: var(--font-size-secondary); }
-.plan-metadata dt { color: var(--color-secondary-text); font-weight: normal; }
 .plan-source-identity { display: none; }
 @media (width <= 48rem) {
   .plan-heading { display: contents; }

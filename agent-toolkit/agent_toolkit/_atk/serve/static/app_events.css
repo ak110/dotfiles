@@ -43,7 +43,8 @@
 .event > summary::before {
   position: absolute;
   inset-inline-start: calc(var(--event-gutter) - var(--disclosure-mark-size) - var(--space-1));
-  margin-inline: 0;
+  inset-block: 0;
+  margin: auto 0;
 }
 .event .event-time {
   flex: 0 0 auto;
