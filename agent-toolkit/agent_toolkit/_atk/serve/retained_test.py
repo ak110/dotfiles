@@ -229,16 +229,21 @@ async def test_watched_only_observation_stops_while_no_screen_subscribes(monkeyp
     await store.start()
     try:
         await store.get("watched").ready.wait()
-        await asyncio.sleep(0.4)
+        # 同じ間隔の観測が4回進む間に、見る人のいない観測は進まない。  pyfltr: allow-comment
+        while calls["always"] < 4:
+            await asyncio.sleep(0.01)
         assert calls["watched"] == 1
-        assert calls["always"] >= 4
         subscribers.add(NoticeQueue())
         while calls["watched"] < 3:
             await asyncio.sleep(0.01)
         subscribers.clear()
-        await asyncio.sleep(0.1)
-        paused = calls["watched"]
-        await asyncio.sleep(0.4)
+        # 始まっていた観測が終わるまで待ってから数える。  pyfltr: allow-comment
+        settled = calls["always"] + 2
+        while calls["always"] < settled:
+            await asyncio.sleep(0.01)
+        paused, resumed = calls["watched"], calls["always"] + 4
+        while calls["always"] < resumed:
+            await asyncio.sleep(0.01)
         assert calls["watched"] == paused
         store.request("watched")
         while calls["watched"] == paused:

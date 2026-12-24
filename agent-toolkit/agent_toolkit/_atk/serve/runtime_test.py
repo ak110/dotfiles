@@ -5,7 +5,7 @@ import json
 import pathlib
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 import watchdog.observers.api
@@ -70,8 +70,16 @@ async def test_background_sync_loop_does_not_sync_after_stop_request(
     monkeypatch.setattr(operations, "background_sync", lambda _begin: started.append("sync"))
     current_state = state.ServeState(tmp_path)
     current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), current_state)
+    waiting = asyncio.Event()
+    wait = current.sync_requested.wait
+
+    async def observed_wait() -> Literal[True]:
+        waiting.set()
+        return await wait()
+
+    monkeypatch.setattr(current.sync_requested, "wait", observed_wait)
     task = asyncio.create_task(current.background_sync_loop())
-    await asyncio.sleep(0.05)
+    await waiting.wait()
     current_state.stop_requested.set()
     current.sync_requested.set()
 
