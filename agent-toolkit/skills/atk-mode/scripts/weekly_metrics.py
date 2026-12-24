@@ -167,12 +167,13 @@ def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
                         if index is not None:
                             posts[index] += 1
             continue
-        if kind != "awi" or metadata.get("state", path.parent.name) != "adopted" or frontmatter.is_observation(metadata):
+        if kind != "awi" or metadata.get("state", path.parent.name) != "adopted":
             continue
         entries[path.name] = (path, text, metadata, body)
-    bundled = frontmatter.bundled_adoptions({name: entry[2] for name, entry in entries.items()})
+    headers = {name: entry[2] for name, entry in entries.items()}
+    counted = frontmatter.counted_adoptions(headers, headers)
     for name, (path, text, metadata, body) in entries.items():
-        if name in bundled:
+        if name not in counted:
             continue
         at = filters.closed_timestamp(text, "adopted", "awi")
         if at is None:

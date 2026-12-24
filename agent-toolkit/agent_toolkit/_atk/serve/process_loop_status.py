@@ -20,10 +20,11 @@ from agent_toolkit._atk import config, launch_admission_port
 from agent_toolkit._atk.loop import drain, orchestrator_status, runner, state_file
 from agent_toolkit._atk.serve import process_loop_remote, read_thread, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
+from agent_toolkit._atk.wi import bundle_origins, observation_record
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
-from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._common import claude_quota_guard, display_time
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
 lazy from agent_toolkit._atk.serve import loop_observations
@@ -57,8 +58,8 @@ def _git_read(notes: pathlib.Path, args: list[str], *, request: bytes | None = N
 class History(NamedTuple):
     added: dict[str, int]
     adopted: dict[str, int]
-    merges: frozenset[str] = frozenset()
-    """採用した時点でマージ用だったAWI。  pyfltr: allow-comment"""
+    uncounted: frozenset[str] = frozenset()
+    """採用したAWIのうち、`frontmatter.counted_adoptions`が1件と数えないもの。  pyfltr: allow-comment"""
     kinds: dict[str, str | None] = {}
     """採用したAWIの`kind`。書かれていなければNone。  pyfltr: allow-comment"""
 
@@ -157,12 +158,13 @@ def _history(notes: pathlib.Path, now: float, *, revision: str = "HEAD", observa
             if title.startswith(b"chore: process ") and title.endswith(b" (adopted)") and stamp > changed.get(path.name, -1):
                 changed[path.name] = stamp
                 candidates[path.name] = parts[3]
-    merges: set[str] = set()
+    uncounted: frozenset[str] = frozenset()
     kinds: dict[str, str | None] = {}
     if candidates:
         blobs = _history_blobs(notes, set(candidates.values()))
         if blobs is None:
             return None
+        adoptions: dict[str, dict[str, Any]] = {}
         for name, oid in candidates.items():
             parsed = wi_frontmatter.parse_frontmatter(blobs[oid])
             if parsed is None:
@@ -172,9 +174,13 @@ def _history(notes: pathlib.Path, now: float, *, revision: str = "HEAD", observa
                 del changed[name]
                 continue
             kinds[name] = kind if isinstance(kind := metadata.get("kind"), str) else None
-            if not wi_frontmatter.is_counted_adoption(metadata):
-                merges.add(name)
-    return History(added, changed, frozenset(merges), kinds)
+            adoptions[name] = metadata
+        try:
+            origins = bundle_origins.read(notes, adoptions)
+        except OSError, subprocess.SubprocessError, ValueError, ActionableError:
+            return None
+        uncounted = frozenset(adoptions.keys() - wi_frontmatter.counted_adoptions(adoptions, origins))
+    return History(added, changed, uncounted, kinds)
 
 
 def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bool | None:
@@ -256,6 +262,7 @@ def orchestrator_display(state: dict[str, Any] | None, running: bool | None) -> 
 class ThroughputWindow(TypedDict):
     adopted: int | None
     adopted_regular: int | None
+    """`adopted`のうち、1件の仕事と数える件数。項目名は、版の違うホストとも読み合うため変えない。  pyfltr: allow-comment"""
     kinds: dict[str, int] | None
     """`adopted_regular`の、要望・不具合・種別なしごとの件数。  pyfltr: allow-comment"""
 
@@ -367,7 +374,7 @@ def _throughput(history: History | None, now: float) -> Throughput:
     windows: list[ThroughputWindow] = []
     for window in (INTERVAL, WINDOW):
         names = [name for name, stamp in history.adopted.items() if now - window < stamp <= now]
-        regular = [name for name in names if name not in history.merges]
+        regular = [name for name in names if name not in history.uncounted]
         labels = [KIND_LABELS.get(history.kinds.get(name) or "", UNKNOWN_KIND) for name in regular]
         kinds = {label: labels.count(label) for label in (*KIND_LABELS.values(), UNKNOWN_KIND)}
         windows.append({"adopted": len(names), "adopted_regular": len(regular), "kinds": kinds})
@@ -379,7 +386,7 @@ def kinds_text(kinds: Mapping[str, int] | None) -> str:
 
 
 def throughput(operations: wi_operations.Operations, now: float) -> Throughput:
-    """直近30分と3時間の採用件数（全体とマージ用AWIを除く値、その内訳）を数える。
+    """直近30分と3時間の採用件数（1件の仕事と数える値とその内訳、採用の全部）を数える。
 
     WIの件数は区分（`RepositorySnapshot.divisions`）だけで数え、ここでは数えない。
 

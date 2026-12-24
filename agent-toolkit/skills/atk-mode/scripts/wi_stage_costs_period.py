@@ -234,7 +234,7 @@ def period_price(
                 }
     unmeasured = incomplete.keys() - counted
     missing.update(incomplete[key] for key in unmeasured)
-    adopted = {wi["name"] for wi in processed if wi["state"] == "adopted" and since <= wi["at"] < until}
+    adopted = {wi["name"] for wi in processed if wi["counted"] and since <= wi["at"] < until}
     accepted = adopted - unassigned
     uncertain = adopted & unassigned
     known = sum(roles.values())

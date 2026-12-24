@@ -72,9 +72,9 @@ class SupervisorSummary(TypedDict):
 
 class Window(TypedDict):
     adopted_total: int | None
-    adopted_non_merge: int | None
+    adopted_regular: int | None
     adopted_kinds: dict[str, int] | None
-    """`adopted_non_merge`の、要望・不具合・種別なしごとの件数。  pyfltr: allow-comment"""
+    """`adopted_regular`の、要望・不具合・種別なしごとの件数。  pyfltr: allow-comment"""
     added: int | None
     rotations: int | None
 
@@ -508,7 +508,7 @@ def collect(
     windows: dict[str, Window] = {
         label: {
             "adopted_total": None if adoptions is None else adoptions[label]["adopted"],
-            "adopted_non_merge": None if adoptions is None else adoptions[label]["adopted_regular"],
+            "adopted_regular": None if adoptions is None else adoptions[label]["adopted_regular"],
             "adopted_kinds": None if adoptions is None else adoptions[label]["kinds"],
             "added": _count_window(added_times, resolved_now, duration),
             "rotations": _count_window(rotations, resolved_now, duration),
