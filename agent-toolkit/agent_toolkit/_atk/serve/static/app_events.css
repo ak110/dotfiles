@@ -63,7 +63,6 @@
   text-align: left;
 }
 .event > summary :is(.event-name, .event-input-summary):has(a) {
-  flex-shrink: 1;
   min-inline-size: 2rem;
   max-inline-size: 45%;
   overflow-x: auto;
@@ -147,7 +146,7 @@
   .event:is(.kind-user, .kind-assistant) > summary .event-time-short { display: none; }
   .event:is(.kind-user, .kind-assistant) > summary .event-kind { flex: 0 1 auto; }
   .event > summary :is(.event-name, .event-input-summary):has(a) {
-    flex: 1 1 auto;
+    flex-grow: 1;
     min-inline-size: 2rem;
   }
   .event > summary .event-reference-text { display: none; }

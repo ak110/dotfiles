@@ -226,6 +226,8 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
             assert metric["size"] > 0 and metric["room"] >= -1 and metric["linkOverflow"] <= 0, (name, metric)
         if name == "Bash":
             assert await calls.first.locator(".event-input-summary").evaluate("node => node.clientWidth") >= 30
+            for row in await calls.all():
+                assert await row.locator(".event-name").evaluate("node => node.scrollWidth <= node.clientWidth")
         summary = calls.first.locator(":scope > summary")
         await summary.press("Enter")
         await playwright.async_api.expect(summary).to_be_focused()
