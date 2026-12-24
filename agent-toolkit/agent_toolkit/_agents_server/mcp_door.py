@@ -49,6 +49,8 @@ class _Worker:
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.replayed: set[str] = set()
         self.answered = False
+        self.handshake_free: bool | None = None
+        """初期化を使わない方式の接続か。最初の要求で決まり、それまでは空にする。  pyfltr: allow-comment"""
 
     def send(self, message: Mapping[str, Any]) -> None:
         assert self.process.stdin is not None
@@ -147,8 +149,13 @@ class Door:
                 return
             self._used_at = time.monotonic()
             try:
-                worker = self._running(replay=method != "initialize" and not _handshake_free(params))
+                handshake_free = _handshake_free(params)
+                if handshake_free:
+                    self._retire_handshaken()
+                worker = self._running(replay=method != "initialize" and not handshake_free)
                 if expects_answer:
+                    if worker.handshake_free is None:
+                        worker.handshake_free = handshake_free
                     self._pending[identifier] = _Request(worker, message, key)
                 worker.send(message)
             except OSError as error:
@@ -165,6 +172,18 @@ class Door:
                 _not_executed(str(method), failure),
             )
 
+    def _retire_handshaken(self) -> None:
+        """`initialize`で始まった実装を、初期化を使わない要求の前に手放す。  pyfltr: allow-comment
+
+        その要求を断る実装を、使われる限り残してしまうため。最初の`server/discover`へ保存した応答を返した後、
+        ホストが試した`initialize`で実装が始まると起こる。
+        """
+        worker = self._worker
+        if worker is None or worker.handshake_free is not False or self._pending:
+            return
+        self._worker = None
+        threading.Thread(target=worker.stop, daemon=True).start()
+
     def _running(self, *, replay: bool) -> _Worker:
         if self._worker is not None and self._worker.process.poll() is None:
             return self._worker
@@ -173,6 +192,7 @@ class Door:
         if replay and self._initialize is not None:
             identifier = f"door-{uuid.uuid4().hex}"
             worker.replayed.add(identifier)
+            worker.handshake_free = False
             worker.send({**self._initialize, "id": identifier})
             if self._initialized is not None:
                 worker.send(self._initialized)

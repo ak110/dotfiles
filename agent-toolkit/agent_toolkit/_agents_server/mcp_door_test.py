@@ -11,6 +11,7 @@ import subprocess
 import sys
 import textwrap
 import threading
+import time
 from typing import Any
 
 import psutil
@@ -139,6 +140,13 @@ def _wait_ended(pid: int) -> None:
         psutil.Process(pid).wait(_WAIT)
 
 
+def _wait_saved(directory: pathlib.Path) -> None:
+    deadline = time.monotonic() + _WAIT
+    while not (directory / "answers.json").exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
 def test_a_worker_is_started_only_by_the_first_message(tmp_path: pathlib.Path) -> None:
     with _Host(tmp_path) as host:
         assert not host.record.exists()
@@ -208,6 +216,27 @@ def test_a_connection_that_refused_the_handshake_works_after_the_worker_stops(tm
         assert second != first
         sent = [row["message"]["method"] for row in host.records() if row.get("pid") == second]
         assert sent == ["tools/call"]
+
+
+def test_a_handshake_after_a_saved_discovery_does_not_refuse_the_following_calls(tmp_path: pathlib.Path) -> None:
+    """保存した応答で始まった会話でも、間に試した`initialize`が以後の呼び出しの方式を決めない。  pyfltr: allow-comment"""
+    envelope = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
+    with _Host(tmp_path) as host:
+        host.send("server/discover", 1, _meta=envelope)
+        saved = host.receive()["result"]
+        _wait_saved(tmp_path)
+    with _Host(tmp_path) as host:
+        host.send("server/discover", 1, _meta=envelope)
+        assert host.receive()["result"] == saved
+        host.send("initialize", 2)
+        handshaken = host.receive()["result"]["pid"]
+        assert handshaken != saved["pid"]
+        host.send("tools/call", 3, name="echo", _meta=envelope)
+        worker = host.receive()["result"]["pid"]
+        assert worker != handshaken
+        _wait_ended(handshaken)
+        host.send("tools/call", 4, name="echo", _meta=envelope)
+        assert host.receive()["result"]["pid"] == worker
 
 
 def test_a_running_request_keeps_the_worker_beyond_the_idle_limit(tmp_path: pathlib.Path) -> None:
