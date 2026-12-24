@@ -138,8 +138,11 @@ def test_material_wait_counts_only_while_it_is_the_last_line(monkeypatch: pytest
     def waits() -> bool:
         return glatasks.list_open_tasks("https://tasks.example.com", "AI依頼")["tasks"][0]["waits_for_material"]
 
+    def update(status: str, note: str | None = None) -> None:
+        glatasks.update_task_status("https://tasks.example.com", 10, 1, status=status, append_note=note)
+
     def mark() -> None:
-        glatasks.update_task_status("https://tasks.example.com", 10, 1, status="active", append_note=note)
+        update("active", note)
 
     assert waits() is False
     mark()
@@ -149,6 +152,9 @@ def test_material_wait_counts_only_while_it_is_the_last_line(monkeypatch: pytest
     assert waits() is False
     mark()
     assert task["text"].endswith(f"写真の中身\n{note}") and waits() is True
+    update("running", "資料を受け取った: UWI")
+    update("active")
+    assert waits() is False
 
 
 def test_discover_oauth_rejects_non_http_metadata_and_handles_invalid_json(tmp_path: pathlib.Path) -> None:
