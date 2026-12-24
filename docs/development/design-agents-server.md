@@ -273,10 +273,12 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
   依頼があって返答がまだなら、成否不明でなく`pending`と答える。
   保存する前に断った起動と交代は、何も始まっていないので`failed`と答える。
 - WindowsのJob: 起動元のJobからの離脱と、拒否された時の始め直しは、`_common/windows_job.py`の2つの関数だけに置く。
-  始めた側の子孫を止める操作も避ける常駐・runner・振り返りは`start_independent_process`、終了を待つ裏の同期・一時領域の掃引・更新後の整理は`start_detached_process`で始める。
+  始めた側の子孫を止める操作も避ける常駐・runner・期間配分の見直し・振り返りは`start_independent_process`、終了を待つ裏の同期・一時領域の掃引・更新後の整理は`start_detached_process`で始める。
   以前は呼び出しごとに生成フラグを組んでいたため、裏の同期は離脱の指定が抜けていた。
   2026年12月24日に、`atk wi add`の終了と同時にJobを閉じると、変更が3回とも送られないことをWindowsで確かめた。
-  離脱を拒否されたら、Jobに所属したまま始め直し、起動元の終了で止まりうることをログ（`steward.log`・`runner.log`・振り返りの起動の記録）に残す。
+  離脱を拒否されたら、どちらもJobに所属したまま始め直すので、起動元の終了で止まりうる。
+  `start_independent_process`は、そのことをログ（`steward.log`・`runner.log`・`allocation_review.log`・振り返りの起動の記録）に残す。
+  `start_detached_process`は離脱の可否を呼び出し元へ返すだけで、更新後の整理は警告を出すが、裏の同期と一時領域の掃引は何も残さない。
   venvの`python.exe`が作るJobは子を自動で離脱させるため、その中から始めると、外側のJobが離脱を許さなくても拒否は返らず、子は外側のJobに残る。
 - process-loopの担当: スーパーバイザーとオーケストレーターが起動する担当には親を付けず、起動元と結果の宛先をスーパーバイザーの会話にする。
   レーンの担当が起動する子には、ほかと同じく親が付く。

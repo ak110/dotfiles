@@ -418,3 +418,30 @@ async def test_page_that_missed_the_result_learns_it_after_reconnecting(
         await playwright.async_api.expect(notice).to_be_hidden()
         await page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
         await playwright.async_api.expect(notice).to_contain_text("HTTP 403）")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_subscribing_again_in_one_tab_clears_the_refusal_in_the_other(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _isolate_screen_server(tmp_path, monkeypatch)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    _write_entries(tmp_path)
+    push = web_push.WebPush(web_push.default_directory())
+    push.update_subscription(_OLD_ENDPOINT, {"endpoint": _OLD_ENDPOINT, "keys": {}})
+    monkeypatch.setattr(web_push, "_send", lambda *_arguments: 403)
+    monkeypatch.setattr(web_push, "_SCAN_INTERVAL_SECONDS", 0.2)
+    push.notify("題名", "./")
+    async with _serve(_browser_app(tmp_path, plans), notification_browser) as (context, page, port):
+        await _open_with_old_subscription(context, page, f"http://127.0.0.1:{port}", push.public_key())
+        other = await context.new_page()
+        await other.add_init_script(_FAKE_PUSH_MANAGER)
+        await other.goto(page.url)
+        for tab in (page, other):
+            await playwright.async_api.expect(tab.locator("#operation-notice")).to_contain_text("届きません")
+        await page.get_by_role("button", name="閉じていても通知する").click()
+        await playwright.async_api.expect(page.locator("#operation-notice")).not_to_contain_text("届きません")
+        # 隠した知らせの要素には、直前の文が残る。  # pyfltr: allow-comment
+        await playwright.async_api.expect(other.locator("#operation-notice")).to_be_hidden(timeout=15_000)
+        await playwright.async_api.expect(other.get_by_role("button", name="閉じていても通知する")).to_be_hidden()

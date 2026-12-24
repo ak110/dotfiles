@@ -194,7 +194,7 @@ def test_powershell_entry_keeps_values_piped_input_and_output_after_a_diagnostic
 
 
 @pytest.mark.windows
-@pytest.mark.skipif(os.name != "nt" and not shutil.which("pwsh"), reason="PowerShellが必要")
+@pytest.mark.skipif(os.name != "nt", reason="Linuxのpwshは、実行できないファイルを例外にせずxdg-openへ渡す")
 @pytest.mark.parametrize("shell", _shells())
 def test_powershell_entry_fails_when_the_launcher_cannot_start(plugin: Path, tmp_path: Path, shell: str) -> None:
     entry = f"& '{plugin}/scripts/atk.ps1' wi"

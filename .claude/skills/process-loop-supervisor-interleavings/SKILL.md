@@ -15,7 +15,7 @@ description: >
 
 `agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py`は、実際の`Supervisor.step`を動かす有界の網羅検査である。
 agents_serverの操作は結果を選べる代用（`World`）にし、工程の候補列、従量課金の可否、利用枠の観測も合成データに置き換える。
-代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と性質1〜13の判定は同じ場所の`supervisor_explorer_support.py`にある。
+代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と性質1〜13と18の判定は同じ場所の`supervisor_explorer_support.py`にある。
 終了待ちの性質15〜17の判定・変異・範囲は試験ファイルにある。
 変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
@@ -67,7 +67,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   出来事だけで上限を超える枝は実行せず、上限に達したら同じ点検の別の結果を追加しない。
   `Choices.alternatives`は選択済みの先頭部分を保ち、後ろの成功を1つだけ別の結果に換えるため、合計は必ず1つ増える。
   省くのは従来も性質の判定と次の列への追加の前に捨てていた上限外の枝だけである。
-  範囲内の全ての列と到達状態を保ち、停止・回復・交代の追加点検や候補復帰と送信期限の専用試験には上限を加えないため、性質1〜14の判定は変わらない。
+  範囲内の全ての列と到達状態を保ち、停止・回復・交代の追加点検や候補復帰と送信期限の専用試験には上限を加えないため、性質1〜14と18の判定は変わらない。
 - 同じ振る舞いをする状態は、時刻を今からの差に直して1つにまとめる（`fingerprint`）。
 - 前提:
   - 点検は1つのプロセスが逐次に行う（`run.lock`）。
@@ -162,6 +162,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 次はモデルが起こさないか固定するか、モデルの外にあるため、括弧内の試験が直接確かめる。
 
 - 枠の見込み（`quota_pressed`）は偽に固定し、使用量の目安を超える会話は起こさない（`supervisor_delivery_test.py`、`process_loop_status_test.py`、`context_policy_test.py`）。
+- 回復を観測できない種類のClaudeの枠（`seven_day_overage_included`など）は起こさず、枠は5時間枠に固定する。
+  この種類では300秒ごとの確認でなく、30分ごとに起動を試し直す（`supervisor_usage_wait_test.py`）。
 - 実装候補の枯渇は起こさない（`supervisor_audit_test.py`、`supervisor_notices_test.py`）。
 - 週予算の変更の提案は返さない（`supervisor_budget_test.py`）。
 - 配布物の更新は起こさない。
