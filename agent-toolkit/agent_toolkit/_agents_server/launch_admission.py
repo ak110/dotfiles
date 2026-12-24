@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import logging
+import time
 from collections.abc import Mapping
 from typing import Literal
 
@@ -20,6 +21,7 @@ from agent_toolkit._agents_server import (
     configured_model,
     managed_interrupt,
     manager_start_lifecycle,
+    resume_waits,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.session_errors import CALLER_EXCLUDED_REASON
@@ -52,6 +54,13 @@ CLAUDE_PACE_NEXT_ACTION = (
     '`start`へ`claude_quota_override="<理由>"`を渡して再実行する。新しい作業は経過の割合が使用率に並ぶまで待つか、'
     "急ぎの不良なら`agent-toolkit:delegate/SKILL.md`「利用枠の配分」に従って次回リセットまで保護を外す。"
 )
+
+
+RECOVERY_FRESH_SECONDS = resume_waits.RECOVERY_CHECK_SECONDS / 2
+"""回復の点検で、観測を取り直さずに使う長さ。  pyfltr: allow-comment
+
+点検の間隔と同じにすると、前の点検で取った観測をまだ新しいとみなし、1回おきにしか取り直さない。
+"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -112,6 +121,19 @@ def _fetch_claude_quota(role: str) -> None:
 
 def _refresh_claude_quota(role: str) -> bool:
     return _launch_refresh.refresh_for_launch("claude", lambda: _fetch_claude_quota(role))
+
+
+def claude_usage_recovered(limit_type: str | None, since: float, model_type: str) -> bool:
+    """`since`から待っているClaudeの枠が、解除予定より前に回復したかを返す。  pyfltr: allow-comment
+
+    待つ会話だけになると利用枠の通知が届かないため、古い観測は取り直してから判定する。
+    """
+    if resume_waits.usage_recovered(limit_type, since):
+        return True
+    observed_at = resume_waits.usage_observed_at(limit_type)
+    if observed_at is not None and time.time() - observed_at <= RECOVERY_FRESH_SECONDS:
+        return False
+    return _refresh_claude_quota(_claude_role(model_type)) and resume_waits.usage_recovered(limit_type, since)
 
 
 def _claude_subscription_applies(model_type: str) -> bool:

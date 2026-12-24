@@ -21,7 +21,7 @@ from typing import Any
 
 import draft_review_rounds
 import wi_review_findings
-from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._common import background_priority, display_time, host_homes, private_notes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths

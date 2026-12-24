@@ -16,23 +16,19 @@ from typing import Any
 
 from agent_toolkit._atk import outcome, place
 from agent_toolkit._atk.loop import (
-    drain,
     intake_status,
     judgment,
     neglect,
-    orchestrator_identity,
     orchestrator_status,
     periodic,
-    place_status,
     report_history,
     runner,
     selection,
-    service,
     snapshot,
-    state_file,
     supervisor_records,
 )
-from agent_toolkit._atk.wi import formatters, listing_candidates, unattended_returns
+from agent_toolkit._atk.loop_state import drain, orchestrator_identity, place_status, service, state_file
+from agent_toolkit._atk.wi import assignments, formatters, listing_candidates, unattended_returns
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import agents_db, display_time, prevention_kinds, private_notes, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
@@ -99,7 +95,8 @@ def build_status_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> None:
-    from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations  # noqa: PLC0415
+    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
+    from agent_toolkit._atk.wi import entry_index  # noqa: PLC0415
 
     now = time.time() if args.at is None else args.at
     data = process_loop_status.collect(wi_operations.Operations(private_notes), runner.root(), now, args.previous)
@@ -604,7 +601,7 @@ def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
     snapshots = listing_candidates.configured_repo_snapshot(notes)
     if not snapshots:
         outcome.report_warning("巡回の対象として登録したリポジトリがない", next_action="atk config repos listで登録を確かめる")
-    lanes = judgment.lane_wis()
+    lanes = assignments.lane_wis()
     if lanes is None:
         outcome.report_warning(
             "レーンの登録を読めないため、割り当て済みのWIも表に含めた",

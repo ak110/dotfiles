@@ -17,7 +17,8 @@ from typing import Any, NamedTuple, NotRequired, TypedDict
 lazy import quart
 
 from agent_toolkit._atk import config, launch_admission_port
-from agent_toolkit._atk.loop import drain, orchestrator_status, runner, state_file
+from agent_toolkit._atk.loop import orchestrator_status, runner
+from agent_toolkit._atk.loop_state import drain, state_file
 from agent_toolkit._atk.serve import process_loop_remote, read_thread, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import filters as wi_filters

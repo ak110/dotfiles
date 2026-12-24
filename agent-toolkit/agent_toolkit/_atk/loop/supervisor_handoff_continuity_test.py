@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from agent_toolkit._atk.loop import judgment, supervisor_handoff, supervisor_records
+from agent_toolkit._atk.loop import judgment, supervisor_handoff, supervisor_records, supervisor_wakes
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
 from agent_toolkit._atk.loop.supervisor_usage_wait_test import _waiting
@@ -219,3 +219,56 @@ def test_a_handoff_survives_the_pause_after_repeated_failures(tmp_path: pathlib.
     supervisor.step(paused + 1, "gen-1")
     assert supervisor.state.generation == 2
     assert "lane-02の判断は保留" in ops.arguments[-1]["prompt"]
+
+
+def test_a_request_of_an_earlier_version_does_not_replace_the_successor(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """会話を書かない求めは担当のIDだけで照らすため、別の理由の交代で替わった後任の求めに見える。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    _request_handoff(tmp_path, orchestrator)
+    ops.status[orchestrator] = "failed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert supervisor.state.generation == 2 and supervisor.state.orchestrator == orchestrator
+    assert not (tmp_path / "supervisor" / "handoff.json").exists()
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 40, "gen-1")
+    assert supervisor.state.generation == 2
+
+
+def test_policies_are_told_again_after_the_conversation_changes(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """後任の依頼に載った一覧が、前任へ伝えた一覧へ戻っても伝える。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.box = tmp_path
+    monkeypatch.setattr(supervisor_wakes.provisional, "orchestrator_notice", lambda *_args: "一覧1")
+    attempt: supervisor_records.WakeAttempt = {
+        "session": orchestrator,
+        "text": None,
+        "items": [],
+        "at": NOW,
+        "periodic": {},
+        "cutoff": None,
+        "token_notice": False,
+        "idle_since": None,
+    }
+    assert "一覧1" in supervisor._with_policies("伝言", attempt)
+    supervisor._accept_wake(attempt)
+    assert supervisor._with_policies("伝言", attempt) == "伝言"
+    ops.status[orchestrator] = "failed"
+    supervisor.box = None
+    supervisor.step(NOW + 10, "gen-1")
+    assert supervisor.state.generation == 2 and supervisor.state.orchestrator == orchestrator
+    supervisor.box = tmp_path
+    assert "一覧1" in supervisor._with_policies("伝言", attempt)
+
+
+def test_the_note_of_an_unfinished_predecessor_is_shown_to_the_next_successor(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    _request_handoff(tmp_path, orchestrator)
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    for offset, generation in ((40, 3), (70, 4)):
+        ops.status[orchestrator] = "failed"
+        supervisor.step(NOW + offset, "gen-1")
+        assert supervisor.state.generation == generation
+        assert "前任が始める時に受け取った引き継ぎは`引き継ぎ`にある" in ops.arguments[-1]["prompt"]

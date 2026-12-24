@@ -16,18 +16,9 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import (
-    cli,
-    intake_status,
-    orchestrator_identity,
-    orchestrator_status,
-    place_status,
-    publication_scope,
-    runner,
-    supervisor_drain,
-    supervisor_records,
-)
+from agent_toolkit._atk.loop import cli, intake_status, orchestrator_status, runner, supervisor_drain, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop_state import orchestrator_identity, place_status, publication_scope
 from agent_toolkit._common import delegated_session, status_reader
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._testing.message_box_support import clone
@@ -81,6 +72,9 @@ class _Agents:
         return []
 
     def quota_pressed(self, now: float) -> bool:
+        return False
+
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
         return False
 
     def publishing_place(self) -> bool:

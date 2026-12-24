@@ -237,7 +237,7 @@ def run_report_metadata(
     if (
         (match := _WEEKLY_SLOT.fullmatch(slot)) is not None
         and data.get("source") == "run-skill"
-        and (data.get("run_skill_report") == "true" or kind in ("choice", QUESTION_TYPE_REPORT))
+        and (data.get("run_skill_report") == "true" or kind == QUESTION_TYPE_REPORT)
     ):
         if match["work"] == "research" and (unread := research_sources.unread_sources(slot)):
             raise WebInputError(

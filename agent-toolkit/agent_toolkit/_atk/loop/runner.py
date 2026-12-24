@@ -1,7 +1,7 @@
 """process-loopのスーパーバイザー（`atk wi process-loop run`）の常駐プロセス。  pyfltr: allow-comment
 
 スーパーバイザーはオーケストレーターのセッションの起動・起こし・交代・停止を担う（設計は`docs/development/design-process-loop.md`）。
-記録は状態領域の`process-loop/supervisor/`に置く。旧スケジューラーの記録（`process-loop/`直下）は、起動時に`scheduler_id`だけを移して消す（`retention.py`）。
+記録は状態領域の`process-loop/supervisor/`に置く。
 `run.lock`をプロセスの寿命の間保持し、2つ目の起動は稼働中のPIDを示して終了0で戻る。
 稼働の照会（`is_running`）は`run.lock`を取らず、`runner.json`のプロセス識別が生きているかで答える。
 照会が一瞬でもロックを取ると、その間の起動が稼働中と誤認して何もせずに終わるためである。
@@ -31,27 +31,22 @@ from typing import Any, TypeGuard
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import codex_connection, lane_records, outcome, publisher
+from agent_toolkit._atk import codex_connection, lane_records, launch_admission_port, outcome, publisher
 from agent_toolkit._atk.loop import (
     children,
-    drain,
     launches,
     leases,
     merge_queue_worker,
-    orchestrator_identity,
-    place_status,
-    publication_scope,
     scheduled_release,
     sessions,
-    state_file,
     supervisor_records,
 )
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.state_file import read_heartbeat
+from agent_toolkit._atk.loop_state import drain, orchestrator_identity, place_status, publication_scope, state_file
+from agent_toolkit._atk.loop_state.state_file import read_heartbeat
 from agent_toolkit._common import (
     agents_db,
     agents_replacement,
-    agents_replies,
     display_time,
     plugin_environment,
     process_tree,
@@ -73,6 +68,7 @@ _TICK_SECONDS = 2.0
 _CHECK_SECONDS = 30.0
 """契機が無い時にオーケストレーターの状態を照会する間隔。照会は`atk`の子を起動するので毎回は行わない。  pyfltr: allow-comment"""
 _GENERATION_SECONDS = 120.0
+_TAKE_OVER_ATTEMPTS = 3
 
 
 def _claim_publishers() -> None:
@@ -241,24 +237,34 @@ class AgentsOperations:
             self.directory / "launch",
             lambda: self._replaceable(replaces),
         )
+        if replaces is not None and launch.state == "started" and launch.session_id != replaces:
+            # 別のIDの後任は、前の版が前任を残したまま受け付けたものか、破棄の後に始めたものである。  # pyfltr: allow-comment
+            # どこで落ちても次の点検がここを通るため、前任の破棄と担当の引き取りは採用の直前に行う。  # pyfltr: allow-comment
+            self._discard(replaces)
+            if not agents_db.is_agent_id(replaces):
+                self._take_over_children(replaces)
         return supervisor_records.Launch(**vars(launch))
+
+    def _discard(self, predecessor: str) -> None:
+        """動ける前任を残さない。破棄を確かめられなければ、次の点検でやり直させる。  pyfltr: allow-comment"""
+        if self._inert(predecessor):
+            return
+        self.stop(predecessor)
+        if not self._inert(predecessor):
+            raise OSError(f"前任オーケストレーターを破棄できたか確かめられない: {predecessor}")
 
     def _replaceable(self, predecessor: str | None) -> str | None:
         """会話を替えられる前任を返す。替えられない前任は破棄し、Noneを返す。  pyfltr: allow-comment
 
         替えられないのは、破棄済みの前任と、動作中の交代を扱えない前の版で動く前任である。
         """
-        if predecessor is None or self._inert(predecessor):
+        if predecessor is None:
             return None
         if agents_db.is_agent_id(predecessor):
             with launches.database() as connection:
                 if agents_replacement.replaceable(connection, predecessor):
                     return predecessor
-        self.stop(predecessor)
-        if not self._inert(predecessor):
-            raise OSError(f"前任オーケストレーターを破棄できたか確かめられない: {predecessor}")
-        if not agents_db.is_agent_id(predecessor):
-            self._take_over_children(predecessor)
+        self._discard(predecessor)
         return None
 
     def launch_status(self, key: str) -> supervisor_records.Launch:
@@ -282,7 +288,7 @@ class AgentsOperations:
         )
 
     def disable_service(self) -> str | None:
-        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 
         try:
             service.disable_autostart()
@@ -311,8 +317,8 @@ class AgentsOperations:
                 submission["prompt"] += f"\n\n## AWIの先行適用（全件）\n{policies}"
             if stopped is not None and agents_db.exists():
                 with launches.database() as connection:
-                    submission["prompt"] += agents_replies.unhandled_section(
-                        agents_replacement.last_turn_sends(connection, stopped)
+                    submission["prompt"] += agents_replacement.carried_section(
+                        connection, agents_replacement.carried(connection, stopped)
                     )
         return submission
 
@@ -341,15 +347,18 @@ class AgentsOperations:
     def _take_over_children(self, predecessor: str) -> None:
         """古い管理サービスの前任が起動した担当の結果を、スーパーバイザーで受け取れるようにする。  pyfltr: allow-comment"""
         arguments = json.dumps({"predecessor_session_id": predecessor})
-        try:
-            result = children.atk(
-                ["agents", "transfer-ownership", "--arguments", arguments], session_id=self.supervisor_id, timeout=120
-            )
-            ok, detail = children.outcome(result)
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            ok, detail = False, str(error)
-        if not ok:
-            _report_failure(f"前任オーケストレーター{predecessor}の担当を引き取れない（担当のWIは所有の確認で戻る）: {detail}")
+        detail = ""
+        for _ in range(_TAKE_OVER_ATTEMPTS):
+            try:
+                result = children.atk(
+                    ["agents", "transfer-ownership", "--arguments", arguments], session_id=self.supervisor_id, timeout=120
+                )
+                ok, detail = children.outcome(result)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                ok, detail = False, str(error)
+            if ok:
+                return
+        _report_failure(f"前任オーケストレーター{predecessor}の担当を引き取れない（担当のWIは所有の確認で戻る）: {detail}")
 
     def info(self, session_id: str) -> sv.SessionInfo:
         try:
@@ -487,6 +496,13 @@ class AgentsOperations:
 
         return process_loop_status.claude_quota_pressed(now)
 
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
+        try:
+            return launch_admission_port.admissions().claude_usage_recovered(limit_type, since, "orchestrate")
+        except (OSError, RuntimeError, ValueError) as error:
+            _report_failure(f"Claudeの利用枠の回復を確かめられない: {redact_secrets(str(error))}")
+            return False
+
     def publishing_place(self) -> bool:
         return publication_scope.publishing_place()
 
@@ -598,7 +614,7 @@ class _Loop:
                 signal.signal(getattr(signal, name), self._signal)
         current = generation(_ROOT)
         print(f"スーパーバイザーを起動した（{current}、コード {_ROOT}、記録 {self.directory}）", flush=True)
-        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 
         migrated = False
         last_release = -60.0
@@ -673,7 +689,7 @@ class _Loop:
         止まり始めた後に落ちた時は、サービスの起動し直しなら残る仕事を確かめ直し、
         ユーザーの起動なら再開の操作として記録を消す。  pyfltr: allow-comment
         """
-        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 
         record = drain.read(self.directory)
         if record is None:

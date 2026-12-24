@@ -6,6 +6,7 @@ import pathlib
 import queue
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -18,8 +19,35 @@ import pytest
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._atk.wi.mutations import transitions
+from agent_toolkit._common import windows_job
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import write_awi
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="hookを所有するWindows Jobの終了が、所属プロセスを止める条件で確かめる")
+@pytest.mark.timeout(120)
+def test_sync_started_by_a_hook_finishes_after_the_hook_job_ends(tmp_path, monkeypatch):
+    notes = git_repository.init_repository(tmp_path / "notes")
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    (notes / "item.md").write_text("内容\n", encoding="utf-8")
+    git_repository.commit_all(notes, "initialize")
+    git_repository.run_git(notes, "remote", "add", "origin", str(remote))
+    git_repository.run_git(notes, "push", "-u", "origin", "HEAD")
+    monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV)
+    source = (
+        "import pathlib, sys\nfrom agent_toolkit._atk.wi import background_sync\n"
+        "background_sync.schedule(pathlib.Path(sys.argv[1]))\n"
+    )
+    with windows_job.WindowsJob() as job:
+        # 時間上限なし: 同期を始めるだけで終わる。  # pyfltr: allow-comment
+        hook = windows_job.start_owned_process([sys.executable, "-c", source, str(notes)], job=job)
+        assert hook.wait() == 0
+        job.terminate()
+    deadline = time.monotonic() + 60
+    while background_sync.read_status(notes).get("state") != "synced":
+        assert time.monotonic() < deadline, "hookのJobと一緒に同期が止まった"
+        time.sleep(0.05)
 
 
 @pytest.mark.windows
@@ -385,7 +413,7 @@ def test_waiting_schedule_syncs_after_running_worker(tmp_path, monkeypatch):
     started: list[list[str]] = []
 
     class Worker:
-        def __init__(self, argv, **_kwargs):
+        def __init__(self, argv):
             started.append(argv)
             self.thread = threading.Thread(
                 target=background_sync.run, args=(notes,), kwargs={"wait_for_lock": "--once" in argv}
@@ -395,7 +423,7 @@ def test_waiting_schedule_syncs_after_running_worker(tmp_path, monkeypatch):
         def wait(self):
             self.thread.join()
 
-    monkeypatch.setattr(background_sync.subprocess, "Popen", Worker)
+    monkeypatch.setattr(background_sync, "start_detached_process", lambda argv, **_options: (Worker(argv), True))
     lock, _ = background_sync._files(notes)
     lock.parent.mkdir(parents=True)
     scheduled = threading.Thread(target=background_sync.schedule, args=(notes,), kwargs={"wait_for_worker": True})

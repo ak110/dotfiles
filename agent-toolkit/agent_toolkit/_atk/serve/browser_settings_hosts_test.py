@@ -17,6 +17,7 @@ from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
     _screenshot,
     isolate_observation_refresh,
 )
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -163,7 +164,7 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     remotes.failures["offline"] = settings_routes.WebInputError(
         "SSH先に接続できません", next_action="接続先とSSHの接続を確認する"
     )
-    remotes.failures["legacy"] = settings_routes._ReadOnlyUnsupported()  # noqa: SLF001
+    remotes.failures["legacy"] = config_access.ReadOnlyUnsupported()  # noqa: SLF001
     page = screen_harness.page
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
@@ -479,7 +480,7 @@ async def test_saved_value_stays_until_the_host_is_read_again(
             assert release.wait()
         return remotes.snapshot(host, **options)
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     page = screen_harness.page
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")

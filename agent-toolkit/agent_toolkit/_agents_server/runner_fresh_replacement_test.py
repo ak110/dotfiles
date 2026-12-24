@@ -11,14 +11,14 @@ import uuid
 
 import pytest
 
-from agent_toolkit._agents_server import admission, runner, runner_client
+from agent_toolkit._agents_server import admission, runner, runner_answers, runner_client
 from agent_toolkit._common import agents_db, agents_replacement, runtime_environment
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, ended, start_explore, until
 from agent_toolkit._testing.runner_support import _place as _place
 
-pytestmark = [pytest.mark.usefixtures("agents_server_isolation"), pytest.mark.asyncio]
+pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 _SUCCESSOR = "後任の依頼"
 
 
@@ -62,13 +62,14 @@ async def _send(agent_id: str, text: str) -> None:
     await asyncio.to_thread(runner_client._post, agent_id, "send", {"prompt": text})
 
 
+@pytest.mark.asyncio
 async def test_a_running_conversation_gives_way_and_its_messages_reach_the_successor_once(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
         agent_id = (await start_explore(manager, caller))["session_id"]
         await _send(agent_id, "前任が受け取った伝言")
-        await until(lambda: all(row["consumed_at"] for row in _rows("send")))
+        await until(lambda: all(row["response"] for row in _rows("send")))
         response = await _replace(manager, agent_id, caller)
         await _send(agent_id, "後任への伝言")
         place.release.set()
@@ -83,6 +84,7 @@ async def test_a_running_conversation_gives_way_and_its_messages_reach_the_succe
         assert agents_db.REPLACES_ENV not in json.loads(_state(agent_id)["caller"])["environment"]
 
 
+@pytest.mark.asyncio
 async def test_an_ended_conversation_with_a_waiting_message_is_replaced_before_it_is_delivered(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -102,6 +104,7 @@ async def test_an_ended_conversation_with_a_waiting_message_is_replaced_before_i
     ]
 
 
+@pytest.mark.asyncio
 async def test_a_failed_replacement_returns_to_the_previous_conversation_with_its_messages(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -119,6 +122,7 @@ async def test_a_failed_replacement_returns_to_the_previous_conversation_with_it
     assert "失敗の後の伝言" in place.prompts[-1]
 
 
+@pytest.mark.asyncio
 async def test_a_withdrawn_replacement_neither_starts_nor_can_be_requested_again(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -145,6 +149,7 @@ async def test_a_withdrawn_replacement_neither_starts_nor_can_be_requested_again
         assert len(_rows("replace")) == 1 and len(place.prompts) == 1
 
 
+@pytest.mark.asyncio
 async def test_a_runner_without_support_and_a_stopping_agent_are_not_replaced(tmp_path: pathlib.Path) -> None:
     del tmp_path
     with agents_db.connect() as connection:
@@ -171,6 +176,7 @@ async def test_a_runner_without_support_and_a_stopping_agent_are_not_replaced(tm
         assert not agents_replacement.replaceable(connection, "a2-old")
 
 
+@pytest.mark.asyncio
 async def test_a_conversation_that_crashed_before_the_replacement_is_not_resumed(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -185,3 +191,70 @@ async def test_a_conversation_that_crashed_before_the_replacement_is_not_resumed
         await ended(agent_id)
     assert not any(runner._CONTINUE in prompt for prompt in place.prompts)
     assert [_SUCCESSOR in prompt for prompt in place.prompts[1:]] == [True]
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_only_sends_of_the_current_conversation_are_carried(ended: bool) -> None:
+    """世代を越えて残る追送は、前の会話がturnを1つも終えずに止まった時だけ、分けて載る。  pyfltr: allow-comment"""
+    with agents_db.connect() as connection:
+        agents_db.create(
+            connection,
+            agent_id="a2-one",
+            owner_root="root",
+            owner_writer="root.json",
+            launcher=None,
+            parent_id=None,
+            cwd="/",
+            caller={},
+            plugin_root="/",
+            launch={},
+            row={"turn_seq": 1},
+        )
+
+        def opened(conversation: str, opening: int) -> None:
+            agents_db.update(connection, "a2-one", state="active", conv_id=conversation, opening=opening, resume={})
+            agents_db.answer(connection, opening, {})
+
+        def received(prompt: str, answer: dict[str, str]) -> int:
+            message_id = agents_db.insert_message(connection, "a2-one", "send", {"prompt": prompt})
+            agents_db.take(connection, message_id, "run")
+            agents_db.answer(connection, message_id, answer)
+            return message_id
+
+        def replace(conversation: str) -> agents_replacement.Carried:
+            message_id = agents_db.insert_message(
+                connection, "a2-one", "replace", {"options": {}, "previous": {"caller": {}}, "fresh": True}
+            )
+            body = agents_replacement.take_replacement(connection, message_id, "run")
+            assert body is not None
+            opened(conversation, message_id)
+            return body["carried"]
+
+        opened("c1", 1)
+        received("前のturn", {"delivery": "reply_started"})
+        first = received("X", {"delivery": "reply_started"})
+        # 返答を書く前に落ち、会話の記録から渡ったと分かった追送。  # pyfltr: allow-comment
+        second = received("Y", runner_answers.DELIVERED)
+        assert replace("c2") == {"received": [first, second], "inherited": []}
+        third = received("Z", {"delivery": "steered"})
+        if ended:
+            agents_db.add_result(connection, "a2-one", 1, {"status": "completed"})
+        carried = replace("c3")
+        assert carried == {"received": [third], "inherited": [] if ended else [first, second]}
+        section = agents_replacement.carried_section(connection, carried)
+        assert ("さらに前の会話から引き継いだ伝言" in section) is not ended and "前のturn" not in section
+
+
+@pytest.mark.parametrize("replacing", [False, True])
+def test_a_direct_runner_outwaits_the_previous_one_only_for_a_replacement(
+    monkeypatch: pytest.MonkeyPatch, replacing: bool
+) -> None:
+    """渡された値を持つrunnerは、前のrunnerが長いturnを止め終えるまで待つ。  pyfltr: allow-comment"""
+    waited: list[float] = []
+    monkeypatch.setattr(runner, "HANDOVER_SECONDS", 0.0)
+    monkeypatch.setattr(runner.time, "sleep", waited.append)
+    monkeypatch.setattr(agents_db, "held", lambda _name: len(waited) < 3)
+    request = {"kind": "replace", "taken_by": None}
+    monkeypatch.setattr(agents_db, "open_requests", lambda *_args: [request] if replacing else [])
+    runner._await_previous("a2-one")
+    assert len(waited) == (3 if replacing else 0)

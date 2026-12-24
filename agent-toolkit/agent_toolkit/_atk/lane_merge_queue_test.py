@@ -1,0 +1,332 @@
+import json
+import pathlib
+import re
+import sys
+from typing import Any
+
+import pytest
+
+from agent_toolkit._atk import lane_merge_queue, lane_records
+from agent_toolkit._atk.help_text import HELP
+from agent_toolkit._atk.wi import entries, frontmatter, sync, user_comment
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.process_flow_support import _add_awi, _edit_elsewhere, _Flow
+from agent_toolkit._testing.process_flow_support import _flow as _flow
+
+pytestmark = [pytest.mark.cpu_limit(4.0, reason="実Gitで枝の受け渡し・候補の作成・push・WIの採用までを試す。")]
+
+_CHECK = """import os, pathlib, sys
+tree = pathlib.Path(__file__).parent
+print("検証した", sys.argv[1])
+print("実行枠を待っている" * 1000, file=sys.stderr)
+if "PYTHONPATH" in os.environ:
+    sys.exit("候補でなく配布版のコードを読む環境が渡った")
+sys.exit(int((tree / "code").read_text()) if (tree / "code").exists() else 0)
+"""
+
+
+class _Queue:
+    """bareのoriginと、候補を作る作業ツリー。  pyfltr: allow-comment"""
+
+    def __init__(self, flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.flow = flow
+        self.repo = flow.repo
+        self.origin = git_repository.init_bare_repository(flow.tmp / "queue-origin.git")
+        # 対象リポジトリの識別子は元のURLのまま、通信だけをbareへ向ける。  pyfltr: allow-comment
+        git = lane_records.git
+        monkeypatch.setattr(lane_records, "git", lambda tree, *argv: git(tree, *self.local(argv)))
+        config = f'[tool.agent-toolkit.merge-queue]\nverification = ["{sys.executable}", "check.py"]\nguide = "guide.md"\n'
+        (self.repo / "pyproject.toml").write_text(config, encoding="utf-8")
+        (self.repo / "check.py").write_text(_CHECK, encoding="utf-8")
+        (self.repo / "shared").write_text("元\n", encoding="utf-8")
+        self.base = git_repository.commit_all(self.repo, "chore: 列の設定")
+        self.git("push", "--quiet", "origin", "HEAD:refs/heads/main")
+        # 担当の会話は、配布版のコードを指す値を引き継いでいる。  pyfltr: allow-comment
+        monkeypatch.setenv("PYTHONPATH", str(pathlib.Path(lane_merge_queue.__file__).parents[2]))
+
+    def local(self, argv: tuple[str, ...]) -> list[str]:
+        return [str(self.origin) if value == "origin" else value for value in argv]
+
+    def git(self, *argv: str) -> str:
+        return git_repository.git_output(self.repo, *self.local(argv))
+
+    def add(self, title: str, files: dict[str, str], *, priority: str | None = None, extra: str = "") -> tuple[str, str, str]:
+        """レビュー済みの変更を1件渡し、WI・枝・先端を返す。  pyfltr: allow-comment"""
+        wi = _add_awi(self.flow, title)
+        self.git("checkout", "--quiet", "--detach", self.base)
+        for name, text in files.items():
+            (self.repo / name).write_text(text, encoding="utf-8")
+        head = git_repository.commit_all(self.repo, f"feat: {title}\n\nWI: {wi}")
+        branch = f"handoff/{title}"
+        self.git("push", "--quiet", "origin", f"{head}:refs/heads/{branch}")
+
+        def handed(data: dict[str, Any], body: str) -> str:
+            data["merge_branch"] = branch
+            if priority:
+                data["priority"] = priority
+            return f"{body}\n## 実装と検証の結果\n\n先端: {head}\n{extra}\n"
+
+        git_repository.run_git(self.flow.notes, "push", "--quiet", "origin", "HEAD:main")
+        _edit_elsewhere(self.flow, wi, handed)
+        return wi, branch, head
+
+    def listed(self) -> dict[str, Any]:
+        return json.loads(self.flow.ok("lane", "queue", "--worktree", str(self.repo), "--target-branch", "main"))
+
+    def merge(self, *heads: str) -> str:
+        self.git("checkout", "--quiet", "--detach", self.base)
+        for head in heads:
+            self.git("merge", "--quiet", "--no-ff", "--no-edit", head)
+        return self.git("rev-parse", "HEAD")
+
+    def land(self, *branches: str, base: str | None = None) -> tuple[int, str, str]:
+        chosen = [value for branch in branches for value in ("--branch", branch)]
+        argv = ["lane", "land", "--worktree", str(self.repo), "--target-branch", "main", "--base", base or self.base]
+        return self.flow.atk(*argv, *chosen)
+
+    def tip(self) -> str:
+        return git_repository.git_output(self.origin, "rev-parse", "refs/heads/main")
+
+    def wi(self, name: str) -> tuple[dict[str, Any], str]:
+        return frontmatter.parse_frontmatter(entries.entry_path(self.flow.notes, name).read_text(encoding="utf-8")) or ({}, "")
+
+
+@pytest.fixture(name="queue")
+def _queue(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Queue:
+    return _Queue(flow, monkeypatch)
+
+
+def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue) -> None:
+    old = queue.add("old", {"a": "1"})
+    high = queue.add("high", {"b": "1"}, priority="high")
+    # ヘルプが示す行のとおりに渡す。  # pyfltr: allow-comment
+    line = re.search("`(取り消すcommit: .*?)`", HELP["atk lane queue"]["description"])
+    assert line is not None
+    revert = queue.add("revert", {"c": "1"}, extra=line[1].replace("<完全OID>", queue.base))
+    listed = queue.listed()
+    assert [item["branch"] for item in listed["entries"]] == [revert[1], high[1], old[1]]
+    assert [item["revert"] for item in listed["entries"]] == [True, False, False]
+    assert listed["base"] == queue.base and not listed["unfit"] and not listed["waiting"]
+
+
+def test_batch_lands_together_and_adopts_every_wi(queue: _Queue) -> None:
+    first, second = queue.add("first", {"a": "1"}), queue.add("second", {"b": "1"})
+    candidate = queue.merge(first[2], second[2])
+    code, out, err = queue.land(first[1], second[1])
+    assert code == 0, err
+    assert json.loads(out)["adopted"] == [first[0], second[0]]
+    assert queue.tip() == candidate
+    assert [queue.wi(item[0])[0]["state"] for item in (first, second)] == ["adopted", "adopted"]
+    assert queue.listed()["entries"] == []
+    left = git_repository.git_output(queue.origin, "for-each-ref", "--format=%(refname:short)", "refs/heads/handoff")
+    assert left == "", "役目を終えた一時ブランチは残さない"
+
+
+def test_reviewed_branch_on_the_latest_base_lands_without_a_merge(queue: _Queue) -> None:
+    _, branch, head = queue.add("only", {"a": "1"})
+    queue.git("checkout", "--quiet", "--detach", head)
+    assert queue.land(branch)[0] == 0
+    assert queue.tip() == head
+
+
+@pytest.mark.parametrize("code, word", [(1, "不合格"), (75, "まだ終わっていない"), (3, "判定できない")])
+def test_candidate_without_a_pass_does_not_land(queue: _Queue, code: int, word: str) -> None:
+    wi, branch, head = queue.add("bad", {"code": str(code)})
+    queue.merge(head)
+    result, _, err = queue.land(branch)
+    assert result == 2 and word in err and "検証した" in err
+    assert queue.tip() == queue.base and queue.wi(wi)[0]["state"] == "inbox"
+
+
+def test_hand_resolved_conflict_does_not_land(queue: _Queue) -> None:
+    first, second = queue.add("first", {"shared": "1\n"}), queue.add("second", {"shared": "2\n"})
+    queue.merge(first[2])
+    parent = queue.git("rev-parse", "HEAD")
+    (queue.repo / "shared").write_text("手で直した\n", encoding="utf-8")
+    queue.git("add", "--all")
+    tree = queue.git("write-tree")
+    resolved = queue.git("commit-tree", tree, "-p", parent, "-p", second[2], "-m", "merge")
+    queue.git("reset", "--quiet", "--hard", resolved)
+    code, _, err = queue.land(first[1], second[1])
+    assert code == 2 and "競合を直した変更は入れず" in err
+    assert queue.tip() == queue.base
+
+
+def test_extra_commit_and_unlisted_branch_do_not_land(queue: _Queue) -> None:
+    first, second = queue.add("first", {"a": "1"}), queue.add("second", {"b": "1"})
+    queue.merge(first[2], second[2])
+    code, _, err = queue.land(first[1])
+    assert code == 2 and "渡された枝のmergeでない" in err
+    queue.merge(first[2])
+    (queue.repo / "extra").write_text("1", encoding="utf-8")
+    git_repository.commit_all(queue.repo, "feat: 担当が足した変更")
+    code, _, err = queue.land(first[1])
+    assert code == 2 and "渡された枝のmergeでない" in err
+    queue.merge(first[2])
+    code, _, err = queue.land(first[1], second[1])
+    assert code == 2 and "先端が候補にない" in err
+    assert queue.tip() == queue.base
+
+
+def test_commit_of_another_wi_inside_a_branch_does_not_land(queue: _Queue) -> None:
+    """外した変更を土台にした枝を通じて、外した変更が入らない。  pyfltr: allow-comment"""
+    lower = queue.add("lower", {"a": "1"})
+    base, queue.base = queue.base, lower[2]
+    upper = queue.add("upper", {"b": "1"})
+    queue.base = base
+    queue.merge(upper[2])
+    code, _, err = queue.land(upper[1])
+    assert code == 2 and lower[0] in err
+    assert queue.tip() == base
+
+
+def test_moved_base_needs_a_new_candidate(queue: _Queue) -> None:
+    first, second = queue.add("first", {"a": "1"}), queue.add("second", {"b": "1"})
+    queue.merge(first[2])
+    assert queue.land(first[1])[0] == 0
+    moved = queue.tip()
+    queue.merge(second[2])
+    code, _, err = queue.land(second[1])
+    assert code == 2 and "候補を作り直し" in err and queue.tip() == moved
+    queue.base = moved
+    queue.merge(second[2])
+    assert queue.land(second[1])[0] == 0
+
+
+@pytest.mark.parametrize("change", ["branch", "comment", "hold", "record"])
+def test_changed_entry_is_not_landed(queue: _Queue, change: str) -> None:
+    wi, branch, head = queue.add("first", {"a": "1"})
+    queue.merge(head)
+    if change == "branch":
+        other = queue.add("other", {"z": "1"})
+        queue.git("push", "--quiet", "--force", "origin", f"{other[2]}:refs/heads/{branch}")
+        queue.merge(head)
+
+    def edit(data: dict[str, Any], body: str) -> str:
+        if change == "hold":
+            data["state"] = "hold"
+        if change == "record":
+            return body.replace(f"先端: {head}", "先端は不明")
+        return f"{body}\n## ユーザーコメント\n\nやめて\n" if change == "comment" else body
+
+    if change != "branch":
+        _edit_elsewhere(queue.flow, wi, edit)
+        queue.flow.ok("wi", "pull")
+    listed = queue.listed()
+    place = "waiting" if change == "hold" else "unfit"
+    assert [item["branch"] for item in listed[place]] == [branch]
+    code, _, err = queue.land(branch)
+    assert code == 2 and "列にない枝は入れない" in err
+    assert queue.tip() == queue.base
+
+
+def test_comment_during_verification_stops_the_push(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, branch, head = queue.add("first", {"a": "1"})
+    queue.merge(head)
+    verify = lane_merge_queue.verify
+
+    def commented(*args: Any) -> None:
+        verify(*args)
+        _edit_elsewhere(queue.flow, wi, lambda _data, body: f"{body}\n## ユーザーコメント\n\nやめて\n", pull=False)
+
+    monkeypatch.setattr(lane_merge_queue, "verify", commented)
+    assert queue.land(branch)[0] == 2
+    assert queue.tip() == queue.base
+
+
+def test_stopped_after_push_resumes_with_adoption_only(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = queue.add("first", {"a": "1"}), queue.add("second", {"b": "1"})
+    candidate = queue.merge(first[2], second[2])
+
+    def stopped(*_args: Any) -> dict[str, Any]:
+        raise OSError("private-notesへ書けない")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_merge_queue, "_settle", stopped)
+        assert queue.land(first[1], second[1])[0] == 2
+    assert queue.tip() == candidate
+    assert [item["landed"] for item in queue.listed()["entries"]] == [True, True]
+    # 続きは別の作業ツリーの担当でもよく、統合先が先へ進んでいてもよい。  pyfltr: allow-comment
+    queue.git("checkout", "--quiet", "--detach", queue.base)
+    code, out, err = queue.land(first[1], second[1])
+    assert code == 0, err
+    assert json.loads(out)["pushed"] is False and queue.tip() == candidate
+    assert [queue.wi(item[0])[0]["state"] for item in (first, second)] == ["adopted", "adopted"]
+
+
+def test_reopened_change_is_not_adopted_again(queue: _Queue) -> None:
+    """入った後に「直っていない」と開き直したWIを、直さずに採用へ戻さない。  pyfltr: allow-comment"""
+    wi, branch, head = queue.add("first", {"a": "1"})
+    queue.merge(head)
+    assert queue.land(branch)[0] == 0
+    queue.flow.ok("wi", "return-to-inbox", "--state", "adopted", wi, "--target-repo", str(queue.repo))
+    assert queue.wi(wi)[0]["state"] == "inbox"
+    listed = queue.listed()
+    assert listed["entries"] == [] and listed["unfit"] == []
+
+
+def test_failed_return_changes_no_entry(queue: _Queue) -> None:
+    first, branch, _ = queue.add("first", {"a": "1"})
+    second = _add_awi(queue.flow, "second")
+    before = queue.wi(first)
+    with sync.local_save(False), pytest.raises(ActionableError, match=second):
+        lane_merge_queue._edit([first, second], "test: 戻す", lambda data, body: (data, body), branch=branch)
+    assert queue.wi(first) == before
+
+
+def test_returned_branch_leaves_the_queue_with_the_reason(queue: _Queue) -> None:
+    wi, branch, head = queue.add("first", {"a": "1"})
+    reason = queue.flow.tmp / "reason"
+    reason.write_text("test_xが落ちた。ログ: run 1", encoding="utf-8")
+    argv = ["lane", "unqueue", "--worktree", str(queue.repo), "--target-branch", "main", "--branch", branch]
+    result = json.loads(queue.flow.ok(*argv, "--reason-file", str(reason)))
+    assert result == {"returned": [wi], "returns": 1}
+    data, body = queue.wi(wi)
+    assert data["priority"] == "high" and data["state"] == "inbox" and "merge_branch" not in data
+    assert branch in body and "test_xが落ちた" in body
+    assert git_repository.git_output(queue.origin, "rev-parse", branch) == head
+    assert queue.listed()["entries"] == []
+
+
+def test_returned_branch_keeps_the_user_comment_readable(queue: _Queue) -> None:
+    wi, branch, _ = queue.add("first", {"a": "1"})
+    _edit_elsewhere(queue.flow, wi, lambda _data, body: f"{body}\n## ユーザーコメント\n\nこの色はやめて青にして\n")
+    queue.flow.ok("wi", "pull")
+    text = entries.entry_path(queue.flow.notes, wi).read_text(encoding="utf-8")
+    comment = user_comment.extract_user_comment(text)
+    assert comment and "青にして" in comment
+    reason = queue.flow.tmp / "reason"
+    reason.write_text("ユーザーコメントがある", encoding="utf-8")
+    argv = ["lane", "unqueue", "--worktree", str(queue.repo), "--target-branch", "main", "--branch", branch]
+    queue.flow.ok(*argv, "--reason-file", str(reason))
+    text = entries.entry_path(queue.flow.notes, wi).read_text(encoding="utf-8")
+    assert user_comment.extract_user_comment(text) == comment
+    assert text.index("## 列から戻した変更") < text.index("## ユーザーコメント")
+
+
+def test_observation_waits_after_landing(queue: _Queue) -> None:
+    wi, branch, head = queue.add("first", {"a": "1"})
+
+    def observing(data: dict[str, Any], body: str) -> str:
+        data["observation"] = {"resume": "observe", "commit": head, "earliest": "2099-01-01T00:00:00+09:00"}
+        return body
+
+    _edit_elsewhere(queue.flow, wi, observing)
+    queue.flow.ok("wi", "pull")
+    queue.merge(head)
+    code, out, err = queue.land(branch)
+    assert code == 0, err
+    assert json.loads(out)["observing"] == [wi]
+    data, _ = queue.wi(wi)
+    assert data["state"] == "inbox" and "merge_branch" not in data and str(data["cooldown_until"]).startswith("2099")
+
+
+def test_repository_without_the_setting_refuses_to_land(queue: _Queue) -> None:
+    (queue.repo / "pyproject.toml").write_text("", encoding="utf-8")
+    queue.base = git_repository.commit_all(queue.repo, "chore: 設定なし")
+    queue.git("push", "--quiet", "origin", f"{queue.base}:refs/heads/main")
+    _, branch, head = queue.add("first", {"a": "1"})
+    queue.merge(head)
+    code, _, err = queue.land(branch)
+    assert code == 2 and "列を使う設定がない" in err

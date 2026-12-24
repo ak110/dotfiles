@@ -68,6 +68,8 @@ def app_server_working_directory() -> str:
 APP_SERVER_STREAM_LIMIT_BYTES = 8 * 1024 * 1024
 APP_SERVER_STDERR_LIMIT_CHARS = 4000
 APP_SERVER_EXIT_DIAGNOSTIC_TIMEOUT = 1.0
+RESPONSE_TIMEOUT = 120.0
+"""応答を待つ上限。App Serverはturnの完了を待たずに答えるため、これを超えたら動かなくなったとみなす。  pyfltr: allow-comment"""
 
 
 class JsonRpcProcess:
@@ -317,7 +319,11 @@ class JsonRpcProcess:
                 on_sent()
             if on_sent_async is not None:
                 await on_sent_async()
-            response = await future
+            try:
+                async with asyncio.timeout(RESPONSE_TIMEOUT):
+                    response = await future
+            except TimeoutError:
+                raise self.stop_unresponsive(f"{method}に{RESPONSE_TIMEOUT:.0f}秒答えない") from None
         finally:
             self._pending.pop(request_id, None)
             if quota_stamps is not None:
@@ -331,6 +337,15 @@ class JsonRpcProcess:
             raise JsonRpcResponseError(method, None, message)
         result = response.get("result", {})
         return result if isinstance(result, dict) else {}
+
+    def stop_unresponsive(self, reason: str) -> AppServerError:
+        """動いたまま答えないApp Serverを、出力が途切れた時と同じ経路で止めて失敗を知らせる。  pyfltr: allow-comment"""
+        failure = AppServerError(f"Codex App Serverが{reason}")
+        if self._reader_failure is None and not self._closed:
+            _LOG.error("%s。停止する: pid=%s", failure, self.process.pid if self.process is not None else None)
+            self._reader_failure = failure
+            self._failure_task = asyncio.create_task(self._finish_read_failure(failure))
+        return failure
 
     async def notify(self, method: str, params: dict[str, Any] | None = None) -> None:
         await self._send({"method": method, "params": params or {}})

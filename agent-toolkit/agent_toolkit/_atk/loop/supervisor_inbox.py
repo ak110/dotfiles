@@ -80,9 +80,9 @@ class Inbox(Audits):
                     self._receive_audit(entry["seq"], row, now)
             elif (
                 # 受け付けた後に届かなかった追送の知らせは、オーケストレーター宛てでも残す。  # pyfltr: allow-comment
-                (session not in own or row.get("undelivered_reply"))
+                # 失敗した会話の知らせは、終わりと同じ行に載る。終わりは項目にせず、知らせだけを残す。  # pyfltr: allow-comment
+                (row.get("undelivered_reply") if session in own else not _turn_end(entry))
                 and entry.get("recipient") == st.supervisor_id
-                and not _turn_end(entry)
                 and _notice(entry)
             ):
                 item = {

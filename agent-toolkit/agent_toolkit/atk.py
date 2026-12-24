@@ -37,6 +37,7 @@ lazy from agent_toolkit._atk import git_sync as _git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help  # noqa: E402
 lazy from agent_toolkit._atk import info as _info
 lazy from agent_toolkit._atk import lane as _lane
+lazy from agent_toolkit._atk import lane_cleanup as _lane_cleanup
 lazy from agent_toolkit._atk import managed_temp as _managed_temp  # noqa: E402
 lazy from agent_toolkit._atk import operations as _operations
 lazy from agent_toolkit._atk import outcome as _outcome  # noqa: E402
@@ -54,6 +55,7 @@ lazy from agent_toolkit._atk import wait_background as _wait_background
 lazy from agent_toolkit._atk import weekly_command as _weekly_cmd
 lazy from agent_toolkit._atk import worktree_stash as _worktree_stash  # noqa: E402
 lazy from agent_toolkit._atk.loop import children as _loop_children
+lazy from agent_toolkit._atk.loop import commands as _loop_commands
 lazy from agent_toolkit._atk.managed_temp import auto_sweep as _auto_sweep
 lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
@@ -111,6 +113,10 @@ def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:
 _PROCESSING_LIST_COMMAND = "wi-processing-lists"
 
 
+def _build_wi_parser(parser: argparse.ArgumentParser, subcommand: str | None = None) -> None:
+    _wi_cli.build_parser(parser, subcommand, process_loop=lambda loop: _loop_commands.build_parser(loop))
+
+
 def _ops_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("action", choices=["check"], help="登録先と自ホストの増分ログを点検")
 
@@ -121,7 +127,7 @@ _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None
     ("info", lambda parser: _info.build_parser(parser)),
     ("status", lambda parser: _progress_status.build_parser(parser)),
     ("setup-project", lambda parser: _setup_project.build_parser(parser)),
-    ("wi", lambda parser: _wi_cli.build_parser(parser)),
+    ("wi", lambda parser: _build_wi_parser(parser)),
     ("run-script", lambda parser: _run_script.build_parser(parser)),
     ("run-skill", lambda parser: _run_skill.build_parser(parser)),
     (_PROCESSING_LIST_COMMAND, lambda parser: _plans.build_parser(parser)),
@@ -157,7 +163,7 @@ def _build_parser(command: str | None = None, subcommand: str | None = None) -> 
             subparser = _atk_help.add_command(top, name, **_atk_help.HELP[f"atk {name}"])
         if command is None or name == command or (name == _PROCESSING_LIST_COMMAND and command == "plans"):
             if name == "wi":
-                _wi_cli.build_parser(subparser, subcommand)
+                _build_wi_parser(subparser, subcommand)
             else:
                 register(subparser)
     for name, register in (
@@ -287,7 +293,9 @@ def _dispatch_wi(invocation: _Invocation) -> int:
             backlog=lambda root, writer: _wait_origins.writer_backlog(root, writer),
         )
         with _loop_children.bind_agents_server(server):
-            return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)
+            return _loop_commands.dispatch(args, home=invocation.home)
+    if args.wi_subcommand == "process-loop":
+        return _loop_commands.dispatch(args, home=invocation.home)
     return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)
 
 
@@ -296,7 +304,9 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
     "wait-background": lambda invocation: _wait_background.dispatch(invocation.args),
     "weekly": lambda invocation: _weekly_cmd.dispatch(invocation.args),
     "agents": lambda invocation: _agents.dispatch(invocation.args),
-    "agents-exit-session": lambda invocation: _agents_exit_session.dispatch(invocation.args),
+    "agents-exit-session": lambda invocation: _agents_exit_session.dispatch(
+        invocation.args, lane_cleanup=lambda repo: _lane_cleanup.cleanup_for_exit(repo)
+    ),
     "lane": lambda invocation: _lane.dispatch(invocation.args, notify_owner=_notify_owner),
     "run-script": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _run_script.dispatch),
     "run-skill": lambda invocation: _run_skill.dispatch(invocation.args),
@@ -357,7 +367,7 @@ def _main(
     _outcome.force_utf8_stdio()
     raw_argv = argv if argv is not None else sys.argv[1:]
     if not _output_capture_active and "_ARGCOMPLETE" not in os.environ:
-        from agent_toolkit._atk.loop import orchestrator_identity  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import orchestrator_identity  # noqa: PLC0415
 
         if (rerun_exit := orchestrator_identity.rerun_as_supervisor(raw_argv)) is not None:
             sys.exit(rerun_exit)

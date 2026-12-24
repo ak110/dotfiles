@@ -20,6 +20,7 @@ import datetime
 import json
 import pathlib
 import sqlite3
+import time
 import uuid
 from collections.abc import Generator, Iterable, Mapping
 from typing import Any, BinaryIO, Literal, NamedTuple
@@ -36,6 +37,8 @@ REPLACES_ENV = "AGENT_TOOLKIT_RUNNER_REPLACES"
 WITHHELD_ENV = "AGENT_TOOLKIT_RUNNER_WITHHELD"
 """DBに残さない資格情報を、起動した側がrunnerへ直接渡す環境変数。JSONの名前と値。  pyfltr: allow-comment"""
 
+GIVE_WAY_SECONDS = 30.0
+"""交代のために終わるrunnerの後を、頼んだ側が直接始めたrunnerが継ぐまで、常駐が待つ時間。  pyfltr: allow-comment"""
 FRESH_RUN = "fresh-"
 """動作中の交代（`agents_replacement`の`fresh`）を扱える版のrunnerが、`run_id`の先頭に付ける印。  pyfltr: allow-comment"""
 
@@ -315,9 +318,11 @@ def post(
     dedup_key: str | None = None,
     steward_after: float | None = None,
     plugin_root: str | None = None,
+    resend: bool = False,
 ) -> int | None:
     """依頼を1行足す。同じ`dedup_key`の、未配送と確定していない依頼があれば足さず、その番号を返す。  pyfltr: allow-comment
 
+    `resend`は、結果不明の依頼が会話の記録にないと確かめた時に、未配送と同じに扱う。
     破棄した担当か、ない担当なら、足さずにNoneを返す。
     `plugin_root`は、終わった担当を起動した時の版が扱えない依頼を足す時に、代わりに動かす版とする。
     """
@@ -328,7 +333,8 @@ def post(
         if dedup_key is not None:
             previous = sent(connection, dedup_key)
             if previous is not None:
-                if agents_replies.sent_mark(previous) != "not_delivered":
+                undelivered = {"not_delivered", *(["unconfirmed"] if resend else [])}
+                if agents_replies.sent_mark(previous) not in undelivered:
                     return previous["id"]
                 # 渡らなかった追送だけは、同じ配送IDで送り直せるようにする。  # pyfltr: allow-comment
                 connection.execute("UPDATE messages SET dedup_key=NULL WHERE id=?", (previous["id"],))
@@ -425,14 +431,11 @@ def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None
 
     中断と破棄は、担当が止まって目的を果たしたので、成功として返す。
     """
-    refusal = json.dumps({"error": {"type": "Closed", "message": f"担当は破棄された: {agent_id}"}}, ensure_ascii=False)
-    stopped = json.dumps({"status": "interrupted", "kill_requested": True})
-    connection.executemany(
-        "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
-        [
-            (stopped if request["kind"] in STOPS else refusal, now(), request["id"])
-            for request in open_requests(connection, agent_id)
-        ],
+    refusal = {"error": {"type": "Closed", "message": f"担当は破棄された: {agent_id}"}}
+    stopped = {"status": "interrupted", "kill_requested": True}
+    _answer(
+        connection,
+        {request["id"]: stopped if request["kind"] in STOPS else refusal for request in open_requests(connection, agent_id)},
     )
 
 
@@ -454,11 +457,20 @@ def agent(connection: sqlite3.Connection, agent_id: str) -> sqlite3.Row | None:
     return connection.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
 
 
-def begin_run(connection: sqlite3.Connection, agent_id: str, run_id: str) -> sqlite3.Row | None:
-    """ロックを持つrunnerが、する仕事の残る担当だけを引き受ける。仕事がなければNoneを返す。  pyfltr: allow-comment"""
+def begin_run(connection: sqlite3.Connection, agent_id: str, run_id: str, *, reruns: bool = False) -> sqlite3.Row | None:
+    """ロックを持つrunnerが、する仕事の残る担当だけを引き受ける。仕事がなければNoneを返す。
+
+    返す行の`newest_message`は、この時点の最後の依頼の番号である。
+    `reruns`は同じプロセスの2回目以降の実行で、交代は頼んだ側の版と環境の次のrunnerに任せる。  pyfltr: allow-comment
+    """
     with transaction(connection):
-        selected = agent(connection, agent_id)
+        selected = connection.execute(
+            "SELECT agents.*, (SELECT MAX(id) FROM messages WHERE agent_id=agents.id) AS newest_message FROM agents WHERE id=?",
+            (agent_id,),
+        ).fetchone()
         if selected is None or selected["state"] == "closed" or not has_work(connection, selected):
+            return None
+        if reruns and any(request["kind"] == "replace" for request in open_requests(connection, agent_id)):
             return None
         connection.execute("UPDATE agents SET run_id=?, retry_at=NULL, updated_at=? WHERE id=?", (run_id, now(), agent_id))
         return selected
@@ -501,6 +513,12 @@ def take(connection: sqlite3.Connection, message_id: int, run_id: str) -> None:
     """エンジンへ送る前に記録し、送った後に落ちた依頼を次のrunnerが見分けられるようにする。  pyfltr: allow-comment"""
     with transaction(connection):
         connection.execute("UPDATE messages SET taken_by=? WHERE id=?", (run_id, message_id))
+
+
+def untake(connection: sqlite3.Connection, message_id: int) -> None:
+    """会話が受け取らずに終わった依頼を、次の会話が受け取れるように戻す。  pyfltr: allow-comment"""
+    with transaction(connection):
+        connection.execute("UPDATE messages SET taken_by=NULL WHERE id=?", (message_id,))
 
 
 type Answers = Mapping[int, Mapping[str, Any]]
@@ -557,24 +575,29 @@ def _notify(connection: sqlite3.Connection, agent_id: str, text: str, **marks: b
     insert_message(connection, agent_id, "notice", {"sent_at": now(), "body": text, **marks})
 
 
-def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
+def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> bool:
     """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。  pyfltr: allow-comment
 
-    送った側が行を読んで結果を確かめる追送（`watched`）は知らせない。
+    送った側が行を読んで結果を確かめる追送（`watched`）は、動作中の担当へ届けたと答えた後に失った時だけ知らせる。
+    送った側は、届いたと読んだ行を確かめ直さない。
     """
     request = message(connection, message_id)
-    if request["kind"] != "send" or request["response"] is None or json.loads(request["body"]).get("watched"):
-        return
-    if (text := agents_replies.undelivered_notice(request, response)) is not None:
-        _notify(connection, request["agent_id"], text, undelivered=True)
+    if request["kind"] != "send" or request["response"] is None:
+        return False
+    if json.loads(request["body"]).get("watched") and json.loads(request["response"]).get("delivery") != "steered":
+        return False
+    if (text := agents_replies.undelivered_notice(request, response)) is None:
+        return False
+    _notify(connection, request["agent_id"], text, undelivered=True)
+    return True
 
 
 def _report_failed_opening(connection: sqlite3.Connection, request: sqlite3.Row, error: Mapping[str, Any] | None) -> None:
     """応答を待たずに受け付けた起動と交代の失敗を、頼んだ側の待機で届く通知にする。  pyfltr: allow-comment
 
-    止める依頼が残る時は、止めた側へ終わりを返すので知らせない。
+    止める依頼が残る時と、破棄に伴って断った時は、止めた側へ終わりを返すので知らせない。
     """
-    if request["kind"] not in OPENINGS or error is None:
+    if request["kind"] not in OPENINGS or error is None or error.get("type") == "Closed":
         return
     body = json.loads(request["body"])
     awaited = (body["options"] if request["kind"] == "replace" else body).get("reply_awaited", True)
@@ -585,9 +608,11 @@ def _report_failed_opening(connection: sqlite3.Connection, request: sqlite3.Row,
 
 
 def _answer(connection: sqlite3.Connection, answers: Answers) -> None:
+    answers = dict(answers)
     for message_id, response in answers.items():
         _report_failed_opening(connection, message(connection, message_id), response.get("error"))
-        _report_undelivered(connection, message_id, response)
+        if _report_undelivered(connection, message_id, response):
+            answers[message_id] = {**response, "reported": True}
     connection.executemany(
         "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
         [(json.dumps(response, ensure_ascii=False), now(), message_id) for message_id, response in answers.items()],
@@ -650,12 +675,16 @@ def finish_turn(
     """turnの終わりと結果と返答を1回で確定する。同じturnの結果は1行しか作らない。  pyfltr: allow-comment
 
     `result`がNoneの時は、中断した側へ既に返した結果として、起動した側へ改めて届けない。
+    動作中に交代を頼まれ、値を持つrunnerがロックを待つ間は、常駐が値なしの次のrunnerを先に始めないようにする。
     """
     with transaction(connection):
+        yields = any(
+            request["kind"] == "replace" and request["taken_by"] is None for request in open_requests(connection, agent_id)
+        )
         connection.execute(
-            "UPDATE agents SET state=?, row=?, engine_pid=NULL, engine_start=NULL, retry_at=NULL, fail_count=0,"
-            " updated_at=? WHERE id=?",
-            (state, json.dumps(row, ensure_ascii=False), now(), agent_id),
+            "UPDATE agents SET state=?, row=?, engine_pid=NULL, engine_start=NULL, fail_count=0,"
+            " retry_at=CASE WHEN ? AND retry_at IS NOT NULL THEN MAX(retry_at, ?) END, updated_at=? WHERE id=?",
+            (state, json.dumps(row, ensure_ascii=False), yields, time.time() + GIVE_WAY_SECONDS, now(), agent_id),
         )
         if result is not None:
             _add_result(connection, agent_id, turn_seq, result)

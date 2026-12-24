@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 from agent_toolkit._atk import candidate_exclusions, config_resolution, config_stage_models
 from agent_toolkit._atk.loop import (
     judgment,
-    orchestrator_identity,
     retention,
     scheduled_release,
     supervisor_limits,
@@ -18,8 +17,6 @@ from agent_toolkit._atk.loop import (
     supervisor_records,
     supervisor_streaks,
 )
-from agent_toolkit._atk.loop.orchestrator_identity import WORK_DIRECTORY
-from agent_toolkit._atk.loop.service import LOGS_COMMAND
 from agent_toolkit._atk.loop.supervisor_lines import clock, kept_line
 from agent_toolkit._atk.loop.supervisor_records import (
     FINISHING_REASON,
@@ -33,6 +30,9 @@ from agent_toolkit._atk.loop.supervisor_records import (
     SessionInfo,
 )
 from agent_toolkit._atk.loop.supervisor_wakes import Wakes
+from agent_toolkit._atk.loop_state import orchestrator_identity
+from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
+from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
 from agent_toolkit._common.atomic_file import atomic_write
 
 FAILURE_LIMIT = 3
@@ -173,8 +173,16 @@ class Handoffs(Wakes):
                 + "\n".join(rows)
                 + "\n"
             )
-        if self.state.drain is not None:
-            text += f"\n{DRAIN_SECTION}"
+        text += "".join(f"\n{section}" for section in self._place_sections())
+        with contextlib.suppress(OSError):
+            if contract.read_text(encoding="utf-8") == text:
+                return contract
+        atomic_write(contract, text)
+        return contract
+
+    def _place_sections(self) -> list[str]:
+        """この場所の終了待ちと、前任が残した段取りの節。  pyfltr: allow-comment"""
+        sections = [] if self.state.drain is None else [DRAIN_SECTION]
         try:
             reason = judgment.lane_reason(self.directory)
             line = None if reason is None else f"- {clock(reason['at'])}記録: {reason['text']}"
@@ -193,28 +201,29 @@ class Handoffs(Wakes):
                 "この場所のレーンと利用枠から段取りを決め直して`judgment lane-reason`で書き直す。"
             )
         if line is not None:
-            text += (
-                f"\n{LANE_REASON_HEADING}\n\n前任のオーケストレーターが`judgment lane-reason`で残した、この場所だけの段取り"
+            sections.append(
+                f"{LANE_REASON_HEADING}\n\n前任のオーケストレーターが`judgment lane-reason`で残した、この場所だけの段取り"
                 "（レーンを増やさない理由、枠待ち、起動の順番など）。当てはまらなくなれば書き直すか`--clear`で消す。\n\n"
                 + line
                 + "\n"
             )
-        with contextlib.suppress(OSError):
-            if contract.read_text(encoding="utf-8") == text:
-                return contract
-        atomic_write(contract, text)
-        return contract
+        return sections
 
     def _boot_prompt(self) -> str:
         """起動の依頼。交代では、前任の引き継ぎを載せて開き直しを減らす。  pyfltr: allow-comment
 
+        この場所の終了待ちと段取りも載せる。
+        起動の本文は、契約に有効なユーザーの指示があるとその節だけを届ける（`launch_requests.whole_contract_reference`）。
         起動時点の状態は、受け付けさせる時に`Operations.start`の実装が足す（`boot_state.py`）。
         """
+        sections = "".join(f"\n\n{section.rstrip()}" for section in self._place_sections())
         pending = self.state.pending_handoff
         if pending is None:
-            return BOOT_PROMPT
+            return f"{BOOT_PROMPT}{sections}"
         note = pending.get("note")
         body = "引き継ぎの記録はない。起動時点の状態と元の記録から続ける。"
+        if not note and (received := self._received_note()):
+            body += f"前任が始める時に受け取った引き継ぎは`{received}`にある。前任が引き継いだ伝言が下に載る時だけ開く。"
         if note:
             try:
                 body, text = _handoff_text(note, pathlib.Path(note).read_text(encoding="utf-8", errors="replace"))
@@ -226,7 +235,7 @@ class Handoffs(Wakes):
                 f"未登録分だけをcaptureし、未処置分をdecideする。\n\n{text}"
             )
         origin = f"前任 {pending['predecessor']} から交代した（理由: {pending['reason']}）。"
-        return f"{BOOT_PROMPT}\n\n{HANDOFF_HEADING}\n\n{origin}{body}\n"
+        return f"{BOOT_PROMPT}{sections}\n\n{HANDOFF_HEADING}\n\n{origin}{body}\n"
 
     def _arguments(
         self, excluded: list[str] | None = None, payg: list[str] | None = None
@@ -292,6 +301,8 @@ class Handoffs(Wakes):
             releases = supervisor_records.launch_releases(launch, rejected, now, USAGE_LIMIT_WAIT_SECONDS)
             for engine in rejected - candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
                 st.rejected_engines[engine] = max(releases[engine], st.rejected_engines.get(engine, 0.0))
+            if "claude" in rejected:
+                st.claude_rejection = {"at": now, "limit_type": supervisor_records.claude_launch_limit(launch)}
             supervisor_payg.record_launch(st, {*rejected, *payg}, now + USAGE_LIMIT_WAIT_SECONDS)
             payg_retry = [now + USAGE_LIMIT_WAIT_SECONDS] if payg else []
             st.launch_wait_until = min(
@@ -364,7 +375,7 @@ class Handoffs(Wakes):
     def _start(self, now: float, distribution: str) -> Outcome:
         launch, stopped = self._launch(now)
         if launch is not None:
-            self._adopt(launch, now, distribution, reason="起動", predecessor=None)
+            self._adopt(launch, now, distribution, "起動")
         return stopped or "continue"
 
     def _begin_handoff(
@@ -418,6 +429,11 @@ class Handoffs(Wakes):
     def _handoff_note(self) -> str:
         return (self.state.handoff_suspended or {}).get("note") or self._requested_note()
 
+    def _received_note(self) -> str:
+        """今のオーケストレーターが受け取った引き継ぎの所在。なければ、その前任が受け取ったもの。  pyfltr: allow-comment"""
+        rows = self.state.orchestrators
+        return str(rows[-1].get("note") or "") if rows else ""
+
     def _requested_now(self, request: Mapping[str, Any] | None) -> TypeGuard[Mapping[str, Any]]:
         """今の世代のオーケストレーターの求めか。  pyfltr: allow-comment"""
         st = self.state
@@ -450,7 +466,7 @@ class Handoffs(Wakes):
             self._save()
             return stopped or "continue"
         st.pending_handoff = None
-        self._adopt(launch, now, distribution, reason=pending["reason"], predecessor=pending["predecessor"])
+        self._adopt(launch, now, distribution, pending["reason"], pending)
         return "continue"
 
     def _suspend_handoff(self, now: float, pending: dict[str, str]) -> Outcome:
@@ -473,9 +489,16 @@ class Handoffs(Wakes):
         return "continue"
 
     def _adopt(
-        self, launch: supervisor_records.Launch, now: float, distribution: str, *, reason: str, predecessor: str | None
+        self,
+        launch: supervisor_records.Launch,
+        now: float,
+        distribution: str,
+        reason: str,
+        pending: Mapping[str, str] | None = None,
     ) -> None:
+        """後任を今のオーケストレーターにする。`pending`は、前任から交代する時の記録である。  pyfltr: allow-comment"""
         st = self.state
+        received = "" if pending is None else pending["note"] or self._received_note()
         session_id = launch.session_id
         assert session_id is not None
         if session_id not in self.orchestrator_sessions():
@@ -483,6 +506,8 @@ class Handoffs(Wakes):
         for wake in st.wake_attempts.values():
             # 前任の会話について観測した値を、後任の期限と使用量の知らせに使わない。  # pyfltr: allow-comment
             wake["idle_since"], wake["token_notice"] = None, False
+        # 前の会話へ渡した先行適用の一覧は、後任の依頼に載せた一覧より古いことがある。  # pyfltr: allow-comment
+        self._accepted_policies = None
         st.orchestrator = session_id
         st.generation += 1
         st.distribution = distribution
@@ -504,9 +529,14 @@ class Handoffs(Wakes):
                 "conversation_id": launch.conversation_id,
                 "started_at": now,
                 "reason": reason,
-                "predecessor": predecessor,
+                "predecessor": None if pending is None else pending["predecessor"],
+                "note": received,
             }
         )
+        request = self._read_request("handoff.json")
+        if request is not None and (request.get("conversation_id") is None or not self._requested_now(request)):
+            # 会話を書かない前の版の求めを残すと、担当のIDが同じ後任の求めと見分けられない。  # pyfltr: allow-comment
+            (self.directory / "handoff.json").unlink(missing_ok=True)
         self._save()
 
     def _housekeep(self, now: float) -> None:
@@ -528,6 +558,8 @@ class Handoffs(Wakes):
         kept = [pathlib.Path(str(item[key])) for item in st.pending for key in ("body", "notices") if item.get(key)]
         if st.pending_handoff and (note := st.pending_handoff.get("note")):
             kept.append(pathlib.Path(note))
+        if received := self._received_note():
+            kept.append(pathlib.Path(received))
         kept += scheduled_release.open_records(self.directory)
         handoffs = self.directory / "handoffs"
         recent = orchestrator_identity.generations({"orchestrators": st.orchestrators[-2:]}, self.directory.parent.parent)

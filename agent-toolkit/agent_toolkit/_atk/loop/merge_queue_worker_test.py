@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from agent_toolkit._atk import merge_queue
+from agent_toolkit._atk import lane_merge_queue, merge_queue_settings
 from agent_toolkit._atk.loop import merge_queue_worker as worker
 from agent_toolkit._atk.loop import supervisor_records
 
@@ -16,7 +16,7 @@ class _World:
     def __init__(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.directory, self.waiting, self.now = tmp_path, ["handoff/a"], 1000.0
         self.owner = worker.publisher.here()
-        self.config: merge_queue.Settings | None = merge_queue.Settings(["check"], "docs/guide.md")
+        self.config: merge_queue_settings.Settings | None = merge_queue_settings.Settings(["check"], "docs/guide.md")
         self.notes: list[str] = []
         self.ops = Mock()
         self.ops.start.side_effect = lambda key, _arguments: supervisor_records.Launch("started", f"session-{key}")
@@ -24,7 +24,7 @@ class _World:
         monkeypatch.setattr(worker.publication_scope, "repositories", lambda: {_REPO: {"path": "/repo"}})
         monkeypatch.setattr(worker.publisher, "get_publisher", lambda _name: self.owner)
         monkeypatch.setattr(worker, "_base_branch", lambda _name: "develop")
-        monkeypatch.setattr(merge_queue, "waiting_branches", lambda _name, _branch: list(self.waiting))
+        monkeypatch.setattr(lane_merge_queue, "waiting_branches", lambda _name, _branch: list(self.waiting))
         monkeypatch.setattr(worker.publication_scope, "merge_queue_of", lambda _name: self.config and ("develop", self.config))
 
     def advance(self, seconds: float = 60, **options: Any) -> None:
@@ -139,7 +139,7 @@ def test_launch_waits_for_a_free_slot_then_retries_a_failure(world: _World) -> N
 
 
 def test_unreadable_queue_is_reported_without_stopping(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(merge_queue, "waiting_branches", Mock(side_effect=ValueError("読めないWI")))
+    monkeypatch.setattr(lane_merge_queue, "waiting_branches", Mock(side_effect=ValueError("読めないWI")))
     for _ in range(20):
         world.advance()
     assert len(world.notes) == 1 and "読めないWI" in world.notes[0]

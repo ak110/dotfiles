@@ -39,6 +39,7 @@ from agent_toolkit._atk.wi.mutations.targets import (
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk.wi import assignments
 
 
 @dataclasses.dataclass(frozen=True)
@@ -232,10 +233,8 @@ def _record_lane_returns(names: list[str]) -> None:
     """
     if not names:
         return
-    from agent_toolkit._atk import lane_records  # noqa: PLC0415
-
     try:
-        lane_records.record_returns(set(names), time.time())
+        assignments.record_returns(set(names), time.time())
     except (OSError, ValueError) as error:
         _outcome.report_warning(
             f"差し戻しは成立したが、レーンの登録へ返却として残せなかった（{', '.join(names)}: {error}）",

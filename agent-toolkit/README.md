@@ -95,14 +95,13 @@ atk serve
   WI起草・処理、委譲、commit、振り返り、会話の出力などの作業を扱い、部分的な変更はユーザー・プロジェクトの規範やプロンプトで指定できる
 - [フックの構成](https://github.com/ak110/dotfiles/tree/master/agent-toolkit/hooks): 操作前の警告・遮断、セッション開始時と圧縮後の規範案内、日本語での応答・完了報告の確認など。
   対応範囲はホストごとに異なる
-  - Claude Codeではツールの確認ダイアログを自動で許可し、許可した要求をログへ残す
+  - Claude Codeでは、接続・課金の設定と、その一時指定の変更を除いてツールの確認ダイアログを自動で許可し、許可した要求をログへ残す
 - `agents_server` MCP: 調査・実装・レビューを別のエージェントへ委譲する
 - `atk`: キュー、設定、委譲先、Web画面などを操作するCLI
 
 検証や横断検索にはプロジェクトが定めるpyfltrの起動方法（例: `uv run pyfltr`）を使う。
 起動方法の指定がなければ`uvx --from pyfltr2 pyfltr`を使う。
 
-警告や遮断が表示された場合は、本文が示す次の操作に従う。
 ホストごとのフックの対応範囲は[フックのホスト対応](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex-guide.md#フックのホスト対応)の対応表を参照。
 
 Claude Codeで応答が終わって入力待ちになったときは、すべてのOSで端末ベルを鳴らす（設定はない）。

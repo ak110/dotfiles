@@ -5,7 +5,7 @@ description: >
   process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_commands.py`・`supervisor_inbox.py`・
   `supervisor_audit.py`・`audit_requests.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・`supervisor_budget.py`・
   `supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
-  監査役と終了待ちの扱い（`drain.py`・`supervisor_drain.py`）と、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
+  監査役と終了待ちの扱い（`loop_state/drain.py`・`supervisor_drain.py`）と、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 ---
 
@@ -15,7 +15,7 @@ description: >
 
 `agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py`は、実際の`Supervisor.step`を動かす有界の網羅検査である。
 agents_serverの操作は結果を選べる代用（`World`）にし、工程の候補列、従量課金の可否、利用枠の観測も合成データに置き換える。
-代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と性質1〜13の判定は同じ場所の`supervisor_explorer_support.py`にある。
+代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と性質1〜13と18・19の判定は同じ場所の`supervisor_explorer_support.py`にある。
 終了待ちの性質15〜17の判定・変異・範囲は試験ファイルにある。
 変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
@@ -36,6 +36,11 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   `short`と`failures`は、終了待ちの最初の点検で外部の操作の1つが失敗する場合も全て調べ、`deep`は調べない。
 - `test_sequences_from_caller_only_wait_check_candidate_recovery`は範囲の指定とは別に毎回実行する。
   呼出元の除外だけで待っている状態を初期値とし、2点検分の候補復帰の有無と起動の結果を列挙する。
+- `test_early_recovery_ends_the_claude_wait`も毎回実行する。
+  後任を起動できずに待つ状態と、止まった会話の解除を待つ状態を初期値とし、2点検分の回復の有無と起動の結果を列挙する。
+  どちらも、確認の起点の記録（`claude_rejection`）がある場合と、記録を書かない版の状態から起動し直した場合を調べる。
+- `test_a_predecessor_that_resumed_is_not_replaced`も毎回実行する。
+  利用上限で決めた交代を始める前の状態を初期値とし、2点検分の前任の再開と外部の操作の結果を列挙する。
 - 出力は、範囲、到達した状態と点検の数、所要、外部の操作の結果の分布である。
   失敗したときは、破れた性質ごとに最も短い反例を、点検ごとの経過時間・出来事・外部の操作の結果の列で示す。
 
@@ -46,7 +51,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | 対象 | 列挙する値 | 実際のコード |
 | --- | --- | --- |
 | 時間の経過 | 30秒、30分余り、1時間余り | 点検の間隔、起動の待ち、監査役の間隔 |
-| 出来事 | なし、担当の失敗（すぐに起こす）、担当の正常な終了（期限まで他の契機を待つ）、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち（残り10分・1時間）、呼出元の除外だけで待つ間に他の候補が復帰 | 待機記録の行、`atk agents show`の状態、工程の候補列 |
+| 出来事 | なし、担当の失敗（すぐに起こす）、担当の正常な終了（期限まで他の契機を待つ）、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち（残り10分・1時間）、呼出元の除外だけで待つ間に他の候補が復帰、Claudeの枠が解除予定より前に回復、解除を待つ会話が自分で再開 | 待機記録の行、`atk agents show`の状態、工程の候補列 |
 | 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、呼出元の除外だけで候補なし、接続拒否、起動した後の応答の消失。受け付けた記録の無い監査役の起動では、従量課金の指定（`payg_only_engines`）を受け取る | `Operations.start` |
 | 交代の受付 | 同じIDのまま会話を替える、替えられない前任を破棄して別の担当を起動する、破棄を確かめられない。会話の交代が失敗すれば、前の会話で終わった担当へ戻る | `Operations.start`の`replaces` |
 | 起動の取り下げ | 取り下げた、直前に担当のプロセスが引き受けた、DBへ書き込めない | `Operations.withdraw` |
@@ -64,7 +69,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   出来事だけで上限を超える枝は実行せず、上限に達したら同じ点検の別の結果を追加しない。
   `Choices.alternatives`は選択済みの先頭部分を保ち、後ろの成功を1つだけ別の結果に換えるため、合計は必ず1つ増える。
   省くのは従来も性質の判定と次の列への追加の前に捨てていた上限外の枝だけである。
-  範囲内の全ての列と到達状態を保ち、停止・回復・交代の追加点検や候補復帰と送信期限の専用試験には上限を加えないため、性質1〜14の判定は変わらない。
+  範囲内の全ての列と到達状態を保ち、停止・回復・交代の追加点検や候補復帰と送信期限の専用試験には上限を加えないため、性質1〜14と18・19の判定は変わらない。
 - 同じ振る舞いをする状態は、時刻を今からの差に直して1つにまとめる（`fingerprint`）。
 - 前提:
   - 点検は1つのプロセスが逐次に行う（`run.lock`）。
@@ -117,6 +122,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | 性質10: 前任を破棄する前に、別の担当を後任として起動しない | 前任と後任が同時に書き込む |
 | 性質11: 受付に記録の無い監査役の起動へ渡す従量課金の指定は、その時点の`supervisor_payg.usable`（監査役の工程）と一致する | 週次枠が尽きた間に監査役が毎回上限で失敗して監査が欠けるか、予算が尽きたか拒否された従量課金で監査役を起動する |
 | 性質12: 候補を再点検する回で他の候補が復帰したら、期限前でも後任の起動を試す | 使える別の候補が戻った後も週次上限の解除まで巡回が止まる |
+| 性質18: Claudeを外しているか解除を待つ間は、枠の回復を300秒ごとに確かめ、回復していれば除外と待ちを終える。待つかは確認の記録によらず期限だけで判定する | ユーザーがリセット権を使っても、週の解除まで巡回が止まる |
+| 性質19: 利用上限の解除を待つ前任が再開したと照会で分かれば、新しい交代を頼まない | 引き継ぎを書く前のturnを止め、途中の判断を失う |
 | 性質13: 定期の仕事のコマンドを重ねて動かさず、渡すと決まった結果は届くまで項目に残り、渡すものがない結果を項目にしない | CI失敗や未公開の変更に誰も気付かないか、判断の要らない仕事でオーケストレーターの費用を使う |
 | 性質14: 会話が動かないまま、伝言を足せないか受け取らない状態が900秒続けば、交代して後任へ項目を渡す | 終わった担当の成果がいつまでも届かず、WIの処理が止まる |
 | 性質15: 終了待ちの間は、監査役と新しい作業を生む定期コマンドを始めない | 止めるはずの場所の仕事が増え続ける |
@@ -148,14 +155,17 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 
 オーケストレーターの起動は、担当のプロセスが引き受けていない時だけ600秒で取り下げ、引き受けた後は結果まで待つ。
 取り下げずに次を起動すると、オーケストレーターが2つになる（性質2が破れる）。
-伝言を待つ間に長い解除待ちを確認する順序では、早期に交代すると、受け取った後の会話を止める（性質7が破れる）。
-そのため、伝言を待つ間は早期の交代に入らない。
+長い解除待ちの会話は、渡るのを待つ伝言があっても、使える候補があれば替える。
+伝言は同じ宛先に残って後任へ渡るため、性質7は破れない。
+交代の途中で前任が再開すれば、担当のプロセスが引き受けていない交代を取り下げ、前任へ配送を戻す。
 
 `test_wake_deadline`は、伝言を足せない場合と受け取らない場合、899秒と900秒、従量課金の可否を組み合わせる。
 
 次はモデルが起こさないか固定するか、モデルの外にあるため、括弧内の試験が直接確かめる。
 
 - 枠の見込み（`quota_pressed`）は偽に固定し、使用量の目安を超える会話は起こさない（`supervisor_delivery_test.py`、`process_loop_status_test.py`、`context_policy_test.py`）。
+- 回復を観測できない種類のClaudeの枠（`seven_day_overage_included`など）は起こさず、枠は5時間枠に固定する。
+  この種類では300秒ごとの確認でなく、30分ごとに起動を試し直す（`supervisor_usage_wait_test.py`）。
 - 実装候補の枯渇は起こさない（`supervisor_audit_test.py`、`supervisor_notices_test.py`）。
 - 週予算の変更の提案は返さない（`supervisor_budget_test.py`）。
 - 配布物の更新は起こさない。
@@ -169,6 +179,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 - 知らせの種類ごとの扱い（`supervisor_batching_test.py`、`supervisor_test.py`、`supervisor_delivery_test.py`）。
 - 前の版が送った伝言と、前の版が届けていない交代の知らせの引き継ぎ（`supervisor_delivery_test.py`）。
 - 続けて渡せないか確かめられない時と、担当がない時の交代、区切りの来ない会話への送り直し（`supervisor_released_test.py`、`supervisor_delivery_test.py`）。
+- 前の版が前任を残したまま受け付けた後任の採用と、前任の担当の引き取り（`runner_operations_test.py`）。
+- 前の版が書いた交代の求めと、交代の前後で先行適用の一覧が元へ戻る順序（`supervisor_handoff_continuity_test.py`）。
 - 交代の保留と、長い引き継ぎからの項目の追跡（`supervisor_handoff_continuity_test.py`）。
 - 作業契約の段取りと`judgment.json`の失敗時の案内（`supervisor_messages_test.py`）。
 - 出力の伏せ字と失敗の抜粋（`failure_redaction_test.py`、`runner_test.py`）。
@@ -188,11 +200,15 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   期待する失敗は、通常の範囲（`short`）で本書「性質と害」の性質1・2・5・7が破れることである。
 - `handoff-starts-agent`: 交代で前任の会話を替えず、前任を残したまま別の担当を起動する。
   期待する失敗は、`short`で性質2と性質10が破れることである。
+- `resumed-predecessor-replaced`: 前任が解除で再開しても、交代を取り消さない。
+  `test_a_predecessor_that_resumed_is_not_replaced`で性質19が破れる。
 - `launch-left-behind`: 引き受けられた起動も取り下げたとみなして、次を起動する。
   期待する失敗は、`short`で性質2が破れることである。
 - `stop-ignored`: `supervisor.Supervisor._take_stop`を、停止要求を読まず常に偽を返す版へ差し替える。
   期待する失敗は、`short`で本書「性質と害」の性質6が破れることである。
 - `stage-candidate-return-ignored`: 候補の復帰を無視し、性質12が破れる（試験は本節末尾）。
+- `claude-recovery-ignored`: Claudeの枠の回復を確かめない。
+  `test_early_recovery_ends_the_claude_wait`で性質18が破れる。
 - `wake-timeout-ignored`: 伝言を受け取らない会話の期限を無視する。
   `test_wake_deadline`で900秒たっても交代せず、性質14が破れる。
 - `command-result-dropped`: `supervisor.Supervisor._finish_command`を、渡すと決まった結果も渡すものなしとして扱う版へ差し替える。

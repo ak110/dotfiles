@@ -11,6 +11,7 @@ import pytest
 
 from agent_toolkit._atk import config_screen, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import payg_budget, session_registry, usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
@@ -106,7 +107,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     config_screen.update_settings({"action": "temporary", "key": key, "value": "unlimited"})
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([host])})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: (host,))
     remote_value = "40"
 
     def snapshot(target, **_):
@@ -131,7 +132,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
         )
         remote_value = payload["value"]
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     monkeypatch.setattr(settings_routes, "_remote_update", update)
     page = screen_harness.page
     expect = playwright.async_api.expect

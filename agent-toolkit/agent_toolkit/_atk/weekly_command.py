@@ -175,7 +175,7 @@ def windows_register_script(atk: pathlib.Path) -> str:
         f"$action = New-ScheduledTaskAction -Execute {_powershell_quote(str(atk))} -Argument 'weekly run'\n"
         "$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) "
         "-RepetitionInterval (New-TimeSpan -Minutes 15)\n"
-        "$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable "
+        "$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries "
         f"-ExecutionTimeLimit (New-TimeSpan -Hours {RUN_LIMIT_HOURS})\n"
         f"Register-ScheduledTask -TaskName {_powershell_quote(TASK_NAME)} -Action $action -Trigger $trigger "
         "-Settings $settings -Force | Out-Null\n"

@@ -5,7 +5,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_screen, usage_refresh
-from agent_toolkit._atk.serve import settings_routes
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import payg_budget
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
@@ -33,12 +33,12 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     last_host = "fixture-tail"
     config_screen.update_settings({"action": "set", "key": key, "value": "20"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host, last_host) if failure == "conflict" else (host,))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: (host, last_host) if failure == "conflict" else (host,))
 
     def unexpected_remote(_host: str, **_options: bool) -> None:
         raise AssertionError("設定の遠隔応答はブラウザーのfixtureで置き換える")
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", unexpected_remote)
+    monkeypatch.setattr(config_access, "remote_snapshot", unexpected_remote)
     remote_value = "30"
     last_value = "45"
     denied = False

@@ -9,8 +9,8 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk import config, config_settings
-from agent_toolkit._atk.serve import auth, auth_store, versions, web_push
+from agent_toolkit._atk import auth_store, config, config_settings
+from agent_toolkit._atk.serve import auth, versions, web_push
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.serve_app_support import _serve_app
 

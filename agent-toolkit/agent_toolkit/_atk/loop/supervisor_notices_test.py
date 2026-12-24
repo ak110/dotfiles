@@ -12,9 +12,10 @@ import time
 import pytest
 
 from agent_toolkit._atk import lane_report
-from agent_toolkit._atk.loop import publication_scope, supervisor_inbox, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_inbox, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
+from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._common import display_time
 
 

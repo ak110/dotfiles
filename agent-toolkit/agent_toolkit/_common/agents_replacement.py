@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypedDict
 
 from agent_toolkit._common import agents_db, agents_replies
 
@@ -102,25 +102,55 @@ def take_replacement(connection: sqlite3.Connection, message_id: int, run_id: st
         selected = agents_db.agent(connection, request["agent_id"])
         assert selected is not None
         body["previous"] = _conversation(selected, body["previous"]["caller"])
+        if body.get("fresh"):
+            body["carried"] = carried(connection, request["agent_id"])
         connection.execute(
             "UPDATE messages SET taken_by=?, body=? WHERE id=?", (run_id, json.dumps(body, ensure_ascii=False), message_id)
         )
         return body
 
 
-def last_turn_sends(connection: sqlite3.Connection, agent_id: str) -> list[str]:
-    """最後のturnが受け取った追送の本文を、受け取った順に返す。  pyfltr: allow-comment
+class Carried(TypedDict):
+    """新しい会話の依頼に載せる、前の会話の追送の番号。  pyfltr: allow-comment"""
 
-    新しい会話は、前の会話が処置する前に止まった追送を、この本文から見分ける。
+    received: list[int]
+    """前の会話の最後のturnが受け取った追送。  pyfltr: allow-comment"""
+    inherited: list[int]
+    """前の会話が始まる時に引き継ぎ、最初のturnを終える前に止まったため、処置したか分からない追送。  pyfltr: allow-comment"""
+
+
+def carried(connection: sqlite3.Connection, agent_id: str) -> Carried:
+    """今の会話が処置する前に止まったことがある追送を、受け取った順に返す。
+
+    担当のIDは交代の後も変わらないため、今の会話を始めた依頼より後に渡った分だけを見る。
+    前の会話から引き継いだ分は、1つでもturnを終えた会話なら処置を終えている。  pyfltr: allow-comment
     """
-    received: list[str] = []
+    opening = agents_db.opening_request(connection, agent_id)
+    opened = None if opening is None else agents_db.message(connection, opening)
+    since = "" if opened is None else opened["consumed_at"] or ""
+    received: list[int] = []
     for request in connection.execute(
-        "SELECT * FROM messages WHERE agent_id=? AND kind='send' AND consumed_at IS NOT NULL ORDER BY consumed_at, id",
-        (agent_id,),
+        "SELECT * FROM messages WHERE agent_id=? AND kind='send' AND consumed_at>? ORDER BY consumed_at, id",
+        (agent_id, since),
     ):
         if agents_replies.sent_mark(request) != "accepted":
             continue
         if json.loads(request["response"]).get("delivery") == "reply_started":
             received.clear()
-        received.append(json.loads(request["body"])["prompt"])
-    return received
+        received.append(request["id"])
+    completed = connection.execute(
+        "SELECT 1 FROM messages WHERE agent_id=? AND kind='result' AND created_at>?"
+        " AND json_extract(body, '$.status')='completed' LIMIT 1",
+        (agent_id, since),
+    ).fetchone()
+    previous = None if opened is None or completed is not None else json.loads(opened["body"]).get("carried")
+    return {"received": received, "inherited": [] if previous is None else [*previous["inherited"], *previous["received"]]}
+
+
+def carried_section(connection: sqlite3.Connection, value: Carried) -> str:
+    """`carried`の追送の本文を、新しい会話の依頼の末尾へ載せる節にする。  pyfltr: allow-comment"""
+
+    def bodies(message_ids: list[int]) -> list[str]:
+        return [json.loads(agents_db.message(connection, message_id)["body"])["prompt"] for message_id in message_ids]
+
+    return agents_replies.unhandled_section(bodies(value["received"]), bodies(value["inherited"]))

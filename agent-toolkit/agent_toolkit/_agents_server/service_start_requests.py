@@ -28,7 +28,7 @@ from agent_toolkit._agents_server.session_errors import (
     stated_next_action,
 )
 from agent_toolkit._agents_server.shared_roots import valid_session_id
-from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import agents_db, agents_server_tools, file_lock, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets

@@ -11,7 +11,14 @@ import time
 import typing
 from collections.abc import Iterable
 
-from agent_toolkit._atk import lane_deferred, lane_records, merge_preflight, merge_queue, outcome
+from agent_toolkit._atk import (
+    lane_deferred,
+    lane_merge_preflight,
+    lane_merge_queue,
+    lane_records,
+    merge_queue_settings,
+    outcome,
+)
 from agent_toolkit._atk.help_workflow import REVIEWED_HEAD_RULE
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
@@ -47,13 +54,13 @@ def _verify_commits(tree: pathlib.Path, base: str, head: str, finished: set[str]
         raise ValueError(f"完了分とWI trailerが一致しない。未完分を外して再レビューする: {sorted(traced.keys() ^ finished)}")
 
 
-def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue.Settings | None) -> str:
+def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue_settings.Settings | None) -> str:
     """一時枝を送り、検証の合格を示す文を返す。  pyfltr: allow-comment
 
     列を使うリポジトリでは、列の担当と同じ検証コマンドで先端を確かめ、合格してから枝を送る。
     """
     if queue is not None:
-        merge_queue.verify(tree, queue.verification, head)
+        lane_merge_queue.verify(tree, queue.verification, head)
         _send(tree, ref, head)
         return f"検証コマンドに合格: {' '.join(queue.verification)}"
     results = []
@@ -140,7 +147,7 @@ def _was_returned(previous: dict[str, typing.Any], notes: pathlib.Path) -> bool:
     """前に渡した変更が、列から担当へ戻されていれば、待たずに渡し直せる。  pyfltr: allow-comment"""
     with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes, push_pending=True):
         texts = [entries.entry_path(notes, wi).read_text(encoding="utf-8") for wi in previous["finished"]]
-    return any(merge_queue.was_returned(text, previous["merge_branch"], previous["head"]) for text in texts)
+    return any(lane_merge_queue.was_returned(text, previous["merge_branch"], previous["head"]) for text in texts)
 
 
 def _settled(names: set[str], record: dict[str, typing.Any], head: str, notes: pathlib.Path) -> set[str]:
@@ -226,7 +233,7 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
                 raise ValueError(f"同じリポジトリで処理中の通常AWIだけを渡せる: {wi}")
             if wi in finished:
                 text = frontmatter.serialize_frontmatter({**data, "merge_branch": branch}, body)
-                merge_preflight.preflight(f"{text}\n\n{report}\n", tree, base)
+                lane_merge_preflight.preflight(f"{text}\n\n{report}\n", tree, base)
                 inputs = merge_verification.merge_input(text)
                 assert inputs is not None
                 _, _, local, workflow = merge_verification.validate_input(inputs)
@@ -239,7 +246,7 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
         if phase == "prepared":
             del record["integration"]
         lane_records.save(path, record)
-        ci = _publish(tree, ref, head, checks.values(), merge_queue.settings(tree, published))
+        ci = _publish(tree, ref, head, checks.values(), lane_merge_queue.settings(tree, published))
         now = datetime.datetime.now().astimezone()
         timestamp = display_time.format_display_time_with_offset(now.replace(microsecond=0))
         section = f"## 実装と検証の結果（{timestamp}）\n\n{report}\n\n{_head_line(head)}\nCI: {ci}\n"

@@ -1,21 +1,28 @@
-"""1人の担当だけを持つmanager。担当のプロセス（`runner.py`）が使う。  pyfltr: allow-comment"""
+"""担当1人のプロセスが持つmanager。渡す本文への印と案内を足し、子の終わりを担当のDBから読む。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, override
 
-from agent_toolkit._agents_server import backends, manager_types, result_contract, unstarted_switch
+from agent_toolkit._agents_server import (
+    backends,
+    manager_types,
+    result_contract,
+    unstarted_switch,
+)
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.resume_waits import has_pending_auto_resume_targets
 from agent_toolkit._agents_server.session_state import SessionState
 from agent_toolkit._agents_server.state_resume import SessionResumeState
-from agent_toolkit._common import agents_db, message_format
+from agent_toolkit._common import (
+    agents_db,
+    message_format,
+)
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
-
 _ABSENT_VALUES = (
     "起動した側が渡した次の環境変数は、この担当のプロセスに届いていない: {names}\n"
     "その値が要る操作は実行せず、値を持つ会話からの追送が要ることを、変数名と一緒に結果へ書いて返す。ほかの作業は続ける。"
@@ -43,6 +50,12 @@ class RunnerManager(AgentsServerManager):
         self._absent_logged = False
         self.opening = False
         """新しい会話を始めている途中か。  pyfltr: allow-comment"""
+        self.unread: Callable[[SessionState], Awaitable[tuple[str, ...] | None]] | None = None
+
+    @override
+    async def _unread_followups(self, session: SessionState) -> tuple[str, ...]:
+        unread = None if self.unread is None else await self.unread(session)
+        return await super()._unread_followups(session) if unread is None else unread
 
     def _with_absent(self, prompt: str) -> str:
         """会話を動かす時にだけ、記録と担当への案内をする。中断と破棄は値を使わない。  pyfltr: allow-comment"""

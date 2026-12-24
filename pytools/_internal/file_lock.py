@@ -8,6 +8,7 @@ POSIXの`fcntl.flock`とWindowsの`msvcrt.locking`の差異を吸収し、
 import contextlib
 import os
 import pathlib
+import time
 import typing
 
 
@@ -31,18 +32,17 @@ if os.name == "nt":
     import msvcrt  # type: ignore[import-not-found]
 
     def _acquire(handle: typing.IO[typing.Any]) -> None:
-        """Windows: 先頭1バイトのバイト範囲ロックを取得する。
+        """Windows: 先頭1バイトのバイト範囲ロックを取得する。  pyfltr: allow-comment
 
-        `LK_LOCK`は10秒間の再試行後に`OSError`を送出する仕様のため、
-        長時間の競合でも待機し続けるようループで再試行する。
+        待つ指定の`LK_LOCK`は1秒ごとにしか試し直さないため、待たない指定を短い間隔で繰り返す。
         """
         handle.seek(0)
         while True:
             try:
-                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # type: ignore[attr-defined]
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
                 return
             except OSError:
-                continue
+                time.sleep(0.05)
 
     def _release(handle: typing.IO[typing.Any]) -> None:
         """Windows: バイト範囲ロックを解放する。"""

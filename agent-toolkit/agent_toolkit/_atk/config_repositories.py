@@ -166,22 +166,6 @@ def locate(path: pathlib.Path, *, git_options: Sequence[str] = ()) -> Repository
     return None if storage is None else location_of(storage)
 
 
-def local_bare_repository(origin: str) -> pathlib.Path | None:
-    if not pathlib.Path(origin).is_absolute():
-        return None
-    result = git.run(
-        ["--git-dir", origin, "rev-parse", "--is-bare-repository", "--path-format=absolute", "--git-common-dir"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    lines = result.stdout.splitlines()
-    if result.returncode or len(lines) != 2 or lines[0] != "true":
-        return None
-    common_dir = pathlib.Path(lines[1]).resolve()
-    return common_dir if common_dir == pathlib.Path(origin).resolve() else None
-
-
 def identifier(value: str) -> tuple[str, str | None]:
     if not value.strip():
         raise ValueError(Check.MISTAKE.explain("repository識別子または実在するGit作業ツリーを指定する"))

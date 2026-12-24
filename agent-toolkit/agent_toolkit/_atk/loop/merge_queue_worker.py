@@ -13,8 +13,9 @@ import subprocess
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent_toolkit._atk import merge_queue, publisher
-from agent_toolkit._atk.loop import publication_scope, supervisor_records
+from agent_toolkit._atk import lane_merge_queue, merge_queue_settings, publisher
+from agent_toolkit._atk.loop import supervisor_records
+from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import branches
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -134,7 +135,7 @@ def _key(name: str, row: Mapping[str, Any]) -> str:
 
 
 def _launch_arguments(
-    directory: pathlib.Path, key: str, repo: pathlib.Path, branch: str, config: merge_queue.Settings
+    directory: pathlib.Path, key: str, repo: pathlib.Path, branch: str, config: merge_queue_settings.Settings
 ) -> dict[str, Any]:
     base = directory / key
     prompt = (
@@ -165,7 +166,7 @@ def _base_branch(name: str) -> str | None:
 def _signature(name: str) -> str:
     """列にある枝。空なら担当は要らない。通信はしない。  pyfltr: allow-comment"""
     branch = _base_branch(name)
-    return "" if branch is None else " ".join(merge_queue.waiting_branches(name, branch))
+    return "" if branch is None else " ".join(lane_merge_queue.waiting_branches(name, branch))
 
 
 def _check_stall(

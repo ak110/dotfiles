@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 
@@ -25,7 +26,7 @@ def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
         cwd="/work",
         caller={"environment": {}},
         plugin_root="/plugin",
-        launch={"mode": "explore"},
+        launch={"mode": "explore", "reply_awaited": False},
         row={"turn_seq": 1},
     )
 
@@ -69,6 +70,17 @@ def test_send_posted_while_turn_finishes_keeps_agent_runnable(tmp_path: pathlib.
             if not send_first:
                 agents_db.post(connection, agent_id, "send", {"prompt": "続けて"})
         assert {row["id"] for row in agents_db.runnable(connection, 0.0)} == {"a2-before", "a2-after"}
+
+
+def test_opening_refused_by_close_is_not_reported_as_a_failure(tmp_path: pathlib.Path) -> None:
+    """始まる前の担当を破棄した側へ、起動が失敗したと知らせない。  pyfltr: allow-comment"""
+    with agents_db.connect(tmp_path) as connection:
+        start = _create(connection)
+        close = agents_db.post(connection, "a2-one", "close", {})
+        assert close is not None
+        agents_db.update(connection, "a2-one", state="closed", answers={close: {"status": "interrupted"}})
+        assert agents_db.message(connection, start)["consumed_at"] is not None
+        assert agents_db.pending_reports(connection, ["a2-one"]) == []
 
 
 def test_same_delivery_is_posted_once(tmp_path: pathlib.Path) -> None:
@@ -159,3 +171,31 @@ def test_first_database_is_created_by_many_starts_at_once(tmp_path: pathlib.Path
         with concurrent.futures.ThreadPoolExecutor(8) as executor:
             list(executor.map(functools.partial(start, tmp_path / str(attempt)), range(8)))
         assert len(agents_db.rows(state_root=tmp_path / str(attempt))) == 8
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_a_replacement_waiting_for_its_direct_runner_is_not_started_by_the_steward(
+    tmp_path: pathlib.Path, direct: bool
+) -> None:
+    """頼んだ側が直接始めたrunnerがロックを待つ間だけ、常駐に始めさせない。  pyfltr: allow-comment"""
+    with agents_db.connect(tmp_path) as connection:
+        start = _create(connection)
+        assert agents_db.begin_run(connection, "a2-one", "run") is not None
+        agents_db.answer(connection, start, {})
+        agents_db.insert_message(connection, "a2-one", "replace", {})
+        if direct:
+            agents_db.update(connection, "a2-one", retry_at=1.0)
+        moment = time.time()
+        agents_db.finish_turn(connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result=None)
+        assert bool(agents_db.runnable(connection, moment + 5)) is not direct
+        assert agents_db.runnable(connection, moment + agents_db.GIVE_WAY_SECONDS + 60)
+
+
+def test_a_rerun_in_the_same_process_leaves_a_replacement_to_the_next_runner(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        start = _create(connection)
+        agents_db.answer(connection, start, {})
+        replacement = agents_db.insert_message(connection, "a2-one", "replace", {})
+        assert agents_db.begin_run(connection, "a2-one", "run", reruns=True) is None
+        begun = agents_db.begin_run(connection, "a2-one", "run")
+        assert begun is not None and begun["newest_message"] == replacement

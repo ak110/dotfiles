@@ -12,9 +12,10 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
-from agent_toolkit._atk.loop import periodic, place_status, supervisor_audit, supervisor_payg, supervisor_records
+from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Delivery
+from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure
 
 NOW = 1_800_000_000.0
@@ -89,6 +90,10 @@ class World:
         """項目ごとの、会話が受け取った回数。  pyfltr: allow-comment"""
         self.overlapping_wake = False
         self.conflicting_launch = False
+        self.seen_running: set[str] = set()
+        """最後の照会で、解除を待たずに動いていると分かった会話。  pyfltr: allow-comment"""
+        self.replaced_resumed = False
+        """解除で再開したと照会で分かった前任へ、交代を頼んだか。  pyfltr: allow-comment"""
         self.supervisor_id = ""
         self.choices: Choices | None = None
         self.excluded: list[str] = []
@@ -98,6 +103,12 @@ class World:
         """点検中のスーパーバイザーの状態。起動を受け付けた時点の従量課金の判定と照らす。  pyfltr: allow-comment"""
         self.wrong_audit_payg = False
         self.other_candidate = False
+        self.claude_back = False
+        """Claudeの枠が、解除予定より前に回復したか。  pyfltr: allow-comment"""
+        self.claude_unchecked_since: float | None = None
+        """Claudeを待ち始めたか、回復を最後に確かめた時刻。待っていなければNone。  pyfltr: allow-comment"""
+        self.kept_recovered_wait = False
+        """枠の回復を確かめた点検の後に、同じ期限の待ちが残ったか。  pyfltr: allow-comment"""
         self.periodic_done: dict[str, float] = {}
         self.commands: dict[str, str] = {}
         """起動を求められたコマンドの実行と、その結末。  pyfltr: allow-comment"""
@@ -163,6 +174,12 @@ class World:
         if known is None and key.startswith("audit:"):
             self._check_audit_payg(list(arguments.get("payg_only_engines") or ()))
         if known is None:
+            pending = None if self.state is None else self.state.pending_handoff
+            self.replaced_resumed |= (
+                replaces in self.seen_running
+                and pending is not None
+                and pending.get("kind") == supervisor_records.HANDOFF_USAGE
+            )
             self.replacing[key] = self._replaced(replaces)
             options = ("started", "pending", "pending-running", "failed", "quota", "refused", "lost-response")
             skipped = list(arguments.get("excluded_engines") or ())
@@ -230,9 +247,12 @@ class World:
         self.sessions[session_id].status = None
 
     def info(self, session_id: str) -> sv.SessionInfo:
+        self.seen_running.discard(session_id)
         if self._pick("info", "ok", "unreachable") == "unreachable":
             return sv.SessionInfo(sv.UNREACHABLE)
         session = self.sessions[session_id]
+        if session.status == "running" and session.quota is None:
+            self.seen_running.add(session_id)
         return sv.SessionInfo(
             session.status,
             quota=session.quota,
@@ -328,6 +348,29 @@ class World:
     def quota_pressed(self, now: float) -> bool:
         return False
 
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
+        del limit_type, since
+        self.claude_unchecked_since = None
+        return self.claude_back
+
+    def claude_waits(self) -> dict[str, float]:
+        """スーパーバイザーの確認の記録によらず、期限だけから読んだClaudeの待ち。  pyfltr: allow-comment"""
+        assert self.state is not None
+        until = {"除外": self.state.rejected_engines.get("claude"), "解除待ち": self.state.usage_limit_until}
+        return {name: value for name, value in until.items() if value is not None and value > self.now}
+
+    def note_claude_wait(self, before: Mapping[str, float]) -> None:
+        """点検の前の待ち（`before`）と比べ、確かめる期日と、回復の後に残った待ちを記録する。  pyfltr: allow-comment"""
+        waits = self.claude_waits()
+        if not before:
+            self.claude_unchecked_since = None
+        checked = bool(before) and self.claude_unchecked_since is None
+        self.kept_recovered_wait |= checked and self.claude_back and bool(waits.items() & before.items())
+        if not waits:
+            self.claude_unchecked_since = None
+        elif self.claude_unchecked_since is None:
+            self.claude_unchecked_since = self.now
+
     def publishing_place(self) -> bool:
         return True
 
@@ -361,7 +404,8 @@ class World:
         del reason
         if self.keys.get(key, "pending") != "pending":
             return False
-        result = self._pick("withdraw", "withdrawn", "taken", "refused")
+        # 受け付けていない起動は、引き受けられることもない。  # pyfltr: allow-comment
+        result = self._pick("withdraw", "withdrawn", *(("taken",) if key in self.keys else ()), "refused")
         if result == "refused":
             raise OSError("担当のDBへ書き込めない")
         if result == "taken":
@@ -439,13 +483,28 @@ def events(world: World) -> dict[str, Callable[[World], None]]:
     def restore_candidate(target: World) -> None:
         target.other_candidate = True
 
+    def restore_claude(target: World) -> None:
+        target.claude_back = True
+
+    if world.claude_unchecked_since is not None and not world.claude_back:
+        found["Claudeの枠が早く回復"] = restore_claude
+
     if world.state is not None and world.state.launch_wait_candidates is not None and not world.other_candidate:
         found["他エンジンの候補が復帰"] = restore_candidate
     if not any(entry["row"]["session_id"] == "worker" for entry in world.entries):
         # 失敗はすぐに起こし、正常な終了は期限まで他の契機を待つ。  # pyfltr: allow-comment
         found["担当の失敗"] = worker("failed")
         found["担当の正常な終了"] = worker("completed")
+
+    def resume(session_id: str) -> Callable[[World], None]:
+        def act(target: World) -> None:
+            target.sessions[session_id].quota = None
+
+        return act
+
     for session_id, session in world.sessions.items():
+        if session.status == "running" and session.quota is not None:
+            found[f"{session_id}が解除で再開"] = resume(session_id)
         if session.status != "running" or session.quota is not None:
             continue
         found[f"{session_id}({session.role})のturnの完了"] = finish(session_id, "completed")

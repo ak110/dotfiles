@@ -9,7 +9,6 @@ from agent_toolkit._common import git_invocation, private_notes, shell_cwd
 from agent_toolkit._common.bash_invocations import is_unknown_word
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
-from agent_toolkit._git import remote
 from agent_toolkit._hooks import tool_input
 from agent_toolkit._hooks.notice import NoticeText, block_formatter
 from agent_toolkit._hooks.pretooluse.shell_checks_git import _GLOBAL_OPTIONS_WITH_VALUE, git_subcommand_tokens
@@ -18,6 +17,7 @@ lazy from agent_toolkit._hooks.notice_render import repository_edit_restriction
 lazy from agent_toolkit._hooks.notice_text import REPOSITORY_AUTHORIZATION_UNAVAILABLE
 
 _block = block_formatter("repository-protection")
+_READ_ONLY_COMMIT_OPTIONS = frozenset({"--help", "-h", "--dry-run"})
 
 
 def path_restriction(
@@ -55,18 +55,8 @@ def path_restriction(
 
 
 def _isolated_within(storage: config_repositories.GitStorage, root: pathlib.Path) -> bool:
-    if not (storage.worktree.is_relative_to(root) and storage.common_dir.is_relative_to(root)):
-        return False
-    if storage.origin is None:
-        return True
-    if pathlib.PurePosixPath(storage.origin).is_absolute() or pathlib.PureWindowsPath(storage.origin).is_absolute():
-        origin_dir = config_repositories.local_bare_repository(storage.origin)
-        return origin_dir is not None and origin_dir.is_relative_to(root)
-    try:
-        remote.normalize_remote_url(storage.origin)
-    except ValueError:
-        return False
-    return True
+    """作業ツリーとGitの実体が`root`の中にあるか。commitは複製の中に留まるため`origin`は問わない。  pyfltr: allow-comment"""
+    return storage.worktree.is_relative_to(root) and storage.common_dir.is_relative_to(root)
 
 
 def _fixed_git_base(options: tuple[str, ...]) -> pathlib.Path | None:
@@ -119,6 +109,8 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
                 modified_scopes.add(invocation.cwd_scope)
             parsed = git_subcommand_tokens(invocation.segment)
             if parsed is None or parsed[0] != "commit":
+                continue
+            if any(option in _READ_ONLY_COMMIT_OPTIONS for option, _ in git_invocation.git_commit_options(parsed[1])):
                 continue
             # 行き先を読めないcommitは止めず、実際の作業ツリーが分かるcommitのhookで判定する。 pyfltr: allow-comment
             if any(value.partition("=")[0] in repository_variables for value in invocation.environment_assignments) or any(

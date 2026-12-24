@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import admission, claude, configured_model, manager, runner
+from agent_toolkit._agents_server import admission, claude, configured_model, manager, runner, runner_manager, runner_requests
 from agent_toolkit._agents_server.claude_retry_flow_test import _limit
 from agent_toolkit._atk import config
 from agent_toolkit._common import agents_db, agents_replacement, session_record_paths
@@ -166,14 +166,14 @@ def test_credit_shortage_moves_to_subscription_in_the_runner(tmp_path: pathlib.P
             messages = [SystemMessage(identifier), AssistantMessage("再開"), ResultMessage("状態: completed\n結果: 完了")]
         return FakeClaudeClient([messages])
 
-    def backend(self: runner.RunnerManager, engine: str) -> Any:
+    def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         if engine not in self._backends:
             self._backends[engine] = claude.ClaudeServerManager(
                 self.sessions, self._condition, client_factory=factory, publish_registry=False
             )
         return self._backends[engine]
 
-    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
     _create(tmp_path)
     assert runner.run(_AGENT) == 0
     with agents_db.connect() as connection:
@@ -210,7 +210,7 @@ def test_followup_around_a_credit_shortage_reaches_the_restarted_conversation(
         clients.append((options, client))
         return client
 
-    def backend(self: runner.RunnerManager, engine: str) -> Any:
+    def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         if engine not in self._backends:
             self._backends[engine] = claude.ClaudeServerManager(
                 self.sessions, self._condition, client_factory=factory, publish_registry=False
@@ -229,7 +229,7 @@ def test_followup_around_a_credit_shortage_reaches_the_restarted_conversation(
             return found
 
         monkeypatch.setattr(runner.Runner, "_switchable", observe)
-    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
     _create(tmp_path)
     if moment == "before_start":
         followup()
@@ -262,8 +262,8 @@ def test_opening_without_the_claude_credentials_is_refused(
     async def forbidden(*_arguments: Any, **_options: Any) -> None:
         pytest.fail("値がないまま会話を始めた")
 
-    monkeypatch.setattr(runner.RunnerManager, "start", forbidden)
-    monkeypatch.setattr(runner.RunnerManager, "start_handoff", forbidden)
+    monkeypatch.setattr(runner_manager.RunnerManager, "start", forbidden)
+    monkeypatch.setattr(runner_manager.RunnerManager, "start_handoff", forbidden)
     monkeypatch.setattr(runner.Runner, "_restore", lambda _self: None)
     message_id: int | None = _create(tmp_path, caller=json.dumps({**_CALLER, "cwd": str(tmp_path)}))
     with agents_db.connect() as connection:
@@ -301,14 +301,14 @@ def test_limited_conversation_is_handed_to_another_candidate(tmp_path: pathlib.P
         rejected = ResultMessage("API Error: 429", is_error=True, api_error_status=429)
         return FakeClaudeClient([[SystemMessage("conversation"), AssistantMessage("着手"), _limit("seven_day"), rejected]])
 
-    def backend(self: runner.RunnerManager, engine: str) -> Any:
+    def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         if engine not in self._backends:
             self._backends[engine] = claude.ClaudeServerManager(
                 self.sessions, self._condition, client_factory=factory, publish_registry=False
             )
         return self._backends[engine]
 
-    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
     _create(tmp_path)
     assert runner.run(_AGENT) == 0
     with agents_db.connect() as connection:
@@ -340,7 +340,7 @@ def _refuse_the_first_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
 
-    def backend(self: runner.RunnerManager, engine: str) -> Any:
+    def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         backends: dict[str, Any] = self._backends
         if engine not in backends:
             backends[engine] = (
@@ -350,7 +350,7 @@ def _refuse_the_first_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
             )
         return backends[engine]
 
-    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
 
 
 @pytest.mark.usefixtures("subscription_only_backend")
@@ -398,19 +398,35 @@ def test_agent_stopped_just_before_the_switch_does_not_start_the_next_candidate(
 
 
 @pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize("timeout", [0, 0.01])
 def test_agent_stopped_without_waiting_does_not_start_the_next_candidate(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, timeout: float
 ) -> None:
-    """終わりを待たない中断の後に利用上限で断られても、始め直さず、終わりを待機で1回届ける。  pyfltr: allow-comment"""
+    """終わりを待たないか、待つ時間を過ぎた中断の後に断られても、始め直さず、終わりを待機で1回届ける。  pyfltr: allow-comment"""
     _refuse_the_first_candidate(monkeypatch)
     monkeypatch.setattr(_LateRefusal, "interrupt", AsyncMock())
+    interrupted = asyncio.Event()
+    interrupt = runner_requests.RequestHandler._interrupt
+
+    async def refused_after_the_interrupt(self: _LateRefusal, session: Any) -> None:
+        await interrupted.wait()
+        await DelayedUnavailableBackend._fail_after_response(self, session)
+
+    async def interrupt_then_refuse(self: runner.Runner, *args: Any, **kwargs: Any) -> None:
+        try:
+            await interrupt(self, *args, **kwargs)
+        finally:
+            interrupted.set()
+
+    monkeypatch.setattr(_LateRefusal, "_fail_after_response", refused_after_the_interrupt)
+    monkeypatch.setattr(runner.Runner, "_interrupt", interrupt_then_refuse)
     accept = runner.Runner._accept
     requests: list[int | None] = []
 
     def stopped_before_the_refusal(self: runner.Runner) -> None:
         if not requests and self.session is not None and not self.session.result_available and not self._opening():
             self.session.turn_id = "turn-1"
-            requests.append(agents_db.post(self.connection, _AGENT, "interrupt", {"timeout": 0}))
+            requests.append(agents_db.post(self.connection, _AGENT, "interrupt", {"timeout": timeout}))
         accept(self)
 
     monkeypatch.setattr(runner.Runner, "_accept", stopped_before_the_refusal)
@@ -419,7 +435,11 @@ def test_agent_stopped_without_waiting_does_not_start_the_next_candidate(
     with agents_db.connect() as connection:
         (request,) = requests
         assert request is not None
-        assert json.loads(agents_db.message(connection, request)["response"])["status"] == "running"
+        response = json.loads(agents_db.message(connection, request)["response"])
+        if timeout == 0:
+            assert response["status"] == "running"
+        else:
+            assert "kill timed out" in response["error"]["message"]
         (report,) = agents_db.pending_reports(connection, [_AGENT])
     assert json.loads(report["body"])["status"] == "failed"
     assert _state()["conv_id"] == "codex-session"

@@ -62,7 +62,7 @@ def test_stalled_operations_are_reported_before_success_or_user_input(capsys, ev
     assert not read_state("stalled-tool-session").get("agents_server_sessions")
 
 
-def test_pending_start_does_not_register_session_and_progress_ends_the_streak(capsys):
+def test_start_status_warns_only_when_the_same_request_makes_no_progress(capsys):
     def observe(request, status):
         payload = {
             "hook_event_name": "PostToolUse",
@@ -80,8 +80,13 @@ def test_pending_start_does_not_register_session_and_progress_ends_the_streak(ca
     assert "が続いた" not in observe("another-request", {"request_status": "pending"})
     assert "が続いた" not in observe(request, {"request_status": "pending"})
     assert "が続いた" not in observe(request, {"request_status": "started", "session_id": "child", "status": "running"})
-    assert "が続いた" not in observe(request, {"request_status": "pending"})
-    assert "起動結果を待機中」が続いた" in observe(request, {"request_status": "pending"})
+    for _ in range(3):
+        assert "が続いた" not in observe(request, {"request_status": "pending"})
+    assert "が続いた" not in observe("first-failure", {"request_status": "failed"})
+    assert "が続いた" not in observe("second-failure", {"request_status": "failed"})
+    assert "実行失敗」が続いた" in observe("second-failure", {"request_status": "failed"})
+    assert "が続いた" not in observe(request, {"request_status": "unknown"})
+    assert "起動結果が未確定」が続いた" in observe(request, {"request_status": "unknown"})
 
 
 @pytest.mark.parametrize("tool", ["start_submit", "start_status"])

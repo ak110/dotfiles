@@ -716,7 +716,7 @@ def test_orchestrator_start_through_the_supervisor_id_is_kept_as_a_process_loop_
     委譲先として記録すると、スーパーバイザーの会話IDはagents_serverの登録に無いため、次の照合で
     「登録から消えた」と戻され、引き継いだ直後の所有を失っていた（2026-12-10）。  pyfltr: allow-comment
     """
-    from agent_toolkit._atk.loop import orchestrator_identity
+    from agent_toolkit._atk.loop_state import orchestrator_identity
 
     for name in ("CODEX_THREAD_ID", "AGENT_TOOLKIT_SESSION_ID"):
         monkeypatch.delenv(name, raising=False)

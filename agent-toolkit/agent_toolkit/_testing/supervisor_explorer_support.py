@@ -15,9 +15,10 @@ import re
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from agent_toolkit._atk.loop import drain, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop.supervisor_lines import item_line
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._testing.supervisor_world_support import NOW, Choices, Session, Supervisor, World, events
 
 ADVANCES = (30.0, sv.USAGE_LIMIT_WAIT_SECONDS + 1.0, supervisor_records.AUDIT_INTERVAL_SECONDS + 1.0)
@@ -53,8 +54,11 @@ class Explorer:
         node.world.draining = drain.read(self.directory) is not None
         # 点検の間隔を空けるための手元の記録は状態の外にあり、枝の間で混ざる。毎回確かめる側に寄せる。  # pyfltr: allow-comment
         self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001
+        self.supervisor._recovery_checked_at = float("-inf")  # noqa: SLF001
+        waits = node.world.claude_waits()
         outcome = self.supervisor.step(node.world.now, "gen")
-        node.state = self.supervisor.state
+        node.state = node.world.state = self.supervisor.state
+        node.world.note_claude_wait(waits)
         return outcome
 
     def branches(
@@ -119,10 +123,17 @@ class Explorer:
         if st.launch_wait_until is not None and st.launch_wait_candidates == [] and world.other_candidate:
             self.violate("性質12: 他エンジンの候補が復帰しても起動を試さなかった", node)
 
+        since = world.claude_unchecked_since
+        unchecked = since is not None and world.now - since >= supervisor_payg.CHECK_SECONDS
+        if (world.claude_back and unchecked) or world.kept_recovered_wait:
+            self.violate("性質18: Claudeの枠が回復しても、除外と起動の待ちを終えなかった", node)
+
         if world.overlapping_wake or any(count > 1 for count in world.wake_deliveries.values()):
             self.violate("性質9: 同じ項目を2回渡した、又は前の伝言が渡る前に次の伝言を足した", node)
         if world.conflicting_launch:
             self.violate("性質10: 前任を破棄する前に、別の担当を後任として起動した", node)
+        if world.replaced_resumed:
+            self.violate("性質19: 利用上限の解除で再開した前任を、交代で止めた", node)
         if world.wrong_audit_payg:
             self.violate("性質11: 監査役の起動の従量課金の指定が、その時点の判定と一致しない", node)
         items = {item["id"] for item in st.pending} | doubted
@@ -307,8 +318,12 @@ def fingerprint(node: Node) -> str:
             doubted,
             world.overlapping_wake,
             world.conflicting_launch,
+            world.replaced_resumed,
             world.wrong_audit_payg,
             world.other_candidate,
+            world.claude_back,
+            relative(world.claude_unchecked_since),
+            world.kept_recovered_wait,
             relative(world.periodic_done),
             undelivered,
             world.overlapping_command,

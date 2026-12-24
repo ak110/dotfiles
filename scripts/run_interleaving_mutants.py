@@ -108,6 +108,13 @@ MUTANTS = (
     Mutant(
         f"{_SERVER}/runner_interleaving_test.py",
         "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+        "settle-steered",
+        "性質2: 受け付けた依頼を実行していない",
+        ("test_every_kill_and_arrival_keeps_requests_and_results[send-unread]",),
+    ),
+    Mutant(
+        f"{_SERVER}/runner_interleaving_test.py",
+        "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
         "hide-waiting-replacement",
         "性質6: 始まる前の交代を持つ担当が、終わった担当に見えた",
         ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
@@ -123,8 +130,22 @@ MUTANTS = (
         f"{_SERVER}/runner_interleaving_test.py",
         "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
         "drop-last-turn",
-        "性質7: 前の会話が受け取った追送の、後任への載せ方が違う",
+        "性質7: 前の会話の追送の、後任への載せ方が違う",
         ("test_every_kill_and_arrival_keeps_requests_and_results[renew-received]",),
+    ),
+    *(
+        Mutant(
+            f"{_SERVER}/runner_interleaving_test.py",
+            "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+            name,
+            expected,
+            (f"test_every_kill_and_arrival_keeps_requests_and_results[{scene}]",),
+        )
+        for name, expected, scene in (
+            ("carry-earlier-generations", "性質7: 前の会話の追送の、後任への載せ方が違う", "renew-ended"),
+            ("refuse-unread-on-replacement", "性質2: ", "renew-unread"),
+            ("serve-late-replacement", "性質8: ", "renew"),
+        )
     ),
     Mutant(
         f"{_ATK}/git_sync_interleaving_test.py",
@@ -164,6 +185,22 @@ MUTANTS = (
         "first-seq-always-one",
         "追加したWIは示した名前で残る",
         ("test_every_interleaving_keeps_sync_contract[same-second-add]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
+        f"{_ATK}/git_sync_interleaving_test.py",
+        "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+        "archive-conflict-stops",
+        "性質1（操作の終了時）",
+        ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
+        f"{_ATK}/git_sync_interleaving_test.py",
+        "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+        "reopened-stays-archived",
+        "再開した項目は元のパスだけにある",
+        ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),
         (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
     ),
     Mutant(
@@ -247,21 +284,21 @@ MUTANTS = (
         (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
     ),
     Mutant(
-        f"{_ATK}/merge_queue_interleaving_test.py",
+        f"{_ATK}/lane_merge_queue_interleaving_test.py",
         "AGENT_TOOLKIT_MERGE_QUEUE_INTERLEAVINGS_MUTANT",
         "push-without-lease",
         "性質12: 入っていた変更が統合先から消えた",
         ("test_two_workers_never_lose_or_repeat_a_change[other-change]",),
     ),
     Mutant(
-        f"{_ATK}/merge_queue_interleaving_test.py",
+        f"{_ATK}/lane_merge_queue_interleaving_test.py",
         "AGENT_TOOLKIT_MERGE_QUEUE_INTERLEAVINGS_MUTANT",
         "skip-reread",
         "性質13: 検証の間に取り消した変更が入った",
         ("test_two_workers_never_lose_or_repeat_a_change[canceled]",),
     ),
     Mutant(
-        f"{_ATK}/merge_queue_interleaving_test.py",
+        f"{_ATK}/lane_merge_queue_interleaving_test.py",
         "AGENT_TOOLKIT_MERGE_QUEUE_INTERLEAVINGS_MUTANT",
         "adopt-before-check",
         "性質14: 入っていないX.mdを採用した",
@@ -301,9 +338,23 @@ MUTANTS = (
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "resumed-predecessor-replaced",
+        "性質19: 利用上限の解除で再開した前任を、交代で止めた",
+        ("test_a_predecessor_that_resumed_is_not_replaced",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "stage-candidate-return-ignored",
         "性質12: 他エンジンの候補が復帰しても起動を試さなかった",
         ("test_sequences_from_caller_only_wait_check_candidate_recovery",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "claude-recovery-ignored",
+        "性質18: Claudeの枠が回復しても、除外と起動の待ちを終えなかった",
+        ("test_early_recovery_ends_the_claude_wait",),
     ),
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",

@@ -5,7 +5,8 @@
 #   - pwsh 未導入環境: 警告を出力して正常終了（ローカル dev 環境向け）
 #   - pwsh 導入済み:   PSScriptAnalyzer モジュールを必要に応じて導入し Invoke-ScriptAnalyzer を実行する
 #
-# CI (test-linux) では pwsh を事前導入する前提のため、検証漏れは CI で担保する。
+# CI では、pwsh を持つ test-linux が scripts/ci_powershell_lint.sh から全件を検査する。  pyfltr: allow-comment
+# python-lint-other のコンテナーには pwsh が無く、このスクリプトは検査を省いて成功する。  pyfltr: allow-comment
 set -eu
 
 if ! command -v pwsh >/dev/null 2>&1; then

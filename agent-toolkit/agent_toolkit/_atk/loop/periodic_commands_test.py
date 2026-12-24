@@ -22,16 +22,9 @@ import pytest
 from agent_toolkit._atk import config_settings, config_usage_view, git_sync_lock
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
-from agent_toolkit._atk.loop import (
-    children,
-    dotfiles_update,
-    periodic,
-    periodic_commands,
-    snapshot,
-    state_file,
-)
-from agent_toolkit._atk.serve import entry_index
-from agent_toolkit._atk.wi import listing_candidates
+from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, snapshot
+from agent_toolkit._atk.loop_state import state_file
+from agent_toolkit._atk.wi import entry_index, listing_candidates
 from agent_toolkit._common import inherited_venv, storage_locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _write_awi_file

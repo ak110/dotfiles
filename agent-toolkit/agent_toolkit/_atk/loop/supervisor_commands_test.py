@@ -6,13 +6,14 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import drain, glatasks_request, periodic, supervisor_commands
+from agent_toolkit._atk.loop import glatasks_request, periodic, supervisor_commands
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import (
     CommandResult,
     CommandState,
 )
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ops, _started  # noqa: F401
+from agent_toolkit._atk.loop_state import drain
 
 _COMMANDS = [job for job in periodic.JOBS if job.command]
 _DUE = NOW + periodic.INTERVAL_SECONDS

@@ -26,6 +26,10 @@ def _warns(tmp_path: pathlib.Path, command: str) -> bool:
         ("cp -p ~/.config/a.json /home/u/.cache/agent-toolkit/managed-temp/s/a.json.bak", False),
         ("T=/home/u/.cache/agent-toolkit/managed-temp/s; cp -p a.json $T/a.json.bak", False),
         ('cp -p a.json "$WORK/a.json.bak"', False),
+        ("cd /home/u/.cache/agent-toolkit/managed-temp/s/x && cp a.py ../a.py.bak", False),
+        ("cd /home/u/.cache/agent-toolkit/managed-temp/s && cp a.py ../../../a.py.bak", True),
+        ('cd "$WORK" && cp a.py a.py.bak', False),
+        ("cd /etc && cp a.conf a.conf.bak", True),
         ("cp a.conf b.conf", False),
         ("mv a.conf.bak a.conf", False),
     ],
@@ -39,6 +43,7 @@ def test_local_backup_copy_outside_temp(tmp_path: pathlib.Path, command: str, *,
     [
         (f"set -e\n{_REPORTED}\npython3 edit.py\n", True),
         ("cp -p ~/.config/a.json /home/u/.cache/agent-toolkit/managed-temp/s/a.json.bak\n", False),
+        ("cp a.json a.json.bak\n", True),
     ],
 )
 @pytest.mark.parametrize(

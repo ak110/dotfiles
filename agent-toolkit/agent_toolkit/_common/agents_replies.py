@@ -29,17 +29,32 @@ def delivery_mark(request: sqlite3.Row, response: Mapping[str, Any]) -> Delivery
 
 def sent_mark(request: sqlite3.Row) -> DeliveryMark:
     """保存した追送の、今の配送の状態を返す。  pyfltr: allow-comment"""
-    return "reserved" if request["consumed_at"] is None else delivery_mark(request, json.loads(request["response"]))
+    response = json.loads(request["response"] or "{}")
+    if request["consumed_at"] is None and response.get("delivery") != "steered":
+        return "reserved"
+    return delivery_mark(request, response)
 
 
-def unhandled_section(sends: Sequence[str]) -> str:
-    """前の会話の最後のturnが受け取った追送を、新しい会話の依頼の末尾へ載せる節にする。  pyfltr: allow-comment"""
-    if not sends:
-        return ""
-    return (
-        "\n\n## 前任の最後のturnへ届いた伝言\n\n前任が処置する前に止まったものを含みうる。"
-        "引き継ぎの処理済みの伝言IDに無いものだけを処置する。\n\n" + "\n\n".join(sends)
-    )
+def unhandled_section(received: Sequence[str], inherited: Sequence[str]) -> str:
+    """前の会話が処置していないことがある追送を、新しい会話の依頼の末尾へ載せる節にする。
+
+    `inherited`は、前の会話も同じ形で引き継ぎ、最初のturnを終える前に止まったために残る追送である。  pyfltr: allow-comment
+    """
+    section = ""
+    if received:
+        section += (
+            "\n\n## 前任の最後のturnへ届いた伝言\n\n前任が処置する前に止まったものを含みうる。"
+            "引き継ぎの処理済みの伝言IDに無いものだけを処置する。"
+            "伝言の中の状態と一覧は届いた時点のもので、この依頼の上の節の方が新しい。\n\n" + "\n\n".join(received)
+        )
+    if inherited:
+        section += (
+            "\n\n## 前任が、さらに前の会話から引き継いだ伝言\n\n"
+            "前任は最初のturnを終える前に止まったため、処置を終えていないことがある。"
+            "前任が受け取った引き継ぎの処理済みの伝言IDに無く、結果からも処置したと分からないものだけを処置する。\n\n"
+            + "\n\n".join(inherited)
+        )
+    return section
 
 
 def undelivered_notice(request: sqlite3.Row, response: Mapping[str, Any]) -> str | None:

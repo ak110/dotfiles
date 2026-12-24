@@ -19,6 +19,7 @@ description: >
 
 | 作業 | 読む節 |
 | --- | --- |
+| 検証と公開（どの作業でも） | 本書「検証で守ること」 |
 | レーンの準備 | 本書「所要時間と完了条件」「作業ツリーの準備」 |
 | テストの作成とレビュー | `.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」 |
 | 実装とレビュー | `.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」「実行の記録と検証範囲」「テストとCIの所要基準」 |
@@ -28,6 +29,22 @@ description: >
 | 公開した変更でCIが失敗したか、反映したホストが止まった時の復旧 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」 |
 | Windowsでの更新全体の試行 | `.claude/skills/develop-dotfiles/references/worktree.md`「Windowsの更新を最後まで試す」 |
 | 依存更新、ホストの調査、commit、文書の語調 | 本書の該当節 |
+| 検査や試験の仕組みの不足を探す点検 | `docs/development/audit-records-agent-readiness.md`「8層の判定と観測した根拠：2026年12月24日」（前回の判定と再点検の手順） |
+
+## 検証で守ること
+
+コマンドと細目は上の表の資料にある。
+
+- 手元の試験は、変更ファイルと、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
+  広い範囲の試験（`make test`など）は手元で実行せず、候補のCIに任せる。
+  並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
+- 初回の実行レビューの前に、未commitの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`を実行し、成功記録をレビューへ渡す。
+  レビュー指摘の修正をcommitしたら、統合準備の報告の前に実行し直す。
+  別の検査や別のHEADの成功では代えられず、依頼文が全体検証をCIに任せていても省けない。
+- 公開する担当は、`make sync`・`function-hooks-types`・`claude-plugin-validate`の3つを、pushの前に実行する。
+  CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや統合時の検証の合格では代えられない。
+  同じtreeでそのチェック自身が成功した記録があれば省ける。
+  `function-hooks-types`は、記録にある版が今の`claude --version`とも同じ時に限る。
 
 ## 読込表
 
