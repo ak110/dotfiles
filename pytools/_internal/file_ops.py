@@ -35,7 +35,7 @@ class Failures:
     def keep_going(self, path: Path) -> Generator[None]:
         try:
             yield
-        except OSError as error:
+        except (OSError, UnicodeError) as error:
             self.add(path, error)
 
 

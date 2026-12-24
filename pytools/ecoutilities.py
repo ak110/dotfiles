@@ -112,29 +112,37 @@ def fix_gvb_by_file_name(gvb_dir: str, data_dir: str) -> int:
         )
         return 1
 
+    failures = file_ops.Failures()
     name_to_path: dict[str, str] = {}
-    for path in data_base.rglob("*"):
-        if path.is_file() and len(path.name) >= 32 + 4:
-            name_to_path[path.name] = str(path)
+    for path in file_ops.scan(data_base, failures):
+        with failures.keep_going(path):
+            if file_ops.is_file(path) and len(path.name) >= 32 + 4:
+                name_to_path[path.name] = str(path)
 
-    for gvb_file in gvb_base.rglob("*.gvb"):
-        updated = False
-        out_lines: list[str] = []
-        for line in gvb_file.read_text(encoding=_GVB_ENCODING).splitlines():
-            new_path = name_to_path.get(ntpath.basename(line))
-            if ntpath.isabs(line) and ".zip\\" not in line and not Path(line).exists() and new_path is not None:
-                print(new_path)
-                out_lines.append(new_path)
-                updated = True
-            else:
-                out_lines.append(line)
-        if updated:
-            content = "".join(line + os.linesep for line in out_lines)
-            gvb_file.write_text(content, encoding=_GVB_ENCODING, newline="")
-            print("更新：    " + str(gvb_file))
+    for gvb_file in file_ops.scan(gvb_base, failures):
+        if gvb_file.match("*.gvb"):
+            with failures.keep_going(gvb_file):
+                _fix_gvb(gvb_file, name_to_path)
+    return failures.count
+
+
+def _fix_gvb(gvb_file: Path, name_to_path: dict[str, str]) -> None:
+    updated = False
+    out_lines: list[str] = []
+    for line in gvb_file.read_text(encoding=_GVB_ENCODING).splitlines():
+        new_path = name_to_path.get(ntpath.basename(line))
+        if ntpath.isabs(line) and ".zip\\" not in line and not Path(line).exists() and new_path is not None:
+            print(new_path)
+            out_lines.append(new_path)
+            updated = True
         else:
-            print("スキップ：" + str(gvb_file))
-    return 0
+            out_lines.append(line)
+    if updated:
+        content = "".join(line + os.linesep for line in out_lines)
+        file_ops.write_bytes(gvb_file, content.encode(_GVB_ENCODING))
+        print("更新：    " + str(gvb_file))
+    else:
+        print("スキップ：" + str(gvb_file))
 
 
 def dispose_tc_bookmarks(path_str: str) -> int:

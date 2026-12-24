@@ -150,7 +150,7 @@ class TestCollisionAndScope:
     def test_case_only_rename_is_not_a_collision(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         source = tmp_path / "foo.txt"
         source.touch()
-        monkeypatch.setattr(file_ops.os.path, "lexists", lambda _path: True)
+        monkeypatch.setattr(file_ops, "is_missing", lambda _path: False)
         monkeypatch.setattr(pathlib.Path, "samefile", lambda _self, _other: True)
 
         assert self._run_main(monkeypatch, "foo", "Foo", str(source)) == 0

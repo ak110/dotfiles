@@ -163,6 +163,28 @@ class TestFixGvb:
         assert "Usage" in capsys.readouterr().out
 
 
+def test_fix_gvb_keeps_bookmarks_when_writing_or_reading_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    gvb_dir, data_dir = tmp_path / "gvb", tmp_path / "data"
+    gvb_dir.mkdir()
+    data_dir.mkdir()
+    name = "a" * 40 + ".jpg"
+    (data_dir / name).touch()
+    broken = gvb_dir / "a.gvb"
+    broken.write_bytes(b"\xff\xfe\x00")
+    good = gvb_dir / "b.gvb"
+    good.write_text(f"C:\\lost\\{name}\n", encoding="utf-16", newline="")
+    before = good.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "write_bytes", lambda *_args: (_ for _ in ()).throw(OSError("容量不足")))
+        assert fix_gvb_by_file_name(str(gvb_dir), str(data_dir)) == 2
+    assert good.read_bytes() == before
+    assert sorted(gvb_dir.iterdir()) == [broken, good]
+
+    assert fix_gvb_by_file_name(str(gvb_dir), str(data_dir)) == 1
+    assert good.read_text(encoding="utf-16").strip() == str(data_dir / name)
+    assert broken.read_bytes() == b"\xff\xfe\x00"
+
+
 def test_dispose_tc_bookmarks(tmp_path: Path):
     base = tmp_path / "bm"
     base.mkdir()
