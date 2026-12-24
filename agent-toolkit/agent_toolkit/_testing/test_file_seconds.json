@@ -302,6 +302,7 @@
     "agent-toolkit/agent_toolkit/_common/process_tree_timeout_test.py": 11.9,
     "agent-toolkit/agent_toolkit/_common/recorded_process_test.py": 5.5,
     "agent-toolkit/agent_toolkit/_common/session_release_test.py": 2.9,
+    "agent-toolkit/agent_toolkit/_common/usage_observation_test.py": 4.4,
     "agent-toolkit/agent_toolkit/_common/worktree_hooks_test.py": 3.8,
     "agent-toolkit/agent_toolkit/_git/command_test.py": 4.5,
     "agent-toolkit/agent_toolkit/_hooks/agents_server_observations_test.py": 4.7,

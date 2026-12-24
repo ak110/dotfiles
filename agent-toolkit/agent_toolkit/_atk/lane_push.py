@@ -190,7 +190,7 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
             problems.append(
                 f"{name}: 渡した後はレーンの担当が続けられないため、`--continue`は使えない。{lane_treatments.CHOICES}"
             )
-        elif fact.commits and treatment in {"adopt", "observe"}:
+        elif fact.commits and treatment == "adopt":
             finished.append(name)
             if (frontmatter.parse_frontmatter(fact.text) or ({}, ""))[0].get("type") == WI_TYPE_UWI:
                 problems.append(
@@ -200,7 +200,7 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
                 )
         elif fact.commits:
             problems.append(f"{name}: 渡さないWIのcommitが枝にある。そのcommitを除いて再レビューするか、`--adopt {name}`で渡す")
-        elif fact.state == WI_STATE_PROCESSING and treatment in {"untouched", "observe"}:
+        elif fact.state == WI_STATE_PROCESSING and treatment == "untouched":
             returned.append(name)
     traced = lane_settlement.wi_commits(tree, base, head)
     if outside := sorted(traced.keys() - set(names)):
