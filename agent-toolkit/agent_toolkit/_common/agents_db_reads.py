@@ -12,6 +12,7 @@ from agent_toolkit._common import delivery_class
 from agent_toolkit._common.agents_db_storage import (
     connect,
     exists,
+    snapshot,
 )
 from agent_toolkit._common.session_registry_state import ACTIVE_PHASES, Phase
 
@@ -131,7 +132,7 @@ def rows(
     if not exists(state_root):
         return []
     wanted = set(states)
-    with connect(state_root) as connection:
+    with connect(state_root) as connection, snapshot(connection):
         selected = (
             children(connection, parent_id)
             if parent_id is not None
@@ -145,7 +146,7 @@ def rows(
 def read(agent_id: str, state_root: pathlib.Path | None = None) -> dict[str, Any] | None:
     if not exists(state_root):
         return None
-    with connect(state_root) as connection:
+    with connect(state_root) as connection, snapshot(connection):
         selected = agent(connection, agent_id)
         return None if selected is None else public_row(connection, selected)
 
@@ -185,13 +186,27 @@ def awaited(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
     return working(connection, selected) or bool(pending_reports(connection, [selected["id"]]))
 
 
-def awaited_ids(agent_ids: Iterable[str], state_root: pathlib.Path | None = None) -> set[str]:
-    """担当のIDのうち、`atk agents wait`で受け取るものが残るものを返す。  pyfltr: allow-comment"""
-    names = set(agent_ids)
-    if not names or not exists(state_root):
-        return set()
-    with connect(state_root) as connection:
-        return {name for name in names if (row := agent(connection, name)) is not None and awaited(connection, row)}
+def receivable(
+    root: str | None, writer: str | None, recipient: str | None, state_root: pathlib.Path | None = None, *, parent: str | None
+) -> dict[str, bool]:
+    """結果が会話の`atk agents wait`へ届く担当のIDと、受け取るものが残るか（`awaited`）を返す。  pyfltr: allow-comment
+
+    届け先は交代と引き取りで替わるため、起動した時の記録でなく、今の行から選ぶ。
+    `parent`は、頼む会話がrunnerの担当の時の、担当のIDである。
+    """
+    if not exists(state_root):
+        return {}
+    with connect(state_root) as connection, snapshot(connection):
+        if parent is not None:
+            # runnerの担当は、エンジンごとの会話の印によらず、自分が起動した子だけを待つ。  # pyfltr: allow-comment
+            selected = children(connection, parent)
+        else:
+            # 起動の後に会話のルートが替わっても、起動した会話そのものが受け取れる。  # pyfltr: allow-comment
+            selected = connection.execute(
+                "SELECT * FROM agents WHERE owner_root=? AND owner_writer=? OR launcher=? ORDER BY created_at",
+                (root, writer, recipient),
+            ).fetchall()
+        return {row["id"]: awaited(connection, row) for row in selected}
 
 
 def agent_of_conversation(connection: sqlite3.Connection, conversation: str) -> sqlite3.Row | None:
@@ -268,7 +283,7 @@ def launched(state_root: pathlib.Path | None = None) -> list[Launched]:
     """登録簿の代わりに、担当と起動した会話の対応を返す。  pyfltr: allow-comment"""
     if not exists(state_root):
         return []
-    with connect(state_root) as connection:
+    with connect(state_root) as connection, snapshot(connection):
         return [
             Launched(
                 row["id"],

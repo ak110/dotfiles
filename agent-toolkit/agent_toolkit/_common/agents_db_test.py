@@ -9,10 +9,11 @@ import sqlite3
 import subprocess
 import sys
 import threading
+from collections.abc import Generator
 
 import pytest
 
-from agent_toolkit._common import agents_db, agents_db_storage, session_launchers, session_registry
+from agent_toolkit._common import agents_db, agents_db_reads, agents_db_storage, session_launchers, session_registry
 
 
 def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
@@ -228,7 +229,7 @@ def test_every_reader_gets_the_same_phase_and_receipt(tmp_path: pathlib.Path) ->
         phase = session_registry.resolve("a2-one", state_root=tmp_path).phase
         (agent,) = agents_db.launched(tmp_path)
         assert agent.working is (phase in session_registry.ACTIVE_PHASES)
-        assert agents_db.awaited_ids(["a2-one", "a2-none"], tmp_path) == ({"a2-one"} if agent.awaited else set())
+        assert agents_db.receivable("root", "root.json", None, tmp_path, parent=None) == {"a2-one": agent.awaited}
         return phase, agent.awaited
 
     phases = session_registry.Phase
@@ -286,3 +287,63 @@ def test_only_unsynced_updates_skip_the_disk_and_stay_visible(tmp_path: pathlib.
         modes.clear()
         agents_db.update(connection, "a2-one", row={"turn_seq": 1})
         assert modes == []
+
+
+def test_process_that_waited_behind_the_upgrade_writes_nothing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """番号0を読んでから順番を待つ間に、別のプロセスが移行を終える。  pyfltr: allow-comment"""
+    _unversioned(tmp_path)
+    transaction = agents_db_storage.transaction
+    statements: list[str] = []
+
+    @contextlib.contextmanager
+    def after_another_upgrade(connection: sqlite3.Connection) -> Generator[sqlite3.Connection]:
+        monkeypatch.setattr(agents_db_storage, "transaction", transaction)
+        with agents_db.connect(tmp_path):
+            pass
+        connection.set_trace_callback(statements.append)
+        with transaction(connection):
+            yield connection
+        connection.set_trace_callback(None)
+
+    monkeypatch.setattr(agents_db_storage, "transaction", after_another_upgrade)
+    with agents_db.connect(tmp_path) as connection:
+        assert statements == ["BEGIN IMMEDIATE", "PRAGMA user_version", "COMMIT"]
+        assert agents_db_storage._schema_version(connection) == agents_db_storage.SCHEMA_VERSION
+        statements.clear()
+        connection.execute("BEGIN IMMEDIATE")
+        # 最新のDBは、ほかのプロセスが書き込みの順番を握っていても開ける。  # pyfltr: allow-comment
+        with agents_db.connect(tmp_path, wait=0) as reader:
+            assert agents_db.agent(reader, "a2-none") is None
+        connection.execute("ROLLBACK")
+
+
+@pytest.mark.parametrize("reader", ["resolve", "launched", "receivable"])
+def test_delivery_between_two_reads_does_not_hide_a_running_agent(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reader: str
+) -> None:
+    """担当の行を読んでから依頼を読むまでの間に、runnerが追送を渡し終える。  pyfltr: allow-comment"""
+    with agents_db.connect(tmp_path) as connection:
+        opening = _create(connection)
+        agents_db.update(connection, "a2-one", state="done", resume={}, answers={opening: {}})
+        number = agents_db.post(connection, "a2-one", "send", {"prompt": "続き"})
+        assert number is not None
+        read = agents_db_reads.open_requests
+        delivered = False
+
+        def after_delivery(reading: sqlite3.Connection, agent_id: str) -> list[sqlite3.Row]:
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                agents_db.update(connection, agent_id, state="active", answers={number: {"delivery": "reply_started"}})
+            return read(reading, agent_id)
+
+        monkeypatch.setattr(agents_db_reads, "open_requests", after_delivery)
+        match reader:
+            case "resolve":
+                active = session_registry.resolve("a2-one", state_root=tmp_path).phase in session_registry.ACTIVE_PHASES
+            case "launched":
+                (agent,) = agents_db.launched(tmp_path)
+                active = agent.working and agent.awaited
+            case _:
+                active = agents_db.receivable("root", "root.json", None, tmp_path, parent=None)["a2-one"]
+        assert delivered and active

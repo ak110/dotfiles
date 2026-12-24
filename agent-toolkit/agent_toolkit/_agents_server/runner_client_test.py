@@ -577,3 +577,34 @@ async def test_contract_change_reaches_the_agent_and_its_record(
     assert not reply.get("warnings"), reply
     assert "work-contract-update" in place.prompts[-1] and "担当Bへ訂正する。" in place.prompts[-1]
     assert "- 担当B: 書式確認" in contract.read_text(encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_first_save_of_a_conversation_waits_for_the_disk(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """会話ができてから起動の成立を記録するまでの間に、周回の保存が先に会話のIDを残す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(runner, "SAVE_SECONDS", 0.0)
+    saved: list[bool] = []
+    update = agents_db.update
+
+    def record(connection: Any, agent_id: str, *, synced: bool = True, **options: Any) -> None:
+        update(connection, agent_id, synced=synced, **options)
+        if options.get("conv_id") is not None:
+            saved.append(synced)
+
+    started = runner.RunnerManager._save_started_session
+
+    async def after_periodic_saves(self: runner.RunnerManager, session: state.SessionState) -> Any:
+        await until(lambda: bool(saved))
+        session.touch()
+        await until(lambda: len(saved) > 1)
+        return await started(self, session)
+
+    monkeypatch.setattr(agents_db, "update", record)
+    monkeypatch.setattr(runner.RunnerManager, "_save_started_session", after_periodic_saves)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        assert saved[:2] == [True, False]
+        place.release.set()
+        await ended(agent_id)

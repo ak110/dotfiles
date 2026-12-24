@@ -310,6 +310,15 @@ _EXPLICIT_ROOT_NEXT_ACTION = (
 )
 
 
+def wait_recipient(environment: Mapping[str, str], root_session_id: str) -> str | None:
+    """待機で結果を受け取る会話のIDを返す。  pyfltr: allow-comment"""
+    return (
+        _delegated_session.current_conversation_session_id(environment)
+        or environment.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
+        or (None if root_session_id.startswith(PROCESS_ROOT_PREFIX) else root_session_id)
+    )
+
+
 def resolve_wait_identity(
     environment: Mapping[str, str],
     explicit_root_session_id: str | None,

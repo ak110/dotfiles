@@ -185,11 +185,14 @@ class RunnerManager(AgentsServerManager):
             return
         collected = False
         for child in [key for key in session.live_child_session_ids if agents_db.is_agent_id(key)]:
-            row = agents_db.agent(self._connection, child)
-            if row is not None and agents_db.working(self._connection, row):
+            with agents_db.snapshot(self._connection):
+                row = agents_db.agent(self._connection, child)
+                working = row is not None and agents_db.working(self._connection, row)
+                reported = bool(agents_db.pending_reports(self._connection, [child]))
+            if working:
                 continue
             session.live_child_session_ids.discard(child)
-            if agents_db.pending_reports(self._connection, [child]):
+            if reported:
                 session.record_child_completion(child)
             else:
                 session.discard_child_completions((child,))
@@ -232,6 +235,7 @@ class Runner:
         self.opening: int | None = None
         """今の会話を始めている依頼の番号。  pyfltr: allow-comment"""
         self.conv_id: str | None = agent["conv_id"]
+        self._saved_conversation = self.conv_id
         self.tasks: dict[int, asyncio.Task[None]] = {}
         self.switching: asyncio.Task[None] | None = None
         """始まる前に断られた担当を、次の候補で始め直す処理。  pyfltr: allow-comment"""
@@ -268,7 +272,10 @@ class Runner:
         self.save(force=True)
 
     def save(self, *, force: bool = False) -> None:
-        """動作中の担当の状態を残す。`force`のない定期の保存は同期を待たない。  pyfltr: allow-comment"""
+        """動作中の担当の状態を残す。`force`のない定期の保存は同期を待たない。  pyfltr: allow-comment
+
+        会話のIDを初めて残す時は同期する。失うと、始まった会話を次のrunnerが続けられない。
+        """
         session = self.session
         if session is None or not force and (not self._dirty or time.monotonic() - self._saved_at < SAVE_SECONDS):
             return
@@ -276,7 +283,7 @@ class Runner:
         agents_db.update(
             self.connection,
             self.agent_id,
-            synced=force,
+            synced=force or self.conv_id != self._saved_conversation,
             state="active",
             conv_id=self.conv_id,
             opening=self.opening,
@@ -285,6 +292,7 @@ class Runner:
             engine_pid=None if executor is None else executor.pid,
             engine_start=None if executor is None else executor.create_time,
         )
+        self._saved_conversation = self.conv_id
         self._dirty = False
         self._saved_at = time.monotonic()
 
@@ -667,14 +675,19 @@ class Runner:
         session = self.session
         if session is None or session.terminal:
             return
-        for child in agents_db.children(self.connection, self.agent_id):
-            identifier = child["id"]
-            if identifier not in session.live_child_session_ids and (
-                agents_db.working(self.connection, child)
-                or identifier not in session.observed_child_start_ids
-                and agents_db.pending_reports(self.connection, [identifier])
-            ):
-                session.record_child_activity(identifier)
+        with agents_db.snapshot(self.connection):
+            started = [
+                child["id"]
+                for child in agents_db.children(self.connection, self.agent_id)
+                if child["id"] not in session.live_child_session_ids
+                and (
+                    agents_db.working(self.connection, child)
+                    or child["id"] not in session.observed_child_start_ids
+                    and agents_db.pending_reports(self.connection, [child["id"]])
+                )
+            ]
+        for identifier in started:
+            session.record_child_activity(identifier)
 
     def _opening(self) -> bool:
         return any(self._busy(kind) for kind in agents_db.OPENINGS)
