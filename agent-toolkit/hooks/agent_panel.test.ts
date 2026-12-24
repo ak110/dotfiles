@@ -58,7 +58,7 @@ async function panel($: Engine, on: On, initialFailure = false) {
 
 test("費用は概要だけを先頭に出し全結果は明示展開する", async ($, on) => {
   const { ui } = await panel($, on);
-  expect(await ui.find({ type: "Text", text: /推定合計: 未確定/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /推定（既知分） USD 0\.49 · 単価不明 4件/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /FULL-COST-DETAIL/ })).toBeUndefined();
   expect(await ui.find({ key: "message" })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /担当A/ })).toBeDefined();
@@ -72,13 +72,14 @@ test("費用は概要だけを先頭に出し全結果は明示展開する", as
   expect(await ui.find({ type: "Text", text: /context: 500/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /料金表基準日: 2026-11-11/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /自身（全体へ再加算しない）/ })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: /推定合計: 0.12 USD/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /推定 USD 0\.12$/ })).toBeDefined();
   await ui.unmount();
 });
 
 test("取得失敗を空の一覧や費用ゼロと混同せず更新で回復する", async ($, on) => {
   const { ui, controls } = await panel($, on, true);
   expect(await ui.find({ type: "Text", text: /費用の取得に失敗/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /「使用量・費用を更新」で取り直せる/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /担当一覧の取得に失敗/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /権限一覧の取得に失敗/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /^担当はいない。$/ })).toBeUndefined();
