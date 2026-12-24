@@ -295,6 +295,8 @@ class Handoffs(Wakes):
             releases = supervisor_records.launch_releases(launch, rejected, now, USAGE_LIMIT_WAIT_SECONDS)
             for engine in rejected - candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
                 st.rejected_engines[engine] = max(releases[engine], st.rejected_engines.get(engine, 0.0))
+            if "claude" in rejected:
+                st.claude_rejection = {"at": now, "limit_type": supervisor_records.claude_launch_limit(launch)}
             supervisor_payg.record_launch(st, {*rejected, *payg}, now + USAGE_LIMIT_WAIT_SECONDS)
             payg_retry = [now + USAGE_LIMIT_WAIT_SECONDS] if payg else []
             st.launch_wait_until = min(

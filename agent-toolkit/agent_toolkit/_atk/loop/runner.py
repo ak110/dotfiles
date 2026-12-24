@@ -30,7 +30,7 @@ from typing import Any, TypeGuard
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import codex_connection, lane_records, outcome, publisher
+from agent_toolkit._atk import codex_connection, lane_records, launch_admission_port, outcome, publisher
 from agent_toolkit._atk.loop import (
     children,
     drain,
@@ -531,6 +531,13 @@ class AgentsOperations:
         from agent_toolkit._atk.serve import process_loop_status  # noqa: PLC0415
 
         return process_loop_status.claude_quota_pressed(now)
+
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
+        try:
+            return launch_admission_port.admissions().claude_usage_recovered(limit_type, since, "orchestrate")
+        except (OSError, RuntimeError, ValueError) as error:
+            _report_failure(f"Claudeの利用枠の回復を確かめられない: {redact_secrets(str(error))}")
+            return False
 
     def publishing_place(self) -> bool:
         return publication_scope.publishing_place()

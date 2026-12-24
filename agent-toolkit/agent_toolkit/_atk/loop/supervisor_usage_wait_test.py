@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import json
 import pathlib
 
 import pytest
 
-from agent_toolkit._atk import config_resolution
+from agent_toolkit._atk import candidate_exclusions, config_resolution
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
@@ -93,6 +94,122 @@ def test_long_wait_keeps_predecessor_until_a_successor_can_start(tmp_path: pathl
     ops.server_start = None
     assert supervisor.step(retry, "gen-1") == "continue"
     assert ops.stopped == [orchestrator] and ops.arguments[-1]["excluded_engines"] == ["claude"]
+
+
+@pytest.mark.parametrize("successor", ["none", "codex"])
+def test_early_recovery_returns_claude_before_the_reset(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, successor: str
+) -> None:
+    """2026-12-24、週の解除まで数日残してリセット権を使うと、枠が戻っても巡回が止まり続ける形だった。  pyfltr: allow-comment"""
+    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
+    supervisor, predecessor = _started(tmp_path, ops)
+    now = NOW + 10
+    release = now + 4 * 86400
+    ops.quota[predecessor] = _waiting(release)
+    if successor == "none":
+        ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", "呼出元が外した"))
+    supervisor.step(now, "gen-1")
+    assert supervisor.state.rejected_engines == {"claude": release}
+    interval = sv.supervisor_payg.CHECK_SECONDS
+    ops.server_start = None
+    starts = len(ops.arguments)
+    supervisor.step(now + interval, "gen-1")
+    supervisor.step(now + interval + 30, "gen-1")
+    assert ops.recovery_checks == [("five_hour", now)], "間隔を空けて、拒否より後の観測だけで確かめる"
+    assert supervisor.state.rejected_engines == {"claude": release} and len(ops.arguments) == starts
+
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    ops.recovered = True
+    supervisor.step(now + 2 * interval, "gen-1")
+    assert not supervisor.state.rejected_engines and supervisor.state.launch_wait_until is None
+    if successor == "none":
+        assert supervisor.state.orchestrator not in (None, predecessor) and "excluded_engines" not in ops.arguments[-1]
+    supervisor.step(now + 4 * interval, "gen-1")
+    assert len(ops.recovery_checks) == 2, "回復の後は確かめない"
+
+
+def _restart_with_state_of_the_previous_version(tmp_path: pathlib.Path, ops: FakeOps) -> sv.Supervisor:
+    """回復の確認の起点を書かない版が保存した状態を読み、起動し直す。  pyfltr: allow-comment"""
+    path = tmp_path / "supervisor" / "state.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    del raw["claude_rejection"]
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    return sv.Supervisor(tmp_path / "supervisor", ops)
+
+
+@pytest.mark.parametrize("wait", ["handoff", "stopped", "stopped-payg", "guarded", "limited"])
+@pytest.mark.parametrize("restarted", [False, True])
+def test_every_claude_wait_ends_soon_after_an_early_recovery(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, wait: str, restarted: bool
+) -> None:
+    """2026-12-24、確認の起点の記録がない待ちでは、枠が戻っても元の期限まで回復を1度も確かめなかった。  pyfltr: allow-comment"""
+    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
+    release = NOW + 4 * 86400
+    now = NOW + 10
+    if wait in ("guarded", "limited"):
+        reason = _GUARDED if wait == "guarded" else candidate_exclusions.LEGACY_CLAUDE_RATE_LIMIT_REASON
+        ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", reason))
+        supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    else:
+        supervisor, predecessor = _started(tmp_path, ops)
+        quota = _waiting(release)
+        if wait == "stopped-payg":
+            connections = {
+                "subscription": quota_failure.Connection("usage_limit", True, "seven_day", quota.resets_at),
+                "payg": quota_failure.Connection("api_credits"),
+            }
+            quota = dataclasses.replace(quota, connections=connections)
+        ops.quota[predecessor] = quota
+        ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", "呼出元が外した"))
+        if wait != "handoff":
+            ops.status[predecessor] = "failed"
+    supervisor.step(now, "gen-1")
+    if restarted:
+        supervisor = _restart_with_state_of_the_previous_version(tmp_path, ops)
+    starts = len(ops.arguments)
+    interval = sv.supervisor_payg.CHECK_SECONDS
+    quiet = min(now + 4 * interval, (supervisor.state.launch_wait_until or release) - 1)
+    while now + 30 < quiet:
+        now += 30
+        supervisor.step(now, "gen-1")
+    assert len(ops.arguments) == starts, "枠が戻らない間は起動を試さない"
+    assert 2 <= len(ops.recovery_checks) <= 4
+
+    ops.server_start = None
+    ops.recovered = True
+    recovered = now
+    while len(ops.arguments) == starts and now < recovered + 86400:
+        now += 30
+        supervisor.step(now, "gen-1")
+    assert now - recovered <= interval + 30
+    assert supervisor.state.orchestrator is not None and "excluded_engines" not in ops.arguments[-1]
+
+
+def test_a_new_claude_wait_ignores_observations_before_its_rejection(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """期限が切れて起動を試し、また断られたら、2度目の拒否より後の観測だけで回復を確かめる。  pyfltr: allow-comment"""
+    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", _GUARDED))
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW, "gen-1")
+    again = supervisor.state.launch_wait_until
+    assert again is not None
+    supervisor.step(again, "gen-1")
+    assert len(ops.arguments) == 2
+    supervisor.step(again + 30, "gen-1")
+    assert not ops.recovery_checks
+    supervisor.step(again + sv.supervisor_payg.CHECK_SECONDS, "gen-1")
+    assert ops.recovery_checks == [(None, again)]
+
+
+def test_early_recovery_ends_the_wait_of_a_stopped_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, predecessor = _started(tmp_path, ops)
+    now = NOW + 10
+    ops.status[predecessor] = "failed"
+    ops.quota[predecessor] = _waiting(now + 4 * 86400)
+    supervisor.step(now, "gen-1")
+    assert supervisor.state.usage_limit_until == now + 4 * 86400
+    ops.recovered = True
+    supervisor.step(now + sv.supervisor_payg.CHECK_SECONDS, "gen-1")
+    assert supervisor.state.orchestrator not in (None, predecessor) and supervisor.state.usage_limit_until is None
 
 
 def test_long_wait_after_lost_wake_response_does_not_block_delivery(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -487,3 +604,14 @@ def test_launch_keeps_the_regular_retry_when_a_limited_candidate_has_no_reset(tm
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     assert supervisor.step(NOW, "gen-1") == "continue"
     assert supervisor.state.launch_wait_until == NOW + sv.USAGE_LIMIT_WAIT_SECONDS
+
+
+def test_launch_refused_by_a_model_quota_waits_for_that_quota(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """全体の枠に余りがあっても、起動を断ったモデル別の枠が戻るまで、起動の間隔を縮めない。  pyfltr: allow-comment"""
+    kind = "seven_day_overage_included"
+    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", f"429:{kind}"))
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    for now in range(int(NOW), int(NOW) + 3 * 3600, 30):
+        supervisor.step(now, "gen-1")
+    assert len(ops.arguments) == 3 * 3600 // sv.USAGE_LIMIT_WAIT_SECONDS
+    assert {checked for checked, _ in ops.recovery_checks} == {kind}
