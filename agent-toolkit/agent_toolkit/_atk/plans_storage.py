@@ -9,6 +9,7 @@ from collections.abc import Iterable
 
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk.wi import web_input as _wi_web_input
+from agent_toolkit._common import atomic_file
 from agent_toolkit._plan import locations as _plan_file
 
 
@@ -171,7 +172,7 @@ def update_saved_bundle(
 
 def finalize_plan_file(source: pathlib.Path, destination: pathlib.Path, content: bytes) -> None:
     """`atk serve`の計画ファイル画面は作成日時を計画の並び順へ使う。
-    Linuxには作成日時を設定するAPIがないため、移し元のinodeを`os.replace`で移して作成日時を保つ。
+    Linuxには作成日時を設定するAPIがないため、移し元のinodeを置き換えで移して作成日時を保つ。
     pyfltr: allow-comment(判断の理由)
     """
     if source.read_bytes() != content:
@@ -179,7 +180,7 @@ def finalize_plan_file(source: pathlib.Path, destination: pathlib.Path, content:
             f"保存処理中に作業ファイルが変更されたため回収しません: {source}",
             next_action=_plans_bundle.CHANGED_DURING_SAVE_NEXT_ACTION,
         )
-    os.replace(source, destination)
+    atomic_file.replace(source, destination)
 
 
 def plan_display_name(relative_main: pathlib.Path) -> str:

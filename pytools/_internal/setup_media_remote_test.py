@@ -236,8 +236,11 @@ class _FakeProcess:
     def as_dict(self, attrs: list[str]) -> dict[str, object]:
         return {name: self._info[name] for name in attrs}
 
-    def kill(self) -> None:
+    def terminate(self) -> None:
         self._killed.append(self.pid)
+
+    def is_running(self) -> bool:
+        return self.pid not in self._killed
 
 
 def _patch_processes(monkeypatch: pytest.MonkeyPatch, processes: list[_FakeProcess]) -> None:
@@ -285,7 +288,6 @@ def test_restart_after_reinstall_and_symptomatic_restart(
         _FakeProcess(3, r"C:\other.exe", ["other"], killed),
     ]
     _patch_processes(monkeypatch, processes)
-    monkeypatch.setattr(setup_media_remote.psutil, "wait_procs", lambda procs, timeout: (procs, []))
     launched: list[list[str]] = []
 
     def fake_start(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:

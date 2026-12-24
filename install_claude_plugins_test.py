@@ -6,10 +6,10 @@ import sys
 import tempfile
 
 import pytest
+from agent_toolkit._common import process_tree
 
 from _test_helpers import installer_runners, make_command_stubs, read_log_lines, run_installer
 from _test_helpers import raw_base_url_fixture as _raw_base_url_fixture  # noqa: F401  # pytestがfixtureとして収集する。
-from pytools._internal import common
 
 
 @pytest.mark.parametrize("kind", installer_runners())
@@ -100,7 +100,7 @@ def test_running_codex_updates_and_preserves_previous_cache(kind: str, tmp_path:
     session_executable = tmp_path / "resident-bin" / "codex"
     session_executable.parent.mkdir()
     session_executable.symlink_to(sleep)
-    with common.process_scope([str(session_executable), "600"]):
+    with process_tree.process_scope([str(session_executable), "600"]):
         result = run_installer(
             kind,
             home,

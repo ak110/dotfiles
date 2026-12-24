@@ -10,8 +10,9 @@ import stat
 import subprocess
 
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.process_tree import process_scope
 
-from pytools._internal.common import format_cli_error, process_scope
+from pytools._internal.common import format_cli_error
 
 _FIELDS = ["time", "target", "conditions", "run_status", "path", "kind", "size", "status"]
 _DEFAULT_NAMES = ("Pictures", "Photos", "OneDrive", "Dropbox", "iCloudDrive")

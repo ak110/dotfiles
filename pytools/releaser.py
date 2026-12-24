@@ -8,6 +8,7 @@ import random
 import re
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 from dataclasses import dataclass
@@ -17,13 +18,13 @@ from urllib.parse import urlparse
 
 from agent_toolkit._atk import wait_ci_unrelated
 from agent_toolkit._common import network_failures, network_retry
-from agent_toolkit._common.process_tree import run_with_timeout
+from agent_toolkit._common.process_tree import ReclaimError, run_with_timeout
 from agent_toolkit._git import stale_lock
 lazy import httpx
 lazy import yaml
 
 from pytools._internal.cli import enable_completion, setup_logging
-from pytools._internal.common import ProcessReclaimError, format_cli_error, process_scope
+from pytools._internal.common import format_cli_error
 from pytools._internal.release_publications import PublicationLookupError, PublicationReader, stable_release_tag
 
 logger = logging.getLogger(__name__)
@@ -136,17 +137,16 @@ def _resolve_release_target(branch: str) -> _ReleaseTarget:
 
 
 def _run_release_command(args: list[str], *, timeout: float, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
-    with process_scope(
+    return run_with_timeout(
         args,
-        stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
+        input=input_text,
+        capture_output=True,
+        timeout=timeout,
+        cancelled=threading.Event(),
         encoding="utf-8",
         errors="replace",
-    ) as process:
-        stdout, stderr = process.communicate(input_text, timeout=timeout)
-        return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+        stdin=subprocess.DEVNULL if input_text is None else None,
+    )
 
 
 def _read_release_history(*args: str) -> str:
@@ -708,7 +708,7 @@ def _dispatch_release_workflow(target: _ReleaseTarget, bump: str) -> int:
         )
     except subprocess.TimeoutExpired as e:
         raise _ReleaserError(f"release.yamlの起動応答を待って時間切れになりました。{guidance}") from e
-    except ProcessReclaimError as e:
+    except ReclaimError as e:
         raise _ReleaserError(f"release.yamlの起動に使った子プロセスを回収できません: {e.residual}。{guidance}") from e
     if result.returncode != 0:
         detail = result.stderr.strip() or result.stdout.strip() or f"終了コード {result.returncode}"

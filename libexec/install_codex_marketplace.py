@@ -27,6 +27,8 @@ def _close_app_server(process: subprocess.Popen[str], reader: threading.Thread |
                 pass
             else:
                 return
+    # 導入スクリプトがこのファイルだけを取得して素のPythonで動かすため、agent_toolkitの停止処理を読み込めない。
+    # pyfltr: allow-comment(判断の理由)
     with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
     process.wait(timeout=5)

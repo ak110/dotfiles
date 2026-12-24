@@ -56,6 +56,7 @@ description: >
   該当は`.chezmoi-source/dot_bashrc`、`share/claude_settings_json_managed.win32.json`、`bin/lab-bg`などである。
   クローン先の前提を変えるときはこれらもそろえる。
 - Claude Codeに依存しない共通処理は`pytools/_internal/common.py`に置く（`find_dotfiles_root()`、`run_subprocess()`、`atomic_write_*()`、`format_cli_error()`など）。
+  ファイルの置き換えと子プロセスの停止は、直しが全部の所へ届くよう`agent_toolkit/_common`の`atomic_file.py`と`process_tree.py`を使い、`common.py`は案内とログだけを足す。
   Claude Code固有の定数と`run_claude()`は`pytools/_internal/claude_common.py`に置く。
   関数を新しく作る前に既存の公開APIを確かめる（努力目標）。
 

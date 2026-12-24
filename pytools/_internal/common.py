@@ -11,15 +11,14 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
+import threading
 import time
-import typing
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path, PureWindowsPath
 from typing import cast
 
-lazy import psutil
+from agent_toolkit._common import atomic_file, process_tree
 lazy import pytilpack.jsonc
 
 from pytools._internal import log_format
@@ -29,105 +28,7 @@ logger = logging.getLogger(__name__)
 
 COMMAND_TIMEOUT = 30
 
-# agent-toolkitの`process_tree.RECLAIM_TIMEOUT_SECONDS`と同じ値にそろえる。 pyfltr: allow-comment(連動先)
-_REAP_TIMEOUT_SECONDS = 5
-
 _ANSI_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
-
-
-class ProcessReclaimError(RuntimeError):
-    """`run_subprocess`などが任意機能の失敗として吸収する`OSError`・`SubprocessError`に含めず、呼出元が後続の工程を始め
-    ないよう`RuntimeError`の派生にする。 pyfltr: allow-comment(判断の理由)
-    """
-
-    def __init__(
-        self, residual: list[str], processes: list[typing.Any], *, child: subprocess.Popen[typing.Any] | None = None
-    ) -> None:
-        super().__init__(
-            f"子プロセスを回収できない: {residual}。表示されたPIDと起動コマンドを確認し、"
-            "この実行が起動したプロセスなら終了してから呼出元を再実行する。"
-            "終了できない場合は、この診断をdotfilesの管理者へ報告する"
-        )
-        self.residual = residual
-        self.processes = processes
-        self.child = child
-
-    def retry(self) -> list[str]:
-        alive = _reclaim_targets(self.processes)
-        remaining = {item.pid for item in alive}
-        if self.child is not None:
-            if _reap_owned_child(self.child):
-                self.child = None
-            else:
-                remaining.add(self.child.pid)
-        self.residual = [entry for entry in self.residual if int(entry.split(":", 1)[0]) in remaining]
-        self.processes = alive
-        return self.residual
-
-
-def _reclaim_targets(targets: list[typing.Any]) -> list[typing.Any]:
-    for target in targets:
-        with contextlib.suppress(psutil.Error, OSError):
-            target.terminate()
-    alive = _wait_process_resources(targets)
-    for target in alive:
-        with contextlib.suppress(psutil.Error, OSError):
-            target.kill()
-    return _wait_process_resources(alive)
-
-
-def stop_owned_process(
-    process: subprocess.Popen[typing.Any], *, stdin_grace_seconds: float = 0
-) -> tuple[list[str], list[typing.Any]]:
-    try:
-        parent = psutil.Process(process.pid)
-        targets = [*parent.children(recursive=True), parent]
-    except psutil.NoSuchProcess:
-        targets = []
-    descriptions: dict[int, str] = {}
-    for target in targets:
-        with contextlib.suppress(psutil.Error, OSError):
-            descriptions[target.pid] = f"{target.pid}: {target.name()}"
-    if stdin_grace_seconds:
-        if process.stdin is not None:
-            with contextlib.suppress(OSError):
-                process.stdin.close()
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            process.wait(timeout=stdin_grace_seconds)
-    alive = _reclaim_targets(targets)
-    _reap_owned_child(process)
-    owned = [target for target in alive if target.pid != process.pid]
-    residual = [descriptions.get(target.pid, str(target.pid)) for target in owned]
-    if process.poll() is None:
-        residual.append(descriptions.get(process.pid, f"{process.pid}: 実行ファイル名を取得できない"))
-        owned.extend(target for target in alive if target.pid == process.pid)
-    return residual, owned
-
-
-def _reap_owned_child(process: subprocess.Popen[typing.Any]) -> bool:
-    try:
-        process.wait(timeout=_REAP_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired, OSError:
-        with contextlib.suppress(OSError):
-            process.kill()
-        with contextlib.suppress(subprocess.TimeoutExpired, OSError):
-            process.wait(timeout=_REAP_TIMEOUT_SECONDS)
-    return process.poll() is not None
-
-
-def _wait_process_resources(targets: list[psutil.Process]) -> list[psutil.Process]:
-    deadline = time.monotonic() + _REAP_TIMEOUT_SECONDS
-    while targets:
-        alive = []
-        for target in targets:
-            with contextlib.suppress(psutil.Error, OSError):
-                if target.is_running() and target.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
-                    alive.append(target)
-        targets = alive
-        if not targets or time.monotonic() >= deadline:
-            break
-        time.sleep(0.05)
-    return targets
 
 
 def safe_resolve(path: Path) -> Path:
@@ -135,27 +36,6 @@ def safe_resolve(path: Path) -> Path:
         return path.resolve()
     except OSError:
         return path.absolute()
-
-
-@contextlib.contextmanager
-def process_scope(
-    *popenargs: typing.Any, close_streams: bool = True, **kwargs: typing.Any
-) -> Generator[subprocess.Popen[typing.Any]]:
-    process = subprocess.Popen(*popenargs, **kwargs)
-    try:
-        yield process
-    finally:
-        try:
-            if process.poll() is None:
-                residual, owned = stop_owned_process(process)
-                if residual:
-                    raise ProcessReclaimError(residual, owned, child=process)
-        finally:
-            if close_streams:
-                with contextlib.ExitStack() as cleanup:
-                    for stream in (process.stdin, process.stdout, process.stderr):
-                        if stream is not None:
-                            cleanup.callback(stream.close)
 
 
 def mise_shim_directories() -> set[Path]:
@@ -268,19 +148,20 @@ def run_subprocess(
         child_env = os.environ.copy()
         child_env.update(env_overrides)
     try:
-        with process_scope(
+        # 取り消しの合図を渡すと、起点が先に終わった後の孫も、プロセスグループ（WindowsはJob）で止められる。
+        # pyfltr: allow-comment(判断の理由)
+        return process_tree.run_with_timeout(
             cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
+            timeout=timeout,
+            cancelled=threading.Event(),
             text=True,
             encoding=encoding,
             errors="replace",
             cwd=cwd,
             stdin=subprocess.DEVNULL,
             env=child_env,
-        ) as process:
-            stdout, stderr = process.communicate(timeout=timeout)
-            return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
+        )
     except subprocess.TimeoutExpired as e:
         if limited:
             raise DeadlineError from e
@@ -414,9 +295,8 @@ def read_settings(path: Path) -> tuple[str | None, dict]:
 
 def _atomic_write(
     path: Path,
-    writer: Callable[[typing.IO[typing.Any]], object],
+    content: str | bytes,
     *,
-    binary: bool,
     mode: int | None,
     tag: str | None,
     before_replace: Callable[[], None] | None = None,
@@ -433,25 +313,8 @@ def _atomic_write(
                 extra=log_format.SHOW,
             )
         return False
-    # atomic_writeへ寄せない。権限・置換直前の処理・tag付きの案内・成否の戻り値を持たないため。
-    # pyfltr: allow-comment(判断の理由)
-    tmp_path: Path | None = None
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb" if binary else "w",
-            encoding=None if binary else "utf-8",
-            dir=path.parent,
-            delete=False,
-            prefix=f"{path.name}.",
-            suffix=".tmp",
-        ) as tmp:
-            tmp_path = Path(tmp.name)
-            writer(tmp)
-        if mode is not None and sys.platform != "win32":
-            tmp_path.chmod(mode)
-        if before_replace is not None:
-            before_replace()
-        tmp_path.replace(path)
+        atomic_file.atomic_write(path, content, mode=mode, before_replace=before_replace)
         return True
     except OSError as e:
         if tag is not None:
@@ -464,18 +327,15 @@ def _atomic_write(
                 ),
                 extra=log_format.SHOW,
             )
-        if tmp_path is not None:
-            with contextlib.suppress(OSError):
-                tmp_path.unlink()
         return False
 
 
 def atomic_write_text(path: Path, content: str, *, mode: int | None = None, tag: str | None = None) -> bool:
-    return _atomic_write(path, lambda tmp: tmp.write(content), binary=False, mode=mode, tag=tag)
+    return _atomic_write(path, content.replace("\n", os.linesep), mode=mode, tag=tag)
 
 
 def atomic_write_bytes(path: Path, content: bytes, *, mode: int | None = None, tag: str | None = None) -> bool:
-    return _atomic_write(path, lambda tmp: tmp.write(content), binary=True, mode=mode, tag=tag)
+    return _atomic_write(path, content, mode=mode, tag=tag)
 
 
 def json_values_equal(left: object, right: object) -> bool:
@@ -581,8 +441,7 @@ def write_settings_hybrid(
             return atomic_write_bytes(path, content.encode("utf-8"), mode=mode, tag=tag)
         return _atomic_write(
             path,
-            lambda tmp: tmp.write(content.encode("utf-8")),
-            binary=True,
+            content.encode("utf-8"),
             mode=mode,
             tag=tag,
             before_replace=verify_source,

@@ -10,7 +10,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from pytools._internal import common, post_apply_outcome
+from agent_toolkit._common import process_tree
+
+from pytools._internal import post_apply_outcome
 
 # 再信頼の操作だけではSessionStartの通知が届くことを検収できないため、
 # 新しいセッションでの確認まで案内する。 pyfltr: allow-comment(判断の理由)
@@ -185,9 +187,16 @@ def query_hooks(
                 cleanup.callback(process.stdout.close)
             if process.stdin is not None:
                 cleanup.callback(process.stdin.close)
-            residual, owned = common.stop_owned_process(process, stdin_grace_seconds=2)
-            if residual:
-                raise common.ProcessReclaimError(residual, owned, child=process)
+            pins = cleanup.enter_context(process_tree.ProcessIdentityPins())
+            known = process_tree.collect_descendants(process.pid, pins=pins, include_root=True)
+            if process.stdin is not None:
+                with contextlib.suppress(OSError):
+                    process.stdin.close()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=2)
+            failure = process_tree.stop_owned_process(process, context="codex app-server", known=known, pins=pins)
+            if failure is not None:
+                raise failure
 
 
 def notice_required(result: dict[str, Any] | None, plugin_id: str) -> bool:

@@ -8,7 +8,14 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import commit_hook_environment, dotfiles_mode, host_homes, plugin_manifest, private_directory
+from agent_toolkit._common import (
+    commit_hook_environment,
+    dotfiles_mode,
+    host_homes,
+    plugin_manifest,
+    private_directory,
+    process_tree,
+)
 
 from pytools._internal import (
     codex_hook_trust,
@@ -98,7 +105,7 @@ def _command(args: list[str]) -> bool:
 
 def _hooks_list(*, registration: tuple[str, Path, str] | None = None) -> dict[str, Any] | None:
     try:
-        with common.process_scope(
+        with process_tree.process_scope(
             [str(_CODEX_EXECUTABLE.get()), "app-server", "--stdio"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

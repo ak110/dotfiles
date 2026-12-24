@@ -4,10 +4,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from agent_toolkit._common import process_tree
 from agent_toolkit._git import stale_lock
 
 from pytools import releaser
-from pytools._internal.common import ProcessReclaimError
 from pytools._internal.releaser_test_support import make_commit, setup_git_repo
 from pytools.releaser import (
     _check_runs_success,
@@ -329,7 +329,7 @@ def test_dispatch_does_not_fall_back_or_retry_without_run_id(response: str) -> N
     ("failure", "diagnostic"),
     [
         (subprocess.TimeoutExpired("gh api", 30), "時間切れ"),
-        (ProcessReclaimError(["PID 123"], []), "子プロセスを回収できません.*PID 123"),
+        (process_tree.ReclaimError(["PID 123"], [], context="試験"), "子プロセスを回収できません.*PID 123"),
     ],
 )
 def test_dispatch_does_not_retry_after_timeout(failure: Exception, diagnostic: str) -> None:

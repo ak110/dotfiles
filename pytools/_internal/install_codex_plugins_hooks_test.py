@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from agent_toolkit._common import process_tree
 
 from pytools._internal import (
     install_codex_plugins,
@@ -57,16 +58,16 @@ def test_hooks_list_reports_unreclaimed_app_server_instead_of_unavailable(monkey
     def popen(_argv: list[str], **kwargs: Any) -> subprocess.Popen[str]:
         return real_popen([sys.executable, "-c", "import sys; sys.stdin.read()"], **kwargs)
 
-    def stop_root_only(process: subprocess.Popen[str], **_kwargs: Any) -> tuple[list[str], list[object]]:
+    def stop_root_only(process: subprocess.Popen[str], **_kwargs: Any) -> process_tree.ReclaimError:
 
         process.kill()
         process.wait()
-        return ["1234: app-server child"], []
+        return process_tree.ReclaimError(["1234: app-server child"], [], context="試験")
 
     monkeypatch.setattr(subprocess, "Popen", popen)
     monkeypatch.setattr(install_codex_plugins, "_TIMEOUT", 0.1)
-    monkeypatch.setattr(install_codex_plugins.common, "stop_owned_process", stop_root_only)
-    with pytest.raises(install_codex_plugins.common.ProcessReclaimError):
+    monkeypatch.setattr(process_tree, "stop_owned_process", stop_root_only)
+    with pytest.raises(process_tree.ReclaimError):
         _REAL_HOOKS_LIST()
 
 
