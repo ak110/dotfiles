@@ -51,7 +51,10 @@ class Mutant:
 
     def argv(self) -> list[str]:
         targets = [f"{self.path}::{test}" for test in self.tests] or [self.path]
-        return [sys.executable, "-m", "pytest", "-s", "-n0", "-p", "no:cacheprovider", *targets]
+        # 変異で探索が広がった試験を通常の1件ごとの上限で打ち切らず、検査全体の上限に合わせる。  # pyfltr: allow-comment
+        # 検出には違反が1件あればよいので、最初に落ちた試験で終える。  # pyfltr: allow-comment
+        options = ["-s", "-n0", "-x", "-p", "no:cacheprovider", f"--timeout={TIMEOUT_SECONDS}"]
+        return [sys.executable, "-m", "pytest", *options, *targets]
 
     def environment(self) -> dict[str, str]:
         return {**os.environ, **dict(self.extended), self.variable: self.name}
