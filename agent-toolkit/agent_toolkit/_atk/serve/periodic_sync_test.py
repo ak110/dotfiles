@@ -181,6 +181,65 @@ def test_periodic_sync_starts_worker_only_for_changes(
     assert not launched
 
 
+@pytest.mark.real_host
+@pytest.mark.skipif(os.name != "posix", reason="サービスの停止が子孫へSIGTERMを送るのはsystemdだけである")
+def test_explicit_sync_finishes_integration_when_children_are_stopped(
+    tmp_path: pathlib.Path, sync_workers: list[subprocess.Popen[bytes]]
+) -> None:
+    """画面の更新ボタンの同期も、取り込みの途中の停止で、人が直すrebaseを残さない。  pyfltr: allow-comment"""
+    notes, remote = _repositories(tmp_path)
+    _gate(tmp_path, notes, "rebase")
+    thread = threading.Thread(target=wi_operations.Operations(notes).sync)
+    thread.start()
+    while not (tmp_path / "entered").exists():
+        assert thread.is_alive()
+        time.sleep(0.01)
+    for member in psutil.Process().children(recursive=True):
+        with contextlib.suppress(psutil.NoSuchProcess):
+            if member.name() == "git":
+                member.send_signal(signal.SIGTERM)
+    (tmp_path / "release").touch()
+    thread.join()
+    assert not (notes / ".git/rebase-merge").exists()
+    assert not list((notes / ".git").rglob("*.lock"))
+    background_sync.follow_upstream(notes, threading.Event())
+    assert git_output(notes, "rev-parse", "HEAD") == git_output(remote, "rev-parse", "main")
+    assert not sync_workers or sync_workers[-1].returncode == 0
+
+
+@pytest.mark.parametrize(
+    ("state_name", "code", "expected"),
+    [
+        ("pending", 0, True),
+        ("synced", 0, True),
+        ("failed", 3, None),
+        ("failed", -signal.SIGTERM, None),
+        ("failed", 0, ValueError),
+    ],
+)
+def test_periodic_sync_reports_only_its_own_failure(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, state_name: str, code: int, expected: Any
+) -> None:
+    """続く保存で残った分、ほかのworkerに任せた周期、停止の合図は、同期の失敗ではない。  pyfltr: allow-comment"""
+    notes, _remote = _repositories(tmp_path)
+    monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV)
+    _, status = background_sync._files(notes)
+
+    class Worker:
+        returncode = code
+
+        def poll(self) -> int:
+            background_sync._report(status, state_name, last_fetch=None, reason="以前の診断")
+            return code
+
+    monkeypatch.setattr(background_sync, "_start_worker", lambda *_args: Worker())
+    if expected is ValueError:
+        with pytest.raises(ValueError, match="以前の診断"):
+            background_sync.follow_upstream(notes, threading.Event())
+    else:
+        assert background_sync.follow_upstream(notes, threading.Event()) is expected
+
+
 def test_periodic_sync_reports_worker_failure(tmp_path: pathlib.Path, sync_workers: list[subprocess.Popen[bytes]]) -> None:
     notes, _remote = _repositories(tmp_path)
     (notes / "local").write_text("未保存", encoding="utf-8")

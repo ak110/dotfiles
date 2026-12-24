@@ -427,3 +427,28 @@ def test_waiting_schedule_syncs_after_running_worker(tmp_path, monkeypatch):
     scheduled.join()
     assert synchronized.is_set()
     assert background_sync.read_status(notes)["state"] == "synced"
+
+
+def test_worker_does_not_publish_branch_switched_during_fetch(tmp_path, monkeypatch):
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    notes = git_repository.init_repository(
+        tmp_path / "notes", initial_branch="main", origin=str(remote), files={"a.md": "a"}, commit_message="起点"
+    )
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    base = git_repository.git_output(remote, "rev-parse", "main")
+    git_repository.run_git(notes, "switch", "-c", "draft")
+    git_repository.run_git(notes, "push", "-u", "origin", "draft")
+    (notes / "draft.md").write_text("下書き", encoding="utf-8")
+    draft = git_repository.commit_all(notes, "下書き")
+    git_repository.run_git(notes, "switch", "main")
+    original = background_sync._Transfer.fetch
+
+    def switch(transfer):
+        original(transfer)
+        if git_repository.git_output(notes, "branch", "--show-current") == "main":
+            git_repository.run_git(notes, "switch", "draft")
+
+    monkeypatch.setattr(background_sync._Transfer, "fetch", switch)
+    assert background_sync.run(notes) is True
+    assert git_repository.git_output(remote, "rev-parse", "main") == base
+    assert git_repository.git_output(remote, "rev-parse", "draft") == draft

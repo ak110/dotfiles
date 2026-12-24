@@ -226,14 +226,15 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
             print(f"ci-candidate: 候補 {candidate} はCI全体に成功済み: {url}")
             verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
             return 0
+        if code := _check_locally(candidate):
+            return code
+        # 手元の検査は順番待ちを含めて数分かかりうるので、その間のリリースも見る。  pyfltr: allow-comment
         if (released := _missing_released(candidate)) is not None:
             print(
                 f"ci-candidate: 候補 {candidate} がorigin/{_RELEASED}（{released}）を含まないため、pushしなかった。"
                 f"次の操作: `git merge origin/{_RELEASED}`で取り込んでから、同じ引数で再実行する。"
             )
             return wait_ci.EXIT_TIMEOUT
-        if code := _check_locally(candidate):
-            return code
         baseline.parent.mkdir(parents=True, exist_ok=True)
         baseline.unlink(missing_ok=True)
         code = wait_ci.main(["--write-baseline", str(baseline), "--sha", candidate, *target])

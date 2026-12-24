@@ -1,7 +1,7 @@
 # pushの送り直しの有界検査
 
 この資料は、private-notesのpushが拒否された後の送り直しを変える担当が、検査の範囲・性質・負の対照を確かめて再実行するためにある。
-裏の同期も同じ`push_with_retry`を使い、待つ間に排他を外すことだけが違う（`wi/background_sync_refused_test.py`で確かめる）。
+裏の同期も同じ`push_with_retry`を使うが、受信・送信・待ちの間は作業ツリーのロックを持たないため、排他ロックの保持期限の性質は当たらない（`wi/background_sync_refused_test.py`で確かめる）。
 `.claude/skills/git-sync-interleavings/SKILL.md`「pushの送り直しの有界検査」から、`git_sync.push_with_retry`とその呼び出し元を変えるときに読む。
 
 `agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、remoteが直前のpushの処理中に返す一時的な拒否からの送り直しと、remoteが手元のHEADを既に持つときの拒否からの回復を列挙する。

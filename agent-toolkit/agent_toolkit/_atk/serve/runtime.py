@@ -267,7 +267,7 @@ class ServeRuntime:
         notes = self.operations.private_notes
         archive = archive_writer.due(notes)
         result = self.operations.background_sync(self.state.stop_requested, archive=archive)
-        if archive and result and (reason := archive_writer.last_attempt(notes).get("reason")):
+        if archive and result and (reason := archive_writer.failure_today(notes)):
             logger.error("完了WIの退避に失敗しました: %s", reason)
         return result
 

@@ -283,7 +283,7 @@ def test_daily_archive_is_requested_until_recorded_and_its_failure_is_logged(
 
     monkeypatch.setattr(operations, "background_sync", sync)
     monkeypatch.setattr(runtime.archive_writer, "due", lambda _notes: next(due))
-    monkeypatch.setattr(runtime.archive_writer, "last_attempt", lambda _notes: {"reason": "退避できない"})
+    monkeypatch.setattr(runtime.archive_writer, "failure_today", lambda _notes: "退避できない")
     for logged in (0, 1, 1):
         current._periodic_sync()
         assert sum("退避できない" in record.getMessage() for record in caplog.records) == logged

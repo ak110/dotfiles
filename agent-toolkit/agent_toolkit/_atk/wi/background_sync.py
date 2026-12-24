@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 import pathlib
-import signal
 import subprocess
 import sys
 import threading
@@ -29,6 +28,8 @@ _INITIAL_RETRY_SECONDS = 5.0
 _MAX_RETRY_SECONDS = 300.0
 _RETRY_WARNING_AFTER_SECONDS = 1800.0
 DISABLE_BACKGROUND_SYNC_ENV = "AGENT_TOOLKIT_DISABLE_BACKGROUND_SYNC"
+_SKIPPED = 3
+"""ほかのworkerが動いていて、同期を始めなかった時の終了コード。  pyfltr: allow-comment"""
 _FETCHED_REF = "refs/agent-toolkit/wi-sync/fetched"
 
 
@@ -77,7 +78,8 @@ def run(notes: pathlib.Path, *, retry_transient: bool = False, wait_for_lock: bo
 def _run_worker(notes: pathlib.Path, lock: filelock.BaseFileLock, path: pathlib.Path, *, retry_transient: bool) -> None:
     """同期する。通信の一時失敗は、`retry_transient`のときだけ回復するまで間隔を広げて繰り返す。  pyfltr: allow-comment"""
     delay = _INITIAL_RETRY_SECONDS
-    lock.acquire(timeout=0)
+    # 明示の同期が持つ間に始まった要求を捨てない。  # pyfltr: allow-comment
+    lock.acquire(timeout=-1)
     try:
         while True:
             _synchronize(notes, path, lock)
@@ -117,21 +119,8 @@ def _generation(request: pathlib.Path) -> str | None:
         return None
 
 
-@contextlib.contextmanager
-def _uninterrupted() -> Generator[None]:
-    """作業ツリーを変える間、子のGitも含めて終了の合図を保留する。
-
-    `atk serve`のサービスの停止は、裏の同期の子孫にもSIGTERMを送る。
-    rebaseの途中で止まると、人の操作なしには続けられない。  pyfltr: allow-comment
-    """
-    if os.name != "posix":
-        yield
-        return
-    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
-    try:
-        yield
-    finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+class _BranchChangedError(Exception):
+    pass
 
 
 class _Transfer:
@@ -141,11 +130,11 @@ class _Transfer:
     ロックの外で見たHEADは、取り消される着手のcommitを含みうる。
     """
 
-    def __init__(self, notes: pathlib.Path) -> None:
+    def __init__(self, notes: pathlib.Path, last_fetch: float | None) -> None:
         self.notes = notes
-        self.last_fetch = read_status(notes).get("last_fetch")
+        self.last_fetch = last_fetch
         self.head = ""
-        with sync.repo_lock(notes), _uninterrupted():
+        with sync.repo_lock(notes):
             sync.ensure_mutation_allowed(notes)
             restore.save_interrupted(notes)
             self._target = detached_commit.upstream(notes)
@@ -163,8 +152,10 @@ class _Transfer:
 
     def integrate(self) -> bool:
         """取得した上流を取り込み、送るcommitを確定する。送るものがあるかを返す。  pyfltr: allow-comment"""
-        with sync.repo_lock(self.notes), _uninterrupted():
+        with sync.repo_lock(self.notes):
             sync.ensure_mutation_allowed(self.notes)
+            if detached_commit.upstream(self.notes) != self._target:
+                raise _BranchChangedError
             self._record_upstream()
             git_sync.integrate_upstream(self.notes, redundant_divergence=sync.redundant_terminal_divergence)
             self.last_fetch = time.time()
@@ -204,13 +195,13 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path, lock: filelock.BaseF
     """取り込みと送信を行い、結果を記録する。同期の間に進んだ更新も、上限まで続けて送る。  pyfltr: allow-comment"""
     last_fetch = read_status(notes).get("last_fetch")
     try:
-        transfer = _Transfer(notes)
-
-        def wait(seconds: float, error: subprocess.CalledProcessError) -> None:
-            _report(status, "retry-pending", last_fetch=transfer.last_fetch, reason=_failure_reason(error))
-            _sleep_unlocked(lock, seconds)
-
         for _ in range(3):
+            transfer = _Transfer(notes, last_fetch)
+
+            def wait(seconds: float, error: subprocess.CalledProcessError, current: _Transfer = transfer) -> None:
+                _report(status, "retry-pending", last_fetch=current.last_fetch, reason=_failure_reason(error))
+                _sleep_unlocked(lock, seconds)
+
             try:
                 transfer.fetch()
                 if transfer.integrate():
@@ -218,6 +209,8 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path, lock: filelock.BaseF
                         transfer.push, transfer.advanced, transfer.integrate, transfer.delivered, wait=wait
                     )
                 settled = transfer.settled()
+            except _BranchChangedError:
+                continue
             finally:
                 last_fetch = transfer.last_fetch
             if settled:
@@ -447,12 +440,15 @@ def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool
         with contextlib.suppress(filelock.Timeout), filelock.FileLock(lock, timeout=0):
             _report(status, "synced", last_fetch=time.time())
         return False
-    worker = _start_worker(notes, "--once", *(["--archive"] if archive else []))
+    worker = _start_worker(notes, "--periodic", *(["--archive"] if archive else []))
     while worker.poll() is None:
         if stop.wait(0.2):
             return None
+    if worker.returncode == _SKIPPED or worker.returncode < 0:
+        # 先に始まったworkerに任せたか、サービスの停止の合図が先に届いた。  # pyfltr: allow-comment
+        return None
     result = read_status(notes)
-    if worker.returncode or result.get("state") != "synced":
+    if worker.returncode or result.get("state") in {"failed", "recovery-required", "retry-pending"}:
         raise ValueError(result.get("reason") or "private-notesの同期を完了できない")
     return True
 
@@ -473,7 +469,9 @@ def _main(arguments: list[str]) -> int:
     notes, options = pathlib.Path(arguments[0]), arguments[1:]
     once = "--once" in options
     with git_sync.LOCK_OPERATION.set("background-sync"):
-        synced = run(notes, retry_transient=not once, wait_for_lock=once)
+        synced = run(notes, retry_transient=not once and "--periodic" not in options, wait_for_lock=once)
+        if synced is None:
+            return _SKIPPED
         if synced and "--archive" in options:
             from agent_toolkit._atk.wi import archive_writer  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,cyclic-import
 

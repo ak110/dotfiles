@@ -19,13 +19,15 @@ pullとpushの失敗も呼び出し元の実行主体が次の操作を決めら
 from __future__ import annotations
 
 import contextlib
+import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Generator, Iterable
 from typing import Protocol
 
 from agent_toolkit._atk import config_shared_merge as _shared_merge
@@ -60,6 +62,23 @@ _report_sync_failure = _diagnostics.report_sync_failure
 
 class CommitIdentityError(subprocess.CalledProcessError):
     pass
+
+
+@contextlib.contextmanager
+def _uninterrupted() -> Generator[None]:
+    """作業ツリーを変える間、子のGitも含めて終了の合図を保留する。
+
+    `atk serve`のサービスの停止は、サーバーと裏の同期の子孫の全てへSIGTERMを送る。
+    rebaseの途中で止まると、人の操作なしには続けられない。  pyfltr: allow-comment
+    """
+    if os.name != "posix":
+        yield
+        return
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
 class DivergenceError(subprocess.CalledProcessError):
@@ -192,6 +211,7 @@ def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
     _interrupted_save.settle(private_notes)
 
 
+@_uninterrupted()
 def continue_mergeable_rebase(private_notes: pathlib.Path) -> bool:
     """以前の同期処理が競合で止めたrebaseを、ロックの保持中に限り、合成できれば続けて終える。  pyfltr: allow-comment"""
     try:
@@ -268,6 +288,7 @@ def _pull_impl(
         raise
 
 
+@_uninterrupted()
 def integrate_upstream(
     private_notes: pathlib.Path,
     *,

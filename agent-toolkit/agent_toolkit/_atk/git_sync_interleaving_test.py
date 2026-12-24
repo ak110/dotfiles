@@ -550,7 +550,8 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
             verdict.violate("競合が無い操作は成功する", f"{update.actor}は他の主体がremoteを変えていない間に失敗した")
     for clone in sorted(rebasing):
         if not any(
-            update.clone == clone and verdict.outcomes.get(update.actor) == "CalledProcessError" for update in scenario.updates
+            update.clone == clone and verdict.outcomes.get(update.actor) in {"CalledProcessError", "DivergenceError"}
+            for update in scenario.updates
         ) and not (clone == scenario.worker_clone and verdict.outcomes.get("W") == "recovery-required"):
             verdict.violate("rebaseの停止は報告される", f"{clone}がrebaseの途中だが、失敗を返した主体が無い")
     if not scenario.conflict:

@@ -171,7 +171,7 @@ def _record_path(notes: Path) -> Path:
     return background_sync._files(notes)[0].with_suffix(".archive")
 
 
-def last_attempt(notes: Path) -> dict:
+def _last_attempt(notes: Path) -> dict:
     """終えたか失敗した最後の退避の日付（UTC）と失敗の理由を返す。なければ空。  pyfltr: allow-comment"""
     try:
         return json.loads(_record_path(notes).read_text(encoding="utf-8"))
@@ -181,7 +181,12 @@ def last_attempt(notes: Path) -> dict:
 
 def due(notes: Path) -> bool:
     now = datetime.datetime.now(datetime.UTC)
-    return now >= START_AT and last_attempt(notes).get("day") != now.date().isoformat()
+    return now >= START_AT and _last_attempt(notes).get("day") != now.date().isoformat()
+
+
+def failure_today(notes: Path) -> str | None:
+    attempt = _last_attempt(notes)
+    return attempt.get("reason") if attempt.get("day") == datetime.datetime.now(datetime.UTC).date().isoformat() else None
 
 
 def run_recorded(notes: Path) -> None:
