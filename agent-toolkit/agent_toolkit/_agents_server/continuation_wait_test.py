@@ -73,6 +73,6 @@ def test_reply_notice_follows_the_receipt_of_the_result(
         assert noticed() == legacy
         agents_db.consume(connection, [report["id"] for report in agents_db.pending_reports(connection, ["a2-one"])])
         assert noticed() == {"a2-one", *legacy}
-        agents_db.take_over(connection, ["root"], owner_root="next", owner_writer="root.json", launcher="next")
+        agents_db.take_over(connection, ["root"], owner_root="next", owner_writer="root.json", launcher="next", parent_id=None)
         assert noticed() == legacy
         assert noticed("next") == {"a2-one", *legacy}

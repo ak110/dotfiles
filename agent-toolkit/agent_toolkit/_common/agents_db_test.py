@@ -47,6 +47,37 @@ def test_replaced_conversation_still_belongs_to_the_same_agent(tmp_path: pathlib
     assert agents_db.same_worker("stranger", tmp_path) == {"stranger"}
 
 
+def _family(connection: sqlite3.Connection, parents: dict[str, str | None]) -> None:
+    for agent_id, parent in parents.items():
+        _create(connection, agent_id)
+        connection.execute("UPDATE agents SET parent_id=?, state='done' WHERE id=?", (parent, agent_id))
+        connection.execute("UPDATE messages SET response='{}' WHERE agent_id=?", (agent_id,))
+
+
+def _take(connection: sqlite3.Connection, former: str, successor: str) -> list[str] | None:
+    return agents_db.take_over(
+        connection, [former], owner_root="root", owner_writer="next.json", launcher="next", parent_id=successor
+    )
+
+
+def test_an_agent_that_resumed_after_the_check_keeps_its_children(tmp_path: pathlib.Path) -> None:
+    """引き取る側が前任の終わりを確かめてから書くまでの間に、前任へ追送が届いた時の順序を固定する。  pyfltr: allow-comment"""
+    with agents_db.connect(tmp_path) as connection:
+        _family(connection, {"a2-former": None, "a2-next": None, "a2-child": "a2-former"})
+        assert session_registry.resolve("a2-former", state_root=tmp_path).phase is session_registry.Phase.ENDED
+        agents_db.post(connection, "a2-former", "send", {"prompt": "続けて"})
+        assert _take(connection, "a2-former", "a2-next") is None
+        assert [row["id"] for row in agents_db.children(connection, "a2-former")] == ["a2-child"]
+
+
+def test_a_successor_never_becomes_its_own_ancestor(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        _family(connection, {"a2-former": None, "a2-middle": "a2-former", "a2-next": "a2-middle", "a2-child": "a2-former"})
+        assert _take(connection, "a2-former", "a2-next") == ["a2-child"]
+        assert [row["id"] for row in agents_db.children(connection, "a2-next")] == ["a2-child"]
+        assert [row["id"] for row in agents_db.children(connection, "a2-former")] == ["a2-middle"]
+
+
 def test_result_is_created_once_per_turn(tmp_path: pathlib.Path) -> None:
     with agents_db.connect(tmp_path) as connection:
         _create(connection)

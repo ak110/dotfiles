@@ -205,6 +205,59 @@ async def test_a_new_conversation_takes_over_the_agents_of_an_ended_one(
     assert runner_wait.targets(successor, "root.json", None) == []
 
 
+def _conversation_of(agent_id: str) -> str:
+    row = agents_db.read(agent_id)
+    assert row is not None
+    return row["conversation_id"]
+
+
+def _agent_environment(agent_id: str) -> dict[str, str]:
+    """担当の会話の中で動くツールの環境。  pyfltr: allow-comment"""
+    return {
+        agents_db.AGENT_ENV: agent_id,
+        "CLAUDE_CODE_SESSION_ID": _conversation_of(agent_id),
+        "AGENT_TOOLKIT_OWNER_SESSION": os.environ["CLAUDE_CODE_SESSION_ID"],
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("conversation_id")
+@pytest.mark.parametrize("known", ["agent", "conversation"])
+async def test_another_agent_takes_over_the_children_of_an_ended_agent(
+    place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, known: str
+) -> None:
+    """2026-12-24、終わった担当を前任にした引き取りが、終わりを確認できないとして必ず断られた。  pyfltr: allow-comment"""
+    async with _tools(tmp_path) as tools:
+        former = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
+        successor = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
+    async with _tools(tmp_path, **_agent_environment(former)) as tools:
+        child = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
+    predecessor = former if known == "agent" else _conversation_of(former)
+    async with _tools(tmp_path, **_agent_environment(successor)) as tools:
+        assert "稼働中" in await _refused(tools, "transfer_ownership", predecessor_session_id=predecessor)
+        for unknown in (str(uuid.uuid4()), "a2-unknown"):
+            assert "終了を確認できません" in await _refused(tools, "transfer_ownership", predecessor_session_id=unknown)
+        own = await _call(tools, "transfer_ownership", predecessor_session_id=successor)
+        assert own["sessions"] == [] and own["skipped"][0]["reason"] == "自分が起動した子"
+        place.release.set()
+        for agent_id in (child, former, successor):
+            await ended(agent_id)
+        assert runner_wait.targets("", "", None, parent=successor) == []
+        inspected = await _call(tools, "list", predecessor_session_id=predecessor)
+        assert inspected["sessions"] == [{"session_id": child, "owner": predecessor}]
+        taken = await _call(tools, "transfer_ownership", predecessor_session_id=predecessor)
+        assert [row["session_id"] for row in taken["sessions"]] == [child]
+        again = await _call(tools, "transfer_ownership", predecessor_session_id=predecessor)
+        assert again["sessions"] == []
+    assert runner_wait.targets("", "", None, parent=former) == []
+    assert runner_wait.targets("", "", None, parent=successor) == [child]
+    received: list[Any] = []
+    monkeypatch.setattr(runner_wait.steward, "ensure_for_open_agents", lambda: None)
+    assert runner_wait.collect([child], lambda identifier, result, _notices: {"id": identifier, **result}, received.extend) == 1
+    assert received[0][1]["status"] == "completed"
+    assert runner_wait.targets("", "", None, parent=successor) == []
+
+
 @pytest.mark.asyncio
 async def test_one_connection_keeps_the_conversations_of_codex_apart(
     conversation_id: str, place: Place, tmp_path: pathlib.Path
