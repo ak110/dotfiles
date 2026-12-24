@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import pathlib
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any, Literal, NamedTuple
 
 from agent_toolkit._common.agents_db_storage import (
@@ -18,7 +18,18 @@ type State = Literal["starting", "active", "done", "closed"]
 type Kind = Literal["start", "replace", "send", "interrupt", "close", "effort", "result", "notice"]
 OPENINGS: tuple[Kind, ...] = ("start", "replace")
 STOPS: tuple[Kind, ...] = ("interrupt", "close")
+_REPORTS: frozenset[Kind] = frozenset({"result", "notice"})
 OPEN_STATES: tuple[State, ...] = ("starting", "active")
+_PLACE = "id, state, launcher, parent_id, conv_id, owner_root, owner_writer, cwd, created_at"
+_LISTED = "agents INDEXED BY agents_listing"
+_UNSETTLED = (
+    "(SELECT id AS unsettled FROM agents WHERE state IN ('starting','active')"
+    " UNION SELECT agent_id FROM messages WHERE consumed_at IS NULL) CROSS JOIN agents ON agents.id=unsettled"
+)
+"""動作中か、未処理の依頼か未受領の結果がある担当。`CROSS JOIN`は、この少数の担当から読む順番を固定する。
+
+順番を任せると、所有者の索引から始めて、終わった担当の行の本体まで読む。 pyfltr: allow-comment(判断の理由)
+"""
 
 
 def is_agent_id(value: object) -> bool:
@@ -36,7 +47,7 @@ def launched_by(
     parents += [row["id"] for name in names if (row := agent_of_conversation(connection, name)) is not None]
     marks = ",".join("?" * len(names))
     found = connection.execute(
-        f"SELECT * FROM agents WHERE (launcher IN ({marks}) AND parent_id IS NULL"  # noqa: S608
+        f"SELECT {_PLACE} FROM agents WHERE (launcher IN ({marks}) AND parent_id IS NULL"  # noqa: S608
         f" OR parent_id IN ({','.join('?' * len(parents))})) AND state<>'closed' ORDER BY created_at",
         (*names, *parents),
     ).fetchall()
@@ -89,19 +100,46 @@ def opening_request(connection: sqlite3.Connection, agent_id: str) -> int | None
     return None if started is None else started["id"]
 
 
-def owned(connection: sqlite3.Connection, owner_root: str, owner_writer: str | None = None) -> list[sqlite3.Row]:
-    if owner_writer is None:
-        return connection.execute("SELECT * FROM agents WHERE owner_root=? ORDER BY created_at", (owner_root,)).fetchall()
+def owned(
+    connection: sqlite3.Connection, owner_root: str, owner_writer: str | None = None, *, only: Collection[str] | None = None
+) -> list[sqlite3.Row]:
+    condition, values = "owner_root=?", [owner_root]
+    if owner_writer is not None:
+        condition, values = f"{condition} AND owner_writer=?", [*values, owner_writer]
+    if only is None:
+        return _places(connection, condition, values)
+    # `+`で所有者の索引を使わせず、指定した担当の行だけを読む。 pyfltr: allow-comment(外部制約)
+    marks = ",".join("?" * len(only))
+    return _places(connection, f"+{condition} AND id IN ({marks})", [*values, *only], source="agents")
+
+
+def children(connection: sqlite3.Connection, parent_id: str, *, unsettled: bool = False) -> list[sqlite3.Row]:
+    return _places(connection, "parent_id=?", (parent_id,), source=_UNSETTLED if unsettled else _LISTED)
+
+
+def unsettled(connection: sqlite3.Connection) -> list[sqlite3.Row]:
+    return _places(connection, "state<>'closed'", source=_UNSETTLED)
+
+
+def _places(
+    connection: sqlite3.Connection, condition: str, values: Iterable[object] = (), *, source: str = _LISTED
+) -> list[sqlite3.Row]:
     return connection.execute(
-        "SELECT * FROM agents WHERE owner_root=? AND owner_writer=? ORDER BY created_at", (owner_root, owner_writer)
+        f"SELECT {_PLACE} FROM {source} WHERE {condition} ORDER BY created_at",  # noqa: S608 -- 条件はコードが決める
+        tuple(values),
     ).fetchall()
 
 
-def children(connection: sqlite3.Connection, parent_id: str) -> list[sqlite3.Row]:
-    return connection.execute("SELECT * FROM agents WHERE parent_id=? ORDER BY created_at", (parent_id,)).fetchall()
+def unread_kinds(connection: sqlite3.Connection) -> dict[str, frozenset[Kind]]:
+    found: dict[str, set[Kind]] = {}
+    for row in connection.execute("SELECT agent_id, kind FROM messages WHERE consumed_at IS NULL"):
+        found.setdefault(row["agent_id"], set()).add(row["kind"])
+    return {agent_id: frozenset(kinds) for agent_id, kinds in found.items()}
 
 
-def public_status(connection: sqlite3.Connection, selected: sqlite3.Row, recorded: str | None) -> str | None:
+def public_status(
+    connection: sqlite3.Connection, selected: sqlite3.Row | Mapping[str, Any], recorded: str | None
+) -> str | None:
     live = recorded in {"starting", "running"}
     if selected["state"] == "closed":
         # 起動に失敗して閉じた担当には終わったturnがなく、行に動作中の状態が残る。 pyfltr: allow-comment(判断の理由)
@@ -114,8 +152,10 @@ def public_status(connection: sqlite3.Connection, selected: sqlite3.Row, recorde
     return "running" if working(connection, selected) and not live else recorded
 
 
-def public_row(connection: sqlite3.Connection, selected: sqlite3.Row) -> dict[str, Any]:
-    row = json.loads(selected["row"])
+def public_row(
+    connection: sqlite3.Connection, selected: sqlite3.Row | Mapping[str, Any], recorded_row: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    row = json.loads(selected["row"]) if recorded_row is None else dict(recorded_row)
     row.update(
         session_id=selected["id"],
         owner_status_file=selected["owner_writer"],
@@ -141,6 +181,7 @@ def rows(
     owner_writer: str | None = None,
     parent_id: str | None = None,
     states: Iterable[State] = ("starting", "active", "done"),
+    only: Collection[str] | None = None,
 ) -> list[dict[str, Any]]:
     if not exists(state_root):
         return []
@@ -149,11 +190,29 @@ def rows(
         selected = (
             children(connection, parent_id)
             if parent_id is not None
-            else connection.execute("SELECT * FROM agents WHERE state<>'closed' ORDER BY created_at").fetchall()
-            if owner_root is None
-            else owned(connection, owner_root, owner_writer)
+            else owned(connection, owner_root, owner_writer, only=only)
+            if owner_root is not None
+            else _places(connection, f"state IN ({','.join('?' * len(wanted - {'closed'}))})", sorted(wanted - {"closed"}))
         )
-        return [public_row(connection, agent_row) for agent_row in selected if agent_row["state"] in wanted]
+        return [public_row(connection, _full(connection, place["id"])) for place in selected if place["state"] in wanted]
+
+
+def owners(owner_root: str, state_root: pathlib.Path | None = None) -> set[tuple[str, str]]:
+    if not exists(state_root):
+        return set()
+    with connect(state_root) as connection:
+        found = connection.execute(
+            f"SELECT DISTINCT owner_writer, parent_id FROM {_LISTED}"  # noqa: S608
+            " WHERE owner_root=? AND parent_id IS NOT NULL AND state<>'closed'",
+            (owner_root,),
+        ).fetchall()
+    return {(row["owner_writer"], row["parent_id"]) for row in found}
+
+
+def _full(connection: sqlite3.Connection, agent_id: str) -> sqlite3.Row:
+    selected = agent(connection, agent_id)
+    assert selected is not None
+    return selected
 
 
 def read(agent_id: str, state_root: pathlib.Path | None = None) -> dict[str, Any] | None:
@@ -170,39 +229,69 @@ def current_conversation(session_id: str) -> str:
     return (read(session_id) or {}).get("conversation_id") or session_id
 
 
-def phase(connection: sqlite3.Connection, selected: sqlite3.Row) -> Phase:
-    if selected["state"] == "closed":
+def phase(connection: sqlite3.Connection, selected: sqlite3.Row | Mapping[str, Any]) -> Phase:
+    return _phase(selected["state"], (request["kind"] for request in open_requests(connection, selected["id"])))
+
+
+def _phase(state: State, unread: Iterable[Kind]) -> Phase:
+    if state == "closed":
         return Phase.STOPPED
-    resumes = any(request["kind"] in {"send", "replace"} for request in open_requests(connection, selected["id"]))
-    return Phase.RUNNING if selected["state"] in OPEN_STATES or resumes else Phase.ENDED
+    resumes = not {"send", "replace"}.isdisjoint(unread)
+    return Phase.RUNNING if state in OPEN_STATES or resumes else Phase.ENDED
 
 
-def working(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
+def working(connection: sqlite3.Connection, selected: sqlite3.Row | Mapping[str, Any]) -> bool:
     return phase(connection, selected) in ACTIVE_PHASES
+
+
+def is_working(state: State, unread: Iterable[Kind]) -> bool:
+    return _phase(state, unread) in ACTIVE_PHASES
 
 
 def result_waiting(connection: sqlite3.Connection, agent_id: str) -> bool:
     return any(report["kind"] == "result" for report in pending_reports(connection, [agent_id]))
 
 
-def awaited(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
-    return working(connection, selected) or bool(pending_reports(connection, [selected["id"]]))
+def awaited(state: State, unread: Iterable[Kind]) -> bool:
+    kinds = frozenset(unread)
+    return is_working(state, kinds) or not kinds.isdisjoint(_REPORTS)
 
 
 def receivable(
     root: str | None, writer: str | None, recipient: str | None, state_root: pathlib.Path | None = None, *, parent: str | None
 ) -> dict[str, bool]:
+    """受け取る側に届く担当の全部と、待つものが残るか。待つ担当だけでよければ`awaited_agents`を使う。
+    pyfltr: allow-comment(判断の理由)
+    """
+    return _receivable(root, writer, recipient, state_root, parent, unsettled=False)
+
+
+def awaited_agents(
+    root: str | None, writer: str | None, recipient: str | None, state_root: pathlib.Path | None = None, *, parent: str | None
+) -> list[str]:
+    found = _receivable(root, writer, recipient, state_root, parent, unsettled=True)
+    return [agent_id for agent_id, waited in found.items() if waited]
+
+
+def _receivable(
+    root: str | None,
+    writer: str | None,
+    recipient: str | None,
+    state_root: pathlib.Path | None,
+    parent: str | None,
+    *,
+    unsettled: bool,
+) -> dict[str, bool]:
     if not exists(state_root):
         return {}
     with connect(state_root) as connection, snapshot(connection):
         if parent is not None:
-            selected = children(connection, parent)
+            selected = children(connection, parent, unsettled=unsettled)
         else:
-            selected = connection.execute(
-                "SELECT * FROM agents WHERE owner_root=? AND owner_writer=? OR launcher=? ORDER BY created_at",
-                (root, writer, recipient),
-            ).fetchall()
-        return {row["id"]: awaited(connection, row) for row in selected}
+            owner = "(owner_root=? AND owner_writer=? OR launcher=?)"
+            selected = _places(connection, owner, (root, writer, recipient), source=_UNSETTLED if unsettled else _LISTED)
+        unread = unread_kinds(connection)
+        return {row["id"]: awaited(row["state"], unread.get(row["id"], ())) for row in selected}
 
 
 def agent_of_conversation(connection: sqlite3.Connection, conversation: str) -> sqlite3.Row | None:
@@ -271,8 +360,6 @@ class Launched(NamedTuple):
     conversations: tuple[str, ...]
     launcher: str | None
     cwd: str
-    label: str
-    prompt: str
     state: State
     working: bool
     awaited: bool
@@ -282,21 +369,34 @@ def launched(state_root: pathlib.Path | None = None) -> list[Launched]:
     if not exists(state_root):
         return []
     with connect(state_root) as connection, snapshot(connection):
+        listed = _places(connection, "1")
+        unread = unread_kinds(connection)
+        held: dict[str, set[str]] = {}
+        for row in connection.execute("SELECT agent_id, conv_id FROM conversations"):
+            held.setdefault(row["agent_id"], set()).add(row["conv_id"])
         return [
             Launched(
                 row["id"],
                 row["conv_id"],
-                conversations(connection, row["id"]),
+                tuple(sorted(held.get(row["id"], set()) | ({row["conv_id"]} - {None}))),
                 row["launcher"],
                 row["cwd"],
-                json.loads(row["row"]).get("label") or "",
-                json.loads(row["row"]).get("prompt") or "",
                 row["state"],
-                working(connection, row),
-                awaited(connection, row),
+                is_working(row["state"], unread.get(row["id"], ())),
+                awaited(row["state"], unread.get(row["id"], ())),
             )
-            for row in connection.execute("SELECT * FROM agents ORDER BY created_at").fetchall()
+            for row in listed
         ]
+
+
+def launch_text(
+    name: Literal["label", "prompt"], agent_ids: Iterable[str], state_root: pathlib.Path | None = None
+) -> dict[str, str]:
+    if not (wanted := sorted(set(agent_ids))) or not exists(state_root):
+        return {}
+    with connect(state_root) as connection:
+        found = {agent_id: agent(connection, agent_id) for agent_id in wanted}
+    return {agent_id: json.loads(row["row"]).get(name) or "" for agent_id, row in found.items() if row is not None}
 
 
 def pending_reports(connection: sqlite3.Connection, agent_ids: Iterable[str]) -> list[sqlite3.Row]:
@@ -312,7 +412,7 @@ def pending_reports(connection: sqlite3.Connection, agent_ids: Iterable[str]) ->
 
 def runnable(connection: sqlite3.Connection, moment: float) -> list[sqlite3.Row]:
     return connection.execute(
-        "SELECT * FROM agents WHERE state<>'closed' AND ("
+        f"SELECT id, plugin_root, state FROM {_UNSETTLED} WHERE state<>'closed' AND ("  # noqa: S608
         " (state IN ('starting','active') AND (retry_at IS NULL OR retry_at<=?))"
         " OR EXISTS(SELECT 1 FROM messages WHERE agent_id=agents.id AND consumed_at IS NULL"
         "   AND (kind IN ('interrupt','close')"

@@ -578,7 +578,9 @@ async def test_contract_change_reaches_the_agent_and_its_record(
     async with conversation(tmp_path, monkeypatch):
         agent_id = (await mcp_tools.start(str(caller), prompt=request, mode="explore", model_type=HAIKU))["session_id"]
         await ended(agent_id)
-        contract = delegated_session.prompt_own_request_path(agents_db.launched()[0].prompt, managed_temp.temp_root_path())
+        contract = delegated_session.prompt_own_request_path(
+            agents_db.launch_text("prompt", [agent_id])[agent_id], managed_temp.temp_root_path()
+        )
         assert contract is not None
         reply = await mcp_tools.send_message(agent_id, "担当Bへ訂正する。", contract_changes={"担当A": "担当B"})
         await ended(agent_id)

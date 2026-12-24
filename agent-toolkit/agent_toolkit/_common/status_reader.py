@@ -5,6 +5,7 @@ import datetime
 import json
 import pathlib
 import re
+from collections.abc import Collection
 from typing import Any, Literal
 
 from agent_toolkit._common import session_layout
@@ -178,7 +179,11 @@ def load_root(
     cutoff: datetime.datetime | None = None,
     reconcile_registry: bool = True,
     owner_status_file: str | None = None,
+    agents: Collection[str] | None = None,
 ) -> SessionSnapshot:
+    """`agents`は、担当のDBから読む担当のID。待つ処理のように繰り返し読む側が、使う担当だけを指定する。
+    pyfltr: allow-comment(判断の理由)
+    """
     snapshot = SessionSnapshot()
     if cutoff is None:
         cutoff = heartbeat_cutoff()
@@ -222,7 +227,8 @@ def load_root(
             ):
                 snapshot.sessions[session_id] = session
     snapshot.sessions.update(
-        (row["session_id"], row) for row in agents_db.rows(root_session_id, state_root, owner_writer=owner_status_file)
+        (row["session_id"], row)
+        for row in agents_db.rows(root_session_id, state_root, owner_writer=owner_status_file, only=agents)
     )
     if reconcile_registry:
         for session_id, session in snapshot.sessions.items():
