@@ -82,7 +82,7 @@ def test_run_git_pull_invocation_environment_and_decoding(monkeypatch: pytest.Mo
     assert environments[0]["MISE_AUTO_INSTALL"] == "0"
     argv = calls[0]
     assert argv[argv.index("-c") + 1] == "submodule.recurse=false"
-    assert argv.index("-c") < argv.index("pull")
+    assert argv.index("-c") < argv.index("fetch")
     assert encodings == ["utf-8"]
 
 
@@ -148,7 +148,7 @@ def test_transport_recovery_preserves_terminal_and_explicit_unlimited_wait(
     monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(isatty=lambda: interactive))
     assert update_dotfiles_process.run_git_pull(1, 4, timeout=timeout, remote_url="git@github.com:example/dotfiles.git") == 0
     assert len(calls) == 1
-    assert "pull" in calls[0]
+    assert "fetch" in calls[0]
     assert not any("insteadOf" in argument for argument in calls[0])
 
 

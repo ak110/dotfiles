@@ -81,7 +81,6 @@ def test_plugin_pulls_precede_chezmoi(monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.setattr(update_dotfiles_process, "_rebase_plugin", lambda *_args: 0)
 
     assert update_dotfiles.main() == 0
-    calls = [call for call in calls if "rev-parse" not in call]
     assert calls[0][:2] == ["chezmoi", "git"]
     assert calls[1:3] == [
         ["git", "-C", str(tmp_path / "plugins" / name), "-c", "submodule.recurse=false", "fetch"]
@@ -89,7 +88,7 @@ def test_plugin_pulls_precede_chezmoi(monkeypatch: pytest.MonkeyPatch, tmp_path:
     ]
     assert calls[3][:2] == ["chezmoi", "init"]
     assert timeouts[0] == 17
-    assert len(timeouts) == 5
+    assert len(timeouts) == 3
     assert all(budget is not None and 0 < budget <= 17 for budget in timeouts)
 
 
@@ -563,8 +562,6 @@ def test_production_injection_covers_non_bootstrap_declarations() -> None:
     [
         ("main", "transient", 3, 0, True),
         ("main", "auth", 1, 128, False),
-        ("main", "changed-head", 1, 128, False),
-        ("main", "rebase", 1, 128, False),
         ("main", "timeout", 1, 1, False),
         ("main", "budget", 1, 128, False),
         ("plugin", "transient", 3, 0, True),
@@ -583,8 +580,6 @@ def test_update_git_network_retries(
 ) -> None:
     plugin = tmp_path / "plugins" / "sample"
     (plugin / ".git").mkdir(parents=True)
-    if failure == "rebase":
-        (tmp_path / "rebase-merge").mkdir()
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
     monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
     if failure == "budget":
@@ -597,13 +592,13 @@ def test_update_git_network_retries(
         if argv[0] == "rev-list":
             return "0"
         if argv[-1] == "HEAD":
-            return "advanced" if failure == "changed-head" and pull_count else "fixture-head"
+            return "fixture-head"
         return str(tmp_path / argv[-1])
 
     def popen(argv: list[str], **kwargs: Any) -> _FakePopen:
         nonlocal pull_count
         pull_scope = "main" if argv[0] == "chezmoi" else "plugin"
-        if not {"pull", "fetch"} & set(argv) or pull_scope != scope:
+        if "fetch" not in argv or pull_scope != scope:
             return _FakePopen(argv, calls, **kwargs)
         pull_count += 1
         diagnostic = "Connection reset by peer"

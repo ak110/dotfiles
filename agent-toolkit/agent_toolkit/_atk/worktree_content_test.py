@@ -245,7 +245,8 @@ def test_stopped_save_returns_everything(
     if killed:
         assert _state(top) != before
         assert _git(top, "rev-parse", "--verify", _REF)
-        assert stash.put_back(_REF, cwd=top) == 0
+        assert not content.put_back(top, _REF)
+        assert stash.drop(_REF, cwd=top) == 0
     else:
         assert "変更は作業ツリーに戻した" in capsys.readouterr().err
 

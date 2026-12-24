@@ -16,6 +16,7 @@ from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
     import update_dotfiles  # noqa: E402
+    import update_dotfiles_apply  # noqa: E402
     import update_dotfiles_git  # noqa: E402
     import update_dotfiles_process  # noqa: E402
     import update_dotfiles_runtime  # noqa: E402
@@ -31,6 +32,7 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
         _git,
         _patch_real_pull,
         _prepare_dirty,
+        _push_upstream_change,
         _TimeoutPopen,
         _track_mise_lock,
     )
@@ -45,18 +47,31 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
-def test_save_worktree_uses_repository_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
+def _edit_both_ends(local: pathlib.Path, seed: pathlib.Path) -> None:
+    lines = [f"{number}\n" for number in range(9)]
+    (seed / "tracked.txt").write_text("".join(lines), encoding="utf-8")
+    _git(seed, "commit", "-am", "lines")
+    _git(seed, "push")
+    _git(local, "pull", "--quiet")
+    (seed / "tracked.txt").write_text("".join(["上流\n", *lines[1:]]), encoding="utf-8")
+    _git(seed, "commit", "-am", "ends")
+    _git(seed, "push")
+    _git(local, "fetch", "--quiet")
+    (local / "tracked.txt").write_text("".join([*lines[:-1], "手元\n"]), encoding="utf-8")
+
+
+def test_copy_worktree_uses_repository_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
     monkeypatch.setattr(
         subprocess,
         "Popen",
-        _fake_popen({}, calls, stdout_by_command={sys.executable: "refs/worktree/test\n"}),
+        _fake_popen({}, calls, stdout_by_command={sys.executable: "refs/worktree/test\ntree\n"}),
     )
 
-    assert update_dotfiles_stashing.save_worktree("test") == "refs/worktree/test"
+    assert update_dotfiles_stashing.copy_worktree("test") == ("refs/worktree/test", "tree")
     assert calls[0][0] == sys.executable
     assert pathlib.Path(calls[0][1]) == pathlib.Path(update_dotfiles.__file__).with_name("update_dotfiles_stash.py")
-    assert calls[0][2:] == ["save", "--label=test"]
+    assert calls[0][2:] == ["copy", "test"]
 
 
 @pytest.mark.usefixtures("real_stash_runtime")
@@ -66,7 +81,8 @@ def test_real_stash_runtime_keeps_development_state_isolated(tmp_path: pathlib.P
 
 @pytest.mark.usefixtures("real_stash_runtime")
 def test_alternate_index_is_passed_only_to_update_git(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    local, _seed, remote = _create_git_pair(tmp_path)
+    local, seed, remote = _create_git_pair(tmp_path)
+    _push_upstream_change(local, seed)
     (local / "tracked.txt").write_text("dirty\n", encoding="utf-8")
     plugin = local / "plugins" / "sample"
     subprocess.run(["git", "clone", "--quiet", str(remote), str(plugin)], check=True)  # noqa: S603, S607
@@ -95,7 +111,7 @@ def test_alternate_index_is_passed_only_to_update_git(monkeypatch: pytest.Monkey
     def index_of(predicate: Callable[[list[str]], bool]) -> set[str | None]:
         return {index for argv, index in seen if predicate(argv)}
 
-    stash = index_of(lambda argv: argv[0] == sys.executable and "save" in argv)
+    stash = index_of(lambda argv: argv[0] == sys.executable and "copy" in argv)
     main_pull = index_of(lambda argv: argv[:2] == ["chezmoi", "git"] and str(plugin) not in argv)
     assert len(stash) == 1 and None not in stash
     assert main_pull == stash
@@ -103,7 +119,7 @@ def test_alternate_index_is_passed_only_to_update_git(monkeypatch: pytest.Monkey
     assert index_of(lambda argv: argv[:2] == ["chezmoi", "init"]) == {None}
 
 
-def test_save_worktree_reports_launcher_failure(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_copy_worktree_reports_launcher_failure(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     real_popen = subprocess.Popen
 
     def popen(argv: list[str], **kwargs: Any) -> Any:
@@ -113,7 +129,7 @@ def test_save_worktree_reports_launcher_failure(monkeypatch: pytest.MonkeyPatch,
 
     monkeypatch.setattr(subprocess, "Popen", popen)
 
-    assert update_dotfiles_stashing.save_worktree("test") is None
+    assert update_dotfiles_stashing.copy_worktree("test") is None
     captured = capsys.readouterr()
     assert "未コミット内容の退避操作を開始できませんでした" in captured.err
     assert "Traceback" not in captured.err
@@ -139,7 +155,7 @@ def test_old_stash_timeout_continues_update_and_records_diagnostics(
     monkeypatch.setattr(update_dotfiles_git, "update_git_with_recovery", _REAL_UPDATE_GIT_WITH_RECOVERY)
     monkeypatch.setattr(update_dotfiles_git, "_git_operation_in_progress", lambda: False)
 
-    def git_capture(*args: str) -> subprocess.CompletedProcess[str]:
+    def git_capture(*args: str, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         if args[-1] == "index":
             return subprocess.CompletedProcess([], 0, str(tmp_path / "index"), "")
         if "status" in args or "--others" in args:
@@ -279,8 +295,8 @@ class TestStashLifecycle:
         1.0,
         reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.361秒。"),
     )
-    @pytest.mark.parametrize("pull_code,cleanup_failure", [(0, False), (7, False), (0, True), (7, True)])
-    def test_restored_changes_survive_cleanup_outcome(
+    @pytest.mark.parametrize("pull_code,cleanup_failure", [(0, False), (7, False), (0, True)])
+    def test_combined_changes_survive_cleanup_outcome(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
@@ -288,8 +304,8 @@ class TestStashLifecycle:
         pull_code: int,
         cleanup_failure: bool,
     ) -> None:
-        local, _seed, _remote = _create_git_pair(tmp_path)
-        (local / "tracked.txt").write_text("unstaged\n", encoding="utf-8")
+        local, seed, _remote = _create_git_pair(tmp_path)
+        _edit_both_ends(local, seed)
         (local / "staged.txt").write_text("staged\n", encoding="utf-8")
         _git(local, "add", "staged.txt")
         (local / "untracked.txt").write_text("untracked\n", encoding="utf-8")
@@ -307,7 +323,8 @@ class TestStashLifecycle:
 
         monkeypatch.setattr(update_dotfiles_stashing, "_run_worktree_stash", fail_drop)
         assert update_dotfiles.main() == (pull_code or int(cleanup_failure))
-        assert (local / "tracked.txt").read_text(encoding="utf-8") == "unstaged\n"
+        lines = (local / "tracked.txt").read_text(encoding="utf-8").splitlines()
+        assert lines == ["0" if pull_code else "上流", *map(str, range(1, 8)), "手元"]
         assert (local / "staged.txt").read_text(encoding="utf-8") == "staged\n"
         assert (local / "untracked.txt").read_text(encoding="utf-8") == "untracked\n"
         assert set(_git(local, "status", "--porcelain=v1").splitlines()) == {
@@ -320,155 +337,85 @@ class TestStashLifecycle:
         if cleanup_failure:
             diagnostic = capsys.readouterr().err
             ref = next(ref for ref in refs if ref.startswith("refs/worktree/"))
-            assert "復元は成功" in diagnostic
             assert f"atk worktree-stash drop {ref}" in diagnostic
             assert run_stash("drop", ref) is not None
             assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/atk/worktree-stash") == ""
 
-    @pytest.mark.parametrize("rebasing", [False, True])
-    def test_interrupted_pull_returns_uncommitted_changes(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, rebasing: bool
-    ) -> None:
+    def test_interrupted_pull_leaves_uncommitted_changes(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         local, seed, _remote = _create_git_pair(tmp_path)
-        (local / "tracked.txt").write_text("local commit\n", encoding="utf-8")
-        _git(local, "commit", "-am", "local")
-        head = _git(local, "rev-parse", "HEAD")
-        (seed / "tracked.txt").write_text("upstream\n", encoding="utf-8")
-        _git(seed, "commit", "-am", "upstream")
-        _git(seed, "push")
-        (local / "staged.txt").write_text("staged\n", encoding="utf-8")
-        _git(local, "add", "staged.txt")
-        (local / "tracked.txt").write_text("unstaged\n", encoding="utf-8")
-        (local / "日本語 space.txt").write_text("untracked\n", encoding="utf-8")
-        before = _git(local, "status", "--porcelain=v1")
+        _prepare_dirty(local)
+        _push_upstream_change(local, seed)
+        before = _dirty_snapshot(local)
         monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
 
         def pull(*_args: object, **_kwargs: object) -> int:
-            if rebasing:
-                assert not update_dotfiles_process.run_git_change("pull", "--rebase")
-            update_dotfiles_runtime.current_stage_title = "git pull"
             raise KeyboardInterrupt
 
         monkeypatch.setattr(update_dotfiles_process, "run_git_pull", pull)
-        restore = update_dotfiles_stashing.restore_worktree
-
-        def restore_during_second_interrupt(ref: str) -> bool:
-            signal.raise_signal(signal.SIGINT)
-            return restore(ref)
-
-        monkeypatch.setattr(update_dotfiles_stashing, "restore_worktree", restore_during_second_interrupt)
 
         with pytest.raises(KeyboardInterrupt):
             _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30)
 
-        assert update_dotfiles_runtime.current_stage_title == "git pull"
-        assert _git(local, "status", "--porcelain=v1") == before
-        assert (local / "tracked.txt").read_text(encoding="utf-8") == "unstaged\n"
-        assert _git(local, "rev-parse", "HEAD") == head
+        assert _dirty_snapshot(local) == before
         assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/atk/worktree-stash") == ""
 
-    @pytest.mark.parametrize("stage", ["save", "restore"])
-    def test_interrupt_outside_the_pull_keeps_uncommitted_changes_in_the_worktree(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, stage: str
-    ) -> None:
-        local, _seed, _remote = _create_git_pair(tmp_path)
-        (local / "tracked.txt").write_text("unstaged\n", encoding="utf-8")
-        (local / "日本語 space.txt").write_text("untracked\n", encoding="utf-8")
-        before = _git(local, "status", "--porcelain=v1")
-        monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
-        monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: 0)
-        run_stash = update_dotfiles_stashing._run_worktree_stash
-        restore = update_dotfiles_stashing.restore_worktree
-
-        def interrupted_stash(*arguments: str) -> subprocess.CompletedProcess[str] | None:
-            result = run_stash(*arguments)
-            if arguments[0] == stage:
-                signal.raise_signal(signal.SIGINT)
-            return result
-
-        def interrupted_restore(ref: str) -> bool:
-            if stage == "restore":
-                signal.raise_signal(signal.SIGINT)
-            return restore(ref)
-
-        monkeypatch.setattr(update_dotfiles_stashing, "_run_worktree_stash", interrupted_stash)
-        monkeypatch.setattr(update_dotfiles_stashing, "restore_worktree", interrupted_restore)
-
-        with pytest.raises(KeyboardInterrupt):
-            _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30)
-
-        assert _git(local, "status", "--porcelain=v1") == before
-        assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/atk/worktree-stash") == ""
-
-    @pytest.mark.parametrize("command", ["stash", "rebase", "checkout"])
-    def test_interrupt_after_failed_pull_restores_or_guides(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], command: str
+    def test_interrupt_while_the_changed_file_is_replaced_shows_the_copy(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         local, seed, _remote = _create_git_pair(tmp_path)
-        conflicting = command != "stash"
-        if conflicting:
-            (local / "tracked.txt").write_text("local commit\n", encoding="utf-8")
-            _git(local, "commit", "-am", "local")
-            (seed / "tracked.txt").write_text("upstream\n", encoding="utf-8")
-            _git(seed, "commit", "-am", "upstream")
-            _git(seed, "push")
-        (local / "tracked.txt").write_text("unstaged\n", encoding="utf-8")
-        before = _git(local, "status", "--porcelain=v1")
+        _push_upstream_change(local, seed)
+        _prepare_dirty(local)
+        before = _dirty_snapshot(local)
         monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+        monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: 0)
         change = update_dotfiles_process.run_git_change
-        interrupted: list[str] = []
 
-        def pull(*_args: object, **_kwargs: object) -> int:
-            assert not conflicting or not change("pull", "--rebase")
-            return 1
-
-        def interrupted_change(*arguments: str) -> bool:
-            if arguments[0] == command:
-                interrupted.append(command)
+        def interrupted_change(*arguments: str, **options: Any) -> bool:
+            if arguments[:3] == ("read-tree", "-m", "-u") and "--dry-run" not in arguments:
                 signal.raise_signal(signal.SIGINT)
-            return change(*arguments)
+            return change(*arguments, **options)
 
-        monkeypatch.setattr(update_dotfiles_process, "run_git_pull", pull)
         monkeypatch.setattr(update_dotfiles_process, "run_git_change", interrupted_change)
 
         with pytest.raises(KeyboardInterrupt):
             _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30)
 
-        assert interrupted == [command]
-        if conflicting:
-            assert _git(local, "status", "--porcelain=v1") == ""
-            assert _git(local, "rev-parse", "HEAD") == _git(seed, "rev-parse", "HEAD")
-            saved = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree")
-            assert f"git stash apply --index {saved}" in capsys.readouterr().err
-        else:
-            assert _git(local, "status", "--porcelain=v1") == before
+        assert _dirty_snapshot(local) == before
+        copied = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree")
+        assert f"git stash show -p --include-untracked {copied}" in capsys.readouterr().err
 
     @pytest.mark.windows
-    @pytest.mark.parametrize("origin", ["restore-conflict", "drop-failure", "reclaim-failure"])
+    @pytest.mark.parametrize("origin", ["conflict", "drop-failure", "reclaim-failure"])
     def test_left_backup_is_announced_then_deleted_after_retention(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], origin: str
     ) -> None:
-        local, _seed, _remote = _create_git_pair(tmp_path)
-        (local / "tracked.txt").write_text("unsaved\n", encoding="utf-8")
+        local, seed, _remote = _create_git_pair(tmp_path)
+        _push_upstream_change(local, seed)
+        if origin == "conflict":
+            (local / "tracked.txt").write_text("unsaved\n", encoding="utf-8")
+        else:
+            _git(local, "merge", "--quiet", "--ff-only", "@{upstream}")
+            _edit_both_ends(local, seed)
         monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
         created = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=8)
         clock = types.SimpleNamespace(
             time_ns=lambda: int(created.timestamp() * 1e9), monotonic=time.monotonic, sleep=time.sleep
         )
-        monkeypatch.setattr(update_dotfiles_git, "time", clock)
+        monkeypatch.setattr(update_dotfiles_apply, "time", clock)
         run_stash = update_dotfiles_stashing._run_worktree_stash
 
-        def pull(*_args: object, **_kwargs: object) -> int:
-            if origin == "reclaim-failure":
+        change = update_dotfiles_process.run_git_change
+
+        def unreclaimed(*arguments: str, **options: Any) -> bool:
+            if origin == "reclaim-failure" and arguments[0] == "update-ref":
                 raise update_dotfiles_process.GitReclaimError("残ったgitを回収できない")
-            if origin == "restore-conflict":
-                (local / "tracked.txt").write_text("復元を拒否する変更\n", encoding="utf-8")
-            return 0
+            return change(*arguments, **options)
 
         def stash(*arguments: str) -> subprocess.CompletedProcess[str] | None:
             return None if origin == "drop-failure" and arguments[0] == "drop" else run_stash(*arguments)
 
-        monkeypatch.setattr(update_dotfiles_process, "run_git_pull", pull)
+        monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: 0)
+        monkeypatch.setattr(update_dotfiles_process, "run_git_change", unreclaimed)
         monkeypatch.setattr(update_dotfiles_stashing, "_run_worktree_stash", stash)
         if origin == "reclaim-failure":
             with pytest.raises(update_dotfiles_process.GitReclaimError):
@@ -479,14 +426,14 @@ class TestStashLifecycle:
         assert left
         guidance = capsys.readouterr().err
         if origin == "reclaim-failure":
-            assert f"git stash apply --index {left}" in guidance
+            assert f"git stash show -p --include-untracked {left}" in guidance
 
         assert update_dotfiles_stash.sweep(cwd=local, now=created) == 0
         assert "から7日で自動削除" in capsys.readouterr().out
         assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree/", "refs/heads/update-dotfiles-*") == left
 
-        monkeypatch.setattr(update_dotfiles_git, "time", time)
-        monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: 0)
+        monkeypatch.setattr(update_dotfiles_apply, "time", time)
+        monkeypatch.setattr(update_dotfiles_process, "run_git_change", change)
         monkeypatch.setattr(update_dotfiles_stashing, "_run_worktree_stash", run_stash)
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
 
@@ -678,46 +625,6 @@ def test_update_pending_operation_explains_completion_and_abort(
     for text in ("git status", f"git {command}", "--continue", "--abort"):
         assert text in report["stderr_tail"]
         assert text in update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")
-
-
-@pytest.mark.cpu_limit(
-    1.0,
-    reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.400秒。"),
-)
-@pytest.mark.usefixtures("real_stash_runtime")
-@pytest.mark.parametrize("pull_code", [0, 7])
-def test_update_restore_overwrite_refusal_records_recovery(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-    sync_report_path: pathlib.Path,
-    pull_code: int,
-) -> None:
-    local, _seed, _remote = _create_git_pair(tmp_path)
-    (local / "tracked.txt").write_text("保存対象\n", encoding="utf-8")
-    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
-    monkeypatch.setattr(update_dotfiles_git, "update_git_with_recovery", _REAL_UPDATE_GIT_WITH_RECOVERY)
-    monkeypatch.setattr(update_dotfiles, "_run_step", lambda *_args, **_kwargs: (0, ""))
-
-    def overwrite(*_args: object, **_kwargs: object) -> int:
-        (local / "tracked.txt").write_text("復元を拒否する変更\n", encoding="utf-8")
-        return pull_code
-
-    monkeypatch.setattr(update_dotfiles_process, "run_git_pull", overwrite)
-    assert update_dotfiles.main() == (pull_code or 1)
-    assert (local / "tracked.txt").read_text(encoding="utf-8") == "復元を拒否する変更\n"
-    ref = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree").splitlines()[0]
-    log = update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")
-    assert f"git stash apply --index {ref}: exit=1" in log
-    assert "would be overwritten" in log
-    assert "復元に失敗" in log
-    assert "変更の採否がユーザーにしか決められない競合は、退避を保持したまま判断を求める" in log
-    assert f"git stash apply --index {ref}" in log
-    report = json.loads(sync_report_path.read_text(encoding="utf-8"))
-    assert "would be overwritten" in report["stderr_tail"]
-    assert "復元に失敗" in report["stderr_tail"]
-    assert ref in report["stderr_tail"]
-    assert not _git(local, "for-each-ref", "refs/heads/update-dotfiles-recovery-*")
 
 
 @pytest.mark.usefixtures("real_stash_runtime")

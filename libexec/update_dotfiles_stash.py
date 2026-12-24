@@ -15,7 +15,7 @@ import sys
 if __name__ == "__main__":
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "agent-toolkit"))
 
-from agent_toolkit._atk import outcome, worktree_stash  # noqa: E402
+from agent_toolkit._atk import outcome, worktree_content, worktree_stash  # noqa: E402
 from agent_toolkit._common import atomic_file, file_lock, private_notes  # noqa: E402
 from agent_toolkit._git import command as git_command  # noqa: E402
 from agent_toolkit._git import environment as git_environment  # noqa: E402
@@ -189,14 +189,21 @@ def sweep(*, cwd: pathlib.Path | None = None, now: datetime.datetime | None = No
         return 1
 
 
+def _copy(label: str) -> int:
+    code = worktree_stash.save(label, private_notes=private_notes.default_private_notes(), clear=False)
+    if code == 0:
+        print(worktree_content.saved_tree(pathlib.Path.cwd(), _STASH_PREFIX + label))
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     outcome.force_utf8_stdio()
     arguments = sys.argv[1:] if argv is None else argv
     with git_environment.index_scope(os.environ.get("GIT_INDEX_FILE")):
         if arguments == ["sweep"]:
             return sweep()
-        if len(arguments) == 2 and arguments[0] == "put-back":
-            return worktree_stash.put_back(arguments[1])
+        if len(arguments) == 2 and arguments[0] == "copy":
+            return _copy(arguments[1])
         parser = argparse.ArgumentParser(description=__doc__)
         worktree_stash.build_parser(parser)
         return worktree_stash.dispatch(parser.parse_args(arguments), private_notes=private_notes.default_private_notes())
