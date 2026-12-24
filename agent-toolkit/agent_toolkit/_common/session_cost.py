@@ -227,32 +227,6 @@ def _price_usage(model: str | None, usage: Mapping[str, Any]) -> tuple[dict[str,
 _ChargeIdentity = tuple[object, ...]
 
 
-@dataclasses.dataclass
-class ChargeLedger:
-    charges: dict[_ChargeIdentity, tuple[datetime.datetime | None, float]] = dataclasses.field(default_factory=dict)
-    covered: set[_ChargeIdentity] = dataclasses.field(default_factory=set)
-    snapshot: tuple[datetime.datetime | None, float] | None = None
-    unseparated: bool = False
-    covered_until: datetime.datetime | None = None
-
-
-def _covered_until(entries: list[dict[str, Any]], snapshot: _Snapshot) -> datetime.datetime | None:
-    """累計の後の応答を含むと見なすと使用額を少なく見積もるため、時刻が確かな範囲だけを含むとする。
-    2026-12-21、この端末でサブエージェントを使った59会話では、この時刻より後の子の応答は0件だった。
-    pyfltr: allow-comment(判断の理由)
-    """
-    if snapshot.timestamp is not None:
-        return snapshot.timestamp
-    return max(
-        (
-            stamp
-            for entry in entries[: snapshot.line]
-            if (stamp := display_time.parse_or_utc(entry.get("timestamp"))) is not None
-        ),
-        default=None,
-    )
-
-
 def _weekly_charge_identity(
     engine: str,
     entry: dict[str, Any],
@@ -281,72 +255,11 @@ def _identified_samples(
         yield line, moment, model, usage, _weekly_charge_identity(engine, entry, moment, model, usage, occurrences)
 
 
-def weekly_record_ledger(
-    record: CostRecord, start: datetime.datetime, end: datetime.datetime, *, itemize_untimed: bool = False
-) -> ChargeLedger:
-    """累計には期間外の応答も含まれうるため、turnの期間の精算はこちらを使う。 pyfltr: allow-comment(判断の理由)"""
-    ledger = ChargeLedger()
-    snapshot = _snapshot(record.entries) if record.engine == "claude" else None
-    if itemize_untimed and snapshot is not None and snapshot.timestamp is None:
-        snapshot = None
-    if snapshot is not None and snapshot.amount:
-        if snapshot.timestamp is None:
-            ledger.unseparated = True
-        elif snapshot.timestamp >= start:
-            prefix = record.entries[: snapshot.line + 1]
-            first = min(
-                (stamp for entry in prefix if (stamp := display_time.parse_or_utc(entry.get("timestamp"))) is not None),
-                default=snapshot.timestamp,
-            )
-            if first < start or (first < end <= snapshot.timestamp):
-                ledger.unseparated = True
-            elif snapshot.timestamp < end:
-                ledger.snapshot = (snapshot.timestamp, snapshot.amount)
-                ledger.covered_until = snapshot.timestamp
-
-    samples = (
-        _other_usages(record.entries, "agy")
-        if record.engine == "gemini"
-        else _claude_usages(record.entries)
-        if record.engine == "claude"
-        else _codex_usages(record.entries, recover_cumulative=True)
-    )
-    for line, moment, model, usage, key in _identified_samples(record.engine, samples):
-        if snapshot is not None and line <= snapshot.line:
-            if snapshot.timestamp is not None and (
-                (snapshot.timestamp < start and moment is not None and moment >= start)
-                or (snapshot.timestamp >= start and moment is None)
-            ):
-                ledger.unseparated = True
-            if ledger.snapshot is not None:
-                ledger.covered.add(key)
-            continue
-        if moment is None:
-            ledger.unseparated = True
-        elif start <= moment < end:
-            if usage is None or (amount := _price_usage(model, usage)[1]) is None:
-                ledger.unseparated = True
-            else:
-                ledger.charges[key] = (moment, amount)
-    return ledger
-
-
-def legacy_record_ledger(record: CostRecord) -> ChargeLedger:
-    ledger = ChargeLedger()
-    estimate_record(record, ledger=ledger)
-    return ledger
-
-
-def estimate_record(
-    record: CostRecord, *, covered_by: _Snapshot | None = None, ledger: ChargeLedger | None = None
-) -> CostEstimate:
+def estimate_record(record: CostRecord, *, covered_by: _Snapshot | None = None) -> CostEstimate:
     result = CostEstimate()
     snapshot = _snapshot(record.entries) if record.engine == "claude" and covered_by is None else None
     if snapshot is not None:
         result.reported_usd = snapshot.amount
-        if ledger is not None and snapshot.amount:
-            ledger.snapshot = (snapshot.timestamp, snapshot.amount)
-            ledger.covered_until = _covered_until(record.entries, snapshot)
     samples = (
         _claude_usages(record.entries)
         if record.engine == "claude"
@@ -354,28 +267,11 @@ def estimate_record(
         if record.engine == "codex"
         else _other_usages(record.entries, record.engine)
     )
-    canonical = (
-        {
-            line: key
-            for line, _, _, _, key in _identified_samples("codex", _codex_usages(record.entries, recover_cumulative=True))
-        }
-        if ledger is not None and record.engine == "codex"
-        else {}
-    )
-    identified = (
-        _identified_samples(record.engine, samples)
-        if ledger is not None
-        else (
-            (line, display_time.parse_or_utc(entry.get("timestamp")) if covered_by is not None else None, model, usage, ())
-            for line, entry, model, usage in samples
-        )
-    )
-    for line, moment, model, usage, key in identified:
+    for line, entry, model, usage in samples:
         if snapshot is not None and line <= snapshot.line:
-            if ledger is not None and ledger.snapshot is not None:
-                ledger.covered.add(key)
             continue
         if covered_by is not None:
+            moment = display_time.parse_or_utc(entry.get("timestamp"))
             if moment is None or covered_by.timestamp is None:
                 result.incomplete = True
                 continue
@@ -390,8 +286,6 @@ def estimate_record(
                 result.unknown_tokens[key] += value
         else:
             result.usage_estimate_usd += amount
-            if ledger is not None:
-                ledger.charges[canonical.get(line, key)] = (moment, amount)
     return result
 
 

@@ -27,11 +27,6 @@ def _cost_record(item: _CollectedRecord, fallback_engine: str) -> session_cost.C
     )
 
 
-def legacy_payg_ledger(engine: str, path: Path, entries: list[dict[str, Any]]) -> session_cost.ChargeLedger:
-    family, _ = _collect_records(str(path), [_Record(line, "", entry) for line, entry in enumerate(entries, 1)], main_only=True)
-    return session_cost.legacy_record_ledger(_cost_record(family[0], engine))
-
-
 def estimate_detail_cost(
     engine: str,
     path: Path,

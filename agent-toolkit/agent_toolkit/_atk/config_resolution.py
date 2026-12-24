@@ -88,12 +88,10 @@ def payg_budget_status(
     include_reservations: bool = True,
 ) -> payg_budget.PaygBudgetStatus:
     raw_budget = resolve_mutable_setting(payg_budget.budget_setting_key(engine))
-    codex_payg = resolve_mutable_setting("codex_payg_provider")
     account = payg_budget.parse_account(resolve_mutable_setting(payg_budget.account_setting_key(engine)))
     status = payg_budget.check_payg_budget(
         engine,
         raw_budget,
-        codex_payg_provider=codex_payg,
         include_usage_when_disabled=include_usage_when_disabled,
         account=account,
     )
@@ -116,7 +114,6 @@ def open_payg_turn(
     return payg_spending.default().open(
         payg_budget_status(engine, refresh_peers=True, include_reservations=False),
         reserve_shared=payg_remote.reserve,
-        codex_payg_provider=resolve_mutable_setting("codex_payg_provider"),
         launch=launch,
         turn=turn,
         model=model,

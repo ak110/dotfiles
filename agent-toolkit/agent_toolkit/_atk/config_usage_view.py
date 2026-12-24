@@ -26,11 +26,11 @@ from agent_toolkit._common.usage_settings import deadline, read_metadata, read_s
 
 def _payg_reservation_text(budget: payg_budget.PaygBudgetStatus) -> str:
     try:
-        reserved = payg_spending.default().reserved_usd(budget.engine, budget.account)
+        reserved = payg_spending.default().reserved_usd(budget.engine) + budget.peer_reserved_usd
     except OSError, ValueError:
         return "、仮計上=取得不明"
     available = max(0.0, (budget.remaining_usd or 0.0) - reserved - budget.margin_usd)
-    qualification = "（精算前の参考額。仮計上は終了済みの未精算分も含む）" if reserved > 0 else ""
+    qualification = "（仮計上は動いている仕事の見込み額のうち、まだ記録にない分）" if reserved > 0 else ""
     return f"、仮計上=${reserved:.2f}、新しい起動に使える額=${available:.2f}{qualification}"
 
 

@@ -399,7 +399,6 @@ def dispatch(
             payg_budget.check_payg_budget(
                 engine,
                 resolve(payg_budget.budget_setting_key(engine)),
-                codex_payg_provider=resolve("codex_payg_provider"),
                 include_usage_when_disabled=True,
                 account=payg_budget.parse_account(resolve(payg_budget.account_setting_key(engine))),
             ),

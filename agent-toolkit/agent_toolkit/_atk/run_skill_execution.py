@@ -718,6 +718,7 @@ def _open_payg_turn(
     else:
         kind = None
     if kind != "payg":
+        payg_spending.default().leave(session_id)
         return None
     return config_resolution.open_payg_turn(
         orchestrator,
@@ -735,4 +736,4 @@ def _settle_payg_turn(turn: payg_spending.Turn, launched: list[bool], writer: _r
         spending.end(turn, "finished", session_id=writer.record.session_id)
     else:
         spending.end(turn, "launch_failed")
-    spending.settle()
+    spending.refresh(turn.engine)
