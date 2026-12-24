@@ -114,7 +114,7 @@ class Runner(RequestHandler):
         with agents_db.snapshot(self.connection):
             started = [
                 child["id"]
-                for child in agents_db.children(self.connection, self.agent_id)
+                for child in agents_db.children(self.connection, self.agent_id, unsettled=True)
                 if child["id"] not in session.live_child_session_ids
                 and (
                     agents_db.working(self.connection, child)

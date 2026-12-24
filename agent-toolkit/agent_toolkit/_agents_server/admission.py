@@ -170,7 +170,7 @@ def _observe(
     only_waiting: set[object] = set()
     cutoff = status_reader.heartbeat_cutoff()
     for root_session_id in shared_layout.list_root_session_ids(state_root):
-        snapshot = status_reader.load_root(root_session_id, state_root, cutoff=cutoff)
+        snapshot = status_reader.load_root(root_session_id, state_root, cutoff=cutoff, agents=())
         sessions.update(snapshot.sessions)
         failures.extend(snapshot.failures)
         owners = {
@@ -178,6 +178,7 @@ def _observe(
             for value in snapshot.sessions.values()
             if isinstance(value.get("owner_status_file"), str) and isinstance(value.get("host_session_id"), str)
         }
+        owners |= agents_db.owners(root_session_id, state_root)
         only_waiting.update(host for owner, host in owners if _wait_running(root_session_id, owner, state_root))
     for key, refusal in refusals.items():
         if refusal["claimed_at"] is None:
