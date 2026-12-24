@@ -6,12 +6,6 @@ from agent_toolkit._git import command as git_command
 
 QUERY_TIMEOUT_SECONDS = 60
 
-# serveの画面のスクリプトが変わったら、模擬DOMで動かすNodeの画面試験を変わった試験と同じく実行する。
-# 画面のスクリプトと試験の模擬DOMの食い違いは、importでは選べずpush後のCIで初めて見つかったため。
-# pyfltr: allow-comment(判断の理由)
-_SCREEN_SCRIPT_DIRECTORY = "agent-toolkit/agent_toolkit/_atk/serve/static/"
-_SCREEN_SCRIPT_RUNNER = "_run_node_ui"
-
 
 def _module_name(root: pathlib.Path, relative: str) -> str:
     path = pathlib.PurePosixPath(relative)
@@ -105,16 +99,3 @@ def importing_tests(root: pathlib.Path, base: str) -> list[str]:
         if any(_used_modules(root, supports[name], cache) & modules for name in used if name in supports):
             selected.append(path)
     return selected
-
-
-def screen_script_tests(root: pathlib.Path, paths: list[str]) -> list[str]:
-    directory = root / _SCREEN_SCRIPT_DIRECTORY
-    if not any(pathlib.Path(path).is_relative_to(directory) for path in paths):
-        return []
-    listed = git_command.run(
-        ["grep", "-l", "-F", _SCREEN_SCRIPT_RUNNER, "--", "*_test.py"],
-        root,
-        capture_output=True,
-        timeout=QUERY_TIMEOUT_SECONDS,
-    ).stdout
-    return sorted(str(root / os.fsdecode(name)) for name in listed.splitlines() if name)

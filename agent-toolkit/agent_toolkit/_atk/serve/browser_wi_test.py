@@ -1,4 +1,5 @@
 import functools
+import os
 import urllib.parse
 
 import playwright.async_api
@@ -29,9 +30,11 @@ pytestmark = [
 async def test_effect_check_uses_generic_metadata_display(browser_harness: _BrowserHarness) -> None:
     path = _entry_path(browser_harness.root, "effect.md")
     path.write_text(
-        "---\ntype: awi\nstate: adopted\neffect_check: confirmed\nconfirmation: required\n---\n\n本文\n",
+        "---\ntype: awi\nstate: adopted\neffect_check: confirmed\nconfirmation: required\n"
+        "target_repo: example/repo\nsource: agent\nvalues: [one, {enabled: yes}]\n---\n\n本文\n",
         encoding="utf-8",
     )
+    os.utime(path, (0, 0))
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/?filename=" + path.name)
     dialog = page.locator("#detail-dialog")
@@ -40,7 +43,17 @@ async def test_effect_check_uses_generic_metadata_display(browser_harness: _Brow
     await playwright.async_api.expect(dialog.locator("#detail-metadata").get_by_text("状態", exact=True)).to_have_count(0)
     await playwright.async_api.expect(dialog.locator("#detail-metadata dt").filter(has_text="effect_check")).to_have_count(1)
     await playwright.async_api.expect(dialog.locator("#detail-metadata dd").filter(has_text="confirmed")).to_have_count(1)
-    await playwright.async_api.expect(dialog.locator("#detail-metadata dt").filter(has_text="confirmation")).to_have_count(1)
+    await playwright.async_api.expect(dialog.locator("#detail-metadata dt")).to_have_text(
+        ["effect_check", "confirmation", "target_repo", "source", "values", "updated_at"]
+    )
+    assert await dialog.locator("#detail-metadata dd").all_text_contents() == [
+        "confirmed",
+        "required",
+        "repo",
+        "agent",
+        '[\n  "one",\n  {\n    "enabled": "yes"\n  }\n]',
+        "1970-01-01T09:00:00+09:00",
+    ]
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -194,6 +207,11 @@ async def test_hold_and_rejected_details_offer_recovery_operations(browser_harne
         "<!-- ユーザーはこの行以降に回答を追記する -->\n",
         encoding="utf-8",
     )
+    working = _entry_path(harness.root, "working-awi.md")
+    working.write_text(
+        "---\ntype: awi\nstate: processing\ntarget_repo: held/repo\nsource: session-review\n---\n\n処理中の本文\n",
+        encoding="utf-8",
+    )
     await page.goto(browser_harness.base_url + "/")
     await _open_filters(page)
     await page.locator("#state-filter").select_option("all")
@@ -203,6 +221,7 @@ async def test_hold_and_rejected_details_offer_recovery_operations(browser_harne
     for button_name in ("編集", "採用", "却下", "保留を解除", "削除"):
         await playwright.async_api.expect(detail.get_by_role("button", name=button_name, exact=True)).to_be_visible()
     await playwright.async_api.expect(detail.locator("#user-comment-button")).to_be_visible()
+    await playwright.async_api.expect(detail.locator("#return-to-inbox-button")).to_be_hidden()
     await page.keyboard.press("Escape")
 
     await page.locator('.entry-select[data-key="held-question.md"]').click()
@@ -216,6 +235,18 @@ async def test_hold_and_rejected_details_offer_recovery_operations(browser_harne
     await page.locator('.entry-select[data-key="rejected.md"]').click()
     await playwright.async_api.expect(detail.get_by_role("button", name="inboxへ戻す", exact=True)).to_be_visible()
     await playwright.async_api.expect(detail.locator("#hold-button")).to_be_visible()
+    for hidden in ("adopt", "reject", "unhold"):
+        await playwright.async_api.expect(detail.locator(f"#{hidden}-button")).to_be_hidden()
+    await page.keyboard.press("Escape")
+
+    held = _entry_path(harness.root, "held-awi.md")
+    for path, action, state in ((working, "adopt", "adopted"), (held, "reject", "rejected")):
+        await page.locator(f'.entry-select[data-key="{path.name}"]').click()
+        await playwright.async_api.expect(detail.locator("#unhold-button")).to_be_visible(visible=path == held)
+        await detail.locator(f"#{action}-button").click()
+        await detail.locator(f"#confirm-{action}-button").click()
+        await playwright.async_api.expect(detail).to_be_hidden()
+        assert wi_entries.entry_state_of(path) == state
 
 
 @pytest.mark.asyncio(loop_scope="session")

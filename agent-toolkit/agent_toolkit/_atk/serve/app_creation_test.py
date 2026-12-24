@@ -19,7 +19,7 @@ from agent_toolkit._testing.serve_app_support import (
     _saved_files,
     _serve_app,
 )
-from agent_toolkit._testing.serve_support import _BATCH_TEXT, _patch_batch_repo_operations, _run_node_ui
+from agent_toolkit._testing.serve_support import _BATCH_TEXT, _patch_batch_repo_operations
 
 
 @pytest.mark.asyncio
@@ -386,124 +386,6 @@ async def test_batch_api_imports_entries(tmp_path: pathlib.Path, monkeypatch: py
     assert entry_path(tmp_path, "keep.md").read_text(encoding="utf-8") == (
         "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: awi\n---\n\n取り込む本文\n"
     )
-
-
-def test_normal_creation_omits_empty_target_repo_from_payload() -> None:
-    result = _run_node_ui(
-        """
-elements['create-dialog'].open = true;
-dialogStack.push('create-dialog');
-elements['create-content'].value = '---\\ntarget_repo: example/repo\\n---\\n\\n本文';
-fetchHandler = async (url) => {
-  if (url.endsWith('/api/entries')) {
-    return {ok: true, status: 201, statusText: 'Created', json: async () => ({filenames: ['new.md']})};
-  }
-  if (url.endsWith('/api/repos?status=all')) {
-    return {ok: true, status: 200, statusText: 'OK', json: async () => ({repos: []})};
-  }
-  return {ok: true, status: 200, statusText: 'OK', json: async () => ({entries: [], warnings: []})};
-};
-await createEntry({preventDefault() {}});
-const call = fetchCalls.find(item => item.url.endsWith('/api/entries'));
-process.stdout.write(JSON.stringify({body: JSON.parse(call.options.body)}));
-"""
-    )
-    assert result == {
-        "body": {
-            "type": "awi",
-            "messages": ["---\ntarget_repo: example/repo\n---\n\n本文"],
-            "raw_text": "---\ntarget_repo: example/repo\n---\n\n本文",
-        }
-    }
-
-
-def test_normal_creation_reports_auto_batch_import_and_ignored_fields() -> None:
-    result = _run_node_ui(
-        """
-elements['create-dialog'].open = true;
-dialogStack.push('create-dialog');
-elements['create-kind'].value = 'uwi';
-updateCreateFields();
-elements['create-content'].value = '  show形式テキスト  ';
-elements['create-target'].value = 'example/repo';
-fetchHandler = async (url) => {
-  if (url.endsWith('/api/entries')) {
-    return {
-      ok: true, status: 201, statusText: 'Created',
-      json: async () => ({
-        batch: true, filenames: ['new.md'], mapping: {'old.md': 'new.md'}, skipped: [],
-        warnings: ['依存先が不在'], ignored_fields: ['target_repo', 'question_type']
-      })
-    };
-  }
-  if (url.endsWith('/api/repos?status=all')) {
-    return {ok: true, status: 200, statusText: 'OK', json: async () => ({repos: []})};
-  }
-  return {ok: true, status: 200, statusText: 'OK', json: async () => ({entries: [], warnings: []})};
-};
-await createEntry({preventDefault() {}});
-const call = fetchCalls.find(item => item.url.endsWith('/api/entries'));
-process.stdout.write(JSON.stringify({body: JSON.parse(call.options.body), toast: elements['toast'].textContent}));
-"""
-    )
-    assert result["body"]["raw_text"] == "  show形式テキスト  "
-    assert result["body"]["messages"] == ["show形式テキスト"]
-    assert result["toast"] == (
-        "［WI / node-test / /notes / 項目登録］show形式の本文のため一括登録として取り込みました。"
-        "1件を取り込みました。改名: old.md -> new.md"
-        " 使わなかった入力欄: target-repo、回答形式 警告: 依存先が不在"
-    )
-
-
-def test_late_creation_error_uses_destination_dialog_diagnostic() -> None:
-    result = _run_node_ui(
-        r"""
-async function exercise(code, openDetail) {
-  elements['create-dialog'].open = true;
-  dialogStack.push('create-dialog');
-  elements['create-content'].value = '---\ntarget_repo: example/repo\n---\n\n合成の本文';
-  let markStarted;
-  const started = new Promise(resolve => { markStarted = resolve; });
-  let complete;
-  fetchHandler = async (url, options) => {
-    if (url.endsWith('/api/entries') && options.method === 'POST') {
-      markStarted();
-      return new Promise(resolve => { complete = resolve; });
-    }
-    return {ok: true, status: 200, statusText: 'OK', json: async () => ({entries: [], warnings: []})};
-  };
-  const sending = createEntry({preventDefault() {}});
-  await started;
-  closeDialog(elements['create-dialog']);
-  if (openDetail) {
-    elements['detail-dialog'].open = true;
-    dialogStack.push('detail-dialog');
-  }
-  const payload = {error: '合成の理由', next_action: '合成の復旧案内'};
-  if (code) payload.code = code;
-  complete({ok: false, status: 403, statusText: 'Forbidden', json: async () => payload});
-  await sending;
-  if (openDetail) {
-    const message = elements['detail-alert'].textContent;
-    closeDialog(elements['detail-dialog']);
-    return message;
-  }
-  return elements['operation-notice-message'].textContent;
-}
-const failureDetail = await exercise(null, true);
-const syncDetail = await exercise('sync_incomplete', true);
-const failureOutside = await exercise(null, false);
-const syncOutside = await exercise('sync_incomplete', false);
-process.stdout.write(JSON.stringify({failureDetail, syncDetail, failureOutside, syncOutside}));
-"""
-    )
-    message = "合成の理由。次の操作: 合成の復旧案内"
-    assert result == {
-        "failureDetail": f"項目を追加できませんでした。 {message} ［WI / node-test / /notes］",
-        "syncDetail": f"{message} ［WI / node-test / /notes］",
-        "failureOutside": f"項目を追加できませんでした。 ［WI / node-test / /notes / 項目登録］{message}",
-        "syncOutside": f"［WI / node-test / /notes / 項目登録］{message}",
-    }
 
 
 @pytest.mark.asyncio

@@ -16,6 +16,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _fetch_json,
+    _open_filters,
     _wait_connected,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
@@ -135,6 +136,10 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
     assert repeated["skipped"] == ["imported.md"]
     assert {path: path.read_bytes() for path in harness.root.rglob("*.md")} == before
 
+    await _open_filters(page)
+    await page.locator("#kind-filter").select_option("uwi")
+    await page.locator("#search-input").fill("新しい項目を隠す条件")
+    await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
     await page.get_by_role("button", name="新規追加").click()
     await create_dialog.wait_for(state="visible")
     await playwright.async_api.expect(create_dialog.locator("#create-repo-fields")).to_be_visible()
@@ -149,6 +154,10 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
     detail = page.locator("#detail-dialog")
     await playwright.async_api.expect(detail).to_be_hidden()
     await page.locator("#entry-list .entry-row").filter(has_text="frontmatter指定の本文").wait_for(state="visible")
+    assert len(harness.operations.add_calls) == 1
+    await playwright.async_api.expect(page.locator("#wi-mode-normal")).to_be_checked()
+    await playwright.async_api.expect(page.locator("#kind-filter")).to_have_value("all")
+    await playwright.async_api.expect(page.locator("#search-input")).to_have_value("")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -175,7 +184,6 @@ async def test_create_dialog_auto_switches_show_format_to_batch(browser_harness:
     await playwright.async_api.expect(create_dialog.locator("#choice-fields")).to_be_visible()
     await question_type.select_option("post-approval")
     await playwright.async_api.expect(create_dialog.locator("#choice-fields")).to_be_hidden()
-    await question_type.select_option("yes-no")
     await create_dialog.locator("#create-target").select_option("github.com/ignored/repo")
     show_text = (
         "## target_repo: batch/repo\n"
@@ -195,7 +203,7 @@ async def test_create_dialog_auto_switches_show_format_to_batch(browser_harness:
     await notice.wait_for(state="visible")
 
     await playwright.async_api.expect(page.locator("#operation-notice-message")).to_have_text(
-        re.compile(r"1件を取り込みました。.*使わなかった入力欄: target-repo$")
+        re.compile(r"1件を取り込みました。.*使わなかった入力欄: target-repo、回答形式$")
     )
     await page.locator('.entry-select[data-key="auto-imported.md"]').wait_for(state="visible")
     assert harness.operations.batch_calls[-1] == show_text
@@ -357,6 +365,9 @@ async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(
             )
         await dialog.get_by_role("button", name=submit, exact=True).click()
         await playwright.async_api.expect(field).to_be_focused()
+        await playwright.async_api.expect(field).to_have_attribute("aria-invalid", "true")
+        if case == "both":
+            await playwright.async_api.expect(dialog.locator("#create-choices")).to_have_attribute("aria-invalid", "true")
         error = dialog.locator(f"#{input_id}-error")
         await playwright.async_api.expect(error).to_be_visible()
 
@@ -422,6 +433,7 @@ async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _Br
 
     await playwright.async_api.expect(create_dialog.locator("#create-alert")).to_contain_text("追加処理に失敗しました")
     await playwright.async_api.expect(create_dialog.locator("#create-alert")).to_be_visible()
+    await playwright.async_api.expect(create_dialog.locator("#create-content")).to_be_focused()
     await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()
     await page.unroute("**/api/entries", fail_create)
 

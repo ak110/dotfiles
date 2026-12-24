@@ -77,6 +77,9 @@ async def test_detail_reason_and_action_precede_storage_in_browser(
     )
     await expect(alert).to_have_text(expected)
     await expect(alert).to_be_in_viewport()
+    await expect(detail.locator(field)).to_be_focused()
+    await expect(detail.locator(field)).to_have_value("合成の回答" if answer else _FREE_FORM_UWI + "\n合成の追記\n")
+    await expect(detail.locator(submit)).to_be_enabled()
     positions = await alert.locator(":scope > span").evaluate(
         """(element, labels) => {
           const text = element.firstChild;

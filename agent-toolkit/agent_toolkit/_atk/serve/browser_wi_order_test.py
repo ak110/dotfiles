@@ -11,7 +11,13 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _browser_fixture,
+    _BrowserHarness,
+    _observe_screen_requests,
+    _wait_connected,
+    _wait_screen_requests_consumed,
+)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _AGENT_AWI,
@@ -390,6 +396,7 @@ async def test_unread_update_is_shown_before_closing_the_entry(browser_harness: 
         await page.locator(f"#confirm-{action}-button").click()
     await _expect(detail).to_be_hidden()
     assert wi_entries.entry_state_of(path) == ("rejected" if action == "reject" else "adopted")
+    assert confirm or "判断の理由" in path.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("replied", [False, True])
@@ -645,3 +652,113 @@ async def test_change_during_opening_is_shown_in_the_detail(browser_harness: _Br
     await _expect(page.locator(".entry-row").filter(has_text="書き換えた題名")).to_have_count(1)
     held.release.set()
     await _expect(page.locator("#detail-content")).to_contain_text("書き換えた題名")
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_late_reload_of_a_closed_entry_does_not_replace_the_next(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write(harness, "target.md", _AGENT_AWI)
+    _write(harness, "next.md", _AGENT_AWI)
+    await _observe_screen_requests(page)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    held = _Held("GET")
+    await page.route("**/api/entries/target.md", held)
+    _write(harness, "target.md", _AGENT_AWI.replace("変更操作の対象", "閉じた項目"))
+    harness.current_state.publish()
+    await held.started.wait()
+    await detail.locator("#detail-close-button").click()
+    await _open(page, "next.md")
+    held.release.set()
+    await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _expect(detail.locator("#detail-filename")).to_have_text("next.md")
+    await _expect(detail.locator("#detail-content")).not_to_contain_text("閉じた項目")
+
+
+@routed_responses
+@pytest.mark.parametrize("opened", [False, True], ids=["list", "detail"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failure_after_closing_the_creation_dialog_is_reported(browser_harness: _BrowserHarness, opened: bool) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write(harness, "next.md", _AGENT_AWI)
+    await page.goto(harness.base_url + "/")
+    notice, detail = page.locator("#operation-notice"), page.locator("#detail-dialog")
+    for code, reason in (("refused", "合成の理由"), ("sync_incomplete", "合成の理由。")):
+        payload = {"error": reason, "next_action": "合成の復旧案内", "code": code}
+        held = _Held("POST", {"status": 403, "json": payload})
+        await page.route("**/api/entries", held)
+        await page.locator("#create-button").click()
+        await page.locator("#create-content").fill("---\ntarget_repo: example/repo\n---\n\n合成の本文")
+        await page.locator("#create-submit-button").click()
+        await held.started.wait()
+        await page.locator("#create-close-button").click()
+        if opened:
+            await _open(page, "next.md")
+        held.release.set()
+        shown = detail.locator("#detail-alert") if opened else notice
+        await _expect(shown).to_contain_text("合成の理由。次の操作: 合成の復旧案内")
+        failed = "項目を追加できませんでした。"
+        await (_expect(shown).to_contain_text if code == "refused" else _expect(shown).not_to_contain_text)(failed)
+        if opened:
+            await detail.locator("#detail-close-button").click()
+        await page.locator("#operation-notice-close-button").click()
+        await _expect(notice).to_be_hidden()
+        await page.unroute("**/api/entries", held)
+
+
+@routed_responses
+@pytest.mark.parametrize("next_detail", ["closed", "different", "reopened"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_conflict_check_ending_after_closing_leaves_the_current_input(
+    browser_harness: _BrowserHarness, next_detail: str
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    operations = ("save", "answer", "user-comment")
+    written = [
+        _write(harness, f"{name}-{operation}.md", _DETAIL_MUTATION_CASES[operation].content)
+        for operation in operations
+        for name in ("sent", "next")
+    ]
+    before = [path.read_text(encoding="utf-8") for path in written]
+    await page.goto(harness.base_url + "/")
+    detail, notice = page.locator("#detail-dialog"), page.locator("#operation-notice")
+    for operation in operations:
+        case, sent = _DETAIL_MUTATION_CASES[operation], f"sent-{operation}.md"
+        assert case.field is not None
+        field, submit = page.locator(case.field[0]), page.locator(case.submit)
+        checking = _Held("GET", {"status": 403, "json": {"error": "確認の失敗"}} if operation == "answer" else None)
+        await _open(page, sent)
+        await page.route(f"**/api/entries/{sent}", checking)
+        rejected = _Held("PUT" if operation == "save" else "POST", _REJECTED)
+        rejected.release.set()
+        await page.route(f"**/api/entries/{sent}" if operation == "save" else case.route, rejected)
+        typed = await _submit(page, operation)
+        await checking.started.wait()
+        await detail.locator("#detail-close-button").click()
+        if next_detail == "reopened":
+            await page.locator(f'.entry-select[data-key="{sent}"]').click()
+        elif next_detail == "different":
+            await _open(page, f"next-{operation}.md")
+            if case.mode_button is not None:
+                await _open_detail_more_if_needed(page, case.mode_button)
+                await page.locator(case.mode_button).click()
+            await field.fill("新しい入力")
+        checking.release.set()
+        shown = detail.locator("#detail-alert") if next_detail == "different" else notice
+        await _expect(shown).to_contain_text(sent)
+        await _expect(shown).to_contain_text("他プロセスが対象を変更しました")
+        await _expect(shown).to_contain_text("書きかけは残っています")
+        if next_detail != "closed":
+            await _expect(detail).to_be_visible()
+            if next_detail == "reopened" and case.mode_button is not None:
+                await _open_detail_more_if_needed(page, case.mode_button)
+                await page.locator(case.mode_button).click()
+            await _expect(field).to_have_value("新しい入力" if next_detail == "different" else typed)
+            await _expect(submit).to_be_enabled()
+            await _expect(detail.locator("#detail-status")).to_be_hidden()
+            await detail.locator("#detail-close-button").click()
+        await page.locator("#operation-notice-close-button").click()
+        await _expect(notice).to_be_hidden()
+    assert [path.read_text(encoding="utf-8") for path in written] == before

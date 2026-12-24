@@ -137,6 +137,10 @@ async def test_invalid_state_warning_shows_saved_path_and_fix_action(browser_har
         harness.current_state.publish()
     await playwright.async_api.expect(page.locator("#list-warning-details")).not_to_have_attribute("open", "")
     await playwright.async_api.expect(summary).to_contain_text("2件")
+    path.unlink()
+    _entry_path(harness.root, "invalid.md").unlink()
+    harness.current_state.publish()
+    await playwright.async_api.expect(page.locator("#list-warning-box")).to_be_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -372,3 +376,83 @@ async def test_normal_detail_deleted_after_retry_clears_common_notice(browser_ha
     await expect(page.locator("#detail-dialog")).to_be_hidden()
     await expect(page.locator("#operation-notice")).to_contain_text("削除されたため")
     assert attempts == 3
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_finished_sync_leaves_focus_where_the_user_moved_it(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(browser_harness.base_url + "/")
+    row = page.locator('.entry-select[data-key="awi.md"]')
+    await row.wait_for(state="visible")
+    refresh, notice = page.locator("#refresh-button"), page.locator("#operation-notice")
+    close = page.get_by_role("button", name="操作通知を閉じる")
+    started: asyncio.Queue[None] = asyncio.Queue()
+    release = asyncio.Event()
+    syncs = 0
+
+    async def hold_sync(route: playwright.async_api.Route) -> None:
+        nonlocal syncs
+        syncs += 1
+        started.put_nowait(None)
+        await release.wait()
+        await route.continue_()
+
+    async def show_failure() -> None:
+        await row.click()
+        await expect(notice).to_contain_text("本文を読めません")
+
+    await page.route("**/api/sync", hold_sync)
+    await page.route("**/api/entries/awi.md", lambda route: route.fulfill(status=403, json={"error": "本文を読めません"}))
+    try:
+        await refresh.click()
+        await started.get()
+        await refresh.press("Enter")
+        await show_failure()
+        await close.click()
+        await expect(notice).to_be_hidden()
+        await expect(refresh).to_be_focused()
+        await show_failure()
+        await close.focus()
+        release.set()
+        await expect(refresh).to_be_enabled()
+        await expect(close).to_be_focused()
+        await expect(notice).to_contain_text("本文を読めません")
+        assert syncs == 1
+
+        release.clear()
+        await close.click()
+        await refresh.click()
+        await started.get()
+        await show_failure()
+        await close.click()
+        await page.locator("#search-input").focus()
+        release.set()
+        await expect(refresh).to_be_enabled()
+        await expect(page.locator("#search-input")).to_be_focused()
+        await expect(notice).to_be_hidden()
+    finally:
+        release.set()
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_refused_notice_lookup_is_reported_only_while_opening(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    expect = playwright.async_api.expect
+    refused = _CountedRoute(lambda route: route.fulfill(status=403, json={"error": "通知の対象を読めません"}))
+    await page.route("**/api/uwi-notices", refused)
+    await page.goto(harness.base_url + "/")
+    notice = page.locator("#operation-notice")
+    await expect(notice).to_contain_text("通知の対象を読めません")
+    await page.get_by_role("button", name="操作通知を閉じる").click()
+    await expect(notice).to_be_hidden()
+    before = refused.count
+    _entry_path(harness.root, "added.md").write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n外部で追加した項目\n", encoding="utf-8"
+    )
+    harness.current_state.publish()
+    await page.locator('.entry-select[data-key="added.md"]').wait_for(state="visible")
+    await _wait_read_retry(lambda: refused.count, count=before + 1)
+    await expect(notice).to_be_hidden()
