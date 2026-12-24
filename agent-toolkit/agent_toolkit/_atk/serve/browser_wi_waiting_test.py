@@ -18,6 +18,8 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _BrowserHarness,
     _observe_screen_requests,
     _open_filters,
+    _pause_clock,
+    _step_read_retry,
     _wait_connected,
     _wait_read_retry,
     _wait_wi_initial_load,
@@ -376,12 +378,14 @@ async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness:
         await route.fulfill(status=503 if attempts <= 2 else 404)
 
     await page.route(f"**/api/entries/{first.name}", fail_then_missing)
+    await _pause_clock(page)
     harness.current_state.publish("changed")
     notice = page.locator("#update-status")
     expect = playwright.async_api.expect
-    await _wait_read_retry(lambda: attempts)
+    await _step_read_retry(page, lambda: attempts)
     await expect(notice).to_contain_text("WIの詳細を取得できません。")
     await notice.get_by_role("button", name="再取得").click()
+    await page.clock.run_for(100)
     await expect(page.locator("#detail-alert")).to_contain_text("削除されました")
     await expect(notice).to_be_hidden()
     await expect(page.locator("#answer-input")).to_have_value("入力中の回答")

@@ -31,8 +31,10 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _hold_route,
     _isolate_screen_server,
     _observe_screen_requests,
+    _pause_clock,
     _serve,
     _shift_click_default_prevented,
+    _step_read_retry,
     _wait_read_retry,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
@@ -778,11 +780,13 @@ async def test_search_recovers_after_notifying_without_another_input(screen_harn
 
     await page.route("**/api/plans/search?*", fail_twice)
     await page.goto(screen_harness.base_url + "/plans")
+    await _pause_clock(page)
     await page.locator("#plans-filter").fill("本文-初回")
     notice = page.locator("#update-status")
-    await _wait_read_retry(lambda: attempts)
+    await _step_read_retry(page, lambda: attempts)
     await playwright.async_api.expect(notice).to_be_visible()
     assert attempts == 2
+    await _step_read_retry(page, lambda: attempts, count=3)
     await playwright.async_api.expect(page.locator("#files .file").first).to_be_visible()
     await playwright.async_api.expect(notice).to_be_hidden()
     assert attempts == 3
@@ -856,14 +860,12 @@ async def test_permission_denied_does_not_offer_retry(screen_harness: _ScreenHar
 async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarness, during_first: bool) -> None:
     page = screen_harness.page
     old_attempts = 0
-    started = asyncio.Event()
     release = asyncio.Event()
 
     async def search(route: playwright.async_api.Route) -> None:
         nonlocal old_attempts
         if "q=old-query" in route.request.url:
             old_attempts += 1
-            started.set()
             if during_first:
                 await release.wait()
             await route.fulfill(status=503)
@@ -872,17 +874,16 @@ async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarn
 
     await page.route("**/api/plans/search?*", search)
     await page.goto(screen_harness.base_url + "/plans")
-    await page.clock.install()
+    await _pause_clock(page)
     query = page.locator("#plans-filter")
     await query.fill("old-query")
     notice = page.locator("#update-status")
     try:
-        if during_first:
-            await started.wait()
-        else:
-            await _wait_read_retry(lambda: old_attempts)
+        await _step_read_retry(page, lambda: old_attempts, count=1 if during_first else 2)
+        if not during_first:
             await playwright.async_api.expect(notice).to_be_visible()
         await query.fill("new-query")
+        await page.clock.run_for(300)
         await playwright.async_api.expect(page.locator("#plans-empty")).to_be_visible()
     finally:
         release.set()
@@ -944,7 +945,7 @@ async def test_preview_retries_only_the_temporary_remote_failure(
 async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     (screen_harness.root / "second.md").write_text("# 別の計画\n\n切替先の本文", encoding="utf-8")
-    old_calls = 0
+    old_calls = new_calls = 0
     release_events = asyncio.Event()
 
     async def hold_events(route: playwright.async_api.Route) -> None:
@@ -952,27 +953,30 @@ async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness:
         await route.continue_()
 
     async def fail_old(route: playwright.async_api.Route) -> None:
-        nonlocal old_calls
+        nonlocal old_calls, new_calls
         target = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query).get("path")
         if target == ["plan.md"]:
             old_calls += 1
             await route.fulfill(status=503)
         else:
+            new_calls += 1
             await route.continue_()
 
     await page.route("**/api/plans/events", hold_events)
     await page.route("**/api/plans/file?*", fail_old)
-    await page.clock.install()
+    await _pause_clock(page)
     try:
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
         notice = page.locator("#update-status")
-        await _wait_read_retry(lambda: old_calls)
+        await _step_read_retry(page, lambda: old_calls)
         await playwright.async_api.expect(notice.filter(has_text="処理対象WI一覧の本文を取得できません。")).to_be_visible()
         assert old_calls == 2
         await page.locator("#files .file").filter(has_text="second.md").click()
         await playwright.async_api.expect(page.locator("#preview")).to_contain_text("切替先の本文")
         await page.clock.fast_forward(31_000)
+        # 残った再取得があれば、その要求が先に届く。  # pyfltr: allow-comment
+        await page.evaluate("url => fetch(url).then(response => response.text())", screen_harness.base_url + "/plans")
         await playwright.async_api.expect(notice).to_be_hidden()
-        assert old_calls == 2
+        assert (old_calls, new_calls) == (2, 1)
     finally:
         release_events.set()

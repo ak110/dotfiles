@@ -19,6 +19,8 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _open_filters,
     _open_question,
+    _pause_clock,
+    _step_read_retry,
     _wait_connected,
     _wait_read_retry,
     _wait_screen_requests_consumed,
@@ -546,8 +548,9 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
 
     pattern = "**/api/entries?*"
     await page.route(pattern, fail_normal_list)
+    await _pause_clock(page)
     await page.keyboard.press("Enter")
-    await _wait_read_retry(lambda: failures)
+    await _step_read_retry(page, lambda: failures)
     error = page.get_by_text("WI一覧を取得できません。", exact=True)
     await playwright.async_api.expect(error).to_be_visible()
     await playwright.async_api.expect(rows).to_have_count(0)
@@ -555,6 +558,7 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
     await playwright.async_api.expect(button).to_be_focused()
     await page.unroute(pattern, fail_normal_list)
     await page.keyboard.press("Enter")
+    await page.clock.run_for(3_000)
     await playwright.async_api.expect(rows.filter(has_text="awi.md")).to_be_visible()
     await playwright.async_api.expect(error).to_be_hidden()
     await playwright.async_api.expect(button).to_be_hidden()

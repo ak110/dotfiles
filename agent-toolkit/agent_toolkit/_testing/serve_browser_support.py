@@ -111,6 +111,26 @@ async def _wait_read_retry(*attempts: Callable[[], int], count: int = 2) -> None
         await asyncio.sleep(0.02)
 
 
+async def _pause_clock(page: playwright.async_api.Page) -> None:
+    """画面の時計を止め、自動の再取得を`_step_read_retry`か`page.clock.run_for`で進めた時だけ動かす。  pyfltr: allow-comment
+
+    `page.clock.install()`だけでは時計が実時間で進み、確認や操作が負荷で遅れると、先に次の再取得が始まる。
+    止める時刻には、設置してから止めるまでの遅れより長い余裕を取る。過ぎた時刻には止められないためである。
+    """
+    await page.clock.install()
+    await page.clock.pause_at(datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=10))
+
+
+async def _step_read_retry(page: playwright.async_api.Page, attempts: Callable[[], int], *, count: int = 2) -> None:
+    """止めた時計を少しずつ進め、`count`回目の読み取りが差し替えの経路に届いたら止める。  pyfltr: allow-comment
+
+    再取得の予約は前の応答の後に入るため、まとめて進めると、予約の前に時間だけが過ぎる。
+    """
+    while attempts() < count:
+        await page.clock.run_for(100)
+        await asyncio.sleep(0.02)
+
+
 async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
     await page.add_init_script(
         """(() => {
