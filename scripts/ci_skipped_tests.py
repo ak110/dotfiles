@@ -21,7 +21,8 @@ _EXCLUDED = {
     f"{_TOOLKIT}_agents_server.codex_sandbox_integration_test::test_explore_start_reaches_normal_commands": _CODEX,
     f"{_TOOLKIT}_agents_server.codex_usage_limit_integration_test::"
     "test_usage_limit_hands_off_when_codex_refuses_another_provider": (
-        "Codex CLIとPOSIXのシェルが要るが、CIでCodexを導入するのはWindowsのjobだけである。手元のLinuxのpytestで確かめる"
+        "Codex CLIとPOSIXのシェルが要るが、CIでCodexを導入するのはWindowsのjobだけである。"
+        "Codexの接続と利用上限の処理を変えた担当が、手元のLinuxで確かめる"
     ),
     f"{_TOOLKIT}_atk.serve.remote_ssh_quoting_test::test_windows_ssh_preserves_space_free_greater_than_when_host_reachable": (
         "SSHで届くホストを設定した実機のWindowsだけで確かめる"

@@ -2,13 +2,16 @@
 
 ほかの試験はCodexの応答を偽物で作るため、Codex CLIがHTTP 429を`usageLimitExceeded`へ分類しなくなっても、
 会話の接続先を替える`thread/resume`を拒否しても失敗しない（後者は2026年12月に、この試験で見つかった）。
-通常のpytestに含め、`codex`がない環境ではskipする。モデルを呼ばず、課金も利用枠の消費も起きない。  pyfltr: allow-comment
+動かす時機は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」の表が定める。CIでは動かない。
+`codex`がない環境と、ツール呼び出しのコマンドが動かないWindowsではskipする。
+モデルを呼ばず、課金も利用枠の消費も起きない。  pyfltr: allow-comment
 """
 
 import http.server
 import json
 import pathlib
 import shutil
+import sys
 import threading
 from typing import Any
 
@@ -138,6 +141,7 @@ def _tool_call(body: dict[str, Any]) -> dict[str, Any]:
     return {"type": "function_call", "name": name, "arguments": json.dumps(arguments), "call_id": _TOOL_CALL_ID}
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="ツール呼び出しのコマンドにPOSIXのシェルが要る")
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
 @pytest.mark.usefixtures("share_mise_storage")
