@@ -15,6 +15,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [pytest.mark.browser]
@@ -192,6 +193,7 @@ async def test_reply_draft_reports_new_posts_and_keeps_a_lost_edit(browser_harne
     await _expect(_notice(detail)).to_have_count(0)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_reply_already_posted_does_not_come_back(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -217,6 +219,7 @@ async def _fail_at_proxy(route: playwright.async_api.Route) -> None:
     await route.fulfill(status=502, content_type="text/html", body="<!DOCTYPE html><h1>Bad Gateway</h1>")
 
 
+@routed_responses
 @pytest.mark.parametrize("lost", ["connection", "proxy"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_unanswered_creation_does_not_claim_a_failure(browser_harness: _BrowserHarness, lost: str) -> None:
@@ -250,6 +253,7 @@ async def _wait_out_retries(page: playwright.async_api.Page, alert: playwright.a
             await page.clock.run_for(5_000)
 
 
+@routed_responses
 @pytest.mark.parametrize("recovers", [True, False])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_creation_on_a_stalled_line_is_resent_or_gives_up(browser_harness: _BrowserHarness, recovers: bool) -> None:
@@ -296,6 +300,7 @@ async def test_creation_on_a_stalled_line_is_resent_or_gives_up(browser_harness:
     assert len(set(sent)) == 1
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_proxy_error_leaves_adoption_unconfirmed(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -432,6 +437,7 @@ async def test_temporary_draft_reports_values_changed_elsewhere(screen_harness: 
         await _expect(_notice(row)).not_to_contain_text("保存値が変わりました")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_settings_explain_a_proxy_error(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page

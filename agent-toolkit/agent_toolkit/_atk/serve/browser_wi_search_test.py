@@ -23,6 +23,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_read_retry,
     _wait_screen_requests_consumed,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [
@@ -89,6 +90,7 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
     assert payload["target_repo"] == branch_only
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_create_choices_survive_switching_modes_during_the_initial_load(
     browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
@@ -377,6 +379,7 @@ async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
         await page.keyboard.press("Escape")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_clear_conditions_is_only_available_in_search_even_before_initialization(
     browser_harness: _BrowserHarness,
@@ -530,6 +533,7 @@ async def test_clear_search_preserves_keyboard_position(
         await _tab_to_filters(page)
 
 
+@routed_responses
 @pytest.mark.parametrize(("width", "height"), [(1366, 900), (390, 844), (320, 450)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
@@ -582,6 +586,7 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
     await _tab_to_filters(page)
 
 
+@routed_responses
 @pytest.mark.parametrize("fail", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_empty_clear_does_not_steal_focus_after_moving_during_loading(
@@ -629,6 +634,7 @@ async def test_empty_clear_does_not_steal_focus_after_moving_during_loading(
     await playwright.async_api.expect(next_focus).to_be_focused()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_work_item_search_ime_and_pending_input_return_to_normal(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -718,6 +724,7 @@ async def test_period_filter_is_applied_only_in_search(browser_harness: _Browser
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).not_to_contain_text("全期間")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("state", ["active", "processable", "all", "inbox", "processing", "hold", "adopted", "rejected"])
 async def test_empty_list_limited_by_period_offers_all_periods(browser_harness: _BrowserHarness, state: str) -> None:

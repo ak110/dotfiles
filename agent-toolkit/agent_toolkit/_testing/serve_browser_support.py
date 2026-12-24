@@ -27,7 +27,7 @@ from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths
 from agent_toolkit._plan import creation_times as plan_creation_times
-from agent_toolkit._testing import browser_evidence
+from agent_toolkit._testing import browser_evidence, serve_browser_transport
 
 _ASYNC_CONDITION_TIMEOUT_SEC = 15.0
 SCREEN_WEEK_ELAPSED = datetime.timedelta(hours=30)
@@ -427,6 +427,20 @@ async def press_usage_refresh(page: playwright.async_api.Page) -> None:
         await asyncio.sleep(0.02)
 
 
+async def _fetch_json(page: playwright.async_api.Page, path: str, data: Any = None) -> tuple[int, Any]:
+    """`page.request`は暗号化を通らず、暗号化を有効にした画面では拒否される。 pyfltr: allow-comment(外部制約)"""
+    status, body = await page.evaluate(
+        """async ([path, data]) => {
+          const response = await fetch(path, data === null ? {} : {
+            method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)
+          });
+          return [response.status, await response.json()];
+        }""",
+        [path, data],
+    )
+    return status, body
+
+
 async def _open_question(page: playwright.async_api.Page) -> playwright.async_api.Locator:
     row = page.locator('#entry-list .entry-select[data-kind="uwi"]')
     await row.click()
@@ -486,7 +500,10 @@ def _isolate_screen_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
 async def _serve(
     app: Any,
     browser: playwright.async_api.Browser,
+    base_path: str = "",
 ) -> AsyncGenerator[tuple[playwright.async_api.BrowserContext, playwright.async_api.Page, int]]:
+    if base_path:
+        app.asgi_app = _behind_proxy(app.asgi_app, base_path)
     with _held_port() as (held, port):
         shutdown = asyncio.Event()
 
@@ -499,6 +516,8 @@ async def _serve(
             await _wait_for_server(port)
             context = await browser.new_context(timezone_id="Asia/Tokyo")
             await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
+            if app.config["SERVE_CONFIG"].encrypted_transport:
+                await _start_transport(context, port, base_path)
             page = await context.new_page()
             yield context, page, port
         finally:
@@ -509,6 +528,23 @@ async def _serve(
                 shutdown.set()
                 with contextlib.suppress(asyncio.CancelledError):
                     await server_task
+
+
+def _behind_proxy(inner: Any, base_path: str) -> Any:
+    async def add_prefix(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] == "http":
+            scope = {**scope, "headers": [*scope["headers"], (b"x-forwarded-prefix", base_path.encode())]}
+        await inner(scope, receive, send)
+
+    return add_prefix
+
+
+async def _start_transport(context: playwright.async_api.BrowserContext, port: int, base_path: str) -> None:
+    """初回だけ出る読み込み用のページで、試験の操作が始まらないようにする。 pyfltr: allow-comment(判断の理由)"""
+    page = await context.new_page()
+    await page.goto(f"http://127.0.0.1:{port}{base_path}/agents")
+    await page.wait_for_function("() => document.title !== '読み込み中' && navigator.serviceWorker.controller !== null")
+    await page.close()
 
 
 def _require_browser_paths(root: Path, paths: dict[str, Path]) -> None:
@@ -526,7 +562,7 @@ def _browser_app(
     agent_listing: Any = None,
     current_state: serve_state.ServeState | None = None,
     operations: _BrowserOperations | None = None,
-    encrypted_transport: bool = False,
+    encrypted_transport: bool | None = None,
     **sessions_options: Any,
 ) -> Any:
     if (plans_root is None) == (not plan_roots):
@@ -560,7 +596,11 @@ def _browser_app(
     )
     app = serve_app.create_app(
         tmp_path,
-        config.ServeConfig("127.0.0.1", 28766, encrypted_transport=encrypted_transport),
+        config.ServeConfig(
+            "127.0.0.1",
+            28766,
+            encrypted_transport=not serve_browser_transport.plain if encrypted_transport is None else encrypted_transport,
+        ),
         current_state if current_state is not None else serve_state.ServeState(tmp_path),
         operations=operations if operations is not None else _BrowserOperations(tmp_path),
         agent_listing=agent_listing,

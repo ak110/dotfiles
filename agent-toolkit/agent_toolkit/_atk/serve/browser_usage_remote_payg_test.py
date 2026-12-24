@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -366,6 +367,7 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
     await expect(claude.get_by_text(re.compile("週の起点"))).to_have_count(0)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_refresh_pressed_during_an_automatic_read_is_not_lost(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
@@ -457,6 +459,7 @@ async def test_weekly_payg_same_account_marks_peer_as_loading_until_fetched(
         release.set()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_weekly_payg_same_account_stored_value_before_host_list_is_not_unconfirmed(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch

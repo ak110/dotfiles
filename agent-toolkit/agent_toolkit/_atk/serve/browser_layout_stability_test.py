@@ -29,6 +29,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _CountedRoute,
     _wait_read_retry,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -102,6 +103,7 @@ async def _assert_wi_search_loading_keeps_in_place(
     await playwright.async_api.expect(indicator).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.cpu_limit(1.5, reason="WI画面で検索の入力と同期を実ブラウザーで行い、前後の位置を比べる")
 @pytest.mark.asyncio(loop_scope="session")
@@ -203,6 +205,7 @@ async def _held(
     await page.unroute(pattern, hold)
 
 
+@routed_responses
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_usage_refresh_keeps_toolbar_in_place(screen_harness: _ScreenHarness, width: int) -> None:
@@ -236,6 +239,7 @@ async def _boxes_in_row(buttons: playwright.async_api.Locator) -> dict[str, dict
     return dict(await buttons.evaluate_all(_ROW_BOXES_SCRIPT))
 
 
+@routed_responses
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.cpu_limit(1.5, reason="WIの追加と詳細の操作を処理中で止め、処理中と完了後のボタンの寸法を実ブラウザーで比べる")
 @pytest.mark.asyncio(loop_scope="session")
@@ -274,6 +278,7 @@ async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness
     await page.keyboard.press("Escape")
 
 
+@routed_responses
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _ScreenHarness, width: int) -> None:
@@ -314,6 +319,7 @@ async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _S
     assert_unmoved(loading, loaded, context=f"記録の読み込みの前後（幅{width}）")
 
 
+@routed_responses
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_wi_reference_loading_keeps_the_frame(screen_harness: _ScreenHarness, width: int) -> None:
@@ -409,6 +415,7 @@ _IDENTIFIER_SCREENS = (
 )
 
 
+@routed_responses
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.cpu_limit(2.0, reason="7画面を順に読み込み、識別子の行数を実ブラウザーで測る")
 @pytest.mark.asyncio(loop_scope="session")
@@ -485,6 +492,7 @@ async def test_session_event_toggle_keeps_headings_in_place(screen_harness: _Scr
     assert not moved, f"幅{width}で開閉により見出しか上の発話が動いた: {moved}"
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_narrow_session_events_show_dates_when_opened(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
