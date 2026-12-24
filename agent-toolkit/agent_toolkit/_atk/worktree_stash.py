@@ -9,11 +9,13 @@ import subprocess
 
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import worktree_content as _content
 from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
 _LOCK_NAME = "agent-toolkit-stash.lock"
+_SHOWN_PATHS = 5
 _STASH_IDENTIFIER_PATTERN = re.compile(r"stash@\{[0-9]+\}\Z")
 _QUEUE_REPOSITORY_ERROR = "対象はprivate-notesのため操作を拒否した"
 _QUEUE_REPOSITORY_NEXT_ACTION = (
@@ -73,10 +75,6 @@ def _ref_exists(ref: str, cwd: pathlib.Path) -> bool | None:
     return None
 
 
-def _stash_oid(cwd: pathlib.Path) -> str | None:
-    return _git_output(["rev-parse", "--verify", "refs/stash"], cwd)
-
-
 def _protection_ref(ref: str, cwd: pathlib.Path, common_dir: pathlib.Path) -> str | None:
     value = _git_output(["rev-parse", "--absolute-git-dir"], cwd)
     if value is None:
@@ -87,59 +85,50 @@ def _protection_ref(ref: str, cwd: pathlib.Path, common_dir: pathlib.Path) -> st
     return f"refs/atk/worktree-stash/{owner}/{ref.removeprefix('refs/worktree/')}"
 
 
-def _protect_ref(ref: str, shared_ref: str, oid: str, cwd: pathlib.Path) -> int:
-    """既存の共有保護を上書きしないよう、旧値を条件にして共有保護のrefを記録する。呼出元が固定ロックを保持する。"""
-    object_check = _run_git(["cat-file", "-e", f"{oid}^{{commit}}"], cwd)
-    if object_check.returncode != 0:
-        _outcome.report_failure(
-            f"退避オブジェクトを確認できない: {ref}; oid={oid}; {object_check.stderr.strip()}",
-            next_action="退避refを削除せず、Gitのオブジェクトを復旧してから同じ操作を再実行する",
-        )
-        return 1
-    exists = _ref_exists(shared_ref, cwd)
-    if exists is None:
-        return 1
-    if exists:
-        if _git_output(["rev-parse", "--verify", shared_ref], cwd) == oid:
-            return 0
-        _outcome.report_failure(
-            f"共有保護が別の退避を指している: {ref}; protection={shared_ref}",
-            next_action="両refの退避内容を確認し、復旧してからdropを行う",
-            check=Check.DATA,
-        )
-        return 1
-    result = _run_git(["update-ref", shared_ref, oid, ""], cwd)
-    if result.returncode != 0:
-        _outcome.report_failure(
-            f"共有保護を記録できない: {ref}; protection={shared_ref}; oid={oid}; {result.stderr.strip()}",
-            next_action=f"共有stashを保持したまま、`git update-ref {shared_ref} {oid} ''`で共有保護を記録する",
-        )
-        return 1
-    return 0
+def _record_refs(ref: str, shared_ref: str, oid: str, cwd: pathlib.Path) -> str | None:
+    return _update_refs((f"create {ref} {oid}", f"create {shared_ref} {oid}"), cwd)
 
 
-def _report_failure(
-    message: str,
-    *,
-    stash_oid: str | None,
-    ref: str,
-    ref_recorded: bool,
-    cwd: pathlib.Path,
-) -> None:
-    """途中失敗時に退避物と復旧識別子、復元の手順を標準エラーへ記録する。"""
-    location = "worktree固有refへ記録済み" if ref_recorded else "共有refs/stashへ保持"
-    if stash_oid is None:
-        next_action = f"`git -C {cwd} status`と`git -C {cwd} stash list`で変更と退避の残存を確認し、原因を解消して再実行する"
-    else:
-        restore_source = f"`{stash_oid}`または`{ref}`" if ref_recorded else f"`{stash_oid}`"
-        next_action = (
-            f"`git -C {cwd} stash list`で共有stashの残存を確認し、"
-            f"変更を戻す場合は`git -C {cwd} stash apply {stash_oid}`で{restore_source}から復元する"
-        )
+def _update_refs(commands: tuple[str, ...], cwd: pathlib.Path) -> str | None:
+    transaction = "\n".join(("start", *commands, "prepare", "commit", ""))
+    result = _git_command.run(["update-ref", "--stdin"], cwd, capture_output=True, text=True, input=transaction)
+    return None if result.returncode == 0 else result.stderr.strip()
+
+
+def _reason(error: BaseException) -> str:
+    detail = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
+    return detail.decode("utf-8", errors="replace").strip() if detail else str(error) or type(error).__name__
+
+
+def _remaining(paths: list[str]) -> str:
+    shown = "、".join(paths[:_SHOWN_PATHS])
+    return shown + (f"など{len(paths)}件" if len(paths) > _SHOWN_PATHS else "")
+
+
+def _return_cleared(ref: str, shared_ref: str, cwd: pathlib.Path) -> bool:
+    """途中で止まった片付けを元へ戻し、戻せたら退避を消す。戻せなければ、残した退避と戻すコマンドを示す。
+
+    呼出元が固定ロックを保持する。
+    pyfltr: allow-comment
+    """
+    try:
+        oid = _git_output(["rev-parse", "--verify", f"{ref}^{{commit}}"], cwd)
+        if oid is None:
+            raise ValueError(f"退避を読めない: {ref}")
+        left = _content.put_back(cwd, oid)
+        cause = f"退避した後に変わったファイルがある: {_remaining(left)}" if left else None
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        cause = _reason(error)
+    if cause is None:
+        cause = _update_refs((f"delete {ref}", f"delete {shared_ref}"), cwd)
+        if cause is None:
+            return True
     _outcome.report_failure(
-        f"{message}: {location}; stash_oid={stash_oid or '(なし)'}; ref={ref}; cwd={cwd}",
-        next_action=next_action,
+        f"退避した内容の一部を作業ツリーへ戻せなかった。すべての内容は{ref}にある: {cause}",
+        next_action=f"`git status`に変更が残っていれば`atk worktree-stash save --label=<別のラベル>`で退避してから、"
+        f"`git stash apply --index {ref}`で戻す",
     )
+    return False
 
 
 def _worktree_ref(label: str, cwd: pathlib.Path) -> str | None:
@@ -204,69 +193,80 @@ def save(
                         check=Check.DATA,
                     )
                     return 2
-                before = _stash_oid(worktree)
-                _untrack_intent_to_add(worktree)
-                stash_push = _run_git(["stash", "push", "--include-untracked"], worktree)
-                if stash_push.returncode != 0:
-                    failed_oid = _stash_oid(worktree)
-                    _report_failure(
-                        f"git stash pushに失敗しました: {stash_push.stderr.strip()}",
-                        stash_oid=None if failed_oid == before else failed_oid,
-                        ref=ref,
-                        ref_recorded=False,
-                        cwd=worktree,
-                    )
-                    return 1
-                after = _stash_oid(worktree)
-                if after is None or after == before:
-                    _outcome.report_failure(
-                        "退避対象の変更が無い", next_action="退避は不要。変更を加えてから退避する", check=Check.MISTAKE
-                    )
-                    return 2
-                update_ref = _run_git(["update-ref", ref, after], worktree)
-                if update_ref.returncode != 0:
-                    _report_failure(
-                        f"worktree固有refの記録に失敗しました: {update_ref.stderr.strip()}",
-                        stash_oid=after,
-                        ref=ref,
-                        ref_recorded=False,
-                        cwd=worktree,
-                    )
-                    return 1
-                ref_recorded = True
-                if _protect_ref(ref, shared_ref, after, worktree) != 0:
-                    _report_failure(
-                        "共有保護に失敗したため作成した共有stashを保持します",
-                        stash_oid=after,
-                        ref=ref,
-                        ref_recorded=True,
-                        cwd=worktree,
-                    )
-                    return 1
-                drop_result = _run_git(["stash", "drop", "stash@{0}"], worktree)
-                if drop_result.returncode != 0:
-                    _report_failure(
-                        f"作成した共有stashのdropに失敗しました: {drop_result.stderr.strip()}",
-                        stash_oid=after,
-                        ref=ref,
-                        ref_recorded=ref_recorded,
-                        cwd=worktree,
-                    )
-                    return 1
-                _outcome.report_success(f"現在worktreeの変更を退避した: {ref}", _outcome.ResultKind.VALUE_OUTPUT)
-                print(ref)
-                return 0
+                return _save(label, ref, shared_ref, worktree)
             finally:
                 _file_lock.release_lock(lock_file)
     except OSError as error:
-        _report_failure(
-            f"退避用ロックを取得できません: {error}",
-            stash_oid=None,
-            ref=ref,
-            ref_recorded=False,
-            cwd=worktree,
+        _outcome.report_failure(
+            f"退避用ロックを取得できない: {error}", next_action="作業ツリーは変えていない。原因を解消して再実行する"
         )
         return 1
+
+
+def _save(label: str, ref: str, shared_ref: str, worktree: pathlib.Path) -> int:
+    """退避を記録し終えてから作業ツリーを片付ける。呼出元が固定ロックを保持する。
+
+    片付けの前にrefを記録するため、どこで止まっても、内容は作業ツリーか`ref`にある。
+    pyfltr: allow-comment
+    """
+    _untrack_intent_to_add(worktree)
+    try:
+        oid = _content.record(worktree, f"atk worktree-stash: {label}")
+        failure = None if oid is None else _record_refs(ref, shared_ref, oid, worktree)
+    except (OSError, subprocess.SubprocessError) as error:
+        oid, failure = "", _reason(error)
+    if oid is None:
+        _outcome.report_failure("退避対象の変更が無い", next_action="退避は不要。変更を加えてから退避する", check=Check.MISTAKE)
+        return 2
+    if failure is not None:
+        _outcome.report_failure(
+            f"退避を記録できない: {failure}",
+            next_action="作業ツリーは変えていない。`git status`で競合などの原因を確かめ、解消して再実行する",
+        )
+        return 1
+    try:
+        left = _content.clear(worktree, oid)
+    except (OSError, subprocess.SubprocessError) as error:
+        if _return_cleared(ref, shared_ref, worktree):
+            _outcome.report_failure(
+                f"作業ツリーを片付けられないため、退避を取りやめた: {_reason(error)}",
+                next_action="変更は作業ツリーに戻した。原因を解消して再実行する",
+            )
+        return 1
+    except BaseException:
+        _return_cleared(ref, shared_ref, worktree)
+        raise
+    if left:
+        _outcome.report_warning(
+            f"退避の間に変わったファイルは作業ツリーに残した: {_remaining(left)}",
+            next_action=f"残ったファイルと`{ref}`の両方の内容を確かめる",
+        )
+    _outcome.report_success(f"現在worktreeの変更を退避した: {ref}", _outcome.ResultKind.VALUE_OUTPUT)
+    print(ref)
+    return 0
+
+
+def put_back(ref: str, *, cwd: pathlib.Path | None = None) -> int:
+    """`save`が途中で止められた時に、作業ツリーから外れた変更を戻す。退避を記録する前に止まっていれば何もしない。
+
+    pyfltr: allow-comment
+    """
+    worktree = (cwd or pathlib.Path.cwd()).resolve()
+    common_dir = _common_dir(worktree)
+    if common_dir is None:
+        return 1
+    shared_ref = _protection_ref(ref, worktree, common_dir)
+    if shared_ref is None:
+        return 1
+    with (common_dir / _LOCK_NAME).open("a+", encoding="utf-8") as lock_file:
+        _file_lock.acquire_lock(lock_file)
+        try:
+            exists = _ref_exists(ref, worktree)
+            if not exists:
+                return 1 if exists is None else 0
+            return 0 if _return_cleared(ref, shared_ref, worktree) else 1
+        finally:
+            _file_lock.release_lock(lock_file)
 
 
 def _drop_ref(identifier: str, shared_ref: str, cwd: pathlib.Path) -> int:

@@ -31,6 +31,7 @@ from typing import Protocol
 from agent_toolkit._atk import config_shared_merge as _shared_merge
 from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._atk import git_sync_lock as _lock
+from agent_toolkit._atk import interrupted_save as _interrupted_save
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import next_action as _next_action
@@ -177,8 +178,10 @@ def is_rebase_in_progress(
 
 
 def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
+    """作業ツリーを使う全てのGit操作の入口で、前の操作が途中で残した状態を片付け、残れば拒否する。  pyfltr: allow-comment"""
     if is_rebase_in_progress(private_notes) and not continue_mergeable_rebase(private_notes):
         raise RebaseInProgressError("rebase中のため新しい更新を開始できない", private_notes)
+    _interrupted_save.settle(private_notes)
 
 
 def continue_mergeable_rebase(private_notes: pathlib.Path) -> bool:

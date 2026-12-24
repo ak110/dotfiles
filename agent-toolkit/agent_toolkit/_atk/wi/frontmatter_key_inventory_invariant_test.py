@@ -36,6 +36,8 @@ _FIELD_USES = {
         "leaseのjudgeとreconcile、listingとprogress_status",
         "processingの所有者を記録し、所有者が終わった項目を戻し、長い処理中を示す。手入力しない",
     ),
+    "next_step": ("処理中から戻す操作の表示", "戻したWIを引き受ける担当へ、次にすることを`--next-step`で残す"),
+    "next_step_missing": ("unattended_returns", "続きを書かずに戻したWIを、候補を出す時に知らせる。手入力しない"),
     "observation": (
         "readinessとlane_deferred・progress_findings",
         "公開後の観測の再開区分・期限・反映の事実を、本文の書き方によらず判定する。手入力しない",

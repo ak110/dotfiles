@@ -8,9 +8,8 @@ from collections.abc import Callable
 import filelock
 
 from agent_toolkit._atk import config_settings as _settings
-from agent_toolkit._atk import outcome
+from agent_toolkit._atk import interrupted_save, outcome
 from agent_toolkit._common import next_action as _next_action
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_repository_readers, git_sync
 lazy from agent_toolkit._atk.wi import background_sync
@@ -31,23 +30,11 @@ def shared_write_path() -> pathlib.Path | None:
 
 def commit_values(path: pathlib.Path, values: dict[str, str], message: str, *, notes_root: pathlib.Path | None = None) -> None:
     notes = notes_root or path.parent
-    tracked = path.relative_to(notes).as_posix()
-    existed = path.exists()
-    atomic_write(path, json.dumps(values, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
-    try:
-        wi_sync.commit_and_push(notes, message, [tracked], skip_push=True)
-    except OSError, subprocess.SubprocessError:
-        git_command.run(["reset", "--", tracked], cwd=notes, check=True)
-        if existed:
-            git_command.run(["restore", "--worktree", "--", tracked], cwd=notes, check=True)
-        else:
-            path.unlink()
-        raise
+    interrupted_save.save(notes, path, json.dumps(values, ensure_ascii=False, indent=2, sort_keys=True) + "\n", message)
 
 
 def _sync(notes: pathlib.Path, path: pathlib.Path, *, allow_offline: bool = False) -> bool:
     del path
-    wi_sync.ensure_mutation_allowed(notes)
     if allow_offline:
         try:
             wi_sync.run_git(["fetch"], notes)
@@ -93,15 +80,13 @@ def update_shared_settings(
     next_action = f"{notes}のGit同期の状態を確認し、未同期の変更を解消してから再実行する"
     try:
         with background_sync.exclusive(notes), wi_sync.repo_lock(notes):
+            wi_sync.ensure_mutation_allowed(notes)
             remote = git_sync.has_remote(notes)
-            if remote:
-                reachable = _sync(notes, path, allow_offline=allow_offline)
-            else:
-                wi_sync.ensure_mutation_allowed(notes)
-                reachable = False
+            reachable = _sync(notes, path, allow_offline=allow_offline) if remote else False
             if git_command.output(["status", "--porcelain", "--ignored=matching", "--", tracked], notes):
                 raise _next_action.ActionableError(
-                    Check.DATA.explain(f"{path}に未保存の変更がある"), next_action="共有設定のGit作業ツリーを確認する"
+                    Check.DATA.explain(f"{path}に未保存の変更がある"),
+                    next_action=interrupted_save.edited_next_action(notes, tracked),
                 )
             current = read_values(path)
             changed = update(dict(current))

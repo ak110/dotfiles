@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shutil
 from typing import Any
 
 import pytest
@@ -244,6 +245,20 @@ def test_merge_group_member_outside_lane_is_rejected_by_check_only_and_integrate
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == before[0]
 
 
+def test_adoption_without_merge_does_not_record_an_integration(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, worktree = _prepare(tmp_path, monkeypatch, capsys)
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    finalized = _skip_adoption(monkeypatch)
+
+    rc, _, stderr = _invoke(capsys, *_integration_args(record, repo, head, "--no-merge", "--adopt", _WI))
+
+    assert rc == 0, stderr
+    note = pathlib.Path(finalized[0][finalized[0].index("--note-file") + 1]).read_text(encoding="utf-8")
+    assert "統合先を変えずに" in note and head[:7] in note
+
+
 @pytest.mark.parametrize("phase", ["prepared", "merging", "verified"])
 def test_restart_keeps_the_chosen_treatment_of_the_interrupted_integration(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str
@@ -263,3 +278,15 @@ def test_restart_keeps_the_chosen_treatment_of_the_interrupted_integration(
     rc, result, stderr = _check(capsys, record, repo, head, "--restart-review")
 
     assert rc == 0 and result["treatments"][0].startswith(f"{_WI}: 続ける（指定"), stderr
+
+
+def test_integration_of_a_missing_worktree_names_the_command_that_rebuilds_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, record = _create(tmp_path, monkeypatch, capsys)
+    head = git_repository.git_output(record["worktree"], "rev-parse", "HEAD")
+    shutil.rmtree(record["worktree"])
+
+    code, _, stderr = _invoke(capsys, "integrate", "--record", record["record_path"], "--reviewed-head", head, "--check-only")
+
+    assert code == 2 and "作業ツリーが無い" in stderr and "atk lane create" in stderr, stderr

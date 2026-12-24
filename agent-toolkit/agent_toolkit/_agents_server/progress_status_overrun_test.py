@@ -38,6 +38,7 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
     write("lane-05", [released], processed_wis=[released])
     write("lane-06", [released], recovery={"phase": "done"})
     write("lane-07", [released], ready=False)
+    write("lane-15", [released], recovery={"phase": "done"}, worktree=str(tmp_path / "lane-02"))
     (records / "lane-08.json").write_text(
         json.dumps(
             {

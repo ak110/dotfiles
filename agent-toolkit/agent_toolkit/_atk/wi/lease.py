@@ -37,8 +37,13 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._atk.wi import waits
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
-from agent_toolkit._atk.wi.frontmatter import normalize_newlines, parse_frontmatter, serialize_frontmatter
+from agent_toolkit._atk.wi.frontmatter import (
+    normalize_newlines,
+    parse_frontmatter,
+    serialize_frontmatter,
+)
 from agent_toolkit._atk.wi.layout import iter_entry_paths
 from agent_toolkit._atk.wi.layout import unique_dated_entry_path as unique_dated_entry_path
 from agent_toolkit._atk.wi.lease_owner import _DELEGATOR_DEPTH, _describe, _supervisor_id
@@ -520,7 +525,7 @@ def _trace(change: Change, data: Mapping[str, object], now: datetime.datetime) -
     return "- " + "".join(parts)
 
 
-def _apply(change: Change, now: datetime.datetime, records: dict[str, list[str]]) -> bytes:
+def _apply(private_notes: pathlib.Path, change: Change, now: datetime.datetime, records: dict[str, list[str]]) -> bytes:
     parsed = parse_frontmatter(change.path.read_text(encoding="utf-8"))
     assert parsed is not None
     data, body = parsed
@@ -530,6 +535,7 @@ def _apply(change: Change, now: datetime.datetime, records: dict[str, list[str]]
         data[KEY] = change.verdict.owner.to_frontmatter()
     else:
         data["state"] = WI_STATE_INBOX
+        waits.flag_missing_next_step(data, private_notes, now)
         records[change.path.name] = [f"## {RELEASE_HEADING}\n\n{_trace(change, data, now)}\n"]
     return normalize_newlines(serialize_frontmatter(data, body)).encode()
 
@@ -576,7 +582,7 @@ def _apply_changes(
         if not changes:
             return Result()
         records: dict[str, list[str]] = {}
-        bodies = {change.path: _apply(change, now, records) for change in changes}
+        bodies = {change.path: _apply(private_notes, change, now, records) for change in changes}
         changed = attachments.write_histories(private_notes, bodies, records, now)
         mutation.commit_guarded(_commit_message(changes), changed, lambda: _verify_upstream(private_notes, changes))
     return Result(

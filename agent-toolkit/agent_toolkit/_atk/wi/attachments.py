@@ -66,7 +66,7 @@ def _directory(private_notes: pathlib.Path, filename: str) -> pathlib.Path:
     return folder
 
 
-def paths(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
+def _items(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
     if _safe_stat(private_notes / "attachments", directory=True) is None:
         return []
     if not filename.endswith(".md") or not _valid_name(filename[:-3]) or filename[:-3].casefold() == _RETIRED_COUNTER:
@@ -74,8 +74,20 @@ def paths(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
     folder = _directory(private_notes, filename)
     if not folder.exists():
         return []
+    return sorted(folder.iterdir())
+
+
+def _is_attachment(item: pathlib.Path) -> bool:
     # 添付の場所でPythonを動かすとできる`__pycache__`などは添付ではないため、数えない。  # pyfltr: allow-comment
-    return [item for item in sorted(folder.iterdir()) if _valid_name(item.name) and stat.S_ISREG(item.lstat().st_mode)]
+    return _valid_name(item.name) and stat.S_ISREG(item.lstat().st_mode)
+
+
+def paths(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
+    return [item for item in _items(private_notes, filename) if _is_attachment(item)]
+
+
+def skipped_names(private_notes: pathlib.Path, filename: str) -> list[str]:
+    return [item.name for item in _items(private_notes, filename) if not _is_attachment(item)]
 
 
 def paths_for_removal(private_notes: pathlib.Path, wi_paths: Iterable[pathlib.Path]) -> list[pathlib.Path]:

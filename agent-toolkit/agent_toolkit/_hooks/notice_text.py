@@ -163,7 +163,7 @@ GIT_COMMIT_RECHECK_FIX = "`git commit`の件名と本文の書式を確認して
 # 出力の欠落とリポジトリの編集制約  # pyfltr: allow-comment
 PROCESS_OWNER_NOT_CONFIRMED = NoticeText(
     "blocked: パターン一致によるプロセス終了（`pkill`／`killall`）は、対象プロセスの所有を確認できないため禁止する。",
-    "自身が起動しPIDで特定したプロセスに対して`kill <PID>`を使ってください。"
+    "自身が起動しPIDで特定したプロセスに対して`kill <PID>`か、その子だけを止める`pkill -P <PID>`を使ってください。"
     "遮断対象はコマンド名・起動引数・コマンド置換・変数展開したコマンド名・実行名の本文に限る。"
     "検索・表示するだけなら、そのコマンドの引数へ語を移すか、`p[k]ill`のように文字クラスで書いてください。",
 )
