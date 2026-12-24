@@ -82,17 +82,17 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk config usage\n  atk config usage --refresh\n  atk config usage --json",
     },
     "atk config allocation": {
-        "summary": "期間配分を読み取り、見直しの所有を取得し、判断を保存する（内部用）",
+        "summary": "期間配分の材料を読み、判断を保存する（内部用）",
         "description": (
             "利用枠の期間配分を扱う（内部用）。\n"
             "\n"
-            "目的: 工程ごとのモデルの候補と並行数の判断を保存する。\n"
+            "目的: 工程ごとのモデルの候補と上限での待ち方の判断を保存する。\n"
             "利用場面: 役割allocation-reviewが配分を見直すとき。"
             "\n"
-            "対象と出力: snapshotは現状を読むだけ、claimは見直しの所有を取り、commitは判断を保存する。"
+            "対象と出力: snapshotは現状を読み、claimは判断の材料を集め、commitは判断を保存する。"
             "snapshotとclaimは、値を書き換えれば保存できる原稿（decision_draft）と、選べる候補（candidate_choices）も返す。"
             "\n"
-            "前提: commitには、claimで得た所有情報と判断の組が要る。"
+            "前提: commitには、claimで得たreadと判断の組が要る。材料が変わっていても保存し、次の見直しの契機にする。"
             "\n"
             "復元・後始末: 保存した判断は次の見直しで更新する。"
         ),
@@ -412,7 +412,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk worktree-stash save": {
         "summary": "現在worktreeの変更をworktree固有refへ退避する",
-        "description": "現在worktreeの変更をworktree固有refへ退避する。\n\n目的: 現在のworktreeの未コミット変更と未追跡ファイルを、worktree固有のref`refs/worktree/<ラベル>`へ記録し、共有する`refs/stash`からは取り除く。\n利用場面: 複数のworktreeが並行する環境で退避が必要なとき。通常の`git stash push`は全worktreeが共有する`refs/stash`を動かすため用いない。\n対象と出力: Git共通ディレクトリの固定ロックを取得し、退避を作成してworktree固有refへ記録し、作成した共有stashを取り除く。記録したref名を標準出力へ書く。退避の対象がない場合と同じ名前のrefが既にある場合は終了コード2を返す。\n前提: `--label`はrefとして有効な文字列で指定する。private-notesリポジトリの作業ツリーでは実行できない。\n復元・後始末: `git stash apply --index refs/worktree/<ラベル>`で復元し、不要になったら`atk worktree-stash drop refs/worktree/<ラベル>`で削除する。途中で失敗した場合は退避物を削除せず、復旧に使う識別子を標準エラーへ書く。",
+        "description": "現在worktreeの変更をworktree固有refへ退避する。\n\n目的: 現在のworktreeの未コミット変更と未追跡ファイルを、worktree固有のref`refs/worktree/<ラベル>`へ記録し、作業ツリーから外す。共有する`refs/stash`は使わない。\n利用場面: 複数のworktreeが並行する環境で退避が必要なとき。通常の`git stash push`は全worktreeが共有する`refs/stash`を動かすため用いない。\n対象と出力: Git共通ディレクトリの固定ロックを取得し、退避をworktree固有refへ記録し終えてから、記録と同じ内容のファイルだけを作業ツリーから外す。退避の間に加わったファイルと編集は作業ツリーに残し、編集されたファイルを標準エラーへ示す。記録したref名を標準出力へ書く。退避の対象がない場合と同じ名前のrefが既にある場合は終了コード2を返す。\n前提: `--label`はrefとして有効な文字列で指定する。private-notesリポジトリの作業ツリーでは実行できない。\n復元・後始末: `git stash apply --index refs/worktree/<ラベル>`で復元し、不要になったら`atk worktree-stash drop refs/worktree/<ラベル>`で削除する。途中で失敗した場合は、外した変更を作業ツリーへ戻して退避を消す。戻せないファイルがあれば退避を残し、戻すコマンドを標準エラーへ書く。",
         "epilog": "実行例:\n\n  atk worktree-stash save --label=before-rebase",
     },
     "atk worktree-stash drop": {
@@ -435,8 +435,8 @@ HELP["atk agents"]["description"] += (
     "listで一覧、showで詳細、logsで記録を表示する。"
 )
 HELP["atk worktree-stash save"]["description"] += (
-    "\nGC保護: 作成した退避はworktreeとラベルごとの共有refでも保護し、その成立後に今回の共有stashだけを取り除く。"
-    "共有保護に失敗した場合は共有stashを保持する。"
+    "\nGC保護: 作成した退避はworktreeとラベルごとの共有refでも保護する。"
+    "2つのrefを記録できなければ、作業ツリーを変えずに失敗する。"
 )
 HELP["atk worktree-stash drop"]["description"] += (
     "\n共有保護の回収: 固有refを先に削除してから対応する共有保護を削除する。"

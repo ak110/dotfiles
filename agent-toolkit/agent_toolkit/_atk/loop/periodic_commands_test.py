@@ -607,30 +607,11 @@ def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, 
     }
 
 
-def test_queue_wakes_on_two_consecutive_allocation_review_failures_before_stop(
-    context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch
+def test_a_failing_remote_reconciliation_does_not_stop_the_neglect_count(
+    context: periodic_commands.Context, queue: _Queue
 ) -> None:
-    from agent_toolkit._atk import usage_control
-
-    monkeypatch.setattr(
-        usage_control,
-        "projection",
-        lambda *_a, **_k: {"automatic_review": {"failures": 1, "stopped": False}},
-    )
-    monkeypatch.setattr(usage_control, "review_notice", lambda **_k: "1回失敗")
-    assert not queue.run(context).handoff
-
-    monkeypatch.setattr(
-        usage_control,
-        "projection",
-        lambda *_a, **_k: {"automatic_review": {"failures": 2, "stopped": False}},
-    )
-    monkeypatch.setattr(
-        usage_control,
-        "review_notice",
-        lambda **_k: "期間配分の見直しが2回続けて失敗している。各回の理由: 続行できない区分: inaccessible_input",
-    )
-    second = queue.run(context)
-    assert second.handoff
-    assert "- 期間配分の見直しが続けて失敗している" in second.text
-    assert "inaccessible_input" in second.text
+    """別ホストの照合は、設定が直るまで毎回失敗しうる。  pyfltr: allow-comment"""
+    queue.neglect("idle.md")
+    result = queue.run(context, reconcile=1)
+    assert "reconcile-remoteが失敗した" in result.text and "idle.md（6.2時間）" in result.text
+    assert result.queue_counts["放置"] == 1 and result.neglect["names"] == ["idle.md"]

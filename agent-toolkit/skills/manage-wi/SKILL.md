@@ -16,6 +16,7 @@ UWI回答処理は`agent-toolkit:manage-wi/references/records.md`を参照する
 ## 主な手順
 
 - **押さえと解放**: 着手・本文更新・マージ用更新時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で所有を押さえ、中断や待機設定後は`atk wi return-to-inbox`で戻す。
+  待ちを付けずに戻す時は、戻す理由と次にすることを`--next-step`で残す。
   レーンへの割り当てでは`atk lane create`が着手し、担当が`atk wi start-processing`で所有を引き継ぐ。
   操作した会話が所有するWIのうち、準備失敗では今回着手した分、`--wi`の縮小では除外分、`atk lane delete`の`--discard`か`--force`では未処置分を`inbox`へ戻す。
   ただし、frontmatterの`observation`が`resume: observe`の`processing`のWI（2026年12月23日までの形の観測待ち）は戻さない。

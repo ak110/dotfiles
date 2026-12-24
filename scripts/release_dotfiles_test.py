@@ -689,8 +689,7 @@ def test_scheduled_candidate_records_exit_and_ci(repo, tmp_path, monkeypatch, av
         assert "候補なし" in line
 
 
-@pytest.mark.parametrize("uncertain", ["unknown", "pending"])
-def test_timeout_and_progress(tmp_path, monkeypatch, uncertain):
+def test_timeout_and_progress(tmp_path, monkeypatch):
     from subprocess import CompletedProcess
     from unittest.mock import Mock
 
@@ -713,8 +712,8 @@ def test_timeout_and_progress(tmp_path, monkeypatch, uncertain):
     monkeypatch.setattr(schedule.publication_workers.session_registry, "resolve", lambda session: Mock(resume_info=None))
     ops = Mock()
     ops.start.side_effect = [
-        supervisor_records.Launch(uncertain),
-        supervisor_records.Launch(uncertain),
+        supervisor_records.Launch("unknown"),
+        supervisor_records.Launch("unknown"),
         supervisor_records.Launch("started", "owner"),
         supervisor_records.Launch("started", "next"),
     ]
@@ -768,11 +767,10 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     monkeypatch.setattr(schedule.children, "atk", lambda *a, **kw: subprocess.CompletedProcess([], 0, '{"sessions":[]}', ""))
     monkeypatch.setattr(schedule, "_ancestor", lambda *a: True)
     ops = Mock()
-    state = "pending" if outcome == "released" else "unknown"
     ops.start.side_effect = [
         supervisor_records.Launch("started", "first"),
-        supervisor_records.Launch(state),
-        supervisor_records.Launch(state),
+        supervisor_records.Launch("unknown"),
+        supervisor_records.Launch("unknown"),
         supervisor_records.Launch("started", "second"),
     ]
     ops.info.return_value = supervisor_records.SessionInfo("completed")

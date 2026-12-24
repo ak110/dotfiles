@@ -47,6 +47,7 @@ _TEMPORARY = (
     " ! [remote rejected] main -> main (incorrect old value provided)\n",
     " \x1b[31m! [remote rejected]\x1b[m main -> main (unable to migrate objects to permanent storage)\n",
     _LOCK_CONFLICT.format("1" * 40, "1" * 40),
+    " ! [remote rejected] main -> main (reference already exists)\n",
 )
 _HISTORY = (
     " ! [rejected] main -> main (fetch first)\n",

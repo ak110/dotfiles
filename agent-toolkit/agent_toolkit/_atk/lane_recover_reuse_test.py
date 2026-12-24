@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shutil
 import sys
 
 import pytest
@@ -128,3 +129,24 @@ def test_recovered_lane_is_deleted_without_touching_lane_reusing_its_slot(
     assert not path.exists() and old["branch"] not in lane_records.branches(repo)
     assert pathlib.Path(new["record_path"]).is_file() and new["branch"] in lane_records.branches(repo)
     assert work.read_text(encoding="utf-8") == "未commitの変更\n" and (external / new_lane).is_file()
+
+
+@pytest.mark.cpu_limit(3.0, reason="実Gitで中断したレーンの番号を借りたレーンの作業ツリーを失い、元のレーンを再開する。")
+def test_resuming_a_recovered_lane_keeps_the_lost_worktree_of_the_lane_reusing_its_slot(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _setup(tmp_path, monkeypatch)
+    allow_lanes(monkeypatch, 2)
+    target = ("create", "--repo", str(repo), "--base-branch", "main", "--lane")
+    old_args = (*target, "lane-20261023-000000-001", "--wi", _WI_1, "--wi", _WI_2)
+    code, old, stderr = _invoke(capsys, *old_args)
+    assert code == 0, stderr
+    _finalize(repo, old, _WI_1)
+    assert _invoke(capsys, "recover", "--lane", old["lane"])[0] == 0
+    code, new, stderr = _invoke(capsys, *target, "lane-20261023-000000-003", "--wi", _WI_3)
+    assert code == 0 and new["worktree"] == old["worktree"], stderr
+    shutil.rmtree(new["worktree"])
+
+    _invoke(capsys, *old_args)
+
+    assert lane_records.worktrees(repo)[new["worktree"]] == new["branch"]

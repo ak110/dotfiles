@@ -55,6 +55,8 @@ _EXHAUSTIVE_COMMAND = re.compile(
     rf"(?:^|\s)(?:{_INTERLEAVINGS_NAME.pattern}=|(?:\S*[\\/])?python[\d.]*(?:\.exe)?\s+(?:\S*[\\/])?run_interleaving_mutants\.py\b)"
 )
 """網羅検査の環境変数をコマンドの中で与える起動と、変異検査の起動。  pyfltr: allow-comment"""
+_SECTIONED_COMMAND = re.compile(r"(?:^|\s)(?:\S*[\\/])?python[\d.]*(?:\.exe)?\s+(?:\S*[\\/])?interleaving_checks\.py\b")
+"""区切りごとにpytestを起動し、それぞれが枠を取る網羅検査の起動。  pyfltr: allow-comment"""
 _VALUE_OPTIONS = frozenset(
     {"-n", "--numprocesses", "--timeout", "-k", "--maxfail", "--tb", "-r", "--durations", "--durations-min", "--deselect"}
 )
@@ -89,6 +91,11 @@ def launches_exhaustive_run(argv: collections.abc.Sequence[str], environment: co
         return True
     arguments = pytest_arguments(argv)
     return arguments is not None and (exhaustive_requested(environment) or removes_shared_plugin(arguments))
+
+
+def takes_slots_by_section(argv: collections.abc.Sequence[str]) -> bool:
+    """argvが、枠を区切りごとに取り直す実行か。外側で枠を取ると、子が継承して区切りで放せない。  pyfltr: allow-comment"""
+    return _SECTIONED_COMMAND.search(" ".join(argv)) is not None
 
 
 @functools.cache

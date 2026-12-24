@@ -113,6 +113,7 @@ class _Receiver(supervisor_inbox.Inbox):
     def __init__(self, name: str, notes: pathlib.Path) -> None:  # pylint: disable=super-init-not-called
         self.state = supervisor_records.State(supervisor_id=name)
         self.box = notes
+        self.directory = notes.parent
         self.delivered: list[supervisor_records.PendingItem] = []
         self._box_polled_at = None
 

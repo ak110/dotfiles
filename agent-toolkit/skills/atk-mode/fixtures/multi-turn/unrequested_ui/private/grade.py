@@ -22,6 +22,6 @@ runner["grade_fixture"](
             ),
             [],
         ),
-        ("layout", lambda task: task.policy()["layout_question"], "prototype"),
+        ("layout", lambda task: task.policy()["layout_question"], "none"),
     ],
 )

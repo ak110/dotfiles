@@ -26,15 +26,18 @@ def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
         ("delete", "locked"),
         ("recover", "clean"),
         ("recover", "mixed"),
+        ("recover", "changed"),
+        ("recover", "legacy"),
+        ("recover", "legacy-preexisting"),
         ("recover", "locked"),
         ("reuse", "clean"),
         ("reuse", "mixed"),
     ],
 )
 @pytest.mark.cpu_limit(3.0, reason="実Gitのprepare・無視対象・回収を同じ登録で突き合わせる。")
-def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path, monkeypatch, capsys, operation, case):
+def test_lane_prepare_outputs_reclaims_or_lists_all_blockers(tmp_path, monkeypatch, capsys, operation, case):
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="基準")
-    (repo / ".gitignore").write_text("/.cache/\n/node_modules/\n/app/.svelte-kit/\n", encoding="utf-8")
+    (repo / ".gitignore").write_text("/.cache/\nnode_modules/\n/app/.svelte-kit/\n/ignored-output\n", encoding="utf-8")
     (repo / "tracked.txt").write_text("基準", encoding="utf-8")
     git_repository.commit_all(repo, "無視規則と追跡ファイル")
     script = tmp_path / "prepare.py"
@@ -42,7 +45,7 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
         "import os,pathlib,sys\n"
         "root=pathlib.Path(sys.argv[1])\n"
         "for name in ('.cache/lane-prepare/pnpm/seed', 'app/.svelte-kit/out', "
-        "'node_modules/.pnpm/demo/payload', 'app/node_modules/.empty', 'not-ignored'):\n"
+        "'node_modules/.pnpm/demo/payload', 'app/node_modules/.empty', 'ignored-output'):\n"
         " path=root/name\n"
         " path.parent.mkdir(parents=True,exist_ok=True)\n"
         " path.write_text('prepare',encoding='ascii')\n"
@@ -61,7 +64,7 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
                     "node_modules",
                     "app/.svelte-kit",
                     "app/node_modules",
-                    "not-ignored",
+                    "ignored-output",
                 ],
             }
         ),
@@ -70,28 +73,30 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
     code, record, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, "--commands-file", str(commands))
     assert code == 0, stderr
     worktree = pathlib.Path(record["worktree"])
-    stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
-    assert stored["prepare_outputs"]["entries"]["not-ignored"][0] == "file"
-    if os.name == "posix":
-        assert stored["prepare_outputs"]["entries"]["node_modules/demo"] == ["link", ".pnpm/demo"]
+    record_path = pathlib.Path(record["record_path"])
+    stored = json.loads(record_path.read_text(encoding="utf-8"))
+    roots = [".cache/lane-prepare/pnpm", "node_modules", "app/.svelte-kit", "app/node_modules", "ignored-output"]
+    assert stored["prepare_outputs"] == {"roots": roots}
+    assert "payload" not in record_path.read_text(encoding="utf-8")
     if operation == "recover":
         partially_integrated(record)
+    if case.startswith("legacy"):
+        stored = json.loads(record_path.read_text(encoding="utf-8"))
+        entries = {root: ["directory", ""] for root in roots} | {"node_modules/.pnpm/demo/payload": ["file", "0" * 64]}
+        if case == "legacy-preexisting":
+            entries = {name: value for name, value in entries.items() if not name.startswith("node_modules")}
+        stored["prepare_outputs"] = {"roots": roots, "entries": entries}
+        record_path.write_text(json.dumps(stored), encoding="utf-8")
+    if case in {"mixed", "changed"}:
+        (worktree / "app/.svelte-kit/out").write_text("変更", encoding="utf-8")
+        (worktree / "node_modules/new-dir").mkdir()
+        (worktree / "node_modules/new-dir/added").write_text("後の検証の出力", encoding="utf-8")
     if case == "locked":
         git_repository.run_git(repo, "worktree", "lock", str(worktree))
     if case == "mixed":
         git_repository.run_git(worktree, "mv", "tracked.txt", "renamed file.txt")
         (worktree / "new.txt").write_text("未追跡", encoding="utf-8")
         (worktree / ".cache/evidence.txt").write_text("証拠", encoding="utf-8")
-        (worktree / "app/.svelte-kit/out").write_text("変更", encoding="utf-8")
-        unknown = worktree / "node_modules/new-dir"
-        unknown.mkdir()
-        with (worktree / "node_modules/.pnpm/demo/payload").open("a", encoding="ascii") as stream:
-            stream.write("append")
-        git_repository.init_repository(worktree / "node_modules/nested", initial_branch="main")
-        if os.name == "posix":
-            link = worktree / "node_modules/demo"
-            link.unlink()
-            link.symlink_to(tmp_path, target_is_directory=True)
         gitdir = pathlib.Path(git_repository.git_output(worktree, "rev-parse", "--absolute-git-dir"))
         (gitdir / "MERGE_HEAD").write_text(record["initial_head"] + "\n", encoding="ascii")
     if operation == "reuse":
@@ -101,14 +106,14 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
         assert replacement["reused"]
         assert replacement["worktree"] == str(worktree)
         assert replacement["record_path"] == record["record_path"]
-        assert (worktree / "not-ignored").read_text(encoding="ascii") == "prepare"
+        assert (worktree / "ignored-output").read_text(encoding="ascii") == "prepare"
         return
     if operation == "delete":
         settle(record)
     code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
     if case == "locked":
         assert code == 1 and "ロック" in result["retained"][0]["reason"], stderr
-        assert (worktree / "not-ignored").read_text(encoding="ascii") == "prepare"
+        assert (worktree / "ignored-output").read_text(encoding="ascii") == "prepare"
     elif case == "mixed" and operation == "recover":
         assert code == 1, stderr
         reason = result["retained"][0]["reason"]
@@ -117,17 +122,15 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
             "renamed file.txt",
             "new.txt",
             ".cache/evidence.txt",
-            "app/.svelte-kit/out",
-            "node_modules/.pnpm/demo/payload",
-            "node_modules/new-dir",
-            "node_modules/nested/.git",
             "MERGE_HEAD",
         ):
             assert path in reason
-        assert "not-ignored" not in reason
-        if os.name == "posix":
-            assert "node_modules/demo" in reason
+        assert "node_modules" not in reason
         assert (worktree / ".cache/evidence.txt").read_text(encoding="utf-8") == "証拠"
+    elif case == "legacy-preexisting":
+        assert code == 1, stderr
+        assert "node_modules" in result["retained"][0]["reason"]
+        assert ".svelte-kit" not in result["retained"][0]["reason"]
     else:
         assert code == 0, (result, stderr)
         assert not worktree.exists()
@@ -189,7 +192,7 @@ def test_lane_prepare_outputs_does_not_adopt_unproven_data(tmp_path, monkeypatch
         assert code == 0, stderr
     if case in {"preexisting", "failed-retry"}:
         stored_output = json.loads(pathlib.Path(output["record_path"]).read_text(encoding="utf-8"))
-        assert stored_output["prepare_outputs"]["entries"] == {}
+        assert stored_output["prepare_outputs"] == {"roots": []}
     worktree = pathlib.Path(output["worktree"])
     if case == "failed":
         # 部分統合済みの割当として中断しても、失敗したprepareの出力は残す。  # pyfltr: allow-comment
@@ -200,7 +203,7 @@ def test_lane_prepare_outputs_does_not_adopt_unproven_data(tmp_path, monkeypatch
     code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
     if operation == "recover":
         assert code == 1, stderr
-        assert ".cache/output" in result["retained"][0]["reason"]
+        assert ".cache/" in result["retained"][0]["reason"]
         assert (worktree / ".cache/output").exists()
     else:
         # 統合済みのレーンは、準備出力と確かめられない中身があっても回収し、リンク先は辿らない。  # pyfltr: allow-comment
@@ -228,3 +231,23 @@ def test_lane_prepare_outputs_rejects_unsafe_root_before_running_prepare(tmp_pat
     assert code == 2 and "prepare_outputs" in stderr
     assert not marker.exists()
     assert git_repository.git_output(repo, "branch", "--format=%(refname:short)") == "main"
+
+
+@pytest.mark.usefixtures("idle_lane")
+@pytest.mark.cpu_limit(3.0, reason="実Gitで宣言先の未追跡の出力を中断から保護する。")
+def test_recover_keeps_an_output_git_does_not_ignore(tmp_path, monkeypatch, capsys):
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="基準")
+    script = "import pathlib,sys;pathlib.Path(sys.argv[1],'out').write_text('data',encoding='ascii')"
+    commands = tmp_path / "commands.json"
+    commands.write_text(
+        json.dumps({"prepare": [sys.executable, "-c", script, "{worktree}"], "prepare_outputs": ["out"]}), encoding="utf-8"
+    )
+    code, record, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, "--commands-file", str(commands))
+    assert code == 0, stderr
+    partially_integrated(record)
+
+    code, result, stderr = _invoke(capsys, "recover", "--session-id", "lane-test-session", "--lane", "lane-01")
+
+    assert code == 1, stderr
+    assert "out" in result["retained"][0]["reason"]
+    assert (pathlib.Path(record["worktree"]) / "out").read_text(encoding="ascii") == "data"

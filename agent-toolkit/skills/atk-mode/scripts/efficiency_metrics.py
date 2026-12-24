@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._atk.wi import frontmatter, layout, waits
-from agent_toolkit._common import claude_quota_guard, wi_layout
+from agent_toolkit._common import stop_reasons, wi_layout
 
 
 def exhaustion(
@@ -111,15 +111,11 @@ def metrics(
             for component in set(map(str, components)) if isinstance(components, list) and components else {"不明"}:
                 groups[str(data.get("source") or "不明"), component] += 1
     blocks = (
-        claude_quota_guard.load_quota_blocks(since.timestamp(), until.timestamp(), state_root=state_dir)
-        if state_dir is not None
-        else []
+        stop_reasons.guard_blocks(since.timestamp(), until.timestamp(), state_root=state_dir) if state_dir is not None else []
     )
     last_3h_since = until.timestamp() - 10800
     last_3h_blocks = (
-        claude_quota_guard.load_quota_blocks(last_3h_since, until.timestamp(), state_root=state_dir)
-        if state_dir is not None
-        else []
+        stop_reasons.guard_blocks(last_3h_since, until.timestamp(), state_root=state_dir) if state_dir is not None else []
     )
     period_3h = (until - since).total_seconds() / 10800.0
     total_adopted = sum(counts.values())

@@ -24,8 +24,8 @@ from agent_toolkit._agents_server import (
     session_handoff,
     state,
 )
-from agent_toolkit._atk import config
-from agent_toolkit._common import delegated_session, session_registry, task_documents, unavailable_candidates
+from agent_toolkit._atk import candidate_exclusions, config
+from agent_toolkit._common import delegated_session, session_registry, stop_reasons, task_documents, usage_observation
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
@@ -280,8 +280,8 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
             # 利用上限の記録は解除まで次の起動の1回目から外すため、期限切れを消して再現する。  pyfltr: allow-comment
             now = datetime.datetime.now(datetime.UTC)
             codex = ("codex", "first", "medium")
-            assert codex in unavailable_candidates.load_unavailable_candidates(stage, launch_kind, now=now)
-            unavailable_candidates.clear_unavailable_candidate(stage, launch_kind, codex, now=now)
+            assert codex in stop_reasons.load(stage, launch_kind, now=now)
+            stop_reasons.clear(stage, launch_kind, codex, now=now)
         response = await mcp_tools.start(handoff_from=predecessor.session_id)
         successor = manager.sessions[response["session_id"]]
         assert response["session_id"] != predecessor.session_id
@@ -841,7 +841,7 @@ async def test_orchestrator_returns_from_codex_only_after_an_available_response(
             _complete(observed)
         if recovery in ("agy", "excluded"):
             recorded = excluded if recovery == "excluded" else {opus: "unavailable"}
-            monkeypatch.setattr(unavailable_candidates, "load_unavailable_candidates", lambda *_args, **_kwargs: recorded)
+            monkeypatch.setattr(candidate_exclusions, "current_reasons", lambda *_args, **_kwargs: recorded)
         reply = await manager.send_message(current.session_id, "続行")
         if recovery in ("claude", "agy"):
             assert reply["handoff_reason"] == "preferred_recovered"
@@ -878,20 +878,16 @@ async def test_start_handoff_recovers_agy_after_quota_reset_and_still_excludes_n
         predecessor.result_delivered = True
         await asyncio.gather(*manager._candidate_tasks)
         if case.startswith("quota_"):
-            assert agy in unavailable_candidates.load_unavailable_candidates("execute", "delegate", now=now)
+            assert agy in stop_reasons.load("execute", "delegate", now=now)
         if case == "quota_expired":
             # リセット時刻の経過は、記録の時刻を21分戻して表す。前任の失敗理由はそのまま残す。  # pyfltr: allow-comment
-            path = unavailable_candidates.unavailable_candidates_path()
-            payload = json.loads(path.read_text(encoding="utf-8"))
-            for entry in payload["entries"]:
-                for key in ("excluded_at", "retain_until"):
-                    shifted = datetime.datetime.fromisoformat(entry[key]) - datetime.timedelta(minutes=21)
-                    entry[key] = shifted.isoformat()
-            path.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
-            assert agy not in unavailable_candidates.load_unavailable_candidates("execute", "delegate", now=now)
+            with usage_observation.allocation_database(usage_observation.state_dir(), write=True) as db:
+                assert db is not None
+                db.execute("UPDATE stop_reasons SET recorded_at=recorded_at-1260, until=until-1260")
+            assert agy not in stop_reasons.load("execute", "delegate", now=now)
         elif case == "non_quota":
             # 上限以外の失敗は、除外記録がなくても前任の失敗理由で除外されることを確かめる。  # pyfltr: allow-comment
-            unavailable_candidates.clear_unavailable_candidate("execute", "delegate", agy, now=now)
+            stop_reasons.clear("execute", "delegate", agy, now=now)
         response = await mcp_tools.start(handoff_from=predecessor.session_id)
         successor = manager.sessions[response["session_id"]]
         expected_engine = "agy" if case == "quota_expired" else "claude"

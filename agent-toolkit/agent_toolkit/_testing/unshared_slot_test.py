@@ -126,6 +126,7 @@ def test_exhaustive_run_with_the_shared_plugin_leaves_the_shared_slot_free(
         ("env AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen pytest -n0 a_test.py", {}, "unshared-pytest"),
         ("uv run --frozen python scripts/run_interleaving_mutants.py no-owner-check", {}, "unshared-pytest"),
         ("uv run --frozen pyfltr run -- scripts/run_interleaving_mutants.py", {}, "locks"),
+        ("uv run --frozen python scripts/interleaving_checks.py run --full runner-agent", {}, None),
     ],
 )
 def test_wrapped_exhaustive_run_uses_the_same_slot(
@@ -133,9 +134,12 @@ def test_wrapped_exhaustive_run_uses_the_same_slot(
     monkeypatch: pytest.MonkeyPatch,
     command: str,
     environment: dict[str, str],
-    directory: str,
+    directory: str | None,
 ) -> None:
-    """`verify-command`などで包んで起動しても、網羅検査は同じ枠に並ぶ。  pyfltr: allow-comment"""
+    """`verify-command`などで包んで起動しても、網羅検査は同じ枠に並ぶ。区切りごとに取り直す起動では外側が取らない。
+
+    pyfltr: allow-comment
+    """
     held: list[pathlib.Path] = []
 
     def hold(*, lock_dir: pathlib.Path | None = None, **_options: Any) -> contextlib.AbstractContextManager[None]:
@@ -147,4 +151,4 @@ def test_wrapped_exhaustive_run_uses_the_same_slot(
     monkeypatch.setattr(run_command, "_execute", lambda *_a, **_kw: (None, 0, None))
     with contextlib.suppress(Exception):
         run_command.execute(command.split(), tmp_path, 30, verification=True, extra_env=environment)
-    assert [path.name for path in held] == [directory]
+    assert [path.name for path in held] == ([] if directory is None else [directory])

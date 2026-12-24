@@ -53,6 +53,8 @@ class SessionState:
     claude_subscription_retry_at: float | None = None
     claude_payg_check_at: float | None = dataclasses.field(default=None, repr=False)
     """利用上限の解除待ちで従量課金の可否を次に確かめる時刻（イベントループの時刻）。 pyfltr: allow-comment"""
+    claude_waiting_check_at: float = dataclasses.field(default=0.0, repr=False)
+    """子を待つ間に、接続を替えるべきかを次に確かめる時刻（イベントループの時計）。  pyfltr: allow-comment"""
 
     payg_turn: payg_spending.Turn | None = dataclasses.field(default=None, repr=False)
     """従量課金の財布へ仮計上した実行中のturn。終了の記録で精算の待ちへ移す。 pyfltr: allow-comment"""
@@ -127,6 +129,8 @@ class SessionState:
     claude_child_resume_retry_turn: int | None = None
 
     agents_wait_background_outputs: set[str] = dataclasses.field(default_factory=set)
+    agents_wait_tool_uses: set[str] = dataclasses.field(default_factory=set, repr=False)
+    """今のCLIが始めた`atk agents wait`の、ツール呼び出しのID。背景へ移った後も待機と見分ける。  pyfltr: allow-comment"""
     child_tool_uses: dict[str, tuple[str, dict[str, Any]]] = dataclasses.field(default_factory=dict, repr=False)
     # 未完了のツール呼び出し。キーは`tool_use_id`、値はツール名、そのブロックを受信した時刻および入力の1行要約の組とする。
     # `child_tool_uses`は`agents_server`のツール呼び出しの引数を孫session追跡のために保持する別の責務を持つため統合しない。
@@ -139,6 +143,8 @@ class SessionState:
     # `has_pending_auto_resume_targets`は従来どおり追跡集合だけで判定する。
     # turnをまたいで最新の報告を保持し、turnの開始時に初期化しない（次のturnの開始はCLIが`running`で報告する）。
     cli_turn_state: str | None = None
+    cli_idle_followups: int = 0
+    """CLIが最後に手を空けたと報告した時の、追送の件数。  pyfltr: allow-comment"""
 
     cli_turn_state_fallback_logged: bool = False
     result_contract_recovery_consumed: bool = False

@@ -4857,14 +4857,6 @@
     "agent-toolkit/agent_toolkit/_common/transcript.py のテスト。": 1,
     "テキストを持つ直近ターンの抽出契約を検証する。": 1
   },
-  "agent-toolkit/agent_toolkit/_common/unavailable_candidates.py": {
-    "engineの可用性を理由に除外した起動候補の記録（`unavailable-candidates.json`）の読み書き。": 1,
-    "可用性を理由に除外した候補を、最終除外時刻から保持し続ける秒数。 上限の回復を検知する遅れと、枯渇した候補を先頭から試す待機の発生頻度との兼ね合いで選んだ値である。": 1,
-    "記録ファイルを排他区間で読み書きし、保持期間を過ぎた項目を取り除く。": 1
-  },
-  "agent-toolkit/agent_toolkit/_common/unavailable_candidates_test.py": {
-    "`_common/unavailable_candidates.py`の振る舞いを検証する。": 1
-  },
   "agent-toolkit/agent_toolkit/_common/usage_settings.py": {
     "契約から読めた課金・reset情報を残量と分けて表示する。": 1,
     "期限切れは現在の通常設定へ戻し、過去の保存値を書き戻さない。": 1,

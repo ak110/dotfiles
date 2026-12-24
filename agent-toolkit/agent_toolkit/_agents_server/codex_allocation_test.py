@@ -10,6 +10,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex_providers, codex_quota, codex_rpc
 from agent_toolkit._common import usage_allocation, usage_observation, usage_settings
+from agent_toolkit._testing import limit_policies
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("agents_server_isolation")]
 
@@ -77,9 +78,7 @@ async def test_origin_controls_allocation_commit(scenario: str, monkeypatch: pyt
     root = usage_observation.state_dir()
     store = usage_allocation.Store(root, f"local:{usage_settings.context_id()}")
     old = usage_allocation.Observation(engine="codex", account="known", observed_at=now if scenario == "older" else now - 60)
-    assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(old,))
-    claim = store.claim(ttl=60)
-    assert claim
+    limit_policies.seed(store, permissions=(), observations=(old,))
     before = store.snapshot()
     loop = asyncio.get_running_loop()
     changes = []
@@ -115,8 +114,7 @@ async def test_origin_controls_allocation_commit(scenario: str, monkeypatch: pyt
         after = store.snapshot()
         if scenario in {"matched", "commit-first"}:
             assert transactions == [("COMMIT", 0, True)]
-            assert after.revisions.observation == before.revisions.observation + 1
-            assert after.revisions.permission == before.revisions.permission
+            assert after.revisions == before.revisions
             (row,) = after.observations
             assert row.account == "known" and row.windows and row.windows[0].used_percent == 8
             assert raw.quota_generation == int(scenario == "commit-first")
@@ -124,7 +122,6 @@ async def test_origin_controls_allocation_commit(scenario: str, monkeypatch: pyt
             if scenario == "before-commit":
                 assert transactions == [("ROLLBACK", 1, True)]
             assert after == before
-            assert store.commit(claim, usage_allocation.Decision(reason="既存", next_review_at=now + 120))
     finally:
         await raw.close()
 
@@ -139,7 +136,7 @@ async def test_granted_right_adds_stock_without_changing_the_windows() -> None:
     auth = {"account": {"type": "chatgpt", "planType": "business"}, "workspaceRouting": {"chatgptAccountId": "known"}}
     window = {"usedPercent": 40, "windowDurationMins": 10080, "resetsAt": int(now) + 86400}
     store = usage_allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}")
-    assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=())
+    limit_policies.seed(store, permissions=(), observations=())
 
     async def observe(seq: int, inventory: dict[str, Any] | None) -> usage_allocation.Observation:
         def pos(step: int) -> codex_quota.Position:

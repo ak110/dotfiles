@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
 
 import pytest
@@ -26,7 +25,7 @@ def _candidate(stage: str, engine: str, model: str, effort: str = "medium") -> d
     return dict(stage=stage, engine=engine, account=_ACCOUNTS[engine], payment="subscription", model=model, effort=effort)
 
 
-def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, capsys):
+def test_commit_drops_only_candidates_outside_the_stage(tmp_path: Path, monkeypatch, capsys):
     store = usage_control.local_store()
     monkeypatch.setattr(usage_materials, "_products", lambda _: _ACCOUNTS)
     monkeypatch.setattr(config_resolution, "current_account", lambda product: f"{product}:{_ACCOUNTS[product]}")
@@ -36,18 +35,16 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
     }
     monkeypatch.setattr(model_catalog, "cached", catalogs.get)
     assert _main(tmp_path, "config", "allocation", "claim") == 0
-    claim = json.loads(capsys.readouterr().out)["claim"]
-    before = store.snapshot()
+    read = json.loads(capsys.readouterr().out)["read"]
     source = tmp_path / "decision.json"
 
     def commit(candidates):
         decision = {
             "reason": "期限と残量を確認",
             **review_fields(),
-            "next_review_at": time.time() + 300,
             "candidates": candidates,
         }
-        source.write_text(json.dumps({"claim": claim, "decision": decision}))
+        source.write_text(json.dumps({"read": read, "decision": decision}))
         return _main(tmp_path, "config", "allocation", "commit", "--decision-file", str(source))
 
     version18 = [
@@ -58,9 +55,11 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
             _candidate(stage, "claude", "sonnet[1m]"),
         )
     ]
-    assert commit(version18) == 2
-    error = capsys.readouterr().err
-    assert any(item["stage"] in error and item["model"] in error for item in version18)
+    assert commit(version18) == 0
+    dropped = json.loads(capsys.readouterr().out)["dropped"]
+    assert dropped and all("対象外" in reason for reason in dropped)
+    saved = store.snapshot().last_decision
+    assert saved is not None and len(saved.decision.candidates) == len(version18) - len(dropped) > 0
     for candidate in (
         _candidate("chores_fast", "codex", _ASTRA, "low"),
         _candidate("review_fast", "claude", "sonnet[1m]"),
@@ -73,10 +72,11 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
         _candidate("execute", "claude", "sonnet[1m]"),
         _candidate("chores", "codex", "gpt-6-luna"),
     ):
-        assert commit([candidate]) == 2
-        error = capsys.readouterr().err
-        assert candidate["stage"] in error and candidate["model"] in error
-        assert store.snapshot() == before
+        assert commit([candidate]) == 0
+        result = json.loads(capsys.readouterr().out)
+        (reason,) = result["dropped"]
+        assert candidate["stage"] in reason and candidate["model"] in reason
+        assert not result["stage_candidates"]
     candidates = [
         _candidate("write", "codex", _ASTRA),
         _candidate("review", "agy", "gemini-helium"),

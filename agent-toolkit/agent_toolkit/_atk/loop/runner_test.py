@@ -11,8 +11,10 @@ import json
 import os
 import pathlib
 import sys
+import time
 import types
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 
@@ -48,6 +50,8 @@ def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
     calls: list[tuple[str, list[str]]] = []
 
     class FakeLoop:
+        supervisor = Mock()
+
         def __init__(self, directory: pathlib.Path, *, launched_code: bool) -> None:
             del launched_code
             self.directory = directory
@@ -379,6 +383,8 @@ def _start(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, running: pat
     calls: list[str] = []
 
     class FakeLoop:
+        supervisor = Mock()
+
         def __init__(self, directory: pathlib.Path, *, launched_code: bool) -> None:
             del directory, launched_code
 
@@ -429,3 +435,54 @@ def test_starting_with_launched_code_stays_on_the_worktree(
     dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert _start(monkeypatch, tmp_path, (dotfiles / "agent-toolkit").resolve(), launched_code=True) == []
+
+
+@pytest.mark.parametrize("restarted", [False, True], ids=["started", "updated"])
+def test_a_new_start_retries_the_launch_at_once_and_an_update_keeps_the_pause(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, restarted: bool
+) -> None:
+    """失敗による休止は起動し直せば終わり、配布物の更新では理由とともに残る。  pyfltr: allow-comment"""
+    until = time.time() + 1800
+    state = {"supervisor_id": "supervisor-1", "failure_pause_until": until, "failure_pause_cause": "枠切れ"}
+    (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    stopped = tmp_path / "stopped.json"
+    stopped.write_text(json.dumps({"at": 1, "detail": "起動できない", "resume_at": until}), encoding="utf-8")
+    seen: list[tuple[float | None, bool]] = []
+
+    class Supervisor(runner.sv.Supervisor):
+        def step(self, now: float, distribution: str) -> Any:
+            del now, distribution
+            seen.append((self.state.failure_pause_until, stopped.exists()))
+            return "stop"
+
+    monkeypatch.setattr(runner.sv, "Supervisor", Supervisor)
+    monkeypatch.setattr(runner, "root", lambda: tmp_path)
+    monkeypatch.setattr(runner, "published_root", lambda running: None)
+    monkeypatch.setattr(runner.leases, "reconcile", lambda session_id, now: None)
+    monkeypatch.setattr(runner, "_claim_publishers", lambda: None)
+    monkeypatch.setattr(runner.signal, "signal", lambda number, handler: None)
+    monkeypatch.delenv(runner.RESTARTED_ENV, raising=False)
+    if restarted:
+        monkeypatch.setenv(runner.RESTARTED_ENV, "1")
+
+    assert runner.run() == 0
+
+    assert seen == ([(until, True)] if restarted else [(None, False)])
+
+
+def test_a_file_changed_while_reading_the_distribution_does_not_end_the_supervisor(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers: list[Any] = [ValueError("読取中に配布物が変化した"), tmp_path / "next"]
+
+    def target(running: pathlib.Path, current: str, *, launched_code: bool) -> pathlib.Path:
+        del running, current, launched_code
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(runner, "restart_target", target)
+
+    assert _run_loop(monkeypatch, tmp_path, runner._ROOT, [], launched_code=True)[0] == tmp_path / "next"
+    assert "読取中に配布物が変化した" in capsys.readouterr().out

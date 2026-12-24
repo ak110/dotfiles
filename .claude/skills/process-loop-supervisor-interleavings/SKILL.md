@@ -26,7 +26,7 @@ dotfilesの作業ツリーのルートで実行する。
 増え方が大きければ、調べる組を減らせるかを比べてから全範囲を実行する。
 
 ```bash
-AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
+uv run --frozen python scripts/interleaving_checks.py run --full process-loop-supervisor
 ```
 
 - 全範囲の所要は約13〜36分である（ホストの負荷で変わる）。

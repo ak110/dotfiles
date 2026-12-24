@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
@@ -9,6 +10,7 @@ import pytest
 
 from agent_toolkit._common import payg_wallet as wallet
 from agent_toolkit._common import usage_allocation, usage_permissions
+from agent_toolkit._testing import limit_policies
 
 _USD = 1_000_000
 _WEEK = datetime.date(2026, 12, 6)
@@ -256,7 +258,7 @@ def test_wallet_does_not_issue_when_persisted_budget_is_zero(tmp_path: Path) -> 
     inputs = usage_allocation.Permission(
         account=usage_permissions.Permissions(account, payg=usage_permissions.PaygPermission("shared", 0))
     )
-    assert store.record_inputs(usage_allocation.Revisions(), permissions=(inputs,), observations=())
+    limit_policies.seed(store, permissions=(inputs,), observations=())
     demo = _TwoHosts(tmp_path)
     _start(demo)
     current = store.snapshot()
@@ -269,7 +271,7 @@ def test_wallet_does_not_issue_when_persisted_budget_is_zero(tmp_path: Path) -> 
     enabled = usage_allocation.Permission(
         account=usage_permissions.Permissions(account, payg=usage_permissions.PaygPermission("shared", 20))
     )
-    assert store.record_inputs(current.revisions, permissions=(enabled,), observations=())
+    limit_policies.seed(store, permissions=(enabled,), observations=())
     allowed = usage_permissions.check_route(route, store.snapshot().permissions[0].account) is None
     assert allowed and demo.reserve(request, approved=allowed) is not None
 
@@ -291,29 +293,6 @@ def test_new_reservation_does_not_erase_unknown_prior_cost(tmp_path: Path) -> No
     assert leader.record_policy(demo.topology, _policy(revision=2, confirmed=101 * _USD))
     assert not leader.permits_start(receipt, reachable=demo.reachable, policy_revision=2)
     assert leader.unsettled(demo.topology) == frozenset({receipt})
-
-
-def test_review_expiry_replay_and_unrelated_wallet(tmp_path: Path) -> None:
-    demo = _TwoHosts(tmp_path)
-    leader = _start(demo)
-    separate = wallet.Topology(wallet=_WALLET.model_copy(update={"account": "another"}), generation=1, members=("a", "b"))
-    assert leader.register(separate, approved=True)
-    first = wallet.Review(action="claim", owner="one")
-    second = wallet.Review(action="claim", owner="two")
-    assert leader.review(_TOPOLOGY, first, basis="facts")
-    assert not leader.review(_TOPOLOGY, second, basis="facts")
-    assert leader.review(separate, second, basis="facts")
-    demo.now += datetime.timedelta(seconds=300)
-    assert leader.review(_TOPOLOGY, second, basis="facts")
-    decision = wallet.SharedDecision(basis="current", next_review_at=demo.now.timestamp() + 60)
-    assert not leader.review(_TOPOLOGY, wallet.Review(action="commit", owner="one", decision=decision), basis="facts")
-    commit = wallet.Review(action="commit", owner="two", decision=decision)
-    assert leader.review(_TOPOLOGY, commit, basis="facts")
-    assert not leader.review(_TOPOLOGY, commit, basis="facts")
-    reused = leader.review(_TOPOLOGY, first, basis="facts")
-    assert isinstance(reused, wallet.SharedDecision) and reused.basis == "facts"
-    demo.now += datetime.timedelta(seconds=60)
-    assert leader.review(_TOPOLOGY, first, basis="facts") is True
 
 
 @pytest.mark.parametrize("day", range(7))
@@ -344,3 +323,14 @@ def test_legacy_receipt_reconciliation_bounds(tmp_path: Path, day: int, phase: s
     assert ledger.totals(demo.topology, _WEEK) == (3 * _USD, 0)
     assert demo.reserve(_request("a", "over", 18)) is None
     assert demo.reserve(_request("a", "fits", 17)) is not None
+
+
+def test_authority_saved_by_an_older_version_is_still_read(tmp_path: Path) -> None:
+    """以前の版が保存した、見直しの共有の欄を読み捨てる。  pyfltr: allow-comment"""
+    demo = _TwoHosts(tmp_path)
+    leader = _start(demo)
+    with leader._write() as db:
+        (state,) = db.execute("SELECT state FROM wallet_authority").fetchone()
+        old = json.loads(state) | {"reviewer": "one", "review_until": 1.0, "review_basis": "facts", "reviewed": None}
+        db.execute("UPDATE wallet_authority SET state=?", (json.dumps(old),))
+    assert demo.reserve(_request("a", "turn", 10)) is not None

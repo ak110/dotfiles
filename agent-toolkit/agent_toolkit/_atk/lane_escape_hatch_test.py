@@ -121,6 +121,32 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == merged_head
 
 
+def test_resuming_a_merged_lane_with_nothing_to_verify_is_refused(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """初回と同じく、検証が1つもないmerge後のHEADを`--run-verification`で統合しない。  pyfltr: allow-comment"""
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "feature").write_text("成果", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
+    wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
+    (repo / "upstream").write_text("先行統合", encoding="utf-8")
+    upstream = git_repository.commit_all(repo, "先行統合")
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
+    merged = result["merge_verification_required"]
+    assert code == 1 and merged, stderr
+
+    code, _, stderr = _invoke(capsys, *_integration_args(record, repo, head), "--run-verification")
+    assert code == 2 and "統合先の取り込みの後に動かす検証がない" in stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
+
+    verification = _verify_with([sys.executable, "-c", "pass"])
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head, *verification))
+    assert code == 0 and result["results"]["verification-0"]["child_exit_code"] == 0, stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == merged
+
+
 def test_integrate_force_bypasses_trailer_and_reviewed_head_but_keeps_dirty_tree_guard(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

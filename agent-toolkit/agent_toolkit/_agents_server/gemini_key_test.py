@@ -19,6 +19,7 @@ from agent_toolkit._atk import config_resolution, config_settings, usage_control
 from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._common import env_values, model_catalog, model_pricing, payg_budget, session_registry, storage_locations
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolate_serve_environment_fixture, _main
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
@@ -171,18 +172,9 @@ def _install(
 
 
 def _select(tmp_path: Path, kind: str):
-    result = usage_control.review("claim", None)
-    candidate = {"stage": "execute", "engine": "agy", "model": _MODEL, "account": "local-agy", "payment": kind}
-    source = tmp_path / "decision.json"
-    decision = {
-        "reason": "並列で執筆",
-        "concurrency": 2,
-        "limits": [{"engine": "codex", "wait": "five-hour"}, {"engine": "claude", "wait": "always"}],
-        "next_review_at": time.time() + 1200,
-        "candidates": [candidate],
-    }
-    source.write_text(json.dumps({"claim": result["claim"], "decision": decision}))
-    usage_control.review("commit", source)
+    candidate = {"stage": "execute", "engine": "agy", "model": _MODEL, "payment": kind}
+    saved = limit_policies.submit(tmp_path, usage_control.claim(), "並列で執筆", candidates=[candidate])
+    assert not saved["dropped"]
 
 
 def _refs():

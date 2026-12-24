@@ -4,7 +4,7 @@ import pytest
 
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
-_TIMEOUT, _CPU_LIMIT = HEAVY_SCENARIO_MARKS
+_TIMEOUT, _CPU_LIMIT, _HEAVY = HEAVY_SCENARIO_MARKS
 
 
 def _parameters(module_name: str, function_name: str) -> list:
@@ -37,6 +37,7 @@ def test_heavy_scenarios_disable_whole_test_timeout_and_light_ones_keep_default(
         if heavy(parameter):
             assert _TIMEOUT in parameter.marks, parameter.id
             assert _CPU_LIMIT in parameter.marks, parameter.id
+            assert _HEAVY in parameter.marks, parameter.id
         else:
             assert "timeout" not in names, parameter.id
             assert "cpu_limit" not in names, parameter.id

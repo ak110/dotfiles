@@ -218,6 +218,25 @@ def test_open_messages_stay_for_other_places(tmp_path: pathlib.Path, ops: FakeOp
     assert once in queued() | set(_ids(" ".join(text for _, text in ops.sent)))
 
 
+def test_a_stopping_place_leaves_open_messages_for_other_places(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """止まる場所が受け取ると、ほかの場所が動いていても、次の起動まで誰にも届かない。  pyfltr: allow-comment"""
+    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
+    ops.status[orchestrator] = "running"
+    (supervisor.directory / "stop.json").write_text("{}", encoding="utf-8")
+    message = put(notes, "どこかで行う")
+
+    assert supervisor.step(NOW + 100, "gen-1") == "continue", "turnの途中では止まらない"
+    assert not message_box.status(notes, message).delivered
+    ops.status[orchestrator] = "completed"
+    assert supervisor.step(NOW + 200, "gen-1") == "stop"
+    assert not message_box.status(notes, message).delivered
+
+    sv.Supervisor(supervisor.directory, ops, box=notes).step(NOW + 300, "gen-1")
+    assert message in _ids(" ".join(text for _, text in ops.sent)), "動く場所がなければ、次の起動で届く"
+
+
 def test_replacement_of_a_received_message_still_arrives(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
