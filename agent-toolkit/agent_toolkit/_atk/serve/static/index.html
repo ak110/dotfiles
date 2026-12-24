@@ -378,7 +378,7 @@
       <div class="dialog-body ui-dialog-body" tabindex="0">
         <div id="delete-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></div>
         <div id="delete-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
-        <dl class="metadata ui-meta">
+        <dl class="metadata ui-meta" data-target>
           <dt>filename</dt><dd id="delete-target"></dd>
           <dt>state</dt><dd><span id="delete-state" class="state-badge"></span></dd>
           <dt>target_repo</dt><dd id="delete-target-repo"></dd>
@@ -470,7 +470,7 @@
         </header>
         <div class="dialog-body ui-dialog-body" tabindex="0">
           <p id="process-loop-drain-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></p>
-          <dl class="metadata ui-meta"><dt>場所</dt><dd id="process-loop-drain-target"></dd></dl>
+          <dl class="metadata ui-meta" data-target><dt>場所</dt><dd id="process-loop-drain-target"></dd></dl>
           <p>新しい仕事を受け付けず、着手中のWIを仕上げてから止まります。未着手のWIはinboxへ戻り、PCを再起動しても起動しません。止まるまでは、いつでも受け付けを再開できます。</p>
           <p id="process-loop-drain-publisher" class="ui-notice" data-tone="warning" hidden></p>
         </div>

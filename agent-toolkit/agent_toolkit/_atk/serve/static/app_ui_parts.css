@@ -372,6 +372,9 @@
   }
   .ui-meta dt { color: var(--color-hint-text); font-weight: normal; }
   .ui-meta dd { margin: 0; overflow-wrap: anywhere; }
+  /* 実行前の確認で対象を示す表。取り違えないよう、値を補足でなく本文の大きさにする。 pyfltr: allow-comment */
+  .ui-meta[data-target] { align-items: baseline; }
+  .ui-meta[data-target] dd { font-size: var(--font-size-base); }
   .ui-meta[data-layout="items"] { grid-template-columns: fit-content(40%) minmax(0, 1fr); column-gap: var(--space-4); }
   .ui-meta[data-layout="items"] > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
   @media (width <= 38rem) {
