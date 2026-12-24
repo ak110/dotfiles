@@ -11,6 +11,7 @@ writes_worktree: false
 # 既存不良の調査担当タスク
 
 対象リポジトリを読み取り専用で調査し、`agent-basics:bugfix`「7つの問い」に沿って既存不良の根本原因・類似範囲・再発防止策を特定してmanaged-tempの`分析記録`へ保存し委譲元へ返す。
+会話の記録は、`agent-toolkit:query-session-records/SKILL.md`「本文の検索」の照会で読む。
 
 ## 出力
 

@@ -53,7 +53,7 @@ continuations:
 
 ## 手順
 
-1. `agent-basics:review-standards`を使い、セッション記録は`session-review-evidence`等で原文を読み、期待結果と範囲・了承内容を決める。
+1. `agent-basics:review-standards`を使い、セッション記録は`agent-toolkit:query-session-records/SKILL.md`「本文の検索」の照会で原文を読み、期待結果と範囲・了承内容を決める。
 2. 起動の本文に入っている`agent-toolkit:draft-wi/references/review.md`に従って、初回と`再判定せよ`を進める。
    原稿の側の基準は、同じく入っている`agent-toolkit:draft-wi/SKILL.md`を使う。
 
