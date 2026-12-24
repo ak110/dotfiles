@@ -25,6 +25,7 @@ import psutil
 import pytest
 import watchdog.observers
 import watchdog.observers.polling
+from _pytest.mark.expression import Expression
 from _pytest.terminal import TerminalReporter
 from pyfltr.colloquial import check as _colloquial_check
 from pyfltr.command import execution_slot
@@ -53,9 +54,11 @@ from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import (
     agents_server_fixtures,
     browser_evidence,
+    browser_fonts,
     cpu_accounting,
     file_shards,
     isolation,
+    network_isolation,
     pytest_cpu_budget,
     pytest_timeout_floor,
     resource_diagnostics,
@@ -426,6 +429,39 @@ def _is_short_run(config: pytest.Config) -> bool:
     )
 
 
+def _selects_browser(markexpr: str) -> bool:
+    try:
+        return Expression.compile(markexpr).evaluate(lambda name, /, **_kwargs: name == "browser")
+    except SyntaxError:
+        return False
+
+
+def _isolate_browser_run(config: pytest.Config) -> None:
+    """画面の試験を選ぶ実行を、同じ引数のまま、切り離したネットワークの中で起動し直す。  pyfltr: allow-comment
+
+    起動の入口ごとに切り離すと、担当が直接起動したpytestに効かないため、共通プラグインで行う。
+    このプロセスを置き換えるので、呼び出し元から見たPIDと終了コードは変わらない。
+    pytestのコマンド以外（`pytest.main`を呼ぶプログラム）は、残りの処理を失うため置き換えない。
+    """
+    if (
+        hasattr(config, "workerinput")
+        or config.option.collectonly
+        or not _selects_browser(config.option.markexpr)
+        or network_isolation.isolated()
+        or list(config.invocation_params.args) != sys.argv[1:]
+        or not (prefix := network_isolation.prefix())
+    ):
+        return
+    # 切り離した中では取得できないため、先に取得する。失敗の理由と対処は、フォントを使う試験が示す。  pyfltr: allow-comment
+    with contextlib.suppress(browser_fonts.FontFetchError, OSError):
+        browser_fonts.ensure(browser_evidence.fonts_root())
+    if (capture := config.pluginmanager.getplugin("capturemanager")) is not None:
+        capture.stop_global_capturing()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(prefix[0], [*prefix, sys.executable, *sys.orig_argv[1:]])
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object]:
     """xdistがworker数を確定する前に、workerの数を決める。  pyfltr: allow-comment
@@ -434,6 +470,7 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
     それ以外はホストのCPU数に合わせた上限を`--maxprocesses`として与え、明示の`--maxprocesses`は保つ。
     上限の決め方は`worker_budget`にある。
     """
+    _isolate_browser_run(config)
     # `atk run-command`が専用の枠で起動したpytestは枠を継承するため、判定によらずworkerを使わせない。  pyfltr: allow-comment
     launched = not hasattr(config, "workerinput") and short_pytest.take_launch_mark()
     short = launched or _is_short_run(config)

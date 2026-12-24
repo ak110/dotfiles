@@ -18,15 +18,6 @@ def _repository(tmp_path: pathlib.Path) -> pathlib.Path:
     return repository
 
 
-_REAL_NETWORK_ISOLATION_PREFIX = pyfltr_precommit._network_isolation_prefix
-
-
-@pytest.fixture(autouse=True)
-def _no_network_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
-    """起動の記録はpyfltrを先頭の引数で見分けるため、名前空間の前置きは専用の試験だけで確かめる。  pyfltr: allow-comment"""
-    monkeypatch.setattr(pyfltr_precommit, "_network_isolation_prefix", list)
-
-
 @pytest.fixture(autouse=True)
 def _assume_impact_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
     """候補のCIの記録照合はverification_records_test.pyで確かめるため、本ファイルの既定では通す。  pyfltr: allow-comment"""
