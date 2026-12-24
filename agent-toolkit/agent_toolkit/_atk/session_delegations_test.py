@@ -1,7 +1,7 @@
 import json
 from typing import Any
 
-from agent_toolkit._atk.serve.session_delegations import DelegationCollector
+from agent_toolkit._atk.session_delegations import DelegationCollector
 
 
 def _call(identity: str, kind: str = "assistant") -> dict[str, Any]:

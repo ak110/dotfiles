@@ -5,8 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agent_toolkit._agents_server import record_paths
-from agent_toolkit._atk import session_record_format
-from agent_toolkit._atk.serve import session_watch
+from agent_toolkit._atk import session_record_format, session_scan
 from agent_toolkit._common import host_homes, session_launchers, session_parents, state_paths
 from agent_toolkit._plan import owner_records
 
@@ -20,9 +19,9 @@ def _verified_registry_chain(
     identity: str,
     codex_root: Path,
     launcher_of: Callable[[str], str | None],
-) -> tuple[list[session_parents.ParentSource], dict[str, session_watch.RecordScan]] | None:
+) -> tuple[list[session_parents.ParentSource], dict[str, session_scan.RecordScan]] | None:
     sources: list[session_parents.ParentSource] = []
-    scans: dict[str, session_watch.RecordScan] = {}
+    scans: dict[str, session_scan.RecordScan] = {}
     visited: set[str] = set()
     child_id: str | None = None
     current: str | None = identity
@@ -34,7 +33,7 @@ def _verified_registry_chain(
         if found is None or len(found.paths) != 1 or found.engine not in {"claude", "codex"}:
             return None
         path = found.paths[0]
-        scan = session_watch.scan_record(path, found.engine)
+        scan = session_scan.scan_record(path, found.engine)
         if child_id is not None and child_id not in scan.delegated_ids:
             return None
         scans[str(path)] = scan
@@ -68,11 +67,11 @@ def delegation_record(scope: str, codex_home: str | None = None) -> Path:
     claude_home = host_homes.claude_config_dir()
     codex_root = Path(codex_home) if codex_home else host_homes.codex_home()
     sources: list[session_parents.ParentSource] = []
-    scans: dict[str, session_watch.RecordScan] = {}
+    scans: dict[str, session_scan.RecordScan] = {}
     launchers = session_launchers.launcher_reader(state_paths.state_dir())
 
     def add(path: Path, engine: str, session_id: str, parent: str | None = None) -> None:
-        scan = session_watch.scan_record(path, engine)
+        scan = session_scan.scan_record(path, engine)
         scans[str(path)] = scan
         sources.append(session_parents.ParentSource(str(path), engine, session_id, parent, scan.fields[3]))
 
