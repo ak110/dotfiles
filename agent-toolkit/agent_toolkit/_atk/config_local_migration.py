@@ -217,10 +217,9 @@ def migrate(*, suppress_repeats: bool = False) -> None:
         reason = str(error)
         if not (suppress_repeats and state.get("failure") == reason):
             outcome.report_warning(
-                f"端末の設定に残る共通の値を共有設定へ移せなかった: {reason}",
-                next_action=for_error(
-                    error, known=f"端末の値で動作を続け、{_RETRY_SECONDS // 60}分後以降のatkの実行で再び移す"
-                ),
+                f"端末の設定に残る共通の値を共有設定へ移せなかった: {reason}。"
+                f"端末の値で動作を続け、{_RETRY_SECONDS // 60}分後以降のatkの実行で再び移す",
+                next_action=for_error(error),
             )
         _write_state({**state, "failure": reason, "failed_at": time.time()})
         return
