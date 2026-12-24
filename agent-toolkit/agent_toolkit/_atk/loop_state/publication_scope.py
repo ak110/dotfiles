@@ -12,6 +12,10 @@ lazy from agent_toolkit._atk import merge_queue_settings
 _ORIGIN = "refs/remotes/origin/"
 
 
+class UndecidedTargetError(ValueError):
+    """列を使うリポジトリの統合先を決められない。  pyfltr: allow-comment"""
+
+
 def repositories() -> dict[str, config_repositories.RepositoryEntry]:
     """ローカルに作業ツリーのある巡回先を返す。  pyfltr: allow-comment"""
     settings = config_settings.repository_settings(check_paths=False)
@@ -42,7 +46,7 @@ def merge_target(repo: str) -> str | None:
 def merge_queue_of(repo: str) -> tuple[str, merge_queue_settings.Settings] | None:
     """列を使うリポジトリの、統合先ブランチと設定。取得済みの統合先から読み、通信しない。  pyfltr: allow-comment
 
-    作業ツリーの版が列を使うのに統合先を決められない時は、列を使わない場合と区別するため`ValueError`にする。
+    作業ツリーの版が列を使うのに統合先を決められない時は、列を使わない場合と区別するため`UndecidedTargetError`にする。
     """
     if (item := repositories().get(repo)) is None:
         return None
@@ -51,7 +55,7 @@ def merge_queue_of(repo: str) -> tuple[str, merge_queue_settings.Settings] | Non
     if config is None:
         return None
     if branch is None:
-        raise ValueError(
+        raise UndecidedTargetError(
             f"列の統合先を決められない。{path}のブランチの追跡先を`git branch --set-upstream-to=origin/<統合先>`で決めるか、"
             f"`atk config repos set {repo} --branches <名前,名前> --default-branch <統合先>`で系統を登録する"
         )

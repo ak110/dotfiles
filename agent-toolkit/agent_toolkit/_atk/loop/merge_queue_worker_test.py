@@ -8,6 +8,7 @@ import pytest
 from agent_toolkit._atk import lane_merge_queue, merge_queue_settings
 from agent_toolkit._atk.loop import merge_queue_worker as worker
 from agent_toolkit._atk.loop import supervisor_records
+from agent_toolkit._atk.wi import listing_candidates
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
 
 _REPO = "github.com/test/repo"
@@ -182,4 +183,5 @@ def test_target_comes_from_the_tracked_branch_when_no_line_is_registered(
     if state == "tracked":
         prompt = ops.start.call_args.args[1]["prompt"]
         assert "列にある変更をdevelopへ入れる" in prompt and str(repo / "develop.md") in prompt
+    assert listing_candidates.publishable_here(_REPO) is (state == "unused")
     assert [("統合先を決められない" in note) for note in notes] == ([True] if state == "untracked" else [])
