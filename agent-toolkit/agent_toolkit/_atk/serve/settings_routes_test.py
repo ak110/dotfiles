@@ -11,7 +11,7 @@ import quart
 from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.loop_state import service as loop_service
 from agent_toolkit._atk.serve import settings_routes, shell_routes
-from agent_toolkit._atk.serve.config import ServeConfig
+from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access, ssh_transport
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import network_retry, usage_settings

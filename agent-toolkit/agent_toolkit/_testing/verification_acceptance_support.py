@@ -14,7 +14,8 @@ from typing import Any
 import watchdog.utils
 from pyfltr.command import execution_slot
 
-from agent_toolkit._atk.serve import app, config, plans, sessions, state, wi_operations
+from agent_toolkit._atk import serve_config as config
+from agent_toolkit._atk.serve import app, plans, sessions, state, wi_operations
 from agent_toolkit._common.atomic_file import atomic_write
 
 _WAIT_MARKER_ENV = "ATK_VERIFICATION_TEST_WAIT_MARKER"

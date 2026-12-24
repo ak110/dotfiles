@@ -8,6 +8,7 @@ import threading
 import typing
 
 from agent_toolkit._atk import config_settings
+from agent_toolkit._atk.loop import queue_progress
 from agent_toolkit._atk.serve.wi_presentation import _ENTRY_STATES as _ENTRY_STATES
 from agent_toolkit._atk.serve.wi_presentation import MARKDOWN as MARKDOWN
 from agent_toolkit._atk.serve.wi_presentation import PERIOD_WEEKS as PERIOD_WEEKS
@@ -17,7 +18,6 @@ from agent_toolkit._atk.serve.wi_presentation import JsonObject as JsonObject
 from agent_toolkit._atk.serve.wi_presentation import ListEntry as ListEntry
 from agent_toolkit._atk.serve.wi_presentation import NotificationEntry as NotificationEntry
 from agent_toolkit._atk.serve.wi_presentation import WebApiInputError as WebApiInputError
-from agent_toolkit._atk.serve.wi_presentation import _awaiting_observation as _awaiting_observation
 from agent_toolkit._atk.serve.wi_presentation import _branch_field as _branch_field
 from agent_toolkit._atk.serve.wi_presentation import _cooling_down as _cooling_down
 from agent_toolkit._atk.serve.wi_presentation import _created_at as _created_at
@@ -30,7 +30,6 @@ from agent_toolkit._atk.serve.wi_presentation import _OwnedEntry as _OwnedEntry
 from agent_toolkit._atk.serve.wi_presentation import _question_metadata as _question_metadata
 from agent_toolkit._atk.serve.wi_presentation import _render_body as _render_body
 from agent_toolkit._atk.serve.wi_presentation import _render_frontmatter_table as _render_frontmatter_table
-from agent_toolkit._atk.serve.wi_presentation import _target_branch as _target_branch
 from agent_toolkit._atk.serve.wi_presentation import _terminal_processing_time as _terminal_processing_time
 from agent_toolkit._atk.serve.wi_presentation import _uwi_answer as _uwi_answer
 from agent_toolkit._atk.serve.wi_presentation import _without_source_frontmatter as _without_source_frontmatter
@@ -40,24 +39,19 @@ from agent_toolkit._atk.wi import background_sync as wi_background_sync
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import mutations as awi_mutations
-from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import repo as awi_repo
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi import user_comment as user_comment_mutations
 from agent_toolkit._atk.wi import uwi as uwi_mutations
-from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
 from agent_toolkit._atk.wi.mutations.priority import set_priority
-from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as _git_remote
 lazy from agent_toolkit._atk.wi import listing as wi_listing
-lazy from agent_toolkit._atk.wi import listing_candidates
 
 _WEB_LOCK_TIMEOUT = 30.0
 """定期同期のfetch・pushや他の`atk`プロセスが保持する区間は、低速な環境では数秒から十数秒に及ぶ。
@@ -148,19 +142,6 @@ def _cached_entry(indexed: entry_index.IndexedEntry) -> _Entry:
     return cached[1]
 
 
-def state_counts(rows: list[ListEntry]) -> dict[str, int]:
-    counts = {"unstarted": 0, "waiting": 0, "processing": 0}
-    for row in rows:
-        if row["kind"] == "uwi" and row.get("answered") is not True:
-            continue
-        if row["state"] == "processing":
-            counts["processing"] += 1
-        elif row["state"] == "inbox" and row["kind"] in {"awi", "uwi"}:
-            waiting = (row["blocked"] and not row["startable_together"]) or row["division"] == listing_candidates.PUBLISHER_WAIT
-            counts["waiting" if waiting else "unstarted"] += 1
-    return counts
-
-
 class Operations:
     def __init__(self, private_notes: pathlib.Path, *, index_cache_path: pathlib.Path | None = None) -> None:
         self.private_notes = private_notes
@@ -195,21 +176,18 @@ class Operations:
         scanned, warnings = self._entry_index.scan(wi_constants.WI_STATES if needs_readiness else selected_states)
         branch_registry = wi_branches.registry()
         repo_names = self.repository_short_names()
-        snapshot = wi_readiness.snapshot_from_index(scanned, resolver_cache=resolver_cache) if needs_readiness else ()
-        readiness = (
-            wi_readiness.calculate_readiness(
+        queue = (
+            queue_progress.observe(
                 self.private_notes,
-                _git_remote.canonical_repo(target_repo_filter, resolver_cache) if target_repo_filter else None,
-                snapshot=snapshot,
-                branch_settings=branch_registry,
+                scanned,
+                branch_registry,
+                target_repo=target_repo_filter,
                 target_branch=target_branch_filter,
                 resolver_cache=resolver_cache,
             )
             if needs_readiness
-            else wi_readiness.ReadinessResult()
+            else queue_progress.Queue()
         )
-        ready = set(readiness.ready)
-        division_of = self._divisions(snapshot, branch_registry) if needs_readiness else {}
 
         def matches(name: str, state: str, kind: str | None, metadata: JsonObject) -> bool:
             if state not in selected_states:
@@ -247,7 +225,7 @@ class Operations:
                 )
                 and (
                     target_branch_filter is None
-                    or _target_branch(metadata, item_target_repo, branch_registry) == target_branch_filter
+                    or wi_branches.target_branch(metadata, item_target_repo, branch_registry) == target_branch_filter
                 )
                 and (answered_filter == "all" or kind == wi_constants.WI_TYPE_UWI)
             )
@@ -269,7 +247,7 @@ class Operations:
             metadata = indexed.metadata
             source = _json_compatible(metadata.get("source"))
             item_target_repo = _json_compatible(metadata.get("target_repo"))
-            item_branch = _target_branch(metadata, item_target_repo, branch_registry)
+            item_branch = wi_branches.target_branch(metadata, item_target_repo, branch_registry)
             if query_terms:
                 search_values = (
                     indexed.text_folded,
@@ -286,10 +264,7 @@ class Operations:
             if waiting and entry["answered"] is None and not entry["report"]:
                 continue
 
-            processable = indexed.state in wi_constants.WI_PROCESSABLE_STATES
-            answered = indexed.kind != wi_constants.WI_TYPE_UWI or wi_uwi_scan.is_uwi_answered(indexed.text)
             filename = indexed.path.name
-            reason = readiness.blocked_reasons.get(filename) if processable and answered else None
             repo_id = short_name = None
             if repo_names and isinstance(item_target_repo, str) and item_target_repo:
                 repo_id = _git_remote.canonical_repo(item_target_repo, resolver_cache)
@@ -300,12 +275,7 @@ class Operations:
                     **self._notice_path(indexed),
                     **({"target_repo_name": short_name} if short_name else {}),
                     **({"target_repo_id": repo_id} if repo_id and repo_id != item_target_repo else {}),
-                    "ready": processable and filename in ready,
-                    "division": division_of.get(filename),
-                    "blocked": reason is not None or (processable and answered and filename in readiness.unconfirmed_branches),
-                    "blocked_reason": reason,
-                    "startable_together": reason is not None and filename in readiness.startable_together,
-                    "waiting_for_answer": reason is not None and filename in readiness.unanswered_uwi_waits,
+                    **queue.of(indexed),
                     "owner": owners.describe(filename, metadata) if indexed.state == wi_constants.WI_STATE_PROCESSING else None,
                     **_branch_field(item_branch),
                 }
@@ -318,17 +288,6 @@ class Operations:
         if indexed.kind != wi_constants.WI_TYPE_UWI:
             return {}
         return {"notice_path": indexed.path.relative_to(self.private_notes).as_posix()}
-
-    def _divisions(self, snapshot: tuple[wi_entries.EntryRecord, ...], branch_registry: wi_branches.Registry) -> dict[str, str]:
-        from agent_toolkit._atk.loop import runner, selection  # noqa: PLC0415
-
-        here = selection.observer(runner.root())
-        scopes = listing_candidates.configured_repo_snapshot(
-            self.private_notes, entries=snapshot, branch_settings=branch_registry, partial_results=True
-        )
-        return {
-            name: division for scope in scopes if scope.problem is None for name, division in here.divisions(scope).of.items()
-        }
 
     def scan_entries(self) -> tuple[list[entry_index.IndexedEntry], list[dict[str, str]]]:
         return self._entry_index.scan(wi_constants.WI_STATES)
@@ -397,15 +356,7 @@ class Operations:
         return self.repository_choices()[1]
 
     def repository_choices(self) -> tuple[list[str], dict[str, str]]:
-        try:
-            repositories = config_settings.repository_settings(check_paths=False, read_only=True)
-        except OSError, UnicodeError, ValueError, ActionableError:
-            return [], {}
-        return sorted(repositories), {
-            repo_id: short_name
-            for repo_id, item in repositories.items()
-            if isinstance(short_name := item.get("short_name"), str) and short_name
-        }
+        return config_settings.repository_choices()
 
     def target_repos(self, status: str = "active", *, now: datetime.datetime | None = None) -> list[str]:
         found: set[str] = set()

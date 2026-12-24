@@ -58,6 +58,7 @@ class _ImportBoundary:
     internals: tuple[str, ...]
     public_entry: str
     allowed_edges: tuple[tuple[str, str], ...]
+    exempt: tuple[str, ...] = ()
 
 
 _IMPORT_BOUNDARIES: tuple[_ImportBoundary, ...] = (
@@ -71,6 +72,14 @@ _IMPORT_BOUNDARIES: tuple[_ImportBoundary, ...] = (
         ),
         public_entry="レビュー表の入力検査と書式を切り出す`agent_toolkit._review`",
         allowed_edges=(),
+    ),
+    _ImportBoundary(
+        name="atk serveの画面",
+        importers=("agent_toolkit",),
+        internals=("agent_toolkit._atk.serve",),
+        public_entry="画面に依らない集計を置く`agent_toolkit._atk.loop`か`agent_toolkit._atk`",
+        allowed_edges=(("agent-toolkit/agent_toolkit/atk.py", "agent_toolkit._atk.serve"),),
+        exempt=("agent_toolkit._atk.serve", "agent_toolkit._testing"),
     ),
 )
 
@@ -819,7 +828,8 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
         for path in sorted(package_root.rglob("*.py")):
             if "__pycache__" in path.parts or path.name.endswith("_test.py") or path.name == "conftest.py":
                 continue
-            if _within(_module_of(path, package_root), boundary.importers) is None:
+            module = _module_of(path, package_root)
+            if _within(module, boundary.importers) is None or _within(module, boundary.exempt) is not None:
                 continue
             tree = _parse(path, path.read_text(encoding="utf-8"))
             for name in _static_import_names(tree):

@@ -275,8 +275,9 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
     ):
         subprocess.run(["git", *command], check=True)  # noqa: S603, S607
 
+    from agent_toolkit._atk import serve_config as config  # noqa: PLC0415
     from agent_toolkit._atk.serve import app as serve_app  # noqa: PLC0415
-    from agent_toolkit._atk.serve import config, runtime, state, web_push  # noqa: PLC0415
+    from agent_toolkit._atk.serve import runtime, state, web_push  # noqa: PLC0415
     from agent_toolkit._atk.serve.plans import views  # noqa: PLC0415
     from agent_toolkit._atk.wi import background_sync, readiness, sync  # noqa: PLC0415
 

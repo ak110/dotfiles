@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit._atk import config_settings, config_usage_view, git_sync_lock
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
-from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, snapshot
+from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, snapshot, throughput
 from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._atk.wi import entry_index, listing_candidates
 from agent_toolkit._common import inherited_venv, storage_locations
@@ -578,7 +578,7 @@ def test_contended_queue_counts_adoptions_at_the_reported_revision(
     assert locked.queue_counts["観測時刻"] == normal["観測時刻"]
     assert "放置" not in locked.queue_counts and locked.neglect is None
     assert "3時間の採用 2件" in locked.text
-    monkeypatch.setattr(snapshot.process_loop_status, "_history_blobs", lambda *_: None)
+    monkeypatch.setattr(throughput, "_history_blobs", lambda *_: None)
     unreadable = queue.run(context)
     assert unreadable.queue_counts["処理量"] is None and "未確認" in unreadable.text
     queue.status["freshness"]["wi_queue_revision"] = git_repository.git_output(notes, "rev-list", "--max-parents=0", "HEAD")

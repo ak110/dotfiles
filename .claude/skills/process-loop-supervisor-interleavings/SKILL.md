@@ -156,7 +156,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 
 次はモデルが起こさないか固定するか、モデルの外にあるため、括弧内の試験が直接確かめる。
 
-- 枠の見込み（`quota_pressed`）は偽に固定し、使用量の目安を超える会話は起こさない（`supervisor_delivery_test.py`、`process_loop_status_test.py`、`context_policy_test.py`）。
+- 枠の見込み（`quota_pressed`）は偽に固定し、使用量の目安を超える会話は起こさない（`supervisor_delivery_test.py`、`host_status_test.py`、`context_policy_test.py`）。
 - 監査役の起動が満員で断られる結果は起こさない（`supervisor_audit_test.py`、`launches_test.py`）。
   断りは何も始めず記録も残さないため、状態の進み方は接続拒否と同じで、違いは、引き受けを待つ期限を始め直すことと、照会の失敗に数えないことである。
 - 満員で断られた担当の空きの知らせは起こさない（`supervisor_test.py`、`_agents_server/admission_test.py`）。

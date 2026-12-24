@@ -13,6 +13,7 @@ import quart
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config, place
+from agent_toolkit._atk.loop import host_status, repository_counts, throughput
 from agent_toolkit._atk.loop_state import orchestrator_identity, place_status
 from agent_toolkit._atk.serve import (
     process_loop_remote,
@@ -297,7 +298,7 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
 
     assert status["host"] == "busy"
     assert "usage" not in status and "合成の解除見込み" not in json.dumps(status, ensure_ascii=False)
-    assert [args["at"] % process_loop_status.INTERVAL for args in requests] == [0]
+    assert [args["at"] % throughput.INTERVAL for args in requests] == [0]
 
 
 def test_remote_helper_answers_the_process_loop_operations(
@@ -325,10 +326,10 @@ def test_remote_helper_answers_the_process_loop_operations(
 def test_helper_status_is_collected_by_the_hosts_atk_for_the_requested_bucket(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], previous: int | None, old: bool
 ) -> None:
-    collected: list[tuple[pathlib.Path, float, int | None]] = []
+    collected: list[tuple[pathlib.Path, float]] = []
 
-    def collect(_operations: object, directory: pathlib.Path, now: float, before: int | None) -> dict[str, typing.Any]:
-        collected.append((directory, now, before))
+    def collect(_notes: pathlib.Path, directory: pathlib.Path, now: float) -> dict[str, typing.Any]:
+        collected.append((directory, now))
         return {"at": now, "ready": 3}
 
     def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -339,7 +340,7 @@ def test_helper_status_is_collected_by_the_hosts_atk_for_the_requested_bucket(
             atk.main(command[1:])
         return subprocess.CompletedProcess(command, typing.cast(int, exit_info.value.code), capsys.readouterr().out, "")
 
-    monkeypatch.setattr(process_loop_status, "collect", collect)
+    monkeypatch.setattr(host_status, "collect", collect)
     monkeypatch.setattr(config, "resolve_mutable_setting", lambda _key: "[]")
     monkeypatch.setattr(process_loop_remote.shutil, "which", lambda name: name)
     monkeypatch.setattr(process_loop_remote, "run_with_timeout", run)
@@ -349,7 +350,7 @@ def test_helper_status_is_collected_by_the_hosts_atk_for_the_requested_bucket(
     places = [{"place": str(place.current()), "local": True, "state": "stopped"}]
     notices = {"publisher_notices": []} if old else {}
     assert status == {"status": {"at": 1800.0, "ready": 3, "places": places, **notices}}
-    assert collected == [(orchestrator_identity.supervisor_directory(), 1800.0, previous)]
+    assert collected == [(orchestrator_identity.supervisor_directory(), 1800.0)]
 
 
 @pytest.mark.asyncio
@@ -545,7 +546,7 @@ async def test_repositories_are_read_from_the_chosen_place(tmp_path: pathlib.Pat
     local = _supervisor(tmp_path / "local", running=False)
     monkeypatch.setattr(process_loop_status.runner, "root", lambda: local)
     row = {"name": "repo", "summary": "", "counts": {"unstarted": 1, "waiting": 2, "processing": 3}}
-    monkeypatch.setattr(process_loop_status, "repositories", lambda *_args: [])
+    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: [])
     answered = [row]
 
     def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -557,7 +558,8 @@ async def test_repositories_are_read_from_the_chosen_place(tmp_path: pathlib.Pat
     peer = _Peer(running=True, answer=answer)
     context.state.clients.update(typing.cast(typing.Any, {"busy": peer}))
     client = _transcript_app(context, local)
-    process_loop_status.register(client.app, typing.cast(typing.Any, types.SimpleNamespace()), context)
+    operations = types.SimpleNamespace(private_notes=tmp_path, scan_entries=lambda: ([], []))
+    process_loop_status.register(client.app, typing.cast(typing.Any, operations), context)
 
     async def read() -> object:
         return await (await client.get("/api/process-loop/repositories")).get_json()
@@ -603,7 +605,7 @@ async def test_every_running_place_is_listed_and_read_by_choice(
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "remote" / "claude")
     monkeypatch.setattr(host_homes, "codex_home", lambda *_a, **_k: tmp_path / "remote" / "codex")
     monkeypatch.setattr(process_loop_status.runner, "root", lambda: local)
-    monkeypatch.setattr(process_loop_status, "throughput", lambda *_args: {"windows": [{"adopted_regular": 0}]})
+    monkeypatch.setattr(throughput, "throughput", lambda *_args: {"windows": [{"adopted_regular": 0}]})
     for directory, name in ((local, "手元"), (remote, "遠隔")):
         report = {"session": _SESSION, "at": 123, "text": f"{name}の報告"}
         (directory / "report-history.json").write_text(json.dumps([report]), encoding="utf-8")

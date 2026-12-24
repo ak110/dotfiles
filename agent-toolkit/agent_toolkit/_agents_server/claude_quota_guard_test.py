@@ -12,7 +12,7 @@ from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_env as atk_config_env
 from agent_toolkit._atk import config_settings as atk_config_settings
-from agent_toolkit._atk.serve import process_loop_status
+from agent_toolkit._atk.loop import claude_guard
 from agent_toolkit._common import claude_quota_guard, codex_reserve, runtime_environment, usage_settings
 from agent_toolkit._testing import isolation, limit_policies, manager_conversation
 
@@ -442,9 +442,9 @@ def test_process_loop_status_stops_at_the_limit_whatever_the_limit_policy_reserv
     _exhausted_weekly_for_account(monkeypatch)
     _retired_values(row=retired, saved=retired)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
-    shown = process_loop_status.claude_guard_state(2_000_000_010)
+    shown = claude_guard.claude_guard_state(2_000_000_010)
     assert isinstance(shown, str) and "週の利用枠の保護（理由 上限到達）" in shown
-    assert process_loop_status.claude_quota_pressed(2_000_000_010)
+    assert claude_guard.claude_quota_pressed(2_000_000_010)
 
 
 @pytest.mark.parametrize(

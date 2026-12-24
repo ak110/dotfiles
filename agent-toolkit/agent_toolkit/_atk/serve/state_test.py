@@ -5,8 +5,9 @@ import typing
 
 import pytest
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import assets, config, state
+from agent_toolkit._atk.serve import assets, state
 from agent_toolkit._atk.serve import cli as serve
 from agent_toolkit._testing.serve_support import _stub_state
 

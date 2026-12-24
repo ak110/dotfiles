@@ -10,6 +10,7 @@ from typing import Any, cast
 
 import pytest
 
+from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.loop import (
     dotfiles_update,
     failure_questions,
@@ -19,7 +20,6 @@ from agent_toolkit._atk.loop import (
     supervisor_records,
 )
 from agent_toolkit._atk.loop.message_box_test import NOW, _hosts, _poll_every_step  # noqa: F401
-from agent_toolkit._atk.serve import versions
 from agent_toolkit._atk.wi import layout
 from agent_toolkit._common import loop_cgroup, process_tree, storage_locations
 from agent_toolkit._testing import git_repository

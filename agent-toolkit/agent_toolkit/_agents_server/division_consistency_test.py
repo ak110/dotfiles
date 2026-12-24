@@ -11,9 +11,9 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import progress_status
 from agent_toolkit._atk import lane_records
-from agent_toolkit._atk.loop import cli, lane_presence, runner, snapshot
+from agent_toolkit._atk.loop import cli, lane_presence, queue_progress, repository_counts, runner, snapshot
 from agent_toolkit._atk.loop_state import publication_scope, service
-from agent_toolkit._atk.serve import process_loop_status, wi_operations
+from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import assignments
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
@@ -122,10 +122,10 @@ def test_every_command_counts_the_same_divisions_and_lanes(
     now = datetime.datetime.now().timestamp()
     listed, _warnings = operations.entries_with_warnings({"status": "active"})
     counts = {"unstarted": 5, "waiting": 1, "processing": 1}
-    assert wi_operations.state_counts(listed) == counts
+    assert queue_progress.state_counts(listed) == counts
     _write_awi_file(place, _name(20))
     _change(place, _name(20), REPO, "github.com/example/other")
-    rows = process_loop_status.repositories(operations, now)
+    rows = repository_counts.repositories(operations.private_notes, operations.scan_entries, now)
     assert rows is not None and len(rows) == 1
     shown = rows[0]
     assert (shown["name"], shown["repo"], shown["branch"], shown["summary"]) == (REPO, REPO, None, expected)

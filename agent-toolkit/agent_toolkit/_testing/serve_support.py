@@ -12,8 +12,9 @@ import pytest
 import quart
 import quart.testing.app
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import assets, config, state, wi_operations
+from agent_toolkit._atk.serve import assets, state, wi_operations
 from agent_toolkit._atk.serve import cli as serve
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions

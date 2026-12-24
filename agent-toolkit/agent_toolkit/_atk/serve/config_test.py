@@ -7,10 +7,11 @@ import typing
 import filelock
 import pytest
 
+from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import cli as serve
-from agent_toolkit._atk.serve import config, state, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
+from agent_toolkit._atk.serve import state, wi_operations
 from agent_toolkit._atk.wi import constants as _wi_constants
 from agent_toolkit._testing.serve_support import _stub_state, _three_screen_app
 from agent_toolkit._testing.wi_entry_files import entry_path
