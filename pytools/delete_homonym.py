@@ -69,7 +69,11 @@ def delete_homonym(
                 continue
             with failures.keep_going(file):
                 if not filecmp.cmp(existing, file, shallow=False):
-                    failures.add(file, f"名前は同じで中身が違うため、両方を残した: {existing}")
+                    failures.add(
+                        file,
+                        f"名前は同じで中身が違うため、両方を残した: {existing}。"
+                        "両ファイルを開いて内容を比較し、要らない方だけを消す",
+                    )
                     continue
                 if existing.stat().st_mtime <= file.stat().st_mtime:
                     _delete(file, kept=existing, dry_run=dry_run, log_fp=log_fp)
