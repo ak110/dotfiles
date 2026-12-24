@@ -14,6 +14,7 @@ import filelock
 from agent_toolkit._atk import config, review_quality_sources, run_skill_batch
 from agent_toolkit._atk.wi import add_reports
 from agent_toolkit._common import next_action, session_review, session_review_analysis
+from agent_toolkit._common.next_action import for_error
 
 
 class _AnalysisIncomplete(next_action.ActionableError):
@@ -92,11 +93,14 @@ def _finish() -> dict[str, str | bool]:
         writer.record_report_step("analysis-finish", {"notes": str(notes), "status": type(error).__name__})
         raise next_action.ActionableError(
             f"報告用UWIの保存を確認できない（{type(error).__name__}）",
-            next_action=next_action.recover_from_failure(
-                component="報告用UWIの保存確認",
-                evidence="batchの実行記録",
-                first_step="保存先の読み取り権限とロックの保持状況を確かめる",
-                retry="保存先を読み取れるようになってから同じbatch内でfinishを再実行する",
+            next_action=for_error(
+                error,
+                known=next_action.recover_from_failure(
+                    component="報告用UWIの保存確認",
+                    evidence="batchの実行記録",
+                    first_step="保存先の読み取り権限とロックの保持状況を確かめる",
+                    retry="保存先を読み取れるようになってから同じbatch内でfinishを再実行する",
+                ),
             ),
         ) from error
     writer.record_report_step(
@@ -129,7 +133,7 @@ def _finish() -> dict[str, str | bool]:
         writer.record_report_step("analysis-finish", {"status": "analysis-incomplete"})
         raise next_action.ActionableError(
             str(error),
-            next_action="未準備・未確認の記録範囲を確かめ、準備と分析が終わってからfinishを実行する",
+            next_action=for_error(error, known="未準備・未確認の記録範囲を確かめ、準備と分析が終わってからfinishを実行する"),
         ) from error
     return {"run_id": manifest["run_id"], "analysis_succeeded": True}
 

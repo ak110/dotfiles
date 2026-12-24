@@ -22,7 +22,7 @@ from agent_toolkit._agents_server.shared_layout import (
 from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import json_file
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.next_action import ActionableError, recover_from_failure
+from agent_toolkit._common.next_action import ActionableError, for_error, recover_from_failure
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server.retained_results import read_retained_result
 lazy from agent_toolkit._common import status_reader
@@ -234,7 +234,7 @@ def _confirmed_host_writer(root: str, host: str, state_root: pathlib.Path | None
             if path.stem in writers:
                 raise ActionableError(
                     f"書込主体の現行状態を読めません: {path}: {error}",
-                    next_action="状態ファイルの読取権限とJSONを確認し、同じ待機操作を再実行する",
+                    next_action=for_error(error, hint="直した後は、同じ待機操作を実行し直す"),
                 ) from error
             continue
         if payload.get("host_session_id") != host:

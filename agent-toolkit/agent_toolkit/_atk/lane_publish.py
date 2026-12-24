@@ -23,6 +23,7 @@ from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.outcome import report_failure, report_warning
 from agent_toolkit._atk.wi import deferred_merge, entries, frontmatter
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_PROCESSING, WI_STATE_REJECTED, WI_STATES
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
@@ -100,7 +101,9 @@ class _Publication:
             try:
                 sent = self._sent()
             except _ERRORS as error:
-                report_failure(f"公開先の先端を照会できない: {error}", next_action=f"診断を解消し、{_RERUN}")
+                report_failure(
+                    f"公開先の先端を照会できない: {error}", next_action=for_error(error, hint=f"直した後は、{_RERUN}")
+                )
                 raise _Stopped("push") from error
         if not sent:
             if not self.args.skip_ci and (code := self._wait_ci("--write-baseline", *self._ci_target())):
@@ -315,7 +318,10 @@ def _run(publication: _Publication) -> str | None:
         try:
             _remove_published_branches(publication)
         except _ERRORS as error:
-            report_warning(f"一時branchを照合できない: {error}", next_action="原因を解消してください。次の公開で再試行します")
+            report_warning(
+                f"一時branchを照合できない: {error}",
+                next_action=for_error(error, hint="直さなくても、次の公開が自動で照合し直します"),
+            )
     except _Stopped as stopped:
         return stopped.stage
     return None
@@ -364,7 +370,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         publication = _Publication(args)
     except _ERRORS as error:
-        report_failure(f"公開を始められない: {error}", next_action="作業ツリー、記録先と所有登録の指定を直して再実行する")
+        report_failure(f"公開を始められない: {error}", next_action=for_error(error))
         return 1
     stopped = _run(publication)
     retained = [name for name, lane in publication.state["lanes"].items() if not lane["removed"]]

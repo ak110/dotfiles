@@ -59,7 +59,7 @@ from agent_toolkit._common import (
     usage_observation,
     usage_settings,
 )
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.usage_observation import StoredWindow
 from agent_toolkit._common.usage_settings import read_metadata, read_settings, temporary_settings
@@ -343,8 +343,7 @@ def dispatch(
             raise ActionableError(
                 str(error),
                 next_action=(
-                    "示された項目を直して同じファイルを保存し直す。"
-                    "直せなければatk config allocation claim --save-claimで材料を読み直す"
+                    for_error(error, hint="ファイルを直せない時は`atk config allocation claim --save-claim`で材料を読み直す")
                 ),
             ) from error
         print(json.dumps(result, ensure_ascii=False))

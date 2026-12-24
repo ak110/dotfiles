@@ -28,7 +28,14 @@ from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._common import agents_db, effort_requests
 from agent_toolkit._common.compaction_copies import RowHistory
-from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report, report_failure, with_next_action
+from agent_toolkit._common.next_action import (
+    ActionableError,
+    for_error,
+    recover_from_failure,
+    report,
+    report_failure,
+    with_next_action,
+)
 lazy from agent_toolkit._agents_server import agents_wait, runner_client, session_views
 
 _WATCH_INTERVAL_SECONDS = 2.0
@@ -141,11 +148,14 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
         except (OSError, ValueError, TimeoutError) as error:
             report_failure(
                 str(error),
-                next_action=recover_from_failure(
-                    component="effortの変更",
-                    evidence="診断と対象sessionの状態",
-                    first_step="`atk agents show`で対象と設定済みのeffortを確認してください",
-                    retry="二重実行を防ぐため応答を失っただけなら再発行せず、未適用を確認できた場合だけ再試行してください",
+                next_action=for_error(
+                    error,
+                    known=recover_from_failure(
+                        component="effortの変更",
+                        evidence="診断と対象sessionの状態",
+                        first_step="`atk agents show`で対象と設定済みのeffortを確認してください",
+                        retry="二重実行を防ぐため応答を失っただけなら再発行せず、未適用を確認できた場合だけ再試行してください",
+                    ),
                 ),
             )
             return 1

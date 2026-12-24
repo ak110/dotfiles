@@ -10,6 +10,7 @@ from agent_toolkit._atk import config_repositories, config_settings, outcome
 from agent_toolkit._common import env_values, state_paths
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import for_error
 lazy from agent_toolkit._atk import config_repository_readers, config_shared_migration
 
 _RETRY_SECONDS = 600
@@ -217,7 +218,9 @@ def migrate(*, suppress_repeats: bool = False) -> None:
         if not (suppress_repeats and state.get("failure") == reason):
             outcome.report_warning(
                 f"端末の設定に残る共通の値を共有設定へ移せなかった: {reason}",
-                next_action=f"端末の値で動作を続け、{_RETRY_SECONDS // 60}分後以降のatkの実行で再び移す",
+                next_action=for_error(
+                    error, known=f"端末の値で動作を続け、{_RETRY_SECONDS // 60}分後以降のatkの実行で再び移す"
+                ),
             )
         _write_state({**state, "failure": reason, "failed_at": time.time()})
         return

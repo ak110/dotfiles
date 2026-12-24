@@ -48,7 +48,7 @@ from agent_toolkit._common import (
     startup_features,
     task_documents,
 )
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
@@ -287,7 +287,9 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
                 launch_kind=launch_kind,
             )
         except ValueError as error:
-            raise ActionableError(Check.MISTAKE.explain(str(error)), next_action=MODEL_TYPE_NEXT_ACTION) from error
+            raise ActionableError(
+                Check.MISTAKE.explain(str(error)), next_action=for_error(error, known=MODEL_TYPE_NEXT_ACTION)
+            ) from error
         if models is not None:
             await run_file_operation(models.inspect_candidates, candidates, launch_kind)
         if limit := connection_limit.current():

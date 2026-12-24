@@ -47,7 +47,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import run_skill_batch
 lazy from agent_toolkit._atk import run_skill_batch_observation as _batch_observation
@@ -436,7 +436,7 @@ def run_locked(
         except ValueError as error:
             args.batch_failure = f"connection-{orchestrator}: {error}"
             log_line(log, f"終了状態: {orchestrator}の接続を使えないため起動しなかった（{error}）")
-            _outcome.report_failure(str(error), next_action="設定画面で現在の接続と課金先を確認する")
+            _outcome.report_failure(str(error), next_action=for_error(error, known="設定画面で現在の接続と課金先を確認する"))
             return 1
         output = _SessionOutput()
 

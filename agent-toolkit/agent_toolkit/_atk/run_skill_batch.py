@@ -24,6 +24,7 @@ lazy import filelock
 lazy import psutil
 
 from agent_toolkit._common import plugin_manifest
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import (
     config,
@@ -712,7 +713,10 @@ def _finish_batch(manifest: dict[str, Any], path: pathlib.Path) -> int:
         _failure(manifest, path, reason, diagnostics=diagnostics)
         outcome.report_failure(
             f"{reason}（実行記録: {path}）",
-            next_action=f"分析完了と報告用UWIの同期を確認し、必要なら atk run-skill --resume {manifest['run_id']} で再開する",
+            next_action=for_error(
+                error,
+                hint=f"分析完了と報告用UWIの同期を確認し、必要なら atk run-skill --resume {manifest['run_id']} で再開する",
+            ),
         )
         return 1
 

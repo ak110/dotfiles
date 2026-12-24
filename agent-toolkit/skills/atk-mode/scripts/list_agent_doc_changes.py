@@ -8,6 +8,7 @@ import sys
 from dataclasses import dataclass
 
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan.structure import is_agent_doc_target_file
 
@@ -200,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, RuntimeError, ValueError) as error:
         _next_action.report_failure(
             f"失敗: {error}",
-            next_action="比較元・対象のrevisionと`--repo`を確認する。読者別探索用なら保存先に空のディレクトリを指定して再実行する",
+            next_action=for_error(error, hint="読者別探索の保存先には、空のディレクトリを指定する"),
         )
         return 1
     if args.review_risk:

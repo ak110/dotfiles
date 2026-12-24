@@ -12,6 +12,7 @@ from agent_toolkit._common import display_time
 from agent_toolkit._common import record_metadata_index as _record_metadata_index
 from agent_toolkit._common import shell_tokens as _shell_tokens_module
 from agent_toolkit._common import skill_modes as _skill_modes
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.session_family import _scan_record_metadata
 from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
 from session_evidence_detail import _grep_collection_events
@@ -400,7 +401,7 @@ def _catalog_events(
     try:
         events = [_catalog_parent_event(parent, runtime) for parent in scan.parents]
     except ValueError as error:
-        return [_error_event(str(error), next_action=_CATALOG_ROOT_NEXT_ACTION)], 2
+        return [_error_event(str(error), next_action=for_error(error, known=_CATALOG_ROOT_NEXT_ACTION))], 2
     events.sort(key=lambda event: (display_time.iso_sort_key(event["started_at"]), str(event["session_id"])))
     summary: dict[str, Any] = {
         "kind": "catalog-summary",
@@ -434,7 +435,7 @@ def _catalog_grep_events(
         try:
             result = _catalog_grep_family(parent, since, boundary, pattern, seen)
         except ValueError as error:
-            return [_error_event(str(error), next_action=_CATALOG_ROOT_NEXT_ACTION)], 2
+            return [_error_event(str(error), next_action=for_error(error, known=_CATALOG_ROOT_NEXT_ACTION))], 2
         family_events, family_counts, missing, identities, family_undated = result
         events.extend(family_events)
         counts.update(family_counts)
@@ -528,7 +529,7 @@ def _catalog_tool_call_events(
         try:
             parent_events, parent_unresolved, provenance = _catalog_tool_family(parent, boundary, tools, pattern, since)
         except ValueError as error:
-            return [_error_event(str(error), next_action=_CATALOG_ROOT_NEXT_ACTION)], 2
+            return [_error_event(str(error), next_action=for_error(error, known=_CATALOG_ROOT_NEXT_ACTION))], 2
         unresolved.extend(parent_unresolved)
         for item, source in provenance:
             owners.setdefault(item.record_id, (item, source))
@@ -622,7 +623,7 @@ def _catalog_user_event_events(
         try:
             results = _catalog_user_parent(parent, since, boundary, pattern, preceding_assistant)
         except ValueError as error:
-            return [_error_event(str(error), next_action=_CATALOG_ROOT_NEXT_ACTION)], 2
+            return [_error_event(str(error), next_action=for_error(error, known=_CATALOG_ROOT_NEXT_ACTION))], 2
         events.extend(results)
     events.sort(
         key=lambda event: (

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 from agent_toolkit._atk import outcome
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
@@ -180,7 +181,9 @@ def dispatch(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         outcome.report_failure(
             f"プロジェクトの設定を完了できません: {error}",
-            next_action="表示されたパスを確認し、手動で退避または削除してから`atk setup-project`を再実行する",
+            next_action=for_error(
+                error, hint="残っている古いファイルが理由なら、退避か削除をしてから`atk setup-project`を実行し直す"
+            ),
         )
         return 1
     outcome.report_success(f"プロジェクト設定を{'削除した' if args.clean else '整えた'}: {target}")

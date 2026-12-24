@@ -8,6 +8,7 @@ from typing import Any
 import session_evidence_execution
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._common import session_review, session_review_storage
+from agent_toolkit._common.next_action import for_error
 from session_conversation import compact_assistant_reports
 from session_evidence_delivery import post_delivery_events
 from session_evidence_extract import (
@@ -98,7 +99,11 @@ def _bundle_events(
     try:
         scope = session_review.scope_records(collected, after=after)
     except (OSError, ValueError, KeyError) as error:
-        return [_error_event(str(error), next_action="処理済みscopeと元記録を確認し、範囲を復元して再実行する")], 2
+        return [
+            _error_event(
+                str(error), next_action=for_error(error, hint="処理済みscopeと元記録を確認し、範囲を復元して再実行する")
+            )
+        ], 2
     session_review.write(resolved / "scope.json", scope)
     incremental = (
         [
@@ -243,7 +248,9 @@ def _conversation_bundle(
             session_review.scope_records(collected, after=saved_scope)
         session_review.write(directory / "scope.json", scope)
     except (OSError, ValueError, KeyError) as error:
-        return [_error_event(str(error), next_action="元記録と保存scopeを確認し、初回取得からやり直す")], 2
+        return [
+            _error_event(str(error), next_action=for_error(error, hint="元記録と保存scopeを確認し、初回取得からやり直す"))
+        ], 2
     incremental = [
         item._replace(records=[row for row in item.records if row.line > scope["records"][item.record_id]["after_line"]])
         for item in collected

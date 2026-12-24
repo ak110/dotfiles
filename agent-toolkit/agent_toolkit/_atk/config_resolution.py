@@ -26,7 +26,7 @@ from agent_toolkit._common import (
     usage_permissions,
     usage_settings,
 )
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.usage_settings import temporary_settings
 
@@ -470,7 +470,7 @@ def stage_model_candidates(stage: str, *, launch_kind: str | None = None, filter
         except ValueError as error:
             raise ActionableError(
                 Check.MISTAKE.explain(f"環境変数{env_name}の値が不正です（値: {explicit}）。{error}"),
-                next_action=f"環境変数{env_name}を受理可能書式の値へ直すか解除して再実行する",
+                next_action=for_error(error, known=f"環境変数{env_name}を受理可能書式の値へ直すか解除して再実行する"),
             ) from error
         return explicit, "explicit"
     setting = f"{key}s"
@@ -781,7 +781,8 @@ def resolve_mutable_setting(
         )
         displayed = "[REDACTED]" if key in env_values.SECRET_LINE_KEYS or key in env_values.GEMINI_KEYS else value
         raise ActionableError(
-            Check.MISTAKE.explain(f"{source}の値が不正です（値: {displayed}）。{error}"), next_action=next_action
+            Check.MISTAKE.explain(f"{source}の値が不正です（値: {displayed}）。{error}"),
+            next_action=for_error(error, known=next_action),
         ) from error
     if key == "account_settings":
         table = config_settings.parse_account_settings(value, keep_unknown=True)

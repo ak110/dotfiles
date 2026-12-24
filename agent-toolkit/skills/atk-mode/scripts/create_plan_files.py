@@ -15,6 +15,7 @@ from agent_toolkit._common import (  # noqa: E402
 )
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan import (  # noqa: E402
     locations as _plan_file,
@@ -347,7 +348,9 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, UnicodeError, TypeError, ValueError) as error:
         _next_action.report_failure(
             f"処理対象WI一覧を作成できません: {error}",
-            next_action="`--name`・`--lane`の値と入力ファイル（UTF-8で読めること）を直し、同じ引数で再実行する",
+            next_action=for_error(
+                error, hint="`--name`・`--lane`の値と入力ファイル（UTF-8で読めること）を直し、同じ引数で再実行する"
+            ),
         )
         return 1
     for path in paths:

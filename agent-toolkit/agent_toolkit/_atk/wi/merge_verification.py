@@ -15,7 +15,7 @@ from agent_toolkit._atk import outcome, wait_ci_forge, wait_ci_polling
 from agent_toolkit._atk.wait_ci_records import JobRecord, RunRecord
 from agent_toolkit._atk.wi import branches, frontmatter, merge_ci_failures, sync
 from agent_toolkit._atk.wi.mutations.targets import resolve_editable_targets
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
@@ -106,7 +106,7 @@ def _check_local_evidence(reference: object, repository: str, sha: str) -> str:
         ):
             raise ValueError(Check.MISTAKE.explain("独立コンテキストレビューで対象OIDの同等検証記録を確認していない"))
     except (OSError, ValueError, TypeError) as error:
-        raise ActionableError(f"同等の検証記録を受理できない: {error}", next_action=_RETRY) from error
+        raise ActionableError(f"同等の検証記録を受理できない: {error}", next_action=for_error(error, hint=_RETRY)) from error
     return f"CI非対象。対象OID {sha} の同等検証記録: {reference}"
 
 
@@ -236,7 +236,9 @@ def validate_input(inputs: MergeInput) -> tuple[str, str, object, str]:
     try:
         git_remote.parse_remote_location(repository)
     except ValueError as error:
-        raise ActionableError(Check.MISTAKE.explain("対象リポジトリの形式が不正"), next_action=_RETRY) from error
+        raise ActionableError(
+            Check.MISTAKE.explain("対象リポジトリの形式が不正"), next_action=for_error(error, hint=_RETRY)
+        ) from error
     return repository, branch, local, workflow
 
 

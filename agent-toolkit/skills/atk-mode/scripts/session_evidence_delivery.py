@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._common.completion_exit import ui_receipt
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from session_evidence_catalog import _catalog_read_item, _catalog_scan
 from session_evidence_extract import (
@@ -295,7 +296,9 @@ def catalog_delivery_events(
         for parent in scan.parents:
             events.extend(delivery_events([_catalog_read_item(parent.item)], since=since, boundary=boundary))
     except ValueError as error:
-        return [_error_event(str(error), next_action="対象の記録の存在と読取権限を確認して再実行する")], 2
+        return [
+            _error_event(str(error), next_action=for_error(error, known="対象の記録の存在と読取権限を確認して再実行する"))
+        ], 2
     summary = delivery_summary(events, since=since, boundary=boundary)
     summary.update(
         {

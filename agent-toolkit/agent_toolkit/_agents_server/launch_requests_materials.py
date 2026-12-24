@@ -13,7 +13,7 @@ from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIM
 from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import task_documents
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import related_wis, wi_originals
@@ -254,7 +254,9 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
             changed_screens(params.get("変更画面", ""))
         except ValueError as error:
             raise _material_error(
-                "変更画面", str(error), next_action="`変更画面`へ、画面を出す操作か通知の種類を1つ以上書いて再発行する"
+                "変更画面",
+                str(error),
+                next_action=for_error(error, known="`変更画面`へ、画面を出す操作か通知の種類を1つ以上書いて再発行する"),
             ) from error
         check_shown_paths("ユーザー像", params.get("ユーザー像", ""))
     elif role == "wi-draft-review":
