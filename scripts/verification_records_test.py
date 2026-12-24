@@ -91,6 +91,7 @@ def test_review_static_record_and_pre_push_enforcement(
     failures = run_push(repo, "refs/heads/fix/example", head)
     assert len(failures) == 1
     assert "--review-static <着手時の基点>" in failures[0]
+    assert run_push(repo, "refs/heads/handoff/lane-01-abc123", head) == []
 
     monkeypatch.chdir(repo)
     monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: f"/bin/{name}")
