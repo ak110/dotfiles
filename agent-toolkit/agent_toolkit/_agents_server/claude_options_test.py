@@ -151,7 +151,14 @@ async def test_claude_options_use_owned_base_instructions(tmp_path: pathlib.Path
         "AGENT_TOOLKIT_OWNER_SESSION": "owner-session",
         "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL": "1h",
         "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0",
+        "UV_THREADPOOL_SIZE": "4",
     }
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_claude_options_keep_the_callers_thread_pool_size(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UV_THREADPOOL_SIZE", "16")
+    assert claude._build_options(str(tmp_path), "model", "high").env["UV_THREADPOOL_SIZE"] == "16"
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

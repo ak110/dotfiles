@@ -116,6 +116,22 @@ session scopeを全テストへ適用する案は、先行テストの遅延処�
 先に終了したworkerやidle fork-server、同じプロセスのMCP呼び出しで、譲渡の状態と実処理の到達が一致せず停止した記録があり、全寿命の排他へ戻して別の検証との重なりを防ぐ目的だけを保った。
 xdist 3.8の失敗上限の局所適応（`_testing/xdist_stop.py`）は上流[pytest-xdist #1395](https://github.com/pytest-dev/pytest-xdist/pull/1395)と同じ境界へ限定し、強制終了や実行中のテストの中断は行わない。
 
+共有枠で動くpytestのworker数は、`_testing/worker_budget.py`が、論理CPU数を枠の数で割って決める。
+次のどちらかに当たる時は、さらに2で割る（両方でも1回だけ割る）。
+
+- 画面の試験（`-m browser`）: 1つのworkerで、Python・Playwrightのドライバー・Chromiumが動く。
+- 始める時の1分の負荷平均が、論理CPU数の1.5倍以上（Linuxだけ）: 新しい担当の起動を待たせる線と同じである。
+
+2026-12-25のeuryale（12コア、測定中の負荷22〜53）では、workerを半分にすると、CPUを待つスレッドと使用が減り、所要は約1.5倍に延びた。
+所要の延びは、CPUが足りない間だけ受け入れる。
+
+| 試験 | worker | 所要（秒） | 使用（コア） | 実行可能なスレッドの平均 |
+| --- | ---: | ---: | ---: | ---: |
+| `_agents_server/runner_*_test.py`（2回ずつの平均） | 4 | 99 | 1.65 | 3.4 |
+| 同上 | 2 | 147 | 1.06 | 1.9 |
+| `browser_wi_mutation_test.py`（1回ずつ） | 4 | 109 | 1.27 | 5.1 |
+| 同上 | 2 | 165 | 0.74 | 2.2 |
+
 少数の試験の実行は、共有枠ではなく少数の試験専用の枠（`agent_toolkit._common.short_pytest`）を取り、xdistのworkerを使わない。
 1件の試験の実行が統合時検証などの長い検証の終わりを数分待っていた（2026年12月7日、lane-11のセッション記録）ためで、最大CPUを1つに固定するため共有枠がCPUの飽和を防ぐ目的は保つ。
 網羅検査の重いシナリオを選ぶ環境変数（`AGENT_TOOLKIT_*_INTERLEAVINGS`）付きの実行は少数としない。

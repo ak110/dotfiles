@@ -442,7 +442,7 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
     if short or short_pytest.exhaustive_requested(os.environ):
         config.option.numprocesses = 0
     if getattr(config.option, "maxprocesses", "absent") is None:
-        config.option.maxprocesses = worker_budget.host_worker_limit()
+        config.option.maxprocesses = worker_budget.host_worker_limit(browser=config.option.markexpr == "browser")
     nested = timeout_delivery.in_phase()
     code = yield
     if not nested:
