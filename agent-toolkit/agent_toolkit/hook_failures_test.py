@@ -1,5 +1,3 @@
-"""hook_failuresの契約テスト。"""
-
 import json
 import pathlib
 import subprocess
@@ -68,7 +66,6 @@ class TestEntrypointExceptionStages:
         tmp_path: pathlib.Path,
         subcommand: str,
     ) -> None:
-        """通知を受理するイベントは機構の障害を単一JSONで返し、元操作の失敗と混同しない。"""
         entrypoint = self._copy_entrypoint(tmp_path)
         (tmp_path / "_hooks" / f"{subcommand}.py").write_text(
             "def main(payload_text: str) -> int:\n    del payload_text\n    raise RuntimeError('boom')\n",

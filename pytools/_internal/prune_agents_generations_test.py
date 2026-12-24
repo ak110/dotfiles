@@ -14,7 +14,6 @@ _DEAD = "999999999:1"
 
 
 def _area_with_old_generation(directory: Path, root: Path) -> None:
-    """生きている受付先でない旧世代と、それより新しい受付先を持つ管理領域を作る。  pyfltr: allow-comment"""
     registry = OldRegistry(directory)
     registry.reserve("old", root, "1.0.0")
     registry.publish("old", endpoint="old", process=service_transport.process_identity(os.getpid()))
@@ -25,10 +24,6 @@ def _area_with_old_generation(directory: Path, root: Path) -> None:
 def test_run_requests_retire_of_old_generation_in_isolated_area(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """process-loopの管理サービスが動く隔離領域の旧世代にも終了を求め、領域を見分けられる形で報告する。  pyfltr: allow-comment
-
-    2026-12-07のeuryaleで、隔離領域の旧世代2つがupdate-dotfilesの片付けの対象から外れて1日以上残った。
-    """
     base = tmp_path / "services" / "agents-server"
     base.mkdir(parents=True)
     source = tmp_path / "dotfiles" / "agent-toolkit"
@@ -58,14 +53,12 @@ def test_run_requests_retire_of_old_generation_in_isolated_area(
     lines = [record.getMessage() for record in caplog.records]
     assert len(lines) == 1
     assert f"隔離領域（配布元 {log_format.home_short(source.resolve())}）" in lines[0]
-    # pyfltr: allow-comment 旧世代のプロセスはこの試験自身のため、止めずに残す。
     assert "残置1件" in lines[0] and "片付けを実行しているプロセス自身" in lines[0]
 
 
 def test_run_reports_removed_isolated_areas_in_one_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """使い終わった隔離領域の削除は、領域ごとではなく件数の1行で示し、削除した領域を作り直さない。  pyfltr: allow-comment"""
     base = tmp_path / "services" / "agents-server"
     base.mkdir(parents=True)
     areas = [base.with_name(f"{base.name}-isolated-{name * 64}") for name in "ab"]

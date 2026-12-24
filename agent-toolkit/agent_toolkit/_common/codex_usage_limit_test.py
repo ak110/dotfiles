@@ -1,5 +1,3 @@
-"""Codexの上限停止をロールアウトの構造と後続turnで判定する。"""
-
 import json
 import os
 import pathlib
@@ -18,8 +16,6 @@ def test_rollout_stop_uses_preceding_limits_and_following_turn(
     following: str | None,
     reset: int | None,
 ) -> None:
-    """上限失敗だけが解除待ちとなり、記録欠損時は再確認間隔を使う。"""
-    # Codex 0.162.1の記録形は原WI 20261014-210511-002「実現性」の観測による。
     events = [
         {
             "type": "event_msg",
@@ -57,7 +53,6 @@ def test_rollout_stop_uses_preceding_limits_and_following_turn(
 
 
 def test_rollout_waits_until_all_exhausted_windows_reset(tmp_path: pathlib.Path) -> None:
-    """同時枯渇した窓のうち、解除が遅い窓まで待つ。"""
     path = tmp_path / "rollout.jsonl"
     path.write_text(
         "\n".join(
@@ -92,7 +87,7 @@ def test_rollout_waits_until_all_exhausted_windows_reset(tmp_path: pathlib.Path)
 
 
 def test_rollout_skips_line_cut_inside_multibyte_character(tmp_path: pathlib.Path) -> None:
-    # 2026年10月22日・23日のCodexの実記録に、マルチバイト文字の途中で終わる行があった。
+    # 2026年10月22日・23日のCodexの実記録に、マルチバイト文字の途中で終わる行があった。 pyfltr: allow-comment(外部制約)
     cut = json.dumps({"type": "event_msg", "payload": {"message": "時間上限"}}, ensure_ascii=False).encode("utf-8")
     events = [
         {

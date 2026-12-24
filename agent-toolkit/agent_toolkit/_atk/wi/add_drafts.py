@@ -104,14 +104,11 @@ def _registered(private_notes: pathlib.Path, proposals: set[str], *, reject_dupl
 
 
 def registered_filename(private_notes: pathlib.Path, proposal: str) -> str | None:
-    """保存直後に応答を失った投入を、再投入せずに照合する。  pyfltr: allow-comment"""
     item = _registered(private_notes, {proposal}, reject_duplicates=True).get(proposal)
     return item[0] if item else None
 
 
 def retry_fingerprint(namespace: str, data: dict[str, object], body: str) -> str:
-    # 起草の基点（target_commit）、着手の所有（owner）、再確認の期限（cooldown_untilと回数）は、 pyfltr: allow-comment
-    # 同じ原稿の再投入でも変わるため除く。 pyfltr: allow-comment
     varying = {"target_commit", WI_OWNER_KEY}
     if WI_COOLDOWN_RECHECK_KEY in data:
         varying |= {"cooldown_until", WI_COOLDOWN_RECHECK_KEY}
@@ -266,7 +263,7 @@ DRAFT_BASIS_NEXT = "上流があれば取得し、無ければ宛先ブランチ
 
 
 class BasisMismatch(WebInputError):
-    """起草の基点が宛先の系統・先端と一致しない。保存は拒否し、`--dry-run`は警告にする。  pyfltr: allow-comment"""
+    pass
 
 
 @dataclasses.dataclass(frozen=True)
@@ -281,11 +278,6 @@ class DraftBasis:
         return f"起草の基点: {self.branch_ref} {self.oid}"
 
     def verify(self, registered_branch: str | None, bodies: collections.abc.Sequence[str] | None = None) -> None:
-        """基点を取得済みの宛先refと照合する。  pyfltr: allow-comment
-
-        `bodies`を渡すと、進んだ分の変更と原稿ごとの参照パスを比べ、重なりと参照パスの欠落を拒否する。
-        """
-
         def git(*args: str) -> subprocess.CompletedProcess[str]:
             return _git_command.run(["-C", str(self.worktree), *args], capture_output=True, text=True, check=False, timeout=10)
 
@@ -405,7 +397,6 @@ class DraftBasis:
         resolved: dict[str, frozenset[str]] = {}
 
         def read_paths(reference: str) -> frozenset[str]:
-            # ディレクトリの言及は検索範囲や反映先を示すため照合せず、スキルの入口だけを前提とする。  pyfltr: allow-comment
             if reference not in resolved:
                 kinds = {git("cat-file", "-t", f"{commit}:{reference}").stdout.strip() for commit in (tip, base)}
                 if "tree" not in kinds:
@@ -493,23 +484,12 @@ class DraftBasis:
         return WebInputError(Check.MISTAKE.explain(f"起草のベースには {forms} が必要"), next_action=action)
 
 
-# 本文の中で、ASCIIのパス文字の連続をリポジトリ相対パスの候補とする。 pyfltr: allow-comment
 _PATH_TOKEN = re.compile(r"[A-Za-z0-9_.@+\-/]+")
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://\S*")
-# `<名前空間>:<スキル>/references/<文書>.md`の形の、名前空間付きのスキル参照。  pyfltr: allow-comment
 _NAMESPACED = re.compile(r"(?<![A-Za-z0-9_.@+\-/])([A-Za-z0-9_.\-]+):([A-Za-z0-9_.@+\-/]+)")
 
 
 def referenced_paths(body: str, roots: collections.abc.Set[str], root_files: collections.abc.Set[str]) -> frozenset[str]:
-    """本文が参照するリポジトリ相対パスを返す。  pyfltr: allow-comment
-
-    スラッシュがない語は、基点か先端で最上位のファイルの場合に限って参照とみなす。
-    スラッシュがあるパスは、先頭の要素が基点か先端の最上位の名前と一致するものを採用する。
-    `refs/remotes/...`や`and/or`のような、リポジトリのパスでない語を除くため。
-    名前空間付きのスキル参照は、名前空間が最上位にあれば`<名前空間>/skills/<参照>`として読み、
-    名前空間の語だけをパスとして扱わない（プラグイン名の言及を最上位ディレクトリ全体の参照と誤らないため）。
-    """
-
     def namespaced(match: re.Match[str]) -> str:
         namespace, rest = match.groups()
         return f" {namespace}/skills/{rest} " if namespace in roots else f" {rest} "
@@ -532,8 +512,6 @@ def referenced_paths(body: str, roots: collections.abc.Set[str], root_files: col
 
 @dataclasses.dataclass(frozen=True)
 class BasisAdvance:
-    """起草の基点から取得済みの宛先refの先端までの変更。  pyfltr: allow-comment"""
-
     commits: int
     paths: tuple[str, ...]
 
@@ -541,10 +519,6 @@ class BasisAdvance:
 def reject_unspecified_branch(
     basis: DraftBasis, messages: collections.abc.Sequence[tuple[dict[str, object], str]], target_branch: str | None
 ) -> None:
-    """宛先を指定しない原稿に、既定と別の登録した系統の基点を付けた投入を拒否する。  pyfltr: allow-comment
-
-    そのまま既定の系統へ保存すると、起草で調べた系統と違うブランチへ実装される。
-    """
     settings = _wi_branches.registry().get(basis.repo)
     if settings is None or target_branch is not None or all(data.get(_wi_branches.KEY) for data, _ in messages):
         return

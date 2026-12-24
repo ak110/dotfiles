@@ -96,7 +96,6 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
     ]
     for message in messages:
         message.update(cwd="/home/aki/proj", timestamp="2026-09-01T00:00:01Z")
-    # pyfltr: allow-comment 監視の通知が遅れて届くと画面が詳細を作り直すため、書き込みの通知を受けてから開く。
     queue = await serve_sessions.subscribe(screen_harness.sessions_context.state)
     record.write_text("".join(json.dumps(message) + "\n" for message in messages), encoding="utf-8")
     await _wait_record_notification(screen_harness, queue, record)
@@ -124,7 +123,6 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
         await playwright.async_api.expect(labels).to_have_text(names)
         results = page.locator("#detail > details.kind-tool_result")
         await playwright.async_api.expect(results).to_have_count(2)
-        # pyfltr: allow-comment 再同期で詳細を作り直しても外れた行を測らないよう、行の取得と測定を1回の実行で行う。
         gap = await page.evaluate(
             """() => {
               const row = document.querySelector("#detail > details.kind-tool_result");
@@ -324,7 +322,6 @@ async def test_session_screen_lists_and_renders_both_engines(screen_harness: _Sc
     assert not await developer.evaluate("element => element.open")
     assert not await compacted.evaluate("element => element.open")
     assert await harness.page.locator("#detail-title").inner_text() == "Codex"
-    # ホストと開始時刻は左ペインの一覧が示すため、記録の詳細では繰り返さない。 pyfltr: allow-comment
     await playwright.async_api.expect(harness.page.locator("#session-context")).to_have_text("/home/aki/other")
     shell_summary = harness.page.locator("#detail .kind-tool_call", has_text="shell").locator("summary")
     assert "pwd" in await shell_summary.inner_text()
@@ -403,7 +400,6 @@ async def test_session_screen_lists_and_renders_both_engines(screen_harness: _Sc
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_details_use_exclusive_default_closed_sections(screen_harness: _ScreenHarness) -> None:
-    """ツール呼び出しなどの畳む項目は初期状態では閉じ、同時に1項目だけを展開する。"""
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
@@ -513,7 +509,6 @@ async def test_session_search_scope_follows_focus_and_metadata_is_shown(screen_h
     await expect(page.locator("#detail > .event").first).to_be_visible()
     await expect(page.locator("#session-context")).to_be_visible()
     await expect(page.locator("#session-reading").get_by_label("記録内検索")).to_be_visible()
-    # pyfltr: allow-comment 一覧と並べる幅では一覧の行と重ねないため、ホストと開始時刻を詳細に出さない。
     await expect(page.locator("#session-origin")).to_be_hidden()
     before = await page.locator("#session-context").evaluate("element => getComputedStyle(element, '::before').content")
     assert before == "none"

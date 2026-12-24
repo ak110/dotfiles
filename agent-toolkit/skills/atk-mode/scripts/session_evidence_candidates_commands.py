@@ -34,14 +34,8 @@ _CD_PREFIX_SEPARATORS = frozenset({";", "&&"})
 
 
 def _event_without_cd_prefix(event: dict[str, Any]) -> dict[str, Any]:
-    """終了コードを帰属させるコマンドを求めるため、先頭の`cd <パス>;`か`cd <パス> &&`を外したイベントを返す。
-
-    作業ディレクトリを移すだけの前置は、後続の単独のコマンドが返す終了コードと出力を変えない。
-    除外判定（`_is_normal_atk_no_match`・`_is_normal_nonterminal_result`・`_is_normal_negative_result`・
-    `_is_normal_negative_tool_failure`・`_is_check_detected`）は、このイベントを前置のない単独のコマンドとして判定する。
-    外すのは引数1語の`cd`の前置1つだけとし、オプション付きの`cd`、引数のない`cd`、`|`や改行による前置、
-    2つ目以降の前置は外さない。出力（Bashは`text`、`CommandExecution`は`diagnostic`）に`cd:`を含む行がある場合は、
-    `cd`が失敗して後続のコマンドが意図した場所で動いていないため、前置を外さず記録どおりのイベントを返す。
+    """出力（Bashは`text`、`CommandExecution`は`diagnostic`）に`cd:`を含む行がある場合は、`cd`が失敗して後続のコマンドが
+    意図した場所で動いていないため、前置を外さず記録どおりのイベントを返す。 pyfltr: allow-comment(判断の理由)
     """
     output = event.get("diagnostic") if event.get("tool") == "CommandExecution" else event.get("text")
     if isinstance(output, str) and any("cd:" in line or "Set-Location" in line for line in output.splitlines()):
@@ -81,7 +75,6 @@ def _event_with_command(event: dict[str, Any], args: list[str]) -> dict[str, Any
 
 
 def _event_without_powershell_wrapper(event: dict[str, Any]) -> dict[str, Any]:
-    """確定できる単独PowerShellコマンドだけを既存分類へ渡す。"""
     args = _event_command_args(event)
     if args and _basename(args[0]) in _SHELL_NAMES and len(args) == 3 and args[1] in {"-c", "-lc"}:
         tokens = _shell_command_tokens(args[2])
@@ -105,10 +98,6 @@ def _event_command_args(event: dict[str, Any]) -> list[str]:
 
 
 def _powershell_inner_args(args: list[str]) -> list[str] | None:
-    """文字列Commandだけを解析する。PowerShell 7.5の引用規則を使い、展開や式は解釈しない。
-
-    典拠: https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_quoting_rules
-    """
     if not args or args[0].replace("\\", "/").rsplit("/", 1)[-1].casefold() not in {
         "powershell",
         "powershell.exe",
@@ -143,7 +132,6 @@ def _powershell_inner_args(args: list[str]) -> list[str] | None:
 
 
 def _powershell_command_tokens(command: str) -> list[_ShellToken] | None:
-    """引用された語と演算子を分ける。確定できないPowerShell式は候補へ残す。"""
     tokens: list[_ShellToken] = []
     word: list[str] = []
     quote = ""
@@ -367,7 +355,6 @@ def _is_negative_search_command(tokens: list[_ShellToken], exit_code: int) -> bo
 
 
 def _failure_command_parts(event: dict[str, Any]) -> tuple[str, str, str, list[str]]:
-    """失敗した実行の包装を外し、実行ファイル、サブコマンド、表示用本文と引数を返す。"""
     raw = event.get("command_full", event.get("command"))
     command = _json_object(str(event.get("operation", "")))
     if isinstance(raw, str):
@@ -379,7 +366,6 @@ def _failure_command_parts(event: dict[str, Any]) -> tuple[str, str, str, list[s
     else:
         value = command.get("command") if command is not None else None
         args = _shell_tokens(value) if isinstance(value, str) else []
-    # Bashの引用と演算子は原文で保ち、直接渡されたargvでは引用してデータとして扱う。
     value = command.get("command") if command is not None else None
     display = value if not isinstance(raw, str) and isinstance(value, str) else shlex.join(args)
     shell_unwrapped = False
@@ -435,7 +421,6 @@ def _failure_command_parts(event: dict[str, Any]) -> tuple[str, str, str, list[s
     if not args:
         name = str(event.get("tool_name") or event.get("tool") or "")
         return name, "", display, []
-    # 起動名の表記（絶対パス、atk.cmd、atk.pyなど）を共通の判定でatkへそろえ、後続の比較が1つの名前で済むようにする。
     name = "atk" if _is_atk_command(args) else _basename(args[0])
     if name == "git":
         index = 1

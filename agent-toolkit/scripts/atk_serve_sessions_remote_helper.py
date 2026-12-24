@@ -2,18 +2,6 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""`atk serve`のセッション画面が使うリモートホスト側ヘルパー。
-
-操作種別はargvで受け取る（`list`・`read`・`serve`）。
-`list`は保存済みセッションの一覧を、`read`は1件の記録本文とサブエージェント記録の一覧、Codexの記録ではthread名をJSONで返す。
-`search`は一覧の範囲で記録本文を検索し、一致するパスだけを返す。
-`serve`はstdinから行区切りJSONのRPCを受け取り、同じ内容をstdoutへ返す常駐モードとする。
-`serve`は記録のrootの変更も監視し、一覧の再取得と記録1件の更新の通知を同じstdoutへ行で書く。
-
-保存先の規約と記録の形式は、サーバー側と同じ`agent_toolkit._atk.session_record_format`で解釈する。
-子セッションの解析と、一覧の判定・変更監視も、同じリポジトリの共通モジュールを読み込む。
-ユーザー発話の記録行を持たない記録は一覧から除外する。
-"""
 
 import base64
 import concurrent.futures
@@ -54,10 +42,6 @@ _SCAN_OPS = frozenset({"list", "search"})
 
 
 def _entry(index: session_watch.RecordSummaryIndex, path: pathlib.Path, engine: str, session_id: str) -> dict[str, typing.Any]:
-    """一覧の1件を組み立てる。読み取れない情報は`None`のままとする。
-
-    `has_user_message`と`codex_parent_thread_id`は除外と親子付けの判定材料であり、`_list_payload`が応答から取り除く。
-    """
     (cwd, started_at, has_user, parent_thread_id), st = index.summary(path, engine)
     if isinstance(st, OSError):
         return {
@@ -222,18 +206,12 @@ def _search_payload(
 
 
 def _read_payload(path_b64: str, *, compress: str | None = None, prices_b64: str | None = None) -> dict[str, typing.Any]:
-    """指定パスの記録本文をbase64で返す。サブエージェント記録の一覧も同時に返す。 pyfltr: allow-comment
-
-    `compress`に`zlib`を渡すと、圧縮して小さくなる場合に限り、本文をzlibで圧縮して`data_zlib`で返す。
-    転送の待ちを減らすためである。圧縮を知らない古いサーバーは`compress`を要求しないため、従来の`data`を受け取る。
-    `prices_b64`は、表にないモデルの推定費用を補う公開の単価で、画面のホストが持つものを受け取る。
-    """
     raw = base64.b64decode(path_b64).decode("utf-8")
     if not _is_safe_record_path(raw):
         raise ValueError("invalid record path")
     path = pathlib.Path(raw)
     codex_home = host_homes.codex_home()
-    # Codexがthreadをアーカイブ・解除すると、記録は同じファイル名で他方の保存先へ移る。  pyfltr: allow-comment
+    # Codexがthreadをアーカイブ・解除すると、記録は同じファイル名で他方の保存先へ移る。 pyfltr: allow-comment(外部制約)
     path, (data, omitted) = read_codex_record(path, codex_home, sessions_models.read_record_tail)
     records, broken = session_record_format.parse_records(data.decode("utf-8", errors="replace"))
     engine = (
@@ -242,8 +220,6 @@ def _read_payload(path_b64: str, *, compress: str | None = None, prices_b64: str
     payload: dict[str, typing.Any] = {
         "path": str(path),
         "omitted_bytes": omitted,
-        # サブエージェント記録がない場合も空のリストを返す。応答が本欄を持つこと自体を、
-        # 本欄を返さないヘルパーとサーバー側が区別する根拠とするためである。
         "subagents": session_record_format.claude_subagents(path) or [],
     }
     prices = public_model_prices.loads(base64.b64decode(prices_b64).decode("utf-8") if prices_b64 else "")
@@ -261,7 +237,6 @@ def _read_payload(path_b64: str, *, compress: str | None = None, prices_b64: str
     else:
         payload["data"] = base64.b64encode(data).decode("ascii")
     if engine == "codex":
-        # Codexのthread名はロールアウトの記録に無く、このホストの`session_index.jsonl`だけが持つ。
         payload["thread_name"] = session_record_format.codex_thread_name(
             codex_home, session_record_format.codex_session_id(path)
         )
@@ -282,7 +257,6 @@ _TITLES = agent_records.TitleCache()
 
 
 def _agent_listing(include_terminated: bool) -> list[dict[str, typing.Any]]:  # noqa: FBT001
-    # セッション記録だけを読む起動では、エージェントの状態管理を読み込まない。pyfltr: allow-comment
     from agent_toolkit._agents_server.session_listing import serve_agent_listing
 
     return [dict(row) for row in serve_agent_listing(include_terminated=include_terminated)]
@@ -302,7 +276,6 @@ def _agents_payload(
             records = record_index.locate(claude_home, codex_home, ids, tracker)
     except OSError:
         records = None
-    # pyfltr: allow-comment 根の題名はこのホストの記録からしか読めないため、serveのホストと同じ規則でここで付ける。
     if records is not None:
         _TITLES.attach(roots, records)
     return {"roots": roots, "records": records}
@@ -380,29 +353,9 @@ def _start_watch() -> tuple[session_watch.RecordWatch | None, session_watch.Reco
 
 
 def _serve() -> int:
-    """stdinの行区切りJSONリクエストへ応答し、記録の変更を通知する常駐モード。 pyfltr: allow-comment
-
-    RPCプロトコル（行区切りJSON）:
-        リクエスト（stdin）: {"id":<int>, "op":"list"}
-                            または{"id":<int>, "op":"read", "path":"<base64絶対パス>"
-                              [, "compress":"zlib"][, "prices":"<base64のJSON>"]}
-                            または{"id":<int>, "op":"search", "query":"<base64検索語>"}
-        応答（stdout）:
-            成功: {"type":"response", "id":<int>, "ok":true, ...}
-            失敗: {"type":"response", "id":<int>, "ok":false, "error":"<msg>"}
-        変更通知（stdout）:
-            一覧の再取得: {"type":"refresh"}
-            記録1件の更新: {"type":"record", "engine":"claude"|"codex", "path":"<絶対パス>"}
-    起動直後に`{"type":"ready","host":...}`を1行出力し、呼び出し側の接続確立の契機とする。
-
-    記録の全件を走査する一覧と検索は初回に数十秒かかる（2026-12-05のeuryaleで一覧88秒、エージェント一覧0.4秒）。
+    """記録の全件を走査する一覧と検索は初回に数十秒かかる（2026-12-05のeuryaleで一覧88秒、エージェント一覧0.4秒）。
     エージェント一覧と記録1件の読み取りは別の列で処理し、走査の完了待ちで操作ごとの応答上限を超えないようにする。
-    走査の列は索引を共有するため直列に保つ。応答の順序は要求と一致しなくてよく、呼び出し側はidで対応付ける。
-    process-loopの集計はヘルパーのホストのatkを起動して最長50秒かかるため、さらに別の列で1件ずつ処理し、
-    稼働の照会（5秒の上限）と記録の読み取りを待たせない。
-    終了待ちの操作もヘルパーのホストのatkを起動するため、別の列で処理する。
-    エージェント一覧の識別子から記録パスへの対応は、変更監視が記録の集合の変化を観測するまで再利用する。
-    画面は一覧を数秒ごとに取得し直し、全記録の列挙は記録の総数に比例するためである。監視を起動できないときは要求ごとに列挙する。
+    pyfltr: allow-comment(判断の理由)
     """
     watch, tracker = _start_watch()
     index = session_watch.RecordSummaryIndex()
@@ -471,7 +424,8 @@ def _single_read(op: str) -> dict[str, typing.Any] | None:
 
 
 def main() -> int:
-    # 会話の記録にはUTF-8にできない絵文字の片割れが入ることがあり、1件のために応答の全体を失わない。  pyfltr: allow-comment
+    # 会話の記録にはUTF-8にできない絵文字の片割れが入ることがあり、1件のために応答の全体を失わない。
+    # pyfltr: allow-comment(外部制約)
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(errors="replace")
     if len(sys.argv) < 2:

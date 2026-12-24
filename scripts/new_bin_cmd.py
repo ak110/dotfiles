@@ -3,14 +3,6 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""bin/配下のLinux/Windowsラッパースクリプトペアを生成するジェネレーター。
-
-`bin/<name>`（bash、UTF-8、LF、実行権限付き）と`bin/<name>.cmd`（CP932、CRLF）のペアを生成する。
-既存ファイルがあればスキップする。
-
-ハイフン始まりのトークンを含むコマンドを渡す場合は`--`セパレータで位置引数領域を明示する。
-例: `new_bin_cmd.py opus -- claude --model=opus --permission-mode=auto`
-"""
 
 import argparse
 import stat
@@ -22,7 +14,6 @@ _BIN_DIR = _REPO_ROOT / "bin"
 
 
 def main(argv: list[str] | None = None) -> int:
-    """bin/配下のLinux/Windowsラッパースクリプトペアを生成する。"""
     parser = argparse.ArgumentParser(description="bin/ 配下の Linux/Windows ラッパースクリプトペアを生成する。")
     parser.add_argument("name", help="スクリプト名")
     parser.add_argument(
@@ -67,7 +58,6 @@ def _generate_cmd(name: str, command: str) -> None:
         )
         return
     content = f"@echo off\r\nrem NOTE: 対応する Linux 版 → bin/{name}\r\n{command} %*\r\n"
-    # CP932 エンコード + CRLF で直接書き込む（iconv 不要）
     path.write_bytes(content.encode("cp932"))
     print(f"生成: {path.relative_to(_REPO_ROOT)}")
 

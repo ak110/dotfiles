@@ -79,7 +79,6 @@ def zero_credit_cap() -> dict[str, str | int]:
 
 
 def observe_stopping_subscriptions() -> None:
-    """接続を模した試験では、同梱分を超える支払いがないアカウントを使う。  pyfltr: allow-comment"""
     profile = {"account": "fixture", "billing_account": "fixture", "billing_observed_at": time.time()}
     usage_settings.record_metadata("claude", {**profile, "account_key": "fixture", "extra_usage_enabled": False})
     usage_settings.record_metadata("codex", {**profile, "individual_limit": zero_credit_cap()})

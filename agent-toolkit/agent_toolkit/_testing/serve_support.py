@@ -23,6 +23,7 @@ from agent_toolkit._testing import isolation, wi_entry_files
 # UI検証で起動する`node`は、CIの実行環境ではmiseのshimとして提供され、バージョンと信頼設定の解決に
 # 実行環境のホーム・設定ディレクトリを参照する。conftestが適用する隔離（`agent_toolkit._testing.isolation`）が差し替えた環境を
 # そのまま渡すとこの解決が失敗するため、Nodeを起動する時点で隔離前の値を組み立てて渡す。
+# pyfltr: allow-comment(外部制約)
 _MODULE_IMPORT_RE = re.compile(r"^import\s*\{[^}]*\}\s*from\s*\"[^\"]+\";\n", re.MULTILINE)
 _MODULE_EXPORT_RE = re.compile(r"^export (?=(?:async )?function |const |let |class )", re.MULTILINE)
 
@@ -78,13 +79,9 @@ class _HtmlDom(html.parser.HTMLParser):
 
 
 def _run_node_ui(scenario: str, *, environment: typing.Mapping[str, str] | None = None) -> dict[str, typing.Any]:
-    """WI画面のUI関数を最小DOM上で実行し、シナリオのJSON結果を返す。
-
-    WI画面はESモジュールであり、モジュールの外から内部の関数と変数を参照できない。
-    共通モジュールとWI画面の本文を`import`と`export`を除いて1つの関数スコープへ並べ、
-    シナリオも同じスコープへ置いて検証対象の関数を直接呼べるようにする。
-    画面の登録先の`shell.js`は文書全体のナビゲーションを扱うため読み込まず、登録関数だけを代替する。
-    `environment`を指定した呼び出し元は、隔離を避けるために子のNodeへ渡す環境を明示する。
+    """WI画面はESモジュールであり、モジュールの外から内部の関数と変数を参照できない。
+    共通モジュールとWI画面の本文を`import`と`export`を除いて1つの関数スコープへ並べ、シナリオも同じスコープへ置いて検
+    証対象の関数を直接呼べるようにする。 pyfltr: allow-comment(判断の理由)
     """
     reference_exports = "closeWiReferences, configureWiReferences, decorateWiReferences, entryPageUrl, linkWiReferences, wiLink"
     executable = (
@@ -92,6 +89,8 @@ def _run_node_ui(scenario: str, *, environment: typing.Mapping[str, str] | None 
         + _module_body(assets.SCRIPTS["common.js"])
         + "\n"
         + _module_body(assets.SCRIPTS["write_request.js"])
+        + "\n"
+        + _module_body(assets.SCRIPTS["current_read.js"])
         + "\nfunction registerScreen() {}\n"
         + f"const {{{reference_exports}}} = (() => {{\n"
         + _module_body(assets.SCRIPTS["wi_reference.js"])
@@ -114,6 +113,8 @@ def _run_node_ui(scenario: str, *, environment: typing.Mapping[str, str] | None 
                 "wi_metadata.js",
                 "wi_drafts.js",
                 "wi_detail.js",
+                "wi_detail_view.js",
+                "wi_detail_inputs.js",
                 "wi_detail_controls.js",
                 "wi_waiting.js",
                 "wi_mutations.js",
@@ -269,6 +270,7 @@ class Element {{
     const matches = child => selector.split(',').some(part => {{
       const value = part.trim();
       if (value === '[role=status]') return child.getAttribute('role') === 'status';
+      if (value.startsWith('[data-update-')) return child.getAttribute(value.slice(1, -1)) !== null;
       if (value === '[role="tooltip"]') return child.getAttribute('role') === 'tooltip';
       if (value === 'dialog[open]') return child.tagName === 'DIALOG' && child.open;
       if (value.startsWith('.')) return child.classList.contains(value.slice(1));
@@ -428,10 +430,8 @@ eval({json.dumps(executable)});
 
 
 def serving(app: quart.Quart) -> contextlib.AbstractAsyncContextManager[quart.testing.app.TestApp]:
-    """Quartの`before_serving`と`after_serving`を実行する試験用のアプリを返す。  pyfltr: allow-comment
-
-    `app.test_app()`は起動と終了の待ちの上限が6秒で、負荷下ではファイル監視などの起動がこれを超える。
-    起動と終了の完了は同じくイベントで待ち、止まった時はpytest-timeoutの試験の上限で検出する。
+    """`app.test_app()`は起動と終了の待ちの上限が6秒で、負荷下ではファイル監視などの起動がこれを超える。
+    pyfltr: allow-comment(外部制約)
     """
     served = quart.testing.app.TestApp(app, startup_timeout=_SERVING_TIMEOUT, shutdown_timeout=_SERVING_TIMEOUT)
     return typing.cast(contextlib.AbstractAsyncContextManager[quart.testing.app.TestApp], served)
@@ -486,10 +486,8 @@ UNANSWERED_UWI_TEXT = (
     "---\nstate: inbox\ntype: uwi\ntarget_repo: example/repo\n---\n\n## 質問\n\n質問？\n\n## 回答\n\n"
     "<!-- ユーザーはこの行以降に回答を追記する -->\n"
 )
-"""回答欄が空のUWIの本文。"""
 
 AWI_TEXT = "---\nstate: inbox\ntype: awi\ntarget_repo: example/repo\n---\n\n本文\n"
-"""最小のAWIの本文。"""
 
 
 def make_inbox_and_processing(private_notes: pathlib.Path, *, legacy_layout: bool = False) -> tuple[pathlib.Path, pathlib.Path]:
@@ -513,8 +511,6 @@ def _three_screen_app(tmp_path: pathlib.Path) -> typing.Any:
 
 
 class _BlockingSync:
-    """同期処理の代替。呼び出し回数を数え、テストが解放するまで完了しない。"""
-
     def __init__(self) -> None:
         self.started = threading.Event()
         self.release = threading.Event()
@@ -528,7 +524,6 @@ class _BlockingSync:
 
 
 def _sync_app(tmp_path: pathlib.Path, operations: wi_operations.Operations) -> typing.Any:
-    """同期APIの検証用に、指定した操作を使うアプリを生成する。"""
     return serve_app.create_app(
         tmp_path,
         config.ServeConfig("127.0.0.1", 28766),
@@ -571,8 +566,6 @@ _BATCH_TEXT = (
 
 
 def _patch_batch_repo_operations(monkeypatch: pytest.MonkeyPatch) -> None:
-    """一括取り込みで使うロック・remote同期・commitを無効化する。"""
-
     @contextlib.contextmanager
     def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
         yield
@@ -593,8 +586,6 @@ def _session_review_awi(
 
 
 def _patch_comment_edit_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
-    """ユーザーコメントAPIテストでGit同期だけを無効化する。"""
-
     @contextlib.contextmanager
     def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
         yield
@@ -606,8 +597,6 @@ def _patch_comment_edit_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _disable_wi_git(monkeypatch: pytest.MonkeyPatch) -> None:
-    """WI画面の操作がprivate-notesで行うロック・pull・commit・pushを、何もしない処理へ差し替える。"""
-
     @contextlib.contextmanager
     def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
         yield

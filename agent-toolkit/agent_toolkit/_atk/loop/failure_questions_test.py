@@ -1,5 +1,3 @@
-"""実Gitの隔離したWIで、スーパーバイザーの再起動と質問の終了を確かめる。  pyfltr: allow-comment"""
-
 import pathlib
 from collections.abc import Mapping
 from typing import Any

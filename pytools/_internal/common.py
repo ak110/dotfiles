@@ -29,21 +29,15 @@ logger = logging.getLogger(__name__)
 
 COMMAND_TIMEOUT = 30
 
-# 所有する子へ終了要求と強制終了を送った後に、それぞれ回収を待つ上限（秒）。
-# agent-toolkitの`process_tree.RECLAIM_TIMEOUT_SECONDS`と同じ値にそろえる。
+# agent-toolkitの`process_tree.RECLAIM_TIMEOUT_SECONDS`と同じ値にそろえる。 pyfltr: allow-comment(連動先)
 _REAP_TIMEOUT_SECONDS = 5
 
-# CLIが色付けや装飾に使うANSIエスケープシーケンス（CSIとOSC）。診断へ埋め込む前に除く。
 _ANSI_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 
 
 class ProcessReclaimError(RuntimeError):
-    """起動した子プロセスの停止を確認できない。
-
-    `run_subprocess`などが任意機能の失敗として吸収する`OSError`・`SubprocessError`に含めず、
-    呼出元が後続の工程を始めないよう`RuntimeError`の派生にする。
-    `retry`は保持した同じ所有対象だけを回収し直す（PIDの再利用先は`psutil.Process`が起動時刻で除く）。
-    `child`は所有する直接の子で、zombie表示のまま回収を待つ場合も`retry`が回収を待ち直す。
+    """`run_subprocess`などが任意機能の失敗として吸収する`OSError`・`SubprocessError`に含めず、呼出元が後続の工程を始め
+    ないよう`RuntimeError`の派生にする。 pyfltr: allow-comment(判断の理由)
     """
 
     def __init__(
@@ -61,7 +55,6 @@ class ProcessReclaimError(RuntimeError):
     def retry(self) -> list[str]:
         alive = _reclaim_targets(self.processes)
         remaining = {item.pid for item in alive}
-        # zombie表示の直接の子は`_reclaim_targets`の生存判定から外れるため、回収の完了を直接の待機で確かめる。
         if self.child is not None:
             if _reap_owned_child(self.child):
                 self.child = None
@@ -86,7 +79,6 @@ def _reclaim_targets(targets: list[typing.Any]) -> list[typing.Any]:
 def stop_owned_process(
     process: subprocess.Popen[typing.Any], *, stdin_grace_seconds: float = 0
 ) -> tuple[list[str], list[typing.Any]]:
-    """所有する子を回収し、残存の記述と再試行に使う所有対象を返す。"""
     try:
         parent = psutil.Process(process.pid)
         targets = [*parent.children(recursive=True), parent]
@@ -103,7 +95,6 @@ def stop_owned_process(
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(timeout=stdin_grace_seconds)
     alive = _reclaim_targets(targets)
-    # 所有する子はzombie表示でも回収済みとは限らないため、`alive`とは別に直接の待機で回収を確かめる。
     _reap_owned_child(process)
     owned = [target for target in alive if target.pid != process.pid]
     residual = [descriptions.get(target.pid, str(target.pid)) for target in owned]
@@ -114,7 +105,6 @@ def stop_owned_process(
 
 
 def _reap_owned_child(process: subprocess.Popen[typing.Any]) -> bool:
-    # 待機の失敗（時間切れ・OSError）は回収を確認できない結果として返し、通常の例外へ置き換えない。
     try:
         process.wait(timeout=_REAP_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired, OSError:
@@ -151,7 +141,6 @@ def safe_resolve(path: Path) -> Path:
 def process_scope(
     *popenargs: typing.Any, close_streams: bool = True, **kwargs: typing.Any
 ) -> Generator[subprocess.Popen[typing.Any]]:
-    # Popen.__exit__の無期限waitを避け、既存の子孫回収と残存診断を保つ。
     process = subprocess.Popen(*popenargs, **kwargs)
     try:
         yield process
@@ -195,18 +184,10 @@ def resolve_executable(name: str, *, preferred_directories: Sequence[Path] = ())
 
 
 def resolve_uv_path() -> Path | None:
-    """公式導入先を優先して`uv`の絶対パスを返す。"""
     return resolve_executable("uv", preferred_directories=(Path.home() / ".local" / "bin",))
 
 
 def find_dotfiles_root() -> Path | None:
-    """dotfilesの作業ツリーのルートを返す。
-
-    pytoolsは作業ツリーから`uv tool install --editable`で導入されるため、本ファイルの位置から作業ツリーを求める。
-    dotfilesルートは`.claude-plugin/marketplace.json`を持つ。
-    本ファイルは`dotfiles/pytools/_internal/`に置かれるため、3階層上がルートとなる。
-    ルートの目印がない場合（作業ツリー外へ複製された場合など）は`None`を返す。
-    """
     candidate = Path(__file__).resolve().parent.parent.parent
     if (candidate / ".claude-plugin" / "marketplace.json").is_file():
         return candidate
@@ -218,11 +199,8 @@ def strip_ansi(text: str) -> str:
 
 
 def format_cli_error(result: subprocess.CompletedProcess[str] | None) -> str:
-    """CLI 失敗時のログに付ける stderr/stdout の簡潔な連結文字列を返す。
-
-    Claude Code CLI は本質的なエラーメッセージを stdout に書き込むことがあり、
-    stderr のみでは原因特定が難しい。双方を併記してログに載せる。
-    非TTYでも色付けするCLI（miseなど）があるため、ANSIエスケープシーケンスは除く。
+    """Claude Code CLI は本質的なエラーメッセージを stdout に書き込むことがあり、stderr のみでは原因特定が難しい。
+    pyfltr: allow-comment(外部制約)
     """
     if result is None:
         return "(実行に失敗)"
@@ -237,7 +215,7 @@ def format_cli_error(result: subprocess.CompletedProcess[str] | None) -> str:
 
 
 class DeadlineError(Exception):
-    """`deadline`の期限に達したため、コマンドを始めないか途中で止めた。  pyfltr: allow-comment"""
+    pass
 
 
 _deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("subprocess_deadline", default=None)
@@ -245,7 +223,6 @@ _deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("subpro
 
 @contextlib.contextmanager
 def deadline(at: float | None) -> Generator[None]:
-    """この中の`run_subprocess`を`time.monotonic`の値`at`までに終える。`None`は外側の期限も外す。  pyfltr: allow-comment"""
     token = _deadline.set(at)
     try:
         check_deadline()
@@ -274,24 +251,9 @@ def run_subprocess(
     env: Mapping[str, str] | None = None,
     encoding: str = "utf-8",
 ) -> subprocess.CompletedProcess[str] | None:
-    """サブプロセスを指定エンコーディング + `errors="replace"` で実行する共通ラッパー。
-
-    タイムアウト・OSError・SubprocessError を吸収して None を返す。子を回収できない
-    `ProcessReclaimError`は吸収せず送出する（呼出元が後続の工程を止めるため）。非ゼロ終了は
-    そのまま呼び出し元に返す。`tag` を指定すると失敗時のログラベルに使用する。
-    タイムアウトは起動の失敗と原因も次の操作も異なるため、別の診断を出す。
-
-    Windowsでは `text=True` で `encoding` を指定しないとロケールのエンコーディング（cp932）を使い、CLIのUTF-8出力で
-    UnicodeDecodeErrorが発生するため、エンコーディングをUTF-8に明示し、
-    不正バイトが混入しても例外が発生しないよう `errors="replace"` を併用する。
-
-    対話入力は想定しない。標準入力は `subprocess.DEVNULL` に固定し、
-    CLIがプロンプト表示により無応答状態に陥る事象を防ぐ。
-
-    `deadline`の期限が`timeout`より早い場合は、期限で止めて`DeadlineError`を送出する。  pyfltr: allow-comment
-
-    `env_overrides` を指定したときは現プロセスの環境をベースに該当キーを
-    上書きしたdictを `env` として渡す（`None` を渡すと現プロセスの環境を継承する）。
+    """Windowsでは `text=True` で `encoding` を指定しないとロケールのエンコーディング（cp932）を使い、CLIのUTF-8出力で
+    UnicodeDecodeErrorが発生するため、エンコーディングをUTF-8に明示し、不正バイトが混入しても例外が発生しないよう
+    `errors="replace"` を併用する。 pyfltr: allow-comment(外部制約)
     """
     if env is not None and env_overrides is not None:
         raise ValueError("envとenv_overridesは同時に指定できない")
@@ -359,12 +321,6 @@ def load_json_dict(
     *,
     tag: str | None = None,
 ) -> dict[str, object] | None:
-    """JSONファイルをトップレベルdictとして読み込む。
-
-    ファイルが存在しない場合は空dict（または `default`）を返す。
-    JSON解析失敗・非dict・I/Oエラーは ``None`` を返し、呼び出し元で書き込みを中止させる。
-    ``tag`` を指定するとログメッセージのラベルに使用する。``None`` の場合はエラーログを出力しない。
-    """
     if default is None:
         default = {}
     try:
@@ -415,7 +371,6 @@ def load_json_dict(
 
 
 def link_destination(path: Path) -> Path:
-    """ユーザーがリンクにしたファイルを、リンクのまま保って書き換えるための書き込み先を返す。  pyfltr: allow-comment"""
     return path.resolve() if path.is_symlink() else path
 
 
@@ -425,11 +380,8 @@ def _settings_destination(path: Path) -> tuple[Path, int | None]:
 
 
 def read_settings_text(path: Path, *, newline: str | None = None) -> str | None:
-    """ユーザーが手で編集しうる設定ファイルを、BOMを残した文字列で返す。ファイルがなければNoneとする。
-
-    UTF-8として読めない内容は、直すファイルを示すValueErrorにする。
-    新しい設定ファイルを扱う時は、`user_settings_files_test.py`の表へ足し、空・BOM・UTF-8以外・リンクの扱いを確かめる。
-    pyfltr: allow-comment
+    """新しい設定ファイルを扱う時は、`user_settings_files_test.py`の表へ足し、空・BOM・UTF-8以外・リンクの扱いを
+    確かめる。 pyfltr: allow-comment(連動先)
     """
     try:
         return path.read_text(encoding="utf-8", newline=newline)
@@ -440,17 +392,11 @@ def read_settings_text(path: Path, *, newline: str | None = None) -> str | None:
 
 
 def write_settings_text(path: Path, content: str, *, mode: int | None = None, tag: str | None = None) -> bool:
-    """ユーザーの設定を書き換える。リンクはリンク先へ書き、`mode`を省けば既存の権限を保つ。  pyfltr: allow-comment"""
     destination, current = _settings_destination(path)
     return atomic_write_text(destination, content, mode=current if mode is None else mode, tag=tag)
 
 
 def read_settings(path: Path) -> tuple[str | None, dict]:
-    """アプリの設定（コメント付きのJSON）を、元の文字列と内容で返す。  pyfltr: allow-comment
-
-    ファイルがなければ文字列はNoneとする。空のファイルはアプリと同じく設定なしとし、BOMと改行の種類は問わない。
-    読めない内容は、直すファイルを示すValueErrorにする。
-    """
     source = read_settings_text(path, newline="")
     if source is None:
         return None, {}
@@ -475,12 +421,6 @@ def _atomic_write(
     tag: str | None,
     before_replace: Callable[[], None] | None = None,
 ) -> bool:
-    """同一ディレクトリのtempfile + `Path.replace` で原子的に保存する共通実装。
-
-    `atomic_write_text()`・`atomic_write_bytes()`の共通処理（ディレクトリ作成・tempfile経由の
-    書き込み・パーミッション設定・失敗時の後始末）を集約する。`writer`が開いたファイルへ内容を
-    書き込み、`binary`でテキスト/バイナリのopenモードを切り替える。
-    """
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as e:
@@ -493,7 +433,8 @@ def _atomic_write(
                 extra=log_format.SHOW,
             )
         return False
-    # atomic_writeへ寄せない。権限・置換直前の処理・tag付きの案内・成否の戻り値を持たないため。  pyfltr: allow-comment
+    # atomic_writeへ寄せない。権限・置換直前の処理・tag付きの案内・成否の戻り値を持たないため。
+    # pyfltr: allow-comment(判断の理由)
     tmp_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -530,22 +471,10 @@ def _atomic_write(
 
 
 def atomic_write_text(path: Path, content: str, *, mode: int | None = None, tag: str | None = None) -> bool:
-    """テキストファイルを同一ディレクトリのtempfile + `Path.replace` で原子的に保存する。
-
-    Claude Code起動中の排他や他プロセスとの競合による書き込み失敗を捕捉し、
-    ``False`` を返して呼び出し元に委ねる（post_apply全体を中断させない）。
-    ``mode`` を指定すると書き込み後に ``chmod`` でパーミッションを設定する（Unixのみ）。
-    ``tag`` を指定するとログメッセージのラベルに使用する。``None`` の場合はエラーログを出力しない。
-    """
     return _atomic_write(path, lambda tmp: tmp.write(content), binary=False, mode=mode, tag=tag)
 
 
 def atomic_write_bytes(path: Path, content: bytes, *, mode: int | None = None, tag: str | None = None) -> bool:
-    """バイナリファイルを同一ディレクトリのtempfile + `Path.replace` で原子的に保存する。
-
-    `atomic_write_text()`のバイナリ版。書き込み・パーミッション設定の途中で失敗しても
-    `path`の既存内容を保持する（実行ファイル配置など破損置換を避けたい用途向け）。
-    """
     return _atomic_write(path, lambda tmp: tmp.write(content), binary=True, mode=mode, tag=tag)
 
 
@@ -559,8 +488,6 @@ def json_values_equal(left: object, right: object) -> bool:
 
 @dataclasses.dataclass(frozen=True)
 class _Appended:
-    """スカラーで終わる配列の、最後の要素と、その後ろへ足す要素。  pyfltr: allow-comment"""
-
     last: object
     values: list[object]
 
@@ -599,13 +526,11 @@ def _collect_value_only_updates(
 
 
 def _edit_jsonc_values(source: str, updates: Mapping[Sequence[str | int], object]) -> str:
-    """既存パスのスカラー値の置換と配列の末尾への追加だけを行い、BOMと各行の元の改行を維持する。  pyfltr: allow-comment"""
     appended = {f"appended-{uuid.uuid4()}": value for value in updates.values() if isinstance(value, _Appended)}
     placeholders = {id(value): name for name, value in appended.items()}
     updates = {path: placeholders.get(id(value), value) for path, value in updates.items()}
     prefix = "\ufeff" if source.startswith("\ufeff") else ""
     text = source.removeprefix(prefix)
-    # jsonc.editの行コメントはLFで終わる。スカラーのJSON表記は物理行を増減させない。
     line_endings = iter(re.findall(r"\r\n?|\n", text))
     edited = pytilpack.jsonc.edit(re.sub(r"\r\n?", "\n", text), updates)
     edited = re.sub("\n", lambda _: next(line_endings), edited)
@@ -640,10 +565,6 @@ def write_settings_hybrid(
     check_source: bool = False,
     owned: tuple[str, ...] | None = None,
 ) -> bool:
-    """ユーザーの設定を書き換える。リンクはリンク先へ書き、既存のファイルの権限とコメントを保つ。
-
-    `owned`のパスの値は、キーの構成が変わってもその値だけを置き換え、他の場所のコメントを保つ。  pyfltr: allow-comment
-    """
     path, mode = _settings_destination(path)
     expected = source.encode("utf-8") if source is not None else None
 
@@ -689,13 +610,6 @@ def write_settings_hybrid(
 
 
 def atomic_write_json(path: Path, data: object, *, tag: str | None = None, preserve_bom: bool = False) -> bool:
-    """JSONファイルを同一ディレクトリのtempfile + `Path.replace` で原子的に保存する。
-
-    ``preserve_bom`` を指定すると既存ファイルのUTF-8 BOMを保ち、新規ファイルには付けない。
-    Claude Code起動中の排他や他プロセスとの競合による書き込み失敗を捕捉し、
-    ``False`` を返して呼び出し元に委ねる（post_apply全体を中断させない）。
-    ``tag`` を指定するとログメッセージのラベルに使用する。``None`` の場合はエラーログを出力しない。
-    """
     content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     if preserve_bom:
         try:
@@ -703,7 +617,7 @@ def atomic_write_json(path: Path, data: object, *, tag: str | None = None, prese
                 if stream.read(len(codecs.BOM_UTF8)) == codecs.BOM_UTF8:
                     content = "\ufeff" + content
         except FileNotFoundError:
-            pass  # 新規ファイルはBOMなしのUTF-8で作る。
+            pass
         except OSError as error:
             if tag is not None:
                 logger.info(
@@ -726,7 +640,6 @@ def remove_link_like(path: Path) -> None:
 
 
 def windows_comparison_path(path: Path) -> PureWindowsPath:
-    """実体検証後のWindowsパスをnamespace表記に依存せず比較する。  pyfltr: allow-comment"""
     value = str(path)
     if value[:8].lower() == "\\\\?\\unc\\":
         value = "\\\\" + value[8:]

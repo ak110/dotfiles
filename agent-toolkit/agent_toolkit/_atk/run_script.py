@@ -49,8 +49,6 @@ SCRIPT_PATHS = {
     "progress-check-detail": pathlib.Path("skills/atk-mode/scripts/progress_check_detail.py"),
 }
 
-# 長く動く分析・計測が、検証とCPUを奪い合って検証を時間切れにしないようにする。  pyfltr: allow-comment
-# 2026年12月7日に`wi-stage-costs`が0.56CPUを40分以上使った。  pyfltr: allow-comment
 BACKGROUND_SCRIPTS = frozenset(
     {
         "wi-stage-costs",
@@ -68,12 +66,9 @@ BACKGROUND_SCRIPTS = frozenset(
 
 
 def _dedicated_process() -> bool:
-    """このプロセスが`atk`のCLIとして起動され、登録スクリプトの終了とともに終わるかを返す。  pyfltr: allow-comment
-
-    優先度は非特権では戻せないため、下げるのはCLIのプロセスに限る。
-    `dispatch`を同じプロセスから呼ぶ処理（試験のworkerなど）では、呼び出し元の優先度を変えない。
-    子プロセスで実行する案は、同じプロセスの差し替え（試験の取得関数など）、`sys.stdout`の捕捉、
-    `run-skill`の準備が共有する管理表（`contextvars`）が届かなくなるため採らない。
+    """`dispatch`を同じプロセスから呼ぶ処理（試験のworkerなど）では、呼び出し元の優先度を変えない。
+    子プロセスで実行する案は、同じプロセスの差し替え（試験の取得関数など）、`sys.stdout`の捕捉、`run-skill`の準備が共
+    有する管理表（`contextvars`）が届かなくなるため採らない。 pyfltr: allow-comment(判断の理由)
     """
     entry = sys.modules.get("__main__")
     spec = getattr(entry, "__spec__", None)

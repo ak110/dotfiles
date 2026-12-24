@@ -1,5 +1,3 @@
-"""posttooluse_outputの契約テスト。"""
-
 import json
 import pathlib
 
@@ -17,7 +15,6 @@ from agent_toolkit._testing.posttooluse_support import (
 
 
 def test_hooks_json_routes_tool_specific_processing_to_posttooluse() -> None:
-    """ツール別処理を持つ現行Claude入力群が登録から到達する。"""
     _assert_tool_specific_posttooluse_registration(_registered_posttooluse_names())
 
 
@@ -119,7 +116,6 @@ def test_review_receipt_names_documents_from_wait_envelope(tmp_path, capsys, env
 def test_shell_output_without_persisted_path_is_left_unchanged(
     tmp_path: pathlib.Path, tool_name: str, response: dict, event: str
 ) -> None:
-    """退避していない出力、他のツールおよび失敗の結果では、ツール結果を置き換えない。"""
     payload = {**_shell_payload(tool_name, response), "hook_event_name": event}
 
     result = _run(payload, state_dir=tmp_path)

@@ -118,7 +118,6 @@ def test_prepare_aggregates_targets_across_owners_without_promoting_cost_to_cand
     expanded = list(initial)
     for index in range(12):
         reads = _read_entries(f"read-{index}", "親", offset=1)
-        # usageはsession_evidence_stats_test.pyと同じClaudeの応答記録形式を使う。
         reads[0]["message"].update(
             id=f"response-{index}",
             usage={"input_tokens": index + 1, "output_tokens": 2},
@@ -205,7 +204,6 @@ def test_prepare_aggregates_targets_across_owners_without_promoting_cost_to_cand
 def test_prepare_bounds_initial_documents_and_keeps_full_evidence(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], owners: int, targets: int
 ) -> None:
-    """長い入力、多数担当・対象でも、初回予算と保存証拠への全件対応が同時に成立する。"""
     parent = tmp_path / "parent.jsonl"
     support.write_jsonl(parent, [support.timestamped_entry("2026-10-10T00:00:00Z", "対象を整える")])
     command = "python3 -c '" + "print(1);" * 1500 + "'"
@@ -297,7 +295,6 @@ def test_prepare_bounds_initial_documents_and_keeps_full_evidence(
 def test_prepare_shell_path_mentions_are_distinct_from_file_reads(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], command: str, targets: dict[str, int]
 ) -> None:
-    """シェル内の文字列出現だけを数え、URL・相対パスを絶対パス読取へ変換しない。"""
     parent = tmp_path / "parent.jsonl"
     support.write_jsonl(parent, [support.claude_call("2026-10-10T00:00:00Z", "shell", "Bash", {"command": command})])
     work = tmp_path / "work"
@@ -314,11 +311,9 @@ def test_prepare_shell_path_mentions_are_distinct_from_file_reads(
 
 @pytest.mark.parametrize("tool", ["Bash", "Read", "Skill"])
 def test_prepare_counts_received_preview_and_keeps_restored_result(tmp_path, capsys, tool):
-    """Claudeの退避結果は受領量で順位付けし、復元本文と退避前の量を保持する。"""
     original = "x" * 986_043
     saved = tmp_path / "tool-result.txt"
     saved.write_text(original, encoding="utf-8")
-    # 2026年11月8日のClaude Code記録で観測した二重格納の形式。
     preview = (
         f"<persisted-output>\nOutput too large (962.9KB). Full output saved to: {saved}\nPreview:\nxxx\n</persisted-output>"
     )

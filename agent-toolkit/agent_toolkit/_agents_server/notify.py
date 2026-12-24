@@ -1,7 +1,7 @@
-"""自分を起動した委譲元へ通知を送る。待機結果で受け取るのは委譲先を起動した主体である。  pyfltr: allow-comment
+"""自分を起動した委譲元へ通知を送る。待機結果で受け取るのは委譲先を起動した主体である。
 
 宛先は`AGENT_TOOLKIT_OWNER_SESSION`の所有者sessionから解決し、会話IDの索引は読まない。
-現在のsession識別子から解決すると、委譲先が自分自身を宛先と誤認するためである。
+現在のsession識別子から解決すると、委譲先が自分自身を宛先と誤認するためである。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations

@@ -1,8 +1,3 @@
-"""`atk serve`のログインに使うパスキーとログインの記録を、このホストの状態の保存先（`state_dir`）に持つ。  pyfltr: allow-comment
-
-`atk config`が`serve_auth`を有効にする時にも読むため、Webサーバーの依存を読み込まない。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -23,10 +18,8 @@ from agent_toolkit._common.next_action import ActionableError
 SETTING = "serve_auth"
 
 SESSION_SECONDS = 30 * 24 * 60 * 60
-"""最後に使ってからログインが切れるまでの時間。  pyfltr: allow-comment"""
 
 _TOUCH_SECONDS = 60 * 60
-"""最後に使った時刻を書き直す間隔。要求ごとの書き込みを避ける。  pyfltr: allow-comment"""
 
 
 class Passkey(TypedDict):
@@ -49,7 +42,6 @@ class PasskeyView(TypedDict):
 
 
 class Session(TypedDict):
-    # Web Pushの購読を結び付ける識別子。確認し直してCookieの値を替えても変えない。  pyfltr: allow-comment
     id: str
     digest: str
     passkey: str
@@ -58,7 +50,8 @@ class Session(TypedDict):
 
 
 class Record(TypedDict):
-    # Cookieはポートを区別しないため、同じlocalhostへ転送した別のホストと名前が重ならない識別子を持つ。  pyfltr: allow-comment
+    # Cookieはポートを区別しないため、同じlocalhostへ転送した別のホストと名前が重ならない識別子を持つ。
+    # pyfltr: allow-comment(外部制約)
     id: str
     user: str
     passkeys: list[Passkey]
@@ -83,7 +76,6 @@ def base64_text(value: bytes) -> str:
 
 
 def load() -> Record | None:
-    """記録を返す。1度も登録していなければ`None`を返す。  pyfltr: allow-comment"""
     source = path()
     try:
         data: Any = json.loads(source.read_text(encoding="utf-8"))
@@ -113,7 +105,6 @@ def _locked() -> Generator[None]:
 
 @contextlib.contextmanager
 def editing() -> Generator[Record]:
-    """他のプロセスと排他して記録を読み、ブロックが例外なく終われば保存する。  pyfltr: allow-comment"""
     with _locked():
         record = load() or _new_record()
         yield record
@@ -126,7 +117,6 @@ def enabled() -> bool:
 
 @contextlib.contextmanager
 def enabling() -> Generator[None]:
-    """有効にする保存を、登録したパスキーがある時だけ通す。保存まで、最後の1件の削除と排他する。  pyfltr: allow-comment"""
     with _locked():
         record = load()
         if record is None or not record["passkeys"]:
@@ -138,7 +128,6 @@ def enabling() -> Generator[None]:
 
 
 def passkey_list() -> PasskeyList:
-    """設定画面へ示す登録の一覧を返す。読めない時も設定の表示を止めず、理由を添える。  pyfltr: allow-comment"""
     try:
         record = load()
     except ActionableError as error:
@@ -158,7 +147,6 @@ def passkey_list() -> PasskeyList:
 
 
 def delete_passkey(passkey: str, confirm: Callable[[Record], None]) -> None:
-    """パスキーと、そのパスキーのログインを消す。有効な間は最後の1件を消させない。  pyfltr: allow-comment"""
     with editing() as record:
         confirm(record)
         remaining = [item for item in record["passkeys"] if item["id"] != passkey]
@@ -182,7 +170,6 @@ def cookie_name(record: Record) -> str:
 
 
 def start_session(record: Record, passkey: str, *, replaces: str | None = None) -> str:
-    """ログインを記録し、Cookieへ入れる値を返す。記録には値のハッシュだけを残す。  pyfltr: allow-comment"""
     now = time.time()
     token = secrets.token_urlsafe(32)
     old = _digest(replaces) if replaces else None
@@ -210,7 +197,6 @@ def find_session(record: Record, token: str) -> Session | None:
 
 
 def active_logins() -> set[str] | None:
-    """続いているログインの識別子を返す。認証が無効なら、誰も断らないことを示す`None`を返す。  pyfltr: allow-comment"""
     if not enabled():
         return None
     record = load()

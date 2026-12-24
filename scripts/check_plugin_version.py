@@ -3,15 +3,8 @@
 # requires-python = ">=3.12"
 # dependencies = []
 # ///
-"""masterへの反映で配布プラグインのバージョンが上がっていることを確かめる。  pyfltr: allow-comment
-
-対象は`.claude-plugin/marketplace.json`の`plugins[]`が`source`で指すプラグイン（agent-toolkit、agent-basics）である。
-master向けのPRとmasterへのpushで、配布物に差分があれば配布するバージョンが上がっていることを確かめる。
-差分の判定は `.claude/skills/agent-toolkit-edit/references/distribution.md`「配布時の採番」と一致させる。
-
-CIでは比較基点を`BASE_SHA`、マージ候補またはpushしたcommitを`CURRENT_SHA`で指定する。
-手元で明示的に検査する場合は、既定でorigin/masterの最新の先端と作業ツリーを比較する。
-pre-pushは全refで非公開語を照合し、masterの非削除行でバージョンを検査する。
+"""差分の判定は `.claude/skills/agent-toolkit-edit/references/distribution.md`「配布時の採番」と一致させる。
+pyfltr: allow-comment(連動先)
 """
 
 from __future__ import annotations
@@ -32,13 +25,14 @@ _MARKETPLACE = ".claude-plugin/marketplace.json"
 _MANIFEST = ".claude-plugin/plugin.json"
 _ZERO_OID = re.compile(r"0+")
 _REVIEW_STATIC_EXEMPT_BRANCHES = frozenset({"develop", "master", "main"})
-# `ci-candidate/`は、scripts/ci_candidate.pyが同じ照合をし、記録がなければその場で検査を動かす。  pyfltr: allow-comment
-# `handoff/`は、引き渡しのコマンドがpushの後にこの枝のCIの成功を待つ。  pyfltr: allow-comment
+# `ci-candidate/`は、scripts/ci_candidate.pyが同じ照合をし、記録がなければその場で検査を動かす。
+# `handoff/`は、引き渡しのコマンドがpushの後にこの枝のCIの成功を待つ。
+# pyfltr: allow-comment(判断の理由)
 _REVIEW_STATIC_EXEMPT_PREFIXES = ("release/", "ci-candidate/", "handoff/")
 
 
 class CheckError(Exception):
-    """検査の前提となる操作が失敗したことを表す。"""
+    pass
 
 
 def _git(repo_root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -146,10 +140,6 @@ def _version_numbers(version: str) -> tuple[int, ...]:
 
 
 def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | None = None) -> list[str]:
-    """検査を実行し、バージョンを据え置いたプラグインごとの失敗理由を返す。
-
-    前提となる操作の失敗は`CheckError`を送出する。
-    """
     current = current if current is not None else os.environ.get("CURRENT_SHA") or None
     if current is not None:
         current = _commit(repo_root, current, f"CURRENT_SHA（{current}）の解決")

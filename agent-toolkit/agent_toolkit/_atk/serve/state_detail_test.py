@@ -51,7 +51,6 @@ async def test_detail_api_round_trips_frontmatter_as_strict_json(tmp_path: pathl
 
 
 def test_detail_falls_back_on_broken_frontmatter(tmp_path: pathlib.Path) -> None:
-    """frontmatterの解析に失敗した場合は本文全体の整形結果を返す。"""
     _write_detail_entry(tmp_path, "---\nkey: [unclosed\n---\n\n本文\n")
     rendered = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"]
     assert "本文" in rendered

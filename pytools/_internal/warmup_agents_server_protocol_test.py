@@ -34,7 +34,6 @@ def test_public_stdio_startup_checks_protocol_and_closes_owned_process(
 
     @contextlib.contextmanager
     def after_ready(delay, **kwargs):
-        # pyfltr: allow-comment プロセスの起動時間を除き、応答待ちだけを短い期限で観測する。
         controlled = delay == 0.5
         with fail_after(30 if controlled else delay, **kwargs) as scope:
             if controlled:
@@ -105,7 +104,6 @@ def test_unreclaimed_startup_process_is_reported_apart_from_startup_failure(monk
 
 @pytest.mark.parametrize("failed", [None, "dependency", "startup", "exception"])
 def test_parallel_checks_keep_order_and_collect_other_roots(monkeypatch, failed):
-    """依存と起動を並べて確かめ、1つが失敗しても残りの対象の結果を返す。  pyfltr: allow-comment"""
     commands = [["python", name] for name in ("first", "second", "third")]
     observed = []
 

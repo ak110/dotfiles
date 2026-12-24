@@ -6,7 +6,6 @@ import {button, createRowSummary, element, hostLabel, nextFieldId} from "./setti
 const date = seconds => formatDisplayTime(seconds == null ? null : new Date(seconds * 1000), {unknown: "未使用"});
 const describe = item => `${item.name}（登録: ${date(item.created_at)}、${item.rp_id}）`;
 
-// 有効にする前に、ログインできるようになるパスキーを端末ごとに見せて確かめる。 pyfltr: allow-comment
 export async function confirmPasskeys(rows, data) {
   const enabling = rows.filter(row => row.item.key === "serve_auth" && row.payload().value === "true")
     .map(row => [row.host, data(row.host)?.serve_passkeys?.items ?? []]).filter(([, items]) => items.length);
@@ -19,7 +18,6 @@ export async function confirmPasskeys(rows, data) {
   });
 }
 
-// 設定画面の「atk serve」分類に置く、パスキーの登録・一覧・削除とログアウト。 pyfltr: allow-comment
 export function createPasskeyCard({getState, data, actions}) {
   const card = element("details", "", "settings-row ui-disclosure-row");
   card.dataset.passkeys = "";
@@ -78,7 +76,6 @@ export function createPasskeyCard({getState, data, actions}) {
     form.hidden = !SIGNED_IN_PASSKEY;
   }
 
-  // 操作が終わったら空文字列、断られたら理由を返す。 pyfltr: allow-comment
   async function attempt(control, action) {
     busy = true;
     setBusy(control, true);
@@ -112,7 +109,6 @@ export function createPasskeyCard({getState, data, actions}) {
     void run(submit, async () => {
       await registerPasskey(BASE_PATH, input.value);
       input.value = "";
-      // 登録が無いためにserve_authを有効にできなかった案内は、登録で解消する。 pyfltr: allow-comment
       for (const stale of card.previousElementSibling.querySelectorAll('[role="alert"]')) stale.textContent = "";
     }, "登録しました。");
   });

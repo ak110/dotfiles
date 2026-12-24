@@ -14,7 +14,6 @@ from agent_toolkit._testing.session_evidence_support import read_jsonl, write_js
 
 
 def _claude_record(root: pathlib.Path, identity: str, child: str | None = None) -> pathlib.Path:
-    # 既存session_evidence_records_test.pyと同じClaude Codeのtool_use/tool_result形式。
     entries: list[dict] = [{"type": "user", "message": {"role": "user", "content": f"{identity}の発話"}}]
     if child:
         entries.extend(
@@ -102,7 +101,6 @@ def test_codex_launcher_resolves_without_registry(
     record_roots: tuple[pathlib.Path, pathlib.Path],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Codexメインの起動結果だけでClaudeの委譲先から会話を解決する。"""
     claude, codex = record_roots
     _claude_record(claude, "child")
     path = codex / "sessions" / "2026" / "10" / "18" / "rollout-root.jsonl"
@@ -215,7 +213,6 @@ def test_start_results_override_cyclic_registry(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """登録簿の連鎖が循環しても、起動結果が示す一意な親子を優先する。"""
     claude, _ = record_roots
     _claude_record(claude, "root", "parent")
     _claude_record(claude, "parent", "child")

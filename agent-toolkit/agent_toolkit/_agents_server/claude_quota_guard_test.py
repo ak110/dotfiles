@@ -19,7 +19,6 @@ from agent_toolkit._testing import isolation, limit_policies, manager_conversati
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 
-# 週の始めより前の観測。経過0に切り詰め、閾値は設定どおりになる。  # pyfltr: allow-comment
 _WEEK_START_REMAINING = 7 * 86400 + 3600
 
 
@@ -100,7 +99,6 @@ _STALE_NOW = 2_000_000_000 + int(claude_quota_guard.STALE_SECONDS) + 60
 
 
 def test_claude_guard_after_failed_refresh_judges_without_refetching(monkeypatch: pytest.MonkeyPatch) -> None:
-    """取得が失敗し続けても、2回目の起動は取得を待たずに直近の観測で判定する。  pyfltr: allow-comment"""
     isolation.allow_usage_refresh(monkeypatch)
     _record_claude_weekly(monkeypatch, percent=100.0, remaining_seconds=86400)
     monkeypatch.setattr(time, "time", lambda: _STALE_NOW)
@@ -178,7 +176,6 @@ def test_retired_guard_values_do_not_turn_off_the_initial_reserve(
 
 @pytest.mark.parametrize("reserve", [None, 10])
 def test_limit_policy_reserve_does_not_switch_the_guard(monkeypatch: pytest.MonkeyPatch, reserve: int | None) -> None:
-    """期間配分の判断のClaudeの`reserve_percent`は、保存済みの値を含めて保護を入切しない。  pyfltr: allow-comment"""
     _exhausted_weekly_for_account(monkeypatch)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
@@ -257,8 +254,6 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
     assert result["engine"] == "codex"
     assert not claude_backend.start_calls
 
-    # 上限到達はサブスクリプションを1巡目から外す。  pyfltr: allow-comment
-    # 尽きる見込みだけなら、予算の残る従量課金があるため外さない。  pyfltr: allow-comment
     _record_claude_weekly(monkeypatch, percent=100.0, remaining_seconds=4 * 86400)
     limit_policies.use(monkeypatch, "codex", reserve_percent=5)
     now = 2_000_000_000
@@ -380,7 +375,6 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
 async def test_claude_limit_uses_allowed_payg_regardless_of_codex(
     tmp_path, monkeypatch: pytest.MonkeyPatch, model_type, provider, observed_age, reset_credits, limit_type
 ) -> None:
-    """2026-12-10、取り置きが無効だと残量0%のCodexを起動できる候補に数え、従量課金へ移らずに終わった。  pyfltr: allow-comment"""
     from agent_toolkit._agents_server import codex_weekly_reserve, configured_model, resume_waits, state
     from agent_toolkit._common import claude_usage_limit
 
@@ -497,7 +491,6 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
     from agent_toolkit._atk import config_resolution, config_settings
     from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 
-    # 他のエンジンの候補があると尽きる見込みでは止めないため、上限到達で保護を働かせる。  pyfltr: allow-comment
     _record_claude_weekly(monkeypatch, percent=100.0, remaining_seconds=4 * 86400)
     credit_file = tmp_path / "credits.env"
     credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
@@ -517,7 +510,6 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
             )
         ),
     )
-    # 期間配分がsubscriptionを選んだ状態は、起動候補の選択があるときだけsubscriptionを先にして表す。  pyfltr: allow-comment
     monkeypatch.setattr(
         config_resolution,
         "connection_order",
@@ -544,7 +536,6 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
         install_backend(owner, "agy", agy_backend)
         manager_conversation.use(monkeypatch, owner)
 
-        # 役割文書起動へ工程名executeを明示しても、期間配分と週次枠の保護によりcreditsへ進まない。  pyfltr: allow-comment
         role_started = await mcp_tools.start(
             str(tmp_path),
             subagent_md_path="exec",
@@ -562,7 +553,6 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
         assert role_session.explicit_role_model is True
         assert not claude_backend.start_calls
 
-        # handoff_fromへ工程名executeを渡しても、期間配分と週次枠の保護によりcreditsへ進まない。  pyfltr: allow-comment
         _complete(role_session, message="途中経過")
         role_session.result_delivered = True
         await asyncio.gather(*owner._candidate_tasks)
@@ -576,7 +566,6 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
         assert successor.explicit_role_model is True
         assert not claude_backend.start_calls
 
-        # モデル仕様の直接指定は期間配分を使わず、固定順のcreditsで起動する。  pyfltr: allow-comment
         direct = await mcp_tools.start(
             str(tmp_path),
             mode="delegate",
@@ -590,7 +579,6 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
 
 @pytest.mark.asyncio
 async def test_finishing_orchestrator_start_submit_requery_creates_one_session(tmp_path, monkeypatch):
-    """ペース保護対象外のオーケストレーター起動で、start_submit再照会でも会話は1つ。  pyfltr: allow-comment"""
     import asyncio
 
     from mcp.types import CallToolRequestParams, CallToolResult, TextContent
@@ -668,7 +656,7 @@ async def test_finishing_orchestrator_start_submit_requery_creates_one_session(t
 def test_limit_reached_reset_reads_only_reached_windows(
     monkeypatch: pytest.MonkeyPatch, weekly: float, five_hour: float, expected: int | None
 ) -> None:
-    now = 1_999_999_980  # リセットの時刻は分の単位で記録される。  # pyfltr: allow-comment
+    now = 1_999_999_980
     _record_claude_weekly(monkeypatch, percent=weekly, remaining_seconds=86400, five_hour_percent=five_hour, now=now)
     assert claude_quota_guard.limit_reached_reset(now=now) == (None if expected is None else now + expected)
     assert claude_quota_guard.limit_reached_reset(now=now + 86400) is None, "リセットの後は到達とみなさない"

@@ -1,9 +1,4 @@
-"""原因分析の記録（AWIの`## 原因分析`）の行頭語の解析。  pyfltr: allow-comment
-
-記録の形は`agent-basics:bugfix`の`SKILL.md`「記録」が定める。
-バグ単位ごとに`期待:`・`原因:`・`構造:`・`対策:`・`回帰防止:`・`再発防止:`・`確認:`の行を置く。
-`類似見直し:`の行は任意で、`再発:`の行は条件が成立したときだけ加える。
-"""
+"""記録の形は`agent-basics:bugfix`の`SKILL.md`「記録」が定める。 pyfltr: allow-comment(連動先)"""
 
 from __future__ import annotations
 

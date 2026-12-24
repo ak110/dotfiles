@@ -65,13 +65,9 @@ def test_prior_output_preserves_work_and_handoff(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("event", ("tool_call", "agent_thought_chunk"))
-async def test_silent_output_event_reaches_existing_registry(tmp_path: Path, event: str) -> None:
-    session = session_state.SessionState(
-        f"synthetic-observation-{event}", str(tmp_path), engine="agy", status="running", publish_registry=True
-    )
-    await session.publish_registration_async()
-    before = session_registry.resolve(session.session_id).resume_info
-    assert before is not None and before.launch_info is not None and not before.launch_info.model_output_observed
+async def test_silent_output_event_is_recorded(tmp_path: Path, event: str) -> None:
+    session = session_state.SessionState(f"synthetic-observation-{event}", str(tmp_path), engine="agy", status="running")
+    assert not session.model_output_observed
     async with antigravity.AntigravityManager() as manager:
         await manager.process_event(
             session,
@@ -80,14 +76,7 @@ async def test_silent_output_event_reaches_existing_registry(tmp_path: Path, eve
                 "params": {"sessionId": session.session_id, "update": {"sessionUpdate": event}},
             },
         )
-        await session.drain_registration()
-    after = session_registry.resolve(session.session_id).resume_info
-    assert (
-        session.model_output_observed
-        and after is not None
-        and after.launch_info is not None
-        and after.launch_info.model_output_observed
-    )
+    assert session.model_output_observed
 
 
 @pytest.mark.parametrize("setting", ("same", "changed", "unavailable"))

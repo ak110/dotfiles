@@ -1,6 +1,6 @@
 """rebaseで競合したWIのファイルと経緯（`history.md`）を、内容の判断が要らない形だけ合成する。
 
-合成するのは次の形で、ほかは`None`を返して止める。  pyfltr: allow-comment
+合成するのは次の形で、ほかは`None`を返して止める。
 
 - 本文と経緯: 片方だけが変えたか、両方が末尾に足しただけ（上流の分、手元の分の順に残す）。
   上流が足したユーザーコメント節は末尾に保つ（節の中へ入った追記は、ユーザーの発話と見分けられない）。
@@ -10,7 +10,7 @@
 次の2つは末尾への追記でも止める。並べる順によって、まだ誰も見ていない投稿や追記が処理済みに見えるためである。
 
 - AWI以外（UWIへの回答と返事）の、両方の本文の変更。
-- 片方が採否を確定し、もう片方が本文を変えた時。
+- 片方が採否を確定し、もう片方が本文を変えた時。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -30,7 +30,6 @@ _UNCONFIRMED = "unconfirmed_reply"
 
 
 def merge(path: str, base: str | None, upstream: str, local: str) -> str | None:
-    """基点・上流・手元の内容から合成した内容を返す。判断が要る競合と対象外のパスでは`None`を返す。  pyfltr: allow-comment"""
     if _ENTRY.fullmatch(path):
         return None if base is None else _merge_entry(base, upstream, local)
     parts = pathlib.PurePosixPath(path).parts
@@ -69,7 +68,6 @@ def _merge_body(old: str, current: str, new: str) -> str | None:
         return _merge_text(old, current, new)
     if not new.startswith(old) or user_comment.has_reserved_heading(new):
         return None
-    # 節を足す操作は直前の空行を1つにそろえるため、末尾の空行の違いは上流の追記としない。  # pyfltr: allow-comment
     merged = _merge_text(old, old if head.rstrip() == old.rstrip() else head, new)
     return None if merged is None else f"{merged.rstrip()}\n\n{comment}"
 

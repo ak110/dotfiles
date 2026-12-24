@@ -111,7 +111,6 @@ public sealed class UpdateStageJob : IDisposable {
 }
 function ConvertTo-WindowsCommandLine {
     param([string[]]$Arguments)
-    # CommandLineToArgvW互換の引用で、末尾のバックスラッシュも引数内へ保つ。
     return @($Arguments | ForEach-Object { '"' + [regex]::Replace([regex]::Replace($_, '(\\*)"', '$1$1\"'), '(\\+)$', '$1$1') + '"' }) -join ' '
 }
 function Start-OwnedUpdateStageProcess {

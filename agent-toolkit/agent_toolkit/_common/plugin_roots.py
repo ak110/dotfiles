@@ -40,8 +40,6 @@ def agent_basics_runtime_notice(root: pathlib.Path) -> str:
 
 @dataclasses.dataclass(frozen=True)
 class SelectedInstallation:
-    """Claude Codeの導入一覧から選んだ導入先。資料が欠けた場合に修復する導入を示す。"""
-
     plugin_id: str
     scope: str
     project: pathlib.Path
@@ -68,10 +66,6 @@ _selected: contextvars.ContextVar[dict[pathlib.Path, SelectedInstallation] | Non
 
 
 def raise_for_incomplete_installation(missing: Iterable[pathlib.Path]) -> None:
-    """要求内で選んだ導入先の配下に欠けた資料があれば、修復する導入を示して失敗させる。
-
-    導入先の外の欠落は文書の誤りとして、呼び出し元の診断へ任せる。
-    """
     paths = tuple(missing)
     for root, installation in (_selected.get() or {}).items():
         inside = [path for path in paths if path.is_relative_to(root)]
@@ -92,12 +86,9 @@ def _remember_claude_selection(data: list, plugin_id: str, project: pathlib.Path
             item["scope"] == "user"
             or (isinstance(item.get("projectPath"), str) and pathlib.Path(item["projectPath"]).resolve() == project)
         )
-        # select_claude_plugin と同じく、配布元フォルダーの読込を示す`readFromFolder`をinstallPathより優先する。
         and isinstance(path := item.get("readFromFolder") or item.get("installPath"), str)
         and pathlib.Path(path).resolve() == root
     ]
-    # 同じrootを複数scopeが指す場合（同じバージョンのcacheや`readFromFolder`）は、select_claude_pluginと同じく
-    # local、project、userの順に優先し、選別が採らなかったscopeの修復を案内しない。
     if precedence := [scope for scope in ("local", "project", "user") if scope in scopes]:
         selected[root] = SelectedInstallation(plugin_id, precedence[0], project, root)
 
@@ -137,13 +128,10 @@ def _plugin_inventory(host: str, project: pathlib.Path) -> object:
 
 
 def codex_installed_plugins(executable: str, project: pathlib.Path | None = None) -> list[object]:
-    """Codexに設定済みのmarketplaceごとに導入済みpluginを取得し、連結した`installed`の一覧を返す。
-
-    marketplaceを指定しない`codex plugin list`は、設定済みmarketplaceに加えてリモートカタログ（chatgpt.com）へ接続する。
-    codex-cli 0.165.0では、応答しないプロキシ経由でこの照会が約30秒かかり、`--disable remote_plugin`を付けても接続は続いた。
-    marketplaceごとの照会と`codex plugin marketplace list`は接続せず、それぞれ0.1秒程度で終わった。
-    リモートカタログ由来のplugin（`openai-curated-remote`）は設定済みmarketplaceの一覧に現れず、配布物の導入元にならない。
-    そのため設定済みmarketplaceの全件を照会すれば、導入元のmarketplaceが一意かどうかの判定を保てる。
+    """marketplaceを指定しない`codex plugin list`は、設定済みmarketplaceに加えてリモートカタログ（chatgpt.com）
+    へ接続する。
+    codex-cli 0.165.0では、応答しないプロキシ経由でこの照会が約30秒かかり、`--disable remote_plugin`を付けて
+    も接続は続いた。 pyfltr: allow-comment(判断の理由)
     """
     listing = _host_json("codex", [executable, "plugin", "marketplace", "list", "--json"], project)
     marketplaces = listing.get("marketplaces") if isinstance(listing, dict) else None
@@ -163,10 +151,6 @@ def codex_installed_plugins(executable: str, project: pathlib.Path | None = None
 
 
 def _host_json(host: str, command: list[str], project: pathlib.Path | None) -> object:
-    """ホストCLIの照会を時間上限付きで実行し、JSONを返す。
-
-    失敗は、`host`をコマンド名にした照会の起動形を次の操作として示す`PluginRootError`にする。
-    """
     shown = shlex.join([host, *command[1:]])
     if project is not None and not project.is_dir():
         raise PluginRootError(
@@ -277,7 +261,6 @@ def _native_plugin_root(name: str, host: str, data: Any) -> pathlib.Path:
 
 
 def sibling_plugin_root(name: str, toolkit_root: pathlib.Path) -> pathlib.Path | None:
-    """開発時と公式agy生成時の同階層rootで、manifestの論理名と指定名が一致するか確かめる。"""
     agy = (
         toolkit_root.name == "agent-toolkit-agy"
         and plugin_manifest.text(plugin_manifest.read_if_present(toolkit_root), "name") == "agent-toolkit"

@@ -1,5 +1,3 @@
-"""Windows実APIで、列挙を使わない所属回収と明示離脱を検証する。"""
-
 import ctypes
 import os
 import pathlib
@@ -69,7 +67,6 @@ def test_job_reclaims_orphan_and_preserves_explicit_breakaway(tmp_path):
             assert published == "outside"
         finally:
             release.touch()
-            # Popen.__exit__が待つ前に、失敗時もJobの全所属を停止する。
             try:
                 if not closed:
                     job.terminate()
@@ -85,7 +82,6 @@ def test_job_reclaims_orphan_and_preserves_explicit_breakaway(tmp_path):
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="元世代のWindows handleと別の所有プロセスを実物で照合する")
 def test_job_rejects_mismatched_handle_and_leaves_unrelated_process_alive(tmp_path):
-    """異なる世代のhandleを所属へ変換せず、無関係な同時起動プロセスを終了しない。"""
     command = [sys.executable, "-c", late_descendant.held_source(tmp_path / "suspended.release")]
     with WindowsJob() as job, subprocess.Popen(command, creationflags=CREATE_SUSPENDED) as root:
         try:
@@ -135,8 +131,8 @@ def test_processes_start_inside_a_job_that_refuses_breakaway(tmp_path: pathlib.P
             ctypes.byref(limits),
             ctypes.sizeof(limits),
         )
-        # venvのpython.exeが作るJobは子を自動で離脱させるため、拒否が起きる元のPythonで始める。  # pyfltr: allow-comment
-        # 時間上限なし: 所属する子の終了を待つだけで終わる。  # pyfltr: allow-comment
+        # venvのpython.exeが作るJobは子を自動で離脱させるため、拒否が起きる元のPythonで始める。
+        # pyfltr: allow-comment(外部制約)
         environment = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, sys.path))}
         root = start_owned_process([str(plugin_environment.base_python()), "-c", source], job=job, env=environment)
         assert root.wait() == 0
@@ -152,10 +148,6 @@ def test_processes_start_inside_a_job_that_refuses_breakaway(tmp_path: pathlib.P
 def test_detached_process_stays_in_the_job_only_when_it_refuses_breakaway(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, starter: Any, windows: bool, refused: int, flags: list[int]
 ) -> None:
-    """期待する値はWin32のフラグの和とする。  pyfltr: allow-comment
-
-    CREATE_NO_WINDOW=0x08000000、CREATE_NEW_PROCESS_GROUP=0x200、CREATE_BREAKAWAY_FROM_JOB=0x01000000。
-    """
     independent = starter is windows_job.start_independent_process
     calls: list[dict[str, Any]] = []
     commands: list[list[str]] = []

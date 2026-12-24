@@ -1,5 +1,3 @@
-"""シェルスクリプトでpipefailと後段の早期終了が重なる候補を観測して警告する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib

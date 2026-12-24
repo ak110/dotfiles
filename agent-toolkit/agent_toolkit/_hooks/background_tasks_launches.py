@@ -1,5 +1,3 @@
-"""非同期起動の識別子収集。"""
-
 from collections.abc import Iterator
 
 lazy from agent_toolkit._hooks.background_tasks_constants import (
@@ -85,13 +83,9 @@ def _collect_mcp_background_task_id_tool_use_ids(
 
 
 def background_task_id_from_notice(value: object) -> str | None:
-    """ホストのMCP移行通知からタスクIDを返す。
-
-    入れ子を再帰的に走査し、文字列が`_MCP_BACKGROUND_NOTICE_RE`の形で始まる場合だけ識別子を返す。
-    本文の途中に同じ文言がある文字列は通知とみなさない。
-    識別子の直後に続く文末の句読点は除く。
-    通知本文は文として書かれるため、句読点を含めた値は`<task-id>`要素の値とも
-    停止対象の識別子とも一致しない。
+    """識別子の直後に続く文末の句読点は除く。
+    通知本文は文として書かれるため、句読点を含めた値は`<task-id>`要素の値とも停止対象の識別子とも一致しない。
+    pyfltr: allow-comment(判断の理由)
     """
     if isinstance(value, str):
         match = _MCP_BACKGROUND_NOTICE_RE.match(value)
@@ -145,22 +139,11 @@ def collect_background_task_id_tool_use_ids(
 
 
 def _collect_monitor_task_ids(entries: list[dict], *, include_sidechain: bool = False) -> set[str]:
-    """transcript全行から、Monitorツール起動に一意に対応する`taskId`の集合を返す。
-
-    `toolUseResult.taskId`キーは、Monitorに加えて他のツール
-    （`success`・`updatedFields`・`statusChange`キーを伴う形で観測）も同じキー名で使う
-    （実transcript調査で確認済み）。そのため`taskId`キーの存在だけでMonitor由来と判定せず、
-    対応する`tool_use_id`（`extract_tool_result_id`で解決）がassistant側`tool_use`ブロックの
-    `name == "Monitor"`と一致する場合に限りMonitor由来として収集する。
-    `<task-notification>`の解決では値（文字列）でしか突合できず`tool_use_id`を参照できないため、
-    Monitor由来の値とMonitor以外由来の値が同一transcript内で衝突した場合、
-    その値だけでは発生源を一意に特定できない。衝突した値は戻り値の集合から除外し、
-    `_resolve_task_notification_ids`側がfail-closed（`task_notification_unresolved`をログする）で
-    扱えるようにする。
-    Monitorは`_describe_pending_background_tasks`の起動集合（`launched`）に加算されないため、
-    Monitorの完了通知は常に`<task-id>`要素のフォールバック解決に失敗し
-    `task_notification_unresolved`を誤って発生させる。本関数が返す集合は
-    `_resolve_task_notification_ids`がこの完了通知を異常系ログから除外する判定に使う。
+    """`toolUseResult.taskId`キーは、Monitorに加えて他のツール（`success`・`updatedFields`・`statusChange`キーを伴う形で
+    観測）も同じキー名で使う（実transcript調査で確認済み）。
+    そのため`taskId`キーの存在だけでMonitor由来と判定せず、対応する`tool_use_id`（`extract_tool_result_id`で解決）が
+    assistant側`tool_use`ブロックの`name == "Monitor"`と一致する場合に限りMonitor由来として収集する。
+    pyfltr: allow-comment(外部制約)
     """
     monitor_tool_use_ids: set[str] = set()
     for block in iter_assistant_blocks(entries, include_sidechain=include_sidechain):
@@ -178,7 +161,6 @@ def _collect_monitor_task_ids(entries: list[dict], *, include_sidechain: bool = 
 
 
 def _extract_agent_launch_id(message: dict, tool_use_result: dict, agent_ids: set[str]) -> str | None:
-    """Agent・Task結果が非同期起動を示す場合に`tool_use_id`を返す。"""
     tool_use_id = extract_tool_result_id(message)
     if tool_use_id is None:
         return None
@@ -207,6 +189,7 @@ def _extract_sendmessage_bg_resume_id(message: dict, tool_use_result: object, se
     このフィールドを欠く結果に限り本文の`_SENDMESSAGE_BG_RESUME_MARKER`との一致判定へフォールバックする。
     ハーネスが返す応答文面は更新で変わり字面一致では追随できないため、
     同じ結果が持つ構造化フィールドから検出し、文面との一致判定は旧形式の後方互換に限る。
+    pyfltr: allow-comment(判断の理由)
     """
     has_resumed_agent_id = isinstance(tool_use_result, dict) and isinstance(tool_use_result.get("resumedAgentId"), str)
     content = message.get("content")

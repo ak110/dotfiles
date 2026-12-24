@@ -1,5 +1,3 @@
-"""CI待機の主題別テスト。"""
-
 from __future__ import annotations
 
 import json
@@ -30,9 +28,6 @@ from agent_toolkit._testing.wait_ci_support import (
 def test_port_endpoint_baseline_wait_resume(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], repository: str
 ) -> None:
-    """baselineから部分失敗・再開まで、一覧・bridge・downstream・jobが同じAPI接続先を使う。"""
-    # 応答はGitLabの公開スキーマ https://docs.gitlab.com/api/pipelines/ と
-    # https://docs.gitlab.com/api/jobs/ のid・project_id・downstream_pipeline・allow_failureを使う。
     expected_host = "10.230.22.47:40108" if repository.startswith("http:") else "gitlab.example.com:8443"
     expected_project = "AIWG%2Faitools" if repository.startswith("http:") else "group%2Fsub%2Frepo"
     monkeypatch.setenv("GITLAB_HOST", "other.example.com:9443")
@@ -91,7 +86,6 @@ def test_port_endpoint_baseline_wait_resume(
 def test_port_endpoint_wait_sha_covers_downstream_states(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], repository: str, case: str
 ) -> None:
-    """ポート付きSHA待機が親・下流・jobを取得し、成功・終了失敗・部分失敗・未終了を区別する。"""
     expected_host = "10.230.22.47:40108" if repository.startswith("http:") else "gitlab.example.com:8443"
     project = "projects/AIWG%2Faitools" if repository.startswith("http:") else "projects/group%2Fsub%2Frepo"
     monkeypatch.setenv("GITLAB_HOST", "other.example.com:9443")
@@ -114,7 +108,6 @@ def test_port_endpoint_wait_sha_covers_downstream_states(
         }
 
     def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-        # GitLab Pipelines/Jobs APIの公開fieldを、CLI子プロセスの境界で応答する。
         _assert_port_endpoint(command, kwargs["env"], repository, expected_host)
         calls.append(command)
         if command[1] == "api" and "/ci/lint?" in command[2]:
@@ -251,7 +244,6 @@ def test_inferred_gitlab_failure_commands_match_monitoring(
         ]
     ) == (wait_ci.EXIT_NEW_FAILURE if partial else wait_ci.EXIT_CI_FAILED)
     commands = [shlex.split(value) for value in re.findall(r"`((?:env|glab) [^`]+)`", capsys.readouterr().err)]
-    # 失敗jobが分かっている時は、終了1でもpipelineからjobを探させずにjobのログを案内する。 pyfltr: allow-comment
     assert [command[command.index("glab") + 2] for command in commands] == ["trace"]
     for command in commands:
         assert command[command.index("--repo") + 1] == repo_url

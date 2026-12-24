@@ -35,8 +35,6 @@ def _install_pnpm(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]], curre
 
 
 class TestUpdateNpmrc:
-    """~/.npmrc へのnpmの公開待機設定の反映テスト。"""
-
     def test_new_file_is_created(self, tmp_path: Path):
         path = tmp_path / ".npmrc"
         assert run(path).changed is True
@@ -83,8 +81,6 @@ class TestUpdateNpmrc:
 
 
 class TestUpdatePnpmGlobal:
-    """pnpmのグローバル設定への公開待機の反映テスト。"""
-
     def test_pnpm_unset_value_is_set(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pnpm_calls: list[list[str]]):
         path = tmp_path / ".npmrc"
         path.write_text("min-release-age=1\n", encoding="utf-8")
@@ -111,7 +107,6 @@ def test_npm_setup_does_not_use_pnpm_before_mise(monkeypatch: pytest.MonkeyPatch
 
 
 def test_mise_shim_without_node_is_treated_as_not_installed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """PATH上のmise shimだけではpnpm設定を失敗として扱わない。"""
     monkeypatch.setattr(update_npmrc.shutil, "which", lambda _name: "/mise/shims/pnpm")
     monkeypatch.setattr(
         update_npmrc.common,

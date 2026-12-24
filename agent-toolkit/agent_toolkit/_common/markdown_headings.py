@@ -37,7 +37,6 @@ _INLINE_MARKDOWN.inline.ruler.at("image", _preserve_inline_text(image))
 
 
 def normalize_newlines(text: str) -> str:
-    """見出しの行位置を安定させるため、改行をLFへそろえる。"""
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 

@@ -144,7 +144,6 @@ def test_agent_pending_keeps_small_json_for_direct_handoff(
     saved = tmp_path / "saved"
     saved.mkdir()
     monkeypatch.setattr(atk, "is_agent_environment", lambda: True)
-    # 公開dispatchの生成元保存を、実一時領域と外部照会の境界だけ差し替えて検証する。
     monkeypatch.setattr(atk._managed_temp, "create_output_temp", lambda _prefix: saved)
     monkeypatch.setattr(review_audit._json_command, "run", run)
     assert _dispatch("pending", "owner/repo") == 0
@@ -328,8 +327,6 @@ def test_pending_refetches_truncated_review_threads(
 def test_pending_does_not_report_zero_after_gh_failure(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """ghの実行失敗時は非0で終了し、0件のJSONを出力しない。"""
-
     def fail(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
         return subprocess.CompletedProcess(command, 1, stdout=b"", stderr=b"gh api failed")
 
@@ -376,10 +373,6 @@ _ALERTS_PATH = "repos/owner/repo/dependabot/alerts?state=open&per_page=100"
 def test_pending_classifies_dependabot_alerts_by_default_branch_manifest(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """全ページのopenアラートを区分して出力する。
-
-    GitHub APIの`default_branch`で指定されたbranchにマニフェストが無ければ誤検知、あれば実在とする。
-    """
     pages = [[_alert(40, "old/uv.lock", "2.14.0"), _alert(7, "uv.lock", "2.14.0")], [_alert(41, "old/uv.lock", None)]]
     calls = _fake_gh(
         monkeypatch,
@@ -475,7 +468,6 @@ def test_marked_dependabot_alerts_leave_pending_without_mixing_with_reviews(
 def test_pending_reports_forbidden_dependabot_as_zero_alerts(
     message: str, expected: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """機能無効と権限不足の403は取得失敗にせず、件数0と状態を出力して正常終了する。"""
     body = json.dumps({"message": message, "status": "403"})
     _fake_gh(monkeypatch, {_ALERTS_PATH: (1, f"[{body}]")})
 
@@ -528,7 +520,6 @@ def test_pending_fails_when_dependabot_state_cannot_be_determined(
 def test_pending_failure_names_default_branch_when_repository_lookup_is_rejected(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """リポジトリ情報の取得が拒否された失敗は、対象をGitHub APIの`default_branch`で指定されたbranchとして示す。"""
     pages = json.dumps([[_alert(40, "old/uv.lock", "2.14.0")]])
     forbidden = json.dumps({"message": "Must have admin rights to Repository.", "status": "403"})
     _fake_gh(monkeypatch, {_ALERTS_PATH: (0, pages), "repos/owner/repo": (1, forbidden)})
@@ -539,7 +530,6 @@ def test_pending_failure_names_default_branch_when_repository_lookup_is_rejected
 
 
 def test_record_lock_is_created_under_state_lock_dir(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path) -> None:
-    """`atk review-audit`のロックは状態ディレクトリ配下の`locks/`に作成され、`~/.claude`配下には作成されない。"""
     assert _dispatch("mark", "owner/repo", "9") == 0
     capsys.readouterr()
 
@@ -582,7 +572,6 @@ def test_public_revision_records_recheck_legacy_and_default_branch_updates(
     assert changed["revision"] == revision_b
     assert [alert["number"] for alert in changed["alerts"]] == [40]
     assert ["gh", "api", f"repos/owner/repo/contents/uv.lock?ref={revision_b}"] in calls
-    # 却下が失敗してmarkしなければ、同じ版でも次の取得へ残る。
     assert _dispatch("pending", "owner/repo") == 0
     assert [alert["number"] for alert in json.loads(capsys.readouterr().out)["dependabot"]["alerts"]] == [40]
     assert _dispatch("mark", "owner/repo", "--revision", revision_b, "dependabot:40") == 0
@@ -594,6 +583,5 @@ def test_public_revision_records_recheck_legacy_and_default_branch_updates(
 @pytest.mark.parametrize("revision", ("main", "../main", "a" * 39, "g" * 40))
 @pytest.mark.parametrize("command", ("mark", "list"))
 def test_public_revision_rejects_non_commit_values(command: str, revision: str) -> None:
-    """branch名や不正SHAを判定根拠として保存・適用しない。"""
     identifiers = ("dependabot:40",) if command == "mark" else ()
     assert _dispatch(command, "owner/repo", "--revision", revision, *identifiers) != 0

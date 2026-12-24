@@ -1,14 +1,7 @@
-"""管理サービスの生存を、PID・ネットワークの名前空間に依存しない印で判定する。  pyfltr: allow-comment
-
-管理サービスの受付記録は状態ディレクトリにあり、名前空間の違うプロセス（Claude CodeのBashのサンドボックスなど）とも共有される。
-記録のプロセス識別子（`<pid>:<開始時刻>`）は書いたプロセスの名前空間での値で、別の名前空間の`/proc`では確かめられない。
-更新の前から動く管理サービスは、状態ディレクトリの`alive/`に識別子ごとのファイルを置き、寿命の間そのファイルの排他ロックを保持する。
-ロックは同じファイルを開くすべてのプロセスから確かめられるため、`/proc`で確かめられない識別子も、ロックを取れるかで生存を判定できる。
-
-印を置かない旧版の管理サービスと、Windows（名前空間がなく、従来の判定で十分）は印を持たず、従来の判定だけに従う。
-判定に使う状態ディレクトリは、受付記録を読む側が`register`で登録する。
-
+"""記録のプロセス識別子（`<pid>:<開始時刻>`）は書いたプロセスの名前空間での値で、別の名前空間の`/proc`では確かめ
+られない。
 2026-12-10、別の名前空間で動いた`update-dotfiles`の起動確認が、生きている常駐を終了と判定して受付を上書きした。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -31,13 +24,11 @@ def marker(directory: pathlib.Path, identity: str) -> pathlib.Path:
 
 
 def register(directory: pathlib.Path) -> None:
-    """`held`が印を探す状態ディレクトリを加える。  pyfltr: allow-comment"""
     with _directories_lock:
         _directories.add(directory)
 
 
 def held(identity: object) -> bool:
-    """登録した状態ディレクトリのどれかで、識別子の印のロックを生きたプロセスが保持しているかを返す。  pyfltr: allow-comment"""
     if os.name == "nt" or not isinstance(identity, str) or not identity:
         return False
     with _directories_lock:
@@ -46,12 +37,10 @@ def held(identity: object) -> bool:
 
 
 def held_in_namespace(directory: pathlib.Path, identity: str) -> bool:
-    """指定した管理領域で、その起動単位の生存印を保持しているかを返す。  pyfltr: allow-comment"""
     return os.name != "nt" and _held_in((directory,), identity, strict=True)
 
 
 def owner_held(state_root: pathlib.Path, pid: int, start_id: str | None) -> bool:
-    """登録簿を読むだけのCLIでも、未登録の管理領域の生存印を確かめる。 pyfltr: allow-comment"""
     if not isinstance(start_id, str) or not start_id.startswith("linux:"):
         return False
     return _held_in(service_directories(state_root), f"{pid}:{start_id.rsplit(':', 1)[-1]}")

@@ -1,5 +1,3 @@
-"""具体的な実行要求とユーザー回答の一致を確かめる。保存の排他は呼出側が所有する。"""
-
 import hashlib
 import json
 import re
@@ -133,18 +131,9 @@ def _remaining(approval: Mapping[str, Any], limit: int) -> int | None:
 
 
 SUPERSEDED: ApprovalState = "superseded"
-"""スレッド形式で、後の投稿か聞き直しにより外れた承認。同じ要求への後の許可で有効へ戻る。  pyfltr: allow-comment"""
 
 
 def bind_answer(metadata: dict[str, Any], question: str, answer: str, *, choices: list[str] | None = None) -> None:
-    """回答を許可の記録へ結び付ける。
-
-    `choices`は問いの選択肢で、省けばfrontmatterの`choices`を使う（スレッド形式のUWIは直近の問いの選択肢を渡す）。
-    スレッド形式（`choices`を渡す経路）では、別の投稿や聞き直しで外れた有効な承認を`superseded`とし、
-    同じ要求への後の許可で有効へ戻す（最新の投稿が有効）。消費済み・取消済みの状態と残り回数は引き継ぎ、復活させない。
-    旧形式は外れた承認を`revoked`とし、後の許可でも有効へ戻さない。
-    pyfltr: allow-comment
-    """
     previous = metadata.pop("operation_approval", None)
     thread = choices is not None
 
@@ -215,7 +204,6 @@ def matches(
 def consume(
     metadata: dict[str, Any], question: str, answer: str, operation: Mapping[str, Any], *, choices: list[str] | None = None
 ) -> bool:
-    """一致する許可を消費する。呼出側は同じ保存排他内で永続化する。"""
     limit = operation_limit(operation)
     if limit is None or not matches(metadata, question, answer, operation, choices=choices):
         return False

@@ -7,7 +7,7 @@
 ## 起動
 
 既存不良の根本原因・類似範囲・再発防止を、独立した調査担当へ切り出す。
-`subagent_md_path`に`defect-investigation`を指定する。
+`role`に`defect-investigation`を指定する。
 
 ## 入力
 

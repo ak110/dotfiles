@@ -11,7 +11,8 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolRequestParams, CallToolResult
 
-from agent_toolkit._agents_server import mcp_tools
+from agent_toolkit._agents_server import mcp_tools, shared_roots
+from agent_toolkit._agents_server.caller_conversation import CallerConversation
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import function_hook_requests, runtime_environment, send_misdetection, session_record_paths
 from agent_toolkit._common.send_to_user import DELIVERED_NEXT_ACTION
@@ -22,13 +23,11 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 @pytest.mark.asyncio
 async def test_ui_authorization_uses_bound_caller(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """前置拒否と共通UI境界の両方で、逆のglobal値による権限漏れを防ぐ。"""
     request = AsyncMock(side_effect=lambda *_args: {"status": "confirmed"})
     monkeypatch.setattr(function_hook_requests, "request", request)
     manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
 
     for delegated in (True, False):
-        # global判定への退行は、拒否側でも許可側でも失敗として観測する。
         monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", not delegated)
         environment = {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
         if delegated:
@@ -123,21 +122,22 @@ async def test_ui_timeout_returns_caller_host_recovery(
     host: str,
     bound: bool,
 ) -> None:
-    from agent_toolkit._agents_server.manager import AgentsServerManager
-
     codex_id = "019a0000-0000-7000-8000-000000000001"
     claude_id = "launcher-main"
     identifier = claude_id if host == "claude" else codex_id
     environment = {"CODEX_THREAD_ID": codex_id, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
-    manager = AgentsServerManager(None, launcher_environment=environment)
+    caller_session = CallerConversation(
+        shared_roots.StatusFileIdentity(
+            claude_id if host == "claude" else f"{shared_roots.PROCESS_ROOT_PREFIX}test", "root.json", None
+        ),
+        environment,
+    )
     if host == "claude" or bound:
         environment["CLAUDE_CODE_SESSION_ID"] = claude_id
-    if host == "claude":
-        monkeypatch.setattr(manager, "launcher_session_id", lambda: identifier)
     timeout = TimeoutError("会話内modの確認応答が期限内にない。表示・予約は成功として扱わない。")
     request = AsyncMock(side_effect=timeout)
     monkeypatch.setattr(function_hook_requests, "request", request)
-    manager_conversation.use(monkeypatch, manager)
+    manager_conversation.use(monkeypatch, caller_session)
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     caller = runtime_environment.CallerContext(environment, tmp_path)
 
@@ -175,11 +175,8 @@ async def test_ui_timeout_returns_caller_host_recovery(
 async def test_conversation_mod_rejection_returns_operation_recovery(
     monkeypatch: pytest.MonkeyPatch, operation: str, inputs: dict[str, object], expected: str
 ) -> None:
-    from agent_toolkit._agents_server.manager import AgentsServerManager
-
-    manager = AgentsServerManager(None, launcher_environment={})
-    monkeypatch.setattr(manager, "launcher_session_id", lambda: "launcher-main")
-    manager_conversation.use(monkeypatch, manager)
+    identity = shared_roots.StatusFileIdentity("launcher-main", "root.json", None)
+    manager_conversation.use(monkeypatch, CallerConversation(identity, {}))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     monkeypatch.setattr(
         function_hook_requests,
@@ -298,9 +295,8 @@ async def test_send_rejection_preserves_body_only_when_resend_can_recover(
 async def test_send_to_user_keeps_warnings_in_result_when_stash_fails(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, *, stashed: bool
 ) -> None:
-    """預けられた警告は結果から除き、預けられなかった警告は結果に残す（警告を消さない）。 pyfltr: allow-comment"""
-    warning = '<atk-auto source="send-to-user" kind="warn">\n本文は表示済みである。\n</atk-auto>'
-    request = AsyncMock(side_effect=lambda *_args: {"status": "confirmed", "warnings": [warning]})
+    arguments = {"message": "確認が完了した。", "misdetection": [{"check": "unknown", "reason": "引用"}]}
+    request = AsyncMock(return_value={"ok": True, "id": "a" * 32})
     monkeypatch.setattr(function_hook_requests, "request", request)
     manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
@@ -312,17 +308,17 @@ async def test_send_to_user_keeps_warnings_in_result_when_stash_fails(
 
     monkeypatch.setattr(mcp_tools.sent_warnings, "stash", stash)
     params = CallToolRequestParams.model_validate(
-        {"name": "send_to_user", "arguments": {"message": "確認が完了した。"}, "_meta": {"claudecode/toolUseId": "toolu_01"}}
+        {"name": "send_to_user", "arguments": arguments, "_meta": {"claudecode/toolUseId": "toolu_01"}}
     )
     with runtime_environment.bind(
         runtime_environment.CallerContext({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path)
     ):
         async with mcp_tools._request_scope(params):
-            response = await mcp_tools.mcp.call_tool("send_to_user", {"message": "確認が完了した。"})
-    assert calls == [("launcher-main", "toolu_01", [warning])]
+            response = await mcp_tools.mcp.call_tool("send_to_user", arguments)
+    ((session_id, tool_use_id, (warning,)),) = calls
+    assert (session_id, tool_use_id) == ("launcher-main", "toolu_01") and "誤検出の申告は受理しなかった" in warning
     assert isinstance(response, CallToolResult)
     assert response.structured_content is not None
-    assert "warnings" not in response.structured_content
     if stashed:
         assert "guidance" not in response.structured_content
     else:
@@ -371,10 +367,7 @@ async def test_send_to_user_misdetection_does_not_rewrite_message(monkeypatch, t
     request.assert_awaited_once_with(
         "misdetection-mcp",
         "send_to_user",
-        {
-            "message": message,
-            "misdetection_checks": ["response-language"],
-        },
+        {"message": message},
     )
     summary = send_misdetection.summary("misdetection-mcp")
     assert "response-language: 1件" in summary

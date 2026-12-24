@@ -135,7 +135,6 @@ class TestAddOrderEditorFirst:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """エディターで確定した本文はremote同期前のローカル保存で成功する。  pyfltr: allow-comment"""
         notes = _setup_notes(tmp_path)
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()
@@ -153,8 +152,6 @@ class TestAddOrderEditorFirst:
 
 
 class TestAddRepoPathOverrideCli:
-    """`atk wi add`のREPO_PATH位置引数廃止に伴うCLI事前変換層の検証。"""
-
     @pytest.mark.parametrize("type_args", [[], ["--type=uwi", "--question-type=yes-no"]], ids=["awi", "uwi"])
     def test_repo_path_omitted_resolves_from_cwd(
         self,
@@ -162,7 +159,6 @@ class TestAddRepoPathOverrideCli:
         tmp_path: pathlib.Path,
         type_args: list[str],
     ) -> None:
-        """REPO_PATH省略時、対象リポジトリはカレントディレクトリのgit worktreeから解決される。"""
         notes = _setup_notes(tmp_path)
         cwd_repo = tmp_path / "cwdrepo"
         cwd_repo.mkdir()
@@ -216,7 +212,6 @@ class TestAddRepoPathOverrideCli:
         tmp_path: pathlib.Path,
         type_args: list[str],
     ) -> None:
-        """実在ディレクトリに本文ファイルが続く場合、旧REPO_PATH形式として互換動作する。"""
         notes = _setup_notes(tmp_path)
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()
@@ -239,7 +234,6 @@ class TestAddRepoPathOverrideCli:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """REPO_PATHと本文ファイルの間にオプションを配置する旧形式でも互換動作する。"""
         notes = _setup_notes(tmp_path)
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()
@@ -395,7 +389,6 @@ def test_cli_add_rejects_unresolved_head_commit(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """ローカルworktreeのHEAD取得失敗または不正OIDをexit 2で拒否する。"""
     notes = _setup_notes(tmp_path)
     myrepo = tmp_path / "myrepo"
     myrepo.mkdir()
@@ -616,7 +609,6 @@ def test_add_preserves_remote_entry_and_draft(
     input_kind: str,
     sync_workers: list[subprocess.Popen[bytes]],
 ) -> None:
-    """原稿確定後に同期したremote本文と新規原稿を、ともにremoteへ保存する。"""
     origin = git_repository.init_bare_repository(tmp_path / "origin.git")
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes, initial_branch="main", origin=str(origin), commit_message="base")
@@ -685,7 +677,6 @@ def test_add_preserves_remote_entry_and_draft(
 def test_add_local_worktree_diagnoses_origin_instead_of_reasking_the_path(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], origin: str | None, expected: str, directory: str
 ) -> None:
-    """案内の作業ツリーでコマンドへURLを入れて実行すれば、空白や`&`を含むパスでも同じ投入が通る。  pyfltr: allow-comment"""
     _setup_notes(tmp_path)
     bare = git_repository.init_bare_repository(tmp_path / "target.git")
     worktree = git_repository.init_repository(

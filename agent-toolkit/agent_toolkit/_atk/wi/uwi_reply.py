@@ -1,5 +1,3 @@
-"""エージェントがUWIのスレッドへ返事か聞き直しを投稿する（`atk wi reply`）。  pyfltr: allow-comment"""
-
 import argparse
 import contextlib
 import datetime
@@ -33,13 +31,6 @@ def reply_uwi(
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
     now: datetime.datetime | None = None,
 ) -> str:
-    """UWIのスレッドへエージェントの投稿を足し、投稿の種類（`question`か`reply`）を返す。
-
-    `question`を渡すと聞き直しになり、UWIは回答待ちに戻る。旧形式のUWIへの返事は`## 経過`へ足す。
-    ユーザーの投稿があるスレッドでは、読んだ最後の投稿のIDを`read_post`で受け取り、違えば投稿しない。
-    `attachment_directory`を渡すと、投稿が`attachment:`で参照するファイルをそこから読み、投稿と同じcommitで保存する。
-    pyfltr: allow-comment
-    """
     with storage.mutation(private_notes) as mutation:
         path = _uwi._resolve_active_entry(private_notes, filename)
         text = _frontmatter.decode_entry_text(path.read_bytes())
@@ -113,7 +104,6 @@ def reply_uwi(
 
 
 def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
-    """replyサブコマンド: UWIのスレッドへ返事か聞き直しを投稿する。  pyfltr: allow-comment"""
     try:
         if (args.body_file is None) == (args.question_file is None):
             raise WebInputError(

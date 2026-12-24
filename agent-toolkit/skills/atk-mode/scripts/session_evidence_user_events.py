@@ -68,10 +68,8 @@ def _user_events_since(
 
 
 _CLAUDE_INTERRUPT_MARKERS = frozenset({"[Request interrupted by user]", "[Request interrupted by user for tool use]"})
-"""Claude Codeが中断時にユーザーロールへ書く定型文。本文全体がこの定型文の記録だけが該当する。
-
-人間が書いた本文ではないため逐語引用の出所から除く。会話の流れと介入候補では、ツール実行の中断として
-振り返りの判定対象に残すため、共通の生成本文判定には加えず`--user-events`の抽出だけで除く。
+"""会話の流れと介入候補では、ツール実行の中断として振り返りの判定対象に残すため、共通の生成本文判定には加えず
+`--user-events`の抽出だけで除く。 pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -183,7 +181,6 @@ def _record_conversation_events(
         events = _extract_records(main_record.records)
     finally:
         _TEXT_LIMIT.reset(token)
-    # 同じ記録行の中では発話を先に、ツール呼び出しを内容の順に、失敗の標識を最後に並べる。
     ordered: list[tuple[int, int, dict[str, Any]]] = []
     startup = True
     for event in events:
@@ -209,8 +206,6 @@ def _record_conversation_events(
                 )
             )
             continue
-        # Codexの完了イベントは自分の最終回答であり、届いた結果ではない。  pyfltr: allow-comment
-        # `<task-notification>`の本文は状態によらず`task_notification_events`が到着にする。  pyfltr: allow-comment
         if kind == "agent-completion" and main_record.runtime == "claude":
             if text.lstrip().startswith("<task-notification>"):
                 continue
@@ -231,7 +226,6 @@ def _record_conversation_events(
             continue
         if kind == "user":
             if _generated_user_event(event):
-                # 起動時の依頼の後に届いた委譲元の追送も、同じ種類の行に印を付けて要約へ全文で届ける。  # pyfltr: allow-comment
                 task = _delegation_request(text)
                 if task:
                     ordered.append(
@@ -305,11 +299,6 @@ def _record_conversation_events(
 
 
 def _delegation_request(text: str) -> str | None:
-    """最外周の配送境界を外し、入れ子の機械生成要素を除いた依頼を返す。
-
-    配送本文はXMLエスケープされない自由記述なので、本文全体をXMLとして解釈しない。
-    message_formatの生成契約に従い、先頭の開始タグと最後の終了タグを配送境界とする。
-    """
     body = message_format.delegation_delivery_body(text)
     if body is None:
         return None

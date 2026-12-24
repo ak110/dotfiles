@@ -144,10 +144,6 @@ def test_migrate_keeps_launcher_without_adjacent_npm(monkeypatch, tmp_path: Path
 def test_windows_warns_once_with_ps1_about_launchers_without_adjacent_npm(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, left: tuple[str, ...]
 ) -> None:
-    """npmだけが無くなった配置では、PowerShellが先に使う`.ps1`も含めた起動先を、毎回1つの警告と正規の起動先で示す。
-
-    `codex`と`codex.cmd`を退避して`.ps1`だけが残った配置でも、移行元のnpmパッケージを起動する`.ps1`を示す。
-    """
     npm = _install_global_npm(monkeypatch, tmp_path, windows=True)
     npm.npm.unlink()
     for launcher in npm.launchers:
@@ -212,7 +208,6 @@ def test_windows_warns_about_unedited_shims_left_without_package(
 
 
 def _utf16(text: str, byteorder: str) -> bytes:
-    """エディターが保存するBOM付きUTF-16（`byteorder`は`le`か`be`）の本文を返す。"""
     bom = codecs.BOM_UTF16_LE if byteorder == "le" else codecs.BOM_UTF16_BE
     return bom + text.encode(f"utf-16-{byteorder}")
 
@@ -220,11 +215,8 @@ def _utf16(text: str, byteorder: str) -> bytes:
 @pytest.mark.parametrize(
     ("suffix", "edit"),
     [
-        # 参照先をパッケージ内のユーザーのファイルに変えた`.cmd`。本体があれば保持し、本体を片付けた後も残す。
         pytest.param(".cmd", lambda text: text.replace("bin\\codex.js", "bin\\work.js").encode(), id="cmd-user-entry"),
-        # PowerShellが`.cmd`より先に使う`.ps1`に、ユーザーが注記を足したもの。
         pytest.param(".ps1", lambda text: _ps1_comment(text).encode(), id="ps1-comment"),
-        # エディターがBOM付きUTF-16で保存し直した`.ps1`。本文が生成形式のままでも、npmの生成物とはみなさない。
         pytest.param(".ps1", lambda text: _utf16(text, "le"), id="ps1-utf16le"),
         pytest.param(".ps1", lambda text: _utf16(_ps1_comment(text), "le"), id="ps1-comment-utf16le"),
         pytest.param(".ps1", lambda text: _utf16(_ps1_comment(text), "be"), id="ps1-comment-utf16be"),
@@ -339,13 +331,11 @@ def test_migrate_warns_once_per_directory_about_launchers_left_without_package(
         "orphan": {f"codex{suffix}": content.encode() for suffix, content in shims.items()},
         "unrelated": {"codex.ps1": b"& codex.exe @args\n"},
         "edited": {"codex.cmd": shims[".cmd"].replace('codex.js" %*', 'codex.js" --profile work %*').encode()},
-        # 本体の無いnpm版に、ユーザーが環境変数の設定を1行足して使っていたもの。
         "added-line": {
             "codex.cmd": shims[".cmd"]
             .replace("@ECHO off\r\n", '@ECHO off\r\nset "CODEX_HOME=%USERPROFILE%\\work-codex"\r\n')
             .encode()
         },
-        # npmの形のまま、パッケージの外のファイルを指すよう参照先を書き換えたもの。
         "outside-package": {"codex.cmd": npm_windows_shims("node_modules/@openai/codex/../../work/codex.js")[".cmd"].encode()},
     }
     for directory, contents in files.items():

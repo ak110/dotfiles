@@ -1,9 +1,7 @@
-"""Codexの全体リセットの見込みを、外部の記録（LunarWerxのCodex Reset API）から読む。  pyfltr: allow-comment
-
-全体リセットは保存型のリセット権と別にOpenAIが対象のアカウントへ直接適用し、権利を使った直後に来ても使った権利は戻らない。
-期間配分の見直し担当がリセット権を使うか温存するかを決める材料として、予測の確率と間隔の統計だけを渡す。
-APIはキー不要で、取得は300秒に1回までと案内されているため、結果（失敗を含む）を状態ディレクトリに保存して300秒は使い回す。
-取得できなければ`None`を返し、見直しは手元の観測だけで判断する。
+"""全体リセットは保存型のリセット権と別にOpenAIが対象のアカウントへ直接適用し、権利を使った直後に来ても使った権
+利は戻らない。
+APIはキー不要で、取得は300秒に1回までと案内されているため、結果（失敗を含む）を状態ディレクトリに保存して300
+秒は使い回す。 pyfltr: allow-comment(外部制約)
 """
 
 from __future__ import annotations
@@ -103,10 +101,8 @@ def _save(now: float, value: dict[str, Any] | None) -> None:
 
 
 def read(*, now: float | None = None) -> dict[str, Any] | None:
-    """全体リセットの予測と間隔の統計を返す。取得できなければ`None`。  pyfltr: allow-comment
-
-    予測は24時間と直近数時間の確率と、予告を除いた確率である。
-    確率と記録は権利の配布（枠を戻さない）も含むため、枠を戻す全体リセットの確率の上限として読む。
+    """確率と記録は権利の配布（枠を戻さない）も含むため、枠を戻す全体リセットの確率の上限として読む。
+    pyfltr: allow-comment(外部制約)
     """
     current = time.time() if now is None else now
     hit, value = _cached(current)

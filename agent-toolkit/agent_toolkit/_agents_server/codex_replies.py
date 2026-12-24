@@ -1,5 +1,3 @@
-"""Codex会話への追送と中断。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -60,15 +58,9 @@ def _pre_send_status(session: SessionState, error: BaseException) -> codex_types
 
 
 class CodexRepliesMixin:
-    """Codex会話への追送と中断。
-
-    AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
-    """
-
     async def send_message(
         self: CodexManager, session: SessionState, prompt: str, *, provider_retry: bool = False
     ) -> codex_types.SendResult:
-        """実行中turnへ追加指示を送り、終了競合時は同じthreadのreplyを開始する。"""
         validate_prompt(prompt)
         async with self._input_turn_control(session):
             if session.turn_start_ambiguous and not session.turn_id:
@@ -145,12 +137,9 @@ class CodexRepliesMixin:
             yield
 
     async def release_session(self: CodexManager, session: SessionState) -> None:
-        """sessionが所有するApp Serverと子孫（threadごとのMCPサーバーと子孫threadの資源）を終了させる。
-
-        購読解除はApp Serverがthreadの資源を猶予の後に解放する非同期の要求であり、解放の完了を表さない。
+        """購読解除はApp Serverがthreadの資源を猶予の後に解放する非同期の要求であり、解放の完了を表さない。
         このため所有するApp Serverそのものを終了させ、App Serverとすべての子孫の終了を確認してから戻る。
-        終了を確認できない対象が残る場合は`ResourceReleaseError`を送出し、接続の所有を保って再試行に備える。
-        他のsessionの接続は変更しない。解放後の`send_message`は新しいApp Serverで`thread/resume`して会話を復元する。
+        pyfltr: allow-comment(判断の理由)
         """
         await self._release_owned_client(session.session_id)
         session.codex_subagent_thread_ids.clear()
@@ -193,12 +182,10 @@ class CodexRepliesMixin:
             raise
         except AppServerError as exc:
             if getattr(client, "reader_failure", None) is None:
-                # 読取の失敗ではない接続の終了では、中断が届いたかを確定できない。  # pyfltr: allow-comment
                 raise ActionableError(str(exc), next_action=KILL_NOT_DELIVERED_NEXT_ACTION) from exc
             await self._wait_failure_published(session)
             return
         except asyncio.CancelledError:
-            # killの配送期限による取消。止まった段階と接続の状態がないと、配送未確定の原因を切り分けられない。
             _LOG.warning(
                 "Codexのturn/interruptを完了前に取り消しました: session_id=%s turn_id=%s stage=%s connection=%s。"
                 "送出確認待ちだけでは配送の有無は分からない",
@@ -210,10 +197,6 @@ class CodexRepliesMixin:
             raise
 
     async def _wait_failure_published(self: CodexManager, session: SessionState) -> None:
-        """受信を失った接続の失敗が、sessionの終了として公開されるのを待つ。
-
-        受信を失った接続はApp Serverを止めてから失敗を報告するため、中断要求は届かない。その公開を終了として待つ。
-        """
         async with self._condition:
             await self._condition.wait_for(lambda: session.terminal)
 
@@ -224,7 +207,6 @@ class CodexRepliesMixin:
         *,
         provider_retry: bool = False,
     ) -> codex_types.ReplyStart:
-        # 起動の判定はbackendsを読み、先頭でimportすると循環する。  pyfltr: allow-comment
         from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
 
         await launch_requests.reject_stale_role_reply(session)
@@ -253,7 +235,6 @@ class CodexRepliesMixin:
         *,
         provider_retry: bool = False,
     ) -> codex_types.ReplyStart:
-        """lock取得済みのsessionへreplyを開始し、公開状態と失敗分類を返す。"""
         held = resume_waits.HeldTurn.capture(session)
 
         switch_needed = self._provider_failure(session) and session.usage_limit_wait_count == 0
@@ -273,7 +254,6 @@ class CodexRepliesMixin:
         stage = "acquire_client"
         try:
             if switch_needed:
-                # cold resumeも追送の排他区間に含まれるため、kill/stopへ終了時の結果として渡さない。
                 session.status = "starting"
                 session.touch()
             client = await self._acquire_owned_client(session.session_id, session.launch_kind)
@@ -319,7 +299,6 @@ class CodexRepliesMixin:
             elif session.status != previous_status:
                 session.status = previous_status
                 session.touch()
-            # まだ新しいturnを所有していない。失敗はこの送信だけに返し、旧結果はwaitへ残す。
             await self._notify_waiters()
             return "reply_failed", {**_reply_status(session), "error": before_send_error(stage, exc)}, exc
         session.codex_start_requested = False
@@ -471,7 +450,6 @@ class CodexRepliesMixin:
         expected_turn_id: str,
         client: Any,
     ) -> codex_types.SteerOutcome:
-        """steer拒否後に終了競合だけを待ち、優先順位付きの判定結果を返す。"""
         timed_out = False
 
         def _changed() -> bool:
@@ -499,4 +477,4 @@ class CodexRepliesMixin:
 
     @staticmethod
     def _capture_result(session: SessionState) -> codex_types.CapturedResult:
-        return typing.cast(codex_types.CapturedResult, session.previous_result())
+        return session.previous_result()

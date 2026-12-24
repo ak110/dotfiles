@@ -1,10 +1,3 @@
-"""Stop系のhookが共有する、Stop入力の解析と判定根拠の常時ログ。  pyfltr: allow-comment
-
-常時ログ（`append_stop_log`）はINFO相当（呼び出し側が渡す最終判定ラベルと主要フラグ）を
-`session_record_paths.stop_log_path`（`{tempdir}/claude-agent-toolkit-stop-{session_id}.log`）へ1行ずつ追記し、1MB超過時に`.log.1`へ1世代ローリングする。
-判定の詳細を調べるDEBUG相当の出力は`background_tasks`が環境変数`AGENT_TOOLKIT_STOP_GATE_DEBUG`の指定時だけ標準エラーへ書く。
-"""
-
 import json
 lazy import collections.abc
 lazy import time
@@ -14,18 +7,6 @@ lazy from agent_toolkit._common.session_record_paths import stop_log_path
 
 
 def append_stop_log(session_id: str, decision: str, context: dict, *, max_bytes: int = 1_000_000) -> None:
-    """Stop hookの最終判定根拠を常時ログへ1行追記する。
-
-    `decision`は呼び出し側が渡す最終判定ラベル（`approve_no_env`・
-    `approve_pending_async`・`approve_exit_invoked`・`approve_block_limit_reached`・
-    `block_busy_loop`など）。`context`は任意のkey-valueの辞書で、
-    `last_tool`・`launched`・`pending`・`pending_ids`などを呼び出し側が任意で埋める。
-
-    出力形式: `{ISO8601時刻} decision={...} k1=v1 k2=v2 ...`（1行）。
-    `session_id`が空の場合はログ書き込みをスキップする。
-    書き込み失敗（権限不足など）はStop hook本体の動作へ影響させないため無視する。
-    `max_bytes`はローテーション閾値の注入点で、テストから小さい値を渡してローテーション動作を検証できる。
-    """
     if not session_id:
         return
     timestamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
@@ -35,12 +16,6 @@ def append_stop_log(session_id: str, decision: str, context: dict, *, max_bytes:
 
 
 def parse_stop_session(raw_stdin: str, approve: collections.abc.Callable[[], None]) -> tuple[str, dict] | None:
-    """Stop系hook共通の前段処理。ペイロード解析とsession_id検証を行う。  pyfltr: allow-comment
-
-    JSON解析失敗またはsession_id欠落時は`approve`を呼び出したうえで`None`を返す。
-    正常時は`(session_id, payload)`を返す。`stop_hook_active`判定・環境変数判定等の
-    後続分岐は呼び出し側ごとに判定順序が異なるため、本関数には含めず呼び出し側へ委ねる。
-    """
     try:
         payload = json.loads(raw_stdin)
     except json.JSONDecodeError, ValueError:

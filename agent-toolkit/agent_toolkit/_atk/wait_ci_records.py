@@ -1,5 +1,3 @@
-"""CI待機の記録、終了コードと失敗の報告。"""
-
 from __future__ import annotations
 
 import contextvars
@@ -18,10 +16,7 @@ from agent_toolkit._git import forge_cli as _forge_cli
 from agent_toolkit._git import remote as _git_remote
 lazy from agent_toolkit._atk import wait_ci_gitlab_diagnostics as _gitlab_diagnostics
 
-# 以下の終了コードはCLIの公開インターフェース（ユーザーが`echo $?`等で参照する契約）であり、
-# private実装詳細ではないためアンダースコア接頭辞を付けない。
-# `EXIT_GH_ERROR`はGitHub専用実装だった当時の名称を公開契約として維持する。
-# 現在はforge CLI（`gh`・`glab`）呼び出し失敗と対象forge判別失敗の双方を表す。
+# `EXIT_GH_ERROR`はGitHub専用実装だった当時の名称を公開契約として維持する。 pyfltr: allow-comment(判断の理由)
 EXIT_SUCCESS = 0
 
 
@@ -53,9 +48,6 @@ EXIT_INTERRUPTED = 130
 
 
 _STDERR_FD = 2
-
-
-"""標準エラー出力のファイルディスクリプタ。シグナルハンドラーからの再入しない書き込みに使う。"""
 
 
 _MAX_CONSECUTIVE_SNAPSHOT_FAILURES = 3
@@ -102,13 +94,6 @@ JobListFn = Callable[[RunRecord], list[JobRecord]]
 
 @dataclasses.dataclass(frozen=True)
 class FollowTarget:
-    """push先のブランチの先端と、取り消されたrunの対象SHAとの関係。
-
-    `relation`は、先端が対象SHAの子孫なら`descendant`、対象SHAのままなら`same`、
-    対象SHAを祖先に持たない（置き換え・削除）なら`diverged`とする。
-    `follow_shas`は`descendant`のときの後続commit（対象SHAを除き、先端を含む）。  pyfltr: allow-comment
-    """
-
     relation: Literal["descendant", "same", "diverged"]
     follow_shas: tuple[str, ...] = ()
 
@@ -185,7 +170,6 @@ def _forge_error_next_action(repository: str, error: RunListError | None = None,
 def _failure_next_action(
     record: RunRecord | JobRecord, record_type: _failed_tests.FailureKind, repository: str, forge: str
 ) -> str:
-    """検出済みの対象と状態から、待機を追加せず成立するログ取得を案内する。"""
     identifier = str(record.get("databaseId", "?"))
     return _forge_cli.failure_next_action(
         forge, repository, identifier, job=record_type == "job", inferred_host=_INFERRED_GITLAB_HOST.get()
@@ -207,7 +191,7 @@ def _emit_cancelled_jobs(runs: list[RunRecord], jobs: list[JobRecord], forge: st
 
 
 class RunListError(RuntimeError):
-    """CI実行一覧・ジョブ一覧の取得または応答検証の失敗。呼び出し側でretry判定に使う。"""
+    pass
 
 
 class GitLabNotFound(RunListError):
@@ -228,9 +212,6 @@ class CiBaseline:
 
 
 RepositoryTarget = _git_remote.RemoteLocation
-
-
-"""forge CLIに渡すrepositoryのホストとproject path。"""
 
 
 def _write_baseline(path: pathlib.Path, baseline: CiBaseline) -> None:
@@ -301,7 +282,6 @@ def _validate_baseline_context(
     source_ref: str,
     sha: str,
 ) -> None:
-    """baselineの取得条件が待機対象と完全に一致することを確認する。"""
     actual = (baseline.forge, baseline.repository, baseline.ref, baseline.source_ref, baseline.sha)
     expected = (forge, repository, ref, source_ref, sha)
     if actual != expected:
@@ -331,8 +311,8 @@ def _emit_failures(failures: list[Failure], forge: str) -> frozenset[int]:
     return details.saved
 
 
-# エージェント環境のatkは標準出力を終了後にまとめて出す。 pyfltr: allow-comment
-# 次の操作（標準エラー）が失敗の一覧より先に届くため、一覧の位置を参照しない。 pyfltr: allow-comment
+# エージェント環境のatkは標準出力を終了後にまとめて出す。
+# 次の操作（標準エラー）が失敗の一覧より先に届くため、一覧の位置を参照しない。 pyfltr: allow-comment(判断の理由)
 _NEXT_ACTION_SAVED_LOGS = (
     "失敗jobの一覧で各jobの`ログ:`に示した保存済みの全jobログの失敗箇所を読んで原因を調べる（取得済みのため取り直さない）"
 )
@@ -346,7 +326,6 @@ def _logs_next_action(
     *,
     known_jobs: list[Failure],
 ) -> list[str]:
-    # 保存済みのログは所在だけを示し、未取得のjobはjob単位、失敗jobの不明なrunだけrun単位で取得させる。 pyfltr: allow-comment
     runs_with_jobs = {record.get("runId") for record, kind in known_jobs if kind == "job"}
     fetch = [
         _failure_next_action(record, kind, repository, forge)
@@ -368,7 +347,6 @@ _GITHUB_EARLY_FAILURE_RUN_CONCLUSIONS = _GITHUB_EARLY_FAILURE_CONCLUSIONS | froz
 
 
 def _failures(runs: list[RunRecord], jobs: list[JobRecord], forge: str) -> list[Failure]:
-    """確定したrunとjobの失敗を全件返す。GitLabの許容されたjob失敗は含めない。"""
     failures: list[Failure] = [
         (run, "run")
         for run in runs
@@ -398,7 +376,6 @@ def _report_new_failures(
     reported: set[str],
     save: Callable[[set[str]], None] | None,
 ) -> int | None:
-    """未終了スナップショットの新規失敗を保存して返す。保存失敗を早期報告成功にしない。"""
     if _snapshot_completed(runs, jobs):
         return None
     new: list[Failure] = []

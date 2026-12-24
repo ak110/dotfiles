@@ -16,7 +16,6 @@ pytestmark = pytest.mark.browser
 def _browser(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[playwright.sync_api.Browser]:
-    # ブラウザーの探索はdriver起動時に行われるため、その区間だけホスト環境へ戻す。
     with monkeypatch.context() as driver_environment:
         restore_host_environment(driver_environment)
         engine = playwright.sync_api.sync_playwright().start()
@@ -212,7 +211,7 @@ def test_cli_html_at_narrow_width_with_large_default_text(
         assert time.evaluate(
             "(el) => el.scrollWidth <= el.clientWidth && el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)"
         )
-        assert page.locator(".table-wrap").evaluate("(el) => el.scrollWidth > el.clientWidth")
+        assert page.locator(".table-wrap").evaluate("(el) => el.scrollWidth <= el.clientWidth")
         for _ in range(3):
             page.keyboard.press("Tab")
         expect(page.get_by_role("searchbox")).to_be_focused()
@@ -223,6 +222,9 @@ def test_cli_html_at_narrow_width_with_large_default_text(
         expect(page.locator("#count")).to_have_text("一致するパスなし。検索条件・表示範囲を変更する。")
         page.keyboard.press("Tab")
         expect(page.get_by_label("表示範囲")).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(page.get_by_role("region", name="パス別の容量の表")).to_be_focused()
+        expect(page.locator(".tile")).to_have_text("sample.txt 17 B")
 
 
 def test_search_matches_ascii_path_with_turkish_locale(tmp_path, monkeypatch, browser):
@@ -236,8 +238,37 @@ def test_search_matches_ascii_path_with_turkish_locale(tmp_path, monkeypatch, br
         page = context.new_page()
         page.goto((output / "report.html").as_uri())
         assert page.evaluate("('FILE').toLocaleLowerCase()") == "fıle"
-        page.get_by_label("パスを検索").fill("file")
-        playwright.sync_api.expect(page.get_by_role("cell").first).to_contain_text("FILE.txt")
+        cell = page.get_by_role("cell").first
+        for query in ("file", str(target / "FILE.txt")):
+            page.get_by_label("パスを検索").fill(query)
+            playwright.sync_api.expect(cell).to_have_text("FILE.txt / ファイル")
+
+
+def test_table_shows_relative_paths_and_only_notable_states(tmp_path, monkeypatch, browser):
+    target = tmp_path / "target"
+    (target / "uv").mkdir(parents=True)
+    (target / "uv" / "wheel").write_bytes(b"x" * 5)
+    (target / "private").mkdir()
+    dirsize_test.mock_uv(monkeypatch, target / "uv")
+    output = tmp_path / "out"
+    expect = playwright.sync_api.expect
+    for heading_count in (2, 3):
+        dirsize_test.run_report(monkeypatch, target, output, "--exclude", "private")
+        with browser.new_context() as context:
+            page = context.new_page()
+            page.goto((output / "report.html").as_uri())
+            expect(page.get_by_role("columnheader")).to_have_count(heading_count)
+            texts = page.locator("#rows td:first-child").all_inner_texts()
+            assert sorted(text.replace("\n", "|").split("|")[0] for text in texts) == [
+                "private / 種類未取得",
+                "uv / ディレクトリ",
+                f"uv{os.sep}wheel / ファイル",
+                "対象全体 / ディレクトリ",
+            ]
+            assert page.locator("#rows .note").all_inner_texts() == [
+                "uvルート全体: 未使用キャッシュ・キャッシュ内のPython実行環境の整理。再取得が必要になる場合あり",
+                "除外: 指定・既定の除外",
+            ]
 
 
 def test_cli_empty_html_has_no_candidate(

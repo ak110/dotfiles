@@ -1,12 +1,3 @@
-"""Claude Code agent-toolkit: 文字列の記述言語を判定する。
-
-文字列からコードブロック・インラインコード・URL・機械可読な返却行を除いた地の文を判定する。
-判定条件は、日本語文字を含まない英語だけの地の文、地の文の先頭に置かれた英語の談話標識、
-語数比が閾値未満であることと、説明中の他文字体系の語を対象とする。
-語数比は日本語文字数を、日本語文字数と英単語数（連続英字列）の和で割った値とする。
-いずれかの条件へ該当するとWARNと本文を返す。呼出側は同じ判定結果から、表示・後続操作・終了の前に日本語への書き直しを求める。
-"""
-
 import enum
 import json
 import re
@@ -17,7 +8,6 @@ _MIN_PLAIN_TEXT_LENGTH = 50
 
 _MIN_JAPANESE_WORD_RATIO = 0.3
 
-# フェンス付きコードブロック（言語指定の有無を問わない、複数行対応）。
 _FENCED_CODE_PATTERN = re.compile(r"```[\s\S]*?```")
 
 
@@ -42,14 +32,13 @@ _MACHINE_IDENTIFIER_PATTERN = re.compile(
     r")"
 )
 
-# 機械可読な返却行。小文字のsnake_case識別子だけの行と、その識別子をキーとする`<キー>: <値>`行を対象とする。
-# 委譲先の入口（`agent-toolkit:delegate/references/subagent.md`「返却と終了」）は、委譲先がチェックポイントまたは
-# 完了報告でターンを終える場合に指定形式の文面だけを出力し地の文を加えないことを求める。
-# これらの形式のうち英字だけで構成される行（`status: checkpoint`などのcheckpointブロック、
-# 英字の欄名で返す旧形式の返却、`condition_not_met`のような結果値の単独行）は、地の文へ残すと英語応答と判定され、
-# 規定どおりの返却が遮断される。日本語の欄名（`統合後のHEAD:`など）の行は日本語の地の文として数える。
-# キーを小文字のsnake_caseへ限定するのは、`Summary:`のように大文字で始まる英語の散文を
-# 除外対象にせず、人間向け本文が英語で返ることの検出を維持するためである。
+# 委譲先の入口（`agent-toolkit:delegate/references/subagent.md`「返却と終了」）は、委譲先がチェックポイントまたは完了報
+# 告でターンを終える場合に指定形式の文面だけを出力し地の文を加えないことを求める。
+# これらの形式のうち英字だけで構成される行（`status: checkpoint`などのcheckpointブロック、英字の欄名で返す旧形式の返
+# 却、`condition_not_met`のような結果値の単独行）は、地の文へ残すと英語応答と判定され、規定どおりの返却が遮断される。
+# 日本語の欄名（`統合後のHEAD:`など）の行は日本語の地の文として数える。
+# キーを小文字のsnake_caseへ限定するのは、`Summary:`のように大文字で始まる英語の散文を除外対象にせず、人間向け本文が英
+# 語で返ることの検出を維持するためである。 pyfltr: allow-comment(判断の理由)
 _MACHINE_READABLE_LINE_PATTERN = re.compile(r"^[ \t]*[a-z][a-z0-9_]*(?::[^\n]*)?[ \t]*$", re.MULTILINE)
 
 
@@ -59,7 +48,7 @@ _JAPANESE_CHAR_PATTERN = re.compile("[\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u4
 _ENGLISH_WORD_PATTERN = re.compile(r"[A-Za-z]+")
 
 
-# 英単語1語だけの記述は、識別子やコマンド名の単独提示と区別できないため警告しない。  pyfltr: allow-comment
+# 英単語1語だけの記述は、識別子やコマンド名の単独提示と区別できないため警告しない。 pyfltr: allow-comment(判断の理由)
 _MIN_ENGLISH_WORD_COUNT = 2
 
 
@@ -88,21 +77,9 @@ WARNING_FIX = (
     "直前の文または入力本文を、内容を保って日本語で書き直してください。"
     "識別子・コマンド・正式名・逐語引用は原表記を保ち、訂正後に同じ呼び出しを再発行してください。"
 )
-"""表示と後続の操作の取り違えを防ぐ、モデル自身による書き直し。"""
 
 
 def check_text(text: str) -> tuple[CheckOutcome, str | None]:
-    """文字列の記述言語を判定し、3値で結果を返す。
-
-    判定対象テキストは、フェンス付きコードブロック・インラインコード・URL・機械可読な返却行を
-    除外した地の文である。
-    長さ下限を適用しない2条件（英語だけの地の文、先頭の談話標識）を先に判定し、
-    どちらにも該当しない場合だけ長さ下限付きの語数比判定へ進む。
-
-    Returns:
-        (判定結果, 警告本文またはNone)のタプル。
-        SKIPまたはPASSの場合、警告本文はNoneを返す。
-    """
     plain_text = _plain_text(text)
     if _has_foreign_word(plain_text):
         return (

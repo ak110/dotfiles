@@ -1,4 +1,4 @@
-"""依存を導入する前の update-dotfiles が読むため、標準ライブラリだけで動かす。 pyfltr: allow-comment"""
+"""依存を導入する前の update-dotfiles が読むため、標準ライブラリだけで動かす。 pyfltr: allow-comment(判断の理由)"""
 
 import errno
 import http.client

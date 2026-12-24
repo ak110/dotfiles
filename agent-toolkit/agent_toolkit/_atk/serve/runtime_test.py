@@ -1,10 +1,8 @@
-"""serveの各監視の開始・join待機と、同じloopの独立taskの進行を検証する。"""
-
 import asyncio
 import json
 import pathlib
 import threading
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 import watchdog.observers.api
@@ -17,7 +15,6 @@ from agent_toolkit._atk.serve import plans, runtime, sessions, state, wi_operati
 async def test_failed_sync_retries_and_clears_error_without_remote_changes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failures: int
 ) -> None:
-    """失敗した同期を再試行し、差分のない成功でも表示を復旧する。定期の失敗は2回目から警告する。  pyfltr: allow-comment"""
     operations = wi_operations.Operations(tmp_path)
     calls: list[str] = []
     recovered = asyncio.Event()
@@ -67,8 +64,16 @@ async def test_background_sync_loop_does_not_sync_after_stop_request(
     monkeypatch.setattr(operations, "background_sync", lambda *_args, **_options: started.append("sync"))
     current_state = state.ServeState(tmp_path)
     current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), current_state)
+    waiting = asyncio.Event()
+    wait = current.sync_requested.wait
+
+    async def observed_wait() -> Literal[True]:
+        waiting.set()
+        return await wait()
+
+    monkeypatch.setattr(current.sync_requested, "wait", observed_wait)
     task = asyncio.create_task(current.background_sync_loop())
-    await asyncio.sleep(0.05)
+    await waiting.wait()
     current_state.stop_requested.set()
     current.sync_requested.set()
 
@@ -251,7 +256,6 @@ async def test_shutdown_during_response_start_ends_the_body_after_the_start_is_s
             starting.set()
             await release.wait()
         else:
-            # Hypercornは、開始の送信が終わる前の本文を例外にする。  pyfltr: allow-comment
             assert sent, "開始を送り終える前に本文を送った"
         sent.append(message["type"])
 

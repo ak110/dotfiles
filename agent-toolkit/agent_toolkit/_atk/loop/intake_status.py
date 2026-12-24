@@ -55,7 +55,6 @@ def _plain_segments(reason: str) -> Iterator[str]:
 
 
 def zoned_time(value: object) -> datetime.datetime | None:
-    """日付とタイムゾーンがそろう時刻だけを受け取る。  pyfltr: allow-comment"""
     if not isinstance(value, str) or not _ZONED_ISO.fullmatch(value):
         return None
     try:
@@ -72,14 +71,12 @@ def _review_time(reason: object) -> datetime.datetime | None:
 
 
 def event_reference(value: object) -> bool:
-    """本文でなく、記録を参照できる単一の識別子に限る。  pyfltr: allow-comment"""
     return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_./:#-]{0,159}", value) is not None
 
 
 def reconsideration(
     decision: Mapping[str, object], now: datetime.datetime
 ) -> tuple[Literal["ready", "pending", "unset"], datetime.datetime | None]:
-    """保留の再開条件を表示用に分類する。正式WIの状態や承認は変えない。  pyfltr: allow-comment"""
     if "reconsideration" not in decision:
         at = _review_time(decision.get("reason"))
     else:
@@ -133,11 +130,6 @@ def _load(path: pathlib.Path) -> object:
 
 
 def capture_unsorted(session: str, lines: Iterable[tuple[str, str]]) -> None:
-    """担当`session`の改善点の行と、その本文の所在の組を、対象のリポジトリなどを決めずに受付へ保存する。
-
-    同じ担当が通知と返却へ残した同じ行は1件にし、取り込みのやり直しでも増やさない。
-    受付を読めない時は、記録を書き換えずに例外を出す。  pyfltr: allow-comment
-    """
     path = state_paths.state_dir() / "improvement-intake.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(path.with_suffix(".lock"), timeout=10):
@@ -153,7 +145,6 @@ def capture_unsorted(session: str, lines: Iterable[tuple[str, str]]) -> None:
 
 
 def unsorted_count() -> int:
-    """対象のリポジトリも処置も決まっていない改善点の件数。受付を読めなければ0とする。  pyfltr: allow-comment"""
     try:
         records = _load(state_paths.state_dir() / "improvement-intake.json")
     except OSError, ValueError, RecursionError:

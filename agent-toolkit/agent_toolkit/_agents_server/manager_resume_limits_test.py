@@ -1,8 +1,5 @@
-"""`_agents_server/manager_resume.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import datetime
 import pathlib
@@ -37,7 +34,6 @@ async def test_overloaded_turn_resumes_same_session_and_publishes_resumed_result
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """起動後の過負荷は失敗を公開せず、待機の後に同じsessionで継続し、継続したturnの結果を終了時の結果として返す。"""
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda _m, **_kwargs: [("codex", "gpt-6.1-sol", "high")]
     )
@@ -98,7 +94,6 @@ async def test_overload_limit_publishes_last_failure_and_excludes_candidate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """3回の継続も過負荷で終われば、最後の失敗を現行の形で公開し、候補を次回の除外対象に記録する。"""
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda _m, **_kwargs: [("codex", "gpt-6.1-sol", "high")]
     )
@@ -151,7 +146,6 @@ async def test_claude_usage_limit_waits_and_resumes_same_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """起動直後にWeekly limitか5時間の利用上限で拒否されても失敗を公開せず、解除後に同じsessionで続けた結果を返す。"""
     monkeypatch.setattr(claude_usage_limit, "RECHECK_SECONDS", 0.05)
     streams = [
         _rejected_stream(limit_type, None, before_init=before_init, session_id="claude-limited"),
@@ -183,7 +177,6 @@ async def test_claude_usage_limit_keeps_waiting_while_rejection_continues(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """継続のturnも拒否される間は待機へ戻り、回数で打ち切らずに解除後の結果を返す。"""
     limit_policies.use(monkeypatch, "claude", wait="always")
     monkeypatch.setattr(claude_usage_limit, "RECHECK_SECONDS", 0.02)
     rejected = [_rate_limit_event("rejected", "seven_day"), _usage_limit_result()]
@@ -267,10 +260,8 @@ async def test_claude_overage_rejection_still_switches_candidate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """待機の対象外（`overage`）の拒否は従来どおり次の候補へ切り替え、新しい形式の理由で記録する。"""
     streams = [_rejected_stream("overage", None, before_init=False, session_id="claude-overage")]
     async with _usage_limited_manager(monkeypatch, streams) as (manager, _client, codex):
-        # 切替先のCodex候補はモデル出力を返さないため、可用性確認の上限まで待つ時間を短くする。
         monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.3)
         response = await manager.start("execute", "作業する", str(tmp_path))
 
@@ -285,7 +276,6 @@ async def test_legacy_claude_rate_limit_record_does_not_skip_candidate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """Claudeの429に利用枠の種類を付ける前の除外理由`429`では候補を除外せず、その候補で起動し直す。"""
     stop_reasons.record("execute", "delegate", ("claude", "opus", "high"), "429", now=datetime.datetime.now(datetime.UTC))
     streams = [[SystemMessage("claude-legacy"), AssistantMessage("進行"), ResultMessage("状態: completed\n結果: 完了")]]
     async with _usage_limited_manager(monkeypatch, streams) as (manager, _client, codex):

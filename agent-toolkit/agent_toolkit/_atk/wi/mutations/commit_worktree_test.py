@@ -108,7 +108,6 @@ def test_adopt_without_commit_records_commit_found_by_wi_trailer(
 def test_adopt_with_commit_also_records_commits_found_by_wi_trailer(
     specified: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`--commit`を指定しても、同じWIの印を持つcommitを重複なく合わせて記録する。  pyfltr: allow-comment"""
     notes, target, source = _notes_and_target(tmp_path)
     git_repository.git_output(notes, "add", ".")
     git_repository.git_output(notes, "commit", "-q", "-m", "base")

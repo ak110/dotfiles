@@ -1,5 +1,3 @@
-"""Stopが質問・完遂・送達の意味判断をエージェント向け文書へ委ねる契約。"""
-
 import json
 
 import pytest
@@ -41,7 +39,6 @@ def test_codex_stop_returns_nonblocking_diagnostics(monkeypatch, capsys, scenari
 @pytest.mark.parametrize("task_type", (None, "Agent", "Bash", "MCP"))
 @pytest.mark.parametrize("active", [False, True])
 def test_stop_language_distinguishes_pending_async_work(tmp_path, monkeypatch, runtime, task_type, active):
-    """途中待機の免除はClaudeだけに限り、他ホストの完了本文を保護する。"""
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("response_language_advisor",))
@@ -64,7 +61,6 @@ def test_stop_language_distinguishes_pending_async_work(tmp_path, monkeypatch, r
 
 
 def test_reported_background_wait_is_not_language_blocked(tmp_path, monkeypatch):
-    """背景Bashを待つ実際の報告文を、待機を終える指示へ読み替えない。"""
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("response_language_advisor",))

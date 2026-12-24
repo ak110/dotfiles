@@ -1,9 +1,3 @@
-"""着手後のWIの更新と、撤去したWIの版の照合の旧い入力で、統合・採否・表示が止まらないことを公開CLIで通す。
-
-準備と操作は`agent_toolkit/_testing/process_flow_support.py`を`process_flow_e2e_test.py`と共有する。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import json
@@ -24,7 +18,6 @@ from agent_toolkit._testing.process_flow_support import _other_notes as _other_n
 from agent_toolkit._testing.process_flow_support import _push_wi_update as _push_wi_update
 from agent_toolkit._testing.process_flow_support import _state as _state
 
-# 実Gitとprivate-notesの送信、統合の子プロセスを段ごとに動かすため、既定の10秒では-n 2の並列で足りない。  pyfltr: allow-comment
 pytestmark = pytest.mark.timeout(120)
 
 _STALE = "0" * 40

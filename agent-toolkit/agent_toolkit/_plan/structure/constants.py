@@ -26,7 +26,6 @@ PLAN_H2_LEGACY_PROGRESS: str = "進捗ログ"
 PLAN_H2_ALIASES: dict[str, tuple[str, ...]] = {
     PLAN_H2_PROGRESS: (PLAN_H2_PROGRESS, PLAN_H2_LEGACY_PROGRESS),
 }
-"""新書式の固定H2と、読み取り互換で受理する旧見出しの対応。"""
 
 _PLAN_H2_CANONICAL_BY_ALIAS: dict[str, str] = {
     alias: canonical for canonical, aliases in PLAN_H2_ALIASES.items() for alias in aliases
@@ -35,22 +34,17 @@ _PLAN_H2_CANONICAL_BY_ALIAS: dict[str, str] = {
 PLAN_METADATA_H3: str = "計画メタ情報"
 
 PLAN_METADATA_DETAIL_FIELD: str = "計画ファイル（詳細）"
-"""改訂前の二ファイル計画が持つ計画ファイル（詳細）の参照項目。読み取り互換専用。"""
 
 PLAN_METADATA_RELATED_WI_FIELD: str = "関連WI"
-"""新書式計画ファイル（メイン）が入力したWIファイル名と要約を持つ項目。"""
 
 PLAN_METADATA_LEGACY_DETAIL_FIELD: str = "実装詳細"
-"""読み取り互換で受理する旧形式の計画ファイル（詳細）参照項目。"""
 
 PLAN_METADATA_LEGACY_RELATED_FEEDBACK_FIELD: str = "関連フィードバック"
-"""読み取り互換で受理する改名前の`関連WI`項目。"""
 
 PLAN_METADATA_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     PLAN_METADATA_DETAIL_FIELD: (PLAN_METADATA_DETAIL_FIELD, PLAN_METADATA_LEGACY_DETAIL_FIELD),
     PLAN_METADATA_RELATED_WI_FIELD: (PLAN_METADATA_RELATED_WI_FIELD, PLAN_METADATA_LEGACY_RELATED_FEEDBACK_FIELD),
 }
-"""計画メタ情報の項目名と、読み取り互換で受理する旧名称の対応。"""
 
 _PLAN_METADATA_CANONICAL_BY_FIELD_ALIAS: dict[str, str] = {
     alias: canonical for canonical, aliases in PLAN_METADATA_FIELD_ALIASES.items() for alias in aliases
@@ -63,7 +57,6 @@ PLAN_METADATA_MAIN_FIELDS: tuple[str, ...] = (
     "作業種別",
     "ベースコミット",
 )
-"""新書式計画ファイル（メイン）の計画メタ情報が持つ項目と順序。"""
 
 PLAN_METADATA_CURRENT_FIELDS: tuple[str, ...] = (
     "起動経路",
@@ -71,13 +64,10 @@ PLAN_METADATA_CURRENT_FIELDS: tuple[str, ...] = (
     PLAN_METADATA_RELATED_WI_FIELD,
     "作業種別",
 )
-"""現行の計画ファイルと8節形式の計画が持つ計画メタ情報の固定4項目。"""
 
 PLAN_METADATA_BUG_FIELD: str = "計画ファイル（バグ）"
-"""8節形式のバグ対応計画だけが末尾に持つ計画メタ情報。読み取り互換専用。"""
 
 PLAN_METADATA_FALLBACK_H2: tuple[str, ...] = ("目的", "実装契約", "背景")
-"""正規配置を持たない既存計画で計画メタ情報を読み取る旧配置。読み取り専用の互換形式として使う。"""
 
 PLAN_PROGRESS_TABLE_HEADER: tuple[str, ...] = ("日時", "完了した工程", "結果・特記事項")
 
@@ -99,16 +89,10 @@ CAUSE_RECORD_REQUIRED_LABELS: dict[str, str] = {
     ),
     "確認": "直ったことを確かめた方法と結果",
 }
-"""原因分析の記録がバグ単位ごとに必ず持つ行の行頭語と、その行に書く内容。
-
-定義元は`agent-basics:bugfix`の`SKILL.md`「記録」で、書く内容はその文言を写す。
-"""
+"""定義元は`agent-basics:bugfix`の`SKILL.md`「記録」で、書く内容はその文言を写す。 pyfltr: allow-comment(連動先)"""
 
 CAUSE_RECORD_OPTIONAL_LABELS: dict[str, str] = {
     "類似見直し": "探した範囲と、一緒に直した箇所",
     "再発": "防げなかった理由の区分の語で始め、前回の対策の所在と種類、今回の対策が原因にどう作用するか",
 }
-"""任意の行と、条件が成立した時だけ加える行の行頭語と、その行に書く内容。
-
-書く内容の定義元は`agent-basics:bugfix/SKILL.md`「記録」と「再発していた時」である。  pyfltr: allow-comment
-"""
+"""書く内容の定義元は`agent-basics:bugfix/SKILL.md`「記録」と「再発していた時」である。 pyfltr: allow-comment(連動先)"""

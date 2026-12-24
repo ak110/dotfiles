@@ -24,7 +24,6 @@ lazy from agent_toolkit._atk.completion_correction import HOLD_NEXT_ACTION, HOLD
 lazy from agent_toolkit._common import completion_exit, transcript
 
 type LaneCleanup = Callable[[pathlib.Path | None], dict[str, Any]]
-"""会話の終わりにレーンの資源を回収する処理。レーンはこのモジュールの上に載るため、起動側が渡す。  pyfltr: allow-comment"""
 
 _NO_VALUE = frozenset(
     {
@@ -142,7 +141,6 @@ class Target:
 
 
 def is_interactive_codex(argv: list[str]) -> bool:
-    """Codexの通常起動またはresume起動だけを受理する。"""
     if not argv or pathlib.Path(argv[0]).name not in {"codex", "codex.exe"}:
         return False
     index = 1
@@ -220,12 +218,11 @@ def _target(process: psutil.Process) -> Target | None:
         stat = executable.stat()
         # 実体の名前は導入形態により対話CLIの名前と一致しない。
         # Claude Codeのネイティブ導入では実体がバージョンを名前に持つファイルであり、
-        # npm導入ではNode.jsの実体となるため、argv[0]の名前も判定材料へ含める。
+        # npm導入ではNode.jsの実体となるため、argv[0]の名前も判定材料へ含める。 pyfltr: allow-comment(外部制約)
         names = {executable.name.lower()}
         if argv:
             names.add(pathlib.Path(argv[0]).name.lower())
         if names & {"codex", "codex.exe"}:
-            # pytoolsのPOSIX配布は公式実体をこの名前のシンボリックリンク経由で起動する。
             if (
                 executable.name.lower() in {"codex", "codex.exe"}
                 and argv
@@ -286,7 +283,8 @@ def _same_process(target: Target) -> bool:
 def _function_hook_dir() -> pathlib.Path | None:
     """Function hooksと共有する目印の置き場所を返す。
 
-    Pythonの一時ディレクトリは、Function hooks側と異なる位置を指し得るため使わない。  pyfltr: allow-comment
+    Pythonの一時ディレクトリは、Function hooks側と異なる位置を指し得るため使わない。
+    pyfltr: allow-comment(判断の理由)
     """
     root = _host_homes.claude_config_dir()
     return root / _FUNCTION_HOOK_DIR if root.is_absolute() else None
@@ -302,7 +300,8 @@ def function_hook_paths(session_id: str) -> tuple[pathlib.Path, pathlib.Path] | 
 def _request_hook_exit(target: Target, session_id: str | None) -> bool:
     """読込目印が今の本体プロセスの開始より新しい時だけ、終了を要求する。
 
-    Function hooksなしで再開した会話には、以前の起動の古い目印が残り得るためである。  pyfltr: allow-comment
+    Function hooksなしで再開した会話には、以前の起動の古い目印が残り得るためである。
+    pyfltr: allow-comment(判断の理由)
     """
     if target.host != "claude" or not session_id:
         return False
@@ -320,7 +319,6 @@ def _request_hook_exit(target: Target, session_id: str | None) -> bool:
 
 
 def sweep_function_hook_files(*, keep_session_id: str | None = None, clear: bool = False) -> None:
-    """期限切れの読込目印・終了要求・利用上限・従来の保存先に残る圧縮の判定記録を回収する。clearでは現行IDも削除する。"""
     directory = _function_hook_dir()
     if directory is None or not directory.is_dir():
         return
@@ -356,7 +354,6 @@ def sweep_function_hook_files(*, keep_session_id: str | None = None, clear: bool
                 f"{pattern.removesuffix('*.txt')}{keep_session_id}."
             )
             own = own_paths and (path in own_paths or resume_own or ui_name is not None and ui_name[1] == keep_session_id)
-            # 開かれていて消せないファイルは次の掃引へ残し、ほかのファイルの回収を続ける。 pyfltr: allow-comment
             with contextlib.suppress(OSError):
                 if clear if own else path.stat().st_mtime < threshold:
                     path.unlink()
@@ -368,17 +365,6 @@ def request_termination(
     before_signal: Callable[[Target], None] | None = None,
     defer_to_hook: bool = True,
 ) -> tuple[Literal["unsupported", "changed", "exit_requested", "terminating"], Target | None]:
-    """停止対象を停止直前に再識別し、一致した場合だけ単一PIDへ終了要求を送る。 pyfltr: allow-comment
-
-    標準出力と標準エラーへは何も書かない。hookのように出力の形式が別に決まっている
-    呼び出し元からの実行を可能にするためである。
-    戻り値の状態は次のとおりとする。
-
-    - `unsupported`: 現在の対話CLI本体を一意に識別できない
-    - `changed`: 識別後に対象が変化したため停止しない
-    - `exit_requested`: Claude Codeのターン完了時に`/exit`を実行する
-    - `terminating`: 単一PIDへ終了要求を送った
-    """
     target = identify_current_host()
     if target is None:
         return "unsupported", None

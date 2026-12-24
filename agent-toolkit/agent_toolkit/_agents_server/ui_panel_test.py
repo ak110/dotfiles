@@ -11,7 +11,6 @@ def test_cost_entry_does_not_turn_unreadable_record_into_zero(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """原本の解釈失敗を空の費用として返さない。"""
     path = tmp_path / "broken.jsonl"
     path.write_text("{\n", encoding="utf-8")
     monkeypatch.setattr(

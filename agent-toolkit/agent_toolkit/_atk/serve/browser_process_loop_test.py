@@ -34,7 +34,6 @@ _REFRESH_LOG = "document.dispatchEvent(new CustomEvent('atk-observation', {detai
 
 
 def _write_orchestrators(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, running: bool) -> list[str]:
-    """3世代のオーケストレーターの記録（各世代130往復）を作り、全発話を古い順に返す。  pyfltr: allow-comment"""
     state_root = tmp_path / "state" / "agent-toolkit"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
     supervisor = state_root / "process-loop" / "supervisor"
@@ -87,7 +86,6 @@ def _summary_value(status: playwright.async_api.Locator, label: str) -> playwrig
 
 
 async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.Any]:
-    """状況欄の部品と見えている稼働状況の位置を、同じ描画の中で比べられる形で返す。  pyfltr: allow-comment"""
     return await page.evaluate(
         """() => {
           const box = node => node.getBoundingClientRect().toJSON();
@@ -110,7 +108,6 @@ async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.An
 
 
 def _assert_status_is_compact(layout: dict[str, typing.Any]) -> None:
-    """場所の選択・タブ・見えている稼働状況は重ならず、横にあふれず、直下から本文を読める。  pyfltr: allow-comment"""
     assert layout["headings"] == 0, layout
     parts = [part for part in (layout["place"], layout["tabs"], *layout["items"], layout["stamp"]) if part]
     for part in parts:
@@ -164,7 +161,6 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
             await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
             await page.wait_for_timeout(100)
         assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
-        # pyfltr: allow-comment 状況欄は稼働だけで低く保ち、欄の中にスクロールバーを出さない。
         status = await page.locator("#process-loop-status").evaluate(
             "element => ({height: element.getBoundingClientRect().height / innerHeight,"
             " scroll: element.scrollHeight - element.clientHeight,"
@@ -189,10 +185,8 @@ async def test_new_utterances_appear_while_screen_is_open(
     status_release = asyncio.Event()
     hold_status = functools.partial(_hold_route, started=asyncio.Event(), release=status_release)
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        # pyfltr: allow-comment 状況欄の表示を発話の初回表示より後にし、状況欄が伸びて発話の欄が縮む順序に固定する。
         await page.route("**/api/process-loop/status*", hold_status, times=1)
         await page.clock.install()
-        # pyfltr: allow-comment 状況欄の取得時に欄を広げ、発話の欄を末尾とみなす距離より大きく縮める。
         await page.set_viewport_size({"width": 360, "height": 800})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-log-button").click()
@@ -205,7 +199,6 @@ async def test_new_utterances_appear_while_screen_is_open(
             await page.locator("#process-loop-status").evaluate("el => el.style.minHeight = '16rem'")
             status_release.set()
         await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
-        # pyfltr: allow-comment 縮んだ量が末尾とみなす距離（48px）を超えないと、追従を保つ処理を通らない。
         assert height_before - await scroller.evaluate("element => element.clientHeight") > 48
         await expect(events.last).to_be_in_viewport()
         with record.open("a", encoding="utf-8") as stream:
@@ -380,7 +373,6 @@ async def test_unreadable_answer_is_explained_in_japanese_until_it_is_readable(
 async def test_continuing_failures_do_not_create_another_request(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure_host: str | None
 ) -> None:
-    """失敗が続いていても、画面にユーザーへの依頼を重ねない。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     state_path = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "state.json"
     state = json.loads(state_path.read_text(encoding="utf-8"))

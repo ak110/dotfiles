@@ -47,7 +47,6 @@ def enabled_version(installed: list[object], plugin_id: str) -> str | None:
 
 
 def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path, tag: str) -> Path | None:
-    """Codexで有効なプラグインのキャッシュ内の起動スクリプトのパスを返す。"""
     codex = common.resolve_executable("codex")
     if codex is None:
         logger.info(
@@ -128,11 +127,6 @@ def run(
     arguments: Sequence[str] = (),
     readiness: Callable[[Sequence[str]], bool] | None = None,
 ) -> post_apply_outcome.PostApplyOutcome:
-    """実在する起動スクリプト群のuv環境を構築する。
-
-    uv環境の構築は導入に当たるため、構築できない場合は警告だけを出力してスキップと数える。
-    uvのキャッシュだけへ作用し設定を変えないため、変更なしを返す。
-    """
     resolved = resolve_targets(targets, tag=tag)
     if resolved is None:
         return post_apply_outcome.PostApplyOutcome()
@@ -227,11 +221,6 @@ def prepare_targets(targets: Callable[[], list[Path]], *, tag: str) -> PreparedT
 
 
 def cleanup_prepared(prepared: PreparedTargets, *, approved_commands: Sequence[Sequence[str]]) -> None:
-    """実際に準備した全有効rootの依存環境を保持し、full更新後の旧資源を回収する。
-
-    準備に成功しても承認されなかったrootの環境は保持し、更新器の登録は行わない。
-    旧形式の対象が登録されている間は、その配布物のhookとMCPが使う共有環境を特定できないため、共有環境を回収しない。
-    """
     started = time.monotonic()
     commands = prepared.commands
     try:
@@ -325,7 +314,6 @@ def agent_toolkit_targets(
     codex_relative: Path,
     tag: str,
 ) -> list[Path]:
-    """Claude CodeとCodexが実際に参照するagent-toolkitの配布物内のファイルを重複なく列挙する。"""
     claude = claude_plugin_scripts(
         installed_plugins_path,
         plugin_id=_AGENT_TOOLKIT_ID,
@@ -348,7 +336,6 @@ def claude_plugin_scripts(
     relative_path: Path,
     tag: str,
 ) -> list[Path]:
-    """Claude Codeのplugin一覧から指定した起動スクリプトのパスを返す。"""
     try:
         data = json.loads(installed_plugins_path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -418,11 +405,6 @@ def warmup(
 
 
 def _environment_key(root: Path, python: Path, *, target: Path, tag: str) -> Path | None:
-    """配布rootの共有依存環境を返す。旧形式の依存定義と固定内容が残る配布rootはNone。  pyfltr: allow-comment
-
-    旧形式（配布rootにuvのプロジェクトを置く形式）は、その配布物自身の起動部分だけが準備できる。
-    更新に失敗して有効な配布物が旧形式のまま残った場合に、更新後の起動部分で準備せず再更新を案内する。
-    """
     try:
         return plugin_environment.project_environment(root, os.environ, python_executable=python)
     except FileNotFoundError:
@@ -480,10 +462,6 @@ def _bootstrap(path: Path, python: Path) -> list[str]:
 
 
 def run_command(cmd: Sequence[str], *, target: str, tag: str) -> bool:
-    """環境を構築するコマンドを上限時間付きで1回実行し、対象・終了コード・所要時間を記録する。
-
-    失敗は警告として記録し、構築できた場合は真を返す。
-    """
     return _run_command(cmd).report(target=target, tag=tag)
 
 
@@ -521,7 +499,6 @@ class CommandOutcome:
         return self.error or common.format_cli_error(self.result)
 
     def report(self, *, target: str, tag: str) -> bool:
-        """標準出力・標準エラーを対象と対応付け、成功と失敗の診断を表示する。"""
         if self.ok:
             logger.info(
                 log_format.format_status(tag, f"環境構築を確認 (exit 0、{self.elapsed:.1f}秒): {target}"),
@@ -544,7 +521,6 @@ class CommandOutcome:
 
 
 def _uv_dependency_failure(error: Exception) -> bool:
-    """uv自身が依存を取得できず、スクリプトの開始前に失敗した診断だけを選ぶ。 pyfltr: allow-comment"""
     if not isinstance(error, subprocess.CalledProcessError) or error.returncode not in {1, 2}:
         return False
     stderr = common.strip_ansi(error.stderr or "").lstrip()
@@ -564,7 +540,6 @@ def run_with_uv_dependency_retry(
     *,
     deadline: float,
 ) -> subprocess.CompletedProcess[str] | None:
-    """uvが対象の処理を起動する前に依存の取得で失敗した場合だけ再試行する。 pyfltr: allow-comment"""
     result: subprocess.CompletedProcess[str] | None = None
 
     def attempt(remaining: float) -> subprocess.CompletedProcess[str] | None:
@@ -585,7 +560,6 @@ def run_with_uv_dependency_retry(
 async def check_command(
     command: Sequence[str], *, environment: Mapping[str, str] | None = None, timeout: float | None = None
 ) -> CommandOutcome:
-    """依存確認を非同期に待ち、取消し・時間切れでも所有する子孫を回収する。"""
     started = time.monotonic()
     result = None
     error = ""
@@ -597,7 +571,6 @@ async def check_command(
             )
             output = asyncio.create_task(process.communicate())
             try:
-                # 期限を過ぎても、回収前にパイプへ届いた診断を同じ読み手から受け取る。
                 await asyncio.wait([output])
             finally:
                 descendants = (

@@ -1,5 +1,3 @@
-"""エンジンごとの会話の記録で、送った依頼が入ったかを照合する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -17,7 +15,6 @@ _ASKED = f"依頼\n{message_format.request_marker(12)}"
 
 
 def _lines(engine: str, text: str) -> list[object]:
-    """最初の行は案内だけの入力、次は依頼、最後は依頼を引用した応答。  pyfltr: allow-comment"""
     if engine == "claude":
         return [
             {"type": "user", "message": {"content": "案内"}},
@@ -51,7 +48,6 @@ def test_only_the_recorded_input_counts(engine: str, tmp_path: pathlib.Path, mon
 def test_claude_followup_is_read_only_when_the_model_answered_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """キューに入っただけの追送は記録に数えず、応答が続くまでは読まれたとしない。  pyfltr: allow-comment"""
     path = tmp_path / "record.jsonl"
     monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id: (path,))
     lines = [

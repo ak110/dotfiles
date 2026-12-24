@@ -1,5 +1,3 @@
-"""shell_checksの契約テスト。"""
-
 import pytest
 
 from agent_toolkit._testing.pretooluse_support import _additional_context, _plan_file_state_env, _run
@@ -48,7 +46,6 @@ from agent_toolkit._testing.shell_checks_support import _existing_work_contract 
     ],
 )
 def test_container_root_bind_mount_warning(tmp_path, codex, command, warned):
-    """公開hookで起動位置・ユーザー・bind mountの組み合わせを判定し、遮断しない。"""
     result = _run(
         {"tool_name": "Bash", "tool_input": {"command": command}, **({"turn_id": "t"} if codex else {})},
         env_overrides=_plan_file_state_env(tmp_path),

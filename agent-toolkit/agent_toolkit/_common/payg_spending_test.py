@@ -20,6 +20,7 @@ from agent_toolkit._common import (
     state_paths,
     usage_observation,
 )
+from agent_toolkit._testing import legacy_registry
 
 _SUNDAY = datetime.datetime(2026, 12, 6, tzinfo=payg_budget.JST)
 _NOW = _SUNDAY + datetime.timedelta(days=2, hours=10)
@@ -372,7 +373,6 @@ def test_restart_after_end_reconciles_once(tmp_path, spending, clock, monkeypatc
 
 
 def test_settlement_cut_off_between_the_wallet_and_the_turn_is_redone(spending, monkeypatch):
-    """atk serveの停止は精算の終わりを待たないため、途中で終わった精算は次の精算でやり直す。  pyfltr: allow-comment"""
     _fixed_estimates(monkeypatch, spending, {"cut": 10})
     turn = spending.open(_status(), launch="s", turn="1", model="cut", role="delegate", session_id="s")
     spending.end(turn, "finished")
@@ -459,12 +459,12 @@ def test_restart_requires_completion_of_same_turn_and_charges(spending, clock, t
     spending.open(_status(), launch="s", turn="1", model="ten", role="delegate", session_id="s")
     clock.now += datetime.timedelta(seconds=30)
     state = tmp_path / "state"
-    session_registry.publish(
+    legacy_registry.publish(
         "s",
         engine="claude",
         cwd=str(tmp_path),
         turn_seq=seq,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         state_root=state,
         session_updated_at=clock.now.isoformat(),
     )
@@ -478,15 +478,15 @@ def test_restart_requires_completion_of_same_turn_and_charges(spending, clock, t
 def test_restart_settles_a_turn_completed_after_the_conversation_moved_to_a_runner(spending, clock, tmp_path, monkeypatch):
     _fixed_estimates(monkeypatch, spending, {"ten": 10})
     state = tmp_path / "state"
-    session_registry.publish(
+    legacy_registry.publish(
         "s",
         engine="claude",
         cwd=str(tmp_path),
         turn_seq=1,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         state_root=state,
     )
-    assert session_registry.release("s", reason="stopped", state_root=state)
+    legacy_registry.release("s", reason="stopped", state_root=state)
     row = {"engine": "claude", "cwd": str(tmp_path), "status": "completed", "launch_kind": "delegate"}
     unset = dict.fromkeys(("model", "effort", "model_type"))
     with agents_db.connect(state) as connection:
@@ -521,7 +521,7 @@ def test_local_retry_checks_current_capacity(spending, monkeypatch):
 def _write_claude_record(
     root: pathlib.Path, session_id: str, moments: list[datetime.datetime], *, untimed_cost: float | None = None, name: str = ""
 ) -> pathlib.Path:
-    """Claude Codeの会話の記録を書く。`untimed_cost`は実機と同じ時刻なしの`cost-state`を末尾に置く。 pyfltr: allow-comment"""
+    """`untimed_cost`は実機と同じ時刻なしの`cost-state`を末尾に置く。 pyfltr: allow-comment(外部制約)"""
     path = root / "claude" / "projects" / "work" / f"{name or session_id}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     entries: list[dict[str, object]] = [
@@ -545,10 +545,6 @@ def _unit() -> float:
 
 
 def test_untimed_cost_state_and_subagents_are_itemized(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """20261216-013328-001の完成条件1・5: 時刻なしの`cost-state`があっても期間内の明細で出す。
-
-    サブエージェントの応答も数える。 pyfltr: allow-comment
-    """
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     start = _NOW - datetime.timedelta(hours=1)
     parent = _write_claude_record(tmp_path, "parent", [start - datetime.timedelta(hours=1), _NOW], untimed_cost=999.0)
@@ -582,10 +578,6 @@ def _settled_turn(
 def test_turn_without_responses_waits_for_late_responses_then_settles(
     spending: payg_spending.Spending, clock: _Clock, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, late: int | None
 ) -> None:
-    """完成条件2・4: 応答の無いturnは0ドルで精算する。
-
-    終了の記録の後に届いた応答は、そのturnの実績に数える。 pyfltr: allow-comment
-    """
     _settled_turn(spending, clock, monkeypatch)
     moments = [] if late is None else [clock.now + datetime.timedelta(minutes=late)]
     _write_claude_record(tmp_path, "s", moments or [_NOW - datetime.timedelta(days=1)])
@@ -603,7 +595,6 @@ def test_turn_without_responses_waits_for_late_responses_then_settles(
 def test_unreadable_turn_is_not_settled_as_zero(
     spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """完成条件2: 記録を読めないturnは0ドルにせず、仮計上のまま残す。 pyfltr: allow-comment"""
     _settled_turn(spending, clock, monkeypatch)
     clock.now += datetime.timedelta(seconds=payg_spending.LATE_RESPONSE_SECONDS)
     spending.settle()
@@ -613,10 +604,6 @@ def test_unreadable_turn_is_not_settled_as_zero(
 def test_stale_reservations_are_settled_before_judging_and_refusal_explains(
     spending: payg_spending.Spending, clock: _Clock, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """完成条件3: 終わったturnの仮計上が多数残っても、実額が予算内なら新しいturnが始まる。
-
-    超える時は内訳を示して拒否する。 pyfltr: allow-comment
-    """
     _fixed_estimates(monkeypatch, spending, {"thirty": 30.0})
     for launch in ("a", "b", "c"):
         turn = spending.open(_status(), launch=launch, turn="1", model="thirty", role="delegate", session_id=launch)
@@ -633,7 +620,6 @@ def test_stale_reservations_are_settled_before_judging_and_refusal_explains(
 def test_failed_turns_before_output_are_not_estimate_samples(
     spending: payg_spending.Spending, clock: _Clock, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """完成条件6: 起動直後に失敗したturnは精算するが、見込み額の標本に入れない。 pyfltr: allow-comment"""
     actuals = iter((4.0, 4.0, 4.0, 0.1, 0.1, 0.1))
     monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_SUNDAY.date(): next(actuals)})
     for index, outcome in enumerate(("finished",) * 3 + ("failed",) * 3):
@@ -664,9 +650,9 @@ def test_delegate_leaves_room_for_recent_orchestrator_on_a_different_model(spend
 
 def _publish(tmp_path: pathlib.Path, session_id: str, connection: str = "payg") -> pathlib.Path:
     state = tmp_path / "state"
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd=str(tmp_path),
         state_root=state,
@@ -681,7 +667,6 @@ def _confirmed(spending: payg_spending.Spending, clock: _Clock) -> float:
 
 
 def _judged(spending: payg_spending.Spending, clock: _Clock) -> float:
-    """判定に使う合計（確定額と実績）。  pyfltr: allow-comment"""
     wallet = payg_spending.topology("claude", "shared", "host-a")
     confirmed = _confirmed(spending, clock)
     return confirmed + spending._ledger().totals(wallet, _SUNDAY.date())[0] / payg_spending.MICRO_USD
@@ -701,10 +686,6 @@ def test_settled_turns_are_counted_once(
     cumulative: bool,
     late_bind: bool,
 ) -> None:
-    """精算済みのturnを持つ週で、判定の合計がusageの推定使用額と一致する。  pyfltr: allow-comment
-
-    時刻のない累計額だけを持つ会話でも、会話IDを結び付ける前に観測した額も、実績と重ねない。
-    """
     _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
     untracked = clock.now - datetime.timedelta(minutes=30)
     turn = spending.open(
@@ -731,10 +712,6 @@ def test_subagent_responses_are_counted_once_in_usage_and_in_the_judgement(
     monkeypatch: pytest.MonkeyPatch,
     cumulative: str,
 ) -> None:
-    """サブエージェントを使った会話でも、判定の合計がusageの推定使用額と一致する。  pyfltr: allow-comment
-
-    `cost-state`の累計はサブエージェント分を含むため、累計より前の子の応答は重ねず、後の応答は足す。
-    """
     _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
     turn = spending.open(_status(budget=1000.0), launch="l", turn="1", model="ten", role="delegate", session_id="s")
     _publish(tmp_path, "s")
@@ -750,7 +727,6 @@ def test_subagent_responses_are_counted_once_in_usage_and_in_the_judgement(
     clock.now += datetime.timedelta(minutes=1)
     assert _usage(tmp_path, clock) == pytest.approx(4 * _unit()), "親2件と子2件を1回ずつ数える"
     if cumulative != "timed":
-        # 時刻のある累計からはturnの分を分けられず、実績を計上しないまま確定額で数える。  pyfltr: allow-comment
         spending.end(turn, "finished")
         spending.settle()
     assert _judged(spending, clock) == pytest.approx(4 * _unit())
@@ -761,7 +737,6 @@ def test_subagent_responses_are_counted_once_in_usage_and_in_the_judgement(
 def test_uncounted_part_of_a_turn_stays_confirmed(
     tmp_path: pathlib.Path, spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """実績へ未計上の分と、実績だけに含まれるサブエージェント分で、確定額を引きすぎない。  pyfltr: allow-comment"""
     _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
     _publish(tmp_path, "s")
     before = clock.now - datetime.timedelta(minutes=30)
@@ -827,7 +802,6 @@ def test_confirmed_spend_of_an_older_version_is_replaced_only_by_a_complete_meas
 def test_an_earlier_measurement_does_not_lower_a_later_one(
     spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """先に測り始めた低い値が後から書かれても、後で測った値を下げない。次の実測では下げられる。  pyfltr: allow-comment"""
     amounts = [20.0, 5.0]
 
     def spend(*_args: object, untracked: payg_budget.UntrackedSpend, **_kwargs: object) -> float:

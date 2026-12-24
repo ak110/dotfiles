@@ -60,7 +60,6 @@ def test_stored_window_matches_observation_fields() -> None:
 if TYPE_CHECKING:
     from agent_toolkit._common import claude_connection, session_cost, usage_observation
 
-    # pyfltr: allow-comment — 各誤りの診断が消えると、ty の unused-ignore-comment が静的検査を失敗させる。
     stale_lock.Assessment("not-known", False)  # ty: ignore[invalid-argument-type]
     session_review.discard_pending({"host": "codex"})  # ty: ignore[invalid-argument-type, missing-typed-dict-key]
     usage_observation.snapshot()["current_window_typo"]  # ty: ignore[invalid-typed-dict-key]

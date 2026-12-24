@@ -35,10 +35,8 @@ def plugin_source_root(root: Path) -> Path:
 
 
 def _plugin_root_is_versioned(plugin_root: Path) -> bool:
-    """配布物rootが更新で消えるバージョン別ディレクトリ配下にあるかを返す。
-
-    Codexホストの配布物rootは`<cache>/agent-toolkit/<バージョン>/`であり、プラグインの更新で
-    そのバージョンのディレクトリが除去される。バージョンは配布物の内側の`plugin.json`から取得する。
+    """Codexホストの配布物rootは`<cache>/agent-toolkit/<バージョン>/`であり、プラグインの更新でそのバージョンのディレク
+    トリが除去される。 pyfltr: allow-comment(外部制約)
     """
     version = plugin_manifest.text(plugin_manifest.load(plugin_root), "version")
     if version is None:
@@ -47,17 +45,6 @@ def _plugin_root_is_versioned(plugin_root: Path) -> bool:
 
 
 def resolve_stable_plugin_root(plugin_root: Path | None = None, *, independent: bool = False) -> Path:
-    """役割文書・開始指示・内側MCPが共通で参照する保持済み配布物rootを返す。
-
-    起動コマンドは委譲先のturnごとに実行されるため、解決結果は本プロセスの生存期間を通じて
-    ディスク上の実体を必要とする。バージョン別ディレクトリ配下の配布物は更新で除去されるため、
-    managed-tempへ複製した実体を返す。同じ配布元とバージョンから作った実体をプロセス間で共有し、
-    使用する全プロセスの生存期間を回収側へ伝える。
-    複製に失敗した場合は解決したrootをそのまま返し、複製の失敗を委譲の不成立へ変えない。
-    `plugin_root`には解決済みrootを渡し、省略時は自身の位置から解決する。
-    `independent=True`では変更可能なcheckoutは新規に保持し、複製失敗を伝播させる。
-    同じ保持rootからの子は完成マーカーを使い、自身のleaseを登録して同じ実体を使う。
-    """
     root = Path(__file__).resolve().parents[2] if plugin_root is None else plugin_root
     cached = None if independent else _stable_plugin_roots.get(root)
     if cached is not None:
@@ -79,11 +66,10 @@ def resolve_stable_plugin_root(plugin_root: Path | None = None, *, independent: 
 
 
 def _resolve_shared_root(root: Path) -> Path:
-    """配布元別の排他の下で、同じ内容の完成済み実体を見つけるか作り、使用登録を済ませて返す。
-
-    実体は使い終えたプロセスが消さず、最終使用から期限を過ぎた後に掃引が回収する（`managed_temp.PLUGIN_ROOT_MAX_AGE_SECONDS`）。
+    """実体は使い終えたプロセスが消さず、最終使用から期限を過ぎた後に掃引が回収する（
+    `managed_temp.PLUGIN_ROOT_MAX_AGE_SECONDS`）。
     担当は起動したサーバーの世代より長く生き、起動本文が指す実体を使い続けるためである。
-    同じ内容の起動は同じ実体を共有し、期限内の実体の数を内容の版の数に抑える。 pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
 
     if (root.parent / _SHARED_MARKER).is_file():
@@ -120,8 +106,6 @@ def _resolve_shared_root(root: Path) -> Path:
                     continue
                 plugin_root_leases.register_plugin_root_use(area)
                 return area / root.name
-        # 作成途中も旧形式と区分し、コピー失敗時は同namespaceのMCPが生存中でも回収する。
-        # 完成済みの意味はshared markerに置き、作成中の使用は領域のロックで保護する。
         area = _managed_temp.create_managed_temp(plugin_root_leases.SHARED_PLUGIN_ROOT_PREFIX)
         destination = Path(area) / root.name
         try:
@@ -132,9 +116,10 @@ def _resolve_shared_root(root: Path) -> Path:
                     ignore=shutil.ignore_patterns(*sorted(service_distribution.CONTENT_EXCLUDED)),
                     symlinks=True,
                 )
-                # pyfltr: allow-comment Windowsでは書いた直後のファイルの初回の読み取りが遅く、
-                # pyfltr: allow-comment 複製先の指紋は複製元の約20倍かかる。複製の前後で複製元の内容が
-                # pyfltr: allow-comment 同じなら複製はその内容をコピーしたものとし、違うときだけ複製先から求める。
+                # Windowsでは書いた直後のファイルの初回の読み取りが遅く、
+                # 複製先の指紋は複製元の約20倍かかる。複製の前後で複製元の内容が
+                # 同じなら複製はその内容をコピーしたものとし、違うときだけ複製先から求める。
+                # pyfltr: allow-comment(判断の理由)
                 copied = service_distribution.content_digest(root)
                 if copied != identity["digest"]:
                     copied = service_distribution.content_digest(destination)

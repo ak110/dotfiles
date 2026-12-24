@@ -1,5 +1,3 @@
-"""計画ファイルのMarkdownのHTML変換（コードブロックの構文強調を含む）と変換結果のキャッシュ。"""
-
 from __future__ import annotations
 
 import collections
@@ -24,10 +22,6 @@ from agent_toolkit._atk.serve.plans.roots import (
 
 
 def _highlight_code(code: str, name: str, _attrs: str) -> str:
-    """markdown-itのフェンスコードブロックをPygmentsでハイライトする。
-
-    言語指定なし・未知言語フェンスは空文字を返し、markdown-itが標準で行う描画に任せる。
-    """
     if not name:
         return ""
     try:

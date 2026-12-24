@@ -323,7 +323,6 @@ async def test_navigation_links_match_on_all_screens(screen_harness: _ScreenHarn
     for path, metrics in direct.items():
         assert len(metrics) == len(direct["/"]), path
         for link, reference in zip(metrics, direct["/"], strict=True):
-            # pyfltr: allow-comment エージェントだけは、余白の基準のvwがスクロールバーの幅を除き、0.5px未満ずれる。
             assert link == {**reference, "x": pytest.approx(reference["x"], abs=0.5)}, path
 
     clicked: dict[str, object] = {}
@@ -540,7 +539,6 @@ async def test_plan_and_session_lists_expand_after_hundred_items(
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("width", [1920, 1280, 1024])
 async def test_every_screen_uses_the_same_body_column(screen_harness: _ScreenHarness, width: int) -> None:
-    """本文の文字はどの画面でもナビと同じ左端から始まり、区画の右端も同じになる。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 800})
     starts, ends = {}, {}

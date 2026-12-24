@@ -1,11 +1,3 @@
-"""atkの実行結果を表す行の接頭辞と出力先を決める共通処理。
-
-`atk`の出力を受け取る主体が返却値または結果行の先頭の語で成否を確定し、終了コードの再確認と
-状態の再取得を要さない状態にするため、成功・失敗・警告・該当0件・情報の5種の接頭辞を本モジュールへ集約する。
-成功結果が値や構造化データに含まれる場合は、その出力を結果通知とする。
-状態変更報告型は標準出力の1行目へ成功行を書く。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -23,15 +15,12 @@ FAILURE_PREFIX = "失敗: "
 WARNING_PREFIX = _next_action.WARNING_PREFIX
 NO_MATCH_PREFIX = "該当0件: "
 INFO_PREFIX = "情報: "
-"""成否と終了コードを変えず、受け取った主体が次の工程で判定する材料を示す行の接頭辞。警告と違い、除く対象を示さない。"""
 
 
 class ResultKind(enum.Enum):
     STATE_CHANGE = "state-change"
-    """標準出力が値・構造化データ・本文の表示を担わない状態変更報告型。成功行は標準出力へ書く。"""
 
     VALUE_OUTPUT = "value-output"
-    """標準出力が値・構造化データの表示を担う値出力型。独立した成功行は書かない。"""
 
 
 STATE_CHANGE_COMMANDS = frozenset(
@@ -83,7 +72,6 @@ STATE_CHANGE_COMMANDS = frozenset(
         "atk wi glatasks update",
     }
 )
-"""状態変更報告型のリーフサブコマンド。成功行を標準出力の1行目へ書く。"""
 
 VALUE_OUTPUT_COMMANDS = frozenset(
     {
@@ -115,7 +103,6 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk trial-worktree finish",
     }
 )
-"""値出力型のリーフサブコマンド。標準出力の値と構造化データを結果通知とする。"""
 
 READ_ONLY_COMMANDS = frozenset(
     {
@@ -152,14 +139,8 @@ READ_ONLY_COMMANDS = frozenset(
         "atk lane queue",
     }
 )
-"""読み取り専用型のリーフサブコマンド。成功行を書かない。"""
 
 OUT_OF_SCOPE_COMMANDS = frozenset({"atk wi process-loop run", "atk serve", "atk run-script"})
-"""結果行の規約の対象外。process-loop、サーバーおよび委譲先scriptが終了状態を表す。"""
-
-NO_MATCH_COMMANDS = frozenset({"atk wi grep"})
-"""該当0件で終了コード1を返し、該当0件の行を標準エラーへ書く読み取りのコマンド。"""
-
 
 _WARNING_LINES = f"標準エラーに`{WARNING_PREFIX}`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
 _FAILURE_LINES = f"標準エラーに`{FAILURE_PREFIX}`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
@@ -192,11 +173,6 @@ NONZERO_RESULT_HELP = {
 
 
 def force_utf8_stdio() -> None:
-    """結果行を書く前に標準出力と標準エラーをUTF-8へ切り替える。
-
-    接頭辞と本文が日本語のため、Windowsのcp932・cp1252環境では符号化を指定せずに送出すると失敗する。
-    結果行を出力する処理はこの関数を呼んでから`report_*`を使う。
-    """
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
@@ -209,10 +185,6 @@ def report_success(message: str, kind: ResultKind = ResultKind.STATE_CHANGE) -> 
 
 
 def report_failure(message: str, *, next_action: str, check: Check | None = None) -> None:
-    """非0で終了する理由を失敗行へ、次に行う操作を続く行へ標準エラーへ書く。
-
-    受信側が理由だけから次の行動を推測せずに済むよう、次の操作を必須の引数とする。
-    """
     if check is not None:
         message = check.explain(message)
     _next_action.report_failure(f"{FAILURE_PREFIX}{message}", next_action=next_action)
@@ -225,7 +197,6 @@ _stderr_warning_record: contextvars.ContextVar[Callable[[str], None] | None] = c
 
 @contextlib.contextmanager
 def recording_stderr_warnings(record: Callable[[str], None]) -> Generator[None]:
-    """現在の操作が標準エラーへ出す警告を、画面表示と別に記録する。  pyfltr: allow-comment"""
     token = _stderr_warning_record.set(record)
     try:
         yield
@@ -234,10 +205,6 @@ def recording_stderr_warnings(record: Callable[[str], None]) -> Generator[None]:
 
 
 def report_warning(message: str, *, next_action: str, to_stderr: bool = True, source: str | None = None) -> None:
-    """警告行と次に行う操作の行を書く。出力先はその警告を発生させた処理の現在の出力先を呼び出し側が指定する。
-
-    警告の出力条件は`agent-basics:writing-standards/SKILL.md`「構成・構造」に従う。
-    """
     text = _next_action.with_next_action(f"{WARNING_PREFIX}{message}", next_action)
     if to_stderr and (record := _stderr_warning_record.get()) is not None:
         record(text + "\n")
@@ -248,7 +215,6 @@ def report_warning(message: str, *, next_action: str, to_stderr: bool = True, so
 
 
 def report_info(message: str) -> None:
-    """情報行を標準出力へ書く。成否、終了コード、警告の有無は変えない。"""
     print(f"{INFO_PREFIX}{message}")
 
 

@@ -1,5 +1,3 @@
-"""公開担当を移すか決めるための、CLIの案内。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import functools

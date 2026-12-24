@@ -1,10 +1,8 @@
 import argparse
 import datetime
-import json
 import time
 import types
 import zoneinfo
-from dataclasses import asdict
 from typing import Any
 
 import pytest
@@ -183,8 +181,7 @@ def test_weekly_completion_alias_covers_the_whole_legacy_interval(monkeypatch, d
         time.tzset()
 
 
-@pytest.mark.parametrize("legacy_json", [False, True])
-def test_latest_observation_controls_start_after_a_reset_correction(monkeypatch, tmp_path, legacy_json):
+def test_latest_observation_controls_start_after_a_reset_correction(monkeypatch, tmp_path):
     first = datetime.datetime(2026, 1, 9, 2, tzinfo=datetime.UTC)
     corrected = first + datetime.timedelta(hours=1)
     _clock(monkeypatch, first.timestamp())
@@ -195,14 +192,8 @@ def test_latest_observation_controls_start_after_a_reset_correction(monkeypatch,
         usage_observation.QuotaWindow("claude", "active", "weekly_all", 15, reset.timestamp(), last + index, contract="max")
         for index, reset in enumerate((first, corrected))
     ]
-    if legacy_json:
-        (tmp_path / "usage-observations.json").write_text(
-            json.dumps({"observations": [{"window": asdict(window)} for window in windows], "latest": {}}),
-            encoding="utf-8",
-        )
-    else:
-        usage_observation.observe([windows[0]])
-        usage_observation.observe([windows[1]])
+    for window in windows:
+        usage_observation.observe([window])
     assert weekly_schedule.latest_scheduled_slot(first + datetime.timedelta(hours=12, minutes=30)) is None
     assert weekly_schedule.latest_scheduled_slot(corrected + datetime.timedelta(hours=12)) == corrected + datetime.timedelta(
         hours=12
@@ -367,7 +358,6 @@ def test_research_is_disabled_by_default(tokyo, monkeypatch):
 
 
 def test_research_failure_is_reported_once_after_consecutive_failures(weekly, monkeypatch):
-    """続けて失敗した回は報告の後に1日1回だけ再実行し、連続失敗の報告は同じ回で1回だけ保存する。  pyfltr: allow-comment"""
     reports = []
 
     def save(*_args, **kwargs):
@@ -423,7 +413,6 @@ def test_research_failed_in_last_hours_is_retried_by_next_judgment(weekly, monke
 
 
 def _hook_launch(monkeypatch, tmp_path):
-    """セッション開始のhookが起動する子の`atk run-skill`を、hookが渡す環境で実行する。  pyfltr: allow-comment"""
     launched = []
 
     def spawn(argv, **kwargs):
@@ -454,7 +443,6 @@ def _hook_launch(monkeypatch, tmp_path):
     ],
 )
 def test_session_hook_uses_same_judgment_as_serve(weekly, monkeypatch, tmp_path, settings, expected_launch, expected_calls):
-    """セッション開始のhookも作業ごとの設定で判定し、run_dueと同じ作業を起動する。  pyfltr: allow-comment"""
     for key, value in settings.items():
         monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key}", value)
     now = _at(2026, 11, 22, 15)
@@ -620,7 +608,6 @@ def test_resumed_failure_does_not_overwrite_week_started_during_execution(weekly
 
 @pytest.mark.parametrize("failure", ["fetch", "reset", "account"])
 def test_continued_skips_are_reported_once_until_they_end(weekly, monkeypatch, failure):
-    """始まる前の見送りは、一時的なら知らせず、1日以上続いた時に1回だけUWIで知らせる。  pyfltr: allow-comment"""
     reports = []
     monkeypatch.setattr(weekly_account.add, "add_entries", lambda _notes, **kwargs: reports.append(kwargs))
     healthy = weekly_schedule._reset_times  # noqa: SLF001

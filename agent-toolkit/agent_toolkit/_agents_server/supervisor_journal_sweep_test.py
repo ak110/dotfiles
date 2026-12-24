@@ -1,5 +1,3 @@
-"""待機記録が掃除で作り直された後も、スーパーバイザーが担当の終了を渡す振る舞い。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import os
@@ -12,7 +10,6 @@ from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
 
 
 def test_worker_ends_reach_the_orchestrator_after_the_journal_was_swept(tmp_path: pathlib.Path) -> None:
-    """7日より長く止めた間に待機記録が消え、番号が1へ戻っても、終了と本文を取り違えずに届ける。  pyfltr: allow-comment"""
     ops = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, ops)
     root, state_root = supervisor.supervisor_id, tmp_path / "state"

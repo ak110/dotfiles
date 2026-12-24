@@ -81,7 +81,6 @@ process.stdout.write(JSON.stringify(elements['entry-list'].children.map(item => 
 
 
 def test_assets_show_next_action_for_list_warnings_and_api_errors() -> None:
-    """一覧警告は実際の保存先と次の操作を表示し、APIの失敗は理由の後へ次の操作を続けて各操作へ渡す。"""
     result = _run_node_ui(
         """
 renderEntries([{
@@ -167,7 +166,6 @@ process.stdout.write(JSON.stringify({
 
 
 def test_assets_load_entries_when_current_repo_candidate_request_fails() -> None:
-    """最新の候補取得が失敗しても、現在の状態による一覧更新は継続する。"""
     result = _run_node_ui(
         """
 // 表示していない側の一覧は裏で取り直すので、`view=`の要求は数えない。

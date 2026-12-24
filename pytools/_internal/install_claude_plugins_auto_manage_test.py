@@ -1,12 +1,3 @@
-"""pytools._internal.install_claude_plugins の自動管理機構のテスト。
-
-`compute_recommended_commands` (install/enable 推奨) と
-自動 disable 機構を `run()` 経由で検証する。
-また、`run()` 末尾で推奨コマンドが算出され戻り値経由で取り出せること、
-自動 disable が発火する経路、および外部 marketplace 向けの自動 install/enable
-CLI が発行されないことも合わせて検証する。
-"""
-
 import json
 import pathlib
 
@@ -138,7 +129,6 @@ class TestRunNoAutomaticStateChange:
 
         recommendations = list(outcome.recommendations)
 
-        # 自動 enable/disable/install (外部 marketplace 向け) の CLI は発行されない
         install_target_cmd = ["claude", "plugin", "install", target_enable, "--scope=user"]
         for cmd in calls:
             assert cmd[:3] != ["claude", "plugin", "enable"], f"unexpected enable call: {cmd}"
@@ -149,8 +139,6 @@ class TestRunNoAutomaticStateChange:
 
 
 class TestUnusedPlugins:
-    """廃止したpluginの削除と、失敗後の管理対象の処理を公開runから検証する。"""
-
     @pytest.mark.parametrize("installed,registered", [(False, False), (False, True), (True, True)])
     @pytest.mark.parametrize("failed_operation", [None, "uninstall", "remove"])
     def test_removes_only_present_resources_and_continues(

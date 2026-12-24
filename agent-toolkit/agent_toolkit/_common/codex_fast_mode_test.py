@@ -1,5 +1,3 @@
-"""Codex自動速度の保持状態を有界の観測列で検証する。  pyfltr: allow-comment"""
-
 import asyncio
 import datetime
 import itertools

@@ -1,5 +1,5 @@
 name: Release atk-launcher
-# develop・masterと、同じ枝のpush・pull_requestのCIで起動するため、確認手順が起動元のrelease branchのrunを表題で選べるよう、起動元の枝名とイベントを表題に出す。 pyfltr: allow-comment
+# develop・masterと、同じ枝のpush・pull_requestのCIで起動するため、確認手順が起動元のrelease branchのrunを表題で選べるよう、起動元の枝名とイベントを表題に出す。
 run-name: Release atk-launcher (${{ github.event.workflow_run.head_branch }}, ${{ github.event.workflow_run.event }})
 
 on:
@@ -137,18 +137,10 @@ jobs:
               --source-ref "$source_ref" --source-digest "$HEAD_SHA" \
               --deny-self-hosted-runners
           done
-          notes=$(cat <<EOF
-          atk-launcherのLinux・Windows用バイナリ。照会先はクレートのGitツリーで決定する。
-
-          ダウンロードしたファイルのビルド来歴を確認するには、認証済みのGitHub CLIで次を実行する。
-
-          \`\`\`bash
-          gh attestation verify <ファイル名> --repo $GITHUB_REPOSITORY \\
-            --signer-workflow $GITHUB_REPOSITORY/.github/workflows/ci.yaml \\
-            --source-ref $source_ref --source-digest $HEAD_SHA
-          \`\`\`
-          EOF
-          )
+          guide='https://github.com/ak110/dotfiles/blob/master/docs/development/'
+          guide+='operations-shell-statusline.md#atk-launcher配布バイナリのビルド来歴を検証する'
+          verification="[ビルド来歴の検証手順]($guide)・[証明一覧](https://github.com/ak110/dotfiles/attestations)"
+          notes=$(printf 'atk-launcherのLinux・Windows用バイナリ。\n\n%s' "$verification")
           # リポジトリ全体の latest はstatusLineのリリースに残す。
           gh release create "$TAG" "${assets[@]}" --target "$HEAD_SHA" \
             "${release_options[@]}" --title "$TAG" --notes "$notes"

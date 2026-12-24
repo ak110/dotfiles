@@ -18,7 +18,6 @@ def checkout_record_root(
     relative_main: pathlib.Path, *, directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
 ) -> pathlib.Path:
     root = _state_paths.state_dir() / "plan-checkouts"
-    # 従来の取得記録の場所も読み取る。 pyfltr: allow-comment
     if directory == _plan_file.WI_PROCESSING_LISTS_DIRECTORY:
         root /= directory
     return root / relative_main.stem
@@ -125,7 +124,6 @@ def write_checkout_record(
     duplicate_error: _wi_web_input.WebInputError,
     directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
 ) -> None:
-    """取得元と取得時点のbytesをcheckout記録へ排他的に保存する。"""
     root = checkout_record_root(relative_main, directory=directory)
     try:
         root.mkdir(parents=True, exist_ok=False)
@@ -199,7 +197,6 @@ def checkout_ci_review(
     *,
     home: pathlib.Path | str | None = None,
 ) -> tuple[pathlib.Path, ...]:
-    """保存済みのCI対応レビュー指摘管理表を`~/.claude/plans`へ取得する。"""
     directory, path, _saved = _plan_file.locate_plan_input(review_table, private_notes=private_notes, saved_only=True)
     relative = validate_saved_ci_review_relative_path(path.as_posix())
     with _atk_git_sync.repo_lock(private_notes):

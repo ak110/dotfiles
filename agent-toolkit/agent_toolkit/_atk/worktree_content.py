@@ -1,8 +1,8 @@
-"""未commitの内容をcommitへ写し、写した時と同じ内容のファイルだけを書き換える。  pyfltr: allow-comment
+"""未commitの内容をcommitへ写し、写した時と同じ内容のファイルだけを書き換える。
 
 `git stash push`は、内容を保存した後に作業ツリー全体を片付けるため、その間に加わった編集と新しいファイルを消す。
 ここでは写す処理と片付ける処理を分け、片付けはファイルごとに、直前の内容が写した内容と同じ時だけ行う。
-同じ処理を逆向きに使い、途中で止まった片付けを元へ戻す。
+同じ処理を逆向きに使い、途中で止まった片付けを元へ戻す。 pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -20,7 +20,6 @@ from agent_toolkit._git import environment as _git_environment
 
 _GITLINK = "160000"
 _IDENTITY = ("-c", "user.name=git stash", "-c", "user.email=git@stash")
-"""名前の設定がない環境でも退避できるよう、`git stash`が代わりに使う名前と同じものを渡す。  pyfltr: allow-comment"""
 
 type _Mark = tuple[int, str] | None
 
@@ -44,13 +43,14 @@ def _top(worktree: pathlib.Path) -> pathlib.Path:
 
 @contextlib.contextmanager
 def _scratch(worktree: pathlib.Path) -> Generator[pathlib.Path]:
-    """一時のindexと、置き換えるファイルを作る場所。置き換えを1操作で終えるため、`.git`の中に作る。  pyfltr: allow-comment"""
+    """一時のindexと、置き換えるファイルを作る場所。置き換えを1操作で終えるため、`.git`の中に作る。
+    pyfltr: allow-comment(判断の理由)
+    """
     git_dir = _oid(worktree, "rev-parse", "--absolute-git-dir")
     path = _private_directory.make_temporary(git_dir, "worktree-stash-")
     try:
         yield path
     finally:
-        # 残っても害のない一時の場所なので、消せないことを退避の失敗にしない。  pyfltr: allow-comment
         shutil.rmtree(path, ignore_errors=True)
 
 
@@ -63,10 +63,6 @@ def _split(output: bytes) -> list[str]:
 
 
 def record(worktree: pathlib.Path, message: str) -> str | None:
-    """作業ツリーを変えずに、`git stash push --include-untracked`と同じ形のcommitを作る。変更がなければNoneを返す。
-
-    pyfltr: allow-comment
-    """
     top = _top(worktree)
     tracked = _oid(top, "stash", "create")
     untracked = _git(top, "ls-files", "--others", "--exclude-standard", "-z")
@@ -87,7 +83,6 @@ def record(worktree: pathlib.Path, message: str) -> str | None:
 
 
 def clear(worktree: pathlib.Path, stash: str) -> list[str]:
-    """退避`stash`に写した内容を作業ツリーから外す。写した後に変わったため残したファイルを返す。  pyfltr: allow-comment"""
     base, saved = _oid(worktree, "rev-parse", f"{stash}^1^{{tree}}"), _saved_tree(worktree, stash)
     left = _replace(worktree, saved, base)
     _git(worktree, "reset", "--quiet")
@@ -96,10 +91,6 @@ def clear(worktree: pathlib.Path, stash: str) -> list[str]:
 
 
 def put_back(worktree: pathlib.Path, stash: str) -> list[str]:
-    """`clear`が途中で止まっていても、外れた内容とindexを戻す。別の編集があるため戻さなかったファイルを返す。
-
-    pyfltr: allow-comment
-    """
     base, saved = _oid(worktree, "rev-parse", f"{stash}^1^{{tree}}"), _saved_tree(worktree, stash)
     left = _replace(worktree, base, saved)
     _git(worktree, "read-tree", "-m", "-i", f"{stash}^2^{{tree}}")
@@ -111,18 +102,16 @@ def _refresh(worktree: pathlib.Path, before: str, after: str) -> None:
     """書き換えたファイルについて、indexが持つ古い大きさを捨てて調べ直す。
 
     Gitは大きさだけで変更ありと決めることがあり、改行の変換で大きさが変わったファイルを変更ありと示す。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(外部制約)
     """
     top = _top(worktree)
     changed = set().union(*_changes(top, before, after))
     entries = [entry for entry in _split(_git(top, "ls-files", "--stage", "-z")) if entry.partition("\t")[2] in changed]
     _git(top, "update-index", "-z", "--index-info", data=_join(entries))
-    # 作業ツリーに変更が残っていれば非0で終わるため、結果を見ない。  pyfltr: allow-comment
     _git_command.run(["update-index", "-q", "--refresh"], top, capture_output=True)
 
 
 def _saved_tree(worktree: pathlib.Path, stash: str) -> str:
-    """追跡済みと未追跡のファイルを合わせた、退避した時の作業ツリー全体のtreeを返す。  pyfltr: allow-comment"""
     if not _has(worktree, f"{stash}^3"):
         return _oid(worktree, "rev-parse", f"{stash}^{{tree}}")
     top = _top(worktree)
@@ -135,10 +124,6 @@ def _saved_tree(worktree: pathlib.Path, stash: str) -> str:
 
 
 def _changes(top: pathlib.Path, before: str, after: str) -> tuple[set[str], set[str]]:
-    """2つのtreeで違うファイルを、`before`にあるものと`after`にあるものに分けて返す。submoduleの中身は扱わない。
-
-    pyfltr: allow-comment
-    """
     fields = _split(_git(top, "diff-tree", "-r", "-z", "--raw", "--no-renames", before, after))
     present: set[str] = set()
     wanted: set[str] = set()
@@ -154,7 +139,6 @@ def _changes(top: pathlib.Path, before: str, after: str) -> tuple[set[str], set[
 
 
 def _differing(top: pathlib.Path, tree: str, paths: set[str]) -> set[str]:
-    """`tree`にある`paths`のうち、改行の変換などをした後の作業ツリーの内容が`tree`と違うものを返す。  pyfltr: allow-comment"""
     if not paths:
         return set()
     with _scratch(top) as scratch:
@@ -166,7 +150,6 @@ def _differing(top: pathlib.Path, tree: str, paths: set[str]) -> set[str]:
 
 
 def _mark(path: pathlib.Path) -> _Mark:
-    """変換前の内容を見分ける値を返す。ファイルかsymlinkがなければNoneを返す。  pyfltr: allow-comment"""
     try:
         mode = path.lstat().st_mode
         if stat.S_ISLNK(mode):
@@ -180,7 +163,7 @@ def _replace(worktree: pathlib.Path, before: str, after: str) -> list[str]:
     """内容が`before`と同じファイルだけを`after`の内容にする。どちらとも違うため残したファイルを返す。
 
     先に印を取ってから`before`と比べ、書き換える直前に印を取り直すため、間のどこで編集されても書き換えない。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     top = _top(worktree)
     present, wanted = _changes(top, before, after)
@@ -190,7 +173,8 @@ def _replace(worktree: pathlib.Path, before: str, after: str) -> list[str]:
         index, files = scratch / "index", scratch / "files"
         files.mkdir()
         _git(top, "read-tree", after, index=index)
-        # 作業ツリーの`.gitattributes`でなく`after`のものに従わせるため、空の場所へ書き出す。  pyfltr: allow-comment
+        # 作業ツリーの`.gitattributes`でなく`after`のものに従わせるため、空の場所へ書き出す。
+        # pyfltr: allow-comment(判断の理由)
         _git(
             files,
             f"--git-dir={_oid(top, 'rev-parse', '--absolute-git-dir')}",
@@ -201,7 +185,6 @@ def _replace(worktree: pathlib.Path, before: str, after: str) -> list[str]:
             index=index,
             data=_join(sorted(wanted - skipped)),
         )
-        # ファイルとディレクトリが入れ替わる変更のため、消す方を先に行う。  pyfltr: allow-comment
         for path in sorted(present - wanted - skipped):
             if _mark(top / path) != marks[path]:
                 skipped.add(path)
@@ -231,7 +214,6 @@ def _ready(path: pathlib.Path, mark: _Mark) -> bool:
 
 
 def _prune(path: pathlib.Path, top: pathlib.Path, worktree: pathlib.Path) -> None:
-    """空になった親を消す。呼び出し元がいるディレクトリは残す。  pyfltr: allow-comment"""
     for parent in path.parents:
         if parent == top or worktree.is_relative_to(parent):
             return

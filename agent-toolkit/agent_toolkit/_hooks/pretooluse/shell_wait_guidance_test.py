@@ -1,5 +1,3 @@
-"""ホストの背景機能と期限、出力接続警告とSessionStartの待機案内を同じ組合せで確かめる。"""
-
 import pytest
 
 from agent_toolkit._common import wait_schedule
@@ -29,7 +27,6 @@ def test_wait_warning_uses_available_recovery(monkeypatch, claude, disabled, lim
         assert "フォアグラウンド" in notice
         assert "結果と終了コードを同じターン内に回収" in notice
     assert wait_schedule.get_cli_wait_timeout("main") == limit
-    # 起動設定を継承する委譲先にもメインと同じ案内を届け、案内した前景上限の内側でCLIが先に返ることを確かめる。
     for delegated in (False, True):
         context = rules_context.compose_session_start("startup", delegated=delegated, host="claude" if claude else "codex")
         announced = rules_context.BACKGROUND_TASKS_DISABLED_NOTICE in (context or "")

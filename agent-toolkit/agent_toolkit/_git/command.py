@@ -1,26 +1,16 @@
-"""`git`の子プロセスを起動する共通関数。 pyfltr: allow-comment
-
-agent-toolkitの非テストのコードは`git`を直接起動せず、本モジュールの関数を通す。
-`scripts/check_script_imports.py`が`_git/`配下の外での`["git", ...]`の起動を失敗にする。
-テキストで受け取る出力は常にUTF-8として復号し、復号できないバイトは置換文字へ置き換える。
-
-デフォルトの時間上限: `run`は、呼び出し側が`timeout`を渡さず`timeout_scope`の期限もない場合、
-大域オプションを除いた最初のサブコマンドの区分から上限を決める。
+"""デフォルトの時間上限: `run`は、呼び出し側が`timeout`を渡さず`timeout_scope`の期限もない場合、大域オプションを除いた最
+初のサブコマンドの区分から上限を決める。
 外部の応答が止まっても有限の時間で終わり、共有ロックを保持したまま後続を止めないためである。
-
 - データを転送するリモートとの通信（`fetch`、`pull`、`push`、`clone`、`submodule`、`remote update`）: 300秒
 - データを転送しないリモートとの通信（`ls-remote`、`remote update`以外の`remote`）: 60秒
 - ローカルの照会（`rev-parse`、`status`、`config`、`log`、`cat-file`、`diff`など）: 30秒
 - 作業ツリーを書き換える操作と、どの区分にも当たらないサブコマンド: 120秒
-
-値は2026年11月10日の計測（`ls-remote`約1.2秒、1週間分の`fetch`約8秒、全履歴54MiBの`clone`約258秒、
-2,076ファイルの取り出し約4.6秒、`status`約0.2秒）の数十倍とし、遅い回線や大きなリポジトリでも打ち切らず、
-ユーザーが停止と判断して手作業で止めるより先に終わる長さにした。
-呼び出し側が`timeout`を渡すのは、処理の性質からデフォルト値より短く終えたい場合（表示用の補助的な照会など）と、
-デフォルト値を超える転送を見込む場合である。
-時間上限の付く呼び出しは常に子孫まで止める起動を使う。gitが起動したsshなどがパイプを保持したまま残ると、
-親だけを止める起動は時間切れの後も戻らないためである。
-一時的な通信失敗の再試行では、新たな子プロセスの上限は最初に決めた期限の残りとし、待機も同じ期限に含める。
+値は2026年11月10日の計測（`ls-remote`約1.2秒、1週間分の`fetch`約8秒、全履歴54MiBの`clone`約258秒、2,076ファイルの取り
+出し約4.6秒、`status`約0.2秒）の数十倍とし、遅い回線や大きなリポジトリでも打ち切らず、ユーザーが停止と判断して手作業
+で止めるより先に終わる長さにした。
+時間上限の付く呼び出しは常に子孫まで止める起動を使う。
+gitが起動したsshなどがパイプを保持したまま残ると、親だけを止める起動は時間切れの後も戻らないためである。
+pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -39,7 +29,7 @@ from agent_toolkit._git.environment import repository_environment
 lazy import agent_toolkit._git.ssh as ssh
 lazy from agent_toolkit._common import network_failures, network_retry, process_tree
 
-# stale_lockはcommandを使うため、遅延importで実行時の循環を避ける。
+# stale_lockはcommandを使うため、遅延importで実行時の循環を避ける。 pyfltr: allow-comment(判断の理由)
 lazy from agent_toolkit._git import stale_lock
 
 type _Cwd = str | pathlib.Path | None
@@ -47,16 +37,12 @@ type _Stream = int | typing.IO[typing.Any] | None
 _DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar("git_deadline", default=None)
 
 TRANSFER_TIMEOUT_SECONDS = 300.0
-"""データを転送するリモートとの通信のデフォルトの時間上限。"""
 
 REMOTE_QUERY_TIMEOUT_SECONDS = 60.0
-"""データを転送しないリモートとの通信のデフォルトの時間上限。"""
 
 LOCAL_QUERY_TIMEOUT_SECONDS = 30.0
-"""ローカルの照会のデフォルトの時間上限。"""
 
 MUTATION_TIMEOUT_SECONDS = 120.0
-"""作業ツリーを書き換える操作と、区分に当たらないサブコマンドのデフォルトの時間上限。"""
 
 _TRANSFER_SUBCOMMANDS = frozenset({"fetch", "pull", "push", "clone", "submodule"})
 _REMOTE_QUERY_SUBCOMMANDS = frozenset({"ls-remote", "remote"})
@@ -90,15 +76,12 @@ _LOCAL_QUERY_SUBCOMMANDS = frozenset(
 _GLOBAL_OPTIONS_WITH_VALUE = frozenset(
     {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"}
 )
-"""値を次の引数で受け取るgitの大域オプション。`--git-dir=<path>`の形は1語で値を含む。"""
 
 _CWD_ATTRIBUTE = "git_cwd"
-"""時間切れの例外へ、打ち切ったgitの作業ディレクトリを記録する属性名。"""
 
 
 @contextlib.contextmanager
 def timeout_scope(seconds: float) -> Generator[None]:
-    """この文脈のGit呼出を残り秒数で制限し、既存の短い期限を保つ。"""
     if not math.isfinite(seconds) or seconds <= 0:
         raise ValueError("Gitの期限は正の有限秒数で指定する")
     current = _DEADLINE.get()
@@ -154,7 +137,6 @@ def timeout_cwd(error: subprocess.TimeoutExpired) -> str | None:
 def _timeout_error(
     args: Sequence[str], seconds: float, cwd: _Cwd, *, stdout: str | bytes | None = None, stderr: str | bytes | None = None
 ) -> subprocess.TimeoutExpired:
-    """失敗の報告が対象を示せるよう、作業ディレクトリを記録した時間切れの例外を作る。"""
     error = subprocess.TimeoutExpired(command_line(args), seconds, output=stdout, stderr=stderr)
     setattr(error, _CWD_ATTRIBUTE, str(pathlib.Path.cwd() if cwd is None else cwd))
     return error
@@ -208,20 +190,8 @@ def run(
     stderr: _Stream = None,
     recover_stale_lock: bool = True,
 ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
-    r"""`git`へ引数列を渡して起動し、完了した結果を返す。  pyfltr: allow-comment
-
-    `cwd`を省略すると呼び出し元の作業ディレクトリで起動する。
-    `cwd`・`-C`・`--git-dir`のどれかで対象を指定した呼び出しは、`GIT_DIR`など呼び出し元のリポジトリの指定を引き継がない。
-    どれも指定しない呼び出しは今いるリポジトリが対象のため引き継ぐ。`env`を渡すと、その内容をそのまま使う。
-    `env`へ変数を足すだけなら`repository_environment`で作り、hookのindexを読む検査は`env=os.environ`を渡す。
-    `check`・`timeout`・`input`・`env`・`stdout`・`stderr`は`subprocess.run`と同じ意味で、
-    終了コードの扱いと時間切れの例外は呼び出し側が決める。
-    `timeout`を省略し`timeout_scope`の期限もない場合は、`default_timeout`の値を上限にする。
-    上限に達すると子孫のプロセスまで止め、`timeout_cwd`で作業ディレクトリを取り出せる`subprocess.TimeoutExpired`を送出する。
-
-    `text=True`で`input`に文字列を渡すと、子プロセスの標準入力へその文字列のUTF-8のバイト列を、全OSで改行を変えずに渡す。
-    `subprocess`のテキストモードはWindowsで`\\n`を`\\r\\n`へ変えるため、本関数は子プロセスをバイト列で起動して出力だけを復号する。
-    `text=True`の出力は、UTF-8として復号して改行を`\\n`へ正規化した文字列で返す。
+    r"""`subprocess`のテキストモードはWindowsで`\\n`を`\\r\\n`へ変えるため、本関数は子プロセスをバイト列で起動して出力だ
+    けを復号する。 pyfltr: allow-comment(外部制約)
     """
     raw_input = input.encode("utf-8") if isinstance(input, str) else input
     index = _command_index(args)
@@ -375,7 +345,6 @@ def _attempt(
     stderr: _Stream,
     text: bool,
 ) -> subprocess.CompletedProcess[bytes]:
-    """期限を適用して`git`を1回起動し、バイト列の結果を返す。時間切れは`timeout_cwd`付きの例外にする。"""
     deadline = _DEADLINE.get()
     if deadline is not None:
         remaining = deadline - time.monotonic()
@@ -415,12 +384,7 @@ def _recover_and_retry(
     stderr: _Stream,
     text: bool,
 ) -> subprocess.CompletedProcess[bytes]:
-    """Gitがロック作成で失敗した場合に、待機と残存ロックの回収を行い、同じコマンドを1回だけ再実行する。
-
-    Gitはロック作成に失敗した時点で変更を始めていないため、再実行は安全である。
-    待機は`timeout_scope`の残りと呼び出しの`timeout`以内に収める。
-    ロックが解消しなかった場合は、元のGitのエラーに判定結果を添えた結果を返す。
-    """
+    """Gitはロック作成に失敗した時点で変更を始めていないため、再実行は安全である。 pyfltr: allow-comment(外部制約)"""
     deadline = _DEADLINE.get()
     limits = [None if deadline is None else deadline - time.monotonic(), timeout]
     recovery = stale_lock.recover_after_failure(
@@ -438,12 +402,10 @@ def _recover_and_retry(
 
 
 def _launch(command: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[bytes]:
-    """gitを起動する唯一の箇所。テスト基盤（`_testing/pytest_plugin.py`）が起動の差し替えに使う。"""
     return process_tree.run_with_timeout(command, **kwargs)
 
 
 def _decode(data: bytes | str | None) -> str | None:
-    r"""子プロセスの出力をUTF-8として復号し、改行を`\\n`へ正規化する。"""
     if data is None:
         return None
     if isinstance(data, bytes):
@@ -457,7 +419,6 @@ def run_quiet(
     *,
     forward_error_output: bool = True,
 ) -> None:
-    """gitの出力を成功時は抑止し、失敗時は指定に従って標準エラーへ転送する。"""
     result = run(args, cwd, check=False, capture_output=True, text=True)
     if result.returncode == 0:
         return
@@ -474,13 +435,11 @@ def run_quiet(
 
 
 def output(args: list[str], cwd: str | pathlib.Path) -> str:
-    """git標準出力を文字列として返し、失敗時は例外を送出する。"""
     result = run(args, cwd, check=True, capture_output=True, text=True)
     return result.stdout.strip()
 
 
 def optional_stdout(args: Sequence[str], cwd: _Cwd = None, *, timeout: float | None = None) -> str | None:
-    """git標準出力を加工せずに返し、起動の失敗・時間切れ・非0終了では`None`を返す。"""
     try:
         result = run(args, cwd, capture_output=True, text=True, timeout=timeout)
     except OSError, subprocess.TimeoutExpired:
@@ -491,7 +450,6 @@ def optional_stdout(args: Sequence[str], cwd: _Cwd = None, *, timeout: float | N
 
 
 def optional_output(args: Sequence[str], cwd: _Cwd, *, timeout: float) -> str | None:
-    """git標準出力の前後の空白を除いて返し、時間切れと非0終了では`None`を返す。起動の失敗は例外のまま送出する。"""
     try:
         result = run(args, cwd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:

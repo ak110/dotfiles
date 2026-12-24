@@ -1,5 +1,3 @@
-"""回線が遅い日に、導入済みのツールの更新だけを見送り、ほかの工程を終えて成功することを確かめる。  pyfltr: allow-comment"""
-
 import dataclasses
 import functools
 import sys
@@ -74,8 +72,6 @@ def _run_after_deadline(monkeypatch: pytest.MonkeyPatch, platform: str) -> set[s
 
 
 def test_only_installed_tools_of_the_platform_are_shown_as_postponed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """期限の後は更新も照会も始めず、導入済みでそのOSで更新するものだけを示す。  pyfltr: allow-comment"""
-
     def run_subprocess(command: list[str], **_kwargs: object) -> None:
         common.check_deadline()
         pytest.fail(f"期限の後に起動した: {command}")
@@ -97,7 +93,6 @@ def test_only_installed_tools_of_the_platform_are_shown_as_postponed(monkeypatch
 
 
 def _with_current_checks(step: post_apply._StepSpec) -> post_apply._StepSpec:  # noqa: SLF001
-    """工程の表が作られた時の関数を、差し替え後の関数に替える。  pyfltr: allow-comment"""
     if not isinstance(step.run, functools.partial):
         return step
     spec = step.run.args[0]

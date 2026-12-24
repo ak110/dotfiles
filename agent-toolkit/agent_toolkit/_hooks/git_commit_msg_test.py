@@ -47,7 +47,7 @@ def _register(monkeypatch: pytest.MonkeyPatch, repository: pathlib.Path, edit: s
 
 
 def _assert_no_notice(result: subprocess.CompletedProcess[str]) -> None:
-    # Windowsでは、hookを始めるGit付属のbashが、無関係な警告をまれに標準エラーへ書く。  # pyfltr: allow-comment
+    # Windowsでは、hookを始めるGit付属のbashが、無関係な警告をまれに標準エラーへ書く。 pyfltr: allow-comment(外部制約)
     assert next_action.WARNING_PREFIX not in result.stderr, result.stderr
     assert next_action.NEXT_ACTION_PREFIX not in result.stderr, result.stderr
 
@@ -92,7 +92,6 @@ def test_warns_about_same_git_body_in_every_input(repo: pathlib.Path, kind: str)
 def test_pre_commit_checks_the_repository_that_the_command_text_does_not_name(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, edit: str
 ) -> None:
-    """文字列から行き先を読めないcommitも実際の作業ツリーで止め、プログラムが作るcommitは止めない。  pyfltr: allow-comment"""
     _register(monkeypatch, repo, edit)
     before = _git(repo, "rev-parse", "HEAD").stdout
     result = subprocess.run(

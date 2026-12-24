@@ -87,17 +87,15 @@ def _add_tokens(target: dict[str, int], source: dict[str, int]) -> None:
 
 
 def _codex_normalized_tokens(tokens: dict[str, int]) -> dict[str, int]:
-    """Codexの内訳をClaude形式の4成分へ意味的に変換する。
-
-    Codexの`input_tokens`はキャッシュ済み入力（`cached_input_tokens`）を内包する総入力であり、
-    非キャッシュ入力だけを表すClaude形式の同名キーとは同義ではない。同名のまま合算すると
-    キャッシュ済み入力が非キャッシュ入力の欄へ混入する。`total_tokens`は入力と出力の合計であり、
-    加算すれば他成分の再合算となる。そのため次の対応で変換した値だけを合算へ用いる。
-
+    """Codexの`input_tokens`はキャッシュ済み入力（`cached_input_tokens`）を内包する総入力であり、非キャッシュ入力だけを
+    表すClaude形式の同名キーとは同義ではない。
+    同名のまま合算するとキャッシュ済み入力が非キャッシュ入力の欄へ混入する。
+    `total_tokens`は入力と出力の合計であり、加算すれば他成分の再合算となる。
+    そのため次の対応で変換した値だけを合算へ用いる。
     - `cache_read_input_tokens` ← `cached_input_tokens`
     - `input_tokens` ← `input_tokens - cached_input_tokens`（内包関係は実際の記録で確認済み）
     - `output_tokens` ← `output_tokens`（`reasoning_output_tokens`は内包されるため加算しない）
-    - `cache_creation_input_tokens` ← `cache_write_input_tokens`
+    - `cache_creation_input_tokens` ← `cache_write_input_tokens` pyfltr: allow-comment(外部制約)
     """
     cached = tokens.get("cached_input_tokens", 0)
     return {
@@ -109,10 +107,8 @@ def _codex_normalized_tokens(tokens: dict[str, int]) -> dict[str, int]:
 
 
 def _latest_claude_usages(records: list[_Record]) -> list[tuple[_Record, dict[str, int]]]:
-    """同一`message.id`の重複エントリを最後のusageだけへ畳み込む。
-
-    Claude Code transcriptでは同一`message.id`のエントリが複数現れ、各エントリのusageを合算すると
-    トークン消費量が数倍になる。実際の記録で確認した重複形状に合わせ、最後に現れたusageを採用する。
+    """Claude Code transcriptでは同一`message.id`のエントリが複数現れ、各エントリのusageを合算するとトークン消費
+    量が数倍になる。 pyfltr: allow-comment(外部制約)
     """
     latest: dict[str, tuple[_Record, dict[str, int]]] = {}
     for record in records:
@@ -129,37 +125,27 @@ def _latest_claude_usages(records: list[_Record]) -> list[tuple[_Record, dict[st
 
 
 def _agy_token_usages(records: list[_Record]) -> list[tuple[_Record, dict[str, int]]]:
-    """Antigravityの応答ステップの`usage`を、Claude形式の4成分へ正規化して返す。
-
-    agyの`usage`は`input_tokens`へキャッシュ読取を含めず、`output_tokens`へ思考分を含める
-    （記録の確認結果: `total_tokens`は`input_tokens`と`output_tokens`の和に一致する）。
+    """agyの`usage`は`input_tokens`へキャッシュ読取を含めず、`output_tokens`へ思考分を含める（記録の確認結果:
+    `total_tokens`は`input_tokens`と`output_tokens`の和に一致する）。
     キャッシュ作成の成分は持たないため0とする。
     同じ応答の`usage`は完了した`agent_response`ステップだけが持つため、各ステップを1回ずつ数える。
+    pyfltr: allow-comment(外部制約)
     """
     return [(record, usage) for record in records if (usage := usage_tokens(record.entry)) is not None]
 
 
 def _codex_token_usages(records: list[_Record]) -> list[tuple[_Record, dict[str, int]]]:
     """各`token_count`レコードの`info.last_token_usage`（1リクエストの実消費）を返す。
-
-    同じレコードの`info.total_token_usage`はセッション内の累積値だが、Codexは過去のチェックポイントへ
-    巻き戻すと累積器を巻き戻し先の値へ戻して再累積する。巻き戻し後の値には巻き戻し先までの
-    消費が既に含まれるため、減少を境界とみなして減少前の値を加算するとそのプレフィックスを二重計上する
-    （記録の確認結果: 累積が`1246611`から`579472`へ減少した記録で、減少後の値から同レコードの
-    `last_token_usage.total_tokens`を引いた`490803`が8レコード前の累積値と一致した。
-    区間合算方式では実消費`3086405`に対し`3577208`を報告していた）。
-    `last_token_usage`は1リクエスト当たりの実消費であり、巻き戻しの有無にかかわらず単純加算で
-    セッション全体の消費量が得られる（記録の確認結果: 走査した4398 rolloutの全`token_count`レコードに存在する）。
-
-    ただしCodexは同一リクエストの`token_count`を複数回記録する（ターン終了時の再送、compact直後の
-    記録など。後者は`last_token_usage`の6成分がすべて0となる）。重複記録では`total_token_usage`が
-    直前の採用レコードと完全に一致するため、一致するレコードを加算対象から除外する
-    （記録の確認結果: `~/.codex/sessions/2026/08/`配下1942セッションのうち707セッションで無条件加算が実消費を
-    上回り、最大54.8%の過大計上となった。除外方式を実rollout 476件へ適用すると474件で加算値が
-    セッション内の最終`total_token_usage`と一致した）。巻き戻しでは`total_token_usage`が直前と
-    異なる値へ変わるため、減少後のレコードは加算対象へ残る。
-    `total_token_usage`がdictでないか`total_tokens`を欠くレコードは判別条件を適用できないため、
-    安全側として常に加算対象へ含める。
+    同じレコードの`info.total_token_usage`はセッション内の累積値だが、Codexは過去のチェックポイントへ巻き戻すと累積器
+    を巻き戻し先の値へ戻して再累積する。
+    `last_token_usage`は1リクエスト当たりの実消費であり、巻き戻しの有無にかかわらず単純加算でセッション全体の消費量が
+    得られる（記録の確認結果: 走査した4398 rolloutの全`token_count`レコードに存在する）。
+    ただしCodexは同一リクエストの`token_count`を複数回記録する（ターン終了時の再送、compact直後の記録など。後者は
+    `last_token_usage`の6成分がすべて0となる）。
+    重複記録では`total_token_usage`が直前の採用レコードと完全に一致するため、一致するレコードを加算対象から除外する（
+    記録の確認結果: `~/.codex/sessions/2026/08/`配下1942セッションのうち707セッションで無条件加算が実消費を上回り、最
+    大54.8%の過大計上となった。除外方式を実rollout 476件へ適用すると474件で加算値がセッション内の最終
+    `total_token_usage`と一致した）。 pyfltr: allow-comment(判断の理由)
     """
     usages: list[tuple[_Record, dict[str, int]]] = []
     previous_total: dict[str, Any] | None = None
@@ -188,14 +174,9 @@ def _turn_completion_data(
     first_timestamp: datetime.datetime,
     last_timestamp: datetime.datetime,
 ) -> dict[str, Any]:
-    """最初のturnの開始から最後のturnの完了までの区間と、完了後に続く記録の区間を返す。
-
-    記録の最初と最後の差（`elapsed_seconds`）は、turnの完了後に残るプロセスや待機の記録を含み、
-    委譲先が結果を返すまでの時間より長くなる（記録の確認結果: CodexのUI/UXレビュー担当で、
-    最初の`task_started`から最後の`task_complete`までは約17分、記録の終端までは8408秒）。
-    Codexは`event_msg`の`task_started`と`task_complete`、Claude Codeは`stop_reason`が`end_turn`の
-    assistantレコードをturnの境界とし、Claude Codeは記録の最初のレコードを開始とする。
-    turnの完了を持たない記録は区間を定められないため、空の辞書を返す。
+    """記録の最初と最後の差（`elapsed_seconds`）は、turnの完了後に残るプロセスや待機の記録を含み、委譲先が結果を返すまで
+    の時間より長くなる（記録の確認結果: CodexのUI/UXレビュー担当で、最初の`task_started`から最後の`task_complete`まで
+    は約17分、記録の終端までは8408秒）。 pyfltr: allow-comment(判断の理由)
     """
     started: datetime.datetime | None = first_timestamp if runtime == "claude" else None
     completed: _Record | None = None
@@ -368,11 +349,6 @@ def _stats_token_peaks(records: list[_Record], runtime: _Runtime) -> list[dict[s
 
 
 def _claude_compaction_fields(metadata: Any) -> dict[str, Any]:
-    """Claude Codeの`compactMetadata`から契機・前後トークン・所要時間を取り出す。
-
-    所要時間はミリ秒で記録されるため秒へ換算する。欄を持たない記録もあるため、
-    取得できた欄だけを返す。
-    """
     if not isinstance(metadata, dict):
         return {}
     fields: dict[str, Any] = {}
@@ -390,11 +366,6 @@ def _claude_compaction_fields(metadata: Any) -> dict[str, Any]:
 
 
 def _compaction_event(record: _Record, record_id: str) -> dict[str, Any] | None:
-    """コンパクション1回分のイベントを返す。該当しないレコードでは`None`を返す。
-
-    Claude Codeは`subtype`が`compact_boundary`のsystemレコード、Codexは`type`が`compacted`の
-    レコードとして1回の発生を記録する。Codexの所要時間は呼び出し側が計測記録から付与する。
-    """
     entry = record.entry
     entry_type = entry.get("type")
     if entry_type == "system" and entry.get("subtype") == "compact_boundary":
@@ -435,9 +406,8 @@ _NORM_DOC_PATTERN = re.compile(
     r"(?:(?P<plugin>agent-basics|agent-toolkit)(?:/[^/\s'\"`|;&()<>]+)*?/(?P<kind>skills|share|rules)"
     r"|(?P<project>\.claude/skills))/(?P<rest>[^\s'\"`|;&()<>]+?\.md)\b"
 )
-# 表示とみなすコマンド。検索（rg・grep）や一覧は本文の表示ではないため数えない。
-# Codexの`exec`はコマンドをJavaScriptの文字列（`tools.exec_command({cmd:"cat ..."})`）へ埋め込むため、
-# 直前が引用符の場合もコマンドの先頭として扱う。
+# Codexの`exec`はコマンドをJavaScriptの文字列（`tools.exec_command({cmd:"cat ..."})`）へ埋め込むため、直前が引用符の場
+# 合もコマンドの先頭として扱う。 pyfltr: allow-comment(外部制約)
 _DISPLAY_COMMAND_PATTERN = re.compile(r"(?:^|[\s;&|(\"'`])(?:cat|sed|head|tail|nl)\s")
 _DISPLAY_TOOLS = frozenset({"Read", "View", "read_file"})
 _COMPACTION_TOP_DOCUMENTS = 5
@@ -726,7 +696,6 @@ def _response_usages(records: list[_Record], runtime: _Runtime) -> list[dict[str
     return [
         {
             "input": usage["input_tokens"],
-            # Codexの`output_tokens`は推論分を含むため、推論とそれ以外を分ける。
             "output": max(usage["output_tokens"] - usage.get("reasoning_output_tokens", 0), 0),
             "reasoning": usage.get("reasoning_output_tokens", 0),
             "line": record.line,
@@ -736,16 +705,6 @@ def _response_usages(records: list[_Record], runtime: _Runtime) -> list[dict[str
 
 
 def _stats_events(collected: list[_CollectedRecord], compaction_record_dir: Path) -> list[dict[str, Any]]:
-    """セッション全体を対象とした集計イベント列を返す。
-
-    `stats-total`はメイン記録・全サブエージェント記録・全Codexスレッドの3区分の合算とする。
-    3区分は記録ファイルが互いに排他であり、トークンが重複しない。
-    Codex形式の内訳はClaude形式と成分の意味が異なるため、合算前に`_codex_normalized_tokens`で
-    4成分へ変換する。メイン記録自体がCodex形式である場合も同じ変換を適用する。
-    変換は成分ごとの加減算だけで構成され、`cached_input_tokens`は各レコードで`input_tokens`へ
-    内包されるため、レコード単位で変換してから合算した値と、合算してから変換した値は一致する。
-    個別表示の`stats-summary`と`stats-codex-thread`はCodexの全成分をそのまま表示する。
-    """
     main_record = collected[0]
     main_records = main_record.records
     runtime = main_record.runtime

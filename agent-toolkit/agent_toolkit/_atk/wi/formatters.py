@@ -10,7 +10,6 @@ from agent_toolkit._atk.wi.constants import normalized_wi_type
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 
 _SUMMARY_MAX_LEN = 40
-"""`available_width`が不明な呼び出し元向けのフォールバック表示幅上限。"""
 
 _ELLIPSIS = "..."
 
@@ -41,23 +40,13 @@ def display_width(text: str) -> int:
 
 
 _TARGET_REPO_MAX_WIDTH = 30
-"""`target_repo`表示幅の上限値(東アジア文字幅換算)。"""
 
 _TARGET_REPO_MIN_WIDTH = 8
-"""`target_repo`表示幅の下限値。狭幅端末でも中央省略後に判読可能な最小幅を保証する。"""
 
 _MIN_BODY_RESERVED_WIDTH = 10
-"""狭幅端末で要約本文用に確保する最小表示幅。`target_repo`の動的上限算出時に差し引く。"""
 
 
 def target_repo_budget(path_name: str, bracket_label: str) -> int:
-    """`target_repo`表示幅の上限を端末幅に応じて動的算出する。
-
-    端末幅から`path_name`・角括弧ラベル部分・要約本文用の最小予約幅
-    （`_MIN_BODY_RESERVED_WIDTH`）を差し引いた残りを上限候補とし、
-    `_TARGET_REPO_MIN_WIDTH`以上`_TARGET_REPO_MAX_WIDTH`以下へクランプする。
-    `atk wi list`と`atk wi list --type=uwi`が共通で使う。
-    """
     terminal_columns = shutil.get_terminal_size().columns
     reserved = display_width(f"{path_name}: ") + display_width(f" [{bracket_label}] ") + _MIN_BODY_RESERVED_WIDTH
     candidate = terminal_columns - reserved

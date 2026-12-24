@@ -23,7 +23,6 @@ def _reason(tmp_path, message: str) -> str | None:
 @pytest.mark.parametrize("remaining", ["", _REMAINING])
 @pytest.mark.parametrize("layout", ["plain", "fenced", "saved"])
 def test_accepts_every_layout_of_a_finished_review(tmp_path, layout: str, remaining: str) -> None:
-    """追送で変わった対象HEADとの違いは、委譲元が受け取ってから確かめる。  pyfltr: allow-comment"""
     message = f"状態: completed\nレビューHEAD: {_HEAD}\n未解決の指摘数: 0\n{_ASPECTS}{remaining}"
     original = tmp_path / "result.md"
     original.write_text(message, encoding="utf-8")

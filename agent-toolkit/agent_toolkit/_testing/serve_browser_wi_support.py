@@ -27,10 +27,8 @@ def _entry_path(root: pathlib.Path, filename: str) -> pathlib.Path:
 
 
 async def _wait_for_detail_reload_deferred(page: playwright.async_api.Page) -> None:
-    """公開された状態の生きた参照を取得し、保留の成立を同期の真偽値で待つ。"""
-
-    await page.evaluate("async () => { window.__detailReloadState = (await import('/static/wi_state.js')).wiState; }")
-    await page.wait_for_function("window.__detailReloadState.detailReloadDeferred", timeout=5000)
+    await page.evaluate("async () => { window.__detailRead = (await import('/static/wi_detail.js')).detailRead; }")
+    await page.wait_for_function("window.__detailRead.pending", timeout=5000)
 
 
 def _state_text(content: str, state: str) -> str:
@@ -235,7 +233,6 @@ async def _saved_mutation_commit_failure(
     *,
     low_height: bool = False,
 ) -> None:
-    """実Gitとファイル監視を起動し、保存後のcommit失敗と復旧を確認する。"""
     harness = browser_harness
     root = harness.root / "commit-failure"
     monkeypatch.setattr(harness.operations, "private_notes", root)
@@ -416,7 +413,6 @@ async def _assert_detail_notice_and_controls_reachable(page: playwright.async_ap
     assert all(labels) and len(required) == len(labels)
     visited = {"detail-close-button"}
     await page.locator("#detail-close-button").focus()
-    # ボタンのほかに、本文などと優先度の選択欄にもフォーカスが止まる。  # pyfltr: allow-comment
     for _ in range(len(required) + 4):
         await page.keyboard.press("Tab")
         focused = await page.evaluate("""() => {
@@ -446,11 +442,6 @@ async def _release_save_when_waiting(page: playwright.async_api.Page, release: t
 
 
 async def _wait_and_close_operation_notice(page: playwright.async_api.Page, text: str) -> None:
-    """操作の通知が表示されるまで待ち、成立した通知を閉じる。
-
-    通知は自動で消えないため、閉じずに次の待機へ進むと残存した通知で待機が即座に成立する。
-    待機のたびに閉じることで、次の待機がその操作で新たに表示された通知だけで成立する。
-    """
     await page.get_by_role("status").filter(has_text=text).wait_for(state="visible")
     await page.locator("#operation-notice-close-button").click()
     await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()

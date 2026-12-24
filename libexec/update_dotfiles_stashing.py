@@ -26,7 +26,6 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
         print(f"{display_title}を行っています。", flush=True)
     started_at = time.monotonic()
     update_dotfiles_runtime.logger.info("退避操作開始: %s", title)
-    # Windowsではreader threadへpipeの解放を任せ、Popen.__exit__による主スレッドのcloseを避ける。
     try:
         process = subprocess.Popen(  # noqa: S603
             argv,
@@ -79,7 +78,6 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
             process.wait(timeout=update_dotfiles_runtime.PROCESS_TREE_WAIT_TIMEOUT_SEC)
             raise
     finally:
-        # Windowsのreader threadがpipeを保持している場合、主スレッドのcloseも待機し得る。
         if os.name != "nt":
             with contextlib.ExitStack() as cleanup:
                 for stream in (process.stdout, process.stderr):
@@ -107,11 +105,6 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
 
 
 def save_worktree(label: str) -> str | None:
-    """未コミット内容を退避する。途中で止まれば、作業ツリーから外れた変更を戻してNoneを返す。
-
-    戻す処理も時間切れで止まると、変更は退避にだけ残る。その時は退避の所在と戻し方を示す。
-    pyfltr: allow-comment
-    """
     result = _run_worktree_stash("save", f"--label={label}")
     if result is None:
         failure = update_dotfiles_runtime.last_stderr_tail
@@ -135,11 +128,6 @@ def save_worktree(label: str) -> str | None:
 
 
 def stopped_save(label: str) -> str | None:
-    """途中で止まったまま残っている退避のrefを返す。
-
-    退避を記録する前に止まったか、変更を戻し終えていればNoneを返す。
-    pyfltr: allow-comment
-    """
     ref = f"refs/worktree/{label}"
     return ref if update_dotfiles_process.git_value("rev-parse", "--verify", "--quiet", ref) else None
 
@@ -163,11 +151,7 @@ def apply_steps(ref: str, *, branch: str | None = None) -> str:
 
 
 def clearing_steps() -> list[str]:
-    """今の作業ツリーで別のbranchや退避へ移る前に要るコマンドを、実行する順に返す。
-
-    `git rebase --abort`は加わった編集を捨てるため使わない。
-    pyfltr: allow-comment
-    """
+    """`git rebase --abort`は加わった編集を捨てるため使わない。 pyfltr: allow-comment(判断の理由)"""
     git_value = update_dotfiles_process.git_value
     steps = []
     if git_value("ls-files", "--unmerged"):
@@ -196,7 +180,6 @@ def record_saved_worktree(ref: str, *, branch: str | None = None) -> None:
 
 
 def record_git_recovery(message: str) -> None:
-    """復元・回復の結果と次の操作を画面、永続ログ、同期結果へ残す。"""
     update_dotfiles_runtime.logger.warning(message)
     update_dotfiles_runtime.last_stderr_tail = sync_report.truncate_tail(
         f"{update_dotfiles_runtime.last_stderr_tail or ''}\n{message}".strip()
@@ -205,7 +188,6 @@ def record_git_recovery(message: str) -> None:
 
 
 def drop_restored_worktree(ref: str) -> bool:
-    """復元済みの今回退避だけ回収し、失敗時も復元済み内容を変更しない。"""
     if not drop_worktree(ref):
         print(
             f"復元は成功しましたが退避の回収は未完了です: {ref}。"

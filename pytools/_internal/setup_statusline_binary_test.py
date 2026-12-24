@@ -293,7 +293,6 @@ def test_non_git_working_tree_uses_release_download(monkeypatch: pytest.MonkeyPa
 def test_missing_origin_master_skips_without_release_fallback(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """developでorigin/masterを解決できない場合はReleaseへ切り替えず失敗する。"""
     repo = _make_git_repo(tmp_path)
     _git(repo, ["update-ref", "-d", "refs/remotes/origin/master"])
     _, install_path, _ = _prepare_install_paths(monkeypatch, tmp_path)
@@ -309,7 +308,6 @@ def test_missing_origin_master_skips_without_release_fallback(
 def test_build_failure_preserves_existing_binary(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """ローカルビルド失敗時は既存バイナリを保持する。"""
     repo = _make_git_repo(tmp_path)
     _write_statusline_change(repo)
     _, install_path, marker_path = _prepare_install_paths(monkeypatch, tmp_path)
@@ -331,7 +329,6 @@ def test_build_failure_preserves_existing_binary(
 def test_missing_build_artifact_preserves_existing_binary(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """ビルド成果物の読取失敗時は既存バイナリを保持する。"""
     repo = _make_git_repo(tmp_path)
     _write_statusline_change(repo)
     _, install_path, _ = _prepare_install_paths(monkeypatch, tmp_path)
@@ -556,7 +553,6 @@ def test_override_url_is_used_when_set(monkeypatch: pytest.MonkeyPatch, tmp_path
 
 
 def test_page_returned_instead_of_binary_is_not_installed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """プロキシが成功の応答で返す案内のページを配置せず、過去に配置した時は取り直す。  pyfltr: allow-comment"""
     page = b"<html>proxy</html>"
     _, install_path, marker_path = _master_tree(monkeypatch, tmp_path)
     install_path.parent.mkdir(parents=True)

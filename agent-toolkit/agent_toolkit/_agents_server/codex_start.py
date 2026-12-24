@@ -1,5 +1,3 @@
-"""Codex会話の開始と再開。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -117,11 +115,6 @@ class CodexQuotaUnavailable(StartCandidateUnavailable):
 
 
 class CodexStartMixin:
-    """Codex会話の開始と再開。
-
-    AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
-    """
-
     def session_quota_origin(self: CodexManager, session: SessionState) -> codex_types.CurrentQuotaOrigin | None:
         client = self._owned_client(session)
         window = session.error.get("usageLimit") if isinstance(session.error, dict) else None
@@ -220,7 +213,6 @@ class CodexStartMixin:
             effort=effort,
             engine="codex",
             turn_seq=1,
-            publish_registry=self._publish_registry,
             prompt=request_prompt if request_prompt is not None else prompt,
             result_contract_recovery_consumed=result_contract_recovery_consumed,
             codex_model_provider=(thread_response.get("modelProvider") or selection.primary) if selection else None,
@@ -253,9 +245,7 @@ class CodexStartMixin:
                 await self._mark_turn_start_ambiguous(session, exc, client)
             else:
                 await self._mark_failed(session, exc)
-            await session.drain_registration()
             return session
-        await session.drain_registration()
         return session
 
     async def _start_thread(
@@ -272,7 +262,7 @@ class CodexStartMixin:
         start_params: codex_types.StartParams = {
             "cwd": cwd,
             # Codexが承認を要すると判定するコマンドは拒否され、PermissionRequest hookは呼ばれない。
-            # 委譲先の標準手順は承認を要しない操作で構成し、ホストの権限制約を維持する。
+            # pyfltr: allow-comment(外部制約)
             "approvalPolicy": "never",
             "sandbox": "danger-full-access",
         }
@@ -329,8 +319,6 @@ class CodexStartMixin:
                             "はこの上限の解除を待たない"
                         )
                         if not order:
-                            # 利用上限は時間の経過で解除され、接続先の設定や認証の欠陥を示さない。
-                            # 候補の不成立として返し、同じ起動要求の次の候補へ進める。
                             raise CodexQuotaUnavailable(
                                 f"Codexの接続を開始していない（provider={selection.primary}）: {skipped}。"
                                 "他に利用可能なCodex接続先が無い",
@@ -382,7 +370,6 @@ class CodexStartMixin:
                     if thread_response is None:
                         raise AppServerError("Codex connection candidates were rejected: " + "; ".join(failures))
                 else:
-                    # 接続を登録していない場合も、設定ファイルの別の課金先を暗黙には使わない。  pyfltr: allow-comment
                     params["modelProvider"] = codex_connection.SUBSCRIPTION_PROVIDER
                     tier = await _current_service_tier(
                         client.request, cwd, subscription=None, stage=stage, model=model, effort=effort
@@ -461,7 +448,6 @@ class CodexStartMixin:
             engine="codex",
             turn_seq=turn_seq + 1,
             fast_mode=fast_mode,
-            publish_registry=self._publish_registry,
             prompt=request_prompt if request_prompt is not None else prompt if isinstance(prompt, str) else handoff_prompt,
             result_contract_recovery_consumed=result_contract_recovery_consumed,
             codex_model_provider=model_provider,
@@ -500,7 +486,6 @@ class CodexStartMixin:
                 if not session.codex_start_requested:
                     prompt.before_send_error = before_send_error("thread/resume", exc)
                 await self._mark_failed(session, exc, followup=True)
-        await session.drain_registration()
         return session
 
     async def _cancel_resume(self: CodexManager, session: SessionState) -> None:

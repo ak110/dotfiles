@@ -1,9 +1,4 @@
-"""private-notesの設定ファイルを保存し、途中で止まった保存を次のGit操作の入口で片付ける。
-
-作業ツリーを書き換える前に、保存するパス・内容の識別子・commitの件名をGitのディレクトリへ控え、commitの後に消す。
-控えがなければ、stage済みでも人の変更なので触れない。
-pyfltr: allow-comment
-"""
+"""控えがなければ、stage済みでも人の変更なので触れない。 pyfltr: allow-comment(判断の理由)"""
 
 from __future__ import annotations
 
@@ -22,11 +17,6 @@ _RECORD = "agent-toolkit-save.json"
 
 
 def save(notes: pathlib.Path, path: pathlib.Path, content: str, message: str) -> None:
-    """`content`を`path`へ書いてcommitする。失敗と中断では元の内容へ戻す。
-
-    `git_sync.ensure_not_rebasing`を通した`repo_lock`の保持中に、`path`に未保存の変更がない状態で呼ぶ。
-    pyfltr: allow-comment
-    """
     tracked = path.relative_to(notes).as_posix()
     data = content.encode("utf-8")
     record = _record_path(notes)
@@ -42,11 +32,6 @@ def save(notes: pathlib.Path, path: pathlib.Path, content: str, message: str) ->
 
 
 def settle(notes: pathlib.Path) -> None:
-    """控えの残る保存を片付ける。書き終えた内容はcommitし、書く前に止まった保存は取り消す。
-
-    内容が控えと違えば、書く前か、後から人が編集したかなので触れない。
-    `git_sync.ensure_not_rebasing`だけが呼び、同期の入口ごとには呼ばない。  pyfltr: allow-comment
-    """
     if not (notes / ".git").exists():
         return
     record = _record_path(notes)
@@ -55,13 +40,13 @@ def settle(notes: pathlib.Path) -> None:
     try:
         git_sync_lock.assert_repo_lock_held(notes)
     except RuntimeError:
-        # ロックの外からの確認では、動いている保存の控えかもしれない。  # pyfltr: allow-comment
         return
     try:
         saved = json.loads(record.read_text(encoding="utf-8"))
         tracked, digest, message = saved["path"], saved["sha256"], saved["message"]
     except ValueError, KeyError, TypeError:
-        # 控えは作業ツリーより先に書き終えるので、読めない控えの保存はまだ何も書いていない。  # pyfltr: allow-comment
+        # 控えは作業ツリーより先に書き終えるので、読めない控えの保存はまだ何も書いていない。
+        # pyfltr: allow-comment(判断の理由)
         record.unlink()
         return
     path = notes / tracked
@@ -72,7 +57,7 @@ def settle(notes: pathlib.Path) -> None:
             try:
                 _commit(notes, tracked, message)
             except subprocess.CalledProcessError:
-                # commitできない保存を残すと、以後の同期が全て止まる。  # pyfltr: allow-comment
+                # commitできない保存を残すと、以後の同期が全て止まる。 pyfltr: allow-comment(判断の理由)
                 _undo(notes, tracked)
     record.unlink()
 

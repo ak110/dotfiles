@@ -14,7 +14,6 @@ from agent_toolkit._atk.managed_temp import removal as managed_temp_removal
 from agent_toolkit._atk.managed_temp import sweep as managed_temp_sweep
 
 MANAGED_TEMP_MODULES = (managed_temp_paths, managed_temp_creation, managed_temp_removal, managed_temp_sweep)
-"""managed-tempのサブモジュール。差し替える名前を束縛しうる全モジュール。"""
 
 
 def setattr_in_managed_temp_modules(monkeypatch: pytest.MonkeyPatch, name: str, value: object) -> None:
@@ -27,12 +26,9 @@ def setattr_in_managed_temp_modules(monkeypatch: pytest.MonkeyPatch, name: str, 
 
 
 def ended_owner_token(monkeypatch: pytest.MonkeyPatch) -> str:
-    """終了したプロセスを所有者とするトークンを返し、その所有者を試験の間は死亡と判定させる。  pyfltr: allow-comment
-
-    OSはPIDを再利用し、開始識別子はWindowsでは得られない（`process_identity.start_id`が`None`）。
-    終了したプロセスのPIDだけでは、同じPIDの別プロセスが動くと所有者が生存と判定される
-    （2026-12-15、Windowsの並列実行で所有者の終了した領域が回収されずに残った）。
-    このトークンに限って`ownership.owner_alive`を死亡と答えさせ、他のトークンの判定は変えない。
+    """OSはPIDを再利用し、開始識別子はWindowsでは得られない（`process_identity.start_id`が`None`）。
+    終了したプロセスのPIDだけでは、同じPIDの別プロセスが動くと所有者が生存と判定される（2026-12-15、Windowsの並列実行
+    で所有者の終了した領域が回収されずに残った）。 pyfltr: allow-comment(外部制約)
     """
     with subprocess.Popen([sys.executable, "-c", "pass"]) as owner:
         owner.wait()

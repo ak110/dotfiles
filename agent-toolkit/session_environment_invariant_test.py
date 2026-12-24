@@ -17,11 +17,6 @@ from scripts.verification_scan_rules import scan_files
     ),
 )
 def test_session_environment_inputs_are_isolated() -> None:
-    """入力名の定義と直接参照を収集し、ホスト識別子の登録漏れを検出する。
-
-    定数経由の読取りも対象とするため、環境変数の呼出し引数だけでなく製品の文字列定義を走査する。
-    テスト専用パッケージとテスト入力は製品入力の母集団から除く。
-    """
     root = pathlib.Path(__file__).parent / "agent_toolkit"
     pattern = re.compile(
         r"AGENT_TOOLKIT_[A-Z_]*(?:SESSION|DELEGATED|HANDOFF)[A-Z_]*"

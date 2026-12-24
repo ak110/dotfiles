@@ -1,5 +1,3 @@
-"""スーパーバイザーの自ホスト配布物更新と候補選定を確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -235,8 +233,6 @@ _FAKE_SECRET = "fake-update-credential"
 
 
 def _failed_update(tmp_path: pathlib.Path) -> dotfiles_update.UpdateResult:
-    """実際の失敗と同じく、理由の後に次の操作の案内を最後の行へ書く`update-dotfiles`の代役。  pyfltr: allow-comment"""
-
     def run(argv: list[str], _cwd: pathlib.Path, _timeout: float) -> subprocess.CompletedProcess[str]:
         if argv[0] == "fixture-update":
             return _completed(
@@ -251,7 +247,6 @@ def _failed_update(tmp_path: pathlib.Path) -> dotfiles_update.UpdateResult:
 
 
 def test_a_failed_update_hands_over_the_redacted_output(hosts, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """定期の仕事と起動失敗時の自動更新のどちらでも、失敗の理由を再実行せずに読める。  pyfltr: allow-comment"""
     result = _failed_update(tmp_path)
     assert result.status == "failed" and result.reason.count("古い行") < 30
 

@@ -1,11 +1,3 @@
-"""agents_serverで起動した委譲先の記録を持つセッションのテスト用の記録を作成する。
-
-振り返りの証拠抽出と準備のテストが、律速区間となるClaude Code形式とCodex形式の委譲先を持つ同じ記録を使い、
-委譲先ごとの内訳の集計と`stats.md`の節を同じ入力で確かめる。
-記録の形はClaude Code 2.1.291の記録（`~/.claude/projects`配下）とCodex 0.147.0のrollout（`~/.codex/sessions`配下）の、
-ツール呼び出し・結果・turn境界の項目から写した。
-"""
-
 import dataclasses
 import json
 import pathlib
@@ -18,8 +10,6 @@ MAIN_SESSION_ID = "33333333-4444-4555-8666-777777777777"
 
 @dataclasses.dataclass(frozen=True)
 class DelegatedThreads:
-    """作成したメイン記録のパスと、委譲先の記録を解決させるために`HOME`と`CODEX_HOME`へ渡すディレクトリ。"""
-
     transcript: pathlib.Path
     home: pathlib.Path
     codex_home: pathlib.Path
@@ -52,12 +42,6 @@ def _tool_result(timestamp: str, call_id: str, structured: dict[str, str] | None
 
 
 def write_delegated_threads(directory: pathlib.Path) -> DelegatedThreads:
-    """メイン記録と、律速区間に排他区間を持つClaude Code形式とCodex形式の委譲先の記録を作成する。
-
-    メイン記録は00:00:00から00:10:00までで、Bashを1回（2秒）と`start`を2回呼ぶ。
-    Claude Code形式の委譲先は00:00:05から00:03:00までで、同じ入力のBashを2回（30秒と10秒、間に80秒の記録間隔）と
-    Readを1回（1秒）呼ぶ。Codex形式の委譲先は00:05:01から00:06:00までで、`exec_command`を1回（20秒）呼ぶ。
-    """
     home = directory / "home"
     _write(
         home / ".claude" / "projects" / "repo" / f"{CLAUDE_THREAD_ID}.jsonl",
@@ -117,7 +101,6 @@ def write_delegated_threads(directory: pathlib.Path) -> DelegatedThreads:
 
 
 def append_return(threads: DelegatedThreads, body: str, delivery: str) -> None:
-    """Claude本文・送信またはCodexの正常返却を、既存の委譲先記録へ追記する。"""
     if delivery == "codex":
         child = next(threads.codex_home.rglob("*.jsonl"))
         entry = {

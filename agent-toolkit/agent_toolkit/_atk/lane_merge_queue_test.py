@@ -27,13 +27,10 @@ sys.exit(int((tree / "code").read_text()) if (tree / "code").exists() else 0)
 
 
 class _Queue:
-    """bareのoriginと、候補を作る作業ツリー。  pyfltr: allow-comment"""
-
     def __init__(self, flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
         self.flow = flow
         self.repo = flow.repo
         self.origin = git_repository.init_bare_repository(flow.tmp / "queue-origin.git")
-        # 対象リポジトリの識別子は元のURLのまま、通信だけをbareへ向ける。  pyfltr: allow-comment
         git = lane_records.git
         monkeypatch.setattr(lane_records, "git", lambda tree, *argv: git(tree, *self.local(argv)))
         config = f'[tool.agent-toolkit.merge-queue]\nverification = ["{sys.executable}", "check.py"]\nguide = "guide.md"\n'
@@ -42,7 +39,7 @@ class _Queue:
         (self.repo / "shared").write_text("元\n", encoding="utf-8")
         self.base = git_repository.commit_all(self.repo, "chore: 列の設定")
         self.git("push", "--quiet", "origin", "HEAD:refs/heads/main")
-        # 担当の会話は、配布版のコードを指す値を引き継いでいる。  pyfltr: allow-comment
+        # 担当の会話は、配布版のコードを指す値を引き継いでいる。 pyfltr: allow-comment(判断の理由)
         monkeypatch.setenv("PYTHONPATH", str(pathlib.Path(lane_merge_queue.__file__).parents[2]))
 
     def local(self, argv: tuple[str, ...]) -> list[str]:
@@ -52,7 +49,6 @@ class _Queue:
         return git_repository.git_output(self.repo, *self.local(argv))
 
     def add(self, title: str, files: dict[str, str], *, priority: str | None = None, extra: str = "") -> tuple[str, str, str]:
-        """レビュー済みの変更を1件渡し、WI・枝・先端を返す。  pyfltr: allow-comment"""
         wi = _add_awi(self.flow, title)
         self.git("checkout", "--quiet", "--detach", self.base)
         for name, text in files.items():
@@ -100,7 +96,6 @@ def _queue(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Queue:
 def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue) -> None:
     old = queue.add("old", {"a": "1"})
     high = queue.add("high", {"b": "1"}, priority="high")
-    # ヘルプが示す行のとおりに渡す。  # pyfltr: allow-comment
     line = re.search("`(取り消すcommit: .*?)`", HELP["atk lane queue"]["description"])
     assert line is not None
     revert = queue.add("revert", {"c": "1"}, extra=line[1].replace("<完全OID>", queue.base))
@@ -170,7 +165,6 @@ def test_extra_commit_and_unlisted_branch_do_not_land(queue: _Queue) -> None:
 
 
 def test_commit_of_another_wi_inside_a_branch_does_not_land(queue: _Queue) -> None:
-    """外した変更を土台にした枝を通じて、外した変更が入らない。  pyfltr: allow-comment"""
     lower = queue.add("lower", {"a": "1"})
     base, queue.base = queue.base, lower[2]
     upper = queue.add("upper", {"b": "1"})
@@ -247,7 +241,7 @@ def test_stopped_after_push_resumes_with_adoption_only(queue: _Queue, monkeypatc
         assert queue.land(first[1], second[1])[0] == 2
     assert queue.tip() == candidate
     assert [item["landed"] for item in queue.listed()["entries"]] == [True, True]
-    # 続きは別の作業ツリーの担当でもよく、統合先が先へ進んでいてもよい。  pyfltr: allow-comment
+    # 続きは別の作業ツリーの担当でもよく、統合先が先へ進んでいてもよい。 pyfltr: allow-comment(判断の理由)
     queue.git("checkout", "--quiet", "--detach", queue.base)
     code, out, err = queue.land(first[1], second[1])
     assert code == 0, err
@@ -256,7 +250,6 @@ def test_stopped_after_push_resumes_with_adoption_only(queue: _Queue, monkeypatc
 
 
 def test_reopened_change_is_not_adopted_again(queue: _Queue) -> None:
-    """入った後に「直っていない」と開き直したWIを、直さずに採用へ戻さない。  pyfltr: allow-comment"""
     wi, branch, head = queue.add("first", {"a": "1"})
     queue.merge(head)
     assert queue.land(branch)[0] == 0

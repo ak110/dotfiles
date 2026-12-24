@@ -1,5 +1,3 @@
-"""Antigravity 1.4.4の組込customizationsガイドに基づく配布・登録の結合試験。"""
-
 import hashlib
 import json
 import os
@@ -82,9 +80,7 @@ def _source(tmp_path: Path) -> Path:
 
 @pytest.mark.windows
 def test_sync_delivers_native_plugin_and_repairs_drift(source: Path) -> None:
-    """root配置、全6イベント、MCP、常時ロードの規則を生成しないこと、および再同期を同時に確認する。"""
     target = source / "agent-toolkit-agy"
-    # 従来のプラグイン同期処理が生成した常時ロードの規則は、同期が配布物の集合から外れたファイルとして消す。
     legacy_rules = target / "rules"
     legacy_rules.mkdir(parents=True)
     (legacy_rules / "AGENTS.md").write_text("旧い常時規範\n", encoding="utf-8")
@@ -92,11 +88,9 @@ def test_sync_delivers_native_plugin_and_repairs_drift(source: Path) -> None:
     assert subject.sync(source)
     assert not legacy_rules.exists()
     assert json.loads((target / "plugin.json").read_text())["version"] == "1.2.3"
-    # scripts/launch.pyが環境選択で必ず読む配布版のmanifestも保持する。
     assert (target / ".claude-plugin/plugin.json").read_bytes() == (
         source / "agent-toolkit/.claude-plugin/plugin.json"
     ).read_bytes()
-    # 本番bootstrapと同じ環境選択を、依存の導入や起動なしで通す。
     runtime = source / "runtime-data"
     environment = plugin_environment.launch_environment(target, {plugin_environment.RUNTIME_DATA_ENV: str(runtime)})
     assert Path(environment["UV_PROJECT_ENVIRONMENT"]).is_relative_to(runtime)
@@ -121,7 +115,6 @@ def test_sync_delivers_native_plugin_and_repairs_drift(source: Path) -> None:
     assert not (target / "agents/execute.md").exists()
     review_definition = (target / "agents/review.md").read_text()
     assert str(target / _REVIEW_ROLE) in review_definition
-    # pyfltr: allow-comment 役割の担当がコマンドを実行し記録を保存できるよう、agyへ道具と実行方針を渡す。
     frontmatter = yaml.safe_load(review_definition.split("---\n")[1])
     assert frontmatter["tools"] == ["read_file", "write_file", "edit_file", "run_command", "send_message"]
     assert frontmatter["commandExecutionPolicy"] == "auto"
@@ -204,7 +197,6 @@ def test_basics_standalone_keeps_full_body_and_namespace(source: Path) -> None:
 
 @pytest.mark.parametrize("plugin_name", ["agent-toolkit", "agent-basics"])
 def test_sync_includes_readme_and_license(source: Path, plugin_name: str) -> None:
-    """原本の導入文書とライセンスを同梱し、再同期で更新を反映する。"""
     subject.sync(source, plugin_name)
     target = source / subject.plugin_directory(plugin_name)
     for name in ("README.md", "LICENSE"):

@@ -128,11 +128,6 @@ def _receipts(root: pathlib.Path) -> None:
 def test_period_links_tables_to_lane_rounds_and_counts_unlinked_tables(
     homes: dict[str, pathlib.Path], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """一覧と同名の表はWIで、一覧の無い表は会話の名前で、直接実装の表は名前の先頭WIでレーンへ結ぶ。  pyfltr: allow-comment
-
-    期間より前に保存した表も結ぶが、結べなかった表は期間内の表だけを数える。
-    会話に名前があっても、レーンの起動より前に保存した表は他のレーンの表として結ばない。
-    """
     _rollout(
         homes["codex"],
         LANE,
@@ -201,8 +196,6 @@ def test_period_lists_self_review_findings_with_cost_and_input_tokens(
 
 
 def test_lane_findings_splits_later_rounds_by_previous_round_categories() -> None:
-    """round kの消費をround k-1の区分へ件数の比で配り、指摘の無いround k-1は別の区分にする。  pyfltr: allow-comment"""
-
     class _Table:
         def __init__(self, rows: list[list[str]]) -> None:
             self.path = pathlib.Path("t.exec-review.tsv")
@@ -251,7 +244,6 @@ def test_lane_findings_splits_later_rounds_by_previous_round_categories() -> Non
 
 
 def test_table_names_scan_long_text_without_spaces_once() -> None:
-    """空白の無い長い本文でも、接尾辞から区切りまで戻って名前を取り出す。  pyfltr: allow-comment"""
     text = "あ" * 200_000 + f" plans/2026/12/{PLAN_TABLE}、\\n{OUTSIDE_TABLE}"
     names = table_names(text)
     assert PLAN_TABLE in names

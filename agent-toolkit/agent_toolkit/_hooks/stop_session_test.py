@@ -1,5 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/stop_session.py のテスト。"""
-
 import pathlib
 
 import pytest

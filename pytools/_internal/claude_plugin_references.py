@@ -1,10 +1,3 @@
-"""Claude Codeのplugin実体を参照する自ユーザーの稼働中プロセスを走査し、実体を回収してよいかを判定する。
-
-plugin cacheのバージョンディレクトリは、起動中のClaude Codeセッションと、そのセッションが起動したhook・MCPが参照し続ける。
-キャッシュの削除や、ファイルが欠けたキャッシュの削除と再導入は、この参照が終わったと判定できた実体に限る。
-後継のバージョンの導入時刻や導入済みキャッシュの一覧は、参照の終了を判断する根拠にしない。
-"""
-
 import contextlib
 import dataclasses
 import json
@@ -20,18 +13,14 @@ from agent_toolkit._common import atomic_file, delegated_session, process_identi
 _ACCESS_DENIED = object()
 
 _TERMINATED_STATUSES = frozenset({psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD})
-# `node <package entry point>`形式でClaude Codeを起動する実行体の名前。
 _NODE_EXECUTABLE_NAMES = frozenset({"node", "nodejs"})
-# Claude Codeがhook・MCPの子プロセスへ渡すplugin rootの環境変数。
 _PLUGIN_ROOT_ENV = "CLAUDE_PLUGIN_ROOT"
 _RETIRED_HOLDERS = ".dotfiles-retired-holders.json"
 
 
 def cache_lock(plugin_directory: pathlib.Path) -> filelock.FileLock:
-    # Windowsの表記の大小差でも、入れ子が同じ再入可能なインスタンスを取得する。
     directory = pathlib.Path(os.path.normcase(str(plugin_directory.resolve())))
     directory.parent.mkdir(parents=True, exist_ok=True)
-    # キャッシュを削除してもロック実体を消さない。入れ子の判定も同じ再入可能なロックを使う。
     return filelock.FileLock(
         directory.parent / f".{directory.name}.dotfiles-cache.lock",
         timeout=10,
@@ -42,13 +31,6 @@ def cache_lock(plugin_directory: pathlib.Path) -> filelock.FileLock:
 
 @dataclasses.dataclass(frozen=True)
 class ReferencingProcess:
-    """稼働中の自ユーザーのプロセス1件の走査結果。
-
-    `values`はplugin実体を指し得る値（作業ディレクトリ、実行ファイル、command lineの各要素、`CLAUDE_PLUGIN_ROOT`、
-    `VIRTUAL_ENV`）である。
-    `complete`は、これらの値をすべて取得できたかを示す。
-    """
-
     pid: int
     label: str
     claude: bool
@@ -60,8 +42,8 @@ def scan() -> tuple[ReferencingProcess, ...]:
     windows = os.name == "nt"
     owner = psutil.Process().username() if windows else os.getuid()
     owner_attribute = "username" if windows else "uids"
-    # Windowsのpsutilはゾンビと消滅中を返さず、状態の取得は  # pyfltr: allow-comment
-    # 1件ごとに全プロセスの一覧を引くため取得しない。  # pyfltr: allow-comment
+    # Windowsのpsutilはゾンビと消滅中を返さず、状態の取得は
+    # 1件ごとに全プロセスの一覧を引くため取得しない。 pyfltr: allow-comment(外部制約)
     attributes = ["name", "exe", "cmdline", "cwd", "environ", owner_attribute, *(() if windows else ("status",))]
     result: list[ReferencingProcess] = []
 
@@ -85,6 +67,7 @@ def _referencing_process(pid: int, info: dict[str, typing.Any]) -> ReferencingPr
     cmdline = [value for value in cmdline_value if isinstance(value, str)] if isinstance(cmdline_value, list) else []
     environ = environ_value if isinstance(environ_value, dict) else {}
     # 有効化した仮想環境から名前で起動したPythonは、Linuxでは実行ファイルが本体へ解決され、command lineにも環境が現れない。
+    # pyfltr: allow-comment(外部制約)
     paths = (
         environ.get(key, "")
         for key in (
@@ -95,7 +78,6 @@ def _referencing_process(pid: int, info: dict[str, typing.Any]) -> ReferencingPr
         )
     )
     values = tuple(value for value in (cwd_value if isinstance(cwd_value, str) else "", exe, *cmdline, *paths) if value)
-    # 作業ディレクトリと環境変数を読めないプロセス（他者が変更できないよう保護された実行体など）は参照先が欠ける。
     complete = all(value is not _ACCESS_DENIED for value in (cwd_value, exe_value, cmdline_value, environ_value))
     identified = bool(name or exe or cmdline)
     claude = not identified or _is_claude(name, exe, cmdline)
@@ -110,16 +92,6 @@ def holding_reasons(
     sessions_may_reference: bool = True,
     retired: bool = False,
 ) -> list[str]:
-    """`directory`を回収してはいけない理由を返す。空なら参照の終了を判定できている。
-
-    次のいずれかに当たる間は保持する。
-
-    - 自ユーザーのプロセスの`ReferencingProcess.values`のいずれかが`directory`の配下を指す
-    - `sessions_may_reference`が真で、Claude Codeセッションが稼働中。
-      回収候補（`retired=True`）は、初回の回収判定で保存した世代が残る間だけ保持する。
-      以後に起動したセッションは登録済みの導入先を解決し、他のキャッシュの明示参照は上の直接参照で保護する
-    - Claude Codeのプロセス（Claude Codeか判定できないプロセスを含む）の参照先を取得できない
-    """
     with cache_lock(directory.parent):
         targets = _path_strings(directory)
         reasons: list[str] = []
@@ -148,10 +120,6 @@ def holding_reasons(
 
 
 def direct_references(processes: tuple[ReferencingProcess, ...], directory: pathlib.Path) -> list[str]:
-    """`ReferencingProcess.values`のいずれかで`directory`の配下を指すプロセスを返す。
-
-    pluginの実体ではない作業ツリー内の生成物を回収する判定に使い、plugin cacheのロックとセッション稼働による保持は含めない。
-    """
     targets = _path_strings(directory)
     return [
         process.label for process in processes if any(_refers(value, target) for value in process.values for target in targets)
@@ -178,9 +146,8 @@ def _retired_holders(
                 holders.append(process_identity.ProcessIdentity.capture(psutil.Process(process.pid)))
             except psutil.NoSuchProcess:
                 continue
-        # 起動時に解決したキャッシュは後から変わらない。  pyfltr: allow-comment
-        # 初回観測の全Claudeを候補とし、導入履歴や壁時計に依存せず参照中の実体を守る。  pyfltr: allow-comment
-        # 後から起動した世代は加えず、長期稼働中の保持が新規起動で延びるのを防ぐ。  pyfltr: allow-comment
+        # 初回観測の全Claudeを候補とし、導入履歴や壁時計に依存せず参照中の実体を守る。
+        # 後から起動した世代は加えず、長期稼働中の保持が新規起動で延びるのを防ぐ。 pyfltr: allow-comment(判断の理由)
         atomic_file.atomic_write(
             path, json.dumps({"version": 1, "processes": [item.payload() for item in holders]}), fsync=True
         )
@@ -219,7 +186,6 @@ def _refers(value: str, target: str) -> bool:
 
 
 def _is_claude(name: str, exe: str, cmdline: list[str]) -> bool:
-    # ネイティブ版はバージョン番号がファイル名になるため、起動に使った名前でも判定する。  pyfltr: allow-comment
     if any(_executable_name(value).lower() == "claude" for value in (name, exe, cmdline[0] if cmdline else "")):
         return True
     is_node = any(_executable_name(value).lower() in _NODE_EXECUTABLE_NAMES for value in (name, exe))

@@ -101,7 +101,6 @@ def _accounts(**rows: dict[str, str]) -> dict[str, str]:
     ids=("other-account", "other-key", "same-key", "cleared-row"),
 )
 def test_merge_keeps_both_hosts_changes_to_different_account_settings(ours, theirs, expected, kept) -> None:
-    """別のアカウントや別の設定キーへの変更は両方を残し、同じキーだけ共有先の値を採用する。  pyfltr: allow-comment"""
     base = _accounts(codex_a={"codex_future_guard": "true"})
     merged, kept_keys = config_shared_merge.merge(base, ours, theirs)
     assert json.loads(merged["account_settings"]) == json.loads(expected["account_settings"])
@@ -110,7 +109,6 @@ def test_merge_keeps_both_hosts_changes_to_different_account_settings(ours, thei
 
 @pytest.mark.parametrize("reverse", (False, True), ids=("ours-old-version", "ours-new-version"))
 def test_merge_keeps_both_hosts_rows_when_both_create_account_settings(reverse: bool) -> None:
-    """基点に表が無く、両方の端末が表を初めて作った時も、表全体の競合にせず両方の行を残す。  pyfltr: allow-comment"""
     old_version = _accounts(codex_a={"codex_future_guard": "false"})
     new_version = {"account_settings": json.dumps({"codex:b": {"codex_future_option": "true"}, "future:x": {"k": "1"}})}
     ours, theirs = (new_version, old_version) if reverse else (old_version, new_version)
@@ -125,7 +123,6 @@ def test_merge_keeps_both_hosts_rows_when_both_create_account_settings(reverse: 
 
 @pytest.fixture(name="clones")
 def _clones(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
-    """共有先、この環境のprivate-notes、別の環境のcloneを作る。共有設定の2キーは隣り合う行に置く。  pyfltr: allow-comment"""
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     notes = git_repository.init_repository(
         tmp_path / "notes",
@@ -393,7 +390,6 @@ def test_rebase_left_by_old_version_on_shared_settings_resumes_on_next_sync(clon
 
 
 def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> None:
-    """workerはロックの外で送信するため、共有設定の同期の送信はworkerの終了を待ってから行う。  pyfltr: allow-comment"""
     remote, notes, _ = clones
     monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: notes.parent / "state")
     held = threading.Event()
@@ -403,8 +399,6 @@ def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> 
     written: list[bool] = []
 
     class _ContentionObservedLock(filelock.FileLock):
-        """workerとの排他のロックを保持中に、別の呼び出しが取得を試みた時点を合図する。  pyfltr: allow-comment"""
-
         def acquire(self, *args: Any, **kwargs: Any) -> Any:
             if pathlib.Path(self.lock_file).parent.name == "wi-sync":
                 try:
@@ -448,7 +442,6 @@ def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> 
 
 
 def test_account_setting_saved_from_a_stale_clone_keeps_other_hosts_values(clones) -> None:
-    """別の端末の保存を取り込む前に保存しても、その端末が保存した値を古い表で戻さない。  pyfltr: allow-comment"""
     remote, notes, other = clones
     _push_from_other(other, {"account_settings": json.dumps({"codex:key-b": {"codex_future_guard": "false"}})})
     assert "account_settings" not in json.loads((notes / "atk-config.json").read_text(encoding="utf-8"))

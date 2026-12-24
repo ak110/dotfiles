@@ -1,5 +1,3 @@
-"""atk commandsの契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -73,10 +71,6 @@ def test_only_short_operations_defer_all_imports(arguments: str, expected: bool)
 def test_process_loop_commands_only_accept_the_current_orchestrator(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """オーケストレーターの会話でない呼出元からのhandoffは拒む。  pyfltr: allow-comment
-
-    停止中のスーパーバイザーへのstopは何もしない。
-    """
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "not-the-orchestrator")
     note = tmp_path / "handoff.md"
     note.write_text("引き継ぎ", encoding="utf-8")
@@ -99,10 +93,6 @@ def test_process_loop_commands_only_accept_the_current_orchestrator(
 def test_tell_reaches_the_shared_box_only_from_a_user_conversation(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ユーザーの会話からのtellはprivate-notesの共有の受付へ届き、委譲先（オーケストレーター・担当）からのtellは拒む。
-
-    pyfltr: allow-comment
-    """
     notes = clone(tmp_path, "host")
     monkeypatch.setenv(PRIVATE_NOTES_ENV, str(notes))
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
@@ -257,7 +247,6 @@ def test_public_review_table_mutations_reject_old_column_count_with_recovery(
     capsys: pytest.CaptureFixture[str],
     subcommand: str,
 ) -> None:
-    """公開CLIの応答と追加も旧列数を拒否し、移行に必要な情報を示す。"""
     path = tmp_path / "review.tsv"
     path.write_text(
         "\t".join(

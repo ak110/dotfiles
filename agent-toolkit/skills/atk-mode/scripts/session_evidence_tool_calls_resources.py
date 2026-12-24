@@ -80,7 +80,6 @@ def _partial_repetitions(item: _CollectedRecord) -> list[dict[str, Any]]:
             extractor = _codex_text_blocks if item.runtime == "codex" else _text_blocks
             for text in extractor(message.get("content")):
                 events.append({"text": text, "line": record.line, "kind": "message"})
-    # 行番号順なので、重複しうる位置は同じ行の中に限られる。過去の全行との比較を避ける。  pyfltr: allow-comment
     seen: set[tuple[str, str, int, int]] = set()
     previous_line = None
     for event in sorted(events, key=lambda event: event["line"]):

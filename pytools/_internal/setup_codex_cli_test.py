@@ -1,5 +1,3 @@
-"""pytools._internal.setup_codex_cliのテスト。"""
-
 import errno
 import json
 import logging
@@ -37,7 +35,6 @@ _UNINSTALLED_LISTING = '[{"version": "0.1.0", "installed": false, "active": fals
 def test_windows_inspection_failure_prevents_mcp_removal(
     monkeypatch, tmp_path: Path, operation: str, error_number: int
 ) -> None:
-    """リンクと本体の検査失敗を未導入にせず、MCPコマンドも実行しない。"""
     _isolate(monkeypatch, tmp_path, "win32")
     monkeypatch.setattr(remove_codex_claude_mcp, "sys", types.SimpleNamespace(platform="win32"))
     release = tmp_path / ".codex/packages/standalone/releases/version"
@@ -94,10 +91,8 @@ def test_windows_runtime_selects_only_owned_current(monkeypatch, tmp_path: Path,
 
 
 def _isolate(monkeypatch, tmp_path: Path, platform: str) -> None:
-    """ホーム・PATH・Codex用環境変数をtmp_path配下へ隔離する。"""
     original_which = setup_codex_cli.shutil.which
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    # 配置の模擬OSだけを差し替え、実際の排他APIにはホストOSを使う。
     monkeypatch.setattr(setup_codex_cli, "sys", types.SimpleNamespace(platform=platform))
     monkeypatch.setattr(codex_runtime, "sys", types.SimpleNamespace(platform=platform))
     monkeypatch.setenv("PATH", str(tmp_path / "path"))
@@ -132,8 +127,6 @@ def _isolate(monkeypatch, tmp_path: Path, platform: str) -> None:
 
 
 def _make_client(requests: list[httpx.Request] | None = None) -> httpx.Client:
-    """公式インストーラーの取得に成功するHTTPクライアントを返す。"""
-
     def handle_request(request: httpx.Request) -> httpx.Response:
         if requests is not None:
             requests.append(request)
@@ -150,12 +143,6 @@ def _make_fake_run(
     mise_all: str = "{}",
     failing: str = "",
 ) -> Callable[..., subprocess.CompletedProcess[str]]:
-    """`run_subprocess`の代用関数を組み立てる。
-
-    `launcher`を指定すると公式インストーラーの実行時に管理対象ランチャーを作成する。
-    `failing`は失敗させる工程の名前とする。
-    """
-
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         calls.append((command, kwargs))
         if Path(command[0]).stem in {"sh", "pwsh", "powershell"}:
@@ -183,7 +170,6 @@ def _make_fake_run(
 
 
 def _forbid_migration(monkeypatch) -> None:
-    """移行元の整理が呼ばれた時点で失敗させる。"""
     monkeypatch.setattr(
         setup_codex_cli.setup_cli_common,
         "warn_about_npm_launchers",
@@ -193,7 +179,6 @@ def _forbid_migration(monkeypatch) -> None:
 
 @pytest.mark.parametrize("use_environment", [False, True])
 def test_nvm_bin_directories_use_existing_version_directories(monkeypatch, tmp_path: Path, use_environment: bool) -> None:
-    """NVM_DIR、未設定ならホーム直下の.nvmから、実在するバージョン別binだけを返す。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
     nvm_dir = tmp_path / "configured" if use_environment else tmp_path / "home" / ".nvm"
     if use_environment:
@@ -233,14 +218,12 @@ _MISE_NODE = r"C:\Users\Me\AppData\Local\mise\installs\node\24.11.0\node.exe"
 _MISE_CODEX = r"C:\Users\Me\AppData\Local\mise\installs\npm-openai-codex\0.1.0"
 _NPX_CODEX = r"C:\Users\Me\AppData\Local\npm-cache\_npx\9f2c\node_modules\@openai\codex"
 _NATIVE_IN_PACKAGE = r"node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\codex\codex.exe"
-# Windowsのmiseが`mise ls --json`で返す、導入済みの版の要素。
 _MISE_LISTING = json.dumps([{"version": "0.1.0", "install_path": _MISE_CODEX, "installed": True, "active": True}])
 
 
 def _install_npm_codex(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> tuple[Path, Callable[[list[str]], subprocess.CompletedProcess[str] | None]]:
-    """PATH上のnpmがグローバルに導入したCodexを配置し、パッケージと、npmの導入先を答える代用関数を返す。"""
     prefix = tmp_path / "npm"
     package = prefix / "node_modules" / "@openai" / "codex"
     entrypoint = package / "bin" / "codex.js"
@@ -264,10 +247,6 @@ def _install_npm_codex(
 def _prepare_windows_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scenario: str
 ) -> tuple[list[_Call], Callable[..., subprocess.CompletedProcess[str] | None]]:
-    """npm版とmise版のCodexが残るWindowsで、場面の名前のプロセスが動く状態を作る。
-
-    呼んだコマンドの記録と、導入とnpm・miseの照会に成功する`run_subprocess`の代用関数を返す。
-    """
     _isolate(monkeypatch, tmp_path, "win32")
     monkeypatch.setattr(setup_cli_common, "find_windows_cli_processes", _FIND_WINDOWS_CLI_PROCESSES)
     monkeypatch.setattr(prune_codex_packages, "run", post_apply_outcome.PostApplyOutcome)
@@ -275,7 +254,6 @@ def _prepare_windows_run(
     npm_package, answer_npm = _install_npm_codex(monkeypatch, tmp_path)
     standalone = codex_runtime.standalone_root() / "releases" / "0.170.0-x86_64-pc-windows-msvc"
     processes = {
-        # 2026-11-19のsthenoで、Codexの会話が無いときに稼働していた管理daemonと更新ループ。
         "daemon-and-update-loop": [
             windows_process(_DAEMON_EXE, "app-server", "daemon", "pid-update-loop"),
             windows_process(_DAEMON_EXE, "app-server", "--listen", "unix://", "--managed-daemon"),
@@ -289,7 +267,6 @@ def _prepare_windows_run(
             windows_process(_NODE, rf"{_NPX_CODEX}\bin\codex.js"),
             windows_process(rf"{_NPX_CODEX}\{_NATIVE_IN_PACKAGE}"),
         ],
-        # Codexと無関係なnodeの常駐サービスで、権限が無く起動したスクリプトを読めない。
         "node-cmdline-denied": [windows_process(_NODE, r"C:\Services\worker.js", denied=["cmdline"])],
         "standalone-session": [windows_process(str(standalone / "bin" / "codex.exe"))],
         "standalone-helper-exe-denied": [windows_process(str(standalone / "codex-path" / "rg.exe"), denied=["exe"])],
@@ -334,7 +311,6 @@ def _uninstalled(calls: list[_Call]) -> set[str]:
 def test_windows_defers_install_and_migration_separately(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, scenario: str, installed: bool, uninstalled: set[str]
 ) -> None:
-    """Windowsでは、公式パッケージから起動したCodexがある間だけ導入を延期し、miseで導入したCodexが動く可能性がある間はmiseで導入したCodexの移行だけを延期する。"""
     calls, run = _prepare_windows_run(monkeypatch, tmp_path, scenario)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", run)
     requests: list[httpx.Request] = []
@@ -355,7 +331,6 @@ def test_windows_defers_install_and_migration_separately(
 @pytest.mark.parametrize(
     ("scenario", "deferred", "confirmed"),
     [
-        # 検証4の再現。無関係なnodeが常駐し、権限が無く起動引数を読めない。
         ("node-cmdline-denied", {"miseで導入したCodex": _NODE}, False),
         ("mise-session", {"miseで導入したCodex": rf"{_MISE_CODEX}\node_modules\@openai\codex\bin\codex.js"}, True),
     ],
@@ -368,11 +343,6 @@ def test_windows_migration_deferral_shows_evidence_and_how_to_finish(
     deferred: dict[str, str],
     confirmed: bool,
 ) -> None:
-    """移行を延期したら、判定に使ったPIDとパスと、移行元の実行を確かめたのか否定できないだけなのかを示す。
-
-    移行元がPATHで先に見つかっても導入先のCodexを使えるよう、その起動先のフルパスと、
-    推奨するPowerShell 7でそのまま実行できる、移行元を削除するコマンドも示す。
-    """
     _, run = _prepare_windows_run(monkeypatch, tmp_path, scenario)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", run)
 
@@ -399,7 +369,6 @@ def test_windows_migration_deferral_shows_evidence_and_how_to_finish(
 
 
 def test_windows_install_deferral_shows_running_process(monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """導入を延期したら、延期の原因になったCodexのPIDと実行ファイルのパスを示す。"""
     _, run = _prepare_windows_run(monkeypatch, tmp_path, "standalone-session")
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", run)
 
@@ -415,12 +384,7 @@ def test_windows_install_deferral_shows_running_process(monkeypatch, tmp_path: P
 def test_windows_installs_and_skips_migration_when_files_to_remove_cannot_be_listed(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, failing_query: str, scenario: str
 ) -> None:
-    """移行元の削除先を照会できなくても導入は進め、その移行だけを見送り、失敗した照会のコマンドと診断を示す。
-
-    無関係なnodeの起動したスクリプトを読めなくても、毎回の導入は延期しない。
-    """
     calls, succeed = _prepare_windows_run(monkeypatch, tmp_path, scenario)
-    # 壊れたnpmと、信頼されていない設定を読むmiseが返す失敗。
     diagnostic = {
         "npm": "Error: Cannot find module 'C:\\npm\\node_modules\\npm\\bin\\npm-cli.js' code: 'MODULE_NOT_FOUND'",
         "mise": "mise ERROR Config files in ~/work/mise.toml are not trusted.",
@@ -599,7 +563,6 @@ def test_run_skips_mise_removal_when_listed_version_is_not_installed(monkeypatch
 
 
 def test_run_reshims_orphaned_mise_launcher(monkeypatch, tmp_path: Path) -> None:
-    """miseがCodexを提供しない状態で中継が実在する場合は再生成する。"""
     _isolate(monkeypatch, tmp_path, "linux")
     launcher = tmp_path / ".codex" / "packages" / "standalone" / "current" / "bin" / "codex"
     shim = tmp_path / "mise-data" / "shims" / "codex"
@@ -679,7 +642,6 @@ def test_run_skips_mise_removal_when_mise_is_absent(monkeypatch, tmp_path: Path)
 
 
 def test_install_propagates_package_removal_failure(monkeypatch, tmp_path: Path) -> None:
-    """導入が成功しても整理失敗をpost_applyへ伝える。"""
     _isolate(monkeypatch, tmp_path, "linux")
     current = _release(tmp_path / ".codex", "standalone", "0.162.1")
     _release(tmp_path / ".codex", "standalone", "0.150.0")

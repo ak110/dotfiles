@@ -89,10 +89,6 @@ def _write(path: pathlib.Path, lines: list[dict[str, typing.Any]], tail: str = "
 
 
 def _setup(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
-    """3世代（Claude、Codex、Claude）のオーケストレーターの記録を作る。  pyfltr: allow-comment
-
-    スーパーバイザーの記録の場所と最新の記録を返す。
-    """
     supervisor = tmp_path / "supervisor"
     supervisor.mkdir()
     history = [(1, _CLAUDE[0]), (2, _CODEX), (3, _CLAUDE[1])]
@@ -151,7 +147,6 @@ def test_pages_join_generations_in_time_order(
 
 @pytest.mark.parametrize("limit", [1, 3, 200])
 def test_pages_include_every_conversation_of_a_runner_agent(tmp_path: pathlib.Path, limit: int) -> None:
-    """担当のIDで記録された世代でも、交代の前の会話から順に読める。  pyfltr: allow-comment"""
     _setup(tmp_path)
     supervisor = tmp_path / "state" / "process-loop" / "supervisor"
     supervisor.mkdir(parents=True)
@@ -215,7 +210,6 @@ def _counted_lines(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
 def test_reading_after_a_known_utterance_does_not_reread_older_records(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, chunk: int
 ) -> None:
-    """記録に変化がなければ最後の1行だけ、追記があればその分だけを読む。  pyfltr: allow-comment"""
     monkeypatch.setattr(process_loop_transcript, "CHUNK_BYTES", chunk)
     supervisor, latest = _setup(tmp_path)
     homes: dict[str, typing.Any] = {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex"}
@@ -251,7 +245,6 @@ def test_reading_after_an_older_generation_returns_every_newer_utterance(tmp_pat
 def test_reading_after_a_position_that_no_longer_exists_reads_everything(
     tmp_path: pathlib.Path, after: tuple[int, int, int]
 ) -> None:
-    """スーパーバイザーの記録が作り直された後に、前の内容を残さない。  pyfltr: allow-comment"""
     supervisor, _ = _setup(tmp_path)
     homes: dict[str, typing.Any] = {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex"}
 

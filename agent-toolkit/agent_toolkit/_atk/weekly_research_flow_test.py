@@ -1,11 +1,3 @@
-"""外部情報の調査を手動の`atk run-skill`から起動し、取得から結果のUWIの保存と位置の確定までを通す。  pyfltr: allow-comment
-
-モデルの代わりに、起動された子が行う操作（情報源の取得、読めた無料の情報源の記録、結果のUWIの保存）を
-同じ公開のコマンド（`atk run-script research-sources`と`atk wi add`の実装）で行う。
-子の標準出力と標準エラーは、製品が子のセッションを待つ処理（`run_skill._wait_session`）へ渡し、実行ログへ書かせる。
-キューは試験ごとの隔離したprivate-notesであり、外部への取得は全て記録した応答で置き換える。
-"""
-
 import argparse
 import dataclasses
 import datetime
@@ -76,8 +68,6 @@ class _FlowState:
 
 
 class _FinishedProcess:
-    """終了済みの子プロセスとして、記録した標準出力と標準エラーを返す。  pyfltr: allow-comment"""
-
     def __init__(self, stdout: bytes, stderr: bytes) -> None:
         self.stdout = io.BytesIO(stdout)
         self.stderr = io.BytesIO(stderr)
@@ -94,7 +84,6 @@ class _FinishedProcess:
 
 
 def _child_streams(output: str) -> tuple[bytes, bytes]:
-    """調査の出力を読んだ会話の行、本文を含む失敗の診断の行、本文を含む標準エラーの行。  pyfltr: allow-comment"""
     events = [
         {"type": "user", "message": {"content": [{"type": "tool_result", "content": output}]}},
         {"type": "error", "message": f"要約に失敗した投稿: {_FULL_TEXT}"},
@@ -128,7 +117,6 @@ def _flow(monkeypatch, tmp_path):
     monkeypatch.setattr(research_sources, "_paid_x_fetch", fetch)
 
     def child(args: argparse.Namespace, _record, log, log_path, progress) -> int:
-        """子（モデル）の操作を、run-skillが子へ渡す環境変数の下で再現する。  pyfltr: allow-comment"""
         run_id = f"run-{len(state.runs)}"
         monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", run_id)
         monkeypatch.setenv(session_review.WEEKLY_SLOT_ENV, args.weekly_slot)
@@ -162,7 +150,6 @@ def _flow(monkeypatch, tmp_path):
                 storage=sync.Storage(local_only=True),
             )
 
-        # 未読の情報源を残したままでは結果を保存できず、回も完了しない。  # pyfltr: allow-comment
         mark = ["--mark-read", "changelog:claude-code", "web:hacker-news"]
         assert run_script.dispatch(argparse.Namespace(script_name="research-sources", script_args=mark)) == 0
         with pytest.raises(WebInputError, match="web:topics"):
@@ -254,7 +241,6 @@ def test_manual_research_saves_one_result_without_full_text(flow, capsys, monkey
     assert _FULL_TEXT[:30].encode() not in stored
     assert _TOKEN.encode() not in stored
 
-    # 保存済みの週枠は、手動でもう一度起動しても子を起動せず、結果を増やさない。  # pyfltr: allow-comment
     capsys.readouterr()
     assert _manual(flow.work_dir) == 0
     assert flow.runs == ["research@2026-11-22"]
@@ -265,7 +251,6 @@ def test_manual_research_saves_one_result_without_full_text(flow, capsys, monkey
 def test_manual_research_after_save_interrupted_before_record_does_not_rerun(flow):
     flow.proposals = False
     assert _manual(flow.work_dir) == 0
-    # 結果の保存の直後、完了の記録の前に止まった状態へ戻す。  # pyfltr: allow-comment
     weekly_schedule.write_record("research", {"slot": "research@2026-11-22", "started_at": "2026-11-22T06:00:00+00:00"})
     assert _manual(flow.work_dir) == 0
     assert flow.runs == ["research@2026-11-22"]

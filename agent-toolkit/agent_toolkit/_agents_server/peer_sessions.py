@@ -1,8 +1,3 @@
-"""同じ会話が起動した担当の観測を、動かす側によらず同じ形で返す。  pyfltr: allow-comment
-
-候補の回復と週の上限は、自分のプロセスが持たない担当の結果からも判定する。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -33,9 +28,7 @@ class Peer:
     effort: str | None
     candidate: ModelCandidate | None
     responded_at: str | None
-    """失敗せずにモデルが応答した時刻。応答を観測していなければNone。  pyfltr: allow-comment"""
     weekly_limit_reset: float | None
-    """週の上限で止まっている時の、解除の時刻（epoch秒）。  pyfltr: allow-comment"""
 
 
 def decode_resume(agent: sqlite3.Row) -> SessionResumeState | None:
@@ -98,7 +91,6 @@ def _peer(session: SessionState | SessionResumeState, session_id: str, reset: fl
 
 
 def of_agents(launcher: str | None, state_root: pathlib.Path | None = None, *, excluded: str | None = None) -> list[Peer]:
-    """`launcher`の会話が起動したrunnerの担当を、起動した順に返す。  pyfltr: allow-comment"""
     if launcher is None or not agents_db.exists(state_root):
         return []
     launchers = agents_db.same_worker(launcher, state_root)
@@ -118,10 +110,6 @@ def of_agents(launcher: str | None, state_root: pathlib.Path | None = None, *, e
 
 
 def launch_records(state_root: pathlib.Path | None = None) -> dict[str, dict[str, Any]]:
-    """runnerの担当の会話ごとに、登録簿と同じ項目の記録を返す。交代の前の会話も含める。  pyfltr: allow-comment
-
-    コストやレビューの回数は会話のIDで記録されるため、担当のIDでなく会話のIDで引く。
-    """
     if not agents_db.exists(state_root):
         return {}
     found: dict[str, dict[str, Any]] = {}

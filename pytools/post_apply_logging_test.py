@@ -156,7 +156,6 @@ def test_actionable_notices_show_each_command_once(capsys):
 
 
 def test_sync_report_records_failed_step_reason_and_detail(sync_report_path: Path) -> None:
-    """失敗したステップの名前、例外の内容、tracebackの末尾を同期結果の記録へ残す。"""
     steps = [
         ("success", lambda: post_apply_outcome.PostApplyOutcome(changed=True)),
         ("failure", lambda: (_ for _ in ()).throw(RuntimeError("boom"))),
@@ -213,7 +212,6 @@ def test_configure_logging_preserves_cp932_record_with_unencodable_character(
 
 
 def test_main_records_steps_and_failure_in_persistent_log() -> None:
-    """post-applyの各ステップと最終失敗を同じ永続ログへ記録する。"""
     steps = [
         ("success", post_apply_outcome.PostApplyOutcome),
         ("failure", lambda: (_ for _ in ()).throw(RuntimeError("boom"))),
@@ -249,8 +247,6 @@ def test_persistent_log_uses_size_limited_rotation(monkeypatch: pytest.MonkeyPat
 
 
 def test_full_log_falls_back_once_and_reopens_for_the_next_record(monkeypatch, capsys) -> None:
-    """flushとcloseが両方失敗しても、詳細を一度だけ戻し、空きが戻った後の診断は保存する。"""
-
     class FullStream(io.StringIO):
         def flush(self) -> None:
             raise OSError(errno.ENOSPC, "flush")
@@ -273,7 +269,6 @@ def test_full_log_falls_back_once_and_reopens_for_the_next_record(monkeypatch, c
 def test_logging_scope_restores_logger_and_closes_all_handlers_after_close_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """後始末の1件が失敗しても、loggerを復元して残るハンドラも全て閉じる。"""
     root_logger = logging.getLogger()
     previous_handlers = root_logger.handlers.copy()
     previous_level = root_logger.level

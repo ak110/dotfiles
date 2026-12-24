@@ -36,7 +36,6 @@ def test_mcp_setting_names_follow_public_config_keys(
 
 
 def test_environment_names_do_not_capture_values(monkeypatch: pytest.MonkeyPatch) -> None:
-    """環境変数名の列挙は環境変数の値に左右されず、接頭辞だけが一致する未公開の名前や認証用の名前を含めない。"""
     names = mcp_environment.environment_variable_names(config.config_environment_variable_names())
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_UNPUBLISHED", "diagnostic-value")
     monkeypatch.setenv("DIAGNOSTIC_TOKEN", "diagnostic-secret")

@@ -216,7 +216,6 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
 async def test_single_failed_refresh_keeps_the_host_row_until_it_repeats(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """1回の失敗では前回の値を編集でき、2回続くと失敗を示し、回復すると新しい値になる。  pyfltr: allow-comment"""
     remotes = _remotes(tmp_path, monkeypatch, ("alpha",))
     page = screen_harness.page
     await screen_harness.prepare_values()
@@ -319,7 +318,6 @@ async def test_one_retry_per_failed_host(
     async def respond(route: playwright.async_api.Route) -> None:
 
         host = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query).get("host", [""])[0]
-        # 画面は失敗を自動でも読み直す。押す前に回復してボタンが消えないよう、押すまで失敗を返す。 pyfltr: allow-comment
         if host in broken and not await retry_pressed(page, host):
             await route.fulfill(status=400, json={"error": "Failed to fetch"})
         else:
@@ -341,7 +339,6 @@ async def test_one_retry_per_failed_host(
     await page.goto(screen_harness.base_url + "/settings")
     if not initial:
         await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
-        # 起動時の先読みに続く読み直しの途中で壊すと、resyncが進行中の読み込みに合流して失敗を観測しない。 pyfltr: allow-comment
         for _ in range(200):
             if len(local_reads) >= 2 and not reads:
                 break
@@ -368,7 +365,6 @@ async def test_one_retry_per_failed_host(
 async def test_host_retry_keeps_focus_and_size_while_reading(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    """失敗したホストの再取得は、処理中もボタンの位置・外寸とフォーカスを保ち、二重に送らない。 pyfltr: allow-comment"""
     _remotes(tmp_path, monkeypatch, ("alpha",))
     await screen_harness.prepare_values()
     screen_harness.observations.app.config["PLANS_CONTEXT"].remote_hosts[:] = ["alpha"]
@@ -425,7 +421,6 @@ async def test_host_retry_keeps_focus_and_size_while_reading(
 async def test_host_retry_answered_pending_can_be_pressed_again(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """再取得が取得待ちで戻っても処理中のまま残らず、理由を示してもう一度押せる。 pyfltr: allow-comment"""
     _remotes(tmp_path, monkeypatch, ("alpha",))
     await screen_harness.prepare_values()
     screen_harness.observations.app.config["PLANS_CONTEXT"].remote_hosts[:] = ["alpha"]
@@ -440,7 +435,6 @@ async def test_host_retry_answered_pending_can_be_pressed_again(
             return
         if query.get("retry") == ["1"]:
             retries.append(route.request.url)
-        # 再取得を受けた後は、自動の読み直しにも取得待ちを返す（サーバーが取得を続けている状態）。 pyfltr: allow-comment
         if retries:
             await route.fulfill(json={"settings_state": "pending", "hosts": ["alpha"], "automatic_errors": {}})
         else:
@@ -497,7 +491,6 @@ async def test_saved_value_stays_until_the_host_is_read_again(
         await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
         await expect(field).to_have_value(after)
         assert await asyncio.to_thread(reading.wait, 5)
-        # 読み直しの途中で、ほかの理由の再描画を起こす。 pyfltr: allow-comment
         async with page.expect_response("**/api/settings?host=alpha&selection=1"):
             await page.evaluate("""() => document.dispatchEvent(
               new CustomEvent("atk-observation", {detail: {kind: "settings", host: "alpha"}}))""")

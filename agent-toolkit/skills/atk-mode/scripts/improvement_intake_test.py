@@ -302,7 +302,6 @@ def test_record_event_refuses_repeated_singleton_options_before_opening_storage(
 
 
 def test_unsorted_improvements_are_listed_and_decided_together(tmp_path, monkeypatch, capsys):
-    """スーパーバイザーが原文だけを保存した受付は、対象のリポジトリを決めずに一覧と処置ができる。  pyfltr: allow-comment"""
     monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     intake_status.capture_unsorted(

@@ -1,5 +1,3 @@
-"""統合の列を使うかと、その検証・手順書の設定を、リポジトリの`pyproject.toml`から読む。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -15,13 +13,11 @@ _GIT_SECONDS = 120
 class Settings(typing.NamedTuple):
     verification: list[str]
     guide: str
-    """列の担当の手順書。リポジトリの最上位からのパス。  pyfltr: allow-comment"""
 
 
 def settings(tree: pathlib.Path, commit: str) -> Settings | None:
-    """`commit`の時点の列の設定を返す。列を使わないリポジトリではNone。  pyfltr: allow-comment
-
-    候補でなく統合先のcommitから読み、候補が自分の検証を差し替えられないようにする。
+    """候補でなく統合先のcommitから読み、候補が自分の検証を差し替えられないようにする。
+    pyfltr: allow-comment(判断の理由)
     """
     if not _git(tree, "ls-tree", commit, "--", "pyproject.toml"):
         return None

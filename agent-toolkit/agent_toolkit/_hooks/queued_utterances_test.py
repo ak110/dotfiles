@@ -1,10 +1,3 @@
-"""ターンの途中に届いた人の発話（`queued_command`）への通知を、UserPromptSubmitとPostToolUseの入口で確かめる。
-
-pyfltr: allow-comment
-
-通知は発行元（`source`）の属性と発話の冒頭で数え、案内の文面は期待値に使わない。
-"""
-
 from __future__ import annotations
 
 import json
@@ -21,7 +14,6 @@ _MISSING_CONFIRMATION = "進める前にいったん方針が合ってるか確�
 
 
 def _queued(text: str, identifier: str, **overrides: object) -> dict:
-    """2026年12月13日の会話の856行目と同じ形の記録。  pyfltr: allow-comment"""
     attachment: dict[str, object] = {
         "type": "queued_command",
         "prompt": text,

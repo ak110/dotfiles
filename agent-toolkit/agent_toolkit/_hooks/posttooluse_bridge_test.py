@@ -1,5 +1,3 @@
-"""Code Modeにも届く設定hookから背景観測とCron装着要求を配送する。"""
-
 import json
 import pathlib
 
@@ -31,7 +29,6 @@ def test_background_result_sends_original_command(monkeypatch, event, background
 
 @pytest.mark.parametrize("event", ["PostToolUse", "PostToolUseFailure"])
 def test_repl_bash_start_and_finish_without_background_task_id(monkeypatch, event):
-    """内側tool IDで圧縮を追跡し、成功・失敗のPostで解除する。"""
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     observed = []
@@ -57,7 +54,6 @@ def test_repl_bash_start_and_finish_without_background_task_id(monkeypatch, even
     [{"tool_use_id": "toolu_regular"}, {"agent_id": "child"}, {"tool_input": {"command": "atk agents wait", "timeout": False}}],
 )
 def test_repl_observation_rejects_other_actor_and_invalid_lifetime(monkeypatch, changes):
-    """通常のツールID、子の呼出し、不正な期限をREPL待機にしない。"""
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     observed = []

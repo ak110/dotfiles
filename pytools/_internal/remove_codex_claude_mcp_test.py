@@ -1,5 +1,3 @@
-"""CodexのClaude MCP登録削除処理を検証する。"""
-
 import subprocess
 import types
 from collections.abc import Callable
@@ -15,7 +13,6 @@ type Result = subprocess.CompletedProcess[str] | None
 
 @pytest.fixture(autouse=True)
 def _resolve_codex(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
-    """Codex CLIをテスト用のコマンド名へ固定する。"""
     if request.node.name != "test_wrapper_alone_does_not_trigger_removal":
         monkeypatch.setattr(remove_codex_claude_mcp.codex_runtime, "find_runtime_launcher", lambda **kwargs: Path("codex"))
 
@@ -40,8 +37,6 @@ def _result(returncode: int, *, stdout: str = "", stderr: str = "") -> subproces
 
 
 def _fake_runner(results: list[Result], calls: list[Call]) -> Callable[..., Result]:
-    """結果を順に返し、コマンド契約を記録する代用関数を返す。"""
-
     def run(
         cmd: list[str],
         *,
@@ -69,10 +64,6 @@ def _fake_runner(results: list[Result], calls: list[Call]) -> Callable[..., Resu
     ],
 )
 def test_run_skips_removal_when_claude_mcp_is_not_registered(monkeypatch: pytest.MonkeyPatch, stderr: str) -> None:
-    """未登録なら取得だけを実行して変更なしを返す。
-
-    実行環境が付加する警告が標準エラーへ先行する場合も未登録と判定する。
-    """
     calls: list[Call] = []
     results: list[Result] = [_result(1, stderr=stderr)]
     monkeypatch.setattr(
@@ -102,7 +93,6 @@ def test_run_removes_registered_claude_mcp(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_run_skips_when_codex_is_unresolved(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    """Codex CLIを解決できない場合は手動確認を促して変更なしとする。"""
     monkeypatch.setattr(remove_codex_claude_mcp.codex_runtime, "find_runtime_launcher", lambda **kwargs: None)
     monkeypatch.setattr(
         remove_codex_claude_mcp.common,
@@ -130,10 +120,6 @@ def test_run_reports_failure_when_get_fails(
     result: Result,
     error_detail: str,
 ) -> None:
-    """取得不能と想定外の非ゼロ終了を失敗として上位へ伝える。
-
-    期待するエラー文言を含まない終了コード1の失敗を未登録と誤判定しない。
-    """
     calls: list[Call] = []
     monkeypatch.setattr(
         remove_codex_claude_mcp.common,

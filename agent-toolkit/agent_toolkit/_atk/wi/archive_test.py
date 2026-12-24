@@ -90,7 +90,6 @@ def test_history_lookup_and_range(tmp_path: Path) -> None:
     cutoff = datetime.datetime.fromisoformat(_DATE)
     assert list(entries.iter_entries(notes, WI_STATES, None, archive_states=WI_STATES, since=cutoff)) == expected[0]
     assert not list(entries.iter_entries(notes, WI_STATES, None, archive_states=WI_STATES, until=cutoff))
-    # 本文はblobのOIDで問い合わせる。commitからパスをたどると、件数に応じて検索が遅くなる。 pyfltr: allow-comment
     commit, blob = (git_repository.git_output(notes, "rev-parse", name) for name in ("HEAD^", f"HEAD^:2026/04/{_ID}"))
     ledger.write_bytes(ledger.read_bytes().replace(commit.encode(), b"0" * 40))
     assert entries.read_named_entries(notes, [(_ID, _ID)], target_repo=None) == expected

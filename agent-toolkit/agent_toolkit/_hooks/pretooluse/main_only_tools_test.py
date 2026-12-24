@@ -1,12 +1,10 @@
-"""Code Modeでも設定PreToolUseがメイン専用ツールの利用主体を制限する。"""
-
 import json
 import pathlib
 
 import pytest
 
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
-from agent_toolkit._common import session_registry
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.pretooluse_support import _plan_file_state_env, _run
 
 
@@ -37,7 +35,6 @@ _CONVERSATION = "8a2f6c1e-9d5b-4b2e-8f5e-1f0c7a9b3d10"
 
 @pytest.fixture(name="kill_env")
 def _kill_env(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
-    """スーパーバイザーの配下の会話`worker`と、サブエージェントが起動した会話`own-child`がある状態。  pyfltr: allow-comment"""
     env = _plan_file_state_env(tmp_path, tmp_path / "home")
     env |= {name: str(tmp_path / "home" / "state") for name in ("XDG_STATE_HOME", "LOCALAPPDATA")}
     env |= {"AGENT_TOOLKIT_DELEGATED_SESSION": "", "AGENT_TOOLKIT_OWNER_SESSION": ""}
@@ -47,9 +44,9 @@ def _kill_env(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> dict[s
     directory.mkdir(parents=True)
     (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": "supervisor"}), encoding="utf-8")
     for child, parent in (("orchestrator", "supervisor"), ("worker", "orchestrator"), ("own-child", _CONVERSATION)):
-        session_registry.publish(
+        legacy_registry.publish(
             child,
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             cwd="/work",
             turn_seq=1,
@@ -86,6 +83,9 @@ def _denied(tmp_path: pathlib.Path, env: dict[str, str], command: str, **payload
         ("""atk agents kill --arguments '{"session_id": "own-child"}'""", False),
         ("""atk agents kill --arguments '{"session_id": "own-child", "stop": true}'""", False),
         ("atk agents kill --arguments-file {root}/own.json", False),
+        ("atk agents kill worker --timeout 0", True),
+        ('atk agents kill "$ID"', True),
+        ("atk agents kill own-child --stop", False),
         ("atk agents kill --schema", False),
         ("atk agents show worker", False),
         ("echo atk agents kill", False),
@@ -94,7 +94,6 @@ def _denied(tmp_path: pathlib.Path, env: dict[str, str], command: str, **payload
 def test_subagent_cannot_interrupt_the_process_loop(
     tmp_path: pathlib.Path, kill_env: dict[str, str], command: str, blocked: bool
 ) -> None:
-    """サブエージェントへは、対話の会話の中断の権限だけを渡さず、配下でない会話の操作は止めない。  pyfltr: allow-comment"""
     command = command.replace("{root}", tmp_path.as_posix()).replace("{{", "{").replace("}}", "}")
     assert _denied(tmp_path, kill_env, command, agent_id="nested-agent") is blocked
 

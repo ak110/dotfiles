@@ -8,7 +8,6 @@ from agent_toolkit._common import state_paths as _state_paths
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
-    """`atk info`は引数を持たない。登録表の形をそろえるために置く。"""
     del parser
 
 

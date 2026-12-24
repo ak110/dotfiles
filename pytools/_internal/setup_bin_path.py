@@ -1,13 +1,3 @@
-r"""ユーザーPATHへの`bin`ディレクトリ群の登録（Windowsのみ）。
-
-dotfilesの作業ツリーの`bin`・`agent-toolkit\scripts`と、`uv tool install`が実行ファイルを置く
-`%USERPROFILE%\.local\bin`を登録する。
-Linuxでは`~/.bashrc`が同じディレクトリをPATHへ追加する。
-Windowsには対応する自動投入経路がないため、`chezmoi apply`後処理で
-`HKCU\Environment`の`Path`へ冪等に追記する。
-`.local\bin`は`uv tool update-shell`へ任せず本工程で登録し、登録済みの判定を`winutils.append_user_path`の1か所にそろえる。
-"""
-
 import logging
 from pathlib import Path, PureWindowsPath
 
@@ -19,14 +9,8 @@ _USERPROFILE = "%USERPROFILE%"
 
 
 def _bin_entries(dotfiles_root: Path | None, home: Path) -> tuple[str, ...]:
-    r"""登録するPATHの値を、Linux側`.chezmoi-source/dot_bashrc`と同じ追加順序で返す。
-
-    順序はdotfiles/bin、dotfiles/agent-toolkit/scriptsである。
-
-    作業ツリーの位置は`find_dotfiles_root()`から求める。ホーム配下の値は`%USERPROFILE%`を残した相対表記で登録する。
-    REG_EXPAND_SZなら展開されてプロファイルパスの変更にも追従でき、`cleanup_user_path`がPATH整理で置換する形とも一致する。
-    絶対パスへ展開して登録すると、PATH整理が`%USERPROFILE%`形式へ戻し、次の登録が再び追記する往復を起こす。
-    作業ツリーを解決できない場合は、作業ツリー配下の2件を登録しない。
+    r"""絶対パスへ展開して登録すると、PATH整理が`%USERPROFILE%`形式へ戻し、次の登録が再び追記する往復を起こす。
+    pyfltr: allow-comment(判断の理由)
     """
     entries: list[str] = []
     if dotfiles_root is not None:
@@ -52,7 +36,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             logger.info(log_format.format_status("bin PATH", f"ユーザー PATH に追記: {entry}"))
             any_appended = True
     if any_appended:
-        # 追記時のみ環境変数変更をブロードキャストし、新規プロセスで即時反映させる。
         winutils.broadcast_environment_change()
     return post_apply_outcome.PostApplyOutcome(
         changed=any_appended,

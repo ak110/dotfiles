@@ -1,5 +1,3 @@
-"""`atk agents wait`のすべての終了コードと、`--help`へ載せるその意味。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import enum

@@ -1,5 +1,3 @@
-"""復旧RPC待機中のユーザー操作と、続行判定の照合を検証する。"""
-
 import asyncio
 import pathlib
 from typing import Any
@@ -24,10 +22,6 @@ from pytools._internal import codex_bridge, codex_recovery, codex_transport
 )
 @pytest.mark.asyncio
 async def test_recovery_rechecks_user_revision_and_interruption(tmp_path: pathlib.Path, event: str, continues: bool) -> None:
-    """委譲復元中の新入力や中断を、復旧前の実行状態で上書きしない。
-
-    時機の網羅はIPCを代用して行う。公開起動からの実プロセス境界はcodex_launcher_test.pyが担う。
-    """
     bridge = codex_bridge.RecoveryBridge("codex", {}, tmp_path)
     bridge.state.observe_client({"method": "initialize", "params": {"clientInfo": {"name": "test"}}})
     bridge.state.observe_client({"id": 1, "method": "thread/start", "params": {}})
@@ -70,7 +64,6 @@ async def test_recovery_rechecks_user_revision_and_interruption(tmp_path: pathli
                     }
                 )
             elif event != "none":
-                # IPC待機中の入力時機を固定し、実プロセスの起動を網羅ケースへ重ねない。
                 bridge._from_client({"method": event, "params": {"threadId": "thread"}})
         responses.append({"id": message["id"], "result": result})
 

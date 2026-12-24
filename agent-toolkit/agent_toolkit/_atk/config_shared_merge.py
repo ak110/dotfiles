@@ -7,7 +7,7 @@ JSONの行単位の比較では、別々のキーの変更でも隣り合う行�
 載せ直すcommitが変えたキーだけを共有先の内容へ適用する。
 同じキーを双方が別の値へ変えていた場合は、先に共有先へ届いた値を採用する。
 他の環境が既に読んだ値を、後から届いた変更で覆さないためである。
-採用しなかったキーは名前だけを警告で示し、資格情報を含み得る値は出力しない。  pyfltr: allow-comment
+採用しなかったキーは名前だけを警告で示し、資格情報を含み得る値は出力しない。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -28,22 +28,21 @@ from agent_toolkit._git import command as git_command
 _MISSING = object()
 _MARKER = re.compile(rb"^(?:<<<<<<< HEAD\r?$|>>>>>>> [0-9a-f]{4,64} \()", re.MULTILINE)
 
-# 退避で消えたWIと、似た内容の新しいWIをGitが改名とみなすと、手元の変更を別のWIへ書き込む。  # pyfltr: allow-comment
-# 競合時にGitが出す手の`rebase --continue`の案内は、`atk wi commit`で続ける案内と食い違うため出さない。  # pyfltr: allow-comment
+# 退避で消えたWIと、似た内容の新しいWIをGitが改名とみなすと、手元の変更を別のWIへ書き込む。
+# 競合時にGitが出す手の`rebase --continue`の案内は、`atk wi commit`で続ける案内と食い違うため出さない。
+# pyfltr: allow-comment(判断の理由)
 _REBASE = (
     *("-c", "submodule.recurse=false", "-c", "merge.renames=false"),
     *("-c", "advice.mergeConflict=false", "rebase"),
 )
-# 既定の`ort`は、Git 2.47.3では改名の検出を止める指定を読まない。`recursive`はどの版でも読む。  # pyfltr: allow-comment
+# 既定の`ort`は、Git 2.47.3では改名の検出を止める指定を読まない。`recursive`はどの版でも読む。
+# pyfltr: allow-comment(外部制約)
 REBASE = (*_REBASE, "-s", "recursive")
 
-# JSON文字列の1キーに表を入れる設定と、合成する入れ子の深さ。  pyfltr: allow-comment
-# リポジトリの登録はリポジトリ単位、アカウントの設定はアカウントの行と設定キーの単位で合成する。  pyfltr: allow-comment
 _TABLE_DEPTHS = {"repositories": 1, "account_settings": 2}
 
 
 def merge(base: dict[str, Any], ours: dict[str, Any], theirs: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-    """`theirs`が`base`から変えたキーを`ours`へ適用し、合成結果と`ours`の値を残したキーを返す。  pyfltr: allow-comment"""
     merged = dict(ours)
     kept: list[str] = []
     for key in sorted(base.keys() | theirs.keys()):
@@ -71,9 +70,10 @@ def _assign(target: dict[str, Any], key: str, value: object) -> None:
 
 
 def _merge_table(base: object, ours: object, theirs: object, depth: int) -> tuple[str, list[str]] | None:
-    """JSON文字列の表を`depth`段の入れ子まで合成する。表として読めなければ`None`を返す。  pyfltr: allow-comment
+    """JSON文字列の表を`depth`段の入れ子まで合成する。表として読めなければ`None`を返す。
 
     基点に表がないときは、両方の端末が表を初めて作った場合として空の表から合成する。
+    pyfltr: allow-comment(判断の理由)
     """
     if base is _MISSING:
         base = "{}"
@@ -152,7 +152,6 @@ def _resolve(notes: pathlib.Path) -> bool:
     if any(stage is None for stage in stages):
         return False
     base, ours, theirs = (stage or {} for stage in stages)
-    # rebase中のoursは載せ直す先（共有先の内容）、theirsは載せ直すこの環境のcommitである。  pyfltr: allow-comment
     merged, kept = merge(base, ours, theirs)
     atomic_write(notes / FILENAME, json.dumps(merged, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     git_command.run(["add", "--", FILENAME], cwd=notes, check=True, capture_output=True)
@@ -166,10 +165,6 @@ def _resolve(notes: pathlib.Path) -> bool:
 
 
 def _stage_edited(notes: pathlib.Path, names: set[str]) -> bool:
-    """人が競合を直したファイルをindexへ入れる。競合の印か、印を付けられない形式のファイルが残れば何もせず偽を返す。
-
-    pyfltr: allow-comment
-    """
     for path in (notes / name for name in names):
         if path.is_file() and (b"\0" in (data := path.read_bytes()) or _MARKER.search(data)):
             return False
@@ -178,12 +173,9 @@ def _stage_edited(notes: pathlib.Path, names: set[str]) -> bool:
 
 
 def continue_rebase(notes: pathlib.Path, *, rebasing: Callable[[pathlib.Path], bool], edited: bool = False) -> bool:
-    """rebaseの競合を合成して続け、rebaseを終えたかを返す。
-
-    合成できない競合が残る場合は、合成できるファイルだけを解消して止まる。
+    """合成できない競合が残る場合は、合成できるファイルだけを解消して止まる。
     rebaseの途中でも共有設定を読めるようにし、残る競合は呼び出し元の手順で解消させる。
-    `edited`は、今止まっている競合を人が直し終えたことを表し、競合の印のないファイルをその内容で確定する。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     while rebasing(notes):
         names = conflicts(notes)

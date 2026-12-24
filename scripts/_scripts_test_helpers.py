@@ -1,7 +1,6 @@
-"""`scripts/`配下のテストが共有する補助関数と定数。
-
-pytestのprependモードではリポジトリ直下と`scripts/`がともに`sys.path`へ入り、同名のトップレベルモジュールは
-先に読み込んだ方だけが`sys.modules`に残る。直下の`_test_helpers.py`と衝突しないよう、本ファイルは別の名前にする。
+"""pytestのprependモードではリポジトリ直下と`scripts/`がともに`sys.path`へ入り、同名のトップレベルモジュールは先に読み込
+んだ方だけが`sys.modules`に残る。
+直下の`_test_helpers.py`と衝突しないよう、本ファイルは別の名前にする。 pyfltr: allow-comment(外部制約)
 """
 
 import pathlib

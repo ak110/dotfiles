@@ -1,5 +1,3 @@
-"""隔離した実行枠の競合と中断を、コマンド記録の待ち区間へ接続する。"""
-
 import collections.abc
 import contextlib
 import dataclasses
@@ -18,7 +16,6 @@ from agent_toolkit._common import process_tree
 
 @pytest.mark.parametrize("failed_write", [1, 2])
 def test_timing_save_failure_returns_wrapper_failure(monkeypatch, tmp_path, failed_write):
-    """計測の保存失敗も有限実行の125と診断で返す。"""
     original = run_command.atomic_write
     writes = 0
 
@@ -39,8 +36,6 @@ def test_timing_save_failure_returns_wrapper_failure(monkeypatch, tmp_path, fail
 
 
 def test_journal_keeps_initial_wait_once(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """通知境界を差し替え、開始前の待機の開始・完了を重複計上せず1区間として保存する。"""
-
     @contextlib.contextmanager
     def hold(*, label: str, on_wait_interval, **kwargs) -> collections.abc.Generator[None]:
         del kwargs
@@ -81,8 +76,6 @@ def _slot_holder(driver: pathlib.Path, tmp_path: pathlib.Path) -> collections.ab
             process_tree.stop_process_tree(holder)
 
 
-# 保持者は`release`の作成まで枠を持ち、`child`は子孫として枠を短く取る。  pyfltr: allow-comment
-# 競合側は記録先を一時領域へ向けて`else`の後を実行する。  pyfltr: allow-comment
 _RELEASED_HOLDER_DRIVER = (
     "import json,pathlib,sys,time\n"
     "from pyfltr.command import execution_slot\n"
@@ -135,7 +128,6 @@ def test_slot_wait_journal_survives_completion_and_interruption(tmp_path: pathli
             journal = tmp_path / "timing.json"
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline:
-                # journalの開始通知は取得試行より先に出る。保持者の解放は実際の競合到達後に行う。
                 if (tmp_path / "competing").exists():
                     break
                 assert contender.poll() is None
@@ -165,7 +157,6 @@ def test_slot_wait_journal_survives_completion_and_interruption(tmp_path: pathli
 
 @pytest.mark.timeout(60)
 def test_descendant_slot_wait_is_excluded_from_timeout(tmp_path: pathlib.Path) -> None:
-    """子孫が実行枠を取る検証は、他の保持者を待つ間を時間上限に数えず、待ちと処理を記録に分けて残す。  pyfltr: allow-comment"""
     timeout = 2
     driver = tmp_path / "driver.py"
     driver.write_text(
@@ -195,7 +186,6 @@ def test_descendant_slot_wait_is_excluded_from_timeout(tmp_path: pathlib.Path) -
                 assert contender.poll() is None
                 time.sleep(0.01)
             assert (tmp_path / "waiting").exists()
-            # 待ちの通知の観測から時間上限より長く保持し、待ちの長さを起動の速さに依存させない。  pyfltr: allow-comment
             time.sleep(timeout + 1)
             (tmp_path / "release").touch()
             stdout, stderr = contender.communicate(timeout=20)
@@ -207,7 +197,6 @@ def test_descendant_slot_wait_is_excluded_from_timeout(tmp_path: pathlib.Path) -
     result = json.loads(stdout)
     assert result["timed_out"] is False and result["child_exit_code"] == 0
     waits = result["timing"]["slot_waits"]
-    # 解放から子の終了までが照会の間隔より短いと、待ちは子の終了で閉じる。  pyfltr: allow-comment
     assert [wait["kind"] for wait in waits] == ["descendant"] and waits[0]["outcome"] in {"released", "ended"}
     assert waits[0]["elapsed"] > timeout
     assert result["timing"]["command_elapsed"] > timeout
@@ -222,7 +211,6 @@ _LIMIT_DRIVER = _RELEASED_HOLDER_DRIVER + (
 
 @pytest.mark.timeout(60)
 def test_slot_wait_timeout_skips_child_and_records_reason(tmp_path: pathlib.Path) -> None:
-    """待ちの上限を指定した検証は子を起動せずに終え、理由を出力・記録・終了コードで示す。  pyfltr: allow-comment"""
     driver = tmp_path / "driver.py"
     driver.write_text(_LIMIT_DRIVER, encoding="utf-8")
     with _slot_holder(driver, tmp_path) as environment:
@@ -252,7 +240,6 @@ def test_slot_wait_timeout_skips_child_and_records_reason(tmp_path: pathlib.Path
 
 @pytest.mark.timeout(60)
 def test_slot_wait_without_limit_runs_after_release(tmp_path: pathlib.Path) -> None:
-    """待ちの上限を指定しない検証は、保持者の解放後に子を起動し、従来どおりの結果を返す。  pyfltr: allow-comment"""
     driver = tmp_path / "driver.py"
     driver.write_text(_LIMIT_DRIVER, encoding="utf-8")
     with (

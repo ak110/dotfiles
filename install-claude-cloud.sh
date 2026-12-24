@@ -1,23 +1,4 @@
 #!/bin/bash
-# install-claude-cloud.sh - Claude Codeクラウドの環境セットアップでagent-toolkitを用意する。
-#
-# クラウド環境の「Setup script」欄へ次の1行を置く。
-#   curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude-cloud.sh | bash
-# 環境の「Environment variables」欄には、実行後に表示される2行を保存する。
-#
-# 次を順に行う。
-# - イメージのgitが2.47より古ければ、git-coreのPPAから新しいgitを入れる  pyfltr: allow-comment
-# - 配布物のリポジトリを取得先へ浅くcloneする（取得済みなら最新へ更新する）
-# - agents_serverの依存を依存領域へ事前に準備する（`--check-dependencies`）
-# - 環境変数の欄へ保存する値を表示する
-#
-# install-claude.shはローカルのClaude Code・Codex・python3を必須とし、agent-basicsだけを導入する。
-# agent-toolkitのクラウド用の工程はこのスクリプトが担う。
-#
-# 取得先は AGENT_TOOLKIT_CLOUD_SRC（省略時 /opt/agent-toolkit-src）、
-# 依存領域は AGENT_TOOLKIT_RUNTIME_DATA（省略時 /opt/agent-toolkit-data）で変更できる。
-# パイプで実行する場合、変数は右側の bash の直前へ置く（例: curl ... | AGENT_TOOLKIT_CLOUD_SRC=/srv/src bash）。
-# テスト時は DOTFILES_REPO_URL と DOTFILES_BRANCH で取得元を差し替えられる。
 
 set -euo pipefail
 
@@ -35,8 +16,6 @@ _require_command() {
     command -v "$1" >/dev/null 2>&1 || _fail "$1が見つかりません。$2"
 }
 
-# add-apt-repositoryが使うLaunchpadのAPIと新しい配布元は、クラウドの既定のネットワーク設定では接続できない。  pyfltr: allow-comment
-# 接続できるppa.launchpad.netを直接登録する。  pyfltr: allow-comment
 _install_git() {
     local codename keyring=/etc/apt/keyrings/git-core-ppa.asc
     local key=F911AB184317630C59970973E363C90F8F1B6217

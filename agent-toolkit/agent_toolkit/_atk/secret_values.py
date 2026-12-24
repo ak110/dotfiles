@@ -1,8 +1,5 @@
-"""ツール結果から伏せる秘匿値の一覧を集め、名前付きの印へ置き換える。  pyfltr: allow-comment
-
-Claude Codeはmod（`hooks/redact_secrets.ts`）が`exported`の結果をメモリに持って使い、
-Codexは`_hooks/posttooluse.py`が`redact`を直接使う。印の形と正規表現はここだけで決める。
-正規表現はmodのJavaScriptでも同じ意味になるよう、両方で同じ構文（`\\w`・`\\s`・フラグを使わない）に限る。
+r"""正規表現はmodのJavaScriptでも同じ意味になるよう、両方で同じ構文（`\w`・`\s`・フラグを使わない）に限る。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -39,14 +36,13 @@ _PRIVATE_KEY = (
     rf"(?:{_BREAK}[A-Za-z-]+: [A-Za-z0-9,-]+)*(?:{_BREAK}[A-Za-z0-9+/=]{{30,}})+"
     rf"(?:(?:{_BREAK}[A-Za-z0-9+/=]{{1,29}})?{_BREAK}-----END [A-Z0-9 ]*PRIVATE KEY-----)?"
 )
-# 試験コードのダミーのキーまで伏せると、表示と編集が止まるため除く。  # pyfltr: allow-comment
+# 試験コードのダミーのキーまで伏せると、表示と編集が止まるため除く。 pyfltr: allow-comment(判断の理由)
 _SAMPLE_WORDS = "|".join(
     "".join(f"[{char.upper()}{char}]" for char in word) for word in ("test", "example", "dummy", "sample", "fake")
 )
 _NOT_SAMPLE = f"(?![A-Za-z0-9_.-]*(?:{_SAMPLE_WORDS}))"
 _START = r"(?<![A-Za-z0-9_-])"
 _MIXED = r"(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[a-z])"
-# JSONの出力では「/」と「&」が`\/`と`\u0026`になることがある。  # pyfltr: allow-comment
 _SLASH = r"\\?/"
 _WEBHOOK_START = rf"(?<![A-Za-z0-9-])(?:https?:{_SLASH}{_SLASH})?"
 _WEBHOOK_SAMPLE = rf"(?:{_SAMPLE_WORDS}|[Xx]{{4}})"
@@ -64,7 +60,7 @@ PATTERNS = (
         + r"(?:\.[0-9a-z]{2}\.[0-9a-z]{7,})?",
     ),
     ("GoogleのAPIキー", _START + _NOT_SAMPLE + r"AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"),
-    # URLを知る人は誰でも投稿できるため、末尾の秘密の部分を含むURLごと伏せる。  # pyfltr: allow-comment
+    # URLを知る人は誰でも投稿できるため、末尾の秘密の部分を含むURLごと伏せる。 pyfltr: allow-comment(判断の理由)
     (
         "SlackのWebhook URL",
         _WEBHOOK_START
@@ -97,9 +93,8 @@ _PATH = re.compile(r"(?:~|\.{1,2}|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_][A-Za
 _FILE = re.compile(r"[A-Za-z0-9_.-]+(?:[\\/][A-Za-z0-9_.-]+)+\.[a-z]{2,5}")
 _KEY_END = re.compile(r"([A-Za-z0-9_.-]+)[\"']?[ \t]*$")
 _DOUBLE_QUOTED = re.compile(r'"((?:\\.|[^"\\])*)"')
-# Windowsの環境変数名は大文字と小文字を区別しない。  # pyfltr: allow-comment
+# Windowsの環境変数名は大文字と小文字を区別しない。 pyfltr: allow-comment(外部制約)
 _NAME_FLAGS = re.IGNORECASE if os.name == "nt" else re.NOFLAG
-# OpenSSH形式の秘密鍵の1行目は、どの鍵でも同じ書式の情報なので伏せない。  # pyfltr: allow-comment
 _OPENSSH_HEADER = "b3BlbnNzaC1rZXktdjE"
 
 
@@ -109,13 +104,6 @@ def marker(name: str) -> str:
 
 @dataclasses.dataclass(frozen=True)
 class Catalog:
-    """伏せる値の一覧。  pyfltr: allow-comment
-
-    `values`は（名前、値）で長い値を先に置き、`expressions`は登録された（名前、正規表現）である。
-    `states`は、登録した名前と自動の対象の名前の環境変数ごとに、守れているか（protected）、守れない理由
-    （short・ordinary・unset）を持つ。
-    """
-
     values: tuple[tuple[str, str], ...] = dataclasses.field(repr=False)
     expressions: tuple[tuple[str, str], ...] = ()
     states: Mapping[str, str] = dataclasses.field(default_factory=dict)
@@ -130,12 +118,10 @@ class Catalog:
 
 
 def _ordinary(value: str) -> bool:
-    """自動で集めた値のうち、伏せると普通の出力まで読めなくなる値かを返す。  pyfltr: allow-comment"""
     if len(value) < MINIMUM_LENGTH or any(pattern.fullmatch(value) for pattern in (_NUMBER, _WORDS, _EMAIL, _REFERENCE)):
         return True
     if _PATH.match(value) or _FILE.fullmatch(value):
         return True
-    # 「/」で始まるbase64の値と区別するため、先頭の階層が実在するものだけをパスとみなす。  # pyfltr: allow-comment
     return value.startswith("/") and os.path.exists("/" + value.split("/")[1])
 
 
@@ -156,17 +142,18 @@ def _unquoted(value: str) -> tuple[str, ...]:
             return (match[1],)
     if value.startswith("'") and (end := value.find("'", 1)) > 0:
         return (value[1:end],)
-    # 空白に続く「#」は、.pypircでは値の一部、ほかの形式ではコメントなので、両方の読み方を守る。  # pyfltr: allow-comment
+    # 空白に続く「#」は、.pypircでは値の一部、ほかの形式ではコメントなので、両方の読み方を守る。
+    # pyfltr: allow-comment(外部制約)
     return (value, re.split(r"[ \t]+[#;]", value, maxsplit=1)[0])
 
 
 def assignments(text: str) -> Iterator[tuple[str, str]]:
-    """`名前=値`か`名前: 値`の行から、名前と行末までの値を返す。  pyfltr: allow-comment"""
     for line in json_lines.split_lines(text):
         line = line.strip()
         if line.startswith(("#", ";")):
             continue
-        # npmの`//host:4873/:_authToken=値`の「:」で区切らないよう、空白の続く「:」か「=」を先に探す。  # pyfltr: allow-comment
+        # npmの`//host:4873/:_authToken=値`の「:」で区切らないよう、空白の続く「:」か「=」を先に探す。
+        # pyfltr: allow-comment(外部制約)
         separator = re.search(r":[ \t]|=", line) or re.search(":", line)
         key = _KEY_END.search(line[: separator.start()]) if separator else None
         if separator is None or key is None:
@@ -249,11 +236,6 @@ def _file_label(path: pathlib.Path) -> str:
 
 
 def collect() -> Catalog:
-    """守る値を集める。  pyfltr: allow-comment
-
-    同じ値が複数の場所にあれば、登録、環境変数、`atk config`、認証ファイルの順に先の名前を使う。
-    読めない出所は`problems`へ名前だけを残し、残りの出所で一覧を作る。
-    """
     environ = runtime_environment.environment()
     names: dict[str, str] = {}
     expressions: list[tuple[str, str]] = []
@@ -270,7 +252,6 @@ def collect() -> Catalog:
         return "protected"
 
     def show(name: str, state: str) -> None:
-        # 同じ名前を複数の行や出所で調べるため、守れている名前を後の判定で下げない。  # pyfltr: allow-comment
         if states.get(name) != "protected":
             states[name] = state
 
@@ -346,12 +327,10 @@ def collect() -> Catalog:
 
 
 def _written_forms(value: str) -> tuple[str, ...]:
-    """値そのものと、JSONとHTMLの出力で表記が変わった形を返す。  pyfltr: allow-comment"""
     return tuple(dict.fromkeys((value, json.dumps(value, ensure_ascii=False)[1:-1], html.escape(value, quote=False))))
 
 
 def redact(text: str, catalog: Catalog) -> str:
-    """秘密鍵の全体、集めた値、登録と既知の形式の正規表現の順に置き換える。  pyfltr: allow-comment"""
     text = re.sub(_PRIVATE_KEY, marker(PRIVATE_KEY_NAME), text)
     for name, value in catalog.values:
         for form in _written_forms(value):
@@ -375,7 +354,6 @@ def redact_tree(value: Any, catalog: Catalog) -> Any:
 
 
 def exported(catalog: Catalog) -> dict[str, Any]:
-    """modが同じ順序で置き換えるための一覧を返す。値を含むため、ファイルへ保存しない。  pyfltr: allow-comment"""
     return {
         "minimumLength": MINIMUM_LENGTH,
         "blocks": [{"marker": marker(PRIVATE_KEY_NAME), "source": _PRIVATE_KEY}],
@@ -396,7 +374,6 @@ class Screen(TypedDict):
 
 
 def screen(catalog: Catalog) -> Screen:
-    """設定画面の一覧に出す名前と状態を返す。値は含めない。  pyfltr: allow-comment"""
     states = dict(catalog.states) | {name: "protected" for name, _ in (*catalog.values, *catalog.expressions)}
     return {
         "names": [{"name": name, "state": states[name]} for name in sorted(states, key=str.casefold)],

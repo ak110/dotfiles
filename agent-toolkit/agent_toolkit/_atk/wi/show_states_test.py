@@ -81,12 +81,6 @@ class TestShowProcessedStates:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """`--status`未指定（省略時はactive）でもFILENAME指定時はadopted配下を探索し表示できる。
-
-        省略時に使う`--status=active`をFILENAME単発指定分岐へ適用すると、`atk wi show <FILENAME>`
-        でadopted・rejected状態のエントリを一切参照できなくなるため、単発指定は`--status`を
-        迂回する契約になっている。
-        """
         notes = _setup_notes(tmp_path)
         _write_awi_state_file(notes, "adopted", "fb-adopted.md", body="adopted本文")
 

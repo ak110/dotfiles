@@ -16,7 +16,8 @@ from agent_toolkit._common.rejection import Check
 
 def _owner(owner_pid: int | None) -> process_identity.ProcessIdentity:
     if owner_pid is None:
-        # atk自身と起動用のシェルは直後に終わるため、作業を使い続ける対話CLI本体を所有者にする。  # pyfltr: allow-comment
+        # atk自身と起動用のシェルは直後に終わるため、作業を使い続ける対話CLI本体を所有者にする。
+        # pyfltr: allow-comment(判断の理由)
         host = session_activity.host_process()
         if host is None:
             raise ValueError(Check.OWNER.explain("対話CLI本体を確認できない。作業を使い続けるプロセスを--owner-pidで指定する"))

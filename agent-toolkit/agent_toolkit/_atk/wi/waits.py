@@ -1,12 +1,3 @@
-"""冷却期限の2つの形（既知の時刻と再確認）を扱う。
-
-冷却期限は「決まった時刻まで待つ」手段で、期限の時刻をエージェントが選ばない。
-既知の時刻は根拠（`cooldown_reason`）と一緒に、時刻の分からない外部の出来事は再確認（`cooldown_recheck`）として
-ツールが`RECHECK_INTERVAL_HOURS`後の期限と待ち直した回数を書く。どちらも期限が来れば通常の候補に戻る。
-`frontmatter.serialize_frontmatter`が、期限のない保存で根拠と回数を除く。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -45,7 +36,6 @@ _RECHECK_HEADING = re.compile(rf"^## {re.escape(RECHECK_PROCEDURE_HEADING)}\s*$"
 
 
 def normalize_reason(value: str | None, *, option: str) -> str | None:
-    """1行の自由文を前後の空白を除いて返す。`None`はそのまま返し、空・改行入りは拒否する。  pyfltr: allow-comment"""
     if value is None:
         return None
     stripped = value.strip()
@@ -59,7 +49,6 @@ def normalize_reason(value: str | None, *, option: str) -> str | None:
 
 
 def require_cooldown_reason(reason: str | None, *, deadline_option: str) -> str:
-    """既知の時刻の期限で根拠を必須にし、正規化した根拠を返す。  pyfltr: allow-comment"""
     if reason is None or not reason.strip():
         raise WebInputError(
             Check.MISTAKE.explain(f"{deadline_option}には期限の時刻の根拠（--cooldown-reason）が必要です"),
@@ -79,7 +68,6 @@ def reject_reason_without_deadline(reason: str | None, *, deadline_option: str) 
 
 
 def validate_cooldown_options(until: str | None, reason: str | None, recheck: bool, *, deadline_option: str) -> str | None:
-    """期限の指定の組み合わせを検査し、既知の時刻の根拠を正規化して返す。  pyfltr: allow-comment"""
     if recheck and until:
         raise WebInputError(
             Check.MISTAKE.explain(f"--recheckと{deadline_option}は同時に指定できません"),
@@ -114,7 +102,6 @@ def recheck_count(data: MutableMapping[str, object]) -> int:
 
 
 def set_known_deadline(data: MutableMapping[str, object], until: str, reason: str) -> None:
-    """既知の時刻の期限と根拠を書く。期限と根拠が隣り合うよう、既存の位置から外して末尾へ並べる。  pyfltr: allow-comment"""
     for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY):
         data.pop(key, None)
     data["cooldown_until"] = until
@@ -123,7 +110,6 @@ def set_known_deadline(data: MutableMapping[str, object], until: str, reason: st
 
 
 def set_recheck(data: MutableMapping[str, object], body: str, name: str, now: datetime.datetime) -> None:
-    """再確認の期限（ツールが決めた間隔の後）と、待ち直した回数を書く。  pyfltr: allow-comment"""
     require_recheck_procedure(body, name)
     count = recheck_count(data) + 1
     for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY):
@@ -148,11 +134,6 @@ def deferral_count(data: Mapping[str, object]) -> int:
 
 
 def count_deferral(data: MutableMapping[str, object], name: str) -> None:
-    """着手した項目を既知の時刻の期限付きで戻す見送りを1回数え、上限を超える見送りは保存前に拒否する。
-
-    観測と追記を足して期限を付け直すだけの見送りが、修正の入らないまま繰り返されるのを止める。
-    `--recheck`、着手前の項目への期限、依存は数えない。  pyfltr: allow-comment
-    """
     count = deferral_count(data)
     if count >= DEFERRAL_LIMIT:
         raise WebInputError(
@@ -173,7 +154,6 @@ def reset_deferrals(data: MutableMapping[str, object]) -> None:
 
 
 def basis_line(data: Mapping[str, object]) -> str | None:
-    """保存結果の表示で、期限の根拠か再確認の回数を1行で返す。期限がなければNone。  pyfltr: allow-comment"""
     if data.get("cooldown_until") is None:
         return None
     recheck = data.get(WI_COOLDOWN_RECHECK_KEY)
@@ -183,9 +163,10 @@ def basis_line(data: Mapping[str, object]) -> str | None:
 
 
 def flag_missing_next_step(data: MutableMapping[str, object], private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    """次の一手を渡さずに処理中から戻すAWIへ印を付ける。  pyfltr: allow-comment
+    """次の一手を渡さずに処理中から戻すAWIへ印を付ける。
 
     前の回の次の一手、済んだ依存、過ぎた期限はfrontmatterに残るが、今回の続きを示さないため数えない。
+    pyfltr: allow-comment(判断の理由)
     """
     data.pop(WI_NEXT_STEP_MISSING_KEY, None)
     if normalized_wi_type(data.get("type")) != WI_TYPE_AWI or has_merge_branch(data) or data.get(OBSERVATION_KEY):

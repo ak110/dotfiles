@@ -1,8 +1,6 @@
-"""委譲先が使う課金の接続の種別を、一覧と状態ファイルに出す値へまとめる。  pyfltr: allow-comment
-
-接続の記録から種別が決まるものは記録から求める。
-ホストの認証を引き継ぐClaudeとCodexは、接続が決まった時に確かめて`confirmed_connection`へ残す。
+"""ホストの認証を引き継ぐClaudeとCodexは、接続が決まった時に確かめて`confirmed_connection`へ残す。
 表示のたびに設定を読むと、後の設定変更で過去の会話の種別の表示まで変わるためである。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -21,7 +19,6 @@ if TYPE_CHECKING:
     from agent_toolkit._agents_server.session_state import SessionState
 
 _LOGIN_QUERY_SECONDS = 10
-"""表示のためのログインの照会で、turnの開始を待たせる上限。  pyfltr: allow-comment"""
 
 
 async def inherited_claude(env: Mapping[str, str], cwd: str) -> str | None:
@@ -34,10 +31,6 @@ async def inherited_claude(env: Mapping[str, str], cwd: str) -> str | None:
 async def confirm_codex(
     session: SessionState, request: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None
 ) -> None:
-    """接続先が決まったCodexの会話へ種別を残す。  pyfltr: allow-comment
-
-    `request`は、接続を設定していない環境のログインの確認に使う。
-    """
     provider = session.codex_model_provider
     if provider is not None:
         session.confirmed_connection = await run_file_operation(

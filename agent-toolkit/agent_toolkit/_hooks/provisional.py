@@ -19,10 +19,6 @@ def _digest(data: object) -> str:
 
 
 def _inline(removed: list[str], policies: dict[str, provisional.Policy], *, full: bool) -> str | None:
-    """委譲先には、ファイルを開かずに済むよう方針を通知の文に載せる。  pyfltr: allow-comment
-
-    通知1件の上限を超える時は`None`を返す。
-    """
     if not delegated_session.is_delegated(os.environ):
         return None
     rows = [f"- {pathlib.PurePosixPath(key).name}: {item.rule}（解除: {item.release}）" for key, item in policies.items()]

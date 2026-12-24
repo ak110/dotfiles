@@ -1,5 +1,3 @@
-"""Claude Code CLIの操作別タイムアウトを検証する。"""
-
 import subprocess
 from pathlib import Path
 
@@ -7,7 +5,6 @@ from pytools._internal import claude_common, claude_marketplace, claude_plugin_s
 
 
 def test_run_claude_uses_short_timeout_by_default(monkeypatch) -> None:
-    """一般のClaude CLI呼び出しはtimeoutを省略すると30秒を使う。"""
     observed: list[float | None] = []
     monkeypatch.setattr(common, "resolve_executable", lambda *args, **kwargs: Path("/claude"))
 

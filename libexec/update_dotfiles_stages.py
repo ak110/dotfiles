@@ -1,18 +1,6 @@
-"""update-dotfilesの全段の宣言表と、表を順に実行する実行器。
-
-段の分類は本ファイルの`STAGES`だけが持つ。既定は「失敗を記録して続行し、次回の起動で再試行する」であり、
-中断してよい段は`abort=True`と理由を宣言したものだけである。宣言にない段と想定外の例外は続行として扱う。
-中断集合は`STAGES`から導出し、別に手書きしない。
-続けると不確定な内容を配備する段だけを中断にするのは、後続の段が前提にする状態を壊さない失敗では、
-更新を止めてもユーザーの手作業が増えるだけだからである。
-`where`は段の実行場所を表す。
-
-- `executor`: `run_stages`が表の順に実行する。
-- `main`: `update_dotfiles.main`が実行器の外側で実行する（実行器を包むロックの取得と、開始前の設定検証）。
-- `inline`: 他の段の処理の内側で実行する（更新失敗の起票）。
-- `bootstrap`: 実行器を起動する前に`libexec/update_bootstrap.sh`・`.ps1`が実行する。
-  実行器はuvの管理Pythonで動くため、uvの自己更新と管理Pythonの更新は実行器の中から行えない。
-  ブートストラップは同じ分類を段名と引数で受け取り、一致を`update_dotfiles_stages_test.py`が検査する。
+"""中断集合は`STAGES`から導出し、別に手書きしない。
+続けると不確定な内容を配備する段だけを中断にするのは、後続の段が前提にする状態を壊さない失敗では、更新を止めてもユー
+ザーの手作業が増えるだけだからである。 pyfltr: allow-comment(判断の理由)
 """
 
 import dataclasses
@@ -32,9 +20,7 @@ class Stage:
     abort: bool = False
 
     reason: str = ""
-    # 段が起動する子プロセスの待機上限（秒）。`None`は段が別の上限（Gitの環境変数、定数）を持つことを表す。
     timeout_sec: int | None = None
-    # 中断段が失敗したときの自己回復の再試行回数と、再試行前の待機秒数。
     retries: int = 0
     retry_wait_sec: float = 0.0
     platforms: tuple[str, ...] = ("linux", "win32")
@@ -46,17 +32,11 @@ class Stage:
             raise ValueError(f"続行段{self.name}は次回起動で再試行されるため、回復の再試行を持たせない")
 
 
-# chezmoiの軽い段の時間上限は、永続ログの`stage終了`記録（Linux、2026-10-27〜11-12の179回）の最大0.2秒に
-# 十分な余裕を持たせた値である。
 _TIMEOUT_CHEZMOI_LIGHT = 300
-# `chezmoi apply`はpost-applyを含む。導入済みのツールの更新は、post-applyがこの上限より前に見送る。  pyfltr: allow-comment
-# 残る工程が回線の遅いWindows機でも終わるよう、2026-12-23の朝の実績（配布物の生成173秒、  pyfltr: allow-comment
-# プラグインの導入216秒、ウォームアップ最大161秒の計約550秒）に50%の余裕を加え、10秒単位で切り上げた。  pyfltr: allow-comment
-# 別のWindows機の成功83回（2026-09〜11月、更新を含む）は最大492秒だった。  pyfltr: allow-comment
-# CIの正常所要（直近5回の成功で最大312秒）からの遅延は、ジョブの時間上限で検出する。
-# 時間切れでない失敗は1回再試行するため、この段のchezmoiの最長待ちは、2試行と  pyfltr: allow-comment
-# 再試行前の待機の合計（1665秒）になる。  pyfltr: allow-comment
-# post-applyの短縮（WI 20261118-173146-001）の後、OS別の実測から見直す。
+# 導入済みのツールの更新は、post-applyがこの上限より前に見送る。
+# 残る工程が回線の遅いWindows機でも終わるよう、2026-12-23の朝の実績（配布物の生成173秒、プラグインの導入216秒、ウォーム
+# アップ最大161秒の計約550秒）に50%の余裕を加え、10秒単位で切り上げた。
+# 別のWindows機の成功83回（2026-09〜11月、更新を含む）は最大492秒だった。 pyfltr: allow-comment(判断の理由)
 _TIMEOUT_CHEZMOI_APPLY = 830
 _TIMEOUT_PREPARE = 900
 _RETRY_WAIT = 5.0
@@ -128,7 +108,6 @@ ABORT_STAGES: frozenset[str] = frozenset(stage.name for stage in STAGES if stage
 _BY_NAME: Mapping[str, Stage] = {stage.name: stage for stage in STAGES}
 
 Runner = Callable[[Stage], int]
-"""段を実行して終了コードを返す。0は成功、非0は失敗。"""
 
 
 def stage(name: str) -> Stage:
@@ -142,13 +121,6 @@ def run_stages(
     fatal: tuple[type[BaseException], ...] = (),
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """`executor`の段を表の順に実行し、中断した場合はその終了コード、全段を終えた場合は0を返す。
-
-    続行段の失敗（非0の終了コードと想定外の例外）は記録して次の段へ進む。runnerが自分で失敗を記録した場合は二重に記録しない。
-    中断段は、宣言した回数だけ待ってから再試行し、それでも失敗した場合に終了コードを返して以降の段を実行しない。
-    時間切れ（`_run_step`が`timed_out`を立てた失敗）は同じ原因の再発が見込まれるため再試行しない。
-    `fatal`の例外は、続行段でも止める必要があるもの（子プロセスを回収できない場合など）であり、そのまま伝える。
-    """
     declared = [item for item in STAGES if item.where == where]
     expected = {item.name for item in declared}
 

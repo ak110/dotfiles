@@ -1,5 +1,3 @@
-"""退避出力の回収と書込先の解析で共有する、シェルのファイル引数を扱う。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib

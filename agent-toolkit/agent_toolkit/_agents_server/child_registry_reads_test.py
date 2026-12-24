@@ -57,7 +57,7 @@ async def test_wait_reads_only_changed_child_records(monkeypatch: pytest.MonkeyP
         return read_text(path, *args, **kwargs)
 
     monkeypatch.setattr(pathlib.Path, "read_text", count_reads)
-    manager = AgentsServerManager(status_writer=None)
+    manager = AgentsServerManager()
     parent = state.SessionState("parent", str(tmp_path), engine="claude")
     resume_waits.begin_auto_resume_wait(parent, {"status": "completed", "agent_message": "待機中: first", "error": None})
     parent.live_child_session_ids.update(("first", "second"))

@@ -1,5 +1,3 @@
-"""公式配布のHerdrを導入または更新する。"""
-
 import collections.abc
 import contextlib
 import errno
@@ -27,7 +25,6 @@ _NOT_UPDATED_MARKER = "Herdr was not updated."
 
 
 def _launcher_path() -> Path:
-    """公式配布のHerdrの安定したランチャー位置を返す。"""
     if value := os.environ.get("HERDR_INSTALL_DIR"):
         return Path(value) / ("herdr.exe" if sys.platform == "win32" else "herdr")
     if sys.platform == "win32":
@@ -71,7 +68,6 @@ def _find_launcher() -> Path | None:
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """未導入か実行できない時だけ、公式配布のHerdrを導入する。導入済みの更新は`update`が行う。  pyfltr: allow-comment"""
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
     if is_usable():
@@ -95,24 +91,15 @@ def update(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOu
 
 
 def _install(client: httpx.Client | None) -> post_apply_outcome.PostApplyOutcome:
-    """公式配布のHerdrを導入または更新し、実行可能な状態を確認する。
-
-    取得・導入・更新の失敗は警告を出力してスキップと数える。
-    セッション内の自己更新拒否と、稼働中のサーバーの再起動を要するため導入しなかった更新は延期として返し、
-    セッション終了後の手動更新を案内する。
-    """
     with _curl_env_overrides() as env_overrides:
         return _run(client, env_overrides)
 
 
 @contextlib.contextmanager
 def _curl_env_overrides() -> collections.abc.Generator[dict[str, str] | None]:
-    """Windowsで失効確認先の不達を許すcurl設定を用意し、子プロセスへ渡す環境上書きを返す。
-
-    curlは`-q`がないと最初に`CURL_HOME`配下の`.curlrc`を読む。公式インストーラーに加えて
-    `herdr update`自身もmanifestと配布物の取得で`-q`を付けずに`curl`を起動するため、
-    分岐ごとに用意せずステップ全体の子プロセスへ同じ設定を渡す。
-    一時ディレクトリは終了時（例外の送出時を含む）に除去し、親プロセスの環境は変えない。
+    """curlは`-q`がないと最初に`CURL_HOME`配下の`.curlrc`を読む。
+    公式インストーラーに加えて`herdr update`自身もmanifestと配布物の取得で`-q`を付けずに`curl`を起動するため、分岐ご
+    とに用意せずステップ全体の子プロセスへ同じ設定を渡す。 pyfltr: allow-comment(外部制約)
     """
     if sys.platform != "win32":
         yield None
@@ -131,7 +118,6 @@ def _run(client: httpx.Client | None, env_overrides: dict[str, str] | None) -> p
             [str(launcher), "update"], timeout=_COMMAND_TIMEOUT, tag=_TAG, env_overrides=env_overrides
         )
         update_error = result.stderr if result is not None and isinstance(result.stderr, str) else ""
-        # 未知の更新失敗を隠さず、Herdrが離脱後の自己更新を明示した診断だけを保留対象にする。
         update_deferred = (
             result is not None
             and result.returncode != 0

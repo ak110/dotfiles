@@ -242,7 +242,6 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
     assert metadata["state"] == "inbox"
     assert metadata["target_repo"] == "github.com/example/repo"
     assert metadata["question_type"] == "choice"
-    # 画面から作った質問はスレッド形式で保存し、選択肢は1件目の投稿（ユーザーの問い）が持つ。  pyfltr: allow-comment
     assert "choices" not in metadata
     assert "source" not in metadata
     thread = uwi_thread.parse(body)
@@ -326,7 +325,6 @@ async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(
     for case in ("content", "choice", "both", "edit", "answer"):
         await page.goto(harness.base_url + "/")
         await _wait_connected(page)
-        # pyfltr: allow-comment 前の条件の書きかけを戻させない。
         await page.evaluate("localStorage.clear()")
         if case in {"content", "choice", "both"}:
             await page.get_by_role("button", name="新規追加").click()
@@ -405,7 +403,6 @@ async def test_missing_target_repo_moves_focus_to_the_registered_choices(browser
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.usefixtures("registered_create_targets")
 async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _BrowserHarness) -> None:
-    """新規追加の失敗は開いたダイアログ内へ表示し、ページ通知を表示しない。"""
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
 
@@ -428,7 +425,6 @@ async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _Br
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.usefixtures("registered_create_targets")
 async def test_create_interrupted_by_shutdown_does_not_claim_failure(browser_harness: _BrowserHarness) -> None:
-    """停止と重なった追加は、保存が終わった後でも失敗と言い切らず、確かめ方を示す。  pyfltr: allow-comment"""
     page = browser_harness.page
     expect = playwright.async_api.expect
     await page.goto(browser_harness.base_url + "/")

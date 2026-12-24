@@ -1,10 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/user_prompt_submit.py のテスト。
-
-subprocessで起動しexit code・状態ファイルの内容を検証する。
-スラッシュコマンド起動時のセッション状態フラグ書き込みを網羅検証する。
-
-"""
-
 import io
 import json
 import os
@@ -39,12 +32,6 @@ def _local_plugin_root(monkeypatch):
 
 
 def _read_state(state_dir: pathlib.Path, session_id: str) -> dict:
-    """進捗のセルフチェックの時刻を除いたセッション状態を返す。
-
-    セルフチェックは発話の種類によらず全てのUserPromptSubmitで時刻を記録する。
-    本モジュールは発話の種類ごとの状態の違いを検証するため、その記録を比較の対象から外す。
-    セルフチェック自体の記録は`progress_self_check_test.py`が検証する。
-    """
     state = _read_full_state(state_dir, session_id)
     state.pop(progress_self_check.STATE_KEY, None)
     return state
@@ -624,7 +611,6 @@ def test_ordinary_prompts_keep_input_observation_without_reinjecting_procedure(t
         assert result.returncode == 0, result.stderr
         context = json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "") if result.stdout else ""
         bodies = _notice_bodies(context) if context else []
-        # 同じ案内の繰り返しは読まれずに見過ごされるため、最初の入力にだけ届ける。 pyfltr: allow-comment
         if index:
             assert not bodies
         else:
@@ -635,7 +621,6 @@ def test_ordinary_prompts_keep_input_observation_without_reinjecting_procedure(t
 
 @pytest.mark.parametrize("source", ["compact", "clear", "startup"])
 def test_utterance_notice_returns_after_context_loss(tmp_path, source):
-    """コンテキストを失うSessionStartの後は、発話の理解の案内を再び1回届ける。 pyfltr: allow-comment"""
     sid = "utterance-after-compact"
 
     def utterance_count() -> int:
@@ -672,7 +657,6 @@ def test_plan_state_names_session_without_procedure_injection(tmp_path):
 @pytest.mark.parametrize("codex", [False, True])
 @pytest.mark.parametrize("prompt", ["通常の入力", "/agent-toolkit:atk-mode process-wi", "/atk-mode process-wi"])
 def test_python_hook_names_only_claude_session(tmp_path: pathlib.Path, codex: bool, prompt: str) -> None:
-    """Claude CodeはPythonのcommand hookが種別と計画名を設定し、Codexはホストの命名を保つ。"""
     sid = "python-title"
     _write_state(sid, {"current_plan_file_path": "/plans/18-1921_計画.md"})
     payload = {"session_id": sid, "prompt": prompt, **({"model": "gpt-5"} if codex else {})}
@@ -733,11 +717,9 @@ def test_progress_notice_keeps_thirty_minute_cycles_during_user_prompts(monkeypa
     started_at = 1000000.0
     observations = []
     last_notified_minute = 0
-    # 既存hook試験と同じホスト入力を使い、時計だけを制御して実時間の待機を省く。
     for minute in [*range(0, 91, 10), 26 * 60, 26 * 60 + 30]:
         current = started_at + minute * 60
         monkeypatch.setattr(progress_self_check.time, "time", lambda current=current: current)
-        # 30分ごとの期日には、前回と同じ補足を省いても手順の参照を届ける。  # pyfltr: allow-comment
         expected = minute in (30, 60, 90, 26 * 60, 26 * 60 + 30)
         if expected:
             last_notified_minute = minute

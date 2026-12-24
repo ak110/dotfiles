@@ -46,7 +46,6 @@ def _entry_objects(notes: pathlib.Path, revision: str) -> Iterator[tuple[pathlib
     records = _run(notes, ["ls-tree", "-r", "-z", revision]).split(b"\0")
     for record in records[:-1]:
         header, _, raw_name = record.partition(b"\t")
-        # WIの配置に関係しないパスまでUTF-8と仮定しない。  # pyfltr: allow-comment
         filename = raw_name.decode("utf-8", errors="surrogateescape")
         path = pathlib.PurePosixPath(filename)
         if path.suffix != ".md":
@@ -66,17 +65,11 @@ def _entry_objects(notes: pathlib.Path, revision: str) -> Iterator[tuple[pathlib
 
 
 type _ClosedHeader = tuple[str, dict[str, typing.Any], str, str]
-"""終了済みWIの、frontmatterの原文・解析結果・状態・種別。  pyfltr: allow-comment"""
 
 _CLOSED_VERSION = 1
-"""保存する形か、frontmatter・種別・状態の解析が変わったら上げる。  pyfltr: allow-comment"""
 
 _READ_BATCH = 1000
 _SAVE_THRESHOLD = 200
-"""保存していない終了済みWIがこの件数に達したら書き直す。  pyfltr: allow-comment
-
-終了のたびに全件を書き直さず、読み直す件数もこの値未満に収める。
-"""
 
 
 def _closed_headers_path() -> pathlib.Path:
@@ -98,7 +91,6 @@ def _load_closed_headers() -> dict[bytes, _ClosedHeader]:
 
 def _save_closed_headers(headers: dict[bytes, _ClosedHeader]) -> None:
     payload = {"version": _CLOSED_VERSION, "headers": {oid.decode("ascii"): header for oid, header in headers.items()}}
-    # 保存できなくても、次の点検が読み直すだけで結果は変わらない。  # pyfltr: allow-comment
     with contextlib.suppress(OSError):
         atomic_write(_closed_headers_path(), json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
 
@@ -110,7 +102,6 @@ def _closed_header(record: EntryRecord) -> _ClosedHeader | None:
         return None
     metadata, body = parsed
     state = metadata.get("state")
-    # 状態をディレクトリで表す旧配置は、同じ本文でもパスで状態が変わるため保存しない。  # pyfltr: allow-comment
     if state not in (WI_STATE_ADOPTED, WI_STATE_REJECTED):
         return None
     try:
@@ -145,12 +136,7 @@ def _read_blobs(notes: pathlib.Path, objects: Sequence[tuple[pathlib.Path, bytes
 
 
 def _read_entries(notes: pathlib.Path, revision: str) -> Iterator[EntryRecord]:
-    """全件を返す。本文を読むのは、未終了のWI・その依存先・まだ保存していない終了済みWIだけにする。  pyfltr: allow-comment
-
-    それ以外の終了済みWIの本文は空で、frontmatterだけを持つ。
-    終了済みWIは累積し続けるため、毎回全件を読むと、いつか時間の上限を超える。
-    内容のOIDごとに保存するため、WIが書き換わっても古い値は使われない。
-    """
+    """終了済みWIは累積し続けるため、毎回全件を読むと、いつか時間の上限を超える。 pyfltr: allow-comment(判断の理由)"""
     objects = tuple(_entry_objects(notes, revision))
     present = {oid for _, oid in objects}
     closed = {oid: header for oid, header in _load_closed_headers().items() if oid in present}
@@ -164,7 +150,6 @@ def _read_entries(notes: pathlib.Path, revision: str) -> Iterator[EntryRecord]:
                 if (header := _closed_header(record)) is not None:
                     added[oid] = header
     finally:
-        # 途中で時間切れになっても、読めた分を残して次の点検を先へ進める。  # pyfltr: allow-comment
         if len(added) >= _SAVE_THRESHOLD:
             _save_closed_headers(closed | added)
     dependencies = active_dependency_names(
@@ -189,7 +174,6 @@ def _saved_branch(notes: pathlib.Path) -> str:
     except subprocess.CalledProcessError as error:
         if error.returncode != 1:
             raise
-    # rebaseの途中のHEADは使わない。完了まで元のブランチがrebase直前のコミットを指す。  # pyfltr: allow-comment
     paths = _run(
         notes,
         ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge/head-name", "--git-path", "rebase-apply/head-name"],
@@ -209,7 +193,6 @@ def committed_entries(notes: pathlib.Path) -> tuple[str, tuple[EntryRecord, ...]
         root = pathlib.Path(os.fsdecode(_run(notes, ["rev-parse", "--show-toplevel"]).rstrip(b"\r\n")))
         if root.resolve() != notes.resolve():
             raise ValueError("private-notes自体がGit作業ツリーではない")
-        # 同期で作業ツリーのHEADが動いても、先に特定したコミットを読む。  # pyfltr: allow-comment
         branch = _saved_branch(notes)
         revision = _run(notes, ["rev-parse", "--verify", f"{branch}^{{commit}}"]).decode("ascii").strip()
         return revision, tuple(_read_entries(notes, revision))

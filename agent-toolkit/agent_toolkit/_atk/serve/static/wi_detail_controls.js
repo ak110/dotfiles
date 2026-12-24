@@ -1,4 +1,3 @@
-// WI詳細の操作の使用可否。 pyfltr: allow-comment
 import {setBusy} from "./common.js";
 import {byId, pendingDetailButton, wiState} from "./wi_state.js";
 import {renderWaitingNavigation} from "./wi_waiting.js";
@@ -12,8 +11,6 @@ const DETAIL_ACTION_IDS = [
 ];
 let busyButton;
 
-// 送信中に使えない欄は、元の状態を控えて戻さず、開いている項目に送信中の操作があるかから毎回決める。 pyfltr: allow-comment
-// 控えた値を戻すと、応答を待たずに次の項目を操作した時に、送信中の「無効」が残る。 pyfltr: allow-comment
 export function syncDetailMutationAvailability() {
   const pending = pendingDetailButton();
   if (busyButton !== pending) {
@@ -35,12 +32,11 @@ export function syncDetailMutationAvailability() {
       confirmUnavailable);
   }
   byId('reload-edit-button').hidden = byId('edit-panel').hidden || !wiState.detailRefreshRequired;
-  // 前後の項目への移動は、保存を止めた後にも使える。 pyfltr: allow-comment
   renderWaitingNavigation();
 }
 
-// 会話形式の報告で、最後の投稿がユーザーの返信（エージェントが未処理）の間は確認させない。 pyfltr: allow-comment
-// 確認すると返信がエージェントの処理候補から外れるため。 pyfltr: allow-comment
+// 会話形式の報告で、最後の投稿がユーザーの返信（エージェントが未処理）の間は確認させない。
+// 確認すると返信がエージェントの処理候補から外れるため。 pyfltr: allow-comment(判断の理由)
 export function reportAwaitingReply(entry) {
   if (entry?.report !== true || entry.thread !== true || !Array.isArray(entry.posts)) return false;
   const last = entry.posts.at(-1);

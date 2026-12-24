@@ -1,8 +1,5 @@
-"""Claude SDKクライアントと所有プロセスの資源管理。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
 import asyncio
 import contextlib
 import weakref
@@ -68,7 +65,6 @@ class ClaudeRuntime:
         condition: asyncio.Condition | None = None,
         client_factory: Callable[[Any], Any] | None = None,
         expire_session: Callable[[str], None] | None = None,
-        publish_registry: bool = False,
         *,
         root_session_id: str | None = None,
         validate_session_id: session_identity.IdentityValidator | None = None,
@@ -77,7 +73,6 @@ class ClaudeRuntime:
         self._condition = condition if condition is not None else asyncio.Condition()
         self._client_factory = client_factory or self._default_client_factory
         self._expire_session = expire_session or self._expire_local_session
-        self._publish_registry = publish_registry
         self._root_session_id = root_session_id
         self._validate_session_id = validate_session_id or session_identity.identity_validator(self.sessions, root_session_id)
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -104,7 +99,6 @@ class ClaudeRuntime:
         return ClaudeSDKClient(options)
 
     async def _stop_owned_task(self, session_id: str) -> None:
-        """同じsession IDを所有する旧タスクを終了し、再開時のキュー競合を防ぐ。"""
         task = next((item for item in self._tasks if self._task_sessions.get(item) == session_id), None)
         if task is None:
             await self._reclaim_runtime(session_id)
@@ -117,10 +111,9 @@ class ClaudeRuntime:
                 raise outcome
 
     async def _reclaim_runtime(self, session_id: str, *, pins: process_tree.ProcessIdentityPins | None = None) -> None:
-        """未回収の所有資源を再試行し、終了できないhandleと生成停止の未確認理由を次の停止要求へ保持する。
-
-        生成の停止を確認できなかった理由は再試行で解消しない。一時停止や列挙をすり抜けた子孫は親の終了後に
-        所有対象から辿れないため、既知対象の回収だけでは停止を確かめられず、この会話の再開を止め続ける。
+        """生成の停止を確認できなかった理由は再試行で解消しない。
+        一時停止や列挙をすり抜けた子孫は親の終了後に所有対象から辿れないため、既知対象の回収だけでは停止を確かめられ
+        ず、この会話の再開を止め続ける。 pyfltr: allow-comment(判断の理由)
         """
         targets = self._residual_processes.get(session_id, [])
         unresolved = self._unresolved_runtime.get(session_id, [])
@@ -151,7 +144,6 @@ class ClaudeRuntime:
         if reasons:
             if unresolved:
                 self._unresolved_runtime[session_id] = unresolved
-            # 未確認の間は、残存一覧にない子孫も次の再試行で辿れるよう所有対象全体を保持する。
             self._residual_processes[session_id] = result.targets
             raise session_errors.DelegateBackendError(
                 f"Claude CLIの所有資源について生成の停止を確認できない: {reasons}。"
@@ -174,7 +166,6 @@ class ClaudeRuntime:
 
     async def release_session(self, session: SessionState) -> None:
         await self._stop_owned_task(session.session_id)
-        await session.drain_registration()
 
     async def _release_unstarted_task(self, task: asyncio.Task[Any]) -> None:
         if not task.done():
@@ -183,12 +174,10 @@ class ClaudeRuntime:
         self._forget_task(task)
 
     async def _disconnect_client(self, client: Any) -> None:
-        """SDKクライアントの切断を、所有タスクの取り消しから切り離して完走させる。
-
-        SDKが所有するCLIへの通常の終了要求は切断処理が担当する。
-        取り消された実行では、SDKの切断処理が内部のcheckpointで例外を送出し、
-        子プロセスの終了処理へ到達しないまま接続だけを閉じる。
+        """取り消された実行では、SDKの切断処理が内部のcheckpointで例外を送出し、子プロセスの終了処理へ到達しないまま接続
+        だけを閉じる。
         このため切断は別taskで実行し、待機の側が取り消されてもそのtaskの実行を継続させる。
+        pyfltr: allow-comment(外部制約)
         """
         task: asyncio.Task[None] = asyncio.create_task(self._close_client(client))
         self._disconnects.add(task)
@@ -200,7 +189,6 @@ class ClaudeRuntime:
 
     @staticmethod
     async def _close_client(client: Any) -> None:
-        """SDKクライアントを切断し、切断処理自体の失敗は無視する。"""
         with contextlib.suppress(Exception):
             await client.disconnect()
 
@@ -215,19 +203,14 @@ class ClaudeRuntime:
                 task.cancel()
         if tasks:
             await lifetime.wait_for_shutdown(tasks)
-        # 切断taskは所有タスクの終了処理が登録するため、待機の対象は所有タスクの終了後に集める。
         disconnects = tuple(self._disconnects)
         if disconnects:
             await lifetime.wait_for_shutdown(disconnects, timeout=_DISCONNECT_TIMEOUT)
-        # 生成停止の未確認は再試行で解消しないため、1件の回収不能で他の会話の回収と登録の確定を止めず、最後に伝える。
         failures: list[session_errors.DelegateBackendError] = []
         for session_id in tuple(self._residual_processes):
             try:
                 await self._reclaim_runtime(session_id)
             except session_errors.DelegateBackendError as error:
                 failures.append(error)
-        for session in tuple(self.sessions.values()):
-            if session.engine == "claude":
-                await session.drain_registration()
         if failures:
             raise failures[0]

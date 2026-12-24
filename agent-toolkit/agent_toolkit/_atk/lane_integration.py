@@ -1,5 +1,3 @@
-"""レビュー済みのレーンを統合先へ取り込み、WIの採否まで終える。呼び出し元は`lane_submit`だけである。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -31,14 +29,10 @@ lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 @dataclasses.dataclass(frozen=True)
 class Request:
-    """担当がツールの判断に足した指定。  pyfltr: allow-comment"""
-
     record: pathlib.Path
     chosen: typing.Mapping[str, lane_treatments.Row] = dataclasses.field(default_factory=dict)
     answers: typing.Mapping[str, object] = dataclasses.field(default_factory=dict)
-    """閉じるUWIごとの、回答の反映先か保存対象外の理由と、読んだ最後の投稿のID。  pyfltr: allow-comment"""
     confirmed: bool = False
-    """担当が、検証とレビューを終えた先端だと示したか。  pyfltr: allow-comment"""
     check_only: bool = False
     writer_sessions: tuple[str, ...] = ()
     run_verification: str | None = None
@@ -53,10 +47,8 @@ def _update_target(
     target: pathlib.Path,
     worktree: pathlib.Path,
 ) -> dict[str, str] | None:
-    """統合先を更新する短い区間。統合先が準備の前提から進んでいれば更新せず、前提と現在のHEADを返す。
-
-    検証と人の判断は区間の外で終えておき、統合先単位の排他は統合先HEADの確認と更新の間だけ保持する。
-    前進を検出した場合は工程を変えずに返し、呼び出し元が統合先の取り込みからやり直す。  pyfltr: allow-comment
+    """検証と人の判断は区間の外で終えておき、統合先単位の排他は統合先HEADの確認と更新の間だけ保持する。
+    pyfltr: allow-comment(判断の理由)
     """
     no_merge, branch = state["input"]["no_merge"], state["input"]["branch"]
     if not no_merge and (repo := git_remote.resolve_repo_identifier(str(target))) is not None:
@@ -66,8 +58,9 @@ def _update_target(
             raise ValueError(str(error)) from error
     if not no_merge:
         _require_merge_groups(state["input"]["wis"])
-    # 取り込む変更がない時も同じ排他を取る。  # pyfltr: allow-comment
-    # 他レーンのfast-forwardが一時的に作るロックファイルを、中断状態と誤判定しないためである。  # pyfltr: allow-comment
+    # 取り込む変更がない時も同じ排他を取る。
+    # 他レーンのfast-forwardが一時的に作るロックファイルを、中断状態と誤判定しないためである。
+    # pyfltr: allow-comment(判断の理由)
     with _lane_records.target_locked(record, branch):
         _lane_integration_input.assert_integration_tree(record, target, branch)
         if not no_merge:
@@ -86,7 +79,6 @@ def _update_target(
 
 
 def _require_merge_groups(rows: typing.Iterable[lane_treatments.Row]) -> None:
-    """同じmerge_branchの組を、今回最終化するWIで数える。  pyfltr: allow-comment"""
     finalized = lane_treatments.of(rows, _lane_records.FINALIZED_TREATMENTS)
     lane_merge_groups.require_complete(
         _plan_locations.private_notes_root(), {wi: _lane_integration_steps.local_wi_text(wi) for wi in finalized}
@@ -99,11 +91,9 @@ def _wi_trailers(tree: pathlib.Path, include: str, exclude: str) -> set[str]:
 
 
 def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, rows: typing.Iterable[lane_treatments.Row]) -> None:
-    """前回検証したHEADを祖先に持たない再レビューも受け付け、採用するWIの成果を外した場合だけ止める。  pyfltr: allow-comment
-
-    一部の成果を外す再レビューは正しい手順で、前回の記録は`previous_integration`へ移して
-    検証からやり直す。止めるのは、外したcommitの`WI:`が採用を指定したWIを指し、再レビューしたHEADの側に
-    同じWIのcommitがない場合で、統合先に成果のないWIを採用する誤りを防ぐ。
+    """一部の成果を外す再レビューは正しい手順で、前回の記録は`previous_integration`へ移して 検証からやり直す。
+    止めるのは、外したcommitの`WI:`が採用を指定したWIを指し、再レビューしたHEADの側に 同じWIのcommitがない場合で、統
+    合先に成果のないWIを採用する誤りを防ぐ。 pyfltr: allow-comment(判断の理由)
     """
     if _lane_records.is_ancestor(tree, previous, reviewed):
         return
@@ -125,11 +115,6 @@ def _check_range(
     reviewed: str,
     target_head: str,
 ) -> None:
-    """統合範囲のcommitの`WI:`の行と、WIの扱い・状態・観測の記録が合い、公開前の照合で止まらないことを確かめる。
-
-    割当に依らず、範囲の未公開のcommitが示すinbox・holdのWIは、公開前の照合と同じ判定で処置済みとならず、
-    この統合でも処置しないなら拒否する。  pyfltr: allow-comment
-    """
     if unlabeled is not None:
         raise ValueError(Check.MISTAKE.explain(unlabeled))
     published = lane_publication.published_heads(worktree, record["base_branch"])
@@ -174,7 +159,6 @@ def settled(
     chosen: typing.Mapping[str, lane_treatments.Row],
     names: typing.Iterable[str],
 ) -> dict[str, typing.Any] | None:
-    """同じ先端・指定・割当の取り込みを終えていれば、その結果を返す。  pyfltr: allow-comment"""
     state = record.get("integration")
     if state is None or state["phase"] != "finalized" or head != (state.get("new_head") or state["old_head"]):
         return None
@@ -184,7 +168,6 @@ def settled(
 
 
 def _start_of(state: dict[str, typing.Any]) -> str:
-    """統合を始めた時の統合先。手動の統合を整合させた記録には基点だけがある。  pyfltr: allow-comment"""
     return state.get("target_head") or state["verified_base"]
 
 
@@ -194,7 +177,6 @@ def _amended(
     record: dict[str, typing.Any],
     tree: pathlib.Path,
 ) -> tuple[list[lane_treatments.Row], dict[str, lane_treatments.Facts]]:
-    """Git統合の後の扱い。操作を済ませていないWIだけを新しい指定へ替え、同じ指定は通す。  pyfltr: allow-comment"""
     rows = {row["name"]: row for row in state["input"]["wis"]}
     requested = {name: row for name, row in requested.items() if not lane_treatments.same_choice(row, rows.get(name))}
     lane_treatments.require(
@@ -216,10 +198,6 @@ def _amended(
 
 
 def _record_partial_results(record: dict[str, typing.Any], state: dict[str, typing.Any], target: pathlib.Path) -> None:
-    """処理を続けるWIと、未公開のcommitを残して戻すWIの本文へ、統合した承認HEADを途中成果の統合記録として追記する。
-
-    差し戻しの後は別の担当が着手できるため、WIの状態を変える操作より先に行う。  pyfltr: allow-comment
-    """
     rows = state["input"]["wis"]
     if not lane_treatments.of(rows, {"continue", "return"}):
         return
@@ -264,10 +242,7 @@ def _changed_while_checking(head: str, current: str) -> ValueError:
 
 
 def _merge_target(worktree: pathlib.Path, head: str, base: str) -> str:
-    """統合先を`head`へmergeした先端を返す。競合は作業ツリーに残し、対象のファイルと再開の手順を示す。
-
-    ほかの担当がmergeの前後に足したcommitは、確かめていないため取り込まない。  pyfltr: allow-comment
-    """
+    """ほかの担当がmergeの前後に足したcommitは、確かめていないため取り込まない。 pyfltr: allow-comment(判断の理由)"""
     try:
         _lane_records.git(worktree, "-c", "submodule.recurse=false", "merge", "--no-edit", base)
     except ValueError as error:
@@ -286,7 +261,6 @@ def _merge_target(worktree: pathlib.Path, head: str, base: str) -> str:
 
 
 def _record_verification_skipped(state: dict[str, typing.Any], reason: str) -> None:
-    """コマンドが検証を実行せずに進めたことと理由を、結果の`verification-skipped`へ1件残す。  pyfltr: allow-comment"""
     if "verification-skipped" not in state["completed"]:
         state["completed"].append("verification-skipped")
         state.setdefault("results", {})["verification-skipped"] = {"skipped": reason}
@@ -311,9 +285,8 @@ def _check_input(
     no_merge: bool,
     bypass_warnings: list[str],
 ) -> dict[str, typing.Any]:
-    """`--check-only`: 取り込みと同じ判定で入力だけを確かめ、登録・統合先・レーンのbranchを変えずに返す。  pyfltr: allow-comment
-
-    稼働中の担当の検査と、統合先の作業ツリーの静止の確認は取り込みの時点の状態に依るため、本実行に任せる。
+    """稼働中の担当の検査と、統合先の作業ツリーの静止の確認は取り込みの時点の状態に依るため、本実行に任せる。
+    pyfltr: allow-comment(判断の理由)
     """
     contained = no_merge or _lane_records.is_ancestor(worktree, target_head, head)
     project: list[list[str]] = []
@@ -403,7 +376,6 @@ def _legacy_owner_transfer_start(state: dict[str, typing.Any]) -> datetime.datet
     transfer = (state.get("results") or {}).get("deferred-owner-transfer")
     if not isinstance(transfer, dict) or not isinstance(transfer.get("transferred"), list) or not transfer["transferred"]:
         return None
-    # completed_atは確定の書込より先に採る。その後の所有移転の上限ではなく、探索の下限に使う。  # pyfltr: allow-comment
     raw = (state.get("finalization_values") or {}).get("completed_at")
     try:
         timestamp = datetime.datetime.fromisoformat(raw) if isinstance(raw, str) else None
@@ -481,7 +453,6 @@ def _check_writers(request: Request, callers: frozenset[str], worktree: pathlib.
 
 
 def _finished_base(record: dict[str, typing.Any], tree: pathlib.Path, head: str) -> str:
-    """取り込む変更がない時に、commitを数え始める位置。前の取り込みで終えた分は数えない。  pyfltr: allow-comment"""
     previous = record.get("previous_integration") or {}
     finished = (previous.get("new_head") or previous.get("old_head")) if previous.get("phase") == "finalized" else None
     if finished is not None and _lane_records.is_ancestor(tree, finished, head):
@@ -490,12 +461,11 @@ def _finished_base(record: dict[str, typing.Any], tree: pathlib.Path, head: str)
 
 
 def _landed(state: dict[str, typing.Any], worktree: pathlib.Path, target_head: str) -> bool:
-    """統合先を更新した直後に止まったか。やり直すと、入った変更を二重に扱う。  pyfltr: allow-comment"""
+    """やり直すと、入った変更を二重に扱う。 pyfltr: allow-comment(判断の理由)"""
     return state["phase"] == "verified" and _lane_records.is_ancestor(worktree, state["new_head"], target_head)
 
 
 def in_progress(record: dict[str, typing.Any], worktree: pathlib.Path) -> bool:
-    """統合先へ入った変更の、WIの採否が残っているか。  pyfltr: allow-comment"""
     state = record.get("integration")
     if state is None:
         return False
@@ -509,7 +479,6 @@ def in_progress(record: dict[str, typing.Any], worktree: pathlib.Path) -> bool:
 def _verify(
     request: Request, record: dict[str, typing.Any], state: dict[str, typing.Any], worktree: pathlib.Path
 ) -> dict[str, typing.Any] | None:
-    """設定か指定の検証を実行する。検証が要るのに実行できなければ、担当の次の操作を返す。  pyfltr: allow-comment"""
     path = pathlib.Path(record["record_path"])
     no_merge = state["input"]["no_merge"]
     pending = state.get("merge_verification_required")
@@ -550,7 +519,6 @@ def _finalize(
     state: dict[str, typing.Any],
     target: pathlib.Path,
 ) -> None:
-    """統合先に入った変更のWIの採否と、登録の記録を終える。  pyfltr: allow-comment"""
     path, rows = pathlib.Path(record["record_path"]), state["input"]["wis"]
     head, no_merge = state["input"]["reviewed_head"], state["input"]["no_merge"]
     if not _lane_records.is_ancestor(target, state["integrated_head"], "HEAD"):
@@ -560,7 +528,7 @@ def _finalize(
     names = _lane_records.allocation(record)["lane_wis"]
     if missing := sorted(set(lane_treatments.of(rows, _lane_records.FINALIZED_TREATMENTS)) - set(names)):
         raise ValueError(Check.OWNER.explain(f"今回閉じるWIがレーンの割当に無い: {missing}"))
-    # 取り込みの後にユーザーが書き直した回答を、読まずに閉じない。  # pyfltr: allow-comment
+    # 取り込みの後にユーザーが書き直した回答を、読まずに閉じない。 pyfltr: allow-comment(判断の理由)
     lane_treatments.check_answers(rows, request.answers)
     started = record.get("lane_started_at") or state["input"].get("lane_started_at")
     if started is not None and "finalization_values" not in state:
@@ -623,13 +591,6 @@ def _finalize(
 
 
 def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str, typing.Any]:
-    """`head`（検証とレビューを確かめたレーンの先端）を統合先へ取り込む。
-
-    統合先へ入った変更のWIの採否が残っていれば、`head`によらず、それを先に終えて返す。
-    統合先へ入れる前に止まった取り込みは、前の状態から続けず、最新の統合先の取り込みからやり直す。
-    呼び出し元がレーンの排他（`lane_locked`）を持つ。
-    pyfltr: allow-comment
-    """
     path = request.record
     record = json.loads(path.read_text(encoding="utf-8"))
     if record["record_path"] != str(path):
@@ -645,7 +606,8 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
     target = _lane_integration_input.default_target_worktree(pathlib.Path(record["repo"]), branch)
     worktree = _lane_integration_input.assert_integration_tree(record, target, branch, target_state=False)
     bypass_warnings: list[str] = []
-    # 稼働中の担当は取り込みの時点の状態なので、入力だけを確かめる事前の検査では数えない。  # pyfltr: allow-comment
+    # 稼働中の担当は取り込みの時点の状態なので、入力だけを確かめる事前の検査では数えない。
+    # pyfltr: allow-comment(判断の理由)
     if not request.check_only:
         _check_writers(request, callers, worktree, bypass_warnings)
     state: dict[str, typing.Any] | None = record.get("integration")
@@ -689,7 +651,6 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
     decision = lane_treatments.decide(names, chosen, facts, orphans)
     rows = decision.rows
     if request.check_only:
-        # 標準出力は結果のJSONに使う。拒否する時も扱いを見て直せるよう、検査の前に出す。  # pyfltr: allow-comment
         for row in rows:
             print(f"{outcome.INFO_PREFIX}{lane_treatments.describe(row, facts[row['name']])}", file=sys.stderr)
     lane_treatments.require(decision.problems)
@@ -731,7 +692,7 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
     record["integration"] = state
     _lane_records.save(path, record)
     if not no_merge:
-        # 直前に確かめた後に統合先が進んでいても、更新の直前にもう一度照合する。  # pyfltr: allow-comment
+        # 直前に確かめた後に統合先が進んでいても、更新の直前にもう一度照合する。 pyfltr: allow-comment(判断の理由)
         merging = not _lane_records.is_ancestor(worktree, target_head, head)
         new_head = head
         if merging:

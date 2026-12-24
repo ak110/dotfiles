@@ -1,10 +1,3 @@
-"""scripts/gen_completions.py のテスト。
-
-公開インターフェース`main()`経由でファイル走査条件・ラッパー実在判定・
-2出力先（`completions/_pytools.bash`・`agent-toolkit/completions/atk.bash`）への
-分岐書き込みを検証する。
-"""
-
 import dataclasses
 import pathlib
 import types

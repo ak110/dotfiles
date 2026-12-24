@@ -1,5 +1,3 @@
-"""lane writersの契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -90,7 +88,6 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
     _running(sessions[1], worktree, role="exec")
     _running(sessions[2], repo)
     assert all(session_registry.resolve(identity).state is session_registry.Resolution.RUNNING for identity in sessions)
-    # 採否の操作の代わりに印を書く。  # pyfltr: allow-comment
     finalized = tmp_path / "finalized"
     finalize = [sys.executable, "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).write_text('finalized')", str(finalized)]
     monkeypatch.setattr(lane_treatments, "commands", lambda *_args: [finalize])
@@ -204,7 +201,6 @@ def test_integrate_rejects_unresolvable_registration(
 def test_saved_commands_of_old_version_resume_with_the_confirmed_values(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """旧い記録のargvの参照を確定値へ置き換え、再開では再計算も、成功済みの操作の繰り返しもしない。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     _caller(monkeypatch)

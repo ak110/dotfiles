@@ -1,5 +1,3 @@
-"""forge CLIの接続先と、非対話の失敗ログ取得案内を共有する。"""
-
 import base64
 import os
 import platform
@@ -28,10 +26,11 @@ GITHUB_JOB_LIST = ".jobs[] | [.databaseId, .name, .conclusion] | @tsv"
 def glab_environment(
     repository: str | remote.RemoteLocation, *, prefer_environment: bool = False, inferred_host: bool = False
 ) -> dict[str, str]:
-    """glabの子環境へ、待機では明示指定、通知では公開環境指定を優先して反映する。  pyfltr: allow-comment
+    """glabの子環境へ、待機では明示指定、通知では公開環境指定を優先して反映する。
 
     ホストの解決はglabの公開の優先順（ホスト設定、`GL_HOST`などの環境変数、明示のHTTP(S) URL）に任せる。
     リポジトリ指定からHTTP APIのauthorityを独自に組み立てると、ホスト別のendpointの指定を失う。
+    pyfltr: allow-comment(判断の理由)
     """
     return _glab_environment_and_unset(repository, prefer_environment=prefer_environment, inferred_host=inferred_host)[0]
 
@@ -98,7 +97,6 @@ def failure_log_commands(
     prefer_environment: bool = False,
     inferred_host: bool = False,
 ) -> tuple[tuple[str, ...], ...]:
-    """リポジトリを指定したログ取得argvを返す。job未確定なら取得とtraceを順に返す。"""
     target = remote.parse_remote_location(repository)
     if forge == "github":
         command = ["gh", "api", f"repos/{target.project_path}/actions/jobs/{identifier if job else '<job ID>'}/logs"]

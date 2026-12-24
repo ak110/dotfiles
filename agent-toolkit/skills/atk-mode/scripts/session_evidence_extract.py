@@ -1,9 +1,3 @@
-"""振り返りの証拠抽出の本体。Claude Code・Codex・Antigravityの記録を時系列イベントへ変換し、照会モードが共有する値と処理を持つ。
-
-`session_review_evidence.py`（`atk run-script session-review-evidence`の起動スクリプト）と同じディレクトリに置き、
-各照会モードのモジュールが本モジュールの記録の読込、イベントの組み立て、本文の切り詰めと自身の起動の判定を使う。
-"""
-
 from __future__ import annotations
 
 import functools
@@ -69,7 +63,6 @@ RUNTIME_EXTRACTORS: dict[str, Callable[[list[dict[str, Any]], list[int]], list[d
     "agy": _extract_agy,
     "opencode": _extract_opencode,
 }
-"""実行系ごとの時系列への変換。キーの集合は本スクリプトが変換できる実行系を表す。"""
 
 
 def local_event(event: dict[str, Any]) -> dict[str, Any]:
@@ -94,9 +87,8 @@ def local_event(event: dict[str, Any]) -> dict[str, Any]:
 
 def _finalize(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """1turnの最終結果への置換と連番付けを行う。
-
     Claude Codeのサブエージェントは報告本文を`SubagentHandback`の引数で渡し、その後に定型文だけを書く。
-    同呼び出しを持つturnでは、最後の同呼び出しの本文を最終結果とする。
+    pyfltr: allow-comment(外部制約)
     """
     handbacks = [event for event in events if event.get("handback")]
     if handbacks:
@@ -345,11 +337,12 @@ def _collection_events(
 
 
 def _referenced_provenance_events(collected: list[_CollectedRecord], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """照会の結果が参照する記録と、その起動元の記録だけの由来を返す。  pyfltr: allow-comment
+    """照会の結果が参照する記録と、その起動元の記録だけの由来を返す。
 
     全収集記録の由来を前置すると、委譲先の多い記録で結果が由来の行に埋もれる
     （2026年10月12日、`explore`の委譲先653件の記録への`--fixed-string`の出力674行のうち673行が由来だった）。
     `--bundle`が書くファイルは、準備が候補の起動元をたどるため全収集記録の由来を保つ。
+    pyfltr: allow-comment(判断の理由)
     """
     referenced: set[str] = set()
     for event in events:

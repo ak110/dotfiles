@@ -77,10 +77,8 @@ class TestRepairMarketplace:
     ):
         known, settings = marketplace_paths
 
-        # 初期状態: settings 側が旧 GitHub 型で破損
         write_settings_entry(settings, {"source": {"source": "github", "repo": "ak110/dotfiles"}})
 
-        # CLI は全て成功を返すがファイルには触れない (問題の再現環境)
         calls: list[list[str]] = []
 
         def fake_run(cmd, **_kwargs):  # noqa: ANN001
@@ -112,7 +110,6 @@ class TestRepairMarketplace:
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
         dotfiles_root: pathlib.Path,
     ):
-        """原子的置換で known_marketplaces.json の他キーが保持される。"""
         known, _settings = marketplace_paths
 
         known.write_text(
@@ -158,9 +155,7 @@ class TestRepairMarketplace:
         monkeypatch: pytest.MonkeyPatch,
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
     ):
-        """原子的置換が失敗した場合 False を返す。"""
         known, _settings = marketplace_paths
-        # 旧 GitHub 型エントリで破損した状態
         write_known_entry(known, {"source": {"source": "github", "repo": "ak110/dotfiles"}})
         monkeypatch.setattr(
             _common,

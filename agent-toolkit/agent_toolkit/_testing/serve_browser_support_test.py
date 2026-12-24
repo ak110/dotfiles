@@ -49,12 +49,9 @@ def test_browser_app_rejects_nonisolated_inputs_before_context_creation(
 
 @pytest.mark.asyncio
 async def test_serve_stops_server_when_browser_context_close_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    """ブラウザーの終了失敗でも、サーバーの終了待機まで完遂する。"""
     stopped = asyncio.Event()
 
     class Context:
-        """終了だけを失敗させるブラウザーコンテキスト。"""
-
         async def grant_permissions(self, *_args: Any, **_kwargs: Any) -> None:
             pass
 

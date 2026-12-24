@@ -1,12 +1,5 @@
-r"""agent-toolkitの状態ディレクトリを、継承するACLへ戻す（Windowsのみ）。
-
-従来のagent-toolkitはWindowsでも状態ディレクトリを0o700で作成し、OWNER RIGHTSだけに依存する保護付きDACLを付けた。
-そのディレクトリへ昇格したプロセスが書いたファイルは、同じユーザーの非昇格のプロセスが読めない
-（`agent_toolkit._common.private_directory`の説明を参照）。
-本工程は`%LOCALAPPDATA%\agent-toolkit`配下で同じユーザーの通常のプロセスが読めない項目と、従来の保護付きDACLを付けたディレクトリを、
-親から継承するACLへ戻す。
-所有者がユーザーでない項目（昇格したプロセスが作成した項目）は、非昇格の実行では変更せず、昇格した`update-dotfiles`の実行を案内する。
-昇格した実行で管理サービスの準備物を保護付きの一時rootの配下へ作らないよう、`post_apply.py`はwarmupを本工程の後に実行する。
+r"""昇格した実行で管理サービスの準備物を保護付きの一時rootの配下へ作らないよう、`post_apply.py`はwarmupを本工程の
+後に実行する。 pyfltr: allow-comment(連動先)
 """
 
 import logging
@@ -19,11 +12,9 @@ logger = logging.getLogger(__name__)
 
 _TAG = "agent-toolkit ACL"
 _SHOWN_BLOCKED = 5
-"""失敗に表示する戻せない項目の数。昇格したプロセスが書いた配下は数千件になりうるため、残りは件数で示す。"""
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """状態ディレクトリ配下の通常のプロセスが読めないACLを継承へ戻し、戻せない項目を失敗として返す。"""
     root = state_paths.state_dir()
     result = windows_security.restore_inheritance(root)
     if result.restored:

@@ -37,7 +37,6 @@ class Scan:
         if self.excluded_directories and any(part in self.excluded_directories for part in parent.split("/")):
             return False
         if self.module_entries:
-            # 任意の子ファイルの追加・削除で名前空間パッケージ用のディレクトリも増減しうる。 pyfltr: allow-comment
             return (name.endswith(".py") and name[:-3].isidentifier()) or any(part.isidentifier() for part in parent.split("/"))
         return (
             (not self.name_regex or re.fullmatch(self.name_regex, name) is not None)
@@ -144,6 +143,22 @@ SCANS: dict[str, dict[str, Scan]] = {
     "agent-toolkit/fixed_wait_limit_invariant_test.py": {
         "source": Scan(names=("*_test.py", "*_test_helpers.py", "conftest.py"), mode="tracked"),
         "testing": Scan((f"{_TOOLKIT}/_testing",), ("*.py",), ("*_test.py",), mode="tracked"),
+    },
+    "agent-toolkit/unused_definition_invariant_test.py": {
+        "definitions": Scan(
+            (_TOOLKIT, "pytools"),
+            ("*.py",),
+            ("*_test.py", "conftest.py", "*_test_helpers.py", "*_test_support.py"),
+            ("_testing",),
+            mode="tracked-and-untracked",
+        ),
+        "source": Scan(
+            ("",),
+            ("*.py", "*.toml", "*.json", "*.yaml", "*.yml", "*.tmpl", "*.sh", "*.ps1", "*.cmd", "*.ts", "*.tsx", "*.js"),
+            ("*_test.py", "conftest.py", "*_test_helpers.py", "*_test_support.py", "*.test.ts", "*.test.tsx"),
+            ("_testing", "review_eval_materials"),
+            mode="tracked",
+        ),
     },
     "agent-toolkit/subprocess_encoding_invariant_test.py": {
         "source": _python(_TOOLKIT, "agent-toolkit/scripts", "agent-toolkit/skills", excluded_directories=("tests",)),

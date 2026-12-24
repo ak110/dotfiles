@@ -236,7 +236,6 @@ def test_import_rewrites_depends_on_with_commented_heading_line(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`depends_on:`見出し行に行末コメントがあっても後続のブロック形式を読み替える。"""
     notes = _setup_notes(tmp_path)
     _patch_repo_operations(monkeypatch)
     (notes / "2024" / "01" / "dep.md").write_text(_EXISTING_TEXT, encoding="utf-8")
@@ -288,7 +287,6 @@ def test_import_rejects_non_canonical_depends_on_needing_rewrite(
     with pytest.raises(WebInputError) as error_info:
         batch.add_batch_entries(notes, texts=[_entry_text("dep.md") + dependent], now=_FIXED_DT)
 
-    # flow形式は読み替えられないため、ブロック形式での書き直しを次の操作として返す。
     assert "`- <ファイル名>`" in error_info.value.next_action
     assert "ブロック形式で書き直して再投入する" in error_info.value.next_action
 

@@ -1,5 +1,3 @@
-"""`_agents_server/shared_roots.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -38,7 +36,6 @@ def test_resolve_root_session_id(environment: dict[str, str], expected: str | No
 
 
 def test_conversation_root_resolution_uses_only_alias_with_existing_target(tmp_path: pathlib.Path) -> None:
-    """索引の有無、妥当性および参照先の実在を別々の解決状態として返す。"""
     environment = {"CLAUDE_CODE_SESSION_ID": "current-session"}
     resolution = shared_roots.resolve_conversation_root(environment, tmp_path)
     assert resolution == shared_roots.ConversationRootResolution(
@@ -80,7 +77,6 @@ def test_wait_identity_rejects_invalid_or_missing_explicit_root(
     tmp_path: pathlib.Path,
     root_session_id: str,
 ) -> None:
-    """不正な形式と実在しない明示ルートを待機対象として受理しない。"""
     with pytest.raises(ValueError):
         shared_roots.resolve_wait_identity({}, root_session_id, tmp_path)
 
@@ -147,7 +143,6 @@ def test_conversation_root_resolution_confirms_direct_root_after_alias_failure(
 
 
 def test_dangling_aliases_are_collected_by_the_expiry_sweep_not_by_each_write(tmp_path: pathlib.Path) -> None:
-    """ツール呼び出しごとの索引の書込は自分の索引だけを書き、参照先を失った索引は期限の掃引で回収する。"""
     shared_layout.status_directory("root-session", tmp_path).mkdir(parents=True)
     aliases = shared_layout.aliases_directory(tmp_path)
     aliases.mkdir()
@@ -225,7 +220,6 @@ def test_write_host_alias_resolves_writer_to_thread_id(tmp_path: pathlib.Path) -
 
 
 def test_resolve_status_owner_identity_uses_writer_alias(tmp_path: pathlib.Path) -> None:
-    """Codex threadを内側MCPの書込主体へ逆引きする。"""
     environment = {"AGENT_TOOLKIT_OWNER_SESSION": "root", "CODEX_THREAD_ID": "thread"}
     shared_roots.write_host_alias("root", "writer", "thread", tmp_path)
 

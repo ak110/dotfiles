@@ -118,7 +118,6 @@ def _hook_records(entry: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _codex_hook_messages(entry: dict[str, Any]) -> list[dict[str, Any]]:
-    """Codexのharnessがhook由来と記録したcontent要素だけを抽出する。"""
     payload = entry.get("payload")
     if entry.get("type") != "response_item" or not isinstance(payload, dict):
         return []
@@ -133,7 +132,6 @@ def _codex_hook_messages(entry: dict[str, Any]) -> list[dict[str, Any]]:
     if not isinstance(kinds, list) or not isinstance(items, list):
         return []
     found = []
-    # 2026-11-01のCodex記録では、メタデータはcontentと同じ添字を持つ。
     for index, (block, kind, item) in enumerate(zip(content, kinds, items, strict=False)):
         provenance = item.get("provenance") if isinstance(item, dict) else None
         if (
@@ -156,7 +154,6 @@ def _codex_hook_messages(entry: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _result_hook_records(entry: dict[str, Any]) -> list[dict[str, Any]]:
-    """ホストの遮断結果だけをhook記録へ揃え、コマンド標準出力の引用を除く。"""
     found: list[dict[str, Any]] = []
 
     def append(body: str, identity: Any, hook_name: str | None = None) -> None:
@@ -231,8 +228,6 @@ def _collect_hook_records(value: Any, found: list[dict[str, Any]]) -> None:
 def _hook_notice_bodies(hook_record: dict[str, Any]) -> list[str]:
     bodies = []
     for body in _raw_hook_notice_bodies(hook_record):
-        # 欄に本文を残す退避は欄の本文だけを数え、退避先は読めるかだけ確かめる。  pyfltr: allow-comment
-        # 全文の退避は退避先を数える。  pyfltr: allow-comment
         if (split := persisted_output_reference.codex_details_reference(body)) is not None:
             inline, path = split
             bodies.append(inline)
@@ -326,12 +321,6 @@ def _hook_notice_parts(body: str, hook_name: str | None) -> list[tuple[_HookNoti
 
 
 def _hook_notice_kind_text(text: str) -> str:
-    """hook通知の本文を、通知の種類を表す種類本文へ正規化する。
-
-    種類本文は反復注記の除去、可変部の置換および切り詰めを経た損失のある値であり、通知の事象は元の本文を保持しない。
-    通知の種類本文の生成と、警告行などの別の本文を通知と比べるすべての箇所がこの関数を通すことで、
-    正規化の変更が比較の両側へ同時に反映される。片側だけ別の正規化で比べると、同じ通知を別の事象として数える。
-    """
     if text.startswith("通知詳細未展開: "):
         return text.strip()
     return _normalize_candidate_kind_text(_HOOK_REPEAT_ANNOTATION.sub("", text))
@@ -352,4 +341,3 @@ def _normalize_hook_candidate_text(text: str) -> str:
 
 
 _HOOK_REPEAT_ANNOTATION = re.compile(r"この通知は同一セッションで\d+件目である。[^\n]*")
-"""hookの通知基盤が2件目以降の通知へ付ける反復注記。件数は原因を区別しないため、種類の本文から除く。"""

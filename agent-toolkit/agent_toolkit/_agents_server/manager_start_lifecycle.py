@@ -8,6 +8,7 @@ import functools
 import logging
 import pathlib
 from collections.abc import AsyncGenerator, Mapping
+from typing import Protocol
 
 from agent_toolkit._agents_server import (
     backends,
@@ -19,9 +20,7 @@ from agent_toolkit._agents_server import (
     peer_sessions,
     session_handoff,
     state,
-    status_file,
     subagent_contract,
-    wait_targets,
 )
 from agent_toolkit._agents_server import model_override as _model_override
 from agent_toolkit._agents_server.codex_protocol import AppServerError
@@ -56,19 +55,12 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 CLAUDE_QUOTA_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("CLAUDE_QUOTA_OVERRIDE", default=None)
 FINISHING_LAUNCH: contextvars.ContextVar[bool] = contextvars.ContextVar("FINISHING_LAUNCH", default=False)
-"""着手済みの作業を仕上げる起動（後任、未開始の候補の切り替え、レーンの続きの工程）の間だけ真にする。  pyfltr: allow-comment
-
-起動元の会話の有無では決めない。新しい作業も起動中の会話から起動されるためである。
-
-Claude週次枠が次回リセットより前に尽きる見込みでも、この起動は止めない（`configured_model.claude_quota_block`）。
+"""着手済みの作業を仕上げる起動（後任、未開始の候補の切り替え、レーンの続きの工程）の間だけ真にする。
+起動元の会話の有無では決めない。
+新しい作業も起動中の会話から起動されるためである。 pyfltr: allow-comment(判断の理由)
 """
 CLAUDE_QUOTA_NEW_WORK: contextvars.ContextVar[bool | None] = contextvars.ContextVar("CLAUDE_QUOTA_NEW_WORK", default=None)
-"""この起動をprocess-loopの新しい作業として扱うかを、起動元から決めずに指定する。  pyfltr: allow-comment
-
-最初の応答より前の候補の切り替えが、起動の時に決めて会話に残した値（`SessionState.claude_quota_new_work`）を渡す。
-"""
 PAYG_ONLY_ENGINES: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar("PAYG_ONLY_ENGINES", default=frozenset())
-"""この起動で、サブスクリプションとAPIクレジットを試さず、従量課金の接続だけを試すengine。  pyfltr: allow-comment"""
 
 
 class NoResolvedCandidates(ActionableError):
@@ -104,7 +96,6 @@ def _selectable_phases(phase: str | None, launch_kind: LaunchKind) -> tuple[str,
 
 
 def _configured_selection_hint(phase: str | None, launch_kind: LaunchKind) -> str:
-    """直接指定できる設定済みの候補列を示し、委譲元が設定にない値を推測して渡し直さないようにする。  pyfltr: allow-comment"""
     listed = []
     for candidate_phase in _selectable_phases(phase, launch_kind):
         try:
@@ -114,14 +105,18 @@ def _configured_selection_hint(phase: str | None, launch_kind: LaunchKind) -> st
     if not listed:
         return ""
     return (
-        "設定済みの候補から選ぶ時は、次のいずれか1つの工程の候補列から求める候補を設定の順のまま`model_type`へ渡す: "
+        "設定済みの候補から選ぶ時は、次のいずれか1つの工程の候補列から求める候補を設定の順のまま`step`へ渡す: "
         + "; ".join(listed)
         + "。"
     )
 
 
+class WeeklyLimits(Protocol):
+    async def has_weekly_limit_for_all(self, phase: str, launch_kind: LaunchKind, launch: manager_types.Launch) -> bool: ...
+
+
 async def check_model_override(
-    manager: ManagerStartLifecycle,
+    manager: WeeklyLimits,
     model_type: str | None,
     *,
     default_type: str | None = None,
@@ -185,11 +180,6 @@ async def check_model_override(
 def recorded_exclusions(
     model_type: str, launch_kind: LaunchKind, candidates: list[ModelCandidate], *, ignore_rejected: bool
 ) -> dict[ModelCandidate, str]:
-    """記録のある候補のうち、次の起動の前に外すものを理由とともに返す。  pyfltr: allow-comment
-
-    モデル一覧で解決する起動はモデルの拒否の記録を外す根拠にしない。
-    特典の経路で起動できるGemini系のagyの候補は、サブスクリプションの枯渇の記録で外さない。
-    """
     recorded = candidate_exclusions.current_reasons(model_type, launch_kind, now=datetime.datetime.now(datetime.UTC))
     return {
         candidate: recorded[candidate]
@@ -204,7 +194,6 @@ def recorded_exclusions(
 def effective_recorded_exclusions(
     model_type: str, launch_kind: LaunchKind, candidates: list[ModelCandidate], *, ignore_rejected: bool
 ) -> dict[ModelCandidate, str]:
-    """起動の前に記録で外す候補。全候補に記録があれば、記録では外さずに全候補を試す（全滅時の解除）。  pyfltr: allow-comment"""
     excluded = recorded_exclusions(model_type, launch_kind, candidates, ignore_rejected=ignore_rejected)
     return {} if all(item in excluded for item in candidates) else excluded
 
@@ -229,26 +218,20 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         raise NotImplementedError
 
     def _seat(self) -> str | None:
-        """runnerで動く担当なら、そのIDを返す。  pyfltr: allow-comment"""
         return None
 
     async def _peers(self) -> list[peer_sessions.Peer]:
         launcher = await run_file_operation(self.launcher_session_id)
-        agents = await run_file_operation(peer_sessions.of_agents, launcher, self._state_root(), excluded=self._seat())
+        agents = await run_file_operation(peer_sessions.of_agents, launcher, excluded=self._seat())
         return [*peer_sessions.of_sessions(self.sessions.values()), *agents]
 
     def _worker_ids(self, replaces: str | None) -> tuple[str, ...]:
-        """レーン担当の重なりを調べる時に、起動・再開する担当自身とみなすIDを返す。  pyfltr: allow-comment"""
         return () if replaces is None else (replaces,)
 
     @contextlib.asynccontextmanager
     async def _lane_worker(
         self, prompt: str, cwd: str, launch_kind: LaunchKind, *, replaces: str | None = None, resumed: bool = False
     ) -> AsyncGenerator[None]:
-        """レーン担当の起動か再開なら、登録簿へ載るまで同じレーンの別の担当を止める。  pyfltr: allow-comment
-
-        `replaces`は、終了を確かめた交代元か、再開するsession自身とする。
-        """
         scopes = contextlib.ExitStack()
         reserved = False
 
@@ -268,7 +251,6 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
                 await run_file_operation(reserve)
             yield
         finally:
-            # 予約のない起動・再開で待ちを足さず、去った呼び出し元の扱いを遅らせない。  # pyfltr: allow-comment
             if reserved:
                 await run_file_operation(scopes.close)
 
@@ -280,7 +262,6 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         needed = set(candidates) | excluded.keys()
         cwd = pathlib.Path(launch["cwd"])
         wall_now = datetime.datetime.now(datetime.UTC).timestamp()
-        # 古い拒否より、後から起動した同じ候補の観測を優先する。pyfltr: allow-comment
         for session in reversed(await self._peers()):
             if session.model_type != phase or session.launch_kind != launch_kind or pathlib.Path(session.cwd) != cwd:
                 continue
@@ -353,8 +334,15 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
     ) -> manager_types.HandoffStarted:
         if instruction is not None:
             validate_prompt(instruction)
-        await run_file_operation(connection_limit.require_session_scope, session_id, self._state_root())
-        current = await self.resolve_handoff_predecessor(session_id)
+        await run_file_operation(connection_limit.require_session_scope, session_id)
+        current = self._resolve_expired_session(session_id) or await self._get_session(session_id)
+        if session_id in self._pending_resumes or isinstance(current, SessionState) and not current.result_available:
+            raise ActionableError(
+                Check.OWNER.explain(f"前任は実行中です: {session_id}"),
+                next_action=(
+                    f"前任`{session_id}`の終了を`atk agents wait`で待つか、同じ前任へ`kill`で中断を要求して終了後に引き継ぐ"
+                ),
+            )
         predecessor = SessionResumeState.from_session(current) if isinstance(current, SessionState) else current
         assert predecessor.model_type is not None
         if instruction is not None and predecessor.launch_kind == "shell":
@@ -362,7 +350,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
                 Check.MISTAKE.explain(
                     "コマンド実行の前任の引き継ぎには追加の指示を渡せません。後任の起動本文は前任のコマンドです。"
                 ),
-                next_action="`prompt`を省いて引き継ぐか、別のコマンドは`mode=shell`の新規起動で実行する",
+                next_action="`prompt`を省いて引き継ぐか、別のコマンドは`role=shell`の新規起動で実行する",
             )
         if cwd is None:
             require_working_directory(predecessor.cwd, session_id)
@@ -422,10 +410,8 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         if instruction is not None:
             prompt = launch_requests.append_handoff_instruction(prompt, instruction)
         if predecessor.launch_kind != "shell":
-            # 作業契約の通知は本文の末尾にだけ認めるため、指示より後に足す。  # pyfltr: allow-comment
             prompt = await subagent_contract.prepare_handoff(prompt, predecessor.prompt, warnings)
         if isinstance(current, SessionState):
-            # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
             await self._backend(current.engine).release_session(current)
         label = await run_file_operation(session_handoff.successor_label, cwd, predecessor.label or None)
         with (
@@ -451,53 +437,13 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         return response
 
     async def _save_started_session(self, session: SessionState) -> list[dict[str, str]]:
-        """開始済みの情報を公開し、共有状態などの補助的な保存に失敗してもsessionが存在しないとは扱わない。"""
-        warnings: list[dict[str, str]] = []
-        if self._status_writer is not None:
-            session.owner_root_session_id = self._status_writer.root_session_id
-        try:
-            session.touch()
-        except OSError as error:
-            _LOG.exception("開始済みsessionの共有状態更新に失敗: session_id=%s", session.session_id)
-            warnings.append({"scope": "shared-state", "message": str(error)})
-        await session.drain_registration()
-        await self._drain_diagnostics()
-        registration_error = await session.publish_registration_async()
-        if registration_error is not None:
-            warnings.append({"scope": "registration", "message": registration_error})
+        session.touch()
         if session.announced:
             try:
                 await self._drain_candidate_records()
             except OSError as error:
-                warnings.append({"scope": "shared-state", "message": str(error)})
-        writer = self._status_writer
-        if writer is None:
-            return warnings
-        saved = False
-        try:
-            await writer.flush_async()
-            saved = True
-        except status_file.ProjectionWriteError as error:
-            warnings.append({"scope": "projection", "message": str(error)})
-        except OSError as error:
-            _LOG.exception(
-                "開始済みsessionの結果・共有状態保存に失敗: session_id=%s writer=%s", session.session_id, writer.path
-            )
-            warnings.append({"scope": "shared-state", "message": str(error)})
-        if session.announced and not saved:
-            # 正常時は既存の表示・hook登録を使い、表示へ届かない起動だけを同じ待機登録へ補う。
-            try:
-                await run_file_operation(
-                    wait_targets.retain_wait_targets,
-                    writer.root_session_id,
-                    writer.path.name,
-                    [session.session_id],
-                    writer.state_root,
-                )
-            except OSError as error:
-                _LOG.exception("開始済みsessionの待機登録に失敗: session_id=%s writer=%s", session.session_id, writer.path)
-                warnings.append({"scope": "wait-target", "message": str(error)})
-        return warnings
+                return [{"scope": "shared-state", "message": str(error)}]
+        return []
 
     async def _start_until_initialized(
         self,
@@ -512,11 +458,6 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         excluded_candidates: frozenset[ModelCandidate],
         request_prompt: str,
     ) -> SessionState:
-        """初期化の上限超過だけを同じ候補で再試行し、全試行の超過を例外で確定する。
-
-        上限超過はbackendがそのsessionの資源を解放してから返るため、再試行は新しい起動として成立する。
-        上限超過が続けば例外を上位へ返し、engineごとの候補切替条件を適用する。
-        """
         last_timeout: SessionInitializationTimeoutError | None = None
         timeout_diagnostics: list[str] = []
         all_uncreated = True
@@ -587,25 +528,13 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         raise failure from last_timeout
 
     async def _abandon_unavailable_session(self, session: SessionState) -> None:
-        """次候補へ進む前に、可用性の失敗で終了したsessionの全資源を解放する。"""
         await self._backend(session.engine).release_session(session)
-        await session.drain_registration()
         self._cancel_retention_timer(session.session_id)
         self.sessions.pop(session.session_id, None)
-        if self._status_writer is not None and session.finalized_at is not None:
-            await self._status_writer.delete_result_async(
-                session.session_id, collector="start-unavailable", expected_end=(session.turn_seq, session.finalized_at)
-            )
-            self._status_writer.schedule()
 
     async def _await_start_outcome(self, session: SessionState, timeout: float = state.START_AVAILABILITY_TIMEOUT) -> None:
-        """起動直後の可用性失敗を確定するため、上限付きで終了を待つ。
-
-        engineの可用性失敗は最初のモデル出力より前に生じるため、モデル出力を観測した時点で待機を打ち切る。
-        Claudeでは、APIの応答開始（`message_start`）をモデル出力の観測とする。
-        Weekly limitか5時間の利用上限の解除待ちへ入った時点でも打ち切り、`start`は`running`を返す。
-        上限内に終了もモデル出力もしないsessionと、打ち切ったsessionは通常の実行中として扱い、
-        以降は`atk agents wait`が観測する。
+        """engineの可用性失敗は最初のモデル出力より前に生じるため、モデル出力を観測した時点で待機を打ち切る。
+        pyfltr: allow-comment(外部制約)
         """
         if self._start_outcome_observed(session):
             return

@@ -118,7 +118,6 @@ def _own_release(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pat
 def test_new_release_replaces_the_steward_while_an_agent_keeps_running(
     own_release: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, replacement_starts: bool
 ) -> None:
-    """担当が途切れなくても、更新の後の担当は新しい版の常駐が始める。  pyfltr: allow-comment"""
     newer = _release(tmp_path / "3.0.0.11", "3.0.0.11")
     _create("a2-running", root=own_release)
     published = threading.Event()
@@ -208,7 +207,6 @@ def test_successor_waits_and_only_one_waits(monkeypatch: pytest.MonkeyPatch) -> 
 def test_update_replaces_a_steward_that_never_ends_by_itself(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, same_release: bool
 ) -> None:
-    """版を比べない古い常駐を、後任が待ってから止める。担当のプロセスは止めない。  pyfltr: allow-comment"""
     newer = _release(tmp_path / "3.0.0.11", "3.0.0.11")
     assert not steward.replace_older(newer), "常駐のいないホストで始めた"
     _create("a2-open")
@@ -220,7 +218,6 @@ def test_update_replaces_a_steward_that_never_ends_by_itself(
     )
     root = str(newer if same_release else _release(tmp_path / "3.0.0.10", "3.0.0.10"))
     environment = {**os.environ, "PYTHONPATH": root}
-    # 名前だけを常駐にそろえた古い版の代わり。  # pyfltr: allow-comment
     path = f"import sys; sys.path.insert(0, {str(pathlib.Path(steward.__file__).parents[2])!r})\n"
     command = [sys.executable, "-c", path + script, steward.__name__]
     with subprocess.Popen(command, cwd=agents_db.directory(), env=environment, stdout=subprocess.PIPE) as old:
@@ -247,7 +244,6 @@ def test_update_replaces_a_steward_that_never_ends_by_itself(
 
 
 def test_each_release_runs_on_its_own_dependencies(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """入れ替えた後の常駐と、版の違う担当を、始める側の版の依存で動かさない。  pyfltr: allow-comment"""
     other = _release(tmp_path / "other", "3.0.0.11")
     commands: list[list[str]] = []
     monkeypatch.setattr(
@@ -263,7 +259,6 @@ def test_each_release_runs_on_its_own_dependencies(monkeypatch: pytest.MonkeyPat
 
 
 def test_environment_points_to_the_storage_of_the_caller(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """管理サービスの環境で常駐を始めると、呼出元と別のDBを見て、起動が終わらない。  pyfltr: allow-comment"""
     monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, "/service")
     monkeypatch.setenv(agents_db.AGENT_ENV, "a2-parent")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "secret")
@@ -279,7 +274,6 @@ def test_environment_points_to_the_storage_of_the_caller(monkeypatch: pytest.Mon
 def test_agents_and_their_children_yield_cpu_but_the_orchestrator_does_not(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """担当と、担当が起動した子だけが、起動した側より低い優先度になる。  pyfltr: allow-comment"""
     monkeypatch.setattr(steward, "_agent_scopes_work", lambda _environment: False)
     _create("a2-worker")
     _create("a2-orchestrator")
@@ -311,7 +305,6 @@ def test_agents_and_their_children_yield_cpu_but_the_orchestrator_does_not(
 def test_each_agent_but_the_orchestrator_runs_in_its_own_light_scope(
     monkeypatch: pytest.MonkeyPatch, launcher: str, platform: str, works: bool
 ) -> None:
-    """重みは、起動した側がprocess-loopのサービスか担当の中にいるかによらず、担当ごとに決まる。  pyfltr: allow-comment"""
     _create("a2-worker")
     _create("a2-orchestrator")
     with agents_db.connect() as connection:
@@ -352,7 +345,6 @@ def test_scope_is_not_used_where_the_user_manager_is_missing(tmp_path: pathlib.P
 
 
 def test_real_steward_and_runner_answer_a_request(monkeypatch: pytest.MonkeyPatch) -> None:
-    """常駐とrunnerを別プロセスで起動し、エンジンの要らない中断の依頼へ返答させる。  pyfltr: allow-comment"""
     _create("a2-done", done=True)
     with agents_db.connect() as connection:
         connection.execute("UPDATE agents SET row=?", ('{"turn_seq": 1, "status": "completed"}',))
@@ -376,10 +368,6 @@ def test_real_steward_and_runner_answer_a_request(monkeypatch: pytest.MonkeyPatc
 @pytest.mark.windows
 @pytest.mark.parametrize("module", ["steward", "runner"])
 def test_stopping_the_tree_of_a_launcher_keeps_what_it_spawned(module: str, tmp_path: pathlib.Path) -> None:
-    """担当のCLIを子孫ごと止めても、その中から始まった常駐と、直接始めた別の担当は動き続ける。  pyfltr: allow-comment
-
-    CLIが裏に残したコマンドは止まる。
-    """
     release, command_release = tmp_path / "started.release", tmp_path / "command.release"
     root = tmp_path / "plugin"
     package = root / "agent_toolkit" / "_agents_server"

@@ -1,5 +1,3 @@
-"""CI待機の主題別テスト。"""
-
 from __future__ import annotations
 
 import os
@@ -30,18 +28,6 @@ __all__ = ["_git_repository"]
 class TestSignalHandling:
     @pytest.mark.skipif(sys.platform == "win32", reason="WindowsのSIGTERMはPythonハンドラを呼び出さない")
     def test_sigterm_exits_with_interrupted_code(self, tmp_path: pathlib.Path, git_repository: tuple[pathlib.Path, str]):
-        """SIGTERM受信時に`EXIT_INTERRUPTED`を返すことを実プロセスで確認する。
-
-        CI照会へ到達した通知を受けてからシグナルを送る。
-        ハンドラ登録前の中断と照会中の中断を分けて検証する。
-
-        併せてstderrへ`reentrant call`が出ないことを確認する。ハンドラが`print`で
-        書くと`sys.stderr`の`BufferedWriter`へ再入し得るため、その回帰を検出する。
-
-        子プロセスは`--sha`を`git rev-parse`で解決するため、テスト用repositoryを作業ディレクトリに
-        与える。共通fixtureがgitのglobal・system設定を遮断するので、本リポジトリの作業ツリーを
-        使うと所有者が異なる実行環境で解決に失敗する。
-        """
         repository, baseline_sha = git_repository
         baseline_path = tmp_path / "baseline.json"
         _write_test_baseline(baseline_path, sha=baseline_sha)
@@ -95,8 +81,6 @@ class TestSignalHandling:
 
 
 class TestNextActionOnNonZeroExit:
-    """非0の終了では、失敗の種類ごとに実在するコマンドやオプションを名指す次の操作を標準エラーへ書く。"""
-
     @pytest.mark.parametrize(
         ("kwargs", "expected_code", "expected_names"),
         [
@@ -150,7 +134,6 @@ class TestNextActionOnNonZeroExit:
     def test_github_failure_guidance_matches_detected_target(
         self, capsys: pytest.CaptureFixture[str], follow: bool, grace: float, fail_at: int, record_type: str
     ) -> None:
-        """各待機段階で検出したjobとrunを取り違えず、終了待機を増やさず案内する。"""
         calls = 0
 
         def run_list(sha: str) -> list[dict]:
@@ -194,7 +177,6 @@ class TestNextActionOnNonZeroExit:
             assert "--log-failed" not in action
 
     def test_terminal_non_success_guidance_uses_failed_run(self, capsys: pytest.CaptureFixture[str]) -> None:
-        """早期失敗に含まれない終了状態でも成功runのIDを案内しない。"""
         assert _run_wait(lambda _sha: [_run(db_id=301), _run(db_id=302, conclusion="skipped")]) == wait_ci.EXIT_CI_FAILED
         assert "gh run view 302 --repo owner/repository --json jobs" in _next_action(capsys.readouterr().err)
 
@@ -261,7 +243,6 @@ class TestNextActionOnNonZeroExit:
         assert "/annotations" not in err
 
     def test_gitlab_failure_guidance_uses_job_trace(self, capsys: pytest.CaptureFixture[str]) -> None:
-        """GitLabの失敗jobには検出したjob IDでtrace取得を案内する。"""
         assert (
             _run_wait(
                 lambda _sha: [_run(db_id=303, status="in_progress", conclusion=None)],

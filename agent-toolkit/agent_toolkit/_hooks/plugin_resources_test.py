@@ -1,5 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/plugin_resources.py のテスト。"""
-
 import pathlib
 
 import pytest

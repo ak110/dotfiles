@@ -68,7 +68,7 @@ def _selected(notes: pathlib.Path, state: str) -> set[str]:
     }
 
 
-def test_saved_draft_with_section_defect_remains_processable_and_rejects_unfilled_placeholder(tmp_path, run):
+def test_saved_draft_with_section_defect_remains_processable(tmp_path, run):
     name = "20261020-120000-001.md"
     relative = f"2026/10/{name}"
     original = f"---\ntype: awi\nstate: inbox\nsource: agent\ntarget_repo: {_REPO}\n---\n\n# 既存の依頼\n\n古い本文\n"
@@ -83,12 +83,11 @@ def test_saved_draft_with_section_defect_remains_processable_and_rejects_unfille
     body.write_text("本文だけの置き換え", encoding="utf-8")
     run(notes, "edit", name, "--body-file", str(body))
     assert "本文だけの置き換え" in (notes / relative).read_text(encoding="utf-8")
-    before = (notes / relative).read_bytes()
-    invalid = tmp_path / "invalid.md"
-    invalid.write_text("{{未置換}}を残した本文", encoding="utf-8")
-    refused = run(notes, "edit", name, "--body-file", str(invalid), expected=1)
-    assert "未置換のプレースホルダー" in refused.stderr and name in refused.stderr
-    assert (notes / relative).read_bytes() == before
+    unfilled = tmp_path / "unfilled.md"
+    unfilled.write_text("{{未置換}}を残した本文", encoding="utf-8")
+    warned = run(notes, "edit", name, "--body-file", str(unfilled))
+    assert warned.stderr.count("未置換のプレースホルダー") == 1 and name in warned.stderr
+    assert "{{未置換}}を残した本文" in (notes / relative).read_text(encoding="utf-8")
 
 
 def test_public_startup_migrates_all_states_and_keeps_history_and_selection(

@@ -29,7 +29,6 @@ def _load_launch() -> typing.Any:
 def test_agents_server_uses_the_door_only_when_the_root_has_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, has_door: bool
 ) -> None:
-    """中継を持たない古い配布rootは`--serve`を受け付けないため、直接起動する。  pyfltr: allow-comment"""
     launch_runtime = _load_launch()
     root = tmp_path / "root"
     target = root / "agent_toolkit" / "agents_server_mcp.py"
@@ -83,7 +82,6 @@ def test_agents_server_uses_the_door_only_when_the_root_has_it(
 
 @pytest.mark.parametrize("case", ["pre", "agy", "timeout", "cancel", "changed"])
 def test_hook_starts_prepared_python_under_monitor(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, case: str) -> None:
-    """再入せずにhookを起動し、監視と回収が終わるまで共有ロックを保つ。"""
     if case == "cancel" and os.name == "nt":
         pytest.skip("Windowsの取消は所有Jobが担う")
     launch_runtime = _load_launch()
@@ -354,10 +352,6 @@ def _run_launch_driver(tmp_path: pathlib.Path, mode: str, *arguments: str, timeo
 
 @pytest.mark.skipif(os.name == "nt", reason="Windowsは分岐せず従来どおり子のPythonを起動する")
 def test_forked_hook_runs_like_a_started_python(tmp_path: pathlib.Path) -> None:
-    """分岐した子で本体を実行しても、子のPythonを起動した時と同じ環境・入出力・終了状態になる。  pyfltr: allow-comment
-
-    2026-12-08、hookは呼び出しごとに起動部分と本体の2つのPythonを起動し、何もしない呼び出しでも約0.17 CPU秒かかっていた。
-    """
     started = _run_launch_driver(tmp_path, "spawn", "run", "3")
     forked = _run_launch_driver(tmp_path, "fork", "run", "3")
     assert started.returncode == forked.returncode == 3, (started.stderr, forked.stderr)
@@ -373,7 +367,6 @@ def test_forked_hook_runs_like_a_started_python(tmp_path: pathlib.Path) -> None:
 @pytest.mark.real_host
 @pytest.mark.skipif(os.name == "nt", reason="Windowsは分岐せず従来どおり子のPythonを起動する")
 def test_forked_hook_is_reclaimed_at_the_hook_timeout(tmp_path: pathlib.Path) -> None:
-    """分岐した子も時間上限で回収され、従来と同じ124で終わる。  pyfltr: allow-comment"""
     result = _run_launch_driver(tmp_path, "fork", "sleep", "0", timeout="0.5")
     assert result.returncode == 124
     assert "所有する子孫を回収しました" in result.stderr.decode()

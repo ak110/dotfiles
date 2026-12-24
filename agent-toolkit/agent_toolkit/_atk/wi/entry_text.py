@@ -7,11 +7,6 @@ type ParsedFrontmatter = tuple[dict[str, typing.Any], str] | None
 
 
 class EntryText(str):
-    """文字列の消費契約を保ち、取得時の解析結果を同じ本文へ結び付ける。
-
-    文字列の加工は通常のstrを返すため、加工後の本文は新しい解析の対象となる。
-    """
-
     parsed: ParsedFrontmatter
 
     def __new__(cls, text: str) -> EntryText:

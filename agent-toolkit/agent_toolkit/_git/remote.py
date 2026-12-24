@@ -43,11 +43,9 @@ def normalize_remote_url(remote_url: str) -> str:
 
 
 def existing_local_path(value: str) -> pathlib.Path | None:
-    """対象リポジトリの指定が実在するローカルパスなら、`~`を展開したパスを返す。  pyfltr: allow-comment"""
     try:
         path = pathlib.Path(value).expanduser()
         return path if path.exists() else None
-    # 知らないユーザーの`~name`は、`expanduser`が`RuntimeError`にする。  pyfltr: allow-comment
     except OSError, RuntimeError:
         return None
 
@@ -139,10 +137,6 @@ def parse_remote_location(value: str) -> RemoteLocation:
 
 
 def remote_ref_head(worktree: pathlib.Path, remote: str, ref: str, *, timeout: float) -> str | None:
-    """`git ls-remote`で実リポジトリの完全refの先端を照会し、存在しないと確かめた時だけNoneを返す。  pyfltr: allow-comment
-
-    取得済みの追跡refは見ない。照会の失敗と、同じrefが複数行に出る応答は不存在と扱わずに止める。
-    """
     result = _git_command.run(
         ["ls-remote", "--refs", remote, ref], worktree, capture_output=True, text=True, check=False, timeout=timeout
     )

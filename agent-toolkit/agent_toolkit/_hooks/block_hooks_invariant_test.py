@@ -1,5 +1,3 @@
-"""遮断するhookの一覧を固定し、遮断の追加をレビューで確認できる変更にする。  pyfltr: allow-comment"""
-
 import ast
 import re
 
@@ -21,7 +19,6 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
         "人数の上限とホストの負荷での待ちを通らない汎用の担当を止める。警告では起動が変わらなかった。"
         "`agents_server`で頼むか、依頼本文に理由の行を足して解消する"
     ),
-    ("agent_checks", "_check_agents_server_continuation_target"): "起動を回復した主体と異なる主体からの操作を遮断する",
     ("agent_checks", "_check_subagent_kill"): (
         "対話の会話だけに認めた担当の中断を、サブエージェントに使わせない。対象と理由をメインへ返して解消する"
     ),

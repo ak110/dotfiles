@@ -113,7 +113,6 @@ def _interpreter_record(path: pathlib.Path) -> bool:
 
 
 def _value(source: io.BytesIO, depth: int = 0) -> object:
-    """既知の interpreter-v6 が出す MessagePack の型だけを読み、未知の型は保持する。 pyfltr: allow-comment"""
     if depth >= 12:
         raise ValueError("interpreter-v6の記録が深すぎる")
     tag = _read(source, 1)[0]

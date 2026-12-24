@@ -1,8 +1,6 @@
-"""レーンへ割り当てたWIの着手と、割り当てをやめたWIの返却。  pyfltr: allow-comment
-
-割り当ての登録はその場所にしか無く、別の場所からは未割当に見える。
-着手（`processing`と所有）は全部の場所へ同期されるため、割り当てる操作の中で着手し、同じWIを別の場所が取らないようにする。
-担当は`atk wi start-processing`で所有を引き継ぐ。
+"""割り当ての登録はその場所にしか無く、別の場所からは未割当に見える。
+着手（`processing`と所有）は全部の場所へ同期されるため、割り当てる操作の中で着手し、同じWIを別の場所が取らな
+いようにする。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -27,20 +25,12 @@ from agent_toolkit._common import private_notes
 from agent_toolkit._common.rejection import Check
 
 _ATTEMPTS = 3
-"""他の場所の着手と競合した時に、状態を読み直して選び直す回数。  pyfltr: allow-comment"""
 
 _STARTABLE_WAITS = frozenset({"dependency-unmet-internal"})
-"""割り当てれば着手してよい待ち。同じリポジトリの先行を待つ項目を指す。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
 class Claims:
-    """割り当てたWIごとの着手の結果。
-
-    `taken`は別の会話か場所が所有していて割り当てから外すWI、`not_started`は待ちや終了などで着手せずに割り当てへ残すWIである。
-    pyfltr: allow-comment
-    """
-
     started: tuple[str, ...] = ()
     not_started: tuple[tuple[str, str], ...] = ()
     taken: tuple[tuple[str, str], ...] = ()
@@ -60,11 +50,6 @@ def _plan(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> Cla
 
 
 def _snapshot(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> Claims:
-    """呼び出し側の排他区間内で所有・状態・待ちを同じ版から読む。
-
-    待ちは`atk wi process-loop candidates`と同じく系統の登録も読んで求め、未登録の系統を指すWIは同じ理由で着手しない。
-    pyfltr: allow-comment
-    """
     found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
     foreign = _lane_records.foreign_holders(names, callers)
     available = {path.name: text for path, _, text, _, _ in found if path.name not in foreign}
@@ -85,7 +70,6 @@ def _snapshot(notes: pathlib.Path, names: list[str], callers: frozenset[str]) ->
 
 
 def _inherit(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> None:
-    """終わった担当から操作する会話が引き継ぐ所有のidを控え、割り当てた後の担当の着手と返却を通す。  pyfltr: allow-comment"""
     for name, holder in _lease.current_leases(notes, names).items():
         if _lease.inherited(holder, callers):
             _lease.remember(notes, (name,), holder.id)
@@ -97,10 +81,6 @@ def claim(
     *,
     requested: collections.abc.Set[str] = frozenset(),
 ) -> Claims:
-    """割り当てるWIのうち`inbox`で着手できるものを`processing`にする。
-
-    `requested`は今回新しく割り当てるWIで、その全てを他が所有していれば割り当てる意味が無いため失敗する。  pyfltr: allow-comment
-    """
     notes = private_notes.default_private_notes()
     targets = sorted(set(names))
     if not targets or not notes.is_dir():
@@ -132,7 +112,6 @@ def claim(
                 validate_start=lambda expected=plan: _snapshot(notes, targets, callers) == expected,
             )
         except (subprocess.CalledProcessError, ValueError, SystemExit) as error:
-            # 読んだ後に他の場所が着手したか同期が進んだ時は、状態を読み直して選び直す。  # pyfltr: allow-comment
             if attempt == _ATTEMPTS:
                 raise ValueError(f"割り当てるWIに着手できない: {error}。`atk wi list`で状態を確かめて再実行する") from error
             continue
@@ -142,12 +121,6 @@ def claim(
 
 
 def release(names: collections.abc.Iterable[str], callers: frozenset[str]) -> list[str]:
-    """割り当てをやめたWIのうち、操作する会話が所有する`processing`の項目を`inbox`へ戻し、戻した名前を返す。
-
-    統合を終えて公開後の観測だけを待つ項目は、観測の担当が所有を使うため戻さない。
-    担当が引き継いだ項目は試して戻したものとして、通常の差し戻しと同じ記録を残す。
-    割り当ての変更は済んでいるため、戻せなくても警告だけを出す。  pyfltr: allow-comment
-    """
     notes = private_notes.default_private_notes()
     targets = sorted(set(names))
     if not targets or not notes.is_dir():

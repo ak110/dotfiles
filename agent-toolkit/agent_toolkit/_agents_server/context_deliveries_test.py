@@ -1,11 +1,5 @@
-"""委譲先の会話へ配布物の案内を前置するのは、最初の入力・内容の変化・圧縮の後に限ることを検証する。
-
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
-# 前置の判定はmanagerとbackendの内部境界で行うため、内部の経路を直接呼ぶ。  pyfltr: allow-comment
 import asyncio
 import dataclasses
 import pathlib
@@ -134,7 +128,7 @@ async def test_resume_inherits_record_only_within_the_same_process(tmp_path: pat
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_codex_compaction_resends_resources(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     async with (
-        server_manager.AgentsServerManager(None) as manager,
+        server_manager.AgentsServerManager() as manager,
         codex.AppServerManager(manager.sessions, manager._condition) as backend,
     ):
         install_backend(manager, "codex", backend)
@@ -166,7 +160,7 @@ async def test_codex_compaction_resends_resources(monkeypatch: pytest.MonkeyPatc
 async def test_claude_compaction_and_followups(tmp_path: pathlib.Path) -> None:
     client = QueueClaudeClient([[SystemMessage("compact-session")], [], [], []])
     async with (
-        server_manager.AgentsServerManager(None) as manager,
+        server_manager.AgentsServerManager() as manager,
         claude.ClaudeServerManager(client_factory=lambda _options: client) as backend,
     ):
         install_backend(manager, "claude", backend)

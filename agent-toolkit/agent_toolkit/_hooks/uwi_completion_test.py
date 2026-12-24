@@ -1,5 +1,3 @@
-"""`uwi_completion.py`が、会話の投入したUWIへ付いた回答だけを通知することを検証する。"""
-
 import pathlib
 import time
 
@@ -106,7 +104,6 @@ class TestBuildNotice:
 
     @pytest.mark.parametrize("case", ["hold", "missing", "broken"])
     def test_unsettled_uwi_stays_in_record(self, root: pathlib.Path, case: str) -> None:
-        """保留中のUWIと、同期の途中などで読めないUWIは、後の呼び出しで確かめ直せるよう記録へ残す。"""
         name = _name(1)
         if case == "hold":
             _put(root, 1, answer="回答\n", state="hold")

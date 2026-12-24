@@ -1,8 +1,3 @@
-"""知らせの種類ごとに、すぐ起こすか、まとめる期限まで待つか。  pyfltr: allow-comment
-
-外部（agents_server）は`supervisor_test`の偽物の操作で置き換える。リリースの便の締切は`supervisor_notices_test`が扱う。
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -80,7 +75,6 @@ def test_routine_news_waits_for_company_until_the_deadline(tmp_path: pathlib.Pat
 
 
 def test_waiting_news_is_not_announced_as_a_probe_of_a_released_session(tmp_path: pathlib.Path) -> None:
-    """解放された会話へは、急がない知らせを期限まで待たせ、「新しい契機は無い」と並べて送らない。  pyfltr: allow-comment"""
     ops = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = None

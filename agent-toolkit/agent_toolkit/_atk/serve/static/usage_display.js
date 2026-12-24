@@ -76,7 +76,8 @@ export function quotaName(window) {
   return [period, target || kind].filter(Boolean).join(" · ");
 }
 
-// pyfltr: allow-comment 見込みは窓の開始からの平均で計算し、サーバーの`usage_forecast.forecast`と同じ値から同じ結果を出す。旧版の端末が添える直近の速度の見込み（window.forecast）は使わない。
+// 見込みは窓の開始からの平均で計算し、サーバーの`usage_forecast.forecast`と同じ値から同じ結果を出す。
+// pyfltr: allow-comment(連動先)
 export function forecast(window, now = Date.now() / 1000) {
   const reset = window?.resets_at;
   const percent = window?.used_percent;
@@ -94,7 +95,6 @@ export function forecast(window, now = Date.now() / 1000) {
   return at < reset ? {kind: "exhausted", at} : {kind: "sufficient", percent: Math.round(percent * duration / elapsed)};
 }
 
-// pyfltr: allow-comment サブスクリプションと従量課金の行が共有する、使用率の帯・期間・見込みの描画。
 export function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
@@ -102,7 +102,6 @@ export function element(tag, text, className) {
   return node;
 }
 
-// pyfltr: allow-comment 利用枠の1行（枠・端末ごと）。見出し・棒・値・見込みを詰めて積み、行の上下の余白を持つ。
 export function meterRow(className = "") {
   const row = element("article", "", `metric-row ui-row ui-stack ${className}`.trim());
   row.dataset.density = "tight";
@@ -187,11 +186,9 @@ export function windowTrack(row, title, fraction, duration, resetAt, now, reache
     bar.append(ticks);
   }
   if (hasElapsed) {
-    // pyfltr: allow-comment 経過位置は0.1%刻みへ丸め、同データ再描画でisEqualNodeがDOM差し替えを抑えられるようにする。
     const position = Math.round(1000 * elapsed) / 10;
     const needle = scaleElement("metric-needle-scale");
     needle.append(scaleLine("metric-needle", `${position}%`));
-    // pyfltr: allow-comment 経過の文は棒の両端に近い間は端へ揃え、棒の幅からはみ出させない。
     const label = scaleElement("metric-marker-scale", false);
     const text = document.createElementNS(SVG, "text");
     text.classList.add("metric-marker");
@@ -207,7 +204,6 @@ export function windowTrack(row, title, fraction, duration, resetAt, now, reache
   row.append(track);
 }
 
-// pyfltr: allow-comment 枠の名前を主に、使用率は同じ行の右端に太字で置く。棒の横の百分率なので名前は付けない。値はバーのツールチップと読み上げでも得られる。
 export function rowHead(heading, percentText) {
   const head = element("div", "", "metric-row-head ui-split");
   head.dataset.align = "baseline";

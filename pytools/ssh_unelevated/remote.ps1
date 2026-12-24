@@ -1,7 +1,4 @@
-﻿# ssh-unelevatedが接続先のWindowsで、sshのセッションのtoken（UACで昇格している）のまま実行する。
-# ログオン中のユーザーの対話セッションで非昇格（RunLevel Limited）の予定タスクを一時登録してrunner.ps1を実行し、
-# 標準出力へスクリプトの出力をそのまま書いた後、`SSH_UNELEVATED_RESULT:<RunId>`で始まる行へ結果のJSONを書く。
-param(
+﻿param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{16}$')][string] $RunId,
     [Parameter(Mandatory)][int] $TimeoutSeconds,
     [Parameter(Mandatory)][string] $ScriptBase64,
@@ -13,21 +10,18 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $stdout = [Console]::OpenStandardOutput()
-# 中断された実行の残骸を後の実行が見分けられるよう、名前へ片付けてよい時刻（UNIX秒）を入れる。
-# その時刻には、この実行は上限までの待機と後始末を終えているか、既に失われている。
 $namePattern = '^ssh-unelevated-(\d+)-[0-9a-f]+$'
 $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 $name = 'ssh-unelevated-{0}-{1}' -f ($now + $TimeoutSeconds + 120), $RunId
 $workDir = [IO.Path]::Combine([IO.Path]::GetTempPath(), $name)
 # 名前を指定したタスクの照会と操作は、タスクスケジューラーのCOMで名前から直接引いて行う。
 # Get-ScheduledTaskは名前を指定してもフォルダーのタスクを列挙し、列挙中に別のタスクが消えると0x80070002で失敗する。
-# 同時に動く別の実行がその実行のタスクを消した時に、待っている実行の照会が失敗していた（2026年11月19日、sthenoで観測）。
+# pyfltr: allow-comment(外部制約)
 $taskFolder = $null
 $owner = $null
 $taskStateQueued = 2
 $taskStateRunning = 4
 
-# ファイルを開いているプロセスのうち、標準出力か標準エラーがそのファイルのものを調べる。  pyfltr: allow-comment
 $outputFileSource = @'
 using System;
 using System.Collections.Generic;
@@ -152,7 +146,6 @@ function Copy-Output {
     }
     $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
     try {
-        # Windows PowerShellのOut-Fileが付けるBOMを除く。
         $head = New-Object byte[] 3
         $count = $stream.Read($head, 0, 3)
         if (-not ($count -eq 3 -and $head[0] -eq 0xEF -and $head[1] -eq 0xBB -and $head[2] -eq 0xBF)) {
@@ -166,8 +159,6 @@ function Copy-Output {
 }
 
 function Get-RunProcessId([string] $Dir) {
-    # タスクが起動したプロセス（コマンド行に作業ディレクトリを含む）と、その子孫のプロセスIDを返す。
-    # プロセスIDの再利用で無関係のプロセスを含めないよう、親より後に作られた子だけをたどる。
     $all = @(Get-CimInstance Win32_Process)
     $found = @{}
     foreach ($p in $all) {
@@ -189,10 +180,10 @@ function Get-RunProcessId([string] $Dir) {
 }
 
 function Clear-OutputWriter([string] $Dir) {
-    # スクリプトの後に残り、標準出力か標準エラーをoutput.txtへ書くプロセスを終了させる。  pyfltr: allow-comment
-    # 親が先に終わったプロセスはGet-RunProcessIdでは見つからず、書き続けるとディスクを使い切る（2026年12月22日、sthenoで約549GB）。  pyfltr: allow-comment
-    # 出力を別へつないで切り離した常駐プロセスも、引き継いだハンドルでoutput.txtを開いたままにするため、標準出力と標準エラーのつなぎ先で見分ける。  pyfltr: allow-comment
-    # output.txtを開いているプロセスが無くなれば$trueを返す。  pyfltr: allow-comment
+    # 親が先に終わったプロセスはGet-RunProcessIdでは見つからず、書き続けるとディスクを使い切る（2026年12月22日、stheno
+    # で約549GB）。
+    # 出力を別へつないで切り離した常駐プロセスも、引き継いだハンドルでoutput.txtを開いたままにするため、標準出力と標準
+    # エラーのつなぎ先で見分ける。 pyfltr: allow-comment(判断の理由)
     $path = Join-Path $Dir 'output.txt'
     $isFree = {
         try {
@@ -213,7 +204,6 @@ function Clear-OutputWriter([string] $Dir) {
         }
         $ids = @([SshUnelevated.OutputFile]::GetWriters($path))
     } catch {
-        # 調べられなくても、スクリプトの結果は返す。  pyfltr: allow-comment
         [Console]::Error.WriteLine((
             "ssh-unelevated: 出力を書き続けるプロセスが残っているかを調べられなかった: $_`n" +
             "次の操作: 接続先で$($path)が増え続けていれば、このファイルを開いているプロセスを止めてください" +
@@ -236,7 +226,6 @@ function Get-RunTask([string] $Name) {
 }
 
 function Clear-RunProcess([string] $Name) {
-    # タスクの停止だけでは子孫のプロセスが残りうるため、残ったプロセスも終了させる。
     $task = Get-RunTask $Name
     if ($task -and $task.State -in @($taskStateQueued, $taskStateRunning)) {
         $task.Stop(0)
@@ -249,8 +238,6 @@ function Clear-RunProcess([string] $Name) {
 }
 
 function Clear-Run([string] $Name) {
-    # この要求のタスクがまだ動いていれば、その子孫も終了させる。
-    # 正常に終えたタスクは、runner.ps1がexit.txtを書いて終了するまで待ってある。
     $task = Get-RunTask $Name
     if ($task -and $task.State -in @($taskStateQueued, $taskStateRunning)) {
         Clear-RunProcess $Name
@@ -266,7 +253,6 @@ function Clear-Run([string] $Name) {
 }
 
 function Clear-StaleRun([string] $Parent) {
-    # タスクの列挙は同時に別のタスクが消えると失敗しうるが、取りこぼした残骸は次回以降の実行が片付ける。
     $names = @(
         Get-ScheduledTask -TaskPath '\' -TaskName 'ssh-unelevated-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.TaskName }
         Get-ChildItem -LiteralPath $Parent -Directory -Filter 'ssh-unelevated-*' | ForEach-Object { $_.Name }
@@ -278,10 +264,8 @@ function Clear-StaleRun([string] $Parent) {
         $directory = Join-Path $Parent $staleName
         $claimPath = Join-Path $directory 'owner.lock'
         try {
-            # 時刻だけでは稼働中の別要求を識別できない。所有者が閉じたロックを取れた場合だけ候補にする。
             $claim = [IO.File]::Open($claimPath, 'Open', 'ReadWrite', 'None')
         } catch [IO.FileNotFoundException] {
-            # 以前の後始末がロックだけを消して途中で失敗した残骸には、所有者がいない。  pyfltr: allow-comment
             $claim = $null
         } catch [IO.IOException], [UnauthorizedAccessException] {
             continue
@@ -294,25 +278,22 @@ function Clear-StaleRun([string] $Parent) {
                     continue
                 }
             } finally {
-                # Windowsでは開いたロックがあるディレクトリを削除できない。
+                # Windowsでは開いたロックがあるディレクトリを削除できない。 pyfltr: allow-comment(外部制約)
                 if ($claim) {
                     $claim.Dispose()
                 }
             }
             if (-not (Clear-OutputWriter $directory)) {
-                # 切り離した常駐プロセスが開いている間は消せないため、その終了後の実行に任せる。  pyfltr: allow-comment
                 continue
             }
             Clear-Run $staleName
         } catch {
-            # 同じ孤児を別の接続も片付ける場合がある。現在の要求は続ける。
             [Console]::Error.WriteLine("ssh-unelevated: 以前の要求の後始末を完了できなかった: $_")
         }
     }
 }
 
 function Test-InteractiveLogon([string] $Sid) {
-    # 対話ログオンの有無を、そのユーザーのexplorer.exeの有無で判定する。
     foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'")) {
         if ((Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid).Sid -eq $Sid) {
             return $true
@@ -343,7 +324,6 @@ function Wait-Run {
             $exitMatch = [regex]::Match((Get-Content -LiteralPath $exitFile -Raw).Trim(), "^$RunId (-?\d+)$")
         }
         if ($exitMatch -and $exitMatch.Success) {
-            # 作業ディレクトリを消せるよう、タスクのプロセスが終わるのを待つ。
             $until = (Get-Date).AddSeconds(10)
             while ((Get-RunTask $name).State -eq $taskStateRunning -and (Get-Date) -lt $until) {
                 Start-Sleep -Milliseconds 200
@@ -352,11 +332,11 @@ function Wait-Run {
         }
         $task = Get-RunTask $name
         # COMは結果の値を符号付きで返すため、HRESULTの表記（0x8007...）に合わせて符号なしへ戻す。
+        # pyfltr: allow-comment(外部制約)
         $taskResult = ([long] $task.LastTaskResult) -band 4294967295
         if ($task.State -eq $taskStateRunning) {
             $started = $true
         } elseif ($started -or $task.LastRunTime -ge $startedAt.AddSeconds(-5)) {
-            # タスクの終了とexit.txtの出現の前後を吸収してから判定する。
             if ($checkingResult) {
                 return @{ status = 'no_result'; task_result = $taskResult }
             }
@@ -389,16 +369,15 @@ try {
     [IO.File]::WriteAllBytes((Join-Path $workDir 'script.ps1'), [Convert]::FromBase64String($ScriptBase64))
     $runner = Join-Path $workDir 'runner.ps1'
     [IO.File]::WriteAllBytes($runner, [Convert]::FromBase64String($RunnerBase64))
-    # conhost.exe --headlessで、ユーザーの画面にコンソールの窓を出さない。
     $action = New-ScheduledTaskAction -Execute 'conhost.exe' -WorkingDirectory $env:USERPROFILE `
         -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$runner`" -LeaveTaskJob -RunId $RunId"
     # sshのセッションでは$env:USERDOMAINと$env:USERNAMEの組をSIDへ解決できないため、tokenの名前を使う。
+    # pyfltr: allow-comment(外部制約)
     $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Seconds ($TimeoutSeconds + 60)) `
         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Principal $principal -Settings $settings | Out-Null
     $result = Wait-Run
-    # 書き続けるプロセスが残ると、出力の写しも終わらない。  pyfltr: allow-comment
     Clear-OutputWriter $workDir | Out-Null
     Copy-Output
     Write-Result $result
@@ -406,7 +385,6 @@ try {
     Write-Result @{ status = 'error'; message = "$_" }
 } finally {
     try {
-        # 自分が作成した要求だけを片付ける。
         if ($owner) {
             $owner.Dispose()
             Clear-Run $name

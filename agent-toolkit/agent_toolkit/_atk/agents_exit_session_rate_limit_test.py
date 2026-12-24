@@ -1,5 +1,3 @@
-"""利用上限の再開要求と従来の保存先に残る圧縮の判定記録がFunction hooksの既存保持期限に従うことを確認する。"""
-
 import os
 import pathlib
 import time
@@ -26,7 +24,6 @@ from agent_toolkit._common import function_hook_requests
 def test_rate_limit_requests_keep_clear_and_expire(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, kind: function_hook_requests.RequestKind
 ) -> None:
-    """通常終了で現行会話を保持し、clearと期限経過で対象だけを回収する。"""
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     directory = tmp_path / "agent-toolkit-function-hooks"
     directory.mkdir()
@@ -54,7 +51,7 @@ def test_rate_limit_requests_keep_clear_and_expire(
 
 @pytest.mark.parametrize("clear", [False, True])
 def test_sweep_continues_past_file_that_cannot_be_removed(monkeypatch: pytest.MonkeyPatch, clear: bool) -> None:
-    # Windowsでは、別のプロセスが開いているファイルの削除が`PermissionError`になる。 pyfltr: allow-comment
+    # Windowsでは、別のプロセスが開いているファイルの削除が`PermissionError`になる。 pyfltr: allow-comment(外部制約)
     paths = [function_hook_requests.request_path("ended", "ui-request", digit * 32) for digit in "01"]
     paths[0].parent.mkdir(parents=True, exist_ok=True)
     stamp = time.time() - 15 * 24 * 60 * 60

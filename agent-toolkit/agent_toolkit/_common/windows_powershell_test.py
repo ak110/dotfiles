@@ -1,5 +1,3 @@
-"""Windows PowerShellの起動案内と引数の境界を検証する。"""
-
 import json
 import os
 import shutil

@@ -1,5 +1,3 @@
-"""診断本文の秘匿規則の契約を確かめる。"""
-
 from __future__ import annotations
 
 import io
@@ -54,7 +52,6 @@ def test_redaction_keeps_line_structure_and_surrounding_text() -> None:
 
 @pytest.mark.parametrize("credential", [f"Bearer {_SECRET}", f"Basic {_SECRET}", _SECRET])
 def test_authorization_preserves_following_diagnostics(credential: str) -> None:
-    """同じ行で認証値に続く原因調査情報を保持する。"""
     suffix = "code=E401 host=example.test stage=start"
     saved = diagnostic_redaction.redact_secrets(f"Authorization: {credential} {suffix}")
     assert _SECRET not in saved
@@ -62,7 +59,6 @@ def test_authorization_preserves_following_diagnostics(credential: str) -> None:
 
 
 def test_diagnostic_tail_redacts_whole_before_taking_tail() -> None:
-    """全体を伏せてから末尾を取るため、末尾の開始位置が認証値の途中でも断片を残さない。"""
     data = b"x" * 1000 + b"https://" + b"A" * 150 + b"@example.org\nOK\n"
     with io.BytesIO(data) as stream:
         result = diagnostic_redaction.read_diagnostic_tail(stream, limit=64)

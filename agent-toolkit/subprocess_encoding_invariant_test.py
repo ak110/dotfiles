@@ -36,11 +36,9 @@ def _allows_conditional(node: ast.expr | None, expected: str) -> bool:
     ),
 )
 def test_text_subprocesses_use_utf8_with_replacement() -> None:
-    """テキストモードの全呼び出しでUTF-8と置換処理を明示する。"""
     violations: list[str] = []
     for path in scan_files(__file__):
         source = path.read_text(encoding="utf-8")
-        # テキストモードの起動は、呼び出しと、次のいずれかのキーワードを本文に持つ。  pyfltr: allow-comment
         if "subprocess." not in source or not any(name in source for name in ("encoding", "text=", "universal_newlines")):
             continue
         tree = ast.parse(source, filename=str(path))
@@ -71,7 +69,6 @@ def test_text_subprocesses_use_utf8_with_replacement() -> None:
 
 
 def test_git_text_output_replaces_invalid_utf8(tmp_path: Path, monkeypatch) -> None:
-    """UTF-8として不正なbyteを置換文字へ変換する。"""
     if os.name == "nt":
         monkeypatch.setattr(
             git_command,

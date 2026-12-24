@@ -68,7 +68,6 @@ async def test_plan_search_scope_keyboard_and_pointer(screen_harness: _ScreenHar
     await expect(tooltip).to_be_hidden()
     await search.focus()
     await expect(tooltip).to_be_visible()
-    # pyfltr: allow-comment 入力中は、結果や0件の文に重ねない。
     await search.fill("初回")
     await expect(tooltip).to_be_hidden()
     await page.keyboard.press("Escape")
@@ -328,7 +327,6 @@ async def test_mobile_list_detail_labels_titles_and_reduced_motion(screen_harnes
 async def test_detail_toolbars_use_the_same_tokens(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     observed = {}
-    # 一覧へ戻るボタンが表示される幅で開き、両画面の操作列にボタンが並ぶ状態で比べる。 pyfltr: allow-comment
     await page.set_viewport_size({"width": 600, "height": 800})
     for screen, item in (("plans", "#files .file"), ("sessions", "#sessions .session-item")):
         await page.goto(screen_harness.base_url + "/" + screen)
@@ -354,7 +352,6 @@ async def test_detail_toolbars_use_the_same_tokens(screen_harness: _ScreenHarnes
     for result in observed.values():
         result.pop("edgeOffset")
     assert observed["plans"] == observed["sessions"]
-    # 広い幅では操作の行を右端へ寄せる。 pyfltr: allow-comment
     await page.set_viewport_size({"width": 1280, "height": 800})
     await page.goto(screen_harness.base_url + "/plans")
     last = page.get_by_role("main").get_by_role("button", name="末尾へ")

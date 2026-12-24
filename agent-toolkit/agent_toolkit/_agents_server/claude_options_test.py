@@ -1,9 +1,5 @@
-"""claudeのoptionsの契約を検証する。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import json
 import os
 import pathlib
@@ -135,7 +131,6 @@ def test_build_options_resolves_cli_from_path(monkeypatch: pytest.MonkeyPatch, c
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_owner_session_environment")
 async def test_claude_options_use_owned_base_instructions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Claude Agent SDKへ自前の基本指示と設定読込元、解決した所有セッションを渡す。"""
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "owner-session")
     monkeypatch.setenv("PATH", os.defpath)
 
@@ -161,7 +156,6 @@ async def test_claude_options_use_owned_base_instructions(tmp_path: pathlib.Path
 
 @pytest.mark.usefixtures("agents_server_isolation")
 def test_claude_options_accept_saved_session_id(tmp_path: pathlib.Path) -> None:
-    """Claude SDK optionsへ保存済みsession IDをresumeとして渡す。"""
     options = claude._build_options(str(tmp_path), "model", "high", "claude-saved")
     assert options.resume == "claude-saved"
 
@@ -176,11 +170,6 @@ async def test_sdk_start_and_resume_deliver_executable_cli_without_old_path(
     launch_kind: state.LaunchKind,
     host_environ: Callable[[], dict[str, str]],
 ) -> None:
-    """SDKへ届くCLI案内とPATHが同じ配布物を選び、呼び出し元の環境と所有者を保つ。
-
-    SDKの外部モデルは代替し、実ラッパーとscripts/launch.pyを経た準備済みPythonで引数・環境と終了コードを観測する。
-    依存導入とWindowsラッパーの実行は、この試験の観測範囲に含めない。
-    """
     bash = shutil.which("bash", path=host_environ()["PATH"])
     assert bash is not None
     tools = tmp_path / "user tools"

@@ -1,5 +1,3 @@
-"""記録済み実行の停止で、起点の終了と子孫の回収を区別し、起点の消滅後も同じ識別で回収を再試行できることを検証する。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -72,7 +70,6 @@ def test_root_exit_with_unreclaimed_descendant_is_failure_and_retry_reclaims(
 def test_unconfirmed_generation_stop_is_kept_until_record_is_removed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """生成の停止を確認できない記録は、残した対象を回収しても再試行だけでは停止済みにしない。"""
     with _sleeper(tmp_path) as root, _sleeper(tmp_path) as child:
         identity = _identity(root)
         record_path = reclaim_records.path(identity.pid, identity.create_time)
@@ -85,7 +82,6 @@ def test_unconfirmed_generation_stop_is_kept_until_record_is_removed(
         assert child.poll() is None
         monkeypatch.setattr(process_tree, "stop_tree", real_stop_tree)
 
-        # 生存する所有対象は回収し直すが、起点から辿れない子孫の有無は再試行で確かめられない。
         second = recorded_process.stop_recorded_executor(identity)
         assert second is not None and str(record_path) in second
         assert child.wait() is not None
@@ -141,7 +137,7 @@ def test_recorded_target_with_reused_pid_is_not_signalled(tmp_path: pathlib.Path
 @pytest.mark.timeout(20)
 def test_unreaped_direct_child_blocks_stop_until_reaped(tmp_path: pathlib.Path) -> None:
     # 親の終了による孤児の回収はPID 1に依存し、--init無しのコンテナー（PID 1がtail）では回収されない。
-    # 回収の時機を実行環境から切り離すため、親自身が標準入力の合図で子を待機して回収する。
+    # pyfltr: allow-comment(外部制約)
     script = (
         "import subprocess, sys, time; "
         "child = subprocess.Popen([sys.executable, '-c', 'pass']); print(child.pid, flush=True); "
@@ -155,7 +151,6 @@ def test_unreaped_direct_child_blocks_stop_until_reaped(tmp_path: pathlib.Path) 
                 time.sleep(0.05)
             assert zombie.status() == psutil.STATUS_ZOMBIE
             identity = session_registry.ProcessIdentity(zombie.pid, zombie.create_time())
-            # 停止で直接の子の待機が時間切れになった結果を、実行の識別へ保存する。
             held = subprocess.Popen.__new__(subprocess.Popen)
             held.pid = zombie.pid
             failure = process_tree.ReclaimError([f"{zombie.pid}: child"], [], context="run-skill", child=held)

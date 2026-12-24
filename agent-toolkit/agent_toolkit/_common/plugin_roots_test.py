@@ -77,7 +77,6 @@ def test_codex_does_not_require_unused_versions_from_other_candidates(tmp_path, 
 @pytest.mark.parametrize("host", ["agy", "opencode"])
 @pytest.mark.parametrize("failure", ["missing", "malformed", "ambiguous", "relative", "physical", "identity"])
 def test_native_root_failure_retains_host_specific_recovery(tmp_path, monkeypatch, host, failure):
-    """native登録の失敗を他ホストへ逃がさず、原因と修復対象を返す。"""
     home = tmp_path / "home"
     monkeypatch.setattr(pathlib.Path, "home", lambda: home)
     root = tmp_path / "native/agent-basics-agy"
@@ -155,6 +154,7 @@ def test_claude_root_uses_same_marketplace(tmp_path, monkeypatch):
 def test_claude_directory_marketplace_uses_folder_actually_read(tmp_path, monkeypatch):
     # sourceがdirectoryのmarketplaceでは、Claude Code 2.1.326のplugin list --jsonが
     # 実際の読込元を`readFromFolder`で示し、project scopeの古い登録のinstallPathは読まれない（2026-11-17の観測）。
+    # pyfltr: allow-comment(外部制約)
     project = tmp_path / "project"
     project.mkdir()
     folder = tmp_path / "marketplace/agent-basics"
@@ -229,7 +229,6 @@ def test_codex_root_uses_enabled_same_marketplace_version(tmp_path, monkeypatch,
 
 @pytest.mark.parametrize("scope", ["user", "project", "local"])
 def test_claude_effective_scope_and_project_do_not_share_cached_roots(tmp_path, monkeypatch, scope):
-    # Claude Code plugin list --jsonの公開項目（2026-10-26の保存観測）を使う。
     project = tmp_path / "project"
     project.mkdir()
     other = tmp_path / "other"

@@ -1,5 +1,3 @@
-"""再送資格を予約し、未送達を確認した場合だけ資格を戻す。 pyfltr: allow-comment"""
-
 from collections.abc import Awaitable, Callable
 from typing import Any
 

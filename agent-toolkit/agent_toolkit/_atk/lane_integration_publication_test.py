@@ -1,5 +1,3 @@
-"""通常の統合の入口で合成候補の未公開コミットを検査する。pyfltr: allow-comment"""
-
 import os
 import pathlib
 import subprocess

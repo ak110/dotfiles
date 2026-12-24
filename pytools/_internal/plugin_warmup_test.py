@@ -1,10 +1,3 @@
-"""pytools._internal.plugin_warmup のテスト。
-
-warmup の失敗経路が、外部コマンドの標準エラーと標準出力を診断へ伝播することを検証する。
-終了コードと経過時間だけの診断では、依存解決の失敗本文が永続ログにも traceback にも
-現れず、ユーザーと後続の調査主体が原因へ到達できない。
-"""
-
 import asyncio
 import logging
 import pathlib
@@ -100,7 +93,6 @@ def test_missing_result_reports_execution_failure(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """結果を得られない場合は、コマンドの実行に失敗したことを警告へ含めて構築できなかったことを返す。"""
     monkeypatch.setattr(_common, "run_subprocess", lambda *_args, **_kwargs: None)
     path = _target(tmp_path)
     expected = _common.format_cli_error(None)
@@ -188,7 +180,6 @@ def test_prepare_targets_groups_dependencies_and_preserves_roots(tmp_path, monke
 
 
 def test_failed_prepare_does_not_retry_same_key_or_skip_other_environment(tmp_path, monkeypatch):
-    """共有環境の準備失敗は同じkeyのrootだけを除外し、独立環境は確認できる。"""
     paths = [_target(tmp_path / str(index)) for index in range(3)]
     monkeypatch.setattr(_plugin_warmup, "_resolve_uv", lambda: pathlib.Path("uv"))
     monkeypatch.setattr(_plugin_warmup, "_find_python", lambda _uv: pathlib.Path(sys.executable))
@@ -213,7 +204,6 @@ def test_failed_prepare_does_not_retry_same_key_or_skip_other_environment(tmp_pa
 
 
 def test_async_command_preserves_output_and_failure_diagnostic(caplog):
-    """非同期コマンドの出力は対象順に報告でき、両ストリームを失わない。"""
     command = [sys.executable, "-c", "import sys; print('output'); print('failure', file=sys.stderr); sys.exit(7)"]
     outcome = asyncio.run(_plugin_warmup.check_command(command))
     assert not outcome.ok
@@ -273,7 +263,6 @@ def test_codex_candidate_diagnostic_preserves_recovery_context(
     response: str,
     expected: str,
 ) -> None:
-    """一覧解析失敗・欠損・正常な対象なしを区別し、原因側の回復を案内する。"""
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     monkeypatch.setattr(_common, "resolve_executable", lambda *_args, **_kwargs: pathlib.Path("/host/codex"))
     monkeypatch.setattr(_common, "run_subprocess", lambda *_args, **_kwargs: _FakeResult(stdout=response))

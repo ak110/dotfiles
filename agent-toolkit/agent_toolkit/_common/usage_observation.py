@@ -10,19 +10,14 @@ from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict, TypeGuard, cast, overload
+from typing import Any, NotRequired, TypedDict, TypeGuard, overload
 
 from agent_toolkit._common import file_lock, state_paths
-from agent_toolkit._common.atomic_file import atomic_write
 
 CREDIT_SHORTAGE_TTL_SECONDS = 60 * 60
-# 起動の判定が観測を新しいとみなす期間。Claude・Codex・agyで同じ値を使い、過ぎたら取り直す。  pyfltr: allow-comment
 FRESH_SECONDS = 300.0
-# 値が変わらない観測を履歴の1行にまとめる区切り。見積もりは、この区切りごとの消費を数える。  pyfltr: allow-comment
 HISTORY_SLOT_SECONDS = 1800
-# 2026-12-24の多忙なホストの記録では1日約710行になる。履歴を消す30日の分が収まる値にする。  pyfltr: allow-comment
 HISTORY_LIMIT = 30000
-# 同じ枠の解除予定は、観測ごとに数秒揺れる。これ以下の差は同じ枠とみなす。  pyfltr: allow-comment
 SAME_WINDOW_SECONDS = 600
 READ_LOCK_WAIT_SECONDS = 15.0
 _READ_ATTEMPT_TIMEOUT_SECONDS = 0.5
@@ -98,10 +93,9 @@ def stored_window(window: QuotaWindow) -> StoredWindow:
 class _Observation(TypedDict):
     identity: tuple[str, str, str, str, float] | list[str | float]
     window: StoredWindow
-    # 同じDBを読む旧版の常駐プロセスは、この2つの欄がないと利用枠を読めない。  pyfltr: allow-comment
+    # 同じDBを読む旧版の常駐プロセスは、この2つの欄がないと利用枠を読めない。 pyfltr: allow-comment(判断の理由)
     setting: str
     rate: None
-    # まとめた観測のうち、最後の時刻。1行が1回の観測なら持たない。旧版は読まない。  pyfltr: allow-comment
     last_observed_at: NotRequired[float]
 
 
@@ -121,8 +115,8 @@ def _valid(value: object) -> TypeGuard[float]:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-_FORMAT = {"format": "usage-observations.sqlite3/v1"}
-# 旧版の書き手が同じDBへ列を数えて書くため、使わなくなった列（target・run・ordinal・activity）も残す。  pyfltr: allow-comment
+# 旧版の書き手が同じDBへ列を数えて書くため、使わなくなった列（target・run・ordinal・activity）も残す。
+# pyfltr: allow-comment(判断の理由)
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS history(
     seq INTEGER PRIMARY KEY,
@@ -154,17 +148,14 @@ CREATE TABLE IF NOT EXISTS metadata(context TEXT PRIMARY KEY, value TEXT NOT NUL
 
 
 def claude_reset_at(value: float) -> float:
-    """Claudeのリセット時刻を最も近い分の境界の値にする。 pyfltr: allow-comment
-
-    リセット時刻は分の境界にあり、/usageの値は1秒未満の揺れを持ち、通知は整数秒で届く。
-    分の境界の値どうしなら、同じ枠かを完全一致で比べられる。
+    """リセット時刻は分の境界にあり、/usageの値は1秒未満の揺れを持ち、通知は整数秒で届く。
+    pyfltr: allow-comment(外部制約)
     """
     return float(round(value / 60) * 60)
 
 
 def _settled(window: StoredWindow) -> StoredWindow:
-    """保存済みの観測を、今の形にそろえる。保存から読む側は、必ずこの関数を通す。  pyfltr: allow-comment"""
-    # 旧版が保存した行には、拒否の有無がない。  pyfltr: allow-comment
+    # 旧版が保存した行には、拒否の有無がない。 pyfltr: allow-comment(判断の理由)
     window.setdefault("rejected", False)
     if window.get("engine") == "claude" and _valid(reset := window.get("resets_at")):
         window["resets_at"] = claude_reset_at(reset)
@@ -187,10 +178,6 @@ def carry_claude_usage(latest: dict[str, Any], earlier: Iterable[Mapping[str, An
 def carry_claude_usage(
     latest: DisplayWindow | dict[str, Any], earlier: Iterable[Mapping[str, Any]]
 ) -> DisplayWindow | dict[str, Any]:
-    """使用率のないClaudeの最新の観測へ、同じ枠の直前の値ありの観測の使用率と観測時刻を補う。 pyfltr: allow-comment
-
-    同じ枠はアカウント・正規化済みの枠名・範囲・分の境界にそろえたリセット時刻の一致で判定する。補えなければlatestをそのまま返す。
-    """
     if latest.get("engine") != "claude" or latest.get("used_percent") is not None or latest.get("resets_at") is None:
         return latest
     same = [
@@ -209,27 +196,6 @@ def carry_claude_usage(
 
 def _encode(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
-
-
-def _load_legacy(root: Path) -> dict[str, Any]:
-    try:
-        value = json.loads((root / "usage-observations.json").read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        if _database_path(root).is_file():
-            return _FORMAT
-        return {"observations": [], "latest": {}}
-    if value == _FORMAT:
-        return value
-    if (
-        not isinstance(value, dict)
-        or not isinstance(value.get("observations"), list)
-        or not isinstance(value.get("latest"), dict)
-    ):
-        raise ValueError("利用枠の観測保存形式が不正")
-    for row in (*value["observations"], *value["latest"].values()):
-        if isinstance(row, dict) and isinstance(row.get("window"), dict):
-            _settled_row(row)
-    return value
 
 
 def _database_path(root: Path) -> Path:
@@ -284,12 +250,12 @@ def _open_connection(
 def _begin_read(db: sqlite3.Connection) -> None:
     db.execute("PRAGMA query_only=ON")
     db.execute("BEGIN")
-    # DEFERREDのBEGINは初回読取までSHAREDロックを取らないため先に読んで確定する。  pyfltr: allow-comment
+    # DEFERREDのBEGINは初回読取までSHAREDロックを取らないため先に読んで確定する。 pyfltr: allow-comment(外部制約)
     db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
 
 
 def _open_read_only_connection(path: Path, *, wait_seconds: float) -> sqlite3.Connection:
-    # 空DB生成を防ぎつつhot journal復旧を許すためmode=rwとquery_onlyを併用する。  pyfltr: allow-comment
+    # 空DB生成を防ぎつつhot journal復旧を許すためmode=rwとquery_onlyを併用する。 pyfltr: allow-comment(判断の理由)
     uri = path.absolute().as_uri() + "?mode=rw"
     return _open_connection(uri, _begin_read, wait_seconds=wait_seconds, uri=True)
 
@@ -301,7 +267,6 @@ def _begin_write(db: sqlite3.Connection) -> None:
 
 def _open_write_connection(path: Path, *, wait_seconds: float) -> sqlite3.Connection:
     db = _open_connection(path, _begin_write, wait_seconds=wait_seconds)
-    # commitは読み手の終わりを待つ。接続の試行ごとの短い待ちでは、長い読み取り1つで保存が失敗する。  pyfltr: allow-comment
     db.execute(f"PRAGMA busy_timeout={round(wait_seconds * 1000)}")
     return db
 
@@ -373,61 +338,16 @@ def _insert(db: sqlite3.Connection, key: str, row: _Observation, seq: int) -> No
     _put_latest(db, key, window, seq, payload)
 
 
-def _migrate(root: Path, data: dict[str, Any], *, deadline: float | None = None) -> None:
-    # 従来の観測処理は観測lockを離してから付随情報lockを取る。切替中だけ同じ順序で両方を保持する。 pyfltr: allow-comment
-    with (root / "usage-settings.lock").open("a+", encoding="utf-8") as settings_lock:
-        if deadline is None:
-            file_lock.acquire_lock(settings_lock)
-        else:
-            file_lock.acquire_until(settings_lock, deadline, target=str(root / "usage-settings.lock"))
-        try:
-            path = root / "usage-settings.json"
-            settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-            # 読み取り側はファイルの存在を作成完了とみなすため、新規作成は一時名で書いてから置き換える。 pyfltr: allow-comment
-            # 正式名があれば表もあるので、その場で書き換える（Windowsで開かれたファイルを置き換えない）。 pyfltr: allow-comment
-            final = _database_path(root)
-            building = None if final.is_file() else root / "usage-observations.sqlite3.migrating"
-            if building is not None:
-                building.unlink(missing_ok=True)
-            with _database(root, path=building) as db:
-                for command in _SCHEMA.split(";"):
-                    if command.strip():
-                        db.execute(command)
-                db.execute("DELETE FROM history")
-                db.execute("DELETE FROM latest")
-                db.execute("DELETE FROM values_store")
-                db.execute("DELETE FROM metadata")
-                working: dict[str, _Observation] = {}
-                for seq, row in enumerate(data["observations"], 1):
-                    key = _identity(row["window"])
-                    _insert(db, key, row, seq)
-                    working[key] = row
-                indexed = {item["identity"]: item for item in db.execute("SELECT * FROM latest")}
-                db.execute("DELETE FROM latest")
-                for row in data["latest"].values():
-                    key = _identity(row["window"])
-                    item = indexed.get(key)
-                    seq = (
-                        item["seq"]
-                        if item is not None and working[key]["window"]["observed_at"] == row["window"]["observed_at"]
-                        else 0
-                    )
-                    _put_latest(db, key, row["window"], seq, _encode(row))
-                for name, value in {
-                    "count": len(data["observations"]),
-                    "last_seq": len(data["observations"]),
-                }.items():
-                    _set_value(db, name, value)
-                db.executemany(
-                    "INSERT INTO metadata VALUES (?, ?)",
-                    ((key, _encode(value)) for key, value in settings.get("metadata", {}).items() if key.endswith(":codex")),
-                )
-            if building is not None:
-                os.replace(building, final)
-            # 観測処理が移行の前後で混在しても従来の書き手はマーカーを通して履歴を書けない必要がある。 pyfltr: allow-comment
-            atomic_write(root / "usage-observations.json", _encode(_FORMAT), fsync=True)
-        finally:
-            file_lock.release_lock(settings_lock)
+def _create_database(root: Path) -> None:
+    # 読み取り側はファイルの存在を作成完了とみなすため、一時名で書いてから置き換える。
+    # pyfltr: allow-comment(判断の理由)
+    building = root / "usage-observations.sqlite3.creating"
+    building.unlink(missing_ok=True)
+    with _database(root, path=building) as db:
+        for command in _SCHEMA.split(";"):
+            if command.strip():
+                db.execute(command)
+    os.replace(building, _database_path(root))
 
 
 @contextmanager
@@ -443,11 +363,8 @@ def _writer(
         else:
             file_lock.acquire_until(handle, deadline, target=str(root / "usage-observations.lock"))
         try:
-            legacy = _load_legacy(root)
-            if legacy != _FORMAT:
-                _migrate(root, legacy, deadline=deadline)
             if not _database_path(root).is_file():
-                raise ValueError("切替済みの利用枠の観測DBがありません")
+                _create_database(root)
             with _database(root, timeout=sqlite_timeout) as db:
                 yield db
         finally:
@@ -457,7 +374,7 @@ def _writer(
 @contextmanager
 def allocation_database(root: Path, *, write: bool, best_effort: bool = False) -> Generator[sqlite3.Connection | None]:
     if write:
-        if best_effort and (not _database_path(root).is_file() or _load_legacy(root) != _FORMAT):
+        if best_effort and not _database_path(root).is_file():
             yield None
             return
         if best_effort:
@@ -468,7 +385,6 @@ def allocation_database(root: Path, *, write: bool, best_effort: bool = False) -
                 stack.close()
                 yield None
                 return
-            # 読み手がいる間はcommitできない。できれば保存する記録で、担当の起動などを失敗させない。  pyfltr: allow-comment
             with contextlib.suppress(_DatabaseLockedError), stack:
                 yield db
             return
@@ -501,10 +417,10 @@ def read_credit_shortage(engine: str) -> float | None:
     return float(value) if _valid(value) else None
 
 
-def read_codex_metadata(context: str) -> dict[str, Any] | None:
+def read_codex_metadata(context: str) -> dict[str, Any]:
     root = state_dir()
-    if _load_legacy(root) != _FORMAT:
-        return None
+    if not _database_path(root).is_file():
+        return {}
 
     def query(db: sqlite3.Connection) -> dict[str, Any]:
         row = db.execute("SELECT value FROM metadata WHERE context=?", (context,)).fetchone()
@@ -549,11 +465,9 @@ def update_codex_metadata(context: str, update: Callable[[dict[str, Any]], dict[
 
 
 def _repeats(stored: StoredWindow, window: StoredWindow) -> bool:
-    """履歴の最後の行と同じ区切りの中で、値が変わっていない観測かを返す。  pyfltr: allow-comment"""
     if stored["observed_at"] // HISTORY_SLOT_SECONDS != window["observed_at"] // HISTORY_SLOT_SECONDS:
         return False
     before, after = stored["resets_at"], window["resets_at"]
-    # Claudeの解除予定は分の境界へそろえて保存し、読む側も完全一致で同じ枠かを決める。  pyfltr: allow-comment
     tolerance = 0 if window["engine"] == "claude" else SAME_WINDOW_SECONDS
     if before != after and (before is None or after is None or abs(before - after) > tolerance):
         return False
@@ -562,11 +476,6 @@ def _repeats(stored: StoredWindow, window: StoredWindow) -> bool:
 
 
 def observed_windows(row: Mapping[str, Any]) -> list[StoredWindow]:
-    """履歴の1行を、まとめた観測の最初と最後へ戻す。履歴を読む側は、必ずこの関数を通す。  pyfltr: allow-comment
-
-    1行は1つの区切りの中だけをまとめる。間の観測は省いても、行の中に区切りより長い途切れはない。
-    行と行の間隔は実際の観測の間隔になるため、読む側は観測の途切れをそのまま判定できる。
-    """
     window = _settled(row["window"])
     last = row.get("last_observed_at")
     return [window] if last is None else [window, {**window, "observed_at": last}]
@@ -574,9 +483,8 @@ def observed_windows(row: Mapping[str, Any]) -> list[StoredWindow]:
 
 def _read(*, include_history: bool) -> _History:
     root = state_dir()
-    legacy = _load_legacy(root)
-    if legacy != _FORMAT:
-        return cast(_History, legacy)
+    if not _database_path(root).is_file():
+        return {"observations": [], "latest": {}}
 
     def query(db: sqlite3.Connection) -> _History:
         return {
@@ -594,13 +502,8 @@ def _read(*, include_history: bool) -> _History:
 
 def latest_windows(engine: str, account: str) -> list[StoredWindow]:
     root = state_dir()
-    legacy = _load_legacy(root)
-    if legacy != _FORMAT:
-        return [
-            window
-            for row in legacy["latest"].values()
-            if (window := row["window"]).get("engine") == engine and window.get("account") == account
-        ]
+    if not _database_path(root).is_file():
+        return []
     return _query_read_only(
         root,
         lambda db: [
@@ -612,19 +515,9 @@ def latest_windows(engine: str, account: str) -> list[StoredWindow]:
 
 def claude_weekly_history(account: str, *, observed_since: float) -> list[StoredWindow]:
     root = state_dir()
-    legacy = _load_legacy(root)
     kinds = ("weekly_all", "seven_day")
-    if legacy != _FORMAT:
-        windows = [
-            window
-            for row in legacy["observations"]
-            if (window := row["window"])["observed_at"] >= observed_since
-            and window["engine"] == "claude"
-            and window["account"] == account
-            and window["window_id"] in kinds
-            and window["scope"] == "all"
-        ]
-        return sorted(windows, key=lambda window: window["observed_at"], reverse=True)
+    if not _database_path(root).is_file():
+        return []
     identities = tuple(_encode(["claude", account, kind, "all"]) for kind in kinds)
 
     def query(db: sqlite3.Connection) -> list[StoredWindow]:
@@ -730,10 +623,8 @@ def snapshot(*, include_history: bool = False) -> Snapshot:
 def pacing_history(now: float) -> list[StoredWindow]:
     root = state_dir()
     since = now - 14 * 86400
-    legacy = _load_legacy(root)
-    if legacy != _FORMAT:
-        windows = [row["window"] for row in legacy["observations"] if since <= row["window"]["observed_at"] <= now]
-        return sorted(windows, key=lambda window: window["observed_at"])
+    if not _database_path(root).is_file():
+        return []
 
     def query(db: sqlite3.Connection) -> list[StoredWindow]:
         rows = db.execute(

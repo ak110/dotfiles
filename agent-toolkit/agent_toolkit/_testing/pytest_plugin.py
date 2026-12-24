@@ -2,6 +2,7 @@
 
 package collectorが収集順で再生成されても、fixtureの登録を失わないようにする。
 上流pytestの修正採用後の撤去条件はdocs/development/design-packages.md「テストの実行環境の隔離」に記す。
+pyfltr: allow-comment(判断の理由)
 """
 
 import asyncio
@@ -91,7 +92,6 @@ def pytest_runtest_setup(item: pytest.Item) -> Generator[None, object, object]:
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
-    """待機時間や子プロセスCPUを含めず本体を計測する。"""
     with timeout_delivery.phase("call"):
         return (yield from pytest_cpu_budget.measure(item, "call"))
 
@@ -103,8 +103,6 @@ def pytest_runtest_teardown(item: pytest.Item) -> Generator[None, object, object
         return (yield from pytest_cpu_budget.measure(item, "teardown"))
 
 
-# pyfltr: allow-comment 保留した時間切れは、他のプラグインの準備が済み、fixtureの準備か本体を始める直前に投げる。
-# pyfltr: allow-comment ラッパーの入口で投げると、他のプラグインの準備が抜けて、後始末で別の失敗が重なる。
 @pytest.hookimpl(tryfirst=True, specname="pytest_runtest_setup")
 def pytest_deliver_timeout_before_setup(item: pytest.Item) -> None:
     del item
@@ -119,10 +117,6 @@ def pytest_deliver_timeout_before_call(item: pytest.Item) -> None:
 
 @pytest.hookimpl(wrapper=True, optionalhook=True)
 def pytest_timeout_set_timer(item: pytest.Item, settings: Any) -> Generator[None, object, object]:
-    """包んだハンドラーは外さない。pytest-timeoutの`cancel`が試験の終わりにSIGALRMのハンドラーを既定へ戻す。
-
-    pyfltr: allow-comment
-    """
     timeout_delivery.remember(item, settings)
     result = yield
     if settings.method == "signal":
@@ -138,13 +132,6 @@ def pytest_exception_interact(node: pytest.Item | pytest.Collector) -> None:
 
 
 def _report_awaited_tasks_on_timeout() -> None:
-    """時間切れのとき、主threadで動くイベントループの各タスクが待っている箇所を標準エラーへ出す。
-
-    pytest-timeoutのstack出力は、非同期の試験ではイベントループのselect待ちしか示さない。
-    試験の中で個別の短い期限を掛けずに、時間切れの報告から何を待っていたかを読めるようにする。
-
-    pyfltr: allow-comment
-    """
     handler = signal.getsignal(signal.SIGALRM)
     if not callable(handler):
         return
@@ -205,7 +192,6 @@ def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> 
 def pytest_runtest_makereport(
     item: pytest.Item, call: pytest.CallInfo[Any]
 ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
-    """fixture終了時にも本体の失敗理由を参照できるようにする。"""
     del call
     report = yield
     pytest_cpu_budget.apply_report(item, report)
@@ -234,7 +220,6 @@ class _StubPluginReloader:
     def __init__(self, options: dict[str, Any], _loop: asyncio.AbstractEventLoop) -> None:
         plugins = options.setdefault("plugins", [{"type": "local", "path": str(claude.plugin_roots.SERVER_PLUGIN_ROOT)}])
         self.plugin_path = pathlib.Path(plugins[0]["path"]) if plugins else None
-        # 外部CLIを起動しないため、所有タスクへ引き渡す未回収の子孫はない。
         self.unreclaimed: list[Any] = []
 
     async def prepare(self) -> None:
@@ -258,7 +243,6 @@ class _StubPluginReloader:
 
 @pytest.fixture(autouse=True)
 def _isolate_claude_plugin_watch(monkeypatch: pytest.MonkeyPatch) -> None:
-    """実監視の試験はclaude_pluginsの実クラスを明示的に使う。"""
     monkeypatch.setattr(claude_stream, "ClaudePluginReloader", _StubPluginReloader)
 
 
@@ -287,13 +271,11 @@ def _launch_follows_patched_subprocess_run(monkeypatch: pytest.MonkeyPatch) -> N
 @pytest.fixture(autouse=True)
 def _observer_without_inotify(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """試験が使う`watchdog.observers.Observer`を、inotifyなどOSの通知資源を使わないポーリング監視へ差し替える。
-
-    watchdogが標準で選ぶObserver（Linuxでは`InotifyObserver`）は監視先ごとにinotifyのインスタンスを確保し、
-    その上限はOSアカウント全体で並行レーンの検証や常駐の`atk serve`と共有される。上限に達すると、
-    変更と無関係な試験の合否が実行環境で変わる。OSの通知そのものや監視資源の解放を確かめる試験だけが
-    `@pytest.mark.real_observer`を付けて実Observerを使い、その宣言が資源依存の一覧になる。
-    ポーリング監視は更新時刻とサイズの差で変更を検知する。更新時刻が1秒単位のファイルシステム（ext3など）では、
-    同じ秒の中で同じサイズのまま書き換えると検知しないため、変更を確かめる試験はサイズの異なる内容を書く。
+    watchdogが標準で選ぶObserver（Linuxでは`InotifyObserver`）は監視先ごとにinotifyのインスタンスを確保し、その上限は
+    OSアカウント全体で並行レーンの検証や常駐の`atk serve`と共有される。
+    ポーリング監視は更新時刻とサイズの差で変更を検知する。
+    更新時刻が1秒単位のファイルシステム（ext3など）では、同じ秒の中で同じサイズのまま書き換えると検知しないため、変更
+    を確かめる試験はサイズの異なる内容を書く。 pyfltr: allow-comment(外部制約)
     """
     if request.node.get_closest_marker("real_observer") is None:
         monkeypatch.setattr(watchdog.observers, "Observer", _TestPollingObserver)
@@ -342,13 +324,9 @@ _notify_slot_wait = slot_wait_notice.notifier("pytest", "試験を実行する",
 
 
 def pytest_ignore_collect(collection_path: pathlib.Path, config: pytest.Config) -> bool | None:
-    """他の分割の試験ファイルと、`-m windows`・`-m browser`の実行でそのmarkerを書いていない試験モジュールを読み込まない。
-
-    pyfltr: allow-comment
-    Windows CIの「Windows境界テスト」はリポジトリ全体から`windows` markerの試験を選ぶ。
-    選ばれない試験モジュールにはPOSIX専用の値をimport時に使うものがあり、Windowsでは読み込むだけで収集が失敗するため、
-    markerによる選択の前に、本文にmarkerの記述があるモジュールだけを読み込む。
-    ブラウザーの試験でも、選ばれないモジュールを読み込む時間を省く。
+    """選ばれない試験モジュールにはPOSIX専用の値をimport時に使うものがあり、Windowsでは読み込むだけで収集が失敗するた
+    め、markerによる選択の前に、本文にmarkerの記述があるモジュールだけを読み込む。
+    pyfltr: allow-comment(判断の理由)
     """
     if file_shards.belongs_to_other_shard(collection_path, config):
         return True
@@ -359,11 +337,8 @@ def pytest_ignore_collect(collection_path: pathlib.Path, config: pytest.Config) 
 
 
 def reclaim_stale_pytest_fixtures() -> list[pathlib.Path]:
-    """作成プロセスが終了した`pytest-fixtures-*`を回収し、回収したパスを返す。
-
-    異常終了したpytestの領域は正常終了時の後始末が働かず、7日の期限まで残る。実行中のpytestの領域を
-    消すと試験が壊れるため、作成プロセスの終了を確認できた領域に限る。識別の記録がない領域は、
-    作成途中か従来形式の領域かを区別できないので期限の掃引へ任せる。
+    """識別の記録がない領域は、作成途中か従来形式の領域かを区別できないので期限の掃引へ任せる。
+    pyfltr: allow-comment(判断の理由)
     """
     try:
         root = managed_temp.temp_root_path()
@@ -412,7 +387,6 @@ def _configured_markexpr(config: pytest.Config) -> str:
 
 
 def _is_short_run(config: pytest.Config) -> bool:
-    """少数の試験だけを指定した最外側の実行かを返す。判定の基準は`short_pytest`にある。  pyfltr: allow-comment"""
     return (
         not hasattr(config, "workerinput")
         and not config.option.collectonly
@@ -428,13 +402,6 @@ def _is_short_run(config: pytest.Config) -> bool:
 
 @pytest.hookimpl(wrapper=True)
 def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object]:
-    """xdistがworker数を確定する前に、workerの数を決める。  pyfltr: allow-comment
-
-    少数の試験の実行はworkerを使わない。判定の結果は`pytest_configure`が取る枠の種類に使う。
-    それ以外はホストのCPU数に合わせた上限を`--maxprocesses`として与え、明示の`--maxprocesses`は保つ。
-    上限の決め方は`worker_budget`にある。
-    """
-    # `atk run-command`が専用の枠で起動したpytestは枠を継承するため、判定によらずworkerを使わせない。  pyfltr: allow-comment
     launched = not hasattr(config, "workerinput") and short_pytest.take_launch_mark()
     short = launched or _is_short_run(config)
     config.stash[_SHORT_RUN] = short
@@ -450,12 +417,8 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
 
 
 def _fix_time_zone() -> None:
-    """試験と、環境を引き継ぐ子プロセスの時刻帯を、実行するホストによらずCIと同じUTCにする。
-
-    ホストの時刻帯のまま実行すると、日本時間を前提にした期待値が手元では成功し、push後のCIで初めて失敗する。
-    別の時刻帯を確かめる試験は、`local_time_jst`などで個別に指定する。
-    `time.tzset`が無いWindowsは対象外で、ホストの時刻帯のまま実行する。
-    pyfltr: allow-comment
+    """ホストの時刻帯のまま実行すると、日本時間を前提にした期待値が手元では成功し、push後のCIで初めて失敗する。
+    pyfltr: allow-comment(判断の理由)
     """
     if hasattr(time, "tzset"):
         os.environ["TZ"] = "UTC"
@@ -481,11 +444,6 @@ def _check_lane_targets(config: pytest.Config) -> None:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
-    """共有検証の所有と一時領域をpytestの寿命へ結び、配布CLIの依存環境の保存先を固定する。
-
-    HOMEやキャッシュを一時ディレクトリへ向けたテストから起動すると、未指定ではテストごとに環境を構築し直す。
-    保存先そのものを検証するテストは、明示した環境の辞書か`delenv`で上書きする。
-    """
     _fix_time_zone()
     _validate_import_root(config)
     _check_lane_targets(config)
@@ -497,21 +455,16 @@ def pytest_configure(config: pytest.Config) -> None:
         config.pluginmanager.register(pytest_timeout_floor, "dotfiles-timeout-floor")
     if not config.pluginmanager.is_registered(file_shards):
         config.pluginmanager.register(file_shards, "dotfiles-file-shards")
-    # 不正な分割指定は、xdistのworkerが収集を始める前に1回だけ報告する。
     file_shards.configure(config, pathlib.Path(__file__).with_name("test_file_seconds.json"))
     os.environ.setdefault(plugin_environment.RUNTIME_DATA_ENV, str(plugin_environment.runtime_data(os.environ)))
-    # 試験が起動する子プロセスの`atk`が、実ディスクの空き不足で他の試験の領域を回収しないよう、環境変数で継承させて止める。
     os.environ.setdefault(sweep.MIN_FREE_RATIO_ENV, "0")
     stack = contextlib.ExitStack()
     config.add_cleanup(stack.close)
     worker = hasattr(config, "workerinput")
     if not worker and config.option.basetemp is not None:
         _claim_verification_basetemp(config)
-    # 最外側のpytestは開始から子孫の回収まで実行枠を保持し、試験の途中では待機者へ譲らない。
-    # workerと入れ子の実行は、共有APIが祖先の所有を検証して継承する。
     # 収集だけの実行（`--collect-only`）は試験を実行せず、枠が守る外部ツールも起動しないため、枠を取らない。
-    # 網羅検査は、長い間ほかの検査を待たせないよう、網羅検査どうしで並ぶ専用の枠を取る。  pyfltr: allow-comment
-    # 少数の試験だけを指定した実行は、共有実行枠ではなく専用の枠を取り、長い検証の終わりを待たない。  pyfltr: allow-comment
+    # pyfltr: allow-comment(判断の理由)
     if not config.option.collectonly:
         hold: Callable[..., contextlib.AbstractContextManager[None]] = execution_slot.hold
         if short_pytest.uses_exhaustive_slot(short_pytest.exhaustive_requested(os.environ)):
@@ -522,7 +475,6 @@ def pytest_configure(config: pytest.Config) -> None:
             hold(
                 label="pytest",
                 on_wait=_notify_slot_wait,
-                should_abort=resource_diagnostics.slot_wait_probe(),
                 priority=delegated_session.slot_priority(os.environ),
             )
         )
@@ -537,13 +489,14 @@ def pytest_configure(config: pytest.Config) -> None:
         directory = managed_temp.create_managed_temp("pytest-fixtures")
         (directory / sweep.OWNER_FILE).write_text(sweep.owner_token(), encoding="ascii")
         # pytestは開始時にbasetempを削除して作成し直すため、作成した領域の子を初期化対象にする。
+        # pyfltr: allow-comment(外部制約)
         config.option.basetemp = str(directory / "fixtures")
 
     def release_resources() -> None:
-        # multiprocessingのresource_trackerは同じインタープリターが終了まで使う補助プロセスであり、
-        # pytestの終了で書込側のpipeが閉じると自ら終了する。先に停止すると、終了時の資源解放が
-        # trackerの死亡を検出して再起動し、未解放の資源を報告する警告（`process died unexpectedly, relaunching`）を出力する。
-        # 起動PIDは公開APIを持たないため、標準ライブラリの内部属性から読む。
+        # multiprocessingのresource_trackerは同じインタープリターが終了まで使う補助プロセスであり、pytestの終了で書込側
+        # のpipeが閉じると自ら終了する。
+        # 先に停止すると、終了時の資源解放がtrackerの死亡を検出して再起動し、未解放の資源を報告する警告（
+        # `process died unexpectedly, relaunching`）を出力する。 pyfltr: allow-comment(外部制約)
         tracker = getattr(resource_tracker._resource_tracker, "_pid", None)
         children = [
             child
@@ -574,7 +527,6 @@ def pytest_configure(config: pytest.Config) -> None:
                             patch.setenv(name, value)
                     managed_temp.cleanup_managed_temp(directory)
         except Exception as error:
-            # 診断の出力先が閉じている場合も、元の回収失敗をそのまま再送出する。
             with contextlib.suppress(Exception):
                 resource_diagnostics.report_cleanup_failure(
                     error,
@@ -618,10 +570,9 @@ def pytest_collection(session: pytest.Session) -> Generator[None, object, object
 
 @pytest.fixture(autouse=True)
 def _reclaim_agents_server_logging(request: pytest.FixtureRequest) -> Iterator[None]:
-    """診断ログ設定を呼んだテストのhandlerを、そのテストの終了時に回収してloggerの設定を戻す。
-
-    `configure_logging`の標準エラー向けhandlerは構築時の`sys.stderr`（試験中はpytestの取り込み用stream）を保持する。
+    """`configure_logging`の標準エラー向けhandlerは構築時の`sys.stderr`（試験中はpytestの取り込み用stream）を保持する。
     回収しないと、streamが閉じた後も後続のテストの警告がそのhandlerへ届き、書込に失敗する。
+    pyfltr: allow-comment(外部制約)
     """
     if not request.path.is_relative_to(_PACKAGE_ROOT):
         yield
@@ -640,12 +591,6 @@ def _clear_wait_schedule_environment(request: pytest.FixtureRequest, monkeypatch
 
 @pytest.fixture(autouse=True)
 def _single_execution_slot_in_tests(monkeypatch: pytest.MonkeyPatch) -> None:
-    """試験が起動する検証を、実行枠1つの構成で動かす。
-
-    pyfltr 3.30.0以降は、環境変数の指定がなければ枠が2つあり、保持者1件の間にもう1件が待たずに実行枠を取る。
-    実行枠の待ちと区間の直列を確かめる試験は、一時の保存先で保持者1件の後ろに後続が並ぶ構成を前提にする。
-    外側のpytest自身の枠の取得は、試験より前の`pytest_configure`で済んでいるため、この指定の影響を受けない。
-    """
     monkeypatch.setenv("PYFLTR_EXECUTION_SLOTS", "1")
 
 
@@ -672,13 +617,8 @@ def _reset_payg_spend_cache(request: pytest.FixtureRequest, monkeypatch: pytest.
 
 @pytest.fixture(autouse=True)
 def _fixed_codex_model_catalog(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Codexの利用可能モデル一覧を固定値へ差し替え、実行環境の`codex` CLIの有無によらず同じ結果にする。
-
-    工程別モデル設定で値を省略した場合の候補にはCodexの系列名が含まれ、系列の解決は`codex app-server`を起動して一覧を取得する。
-    `codex`を導入していない継続的インテグレーションでは解決が失敗し、設定の解決を経由する
-    process-loopなどのテストが対象外の理由で失敗する。一覧の内容や取得失敗を検証するテストは、
-    モジュール側のfixtureやテスト内で改めて差し替える。子プロセスへは本差し替えが及ばないため、
-    `atk`を別プロセスで起動するテストは系列名を含まない値を`AGENT_TOOLKIT_CONFIG_<キー>`で与える。
+    """`codex`を導入していない継続的インテグレーションでは解決が失敗し、設定の解決を経由するprocess-loopなどのテストが対
+    象外の理由で失敗する。 pyfltr: allow-comment(判断の理由)
     """
     if not request.path.is_relative_to(_PACKAGE_ROOT):
         return
@@ -694,13 +634,6 @@ def _fixed_codex_model_catalog(request: pytest.FixtureRequest, monkeypatch: pyte
 
 @pytest.fixture(autouse=True)
 def _skip_end_turn_wait(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stop判定が終了を許可する`transcript_scan.wait_for_end_turn`を、待たずに戻る関数へ差し替える。
-
-    本番の待機はtranscriptの最新のassistantエントリが`stop_reason`の`end_turn`になるまで最大0.3秒ポーリングする。
-    テストが組み立てるtranscriptの多くは末尾を`end_turn`で終えないため、待機を検証しないテストでも上限まで待つ。
-    待機そのものを検証するテストは`real_end_turn_wait`を要求して実物へ戻す。
-    子プロセスで起動するStopフックへは本差し替えが及ばないため、そのテストでは末尾を`end_turn`で終えるtranscriptを渡す。
-    """
     if not request.path.is_relative_to(_PACKAGE_ROOT):
         return
     monkeypatch.setattr(_transcript_scan, "wait_for_end_turn", lambda *_args, **_kwargs: None)
@@ -708,13 +641,6 @@ def _skip_end_turn_wait(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
 
 @pytest.fixture(autouse=True)
 def _fixed_terminal_size(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`shutil.get_terminal_size`を固定幅へ差し替え、実行環境の端末幅によらず同じ結果にする。
-
-    `_atk/wi/listing.py`は`shutil.get_terminal_size()`から表示幅を算出し、
-    `atk wi list`の出力を切り詰める。`shutil`モジュール自体を差し替えることで、
-    このディレクトリ配下の全テストファイルへ一括で適用する
-    （テストファイルごとに同じフィクスチャを定義しないため）。
-    """
     if not request.path.is_relative_to(_PACKAGE_ROOT):
         return
     fixed = os.terminal_size((_FIXED_TERMINAL_WIDTH, 24))
@@ -728,13 +654,6 @@ _TEST_WHOLE_CONTRACT_SESSION = "test-whole-contract-session"
 def _resolvable_whole_contract(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    """公開`start`の通常起動が、テスト用の会話の全体作業契約へ解決できる状態から始める。
-
-    通常起動は全体作業契約を解決できなければ起動前に拒否する。隔離下では実行環境の会話の保存領域へ届かないため、
-    起動時に保持する会話をテスト用の値へ固定し、その会話の保存領域と契約を最初の参照時に一時領域へ作成する。
-    実行環境の`CLAUDE_CODE_SESSION_ID`などが結果を変えないようにする効果もある。
-    解決順や拒否を検証するテストは、`launch_requests._HANDOFF_SESSION`か保存領域の解決を改めて差し替える。
-    """
     if not request.path.is_relative_to(_PACKAGE_ROOT):
         return
     original = launch_requests._conversation_temp
@@ -755,7 +674,6 @@ def _resolvable_whole_contract(
 
 @pytest.fixture(name="real_end_turn_wait")
 def _real_end_turn_wait(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """自動fixtureの差し替えを外し、対象内で実物の待機を使わせる。"""
     if request.path.is_relative_to(_PACKAGE_ROOT):
         monkeypatch.setattr(_transcript_scan, "wait_for_end_turn", _ORIGINAL_WAIT_FOR_END_TURN)
 
@@ -780,7 +698,6 @@ async def _skipped_plugin_preflight(_cwd: str) -> None:
 
 
 async def _forbidden_backend_process(*args: Any, **_kwargs: Any) -> Any:
-    """実backendの子プロセス起動を拒否し、差し替えていない呼び出しを実行環境によらず失敗させる。"""
     raise _backend_process_forbidden(args)
 
 
@@ -789,26 +706,19 @@ def _backend_process_forbidden(args: tuple[Any, ...]) -> AssertionError:
 
 
 def _forbidden_claude_client(*args: Any, **_kwargs: Any) -> Any:
-    """同期factoryからClaude SDK clientを返さず、実backend起動を拒否する。"""
     raise _backend_process_forbidden(args)
 
 
 @pytest.fixture
 def _skip_plugin_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
-    """起動と再開の事前確認を通常は省き、実コマンドの所要時間とスレッド切替を各テストの時間制約へ持ち込まない。
-
-    事前確認そのものを確かめるテストは`_use_real_plugin_preflight`で実装へ戻す。
-    """
     monkeypatch.setattr(launch_requests, "check_plugin_commands", _skipped_plugin_preflight)
 
 
 @pytest.fixture
 def _forbid_backend_process(monkeypatch: pytest.MonkeyPatch) -> None:
-    """全engineの実backendが実CLIを起動する処理を通常は拒否する。
-
-    backendを差し替えたengineが候補のengineと一致しないと、実backendが`codex app-server`などを起動する。
-    CLIを導入した開発機ではそれが成功して欠陥が隠れ、導入していないCIだけが失敗するため、
-    起動そのものを失敗させて両環境の結果をそろえる。起動引数を確かめるテストはテスト内で改めて差し替える。
+    """backendを差し替えたengineが候補のengineと一致しないと、実backendが`codex app-server`などを起動する。
+    CLIを導入した開発機ではそれが成功して欠陥が隠れ、導入していないCIだけが失敗するため、起動そのものを失敗させて両環
+    境の結果をそろえる。 pyfltr: allow-comment(判断の理由)
     """
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _forbidden_backend_process)
     monkeypatch.setattr(claude.ClaudeServerManager, "_default_client_factory", _forbidden_claude_client)
@@ -821,10 +731,6 @@ def _short_start_availability_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def _immediate_wait_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    """待機上限の導出を省き、未終了sessionの待機でテストを待たせない。
-
-    `wait`は待機上限を入力として受け取らないため、上限の導出だけをテスト用の値へ差し替える。
-    """
     monkeypatch.setattr(_wait_schedule, "get_wait_timeout", lambda request_bucket: 0.0)
 
 
@@ -843,13 +749,11 @@ def agents_server_isolation(
     _short_start_availability_timeout: None,
     _immediate_wait_timeout: None,
 ) -> None:
-    """agents_serverのmanagerとMCPツールのテストを、事前確認・子プロセス・共有リスナー・待機時間から切り離す。"""
     agents_server_fixtures.supply_backend_credentials(monkeypatch)
 
 
 @pytest.fixture
 def subscription_only_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    """課金の観測を扱わないバックエンド試験で、枯渇時に追加消費しない契約を模す。  pyfltr: allow-comment"""
     from agent_toolkit._atk import billing_connection
     from agent_toolkit._common import usage_settings
     from agent_toolkit._testing.config_support import zero_credit_cap
@@ -903,7 +807,6 @@ def _make_clean_repo() -> Callable[[pathlib.Path], pathlib.Path]:
     return _make
 
 
-# fixture定義を起動時の名前空間へ登録するため、実装名を参照する。
 session_environment = agents_server_fixtures.session_environment
 browser_evidence_root = browser_evidence.browser_evidence_root
 shared_serve_browser = browser_evidence.shared_serve_browser

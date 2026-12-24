@@ -40,16 +40,11 @@ type _Conditions = frozenset[object]
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class SubstitutionScope:
-    """1つのコマンド置換。出力を引数や標準入力へ渡す先と対応付ける。  pyfltr: allow-comment"""
-
     process: bool = False
-    """`<(…)`のように、出力ではなく出力を読むパスへ展開されるか。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class StdoutConnection:
-    """リダイレクトかパイプ1つ。同じ実体を持つ呼び出しは、出力を順に同じ先へ書く。  pyfltr: allow-comment"""
-
     append: bool
 
 
@@ -62,14 +57,6 @@ class _StdinText:
 
 @dataclasses.dataclass(frozen=True)
 class BashInvocation:
-    """静的に得た外側の引数と、その実行へ作用する出力接続を保持する。
-
-    展開を含む引数は`arguments_known`を偽にし、値を実行して求めない。
-    出力の整数は囲むシェルから継承するファイル記述子を表す。
-    `cwd_scope`は同じ解析内の子環境を階層ごとに識別し、共通cwd解決が親からの継承と移動の局所性に使う。
-    助言と実行記録が共有する`ExecutionSegment`の既存解析は変更しない。
-    """
-
     segment: ExecutionSegment
     arguments_known: bool
     outputs: tuple[_OutputTarget, _OutputTarget] = (1, 2)
@@ -79,18 +66,9 @@ class BashInvocation:
     static_outputs: tuple[_OutputTarget, _OutputTarget] = (1, 2)
     cwd_scope: tuple[object, ...] = ()
     inline_input: bool = False
-    """同じコマンドか上流パイプが、heredoc・here-stringを標準入力として持つ。"""
     execution_known: bool = True
-    """実行するコマンドを静的に確定できたかを表す。
-
-    `extract_bash_invocations`は確定した呼出しだけを返すため常に真である。
-    `extract_bash_effects`は、実行するコマンドが未知の文（`$COMMAND > out`、リダイレクトだけの文、前置代入だけの文）も
-    偽として返す。出力接続はコマンドの確定と独立して構文から決まるため、書込先を求める消費側はこの値によらず
-    `static_outputs`を使える。コマンド種別や本文の取得を確定する用途は、この値が真の呼出しだけを使う。
-    """
 
     environment_assignments: tuple[str, ...] = ()
-    """実行前置語または単独の代入。前置代入は子シェルの呼び出しにも継承する。"""
 
     variable_tokens: tuple[str, ...] = ()
     variable_outputs: tuple[_OutputTarget, _OutputTarget] = (1, 2)
@@ -98,31 +76,20 @@ class BashInvocation:
     assignments_definite: bool = True
     outputs_without_pipes: tuple[_OutputTarget, _OutputTarget] = (1, 2)
     stdin_text: str | None = None
-    """標準入力になるheredoc・here-stringの本文。`cat <<E |`で渡るものを含む。なければ`None`。  pyfltr: allow-comment"""
 
     stdin_expands: bool = False
-    """`stdin_text`が展開を含みうり、実行時の値と一致すると確定できないか。  pyfltr: allow-comment"""
 
     stdin_substitutions: tuple[tuple[str, SubstitutionScope], ...] = ()
-    """`stdin_text`の中のコマンド置換の表記と、その実行の範囲。  pyfltr: allow-comment"""
 
     token_substitutions: tuple[tuple[SubstitutionScope, ...], ...] = ()
-    """`variable_tokens`の各語に含まれるコマンド置換。  pyfltr: allow-comment"""
 
     stdout_connection: StdoutConnection | None = None
-    """標準出力のリダイレクトかパイプ。囲むシェルの標準出力を継承するなら`None`。  pyfltr: allow-comment"""
 
     conditions: _Conditions = frozenset()
-    """実行に要る条件。前の呼び出しの条件が後の呼び出しの条件に全部含まれる時だけ、後の実行時に前も実行済みである。
-
-    条件は、`&&`・`||`の後ろ、分岐・繰り返しの本体、途中で終わりうる子シェルと関数、背景実行で加わる。  pyfltr: allow-comment
-    """
 
     stdout_conditions: _Conditions = frozenset()
-    """`stdout_connection`を開くのに要る条件。  pyfltr: allow-comment"""
 
     function_call: bool = False
-    """関数の呼び出しの語。本体の実行も続けて返すため、出力と書き込みは本体の側だけが持つ。  pyfltr: allow-comment"""
 
     @property
     def output_pipe(self) -> bool:
@@ -138,7 +105,6 @@ def is_unknown_word(token: str) -> bool:
 
 
 def is_unknown_output(target: object) -> bool:
-    """出力接続の先を静的に決められない（展開を含むリダイレクト先など）かを返す。  pyfltr: allow-comment"""
     return target is _BashOutput.UNKNOWN
 
 
@@ -175,23 +141,19 @@ def is_read_predicate(args: Sequence[str]) -> bool:
 
 _INCLUDE_UNKNOWN_EXECUTIONS: contextvars.ContextVar[bool] = contextvars.ContextVar("include_unknown_executions", default=False)
 _REFERENCE_SOURCES: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("reference_sources", default=None)
-# 参照候補の観測で、構文から参照の候補を確定できる語のidと、代わりに観測する値（Noneは参照しない語）。  pyfltr: allow-comment
 _REFERENCE_REPLACEMENTS: contextvars.ContextVar[dict[int, str | None] | None] = contextvars.ContextVar(
     "reference_replacements", default=None
 )
 _DECLARATION_COMMANDS = frozenset({"export", "declare", "local", "typeset", "readonly"})
-# 自己追記として確定する展開の形。名前だけの展開と、代替値が空白と同じ名前の展開だけの`${X:+$X }`に限る。  pyfltr: allow-comment
 _SELF_EXPANSION = r"\$(?:{name}\b|\{{{name}\}})"
 
 
-# 呼び出しの位置で読む、関数の全ての定義（本体の始まる語の並びと位置）。Noneなら本体を読まない。  pyfltr: allow-comment
 _FUNCTIONS: contextvars.ContextVar[dict[str, tuple[tuple[Sequence[BashToken], int], ...]] | None] = contextvars.ContextVar(
     "functions", default=None
 )
 
 
 def extract_bash_effects(command: str, *, script_bodies: bool = False) -> list[BashInvocation]:
-    """`script_bodies`が真なら、呼び出した関数の本体と、シェルが標準入力から読む本文の中の実行も返す。  pyfltr: allow-comment"""
     return list(_cached_bash_invocations(command, True, resolve_variables=True, script_bodies=script_bodies))
 
 
@@ -287,7 +249,6 @@ def _resolve_path_variables(invocations: Sequence[BashInvocation]) -> Iterator[B
 
 
 def bash_reference_words(command: str) -> tuple[str | None, ...]:
-    """シェル本文と静的な子シェル本文の語を、リダイレクト合成前に観測する。  pyfltr: allow-comment"""
     words: list[str | None] = []
     pending = [command]
     seen = {command}
@@ -412,7 +373,6 @@ def _bash_command_list(
             for item in current
         ]
         current = [*heredoc_commands, *current]
-        # `&&`・`||`の並びが成功した時と失敗した時に、実行済みと分かる条件を求める。  # pyfltr: allow-comment
         own: _Conditions = frozenset({object()}) if conditional else frozenset()
         if conditional:
             required = succeeded if conditional == "&&" else failed
@@ -435,7 +395,8 @@ def _bash_command_list(
                     else None
                 )
         if stdin is not None:
-            # グループ全体の入力は、読むコマンドを確定できないため、単独のコマンドだけに持たせる。  # pyfltr: allow-comment
+            # グループ全体の入力は、読むコマンドを確定できないため、単独のコマンドだけに持たせる。
+            # pyfltr: allow-comment(判断の理由)
             current = [
                 item
                 if grouped or item.captured or item.stdin_text is not None
@@ -622,7 +583,6 @@ def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
                     dataclasses.replace(item, environment_assignments=(*assignments, *item.environment_assignments))
                     for item in _subshell(nested)
                 )
-        # 読めた本文を実行に置き換える。関数の本体と、読めない本文は、呼び出しの語に置き換わらない。  # pyfltr: allow-comment
         if shell is None or UNKNOWN_BASH_WORD in shell or not nested and _FUNCTIONS.get() is not None:
             result.append(
                 BashInvocation(
@@ -654,7 +614,6 @@ def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
 
 
 def _define_function(tokens: Sequence[BashToken], start: int, body: int) -> int:
-    """関数の定義を読み飛ばして次の位置を返す。本体を読む時は、名前と本体を覚える。  pyfltr: allow-comment"""
     functions = _FUNCTIONS.get()
     token = _FUNCTIONS.set(None)
     try:
@@ -668,14 +627,13 @@ def _define_function(tokens: Sequence[BashToken], start: int, body: int) -> int:
 
 
 def _function_invocations(name: str) -> list[BashInvocation] | None:
-    """定義済みの関数の本体を、呼び出した位置の実行として返す。関数でなければ`None`。  pyfltr: allow-comment
-
-    どの定義が有効かは実行しないと決まらないことがあるため、同じ名前の定義は全部読む。
+    """どの定義が有効かは実行しないと決まらないことがあるため、同じ名前の定義は全部読む。
+    pyfltr: allow-comment(判断の理由)
     """
     functions = _FUNCTIONS.get()
     if functions is None or name not in functions:
         return None
-    # 本体の中の同じ名前は読まず、自分を呼ぶ関数でも終わるようにする。  # pyfltr: allow-comment
+    # 本体の中の同じ名前は読まず、自分を呼ぶ関数でも終わるようにする。 pyfltr: allow-comment(判断の理由)
     token = _FUNCTIONS.set({key: value for key, value in functions.items() if key != name})
     result: list[BashInvocation] = []
     try:
@@ -693,7 +651,6 @@ def _script_invocations(script: str) -> list[BashInvocation]:
 
 
 def _stdin_script_invocations(item: BashInvocation) -> list[BashInvocation]:
-    """本体を読む時、標準入力の本文を実行するシェルを、読めた本文の中の実行へ置き換える。  pyfltr: allow-comment"""
     tokens = item.segment.tokens
     if (
         _FUNCTIONS.get() is None
@@ -707,19 +664,11 @@ def _stdin_script_invocations(item: BashInvocation) -> list[BashInvocation]:
 
 
 def _replace_reference(token: BashToken, replacement: str | None) -> None:
-    """参照候補の観測中なら、語の代わりに観測する値を記録する。展開でコマンドを実行する語は対象外。  pyfltr: allow-comment"""
     if (replacements := _REFERENCE_REPLACEMENTS.get()) is not None and not token.operator and not token.nested:
         replacements[id(token)] = replacement
 
 
 def _replace_self_appending_assignment(token: BashToken) -> None:
-    """代入先の変数自身だけを展開する代入（`PATH=/bin:$PATH`など）は、文字どおりの部分だけを参照の候補にする。
-
-    展開する値は代入前の同じ変数の値で、本文の前の代入として観測済みか、プロセスが受け取った環境の値である。
-    他の変数・コマンドの展開を含む代入と、`${X:-/a}`・`${!X}`のように同じ名前の値以外を生みうる展開は、
-    値を子へ環境として渡しうるため未確定のまま残す。
-    pyfltr: allow-comment
-    """
     name = token.value.partition("=")[0]
     source = token.unknown_word_source
     self_expansion = _SELF_EXPANSION.format(name=re.escape(name))
@@ -744,7 +693,6 @@ def _substitution_invocations(source: str) -> list[BashInvocation]:
     if _FUNCTIONS.get() is None:
         return extract_bash_invocations(source)
     try:
-        # 置換の中では、外側で定義した関数も呼べる。  # pyfltr: allow-comment
         return _bash_command_list(bash_tokens(source), 0)[0]
     except ValueError:
         return []
@@ -765,7 +713,9 @@ def _conditional(invocations: Sequence[BashInvocation], conditions: _Conditions)
 
 
 def _subshell(invocations: list[BashInvocation], scope: object | None = None) -> list[BashInvocation]:
-    """子シェルの実行として返す。中の`exit`で途中で終わっても外側は続くため、条件付きにする。  pyfltr: allow-comment"""
+    """子シェルの実行として返す。中の`exit`で途中で終わっても外側は続くため、条件付きにする。
+    pyfltr: allow-comment(判断の理由)
+    """
     return _isolated_cwd_scope(_conditional(invocations, frozenset({object()})), scope)
 
 

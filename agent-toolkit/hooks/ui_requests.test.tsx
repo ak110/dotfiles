@@ -174,7 +174,7 @@ test("呼出しを識別できる報告でも時刻や項目の書式警告を�
   const clock = mock.clock(on);
   const id = "f".repeat(32);
   queue(on, "warn-session", id);
-  const responses: { reason: string; warnings?: string[] }[] = [];
+  const responses: { reason: string }[] = [];
   on("session.id", () => ({ value: "warn-session" }));
   on("turn.start", (_$, e) => ({ turnId: e.turnId }));
   on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input: { message: "終了時刻は15:2xです。\n気付いた改善点:\n- 未処置", tool_use_id: "toolu_warn" }, expires: 99999999999 }) }));
@@ -185,8 +185,6 @@ test("呼出しを識別できる報告でも時刻や項目の書式警告を�
   expect(responses.length).toBe(1);
   assertOutputPolicy("send_first", responses[0]?.reason ?? "");
   expect(responses[0]?.reason).not.toContain("時刻の一部が伏せ字");
-  const warnings = (responses[0]?.warnings ?? []).join("\n");
-  expect(warnings).toBe("");
   expect(responses[0]?.reason).not.toContain("未処置");
 });
 
@@ -394,12 +392,10 @@ test("会話の再開後は置いた行が無い送達本文をツール入力�
   on("ui.place", () => ({ value: { isPlaced: true, requestId: "placed-row" } }));
   const resumed = await $.ui.render({ surface: "terminal", component: "ToolUse", requestId: "use-resumed", props: call("再開後に読む本文") });
   expect(JSON.stringify(resumed)).toContain('"Markdown","props":{"text":"再開後に読む本文"}');
-  // 稼働中の送達で本文を置いた後は、同じ本文のツール行を描き替えない。
   await $.turn.start({ text: "操作", turnId: "resume-turn" });
   await clock.advance(100);
   const live = await $.ui.render({ surface: "terminal", component: "ToolUse", requestId: "use-live", props: { ...call("稼働中に置いた本文"), tool_use_id: "use-live" } });
   expect(JSON.stringify(live)).not.toContain('"Markdown"');
-  // 再開前に同じ本文を送った別の呼出しは、稼働中の送達の後も元の位置に描く。
   const earlier = await $.ui.render({ surface: "terminal", component: "ToolUse", requestId: "use-earlier", props: { ...call("稼働中に置いた本文"), tool_use_id: "use-earlier" } });
   expect(JSON.stringify(earlier)).toContain('"Markdown","props":{"text":"稼働中に置いた本文"}');
 });
@@ -527,38 +523,3 @@ for (const [label, stored, text] of [
     expect(rendered).not.toContain("送達時刻");
   });
 }
-
-test("過去の誤検出申告の有無によらず報告を表示し書式警告を出さない", async ($, on) => {
-  mock.env(on, { HOME: "/home/tester" });
-  const clock = mock.clock(on);
-  let id = "1".repeat(32);
-  const session = "misdetection";
-  const message = "期待: 一覧を表示する。\n原因: 引用である。\n対策: 引用はそのままにする。\n終了時刻の例は15:2x。";
-  let skipped: string[] = [];
-  const responses: { ok: boolean; warnings?: string[] }[] = [];
-  let placements = 0;
-  on("session.id", () => ({ value: session }));
-  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
-  on("fs.exists", () => ({ value: true }));
-  on("fs.list", () => ({ value: [{ name: `ui-request-${session}-${id}.txt`, kind: "file", size: 1, mtimeMs: 0, isLink: false }] }));
-  on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input: {
-    message, tool_use_id: "call", misdetection_checks: skipped,
-  }, expires: 99999999999 }) }));
-  on("fs.write", (_$, e) => { if (e.path.includes("/ui-response-")) responses.push(JSON.parse(e.text)); return { value: undefined }; });
-  on("ui.place", () => { placements++; return { value: { isPlaced: true, requestId: "placed-row" } }; });
-  await $.turn.start({ text: "操作", turnId: "misdetection-turn" });
-  await clock.advance(100);
-  expect(responses[0]?.ok).toBe(true);
-  expect(placements).toBe(1);
-  expect(responses[0]?.warnings ?? []).toEqual([]);
-  id = "2".repeat(32);
-  skipped = ["clock-claim"];
-  await clock.advance(100);
-  await clock.advance(100);
-  expect(responses[1]?.ok).toBe(true);
-  expect(placements).toBe(2);
-  expect(responses[1]?.warnings?.join("\n") ?? "").not.toContain('check="clock-claim"');
-  const rendered = JSON.stringify(await $.ui.render({ surface: "terminal", component: "Placed", requestId: "placed-row",
-    props: { plugin: "agent-toolkit", id } }));
-  expect(rendered).toContain(JSON.stringify(message));
-});

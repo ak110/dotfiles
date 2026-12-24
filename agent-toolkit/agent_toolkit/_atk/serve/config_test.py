@@ -59,7 +59,6 @@ async def test_read_routes_remain_available_during_entry_removal(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ファイル削除と競合した一覧はスナップショット、詳細は404を返す。"""
     entry = entry_path(tmp_path, "entry.md")
     original = "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n本文\n"
     entry.write_text(original, encoding="utf-8")
@@ -103,7 +102,6 @@ async def test_unrelated_runtime_error_is_not_classified_as_edit_conflict(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """競合以外のRuntimeErrorを409へ誤分類しない。"""
     operations = wi_operations.Operations(tmp_path)
     entry_path(tmp_path, "entry.md").write_text("---\ntype: awi\nstate: inbox\n---\n\n本文\n", encoding="utf-8")
 
@@ -147,8 +145,6 @@ async def test_invalid_json_returns_json_error(tmp_path: pathlib.Path) -> None:
 
 @pytest.mark.asyncio
 async def test_lock_timeout_returns_conflict(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """変更操作が上限まで待ってもロックを取得できない競合を、JSON 409応答へ変換する。"""
-
     def edit(
         _state: str,
         _filename: str,

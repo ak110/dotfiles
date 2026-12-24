@@ -7,7 +7,6 @@ from typing import Any
 from agent_toolkit._common import message_format as _message_format
 
 IMPROVEMENT_MARKER = "気付いた改善点:"
-"""メインと委譲先が改善機会を報告する行の先頭。長い本文の短縮でも実際の行を保持する。"""
 
 _RUNTIME_INSERTED_PREFIXES = (
     "You are Codex, an agent based on GPT-6.",
@@ -61,7 +60,6 @@ def is_runtime_inserted_text(text: str) -> bool:
 
 
 def is_runtime_generated(entry: dict[str, Any]) -> bool:
-    """Claude Codeが付けた挿入本文の構造標識を判定する。"""
     origin = entry.get("origin")
     return (
         entry.get("isMeta") is True
@@ -71,8 +69,6 @@ def is_runtime_generated(entry: dict[str, Any]) -> bool:
     )
 
 
-# 委譲先は返却契約の行頭形式に加え、Markdownの箇条書きの項目記号を付けて報告することがある。
-# 行頭0〜3スペースの後の`- `・`* `・`+ `・`1. `・`1) `を項目記号とし、4スペース以上とタブはコード例として除く。
 _REPORT_LINE = re.compile(r"^ {0,3}(?:(?:[-*+]|\d+[.)])[ \t]+)?(.*?)\s*$")
 _LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d+[.)])[ \t]")
 

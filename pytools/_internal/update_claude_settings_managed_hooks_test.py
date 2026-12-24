@@ -1,9 +1,3 @@
-"""update_claude_settings: 管理対象フック検証テスト。
-
-TestRemovedHookCommands、TestWarnOrphanDotfilesHookCommands、TestNormalizeManagedHooks を含む。
-テストは update_claude_settings_test.py から分割。
-"""
-
 import json
 import logging
 import typing
@@ -19,7 +13,6 @@ _PROD_MANAGED_SETTINGS = _REPO_ROOT / "share" / "claude_settings_json_managed.js
 
 
 def _run(tmp_path: Path, managed: dict, existing: dict | None = None) -> dict:
-    """update_claude_settings でマージしてターゲット結果を返す。"""
     return run_update_claude_settings(tmp_path, managed, existing)
 
 
@@ -42,7 +35,6 @@ class TestRemovedHookCommands:
 
     @pytest.mark.parametrize("old_command", [_LEGACY_PRETOOLUSE_COMMAND, _EXIT_CODE_PRETOOLUSE_COMMAND])
     def test_removes_legacy_pretooluse_command_and_keeps_the_current_one(self, tmp_path: Path, old_command: str) -> None:
-        """旧コマンド（実在検査を持たない形式と終了コード2を引き継ぐ形式）だけを除き、配布原本の現行コマンドを1件だけ残す。"""
         override = typing.cast(
             "dict",
             _substitute_home_placeholder(json.loads(self._POSIX_MANAGED_SETTINGS.read_text(encoding="utf-8"))),
@@ -115,7 +107,6 @@ class TestWarnOrphanDotfilesHookCommands:
     def test_does_not_warn_for_commands_present_in_either_platform_source(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """posix・win32いずれかの原本に存在するコマンドは警告しない。"""
         managed_path = tmp_path / "managed.json"
         managed_path.write_text("{}", encoding="utf-8")
         posix_path = tmp_path / "managed.posix.json"

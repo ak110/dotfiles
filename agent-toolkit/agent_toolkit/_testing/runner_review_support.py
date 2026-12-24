@@ -1,5 +1,3 @@
-"""runnerで動いた実行レビューの記録を作る、レーンの試験の補助。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 from agent_toolkit._agents_server import peer_sessions, service_state, state_resume
@@ -7,7 +5,6 @@ from agent_toolkit._common import agents_db
 
 
 def record_review(tree: str, *bodies: str, name: str = "conversation", active: str = "2099-01-01") -> None:
-    """runnerで動いた実行レビューの、返却までの記録を担当のDBへ置く。  pyfltr: allow-comment"""
     requests = [f"再レビューせよ\nround: {number}" for number in range(2, len(bodies) + 1)]
     resume = state_resume.SessionResumeState(
         session_id=name,

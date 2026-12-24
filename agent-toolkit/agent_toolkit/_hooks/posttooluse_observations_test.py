@@ -1,5 +1,3 @@
-"""posttooluse_observationsの契約テスト。"""
-
 import asyncio
 import json
 import pathlib
@@ -249,7 +247,6 @@ class TestAgentsServerSessionState(_TestAgentsServerSessionStateSupport):
 
     @pytest.mark.asyncio
     async def test_expired_kill_clears_pending_observation(self, tmp_path: pathlib.Path) -> None:
-        """期限切れsessionへのkill成功応答で未観測状態を解消する。"""
         sid = "pending-expired-kill"
         remote_session_id = "remote-expired-kill"
         started = _run(

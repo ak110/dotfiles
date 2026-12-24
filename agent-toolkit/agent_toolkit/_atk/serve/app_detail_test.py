@@ -11,7 +11,6 @@ from agent_toolkit._testing.serve_support import _three_screen_app, _write_detai
 
 @pytest.mark.asyncio
 async def test_detail_api_preserves_frontmatter_order_cycles_and_mapping_keys(tmp_path: pathlib.Path) -> None:
-    """詳細HTTP APIはfrontmatterの順序、循環参照、非文字列キーを保持して返す。"""
     _write_detail_entry(
         tmp_path,
         "---\n"

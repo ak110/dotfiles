@@ -1,10 +1,5 @@
-"""停止を確認できなかった記録済み実行の所有対象を、起点の消滅後も再試行できるよう保存する。
-
-記録済み実行の起点（委譲先CLIや`atk run-skill`の子）が終了しても、子孫が残るか生成停止を確認できない場合がある。
-起点が消えると子孫は親を失い、起点のPIDから辿れなくなる。
-停止で一度所有した対象をPIDと起動時刻の組で残し、同じ起点の次の停止でその対象を回収し直す。
-記録は`recorded_process`が書き、登録簿（`session_registry`）が回収待ちの委譲先CLIを実行中として扱う判定に読む。
-両者の循環参照を避けるため、記録の読み書きだけを本モジュールへ分ける。
+"""記録は`recorded_process`が書き、登録簿（`session_registry`）が回収待ちの委譲先CLIを実行中として扱う判定に読む。
+両者の循環参照を避けるため、記録の読み書きだけを本モジュールへ分ける。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -24,11 +19,9 @@ _DIRECTORY = "recorded-process-reclaim"
 
 @dataclasses.dataclass(frozen=True)
 class ReclaimRecord:
-    """起点の停止で回収できなかった所有対象と、生成停止を確認できなかった理由。
-
-    `unreaped`は回収（親による待機）を確認できなかった直接の子である。スレッドグループのリーダーだけが
-    終了した多スレッドの子はzombieと表示されたまま他のスレッドが動くため、`targets`と同じzombie除外で
-    終了済みと扱わず、同じPID世代が残る間は回収待ちとする。
+    """`unreaped`は回収（親による待機）を確認できなかった直接の子である。
+    スレッドグループのリーダーだけが終了した多スレッドの子はzombieと表示されたまま他のスレッドが動くため、`targets`と
+    同じzombie除外で終了済みと扱わず、同じPID世代が残る間は回収待ちとする。 pyfltr: allow-comment(判断の理由)
     """
 
     targets: tuple[process_identity.ProcessIdentity, ...]

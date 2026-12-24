@@ -1,5 +1,3 @@
-"""WindowsのOpenSSH（`ssh.exe`）経由でもリモートPOSIXシェルの引数引用が崩れないことを検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import os
@@ -30,7 +28,6 @@ _EXPECTED_WITH = [
 
 
 def _msys_openssh_split(cmdline: str) -> list[str]:
-    """Windowsの`list2cmdline`出力を受けるOpenSSH（MSYS/Cygwin系`ssh.exe`）の引数分割を模す。  pyfltr: allow-comment"""
     args: list[str] = []
     current: list[str] = []
     in_quote = False
@@ -71,7 +68,6 @@ def _msys_openssh_split(cmdline: str) -> list[str]:
 
 
 def _windows_ssh_posix_tokens(remote_elements: Sequence[str]) -> list[str]:
-    """`ssh`の末尾要素列をWindowsコマンドライン経由でリモートPOSIXシェル相当へ分解する。  pyfltr: allow-comment"""
     cmdline = subprocess.list2cmdline(["ssh", "remote-host", *remote_elements])
     ssh_argv = _msys_openssh_split(cmdline)
     remote_command = " ".join(ssh_argv[2:])

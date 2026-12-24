@@ -174,7 +174,6 @@ async def test_plan_links_checks_independent_attachments_concurrently(
     index_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """付属計画候補は一つずつ待たず、同時に存在確認を開始する。"""
     del index_path
     root = tmp_path / "plans"
     root.mkdir()
@@ -213,7 +212,6 @@ def test_resolve_under_root_rejects_traversal(tmp_path: pathlib.Path, rel: str) 
 
 
 def test_synchronized_root_keeps_only_the_oldest_host(tmp_path: pathlib.Path) -> None:
-    """ホスト間で同期されるrootの同名ファイルは、作成日時が最も古いホストの1件へ絞る。"""
     del tmp_path
 
     def entry(host: str, source_id: str, path: str, ctime: float) -> plans_roots.FileEntry:
@@ -339,7 +337,6 @@ async def test_local_watch_acquisition_and_release_are_owned(
 
 @pytest.mark.asyncio
 async def test_remote_watch_cleanup_collects_all_failures(tmp_path: pathlib.Path, index_path: pathlib.Path) -> None:
-    """終了済みの監視失敗を全件受領し、参照を回収してからまとめて返す。"""
     del index_path
     context = _context(tmp_path)
 

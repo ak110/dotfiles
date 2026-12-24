@@ -1,8 +1,5 @@
-"""Claude SDKの起動設定と親設定の継承。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
 import contextlib
 import os
 import pathlib
@@ -51,7 +48,6 @@ def _settings_from_cmdline(cmdline: bytes) -> str | None:
 
 
 def _parent_settings() -> str | None:
-    """親Claude Codeの起動引数からsettingsファイルを返す。"""
     caller = runtime_environment.current()
     if caller is not None:
         settings = caller.parent_settings
@@ -66,8 +62,6 @@ def _parent_settings() -> str | None:
     return _settings_from_cmdline(cmdline)
 
 
-# CLIのstdoutの1行にはモデルへ渡らないtool_use_result（EditのoriginalFile等）も含まれる。
-# CLIが編集できる最大1GiBのファイルと差分が収まる4GiBを指定する。事前のメモリー確保ではない。
 _MAX_BUFFER_SIZE = 4 * 1024**3
 
 
@@ -92,7 +86,7 @@ def _build_options(
     共有状態を所有するManagerから受け取ったrootを委譲先へ渡す。
     親の`--settings`層へ同じenvを合成し、ユーザー・project設定のenvより優先させる。
     親を取得・解析できない場合はenvだけのsettingsを使う。
-    合成した設定は内容をargvへ展開せず、起動ごとに作成した所有者だけが読めるファイルを渡す。pyfltr: allow-comment
+    合成した設定は内容をargvへ展開せず、起動ごとに作成した所有者だけが読めるファイルを渡す。
     軽量起動はSkillを明示除外し、基準の参照にはReadを使う。
 
     起動区分によらず権限モードをbypass系にしない。Claude Codeのセッション間メッセージの受信方針は、
@@ -101,6 +95,7 @@ def _build_options(
     初期化を完了できない。この保留動作は起動区分によらず同じである。
     2026-09-15の計測では`bypassPermissions`の起動が6回中6回とも初期化の時間切れで終わり、権限モードだけを変えると完了した。
     `crossSessionInbound`で受信を拒否する案は、追加設定ファイルとユーザー設定のどちらで与えても解消しなかった。
+    pyfltr: allow-comment(判断の理由)
     """
     from claude_agent_sdk import ClaudeAgentOptions
 
@@ -118,15 +113,14 @@ def _build_options(
     cli_instructions = cli_runtime_instructions(plugin_root)
     # CLIのturn状態の報告（`SystemMessage`のsubtype `session_state_changed`）を受け取る。
     # Claude Agent SDKはこの変数がない場合だけ報告を自身の判定用に要求し、呼び出し側のストリームから除く。
-    # 結果の公開の判定に`idle`を使うため、全起動区分で有効にする（`_run`の`ResultMessage`の分岐を参照）。
+    # pyfltr: allow-comment(外部制約)
     env[_ENV_EMIT_SESSION_STATE_EVENTS] = "1"
     if root_session_id is not None:
         env[_delegated_session.OWNER_SESSION_ENV] = root_session_id
-    # 委譲先のプロンプトキャッシュ保持期間を`mode`ごとに固定する。評価順序は`_common/wait_schedule.py`のdocstringが定める。
-    # 軽量起動（探索委譲とシェル実行委譲）は連続する要求の間隔が短く、5分でも失効しないため、書き込み単価の低い側を選ぶ。
+    # 軽量起動（探索委譲とシェル実行委譲）は連続する要求の間隔が短く、5分でも失効しないため、書き込み単価の低い
+    # 側を選ぶ。
     # 通常起動は配下のサブエージェントへユーザー設定ファイルの指定が届かないため、1時間を明示する。
-    # 前提が成立しなくなった場合は、軽量起動で連続する要求の間隔が5分を超える事象、または通常起動の配下サブエージェントが
-    # 1時間で書き込む事象を、セッション記録の`message.usage.cache_creation`から観測できる。
+    # pyfltr: allow-comment(判断の理由)
     lightweight = profile == "lightweight"
     if lightweight:
         env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
@@ -139,7 +133,6 @@ def _build_options(
         "effort": cast(_EffortLevel, effort),
         "resume": session_id,
         "permission_mode": "auto",
-        # 起動直後の可用性待機をAPIの応答開始（`message_start`）で打ち切るため、部分出力のイベントを受け取る。
         "include_partial_messages": True,
         "env": env,
         "plugins": [{"type": "local", "path": str(plugin_root)}],
@@ -157,7 +150,6 @@ def _build_options(
         options["extra_args"] = {"debug-file": str(debug_file)}
     if (cli_path := shutil.which("claude", path=cli_env["PATH"])) is not None:
         options["cli_path"] = cli_path
-    # 起動時に継承環境から除いた接続値は、選択した接続へだけ明示的に戻す。
     connection = connection_settings.Connection(connection_kind, api_env_file, isolation_env_files)
     isolate_auth = connection.kind != "inherit"
     selected_environment = connection_settings.connection_environment(child_environment.inherited(), connection)
@@ -168,7 +160,6 @@ def _build_options(
     else:
         env.update({key: value for key, value in selected_environment.items() if key not in os.environ})
     env.update(connection_settings.connection_overrides(connection))
-    # Code Modeは対話ターミナル専用であり、親の通常起動設定をSDKの委譲へ適用しない。
     env["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] = "0"
     if lightweight:
         options.update(

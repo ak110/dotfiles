@@ -168,7 +168,6 @@ def test_tokens_match_stats_total(
 ) -> None:
     claude, codex, _ = dataset
     events = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")
-    # 既存CLIは標準のsessions配置を使うため、同じrolloutをその配置へ移す。
     codex_home = codex.parent / "codex-home"
     codex.rename(codex_home)
     sessions = codex_home / "sessions"
@@ -252,7 +251,6 @@ def test_coverage_reports_missing_weeks(dataset: tuple[Path, Path, Path], capsys
 def test_agy_delegate_keeps_runtime_coverage(
     dataset: tuple[Path, Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """探索rootの外にあるAntigravityの委譲先も、トークンと被覆範囲へ加える。"""
     claude, _, _ = dataset
     identity = "22222222-2222-4222-8222-222222222222"
     time = "2026-10-06T13:00:00Z"
@@ -305,7 +303,6 @@ def test_adoption_counts_rename_into_adopted(dataset: tuple[Path, Path, Path], c
 def test_bundle_adopted_before_its_origin_is_not_counted(
     dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """束ねた代表の採用の後、集計の期間を過ぎてから元のAWIが採用されても、代表を数えない。  pyfltr: allow-comment"""
     _, _, repo = dataset
     counts = []
     for origin_state in ("pending", "adopted"):
@@ -486,7 +483,6 @@ def test_history_git_failure_reports_reason(
 def test_history_invalid_wi_identifies_path_and_commit(
     dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], invalid: str
 ) -> None:
-    """WI配置のYAML・状態の不正は所在付きで失敗し、正常な集計と誤認させない。"""
     claude, codex, repo = dataset
     relative = "2026/10/20261013-120000-001.md"
     path = repo / relative

@@ -1,5 +1,3 @@
-"""UWIの詳細を開いたまま、送信・聞き直し・外部の更新・前後の移動を続けられることを確かめる。  pyfltr: allow-comment"""
-
 import asyncio
 import json
 import os
@@ -67,7 +65,6 @@ async def _open(harness: _BrowserHarness, path: pathlib.Path, *, waiting: bool =
 
 
 async def _screenshot(page: playwright.async_api.Page, name: str) -> None:
-    """`CHAT_EVIDENCE`を渡した時だけ、今の幅の画面をライトとダークで保存する。  pyfltr: allow-comment"""
     if not (directory := os.environ.get("CHAT_EVIDENCE")):
         return
     assert page.viewport_size is not None
@@ -101,11 +98,9 @@ async def test_sent_posts_line_up_and_only_current_choices_are_offered(
     await _expect(choices).to_have_count(0)
     await _expect(detail.locator("#detail-announcement")).to_have_text(f"{path.name}へ回答しました。")
     await _expect(page.locator("#operation-notice")).to_be_hidden()
-    # 自分の投稿は右、エージェントの投稿は左に寄る。  pyfltr: allow-comment
     agent, own = [await posts.nth(index).bounding_box() for index in (0, 1)]
     assert agent is not None and own is not None
     assert own["x"] > agent["x"] and abs(own["x"] + own["width"] - agent["x"] - agent["width"]) < 1
-    # 答え終えた問いの選択肢は、押すと読める。ほかの項目の更新では閉じない。  pyfltr: allow-comment
     await _expect(past.locator("ul")).to_be_hidden()
     await past.locator("summary").click()
     await _expect(past.locator("ul")).to_contain_text("日付順の説明")
@@ -121,7 +116,6 @@ async def test_sent_posts_line_up_and_only_current_choices_are_offered(
     assert _own(path) == ["日付順", "古い順は不要です。"]
     await _screenshot(page, "2-sent")
 
-    # 直前の投稿を編集する間は、その問いの選択肢を使える。  pyfltr: allow-comment
     await detail.get_by_role("button", name="この回答を編集").click()
     await _expect(choices).to_have_text(["日付順", "名前順"])
     await _expect(detail.get_by_role("button", name="送信", exact=True)).to_be_visible()
@@ -153,7 +147,6 @@ async def test_draft_survives_updates_and_is_sent_after_reading_new_post(
     notice, alert = detail.locator("#detail-status"), detail.locator("#detail-alert")
     await answer.fill("書きかけ")
 
-    # エージェントが着手しただけなら何も言わず、そのまま送れる。  pyfltr: allow-comment
     _set_entry_state(path, "processing")
     harness.current_state.publish()
     await _expect(detail.locator("#detail-state")).to_have_attribute("data-state", "processing")
@@ -173,20 +166,17 @@ async def test_draft_survives_updates_and_is_sent_after_reading_new_post(
     await _expect(answer).to_be_focused()
     await _expect(answer).to_have_value("書きかけ")
 
-    # 画面へ届く前に着手だけされていれば、押した1回で送れる。  pyfltr: allow-comment
     _set_entry_state(path, "inbox")
     await send.click()
     await _expect(posts).to_have_count(4)
     await _expect(alert).to_be_hidden()
     assert _own(path) == ["日付順", "書きかけ"]
 
-    # 画面へ届く前に投稿されていれば、送らずに見せる。  pyfltr: allow-comment
     await answer.fill("続きの返信")
     _agent_posts(path, "送る直前の返事。")
     await send.click()
     await _expect(alert).to_contain_text("まだ送っていません")
     await _expect(posts).to_have_count(5)
-    # 読むべき投稿の頭が、知らせる文に隠れない。  pyfltr: allow-comment
     shown, notice_box = await posts.last.bounding_box(), await alert.bounding_box()
     assert shown is not None and notice_box is not None
     assert shown["y"] >= notice_box["y"] + notice_box["height"] - 1
@@ -374,13 +364,11 @@ async def test_closed_thread_folds_choices_and_moves_on(browser_harness: _Browse
     detail = await _open(harness, second)
     await detail.get_by_role("button", name="その対応で問題無い", exact=True).click()
     await detail.locator("#save-answer-button").click()
-    # 採用済みになっても閉じず、選択肢だけが消える。  pyfltr: allow-comment
     await _expect(detail.locator("#detail-state")).to_have_attribute("data-state", "adopted")
     await _expect(detail.locator(".uwi-post-user")).to_have_count(1)
     assert wi_entries.entry_state_of(second) == "adopted"
     await _expect(detail.locator("#answer-choices")).to_be_hidden()
     await _screenshot(page, "6-adopted")
-    # 一覧から外れた項目から、元の並びの前後へ移れる。  pyfltr: allow-comment
     await detail.locator("#waiting-next-button").click()
     await _expect(detail.locator("#detail-filename")).to_have_text(third.name)
     await detail.locator("#waiting-previous-button").click()
@@ -388,7 +376,6 @@ async def test_closed_thread_folds_choices_and_moves_on(browser_harness: _Browse
     await _expect(detail.locator("#waiting-previous-button")).to_be_disabled()
     assert _own(first) == [] and _own(third) == []
 
-    # 答えずに閉じられた問いの選択肢も畳む。返信はできる。  pyfltr: allow-comment
     _set_entry_state(first, "rejected")
     harness.current_state.publish()
     await _expect(detail.locator("#detail-state")).to_have_attribute("data-state", "rejected")

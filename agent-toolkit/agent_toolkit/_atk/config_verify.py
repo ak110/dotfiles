@@ -1,5 +1,3 @@
-"""保存した値が実効値になったかを確かめ、一時指定・環境変数などの優先元を示す。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 from agent_toolkit._atk import config_defaults
@@ -43,7 +41,6 @@ def mutable_source(key: str, local: dict[str, str], shared: dict[str, str], temp
 
 
 def override_note(key: str) -> str:
-    """保存値を外しても一時指定・環境変数が実効値を決めているときに、その優先元を示す文を返す。  pyfltr: allow-comment"""
     path = _config_settings.shared_settings_path()
     shared = _config_settings.load_shared_settings(path) if path is not None else {}
     source = mutable_source(key, _config_settings.load_config(), shared, usage_settings.temporary_settings())

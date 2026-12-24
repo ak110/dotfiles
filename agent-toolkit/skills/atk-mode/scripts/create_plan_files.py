@@ -25,7 +25,6 @@ from agent_toolkit._plan import (  # noqa: E402
 )
 
 PLAN_STEM_PLACEHOLDER = "__PLAN_STEM__"
-"""本文中で最終計画stemが未確定であることを示す固定プレースホルダー。"""
 
 _TOKEN_RE = re.compile(r"[0-9a-f]{4}\Z")
 _FORBIDDEN_NAME_CHARACTERS = frozenset('/\\:*?"<>|')
@@ -47,7 +46,7 @@ class PlanCreationError(_next_action.ActionableError):
 
 
 class _CandidateCollision(Exception):
-    """候補stemが既存ファイルまたは競合で利用できないことを示す。"""
+    pass
 
 
 def _validate_plan_name(plan_name: str) -> str:
@@ -81,7 +80,6 @@ def named_plan_name(plan_name: str, *, now: datetime.datetime | None = None) -> 
 
 
 def _resolved_plans_root(home: pathlib.Path | str | None, directory: _plan_file.PlanDirectory) -> pathlib.Path:
-    """`~/.claude/plans`を解決し、`~/.claude`外へのsymlinkを拒否する。"""
     home_path = pathlib.Path(home).expanduser() if home is not None else None
     claude_root = _host_homes.claude_config_dir(home=home_path).resolve(strict=False)
     plans_root = _plan_file.working_lists_root(home_path, directory).resolve(strict=False)
@@ -100,7 +98,6 @@ def _require_plans_root_path(path: pathlib.Path, plans_root: pathlib.Path) -> No
 
 
 def _read_source(path: pathlib.Path | str) -> bytes:
-    """一時領域の入力本文をUTF-8として読み取る。"""
     source = pathlib.Path(path).expanduser()
     content = source.read_bytes()
     content.decode("utf-8")
@@ -117,7 +114,6 @@ def _candidate_is_taken(directory: pathlib.Path, stem: str) -> bool:
 
 
 def _write_temporary(directory: pathlib.Path, stem: str, suffix: str, content: bytes) -> pathlib.Path:
-    """本文を同一ディレクトリの排他的な一時ファイルへ書き込む。"""
     file_descriptor, raw_path = tempfile.mkstemp(prefix=f".{stem}.", suffix=suffix, dir=directory)
     path = pathlib.Path(raw_path)
     try:
@@ -176,12 +172,6 @@ def _finalize_candidate(
     home: pathlib.Path | str | None,
     creation_date: datetime.date | None,
 ) -> tuple[pathlib.Path, ...]:
-    """同じstemの全ファイルを排他的に確定し、途中失敗時に部分成果を残さず返す。
-
-    確定した計画が基準を満たすと確認した後、この計画バンドルを所有するセッションと、
-    連続する直接編集を判定する処理が読むセッション状態を記録する。
-    所有セッションを解決できない環境では記録を書かず、作成そのものは成功として扱う。
-    """
     main_path = directory / _bundle_kinds.MAIN.name_for(stem)
     targets = [(main_path, main_content, f"{_bundle_kinds.MAIN.suffix}.tmp")]
     plan_targets = tuple(targets)
@@ -203,7 +193,6 @@ def _finalize_candidate(
             temporary_paths.append(_write_temporary(directory, stem, suffix, content))
 
         for (path, content, _suffix), temporary_path in zip(targets, temporary_paths, strict=True):
-            # 既存の計画を上書きしないよう、置換するatomic_writeではなくos.linkで置く。  pyfltr: allow-comment
             try:
                 os.link(temporary_path, path)
             except FileExistsError as error:
@@ -238,12 +227,6 @@ def create_plan_files(
     max_attempts: int = _DEFAULT_MAX_ATTEMPTS,
     creation_date: datetime.date | None = None,
 ) -> tuple[pathlib.Path, ...]:
-    """入力本文を`~/.claude/plans`へ作成し、確定済みパスを返す。
-
-    ``main_source``はmanaged-tempの中にあるUTF-8本文を指す。
-    private-notesは既存の可搬参照の妥当性を判定するときだけ使い、計画本文は`~/.claude/plans`へ保存する。
-    ``creation_date``は命名と同時に確定した保存日付とし、完全stemだけで日付を決められない場合は省く。
-    """
     if max_attempts <= 0:
         raise ValueError("max_attemptsは1以上にしてください")
     name = _validate_plan_name(plan_name)

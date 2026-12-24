@@ -70,9 +70,7 @@ def test_adoption_leaves_the_unchecked_condition_in_a_dated_entry(notes: pathlib
 
     original, body = _read(_find(notes, "entry.md"))
     result = body[body.index("## 処理結果") :]
-    # 元のAWIだけを読んだ人にも、確かめ終えたように見えない。  pyfltr: allow-comment
     assert original["state"] == "adopted" and "未確認で残る" in result and _NEW in result and "実装と試験を確かめた" in result
-    # 公開後の一時の枝の掃除が、枝とWIの対応をここから読む。  pyfltr: allow-comment
     assert original["merge_branch"] == "handoff/lane-01"
 
     created, text = _read(_find(notes, _NEW))
@@ -86,7 +84,7 @@ def test_adoption_leaves_the_unchecked_condition_in_a_dated_entry(notes: pathlib
     }
     assert _PROCEDURE in text and "## ユーザー発言の逐語引用\n\n> 警告を出さないで" in text
     assert readiness.calculate_readiness(notes, None).blocked_reasons[_NEW] == "cooldown-until"
-    assert not frontmatter.is_counted_adoption(created)
+    assert not frontmatter.counted_adoptions({_NEW: created}, {})
 
 
 def test_failed_check_becomes_an_ordinary_entry_to_fix(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
@@ -113,7 +111,6 @@ def test_follower_waiting_for_the_result_keeps_waiting(notes: pathlib.Path, tmp_
 
 
 def _is_ready(notes: pathlib.Path, name: str) -> bool:
-    """一覧とprocess-loopが読む2つの経路で、同じ判定になることも確かめる。  pyfltr: allow-comment"""
     direct = readiness.calculate_readiness(notes, None)
     indexed, warnings = EntryIndex(notes).scan(WI_STATES)
     assert not warnings
@@ -134,7 +131,6 @@ def test_follower_waits_for_the_check_whenever_it_was_added(notes: pathlib.Path,
             _entry(notes, "result.md", "## 再確認の手順\n\n結果を見る", **waiting)
             _entry(notes, "code.md", "本文", depends_on=["entry.md"])
     assert _is_ready(notes, "code.md") and not _is_ready(notes, "result.md")
-    # 不合格で通常のAWIに変わり、そこからさらに確認を分けても、最後の確認まで待つ。  pyfltr: allow-comment
     draft = tmp_path / "fix.md"
     draft.write_text(f'---\nobserves: ""\n---\n{_read(_find(notes, _NEW))[1]}\n### 結果\n\n警告が2行ある\n', encoding="utf-8")
     assert _run(tmp_path, "edit", _NEW, "--body-file", str(draft)) == 0
@@ -163,7 +159,6 @@ def test_reopened_entry_gets_a_new_check_after_the_old_one_ended(
     assert _run(tmp_path, "adopt", "entry.md") == 0
     assert _run(tmp_path, closing, _NEW) == 0
     assert _run(tmp_path, "return-to-inbox", "entry.md", "--state", "adopted") == 0
-    # 分け直さずに採用した時は、終わった確認で確かめる予定があるように書かない。  pyfltr: allow-comment
     assert _run(tmp_path, "adopt", "entry.md") == 0
     assert f"`{_NEW}`で確かめる" not in _read(_find(notes, "entry.md"))[1]
     assert _run(tmp_path, "return-to-inbox", "entry.md", "--state", "adopted") == 0

@@ -9,7 +9,6 @@ import pytest
 from agent_toolkit._agents_server import (
     codex_resume_state,
     handoff_next_action,
-    retained_results,
     session_handoff,
     shared_layout,
     state,
@@ -17,6 +16,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._testing import agents_wait_support, legacy_registry, legacy_status_files
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex", "agy", "opencode", "unknown"])
@@ -60,7 +60,6 @@ def test_result_guidance_preserves_backend_availability_contract(
     ],
 )
 def test_result_guidance_distinguishes_resume_failure(error: dict[str, str], expected: str | None) -> None:
-    """終了時もwriter競合の解放条件を保持し、既存の引き継ぎ案内と区別する。"""
     action = handoff_next_action.result_next_action(
         {"session_id": "predecessor", "engine": "codex", "status": "failed", "error": error}
     )
@@ -75,7 +74,6 @@ def test_result_guidance_distinguishes_resume_failure(error: dict[str, str], exp
 
 @pytest.mark.parametrize("session_id", [None, "", 0])
 def test_result_guidance_omits_handoff_without_predecessor_id(session_id: Any) -> None:
-    """前任のsession_idが無い失敗では、`handoff_from: null`の案内を出さない。"""
     result = {
         "engine": "codex",
         "status": "failed",
@@ -133,8 +131,8 @@ def test_result_guidance_offers_the_handoff_for_runner_agents() -> None:
 
 
 def _record_successor(predecessor: str, successor: str, state_root: pathlib.Path | None) -> None:
-    session_registry.publish(
-        predecessor, state=session_registry.PublicationState.RESULT_FAILED, engine="codex", turn_seq=1, state_root=state_root
+    legacy_registry.publish(
+        predecessor, state=legacy_registry.PublicationState.RESULT_FAILED, engine="codex", turn_seq=1, state_root=state_root
     )
     assert session_registry.claim_handoff(predecessor, state_root=state_root) == ("claimed", None)
     assert session_registry.finish_handoff(predecessor, successor, state_root=state_root) == successor
@@ -147,10 +145,6 @@ def _assert_successor_guidance(action: str | None) -> None:
 
 
 def test_result_guidance_points_to_registered_successor(tmp_path: pathlib.Path) -> None:
-    """後任の確定前は初回の引き継ぎを、確定後は同じ前任から起動し直さず既存の後任を案内する。  pyfltr: allow-comment
-
-    2026-11-29、後任の起動後に回収した前任の終了結果が引き継ぎを案内し、同じ前任から後任が2件起動した。
-    """
     result = {
         "session_id": "predecessor",
         "engine": "codex",
@@ -165,7 +159,6 @@ def test_result_guidance_points_to_registered_successor(tmp_path: pathlib.Path) 
 
 @pytest.mark.parametrize("status", ["failed", "interrupted", "completed"])
 def test_wait_collection_keeps_body_and_points_to_registered_successor(tmp_path: pathlib.Path, status: str) -> None:
-    """`atk agents wait`が回収する前任の結果は、本文を保ったまま後任の確定前後で次の操作だけを変える。  pyfltr: allow-comment"""
     result = {"session_id": "predecessor", "status": status, "agent_message": "前任の返却"}
     before = wait_output.with_result_next_action(dict(result), tmp_path)
     assert before["agent_message"] == "前任の返却"
@@ -179,7 +172,6 @@ def test_wait_collection_keeps_body_and_points_to_registered_successor(tmp_path:
 def test_retained_and_restored_results_point_to_registered_successor(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """退避結果と管理サービスの復元結果も、前任の登録から同じ判定を得る。  pyfltr: allow-comment"""
     state_root = state_paths.state_dir()
     path = shared_layout.results_directory("root", state_root) / "predecessor.json"
     finalized_at = "2026-11-29T03:00:00Z"
@@ -206,8 +198,8 @@ def test_retained_and_restored_results_point_to_registered_successor(
     )
 
     def collect(turn_seq: int) -> tuple[dict[str, Any], dict[str, Any]]:
-        retained_results.publish_result(path, {**body, "turn_seq": turn_seq})
-        taken, error = retained_results.take_result("root", "predecessor", "root.json", collector="test", state_root=state_root)
+        legacy_status_files.publish_result(path, {**body, "turn_seq": turn_seq})
+        taken, error = agents_wait_support.take_result("root", "predecessor", "root.json", state_root=state_root)
         assert error is None and taken is not None
         restored = AgentsServerManager._stopped_result_response(resume_state)
         assert restored is not None
@@ -229,13 +221,9 @@ def test_retained_and_restored_results_point_to_registered_successor(
 def test_result_guidance_asks_review_successor_for_current_round_inputs(
     tmp_path: pathlib.Path, task_role: str | None, expected: bool
 ) -> None:
-    """実行レビューの前任だけ、今の`round`・`対象HEAD`・`前回確認版`を後任の`prompt`へ書く案内を足す。  pyfltr: allow-comment
-
-    2026-12-08、round5の途中で止まった担当の後任が、前任の最初の依頼にあったround1の対象HEADで判定した。
-    """
-    session_registry.publish(
+    legacy_registry.publish(
         "predecessor",
-        state=session_registry.PublicationState.RESULT_FAILED,
+        state=legacy_registry.PublicationState.RESULT_FAILED,
         engine="codex",
         turn_seq=1,
         launch_info=session_registry.LaunchInfo(prompt="依頼", task_role=task_role),

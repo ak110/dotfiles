@@ -18,7 +18,6 @@ from pytools.markdown_viewer import _cli, _render
         ("empty.md", "", 0, (), None),
         ("tiny.md", "x", 0, ("<p>x</p>",), None),
         ("strikethrough.md", "通常 ~~取消~~\n", 0, ("<s>取消</s>",), None),
-        # 表示契約: 裸URL・www・メールアドレスをリンクへ変換しない
         (
             "autolink.md",
             "https://example.com www.example.com user@example.com\n",

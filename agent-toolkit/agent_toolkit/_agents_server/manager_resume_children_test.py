@@ -1,8 +1,5 @@
-"""`_agents_server/manager_resume.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import contextlib
 import functools
@@ -21,16 +18,12 @@ from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITra
 
 from agent_toolkit._agents_server import (
     claude,
-    manager_resume,
     manager_types,
     result_projection,
     resume_waits,
-    retained_results,
     shared_layout,
     shared_roots,
     state,
-    status_file,
-    wait_journal,
     wait_output,
     wait_output_tracking,
 )
@@ -41,7 +34,7 @@ from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import agents_wait_support, legacy_registry, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     _complete,
@@ -60,9 +53,8 @@ async def test_auto_resume_delivery_failure_terminates_as_failed(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """自動再開の配送失敗を保留本文と復旧情報付きの失敗として返す。"""
     _publish_recovered_session(monkeypatch, tmp_path, "child-terminal", "completed")
-    async with server_manager.AgentsServerManager(status_writer=None) as manager:
+    async with server_manager.AgentsServerManager() as manager:
         backend = FakeBackend(manager.sessions, "codex")
         _install_backend(manager, "codex", backend)
         session = state.SessionState("parent-session", str(tmp_path), engine="codex")
@@ -96,28 +88,27 @@ async def test_auto_resume_delivery_failure_terminates_as_failed(
 @contextlib.asynccontextmanager
 async def _delegate_with_child_writer(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, FakeBackend, state.SessionState, status_file.StatusFileWriter]]:
+) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, FakeBackend, state.SessionState, legacy_status_files.StatusFile]]:
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("claude", "model", "high")]
     )
-    writer = status_file.StatusFileWriter(
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    writer = legacy_status_files.StatusFile(
         {},
         shared_roots.StatusFileIdentity("root-session", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
-    async with server_manager.AgentsServerManager(writer) as manager:
+    async with legacy_status_files.serving(writer) as manager:
         backend = FakeBackend(manager.sessions, "claude")
         _install_backend(manager, "claude", backend)
-        writer.activate()
+        writer.flush()
         started = await manager.start("execute", "委譲する", str(tmp_path))
-        child_writer = status_file.StatusFileWriter(
+        child_writer = legacy_status_files.StatusFile(
             {},
             shared_roots.StatusFileIdentity("root-session", f"{started['session_id']}.json", started["session_id"]),
             state_root=tmp_path,
-            aggregate_seconds=0,
         )
-        child_writer.activate()
+        child_writer.flush()
         yield manager, backend, manager.sessions[started["session_id"]], child_writer
 
 
@@ -126,7 +117,6 @@ async def _delegate_with_child_writer(
 async def test_wait_delivers_final_body_without_consuming_child(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, child_finished: bool
 ) -> None:
-    """普通の最終本文を上流へ返しても、子の結果は元の所有者が回収できる。"""
     async with _delegate_with_child_writer(monkeypatch, tmp_path) as (manager, backend, delegate, child_writer):
         child = state.SessionState("grandchild", str(tmp_path), engine="claude", launch_kind="explore")
         child_writer.sessions[child.session_id] = child
@@ -145,11 +135,10 @@ async def test_wait_delivers_final_body_without_consuming_child(
         if not child_finished:
             _complete(child, message="子の結果")
             child_writer.flush()
-        recovered, error = retained_results.take_result(
-            "root-session", child.session_id, f"{delegate.session_id}.json", collector="test", state_root=tmp_path
+        recovered, error = agents_wait_support.take_result(
+            "root-session", child.session_id, f"{delegate.session_id}.json", state_root=tmp_path
         )
         assert error is None and recovered is not None and recovered["agent_message"] == "子の結果"
-        child_writer.deactivate()
 
 
 @pytest.mark.asyncio
@@ -173,12 +162,9 @@ async def test_wait_delivers_child_session_result_without_kill(
 
         _complete(child, message="子sessionの結果")
         child_writer.flush()
-        # 所有側が保持期限で解放した後も、終了時の結果ファイルを第2の根拠に終了と判定する。
-        session_registry.release(child.session_id, reason="retention_expired")
 
         pending = await manager_conversation.wait(manager, once=True)
 
-        # 子sessionの終了を観測した待機が、killを伴わずに継続指示を1回配送する。
         assert pending["status"] == "running"
         assert backend.send_calls == 1
 
@@ -191,102 +177,6 @@ async def test_wait_delivers_child_session_result_without_kill(
         assert response["status"] == "completed"
         assert response["agent_message"] == "子sessionを確認した最終結果"
         assert "error" not in response
-        child_writer.deactivate()
-        await manager.close()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["delivered", "not-journaled", "old-turn", "other-parent", "no-turn"])
-async def test_shared_wait_delivery_releases_tracking(monkeypatch, tmp_path, case):
-    async with _delegate_with_child_writer(monkeypatch, tmp_path) as (manager, backend, delegate, child_writer):
-        child = "grandchild"
-        delegate.live_child_session_ids.add(child)
-        resume_waits.begin_auto_resume_wait(delegate, {"status": "completed", "agent_message": "担当の最終結果", "error": None})
-        session_registry.publish(child, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path), turn_seq=2)
-        session_registry.release(child, reason="stopped")
-        parent = "different-parent" if case == "other-parent" else delegate.session_id
-        row: dict[str, object] = {"status": "completed", "session_id": child}
-        if case != "no-turn":
-            row["turn_seq"] = 1 if case == "old-turn" else 2
-        if case != "not-journaled":
-            wait_journal.record(
-                "root-session", [([f"end:{child}:2:2026-12-04T00:00:00+00:00"], row)], recipient=parent, state_root=tmp_path
-            )
-
-        response = await manager_conversation.wait(manager)
-        assert response["status"] == "completed" and response["agent_message"] == "担当の最終結果"
-        if case == "delivered":
-            assert "error" not in response
-        else:
-            assert response["error"] == {"unobservedSessions": [child]}
-        assert not delegate.live_child_session_ids
-        assert backend.send_calls == 0
-        child_writer.deactivate()
-        await manager.close()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("restart_at", ["before_receipt_check", "after_receipt_check", "other_receipt_check"])
-async def test_journaled_delivery_preserves_restarted_child(monkeypatch, tmp_path, restart_at):
-    async with _delegate_with_child_writer(monkeypatch, tmp_path) as (manager, backend, delegate, child_writer):
-        children = {"child-a", "child-b"}
-        for child in children:
-            delegate.record_child_activity(child)
-        resume_waits.begin_auto_resume_wait(
-            delegate, {"status": "completed", "agent_message": "待機中: child-a", "error": None}
-        )
-        for child in children:
-            session_registry.publish(
-                child, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path), turn_seq=2
-            )
-        wait_journal.record(
-            "root-session",
-            [
-                ([f"end:{child}:2:2026-12-04T00:00:00+00:00"], {"status": "completed", "session_id": child, "turn_seq": 2})
-                for child in sorted(children)
-            ],
-            recipient=delegate.session_id,
-            state_root=tmp_path,
-        )
-        run = manager_resume.run_file_operation
-        checks = 0
-
-        async def reenter(function, /, *args, **kwargs):
-            nonlocal checks
-
-            def restart() -> None:
-                session_registry.publish(
-                    "child-a", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), turn_seq=3
-                )
-                wait_output_tracking.consume_agents_server_tool_result(
-                    delegate, "send_message", {"session_id": "child-a"}, {"delivery": "reply_started"}
-                )
-
-            checked_child = "child-b" if restart_at == "other_receipt_check" else "child-a"
-            observes_child = function is session_registry.resolve and args == (checked_child,)
-            checks += observes_child
-            at_boundary = observes_child and checks == 2
-            if at_boundary and restart_at != "after_receipt_check":
-                restart()
-            resolution = await run(function, *args, **kwargs)
-            if at_boundary and restart_at == "after_receipt_check":
-                restart()
-            return resolution
-
-        monkeypatch.setattr(manager_resume, "run_file_operation", reenter)
-        response = await manager_conversation.wait(manager, once=True)
-        assert response["status"] == "running"
-        assert delegate.live_child_session_ids == {"child-a"}
-        assert backend.send_calls == 0
-        session_registry.publish(
-            "child-a", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path), turn_seq=3
-        )
-        await manager._process_auto_resume()
-        assert backend.send_calls == 1
-        assert "終了したsession/thread: child-a\n" in backend.prompts[-1]
-        _complete(delegate, message="子の次のターンを回収した最終結果")
-        assert (await manager_conversation.wait(manager))["agent_message"] == "子の次のターンを回収した最終結果"
-        child_writer.deactivate()
         await manager.close()
 
 
@@ -295,11 +185,10 @@ async def test_child_collected_early_is_not_redelivered_and_remaining_child_resu
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """先に終了した子を同じturnの待機で回収した後、残る子の終了で1回だけ再開し、回収済みの子を再び示さない。"""
     async with _delegate_with_child_writer(monkeypatch, tmp_path) as (manager, backend, delegate, child_writer):
         children = {}
         for name in ("child-early", "child-late"):
-            child = state.SessionState(name, str(tmp_path), engine="claude", launch_kind="explore")
+            child = state.SessionState(name, str(tmp_path), engine="claude", launch_kind="explore", turn_seq=1)
             child_writer.sessions[name] = child
             children[name] = child
             wait_output_tracking.consume_agents_server_tool_result(
@@ -329,7 +218,6 @@ async def test_child_collected_early_is_not_redelivered_and_remaining_child_resu
         assert "child-late" in backend.prompts[-1]
         assert "child-early" not in backend.prompts[-1]
         assert not delegate.live_child_session_ids
-        child_writer.deactivate()
         await manager.close()
 
 
@@ -339,7 +227,7 @@ async def test_wait_and_monitor_send_child_completion_once(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, first_driver: str
 ) -> None:
     _publish_recovered_session(monkeypatch, tmp_path, "child-terminal", "completed")
-    async with server_manager.AgentsServerManager(status_writer=None) as manager:
+    async with server_manager.AgentsServerManager() as manager:
         backend = FakeBackend(manager.sessions, "claude")
         _install_backend(manager, "claude", backend)
         parent = state.SessionState("parent-session", str(tmp_path), engine="claude", turn_seq=2)
@@ -414,7 +302,7 @@ async def test_claude_child_completion_orders(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, first_driver: str, cancel_at: str, outcome: str
 ) -> None:
     _publish_recovered_session(monkeypatch, tmp_path, "child-terminal", "completed")
-    async with server_manager.AgentsServerManager(status_writer=None) as manager:
+    async with server_manager.AgentsServerManager() as manager:
         backend = manager._backend("claude")
         assert isinstance(backend, claude.ClaudeServerManager)
         parent = state.SessionState("parent-session", str(tmp_path), engine="claude", turn_seq=2)
@@ -574,9 +462,9 @@ async def test_claude_child_completion_orders(
                     assert (await manager_conversation.wait(manager))["agent_message"] == "再開後の結果"
                     if cancel_at == "書込み前" and first_driver == "monitor":
                         _publish_recovered_session(monkeypatch, tmp_path, "child-next", "completed")
-                        session_registry.publish(
+                        legacy_registry.publish(
                             "child-terminal",
-                            state=session_registry.PublicationState.from_status("completed", result_available=True),
+                            state=legacy_registry.PublicationState.from_status("completed", result_available=True),
                             engine="codex",
                             cwd=str(tmp_path),
                             model="model",
@@ -656,7 +544,7 @@ async def test_claude_child_completion_rehomes_only_after_unsent(
             return {}
 
     async with (
-        server_manager.AgentsServerManager(status_writer=None) as manager,
+        server_manager.AgentsServerManager() as manager,
         claude.ClaudeServerManager(manager.sessions, manager._condition, client_factory=Raw) as backend,
     ):
         _install_backend(manager, "claude", backend)
@@ -793,8 +681,9 @@ async def test_send_message_resumes_stopped_session(
     async with _manager_with_fake("codex") as (manager, backend):
         session = state.SessionState("stopped", str(tmp_path), engine="codex")
         _complete(session)
+        session.result_delivered = True
         manager.sessions[session.session_id] = session
-        await manager.stop(session.session_id)
+        await manager_conversation.release(manager, session.session_id)
 
         with caplog.at_level(logging.INFO, logger="agent-toolkit.agents-server.mcp"):
             response = await manager.send_message(session.session_id, "再開")
@@ -802,13 +691,12 @@ async def test_send_message_resumes_stopped_session(
         assert response["delivery"] == "reply_started"
         assert "previous_result" not in response
         assert backend.resume_calls == [session.session_id]
-        assert session.session_id not in manager.stopped_sessions
+        assert session.session_id not in manager.expired_sessions
         assert "session_transition event=resume session_id=stopped writer=mcp-manager status=running" in caplog.text
 
 
 @pytest.mark.asyncio
 async def test_resume_rejects_cwd_where_plugin_commands_fail(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """終了済みsessionの再開でも、起動コマンドが失敗する作業ディレクトリでは委譲先を再開しない。"""
     async with _manager_with_fake("codex") as (manager, backend):
         session = state.SessionState("saved-session", str(tmp_path), engine="codex", turn_seq=1)
         _complete(session, message="前のturn")
@@ -859,8 +747,7 @@ async def test_child_collected_by_background_agents_wait_is_not_unobserved(
     status: str,
     expected_unobserved: list[str] | None,
 ) -> None:
-    """登録簿と終了時の結果ファイルが消えた後も、背景待機の出力ファイルに終了行がある孫sessionは未観測にしない。"""
-    async with server_manager.AgentsServerManager(status_writer=None) as manager:
+    async with server_manager.AgentsServerManager() as manager:
         parent = state.SessionState("parent-session", str(tmp_path), engine="claude")
         parent.live_child_session_ids.add("child-session")
         output = tmp_path / "bqwu17av0.output"
@@ -886,12 +773,7 @@ async def test_child_collected_by_background_agents_wait_is_not_unobserved(
 async def test_child_set_updated_during_resolution_does_not_abort_wait(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """孫sessionの照会中に追跡集合が更新されても、待機の前進が例外で止まらない。
-
-    照会の`await`の間に委譲先の出力の追跡が同じ集合へ孫sessionを加えると、集合を直接回す実装は
-    `RuntimeError: Set changed size during iteration`で終わり、待機中の全担当を巻き込む。
-    """
-    async with server_manager.AgentsServerManager(status_writer=None) as manager:
+    async with server_manager.AgentsServerManager() as manager:
         parent = state.SessionState("parent-session", str(tmp_path), engine="claude")
         parent.live_child_session_ids.add("child-a")
         resume_waits.begin_auto_resume_wait(parent, {"status": "completed", "agent_message": "待機中: child-a", "error": None})
@@ -907,25 +789,4 @@ async def test_child_set_updated_during_resolution_does_not_abort_wait(
         await manager._advance_child_session_wait(parent)
 
         assert "child-b" in parent.live_child_session_ids
-        await manager.close()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("engine", ["codex", "claude"])
-async def test_send_message_does_not_restart_a_turn_recorded_as_running(
-    engine: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    """登録簿で実行中の会話へ追送すると、別のプロセスが動かすturnへ新しいturnを重ねる。  pyfltr: allow-comment"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    session_id = "01a0f953-44f1-7c23-91ce-7350e83c57ab"
-    session_registry.publish(
-        session_id, state=session_registry.PublicationState.PENDING_RUNNING, engine=engine, cwd=str(tmp_path), turn_seq=3
-    )
-    async with server_manager.AgentsServerManager(None) as manager:
-        backend = FakeBackend(manager.sessions, engine)
-        _install_backend(manager, engine, backend)
-        with pytest.raises(ValueError, match="error.recovery=turn_unobserved"):
-            await manager.send_message(session_id, "続行")
-        assert session_registry.resolve(session_id).state is session_registry.Resolution.RUNNING
-        assert not backend.resume_calls
         await manager.close()

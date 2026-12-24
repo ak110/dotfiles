@@ -1,8 +1,3 @@
-"""撤去表の全項目が登録日を持つことを確かめる不変条件テスト。  pyfltr: allow-comment
-
-期限の判定は日付で結果が変わるため、ここでは行わず定期実行のAuditへ置く（規則は`pytools/_internal/removal_registry.py`）。
-"""
-
 import datetime
 
 from pytools._internal import removal_registry_report

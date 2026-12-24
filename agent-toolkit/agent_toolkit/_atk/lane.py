@@ -234,7 +234,6 @@ def _without_execution_conditions(value: object) -> object:
 
 
 def _with_verification_summary(result: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    """検査ごとの終了コードの行を、統合の結果の先頭に置く。  pyfltr: allow-comment"""
     lines = verification_summary(result)
     return {"verification_summary": lines, **result} if lines else result
 
@@ -321,7 +320,6 @@ def dispatch(args: argparse.Namespace) -> int:
                 callers, target=target, discard=args.discard, force=force, reason=reason, early=args.early
             )
             if target is None:
-                # レーンの下位担当が残した試行も、同じ機会に試行の判定で回収する。  # pyfltr: allow-comment
                 result["trials"] = _trial_worktree.retry()
                 if args.repo is not None:
                     repo = args.repo.resolve()

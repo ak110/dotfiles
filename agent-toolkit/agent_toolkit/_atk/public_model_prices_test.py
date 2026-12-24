@@ -11,7 +11,6 @@ from agent_toolkit._atk.serve import sessions
 from agent_toolkit._common import model_pricing
 from agent_toolkit._testing.isolation import allow_usage_refresh
 
-# 2026年12月23日に取得した公開データの写し。標準以外の処理の単価は、priorityだけを残した。 pyfltr: allow-comment
 _PUBLIC: dict[str, dict[str, Any]] = {
     "gpt-6.2-sol": {
         "cache_creation_input_token_cost": 2.5e-06,
@@ -153,14 +152,12 @@ def test_saved_estimate_is_recalculated_after_a_public_price_is_found(
             thread.join()
         return result
 
-    # 取れない時は単価不明のまま示し、1日のうちは取り直さない。 pyfltr: allow-comment
     assert cost()["unknown_models"] == {"gpt-9-sol": 1}
     assert cost()["unknown_models"] == {"gpt-9-sol": 1}
     assert len(fetched) == 1
 
     saved = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps({**saved, "attempted_at": time.time() - 86_401}), encoding="utf-8")
-    # 直前の保存と更新時刻と大きさが同じになると、読み直しの対象にならない。 pyfltr: allow-comment
     os.utime(path, ns=(old, old))
     assert cost()["unknown_models"] == {"gpt-9-sol": 1}
     assert len(fetched) == 2

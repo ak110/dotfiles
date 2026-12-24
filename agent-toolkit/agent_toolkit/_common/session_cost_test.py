@@ -1,5 +1,3 @@
-"""Claudeの累積額と子孫の重複、応答別単価、未知モデルを費用の外部結果で検証する。"""
-
 import datetime
 from typing import Any
 
@@ -177,7 +175,6 @@ def test_sol_62_prices_full_request_at_context_boundary(uncached: int, expected:
     ],
 )
 def test_added_models_use_published_rates(model: str, count: int, short_write: int, expected: float) -> None:
-    """公式の料金表にある4区分の単価を、同数のトークンへ適用した金額と比べる。"""
     tokens: dict[str, int] = {name: count for name in model_pricing.TOKEN_COMPONENTS}
     assert model_pricing.response_price(model, tokens, short_write_tokens=short_write) == pytest.approx(expected)
 
@@ -327,7 +324,6 @@ def test_hydrogen_medium_standard_api_cost() -> None:
     ],
 )
 def test_agy_effort_suffix_uses_standard_api_cost(model: str, expected: float) -> None:
-    """agyの記録は推論強度の接尾辞付きのモデル名で残る（2026-12-16、単価不明70件の検知）。  pyfltr: allow-comment"""
     usage = {"input_tokens": 100_000, "cache_read_tokens": 200_000, "output_tokens": 1000}
     entry = {"step_update": {"step_type": "agent_response", "model": model, "usage": usage}}
     cost = session_cost.estimate_family([session_cost.CostRecord("root", "agy", [entry])])
@@ -348,7 +344,6 @@ def test_supplemental_prices_apply_only_to_the_displayed_estimate() -> None:
         shown = session_cost.estimate_family([record])
         assert model_pricing.response_price("gemini-4-neon", {"input_tokens": 1_000_000}) == 3
     assert shown["estimated_usd"] == pytest.approx(2) and "https://example.test/prices" in shown["pricing"]["sources"]
-    # 予算の判定は区間の外で計算し、外部の単価を使わない。 pyfltr: allow-comment
     assert session_cost.estimate_family([record])["unknown_models"] == {"gemini-9-neon-medium": 1}
 
 

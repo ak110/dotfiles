@@ -1,8 +1,3 @@
-"""`atk wi add`で保存したUWIが、ユーザーが普段見るatk serveの表示に出ることを確かめる。  pyfltr: allow-comment
-
-ユーザーは通常表示と判断待ちだけを見るため、保存直後にどちらにも出ない種類は読まれないまま残る。
-"""
-
 import pathlib
 
 import pytest
@@ -22,14 +17,8 @@ _BODIES = {
     "post-approval": (question_json("実施した対応で問題ありませんか？", POST_APPROVAL_CHOICES), "test"),
     "report": ("# 報告: 表示名を短くしました\n\n一覧の表示名を短くした。", "test"),
 }
-"""種類ごとの保存できる入力と投入元。種類を足したら、ここへ入力が無いため試験が失敗する。
-
-エージェントの問い（choice・post-approval）は質問の入力（JSON）で、yes-noはユーザー自身の問いとして本文で、報告は本文で投入する。
-pyfltr: allow-comment
-"""
 
 _NORMAL_VIEW = {"view": "normal", "type": "all", "status": "active", "answered": "all"}
-"""画面の通常表示が送る条件（`wi_list_render.js`の`buildQuery`）。  pyfltr: allow-comment"""
 
 
 @pytest.mark.parametrize("question_type", NEW_QUESTION_TYPES)

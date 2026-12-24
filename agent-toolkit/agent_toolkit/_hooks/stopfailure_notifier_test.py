@@ -1,8 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/stopfailure_notifier.py のテスト。
-
-利用上限の再開要求の作成条件と、それ以外の失敗で保存物を作成しないことを検証する。
-"""
-
 import json
 import pathlib
 import tempfile
@@ -82,7 +77,6 @@ def test_unidentified_interactive_failure_has_no_resume_request(
 def test_failure_does_not_create_a_log_or_transcript_summary(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, error: str
 ) -> None:
-    """再開要求の対象外の失敗では、一時領域と設定領域へ何も書かない。"""
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     temp = tmp_path / "temp"
     temp.mkdir()

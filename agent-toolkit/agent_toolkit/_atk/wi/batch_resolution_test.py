@@ -296,13 +296,13 @@ def test_cmd_add_batch_imports_undelivered_policy_with_guidance(
         "# 要求\n\n## 反映内容と反映先\n\n変更する。\n\n"
     )
     policy = "### 先行適用\n\n- 対象: target_repo\n- 根拠: a\n- 指示: b\n- 解除: c\n"
-    text = f"### valid.md\n{head}{policy}\n### misplaced.md\n{head}## 追記: 指示\n\n{policy}"
+    text = f"### valid.md\n{head}{policy}\n### incomplete.md\n{head}{policy.replace('- 根拠: a\n', '')}"
 
     batch.cmd_add_batch(_batch_args(tmp_path, text), notes, _FIXED_DT, tmp_path)
 
-    assert _saved_names(notes) == ["misplaced.md", "valid.md"]
+    assert _saved_names(notes) == ["incomplete.md", "valid.md"]
     error = capsys.readouterr().err
-    assert "misplaced.mdの`### 先行適用`" in error and "- 解除: <1行>" in error
+    assert "incomplete.mdの`### 先行適用`" in error and "- 解除: <1行>" in error
     assert "valid.md" not in error
 
 

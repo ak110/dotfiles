@@ -17,7 +17,7 @@ import psutil
 import pytest
 
 from agent_toolkit._common import agents_db, process_tree, session_activity, session_registry
-from agent_toolkit._testing import isolation, late_descendant
+from agent_toolkit._testing import isolation, late_descendant, legacy_registry
 from agent_toolkit._testing.hook_input_contract import build_hook_input
 
 
@@ -49,7 +49,6 @@ def test_native_claude_uses_its_launch_name_in_nested_host(monkeypatch) -> None:
 
 
 def _transcript(tmp_path: pathlib.Path, engine: str, session_id: str) -> pathlib.Path:
-    """2.1.291と0.147.0の記録形は_testing/delegated_threads.pyの採取済み入力にそろえる。"""
     path = tmp_path / f"{session_id}.jsonl"
     records: list[dict[str, Any]] = (
         [{"type": "assistant", "message": {"role": "assistant", "stop_reason": "end_turn", "content": []}}]
@@ -215,8 +214,8 @@ def test_loop_descendants_and_other_loop(tmp_path: pathlib.Path, monkeypatch: py
 
 
 def test_registry_active_child_and_terminal(tmp_path: pathlib.Path) -> None:
-    session_registry.publish(
-        "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="loop", state_root=tmp_path
+    legacy_registry.publish(
+        "child", state=legacy_registry.PublicationState.PENDING_RUNNING, launcher_session_id="loop", state_root=tmp_path
     )
     assert session_activity.scan_activity(state_root=tmp_path, processes=()).active_session_ids == {"child"}
     assert not session_activity.scan_activity(
@@ -224,7 +223,7 @@ def test_registry_active_child_and_terminal(tmp_path: pathlib.Path) -> None:
         processes=(),
         excluded_session_ids={"loop"},
     ).has_activity
-    session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
+    legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
     assert not session_activity.scan_activity(state_root=tmp_path, processes=()).has_activity
 
 
@@ -249,7 +248,6 @@ def test_parallel_child_hooks_keep_each_actor(tmp_path: pathlib.Path) -> None:
 def test_other_session_records_while_host_probe_blocks(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, event: str
 ) -> None:
-    """会話Aのホスト祖先探索が止まっている間も、同じ状態領域の会話Bの記録は共有ロックを待たずに完了する。"""
     probing = threading.Event()
     release = threading.Event()
     host = _host("claude")
@@ -342,9 +340,9 @@ def test_codex_parent_precedes_inherited_owner(tmp_path: pathlib.Path, monkeypat
 
 def test_registered_host_of_excluded_session_is_not_unknown(tmp_path: pathlib.Path) -> None:
     host = _host("codex")
-    session_registry.publish(
+    legacy_registry.publish(
         "own",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         processes=[host.identity],
         launcher_session_id="loop",
         state_root=tmp_path,
@@ -409,7 +407,6 @@ def _daemons(tmp_path: pathlib.Path) -> Iterator[list[session_activity.HostProce
 def test_daemons_reclaims_every_acquired_process_on_failure(
     monkeypatch: pytest.MonkeyPatch, stage: str, tmp_path: pathlib.Path
 ) -> None:
-    """2件目の獲得・利用・前段の解放で失敗しても、獲得済み全件の終了を確認する。"""
     acquired: list[subprocess.Popen[Any]] = []
     real_scope = process_tree.process_scope
     real_stop = process_tree.stop_owned_process
@@ -490,7 +487,6 @@ def test_host_processes_reads_current_generation_despite_cached_previous_generat
 
 
 def _chain(*items: str) -> list[session_activity.Ancestor]:
-    """`名前:PID`の並びを自プロセスから祖先の順に組む。名前の`*`はCodexの共有の`app-server`を表す。  pyfltr: allow-comment"""
     chain = []
     for item in items:
         name, pid = item.rsplit(":", 1)
@@ -532,12 +528,6 @@ def test_launched_by_agent_tool(chain: list[str], launcher: str | None, expected
 @pytest.mark.skipif(not os.path.exists("/proc/self/stat"), reason="実プロセスの名前をシンボリックリンクで与えるのはLinuxだけ")
 @pytest.mark.parametrize(("outer", "expected"), [("claude", True), ("bash", False)])
 def test_ancestors_detect_real_parent_engine(outer: str, expected: bool, tmp_path: pathlib.Path) -> None:
-    """実プロセスの祖先で判定する。  pyfltr: allow-comment
-
-    外側の名前だけを変え、内側の`codex`より上に別のエンジンがいる場合だけ外す。
-
-    試験の自プロセスは隔離で起動元の印を持つため、外側が`bash`の時は試験の起動元に左右されない。
-    """
     interpreter = pathlib.Path(sys.executable).resolve()
     for name in ("claude", "codex"):
         (tmp_path / name).symlink_to(interpreter)
@@ -560,8 +550,8 @@ def test_ancestors_detect_real_parent_engine(outer: str, expected: bool, tmp_pat
 
 
 def test_conversation_taken_over_by_a_runner_stays_active_while_the_agent_works(tmp_path: pathlib.Path) -> None:
-    session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
-    assert session_registry.release("child", reason="stopped", state_root=tmp_path)
+    legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
+    legacy_registry.release("child", reason="stopped", state_root=tmp_path)
     with agents_db.connect(tmp_path) as connection:
         agent_id = agents_db.adopt(
             connection,

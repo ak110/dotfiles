@@ -29,10 +29,6 @@ _BROKEN_STATE_NEXT_ACTION = recover_from_failure(
 
 
 def queued_session_ids(root: str, state_root: pathlib.Path | None) -> set[str] | None:
-    """rootの結果と通知の待ち行列にファイルを持つsessionを返す。読めない待ち行列があれば`None`（全sessionが候補）を返す。
-
-    結果と通知のファイル名は`<session_id>.json`か`<session_id>.<識別>.json`である。  pyfltr: allow-comment
-    """
     identifiers: set[str] = set()
     for directory in (shared_layout.results_directory(root, state_root), shared_layout.notices_directory(root, state_root)):
         try:
@@ -54,19 +50,10 @@ def _signature(path: pathlib.Path) -> tuple[int, int, int] | None:
 
 
 class Memo:
-    """待機の周回をまたいで、変わっていない記録の読み直しと照会を省く。  pyfltr: allow-comment
-
-    無変化の周回の仕事を引き取った子・登録だけの対象の数に比例させないために使う。
-    登録簿の記録は`atomic_write`で置き換わるため、inode・大きさ・更新時刻が同じ間は前に読んだ内容を使い、
-    記録が示す所有プロセスの生存だけを毎周確かめる（`session_registry.resolve_payload`）。
-    移譲の所有表は、データベースと付随ファイルの属性が変わるまで照会し直さない。
-    """
-
     def __init__(self) -> None:
         self._payloads: dict[pathlib.Path, tuple[tuple[int, int, int], Any]] = {}
         self._children: tuple[tuple[Any, ...], list[delegation_ownership.Transfer]] | None = None
         self.counts: dict[str, int | str] | None = None
-        """最後の`target_origins`が対象を決めるのに読んだ件数。0件の判定の診断へ判定に使った値を渡す。  pyfltr: allow-comment"""
 
     def load_registry(self, path: pathlib.Path) -> Any:
         signature = _signature(path)
@@ -93,7 +80,6 @@ class Memo:
 def _transfer_targets(
     recipient: str | None, state_root: pathlib.Path | None, memo: Memo
 ) -> dict[str, delegation_ownership.Transfer]:
-    """移譲で引き取った子のうち、稼働中か、移譲前の経路に未案内の結果か通知が残るものを返す。  pyfltr: allow-comment"""
     if recipient is None:
         return {}
     targets = {}
@@ -134,11 +120,6 @@ def target_origins(
     recipient_session_id: str | None,
     memo: Memo | None = None,
 ) -> tuple[dict[str, set[str]], dict[str, delegation_ownership.Transfer], tuple[str, WaitExit, str] | None]:
-    """現行の待機対象と由来、移譲で引き取った対象を返し、解釈不能な入力は理由・終了コード・次の操作の診断へ変換する。
-
-    登録簿が中断と解決したため解放した待機対象は、`interrupted_sessions`へ診断参照とともに加える。
-    待機の周回ごとに呼ぶ側は、同じ`memo`を渡して変わっていない記録の読み直しを省く。  pyfltr: allow-comment
-    """
     memo = Memo() if memo is None else memo
     listed, unread = wait_status.load_sessions(own_status_path)
     abandoned = listed is not None and not _written_recently(own_status_path)
@@ -156,7 +137,6 @@ def target_origins(
         )
     transferred = _transfer_targets(recipient_session_id, state_root, memo)
     transfers = delegation_ownership.lookup_many(listed_ids | result_ids | registered_ids, state_root)
-    # 古いhookが祖先の名前空間へ登録した対象は、本来の書込主体の通知を回収する権限を与えない。  # pyfltr: allow-comment
     owners = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions
     for session_id in registered_ids - transferred.keys():
         owner = owners.get(session_id, {}).get("owner_status_file")
@@ -182,7 +162,6 @@ def target_origins(
     queued: set[str] | None = set()
     registered_only = set(registered_ids) - listed_ids - result_ids - transferred.keys()
     if abandoned:
-        # 書き手が落ちて残った状態ファイルの担当も、登録簿で終わりを確かめる。  # pyfltr: allow-comment
         registered_only |= {
             session_id
             for session_id in listed_ids - result_ids - transferred.keys()
@@ -193,7 +172,6 @@ def target_origins(
     stranded: list[str] | None = None
     for session_id in registered_only:
         resolution = session_registry.resolve(session_id, state_root=state_root, load_payload=memo.load_registry)
-        # 委譲元のサーバーが替わると、終了時の結果は旧ルートに残る。回収するまで待機対象を解放しない。  # pyfltr: allow-comment
         if resolution.phase not in releasable or (
             session_id in listed_ids and resolution.phase not in session_registry.END_PHASES
         ):
@@ -246,11 +224,6 @@ def may_collect(
 
 
 def writer_backlog(root_session_id: str, writer: str, state_root: pathlib.Path | None = None) -> tuple[str, ...]:
-    """書込主体`writer`の宛先に残る待機の材料（状態ファイルのsession、未回収の結果、待機対象の登録）の識別を返す。
-
-    空なら、その書込主体で待っても回収できるものが無い。待つ側が前回の0件の終了と同じ値かを比べ、
-    変化の無い間は待機を起動し直さないために使う（古い登録だけが残る時の無益な起動を防ぐ）。  pyfltr: allow-comment
-    """
     listed = wait_status.read_sessions(shared_layout.status_directory(root_session_id, state_root) / writer) or []
     results = wait_status.retained_result_session_ids(
         shared_layout.results_directory(root_session_id, state_root), owner_status_file=writer
@@ -273,14 +246,6 @@ def absent_diagnostics(
     scope: str | None,
     counts: Mapping[str, int | str] | None,
 ) -> str:
-    """待機対象が0件と判定した時の判定値を1行にする。
-
-    `counts`は判定に使った`target_origins`の件数で、判定値として出す。
-    続く補足の他の書込主体に残る結果の件数は判定の後に読んだ値で、判定には使っていない。
-    待機の書込主体と結果の書込主体が一致しないと、結果が残っていても0件と判定され続けるため、
-    その食い違いを後から確かめられるようにする。  pyfltr: allow-comment
-    """
-
     def count(name: str) -> str:
         if counts is None:
             return "未取得"

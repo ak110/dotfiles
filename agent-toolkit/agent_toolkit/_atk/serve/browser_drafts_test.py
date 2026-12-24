@@ -1,5 +1,3 @@
-"""書きかけの入力が確認なしに残り、同じ所を開き直すと戻り、送信・保存が済むと出ないことを確かめる。  pyfltr: allow-comment"""
-
 import asyncio
 import json
 import pathlib
@@ -27,7 +25,6 @@ _AWI = "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: session
 
 
 def _prompts(page: playwright.async_api.Page) -> list[str]:
-    """出た確認と離脱の警告を集める。1件も出ないことを確かめるために使う。  pyfltr: allow-comment"""
     found: list[str] = []
 
     async def record(dialog: playwright.async_api.Dialog) -> None:
@@ -85,7 +82,6 @@ async def test_creation_comes_back_after_reload_until_it_is_added(
         {"name": "note.txt", "mimeType": "text/plain", "buffer": b"note"}
     )
     await _expect(content).to_have_value("続きは後で attachment:note.txt")
-    # pyfltr: allow-comment 添付の中身を残し終えてから読み直す。
     await _expect(content).to_have_attribute("data-draft-kept", "")
     await page.reload()
     await opener.click()
@@ -137,7 +133,6 @@ async def test_detail_field_comes_back_and_can_be_discarded(
     await control.fill(saved + "書きかけ")
     await detail.locator("#detail-close-button").click()
     await _expect(detail).to_be_hidden()
-    # pyfltr: allow-comment ほかのWIの同じ欄には出さない。
     await _open_target(browser_harness, "other.md")
     await start()
     await _expect(control).to_have_value(saved)
@@ -148,7 +143,6 @@ async def test_detail_field_comes_back_and_can_be_discarded(
     await _notice(detail).get_by_role("button", name="書きかけを捨てる").click()
     await _expect(control).to_have_value(saved)
     await _expect(control).to_be_focused()
-    # pyfltr: allow-comment 押し間違えても、書き始めるまでは元に戻せる。
     await _notice(detail).get_by_role("button", name="元に戻す").click()
     await _expect(control).to_have_value(saved + "書きかけ")
     await _notice(detail).get_by_role("button", name="書きかけを捨てる").click()
@@ -172,7 +166,6 @@ async def test_detail_field_comes_back_and_can_be_discarded(
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_reply_draft_reports_new_posts_and_keeps_a_lost_edit(browser_harness: _BrowserHarness) -> None:
-    """書いた後に届いた投稿を伝え、直せなくなった投稿の書きかけは、新しい投稿として先に出す。  pyfltr: allow-comment"""
     path = _entry_path(browser_harness.root, "target.md")
     mine = uwi_thread.user_post("元の回答")
     _thread(path, mine)
@@ -201,7 +194,6 @@ async def test_reply_draft_reports_new_posts_and_keeps_a_lost_edit(browser_harne
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_reply_already_posted_does_not_come_back(browser_harness: _BrowserHarness) -> None:
-    """応答を受け取る前に画面を離れても、届いていた投稿を書きかけとして出さない。  pyfltr: allow-comment"""
     page = browser_harness.page
     path = _entry_path(browser_harness.root, "target.md")
     _thread(path)
@@ -228,7 +220,6 @@ async def _fail_at_proxy(route: playwright.async_api.Route) -> None:
 @pytest.mark.parametrize("lost", ["connection", "proxy"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_unanswered_creation_does_not_claim_a_failure(browser_harness: _BrowserHarness, lost: str) -> None:
-    """追加の応答だけを失った時に、追加できなかったと言い切らず、確かめ方を示す。  pyfltr: allow-comment"""
     page = browser_harness.page
 
     async def lose(route: playwright.async_api.Route) -> None:
@@ -254,7 +245,6 @@ async def test_unanswered_creation_does_not_claim_a_failure(browser_harness: _Br
 
 
 async def _wait_out_retries(page: playwright.async_api.Page, alert: playwright.async_api.Locator) -> None:
-    """応答の届かない追加の送り直しが終わるまで、時計を進める。  pyfltr: allow-comment"""
     async with asyncio.timeout(20):
         while not await alert.is_visible():
             await page.clock.run_for(5_000)
@@ -263,7 +253,6 @@ async def _wait_out_retries(page: playwright.async_api.Page, alert: playwright.a
 @pytest.mark.parametrize("recovers", [True, False])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_creation_on_a_stalled_line_is_resent_or_gives_up(browser_harness: _BrowserHarness, recovers: bool) -> None:
-    """途絶えた接続の上で待ち続けず、回線が戻れば1件だけ追加し、戻らなければ入力を残して終える。  pyfltr: allow-comment"""
     page = browser_harness.page
     sent: list[str] = []
     stalled = asyncio.Event()
@@ -274,7 +263,6 @@ async def test_creation_on_a_stalled_line_is_resent_or_gives_up(browser_harness:
             return
         sent.append(route.request.headers["x-atk-creation-id"])
         if recovers and len(sent) == 1:
-            # サーバーは追加を終えたが、応答は届かない。  # pyfltr: allow-comment
             await route.fetch()
         if recovers and len(sent) > 1:
             await route.continue_()
@@ -325,7 +313,6 @@ async def test_proxy_error_leaves_adoption_unconfirmed(browser_harness: _Browser
 async def test_attachment_kept_after_adding_does_not_revive_the_draft(
     browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """添付を残し終える前に追加しても、追加済みの文を書きかけとして出さない。  pyfltr: allow-comment"""
     monkeypatch.setenv(
         config_settings.config_env_name("repositories"), json.dumps({"github.com/example/repo": {"edit": "awi"}})
     )
@@ -415,7 +402,6 @@ async def test_setting_draft_comes_back_but_secret_is_never_stored(screen_harnes
 @pytest.mark.parametrize("changed", ["", "value", "until"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_temporary_draft_reports_values_changed_elsewhere(screen_harness: _ScreenHarness, changed: str) -> None:
-    """一時指定の書きかけを戻した時に、書いた欄の保存値が外で変わっていれば、上書きする前に知らせる。  pyfltr: allow-comment"""
     page = screen_harness.page
     key = "codex_payg_weekly_budget_usd"
     before, after = "2099-01-02T03:04:05+00:00", "2099-02-03T04:05:06+00:00"

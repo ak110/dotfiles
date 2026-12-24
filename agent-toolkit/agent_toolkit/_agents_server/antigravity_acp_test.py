@@ -41,7 +41,6 @@ class _FakeAcpProcess:
     def write(self, data: bytes) -> None:
         message = json.loads(data)
         if "method" not in message:
-            # pyfltr: allow-comment クライアントから委譲先への要求への応答。記録してから保留中のプロンプトを終える。
             self.replies.append(message)
             self._feed({"jsonrpc": "2.0", "id": self._prompt_id, "result": {"stopReason": "end_turn"}})
             return
@@ -115,10 +114,6 @@ async def test_open_classifies_auto_mode_rejection(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("existing", [None, "conv-1"], ids=["new", "resume"])
 async def test_open_without_auto_mode_keeps_default_mode(existing: str | None) -> None:
-    """Auto modeを選べないホストでは`mode`を設定せずに会話を開き、候補の失敗にしない。  pyfltr: allow-comment
-
-    2026-12-15、Auto modeの無いホストでagyの委譲が`set_config_option`の拒否で毎回次の候補へ落ちていた。
-    """
     process = _FakeAcpProcess("default", _AUTO_MODE_REJECTION, offered_modes=_WITHOUT_AUTO)
     acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
     assert await acp.open(".", existing, "規範", None, None) == "conv-1"
@@ -145,7 +140,6 @@ async def test_open_without_auto_mode_keeps_default_mode(existing: str | None) -
 async def test_prompt_answers_permission_request_with_allow_option(
     options: list[dict[str, Any]], expected: dict[str, Any]
 ) -> None:
-    """承認要求を未対応で返さず、許可の選択肢で答える（委譲先は起動の引数で全ツールを自動承認する）。  pyfltr: allow-comment"""
     process = _FakeAcpProcess("default", None, offered_modes=_WITHOUT_AUTO, permission_options=options)
     acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
     await acp.open(".", None, "規範", None, None)
@@ -156,7 +150,6 @@ async def test_prompt_answers_permission_request_with_allow_option(
 
 @pytest.mark.asyncio
 async def test_prompt_cancels_permission_request_after_cancel() -> None:
-    """`session/cancel`の送信後に届いた承認要求は、許可の選択肢があっても`cancelled`で答える。  pyfltr: allow-comment"""
     options = [{"optionId": "once", "kind": "allow_once", "name": "Allow"}]
     process = _FakeAcpProcess("default", None, offered_modes=_WITHOUT_AUTO, permission_options=options)
     write = process.write
@@ -180,7 +173,6 @@ async def test_prompt_cancels_permission_request_after_cancel() -> None:
 
 @pytest.mark.asyncio
 async def test_open_does_not_load_without_load_session_capability() -> None:
-    """`loadSession`を示さないAgentへ`session/load`を送らない。  pyfltr: allow-comment"""
     process = _FakeAcpProcess("auto", None)
     _offer_auth_methods(process, [], load_session=False)
     acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
@@ -200,7 +192,6 @@ async def test_open_distinguishes_model_rejection_from_mode_rejection() -> None:
 
 
 def _offer_auth_methods(process: _FakeAcpProcess, methods: list[str], *, load_session: bool = True) -> None:
-    """偽のACPの`initialize`に、指定した認証方式を示させる。  pyfltr: allow-comment"""
     write = process.write
 
     def write_with_methods(data: bytes) -> None:
@@ -240,11 +231,6 @@ async def test_open_selects_gemini_api_key_through_acp_authentication(offered: b
 @pytest.mark.parametrize("existing", [None, "conv-1"], ids=["new", "resume"])
 @pytest.mark.parametrize("offered", [True, False])
 async def test_open_signs_in_with_stored_google_login_for_subscription(existing: str | None, offered: bool) -> None:
-    """サブスクリプションの接続は、会話を開く前にGoogleログインの方式で認証する。  pyfltr: allow-comment
-
-    agy 1.5.31のACPは、この認証要求が無いと保存済みのログインがあってもsession/newを
-    `Authentication required`（-32000）で拒否した（2026-12-16、euryale）。
-    """
     process = _FakeAcpProcess("auto", None)
     _offer_auth_methods(process, (["oauth-personal"] if offered else []) + ["gemini-api-key"])
     acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))

@@ -1,9 +1,3 @@
-"""`file_lock`モジュールの単体テスト。
-
-POSIX/NT両分岐のロック取得・解放、`rotate_if_needed`のローテーション動作を検証する。
-OS別ロック実装は実行環境のOSと一致する側のみ`pytest.mark.skipif`で有効化し、実際のロックAPI経由で検証する。
-"""
-
 import errno
 import multiprocessing
 import pathlib
@@ -21,8 +15,6 @@ def _append_record(path_text: str, record: str, max_bytes: int) -> None:
 
 
 class TestLockedRotateAndAppend:
-    """排他付きローテーションと追記の不可分性を検証する。"""
-
     def test_concurrent_writers_preserve_all_records_at_rotation_boundary(self, tmp_path: pathlib.Path) -> None:
         path = tmp_path / "parallel.log"
         max_bytes = 1_000
@@ -42,14 +34,11 @@ class TestLockedRotateAndAppend:
 
 
 class TestEnsurePlanLockIgnored:
-    """計画保存先リポジトリの管理ロック除外を検証する。"""
-
     @staticmethod
     def _exclude_path(repository: pathlib.Path) -> pathlib.Path:
         return repository / ".git" / "info" / "exclude"
 
     def test_preserves_existing_content_and_ignores_all_plan_locks(self, tmp_path: pathlib.Path) -> None:
-        """既存内容を保持し、root直下と年月階層のロックを版管理の対象外で除外する。"""
         git_repository.init_repository(tmp_path)
         exclude = self._exclude_path(tmp_path)
         exclude.write_bytes(b"existing-pattern")
@@ -133,7 +122,6 @@ class TestEnsurePlanLockIgnored:
         assert exclude.read_bytes() == updated
 
     def test_does_not_modify_repository_for_lock_outside_plans(self, tmp_path: pathlib.Path) -> None:
-        """`plans/`外の一般ロックでは除外設定も`.gitignore`も変更しない。"""
         git_repository.init_repository(tmp_path)
         exclude = self._exclude_path(tmp_path)
         recorded = exclude.read_bytes()
@@ -183,8 +171,6 @@ def test_rotate_if_needed_ignores_missing_file_and_rejects_multi_generation(tmp_
 
 
 class _FakeClock:
-    """実時間を進めずに待機の経過を再現する差し替え用の時計。"""
-
     def __init__(self) -> None:
         self.now = 0.0
         self.slept: list[float] = []
@@ -193,14 +179,11 @@ class _FakeClock:
         return self.now
 
     def sleep(self, seconds: float) -> None:
-        """指定秒だけ時刻を進め、待機した秒数を記録する。"""
         self.slept.append(seconds)
         self.now += seconds
 
 
 class TestAcquireWithDeadline:
-    """取得できない状態が続く場合に待機が有限時間で終わることを検証する。"""
-
     def test_timeout_raises_oserror_with_target_elapsed_and_errno(self) -> None:
         clock = _FakeClock()
 
@@ -245,14 +228,12 @@ class TestAcquireWithDeadline:
 
 
 def test_lock_target_returns_file_path(tmp_path: pathlib.Path) -> None:
-    """ファイルハンドルからロック対象のパスを返す。"""
     path = tmp_path / "lock"
     with open(path, "a+", encoding="utf-8") as fh:
         assert _file_lock.lock_target(fh) == str(path)
 
 
 def test_nonblocking_raises_when_already_locked(tmp_path: pathlib.Path) -> None:
-    """選択されたOS別実装が既存ロックへの非ブロッキング取得を拒否する。"""
     path = tmp_path / "lock"
     with open(path, "a+", encoding="utf-8") as fh1, open(path, "a+", encoding="utf-8") as fh2:
         _file_lock.acquire_lock(fh1)

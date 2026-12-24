@@ -14,12 +14,12 @@ from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.output_policy import guidance_text, guidance_variant, has_read_review_guidance
 from agent_toolkit._common.session_layout import valid_session_id
+from agent_toolkit._common.session_registry_records import InterruptionReason
 from agent_toolkit._common.session_state import read_state
 
-# 待機のコマンドも読むため、読み込むだけで配布物を保持する`plugin_root`は使わない。  pyfltr: allow-comment
+# 待機のコマンドも読むため、読み込むだけで配布物を保持する`plugin_root`は使わない。 pyfltr: allow-comment(判断の理由)
 _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTEXT_HANDOFF_CLASSIFICATION = "context_handoff"
-"""委譲先が会話の容量の区切りで、再開情報を残して未完の単位を返した時の続行できない区分。  pyfltr: allow-comment"""
 _CONTEXT_HANDOFF_ACTION = (
     "委譲先が会話の容量の区切りで未完の単位を返した（`context_handoff`）。"
     "同じsessionへ`send_message`で続けさせず、前任の終了を確かめてから`start`の`handoff_from`で後任へ"
@@ -29,28 +29,23 @@ RESEND_AFTER_WAIT_NEXT_ACTION = "`atk agents wait`で終了を観測してから
 
 
 def resend_after_wait(message: str) -> ActionableError:
-    """本文を渡す前に、実行中のturnの状態で拒否する例外。未配送の区分を付ける。  pyfltr: allow-comment"""
     return delivery_class.mark(ActionableError(message, next_action=RESEND_AFTER_WAIT_NEXT_ACTION), delivery_class.RESENDABLE)
 
 
 CLAUDE_CHILD_COMPLETION_DELIVERY_ERROR = "claude_child_completion_delivery"
-"""turnが中断中または未終了のため継続要求を受け付けない場合の次の操作。MCP層と各backendが共有する。"""
 CLAUDE_REFUSAL_ERROR = "claude_refusal"
-"""Claudeが依頼を拒否して終えたturn（`stop_reason`が`refusal`）のエラーの区分。  pyfltr: allow-comment"""
 CLAUDE_REFUSAL_NEXT_ACTION = (
     "安全分類器が委譲先のClaudeの応答を止めた。ツールやAPIの失敗ではなく、終わっていなかったツール呼び出しは実行されていない。"
     "`agent_message`と、操作の対象の状態を確かめる。止められた内容は、言い換えても出し直さない。"
     "それを要しない残りだけを、同じセッションへの追送ではなく新しいセッションで進め、止められた部分を報告に書く"
 )
 CLAUDE_UNCHECKED_ERROR = "auto_mode_unchecked"
-"""返却は届いたが、auto modeが確認できず実行されなかった呼び出しがあるturnの注記の区分。  pyfltr: allow-comment"""
 CLAUDE_UNCHECKED_NEXT_ACTION = (
     "auto modeが確認できず実行されなかったツール呼び出しがある（ツール名は`error.message`）。"
     "担当が出し直して実行できたかは示されないため、返却の本文と操作の対象の状態を確かめる"
 )
 
 
-# レビューを目的とするsessionのlabelの末尾。`start`のlabelの凡例と、`<役割名>.subagent.md`から生成するlabelがこの末尾を持つ。
 REVIEW_LABEL_SUFFIX = "-review"
 
 
@@ -144,10 +139,6 @@ def result_guidance_presented(result: object) -> set[str]:
 
 
 def keeps_own_procedure(recipient: str | None) -> bool:
-    """受け取る側が、使うスキルを宣言した役割の担当かを返す。  pyfltr: allow-comment
-
-    その役割は採否の決め方を自分の手順に持ち、一覧に無いスキルを起動できないため、資料を開かせる案内を渡さない。
-    """
     if recipient is None or not valid_session_id(recipient):
         return False
     info = session_registry.resolve_conversation(recipient).resume_info
@@ -194,7 +185,6 @@ def concise_review_receipt(result: dict[str, Any], recipient: str | None) -> dic
 
 
 def _without_review_receipt(result: dict[str, Any]) -> dict[str, Any]:
-    """保存済みの待機表明に付いたレビュー受領案内だけを、回復して出力するときにも除く。"""
     result = dict(result)
     action = result.get("next_action")
     if isinstance(action, str):
@@ -214,7 +204,6 @@ def _without_review_receipt(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def is_finalized_wait_statement(result: Mapping[str, Any]) -> bool:
-    """完了の形で公開された結果が、再開結果ではなく保留していた待機表明か返す。"""
     error = result.get("error")
     return (
         result.get("status") == "completed"
@@ -235,7 +224,6 @@ def has_unobserved_children(result: Mapping[str, Any]) -> bool:
 
 
 def visible_result_lines(message: str) -> list[str]:
-    """返却本文の行を、コードブロックの中の行だけ空にして返す。  pyfltr: allow-comment"""
     lines: list[str] = []
     fence = ""
     for line in message.splitlines():
@@ -259,14 +247,11 @@ RESULT_MARKER = re.compile(
     r"|\A\s*(?:完了[:：]|不?合格\s*$)",
     re.MULTILINE,
 )
-"""完了・判定・続行不能・待機のどれかを書いた所。行の中の位置は問わず、雛形の`<値>`は数えない。  pyfltr: allow-comment"""
 
 
 def result_lines(message: str) -> list[str]:
-    """結果を読む行を、箇条書きや強調の記号を除いて返す。  pyfltr: allow-comment
-
-    コードブロックの外に結果の行があれば外だけを、なければ囲んだ中も読む。
-    囲みの中は引用のこともあるが、返却の全体を囲んで書く担当もいるためである。
+    """コードブロックの外に結果の行があれば外だけを、なければ囲んだ中も読む。
+    囲みの中は引用のこともあるが、返却の全体を囲んで書く担当もいるためである。 pyfltr: allow-comment(判断の理由)
     """
     lines = visible_result_lines(message)
     if not RESULT_MARKER.search("\n".join(lines)):
@@ -275,7 +260,6 @@ def result_lines(message: str) -> list[str]:
 
 
 def reported_classifications(message: str) -> set[str]:
-    """続行不能の申告の区分を返す。区分のない理由だけの申告は空文字列で示し、申告がなければ空とする。  pyfltr: allow-comment"""
     lines = result_lines(message)
     found = {match[1] for line in lines if (match := re.match(r"続行できない区分[:：]\s*([A-Za-z_]+)", line))}
     if not found and any(re.match(r"続行できない理由[:：]\s*(?!なし|<)\S", line) for line in lines):
@@ -288,9 +272,10 @@ def has_context_handoff(message: object) -> bool:
 
 
 def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[str, tuple[str, ...]]]:
-    """結果に添える受領時の案内を返す。  pyfltr: allow-comment
+    """結果に添える受領時の案内を返す。
 
     結果を返す処理はどれも`with_result_next_action`からこの判定を共有し、新しい状態やホスト別の判定は加えない。
+    pyfltr: allow-comment(判断の理由)
     """
     guidance: list[tuple[str, tuple[str, ...]]] = []
     if is_finalized_wait_statement(result):
@@ -334,7 +319,9 @@ def progress_excerpt(text: str) -> str:
 
 
 _ACTION_DETAIL_LIMIT = 200
-"""statuslineは表示幅で再度切り詰めるが、`show`の応答には停滞の切り分けに足りる長さを残す。  pyfltr: allow-comment"""
+"""statuslineは表示幅で再度切り詰めるが、`show`の応答には停滞の切り分けに足りる長さを残す。
+pyfltr: allow-comment(判断の理由)
+"""
 
 
 def action_detail(payload: Any, exclude: tuple[str, ...] = ()) -> str:
@@ -382,16 +369,14 @@ class Activity(TypedDict, total=False):
 
 
 class Interruption(TypedDict):
-    heldRepliesNotDelivered: NotRequired[object]
-    heldRepliesMessage: NotRequired[object]
     message: str
-    interruptionReason: session_registry.InterruptionReason
+    interruptionReason: InterruptionReason
     diagnostics: logging_config.DiagnosticReference
 
 
 class InterruptedTurn(TypedDict):
     turn_seq: int
-    interruptionReason: session_registry.InterruptionReason
+    interruptionReason: InterruptionReason
     diagnostics: Mapping[str, object]
 
 
@@ -406,14 +391,6 @@ def activity_projection(
     started_at: str | None,
     api_error: Mapping[str, Any] | None = None,
 ) -> Activity:
-    """最後の活動からの経過とAPI失敗を公開項目へ射影する。
-
-    停滞の判定入力は活動時刻とする。テキスト出力の時刻を判定入力にすると、
-    ツール呼び出しだけを長時間続ける正常なsessionを停滞と判定し、
-    委譲元が不要な催促と巻き取りへ進む。
-    `show`・`list`・`atk agents wait`・`atk agents list`は本関数を共有する。
-    呼び出し手段ごとに判定入力が分かれると、同じsessionへ異なる停滞の印が返る。
-    """
     del output_updated_at
     seconds_since_activity = elapsed_seconds(updated_at or started_at)
     if seconds_since_activity is None:
@@ -428,7 +405,6 @@ def activity_projection(
                 "http_status": api_error.get("http_status"),
                 "elapsed_seconds": elapsed,
             }
-            # 利用上限の解除待ちでは、種類と解除予定時刻を加えてAPI再試行と区別できるようにする。
             for key in (*API_ERROR_USAGE_LIMIT_KEYS, "retry_at"):
                 if api_error.get(key) is not None:
                     projection["api_error"][key] = api_error[key]
@@ -465,7 +441,7 @@ def public_result(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def interruption_error(
-    reason: session_registry.InterruptionReason,
+    reason: InterruptionReason,
     *,
     server_instance: str | None,
     turn_seq: int,
@@ -517,17 +493,12 @@ def refresh_error_diagnostics(error: Any) -> Any:
 
 
 def terminal_error_field(status: str | None, error: Any) -> ErrorField:
-    """CLIの`atk agents show`が状態ファイルから失敗の原因を読めるよう、終了したsessionの`error`を伏せて残す欄。
-
-    pyfltr: allow-comment
-    """
     if status not in turn_state.TERMINAL_STATUSES or not nonempty_error(error):
         return {}
     return {"error": refresh_error_diagnostics(redact_diagnostic_values(error))}
 
 
 def recorded_error_field(status: str | None, recorded: str | None) -> ErrorField:
-    """結果の回収と解放の後に残る登録簿の`terminal_error`から、`atk agents show`の`error`を作る。  pyfltr: allow-comment"""
     if recorded is None:
         return {}
     try:

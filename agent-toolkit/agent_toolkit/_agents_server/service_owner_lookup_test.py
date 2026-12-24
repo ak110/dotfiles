@@ -19,7 +19,6 @@ def _target(directory: pathlib.Path, instance: str) -> service_types.ReadyTarget
 
 
 def _record(directory: pathlib.Path, target: service_types.ReadyTarget, alternate: pathlib.Path | None = None) -> None:
-    """古い版の管理サービスが残す、所有者の記録を書く。  pyfltr: allow-comment"""
     path = service_owner_lookup._record_path(directory, target["server_instance"])
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps({**target, "owner_endpoint": None if alternate is None else str(alternate)}), encoding="utf-8")

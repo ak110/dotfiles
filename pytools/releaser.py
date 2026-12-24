@@ -1,10 +1,4 @@
 # PYTHON_ARGCOMPLETE_OK
-"""GitHub Actionsのrelease.yamlを安全に起動するreleaserコマンド。
-
-引数として`patch`/`minor`/`major`を渡すと、未コミット検査・デフォルトブランチ確認・
-push・CI完了待機を経てrelease.yamlをworkflow_dispatchで起動する。
-省略時はヘルプと未リリースコミット一覧を表示する。
-"""
 
 import argparse
 import collections.abc
@@ -34,8 +28,6 @@ from pytools._internal.release_publications import PublicationLookupError, Publi
 
 logger = logging.getLogger(__name__)
 
-# push直後はGitHub APIへのrun登録に数秒〜十数秒の遅延がある。
-# 60秒待っても出現しない場合はブランチフィルター等で対象外と判断してスキップする。
 _CI_RUN_APPEAR_TIMEOUT_SEC = 60
 _CI_RUN_APPEAR_INTERVAL_SEC = 5
 
@@ -46,7 +38,6 @@ _GH_READ_TIMEOUT_SEC = 60
 _BUMP_CHOICES = ("patch", "minor", "major")
 _RELEASE_WORKFLOW_FILENAME = "release.yaml"
 _RELEASE_WORKFLOW_RELATIVE = Path(".github/workflows") / _RELEASE_WORKFLOW_FILENAME
-# GitHub Actionsの実行中ステータス。これらが残っている間は完了扱いしない。
 _IN_PROGRESS_STATUSES = frozenset({"queued", "in_progress", "waiting", "requested", "pending"})
 
 _ACCEPTABLE_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
@@ -69,7 +60,6 @@ class _ReleaseTarget:
 
 
 def main() -> None:
-    """GitHub Actionsのリリースワークフローを安全に起動するエントリポイント。"""
     setup_logging(fmt="%(levelname)s: %(message)s")
     parser = _build_parser()
     enable_completion(parser)
@@ -379,7 +369,6 @@ def _push_to_remote() -> None:
 
 
 def _wait_for_ci(git_root: Path, target: _ReleaseTarget) -> None:
-    """release.yaml以外のworkflow runが完了するまで待機する。"""
     if not _has_non_release_workflow(git_root):
         logger.info("release.yaml以外のworkflowが無いためCI待機をスキップする。")
         return
@@ -402,7 +391,6 @@ def _wait_for_ci(git_root: Path, target: _ReleaseTarget) -> None:
 
 
 def _has_non_release_workflow(git_root: Path) -> bool:
-    """`.github/workflows/`にrelease.yaml以外のワークフローファイルが存在するか判定する。"""
     workflows_dir = git_root / ".github" / "workflows"
     if not workflows_dir.is_dir():
         return False
@@ -424,11 +412,6 @@ def _get_head_sha() -> str:
 
 
 def _get_release_workflow_name(target: _ReleaseTarget) -> str:
-    """`release.yaml`ワークフローの`name`をGitHub APIから取得する。
-
-    ワークフローがGitHub側へ未登録の場合はファイル名で代替する
-    （workflowName比較で`release.yaml`は使われないため副作用なし）。
-    """
     result = subprocess.run(
         [
             "gh",
@@ -452,8 +435,6 @@ def _get_release_workflow_name(target: _ReleaseTarget) -> str:
 
 
 class _WorkflowRun(TypedDict, total=False):
-    """`gh run list`の1件。ghが欠いた項目は未設定として扱う。  pyfltr: allow-comment"""
-
     databaseId: int
     status: str
     conclusion: str
@@ -463,8 +444,6 @@ class _WorkflowRun(TypedDict, total=False):
 
 
 class _RunState(TypedDict, total=False):
-    """`gh run view --json=status,conclusion,headSha`の応答。  pyfltr: allow-comment"""
-
     status: str
     conclusion: str
     headSha: str
@@ -494,7 +473,6 @@ def _run_gh_json_read(
         return result
 
     def retryable(error: Exception) -> bool:
-        # pyfltr: allow-comment ghの読取りだけなので、子プロセスの時間切れでも再送してよい。
         if isinstance(error, subprocess.TimeoutExpired):
             return True
         if isinstance(error, subprocess.CalledProcessError):
@@ -508,7 +486,6 @@ def _run_gh_json_read(
                     or 500 <= code <= 599
                     or code in network_failures.TRANSIENT_HTTP_STATUS_CODES
                 )
-            # pyfltr: allow-comment 既存のgh読取で復旧できた失敗は、共通の分類を広げずここで扱う。
             if re.search(r"\b(?:timeout|timed out|connection reset|connection refused|temporary failure|eof)\b", stderr):
                 return True
         return network_retry.is_transient_error(error)
@@ -573,9 +550,8 @@ def _list_runs_for_commit(
 
 
 def _select_ci_runs(runs: list[_WorkflowRun], release_name: str) -> list[_WorkflowRun]:
-    """リリース対象のcommitのCIの成否を表すrunを選ぶ。  pyfltr: allow-comment
-
-    定時の監査など、commitのpushと関係なく起動して既定の枝の先端に付くrunは数えない。
+    """定時の監査など、commitのpushと関係なく起動して既定の枝の先端に付くrunは数えない。
+    pyfltr: allow-comment(判断の理由)
     """
     return [
         run
@@ -597,7 +573,6 @@ def _wait_for_non_release_runs(target: _ReleaseTarget, release_name: str) -> lis
 
 
 def _wait_for_runs_complete(target: _ReleaseTarget, release_name: str) -> list[_WorkflowRun]:
-    """非release runがすべて完了するまで待機する。"""
     deadline = time.monotonic() + _CI_COMPLETE_TIMEOUT_SEC
     while time.monotonic() < deadline:
         runs = _list_runs_for_commit(target.gh_repo, target.sha)
@@ -615,7 +590,6 @@ def _wait_for_runs_complete(target: _ReleaseTarget, release_name: str) -> list[_
 
 
 def _check_runs_success(runs: list[_WorkflowRun]) -> None:
-    """workflowごとに最新runのconclusionを検査し、失敗があればエラーにする。"""
     latest_by_workflow: dict[str, _WorkflowRun] = {}
     for run in runs:
         name = str(run.get("workflowName") or "")
@@ -647,10 +621,8 @@ def _check_release_workflow(workflow_path: Path) -> None:
 
 
 def _validate_release_workflow_dict(data: object) -> None:
-    """`release.yaml`のパース済みデータを検証する。
-
-    PyYAMLは`on:`キーをYAML 1.1仕様の真偽値`True`へ強制変換するため、
-    `on`文字列キーと`True`キーの両方に対応する。
+    """PyYAMLは`on:`キーをYAML 1.1仕様の真偽値`True`へ強制変換するため、`on`文字列キーと`True`キーの両方に対応する。
+    pyfltr: allow-comment(外部制約)
     """
     if not isinstance(data, dict):
         raise _ReleaserError(
@@ -708,7 +680,7 @@ def _validate_release_workflow_dict(data: object) -> None:
 
 def _dispatch_release_workflow(target: _ReleaseTarget, bump: str) -> int:
     logger.info("release.yamlを起動する（%s %s %s、bump=%s）。", target.gh_repo, target.branch, target.sha, bump)
-    # 応答を失った場合もサーバー側では起動済みかもしれないため、POSTは再送しない。  pyfltr: allow-comment
+    # 応答を失った場合もサーバー側では起動済みかもしれないため、POSTは再送しない。 pyfltr: allow-comment(判断の理由)
     guidance = f"gh run list --repo={target.gh_repo} --workflow=release.yamlで確認し、確認前に再dispatchしないでください。"
     try:
         result = _run_release_command(
@@ -780,7 +752,6 @@ def _watch_run(
     sleep: collections.abc.Callable[[float], None] = time.sleep,
     random_uniform: collections.abc.Callable[[float, float], float] = random.uniform,
 ) -> None:
-    """`gh run watch --compact --exit-status` でrunの完了を待機する。"""
     logger.info("release run %s の完了を待機する。", run_id)
     for attempt in range(attempts):
         result = subprocess.run(
@@ -831,12 +802,10 @@ def _watch_run(
 
 
 def _sync_local_repo() -> None:
-    """現在branchのupstreamが属するリモートだけを取得し、上流branchへfast-forwardする。
-
-    `fetch.all`が有効なリポジトリでは引数なしの`git fetch`・`git pull`が全リモートを取得するため、
-    到達できない追加リモートがあるとリリース完了後の同期だけが失敗する。取得先はリモートを明示して1つに限定する。
-    限定先は`@{upstream}`と同じ`branch.<branch>.remote`から求める。固定名で取得すると、upstreamが別のリモートを
-    指す構成では取得されない古い追跡参照へのfast-forwardが成功扱いで終わり、ローカルが最新化されない。
+    """`fetch.all`が有効なリポジトリでは引数なしの`git fetch`・`git pull`が全リモートを取得するため、到達できない追加リ
+    モートがあるとリリース完了後の同期だけが失敗する。
+    固定名で取得すると、upstreamが別のリモートを指す構成では取得されない古い追跡参照へのfast-forwardが成功扱いで終わ
+    り、ローカルが最新化されない。 pyfltr: allow-comment(判断の理由)
     """
     logger.info("ローカルリポジトリを最新化する。")
     branch = _get_current_branch()
@@ -861,11 +830,6 @@ def _sync_local_repo() -> None:
 
 
 def _run_git_with_lock_recovery(args: list[str]) -> None:
-    """`git`の更新系コマンドを実行し、標準ロックの競合で失敗した場合は待機と回収の後に1回だけ再実行する。
-
-    Gitはロック作成に失敗した時点で変更を始めていないため、再実行は安全である。
-    標準エラーは取得して端末へ転送する。失敗は`subprocess.run(check=True)`と同じ`CalledProcessError`で報告する。
-    """
     for attempt in range(2):
         result = subprocess.run(args, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", check=False)
         stderr = result.stderr if isinstance(result.stderr, str) else ""

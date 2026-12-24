@@ -217,7 +217,6 @@ def test_temporary_failure_retries_and_failed_recipient_remains_pending_after_re
 
 @pytest.mark.asyncio
 async def test_shutdown_leaves_remaining_deliveries_to_the_next_start(tmp_path, monkeypatch):
-    """送信先が応答しない間に停止しても、送信中の1件だけを待ち、残りは次の起動で送る。  pyfltr: allow-comment"""
     push = web_push.WebPush(tmp_path)
     endpoints = [f"{ENDPOINT}/1", f"{ENDPOINT}/2"]
     for endpoint in endpoints:
@@ -248,7 +247,6 @@ async def test_shutdown_leaves_remaining_deliveries_to_the_next_start(tmp_path, 
 
 @pytest.mark.parametrize("failure", [requests.exceptions.SSLError("証明書を確かめられない"), 406])
 def test_failure_on_the_way_is_sent_again_after_recovery(tmp_path, monkeypatch, failure):
-    """購読のせいではない失敗（TLSの失敗と、WNSが406で知らせる頻度の超過）では、直った後に送り直す。  pyfltr: allow-comment"""
     _fast_retry(monkeypatch)
     push = web_push.WebPush(tmp_path)
     push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
@@ -285,7 +283,6 @@ def test_refusal_stays_on_the_subscription_until_a_delivery_succeeds(tmp_path, m
 
     monkeypatch.setattr(web_push, "_send", send)
     push.scan([])
-    # 1回の走査に2件あっても、1件目で付けた印のために2件目の宛先を見失わない。 pyfltr: allow-comment
     push.scan([{**UWI, "filename": "a.md"}, {**UWI, "filename": "b.md"}])
     assert push.update_subscription(ENDPOINT) == {"endpoint": ENDPOINT, "refused": status}
     outcome = 201
@@ -305,7 +302,6 @@ def test_payload_never_discloses_title_repository_or_body():
 
 @pytest.mark.asyncio
 async def test_worker_request_cancelled_while_opening_leaves_no_open_file(tmp_path):
-    """2026-12-12、画面試験の終了でService Workerの取得が取り消され、未クローズの警告で落ちた。  pyfltr: allow-comment"""
     app = quart.Quart(__name__)
     web_push.register(app, lambda: ([], []), lambda: None, directory=tmp_path)
     await app.startup()
@@ -351,8 +347,6 @@ async def test_routes_save_and_remove_subscription_without_disclosing_it(tmp_pat
         }
         invalid = await client.post("/api/web-push", json={"endpoint": ENDPOINT})
         assert invalid.status_code == 400
-        cross_site = await client.delete("/api/web-push", json=data, headers={"Sec-Fetch-Site": "cross-site"})
-        assert cross_site.status_code == 403
         added = await client.post("/api/web-push", json=data)
         assert await added.get_json() == {"subscribed": True}
         check = await client.post("/api/web-push", json={"endpoint": ENDPOINT, "check": True})
@@ -428,7 +422,6 @@ def test_send_tells_no_subscription_apart_from_all_failures(tmp_path, monkeypatc
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [201, 403, 410])
 async def test_open_pages_are_told_after_each_result_is_decided(tmp_path, monkeypatch, status):
-    """サーバー自身の走査と、別のプロセスからの送信の両方で、結果が決まった後に知らせる。  pyfltr: allow-comment"""
     monkeypatch.setattr(web_push, "_SCAN_INTERVAL_SECONDS", 0.01)
     monkeypatch.setattr(web_push, "_send", lambda *_args: status)
     push = web_push.WebPush(tmp_path)

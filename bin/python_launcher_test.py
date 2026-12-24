@@ -1,8 +1,3 @@
-"""`bin/python`がPATH末尾から`python3`を起動し、前方の`python`を隠さない契約。
-
-Debianの`/etc/profile`はログインシェルでPATHを置き換えるため、隔離したPATHを保つよう`bash -c`で起動する。
-"""
-
 import json
 import os
 import pathlib
@@ -30,7 +25,6 @@ def _bash(command: str, path_entries: list[pathlib.Path]) -> subprocess.Complete
 
 
 def _python3_dir(tmp_path: pathlib.Path) -> pathlib.Path:
-    """テストを実行中のPython 3だけを`python3`として置いたディレクトリを返す。"""
     directory = tmp_path / "python3-only"
     directory.mkdir()
     (directory / "python3").symlink_to(sys.executable)
@@ -38,7 +32,6 @@ def _python3_dir(tmp_path: pathlib.Path) -> pathlib.Path:
 
 
 def test_runs_python3_from_path_end(tmp_path: pathlib.Path) -> None:
-    """PATHの他の位置に`python`が無ければ、末尾の`bin/python`が`python3`を起動する。"""
     result = _bash("python -c 'import sys; print(sys.version_info[0])'", [_python3_dir(tmp_path)])
 
     assert result.returncode == 0, result.stderr
@@ -68,7 +61,6 @@ def test_prefers_python_earlier_in_path(tmp_path: pathlib.Path) -> None:
 
 
 def test_exits_127_without_python3(tmp_path: pathlib.Path) -> None:
-    """PATHに`python3`が無ければ、自身を再帰起動せず終了コード127と`python3`が無い旨の標準エラーで終わる。"""
     empty = tmp_path / "empty"
     empty.mkdir()
 

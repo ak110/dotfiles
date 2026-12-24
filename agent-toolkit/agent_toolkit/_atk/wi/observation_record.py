@@ -1,9 +1,3 @@
-"""反映後の観測の再開記録の値と、本文に出す表示。
-
-判定はfrontmatterの`observation`の値だけを読む。本文の節は値から作った表示であり、見出しや項目名を直しても判定は変わらない。
-値を書くのは`atk wi record-observation`だけとする。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -32,8 +26,6 @@ WAITING_NONE = "none"
 
 @dataclasses.dataclass(frozen=True)
 class Reflection:
-    """観測先へ反映した事実。  pyfltr: allow-comment"""
-
     head: str
     confirmed_at: str
     result: str
@@ -45,15 +37,12 @@ class Observation:
     commit: str | None = None
     remaining: str | None = None
     earliest: str | None = None
-    """観測できる最も早い時刻。不明ならNone。  pyfltr: allow-comment"""
     deadline: str | None = None
     plan: str | None = None
     reflection: Reflection | None = None
     waiting: str | None = None
     recorded_at: str | None = None
-    """記録した時刻。本文から変換した値では不明なのでNone。  pyfltr: allow-comment"""
     partials: int = 0
-    """記録した時点で本文にあった途中成果の統合記録の数。後に増えていれば、途中成果の方が新しい。  pyfltr: allow-comment"""
 
     @property
     def observing(self) -> bool:
@@ -64,7 +53,6 @@ _STRINGS = ("commit", "remaining", "earliest", "deadline", "plan", "waiting", "r
 
 
 def of(metadata: Mapping[str, Any]) -> Observation | None:
-    """frontmatterから値を読む。区分を読めない値は記録なしとする。  pyfltr: allow-comment"""
     raw = metadata.get(OBSERVATION_KEY)
     if not isinstance(raw, Mapping) or raw.get("resume") not in RESUME_LABELS:
         return None
@@ -87,14 +75,12 @@ def read(text: str) -> Observation | None:
 
 
 def to_metadata(value: Observation) -> dict[str, Any]:
-    """未設定の項目を除いた保存値を返す。frontmatterは値を文字列で読むため、数も文字列で書く。  pyfltr: allow-comment"""
     return {key: item for key, item in dataclasses.asdict(value).items() if item is not None} | {
         "partials": str(value.partials)
     }
 
 
 def render(value: Observation) -> str:
-    """本文に出す表示を作る。  pyfltr: allow-comment"""
     lines = [f"## {OBSERVATION_RESUME_HEADING}", "", f"- 再開区分: {RESUME_LABELS[value.resume]}"]
     if value.commit:
         lines.append(f"- 実装commit: {value.commit}")
@@ -134,7 +120,6 @@ def sections(text: str) -> list[Section]:
 
 @functools.lru_cache(maxsize=1024)
 def _sections(text: str) -> tuple[Section, ...]:
-    """一覧1回が同じ本文を何度も調べるため、解析を本文ごとに1回にする。  pyfltr: allow-comment"""
     source = normalize_newlines(text)
     parsed = frontmatter.parse_frontmatter(source)
     body = parsed[1] if parsed else source.removeprefix("\ufeff")
@@ -177,10 +162,6 @@ def for_display(text: str) -> str:
 
 
 def reflection_problems(value: Reflection, now: float) -> list[str]:
-    """反映の事実の誤りを返す。保存と進捗点検が共有する。  pyfltr: allow-comment
-
-    公開HEADが実装commitを含むかの判定はリポジトリを読むため、読む側だけが行う。
-    """
     problems = []
     if not _OID.fullmatch(value.head):
         problems.append("公開HEADが完全OID（40桁か64桁の小文字16進）ではない")

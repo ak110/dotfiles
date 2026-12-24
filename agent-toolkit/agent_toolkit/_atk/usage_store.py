@@ -1,5 +1,3 @@
-"""この環境の利用枠の配分の保存先と、材料の照合値。  pyfltr: allow-comment"""
-
 import hashlib
 import json
 import time

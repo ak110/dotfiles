@@ -1,5 +1,3 @@
-"""再送資格の消費を、送達の全入口に共通するUI境界で確かめる。 pyfltr: allow-comment"""
-
 from unittest.mock import AsyncMock
 
 import pytest

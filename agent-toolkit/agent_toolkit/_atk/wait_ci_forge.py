@@ -1,5 +1,3 @@
-"""CI待機で使うforge CLIの照会とGit識別子の解決。"""
-
 from __future__ import annotations
 
 import functools
@@ -381,7 +379,6 @@ def _waiting_run_list_fn(
 
 
 def _gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> list[JobRecord]:
-    """GitHub Actions runの最新試行ジョブを全ページ取得して正規化する。"""
     run_id = run.get("databaseId")
     if not isinstance(run_id, int) or isinstance(run_id, bool):
         raise RunListError(f"GitHub run databaseId is invalid: {run_id!r}")
@@ -430,8 +427,7 @@ def _gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> 
     return jobs
 
 
-# GitLabパイプラインの未完了ステータス。`canceling`は取り消しの進行中のため未完了として待機を継続する。
-# 典拠: https://docs.gitlab.com/api/pipelines/ の「List project pipelines」応答仕様。
+# `canceling`は取り消しの進行中のため未完了として待機を継続する。 pyfltr: allow-comment(外部制約)
 _GITLAB_PENDING_STATUSES = frozenset(
     {
         "created",
@@ -446,11 +442,10 @@ _GITLAB_PENDING_STATUSES = frozenset(
 )
 
 
-# GitLabの単一`status`をGitHubの`conclusion`語彙へ写像する。
-# `canceled`（lが1つ）と`cancelled`（lが2つ）の綴り差を吸収しないと、
-# 待機側の全cancelled判定（`_all_cancelled`）が成立しない。
-# `manual`は手動ジョブ待ちで自動進行しないため、完了かつ非成功として扱う
-# （未完了とすると必ずタイムアウトへ至る。GitHubの`action_required`と意味が対応する）。
+# `canceled`（lが1つ）と`cancelled`（lが2つ）の綴り差を吸収しないと、待機側の全cancelled判定（`_all_cancelled`
+# ）が成立しない。
+# `manual`は手動ジョブ待ちで自動進行しないため、完了かつ非成功として扱う（未完了とすると必ずタイムアウトへ至る。GitHub
+# の`action_required`と意味が対応する）。 pyfltr: allow-comment(判断の理由)
 _GITLAB_STATUS_TO_CONCLUSION = {
     "success": "success",
     "failed": "failure",
@@ -665,8 +660,6 @@ def _glab_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -
 def _run_forge_json_command(
     command: list[str], subprocess_timeout: float, description: str, *, env: dict[str, str] | None = None
 ) -> Any:
-    """外部CLIのJSON応答をUTF-8で厳格にデコードし、取得エラーを`RunListError`へ統合する。"""
-
     def error_factory(failure: _json_command.Failure) -> Exception:
         if failure.kind == "timeout":
             return RunListError(f"{description} timed out after {subprocess_timeout:.0f}s")
@@ -688,10 +681,6 @@ def _run_forge_json_command(
 
 
 def _github_ci_configured(repository: str, sha: str, subprocess_timeout: float) -> bool | None:
-    """GitHub tree応答からCI workflowの有無を確定する。
-
-    判定不能な応答はCI定義不在と確定せず、呼び出し元が既存のrun登録猶予へ後退できるように`None`を返す。
-    """
     try:
         target = _parse_repository(repository)
         if target.project_path.count("/") != 1:
@@ -734,8 +723,6 @@ def _gitlab_ci_lint(
 ) -> dict[str, Any] | None:
     try:
         target = _parse_repository(repository)
-        # GETのcontent_refで対象commitの設定を読み、dry_run_refでpush先の文脈を指定する。
-        # API仕様: https://docs.gitlab.com/api/lint/#validate-existing-cicd-configuration
         endpoint = (
             f"projects/{quote(target.project_path, safe='')}/ci/lint?content_ref={quote(sha, safe='')}"
             f"&dry_run={str(dry_run).lower()}&dry_run_ref={quote(_short_ref(ref), safe='')}&include_jobs=true"
@@ -754,7 +741,6 @@ def _gitlab_ci_lint(
 def _gitlab_ci_exclusion(
     repository: str, sha: str, ref: str, subprocess_timeout: float, *, include_missing_config: bool = False
 ) -> list[str] | None:
-    """CI Lintで確定した非生成理由を返す。判定不能なら既存の登録待機へ進める。"""
     payload = _gitlab_ci_lint(repository, sha, ref, subprocess_timeout)
     if payload is None or payload.get("valid") is not False:
         return None
@@ -762,7 +748,6 @@ def _gitlab_ci_exclusion(
     errors = payload.get("errors")
     if not isinstance(jobs, list) or jobs or not isinstance(errors, list) or not errors:
         return None
-    # 設定誤りを非生成へ誤分類すると失敗CIを見逃すため、確認済みの完全一致だけを受理する。
     non_generation = {"The pipeline did not run. Review the workflow:rules configuration for the pipeline."}
     if include_missing_config and errors == ["Missing CI config file"]:
         return errors
@@ -800,13 +785,11 @@ def _resolve_forge(explicit: str, repository: str, cwd: pathlib.Path | None = No
         if forge := _forge_from_hostname(host):
             if "." not in host or (forge == "github" and target.project_path.count("/") != 1):
                 raise RunListError("自動判定したホストとプロジェクトパスをCI照会用の識別子に変換できない")
-            # Gitの転送方式やSSHポートはAPIの接続設定に引き継がない。  # pyfltr: allow-comment
             return forge, f"{host}/{target.project_path}"
     raise RunListError("一致するGit remoteとリポジトリ登録から対象forgeを判別できない")
 
 
 def _forge_from_hostname(hostname: str) -> str | None:
-    """ホスト名のラベルから`github`・`gitlab`を判別する。"""
     labels = hostname.lower().split(".")
     if "github" in labels:
         return "github"
@@ -838,12 +821,6 @@ def _default_run_list_fn(
 
 
 def _resolve_sha(revision: str, subprocess_timeout: float) -> str | None:
-    """`git rev-parse`でrevisionを完全形式のcommit shaへ再帰的にpeelする。
-
-    明示指定されたSHAを同じ処理で完全形式へ変換することで、
-    短縮形式を受理しないforge CLIとの扱いを揃える。
-    解決失敗時は`None`を返し、呼び出し元で識別子解決失敗として区別できるようにする。
-    """
     try:
         result = _git_command.run(
             ["rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
@@ -864,12 +841,6 @@ def _full_ref(ref: str) -> str:
 
 
 def _follow_target(forge: str, repository: str, ref: str, base_sha: str, subprocess_timeout: float) -> FollowTarget:
-    """push先のブランチの先端を照会し、取り消されたrunの対象SHAとの関係と後続commitを返す。
-
-    後続のrunはpush先で起きるため、手元のrefではなくpush先の先端を起点にする。
-    PRのマージのように他の主体がpush先で作ったcommitも、手元へfetchせずに後続として扱える。
-    照会の失敗は`RunListError`で返し、呼び出し元の連続失敗の判定に任せる。  pyfltr: allow-comment
-    """
     fetcher = _glab_follow_target if forge == "gitlab" else _gh_follow_target
     return fetcher(repository, _full_ref(ref), base_sha, subprocess_timeout)
 

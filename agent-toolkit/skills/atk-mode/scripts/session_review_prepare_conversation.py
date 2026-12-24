@@ -26,7 +26,6 @@ UTTERANCES_FILENAME = "conversation-utterances.md"
 
 
 _CONVERSATION_EXCERPT_MIN_BYTES = 120
-"""本文を持つ行へ予約する抜粋の最小量。行数を優先して抜粋が数バイトまで縮むと、判断の内容を読めなくなる。"""
 
 
 def _conversation_excerpt(text: str, limit: int) -> str:
@@ -62,7 +61,6 @@ def _display_row(row: _ConversationRow) -> _SelectedRow:
 
 
 def _rows_cost(rows: list[_SelectedRow]) -> int:
-    """固定部と、本文を持つ行へ予約する抜粋の最小量を合わせたUTF-8バイト数を返す。"""
     return sum(
         len(prefix.encode("utf-8"))
         + 1

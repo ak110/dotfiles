@@ -45,17 +45,10 @@ def _setup(
     installed_plugins: object | str | None = None,
     warmup_returncode: int | None = 0,
 ) -> list[list[str]]:
-    """対象パスと外部コマンドを差し替え、記録用のコマンド一覧を返す。
-
-    `codex_entries`をplugin一覧として返し、`uv python find`にはテスト用実行ファイルを返す。
-    `warmup_returncode=None`はlauncherの実行失敗を表す。
-    pyfltr: allow-comment
-    """
     monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
     monkeypatch.setattr(_common, "find_dotfiles_root", lambda: tmp_path)
     monkeypatch.setattr(_warmup.config_settings, "load_config_strict", lambda: _main_checkout_config(tmp_path))
     monkeypatch.setattr(_warmup.claude_common, "CLAUDE_HOME", tmp_path / "claude")
-    # pyfltr: allow-comment 合成の導入環境を参照する実プロセスはない。回収処理そのものは実行する。
     monkeypatch.setattr(plugin_environment_cleanup, "_process_references", lambda: ([], []))
 
     async def ready(_command):

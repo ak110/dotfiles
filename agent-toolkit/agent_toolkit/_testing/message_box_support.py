@@ -1,8 +1,3 @@
-"""`atk wi process-loop tell`の共有の受付を試験するprivate-notesの複製とスーパーバイザー。  pyfltr: allow-comment
-
-ホストは、同じbareのremoteを共有するprivate-notesの複製で模す。
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -32,7 +27,6 @@ def shared_remote(tmp_path: pathlib.Path) -> pathlib.Path:
 
 
 def clone(tmp_path: pathlib.Path, name: str) -> pathlib.Path:
-    """`name`のホストのprivate-notes。共有のremoteの複製で、upstreamを持つ。  pyfltr: allow-comment"""
     origin = shared_remote(tmp_path)
     target = tmp_path / name / "private-notes"
     if not target.exists():
@@ -44,7 +38,6 @@ def clone(tmp_path: pathlib.Path, name: str) -> pathlib.Path:
 def boxed(
     tmp_path: pathlib.Path, ops: sv.Operations, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[sv.Supervisor, str, pathlib.Path]:
-    """共有の受付を持つprivate-notesの複製でスーパーバイザーを起動する。点検ごとに受付を取得する。  pyfltr: allow-comment"""
     monkeypatch.setattr(supervisor_inbox, "MESSAGE_POLL_SECONDS", 0.0)
     notes = clone(tmp_path, "host")
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops, box=notes)
@@ -54,15 +47,12 @@ def boxed(
 
 
 def put(notes: pathlib.Path, text: str) -> str:
-    """ユーザーの指示の伝言を共有の受付へ書いてpushし、伝言のIDを返す。  pyfltr: allow-comment"""
     posted = message_box.post(notes, {"text": text, "at": NOW})
     assert posted.pushed
     return f"msg-{posted.stem}"
 
 
 class FakeBox:
-    """共有の受付を置き換え、保存した伝言と配達の印を記録する。画面試験が実Gitを使わずに使う。  pyfltr: allow-comment"""
-
     def __init__(self, *, pushed: bool = True, has_remote: bool = True) -> None:
         self.posted: list[dict[str, object]] = []
         self.mark: message_box.Mark | None = None

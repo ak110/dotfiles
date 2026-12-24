@@ -83,7 +83,6 @@ def _quote(value: object, limit: int, source: str) -> str:
     if not isinstance(value, str):
         value = ""
     truncated = len(value) > limit
-    # 見出し・回答欄・HTMLをWIの構造として解釈させない。  # pyfltr: allow-comment
     quoted = "\n".join(
         ">     " + json.dumps(line, ensure_ascii=False) for line in redact_secrets(value[:limit]).splitlines() or [""]
     )
@@ -124,7 +123,6 @@ def _submission_body(source: str, kind: _SubmissionKind, row: dict[str, Any], au
 
 
 def question_body(body: str, now: datetime.datetime) -> str:
-    """取り込むかを尋ねるUWIのスレッド形式の本文を、投稿の本文（表題と問いの文を除いたもの）から作る。  pyfltr: allow-comment"""
     lines = body.split("\n")
     title = lines[0].removeprefix("# ").strip()
     background = "\n".join(lines[1:]).replace(f"\n\n{_QUESTION}\n\n", "\n\n", 1).strip("\n")
@@ -134,7 +132,7 @@ def question_body(body: str, now: datetime.datetime) -> str:
             uwi_thread.Choice(ACCEPT_CHOICE, "AWIとして登録し、内容を確かめて実装と検証へ進めます。"),
             uwi_thread.Choice(DECLINE_CHOICE, "このUWIを却下し、取り込みません。"),
         ),
-        reason="[出所: なし] 信頼する作成者の一覧にない作成者の投稿を取り込むかは、リポジトリの所有者が決めます。",
+        reason="信頼する作成者の一覧にない作成者の投稿を取り込むかは、リポジトリの所有者が決めます。",
         verification="不要（出所のURLで投稿を読んで判断できる問いのため）",
         body=background,
         title=title,

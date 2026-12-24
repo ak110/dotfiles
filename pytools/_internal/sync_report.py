@@ -1,16 +1,9 @@
-"""`update-dotfiles`の同期結果を構造化したJSONとして記録する。
-
-`update-dotfiles`の失敗内容を、次に起動するコーディングエージェントが読んで
-続行と中断を判定できる形で残す。書き手は`libexec/update_dotfiles.py`と
-`pytools/post_apply.py`の2つであり、後者は`chezmoi apply`段の内側で動く。
-両者は`libexec/update_dotfiles.py`が取得するプロセス間排他ロックの内側で書く。
-ロックを待ち切れなかった時などの、ロックの外で終わる更新は、
-`write_finish`がほかの更新の実行中の記録を残すことで、動いている側の結果を消さない。
-
-`libexec/update_dotfiles.py`はPEP 723スクリプトとして`--no-project`で起動され、
-リポジトリ直下を`sys.path`へ加えて`pytools._internal`から本モジュールを読み込む。
-そのスクリプトの依存（`filelock`・`platformdirs`・`psutil`）だけで動くよう、本モジュールでは標準ライブラリ、`platformdirs`、標準ライブラリだけで動くリポジトリ内の診断抜粋を使う。
-pyfltr: allow-comment
+"""ロックを待ち切れなかった時などの、ロックの外で終わる更新は、`write_finish`がほかの更新の実行中の記録を残すことで、動
+いている側の結果を消さない。
+`libexec/update_dotfiles.py`はPEP 723スクリプトとして`--no-project`で起動され、リポジトリ直下を`sys.path`へ加えて
+`pytools._internal`から本モジュールを読み込む。
+そのスクリプトの依存（`filelock`・`platformdirs`・`psutil`）だけで動くよう、本モジュールでは標準ライブラリ、
+`platformdirs`、標準ライブラリだけで動くリポジトリ内の診断抜粋を使う。 pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -55,15 +48,10 @@ def truncate_tail(text: str) -> str | None:
 
 
 def read() -> dict[str, object]:
-    """保存済みの記録を読む。旧形式や壊れた記録も読むため、外部の入力として項目を固定しない。  pyfltr: allow-comment"""
     return json_file.read_object(REPORT_PATH) or {}
 
 
 def _write(payload: dict[str, object]) -> None:
-    """記録を置き換える。書き込めない環境でも呼び出し元の処理は継続させる。
-
-    読み手が途中状態のJSONを受け取らないよう、同じディレクトリへ書いてから置き換える。
-    """
     with contextlib.suppress(OSError):
         atomic_write(REPORT_PATH, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
@@ -94,7 +82,6 @@ def write_finish(
     finished_at: str,
     warnings: list[str] | None = None,
 ) -> None:
-    """更新の終了を記録する。ほかの更新が実行中なら、その記録を残して書かない。  pyfltr: allow-comment"""
     current = read()
     if current.get("run_id") != run_id and current.get("status") == "running":
         return
@@ -117,12 +104,6 @@ def write_finish(
 
 
 def write_post_apply(run_id: str, post_apply: PostApplyReport) -> None:
-    """post-apply段の結果を記録する。
-
-    `chezmoi apply`を単独で実行した場合は`update-dotfiles`の記録がないため、
-    post-apply段の結果だけを持つ記録を新規に書く。書式のバージョンと実行識別子は、
-    消費側が記録の形式と出所を判定するために併せて書く。
-    """
     current = read()
     payload = current if current.get("run_id") == run_id else {"schema": SCHEMA, "run_id": run_id}
     payload["post_apply"] = post_apply

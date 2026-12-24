@@ -1,5 +1,3 @@
-"""同じ一時ブランチのAWIを、一部だけ割り当てないことを確かめる。  pyfltr: allow-comment"""
-
 import pytest
 
 from agent_toolkit._testing.process_flow_support import _add_awi, _Flow

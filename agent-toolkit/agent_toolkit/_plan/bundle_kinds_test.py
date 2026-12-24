@@ -1,5 +1,3 @@
-"""計画バンドルの種別定義（`_plan/bundle_kinds.py`）を検証する。"""
-
 import pathlib
 import typing
 
@@ -17,7 +15,6 @@ class _Expected(typing.NamedTuple):
     current: bool
 
 
-# 種別を追加したら本表へ行を加える。表に無い種別があると`test_plan_bundle_kinds_cover_all_suffixes`が失敗する。
 _EXPECTED: dict[bundle_kinds.BundleKind, _Expected] = {
     bundle_kinds.MAIN: _Expected(f"{_STEM}.md", f"{_STEM}.md", True, True, True, True),
     bundle_kinds.DETAIL: _Expected(f"{_STEM}.detail.md", f"{_STEM}.md", False, False, True, False),

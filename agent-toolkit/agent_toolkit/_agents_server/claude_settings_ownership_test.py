@@ -1,9 +1,5 @@
-"""claudeのsettings_ownershipの契約を検証する。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import contextlib
 import json
 import os
@@ -18,12 +14,10 @@ import claude_agent_sdk
 import pytest
 from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
 
-from agent_toolkit._agents_server import claude, claude_options, session_errors
+from agent_toolkit._agents_server import claude, claude_options
 from agent_toolkit._common import claude_connection as claude_settings
 from agent_toolkit._testing.agents_server_support import (
-    AssistantMessage,
     FakeClaudeClient,
-    QueueClaudeClient,
     ResultMessage,
     SystemMessage,
 )
@@ -92,7 +86,6 @@ def test_sdk_launch_uses_owned_settings_path(monkeypatch: pytest.MonkeyPatch, tm
 async def test_settings_file_lives_until_backend_disconnect(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failure: str | None
 ) -> None:
-    """CLIの設定読取と切断までファイルを保ち、正常終了と起動失敗で自身の分を回収する。"""
     parent = tmp_path / "parent.json"
     parent.write_text('{"env":{"OTHER":"parent"}}', encoding="utf-8")
     monkeypatch.setattr(claude_options, "_parent_settings", lambda: str(parent))
@@ -144,7 +137,6 @@ def test_dependency_check_reclaims_its_settings_file(monkeypatch: pytest.MonkeyP
 async def test_explore_options_construction_owns_settings_until_handoff(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failed: bool
 ) -> None:
-    """探索のMCP定義読取後にoptions生成が失敗しても、生成したsettingsを回収する。"""
     parent = tmp_path / "parent.json"
     parent.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(claude_options, "_parent_settings", lambda: str(parent))
@@ -170,44 +162,3 @@ async def test_explore_options_construction_owns_settings_until_handoff(
     assert parent.exists()
     if not failed:
         assert client.disconnected
-
-
-@pytest.mark.parametrize("registration_failure", [False, True])
-@pytest.mark.asyncio
-@pytest.mark.usefixtures("subscription_only_backend")
-async def test_registration_drain_keeps_channel_and_settings_cleanup(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, registration_failure: bool
-) -> None:
-    """停止時の登録保存が失敗しても、SDK切断、要求チャネル閉鎖とsettings回収へ到達する。"""
-    parent = tmp_path / "parent.json"
-    parent.write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(claude_options, "_parent_settings", lambda: str(parent))
-    paths: list[pathlib.Path] = []
-    client = QueueClaudeClient([[SystemMessage("drain-cleanup"), AssistantMessage("作業中")]])
-
-    def factory(options: Any) -> QueueClaudeClient:
-        paths.append(pathlib.Path(options.settings))
-        return client
-
-    async with claude.ClaudeServerManager(client_factory=factory) as backend:
-        session = await backend.start("登録保存の寿命確認", str(tmp_path))
-        channel = backend._channels[session.session_id]
-        original_drain = session.drain_registration
-        calls = 0
-
-        async def drain() -> None:
-            nonlocal calls
-            calls += 1
-            if registration_failure and calls == 1:
-                raise OSError("登録保存失敗")
-            await original_drain()
-
-        monkeypatch.setattr(session, "drain_registration", drain)
-        await backend.close()
-        assert calls >= 1
-        assert client.disconnected and client.readers == 0
-        with pytest.raises(session_errors.SessionOwnerGoneError):
-            channel.send("prompt", "停止後の要求").cancel()
-        assert session.session_id not in backend._channels
-        assert len(paths) == 1 and not paths[0].exists()
-    assert parent.exists()

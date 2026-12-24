@@ -1,5 +1,3 @@
-"""単体インストーラーの横断契約を検証する。"""
-
 import os
 import pathlib
 import shutil
@@ -217,10 +215,6 @@ exit $failed
 @pytest.mark.windows
 @pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell 5.1の標準エラー処理を検証する")
 def test_native_stderr_does_not_stop_strict_callers(tmp_path: pathlib.Path) -> None:
-    """Stopで標準エラーをリダイレクトしていた箇所が、標準エラーで止まらず終了コードで判定する。  pyfltr: allow-comment
-
-    標準エラーへ書く`.cmd`のスタブを置き、各箇所の合否を1行ずつ書く検査用のスクリプトを実行する。
-    """
     powershell = shutil.which("powershell.exe")
     assert powershell is not None
     harness = tmp_path / "harness.ps1"

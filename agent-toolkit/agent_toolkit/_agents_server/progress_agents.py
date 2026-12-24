@@ -1,5 +1,3 @@
-"""runnerで動く担当を、担当のDBから進捗の判定の入力として読む。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -16,7 +14,6 @@ from agent_toolkit._common import agents_db, process_scan, task_documents
 from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
 
 _HISTORY_ROLES = frozenset({"exec", "exec-review", "publication"})
-"""終わった後の結果も判定に使う役割。  pyfltr: allow-comment"""
 _RESUME_FIELDS = ("engine", "model", "effort", "model_type", "launch_kind", "turn_seq", "started_at")
 
 
@@ -27,10 +24,8 @@ class RunnerAgent:
     engine: tuple[int, float] | None
     activity: str
     row: dict[str, Any]
-    """公開用の項目に、起動した担当のIDを`parent_session_id`で加えたもの。  pyfltr: allow-comment"""
     conversation: str | None = None
     info: ResumeInfo | None = None
-    """動作中の担当と、作業ディレクトリごとに最後の`_HISTORY_ROLES`の担当だけが持つ。  pyfltr: allow-comment"""
 
     @property
     def result_waiting(self) -> bool:
@@ -38,31 +33,22 @@ class RunnerAgent:
 
 
 def read() -> list[RunnerAgent]:
-    """どの会話が起動したかによらず、全ての担当を起動した順に返す。  pyfltr: allow-comment"""
     if not agents_db.exists():
         return []
-    with agents_db.connect() as connection:
+    with agents_db.connect() as connection, agents_db.snapshot(connection):
         rows = connection.execute(
-            "SELECT id, parent_id, cwd, state, conv_id, row, engine_pid, engine_start, updated_at FROM agents"
+            "SELECT id, owner_writer, parent_id, cwd, state, conv_id, row, engine_pid, engine_start, updated_at FROM agents"
             " ORDER BY created_at"
         ).fetchall()
-        waiting = {
-            report["agent_id"]
-            for report in connection.execute("SELECT agent_id FROM messages WHERE consumed_at IS NULL AND kind='result'")
-        }
         working = {row["id"] for row in rows if agents_db.working(connection, row)}
         needed = working | _last_results(rows, working)
-        return [_agent(connection, row, row["id"] in working, row["id"] in waiting, row["id"] in needed) for row in rows]
+        return [_agent(connection, row, row["id"] in working, row["id"] in needed) for row in rows]
 
 
 _COMPANION_SECONDS = 60.0
 
 
 def engine_processes(engine: tuple[int, float] | None) -> set[int]:
-    """担当のCLIと、CLIが起動と同時に始めて終わるまで残すMCPサーバーなどのPIDを返す。  pyfltr: allow-comment
-
-    作業ディレクトリに残るプロセスから、担当が今動かしているコマンドだけを見分けるために除く。
-    """
     if engine is None:
         return set()
     pid, started = engine
@@ -84,15 +70,9 @@ def _last_results(rows: Iterable[sqlite3.Row], working: set[str]) -> set[str]:
     return {agent_id for _, agent_id in latest.values()}
 
 
-def _agent(
-    connection: sqlite3.Connection, selected: sqlite3.Row, active: bool, result_waiting: bool, needed: bool
-) -> RunnerAgent:
-    row = json.loads(selected["row"])
-    row.update(parent_session_id=selected["parent_id"], result_available=result_waiting, updated_at=selected["updated_at"])
-    row["status"] = agents_db.public_status(connection, selected, row.get("status"))
-    if active and row["status"] not in {"starting", "running"}:
-        # 終わった後の追送が始まるのを待つ担当。  # pyfltr: allow-comment
-        row["status"] = "running"
+def _agent(connection: sqlite3.Connection, selected: sqlite3.Row, active: bool, needed: bool) -> RunnerAgent:
+    row = agents_db.public_row(connection, selected)
+    row.update(parent_session_id=selected["parent_id"], updated_at=selected["updated_at"])
     agent = RunnerAgent(
         selected["id"],
         active,

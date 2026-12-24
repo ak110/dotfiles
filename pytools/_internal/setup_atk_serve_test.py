@@ -1,8 +1,3 @@
-"""pytools._internal.setup_atk_serve のテスト。
-
-各分岐 (非 Linux・euryale 以外・uv 不在・dotfilesルート不在・ランチャー配置・共通処理への委譲) を検証する。
-"""
-
 import json
 import pathlib
 import re
@@ -18,7 +13,6 @@ from pytools._internal import common, host_roles, setup_atk_serve, systemd_user_
 
 
 def _run_linux_euryale(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """テスト共通の Linux + 役割linux_server + uv 配置済み環境をセットアップする。"""
     monkeypatch.setattr(host_roles, "is_linux_server", lambda: True)
     monkeypatch.setattr(setup_atk_serve.pathlib.Path, "home", lambda: tmp_path)
     uv = tmp_path / ".local" / "bin" / "uv"
@@ -289,7 +283,6 @@ class TestRunServeSettings:
 
         path = toolkit_config.process_loop_configuration_path()
         stored = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        # 既定値と同じ導入状態は保存せず、既定値に従わせる。  # pyfltr: allow-comment
         assert "serve_installed" not in stored
         assert toolkit_config.resolve_mutable_setting("serve_installed") == "true"
         assert not set(self._USER_KEYS) & set(stored)
@@ -301,7 +294,6 @@ class TestRunServeSettings:
         prepared: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """統一設定を読めない場合は上書きせず、配置へ進まずに次の操作付きの失敗を返す。"""
         del prepared
         path = toolkit_config.process_loop_configuration_path()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -320,7 +312,6 @@ def test_run_propagates_setup_error(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """常駐確認の失敗を post_apply へ伝播させる。"""
     _run_linux_euryale(monkeypatch, tmp_path)
 
     def fail(**kwargs: object) -> bool:
@@ -336,7 +327,6 @@ def test_run_returns_failure_with_recovery_when_user_manager_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """ユーザーマネージャー停止は例外ではなく、復旧手順を次の操作とする失敗として返す。"""
     _run_linux_euryale(monkeypatch, tmp_path)
 
     def fail(**kwargs: object) -> bool:
@@ -397,7 +387,6 @@ class TestLegacyPlansViewerUnit:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """停止と無効化に失敗した場合はunitファイルを残して失敗と数え、後続の配置を止めない。"""
         _run_linux_euryale(monkeypatch, tmp_path)
         legacy = self._place_legacy_unit(tmp_path)
         calls = self._record_subprocess(monkeypatch, returncode=1)
@@ -416,7 +405,6 @@ class TestLegacyPlansViewerUnit:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """削除が入出力エラーで失敗した場合もunitファイルを残して失敗と数え、後続の配置を止めない。"""
         _run_linux_euryale(monkeypatch, tmp_path)
         legacy = self._place_legacy_unit(tmp_path)
         calls = self._record_subprocess(monkeypatch, returncode=0)
@@ -569,7 +557,6 @@ class TestRunCodeRevision:
 
 
 def test_remote_read_stop_leaves_room_within_the_unit_stop_timeout() -> None:
-    """遠隔取得の回収の待ちを強制終了までの時間の半分以下に収め、他の停止処理の余地を残す。  pyfltr: allow-comment"""
     match = re.search(r"^TimeoutStopSec=(\d+)$", setup_atk_serve._UNIT_CONTENT, re.MULTILINE)
     assert match is not None
     assert int(match.group(1)) >= remote_reads.STOP_SECONDS * 2

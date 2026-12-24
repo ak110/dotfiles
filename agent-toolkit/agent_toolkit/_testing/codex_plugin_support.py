@@ -1,5 +1,3 @@
-"""Codex試験の配布物保持と実MCPの準備・回収を共有する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -17,8 +15,6 @@ import pytest
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._common import plugin_environment, process_identity, process_tree
 from agent_toolkit._testing.isolation import CONFIG_DIRECTORY_ENVIRONMENT_NAMES, HOME_ENVIRONMENT_NAMES
-
-# 試験が観測する内部境界を準備する。
 
 _CLEANUP_ENTRY_SOURCE = """\"\"\"内部の回収APIへ1件の対象を渡し、拒否を終了コード2で返す試験用スクリプト。\"\"\"
 import sys
@@ -41,7 +37,6 @@ def _cleanup_entry(directory: pathlib.Path) -> pathlib.Path:
 
 @contextlib.asynccontextmanager
 async def _owned_async_child(*args: Any, **kwargs: Any) -> AsyncGenerator[asyncio.subprocess.Process]:
-    """子の獲得直後からpipeと終了を所有し、正常終了待ちの失敗でもkillして回収する。"""
     process = await asyncio.create_subprocess_exec(*args, **kwargs)
     try:
         yield process
@@ -58,7 +53,6 @@ async def _owned_async_child(*args: Any, **kwargs: Any) -> AsyncGenerator[asynci
 
 
 def _make_plugin_root(base: pathlib.Path, version: str, *, versioned: bool, root_is_version: bool = False) -> pathlib.Path:
-    """`plugin.json`を持つ配布物rootを、バージョン別ディレクトリの有無を変えて作成する。"""
     root = base / version / "agent-toolkit" if versioned else base / "checkout" / "agent-toolkit"
     if root_is_version:
         root = base / version
@@ -80,11 +74,6 @@ def _lease_plugin_source(base: pathlib.Path, version: str = "1.0.0") -> pathlib.
     return root
 
 
-# 実MCP試験の依存導入（UV_LINK_MODE=copyで新規環境へ全パッケージを複製する）の上限（秒）。
-# 60秒ではWindows CIで超過した。2026年10月23〜24日のWindows CI 9runでは、
-# 旧形式試験のworker作成から判定までが43〜77秒（試験開始の遅れを含む上限値で、
-# 導入単独の所要は未取得）だった。所要分布を保証する値ではないため、
-# 導入方式や対象試験を変える場合は同じ区間の所要を測り直して比べる。
 _REAL_MCP_PREPARE_TIMEOUT = 120
 
 
@@ -99,12 +88,11 @@ def _real_mcp_environment(
         environment[name] = str(tmp_path / name.lower())
     state_base = tmp_path / "runtime-state"
     environment.update(XDG_STATE_HOME=str(state_base), LOCALAPPDATA=str(state_base))
-    # hash配下の拡張DLLをWindowsのパス長制限内で読み込めるよう、短いworker直下へ置く。
+    # hash配下の拡張DLLをWindowsのパス長制限内で読み込めるよう、短いworker直下へ置く。 pyfltr: allow-comment(外部制約)
     environment[plugin_environment.RUNTIME_DATA_ENV] = str(tmp_path_factory.mktemp("mcp"))
     environment["PATH"] = os.pathsep.join(
         directory for directory in os.get_exec_path(environment) if pathlib.Path(directory).name != "shims"
     )
-    # 隔離HOMEでもテストを動かしているPythonを公開ランチャーから解決し、環境ごとの再取得を避ける。
     python_directory = pathlib.Path(sys.base_prefix) / "bin" if os.name == "posix" else pathlib.Path(sys.base_prefix)
     environment["PATH"] = str(python_directory) + os.pathsep + environment["PATH"]
 
@@ -115,17 +103,13 @@ def _real_mcp_environment(
     return environment
 
 
-# 残ったプロセスのPIDと状態を失敗の文へ示すため、試験全体の打ち切りより先に待ちを終える。  pyfltr: allow-comment
 _MCP_EXIT_SECONDS = 30
 
 
 def _wait_mcp_processes(owned: dict[int, psutil.Process]) -> None:
-    """所有プロセスの終了を待ち、待機の結果と失敗の両方で同じidentityの生存を再確認する。"""
     try:
         _, alive = psutil.wait_procs(list(owned.values()), timeout=_MCP_EXIT_SECONDS)
     except OSError as error:
-        # pidfd_openが終了済みPIDでEINVALを返した実観測への対処。
-        # 生存と取得不能は失敗を保ち、終了を確認した場合だけ待機失敗から進める。
         alive = []
         for process in owned.values():
             try:
@@ -136,9 +120,8 @@ def _wait_mcp_processes(owned: dict[int, psutil.Process]) -> None:
         if alive:
             raise
         print(f"MCP終了の再確認: wait_error={error}; 全所有identityの生存なし")
-    # wait_procsの最終pollから返却までに終了したidentityを残存と扱わない。
     # is_runningはPIDと生成時刻の組で比べるため、再利用されたPIDを同じプロセスとみなさない。
-    # zombieはis_runningが真を返すため、ここでは残存として失敗を保つ。
+    # zombieはis_runningが真を返すため、ここでは残存として失敗を保つ。 pyfltr: allow-comment(外部制約)
     remaining = []
     for process in alive:
         try:
@@ -206,10 +189,6 @@ def _stop_mcp_service_generation(state_base: pathlib.Path, path: pathlib.Path) -
                 continue
 
 
-# 90cad03ac601a24107d34758748f1d022ed5342cのplugin_root.pyにある、バージョン別rootの
-# 正常系の保持生成を固定するfixture。変更前に観測したprefix/copytree/除外/cacheを使い、
-# leaseと共有markerを生成しない。バージョン判定と失敗時fallbackはこの試験の対象外。
-# MCP本体・公開launcher・managed-temp・診断ログは現行のpluginコピーを使う。
 _LEGACY_PLUGIN_ROOT_SOURCE = '''"""旧形式の正常系保持生成を実MCPへ提供する試験fixture。"""
 from pathlib import Path
 import shutil

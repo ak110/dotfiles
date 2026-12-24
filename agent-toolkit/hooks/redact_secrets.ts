@@ -2,9 +2,10 @@ import type { EngineInterface, On } from "claude-code";
 import { secretNotices } from "./automated_message.ts";
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 
-// 伏せる値・正規表現・印・順序は agent_toolkit/_atk/secret_values.py が決め、ここは受け取った一覧を当てるだけにする。  pyfltr: allow-comment
-// session.appendの書き換えは保存と送信の前に働くため、モデルも会話の記録も元の値を読まない。  pyfltr: allow-comment
-// 設計と、PostToolUseを使わない理由はdocs/development/design-hooks.md「秘匿値の置き換え」にある。  pyfltr: allow-comment
+// 伏せる値・正規表現・印・順序は agent_toolkit/_atk/secret_values.py が決め、ここは受け取った一覧を当てるだけにする。
+// session.appendの書き換えは保存と送信の前に働くため、モデルも会話の記録も元の値を読まない。
+// 設計と、PostToolUseを使わない理由はdocs/development/design-hooks.md「秘匿値の置き換え」にある。
+// pyfltr: allow-comment(判断の理由)
 
 type Rule = { marker: string; source: string };
 type Catalog = { minimumLength: number; blocks: Rule[]; values: { marker: string; value: string }[]; patterns: Rule[]; problems: string[] };
@@ -13,7 +14,6 @@ type State = { catalog?: Compiled; loadedAt: number; loading?: Promise<void>; no
 
 const REFRESH_MS = 60_000;
 
-// Pythonだけが受け付ける正規表現が1つあっても、残りの値は伏せ続ける。  pyfltr: allow-comment
 export function compile(catalog: Catalog): Compiled {
   const rules = (items: Rule[]): [RegExp, string][] => items.flatMap(({ marker, source }): [RegExp, string][] => {
     try {
@@ -35,7 +35,6 @@ function redactText(text: string, catalog: Compiled): string {
   return text;
 }
 
-// 画像などのbase64（`data`）は文字として読まれないため、そのまま渡す。  pyfltr: allow-comment
 export function redactTree<T>(value: T, catalog: Compiled): T {
   if (typeof value === "string") return redactText(value, catalog) as T;
   if (Array.isArray(value)) return value.map((item) => redactTree(item, catalog)) as T;
@@ -59,7 +58,7 @@ async function load($: EngineInterface, state: State): Promise<void> {
       if (catalog.problems.length) notice = secretNotices.partial({ cause: catalog.problems.join("、") });
     }
   } catch (error) {
-    // 例外の文には、読めなかった一覧の断片が入り得るため、種類だけを示す。  pyfltr: allow-comment
+    // 例外の文には、読めなかった一覧の断片が入り得るため、種類だけを示す。 pyfltr: allow-comment(判断の理由)
     notice = failed(error instanceof Error ? error.name : "不明な失敗");
   }
   state.loadedAt = await $.clock.now();

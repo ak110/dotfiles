@@ -183,7 +183,6 @@ def test_private_module_directly_under_agent_toolkit_is_reported(
 
 
 def test_public_scripts_and_tests_directly_under_agent_toolkit_are_accepted(_isolate_repo_root: pathlib.Path) -> None:
-    """直下が公開スクリプト・`__init__.py`・`conftest.py`・テストだけならexit 0。"""
     scripts_root = _isolate_repo_root / "agent-toolkit/agent_toolkit"
     for name in ("hook.py", "atk.py", "agents_server_mcp.py", "wait_ci.py", "__init__.py", "conftest.py"):
         (scripts_root / name).write_text("", encoding="utf-8")
@@ -240,7 +239,6 @@ def test_indirect_external_import_is_reported_with_via_path(
 def test_package_submodule_and_intermediate_initializers_are_traversed(
     _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`from`のサブモジュールと全中間`__init__.py`を推移走査する。"""
     library = _isolate_repo_root / "lib"
     (library / "pkg/inner").mkdir(parents=True)
     (library / "pkg/__init__.py").write_text("import package_dependency\n", encoding="utf-8")
@@ -319,7 +317,6 @@ def test_distribution_name_mapping_resolves_import(_isolate_repo_root: pathlib.P
 
 
 def test_cyclic_internal_imports_terminate(_isolate_repo_root: pathlib.Path) -> None:
-    """循環importは各ファイルを一度だけ走査して停止する。"""
     scripts = _isolate_repo_root / "scripts"
     (scripts / "first.py").write_text("import second\n", encoding="utf-8")
     (scripts / "second.py").write_text("import first\n", encoding="utf-8")
@@ -333,7 +330,6 @@ def test_non_pep723_module_is_not_an_entry_point(_isolate_repo_root: pathlib.Pat
 
 
 def test_test_files_are_excluded(_isolate_repo_root: pathlib.Path) -> None:
-    """`*_test.py`は検査対象外。"""
     _write_pep723_script(_isolate_repo_root / "scripts/main_test.py", body="import nonexistent_package")
     assert check_script_imports.main() == 0
 
@@ -423,7 +419,6 @@ def _write_toolkit_module(root: pathlib.Path, relative_path: str, body: str) -> 
 def test_agent_toolkit_rejects_file_level_f821_noqa(
     _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str], relative_path: str, header: str
 ) -> None:
-    """ファイル単位の`F821`の抑止（コードを列挙しない抑止を含む）を、明示importへ改める次の操作とともに失敗にする。"""
     _write_toolkit_module(_isolate_repo_root, relative_path, f'{header}"""対象。"""\n\nVALUE = missing_name\n')
 
     assert check_script_imports.main() == 1
@@ -447,7 +442,6 @@ def test_agent_toolkit_rejects_file_level_f821_noqa(
 def test_agent_toolkit_rejects_namespace_injection(
     _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str], body: str, description: str
 ) -> None:
-    """モジュールのトップレベルの名前空間への書き込みを、明示importへ改める次の操作とともに失敗にする。"""
     _write_toolkit_module(_isolate_repo_root, "_atk/feature/__init__.py", body)
 
     assert check_script_imports.main() == 1
@@ -458,7 +452,6 @@ def test_agent_toolkit_rejects_namespace_injection(
 
 
 def test_agent_toolkit_allows_line_level_f821_noqa(_isolate_repo_root: pathlib.Path) -> None:
-    """行単位の`# noqa: F821`、名前空間の読み取りと関数内の書き込み、テストファイルは失敗にしない。"""
     _write_toolkit_module(
         _isolate_repo_root,
         "_atk/feature/view.py",
@@ -493,7 +486,6 @@ def test_agent_toolkit_layers_reject_relative_imports(
 def test_agent_toolkit_entry_scripts_cannot_import_hooks(
     _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str], relative_path: str
 ) -> None:
-    """`hook.py`以外の起動スクリプトとスキル付属スクリプトの`_hooks`のimportを、部品を前の層へ移す次の操作とともに失敗にする。"""
     _write_toolkit_module(_isolate_repo_root, "_hooks/__init__.py", "")
     _write_toolkit_module(_isolate_repo_root, "_hooks/stop_gate.py", "")
     _write_toolkit_module(_isolate_repo_root, relative_path, "from agent_toolkit._hooks import stop_gate\n")
@@ -505,7 +497,6 @@ def test_agent_toolkit_entry_scripts_cannot_import_hooks(
 
 
 def test_agent_toolkit_hook_entry_may_import_hooks(_isolate_repo_root: pathlib.Path) -> None:
-    """`hook.py`と起動スクリプトのテストは`_hooks`をimportでき、起動スクリプトは前の層を全てimportできる。"""
     for package in ("_common", "_hooks"):
         _write_toolkit_module(_isolate_repo_root, f"{package}/__init__.py", "")
     _write_toolkit_module(_isolate_repo_root, "_hooks/stop_gate.py", "")
@@ -531,7 +522,6 @@ def test_agent_toolkit_hook_entry_may_import_hooks(_isolate_repo_root: pathlib.P
 def test_agent_toolkit_rejects_direct_git_subprocess(
     _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str], relative_path: str, call: str
 ) -> None:
-    """`_git/`の外の`git`の直接起動を、共通関数で起動する次の操作とともに失敗にする。"""
     _write_toolkit_module(_isolate_repo_root, relative_path, f'"""対象。"""\n\nimport subprocess\n\n{call}\n')
 
     assert check_script_imports.main() == 1
@@ -541,7 +531,6 @@ def test_agent_toolkit_rejects_direct_git_subprocess(
 
 
 def test_agent_toolkit_allows_git_subprocess_in_git_layer(_isolate_repo_root: pathlib.Path) -> None:
-    """`_git/`配下、`_testing/`配下とテストの直接起動、および`git`以外の起動は失敗にしない。"""
     body = '"""対象。"""\n\nimport subprocess\n\nsubprocess.run(["git", "status"])\n'
     _write_toolkit_module(_isolate_repo_root, "_git/command.py", body)
     _write_toolkit_module(_isolate_repo_root, "_testing/git_fakes.py", body)
@@ -568,10 +557,6 @@ def _write_toolkit_dependencies(root: pathlib.Path) -> None:
 def test_agent_toolkit_dev_dependency_import_is_reported(
     _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """本番のコードとスキル付属スクリプトが実行依存に無いパッケージをimportすると、行と次の操作を示して失敗する。
-
-    開発環境はpytools専用の依存も導入するため、開発用の依存グループと同じくpytools専用の依存も対象にする。
-    """
     _write_toolkit_dependencies(_isolate_repo_root)
     for relative_path, import_line in (
         ("_common/schema.py", "import jsonschema"),
@@ -596,7 +581,6 @@ def test_agent_toolkit_dev_dependency_import_is_reported(
 
 
 def test_agent_toolkit_dev_dependency_import_is_accepted_in_testing_and_tests(_isolate_repo_root: pathlib.Path) -> None:
-    """`_testing`配下・テスト、実行時の依存にもあるパッケージ、配布名とimport名が異なる実行時の依存は失敗にしない。"""
     _write_toolkit_dependencies(_isolate_repo_root)
     _write_toolkit_module(_isolate_repo_root, "_testing/contract.py", '"""対象。"""\n\nimport jsonschema\n')
     _write_toolkit_module(_isolate_repo_root, "_common/schema_test.py", '"""対象。"""\n\nimport hypothesis\n')

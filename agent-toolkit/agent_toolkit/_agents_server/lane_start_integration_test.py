@@ -23,7 +23,6 @@ from agent_toolkit._testing.lane_support import _create, _create_args, _invoke, 
 def test_progress_reads_allocation_from_the_lane_registration(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """process-loopの起動入力では、登録の`wis`を割当とする。  pyfltr: allow-comment"""
     wi = "20261207-100000-001.md"
     lane = "lane-20261207-100000-001"
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")

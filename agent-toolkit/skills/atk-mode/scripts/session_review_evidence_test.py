@@ -359,7 +359,6 @@ def test_default_output_line_points_at_source_transcript_line(tmp_path: pathlib.
 
 
 def test_final_result_skips_commentary_phase(tmp_path: pathlib.Path) -> None:
-    """Codexの中間報告をassistantのまま保ち、最終回答だけを最終結果へ分類する。"""
     commentary_only = _write_transcript(
         tmp_path,
         [

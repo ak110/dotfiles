@@ -1,5 +1,3 @@
-"""取得済みの判定がCodexのバックアップへ依存しないことを検証する。  pyfltr: allow-comment"""
-
 import pathlib
 
 from scripts.verification_scan_rules import scan_files

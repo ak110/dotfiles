@@ -1,5 +1,3 @@
-"""前回の検証の失敗を、次の検証へ渡す条件を確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -28,7 +26,6 @@ from agent_toolkit._testing import git_repository
     ],
 )
 def test_previous_failure_is_handed_only_for_same_or_ancestor_candidate(tmp_path: pathlib.Path, case: str) -> None:
-    """前回の同じ段が同じargvの試験の失敗で終わり、そのHEADが今のHEADかその祖先の時だけ渡す。  pyfltr: allow-comment"""
     repo = git_repository.init_repository(tmp_path / "repo", files={"a.txt": "1\n"}, commit_message="基点")
     first = git_repository.git_output(repo, "rev-parse", "HEAD")
     (repo / "a.txt").write_text("2\n", encoding="utf-8")

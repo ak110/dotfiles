@@ -1,9 +1,3 @@
-"""Windowsレジストリ設定をwinregで直接書き込むモジュール。
-
-`chezmoi apply`後処理（`pytools.post_apply`）からWindows環境でのみ呼ばれる。
-書き込み対象は`_REGISTRY_SETTINGS`をSSOTとし、`HKEY_CURRENT_USER`配下のみを扱う。
-"""
-
 import dataclasses
 import logging
 import typing
@@ -16,12 +10,6 @@ logger = logging.getLogger(__name__)
 
 @dataclasses.dataclass(frozen=True)
 class _RegistrySpec:
-    """書き込み対象のレジストリ値定義。
-
-    `value_type` はwinregモジュールの定数名（例: ``"REG_DWORD"``）を保持する。
-    モジュールロードをWindows限定にするためwinreg定数を直接参照しない。
-    """
-
     description: str
     sub_key: str
     value_name: str
@@ -44,8 +32,6 @@ _REGISTRY_SETTINGS: list[_RegistrySpec] = [
         value_type="REG_DWORD",
         value=0,
     ),
-    # Explorer の `link` 値は本来 4 バイトの BINARY であり、DWORD で書くと
-    # 一部環境で「～へのショートカット」抑止が機能しない。ここでは BINARY で正しく書き込む。
     _RegistrySpec(
         description="新規ショートカット作成時に「～へのショートカット」を付けない",
         sub_key=r"Software\Microsoft\Windows\CurrentVersion\Explorer",
@@ -70,7 +56,6 @@ def run(
     *,
     apply_fn: Callable[[Sequence[_RegistrySpec]], None] | None = None,
 ) -> post_apply_outcome.PostApplyOutcome:
-    """レジストリ設定を書き込む。書き込みの失敗は例外として送出する。"""
     (apply_fn or _apply_all)(_REGISTRY_SETTINGS)
     return post_apply_outcome.PostApplyOutcome(changed=True)
 
@@ -83,10 +68,8 @@ def _apply_all(specs: Sequence[_RegistrySpec]) -> None:
 
 
 def _write_value(wr: typing.Any, spec: _RegistrySpec) -> None:
-    r"""`spec` をHKCU配下に書き込む。
-
-    親キーが未作成のパス（`...\\Bags\\AllFolders\\Shell` など）を含むため、
-    中間キーをまとめて作成する `CreateKeyEx` を使う（`OpenKey` では `FileNotFoundError` になる）。
+    r"""親キーが未作成のパス（`...\\Bags\\AllFolders\\Shell` など）を含むため、中間キーをまとめて作成する `CreateKeyEx`
+    を使う（`OpenKey` では `FileNotFoundError` になる）。 pyfltr: allow-comment(外部制約)
     """
     reg_type = getattr(wr, spec.value_type)
     with wr.CreateKeyEx(wr.HKEY_CURRENT_USER, spec.sub_key, 0, wr.KEY_SET_VALUE) as key:

@@ -1,7 +1,6 @@
-"""対象のリポジトリを指定したGitへ、呼び出し元のリポジトリの指定を渡さないための環境。  pyfltr: allow-comment
-
-linked worktreeのhookなどで動くと、Gitが置いた`GIT_DIR`がcwdと`-C`より優先され、指定と違うリポジトリを操作する。
+"""linked worktreeのhookなどで動くと、Gitが置いた`GIT_DIR`がcwdと`-C`より優先され、指定と違うリポジトリを操作する。
 2026-12-23、commit hookから動いたprivate-notesの同期が、公開リポジトリへ`git push`した。
+pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -32,10 +31,8 @@ LOCAL_NAMES = frozenset(
         "GIT_WORK_TREE",
     }
 )
-"""`git rev-parse --local-env-vars`が示す名前と、refの置き場所を変える`GIT_NAMESPACE`。  pyfltr: allow-comment"""
 
 REPOSITORY_NAMES = LOCAL_NAMES - {"GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"}
-"""設定の値を運ぶ2つを除いた、呼び出し元のリポジトリだけに当てはまる名前。  pyfltr: allow-comment"""
 
 _INDEX: contextvars.ContextVar[str | None] = contextvars.ContextVar("git_index", default=None)
 _PARAMETER = re.compile(r"(?:'[^']*'|\\.|[^\s'\\])+", re.DOTALL)
@@ -44,7 +41,6 @@ _REPOSITORY_SETTING = re.compile(r"(?:remote|branch)\.|core\.(?:worktree|bare)(?
 
 @contextlib.contextmanager
 def index_scope(path: str | pathlib.Path | None) -> Generator[None]:
-    """この文脈で対象のリポジトリを指定したGitに、意図して選んだindexを使わせる。`None`なら変えない。  pyfltr: allow-comment"""
     token = _INDEX.set(_INDEX.get() if path is None else str(path))
     try:
         yield
@@ -53,10 +49,8 @@ def index_scope(path: str | pathlib.Path | None) -> Generator[None]:
 
 
 def repository_environment(**overrides: str) -> dict[str, str]:
-    """今の環境から呼び出し元のリポジトリの指定を外し、`overrides`を足した環境を返す。
-
-    `git -c`と`GIT_CONFIG_COUNT`の設定は、会話のhookの所在や`safe.directory`を運ぶため、
-    送り先・追跡先・作業ツリーを変えるものだけを外す。  pyfltr: allow-comment
+    """`git -c`と`GIT_CONFIG_COUNT`の設定は、会話のhookの所在や`safe.directory`を運ぶため、送り先・追跡先・作業ツリーを
+    変えるものだけを外す。 pyfltr: allow-comment(判断の理由)
     """
     environment = {name: value for name, value in os.environ.items() if name not in REPOSITORY_NAMES}
     _drop_parameters(environment)

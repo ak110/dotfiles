@@ -156,7 +156,6 @@ def _dialogue(data: dict[str, Any], trial: dict[str, Any], condition: str) -> tu
     sessions = data["sessions"]
     if not isinstance(sessions, dict) or not sessions.get("candidate"):
         raise ValueError("sessions.candidateが必要です。評価対象の実session識別子を入力してください")
-    # 初期依頼の後にuserターンがなければユーザー役は応答していないため、起動しない試行を認める。  pyfltr: allow-comment
     user_replied = any(turn["role"] == "user" for turn in turns[1:])
     if user_replied and not sessions.get("user"):
         raise ValueError("ユーザー役が応答した対話には両役のsession識別子が必要です。実際の起動記録を入力してください")
@@ -224,7 +223,6 @@ def _dialogue(data: dict[str, Any], trial: dict[str, Any], condition: str) -> tu
 
 
 def _outside_writes(args: argparse.Namespace) -> Sequence[Mapping[str, Any]] | None:
-    """評価対象の記録を走査した結果。記録を渡されず走査していなければNone。  pyfltr: allow-comment"""
     if not args.subject_record:
         return None
     from agent_toolkit._common import subject_write_guard  # noqa: PLC0415
@@ -336,8 +334,6 @@ def _subject_command(args: argparse.Namespace, message: str) -> list[str]:
         ]
     from agent_toolkit._common import subject_write_guard  # noqa: PLC0415
 
-    # 書き込みは作業領域だけに限り、既定で書ける一時領域も外す。  pyfltr: allow-comment
-    # 作業領域はGitの管理外のため、Gitの作業ツリーの確認を外す。  pyfltr: allow-comment
     options = [
         "--json",
         "--skip-git-repo-check",
@@ -424,7 +420,6 @@ def _subject_reply(engine: str, lines: list[dict[str, Any]]) -> tuple[str | None
 
 
 def _not_launched(reason: str) -> int:
-    """起動前の準備の失敗。標準出力へ何も出さず、記録へ追記せずに終了コード2で終わる。  pyfltr: allow-comment"""
     print(f"被験を起動していない（記録への追記なし）: {reason}", file=sys.stderr)
     return 2
 
@@ -449,7 +444,6 @@ def _run_subject(args: argparse.Namespace) -> int:
     if blocked is not None:
         print(f"利用枠の保護により{args.engine}を起動しない: {blocked}", file=sys.stderr)
         return 3
-    # 起動元の会話・委譲の文脈を被験へ引き継がず、単独の新しい会話として起動する。  pyfltr: allow-comment
     environment = session_review.evaluation_subject_environment(os.environ)
     strip_inherited_venv(environment)
     mcp_environment.strip_conversation_context(environment)
@@ -471,7 +465,6 @@ def _run_subject(args: argparse.Namespace) -> int:
         command = _subject_command(args, message)
         launch_error: str | None = None
         try:
-            # 時間上限で被験の子孫も止めるため、共通の停止処理を通す。  pyfltr: allow-comment
             proc = process_tree.run_with_timeout(
                 command,
                 cwd=workspace,

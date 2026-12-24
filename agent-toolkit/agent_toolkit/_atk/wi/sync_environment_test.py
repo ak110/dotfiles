@@ -16,12 +16,6 @@ from agent_toolkit._testing.wi_sync_support import _remote_sync as _remote_sync
 
 
 class TestPrivateNotesAutoCreate:
-    """`AGENT_TOOLKIT_PRIVATE_NOTES`未設定かつ省略時に使うパスが不在の場合のローカルリポジトリ自動生成を検証する。
-
-    conftestが適用する隔離（`agent_toolkit._testing.isolation`）が全テストへ環境変数を設定するため、
-    本クラスの各テストは`monkeypatch.delenv`で明示的に解除してから検証する。
-    """
-
     @pytest.fixture(autouse=True)
     def _isolate_data_dir(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("AGENT_TOOLKIT_PRIVATE_NOTES", raising=False)
@@ -89,7 +83,6 @@ class TestPrivateNotesAutoCreate:
         assert marker.read_text(encoding="utf-8") == "kept"
 
     def test_ensure_environment_excludes_plan_lock_without_commit(self, tmp_path: pathlib.Path) -> None:
-        """計画ロックの除外を版管理の対象外へ記録し、commitも作業ツリーの差分も生じない。"""
         home = tmp_path / "home"
         root = home / "private-notes"
         git_repository.init_repository(root)
@@ -185,7 +178,6 @@ class TestMigrateLegacyLayout:
     def test_startup_migration_does_not_reacquire_held_repo_lock(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """起動時のpullが同じキューの移行へ到達しても同じロックを再取得しない。"""
         root = tmp_path / "private-notes"
         filename = "20260101-000000-001.md"
         _init_legacy_repo(root, {f"inbox/{filename}": _LEGACY_AWI.replace("---\n\n", "type: awi\n---\n\n")})

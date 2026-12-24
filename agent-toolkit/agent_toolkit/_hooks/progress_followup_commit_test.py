@@ -14,7 +14,7 @@ from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import lease, listing, progress_source, snapshot
 from agent_toolkit._common import session_registry, session_state
 from agent_toolkit._hooks import rules_context
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
 
 _REPO = "github.com/example/foo"
@@ -94,9 +94,9 @@ def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(pro
     )
     process = session_registry.ProcessIdentity.of(os.getpid())
     assert process is not None
-    session_registry.publish(
+    legacy_registry.publish(
         worker,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         cwd=str(repo),
         owner_root_session_id=predecessor,
         processes=(process, process),
@@ -136,7 +136,6 @@ def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(pro
     assert known["late_start"]["count"] == 1, known
     alias.rename(alias.with_name(f"root-p{process.pid + 1}.json"))
     unknown = json.loads(_detail("--json"))
-    # 稼働を確かめられない担当の実績は読まず、担当なしとも断定しない。  # pyfltr: allow-comment
     assert unknown["new_wi"]["count"] == 1
     assert not {"late_start", "unconfirmed", "unassigned_target"} & unknown.keys(), unknown
 
@@ -148,7 +147,6 @@ def test_progress_cli_and_hook_read_committed_state_while_separate_process_holds
     _write_awi_file(notes, _FIRST)
     _write_uwi_file(notes, _QUESTION, answer="案Aを採用する。")
     revision = git_repository.commit_all(notes, f"chore: add {_FIRST}")
-    # 共有ロックの保持者が書いた未確定の本文は、候補にも件数にも入れない。  # pyfltr: allow-comment
     _write_awi_file(notes, _SECOND)
     ready = tmp_path / "lock-ready"
     lock = (

@@ -77,7 +77,6 @@ def _same(left: session_cost_records.DetailCost, right: session_cost_records.Det
 
 @pytest.fixture(name="tree")
 def _tree(tmp_path: pathlib.Path) -> session_tree.SessionTree:
-    """Claude Codeの親、サブエージェント、Codexの委譲先と使用量・累積額・タスク完了通知を持つ家族を作る。"""
     tree = session_tree.write_session_tree(tmp_path / "claude", tmp_path / "codex", tmp_path / "state")
     parent = tree.paths[session_tree.CLAUDE_PARENT_ID]
     _append(

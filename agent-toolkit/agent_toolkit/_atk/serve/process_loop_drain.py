@@ -1,12 +1,3 @@
-"""process-loop画面から、表示中の場所を終了待ちにするか、終了待ちを解除する。
-
-その場所の`atk wi process-loop stop --drain`・`--resume`を起動し、判定と記録はCLIに任せる。
-別の場所は、常駐接続でそのホストのヘルパーに起動させ、CLIと同じく接続できない場所への予約はしない。
-ヘルパーは標準ライブラリと接続元が用意する依存だけで動くため、本モジュールも重い依存をimportしない。
-
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -30,7 +21,6 @@ if typing.TYPE_CHECKING:
 OP = "process-loop-drain"
 _OPTIONS = {"drain": "--drain", "resume": "--resume"}
 _SECONDS = 50.0
-"""CLIを待つ上限。常駐接続の操作の上限（60秒）より短くする。  pyfltr: allow-comment"""
 _CALLER_ENVS = frozenset(
     {
         *delegated_session.CURRENT_CONVERSATION_ENVS,
@@ -39,14 +29,9 @@ _CALLER_ENVS = frozenset(
         delegated_session.RERUN_CALLER,
     }
 )
-"""画面の操作はユーザーの操作である。serveを起動した会話の印が残っていても、担当の操作として拒ませない。
-
-pyfltr: allow-comment
-"""
 
 
 def run_cli(*arguments: str) -> str:
-    """このホストの`atk`をユーザーの操作として動かし、報告を返す。拒否は`LaunchError`にする。  pyfltr: allow-comment"""
     result = run_with_timeout(
         process_loop_intervene.atk_command(*arguments),
         capture_output=True,
@@ -67,7 +52,6 @@ def execute(action: str) -> str:
 
 
 def payload(args: Mapping[str, typing.Any]) -> dict[str, typing.Any]:
-    """ヘルパーのホストで実行した応答を返す。CLIの拒否は`drain_error`で返す。  pyfltr: allow-comment"""
     action = args.get("action")
     if action not in _OPTIONS:
         raise ValueError(f"終了待ちの操作ではない: {action}")
@@ -82,15 +66,12 @@ def register(
     context: SessionsContext,
     directory: Callable[[], pathlib.Path] = orchestrator_identity.supervisor_directory,
 ) -> None:
-    # SSH先のヘルパーは`payload`だけを使い、quartを持たない。  # pyfltr: allow-comment
     import quart
 
     from agent_toolkit._atk.serve import process_loop_remote, retained
 
     @app.post("/api/process-loop/drain")
     async def change_drain() -> tuple[dict[str, typing.Any], int]:
-        if quart.request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
-            return {"error": "別のサイトから操作できません"}, 403
         if not quart.request.is_json:
             return {"error": "JSONの本文で送ってください"}, 400
         data = await quart.request.get_json(silent=True)
@@ -104,7 +85,6 @@ def register(
         host, action = data["place"], data["action"]
         local = await read_thread.run(state_file.is_running, directory())
         places = await process_loop_remote.running_places(context, local)
-        # 押した時の場所がもう動いていなければ、動いている別の場所へ移らずに失敗を返す。  # pyfltr: allow-comment
         if host not in {item.host for item in places}:
             return {"error": "この場所のスーパーバイザーが動いていないか、応答しないため操作できません"}, 409
         try:

@@ -1,8 +1,5 @@
-"""Claudeのturn結果と継続コマンドの処理。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
 import logging
 import pathlib
 import re
@@ -56,8 +53,7 @@ def _only_unchecked_actions(message: Any) -> bool:
     Claude Codeは、auto modeが確認できず実行しなかった操作があると、最終の返却を持つ結果でも`is_error`を真にし、
     印で終わる定型文を`errors`へ入れる。根拠は`docs/development/audit-records-delegation-waiting.md`の次の節にある。
     「agent-toolkit/agent_toolkit/_agents_server/claude_turns.py：未確認の操作がある結果：2026年12月21日」
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     result = getattr(message, "result", None)
     errors = getattr(message, "errors", None)
@@ -89,8 +85,6 @@ class ClaudeTurns(ClaudeRuntime):
         body: str,
         child_delivery: ChildCompletionDelivery | None = None,
     ) -> None:
-        # 管理サービスの配布物と子が再読込する役割資源は寿命が異なるため、最新の参照先を入力へ添える。  pyfltr: allow-comment
-        # managerの前置は差し替え、前置のない入力へは再読込後の本文が未送達のときだけ追記する。  pyfltr: allow-comment
         prefix = None
         root = reloader.plugin_path
         if root is not None and (root != plugin_roots.SERVER_PLUGIN_ROOT or reloader.updated):
@@ -137,7 +131,6 @@ class ClaudeTurns(ClaudeRuntime):
         await wait_output_tracking.consume_agents_wait_background_outputs_async(session)
         result = self._result_values(session, message)
         if session.interrupt_requested:
-            # killの所有者がCLIの終了を確認してから公開する。後着の失敗結果を回復の契機へ戻さない。
             session.hold_result(turn_state.InterruptedWait({**result, "status": "interrupted"}))
             return
         if result["status"] == "failed" and isinstance(result["error"], dict) and result["error"].get("apiErrorStatus") == 429:
@@ -173,7 +166,6 @@ class ClaudeTurns(ClaudeRuntime):
         if resume_waits.begin_usage_limit_wait(session, cast(dict[str, Any], result)):
             return
         if configured_model.is_handoff_error(result["error"]):
-            # 残るバックグラウンドの処理が同じ作業を再開しないよう、CLIを止めて失敗で確定する。  # pyfltr: allow-comment
             session.agent_message = result["agent_message"]
             raise configured_model.ConfiguredModelChanged(result["error"])
         # 自動再開したturnもバックグラウンドタスクを残して待機を表明し得るため、`origin`によらず保留を判定する。
@@ -183,6 +175,7 @@ class ClaudeTurns(ClaudeRuntime):
         # `session_state_changed`の分岐で確定する。この判定はMCP層の再開済みsessionにも適用する。
         # 根拠としたSDKのバージョンと順序は`docs/development/audit-records.md`の次の節にある。
         # 「agent-toolkit/agent_toolkit/_agents_server/claude.py：結果の保留とturn状態の報告：2026年10月4日」
+        # pyfltr: allow-comment(判断の理由)
         if resume_waits.has_pending_auto_resume_targets(session):
             self._log_turn_state_fallback(session)
             resume_waits.begin_auto_resume_wait(session, cast(dict[str, Any], result))
@@ -243,8 +236,8 @@ class ClaudeTurns(ClaudeRuntime):
                     future.set_exception(exc)
             else:
                 if session.awaiting_auto_resume:
-                    # モデルのturnは終わっており、Claude Code CLIはturnの外で受けた中断要求へ`ResultMessage`を返さない。
-                    # 以後の再開turnは読まず、killの所有者が資源を回収してから停止結果を確定する。
+                    # モデルのturnは終わっており、Claude Code CLIはturnの外で受けた中断要求へ`ResultMessage`を
+                    # 返さない。 pyfltr: allow-comment(外部制約)
                     iterator = None
                 if not future.done():
                     future.set_result(("interrupt_accepted", None))
@@ -256,6 +249,7 @@ class ClaudeTurns(ClaudeRuntime):
             try:
                 # Python SDK 0.2.179に公開setterがないため、CLIの既存制御プロトコルを所有キューから送る。
                 # 起動時の--effortを重ねるだけでは、CLIが自発的に始める次turnへ反映できない。
+                # pyfltr: allow-comment(外部制約)
                 await client._query._send_control_request(
                     {"subtype": "apply_flag_settings", "settings": {"effortLevel": prompt}}
                 )
@@ -297,7 +291,6 @@ class ClaudeTurns(ClaudeRuntime):
                     begin_reply(session, preserve_waits=held is not None)
                 if child_delivery is not None:
                     child_delivery.reply_key = (session.turn_seq, session.started_at)
-            # 前のturnの確定の後、送る直前に結び付ける。送れなかった仮計上は取り消す。  pyfltr: allow-comment
             if payg is not None:
                 payg.bind(session)
             if child_delivery is None:
@@ -318,7 +311,6 @@ class ClaudeTurns(ClaudeRuntime):
                     future.set_result(("reply_ambiguous", None))
             elif held is not None:
                 if child_delivery is None or child_delivery.owns_reply(session):
-                    # 待機へ戻す処理もturnの終了を記録する。送信は不明なので仮計上は閉じずに残す。  pyfltr: allow-comment
                     sent = payg if payg is not None and payg.session is not None else None
                     if sent is not None:
                         sent.unbind()
@@ -386,8 +378,6 @@ class ClaudeTurns(ClaudeRuntime):
                 error = {"message": result}
             else:
                 error = {"message": "Claude Agent SDK returned an error"}
-            # `api_error_status`は失敗したAPI呼び出しのHTTPステータスを示す。
-            # MCP層がengineの可用性を判定するために保持する。
             api_error_status = getattr(message, "api_error_status", None)
             if isinstance(api_error_status, int):
                 error["apiErrorStatus"] = api_error_status
@@ -414,12 +404,6 @@ class ClaudeTurns(ClaudeRuntime):
 
     @classmethod
     async def _finalize_pending_result(cls, session: SessionState) -> None:
-        """保留した終了時の結果を確定する。
-
-        Claude backendはタスク完了通知と孫sessionの終了によって同一sessionを再開できるため終了時の結果を保留する。
-        Codex backendは孫sessionの終了による再開だけを持ち、同じ保留をMCP層の監視が確定する。
-        確定の時点で残るバックグラウンドタスクと孫sessionの`error`への記録は、確定の契機によらず共通処理が行う。
-        """
         await wait_output_tracking.consume_agents_wait_background_outputs_async(session)
         resume_waits.finalize_pending_result(session)
 
@@ -431,7 +415,6 @@ class ClaudeTurns(ClaudeRuntime):
         *,
         diagnostic: _InitializationDiagnostic | None = None,
     ) -> None:
-        """失敗を終了時の結果へ確定し、初期化の完了後に生じた失敗へは原因の特定に要する診断を添える。"""
         if isinstance(error, configured_model.ConfiguredModelChanged):
             cls._finalize_turn(session, {"status": "failed", "agent_message": session.agent_message, "error": error.error})
             return

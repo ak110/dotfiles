@@ -1,10 +1,3 @@
-"""process-loopの重要経路を`atk wi process-loop`の公開コマンドから通す（一覧に載せた試験）。  pyfltr: allow-comment
-
-スーパーバイザーの常駐（`run`）を実際のループで動かし、外部のagents_serverと`atk agents wait`の子だけを偽物に置き換える。
-オーケストレーターの操作（`status`・2つ目の`run`・`tell`・`handoff`・`exec`・`stop`）は、オーケストレーターのturnの中にあたる偽物の送信の中から
-同じ公開コマンドで呼ぶ。オーケストレーター（LLM）の判断はここで扱わず、スーパーバイザーとCLIの契約だけを確かめる。
-"""
-
 from __future__ import annotations
 
 import json
@@ -26,8 +19,6 @@ from agent_toolkit._testing.message_box_support import clone
 
 
 class _Agents:
-    """agents_serverの偽物。オーケストレーターのturnは送信の中で行い、送信の直後にturnを終える。  pyfltr: allow-comment"""
-
     def __init__(self, journal: list[dict[str, Any]]) -> None:
         self.supervisor_id = ""
         self.entries = journal
@@ -67,8 +58,6 @@ class _Agents:
         return None
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
-        # 待機記録の行はスーパーバイザーの待機が案内した宛先を持つ。  pyfltr: allow-comment
-        # スーパーバイザーの会話IDは起動後に決まるため、読む時に補う。  pyfltr: allow-comment
         supervisor = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
         return [{"recipient": supervisor, **entry} for entry in self.entries]
 
@@ -164,7 +153,6 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
     monkeypatch.setenv(_private_notes.PRIVATE_NOTES_ENV, str(clone(tmp_path, "host")))
     monkeypatch.setattr(runner.sessions, "Waiter", _Waiter)
     monkeypatch.setattr(runner, "generation", lambda root: "gen-1")
-    # 手元のdotfilesの公開中の配布物へ移らず、試験のコードのまま動かす。  # pyfltr: allow-comment
     monkeypatch.setattr(runner, "published_root", lambda running: None)
     monkeypatch.setattr(runner, "_TICK_SECONDS", 0.0)
     monkeypatch.setattr(runner, "_CHECK_SECONDS", 0.0)
@@ -180,10 +168,6 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
 def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundary(
     agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """runがオーケストレーターを起動し、伝言と担当のturn終了を1通で1回だけ届ける。  pyfltr: allow-comment
-
-    stopでturnの区切りに止まる。
-    """
     code, out = _atk(["wi", "process-loop", "tell", "lane-01を先に統合する"], capsys)
     assert code == 0 and "このホストのスーパーバイザーは止まっている" in out and "private-notesへpushした" in out
     seen: dict[str, tuple[int, str]] = {}
@@ -228,7 +212,6 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
 def test_drain_stops_the_run_after_the_work_and_the_next_run_starts_normally(
     agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`stop --drain`は残る担当が終わるまで続けて自分で止まり、次の`run`は通常の巡回で始まる。  pyfltr: allow-comment"""
     monkeypatch.setattr(supervisor_drain, "CHECK_SECONDS", 0.0)
     agents.remains = [supervisor_records.Remains(1, ("動いている担当: レーン1",)), supervisor_records.Remains(0)]
     seen: list[tuple[int, str]] = []
@@ -252,7 +235,6 @@ def test_drain_stops_the_run_after_the_work_and_the_next_run_starts_normally(
 
 
 def test_run_removes_the_legacy_records_and_keeps_the_current_ones(agents: _Agents, capsys: pytest.CaptureFixture[str]) -> None:
-    """runの起動で旧方式のprocess-loopの記録が消え、現行の記録と旧スケジューラーのIDは残る。  pyfltr: allow-comment"""
     state_dir = runner.root().parent.parent
     loop = state_dir / "process-loop"
     for name in ("judgments", "reports", "requests", "responses", "inbox", "supervisor/inbox/sent"):
@@ -286,11 +268,6 @@ def test_run_removes_the_legacy_records_and_keeps_the_current_ones(agents: _Agen
 def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
     agents: _Agents, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """handoffで後任が起動して引き継ぎを受け取り、前任が止まる。  pyfltr: allow-comment
-
-    今のオーケストレーターのatkの操作は、execを付けても付けなくてもスーパーバイザーの会話IDで動き、
-    オーケストレーターでない会話の操作は自分の会話IDのまま動く。
-    """
     note = tmp_path / "note.md"
     note.write_text("lane-02はCI待ち", encoding="utf-8")
     executed: list[tuple[list[str], dict[str, str]]] = []
@@ -299,7 +276,6 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
 
     def fake_run(argv: list[str], **kwargs: Any) -> Any:
         if argv[:1] == ["git"] or kwargs.get("cwd") is not None:
-            # スーパーバイザーが共有の受付を取得するGitはそのまま実行する。  # pyfltr: allow-comment
             return real_run(argv, **kwargs)
         executed.append((argv, kwargs["env"]))
         return type("Completed", (), {"returncode": 0})()
@@ -358,7 +334,6 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
 def test_a_new_distribution_restarts_the_supervisor_through_the_launcher(
     agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """配布物の世代が変わったら、スーパーバイザーは起動し直しの引数で自分を起動し直す。  pyfltr: allow-comment"""
     del agents
     generations = iter(["gen-1", "gen-2"])
     monkeypatch.setattr(runner, "generation", lambda root: next(generations))
@@ -384,10 +359,6 @@ def test_a_new_distribution_restarts_the_supervisor_through_the_launcher(
 def test_a_passed_release_cutoff_wakes_the_orchestrator(
     agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """リリースの便の締切を過ぎたら、伝言が無くても締切を伝える。  pyfltr: allow-comment
-
-    スーパーバイザーがオーケストレーターを起こす。
-    """
     agents.entries.clear()
     monkeypatch.setattr(publication_scope, "release_due_here", lambda: True)
     monkeypatch.setattr(sv.process_loop_release, "release_cutoff", lambda now: (now, now + 3600))
@@ -404,7 +375,6 @@ def test_a_passed_release_cutoff_wakes_the_orchestrator(
 def test_an_unfinished_stop_request_does_not_stop_the_next_run(
     agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`stop`の後、turnの区切りの前にPCが再起動しても、次の`run`は動き続ける。  pyfltr: allow-comment"""
     agents.info = lambda session_id: sv.SessionInfo("running", 1000, 1_000_000)
     polls = 0
     poll = runner._Loop._poll_waiters  # noqa: SLF001

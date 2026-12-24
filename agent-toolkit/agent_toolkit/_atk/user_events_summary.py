@@ -3,7 +3,6 @@ import json
 import pathlib
 
 _HEAD_LENGTH = 60
-"""本文の冒頭として表示する文字数。発話を選ぶ手掛かりに足り、1件1行に収まる長さとする。"""
 
 
 def summarize_saved_user_events(path: pathlib.Path, remaining: int) -> None:
@@ -51,15 +50,11 @@ def summarize_saved_user_events(path: pathlib.Path, remaining: int) -> None:
 
 
 _MATCH_LIST_LIMIT = 20
-"""保存後に1件1行で示す一致の上限。
-
-保存は大きな結果を直接配送しないために行うため、一致の件数に比例する一覧は保存の目的を失わせる。
-多数の一致を全件表示した結果、保存した全量と同程度の量を配送した実例がある。
-選択の手掛かりには件数の内訳と先頭の一致で足り、残りは保存ファイルから選ぶ。
+"""保存は大きな結果を直接配送しないために行うため、一致の件数に比例する一覧は保存の目的を失わせる。
+多数の一致を全件表示した結果、保存した全量と同程度の量を配送した実例がある。 pyfltr: allow-comment(判断の理由)
 """
 
 _RECORD_COUNT_LIMIT = 10
-"""記録ごとの件数を件数順に示す記録数の上限。残りの記録は件数の合計だけを示す。"""
 
 
 def summarize_saved_matches(path: pathlib.Path, _remaining: int) -> None:

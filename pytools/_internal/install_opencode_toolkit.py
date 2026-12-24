@@ -1,9 +1,3 @@
-"""OpenCodeのグローバル検出先へtoolkitと品質スキル、入口の起動を求める案内を同期する。
-
-OpenCodeの公開仕様（https://opencode.ai/docs/skills/ と /rules/）を使う。
-ユーザーの既存規範・設定キーと独自スキルを保持する。
-"""
-
 import logging
 import os
 import re
@@ -24,6 +18,7 @@ _PLUGINS = ("agent-toolkit", "agent-basics")
 
 def _config_dir() -> Path:
     # OpenCodeはWindowsでもXDG形式のホーム配下を使う（公式troubleshootingのStorage/Config）。
+    # pyfltr: allow-comment(外部制約)
     if custom := os.environ.get("OPENCODE_CONFIG_DIR"):
         return Path(custom).expanduser()
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
@@ -88,7 +83,6 @@ def _write(path: Path, data: bytes) -> bool:
 
 
 def sync(root: Path, destination: Path) -> bool:
-    """配布元を検証して同期し、OpenCodeのユーザー所有ファイルを保持する。"""
     expected: dict[Path, bytes] = {}
     skill_names: set[str] = set()
     for plugin in _PLUGINS:
@@ -106,7 +100,6 @@ def sync(root: Path, destination: Path) -> bool:
             if target.exists() and (not marker.is_file() or marker.read_text(encoding="utf-8") != plugin):
                 raise ValueError(f"ユーザー所有のskillと配置先が重なる: {target}")
             skill_names.add(name)
-            # 途中で止まった同期を次の実行が続けられるよう、所有の印を最初に書く。  pyfltr: allow-comment
             expected[marker] = plugin.encode("utf-8")
             for source in sorted(skill.rglob("*")):
                 relative = source.relative_to(skill)
@@ -137,7 +130,6 @@ def sync(root: Path, destination: Path) -> bool:
         if not common.write_settings_hybrid(config, original, updated, tag="OpenCode toolkit", source=source):
             raise OSError(f"OpenCode設定の書き込みに失敗: {config}")
         changed = True
-    # 専用markerのあるディレクトリだけを所有し、改名・廃止したスキルと付属資源を同期する。
     for marker in sorted((destination / "skills").glob(f"*/{_OWNER}")):
         plugin = marker.read_text(encoding="utf-8")
         if plugin not in _PLUGINS or not marker.parent.name.startswith(f"{plugin}-"):
@@ -156,7 +148,6 @@ def sync(root: Path, destination: Path) -> bool:
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """OpenCode CLIの導入後にグローバルスキルと入口の案内を同期する。"""
     if setup_opencode_cli.find_launcher() is None:
         logger.info(
             log_format.format_status("OpenCode toolkit", "CLIが無いためスキップ。`update-dotfiles`で導入を再試行する"),

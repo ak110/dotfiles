@@ -160,7 +160,6 @@ def test_old_checkout_and_recovery(
 
 
 def test_unchanged_head_is_checked_without_git(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """HEADが変わらない間はGitを起動せず、参照をまとめた後もHEADの変化に追従する。  pyfltr: allow-comment"""
     body = _BODY.replace("対象: target_repo", "対象: agent-toolkit")
     notes = git_repository.init_repository(tmp_path / "notes", files={_PATH: body}, commit_message="原稿")
     assert provisional.current(notes, "")[_PATH].rule == "集計日を書く"
@@ -177,7 +176,6 @@ def test_unchanged_head_is_checked_without_git(tmp_path: pathlib.Path, monkeypat
 def test_blind_launch_never_receives_the_excluded_policy(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """案を見せない担当には、起動・発話・ツール呼出のどの経路からも除外したAWIの項目が届かない。  pyfltr: allow-comment"""
     other = "2026/12/20261213-111111-002.md"
     body = _BODY.replace("対象: target_repo", "対象: agent-toolkit")
     notes = git_repository.init_repository(

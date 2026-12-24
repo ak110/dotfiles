@@ -1,5 +1,3 @@
-"""プロセス終了コマンドの所有権保護と、自身に一致するプロセス検索の遮断。"""
-
 from __future__ import annotations
 
 import itertools
@@ -32,7 +30,6 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import (
     _git_log_literal_search_indices,
 )
 
-# 区間の先頭にあって実行するコマンドの位置を後ろへずらす語（制御構文・グループ）。環境変数の代入も同様に除いて数える。
 _SHELL_PREFIX_WORDS = frozenset({"(", "{", "!", "if", "then", "else", "elif", "while", "until", "do"})
 _ASSIGNMENT_RE = re.compile(r"[A-Za-z_]\w*=")
 
@@ -124,10 +121,8 @@ _ARGUMENT_EXECUTORS = frozenset(
 )
 
 
-"""引数として受け取った語をプログラムとして実行し得るコマンド（ラッパー、シェル、インタプリタ、gitの設定値など）。
-
-引数に終了コマンド名があれば実行位置と区別できない。gitは`-c`の設定値やpagerから実行するため含め、
-検索語として安全な`git grep`・`git log`の位置は後段の判定が扱う。
+"""gitは`-c`の設定値やpagerから実行するため含め、検索語として安全な`git grep`・`git log`の位置は後段の判定が扱う。
+pyfltr: allow-comment(外部制約)
 """
 
 
@@ -162,7 +157,6 @@ def _expands_command_name(segment: str) -> bool:
 
 
 def _git_process_kill_match(segment: str, raw_tokens: Sequence[str]) -> bool:
-    """`git`の区間で、語が検索語として安全な位置以外にあるかを返す。"""
     parsed_segments = extract_execution_segments(segment)
     if len(parsed_segments) != 1 or tuple(raw_tokens) != parsed_segments[0].tokens:
         return True
@@ -181,10 +175,6 @@ def _git_process_kill_match(segment: str, raw_tokens: Sequence[str]) -> bool:
 
 
 def _script_without_documents(script: str) -> str:
-    """別のシェルへ渡すスクリプトから文書を除き、文書の中で実行する置換を末尾へ加える。  pyfltr: allow-comment
-
-    文書を実行し得る語（シェル・`ssh`・Python）が残る時は、文書も実行されるとみなして元のまま返す。
-    """
     if "<<" not in script:
         return script
     remaining = mask_heredoc_bodies(script)
@@ -234,7 +224,9 @@ def _keeps_arguments_as_data(segment: str, name: str, segments: Sequence[str]) -
 
 
 def _kills_only_known_children(tokens: Sequence[str]) -> bool:
-    """`pkill -P <PID>`と使い方の表示は、パターンに一致した他者のプロセスへ届かない。  pyfltr: allow-comment"""
+    """`pkill -P <PID>`と使い方の表示は、パターンに一致した他者のプロセスへ届かない。
+    pyfltr: allow-comment(判断の理由)
+    """
     if pathlib.PurePosixPath(tokens[0]).name != "pkill":
         return False
     return tuple(tokens[1:]) in _USAGE_ARGUMENTS or any(
@@ -279,14 +271,9 @@ def _has_unsafe_process_kill_match(segment: str, segments: Sequence[str]) -> boo
 
 
 def _check_bash_process_kill_by_pattern(command: str) -> str | None:
-    """`pkill`・`killall`等パターン指定によるプロセス終了をブロックする。
-
-    対象の所有権を確認できないパターン一致の一括終了は他者のプロセスを停止する危険があるため禁止する。
-    自身が起動して識別子（PID）を確認したプロセスに対する`kill <PID>`形式は対象外とする。
-    判定は、語の出現ではなく、語が実行され得る位置にあるかで行う（`_has_unsafe_process_kill_match`）。
+    """判定は、語の出現ではなく、語が実行され得る位置にあるかで行う（`_has_unsafe_process_kill_match`）。
     形ごとの許可を足して誤遮断を直す方式は、列挙外の正常な形が必ず誤遮断になるため、同じ種類の誤遮断を繰り返した。
-    許可リストへ戻さず、実行位置の列挙を直すこと。
-    未知のラッパーへ語を独立した引数で渡す形は見逃すが、規範の保護が主であり、誤遮断を避けるため許容する。
+    許可リストへ戻さず、実行位置の列挙を直すこと。 pyfltr: allow-comment(判断の理由)
     """
     if any(_has_process_kill_command(source) for source in (command, *heredoc_substitution_commands(command))):
         return _block_notice(PROCESS_OWNER_NOT_CONFIRMED, check=Check.OWNER)
@@ -374,14 +361,12 @@ def _pgrep_full_pattern(tokens: Sequence[str]) -> str | None:
 
 
 def _check_bash_self_matching_pgrep(command: str) -> str | None:
-    """パターンが自身のコマンド行に一致する`pgrep -f`について警告する。  pyfltr: allow-comment
-
-    Bashツールのコマンドはラッパーのシェルが引数として受け取るため、`pgrep -f`はそのシェルのコマンド行にも一致する。
+    """Bashツールのコマンドはラッパーのシェルが引数として受け取るため、`pgrep -f`はそのシェルのコマンド行にも一致する。
     パターンがコマンド本文に一致する場合は、自身を囲むシェルを必ず検出する。
-    この結果で待機するループ（`until ! pgrep -f X`、`kill -0 $(pgrep -f X)`）は終わらない
-    （2026年11月12日、待機ループが自身に一致して最長38分残った事例を複数観測した）。
+    この結果で待機するループ（`until ! pgrep -f X`、`kill -0 $(pgrep -f X)`）は終わらない（2026年11月12日、待機ループ
+    が自身に一致して最長38分残った事例を複数観測した）。
     一覧を見るだけなら自分の行が混じっても害がないため、ループの条件と`kill`の引数にある時だけ警告する。
-    パターンを`[p]ytest`のように文字クラスで書けば自身に一致しないため、本文に一致しない場合は許可する。
+    pyfltr: allow-comment(判断の理由)
     """
     if "pgrep" not in command:
         return None
@@ -406,7 +391,6 @@ _WORD_RE = re.compile(r"[\w./+-]+")
 
 
 def _nested_script(command: str) -> str | None:
-    """`bash -c`などへ渡した本文を返す。  pyfltr: allow-comment"""
     try:
         words = split_words(command)
     except ValueError:
@@ -420,10 +404,6 @@ def _nested_script(command: str) -> str | None:
 
 
 def _loop_conditions_and_kill_arguments(command: str) -> list[str]:
-    """`until`・`while`の条件と、`kill`へ渡る値の出所を、制御語と前置きのコマンドを除いて返す。  pyfltr: allow-comment
-
-    `kill`の引数のほか、`xargs kill`へのパイプと、`for`・代入・`read`の変数を経た値を含む。
-    """
     found: list[str] = []
     variables: dict[str, list[str]] = {}
     pipeline: list[str] = []
@@ -475,7 +455,7 @@ def _self_matching_pgrep(source: str, command: str) -> str | None:
         pattern = _pgrep_full_pattern(tokens)
         # pgrepのEREにあるPOSIXの文字クラス（`[[:alpha:]]`）はPythonの正規表現と解釈が異なる。
         # 単一引用符はラッパーの引用で別の文字列へ置き換わり、本文に一致しても実際のコマンド行に一致しない。
-        # どちらも自己一致を確定できないため判定しない。
+        # pyfltr: allow-comment(外部制約)
         if pattern is None or "[:" in pattern or "'" in pattern:
             continue
         try:
@@ -485,5 +465,5 @@ def _self_matching_pgrep(source: str, command: str) -> str | None:
         except re.error:
             continue
         if matches_itself:
-            return _llm_notice(PROCESS_SEARCH_MATCHES_SELF, tag="warn", removable_cause=True)
+            return _llm_notice(PROCESS_SEARCH_MATCHES_SELF, tag="warn")
     return None

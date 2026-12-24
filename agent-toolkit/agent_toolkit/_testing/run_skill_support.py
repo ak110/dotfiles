@@ -43,10 +43,6 @@ PROJECT_SKILLS = (
 
 
 def without_resume_guide(goal: str) -> str:
-    """目的文から再開の手順の指示（1件）を除く。
-
-    指示の中身は`run_skill_execution.resume_guide`の試験で確かめる。  pyfltr: allow-comment
-    """
     pattern = re.escape(run_skill_execution.RESUME_GUIDE_LEAD) + r".*?を書く。"
     assert len(re.findall(pattern, goal)) == 1, goal
     return re.sub(pattern, "", goal)
@@ -375,7 +371,6 @@ def _engine_env(
                 owned.append(self)
 
     def reclaim() -> None:
-        """失敗位置に依存せず直接のhandleと、別controllerが記録した同世代の偽CLIを回収する。"""
         failures: list[BaseException] = []
         for process in owned:
             try:
@@ -457,7 +452,6 @@ def _batch_failure(env: _Env, error: str) -> str:
 
 
 def _startup_input(record, monkeypatch, capsys, *, source="startup"):
-    """実子へ渡された環境をSessionStartへ適用し、消費側のデータと参照先を確かめる。"""
     raw = record["env"]["AGENT_TOOLKIT_SESSION_START_INPUT"]
     with monkeypatch.context() as scoped:
         scoped.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", raw)
@@ -476,7 +470,6 @@ def _startup_input(record, monkeypatch, capsys, *, source="startup"):
 
 
 def _read_terminal_until(fd: int, expected: str, received: bytes = b"") -> bytes:
-    """PTYのstderrから指定の進捗が届くまで、期限を付けて読む。"""
     deadline = time.monotonic() + 20
     while expected.encode() not in received:
         remaining = deadline - time.monotonic()

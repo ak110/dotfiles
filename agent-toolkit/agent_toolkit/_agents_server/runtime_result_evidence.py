@@ -23,7 +23,6 @@ def _quoted_excerpt(reason: str, output: str) -> bool:
 
 
 def has_runtime_evidence(session: SessionState, reason: str) -> bool:
-    """当turn末の実障害か、再試行されていないツール結果の逐語引用があるかを返す。"""
     started = display_time.parse_aware(session.started_at)
     if started is None:
         return False

@@ -1,10 +1,3 @@
-"""dotfiles同梱のClaude Code pluginを自動インストール・更新する。
-
-`chezmoi apply`後処理（`pytools.post_apply`）から呼ばれる。
-対象プラグインは`.claude-plugin/marketplace.json`の`plugins[]`をSSOTとして動的に決定する。
-前提条件（`claude` CLI / `uv` CLIがPATHにある）を満たさない場合はスキップする。
-"""
-
 import json
 import logging
 import shutil
@@ -32,21 +25,15 @@ logger = logging.getLogger(__name__)
 
 _PLUGIN_CACHE_REQUIRED_FILES: tuple[str, ...] = (".claude-plugin/plugin.json",)
 
-# Python実行pluginは起動スクリプトが共有環境の`launch.py`で依存を解決する。
-# 依存の宣言は`launch.py`のインラインメタデータ、固定内容は隣の`launch.py.lock`が持つ。
 _PYTHON_RUNTIME_PLUGIN_NAMES: frozenset[str] = frozenset({"agent-toolkit", "agent-toolkit-agy", "agent-toolkit-codex"})
 _PYTHON_RUNTIME_PLUGIN_CACHE_REQUIRED_FILES: tuple[str, ...] = ("scripts/launch.py", "scripts/launch.py.lock")
 
-# directory型marketplaceはgitignore対象も導入先へ複製する。導入先ごとに約0.9Gの開発用.venvが増える。  pyfltr: allow-comment
-# 実行側の`scripts/launch.py`は共有の依存環境を使い、開発用.venvを参照しない。  pyfltr: allow-comment
-# `atk-hook`の`_COPY_IGNORE`から、実行中にも作られる`__pycache__`を除く。  pyfltr: allow-comment
+# directory型marketplaceはgitignore対象も導入先へ複製する。
+# 導入先ごとに約0.9Gの開発用.venvが増える。 pyfltr: allow-comment(外部制約)
 _PLUGIN_CACHE_DEVELOPMENT_ARTIFACTS: tuple[str, ...] = (".venv", ".mypy_cache", ".hypothesis", ".pytest_cache", ".ruff_cache")
 
-# 配布ルートにuvプロジェクトを置く構成で、`make sync`とpyfltrの検証が作成した仮想環境（約1GB）。  pyfltr: allow-comment
-# 共有の依存環境を使う構成では参照しないが、配布元に残っていると導入のたびに複製される。  pyfltr: allow-comment
 _STALE_SOURCE_ENVIRONMENT = Path("agent-toolkit/.venv")
 
-# インストール済みかつ`enabledPlugins`で`false`にされておらず有効なものを `run()` 中に `claude plugin disable` で無効化する。
 _AUTO_DISABLED_PLUGIN_IDS: frozenset[str] = frozenset(
     {
         "context7@claude-plugins-official",
@@ -61,8 +48,6 @@ _AUTO_DISABLED_PLUGIN_IDS: frozenset[str] = frozenset(
     }
 )
 
-# 未インストールなら `claude plugin install`、明示的にfalseなら
-# `claude plugin enable` の提案として案内に表示する。
 _AUTO_ENABLED_PLUGIN_IDS: frozenset[str] = frozenset(
     {
         "typescript-lsp@claude-plugins-official",
@@ -72,17 +57,10 @@ _AUTO_ENABLED_PLUGIN_IDS: frozenset[str] = frozenset(
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """Claude Code pluginをインストール・更新し、ユーザーへ案内する推奨コマンドを結果へ含める。
-
-    管理対象pluginを目標のバージョンへ導入できない場合は警告してスキップする。有効・無効の設定不一致は失敗と数える。
-    外部marketplaceのpluginの自動無効化（設定の書き換え）の失敗は失敗と数える。
-    稼働中の参照を守るためにplugin cacheの修復を延期した場合は延期と数える。
-    """
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
     external_changed = False
     try:
-        # plugin CLI が設定を書く前に、ユーザーの選択を読み取れることを確かめる。
         initial_enabled = claude_plugin_settings.read_enabled_plugins()
         listing = claude_common.list_plugins()
         external_changed = external_web_guidance.run("claude", listing)
@@ -118,13 +96,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 def _install_plugins(
     initial_enabled: dict[str, bool], listing: claude_common.PluginListing | None
 ) -> tuple[bool, list[str], int, int, bool]:
-    """導入・更新・自動無効化を行い、結果を返す。
-
-    戻り値は`(変更の有無, 推奨コマンド, 自動無効化の失敗件数, 開発用生成物の削除の失敗件数, 修復か削除の延期の有無)`。
-
-    Raises:
-        RuntimeError: 管理対象pluginの導入・更新に失敗した場合、または導入後の状態が目標と一致しない場合。
-    """
     if not _prerequisites_ok():
         return False, [], 0, 0, False
 
@@ -141,7 +112,6 @@ def _install_plugins(
         )
         return external_changed, [], 0, 0, False
 
-    # 対象プラグインは marketplace.json の plugins[] 全件から動的に決める。
     dotfiles_root = codex_plugin_manifests.local_marketplace(dotfiles_root)
     target_versions, deprecated_names = _read_target_info(dotfiles_root)
     if not target_versions and not deprecated_names:
@@ -182,7 +152,6 @@ def _install_plugins(
             dotfiles_root, target_versions, deprecated_names, raw_data, expected, failed_operations
         )
     finally:
-        # cache の再導入も install を使う。途中の失敗で無効化を取りこぼさない。
         claude_plugin_settings.restore_disabled_plugins(disabled_ids)
     _verify_target_plugins(target_versions, failed_operations, expected)
     return external_changed or changed, recommendations, disable_failed, artifact_failed, deferred
@@ -202,16 +171,14 @@ def _sync_plugins(
         if _uninstall_deprecated(name, raw_data):
             any_change = True
 
-    # user scope のバージョン辞書を取得
     installed = _extract_plugin_version_map(raw_data)
 
     # plugin updateは同じバージョン内の変更を反映しないため、内容差があればinstallで同期する。
+    # pyfltr: allow-comment(外部制約)
     is_directory_type = claude_marketplace.is_directory_type_registered()
     if is_directory_type and _remove_stale_source_environment(dotfiles_root):
         any_change = True
 
-    # GitHub型marketplaceでは、不一致があるときだけメタデータを更新してCLIの起動を減らす。  pyfltr: allow-comment
-    # directory型ではrefreshでキャッシュが同期されない。  pyfltr: allow-comment
     if not is_directory_type and any(
         name in installed and installed[name] != target for name, target in target_versions.items() if target
     ):
@@ -221,7 +188,6 @@ def _sync_plugins(
     updated_count = 0
     installed_count = 0
     resynced_count = 0
-    # CLI が成功終了した plugin だけを、キャッシュ実体の検査対象にする。
     cache_check_names: list[str] = []
     for name, target in target_versions.items():
         current = installed.get(name)
@@ -259,7 +225,7 @@ def _sync_plugins(
                 cache_check_names.append(name)
 
     # CLI が成功終了しても、同じ version を既に導入済みと判定した場合はキャッシュが検証されない。
-    # Claude Code が次回起動時に読む実体を確認し、欠落していれば 1 回だけ再インストールで修復する。
+    # pyfltr: allow-comment(外部制約)
     cache_deferred = False
     for name in cache_check_names:
         cache_state = _ensure_plugin_cache_complete(name)
@@ -274,9 +240,6 @@ def _sync_plugins(
         artifact_failed_count += failed
         cache_deferred = cache_deferred or held
 
-    # 外部 marketplace の自動 disable 実行と install/enable 推奨コマンド算出 (公式プラグイン)。
-    # 対象は ak110-dotfiles 以外の marketplace であり、上記のインストールループで
-    # 状態が変わらないため、冒頭で取得した raw_data を再利用してよい。
     enabled_map = claude_plugin_settings.read_enabled_plugins()
     disabled_count, disable_failed_count = _auto_disable_plugins(raw_data, enabled_map)
     if disabled_count:
@@ -353,18 +316,6 @@ def _marketplace_entry(data: object, marketplace_name: str) -> dict[str, object]
 
 
 def compute_recommended_commands(raw_data: object, enabled_map: dict[str, bool] | None) -> list[str]:
-    """現状と ``_AUTO_ENABLED_PLUGIN_IDS`` の乖離を ``claude plugin ...`` 提案列で返す。
-
-    - ``_AUTO_ENABLED_PLUGIN_IDS`` のうち未インストール → ``claude plugin install <id> --scope=user``
-    - ``_AUTO_ENABLED_PLUGIN_IDS`` のうちインストール済みかつ ``enabledPlugins[id]`` が ``false``
-      → ``claude plugin enable <id> --scope=user``
-
-    ``_AUTO_DISABLED_PLUGIN_IDS`` のdisable実行は ``_auto_disable_plugins()`` が直接行うため、
-    本関数では推奨コマンドの算出対象に含めない。
-
-    順序は推奨理由ごとにinstall → enableとし、同カテゴリ内はIDで昇順にソートする
-    （出力の安定化と視認性のため）。
-    """
     installed_ids = _user_scope_plugin_ids(raw_data)
     install_cmds: list[str] = []
     enable_cmds: list[str] = []
@@ -377,14 +328,6 @@ def compute_recommended_commands(raw_data: object, enabled_map: dict[str, bool] 
 
 
 def _auto_disable_plugins(raw_data: object, enabled_map: dict[str, bool] | None) -> tuple[int, int]:
-    """``_AUTO_DISABLED_PLUGIN_IDS`` のうち有効状態のものを自動で無効化する。
-
-    インストール済みかつ ``enabledPlugins[id]`` が ``false`` でない（設定がなければ有効として扱う）対象に対し、
-    ``claude plugin disable <id> --scope=user`` を発行する。失敗しても他対象を続行する。
-
-    Returns:
-        (成功件数, 失敗件数) のタプル。
-    """
     installed_ids = _user_scope_plugin_ids(raw_data)
     disabled = 0
     failed = 0
@@ -406,12 +349,6 @@ def _auto_disable_plugins(raw_data: object, enabled_map: dict[str, bool] | None)
 
 
 def _user_scope_plugin_ids(raw_data: object) -> set[str]:
-    """`claude plugin list` のraw dataからuser scopeの ``id`` 集合を返す。
-
-    自動無効化・自動有効化の判定で `<plugin>@<marketplace>` 形式の `id` を
-    そのまま参照したいケース向け（既存の `_extract_plugin_version_map` は
-    ak110-dotfiles marketplaceの `name` のみを返すため別関数にする）。
-    """
     if not isinstance(raw_data, list):
         return set()
     ids: set[str] = set()
@@ -428,16 +365,6 @@ def _user_scope_plugin_ids(raw_data: object) -> set[str]:
 
 
 def _read_installed_plugins_from_file() -> list[dict[str, object]] | None:
-    """`installed_plugins.json`を直接読み取り、CLI互換のlist[dict]形式に変換する。
-
-    ファイルの形式:
-        {"version": 2, "plugins": {"name@marketplace": [{"scope": "user", "version": "0.15.0", ...}]}}
-
-    CLI出力互換の形式に変換:
-        [{"id": "name@marketplace", "scope": "user", "version": "0.15.0", ...}]
-
-    読み取り失敗時はNoneを返し、呼び出し元でCLIフォールバックさせる。
-    """
     try:
         data = json.loads(claude_common.INSTALLED_PLUGINS_PATH.read_text(encoding="utf-8"))
     except OSError, json.JSONDecodeError:
@@ -463,7 +390,6 @@ def _read_installed_plugins_from_file() -> list[dict[str, object]] | None:
 
 
 def _prerequisites_ok() -> bool:
-    """前提条件 (claude と uv の両方が PATH にあるか) を確認する。"""
     if claude_common.resolve_claude() is None:
         logger.info(
             log_format.format_status(
@@ -488,7 +414,6 @@ def _prerequisites_ok() -> bool:
 
 
 def _get_installed_plugins_raw() -> object | None:
-    """`claude plugin list --json` の生パース結果を返す。失敗時は None。"""
     result = claude_common.run_claude(["plugin", "list", "--json"])
     if result is None or result.returncode != 0:
         return None
@@ -507,27 +432,6 @@ def _get_installed_plugins_raw() -> object | None:
 
 
 def _extract_plugin_version_map(data: object) -> dict[str, str]:
-    """`claude plugin list --json` の戻り値からuser scopeのname → version辞書を構築する。
-
-    本スクリプトは ``--scope=user`` でインストールするため、
-    対象marketplaceのuser scopeのエントリのみを対象とする。``scope`` フィールドが存在しない
-    エントリは後方互換のため含める。
-
-    実機で確認した形式（Claude Code 2.x）: list[dict]で各要素が以下を持つ。
-
-    - `id`: `<plugin>@<marketplace>` 形式（例: `agent-toolkit@ak110-dotfiles`）
-    - `version`: 例 `"0.1.0"`（ない場合は空文字列として記録）
-    - `scope`: `"user"` / `"project"` / `"local"` 等
-    - `name`: ない場合あり
-
-    対応する全形式:
-
-    - list[dict]: 各要素の `id`（`@` の前を切り出す）または `name` フィールドをplugin名とする
-    - dict[str, ...]: キーがplugin名（versionは不明として空文字列）
-    - dictに `plugins` キーがあり、その中に上記いずれか
-
-    未知の形式では空辞書を返す（呼び出し側でスキップ扱いになる）。
-    """
     if isinstance(data, dict):
         dict_data = cast("dict[str, object]", data)
         if "plugins" in dict_data:
@@ -562,13 +466,6 @@ def _name_from_entry(entry: dict[str, object]) -> str | None:
 
 
 def _read_target_info(dotfiles_root: Path) -> tuple[dict[str, str], set[str]]:
-    """`marketplace.json` から目標バージョン辞書とdeprecated名の集合を返す。
-
-    ``keywords`` に ``"deprecated"`` を含むエントリはdeprecated扱いとし、
-    通常のインストール・更新対象から除外する。
-
-    読み込み失敗時は空辞書・空集合を返す（更新判定をスキップする）。
-    """
     manifest = dotfiles_root / ".claude-plugin" / "marketplace.json"
     try:
         data = json.loads(manifest.read_text(encoding="utf-8"))
@@ -612,11 +509,10 @@ def _is_installed(name: str, raw_data: object) -> bool:
 
 
 def _uninstall_deprecated(name: str, raw_data: object) -> bool:
-    """Deprecated プラグインがインストール済みならアンインストールする。
-
-    `claude plugin uninstall`は導入先の実体を削除せず孤立として残し、永続データ領域（`plugins/data/<id>/`）を削除する
-    （Claude Code 2.1.303の隔離環境での観測）。稼働中のセッションのhook・MCPが使い続けるデータ領域を削除しないよう、
-    `--keep-data`で残す。
+    """`claude plugin uninstall`は導入先の実体を削除せず孤立として残し、永続データ領域（`plugins/data/<id>/`）を削除する
+    （Claude Code 2.1.303の隔離環境での観測）。
+    稼働中のセッションのhook・MCPが使い続けるデータ領域を削除しないよう、`--keep-data`で残す。
+    pyfltr: allow-comment(外部制約)
     """
     if not _is_installed(name, raw_data):
         return False
@@ -676,7 +572,6 @@ def _update_plugin(name: str) -> bool:
 
 
 def _plugin_cache_directory(name: str) -> Path | None:
-    """`installed_plugins.json` が保持する user scope の導入先ディレクトリを返す。"""
     try:
         data = json.loads(claude_common.INSTALLED_PLUGINS_PATH.read_text(encoding="utf-8"))
     except OSError, json.JSONDecodeError:
@@ -705,22 +600,8 @@ def _missing_plugin_cache_files(name: str, cache_dir: Path) -> list[str]:
 
 
 def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired", "deferred"]:
-    """導入先の実体が揃っていることを確認し、欠落を 1 回だけ修復する。 pyfltr: allow-comment
-
-    修復した場合は`repaired`、稼働中の参照を守るため修復を延期した場合は`deferred`、それ以外は`unchanged`を返す。
-
-    `claude plugin install/update` は同じ version の plugin を既に導入済みと判定した場合に
-    キャッシュを検証せずスキップするため、CLI の終了コード 0 はキャッシュの完全性を含意しない。
-    必須ファイルを欠いたまま後続の工程が共有環境の起動に必要なファイルを確認できないと、
-    そのディレクトリがプロジェクトとして解決されず `ModuleNotFoundError` で終わる。
-
-    導入先を解決できない場合と、導入先が確保した plugin cache の直下にない場合は、検査できなかったことと
-    探索先を警告して`unchanged`を返す。導入そのものの欠落は `_verify_target_plugins` が扱うため、
-    本関数では新しい失敗経路を増やさない。
-
-    修復は導入先を削除してから再導入するため、削除の間は導入先の他のファイルへも到達できなくなる。
-    このため導入先を参照するプロセスか稼働中のClaude Codeセッション（起動時刻を問わない）があれば、
-    `claude_plugin_references`の判定に従って削除せず延期し、参照の終了後の`update-dotfiles`で修復する。
+    """`claude plugin install/update` は同じ version の plugin を既に導入済みと判定した場合にキャッシュを検証せずスキッ
+    プするため、CLI の終了コード 0 はキャッシュの完全性を含意しない。 pyfltr: allow-comment(外部制約)
     """
     plugin_dir = _plugin_cache_parent(name)
     with claude_plugin_references.cache_lock(plugin_dir):
@@ -804,12 +685,6 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
 
 
 def _remove_development_artifacts(name: str) -> tuple[bool, int, bool]:
-    """導入先のキャッシュから、主作業ツリー由来の開発用生成物を削除する。 pyfltr: allow-comment
-
-    戻り値は（1件以上削除したか、削除に失敗した件数、参照中のため保持したか）。
-    削除は対象pluginのキャッシュ直下で、symlinkでないディレクトリに限る。
-    導入先を確認できない場合は`_ensure_plugin_cache_complete`が報告するため、ここでは何もしない。
-    """
     cache_dir = _plugin_cache_directory(name)
     if cache_dir is None or not _in_plugin_cache(cache_dir, _plugin_cache_parent(name)):
         return False, 0, False
@@ -821,7 +696,6 @@ def _remove_development_artifacts(name: str) -> tuple[bool, int, bool]:
     if not targets:
         return False, 0, False
     processes = claude_plugin_references.scan()
-    # セッションは開発用生成物を使わないため、稼働中というだけでは保持しない。  pyfltr: allow-comment
     removed = False
     failed = 0
     held = False
@@ -856,10 +730,6 @@ def _remove_development_artifacts(name: str) -> tuple[bool, int, bool]:
 
 
 def _remove_stale_source_environment(dotfiles_root: Path) -> bool:
-    """配布元に残った仮想環境を、参照するプロセスがなければ導入の前に削除する。
-
-    削除できない場合も導入は続け、複製後の`_remove_development_artifacts`が導入先から回収する。
-    """
     target = dotfiles_root / _STALE_SOURCE_ENVIRONMENT
     if target.is_symlink() or not (target / "pyvenv.cfg").is_file():
         return False
@@ -892,11 +762,6 @@ def _remove_stale_source_environment(dotfiles_root: Path) -> bool:
 def _verify_target_plugins(
     target_versions: dict[str, str], failed_operations: dict[str, str], expected_enabled: dict[str, bool]
 ) -> None:
-    """管理対象pluginのuser scopeでのバージョンと、明示的な無効化を含む有効設定を検証する。
-
-    `failed_operations`は同じ回に失敗した`claude plugin install`・`update`（plugin名から操作への対応）で、
-    実体の検証結果と併せて1つの例外へまとめる。CLIが成功しても導入済みバージョンが目標と異なる場合は報告する。
-    """
     raw_data: object = _read_installed_plugins_from_file()
     if raw_data is None:
         raw_data = _get_installed_plugins_raw()
@@ -913,7 +778,6 @@ def _verify_target_plugins(
         elif target and installed[name] != target:
             mismatched.append(f"{name} ({installed[name]} != {target})")
         elif name not in failed_operations:
-            # 導入できなかったpluginの設定欠落は、独立した設定の失敗ではない。
             plugin_id = f"{name}@{claude_common.MARKETPLACE_NAME}"
 
             if name in expected_enabled or plugin_id in enabled:

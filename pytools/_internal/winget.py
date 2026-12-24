@@ -1,5 +1,3 @@
-"""WinGetで導入したパッケージの更新を、失敗しても後続の処理を止めずに行う。  pyfltr: allow-comment"""
-
 import logging
 from collections.abc import Callable
 
@@ -9,8 +7,8 @@ logger = logging.getLogger(__name__)
 
 UPGRADE_TIMEOUT = 600
 
-# 適用できる更新がない時の終了コード（APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE）。  pyfltr: allow-comment
-# Windowsでは符号なしの値で返るが、符号付きで返る実行系にも対応する。  pyfltr: allow-comment
+# 適用できる更新がない時の終了コード（APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE）。
+# Windowsでは符号なしの値で返るが、符号付きで返る実行系にも対応する。 pyfltr: allow-comment(外部制約)
 _UPDATE_NOT_APPLICABLE = frozenset({0x8A15002B, 0x8A15002B - (1 << 32)})
 
 
@@ -19,11 +17,6 @@ def upgrade_command(package: str) -> str:
 
 
 def upgrade(package: str, *, tag: str, label: str, failure_hint: Callable[[str], str | None] = lambda _output: None) -> bool:
-    """`winget upgrade`でパッケージを更新し、更新した時だけTrueを返す。  pyfltr: allow-comment
-
-    適用できる更新がない場合は更新なしとして扱い、その他の失敗は警告して後続ステップを継続する。
-    `failure_hint`は、失敗した時の出力から、手動の実行の代わりに示す操作を返す。
-    """
     manual = (
         f"`{upgrade_command(package)}`を手動実行する。"
         "手動でも失敗する場合は、表示されたwingetの出力に従ってWinGetの状態を確かめる"

@@ -38,11 +38,9 @@ class HostProcess:
 
 
 LAUNCHER_PID_ENV = "AGENT_TOOLKIT_SESSION_LAUNCHER_PID"
-"""`atk run-skill`などが起動した会話へ渡す自身のPID。  pyfltr: allow-comment
-
-祖先にこのプロセスがいれば、ツールからの直接起動とみなさない。
-
+"""祖先にこのプロセスがいれば、ツールからの直接起動とみなさない。
 環境変数は先に起動した`tmux`サーバーを通じてユーザーの会話へ漏れうるため、祖先に実在するPIDとだけ照合する。
+pyfltr: allow-comment(判断の理由)
 """
 _TOOL_LAUNCH_ENGINES = frozenset({"claude", "codex"})
 
@@ -52,7 +50,9 @@ class Ancestor:
     pid: int
     engine: str | None
     shared_server: bool
-    """Codexの`app-server`。対話の会話が共有する常駐プロセスで、祖先は最初に起動した会話のものになる。  pyfltr: allow-comment"""
+    """Codexの`app-server`。対話の会話が共有する常駐プロセスで、祖先は最初に起動した会話のものになる。
+    pyfltr: allow-comment(外部制約)
+    """
 
 
 @dataclasses.dataclass(frozen=True)
@@ -104,7 +104,6 @@ def host_process() -> HostProcess | None:
 
 
 def ancestors() -> tuple[Ancestor, ...]:
-    """自プロセスから祖先へ順に並べる。読めない祖先があれば、その手前までを返す。  pyfltr: allow-comment"""
     found: list[Ancestor] = []
     try:
         current = psutil.Process()
@@ -117,7 +116,7 @@ def ancestors() -> tuple[Ancestor, ...]:
 
 
 def launched_by_agent_tool(chain: Iterable[Ancestor], launcher_pid: str | None) -> bool:
-    """エージェントのツールから直接起動した会話かを祖先の並びで判定する。  pyfltr: allow-comment
+    """エージェントのツールから直接起動した会話かを祖先の並びで判定する。
 
     会話自身のClaude・Codexより上に別のClaude・Codexがいれば、ツールからの直接起動とみなす。
 
@@ -128,7 +127,7 @@ def launched_by_agent_tool(chain: Iterable[Ancestor], launcher_pid: str | None) 
     共有の`app-server`の下では祖先が会話の起動元を表さないため外さない。
     `tmux`を経た会話は祖先の並びがサーバーで終わり、ユーザーが同じサーバーで開いた会話と区別できないため対象外になる。
     環境変数の印はエージェントが先に起動した`tmux`サーバーの環境を通じてユーザーの会話へ漏れるため（`tmux 3.2a`で観測）、
-    `launcher_pid`も祖先に実在するPIDとだけ照合する。
+    `launcher_pid`も祖先に実在するPIDとだけ照合する。 pyfltr: allow-comment(判断の理由)
     """
     own: str | None = None
     previous: str | None = None
@@ -148,7 +147,6 @@ def launched_by_agent_tool(chain: Iterable[Ancestor], launcher_pid: str | None) 
 
 
 def started_by_agent_tool(event: object) -> bool:
-    """振り返りの待ちへ登録するhookのときだけ祖先をたどる。  pyfltr: allow-comment"""
     if event not in {"SessionStart", "UserPromptSubmit"}:
         return False
     return launched_by_agent_tool(ancestors(), os.environ.get(LAUNCHER_PID_ENV))
@@ -244,11 +242,7 @@ def record_activity(
     process: HostProcess | None = None,
     state_root: pathlib.Path | None = None,
 ) -> None:
-    """hookの実際の応答を反映して会話の活動を更新する。本文とツール入力は保存しない。
-
-    入力形はClaude CodeとCodexの共通フィールドおよび正規化したagyのhookを使う。
-    SubagentStart/Stopのsession_idは親会話で、agent_idはその会話内の主体である。
-    """
+    """SubagentStart/Stopのsession_idは親会話で、agent_idはその会話内の主体である。 pyfltr: allow-comment(外部制約)"""
     session_id = session_launchers.valid_launcher(payload.get("session_id"))
     event = payload.get("hook_event_name")
     if (
@@ -276,8 +270,8 @@ def record_activity(
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{session_id}.json"
     # ホスト祖先の探索は共有状態を読まないため、ロック取得前に済ませて別会話の記録を待たせない。
+    # pyfltr: allow-comment(判断の理由)
     host = process if process is not None or event == "SessionEnd" else host_process()
-    # 会話JSONの交換・削除と並行する子hookは同じロックを使う。内容を持たないロックファイルは`activity.lock`の1件だけを保持する。
     with (directory / "activity.lock").open("a+", encoding="utf-8") as lock:
         acquire_lock(lock)
         try:
@@ -310,7 +304,7 @@ def record_activity(
                 record.update(engine=host.engine, process=dataclasses.asdict(host.identity))
             if record.get("engine") == "agy":
                 # agyのPLANNER_RESPONSE/DONEはtoolの前にも現れるため、終了判定に使わない。
-                # Stopの継続応答と、その後の入力・tool hookが示す実行状態を保持する。
+                # pyfltr: allow-comment(外部制約)
                 record["agy_turn_state"] = actors.get("main", "active")
             transcript = payload.get("transcript_path")
             if isinstance(transcript, str):
@@ -381,8 +375,6 @@ def _sources(records: Mapping[str, Mapping[str, Any]]) -> list[session_parents.P
         )
         for session_id, record in records.items()
     ]
-    # 親自身の活動記録がない場合も明示された親IDを解決できるよう、識別だけを補う。
-    # launcherの環境値よりCodex自身の親threadを優先する規則は共通resolverへ残す。
     missing: dict[str, str] = {}
     for source in sources:
         parent = session_launchers.valid_launcher(records[source.path].get("parent_session_id"))
@@ -525,10 +517,8 @@ def _turn_state(record: Mapping[str, Any], *, since: float | None = None) -> _Tu
 @dataclasses.dataclass(frozen=True)
 class _Scan:
     active: dict[str, str]
-    """活動中または活動候補の会話IDから理由への対応。"""
     uncertain_ids: frozenset[str]
     general_reasons: tuple[str, ...]
-    """会話へ対応付かない読取の失敗。"""
     links: dict[str, str]
 
 
@@ -539,11 +529,11 @@ def _scan(
     root: pathlib.Path,
     processes: Sequence[HostProcess] | None,
 ) -> _Scan:
-    """活動中の会話と、判定できない会話（活動候補）を集める。  pyfltr: allow-comment
+    """活動中の会話と、判定できない会話（活動候補）を集める。
 
     読めない活動記録は、応答待ちと誤って判定しないよう活動候補に含める。
     除く会話の子孫は親子関係の解決（`session_parents`）で決め、process-loopの共通環境変数などの識別印だけで
-    別のループの会話まで除かないようにする。
+    別のループの会話まで除かないようにする。 pyfltr: allow-comment(判断の理由)
     """
     general_reasons: list[str] = []
     records: dict[str, dict[str, Any]] = {}
@@ -716,18 +706,14 @@ def living_root_session_ids(*, state_root: pathlib.Path | None = None) -> frozen
 
 
 def sweep_exited_records(*, state_root: pathlib.Path | None = None) -> int:
-    """記録したホストプロセスの終了が確定した会話の活動JSONを回収し、削除した件数を返す。
-
-    SessionEndが届かずに終わった会話の記録は活動の判定に使われないまま残り、一覧のたびに全件が読まれる
-    （2026-11-19の実環境で3,276件中3,263件）。同じ会話を別のプロセスで再開すると最初のhookが記録を作り直すため、
-    終了したプロセスの記録は再開にも使われない。プロセスを記録していない記録と読めない記録は判定の根拠として残す。
+    """SessionEndが届かずに終わった会話の記録は活動の判定に使われないまま残り、一覧のたびに全件が読まれる（2026-11-19の
+    実環境で3,276件中3,263件）。 pyfltr: allow-comment(判断の理由)
     """
     directory = activity_directory(state_root)
     removed = 0
     for path in _paths(directory, []):
         if not _exited(path):
             continue
-        # 判定から削除までに同じ会話が再開して記録を作り直していないかを、記録を書く側と同じロックの下で確かめ直す。
         with (directory / "activity.lock").open("a+", encoding="utf-8") as lock:
             acquire_lock(lock)
             try:

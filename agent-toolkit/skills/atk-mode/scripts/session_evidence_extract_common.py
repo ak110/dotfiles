@@ -15,7 +15,6 @@ _MAX_TEXT_LENGTH = _session_record_format.SUMMARY_TEXT_LIMIT
 _OMISSION_MARK = _session_record_format.OMISSION_MARK
 
 
-# Claude Codeのサブエージェントが報告本文を委譲元へ渡すツールの名前。
 _HANDBACK_TOOL = "SubagentHandback"
 
 
@@ -54,11 +53,8 @@ _HOOK_NOTICE_MARKER = re.compile(
 )
 
 
-# 本文の可変部（語頭から始まるパス、session識別子などのUUID、UWI識別子・行番号・トークン数などの数値）。
-# 同じ種別が複数の種別キーへ分かれないよう置換する。
 # UUIDは英字を含み数値の置換だけでは1件ごとに別の種別へ分かれるため、数値より先に置換する。
-# パスは語頭に限定するが、数値列は語頭・語中を問わず置換するため、`github.com/ak110/dotfiles`のような
-# 固定の識別子も数値部分が置換される。
+# pyfltr: allow-comment(判断の理由)
 _CANDIDATE_VARIABLE = re.compile(
     r"""(?<![^\s(\[<'"`])~?/[^\s`'"]+|\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b|\d+"""
 )
@@ -115,7 +111,6 @@ _METADATA_KEYS = frozenset(
         "userType",
         "entrypoint",
         "promptSource",
-        # 実行環境・モデル設定
         "version",
         "model",
         "resolvedModel",
@@ -147,10 +142,6 @@ _BODY_KEYS = frozenset(
 
 
 _TEXT_LIMIT: contextvars.ContextVar[int | None] = contextvars.ContextVar("_TEXT_LIMIT", default=_MAX_TEXT_LENGTH)
-"""`_clip`が上限を省略された場合に使う本文の上限。`None`は切り詰めないことを表す。
-
-会話の流れは発話の全文を保持するため、イベントの生成を共有しつつ上限だけを外す。
-"""
 
 
 def _clip(text: str, limit: int | None = None) -> str:
@@ -162,13 +153,10 @@ def _clip(text: str, limit: int | None = None) -> str:
 
 
 _PRESERVED_MARKERS = ("続行できない区分:", "続行できない理由:", "想定外事象:")
-"""短縮の外でも全文を保持する返却の標識行。
-
-候補の抽出は短縮後の本文を入力にするため、返却末尾の標識行が省略区間に入ると、
-続行不能の返却（`session_evidence_candidates.py`の`_is_escalation_return`）や想定外事象が候補から消える。
+"""候補の抽出は短縮後の本文を入力にするため、返却末尾の標識行が省略区間に入ると、続行不能の返却（
+`session_evidence_candidates.py`の`_is_escalation_return`）や想定外事象が候補から消える。
 2,000文字を超える正常形式の返却の末尾に置かれた`続行できない理由:`を見落とした実例がある。
-改善点は箇条書きの項目記号付きでも報告され、コード例・引用の中にも同じ標識が現れるため、
-`runtime_inserted.reported_improvement_lines`が実報告と判定した行だけを保持する。
+pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -244,4 +232,3 @@ def _generated_user_event(event: dict[str, Any]) -> bool:
 
 
 _OfferedOption = tuple[str, str]
-"""確認で提示した選択肢1件のlabelとdescription。descriptionを持たない選択肢は空文字列とする。"""

@@ -1,5 +1,3 @@
-"""応答の費用を使い道へ分ける集計。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -15,7 +13,6 @@ from wi_stage_costs_use import BASE, DOCUMENT, HELP, OUTPUT, TOOL, UNSPLIT, USES
 
 M = 1_000_000
 BODY = "x" * 4 * M
-"""増分の全てを割り当てられる大きさの本文（1Mトークン、1トークン4バイト）。  pyfltr: allow-comment"""
 SKILL = "/p/skills/a/SKILL.md"
 
 
@@ -62,7 +59,6 @@ def _planner(step: int, *calls: tuple[str, dict[str, Any]], read: int, fresh: in
 
 
 def _uses(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], **records: list[dict[str, Any]]) -> dict[str, Any]:
-    """エンジンごとに1つの会話を置き、期間の集計の`api_cost`を返す。  pyfltr: allow-comment"""
     homes = {name: tmp_path / name for name in ("state", "codex", "claude")}
     supervisor = homes["state"] / "process-loop" / "supervisor" / "state.json"
     supervisor.parent.mkdir(parents=True)
@@ -89,7 +85,6 @@ def _of(api: dict[str, Any], engine: str) -> dict[str, float]:
 
 
 def _conversations() -> dict[str, list[dict[str, Any]]]:
-    """各エンジンで、手順書を読み、待ち、`--help`とコードを読み、最後に読み直すだけの応答をする会話。  pyfltr: allow-comment"""
     model = {"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}, "timestamp": _at(0)}
     return {
         "claude": [
@@ -135,7 +130,6 @@ def test_the_uses_add_up_to_the_roles_for_each_engine(tmp_path: pathlib.Path, ca
 
 
 def test_each_engine_puts_a_read_and_its_rereads_in_one_use(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """待つだけの応答は、その応答が読み直した手順書の分も含めて、他の区分へ入れない。  pyfltr: allow-comment"""
     api = _uses(tmp_path, capsys, **_conversations())
 
     def rates(model: str) -> tuple[float, float, float]:
@@ -180,7 +174,6 @@ def test_a_compaction_drops_everything_but_the_base(tmp_path: pathlib.Path, caps
 
 
 def test_a_result_delivered_later_keeps_the_use_of_its_call(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """Claude CodeのREPLは番号だけを返し、本文は後の`Poll`の結果で届く。  pyfltr: allow-comment"""
     event = f'<event nonce="n" kind="repl-eval" at="t" eval="7" ms="1" status="settled">\n{BODY}</event>'
     api = _uses(
         tmp_path,

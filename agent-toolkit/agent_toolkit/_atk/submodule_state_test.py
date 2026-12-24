@@ -69,7 +69,6 @@ def test_parent_only_operation_preserves_child(tmp_path: pathlib.Path, operation
 
 @pytest.mark.parametrize("redundant", [False, True])
 def test_sync_rebase_preserves_child(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, redundant: bool) -> None:
-    """private-notes同期のrebase・keep resetが環境の再帰設定を抑止する。"""
     parent, base, _target = _fixture(tmp_path)
     before = _child_state(parent)
     git.run_git(parent, "update-ref", "refs/remotes/origin/main", base)
@@ -77,7 +76,6 @@ def test_sync_rebase_preserves_child(tmp_path: pathlib.Path, monkeypatch: pytest
     git.run_git(parent, "config", "branch.main.merge", "refs/heads/main")
     git.run_git(parent, "config", "remote.origin.url", str(tmp_path / "unused"))
     git.run_git(parent, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
-    # 分岐検出と通信は境界で固定し、実際の同期rebaseを同じfixtureへ実行する。
     monkeypatch.setattr(git_sync, "has_remote", lambda _path: True)
     monkeypatch.setattr(git_sync, "_history_has_diverged", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(git_sync, "_recover_matching_tree_divergence", lambda *_args, **_kwargs: False)

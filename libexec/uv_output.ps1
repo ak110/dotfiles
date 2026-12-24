@@ -2,7 +2,6 @@
     param([string]$Message)
     [UvOutputRecord]::PrintError($Message)
 }
-# Jobのreaderからも呼ぶ。PowerShellのパイプラインがCtrl+Cで停止しても、EOFまで読んでから記録を閉じる。
 if (-not ('UvOutputRecord' -as [type])) {
 Add-Type -TypeDefinition @'
 using System;

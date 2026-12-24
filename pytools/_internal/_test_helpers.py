@@ -47,11 +47,6 @@ def _resolve_claude(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(name="dotfiles_root", autouse=True)
 def _dotfiles_root(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
-    """`.claude-plugin/marketplace.json`だけを持つ一時のrootを作り、dotfilesのrootとして返させる。
-
-    開発機の作業ツリーにはGit管理外の`.local-plugin-marketplace`があり、実リポジトリをrootにすると登録先が変わる。
-    pyfltr: allow-comment
-    """
     root = tmp_path / "dotfiles"
     source = Path(__file__).resolve().parents[2] / ".claude-plugin" / "marketplace.json"
     (root / ".claude-plugin").mkdir(parents=True)
@@ -70,18 +65,10 @@ def _marketplace_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) 
 
 
 def _plugin_list_json(*entries: dict[str, object]) -> str:
-    """テスト用の `claude plugin list --json` 出力を組み立てる。"""
     return json.dumps(list(entries), ensure_ascii=False)
 
 
 def make_fresh_install_fake(calls: list[list[str]], *, version: str = "") -> typing.Callable[..., _FakeResult]:
-    """未インストール環境からの新規導入を模した `claude` CLI フェイクを返す。
-
-    `plugin list`は成功した`plugin install`を後続呼び出しへ反映し、`marketplace list`は空リスト、
-    `marketplace add`/`plugin install`は成功する。それ以外のコマンドは失敗を返す。
-    `version`は導入後の`plugin list`が示すバージョンで、導入後の確認まで行うテストでは目標のバージョンを渡す。
-    install_claude_plugins 系テストの新規導入シナリオで共用する。
-    """
     installed_plugin_ids: set[str] = set()
 
     def fake_run(cmd: list[str], **_kwargs: object) -> _FakeResult:
@@ -110,12 +97,6 @@ def make_installed_two_plugin_fake(
     default_returncode: int = 0,
     default_stderr: str = "",
 ) -> typing.Callable[..., _FakeResult]:
-    """agent-toolkit / sample-plugin が scope=user で導入済みの `claude` CLI フェイクを返す。
-
-    `plugin list`/`marketplace list`の共通応答を担い、それ以外のコマンドは`extra`へ委譲する。
-    `extra`が`None`または`None`を返した場合は`default_returncode`/`default_stderr`の`_FakeResult`で応答する。
-    """
-
     def fake_run(cmd: list[str], **_kwargs: object) -> _FakeResult:
         calls.append(cmd)
         if command_matches(cmd, ["claude", "plugin", "list"]):
@@ -166,7 +147,6 @@ def assert_scope_user_install_calls(calls: list[list[str]]) -> None:
 
 
 def write_known_entry(path: pathlib.Path, entry: dict[str, object]) -> None:
-    """known_marketplaces.json に対象 marketplace のエントリを保存する。"""
     path.write_text(
         json.dumps({_claude_common.MARKETPLACE_NAME: entry}, ensure_ascii=False),
         encoding="utf-8",
@@ -174,7 +154,6 @@ def write_known_entry(path: pathlib.Path, entry: dict[str, object]) -> None:
 
 
 def write_settings_entry(path: pathlib.Path, entry: dict[str, object]) -> None:
-    """settings.json.extraKnownMarketplaces に対象 marketplace のエントリを保存する。"""
     path.write_text(
         json.dumps({"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: entry}}, ensure_ascii=False),
         encoding="utf-8",
@@ -229,10 +208,6 @@ def make_branching_fake(
 
 
 def run_update_claude_settings(tmp_path: Path, managed: dict, existing: dict | None = None) -> dict:
-    """update_claude_settings でマージしてターゲット結果を返す（テストヘルパー）。
-
-    削除対象引数を空タプルで明示し、実装定数からのテスト隔離を行う。
-    """
     managed_path = tmp_path / "managed.json"
     managed_path.write_text(json.dumps(managed, ensure_ascii=False), encoding="utf-8")
     target_path = tmp_path / "target.json"
@@ -249,7 +224,6 @@ def run_update_claude_settings(tmp_path: Path, managed: dict, existing: dict | N
 
 
 def patch_windows_processes(monkeypatch: pytest.MonkeyPatch, processes: Sequence[object]) -> None:
-    """Windowsの列挙と、列挙したPIDからのProcess構築を、同じ偽のプロセス集合へ差し替える。"""
     monkeypatch.setattr(_setup_cli_common.sys, "platform", "win32")
     monkeypatch.setattr(
         _setup_cli_common.psutil, "process_iter", lambda: [types.SimpleNamespace(pid=pid) for pid in range(len(processes))]
@@ -258,11 +232,6 @@ def patch_windows_processes(monkeypatch: pytest.MonkeyPatch, processes: Sequence
 
 
 def windows_process(exe: str, *arguments: str, denied: Sequence[str] = ()) -> types.SimpleNamespace:
-    """Windowsのpsutilが返す形の実行名・実行ファイル・command lineを持つプロセスを作る。
-
-    `denied`に挙げた属性は、権限のないプロセスと同じく`psutil.AccessDenied`を送出する。
-    """
-
     def reader(key: str, value: object) -> Callable[[], object]:
         def read() -> object:
             if key in denied:
@@ -284,13 +253,6 @@ def npm_cmd_shim_kinds() -> list[tuple[str, str]]:
 
 
 def npm_windows_shims(target: str, *, version: str = "8.0.0", program: str = "node") -> dict[str, str]:
-    """Windowsのグローバル導入でcmd-shimの`version`がprefix直下に生成する起動スクリプトを、拡張子ごとに返す。
-
-    `target`はprefixから見たbinの実体の相対パス（`/`区切り）、`program`は実体の先頭行の種類である
-    （`node`は`#!/usr/bin/env node`、`direct`はshebangなし）。
-    本文は、`scripts/gen_npm_cmd_shim_forms.py`が各バージョンの配布物に生成させたデータ（`npm_cmd_shim_forms.json`）から作る。
-    入力の既定はnpm 11.20.0が同梱する8.0.0である。
-    """
     data = json.loads(_NPM_CMD_SHIM_FORMS.read_text(encoding="utf-8"))
     shims = {
         form["suffix"]: target.replace("/", form["separator"]).join(form["parts"])
@@ -302,11 +264,6 @@ def npm_windows_shims(target: str, *, version: str = "8.0.0", program: str = "no
 
 
 class FakeEnvironmentRegistry:
-    """`winutils`のレジストリ読み書きを置き換える、ユーザー側とシステム側の環境変数の記憶域。
-
-    `install`で`winutils`の関数を差し替え、`writes`で書き込みの記録を観測する。
-    """
-
     REG_SZ = 1
     REG_EXPAND_SZ = 2
 
@@ -339,13 +296,6 @@ class FakeEnvironmentRegistry:
 
 
 class ResidentProcesses:
-    """指定した実行名の常駐プロセスを起動し、psutilによるプロセス走査の結果をこれらのプロセスだけに限る。
-
-    走査は実プロセスの情報（実行名、command line、作業ディレクトリ、環境変数、起動時刻）を経由する。
-    開発機で動く他のClaude CodeやCodexを判定へ混ぜないため、走査結果を起動したpidに限定する。
-    実行名は`sleep`へのsymlinkの名前で与えるため、Linuxでだけ使う。
-    """
-
     def __init__(self, tmp_path: Path, monkeypatch: typing.Any) -> None:
         sleep = shutil.which("sleep")
         assert sleep is not None, "sleepコマンドが無い"
@@ -376,7 +326,6 @@ class ResidentProcesses:
             _common.process_scope([str(link), "600"], cwd=cwd, env=None if env is None else {**os.environ, **env})
         )
         self._processes.append(process)
-        # Popen直後の子PIDでpytestの実体・引数が見えたため、execと環境の公開を確認してから走査へ渡す。
         while True:
             observed = psutil.Process(process.pid)
             if (
@@ -399,18 +348,11 @@ class ResidentProcesses:
 
 @pytest.fixture(name="fake_which_present")
 def _fake_which_present(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Claude と uv の両方が存在する状態に見せかける。"""
     monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
 
 
 @pytest.fixture(name="fake_target_info")
 def _fake_target_info(monkeypatch: pytest.MonkeyPatch) -> None:
-    """marketplace.json の読み込み結果を固定値に差し替える。
-
-    テストを実際の marketplace.json の内容から切り離すため。
-    対象プラグインは marketplace.json 由来で決まるため、
-    複数プラグインが正しくループで処理されることを検証できるよう 2 件返す。
-    """
     monkeypatch.setattr(
         _install_claude_plugins,
         "_read_target_info",
@@ -434,10 +376,6 @@ def _disable_auto_managed_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def redirect_sync_report(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """同期結果の記録先を試験の一時領域へ向けて返す。  pyfltr: allow-comment
-
-    記録先は収集時に定数へ確定するため、共通の隔離では試験ごとに分かれない。
-    """
     report_path = tmp_path / "state" / "sync-report.json"
     monkeypatch.setattr(_sync_report, "REPORT_PATH", report_path)
     return report_path

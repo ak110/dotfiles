@@ -1,9 +1,3 @@
-"""通常更新で、導入モードの対象外の実体と取得キャッシュを整理する。
-
-実行中のエージェントと依存環境を先に照合し、使用中なら実体を保持して再実行を案内する。
-fullへの更新と依存準備は旧環境を回収しない。
-"""
-
 import contextlib
 import dataclasses
 import datetime
@@ -68,7 +62,6 @@ FULL_TOOLS = frozenset(
     }
 )
 
-# minimalで整理するnpmのglobal導入物。CodexとClaude Codeのパッケージは残す。
 _NPM_PACKAGES = ("opencode-ai", "@google/gemini-cli", "aws-cdk")
 
 
@@ -122,15 +115,13 @@ def removal_paths() -> tuple[Path, ...]:
     return tuple(dict.fromkeys(paths))
 
 
-# uvの排他ロックを待つ上限（秒）。uvの既定は300秒で、他のuvプロセスが共有ロックを保持し続ける間は
-# 既定の上限まで待ってから失敗する。整理の独立プロセスを短時間で終え、使用中なら次回の更新へ回す。
 _UV_LOCK_TIMEOUT_SECONDS = "30"
 
 # uv 0.13.6のロック待ちタイムアウトの診断（`error: Timeout (30s) when waiting for lock on <cache> at <cache>/.lock, ...`）。
+# pyfltr: allow-comment(外部制約)
 _UV_LOCK_TIMEOUT_MARKER = "when waiting for lock on"
 
 
-# uvの整理が長引いたら他ツールは次回へ回し、更新のロック待ち上限に届く危険を下げる（保証はしない）。  # pyfltr: allow-comment
 _TOOLS_START_BUDGET_SECONDS = 300
 _TOOLS_DEFERRED_BY_BUDGET = "uvの整理が長引いたため次回へ回す"
 
@@ -140,12 +131,6 @@ class _InUseError(Exception):
 
 
 def _command(command: list[str], *, path: str | None = None) -> None:
-    """コマンドを実行し、失敗を例外へ変換する。
-
-    `path`を指定すると子プロセスの`PATH`をその値にする。
-    排他ロックを取るuvの操作（`uv cache clean`など）がロック待ちで失敗した場合は、
-    他のuvプロセスがキャッシュを使用中と判定して`_InUseError`を送出する。
-    """
     overrides = {"MISE_AUTO_INSTALL": "0", "UV_LOCK_TIMEOUT": _UV_LOCK_TIMEOUT_SECONDS}
     if path is not None:
         overrides["PATH"] = path
@@ -167,15 +152,13 @@ def _active_users(paths: tuple[Path, ...]) -> list[str]:
     attribute = "username" if windows else "uids"
     active = []
     ignored = {process.pid for process in codex_processes.codex_processes() if process.role == "update-loop"}
-    # process_iterはPID単位でProcessを再利用し、実行ファイルを以前の世代のまま保持する。
-    # 直前の`codex_processes`の列挙が残した値を使わないよう、現在のPIDから新しく構築したProcessで判定する。
     for listed in psutil.process_iter():
         if listed.pid in ignored:
             continue
         try:
             process = psutil.Process(listed.pid)
-            # Windowsのpsutilはゾンビと消滅中を返さず、状態の取得は  # pyfltr: allow-comment
-            # 1件ごとに全プロセスの一覧を引くため取得しない。  # pyfltr: allow-comment
+            # Windowsのpsutilはゾンビと消滅中を返さず、状態の取得は
+            # 1件ごとに全プロセスの一覧を引くため取得しない。 pyfltr: allow-comment(外部制約)
             info = process.as_dict(["name", "exe", "cmdline", attribute, *(() if windows else ("status",))])
         except psutil.NoSuchProcess:
             continue
@@ -184,8 +167,6 @@ def _active_users(paths: tuple[Path, ...]) -> list[str]:
             continue
         values = [info.get("exe") or "", *(info.get("cmdline") or [])]
         name = str(info.get("name") or "").removesuffix(".exe")
-        # argvを読めないPython等は、実行体が対象外でも環境を間接利用し得る。
-        # exeの欠落は完全なargvで補えるが、その逆で非参照を確定しない。
         if not info.get("cmdline"):
             active.append(f"参照先を確認できないプロセス (pid {process.pid})")
             continue
@@ -266,7 +247,6 @@ def _prune_global_npm(command: list[str], root: Path, *, path: str | None = None
             metadata = json.loads(manifest.read_text(encoding="utf-8-sig"))
         except FileNotFoundError:
             if package_name in setup_cli_common.LEGACY_NPM_CLIS and (package.exists() or package.is_symlink()):
-                # package.jsonのない古いnpmパッケージは、npmが一緒に削除する起動ファイルを特定できない。
                 _warn_unconfirmed_package(manifest, "package.jsonが無い")
                 kept = True
             continue
@@ -308,7 +288,6 @@ def _warn_unconfirmed_package(manifest: Path, reason: str) -> None:
     )
 
 
-# Node.jsの配布物（Linux・macOSのtar、Windowsのzip）が導入先直下に置く項目（小文字）。
 _NODE_DISTRIBUTION = frozenset(
     {
         "bin",
@@ -329,16 +308,9 @@ _NODE_DISTRIBUTION = frozenset(
 
 _NODE_DISTRIBUTION_CHILDREN = {"lib": frozenset({"node_modules"}), "include": frozenset({"node"}), "share": None}
 _MAX_LAUNCHER_BYTES = 64 * 1024
-"""npmの起動スクリプト（数百バイト）より十分大きい上限。超えるファイルは実行ファイル本体などとみなして読まない。"""
 
 
 def _node_unconfirmed_entries(install_path: Path) -> list[str]:
-    """mise管理のNodeの配下のうち、削除してよいと確認できない項目を返す。空ならNodeを削除してよい。
-
-    削除できるのは、Node.jsの配布物、保持対象外と確認できたnpmのglobalパッケージ、その起動ファイルである。
-    確認できない項目はすべて残す。
-    POSIX（`lib/node_modules`と`bin`）とWindows（`node_modules`と導入先直下）の両方の配置を調べる。
-    """
     if not install_path.exists():
         return []
     reasons: list[str] = []
@@ -392,6 +364,7 @@ def _node_unconfirmed_entries(install_path: Path) -> list[str]:
                     reasons.extend(f"Node.jsの配布物と確認できない{child}" for child in extra)
             continue
         # Windowsのnpmは導入先直下へ、globalパッケージの起動ファイル（拡張子なし・.cmd・.ps1）を置く。
+        # pyfltr: allow-comment(外部制約)
         if lowered.removesuffix(".cmd").removesuffix(".ps1") in bins:
             continue
         reasons.append(f"Node.jsの配布物と確認できない{entry}")
@@ -413,11 +386,6 @@ def _node_unconfirmed_entries(install_path: Path) -> list[str]:
 
 
 def _unconfirmed_user_launcher(path: Path) -> str | None:
-    """`~/.local/bin`の削除候補が、npmの起動ファイルでないと確認できない場合に理由を返す。
-
-    npmのglobal prefixが`~/.local`なら、POSIXは`~/.local/lib/node_modules`、Windowsの配置なら
-    `~/.local/bin/node_modules`を持つ。そのどちらもなく、候補が`node_modules`を参照しない場合だけ削除してよい。
-    """
     local = Path.home() / ".local"
     for modules in (local / "lib" / "node_modules", local / "bin" / "node_modules"):
         if modules.exists() or modules.is_symlink():
@@ -433,7 +401,6 @@ def _unconfirmed_user_launcher(path: Path) -> str | None:
 
 
 def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
-    """実体を保護判定してから削除し、撤去失敗をpost-applyの失敗として返す。"""
     root = common.find_dotfiles_root()
     if root is None:
         return post_apply_outcome.PostApplyOutcome(
@@ -468,9 +435,9 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
         installed = json.loads(result.stdout)
         if not isinstance(installed, dict):
             raise ValueError("mise ls --installed --jsonの出力がobjectではありません")
-        # Node本体を削除する前に、npmの外部global prefixも対象にする。
-        # minimalの設定はNodeのバージョンを持たずnpmとnodeのshimが失敗するため、mise管理のNodeは導入済みのバージョンを指定し、
-        # mise以外のnpm（nvm、OSのパッケージなど）はshimを除いたPATHで実行する。
+        # minimalの設定はNodeのバージョンを持たずnpmとnodeのshimが失敗するため、mise管理のNodeは導入済みのバージョンを
+        # 指定し、mise以外のnpm（nvm、OSのパッケージなど）はshimを除いたPATHで実行する。
+        # pyfltr: allow-comment(外部制約)
         keep_node = False
         if minimal:
             queried: list[Path] = []
@@ -519,7 +486,6 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
                 )
                 excluded -= {"node"}
             user_bin = common.safe_resolve(Path.home() / ".local/bin")
-            # pyfltr: allow-comment 照会したnpmのprefixの起動ファイルの保存先（POSIXは`<prefix>/bin`、Windowsは`<prefix>`）。
             npm_bins = {
                 common.safe_resolve(directory): modules
                 for modules in queried
@@ -580,7 +546,6 @@ def _state_directory() -> Path:
 
 
 def update_lock_path() -> Path:
-    """更新本体・更新後の整理・uvの整理の独立プロセスが共有する更新ロックのパスを返す。"""
     return _state_directory() / "locks" / "update-dotfiles.lock"
 
 
@@ -600,13 +565,11 @@ def _clean_uv_cache(uv: Path) -> None:
 
 
 def _log_uv_lock_holders(lock: Path) -> None:
-    """Linuxのロック表から、競合したファイルの保持者だけを永続ログに記録する。"""
     try:
         info = lock.stat()
         identity = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}"
         for line in Path("/proc/locks").read_text(encoding="ascii").splitlines():
             fields = line.split()
-            # 待機者の行は第2列が矢印で、保持者の行とは列位置が異なる。
             if len(fields) >= 6 and fields[5] == identity and fields[4].isdigit():
                 pid = int(fields[4])
                 logger.info("prune: %s の保持者: PID %d (%s)", lock, pid, psutil.Process(pid).name(), extra=log_format.LOG_ONLY)
@@ -631,7 +594,6 @@ class _MaintenanceRecord:
     result: MaintenanceResult
     finished_at: str
     detail: str
-    # 未解消の失敗の後に保留した、最後の試行の時刻と診断。失敗の表示に添える。
     deferred_at: str = ""
     deferred_detail: str = ""
 
@@ -656,7 +618,6 @@ def _read_maintenance_record(group: _CacheGroup) -> _MaintenanceRecord | None:
 
 
 def _write_maintenance_record(group: _CacheGroup, result: MaintenanceResult, detail: str) -> None:
-    """結果を記録する。保留は整理を試していないため、未解消の失敗を残して保留した試行を添える。"""
     now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     record = _MaintenanceRecord(result, now, detail)
     if result is MaintenanceResult.DEFERRED:
@@ -729,7 +690,6 @@ def maintain_caches() -> None:
 
 
 def _report_previous_maintenance(group: _CacheGroup) -> post_apply_outcome.PostApplyOutcome:
-    """前回の独立プロセスの結果を表示する。保留は案内し、失敗は解消するまで更新の失敗として返す。"""
     log = update_log.LOG_PATH
     retry = "整理は次回の更新時に再試行します。"
     try:
@@ -781,11 +741,6 @@ def _report_previous_maintenance(group: _CacheGroup) -> post_apply_outcome.PostA
 
 
 def start_cache_maintenance() -> int:
-    """取得キャッシュの整理を、更新の終了を待たせない独立プロセスで開始し、そのPIDを返す。
-
-    uvの整理は他のuvプロセスの使用中はロック待ちの上限まで待ち、全消去はキャッシュの量に比例する時間かかる。
-    更新とprocess-loopをその間止めないよう、端末・出力・所有groupから切り離して起動し、結果は永続ログと記録へ残す。
-    """
     return start_detached_post_apply("--internal-uv-cache-maintenance")
 
 
@@ -855,7 +810,6 @@ def _clean_rustup_tmp() -> MaintenanceResult:
 
 
 def clean_caches() -> tuple[MaintenanceResult, str]:
-    """uv以外の取得キャッシュとrustupの一時領域を整理し、1対象の失敗でも残りを続ける。"""
     failures: list[str] = []
     commands: list[tuple[str, list[str]]] = []
     mise = setup_mise.find_mise_binary()
@@ -900,11 +854,6 @@ def _merge(*outcomes: post_apply_outcome.PostApplyOutcome) -> post_apply_outcome
 
 
 def run(lock: contextlib.AbstractContextManager[object] | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """前回のキャッシュ整理の結果を表示し、導入実体の保護判定と取得キャッシュの公式整理を分けて実行する。
-
-    `lock`には呼び出し元が保持する更新ロックを渡す。uvの整理の独立プロセスは更新ロックを待たずに取得し、
-    取れなければ保留するため、`lock`を解放してから開始する。導入実体の整理に失敗した場合は取得キャッシュを整理しない。
-    """
     with lock or contextlib.nullcontext():
         previous = [_report_previous_maintenance(group) for group in _CacheGroup]
         installation = _remove_installation()

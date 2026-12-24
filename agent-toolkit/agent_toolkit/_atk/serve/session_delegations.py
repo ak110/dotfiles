@@ -1,5 +1,3 @@
-"""Claude CodeとCodexの起動結果から子セッションIDを取得する。"""
-
 import json
 import typing
 

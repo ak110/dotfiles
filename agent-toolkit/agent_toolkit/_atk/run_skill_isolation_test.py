@@ -103,8 +103,6 @@ def _queue(path: pathlib.Path) -> pathlib.Path:
 
 
 def _snapshot(repo: pathlib.Path) -> tuple[str, str, str]:
-    # 共有設定を読む入口は裏の取得を予約し、取得済みの印のrefだけを足す。  # pyfltr: allow-comment
-    # WIの内容と送信は変えないので比べない。  # pyfltr: allow-comment
     refs = git_repository.git_output(repo, "show-ref").splitlines()
     return (
         "\n".join(line for line in refs if " refs/agent-toolkit/wi-sync/" not in line),

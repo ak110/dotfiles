@@ -1,5 +1,3 @@
-"""posttooluse_plansの契約テスト。"""
-
 import pathlib
 
 import pytest
@@ -28,7 +26,6 @@ class TestCurrentPlanFilePathTracking:
         assert state.get("current_plan_file_path") == str(plan_path)
 
     def test_create_plan_files_bash_records_current_plan_file_path(self, tmp_path: pathlib.Path) -> None:
-        """`create_plan_files.py`のBash標準出力からも現在の計画パスを記録する。"""
         home = tmp_path / "home"
         plans_dir = home / ".claude" / "plans"
         plans_dir.mkdir(parents=True)
@@ -49,7 +46,6 @@ class TestCurrentPlanFilePathTracking:
 
     @pytest.mark.parametrize("scenario", ["other-command", "no-plan-path"])
     def test_bash_without_plan_output_keeps_current_plan_file_path(self, tmp_path: pathlib.Path, scenario: str) -> None:
-        """`create_plan_files.py`を含まない実行と、計画ファイルを出力しない実行では記録を変えない。"""
         home = tmp_path / "home"
         (home / ".claude" / "plans").mkdir(parents=True)
         sid = f"plan-path-bash-{scenario}"

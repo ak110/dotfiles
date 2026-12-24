@@ -9,7 +9,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 
 ## `<役割名>.parent.md`と`<役割名>.subagent.md`の構成
 
-- `<役割名>.parent.md`の起動の節には、`agents_server`の`start`の引数（`cwd`、`subagent_md_path`、`extra_params`、`mode`、`model_type`）へ渡す役割固有の値を書き、`subagent_md_path`には役割名を指定する。
+- `<役割名>.parent.md`の起動の節には、`agents_server`の`start`の引数（`cwd`、`role`、`params`、`step`）へ渡す役割固有の値を書き、`role`には役割名を指定する。
   共通の起動と省略値は`agent-toolkit:delegate/SKILL.md`「`<役割名>.parent.md`を持つ委譲の起動」に従う。
 - 二重定義を防ぐため、委譲先の恒常手順がClaude Codeの`agents/`に定義済みのときは`<役割名>.parent.md`だけを置き、`起動対象:`にスコープ付き識別子を書く。
   入力名は、Claude Code用のfrontmatterとは別に、定義本文の`## 入力`のtextコードブロックで`必須入力名: 対象, 観点`のようにASCIIカンマ区切りで宣言する。
@@ -103,7 +103,7 @@ continuations:
 
 | キー | 値と意味 |
 | --- | --- |
-| `mode` | `delegate`・`explore`・`shell`・`write`のいずれか。後の3種は同名のmodeの軽量な起動条件を使う |
+| `mode` | `delegate`・`explore`・`shell`・`write`のいずれか。後の3種は`start`の同名の`role`と同じ軽量な起動条件を使う |
 | `model_type` | `execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`write`。起動時の上書きは `agent-toolkit:delegate/SKILL.md`「工程別モデル設定」の条件に従う |
 | `required_inputs` | すべての受領条件で必須の入力名の配列 |
 | `optional_inputs` | 任意か条件付きで必要な入力名の配列 |
@@ -112,4 +112,5 @@ continuations:
 | `skills` | 起動時の一覧に残す`agent-toolkit`・`agent-basics`のスキルの完全名の配列。プロジェクト・ユーザー・ほかのプラグインのスキルは常に残る。省くと一覧を絞らない。`mode: delegate`のClaude Codeの担当だけに効き、使わないツール（`_agents_server/claude_skills.py`の`UNUSED_TOOLS`）も外れる。外したスキルは`Skill`で起動できないので、担当が使う資料はファイルのパスで示す |
 | `result_heads` | 返却形式が共通の状態行（`状態:`）のほかに定める固定行の配列。agents_serverが、終わったかを示す行がないことを理由に1回続きを求めるのは、完了・判定・続行不能・待機の行も、この固定行も、返却のどこにもない時だけである。行の位置、箇条書き、コードブロックは問わない。ほかに続きを求める条件は`docs/development/design-delegation.md`「固定書式の返却」にある |
 
-必須入力の不足と未宣言の入力は起動前に拒否される。
+必須入力が足りない時は、依頼本文があれば起動して応答の`warnings`で知らせ、本文もなければ起動前に断る。
+宣言していない名前の入力も担当へ届き、`warnings`で知らせる。

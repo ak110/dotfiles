@@ -1,5 +1,3 @@
-"""`_atk/candidate_exclusions.py`の振る舞いを検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pytest

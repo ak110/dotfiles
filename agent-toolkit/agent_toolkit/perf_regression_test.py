@@ -1,10 +1,3 @@
-"""公開前の性能回帰検査（現行版）。代表入口の仕事量を小・中・大の規模で数え、件数に見合わない増加を止める。
-
-仕事量は監査フックで数えるファイルを開いた回数・列挙・子プロセスの生成で、ホストの負荷に左右されない。
-旧版5対照と基点の版との単価の比較は、全履歴が要るため`perf_regression_controls_test.py`が担う。
-設計は`docs/development/design-performance-regression.md`にある。
-"""
-
 import os
 import pathlib
 import runpy
@@ -24,22 +17,12 @@ _SPAWN_BUDGETS = {
     "atk_agents_list": (0, 1),
     "atk_wi_list": (5, 1),
     "atk_wi_show": (5, 1),
-    # 2026-12-07の実測（Linux）。gitの起動とcommitのhook（atkのhookを含む）の合計。
     "atk_wi_hold": (35, 19),
 }
-"""入口名 → (子の生成の回数, 起動されたPythonのプロセス数)の上限。
-
-フック本体とCLIの読み取りは子を起動しない。`wi hold`はキューのcommitでgitとcommitのhookを起動する。
-予算を増やす変更は、増えた起動と必要な理由をここへ記録する。
-"""
 
 _LINUX_ONLY_BUDGETS = frozenset({"atk_wi_hold"})
-"""Linuxの実測で決めた予算。Windowsはcommitのhookの起動形が異なるため、規模の判定と記録だけを行う。"""
 
 _UNCHANGED_BUDGETS = {"serve_idle": ("readiness", "markdown", "plan_scan")}
-"""何も変わらない間は1回も行わない計算。件数の規模の判定は、件数によらず毎回行う計算を通すため別に確かめる。
-
-pyfltr: allow-comment"""
 
 
 @pytest.mark.windows
@@ -47,7 +30,6 @@ pyfltr: allow-comment"""
 @pytest.mark.cpu_limit(30.0, reason="代表入口1つを3段階の規模の合成環境で、それぞれ別プロセスとして起動する")
 @pytest.mark.parametrize("entry", work_entries.ENTRIES, ids=lambda entry: entry.name)
 def test_entry_work_matches_its_scale(entry: work_entries.Entry, tmp_path: pathlib.Path) -> None:
-    """無関係な件数で仕事量が増えず、必要な全件処理は線形に留まり、子孫の生成が予算内にある。"""
     series = work_entries.measure_series(entry, _TREE, tmp_path)
     work_entries.record(entry.name, "candidate", series)
     verdict = entry.judge(work_entries.counts_only(series))
@@ -66,7 +48,6 @@ def test_entry_work_matches_its_scale(entry: work_entries.Entry, tmp_path: pathl
 @pytest.mark.timeout(120)
 @pytest.mark.cpu_limit(10.0, reason="ランチャーとフック本体を別プロセスで起動する")
 def test_launcher_starts_hook_without_a_second_launcher(tmp_path: pathlib.Path) -> None:
-    """ランチャー経由のフックは、ランチャーとフック本体の2つのPythonだけを起動する（c089770ddの二重起動を戻さない）。"""
     work = work_entries.launcher_hook(_TREE, tmp_path)
     assert work.processes <= 2 and work.spawn <= 1, work
 
@@ -106,14 +87,12 @@ def test_base_judge_ignores_metrics_the_old_version_lacks() -> None:
 
 
 def test_time_judge_separates_load_from_slower_code() -> None:
-    """別の負荷で基点も候補も遅い時は通し、同じ負荷の下で候補だけが遅い時は止める。"""
     assert work_probe.judge_time([0.9, 1.1, 1.0], [1.05, 1.2, 0.95]).ok
     assert work_probe.judge_time([2.7, 3.3, 3.0], [3.1, 3.5, 2.9]).ok
     assert not work_probe.judge_time([0.9, 1.1, 1.0], [2.4, 2.6, 2.5]).ok
 
 
 def test_cpu_only_regression_is_rejected_although_counts_match() -> None:
-    """回数（開く・列挙・子の生成）が基点と同じでも、CPUの単価だけが悪化した候補は止める。"""
     counts = {100: {"open": 9, "list": 1, "spawn": 0}}
     assert work_probe.judge_against_base(counts, counts).ok
     assert not work_probe.judge_time([0.0030, 0.0034, 0.0032], [0.0098, 0.0101, 0.0105]).ok
@@ -122,7 +101,6 @@ def test_cpu_only_regression_is_rejected_although_counts_match() -> None:
 @pytest.mark.real_host
 @pytest.mark.skipif(sys.platform != "linux", reason="/procはLinuxだけが持つ")
 def test_host_process_scan_is_judged_but_own_thread_reads_are_only_recorded() -> None:
-    """周期処理が/proc直下の列挙（全プロセスの走査）へ戻れば止め、自プロセスの/proc/self/taskの揺れでは止めない。"""
     scenarios = runpy.run_path(str(work_entries.SCENARIOS))
     sys.addaudithook(scenarios["_hook"])
     with scenarios["_counting"]() as host:
@@ -145,17 +123,11 @@ def test_rate_judge_rejects_frequent_host_scan() -> None:
 
 
 def test_missing_measurement_fails(tmp_path: pathlib.Path) -> None:
-    """入口が計測の結果を残さない（監査フックが入らない起動）場合は、合格にせず失敗させる。"""
     with pytest.raises(work_probe.MissingMeasurement):
         work_probe.run([sys.executable, "-S", "-I", "-c", "pass"], workdir=tmp_path, env={}, cwd=tmp_path)
 
 
 def test_import_path_listing_is_not_counted_as_entries(tmp_path: pathlib.Path) -> None:
-    """importが`sys.path`を列挙した項目は数えず、入口自身の列挙だけを数える。  pyfltr: allow-comment
-
-    その項目数は件数ではなく実行環境（作業ツリーや依存の配置）の中身で決まる。
-    2026-12-08のCI（run 48048060045）では`atk_wi_list`の項目数が列挙の回数は同じまま約400揺れ、規模の判定が失敗した。
-    """
     library = tmp_path / "library"
     library.mkdir()
     for index in range(50):
@@ -181,7 +153,6 @@ def test_import_path_listing_is_not_counted_as_entries(tmp_path: pathlib.Path) -
     assert meta_work.list == baseline.list, (baseline, meta_work)
     assert meta_work.list_import > baseline.list_import, (baseline, meta_work)
 
-    # 同一プロセス計測（work_scenarios）でもimport機構の列挙がlistでなくlist_importへ分離される。  # pyfltr: allow-comment
     scenario_script = (
         "import importlib.metadata, json, os, runpy, sys\n"
         f"scenarios = runpy.run_path({str(work_entries.SCENARIOS)!r})\n"
@@ -207,11 +178,6 @@ def test_import_path_listing_is_not_counted_as_entries(tmp_path: pathlib.Path) -
 
 
 def test_scale_judges_ignore_environment_dependent_import_opens() -> None:
-    """importの`open`とディレクトリ列挙は実行環境で揺れるため、件数の規模の判定に使わない。  pyfltr: allow-comment
-
-    2026-12-08のWindowsのCI（run 48021856591）では`atk_wi_list`の`open`が件数10の時だけ約100多く、規模の判定が失敗した。
-    2026-12-17の並列CI（run 49961851446）でもimport機構の列挙回数が揺れて`list`が増えた。
-    """
     noisy = {
         10: {"open": 30, "open_import": 700, "list": 24, "list_import": 76},
         100: {"open": 300, "open_import": 600, "list": 24, "list_import": 76},

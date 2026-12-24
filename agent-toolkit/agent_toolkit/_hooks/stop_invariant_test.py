@@ -1,5 +1,3 @@
-"""Stop・SubagentStopへ登録した判定モジュールが、docstringに委譲先での実行可否を記載していることを検証する。"""
-
 import importlib
 import json
 import shlex

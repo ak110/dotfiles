@@ -1,5 +1,3 @@
-"""起動前準備だけを専用端末で実行し、キャッシュ待ちの中断と期限を区別する。"""
-
 import contextlib
 import os
 import pathlib
@@ -16,7 +14,6 @@ pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linuxの制御�
 
 
 def _write_tools(tmp_path: pathlib.Path, stage: str) -> None:
-    """実uvとネットワークを使わず、対象の子と孫だけをテストのロックで待たせる。"""
     uv = tmp_path / "fake-uv"
     uv.write_text(
         f"""#!{sys.executable}
@@ -176,7 +173,6 @@ def test_deferred_log_is_announced_once_if_bootstrap_cannot_start_runtime(tmp_pa
     ],
 )
 def test_locked_bootstrap(tmp_path: pathlib.Path, stage: str, label: str, expected: int) -> None:
-    """ロック保持者と無関係な子は残し、中断だけが再試行・後続処理を止める。"""
     import fcntl  # noqa: PLC0415
     import pty  # noqa: PLC0415
 
@@ -238,7 +234,6 @@ def test_locked_bootstrap(tmp_path: pathlib.Path, stage: str, label: str, expect
                     fcntl.flock(holder, fcntl.LOCK_UN)
         finally:
             unrelated.terminate()
-    # 同じロックの解放後は中断なしで本体への分岐まで戻れる。
     (tmp_path / "later").unlink(missing_ok=True)
     env["STAGE"] = "python install cpython-3.15.4"
     result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, check=False)
@@ -247,7 +242,6 @@ def test_locked_bootstrap(tmp_path: pathlib.Path, stage: str, label: str, expect
 
 @pytest.mark.parametrize(("stage", "expected"), [("python install cpython-3.15.4", 0), ("python install", 17)])
 def test_ordinary_failure(tmp_path: pathlib.Path, stage: str, expected: int) -> None:
-    """通常失敗は更新なら記録して続行し、必須の導入なら再試行して終了値を返す。"""
     _write_tools(tmp_path, stage)
     result = subprocess.run(
         [

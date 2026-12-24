@@ -1,5 +1,3 @@
-"""プロセスの親子関係を辿り、子孫・祖先と識別を観測する（停止は`process_tree`が行う）。  pyfltr: allow-comment"""
-
 import contextlib
 import ctypes
 import ctypes.wintypes
@@ -24,10 +22,6 @@ def key(process: psutil.Process) -> tuple[int, str | float] | None:
 
 
 def windows_creation_time(handle: int) -> float:
-    """プロセスのhandleから作成時刻を返す。終了したプロセスもhandleを保持していれば読める。  pyfltr: allow-comment
-
-    psutilの`create_time`と丸めをそろえ、1601→1970の差を整数で引いてから秒へ変換する。
-    """
     if sys.platform != "win32":
         raise OSError("handleからの作成時刻はWindowsだけで読める")
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -44,11 +38,7 @@ def windows_creation_time(handle: int) -> float:
 
 @contextlib.contextmanager
 def retain_windows_process(process: psutil.Process) -> Generator[bool]:
-    """同じ世代と確認した親のkernel handleを、子孫列挙が終わるまで保持する。
-
-    Windowsは終了後もPPIDを保持し、最後のhandleを閉じるとPIDを再利用する。
-    handle取得後の同一性検証と保持を組み合わせ、終了した別世代の子を所有へ加えない。
-    """
+    """Windowsは終了後もPPIDを保持し、最後のhandleを閉じるとPIDを再利用する。 pyfltr: allow-comment(外部制約)"""
     if sys.platform != "win32":
         yield False
         return
@@ -58,7 +48,8 @@ def retain_windows_process(process: psutil.Process) -> Generator[bool]:
     kernel.CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
     kernel.GetProcessTimes.restype = ctypes.wintypes.BOOL
     kernel.GetProcessTimes.argtypes = [ctypes.wintypes.HANDLE, *([ctypes.POINTER(ctypes.wintypes.FILETIME)] * 4)]
-    handle = kernel.OpenProcess(0x1000, False, process.pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    # PROCESS_QUERY_LIMITED_INFORMATION pyfltr: allow-comment(外部制約)
+    handle = kernel.OpenProcess(0x1000, False, process.pid)
     if not handle:
         error = ctypes.get_last_error()
         _LOG.warning(
@@ -67,7 +58,7 @@ def retain_windows_process(process: psutil.Process) -> Generator[bool]:
             key(process),
             identity(process.pid),
         )
-        if error == 87:  # ERROR_INVALID_PARAMETER: 既に消滅している。
+        if error == 87:
             yield False
             return
         raise ctypes.WinError(error)
@@ -77,7 +68,6 @@ def retain_windows_process(process: psutil.Process) -> Generator[bool]:
         except OSError as error:
             _LOG.warning("Windows親世代保持診断: reason=process-times error=%s observed=%s", error, key(process))
             raise
-        # is_running()は終了済みの同世代もFalseにする。handle自身の作成時刻を観測済みの値と比べる。
         observed_created_at = process.create_time()
         same_generation = process_identity.matches(process, handle_created_at)
         if not same_generation:
@@ -93,16 +83,8 @@ def retain_windows_process(process: psutil.Process) -> Generator[bool]:
 
 
 def scan_descendants(parents: list[psutil.Process], *, retain: Callable[[psutil.Process], bool]) -> list[psutil.Process]:
-    """`parents`の子孫を、全プロセスの親PID一覧から辿って返す。
-
-    終了済みの親は、同じ世代のhandleを保持している場合だけ辿る。
-    Windowsでは親の終了後も子の親PIDが残るため、保持した親から親を失った子孫も見つけられる。
-    子の起動時刻が親より前の場合と、親PIDを別のプロセスが再利用している場合のその新しいプロセスの子は含めない。
-
-    親PID一覧は1回の照会で得て、`Process`は子の候補だけに作る。
-    Windowsの`Process.ppid()`は呼び出しごとに全プロセスのsnapshotを取るため、
-    全PIDへ`ppid()`を呼ぶと1回の走査がプロセス数の2乗になる（592プロセスで約8秒）。
-    Linuxの照会は辿る親とその子だけを読み、ホストの総プロセス数に比例しない（`_parent_pids`）。
+    """Windowsの`Process.ppid()`は呼び出しごとに全プロセスのsnapshotを取るため、全PIDへ`ppid()`を呼ぶと1回の走査がプロセ
+    ス数の2乗になる（592プロセスで約8秒）。 pyfltr: allow-comment(外部制約)
     """
     if not parents:
         return []
@@ -111,7 +93,6 @@ def scan_descendants(parents: list[psutil.Process], *, retain: Callable[[psutil.
     def retain_parent(process: psutil.Process, stage: str) -> bool:
         retained = retain(process)
         if not retained and sys.platform == "win32":
-            # 保持失敗時の親子関係を同じsnapshotから記録し、消滅と世代不一致を判別する。
             _LOG.warning(
                 "Windows親世代保持診断: stage=%s observed=%s current=%s snapshot_present=%s snapshot_children=%s",
                 stage,
@@ -170,10 +151,8 @@ def scan_descendants(parents: list[psutil.Process], *, retain: Callable[[psutil.
 
 
 def descendants_of(root: psutil.Process) -> list[psutil.Process]:
-    """`root.children(recursive=True)`と同じ子孫を返す。Linuxでは子孫の/procだけを読む。
-
-    psutilの`children`はLinuxでも全プロセスの`/proc/<pid>/stat`を読んで親PID一覧を作るため、
-    1秒周期の監視や停止の猶予ループで呼ぶと、ホストの総プロセス数に比例した読取を繰り返す。
+    """psutilの`children`はLinuxでも全プロセスの`/proc/<pid>/stat`を読んで親PID一覧を作るため、1秒周期の監視や停止の猶予
+    ループで呼ぶと、ホストの総プロセス数に比例した読取を繰り返す。 pyfltr: allow-comment(判断の理由)
     """
     if not _children_readable():
         return root.children(recursive=True)
@@ -202,13 +181,9 @@ def descendants_of(root: psutil.Process) -> list[psutil.Process]:
 
 
 def ancestors_of(process: psutil.Process) -> Generator[psutil.Process]:
-    """`process.parents()`と同じ祖先を親から順に返し、呼び出し側が止めた所より上は調べない。
-
-    Windowsの`Process.parent`は呼ぶたびに全プロセスの親PIDを列挙し、`parents`はそれを最上位の祖先まで繰り返す。
-    上位の祖先は権限が異なることが多く、開始時刻の取得も遅い経路へ落ちる。
+    """Windowsの`Process.parent`は呼ぶたびに全プロセスの親PIDを列挙し、`parents`はそれを最上位の祖先まで繰り返す。
     Git hookからGitを探す1回で約2秒かかったため、親PIDの一覧は1回だけ取り、必要な段だけを辿る。
-    PIDの再利用で別のプロセスを親と誤らないよう、`parent`と同じく親の開始時刻が子より後なら打ち切る。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     parent_pids: dict[int, int] = {}
     seen = {process.pid}
@@ -231,12 +206,8 @@ def ancestors_of(process: psutil.Process) -> Generator[psutil.Process]:
 
 
 def _parent_pids(pids: set[int]) -> dict[int, int]:
-    """`pids`と、その直接の子のPIDから親PIDへの対応を返す。他のプロセスを含む場合がある。
-
-    Linuxは`/proc/<pid>/task/*/children`から`pids`の子だけを読み、ホストの総プロセス数に比例しない。
-    読めないカーネル（`CONFIG_PROC_CHILDREN`なし）と読取権限のない場合は、全プロセスの一覧へ戻る。
-    psutilの公開APIには、全プロセスの親PIDを1回で得る手段がない（`Process.children`も内部で`_ppid_map`を使う）。
-    全件の一覧は、Linuxは`/proc/<pid>/stat`を1回ずつ、Windowsは1回のsnapshotで得る。非公開APIへの依存はここに閉じる。
+    """psutilの公開APIには、全プロセスの親PIDを1回で得る手段がない（`Process.children`も内部で`_ppid_map`を使う）。
+    pyfltr: allow-comment(外部制約)
     """
     if _children_readable():
         try:
@@ -254,8 +225,8 @@ def _parent_pids(pids: set[int]) -> dict[int, int]:
             return ppid_map()
         except psutil.AccessDenied:
             # 他ユーザーの/proc/<pid>を読めない環境（hidepid=1）では一括取得が失敗するため、読めるプロセスだけで作る。
+            # pyfltr: allow-comment(外部制約)
             pass
-    # psutilのバージョンが変わって非公開関数がない場合も、公開APIだけで作る。
     result: dict[int, int] = {}
     for pid in psutil.pids():
         with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
@@ -264,13 +235,12 @@ def _parent_pids(pids: set[int]) -> dict[int, int]:
 
 
 def _children_readable() -> bool:
-    """Linuxで`/proc/<pid>/task/<tid>/children`を読めるかを返す。"""
     return sys.platform == "linux" and _kernel_lists_children()
 
 
 @functools.cache
 def _kernel_lists_children() -> bool:
-    # カーネルの`CONFIG_PROC_CHILDREN`がないと、このファイルは存在しない。
+    # カーネルの`CONFIG_PROC_CHILDREN`がないと、このファイルは存在しない。 pyfltr: allow-comment(外部制約)
     return os.path.exists(f"/proc/{os.getpid()}/task/{os.getpid()}/children")
 
 

@@ -16,7 +16,6 @@ from agent_toolkit._common.shell_tokens import is_atk_command
 
 
 def wait_context(session_id: str, command: str, environment: Mapping[str, str] | None = None) -> dict[str, Any]:
-    """ホストが現在会話のバックグラウンドタスクと確認したBashの待機条件を返す。"""
     invocations = extract_bash_invocations(command)
     waits = [
         invocation.static_tokens

@@ -19,6 +19,24 @@ class TestIsExistingDir:
         assert _wi_cli_input.is_existing_dir(oversized) is False
 
 
+def test_failed_copy_leaves_no_file(drafts: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    create = tempfile.NamedTemporaryFile
+
+    def on_full_disk(**kwargs: Any) -> Any:
+        created: Any = create(**kwargs)
+
+        def write(_content: bytes) -> int:
+            raise OSError("No space left on device")
+
+        created.write = write
+        return created
+
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", on_full_disk)
+    with pytest.raises(OSError, match="No space left"):
+        _wi_cli_input.copy_to_tempfile(b"body")
+    assert list(drafts.iterdir()) == []
+
+
 @pytest.fixture(name="drafts")
 def _drafts(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     drafts = tmp_path / "drafts"

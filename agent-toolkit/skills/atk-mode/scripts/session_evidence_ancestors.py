@@ -55,8 +55,8 @@ def _verified_registry_chain(
 def delegation_record(scope: str, codex_home: str | None = None) -> Path:
     """直接の委譲元（`parent`）か、最上位の会話（`root`）の記録を返す。
 
-    所有ルートは再開前の会話を指し得る。  pyfltr: allow-comment
-    そのため、ユーザー発話の通常の取得には、起動結果を優先する`root`を使う。
+    所有ルートは再開前の会話を指し得る。
+    そのため、ユーザー発話の通常の取得には、起動結果を優先する`root`を使う。 pyfltr: allow-comment(判断の理由)
     """
     identity = (
         os.environ.get("CLAUDE_CODE_SESSION_ID")

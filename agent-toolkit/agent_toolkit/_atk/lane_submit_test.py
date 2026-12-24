@@ -1,5 +1,3 @@
-"""`atk lane submit`が対象・渡し方・レビューの有無を決めることを、実GitとWIの保存先で確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -12,9 +10,9 @@ import pytest
 from agent_toolkit._atk import lane_integration, lane_result, publisher_gate, runner_records_port
 from agent_toolkit._atk.loop import lane_review_rounds
 from agent_toolkit._atk.wi import entries, uwi_thread
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import state_paths
 from agent_toolkit._common.session_registry_records import LaunchInfo
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit._testing.process_flow_support import (
     _add_awi,
     _advance_target,
@@ -41,11 +39,10 @@ def _return(head: str, remaining: str = "0") -> str:
 
 
 def _reviewed(lane: dict[str, Any], head: str, *, name: str = "review", turn: int = 1) -> None:
-    """レーンの作業ツリーで動いた実行レビューの返却を、担当の登録簿へ置く。  pyfltr: allow-comment"""
     body = _return(head)
-    session_registry.publish(
+    legacy_registry.publish(
         name,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         cwd=lane["worktree"],
         turn_seq=turn,
         launch_info=LaunchInfo(
@@ -150,7 +147,6 @@ def test_a_return_without_one_reviewed_head_stops(flow: _Flow, monkeypatch: pyte
 def test_separately_reviewed_changes_need_no_review_of_their_automatic_merge(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, extra: str | None
 ) -> None:
-    """WIごとに別の作業ツリーでレビューを受けた変更は、合流だけなら止めず、ほかの変更があれば示す。  pyfltr: allow-comment"""
     wis = [_add_awi(flow, title) for title in ("first", "second")]
     lane = _create_lane(flow, "lane-01", *wis)
     tree = pathlib.Path(lane["worktree"])
@@ -193,7 +189,6 @@ def test_differences_git_can_explain_need_no_new_review(flow: _Flow, monkeypatch
 
 
 def test_an_advanced_target_is_merged_and_waits_for_verification(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    """統合先を取り込んだ先端は、検証したと示されるまで統合先へ入れない。  pyfltr: allow-comment"""
     wi, lane, head = _lane(flow)
     _reviewed(lane, head)
     _advance_target(flow)
@@ -229,7 +224,6 @@ def test_the_target_advancing_during_submit_is_retried(flow: _Flow, monkeypatch:
 
 @pytest.mark.parametrize("moment", ["before-merge", "after-merge", "verifying"])
 def test_a_commit_added_while_submitting_is_not_integrated(flow: _Flow, monkeypatch: pytest.MonkeyPatch, moment: str) -> None:
-    """確かめた後にほかの担当が足したcommitを、統合先が進んだ時も取り込まない。  pyfltr: allow-comment"""
     wi, lane, head = _lane(flow)
     _reviewed(lane, head)
     tree = pathlib.Path(lane["worktree"])
@@ -276,7 +270,6 @@ def test_a_commit_added_while_submitting_is_not_integrated(flow: _Flow, monkeypa
 
 @pytest.mark.parametrize("stopped", [False, True])
 def test_the_lane_is_kept_until_the_result_is_saved(flow: _Flow, monkeypatch: pytest.MonkeyPatch, stopped: bool) -> None:
-    """取り込みの直後に回収が来ても、仕上がりの記録は回収より先に残り、回収結果へ移る。  pyfltr: allow-comment"""
     wi, lane, head = _lane(flow)
     submit = ("lane", "submit", "--lane", "lane-01", "--reviewed-head", head)
     delete = ("lane", "delete", "--lane", "lane-01")
@@ -312,7 +305,6 @@ def test_other_publishers_repository_is_submitted_by_push(flow: _Flow, monkeypat
 
 
 def test_an_answered_uwi_stops_before_the_target_changes_until_it_is_read(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    """読んだ判定がなければ、事前の確認でも本実行でも、統合先を変える前に投稿と再実行の形を示す。  pyfltr: allow-comment"""
     wi, uwi = _add_awi(flow, "first"), _answered_uwi(flow, "Bを少し変えた形でお願いします")
     lane = _create_lane(flow, "lane-01", wi, uwi)
     head = _implement(flow, lane, wi)
@@ -361,8 +353,13 @@ def test_an_answer_rewritten_after_the_target_changed_is_read_before_closing(
     assert result["phase"] == "integrated" and (_state(flow, wi), _state(flow, uwi)) == ("adopted", "adopted")
 
 
-@pytest.mark.parametrize("command", ["report", "integrate", "handoff", "recover", "merge-release"])
+@pytest.mark.parametrize("command", ["report", "integrate", "handoff", "recover"])
 def test_removed_commands_name_their_replacement(flow: _Flow, command: str) -> None:
     code, _, err = flow.atk("lane", command, "--record", "/tmp/record.json")
     assert code == 2 and "何も変えていない" in err, err
-    assert "atk lane submit" in err or "atk lane delete --suspend" in err or "atk run-script merge-release" in err
+    assert "atk lane submit" in err or "atk lane delete --suspend" in err
+
+
+def test_moved_release_merge_runs_at_its_new_place(flow: _Flow) -> None:
+    code, _, err = flow.atk("lane", "merge-release")
+    assert code == 2 and "atk run-script merge-release" in err, err

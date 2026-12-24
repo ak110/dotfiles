@@ -1,5 +1,3 @@
-"""起動の確認の対象と、確認を省く条件。  pyfltr: allow-comment"""
-
 import contextlib
 import json
 import pathlib

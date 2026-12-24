@@ -74,7 +74,6 @@ def test_stats_reports_compaction_events_for_both_runtimes(tmp_path: pathlib.Pat
 
 
 def test_stats_reports_codex_compaction_records(tmp_path: pathlib.Path, capsys) -> None:
-    """Codex形式のコンパクションを`codex`として数え、所要時間の欄を付けない。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -282,7 +281,6 @@ def test_claude_compaction_does_not_assign_unidentified_fallback_to_multiple_res
 
 
 def test_stats_reports_compaction_interval_usage_for_codex(tmp_path: pathlib.Path, capsys) -> None:
-    """Codexの関数呼び出しの出力を区間ごとに数え、表示コマンドで読んだエージェント向け文書を内訳へ計上する。"""
     transcript = _write_transcript(
         tmp_path,
         [

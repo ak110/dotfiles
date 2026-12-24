@@ -1,10 +1,3 @@
-"""実際の生成元が送出する値を取得し、配送境界の要素が閉じていることと、共通の受信判定が機械本文として識別することを検証する。
-
-CLI・委譲・hookとTS modの契約検証をここへ集約し、消費側ごとのテストへ同じ判定を転記しない。
-TSの送出値取得はNodeのtype strippingで実ファイルを読み、外部ホストのAPIだけを代替する。
-modのホスト契約自体はclaude plugin testが検証する。
-"""
-
 import argparse
 import datetime
 import io
@@ -104,7 +97,6 @@ def test_run_skill_generated_probe_and_goal_reach_shared_receiver(
         if argv[0] not in {"claude", "codex"}:
             return original(argv, **kwargs)
         bodies.append(argv[-1])
-        # モデルの代役が報告をWI保存境界でcommitし、実際の待機・保存到達確認を通す。
         with monkeypatch.context() as context:
             context.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", kwargs["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"])
             wi_add.add_entries(
@@ -215,7 +207,6 @@ def test_typescript_mod_emitted_values_reach_python_shared_receiver(
     tmp_path: pathlib.Path,
     host_environ: Callable[[], dict[str, str]],
 ) -> None:
-    """実modの失敗通知と別入力の包装を、Pythonの実際の受信判定へ渡す。"""
     hooks = pathlib.Path(__file__).resolve().parents[2] / "hooks"
     script = tmp_path / "mod-deliveries.mjs"
     script.write_text(

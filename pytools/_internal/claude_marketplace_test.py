@@ -81,23 +81,13 @@ class TestMarketplaceAlreadyRegistered:
 
 
 class TestRewriteKnownMarketplacesEntry:
-    """known_marketplaces.json 書き換えの境界条件を repair_marketplace 経由で確認する。
-
-    直接書き換え経路 (``_rewrite_known_marketplaces_entry``) に到達させるには、
-    CLI add の後も ``_check_marketplace_from_file()`` が False を返すことが必要。
-    そのため各テストでは known に旧 GitHub 型エントリを置いておく
-    (CLI の fake_run はファイルを更新しないため recheck == False が継続する)。
-    """
-
     def test_overwrites_legacy_entry_with_directory_type(
         self,
         monkeypatch: pytest.MonkeyPatch,
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
         dotfiles_root: pathlib.Path,
     ):
-        """旧 GitHub 型エントリを直接書き換えて directory 型に修復する。"""
         known, _settings = marketplace_paths
-        # 旧 GitHub 型 → CLI add 後も recheck が False のまま → 直接書き換え経路へ
         write_known_entry(known, {"source": {"source": "github", "repo": "ak110/dotfiles"}})
         monkeypatch.setattr(_common, "run_subprocess", lambda *_a, **_k: _FakeResult(returncode=0))
 
@@ -116,9 +106,7 @@ class TestRewriteKnownMarketplacesEntry:
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
         caplog: pytest.LogCaptureFixture,
     ):
-        """atomic write が失敗すると repair_marketplace が False を返す。"""
         known, _settings = marketplace_paths
-        # 旧 GitHub 型 → recheck=False → 直接書き換え経路へ
         write_known_entry(known, {"source": {"source": "github", "repo": "ak110/dotfiles"}})
         monkeypatch.setattr(_common, "run_subprocess", lambda *_a, **_k: _FakeResult(returncode=0))
 
@@ -132,20 +120,12 @@ class TestRewriteKnownMarketplacesEntry:
 
 
 class TestRewriteSettingsExtraKnownEntry:
-    """settings.json 書き換えの境界条件を repair_marketplace 経由で確認する。
-
-    直接書き換え経路に到達させるため、各テストでは known に旧 GitHub 型エントリを置く。
-    settings 側の挙動を孤立して確認するには、known の書き換えを成功させておく必要がある。
-    """
-
     def test_settings_not_exists_returns_true_without_write(
         self,
         monkeypatch: pytest.MonkeyPatch,
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
     ):
-        """settings.json が存在しない場合は何も書かず、known のみ修復して True を返す。"""
         known, settings = marketplace_paths
-        # known を旧 GitHub 型にして直接書き換え経路へ誘導する
         write_known_entry(known, {"source": {"source": "github", "repo": "ak110/dotfiles"}})
         assert not settings.exists()
         monkeypatch.setattr(_common, "run_subprocess", lambda *_a, **_k: _FakeResult(returncode=0))
@@ -182,7 +162,6 @@ class TestRewriteSettingsExtraKnownEntry:
         encoding: str,
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
     ):
-        """settings.json が存在するが extraKnownMarketplaces がない場合は追加する。"""
         known, settings = marketplace_paths
         write_known_entry(known, {"source": {"source": "github", "repo": "ak110/dotfiles"}})
         settings.write_text(json.dumps({"otherSetting": True}, ensure_ascii=False), encoding=encoding)
@@ -202,7 +181,6 @@ class TestRewriteSettingsExtraKnownEntry:
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
         caplog: pytest.LogCaptureFixture,
     ):
-        """atomic write が失敗すると repair_marketplace が False を返す。"""
         known, settings = marketplace_paths
         write_known_entry(known, {"source": {"source": "github", "repo": "ak110/dotfiles"}})
         settings.write_text(json.dumps({"extraKnownMarketplaces": {}}, ensure_ascii=False), encoding="utf-8")
@@ -221,7 +199,6 @@ class TestRewriteSettingsExtraKnownEntry:
         monkeypatch: pytest.MonkeyPatch,
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
     ):
-        """settings.json が不正 JSON の場合は repair_marketplace が False を返す。"""
         known, settings = marketplace_paths
         write_known_entry(known, {"source": {"source": "github", "repo": "ak110/dotfiles"}})
         settings.write_text("{invalid", encoding="utf-8")
@@ -285,8 +262,6 @@ class TestRewriteSettingsExtraKnownEntry:
 
 
 class TestRefreshMarketplace:
-    """refresh_marketplace の成功・失敗経路テスト。"""
-
     def test_success(self, monkeypatch: pytest.MonkeyPatch):
         calls: list[list[str]] = []
 
@@ -302,7 +277,6 @@ class TestRefreshMarketplace:
         assert _claude_common.MARKETPLACE_NAME in update_calls[0]
 
     def test_cli_failure_returns_false(self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
-        """CLI が失敗しても例外を発生させず False を返す (best-effort)。"""
         monkeypatch.setattr(
             _common,
             "run_subprocess",
@@ -313,14 +287,11 @@ class TestRefreshMarketplace:
         assert any(record.levelname == "WARNING" and "refresh に失敗" in record.message for record in caplog.records)
 
     def test_cli_unavailable_returns_false(self, monkeypatch: pytest.MonkeyPatch):
-        """CLI 実行そのものが失敗 (None 返) しても False を返す。"""
         monkeypatch.setattr(_claude_common, "run_claude", lambda *_a, **_k: None)
         assert _claude_marketplace.refresh_marketplace() is False
 
 
 class TestEnsureRepairRefreshFullCycle:
-    """旧GitHub型エントリの修復から更新までの一連の処理を検証する。"""
-
     def test_legacy_entry_repaired_then_refreshed(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -374,20 +345,12 @@ class TestEnsureRepairRefreshFullCycle:
 
 
 class TestEnsureMarketplace:
-    """ensure_marketplace の各 file_check 分岐テスト。
-
-    file_check == True (健全状態) のケースは
-    install_claude_plugins_repair_test.py::TestEnsureMarketplaceHealthy でカバー済み。
-    本クラスでは file_check == False と None の分岐を補完する。
-    """
-
     def test_file_check_false_triggers_repair(
         self,
         monkeypatch: pytest.MonkeyPatch,
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
     ):
         known, _settings = marketplace_paths
-        # 旧 GitHub 型 → file_check が False になる
         write_known_entry(known, {"source": {"source": "github", "repo": "ak110/dotfiles"}})
 
         repair_called = []
@@ -405,7 +368,6 @@ class TestEnsureMarketplace:
     def test_registration_left_only_in_settings_is_registered_again(
         self, monkeypatch: pytest.MonkeyPatch, marketplace_paths: tuple[pathlib.Path, pathlib.Path], dotfiles_root: pathlib.Path
     ):
-        """`~/.claude/plugins`を消すと、`settings.json`に登録が残っていても登録し直す。  pyfltr: allow-comment"""
         _known, settings = marketplace_paths
         entry = _directory_entry(str(dotfiles_root))
         settings.write_text(json.dumps({"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: entry}}), encoding="utf-8")
@@ -425,7 +387,6 @@ class TestEnsureMarketplace:
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
         dotfiles_root: pathlib.Path,
     ):
-        """file_check == None + marketplace list 失敗 → add を試みる。"""
         _known, _settings = marketplace_paths
         calls: list[list[str]] = []
 
@@ -453,7 +414,6 @@ class TestEnsureMarketplace:
         dotfiles_root: pathlib.Path,
         local_release: bool,
     ):
-        """配布物が無いrootではrootを、完成した配布物があればそのディレクトリを登録する。  pyfltr: allow-comment"""
         del marketplace_paths
         expected = dotfiles_root
         if local_release:
@@ -478,7 +438,6 @@ class TestEnsureMarketplace:
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
         caplog: pytest.LogCaptureFixture,
     ):
-        """file_check == None で marketplace add も失敗すれば False を返す。"""
         _known, _settings = marketplace_paths
 
         def fake_run(_cmd: list[str], **_kwargs: object) -> _FakeResult:

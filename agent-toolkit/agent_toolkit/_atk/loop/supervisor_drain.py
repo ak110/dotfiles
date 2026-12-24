@@ -1,9 +1,3 @@
-"""終了待ちの間のスーパーバイザーの点検: 記録の観測、残る仕事の確認、停止。  pyfltr: allow-comment
-
-終了待ちの間は新しい仕事を始めず、この場所の担当・受け渡し・pushの途中のものがなくなった時に、
-オーケストレーターを区切りで止めて自分も終わる。残る仕事を照会できない間は止まらない。
-"""
-
 from __future__ import annotations
 
 from agent_toolkit._atk.loop.supervisor_handoff import Handoffs
@@ -16,16 +10,11 @@ from agent_toolkit._atk.loop.supervisor_records import (
 from agent_toolkit._atk.loop_state import drain
 
 CHECK_SECONDS = 60.0
-"""残る仕事を照会する間隔。止まる直前は、間隔によらず照会し直す。  pyfltr: allow-comment"""
 REMIND_SECONDS = 3600.0
-"""担当がいないまま同じ仕事が残る時に、オーケストレーターを起こし直す間隔。  pyfltr: allow-comment"""
 
 
 class Drains(Handoffs):
-    """終了待ちの観測と停止。`Supervisor`が継承する。  pyfltr: allow-comment"""
-
     def _observe_drain(self, now: float) -> None:
-        """終了待ちの指定と解除を読み、変わった時にオーケストレーターへ1回だけ伝える。  pyfltr: allow-comment"""
         st = self.state
         record = drain.read(self.directory)
         if (None if record is None else record.at) == (None if st.drain is None else st.drain["at"]):
@@ -46,7 +35,6 @@ class Drains(Handoffs):
         self._save()
 
     def _withdraw_drain_items(self, kind: str | None = None) -> set[str]:
-        """届いていない終了待ちの知らせを取り下げ、その種類を返す。  pyfltr: allow-comment"""
         st = self.state
         held = st.held_wake_items()
         dropped = [item for item in st.pending if "drain" in item and item["id"] not in held and kind in (None, item["drain"])]
@@ -54,7 +42,6 @@ class Drains(Handoffs):
         return {item["drain"] for item in dropped}
 
     def _check_drain(self, now: float, *, fresh: bool = False) -> None:
-        """残る仕事を照会して記録し、オーケストレーターの判断だけが残る時は残りを挙げて起こす。  pyfltr: allow-comment"""
         st = self.state
         current = st.drain
         if current is None:
@@ -80,7 +67,6 @@ class Drains(Handoffs):
         self._save()
 
     def _unsettled(self, now: float) -> list[str]:
-        """スーパーバイザー自身の途中の操作のうち、終わりを待つもの。  pyfltr: allow-comment"""
         st = self.state
         found = []
         requested = st.launch_payg is not None and st.launch_payg["attempt"] == st.launch_attempt
@@ -96,11 +82,6 @@ class Drains(Handoffs):
         return found
 
     def _drained(self, now: float, *, reachable: bool) -> bool:
-        """残る仕事がなければ、オーケストレーターを止めて真を返す。
-
-        `reachable`は、オーケストレーターがturnの区切りにいて伝言を受け取れることを示す。
-        受け取れる間は届いた知らせを先に渡し、受け取れない時は次の起動まで記録に残す。  pyfltr: allow-comment
-        """
         st = self.state
         current = st.drain
         if current is None or current["working"] or current["judgments"]:
@@ -111,7 +92,6 @@ class Drains(Handoffs):
             self._check_drain(now, fresh=True)
         if current["working"] or current["judgments"]:
             return False
-        # 照会の間に届いた担当の終了は、次の点検で取り込む。  # pyfltr: allow-comment
         if any(isinstance(entry.get("seq"), int) and entry["seq"] > st.ingested for entry in self.ops.journal()):
             return False
         return self._finish_drain(now)
@@ -131,11 +111,6 @@ class Drains(Handoffs):
         return bool(own)
 
     def _finish_drain(self, now: float) -> bool:
-        """止まり始めの印、サービスの無効化、オーケストレーターの停止、記録の削除の順に行う。
-
-        解除は印の前にだけ受け付ける。サービスを無効にできなければ、再起動後に動き出すため止まらない。
-        途中で落ちた時は、サービスの中では終了待ちを続け、外では次の起動が記録を消す（`runner.py`）。  pyfltr: allow-comment
-        """
         st = self.state
         assert st.drain is not None
         at = st.drain["at"]

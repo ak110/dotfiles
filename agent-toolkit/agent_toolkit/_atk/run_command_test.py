@@ -168,7 +168,6 @@ def test_verification_requests_priority_only_with_ci_fix_mark(
     extra: str | None,
     expected: bool,
 ) -> None:
-    """CI修正担当の印（自プロセスか統合時検証が渡す環境）を持つ検証だけが共有枠を優先で取る。  pyfltr: allow-comment"""
     if inherited is None:
         monkeypatch.delenv(delegated_session.SLOT_PRIORITY_ENV, raising=False)
     else:
@@ -490,7 +489,6 @@ def test_execute_strips_inherited_venv(monkeypatch: pytest.MonkeyPatch, tmp_path
 def test_execute_drops_a_distribution_pythonpath_outside_the_worktree(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, verification: bool
 ) -> None:
-    """シェルに残った配布物の`PYTHONPATH`で、作業ツリーの検証が配布物の`agent_toolkit`を読まない。  pyfltr: allow-comment"""
     distribution = tmp_path / "plugin-input" / "agent-toolkit"
     worktree = tmp_path / "worktree"
     inside = worktree / "agent-toolkit"

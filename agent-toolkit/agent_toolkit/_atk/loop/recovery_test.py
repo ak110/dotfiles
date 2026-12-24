@@ -1,5 +1,3 @@
-"""点検のための記録や待機が一度壊れても、次の点検へ進むことを確かめる。  pyfltr: allow-comment"""
-
 import errno
 import pathlib
 import subprocess

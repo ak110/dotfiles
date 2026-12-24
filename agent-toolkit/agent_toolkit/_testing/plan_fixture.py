@@ -9,15 +9,12 @@ from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._plan import structure as _plan_format
 
 BASE_COMMIT: str = "0123456789012345678901234567890123456789"
-"""計画メタ情報のベースコミットへ書く参照値。"""
 
 REPOSITORY: str = "/repo"
-"""計画メタ情報の対象リポジトリにテストで使う初期値。実在するGitルートとの一致を確かめるテストでは実パスを渡す。"""
 
 VERIFICATION_COMMAND: str = "`pytest`"
 
 IMPLEMENTATION_H3: str = "変更説明"
-"""`## 実装資料`直下へ置く自由H3の代表例。"""
 IMPLEMENTATION_BODY: str = "対象の構造を更新する。"
 COMPLETION_BODY: str = "基準値は診断2件、目標は1件とし、CLIを再実行して標準エラーの行数を測定する。"
 
@@ -79,7 +76,6 @@ PERMANENCE_TABLE: str = f"{_header_row(('知見', '出所', '反映先', '根拠
 REFACTORING_ROW: str = "| 判定処理 | 契約が旧い。 | 更新する。 |"
 REFACTORING_TABLE: str = f"{_header_row(('対象', '現状の問題', '対応'))}\n{REFACTORING_ROW}"
 LEGACY_SIMILAR_REVIEW_SECTION: str = f"### 類似見直し\n\n{rows_table(('母集団', '点検観点', '該当箇所'))}\n\n"
-"""廃止済みのH3を持つ既存計画を再現する節。読み取り互換のテストだけに使う。"""
 
 
 def _permanence_sections() -> str:
@@ -94,7 +90,6 @@ WI_FILES: tuple[tuple[str, str], ...] = (
     ("20260817-223603-001.md", "入力の境界を追加確認する"),
     ("20260817-223603-002.md", "保留中の要求を確認する"),
 )
-"""`関連WI`へ記載するWIファイル名と1行要約。"""
 
 USER_ACTION_SUBJECT: str = "公開契約に必要な変更を実装する"
 USER_ACTION_REASON: str = "原文の要求単位は公開契約の修正1件であり、開放性を保ったまま実施範囲とする。"
@@ -204,7 +199,6 @@ def eight_section_plan(
     work_type: str = "通常変更",
     related_wi: tuple[tuple[str, str], ...] = (),
 ) -> str:
-    """8節形式の1ファイル計画の正常系本文を返す。保存済みの計画の読み取り互換の試験に使う。"""
     return f"""# 計画の主題
 
 ## 概要
@@ -310,7 +304,6 @@ def single_file_plan(
     repo: str | pathlib.Path = REPOSITORY,
     base: str = BASE_COMMIT,
 ) -> str:
-    """旧単一ファイル形式の計画本文を返す。読み取り互換のテストに使う。"""
     materials = _materials_section(materials=MATERIAL_ROWS, requirements=REQUIREMENT_ROWS)
     return f"""# 計画の主題
 

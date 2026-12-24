@@ -47,7 +47,6 @@ def test_add_dry_run_validates_without_side_effects(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`--dry-run`は入力を検証し、保存・同期・commitを行わない。"""
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes, initial_branch="main")
     before_head = git_repository.commit_all(notes, "base")
@@ -87,31 +86,24 @@ def test_add_dry_run_rejects_invalid_input(
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
-def test_add_dry_run_reports_all_reserved_uwi_markup(
+def test_add_dry_run_rejects_the_marker_line_written_by_the_tool(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    body = (
-        f"どちらの案を採用しますか？\n{uwi_module.ANSWER_MARKER}\n"
-        f"{uwi_module.QUESTION_HEADING}\n{uwi_module.ANSWER_HEADING}\n記入済みの回答"
-    )
-    args = _cmd_add_args(tmp_path, body, entry_type=WI_TYPE_UWI, dry_run=True)
+    body = f"どちらの案を採用しますか？\n{uwi_module.ANSWER_MARKER}\n記入済みの回答"
 
     with pytest.raises(SystemExit) as exc_info:
-        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+        _run_public_add(_cmd_add_args(tmp_path, body, entry_type=WI_TYPE_UWI, dry_run=True), notes, _FIXED_DT, tmp_path)
 
     assert exc_info.value.code == 1
-    error = capsys.readouterr().err
-    assert "回答欄マーカー" in error
-    assert "見出し（## 質問）" in error
-    assert "見出し（## 回答）" in error
+    assert "標識" in capsys.readouterr().err
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
-def test_add_accepts_freeform_agent_awi_and_rejects_unfilled_placeholder(
+def test_add_accepts_freeform_agent_awi(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -126,13 +118,6 @@ def test_add_accepts_freeform_agent_awi_and_rejects_unfilled_placeholder(
         tmp_path,
     )
     assert "成功:" in capsys.readouterr().out
-
-    with pytest.raises(SystemExit) as exc_info:
-        _run_public_add(
-            _cmd_add_args(tmp_path, "# 原稿\n\n{{未記入}}\n", source="test", dry_run=True), notes, _FIXED_DT, tmp_path
-        )
-    assert exc_info.value.code == 1
-    assert "未置換のプレースホルダー" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("dry_run", [False, True])

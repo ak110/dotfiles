@@ -1,5 +1,3 @@
-"""`_hook_agent_id`モジュールのテスト。"""
-
 import pytest
 
 from agent_toolkit._hooks import agent_id as _hook_agent_id

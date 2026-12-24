@@ -1,5 +1,3 @@
-"""Antigravity生成CLIの単独選択と全対象の同期を検証する。"""
-
 from pathlib import Path
 
 import pytest

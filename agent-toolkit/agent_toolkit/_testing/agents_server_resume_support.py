@@ -1,5 +1,3 @@
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
-
 import asyncio
 import contextlib
 import json
@@ -13,18 +11,16 @@ import pytest
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import shared_roots, state, status_file
+from agent_toolkit._agents_server import shared_roots, state
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import session_registry, state_paths
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._common import state_paths
+from agent_toolkit._testing import legacy_registry, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import claude_manager, install_backend
 
 _STREAM_END = object()
 
 
 class SystemMessage:
-    """Claude SDKのシステムメッセージ（初期化とturn状態の報告）を再現する。"""
-
     def __init__(self, session_id: str | None = None, *, subtype: str = "init", data: dict[str, Any] | None = None) -> None:
         self.subtype = subtype
         self.data = {"session_id": session_id} if data is None else data
@@ -52,8 +48,6 @@ class TaskNotificationMessage(TaskUpdatedMessage):
 
 
 class ResultMessage:
-    """Claude SDKのturn結果を再現する。"""
-
     is_error = False
     errors: list[str] = []
 
@@ -77,24 +71,20 @@ class ResultMessage:
 
 
 class AssistantMessage:
-    """Claude SDKのツール利用を含むassistantメッセージを再現する。"""
-
     def __init__(self, content: list[Any]) -> None:
         self.content = content
 
 
 class UserMessage(AssistantMessage):
-    """Claude SDKのツール結果を含むuserメッセージを再現する。"""
+    pass
 
 
 class ControlledClaudeClient:
     def __init__(self, session_id: str = "claude-auto", *, report_state: bool = False, state_before_init: bool = False) -> None:
         self.messages: asyncio.Queue[Any] = asyncio.Queue()
-        # 真の場合は実CLIと同じ順序でturn状態を報告する。turnの開始で`running`、
-        # 次のturnがキューにない`ResultMessage`の直後に`idle`を発行する（`finish_turn`）。
         self.report_state = report_state
-        # 真の場合は最初のturnの`running`を初期化メッセージより先に送る。CLIはコマンドループの先頭で
-        # `running`を発行するため、初期化メッセージとの前後は固定されない。
+        # CLIはコマンドループの先頭で`running`を発行するため、初期化メッセージとの前後は固定されない。
+        # pyfltr: allow-comment(外部制約)
         self._skip_next_running = state_before_init
         if state_before_init:
             self.messages.put_nowait(_session_state("running"))
@@ -116,10 +106,8 @@ class ControlledClaudeClient:
         self._skip_next_running = False
 
     async def interrupt(self) -> None:
-        """実行中のturnだけを中断する。
-
-        Claude Code CLIはturnを終えた後に受けた中断要求へ`ResultMessage`もtaskの終了通知も返さない
-        （claude_agent_sdk 0.2.161で背景Bashを残してturnを終えた後の`interrupt()`で68秒間観測した）。
+        """Claude Code CLIはturnを終えた後に受けた中断要求へ`ResultMessage`もtaskの終了通知も返さない（claude_agent_sdk
+        0.2.161で背景Bashを残してturnを終えた後の`interrupt()`で68秒間観測した）。 pyfltr: allow-comment(外部制約)
         """
         self.interrupts += 1
         if self.turn_active:
@@ -147,11 +135,10 @@ class ControlledClaudeClient:
         self.messages.put_nowait(_STREAM_END)
 
     def finish_turn(self, result: ResultMessage, *, next_turn_queued: bool = False) -> None:
-        """turnの結果を送り、実CLIと同じ順序でturn状態を報告する。
-
-        Claude Code 2.1.289とClaude Agent SDK 0.2.163の観測では、キューに完了通知が残らない場合は
-        `ResultMessage`の直後に`idle`が届く。turnの終了前に完了通知がキューへ入った場合は`idle`を間に送らず
-        次のturnを開始し、そのturnの`ResultMessage`の後に`idle`が届く。
+        """Claude Code 2.1.289とClaude Agent SDK 0.2.163の観測では、キューに完了通知が残らない場合は`ResultMessage`の直
+        後に`idle`が届く。
+        turnの終了前に完了通知がキューへ入った場合は`idle`を間に送らず次のturnを開始し、そのturnの`ResultMessage`の後
+        に`idle`が届く。 pyfltr: allow-comment(外部制約)
         """
         self.emit(result)
         if not self.report_state:
@@ -197,7 +184,6 @@ def _isolate_session_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib
 
 
 def _emit_child_start(client: ControlledClaudeClient, session_id: str) -> None:
-    """agents_server.startの利用と結果をClaudeメッセージとして投入する。"""
     client.emit(
         AssistantMessage(
             [
@@ -230,7 +216,7 @@ async def _auto_resume_after_child_termination(
     wait_task = asyncio.create_task(manager_conversation.wait(manager))
     await _await_state(lambda: session.awaiting_auto_resume)
     assert wait_task.done() is False
-    session_registry.publish(child_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
+    legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.RESULT_COMPLETED)
     await _await_state(lambda: len(client.queries) == 2)
     client.emit(ResultMessage("状態: completed\n結果: 孫session確認後の結果"))
     return await wait_task
@@ -240,16 +226,17 @@ async def _auto_resume_after_child_termination(
 async def _codex_parent_with_child(
     tmp_path: pathlib.Path,
 ) -> AsyncGenerator[
-    tuple[server_manager.AgentsServerManager, codex_backend.AppServerManager, state.SessionState, status_file.StatusFileWriter]
+    tuple[
+        server_manager.AgentsServerManager, codex_backend.AppServerManager, state.SessionState, legacy_status_files.StatusFile
+    ]
 ]:
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
         shared_roots.StatusFileIdentity("root", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
     async with (
-        server_manager.AgentsServerManager(writer) as manager,
+        legacy_status_files.serving(writer) as manager,
         codex_backend.AppServerManager(manager.sessions, manager._condition) as backend,
     ):
         install_backend(manager, "codex", backend)
@@ -263,14 +250,13 @@ async def _codex_parent_with_child(
             turn_id="turn-1",
         )
         manager.sessions[session.session_id] = session
-        writer.activate()
+        writer.flush()
         yield manager, backend, session, writer
 
 
 async def _complete_codex_turn_with_child(
     backend: codex_backend.AppServerManager, session: state.SessionState, child_session_id: str
 ) -> None:
-    """Codexの委譲先が孫sessionを起動し、回収せずに待機表明でturnを終える通知をbackendへ渡す。"""
     await backend._handle_notification(
         {
             "method": "item/completed",
@@ -282,7 +268,7 @@ async def _complete_codex_turn_with_child(
                     "type": "mcpToolCall",
                     "server": "agents_server",
                     "tool": "start",
-                    "arguments": {"mode": "shell", "command": "sleep 5", "summary_policy": "終了状態"},
+                    "arguments": {"role": "shell", "prompt": "sleep 5"},
                     "status": "completed",
                     "result": {
                         "content": [],

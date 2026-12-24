@@ -10,14 +10,14 @@ from pytools._internal import common, log_format
 logger = logging.getLogger(__name__)
 
 
-# `~/.local/bin`をmiseのshimより先に置き、実体を持つコマンドを優先する。  pyfltr: allow-comment
-# `ExecStart`を絶対パスで書いても、起動されたプログラムが実行ファイル名で解決する  pyfltr: allow-comment
-# 外部コマンドには及ばないためである。  pyfltr: allow-comment
+# `~/.local/bin`をmiseのshimより先に置き、実体を持つコマンドを優先する。
+# `ExecStart`を絶対パスで書いても、起動されたプログラムが実行ファイル名で解決する
+# 外部コマンドには及ばないためである。 pyfltr: allow-comment(判断の理由)
 USER_UNIT_PATH_ENVIRONMENT = (
     "Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
 )
 
-# restart直後はActiveStateがactivatingのため、初回観測前に待機する。
+# restart直後はActiveStateがactivatingのため、初回観測前に待機する。 pyfltr: allow-comment(外部制約)
 _SETTLE_SECONDS = 2.0
 _POLL_SECONDS = 1.0
 _ACTIVE_TIMEOUT_SECONDS = 30.0
@@ -40,7 +40,6 @@ class UserManagerUnavailableError(SetupError):
 
 
 def _failure_message(subject: str, label: str, result: subprocess.CompletedProcess[str] | None) -> str:
-    """systemctlの失敗を伝える文面を返す。捕捉した標準エラーを含める。"""
     if result is None:
         return f"{subject}の{label}に失敗しました ({common.format_cli_error(result)})"
     return f"{subject}の{label}に失敗しました (exit {result.returncode}): {common.format_cli_error(result)}"
@@ -58,7 +57,6 @@ def _raise_if_user_manager_unavailable(subject: str, label: str, result: subproc
 
 
 def _raise_systemctl_failure(subject: str, label: str, result: subprocess.CompletedProcess[str] | None) -> None:
-    """非0終了・実行失敗のsystemctlをSetupErrorへ変換する。成功なら何もしない。"""
     if result is not None and result.returncode == 0:
         return
     _raise_if_user_manager_unavailable(subject, label, result)
@@ -92,16 +90,6 @@ def setup(
     restart_reason: str = "ランチャー更新",
     journal_identifier: str | None = None,
 ) -> bool:
-    """unitを配置し、変更または停止したサービスを再起動する。
-
-    Returns:
-        実行ファイル不在で何もしなかった場合False、設定を確認した場合True。
-
-    Raises:
-        UserManagerUnavailableError: systemdのユーザーマネージャーへ接続できない場合に送出する。
-        SetupError: systemctl呼び出しが失敗した場合、
-            またはrestart後にサービスが常駐状態へ至らない場合に送出する。
-    """
     if not executable_path.is_file():
         logger.info(
             log_format.format_status(
@@ -111,7 +99,6 @@ def setup(
             extra=log_format.SHOW,
         )
         return False
-    # 反映の途中で失敗した事実を残す。unitの内容だけを比べると、次の実行が反映済みと判定する。  pyfltr: allow-comment
     pending = unit_path.with_name(f".{unit_path.name}.restart-pending")
     resumed = pending.exists()
     if restart_needed or not _unit_matches(unit_path, unit_content):
@@ -125,7 +112,6 @@ def setup(
     enabled = common.run_subprocess(["systemctl", "--user", "is-enabled", service_name], timeout=15.0, tag=log_tag)
     if enabled is None:
         raise SetupError(f"{service_name}の有効状態を取得できません")
-    # is-enabledの非0はユニットの未有効を表すが、接続不能の場合はenableを試みず環境の異常として扱う。
     _raise_if_user_manager_unavailable(service_name, "有効状態の取得", enabled)
     if enabled.returncode != 0:
         commands.append((["systemctl", "--user", "enable", service_name], 15.0, "enable"))
@@ -173,8 +159,8 @@ def setup(
                         ),
                     )
         commands.append((["systemctl", "--user", "restart", service_name], 30.0, "restart"))
-    # systemctlの失敗は後続の常駐確認を無意味にする（旧プロセスがactiveのまま残ると
-    # NRestartsも変化せず成功と誤判定するため）。失敗した時点で例外を送出して打ち切る。
+    # systemctlの失敗は後続の常駐確認を無意味にする（旧プロセスがactiveのまま残るとNRestartsも変化せず成功と誤
+    # 判定するため）。 pyfltr: allow-comment(判断の理由)
     for command, timeout, label in commands:
         _raise_systemctl_failure(service_name, label, common.run_subprocess(command, timeout=timeout, tag=log_tag))
     if needs_restart:

@@ -1,5 +1,3 @@
-"""名前付き入力の契約検査と配送本文の組み立て。"""
-
 from __future__ import annotations
 
 import json
@@ -15,21 +13,13 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._review import table_inputs
 
-_REQUIRED_INPUT_LINE_FORMAT = (
-    "受理する書式: 必須入力の行は`<項目名>:`で始める。"
-    "項目名へ別の語を連結した行はその項目として解決しないため、補足する語は別の行へ書く。"
-)
-
-
-# `<役割名>.subagent.md`の本文がプラグインルートを参照するときの変数名。
 _PLUGIN_ROOT_VARIABLE = "${CLAUDE_PLUGIN_ROOT}"
 
 
 def wrap_delivery_body(body: str) -> str:
-    """委譲先へ配送する本文を、生成された配送境界で囲む。
-
-    配送境界は最初の開始タグと最後の同名終了タグで確定する。
+    """配送境界は最初の開始タグと最後の同名終了タグで確定する。
     委譲先の解釈は委譲先の入口（`agent-toolkit:delegate/references/subagent.md`）が定める。
+    pyfltr: allow-comment(連動先)
     """
     return auto_message(body, source="agents-server", kind="delivery")
 
@@ -59,28 +49,14 @@ def check_declared_inputs(
     extra_params: Mapping[str, str],
 ) -> None:
     missing = [name for name in declaration.required_for(extra_params) if name not in extra_params]
+    if missing and task_documents.REQUEST_INPUT in extra_params:
+        return
     if missing:
         raise ActionableError(
-            Check.MISTAKE.explain(
-                f"必須入力が欠けています: {', '.join(missing)}; "
-                f"`subagent_md_path`: {task_document}; {_REQUIRED_INPUT_LINE_FORMAT}"
-            ),
-            next_action=(
-                _input_contract_guidance(task_document) + "欠けた入力名をキーとして`extra_params`へ加え、`start`を再発行する"
-            ),
-        )
-    undeclared = [name for name in extra_params if name not in declaration.accepted]
-    if undeclared:
-        raise ActionableError(
-            Check.MISTAKE.explain(
-                f"`<役割名>.subagent.md`が宣言していない入力です: {', '.join(undeclared)}; "
-                f"受理する入力名: {', '.join(sorted(declaration.accepted))}; `subagent_md_path`: {task_document}。"
-            ),
+            Check.MISTAKE.explain(f"必須入力が欠けています: {', '.join(missing)}; 役割: {task_document}"),
             next_action=(
                 _input_contract_guidance(task_document)
-                + "今回限りの補足を渡す欄は無いため、値を`<役割名>.subagent.md`が宣言した入力へ収めるか、"
-                "宣言外の値を渡さずに起動する"
-                "。入力を直して`start`を再発行する"
+                + "欠けた入力を`params`へ加えるか、依頼本文を`prompt`へ書いて、`start`を再発行する"
             ),
         )
     _check_explore_materials(task_document, extra_params)
@@ -98,10 +74,6 @@ def check_declared_inputs(
 
 
 def path_lines_to_json(value: str) -> str:
-    """改行で区切った実在するファイルの絶対パス2件以上を、後段が読み直せるJSON配列へ直す。
-
-    ほかの値はそのまま返す。  pyfltr: allow-comment
-    """
     lines = [stripped for line in value.splitlines() if (stripped := line.strip())]
     if len(lines) < 2 or not all(pathlib.Path(line).is_absolute() and pathlib.Path(line).is_file() for line in lines):
         return value
@@ -141,11 +113,6 @@ def _input_contract_guidance(task_document: pathlib.Path) -> str:
 
 
 def resolve_input_contracts(task_document: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
-    """役割文書と同じ配布物の入力説明を所有する契約と節を返す。 pyfltr: allow-comment
-
-    契約は役割文書と同じplugin rootで役割を`起動対象:`に挙げる文書とする。`<役割名>.parent.md`は入力の節、
-    手順書は`起動対象:`の直前の見出しの節を示す。
-    """
     role = task_document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
     try:
         root = task_documents.document_plugin_root(task_document)
@@ -172,11 +139,6 @@ _INPUT_SECTIONS = ("入力", "渡す入力")
 
 
 def _input_section(contract: pathlib.Path) -> str:
-    """`<役割名>.parent.md`から、入力を説明するH2節を1つ選ぶ。
-
-    親契約の入力節名は役割ごとに`入力`と`渡す入力`がある。固定名を補うと他方の役割で
-    見出し解決エラーになり、拒否の修正に必要な説明へ到達できない。
-    """
     found = [name for _token, name in parse_headings(contract.read_text(encoding="utf-8"), 2) if name in _INPUT_SECTIONS]
     if len(found) != 1:
         raise ValueError(f"{contract}: 入力を説明するH2節（{'・'.join(_INPUT_SECTIONS)}）が{len(found)}件ある")

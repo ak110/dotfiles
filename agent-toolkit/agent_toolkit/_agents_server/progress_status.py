@@ -170,13 +170,8 @@ def _repository(
 
 
 LONG_PROCESSING_SECONDS = 24 * 3600
-"""着手から長くたった処理中としてユーザーへ示す経過。
-
-プロセスを記録できない会話の所有は自動で照合するため除く。  pyfltr: allow-comment
-"""
 
 REPEATED_RECHECK = 7
-"""再確認の待ち直しが続く項目としてユーザーへ示す回数（間隔24時間で約1週間）。  pyfltr: allow-comment"""
 
 
 def _waiting_long(
@@ -186,7 +181,6 @@ def _waiting_long(
     *,
     waiting: frozenset[str],
 ) -> None:
-    """長く処理中の項目・判定できない処理中・待ち直しの続く再確認を要対応へ出す。  pyfltr: allow-comment"""
     key = scope.repository.key
     for path, _, text, state, _ in scope.entries:
         parsed = frontmatter.parse_frontmatter(text)
@@ -195,7 +189,6 @@ def _waiting_long(
             if lease.processless_conversation(lease.holder_of(metadata)):
                 continue
             owner = owners.describe(path.name, metadata)
-            # 別の場所が持つ処理中は、その場所の`atk status`が示す。  # pyfltr: allow-comment
             if owner is None or owner["status"] == str(lease.Status.OTHER_HOST):
                 continue
             facts = {
@@ -216,14 +209,9 @@ def _waiting_long(
 
 
 _UNDERFILLED_MEAN = 5
-"""通常のレーンの平均WI件数の下限。
-
-これ未満は1レーン8〜12件の基本の約半分を下回り、WIあたりのレーンの固定費が基本の約2倍を超える。  pyfltr: allow-comment
-"""
 
 
 def _regular_lane_sizes(scope: listing.RepositorySnapshot, registered: tuple[frozenset[str], ...]) -> tuple[int, ...]:
-    """回収前の登録のうち、統合レーン以外のWI件数を返す。  pyfltr: allow-comment"""
     merges = {path.name for path, _, text, _, kind in scope.entries if filters.merge_branch_of_text(kind, text) is not None}
     return tuple(len(names) for names in registered if not filters.is_integration_lane(names, merges))
 
@@ -269,7 +257,6 @@ def _sessions(
         if filter_targets is not None and session not in related:
             continue
         row = {key: source[key] for key in session_fields if isinstance(source.get(key), str | bool)}
-        # 照会の間に動いた担当は、照会を始めた時刻より後に記録される。  # pyfltr: allow-comment
         saved = progress_history.checked(
             partial(progress_history.read_timestamp, source.get("updated_at"), now, future=True), None
         )
@@ -368,8 +355,6 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
         repository = scope.repository
         if repository.common_dir != checkout / ".git":
             continue
-        # 比べる先は、自動更新が最後に当てた版（配布元の作業ツリーのHEAD）とする。  pyfltr: allow-comment
-        # 手元の`origin/develop`の先端と比べると、CIの途中でまだ当てていない公開を要対応に出す。  pyfltr: allow-comment
         _tracking, branch = versions.latest_publication(checkout, local_only=True)
         published = _head(checkout)
         serve_installed = True
@@ -419,7 +404,6 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
 
 
 def _coordinator() -> tuple[str | None, Mapping[str, str]]:
-    """管理サービスの担当の記録を読む会話を返す。1つに決まらなければNoneとする。  pyfltr: allow-comment"""
     identity = shared_roots.resolve_conversation_root(os.environ)
     if identity is not None and identity.mapping_confirmed:
         return identity.current_session_id, os.environ
@@ -479,7 +463,6 @@ def _registered_overrun_lanes(
         inactive = lane_records.recovered(record) or record.get("ready") is False
         if worktree is not None:
             if inactive:
-                # 中断した割当の作業ツリーは、別の割当が使っていることがある。  # pyfltr: allow-comment
                 worktrees.setdefault(worktree, _OverrunRegistration(common_dir, branch, frozenset()))
             else:
                 worktrees[worktree] = _OverrunRegistration(common_dir, branch, None)
@@ -603,7 +586,6 @@ def collect(
     try:
         progress = listing.status_snapshot(private_notes, target, pull=pull)
         pull = pull and progress.deferred_lock is None
-        # 既定は読み取りだけ。同期した回だけリースを判定し、解放があれば読み直す。  # pyfltr: allow-comment
         if pull:
             phase = "lease_reconcile"
             if (released := lease.reconcile(private_notes, now=checked_at, observer=lease.observer())) and released.released:

@@ -22,8 +22,6 @@ from pytools._internal.setup_mise_test_helpers import _windows_env as _windows_e
 
 
 class TestRunTrustsWorkingTree:
-    """`CHEZMOI_WORKING_TREE` と `mise.toml` 有無で `mise trust` 呼び出し有無が分かれる。"""
-
     def test_trust_invoked_when_toml_exists(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -39,12 +37,10 @@ class TestRunTrustsWorkingTree:
 
         trust_calls = mise_stub.calls_for("trust")
         assert trust_calls and trust_calls[0]["args"] == ["trust", str(mise_toml)]
-        # 全 mise CLI 呼び出しで非対話化 env_overrides が注入されていること
         for record in mise_stub.records:
             assert record["env_overrides"] == _expected_env(record)
 
     def test_trust_skipped_without_env(self, mise_stub: _MiseSubprocessStub):
-        """CHEZMOI_WORKING_TREE が未設定のとき trust をスキップする。"""
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
         _setup_mise.update()
         assert not mise_stub.calls_for("trust")
@@ -55,7 +51,7 @@ class TestRunTrustsWorkingTree:
         tmp_path: Path,
         mise_stub: _MiseSubprocessStub,
     ):
-        monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(tmp_path))  # mise.toml は配置しない
+        monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(tmp_path))
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
         _setup_mise.update()
         assert not mise_stub.calls_for("trust")
@@ -160,11 +156,6 @@ class TestRunInstallStep:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
     ):
-        """working treeに`mise.toml`がある場合、そこを実行位置として`install`を呼ぶ。
-
-        miseは実行位置から設定を探索するため、実行位置を指定しないと
-        working treeにだけ定義されたツールが恒久的に未導入のまま残る。
-        """
         (tmp_path / "mise.toml").write_text("[tools]\n", encoding="utf-8")
         monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(tmp_path))
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
@@ -180,7 +171,6 @@ class TestRunInstallStep:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
     ) -> None:
-        """lockedモードの`install`が失敗しても、lockを書き戻すlockedなしの再実行をしない。"""
         (tmp_path / "mise.toml").write_text("[tools]\n", encoding="utf-8")
         monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(tmp_path))
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
@@ -204,7 +194,6 @@ class TestRunInstallStep:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
     ):
-        """working treeに`mise.toml`が無い場合は実行位置を指定しない。"""
         monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(tmp_path))
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
         assert _setup_mise.update().changed is True
@@ -222,7 +211,6 @@ class TestRunInstallStep:
         assert commands.index(["reshim", "--force"]) > commands.index(["prune", "-y"])
 
     def test_run_does_not_reshim_when_prune_fails(self, mise_stub: _MiseSubprocessStub) -> None:
-        """prune失敗時は未参照実体を残したままshimを再構築しない。"""
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
         mise_stub.handlers[("prune", "-y")] = subprocess.CompletedProcess(
             args=[], returncode=1, stdout="", stderr="prune failed"
@@ -305,6 +293,7 @@ class TestRunRepairsMissingBinPaths:
         assert mise_stub.calls_for("install")[0]["cwd"] == expected_cwd
         assert force_calls[0]["timeout"] == 600
         # lockedモードの`install --force <ツール>@<版>`はlockにURLがあっても失敗するため、lockedの環境変数を与えない。
+        # pyfltr: allow-comment(外部制約)
         assert force_calls[0]["env_overrides"] == _EXPECTED_ENV_OVERRIDES
         commands = [record["args"] for record in mise_stub.records]
         force_index = commands.index(["install", "--force", "actionlint@1.7.12"])
@@ -350,10 +339,6 @@ class TestRunRepairsMissingBinPaths:
         failing: tuple[str, ...],
         response: subprocess.CompletedProcess[str] | None,
     ) -> None:
-        """再導入・検出の失敗と再導入後も残る欠落は警告し、後続の`prune -y`と`reshim --force`を続ける。
-
-        `install --force`が成功しても配置先が生成されない場合は、手動の復旧コマンドを警告へ含める。
-        """
         paths = self._layout(tmp_path)
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
         mise_stub.handlers[("bin-paths",)] = _completed(f"{paths['actionlint'] / '.mise-bins'}\n")
@@ -373,9 +358,7 @@ class TestRunRepairsMissingBinPaths:
 def test_install_failure_is_skipped_warning_with_separate_next_action(
     mise_stub: _MiseSubprocessStub, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """`mise install`の失敗は警告で出し、進捗行を除いた失敗理由と次の操作の文を分け、工程をスキップと数える。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_DOTFILES_MODE", "minimal")
-    # パッケージマネージャー経由で導入したmiseでは`self-update`が失敗し、更新と数えない。
     mise_stub.handlers[("self-update",)] = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="disabled")
     mise_stub.handlers[("install",)] = subprocess.CompletedProcess(
         args=[], returncode=1, stdout="", stderr=_MISE_INSTALL_FAILURE_STDERR
@@ -424,13 +407,11 @@ def test_prune_failure_preserves_scope_in_recovery_advice(
 
 
 def _link_identity(link: Path) -> tuple[int, int, int, Path]:
-    # 作り直していないことだけを比べ、読み取りで進むst_atimeは比べない。  # pyfltr: allow-comment
     stat = link.lstat()
     return stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, link.readlink()
 
 
 def _link_directory(link: Path, target: Path) -> None:
-    """既存の接続を、Windowsでは特権の要らないジャンクションで、他ではシンボリックリンクで用意する。"""
     if os.name == "nt":
         subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
     else:
@@ -579,7 +560,6 @@ class TestTypeScriptLspConnection:
 def test_postponed_updates_keep_installed_versions_usable(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mise_stub: _MiseSubprocessStub
 ) -> None:
-    """未導入の版を指すlockを、更新が済むまで指定に合う導入済みの版へ替え、更新の時に元へ戻す。  pyfltr: allow-comment"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     lock = tmp_path / ".config" / "mise" / "mise.lock"
     lock.parent.mkdir(parents=True)
@@ -658,7 +638,6 @@ specifiers = ["6"]
 def test_prune_keeps_the_only_usable_versions(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mise_stub: _MiseSubprocessStub, current_place: str, stage: str
 ) -> None:
-    """設定が選ぶ版が未導入なら、更新の中でも後でも、古い版を整理しない。  pyfltr: allow-comment"""
     root = tmp_path / "dotfiles"
     root.mkdir()
     (root / "mise.toml").write_text("[tools]\n", encoding="utf-8")

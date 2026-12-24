@@ -13,7 +13,7 @@ async def test_adopt_rejects_unowned_source_before_storage(monkeypatch):
     manager = SimpleNamespace(launcher_session_id=lambda: "parent")
     listing = AsyncMock(return_value={"sessions": [{"session_id": "child"}]})
     adopted = []
-    monkeypatch.setattr(mcp_tools, "_manager", lambda: manager)
+    monkeypatch.setattr(mcp_tools, "_caller", lambda: manager)
     monkeypatch.setattr(direct_context, "current", lambda: SimpleNamespace(listing=listing))
     monkeypatch.setattr(operation_permissions, "adopt_request", lambda *args: adopted.append(args))
     with pytest.raises(ToolError, match="所有する子"):

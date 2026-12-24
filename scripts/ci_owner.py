@@ -15,9 +15,7 @@ _BROWSER_SHARDS = tuple(f"browser-e2e ({shard}/3)" for shard in range(1, 4))
 _ROOT_PYTEST_SHARDS = ("pytest (3.15, 1/2)", "pytest (3.15, 2/2)")
 _TOOLKIT_PYTEST_SHARDS = tuple(f"pytest-toolkit (3.15, {shard}/5)" for shard in range(1, 6))
 _WINDOWS_CODEX_CHECK = "test-windows (codex, atk-launcher)"
-# 結果をまとめるだけのjob。PRとrelease branchのpushだけで動き、統合候補では飛ばされる。  pyfltr: allow-comment
 _RESULT_CHECKS = frozenset({"test-windows", "browser-e2e", "python-lint (3.15)", "pytest (3.15)", "pytest-toolkit (3.15)"})
-# GitHubは、job-levelの条件で飛ばしたjobの表示名を評価せず、式のまま返す。  pyfltr: allow-comment
 _SKIPPED_RESULT_CHECKS = frozenset(
     f"needs.common-ci-owner.outputs.owns == 'false' && '{name} (non-owner)' || '{name}'" for name in _RESULT_CHECKS
 )
@@ -44,7 +42,6 @@ _MASTER_ONLY_SKIPPED = frozenset({"plugin-version"})
 _STATUSLINE_VERSION_CHECK = "statusline-version"
 _COMPARE_BASE_STEP = re.compile(r"共通CI比較元: ([0-9a-f]{40}) \(attempt (\d+)\)")
 _COMPARE_BASE_STEP_PREFIX = "共通CI比較元: "
-# 変更に当たる時だけ動くjob。動かない時はskippedになる。  pyfltr: allow-comment
 _OPTIONAL_CHECKS = frozenset(
     {
         "interleaving",
@@ -94,7 +91,6 @@ def _second_parent_for_reuse(sha: str) -> str | None:
 
 
 def _candidate_compare_base(steps: list[dict[str, typing.Any]], attempt: int) -> str | None:
-    """比較元に依存する検査が全て成功していれば、記録された比較元を返す。  pyfltr: allow-comment"""
     succeeded = {step["name"] for step in steps if step["conclusion"] == "success"}
     markers = [step["name"] for step in steps if step["name"].startswith(_COMPARE_BASE_STEP_PREFIX)]
     if len(markers) != 1 or not {markers[0], "Python 3.15 pytest以外の検査", "性能回帰の旧版対照と基点比較"} <= succeeded:
@@ -169,7 +165,6 @@ def _reusable_release_run(repository: str, sha: str) -> dict[str, typing.Any] | 
 
 
 def _reusable_candidate_run(repository: str, sha: str, base: str) -> tuple[dict[str, typing.Any], bool] | None:
-    """再利用できる候補のrunと、その比較元が`base`と同じかを返す。同じrunを優先する。  pyfltr: allow-comment"""
     other = None
     for run, jobs in _successful_runs(repository, sha, "ci-candidate/"):
         if not _has_required_checks(jobs, release=False):
@@ -184,9 +179,7 @@ def _reusable_candidate_run(repository: str, sha: str, base: str) -> tuple[dict[
 
 
 def main() -> None:
-    """GitHub Actionsの環境入力から判定結果を出力する。"""
     owns = True
-    # 比較元に依存する検査は、候補が別の比較元で成功した時だけ、このrunでやり直す。  pyfltr: allow-comment
     lint_base = ""
     reason = "このrunが共通CIを所有します。"
     if os.environ["RELEASE_PULL_REQUEST"] == "true":
@@ -199,7 +192,8 @@ def main() -> None:
         try:
             repository, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
             if os.environ["GITHUB_REF"].startswith("refs/heads/handoff/"):
-                # 渡した変更は、列の担当がまとめた候補でもう一度確かめる。比較元の違いは見ない。  # pyfltr: allow-comment
+                # 渡した変更は、列の担当がまとめた候補でもう一度確かめる。比較元の違いは見ない。
+                # pyfltr: allow-comment(判断の理由)
                 if (found := _reusable_candidate_run(repository, sha, "")) is not None:
                     owns = False
                     reason = f"同じ内容を全体検証済み: 引き渡し前のCI {found[0]['html_url']} を再利用する。"

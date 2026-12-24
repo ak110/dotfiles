@@ -21,8 +21,6 @@ _HOST = "remote-host"
 
 
 class _SlowRead:
-    """終わらない遠隔取得の偽物。sshの代わりに眠り続ける子プロセスを起動する。  pyfltr: allow-comment"""
-
     def __init__(self, loop: asyncio.AbstractEventLoop, *, child: bool = True) -> None:
         self.loop = loop
         self.child = child
@@ -82,8 +80,6 @@ async def _start_usage_read(app: quart.Quart, read: _SlowRead, monkeypatch: pyte
 
 
 async def _start_local_usage_read(app: quart.Quart, read: _SlowRead, monkeypatch: pytest.MonkeyPatch) -> None:
-    """手元の利用枠の照会も停止で打ち切る（2026-12-15、停止後に照会の子を待ってSIGKILLされた）。  pyfltr: allow-comment"""
-
     def refresh(**_kwargs: typing.Any) -> dict[str, typing.Any]:
         read.block()
         return {}
@@ -102,7 +98,9 @@ async def _start_catalog_read(app: quart.Quart, read: _SlowRead, monkeypatch: py
 
 
 async def _start_local_settings_read(app: quart.Quart, read: _SlowRead, monkeypatch: pytest.MonkeyPatch) -> None:
-    """設定の照会も停止で打ち切る（2026-12-24、利用枠の確認の子を待ってSIGKILLされた）。  pyfltr: allow-comment"""
+    """設定の照会も停止で打ち切る（2026-12-24、利用枠の確認の子を待ってSIGKILLされた）。
+    pyfltr: allow-comment(判断の理由)
+    """
 
     def snapshot(_home: pathlib.Path) -> dict[str, typing.Any]:
         read.block()
@@ -128,7 +126,6 @@ _STARTS = {
 async def test_shutdown_waits_for_remote_reads_started_apart_from_requests(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
-    """待たないと、取得のスレッドが停止の後もsshを起動し、次の試験の時間帯へ持ち越す。  pyfltr: allow-comment"""
     monkeypatch.setattr(config_access, "remote_hosts", lambda: (_HOST,))
     read = _SlowRead(asyncio.get_running_loop())
     app = _app(tmp_path)
@@ -164,7 +161,6 @@ async def test_shutdown_gives_up_unfinished_remote_reads_at_the_limit(
 
 
 def test_process_ends_while_a_settings_read_is_still_running(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`asyncio.run`は既定executorのスレッドを待つため、照会をそこへ置くと停止の上限を超える。  pyfltr: allow-comment"""
     monkeypatch.setattr(remote_reads, "STOP_SECONDS", 0.1)
     reads: list[_SlowRead] = []
 
@@ -186,7 +182,6 @@ def test_process_ends_while_a_settings_read_is_still_running(tmp_path: pathlib.P
 
 
 def test_app_server_wait_is_cut_short_by_the_cancel_signal() -> None:
-    """atk serveの停止の合図で、応答しないApp Serverを待たずに打ち切る（2026-12-15のSIGKILL）。  pyfltr: allow-comment"""
     cancelled = threading.Event()
     cancelled.set()
     command = (sys.executable, "-c", "import time; time.sleep(60)")

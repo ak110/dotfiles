@@ -9,11 +9,10 @@ from agent_toolkit._common import delivery_class
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
-# 委譲先のClaude Code・Codexがプラグインを起動するコマンド。MCP設定（`.mcp.json`・`.mcp.codex.json`・`mcp.json`）の
-# `command`と`hooks/hooks.json`のhookの先頭語、およびCodexのhook起動器が内部で呼ぶ`uv run`を覆う。
-# 委譲先は同じPATHと作業ディレクトリからこれらを解決するため、作業ディレクトリの設定（未trustのmise設定など）で
-# 失敗する状態を子の起動前に検出する。起動後に失敗すると、Claude Codeはプラグインの接続失敗をホスト共通の記録へ残し、
-# 同じ設定のサーバーへの接続を15分間試みない。
+# 委譲先は同じPATHと作業ディレクトリからこれらを解決するため、作業ディレクトリの設定（未trustのmise設定など）で失敗する
+# 状態を子の起動前に検出する。
+# 起動後に失敗すると、Claude Codeはプラグインの接続失敗をホスト共通の記録へ残し、同じ設定のサーバーへの接続を15
+# 分間試みない。 pyfltr: allow-comment(外部制約)
 PREFLIGHT_COMMANDS: tuple[tuple[str, ...], ...] = (("uv", "--version"), ("uvx", "--version"))
 
 
@@ -21,7 +20,6 @@ PREFLIGHT_TIMEOUT = 20.0
 
 
 def _run_preflight_command(command: tuple[str, ...], cwd: str) -> tuple[str, str] | None:
-    """1件の事前確認コマンドを実行し、失敗時は失敗内容の説明と原因に応じた次の操作を返す。"""
     try:
         completed = subprocess.run(
             command,
@@ -65,7 +63,6 @@ def require_working_directory(cwd: str, session_id: str | None = None) -> None:
             "`cwd`に存在する新しい作業ディレクトリの絶対パスを渡し、前任の記録と進捗を引き継いだ後任で続ける"
             "（前任の会話そのものは新しい場所では再開しない）"
         )
-    # 追送でも本文を渡す前に確かめるため、未配送と確定する。  pyfltr: allow-comment
     raise delivery_class.mark(
         ActionableError(
             Check.MISTAKE.explain(f"委譲先の作業ディレクトリが存在しないため委譲先を起動しない: cwd={cwd}"),

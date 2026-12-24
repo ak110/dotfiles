@@ -104,7 +104,6 @@ def _validate_branches(key: str, attributes: RepositoryAttributes) -> _Branches:
 
 
 def normalize_path(value: str) -> str:
-    """未指定の空文字を保ち、パスをcwd起点の絶対パスへ揃える。"""
     if any(char in value for char in ("\n", "\r", "\0")):
         raise ValueError(Check.MISTAKE.explain("パスには改行とNULを含められない"))
     if not value:
@@ -156,7 +155,6 @@ def git_storage(path: pathlib.Path, *, git_options: Sequence[str] = ()) -> GitSt
 
 
 def location_of(storage: GitStorage) -> RepositoryLocation:
-    # originなしのlinked worktreeも、共通ディレクトリに属する元repositoryへそろえる。
     repo_id = remote.normalize_remote_url(storage.origin) if storage.origin else str(storage.common_dir.parent)
     return RepositoryLocation(repo_id, storage.worktree, storage.common_dir)
 
@@ -192,9 +190,6 @@ SHARED_ATTRIBUTES = (
     "github_issues",
     "github_issue_trusted_authors",
 )
-
-"""同じprivate-notesを使う端末で共有する登録属性。  pyfltr: allow-comment"""
-
 
 HOST_ATTRIBUTES = ("path", "process_loop")
 SHARED_UNITS = (
@@ -234,7 +229,6 @@ def host_attributes(item: RepositoryEntry) -> RepositoryEntry:
 
 
 def is_shared_id(repo_id: str) -> bool:
-    """正規化したリモートURLで識別でき、別端末でも同じ対象と確定できる登録かを返す。  pyfltr: allow-comment"""
     try:
         return remote.normalize_remote_url(repo_id) == repo_id
     except ValueError:
@@ -275,7 +269,6 @@ def _load_object(value: str) -> dict[str, Any]:
 
 
 def parse_shared(value: str) -> Repositories:
-    """共有先に保存した登録属性（pathを持たない）を検証して返す。  pyfltr: allow-comment"""
     repositories: Repositories = {}
     for key, raw in _load_object(value).items():
         if not is_shared_id(key):
@@ -328,7 +321,6 @@ def parse_local_entry(key: str, raw: Any) -> tuple[str, RepositoryEntry]:
                 item["overrides"].pop("edit")
             if "platforms" not in overrides:
                 item["overrides"].pop("platforms")
-            # 空の組も、共有値を端末側で無効にする上書きとして残す。  # pyfltr: allow-comment
             if "branches" in overrides and "branches" not in item["overrides"]:
                 item["overrides"]["branches"] = overrides["branches"]
             if "github_issues" in overrides and "github_issues" not in item["overrides"]:
@@ -349,12 +341,6 @@ def parse_local(value: str) -> Repositories:
 
 
 def merge(shared: Repositories, local: Repositories, short_names: dict[str, str] | None = None) -> Repositories:
-    """共有に登録がある対象は共有の属性と端末の`path`・`process_loop`で、ない対象は端末側の登録で動かす。
-
-    端末側に残る共通属性と旧形式の`overrides`は、共有へ移すまでの入力であり、共有に登録がある対象では使わない。
-    共有に登録がなく`path`・`process_loop`だけを持つ端末側の記録は、
-    共有側で削除した登録の残りとして使わない。  pyfltr: allow-comment
-    """
     result: Repositories = {repo_id: {**shared_attributes(item), "process_loop": False} for repo_id, item in shared.items()}
     for repo_id, item in local.items():
         if repo_id in shared:

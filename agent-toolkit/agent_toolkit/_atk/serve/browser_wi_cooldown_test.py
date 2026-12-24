@@ -161,10 +161,6 @@ async def test_answered_badge_replaces_inbox_for_answered_uwi(browser_harness: _
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserHarness) -> None:
-    """AWIは期限だけの経過で一覧・読み上げ・開いた詳細と削除確認の表示を戻し、UWIは期限によらず保存状態を示す。
-
-    冷却期限を適用するのはAWIだけである。UWIを冷却中と示すと、ユーザーの判断を待つ項目を時間経過で解消する待機として案内する。
-    """
     harness = browser_harness
     page = harness.page
     await page.clock.install(time=datetime.datetime(2099, 1, 2, tzinfo=datetime.UTC))
@@ -221,7 +217,6 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
     await page.keyboard.press("Enter")
     detail = page.locator("#detail-dialog")
     await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("inbox")
-    # pyfltr: allow-comment 保存済みの期限は`atk wi show`と同じ保存値でcooldown_untilに残り、解除日時としては示さない。
     await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text(
         "cooldown_until2099-01-02T00:00:10+00:00"
     )
@@ -306,7 +301,6 @@ async def test_cooldown_expiry_updates_remaining_blocked_reasons(
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_cooldown_resyncs_after_changes_and_visibility(browser_harness: _BrowserHarness) -> None:
-    """期限変更・解除・復帰時の再取得でも保存状態によるフィルターと表示を保つ。"""
     harness = browser_harness
     page = harness.page
     await page.clock.install(time=datetime.datetime(2099, 1, 2, tzinfo=datetime.UTC))
@@ -348,7 +342,6 @@ async def test_cooldown_resyncs_after_changes_and_visibility(browser_harness: _B
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     await playwright.async_api.expect(badge).to_have_text("cooldown")
     row_count = await page.locator("#entry-list .entry-select").count()
-    # 非表示中のタイマー停止を再現し、時刻だけを期限後へ進めて復帰する。
     await page.evaluate("Object.defineProperty(document, 'visibilityState', {value: 'hidden', configurable: true})")
     await page.clock.set_system_time(datetime.datetime(2099, 1, 4, tzinfo=datetime.UTC))
     await page.evaluate("""() => {

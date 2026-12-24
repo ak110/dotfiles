@@ -77,7 +77,6 @@ def _branch_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Bra
     plain_origin = git.init_bare_repository(tmp_path / "plain.git")
     plain = git.init_repository(tmp_path / "plain", initial_branch="main", origin=str(plain_origin), commit_message="base")
     git.run_git(plain, "push", "--quiet", "-u", "origin", "main")
-    # ローカルのbareリポジトリをoriginにしたまま、repository識別子だけをURL形にそろえる。
     original = remote.normalize_remote_url
     aliases = {str(origin): REPO_ID, str(plain_origin): PLAIN_ID}
     monkeypatch.setattr(remote, "normalize_remote_url", lambda value: aliases.get(value.strip()) or original(value))
@@ -314,7 +313,6 @@ def test_lane_hook_names_differ_per_branch(
 def test_ci_failures_are_filed_per_branch(
     branch_repo: BranchRepository, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """CI失敗の監視は登録した系統ごとにブランチを照会し、起票するAWIは失敗した系統を宛先に持つ。"""
     queried: list[str | None] = []
 
     def run_list(repo: str, branch: str | None) -> list[dict]:

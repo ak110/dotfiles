@@ -1,5 +1,3 @@
-"""セッションで使うGit hookの固定配置とコマンドスコープの設定。pyfltr: allow-comment"""
-
 import os
 import pathlib
 import re
@@ -75,7 +73,6 @@ def commit_hook_installed(*, is_codex: bool) -> bool:
     home = storage_locations.home_in(os.environ)
     if is_codex:
         return (host_homes.commit_hook_directory(home, "codex") / "commit-msg").is_file()
-    # プラグイン再読込だけでは、既存BashのSessionStart設定は置き換わらない。  # pyfltr: allow-comment
     return any(
         (directory / "commit-msg").is_file()
         for directory in (claude_directory(home), host_homes.commit_hook_directory(home, "claude"))
@@ -93,7 +90,6 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
     directories = [directory]
     home = storage_locations.home_in(os.environ)
     if directory == claude_directory(home):
-        # 入れ子の会話が継承した旧Claude・Codexのラッパーを再実行せず、既存hookへ転送する。  # pyfltr: allow-comment
         directories.extend(host_homes.commit_hook_directory(home, host) for host in ("claude", "codex"))
     restored = original.get(key, "")
     for installed in directories:
@@ -117,11 +113,8 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
 
 
 def without_unrunnable_session_hooks(environment: Mapping[str, str]) -> dict[str, str]:
-    """Claudeのセッションのhookを実行できる変数が欠けた環境から、そのhookの場所も外す。
-
-    環境を選別する処理が`AGENT_TOOLKIT_COMMIT_CLAUDE_*`だけを外して`GIT_CONFIG_PARAMETERS`を残すと、
-    子のGitがhookの起動で失敗し、private-notesの同期などのref更新が止まる。
-    pyfltr: allow-comment
+    """環境を選別する処理が`AGENT_TOOLKIT_COMMIT_CLAUDE_*`だけを外して`GIT_CONFIG_PARAMETERS`を残すと、子のGitがhookの起
+    動で失敗し、private-notesの同期などのref更新が止まる。 pyfltr: allow-comment(判断の理由)
     """
     result = dict(environment)
     if result.get(_CLAUDE_ROOT_ENV) and (result.get(_CLAUDE_UV_ENV) or result.get(_CLAUDE_NATIVE_ENV)):
@@ -171,7 +164,6 @@ def install_claude(
 
 
 def claude_exports(values: Mapping[str, str]) -> str:
-    """Bashツールの前置きへ入る変数とhookの配置の設定。試行worktreeの回収もこの形で照合する。  pyfltr: allow-comment"""
     setting = shlex.quote(config_parameter(pathlib.PurePosixPath(values[HOOKS_ENV])))
     return (
         "".join(f"export {name}={shlex.quote(values[name])}\n" for name in CLAUDE_EXPORTS)
@@ -184,7 +176,6 @@ def claude_exports(values: Mapping[str, str]) -> str:
 
 def _claude_runner(directory: pathlib.Path) -> str:
     root = f"${{{_CLAUDE_ROOT_ENV}:?}}"
-    # 配布の更新後も、共用hookを読む既存セッションには新しい変数がない。  # pyfltr: allow-comment
     return (
         f'"${{{_CLAUDE_UV_ENV}:?}}" run --cache-dir "{_CLAUDE_CACHE_REFERENCE}" {shlex.join(_UV_ARGUMENTS)} '
         f'"{root}/{_LAUNCHER}" "{root}/{_TARGET}" {shlex.quote(directory.as_posix())}'
@@ -223,17 +214,12 @@ def _uv_path() -> pathlib.Path:
     raise FileNotFoundError("Git hookの起動に必要なuvが見つからない")
 
 
-# commit本文と公開前の検査にPythonが要るフック名。  # pyfltr: allow-comment
 _CHECKED_HOOKS = frozenset({"commit-msg", "pre-push"})
 
 
 def _forward_only_exit(name: str, directory: pathlib.Path) -> str:
-    """転送先の既存hookがないと確かめられたときだけ、Pythonを起動せずに終えるシェル文を返す。
-
-    Gitが試験の一時リポジトリの操作ごとに全フック名を起動するため、起動費用の大半を占める転送だけの起動を除く。
-    `core.hooksPath`が自分以外から設定されている時と、判定に失敗したときはPythonへ任せて転送の解決を同じにする。
-    `git init`の途中に起動されたときは`git rev-parse`が失敗するため、Gitが渡す作成中の`GIT_DIR`を共通Gitディレクトリとする。
-    pyfltr: allow-comment
+    """`git init`の途中に起動されたときは`git rev-parse`が失敗するため、Gitが渡す作成中の`GIT_DIR`を共通Gitディ
+    レクトリとする。 pyfltr: allow-comment(外部制約)
     """
     if name in _CHECKED_HOOKS:
         return ""
@@ -370,7 +356,7 @@ def _install(directory: pathlib.Path, runner: str, *, claude: bool = False) -> b
 def merge_codex_config(path: pathlib.Path, directory: pathlib.Path | None) -> bool:
     import tomlkit  # noqa: PLC0415
 
-    # ユーザーが手で編集する設定のため、リンク・権限・BOMを保って書き換える。  # pyfltr: allow-comment
+    # ユーザーが手で編集する設定のため、リンク・権限・BOMを保って書き換える。 pyfltr: allow-comment(判断の理由)
     path = path.resolve() if path.is_symlink() else path
     mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
     try:

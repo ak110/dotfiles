@@ -1,5 +1,3 @@
-"""統合時検証で、変わったファイルから実行する試験を選ぶ。  pyfltr: allow-comment"""
-
 import ast
 import os
 import pathlib
@@ -8,8 +6,9 @@ from agent_toolkit._git import command as git_command
 
 QUERY_TIMEOUT_SECONDS = 60
 
-# serveの画面のスクリプトが変わったら、模擬DOMで動かすNodeの画面試験を変わった試験と同じく実行する。  pyfltr: allow-comment
-# 画面のスクリプトと試験の模擬DOMの食い違いは、importでは選べずpush後のCIで初めて見つかったため。  pyfltr: allow-comment
+# serveの画面のスクリプトが変わったら、模擬DOMで動かすNodeの画面試験を変わった試験と同じく実行する。
+# 画面のスクリプトと試験の模擬DOMの食い違いは、importでは選べずpush後のCIで初めて見つかったため。
+# pyfltr: allow-comment(判断の理由)
 _SCREEN_SCRIPT_DIRECTORY = "agent-toolkit/agent_toolkit/_atk/serve/static/"
 _SCREEN_SCRIPT_RUNNER = "_run_node_ui"
 _SCREEN_BROWSER_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
@@ -52,12 +51,6 @@ def _imported_names(root: pathlib.Path, relative: str, tree: ast.Module) -> set[
 
 
 def _used_modules(root: pathlib.Path, relative: str, cache: dict[str, set[str]]) -> set[str]:
-    """ファイルが使うモジュール名を返す。
-
-    importに加え、子プロセスへ渡す文字列のコード片のimport、`-m`へ渡す点付きのモジュール名、
-    ファイル名で参照して起動する同じディレクトリのスクリプト（とそのimport）を含める。
-    pyfltr: allow-comment
-    """
     if relative in cache:
         return cache[relative]
     cache[relative] = set()
@@ -96,12 +89,7 @@ def _is_test_support(relative: str) -> bool:
 
 
 def importing_tests(root: pathlib.Path, base: str) -> list[str]:
-    """変わったモジュールを使う試験を返す（統合時検証のlintの対象に加える）。
-
-    試験の単位（`_used_modules`）と、試験がimportする試験の補助モジュール（`_testing/`配下、`*_support.py`、
-    `*_test.py`、`conftest.py`）の単位を1段だけたどる。本体から本体へはたどらない（全体の試験に近づくため）。
-    pyfltr: allow-comment
-    """
+    """本体から本体へはたどらない（全体の試験に近づくため）。 pyfltr: allow-comment(判断の理由)"""
     changed = git_command.run(
         ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--", "*.py"],
         root,
@@ -131,11 +119,6 @@ def importing_tests(root: pathlib.Path, base: str) -> list[str]:
 
 
 def screen_browser_tests(root: pathlib.Path, paths: list[str]) -> list[str]:
-    """変わったファイルにserveの静的資産があれば、対応する実ブラウザー試験のファイルを返す。
-
-    画面固有のスクリプト・CSSは対応するグループの`browser_*_test.py`を選び、共通資産や未知のファイルは全件を選ぶ。
-    pyfltr: allow-comment
-    """
     directory = root / _SCREEN_SCRIPT_DIRECTORY
     static_files = [pathlib.Path(path) for path in paths if pathlib.Path(path).is_relative_to(directory)]
     if not static_files:
@@ -161,10 +144,6 @@ def screen_browser_tests(root: pathlib.Path, paths: list[str]) -> list[str]:
 
 
 def screen_script_tests(root: pathlib.Path, paths: list[str]) -> list[str]:
-    """変わったファイルにserveの画面のスクリプトがあれば、Nodeの画面試験のファイルを返す。
-
-    pyfltr: allow-comment
-    """
     directory = root / _SCREEN_SCRIPT_DIRECTORY
     if not any(pathlib.Path(path).is_relative_to(directory) for path in paths):
         return []

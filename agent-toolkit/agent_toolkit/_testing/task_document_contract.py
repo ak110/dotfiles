@@ -133,7 +133,6 @@ def validate_frontmatter(task_document: pathlib.Path, document_text: str) -> Tas
 
 
 def role_body_with_output(path: pathlib.Path) -> str:
-    """`## 出力`を持つ本文を返す。役割文書になければ、条件付きで届ける資料から探す。  pyfltr: allow-comment"""
     body = path.read_text(encoding="utf-8")
     if "\n## 出力\n" in body:
         return body

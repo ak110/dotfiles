@@ -67,7 +67,6 @@ def test_bridge_keeps_stdin_open_and_passes_fixed_entries(conf: pathlib.Path, tm
     assert code == 0
     result = json.loads(record.read_text(encoding="utf-8"))
     assert result["stdin_open"] is True
-    # supergatewayは`--stdio`をシェルで起動するため、空白を含むパスも1つの引数として引用する。  pyfltr: allow-comment
     assert result["argv"][:2] == ["--stdio", _launch._shell_join([sys.executable, str(tmp_path / "desktop commander.js")])]
     assert "'" in result["argv"][1] or '"' in result["argv"][1]
     assert result["argv"][2:] == [

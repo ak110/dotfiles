@@ -1,5 +1,3 @@
-"""オーケストレーター自身の判断の記録。スーパーバイザーの状態とは別に保存する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -12,12 +10,8 @@ from agent_toolkit._atk.wi import assignments
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 
-TEXT_LIMIT = 300
-
 
 class LaneReason(TypedDict):
-    """その場所だけの段取り。後任の作業契約と、process-loop画面の「指示」タブに出す。  pyfltr: allow-comment"""
-
     text: str
     at: float
     lanes: list[str]
@@ -35,10 +29,6 @@ def read_judgment(path: pathlib.Path) -> Judgment | None:
 
 
 def _load(path: pathlib.Path) -> Judgment | None:
-    """記録の内容。ファイルがなければ空、内容が壊れていればNone、読み取りが失敗すればOSErrorを送出する。  pyfltr: allow-comment
-
-    読み取りの失敗は時間をおけば直りうるが、壊れた内容は書き換えの前の読込で拒否され続けるため、呼び出し元が案内を分ける。
-    """
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -83,13 +73,7 @@ def _current_record(directory: pathlib.Path, session_id: str | None) -> Judgment
     return record
 
 
-def _check_length(text: str) -> None:
-    if len(text) > TEXT_LIMIT:
-        raise ValueError(Check.MISTAKE.explain(f"判断の本文は{TEXT_LIMIT}文字以内で指定する"))
-
-
 def lane_reason(directory: pathlib.Path) -> LaneReason | None:
-    """その場所の段取り。記録がなければNone、読み取りの失敗はOSError、内容が壊れていればValueError。  pyfltr: allow-comment"""
     record = _load(directory / "judgment.json")
     if record is None:
         raise ValueError("段取りの記録が壊れている")
@@ -100,7 +84,6 @@ def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: st
     record = _current_record(directory, session_id)
     path = directory / "judgment.json"
     if text:
-        _check_length(text)
         current_lanes = lanes()
         if current_lanes is None:
             raise ValueError("現在のレーン登録を確かめられない")

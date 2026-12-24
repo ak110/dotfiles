@@ -50,8 +50,6 @@ class _Recorded:
 
 
 def _timeline(count, *, newest=200):
-    """新しい側から返し、範囲内に残りがあれば`next_token`を付ける記録応答。  pyfltr: allow-comment"""
-
     def respond(url):
         query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
         since = int(query.get("since_id", ["0"])[0])
@@ -200,7 +198,6 @@ def _max_results(fetch, path):
     [(4, [], 0), (5, [5], 5), (12, [12], 10)],
 )
 def test_read_limit_stops_by_kind_without_overrequest(x_settings, monkeypatch, max_posts, timeline_requests, posts_read):
-    """投稿一覧は5件、検索は10件が要求の最小であり、残りがそれに満たなければ送信しない。  pyfltr: allow-comment"""
     del x_settings
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
     monkeypatch.setattr(research_sources.config_settings, "X_MAX_POSTS", max_posts)
@@ -237,7 +234,6 @@ def test_search_requests_at_least_ten_within_budget(x_settings, monkeypatch):
 
 
 def test_partial_read_keeps_unread_range_for_next_run(x_settings, monkeypatch):
-    """上限で古い側を読み残した区間は次回に先に読み、どの投稿も欠かさず二重にも読まない。  pyfltr: allow-comment"""
     del x_settings
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
     _subscriptions(accounts=["poteto"])
@@ -371,7 +367,6 @@ def test_claude_code_first_run_reads_versions_since_seven_days_ago():
     ],
 )
 def test_claude_code_position_is_not_skipped(position, baseline, status, versions):
-    """前回の版が変更履歴に無い時は7日前の版まで読み、どちらも無ければ位置を進めない。  pyfltr: allow-comment"""
     session_review.directory().joinpath("weekly").mkdir(parents=True, exist_ok=True)
     session_review.write(research_sources.positions_path(), {"positions": {"changelog:claude-code": position}})
     responses = _base_responses()
@@ -490,7 +485,6 @@ def test_script_marks_model_sources_read(monkeypatch, capsys, source):
 def test_unread_range_result_is_kept_when_newer_range_fails(
     x_settings, monkeypatch, gap_status, newer_status, status, ids, position, gap
 ):
-    """未読区間の読取と新しい分の読取を分けて確定し、後半の失敗で前半の結果を失わない。  pyfltr: allow-comment"""
     del x_settings
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
     _subscriptions(accounts=["poteto"])
@@ -651,7 +645,6 @@ def test_oversized_subscriptions_rotate_both_kinds_within_budget():
 
 
 def test_unread_sources_remain_until_read_or_explained(x_settings, monkeypatch):
-    """取得できた情報源は読了か読めなかった理由が要り、読めなかったXの投稿は次回に読み直す。  pyfltr: allow-comment"""
     del x_settings
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
     _subscriptions(accounts=["poteto"], queries=["claude code hooks"])
@@ -664,7 +657,6 @@ def test_unread_sources_remain_until_read_or_explained(x_settings, monkeypatch):
     result = research_sources.collect(_SLOT, fetch=_Recorded(responses), now=_NOW)
     unread = research_sources.unread_sources(_SLOT)
     with_items = {source["source"] for source in result["sources"] if source["items"]}
-    # 指針を更新できないホストでは評判の読了を求めない。  # pyfltr: allow-comment
     models = {source["source"] for source in result["model_sources"]} - {"web:model-reputation"}
     assert set(unread) == with_items | models
     assert {"x:account:poteto", "x:search:claude code hooks", "changelog:codex"} <= with_items

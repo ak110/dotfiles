@@ -1,5 +1,3 @@
-"""`_agents_server/shared_layout.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
 import pathlib
@@ -28,7 +26,6 @@ def test_status_directory_uses_platform_state_dir(monkeypatch: pytest.MonkeyPatc
 
 
 def test_status_directory_rejects_relative_xdg_state_home(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """相対XDG_STATE_HOMEではatk configと同じHOME配下へ状態を書き込む。"""
     monkeypatch.setenv("XDG_STATE_HOME", "relative-state")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     assert shared_layout.status_directory("root") == (

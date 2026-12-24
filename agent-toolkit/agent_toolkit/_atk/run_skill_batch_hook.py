@@ -1,5 +1,3 @@
-"""非同期振り返りの起動要求をhookから受ける。準備と実行は`run_skill_batch`が担う。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -48,7 +46,6 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
     batch_enabled = config.resolve_mutable_setting("session_review_auto_start") != "false"
     hosted = session_activity.host_process() is not None
     now = time.time()
-    # 週次の作業は作業ごとの設定を共通の判定で読み、batchの自動起動の設定では止めない。  # pyfltr: allow-comment
     weekly = (
         next((work for work in weekly_schedule.WORKS if run_skill_batch.weekly_auto_start_due(work, now=now)), None)
         if hosted
@@ -91,7 +88,6 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
     launch_path = session_review.directory() / "launches" / f"{launch_id}.json"
     log_path = launch_path.with_suffix(".log")
     with session_review.locked():
-        # 同時に始まったセッションの分は、実行の重複の判定までにPythonの起動だけを費やす。 pyfltr: allow-comment
         if session_review.launching(mode):
             return notice
         owner = session_registry.ProcessIdentity.of(os.getpid())

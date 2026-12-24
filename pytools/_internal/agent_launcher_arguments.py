@@ -1,5 +1,3 @@
-"""モデル別ランチャーで扱うClaude CodeとCodexの引数を組み立てる。pyfltr: allow-comment"""
-
 import json
 import pathlib
 from collections.abc import Callable
@@ -11,7 +9,6 @@ lazy from agent_toolkit._common import claude_connection, codex_models
 type TerminalChecker = Callable[[int], bool]
 
 
-# pyfltr: allow-comment -- 2.1.332のヘルプ本文では [-file] と略記される。値付きでmcp --helpへ渡して解釈を確認した。
 _CLAUDE_LAUNCH_HIDDEN_VALUE_OPTIONS = {"--append-system-prompt-file", "--system-prompt-file"}
 _CLAUDE_VALUE_OPTIONS = frozenset(
     {
@@ -67,7 +64,6 @@ def has_claude_model(arguments: list[str]) -> bool:
     return False
 
 
-# pyfltr: allow-comment -- Claude Code 2.1.332 の claude --help にある値付きのオプションと管理サブコマンド。
 _CLAUDE_LAUNCH_VALUE_OPTIONS = {
     "--agent",
     "--agents",
@@ -178,7 +174,7 @@ def can_retain_claude_output(argv: list[str], isatty: TerminalChecker) -> bool:
         elif token in _CLAUDE_LAUNCH_VARIADIC_OPTIONS:
             while index < len(options) and not options[index].startswith("-"):
                 index += 1
-    # pyfltr: allow-comment -- Claude CLIは -- の直後の位置引数も管理コマンド名として解釈する。
+    # Claude CLIは -- の直後の位置引数も管理コマンド名として解釈する。 pyfltr: allow-comment(外部制約)
     return separator + 1 >= len(argv) or argv[separator + 1] not in _CLAUDE_MANAGEMENT_COMMANDS
 
 
@@ -326,13 +322,6 @@ def _settings_value(value: str) -> dict[str, object]:
 def claude_conversation_arguments(
     model_args: tuple[str, ...], argv: list[str], *, full: bool, connection: claude_connection.Connection | None = None
 ) -> tuple[tuple[str, ...], list[str], claude_connection.SettingsFile | None]:
-    """会話を始める起動の引数へ、起動単位の設定を1つの`--settings`にまとめて加える。
-
-    Claude Codeはユーザー設定の`env`をプロセスの環境変数より優先するため、`claude_code_mode`の値は
-    ユーザー設定より優先される`--settings`の`env`で渡す。
-    既定の設定、ラッパー固有の設定、ユーザーが渡した設定の順に重ね、Code Modeの値は設定どおりにする。
-    ファイルの指定は内容を読んで同じJSONへまとめる。読めない値は`ValueError`を送出する。pyfltr: allow-comment
-    """
     settings: dict[str, object] = {} if full else dict(startup_features.CLAUDE_SETTINGS)
     result: list[str] = []
     for option in model_args:
@@ -408,7 +397,6 @@ def codex_model_args(
         option, equal, value = token.partition("=")
         if len(option) > 2 and option[:2] in {"-m", "-p", "-c", "-C", "-i", "-s", "-a", "-o"}:
             option, value, equal = option[:2], token[2:], "="
-        # pyfltr: allow-comment -- app-serverは--profile非対応。通常起動に渡し、別条件での一覧取得はしない。
         if option in {"-m", "--model", "-p", "--profile", "--oss", "--local-provider", "--help", "-h", "--version", "-V"}:
             return ()
         if option == "--remote":

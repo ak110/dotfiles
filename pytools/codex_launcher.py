@@ -1,5 +1,3 @@
-"""通常Codexの端末を保持し、管理daemon交代後も同じ会話の仕事を続行する。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -10,7 +8,7 @@ import sys
 from collections.abc import Sequence
 
 # 非対話の公開コマンドはhookから繰り返し起動される。対話端末の復旧だけが使う依存は、
-# 実行体へ引き渡すまで読み込まない。  pyfltr: allow-comment
+# 実行体へ引き渡すまで読み込まない。 pyfltr: allow-comment(判断の理由)
 lazy import asyncio
 
 lazy import psutil
@@ -124,9 +122,10 @@ def uses_startup_features(arguments: Sequence[str]) -> bool:
 
 
 def _with_cwd(arguments: Sequence[str], cwd: str) -> list[str]:
-    """`-C`・`--cd`のない対話起動へ起動したディレクトリを補う。  pyfltr: allow-comment
+    """`-C`・`--cd`のない対話起動へ起動したディレクトリを補う。
 
     `--remote`で接続したTUIは自身のcwdを送らず、管理daemonのcwdで会話を始めるため、通常起動と同じ作業ルートを保つ。
+    pyfltr: allow-comment(判断の理由)
     """
 
     options = arguments[: arguments.index("--")] if "--" in arguments else arguments
@@ -239,14 +238,13 @@ def main(argv: list[str] | None = None) -> int:
         if not full and uses_startup_features(arguments):
             arguments[:0] = startup_features.codex_arguments()
         if sys.platform == "win32":
-            # WindowsのCRT execvは空白を含むargvと子の終了状態を保持しない。
+            # WindowsのCRT execvは空白を含むargvと子の終了状態を保持しない。 pyfltr: allow-comment(外部制約)
             return process_tree.run_with_timeout([str(binary), *arguments]).returncode
         os.execv(str(binary), [str(binary), *arguments])
     return run_interactive(binary, arguments, full=full)
 
 
 def run_interactive(binary: pathlib.Path, arguments: list[str], *, full: bool = False) -> int:
-    """選択済みの公式実行体で対話の自動復旧を行う。"""
     try:
         timeout = float(os.environ.get("DOTFILES_CODEX_RECOVERY_TIMEOUT_SECONDS", "60"))
         if timeout <= 0 or not math.isfinite(timeout):

@@ -4,8 +4,6 @@ from typing import Any, cast
 
 
 class Point(ctypes.Structure):
-    """Windowsの物理画面座標。"""
-
     _fields_ = [("x", ctypes.c_int32), ("y", ctypes.c_int32)]
 
 
@@ -77,7 +75,7 @@ class UIAutomation:
         self.oleaut.SysFreeString.restype = None
 
     def __enter__(self) -> UIAutomation:
-        _check(self.ole32.CoInitializeEx(None, 0))  # COINIT_MULTITHREADED
+        _check(self.ole32.CoInitializeEx(None, 0))  # COINIT_MULTITHREADED pyfltr: allow-comment(外部制約)
         self.initialized = True
         try:
             clsid = _Guid.from_buffer_copy(uuid.UUID("ff48dba4-60ef-4201-aa87-54103eef594e").bytes_le)
@@ -85,7 +83,6 @@ class UIAutomation:
             pointer = ctypes.c_void_p()
             _check(self.ole32.CoCreateInstance(ctypes.byref(clsid), None, 1, ctypes.byref(iid), ctypes.byref(pointer)))
             self.automation = _Com(pointer, self.call_type)
-            # IUIAutomation.get_RawViewWalkerのSDK vtable位置。
             self.walker = self.automation.reference(16, ())
         except BaseException:
             self.__exit__(None, None, None)

@@ -17,8 +17,6 @@ from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 from pytools import agent_launcher
 from pytools._internal import agent_launcher_arguments
 
-# 計画で指定された分岐条件を、外部プロセスを起動せず直接検証する。
-
 type Entrypoint = Callable[..., NoReturn]
 
 
@@ -760,7 +758,6 @@ def test_claude_launch_option_and_command_lists_match_published_help() -> None:
 def _claude_value_prefixes() -> list[list[str]]:
     single, variadic, hidden, _ = _claude_launch_help_contract()
     prefixes = [[option, "value"] for option in sorted(single | hidden)]
-    # pyfltr: allow-comment -- 可変長引数は裸の位置引数まで消費するため、実物で成立する2形に限る。
     prefixes.extend([option, "first", "second", "--verbose"] for option in sorted(variadic))
     prefixes.extend([f"{option}=value"] for option in sorted(variadic))
     return prefixes

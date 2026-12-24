@@ -1,5 +1,3 @@
-"""install_codex_pluginsのhooksの試験。"""
-
 import json
 import os
 import runpy
@@ -90,7 +88,6 @@ def test_hooks_list_reports_unreclaimed_app_server_instead_of_unavailable(monkey
     ],
 )
 def test_external_hook_codex_inventory_failure_identifies_host_and_command(tmp_path, monkeypatch, capsys, failure):
-    """Claude側に対象が無い旧shimの公開入口でも、Codexの不足要素を診断できる。"""
     script = Path(__file__).resolve().parents[2] / "agent-toolkit/scripts/atk-hook"
     shim = runpy.run_path(str(script))
     monkeypatch.setitem(shim["main"].__globals__, "__file__", str(tmp_path / "atk-hook"))
@@ -132,7 +129,6 @@ def test_external_hook_codex_inventory_failure_identifies_host_and_command(tmp_p
 
 @pytest.mark.parametrize("failure", ["acquisition", "json", "scope", "disabled", "ambiguous", "missing"])
 def test_external_hook_reports_the_claude_cause_and_command(tmp_path, monkeypatch, capsys, failure):
-    """外部shimがClaude側で失敗した場合に、原因側の操作をそのまま示す。"""
     script = Path(__file__).resolve().parents[2] / "agent-toolkit/scripts/atk-hook"
     shim = runpy.run_path(str(script))
     monkeypatch.setitem(shim["main"].__globals__, "__file__", str(tmp_path / "atk-hook"))
@@ -280,7 +276,6 @@ def test_hook_wrapper_restores_missing_pinned_root_from_same_claude_version(
 def test_hook_wrapper_uses_current_claude_install_when_same_version_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """同版cacheが無い場合も、編集中の作業ツリーを避けて現行Claude配布物からhookを起動する。"""
     home = tmp_path / "home"
     wrapper = home / ".local/bin/atk-hook"
     wrapper.parent.mkdir(parents=True)

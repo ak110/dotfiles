@@ -1,5 +1,3 @@
-"""延期adoptの確定と、戻ったWIの選定をローカルGitで確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime

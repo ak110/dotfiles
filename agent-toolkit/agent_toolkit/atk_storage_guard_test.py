@@ -24,10 +24,6 @@ _DIRECTORY_NAMES = (
 
 @pytest.fixture(name="real_home")
 def _real_home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[pathlib.Path]:
-    """実ユーザーのホームの判定を試験用のディレクトリへ差し替え、保存先の指定を全て既定へ戻す。  pyfltr: allow-comment
-
-    本物のホームには触れない。Windowsでは既知フォルダーのLocal AppDataと`platformdirs`の解決も同じ位置へ向ける。
-    """
     home = tmp_path / "account-home"
     home.mkdir()
     for name in _DIRECTORY_NAMES:
@@ -45,7 +41,7 @@ def _real_home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Itera
 
 
 def _use_normally(monkeypatch: pytest.MonkeyPatch) -> None:
-    """試験の外での通常の利用を模す。pytestが本体の開始時に標識を設定し直すため、本体で呼ぶ。  pyfltr: allow-comment"""
+    """pytestが本体の開始時に標識を設定し直すため、本体で呼ぶ。 pyfltr: allow-comment(外部制約)"""
     for name in storage_locations.TEST_ENVS:
         monkeypatch.delenv(name)
 
@@ -74,7 +70,6 @@ def test_storage_root_relocates_every_own_location(tmp_path: pathlib.Path, monke
 def test_dotfiles_mode_command_writes_only_under_storage_root(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`launch.py`が`atk.main`より先に処理する`atk config set dotfiles_mode`も、ルートの指定に従う。  pyfltr: allow-comment"""
     root = tmp_path / "storage-root"
     monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(root))
     monkeypatch.setenv(dotfiles_mode.MODE_ENV, "full")
@@ -96,7 +91,6 @@ def test_dotfiles_mode_command_is_refused_under_test_marker(
 
 
 def test_pytest_without_shared_isolation_is_refused(real_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """リポジトリの外に置いてconftestの隔離が掛からない試験も、実ユーザーの設定へ書けない。  pyfltr: allow-comment"""
     monkeypatch.delenv(storage_locations.TEST_ISOLATION_ENV)
     with pytest.raises(storage_locations.UserStorageRefused, match="試験中"):
         config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=synthetic-credits-key\n"})

@@ -7,7 +7,6 @@ from agent_toolkit._testing.serve_support import _run_node_ui
 
 def test_assets_are_self_contained() -> None:
     # test-copy-contract: WI資産内への絶対HTTP/HTTPS URLの混入を検出し、外部配信元の追加を防ぐ。
-    """WI資産は外部配信元から取得しない。本文の安全表示は実ブラウザー試験で検証する。"""
     combined = (
         assets.HTML
         + assets.CSS
@@ -18,7 +17,6 @@ def test_assets_are_self_contained() -> None:
 
 
 def test_assets_global_error_does_not_restore_refresh_after_user_focus_move() -> None:
-    """同期中の消去後にエンドユーザーが別の入力へ移動した場合は、そのフォーカスを維持する。"""
     result = _run_node_ui(
         """
 bindEvents();
@@ -146,7 +144,6 @@ process.stdout.write(JSON.stringify({visibility, sent}));
                 "unhold": False,
                 "returnToInbox": True,
             },
-            # 処理中の項目も詳細から直接inboxへ戻せる（暗黙解決に任せ、stateを送らない）。  # pyfltr: allow-comment
             "processing": {
                 "edit": True,
                 "adopt": True,
@@ -394,7 +391,7 @@ async function runCase(startOrder) {
   }
   if (Object.keys(resolvers).length !== 1) throw new Error('同じ一覧の取得を同時に送らない');
   for (const kind of startOrder) {
-    // 後の取得は、先の応答に相乗りせず、先の応答の後に始まる。  // pyfltr: allow-comment
+    // 後の取得は、先の応答に相乗りせず、先の応答の後に始まる。
     while (!resolvers[kind]) await new Promise(resolve => setImmediate(resolve));
     resolvers[kind].resolve({
       ok: true, status: 200, statusText: 'OK',

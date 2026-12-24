@@ -1,5 +1,3 @@
-"""Codex App Serverのモデル一覧から系列指定を完全なモデルIDへ解決する。"""
-
 import asyncio
 import json
 import re
@@ -17,7 +15,6 @@ _APP_SERVER_COMMAND = ("codex", "app-server", "--stdio")
 _CHANGE_CANDIDATES_NEXT_ACTION = (
     "`atk config usage`で工程別の候補を確認し、期間配分を見直すか、`--model-type`で別の候補を指定する"
 )
-"""系列を完全IDへ解決できない場合に添える次の操作。"""
 
 
 class CatalogResponseError(ValueError):
@@ -34,7 +31,6 @@ def requires_catalog(candidate: tuple[str, str, str]) -> bool:
 
 
 def needs_catalog(candidates: list[tuple[str, str, str]]) -> bool:
-    """系列名を持つCodex候補が1件以上あるか返す。"""
     return any(map(requires_catalog, candidates))
 
 
@@ -55,7 +51,6 @@ def versions(family: str, names: set[str]) -> list[str]:
 
 
 def same_model(selected: str, resolved: str) -> bool:
-    """設定や判断の指定（系列名か完全ID）が、起動時に解決したモデルIDを指すかを返す。  pyfltr: allow-comment"""
     if selected == resolved:
         return True
     match = _VERSIONED_MODEL.fullmatch(resolved)
@@ -107,11 +102,6 @@ def resolve_available(
     *,
     catalog_error: str | None = None,
 ) -> tuple[list[tuple[tuple[str, str, str], tuple[str, str, str]]], dict[tuple[str, str, str], str]]:
-    """候補ごとに解決し、解決できた（元の候補, 解決後）の対と、外した候補とその理由を返す。  pyfltr: allow-comment
-
-    一覧を取得できなかったときは`catalog_error`に理由を渡し、系列名を持つCodexの候補だけを外す。
-    解決できた候補は設定の順序を保つ。すべての候補を外したかの判定と失敗の扱いは呼び出し側が決める。
-    """
     resolved: list[tuple[tuple[str, str, str], tuple[str, str, str]]] = []
     excluded: dict[tuple[str, str, str], str] = {}
     for candidate in candidates:
@@ -151,7 +141,6 @@ _CANCEL_POLL_SECONDS = 0.2
 
 
 async def _next_line(lines: AsyncIterator[bytes], method: str) -> bytes:
-    """次の行を待つ。`process_tree.cancel_scope`の合図（atk serveの停止など）があれば打ち切る。  pyfltr: allow-comment"""
     reader = asyncio.ensure_future(anext(lines, b""))
     deadline = asyncio.get_running_loop().time() + _MODEL_LIST_TIMEOUT_SECONDS
     try:
@@ -253,7 +242,6 @@ def list_models_at(
 
 
 def list_models() -> list[dict[str, Any]]:
-    """同期的な設定CLIから短命App Serverを使って一覧を取得する。"""
     try:
         return asyncio.run(list_models_from_app_server())
     except (OSError, ValueError) as error:

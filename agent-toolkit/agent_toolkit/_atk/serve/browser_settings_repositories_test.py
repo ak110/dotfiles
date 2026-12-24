@@ -36,7 +36,6 @@ def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_is_set_apart(
     screen_harness: _ScreenHarness, width: int
 ) -> None:
-    # pyfltr: allow-comment 登録順（m→z→a）、見出しの短縮名の順（z→m→a）、URLの順（a→m→z）が全て異なる入力にする。
     registered = (
         ("github.com/m-owner/repo", "b-name"),
         ("github.com/z-owner/repo", "a-name"),
@@ -65,7 +64,6 @@ async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_
     rows = page.locator("#settings-content details[data-repository]")
     await expect(rows).to_have_count(3)
     assert await rows.evaluate_all("rows => rows.map(row => row.dataset.repository)") == by_url
-    # pyfltr: allow-comment 閉じた行は略称だけを出す。短縮名が無ければWI画面と同じくURLの末尾を略称にする。
     await expect(rows.locator(":scope > summary .settings-row-label")).to_have_text(["repo", "b-name", "a-name"])
     await expect(rows.locator(":scope > summary")).to_have_text(["repo", "b-name", "a-name"])
     named = page.locator('[data-repository="github.com/m-owner/repo"]')
@@ -83,7 +81,6 @@ async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_
     await expect(named.get_by_label("short_name", exact=True)).to_have_value("b-name")
     remove = named.get_by_role("button", name="登録を削除", exact=True)
     save = named.get_by_role("button", name="保存", exact=True)
-    # pyfltr: allow-comment 削除は保存と反対側の左端に、危険な操作の色で置く。
     boxes = await named.locator(".settings-item-form > .form-actions").evaluate(
         """footer => {
           const box = node => node.getBoundingClientRect();
@@ -94,7 +91,6 @@ async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_
         }"""
     )
     assert abs(boxes["remove"] - boxes["footer"]) <= 1, boxes
-    # pyfltr: allow-comment 狭い幅は保存の結果の欄を保存ボタンの横に確保するため、削除を保存の上の行へ分ける。
     assert boxes["save"] - boxes["removeRight"] >= width / 6 or boxes["removeBottom"] <= boxes["saveTop"], boxes
     await expect(remove).to_have_class(re.compile(r"\bbutton-danger\b"))
     await expect(save).to_have_class(re.compile(r"\bbutton-primary\b"))
@@ -115,7 +111,6 @@ async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_
     options = page.locator("#target-filter option:not([value=''])")
     for repo in by_url:
         await expect(page.locator(f'#target-filter option[value="{repo}"]')).to_have_count(1)
-    # pyfltr: allow-comment 試験の土台の他のWIのリポジトリも並ぶため、全体がURLの昇順で登録した3件もその順であることを確かめる。
     values = await options.evaluate_all("options => options.map(option => option.value)")
     assert values == sorted(values) and [value for value in values if value in by_url] == by_url, values
     await page.locator("#create-button").click()
@@ -184,8 +179,6 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
         await save.press("Enter")
         await expect(outcome).to_have_text("保存中")
         await expect(save).to_be_focused()
-        # pyfltr: allow-comment 保存の行を下端へ寄せたまま、保存中の表示とボタンが表示域に収まることを確かめる。
-        # pyfltr: allow-comment 小数の高さとスクロール位置の丸めによる1px未満の欠けだけを許し、別の行へ落ちる退行は検出する。
         for element in (outcome, save):
             box = await element.evaluate("node => ({...node.getBoundingClientRect().toJSON(), viewport: innerHeight})")
             assert box["top"] >= -1 and box["bottom"] <= box["viewport"] + 1, box
@@ -260,8 +253,6 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
     item = page.locator(f'[data-repository="{repo}"]')
     await _open_setting(item)
-    # pyfltr: allow-comment `atk config repos --help`の区分どおり、pathとprocess_loopだけを「端末ごと」の下に置く。
-    # pyfltr: allow-comment 共有できない登録は`atk config repos list`と同じ「保存先: この端末だけ」だけを示す。
     shared = item.get_by_role("group", name="共有設定", exact=True)
     await expect(shared.locator(".settings-repository-scope")).to_have_text("保存先: この端末だけ")
     await expect(shared).not_to_contain_text("private-notes")
@@ -289,7 +280,6 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await expect(item.get_by_role("alert")).to_have_count(0)
     assert json.loads(config_settings.load_config()["repositories"])[repo]["edit"] == "awi"
     await page.set_viewport_size({"width": 375, "height": 900})
-    # pyfltr: allow-comment 狭い幅は各欄の項目名を入力欄の上に置き、項目名と入力欄の左端がそろい、画面からはみ出さない。
     alpha = hosts.locator('[data-host="alpha"]')
     await expect(alpha.locator(".settings-field > label")).to_have_text(["path", "process_loop"])
     lefts = await alpha.locator(".settings-field > :is(label, input, select)").evaluate_all(
@@ -359,7 +349,6 @@ async def test_long_repository_url_is_shown_only_when_opened(
     else:
         await categories.get_by_role("button", name="リポジトリ", exact=True).click()
     summary = page.locator(f'[data-repository="{repo}"] > summary')
-    # 閉じた行は略称（URLの/区切りの末尾）だけを出し、URLは開いた中で折り返して全体を読ませる。  # pyfltr: allow-comment
     short = repo.split("/")[-1]
     await playwright.async_api.expect(summary).to_have_text(short)
     await summary.click()
@@ -439,7 +428,6 @@ async def test_change_publisher(
 
     monkeypatch.setattr(publisher, "here", lambda: here)
     monkeypatch.setattr(publisher, "_destination", destination)
-    # pyfltr: allow-comment 今の担当は、設定を取得できる場所のどれでもない場所にする。
     old = publisher.Publisher("retired", "dev", "Linux")
     settings = config_settings.shared_settings_path()
     assert settings is not None
@@ -461,14 +449,12 @@ async def test_change_publisher(
     for target in (peer, here):
         await short_name.fill(f"略称-{target.host}")
         await places.focus()
-        # pyfltr: allow-comment キーボードだけで選んで変更できることを確かめる。
         await page.keyboard.type(str(target))
         await expect(places).to_have_value(str(target))
         await _screenshot(page, f"publisher-selected-{target.host}-{width}")
         await save.focus()
         await page.keyboard.press("Enter")
         await expect(confirmation).to_contain_text(str(target))
-        # pyfltr: allow-comment 取り消すと、同時に変えた項目も保存しない。
         await page.keyboard.press("Escape")
         await expect(confirmation).to_be_hidden()
         assert publisher.get_publisher(repo) != target
@@ -486,7 +472,6 @@ async def test_change_publisher(
     await expect(places.locator("option")).to_have_text([str(here), str(peer)])
     await _screenshot(page, f"publisher-{width}")
 
-    # pyfltr: allow-comment 公開担当だけ失敗したら、保存できた項目は反映し、失敗した項目と理由を残す。
     monkeypatch.setattr(publisher, "_destination", _refused_destination)
     await short_name.fill("残る略称")
     await places.select_option(str(peer))

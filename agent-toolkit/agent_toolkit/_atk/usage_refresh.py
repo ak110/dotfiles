@@ -37,7 +37,6 @@ def refresh_disabled() -> bool:
 
 @contextlib.contextmanager
 def cli_activity(engine: str) -> Generator[None]:
-    """CLIの実行が終わった時に、使った分を反映した利用枠を取り直す。  pyfltr: allow-comment"""
     if engine not in {"claude", "codex"}:
         yield
         return
@@ -119,7 +118,8 @@ def record_codex(
     billing_account = (
         authenticated if authenticated == identified == quota_account and routed in (None, authenticated) else None
     )
-    # 応答は同じアカウントでも残高を欠くことがあるため、課金の状態が変わらない間は確かめた残高を保つ。  pyfltr: allow-comment
+    # 応答は同じアカウントでも残高を欠くことがあるため、課金の状態が変わらない間は確かめた残高を保つ。
+    # pyfltr: allow-comment(外部制約)
     confirmed: object = None
     confirmed_at: object = None
     if credits is not None and credits["balance"] is not None:
@@ -326,7 +326,6 @@ def record_claude_event(info: Any) -> None:
 
 
 def codex_account(auth: dict[str, Any]) -> str:
-    """読取と通知の補完に同じ認証済みアカウント識別子を使う。"""
     routing = auth.get("workspaceRouting")
     if isinstance(routing, dict) and routing.get("chatgptAccountId"):
         return str(routing["chatgptAccountId"])
@@ -355,7 +354,6 @@ async def read_codex_usage(request: Callable[..., Awaitable[dict[str, Any]]]) ->
 
 
 def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None, force: bool = False) -> list[str]:
-    """turnを起動しない読取だけを行い、片側の失敗でも取得できた側を保持する。"""
     if refresh_disabled():
         return []
     errors = []
@@ -380,7 +378,6 @@ def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None
 
 
 def _migrate_host_account_settings(*, quiet: bool) -> None:
-    """観測で分かったアカウントの行へ、廃止したホストの保存値を移す。  pyfltr: allow-comment"""
     try:
         moved = config_accounts.migrate_host_account_settings()
     except (OSError, ValueError) as error:

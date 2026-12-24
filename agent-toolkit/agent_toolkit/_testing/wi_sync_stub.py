@@ -1,5 +1,3 @@
-"""WI試験でprivate-notesのGit同期（排他・pull・commit/push）を無効にする。 pyfltr: allow-comment"""
-
 import contextlib
 
 import pytest

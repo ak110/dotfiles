@@ -1,7 +1,6 @@
 #!/bin/bash
 set -eu
 
-# .d.tsなどの補助ファイルが渡されたときは親の.claude-plugin/plugin.jsonへ解決し、重複を除いて検証する。  pyfltr: allow-comment
 resolved=()
 for file in "$@"; do
     target="$file"

@@ -1,9 +1,5 @@
-"""`atk run-skill`の起動前に、指定したスキルが起動先で見つかるかを確かめる。
-
-ホストはないスキルを指定されても起動して利用枠を消費するため、打ち間違いは起動の前に止める。
-名前の解決はホストと同じ置き場所（プロジェクトとユーザーの`skills/`、プラグインの`skills/`）で行い、
-無修飾の名前はプラグインのスキル名とも照合する。
-置き場所を確かめられないプラグイン（agent-toolkitと同じ階層にない導入）は、誤って止めないよう判定しない。  pyfltr: allow-comment
+"""ホストはないスキルを指定されても起動して利用枠を消費するため、打ち間違いは起動の前に止める。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -70,10 +66,6 @@ def _skill_names(directory: pathlib.Path) -> set[str]:
 
 
 def _similarity(requested: str, known: str) -> float:
-    """プラグイン名を除いたスキル名どうしの近さを返す。
-
-    語順の入れ替え（`session-review`）も近いとみなす。  pyfltr: allow-comment
-    """
     first, second = requested.rpartition(":")[2], known.rpartition(":")[2]
     words = "-".join(sorted(first.split("-"))), "-".join(sorted(second.split("-")))
     return max(difflib.SequenceMatcher(None, first, second).ratio(), difflib.SequenceMatcher(None, *words).ratio())

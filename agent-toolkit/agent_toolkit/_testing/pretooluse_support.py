@@ -74,7 +74,6 @@ def run_hook_with_notice_details(
 
 
 def codex_execution_payload(payload: dict, directory: pathlib.Path, *, exit_code: int) -> dict:
-    """元の呼び出しと同一のnative終了記録を添え、成功・失敗を本文と独立に指定する。"""
     payload = {"tool_use_id": "native-read", **payload}
     transcript = pathlib.Path(payload.get("transcript_path", directory / "native-read.jsonl"))
     turn = payload["turn_id"]
@@ -129,10 +128,8 @@ def denial_reason(result: subprocess.CompletedProcess[str]) -> str:
 
 
 def _agent_messages(result: subprocess.CompletedProcess[str]) -> str:
-    """コーディングエージェントへ届く本文を連結して返す。
-
-    Claude Codeの公式仕様では、exit 0で終了したフックのstderrはデバッグログだけに送られ
-    コーディングエージェントへ渡らない。そのためstderrはexit 2（ブロック）の場合だけ含める。
+    """Claude Codeの公式仕様では、exit 0で終了したフックのstderrはデバッグログだけに送られコーディングエージェン
+    トへ渡らない。 pyfltr: allow-comment(外部制約)
     """
     stderr = result.stderr if result.returncode == 2 else ""
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout.strip() else {}
@@ -254,13 +251,11 @@ def _path_section_build_content(recorded_path: str) -> str:
 
 
 def _patch(*sections: str) -> str:
-    """Codexの`apply_patch`入力本文を組み立てる。"""
     body = "".join(sections)
     return f"*** Begin Patch\n{body}*** End Patch\n"
 
 
 def _codex_payload(patch_text: str, cwd: pathlib.Path, session_id: str = "codex-edit") -> dict:
-    """Codexの編集payloadを組み立てる。"""
     return {
         "tool_name": "apply_patch",
         "tool_input": {"command": patch_text},

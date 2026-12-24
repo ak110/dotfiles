@@ -1,5 +1,3 @@
-"""待機CLIの終了結果と配送案内を検証する。"""
-
 import json
 import pathlib
 from typing import Any
@@ -53,11 +51,6 @@ def test_agents_wait_outputs_every_retained_result(
     wait_environment: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """未回収の終了時の結果を識別子順のJSON Linesで全件返し、回収した結果ファイルを残さない。
-
-    作業の失敗で終了した結果には、同じsessionへの継続か巻き取りの次の操作が付く。
-    欠けると委譲元は失敗の結果だけを受け取り、同じ候補での再起動を繰り返し得る。
-    """
     wait_environment.mkdir(parents=True)
     first = {"session_id": "session-1", "status": "completed", "turn_seq": 2}
     second = {"session_id": "session-2", "status": "failed"}
@@ -147,7 +140,6 @@ def test_agents_wait_handoff_guidance_matches_backend_availability(
     handoff: bool,
     turn_seq: int,
 ) -> None:
-    """全turnの可用性失敗で前任ID付きstartを案内し、作業失敗と解除待ちは継続・巻き取りを保つ。"""
     wait_environment.mkdir(parents=True)
     payload = {"status": "failed", "agent_message": "進捗全文", "engine": engine, "error": error, "turn_seq": turn_seq}
     (wait_environment / "predecessor.json").write_text(json.dumps(payload), encoding="utf-8")
@@ -214,10 +206,6 @@ def test_agents_wait_redelivers_result_after_body_file_failure(
     wait_environment: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """本文ファイルを書けない待機は非0で終わり、再発行した待機が同じ終了行を配送する。
-
-    配送前に終えずに失敗を無視すると本文ファイルの無い行が届き、退避物を削除してから失敗すると結果が失われる。
-    """
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
     wait_environment.mkdir(parents=True, exist_ok=True)
     terminal = {"status": "completed", "agent_message": "結果本文", "turn_seq": 1}
@@ -270,10 +258,6 @@ def test_agents_wait_guides_review_result_before_deciding_findings(
     status: str,
     expected: str | None,
 ) -> None:
-    """labelが`-review`で終わる完了結果だけへ、review-standardsで採否を確定する次の操作を加える。
-
-    失敗と中断の結果は既存の次の操作のままとし、レビュー以外の完了結果へは次の操作を加えない。
-    """
     wait_environment.mkdir(parents=True)
     payload: dict[str, Any] = {"status": status, "agent_message": "指摘1件"}
     if label is not None:
@@ -402,7 +386,6 @@ def test_agents_wait_outputs_terminal_result_with_notice_only_session(
     wait_environment: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """終了時の結果を持つsessionと通知だけを持つsessionが同時にある場合は双方の行を返す。"""
     wait_environment.mkdir(parents=True)
     terminal = {"session_id": "session-1", "status": "completed"}
     (wait_environment / "session-1.json").write_text(json.dumps(terminal), encoding="utf-8")

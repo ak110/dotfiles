@@ -1,5 +1,3 @@
-"""退避の間に加わった編集が残ることと、`git stash push`と同じ結果になることの試験。  pyfltr: allow-comment"""
-
 import collections
 import os
 import pathlib
@@ -111,7 +109,7 @@ def test_save_and_restore_match_git_stash(tmp_path: pathlib.Path, swapped: bool)
         assert _git(top, "rev-parse", _REF + part) == _git(reference, "rev-parse", "refs/stash" + part)
     assert _state(top) == _state(reference)
     if swapped:
-        return  # ファイルをディレクトリに替えた変更は、`git stash apply`が途中で拒む。  pyfltr: allow-comment
+        return  # ファイルをディレクトリに替えた変更は、`git stash apply`が途中で拒む。 pyfltr: allow-comment(外部制約)
     for repository, saved in ((top, _REF), (reference, "refs/stash")):
         _git(repository, "stash", "apply", "--index", saved)
     assert _state(top) == _state(reference) == before
@@ -140,7 +138,6 @@ def test_save_of_one_kind_matches_git_stash(tmp_path: pathlib.Path, prepared: st
 
 
 def _edit_while_git_writes(top: pathlib.Path, log: pathlib.Path) -> pathlib.Path:
-    """Gitがindexを書くたびに、4種類のファイルを1つずつ書くhookを置く。  pyfltr: allow-comment"""
     hook = top / ".git" / "hooks" / "post-index-change"
     commands = "\n".join(f'printf "{kind}-$n-late\\n" > "$top/{kind}-$n.txt"' for kind in (*_KINDS, "fresh"))
     _write(
@@ -153,7 +150,6 @@ def _edit_while_git_writes(top: pathlib.Path, log: pathlib.Path) -> pathlib.Path
 
 
 def test_edits_during_the_save_stay_in_the_worktree_or_the_stash(tmp_path: pathlib.Path) -> None:
-    """保存から片付けまでに加わった編集と新しいファイルを、どの時点のものも消さない。  pyfltr: allow-comment"""
     tracked = {f"{kind}-{number}.txt": "base\n" for kind in ("saved", "clean") for number in range(1, _EDITS + 1)}
     top = git_repository.init_repository(tmp_path / "new", initial_branch="main", files=tracked, commit_message="基準")
     for number in range(1, _EDITS + 1):
@@ -235,7 +231,6 @@ def test_stopped_save_returns_everything(
     stopped: str,
     killed: bool,
 ) -> None:
-    """片付けの途中の失敗は`save`が、強制終了は後から呼ぶ`put_back`が、内容とindexを元へ戻す。  pyfltr: allow-comment"""
     top = _everything(tmp_path)
     _swap_files_and_directories(top)
     before = _state(top)

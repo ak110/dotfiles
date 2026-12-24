@@ -70,7 +70,6 @@ COMPARISON_FILENAME = "comparison-materials.md"
 
 
 _DIGEST_MAX_BYTES = 30_000
-"""発話要約の上限を指定しない場合に使う値。会話圧縮後の最初の読取で、依頼と直近の報告を全て読める量にする。"""
 
 
 _CANDIDATES_MAX_BYTES = 70_000
@@ -177,7 +176,6 @@ _MISSING_NEXT_ACTIONS = {
         "OpenCodeでは`--opencode-session-id`と`--opencode-db`の値・読取権限・schemaを確認する"
     ),
 }
-"""準備項目ごとの取得方法。項目名は標準エラーの`不足:`行と一致させる。"""
 
 
 def _missing(item: str, detail: str | None = None) -> int:
@@ -299,7 +297,6 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
             if record is None or len(record.paths) != 1 or record.engine != info.engine:
                 raise ValueError("登録済みsessionのセッション記録を一意に解決できない")
             if info.engine in {"claude", "agy"}:
-                # Antigravityの記録も単一ファイルのtranscriptとして証拠抽出が読めるため、同じ入力で渡す。
                 args.transcript = str(record.paths[0])
             elif info.engine == "codex":
                 args.codex_thread_id = args.agents_session_id

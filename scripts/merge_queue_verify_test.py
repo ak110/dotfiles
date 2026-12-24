@@ -10,7 +10,6 @@ from agent_toolkit import wait_ci
 
 @pytest.fixture(name="calls")
 def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """HEADがheadで、手元の検査とCIが全部通る状態にする。  pyfltr: allow-comment"""
     calls: list[str] = []
     outputs = {"rev-parse": "head", "merge-base": "base", "diff": "a.py\nb.md"}
     monkeypatch.setattr(verify.git, "output", lambda argv, _root: outputs[argv[0]])

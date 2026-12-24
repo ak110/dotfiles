@@ -1,32 +1,7 @@
-"""テストを開発機だけにある状態から切り離す隔離の共通定義。
-
-リポジトリ直下の`conftest.py`（`pytools/`・`scripts/`）と`agent-toolkit/conftest.py`
-（`agent_toolkit/`・`skills/`）は、本モジュールのfixtureを自身の名前空間へ代入し、すべてのテストへ自動で適用する。
-隔離を起動範囲ごとに別定義にすると、範囲によって隔離する次元の集合が異なり、
-開発機で成功したテストがCIだけで失敗する。定義をここへ1つにまとめ、すべての起動範囲へ同じ集合を適用する。
-
-隔離する次元は次の6つとする。
-
-- ホームディレクトリと設定ディレクトリの環境変数（試験モジュールの収集時を含む）
-- private-notes（`AGENT_TOOLKIT_PRIVATE_NOTES`）
-- 一時ディレクトリ
-- Gitのglobal・system設定と、呼び出し元のrepo・indexの指定
-- 開発セッションの環境変数（エージェント環境の判定、委譲先とprocess-loopの標識、
-  親の`update-dotfiles`の実行状態、`AGENT_TOOLKIT_CONFIG_`で始まる設定の上書き）
-- PATH上の開発機専用のエージェントCLI（`codex`・`claude`・`agy`）
-
-試験モジュールが収集時にimportする製品モジュールは、`Path.home()`や`platformdirs`の値を定数へ確定する
-（`pytools._internal.claude_common.INSTALLED_PLUGINS_PATH`など）。試験関数の開始時に環境変数を差し替えても
-その定数は実ホームを指したまま残るため、`pytest_plugin`が`import_time_home`で収集区間だけホームを一時領域へ向ける。
-差し替えをセッション全体へ広げると、xdistのworkerが祖先から継承する検証枠のロック位置
-（pyfltrのユーザーキャッシュ配下）も変わり、worker同士が互いの解放を待つため、収集区間に限る。
-
-パッケージを取得して起動するツール（uv、pnpmの`dlx`、corepackなど）を実際に動かすテストは、
-`share_package_caches`で取得物の保存先だけをホストと共有する。ホームと設定ディレクトリを隔離したままだと、
-テストのたびに空の保存先へ取得し直し、1件あたり数秒から十数秒かかる。
-
-リポジトリ直下から`agent-toolkit/`配下を指定して起動すると両方のconftestが読まれるが、
-fixtureの名前が同じであるため、テストに近い側の定義だけが適用される。
+"""隔離を起動範囲ごとに別定義にすると、範囲によって隔離する次元の集合が異なり、開発機で成功したテストがCIだけで
+失敗する。
+差し替えをセッション全体へ広げると、xdistのworkerが祖先から継承する検証枠のロック位置（pyfltrのユーザーキャッシュ配
+下）も変わり、worker同士が互いの解放を待つため、収集区間に限る。 pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -103,7 +78,6 @@ _HOST_VENV_BINARIES = tuple(
 _HOST_ENVIRON = {
     name: host_value for name in _HOST_RESTORED_ENVIRONMENT_NAMES if (host_value := os.environ.get(name)) is not None
 }
-# 取得物の保存先を指定する環境変数。`share_package_caches`がホストの位置へ向ける。
 PACKAGE_CACHE_ENVIRONMENT_NAMES = (
     "npm_config_cache_dir",
     "npm_config_store_dir",
@@ -124,10 +98,8 @@ def without_parent_venv_path(path_value: str) -> str:
 
 def build_isolated_path(path_value: str, link_root: pathlib.Path) -> str:
     """PATHのうちエージェントCLIを含むディレクトリを、CLI以外の項目へのリンクだけを持つディレクトリへ置き換える。
-
-    ディレクトリごと外すと、同じ場所にある`uv`などテストが使うツールまで解決できなくなるため、
-    CLI以外の項目はシンボリックリンクで残す。リンクを作成できない環境（権限のないWindowsなど）では、
-    CLIを解決できない状態を優先し、そのディレクトリをPATHから外す。
+    ディレクトリごと外すと、同じ場所にある`uv`などテストが使うツールまで解決できなくなるため、CLI以外の項目はシンボリ
+    ックリンクで残す。 pyfltr: allow-comment(判断の理由)
     """
     entries: list[str] = []
     for index, directory in enumerate(path_value.split(os.pathsep)):
@@ -138,8 +110,7 @@ def build_isolated_path(path_value: str, link_root: pathlib.Path) -> str:
             items = list(pathlib.Path(directory).iterdir())
         except OSError:
             items = None
-        # Windowsのwhichは名前ごとにPATHEXTを走査する。実在する候補だけを照会し、
-        # CLIを含まないPATH項目への同じファイル属性照会の反復を省く。
+        # Windowsのwhichは名前ごとにPATHEXTを走査する。 pyfltr: allow-comment(外部制約)
         names = {item.name.split(".", 1)[0].lower() for item in items} if items is not None else set(AGENT_CLI_NAMES)
         if not any(shutil.which(name, path=directory) for name in AGENT_CLI_NAMES if name in names):
             entries.append(directory)
@@ -168,8 +139,6 @@ def isolated_path_value(tmp_path_factory: pytest.TempPathFactory) -> str:
 def isolate_development_state(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, _isolated_path_value: str
 ) -> Generator[None]:
-    # 試験が自分の`monkeypatch.undo()`を途中で呼んでも隔離が外れないよう、専用の差し替えで保つ。  # pyfltr: allow-comment
-    # 試験の差し替えを先に戻してから隔離を外し、試験の後に隔離の値を残さない。  # pyfltr: allow-comment
     with pytest.MonkeyPatch.context() as patch:
         apply_development_state_isolation(tmp_path, patch, _isolated_path_value)
         yield
@@ -177,34 +146,23 @@ def isolate_development_state(
 
 
 def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path_value: str) -> None:
-    """6つの次元の隔離を適用する。
-
-    差し替えた環境変数はテストが起動する子プロセスへも継承され、子は既定で`env`を渡さずにこの隔離を使う。
-    子だけをホストへ戻すと、親が隔離下で準備・比較する状態と子が読む状態が一致しない。
-    `host_environ`や`restore_host_environment`でホストへ戻すのは、ホストの状態自体を検証するテスト
-    （miseのshimとして提供される`uv`・`node`の起動、委譲先CLIの実機テストなど）に限る。
-    実行ファイルの解決だけなら絶対パスを子へ渡し、取得物のキャッシュだけなら`share_package_caches`を使う。
+    """子だけをホストへ戻すと、親が隔離下で準備・比較する状態と子が読む状態が一致しない。
+    pyfltr: allow-comment(判断の理由)
     """
     for name in (*isolated_environment.development_session_names(tuple(os.environ)), *_VENV_ENVIRONMENT_NAMES):
         monkeypatch.delenv(name, raising=False)
-    # 解決処理は未設定だと実行環境の`~/private-notes/`を読み、実物の有無で結果が変わる。
     for name, value in isolated_environment.directory_variables(tmp_path).items():
         monkeypatch.setenv(name, value)
-    # 子プロセスへも継承し、実ユーザーの保存先への解決を拒否させる。  # pyfltr: allow-comment
     monkeypatch.setenv(storage_locations.TEST_ISOLATION_ENV, "1")
     for name in ("TMPDIR", "TEMP", "TMP"):
         monkeypatch.setenv(name, str(tmp_path))
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     # miseは作業ディレクトリの祖先から設定を探す。テストの一時領域が実ホームの配下にあると、HOMEを差し替えた子プロセスの
     # miseが祖先の`~/.config/mise/config.toml`を未信頼のプロジェクト設定として読んで失敗するため、探索をテスト領域で止める。
+    # pyfltr: allow-comment(外部制約)
     monkeypatch.setenv("MISE_CEILING_PATHS", str(tmp_path))
-    # 呼び出し元のGit指定を、設定の差し替えより先に解除する。  # pyfltr: allow-comment
-    # commit hookのGIT_DIRを残すと、一時repoのinitが元repoの設定を書き換える。  # pyfltr: allow-comment
     for name in git_environment_names.LOCAL_NAMES:
         monkeypatch.delenv(name, raising=False)
-    # 識別情報を環境変数で与え、global・system設定を遮断する。テストが生成した作業ツリーを所有者差で
-    # 拒否しないよう、`safe.directory=*`をコマンドスコープの設定として与える。
-    # 環境変数は`git config user.*`より優先されるため、既存のリポジトリ生成箇所の設定は残してよい。
     git_environment = {
         "GIT_AUTHOR_NAME": _GIT_IDENTITY_NAME,
         "GIT_AUTHOR_EMAIL": _GIT_IDENTITY_EMAIL,
@@ -218,15 +176,12 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
     }
     for name, value in git_environment.items():
         monkeypatch.setenv(name, value)
-    # CIにはエージェントCLIがない。開発機でも同じ条件にし、偽の実装へ差し替えていないテストを開発機で失敗させる。
     monkeypatch.setenv("PATH", path_value)
-    # 明示操作を残し、試験から起動する別のCLIにも自動処理を止める環境を渡す。  # pyfltr: allow-comment
     monkeypatch.setenv(auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV, "1")
     monkeypatch.setenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV, "1")
     monkeypatch.setenv(usage_refresh.DISABLE_USAGE_REFRESH_ENV, "1")
-    # その秒の最初の連番を固定し、追加したWIの名前を試験が予測できるようにする。  # pyfltr: allow-comment
     monkeypatch.setattr(wi_filenames, "_first_seq", lambda: 1)
-    # 待ちへの登録は祖先のClaude・Codexで変わるため、試験の自プロセスを起動元にする。  # pyfltr: allow-comment
+    # 待ちへの登録は祖先のClaude・Codexで変わるため、試験の自プロセスを起動元にする。 pyfltr: allow-comment(判断の理由)
     monkeypatch.setenv(session_activity.LAUNCHER_PID_ENV, str(os.getpid()))
 
 
@@ -253,7 +208,6 @@ def allow_usage_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
 
 REAL_HOST_MARKER = "real_host"
 REFUSED_OPERATIONS = pytest.StashKey[list[str]]()
-# 拒否の差し替えより前の実装。試験が自分の起動したプロセスだけを選ぶ補助と、`own_process_tree`が使う。  # pyfltr: allow-comment
 unrestricted_process_iter = psutil.process_iter
 unrestricted_pids = psutil.pids
 _PSUTIL_DIRECTORY = os.path.dirname(psutil.__file__)
@@ -301,11 +255,6 @@ def real_host_operation(args: object) -> str | None:
 
 
 def resolves_under(args: object, environment: Mapping[str, str] | None, root: pathlib.Path, executable: object = None) -> bool:
-    """起動する実行ファイルが、`root`の下に試験が作った偽のスクリプトかを返す。  pyfltr: allow-comment
-
-    試験が一時領域に作った偽のコマンド（`ssh`など）は実ホストを使わないため、名前だけで拒否しない。
-    一時領域へコピーした実物や、一時領域の外を指すリンクは偽物とみなさない。
-    """
     if isinstance(executable, (str, bytes, os.PathLike)):
         command = os.fsdecode(executable)
     elif isinstance(args, (str, bytes)):
@@ -333,10 +282,6 @@ def resolves_under(args: object, environment: Mapping[str, str] | None, root: pa
 
 
 def lists_procfs(path: object) -> bool:
-    """`/proc`そのものの一覧（全プロセスの列挙）を求める引数かを返す。  pyfltr: allow-comment
-
-    `/proc/<pid>`の下の読み取りは対象外。
-    """
     if not isinstance(path, (str, bytes, os.PathLike)):
         return False
     return posixpath.normpath(os.fsdecode(os.fspath(path))) == "/proc"
@@ -367,12 +312,6 @@ def _is_loopback(host: object) -> bool:
 
 @pytest.fixture(name="_forbid_real_host", autouse=True)
 def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
-    """markerのない試験から、実OSのプロセス走査・実インストーラー・SSH・外部への接続を拒否する。  pyfltr: allow-comment
-
-    拒否した操作は記録し、製品の処理が例外を捕まえて続けた場合も試験の終了時に失敗させる。
-    実プロセスやOSの状態そのものが契約の試験は`real_host`のmarkerを付けて通常の実行に残し、
-    走査の結果や接続先を入力として渡せる試験はその入力を差し替える。
-    """
     if request.node.get_closest_marker(REAL_HOST_MARKER) is not None:
         yield
         return
@@ -400,7 +339,8 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
         return AssertionError(message)
 
     def process_iter(*args: object, **kwargs: object) -> object:
-        # psutil自身の`Process.children()`などが内部で使う走査は、自分の子孫を求めるため通す。  # pyfltr: allow-comment
+        # psutil自身の`Process.children()`などが内部で使う走査は、自分の子孫を求めるため通す。
+        # pyfltr: allow-comment(外部制約)
         if sys._getframe(1).f_code.co_filename.startswith(_PSUTIL_DIRECTORY):
             return unrestricted_process_iter(*args, **kwargs)  # type: ignore[arg-type]
         raise refuse("実OSのプロセス走査", "psutil.process_iter")
@@ -411,8 +351,8 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
         raise refuse("実OSのプロセス走査", "psutil.pids")
 
     def guard_listing(original: Callable[..., typing.Any], name: str) -> Callable[..., typing.Any]:
-        # psutilは`/proc`の一覧から自分の子孫を求めるため通す。  # pyfltr: allow-comment
-        # `Path.iterdir`・`os.walk`・`glob`もこの2関数を経由する。  # pyfltr: allow-comment
+        # psutilは`/proc`の一覧から自分の子孫を求めるため通す。
+        # `Path.iterdir`・`os.walk`・`glob`もこの2関数を経由する。 pyfltr: allow-comment(外部制約)
         def listing(path: object = ".", *args: object, **kwargs: object) -> object:
             if lists_procfs(path) and not _called_from_psutil():
                 raise refuse("実OSのプロセス走査", f"/procの一覧（{name}）")
@@ -439,7 +379,6 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
 
         return connect
 
-    # 試験の`monkeypatch.undo()`で拒否が外れないよう、専用の差し替えで保つ。  # pyfltr: allow-comment
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(psutil, "process_iter", process_iter)
         patch.setattr(psutil, "pids", pids)
@@ -476,13 +415,6 @@ def _own_process_iter(attrs: Iterable[str] | None = None, ad_value: object = Non
 
 @pytest.fixture(name="own_process_tree")
 def own_process_tree(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """プロセスの走査を、pytest自身とその子孫だけに限った入力へ差し替える。  pyfltr: allow-comment
-
-    試験が起動したプロセスの検出・回収を確かめる試験は、共用ホストの無関係なプロセスを読まずに
-    同じ契約を確かめられる。無関係なプロセスの属性も読まないため、長い引数のプロセスなどで合否が変わらない。
-    独立したセッションへ切り離した子孫などホスト全体の走査が契約の試験は、代わりに`real_host`のmarkerを付ける。
-    markerを付けた試験では、ファイル単位でこのfixtureを指定していても差し替えない。
-    """
     if request.node.get_closest_marker(REAL_HOST_MARKER) is not None:
         return
     monkeypatch.setattr(psutil, "process_iter", _own_process_iter)
@@ -493,6 +425,7 @@ def own_process_tree(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
 def isolated_development_state(root: pathlib.Path) -> Generator[None]:
     root.mkdir(parents=True, exist_ok=True)
     # 同じrootへ入り直すと既存のリンクの作成が失敗し、CLIと同じディレクトリのツールがPATHから外れるため、区間ごとに作る。
+    # pyfltr: allow-comment(判断の理由)
     links = pathlib.Path(tempfile.mkdtemp(prefix="isolated-path-", dir=root))
     with pytest.MonkeyPatch.context() as monkeypatch:
         path_value = build_isolated_path(without_parent_venv_path(_HOST_ENVIRON.get("PATH", "")), links)
@@ -516,12 +449,9 @@ def host_environ() -> Callable[[], dict[str, str]]:
 
 
 def package_cache_environ(environ: Mapping[str, str], platform: str) -> dict[str, str]:
-    """`environ`のホームと設定ディレクトリから、pnpmとcorepackが使う取得物の保存先を環境変数の形で返す。
-
-    `PACKAGE_CACHE_ENVIRONMENT_NAMES`の変数が`environ`にあればその値を使い、なければ各ツールの規則で求める。
-    pnpmはキャッシュを`cacheDir`、ストアを`storeDir`の公式資料（https://pnpm.io/settings/other 、
-    https://pnpm.io/settings/store ）の順で決め、corepackは実装（`COREPACK_HOME`、`XDG_CACHE_HOME`、
-    `LOCALAPPDATA`、ホーム配下の順）で決める。`platform`は`sys.platform`の値を受け取る。
+    """pnpmはキャッシュを`cacheDir`、ストアを`storeDir`の公式資料（https://pnpm.io/settings/other 、
+    https://pnpm.io/settings/store ）の順で決め、corepackは実装（`COREPACK_HOME`、`XDG_CACHE_HOME`、`LOCALAPPDATA`、
+    ホーム配下の順）で決める。 pyfltr: allow-comment(外部制約)
     """
     windows = platform == "win32"
     path = ntpath if windows else posixpath
@@ -582,21 +512,14 @@ def host_package_cache_environ() -> dict[str, str]:
 
 @pytest.fixture(name="share_package_caches")
 def share_package_caches(monkeypatch: pytest.MonkeyPatch) -> None:
-    """uv、pnpm、corepackの取得物の保存先だけを、隔離前のホストの位置へ向ける。
-
-    ホーム、設定ディレクトリ、`XDG_CACHE_HOME`は隔離したまま保ち、pyfltrの実行記録などはテストの一時ディレクトリへ残る。
-    設定した環境変数はテストが起動する子プロセスへも継承される。
-    """
     for name, value in host_package_cache_environ().items():
         monkeypatch.setenv(name, value)
 
 
 @pytest.fixture(name="share_mise_storage")
 def share_mise_storage(monkeypatch: pytest.MonkeyPatch) -> None:
-    """miseの保存先と信頼登録だけを、隔離前のホストの位置へ向ける。  pyfltr: allow-comment
-
-    隔離した位置のままでは、作業領域から親をたどって見つかるホストのmiseの設定が未信頼になり、shimの起動が止まる。
-    ホームと設定ディレクトリは隔離したまま保ち、設定した環境変数はテストが起動する子プロセスへも継承される。
+    """隔離した位置のままでは、作業領域から親をたどって見つかるホストのmiseの設定が未信頼になり、shimの起動が止まる。
+    pyfltr: allow-comment(判断の理由)
     """
     for name, value in storage_locations.mise_directories(build_host_environ()).items():
         monkeypatch.setenv(name, value)
@@ -604,10 +527,8 @@ def share_mise_storage(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @contextlib.contextmanager
 def import_time_home(home: pathlib.Path) -> Generator[None]:
-    """区間の間だけホームと設定ディレクトリの環境変数を`home`配下へ向け、区間の終了時に戻す。
-
-    `AGENT_TOOLKIT_RUNTIME_DATA`は`pytest_plugin`の`pytest_configure`が配布CLIの依存環境として固定するため変えない。
-    区間内でimportされたモジュールが確定した定数は、区間の終了後も`home`配下を指す。
+    """`AGENT_TOOLKIT_RUNTIME_DATA`は`pytest_plugin`の`pytest_configure`が配布CLIの依存環境として固定するため変えない。
+    pyfltr: allow-comment(連動先)
     """
     with pytest.MonkeyPatch.context() as patch:
         for name in HOME_ENVIRONMENT_NAMES:
@@ -631,21 +552,16 @@ def restore_host_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def assert_development_state_isolated(tmp_path: pathlib.Path) -> None:
-    """テストが何も設定していない状態で、6つの次元が`tmp_path`配下へ向くか除かれていることを確かめる。
-
-    各起動範囲の固定テストが呼ぶ。隔離が適用されない範囲では、開発機は実物を読みCIは持たないため、
-    同じテストの成否が実行環境で変わる。
-    """
     home = tmp_path / "home"
     for name in HOME_ENVIRONMENT_NAMES:
         assert os.environ[name] == str(home), name
     for name in CONFIG_DIRECTORY_ENVIRONMENT_NAMES:
         assert pathlib.Path(os.environ[name]).is_relative_to(tmp_path), name
-    # WindowsのKnownFolder APIは通常のAPPDATA指定より優先される。公開overrideを含め、
-    # 入力値だけでなくplatformdirsが実際に返す保存先を確かめる。
+    # WindowsのKnownFolder APIは通常のAPPDATA指定より優先される。 pyfltr: allow-comment(外部制約)
     directories = platformdirs.PlatformDirs("isolation-probe", appauthor=False)
     for name in ("user_config_dir", "user_data_dir", "user_state_dir", "user_cache_dir", "site_data_dir"):
         # POSIXのsite_data_dirはシステム共通であり、ユーザー領域の環境変数では差し替わらない。
+        # pyfltr: allow-comment(外部制約)
         if name == "site_data_dir" and sys.platform != "win32":
             continue
         assert pathlib.Path(getattr(directories, name)).is_relative_to(tmp_path), name

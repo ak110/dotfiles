@@ -15,10 +15,6 @@ def _roots(paths: list[str]) -> list[dict[str, typing.Any]]:
 
 
 def test_concurrent_title_lookups_do_not_fail_and_retry_unread_titles(monkeypatch: pytest.MonkeyPatch) -> None:
-    """一覧の取得が重なっても題名の付与は失敗せず、読めなかった題名は次の取得で読み直す。  pyfltr: allow-comment
-
-    根の集合が違うリクエスト（終了済みを含むかどうか）が重なると、片方が捨てた題名を他方が読む。
-    """
     readable = threading.Event()
 
     def first_message(path: pathlib.Path, _engine: str) -> str | None:

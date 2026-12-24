@@ -1,16 +1,3 @@
-"""push前後の実行ID差分でCI通過確認を待機する補助スクリプト。 pyfltr: allow-comment
-
-push前に対象repository・destination ref・source refから解決したcommit SHAの実行IDをbaselineへ保存し、push後は
-GitHub ActionsまたはGitLab CIの実行一覧からbaselineに存在しないIDだけを待機する。
-一覧とジョブ取得の両方に明示的なrepositoryを指定し、一覧はdestination refとSHAで限定する。
-境界条件（run未登録・コマンド失敗・登録遅延・cancelled後の後続run追跡・タイムアウト・シグナル）を明示的に扱う。
-未報告の失敗を検出し未終了が残る場合は6を返す。同じbaselineまたは--failure-recordで再開すると、
-既報の失敗では返らず残りを待つ。全体終了では全失敗を出力し、成功0・失敗1を返す。
-GitLabは実行IDを指定すれば、その実行と子を待つ。
-CI Lintでpushの非生成が確定し、対象の実行がない場合は8（CI実行対象外）を返す。
-`agent-toolkit:publish-changes/SKILL.md`から参照される。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -117,9 +104,8 @@ __all__ = [
 
 @contextlib.contextmanager
 def _signal_handlers() -> Generator[None]:
-    """待機の間だけSIGINT・SIGTERMで終了し、抜けるときに前の処理系へ戻す。  pyfltr: allow-comment
-
-    `atk run-script`は同じプロセスで`main`を呼ぶため、戻さないと呼び出し元に処理系が残る。
+    """`atk run-script`は同じプロセスで`main`を呼ぶため、戻さないと呼び出し元に処理系が残る。
+    pyfltr: allow-comment(判断の理由)
     """
 
     def _handler(signum, _frame):
@@ -134,7 +120,6 @@ def _signal_handlers() -> Generator[None]:
         yield
     finally:
         for number, handler in previous.items():
-            # Python外で設定された処理系（`None`）は戻せないため、Pythonの既定へ戻す。  pyfltr: allow-comment
             signal.signal(number, signal.SIG_DFL if handler is None else handler)
 
 
@@ -168,10 +153,9 @@ _NEXT_ACTION_USAGE = "`atk run-script wait-ci -- --help`で受理形式を確か
 
 
 class _UsageErrorParser(argparse.ArgumentParser):
-    """引数の誤りをtimeout（終了コード2）と区別できる終了コードで終える。
-
-    argparseは引数の誤りを終了コード2で返し、本スクリプトの`EXIT_TIMEOUT`と重なる。
+    """argparseは引数の誤りを終了コード2で返し、本スクリプトの`EXIT_TIMEOUT`と重なる。
     手順書は終了コード2をtimeoutとして再呼び出しへ振り分けるため、引数の誤りは`EXIT_USAGE`で終える。
+    pyfltr: allow-comment(外部制約)
     """
 
     def error(self, message: str) -> NoReturn:
@@ -418,8 +402,6 @@ def _failure_log_dir(path: pathlib.Path | None) -> Callable[[], pathlib.Path]:
 
 
 def _wait_from_record(args: argparse.Namespace, baseline: CiBaseline, path: pathlib.Path | None) -> int:
-    """対象と報告済み集合を待機へ渡し、部分結果の返却前に同じ記録を更新する。"""
-
     def save(reported: set[str]) -> None:
         if path is not None:
             _write_baseline(path, dataclasses.replace(baseline, reported_failures=frozenset(reported)))

@@ -380,11 +380,6 @@ def _resource_summary_lines(summary: dict[str, Any]) -> list[str]:
 def _thread_breakdown_lines(
     segment: dict[str, Any], threads: list[dict[str, Any]], by_kind: dict[str, list[dict[str, Any]]]
 ) -> list[str]:
-    """律速threadの内部の工程、待機および反復の内訳の節を組み立てる。
-
-    記録から得た内訳を、振り返りが追加の照会なしで読めるようにする。
-    件数の上限はメイン記録の集計と同じであり、記録位置は`--detail`へそのまま渡せる。
-    """
     owner = segment.get("owner")
     thread = next((item for item in threads if item.get("thread") == owner), {})
 

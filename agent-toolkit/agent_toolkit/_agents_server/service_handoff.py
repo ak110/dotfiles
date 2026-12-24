@@ -8,12 +8,19 @@ from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import retained_results, shared_layout
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk.loop_state import orchestrator_identity
-from agent_toolkit._common import registry_index, session_activity, session_launchers, session_registry, status_reader
+from agent_toolkit._common import (
+    agents_db,
+    registry_index,
+    session_activity,
+    session_launchers,
+    session_registry,
+    status_reader,
+)
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
 if TYPE_CHECKING:
-    from agent_toolkit._agents_server.manager import AgentsServerManager
+    from agent_toolkit._agents_server.caller_conversation import CallerConversation
     from agent_toolkit._agents_server.service_start_requests import StartRequests
 
 
@@ -31,25 +38,36 @@ class _Skipped(TypedDict):
 class _HandoffResponse(TypedDict):
     sessions: list[_Received]
     skipped: list[_Skipped]
-    root_session_id: NotRequired[str]
+    root_session_id: str
     warnings: NotRequired[list[str]]
 
 
 class ServiceHandoff:
-    """引き取りの記録だけを書く。所有はファイルに残るため、担当を持つプロセスを要しない。  pyfltr: allow-comment"""
-
     def __init__(self, directory: pathlib.Path, requests: StartRequests) -> None:
         self.directory = directory
         self.start_requests = requests
 
+    def _activity(self, previous: str) -> Literal["不明", "稼働中", "終了"]:
+        root = self.directory.parent.parent
+        if agents_db.seat(previous, root) is None:
+            return session_activity.root_activity(previous, state_root=root)["status"]
+        record = session_registry.resolve_conversation(previous, state_root=root)
+        if record.state is session_registry.Resolution.MISSING:
+            return "不明"
+        return "稼働中" if record.phase in session_registry.ACTIVE_PHASES else "終了"
+
+    @staticmethod
+    def running(previous: str) -> ActionableError:
+        return ActionableError(
+            Check.OWNER.explain(f"前任の会話 {previous} が稼働中です"),
+            next_action="前任の会話を終了し、同じ前任を指定して再実行する",
+        )
+
     async def _require_predecessor(self, previous: str) -> None:
-        status = await run_file_operation(session_activity.root_activity, previous, state_root=self.directory.parent.parent)
-        if status["status"] == "稼働中":
-            raise ActionableError(
-                Check.OWNER.explain(f"前任の会話 {previous} が稼働中です"),
-                next_action="前任の会話を終了し、同じ前任を指定して再実行する",
-            )
-        if status["status"] != "終了":
+        status = await run_file_operation(self._activity, previous)
+        if status == "稼働中":
+            raise self.running(previous)
+        if status != "終了":
             raise ActionableError(
                 Check.OWNER.explain(f"前任の会話 {previous} の終了を確認できません"),
                 next_action="前任の会話の終了を確かめ、同じ前任を指定して再実行する",
@@ -88,24 +106,16 @@ class ServiceHandoff:
             )
 
     async def _predecessors(self, successor: str, predecessor: str) -> frozenset[str]:
-        """引き取り元の会話。process-loopの交代では、途中の世代が引き取らなかった分も含めて退いた全世代を返す。
-
-        pyfltr: allow-comment
-        """
         root = self.directory.parent.parent
         retired = await run_file_operation(orchestrator_identity.retired_orchestrators, successor, root)
         if predecessor not in retired:
             await self._require_predecessor(predecessor)
-            return frozenset({predecessor})
-        # 退いた世代の活動記録は保持期限で消える。退いたことはスーパーバイザーの記録で分かるため、  # pyfltr: allow-comment
-        # 稼働中の会話だけを除く。  # pyfltr: allow-comment
-        activity = await run_file_operation(session_activity.root_activity, predecessor, state_root=root)
-        if activity["status"] == "稼働中":
-            await self._require_predecessor(predecessor)
+            return await run_file_operation(agents_db.same_worker, predecessor, root)
+        if await run_file_operation(self._activity, predecessor) == "稼働中":
+            raise self.running(predecessor)
         return retired
 
     def _outstanding(self, identifier: str) -> bool:
-        """稼働中か、受け取られていない結果か通知が残る担当か。処置済みの担当を引き取り直さない。  pyfltr: allow-comment"""
         root = self.directory.parent.parent
         record = session_registry.resolve(identifier, state_root=root)
         if record.phase in session_registry.ACTIVE_PHASES:
@@ -120,7 +130,7 @@ class ServiceHandoff:
     async def _handoff_sessions(
         self,
         successor: str,
-        manager: AgentsServerManager,
+        caller: CallerConversation,
         *,
         predecessor: str | None,
         identifier: str | None,
@@ -186,7 +196,6 @@ class ServiceHandoff:
                         if existing is None
                         else (existing.source_root, existing.source_writer)
                     )
-                    # 未案内の終了と通知は移譲前の経路に残り、後任の待機がそこから取り出す。  # pyfltr: allow-comment
                     refresh_statusline = True
                     result = await run_file_operation(
                         ownership.move, target, previous=previous, successor=successor, source=source, root=root
@@ -200,10 +209,11 @@ class ServiceHandoff:
         finally:
             if refresh_statusline and not inspect:
                 statusline_current = await run_file_operation(ownership.refresh_statusline, root)
-        response: _HandoffResponse = {"sessions": received, "skipped": skipped}
-        caller_root, _writer = manager.status_owner()
-        if caller_root is not None:
-            response["root_session_id"] = caller_root
+        response: _HandoffResponse = {
+            "sessions": received,
+            "skipped": skipped,
+            "root_session_id": caller.root_session_id,
+        }
         if not statusline_current and received:
             response["warnings"] = [
                 "移譲は確定しましたがstatusLineの参照を更新できませんでした。"

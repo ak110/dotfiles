@@ -1,26 +1,3 @@
-"""モデルを呼ばず、決めた時間だけ待って決めた結果を返す偽の`codex`。  pyfltr: allow-comment
-
-`chaos_world.py`が隔離した環境のPATHの先頭に`codex`の名前で置き、管理サービスが実プロセスとして起動する。
-標準ライブラリだけを使い、agent_toolkitを読み込まない。
-本物と同じく、会話の記録（ロールアウト）を`CODEX_HOME`へ書く。落ちた担当を続けてよいかは、この記録で決まる。
-
-依頼文に`CHAOS{...}`のJSONがあれば従う。最後の1つを使い、欄を省けば既定の値になる。
-
-- `sleep`: turnを終えるまでの秒数（既定0.2）
-- `result`: 結果の本文（既定`状態: completed`と`結果: ok`）
-- `delta`: 1秒あたりに送る途中経過の数（既定0）
-
-`CHAOS_LOG`のファイルへ、受けた操作、担当のID、PIDをJSON Linesで追記する。
-`CHAOS{...}`がない依頼（オーケストレーターの起動など）は、`CHAOS_FAULTS`の`plan`のJSONに従う。
-`CHAOS_FAULTS`のディレクトリに操作名（`/`は`-`）のファイルがある間、その操作を次のとおり乱す。
-
-`CHAOS_FAULTS`に`end-<担当のID>`のファイルを置くと、その担当のturnはすぐ終わる。
-
-- 本文が`fail`: エラーを返す
-- 本文が`hang`: 応答しない
-- 本文が`exit`: 応答せずに終わる
-"""
-
 import json
 import os
 import pathlib
@@ -84,7 +61,6 @@ def _write_line(path: pathlib.Path, kind: str, payload: dict[str, object]) -> No
 
 
 def _inner_mcp(params: dict[str, object]) -> object:
-    """管理サービスが会話の中のMCPへ指定した環境変数。本物の`codex`はこれを足して起動する。  pyfltr: allow-comment"""
     config = params.get("config")
     servers = config.get("mcp_servers") if isinstance(config, dict) else None
     server = servers.get("agents_server") if isinstance(servers, dict) else None
@@ -220,7 +196,6 @@ def main() -> None:
                 server.handle(message["id"], method, message.get("params") or {})
         _record("server-end")
     else:
-        # プラグインの一覧などの照会には、何もない結果を返す。  pyfltr: allow-comment
         print(json.dumps({"marketplaces": [], "installed": []}))
 
 

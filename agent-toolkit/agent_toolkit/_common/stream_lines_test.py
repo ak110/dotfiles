@@ -17,7 +17,6 @@ from agent_toolkit._common import stream_lines
 )
 @pytest.mark.asyncio
 async def test_iter_lines_preserves_records_beyond_transport_limit(data: bytes, expected: list[bytes]) -> None:
-    """長い行、連続行、空行、UTF-8の分割とEOFの残余を欠損・重複なく返す。"""
     stream = asyncio.StreamReader(limit=8)
     stream.feed_data(data)
     stream.feed_eof()

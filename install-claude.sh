@@ -1,16 +1,9 @@
 #!/bin/bash
-# install-claude.sh - dotfiles 全体を導入できない環境へ agent-basics を導入・更新する。
-#
-# 会社マシンなど dotfiles 全体を導入できない環境向け。Claude Code と Codex へ agent-basics プラグインを導入・更新する。
+# Claude Code と Codex へ agent-basics プラグインを導入・更新する。
 # agent-toolkit はローカルでは dotfiles と一緒に使う前提のため、このスクリプトでは導入しない。
 # そのため `--basics-only` が必須であり、無しで呼ぶと何も変更せず終了コード2で終わる。
 # 黙って agent-basics だけを入れると、agent-toolkit も更新されたと誤解するためである。
-# Claude Code クラウドは install-claude-cloud.sh、claude.ai・Cowork は公開 marketplace を使う。
-#
-# 使い方: Claude Code、Codex、python3 をインストールしたあとで以下を実行する。
-#   curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude.sh | bash -s -- --basics-only
-#
-# テスト時は DOTFILES_RAW_BASE_URL 環境変数でリポジトリのファイルの取得元を差し替え可能。
+# pyfltr: allow-comment(判断の理由)
 
 set -euo pipefail
 
@@ -35,9 +28,7 @@ _require_command() {
     fi
 }
 
-# 失敗すると導入を続けられない Claude CLI の更新を実行する。
-# 成功時は標準出力を抑える。CLI が失敗診断を標準出力へ書く場合があるため、失敗時は捕捉した標準出力も表示する。
-# 標準エラーは捕捉せずそのまま出力し、成功時の警告表示を従来どおり保つ。
+# CLI が失敗診断を標準出力へ書く場合があるため、失敗時は捕捉した標準出力も表示する。 pyfltr: allow-comment(外部制約)
 _run_required_claude() {
     local output=""
     local status=0
@@ -169,9 +160,8 @@ _prepare_codex_marketplace() {
 }
 
 # marketplace upgrade は同じmarketplaceの全プラグインのcacheを入れ替える。
-# agent-toolkitを導入済みの端末（dotfiles全体を入れた端末）では、起動中のセッションが旧versionのパスを参照し続けるため、
-# このインストーラーが更新しないagent-toolkitのcacheも更新前後で退避・復元する。
 # _restore_codex_plugin_caches・_snapshot_codex_plugin_cachesは大域変数を読むため、関数内のlocalで対象を切り替える。
+# pyfltr: allow-comment(外部制約)
 _with_codex_marketplace_plugin() {
     local plugin="$1"
     local CODEX_PLUGIN_CACHE_ROOT="${CODEX_PLUGIN_CACHE_ROOT%/*}/$plugin"
@@ -213,10 +203,9 @@ _upgrade_codex_marketplace() {
     return "$status"
 }
 
-# 旧versionはCODEX_HOME直下の固定の退避先へ移動する。別ボリュームではmvが複製する。
-# 中断した実行が残した退避は、次回の実行が_restore_codex_plugin_cachesで戻す。
 # 目標versionはCLIが置き換えるため元の場所に残して複製し、plugin addの失敗時に戻せるようにする。
 # 移動できない旧versionも元の場所に残して複製し、CLIが途中まで消した場合に復元で補えるよう~copiedの印を付ける。
+# pyfltr: allow-comment(判断の理由)
 _snapshot_codex_plugin_caches() {
     local destination="$1"
     local target_version="$2"
@@ -226,7 +215,6 @@ _snapshot_codex_plugin_caches() {
     mkdir -p "$destination" || return 1
     for cache in "$CODEX_PLUGIN_CACHE_ROOT"/*; do
         [ -d "$cache" ] && [ ! -L "$cache" ] || continue
-        # 復元途中の複製（~restoring）など、バージョン番号でない名前は退避しない。
         case "${cache##*/}" in *'~'*) continue ;; esac
         if [ "${cache##*/}" != "$target_version" ]; then
             if [ "$copy_only" -eq 0 ]; then mv "$cache" "$destination/" 2>/dev/null || true; fi
@@ -240,9 +228,6 @@ _snapshot_codex_plugin_caches() {
     done
 }
 
-# 退避したキャッシュにあって元のパスに無いファイルとディレクトリを補う。
-# 元のパスに残るファイルはCLIが消せなかった使用中のファイルであり、置き換えずに残す。
-# 各ファイルは隣で複製を仕上げてから名前の変更で置き、途中で止まっても欠けたファイルを元の名前で残さない。
 _complete_codex_plugin_cache() {
     local saved="$1"
     local destination="$2"
@@ -283,9 +268,7 @@ _restore_codex_plugin_caches() {
         [ -d "$saved" ] || continue
         version=${saved##*/}
         destination="$CODEX_PLUGIN_CACHE_ROOT/$version"
-        # キャッシュの置き換えに失敗した場合は印を残し、次回の実行も途中まで消えた元のパスより退避した内容を優先する。
         replace_marker="$saved_root/$version~replace"
-        # 複製で退避した使用中のプラグインキャッシュは使用中のファイルが残って置き換えられないため、元のパスに無いファイルだけを補う。
         copied_marker="$saved_root/$version~copied"
         staging="$destination~restoring"
         rm -rf "$staging" || return 1
@@ -305,24 +288,17 @@ _restore_codex_plugin_caches() {
             mv "$saved" "$destination" || return 1
             rm -f "$replace_marker" "$copied_marker" || return 1
         else
-            # 別ボリュームのmvは複製と削除を兼ね、途中の失敗で元のパスに不完全なキャッシュが残り得るため、
-            # 複製を仕上げてから元のパスへ置き、その後に退避を削除する。
             cp -a "$saved" "$staging" || return 1
             mv "$staging" "$destination" || return 1
             rm -f "$replace_marker" "$copied_marker" || return 1
             rm -rf "$saved" || return 1
         fi
     done
-    # プラグインキャッシュを元のパスへ戻した直後に中断すると、対応する退避の無い印だけが残る。
     rm -f "$saved_root"/*~replace "$saved_root"/*~copied || return 1
     rmdir "$saved_root" || return 1
     rmdir "${saved_root%/*}" "${saved_root%/*/*}" 2>/dev/null || true
 }
 
-# 期待するバージョンはGitHubのmarketplace（ak110/dotfiles）を登録したCodexが取得したmanifestから読む。
-# dotfilesのpost-applyはローカルの作業ツリーをmarketplaceとして登録し、そのバージョンを期待値にする。
-# 単体インストーラーは作業ツリーを前提にできないため、配布元の違いをそのまま残す。
-# 旧versionのcacheを退避して復元するのは、起動中のCodexのセッションが旧versionのskillsを参照し続けるためである。
 _install_codex_basics() {
     local expected_version=""
     local before_state=""
@@ -383,7 +359,6 @@ _install_codex_basics() {
             fi
         fi
     fi
-    # 既存セッションが参照する全旧パスを関数の終了時に成立させるため、復旧は保護区間の終端で行う。
     if ! _restore_codex_plugin_caches "$CODEX_SAVED_ROOT" "$expected_version" 0; then
         echo "Codex plugin更新後の旧cache復旧に失敗しました。退避先を保持します: $CODEX_SAVED_ROOT" >&2
         echo "$CODEX_SAVED_CACHE_RETRY" >&2

@@ -93,7 +93,6 @@ def migrate(initial: Subscriptions) -> None:
         message = "chore: migrate X research subscriptions"
         if migrated != existing:
             _save(notes, migrated, message)
-        # 直前にcommitまで成功しpushに失敗した場合も、設定を消す前に同期する。  # pyfltr: allow-comment
         transaction.commit(message, [])
         _check_push(notes)
 

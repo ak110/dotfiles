@@ -1,4 +1,6 @@
-"""元の命令の形は、Windows PowerShell 5.1とPowerShell 7.7.1`%CMDCMDLINE%`の実物に合わせる。  pyfltr: allow-comment"""
+"""元の命令の形は、Windows PowerShell 5.1とPowerShell 7.7.1`%CMDCMDLINE%`の実物に合わせる。
+pyfltr: allow-comment(外部制約)
+"""
 
 import json
 import os
@@ -89,7 +91,6 @@ def test_ambiguous_or_cut_values_are_refused(command_line: str) -> None:
     with pytest.raises(ActionableError) as caught:
         batch_arguments.recover(_CUT, command_line)
     assert "--note-file" in caught.value.next_action
-    # Windowsが置き換えた命令では、断る理由によらずcmd.exeごと終える。  # pyfltr: allow-comment
     assert isinstance(caught.value, batch_arguments.WrappedCommandError) is command_line.startswith(f'{_CMD} /c ""{_ATK}"')
 
 
@@ -127,7 +128,6 @@ def _plugin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         )
         launcher.chmod(0o755)
         monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
-    # 導入済みのランチャーを使わず、環境で変わらない起動の経路だけを確かめる。  # pyfltr: allow-comment
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("UV_PYTHON_DOWNLOADS", "never")
@@ -165,7 +165,6 @@ def test_batch_entry_keeps_values_given_by_powershell(plugin: Path, tmp_path: Pa
 @pytest.mark.skipif(os.name != "nt", reason="cmd.exeが命令を分ける動作を確かめる")
 def test_batch_entry_never_runs_with_a_cut_value_and_leaves_cmd_syntax_alone(plugin: Path, tmp_path: Path) -> None:
     atk = f"{plugin}\\scripts\\atk.cmd"
-    # 値の`&`から後ろは実行されず、断ったことが終了コードで呼び出し元へ届く。  # pyfltr: allow-comment
     for value in ("100&hostname", 'say "x & hostname & rem " y', '{"prompt": "a & echo RAN & rem "}', 'say "x" y'):
         assert _run("powershell.exe", f"& '{atk}' wi '{value}'", tmp_path) == (2, [])
     for command in (f'cmd /c "`"{atk}`" wi \'a`nb\' --last"', f'cmd /c "cd . && `"{atk}`" wi a`nb"'):
@@ -184,7 +183,8 @@ def test_powershell_entry_keeps_values_piped_input_and_output_after_a_diagnostic
 ) -> None:
     value = "'1行目 100%OS% \"q\" a&b\n2行目'"
     entry = f"'日本語','2行目' | & '{plugin}/scripts/atk.ps1' --stdin {value} 2>&1"
-    # UTF-8のコンソールの5.1は、パイプの先頭へBOMを足す。端末の設定によらず、その条件で確かめる。  # pyfltr: allow-comment
+    # UTF-8のコンソールの5.1は、パイプの先頭へBOMを足す。端末の設定によらず、その条件で確かめる。
+    # pyfltr: allow-comment(外部制約)
     console = "[Console]::InputEncoding = [Text.Encoding]::UTF8"
     status, lines = _run(shell, f"{console}\n$before = $OutputEncoding\n{entry}\n$before -eq $OutputEncoding", tmp_path)
     arguments, stdin = json.loads(next(line for line in lines if line.startswith("[[")))

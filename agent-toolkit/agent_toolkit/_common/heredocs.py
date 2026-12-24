@@ -94,7 +94,6 @@ def heredoc_bodies(command: str) -> list[HeredocBody]:
 
 @functools.lru_cache(maxsize=256)
 def _cached_heredoc_bodies(command: str) -> tuple[HeredocBody, ...]:
-    """引用と置換の入れ子を行をまたいで保ち、コマンドの位置にあるheredocだけを返す。  pyfltr: allow-comment"""
     if "<<" not in command:
         return ()
     bodies: list[HeredocBody] = []
@@ -192,8 +191,7 @@ def mask_heredoc_bodies(command: str) -> str:
     """heredocの本文と終端行を空白に置き換える。
 
     本文の文書の文字列（`pkill`などの禁止語）を実行するコマンドとみなして誤って遮断しないためである。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     masked = list(command)
     for body in heredoc_bodies(command):

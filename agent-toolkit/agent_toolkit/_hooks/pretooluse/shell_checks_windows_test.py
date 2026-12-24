@@ -1,5 +1,3 @@
-"""shell_checks_windowsの契約テスト。"""
-
 import sys
 
 import pytest
@@ -9,10 +7,8 @@ from agent_toolkit._testing.shell_checks_support import _existing_work_contract 
 
 
 class TestBashWindowsDriveLetterPath:
-    """WindowsのGit BashでPATHへドライブ文字形式の要素を加えるコマンドの警告（warn）。
-
-    Git BashのPATHはコロン区切りで、`C:/x`は`C`と`/x`の2要素に分かれて意図したディレクトリが検索されない。
-    hookの子プロセスは実行環境のプラットフォームで動くため、`sys.platform`を差し替えて判定関数を直接呼ぶ。
+    """Git BashのPATHはコロン区切りで、`C:/x`は`C`と`/x`の2要素に分かれて意図したディレクトリが検索されない。
+    pyfltr: allow-comment(外部制約)
     """
 
     @pytest.mark.parametrize(

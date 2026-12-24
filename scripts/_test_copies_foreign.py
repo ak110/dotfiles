@@ -1,5 +1,3 @@
-"""`check_test_copies.py`のうち、TypeScriptとRustの試験関数を字句から部分解析する部分。  pyfltr: allow-comment"""
-
 import dataclasses
 import re
 
