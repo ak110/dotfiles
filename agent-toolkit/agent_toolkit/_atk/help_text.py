@@ -597,11 +597,69 @@ for _command, _result_line in (
     HELP[_command]["description"] = _with_result_line(HELP[_command]["description"], _result_line)
 
 for _command in _outcome.READ_ONLY_COMMANDS - {"atk agents wait"}:
-    _non_failure = "終了コード1（該当0件）" if _command in _outcome.NO_MATCH_COMMANDS else None
-    HELP[_command]["description"] = with_read_only_result(HELP[_command]["description"], non_failure=_non_failure)
+    HELP[_command]["description"] = with_read_only_result(HELP[_command]["description"])
+
+
+MAIN_OPTIONS: dict[str, tuple[str, ...]] = {
+    "atk wi add": ("--body-file", "--question-file", "--type", "--source", "--target-repo", "--depends-on", "--dry-run"),
+    "atk wi list": ("--state", "--target-repo", "--type", "--summary-only", "--selection-candidates"),
+    "atk wi show": ("--section", "--summary-only", "--history", "--all"),
+    "atk wi grep": ("--fixed-strings", "--state", "--target-repo", "--summary-only", "--files-with-matches"),
+    "atk wi edit": ("--append", "--body-file", "--detail", "--dry-run"),
+    "atk wi adopt": ("--note", "--note-file", "--commit"),
+    "atk wi reject": ("--note", "--note-file"),
+    "atk wi return-to-inbox": ("--cooldown-until", "--cooldown-reason", "--recheck"),
+}
+"""一覧に先に出す任意の引数。ない操作は、定義した順に出す。  pyfltr: allow-comment"""
+_FORM_WIDTH = 150
+
+
+def _argument_text(action: argparse.Action) -> str:
+    choices = [str(value) for value in action.choices or ()]
+    name = action.metavar or ("|".join(choices) if 0 < len(choices) <= 4 else action.dest.upper())
+    name = name if isinstance(name, str) else " ".join(name)
+    if not action.option_strings:
+        return f"[{name}...]" if action.nargs == "*" else f"[{name}]" if action.nargs == "?" else f"<{name}>"
+    option = next((value for value in action.option_strings if value.startswith("--")), action.option_strings[0])
+    return option if action.nargs == 0 else f"{option} {name}"
+
+
+def argument_form(parser: argparse.ArgumentParser) -> str:
+    """一覧に出す1行の引数の形を、引数の定義から作る。入りきらない任意の引数は`…`で略す。  pyfltr: allow-comment"""
+    shown = [
+        action
+        for action in parser._actions
+        if action.help != argparse.SUPPRESS and action.dest != "help" and not isinstance(action, argparse._SubParsersAction)
+    ]
+    grouped = [
+        [action for action in group._group_actions if action in shown]
+        for group in parser._mutually_exclusive_groups
+        if group.required
+    ]
+    parts = [_argument_text(action) for action in shown if not action.option_strings]
+    parts += ["(" + " | ".join(map(_argument_text, group)) + ")" for group in grouped if group]
+    parts += [_argument_text(action) for action in shown if action.option_strings and action.required]
+    exclusive = [action for group in grouped for action in group]
+    optional = [action for action in shown if action.option_strings and not action.required and action not in exclusive]
+    main = MAIN_OPTIONS.get(parser.prog, ())
+    optional.sort(key=lambda action: next((main.index(name) for name in action.option_strings if name in main), len(main)))
+    form = " ".join(parts)
+    for action in optional:
+        part = f"[{_argument_text(action)}]"
+        if len(form) + len(part) > _FORM_WIDTH:
+            return f"{form} …"
+        form = f"{form} {part}".strip()
+    return form
 
 
 class JapaneseHelpFormatter(argparse.HelpFormatter):
+    @typing.override
+    def _format_action(self, action: argparse.Action) -> str:
+        text = super()._format_action(action)
+        parser = getattr(action, "listed_parser", None)
+        form = argument_form(parser) if parser is not None else ""
+        return f"{text}{' ' * (self._current_indent + 2)}{form}\n" if form else text
+
     def _format_usage(self, *args: Any, **kwargs: Any) -> str:
         return super()._format_usage(*args, **kwargs).replace("usage: ", "使い方: ", 1)
 
@@ -641,10 +699,6 @@ class GuidedSubcommandParser(argparse.ArgumentParser):
 
     @typing.override
     def _check_value(self, action: argparse.Action, value: Any) -> None:
-        if action.dest == "agents_subcommand" and value == "send_message":
-            raise argparse.ArgumentError(
-                action, "CLIでの追送はsend-messageです。次の操作: `atk agents send-message --schema`で引数を確かめて実行する"
-            )
         if action.dest == "agents_subcommand" and value in _MCP_ONLY_AGENTS_OPERATIONS:
             raise argparse.ArgumentError(
                 action,
@@ -783,5 +837,7 @@ def add_command(
         **kwargs,
     )
     parser = _configure_parser(parser)
+    # 引数はこの後に登録されるため、一覧を表示する時に読む。  # pyfltr: allow-comment
+    subparsers._choices_actions[-1].__dict__["listed_parser"] = parser
     parser.set_defaults(_help_parser=None)
     return parser

@@ -31,6 +31,7 @@ lazy from agent_toolkit._agents_server import wait_journal as _wait_journal
 lazy from agent_toolkit._agents_server import wait_origins as _wait_origins
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
 lazy from agent_toolkit._atk import agents_exit_session as _agents_exit_session  # noqa: E402
+lazy from agent_toolkit._atk import argv_aliases as _argv_aliases
 lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import config as _config_cmd  # noqa: E402
 lazy from agent_toolkit._atk import config_local_migration as _config_local_migration
@@ -355,7 +356,7 @@ def _main(
     _inherited_venv.strip_inherited_venv(os.environ)
     # Windowsのcp932環境で日本語出力が文字化けする事象を根本回避するためUTF-8を強制する。
     _outcome.force_utf8_stdio()
-    raw_argv = argv if argv is not None else sys.argv[1:]
+    raw_argv = _argv_aliases.resolve(list(argv if argv is not None else sys.argv[1:]))
     if not _output_capture_active and "_ARGCOMPLETE" not in os.environ:
         from agent_toolkit._atk.loop import orchestrator_identity  # noqa: PLC0415
 

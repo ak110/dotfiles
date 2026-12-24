@@ -255,6 +255,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     )
     show_parser.add_argument(
         "--format",
+        type=lambda value: "jsonl" if value == "json" else value,
         choices=("tsv", "jsonl", "summary"),
         default="tsv",
         help="出力形式。tsvは先頭にrow-idを付けたTSV、jsonlはrow-idとデコード済み各列のJSON Lines。"

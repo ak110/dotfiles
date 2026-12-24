@@ -1,9 +1,9 @@
 """atk (agent-toolkit `atk wi`) のgrepサブコマンドのテスト。
 
 本文全体（frontmatter含む）の正規表現検索・大文字小文字無視・各種フィルター
-（target-repo・type・status・answered・source）・該当0件時のexit 1・不正な正規表現時のexit 2の
+（target-repo・type・status・answered・source）・該当0件時のexit 0・不正な正規表現時のexit 2の
 単体テストに加え、件数・ファイル名・要約の出力形式と固定文字列の検索が行の列挙と同じ項目選択へ
-作用することを確かめるテストを集約する。共通ヘルパーは`atk_test.py`から再利用する。
+作用することを確かめるテストを集約する。共通ヘルパーは`atk_test.py`から再利用する。  pyfltr: allow-comment
 """
 
 import collections
@@ -82,7 +82,7 @@ class TestGrepBasic:
 
         assert _run_wi(["grep", "-E", "-F", "alpha|beta"], tmp_path, capsys)[0] == 2
 
-    def test_grep_matches_body_and_frontmatter_lines_and_exits_1_without_match(
+    def test_grep_matches_body_and_frontmatter_lines_and_succeeds_without_match(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         notes = _setup_notes(tmp_path)
@@ -93,7 +93,7 @@ class TestGrepBasic:
         code, out, _ = _run_wi(["grep", "searchword"], tmp_path, capsys)
         assert code == 0
         assert "fb-002.md" in out
-        assert _run_wi(["grep", "nonexistent"], tmp_path, capsys)[:2] == (1, "")
+        assert _run_wi(["grep", "nonexistent"], tmp_path, capsys)[:2] == (0, "")
 
     @pytest.mark.parametrize("extra", [0, 1])
     def test_default_line_budget_counts_utf8_prefix_and_newline(
@@ -138,7 +138,7 @@ class TestGrepBasic:
         code, out, _ = _run_wi(["grep", "uppercase", "-i"], tmp_path, capsys)
         assert code == 0
         assert "fb-001.md" in out
-        assert _run_wi(["grep", "uppercase"], tmp_path, capsys)[:2] == (1, "")
+        assert _run_wi(["grep", "uppercase"], tmp_path, capsys)[:2] == (0, "")
 
 
 class TestGrepFilters:
@@ -356,7 +356,7 @@ class TestGrepOutputForms:
         assert listed[2] == listed[3] and len(listed[3]) == 2
 
     @pytest.mark.parametrize("option", ["-c", "--count", "-l", "--files-with-matches", "--summary-only"])
-    def test_grep_output_form_no_match_exits_1(
+    def test_grep_output_form_no_match_succeeds(
         self,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
@@ -366,7 +366,7 @@ class TestGrepOutputForms:
 
         code, out, err = _run_wi(["grep", option, "nonexistent", "--target-repo=all"], tmp_path, capsys)
 
-        assert code == 1
+        assert code == 0
         assert out == ""
         assert any(line.startswith("該当0件: ") for line in err.splitlines())
         assert not any(line.startswith("失敗: ") for line in err.splitlines())
@@ -448,7 +448,7 @@ class TestGrepFixedStrings:
         assert code == 0
         assert out.splitlines() == [f"{_FIXED_TIMESTAMP}-001.md"]
 
-    def test_grep_fixed_strings_no_match_exits_1(
+    def test_grep_fixed_strings_no_match_succeeds(
         self,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
@@ -457,7 +457,7 @@ class TestGrepFixedStrings:
 
         code, out, err = _run_wi(["grep", "-F", "[invalid(regex"], tmp_path, capsys)
 
-        assert code == 1
+        assert code == 0
         assert out == ""
         assert any(line.startswith("該当0件: ") for line in err.splitlines())
 
@@ -532,7 +532,7 @@ class TestGrepMultiplePatterns:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "match.md", body="alpha")
         code, output, error = _run_wi(["grep", "-e", patterns[0], "-e", patterns[1], *option], tmp_path, capsys)
-        assert code == (2 if "[" in patterns else 1)
+        assert code == (2 if "[" in patterns else 0)
         assert not output
         assert ("正規表現が不正です" if code == 2 else "該当0件: ") in error
 

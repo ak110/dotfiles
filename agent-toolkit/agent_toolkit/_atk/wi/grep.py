@@ -2,6 +2,7 @@ import argparse
 import json
 import pathlib
 import re
+import sys
 from typing import NotRequired
 
 from agent_toolkit._atk import outcome as _outcome
@@ -65,10 +66,8 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
     `--type`・`--state`・`--answered`・`--source`・`--target-repo`は
     `list`サブコマンドと同じ選択肢と、省略時に使う値を採用する。パターンはPythonの正規表現（`re`モジュール）
     として解釈し、`--fixed-strings`指定時は全文字を文字そのものとして扱う。`--ignore-case`指定時は大文字小文字を無視する。
-    該当0件の場合は1、該当1件以上で0を返す。
-    非エラーの真偽判定を終了コードで表現し、検索処理自体の失敗とは区別する。
-    整数で返すことで、`main`が戻り値から終了コードを確定する。
-    検索結果を返す途中では`SystemExit`を送出しない。
+    該当0件も正常な結果なので0を返し、標準エラーの`該当0件: `の行で伝える。
+    対象のリポジトリを作業ツリーから決めた時は、その対象を標準エラーへ示す。
     パターンが不正な正規表現の場合は`args.subparser.error()`でexit 2とする（既存の`edit`・
     `show`と同じ引数検証エラー時の扱いであり、こちらは意図的に共通後処理をスキップする）。
     """
@@ -79,6 +78,8 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
     filter_repo: str | None = None
     if args.target_repo is not None:
         filter_repo = resolve_repo_id(args.target_repo)
+        if getattr(args, "target_repo_defaulted", False):
+            print(f"対象: {filter_repo}（作業ツリーから決めた。全リポジトリは--target-repo=all）", file=sys.stderr)
     branch_settings = _wi_branches.registry()
     target_branch = _wi_branches.requested_filter(args, (filter_repo,) if filter_repo else (), branch_settings)
     flags = re.IGNORECASE if args.ignore_case else 0
@@ -93,11 +94,13 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         raise AssertionError("unreachable") from error  # pragma: no cover - args.subparser.error()はSystemExitを送出する
     lines_only = not (args.count or args.files_with_matches or args.summary_only)
     default_lines = _DefaultLines() if lines_only and args.status is None else None
+    omitted = "all" if args.all_states else (WI_STATE_ADOPTED, WI_STATE_REJECTED) if ranged else "active"
+    status = args.status or omitted
     matched_files = 0
     matched_lines = 0
     for path, entry_repo, text, state, entry_type in _wi_entries.select_entries(
         private_notes,
-        status=args.status or ((WI_STATE_ADOPTED, WI_STATE_REJECTED) if ranged else "active"),
+        status=status,
         target_repo=filter_repo,
         entry_type=args.type or "all",
         answered=args.answered or "all",
@@ -139,7 +142,7 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
             print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
     if matched_files == 0:
         _outcome.report_no_match("検索条件に一致する行は無い。検索は正常に完了した")
-        return 1
+        return 0
     if default_lines is not None:
         default_lines.write(matched_files, matched_lines)
     return 0

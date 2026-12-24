@@ -38,12 +38,6 @@ def test_mcp_only_operations_are_actionable_errors(operation: str, capsys: pytes
     assert "ALL_TOOLS" in captured.err
 
 
-def test_mcp_tool_name_guides_to_cli_send_message(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit, match="2"):
-        atk.main(["agents", "send_message"])
-    assert "atk agents send-message --schema" in capsys.readouterr().err
-
-
 @pytest.mark.parametrize(
     "operation",
     [
