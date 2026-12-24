@@ -36,6 +36,7 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
 
 CONNECTION_REJECTED_MESSAGE = "Codex connection rejected the request"
+SILENT_START_LIMIT = codex_rpc.RESPONSE_TIMEOUT
 
 
 class CodexTurnsMixin:
@@ -145,7 +146,9 @@ class CodexTurnsMixin:
         if session.codex_reply_start is None:
             await self._fail_stopped_start(session, client)
 
-    async def _fail_stopped_start(self: CodexManager, session: SessionState, client: Any) -> None:
+    async def _fail_stopped_start(
+        self: CodexManager, session: SessionState, client: Any, late_reply: codex_types.LateReply | None = None
+    ) -> None:
         """応答を失ったturnを、動かしていたApp Serverが終わっているか答えないままなら失敗で終える。  pyfltr: allow-comment
 
         どちらも終了の通知が届かないため、実行中のまま残すと担当も待つ側も止まり続ける。
@@ -157,9 +160,17 @@ class CodexTurnsMixin:
         if failure is not None:
             await self._handle_client_failure(failure, client)
         else:
-            self._schedule(self._stop_silent_start(session, client, session.turn_seq))
+            self._schedule(self._stop_silent_start(session, client, session.turn_seq, late_reply))
 
-    async def _stop_silent_start(self: CodexManager, session: SessionState, client: Any, turn_seq: int) -> None:
+    async def _stop_silent_start(
+        self: CodexManager,
+        session: SessionState,
+        client: Any,
+        turn_seq: int,
+        late_reply: codex_types.LateReply | None,
+    ) -> None:
+        """追送は開始を確かめるまで通知を結び付けられないため、止める前にもう一度App Serverへ尋ねる。  pyfltr: allow-comment"""
+
         def silent() -> bool:
             return (
                 self._clients.get(session.session_id) is client
@@ -169,10 +180,21 @@ class CodexTurnsMixin:
             )
 
         with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(codex_rpc.RESPONSE_TIMEOUT), self._condition:
+            async with asyncio.timeout(SILENT_START_LIMIT), self._condition:
                 await self._condition.wait_for(lambda: not silent())
+        if late_reply is not None and silent():
+            reply, lookup = late_reply
+            session.codex_reply_start = reply
+            try:
+                turn = await lookup()
+                if turn is not None and silent():
+                    await self._record_started_reply(session, client, reply, turn["id"], turn)
+            finally:
+                session.codex_reply_start = None
+            if silent() and (failure := client.reader_failure) is not None:
+                await self._handle_client_failure(failure, client)
         if silent():
-            client.stop_unresponsive(f"turn/startの後の{codex_rpc.RESPONSE_TIMEOUT:.0f}秒、turnの開始も終了も知らせない")
+            client.stop_unresponsive(f"turn/startの後の{SILENT_START_LIMIT:.0f}秒、turnの開始を確かめられない")
 
     async def _start_turn(
         self: CodexManager,
