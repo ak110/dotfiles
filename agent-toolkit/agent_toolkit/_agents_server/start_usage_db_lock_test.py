@@ -106,6 +106,7 @@ async def test_start_propagates_non_lock_usage_db_error_without_waiting(
         lambda _model_type, **_kwargs: [("claude", "sonnet", "high")],
     )
 
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "100")
     db_path.write_bytes(b"not a valid sqlite3 database")
 
     started = time.monotonic()

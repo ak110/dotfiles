@@ -7,11 +7,8 @@ from pytilpack import modelcheck
 
 from agent_toolkit._atk import lane_merge_queue, lane_records, merge_queue_settings, publisher_gate
 from agent_toolkit._atk.wi import deferred_merge, entries
-from agent_toolkit._testing import interleaving_mutants
+from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 
-_MUTANT = interleaving_mutants.selected(
-    "AGENT_TOOLKIT_MERGE_QUEUE_INTERLEAVINGS_MUTANT", ("push-without-lease", "skip-reread", "adopt-before-check")
-)
 _BASE = "base"
 _CHANGES = {"x": "X.md", "y": "Y.md"}
 
@@ -80,7 +77,7 @@ class _World:
         ]
         return {"base": base, "entries": rows, "unfit": [], "waiting": []}
 
-    def verify(self, tree: pathlib.Path, _argv: list[str], candidate: str) -> None:
+    def verify(self, tree: pathlib.Path, _argv: list[str], candidate: str, **_options: Any) -> None:
         if tree.name == "bad":
             raise ValueError("不合格")
         modelcheck.step("wis", write=False, label="verify:end")
@@ -139,46 +136,27 @@ def _install(monkeypatch: pytest.MonkeyPatch, world: _World, *, kill: bool) -> N
         monkeypatch.setattr(lane_merge_queue, "_settle", stopped)
 
 
-def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
-    if _MUTANT == "push-without-lease":
+def _without_lease(git: Any) -> Any:
+    def run(tree: pathlib.Path, *argv: str) -> str:
+        if argv[0] == "push":
+            modelcheck.step("develop", write=True, label="push")
+            git.__self__._move(argv[4].partition(":")[0])
+            return ""
+        return git(tree, *argv)
 
-        def without_lease(git: Any) -> Any:
-            def run(tree: pathlib.Path, *argv: str) -> str:
-                if argv[0] == "push":
-                    modelcheck.step("develop", write=True, label="push")
-                    world._move(argv[4].partition(":")[0])
-                    return ""
-                return git(tree, *argv)
-
-            return run
-
-        interleaving_mutants.replace(monkeypatch, lane_records, "git", _MUTANT, without_lease)
-    elif _MUTANT == "skip-reread":
-        interleaving_mutants.replace(
-            monkeypatch,
-            lane_merge_queue,
-            "_chosen",
-            _MUTANT,
-            lambda _real: (
-                lambda current, chosen: [{**item, "landed": False} for item in _all_entries(world) if item["branch"] in chosen]
-            ),
-        )
-    elif _MUTANT == "adopt-before-check":
-        interleaving_mutants.replace(
-            monkeypatch,
-            lane_merge_queue,
-            "verify",
-            _MUTANT,
-            lambda real: (
-                lambda tree, argv, candidate: (
-                    world.adopt(tree, filenames=[_CHANGES[name] for name in world.contents[candidate]]),
-                    real(tree, argv, candidate),
-                )
-            ),
-        )
+    return run
 
 
-def _all_entries(_world: _World) -> list[lane_merge_queue.Entry]:
+def _adopt_first(verify: Any) -> Any:
+    def run(tree: pathlib.Path, argv: list[str], candidate: str) -> None:
+        world = verify.__self__
+        world.adopt(tree, filenames=[_CHANGES[name] for name in world.contents[candidate]])
+        verify(tree, argv, candidate)
+
+    return run
+
+
+def _all_entries() -> list[lane_merge_queue.Entry]:
     return [
         {
             "branch": name,
@@ -194,17 +172,57 @@ def _all_entries(_world: _World) -> list[lane_merge_queue.Entry]:
     ]
 
 
+MUTANTS = Mutants(
+    "AGENT_TOOLKIT_MERGE_QUEUE_INTERLEAVINGS_MUTANT",
+    (
+        Mutant(
+            "push-without-lease",
+            "統合先が候補を作った時のままかを確かめずにpushする。",
+            "性質12: 入っていた変更が統合先から消えた",
+            (Swap(lane_records, "git", _without_lease),),
+            ("test_two_workers_never_lose_or_repeat_a_change[other-change]",),
+        ),
+        Mutant(
+            "skip-reread",
+            "検証の後に列を読み直した結果を使わない。",
+            "性質13: 検証の間に取り消した変更が入った",
+            (
+                Swap(
+                    lane_merge_queue,
+                    "_chosen",
+                    lambda _real: lambda _current, chosen: [item for item in _all_entries() if item["branch"] in chosen],
+                ),
+            ),
+            ("test_two_workers_never_lose_or_repeat_a_change[canceled]",),
+        ),
+        Mutant(
+            "adopt-before-check",
+            "検証の前に採用する。",
+            "性質14: 入っていないX.mdを採用した",
+            (Swap(lane_merge_queue, "verify", _adopt_first),),
+            ("test_two_workers_never_lose_or_repeat_a_change[same-changes]",),
+        ),
+    ),
+)
+
+
 @pytest.mark.parametrize(
     "second, cancel, kill",
     [(("x", "y"), False, False), (("y",), False, False), (("y",), True, False), (("x", "y"), False, True)],
     ids=["same-changes", "other-change", "canceled", "killed-after-push"],
 )
 def test_two_workers_never_lose_or_repeat_a_change(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, second: tuple[str, ...], *, cancel: bool, kill: bool
+    request: pytest.FixtureRequest,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    second: tuple[str, ...],
+    *,
+    cancel: bool,
+    kill: bool,
 ) -> None:
     world = _World()
     _install(monkeypatch, world, kill=kill)
-    _mutate(monkeypatch, world)
+    MUTANTS.apply(request)
 
     def setup() -> None:
         world.reset()

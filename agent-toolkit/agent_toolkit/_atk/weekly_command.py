@@ -14,6 +14,7 @@ from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
 from agent_toolkit._common import file_lock, session_review, storage_locations, usage_settings, weekly_work
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.process_tree import run_with_timeout
 from agent_toolkit._common.rejection import Check
 
@@ -196,7 +197,7 @@ def install(explicit: str | None) -> int:
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         outcome.report_failure(
             f"週次の定時起動を登録できない: {error}",
-            next_action="`--atk-command`へ更新で消えない`atk`の絶対パスを指定するか、診断の原因を直して再実行する",
+            next_action=for_error(error, hint="`atk`の場所が理由なら、`--atk-command`へ更新で消えない絶対パスを指定する"),
         )
         return 1
     outcome.report_success(f"systemdのユーザータイマー{UNIT_NAME}.timerへ15分ごとの`{atk} weekly run`を登録した")
@@ -224,7 +225,7 @@ def uninstall() -> int:
                 (directory / name).unlink(missing_ok=True)
             _run(["systemctl", "--user", "daemon-reload"])
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-        outcome.report_failure(f"週次の定時起動を解除できない: {error}", next_action="診断の原因を直して再実行する")
+        outcome.report_failure(f"週次の定時起動を解除できない: {error}", next_action=for_error(error))
         return 1
     outcome.report_success("週次の定時起動の登録を解除した")
     return 0

@@ -67,12 +67,14 @@ def test_expired_backups_are_deleted_and_recent_ones_are_announced(
     assert (repository / "kept.txt").read_text(encoding="utf-8") == "current\n"
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 2
-    assert lines[0] == f"通知から7日を過ぎた退避1件を削除した: {old}"
-    assert "退避が3件ある（未コミット内容の退避は最初の通知 2026-12-05から7日で自動削除）" in lines[1]
+    assert lines[0] == f"通知から7日を過ぎた写し1件を削除した: {old}"
+    assert "更新前の内容を3件残している（写しは最初の通知 2026-12-05から7日で自動削除）" in lines[1]
     for text in (
-        f"git stash apply --index {recent}",
+        f"git stash apply {recent}",
+        f'git show "{recent}:<ファイル名>"',
+        f'git show "{recent}^3:<ファイル名>"',
         f"atk worktree-stash drop {recent}",
-        f"git switch {old_branch}",
+        f"git log {old_branch}",
         f"git branch -D {old_branch}",
     ):
         assert text in lines[1]
@@ -193,7 +195,7 @@ def test_recovery_branches_are_only_announced(tmp_path: pathlib.Path, capsys: py
 
     for days in (0, 8, 30):
         assert update_dotfiles_stash.sweep(cwd=repository, now=_NOW + datetime.timedelta(days=days)) == 0
-        assert "退避が2件ある。" in capsys.readouterr().out
+        assert "更新前の内容を2件残している。" in capsys.readouterr().out
     assert git_repository.git_output(repository, "rev-parse", f"refs/heads/{resumed}") == work
     assert f"refs/heads/{untouched}" in _refs(repository)
 

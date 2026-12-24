@@ -11,6 +11,7 @@ import typing
 import venv
 
 import pytest
+from agent_toolkit._common import process_tree
 
 from pytools._internal import claude_common as _claude_common
 from pytools._internal import claude_marketplace as _claude_marketplace
@@ -413,7 +414,7 @@ def test_keeps_stale_source_environment_while_activated_python_runs(
     install_into(_cache_dir(tmp_path))
     monkeypatch.setattr(_claude_plugin_references, "scan", _REAL_SCAN)
 
-    with _common.process_scope(
+    with process_tree.process_scope(
         ["python", "-c", code],
         executable=scripts / ("python.exe" if os.name == "nt" else "python"),
         cwd=environment.parent,

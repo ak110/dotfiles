@@ -32,6 +32,7 @@ from agent_toolkit._common import (
     agents_db,
     display_time,
     model_pricing,
+    record_rows,
     session_cost_records,
     session_cost_slim,
     session_launchers,
@@ -268,7 +269,7 @@ def _read_record_file(raw_path: str) -> tuple[pathlib.Path, list[dict[str, typin
         data, omitted = read_record_tail(path)
     except FileNotFoundError as error:
         raise SessionNotFoundError(raw_path) from error
-    records, broken = session_record_format.parse_records(data.decode("utf-8", errors="replace"), include_positions=True)
+    records, broken = session_record_format.parse_records(data, include_positions=True)
     return path, records, broken, omitted
 
 
@@ -293,7 +294,7 @@ def _parsed_local_detail(context: SessionsContext, engine: str, raw_path: str) -
         if cached is not None and cached[0] == version:
             cache.move_to_end(key)
             return path, cached[1]
-    records, broken = session_record_format.parse_records(data.decode("utf-8", errors="replace"), include_positions=True)
+    records, broken = session_record_format.parse_records(data, include_positions=True)
     base = build_detail(engine, records, broken_lines=broken, subagents=None, subagents_unavailable=False)
     base["omitted_bytes"] = omitted
     base["started_at"] = None if omitted else _started_at(engine, records)
@@ -352,11 +353,8 @@ def _preceding_codex_context(path: pathlib.Path, omitted: int) -> dict[str, typi
             omitted -= len(line)
             if b'"turn_context"' not in line:
                 continue
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(entry, dict) and entry.get("type") == "turn_context":
+            entry = record_rows.decode_row(line)
+            if entry is not None and entry.get("type") == "turn_context":
                 context = entry
     return context
 

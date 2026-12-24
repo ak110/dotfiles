@@ -11,12 +11,12 @@ from collections.abc import Iterator
 from typing import Any, cast
 
 import yaml
+from agent_toolkit._atk import commit_ci
 from agent_toolkit._common import display_time, process_tree
 from session_ci_job_cache import JobCache
 
 _GITHUB_RUN = re.compile(r"https://github\.com/([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)/actions/runs/([0-9]+)")
 _OID = re.compile(r"[0-9a-f]{40}")
-_FAILURE = {"failure", "timed_out"}
 _DOTFILES_AGGREGATION = "必須checkの全実行結果確認"
 _HOOK_FIELDS = ("id", "entry", "args", "files", "exclude", "types", "types_or", "exclude_types", "stages")
 _MAX_JUNIT_BYTES = 8 * 1024 * 1024
@@ -24,6 +24,10 @@ _MAX_XML_BYTES = 64 * 1024 * 1024
 _NODE_ID = re.compile(r"(?m)^(?:CPU上限: |FAILED |ERROR )?([^\n :]+\.py::.+?)(?=: | - |\r?$)")
 _PYTEST_TRACE = re.compile(r"(?m)^([\w./-]+\.py):[0-9]+:")
 _PYTHON_TRACE = re.compile(r'(?m)^[ |]*File "([^"\n]+\.py)", line [0-9]+, in ')
+
+
+def _failed(record: dict[str, Any]) -> bool:
+    return commit_ci.conclusion_state(record.get("conclusion")) is commit_ci.State.FAILURE
 
 
 def _github(endpoint: str, *, paginate: bool = False) -> Any:
@@ -110,7 +114,7 @@ def _failure_jobs(repo: str, pages: Any, commit: str) -> tuple[list[dict[str, An
     failures = []
     aggregated = []
     for job in jobs:
-        if not isinstance(job, dict) or job.get("conclusion") not in _FAILURE:
+        if not isinstance(job, dict) or not _failed(job):
             continue
         name, identifier = job.get("name"), job.get("id")
         if not isinstance(name, str) or not _positive_integer(identifier) or job.get("head_sha") != commit:
@@ -118,7 +122,7 @@ def _failure_jobs(repo: str, pages: Any, commit: str) -> tuple[list[dict[str, An
         steps = [
             step["name"]
             for step in (job.get("steps") or ())
-            if isinstance(step, dict) and step.get("conclusion") in _FAILURE and isinstance(step.get("name"), str)
+            if isinstance(step, dict) and _failed(step) and isinstance(step.get("name"), str)
         ]
         if repo == "ak110/dotfiles" and steps == [_DOTFILES_AGGREGATION]:
             aggregated.append(name)
@@ -332,7 +336,7 @@ def collect(run_url: str, *, metadata_only: bool = False, job_cache: JobCache | 
                 evidence["pull_request"] = pull["number"]
         if metadata_only:
             return evidence
-        if attempt.get("conclusion") not in _FAILURE:
+        if not _failed(attempt):
             return {**evidence, "excluded": "初回試行は失敗していない"}
         if attempt.get("status") != "completed":
             job_cache = None

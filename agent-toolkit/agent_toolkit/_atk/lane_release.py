@@ -10,6 +10,7 @@ from typing import Literal, TypedDict
 
 from agent_toolkit._atk import lane_integration_input, lane_records, outcome
 from agent_toolkit._atk.managed_temp import trial_registry
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
@@ -95,7 +96,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         result = merge_release(args.target_worktree, args.release_head, args.upstream_head, args.accepted_head)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        outcome.report_failure(str(error), next_action="統合先の状態とリリースのcommitを確認する")
+        outcome.report_failure(str(error), next_action=for_error(error, hint="統合先の状態とリリースのcommitを確認する"))
         return 2
     print(json.dumps(result, ensure_ascii=False))
     return 0

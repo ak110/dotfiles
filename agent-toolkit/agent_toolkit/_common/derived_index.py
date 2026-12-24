@@ -47,10 +47,8 @@ def code_version(module: str, *, script_root: pathlib.Path | None = None, execut
             continue
         source = path.read_bytes()
         if executable_only:
-            tree = executable_tree(source)
-            sources[name] = ast.dump(tree).encode()
-            for node in ast.walk(tree):
-                pending.extend(_import_names(node))
+            sources[name], imported = _executable_code(source)
+            pending.extend(imported)
         else:
             sources[name] = source
             pending.extend(_imported_names(source, include_scripts=script_root is not None))
@@ -61,6 +59,12 @@ def code_version(module: str, *, script_root: pathlib.Path | None = None, execut
         for value in (name.encode("utf-8"), sources[name]):
             digest.update(len(value).to_bytes(8, "big") + value)
     return digest.hexdigest()
+
+
+@functools.lru_cache(maxsize=256)
+def _executable_code(source: bytes) -> tuple[bytes, tuple[str, ...]]:
+    tree = executable_tree(source)
+    return ast.dump(tree).encode(), tuple(name for node in ast.walk(tree) for name in _import_names(node))
 
 
 def _module_file(name: str, script_root: pathlib.Path | None) -> pathlib.Path | None:

@@ -13,32 +13,28 @@ import sys
 from collections.abc import Callable, Generator
 from typing import NoReturn
 
+from agent_toolkit._atk import commit_ci
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
 from agent_toolkit._atk.managed_temp import creation as _managed_temp_creation
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError as _ManagedTempError
 from agent_toolkit._atk.wait_ci_forge import (
-    _default_run_list_fn,
-    _follow_target,
-    _gh_job_list,
-    _gh_run_list,
-    _github_ci_configured,
-    _glab_job_list,
-    _glab_pipeline_list,
-    _matches_local_push_target,
-    _normalize_gitlab_pipeline,
-    _resolve_forge,
-    _resolve_sha,
-    _run_forge_json_command,
-    _waiting_run_list_fn,
+    follow_target,
+    gh_job_list,
+    gh_run_list,
+    github_ci_configured,
+    glab_job_list,
+    glab_pipeline_list,
+    matches_local_push_target,
+    normalize_gitlab_pipeline,
+    resolve_forge,
+    resolve_sha,
+    run_forge_json_command,
 )
 from agent_toolkit._atk.wait_ci_polling import (
-    _all_cancelled,
-    _all_success,
-    _discover,
-    _run_ids,
-    _wait_for_completion,
+    all_cancelled,
     wait_for_ci,
+    wait_for_completion,
 )
 from agent_toolkit._atk.wait_ci_records import (
     _FIXED_CI_RECORD,
@@ -61,11 +57,11 @@ from agent_toolkit._atk.wait_ci_records import (
     JobRecord,
     RunListError,
     RunRecord,
-    _finish,
-    _forge_error_next_action,
-    _load_baseline,
-    _validate_baseline_context,
-    _write_baseline,
+    finish,
+    forge_error_next_action,
+    load_baseline,
+    validate_baseline_context,
+    write_baseline,
 )
 from agent_toolkit._common import next_action as _next_action
 
@@ -85,18 +81,16 @@ __all__ = [
     "JobRecord",
     "RunListError",
     "RunRecord",
-    "_all_cancelled",
-    "_all_success",
-    "_default_run_list_fn",
-    "_follow_target",
-    "_gh_job_list",
-    "_gh_run_list",
-    "_github_ci_configured",
-    "_glab_job_list",
-    "_glab_pipeline_list",
-    "_normalize_gitlab_pipeline",
-    "_run_forge_json_command",
-    "_wait_for_completion",
+    "all_cancelled",
+    "follow_target",
+    "gh_job_list",
+    "gh_run_list",
+    "github_ci_configured",
+    "glab_job_list",
+    "glab_pipeline_list",
+    "normalize_gitlab_pipeline",
+    "run_forge_json_command",
+    "wait_for_completion",
     "main",
     "wait_for_ci",
 ]
@@ -162,7 +156,7 @@ class _UsageErrorParser(argparse.ArgumentParser):
         self.print_usage(sys.stderr)
         print(f"{self.prog}: error: {message}", file=sys.stderr)
         _next_action.record_failure(f"CI待機の引数を受理できない: {message}", next_action=_NEXT_ACTION_USAGE)
-        sys.exit(_finish(EXIT_USAGE, _NEXT_ACTION_USAGE))
+        sys.exit(finish(EXIT_USAGE, _NEXT_ACTION_USAGE))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -259,7 +253,7 @@ def _main(argv: list[str] | None) -> int:
     record_path = args.baseline or args.failure_record
     if record_path is not None and (args.baseline is not None or record_path.exists()):
         try:
-            baseline = _load_baseline(record_path)
+            baseline = load_baseline(record_path)
         except RunListError as exc:
             error = "baseline検証に失敗" if args.baseline is not None else "待機記録の準備に失敗"
             print(f"[wait_ci] {error}: {exc}", file=sys.stderr)
@@ -268,12 +262,12 @@ def _main(argv: list[str] | None) -> int:
                 if args.baseline is not None
                 else "対象に一致する書込可能な`--failure-record`を指定して再実行する"
             )
-            return _finish(EXIT_GH_ERROR, next_action)
+            return finish(EXIT_GH_ERROR, next_action)
     inferred_from = None
     try:
         if baseline is None:
             original_repository = args.repo
-            forge, args.repo = _resolve_forge(args.forge, original_repository)
+            forge, args.repo = resolve_forge(args.forge, original_repository)
             if args.repo != original_repository:
                 inferred_from = original_repository
         else:
@@ -285,7 +279,7 @@ def _main(argv: list[str] | None) -> int:
             args.source_ref = baseline.source_ref if args.source_ref is None else args.source_ref
     except RunListError as exc:
         print(f"[wait_ci] {exc}", file=sys.stderr)
-        return _finish(
+        return finish(
             EXIT_GH_ERROR, "ホストを含む `--repo` を指定し、必要なら `--forge github` または `--forge gitlab` を明示する"
         )
     pinned = baseline.pipeline_id if baseline is not None else None
@@ -311,20 +305,20 @@ def _main(argv: list[str] | None) -> int:
 def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None, inferred_from: str | None) -> int:
     explicit_sha = args.sha.lower() if args.sha is not None and re.fullmatch(r"[0-9a-fA-F]{40}", args.sha) else None
     if args.write_baseline is not None:
-        if explicit_sha is None and not _matches_local_push_target(forge, args.repo, args.subprocess_timeout):
+        if explicit_sha is None and not matches_local_push_target(forge, args.repo, args.subprocess_timeout):
             print("[wait_ci] 現在の作業ツリーのpush先と --repo の接続先の一致を確認できません", file=sys.stderr)
-            return _finish(
+            return finish(
                 EXIT_USAGE,
                 "pushする作業ツリーでホスト付きの `--repo` を指定するか、そのツリーで解決した完全長SHAを `--sha` で指定する",
             )
         revision = args.sha if args.sha is not None else args.source_ref
-        sha = explicit_sha or _resolve_sha(revision, args.subprocess_timeout)
+        sha = explicit_sha or resolve_sha(revision, args.subprocess_timeout)
         if sha is None:
             print(f"[wait_ci] {revision}のcommit解決に失敗（git rev-parse）", file=sys.stderr)
-            return _finish(EXIT_GH_ERROR, _NEXT_ACTION_SHA_RESOLUTION)
+            return finish(EXIT_GH_ERROR, _NEXT_ACTION_SHA_RESOLUTION)
         try:
-            discover_runs = _waiting_run_list_fn(forge, args.repo, args.ref, args.subprocess_timeout, allow_unpublished=True)
-            discovery = _discover(discover_runs(sha))
+            discover_runs = commit_ci.run_list_fn(forge, args.repo, args.ref, args.subprocess_timeout, allow_unpublished=True)
+            discovery = commit_ci.as_discovery(discover_runs(sha))
             if problems := discovery.issues + discovery.pending_registration:
                 raise RunListError("run候補の取得が不完全: " + "; ".join(problems))
             baseline = CiBaseline(
@@ -333,25 +327,25 @@ def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None,
                 ref=args.ref,
                 source_ref=args.source_ref,
                 sha=sha,
-                run_ids=frozenset(_run_ids(discovery.runs)),
+                run_ids=frozenset(commit_ci.run_ids(discovery.runs)),
                 inferred_from=inferred_from,
             )
-            _write_baseline(args.write_baseline, baseline)
+            write_baseline(args.write_baseline, baseline)
         except (OSError, RunListError) as exc:
             print(f"[wait_ci] baseline作成に失敗: {exc}", file=sys.stderr)
             next_action = (
                 "`--write-baseline`の保存先ディレクトリが存在し書き込めることを確かめて再実行する"
                 if isinstance(exc, OSError)
-                else _forge_error_next_action(args.repo, exc)
+                else forge_error_next_action(args.repo, exc)
             )
-            return _finish(EXIT_GH_ERROR, next_action)
+            return finish(EXIT_GH_ERROR, next_action)
         print(f"[wait_ci] baseline保存: {args.write_baseline} ({len(baseline.run_ids)}件)")
         return EXIT_SUCCESS
     if args.wait_sha is not None:
         record_path = args.failure_record
         try:
             if baseline is not None:
-                _validate_baseline_context(baseline, forge, args.repo, args.ref, args.source_ref, args.wait_sha)
+                validate_baseline_context(baseline, forge, args.repo, args.ref, args.source_ref, args.wait_sha)
                 if baseline.run_ids:
                     raise RunListError("--wait-shaの記録にbaselineの除外runが含まれている")
             else:
@@ -366,24 +360,24 @@ def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None,
                     pipeline_id=args.pipeline_id,
                 )
                 if record_path is not None:
-                    _write_baseline(record_path, baseline)
+                    write_baseline(record_path, baseline)
         except (OSError, RunListError) as exc:
             print(f"[wait_ci] 待機記録の準備に失敗: {exc}", file=sys.stderr)
-            return _finish(EXIT_GH_ERROR, "対象に一致する書込可能な`--failure-record`を指定して再実行する")
+            return finish(EXIT_GH_ERROR, "対象に一致する書込可能な`--failure-record`を指定して再実行する")
         return _wait_from_record(args, baseline, record_path)
     assert baseline is not None
     try:
         if args.sha is None:
             sha = baseline.sha
         else:
-            sha = explicit_sha or _resolve_sha(args.sha, args.subprocess_timeout)
+            sha = explicit_sha or resolve_sha(args.sha, args.subprocess_timeout)
             if sha is None:
                 print(f"[wait_ci] {args.sha}のcommit解決に失敗（git rev-parse）", file=sys.stderr)
-                return _finish(EXIT_GH_ERROR, _NEXT_ACTION_SHA_RESOLUTION)
-        _validate_baseline_context(baseline, forge, args.repo, args.ref, args.source_ref, sha)
+                return finish(EXIT_GH_ERROR, _NEXT_ACTION_SHA_RESOLUTION)
+        validate_baseline_context(baseline, forge, args.repo, args.ref, args.source_ref, sha)
     except RunListError as exc:
         print(f"[wait_ci] baseline検証に失敗: {exc}", file=sys.stderr)
-        return _finish(EXIT_GH_ERROR, _NEXT_ACTION_BASELINE_MISMATCH)
+        return finish(EXIT_GH_ERROR, _NEXT_ACTION_BASELINE_MISMATCH)
     return _wait_from_record(args, baseline, args.baseline)
 
 
@@ -404,18 +398,18 @@ def _failure_log_dir(path: pathlib.Path | None) -> Callable[[], pathlib.Path]:
 def _wait_from_record(args: argparse.Namespace, baseline: CiBaseline, path: pathlib.Path | None) -> int:
     def save(reported: set[str]) -> None:
         if path is not None:
-            _write_baseline(path, dataclasses.replace(baseline, reported_failures=frozenset(reported)))
+            write_baseline(path, dataclasses.replace(baseline, reported_failures=frozenset(reported)))
 
     if args.pipeline_id is not None and baseline.pipeline_id is None:
         if args.pipeline_id in baseline.run_ids:
-            return _finish(EXIT_GH_ERROR, "baselineの取得後に起動した実行のIDを指定する")
+            return finish(EXIT_GH_ERROR, "baselineの取得後に起動した実行のIDを指定する")
         baseline = dataclasses.replace(baseline, pipeline_id=args.pipeline_id)
         if path is not None:
             try:
-                _write_baseline(path, baseline)
+                write_baseline(path, baseline)
             except OSError as exc:
                 print(f"[wait_ci] 待機記録の準備に失敗: {exc}", file=sys.stderr)
-                return _finish(EXIT_GH_ERROR, "対象に一致する書込可能な待機記録を指定して再実行する")
+                return finish(EXIT_GH_ERROR, "対象に一致する書込可能な待機記録を指定して再実行する")
     with _FIXED_CI_RECORD.set(path is not None), _failed_tests.enabled(args.repo, _failure_log_dir(path)):
         return wait_for_ci(
             baseline.sha,

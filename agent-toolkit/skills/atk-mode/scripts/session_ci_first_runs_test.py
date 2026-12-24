@@ -99,6 +99,8 @@ def test_runs_of_other_events_are_not_counted(event: str) -> None:
         ({"status": "in_progress", "conclusion": None}, "incomplete"),
         ({"conclusion": "timed_out"}, "failure"),
         ({"conclusion": "skipped"}, "not-performed"),
+        ({"conclusion": "startup_failure"}, "failure"),
+        ({"conclusion": "action_required"}, "not-performed"),
     ],
 )
 def test_first_attempt_outcome_categories(fields: dict[str, Any], expected: str) -> None:

@@ -11,6 +11,7 @@ import tempfile
 from agent_toolkit._atk import outcome
 from agent_toolkit._common import background_priority
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._git import command as git_command
 
 _HELP_DESCRIPTION = """履歴操作の検収と完全OID対応表の生成。検収しない対応は保存しない。
@@ -543,7 +544,9 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, UnicodeError, ValueError, subprocess.TimeoutExpired) as error:
         outcome.report_failure(
             str(error),
-            next_action={"amend": _AMEND_ACTION, "autosquash": _AUTOSQUASH_ACTION}.get(args.operation, _ACTION),
+            next_action=for_error(
+                error, hint={"amend": _AMEND_ACTION, "autosquash": _AUTOSQUASH_ACTION}.get(args.operation, _ACTION)
+            ),
         )
         return 1
     added = "".join(

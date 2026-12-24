@@ -8,37 +8,34 @@ import pytest
 from agent_toolkit import wait_ci
 from agent_toolkit._testing import git_repository as _git_repository_support
 
-_resolve_forge = wait_ci._resolve_forge
+_resolve_forge = wait_ci.resolve_forge
 
 
-_normalize_gitlab_pipeline = wait_ci._normalize_gitlab_pipeline
+_normalize_gitlab_pipeline = wait_ci.normalize_gitlab_pipeline
 
 
-_gh_run_list = wait_ci._gh_run_list
+_gh_run_list = wait_ci.gh_run_list
 
 
-_glab_pipeline_list = wait_ci._glab_pipeline_list
+_glab_pipeline_list = wait_ci.glab_pipeline_list
 
 
-_gh_job_list = wait_ci._gh_job_list
+_gh_job_list = wait_ci.gh_job_list
 
 
-_glab_job_list = wait_ci._glab_job_list
+_glab_job_list = wait_ci.glab_job_list
 
 
-_run_json_command = wait_ci._run_forge_json_command
+_run_json_command = wait_ci.run_forge_json_command
 
 
-_follow_target = wait_ci._follow_target
+_follow_target = wait_ci.follow_target
 
 
-_all_cancelled = wait_ci._all_cancelled
+_all_cancelled = wait_ci.all_cancelled
 
 
-_all_success = wait_ci._all_success
-
-
-_github_ci_configured = wait_ci._github_ci_configured
+_github_ci_configured = wait_ci.github_ci_configured
 
 
 _FULL_SHA = "a" * 40

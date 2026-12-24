@@ -106,7 +106,7 @@ def scan_failures(args: argparse.Namespace) -> tuple[list[dict[str, Any]], int]:
         if args.failure_fixed_string.encode("utf-8") not in raw and b"\\" not in raw and b"persisted" not in raw:
             continue
         candidates += 1
-        loaded = _load_records_checked(str(path), allow_partial_records=args.allow_partial_records)
+        loaded = _load_records_checked(str(path))
         if loaded.records is None:
             failure = loaded.failure
             output.extend(

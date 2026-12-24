@@ -8,6 +8,7 @@ from collections.abc import Callable
 from agent_toolkit._atk.wi.cli_mutation_parsers import _add_mq_edit_parsers, _add_mq_transition_parsers, _add_wi_add_parser
 from agent_toolkit._atk.wi.cli_process_parsers import _add_mq_process_loop_parser
 from agent_toolkit._atk.wi.cli_read_parsers import _add_mq_read_parsers, _add_mq_search_and_answer_parsers
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import git_sync as _atk_git_sync
@@ -349,7 +350,8 @@ def _convert_observations(private_notes: pathlib.Path) -> None:
         count = _observation_convert.run_once(private_notes)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         _outcome.report_warning(
-            f"旧形式の再開記録を変換できなかった: {error}", next_action="次の`atk wi`の操作が自動で変換し直す"
+            f"旧形式の再開記録を変換できなかった: {error}",
+            next_action=for_error(error, known="次の`atk wi`の操作が自動で変換し直す"),
         )
         return
     if count:

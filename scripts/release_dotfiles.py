@@ -25,6 +25,7 @@ import tomllib
 
 import check_plugin_version
 import release_verification
+from agent_toolkit._atk import commit_ci
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import release_content, remote
@@ -82,10 +83,15 @@ def _require_free_release(repo: pathlib.Path) -> None:
 
 
 def successful_develop_runs() -> list[dict[str, str]]:
-    fields = "headSha,updatedAt,url"
+    fields = "headSha,updatedAt,url,status,conclusion"
     argv = ["gh", "run", "list", "--workflow", "ci.yaml", "--branch", "develop", "--event", "push"]
-    argv += ["--status", "success", "--limit", "100", "--json", fields]
-    return json.loads(subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    argv += ["--limit", "300", "--json", fields]
+    by_commit: dict[str, list[dict[str, str]]] = {}
+    for run in json.loads(subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=True).stdout):
+        # 締切の時点の候補を選ぶため、後から始めて結論の出ていない実行は数えない。 pyfltr: allow-comment(判断の理由)
+        if commit_ci.run_state(run) in commit_ci.CONCLUSIVE:
+            by_commit.setdefault(run["headSha"], []).append(run)
+    return [run for runs in by_commit.values() if commit_ci.judge(runs) is commit_ci.State.SUCCESS for run in runs]
 
 
 def _wi_commits(repo: pathlib.Path, master: str, develop: str, names: tuple[str, ...]) -> list[str]:

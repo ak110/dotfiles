@@ -27,6 +27,7 @@ from agent_toolkit._atk.wi import assignments, formatters, listing_candidates, u
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import display_time, private_notes, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_usage_view
 lazy from agent_toolkit._atk.loop import lane_presence
@@ -101,7 +102,7 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
         except (OSError, ValueError) as error:
             outcome.report_warning(
                 f"remote_hostsの設定を読めず、別の場所の稼働を確かめていない（{error}）",
-                next_action="atk config get remote_hostsで値を確かめる",
+                next_action=for_error(error, hint="値は`atk config get remote_hosts`で確かめる"),
             )
         else:
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]

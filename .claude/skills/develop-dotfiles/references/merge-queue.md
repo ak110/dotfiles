@@ -93,7 +93,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 終了75なら、同じコマンドで続きを待つ。
 
 ```sh
-env -u PYTHONPATH -u UV_PYTHON uv run --frozen python scripts/merge_queue_verify.py "$(git rev-parse HEAD)"
+env -u PYTHONPATH -u UV_PYTHON AGENT_TOOLKIT_SLOT_PRIORITY=1 uv run --frozen python scripts/merge_queue_verify.py "$(git rev-parse HEAD)"
 ```
 
 1. 合格したら、試験の成否が揺れている。

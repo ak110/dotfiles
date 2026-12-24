@@ -21,6 +21,7 @@ from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, rende
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
 from agent_toolkit._common import env_values, storage_locations, usage_settings
+from agent_toolkit._common.next_action import for_error
 
 
 class _SettingConflict(Exception):
@@ -237,7 +238,9 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             return with_host_status(snapshot, hosts)
         except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
             message = error if isinstance(error, ValueError) else ValueError("設定を読み込めませんでした")
-            raise web_input_error_from(message, next_action="ホストの設定とSSHの接続を確認する") from error
+            raise web_input_error_from(
+                message, next_action=for_error(error, hint="ホストの設定とSSHの接続を確認する")
+            ) from error
 
     @app.post("/api/settings")
     async def settings_post() -> quart.Response:
@@ -277,7 +280,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             response.status_code = 409
             return response
         except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
-            raise web_input_error_from(error, next_action="説明で受理される値を確認し、入力を直して保存する") from error
+            raise web_input_error_from(error, next_action=for_error(error, hint="受理される値は、項目の説明にある")) from error
         if not host:
             observations.request("local-settings", invalidate=True)
             observations.request("budget")

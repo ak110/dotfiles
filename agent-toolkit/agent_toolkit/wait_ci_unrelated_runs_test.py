@@ -60,7 +60,7 @@ def test_github_wait_ignores_runs_unrelated_to_the_commit(
         assert "/jobs?" in endpoint
         return [{"jobs": []}]
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", query)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", query)
     assert _wait("github") == expected
 
 
@@ -94,5 +94,5 @@ def test_gitlab_wait_ignores_scheduled_pipeline_and_its_children(
         assert "/bridges?" in endpoint or "/jobs?" in endpoint
         return []
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", query)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", query)
     assert _wait("gitlab") == expected

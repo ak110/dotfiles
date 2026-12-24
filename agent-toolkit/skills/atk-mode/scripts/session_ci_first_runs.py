@@ -6,6 +6,7 @@ import subprocess
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from agent_toolkit._atk import commit_ci
 from session_ci_failure_evidence import _github
 
 GithubFn = Callable[..., Any]
@@ -16,6 +17,13 @@ _LIST_LIMIT = 1000
 
 _PAGE_SIZE = 100
 _MIN_WINDOW = datetime.timedelta(hours=1)
+
+_OUTCOMES = {
+    commit_ci.State.RUNNING: "incomplete",
+    commit_ci.State.SUCCESS: "success",
+    commit_ci.State.FAILURE: "failure",
+    commit_ci.State.CANCELLED: "cancelled",
+}
 
 
 def github_repositories(repo_ids: Iterable[str]) -> list[str]:
@@ -76,15 +84,7 @@ def _group_key(run: dict[str, Any]) -> tuple[Any, ...] | None:
 
 
 def _outcome(status: Any, conclusion: Any) -> str:
-    if status != "completed":
-        return "incomplete"
-    if conclusion == "success":
-        return "success"
-    if conclusion in {"failure", "timed_out"}:
-        return "failure"
-    if conclusion == "cancelled":
-        return "cancelled"
-    return "not-performed"
+    return _OUTCOMES.get(commit_ci.run_state({"status": status, "conclusion": conclusion}), "not-performed")
 
 
 def _first_attempt_outcome(repo: str, run: dict[str, Any], github: GithubFn) -> tuple[str, str | None]:

@@ -12,7 +12,6 @@ lazy from agent_toolkit._common.bash_invocations import (
     extract_bash_effects,
     heredoc_command_substitutions,
 )
-lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_agents_wait_arguments
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.notice import mark_treated as _mark_treated
@@ -121,46 +120,11 @@ def _check_bash_unquoted_heredoc_substitution(command: str) -> str | None:
     return _block_notice(reason, details=details, check=Check.MISTAKE)
 
 
-_SHELL_ASSIGNMENT_PATTERN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
+_DRIVE_LETTER_ELEMENT_PATTERN = re.compile(r"(?:^|(?<=:))[A-Za-z]:[/\\][^:]*")
 
 
-_DRIVE_LETTER_PATH_PATTERN = re.compile(r"[A-Za-z]:[/\\]")
-
-
-_PATH_ELEMENT_VARIABLE_PATTERN = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
-
-
-def _segment_assignments(raw_tokens: Sequence[str]) -> list[tuple[str, str]]:
-    assignments: list[tuple[str, str]] = []
-    index = 0
-    while index < len(raw_tokens) and (match := _SHELL_ASSIGNMENT_PATTERN.match(raw_tokens[index])):
-        assignments.append((match.group(1), match.group(2)))
-        index += 1
-    if index < len(raw_tokens) and raw_tokens[index] == "export":
-        for token in raw_tokens[index + 1 :]:
-            if match := _SHELL_ASSIGNMENT_PATTERN.match(token):
-                assignments.append((match.group(1), match.group(2)))
-    return assignments
-
-
-def _drive_letter_path_elements(value: str, assigned: dict[str, str]) -> list[str]:
-    found: list[str] = []
-    for position in range(len(value)):
-        if position > 0 and value[position - 1] != ":":
-            continue
-        rest = value[position:]
-        if _DRIVE_LETTER_PATH_PATTERN.match(rest):
-            end = rest.find(":", 2)
-            found.append(rest if end < 0 else rest[:end])
-            continue
-        variable = _PATH_ELEMENT_VARIABLE_PATTERN.match(rest)
-        if variable is None:
-            continue
-        name = variable.group(1) or variable.group(2)
-        assigned_value = assigned.get(name)
-        if assigned_value is not None and _DRIVE_LETTER_PATH_PATTERN.match(assigned_value):
-            found.append(f"${name}（代入値: {assigned_value}）")
-    return found
+def _exports(tokens: Sequence[str]) -> bool:
+    return tokens[:1] == ("export",)
 
 
 def _warn_windows_drive_letter_path(command: str, *, is_codex: bool) -> str | None:
@@ -169,13 +133,13 @@ def _warn_windows_drive_letter_path(command: str, *, is_codex: bool) -> str | No
     """
     if sys.platform != "win32" or is_codex:
         return None
-    assigned: dict[str, str] = {}
-    found: list[str] = []
-    for segment in extract_execution_segments(command):
-        for name, value in _segment_assignments(segment.raw_tokens):
-            if name == "PATH":
-                found.extend(_drive_letter_path_elements(value, assigned))
-            assigned[name] = value
+    found = [
+        element
+        for invocation in extract_bash_effects(command)
+        for assignment in (*invocation.assignments, *invocation.variable_tokens[1:] * _exports(invocation.variable_tokens))
+        if assignment.startswith("PATH=")
+        for element in _DRIVE_LETTER_ELEMENT_PATTERN.findall(assignment.removeprefix("PATH="))
+    ]
     if not found:
         return None
     return _llm_notice(

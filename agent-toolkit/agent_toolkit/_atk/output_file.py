@@ -15,6 +15,7 @@ from typing import TextIO
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._common import delegated_session, next_action
+from agent_toolkit._common.next_action import for_error
 
 AUTO_SAVE_THRESHOLD_BYTES = 48 * 1024
 _PREVIEW_REASON_CHARS = 160
@@ -84,7 +85,7 @@ def _emit(
     except Exception as error:  # noqa: BLE001  # 保存の失敗でも本来の全量と終了を保持する
         outcome.report_warning(
             f"出力を自動保存できなかったため全量を表示する: {error}",
-            next_action="表示した全量と終了コードを使い、保存先の権限・空き容量を確認してください",
+            next_action=for_error(error, hint="表示した全量と終了コードは、そのまま使える"),
         )
         stream.write(text)
         return AUTO_SAVE_THRESHOLD_BYTES
@@ -230,7 +231,7 @@ def auto_save(
         except Exception as error:  # noqa: BLE001  # 未受領の結果を消費する前に停止する
             outcome.report_failure(
                 f"出力保存の準備に失敗したため呼び出しを開始しない: {error}",
-                next_action="managed-tempの権限・空き容量を確認して同じコマンドを再実行する",
+                next_action=for_error(error, hint="出力の保存先はmanaged-temp"),
             )
             raise SystemExit(1) from error
     elif direct_stdout:

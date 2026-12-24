@@ -67,6 +67,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import auth_store, config_accounts, git_sync
 lazy from agent_toolkit._atk.loop_state import service as _loop_service
@@ -240,11 +241,7 @@ def _cmd_config_show(home: pathlib.Path) -> int:
             settings[key] = env_values.public(key, resolve_mutable_setting(key, local=local, shared=shared, account=account))
         except ValueError as error:
             incomplete = True
-            repair = (
-                error.next_action
-                if isinstance(error, _next_action.ActionableError)
-                else f"設定ファイルで{key}に関係する値を直して一覧を再表示する"
-            )
+            repair = for_error(error, known=f"設定ファイルで{key}に関係する値を直して一覧を再表示する")
             _outcome.report_warning(f"{key}の実効値を表示できない: {error}", next_action=repair)
     for key, value in settings.items():
         print(f"{key} {value}")
@@ -307,7 +304,7 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
         try:
             _cmd_config_get_account(args)
         except ValueError as error:
-            _outcome.report_failure(str(error), next_action=_ACCOUNT_REPAIR)
+            _outcome.report_failure(str(error), next_action=for_error(error, known=_ACCOUNT_REPAIR))
             sys.exit(2)
         return
     requested_keys = cast(list[str], args.key)
@@ -395,7 +392,7 @@ def validate_set(key: str, value: str | None, *, account: str | None = None, cle
     except ValueError as error:
         raise _next_action.ActionableError(
             f"設定値の書式が不正である。{error}",
-            next_action=f"受理可能書式の値で`atk config set {key} <VALUE>`を再実行する",
+            next_action=for_error(error, known=f"受理可能書式の値で`atk config set {key} <VALUE>`を再実行する"),
         ) from error
 
 
@@ -411,8 +408,7 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
             else:
                 _cmd_config_set_account(args)
         except ValueError as error:
-            action = error.next_action if isinstance(error, _next_action.ActionableError) else _ACCOUNT_REPAIR
-            _outcome.report_failure(str(error), next_action=action)
+            _outcome.report_failure(str(error), next_action=for_error(error, known=_ACCOUNT_REPAIR))
             sys.exit(2)
         return
     value = _config_settings.normalize_setting(args.key, args.value)
@@ -534,6 +530,8 @@ def dispatch(
 ) -> int:
     sub = getattr(args, "config_subcommand", None) or "show"
     try:
+        operation = json.load(sys.stdin.buffer) if sub == "update" else None
+        config_approvals.authorize(args, operation)
         if sub in {"usage", "allocation", "temporary"}:
             config_usage.dispatch(args, resolve=resolve_mutable_setting, refresh=refresh)
         elif sub in {"show", "list"}:
@@ -551,7 +549,7 @@ def dispatch(
                     observe_usage()
             print(json.dumps(config_screen.settings_snapshot(home)))
         elif sub == "update":
-            payload = config_screen.settings_operation(json.load(sys.stdin.buffer))
+            payload = config_screen.settings_operation(operation)
             if getattr(args, "wallet_rpc", False):
                 print(json.dumps(payg_remote.dispatch(payload)))
                 return 0
@@ -571,17 +569,13 @@ def dispatch(
         else:
             _cmd_config_set(args)
     except ValueError as error:
-        next_action = (
-            error.next_action
-            if isinstance(error, _next_action.ActionableError)
-            else "理由に示された指定か値を直して再実行する。今の値は`atk config show`、登録は`atk config repos list`で確かめる"
-        )
+        hint = "今の値は`atk config show`、登録は`atk config repos list`で確かめる"
         if sub == "repos" and getattr(args, "publisher", None) is not None:
-            next_action = (
-                "atk config repos listで登録を確認し、未登録ならatk config repos addで登録する。"
-                "エージェントは移転の指示がある時だけ--user-instructionを付ける"
+            hint = (
+                "登録は`atk config repos list`で確かめ、未登録なら`atk config repos add`で登録する。"
+                "エージェントは移転の指示がある時だけ`--user-instruction`を付ける"
             )
-        _outcome.report_failure(str(error), next_action=next_action)
+        _outcome.report_failure(str(error), next_action=for_error(error, hint=hint))
         return 2
     return 0
 

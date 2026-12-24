@@ -233,9 +233,12 @@ def test_incomplete_family_keeps_known_subtotal() -> None:
 
 
 def _weekly_cost(record: session_cost.CostRecord, start: datetime.datetime, end: datetime.datetime) -> float | None:
-    ledger = session_cost.weekly_record_ledger(record, start, end)
-    assert ledger.snapshot is None
-    return None if ledger.unseparated else sum(amount for _, amount in ledger.charges.values())
+    prices = [
+        price.usd
+        for price in session_cost.response_prices(record.engine, record.entries)
+        if price.moment is not None and start <= price.moment < end
+    ]
+    return None if None in prices else sum(price for price in prices if price is not None)
 
 
 def test_weekly_codex_recovers_delta_before_discarding_outside_rows() -> None:

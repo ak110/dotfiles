@@ -28,26 +28,12 @@ from agent_toolkit._agents_server import (
     steward,
     wait_output,
 )
-from agent_toolkit._common import agents_db, session_record_paths
-from agent_toolkit._testing import interleaving_mutants
+from agent_toolkit._common import agents_db, agents_db_reads, session_record_paths
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
+from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "") == "all"
-_MUTANT = interleaving_mutants.selected(
-    "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
-    (
-        "resend-taken",
-        "drop-late-send",
-        "leave-open-on-close",
-        "consume-before-print",
-        "drop-previous-result",
-        "forget-conversation",
-        "settle-steered",
-        "hide-waiting-replacement",
-        "silent-failed-opening",
-    ),
-)
 _AGENT = "a2-model"
 _MAX_RUNS = 8
 _UNREAD = ("send-unread", "send-unread-left")
@@ -204,18 +190,6 @@ def _counted_transaction(connection: sqlite3.Connection) -> Generator[sqlite3.Co
         yield connection
     if world is not None:
         world.cross()
-
-
-_connect = agents_db.connect
-
-
-@contextlib.contextmanager
-def _connect_without_fsync(
-    state_root: pathlib.Path | None = None, *, wait: float | None = None
-) -> Generator[sqlite3.Connection]:
-    with _connect(state_root, wait=wait) as connection:
-        connection.execute("PRAGMA synchronous=OFF")
-        yield connection
 
 
 class _Engine(FakeBackend):
@@ -427,14 +401,13 @@ def _violations(world: _World) -> list[str]:
 
 
 @pytest.fixture(name="simulated")
-def _simulated(monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -> None:
+def _simulated(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -> None:
     del agents_server_isolation
     monkeypatch.setattr(runner, "POLL_SECONDS", 0)
     monkeypatch.setattr(runner_requests, "SAVE_SECONDS", 0)
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     monkeypatch.setattr(steward, "spawn", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(agents_db, "transaction", _counted_transaction)
-    monkeypatch.setattr(agents_db, "connect", _connect_without_fsync)
 
     def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         assert _world is not None
@@ -443,63 +416,12 @@ def _simulated(monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -
     monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "引き継ぎ")
     monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _conversation, **_options: (_record_path(),))
-    _apply_mutant(monkeypatch)
+    MUTANTS.apply(request)
 
 
 def _record_path() -> pathlib.Path:
     assert _world is not None
     return _world.record
-
-
-def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
-    match _MUTANT:
-        case "resend-taken":
-            interleaving_mutants.replace(
-                monkeypatch,
-                conversation_inputs,
-                "recorded",
-                _MUTANT,
-                lambda original: (
-                    lambda engine, conversation, message: _is_start(message) and original(engine, conversation, message)
-                ),
-            )
-        case "drop-late-send":
-            interleaving_mutants.replace(
-                monkeypatch,
-                agents_db,
-                "has_work",
-                _MUTANT,
-                lambda _original: lambda _connection, selected: selected["state"] in agents_db.OPEN_STATES,
-            )
-        case "leave-open-on-close":
-            interleaving_mutants.replace(
-                monkeypatch, agents_db, "_refuse_open_requests", _MUTANT, lambda _original: lambda *_args: None
-            )
-        case "drop-previous-result":
-            interleaving_mutants.replace(monkeypatch, runner.Runner, "_settle", _MUTANT, lambda _original: lambda _self: None)
-            interleaving_mutants.replace(
-                monkeypatch, agents_db, "add_result", _MUTANT, lambda _original: lambda *_arguments: None
-            )
-        case "forget-conversation":
-            interleaving_mutants.replace(
-                monkeypatch, agents_db, "_remember_conversation", _MUTANT, lambda _original: lambda *_arguments: None
-            )
-        case "settle-steered":
-            interleaving_mutants.replace(monkeypatch, agents_db, "acknowledge", _MUTANT, lambda _original: agents_db.answer)
-        case "hide-waiting-replacement":
-            interleaving_mutants.replace(
-                monkeypatch,
-                agents_db,
-                "working",
-                _MUTANT,
-                lambda _original: lambda _connection, selected: selected["state"] in agents_db.OPEN_STATES,
-            )
-        case "silent-failed-opening":
-            interleaving_mutants.replace(
-                monkeypatch, agents_db, "_report_failed_opening", _MUTANT, lambda _original: lambda *_arguments: None
-            )
-        case "consume-before-print":
-            interleaving_mutants.replace(monkeypatch, runner_wait, "collect", _MUTANT, _consume_first)
 
 
 def _is_start(message_id: int) -> bool:
@@ -521,6 +443,95 @@ def _consume_first(original: Any) -> Any:
             return original(agent_ids, *arguments)
 
     return collect
+
+
+def _nothing(_real: Any) -> Any:
+    return lambda *_arguments: None
+
+
+def _only_open_states(_real: Any) -> Any:
+    return lambda _connection, selected: selected["state"] in agents_db.OPEN_STATES
+
+
+MUTANTS = Mutants(
+    "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+    (
+        Mutant(
+            "resend-taken",
+            "会話の記録を見ずに、送った後の追送を送り直す。",
+            "性質1: 同じ依頼を2回実行した",
+            (
+                Swap(
+                    conversation_inputs,
+                    "recorded",
+                    lambda real: (
+                        lambda engine, conversation, message: _is_start(message) and real(engine, conversation, message)
+                    ),
+                ),
+            ),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send]",),
+        ),
+        Mutant(
+            "drop-late-send",
+            "終わった担当に残る依頼を、仕事と数えない。",
+            "性質4: runnerを起動し直しても仕事がなくならない",
+            (Swap(agents_db, "has_work", _only_open_states),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send]",),
+        ),
+        Mutant(
+            "leave-open-on-close",
+            "破棄の時に、残りの依頼へ断りを返さない。",
+            "性質2: 返答のない依頼が残った",
+            (Swap(agents_db, "_refuse_open_requests", _nothing),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[close]",),
+        ),
+        Mutant(
+            "consume-before-print",
+            "待機が、出力の前に受け取りの印を付ける（性質6が破れる）。",
+            "結果を待機が0回出力した",
+            (Swap(runner_wait, "collect", _consume_first),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[wait-killed-before-print]",),
+        ),
+        Mutant(
+            "drop-previous-result",
+            "次のturnを始める前に、終わったturnの結果を残さない。",
+            "性質3: 次のturnの前に終わったturnの結果が届かない",
+            (
+                Swap(runner.Runner, "_settle", _nothing),
+                Swap(agents_db, "add_result", _nothing),
+            ),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send-held]",),
+        ),
+        Mutant(
+            "forget-conversation",
+            "交代で替わった会話の一覧を残さない。",
+            "性質3: 実行した依頼の結果が届かない",
+            (Swap(agents_db, "_remember_conversation", _nothing),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
+        ),
+        Mutant(
+            "settle-steered",
+            "実行中のturnへ足した追送を、読まれたと確かめる前に済みにする。",
+            "性質2: 受け付けた依頼を実行していない",
+            (Swap(agents_db, "acknowledge", lambda _real: agents_db.answer),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send-unread]",),
+        ),
+        Mutant(
+            "hide-waiting-replacement",
+            "始まる前の交代を持つ担当を、実行中と数えない。",
+            "性質6: 始まる前の交代を持つ担当が、終わった担当に見えた",
+            (Swap(agents_db_reads, "working", _only_open_states),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
+        ),
+        Mutant(
+            "silent-failed-opening",
+            "応答を待たずに受け付けた起動と交代の失敗を知らせない（性質2が破れる）。",
+            "を、頼んだ側へ0件知らせた",
+            (Swap(agents_db, "_report_failed_opening", _nothing),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[none]",),
+        ),
+    ),
+)
 
 
 def _clear() -> None:

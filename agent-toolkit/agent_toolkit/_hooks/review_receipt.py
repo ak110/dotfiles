@@ -4,11 +4,11 @@ import json
 import pathlib
 
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
+from agent_toolkit._common.bash_invocations import bash_commands
 from agent_toolkit._common.full_reads import full_reads, response_text, skill_entry
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.output_policy import REVIEW_RECEIPT_STATE, forget_guidance, remember_guidance
 from agent_toolkit._common.session_state import read_state, update_state
-from agent_toolkit._common.shell_segments import extract_execution_segments
 from agent_toolkit._common.shell_tokens import is_agents_wait_command
 from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
 lazy from agent_toolkit._agents_server.result_projection import RESULT_GUIDANCE_NAMES, result_guidance_presented
@@ -89,9 +89,7 @@ def observe(payload: dict, session_id: str, tool_name: str, tool_input: dict, cw
     command = tool_input.get("command")
     required: set[str] = set()
     presented: set[str] = set()
-    if isinstance(command, str) and any(
-        item.resolved and is_agents_wait_command(item.tokens) for item in extract_execution_segments(command)
-    ):
+    if isinstance(command, str) and any(map(is_agents_wait_command, bash_commands(command))):
         required, presented = _wait_delivery(response_text(response))
     elif is_mcp_delivery(tool_name):
         presented = _mcp_delivery(response)

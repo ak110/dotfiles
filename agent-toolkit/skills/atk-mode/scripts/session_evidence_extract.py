@@ -8,6 +8,7 @@ from typing import Any
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
 from agent_toolkit._common import agy_records as _agy_records
 from agent_toolkit._common import display_time
+from agent_toolkit._common.record_rows import is_codex_event
 from agent_toolkit._common.runtime_inserted import is_runtime_generated as _is_runtime_generated
 from agent_toolkit._common.runtime_inserted import is_runtime_inserted_text as _is_runtime_inserted_text
 from agent_toolkit._common.session_family import (
@@ -152,7 +153,7 @@ def _turn_finished(entry: dict[str, Any], runtime: _Runtime) -> bool:
         )
     if runtime == "codex":
         payload = entry.get("payload")
-        return entry.get("type") == "event_msg" and isinstance(payload, dict) and payload.get("type") == "task_complete"
+        return is_codex_event(entry) and isinstance(payload, dict) and payload.get("type") == "task_complete"
     if runtime == "claude":
         message = entry.get("message")
         return entry.get("type") == "assistant" and isinstance(message, dict) and message.get("stop_reason") == "end_turn"

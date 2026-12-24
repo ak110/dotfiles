@@ -303,7 +303,7 @@ def test_early_failure_points_to_existing_run_only_for_candidate(tmp_path, monke
         job = records.JobRecord(
             databaseId=11, runId=7, status="completed", conclusion="failure", name="test", allowFailure=False, url=""
         )
-        return records._report_new_failures(
+        return records.report_new_failures(
             [{"databaseId": 7, "status": "in_progress"}], [job], "github", "example/dotfiles", set(), lambda _: None
         )
 

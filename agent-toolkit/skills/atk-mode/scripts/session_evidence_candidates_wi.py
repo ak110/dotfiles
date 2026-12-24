@@ -14,7 +14,6 @@ from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter as _parse_wi_frontmatter
-from agent_toolkit._common.shell_segments import resolve_execution_segment as _resolve_execution_segment
 from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
 from session_evidence_extract import _CollectedRecord
 from session_evidence_tool_calls import _record_tool_calls, _recorded_input
@@ -41,20 +40,9 @@ def _processed_wi_filenames(collected: list[_CollectedRecord]) -> set[str]:
             if call.tool.casefold().rsplit("__", maxsplit=1)[-1].rsplit(".", maxsplit=1)[-1] not in _ADHOC_SHELL_TOOLS:
                 continue
             for command in session_evidence_execution.command_inputs(call.tool, call.text):
-                commands = session_evidence_execution.shell_simple_commands(command)
-                values = {
-                    source: session_evidence_static.StaticValues(
-                        [simple.words for simple in commands if simple.source == source], source
-                    )
-                    for source in {simple.source for simple in commands}
-                }
-                for simple in commands:
-                    for words in values[simple.source].variants(simple.words):
-                        segment = _resolve_execution_segment(list(words))
-                        tokens = list(segment.tokens)
-                        if not segment.resolved or len(tokens) < 3:
-                            continue
-                        if not _is_atk_command(tokens) or tokens[1] != "wi":
+                for _, variants in session_evidence_static.static_commands(command):
+                    for tokens in variants:
+                        if len(tokens) < 3 or not _is_atk_command(tokens) or tokens[1] != "wi":
                             continue
                         if tokens[2] in _WI_PROCESSING_OPERATIONS:
                             names.update(Path(token).name for token in tokens[3:] if _WI_FILENAME.fullmatch(Path(token).name))

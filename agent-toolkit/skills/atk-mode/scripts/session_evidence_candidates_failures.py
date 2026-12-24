@@ -8,7 +8,6 @@ from typing import Any
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common.bash_invocations import is_read_predicate
 from session_evidence_candidates_commands import (
-    _SHELL_OPERATOR_CHARS,
     _event_without_cd_prefix,
     _failure_command_parts,
     _failure_exit_code,
@@ -143,7 +142,7 @@ def _is_normal_nonterminal_result(event: dict[str, Any]) -> bool:
     tokens = _shell_command_tokens(command)
     if tokens is None:
         return False
-    return not any(set(token.value) <= _SHELL_OPERATOR_CHARS for token in tokens)
+    return not any(token.operator for token in tokens)
 
 
 def _is_normal_negative_result(event: dict[str, Any]) -> bool:

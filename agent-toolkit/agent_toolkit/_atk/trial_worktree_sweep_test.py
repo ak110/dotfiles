@@ -574,6 +574,7 @@ def test_finish_handles_submodule_trial_worktree(repo, tmp_path, mode, monkeypat
 
     removed = trial_worktree.finish(trial.id, discard=True)
     assert removed.removed
+    assert ("omitted" in (removed.archive or {})) is (mode == "dirty")
     _assert_removed(repo, trial)
 
 

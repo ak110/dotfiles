@@ -8,7 +8,6 @@ import os
 import pathlib
 import secrets
 import selectors
-import signal
 import subprocess
 import sys
 import time
@@ -16,11 +15,10 @@ import typing
 from collections.abc import Sequence
 from importlib import resources
 
-import psutil
 from agent_toolkit._atk.outcome import force_utf8_stdio
+from agent_toolkit._common import process_tree
 
 from pytools._internal.cli import enable_completion
-from pytools._internal.common import process_scope
 
 _START_PREFIX = b"SSH_UNELEVATED_STARTED:"
 _RESULT_PREFIX = b"\nSSH_UNELEVATED_RESULT:"
@@ -47,31 +45,11 @@ def _communicate_posix(process: subprocess.Popen[bytes], payload: bytes, timeout
     remaining = memoryview(payload)
     stop_attempted = False
 
-    def group_has_live_member() -> bool:
-        for member in psutil.process_iter():
-            try:
-                if os.getpgid(member.pid) == process.pid and member.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
-                    return True
-            except ProcessLookupError, psutil.NoSuchProcess:
-                continue
-            except (OSError, psutil.Error) as error:
-                raise SshReclaimError("sshのプロセスグループの停止を確認できない") from error
-        return False
-
     def stop_group() -> None:
         nonlocal stop_attempted
         stop_attempted = True
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        except OSError as error:
-            raise SshReclaimError("sshのプロセスグループを停止できない") from error
-        stop_deadline = time.monotonic() + 1.0
-        while group_has_live_member():
-            if time.monotonic() >= stop_deadline:
-                raise SshReclaimError("sshのプロセスグループに停止できなかったプロセスが残った")
-            time.sleep(0.02)
+        if failure := process_tree.stop_process_group(process, context="ssh-unelevated", force=True):
+            raise SshReclaimError(f"sshのプロセスグループを停止できない: {failure}") from failure
 
     def exited() -> bool:
         try:
@@ -232,12 +210,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         posix = os.name == "posix"
         if posix and not all(hasattr(os, name) for name in ("waitid", "WNOWAIT", "WEXITED", "WNOHANG", "P_PID")):
             raise SshReclaimError("この環境はsshの終了を回収前に確認できない")
-        with process_scope(
+        with process_tree.process_scope(
             build_ssh_command(args.host, control_path=args.control_path),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            **({"start_new_session": True} if posix else {}),
+            start_new_session=posix,
         ) as process:
             if posix:
                 stdout, stderr = _communicate_posix(process, payload, limit)

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from agent_toolkit._common import process_tree
 
 from pytools import post_apply
 from pytools._internal import (
@@ -539,7 +540,7 @@ def test_successful_codex_command_logs_nothing(
     assert not caplog.records
 
 
-@pytest.mark.parametrize("failure", ["exit", "timeout", "oserror"])
+@pytest.mark.parametrize("failure", ["exit", pytest.param("timeout", marks=pytest.mark.real_host), "oserror"])
 def test_plugin_add_failure_guides_to_existing_diagnostic(
     plugin_env: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -548,7 +549,7 @@ def test_plugin_add_failure_guides_to_existing_diagnostic(
 ) -> None:
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), {"installed": []}])
     real_command = install_codex_plugins._command
-    real_scope = common.process_scope
+    real_scope = process_tree.process_scope
 
     def process_scope(cmd: list[str], **kwargs: Any) -> Any:
         if failure == "oserror":
@@ -556,7 +557,7 @@ def test_plugin_add_failure_guides_to_existing_diagnostic(
         script = "import time; time.sleep(5)" if failure == "timeout" else "import sys; sys.exit(3)"
         return real_scope([sys.executable, "-c", script], **kwargs)
 
-    monkeypatch.setattr(common, "process_scope", process_scope)
+    monkeypatch.setattr(process_tree, "process_scope", process_scope)
     monkeypatch.setattr(install_codex_plugins, "_TIMEOUT", 0.5)
     monkeypatch.setattr(
         install_codex_plugins, "_command", lambda args: real_command(args) if args[:2] == ["plugin", "add"] else True

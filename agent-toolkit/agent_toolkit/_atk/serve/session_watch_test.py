@@ -115,7 +115,14 @@ def _count_parsed_lines(monkeypatch: typing.Any) -> list[str]:
         parsed.append(text)
         return original(text, *args, **kwargs)
 
+    decode = session_watch.decode_row
+
+    def counting_decode(raw: bytes) -> dict[str, typing.Any] | None:
+        parsed.append(raw.decode("utf-8").removesuffix("\n"))
+        return decode(raw)
+
     monkeypatch.setattr(json, "loads", counting_loads)
+    monkeypatch.setattr(session_watch, "decode_row", counting_decode)
     return parsed
 
 
@@ -135,7 +142,7 @@ def test_scan_parses_only_relevant_lines(tmp_path: pathlib.Path, monkeypatch: ty
         *([_FILLER] * 5),
     ]
     path = _write(tmp_path / "codex.jsonl", records)
-    filler_line = json.dumps(_FILLER, ensure_ascii=False) + "\n"
+    filler_line = json.dumps(_FILLER, ensure_ascii=False)
     parsed = _count_parsed_lines(monkeypatch)
 
     scan = session_watch.scan_record(path, "codex")

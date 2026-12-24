@@ -2,7 +2,6 @@
 Codexは判定しない。 pyfltr: allow-comment(実行時に参照)
 """
 
-import json
 lazy import hashlib
 lazy import os
 
@@ -11,10 +10,15 @@ from agent_toolkit._hooks import notice
 lazy from agent_toolkit._atk.wi import uwi_scan
 lazy from agent_toolkit._common import session_state, transcript, uwi_watch
 lazy from agent_toolkit._common.claude_turn import human_prompt, input_text
-lazy from agent_toolkit._common.compaction_copies import recorded_before
 lazy from agent_toolkit._common.completion_exit import send_attempts, ui_receipt
-lazy from agent_toolkit._common.json_lines import split_joined_line
 lazy from agent_toolkit._common.message_format import starts_with_auto_element
+lazy from agent_toolkit._common.record_rows import (
+    decode_row,
+    is_compact_boundary,
+    is_compact_summary,
+    is_sidechain,
+    recorded_before,
+)
 lazy from agent_toolkit._common.wi_layout import entry_path
 lazy from agent_toolkit._hooks import agent_id, tool_input
 lazy from agent_toolkit._hooks.background_tasks_notifications import _delivered_user_body
@@ -85,7 +89,7 @@ def turn_prompt(entry: dict) -> str | None:
 
 
 def turn_boundary(entry: dict) -> bool:
-    if entry.get("isCompactSummary") is True or (entry.get("type") == "system" and entry.get("subtype") == "compact_boundary"):
+    if is_compact_summary(entry) or is_compact_boundary(entry):
         return True
     return (text := turn_prompt(entry)) is not None and (
         human_prompt(entry, text) is not None
@@ -140,12 +144,8 @@ def _progress_turn(path: str, session_id: str, *, reuse_cursor: bool = True) -> 
         finished = position <= start + len(data)
         if finished:
             complete = max(complete, position)
-        try:
-            entry = json.loads(raw.decode("utf-8"))
-        except ValueError, RecursionError:
-            joined = split_joined_line(raw)
-            entry = joined[1] if joined is not None else None
-        if not isinstance(entry, dict) or entry.get("isSidechain"):
+        entry = decode_row(raw)
+        if entry is None or is_sidechain(entry):
             continue
         if recorded_before(path, entry, position - len(raw) - 1):
             continue
@@ -174,11 +174,11 @@ def _progress_turn(path: str, session_id: str, *, reuse_cursor: bool = True) -> 
 
 
 def _conversation_entries(path: str) -> list[dict]:
-    return [entry for entry in transcript.read_transcript_entries(path) if not entry.get("isSidechain")]
+    return [entry for entry in transcript.read_transcript_entries(path) if not is_sidechain(entry)]
 
 
 def current_turn_delivery(entries_path: str) -> tuple[list[dict], bool | None]:
-    entries = [entry for entry in read_stop_entries(entries_path) if not entry.get("isSidechain")]
+    entries = [entry for entry in read_stop_entries(entries_path) if not is_sidechain(entry)]
     return entries, _latest_delivery_error(_current_turn(entries))
 
 

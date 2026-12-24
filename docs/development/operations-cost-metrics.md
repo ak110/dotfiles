@@ -23,7 +23,7 @@ commit・workflow・ブランチ・起動元リポジトリが同じrunのうち
 `--previous-since` で前期と当期を比べるときは、両期の早い方（前期の開始）の7日前から1回だけ照会し、両期に同じ一覧を使う。
 単位はpushしたcommitの単位（`push:<リポジトリ>:<ブランチかタグ>:<SHA>:<workflow名>`）とする。
 同じSHAでもリポジトリやブランチが異なるrunは同じ単位に数えない。
-初回の成否は最初の試行の結論で決める（一覧の値は最新の試行のため、再試行されたrunは試行1を照会する）。
+初回の成否は最初の試行の結論で決め、結論の読み方は[commitのCIの判定](design-release.md#commitのciの判定)に従う（一覧の値は最新の試行のため、再試行されたrunは試行1を照会する）。
 成功・失敗の件数は `observed_count` に数え、取消は `cancelled_count`、未完了は `incomplete_count`、スキップなど他の結論は `not_performed_count` に分ける。
 `unresolved_count` は最新の試行が成功していない単位の数である。
 取得したrunのうち、照会の失敗・一覧の上限到達・必要な値の欠落で初回か成否を確定できないrunは、`rerun_comparison_missing` に理由を示し、`unknown_count` に数える。

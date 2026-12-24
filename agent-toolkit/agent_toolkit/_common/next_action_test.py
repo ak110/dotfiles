@@ -1,4 +1,6 @@
 import io
+import subprocess
+import sys
 
 import pytest
 
@@ -48,3 +50,35 @@ def test_recover_from_failure_orders_recovery_before_retry_and_reporting() -> No
         )
     ]
     assert positions == sorted(positions)
+
+
+def test_action_chosen_by_the_lower_layer_is_never_replaced() -> None:
+    cause = next_action.ActionableError("理由", next_action="`atk lane list`で確かめる")
+    wrapped = RuntimeError("包んだ失敗")
+    wrapped.__cause__ = cause
+    for error in (cause, wrapped):
+        assert next_action.for_error(error, known="固定の案内") == "`atk lane list`で確かめる"
+        assert next_action.for_error(error, hint="手掛かり") == "`atk lane list`で確かめる"
+
+
+def test_same_entry_point_gives_an_action_that_fits_each_cause(tmp_path) -> None:
+    missing = tmp_path / "missing.json"
+    with pytest.raises(OSError) as unreadable:
+        missing.read_text(encoding="utf-8")
+    script = "import sys; print('fatal: 参照がない', file=sys.stderr); sys.exit(3)"
+    with pytest.raises(subprocess.CalledProcessError) as command:
+        subprocess.run([sys.executable, "-c", script], check=True, capture_output=True, env={"PYTHONUTF8": "1"})
+    errors = {
+        "argument": (ValueError("書式が違う"), "理由に示した所を直して"),
+        "file": (unreadable.value, str(missing)),
+        "command": (command.value, "fatal: 参照がない"),
+        "timeout": (subprocess.TimeoutExpired(["git", "fetch", "origin"], 30), "`git fetch`"),
+        "connection": (ConnectionRefusedError(), "接続"),
+    }
+    actions = {
+        name: next_action.for_error(error, hint="登録は`atk lane list`で確かめる") for name, (error, _) in errors.items()
+    }
+    for name, (_, expected) in errors.items():
+        assert expected in actions[name]
+        assert actions[name].endswith("登録は`atk lane list`で確かめる")
+    assert len(set(actions.values())) == len(errors)

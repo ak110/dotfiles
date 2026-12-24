@@ -15,9 +15,9 @@ from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import secret_values
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import env_values, function_hook_requests, output_policy, sent_warnings
+lazy from agent_toolkit._common.bash_invocations import bash_commands
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_state import update_state
-lazy from agent_toolkit._common.shell_segments import ExecutionSegment, extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_agents_exit_session_command, is_atk_command
 lazy from agent_toolkit._common.transcript import SEND_TO_USER_TOOL_SUFFIX
 lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
@@ -152,11 +152,11 @@ def _response_has_exit_invocation(value: object) -> bool:
 
 
 def _record_bash_response_state(session_id: str, command: str, tool_response: object) -> None:
-    segments = [segment for segment in extract_execution_segments(command) if segment.resolved and segment.tokens]
-    exit_invoked = any(is_agents_exit_session_command(segment.tokens) for segment in segments)
+    commands = bash_commands(command)
+    exit_invoked = any(is_agents_exit_session_command(tokens) for tokens in commands)
     if exit_invoked and _response_has_exit_invocation(tool_response):
         update_state(session_id, _reset_process_wi_invoked)
-    _record_created_plan_file(session_id, segments, tool_response)
+    _record_created_plan_file(session_id, commands, tool_response)
 
 
 _PLAN_CREATION_SCRIPT_NAME = "create_plan_files.py"
@@ -171,8 +171,8 @@ def _is_plan_creation_invocation(tokens: tuple[str, ...]) -> bool:
     return is_atk_command(tokens) and len(tokens) >= 3 and tokens[1] == "run-script" and tokens[2] == _PLAN_CREATION_RUN_SCRIPT
 
 
-def _record_created_plan_file(session_id: str, segments: list[ExecutionSegment], tool_response: object) -> None:
-    if not any(_is_plan_creation_invocation(segment.tokens) for segment in segments):
+def _record_created_plan_file(session_id: str, commands: list[tuple[str, ...]], tool_response: object) -> None:
+    if not any(_is_plan_creation_invocation(tokens) for tokens in commands):
         return
     if isinstance(tool_response, dict):
         if tool_response.get("exit_code", 0) != 0 or tool_response.get("interrupted"):

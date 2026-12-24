@@ -415,6 +415,8 @@ class ClaudeServerManager(ClaudeStream):
             if connection_kind == "payg"
             else None
         )
+        if payg is None and session_id is not None:
+            await run_file_operation(payg_spending.default().leave, session_id)
         try:
             session = await self._start_reserved_task(
                 prompt,

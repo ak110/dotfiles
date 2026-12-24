@@ -5,6 +5,7 @@ import datetime
 import json
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -12,7 +13,7 @@ import pytest
 
 from agent_toolkit._atk import config_resolution, payg_peers
 from agent_toolkit._atk.ssh import config_access
-from agent_toolkit._common import payg_budget, payg_spending, state_paths, usage_observation
+from agent_toolkit._common import payg_budget, payg_ledgers, payg_spending, state_paths
 
 
 class _Network:
@@ -29,7 +30,7 @@ class _Network:
         monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / self.current.get())
         monkeypatch.setattr(payg_peers, "_cache", {})
         monkeypatch.setattr(payg_budget, "_spend_cache", {})
-        monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", self.spend)
+        monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda *_a, **_kw: self.used[self.current.get()])
         monkeypatch.setattr(payg_spending.Spending, "estimate_usd", lambda *a: 5)
         monkeypatch.setattr(config_resolution, "resolve_mutable_setting", self.setting)
         monkeypatch.setattr(config_access, "remote_snapshot", self.snapshot)
@@ -38,24 +39,18 @@ class _Network:
         monkeypatch.setattr(config_access, "is_posix_host", lambda host: True)
         monkeypatch.setattr(config_access, "run_posix", self.rpc)
 
-    def spend(self, *_args, untracked=None, **_kwargs):
-        used = self.used[self.current.get()]
-        if untracked is not None and used:
-            untracked.groups.append(payg_budget.SessionSpend(("other",), used, True))
-        return used
-
     def setting(self, key):
         h = self.current.get()
         return {
             "remote_hosts": json.dumps(self.hosts[h]),
             "claude_payg_weekly_budget_usd": str(self.budget[h]),
             "claude_payg_account": "team",
-            "codex_payg_provider": "",
         }[key]
 
     def snapshot(self, host, **kwargs):
         return {
-            "payg_protocol": 1,
+            "payg_protocol": payg_budget.WALLET_PROTOCOL,
+            "payg_reserved": {"claude": self.spending[host].reserved_usd("claude")},
             "payg_budget": {
                 "claude": {
                     "account": "team",
@@ -88,6 +83,11 @@ class _Network:
         return config_resolution.open_payg_turn("claude", launch=launch, turn="1", model="sonnet", role=role, session_id=launch)
 
 
+def _charge(monkeypatch, usd):
+    charges = payg_ledgers.Charges({"r": (time.time(), usd)}, True)
+    monkeypatch.setattr(payg_ledgers, "session_charges", lambda _engine, sessions, *a, **kw: dict.fromkeys(sessions, charges))
+
+
 @pytest.fixture
 def network(tmp_path, monkeypatch):
     return _Network(tmp_path, monkeypatch)
@@ -116,26 +116,23 @@ def test_last_five_across_registered_hosts(network):
     with ThreadPoolExecutor(2) as pool:
         assert sorted(pool.map(start, ("a", "b"))) == [False, True]
     assert ("b", "a", "reserve") in network.calls
-    assert ("a", "b", "pin") in network.calls
 
 
 def test_disconnect_lost_reply_resend_and_release(network, monkeypatch):
     network.offline.add(("a", "b"))
     with pytest.raises(payg_spending.Refused):
         network.launch("b", "first")
-    assert ("a", "b", "pin") in network.calls
     network.offline.clear()
     network.lose_reply = True
     with pytest.raises(payg_spending.Refused):
         network.launch("b", "first")
-    with pytest.raises(payg_spending.Refused):
-        network.launch("a", "other")
+    assert network.spending["b"].reserved_usd("claude") == 0, "応答を受け取れず起動しなかった分は残さない"
     monkeypatch.setattr(payg_budget, "_cached_weekly_spend", lambda *a: (network.used[network.current.get()], 0.001))
     with pytest.raises(payg_spending.Refused):
         network.launch("b", "first")
     monkeypatch.setattr(payg_budget, "_cached_weekly_spend", lambda *a: (network.used[network.current.get()], 0.0))
     first = network.launch("b", "first")
-    assert network.launch("b", "first").receipt == first.receipt
+    assert network.launch("b", "first") == first
     network.spending["b"].end(first, "launch_failed")
     network.launch("a", "other")
 
@@ -143,14 +140,14 @@ def test_disconnect_lost_reply_resend_and_release(network, monkeypatch):
 def test_remote_settlement_and_budget_revocation(network, monkeypatch):
     first = network.launch("b", "first")
     network.spending["b"].end(first, "finished")
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {payg_budget.week_start_jst().date(): 1})
+    _charge(monkeypatch, 1)
     network.budget["b"] = 0
     with pytest.raises(payg_spending.Refused):
         network.launch("a", "other")
     network.budget["b"] = 101
     network.budget["a"] = 101
     network.launch("a", "other")
-    assert network.spending["b"].reserved_usd("claude", "team") == 0
+    assert network.spending["b"].reserved_usd("claude") == 0
 
 
 def test_mismatched_registration_cannot_elect_new_owner(network):
@@ -164,7 +161,7 @@ def test_mismatched_registration_cannot_elect_new_owner(network):
         network.launch("b", "late")
 
 
-def test_handoff_to_new_registered_member_needs_settlement(network, tmp_path):
+def test_new_representative_counts_turns_of_the_former_group(network, tmp_path):
     first = network.launch("b", "first")
     network.hosts = {"0": ["a", "b"], "a": ["0", "b"], "b": ["0", "a"]}
     network.spending["0"] = payg_spending.Spending(tmp_path / "0", "0")
@@ -174,27 +171,8 @@ def test_handoff_to_new_registered_member_needs_settlement(network, tmp_path):
         network.launch("0", "second")
     network.spending["b"].end(first, "launch_failed")
     network.launch("b", "second")
-    assert ("0", "a", "handoff") in network.calls
     with pytest.raises(payg_spending.Refused):
         network.launch("a", "third")
-
-
-def test_generation_disagreement_rejects_even_when_all_reachable(network, monkeypatch):
-    first = network.launch("b", "first")
-    network.spending["b"].end(first, "launch_failed")
-    original = network.rpc
-
-    def mismatch(host, op, payload, **kw):
-        result = original(host, op, payload, **kw)
-        if payload["op"] == "inspect":
-            data = json.loads(result.stdout)
-            data["topology"]["generation"] += 1
-            result.stdout = json.dumps(data).encode()
-        return result
-
-    monkeypatch.setattr(config_access, "run_posix", mismatch)
-    with pytest.raises(payg_spending.Refused):
-        network.launch("a", "second")
 
 
 def test_internal_rpc_rejects_unregistered_wallet_in_cli():
@@ -204,11 +182,9 @@ def test_internal_rpc_rejects_unregistered_wallet_in_cli():
             {
                 "op": "reserve",
                 "nonce": "bad",
-                "topology": {
-                    "wallet": {"environment": "shared:serve", "engine": "claude", "account": "unregistered"},
-                    "generation": 1,
-                    "members": ["a", "b"],
-                },
+                "engine": "claude",
+                "account": "unregistered",
+                "members": ["a", "b"],
             }
         ),
         capture_output=True,
@@ -220,7 +196,7 @@ def test_internal_rpc_rejects_unregistered_wallet_in_cli():
     assert "共有財布を許可していない" in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("wrong", ["host", "account", "week"])
+@pytest.mark.parametrize("wrong", ["host", "members", "week"])
 def test_misrouted_registered_connection_rejects_request(network, monkeypatch, wrong):
     original = network.rpc
 
@@ -228,10 +204,7 @@ def test_misrouted_registered_connection_rejects_request(network, monkeypatch, w
         result = original(host, op, payload, **kw)
         if payload["op"] == "inspect":
             data = json.loads(result.stdout)
-            if wrong == "account":
-                data["topology"]["wallet"]["account"] = "another"
-            else:
-                data[wrong] = "1970-01-05" if wrong == "week" else "another"
+            data[wrong] = {"host": "another", "members": ["a"], "week": "1970-01-04"}[wrong]
             result.stdout = json.dumps(data).encode()
         return result
 
@@ -266,12 +239,9 @@ def test_prior_standalone_hold_in_shared_budget(network):
 def test_weekly_total_stays_at_overrun_after_remote_settlement(network, monkeypatch):
     first = network.launch("b", "first")
     network.spending["b"].end(first, "finished")
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {payg_budget.week_start_jst().date(): 6})
+    _charge(monkeypatch, 6)
     with pytest.raises(payg_spending.Refused):
         network.launch("a", "after")
-    network.used["a"] = 0
-    with pytest.raises(payg_spending.Refused):
-        network.launch("b", "later")
 
 
 def test_damaged_membership_cannot_be_overwritten_during_issuance(network):
@@ -313,69 +283,8 @@ def test_retry_checks_current_capacity(network, lost, change):
     network.budget = {"a": limit, "b": limit}
     retried = network.launch("b", "first")
     if first is not None:
-        assert retried.receipt == first.receipt
-    assert network.spending["b"].reserved_usd("claude", "team") == 5
-
-
-@pytest.mark.parametrize("shared", [False, True])
-@pytest.mark.parametrize("phase", ["finished", "running", "reserved"])
-@pytest.mark.parametrize("day", [0, 1])
-def test_switch_from_monday_preserves_reservations_and_recounts_once(network, tmp_path, monkeypatch, shared, phase, day):
-    sunday = datetime.datetime(2026, 12, 13, tzinfo=payg_budget.JST)
-    previous = sunday - datetime.timedelta(days=7)
-    monday = previous + datetime.timedelta(days=1)
-    start = sunday - datetime.timedelta(minutes=1)
-    now = sunday + datetime.timedelta(days=day, hours=1)
-    real = payg_budget.week_start_jst
-    monkeypatch.setattr(payg_budget, "week_start_jst", lambda _now=None: real(now))
-    network.spending["b"] = payg_spending.Spending(tmp_path / "b", "b", clock=lambda: now)
-    if not shared:
-        network.hosts["b"] = []
-    network.used = {"a": 0, "b": 0}
-    turn = network.launch("b", "old")
-    for host in ("a", "b") if shared else ("b",):
-        with usage_observation.allocation_database(tmp_path / host, write=True) as db:
-            assert db is not None
-            state = json.loads(db.execute("SELECT state FROM wallet_entry WHERE request=?", (turn.request,)).fetchone()[0])
-            state["receipt"]["week"] = monday.date().isoformat()
-            if phase != "reserved":
-                state["report"] = {"phase": phase, "charges": [{"week": monday.date().isoformat(), "amount": 5_000_000}]}
-            db.execute(
-                "UPDATE wallet_entry SET state=?, active=?, last_charge_week=? WHERE request=?",
-                (
-                    json.dumps(state),
-                    phase != "finished",
-                    monday.date().isoformat() if phase != "reserved" else "",
-                    turn.request,
-                ),
-            )
-            if host == "b":
-                db.execute("UPDATE payg_turn SET started_at=?", (start.timestamp(),))
-                if phase == "finished":
-                    db.execute("UPDATE payg_turn SET ended_at=?, outcome='finished', actual=5000000", (now.timestamp(),))
-    issuer = "a" if shared else "b"
-    network.budget = {"a": 7, "b": 7}
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: None)
-    with pytest.raises(payg_spending.Refused):
-        network.launch(issuer, "missing")
-    if phase != "finished":
-        network.spending["b"].end(turn, "finished")
-
-    def split(engine, session, begin, end, **_kwargs):
-        if session == "fits":
-            return None
-        assert (engine, session, begin, end) == ("claude", "old", start, now)
-        return {previous.date(): 3, sunday.date(): 2}
-
-    monkeypatch.setattr(payg_budget, "session_charges_usd", split)
-    network.budget = {"a": 6, "b": 6}
-    with pytest.raises(payg_spending.Refused):
-        network.launch(issuer, "over")
-    network.budget = {"a": 7, "b": 7}
-    network.launch(issuer, "fits")
-    assert network.spending["b"].reserved_usd("claude", "team") == (0 if shared else 5)
-    with pytest.raises(payg_spending.Refused):
-        network.launch(issuer, "extra")
+        assert retried == first
+    assert network.spending["b"].reserved_usd("claude") == 5
 
 
 def test_monday_peer_cannot_join_until_weeks_match(network, monkeypatch):

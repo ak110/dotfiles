@@ -20,6 +20,7 @@ lazy from collections.abc import Callable
 lazy import filelock
 lazy import psutil
 
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import (
     config,
@@ -85,7 +86,6 @@ def _prepare(target: session_review_storage.PendingTarget) -> _Prepared | None:
     except managed_temp.ManagedTempError as error:
         raise ValueError(str(error)) from error
     arguments.extend(["--work-dir", str(work_dir)])
-    arguments.append("--allow-partial-records")
     output = io.StringIO()
     diagnostics = io.StringIO()
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(diagnostics):
@@ -259,7 +259,10 @@ def _finish_batch(manifest: dict[str, Any], path: pathlib.Path) -> int:
         run_skill_batch_failures.fail_batch(manifest, path, reason, diagnostics=diagnostics)
         outcome.report_failure(
             f"{reason}（実行記録: {path}）",
-            next_action=f"分析完了と報告用UWIの同期を確認し、必要なら atk run-skill --resume {manifest['run_id']} で再開する",
+            next_action=for_error(
+                error,
+                hint=f"分析完了と報告用UWIの同期を確認し、必要なら atk run-skill --resume {manifest['run_id']} で再開する",
+            ),
         )
         return 1
 
