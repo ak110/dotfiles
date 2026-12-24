@@ -10,7 +10,7 @@ import shlex
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Literal, NotRequired, TypedDict
 
-from agent_toolkit._atk import lane_deferred, lane_integration_steps, lane_records
+from agent_toolkit._atk import lane_integration_steps, lane_records, lane_settlement
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.run_command import atk_script
 from agent_toolkit._atk.wi import entries, sync
@@ -20,11 +20,10 @@ from agent_toolkit._common import atomic_file
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import locations
 
-type Treatment = Literal["adopt", "observe", "continue", "reject", "return", "untouched", "done"]
+type Treatment = Literal["adopt", "continue", "reject", "return", "untouched", "done"]
 
 LABELS: dict[Treatment, str] = {
     "adopt": "採用",
-    "observe": "観測待ち",
     "continue": "続ける",
     "reject": "不採用",
     "return": "差し戻し",
@@ -32,7 +31,7 @@ LABELS: dict[Treatment, str] = {
     "done": "終了済み",
 }
 
-PLANNED: dict[Treatment, lane_deferred.Disposition] = {
+PLANNED: dict[Treatment, lane_settlement.Disposition] = {
     "adopt": "adopted",
     "reject": "rejected",
     "return": "partial",
@@ -80,9 +79,7 @@ def _automatic(facts: Facts) -> tuple[Treatment, str | None]:
         return "done", None
     if facts.state is None:
         return "untouched", "原本が見つからない。`atk wi pull`で取得する" if facts.commits else None
-    settled = lane_deferred.disposition(facts.state, facts.text, recorded=lambda _heads: True)
-    if settled == "observation":
-        return "observe", None
+    settled = lane_settlement.disposition(facts.state, facts.text, recorded=lambda _heads: True)
     if facts.state != WI_STATE_PROCESSING:
         return "untouched", None
     if not facts.commits:
@@ -242,12 +239,14 @@ def read_facts(
 ) -> tuple[dict[str, Facts], list[str]]:
     base = initial if no_merge else target_head
     published = () if no_merge else published
-    traced = lane_deferred.wi_commits(tree, base, reviewed, published)
+    traced = lane_settlement.wi_commits(tree, base, reviewed, published)
     notes = locations.private_notes_root()
     wanted = {*names, *traced}
     found = entries.read_named_entries(notes, [(wi, wi) for wi in wanted], target_repo=None)[0] if notes.is_dir() else []
     known = {path.name: (state, text) for path, _, text, state, _ in found}
-    landed = {} if no_merge else lane_deferred.wi_commits(tree, initial, base, published)
+    # 更新の直後に止まった統合や、ほかのレーンが統合したcommitを、手を付けていないと見なさない。
+    # pyfltr: allow-comment(判断の理由)
+    landed = {} if no_merge else lane_settlement.wi_commits(tree, initial, base, published)
     facts = {}
     for name in names:
         state, text = known.get(name, (None, ""))
@@ -354,15 +353,9 @@ def of(rows: Iterable[Row], treatments: Collection[str]) -> list[str]:
     return [row["name"] for row in rows if row["treatment"] in treatments]
 
 
-def observable(rows: Iterable[Row]) -> list[str]:
-    return of(rows, {"observe", "untouched", "done"})
-
-
 def describe(row: Row, facts: Facts) -> str:
     if row.get("chosen"):
         basis = f"指定、`WI:`の行を持つcommit {facts.commits}件"
-    elif row["treatment"] == "observe":
-        basis = "反映後の観測だけを残す記録"
     else:
         basis = f"`WI:`の行を持つcommit {facts.commits}件"
     detail = "".join(

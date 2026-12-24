@@ -119,25 +119,3 @@ def test_policy_is_delivered_wherever_it_is_written(tmp_path: pathlib.Path, body
     )
     (policy,) = provisional.current(notes, "").values()
     assert (policy.basis, policy.rule, policy.release) == ("誤報を防ぐ", "集計日を書く", "3.0.0")
-
-
-@pytest.mark.parametrize(
-    ("resume", "reflected", "delivered"),
-    [("observe", False, True), ("observe", True, False), ("reimplement", True, True)],
-)
-def test_policy_stops_after_its_reflection_is_confirmed(
-    tmp_path: pathlib.Path, resume: str, reflected: bool, delivered: bool
-) -> None:
-    reflection = {"reflection": {"head": "b" * 40, "confirmed_at": "2026-12-23T10:00:00+09:00", "result": "一致"}}
-    metadata = {
-        "target_repo": _REPO,
-        "type": "awi",
-        "state": "processing",
-        "source": "process-wi",
-        "observation": {"resume": resume, "commit": "a" * 40, **(reflection if reflected else {})},
-    }
-    entry = frontmatter.serialize_frontmatter(metadata, f"\n{_VALID.replace('対象: target_repo', '対象: agent-toolkit')}")
-    notes = git_repository.init_repository(
-        tmp_path / "notes", files={"2026/12/20261223-000000-001.md": entry}, commit_message="投入"
-    )
-    assert bool(provisional.current(notes, "")) is delivered

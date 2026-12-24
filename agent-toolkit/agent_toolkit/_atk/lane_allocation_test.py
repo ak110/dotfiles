@@ -71,7 +71,6 @@ def test_every_placement_stays_within_the_computed_limit(
     code, _full, stderr = _create(capsys, monkeypatch, "a", repo, "--lane", _LANE, "--wi", _WI)
     assert code == 2
     assert "上限4の内側に空き番号が無い" in stderr and "atk lane delete --lane" in stderr
-    assert "atk lane delete --lane <割当識別子> --handoff-observation <WI>" in stderr
     code, _path, stderr = _create(
         capsys,
         monkeypatch,
@@ -129,7 +128,6 @@ def test_allocation_belongs_to_the_wi_lease_not_the_creating_conversation(
     assert code == 2 and "別の会話が所有して処理中" in stderr
     code, kept, _stderr = _invoke(capsys, "delete", "--lane", _LANE, "--session-id", "second")
     assert code == 1 and "割当のWIが処理中" in kept["retained"][0]["reason"]
-    assert "handoff-observation" not in kept["retained"][0]["reason"]
 
     _held(monkeypatch, {_WI: "second"})
     code, reused, stderr = _create(capsys, monkeypatch, "second", repo, "--lane", _LANE, "--wi", _WI)

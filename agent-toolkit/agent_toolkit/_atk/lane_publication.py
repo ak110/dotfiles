@@ -11,7 +11,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import NotRequired, TypedDict
 
-from agent_toolkit._atk import config_repositories, lane_deferred, lane_records
+from agent_toolkit._atk import config_repositories, lane_records, lane_settlement
 from agent_toolkit._atk.outcome import report_failure, report_warning
 from agent_toolkit._atk.wi import branches, entries, partial_record
 from agent_toolkit._common.next_action import ActionableError
@@ -28,20 +28,20 @@ class TrailerWi:
     name: str
     commits: frozenset[str]
     state: str | None
-    settlement: lane_deferred.Disposition | None
+    settlement: lane_settlement.Disposition | None
 
     def describe(self) -> str:
         return f"{self.name}（状態 {self.state or '原本なし'}）: {', '.join(sorted(self.commits))}"
 
 
 def _settlement(
-    work: pathlib.Path, commits: frozenset[str], state: str, text: str, planned: lane_deferred.Disposition | None
-) -> lane_deferred.Disposition | None:
+    work: pathlib.Path, commits: frozenset[str], state: str, text: str, planned: lane_settlement.Disposition | None
+) -> lane_settlement.Disposition | None:
     def recorded(heads: set[str]) -> bool:
         rest = lane_records.git(work, "rev-list", "--ignore-missing", *sorted(commits), *(f"^{head}" for head in sorted(heads)))
         return commits.isdisjoint(rest.splitlines())
 
-    return lane_deferred.disposition(state, text, planned=planned, recorded=recorded)
+    return lane_settlement.disposition(state, text, planned=planned, recorded=recorded)
 
 
 def _publication_names(traced: dict[str, set[str]]) -> dict[str, set[str]]:
@@ -67,9 +67,9 @@ def trailer_wis(
     published: Sequence[str] = (),
     *,
     for_publication: bool = False,
-    planned: Mapping[str, lane_deferred.Disposition | None] | None = None,
+    planned: Mapping[str, lane_settlement.Disposition | None] | None = None,
 ) -> list[TrailerWi]:
-    traced = lane_deferred.wi_commits(work, base, head, published)
+    traced = lane_settlement.wi_commits(work, base, head, published)
     if for_publication:
         traced = _publication_names(traced)
     notes = locations.private_notes_root()
@@ -179,7 +179,7 @@ def published_heads(work: pathlib.Path, branch: str) -> tuple[str, ...]:
 
 class PublicationWi(TypedDict):
     name: str
-    settlement: lane_deferred.Disposition | None
+    settlement: lane_settlement.Disposition | None
 
 
 class Publication(TypedDict):
@@ -334,7 +334,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="atk run-script check-lane-publication",
         description="公開範囲（基点から候補まで）のcommitの`WI:` trailerが示すWIが全て処置を終えているかと、"
         "基点が公開先の先端かを照合し、公開に渡す固定候補をJSONで返す。push・同期は行わない。"
-        "処置済みは、採用（adopted）、不採用（rejected）、反映後の観測だけが残る再開記録（observation）、"
+        "処置済みは、採用（adopted）、不採用（rejected）、"
         "範囲のcommitを全て含む途中成果の統合記録（partial）のどれかで、`wis`の`settlement`に示す。"
         "`commits_without_wi`はtrailerのないcommit（mergeを除く）の件数である。",
     )

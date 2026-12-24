@@ -7,11 +7,11 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_steps
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
+    _skip_adoption,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke, assign_wis
 
@@ -39,20 +39,6 @@ def _check(
 
 def _saved(repo: pathlib.Path, record: dict[str, Any]) -> tuple[str, str]:
     return git_repository.git_output(repo, "rev-parse", "HEAD"), pathlib.Path(record["record_path"]).read_text(encoding="utf-8")
-
-
-def _skip_adoption(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
-    run = lane_integration_steps.integration_command
-    finalized: list[list[str]] = []
-
-    def finalization(*args: Any, **kwargs: Any) -> None:
-        if args[2].startswith("wis:"):
-            finalized.append(args[3])
-            return
-        run(*args, **kwargs)
-
-    monkeypatch.setattr(lane_integration_steps, "integration_command", finalization)
-    return finalized
 
 
 @pytest.mark.parametrize(
@@ -180,7 +166,7 @@ def test_next_integration_after_finalized_rejects_missing_merge_verification_bef
     assert rc == 0 and result["phase"] == "finalized", stderr
 
 
-_DEFERRED = "20261023-000000-002.md"
+_GROUPED = "20261023-000000-002.md"
 _OUTSIDE = "20261023-000000-003.md"
 
 
@@ -189,18 +175,16 @@ def _merge_group_lane(
 ) -> tuple[pathlib.Path, dict[str, Any], str]:
     repo, record, worktree = _prepare(tmp_path, monkeypatch, capsys)
     notes = tmp_path / "notes"
-    assign_wis(record, _WI, _DEFERRED)
+    assign_wis(record, _WI, _GROUPED)
     original = wi_entry_files.entry_path(notes, _WI, state="processing").read_text(encoding="utf-8")
     grouped = original.replace("target_repo:", "merge_branch: handoff/group\ntarget_repo:", 1)
-    for name in (_WI, _DEFERRED, *([_OUTSIDE] if outside else [])):
+    for name in (_WI, _GROUPED, *([_OUTSIDE] if outside else [])):
         wi_entry_files.entry_path(notes, name, state="processing").write_text(grouped, encoding="utf-8")
-    head = _commit(worktree, f"実装\n\nWI: {_WI}\nWI: {_DEFERRED}")
-    entry = wi_entry_files.entry_path(notes, _DEFERRED, state="processing")
-    entry.write_text(wi_entry_files.with_observation(grouped, commit=head), encoding="utf-8")
+    head = _commit(worktree, f"実装\n\nWI: {_WI}\nWI: {_GROUPED}")
     return repo, record, head
 
 
-def test_mixed_deferred_and_adopted_merge_group_integrates_without_workaround(
+def test_merge_group_in_one_lane_integrates_without_workaround(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record, head = _merge_group_lane(tmp_path, monkeypatch, capsys, outside=False)
@@ -209,7 +193,7 @@ def test_mixed_deferred_and_adopted_merge_group_integrates_without_workaround(
     rc, result, stderr = _check(capsys, record, repo, head)
 
     assert rc == 0, stderr
-    assert [line.split("（")[0] for line in result["treatments"]] == [f"{_WI}: 採用", f"{_DEFERRED}: 観測待ち"]
+    assert [line.split("（")[0] for line in result["treatments"]] == [f"{_WI}: 採用", f"{_GROUPED}: 採用"]
     assert _saved(repo, record) == before
     _skip_adoption(monkeypatch)
     rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))

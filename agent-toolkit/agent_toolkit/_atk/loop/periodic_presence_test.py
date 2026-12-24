@@ -23,7 +23,6 @@ from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
 )
 from agent_toolkit._atk.wi import listing_candidates
 from agent_toolkit._common import session_registry
-from agent_toolkit._testing.wi_entry_files import with_observation
 
 
 def _owner(kind: str, session: str = "worker", host: str | None = None) -> dict[str, str]:
@@ -101,7 +100,7 @@ def test_presence_after_sync(context, queue, monkeypatch, tmp_path, capsys, runn
     monkeypatch.setattr(lane_presence, "resources", lambda: (rows, False))
     queue.entries = [
         _entry("ready.md"),
-        _entry("observe.md", text=with_observation("# 観測\n")),
+        _entry("observe.md", observes="ready.md"),
     ]
 
     def scan(*args, actionable, **kwargs):

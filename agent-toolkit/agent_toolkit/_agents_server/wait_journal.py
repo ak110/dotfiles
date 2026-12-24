@@ -18,12 +18,10 @@ from agent_toolkit._agents_server import shared_layout
 from agent_toolkit._common import json_lines
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, acquire_until, release_lock
-from agent_toolkit._common.wi_layout import DATED_NAME
 
 FILE_NAME = "journal.jsonl"
 DIRECTORY_NAME = "wait-journal"
 SAVED_BODY_RECEIPT_KEY = "saved_body_receipt"
-NOTICE_WIS_KEY = "notice_wis"
 COMPACT_ENTRIES = 4096
 COMPACT_BYTES = 384 * 1024
 KEEP_ENTRIES = 1024
@@ -259,21 +257,3 @@ def previous_completed_body(path: pathlib.Path, session_id: str, turn_seq: int) 
             body = row.get("agent_message_path")
             found = body if isinstance(body, str) and body else found
     return found
-
-
-def assignment_wis(body: str) -> frozenset[str]:
-    fields = iter(line.rstrip() for line in body.strip("\r\n").splitlines())
-    line = next(fields, "")
-    names: set[str] = set()
-    prefix = "受領WI: "
-    while line.startswith(prefix):
-        names.add(line.removeprefix(prefix).strip("`"))
-        line = next(fields, "")
-    return frozenset(name for name in names if DATED_NAME.fullmatch(name))
-
-
-def assignment_notice_body(session_id: str, body: str) -> str:
-    start = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session_id}">\n'
-    end = "</atk-auto>"
-    body = body.rstrip()
-    return body.removeprefix(start).removesuffix(end) if body.startswith(start) and body.endswith(end) else ""

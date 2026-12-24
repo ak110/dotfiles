@@ -11,7 +11,7 @@ from typing import Any, Literal
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane, run_command
+from agent_toolkit._atk import lane, lane_integration_steps, run_command
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._testing import git_repository, legacy_registry, wi_entry_files
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -55,6 +55,20 @@ def _integration_setup(
         encoding="utf-8",
     )
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+
+
+def _skip_adoption(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    run = lane_integration_steps.integration_command
+    finalized: list[list[str]] = []
+
+    def finalization(*args: Any, **kwargs: Any) -> None:
+        if args[2].startswith("wis:"):
+            finalized.append(args[3])
+            return
+        run(*args, **kwargs)
+
+    monkeypatch.setattr(lane_integration_steps, "integration_command", finalization)
+    return finalized
 
 
 def prepare_lane_verification(

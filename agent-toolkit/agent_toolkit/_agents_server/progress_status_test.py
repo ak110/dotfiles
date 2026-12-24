@@ -385,8 +385,6 @@ def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting
         lane_records={(repo.key, session): progress_evidence.LaneEvidence(session, names) for session, names in lanes.items()},
     )
     observed = progress_findings.ScopeEvidence(
-        frozenset(),
-        {},
         set(waiting),
         set(waiting),
         set(lanes),
@@ -444,7 +442,7 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
     observer = lease.Observer("here", frozenset({"live"}), lambda _session: "missing")
     monkeypatch.setattr(lease, "observer", lambda: observer)
     monkeypatch.setattr(listing, "_lane_wis", frozenset)
-    observed = progress_findings.ScopeEvidence(frozenset(), {}, set(), set(), set(), (), (), ((), ()))
+    observed = progress_findings.ScopeEvidence(set(), set(), set(), (), (), ((), ()))
     report = progress_status.Report()
     progress_status._repository(
         report, scope, observed, progress_evidence.Assignments(complete=True), 0, listing.OwnerView(now)
@@ -493,96 +491,6 @@ def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch
     assert ("新しい担当の起動は、負荷が論理CPU数の1.5倍を下回るまで自動で待つ" in issue["description"]) == gated
     report.freshness["checked_at"] = "2026-12-07T13:18:00+09:00"
     assert "長い試行・計測・分析スクリプトの開始" in progress_status.format_text(report)
-
-
-@pytest.mark.parametrize(
-    ("assigned_value", "record", "deadline_delta", "expected"),
-    [
-        (True, "observation", 1, set()),
-        (True, "observation", 0, {"processing_long", "time_overrun", "observation_deadline"}),
-        (True, "observation", -1, {"processing_long", "time_overrun", "observation_deadline"}),
-        (True, "reflected-record", 1, set()),
-        (True, "reflected-record", 0, {"processing_long", "time_overrun", "observation_deadline"}),
-        (True, "observation", None, {"processing_long", "time_overrun", "observation_deadline"}),
-        (True, "invalid", None, {"processing_long", "time_overrun", "observation_deadline"}),
-        (False, "observation", 1, set()),
-        (None, "observation", 1, set()),
-        (False, "observation", 0, {"processing_long", "time_overrun", "observation_deadline"}),
-        (False, "observation", -1, {"processing_long", "time_overrun", "observation_deadline"}),
-        (False, "observation", None, {"processing_long", "time_overrun", "observation_deadline"}),
-        (False, "invalid", None, {"processing_long", "time_overrun", "observation_deadline"}),
-        (True, "empty", 1, {"processing_long", "time_overrun"}),
-        (True, "replan", 1, {"processing_long", "time_overrun"}),
-    ],
-)
-def test_processing_observation_waits_until_its_deadline_regardless_of_assignment(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    assigned_value: bool | None,
-    record: str,
-    deadline_delta: int | None,
-    expected: set[str],
-) -> None:
-    now = datetime.datetime(2026, 12, 11, 12, tzinfo=datetime.UTC)
-    repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
-    wi = "20261211-000001-001.md"
-    owner = lease.Owner(
-        "abcd" * 4,
-        "here",
-        lease.Kind.CONVERSATION,
-        "live",
-        session_registry.ProcessIdentity(4242, 1.0),
-        now - datetime.timedelta(days=2),
-    )
-    metadata = _owned(owner)
-    if record != "empty":
-        observation = {"resume": "reimplement" if record == "replan" else "observe"}
-        if deadline_delta is not None:
-            observation["deadline"] = (now + datetime.timedelta(seconds=deadline_delta)).isoformat()
-        if record == "invalid":
-            observation["deadline"] = "2026-12-14 12:00 JST"
-        metadata["observation"] = observation
-    completed = now - datetime.timedelta(days=1)
-    adopted = [
-        (
-            tmp_path / f"20261201-00000{n}-001.md",
-            repo.repo_id,
-            f"# 採用済み\n\n## 処理結果\n\n- 処理日時: {completed.isoformat()}\n",
-            "adopted",
-            "awi",
-        )
-        for n in range(3)
-    ]
-    scope = RepositorySnapshot(
-        repo,
-        ((tmp_path / wi, repo.repo_id, serialize_frontmatter(metadata, "# WI\n"), "processing", "awi"), *adopted),
-        ReadinessResult(),
-        tmp_path,
-    )
-    assigned = progress_evidence.Assignments(complete=assigned_value is not None)
-    if assigned_value:
-        assigned.wis.add((repo.key, wi))
-    else:
-        assigned.wis.add(("example.test/other/repo", wi))
-    times = {row[0].name: completed.timestamp() - 3600 for row in adopted}
-    times[wi] = owner.acquired.timestamp()
-    observer = lease.Observer("here", frozenset({"live"}), lambda _session: "missing")
-    monkeypatch.setattr(lease, "observer", lambda: observer)
-    monkeypatch.setattr(listing, "_lane_wis", frozenset)
-    observed = progress_findings.inspect_scope(scope, assigned, now.timestamp(), lambda *_: times)
-    if record == "observation":
-        assert observed.reflections[wi][0] is None
-    report = progress_status.Report()
-    progress_status._repository(report, scope, observed, assigned, now.timestamp(), listing.OwnerView(now))
-    rows = {row["kind"]: row for row in report.attention if row.get("wi") == wi}
-    assert set(rows).intersection({"processing_long", "time_overrun", "observation_deadline"}) == expected
-    if not expected:
-        assert not any(item["source"] == "observation" for item in report.unconfirmed)
-    if "observation_deadline" in rows:
-        reason = "invalid" if record == "invalid" else "missing" if deadline_delta is None else "expired"
-        assert rows["observation_deadline"]["reason"] == reason
-        report.freshness["checked_at"] = now.isoformat()
-        assert "反映後の観測の確認期限" in progress_status.format_text(report)
 
 
 def test_overrun_without_a_live_lane_shows_the_legacy_registration(
@@ -705,7 +613,6 @@ _STOPPED_LANE = {"lane": "lane-01", "worker_running": False}
         (listing_candidates.IN_LANE, (lane_presence.UNKNOWN,), {"lane": "lane-01"}, False),
         (listing_candidates.ELSEWHERE, (), None, False),
         (listing_candidates.PUBLISHER_WAIT, (), None, False),
-        ("観測待ち", (), None, False),
     ],
 )
 def test_only_wis_that_can_be_given_a_worker_make_a_repository_unassigned(
@@ -713,13 +620,11 @@ def test_only_wis_that_can_be_given_a_worker_make_a_repository_unassigned(
 ):
     repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
     name = "20261207-100000-001.md"
-    observing = division == "観測待ち"
     entries = ((tmp_path / name, repo.repo_id, "---\ntype: awi\nstate: inbox\n---\n# WI\n", "inbox", "awi"),)
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=(name,)), tmp_path)
     monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": [], "errors": []})
     monkeypatch.setattr(lane_presence, "usage", lambda *_: lane_presence.Usage(states, 4))
-    monkeypatch.setattr(listing, "recorded_observation_wis", lambda *_a, **_k: {name} if observing else set())
-    found = listing_candidates.Divisions({name: listing_candidates.RESUME if observing else division})
+    found = listing_candidates.Divisions({name: division})
     monkeypatch.setattr(RepositorySnapshot, "divisions", lambda *_a, **_k: found)
     assigned = progress_evidence.Assignments(complete=False)
     rows = [] if lane is None else [{**lane, "remaining_wis": [name]}]
@@ -818,7 +723,6 @@ def test_processing_held_at_another_place_changes_neither_the_limit_nor_the_atte
                             f"{index:016}", "far", lease.Kind.DELEGATE, f"lane-{index}", None, now - datetime.timedelta(days=2)
                         )
                     ),
-                    "observation": {"resume": "observe"},
                 },
                 "# WI\n",
             ),

@@ -129,7 +129,7 @@ def test_early_delete_preserves_late_changes(
     assert not worktree.exists() and not path.exists()
 
 
-@pytest.mark.parametrize("flag", ["--force", "--discard", "--handoff-observation=20261023-000000-001.md"])
+@pytest.mark.parametrize("flag", ["--force", "--discard"])
 def test_early_delete_rejects_overrides(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

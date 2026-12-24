@@ -409,40 +409,6 @@ def test_publication_keeps_a_branch_moved_after_the_check(site: _Site, monkeypat
     assert "- ready: 判定不能（照合か削除の失敗" in err
 
 
-@pytest.mark.cpu_limit(4.0, reason="実Gitで引き渡し前後のWIと公開先の先端を照合する。")
-@pytest.mark.parametrize("case", ["ready", "adopted", "running", "old", "unknown"])
-def test_released_handoff_requires_the_whole_observation_group(site: _Site, case: str) -> None:
-    head = site.candidate
-    branch = f"handoff/lane-03-{head}"
-    _push(site, head, branch)
-    notes = site.flow.notes
-    body = f"先端: {head}\nCI: 成功"
-    paths = [notes / "2026" / "12" / _record_wi(site, n, "processing", branch, body) for n in (301, 302)]
-    for path in paths:
-        value = f"observation:\n  resume: observe\n  commit: {head}\n---\n\n"
-        text = path.read_text(encoding="utf-8").replace("---\n\n", value, 1)
-        path.write_text(text, encoding="utf-8")
-    git_repository.run_git(notes, "add", "2026/12")
-    git_repository.run_git(notes, "commit", "-m", "引き渡し")
-    for path in paths:
-        path.write_text(path.read_text(encoding="utf-8").replace(f"merge_branch: {branch}\n", ""), encoding="utf-8")
-    git_repository.run_git(notes, "commit", "-am", "観測へ移す")
-    if case == "running":
-        site.branch_ci[branch] = [("in_progress", None)]
-    elif case == "old":
-        paths[1].write_text(paths[1].read_text(encoding="utf-8").replace(head, site.base), encoding="utf-8")
-    elif case == "unknown":
-        paths[1].unlink()
-    elif case == "adopted":
-        paths[1].write_text(
-            paths[1].read_text(encoding="utf-8").replace("state: processing", "state: adopted"), encoding="utf-8"
-        )
-    code, _, err = site.publish()
-    kept = case not in {"ready", "adopted"}
-    assert code == 0 and (branch in _remaining(site)) == kept, err
-    assert (branch in err) == kept
-
-
 def test_unpublished_and_unrecorded_handoffs_stay_with_warnings(site: _Site) -> None:
     head = _commit(site, site.candidate, site.base, "未公開")
     unpublished = f"handoff/lane-03-{head}"
@@ -451,5 +417,5 @@ def test_unpublished_and_unrecorded_handoffs_stay_with_warnings(site: _Site) -> 
     _push(site, site.candidate, unrecorded)
     code, _, err = site.publish()
     assert code == 0 and _remaining(site) == {unpublished, unrecorded}, err
-    assert f"{unpublished}: 未統合（先端を公開していない）" in err
+    assert f"{unpublished}: 判定不能（対応するWIがない" in err
     assert f"{unrecorded}: 判定不能（対応するWIがない" in err

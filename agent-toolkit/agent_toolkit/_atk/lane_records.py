@@ -25,10 +25,10 @@ from agent_toolkit._atk.wi.assignments import (
     SETTLED_TREATMENTS,
     LaneLock,
     allocation,
-    lane_locked,
     lanes_root,
     save,
 )
+from agent_toolkit._atk.wi.assignments import lane_locked as lane_locked
 from agent_toolkit._atk.wi.assignments import list_resources as list_resources
 from agent_toolkit._atk.wi.assignments import record_returns as record_returns
 from agent_toolkit._atk.worktree_procedures import RECEIPT_MEASUREMENTS as RECEIPT_MEASUREMENTS
@@ -507,24 +507,6 @@ def lane_wi_ownership(
     if not leases:
         return "unleased", wis
     return ("foreign" if _foreign_leases(notes, leases, callers, local_only=True) else "owned"), wis
-
-
-OBSERVATION_HANDOFF_KEY = "observation_handoff"
-
-
-def handoff_observations(record_path: pathlib.Path, names: set[str]) -> list[str]:
-    with lane_locked(record_path, blocking=False):
-        record = json.loads(record_path.read_text(encoding="utf-8"))
-        lane = record.get("lane")
-        if (record.get("integration") or {}).get("phase") != "finalized":
-            raise ValueError(Check.MISTAKE.explain(f"{lane}は統合を終えていない。公開後の観測は取り込みの後に引き取る"))
-        wis = set(record.get("wis", []))
-        if missing := sorted(names - wis):
-            raise ValueError(Check.MISTAKE.explain(f"{lane}の割当に無いWI: {', '.join(missing)}"))
-        record["wis"] = sorted(wis - names)
-        record[OBSERVATION_HANDOFF_KEY] = sorted({*record.get(OBSERVATION_HANDOFF_KEY, []), *names})
-        save(record_path, record)
-    return sorted(names)
 
 
 _SETTLED_STATES = frozenset({"adopted", "rejected"})

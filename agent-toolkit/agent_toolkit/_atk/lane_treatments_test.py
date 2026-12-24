@@ -9,15 +9,11 @@ import pytest
 from agent_toolkit._atk import lane_treatments
 from agent_toolkit._atk.lane_treatments import Facts, Row
 from agent_toolkit._atk.wi import partial_record
-from agent_toolkit._testing.wi_entry_files import with_observation
 
 _WI = "20261223-000000-001.md"
 _OID = "a" * 40
 _PLAIN = "# 件名\n"
 _PARTIAL = _PLAIN + "\n" + partial_record.body(_OID)
-_OBSERVED = with_observation(_PLAIN, commit=_OID)
-_OBSERVED_THEN_PARTIAL = _OBSERVED + "\n" + partial_record.body(_OID)
-_PARTIAL_THEN_OBSERVED = with_observation(_PARTIAL, commit=_OID)
 
 
 @pytest.mark.parametrize(
@@ -25,15 +21,11 @@ _PARTIAL_THEN_OBSERVED = with_observation(_PARTIAL, commit=_OID)
     [
         pytest.param(Facts(text=_PLAIN, commits=1), "adopt", False, id="commitあり"),
         pytest.param(Facts(text=_PLAIN), "untouched", False, id="commitなし"),
-        pytest.param(Facts(text=_OBSERVED, commits=1), "observe", False, id="観測だけが残る"),
-        pytest.param(Facts(text=_OBSERVED), "observe", False, id="前の統合で入れた観測待ち"),
         pytest.param(Facts(text=_PARTIAL, commits=1), None, True, id="途中成果の後の新しいcommit"),
         pytest.param(Facts(text=_PARTIAL), "untouched", False, id="途中成果の2回目の統合で変更なし"),
-        pytest.param(Facts(text=_OBSERVED_THEN_PARTIAL, commits=1), None, True, id="観測の後に途中成果"),
-        pytest.param(Facts(text=_PARTIAL_THEN_OBSERVED, commits=1), "observe", False, id="途中成果の後に観測"),
         pytest.param(Facts("adopted", _PLAIN, 1), "done", False, id="採用で終了済み"),
         pytest.param(Facts("rejected", _PLAIN), "done", False, id="不採用で終了済み"),
-        pytest.param(Facts("adopted", _OBSERVED_THEN_PARTIAL, 2), "done", False, id="終了が記録に優先"),
+        pytest.param(Facts("adopted", _PARTIAL, 2), "done", False, id="終了が記録に優先"),
         pytest.param(Facts("inbox", _PLAIN, 1), "untouched", False, id="戻したWIは採用しない"),
         pytest.param(Facts("hold", _PLAIN, 1), "untouched", False, id="保留のWIは採用しない"),
         pytest.param(Facts(None, "", 1), None, True, id="原本なしのcommit"),
@@ -66,7 +58,6 @@ def test_treatment_without_choice(facts: Facts, expected: str | None, stops: boo
         ("untouched", Facts(), "untouched", None),
         ("untouched", Facts(landed=True), "untouched", None),
         ("done", Facts(), "untouched", None),
-        ("untouched", Facts(text=_OBSERVED, commits=1), "observe", None),
         ("untouched", Facts(commits=1), "untouched", "扱わないWIのcommitが統合の範囲にある"),
         ("untouched", Facts("adopted", commits=1), "done", None),
     ],
@@ -91,7 +82,6 @@ def test_choice_is_checked_against_facts(treatment: Any, facts: Facts, expected:
         (Facts(), {"treatment": "untouched"}, False),
         (Facts(commits=1), None, False),
         (Facts("adopted"), None, False),
-        (Facts(text=_OBSERVED), None, False),
     ],
 )
 def test_missing_trailer_is_suspected_only_with_an_unlabeled_commit(
