@@ -240,7 +240,7 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
             completion["params"]["turn"].update(
                 {
                     "status": turn_status,
-                    "error": {"codexErrorInfo": "usageLimitExceeded"} if turn_status == "failed" else None,
+                    "error": {"codexErrorInfo": "other", "message": "処理の失敗"} if turn_status == "failed" else None,
                     "items": [item],
                 }
             )
