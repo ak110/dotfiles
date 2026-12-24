@@ -1,4 +1,4 @@
-"""スーパーバイザーが使う、古い管理サービスの領域と、起こしの配送の記録。  pyfltr: allow-comment"""
+"""スーパーバイザーが使う、古い管理サービスの領域と、担当のDBの伝言の行。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -6,15 +6,14 @@ import dataclasses
 import json
 import os
 import pathlib
+from collections.abc import Callable
 
 import pytest
 
-from agent_toolkit._agents_server import delivery_records, legacy_service
-from agent_toolkit._atk.loop import children, runner, supervisor_records
-from agent_toolkit._common import (
-    runtime_environment,
-    service_distribution,
-)
+from agent_toolkit._agents_server import legacy_service, runner_client, steward
+from agent_toolkit._atk.loop import children, runner, supervisor, supervisor_records
+from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ids
+from agent_toolkit._common import agents_db, runtime_environment, service_distribution
 
 
 @pytest.fixture(name="home")
@@ -26,7 +25,7 @@ def _home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
     monkeypatch.setattr(children, "_service_scope", None)
     server = children.AgentsServer(
         journal=lambda root: [],
-        delivery=lambda root, session, ident: None,
+        deliver=lambda root, session, ident, text: "gone",
         backlog=lambda _root, _writer: (),
     )
     monkeypatch.setattr(children, "_server", server)
@@ -58,34 +57,82 @@ def test_a_recorded_scope_is_kept_and_a_new_supervisor_uses_the_normal_scope(
     assert _child_directory(loop) == service_distribution.scoped_namespace(normal, scope)
 
 
-def test_wake_checks_the_existing_receipt_without_sending_again(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+_ORCHESTRATOR = "a2-orchestrator"
+
+
+@pytest.mark.usefixtures("home", "agents_server_isolation")
+@pytest.mark.parametrize("killed", ["before_saving", "after_saving", "after_the_turn_started"])
+def test_a_message_is_handed_over_once_when_the_supervisor_is_killed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, killed: str
 ) -> None:
-    path = tmp_path / "agents-server" / "root" / "deliveries" / "orch.json"
-    path.parent.mkdir(parents=True)
-    marks = {
-        "reserved": "reserved",
-        "unconfirmed": "unconfirmed",
-        "mine": "accepted",
-        "before-send": {"mark": "not_delivered", "stage": "before_send", "reason": "渡していない"},
-    }
-    path.write_text(json.dumps(marks), encoding="utf-8")
+    """伝言を実際のDBへ足す前後と、担当が受け取った後にスーパーバイザーが落ちても、担当へ1回だけ渡る。  pyfltr: allow-comment"""
+    monkeypatch.setattr(runner_client, "_spawn_runner", lambda *_args: None)
+    monkeypatch.setattr(steward, "ensure", lambda: None)
+    fake = FakeOps(tmp_path)
+    directory = tmp_path / "supervisor"
+    first = supervisor.Supervisor(directory, fake)
+    first.state.orchestrator = _ORCHESTRATOR
+    fake.status[_ORCHESTRATOR] = "completed"
+    with agents_db.connect() as connection:
+        agents_db.create(
+            connection,
+            agent_id=_ORCHESTRATOR,
+            owner_root=first.supervisor_id,
+            owner_writer="root.json",
+            launcher=first.supervisor_id,
+            parent_id=None,
+            cwd=str(tmp_path),
+            caller={},
+            plugin_root=str(tmp_path),
+            launch={},
+            row={"turn_seq": 1, "status": "completed", "label": "l", "finalized_at": "t", "prompt": "", "engine": "claude"},
+        )
+        agents_db.answer(connection, agents_db.opening_request(connection, _ORCHESTRATOR) or 0, {"session_id": _ORCHESTRATOR})
+        agents_db.update(connection, _ORCHESTRATOR, state="done", conv_id="conversation-1")
 
-    def delivery(root: str, session: str, ident: str) -> dict[str, str] | None:
-        return delivery_records.receipt(root, session, ident, tmp_path)
+    def requests() -> list[tuple[int, str]]:
+        with agents_db.connect() as connection:
+            rows = connection.execute("SELECT id, body FROM messages WHERE kind='send'").fetchall()
+        return [(row["id"], json.loads(row["body"])["prompt"]) for row in rows]
 
-    server = children.AgentsServer(
-        journal=lambda _: [],
-        delivery=delivery,
-        backlog=lambda _root, _writer: (),
+    def hand_over() -> None:
+        with agents_db.connect() as connection:
+            agents_db.take(connection, requests()[0][0], "run")
+            agents_db.answer(connection, requests()[0][0], {"delivery": "reply_started"})
+
+    def deliver(root: str, session: str, ident: str, text: str | None) -> str:
+        if killed == "before_saving" and not requests():
+            raise Crash
+        caller = runtime_environment.CallerContext(children.environment(root), tmp_path)
+        runner_client.deliver(session, ident, text, caller)
+        if killed == "after_the_turn_started":
+            hand_over()
+        raise Crash
+
+    operations = runner.AgentsOperations(directory)
+    operations.supervisor_id = first.supervisor_id
+    monkeypatch.setattr(fake, "deliver", operations.deliver)
+    fake.end("worker")
+
+    def server(call: Callable[[str, str, str, str | None], str]) -> children.AgentsServer:
+        return children.AgentsServer(journal=lambda _: [], deliver=call, backlog=lambda _root, _writer: ())
+
+    with children.bind_agents_server(server(deliver)), pytest.raises(Crash):
+        first.step(NOW + 10, "gen-1")
+
+    again = supervisor.Supervisor(directory, fake)
+    ordinary = server(
+        lambda root, session, ident, text: runner_client.deliver(
+            session, ident, text, runtime_environment.CallerContext(children.environment(root), tmp_path)
+        )
     )
-    monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: pytest.fail("照会から送信しない"))
-    ops = runner.AgentsOperations(tmp_path)
-    ops.supervisor_id = "root"
-    with children.bind_agents_server(server):
-        assert ops.wake_status("orch", "mine") == supervisor_records.WakeResult.ACCEPTED
-        assert ops.wake_status("orch", "before-send") == supervisor_records.WakeResult.RETRY
-        for session, ident in (("other", "mine"), ("orch", "unknown"), ("orch", "reserved"), ("orch", "unconfirmed")):
-            assert ops.wake_status(session, ident) == supervisor_records.WakeResult.UNCONFIRMED
-        path.write_text("壊れたJSON", encoding="utf-8")
-        assert ops.wake_status("orch", "mine") == supervisor_records.WakeResult.UNCONFIRMED
+    with children.bind_agents_server(ordinary):
+        again.step(NOW + 20, "gen-1")
+        assert bool(again.state.wake_attempts) == (killed != "after_the_turn_started")
+        if killed != "after_the_turn_started":
+            hand_over()
+        again.step(NOW + 30, "gen-1")
+        again.step(NOW + 40, "gen-1")
+    ((_, prompt),) = requests()
+    assert _ids(prompt) == ["end-1"]
+    assert not again.state.pending and not again.state.wake_attempts and not fake.stopped

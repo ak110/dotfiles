@@ -13,7 +13,7 @@ import traceback
 lazy import hypercorn.asyncio
 lazy import hypercorn.config
 
-from agent_toolkit._atk.serve import log_file, versions
+from agent_toolkit._atk.serve import log_file, stop_report, versions
 from agent_toolkit._common import (
     agents_generation_index,
     log_files,
@@ -122,6 +122,8 @@ async def _serve_with_state(
 
     def request_shutdown(signal_name: str) -> None:
         logger.info("atk serveの停止シグナルを受信しました: %s", signal_name)
+        if not shutdown_event.is_set():
+            stop_report.arm(loop)
         state.request_shutdown()
         shutdown_event.set()
 

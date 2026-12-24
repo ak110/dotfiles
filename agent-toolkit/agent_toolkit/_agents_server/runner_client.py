@@ -645,13 +645,33 @@ async def send(
     return {**responses.public_send_message_response(response), "session_id": agent_id}
 
 
-def receipt(agent_id: str, delivery_id: str) -> dict[str, str]:
-    """起こしの追送が担当へ渡ったかを返す。DBにない追送は、後から届かないよう取り消す。  pyfltr: allow-comment"""
+def deliver(agent_id: str, delivery_id: str, prompt: str | None, caller: runtime_environment.CallerContext) -> str:
+    """伝言を1行だけ足し、担当へ渡ったかを返す。同じ配送IDの行があれば足さず、その状態だけを返す。  pyfltr: allow-comment
+
+    返すのは配送の状態（`agents_replies.DeliveryMark`）か、担当が続けられない時の`gone`である。
+    `prompt`がNoneの時は、行を確かめるだけで足さない。
+    """
+    key = _delivery_key(agent_id, delivery_id)
     with agents_db.connect() as connection:
-        key = _delivery_key(agent_id, delivery_id)
-        refusal = {"error": {"type": "Revoked", "message": "届く前に送った側が未配送と確かめた追送である"}}
-        sent = agents_db.posted_or_revoked(connection, agent_id, key, refusal)
-    return {"mark": agents_replies.sent_mark(sent), "attempt": delivery_class.wake_attempt(delivery_id) or ""}
+        request = agents_db.sent(connection, key)
+    if request is None:
+        if prompt is None:
+            return "not_delivered"
+        try:
+            with runtime_environment.bind(caller):
+                message_id = _post(agent_id, "send", {"prompt": _compose(agent_id, {"prompt": prompt}), "watched": True}, key)
+        except (ActionableError, ValueError) as error:
+            _LOG.warning("wake_refused agent=%s error=%s", agent_id, error)
+            return "gone"
+        with agents_db.connect() as connection:
+            request = agents_db.message(connection, message_id)
+    if json.loads(request["response"] or "{}").get("reported"):
+        # 届けた後に失われたことは待機の通知が運ぶ。未配送とも答えると、同じ項目が2回渡る。  # pyfltr: allow-comment
+        return "accepted"
+    mark = agents_replies.sent_mark(request)
+    if mark == "reserved":
+        steward.ensure()
+    return mark
 
 
 def _delivery_key(agent_id: str, delivery_id: str) -> str:

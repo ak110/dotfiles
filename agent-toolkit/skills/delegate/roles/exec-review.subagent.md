@@ -54,6 +54,11 @@ startup_documents:
 起動の本文に入っている`agent-toolkit:exec-review/references/reviewer.md`に従う。
 テストの変更を判定する前は`agent-basics:testing-standards/SKILL.md`も読む。
 
+差分の削除行と、期待値を変えた・緩めた・消した試験のうち、使う人から見える形や動きに当たるものは、使う人が前に具体的に指定した形を失わせていないかを確かめる。
+その行か試験を足したcommitを`git log -S`で特定し、同じ時期と主題の依頼にあるユーザーの発言を読む（commit本文に指定と書かれていないことがある）。
+依頼は、`atk wi grep --state=all -F -- '<語>'`と、`atk config get private_notes`の示す場所の`plans/`から探す。
+指定に反する変更は、対象のWIの一般的な依頼（「全部そろえて」など）に沿っていても、試験が通っていても、種類1で指摘する。
+
 ## 出力
 
 起動時に届いた「返却形式の受け渡し」に沿い、以下の規定行だけを返す。

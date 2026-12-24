@@ -372,6 +372,28 @@ def test_restart_after_end_reconciles_once(tmp_path, spending, clock, monkeypatc
     _open(after, "fits", "fits", now=clock.now)
 
 
+def test_settlement_cut_off_between_the_wallet_and_the_turn_is_redone(spending, monkeypatch):
+    """atk serveの停止は精算の終わりを待たないため、途中で終わった精算は次の精算でやり直す。  pyfltr: allow-comment"""
+    _fixed_estimates(monkeypatch, spending, {"cut": 10})
+    turn = spending.open(_status(), launch="s", turn="1", model="cut", role="delegate", session_id="s")
+    spending.end(turn, "finished")
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {_SUNDAY.date(): 7})
+
+    def cut_off(*_args: object) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(spending, "_record_actual", cut_off)
+        with pytest.raises(KeyboardInterrupt):
+            spending.settle()
+    assert spending.reserved_usd("claude", "shared") == 10
+    spending.settle()
+    assert spending.reserved_usd("claude", "shared") == 0
+    with usage_observation.allocation_database(spending._root, write=False) as db:
+        assert db is not None
+        assert [row["actual"] for row in db.execute("SELECT actual FROM payg_turn")] == [7 * payg_spending.MICRO_USD]
+
+
 def test_delay_margin_uses_recent_speed_and_refreshes(spending, monkeypatch):
     monotonic = [100.0]
     monkeypatch.setattr(payg_budget, "_spend_cache", {})

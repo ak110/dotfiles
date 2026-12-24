@@ -47,7 +47,7 @@ def _add(notes, messages, **kwargs):
 @pytest.mark.parametrize(
     ("question_type", "report", "scope", "expected"),
     [
-        ("choice", False, session_review.RESEARCH_SCOPE, True),
+        ("choice", False, session_review.RESEARCH_SCOPE, False),
         ("post-approval", True, session_review.RESEARCH_SCOPE, True),
         ("post-approval", False, session_review.RESEARCH_SCOPE, False),
         ("post-approval", True, "review-session research", True),
@@ -142,6 +142,26 @@ def test_weekly_report_completes_slot_however_its_origin_is_written(notes, monke
         slot,
     )
     assert weekly_schedule.completed_slot("architecture", datetime.date(2026, 11, 22))
+
+
+@pytest.mark.parametrize("source", ["run-skill", "session-review", None])
+def test_question_saved_before_the_report_does_not_complete_the_slot(notes, monkeypatch, source):
+    """報告の前に保存する質問だけで回を完了とすると、その後に止まった時に報告が失われる。  pyfltr: allow-comment"""
+    monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "run-1")
+    monkeypatch.setenv(session_review.WEEKLY_SLOT_ENV, "architecture@2026-11-22")
+    monkeypatch.setenv(
+        mcp_environment.SESSION_START_INPUT_ENV,
+        json.dumps({"source": "run-skill", "skill": "agent-toolkit:review-session", "arguments": "architecture"}),
+    )
+    question = question_message(
+        "記録のない変更を残しますか？", ("全部残す", "回答欄に書いたものを戻す"), title="変更", body="一覧"
+    )
+    _add(notes, [question], source=source, entry_type="uwi", question_type="choice")
+    assert not weekly_schedule.completed_slot("architecture", datetime.date(2026, 11, 22))
+    assert add.check_run_report_sync(notes, run_id="run-1", local_only=True) is not None
+    _add(notes, ["# 報告: 設計の点検の結果\n\n点検した範囲。"], source=source, entry_type="uwi", question_type="post-approval")
+    assert weekly_schedule.completed_slot("architecture", datetime.date(2026, 11, 22))
+    assert add.check_run_report_sync(notes, run_id="run-1", local_only=True) is None
 
 
 def test_scope_is_not_filled_outside_run_skill_results(notes, monkeypatch):

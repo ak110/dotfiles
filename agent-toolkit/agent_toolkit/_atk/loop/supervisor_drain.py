@@ -124,7 +124,7 @@ class Drains(Handoffs):
             if any(deliverable(item) and "drain" not in item for item in st.pending):
                 own.append("オーケストレーターへ届ける知らせ")
             elif st.wake_attempts:
-                own.append("起こす伝言の受理の確認待ち")
+                own.append("担当へ渡るのを待つ伝言")
         if own != st.drain["own"]:
             st.drain["own"] = own
             self._save()
@@ -156,7 +156,6 @@ class Drains(Handoffs):
         st.launch_wait_candidates = None
         st.failure_pause_cause = None
         st.wake_attempts = {}
-        st.wake_release_required = False
         st.turn_items = []
         self._write_contract()
         self._save()
