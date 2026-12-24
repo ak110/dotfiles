@@ -27,8 +27,8 @@ from agent_toolkit._common import (
     antigravity_cli,
     model_catalog,
     session_registry,
+    stop_reasons,
     storage_locations,
-    unavailable_candidates,
     usage_observation,
 )
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend
@@ -134,7 +134,7 @@ def _observe_gemini_exhausted(resets_at: float) -> None:
 
 def _record_exhausted(candidate: tuple[str, str, str], resets_at: float) -> None:
     until = datetime.datetime.fromtimestamp(resets_at, datetime.UTC)
-    unavailable_candidates.record_unavailable_candidate(
+    stop_reasons.record(
         "execute",
         "delegate",
         candidate,

@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 import pydantic
 
-from agent_toolkit._common import payg_budget, usage_allocation, usage_observation
+from agent_toolkit._common import payg_budget, usage_observation
 
 type Identifier = Annotated[str, pydantic.StringConstraints(strip_whitespace=True, min_length=1)]
 type MicroUSD = pydantic.NonNegativeInt
@@ -119,26 +119,13 @@ class _Entry(_Record):
         return max(0, self.receipt.request.estimate - sum(charge.amount for charge in self.charges)) if self.active else 0
 
 
-class SharedDecision(_Record):
-    basis: Identifier
-    next_review_at: pydantic.FiniteFloat
-    limit: usage_allocation.LimitPolicy | None = None
-
-
-class Review(_Record):
-    owner: Identifier
-    action: Literal["claim", "commit", "release", "confirm"]
-    decision: SharedDecision | None = None
-
-
 class _Authority(_Record):
+    # 以前の版が保存した、撤去した欄は読み捨てる。  pyfltr: allow-comment
+    model_config = pydantic.ConfigDict(extra="ignore")
+
     topology: Topology
     successor: Topology | None = None
     sealed: bool = False
-    reviewer: Identifier | None = None
-    review_until: pydantic.FiniteFloat = 0
-    review_basis: Identifier | None = None
-    reviewed: SharedDecision | None = None
 
 
 class _PolicyRecord(_Record):
@@ -301,39 +288,6 @@ class Ledger:
             db.execute(
                 "INSERT INTO wallet_authority VALUES (?, ?)",
                 (_key(topology.wallet), _Authority(topology=topology).model_dump_json()),
-            )
-            return True
-
-    def review(self, topology: Topology, request: Review, *, basis: str) -> bool | SharedDecision:
-        with self._write() as db:
-            current = self._owner(db, topology)
-            if current is None or current.successor is not None:
-                return False
-            now = self._clock().timestamp()
-            if request.action in ("claim", "confirm"):
-                if current.reviewer and current.review_until > now:
-                    return False
-                saved = current.reviewed
-                if saved and saved.next_review_at > now and saved.basis == basis:
-                    return saved
-                if request.action == "confirm":
-                    return False
-                updated = current.model_copy(
-                    update={"reviewer": request.owner, "review_until": now + 300, "review_basis": basis}
-                )
-            else:
-                if current.reviewer != request.owner or current.review_until <= now:
-                    return False
-                updated = current.model_copy(update={"reviewer": None, "review_until": 0})
-                if request.action == "commit":
-                    if current.review_basis != basis or request.decision is None or request.decision.next_review_at <= now:
-                        return False
-                    if request.decision.limit and request.decision.limit.engine != topology.wallet.engine:
-                        return False
-                    updated = updated.model_copy(update={"reviewed": request.decision.model_copy(update={"basis": basis})})
-            db.execute(
-                "UPDATE wallet_authority SET state=? WHERE wallet=?",
-                (updated.model_dump_json(), _key(topology.wallet)),
             )
             return True
 

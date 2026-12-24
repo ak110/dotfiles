@@ -29,6 +29,7 @@ _ATTRIBUTE_CALLS = frozenset({"setattr", "getattr", "hasattr", "delattr", "objec
 _FIXTURE_STRING_CALLS = frozenset({"getfixturevalue", "usefixtures"})
 _MAX_CANDIDATES_PER_NAME = 5
 _MAX_CANDIDATE_NAMES = 20
+_PLUGIN_OPTION = re.compile(r'"-p",\s*"([\w.]+)"')
 
 
 @dataclasses.dataclass(frozen=True)
@@ -171,7 +172,11 @@ def _fixture_alias(tree: ast.Module | None, function: str) -> str | None:
 
 
 def _fixture_still_provided(root: pathlib.Path, relative: str, after: ast.Module, name: str, modules: dict[str, str]) -> bool:
-    """HEADで同じ名前のfixtureを、importした関数か上位の`conftest.py`が提供するかを返す。  pyfltr: allow-comment"""
+    """HEADで同じ名前のfixtureを、importした関数、上位の`conftest.py`、`addopts`の`-p`のプラグインが提供するかを返す。
+
+    プラグインは別のモジュールのfixtureを代入で公開するため、最上位の名前があれば提供しているとみなす。
+    pyfltr: allow-comment
+    """
     module = module_name(root, relative)
     for node in _top_level_statements(after.body):
         if isinstance(node, ast.ImportFrom) and (source := _module_index(root, modules).get(_resolve_from(module, node))):
@@ -185,6 +190,11 @@ def _fixture_still_provided(root: pathlib.Path, relative: str, after: ast.Module
             tree = _parse_file(conftest)
             if tree and definitions(tree)[0].get(name) == "fixture":
                 return True
+    settings = root / "pyproject.toml"
+    for plugin in _PLUGIN_OPTION.findall(settings.read_text(encoding="utf-8")) if settings.is_file() else []:
+        source = _module_index(root, modules).get(plugin)
+        if source and (tree := _parse_file(root / source)) and name in definitions(tree)[0]:
+            return True
     return False
 
 

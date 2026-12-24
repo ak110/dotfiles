@@ -23,7 +23,7 @@ from agent_toolkit._atk import (
     config_settings,
     config_stage_models,
 )
-from agent_toolkit._common import codex_models, connection_limit, model_catalog, payg_budget, unavailable_candidates
+from agent_toolkit._common import codex_models, connection_limit, model_catalog, payg_budget, stop_reasons
 from agent_toolkit._common.task_documents import LaunchKind
 
 _REJECTED = engine_availability.ENGINE_MODEL_REJECTED_REASON
@@ -165,7 +165,7 @@ class LaunchModels:
                 kind = await run_file_operation(connection, engine, self.stage)
                 scope = await run_file_operation(config_stage_models.connection_scope, engine, kind)
                 catalog = await self.catalog(original, kind, scope, backend)
-                rejected = await run_file_operation(unavailable_candidates.rejected_models, scope)
+                rejected = await run_file_operation(stop_reasons.rejected_models, scope)
                 if engine == "agy" and kind == "payg" and catalog is not None:
                     measured, _ = await run_file_operation(payg_budget.gemini_models)
                     catalog = {name: levels for name, levels in catalog.items() if name in measured}
@@ -183,6 +183,4 @@ class LaunchModels:
 
 
 def record_rejection(stage: str, launch_kind: LaunchKind, candidate: ModelCandidate, scope: str) -> None:
-    unavailable_candidates.record_unavailable_candidate(
-        stage, launch_kind, candidate, _REJECTED, now=datetime.datetime.now(datetime.UTC), scope=scope
-    )
+    stop_reasons.record(stage, launch_kind, candidate, _REJECTED, now=datetime.datetime.now(datetime.UTC), scope=scope)

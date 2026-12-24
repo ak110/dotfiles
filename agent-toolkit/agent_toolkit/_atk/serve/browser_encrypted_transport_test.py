@@ -4,12 +4,11 @@ import contextlib
 import json
 import pathlib
 import socket
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import playwright.async_api
 import pytest
-import pytest_asyncio
 import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -263,17 +262,6 @@ async def test_encrypted_screens_and_updates_hide_contents(
         assert ("POST", "/__transport?") in recorder.requests
 
 
-@pytest_asyncio.fixture(scope="session", loop_scope="session", name="push_browser")
-async def _push_browser() -> AsyncIterator[playwright.async_api.Browser]:
-    # 通知の権限はChromium Headless Shellでは常にdeniedになる。 pyfltr: allow-comment
-    async with playwright.async_api.async_playwright() as runner:
-        browser = await runner.chromium.launch(channel="chromium")
-        try:
-            yield browser
-        finally:
-            await browser.close()
-
-
 async def _subscribe_and_receive(
     context: playwright.async_api.BrowserContext, page: playwright.async_api.Page, base: str, worker: str, title: str
 ) -> None:
@@ -323,7 +311,7 @@ async def _subscribe_and_receive(
 @pytest.mark.cpu_limit(2.0, reason="実ブラウザーで暗号化の有効・無効を往復し、Service Workerの置き換えと通知を確かめる。")
 @pytest.mark.parametrize("start_encrypted", [False, True])
 async def test_switching_keeps_screen_and_web_push(
-    push_browser: playwright.async_api.Browser,
+    notification_browser: playwright.async_api.Browser,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     start_encrypted: bool,
@@ -340,7 +328,7 @@ async def test_switching_keeps_screen_and_web_push(
     monkeypatch.setattr(requests.Session, "send", receive)
     with _held_port() as (held, port):
         base = f"http://127.0.0.1:{port}"
-        context = await push_browser.new_context(timezone_id="Asia/Tokyo")
+        context = await notification_browser.new_context(timezone_id="Asia/Tokyo")
         try:
             await context.grant_permissions(["notifications"], origin=base)
             await context.add_init_script(_FAKE_PUSH)
@@ -444,7 +432,7 @@ _CHANGE_SUBSCRIPTION = f"""async () => {{
 @pytest.mark.cpu_limit(1.0, reason="実ブラウザーでService Workerへ購読の更新を渡し、サーバーへの登録を確かめる。")
 @pytest.mark.parametrize("encrypted", [False, True])
 async def test_changed_subscription_is_registered_without_screen(
-    push_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, encrypted: bool
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, encrypted: bool
 ) -> None:
     _isolate_screen_server(tmp_path, monkeypatch)
     _write_entries(tmp_path)
@@ -459,7 +447,7 @@ async def test_changed_subscription_is_registered_without_screen(
     with _held_port() as (held, port):
         base = f"http://127.0.0.1:{port}"
         async with _running(app, held, port):
-            context = await push_browser.new_context()
+            context = await notification_browser.new_context()
             try:
                 await context.grant_permissions(["notifications"], origin=base)
                 page = await context.new_page()

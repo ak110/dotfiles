@@ -51,3 +51,12 @@ def unfinished(
     if found is None:
         return refusal
     return DELIVERED if found else {"error": {**refusal["error"], "delivery_class": delivery_class.RESENDABLE}}
+
+
+def without_session(row: Mapping[str, Any]) -> dict[str, Any]:
+    """会話を動かさずに終える担当の結果を、保存した行から作る。  pyfltr: allow-comment"""
+    return {
+        **{key: row.get(key) for key in ("status", "turn_seq", "finalized_at", "engine", "model", "effort", "model_type")},
+        "agent_message": "",
+        "label": row.get("label", ""),
+    }

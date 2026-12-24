@@ -29,7 +29,7 @@ from agent_toolkit._common import isolated_environment, storage_locations
 
 ENGINE = pathlib.Path(__file__).with_name("chaos_engine.py")
 _PASSED = ("LANG", "LC_ALL", "TERM")
-_BLOCKED = ("claude", "agy", "opencode", "systemctl", "loginctl", "systemd-run", "gh")
+_BLOCKED = ("claude", "agy", "opencode", "systemctl", "loginctl", "gh")
 """場面の中では使えない外部の操作。失敗するだけの同名のコマンドを先に置き、普段の環境へ届かせない。  pyfltr: allow-comment"""
 type Session = str | Mapping[str, str] | None
 _STAGES = ("EXECUTE", "REVIEW", "REVIEW_FAST", "CHORES", "CHORES_FAST", "ORCHESTRATE", "WRITE")
@@ -182,6 +182,8 @@ class World:
                 "GIT_CONFIG_NOSYSTEM": "1",
                 "UV_CACHE_DIR": _host("uv", "cache", "dir"),
                 "UV_PYTHON_INSTALL_DIR": _host("uv", "python", "dir"),
+                # ほかの作業の負荷で同時に動く数を絞ると、担当どうしが重ならない。  # pyfltr: allow-comment
+                "AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY": "off",
                 **{f"AGENT_TOOLKIT_CONFIG_{stage}_MODEL": "codex:chaos/low" for stage in _STAGES},
                 "CHAOS_LOG": str(self.logs / "engine.jsonl"),
                 "CHAOS_FAULTS": str(self.faults),
@@ -194,6 +196,8 @@ class World:
         _script(binaries / "codex", f'exec "{pathlib.Path(sys.executable).resolve()}" "{ENGINE}" "$@"')
         for name in _BLOCKED:
             _script(binaries / name, f'echo "{name} $*" >> "{self.logs}/blocked.log"\nexit 1')
+        # 担当の中から場面を動かすと、製品は常駐をscope経由で始める。systemdへ頼まず、直に始める。  # pyfltr: allow-comment
+        _script(binaries / "systemd-run", 'while [ "$1" != "--" ]; do [ $# -gt 0 ] || exit 1; shift; done\nshift\nexec "$@"')
         for name in ("uv", "uvx"):
             (binaries / name).symlink_to(self._uv.with_name(name))
 
@@ -308,8 +312,15 @@ class World:
     def supervise(self) -> str:
         """process-loopを動かし、最初のオーケストレーターのIDを返す。求めるまでturnを終えない。  pyfltr: allow-comment"""
         (self.faults / "plan").write_text('{"sleep": 900}', encoding="utf-8")
-        log = self.logs / "run.log"
-        with log.open("ab") as stream:
+        self._launch_supervisor()
+        try:
+            return self._recorded(until(self.orchestrators, 400, "オーケストレーターの起動")[0])
+        except NotReady as error:
+            error.add_note((self.logs / "run.log").read_text(encoding="utf-8")[-3000:])
+            raise
+
+    def _launch_supervisor(self) -> None:
+        with (self.logs / "run.log").open("ab") as stream:
             self._supervisor = subprocess.Popen(
                 self.atk_command("wi", "process-loop", "run", "--launched-code"),
                 cwd=self.work,
@@ -318,11 +329,27 @@ class World:
                 stdout=stream,
                 stderr=subprocess.STDOUT,
             )
-        try:
-            return self._recorded(until(self.orchestrators, 150, "オーケストレーターの起動")[0])
-        except NotReady as error:
-            error.add_note(log.read_text(encoding="utf-8")[-3000:])
-            raise
+
+    def restart_supervisor(self) -> None:
+        """スーパーバイザーを後始末の機会を与えずに止め、起動し直す。担当とオーケストレーターは残す。  pyfltr: allow-comment"""
+        assert self._supervisor is not None
+        with contextlib.suppress(psutil.Error):
+            tree = [self._supervisor, *psutil.Process(self._supervisor.pid).children(recursive=True)]
+            for process in tree:
+                if self._keeps(process):
+                    continue
+                with contextlib.suppress(psutil.Error):
+                    process.kill()
+        self._supervisor.wait()
+        self._launch_supervisor()
+
+    @staticmethod
+    def _keeps(process: psutil.Process | subprocess.Popen[bytes]) -> bool:
+        """スーパーバイザーが起動した担当のプロセスか。systemdの下では別のスコープに残る。  pyfltr: allow-comment"""
+        with contextlib.suppress(psutil.Error):
+            command = " ".join(psutil.Process(process.pid).cmdline())
+            return "_agents_server.runner" in command or "_agents_server.steward" in command or "app-server" in command
+        return False
 
     def _recorded(self, worker: str) -> str:
         """記録の前に操作すると、オーケストレーターの操作と見なされない。  pyfltr: allow-comment"""

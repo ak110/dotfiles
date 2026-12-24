@@ -124,6 +124,8 @@ class RunnerManager(AgentsServerManager):
         self.request_id: int | None = None
         """エンジンへ渡している依頼の番号。渡す本文の末尾にだけ印を付ける。  pyfltr: allow-comment"""
         self.on_started: Callable[[SessionState], None] | None = None
+        self.opening = False
+        """新しい会話を始めている途中か。  pyfltr: allow-comment"""
         self.unread: Callable[[SessionState], Awaitable[tuple[str, ...] | None]] | None = None
 
     @override
@@ -186,6 +188,9 @@ class RunnerManager(AgentsServerManager):
     @override
     async def _advance_pending_result(self, session: SessionState) -> None:
         """新しい側の子の終わりをDBから取り込み、続きは今までの再開の処理に任せる。  pyfltr: allow-comment"""
+        if session.claude_api_resume_pending and (self.opening or unstarted_switch.applies(session)):
+            # 作業を始める前に接続が失敗した会話は続けず、runnerが次の接続の新しい会話で始め直す。  # pyfltr: allow-comment
+            return
         collected = False
         for child in [key for key in session.live_child_session_ids if agents_db.is_agent_id(key)]:
             row = agents_db.agent(self._connection, child)
@@ -335,7 +340,7 @@ class Runner:
                 self._revert(request["id"], json.loads(request["body"]), refusal["error"])
         row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
         row.update(status="failed", updated_at=agents_db.now(), finalized_at=agents_db.now(), turn_seq=row["turn_seq"] + 1)
-        payload = {**self._result_without_session(row), "error": {"message": message}}
+        payload = {**runner_answers.without_session(row), "error": {"message": message}}
         agents_db.finish_turn(
             self.connection,
             self.agent_id,
@@ -347,15 +352,6 @@ class Runner:
                 for request in agents_db.open_requests(self.connection, self.agent_id)
             },
         )
-
-    @staticmethod
-    def _result_without_session(row: Mapping[str, Any]) -> dict[str, Any]:
-        """会話を動かさずに終える担当の結果を、保存した行から作る。  pyfltr: allow-comment"""
-        return {
-            **{key: row.get(key) for key in ("status", "turn_seq", "finalized_at", "engine", "model", "effort", "model_type")},
-            "agent_message": "",
-            "label": row.get("label", ""),
-        }
 
     def _missing_credentials(self) -> ActionableError | None:
         """今の会話か新しい会話を、起動した側と同じ課金先で動かせない時の誤りを返す。  pyfltr: allow-comment
@@ -382,11 +378,13 @@ class Runner:
         """会話を始める間、同時に動く数の空きを待つ起動を中断の依頼で取り消せるようにする。  pyfltr: allow-comment"""
         token = admission.CALLER_GONE.set(self.gone)
         self.manager.request_id = message_id
+        self.manager.opening = True
         try:
             yield
         finally:
             admission.CALLER_GONE.reset(token)
             self.manager.request_id = None
+            self.manager.opening = False
             self.gone.clear()
 
     async def _start(self, message_id: int, launch: Mapping[str, Any]) -> None:
@@ -663,6 +661,8 @@ class Runner:
         starting = self.switching is not None or any(
             row["kind"] in agents_db.OPENINGS for row in agents_db.open_requests(self.connection, self.agent_id)
         )
+        # 始め直す会話へ送ると、失敗した接続へ渡って失われる。始め直した会話が受け取るまでDBに残す。  # pyfltr: allow-comment
+        held = starting or self.session is not None and self._switchable(self.session)
         for request in requests:
             body = json.loads(request["body"])
             match request["kind"]:
@@ -672,12 +672,12 @@ class Runner:
                     work = self._replace(request["id"], body)
                 case "send" | "effort" if self.yields or self._ends_with_unread():
                     continue
-                case "effort" if not starting and not self.closing and not self._busy("send") and not self._busy("effort"):
+                case "effort" if not held and not self.closing and not self._busy("send") and not self._busy("effort"):
                     work = self._effort(request["id"], body)
                 case "send" if any(map(self._busy, ("interrupt", "close"))):
                     # 先に次のturnを始めると、中断の返答がそのturnの終わりまで返らない。  # pyfltr: allow-comment
                     continue
-                case "send" if not starting and not self.closing and not self._busy("send") and not self._busy("effort"):
+                case "send" if not held and not self.closing and not self._busy("send") and not self._busy("effort"):
                     if not self._takes_input():
                         # 担当は次のturnで受け取る。DBに残すので、途中で落ちても失われない。  # pyfltr: allow-comment
                         if request["response"] is None:
@@ -845,7 +845,7 @@ class Runner:
             self.agent_id,
             turn_seq=row["turn_seq"],
             row=row,
-            result=self._result_without_session(row) if acknowledged else None,
+            result=runner_answers.without_session(row) if acknowledged else None,
             state="closed" if self.closing else "done",
             answers=self._take_answers(),
         )
@@ -893,11 +893,11 @@ class Runner:
         self.switching = None
         self.tasks = {key: task for key, task in self.tasks.items() if self._unanswered(key)}
         session = self.session
-        if session is not None and not session.result_available:
-            return False
         if session is not None and self._switchable(session):
             # 空きを待つ間も中断の依頼を受け付けるよう、周回を止めずに始め直す。  # pyfltr: allow-comment
             self.switching = asyncio.create_task(self._switch(session))
+            return False
+        if session is not None and not session.result_available:
             return False
         if session is not None and self.unread:
             await self._confirm_read(session)
@@ -921,7 +921,7 @@ class Runner:
         return not (self.closing or self.yields or self.returned_turn == session.turn_seq) and unstarted_switch.applies(session)
 
     async def _switch(self, session: SessionState) -> None:
-        """始まる前に利用上限で断られた最初のturnを、結果にせず次の候補で始め直す。  pyfltr: allow-comment"""
+        """始まる前に断られた最初のturnを、結果にせず次の候補か接続で始め直す。  pyfltr: allow-comment"""
         # 失敗した会話を作業中に数えたまま、次の会話の許可を待たない。  # pyfltr: allow-comment
         self.save(force=True)
         with self._new_conversation(self.opening):

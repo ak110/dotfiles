@@ -1,20 +1,19 @@
 from __future__ import annotations
 
 import dataclasses
-import json
 import math
 import pathlib
 import time
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._common import display_time, file_lock, state_paths, usage_forecast, usage_observation, usage_settings
-from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common import display_time, stop_reasons, usage_forecast, usage_observation, usage_settings
 
 # 週次枠の保護で止めたときの除外理由の書き出し。使用量の記録が利用枠による除外を見分けるのに使う。 pyfltr: allow-comment
 REASON_PREFIX = "Claudeの週の利用枠の保護により新規Claudeサブスク委譲を抑制した"
 
 STALE_SECONDS = usage_observation.FRESH_SECONDS
+BLOCK_CAUSE = "claude: Claude週次枠の保護"
 type Reading = tuple[usage_forecast.MatchedWindow | None, usage_forecast.ForecastResult]
 
 
@@ -174,12 +173,6 @@ class GuardStatus(TypedDict):
     release_estimate: NotRequired[str]
 
 
-class QuotaBlock(TypedDict):
-    start: float
-    end: float
-    cause: str
-
-
 def status(*, enabled: bool, blocked: bool, now: float | None = None, include_release_estimate: bool = False) -> GuardStatus:
     """週次枠の見込みを返す。  pyfltr: allow-comment
 
@@ -205,79 +198,7 @@ def status(*, enabled: bool, blocked: bool, now: float | None = None, include_re
     return result
 
 
-_BLOCK_RECORD_FILENAME = "claude-quota-blocks.json"
-_BLOCK_RETENTION_SECONDS = 7 * 86400.0
-_DEFAULT_BLOCK_SPAN_SECONDS = STALE_SECONDS
-BLOCK_CAUSE = "claude: Claude週次枠の保護"
-
-
-def quota_blocks_path(state_root: pathlib.Path | None = None) -> pathlib.Path:
-    return (state_root or state_paths.state_dir()) / _BLOCK_RECORD_FILENAME
-
-
-def _read_quota_blocks_raw(path: pathlib.Path) -> list[QuotaBlock]:
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return []
-    if not isinstance(data, list):
-        return []
-    result: list[QuotaBlock] = []
-    for item in data:
-        if (
-            isinstance(item, dict)
-            and isinstance(item.get("start"), int | float)
-            and isinstance(item.get("end"), int | float)
-            and isinstance(item.get("cause"), str)
-            and item["end"] > item["start"]
-        ):
-            result.append({"start": float(item["start"]), "end": float(item["end"]), "cause": item["cause"]})
-    return result
-
-
-def record_quota_block(
-    now: float,
-    released_at: float | None,
-    *,
-    cause: str = BLOCK_CAUSE,
-    state_root: pathlib.Path | None = None,
-) -> None:
-    """Claude週次枠の保護で担当の起動を拒んだ区間を効率の点検用に記録する。  pyfltr: allow-comment"""
-    end = released_at if (released_at is not None and released_at > now) else now + _DEFAULT_BLOCK_SPAN_SECONDS
-    path = quota_blocks_path(state_root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = path.with_suffix(".lock")
-    with lock_path.open("a+", encoding="utf-8") as lock_file:
-        file_lock.acquire_lock(lock_file)
-        try:
-            cutoff = now - _BLOCK_RETENTION_SECONDS
-            records = [item for item in _read_quota_blocks_raw(path) if item["end"] > cutoff]
-            if records and records[-1]["cause"] == cause and records[-1]["start"] <= now <= records[-1]["end"]:
-                if end > records[-1]["end"]:
-                    records[-1]["end"] = end
-                else:
-                    return
-            else:
-                records.append({"start": float(now), "end": float(end), "cause": cause})
-            atomic_write(path, json.dumps(records, ensure_ascii=False))
-        finally:
-            file_lock.release_lock(lock_file)
-
-
-def load_quota_blocks(
-    since: float,
-    until: float,
-    *,
-    state_root: pathlib.Path | None = None,
-) -> list[QuotaBlock]:
-    """指定期間と重なるClaude週次枠の保護による起動拒否区間を返す。  pyfltr: allow-comment"""
-    path = quota_blocks_path(state_root)
-    result: list[QuotaBlock] = []
-    for item in _read_quota_blocks_raw(path):
-        start = max(item["start"], since)
-        end = min(item["end"], until)
-        if end > start:
-            result.append({"start": start, "end": end, "cause": item["cause"]})
-    return result
+def record_quota_block(now: float, released_at: float | None, *, state_root: pathlib.Path | None = None) -> None:
+    """週次枠の保護で担当の起動を拒んだ期間を、効率の点検用に残す。  pyfltr: allow-comment"""
+    end = released_at if released_at is not None and released_at > now else now + STALE_SECONDS
+    stop_reasons.record_guard_block(now, end, BLOCK_CAUSE, state_root=state_root)

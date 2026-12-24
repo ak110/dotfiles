@@ -20,7 +20,6 @@ from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_ROLE,
     AUDIT_TIMEOUT_SECONDS,
     FINISHING_REASON,
-    LAUNCH_TIMEOUT_SECONDS,
     AuditArguments,
     Operations,
     SessionInfo,
@@ -63,13 +62,11 @@ def local_key() -> str:
 
 def _paced(now: float) -> bool:
     try:
-        window, prediction = claude_quota_guard.observed(now=now)
-        return (
-            window is not None
-            and not claude_quota_guard.stale(window, now=now)
-            and claude_quota_guard.evaluate(prediction, window=window).reason == "pace"
-            and launch_admission_port.admissions().claude_new_work_block() is not None
-        )
+        window, _ = claude_quota_guard.observed(now=now)
+        if claude_quota_guard.stale(window, now=now):
+            return False
+        block = launch_admission_port.admissions().claude_new_work_block()
+        return block is not None and block.cause == "pace"
     except OSError, ValueError, RuntimeError:
         return False
 
@@ -226,9 +223,11 @@ class Audits(FailureStreaks):
         self._failure_ended(AUDIT_QUERY)
         if launch.state == "started" and launch.session_id:
             st.audit_session = launch.session_id
+            st.audit_started_at = now
             if (early := self._claim_early_end(launch.session_id)) is not None:
                 self._receive_audit(*early, now)
-        elif launch.state == "pending" and now - (st.audit_started_at or now) < LAUNCH_TIMEOUT_SECONDS:
+        elif launch.state == "pending":
+            # 受け付けた起動は空きを待った後に始まるので、待った時間では見限らない。  # pyfltr: allow-comment
             return
         else:
             if launch.state != "failed":

@@ -39,7 +39,7 @@ from agent_toolkit._common import (
     runtime_environment,
     runtime_identity,
     session_registry,
-    unavailable_candidates,
+    stop_reasons,
 )
 
 
@@ -443,7 +443,7 @@ def _record_carried_over(session: SessionState, candidate: ModelCandidate, reaso
     if session.gemini_connection == "credits" and "HTTP 402" in reason:
         return
     now = datetime.datetime.now(datetime.UTC)
-    unavailable_candidates.record_unavailable_candidate(
+    stop_reasons.record(
         session.model_type,
         session.launch_kind,
         candidate,

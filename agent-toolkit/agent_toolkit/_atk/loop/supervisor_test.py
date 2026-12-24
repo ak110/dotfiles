@@ -105,7 +105,7 @@ class FakeOps:
                 self.started.append(key)
                 self.status.setdefault(served.session_id, "running")
             return served
-        if (state := self.launch_results.get(key)) in ("failed", "unknown"):
+        if (state := self.launch_results.get(key)) in ("failed", "unknown", "pending"):
             return supervisor_records.Launch(state, detail="起動の結果")
         if key not in self.started and key not in self.launch_results:
             self.started.append(key)

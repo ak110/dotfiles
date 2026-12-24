@@ -605,32 +605,3 @@ def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, 
         "処理量": None,
         "放置": 1,
     }
-
-
-def test_queue_wakes_on_two_consecutive_allocation_review_failures_before_stop(
-    context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from agent_toolkit._atk import usage_control
-
-    monkeypatch.setattr(
-        usage_control,
-        "projection",
-        lambda *_a, **_k: {"automatic_review": {"failures": 1, "stopped": False}},
-    )
-    monkeypatch.setattr(usage_control, "review_notice", lambda **_k: "1回失敗")
-    assert not queue.run(context).handoff
-
-    monkeypatch.setattr(
-        usage_control,
-        "projection",
-        lambda *_a, **_k: {"automatic_review": {"failures": 2, "stopped": False}},
-    )
-    monkeypatch.setattr(
-        usage_control,
-        "review_notice",
-        lambda **_k: "期間配分の見直しが2回続けて失敗している。各回の理由: 続行できない区分: inaccessible_input",
-    )
-    second = queue.run(context)
-    assert second.handoff
-    assert "- 期間配分の見直しが続けて失敗している" in second.text
-    assert "inaccessible_input" in second.text

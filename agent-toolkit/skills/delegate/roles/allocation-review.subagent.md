@@ -8,12 +8,12 @@ skills: []
 
 # 期間配分の見直し
 
-週の利用枠の使い残しと手動枠の枯渇を防ぐため、許可された枠の中で候補の順と並行数を決め、期間配分を更新する（ユーザー設定変更や作業ツリー書込は行わない）。
+週の利用枠の使い残しと手動枠の枯渇を防ぐため、許可された枠の中で候補の順と上限での続け方を決め、期間配分を更新する（ユーザー設定変更や作業ツリー書込は行わない）。
 
 ## 配分の基準
 
 - Claudeの従量課金の週予算がある場所では、サブスクリプションの週次枠を残さず先に使い切り、ペースの配分は従量課金の週予算に対して行う。
-- ない場所では、Claudeの枠を対話・オーケストレーター・難しい実装や手直しに残し、使用率が週の経過の割合を超えない並行数にして、それ以外の工程ではClaudeの候補を後ろへ並べる。
+- ない場所では、Claudeの枠を対話・オーケストレーター・難しい実装や手直しに残し、それ以外の工程ではClaudeの候補を後ろへ並べる。
   ただし`chores`と`chores_fast`のSonnetとHaikuは後ろへ回さず、`chores`の先頭にSonnetを置く。
 - agyはモデルの系統ごとに判断し、Gemini Modelsの枠は日本語の執筆に残す。
   ほかの用途では別の系統を先に並べる。
@@ -26,24 +26,19 @@ skills: []
 
 ## 手順
 
-1. `atk config allocation claim --save-claim`で所有を取得する（`claim`が`null`なら終了）。
-   返った`materials`と`submission`のファイルを使い、同じ所有のまま判断する。
-   材料の欄の意味は`materials`の`field_notes`にある。
+1. `atk config allocation claim --save-claim`で、材料（`materials`）と提出用（`submission`）のファイルを作る。
+   材料の欄の意味は`materials`の`field_notes`、判断の欄の意味は`decision_schema`にある。
    候補にできる接続が1つも残らないか、判断に要る観測が欠けている時は、両ファイルを消して`続行できない区分: inaccessible_input`と`続行できない理由: <欠落項目>`を返す。
-   `submission`には、`claim`と、直前の判断を引き継いだ`decision`の原稿が入っている。
-   `claim`は変えず、`decision`の値だけを書き換えて提出に使う（`reason`は空なので必ず書く）。
-   保存後や所有期限切れの時は両ファイルを削除し、期限切れの判断は再利用しない。
-2. 「配分の基準」に従い、週の利用枠の残量・従量課金の週予算・`active_wis`から`limits`・`concurrency`と工程別の`candidates`順を決める。
-   候補は、今の許可で受け付ける形を並べた`materials`の`candidate_choices`から写す。
-   - `active_wis`・予定と`demand`を照合し、精度・手戻り・費用・失効・締切から工程別に選び、資源の上限内の並行数を`concurrency`に記す。
-     `pacing`を見て両製品の`limits`を決め、別の仕事の先行や回復待ちとの得失を`reason`に記す。
+2. `submission`の`decision`の値だけを書き換える（直前の判断が入っている。`reason`は空なので必ず書き、`read`は変えない）。
+   - 「配分の基準」に従い、枠の残量、従量課金の週予算、`active_wis`の締切、`demand`、`pacing`から、工程別の`candidates`の順を決める。
+     候補は`materials`の`candidate_choices`から写す。
    - 上限に届いた作業を待たせるか、別の接続か別の候補で続けるかは、解除までの時間、従量課金の週予算とほかの枠の残り、引き継ぎで失う文脈、急ぎの度合いから、`limits`の`wait`と`continue_with`で製品ごとに決める。
-   - `model_observations`で接続別の不受理を除き、`catalogs`（通常は製品名、APIは`製品名:接続`）で版とeffortを確かめる。
-   - agyのGemini系は`connection_refs`の範囲で、枠切れや並列化の価値と、付与から1年で失効する特典の使い残しを比べる。
-     `credits`は同時1担当、`payg`は`gemini_payg_models`に限る。
-   - 次の見直しは30分以内とし、それより早い回復か期限があればその時刻にする。
-3. Codexリセット権の自動使用許可アカウントでは、`pacing`・仕事量・`codex_global_resets`から上限行使か温存（`reset_hold`に`account`と`window_end`を設定）を選び理由を`reason`へ記す。
-4. `atk config allocation commit --decision-file <パス>`で保存して反映を確かめる。
+   - agyのGemini系は、枠切れや並列化の価値と、付与から1年で失効する特典の使い残しを比べる（`credits`は同時1担当）。
+   - 見直しは材料が変わると始まるため、`next_review_at`は、締切など決まった時刻に見直したい時だけ書く。
+3. Codexのリセット権の自動使用を許可したアカウントでは、`pacing`・仕事量・`codex_global_resets`から、上限で使うか温存（`reset_hold`を`true`）するかを選び、理由を`reason`へ書く。
+4. `atk config allocation commit --decision-file <submission>`で保存し、両ファイルを消す。
+   使えない候補は外して保存され、`dropped`に理由が出る。
+   保存し直すのは、`dropped`が`reset_hold`の保存し直しを求めた時だけとする。
 
 ## 出力
 
@@ -51,6 +46,6 @@ skills: []
 
 ```text
 状態: completed
-結果: <保存した判断の版、または所有を得なかったこと>
-根拠: <保存か所有の応答で確認した内容>
+結果: <保存した判断の版>
+根拠: <保存の応答で確認した内容>
 ```
