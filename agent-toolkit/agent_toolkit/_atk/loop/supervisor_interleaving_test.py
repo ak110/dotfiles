@@ -36,6 +36,7 @@ _MUTANT = interleaving_mutants.selected(
         "drain-starts-audit",
         "drain-remains-ignored",
         "drain-never-stops",
+        "drain-asks-refused-audit",
     ),
 )
 _LIMIT_RELEASE = 86400.0
@@ -78,6 +79,8 @@ class _DrainExplorer(Explorer):
             child.trace = (*node.trace, label, "以後の外部の操作は全て成功")
             if child.world.new_work:
                 self.violate("性質15: 終了待ちの間に新しい仕事を始めた", child)
+            if child.world.asked_refused:
+                self.violate("性質19: 満員で断られた起動の結果を尋ね、失敗と数えた", child)
             orchestrators = [s for s in child.world.sessions.values() if s.role == "orchestrator" and s.status == "running"]
             if outcome != "stop" or not child.world.disabled or drain.read(self.directory) is not None:
                 self.violate("性質17: 残る仕事がなくなっても、サービスを無効にして止まらなかった", child)
@@ -143,6 +146,16 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
             return audit
 
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_audit", _MUTANT, with_audit)
+    elif _MUTANT == "drain-asks-refused-audit":
+
+        def forgets_refusal(real: Any) -> Any:
+            def audit(supervisor: sv.Supervisor, now: float) -> None:
+                supervisor.state.audit_refused_full = False
+                real(supervisor, now)
+
+            return audit
+
+        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_audit", _MUTANT, forgets_refusal)
     elif _MUTANT == "drain-remains-ignored":
 
         def forgetful(real: Any) -> Any:

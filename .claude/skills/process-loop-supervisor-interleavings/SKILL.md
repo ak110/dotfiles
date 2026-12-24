@@ -16,7 +16,7 @@ description: >
 `agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py`は、実際の`Supervisor.step`を動かす有界の網羅検査である。
 agents_serverの操作は結果を選べる代用（`World`）にし、工程の候補列、従量課金の可否、利用枠の観測も合成データに置き換える。
 代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と性質1〜13と18の判定は同じ場所の`supervisor_explorer_support.py`にある。
-終了待ちの性質15〜17の判定・変異・範囲は試験ファイルにある。
+終了待ちの性質15〜17と19の判定・変異・範囲は試験ファイルにある。
 変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
@@ -50,7 +50,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | --- | --- | --- |
 | 時間の経過 | 30秒、30分余り、1時間余り | 点検の間隔、起動の待ち、監査役の間隔 |
 | 出来事 | なし、担当の失敗（すぐに起こす）、担当の正常な終了（期限まで他の契機を待つ）、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち（残り10分・1時間）、呼出元の除外だけで待つ間に他の候補が復帰、Claudeの枠が解除予定より前に回復 | 待機記録の行、`atk agents show`の状態、工程の候補列 |
-| 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、呼出元の除外だけで候補なし、接続拒否、起動した後の応答の消失。受付に記録の無い監査役の起動では、従量課金の指定（`payg_only_engines`）を受け取る | `Operations.start` |
+| 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、呼出元の除外だけで候補なし、接続拒否、起動した後の応答の消失。監査役の起動だけは、満員で断られる場合も含む。受付に記録の無い監査役の起動では、従量課金の指定（`payg_only_engines`）を受け取る | `Operations.start` |
 | 照会 | 成功（会話の接続は、起動の最初の要求がClaudeの従量課金を指定していれば`payg`、なければ`subscription`）、照会不能（`UNREACHABLE`） | `Operations.info` |
 | 伝言を足す時 | 足せない、足した後の応答の消失、待ち、受け取った、渡らなかった、確かめられない（会話が受け取っていた場合と受け取っていない場合） | `Operations.deliver` |
 | 待っている伝言の照会 | 待ち、受け取った、渡らなかった、確かめられない（同じ2通り）、照会不能 | `Operations.deliver` |
@@ -124,6 +124,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | 性質15: 終了待ちの間は、監査役と新しい作業を生む定期コマンドを始めない | 止めるはずの場所の仕事が増え続ける |
 | 性質16: 担当が残る間と、残る仕事を照会できない間は止まらない | 仕掛かりの仕事と担当の結果を失う |
 | 性質17: 残る仕事がなくなれば、サービスを無効にし、オーケストレーターを残さずに止まる。解除の後は止まらず通常の巡回に戻る | 止まらずに利用枠を使い続けるか、PCの再起動で動き出すか、再開したつもりの場所が止まる |
+| 性質19: 終了待ちの間は、満員で断られて受付に記録のない起動の結果を尋ねない | 起動していない監査役を失敗と数え、不要な警告を出す |
 
 性質2は、停止の上限による休止の間の、失敗したとみなした会話を除く。
 性質7の「成功するようになれば」は、以後の外部の操作がすべて成功し、動く会話のturnが点検ごとに終わることを指す。
@@ -205,6 +206,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   期待する失敗は、`short`で本書「性質と害」の性質13が破れることである。
 - `drain-starts-audit`・`drain-remains-ignored`・`drain-never-stops`: 終了待ちの間も監査役を起動する、残る担当を無視する、残る仕事がなくても止まらない版へ差し替える。
   `test_draining_place_stops_exactly_when_the_work_is_done`の`short`で、順に性質15・16・17が破れる。
+- `drain-asks-refused-audit`: 満員で断られたことを忘れる版へ差し替える。
+  同じ試験の`short`で性質19が破れる。
 
 性質4・5・8だけが破れる変異は作っていない。
 `short`では監査役の起動が停止要求と回復を試す分岐の中だけで起き、従量課金の指定の欠落（性質11）は判定に入らない（`wide`で確かめる）。

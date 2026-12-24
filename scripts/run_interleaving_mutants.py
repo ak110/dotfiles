@@ -340,6 +340,13 @@ MUTANTS = (
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "drain-asks-refused-audit",
+        "性質19: 満員で断られた起動の結果を尋ね、失敗と数えた",
+        ("test_draining_place_stops_exactly_when_the_work_is_done",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "command-result-dropped",
         "性質13: コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した",
     ),
