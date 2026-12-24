@@ -8,7 +8,7 @@ import os
 import pathlib
 import threading
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -77,6 +77,24 @@ def test_leftovers_are_checked_until_they_stop(tmp_path: pathlib.Path, monkeypat
     residual.clear()
     assert runner.run(_AGENT) == 0
     assert checked[-1] == "R1" and len(ran) == 1
+
+
+@pytest.mark.parametrize("endless", [False, True])
+def test_leftovers_started_while_stopping_are_stopped(monkeypatch: pytest.MonkeyPatch, endless: bool) -> None:
+    """列挙した後に始まった子も止め、増え続ける時は残ったと答える。  pyfltr: allow-comment"""
+    running = [Mock(pid=-1)]
+    reclaimed: list[int] = []
+
+    def reclaim(targets: list[Mock]) -> list[Mock]:
+        reclaimed.extend(target.pid for target in targets)
+        running[:] = [Mock(pid=-1 - len(reclaimed))] if endless or len(reclaimed) == 1 else []
+        return []
+
+    monkeypatch.setattr(runner, "_marked_processes", lambda _run_id: list(running))
+    monkeypatch.setattr(runner.process_tree, "reclaim_processes", reclaim)
+    monkeypatch.setattr(runner.process_tree, "describe", lambda process: f"pid {process.pid}")
+    assert bool(runner.stop_leftovers("R1")) is endless
+    assert reclaimed == list(range(-1, -1 - (runner.MAX_SWEEPS if endless else 2), -1))
 
 
 def test_finished_run_leaves_detached_processes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

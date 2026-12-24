@@ -48,6 +48,7 @@ POLL_SECONDS = 0.2
 MAX_FAILURES = 5
 HANDOVER_SECONDS = 30.0
 REPLACEMENT_SECONDS = state.DEFAULT_KILL_TIMEOUT + 120.0
+MAX_SWEEPS = 5
 WRITE_WAIT_SECONDS = 300.0
 """DBの書き込みの順番を待つ上限。待ち切れずに終わると、動作中のエンジンとその作業を失う。  pyfltr: allow-comment"""
 _CONTINUE = (
@@ -64,12 +65,22 @@ def stop_leftovers(run_id: str | None) -> list[str]:
     """
     if not run_id:
         return []
-    targets = []
+    # 列挙した後、止まる前に始まった子も止めるため、見つからなくなるまで列挙し直す。  # pyfltr: allow-comment
+    for _ in range(MAX_SWEEPS):
+        if not (targets := _marked_processes(run_id)):
+            return []
+        if residual := process_tree.reclaim_processes(targets):
+            return [process_tree.describe(process) for process in residual]
+    return [process_tree.describe(process) for process in _marked_processes(run_id)]
+
+
+def _marked_processes(run_id: str) -> list[psutil.Process]:
+    found = []
     for process in psutil.process_iter():
         with contextlib.suppress(psutil.Error, OSError):
             if process.pid != os.getpid() and process.environ().get(agents_db.RUN_ENV) == run_id:
-                targets.append(process)
-    return [process_tree.describe(process) for process in process_tree.reclaim_processes(targets)]
+                found.append(process)
+    return found
 
 
 def _ensure_stopped(run_id: str | None) -> None:
@@ -307,9 +318,10 @@ class Runner(RequestHandler):
             await asyncio.gather(*tasks, return_exceptions=True)
             await self._stop_engine()
 
-    async def _stop_engine(self) -> None:
-        """エンジンを止める。停止が失敗しても、この実行のプロセスが残らなければ止まったものとする。  pyfltr: allow-comment
+    async def _stop_engine(self) -> bool:
+        """エンジンを止め、自分で終わったかを返す。  pyfltr: allow-comment
 
+        停止が失敗しても、この実行のプロセスが残らなければ止まったものとする。
         例外で終わると、終わったturnの結果が記録されず、次のrunnerが同じ会話のturnをもう1回動かす。
         """
         try:
@@ -318,7 +330,10 @@ class Runner(RequestHandler):
             _LOG.warning("runner_close_failed agent=%s stopped=%s", self.agent_id, self.stopped, exc_info=True)
             if not self.stopped:
                 await asyncio.to_thread(_ensure_stopped, self.run_id)
+            self.stopped = True
+            return False
         self.stopped = True
+        return True
 
     def _all_tasks(self) -> list[asyncio.Task[None]]:
         return [*self.tasks.values(), *([] if self.switching is None else [self.switching])]
@@ -350,8 +365,10 @@ class Runner(RequestHandler):
             return False
         if session is not None and self.unread:
             # 記録を書き終え、残った追送で勝手に次のturnを始めないよう、先にエンジンを止める。  # pyfltr: allow-comment
-            await self._stop_engine()
-            await self._confirm_read(session)
+            before = await unread_sends.outcomes(session, self.unread)
+            stopped_itself = await self._stop_engine()
+            # 停止が長引く間に始まった次のturnは途中で止めたので、その応答を読んだ証拠にしない。  # pyfltr: allow-comment
+            await self._confirm_read(session, None if stopped_itself else before)
             return True
         waiting = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.answers]
         if waiting and not self.closing and not self.yields:

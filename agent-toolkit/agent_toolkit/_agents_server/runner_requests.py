@@ -371,17 +371,17 @@ class RequestHandler:
     async def _unread_prompts(self, session: SessionState) -> tuple[str, ...] | None:
         return await unread_sends.prompts(self.connection, session, self.unread)
 
-    async def _confirm_read(self, session: SessionState) -> None:
+    async def _confirm_read(self, session: SessionState, before: Mapping[int, unread_sends.Outcome] | None = None) -> None:
         """終わったturnへ届けた追送が読まれたかを確かめ、読まれていなければ次の実行で同じ会話を続ける。  pyfltr: allow-comment
 
-        エンジンを止めた後に呼ぶ。
+        エンジンを止めた後に呼ぶ。`before`は、エンジンを途中で止めた時に、止める前の扱いを渡す。
         止めた担当と失敗で終わった担当は続けず、記録にない追送の未配送を送った側へ返す。
         交代で止めた担当では、記録にない追送を残し、新しい会話へ渡す。
         """
         continues = session.status == "completed" and not self.answers and not self.closing and not self.yields
         left = False
         for message_id, outcome in (await unread_sends.outcomes(session, self.unread)).items():
-            if outcome != "read" and continues:
+            if continues and (outcome if before is None else before[message_id]) != "read":
                 left = True
             elif outcome == "missing" and self.yields:
                 agents_db.untake(self.connection, message_id)
