@@ -3,9 +3,11 @@ import errno
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 from types import SimpleNamespace
+from typing import Any
 
 import psutil
 import pytest
@@ -38,8 +40,8 @@ class _Interrupted(Exception):
 def _interrupt_after(monkeypatch: pytest.MonkeyPatch, verb: str) -> None:
     invoke = trial_worktree._git
 
-    def interrupt_after(repo: pathlib.Path, *args: str, allowed: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[bytes]:
-        result = invoke(repo, *args, allowed=allowed)
+    def interrupt_after(repo: pathlib.Path, *args: str, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        result = invoke(repo, *args, **kwargs)
         if args[:2] == ("worktree", verb):
             raise _Interrupted(verb)
         return result
@@ -553,11 +555,63 @@ def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processe
 _PREPARE = "import pathlib,sys; (pathlib.Path(sys.argv[1])/'made.ignored').write_text(sys.argv[2]); sys.exit(int(sys.argv[3]))"
 
 
-def _create_with_cli(repo: pathlib.Path, *options: str) -> int:
+def test_explicit_discard_keeps_a_restorable_archive(repo, capsys):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    tracked = trial.path / "tracked.txt"
+    tracked.write_text("commit済み", encoding="utf-8")
+    head = git_repository.commit_all(trial.path, "未統合のcommit")
+    tracked.write_text("未commit", encoding="utf-8")
+    (trial.path / "new.txt").write_text("未追跡", encoding="utf-8")
+    assert _run_cli("finish", trial.id, "--discard") == 0
+    _assert_removed(repo, trial)
+    archive = json.loads(capsys.readouterr().out)["archive"]
+    assert "omitted" not in archive
+
+    restored = _target("restored")
+    command = shlex.split(archive["restore"].replace("<managed-temp内の未作成のパス>", shlex.quote(str(restored))))
+    assert command[:2] == ["atk", "trial-worktree"]
+    assert _run_cli(*command[2:], "--owner-pid", str(os.getpid())) == 0
+    assert (restored / "tracked.txt").read_text(encoding="utf-8") == "未commit"
+    assert (restored / "new.txt").read_text(encoding="utf-8") == "未追跡"
+    assert git_repository.git_output(restored, "rev-parse", "HEAD^") == head
+
+
+@pytest.mark.parametrize("kind", ["clean", "ignored", "declared"])
+def test_nothing_worth_keeping_leaves_no_archive(repo, kind):
+    trial = trial_worktree.create(repo, _target(), branch=True, discard=kind == "declared")
+    if kind == "ignored":
+        (trial.path / "build.ignored").write_text("生成物", encoding="utf-8")
+    elif kind == "declared":
+        (trial.path / "tracked.txt").write_text("壊した差分", encoding="utf-8")
+    result = trial_worktree.finish(trial.id, discard=kind != "declared")
+    assert result.removed and result.archive is None
+    assert not git_repository.git_output(repo, "for-each-ref", "refs/atk-trial-archive")
+
+
+def test_explicit_discard_keeps_the_trial_when_the_archive_fails(repo, monkeypatch):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    (trial.path / "new.txt").write_text("未追跡", encoding="utf-8")
+    invoke = trial_worktree._git
+
+    def fail(path, *args, **kwargs):
+        if args[0] == "commit-tree":
+            raise OSError("disk full")
+        return invoke(path, *args, **kwargs)
+
+    monkeypatch.setattr(trial_worktree, "_git", fail)
+    result = trial_worktree.finish(trial.id, discard=True)
+    assert not result.removed and "控えを保存できない" in result.reason
+    assert (trial.path / "new.txt").read_text(encoding="utf-8") == "未追跡"
+
+
+def _run_cli(*arguments: str) -> int:
     parser = argparse.ArgumentParser()
     trial_worktree.build_parser(parser)
-    arguments = ["create", str(_target()), "--repo", str(repo), "--owner-pid", str(os.getpid()), *options]
     return trial_worktree.dispatch(parser.parse_args(arguments))
+
+
+def _create_with_cli(repo: pathlib.Path, *options: str) -> int:
+    return _run_cli("create", str(_target()), "--repo", str(repo), "--owner-pid", str(os.getpid()), *options)
 
 
 def _commands_file(tmp_path: pathlib.Path, exit_code: int) -> str:

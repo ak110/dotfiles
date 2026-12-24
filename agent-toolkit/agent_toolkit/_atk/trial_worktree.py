@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import datetime
 import hashlib
 import json
 import os
@@ -22,7 +23,7 @@ import psutil
 from agent_toolkit._atk.managed_temp import paths, sweep_lock
 from agent_toolkit._atk.managed_temp import trial_registry as registry
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._common import atomic_file, process_identity, session_activity, worktree_hooks
+from agent_toolkit._common import atomic_file, display_time, process_identity, session_activity, worktree_hooks
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command, worktrees
 from agent_toolkit._git.environment import REPOSITORY_NAMES
@@ -31,6 +32,7 @@ lazy from agent_toolkit._atk.wi import assignments
 
 _PROOF = "atk-trial-owner"
 _PREPARE_TIMEOUT = 600
+_ARCHIVE_DAYS = 30
 _COMMANDS_FILE = "scripts/lane-commands.json"
 _GIT_OPERATIONS = (
     "index.lock",
@@ -53,6 +55,7 @@ class Result:
     path: pathlib.Path
     removed: bool
     reason: str = ""
+    archive: dict[str, str] | None = None
 
 
 class _Retained(ValueError):
@@ -378,6 +381,7 @@ def _content_digest(target: pathlib.Path, metadata: os.stat_result) -> bytes:
 class _Snapshot:
     state: tuple[str, str]
     dirty: bool
+    changed: bool = False
     has_submodules: bool = False
     submodule_dirty: bool = False
 
@@ -557,7 +561,13 @@ def _snapshot(
             continue
         digest.update(f"{metadata.st_mode:06o}".encode("ascii"))
         digest.update(_content_digest(item, metadata))
-    return _Snapshot((head, digest.hexdigest()), bool(status) or submodule_dirty, bool(submodules), submodule_dirty)
+    return _Snapshot(
+        (head, digest.hexdigest()),
+        bool(status) or submodule_dirty,
+        changed or bool(untracked),
+        bool(submodules),
+        submodule_dirty,
+    )
 
 
 def _proof_matches(admin: pathlib.Path, trial: registry.Trial) -> bool:
@@ -622,10 +632,18 @@ def _delete_ref(repo: pathlib.Path, ref: str, expected: str) -> None:
     _git(repo, "update-ref", "--no-deref", "-d", ref, expected)
 
 
-def _archive(file: pathlib.Path, record: registry.Record, head: str) -> None:
+def _archive(file: pathlib.Path, record: registry.Record, head: str) -> dict[str, str]:
     trial = record.trial
     path = trial.path
     ref = "refs/atk-trial-archive/" + trial.id
+    expires = int(time.time()) + _ARCHIVE_DAYS * 86400
+    saved_location = {
+        "ref": ref,
+        "expires": display_time.format_display_iso(datetime.datetime.fromtimestamp(expires, datetime.UTC).isoformat()),
+        "restore": (
+            f"atk trial-worktree create <managed-temp内の未作成のパス> --repo {shlex.quote(str(record.common))} --base {ref}"
+        ),
+    }
     manifest = file.parent.parent / "trial-archives" / file.name
     index = _admin(record) / ("atk-index-" + uuid.uuid4().hex)
     try:
@@ -645,17 +663,18 @@ def _archive(file: pathlib.Path, record: registry.Record, head: str) -> None:
             or _line(path, "rev-parse", existing + "^") != head
         ):
             raise _Retained(Check.DATA.explain("既存の控えが試行と一致しない"))
-        saved["expires"] = int(time.time()) + 30 * 86400
+        saved["expires"] = expires
         atomic_file.atomic_write(manifest, json.dumps(saved), fsync=True)
-        return
+        return saved_location
     parents = ["-p", head]
     if staged not in (tree, _line(path, "rev-parse", head + "^{tree}")):
         # 作業中の内容と異なるステージ済みの変更も第2親から復元できるようにする。  # pyfltr: allow-comment
         parents.extend(["-p", registry.oid(_line(path, "commit-tree", staged, "-p", head, "-m", "Trial index"))])
     oid = registry.oid(_line(path, "commit-tree", tree, *parents, "-m", "Trial " + trial.id))
-    data = {"common": str(record.common), "oid": oid, "staged": staged, "expires": int(time.time()) + 30 * 86400}
+    data = {"common": str(record.common), "oid": oid, "staged": staged, "expires": expires}
     atomic_file.atomic_write(manifest, json.dumps(data), fsync=True)
     _git(path, "update-ref", "--no-deref", ref, oid, "0" * len(oid))
+    return saved_location
 
 
 def _expire_archives(state: pathlib.Path) -> None:
@@ -687,6 +706,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         registry.save(file, record)
     expired = record.inactive_since is not None and time.time() - record.inactive_since >= paths.MAX_AGE_DAYS * 86400
     repo = _repo(record)
+    archive = None
     entry = _verify_entry(record, repo)
     if entry is None:
         _ensure_available(record)
@@ -728,15 +748,20 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
             raise _Retained(Check.DATA.explain("試行が記録した処分状態から変化した"))
         if trial.ref is not None:
             _require_private_ref(repo, trial.ref, own_admin=admin, expected_oid=snapshot[0])
+        # 明示の処分は、打ち間違いや失敗の見落としから戻せるよう控えを残す。  pyfltr: allow-comment
+        # 作成時の使い捨ての宣言だけなら、壊した差分が溜まらないよう残さない。  pyfltr: allow-comment
+        unsaved = discard and (snap.changed or (snapshot[0] != record.initial and not integrated))
+        if unsaved or (expired and not (discard or record.discard)):
+            try:
+                archive = _archive(file, record, snapshot[0])
+            except _RECOVERY_ERRORS as error:
+                raise _Retained(Check.DATA.explain("試行の控えを保存できない")) from error
+            if snap.submodule_dirty:
+                archive["omitted"] = "サブモジュール内の変更は控えに含まれない"
         if entry.locked:
             if record.snapshot is None and (discard or record.discard):
                 registry.save(file, dataclasses.replace(record, snapshot=snapshot))
             raise _Retained(Check.DATA.explain("Gitでロック中"))
-        if expired and not (discard or record.discard):
-            try:
-                _archive(file, record, snapshot[0])
-            except _RECOVERY_ERRORS as error:
-                raise _Retained(Check.DATA.explain("試行の控えを保存できない")) from error
         if record.phase != "removing":
             record = dataclasses.replace(record, phase="removing", owner=None, hold=False, snapshot=snapshot)
             registry.save(file, record)
@@ -762,7 +787,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
     elif trial.ref is not None:
         _delete_ref(repo, trial.ref, record.snapshot[0] if record.snapshot is not None else record.initial)
     file.unlink()
-    return Result(trial.path, True)
+    return Result(trial.path, True, archive=archive)
 
 
 def retry_locked(state_root: pathlib.Path, *, retained: dict[str, str] | None = None) -> list[Result]:
@@ -873,7 +898,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     start.add_argument("--owner-pid", type=int, help="所有プロセスのPID。省略すると祖先の対話CLI本体。")
     end = help_text.add_command(children, "finish", **help_text.HELP["atk trial-worktree finish"])
     end.add_argument("trial_id", metavar="ID_OR_PATH", help="createが返した32桁の16進id、または登録済みの作成先パス。")
-    end.add_argument("--discard", action="store_true", help="試行内の変更・未追跡ファイル・合成コミットを捨ててよい。")
+    end.add_argument(
+        "--discard",
+        action="store_true",
+        help="試行内の変更・未追跡ファイル・合成コミットがあっても回収する。内容は30日間の控えに残す。",
+    )
     end.add_argument("--consumed", action="store_true", help="--holdで作った試行の消費完了を示す。")
     end.add_argument("--expected-path", type=pathlib.Path, help="IDの取り違えを防ぐため、試行のパスを照合する。")
 
@@ -916,7 +945,10 @@ def dispatch(args: argparse.Namespace) -> int:
                 )
             return 0
         result = finish(args.trial_id, discard=args.discard, consumed=args.consumed, expected_path=args.expected_path)
-        print(json.dumps({"path": str(result.path), "removed": result.removed, "reason": result.reason}, ensure_ascii=False))
+        output: dict[str, typing.Any] = {"path": str(result.path), "removed": result.removed, "reason": result.reason}
+        if result.archive is not None:
+            output["archive"] = result.archive
+        print(json.dumps(output, ensure_ascii=False))
         if result.removed:
             return 0
     except _RECOVERY_ERRORS as error:
