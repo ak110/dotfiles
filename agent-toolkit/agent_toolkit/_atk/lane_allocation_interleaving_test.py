@@ -39,8 +39,9 @@ from agent_toolkit._atk.loop import retired_lane_metrics
 from agent_toolkit._atk.wi import assignments, lease
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common import state_paths
-from agent_toolkit._testing import git_repository, interleaving_mutants, wi_entry_files
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
+from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 
 _X = "20261207-110000-001.md"
 _Y = "20261207-110000-002.md"
@@ -48,20 +49,6 @@ _Z = "20261207-110000-003.md"
 _LANE_X = "lane-20261207-110000-001"
 _LANE_Y = "lane-20261207-110000-002"
 pytestmark = pytest.mark.usefixtures("own_process_tree")
-_MUTANT = interleaving_mutants.selected(
-    "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
-    (
-        "conversation-owner",
-        "result-reads-worktree",
-        "report-after-release",
-        "publication-ignores-state",
-        "claim-ignores-holder",
-        "discard-keeps-started",
-        "claim-local",
-        "stale-publisher",
-        "partial-group",
-    ),
-)
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "") == "all"
 
 
@@ -72,6 +59,7 @@ def _actor() -> str:
 @dataclasses.dataclass(frozen=True)
 class _Scenario:
     key: str
+    name: str
     limit: int
     prepared: tuple[str, ...]
     leased: bool = False
@@ -80,20 +68,51 @@ class _Scenario:
 
 
 _SCENARIOS = (
-    _Scenario("limit", 1, ()),
-    _Scenario("same-wi", 2, ()),
-    _Scenario("reuse-vs-delete", 2, ("lane",)),
-    _Scenario("partial-reuse-vs-delete", 2, ("lane", "commit", "integrated", "partial"), wis=(_X, _Y)),
-    _Scenario("handover", 2, ("lane", "commit", "integrated", "settled")),
-    _Scenario("handover-early", 2, ("lane", "commit", "integrated", "settled")),
-    _Scenario("handover-leased", 2, ("lane", "commit", "integrated", "settled"), leased=True),
-    _Scenario("integrate-vs-delete", 2, ("lane", "commit")),
-    _Scenario("resume-vs-delete", 2, ("lane", "commit", "landed")),
-    _Scenario("integrate-vs-publish", 2, ("lane", "commit")),
-    _Scenario("failed-reuse-vs-create", 2, ("lane", "commit", "integrated", "partial", "ahead"), wis=(_X, _Y)),
-    _Scenario("returned-reuse-vs-delete", 2, ("lane", "commit", "integrated", "partial", "returned"), wis=(_X, _Y)),
-    _Scenario("start-vs-elsewhere", 2, (), queued=True),
-    _Scenario("discard-vs-create", 2, ("lane",), queued=True),
+    _Scenario("limit", "上限1で、2つの会話が別々のWIの割当を作る", 1, ()),
+    _Scenario("same-wi", "2つの会話が、同じWIを含む別々の割当を作る", 2, ()),
+    _Scenario("reuse-vs-delete", "未処置の割当の再利用とcommitに、別の会話の回収が重なる", 2, ("lane",)),
+    _Scenario(
+        "partial-reuse-vs-delete",
+        "一部のWIだけを統合した割当の再利用とcommitに、別の会話の回収が重なる",
+        2,
+        ("lane", "commit", "integrated", "partial"),
+        wis=(_X, _Y),
+    ),
+    _Scenario(
+        "handover",
+        "全WIの採否を終えた割当を、作った会話の外の2つの会話が回収する",
+        2,
+        ("lane", "commit", "integrated", "settled"),
+    ),
+    _Scenario("handover-early", "handoverと同じ割当を、送信の後に早期回収する", 2, ("lane", "commit", "integrated", "settled")),
+    _Scenario(
+        "handover-leased",
+        "handoverと同じ割当で、作った会話がWIを処理中のまま持つ",
+        2,
+        ("lane", "commit", "integrated", "settled"),
+        leased=True,
+    ),
+    _Scenario("integrate-vs-delete", "統合に、別の会話の回収が重なる", 2, ("lane", "commit")),
+    _Scenario(
+        "resume-vs-delete", "採否の前で止まった取り込みの再開に、別の会話の回収が重なる", 2, ("lane", "commit", "landed")
+    ),
+    _Scenario("integrate-vs-publish", "統合に、公開前の照合が重なる", 2, ("lane", "commit")),
+    _Scenario(
+        "failed-reuse-vs-create",
+        "統合先より先行して失敗する再開に、同じWIの割当の作成が重なる",
+        2,
+        ("lane", "commit", "integrated", "partial", "ahead"),
+        wis=(_X, _Y),
+    ),
+    _Scenario(
+        "returned-reuse-vs-delete",
+        "残りのWIを成果なしで返した割当の再利用とcommitに、別の会話の回収が重なる",
+        2,
+        ("lane", "commit", "integrated", "partial", "returned"),
+        wis=(_X, _Y),
+    ),
+    _Scenario("start-vs-elsewhere", "割当の作成に、別の場所の会話による同じWIの着手が重なる", 2, (), queued=True),
+    _Scenario("discard-vs-create", "割当の破棄に、同じWIの割当の作成が重なる", 2, ("lane",), queued=True),
 )
 _ELSEWHERE = "elsewhere"
 _CONVERSATIONS = {"A": "conversation-a", "B": "conversation-b", "C": "conversation-c"}
@@ -240,66 +259,47 @@ def _queue(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lease, "remember", lambda *_args: None)
 
 
-def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
-    if _MUTANT == "publication-ignores-state":
-        interleaving_mutants.replace(
-            monkeypatch, lane_publication, "_settlement", _MUTANT, lambda _real: lambda *_args: "adopted"
-        )
-        return
-    if _MUTANT == "result-reads-worktree":
+def _held_by_the_creator(real: Callable[[dict[str, Any]], list[str]]) -> Callable[[dict[str, Any]], list[str]]:
+    def processing_wis(record: dict[str, Any]) -> list[str]:
+        creator = _CONVERSATIONS["A"]
+        if record["lane"] == _LANE_X and _CONVERSATIONS.get(_actor(), creator) != creator:
+            return [f"所有する会話{creator}の割当"]
+        return real(record)
 
-        def reading(real: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
-            def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, Any]:
-                record = json.loads(lane_submit.registration(args.lane, args.repo).read_text(encoding="utf-8"))
-                result = real(args, callers)
-                modelcheck.step(("lane-branch",), write=False, label="read-worktree")
-                lane_records.require_worktree(record)
-                return result
+    return processing_wis
 
-            return submit
 
-        interleaving_mutants.replace(monkeypatch, lane_submit, "submit", _MUTANT, reading)
-        return
-    if _MUTANT == "report-after-release":
-        waiting: list[tuple[pathlib.Path, dict[str, Any]]] = []
-        real_report = lane_submit._save
+def _reading_the_worktree(real: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+    def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, Any]:
+        record = json.loads(lane_submit.registration(args.lane, args.repo).read_text(encoding="utf-8"))
+        result = real(args, callers)
+        modelcheck.step(("lane-branch",), write=False, label="read-worktree")
+        lane_records.require_worktree(record)
+        return result
 
-        def saving(real: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
-            def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, Any]:
-                result = real(args, callers)
-                while waiting:
-                    modelcheck.step(("records",), write=True, label="report-late")
-                    real_report(*waiting.pop())
-                return result
+    return submit
 
-            return submit
 
-        def later(path: pathlib.Path, output: dict[str, Any]) -> str:
-            waiting.append((path, output))
-            return "排他を離した後に保存する"
+_LATE_REPORTS: list[Callable[[], str]] = []
 
-        interleaving_mutants.replace(monkeypatch, lane_submit, "submit", _MUTANT, saving)
-        monkeypatch.setattr(lane_submit, "_save", later)
-        return
-    if _MUTANT == "claim-ignores-holder":
-        interleaving_mutants.replace(monkeypatch, lane_records, "foreign_holders", _MUTANT, lambda _real: lambda *_args: {})
-        return
-    if _MUTANT == "discard-keeps-started":
-        interleaving_mutants.replace(monkeypatch, lane_claims, "release", _MUTANT, lambda _real: lambda *_args: [])
-        return
-    if _MUTANT != "conversation-owner":
-        return
 
-    def make(real: Callable[[dict[str, Any]], list[str]]) -> Callable[[dict[str, Any]], list[str]]:
-        def processing_wis(record: dict[str, Any]) -> list[str]:
-            creator = world.creators.get(record["lane"])
-            if creator is not None and creator != _CONVERSATIONS.get(_actor(), creator):
-                return [f"所有する会話{creator}の割当"]
-            return real(record)
+def _saving_late(real: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+    def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, Any]:
+        result = real(args, callers)
+        while _LATE_REPORTS:
+            modelcheck.step(("records",), write=True, label="report-late")
+            _LATE_REPORTS.pop()()
+        return result
 
-        return processing_wis
+    return submit
 
-    interleaving_mutants.replace(monkeypatch, lane_records, "processing_wis", _MUTANT, make)
+
+def _postponed(real: Callable[[pathlib.Path, dict[str, Any]], str]) -> Callable[[pathlib.Path, dict[str, Any]], str]:
+    def save(path: pathlib.Path, output: dict[str, Any]) -> str:
+        _LATE_REPORTS.append(lambda: real(path, output))
+        return "排他を離した後に保存する"
+
+    return save
 
 
 def _write_wi(notes: pathlib.Path, name: str, state: str, owner: lease.Owner | None = None) -> None:
@@ -657,9 +657,11 @@ def _claim_violations(world: _World, records: list[dict[str, Any]]) -> list[str]
     return found
 
 
-def _check(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario) -> dict[str, Any]:
+def _check(
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario
+) -> dict[str, Any]:
     world = _prepare(tmp_path, monkeypatch, scenario)
-    _mutate(monkeypatch, world)
+    MUTANTS.apply(request)
     _instrument(monkeypatch, world)
     explorer = modelcheck.ThreadExplorer(
         _actors(world, scenario), lambda: _restore(world), step_timeout=60.0, count_equivalent=False
@@ -703,11 +705,11 @@ def _check(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _S
     ],
 )
 def test_every_interleaving_keeps_lane_allocation_contract(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario
 ) -> None:
-    report = _check(tmp_path, monkeypatch, scenario)
+    report = _check(request, tmp_path, monkeypatch, scenario)
     summary = (
-        f"{scenario.key}: 順序{report['runs']}通り、{report['seconds']:.1f}秒、"
+        f"{scenario.key}（{scenario.name}）: 順序{report['runs']}通り、{report['seconds']:.1f}秒、"
         f"結果{dict(sorted(report['outcomes'].items()))}、違反: {sorted(report['violations']) or 'なし'}"
     )
     print(summary)
@@ -721,7 +723,7 @@ _FIRST = publisher.Publisher("host", "user", "Windows")
 _SECOND = publisher.Publisher("host", "user", "Linux")
 
 
-def _concurrent_claims(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _concurrent_claims(request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     origin = git_repository.init_bare_repository(tmp_path / "origin")
     seed = git_repository.init_repository(
         tmp_path / "seed", initial_branch="main", origin=str(origin), commit_message="初期状態"
@@ -744,14 +746,7 @@ def _concurrent_claims(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) 
         real_send(*args)
 
     monkeypatch.setattr(publisher, "_send", send)
-    if _MUTANT == "claim-local":
-        interleaving_mutants.replace(
-            monkeypatch,
-            publisher,
-            "_save",
-            _MUTANT,
-            lambda real: lambda settings, repo, owner, *, initial: real(settings, repo, owner, initial=initial) and owner,
-        )
+    MUTANTS.apply(request)
 
     def register() -> publisher.Publisher:
         modelcheck.step(("origin",), write=True, label="pull")
@@ -773,12 +768,11 @@ def _concurrent_claims(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) 
     print(f"同時登録: 順序{runs}通り")
 
 
-def _move_publisher(monkeypatch: pytest.MonkeyPatch) -> None:
+def _move_publisher(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(publisher_gate, "_caller", lambda: "service")
     monkeypatch.setattr(publisher, "here", lambda: place)
     monkeypatch.setattr(publisher, "claim_publisher", lambda _repo: owner)
-    if _MUTANT == "stale-publisher":
-        interleaving_mutants.replace(monkeypatch, publisher, "claim_publisher", _MUTANT, lambda _real: lambda _repo: _FIRST)
+    MUTANTS.apply(request)
     for order in itertools.permutations(("move", "old", "new")):
         owner = _FIRST
         for event in order:
@@ -796,10 +790,9 @@ def _move_publisher(monkeypatch: pytest.MonkeyPatch) -> None:
     print("移転と統合判定: 順序6通り")
 
 
-def _extend_group(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _extend_group(request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lane_records, "foreign_holders", lambda *_args: {})
-    if _MUTANT == "partial-group":
-        interleaving_mutants.replace(monkeypatch, lane_merge_groups, "missing", _MUTANT, lambda _real: lambda *_args: {})
+    MUTANTS.apply(request)
     text = serialize_frontmatter(
         {"target_repo": _REPO, "state": "processing", "type": "awi", "merge_branch": "topic"}, "\n# WI\n"
     )
@@ -839,10 +832,94 @@ def _extend_group(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
         for name in ("claim", "move", "group")
     ],
 )
-def test_publisher_order(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: str) -> None:
+def test_publisher_order(
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: str
+) -> None:
     if scenario == "claim":
-        _concurrent_claims(tmp_path, monkeypatch)
+        _concurrent_claims(request, tmp_path, monkeypatch)
     elif scenario == "move":
-        _move_publisher(monkeypatch)
+        _move_publisher(request, monkeypatch)
     else:
-        _extend_group(tmp_path, monkeypatch)
+        _extend_group(request, tmp_path, monkeypatch)
+
+
+MUTANTS = Mutants(
+    "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
+    (
+        Mutant(
+            "conversation-owner",
+            "操作する会話がレーンを作った会話と違えば、保持の理由を返す。",
+            "性質5: 作った会話の外から使い終えた割当を回収できない",
+            (Swap(lane_records, "processing_wis", _held_by_the_creator),),
+            ("test_every_interleaving_keeps_lane_allocation_contract[handover]",),
+        ),
+        Mutant(
+            "result-reads-worktree",
+            "取り込みの排他を離した後に、作業ツリーの存在を求める。",
+            "性質4: 統合先が成果を含むのに、取り込みが失敗したと返した",
+            (Swap(lane_submit, "submit", _reading_the_worktree),),
+            ("test_every_interleaving_keeps_lane_allocation_contract[integrate-vs-delete]",),
+        ),
+        Mutant(
+            "report-after-release",
+            "仕上がりの記録を、排他を離した後に保存する。",
+            "性質4: 回収したレーンの仕上がりの記録が、登録の場所に残った",
+            (
+                Swap(lane_submit, "submit", _saving_late),
+                Swap(lane_submit, "_save", _postponed),
+            ),
+            ("test_every_interleaving_keeps_lane_allocation_contract[resume-vs-delete]",),
+        ),
+        Mutant(
+            "publication-ignores-state",
+            "WIの状態と記録を読まずに、全て採用済みとする。",
+            "性質6: 処置を終えていないWIのcommitが公開前の照合を通った",
+            (Swap(lane_publication, "_settlement", lambda _real: lambda *_args: "adopted"),),
+            ("test_every_interleaving_keeps_lane_allocation_contract[integrate-vs-publish]",),
+        ),
+        Mutant(
+            "claim-ignores-holder",
+            "割り当ての時に、別の会話や場所の所有を見ない。",
+            "性質7: 割り当てたWIを、割り当てた会話が処理中にしていない",
+            (Swap(lane_records, "foreign_holders", lambda _real: lambda *_args: {}),),
+            ("test_every_interleaving_keeps_lane_allocation_contract[start-vs-elsewhere]",),
+        ),
+        Mutant(
+            "discard-keeps-started",
+            "回収した割り当てのWIを、着手前へ戻さない。",
+            "性質7: どの割り当てにも無いWIが処理中のまま残った",
+            (Swap(lane_claims, "release", lambda _real: lambda *_args: []),),
+            ("test_every_interleaving_keeps_lane_allocation_contract[discard-vs-create]",),
+        ),
+        Mutant(
+            "claim-local",
+            "公開担当の初回登録の後に、共有先を見ずに自分の場所を返す。",
+            "性質8: 公開担当が一致しない",
+            (
+                Swap(
+                    publisher,
+                    "_save",
+                    lambda real: (
+                        lambda settings, repo, owner, *, initial: real(settings, repo, owner, initial=initial) and owner
+                    ),
+                ),
+            ),
+            ("test_publisher_order[claim]",),
+        ),
+        Mutant(
+            "stale-publisher",
+            "公開担当の移転の後も、旧担当を返す。",
+            "性質9: 移転と統合判定が一致しない",
+            (Swap(publisher, "claim_publisher", lambda _real: lambda _repo: _FIRST),),
+            ("test_publisher_order[move]",),
+        ),
+        Mutant(
+            "partial-group",
+            "同じ枝を指すWIの組の不足を、常に空とする。",
+            "性質10: 組の不足を見逃した",
+            (Swap(lane_merge_groups, "missing", lambda _real: lambda *_args: {}),),
+            ("test_publisher_order[group]",),
+        ),
+    ),
+    {"AGENT_TOOLKIT_LANE_INTERLEAVINGS": "all"},
+)

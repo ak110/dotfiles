@@ -23,8 +23,9 @@ from agent_toolkit._atk import git_sync, git_sync_lock
 from agent_toolkit._atk.wi import archive_merge, archive_writer, attachments, background_sync, entry_merge, filenames, restore
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._git import command as git_command
-from agent_toolkit._testing import git_repository, interleaving_mutants
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
+from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 
 _REMOTE = ("remote", "")
 _REMOTE_READS = frozenset({"fetch", "ls-remote"})
@@ -780,101 +781,123 @@ _SCENARIOS = (
 _KNOWN_FINDINGS: dict[str, set[str]] = {}
 
 _MODE = os.environ.get("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "")
-_MUTANT = interleaving_mutants.selected(
-    "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
-    (
-        "rebase-prefers-local",
-        "unlocked-worker-tracking",
-        "merge-takes-local",
-        "shared-attachment-total",
-        "first-seq-always-one",
-        "archive-conflict-stops",
-        "reopened-stays-archived",
-    ),
-)
 _EXPLORATIONS: dict[str, _Exploration] = {}
-
-if _MODE not in ("all", "first"):
-    # 試験ごとのskipにすると、変数を忘れてこのファイルだけを起動した時に、1件も確かめずに終了0になる。
-    # pyfltr: allow-comment(判断の理由)
-    pytest.skip(
-        "全ての順序を実Gitで実行する重い検査のため通常の試験から外す。実行方法は.claude/skills/git-sync-interleavings/SKILL.md",
-        allow_module_level=True,
-    )
 pytestmark = list(HEAVY_SCENARIO_MARKS)
 
 
-@pytest.fixture(name="mutant")
-def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
-    if _MUTANT == "unlocked-worker-tracking":
-
-        def unlocked(real: Callable[..., None]) -> Callable[..., None]:
-            def fetch(transfer: background_sync._Transfer) -> None:
-                git_command.output(["rev-parse", "@{u}"], transfer.notes)
-                real(transfer)
-
-            return fetch
-
-        interleaving_mutants.replace(monkeypatch, background_sync._Transfer, "fetch", _MUTANT, unlocked)
-        return
-    if _MUTANT == "merge-takes-local":
-
-        def take_local(_real: object) -> Callable[..., str]:
-            return lambda _path, _base, _upstream, local: local
-
-        interleaving_mutants.replace(monkeypatch, entry_merge, "merge", _MUTANT, take_local)
-        return
-    if _MUTANT == "shared-attachment-total":
-
-        def with_total(real: Callable[..., dict[pathlib.Path, bytes]]) -> Callable[..., dict[pathlib.Path, bytes]]:
-            def checked(folder: pathlib.Path, *args: Any, **kwargs: Any) -> dict[pathlib.Path, bytes]:
-                return {
-                    **real(folder, *args, **kwargs),
-                    folder.parent / "cumulative-bytes": f"{getattr(_ACTOR, 'name', '')}\n".encode(),
-                }
-
-            return checked
-
-        interleaving_mutants.replace(monkeypatch, attachments, "_checked_additions", _MUTANT, with_total)
-        return
-    if _MUTANT == "first-seq-always-one":
-        interleaving_mutants.replace(monkeypatch, filenames, "_first_seq", _MUTANT, lambda _real: lambda: 1)
-        return
-    if _MUTANT == "archive-conflict-stops":
-        interleaving_mutants.replace(
-            monkeypatch, archive_merge, "resolve", _MUTANT, lambda _real: lambda _notes, conflicts: set(conflicts)
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    # 試験ごとのskipにすると、変数を忘れてこのファイルだけを起動した時に、1件も確かめずに終了0になる。
+    # 読み込みの時に飛ばすと、変異の定義を集められない。 pyfltr: allow-comment(判断の理由)
+    del metafunc
+    if _MODE not in ("all", "first"):
+        pytest.skip(
+            "全ての順序を実Gitで実行する重い検査のため通常の試験から外す。"
+            "実行方法は.claude/skills/git-sync-interleavings/SKILL.md"
         )
-        return
-    if _MUTANT == "reopened-stays-archived":
 
-        def keep_ledger(real: Callable[..., dict[str, Any] | None]) -> Callable[..., dict[str, Any] | None]:
-            def merge_month(notes: pathlib.Path, month: str, conflicts: set[str]) -> dict[str, Any] | None:
-                merged = real(notes, month, conflicts)
-                if merged is not None:
-                    ledger = f"wi-archive/{month}.json"
-                    merged[ledger] = git_repository.run_git(notes, "show", f"HEAD:{ledger}").stdout
-                return merged
 
-            return merge_month
+def _rebase_prefers_local(real: Callable[..., None]) -> Callable[..., None]:
+    def integrate(private_notes: pathlib.Path, *, run_git: Callable[..., None] = git_sync._run_git, **options: Any) -> None:
+        def prefer_local(args: list[str], cwd: pathlib.Path, **kwargs: object) -> None:
+            if "rebase" in args:
+                index = args.index("rebase") + 1
+                args = [*args[:index], "-Xtheirs", *args[index:]]
+            run_git(args, cwd, **kwargs)
 
-        interleaving_mutants.replace(monkeypatch, archive_merge, "_merge_month", _MUTANT, keep_ledger)
-        return
-    if _MUTANT != "rebase-prefers-local":
-        return
+        real(private_notes, run_git=prefer_local, **options)
 
-    def make(real: Callable[..., None]) -> Callable[..., None]:
-        def integrate(private_notes: pathlib.Path, *, run_git: Callable[..., None] = git_sync._run_git, **options: Any) -> None:
-            def prefer_local(args: list[str], cwd: pathlib.Path, **kwargs: object) -> None:
-                if "rebase" in args:
-                    index = args.index("rebase") + 1
-                    args = [*args[:index], "-Xtheirs", *args[index:]]
-                run_git(args, cwd, **kwargs)
+    return integrate
 
-            real(private_notes, run_git=prefer_local, **options)
 
-        return integrate
+def _unlocked_tracking(real: Callable[..., None]) -> Callable[..., None]:
+    def fetch(transfer: background_sync._Transfer) -> None:
+        git_command.output(["rev-parse", "@{u}"], transfer.notes)
+        real(transfer)
 
-    interleaving_mutants.replace(monkeypatch, git_sync, "integrate_upstream", _MUTANT, make)
+    return fetch
+
+
+def _shared_total(real: Callable[..., dict[pathlib.Path, bytes]]) -> Callable[..., dict[pathlib.Path, bytes]]:
+    def checked(folder: pathlib.Path, *args: Any, **kwargs: Any) -> dict[pathlib.Path, bytes]:
+        return {
+            **real(folder, *args, **kwargs),
+            folder.parent / "cumulative-bytes": f"{getattr(_ACTOR, 'name', '')}\n".encode(),
+        }
+
+    return checked
+
+
+def _keep_ledger(real: Callable[..., dict[str, Any] | None]) -> Callable[..., dict[str, Any] | None]:
+    def merge_month(notes: pathlib.Path, month: str, conflicts: set[str]) -> dict[str, Any] | None:
+        merged = real(notes, month, conflicts)
+        if merged is not None:
+            ledger = f"wi-archive/{month}.json"
+            merged[ledger] = git_repository.run_git(notes, "show", f"HEAD:{ledger}").stdout
+        return merged
+
+    return merge_month
+
+
+MUTANTS = Mutants(
+    "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+    (
+        Mutant(
+            "rebase-prefers-local",
+            "rebaseで、内容の衝突を手元の内容で自動で解決する。",
+            "性質2（内容の衝突で止まる）",
+            (Swap(git_sync, "integrate_upstream", _rebase_prefers_local),),
+            ("test_every_interleaving_keeps_sync_contract[conflict]",),
+        ),
+        Mutant(
+            "unlocked-worker-tracking",
+            "裏の同期の受信の時に、排他の外で追跡refを読む。",
+            "共有cloneの操作はロックの内側",
+            (Swap(background_sync._Transfer, "fetch", _unlocked_tracking),),
+            ("test_every_interleaving_keeps_sync_contract[worker-external]",),
+        ),
+        Mutant(
+            "merge-takes-local",
+            "競合したWIの合成で、手元の内容をそのまま返す。",
+            "性質2（合成した時は両方の更新が残る）",
+            (Swap(entry_merge, "merge", lambda _real: lambda _path, _base, _upstream, local: local),),
+            ("test_every_interleaving_keeps_sync_contract[merge]",),
+        ),
+        Mutant(
+            "shared-attachment-total",
+            "添付の保存のたびに、全WIで1つのファイルも書き換える。",
+            "性質1（操作の終了時）",
+            (Swap(attachments, "_checked_additions", _shared_total),),
+            ("test_every_interleaving_keeps_sync_contract[attach-separate-clones]",),
+        ),
+        Mutant(
+            "first-seq-always-one",
+            "新しいWIの最初の連番を、常に1にする。",
+            "追加したWIは示した名前で残る",
+            (Swap(filenames, "_first_seq", lambda _real: lambda: 1),),
+            ("test_every_interleaving_keeps_sync_contract[same-second-add]",),
+        ),
+        Mutant(
+            "archive-conflict-stops",
+            "退避と再開が重なった競合を、何も合成しない（裏の同期がrebaseの途中で止まる）。",
+            "性質1（操作の終了時）",
+            (Swap(archive_merge, "resolve", lambda _real: lambda _notes, conflicts: set(conflicts)),),
+            ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),
+        ),
+        Mutant(
+            "reopened-stays-archived",
+            "再開と退避を合成した後も、上流の台帳をそのまま残す。",
+            "再開した項目は元のパスだけにある",
+            (Swap(archive_merge, "_merge_month", _keep_ledger),),
+            ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),
+        ),
+    ),
+    {"AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS": "first"},
+)
+
+
+@pytest.fixture(name="mutant")
+def _mutant(request: pytest.FixtureRequest) -> None:
+    MUTANTS.apply(request)
 
 
 def _explored(tmp_path: pathlib.Path, scenario: _Scenario) -> _Exploration:

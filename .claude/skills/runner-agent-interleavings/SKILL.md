@@ -27,16 +27,6 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
 全範囲は16,230組で、約1,200秒かかる。
 
-| 場面 | 組 |
-| --- | --- |
-| 最初の依頼だけ | 24 |
-| すぐ読まれる追送、預かる追送 | 各2,280 |
-| しばらく読まれない追送 | 2,568 |
-| 読まれずに残る追送 | 2,628 |
-| 交代 | 2,352 |
-| 止める依頼の3つ | 各766 |
-| 待機の3つ | 各600 |
-
 ## 範囲と前提
 
 - 場面は次の12個である。
@@ -89,26 +79,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 
 ## 検査が働く証拠
 
-変異は、変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
-
-- `resend-taken`: 会話の記録を見ずに、送った後の追送を送り直す。
-  期待する失敗は性質1である。
-- `drop-late-send`: 終わった担当に残る依頼を、仕事と数えない。
-  期待する失敗は性質4である。
-- `leave-open-on-close`: 破棄の時に、残りの依頼へ断りを返さない。
-  期待する失敗は性質2である。
-- `drop-previous-result`: 次のturnを始める前に、終わったturnの結果を残さない。
-  期待する失敗は性質3である。
-- `forget-conversation`: 交代で替わった会話の一覧を残さない。
-  期待する失敗は性質3である。
-- `settle-steered`: 実行中のturnへ足した追送を、読まれたと確かめる前に済みにする。
-  期待する失敗は性質2である。
-- `hide-waiting-replacement`: 始まる前の交代を持つ担当を、実行中と数えない。
-  期待する失敗は性質6である。
-- `silent-failed-opening`: 応答を待たずに受け付けた起動と交代の失敗を知らせない。
-  期待する失敗は性質2である。
-- `consume-before-print`: 待機が、出力の前に受け取りの印を付ける。
-  期待する失敗は性質6である。
+変異の名前・ねらい・破れる性質は、`uv run --frozen python scripts/run_interleaving_mutants.py --list`で出す。
+`--list`を名前に替えると、その変異を当てて検出を確かめる。
 
 ## 追従
 

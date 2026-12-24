@@ -73,7 +73,7 @@ def test_every_target_exists_and_every_check_is_listed() -> None:
     listed = {
         test.partition("::")[0] for check in checks.CHECKS for run in (check.audit or check.candidate) for test in run.tests
     }
-    assert listed >= {mutant.path for mutant in run_interleaving_mutants.MUTANTS}
+    assert listed >= {case.path for case in run_interleaving_mutants.collect()}
 
 
 def test_range_variables_are_read_by_the_tests() -> None:
