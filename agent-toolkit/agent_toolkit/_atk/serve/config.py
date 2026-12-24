@@ -28,6 +28,10 @@ class ServeConfig:
     encrypted_transport: bool = False
 
 
+def installed() -> bool:
+    return _config.resolve_mutable_setting("serve_installed") != "false"
+
+
 def resolve_config(*, host: str | None = None, port: int | None = None, read_only: bool = False) -> ServeConfig:
     """CLI、`AGENT_TOOLKIT_SERVE_HOST`・`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の実効値の順で設定を解決する。
 

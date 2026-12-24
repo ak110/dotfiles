@@ -229,6 +229,43 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
     assert "agents_server" not in observed
 
 
+@pytest.mark.parametrize("installed", ["false", "true", None])
+def test_dotfiles_status_checks_atk_serve_only_where_it_is_installed(tmp_path, monkeypatch, capsys, installed):
+    repo_id = "github.com/ak110/dotfiles"
+    checkout = git_repository.init_repository(
+        tmp_path / "dotfiles",
+        origin=f"https://{repo_id}.git",
+        initial_branch="develop",
+        files={
+            "libexec/update_dotfiles.py": "",
+            "agent-toolkit/.claude-plugin/plugin.json": '{"version":"1.2.3"}',
+            "agent-toolkit/agent_toolkit/__init__.py": "",
+        },
+        commit_message="publish",
+    )
+    _setup_notes(tmp_path)
+    git_repository.run_git(checkout, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_repository.run_git(checkout, "branch", "--set-upstream-to=origin/develop", "develop")
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
+        json.dumps({repo_id: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
+    )
+    monkeypatch.setenv("AI_AGENT", "1")
+    if installed is None:
+        monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED", raising=False)
+    else:
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED", installed)
+    monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: None)
+
+    with pytest.raises(SystemExit):
+        atk.main(["status", "--target-repo", str(checkout)], home=tmp_path)
+
+    payload = json.loads(capsys.readouterr().out)
+    services = {item["service"] for item in payload["repositories"][0]["versions"]}
+    unconfirmed = [item for item in payload["unconfirmed"] if item.get("service") == "atk serve"]
+    assert ("atk serve" in services, len(unconfirmed)) == ((False, 0) if installed == "false" else (True, 1))
+
+
 def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, monkeypatch, capsys):
     """CIの途中でまだ当てていない公開（`origin/develop`だけが先に進んだ状態）を不一致にしない。  pyfltr: allow-comment
 
