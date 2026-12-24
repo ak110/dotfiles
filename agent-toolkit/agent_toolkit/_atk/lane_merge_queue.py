@@ -129,7 +129,9 @@ def waiting_branches(repository: str, base_branch: str | None) -> list[str]:
 
 
 def _waits(groups: dict[str, list[tuple[str, str, str]]]) -> dict[str, str]:
+    """同じ枝で一緒に入る先行は、変更を入れるのを待つ理由ではない。 pyfltr: allow-comment(判断の理由)"""
     names = [name for rows in groups.values() for name, _, _ in rows]
+    branch_names = [frozenset(name for name, _, _ in rows) for rows in groups.values()]
     notes = locations.private_notes_root()
     index = entry_index.EntryIndex(notes, cache_path=entry_index.default_cache_path(), verify_content=True, save=False)
     rows, warnings = index.scan(WI_STATES)
@@ -142,6 +144,7 @@ def _waits(groups: dict[str, list[tuple[str, str, str]]]) -> dict[str, str]:
         snapshot=readiness.snapshot_from_index(rows, resolver_cache=cache),
         branch_settings=branches.registry(),
         resolver_cache=cache,
+        landing_together={name: branch for branch in branch_names for name in branch},
     )
     ready, reasons = set(result.ready), result.blocked_reasons
     return {name: reasons.get(name, "まだ始められない") for name in names if name not in ready}

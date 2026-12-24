@@ -2,9 +2,17 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 from collections import Counter
 
-from agent_toolkit._common import atomic_file, display_time, markdown_headings, review_batch_observation, session_review
+from agent_toolkit._common import (
+    atomic_file,
+    display_time,
+    markdown_headings,
+    review_batch_observation,
+    session_review,
+    session_review_lines,
+)
 
 _INITIAL = "未着手"
 
@@ -56,9 +64,10 @@ def ensure(writer: session_review.BatchWriter) -> pathlib.Path:
                 None,
             )
             lines.append("| " + " | ".join(str(field or "なし").replace("|", "&#124;") for field in fields) + " |")
+        lines.append("")
+        lines.extend(session_review_lines.table(session_review_lines.ids_of(manifest_fields)))
         lines.extend(
             (
-                "",
                 "## 横断の集計",
                 "",
                 review_batch_observation.states_guide(review_batch_observation.AGGREGATE_STATES),
@@ -73,16 +82,30 @@ def ensure(writer: session_review.BatchWriter) -> pathlib.Path:
 
 def unfinished(manifest: pathlib.Path, batch: session_review.ReviewBatch) -> tuple[str, ...]:
     path = session_review.batch_analysis_path(manifest)
-    states: dict[str, list[str]] = {}
+    states: dict[str, list[tuple[str, str]]] = {}
     text = markdown_headings.without_literal_blocks(path.read_text(encoding="utf-8"))
     for line in text.partition("## 対象ごとの分析\n")[2].splitlines():
         if line.startswith("## "):
             break
         if line.startswith("|") and line.count("|") >= 3:
-            _, session_id, state, _ = line.split("|", 3)
-            states.setdefault(session_id.strip(), []).append(state.strip())
-    return tuple(analysis_id for analysis_id in _analysis_ids(batch.targets) if not _complete(states.get(analysis_id, [])))
+            _, session_id, state, rest = line.split("|", 3)
+            conclusion = rest.rstrip().removesuffix("|").rpartition("|")[2]
+            states.setdefault(session_id.strip(), []).append((state.strip(), conclusion))
+    mandatory = {(item.get("host"), item.get("session_id")): item.get("mandatory_candidates") or [] for item in batch.prepared}
+    missing = []
+    for target, analysis_id in zip(batch.targets, _analysis_ids(batch.targets), strict=True):
+        rows = states.get(analysis_id, [])
+        if len(rows) != 1 or not review_batch_observation.TARGET_STATES.get(rows[0][0], (False, ""))[0]:
+            missing.append(analysis_id)
+        elif left := _unmentioned(rows[0][1], mandatory.get((target.host, target.session_id), [])):
+            missing.append(f"{analysis_id}の結論に扱いの無い必須候補（{'、'.join(left)}）")
+    missing.extend(session_review_lines.unfinished(path, session_review_lines.ids_of(batch.model_extra or {})))
+    return tuple(missing)
 
 
-def _complete(states: list[str]) -> bool:
-    return len(states) == 1 and review_batch_observation.TARGET_STATES.get(states[0], (False, ""))[0]
+def _unmentioned(conclusion: str, candidates: list[str]) -> list[str]:
+    """連続する候補は`c0012〜c0020`のようにまとめて書ける。 pyfltr: allow-comment(判断の理由)"""
+    named = {int(number) for number in re.findall(r"c(\d+)", conclusion)}
+    for first, last in re.findall(r"c(\d+)\s*[〜～~–-]\s*c?(\d+)", conclusion):
+        named.update(range(int(first), int(last) + 1))
+    return [candidate for candidate in candidates if int(candidate.removeprefix("c")) not in named]

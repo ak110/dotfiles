@@ -163,6 +163,28 @@ class TestFixGvb:
         assert "Usage" in capsys.readouterr().out
 
 
+def test_fix_gvb_keeps_bookmarks_when_writing_or_reading_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    gvb_dir, data_dir = tmp_path / "gvb", tmp_path / "data"
+    gvb_dir.mkdir()
+    data_dir.mkdir()
+    name = "a" * 40 + ".jpg"
+    (data_dir / name).touch()
+    broken = gvb_dir / "a.gvb"
+    broken.write_bytes(b"\xff\xfe\x00")
+    good = gvb_dir / "b.gvb"
+    good.write_text(f"C:\\lost\\{name}\n", encoding="utf-16", newline="")
+    before = good.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "write_bytes", lambda *_args: (_ for _ in ()).throw(OSError("容量不足")))
+        assert fix_gvb_by_file_name(str(gvb_dir), str(data_dir)) == 2
+    assert good.read_bytes() == before
+    assert sorted(gvb_dir.iterdir()) == [broken, good]
+
+    assert fix_gvb_by_file_name(str(gvb_dir), str(data_dir)) == 1
+    assert good.read_text(encoding="utf-16").strip() == str(data_dir / name)
+    assert broken.read_bytes() == b"\xff\xfe\x00"
+
+
 def test_dispose_tc_bookmarks(tmp_path: Path):
     base = tmp_path / "bm"
     base.mkdir()
@@ -174,6 +196,20 @@ def test_dispose_tc_bookmarks(tmp_path: Path):
     dest = base / "00" / "000"
     moved = sorted(p.name for p in dest.iterdir())
     assert moved == ["abc-1.gvb", "abc-m.gvb", "xyz-2.gvb", "xyz-m.gvb"]
+
+
+def test_dispose_tc_bookmarks_keeps_both_on_collision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    placed = tmp_path / "00/000/abc-m.gvb"
+    placed.parent.mkdir(parents=True)
+    placed.write_bytes(b"old")
+    (tmp_path / "abc-m.gvb").write_bytes(b"new")
+    monkeypatch.setattr(sys, "argv", ["EcoUtilities", "DisposeTCBookmarks", str(tmp_path)])
+
+    with pytest.raises(SystemExit) as exit_info:
+        ecoutilities.main()
+
+    assert exit_info.value.code == 1
+    assert sorted(path.read_bytes() for path in tmp_path.rglob("*.gvb")) == [b"new", b"old"]
 
 
 def test_dispose_tc_bookmarks_count_boundary(tmp_path: Path):
@@ -373,6 +409,28 @@ def test_crawl_skips_existing_file(tmp_path: Path):
 
     assert existing.read_bytes() == b"OLD"
     assert "/a.jpg" not in requested
+
+
+def test_interrupted_download_is_fetched_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    base = "http://example.com/"
+    site = Site(download_folder_path=str(tmp_path), first_url=base, base_url=base, link_patterns=[r"\.jpg$"])
+    write = Path.write_bytes
+
+    def interrupted(self: Path, data: bytes) -> int:
+        write(self, data[:1])
+        raise KeyboardInterrupt
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text='<a href="a.jpg">x</a>' if request.url.path == "/" else "NEW")
+
+    with _client(handler) as client:
+        with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+            patch.setattr(Path, "write_bytes", interrupted)
+            download_custom_sites([site], client)
+        assert not list(tmp_path.iterdir())
+        assert download_custom_sites([site], client) == 0
+
+    assert (tmp_path / "a.jpg").read_bytes() == b"NEW"
 
 
 class TestMainExitCode:

@@ -10,7 +10,7 @@ import types
 import filelock
 import pytest
 
-from agent_toolkit._atk import run_skill_batch, run_skill_batch_evidence, run_skill_batch_test
+from agent_toolkit._atk import run_skill_batch, run_skill_batch_evidence, run_skill_batch_failures, run_skill_batch_test
 from agent_toolkit._atk.wi import add, frontmatter, layout, sync
 from agent_toolkit._atk.wi.mutations import content
 from agent_toolkit._common import session_record_paths, session_review
@@ -127,7 +127,7 @@ def test_unsynced_report_failure_names_stage_and_stop_decisions(tmp_path, monkey
         manifests.append(path)
         prepare_and_record_batch_analysis(path)
         session_review.write(path, {**session_review.read(path), "log_path": str(log)})
-        script = run_skill_batch.PLUGIN_ROOT / "skills/atk-mode/scripts/session_review_state.py"
+        script = run_skill_batch_failures.PLUGIN_ROOT / "skills/atk-mode/scripts/session_review_state.py"
         child_env = {**os.environ, "PYTHONIOENCODING": "utf-8", session_review.BATCH_ENV: str(path)}
         if saved in {"missing-run-id", "unbound"}:
             child_env.pop("AGENT_TOOLKIT_RUN_SKILL_ID", None)

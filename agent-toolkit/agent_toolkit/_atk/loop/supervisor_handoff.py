@@ -31,6 +31,7 @@ from agent_toolkit._atk.loop.supervisor_wakes import Wakes
 from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
 from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
+from agent_toolkit._common import session_launchers
 from agent_toolkit._common.atomic_file import atomic_write
 
 FAILURE_LIMIT = 3
@@ -41,7 +42,7 @@ DISTRIBUTION_MIN_AGE_SECONDS = 7200
 120分）で抑える。 pyfltr: allow-comment(判断の理由)
 """
 USAGE_LIMIT_WAIT_SECONDS = 1800
-LABEL = "オーケストレーター"
+LABEL = session_launchers.SUPERVISOR_LABEL
 LAUNCH = "launch"
 LAUNCH_LABEL = "オーケストレーターの起動"
 STOPS = "stops"
