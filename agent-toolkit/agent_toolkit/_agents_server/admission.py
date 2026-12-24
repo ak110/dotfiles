@@ -226,7 +226,7 @@ def observe(state_root: pathlib.Path | None = None, *, now: float | None = None)
     waiting_parents: set[str] = set()
     cutoff = status_reader.heartbeat_cutoff()
     for root_session_id in shared_layout.list_root_session_ids(state_root):
-        snapshot = status_reader.load_root(root_session_id, state_root, cutoff=cutoff)
+        snapshot = status_reader.load_root(root_session_id, state_root, cutoff=cutoff, agents=())
         sessions.update(snapshot.sessions)
         failures.extend(snapshot.failures)
         owners = {
@@ -234,6 +234,7 @@ def observe(state_root: pathlib.Path | None = None, *, now: float | None = None)
             for value in snapshot.sessions.values()
             if isinstance(value.get("owner_status_file"), str) and isinstance(value.get("host_session_id"), str)
         }
+        owners |= agents_db.owners(root_session_id, state_root)
         waiting_parents.update(host for owner, host in owners if _waiting_on_children(root_session_id, owner, state_root))
     sessions = {key: value for key, value in sessions.items() if not agents_db.is_agent_id(key)}
     sessions.update((row["session_id"], row) for row in agents_db.rows(state_root=state_root, states=("active",)))

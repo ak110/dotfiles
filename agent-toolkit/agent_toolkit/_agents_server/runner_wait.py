@@ -21,8 +21,7 @@ class _Announced:
 
 
 def targets(root: str, writer: str, recipient: str | None, state_root: Any = None, *, parent: str | None = None) -> list[str]:
-    found = agents_db.receivable(root, writer, recipient, state_root, parent=parent)
-    return [agent_id for agent_id, awaited in found.items() if awaited]
+    return agents_db.awaited_agents(root, writer, recipient, state_root, parent=parent)
 
 
 def collect(agent_ids: list[str], result_row: ResultRow, record: Record, state_root: Any = None) -> int | None:
