@@ -73,6 +73,9 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 - 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`・`runner_client_delivery_test.py`・`steward_test.py`が扱う。
 - 会話を開く前と、開き直す間に届く中断は、`runner_stop_test.py`が扱う。
 - 止め始めた交代を取り下げないことと、落ちた担当の中断が待っている交代も取り消すことは、`runner_fresh_replacement_test.py`が扱う。
+- 模擬のエンジンは利用上限に当たらない。
+  接続を替える間の強制終了と依頼の重なりは範囲の外で、どの試験も確かめていない。
+  強制終了がない時に、接続を替える間に届いた追送が1回だけ渡ることと、週予算の拒否で待ちへ戻ることは、`claude_limit_routes_test.py`が確かめる（未読の追送の一覧は固定値へ差し替えている）。
 - 満員の判定と空きの知らせは、`admission_test.py`・`runner_full_test.py`が扱う（この検査は人数の上限を使わない）。
 - 終わりを待たない中断（`timeout`が0）の後の強制終了は、`runner_client_test.py`が扱う。
 

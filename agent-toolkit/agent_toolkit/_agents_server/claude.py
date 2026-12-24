@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import logging
 import pathlib
@@ -16,6 +17,7 @@ from agent_toolkit._agents_server import (
     claude_plugins,
     claude_settings,
     claude_stream,
+    connection_plan,
     engine_availability,
     engine_types,
     launch_requests,
@@ -24,6 +26,8 @@ from agent_toolkit._agents_server import (
     resume_waits,
     session_errors,
     session_identity,
+    turn_state,
+    unread_sends,
 )
 from agent_toolkit._agents_server import (
     connection_kind as connection_kind_records,
@@ -39,10 +43,7 @@ from agent_toolkit._agents_server.claude_diagnostics import (
     rename_debug_file_for_session,
 )
 from agent_toolkit._agents_server.claude_messages import (
-    _connection_kind,
-    _returns_to_subscription,
     consume_assistant_message,
-    subscription_connection,
 )
 from agent_toolkit._agents_server.claude_options import (
     _LAUNCH_ALLOWED_TOOLS,
@@ -55,7 +56,7 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError, SessionOwnerGoneError
 from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState, begin_reply
-from agent_toolkit._atk import claude_connection, config_resolution
+from agent_toolkit._atk import claude_connection, claude_connection_plan, config_resolution
 from agent_toolkit._common import claude_connection as connection_settings
 from agent_toolkit._common import connection_limit, delivery_class, payg_spending
 
@@ -81,23 +82,14 @@ __all__ = [
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 
-
-def _avoid_empty_credits(
-    selected: connection_settings.Connection, session: SessionState | None, env: Mapping[str, str]
-) -> connection_settings.Connection:
-    choices = resume_waits.connection_choices("delegate", env=env, payg_mode=config_resolution.PAYG_MODE.get()).connections
-    first = next(iter(api_credits.order(choices, _connection_kind, engine="claude")), selected)
-    if first.kind == "credits" or session is not None and first.kind in session.claude_connection_failures:
-        return selected
-    _LOG.info("claude_connection_reordered reason=api_credits resumed=true selected=%s", first.kind)
-    return first
+type UnreadFollowups = Callable[[], Awaitable[tuple[str, ...]]]
 
 
-def _leaves_empty_credits(session: SessionState) -> bool:
-    if session.claude_connection != "credits" or engine_types.claude_connection_role(session.model_type) != "delegate":
-        return False
-    current = connection_settings.Connection("credits")
-    return _avoid_empty_credits(current, session, child_environment.inherited()).kind != "credits"
+_EMPTY_CREDITS = "特典クレジットの残高不足が分かった"
+
+
+class _ChannelReplaced(Exception):
+    pass
 
 
 def check_dependencies() -> None:
@@ -150,8 +142,12 @@ class ClaudeServerManager(ClaudeStream):
         else:
             choices = claude_connection.candidates(role, env=inherited_env)
         failures = list(choices.diagnostics)
-        failed = resume_waits.FAILED_CONNECTIONS.get()
-        connections = tuple(item for item in choices.connections if failed is None or item.kind not in failed.failures)
+        blocks = connection_plan.STARTING_BLOCKS.get() or {}
+        connections, excluded = choices.connections, ""
+        if limit is None:
+            connections, excluded = await run_file_operation(connection_plan.startable, choices.connections, blocks)
+        if excluded:
+            _LOG.info("claude_connection_excluded order=%s", ",".join(item.kind for item in connections))
         if (
             not connections
             and config_resolution.PAYG_MODE.get() == "exclude"
@@ -163,16 +159,12 @@ class ClaudeServerManager(ClaudeStream):
                 "Claudeのサブスクリプション・クレジット接続が無いため1巡目では起動せず、他候補を先に試す",
                 scope="launch_engine",
             )
-        if failed is not None and not connections:
+        if excluded and not connections:
             from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 
             raise StartCandidateUnavailable(
-                "Claudeの失敗していない接続がない: " + "; ".join((*failed.failures, *failures)), scope="launch_engine"
+                "; ".join((f"Claudeの使える接続がない。除いた接続: {excluded}", *failures)), scope="launch_engine"
             )
-        if role == "delegate":
-            connections = api_credits.order(connections, _connection_kind, engine="claude")
-            if connections != choices.connections:
-                _LOG.info("claude_connection_reordered reason=api_credits order=%s", ",".join(c.kind for c in connections))
         for index, connection in enumerate(connections):
             _LOG.info("claude_connection_attempt connection=%s role=%s resumed=false", connection.kind, role)
             try:
@@ -237,7 +229,7 @@ class ClaudeServerManager(ClaudeStream):
         fast_mode: bool | None = None,
         api_env_file: str | None = None,
         connection_kind: connection_settings.ConnectionKind = "inherit",
-        subscription_retry_at: float | None = None,
+        connection_blocks: Mapping[str, claude_connection_plan.Block] | None = None,
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
         existing_session: SessionState | None = None,
@@ -271,17 +263,28 @@ class ClaudeServerManager(ClaudeStream):
                 delivery_class.mark(error, delivery_class.RESENDABLE)
             raise
         role = engine_types.claude_connection_role(model_type)
-        if limit is None and role == "delegate" and selected_connection.kind == "credits":
-            selected_connection = await run_file_operation(
-                _avoid_empty_credits, selected_connection, existing_session, child_environment.inherited()
-            )
-        elif limit is None and (
-            subscription := await run_file_operation(
-                subscription_connection, selected_connection.kind, subscription_retry_at, role
-            )
-        ):
-            _LOG.info("claude_subscription_return session_id=%s", session_id)
-            selected_connection = subscription
+        planned = existing_session or SessionState(
+            session_id,
+            cwd,
+            model=model,
+            effort=effort,
+            engine="claude",
+            model_type=model_type,
+            launch_kind=launch_kind,
+            claude_api_env_file=api_env_file,
+            claude_connection=prior_kind,
+            claude_blocks=dict(connection_blocks or {}),
+        )
+        if limit is None:
+            previous_kind = selected_connection.kind
+            selected_connection = await run_file_operation(connection_plan.connection_for_turn, planned, selected_connection)
+            if selected_connection.kind != previous_kind:
+                _LOG.info(
+                    "claude_connection_moved session_id=%s previous=%s selected=%s",
+                    session_id,
+                    previous_kind,
+                    selected_connection.kind,
+                )
         connection_kind = selected_connection.kind
         api_env_file = selected_connection.api_env_file
         isolation_env_files = selected_connection.isolation_env_files
@@ -321,9 +324,10 @@ class ClaudeServerManager(ClaudeStream):
             handoff_prompt=handoff_prompt,
         )
         try:
-            session = await self._resume_until_initialized(
-                start, prompt, existing_session, turn_seq + 1, finish=finish_on_init_error
-            )
+            with connection_plan.STARTING_BLOCKS.set(planned.claude_blocks):
+                session = await self._resume_until_initialized(
+                    start, prompt, existing_session, turn_seq + 1, finish=finish_on_init_error
+                )
         except claude_plugins.PluginPreparationError:
             raise
         except (OSError, ValueError, RuntimeError, SessionInitializationTimeoutError) as error:
@@ -333,8 +337,6 @@ class ClaudeServerManager(ClaudeStream):
                 type(error).__name__,
             )
             raise
-        if existing_session is None:
-            session.claude_subscription_retry_at = None if selected == "subscription" else subscription_retry_at
         _LOG.info("claude_connection_selected session_id=%s connection=%s", session.session_id, selected)
         return session
 
@@ -605,16 +607,95 @@ class ClaudeServerManager(ClaudeStream):
         return session
 
     async def send_message(
-        self, session: SessionState, prompt: str, *, child_delivery: ChildCompletionDelivery | None = None
+        self,
+        session: SessionState,
+        prompt: str,
+        *,
+        child_delivery: ChildCompletionDelivery | None = None,
+        unread: UnreadFollowups | None = None,
     ) -> engine_types.ReplyResult | engine_types.Steered:
-
         lock = self._reply_locks.get(session.session_id)
         if lock is None:
             lock = self._reply_locks[session.session_id] = asyncio.Lock()
         async with lock:
-            if child_delivery is None:
-                return await self._send_message_owned(session, prompt)
-            return await self._send_message_owned(session, prompt, child_delivery=child_delivery)
+            while True:
+                if session.awaiting_auto_resume:
+                    # 待ちの点検も同じ会話を始め直すため、始め直しが終わってから今の状態で届け方を決める。
+                    # pyfltr: allow-comment(判断の理由)
+                    async with session.turn_control_lock:
+                        delivered = await self._restart_for_reply(session, prompt, child_delivery, unread)
+                else:
+                    delivered = await self._restart_for_reply(session, prompt, child_delivery, unread)
+                if delivered is not None:
+                    return delivered
+                with contextlib.suppress(_ChannelReplaced):
+                    if child_delivery is None:
+                        return await self._send_message_owned(session, prompt)
+                    return await self._send_message_owned(session, prompt, child_delivery=child_delivery)
+
+    def is_running(self, session: SessionState) -> bool:
+        return session.session_id in self._channels
+
+    async def _restart_for_reply(
+        self,
+        session: SessionState,
+        prompt: str,
+        child_delivery: ChildCompletionDelivery | None,
+        unread: UnreadFollowups | None,
+    ) -> engine_types.ReplyResult | None:
+        held = (
+            resume_waits.HeldTurn.of(session)
+            if isinstance(session.hold, turn_state.UsageLimitWait | turn_state.ClaudeConnectionWait)
+            else None
+        )
+        if not self.is_running(session) and held is None:
+            return None
+        switching = session.claude_api_resume_pending
+        held_without_pending = session.awaiting_auto_resume and not resume_waits.has_pending_auto_resume_targets(session)
+        waits_for_children = resume_waits.waits_only_for_children(session)
+        if held is None and not (session.terminal or held_without_pending or waits_for_children):
+            return None
+        change = None if switching else await self.connection_change(session)
+        if waits_for_children and not resume_waits.waits_only_for_children(session):
+            return None
+        role = session.claude_role or engine_types.claude_session_role(session.model_type)
+        used = connection_plan.used(session)
+        if change is None and used is not None and used.kind == "credits" and connection_limit.current() is None:
+            following = await run_file_operation(connection_plan.connection_for_turn, session, used)
+            if following.kind != used.kind:
+                change = _EMPTY_CREDITS
+        if (
+            change is None
+            and held is None
+            and (
+                waits_for_children
+                or session.claude_applied_effort == session.effort
+                and not claude_connection.outside_order(session.claude_connection, role)
+            )
+        ):
+            return None
+        notice = resume_waits.CONNECTION_FAILURE_NOTICE if switching else ""
+        if change is not None:
+            notice = resume_waits.stopped_wait_notice(session, change)
+        if held is not None and unread is not None:
+            # 止まったCLIが残りの追送を読み始めた後に照合しないよう、先に止める。 pyfltr: allow-comment(判断の理由)
+            await self._stop_owned_task(session.session_id)
+            notice = unread_sends.attach(notice, await unread())
+        if notice:
+            prompt = f"{launch_requests.wrap_delivery_body(notice)}\n{prompt}"
+        previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
+        try:
+            await self.restart(session, prompt, child_delivery=child_delivery, finish_on_init_error=held is None)
+        except BaseException as error:
+            if held is not None:
+                if not isinstance(error, payg_spending.Refused) or not resume_waits.hold_after_payg_refusal(
+                    session, held, error
+                ):
+                    unowned: asyncio.Future[SessionState] = asyncio.get_running_loop().create_future()
+                    shared_state.finish_unowned_start(unowned, held.turn_seq + 1, error, session=session)
+                await self._notify_waiters()
+            raise
+        return {"delivery": "reply_started", "previous_result": previous}
 
     async def _send_message_owned(
         self, session: SessionState, prompt: str, *, child_delivery: ChildCompletionDelivery | None = None
@@ -630,21 +711,6 @@ class ClaudeServerManager(ClaudeStream):
             raise SessionOwnerGoneError("the Claude session owner task has ended")
         held_without_pending = session.awaiting_auto_resume and not resume_waits.has_pending_auto_resume_targets(session)
         role = session.claude_role or engine_types.claude_session_role(session.model_type)
-        waits_for_children = resume_waits.waits_only_for_children(session)
-        if session.terminal or held_without_pending or waits_for_children:
-            change = await self.connection_change(session)
-            if change is not None and (not waits_for_children or resume_waits.waits_only_for_children(session)):
-                move, reason = change
-                if notice := resume_waits.stopped_wait_notice(session, reason):
-                    prompt = f"{launch_requests.wrap_delivery_body(notice)}\n{prompt}"
-                return cast(engine_types.ReplyResult, await move(session, prompt, **extra))
-            if not waits_for_children and (
-                session.claude_applied_effort != session.effort
-                or claude_connection.outside_order(session.claude_connection, role)
-            ):
-                previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
-                await self._resume_next_turn(session, prompt, **extra)
-                return {"delivery": "reply_started", "previous_result": previous}
         payg = (
             PaygBinding(
                 await run_file_operation(
@@ -667,6 +733,8 @@ class ClaudeServerManager(ClaudeStream):
             async with session.turn_control_lock:
                 if not session.terminal and session.interrupt_requested:
                     raise result_projection.resend_after_wait("the active Claude turn is being interrupted")
+                if self._channels.get(session.session_id, channel) is not channel:
+                    raise _ChannelReplaced
                 future = channel.send("prompt", prompt, payg=payg, **extra)
                 receipt, previous_result = await future
                 actual_delivery = cast(engine_types.ReplyDelivery | Literal["steered"], receipt)
@@ -694,51 +762,34 @@ class ClaudeServerManager(ClaudeStream):
         if delivery != "effort_applied":
             raise RuntimeError(f"Claude effort設定を確認できない: {delivery}")
 
-    async def return_to_subscription(
+    async def connection_change(self, session: SessionState) -> str | None:
+        if connection_limit.current() is not None:
+            return None
+        decision = await run_file_operation(connection_plan.plan, session)
+        if not isinstance(decision, claude_connection_plan.Move) or decision.last_resort:
+            return None
+        if session.claude_connection == "credits":
+            return _EMPTY_CREDITS
+        returned = decision.connection.kind == "subscription"
+        return "サブスクリプションの利用枠が戻った" if returned else "今の接続を使えない"
+
+    async def restart(
         self,
         session: SessionState,
         prompt: str,
         *,
         child_delivery: ChildCompletionDelivery | None = None,
         finish_on_init_error: bool = True,
-    ) -> engine_types.ReplyResult | engine_types.Steered:
-        previous_result = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
-        saved = (session.claude_connection, session.claude_api_env_file, session.claude_subscription_retry_at)
-        session.claude_connection = "subscription"
-        session.claude_api_env_file = None
-        session.claude_subscription_retry_at = None
-        session.claude_connection_failures.pop("subscription", None)
-        session.claude_connection_failure_details.pop("subscription", None)
-        _LOG.info("claude_subscription_return session_id=%s", session.session_id)
+    ) -> None:
+        used = connection_plan.used(session)
         try:
             await self._resume_next_turn(
                 session, prompt, child_delivery=child_delivery, finish_on_init_error=finish_on_init_error
             )
         except BaseException:
-            session.claude_connection, session.claude_api_env_file, session.claude_subscription_retry_at = saved
+            if used is not None:
+                connection_plan.use(session, used)
             raise
-        return {"delivery": "reply_started", "previous_result": previous_result}
-
-    async def leave_empty_credits(
-        self,
-        session: SessionState,
-        prompt: str,
-        *,
-        child_delivery: ChildCompletionDelivery | None = None,
-        finish_on_init_error: bool = True,
-    ) -> engine_types.ReplyResult:
-        previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
-        await self._resume_next_turn(session, prompt, child_delivery=child_delivery, finish_on_init_error=finish_on_init_error)
-        return {"delivery": "reply_started", "previous_result": previous}
-
-    async def connection_change(self, session: SessionState) -> tuple[Callable[..., Awaitable[object]], str] | None:
-        if connection_limit.current() is not None:
-            return None
-        if await run_file_operation(_returns_to_subscription, session):
-            return self.return_to_subscription, "サブスクリプションの利用枠が戻った"
-        if await run_file_operation(_leaves_empty_credits, session):
-            return self.leave_empty_credits, "特典クレジットの残高不足が分かった"
-        return None
 
     async def _resume_next_turn(
         self,

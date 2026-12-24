@@ -11,6 +11,7 @@ from agent_toolkit._agents_server import api_credits, manager_types, result_type
 from agent_toolkit._agents_server import state as contracts
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.result_projection import action_detail, nonempty_error, progress_excerpt
+from agent_toolkit._atk import claude_connection_plan
 from agent_toolkit._common import claude_usage_limit, payg_spending, session_registry, startup_features
 
 
@@ -40,12 +41,7 @@ class SessionState:
     claude_role: str | None = None
     claude_connection_diagnostics: tuple[str, ...] = ()
     claude_mcp_diagnostics: tuple[str, ...] = ()
-    claude_connection_failures: dict[str, str] = dataclasses.field(default_factory=dict, repr=False)
-    claude_connection_failure_details: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict, repr=False)
-
-    claude_subscription_retry_at: float | None = None
-    claude_payg_check_at: float | None = dataclasses.field(default=None, repr=False)
-    claude_waiting_check_at: float = dataclasses.field(default=0.0, repr=False)
+    claude_blocks: dict[str, claude_connection_plan.Block] = dataclasses.field(default_factory=dict, repr=False)
 
     payg_turn: payg_spending.Turn | None = dataclasses.field(default=None, repr=False)
 

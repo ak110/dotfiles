@@ -1,30 +1,27 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import dataclasses
 import datetime
 import logging
-import sqlite3
+import math
 import time
-from collections.abc import Iterable, Mapping
-from typing import Any, Literal, NotRequired, TypedDict, cast
+from collections.abc import Iterable
+from typing import Any, TypedDict, cast
 
 from agent_toolkit._agents_server import (
     api_credits,
-    child_environment,
     configured_model,
-    engine_types,
+    connection_plan,
     result_contract,
     state_publication,
     turn_state,
 )
 from agent_toolkit._agents_server.result_projection import nonempty_error
 from agent_toolkit._agents_server.state import SessionState, local_now
-from agent_toolkit._atk import claude_connection, config_resolution, config_usage, usage_limit_policy
+from agent_toolkit._atk import claude_connection, claude_connection_plan, config_usage, usage_limit_policy
 from agent_toolkit._common import (
     claude_usage_limit,
-    connection_limit,
     payg_spending,
     quota_failure,
     usage_observation,
@@ -61,13 +58,14 @@ USAGE_LIMIT_ERROR_TYPE = turn_state.USAGE_LIMIT_ERROR_TYPE
 
 
 WAITING_CHECK_SECONDS = 60.0
-PAYG_CHECK_SECONDS = 300.0
 
 
-PAYG_FAILED_CHECK_SECONDS = 1800.0
-
-
-RECOVERY_CHECK_SECONDS = 300.0
+CONNECTION_FAILURE_NOTICE = (
+    "直前のturnはClaudeの接続の失敗で止まったため、接続先を切り替えて同じ会話を再開した。"
+    "この会話に残っている操作と成果物が実際の進み具合である。それを確かめて残る作業を続け、所定の返却形式を返してください。"
+    "この会話に操作と成果物が残っていなければ、依頼を最初から実行してください。"
+    "接続の切替と最初からの実行は想定外事象として報告しないでください。"
+)
 
 
 RECOVERED_BELOW_PERCENT = 95.0
@@ -300,408 +298,162 @@ class ConnectionFailureFields(TypedDict):
 
 
 def _connection_failure_fields(session: SessionState) -> ConnectionFailureFields:
+    details = connection_plan.failure_details(session)
     return {
-        "connectionFailures": dict(session.claude_connection_failures),
+        "connectionFailures": {kind: session.claude_blocks[kind].text for kind in details},
         quota_failure.CONNECTION_DETAILS_KEY: {
             kind: {
                 **detail,
                 "waits": detail["waits"] and usage_limit_policy.should_wait("claude", detail.get("limitType")),
             }
-            for kind, detail in session.claude_connection_failure_details.items()
+            for kind, detail in details.items()
         },
     }
-
-
-@dataclasses.dataclass(frozen=True)
-class FailedConnections:
-    failures: dict[str, str]
-    details: dict[str, dict[str, Any]]
-    subscription_retry_at: float | None
-
-    @classmethod
-    def of(cls, session: SessionState) -> FailedConnections:
-        return cls(
-            dict(session.claude_connection_failures),
-            dict(session.claude_connection_failure_details),
-            session.claude_subscription_retry_at,
-        )
-
-    def apply_to(self, session: SessionState) -> None:
-        session.claude_connection_failures = dict(self.failures)
-        session.claude_connection_failure_details = dict(self.details)
-        session.claude_subscription_retry_at = self.subscription_retry_at
-
-
-FAILED_CONNECTIONS: contextvars.ContextVar[FailedConnections | None] = contextvars.ContextVar(
-    "FAILED_CONNECTIONS", default=None
-)
-
-
-def _default_role(session: SessionState) -> Literal["orchestrator", "delegate"]:
-    return "orchestrator" if session.model_type == "cli" else "delegate"
-
-
-def connection_choices(
-    role: str, *, env: Mapping[str, str], payg_mode: config_resolution.PaygMode = "all"
-) -> claude_connection.Candidates:
-    """週予算を確かめられない間は従量課金だけを外し、ほかの接続で仕事を続ける。 pyfltr: allow-comment(判断の理由)"""
-    try:
-        return claude_connection.candidates(role, env=env, payg_mode=payg_mode)
-    except (OSError, ValueError, sqlite3.Error) as error:
-        if payg_mode == "only":
-            raise
-        _LOG.warning("利用枠の観測を読めないため、従量課金を除いて次の接続を選びます: %s", error)
-        return claude_connection.candidates(role, env=env, payg_mode="exclude")
-
-
-def _subscription_blocked(session: SessionState) -> bool:
-    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
-
-    try:
-        block = launch_admission.claude_subscription_block(
-            session.model_type or "delegate", new_work=configured_model.session_new_work(session)
-        )
-    except (OSError, ValueError, sqlite3.Error) as error:
-        _LOG.warning("週次枠の観測を読めないため、サブスクリプションで続けます: %s", error)
-        return False
-    return block is not None
 
 
 def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> bool:
     if session.interrupt_requested:
         return False
     limit = session.usage_limit
+    failure = result.get("error")
     failure_text = str(result.get("error", "")) + str(result.get("agent_message", ""))
     credit_shortage = api_credits.is_credit_shortage(failure_text)
-    current = session.claude_connection or ("api" if session.claude_api_env_file else "inherit")
-
-    credit_error = (current in claude_connection.API_KINDS or current == "api") and (
-        credit_shortage or "usage limit" in failure_text.casefold()
-    )
-    failure = result.get("error")
-    auth_error = (
-        not session.availability_checked or current in claude_connection.API_KINDS or current == "api"
-    ) and quota_failure.authentication(failure)
+    current = connection_plan.current_kind(session)
+    api = current in claude_connection.API_KINDS or current == "api"
+    credit_error = api and (credit_shortage or "usage limit" in failure_text.casefold())
+    auth_error = (not session.availability_checked or api) and quota_failure.authentication(failure)
     if result.get("status") != "failed" or not (auth_error or credit_error or limit is not None and limit.is_wait_target):
         clear_usage_limit_wait(session)
         return False
-    original_error = result.get("error")
-    role = session.claude_role or _default_role(session)
     reason: quota_failure.ConnectionReason = (
         "authentication" if auth_error else "api_credits" if credit_error else "usage_limit"
     )
     if current == "credits" and credit_shortage:
         api_credits.record_shortage("claude", source=session.claude_credit_source)
-    _LOG.info(
-        "claude_connection_failed session_id=%s connection=%s phase=turn reason=%s",
-        session.session_id,
-        current,
-        reason,
-    )
+    _LOG.info("claude_connection_failed session_id=%s connection=%s phase=turn reason=%s", session.session_id, current, reason)
     if current == "inherit" and auth_error:
         return False
-    if connection_limit.current() is not None:
-        choices = claude_connection.Candidates(())
-    elif current == "inherit":
-        choices = claude_connection.Candidates((claude_connection.Connection("inherit"),))
-    else:
-        choices = connection_choices(role, env=child_environment.inherited())
-    session.claude_connection_failures[current] = str(original_error or result.get("agent_message") or "利用不能")
-    order = [connection.kind for connection in choices.connections]
-    connections = choices.connections
-    if role == "delegate":
-        connections = api_credits.order(connections, lambda connection: connection.kind, engine="claude")
-    following = tuple(
-        choice
-        for choice in connections
-        if choice.kind != current
-        and choice.kind != "inherit"
-        and choice.kind not in session.claude_connection_failures
-        and current != "inherit"
-    )
-    wait_for_subscription = reason == "usage_limit" and current in {"subscription", "inherit"}
-    session.claude_connection_failure_details[current] = dict(_connection_detail(reason, limit, original_error))
-    payg_reason = next((message for message in choices.diagnostics if message.startswith("payg:")), None)
-    if (
-        role == "delegate"
-        and current == "credits"
-        and following
-        and following[0].kind == "subscription"
-        and _subscription_blocked(session)
-    ):
-        following = following[1:]
-        if following and following[0].kind == "payg" and configured_model.has_other_pass1_candidate(session):
-            payg_reason = "同じ工程に従量課金なしで起動できる別候補がある"
-            following = ()
-    routes = usage_limit_policy.routes("claude", limit.limit_type) if reason == "usage_limit" and limit is not None else ()
-    if routes[:1] == ("candidate",) and (handoff := _candidate_handoff(session, limit, original_error)) is not None:
-        clear_usage_limit_wait(session)
-        result["error"] = handoff
-        return False
-    if wait_for_subscription and routes and "connection" not in routes:
-        payg_reason = "期間配分の方針が、別の接続へ移らずに解除を待つ"
-        following = ()
-    if following and (role == "delegate" or wait_for_subscription):
-        selected = following[0]
-        if (
-            current == "subscription"
-            and selected.kind in claude_connection.API_KINDS
-            and limit is not None
-            and limit.is_wait_target
-        ):
-            now = time.time()
-            session.claude_subscription_retry_at = now + limit.delay_seconds(now)
-        session.claude_api_env_file = selected.api_env_file
-        session.claude_connection = selected.kind
-        session.claude_role = role
-        session.hold_result(turn_state.ClaudeConnectionWait(result))
-        if limit is not None and limit.is_wait_target:
-            _record_usage_limit_error(session, limit, original_error)
+    text = str(failure or result.get("agent_message") or "利用不能")
+    block = claude_connection_plan.refused(current, reason, time.time(), limit=limit, error=failure, text=text)
+    session.claude_blocks[current] = block
+    decision = connection_plan.plan(session, observe=False)
+    if isinstance(decision, claude_connection_plan.Move):
         _LOG.info(
             "claude_api_switch session_id=%s previous=%s selected=%s reason=%s limit_type=%s",
             session.session_id,
             current,
-            selected.kind,
+            decision.connection.kind,
             reason,
-            limit.limit_type if limit else "credits",
+            block.limit.limit_type if block.limit else "credits",
         )
-        state_publication.notify_touch_listeners(session)
-        return True
-    if "payg" in session.claude_connection_failures:
-        payg_reason = "従量課金の接続も失敗した"
-    payg_reason = payg_reason or "許可済みの従量課金接続が候補にない"
-    prior = session.claude_connection_failure_details.get("subscription", {})
-    if current in claude_connection.API_KINDS and prior.get("waits") and "subscription" in order:
-        retry_at = session.claude_subscription_retry_at
-        limit = claude_usage_limit.UsageLimitState("rejected", prior["limitType"], int(retry_at) if retry_at else None)
-        _return_to_subscription_wait(session, limit)
-    elif (
-        auth_error
-        or not choices.connections
-        or credit_error
-        and role == "orchestrator"
-        or not wait_for_subscription
-        and role == "delegate"
-        and len(order) > 1
-    ):
-        result["error"] = {
-            "message": "Claude接続候補が全て不成立。APIの残高とサブスクリプションの利用枠を確認する。"
-            + "; ".join(dict.fromkeys((*choices.diagnostics, payg_reason))),
-            "cause": original_error,
-            **_connection_failure_fields(session),
-        }
-        return False
-    if credit_error and limit is None:
-        limit = claude_usage_limit.UsageLimitState("rejected", "api_credits", None)
-        if "subscription" not in order:
-            payg_reason = "サブスクリプションの課金先を確認できない。確認できれば残高を待たずに続ける"
-    assert limit is not None
-    if (handoff := _candidate_handoff(session, limit, original_error)) is not None:
-        clear_usage_limit_wait(session)
-        result["error"] = handoff
-        return False
-    hold = _usage_limit_hold(result, limit)
-    session.hold_result(hold)
-    session.advance_usage_limit_retry()
-    _record_usage_limit_error(session, limit, hold.result["error"], payg_reason=payg_reason)
-    schedule_payg_check(session)
-    return True
+    return apply_decision(session, result, decision)
 
 
-def _candidate_handoff(
-    session: SessionState, limit: claude_usage_limit.UsageLimitState | None, cause: Any
-) -> configured_model.ChangedModelError | None:
-    if (
-        limit is None
-        or "candidate" not in usage_limit_policy.routes("claude", limit.limit_type)
-        or connection_limit.current() is not None
-        or not configured_model.has_other_pass1_candidate(session)
-    ):
-        return None
-    _LOG.info("claude_limit_handoff session_id=%s limit_type=%s", session.session_id, limit.limit_type)
+def apply_decision(session: SessionState, result: dict[str, Any], decision: claude_connection_plan.Decision) -> bool:
+    cause = result.get("error")
+    match decision:
+        case claude_connection_plan.Stay():
+            raise AssertionError("失敗した接続を、使える接続と判定した")
+        case claude_connection_plan.Move(connection=selected):
+            if session.usage_limit is not None and session.usage_limit.is_wait_target:
+                _record_usage_limit_error(session, session.usage_limit, cause)
+            begin_connection_switch(session, selected, result)
+            return True
+        case claude_connection_plan.Wait() | claude_connection_plan.HandOff():
+            if decision.kind != connection_plan.current_kind(session):
+                kind = cast(claude_connection.ConnectionKind, decision.kind)
+                connection_plan.use(session, claude_connection.Connection(kind))
+                session.usage_limit = decision.block.limit
+            if isinstance(decision, claude_connection_plan.HandOff):
+                clear_usage_limit_wait(session)
+                result["error"] = candidate_handoff(session, decision.block, cause)
+                return False
+            _hold_until_release(session, result, decision)
+            return True
+        case claude_connection_plan.Fail():
+            described = claude_connection_plan.describe(session.claude_blocks, time.time())
+            result["error"] = {
+                "message": "Claude接続候補が全て不成立。APIの残高とサブスクリプションの利用枠を確認する。"
+                + "; ".join(dict.fromkeys((*decision.diagnostics, decision.payg_reason)))
+                + f"。試した接続: {described}",
+                "cause": cause,
+                **_connection_failure_fields(session),
+            }
+            return False
+
+
+def record_connection_wait(session: SessionState, wait: claude_connection_plan.Wait) -> None:
+    assert wait.block.retry_at is not None
+    limit = claude_usage_limit.UsageLimitState("rejected", "api_credits", math.ceil(wait.block.retry_at))
+    _record_usage_limit_error(session, limit, None, payg_reason=wait.payg_reason)
+    state_publication.notify_touch_listeners(session)
+
+
+def begin_connection_switch(session: SessionState, selected: claude_connection.Connection, result: dict[str, Any]) -> None:
+    connection_plan.use(session, selected)
+    session.hold_result(turn_state.ClaudeConnectionWait(result))
+    state_publication.notify_touch_listeners(session)
+
+
+def candidate_handoff(
+    session: SessionState, block: claude_connection_plan.Block, cause: Any
+) -> configured_model.ChangedModelError:
+    assert block.limit is not None
+    _LOG.info("claude_limit_handoff session_id=%s limit_type=%s", session.session_id, block.limit.limit_type)
     message = cause.get("message") if isinstance(cause, dict) else cause
     error: configured_model.ChangedModelError = {
         "message": "利用上限で拒否され、期間配分の方針が解除を待たないため、別の候補の後任へ引き継ぐ"
         + (f"（{message}）" if message else ""),
         "apiErrorStatus": 429,
         "configuredModelChanged": True,
-        "usageLimit": {"type": limit.limit_type, "resetsAt": limit.resets_at_iso()},
+        "usageLimit": {"type": block.limit.limit_type, "resetsAt": block.limit.resets_at_iso()},
     }
     return cast(configured_model.ChangedModelError, {**error, **_connection_failure_fields(session)})
 
 
-def _return_to_subscription_wait(session: SessionState, limit: claude_usage_limit.UsageLimitState) -> None:
-    session.usage_limit = limit
-    session.claude_connection = "subscription"
-    session.claude_api_env_file = None
-    session.claude_subscription_retry_at = None
-
-
-def _usage_limit_hold(result: dict[str, Any], limit: claude_usage_limit.UsageLimitState) -> turn_state.UsageLimitWait:
+def _hold_until_release(session: SessionState, result: dict[str, Any], wait: claude_connection_plan.Wait) -> None:
+    now = time.time()
+    retry_at = wait.block.retry_at
+    assert retry_at is not None
+    limit = wait.block.limit or claude_usage_limit.UsageLimitState("rejected", "api_credits", math.ceil(retry_at))
     original = result.get("error")
     error: dict[str, Any] = (
         dict(original) if isinstance(original, dict) else {"message": str(original or "Claude usage limit reached")}
     )
     error["usageLimit"] = {"type": limit.limit_type, "resetsAt": limit.resets_at_iso()}
-    resume_at = asyncio.get_running_loop().time() + limit.delay_seconds(time.time())
-    return turn_state.UsageLimitWait({**result, "error": error}, resume_at)
+    loop_now = asyncio.get_running_loop().time()
+    session.hold_result(turn_state.UsageLimitWait({**result, "error": error}, loop_now + max(0.0, retry_at - now), loop_now))
+    session.advance_usage_limit_retry()
+    _record_usage_limit_error(session, limit, error, payg_reason=wait.payg_reason)
+    schedule_check(session)
 
 
-def schedule_payg_check(session: SessionState) -> None:
+def schedule_check(session: SessionState) -> None:
+    hold = session.hold
+    assert isinstance(hold, turn_state.UsageLimitWait)
+    delay = claude_connection_plan.CHECK_SECONDS
+    session.hold_result(dataclasses.replace(hold, check_at=asyncio.get_running_loop().time() + delay))
     error = session.api_error or {}
     error.pop("payg_check_at", None)
-    session.claude_payg_check_at = None
-    if _waits_for_credits(session):
-        session.claude_payg_check_at = asyncio.get_running_loop().time() + PAYG_CHECK_SECONDS
-    elif _waits_for_subscription(session):
-        delay = PAYG_FAILED_CHECK_SECONDS if "payg" in session.claude_connection_failures else PAYG_CHECK_SECONDS
-        session.claude_payg_check_at = asyncio.get_running_loop().time() + delay
-        if session.claude_connection == "subscription":
-            error["payg_check_at"] = (
-                datetime.datetime.fromtimestamp(time.time() + delay).astimezone().isoformat(timespec="seconds")
-            )
+    if session.claude_connection == "subscription":
+        payg = session.claude_blocks.get("payg")
+        next_try = time.time() + delay if payg is None or payg.retry_at is None else max(time.time() + delay, payg.retry_at)
+        error["payg_check_at"] = datetime.datetime.fromtimestamp(next_try).astimezone().isoformat(timespec="seconds")
     state_publication.notify_touch_listeners(session)
-
-
-def _waits_for_subscription(session: SessionState) -> bool:
-    kind = session.claude_connection or "inherit"
-    return (
-        session.engine == "claude"
-        and not session.interrupt_requested
-        and isinstance(session.hold, turn_state.UsageLimitWait)
-        and kind in {"subscription", "inherit"}
-        and session.claude_connection_failure_details.get(kind, {}).get("waits") is True
-    )
-
-
-def _waits_for_credits(session: SessionState) -> bool:
-    return (
-        session.engine == "claude"
-        and session.claude_connection == "credits"
-        and not session.interrupt_requested
-        and isinstance(session.hold, turn_state.UsageLimitWait)
-    )
-
-
-def waited_limit_type(session: SessionState) -> str | None:
-    """`session.usage_limit`は、待ち始めた後に別の枠の通知で変わりうるため使わない。
-    pyfltr: allow-comment(判断の理由)
-    """
-    if not _waits_for_subscription(session):
-        return None
-    return session.claude_connection_failure_details[session.claude_connection or "inherit"].get("limitType")
-
-
-def payg_check_due(session: SessionState) -> bool:
-    if not _waits_for_subscription(session) and not _waits_for_credits(session):
-        return False
-    due = session.claude_payg_check_at
-    return due is None or asyncio.get_running_loop().time() >= due
-
-
-def next_route(session: SessionState) -> claude_connection.Connection | configured_model.ChangedModelError | None:
-    if _waits_for_credits(session):
-        return _usable_after_credits(session)
-    limit = session.usage_limit
-    if limit is None:
-        return None
-    for route in usage_limit_policy.routes("claude", limit.limit_type):
-        if route == "connection" and (selected := usable_payg(session)) is not None:
-            return selected
-        cause = session.pending_result["error"] if session.pending_result is not None else None
-        if route == "candidate" and (handoff := _candidate_handoff(session, limit, cause)) is not None:
-            return handoff
-    return None
-
-
-def _usable_after_credits(session: SessionState) -> claude_connection.Connection | None:
-    if connection_limit.current() is not None:
-        return None
-    role = session.claude_role or _default_role(session)
-    choices = claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="all")
-    return next((choice for choice in choices.connections if choice.kind not in session.claude_connection_failures), None)
-
-
-def usable_payg(session: SessionState) -> claude_connection.Connection | None:
-    if connection_limit.current() is not None or session.claude_connection != "subscription":
-        return None
-    role = session.claude_role or _default_role(session)
-    limit = session.usage_limit
-    waits = limit is None or usage_limit_policy.should_wait("claude", limit.limit_type)
-    if role == "delegate" and waits and configured_model.has_other_pass1_candidate(session):
-        return None
-    choices = claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="all")
-    selected = next((choice for choice in choices.connections if choice.kind == "payg"), None)
-    if selected is None or not config_resolution.payg_turn_fits(
-        "claude", model=session.model, role=engine_types.claude_connection_role(session.model_type)
-    ):
-        return None
-    return selected
-
-
-def begin_payg_retry(session: SessionState, selected: claude_connection.Connection) -> None:
-    assert isinstance(session.hold, turn_state.UsageLimitWait)
-    result = session.hold.result
-    if session.claude_connection == "credits":
-        session.usage_limit = None
-        _switch_connection(session, selected, result)
-        return
-    limit = session.usage_limit
-    now = time.time()
-    session.claude_subscription_retry_at = (
-        now + limit.delay_seconds(now)
-        if limit is not None and limit.is_wait_target
-        else now + max(0.0, session.hold.resume_at - asyncio.get_running_loop().time())
-    )
-    session.claude_connection_failures.pop("payg", None)
-    session.claude_connection_failure_details.pop("payg", None)
-    _switch_connection(session, selected, result)
-    _LOG.info("claude_payg_retry session_id=%s turn=%s", session.session_id, session.turn_seq)
-    state_publication.notify_touch_listeners(session)
-
-
-def _switch_connection(session: SessionState, selected: claude_connection.Connection, result: Any) -> None:
-    session.claude_connection = selected.kind
-    session.claude_api_env_file = selected.api_env_file
-    session.claude_payg_check_at = None
-    session.hold_result(turn_state.ClaudeConnectionWait(result))
 
 
 def hold_after_payg_refusal(session: SessionState, turn: HeldTurn, refusal: payg_spending.Refused) -> bool:
-    prior = session.claude_connection_failure_details.get("subscription", {})
-    if session.interrupt_requested or session.claude_connection != "payg" or prior.get("waits") is not True:
+    if session.interrupt_requested:
         return False
-    retry_at = session.claude_subscription_retry_at
-    limit = claude_usage_limit.UsageLimitState("rejected", prior.get("limitType"), int(retry_at) if retry_at else None)
-    _return_to_subscription_wait(session, limit)
-    held = dataclasses.replace(turn, hold=_usage_limit_hold(turn.hold.result, limit))
-    held.restore(session)
-    session.advance_usage_limit_retry()
-    _record_usage_limit_error(session, limit, held.hold.result["error"], payg_reason=str(refusal))
-    schedule_payg_check(session)
-    return True
-
-
-class ConnectionDetail(TypedDict):
-    reason: quota_failure.ConnectionReason
-    waits: bool
-    apiErrorStatus: NotRequired[int]
-    limitType: NotRequired[str | None]
-    resetsAt: NotRequired[str | None]
-
-
-def _connection_detail(
-    reason: quota_failure.ConnectionReason, limit: claude_usage_limit.UsageLimitState | None, error: Any
-) -> ConnectionDetail:
-    detail: ConnectionDetail = {"reason": reason, "waits": False}
-    status = error.get("apiErrorStatus") if isinstance(error, dict) else None
-    if isinstance(status, int) and not isinstance(status, bool):
-        detail["apiErrorStatus"] = status
-    if reason == "usage_limit" and limit is not None:
-        detail["limitType"] = limit.limit_type
-        detail["resetsAt"] = limit.resets_at_iso()
-        detail["waits"] = limit.is_wait_target
-    return detail
+    session.claude_blocks["payg"] = claude_connection_plan.refused("payg", "payg_budget", time.time(), text=str(refusal))
+    decision = connection_plan.plan(session, observe=False)
+    if isinstance(decision, claude_connection_plan.HandOff):
+        # 引き継ぐ前のCLIの停止を確かめる処理は、待ちの間の点検だけが持つ。 pyfltr: allow-comment(判断の理由)
+        decision = claude_connection_plan.Wait(decision.kind, decision.block, str(refusal))
+    if isinstance(decision, claude_connection_plan.Fail | claude_connection_plan.Stay):
+        return False
+    turn.restore(session)
+    return apply_decision(session, turn.hold.result, decision)
 
 
 def usage_recovered(limit_type: str | None, since: float) -> bool:
@@ -773,6 +525,7 @@ def resume_on_usage_recovery(session: SessionState, limit: claude_usage_limit.Us
         }
     else:
         return False
+    connection_plan.release(session, connection_plan.current_kind(session))
     session.hold_result(turn_state.UsageLimitWait(result, now))
     _LOG.info(
         "claude_usage_recovered session_id=%s turn=%s limit_type=%s",
@@ -800,7 +553,7 @@ def _record_usage_limit_error(
         "type": USAGE_LIMIT_ERROR_TYPE,
         "connection_failures": {
             kind: {key: detail[key] for key in ("reason", "limitType") if key in detail}
-            for kind, detail in session.claude_connection_failure_details.items()
+            for kind, detail in connection_plan.failure_details(session).items()
         },
         "payg_reason": payg_reason,
         "http_status": http_status if isinstance(http_status, int) else None,
