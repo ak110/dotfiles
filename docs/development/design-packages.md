@@ -103,7 +103,7 @@ dotfilesとagent-toolkitのmcp依存は上書きなしの通常解決で固定�
 
 Python系のチェック設定は[リポジトリ直下の設定](../../pyproject.toml)に集約し、リポジトリ全体を一度だけ検査するコマンドは分割しない。
 
-レビュー限定基準の定義は品質基準を所有する`agent-basics`（`agent-basics:review-standards/SKILL.md`「レビュー限定基準」）へ置き、工程を扱う`agent-toolkit`の文書はそれを参照する。
+品質基準の定義は`agent-basics`へ置き、工程を扱う`agent-toolkit`の文書はそれを参照する。
 toolkitからbasicsへの一方向の依存を保てば、品質基準の改訂が工程文書との循環参照を生まず、作成とレビューの両方が同じ定義を適用できる。
 
 ## テストの実行環境の隔離
