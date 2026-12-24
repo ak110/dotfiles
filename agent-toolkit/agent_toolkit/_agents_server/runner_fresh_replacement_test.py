@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 
-from agent_toolkit._agents_server import runner, runner_answers, runner_client
+from agent_toolkit._agents_server import mcp_tools, runner, runner_answers, runner_client, runner_manager
 from agent_toolkit._common import agents_db, agents_replacement, runtime_environment
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -187,6 +187,57 @@ async def test_a_conversation_that_crashed_before_the_replacement_is_not_resumed
         await ended(agent_id)
     assert not any(runner._CONTINUE in prompt for prompt in place.prompts)
     assert [_SUCCESSOR in prompt for prompt in place.prompts[1:]] == [True]
+
+
+@pytest.mark.asyncio
+async def test_a_replacement_cannot_be_withdrawn_once_the_predecessor_is_being_stopped(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    withdrawn: list[bool] = []
+    requested = str(uuid.uuid4())
+    kill = runner_manager.RunnerManager.kill
+
+    async def stopping(self: runner_manager.RunnerManager, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        response = await kill(self, *args, **kwargs)
+        with agents_db.connect() as connection:
+            withdrawn.append(agents_db.settle_unstarted(connection, requested, {"message": "前任が再開した"}))
+        return response
+
+    monkeypatch.setattr(runner_manager.RunnerManager, "kill", stopping)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        await _replace(asker, agent_id, caller, requested)
+        place.release.set()
+        await _delivered(place, agent_id)
+    assert withdrawn == [False]
+    assert _SUCCESSOR in place.prompts[-1]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_after_a_crash_also_cancels_the_waiting_replacement(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        monkeypatch.setattr(runner_client, "_spawn_directly", lambda *_args: None)
+        place.takes = False
+        place.crashes = True
+        await ended(agent_id)
+        place.crashes = False
+        before = _state(agent_id)["caller"]
+        replacing = asyncio.create_task(_replace(asker, agent_id, caller))
+        await until(lambda: _rows("replace"))
+        stopping = asyncio.create_task(mcp_tools.kill(agent_id))
+        await until(lambda: _rows("interrupt"))
+        place.takes = True
+        place.ensure()
+        place.release.set()
+        assert (await stopping)["status"] == "interrupted"
+        with pytest.raises(ActionableError, match="中断"):
+            await replacing
+        await ended(agent_id)
+    assert not any(_SUCCESSOR in prompt for prompt in place.prompts)
+    assert (_state(agent_id)["state"], _state(agent_id)["caller"]) == ("done", before)
 
 
 @pytest.mark.parametrize("ended", [False, True])

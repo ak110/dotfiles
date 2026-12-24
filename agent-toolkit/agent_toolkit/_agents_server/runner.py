@@ -228,6 +228,13 @@ class Runner(RequestHandler):
             self.closing |= request["kind"] == "close" or bool(json.loads(request["body"]).get("stop"))
             self.answers[request["id"]] = {"status": "interrupted", "kill_requested": True}
         for request in agents_db.open_requests(self.connection, self.agent_id):
+            if request["kind"] == "replace" and request["taken_by"] is None:
+                agents_db.update(
+                    self.connection,
+                    self.agent_id,
+                    caller=json.loads(request["body"])["previous"]["caller"],
+                    answers={request["id"]: {"error": runner_answers.REPLACEMENT_STOPPED}},
+                )
             if request["kind"] != "send" or request["id"] > stops[-1]["id"]:
                 continue
             held = request["taken_by"] is None and json.loads(request["response"] or "{}").get("delivery") == "queued"

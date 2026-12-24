@@ -334,9 +334,10 @@ def settle_unstarted(connection: sqlite3.Connection, request_id: str, error: Map
     agent_id = submitted_agent_id(request_id)
     with transaction(connection):
         if (replacement := sent(connection, submission_key(request_id))) is not None:
-            if replacement["taken_by"] is not None or replacement["consumed_at"] is not None:
+            body = json.loads(replacement["body"])
+            if replacement["taken_by"] is not None or replacement["consumed_at"] is not None or body.get("stopping"):
                 return False
-            previous = json.loads(replacement["body"])["previous"]
+            previous = body["previous"]
             connection.execute(
                 "UPDATE agents SET caller=? WHERE id=?",
                 (json.dumps(previous["caller"], ensure_ascii=False), replacement["agent_id"]),

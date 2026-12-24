@@ -79,6 +79,17 @@ def _conversation(selected: sqlite3.Row, caller: Mapping[str, Any]) -> dict[str,
     }
 
 
+def begin_stopping(connection: sqlite3.Connection, message_id: int) -> bool:
+    """止め始めた後に取り下げを許すと、前の会話は止まり、後任も始まらない。 pyfltr: allow-comment(判断の理由)"""
+    with agents_db.transaction(connection):
+        request = agents_db.message(connection, message_id)
+        if request["consumed_at"] is not None:
+            return False
+        body = {**json.loads(request["body"]), "stopping": True}
+        connection.execute("UPDATE messages SET body=? WHERE id=?", (json.dumps(body, ensure_ascii=False), message_id))
+        return True
+
+
 def take_replacement(connection: sqlite3.Connection, message_id: int, run_id: str) -> dict[str, Any] | None:
     with agents_db.transaction(connection):
         request = agents_db.message(connection, message_id)

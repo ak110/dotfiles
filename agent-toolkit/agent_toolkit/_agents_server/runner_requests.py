@@ -306,6 +306,8 @@ class RequestHandler:
         if session is not None:
             session.unstarted_switch_attempted = True
         if session is not None and not session.result_available:
+            if not agents_replacement.begin_stopping(self.connection, message_id):
+                return
             try:
                 await self.manager.kill(session.session_id, state.DEFAULT_KILL_TIMEOUT)
             except Exception as error:  # noqa: BLE001 -- 失敗は交代を頼んだ側へ返す

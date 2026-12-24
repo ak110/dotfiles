@@ -13,6 +13,7 @@ DELIVERED = {"delivery": "steered", "label": ""}
 pyfltr: allow-comment(判断の理由)
 """
 STOPPED = "担当が中断か破棄を頼まれたため、始まる前の追送を取りやめた"
+REPLACEMENT_STOPPED = {"type": "OpeningStopped", "message": "担当が中断を頼まれたため、始まる前の交代を取りやめた"}
 FAILED = "担当のturnが失敗で終わったため、読まれる前の追送を渡せなかった"
 
 
