@@ -127,6 +127,41 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ('cat <<EOF\n$(printf %s "$(atk config set claude_payg_weekly_budget_usd 10)")\nEOF', True),
         ("cat <<'EOF'\n$(atk config set codex_payg_weekly_budget_usd 10)\nEOF", False),
         ("cat <<EOF\n$(atk config set session_review_auto_start false)\nEOF", False),
+        *(
+            (form.replace("CHANGE", "atk config set claude_payg_weekly_budget_usd 10"), True)
+            for form in (
+                "if true; then CHANGE; fi",
+                "for i in 1; do CHANGE; done",
+                "(CHANGE)",
+                "{ CHANGE; }",
+                "! CHANGE",
+                "time CHANGE",
+                "x=$(CHANGE)",
+                "bash <<'E'\nCHANGE\nE",
+                "cat <<'E' | bash -s\nCHANGE\nE",
+                "main() { CHANGE; }; main",
+                "function main { if true; then CHANGE; fi; }\nx=$(main)",
+                "bash -c 'main() { CHANGE; }; main'",
+                "exec CHANGE",
+                'atk() { /x/scripts/atk "$@"; }; CHANGE',
+                'atk() { /x/scripts/atk "$@"; }\nif true; then CHANGE; fi',
+                "atk() { command atk \"$@\"; }; bash -c 'CHANGE'",
+            )
+        ),
+        *(
+            (form.replace("CHANGE", "atk config set claude_payg_weekly_budget_usd 10"), False)
+            for form in (
+                "echo 'CHANGE'",
+                "grep -r 'CHANGE' docs",
+                "cat > note.md <<'E'\nCHANGE\nE",
+                "bash check.sh <<'E'\nCHANGE\nE",
+                "loop() { loop; }; loop; echo CHANGE",
+            )
+        ),
+        ("K=claude_payg_weekly_budget_usd; atk config set $K 10", True),
+        ("K=review_models; atk config set $K codex:sol", False),
+        ('atk config set "$K" 10', True),
+        ('atk config get "$K"', False),
         ("atk config show", False),
         ("atk config set session_review_auto_start false", False),
         ('atk config update <<\'JSON\'\n{"action":"temporary-clear"}\nJSON', True),
@@ -138,6 +173,17 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ),
         ('atk config update <<\'JSON\'\n{"action":"set","key":"review_models","value":"claude:opus/medium"}\nJSON', False),
         ('atk config update <<\'JSON\'\n{"action":"set","key":"session_review_auto_start","value":"false"}\nJSON', False),
+        *(
+            (form.replace("KEY", key), protected)
+            for form in (
+                'cd work && atk config update <<\'JSON\'\n{"action":"set","key":"KEY","value":"x"}\nJSON',
+                'cat <<\'JSON\' | atk config update\n{"action":"set","key":"KEY","value":"x"}\nJSON',
+                'atk config update <<< \'{"action":"set","key":"KEY","value":"x"}\'',
+            )
+            for key, protected in (("review_models", False), ("claude_payg_weekly_budget_usd", True))
+        ),
+        ('cd work && atk config update <<\'JSON\'\n{"action":"array-add","key":"x","value":"y"}\nJSON', False),
+        ('atk config update <<\'JSON\' < request.json\n{"action":"set","key":"review_models","value":"x"}\nJSON', True),
         ("atk config update < request.json", True),
         ("cat request.json | atk config update", True),
         ('atk config update <<JSON\n{"action":"set","key":"$KEY","value":"auto"}\nJSON', True),
@@ -157,6 +203,43 @@ def test_model_setting_command_uses_host_permission(command, protected, is_codex
         assert "接続・課金の設定" in specific["permissionDecisionReason"]
     if protected:
         assert "atk config approval-request" in specific["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(
+    ("command", "protected"),
+    [
+        *(
+            (form.replace("CHANGE", "atk config set claude_payg_weekly_budget_usd 10"), True)
+            for form in (
+                "if ($true) { CHANGE }",
+                "foreach ($i in 1..2) {\n  Write-Host $i\n  CHANGE\n}",
+                "$x = CHANGE",
+                "$x = (CHANGE)",
+                "& CHANGE 2>&1 | Out-Null",
+            )
+        ),
+        ('$k="claude_code_mode"; atk config set $k x', True),
+        ("atk config set $k x", True),
+        ("atk config set `\n  claude_code_mode false", True),
+        ('& "C:\\tools dir\\atk.cmd" config set claude_code_mode false', True),
+        ('Write-Output "atk config set claude_code_mode false"', False),
+        ("$t = @'\natk config set claude_code_mode false\n'@", False),
+        ("if ($true) { atk config set review_models codex:sol }", False),
+        ("atk config get $k", False),
+    ],
+)
+def test_powershell_setting_change_needs_confirmation(command, protected):
+    result = _run({"tool_name": "PowerShell", "tool_input": {"command": command}})
+    specific = json.loads(result.stdout)["hookSpecificOutput"] if result.stdout else {}
+    assert specific.get("permissionDecision") == ("ask" if protected else None)
+
+
+@pytest.mark.parametrize("command", ['atk config set "$K" 10', "for k in a b; do atk config temporary set $k x; done"])
+def test_unread_setting_key_explains_how_to_avoid_the_approval(command):
+    result = _run({"tool_name": "Bash", "tool_input": {"command": command}}, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"})
+    specific = json.loads(result.stdout)["hookSpecificOutput"]
+    assert specific["permissionDecision"] == "deny"
+    assert "キーを直接書いて" in specific["permissionDecisionReason"]
 
 
 @pytest.mark.parametrize(

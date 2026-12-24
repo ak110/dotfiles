@@ -1,30 +1,80 @@
 import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, isTransportWorker, setBusy} from "./common.js";
-import {api, resolveFailure, setGlobalError} from "./wi_feedback.js";
+import {api, reportFailure, resolveFailure, setGlobalError, showToast} from "./wi_feedback.js";
 import {byId} from "./wi_state.js";
 
 const route = '/api/web-push';
 let registration;
 let publicKey;
+let subscription;
 let pushInitialization;
 let busy = false;
+// 購読の変更と状態の確認の順番。確認は1件ずつ進め、変更と重なった確認はやり直す。 pyfltr: allow-comment
+let changing;
+let checks = Promise.resolve();
+// 今、この端末へ届かない理由。届いていれば空。 pyfltr: allow-comment
+let failure = '';
+// Web Pushが届くと判断して、画面から出さなかった通知。送信の結果が決まるまで持つ。 pyfltr: allow-comment
+let withheld = [];
 const subscriptionRetry = 'WI画面を開き直し、購読状態を確認して再試行してください。';
 
 function request(method, data) {
   return api(route, {method, body: JSON.stringify(data)});
 }
 
-async function syncButtons() {
-  const subscribe = byId('push-subscribe-button');
-  const unsubscribe = byId('push-unsubscribe-button');
-  const subscription = await registration.pushManager.getSubscription();
-  const saved = subscription && await isServerSubscribed(subscription);
-  subscribe.hidden = Boolean(saved) || Notification.permission === 'denied';
-  unsubscribe.hidden = !subscription;
+// 購読し直せば直りうる番号。鍵や購読の不一致は、サービスにより400・401・403のどれかになる。 pyfltr: allow-comment
+const RESUBSCRIBABLE = [400, 401, 403];
+const resubscribe = '「閉じていても通知する」で購読し直してください。';
+
+// 購読が残っているのに届かない理由と、次の操作。 pyfltr: allow-comment
+function deliveryFailure(state) {
+  if (!state.subscribed) return `購読が失効し、この端末へ通知が届きません。${resubscribe}`;
+  const {refused} = state;
+  const reason = refused === null ? '送信の失敗' : `HTTP ${refused}`;
+  return 'この端末へ通知が届きません。' + (canResubscribe(state)
+    ? `${resubscribe}再発したら、AWIで調査を依頼してください（${reason}）。`
+    : `購読し直しても直らないため、AWIで修正を依頼してください（${reason}）。`);
 }
 
-async function isServerSubscribed(subscription) {
-  const result = await request('POST', {endpoint: subscription.endpoint, check: true});
-  return result.subscribed === true;
+function canResubscribe({subscribed, refused}) {
+  return !subscribed || refused === null || RESUBSCRIBABLE.includes(refused);
+}
+
+// 購読の状態を確かめてボタンへ反映し、届いていなければ画面で知らせる文を返す。 pyfltr: allow-comment
+async function syncButtons(isCurrent = () => true) {
+  const subscribe = byId('push-subscribe-button');
+  const unsubscribe = byId('push-unsubscribe-button');
+  const saved = await registration.pushManager.getSubscription();
+  const state = saved && await request('POST', {endpoint: saved.endpoint, check: true});
+  if (!isCurrent()) return '';
+  subscription = saved;
+  const failing = Boolean(state) && (!state.subscribed || 'refused' in state);
+  subscribe.hidden = Boolean(state) && !(failing && canResubscribe(state)) || Notification.permission === 'denied';
+  // 購読し直す間は解除を出さない。2つ並べると、狭い画面で同期と新規追加が画面の外へ出る。 pyfltr: allow-comment
+  unsubscribe.hidden = !subscription || !subscribe.hidden;
+  return failing && Notification.permission !== 'denied' ? deliveryFailure(state) : '';
+}
+
+// 届かない理由が変わった時に知らせる。同じ理由は、閉じた後の再接続などでは出し直さず、`repeat`の時だけ出す。 pyfltr: allow-comment
+function checkDelivery({repeat = false} = {}) {
+  checks = checks.catch(() => {}).then(async () => {
+    let message;
+    let started;
+    do {
+      started = changing;
+      await started;
+      message = await syncButtons(() => changing === started);
+    } while (changing !== started);
+    const changed = message !== failure;
+    failure = message;
+    if (changed || repeat) showFailure();
+    return message;
+  });
+  return checks;
+}
+
+function showFailure() {
+  if (failure) reportFailure(failure, {key: 'push-delivery', place: 'page', lasting: true});
+  else resolveFailure('push-delivery');
 }
 
 export function initializePush() {
@@ -55,13 +105,22 @@ async function setup() {
   }
   if (!('PushManager' in window)) return;
   publicKey = (await api(route)).public_key;
-  subscribe.addEventListener('click', () => { void changeSubscription(false); });
-  unsubscribe.addEventListener('click', () => { void changeSubscription(true); });
-  await syncButtons();
+  subscribe.addEventListener('click', () => { startChange(false); });
+  unsubscribe.addEventListener('click', () => { startChange(true); });
+  await checkDelivery();
+}
+
+async function discardSubscription() {
+  if (!subscription) return;
+  await request('DELETE', {endpoint: subscription.endpoint});
+  await subscription.unsubscribe();
+}
+
+function startChange(remove) {
+  if (!busy) changing = changeSubscription(remove);
 }
 
 async function changeSubscription(remove) {
-  if (busy) return;
   const buttons = [byId('push-subscribe-button'), byId('push-unsubscribe-button')];
   const pressed = buttons[remove ? 1 : 0];
   const pressedFocused = document.activeElement === pressed;
@@ -69,17 +128,18 @@ async function changeSubscription(remove) {
   resolveFailure('push');
   buttons.forEach(button => { button.setAttribute('aria-disabled', 'true'); });
   setBusy(pressed, true);
+  const replacing = !remove && Boolean(subscription);
   try {
     if (remove) {
-      const subscription = await registration.pushManager.getSubscription();
-      if (subscription) {
-        await request('DELETE', {endpoint: subscription.endpoint});
-        await subscription.unsubscribe();
-      }
+      subscription = await registration.pushManager.getSubscription();
+      await discardSubscription();
     } else {
+      // 残っている購読を捨てずに購読すると、同じ宛先がそのまま返るか、鍵が違えば失敗する。 pyfltr: allow-comment
+      await discardSubscription();
       // 許可を求める操作は、クリックのユーザー操作が有効なうちに開始する。 pyfltr: allow-comment
-      const subscription = await registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: publicKey});
-      await request('POST', subscription.toJSON());
+      const created = await registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: publicKey});
+      await request('POST', created.toJSON());
+      if (replacing) showToast('この端末のWeb Pushを購読し直しました。');
     }
   } catch (error) {
     if (error.outcomeUnknown) {
@@ -90,10 +150,13 @@ async function changeSubscription(remove) {
     const next = !remove && (Notification.permission === 'denied' || error?.name === 'NotAllowedError')
       ? 'ブラウザーのこのサイトの通知設定で許可してから、もう一度購読してください。'
       : subscriptionRetry;
-    setGlobalError(failed + next, 'push');
+    reportFailure(failed + next, {key: 'push', place: 'page'});
   } finally {
     try {
-      await syncButtons();
+      if (!await syncButtons()) {
+        failure = '';
+        showFailure();
+      }
     } catch {
       setGlobalError('Web Pushの購読状態を取得できませんでした。' + subscriptionRetry);
     }
@@ -106,8 +169,8 @@ async function changeSubscription(remove) {
 
 async function pushHandlesNotifications() {
   try {
-    const subscription = await registration.pushManager.getSubscription();
-    return Boolean(subscription && await isServerSubscribed(subscription));
+    const message = await checkDelivery({repeat: true});
+    return Boolean(subscription) && !message;
   } catch {
     return false;
   }
@@ -117,7 +180,27 @@ async function pushHandlesNotifications() {
 // Service Workerの登録から出し、画面が消えた後のクリックもWeb Pushと同じ処理で対象を開く。 pyfltr: allow-comment
 export async function showPageNotifications(notices) {
   await pushInitialization;
-  if (!registration || await pushHandlesNotifications()) return;
+  if (!registration) return;
+  if (await pushHandlesNotifications()) withheld.push(...notices);
+  else await displayNotifications(notices);
+}
+
+// 送信の結果が決まった時と、その知らせが届いていないことのある再接続の時に調べ直す。 pyfltr: allow-comment
+// 新しいUWIを受け取った時の確認は、サーバーの送信より先に終わるため、最初の1件が断られたことはここで分かる。 pyfltr: allow-comment
+export async function recheckPush() {
+  await pushInitialization;
+  if (!subscription) return;
+  let failing;
+  try {
+    failing = await checkDelivery();
+  } catch {
+    return;
+  }
+  const notices = withheld.splice(0);
+  if (failing) await displayNotifications(notices);
+}
+
+async function displayNotifications(notices) {
   await Promise.all(notices.map(({title, filename}) => registration.showNotification(title, {
     body: filename, data: {url: './?' + new URLSearchParams({filename})}
   })));

@@ -89,7 +89,9 @@ def _agent(
 ) -> RunnerAgent:
     row = json.loads(selected["row"])
     row.update(parent_session_id=selected["parent_id"], result_available=result_waiting, updated_at=selected["updated_at"])
-    if active and row.get("status") not in {"starting", "running"}:
+    row["status"] = agents_db.public_status(connection, selected, row.get("status"))
+    if active and row["status"] not in {"starting", "running"}:
+        # 終わった後の追送が始まるのを待つ担当。  # pyfltr: allow-comment
         row["status"] = "running"
     agent = RunnerAgent(
         selected["id"],

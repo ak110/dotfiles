@@ -110,6 +110,18 @@ def test_same_text_sent_again_is_a_new_utterance(tmp_path: pathlib.Path) -> None
     assert _mid_turn(case.tool()) == 1
 
 
+def test_utterance_kept_across_compaction_is_reported_once(tmp_path: pathlib.Path) -> None:
+    case = Case(tmp_path)
+    case.prompt("始めて")
+    case.append(_queued("待って", "a"))
+    assert _mid_turn(case.tool()) == 1
+    case.append(
+        {"type": "system", "subtype": "compact_boundary"},
+        {**_queued("待って", "copy", source_uuid=None), "copyOf": "entry-a"},
+    )
+    assert _mid_turn(case.tool()) == 0
+
+
 @pytest.mark.parametrize(
     "overrides",
     [

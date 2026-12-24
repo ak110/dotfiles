@@ -24,6 +24,8 @@ from agent_toolkit._agents_server import (
     claude,
     conversation_inputs,
     runner,
+    runner_manager,
+    runner_requests,
     runner_wait,
     session_handoff,
     state,
@@ -45,10 +47,15 @@ _MUTANT = interleaving_mutants.selected(
         "consume-before-print",
         "drop-previous-result",
         "forget-conversation",
+        "settle-steered",
+        "hide-waiting-replacement",
+        "silent-failed-opening",
     ),
 )
 _AGENT = "a2-model"
 _MAX_RUNS = 8
+_UNREAD = ("send-unread", "send-unread-left")
+"""実行中のturnへ足した追送を、エンジンがすぐには読まない場面。  pyfltr: allow-comment"""
 _WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
 _TOKENS = ("依頼その1", "依頼その2")
 _OVERRIDE = "モデル設定の上書き: 工程=explore; 指定値=claude:haiku/low; 区分=user_instruction。"
@@ -73,6 +80,14 @@ class _World:
     dead: bool = False
     arrived: bool = False
     posted: int | None = None
+    unread: list[str] = dataclasses.field(default_factory=list)
+    """動作中のエンジンが受け取り、まだ読んでいない追送。エンジンが止まると失われる。  pyfltr: allow-comment"""
+    received: int = 0
+    """実行中のturnが、すぐには読まない追送を受け取った回数。  pyfltr: allow-comment"""
+    unanswered: list[str] = dataclasses.field(default_factory=list)
+    """会話の記録に入ったが、応答する前にエンジンが止まった追送。次に会話を続けた時に実行する。  pyfltr: allow-comment"""
+    hidden: bool = False
+    """始まる前の交代を持つ担当が、終わった担当に見えたか。  pyfltr: allow-comment"""
     shown: Counter[tuple[int, str]] = dataclasses.field(default_factory=Counter)
     """待機が出力した結果の、turnと返答ごとの回数。交代の後の会話では、turnの番号が1から始まる。  pyfltr: allow-comment"""
 
@@ -85,6 +100,8 @@ class _World:
         self.alive()
         if not self.arrived and (self.boundary == self.arrives or self.operation == "replace" and self.boundary > self.arrives):
             self.arrive()
+        if self.operation == "replace" and self.posted is not None:
+            self.hidden |= _waiting_replacement_is_hidden()
         if self.boundary == self.kill_at:
             self.boundary += 1
             self.dead = True
@@ -106,6 +123,8 @@ class _World:
             return
         kind, body = {
             "send-held": ("send", {"prompt": _TOKENS[1]}),
+            "send-unread": ("send", {"prompt": _TOKENS[1]}),
+            "send-unread-left": ("send", {"prompt": _TOKENS[1]}),
             "send": ("send", {"prompt": _TOKENS[1]}),
             "interrupt": ("interrupt", {"timeout": 1.0}),
             "stop": ("interrupt", {"timeout": 1.0, "stop": True}),
@@ -135,9 +154,26 @@ class _World:
         self.alive()
         if runner._CONTINUE in prompt:
             self.finished.clear()
-        self.executed.update(token for token in _TOKENS if token in prompt)
+        self.executed.update(token for text in (prompt, *self.unanswered) for token in _TOKENS if token in text)
+        self.unanswered.clear()
+        self.write("user", prompt)
+
+    def write(self, kind: str, text: str) -> None:
         with self.record.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps({"type": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n")
+            stream.write(json.dumps({"type": kind, "message": {"content": text}}, ensure_ascii=False) + "\n")
+
+    def read_unread(self) -> None:
+        """実行中のturnが、ためた追送を読む。  pyfltr: allow-comment"""
+        for prompt in self.unread:
+            self.deliver(prompt)
+        self.unread.clear()
+
+    def record_unread(self) -> None:
+        """turnの終わりに残った追送で次のturnを始め、応答する前に止まる。  pyfltr: allow-comment"""
+        for prompt in self.unread:
+            self.write("user", prompt)
+        self.unanswered += self.unread
+        self.unread.clear()
 
 
 def _request_replacement() -> int | None:
@@ -145,13 +181,22 @@ def _request_replacement() -> int | None:
         return agents_db.request_replacement(
             connection,
             _AGENT,
-            {"instruction": _TOKENS[1]},
+            {"instruction": _TOKENS[1], "reply_awaited": False},
             owner_root="root",
             owner_writer="root.json",
             launcher="launcher",
             parent_id=None,
             caller=None,
             plugin_root="/plugin",
+        )
+
+
+def _waiting_replacement_is_hidden() -> bool:
+    with _writes_uncounted(), agents_db.connect() as connection:
+        requested = any(request["kind"] == "replace" for request in agents_db.open_requests(connection, _AGENT))
+        # 前のturnの結果が未回収なら待機の対象に残るため、待機の対象では見分けられない。  # pyfltr: allow-comment
+        return requested and (
+            agents_db.rows()[0]["status"] not in {"starting", "running"} or not agents_db.launched()[0].working
         )
 
 
@@ -202,6 +247,8 @@ class _Engine(FakeBackend):
         self.world = world
 
     async def _work(self, session: state.SessionState) -> None:
+        if self.world.operation in _UNREAD:
+            await self._hold_turn(session)
         for _ in range(3):
             await asyncio.sleep(0)
             session.observe_model_output()
@@ -209,9 +256,23 @@ class _Engine(FakeBackend):
             await self._notify()
         if session.status == "running" and not self.world.dead:
             message = "、".join(sorted(self.world.executed))
+            self.world.write("assistant", message)
             _complete(session, message=message)
             self.world.finished.append(message)
+            if self.world.operation == "send-unread-left":
+                self.world.record_unread()
             await self._notify()
+
+    async def _hold_turn(self, session: state.SessionState) -> None:
+        """届いた追送を受け取るまでturnを続け、受け取ってから読むまでにもrunnerを数周動かす。  pyfltr: allow-comment"""
+        world = self.world
+        while not world.unread and not world.dead and _send_waits():
+            await asyncio.sleep(0)
+        for _ in range(30 if world.unread else 0):
+            await asyncio.sleep(0)
+            session.touch()
+        if world.operation == "send-unread" and session.status == "running" and not world.dead:
+            world.read_unread()
 
     async def _notify(self) -> None:
         async with self.condition:
@@ -236,6 +297,8 @@ class _Engine(FakeBackend):
         async def deliver(value: str) -> None:
             self.world.deliver(value)
 
+        # 前のエンジンがためた追送は、エンジンとともに失われている。  # pyfltr: allow-comment
+        self.world.unread.clear()
         await prompt.deliver(deliver)
         session = await super().resume(session_id, Mock(deliver=AsyncMock()), *args, **kwargs)
         self._run_turn(session)
@@ -243,9 +306,16 @@ class _Engine(FakeBackend):
 
     @override
     async def send_message(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
-        self.world.deliver(prompt)
+        steered = not session.terminal and self.world.operation in _UNREAD
+        if steered:
+            self.world.alive()
+            self.world.unread.append(prompt)
+            self.world.received += 1
+        else:
+            self.world.deliver(prompt)
         response = await super().send_message(session, prompt)
-        self._run_turn(session)
+        if not steered:
+            self._run_turn(session)
         return response
 
     @override
@@ -257,6 +327,12 @@ class _Engine(FakeBackend):
             session.record_turn_completed()
             session.touch()
         await self._notify()
+
+
+def _send_waits() -> bool:
+    """エンジンへ渡っていない追送があるか。  pyfltr: allow-comment"""
+    with _writes_uncounted(), agents_db.connect() as connection:
+        return any(row["kind"] == "send" and row["response"] is None for row in agents_db.open_requests(connection, _AGENT))
 
 
 def _create() -> None:
@@ -277,6 +353,7 @@ def _create() -> None:
                 "model_type": "claude:haiku/low",
                 "label": "l",
                 "model_override_record": _OVERRIDE,
+                "reply_awaited": False,
             },
             row={
                 "session_id": _AGENT,
@@ -309,6 +386,7 @@ def _run(world: _World) -> list[str]:
                         continue
                     break
             world.dead = False
+            world.unread.clear()
             with contextlib.suppress(_Killed):
                 if runner.run(_AGENT) != 0:
                     return ["性質5: runnerが例外で終わった"]
@@ -337,6 +415,15 @@ def _violations(world: _World) -> list[str]:
         token = _TOKENS[1] if row["kind"] == "replace" else json.loads(row["body"])["prompt"]
         if "message" not in (json.loads(row["response"]).get("error") or {}) and world.executed[token] != 1:
             found.append(f"性質2: 受け付けた依頼を実行していない {token}")
+    if world.hidden:
+        found.append("性質6: 始まる前の交代を持つ担当が、終わった担当に見えた")
+    failed = sum(
+        row["kind"] in agents_db.OPENINGS and row["response"] is not None and "error" in json.loads(row["response"])
+        for row in messages
+    )
+    told = sum(row["kind"] == "notice" for row in messages)
+    if told > failed or told < failed and world.operation not in {"interrupt", "stop", "close"}:
+        found.append(f"性質2: 失敗した起動と交代{failed}件を、頼んだ側へ{told}件知らせた")
     if remaining := world.wait():
         found.append(f"性質6: 終わった担当が待機の対象に残った {remaining}")
     for result in results:
@@ -369,17 +456,17 @@ def _violations(world: _World) -> list[str]:
 def _simulated(monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -> None:
     del agents_server_isolation
     monkeypatch.setattr(runner, "POLL_SECONDS", 0)
-    monkeypatch.setattr(runner, "SAVE_SECONDS", 0)
+    monkeypatch.setattr(runner_requests, "SAVE_SECONDS", 0)
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     monkeypatch.setattr(steward, "spawn", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(agents_db, "transaction", _counted_transaction)
     monkeypatch.setattr(agents_db, "connect", _connect_without_fsync)
 
-    def backend(self: runner.RunnerManager, engine: str) -> Any:
+    def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         assert _world is not None
         return self._backends.setdefault(engine, _Engine(self.sessions, self._condition, _world))  # ty: ignore[no-matching-overload]
 
-    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "引き継ぎ")
     monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _conversation, **_options: (_record_path(),))
     _apply_mutant(monkeypatch)
@@ -423,6 +510,20 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
             interleaving_mutants.replace(
                 monkeypatch, agents_db, "_remember_conversation", _MUTANT, lambda _original: lambda *_arguments: None
             )
+        case "settle-steered":
+            interleaving_mutants.replace(monkeypatch, agents_db, "acknowledge", _MUTANT, lambda _original: agents_db.answer)
+        case "hide-waiting-replacement":
+            interleaving_mutants.replace(
+                monkeypatch,
+                agents_db,
+                "working",
+                _MUTANT,
+                lambda _original: lambda _connection, selected: selected["state"] in agents_db.OPEN_STATES,
+            )
+        case "silent-failed-opening":
+            interleaving_mutants.replace(
+                monkeypatch, agents_db, "_report_failed_opening", _MUTANT, lambda _original: lambda *_arguments: None
+            )
         case "consume-before-print":
             interleaving_mutants.replace(monkeypatch, runner_wait, "collect", _MUTANT, _consume_first)
 
@@ -460,7 +561,7 @@ def _clear() -> None:
     "operation",
     [
         pytest.param(name, marks=HEAVY_SCENARIO_MARKS)
-        for name in ("none", "send", "send-held", "replace", "interrupt", "stop", "close", *_WAITS)
+        for name in ("none", "send", "send-held", *_UNREAD, "replace", "interrupt", "stop", "close", *_WAITS)
     ],
 )
 def test_every_kill_and_arrival_keeps_requests_and_results(
@@ -478,9 +579,11 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
         violations = _run(world)
         if operation == "replace" and kill_at is None:
             assert world.executed[_TOKENS[1]] == 1, "交代した会話が始まっていない"
+        received[0] += world.received
         assert not violations, f"{operation} 届く位置={arrives} 止める位置={kill_at}: {'; '.join(violations)}"
         return world.boundary
 
+    received = [0]
     step = 1 if _EXHAUSTIVE else 5
     total = explore(10_000, None)
     explored = 0
@@ -491,3 +594,4 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
             explored += 1
     print(f"{operation}: 書き込みの前後{total}か所、組{explored}件")
     assert explored > 10
+    assert operation not in _UNREAD or received[0] > 10, "追送が実行中のturnへ届いていない"

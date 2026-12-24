@@ -5,7 +5,6 @@ import datetime
 import io
 import os
 import pathlib
-import subprocess
 import sys
 import threading
 
@@ -14,7 +13,7 @@ from agent_toolkit._atk.managed_temp import paths, sweep
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import environment_usage, inherited_venv, plugin_environment
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.windows_job import HIDDEN_DETACHED_CREATIONFLAGS
+from agent_toolkit._common.windows_job import start_detached_process
 
 _DIAGNOSTICS_NAME = ".sweep/last-auto-sweep.log"
 DISABLE_AUTOMATIC_SWEEP_ENV = "AGENT_TOOLKIT_DISABLE_AUTOMATIC_SWEEP"
@@ -43,15 +42,10 @@ def schedule(now: datetime.datetime) -> None:
 
 
 def _start_worker() -> None:
-    # 子が親のパイプを保持するとCLI終了後も呼び出し元が待つ。  # pyfltr: allow-comment
-    worker = subprocess.Popen(  # noqa: SIM115
+    worker, _ = start_detached_process(
         [sys.executable, "-P", "-m", "agent_toolkit._atk.managed_temp.auto_sweep"],
+        windows=os.name == "nt",
         env=inherited_venv.worker_environment(),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=os.name != "nt",
-        creationflags=HIDDEN_DETACHED_CREATIONFLAGS if os.name == "nt" else 0,
     )
     threading.Thread(target=worker.wait, daemon=True).start()
 

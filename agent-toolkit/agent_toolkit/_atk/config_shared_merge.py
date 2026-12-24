@@ -1,6 +1,6 @@
 """private-notesのrebaseで競合したファイルのうち、内容の判断が要らないものを合成して続ける。
 
-WIのファイルと経緯は`wi/entry_merge.py`、共有設定（`atk-config.json`）は本モジュールがキー単位で合成する。
+WIのファイルと経緯は`wi/entry_merge.py`、退避・再開と重なった競合は`wi/archive_merge.py`、共有設定（`atk-config.json`）は本モジュールがキー単位で合成する。
 
 共有先へ届かない間にcommitした共有設定は、復帰後の同期で共有先の上へ載せ直す。
 JSONの行単位の比較では、別々のキーの変更でも隣り合う行なら競合するため、
@@ -14,17 +14,28 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import subprocess
 from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME as FILENAME
-from agent_toolkit._atk.wi import entry_merge, frontmatter
+from agent_toolkit._atk.wi import archive_merge, entry_merge, frontmatter
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._git import command as git_command
 
 _MISSING = object()
+_MARKER = re.compile(rb"^(?:<<<<<<< HEAD\r?$|>>>>>>> [0-9a-f]{4,64} \()", re.MULTILINE)
+
+# 退避で消えたWIと、似た内容の新しいWIをGitが改名とみなすと、手元の変更を別のWIへ書き込む。  # pyfltr: allow-comment
+# 競合時にGitが出す手の`rebase --continue`の案内は、`atk wi commit`で続ける案内と食い違うため出さない。  # pyfltr: allow-comment
+_REBASE = (
+    *("-c", "submodule.recurse=false", "-c", "merge.renames=false"),
+    *("-c", "advice.mergeConflict=false", "rebase"),
+)
+# 既定の`ort`は、Git 2.47.3では改名の検出を止める指定を読まない。`recursive`はどの版でも読む。  # pyfltr: allow-comment
+REBASE = (*_REBASE, "-s", "recursive")
 
 # JSON文字列の1キーに表を入れる設定と、合成する入れ子の深さ。  pyfltr: allow-comment
 # リポジトリの登録はリポジトリ単位、アカウントの設定はアカウントの行と設定キーの単位で合成する。  pyfltr: allow-comment
@@ -111,7 +122,7 @@ def _stage(notes: pathlib.Path, number: int) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-def _conflicts(notes: pathlib.Path) -> list[str] | None:
+def conflicts(notes: pathlib.Path) -> list[str] | None:
     result = git_command.run(
         ["diff", "--name-only", "--diff-filter=U", "-z"], cwd=notes, check=False, capture_output=True, text=True
     )
@@ -154,27 +165,44 @@ def _resolve(notes: pathlib.Path) -> bool:
     return True
 
 
-def continue_rebase(notes: pathlib.Path, *, rebasing: Callable[[pathlib.Path], bool]) -> bool:
+def _stage_edited(notes: pathlib.Path, names: set[str]) -> bool:
+    """人が競合を直したファイルをindexへ入れる。競合の印か、印を付けられない形式のファイルが残れば何もせず偽を返す。
+
+    pyfltr: allow-comment
+    """
+    for path in (notes / name for name in names):
+        if path.is_file() and (b"\0" in (data := path.read_bytes()) or _MARKER.search(data)):
+            return False
+    git_command.run(["add", "--update", "--", "."], cwd=notes, check=True, capture_output=True)
+    return True
+
+
+def continue_rebase(notes: pathlib.Path, *, rebasing: Callable[[pathlib.Path], bool], edited: bool = False) -> bool:
     """rebaseの競合を合成して続け、rebaseを終えたかを返す。
 
     合成できない競合が残る場合は、合成できるファイルだけを解消して止まる。
-    rebaseの途中でも共有設定を読めるようにし、残る競合は呼び出し元の手順で解消させる。  pyfltr: allow-comment
+    rebaseの途中でも共有設定を読めるようにし、残る競合は呼び出し元の手順で解消させる。
+    `edited`は、今止まっている競合を人が直し終えたことを表し、競合の印のないファイルをその内容で確定する。
+    pyfltr: allow-comment
     """
     while rebasing(notes):
-        conflicts = _conflicts(notes)
-        if not conflicts:
+        names = conflicts(notes)
+        if names is None or not (names or edited):
             return False
-        if not all([_resolve(notes) if name == FILENAME else _resolve_entry(notes, name) for name in conflicts]):
+        rest = archive_merge.resolve(notes, names)
+        rest -= {name for name in sorted(rest) if (_resolve(notes) if name == FILENAME else _resolve_entry(notes, name))}
+        if not _stage_edited(notes, rest) if edited else rest:
             return False
+        edited = False
         try:
             git_command.run(
-                ["-c", "submodule.recurse=false", "rebase", "--continue"],
+                [*_REBASE, "--continue"],
                 env=git_command.repository_environment(GIT_EDITOR="true"),
                 cwd=notes,
                 check=True,
                 capture_output=True,
             )
         except subprocess.CalledProcessError:
-            if not _conflicts(notes):
+            if not conflicts(notes):
                 return False
     return True

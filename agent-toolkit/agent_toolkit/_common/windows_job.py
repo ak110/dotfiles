@@ -13,7 +13,7 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from ctypes import wintypes
 from os import PathLike
 from typing import IO, Any
@@ -32,7 +32,7 @@ CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 # 端末から切り離して背景で動かす子の生成フラグ。DETACHED_PROCESSはコンソール自体を持たせないため、
 # その子が起動するコンソールアプリ（venvのpython.exeが中継する本体を含む）へWindowsが新しい可視コンソールを割り当てる。
 # CREATE_NO_WINDOWは非表示の新しいコンソールを持たせ、子孫も同じ非表示コンソールを継承する。
-HIDDEN_DETACHED_CREATIONFLAGS = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+_HIDDEN_DETACHED_CREATIONFLAGS = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
 
 
 def start_owned_process(
@@ -82,6 +82,48 @@ def start_owned_process(
     return process
 
 
+_INHERITED_JOB = (
+    "起動元のWindows Jobが離脱を許可していないため、そのJobに所属したまま起動した。"
+    "起動元（端末・IDE・サービス）が終わると、このプロセスも止まることがある。"
+)
+
+
+def _leave_job[T](start: Callable[[int], T], *, windows: bool) -> tuple[T, bool]:
+    """起動元のJobから離脱して始める。離脱を拒否されたら、Jobに所属したまま始め直して2つ目に偽を返す。  pyfltr: allow-comment"""
+    if not windows:
+        return start(0), True
+    try:
+        return start(_HIDDEN_DETACHED_CREATIONFLAGS | CREATE_BREAKAWAY_FROM_JOB), True
+    except PermissionError:
+        return start(_HIDDEN_DETACHED_CREATIONFLAGS), False
+
+
+def start_detached_process(
+    args: Sequence[str],
+    *,
+    windows: bool,
+    cwd: str | PathLike[str] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> tuple[subprocess.Popen[bytes], bool]:
+    """始めた側の端末・標準入出力・Jobの終了に巻き込まれない子を始める。2つ目は、Jobから離脱したか。  pyfltr: allow-comment
+
+    子のままなので、始めた側が終了を待てる。始めた側の子孫を止める操作は届く。
+    """
+    return _leave_job(
+        lambda flags: subprocess.Popen(
+            args,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=not windows,
+            creationflags=flags,
+        ),
+        windows=windows,
+    )
+
+
 # 本体を始め、そのPIDか負のerrnoを標準出力へ書いて終わる。本体の標準出力には、自分の標準入力を渡す。  # pyfltr: allow-comment
 _INTERMEDIARY = """
 import subprocess, sys
@@ -123,15 +165,31 @@ def start_independent_process(
     stderr: int | IO[bytes],
     cwd: str | PathLike[str] | None = None,
     env: Mapping[str, str] | None = None,
-    breakaway: bool = True,
 ) -> IndependentProcess:
     """始めた側と、その祖先が子孫ごと止められても動き続けるプロセスを始める。  pyfltr: allow-comment
 
     OSのセッション・プロセスグループ・scope・Jobを分けても親子の関係は残り、`process_tree.stop_tree`が届く。
     そこで、すぐ終わる仲介に始めさせ、親子の関係もなくす。
-    Windowsで離脱できなければ失敗を返す（`breakaway`が偽ならJobに残る）。
+    WindowsでJobから離脱できなければJobに所属したまま始め、`stderr`のファイルへそのことを書く。
     """
-    flags = HIDDEN_DETACHED_CREATIONFLAGS | (CREATE_BREAKAWAY_FROM_JOB if breakaway else 0) if windows else 0
+    process, left = _leave_job(
+        lambda flags: _start_through_intermediary(args, flags, stdout=stdout, stderr=stderr, cwd=cwd, env=env),
+        windows=windows,
+    )
+    if not left and stderr is not None and not isinstance(stderr, int):
+        stderr.write(f"{_INHERITED_JOB} pid={process.pid} launcher={os.getpid()}\n".encode())
+    return process
+
+
+def _start_through_intermediary(
+    args: Sequence[str],
+    flags: int,
+    *,
+    stdout: int | IO[bytes],
+    stderr: int | IO[bytes],
+    cwd: str | PathLike[str] | None,
+    env: Mapping[str, str] | None,
+) -> IndependentProcess:
     # 時間上限なし: 仲介は、本体を始めるだけで終わる。  # pyfltr: allow-comment
     with subprocess.Popen(
         [sys.executable, "-I", "-S", "-c", _INTERMEDIARY, str(flags), *args],
@@ -140,7 +198,7 @@ def start_independent_process(
         stdin=stdout,
         stdout=subprocess.PIPE,
         stderr=stderr,
-        start_new_session=not windows,
+        start_new_session=not flags,
         creationflags=flags,
     ) as intermediary:
         assert intermediary.stdout is not None

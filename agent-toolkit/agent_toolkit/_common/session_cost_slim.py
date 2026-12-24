@@ -6,7 +6,7 @@
 
 縮約は、家族と費用の算出結果を変えない範囲に限る。縮約記録には次の読取側が使う行と項目だけを残し、それ以外を除く。
 
-- 費用: `cost-state`、`assistant`の`message`の`id`・`model`・`usage`、Codexの`turn_context`の`model`と
+- 費用: `cost-state`、`assistant`の`message`の`id`・`model`・`usage`と`copyOf`、Codexの`turn_context`の`model`と
   `token_count`の`info`の使用量（`session_cost`）
 - 家族: agents_serverの起動ツールの呼び出しと結果、Codexの起動項目、`SubAgentActivity`、タスク完了通知、
   Codexの`session_meta`の`id`（`session_family`）
@@ -14,6 +14,8 @@
 
 記録はホストが追記だけで書くJSON Linesとして扱う。保存時の末尾の内容が変わった記録と縮んだ記録は最初から作り直す。
 解析できない行や書き込み途中の末尾を含む記録は縮約せず、呼出側が従来どおり全行を読む。
+
+pyfltr: allow-comment
 """
 
 from __future__ import annotations
@@ -35,7 +37,8 @@ from agent_toolkit._common.atomic_file import atomic_write
 
 logger = logging.getLogger(__name__)
 
-_VERSION = 1
+_VERSION = 2
+"""残す項目を変えたら上げ、前の版の縮約記録を作り直す。  pyfltr: allow-comment"""
 
 _HEAD_BYTES = 4096
 _TAIL_BYTES = 64
@@ -57,7 +60,7 @@ _DETECTED_TYPES = frozenset({"event_msg", "response_item", "user", "assistant"})
 
 def _base(entry: dict[str, typing.Any]) -> dict[str, typing.Any]:
     kept = {"type": entry.get("type")}
-    for key in ("timestamp", "isSidechain", "sessionID"):
+    for key in ("timestamp", "isSidechain", "sessionID", "copyOf"):
         if key in entry:
             kept[key] = entry[key]
     return kept

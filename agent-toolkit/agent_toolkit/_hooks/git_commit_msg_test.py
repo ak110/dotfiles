@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from agent_toolkit._common import commit_hook_environment
+from agent_toolkit._common import commit_hook_environment, next_action
 from agent_toolkit._git import command as git_command
 from agent_toolkit._hooks import git_commit_msg
 from agent_toolkit._hooks.pretooluse.shell_checks_git import commit_input_unchanged_by_options
@@ -46,6 +46,12 @@ def _register(monkeypatch: pytest.MonkeyPatch, repository: pathlib.Path, edit: s
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({str(repository.resolve()): {"edit": edit}}))
 
 
+def _assert_no_notice(result: subprocess.CompletedProcess[str]) -> None:
+    # Windowsでは、hookを始めるGit付属のbashが、無関係な警告をまれに標準エラーへ書く。  # pyfltr: allow-comment
+    assert next_action.WARNING_PREFIX not in result.stderr, result.stderr
+    assert next_action.NEXT_ACTION_PREFIX not in result.stderr, result.stderr
+
+
 def _git(repo: pathlib.Path, *arguments: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", *arguments], cwd=repo, input=stdin, capture_output=True, text=True, check=False, timeout=20)
 
@@ -78,7 +84,7 @@ def test_warns_about_same_git_body_in_every_input(repo: pathlib.Path, kind: str)
     assert _git(repo, "show", "-s", "--format=%B").stdout.rstrip() == _BAD
     result = attempt(_GOOD)
     assert result.returncode == 0, result.stderr
-    assert not result.stderr
+    _assert_no_notice(result)
     assert _git(repo, "show", "-s", "--format=%B").stdout.rstrip() == _GOOD
 
 
@@ -355,7 +361,7 @@ def test_leaves_all_explicit_trailers_unchanged(repo: pathlib.Path) -> None:
     body = f"{_GOOD}\n\n本文\n\n{_TRAILER}\nVerified-By: pytest\nCo-Authored-By: 別の著者 <other@example.com>"
     result = _git(repo, "commit", "--allow-empty", "-m", body)
     assert result.returncode == 0, result.stderr
-    assert not result.stderr
+    _assert_no_notice(result)
     assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == body
 
 
