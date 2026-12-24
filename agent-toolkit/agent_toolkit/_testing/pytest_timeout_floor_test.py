@@ -102,7 +102,7 @@ _CONVERSATION = {"CLAUDE_CODE_SESSION_ID": "s"}
     ("markexpr", "option", "environ", "expected"),
     [
         ("browser", None, {}, 60.0),
-        ("browser and not live_agents", None, {}, 60.0),
+        ("browser and not perf_controls", None, {}, 60.0),
         ("not browser", None, {}, None),
         ("", None, {}, None),
         ("browser", None, {"PYTEST_TIMEOUT": "90"}, None),

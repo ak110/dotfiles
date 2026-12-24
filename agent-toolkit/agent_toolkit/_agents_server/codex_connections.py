@@ -52,7 +52,12 @@ class CodexConnectionsMixin:
     """
 
     async def _switch_provider(self: CodexManager, session: SessionState, client: Any) -> Exception | str | None:
-        """新しいturnを開始する前に、同じthreadを独立API認証の次候補へcold resumeする。"""
+        """新しいturnを開始する前に、同じthreadを独立API認証の次候補へcold resumeする。
+
+        新しいCodexは接続先の変更を拒否する。観測は`docs/development/audit-records.md`の
+        「agent-toolkit/agent_toolkit/_agents_server/codex_connections.py：接続先の変更の拒否：2026年12月24日」にある。
+        pyfltr: allow-comment
+        """
         if (
             connection_limit.current() is not None
             or session.turn_start_ambiguous

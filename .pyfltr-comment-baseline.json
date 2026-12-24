@@ -704,7 +704,7 @@
     "別の呼出元のcloseと読取の失敗が重なっても、closeは停止の待ち時間上限まで止まらず、失敗は1回報告される。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_sandbox_integration_test.py": {
-    "モデルを呼ばず、実thread開始とcommand/execで得た本文を入力資料と比べる。 保存済みthreadの再開は実turnの履歴を使うagents_server_live_test.pyの test_live_explore_common_investigationで検収する。 開始・再開への設定配送の両経路はcodex_test.pyで検証する。": 1
+    "モデルを呼ばず、実thread開始とcommand/execで得た本文を入力資料と比べる。 開始・再開への設定配送の両経路はcodex_test.pyで検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_start.py": {
     "Codexが承認を要すると判定するコマンドは拒否され、PermissionRequest hookは呼ばれない。": 1,
@@ -6675,24 +6675,6 @@
   "agent-toolkit/agent_toolkit/agents_server_diagnostics_test.py": {
     "Claude SDKの初期化の標準エラーも、末尾の上限を取る前に伏せる。": 1,
     "Codex App Server起動失敗時の診断情報を検証する。": 1
-  },
-  "agent-toolkit/agent_toolkit/agents_server_live_contract_test.py": {
-    "live testの入力が要求するツールを、起動区分ごとのClaude起動設定と比べる課金不要の契約テスト。 live testは通常のpytestから`live_agents`で除外されるため、入力と起動設定の不整合を実backendなしで検出する。 許可ツールの一覧は`claude._build_options`が生成するSDKオプションから読み、テスト側へ複製しない。": 1,
-    "入力本文が名指しする組込ツールは、宣言した要求ツールに含まれる。 本文だけを変えて能力外の操作を要求した場合も、宣言との不一致として失敗させる。": 1
-  },
-  "agent-toolkit/agent_toolkit/agents_server_live_test.py": {
-    "Bash背景実行の完了通知による自動再開を確かめる入力。Bashを公開する起動区分だけへ渡す。": 1,
-    "`env_key`の環境変数が設定済みであることを独立したAPI認証として扱う。": 1,
-    "agents_serverの実backendによる自動再開とCodex接続先の切替を検証する。 各ケースの入力と、その入力の実行に要るツールは`LiveInput`で起動区分ごとに宣言する。 宣言と起動設定の整合は課金不要の`agents_server_live_contract_test.py`が判定する。": 1,
-    "live testが1つの起動区分へ渡す入力と、委譲先がその入力を実行するのに要るClaude Codeの組込ツール。 `texts`は委譲先へ届く本文（起動時と継続時の依頼、シェル実行の要約方針）を並べる。 `required_tools`は入力が要求する操作から決まり、起動区分の能力から逆算しない。": 1,
-    "loopbackだけで待ち受け、受けた`/responses`要求の本文を接続先ごとに記録するResponses API互換の擬似API。 主接続先はツール呼び出しを返し、その実行結果を含む要求へ利用上限のHTTP 429を返す。 後続接続先は最終応答を返してturnを完了させる。 応答の形はCodex CLI 0.162.1が解釈するResponses APIのSSEイベント （`response.created`・`response.output_item.done`・`response.completed`）と、 同版が`usageLimitExceeded`へ分類する429本文（`error.type`が`usage_limit_reached`）に合わせる。": 1,
-    "エージェントの会話から実行しても、その会話の全体作業契約や記録先へ起動結果を結び付けない。 通常委譲の起動は所有会話のmanaged-tempに全体作業契約が無いと拒否するため、呼出元の会話を継承すると 試験の成否が呼出元の状態で変わる。端末から実行した場合と同じく所有会話を持たない状態にそろえる。": 1,
-    "作業ディレクトリの外の読取は権限確認を要するため、読ませるファイルを置く一時ディレクトリをcwdにする。": 1,
-    "利用上限で失敗したCodex会話が同じthreadのまま後続接続先へ切り替わり、切替前の履歴を再送して完了する。 隔離した`CODEX_HOME`へ擬似APIを指す2つの接続先を置き、実際の`codex app-server`を`start`から起動する。 切替後の接続先が受けた最初の要求に、切替前の入力・応答・推論項目・ツール呼び出しと実行結果および続行指示が 含まれなければ、後続接続先は履歴を失った会話を続けることになる。": 1,
-    "委譲先が孫sessionを起動して待機を表明すると、孫の終了後に同じsessionが手動の指示なしに再開し完了報告を返す。 待機表明の行を完了報告として配送せず、再開したturnの結果だけを委譲元へ返すことを確かめる。": 1,
-    "待機上限へ達した応答は`running`を返すため、終了まで同じ待機を繰り返す。": 2,
-    "擬似APIの接続先名とテスト用のAPIキーの環境変数。後続候補の判定（`codex_providers.independent_api_auth`）は": 1,
-    "要求が公開したシェル系ツールの引数形式で、`_TOOL_COMMAND`を実行させる呼び出しを返す。": 1
   },
   "agent-toolkit/agent_toolkit/agents_server_mcp.py": {
     "CodexとClaudeの委譲先を非同期MCPとして公開するagents_serverの起動スクリプト。 MCPホストの設定（`mcp.json`など）が本ファイルのパスを起動する。実装は`agent_toolkit._agents_server`配下に置き、 本ファイルは引数の解釈と、依存の確認（`_agents_server.mcp_tools.check_dependencies`）または 共有管理サービスへの転送（`_agents_server.service_forward.forward`）の呼び出しだけを持つ。": 1,

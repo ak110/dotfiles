@@ -58,6 +58,7 @@
 | `agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`と、それが呼ぶ実装（`_atk/`の`lane*.py`と`wi/`、`_agents_server/`） | `agent-toolkit/agent_toolkit/_atk/process_flow_*e2e_test.py`と`agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py` |
 | 役割の新設 | `scripts/sync_generated_files_test.py` |
 | `start`の公開入力の受理条件 | `agent-toolkit/agent_toolkit/_agents_server`全体 |
+| `_agents_server/`の`codex_*.py`のうち接続先・利用上限・`thread/resume`の処理と、`_common/quota_failure.py`のCodexの判定 | `agent-toolkit/agent_toolkit/_agents_server/codex_usage_limit_integration_test.py`（CIでは動かない。`codex`のあるLinuxで実行し、skipを成功に数えない） |
 | 会話・委譲の環境変数入力 | `agent-toolkit/session_environment_invariant_test.py` |
 | `_atk/serve/static/`の`common.js`・`wi.js`・`wi_*.js`・`index.html`と`_testing/serve_support.py` | `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`。`_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、統合準備の報告の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」も行う |
 | serveのAPIの辞書の項目 | 辞書全体を完全一致で比べる試験（`_atk/serve/`の`assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など） |

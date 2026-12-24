@@ -46,6 +46,27 @@ _WIDTHS = (1280, 390)
 _SETTLE_MS = 800
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_element_boxes_measures_elements_on_screen_while_they_are_rebuilt(screen_harness: _ScreenHarness) -> None:
+    """要素を作り直し続ける画面でも、画面にある要素を欠かさず測る。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.evaluate(
+        """() => {
+          const build = () => {
+            const block = document.createElement("div");
+            block.id = "rebuilt";
+            block.innerHTML = "<p>1</p><p>2</p>";
+            document.querySelector("#rebuilt")?.remove();
+            document.body.append(block);
+          };
+          build();
+          setInterval(build, 1);
+        }"""
+    )
+    counts = {len(await element_boxes(page.locator("#rebuilt p"))) for _ in range(50)}
+    assert counts == {2}
+
+
 async def _assert_typing_keeps_in_place(
     search: playwright.async_api.Locator, fixed: playwright.async_api.Locator, text: str, context: str
 ) -> None:
