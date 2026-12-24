@@ -1,38 +1,15 @@
 from __future__ import annotations
 
 import dataclasses
-import enum
 import functools
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
+from agent_toolkit._atk.ci_conclusions import State, conclusion_state
 lazy from agent_toolkit._atk import wait_ci_forge, wait_ci_records
 
 type Run = dict[str, Any]
 
-
-class State(enum.StrEnum):
-    SUCCESS = "success"
-    FAILURE = "failure"
-    HELD = "held"
-    CANCELLED = "cancelled"
-    SKIPPED = "skipped"
-    RUNNING = "running"
-    UNREGISTERED = "unregistered"
-    UNKNOWN = "unknown"
-
-
-_CONCLUSIONS = {
-    "success": State.SUCCESS,
-    "failure": State.FAILURE,
-    "timed_out": State.FAILURE,
-    "startup_failure": State.FAILURE,
-    "stale": State.FAILURE,
-    "action_required": State.HELD,
-    "cancelled": State.CANCELLED,
-    "skipped": State.SKIPPED,
-    "neutral": State.SKIPPED,
-}
 
 CONCLUSIVE = frozenset({State.SUCCESS, State.FAILURE, State.HELD, State.UNKNOWN})
 
@@ -61,10 +38,6 @@ _UNRELATED_GITHUB_EVENTS = frozenset(
     }
 )
 _UNRELATED_GITLAB_SOURCES = frozenset({"schedule"})
-
-
-def conclusion_state(conclusion: object) -> State:
-    return _CONCLUSIONS.get(conclusion, State.UNKNOWN) if isinstance(conclusion, str) else State.UNKNOWN
 
 
 def run_state(run: Run) -> State:

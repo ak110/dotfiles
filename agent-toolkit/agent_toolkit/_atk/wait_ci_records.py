@@ -9,8 +9,8 @@ import sys
 from collections.abc import Callable
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._atk import commit_ci
 from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
+from agent_toolkit._atk.ci_conclusions import State, conclusion_state
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import forge_cli as _forge_cli
@@ -339,7 +339,7 @@ def logs_next_action(
 
 
 def _stopped(conclusion: object) -> bool:
-    return commit_ci.conclusion_state(conclusion) in {commit_ci.State.FAILURE, commit_ci.State.HELD}
+    return conclusion_state(conclusion) in {State.FAILURE, State.HELD}
 
 
 def find_failures(runs: list[RunRecord], jobs: list[JobRecord]) -> list[Failure]:
