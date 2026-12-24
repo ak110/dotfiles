@@ -206,10 +206,10 @@ def _migrate_cached_marketplace(root: Path, name: str, registered_root: Path) ->
         return _replace_marketplace(root, name, restore)
     if not registered_root.is_relative_to((_codex_home() / ".tmp" / "marketplaces").resolve()):
         return False
-    try:
-        config = tomllib.loads((_codex_home() / "config.toml").read_text(encoding="utf-8"))
-    except FileNotFoundError:
+    source = common.read_settings_text(_codex_home() / "config.toml")
+    if source is None:
         return False
+    config = tomllib.loads(source.removeprefix("\ufeff"))
     original = config.get("marketplaces", {}).get(name)
     if not isinstance(original, dict) or original.get("source_type") != "git" or not isinstance(original.get("source"), str):
         return False

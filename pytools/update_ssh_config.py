@@ -40,15 +40,12 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
 def _generate_ssh_config(ssh_dir: Path) -> bool:
     conf_d = ssh_dir / "conf.d"
-    fragments = [conf_file.read_text(encoding="utf-8") for conf_file in sorted(conf_d.glob("*.conf"))]
-    localconfig = ssh_dir / "localconfig"
-    if localconfig.exists():
-        fragments.append(localconfig.read_text(encoding="utf-8"))
+    fragments = _read_sources([*sorted(conf_d.glob("*.conf")), ssh_dir / "localconfig"])
     new_content = _build_ssh_config_content(fragments)
 
     config_path = ssh_dir / "config"
     short = log_format.home_short(config_path)
-    old_content = config_path.read_text(encoding="utf-8") if config_path.exists() else None
+    old_content = common.read_settings_text(config_path)
     if old_content == new_content:
         logger.info(log_format.format_status(short, "変更なし"))
         return False
@@ -57,10 +54,16 @@ def _generate_ssh_config(ssh_dir: Path) -> bool:
     if config_path.exists() and not backup_path.exists():
         shutil.copy2(config_path, backup_path)
         logger.info(log_format.format_status(short, f"バックアップを作成: {log_format.home_short(backup_path)}"))
-    if not common.atomic_write_text(common.link_destination(config_path), new_content, mode=0o600):
+    if not common.write_settings_text(config_path, new_content, mode=0o600):
         raise OSError(f"{short} の書き込みに失敗")
     logger.info(log_format.format_status(short, "更新しました"))
     return True
+
+
+def _read_sources(paths: Sequence[Path]) -> list[str]:
+    # 連結した途中に残るBOMは、sshが次の語の一部として読むため外す。  pyfltr: allow-comment
+    texts = (common.read_settings_text(path) for path in paths)
+    return [text.removeprefix("\ufeff") for text in texts if text is not None]
 
 
 def _build_ssh_config_content(fragments: Sequence[str]) -> str:
@@ -69,17 +72,19 @@ def _build_ssh_config_content(fragments: Sequence[str]) -> str:
 
 def _generate_authorized_keys(ssh_dir: Path) -> bool:
     ak_path = ssh_dir / "authorized_keys"
-    existing_text = ak_path.read_text(encoding="utf-8") if ak_path.exists() else ""
-    sources = (ssh_dir / "conf.d" / "authorized_keys", ssh_dir / "local_authorized_keys")
-    source_texts = [source.read_text(encoding="utf-8") for source in sources if source.exists()]
+    source = common.read_settings_text(ak_path) or ""
+    existing_text = source.removeprefix("\ufeff")
+    source_texts = _read_sources([ssh_dir / "conf.d" / "authorized_keys", ssh_dir / "local_authorized_keys"])
     content, added = _merge_authorized_keys(existing_text, source_texts)
+    if content is None and source != existing_text:
+        content = existing_text
     short = log_format.home_short(ak_path)
     if content is None:
         logger.info(log_format.format_status(short, "変更なし (追加鍵 0 件)"))
         return False
-    if not common.atomic_write_text(common.link_destination(ak_path), content, mode=0o600):
+    if not common.write_settings_text(ak_path, content, mode=0o600):
         raise OSError(f"{short} の書き込みに失敗")
-    logger.info(log_format.format_status(short, f"{added} 件の鍵を追加しました"))
+    logger.info(log_format.format_status(short, f"{added} 件の鍵を追加しました" if added else "先頭のBOMを外しました"))
     return True
 
 
