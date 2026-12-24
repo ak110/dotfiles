@@ -7,7 +7,10 @@ import pytest
 
 SOURCE = pathlib.Path(__file__).resolve().parent / ".chezmoi-source"
 
-pytestmark = pytest.mark.skipif(shutil.which("vim") is None, reason="vimコマンドが存在しない")
+pytestmark = [
+    pytest.mark.linux_vm,
+    pytest.mark.skipif(shutil.which("vim") is None, reason="vimコマンドが存在しない"),
+]
 
 
 def _vim(tmp_path: pathlib.Path, *arguments: str, path: str | None = None) -> subprocess.CompletedProcess[str]:

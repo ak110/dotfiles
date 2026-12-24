@@ -9,6 +9,7 @@ import pytest
 _POWERSHELL = shutil.which("powershell.exe") or shutil.which("pwsh")
 
 
+@pytest.mark.linux_vm
 @pytest.mark.parametrize("mode", ["gone", "current", "reused"])
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 def test_media_stop_uses_current_generation_and_accepts_disappearance(

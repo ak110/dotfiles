@@ -12,6 +12,8 @@ from agent_toolkit._testing.git_repository import init_repository, run_git
 
 pytest.importorskip("testscope")
 
+pytestmark = pytest.mark.linux_vm
+
 _SCRIPTS = pathlib.Path(__file__).parent
 _WORKFLOW = _SCRIPTS.parent / ".github" / "workflows" / "ci.yaml"
 _CONFTEST = """import pytest

@@ -151,11 +151,8 @@ Codexのコマンドの回収で、`session_id`がある間に同じ待機コマ
 
 バージョンを更新できるpluginは`marketplace.json`の`plugins[]`から導き、pluginを足しても更新の手段を別に用意しない。
 
-Codex同梱の`plugin-creator/scripts/validate_plugin.py`は、指摘が既知の2件と完全に一致することを試験で確かめ、無条件の合格条件にしない。
-同梱資料は`hooks`をmanifestの正規フィールドとしながら、検証の節では未対応として拒否すると述べ、同じ資料の中で矛盾しているためである。
-ローカル導入での受理は資料が保証も否定もせず、今のmanifestのままで`installed: true`かつ`enabled: true`になる。
-集合が変わった時点で失敗させ、再判断の契機にする（`pytools/_internal/codex_plugin_manifests_projection_test.py`）。
-`hooks`を除き`mcpServers`を`.mcp.json`へ解決させて無条件に合格させる案は、Codexのplugin hookを失い、`agent-toolkit/.mcp.json`との名前の衝突を解く設計も要る一方、得られるのは資料上の保証のない体裁の適合だけなので採らない。
+Codexのmanifestは`hooks`と`./.mcp.codex.json`を持ち、ローカル導入ではこのまま`installed: true`かつ`enabled: true`になる。
+`hooks`を除き`mcpServers`を`.mcp.json`へ解決させ、Codexの資料の体裁に合わせる案は、Codexのplugin hookを失い、`agent-toolkit/.mcp.json`との名前の衝突を解く設計も要る一方、得られるのは資料上の保証のない体裁の適合だけなので採らない。
 
 ## ローカル導入用marketplaceの公開
 

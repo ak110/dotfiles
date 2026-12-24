@@ -696,6 +696,14 @@ def test_weekly_quota_counts_each_percent_once(tmp_path: pathlib.Path) -> None:
     assert weekly_quota_percent_used(tmp_path, day[0], day[1], []) == {"agy:gemini": 10.0, "claude": 19.0, "codex": 5.0}
 
 
+def test_weekly_quota_counts_consumption_on_both_sides_of_recovery(tmp_path: pathlib.Path) -> None:
+    reset = _epoch(13, 0)
+    _observe(tmp_path, "claude", "weekly_all", [(_epoch(6, h), reset, used) for h, used in enumerate((97.0, 99.0, 0.0, 2.0))])
+    _observe(tmp_path, "claude", "seven_day", [(_epoch(6, h), reset, used) for h, used in enumerate((97.0, 98.0, 98.0, 2.0))])
+    day = [datetime.datetime(2026, 12, day, tzinfo=datetime.UTC) for day in (6, 7)]
+    assert weekly_quota_percent_used(tmp_path, day[0], day[1], []) == {"claude": 4.0}
+
+
 def test_weekly_quota_counts_only_values_observed_in_the_period(tmp_path: pathlib.Path) -> None:
     reset = _epoch(13, 0)
     _observe(tmp_path, "claude", "weekly_all", [(_epoch(6, hour), reset, used) for hour, used in ((0, 10.0), (5.9, 20.0))])

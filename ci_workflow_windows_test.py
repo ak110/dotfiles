@@ -96,6 +96,7 @@ def test_install_jobs_keep_uv_cache_on_the_work_disk_without_github_cache(workfl
     assert settings["cache-local-path"] == "${{ runner.temp }}/setup-uv-cache"
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 @pytest.mark.parametrize("pytest_exit_code", [0, 7])
 def test_windows_codex_integration_preserves_final_code(
@@ -125,6 +126,7 @@ def test_windows_codex_integration_preserves_final_code(
     assert "Codex境界pytest終了: at=" in result.stdout
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 @pytest.mark.parametrize("failure", ["none", "npm", "missing-cli", "wrong-version"])
 def test_windows_codex_installer_requires_pinned_executable(
@@ -180,6 +182,7 @@ def test_windows_required_check_waits_for_tests_codex_and_install(workflow_data:
     assert step["run"] == "python3 scripts/ci_result.py"
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 @pytest.mark.parametrize(
     ("tasks", "expected_lines", "unexpected"),

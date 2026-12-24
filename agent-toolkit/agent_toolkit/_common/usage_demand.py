@@ -4,10 +4,9 @@ import hashlib
 import math
 import time
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
-from agent_toolkit._common import usage_observation, usage_settings
+from agent_toolkit._common import usage_consumption, usage_observation, usage_settings
 
 _SLOT = usage_observation.HISTORY_SLOT_SECONDS
 _WEEK = 7 * 86400
@@ -57,44 +56,22 @@ class Demand(TypedDict):
     other_window_percent: float | None
 
 
-@dataclass
-class _WindowUsage:
-    stamp: float
-    before: float | None = None
-    peak: float = 0.0
-    recoveries: int = 0
-    series: dict[str | None, tuple[int, float]] = field(default_factory=dict)
-
-
 def _increases(history: Sequence[Mapping[str, Any]], contract: str | None) -> Iterator[tuple[float, float, float]]:
-    """同じ枠の使用率は、値がずれた2つの系列で届く。
-    それまでの最大値を超えた分だけを数え、同じ消費を2回足さない。
-    期間の途中の回復では`resets_at`が変わらず使用率だけが下がるため、最大値は回復ごとに取り直す。
-    回復の後に古い値のまま届く系列は、その系列の値も下がるまで使わない。 pyfltr: allow-comment(外部制約)
-    """
-    usages: dict[float, _WindowUsage] = {}
-    for row in reversed(history):
-        used, reset, stamp = row.get("used_percent"), row.get("resets_at"), row["observed_at"]
-        if used is None or not reset or row.get("contract") != contract:
-            continue
-        usage = usages.setdefault(reset, _WindowUsage(stamp))
-        name = row.get("window_id")
-        recoveries, last = usage.series.get(name, (usage.recoveries, used))
-        # 系列の最初の値と回復の直後の値は、ほかの系列とのずれを含むため、増加に数えない。
-        # pyfltr: allow-comment(判断の理由)
-        baseline = name not in usage.series or used < last
-        recoveries += used < last
-        usage.series[name] = (recoveries, used)
-        if recoveries < usage.recoveries:
-            continue
-        if recoveries > usage.recoveries:
-            usage.recoveries, usage.peak = recoveries, used
-        if stamp > usage.stamp:
-            usage.before, usage.stamp = usage.stamp, stamp
-        delta = 0.0 if baseline else max(0.0, used - usage.peak)
-        usage.peak = max(usage.peak, used)
-        if usage.before is not None and stamp - usage.before <= _SLOT:
-            yield usage.before, stamp, delta
+    observations = (
+        usage_consumption.Observation(row["observed_at"], row.get("window_id"), row["resets_at"], row["used_percent"])
+        for row in reversed(history)
+        if row.get("used_percent") is not None and row.get("resets_at") and row.get("contract") == contract
+    )
+    spans: dict[int, tuple[float | None, float]] = {}
+    for stamp, window, percent, restarted in usage_consumption.increases(observations):
+        before, latest = spans.get(window, (None, stamp))
+        if stamp > latest:
+            before, latest = latest, stamp
+        spans[window] = before, latest
+        if before is not None and stamp - before <= _SLOT:
+            # 期間の最初と回復の直後の値は、識別子ごとのずれを含むため、需要に数えない。
+            # pyfltr: allow-comment(判断の理由)
+            yield before, stamp, 0.0 if restarted else percent
 
 
 def estimate(slots: list[int], history: Sequence[Mapping[str, Any]], now: float) -> Demand:

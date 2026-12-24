@@ -24,6 +24,7 @@ _COMMON_CHECKS = frozenset(
         "common-ci-owner",
         *_RESULT_CHECKS,
         "test-linux",
+        "skipped-tests",
         "test-windows (tests, 1/2)",
         "test-windows (tests, 2/2)",
         _WINDOWS_CODEX_CHECK,

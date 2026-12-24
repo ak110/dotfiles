@@ -852,6 +852,7 @@ def test_mouse_prompt_removes_loader_where_execution_policy_blocks_profiles(tmp_
     assert not any(outcome["output"].strip() for outcome in blocked[:-2] + blocked[-1:])
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(sys.platform != "linux" or POWERSHELL is None, reason="Linuxの疑似端末とpwshが必要")
 def test_mouse_prompt_composes_once_with_existing_status(tmp_path: Path) -> None:
     assert POWERSHELL is not None

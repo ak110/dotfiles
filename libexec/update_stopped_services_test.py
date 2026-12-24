@@ -212,6 +212,7 @@ def test_resume_bounds_only_with_tree_reclaiming_runner(
     assert "timed out after 300 seconds" in capsys.readouterr().err
 
 
+@pytest.mark.linux_vm
 @pytest.mark.parametrize("ready", [True, False])
 def test_migration_requires_both_owned_listeners(tmp_path: pathlib.Path, ready: bool) -> None:
     shell = shutil.which("powershell.exe") or shutil.which("pwsh")

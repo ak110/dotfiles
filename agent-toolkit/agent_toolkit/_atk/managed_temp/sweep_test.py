@@ -301,6 +301,7 @@ def test_sweep_reports_removal_failure_and_retries_on_next_sweep(monkeypatch: py
     )
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(os.name != "posix", reason="POSIXの所有UIDを検証する")
 @pytest.mark.parametrize("owner", [0, 999])
 def test_sweep_preserves_foreign_owned_tree_and_reports_limited_failure(monkeypatch: pytest.MonkeyPatch, owner: int) -> None:
@@ -374,9 +375,7 @@ def test_cleanup_rejects_root_outside_and_links(tmp_path: pathlib.Path) -> None:
 
 @pytest.mark.parametrize("descriptor_walk", [False, True])
 def test_sweep_removes_expired_area_with_future_file(monkeypatch: pytest.MonkeyPatch, descriptor_walk: bool) -> None:
-    monkeypatch.setattr(
-        sweep, "_DESCRIPTOR_WALK", descriptor_walk and os.scandir in os.supports_fd and os.open in os.supports_dir_fd
-    )
+    monkeypatch.setattr(sweep, "_DESCRIPTOR_WALK", descriptor_walk and sweep._DESCRIPTOR_WALK)
     area = _area("future-abc", days=8)
     _set_times(area / "payload.txt", 2_000_000_000)
     now = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=8)
@@ -390,9 +389,7 @@ def test_sweep_removes_expired_area_with_future_file(monkeypatch: pytest.MonkeyP
 def test_sweep_keeps_entries_changed_after_sweep_time(
     monkeypatch: pytest.MonkeyPatch, descriptor_walk: bool, layout: str
 ) -> None:
-    monkeypatch.setattr(
-        sweep, "_DESCRIPTOR_WALK", descriptor_walk and os.scandir in os.supports_fd and os.open in os.supports_dir_fd
-    )
+    monkeypatch.setattr(sweep, "_DESCRIPTOR_WALK", descriptor_walk and sweep._DESCRIPTOR_WALK)
     now = datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=1)
     if layout == "new-area":
         area = paths.temp_root() / "pytest-fixtures-created"
@@ -416,9 +413,7 @@ def test_sweep_removes_expired_git_directory() -> None:
 def test_sweep_preserves_only_registered_external_worktree(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, registered: bool, descriptor_walk: bool
 ) -> None:
-    monkeypatch.setattr(
-        sweep, "_DESCRIPTOR_WALK", descriptor_walk and os.scandir in os.supports_fd and os.open in os.supports_dir_fd
-    )
+    monkeypatch.setattr(sweep, "_DESCRIPTOR_WALK", descriptor_walk and sweep._DESCRIPTOR_WALK)
     gitdir = tmp_path / "external-gitdir"
     gitdir.mkdir()
     area = _area(

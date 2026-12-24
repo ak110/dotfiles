@@ -414,6 +414,7 @@ def _registry_file(state_root: pathlib.Path, name: str) -> pathlib.Path:
     return directory / name
 
 
+@pytest.mark.linux_vm
 @pytest.mark.timeout(60)
 @pytest.mark.skipif(os.name == "nt", reason="実プロセスへのシグナルと読取拒否のアクセス権をLinuxで確かめる")
 @pytest.mark.parametrize(
