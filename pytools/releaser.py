@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import TypedDict, cast
 from urllib.parse import urlparse
 
-from agent_toolkit._atk import wait_ci_unrelated
+from agent_toolkit._atk import commit_ci
+from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._common import network_failures, network_retry
 from agent_toolkit._common.process_tree import ReclaimError, run_with_timeout
 from agent_toolkit._git import stale_lock
@@ -40,8 +41,6 @@ _BUMP_CHOICES = ("patch", "minor", "major")
 _RELEASE_WORKFLOW_FILENAME = "release.yaml"
 _RELEASE_WORKFLOW_RELATIVE = Path(".github/workflows") / _RELEASE_WORKFLOW_FILENAME
 _IN_PROGRESS_STATUSES = frozenset({"queued", "in_progress", "waiting", "requested", "pending"})
-
-_ACCEPTABLE_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 
 
 class _ReleaserError(Exception):
@@ -375,8 +374,8 @@ def _wait_for_ci(git_root: Path, target: _ReleaseTarget) -> None:
     sha = target.sha
     release_name = _get_release_workflow_name(target)
 
-    runs = _wait_for_non_release_runs(target, release_name)
-    if runs is None:
+    ci = _wait_for_commit_ci(target, release_name)
+    if ci is None:
         logger.warning(
             "コミット %s に対するCI runが見つかりません。ブランチフィルター等の対象外の可能性があるためCI待機をスキップする。"
             "処理は続行します。gh run list --commit=%sでrunを確認し、CI対象外なら対応不要です。"
@@ -385,9 +384,7 @@ def _wait_for_ci(git_root: Path, target: _ReleaseTarget) -> None:
             sha,
         )
         return
-
-    final_runs = _wait_for_runs_complete(target, release_name)
-    _check_runs_success(final_runs)
+    _check_ci_success(ci)
 
 
 def _has_non_release_workflow(git_root: Path) -> bool:
@@ -432,15 +429,6 @@ def _get_release_workflow_name(target: _ReleaseTarget) -> str:
         return _RELEASE_WORKFLOW_FILENAME
     data = json.loads(result.stdout)
     return str(data.get("name") or _RELEASE_WORKFLOW_FILENAME)
-
-
-class _WorkflowRun(TypedDict, total=False):
-    databaseId: int
-    status: str
-    conclusion: str
-    workflowName: str
-    name: str
-    event: str
 
 
 class _RunState(TypedDict, total=False):
@@ -522,91 +510,60 @@ def _subprocess_text(value: str | bytes | None) -> str:
     return (value or "").strip()
 
 
-def _list_runs_for_commit(
-    repo: str,
-    sha: str,
-    *,
-    attempts: int = _GH_READ_ATTEMPTS,
-    timeout: float = _GH_READ_TIMEOUT_SEC,
-) -> list[_WorkflowRun]:
-    data = _run_gh_json_read(
-        [
-            "gh",
-            "run",
-            "list",
-            f"--repo={repo}",
-            f"--commit={sha}",
-            "--json=databaseId,status,conclusion,workflowName,name,event",
-            "--limit=50",
-        ],
-        attempts=attempts,
-        timeout=timeout,
-    )
-    if not isinstance(data, list):
-        raise _ReleaserError(
-            "GitHub APIのrun一覧応答が配列ではありません。gh run listで応答を確認し、releaserを再実行してください。"
-        )
-    return cast("list[_WorkflowRun]", data)
-
-
-def _select_ci_runs(runs: list[_WorkflowRun], release_name: str) -> list[_WorkflowRun]:
-    """定時の監査など、commitのpushと関係なく起動して既定の枝の先端に付くrunは数えない。
-    pyfltr: allow-comment(判断の理由)
-    """
-    return [
-        run
-        for run in runs
-        if run.get("workflowName") != release_name and run.get("event") not in wait_ci_unrelated.GITHUB_EVENTS
-    ]
-
-
-def _wait_for_non_release_runs(target: _ReleaseTarget, release_name: str) -> list[_WorkflowRun] | None:
-    deadline = time.monotonic() + _CI_RUN_APPEAR_TIMEOUT_SEC
-    while time.monotonic() < deadline:
-        runs = _list_runs_for_commit(target.gh_repo, target.sha)
-        non_release = _select_ci_runs(runs, release_name)
-        if non_release:
-            return non_release
-        logger.info("CI runの登録待機中...")
+def _query_ci(target: _ReleaseTarget, release_name: str) -> commit_ci.CommitCi:
+    ref = f"refs/heads/{target.branch}"
+    for attempt in range(_GH_READ_ATTEMPTS):
+        try:
+            return commit_ci.query(
+                "github",
+                target.gh_repo,
+                ref,
+                target.sha,
+                _GH_READ_TIMEOUT_SEC,
+                select=lambda runs: [run for run in runs if run.get("workflowName") != release_name],
+            )
+        except RunListError as error:
+            if attempt + 1 == _GH_READ_ATTEMPTS:
+                raise _ReleaserError(
+                    f"GitHubのCI runを取得できませんでした: {error}。"
+                    "gh auth statusと接続状態を確認し、releaserを再実行してください。"
+                ) from None
         time.sleep(_CI_RUN_APPEAR_INTERVAL_SEC)
-    return None
+    raise AssertionError("unreachable")
 
 
-def _wait_for_runs_complete(target: _ReleaseTarget, release_name: str) -> list[_WorkflowRun]:
-    deadline = time.monotonic() + _CI_COMPLETE_TIMEOUT_SEC
-    while time.monotonic() < deadline:
-        runs = _list_runs_for_commit(target.gh_repo, target.sha)
-        non_release = _select_ci_runs(runs, release_name)
-        in_progress = [r for r in non_release if r.get("status") in _IN_PROGRESS_STATUSES]
-        if not in_progress:
-            return non_release
-        logger.info("CI完了待機中（進行中%d件）...", len(in_progress))
+def _wait_for_commit_ci(target: _ReleaseTarget, release_name: str) -> commit_ci.CommitCi | None:
+    start = time.monotonic()
+    while True:
+        ci = _query_ci(target, release_name)
+        elapsed = time.monotonic() - start
+        if ci.state is commit_ci.State.UNREGISTERED:
+            if elapsed >= _CI_RUN_APPEAR_TIMEOUT_SEC:
+                return None
+            logger.info("CI runの登録待機中...")
+            time.sleep(_CI_RUN_APPEAR_INTERVAL_SEC)
+            continue
+        if ci.state is not commit_ci.State.RUNNING:
+            return ci
+        if elapsed >= _CI_COMPLETE_TIMEOUT_SEC:
+            raise _ReleaserError(
+                f"CI完了待機がタイムアウトしました。"
+                f"gh run list --repo={target.gh_repo} --commit={target.sha}でrun IDを取得し、gh run view "
+                f"<id>で完了を確認してからreleaserを再実行してください。"
+            )
+        logger.info("CI完了待機中（%s）...", ci.describe())
         time.sleep(_CI_COMPLETE_INTERVAL_SEC)
-    raise _ReleaserError(
-        f"CI完了待機がタイムアウトしました。"
-        f"gh run list --repo={target.gh_repo} --commit={target.sha}でrun IDを取得し、gh run view "
-        f"<id>で完了を確認してからreleaserを再実行してください。"
-    )
 
 
-def _check_runs_success(runs: list[_WorkflowRun]) -> None:
-    latest_by_workflow: dict[str, _WorkflowRun] = {}
-    for run in runs:
-        name = str(run.get("workflowName") or "")
-        existing = latest_by_workflow.get(name)
-        existing_id = int(existing.get("databaseId") or 0) if existing else -1
-        run_id = int(run.get("databaseId") or 0)
-        if run_id > existing_id:
-            latest_by_workflow[name] = run
-    failed = [
-        (name, str(r.get("conclusion") or "unknown"))
-        for name, r in latest_by_workflow.items()
-        if r.get("conclusion") not in _ACCEPTABLE_CONCLUSIONS
-    ]
-    if failed:
-        details = ", ".join(f"{n}: {c}" for n, c in failed)
+def _check_ci_success(ci: commit_ci.CommitCi) -> None:
+    if ci.state is not commit_ci.State.SUCCESS:
+        details = ", ".join(
+            f"{run.get('workflowName')}: {run.get('conclusion') or run.get('status')}"
+            for run in ci.runs
+            if commit_ci.run_state(run) is not commit_ci.State.SUCCESS
+        )
         raise _ReleaserError(
-            f"CIに失敗しています: {details}。"
+            f"CIの成功を確認できません: {details}。"
             "gh run listでrun IDを、gh run view <id> --json jobsで失敗jobのIDを取得し、"
             "gh api repos/<owner>/<repo>/actions/jobs/<job ID>/logs --allow-escape-sequencesの全ログで原因を確認・修正してから"
             "releaserを再実行してください。"
@@ -775,7 +732,7 @@ def _watch_run(
                 raise _ReleaserError(
                     f"release run {run_id} の完了結果を取得できませんでした。gh run view {run_id}で完了結果を確認してください。"
                 )
-            if conclusion in _ACCEPTABLE_CONCLUSIONS:
+            if commit_ci.conclusion_state(conclusion) in {commit_ci.State.SUCCESS, commit_ci.State.SKIPPED}:
                 logger.info("release run %s が成功しました。", run_id)
                 return
             raise _ReleaserError(

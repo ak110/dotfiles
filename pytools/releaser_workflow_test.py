@@ -1,21 +1,24 @@
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from agent_toolkit._atk import commit_ci, wait_ci_forge
+from agent_toolkit._atk.wait_ci_records import RunDiscovery, RunListError
 from agent_toolkit._common import process_tree
 from agent_toolkit._git import stale_lock
 
 from pytools import releaser
 from pytools._internal.releaser_test_support import make_commit, setup_git_repo
 from pytools.releaser import (
-    _check_runs_success,
+    _check_ci_success,
     _dispatch_release_workflow,
     _ensure_clean_working_tree,
-    _list_runs_for_commit,
     _ReleaserError,
     _ReleaseTarget,
+    _run_gh_json_read,
     _run_release_flow,
     _sync_local_repo,
     _wait_for_ci,
@@ -24,6 +27,7 @@ from pytools.releaser import (
 
 _REPO = "github.com/octo/project"
 _SHA = "a" * 40
+_READ = ["gh", "run", "list"]
 _TARGET = _ReleaseTarget("github.com", "octo/project", "master", _SHA)
 
 
@@ -61,9 +65,8 @@ class TestGhReadPolicy:
             patch("time.sleep", sleeps.append),
             patch("random.uniform", _upper_bound),
         ):
-            runs = _list_runs_for_commit(
-                _REPO,
-                _SHA,
+            runs = _run_gh_json_read(
+                _READ,
                 attempts=2,
                 timeout=7,
             )
@@ -83,9 +86,8 @@ class TestGhReadPolicy:
             patch("time.sleep", sleeps.append),
             patch("random.uniform", _upper_bound),
         ):
-            runs = _list_runs_for_commit(
-                _REPO,
-                _SHA,
+            runs = _run_gh_json_read(
+                _READ,
                 attempts=2,
                 timeout=4,
             )
@@ -101,7 +103,7 @@ class TestGhReadPolicy:
             ) as run,
             pytest.raises(_ReleaserError, match=stderr),
         ):
-            _list_runs_for_commit(_REPO, _SHA, attempts=3)
+            _run_gh_json_read(_READ, attempts=3)
         assert run.call_count == 1
 
     def test_retry_exhaustion_preserves_last_stderr(self) -> None:
@@ -117,7 +119,7 @@ class TestGhReadPolicy:
             patch("time.sleep", sleeps.append),
             patch("random.uniform", _upper_bound),
         ):
-            _list_runs_for_commit(_REPO, _SHA)
+            _run_gh_json_read(_READ)
         assert sleeps == [1.5, 3.0]
 
     def test_invalid_json_is_not_retried_and_preserves_stderr(self) -> None:
@@ -128,7 +130,7 @@ class TestGhReadPolicy:
             ) as run,
             pytest.raises(_ReleaserError, match="response parse context"),
         ):
-            _list_runs_for_commit(_REPO, _SHA, attempts=3)
+            _run_gh_json_read(_READ, attempts=3)
         assert run.call_count == 1
 
 
@@ -136,15 +138,7 @@ class TestCheckRunsSuccess:
     def test_failure_guides_job_logs_with_escape_sequences(self) -> None:
         expected_command = "gh api repos/<owner>/<repo>/actions/jobs/<job ID>/logs --allow-escape-sequences"
         with pytest.raises(_ReleaserError) as exc_info:
-            _check_runs_success(
-                [
-                    {
-                        "databaseId": 1,
-                        "workflowName": "CI",
-                        "conclusion": "failure",
-                    }
-                ]
-            )
+            _check_ci_success(commit_ci.CommitCi(commit_ci.State.FAILURE, [_ci_run(1, "push", "failure")]))
         assert expected_command in str(exc_info.value)
 
 
@@ -342,44 +336,35 @@ def test_dispatch_does_not_retry_after_timeout(failure: Exception, diagnostic: s
     assert "呼出元を再実行" not in str(error.value)
 
 
-@pytest.mark.usefixtures("_mock_gh_read_entry")
-def test_ci_queries_the_captured_repo_and_sha(tmp_path: Path) -> None:
-    workflows = tmp_path / ".github" / "workflows"
-    workflows.mkdir(parents=True)
-    (workflows / "ci.yaml").touch()
-    with patch(
-        "pytools.releaser.subprocess.run",
-        side_effect=[
-            _completed_process(stdout='{"name": "Release"}'),
-            _completed_process(stdout='[{"workflowName": "CI", "status": "completed", "conclusion": "success"}]'),
-            _completed_process(stdout='[{"workflowName": "CI", "status": "completed", "conclusion": "success"}]'),
-        ],
-    ) as run:
-        _wait_for_ci(tmp_path, _TARGET)
-    assert run.call_count == 3
-    for invocation in run.call_args_list[1:]:
-        assert f"--repo={_REPO}" in invocation.args[0]
-        assert f"--commit={_SHA}" in invocation.args[0]
-
-
 def _ci_run(run_id: int, event: str, conclusion: str, name: str = "CI") -> dict[str, object]:
     status = "completed" if conclusion else "in_progress"
-    return {"databaseId": run_id, "workflowName": name, "status": status, "conclusion": conclusion, "event": event}
+    return {
+        "databaseId": run_id,
+        "workflowName": name,
+        "status": status,
+        "conclusion": conclusion,
+        "event": event,
+        "headSha": _SHA,
+    }
 
 
-def _wait_for_ci_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *responses: list[dict[str, object]]) -> list[list[str]]:
+def _wait_for_ci_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *responses: list[dict[str, object]] | None
+) -> list[tuple[object, ...]]:
     workflows = tmp_path / ".github" / "workflows"
     workflows.mkdir(parents=True)
     (workflows / "ci.yaml").touch()
-    queries: list[list[str]] = []
+    queries: list[tuple[object, ...]] = []
     clock = [0.0]
 
-    def read(cmd: list[str], **_kwargs: object) -> object:
-        queries.append(cmd)
-        return responses[min(len(queries), len(responses)) - 1]
+    def fetch(*target: object, **_kwargs: object) -> RunDiscovery:
+        queries.append(target[:3])
+        if (runs := responses[min(len(queries), len(responses)) - 1]) is None:
+            raise RunListError("gh: 接続できない")
+        return RunDiscovery(runs)
 
     monkeypatch.setattr(releaser, "_get_release_workflow_name", lambda _target: "Release")
-    monkeypatch.setattr(releaser, "_run_gh_json_read", read)
+    monkeypatch.setattr(wait_ci_forge, "gh_wait_runs", fetch)
     monkeypatch.setattr(releaser.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(releaser.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
     _wait_for_ci(tmp_path, _TARGET)
@@ -394,8 +379,7 @@ def test_ci_ignores_runs_not_started_by_the_commit(
 ) -> None:
     runs = [_ci_run(2, event, conclusion, name), _ci_run(1, "push", "success")]
     queries = _wait_for_ci_with(tmp_path, monkeypatch, runs)
-    assert len(queries) == 2
-    assert all("event" in query[-2].removeprefix("--json=").split(",") for query in queries)
+    assert queries == [(_REPO, "refs/heads/master", _SHA)]
 
 
 @pytest.mark.parametrize("event", ["push", "pull_request", "workflow_dispatch", "unknown_event"])
@@ -415,8 +399,41 @@ def test_ci_with_only_scheduled_run_warns_after_registration_wait(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     queries = _wait_for_ci_with(tmp_path, monkeypatch, [_ci_run(1, "schedule", "success")])
-    assert len(queries) == 12
+    assert len(queries) == 13
     assert "CI runが見つかりません" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("runs", "error"),
+    [
+        ([("push", "cancelled", 1), ("push", "success", 2)], None),
+        ([("push", "failure", 1), ("push", "success", 2)], "CI: failure"),
+        ([("push", "skipped", 1)], "CI: skipped"),
+        ([("push", "neutral", 1)], "CI: neutral"),
+        ([("push", "action_required", 1)], "CI: action_required"),
+    ],
+)
+def test_ci_result_of_the_commit_is_judged_by_the_shared_rules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runs: list[tuple[str, str, int]], error: str | None
+) -> None:
+    rows = [_ci_run(run_id, event, conclusion) for event, conclusion, run_id in runs]
+    if error is None:
+        _wait_for_ci_with(tmp_path, monkeypatch, rows)
+        return
+    with pytest.raises(_ReleaserError, match=error):
+        _wait_for_ci_with(tmp_path, monkeypatch, rows)
+
+
+def test_ci_query_failure_recovers_or_stops_the_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert len(_wait_for_ci_with(tmp_path, monkeypatch, None, None, [_ci_run(1, "push", "success")])) == 3
+    shutil.rmtree(tmp_path / ".github")
+    with pytest.raises(_ReleaserError, match="CI runを取得できません.*接続できない"):
+        _wait_for_ci_with(tmp_path, monkeypatch, None)
+
+
+def test_ci_does_not_wait_for_the_release_workflow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runs = [_ci_run(1, "push", "success"), _ci_run(2, "workflow_dispatch", "failure", "Release")]
+    assert len(_wait_for_ci_with(tmp_path, monkeypatch, runs)) == 1
 
 
 def test_ci_skip_does_not_resolve_a_new_commit(tmp_path: Path) -> None:

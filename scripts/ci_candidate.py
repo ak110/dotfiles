@@ -9,7 +9,7 @@ import sys
 import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import lane_records, wait_ci_records
+from agent_toolkit._atk import commit_ci, lane_records, wait_ci_records
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
@@ -72,7 +72,7 @@ def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
         (
             run["url"]
             for run in runs
-            if run["status"] == "completed" and run["conclusion"] == "success" and run["headBranch"].startswith(prefix)
+            if commit_ci.run_state(run) is commit_ci.State.SUCCESS and run["headBranch"].startswith(prefix)
         ),
         None,
     )

@@ -11,11 +11,10 @@ from unittest import mock
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import config_settings, wait_ci_forge
+from agent_toolkit._atk import commit_ci, config_settings, wait_ci_forge
 from agent_toolkit._testing import git_repository as _git_repository_support
 from agent_toolkit._testing.wait_ci_support import (
     _all_cancelled,
-    _all_success,
     _gh_job_list,
     _gh_run_list,
     _glab_job_list,
@@ -102,7 +101,7 @@ class TestNormalizeGitlabPipeline:
     def test_manual_is_completed_and_not_success(self) -> None:
         record = _normalize_gitlab_pipeline({"id": 9, "status": "manual"})
         assert record["status"] == "completed"
-        assert _all_success([dict(record)]) is False
+        assert commit_ci.judge([dict(record)]) is commit_ci.State.FAILURE
 
     def test_pending_statuses_are_incomplete(self) -> None:
         for status in ("created", "pending", "running", "canceling", "preparing", "scheduled"):
@@ -116,7 +115,7 @@ class TestNormalizeGitlabPipeline:
     def test_unknown_status_is_completed_and_not_success(self) -> None:
         record = _normalize_gitlab_pipeline({"id": 5, "status": "unknown_future_state"})
         assert record["status"] == "completed"
-        assert _all_success([dict(record)]) is False
+        assert commit_ci.judge([dict(record)]) is commit_ci.State.FAILURE
 
 
 class TestRunJsonCommand:
@@ -181,7 +180,7 @@ class TestGhRunList:
             calls.append((command, timeout, description))
             return []
 
-        monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", fake_run_json)
+        monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", fake_run_json)
         assert _gh_run_list(repository, ref, "deadbeef", 1.0) == []
         command, timeout, description = calls[0]
         assert command[command.index("--repo") + 1] == repository
@@ -199,7 +198,7 @@ class TestGlabPipelineList:
             calls.append((command, timeout, description))
             return [{"id": 1, "status": "success"}]
 
-        monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", fake_run_json)
+        monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", fake_run_json)
         records = _glab_pipeline_list("group/repository", "refs/heads/main", "deadbeef", 1.0)
         command, timeout, description = calls[0]
         assert command[:3] == ["glab", "ci", "list"]
@@ -414,8 +413,8 @@ def test_wait_discovery_keeps_distinct_push_run_ids_and_ordinary_manual_runs(mon
             ),
         ]
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", run)
-    get = wait_ci_forge._waiting_run_list_fn("github", "github.example.com/owner/repository", "refs/heads/main", 10)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", run)
+    get = commit_ci.run_list_fn("github", "github.example.com/owner/repository", "refs/heads/main", 10)
     result = get(_GH_TEST_SHA)
     assert isinstance(result, wait_ci_forge.RunDiscovery)
     assert not result.issues
@@ -481,8 +480,8 @@ def test_wait_discovery_recovers_only_a_fully_matched_check_suite(
         }
         return _gh_api_run(number, **patches.get(problem, {}))
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", run)
-    get = wait_ci_forge._waiting_run_list_fn("github", "owner/repository", "main", 10)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", run)
+    get = commit_ci.run_list_fn("github", "owner/repository", "main", 10)
     result = get(_GH_TEST_SHA)
     assert isinstance(result, wait_ci_forge.RunDiscovery)
     assert [item["databaseId"] for item in result.runs] == expected_ids
@@ -526,8 +525,8 @@ def test_wait_discovery_rejects_overlapping_check_run_pages(
             raise wait_ci.RunListError("合成の未照合run")
         return _gh_api_run(number)
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", run)
-    get = wait_ci_forge._waiting_run_list_fn("github", "owner/repository", "main", 10)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", run)
+    get = commit_ci.run_list_fn("github", "owner/repository", "main", 10)
     result = get(_GH_TEST_SHA)
     assert isinstance(result, wait_ci_forge.RunDiscovery)
     assert any("重複" in issue for issue in result.issues)
@@ -562,7 +561,7 @@ def test_baseline_tolerates_only_an_explicit_unpublished_commit(
             return []
         raise wait_ci.RunListError(reason)
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", run)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", run)
     args = [
         "--forge=github",
         "--repo=owner/repository",
