@@ -7,7 +7,7 @@ import pytest
 from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import message_box, periodic, supervisor_drain
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.supervisor_records import Remains
+from agent_toolkit._atk.loop.supervisor_records import Launch, Remains
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._common import quota_failure
@@ -117,6 +117,26 @@ def test_unconfirmed_audit_is_settled_without_a_new_launch(tmp_path: pathlib.Pat
     ops.status[orchestrator] = "completed"
     assert supervisor.step(NOW + 10, "gen-1") == "stop", "受付に記録のない起動は、待たずに失敗とする"
     assert ops.launches == before
+
+
+def test_audit_refused_as_full_is_not_a_failure_of_the_drain(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.state.audit_launching = True
+    supervisor.state.audit_started_at = NOW
+    supervisor._save()
+    with monkeypatch.context() as patch:
+        patch.setattr(ops, "start", lambda _key, _arguments: Launch("full"))
+        supervisor.step(NOW + 10, "gen-1")
+    assert supervisor.state.audit_launching, "満員の間は、次の点検で頼み直す"
+    supervisor = sv.Supervisor(supervisor.directory, ops)
+    ops.remains = _IDLE
+    assert drain.request(supervisor.directory, NOW + 11, set())
+    ops.status[orchestrator] = "completed"
+    capsys.readouterr()
+    assert supervisor.step(NOW + 20, "gen-1") == "stop"
+    assert supervisor.state.audit_failure_count == 0 and "WARNING" not in capsys.readouterr().out
 
 
 def test_items_left_without_a_worker_wake_the_orchestrator_hourly(tmp_path: pathlib.Path, ops: FakeOps) -> None:
