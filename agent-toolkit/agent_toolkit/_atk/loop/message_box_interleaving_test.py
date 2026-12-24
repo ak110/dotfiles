@@ -15,16 +15,14 @@ from pytilpack import modelcheck
 
 from agent_toolkit._atk import git_sync_interleaving_test as frame
 from agent_toolkit._atk import place
-from agent_toolkit._atk.git_sync_interleaving_test import scheduled_git  # noqa: F401
+from agent_toolkit._atk.git_sync_interleaving_test import pytest_generate_tests, scheduled_git  # noqa: F401
 from agent_toolkit._atk.loop import message_box, supervisor_inbox, supervisor_records
-from agent_toolkit._testing import git_repository, interleaving_mutants
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
+from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 
 _MESSAGE = "1800000000000000000-sender-1"
 _SUPERVISORS = ("S1", "S2")
-_MUTANT = interleaving_mutants.selected(
-    "AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT", ("last-mark-wins", "kept-to-one-place", "follower-by-own-mark")
-)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -231,46 +229,52 @@ def _summary(scenario: _Scenario, verdicts: list[_Verdict], seconds: float) -> s
     return "\n".join(lines)
 
 
-def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
-    if _MUTANT == "kept-to-one-place":
-        interleaving_mutants.replace(
-            monkeypatch, message_box.View, "broadcast", _MUTANT, lambda _real: lambda _view, _stem: False
-        )
-    if _MUTANT == "follower-by-own-mark":
-        interleaving_mutants.replace(
-            monkeypatch, message_box.View, "settled", _MUTANT, lambda _real: lambda view, stem: view.first(stem)
-        )
-    if _MUTANT != "last-mark-wins":
-        return
+def _newest_first(real: Any) -> Any:
+    def output(args: list[str], *rest: Any, **kwargs: Any) -> str:
+        if message_box.MARKS in args:
+            args = [arg for arg in args if arg != "--reverse"]
+        return real(args, *rest, **kwargs)
 
-    def make(real: Any) -> Any:
-        interleaving_mutants.require(real, ("output",), _MUTANT)
-
-        class _NewestFirst:
-            def __getattr__(self, name: str) -> Any:
-                return getattr(real, name)
-
-            @staticmethod
-            def output(args: list[str], *rest: Any, **kwargs: Any) -> str:
-                if message_box.MARKS in args:
-                    args = [arg for arg in args if arg != "--reverse"]
-                return real.output(args, *rest, **kwargs)
-
-        return _NewestFirst()
-
-    interleaving_mutants.replace(monkeypatch, message_box, "git_command", _MUTANT, make)
+    return output
 
 
+MUTANTS = Mutants(
+    "AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT",
+    (
+        Mutant(
+            "last-mark-wins",
+            "印を逆の順に読み、最後に付いた印を有効とする（1回限りの伝言が2回届く）。",
+            "回届いた（1回だけ届くべき）",
+            (Swap(message_box.git_command, "output", _newest_first),),
+            ("test_every_interleaving_delivers_each_message_to_its_places[tell-two-supervisors]",),
+        ),
+        Mutant(
+            "kept-to-one-place",
+            "続けて守る指示も、最初の印の1か所だけへ届ける。",
+            "の契約に残る指示が[]",
+            (Swap(message_box.View, "broadcast", lambda _real: lambda _view, _stem: False),),
+            ("test_every_interleaving_delivers_each_message_to_its_places[keep-two-supervisors]",),
+        ),
+        Mutant(
+            "follower-by-own-mark",
+            "取り消しの対象を受け取った場所を見ずに、取り消し自身の最初の印で届ける場所を決める。",
+            "取り消しの知らせが、伝言を受け取った場所だけへ1回届いていない",
+            (Swap(message_box.View, "settled", lambda _real: lambda view, stem: view.first(stem)),),
+            ("test_every_interleaving_delivers_each_message_to_its_places[release-two-supervisors]",),
+        ),
+    ),
+    {"AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS": "first"},
+)
 pytestmark = list(HEAVY_SCENARIO_MARKS)
 
 
 @pytest.mark.usefixtures("scheduled_git")
 @pytest.mark.parametrize("scenario", _SCENARIOS, ids=lambda s: s.key)
 def test_every_interleaving_delivers_each_message_to_its_places(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario
 ) -> None:
     monkeypatch.setattr(place, "current", lambda: getattr(_HERE, "place", place.Place("sender", "user", "Linux")))
-    _mutate(monkeypatch)
+    MUTANTS.apply(request)
     verdicts, seconds = _explore(tmp_path, scenario)
     summary = _summary(scenario, verdicts, seconds)
     print(summary)
