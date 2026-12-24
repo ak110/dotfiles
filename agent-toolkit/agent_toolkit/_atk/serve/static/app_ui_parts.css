@@ -288,7 +288,7 @@
     display: grid;
     place-items: center;
     min-block-size: var(--field-height);
-    border-block-end: 2px solid transparent;
+    border-block-end: var(--tab-indicator-width) solid transparent;
     color: var(--color-secondary-text);
     white-space: nowrap;
     cursor: pointer;

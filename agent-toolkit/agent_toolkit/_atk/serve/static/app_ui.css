@@ -116,6 +116,7 @@
     gap: var(--space-3);
   }
   .ui-stack > * { flex-shrink: 0; margin-block: 0; }
+  .ui-stack > :is(ul, article):empty { display: none; }
   .ui-stack[data-density="compact"] { gap: var(--space-2); }
   /* 帯の中の行のように詰めて積む。 pyfltr: allow-comment(判断の理由) */
   .ui-stack[data-density="tight"] { gap: var(--space-1); }

@@ -221,13 +221,6 @@ button.choice-button[aria-current="page"] {
 }
 .page-heading { font-size: var(--font-size-page); }
 .section-heading { font-size: var(--font-size-heading); }
-.reading-column {
-  box-sizing: border-box;
-  inline-size: 100%;
-  max-inline-size: var(--reading-width);
-  margin-inline: auto;
-  padding-inline: var(--page-gutter);
-}
 .empty-state,
 .loading-state {
   box-sizing: border-box;
@@ -235,7 +228,6 @@ button.choice-button[aria-current="page"] {
   color: var(--color-secondary-text);
   overflow-wrap: anywhere;
 }
-.reading-column > :is(.empty-state, .loading-state) { padding-inline: 0; }
 .inline-loading { color: var(--color-primary); font-size: var(--font-size-secondary); }
 :is(.inline-loading, .loading-state, button[aria-busy="true"])::before {
   display: inline-block;
