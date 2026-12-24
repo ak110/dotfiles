@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from agent_toolkit._atk.serve import runtime, state, wi_operations
+from agent_toolkit._atk.serve import runtime, shell_routes, state, wi_operations
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing.serve_support import _BlockingSync, _sync_app, _three_screen_app
@@ -92,3 +92,25 @@ def test_background_sync_uses_shared_worker(
     monkeypatch.setattr(background_sync, "run", run)
     assert wi_operations.Operations(tmp_path).background_sync(lambda: True) is result
     assert calls == [tmp_path]
+
+
+@pytest.mark.asyncio
+async def test_update_streams_are_limited_and_closed_ones_free_a_place(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shell_routes, "_STREAM_LIMIT", 1)
+    app = _three_screen_app(tmp_path)
+    client = app.test_client()
+    async with client.request("/api/events") as opened:
+        await opened.send_complete()
+        await opened.receive()
+        refused = await client.get("/api/sessions/events")
+        assert refused.status_code == 503
+        assert "閉じて" in (await refused.get_json())["error"]
+        await opened.disconnect()
+    while app.config["SERVE_STATE"].open_streams:
+        await asyncio.sleep(0.01)
+    async with client.request("/api/sessions/events") as reopened:
+        await reopened.send_complete()
+        assert await reopened.receive()
+        await reopened.disconnect()
