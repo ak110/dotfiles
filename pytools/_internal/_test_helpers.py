@@ -13,6 +13,7 @@ from pathlib import Path
 
 import psutil
 import pytest
+from agent_toolkit._common import process_tree
 from agent_toolkit._testing import isolation
 
 from pytools._internal import claude_common as _claude_common
@@ -323,7 +324,7 @@ class ResidentProcesses:
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(self._sleep)
         process = self._resources.enter_context(
-            _common.process_scope([str(link), "600"], cwd=cwd, env=None if env is None else {**os.environ, **env})
+            process_tree.process_scope([str(link), "600"], cwd=cwd, env=None if env is None else {**os.environ, **env})
         )
         self._processes.append(process)
         while True:
@@ -339,8 +340,8 @@ class ResidentProcesses:
         return process
 
     def stop(self, process: subprocess.Popen[bytes]) -> None:
-        residual = _common.stop_owned_process(process)[0]
-        assert not residual, f"常駐プロセスを回収できない: {residual}"
+        failure = process_tree.stop_owned_process(process, context="試験の常駐プロセス")
+        assert failure is None, f"常駐プロセスを回収できない: {failure}"
 
     def stop_all(self) -> None:
         self._resources.close()

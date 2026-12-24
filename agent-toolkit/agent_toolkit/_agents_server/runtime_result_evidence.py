@@ -38,7 +38,9 @@ def has_runtime_evidence(session: SessionState, reason: str) -> bool:
         record = record_paths.find_session_record(session.session_id)
         if record is None or len(record.paths) != 1:
             return False
-        events = session_record_format.record_events(record.engine, session_record_format.parsed_records(record.paths[0]))
+        events = session_record_format.record_events(
+            record.engine, session_record_format.parse_records(record.paths[0].read_bytes())[0]
+        )
     except OSError, UnicodeError, ValueError:
         return False
     calls: dict[str, tuple[str, int]] = {}

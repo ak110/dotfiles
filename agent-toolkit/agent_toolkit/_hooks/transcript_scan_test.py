@@ -228,7 +228,7 @@ def test_wait_for_end_turn_detects_changed_tail_with_equal_metadata(
     counter = _ClockAndReads(monkeypatch, [rewrite])
     found = _transcript_scan.wait_for_end_turn(str(path), timeout=5)
     assert found is not None
-    assert list(found.entries_by_line.values()) == [_assistant("end_turn")]
+    assert found.entries == [_assistant("end_turn")]
     assert (counter.reads, counter.polls) == (2, 1)
 
 

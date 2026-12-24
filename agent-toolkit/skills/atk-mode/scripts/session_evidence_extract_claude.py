@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from agent_toolkit._common import transcript as _transcript
+from agent_toolkit._common.record_rows import is_sidechain
 from agent_toolkit._common.runtime_inserted import is_runtime_generated as _is_runtime_generated
 from agent_toolkit._common.session_family import _text_blocks
 from session_evidence_extract_common import _HANDBACK_TOOL, _HOOK_FAILURE_PREFIX, _SKILL_INVOCATION_PREFIX, _event
@@ -58,7 +59,7 @@ def _completion_event(entry: dict[str, Any]) -> dict[str, Any] | None:
 
 def _is_subagent_record(entries: list[dict[str, Any]]) -> bool:
     conversation = [entry for entry in entries if entry.get("type") in {"user", "assistant"}]
-    return bool(conversation) and all(entry.get("isSidechain") is True for entry in conversation)
+    return bool(conversation) and all(is_sidechain(entry) for entry in conversation)
 
 
 def _extract_claude(
@@ -91,7 +92,7 @@ def _extract_claude(
                 event["tool_name"] = tool_name
                 event["operation"] = operation
             event.setdefault("line", line)
-            if entry.get("isSidechain") is True:
+            if is_sidechain(entry):
                 event["is_sidechain"] = True
             _set_entry_timestamp(event, entry)
             events.append(event)
@@ -120,7 +121,7 @@ def _claude_entry_events(
     subagent_record: bool = False,
 ) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
-    if entry.get("isSidechain") is True and not subagent_record:
+    if is_sidechain(entry) and not subagent_record:
         completion = _completion_event(entry)
         if completion:
             events.append(completion)

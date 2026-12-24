@@ -13,8 +13,8 @@ from agent_toolkit._agents_server import tool_names, wait_file, wait_summary
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, SessionState
 from agent_toolkit._common import agents_server_tools, background_output, session_layout, session_registry
+from agent_toolkit._common.bash_invocations import bash_commands
 from agent_toolkit._common.json_lines import split_lines
-from agent_toolkit._common.shell_segments import extract_execution_segments
 from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_agents_wait_command
 
 _AGENTS_WAIT_TOOL_USE = "atk agents wait"
@@ -169,9 +169,7 @@ WAIT_BODY_END_PREFIX = wait_summary.WAIT_BODY_END_PREFIX
 
 def _is_agents_wait_command(tool_input: Any) -> bool:
     command = tool_input.get("command") if isinstance(tool_input, Mapping) else None
-    return isinstance(command, str) and any(
-        segment.resolved and is_agents_wait_command(segment.tokens) for segment in extract_execution_segments(command)
-    )
+    return isinstance(command, str) and any(map(is_agents_wait_command, bash_commands(command)))
 
 
 def _tool_result_text(value: Any) -> str:

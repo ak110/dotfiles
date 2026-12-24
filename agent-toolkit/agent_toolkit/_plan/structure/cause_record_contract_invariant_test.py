@@ -26,9 +26,15 @@ def test_record_labels_match_bugfix_documents() -> None:
 def test_prevention_kinds_match_prevention_document() -> None:
     text = (_BUGFIX / "references" / "prevention-and-ci.md").read_text(encoding="utf-8")
     section = text.split("\n### `再発防止:`の行\n", 1)[1].split("\n## ", 1)[0]
-    items = [line.split("（", 1)[0] for line in section.splitlines() if line.startswith("- ")]
-    kinds = [*prevention_kinds.ADOPTED_KINDS, *prevention_kinds.NOT_ADOPTED_KINDS, "引き継ぎ"]
-    assert [kind for item in items for kind in re.findall(r"`([^`]+)`", item)] == kinds
+    line = next(line for line in section.splitlines() if line.startswith("- 採らない場合は"))
+    assert re.findall(r"`([^`]+)`", line) == [*prevention_kinds.NOT_ADOPTED_KINDS, "引き継ぎ"]
+    assert re.findall(r"^`再発防止: (.+)`$", section, re.MULTILINE) == [
+        _adopted_form(constants.CAUSE_RECORD_REQUIRED_LABELS["再発防止"])
+    ]
+
+
+def _adopted_form(text: str) -> str:
+    return text.split("`", 2)[1]
 
 
 def _listed_kinds(line: str, lead: str, tail: str) -> list[str]:
@@ -39,5 +45,5 @@ def test_investigation_samples_list_prevention_kinds() -> None:
     path = pathlib.Path(__file__).resolve().parents[3] / "skills/delegate/roles/defect-investigation.subagent.md"
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("再発防止: <")]
     assert len(lines) == 1
-    assert _listed_kinds(lines[0], "採る策は", "のどれかの語") == list(prevention_kinds.ADOPTED_KINDS)
+    assert _adopted_form(lines[0]) == _adopted_form(constants.CAUSE_RECORD_REQUIRED_LABELS["再発防止"])
     assert _listed_kinds(lines[0], "採らない場合は", "のどれかの区分名") == list(prevention_kinds.NOT_ADOPTED_KINDS)

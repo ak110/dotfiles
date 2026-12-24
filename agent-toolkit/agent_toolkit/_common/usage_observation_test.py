@@ -265,20 +265,15 @@ def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_p
     import time
     from contextlib import closing
 
-    from agent_toolkit._common import payg_wallet
+    from agent_toolkit._common import payg_spending
 
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     now = 10_000.0
     monkeypatch.setattr(subject.time, "time", lambda: now)
     window = subject.QuotaWindow("claude", "acct", "seven_day", 25.0, now + 3600, now, contract="max")
     subject.observe([window])
-    ledger = payg_wallet.Ledger(tmp_path, "host1")
-    topo = payg_wallet.Topology(
-        wallet=payg_wallet.Wallet(environment="host1", engine="claude", account="acct"),
-        generation=1,
-        members=("host1",),
-    )
-    assert ledger.register(topo, approved=True)
+    spending = payg_spending.Spending(tmp_path, "host1")
+    spending.withdraw(spending.claim("claude", ("host1",), 1, 0))
 
     db_path = tmp_path / "usage-observations.sqlite3"
     locked = threading.Event()
@@ -296,7 +291,7 @@ def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_p
     try:
         assert subject.snapshot()["current_windows"][0]["used_percent"] == 25.0
         assert subject.latest_windows("claude", "acct")[0]["used_percent"] == 25.0
-        assert ledger.register(topo, approved=True)
+        assert spending.claim("claude", ("host1",), 1, 0)
     finally:
         worker.join()
 

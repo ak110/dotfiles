@@ -26,6 +26,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATES,
 )
 from agent_toolkit._common import (
+    agents_db,
     delegated_session,
     private_notes,
     process_identity,
@@ -331,6 +332,7 @@ class FinishedSessions:
         pending_ids = registry_index.pending_conversations()
         registry_dir = session_registry.registry_directory()
         runner = registry_index.runner_conversations()
+        prompts = agents_db.launch_text("prompt", (runner[name].agent_id for name in self._entries if name in runner))
         texts: list[str] = []
         active: set[pathlib.Path] = set()
         finished: set[pathlib.Path] = set()
@@ -344,7 +346,7 @@ class FinishedSessions:
             )
             raw: object
             if session_id in runner:
-                raw = {"prompt": runner[session_id].prompt}
+                raw = {"prompt": prompts.get(runner[session_id].agent_id, "")}
             else:
                 try:
                     raw = json.loads((registry_dir / f"{session_id}.json").read_text(encoding="utf-8"))

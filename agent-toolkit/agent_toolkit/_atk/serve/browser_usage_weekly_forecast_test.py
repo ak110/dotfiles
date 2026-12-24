@@ -8,6 +8,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -32,6 +33,7 @@ def _payload(used: float, forecast: dict[str, object] | None) -> dict[str, objec
     return {"windows": [window], "metadata": {}, "permissions": [], "last_refresh_at": _NOW}
 
 
+@routed_responses
 @pytest.mark.parametrize(
     ("used", "forecast", "warning"),
     [

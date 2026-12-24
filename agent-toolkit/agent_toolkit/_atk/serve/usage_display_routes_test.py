@@ -19,14 +19,14 @@ from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import (
     network_retry,
     payg_budget,
+    payg_spending,
     process_tree,
-    session_registry,
     state_paths,
     usage_allocation,
     usage_observation,
     usage_settings,
 )
-from agent_toolkit._testing import isolation, legacy_registry, limit_policies
+from agent_toolkit._testing import isolation, limit_policies
 
 
 @pytest.fixture(name="usage_client")
@@ -681,32 +681,19 @@ async def test_limit_policies_replace_the_retired_account_settings(usage_client)
 
 
 @pytest.mark.asyncio
-async def test_display_payg_budget_reports_zero_without_sessions_and_unknown_when_registry_unreadable(
+async def test_display_payg_budget_reports_zero_without_turns_and_unknown_while_a_record_is_missing(
     usage_client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
     await _tick(usage_client, "budget")
-    missing_registry = await (await usage_client.get("/api/usage/payg-budget")).get_json()
-    assert missing_registry["claude"]["usage_state"] == "unknown"
+    shown = (await (await usage_client.get("/api/usage/payg-budget")).get_json())["claude"]
+    assert (shown["used_usd"], shown["usage_state"]) == (0.0, "zero")
 
-    legacy_registry.publish(
-        "subscription-only",
-        state=legacy_registry.PublicationState.PENDING_RUNNING,
-        engine="claude",
-        cwd=".",
-        claude_connection="subscription",
-    )
+    status = payg_budget.PaygBudgetStatus("claude", "unlimited", None, True, 0.0, payg_budget.week_start_jst(), True)
+    payg_spending.default().open(status, launch="s", turn="1", model="opus", role="delegate", session_id="no-record")
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     await _tick(usage_client, "budget")
-    zero_spend = await (await usage_client.get("/api/usage/payg-budget")).get_json()
-    assert zero_spend["claude"]["used_usd"] == 0.0
-    assert zero_spend["claude"]["usage_state"] == "zero"
-
-    (session_registry.registry_directory() / "corrupt-entry.json").write_text("{bad}\n", encoding="utf-8")
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
-    await _tick(usage_client, "budget")
-    corrupt_registry = await (await usage_client.get("/api/usage/payg-budget")).get_json()
-    assert corrupt_registry["claude"]["usage_state"] == "unknown"
+    shown = (await (await usage_client.get("/api/usage/payg-budget")).get_json())["claude"]
+    assert shown["usage_state"] == "unknown"
 
 
 @pytest.mark.asyncio

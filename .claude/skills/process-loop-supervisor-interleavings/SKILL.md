@@ -139,14 +139,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 
 ## 範囲
 
-| 範囲 | 点検の回数の上限 | 出来事と失敗の数の上限 | 終了待ちでの上限（点検・出来事と失敗） |
-| --- | ---: | ---: | --- |
-| `short` | 2 | 2 | 2・1 |
-| `wide` | 3 | 3 | 調べない |
-| `failures` | 調べない | 調べない | 2・2 |
-| `deep` | 4 | 2 | 3・2 |
-
-終了待ちは`test_draining_place_stops_exactly_when_the_work_is_done`が調べる。
+点検の回数と、出来事と失敗の数の上限は、試験の`bounds`にある。
 
 点検5回・出来事と失敗2個は時間がかかりすぎるため、範囲に入れない。
 従量課金だけの起動へ移った後に従量課金を外す切替は、点検5回・出来事4個が要るためどの範囲も届かず、`supervisor_payg_test.py`が確かめる。
@@ -192,33 +185,11 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 
 ## 検査が働く証拠
 
-変異は、変数`AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
-
-- `remote-audit-ignored`: 別の場所の監査を無視して起動する。
-  `test_remote_audit_retry`が進行中・成功・失敗、この場所を含むか、起動からの経過0秒・3599秒・3600秒を組み合わせ、見送りと再照会の期限を確かめる。
-- `launch-query-uncaught`: `supervisor.Supervisor._query_launch`を、起動の照会の例外を捕まえない版へ差し替える。
-  期待する失敗は、通常の範囲（`short`）で本書「性質と害」の性質1・2・5・7が破れることである。
-- `stop-ignored`: `supervisor.Supervisor._take_stop`を、停止要求を読まず常に偽を返す版へ差し替える。
-  期待する失敗は、`short`で本書「性質と害」の性質6が破れることである。
-- `stage-candidate-return-ignored`: 候補の復帰を無視し、性質12が破れる（試験は本節末尾）。
-- `claude-recovery-ignored`: Claudeの枠の回復を確かめない。
-  `test_early_recovery_ends_the_claude_wait`で性質18が破れる。
-- `wake-timeout-ignored`: 伝言を受け取らない会話の期限を無視する。
-  `test_wake_deadline`で900秒たっても交代せず、性質14が破れる。
-- `command-result-dropped`: `supervisor.Supervisor._finish_command`を、渡すと決まった結果も渡すものなしとして扱う版へ差し替える。
-  期待する失敗は、`short`で本書「性質と害」の性質13が破れることである。
-- `drain-starts-audit`・`drain-remains-ignored`・`drain-never-stops`: 終了待ちの間も監査役を起動する、残る担当を無視する、残る仕事がなくても止まらない版へ差し替える。
-  `test_draining_place_stops_exactly_when_the_work_is_done`の`short`で、順に性質15・16・17が破れる。
-- `drain-asks-refused-audit`: 満員で断られたことを忘れる版へ差し替える。
-  同じ試験の`short`で性質19が破れる。
-- `drain-drops-accepted-audit`: 次の起動が応答を失っても、満員の印を残す版へ差し替える。
-  `test_audit_after_a_full_refusal_is_settled_by_the_drain`で性質20が破れる。
+変異の名前・ねらい・破れる性質は、`uv run --frozen python scripts/run_interleaving_mutants.py --list`で出す。
+`--list`を名前に替えると、その変異を当てて検出を確かめる。
 
 性質4・5・8だけが破れる変異は作っていない。
 `short`では監査役の起動が停止要求と回復を試す分岐の中だけで起き、従量課金の指定の欠落（性質11）は判定に入らない（`wide`で確かめる）。
-
-候補の復帰を無視する変異は、呼出元の除外だけで待つ状態から始める2点検の試験で検出する。
-`uv run --frozen python scripts/run_interleaving_mutants.py stage-candidate-return-ignored`でこの変異だけを実行できる。
 
 ## 追従
 

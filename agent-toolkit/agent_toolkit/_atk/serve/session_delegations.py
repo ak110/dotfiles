@@ -1,6 +1,7 @@
 import json
 import typing
 
+from agent_toolkit._common.record_rows import is_codex_event
 from agent_toolkit._common.session_family import _analysis_entry
 
 
@@ -11,8 +12,8 @@ class DelegationCollector:
         self._children: set[str] = set()
         self.labels: dict[str, str] = {}
 
-    def wants(self, line: str) -> bool:
-        return bool(self._call_ids) or "agents_server" in line
+    def wants(self, line: bytes) -> bool:
+        return bool(self._call_ids) or b"agents_server" in line
 
     @property
     def children(self) -> frozenset[str]:
@@ -43,9 +44,7 @@ class DelegationCollector:
                 if isinstance(child, str) and child:
                     self._children.add(child)
 
-    def feed(self, record: typing.Any) -> None:
-        if not isinstance(record, dict):
-            return
+    def feed(self, record: dict[str, typing.Any]) -> None:
         record = _analysis_entry(record)
         if self.engine == "claude":
             self._feed_claude(record)
@@ -78,7 +77,7 @@ class DelegationCollector:
             return
         item = payload.get("item")
         if (
-            record.get("type") == "event_msg"
+            is_codex_event(record)
             and payload.get("type") == "item_completed"
             and isinstance(item, dict)
             and item.get("type") == "McpToolCall"

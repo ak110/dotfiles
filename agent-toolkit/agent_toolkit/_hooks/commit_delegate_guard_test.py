@@ -76,12 +76,13 @@ def test_blocks_running_runner_agents_of_the_own_conversation(tmp_path: pathlib.
         agents_db,
         "launched",
         lambda: [
-            agents_db.Launched("a2-running", None, (), _OWN, str(tree), "調べ", "", "active", True, False),
-            agents_db.Launched("a2-ended", None, (), _OWN, str(tree), "", "", "done", False, False),
-            agents_db.Launched("a2-elsewhere", None, (), _OWN, str(other), "", "", "active", True, False),
-            agents_db.Launched("a2-foreign", None, (), _OTHER, str(tree), "", "", "active", True, False),
+            agents_db.Launched("a2-running", None, (), _OWN, str(tree), "active", True, False),
+            agents_db.Launched("a2-ended", None, (), _OWN, str(tree), "done", False, False),
+            agents_db.Launched("a2-elsewhere", None, (), _OWN, str(other), "active", True, False),
+            agents_db.Launched("a2-foreign", None, (), _OTHER, str(tree), "active", True, False),
         ],
     )
+    monkeypatch.setattr(agents_db, "launch_text", lambda _name, agent_ids: dict.fromkeys(agent_ids, "調べ"))
     finding = commit_delegate_guard.inspect(tree, {"CLAUDE_CODE_SESSION_ID": _OWN})
     assert list(finding.blocking) == [("a2-running", "調べ")]
 

@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from unittest.mock import Mock
 
 import psutil
@@ -201,12 +201,15 @@ def test_public_codex_job_orders_pipeline_and_retrieves_same_result(
 
 @_POSIX
 def test_python_lookup_does_not_wait_for_uv_cache_cleanup(
-    project: tuple[pathlib.Path, dict[str, str]], tmp_path: pathlib.Path
+    project: tuple[pathlib.Path, dict[str, str]], tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
 ) -> None:
     import fcntl  # noqa: PLC0415  # POSIX専用でありWindowsには存在しない。
 
     _root, environment = project
-    native_path = os.pathsep.join(part for part in environment["PATH"].split(os.pathsep) if pathlib.Path(part).name != "shims")
+    # 試験用のPATHは各ディレクトリを別名で写すため、miseのshimを名前で除けない。 pyfltr: allow-comment(判断の理由)
+    native_path = os.pathsep.join(
+        part for part in host_environ()["PATH"].split(os.pathsep) if pathlib.Path(part).name != "shims"
+    )
     real_uv = shutil.which("uv", path=native_path)
     assert real_uv is not None
     cache = tmp_path / "uv-cache"
@@ -219,7 +222,7 @@ def test_python_lookup_does_not_wait_for_uv_cache_cleanup(
     assert "更新出力" in result.stdout
 
 
-@pytest.mark.parametrize("arguments", [["logs"], ["--help"], ["--prune", "-h"]])
+@pytest.mark.parametrize("arguments", [["logs"], ["logs", "--request", "a"], ["--help"], ["--prune", "-h"]])
 @_POSIX
 def test_codex_logs_and_help_do_not_start_jobs(
     project: tuple[pathlib.Path, dict[str, str]],

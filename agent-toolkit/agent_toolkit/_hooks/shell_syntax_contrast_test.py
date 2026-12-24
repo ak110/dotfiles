@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from agent_toolkit._common import shell_segments
-from agent_toolkit._common.shell_tokens import is_agents_wait_command, join_words, split_words, strip_redirections
+from agent_toolkit._common.bash_invocations import bash_commands
+from agent_toolkit._common.shell_tokens import is_agents_wait_command
 from agent_toolkit._testing import cli_examples
 
 
@@ -12,10 +12,7 @@ from agent_toolkit._testing import cli_examples
     ["cat 'a;b>c|d.md'", 'cat "a;b>c|d.md"', "cat a\\;b\\>c\\|d.md", "cat 'a;'b'>c|d.md'"],
 )
 def test_quoted_operators_are_data_for_every_consumer(command: str) -> None:
-    segments = shell_segments.extract_execution_segments(command)
-    assert len(segments) == 1
-    assert strip_redirections(segments[0].tokens) == ("cat", "a;b>c|d.md")
-    assert tuple(split_words(join_words(segments[0].tokens))) == segments[0].tokens
+    assert bash_commands(command) == [("cat", "a;b>c|d.md")]
 
 
 @pytest.mark.parametrize(
@@ -30,8 +27,7 @@ def test_quoted_operators_are_data_for_every_consumer(command: str) -> None:
     ],
 )
 def test_redirections_are_removed_only_when_unquoted(command: str, arguments: tuple[str, ...]) -> None:
-    (segment,) = shell_segments.extract_execution_segments(command)
-    assert strip_redirections(segment.tokens) == arguments
+    assert bash_commands(command) == [arguments]
 
 
 @pytest.mark.parametrize(
@@ -46,11 +42,7 @@ def test_redirections_are_removed_only_when_unquoted(command: str, arguments: tu
     ],
 )
 def test_wait_collection_uses_segment_execution_positions(command: str, *, expected: bool) -> None:
-    found = any(
-        segment.resolved and is_agents_wait_command(segment.tokens)
-        for segment in shell_segments.extract_execution_segments(command)
-    )
-    assert found is expected
+    assert any(map(is_agents_wait_command, bash_commands(command))) is expected
 
 
 @pytest.mark.parametrize(

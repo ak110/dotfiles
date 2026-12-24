@@ -8,6 +8,7 @@ import types
 from pathlib import Path
 
 import pytest
+from agent_toolkit._common import process_tree
 
 from pytools import post_apply
 from pytools._internal import claude_common, common, post_apply_outcome
@@ -139,7 +140,7 @@ class TestRun:
 
         def unreclaimed() -> post_apply_outcome.PostApplyOutcome:
             calls.append("before")
-            raise common.ProcessReclaimError(["1234: codex app-server"], [])
+            raise process_tree.ReclaimError(["1234: codex app-server"], [], context="試験")
 
         results, _ = post_apply.run(
             [

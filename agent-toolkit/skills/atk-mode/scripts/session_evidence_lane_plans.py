@@ -6,6 +6,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from agent_toolkit._common import host_homes, task_documents
+from agent_toolkit._common.record_rows import CODEX_ITEM
 from agent_toolkit._common.runtime_inserted import is_runtime_inserted_text
 from agent_toolkit._common.session_family import _codex_text_blocks
 from agent_toolkit._plan import locations
@@ -93,7 +94,7 @@ class RolloutAssignment:
             git = payload.get("git")
             if isinstance(git, dict) and isinstance(branch := git.get("branch"), str):
                 self.branches.add(branch)
-        elif entry_type == "response_item" and payload.get("role") == "user" and payload.get("type") == "message":
+        elif entry_type == CODEX_ITEM and payload.get("role") == "user" and payload.get("type") == "message":
             for text in _codex_text_blocks(payload.get("content")):
                 if (assignment := _assignment_fields(text)) is not None:
                     self.assignments.add(assignment)

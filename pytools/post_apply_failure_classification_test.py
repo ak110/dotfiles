@@ -345,14 +345,14 @@ def _cleanup_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
 def _npm_config_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     npmrc = tmp_path / ".npmrc"
-    original_replace = Path.replace
+    original_replace = os.replace
 
-    def fail_npmrc_write(self: Path, target: Path) -> Path:
+    def fail_npmrc_write(source: str, target: Path) -> None:
         if target == npmrc:
             raise PermissionError("EACCES")
-        return original_replace(self, target)
+        original_replace(source, target)
 
-    monkeypatch.setattr(Path, "replace", fail_npmrc_write)
+    monkeypatch.setattr(os, "replace", fail_npmrc_write)
 
 
 def _pnpm_config_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

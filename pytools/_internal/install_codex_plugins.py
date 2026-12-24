@@ -8,7 +8,15 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import commit_hook_environment, dotfiles_mode, host_homes, plugin_manifest, private_directory
+import psutil
+from agent_toolkit._common import (
+    commit_hook_environment,
+    dotfiles_mode,
+    host_homes,
+    plugin_manifest,
+    private_directory,
+    process_tree,
+)
 
 from pytools._internal import (
     codex_hook_trust,
@@ -80,18 +88,24 @@ def _command(args: list[str]) -> bool:
 
 
 def _hooks_list(*, registration: tuple[str, Path, str] | None = None) -> dict[str, Any] | None:
+    known: list[psutil.Process] = []
     try:
-        with common.process_scope(
-            [str(_CODEX_EXECUTABLE.get()), "app-server", "--stdio"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            close_streams=False,
-        ) as process:
-            return codex_hook_trust.query_hooks(process, timeout=_TIMEOUT, registration=registration)
+        with (
+            process_tree.ProcessIdentityPins() as pins,
+            process_tree.process_scope(
+                [str(_CODEX_EXECUTABLE.get()), "app-server", "--stdio"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                close_streams=False,
+                known=known,
+                pins=pins,
+            ) as process,
+        ):
+            return codex_hook_trust.query_hooks(process, timeout=_TIMEOUT, known=known, pins=pins, registration=registration)
     except OSError:
         return None
 

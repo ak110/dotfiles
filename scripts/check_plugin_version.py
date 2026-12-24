@@ -26,7 +26,7 @@ _MANIFEST = ".claude-plugin/plugin.json"
 _ZERO_OID = re.compile(r"0+")
 _REVIEW_STATIC_EXEMPT_BRANCHES = frozenset({"develop", "master", "main"})
 # `ci-candidate/`は、scripts/ci_candidate.pyが同じ照合をし、記録がなければその場で検査を動かす。
-# `handoff/`は、引き渡しのコマンドがpushの後にこの枝のCIの成功を待つ。
+# `handoff/`は、引き渡しのコマンドがpushの前にscripts/merge_queue_verify.pyで先端を確かめる（取り消しの枝は手順が確かめる）。
 # pyfltr: allow-comment(判断の理由)
 _REVIEW_STATIC_EXEMPT_PREFIXES = ("release/", "ci-candidate/", "handoff/")
 

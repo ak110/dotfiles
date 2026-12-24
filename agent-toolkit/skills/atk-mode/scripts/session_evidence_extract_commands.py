@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from agent_toolkit._common import shell_quoting as _shell_quoting
 from agent_toolkit._common import shell_segments as _shell_segments
-from agent_toolkit._common import shell_tokens as _shell_tokens_module
+from agent_toolkit._common.bash_invocations import bash_commands
+from agent_toolkit._common.bash_tokens import bash_tokens
 from agent_toolkit._common.session_family import _json_object, _Record
+from agent_toolkit._common.shell_tokens import ShellWord
 from session_evidence_extract_common import _ENV_ASSIGNMENT, _PATH_SEPARATORS, _SCRIPT_RUNNERS, _SELF_SCRIPT_STEM, _SHELL_NAMES
 
 
@@ -49,30 +50,9 @@ def _self_invocation_call_ids(entry: dict[str, Any]) -> set[str] | None:
 
 
 def _runs_self_script(command: str | list[str]) -> bool:
-    tokens = _shell_tokens(command) if isinstance(command, str) else command
-    if not any(_SELF_SCRIPT_STEM in token for token in tokens):
-        return False
-    source = command if isinstance(command, str) else _shell_tokens_module.join_words(command)
-    return any(_command_runs_self(segment) for segment in _command_segments(source))
-
-
-def _command_segments(command: str) -> list[list[str]]:
-    segments: list[list[str]] = []
-    scanner = _shell_quoting.QuotingScanner(command)
-    start = 0
-    while scanner.index < len(command):
-        if scanner.consume_quoted():
-            continue
-        char = command[scanner.index]
-        if char in "\"'":
-            scanner.enter_quote(char)
-            continue
-        if char in ";&|\n":
-            segments.append(_shell_tokens(command[start : scanner.index]))
-            start = scanner.index + 1
-        scanner.index += 1
-    segments.append(_shell_tokens(command[start:]))
-    return [segment for segment in segments if segment]
+    if isinstance(command, list):
+        return _command_runs_self(command)
+    return _SELF_SCRIPT_STEM in command and any(_command_runs_self(list(tokens)) for tokens in bash_commands(command))
 
 
 def _command_runs_self(tokens: list[str]) -> bool:
@@ -106,7 +86,12 @@ def _basename(token: str) -> str:
 
 def _shell_tokens(command: str) -> list[str]:
     try:
-        return list(_shell_tokens_module.split_words(command))
+        return [
+            ShellWord(
+                token.value if token.operator else token.literal, unquoted=token.value if token.operator else token.unquoted
+            )
+            for token in bash_tokens(command)
+        ]
     except ValueError:
         return command.split()
 

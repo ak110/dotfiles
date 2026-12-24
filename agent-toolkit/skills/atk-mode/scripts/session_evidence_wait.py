@@ -7,6 +7,7 @@ from typing import Any
 
 import session_evidence_execution
 from agent_toolkit._agents_server.wait_summary import TERMINAL_LINE_PREFIX, WAIT_BODY_END_PREFIX, WAIT_BODY_START_PREFIX
+from agent_toolkit._common.bash_invocations import bash_commands
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
 from session_evidence_candidates_wi import _ADHOC_SHELL_TOOLS
@@ -23,10 +24,10 @@ def wait_result_events(records: list[_Record]) -> list[tuple[dict[str, Any], lis
         for call in calls
         if call.tool.casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1] in _ADHOC_SHELL_TOOLS
         and any(
-            _is_atk_command(list(simple.words)) and list(simple.words)[1:3] == ["agents", "wait"]
+            _is_atk_command(tokens) and tokens[1:3] == ("agents", "wait")
             for command in session_evidence_execution.command_inputs(call.tool, call.text)
             if _may_contain_agents_wait(command)
-            for simple in session_evidence_execution.shell_simple_commands(command)
+            for tokens in bash_commands(command)
         )
         or "agents_server" in call.tool
         and call.tool.endswith("__wait")

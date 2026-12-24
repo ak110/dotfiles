@@ -4,6 +4,7 @@ import argparse
 import pathlib
 import subprocess
 
+from agent_toolkit._common.next_action import for_error
 lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import git_sync as _git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help
@@ -79,8 +80,6 @@ def dispatch(args: argparse.Namespace, *, home: pathlib.Path) -> int:
     except (OSError, ValueError) as error:
         _outcome.report_failure(
             str(error),
-            next_action=(
-                "理由に示された指定か状態を直して再実行する。稼働の状態が原因なら`atk wi process-loop status`で確かめる"
-            ),
+            next_action=(for_error(error, hint="稼働の状態が原因なら`atk wi process-loop status`で確かめる")),
         )
         return 1

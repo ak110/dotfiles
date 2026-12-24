@@ -16,8 +16,10 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.shared.message import SessionMessage
 from mcp.types import (
+    UNSUPPORTED_PROTOCOL_VERSION,
     CallToolRequestParams,
     CallToolResult,
+    ErrorData,
     Icon,
     InputRequiredResult,
     ListToolsResult,
@@ -25,6 +27,7 @@ from mcp.types import (
     TextContent,
     ToolAnnotations,
 )
+from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from pydantic import ValidationError
 
 from agent_toolkit._agents_server import logging_config, tool_call_metrics
@@ -48,7 +51,7 @@ from agent_toolkit._agents_server.tool_arguments import Argument
 from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, schema_text
 from agent_toolkit._common import agents_server_tools
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
+from agent_toolkit._common.next_action import ActionableError, for_error, recover_from_failure, with_next_action
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 _WAITING_STATUS = {
@@ -119,6 +122,15 @@ def _response_result(tool: str, response: CallToolResult | InputRequiredResult) 
     return "success"
 
 
+def _serves_new_protocol(error: ErrorData) -> bool:
+    """新方式で始まった接続は、ホストが後から試す旧方式の`initialize`を断る。ホストは新方式のまま続けられる。
+    pyfltr: allow-comment(外部制約)
+    """
+    data = error.data
+    supported = data.get("supported") if isinstance(data, Mapping) else None
+    return error.code == UNSUPPORTED_PROTOCOL_VERSION and supported == list(MODERN_PROTOCOL_VERSIONS)
+
+
 class _InitializationLogTracker:
     def __init__(self, connection_id: str | None = None) -> None:
         self._connection_id = connection_id
@@ -156,6 +168,13 @@ class _InitializationLogTracker:
             return
         self._pending_request_ids.remove(request_id)
         error = getattr(root, "error", None)
+        if error is not None and _serves_new_protocol(error):
+            _LOG.info(
+                "MCP initializeを断りました（新方式で続ける接続のため、対処は要らない）: request_id=%s connection_id=%s",
+                request_id,
+                self._connection_id,
+            )
+            return
         if error is not None:
             _LOG.error(
                 "MCP initialize応答が失敗しました: request_id=%s exception_type=%s exception=%s connection_id=%s",
@@ -299,7 +318,7 @@ def _actionable_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
             raise ToolError(error.message) from error
         except Exception as error:
             reason = str(error) or type(error).__name__
-            raise ToolError(with_next_action(reason, _unexpected_error_next_action(error))) from error
+            raise ToolError(with_next_action(reason, for_error(error, known=_unexpected_error_next_action(error)))) from error
         return result
 
     return wrapper

@@ -12,7 +12,7 @@ from agent_toolkit._atk import config_repositories, config_settings, outcome
 from agent_toolkit._atk.wi import add, alerts, branches, entries, sync, uwi_thread
 from agent_toolkit._atk.wi.constants import QUESTION_TYPE_CHOICE, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._git import command as git
 
 SOURCE = "github-submission"
@@ -69,7 +69,7 @@ def _with_diagnosis(subject: str, next_action: str) -> Generator[None]:
     except ActionableError:
         raise
     except (alerts.AlertCollectError, OSError, ValueError, subprocess.CalledProcessError) as error:
-        raise ActionableError(f"{subject}: {error}", next_action=next_action) from error
+        raise ActionableError(f"{subject}: {error}", next_action=for_error(error, known=next_action)) from error
 
 
 def _list_action(endpoint: str) -> str:
@@ -273,7 +273,7 @@ def check_and_submit(
     except (alerts.AlertCollectError, OSError, ValueError, subprocess.CalledProcessError) as error:
         outcome.report_failure(
             f"GitHubのIssueとPRを取り込めません（{repo_id}）: {redact_secrets(str(error))}",
-            next_action=redact_secrets(error.next_action if isinstance(error, ActionableError) else _SAVE_ACTION),
+            next_action=redact_secrets(for_error(error, known=_SAVE_ACTION)),
         )
         return ImportResult(enabled=True, failed=True)
     return ImportResult(enabled=True, submitted=submitted)

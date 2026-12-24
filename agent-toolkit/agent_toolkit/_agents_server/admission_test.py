@@ -396,7 +396,8 @@ def test_high_load_refuses_only_the_new_work_of_the_process_loop(
     assert not _told(tmp_path, "supervisor")
     _ask(tmp_path, "a2-review", admission.Asker("lane", "root", "lane.json"))
     _ask(tmp_path, "a2-publish", loop)
-    clock.now += admission.LOAD_INTERVAL_SECONDS + 1
+    # 起動の時刻はDBが実際の時刻で記録するため、止めた時計からでなく今から数える。 pyfltr: allow-comment(判断の理由)
+    clock.now = time.time() + admission.LOAD_INTERVAL_SECONDS + 1
     _ask(tmp_path, "a2-second", loop, new_work=True)
 
 

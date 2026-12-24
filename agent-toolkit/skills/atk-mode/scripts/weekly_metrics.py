@@ -12,13 +12,22 @@ from typing import Any
 from agent_toolkit._atk import session_record_format as records
 from agent_toolkit._atk.wi import filters, frontmatter, layout, uwi_thread
 from agent_toolkit._atk.wi.constants import PROCESS_LOOP_GOAL_BODY, PROCESS_WI_GOAL_BODY
-from agent_toolkit._common import background_priority, host_homes, markdown_headings, private_notes, runtime_inserted, wi_layout
+from agent_toolkit._common import (
+    background_priority,
+    host_homes,
+    markdown_headings,
+    private_notes,
+    record_rows,
+    runtime_inserted,
+    wi_layout,
+)
 from agent_toolkit._common.quotation_heading import FORMER_QUOTATION_HEADING, QUOTATION_HEADING
+from agent_toolkit._common.record_rows import is_codex_item, is_compact_summary, is_sidechain
 from agent_toolkit._git import command as git_command
 
 DESCRIPTION = """週次meta用に、前週と対象週を同じ私用ホストで比較する。
 
-期間は時差付きの開始以上・終了未満。会話はClaude Codeのuser・待機中の人の入力とCodexのresponse_itemの
+期間は時差付きの開始以上・終了未満。会話はClaude Codeのuser・待機中の人の入力とCodexの応答項目の
 入力日時で数える。自動挿入、非対話起動、引数なしの操作、再開時の転載を除く。
 どちらかの期間にセッション記録がないホストは両期間から外す。仕事の環境は含めない。
 会話に全状態のUWIのユーザー投稿を投稿日時で足し、全リポジトリの採用AWI数で割る。
@@ -42,9 +51,9 @@ def week(at: datetime.datetime, bounds: Bounds) -> int | None:
 
 def human_input(row: dict[str, Any], product: str) -> bool:
     if product == "claude":
-        if row.get("isCompactSummary") or runtime_inserted.is_runtime_generated(row):
+        if is_compact_summary(row) or runtime_inserted.is_runtime_generated(row):
             return False
-        if row.get("entrypoint") not in (None, "cli") or row.get("isSidechain"):
+        if row.get("entrypoint") not in (None, "cli") or is_sidechain(row):
             return False
         if row.get("type") == "attachment":
             events, _ = records.claude_events([row])
@@ -55,7 +64,7 @@ def human_input(row: dict[str, Any], product: str) -> bool:
             return False
     else:
         message = row.get("payload")
-        if row.get("type") != "response_item" or not isinstance(message, dict) or message.get("role") != "user":
+        if not is_codex_item(row) or not isinstance(message, dict) or message.get("role") != "user":
             return False
     if not isinstance(message, dict):
         return False
@@ -88,19 +97,20 @@ def conversations(bounds: Bounds) -> dict[str, Any]:
                 if path.stat().st_mtime < bounds[0].timestamp():
                     continue
                 with path.open("rb") as stream:
-                    for line in stream:
-                        if not line.strip():
-                            continue
-                        row = json.loads(line)
-                        if not isinstance(row, dict):
-                            raise ValueError
+                    for row in (item.entry for item in record_rows.rows(stream)):
                         if product == "codex" and row.get("type") == "session_meta":
                             meta = row.get("payload", {})
                             if not isinstance(meta, dict):
                                 raise ValueError
                             if meta.get("originator") in ("codex_exec", "codex-exec") or isinstance(meta.get("source"), dict):
                                 break
-                        if row.get("type") not in ("user", "assistant", "attachment", "response_item", "event_msg"):
+                        if row.get("type") not in (
+                            "user",
+                            "assistant",
+                            "attachment",
+                            record_rows.CODEX_ITEM,
+                            record_rows.CODEX_EVENT,
+                        ):
                             continue
                         stamp = row.get("timestamp")
                         if not isinstance(stamp, str):
@@ -118,7 +128,7 @@ def conversations(bounds: Bounds) -> dict[str, Any]:
                             key = (
                                 product,
                                 stamp,
-                                row.get("copyOf")
+                                record_rows.original_id(row)
                                 or row.get("uuid")
                                 or str(row.get("payload", row.get("message", row.get("attachment")))),
                             )

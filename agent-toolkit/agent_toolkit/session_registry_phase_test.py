@@ -25,7 +25,6 @@ from agent_toolkit._atk.loop import lane_presence, runner
 from agent_toolkit._atk.managed_temp import finished_sessions
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import (
-    payg_budget,
     payg_spending,
     registry_index,
     session_activity,
@@ -137,7 +136,7 @@ def _listed(scene: _Scene) -> object:
 def _payg_completion(scene: _Scene) -> object:
     ledger = object.__new__(payg_spending.Spending)
     ledger._state_root = scene.root
-    return ledger._completion(_ID, "claude", "1", 0.0) is not None
+    return ledger._completion(_ID, "claude", 0.0) is not None
 
 
 def _activity(scene: _Scene) -> object:
@@ -282,11 +281,7 @@ _TABLE: dict[str, tuple[_Observe, tuple[object, ...]]] = {
     ),
     "解放: 終わった書き手": (_writerless(False), (False, False, True, True, False, False, False, False)),
     "解放: 生きている書き手": (_writerless(True), (False, False, False, True, False, False, False, False)),
-    "課金: 使用量のない終了を知らせる": (
-        lambda _s: payg_budget._is_terminal(_ID),
-        (False, False, True, True, False, False, False, False),
-    ),
-    "課金: turnの終わりで精算する": (_payg_completion, (False, False, True, False, False, False, False, False)),
+    "課金: 終わった仕事の見込みを外す": (_payg_completion, (False, False, True, False, True, True, False, False)),
     "掃除: 活動中の会話": (_activity, (True, True, False, False, False, False, True, "不明")),
     "掃除: 状態ファイル": (_state_sweep, (False, False, True, True, True, True, False, False)),
     "掃除: managed-temp": (

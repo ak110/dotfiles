@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable, Generator
 
 from agent_toolkit._atk.wi import web_input as _wi_web_input
-from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.next_action import for_error, recover_from_failure
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan import locations as _plan_file
@@ -75,7 +75,7 @@ def as_relative_notes_path(path: pathlib.Path, private_notes: pathlib.Path) -> s
     except (OSError, ValueError) as error:
         raise _wi_web_input.WebInputError(
             f"private-notes外のパスをcommit対象にできません: {path}",
-            next_action=REPORT_BUG_NEXT_ACTION,
+            next_action=for_error(error, known=REPORT_BUG_NEXT_ACTION),
         ) from error
     if any(part in ("", ".", "..") for part in relative.parts):
         raise _wi_web_input.WebInputError(

@@ -20,7 +20,7 @@ from _pytest.terminal import TerminalReporter
 
 from agent_toolkit._atk.managed_temp.paths import is_link
 from agent_toolkit._common import private_directory, storage_locations
-from agent_toolkit._testing import browser_fonts, isolation, network_isolation
+from agent_toolkit._testing import browser_fonts, isolation, network_isolation, serve_browser_transport
 
 _BROWSER_REPORTS = pytest.StashKey[dict[str, pytest.TestReport]]()
 _BROWSER_EVIDENCE = pytest.StashKey[pathlib.Path]()
@@ -180,7 +180,7 @@ async def recorded(
     create_context = browser.new_context
     contexts: list[playwright.async_api.BrowserContext] = []
 
-    with pytest.MonkeyPatch.context() as patch:
+    with serve_browser_transport.applied(request.node), pytest.MonkeyPatch.context() as patch:
 
         async def traced_context(**kwargs: Any) -> playwright.async_api.BrowserContext:
             context = await create_context(**kwargs)

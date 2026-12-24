@@ -3,6 +3,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import functools
+import json
 import pathlib
 import signal
 import sqlite3
@@ -10,10 +11,20 @@ import subprocess
 import sys
 import threading
 from collections.abc import Generator
+from typing import Any
 
 import pytest
 
-from agent_toolkit._common import agents_db, agents_db_reads, agents_db_storage, session_launchers, session_registry
+from agent_toolkit._common import (
+    agents_capacity,
+    agents_db,
+    agents_db_reads,
+    agents_db_storage,
+    session_launchers,
+    session_registry,
+    status_reader,
+)
+from agent_toolkit._testing.agents_server_fixtures import synced_connect
 
 
 def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
@@ -305,7 +316,8 @@ def test_every_reader_gets_the_same_phase_and_receipt(tmp_path: pathlib.Path) ->
         assert seen() == (phases.STOPPED, False)
 
 
-def test_only_unsynced_updates_skip_the_disk_and_stay_visible(tmp_path: pathlib.Path) -> None:
+def test_only_unsynced_updates_skip_the_disk_and_stay_visible(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sqlite3, "connect", synced_connect)
     with agents_db.connect(tmp_path) as connection, agents_db.connect(tmp_path) as other:
         _create(connection)
         modes: list[str] = []
@@ -359,17 +371,18 @@ def test_delivery_between_two_reads_does_not_hide_a_running_agent(
         agents_db.update(connection, "a2-one", state="done", resume={}, answers={opening: {}})
         number = agents_db.post(connection, "a2-one", "send", {"prompt": "続き"})
         assert number is not None
-        read = agents_db_reads.open_requests
+        second = "open_requests" if reader == "resolve" else "unread_kinds"
+        read = getattr(agents_db_reads, second)
         delivered = False
 
-        def after_delivery(reading: sqlite3.Connection, agent_id: str) -> list[sqlite3.Row]:
+        def after_delivery(*arguments: Any) -> Any:
             nonlocal delivered
             if not delivered:
                 delivered = True
-                agents_db.update(connection, agent_id, state="active", answers={number: {"delivery": "reply_started"}})
-            return read(reading, agent_id)
+                agents_db.update(connection, "a2-one", state="active", answers={number: {"delivery": "reply_started"}})
+            return read(*arguments)
 
-        monkeypatch.setattr(agents_db_reads, "open_requests", after_delivery)
+        monkeypatch.setattr(agents_db_reads, second, after_delivery)
         match reader:
             case "resolve":
                 active = session_registry.resolve("a2-one", state_root=tmp_path).phase in session_registry.ACTIVE_PHASES
@@ -379,3 +392,60 @@ def test_delivery_between_two_reads_does_not_hide_a_running_agent(
             case _:
                 active = agents_db.receivable("root", "root.json", None, tmp_path, parent=None)["a2-one"]
         assert delivered and active
+
+
+def _with_ended(state_root: pathlib.Path, count: int) -> None:
+    with agents_db.connect(state_root) as connection:
+        for agent_id in ("a2-working", "a2-unread", "a2-settled"):
+            start = _create(connection, agent_id)
+            connection.execute("UPDATE agents SET parent_id='a2-parent' WHERE id=?", (agent_id,))
+            agents_db.answer(connection, start, {})
+            if agent_id == "a2-working":
+                agents_db.update(connection, agent_id, state="active")
+            else:
+                agents_db.finish_turn(connection, agent_id, turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
+        settled = agents_db.pending_reports(connection, ["a2-settled"])
+        agents_db.consume(connection, [row["id"] for row in settled])
+        body = json.dumps({"turn_seq": 1, "status": "completed", "prompt": "x" * 4000})
+        with agents_db.transaction(connection):
+            connection.executemany(
+                "INSERT INTO agents(id, owner_root, owner_writer, launcher, parent_id, cwd, caller, plugin_root, state, row,"
+                " resume, created_at, updated_at) VALUES(?,'root','root.json','launcher','a2-parent','/work','{}','/plugin',"
+                "'done',?,?,'2026','2026')",
+                ((f"a2-ended-{index}", body, body) for index in range(count)),
+            )
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
+def _bytes_read() -> int:
+    counts = pathlib.Path("/proc/self/io").read_text(encoding="ascii")
+    return int(counts.partition("rchar: ")[2].split()[0])
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="読み取り量を`/proc/self/io`で数える")
+def test_waiting_reads_no_more_when_ended_agents_pile_up(tmp_path: pathlib.Path) -> None:
+    def wait_once(state_root: pathlib.Path) -> None:
+        for parent in (None, "a2-parent"):
+            waited = agents_db.awaited_agents("root", "root.json", "launcher", state_root, parent=parent)
+            assert sorted(waited) == ["a2-unread", "a2-working"]
+        assert status_reader.load_root("root", state_root, agents=waited).sessions.keys() == set(waited)
+
+    def runner_once(state_root: pathlib.Path) -> None:
+        with agents_db.connect(state_root) as connection:
+            unsettled = agents_db.children(connection, "a2-parent", unsettled=True)
+            assert sorted(row["id"] for row in unsettled) == ["a2-unread", "a2-working"]
+            assert [row["id"] for row in agents_db.runnable(connection, 0.0)] == ["a2-working"]
+
+    def admission_once(state_root: pathlib.Path) -> None:
+        assert [row["session_id"] for row in agents_capacity.occupying(state_root)] == ["a2-working"]
+
+    read: dict[tuple[str, int], int] = {}
+    for count in (50, 5000):
+        state_root = tmp_path / str(count)
+        _with_ended(state_root, count)
+        for turn in (wait_once, runner_once, admission_once):
+            before = _bytes_read()
+            turn(state_root)
+            read[turn.__name__, count] = _bytes_read() - before
+    for name in ("wait_once", "runner_once", "admission_once"):
+        assert read[name, 5000] < read[name, 50] * 2, read

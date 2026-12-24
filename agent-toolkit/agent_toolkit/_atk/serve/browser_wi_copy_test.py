@@ -20,6 +20,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_screen_requests_consumed,
     _wait_wi_initial_load,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 from agent_toolkit._testing.serve_layout_guard import ACTION_GAPS_SCRIPT
 
@@ -208,6 +209,7 @@ async def test_work_item_filename_link_supports_get_and_shift_click(screen_harne
     assert not await _shift_click_default_prevented(link)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_work_item_copy_failure_survives_screen_switch(screen_harness: _ScreenHarness) -> None:
     harness = screen_harness
@@ -239,6 +241,7 @@ async def test_work_item_copy_failure_survives_screen_switch(screen_harness: _Sc
     await playwright.async_api.expect(notice).to_contain_text("同期の失敗")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_page_buttons_keep_keyboard_focus_while_and_after_loading(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness

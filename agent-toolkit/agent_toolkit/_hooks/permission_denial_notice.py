@@ -3,7 +3,6 @@
 pyfltr: allow-comment(実行時に参照)
 """
 
-import json
 import re
 import time
 from typing import Literal
@@ -13,6 +12,7 @@ from agent_toolkit._hooks import notice
 from agent_toolkit._hooks.agent_id import is_main_agent_context
 from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._common.correction_evidence import _reverse_lines
+lazy from agent_toolkit._common.record_rows import decode_row
 lazy from agent_toolkit._hooks import stop_session
 lazy from agent_toolkit._hooks.notice_render import permission_denial
 
@@ -83,8 +83,8 @@ def _retry_request(payload: dict, entry: dict) -> _Retry | None:
         for line in _reverse_lines(path):
             if key not in line:
                 continue
-            row = json.loads(line)
-            if not isinstance(row, dict) or not isinstance(message := row.get("message"), dict):
+            row = decode_row(line)
+            if row is None or not isinstance(message := row.get("message"), dict):
                 continue
             if not isinstance(blocks := message.get("content"), list):
                 continue

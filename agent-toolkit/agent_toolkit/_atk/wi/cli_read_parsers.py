@@ -66,7 +66,7 @@ def _add_mq_read_parsers(sub: Any) -> None:
         "--state",
         "--status",
         dest="status",
-        type=_wi_filters.parse_state_filter,
+        type=_wi_filters.parse_read_state_filter,
         metavar="STATE",
         action="append",
         default=None,
@@ -178,6 +178,11 @@ def _add_mq_read_parsers(sub: Any) -> None:
         ),
     )
     show_output.add_argument(
+        "--meta",
+        action="store_true",
+        help="本文を除き、frontmatterの項目だけを表示する。",
+    )
+    show_output.add_argument(
         "--history",
         action="store_true",
         help="本文の後に経緯を時刻付きで表示する。省略時は経緯があれば末尾に件数だけを表示する。",
@@ -203,7 +208,7 @@ def _add_mq_read_parsers(sub: Any) -> None:
         "--state",
         "--status",
         dest="status",
-        type=_wi_filters.parse_state_filter,
+        type=_wi_filters.parse_read_state_filter,
         metavar="STATE",
         action="append",
         default=None,
@@ -285,7 +290,7 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         "--state",
         "--status",
         dest="status",
-        type=_wi_filters.parse_state_filter,
+        type=_wi_filters.parse_read_state_filter,
         metavar="STATE",
         action="append",
         default=None,

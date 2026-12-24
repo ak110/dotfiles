@@ -137,7 +137,7 @@ def target_origins(
         )
     transferred = _transfer_targets(recipient_session_id, state_root, memo)
     transfers = delegation_ownership.lookup_many(listed_ids | result_ids | registered_ids, state_root)
-    owners = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions
+    owners = status_reader.load_root(root_session_id, state_root, reconcile_registry=False, agents=registered_ids).sessions
     for session_id in registered_ids - transferred.keys():
         owner = owners.get(session_id, {}).get("owner_status_file")
         if (

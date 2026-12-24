@@ -38,6 +38,7 @@ from agent_toolkit._atk.wi.mutations.targets import (
     commit_values_by_path,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.wi import assignments
 
@@ -225,9 +226,12 @@ def _record_lane_returns(names: list[str]) -> None:
         _outcome.report_warning(
             f"差し戻しは成立したが、レーンの登録へ返却として残せなかった（{', '.join(names)}: {error}）",
             next_action=(
-                "そのWIを割り当てたレーンは`atk lane delete`で未処置として保持される。"
-                "`atk lane list`で割当識別子を確かめ、レーンの成果が不要と確定したら"
-                "`atk lane delete --lane <割当識別子> --discard`で回収する"
+                for_error(
+                    error,
+                    known="そのWIを割り当てたレーンは`atk lane delete`で未処置として保持される。"
+                    "`atk lane list`で割当識別子を確かめ、レーンの成果が不要と確定したら"
+                    "`atk lane delete --lane <割当識別子> --discard`で回収する",
+                )
             ),
             source="lane-return-record",
         )

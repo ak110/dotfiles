@@ -251,19 +251,21 @@
           <ul id="answer-attachment-list" class="attachment-list answer-attachment-list ui-list ui-stack" data-density="compact" aria-label="添付" hidden></ul>
           <input id="answer-attachment-input" type="file" multiple hidden>
           <div class="answer-choices ui-actions" data-tail>
-            <button id="confirm-report-button" class="button-primary" type="button" aria-describedby="confirm-report-hint" hidden>確認した</button>
-            <button id="answer-attachment-button" class="button-secondary" type="button" title="ファイルを選ぶ" data-wide="icon"><svg class="app-icon" aria-hidden="true"><use href="#icon-paperclip"></use></svg><span>ファイルを選ぶ</span></button>
             <button id="cancel-answer-edit-button" class="button-secondary" type="button" hidden>編集をやめる</button>
             <button id="save-answer-button" class="button-primary" type="button" data-end title="Ctrl+Enter / ⌘+Enter" aria-keyshortcuts="Control+Enter Meta+Enter">送信</button>
+            <button id="confirm-report-button" class="button-primary" type="button" aria-describedby="confirm-report-hint" hidden>確認した</button>
           </div>
           <p id="answer-clear-hint" class="field-hint" hidden>空にして保存すると未回答に戻ります。</p>
           <p id="answer-input-error" class="inline-error" hidden></p>
           <p id="answer-attachment-error" class="inline-error attachment-error" role="alert" hidden></p>
-          <div id="waiting-navigation" class="waiting-navigation ui-split" hidden>
-            <p id="waiting-progress" class="secondary-text" role="status"></p>
-            <div class="ui-actions" data-together>
-              <button id="waiting-previous-button" class="button-secondary" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前へ</span></button>
-              <button id="waiting-next-button" class="button-secondary" type="button"><span>次へ</span><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+          <div class="ui-actions">
+            <button id="answer-attachment-button" class="button-secondary" type="button" aria-label="ファイルを選ぶ" title="ファイルを選ぶ" data-icon><svg class="app-icon" aria-hidden="true"><use href="#icon-paperclip"></use></svg></button>
+            <div id="waiting-navigation" class="waiting-navigation ui-actions" hidden>
+              <p id="waiting-progress" class="secondary-text" role="status"></p>
+              <div class="ui-actions" data-together data-end>
+                <button id="waiting-previous-button" class="button-secondary" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前へ</span></button>
+                <button id="waiting-next-button" class="button-secondary" type="button"><span>次へ</span><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+              </div>
             </div>
           </div>
         </section>

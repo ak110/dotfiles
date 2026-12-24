@@ -1,5 +1,4 @@
 import contextlib
-import functools
 import os
 import pathlib
 import shutil
@@ -9,8 +8,8 @@ import tempfile
 import time
 from collections.abc import Callable, Generator
 from types import FrameType
-from typing import Self
 
+import update_dotfiles_apply
 import update_dotfiles_pager_wait
 import update_dotfiles_process
 import update_dotfiles_runtime
@@ -186,6 +185,13 @@ def _locked_git_index(index: pathlib.Path, *, wait_seconds: float) -> Generator[
     )
     alternate: pathlib.Path | None = None
     prepared = False
+
+    def replace_index(source: pathlib.Path) -> None:
+        current = lock.stat()
+        if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
+            raise RuntimeError(f"Git更新のロック所有者が変わりました: {lock}")
+        os.replace(source, index)
+
     try:
         with tempfile.NamedTemporaryFile(prefix="update-dotfiles-index-", dir=index.parent, delete=False) as temporary:
             alternate = pathlib.Path(temporary.name)
@@ -194,17 +200,15 @@ def _locked_git_index(index: pathlib.Path, *, wait_seconds: float) -> Generator[
         else:
             alternate.unlink()
         update_dotfiles_runtime.update_index = alternate
+        update_dotfiles_runtime.publish_index = replace_index
         prepared = True
         yield
     finally:
         update_dotfiles_runtime.update_index = None
+        update_dotfiles_runtime.publish_index = None
         try:
-            if alternate is not None:
-                current = lock.stat()
-                if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
-                    raise RuntimeError(f"Git更新のロック所有者が変わりました: {lock}")
-                if prepared and alternate.exists():
-                    os.replace(alternate, index)
+            if prepared and alternate is not None and alternate.exists():
+                replace_index(alternate)
         finally:
             try:
                 if alternate is not None:
@@ -214,102 +218,6 @@ def _locked_git_index(index: pathlib.Path, *, wait_seconds: float) -> Generator[
                         alternate.with_name(alternate.name + ".lock").unlink(missing_ok=True)
             finally:
                 stale_lock.release(lock, identity)
-
-
-class _InterruptDeferral:
-    """端末のCtrl+Cは子のgitへも届き、gitは無視の設定を自分で外すため、POSIXでは子が継ぐマスクで止める。
-    pyfltr: allow-comment(外部制約)
-    """
-
-    _SIGNALS = (signal.SIGINT, *_TERMINATION_SIGNALS)
-
-    def __init__(self) -> None:
-        self._received: list[int] = []
-        self._handlers: dict[signal.Signals, Callable[[int, FrameType | None], object] | int | None] = {}
-        self._mask: set[int] = set()
-
-    def __enter__(self) -> Self:
-        self._handlers = {number: signal.getsignal(number) for number in self._SIGNALS}
-        for number in self._SIGNALS:
-            signal.signal(number, lambda signum, _frame: self._received.append(signum))
-        if sys.platform != "win32":
-            self._mask = signal.pthread_sigmask(signal.SIG_BLOCK, self._SIGNALS)
-        return self
-
-    def __exit__(self, *_error: object) -> None:
-        if sys.platform != "win32":
-            signal.pthread_sigmask(signal.SIG_SETMASK, self._mask)
-        for number, handler in self._handlers.items():
-            signal.signal(number, handler)
-        if self._received:
-            number = self._received[0]
-            self._received.clear()
-            signal.raise_signal(number)
-
-    @contextlib.contextmanager
-    def allowed(self) -> Generator[None]:
-        try:
-            self.__exit__()
-            yield
-        finally:
-            self.__enter__()
-
-
-def _untracked_tree(stash: str | None) -> str:
-    tree = update_dotfiles_process.git_value("rev-parse", "--verify", "--quiet", f"{stash}^3^{{tree}}") if stash else None
-    return tree if tree and update_dotfiles_process.git_value("ls-tree", tree) else ""
-
-
-def _move_worktree(label: str, branch: str, commit: str, *, saved: str | None) -> tuple[bool, str | None]:
-    """ほかの人やエージェントが同時に編集しうるため、内容を捨てる操作（`reset --hard`、`clean`、`rebase --abort`
-    ）は使わない。
-    今の内容をすべて退避し、その後に加わった編集は、上書きになる移動をGitに拒ませて残す。
-    pyfltr: allow-comment(判断の理由)
-    """
-    git_value = update_dotfiles_process.git_value
-    run_git_change = update_dotfiles_process.run_git_change
-    conflicted = git_value("rev-parse", "--verify", "--quiet", "AUTO_MERGE^{tree}")
-    # 未解決のindexのままでは退避できない。 pyfltr: allow-comment(外部制約)
-    if not run_git_change("add", "--update", "--", ":/"):
-        return False, None
-    status = git_value("status", "--porcelain=v1", "--untracked-files=all")
-    if status is None:
-        return False, None
-    edits = None
-    if status:
-        edits = update_dotfiles_stashing.save_worktree(label)
-        if edits is None:
-            return False, None
-        only_conflict = git_value("rev-parse", f"{edits}^{{tree}}") == conflicted
-        if only_conflict and _untracked_tree(edits) in {"", _untracked_tree(saved)}:
-            update_dotfiles_stashing.drop_worktree(edits)
-            edits = None
-    if update_dotfiles_stashing.rebase_in_progress() and not run_git_change("rebase", "--quit"):
-        return False, edits
-    return run_git_change("checkout", "--quiet", "--no-overwrite-ignore", "--no-track", "-B", branch, commit), edits
-
-
-def _edits_guidance(edits: str | None) -> str:
-    if edits is None:
-        return ""
-    return (
-        f"。更新の間に加わった編集は{edits}に保存しました。"
-        f"内容の確認: `git stash show -p --include-untracked {edits}`、復元: `git stash apply {edits}`"
-    )
-
-
-def _restore_after_interrupt(stash_ref: str, *, label: str, branch: str, original_head: str) -> None:
-    title = update_dotfiles_runtime.current_stage_title
-    moved, edits = True, None
-    if update_dotfiles_stashing.rebase_in_progress():
-        moved, edits = _move_worktree(label, branch, original_head, saved=None)
-    if edits is not None:
-        update_dotfiles_stashing.record_git_recovery(f"取得の競合を片付けました{_edits_guidance(edits)}")
-    if not moved:
-        update_dotfiles_stashing.record_saved_worktree(stash_ref, branch=branch)
-    elif update_dotfiles_stashing.restore_worktree(stash_ref):
-        update_dotfiles_stashing.drop_restored_worktree(stash_ref)
-    update_dotfiles_runtime.current_stage_title = title
 
 
 def _discard_mise_lock_changes() -> bool:
@@ -450,17 +358,17 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
         raise RuntimeError("Git更新にはindexの所有が必要です")
     if not update_dotfiles_stashing.sweep_backups():
         print(
-            "過去の退避データを確認できませんでしたが、更新を続けます。過去の退避は変更されず残り、今回の退避は別の参照へ保存されます。",
+            "過去の写しを確認できませんでしたが、更新を続けます。過去の写しは変更されず残ります。",
             file=sys.stderr,
         )
         update_dotfiles_runtime.continue_after_failure(
-            "過去の退避データの整理",
+            "過去の写しの整理",
             "git statusとupdate-dotfiles logsで原因を確かめ、解消しない場合はログを添えて報告してください。",
             update_dotfiles_runtime.last_stderr_tail,
         )
     if not _discard_mise_lock_changes():
         print(
-            "mise.lockの差分を破棄できませんでしたが、更新を続けます。破棄できなかった差分は未コミット内容として退避・復元されます。",
+            "mise.lockの差分を破棄できませんでしたが、更新を続けます。破棄できなかった差分は未コミット変更として扱います。",
             file=sys.stderr,
         )
         update_dotfiles_runtime.continue_after_failure(
@@ -471,7 +379,7 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
         )
     if not _discard_generated_manifest_changes():
         print(
-            "派生JSONの差分を破棄できませんでしたが、更新を続けます。破棄できなかった差分は未コミット内容として退避・復元されます。",
+            "派生JSONの差分を破棄できませんでしたが、更新を続けます。破棄できなかった差分は未コミット変更として扱います。",
             file=sys.stderr,
         )
         update_dotfiles_runtime.continue_after_failure(
@@ -482,8 +390,7 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
         )
     branch = update_dotfiles_process.git_value("symbolic-ref", "--quiet", "--short", "HEAD")
     upstream = update_dotfiles_process.git_value("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
-    original_head = update_dotfiles_process.git_value("rev-parse", "HEAD")
-    if not branch or not upstream or not original_head:
+    if not branch or not upstream or not update_dotfiles_process.git_value("rev-parse", "HEAD"):
         print(
             "現在branch、設定済み上流またはHEADを解決できません。git statusとgit branch -vvで状態を確認し、"
             "branchを選びgit branch --set-upstream-to=<remote>/<branch>で上流を設定して"
@@ -491,121 +398,9 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
             file=sys.stderr,
         )
         return 1
-    status = update_dotfiles_process.git_value("status", "--porcelain=v1", "--untracked-files=all")
-    if status is None:
-        return 1
     remote = update_dotfiles_process.git_value("config", "--get", f"branch.{branch}.remote")
     remote_url = (
         update_dotfiles_process.git_value("config", "--get", f"remote.{remote}.url") if remote and remote != "." else None
     )
-    pull = functools.partial(
-        update_dotfiles_process.run_git_pull,
-        step_no,
-        total,
-        timeout=timeout,
-        remote_url=remote_url,
-        original_head=original_head,
-    )
-    with _InterruptDeferral() as deferral:
-        return _pull_over_saved_changes(
-            pull,
-            deferral,
-            dirty=bool(status),
-            branch=branch,
-            upstream=upstream,
-            original_head=original_head,
-        )
-
-
-def _pull_over_saved_changes(
-    pull: Callable[[], int],
-    deferral: _InterruptDeferral,
-    *,
-    dirty: bool,
-    branch: str,
-    upstream: str,
-    original_head: str,
-) -> int:
-    suffix = f"{time.time_ns()}-{os.getpid()}"
-    edits_label = f"update-dotfiles-{suffix}-edits"
-    stash_ref = update_dotfiles_stashing.save_worktree(f"update-dotfiles-{suffix}") if dirty else None
-    if stash_ref is not None:
-        print("未コミット変更を一時保存しました。更新後に復元します。")
-    elif dirty:
-        return 1
-
-    try:
-        with deferral.allowed():
-            pull_code = pull()
-    except KeyboardInterrupt:
-        if stash_ref is not None:
-            _restore_after_interrupt(stash_ref, label=edits_label, branch=branch, original_head=original_head)
-        raise
-    except update_dotfiles_process.GitReclaimError:
-        if stash_ref is not None:
-            update_dotfiles_stashing.record_saved_worktree(stash_ref, branch=branch)
-        raise
-    rebase_in_progress = update_dotfiles_stashing.rebase_in_progress()
-    if pull_code != 0 and not rebase_in_progress:
-        if stash_ref is not None and update_dotfiles_stashing.restore_worktree(stash_ref):
-            update_dotfiles_stashing.drop_restored_worktree(stash_ref)
-        return pull_code
-    if pull_code == 0:
-        if stash_ref is None:
-            return 0
-        edited = update_dotfiles_process.git_value("status", "--porcelain=v1", "--untracked-files=all") != ""
-        if update_dotfiles_stashing.restore_worktree(stash_ref):
-            return 0 if update_dotfiles_stashing.drop_restored_worktree(stash_ref) else 1
-        if edited:
-            update_dotfiles_stashing.record_git_recovery(
-                "取得の間に加わった編集があるため、作業ツリーをそのまま残しました。"
-                f"更新前の未コミット変更は{stash_ref}にあります。git statusで編集と競合を確かめ、"
-                f"`git stash show -p --include-untracked {stash_ref}`の内容を取り込んでから"
-                "update-dotfilesを再実行してください。"
-            )
-            return 1
-
-    recovery_branch = f"update-dotfiles-recovery-{suffix}"
-    if not update_dotfiles_process.run_git_change("branch", recovery_branch, original_head):
-        update_dotfiles_stashing.record_git_recovery(
-            "復旧用branchを保存できなかったため、自動回復を中止します。"
-            f"git branch {recovery_branch} {original_head}で元HEADを保存し、git statusで競合を確認してください。"
-            "解消できない場合は、このログをdotfilesの作者へ報告してください。"
-            + (
-                f"未コミット変更は{stash_ref}にあります。更新前に戻す場合は、次を順に実行してください: "
-                f"`git branch {recovery_branch} {original_head}`、"
-                + update_dotfiles_stashing.apply_steps(stash_ref, branch=recovery_branch)
-                if stash_ref
-                else ""
-            ),
-        )
-        return 1
-    moved, edits = _move_worktree(edits_label, branch, upstream, saved=stash_ref)
-    return_to_original = (
-        f"。更新前に戻す場合: `git switch {recovery_branch}`"
-        + (f"。未コミット変更の復元: `git stash apply --index {stash_ref}`" if stash_ref else "")
-        + _edits_guidance(edits)
-    )
-    if not moved:
-        steps = update_dotfiles_stashing.clearing_steps()
-        stopped = update_dotfiles_stashing.stopped_save(edits_label) if edits is None else None
-        update_dotfiles_stashing.record_git_recovery(
-            "競合からの回復を中止しました。"
-            + (
-                f"作業ツリーの今の内容の一部は{stopped}にだけあります。先に、{stopped}からの復元として示した操作を実行してください。"
-                if stopped
-                else "作業ツリーの今の内容は変えずに残しています。"
-            )
-            + (f"先に次を順に実行してください: {'、'.join(steps)}。" if steps else "")
-            + f"上流へ合わせる場合: `git checkout --no-overwrite-ignore --no-track -B {branch} {upstream}`"
-            f"（上書きを拒まれたファイルは、別の場所へ移してから再実行する）{return_to_original}"
-        )
-        return 1
-    update_dotfiles_stashing.record_git_recovery(f"競合から回復し、{branch}を{upstream}へ更新しました{return_to_original}")
-    if edits is not None:
-        update_dotfiles_runtime.continue_after_failure(
-            "更新の間に加わった編集の復元",
-            f"git stash show -p --include-untracked {edits}で内容を確かめ、git stash apply {edits}で戻してください。",
-            f"競合の回復のため、更新の間に加わった編集を{edits}へ移した",
-        )
-    return 0
+    code = update_dotfiles_process.run_git_pull(step_no, total, timeout=timeout, remote_url=remote_url)
+    return code or update_dotfiles_apply.apply_upstream(branch, upstream)

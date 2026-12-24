@@ -1,12 +1,9 @@
-import json
 import os
 import pathlib
 import typing
 
-from agent_toolkit._common import message_format
+from agent_toolkit._common import message_format, record_rows
 from agent_toolkit._common.agy_records import normalize_entries
-from agent_toolkit._common.compaction_copies import RowHistory
-from agent_toolkit._common.json_lines import split_joined_line, split_lines
 
 SEND_TO_USER_TOOL_SUFFIX = "__send_to_user"
 
@@ -92,51 +89,22 @@ def read_transcript_tail_signature(path: str, *, max_bytes: int) -> tuple[tuple[
 
 
 class TranscriptSnapshot(typing.NamedTuple):
-    lines: list[str]
-    entries_by_line: dict[int, dict]
+    entries: list[dict]
+    broken: int
 
 
 def read_transcript_snapshot(transcript_path: str) -> TranscriptSnapshot | None:
     data = read_transcript_bytes(transcript_path)
     if data is None:
         return None
-    lines: list[str] = []
-    entries: list[dict] = []
-    positions: list[int] = []
-    history = RowHistory()
-    for position, raw in enumerate(split_lines(data)):
-        try:
-            line = raw.decode("utf-8")
-            entry = json.loads(line)
-        except ValueError:
-            joined = split_joined_line(raw)
-            if joined is None:
-                try:
-                    lines.append(raw.decode("utf-8"))
-                except UnicodeDecodeError:
-                    lines.append("")
-                continue
-            start, entry = joined
-            line = raw[start:].decode("utf-8")
-        lines.append(line)
-        if isinstance(entry, dict) and not history.repeats(entry):
-            positions.append(position)
-            entries.append(entry)
-    normalized_entries = normalize_entries(entries, hook_view=True)
-    for position, entry, normalized in zip(positions, entries, normalized_entries, strict=True):
-        if normalized is not entry:
-            lines[position] = json.dumps(normalized, ensure_ascii=False)
-    return TranscriptSnapshot(lines, dict(zip(positions, normalized_entries, strict=True)))
-
-
-def read_transcript_lines(transcript_path: str) -> list[str] | None:
-    snapshot = read_transcript_snapshot(transcript_path)
-    return None if snapshot is None else snapshot.lines
+    skipped: list[record_rows.Skipped] = []
+    entries = [row.entry for row in record_rows.rows(data, history=record_rows.RowHistory(), skipped=skipped)]
+    return TranscriptSnapshot(normalize_entries(entries, hook_view=True), record_rows.lost(skipped))
 
 
 def read_transcript_entries(transcript_path: str) -> list[dict]:
     snapshot = read_transcript_snapshot(transcript_path)
-    return [] if snapshot is None else list(snapshot.entries_by_line.values())
+    return [] if snapshot is None else snapshot.entries
 
 
 def visible_text_blocks(content: typing.Any) -> list[str]:

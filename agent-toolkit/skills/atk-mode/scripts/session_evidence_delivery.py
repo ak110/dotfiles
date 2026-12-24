@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._common.completion_exit import ui_receipt
+from agent_toolkit._common.next_action import for_error
+from agent_toolkit._common.record_rows import is_sidechain
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from session_evidence_catalog import _catalog_read_item, _catalog_scan
 from session_evidence_extract import (
@@ -45,7 +47,7 @@ def post_delivery_events(timeline: list[dict[str, Any]], collected: list[_Collec
 def _result_index(records: list[_Record], call_ids: set[str], boundary: datetime.datetime | None) -> dict[str, tuple[int, str]]:
     results: dict[str, tuple[int, str]] = {}
     for record in records:
-        if record.entry.get("type") != "user" or record.entry.get("isSidechain") is True:
+        if record.entry.get("type") != "user" or is_sidechain(record.entry):
             continue
         stamp = _timestamp(record.entry)
         if boundary is not None and stamp is not None and stamp > boundary:
@@ -131,7 +133,7 @@ def delivery_events(
     for item in collected:
         if item.runtime != "claude":
             continue
-        records = [row for row in item.records if row.entry.get("isSidechain") is not True]
+        records = [row for row in item.records if is_sidechain(row.entry) is not True]
 
         token = _TEXT_LIMIT.set(None)
         try:
@@ -295,7 +297,9 @@ def catalog_delivery_events(
         for parent in scan.parents:
             events.extend(delivery_events([_catalog_read_item(parent.item)], since=since, boundary=boundary))
     except ValueError as error:
-        return [_error_event(str(error), next_action="対象の記録の存在と読取権限を確認して再実行する")], 2
+        return [
+            _error_event(str(error), next_action=for_error(error, known="対象の記録の存在と読取権限を確認して再実行する"))
+        ], 2
     summary = delivery_summary(events, since=since, boundary=boundary)
     summary.update(
         {

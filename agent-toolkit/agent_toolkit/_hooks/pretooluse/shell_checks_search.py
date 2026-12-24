@@ -7,7 +7,6 @@ lazy from collections.abc import Iterable, Sequence
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations
 lazy from agent_toolkit._common.output_policy import GUIDANCE_STATE, guidance_text
 lazy from agent_toolkit._common.session_state import read_state
-lazy from agent_toolkit._common.shell_tokens import strip_redirections
 lazy from agent_toolkit._hooks.notice import _WARN_TAG, stage_delivery
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
@@ -164,14 +163,14 @@ def _check_bash_option_after_terminator(command: str, session_id: str, actor: st
             continue
         name = pathlib.PurePath(segment.tokens[0]).name
         if name in _OPTION_TERMINATOR_PATTERN_COMMANDS:
-            arguments = list(strip_redirections(segment.tokens[1:]))
+            arguments = list(segment.tokens[1:])
             found = _options_after_terminator(arguments, excluded=_pattern_command_slot(arguments, command=name))
             label = name
         else:
             subcommand = git_subcommand_tokens(segment)
             if subcommand is None or subcommand[0] not in _OPTION_TERMINATOR_GIT_SUBCOMMANDS:
                 continue
-            arguments = list(strip_redirections(subcommand[1]))
+            arguments = list(subcommand[1])
             excluded: set[int] = set()
             if subcommand[0] == "grep":
                 pattern_indices, separator, terminator = _git_grep_argument_layout(arguments)

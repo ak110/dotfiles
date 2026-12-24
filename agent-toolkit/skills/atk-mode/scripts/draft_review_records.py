@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import shlex
 from collections import defaultdict
 from collections.abc import Iterator
 from datetime import datetime
@@ -12,7 +11,9 @@ from typing import Any, NamedTuple
 
 from agent_toolkit._agents_server import wait_summary
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES, canonical_arguments
+from agent_toolkit._common.bash_invocations import bash_commands, extract_bash_effects
 from agent_toolkit._common.session_record_data import _load_records, _record_timestamp
+from agent_toolkit._common.shell_tokens import is_atk_command
 from session_evidence_calls import _record_tool_calls, _recorded_input, _recorded_result
 
 _FIELD = re.compile(r"^\s*(?:-\s+)?(要求識別子|判定|確認段階|対象資料|未解決指摘|区分):[ \t]*(.*?)\s*$")
@@ -144,17 +145,8 @@ def _operation(tool: str, command: str) -> str:
             return tool.removeprefix(prefix)
     if tool.rsplit("__", 1)[-1] not in {"Bash", "exec_command", "CommandExecution"}:
         return ""
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
-        return ""
-    if (
-        len(tokens) >= 3
-        and tokens[0].replace("\\", "/").rsplit("/", 1)[-1] in {"atk", "atk.cmd", "atk.exe"}
-        and tokens[1:3] == ["agents", "wait"]
-    ):
-        return "wait"
-    return ""
+    commands = bash_commands(command)
+    return "wait" if commands and is_atk_command(commands[0]) and commands[0][1:3] == ("agents", "wait") else ""
 
 
 def _exec_result(raw: object) -> dict | None:
@@ -208,30 +200,19 @@ def _native_wait_value(
     output = item.get("aggregated_output")
     if not isinstance(output, str):
         return None
-    try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars="();<>|&")
-        lexer.whitespace_split = True
-        tokens = list(lexer)
-    except ValueError:
-        return None
-    if is_wait:
-        if len(tokens) == 3:
+    commands = extract_bash_effects(command)
+    if is_wait and len(commands) == 1 and len(commands[0].variable_tokens) == 3:
+        stdout, stderr = commands[0].variable_outputs
+        if (stdout, stderr) == (1, 2):
             return output, None
-        if (
-            timestamp is not None
-            and len(tokens) in (5, 8)
-            and tokens[3] == ">"
-            and (len(tokens) == 5 or tokens[5:7] == ["2", ">"])
-            and Path(tokens[4]).is_absolute()
-        ):
-            redirects[tokens[4]] = _SavedWait(tokens[7] if len(tokens) == 8 else None, timestamp, dict(deliveries))
-    elif (
-        len(tokens) in (2, 5)
-        and tokens[0] == "cat"
-        and tokens[1] in redirects
-        and (len(tokens) == 2 or (tokens[2:4] == [";", "cat"] and tokens[4] == redirects[tokens[1]].stderr))
-    ):
-        return output, redirects.pop(tokens[1])
+        if timestamp is not None and isinstance(stdout, str) and Path(stdout).is_absolute() and stderr not in (1, stdout):
+            redirects[stdout] = _SavedWait(stderr if isinstance(stderr, str) else None, timestamp, dict(deliveries))
+        return None
+    if is_wait or any(item.variable_tokens[:-1] != ("cat",) for item in commands):
+        return None
+    paths = [item.variable_tokens[1] for item in commands]
+    if paths and paths[0] in redirects and paths[1:] in ([], [redirects[paths[0]].stderr]):
+        return output, redirects.pop(paths[0])
     return None
 
 

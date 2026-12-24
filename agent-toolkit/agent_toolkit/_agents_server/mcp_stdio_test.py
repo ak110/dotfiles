@@ -10,7 +10,16 @@ import claude_agent_sdk
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.shared.message import SessionMessage
-from mcp.types import CallToolRequestParams, CallToolResult, ErrorData, JSONRPCError, JSONRPCRequest, JSONRPCResponse
+from mcp.types import (
+    UNSUPPORTED_PROTOCOL_VERSION,
+    CallToolRequestParams,
+    CallToolResult,
+    ErrorData,
+    JSONRPCError,
+    JSONRPCRequest,
+    JSONRPCResponse,
+)
+from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
 from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import (
@@ -65,21 +74,32 @@ async def test_initialization_streams_persist_initialize_diagnostics(
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     logging_config.configure_logging()
-    sender, receiver = anyio.create_memory_object_stream[SessionMessage | Exception](4)
-    for i in range(1, 5):
+    refused = ErrorData(
+        code=UNSUPPORTED_PROTOCOL_VERSION,
+        message="the initialize handshake is not accepted",
+        data={"supported": list(MODERN_PROTOCOL_VERSIONS), "requested": "2025-06-18"},
+    )
+    errors = {
+        2: ErrorData(code=-32602, message="invalid initialize"),
+        5: refused,
+        6: refused.model_copy(update={"message": "other version", "data": {"supported": ["2025-06-18"]}}),
+    }
+    order = (1, 2, 5, 6, 3, 4)
+    sender, receiver = anyio.create_memory_object_stream[SessionMessage | Exception](len(order))
+    for i in order:
         sender.send_nowait(SessionMessage(JSONRPCRequest(jsonrpc="2.0", method="initialize", id=i)))
     tracker = mcp_transport._InitializationLogTracker()
     read = mcp_transport._InitializationLoggingReceiveStream(receiver, tracker)
     write = mcp_transport._InitializationLoggingSendStream(_FailingSend(), tracker)
     try:
         async with sender, receiver:
-            for i in range(1, 5):
+            for i in order:
                 await read.receive()
                 if i == 4:
                     break
                 response = (
-                    JSONRPCError(jsonrpc="2.0", id=i, error=ErrorData(code=-32602, message="invalid initialize"))
-                    if i == 2
+                    JSONRPCError(jsonrpc="2.0", id=i, error=errors[i])
+                    if i in errors
                     else JSONRPCResponse(jsonrpc="2.0", id=i, result={})
                 )
                 with contextlib.suppress(OSError):
@@ -94,6 +114,9 @@ async def test_initialization_streams_persist_initialize_diagnostics(
     assert "MCP initialize応答が失敗しました: request_id=2" in content
     assert "exception_type=ErrorData exception=invalid initialize" in content
     assert "MCP initialize応答の送信に失敗しました: request_id=3" in content
+    assert "MCP initializeを断りました" in content
+    failed = [line for line in content.splitlines() if " ERROR " in line and "応答が失敗" in line]
+    assert [("request_id=2 " in line, "request_id=6 " in line) for line in failed] == [(True, False), (False, True)]
     assert "MCP initializeが未完了のままtransportが終了しました: request_id=4" in content
 
 

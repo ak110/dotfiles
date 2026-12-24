@@ -65,7 +65,10 @@ function createStream(path, limit) {
       clearInterval(timer);
       streams.delete(path);
     },
-    reconnect: connected,
+    reconnect() {
+      failures = 0;
+      connected();
+    },
   };
 }
 

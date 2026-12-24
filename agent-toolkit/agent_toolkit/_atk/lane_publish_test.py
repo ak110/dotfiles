@@ -70,9 +70,10 @@ class _Site:
         if ci is None:
             raise RunListError("gh: 接続できない")
         sent = self.published() == self.candidate
+        head = command[command.index("--commit") + 1] if "--commit" in command else ""
         runs = [
             {"databaseId": number, "name": f"ci-{number}", "workflowName": f"ci-{number}", "event": "push", "url": ""}
-            | {"status": status, "conclusion": conclusion, "headSha": self.candidate, "createdAt": "2026-12-18T00:00:00Z"}
+            | {"status": status, "conclusion": conclusion, "headSha": head, "createdAt": "2026-12-18T00:00:00Z"}
             for number, (status, conclusion) in enumerate(ci, 1)
         ]
         return (runs if sent else []) if command[:3] == ["gh", "run", "list"] else [{"total_count": 0, "jobs": []}]
@@ -101,7 +102,7 @@ def _site(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Site:
 
     monkeypatch.setattr(git_remote, "normalize_remote_url", lambda url: _REPOSITORY if url == str(bare) else normalize(url))
     monkeypatch.setattr(git_command, "run", spy)
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", site.gh)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", site.gh)
     monkeypatch.setattr(
         lane_publish.wait_ci, "main", lambda argv: wait([*argv, "--registration-grace", "0", "--poll-interval", "0.01"])
     )

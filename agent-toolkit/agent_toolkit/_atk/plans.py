@@ -25,6 +25,7 @@ from agent_toolkit._atk.plans_storage import bundle_contents as _bundle_contents
 from agent_toolkit._atk.plans_storage import finalize_plan_file as _finalize_plan_file
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import owner_records as _owner_records
 from agent_toolkit._plan import path_kinds as _path_kinds
@@ -130,7 +131,7 @@ def plan_progress(
     except (OSError, ValueError) as error:
         raise _wi_web_input.WebInputError(
             f"進捗ログを読み取れません: {main}: {error}",
-            next_action="計画ファイルの`## 進捗ログ`節の表をUTF-8の3列の表へ直してから再実行する",
+            next_action=for_error(error, hint="計画ファイルの`## 進捗ログ`節は、UTF-8の3列の表にする"),
         ) from error
     return tuple(
         {"datetime": recorded_at, "completed_step": completed_step, "notes": notes}

@@ -11,6 +11,7 @@ import typing
 
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._common import display_time
+from agent_toolkit._common.record_rows import is_sidechain
 from agent_toolkit._common.transcript import queued_prompt_text
 
 _TOOL_RESULT_MAX_CHARS = 2000
@@ -106,7 +107,7 @@ def render_session(
                 continue
             child_path = pathlib.Path(raw_path)
             try:
-                child_records, _ = session_record_format.parse_records(child_path.read_text(encoding="utf-8", errors="replace"))
+                child_records, _ = session_record_format.parse_records(child_path.read_bytes())
             except OSError:
                 continue
             description = _optional_text(item.get("description")) or _optional_text(item.get("agent_id")) or "Subagent"
@@ -116,7 +117,9 @@ def render_session(
                 lines.extend([f"Type: {agent_type}", ""])
             _render_events(
                 lines,
-                session_record_format.record_events("claude", _display_records("claude", child_records, is_subagent=True)),
+                session_record_format.record_events(
+                    "claude", _display_records("claude", child_records, is_subagent=True), subagent=True
+                ),
                 heading_level=3,
                 include_thinking=include_thinking,
                 tool_details=tool_details,
@@ -135,7 +138,7 @@ def _display_records(
     absorbed = _absorbed_enqueues(records)
     selected: list[dict[str, typing.Any]] = []
     for index, record in enumerate(records):
-        if record.get("isSidechain") and not is_subagent:
+        if is_sidechain(record) and not is_subagent:
             continue
         if record.get("type") == "user" and record.get("isMeta"):
             continue
@@ -152,7 +155,7 @@ def _display_records(
 
 
 def _queue_scope(record: dict[str, typing.Any]) -> tuple[str | None, bool]:
-    return _optional_text(record.get("sessionId")), bool(record.get("isSidechain"))
+    return _optional_text(record.get("sessionId")), is_sidechain(record)
 
 
 def _human_queued_attachment(delivery: dict[str, typing.Any]) -> dict[str, typing.Any] | None:

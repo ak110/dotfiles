@@ -28,6 +28,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     retry_pressed,
     watch_retry_presses,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -272,6 +273,7 @@ def _quota_observation_cases() -> tuple[datetime.datetime, dict[str, object]]:
     }
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize(("period", "label"), [(7 * 86400, "週"), (30 * 86400, "30日"), (86400, "24時間"), (None, "期間不明")])
 async def test_same_period_quota_rows_show_their_own_name_values_and_deadline(
@@ -320,6 +322,7 @@ async def test_same_period_quota_rows_show_their_own_name_values_and_deadline(
     await expect(page.locator("#usage-codex-recovery + dl")).to_contain_text("2回")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -407,6 +410,7 @@ async def test_usage_recovers_without_showing_first_failure(
     assert attempts == 2
 
 
+@routed_responses
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_repeated_usage_failure_has_only_one_recovery_action(
@@ -477,6 +481,7 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
     assert attempts == 3
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_usage_failure_moves_the_focus_to_the_only_retry_and_back(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -595,6 +600,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await expect(card.get_by_role("progressbar", name="Gemini Models・週の使用率")).to_be_visible()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_displayed_failure_clears_by_periodic_refresh_after_recovery(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch

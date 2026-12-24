@@ -8,7 +8,7 @@ from typing import Any, cast
 import pytest
 
 from agent_toolkit._atk import config_resolution, run_skill_execution
-from agent_toolkit._common import claude_connection, payg_budget, payg_spending
+from agent_toolkit._common import claude_connection, payg_budget, payg_ledgers, payg_spending
 
 _NOW = datetime.datetime(2026, 12, 9, 10, tzinfo=payg_budget.JST)
 
@@ -41,19 +41,20 @@ def _writer(session_id: str | None) -> Any:
 def test_subscription_launch_does_not_reserve(spending: payg_spending.Spending) -> None:
     connection = claude_connection.Connection("subscription")
     assert run_skill_execution._open_payg_turn("claude", "claude-opus-5-5", connection, None, "s") is None
-    assert spending.reserved_usd("claude", "") == 0.0
+    assert spending.reserved_usd("claude") == 0.0
 
 
 @pytest.mark.parametrize("launched", [False, True])
 def test_payg_launch_reserves_then_releases_or_settles(
     spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch, launched: bool
 ) -> None:
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 6): 2.0})
+    charges = payg_ledgers.Charges({"r": (_NOW.timestamp(), 2.0)}, True)
+    monkeypatch.setattr(payg_ledgers, "session_charges", lambda *_args, **_kwargs: {"orchestrator-session": charges})
     connection = claude_connection.Connection("payg", "payg.env")
     turn = run_skill_execution._open_payg_turn("claude", "claude-opus-5-5", connection, None, "orchestrator-session")
     assert turn is not None
     with pytest.raises(payg_spending.Refused):
         run_skill_execution._open_payg_turn("claude", "claude-opus-5-5", connection, None, "second")
     run_skill_execution._settle_payg_turn(turn, [True] if launched else [], _writer("orchestrator-session"))
-    assert spending.reserved_usd("claude", "") == 0.0
+    assert spending.reserved_usd("claude") == 0.0
     run_skill_execution._open_payg_turn("claude", "claude-opus-5-5", connection, None, "third")

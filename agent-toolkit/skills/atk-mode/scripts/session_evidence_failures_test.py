@@ -65,24 +65,19 @@ def test_partial_main_and_prepare(tmp_path: pathlib.Path, capsys):
     rows = _entries()
     original = json.dumps(rows[0]).encode() + b"\n{broken\n\xff\n[]\n\x00\n" + json.dumps(rows[1]).encode() + b"\n"
     path.write_bytes(original)
-    assert evidence.main([str(path), "--tool-calls"]) == 2
-    capsys.readouterr()
-    assert evidence.main([str(path), "--tool-calls", "--allow-partial-records"]) == 0
+    assert evidence.main([str(path), "--tool-calls"]) == 0
     result = _rows(capsys)
     assert [row["line"] for row in result if row["kind"] == "record-gap"] == [2, 3, 4, 5]
     call = next(row for row in result if row["kind"] == "tool-call")
     assert call["result_line"] is None
     assert all(row["partial"] for row in result)
-    assert evidence.main([str(path), "--context-at", "6", "--phrase", "broken", "--allow-partial-records"]) == 2
+    assert evidence.main([str(path), "--context-at", "6", "--phrase", "broken"]) == 2
     context = _rows(capsys)
     assert not any(row["kind"] == "context-verdict" for row in context)
     assert [row["line"] for row in context if row["kind"] == "record-gap"] == [2, 3, 4, 5]
     work = tmp_path / "work"
     work.mkdir()
-    assert (
-        prepare.main(["--transcript", str(path), "--work-dir", str(work), "--allow-partial-records", "--conversation-only"])
-        == 0
-    )
+    assert prepare.main(["--transcript", str(path), "--work-dir", str(work), "--conversation-only"]) == 0
     result = _rows(capsys)[0]
     assert result["partial"]
     assert len(result["unconfirmed_scope"]) == 4
@@ -236,7 +231,7 @@ def test_partial_detail_reads_original_once(tmp_path: pathlib.Path, capsys, monk
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(pathlib.Path, "open", count_reads)
-    assert evidence.main([str(path), "--allow-partial-records", "--detail", "3", "--detail", "1"]) == 0
+    assert evidence.main([str(path), "--detail", "3", "--detail", "1"]) == 0
     events = _rows(capsys)
     assert [event["line"] for event in events if event["kind"] == "detail"] == [3, 1]
     assert any(event["kind"] == "record-gap" for event in events) == damaged

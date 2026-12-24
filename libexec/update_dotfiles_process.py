@@ -74,15 +74,12 @@ def run_git_pull(
     timeout: float | None = update_dotfiles_runtime.GIT_TIMEOUT_DEFAULT_SEC,
     plugin: pathlib.Path | None = None,
     remote_url: str | None = None,
-    original_head: str | None = None,
 ) -> int:
     deadline = None if timeout is None else time.monotonic() + timeout
 
     def remaining() -> float | None:
         return None if deadline is None else deadline - time.monotonic()
 
-    if plugin is not None:
-        original_head = _retry_git_value("rev-parse", "HEAD", plugin=plugin, timeout=remaining())
     transport = _github_transport_recovery(remote_url, timeout=timeout) if plugin is None else None
     override = transport if transport and transport[0] != transport[1] else None
     pull_timeout = remaining() if transport is not None or plugin is not None else timeout
@@ -92,13 +89,9 @@ def run_git_pull(
         return 1
     result = _run_git_pull_once(step_no, total, timeout=pull_timeout, plugin=plugin, url_override=override)
     for retry in range(1, _PULL_NETWORK_RETRIES + 1):
-        if not original_head or not network_failures.is_transient_process_failure(result.code, result.stderr):
+        if not network_failures.is_transient_process_failure(result.code, result.stderr):
             break
         delay = _PULL_FIRST_DELAY * 2 ** (retry - 1)
-        if deadline is not None and deadline - time.monotonic() <= delay:
-            break
-        if not _pull_can_retry(original_head, plugin, remaining):
-            break
         if deadline is not None and deadline - time.monotonic() <= delay:
             break
         summary = diagnostic_excerpt(result.stderr, prefix_chars=240, collapse_whitespace=True)
@@ -106,9 +99,6 @@ def run_git_pull(
         print(message, file=sys.stderr, flush=True)
         update_dotfiles_runtime.logger.warning(message)
         time.sleep(delay)
-        pull_timeout = remaining()
-        if (pull_timeout is not None and pull_timeout <= 0) or not _pull_can_retry(original_head, plugin, remaining):
-            break
         pull_timeout = remaining()
         if pull_timeout is not None and pull_timeout <= 0:
             break
@@ -164,23 +154,6 @@ def _retry_git_value(*arguments: str, plugin: pathlib.Path | None, timeout: floa
     except (OSError, subprocess.TimeoutExpired) as error:
         update_dotfiles_runtime.logger.warning("Git取得の再試行可否を確認できません: %s", error)
         return None
-
-
-def _pull_can_retry(original_head: str, plugin: pathlib.Path | None, remaining: Callable[[], float | None]) -> bool:
-    if _retry_git_value("rev-parse", "HEAD", plugin=plugin, timeout=remaining()) != original_head:
-        return False
-    for name in ("rebase-merge", "rebase-apply"):
-        path = _retry_git_value("rev-parse", "--path-format=absolute", "--git-path", name, plugin=plugin, timeout=remaining())
-        if not path:
-            return False
-        try:
-            pathlib.Path(path).stat()
-        except FileNotFoundError:
-            continue
-        except OSError:
-            return False
-        return False
-    return True
 
 
 def _recover_plugin_pull_lock(
@@ -279,7 +252,7 @@ def _run_git_pull_once(
     rebase: bool = False,
 ) -> _GitPullAttempt:
     """`submodule.recurse=false`は、dotfilesリポジトリがsubmoduleを持たないため不要な再帰を無効化する。
-    ユーザー設定でこの再帰が有効な場合、`git pull`が`git-submodule`を起動する。
+    ユーザー設定でこの再帰が有効な場合、取得や取り込みが`git-submodule`を起動する。
     `git-submodule`はPOSIX shで実行され、PATH上の`gettext.sh`を読み込むため、そのファイルがbash専用構文を含むと構文エ
     ラーで終了し、更新処理が最初の工程で止まる。 pyfltr: allow-comment(外部制約)
     """
@@ -319,8 +292,7 @@ def _run_git_pull_once(
                 "-c",
                 "submodule.recurse=false",
                 *transport_options,
-                "pull",
-                "--rebase",
+                "fetch",
                 "--quiet",
             ]
             if plugin is None
@@ -416,7 +388,11 @@ def _run_git_pull_once(
 
 
 def _git_capture(
-    *arguments: str, plugin: pathlib.Path | None = None, timeout: float | None = None, local_only: bool = False
+    *arguments: str,
+    plugin: pathlib.Path | None = None,
+    timeout: float | None = None,
+    local_only: bool = False,
+    data: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     argv = ["git", "-C", str(plugin or update_dotfiles_runtime.DOTFILES_ROOT), *arguments]
     env = update_dotfiles_runtime.git_env() if plugin is None else update_dotfiles_runtime.child_env()
@@ -431,6 +407,7 @@ def _git_capture(
             known=known,
             pins=pins,
             close_streams=os.name != "nt",
+            stdin=None if data is None else subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             encoding="utf-8",
@@ -439,7 +416,7 @@ def _git_capture(
         ) as process,
     ):
         try:
-            stdout, stderr = process.communicate(timeout=timeout) if timeout is not None else process.communicate()
+            stdout, stderr = process.communicate(data, timeout=timeout)
         except KeyboardInterrupt:
             kill_process_tree(process, known=known, pins=pins)
             stdout, stderr = process.communicate(timeout=update_dotfiles_runtime.GIT_OUTPUT_RECOVERY_TIMEOUT_SEC)
@@ -454,13 +431,9 @@ def git_value(
     plugin: pathlib.Path | None = None,
     timeout: float | None = None,
     local_only: bool = False,
+    data: str | None = None,
 ) -> str | None:
-    if local_only:
-        result = _git_capture(*arguments, plugin=plugin, timeout=timeout, local_only=True)
-    elif plugin is not None or timeout is not None:
-        result = _git_capture(*arguments, plugin=plugin, timeout=timeout)
-    else:
-        result = _git_capture(*arguments)
+    result = _git_capture(*arguments, plugin=plugin, timeout=timeout, local_only=local_only, data=data)
     if result.returncode != 0:
         if result.stderr:
             sys.stderr.write(result.stderr)
@@ -468,12 +441,14 @@ def git_value(
     return result.stdout.strip() if strip else result.stdout
 
 
-def run_git_change(*arguments: str) -> bool:
+def run_git_change(*arguments: str, worktree: pathlib.Path | None = None, data: str | None = None, quiet: bool = False) -> bool:
     update_dotfiles_runtime.logger.info("Git状態変更開始: git %s", " ".join(arguments))
-    result = _git_capture(*arguments)
+    result = _git_capture(*arguments, plugin=worktree, data=data)
     update_dotfiles_runtime.logger.info(
         "git %s: exit=%d stdout:\n%s\nstderr:\n%s", " ".join(arguments), result.returncode, result.stdout, result.stderr
     )
+    if quiet:
+        return result.returncode == 0
     if result.stdout:
         sys.stdout.write(result.stdout)
     if result.stderr:

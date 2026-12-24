@@ -18,7 +18,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.usage_observation import DisplayWindow, NormalizedWindow, StoredWindow
 from agent_toolkit._common.usage_settings import deadline, read_metadata, read_settings, settings_path, temporary_settings
@@ -26,12 +26,11 @@ from agent_toolkit._common.usage_settings import deadline, read_metadata, read_s
 
 def _payg_reservation_text(budget: payg_budget.PaygBudgetStatus) -> str:
     try:
-        reserved = payg_spending.default().reserved_usd(budget.engine, budget.account)
+        reserved = payg_spending.default().reserved_usd(budget.engine) + budget.peer_reserved_usd
     except OSError, ValueError:
-        return "、仮計上=取得不明"
+        return "、未計上の見込み=取得不明"
     available = max(0.0, (budget.remaining_usd or 0.0) - reserved - budget.margin_usd)
-    qualification = "（精算前の参考額。仮計上は終了済みの未精算分も含む）" if reserved > 0 else ""
-    return f"、仮計上=${reserved:.2f}、新しい起動に使える額=${available:.2f}{qualification}"
+    return f"、未計上の見込み=${reserved:.2f}、新しい起動に使える額=${available:.2f}"
 
 
 MODEL_ORDER_POLICY = "上書きのない工程は期間配分の判断に任せ、判断がなければ移行時の初回候補を使う。"
@@ -234,7 +233,7 @@ def validate_temporary(key: str | None, value: str | None, until: str | None) ->
             except ValueError as error:
                 raise ActionableError(
                     Check.MISTAKE.explain(f"{key}の一時指定値が不正: {error}"),
-                    next_action=f"値を直して `atk config temporary set {key} <VALUE>` を再実行する",
+                    next_action=for_error(error, known=f"値を直して `atk config temporary set {key} <VALUE>` を再実行する"),
                 ) from error
     if until is not None:
         try:
@@ -242,7 +241,9 @@ def validate_temporary(key: str | None, value: str | None, until: str | None) ->
         except ValueError as error:
             raise ActionableError(
                 Check.MISTAKE.explain("一時指定の期限は時差付きISO 8601の日時で指定する"),
-                next_action="例: --until 2030-01-01T12:00:00+09:00 を付けて `atk config temporary set` を再実行する",
+                next_action=for_error(
+                    error, known="例: --until 2030-01-01T12:00:00+09:00 を付けて `atk config temporary set` を再実行する"
+                ),
             ) from error
         if past:
             raise ActionableError(

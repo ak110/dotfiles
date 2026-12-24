@@ -1,53 +1,25 @@
-import collections
-import contextlib
-import contextvars
-import itertools
 import json
 import pathlib
 import re
-from collections.abc import Generator
-from typing import Any, NamedTuple
+from typing import Any
 
 import session_evidence_static
-from agent_toolkit._common import heredocs, shell_segments, shell_tokens
+from agent_toolkit._common import shell_segments
+from agent_toolkit._common.bash_invocations import BashInvocation
 from agent_toolkit._common.codex_execution_inputs import (
     command_inputs,
     javascript_string,
     javascript_tokens,
 )
+from agent_toolkit._common.git_invocation import git_subcommand_tokens
 
 __all__ = ["command_inputs"]
 
 _SAVED = re.compile(r"atk-output-|agents-wait-|/tool-results/|/tasks/[^\s'\"]*\.output(?!\w)")
 _PYTHON = re.compile(r"python(?:\d+(?:\.\d+)*)?$")
+_READ_COMMANDS = frozenset({"cat", "head", "nl", "tail"})
+_PATH_WORD = re.compile(r"/|\.[A-Za-z0-9]{1,6}$")
 _PROCESSORS = frozenset({"jq", "awk", "gawk", "cut", "sed"})
-SUBSTITUTION_MARK = session_evidence_static.SUBSTITUTION_MARK
-_SYNTAX_WORDS = frozenset(
-    {"{", "}", "(", ")", "!", "do", "then", "else", "elif", "if", "while", "until", "done", "fi", "esac", "time"}
-)
-
-
-class SimpleCommand(NamedTuple):
-    words: tuple[str, ...]
-    source: str
-    parsed: bool
-
-
-_SHELL_PARSE_CACHE: contextvars.ContextVar[collections.OrderedDict[str, tuple[SimpleCommand, ...]] | None] = (
-    contextvars.ContextVar("session_review_shell_parse_cache", default=None)
-)
-
-
-@contextlib.contextmanager
-def shell_parse_scope() -> Generator[None]:
-    if _SHELL_PARSE_CACHE.get() is not None:
-        yield
-        return
-    token = _SHELL_PARSE_CACHE.set(collections.OrderedDict())
-    try:
-        yield
-    finally:
-        _SHELL_PARSE_CACHE.reset(token)
 
 
 def continuation_handles(tool: str, text: str) -> set[tuple[str, int | str]]:
@@ -112,6 +84,23 @@ def command_execution_input(command: object) -> str:
         if body is not None:
             return body
     return " ".join(map(str, command)) if isinstance(command, list) else str(command)
+
+
+def read_operands(item: BashInvocation) -> list[str] | None:
+    tokens = item.displayed_tokens
+    name = pathlib.PurePosixPath(tokens[0]).name if tokens else ""
+    git = git_subcommand_tokens(item.segment)
+    if git is not None and git[0] == "show":
+        return [
+            path
+            for word in tokens[len(tokens) - len(git[1]) :]
+            if not word.startswith("-") and (path := word.partition(":")[2])
+        ] or None
+    if name not in _READ_COMMANDS and tokens[:2] != ("sed", "-n"):
+        return None
+    operands = [word for word in tokens[1:] if not word.startswith("-")][name == "sed" :]
+    paths = [word for word in operands if _PATH_WORD.search(word) or "$" in word]
+    return None if not paths and any(stage for _, stage in item.pipelines) else paths
 
 
 def command_file_inputs(name: str, args: tuple[str, ...]) -> list[str]:
@@ -205,35 +194,14 @@ def command_file_inputs(name: str, args: tuple[str, ...]) -> list[str]:
 
 
 def processes_output(command: str) -> bool:
-    simple_commands = shell_simple_commands(command)
-    masked = mask_substitutions(heredocs.mask_heredoc_bodies(command))
-    source = masked[0] if masked is not None else command
-    values = session_evidence_static.StaticValues(
-        [simple.words for simple in simple_commands if simple.source == source], source
-    )
-    pipelines = [
-        variants
-        for pipeline in shell_segments.extract_execution_pipelines(command)
-        for variants in itertools.product(
-            *(
-                [
-                    shell_segments.resolve_execution_segment(list(words))
-                    for words in values.variants(segment.raw_tokens or segment.tokens)
-                ]
-                for segment in pipeline
-            )
-        )
-    ]
-    for pipeline in pipelines:
-        saved_stream = False
-        for segment in pipeline:
-            if not segment.resolved or not segment.tokens:
-                saved_stream = False
-                continue
-            tokens = segment.tokens
-            words = shell_tokens.strip_redirections(tokens)
-            if not words:
-                continue
+    saved_streams: dict[object, bool] = {}
+    for item, variants in session_evidence_static.static_commands(command):
+        if not item.variable_tokens:
+            continue
+        piped = any(stage for _, stage in item.pipelines)
+        incoming = any(saved_streams.get(pipeline, False) for pipeline, stage in item.pipelines if stage)
+        saved = False
+        for words in variants:
             name = pathlib.PurePosixPath(words[0]).name
             args = words[1:]
             python = _PYTHON.fullmatch(name) is not None
@@ -241,163 +209,19 @@ def processes_output(command: str) -> bool:
                 return True
             if python and (
                 "-c" in args
-                or "<<" in " ".join(tokens)
+                or item.stdin_text is not None
                 or any("/managed-temp/" in value and value.endswith(".py") for value in args)
             ):
                 return True
             if name in {"node", "nodejs"} and any(value in {"-e", "--eval"} for value in args):
                 return True
-            redirected = []
-            for index, token in enumerate(tokens):
-                if token == "<" and index + 1 < len(tokens):
-                    redirected.append(tokens[index + 1])
-                elif token.startswith("<") and not token.startswith("<<"):
-                    redirected.append(token[1:])
             inputs = command_file_inputs(name, args)
-            explicit = [value for value in [*inputs, *redirected] if value != "-"]
+            if item.stdin_path is not None and not piped:
+                inputs.append(item.stdin_path)
+            explicit = [value for value in inputs if value != "-"]
             direct_saved = any(_SAVED.search(value) for value in explicit)
-            if (name in _PROCESSORS or python) and (direct_saved or (saved_stream and not explicit)):
+            if (name in _PROCESSORS or python) and (direct_saved or (incoming and not explicit)):
                 return True
-            saved_stream = direct_saved if explicit else saved_stream
-            if name in {"printf", "echo"}:
-                saved_stream = False
+            saved |= name not in {"printf", "echo"} and (direct_saved if explicit else incoming)
+        saved_streams.update((pipeline, saved) for pipeline, _ in item.pipelines)
     return False
-
-
-def _substitution_end(text: str, start: int, closing: str) -> int | None:
-    depth = 0
-    quote: str | None = None
-    index = start
-    while index < len(text):
-        char = text[index]
-        if quote == "'":
-            quote = None if char == "'" else quote
-        elif char == "\\":
-            index += 1
-        elif quote == '"':
-            if char == '"':
-                quote = None
-            elif text.startswith("$(", index):
-                end = _substitution_end(text, index + 2, ")")
-                if end is None:
-                    return None
-                index = end
-        elif char in "'\"":
-            quote = char
-        elif closing == "`":
-            if char == "`":
-                return index
-        elif char == "(":
-            depth += 1
-        elif char == ")":
-            if depth == 0:
-                return index
-            depth -= 1
-        index += 1
-    return None
-
-
-def mask_substitutions(command: str) -> tuple[str, list[str]] | None:
-    masked: list[str] = []
-    bodies: list[str] = []
-    quote: str | None = None
-    index = 0
-    while index < len(command):
-        char = command[index]
-        if quote == "'":
-            masked.append(char)
-            quote = None if char == "'" else quote
-            index += 1
-            continue
-        if char == "\\":
-            masked.append(command[index : index + 2])
-            index += 2
-            continue
-        opening = None
-        if command.startswith("$(", index):
-            opening = (index + 2, ")")
-        elif char == "`":
-            opening = (index + 1, "`")
-        elif quote is None and char in "<>" and command.startswith("(", index + 1):
-            opening = (index + 2, ")")
-        if opening is not None:
-            end = _substitution_end(command, *opening)
-            if end is None:
-                return None
-            bodies.append(command[opening[0] : end])
-            masked.append(SUBSTITUTION_MARK)
-            index = end + 1
-            continue
-        if char == '"':
-            quote = None if quote == '"' else '"'
-        elif quote is None and char == "'":
-            quote = "'"
-        masked.append(char)
-        index += 1
-    return None if quote is not None else ("".join(masked), bodies)
-
-
-def _strip_syntax_words(words: list[str]) -> list[str]:
-    while words:
-        head = words[0]
-        if head in _SYNTAX_WORDS:
-            words = words[1:]
-        elif head == "case":
-            words = words[words.index("in") + 1 :] if "in" in words else []
-        elif head.endswith(")") and "(" not in head:
-            words = words[1:]
-        elif head.startswith("(") and len(head) > 1:
-            words = [head.lstrip("("), *words[1:]]
-        else:
-            break
-    while words and words[-1] in {"}", ")"}:
-        words = words[:-1]
-    if words and words[-1].endswith(")") and words[-1].count(")") > words[-1].count("("):
-        words = [*words[:-1], words[-1].rstrip(")")]
-    return [word for word in words if word]
-
-
-def shell_simple_commands(command: str) -> list[SimpleCommand]:
-    cache = _SHELL_PARSE_CACHE.get()
-    if cache is None:
-        return _parse_shell_simple_commands(command)
-    if command in cache:
-        cache.move_to_end(command)
-        return list(cache[command])
-    result = tuple(_parse_shell_simple_commands(command))
-    cache[command] = result
-    if len(cache) > 128:
-        cache.popitem(last=False)
-    return list(result)
-
-
-def _parse_shell_simple_commands(command: str) -> list[SimpleCommand]:
-    masked = mask_substitutions(heredocs.mask_heredoc_bodies(command))
-    if masked is None:
-        return [SimpleCommand((), command, False)]
-    text, bodies = masked
-    result = [simple for body in bodies for simple in shell_simple_commands(body)]
-    for _, raw in shell_segments.split_bash_commands(text):
-        if (script := _shell_script(raw)) is not None:
-            result.extend(shell_simple_commands(script))
-            continue
-        for segment in shell_segments.extract_execution_segments(raw):
-            tokens = segment.raw_tokens or segment.tokens
-            if not tokens:
-                if not segment.resolved:
-                    result.append(SimpleCommand((), text, False))
-                continue
-
-            words = _strip_syntax_words(list(tokens))
-            if words:
-                result.append(SimpleCommand(tuple(words), text, True))
-    return result
-
-
-def _shell_script(raw: str) -> str | None:
-    try:
-        tokens = [str(token) for token in shell_tokens.split_words(raw)]
-    except ValueError:
-        return None
-    segment = shell_segments.resolve_execution_segment(tokens)
-    return shell_segments.shell_c_argument(segment.tokens) if segment.resolved else None

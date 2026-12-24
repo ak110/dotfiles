@@ -36,7 +36,7 @@ begin_bootstrap_handoff() {
 }
 if [[ "${1:-}" == "job" || -n "${CODEX_THREAD_ID:-}" ]]; then
     case " ${*} " in
-    *" --help "* | *" -h "* | " logs ") ;;
+    *" --help "* | *" -h "* | " logs "*) ;;
     *)
         if [[ -z "$python_path" ]]; then
             AGENT_TOOLKIT_PROCESS_LOOP_SESSION=1 source "${SCRIPT_DIR}/libexec/update_bootstrap.sh" "$UV"

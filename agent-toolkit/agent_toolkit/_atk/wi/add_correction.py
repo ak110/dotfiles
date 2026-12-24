@@ -1,6 +1,7 @@
 from agent_toolkit._atk import outcome
 from agent_toolkit._common.claude_turn import human_prompt_text
 from agent_toolkit._common.correction_evidence import classified, message_blocks
+from agent_toolkit._common.record_rows import is_sidechain
 from agent_toolkit._common.session_record_paths import find_claude_records
 from agent_toolkit._common.transcript import read_transcript_entries
 from agent_toolkit._plan.structure import CAUSE_RECORD_REQUIRED_LABELS, cause_record_lines
@@ -56,7 +57,7 @@ def warn_missing_analysis(session_id: str | None, filenames: list[str]) -> None:
         records = find_claude_records(session_id)
         if len(records) != 1:
             return
-        entries = [row for row in read_transcript_entries(str(records[0])) if not row.get("isSidechain")]
+        entries = [row for row in read_transcript_entries(str(records[0])) if not is_sidechain(row)]
         if not _needs_analysis(entries):
             return
     except OSError, ValueError, TypeError, RecursionError:

@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
     _set_entry_state,
@@ -125,7 +126,8 @@ async def test_sent_posts_line_up_and_only_current_choices_are_offered(
     _agent_posts(path, "承知しました。")
     harness.current_state.publish()
     await _expect(posts).to_have_count(4)
-    await _expect(choices).to_have_text(["確認した"])
+    await _expect(choices).to_have_count(0)
+    await _expect(detail.get_by_role("button", name="確認した", exact=True)).to_be_visible()
     _agent_posts(path, "", "昇順", "降順")
     harness.current_state.publish()
     await _expect(posts).to_have_count(5)
@@ -258,6 +260,7 @@ async def test_draft_can_be_sent_after_leaving_another_mode(browser_harness: _Br
     assert _own(path) == ["日付順", "書きかけ"]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_reply_during_sending_is_shown(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
@@ -278,6 +281,7 @@ async def test_reply_during_sending_is_shown(browser_harness: _BrowserHarness) -
     await _expect(detail.locator(".uwi-post").last).to_contain_text("すぐの返事。")
 
 
+@routed_responses
 @pytest.mark.parametrize("size", [(1280, 800), (320, 640)], ids=["wide", "narrow"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_moving_keeps_buttons_in_place_and_drops_old_notice(
@@ -324,6 +328,7 @@ async def test_moving_keeps_buttons_in_place_and_drops_old_notice(
     assert abs(await place() - before) < 1
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_saved_but_unsynced_post_is_shown_without_leaving_the_draft(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page

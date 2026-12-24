@@ -11,6 +11,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 _SOURCE = "reference-source.md"
@@ -59,6 +60,7 @@ async def test_work_item_summary_keeps_both_destinations(browser_harness: _Brows
         await expect(page.locator("#detail-filename")).to_have_text(_SOURCE)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("batch", [False, True])
 async def test_work_item_creation_notice_links_only_registered_names(browser_harness: _BrowserHarness, batch: bool) -> None:

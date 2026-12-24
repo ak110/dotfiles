@@ -39,7 +39,7 @@ def test_posix_reclaims_helpers_after_ssh_exits(exit_code: int, inherit: bool) -
         "print(p.pid, flush=True);"
         f"sys.exit({exit_code})"
     )
-    with _cli.process_scope(
+    with _cli.process_tree.process_scope(
         [sys.executable, "-c", fake_ssh],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -69,7 +69,7 @@ def test_posix_drains_large_output_while_sending_input() -> None:
         f"sys.stderr.buffer.write(b'e' * {size});"
         "sys.stdout.buffer.write(sys.stdin.buffer.read())"
     )
-    with _cli.process_scope(
+    with _cli.process_tree.process_scope(
         [sys.executable, "-c", fake_ssh],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -437,7 +437,7 @@ def test_emit_request_prints_the_ssh_command_and_input_without_running_ssh(
 ) -> None:
     script = tmp_path / "script.ps1"
     script.write_text("Write-Output 'x'", encoding="utf-8")
-    monkeypatch.setattr(_cli, "process_scope", lambda *_args, **_kwargs: pytest.fail("sshを起動した"))
+    monkeypatch.setattr(_cli.process_tree, "process_scope", lambda *_args, **_kwargs: pytest.fail("sshを起動した"))
     with pytest.raises(SystemExit) as excinfo:
         _cli.main(["--emit-request", "--timeout", "60", "stheno", str(script)])
     assert excinfo.value.code == 0
@@ -445,6 +445,21 @@ def test_emit_request_prints_the_ssh_command_and_input_without_running_ssh(
     assert request["command"] == _cli.build_ssh_command("stheno")[-1]
     assert request["limit"] == 60 + _cli._SSH_MARGIN_SECONDS
     assert request["stdin"].encode() == base64.b64encode(_cli.build_payload("Write-Output 'x'", request["run_id"], 60))
+
+
+def test_command_text_is_sent_as_the_script_unless_it_names_a_missing_ps1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as excinfo:
+        _cli.main(["--emit-request", "--timeout", "60", "stheno", "update-dotfiles logs"])
+    assert excinfo.value.code == 0
+    request = json.loads(capsys.readouterr().out)
+    assert request["stdin"].encode() == base64.b64encode(_cli.build_payload("update-dotfiles logs", request["run_id"], 60))
+    with pytest.raises(SystemExit) as excinfo:
+        _cli.main(["--emit-request", "stheno", "missing.PS1"])
+    assert excinfo.value.code == 2
+    assert "missing.PS1" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

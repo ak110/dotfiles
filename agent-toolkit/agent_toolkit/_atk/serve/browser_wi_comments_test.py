@@ -12,6 +12,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _BrowserHarness,
     _wait_connected,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
     _release_save_when_waiting,
@@ -24,6 +25,7 @@ pytestmark = [
 ]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("width", [1366, 390])
 async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness: _BrowserHarness, width: int) -> None:

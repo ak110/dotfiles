@@ -160,10 +160,9 @@ frontmatterには`kind: bug`と`priority: high`を書く。
 
 - H1の「<元の表題>を取り消す」（元の表題は、`atk wi show <WI>`の本文のH1）
 - `## 反映内容と反映先`
-- `## 調査結果と判断根拠`（次の3行を必ず書く）
+- `## 調査結果と判断根拠`（次の2行を必ず書く）
   - `- 原因の証拠: <証拠とrunのURL>`
   - `- 対象のWI: <全部のファイル名>`
-  - `- 再発防止: 対象のWIを直して入れ直す時に行う`（この行がないと列が断る）
 - `## 完成条件`
 
 ```sh
@@ -240,7 +239,8 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
   有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるcommit、ブランチ以外のrefは`--review-static`の照合対象外とする。
   `ci-candidate/*`は、`scripts/ci_candidate.py`がpushの前に同じ条件で照合し、記録がなければ検査を動かす（列の検証`scripts/merge_queue_verify.py`から呼ぶ時は省く）。
-  `handoff/*`は、`atk lane submit`がpushの後にその枝のCIの成功を待ち、全体の型検査と影響する試験をCIが動かす。
+  `handoff/*`は、`atk lane submit`がpushの前に`scripts/merge_queue_verify.py`で先端を確かめる。
+  取り消しの手順が直接pushする`handoff/revert-*`は確かめる仕組みがないため、手順どおり先に`--review-static`を通す。
 
 ## CIで持つ検証
 

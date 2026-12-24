@@ -69,7 +69,7 @@ def _recorded_events(conversation_id: str) -> list[session_record_format.Session
     events: list[session_record_format.SessionEvent] = []
     if record is not None:
         for path in record.paths:
-            entries, _ = session_record_format.parse_records(path.read_text(encoding="utf-8", errors="replace"))
+            entries, _ = session_record_format.parse_records(path.read_bytes())
             events += session_record_format.record_events(record.engine, entries)
     return events
 

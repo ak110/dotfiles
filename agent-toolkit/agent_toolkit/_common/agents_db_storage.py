@@ -62,7 +62,17 @@ CREATE TABLE IF NOT EXISTS conversations(
 CREATE INDEX IF NOT EXISTS conversations_agent ON conversations(agent_id);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
-_MIGRATIONS = (_SCHEMA,)
+_LISTING_INDEXES = """
+CREATE INDEX IF NOT EXISTS agents_listing
+  ON agents(created_at, id, state, launcher, parent_id, conv_id, owner_root, owner_writer, cwd, updated_at);
+CREATE INDEX IF NOT EXISTS agents_parent ON agents(parent_id, created_at);
+CREATE INDEX IF NOT EXISTS agents_launcher ON agents(launcher, created_at);
+CREATE INDEX IF NOT EXISTS messages_unread ON messages(agent_id, kind) WHERE consumed_at IS NULL
+"""
+"""終わった担当も30日残り、1行は約27KBある。一覧と絞り込みを索引だけで答え、行の本体を読まないために置く。
+pyfltr: allow-comment(判断の理由)
+"""
+_MIGRATIONS = (_SCHEMA, _LISTING_INDEXES)
 SCHEMA_VERSION = len(_MIGRATIONS)
 
 

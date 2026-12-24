@@ -95,11 +95,11 @@ def of_agents(launcher: str | None, state_root: pathlib.Path | None = None, *, e
         return []
     launchers = agents_db.same_worker(launcher, state_root)
     with agents_db.connect(state_root) as connection:
-        agents = [
-            agent
-            for agent in connection.execute("SELECT * FROM agents ORDER BY created_at").fetchall()
-            if agent["launcher"] in launchers
-        ]
+        agents = connection.execute(
+            f"SELECT id, resume, row FROM agents WHERE launcher IN ({','.join('?' * len(launchers))})"  # noqa: S608
+            " ORDER BY created_at",
+            tuple(launchers),
+        ).fetchall()
     found = []
     for agent in agents:
         if agent["id"] == excluded or (resume := decode_resume(agent)) is None:

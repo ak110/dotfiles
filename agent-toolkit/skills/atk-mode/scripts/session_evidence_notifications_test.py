@@ -2,9 +2,9 @@ import json
 import pathlib
 
 import pytest
-import session_evidence_execution
 import session_evidence_wait
 import session_review_evidence as evidence
+from agent_toolkit._common.bash_invocations import bash_commands
 from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_support import print_warnings
@@ -174,10 +174,7 @@ def test_wait_notifications_follow_execution_and_cell_handles(
     ["atk agents wait", "atk agents 'wa'it", 'atk "agents" wa""it', "cd /r && atk agents w\\ait"],
 )
 def test_wait_prefilter_keeps_every_command_the_parser_reads_as_agents_wait(command: str) -> None:
-    parsed = any(
-        _is_atk_command(list(simple.words)) and list(simple.words)[1:3] == ["agents", "wait"]
-        for simple in session_evidence_execution.shell_simple_commands(command)
-    )
+    parsed = any(_is_atk_command(tokens) and tokens[1:3] == ("agents", "wait") for tokens in bash_commands(command))
     assert parsed
     assert session_evidence_wait._may_contain_agents_wait(command)
 
