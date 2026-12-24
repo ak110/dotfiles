@@ -84,7 +84,7 @@ _SETTING_USES = {
         "serve.authのGate",
         "他の人も使えるサーバーで、パスキーでログインした人だけに画面を使わせる",
     ),
-    "serve_installed": ("serve.cliのversions", "未導入のホストではatk serveの版の照合を省く"),
+    "serve_installed": ("serve.cliのversionsとatk statusの版の照合", "未導入のホストではatk serveの版の照合を省く"),
     "serve_port": ("serve.configとserve.commandの待受設定", "同じホストの起動済みサービスとポートを分ける"),
     "remote_hosts": ("serveのリモート計画・セッション・設定", "この端末から扱うSSH接続先を指定する"),
 }

@@ -28,13 +28,13 @@ import time
 from collections.abc import Callable, Generator
 lazy import argparse
 
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import record_rows, state_paths
 from agent_toolkit._common import transcript as _transcript
 from agent_toolkit._common.agy_records import is_agy_entry
 from agent_toolkit._common.atomic_file import atomic_write as _atomic_write
 from agent_toolkit._common.file_lock import acquire_lock as _acquire_lock
 from agent_toolkit._common.file_lock import release_lock as _release_lock
-from agent_toolkit._common.json_lines import split_joined_line, split_lines
+from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import agents_db, registry_index, session_activity, session_registry
 
@@ -363,13 +363,8 @@ def _transcript_predecessors(session_id: str, transcript_path: str, target: path
 
 def _add_predecessors(predecessors: list[str], lines: list[bytes], session_id: str) -> list[str]:
     for raw in lines:
-        entry: object
-        try:
-            entry = json.loads(raw.decode("utf-8"))
-        except ValueError:
-            joined = split_joined_line(raw)
-            entry = joined[1] if joined is not None else None
-        if not isinstance(entry, dict) or is_agy_entry(entry) and "_agy_original" not in entry:
+        entry = record_rows.decode_row(raw)
+        if entry is None or is_agy_entry(entry) and "_agy_original" not in entry:
             continue
         predecessor = next(
             (

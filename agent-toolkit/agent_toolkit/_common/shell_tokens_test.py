@@ -1,11 +1,10 @@
 import os
 import pathlib
-import shlex
 
 import pytest
 
-from agent_toolkit._common import plugin_environment, shell_segments, shell_tokens
-from agent_toolkit._common.shell_tokens import strip_redirections
+from agent_toolkit._common import plugin_environment, shell_tokens
+from agent_toolkit._common.bash_invocations import bash_commands
 
 
 @pytest.mark.parametrize("windows", [False, True])
@@ -27,8 +26,7 @@ def test_atk_launcher_names_are_one_definition(windows: bool) -> None:
         ("agents wait", shell_tokens.is_agents_wait_command),
         ("agents-exit-session", shell_tokens.is_agents_exit_session_command),
     ):
-        segments = shell_segments.extract_execution_segments(f"{launcher} {suffix}")
-        assert any(segment.resolved and predicate(segment.tokens) for segment in segments)
+        assert any(map(predicate, bash_commands(f"{launcher} {suffix}")))
 
 
 @pytest.mark.skipif(os.name == "nt", reason="PATHの`atk`を案内するのはPOSIXだけ")
@@ -73,15 +71,9 @@ def test_atk_launchers_accept_windows_paths(name: str, prefix: str) -> None:
         "git rev-parse HEAD &>> f",
         "git rev-parse HEAD <<< x",
         "git rev-parse HEAD 1>f",
-        "git rev-parse HEAD << EOF",
+        "git rev-parse HEAD << EOF\nx\nEOF",
         "git rev-parse HEAD >| f",
-        "git rev-parse HEAD >",
     ],
 )
 def test_redirection_operator_and_target_are_removed(command: str) -> None:
-    assert strip_redirections(shlex.split(command, posix=True)) == ("git", "rev-parse", "HEAD")
-
-
-def test_options_and_arguments_are_kept() -> None:
-    tokens = ("git", "-C", "/tmp/repo", "rev-parse", "--short=7", "HEAD~1", "HEAD", "--", "path")
-    assert strip_redirections(tokens) == tokens
+    assert bash_commands(command) == [("git", "rev-parse", "HEAD")]

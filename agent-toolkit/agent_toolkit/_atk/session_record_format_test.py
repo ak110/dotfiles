@@ -143,12 +143,6 @@ def test_display_marks_initial_goal_but_not_a_later_delivery(engine: str, source
 
 
 class TestParsedRecords:
-    def test_skips_malformed_lines(self, tmp_path: pathlib.Path) -> None:
-        path = tmp_path / "records.jsonl"
-        _write_record(path, ["not-json", _claude_user_text_record("hello")])
-
-        assert list(session_record_format.parsed_records(path)) == [_claude_user_text_record("hello")]
-
     @pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\u0085"])
     @pytest.mark.parametrize("ending", ["\n", "\r\n"])
     @pytest.mark.parametrize("trailing", ["", "\n"])

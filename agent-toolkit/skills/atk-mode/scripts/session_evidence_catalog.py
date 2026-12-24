@@ -12,6 +12,8 @@ from agent_toolkit._common import display_time
 from agent_toolkit._common import record_metadata_index as _record_metadata_index
 from agent_toolkit._common import shell_tokens as _shell_tokens_module
 from agent_toolkit._common import skill_modes as _skill_modes
+from agent_toolkit._common.next_action import for_error
+from agent_toolkit._common.record_rows import is_codex_event
 from agent_toolkit._common.session_family import _scan_record_metadata
 from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
 from session_evidence_detail import _grep_collection_events
@@ -172,7 +174,7 @@ def _successful_wi_operations(item: _CollectedRecord) -> list[dict[str, Any]]:
                 completed = {"operation": operation, "locator": {"record": item.record_id, "line": line}}
                 if completed not in operations:
                     operations.append(completed)
-        elif entry.get("type") == "event_msg" and payload_type == "item_completed":
+        elif is_codex_event(entry) and payload_type == "item_completed":
             command_item = payload.get("item")
             if not isinstance(command_item, dict) or command_item.get("type") != "CommandExecution":
                 continue
@@ -221,7 +223,8 @@ def _catalog_agy_child(session_id: str) -> _CollectedRecord | None:
     found = _record_paths.find_session_record(session_id)
     if found is None or found.engine not in {"agy", "opencode"}:
         return None
-    if _scan_record_metadata(found.paths[0]).failure is not None:
+    meta = _scan_record_metadata(found.paths[0])
+    if meta.failure is not None and not meta.record_count:
         return None
     return _CollectedRecord(
         session_id, found.paths[0], [], "opencode" if found.engine == "opencode" else "agy", None, None, None, "session"
@@ -270,7 +273,8 @@ def _catalog_scan(
             unresolved_loads += 1
             identity = f"claude:{path.parent.parent.name}/{path.stem}" if path.parent.name == "subagents" else str(path)
             unresolved.append(_UnresolvedRecord(identity, 0, reason=meta.failure.reason, failure_line=meta.failure.line))
-            continue
+            if meta.failure.line is None:
+                continue
         if meta.runtime != runtime:
             continue
         session_id = path.stem if runtime == "claude" else meta.thread_id or path.stem.removeprefix("rollout-")
@@ -400,7 +404,7 @@ def _catalog_events(
     try:
         events = [_catalog_parent_event(parent, runtime) for parent in scan.parents]
     except ValueError as error:
-        return [_error_event(str(error), next_action=_CATALOG_ROOT_NEXT_ACTION)], 2
+        return [_error_event(str(error), next_action=for_error(error, known=_CATALOG_ROOT_NEXT_ACTION))], 2
     events.sort(key=lambda event: (display_time.iso_sort_key(event["started_at"]), str(event["session_id"])))
     summary: dict[str, Any] = {
         "kind": "catalog-summary",
@@ -434,7 +438,7 @@ def _catalog_grep_events(
         try:
             result = _catalog_grep_family(parent, since, boundary, pattern, seen)
         except ValueError as error:
-            return [_error_event(str(error), next_action=_CATALOG_ROOT_NEXT_ACTION)], 2
+            return [_error_event(str(error), next_action=for_error(error, known=_CATALOG_ROOT_NEXT_ACTION))], 2
         family_events, family_counts, missing, identities, family_undated = result
         events.extend(family_events)
         counts.update(family_counts)
@@ -528,7 +532,7 @@ def _catalog_tool_call_events(
         try:
             parent_events, parent_unresolved, provenance = _catalog_tool_family(parent, boundary, tools, pattern, since)
         except ValueError as error:
-            return [_error_event(str(error), next_action=_CATALOG_ROOT_NEXT_ACTION)], 2
+            return [_error_event(str(error), next_action=for_error(error, known=_CATALOG_ROOT_NEXT_ACTION))], 2
         unresolved.extend(parent_unresolved)
         for item, source in provenance:
             owners.setdefault(item.record_id, (item, source))
@@ -622,7 +626,7 @@ def _catalog_user_event_events(
         try:
             results = _catalog_user_parent(parent, since, boundary, pattern, preceding_assistant)
         except ValueError as error:
-            return [_error_event(str(error), next_action=_CATALOG_ROOT_NEXT_ACTION)], 2
+            return [_error_event(str(error), next_action=for_error(error, known=_CATALOG_ROOT_NEXT_ACTION))], 2
         events.extend(results)
     events.sort(
         key=lambda event: (

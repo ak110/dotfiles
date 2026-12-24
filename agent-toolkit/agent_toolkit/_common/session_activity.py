@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
 lazy import psutil
 
+from agent_toolkit._common import record_rows
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.json_lines import split_lines
@@ -353,9 +354,9 @@ def _codex_parent(record: Mapping[str, Any]) -> str | None:
     if record.get("engine") != "codex" or not isinstance(path, str):
         return None
     try:
-        with pathlib.Path(path).open(encoding="utf-8") as stream:
-            first = json.loads(stream.readline())
-        metadata = first.get("payload", {}) if isinstance(first, dict) else {}
+        with pathlib.Path(path).open("rb") as stream:
+            first = record_rows.decode_row(stream.readline())
+        metadata = first.get("payload", {}) if first is not None else {}
         source = metadata.get("source", {}) if isinstance(metadata, dict) else {}
         subagent = source.get("subagent", {}) if isinstance(source, dict) else {}
         spawn = subagent.get("thread_spawn", {}) if isinstance(subagent, dict) else {}
@@ -453,9 +454,9 @@ def _native_sessions(process: HostProcess) -> tuple[dict[str, _NativeSession], s
                         if session_id is not None:
                             found[session_id] = {"engine": "agy", "transcript_path": str(path)}
                 elif path.name.startswith("rollout-") and path.suffix == ".jsonl":
-                    with path.open(encoding="utf-8") as stream:
-                        first = json.loads(stream.readline())
-                    payload = first.get("payload", {}) if isinstance(first, dict) else {}
+                    with path.open("rb") as stream:
+                        first = record_rows.decode_row(stream.readline())
+                    payload = first.get("payload", {}) if first is not None else {}
                     session_id = session_launchers.valid_launcher(payload.get("id")) if isinstance(payload, dict) else None
                     if session_id is not None:
                         found[session_id] = {"engine": "codex", "transcript_path": str(path)}
@@ -484,8 +485,8 @@ def _turn_state(record: Mapping[str, Any], *, since: float | None = None) -> _Tu
         if size > 65536:
             lines = lines[1:]
         for line in reversed(lines):
-            entry = json.loads(line)
-            if not isinstance(entry, dict):
+            entry = record_rows.decode_row(line)
+            if entry is None:
                 continue
             if since is not None:
                 stamp = entry.get("timestamp")
@@ -503,8 +504,7 @@ def _turn_state(record: Mapping[str, Any], *, since: float | None = None) -> _Tu
                     return "waiting" if message.get("stop_reason") in {"end_turn", "stop_sequence"} else "active"
                 if entry.get("type") == "user":
                     return "active"
-            payload = entry.get("payload")
-            if entry.get("type") == "event_msg" and isinstance(payload, dict):
+            if (payload := record_rows.codex_event(entry)) is not None:
                 if payload.get("type") in {"task_complete", "turn_aborted"}:
                     return "waiting"
                 if payload.get("type") in {"task_started", "user_message"}:

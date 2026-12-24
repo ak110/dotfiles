@@ -23,6 +23,7 @@ from agent_toolkit._common import (
     session_conversation_rows,
     session_cost_slim,
 )
+from agent_toolkit._common.record_rows import is_sidechain
 from agent_toolkit._common.send_to_user import UNKNOWN_DELIVERY_ACTION
 
 if typing.TYPE_CHECKING:
@@ -154,8 +155,10 @@ def record_matches(path: pathlib.Path, engine: str, query: str, *, deadline: flo
             remaining -= len(raw)
             if remaining < 0:
                 break
-            records, _ = session_record_format.parse_records(raw.decode("utf-8", errors="replace"))
-            for event in session_record_format.record_events(engine, records):
+            records, _ = session_record_format.parse_records(raw)
+            for event in session_record_format.record_events(
+                engine, records, subagent=session_record_format.is_subagent_record(path)
+            ):
                 body = event.text or (json.dumps(event.detail, ensure_ascii=False, indent=2) if event.detail else "")
                 if query in (event.name or "").casefold() or query in body.casefold():
                     return True
@@ -276,11 +279,13 @@ def build_detail(
     subagents: list[dict[str, typing.Any]] | None,
     subagents_unavailable: bool,
 ) -> dict[str, typing.Any]:
-    events, totals = (
-        session_record_format.claude_events(records) if engine == "claude" else session_record_format.codex_events(records)
-    )
     messages = [record for record in records if record.get("type") in {"user", "assistant"}]
-    delegated = engine == "claude" and bool(messages) and all(record.get("isSidechain") is True for record in messages)
+    delegated = engine == "claude" and bool(messages) and all(is_sidechain(record) for record in messages)
+    events, totals = (
+        session_record_format.claude_events(record for record in records if delegated or not is_sidechain(record))
+        if engine == "claude"
+        else session_record_format.codex_events(records)
+    )
     display, conversation = _detail_events(events, delegated=delegated)
     return {
         "engine": engine,

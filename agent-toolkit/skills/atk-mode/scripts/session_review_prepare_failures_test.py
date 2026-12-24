@@ -10,10 +10,9 @@ import sys
 
 import pytest
 import session_evidence_candidates as evidence_candidates
-import session_evidence_execution as execution
 import session_review_prepare as prepare
 from agent_toolkit._atk import output_file
-from agent_toolkit._common import display_time, session_review_preparation
+from agent_toolkit._common import bash_invocations, display_time, session_review_preparation
 from agent_toolkit._testing import session_evidence_support as support
 from agent_toolkit._testing.failure_records import bash_failure_entries, failure_entries
 from agent_toolkit._testing.session_review_prepare_support import _FIXED_NOW, _work_dir
@@ -47,15 +46,15 @@ def test_long_missing_detail_is_saved_without_replacing_its_action(
     assert preview[-2:] == ["失敗: 不足: bundle", expected]
 
 
-def test_prepare_reuses_syntax_within_one_run_without_carryover(tmp_path, capsys, monkeypatch) -> None:
+def test_prepare_parses_the_same_command_once(tmp_path, capsys, monkeypatch) -> None:
     parsed: list[str] = []
-    original = execution._parse_shell_simple_commands
+    original = bash_invocations.bash_tokens
 
-    def counted(command, **kwargs):
+    def counted(command):
         parsed.append(command)
-        return original(command, **kwargs)
+        return original(command)
 
-    monkeypatch.setattr(execution, "_parse_shell_simple_commands", counted)
+    monkeypatch.setattr(bash_invocations, "bash_tokens", counted)
     command = "cat /repo/role.subagent.md; sed -n -e1p /cache/atk-output-example/output.txt"
     for number in range(2):
         transcript = tmp_path / f"session-{number}.jsonl"
@@ -76,7 +75,7 @@ def test_prepare_reuses_syntax_within_one_run_without_carryover(tmp_path, capsys
         processing = next(row for row in candidates if row.get("candidate_kind") == "adhoc-processing")
         assert [row["line"] for row in processing["calls"]] == [2, 3]
         assert processing["count"] == 2
-        assert parsed.count(command) == number + 1
+        assert parsed.count(command) == 1
         assert "/repo/read-only.md" not in parsed
 
 

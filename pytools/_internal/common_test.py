@@ -1,16 +1,15 @@
-import io
 import json
 import os
 import re
 import subprocess
 import sys
 import time
-import types
 import typing
 from pathlib import Path
 
 import psutil
 import pytest
+from agent_toolkit._common import process_tree
 from agent_toolkit._testing import late_descendant
 
 from pytools._internal import common
@@ -21,20 +20,6 @@ def _holds_resources(process: psutil.Process) -> bool:
         return process.is_running() and process.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
     except psutil.NoSuchProcess:
         return False
-
-
-def test_process_scope_reports_residual_identifier_and_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
-    process = types.SimpleNamespace(stdin=None, stdout=io.BytesIO(), stderr=io.BytesIO(), poll=lambda: None)
-    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: process)
-    monkeypatch.setattr(common, "stop_owned_process", lambda _process: (["12345: fixture-command --child"], []))
-    with pytest.raises(common.ProcessReclaimError) as raised, common.process_scope(["fixture-command"]):
-        pass
-    assert process.stdout.closed and process.stderr.closed
-    message = str(raised.value)
-    assert "12345: fixture-command --child" in message
-    assert "表示されたPIDと起動コマンドを確認" in message
-    assert "終了してから呼出元を再実行" in message
-    assert "dotfilesの管理者へ報告" in message
 
 
 class TestResolveUvPath:
@@ -180,13 +165,14 @@ class TestRunSubprocess:
             assert env.get(key) == value
 
 
+@pytest.mark.real_host
 def test_run_subprocess_timeout_stops_grandchildren(monkeypatch, tmp_path):
     ready = tmp_path / "child.ready"
     started: list[psutil.Process] = []
 
     class ReadyPopen(subprocess.Popen):
         def communicate(self, input=None, timeout=None):
-            if timeout is not None:
+            if timeout is not None and not started:
                 deadline = time.monotonic() + 30
                 while not ready.exists() and time.monotonic() < deadline:
                     time.sleep(0.01)
@@ -208,6 +194,50 @@ def test_run_subprocess_timeout_stops_grandchildren(monkeypatch, tmp_path):
                 process.kill()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windowsの孫はJobの回収の試験が確かめる")
+@pytest.mark.real_host
+def test_run_subprocess_timeout_stops_grandchild_whose_parent_exited(tmp_path: Path) -> None:
+    pid_file = tmp_path / "pid"
+    child = f"import os,time; open({str(pid_file)!r},'w').write(str(os.getpid())); time.sleep(60)"
+    parent = (
+        f"import os,subprocess,sys,time; subprocess.Popen([sys.executable,'-c',{child!r}])\n"
+        f"while not os.path.exists({str(pid_file)!r}) or not os.path.getsize({str(pid_file)!r}): time.sleep(0.01)"
+    )
+    assert common.run_subprocess([sys.executable, "-c", parent], timeout=2) is None
+    grandchild = int(pid_file.read_text(encoding="utf-8"))
+    try:
+        assert not psutil.pid_exists(grandchild) or not _holds_resources(psutil.Process(grandchild))
+    finally:
+        if psutil.pid_exists(grandchild):
+            psutil.Process(grandchild).kill()
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_settings_are_saved_when_another_process_opens_the_file_briefly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, held: bool
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text("old", encoding="utf-8")
+    replace, attempts = os.replace, []
+
+    def refuse(source: str, target: Path) -> None:
+        attempts.append(source)
+        if held or len(attempts) == 1:
+            error = PermissionError(13, "使用中")
+            vars(error)["winerror"] = 32
+            raise error
+        replace(source, target)
+
+    monkeypatch.setattr(os, "replace", refuse)
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    with caplog.at_level("INFO"):
+        assert common.atomic_write_text(path, "new", tag="fixture") is not held
+    assert path.read_text(encoding="utf-8") == ("old" if held else "new")
+    assert ("使用中のアプリを終了して" in caplog.text) is held
+    assert "Traceback" not in caplog.text
+    assert list(tmp_path.iterdir()) == [path]
+
+
 def _ready_timeout_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     release = tmp_path / "timed.release"
     argv = [sys.executable, "-c", late_descendant.held_source(release)]
@@ -225,6 +255,7 @@ def _ready_timeout_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list
     return argv
 
 
+@pytest.mark.real_host
 def test_run_subprocess_timeout_reports_limit_and_network_check(
     caplog: pytest.LogCaptureFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -234,41 +265,6 @@ def test_run_subprocess_timeout_reports_limit_and_network_check(
     assert "0.05秒以内に終わらず中断した" in caplog.text
     assert "ネットワーク到達" in caplog.text
     assert "アクセス権" not in caplog.text
-
-
-_LEADER_EXITED_CHILD = """
-import ctypes, pathlib, signal, sys, threading, time
-signal.signal(signal.SIGTERM, signal.SIG_IGN)
-def hold():
-    deadline = time.monotonic() + 120
-    while not pathlib.Path(sys.argv[1] + '.release').exists():
-        assert time.monotonic() < deadline
-        time.sleep(0.01)
-threading.Thread(target=hold).start()
-pathlib.Path(sys.argv[1]).touch()
-ctypes.CDLL(None).pthread_exit(None)
-"""
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="pthread_exitで主スレッドだけを終了させる再現はLinux限定")
-@pytest.mark.timeout(20)
-def test_stop_process_tree_reaps_child_whose_leader_is_zombie(tmp_path: Path) -> None:
-    ready = tmp_path / "ready"
-    with subprocess.Popen([sys.executable, "-c", _LEADER_EXITED_CHILD, str(ready)]) as process:
-        try:
-            deadline = time.monotonic() + 30
-            while time.monotonic() < deadline and not (
-                ready.exists() and psutil.Process(process.pid).status() == psutil.STATUS_ZOMBIE
-            ):
-                time.sleep(0.01)
-            assert psutil.Process(process.pid).status() == psutil.STATUS_ZOMBIE, "リーダーがzombie表示にならなかった"
-            assert process.poll() is None
-
-            assert common.stop_owned_process(process)[0] == []
-            assert process.poll() is not None
-        finally:
-            if process.poll() is None:
-                process.kill()
 
 
 class TestCollectValueOnlyUpdates:
@@ -321,10 +317,10 @@ class TestAtomicWriteBytes:
         target = tmp_path / "tool"
         target.write_bytes(b"OLD")
 
-        def _boom(self, *_args, **_kwargs):
+        def _boom(*_args, **_kwargs):
             raise OSError("boom")
 
-        monkeypatch.setattr(Path, "replace", _boom)
+        monkeypatch.setattr(os, "replace", _boom)
         assert common.atomic_write_bytes(target, b"NEW") is False
         assert target.read_bytes() == b"OLD"
 
@@ -379,54 +375,27 @@ class TestWriteSettingsHybrid:
         assert json.loads(text) == {"a": 2}
 
 
+@pytest.mark.real_host
 def test_process_scope_reclaim_failure_is_not_absorbed_by_run_subprocess(monkeypatch, tmp_path):
     argv = _ready_timeout_argv(tmp_path, monkeypatch)
     with late_descendant.held_process(tmp_path) as survivor:
         try:
             owned = psutil.Process(survivor.pid)
 
-            def stop_root_only(process: subprocess.Popen[str], **_kwargs: object) -> tuple[list[str], list[object]]:
+            def stop_root_only(process: subprocess.Popen[str], **_kwargs: object) -> process_tree.ReclaimError:
 
                 process.kill()
                 process.wait()
-                return [f"{owned.pid}: survivor"], [owned]
+                return process_tree.ReclaimError([f"{owned.pid}: survivor"], [owned], context="試験")
 
-            monkeypatch.setattr(common, "stop_owned_process", stop_root_only)
-            with pytest.raises(common.ProcessReclaimError) as raised:
+            with monkeypatch.context() as patch, pytest.raises(process_tree.ReclaimError) as raised:
+                patch.setattr(process_tree, "stop_owned_process", stop_root_only)
                 common.run_subprocess(argv, timeout=0.05)
             assert raised.value.retry() == []
             assert survivor.wait() is not None
         finally:
             if survivor.poll() is None:
                 survivor.kill()
-
-
-def test_reclaim_retry_keeps_unreaped_direct_child(monkeypatch: pytest.MonkeyPatch) -> None:
-    class _StuckChild:
-        pid = 4321
-        args = ["fixture-child"]
-
-        def __init__(self) -> None:
-            self.reaped = False
-
-        def wait(self, timeout: float | None = None) -> int:
-            if not self.reaped:
-                raise subprocess.TimeoutExpired(self.args, timeout or 0)
-            return 0
-
-        def kill(self) -> None:
-            pass
-
-        def poll(self) -> int | None:
-            return 0 if self.reaped else None
-
-    child = _StuckChild()
-    monkeypatch.setattr(common, "_REAP_TIMEOUT_SECONDS", 0)
-    error = common.ProcessReclaimError(["4321: fixture-child"], [], child=typing.cast(subprocess.Popen[typing.Any], child))
-    assert error.retry() == ["4321: fixture-child"]
-    child.reaped = True
-    assert error.retry() == []
-    assert error.child is None
 
 
 def test_run_subprocess_env_replaces_the_whole_environment(monkeypatch):

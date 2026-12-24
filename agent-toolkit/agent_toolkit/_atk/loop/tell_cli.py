@@ -18,6 +18,7 @@ from agent_toolkit._atk.loop_state import orchestrator_identity, place_status, s
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import delegated_session, display_time
 from agent_toolkit._common import private_notes as notes_location
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 
 USAGE_ERROR = 2
@@ -219,7 +220,9 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
         posted = message_box.post(private_notes, record, target=target, known=known)
     except ValueError as error:
         outcome.report_failure(
-            str(error), next_action="tellが示したIDと、契約の「有効なユーザーの指示」の節のIDを確かめる", check=Check.MISTAKE
+            str(error),
+            next_action=for_error(error, known="tellが示したIDと、契約の「有効なユーザーの指示」の節のIDを確かめる"),
+            check=Check.MISTAKE,
         )
         return USAGE_ERROR
     ident = message_box.ident_of(posted.stem, record)
@@ -283,7 +286,7 @@ def _tell_status(private_notes: pathlib.Path, ident: str) -> int:
     try:
         seen = message_box.status(private_notes, ident)
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-        outcome.report_failure(f"private-notesを取得できない: {error}", next_action="remoteとの通信を確かめて再実行する")
+        outcome.report_failure(f"private-notesを取得できない: {error}", next_action=for_error(error))
         return 1
     if seen.record is None:
         outcome.report_failure(f"伝言{ident}は共有の受付に無い", next_action="tellが示したIDを確かめる", check=Check.MISTAKE)

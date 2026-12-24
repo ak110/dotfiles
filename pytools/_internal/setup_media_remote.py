@@ -13,6 +13,7 @@ import re
 import subprocess
 import uuid
 
+from agent_toolkit._common import process_tree
 lazy import filelock
 lazy import psutil
 
@@ -130,14 +131,7 @@ def _stop_running(exe: pathlib.Path) -> None:
     logger.info(log_format.format_status("media-remote", f"対症療法の停止対象プロセス: {len(targets)}件"))
     for process in targets:
         logger.info(log_format.format_status("media-remote", f"PID={process.pid} を停止"))
-        try:
-            process.kill()
-        except psutil.NoSuchProcess:
-            continue
-        except psutil.Error as error:
-            raise OSError(f"media-remote (PID={process.pid}) を停止できない: {error}") from error
-    _gone, alive = psutil.wait_procs(targets, timeout=_STOP_TIMEOUT_SEC)
-    if alive:
+    if alive := process_tree.reclaim_processes(targets, timeout=_STOP_TIMEOUT_SEC):
         raise OSError(f"media-remote が停止しない: PID={', '.join(str(process.pid) for process in alive)}")
 
 

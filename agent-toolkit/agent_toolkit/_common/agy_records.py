@@ -5,6 +5,7 @@ import re
 from collections import deque
 from typing import Any
 
+from agent_toolkit._common import record_rows
 from agent_toolkit._common.json_lines import split_lines
 
 
@@ -77,8 +78,8 @@ def normalize_entries(entries: list[dict[str, Any]], *, hook_view: bool = False)
             "_agy_original": original,
             "timestamp": entry.get("created_at", entry.get("timestamp", body.get("created_at"))),
         }
-        if entry.get("isSidechain") is True:
-            normalized["isSidechain"] = True
+        if record_rows.is_sidechain(entry):
+            normalized[record_rows.SIDECHAIN] = True
         role = "assistant"
         identity = str(body.get("step_index", len(result)))
         if kind in ("USER_INPUT", "user_input"):

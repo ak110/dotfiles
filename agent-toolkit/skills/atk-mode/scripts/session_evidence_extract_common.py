@@ -6,6 +6,7 @@ from typing import Any
 
 from agent_toolkit._atk import session_record_format as _session_record_format
 from agent_toolkit._common import message_format as _message_format
+from agent_toolkit._common import record_rows
 from agent_toolkit._common import runtime_inserted as _runtime_inserted
 from agent_toolkit._common.runtime_inserted import is_runtime_inserted_text as _is_runtime_inserted_text
 
@@ -75,7 +76,7 @@ _FALLBACK_TEXT = (
 _METADATA_KEYS = frozenset(
     {
         "uuid",
-        "parentUuid",
+        record_rows.PARENT,
         "leafUuid",
         "sessionId",
         "session_id",

@@ -11,7 +11,7 @@ from unittest import mock
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import wait_ci_forge
+from agent_toolkit._atk import commit_ci, wait_ci_forge
 from agent_toolkit._testing.wait_ci_support import (
     _git_repository,
     _job,
@@ -52,7 +52,7 @@ class TestSignalHandling:
             f"    pathlib.Path({str(ready)!r}).touch()\n"
             "    assert threading.Event().wait(30), '照会の保持上限'\n"
             "    return []\n"
-            "wait_ci_forge._gh_run_list = query\n"
+            "wait_ci_forge.gh_run_list = query\n"
             f"raise SystemExit(wait_ci.main({arguments!r}))\n"
         )
         with subprocess.Popen(
@@ -376,8 +376,8 @@ def test_wait_ci_distinguishes_registration_delay_and_real_fetch_failure(
             "conclusion": "success",
         }
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", response)
-    discover = wait_ci_forge._waiting_run_list_fn("github", "owner/repository", "main", 10.0)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", response)
+    discover = commit_ci.run_list_fn("github", "owner/repository", "main", 10.0)
 
     def runs(sha):
         if follow and sha == sha1:
@@ -498,7 +498,7 @@ def test_baseline_does_not_save_while_a_suite_has_pending_registration(tmp_path,
 
     baseline = tmp_path / "baseline.json"
     discover = RunDiscovery([_run()] if partial else [], pending_registration=("suiteの登録反映待ち",))
-    monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: lambda _sha: discover)
+    monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args, **_kwargs: lambda _sha: discover)
     assert (
         wait_ci.main(
             [

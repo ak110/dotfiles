@@ -7,7 +7,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 
 import platformdirs
 import update_dotfiles_report
@@ -66,6 +66,8 @@ last_step_timed_out: bool = False
 continued_failures: list[_ContinuedFailure] = []
 
 update_index: pathlib.Path | None = None
+
+publish_index: Callable[[pathlib.Path], None] | None = None
 
 
 @dataclasses.dataclass(frozen=True)

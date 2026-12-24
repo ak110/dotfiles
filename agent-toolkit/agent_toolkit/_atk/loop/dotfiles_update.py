@@ -9,14 +9,16 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable
-from typing import Literal
+from typing import Any, Literal
 
+from agent_toolkit._atk import commit_ci
 from agent_toolkit._atk.loop import children
 from agent_toolkit._common import loop_cgroup, process_tree
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._git.environment import repository_environment
 
+_SUCCESS = commit_ci.State.SUCCESS
 _RUN_SEARCH_LIMIT = 30
 _COMMAND_TIMEOUT = 120
 _UPDATE_TIMEOUT = 600
@@ -112,15 +114,16 @@ def _github_repo_slug(repo: pathlib.Path, run: CommandRunner) -> str | None:
     return None
 
 
-def _first_attempt_succeeded(repo: pathlib.Path, slug: str, run_id: int, run: CommandRunner) -> bool:
+def _first_attempt(repo: pathlib.Path, slug: str, run_id: object, run: CommandRunner) -> dict[str, Any]:
+    unknown = {"status": "completed", "conclusion": None}
     completed = run(["gh", "api", f"repos/{slug}/actions/runs/{run_id}/attempts/1"], repo, _COMMAND_TIMEOUT)
     if completed.returncode != 0:
-        return False
+        return unknown
     try:
         payload = json.loads(completed.stdout)
     except ValueError:
-        return False
-    return isinstance(payload, dict) and payload.get("status") == "completed" and payload.get("conclusion") == "success"
+        return unknown
+    return payload if isinstance(payload, dict) else unknown
 
 
 def _select_develop_candidate(repo: pathlib.Path, slug: str, upstream: str, run: CommandRunner) -> tuple[str | None, str]:
@@ -138,7 +141,7 @@ def _select_develop_candidate(repo: pathlib.Path, slug: str, upstream: str, run:
             "--workflow",
             "CI",
             "--json",
-            "databaseId,headSha,status,conclusion",
+            "databaseId,headSha",
             "--limit",
             str(_RUN_SEARCH_LIMIT),
         ],
@@ -154,19 +157,17 @@ def _select_develop_candidate(repo: pathlib.Path, slug: str, upstream: str, run:
     if not isinstance(runs, list) or not runs:
         return None, "developのpushのCI runが見つからない"
 
-    seen: set[str] = set()
+    by_commit: dict[str, list[object]] = {}
     for item in runs:
-        if not isinstance(item, dict):
-            continue
-        sha = item.get("headSha")
-        run_id = item.get("databaseId")
-        if not isinstance(sha, str) or not isinstance(run_id, int) or sha in seen:
-            continue
-        seen.add(sha)
+        if isinstance(item, dict) and isinstance(sha := item.get("headSha"), str):
+            by_commit.setdefault(sha, []).append(item.get("databaseId"))
+    for sha, run_ids in by_commit.items():
         ancestor = run(["git", "merge-base", "--is-ancestor", sha, upstream], repo, _COMMAND_TIMEOUT)
         if ancestor.returncode != 0:
             continue
-        if _first_attempt_succeeded(repo, slug, run_id, run):
+        # 反映は待たずに次の回でも見直すため、結論の出ていない実行は数えない。 pyfltr: allow-comment(判断の理由)
+        attempts = [_first_attempt(repo, slug, run_id, run) for run_id in run_ids]
+        if commit_ci.judge(item for item in attempts if commit_ci.run_state(item) in commit_ci.CONCLUSIVE) is _SUCCESS:
             return sha, ""
     return None, "初回のCIが完了・成功した公開候補が見つからない"
 

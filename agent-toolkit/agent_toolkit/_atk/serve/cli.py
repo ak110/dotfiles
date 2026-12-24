@@ -23,7 +23,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import console_title as _console_title
 from agent_toolkit._common import next_action as _next_action
-lazy from agent_toolkit._atk import config as _config
+from agent_toolkit._common.next_action import for_error
 lazy from agent_toolkit._atk import weekly_command as _weekly_command
 lazy from agent_toolkit._atk.serve import app as _atk_serve_app
 lazy from agent_toolkit._atk.serve import config as _atk_serve_config
@@ -62,7 +62,9 @@ def _show_file_logs(*, follow: bool, since: str | None, priority: str | None) ->
     try:
         log_file.show(follow=follow, since=since, priority=priority)
     except ValueError as error:
-        _next_action.report(str(error), next_action="`journalctl`と同じ書式で--sinceか--priorityを指定する")
+        _next_action.report(
+            str(error), next_action=for_error(error, known="`journalctl`と同じ書式で--sinceか--priorityを指定する")
+        )
         return 1
     except OSError as error:
         _next_action.report(
@@ -233,7 +235,7 @@ def show_versions(
         args.published is None or args.published_branch is None or args.skip_serve or args.skip_agents_server
     ):
         args.serve_parser.error("--comparison-jsonには--publishedと--published-branchが必要です。照合対象は省略できません。")
-    excluded_by_config = not args.skip_serve and _config.resolve_mutable_setting("serve_installed") == "false"
+    excluded_by_config = not args.skip_serve and not _atk_serve_config.installed()
     if excluded_by_config and args.skip_agents_server:
         args.serve_parser.error("設定でatk serveが対象外のため、--skip-agents-serverを外してください。")
     repo = versions.comparison_checkout(pathlib.Path.cwd()) if comparison_json else versions.dotfiles_checkout(home)

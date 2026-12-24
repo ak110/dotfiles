@@ -11,7 +11,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import background_sync, entries, snapshot, sync, uwi_scan
 from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATES, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._common import display_time
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command, remote
 
@@ -107,7 +107,7 @@ def cmd_wait(args: argparse.Namespace, notes: Path) -> int:
     try:
         reports = _reports(notes, set(args.uwi))
     except (OSError, ValueError) as error:
-        outcome.report_failure(str(error), next_action="private-notesの状態を確認し、原因を解消して再実行する")
+        outcome.report_failure(str(error), next_action=for_error(error))
         return 1
     if reports:
         outcome.report_failure(
@@ -154,5 +154,5 @@ def cmd_wait(args: argparse.Namespace, notes: Path) -> int:
             if remaining > 0:
                 time.sleep(min(_POLL_SECONDS, remaining))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        outcome.report_failure(str(error), next_action="private-notesの状態を確認し、原因を解消して再実行する")
+        outcome.report_failure(str(error), next_action=for_error(error))
         return 1

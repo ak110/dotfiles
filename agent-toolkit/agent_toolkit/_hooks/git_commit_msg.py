@@ -14,6 +14,7 @@ import sys
 lazy import psutil
 
 from agent_toolkit._common import commit_hook_environment, inherited_venv, process_scan
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._atk import outcome
@@ -176,7 +177,7 @@ def _check_push(refs: bytes, original: dict[str, str]) -> int:
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         next_action.report(
             f"警告: pushするcommitの書式を検査できなかった（{error}）。pushは止めない",
-            next_action="`git push`の結果を確認し、対象のcommitの本文を`git log`で確かめてください。",
+            next_action=for_error(error, known="`git push`の結果を確認し、対象のcommitの本文を`git log`で確かめてください。"),
         )
         return 0
     if not found:
@@ -308,7 +309,7 @@ def _repository_restricted(original: dict[str, str]) -> bool:
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         outcome.report_warning(
             f"commitするリポジトリの編集の可否を確かめていません: {error}",
-            next_action="`atk config repos list`で登録を確かめてください。",
+            next_action=for_error(error, hint="登録は`atk config repos list`で確かめる"),
             source="repository-protection",
         )
         return False

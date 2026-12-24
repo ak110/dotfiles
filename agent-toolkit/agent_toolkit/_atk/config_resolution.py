@@ -26,7 +26,7 @@ from agent_toolkit._common import (
     usage_permissions,
     usage_settings,
 )
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.usage_settings import temporary_settings
 
@@ -88,12 +88,10 @@ def payg_budget_status(
     include_reservations: bool = True,
 ) -> payg_budget.PaygBudgetStatus:
     raw_budget = resolve_mutable_setting(payg_budget.budget_setting_key(engine))
-    codex_payg = resolve_mutable_setting("codex_payg_provider")
     account = payg_budget.parse_account(resolve_mutable_setting(payg_budget.account_setting_key(engine)))
     status = payg_budget.check_payg_budget(
         engine,
         raw_budget,
-        codex_payg_provider=codex_payg,
         include_usage_when_disabled=include_usage_when_disabled,
         account=account,
     )
@@ -116,7 +114,6 @@ def open_payg_turn(
     return payg_spending.default().open(
         payg_budget_status(engine, refresh_peers=True, include_reservations=False),
         reserve_shared=payg_remote.reserve,
-        codex_payg_provider=resolve_mutable_setting("codex_payg_provider"),
         launch=launch,
         turn=turn,
         model=model,
@@ -467,7 +464,7 @@ def stage_model_candidates(stage: str, *, launch_kind: str | None = None, filter
         except ValueError as error:
             raise ActionableError(
                 Check.MISTAKE.explain(f"環境変数{env_name}の値が不正です（値: {explicit}）。{error}"),
-                next_action=f"環境変数{env_name}を受理可能書式の値へ直すか解除して再実行する",
+                next_action=for_error(error, known=f"環境変数{env_name}を受理可能書式の値へ直すか解除して再実行する"),
             ) from error
         return explicit, "explicit"
     setting = f"{key}s"
@@ -782,7 +779,8 @@ def resolve_mutable_setting(
         )
         displayed = "[REDACTED]" if key in env_values.SECRET_LINE_KEYS or key in env_values.GEMINI_KEYS else value
         raise ActionableError(
-            Check.MISTAKE.explain(f"{source}の値が不正です（値: {displayed}）。{error}"), next_action=next_action
+            Check.MISTAKE.explain(f"{source}の値が不正です（値: {displayed}）。{error}"),
+            next_action=for_error(error, known=next_action),
         ) from error
     if key == "account_settings":
         table = config_settings.parse_account_settings(value, keep_unknown=True)

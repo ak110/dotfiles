@@ -12,12 +12,13 @@ import collections
 import datetime
 import json
 import re
-import shlex
 from pathlib import Path, PureWindowsPath
 from typing import Any, NamedTuple
 
-from agent_toolkit._common import host_homes, private_notes, renamed_fields, session_record_paths, task_documents
+from agent_toolkit._common import host_homes, private_notes, record_rows, renamed_fields, session_record_paths, task_documents
+from agent_toolkit._common.bash_invocations import extract_bash_effects
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.next_action import for_error, next_action_line
 from agent_toolkit._common.runtime_identity import distinct_identities
 from agent_toolkit._review import review_table_format
 from cost_metrics import _history, saved_review_tables
@@ -54,7 +55,7 @@ def _input_texts(entry: dict[str, Any]) -> list[str] | None:
         return None
     if entry.get("type") == "user" and isinstance(message, dict):
         content = message.get("content")
-    elif entry.get("type") == "response_item" and isinstance(payload, dict):
+    elif record_rows.is_codex_item(entry) and isinstance(payload, dict):
         if payload.get("type") in _CODEX_OUTPUT_TYPES:
             return None
         if payload.get("type") == "message":
@@ -116,14 +117,8 @@ def _record_role(path: Path) -> _RecordRole:
     before_output = True
     requested: set[str] = set()
     try:
-        with path.open(encoding="utf-8", errors="replace") as stream:
-            for line in stream:
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if not isinstance(entry, dict):
-                    continue
+        with path.open("rb") as stream:
+            for entry in (row.entry for row in record_rows.rows(stream)):
                 if entry.get("type") == "session_meta" and before_output and thread is None:
                     thread, parent = _meta(entry.get("payload"))
                 if before_output:
@@ -139,7 +134,7 @@ def _record_role(path: Path) -> _RecordRole:
                 payload = entry.get("payload")
                 if (
                     parent
-                    and entry.get("type") == "response_item"
+                    and record_rows.is_codex_item(entry)
                     and isinstance(payload, dict)
                     and payload.get("type") in CODEX_TOOL_TYPES
                 ):
@@ -190,14 +185,12 @@ def _reported_paths(pattern: re.Pattern[str], body: str) -> set[str]:
 
 
 def _read_original_name(command: str) -> str | None:
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
+    commands = extract_bash_effects(command)
+    if len(commands) != 1 or commands[0].output_redirected or commands[0].variable_tokens[:1] != ("cat",):
         return None
-    if tokens[:2] == ["cat", "--"]:
-        tokens.pop(1)
-    if len(tokens) == 2 and tokens[0] == "cat" and (Path(tokens[1]).is_absolute() or PureWindowsPath(tokens[1]).is_absolute()):
-        return tokens[1].replace("\\", "/")
+    paths = [token for token in commands[0].displayed_tokens[1:] if token != "--"]
+    if len(paths) == 1 and (Path(paths[0]).is_absolute() or PureWindowsPath(paths[0]).is_absolute()):
+        return paths[0].replace("\\", "/")
     return None
 
 
@@ -206,12 +199,8 @@ def _confirmed_free_review_tables(text: str, requested: set[str]) -> set[str]:
     registered: set[str] = set()
     completed: set[str] = set()
     inspected: dict[str, set[str]] = collections.defaultdict(set)
-    for line in split_lines(text):
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        event = entry.get("payload") if isinstance(entry, dict) and entry.get("type") == "event_msg" else None
+    for entry in (row.entry for row in record_rows.rows(text)):
+        event = record_rows.codex_event(entry)
         command_record = event.get("item") if isinstance(event, dict) and event.get("type") == "item_completed" else None
         if isinstance(command_record, dict) and command_record.get("type") == "CommandExecution":
             original = _read_original_name(command_execution_input(command_record.get("command", "")))
@@ -224,8 +213,8 @@ def _confirmed_free_review_tables(text: str, requested: set[str]) -> set[str]:
             ):
                 inspected[original].update(_reported_paths(_RESULT_TABLE, output) & requested & registered)
             continue
-        payload = entry.get("payload") if isinstance(entry, dict) and entry.get("type") == "response_item" else None
-        if not isinstance(payload, dict):
+        payload = record_rows.codex_item(entry)
+        if payload is None:
             continue
         kind = payload.get("type")
         if kind == "message" and payload.get("role") == "assistant" and payload.get("phase") == "final_answer":
@@ -265,14 +254,7 @@ def _confirmed_free_review_tables(text: str, requested: set[str]) -> set[str]:
 
 def _record_identity(path: Path, text: str) -> str:
     runtime = "codex" if "/.codex/" in path.as_posix() or path.name.startswith("rollout-") else "claude"
-    entries = []
-    for line in split_lines(text):
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(entry, dict):
-            entries.append(entry)
+    entries = [row.entry for row in record_rows.rows(text)]
     identities = distinct_identities(entries, runtime)
     return ",".join(identity.machine for identity in identities) or _MODEL_UNKNOWN
 
@@ -460,7 +442,9 @@ def main(argv: list[str] | None = None) -> int:
                 {
                     "kind": "error",
                     "text": str(error),
-                    "next_action": "次の操作: 日時、private-notesとセッション記録の所在、Git履歴の読取権限を確認して再実行する",
+                    "next_action": next_action_line(
+                        for_error(error, hint="日時、private-notesとセッション記録の所在も確かめる")
+                    ),
                 },
                 ensure_ascii=False,
             )

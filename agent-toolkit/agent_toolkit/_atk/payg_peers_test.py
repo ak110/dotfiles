@@ -275,7 +275,7 @@ def test_two_hosts_without_authenticated_issuer_cannot_spend_independently(tmp_p
         ready.wait()
         with pytest.raises(payg_spending.Refused):
             wallets[host].open(status, launch=host, turn="1", model="sonnet", role="delegate")
-        return wallets[host].reserved_usd("claude", "team")
+        return wallets[host].reserved_usd("claude")
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = [pool.submit(launch, host, peer) for host, peer in (("a", "b"), ("b", "a"))]

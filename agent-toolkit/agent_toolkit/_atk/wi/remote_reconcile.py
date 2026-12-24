@@ -11,6 +11,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.loop_state import place_status as _place_status
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.ssh import config_access
 
@@ -65,7 +66,8 @@ def cmd_reconcile_remote(
         remote_hosts = _config.parse_remote_hosts(_config.resolve_mutable_setting("remote_hosts"))
     except ValueError as error:
         _outcome.report_failure(
-            f"remote_hostsの設定を読めない（{error}）", next_action="atk config get remote_hostsで値を確かめる"
+            f"remote_hostsの設定を読めない（{error}）",
+            next_action=for_error(error, known="atk config get remote_hostsで値を確かめる"),
         )
         return 1
     failed: list[str] = []

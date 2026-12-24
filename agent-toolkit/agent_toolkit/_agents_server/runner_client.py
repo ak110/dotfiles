@@ -40,7 +40,7 @@ from agent_toolkit._common import (
     runtime_environment,
     startup_features,
 )
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import allocation_trigger, plugin_root
 lazy from agent_toolkit._atk import managed_temp
@@ -137,7 +137,9 @@ def _first_engine(model_type: str, launch_kind: state.LaunchKind) -> str:
     try:
         return _atk_config.parse_unresolved_model_candidates(model_type, launch_kind=launch_kind)[0][0]
     except ValueError as error:
-        raise ActionableError(Check.MISTAKE.explain(str(error)), next_action=launch_requests.MODEL_TYPE_NEXT_ACTION) from error
+        raise ActionableError(
+            Check.MISTAKE.explain(str(error)), next_action=for_error(error, known=launch_requests.MODEL_TYPE_NEXT_ACTION)
+        ) from error
 
 
 async def start(

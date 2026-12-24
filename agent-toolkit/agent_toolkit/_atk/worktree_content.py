@@ -83,7 +83,7 @@ def record(worktree: pathlib.Path, message: str) -> str | None:
 
 
 def clear(worktree: pathlib.Path, stash: str) -> list[str]:
-    base, saved = _oid(worktree, "rev-parse", f"{stash}^1^{{tree}}"), _saved_tree(worktree, stash)
+    base, saved = _oid(worktree, "rev-parse", f"{stash}^1^{{tree}}"), saved_tree(worktree, stash)
     left = _replace(worktree, saved, base)
     _git(worktree, "reset", "--quiet")
     _refresh(worktree, base, saved)
@@ -91,7 +91,7 @@ def clear(worktree: pathlib.Path, stash: str) -> list[str]:
 
 
 def put_back(worktree: pathlib.Path, stash: str) -> list[str]:
-    base, saved = _oid(worktree, "rev-parse", f"{stash}^1^{{tree}}"), _saved_tree(worktree, stash)
+    base, saved = _oid(worktree, "rev-parse", f"{stash}^1^{{tree}}"), saved_tree(worktree, stash)
     left = _replace(worktree, base, saved)
     _git(worktree, "read-tree", "-m", "-i", f"{stash}^2^{{tree}}")
     _refresh(worktree, base, saved)
@@ -111,7 +111,7 @@ def _refresh(worktree: pathlib.Path, before: str, after: str) -> None:
     _git_command.run(["update-index", "-q", "--refresh"], top, capture_output=True)
 
 
-def _saved_tree(worktree: pathlib.Path, stash: str) -> str:
+def saved_tree(worktree: pathlib.Path, stash: str) -> str:
     if not _has(worktree, f"{stash}^3"):
         return _oid(worktree, "rev-parse", f"{stash}^{{tree}}")
     top = _top(worktree)

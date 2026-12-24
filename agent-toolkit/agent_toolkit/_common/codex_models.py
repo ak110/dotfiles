@@ -7,6 +7,7 @@ from typing import Any
 
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import process_tree, stream_lines
+from agent_toolkit._common.next_action import for_error
 
 FAMILIES = frozenset({"astra", "sol", "terra", "luna"})
 _VERSIONED_MODEL = re.compile(r"^gpt-(\d+)(?:\.(\d+))?-(astra|sol|terra|luna)$")
@@ -80,7 +81,7 @@ def resolve_candidate(candidate: tuple[str, str, str], catalog: list[dict[str, A
     try:
         selected_id, selected = _latest_model(model, catalog)
     except ValueError as error:
-        raise CatalogResolutionError(str(error), next_action=_CHANGE_CANDIDATES_NEXT_ACTION) from error
+        raise CatalogResolutionError(str(error), next_action=for_error(error, known=_CHANGE_CANDIDATES_NEXT_ACTION)) from error
     efforts = selected.get("supportedReasoningEfforts")
     if not isinstance(efforts, list) or not any(
         isinstance(item, dict) and item.get("reasoningEffort") == effort for item in efforts
@@ -248,7 +249,10 @@ def list_models() -> list[dict[str, Any]]:
         raise _next_action.ActionableError(
             f"Codexの利用可能モデル一覧を取得できません: {error}",
             next_action=(
-                "`codex login status`で`codex`へのログインを確認して再実行するか、"
-                "`atk config usage`で候補を確認してCodex以外の許可された候補へ切り替える"
+                for_error(
+                    error,
+                    hint="`codex login status`で`codex`へのログインを確認して再実行するか、"
+                    "`atk config usage`で候補を確認してCodex以外の許可された候補へ切り替える",
+                )
             ),
         ) from error

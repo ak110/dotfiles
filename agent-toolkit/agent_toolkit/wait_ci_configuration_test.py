@@ -102,7 +102,7 @@ class TestGithubCiConfiguration:
     ) -> None:
         monkeypatch.setattr(
             wait_ci_polling,
-            "_github_ci_configured",
+            "github_ci_configured",
             lambda *_args: (_ for _ in ()).throw(AssertionError("GitHub treeを照会しないこと")),
         )
         monkeypatch.setattr(
@@ -115,7 +115,7 @@ class TestGithubCiConfiguration:
     def test_no_definition_exits_before_run_listing(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setattr(wait_ci_polling, "_github_ci_configured", lambda *_args: False)
+        monkeypatch.setattr(wait_ci_polling, "github_ci_configured", lambda *_args: False)
         result = _wait_for_ci_without_runs("owner/repository")
         assert result == wait_ci.EXIT_NO_CI_CONFIG
 

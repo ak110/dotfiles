@@ -49,7 +49,7 @@ def _needs_user_approval(payload_text: str) -> bool:
     tool_input = payload.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     return isinstance(command, str) and bool(
-        setting_changes.protected_changes(command, powershell=payload["tool_name"] == "PowerShell")
+        setting_changes.unapproved(setting_changes.protected_changes(command, powershell=payload["tool_name"] == "PowerShell"))
     )
 
 

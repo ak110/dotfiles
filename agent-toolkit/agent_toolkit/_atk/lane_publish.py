@@ -12,6 +12,7 @@ from typing import Any
 
 from agent_toolkit import wait_ci
 from agent_toolkit._atk import (
+    commit_ci,
     lane_cleanup,
     lane_merge_preflight,
     lane_publication,
@@ -23,6 +24,7 @@ from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.outcome import report_failure, report_warning
 from agent_toolkit._atk.wi import deferred_merge, entries, frontmatter
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_PROCESSING, WI_STATE_REJECTED, WI_STATES
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
@@ -100,7 +102,9 @@ class _Publication:
             try:
                 sent = self._sent()
             except _ERRORS as error:
-                report_failure(f"公開先の先端を照会できない: {error}", next_action=f"診断を解消し、{_RERUN}")
+                report_failure(
+                    f"公開先の先端を照会できない: {error}", next_action=for_error(error, hint=f"直した後は、{_RERUN}")
+                )
                 raise _Stopped("push") from error
         if not sent:
             if not self.args.skip_ci and (code := self._wait_ci("--write-baseline", *self._ci_target())):
@@ -191,15 +195,19 @@ def _contains(work: pathlib.Path, branch: str, head: str, candidate: str) -> boo
     return not any(line.startswith("+") for line in lane_records.git(work, "cherry", candidate, head).splitlines())
 
 
+def _branch_ci(args: argparse.Namespace, work: pathlib.Path, branch: str, head: str) -> commit_ci.CommitCi:
+    forge, repository = wait_ci_forge.resolve_forge(args.forge, args.repository, work)
+    return commit_ci.query(forge, repository, f"refs/heads/{branch}", head, _CI_QUERY_TIMEOUT)
+
+
 def _ci_in_use(args: argparse.Namespace, work: pathlib.Path, branch: str, head: str) -> str | None:
     try:
-        forge, repository = wait_ci_forge._resolve_forge(args.forge, args.repository, work)
-        runs = wait_ci_forge._default_run_list_fn(forge, repository, f"refs/heads/{branch}", _CI_QUERY_TIMEOUT)(head)
+        ci = _branch_ci(args, work, branch, head)
     except (*_ERRORS, wait_ci_records.RunListError) as error:
         return f"判定不能（CIの状態を照会できない: {error}）"
-    if not runs:
+    if ci.state is commit_ci.State.UNREGISTERED:
         return "判定不能（先端のCIの記録がない）"
-    if any(run["status"] != "completed" for run in runs):
+    if ci.running:
         return "使用中（CIが未完了）"
     return None
 
@@ -210,13 +218,12 @@ def _released_handoff(args: argparse.Namespace, work: pathlib.Path, branch: str,
         return missing
     hint = f"gh run list --branch {branch}"
     try:
-        forge, repo = wait_ci_forge._resolve_forge(args.forge, args.repository, work)
-        runs = wait_ci_forge._default_run_list_fn(forge, repo, f"refs/heads/{branch}", _CI_QUERY_TIMEOUT)(head)
+        ci = _branch_ci(args, work, branch, head)
     except (*_ERRORS, wait_ci_records.RunListError) as error:
         return f"判定不能（CIの照会失敗: {error}。{hint}）"
-    ids = "、".join(str(run.get("databaseId", "?")) for run in runs)
+    ids = "、".join(str(run.get("databaseId", "?")) for run in ci.runs)
     hint = f"CI: {ids or hint}。WI候補は git log -1 --format=%B {head} のWI欄を確認"
-    if not runs or any(run["status"] != "completed" or run.get("conclusion") != "success" for run in runs):
+    if ci.state is not commit_ci.State.SUCCESS:
         return f"{missing}。CI未完了か成功を確認できない。{hint}"
     if not lane_records.is_ancestor(work, head, args.candidate):
         return f"未統合（先端を公開していない）。{hint}"
@@ -315,7 +322,10 @@ def _run(publication: _Publication) -> str | None:
         try:
             _remove_published_branches(publication)
         except _ERRORS as error:
-            report_warning(f"一時branchを照合できない: {error}", next_action="原因を解消してください。次の公開で再試行します")
+            report_warning(
+                f"一時branchを照合できない: {error}",
+                next_action=for_error(error, hint="直さなくても、次の公開が自動で照合し直します"),
+            )
     except _Stopped as stopped:
         return stopped.stage
     return None
@@ -364,7 +374,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         publication = _Publication(args)
     except _ERRORS as error:
-        report_failure(f"公開を始められない: {error}", next_action="作業ツリー、記録先と所有登録の指定を直して再実行する")
+        report_failure(f"公開を始められない: {error}", next_action=for_error(error))
         return 1
     stopped = _run(publication)
     retained = [name for name, lane in publication.state["lanes"].items() if not lane["removed"]]
