@@ -328,6 +328,12 @@ class _Route:
     def runner_targets(self) -> list[str]:
         return runner_wait.targets(self.root_session_id, self.writer, self.recipient, self.state_root, parent=self.runner_agent)
 
+    def awaiting_replies(self, ordered_ids: Iterable[str]) -> list[continuation_wait.ReplyNotice]:
+        runner_agents = agents_db.receivable(
+            self.root_session_id, self.writer, self.recipient, self.state_root, parent=self.runner_agent
+        )
+        return continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root, runner_agents)
+
     def runner_result_row(
         self, session_id: str, payload: dict[str, Any], notices: list[dict[str, str]]
     ) -> dict[str, Any] | int:
@@ -346,7 +352,7 @@ class _Route:
         wait_journal.record(self.root_session_id, rows, recipient=self.recipient, state_root=self.state_root)
 
     def absent(self, interrupted: list[wait_summary.InterruptedTarget]) -> int:
-        awaiting = [dict(row) for row in continuation_wait.continuation_notices(self.recipient, set(), self.state_root)]
+        awaiting = [dict(row) for row in self.awaiting_replies(())]
         if awaiting:
             print("\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in awaiting), flush=True)
         message = f"待機対象の登録が0件で、保持中のsessionも0件です: owner={self.writer}"
@@ -496,7 +502,7 @@ class _Route:
         running = self.running_sessions(ordered_ids)
         response["next_action"] = _timeout_next_action(elapsed, running)
         session_listing.add_activity_summary(response, _activity_summary(running.values()))
-        awaiting = continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root)
+        awaiting = self.awaiting_replies(ordered_ids)
         print(
             "\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in (response, *awaiting)), flush=True
         )
@@ -801,7 +807,7 @@ class _Route:
             if fresh:
                 rows = [item.row for item in fresh]
                 self._add_first_review_reply_actions(rows, [writers[item.root].path for item in fresh])
-                reminders = continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root)
+                reminders = self.awaiting_replies(ordered_ids)
                 everything = [*rows, *map(dict, reminders)]
                 for item, row in zip(fresh, everything[: len(rows)], strict=True):
                     writer = writers[item.root]

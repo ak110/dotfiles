@@ -12,12 +12,17 @@ import pytest
 
 from agent_toolkit._agents_server import (
     admission,
+    progress_agents,
+    runner_client,
+    service_state,
     session_listing,
     shared_layout,
 )
+from agent_toolkit._agents_server.state import SessionResumeState
 from agent_toolkit._atk.loop import orchestrator_identity
-from agent_toolkit._common import process_identity, session_registry, status_reader
+from agent_toolkit._common import agents_db, process_identity, session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import legacy_registry, legacy_status_files
 from agent_toolkit._testing.agents_server_support import strip_released_resume_info
 
@@ -156,6 +161,70 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
     (directory / "runner.json").write_text(json.dumps({"process": process.payload()}), encoding="utf-8")
     [running] = session_listing.serve_agent_listing(include_terminated=False)
     assert (running.get("name"), running["status"]) == ("process-loop", "稼働中")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["send", "replace"])
+async def test_ended_agent_waiting_to_continue_is_running_everywhere(state_root: pathlib.Path, kind: str) -> None:
+    """終わった担当が、追送か交代を頼まれて同時稼働数の空きを待つ間も、どの画面でも動作中と示す。  pyfltr: allow-comment"""
+    _write_projection(state_root, [])
+    now = agents_db.now()
+    row = {"turn_seq": 1, "status": "completed", "label": "作業", "engine": "claude", "started_at": now, "updated_at": now}
+
+    resume = service_state._StateCodec().encode(SessionResumeState("first", "/work", None, None, engine="claude"))
+
+    def seen() -> set[str]:
+        (listed,) = progress_agents.read()
+        found = {str((agents_db.read("a2-one") or {})["status"]), str(listed.row["status"])}
+        for ended in (False, True):
+            groups = session_listing.list_groups(human=False, root_session_id=_ROOT, include_terminated=ended)
+            found.update(str(session["status"]) for _root, rows in groups for session in rows)
+            screen = [
+                child for root in session_listing.serve_agent_listing(include_terminated=ended) for child in root["children"]
+            ]
+            found.update("running" if child["running"] else "completed" for child in screen)
+            assert len(screen) == sum(len(rows) for _root, rows in groups) == int(ended or "running" in found)
+        return found
+
+    with agents_db.connect() as connection:
+        opening = agents_db.create(
+            connection,
+            agent_id="a2-one",
+            owner_root=_ROOT,
+            owner_writer="root.json",
+            launcher=_ROOT,
+            parent_id=None,
+            cwd="/work",
+            caller={"environment": {}},
+            plugin_root="/plugin",
+            launch={},
+            row=row,
+        )
+        agents_db.update(connection, "a2-one", state="active", conv_id="first", resume=resume)
+        agents_db.finish_turn(connection, "a2-one", turn_seq=1, row=row, result=None, answers={opening: {}})
+        assert seen() == {"completed"}
+        request = (
+            agents_db.post(connection, "a2-one", "send", {"prompt": "続き"})
+            if kind == "send"
+            else agents_db.request_replacement(
+                connection,
+                "a2-one",
+                {},
+                owner_root=_ROOT,
+                owner_writer="root.json",
+                launcher=_ROOT,
+                parent_id=None,
+                caller=None,
+                plugin_root="/plugin",
+            )
+        )
+        assert request is not None
+        assert seen() == {"running"}
+        with pytest.raises(ActionableError, match="running turn"):
+            await runner_client.stop("a2-one")
+        assert [waiting["kind"] for waiting in agents_db.open_requests(connection, "a2-one")] == [kind]
+        agents_db.answer(connection, request, {})
+        assert seen() == {"completed"}
 
 
 def test_registry_end_status_over_all_publication_orders(state_root: pathlib.Path) -> None:

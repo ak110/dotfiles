@@ -119,7 +119,9 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
 
   これ以外の依頼は、受けるかを状態で分岐しないため、終わりと重なっても失わない。
 - 稼働と受け取りの判定: 担当が動いているかは`agents_db.phase`、`atk agents wait`で受け取るものが残るかは`agents_db.awaited`だけが決める。
-  レーン、hook、画面、WIの着手は、登録簿の形で返す`session_registry`か、一覧の`launched`を通して同じ答えを使う。
+  レーン、hook、画面、WIの着手は、登録簿の形で返す`session_registry`、一覧の`launched`、公開用の行の`public_row`のどれかを通して同じ答えを使う。
+  statuslineだけはRustでDBを直接読むため、`rust/claude-statusline/src/agents_server/runner.rs`のSQLに同じ条件の写しを持つ。
+  稼働の条件を変える時は、両方を変える。
   区分は登録簿と同じ名前（`Phase`）で、担当には`RUNNING`・`ENDED`・`STOPPED`だけがある。
   - 推定の終了はない。
     終わりはロックを持つrunnerだけが書き、落ちた担当は次のrunnerが続けるので、ロックを持つプロセスがいない間も`RUNNING`とする。
@@ -129,6 +131,7 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
     待機が期限で終わっただけの担当を受け取り済みと扱うと、結果を受け取らないまま会話が終わる。
     案内する担当は、待機と同じ関数（`agents_db.receivable`）で、今の届け先から選ぶ。
     起動した時の記録から選ぶと、別の会話が交代か引き取りで受け取る担当を、待っても届かない会話へ案内し続ける。
+    `atk agents wait`が返答待ちの担当を知らせる条件も、同じ関数で決める。
   - 担当の行と依頼は、1つの読み取りトランザクション（`agents_db.snapshot`）で読む。
     別々に読むと、間に追送が渡った担当を、終わって何も残らないと答える。
   - 更新の前から残る管理サービスの担当は、登録簿、状態ファイル、会話の状態の`agents_server_sessions`から今までどおり判定する。

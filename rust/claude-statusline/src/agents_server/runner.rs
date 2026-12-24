@@ -10,8 +10,11 @@ use serde_json::Value;
 use super::state::{parse_session, retain_displayed_sessions};
 use super::StateFile;
 
+/// 稼働の条件は、Python側の`agents_db.phase`と同じにする。  pyfltr: allow-comment
 const QUERY: &str = "
-SELECT id, parent_id, owner_writer, state, row,
+SELECT id, parent_id, owner_writer, row,
+  state IN ('starting', 'active') OR EXISTS(SELECT 1 FROM messages
+    WHERE agent_id = agents.id AND kind IN ('send', 'replace') AND consumed_at IS NULL),
   EXISTS(SELECT 1 FROM messages WHERE agent_id = agents.id AND kind = 'result' AND consumed_at IS NULL)
 FROM agents WHERE owner_root = ?1 AND state <> 'closed'";
 
@@ -45,12 +48,12 @@ fn read(path: &Path, root_session_id: &str) -> rusqlite::Result<Vec<StateFile>> 
     while let Some(row) = rows.next()? {
         let parent: Option<String> = row.get(1)?;
         let writer: String = row.get(2)?;
-        let state: String = row.get(3)?;
-        let raw: String = row.get(4)?;
+        let raw: String = row.get(3)?;
+        let working: bool = row.get(4)?;
         let Ok(mut value) = serde_json::from_str::<Value>(&raw) else {
             continue;
         };
-        if state == "active" && value["status"] != "starting" {
+        if working && value["status"] != "starting" {
             value["status"] = Value::from("running");
         }
         let Some(session) = parse_session(&value) else {

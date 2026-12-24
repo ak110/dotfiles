@@ -217,6 +217,8 @@ def test_every_reader_gets_the_same_phase_and_receipt(tmp_path: pathlib.Path) ->
         phase = session_registry.resolve("a2-one", state_root=tmp_path).phase
         (agent,) = agents_db.launched(tmp_path)
         assert agent.working is (phase in session_registry.ACTIVE_PHASES)
+        row = agents_db.read("a2-one", tmp_path)
+        assert row is not None and row["status"] == ("running" if agent.working else "completed")
         assert agents_db.receivable("root", "root.json", None, tmp_path, parent=None) == {"a2-one": agent.awaited}
         return phase, agent.awaited
 
@@ -225,13 +227,14 @@ def test_every_reader_gets_the_same_phase_and_receipt(tmp_path: pathlib.Path) ->
         _create(connection)
         assert seen() == (phases.RUNNING, True)
         # ロックを持つrunnerがいない間も、次のrunnerが続けるので終わりとしない。  # pyfltr: allow-comment
-        agents_db.update(connection, "a2-one", state="active", conv_id="first", resume={}, row={"turn_seq": 1})
+        ended = {"turn_seq": 1, "status": "completed"}
+        agents_db.update(connection, "a2-one", state="active", conv_id="first", resume={}, row=ended)
         assert not agents_db.held(agents_db.lock_name("a2-one"), tmp_path)
         assert seen() == (phases.RUNNING, True)
         opening = agents_db.opening_request(connection, "a2-one")
         assert opening is not None
         agents_db.finish_turn(
-            connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"}, answers={opening: {}}
+            connection, "a2-one", turn_seq=1, row=ended, result={"status": "completed"}, answers={opening: {}}
         )
         assert seen() == (phases.ENDED, True)
         agents_db.consume(connection, [row["id"] for row in agents_db.pending_reports(connection, ["a2-one"])])
