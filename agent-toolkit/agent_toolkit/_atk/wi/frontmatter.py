@@ -15,10 +15,10 @@ from agent_toolkit._common import frontmatter
 from agent_toolkit._common.frontmatter import normalize_newlines
 
 __all__ = [
-    "bundled_adoptions",
+    "counted_adoptions",
     "decode_entry_text",
     "has_merge_branch",
-    "is_counted_adoption",
+    "is_bundle",
     "is_observation",
     "normalize_newlines",
     "parse_frontmatter",
@@ -48,30 +48,37 @@ def has_merge_branch(metadata: typing.Mapping[str, typing.Any]) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def bundled_adoptions(adopted: typing.Mapping[str, typing.Mapping[str, typing.Any]]) -> set[str]:
-    """採用済みAWI（名前と前付け）から、件数に数えないものを返す。束ねた元のAWIが別に数えられる代表である。
-
-    `merge_branch`は、引き渡しや単発の実装をした通常のAWIにも付くため、それだけでは除かない。
-    `implement`が先にあったAWIを代表へ束ねた時は、元のAWIが代表を`depends_on`に持つ。
-    pyfltr: allow-comment
-    """
-    return {
-        name
-        for origin, metadata in adopted.items()
-        if not has_merge_branch(metadata)
-        for name in metadata.get("depends_on") or ()
-        if origin < name and name in adopted and has_merge_branch(adopted[name]) and adopted[name].get("source") == "implement"
-    }
-
-
 def is_observation(metadata: typing.Mapping[str, typing.Any]) -> bool:
     """別のAWIの完成条件を公開後に確かめるだけのAWIかを返す。  pyfltr: allow-comment"""
     return bool(metadata.get(WI_OBSERVES_KEY))
 
 
-def is_counted_adoption(metadata: typing.Mapping[str, typing.Any]) -> bool:
-    """採用の件数に数えるAWIかを返す。マージ用と公開後の確認は、元の仕事と二重に数えるため外す。  pyfltr: allow-comment"""
-    return not has_merge_branch(metadata) and not is_observation(metadata)
+def is_bundle(metadata: typing.Mapping[str, typing.Any]) -> bool:
+    """`implement`が先にあったAWIを束ねた代表でありうるか。元のAWIがなければ、単発の実装である。  pyfltr: allow-comment"""
+    return metadata.get("source") == "implement" and has_merge_branch(metadata)
+
+
+def counted_adoptions(
+    adopted: typing.Mapping[str, typing.Mapping[str, typing.Any]],
+    origins: typing.Mapping[str, typing.Mapping[str, typing.Any]],
+) -> set[str]:
+    """採用したAWI（名前と前付け）のうち、1件の仕事と数えるものを返す。採用件数を出す全ての集計がこれを使う。
+
+    除くのは、公開後の確認だけのAWIと、束ねた元のAWIが別に数えられる代表である。
+    元のAWIは代表を`depends_on`に持ち、代表より先に登録されている。
+    `merge_branch`は、引き渡しや単発の実装をした通常のAWIにも付くため、それだけでは除かない。
+    `origins`には、元のAWIを探す採用済みのAWIを渡す。
+    全件を読む集計は同じ全件を、期間内だけを読む集計は`bundle_origins.read`の結果を渡す。
+    pyfltr: allow-comment
+    """
+    bundled = {
+        name
+        for origin, metadata in origins.items()
+        if not has_merge_branch(metadata) and not is_observation(metadata)
+        for name in metadata.get("depends_on") or ()
+        if origin < name and name in adopted and is_bundle(adopted[name])
+    }
+    return {name for name, metadata in adopted.items() if name not in bundled and not is_observation(metadata)}
 
 
 def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> str:

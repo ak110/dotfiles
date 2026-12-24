@@ -21,6 +21,7 @@ from typing import Any
 
 import draft_review_rounds
 import wi_review_findings
+from agent_toolkit._atk.wi import bundle_origins
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._common import agents_db, background_priority, display_time, host_homes, private_notes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
@@ -125,7 +126,12 @@ def lane_instances(
 
 
 def processed_wis(wi_dir: pathlib.Path, since: datetime.datetime, until: datetime.datetime) -> list[dict[str, Any]]:
+    """採用か不採用にした作業項目。束ねた代表は、費用を取り込みへ分けるために残し、`counted`で採用の件数から外す。
+
+    pyfltr: allow-comment
+    """
     found = []
+    adopted: dict[str, dict[str, Any]] = {}
     for path in sorted(wi_dir.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")):
         try:
             text = path.read_text(encoding="utf-8")
@@ -144,7 +150,12 @@ def processed_wis(wi_dir: pathlib.Path, since: datetime.datetime, until: datetim
             if parsed is not None and wi_frontmatter.is_observation(parsed[0]):
                 continue
             merge = parsed is not None and wi_frontmatter.has_merge_branch(parsed[0])
+            if state[1] == "adopted":
+                adopted[path.name] = parsed[0] if parsed is not None else {}
             found.append({"name": path.name, "state": state[1], "at": at, "repo": repo[1] if repo else None, "merge": merge})
+    counted = wi_frontmatter.counted_adoptions(adopted, bundle_origins.read(wi_dir, adopted))
+    for wi in found:
+        wi["counted"] = wi["name"] in counted
     return found
 
 

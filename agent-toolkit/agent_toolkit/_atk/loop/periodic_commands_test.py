@@ -584,13 +584,13 @@ def test_contended_queue_counts_adoptions_at_the_reported_revision(
     assert locked.queue_counts["処理量"] == normal["処理量"]
     assert locked.queue_counts["観測時刻"] == normal["観測時刻"]
     assert "放置" not in locked.queue_counts and locked.neglect is None
-    assert "非マージ採用 2件" in locked.text
+    assert "3時間の採用 2件" in locked.text
     monkeypatch.setattr(snapshot.process_loop_status, "_history_blobs", lambda *_: None)
     unreadable = queue.run(context)
     assert unreadable.queue_counts["処理量"] is None and "未確認" in unreadable.text
     queue.status["freshness"]["wi_queue_revision"] = git_repository.git_output(notes, "rev-list", "--max-parents=0", "HEAD")
     empty = queue.run(context)
-    assert empty.queue_counts["処理量"] == 0 and "非マージ採用 0件" in empty.text
+    assert empty.queue_counts["処理量"] == 0 and "3時間の採用 0件" in empty.text
 
 
 def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, queue: _Queue) -> None:

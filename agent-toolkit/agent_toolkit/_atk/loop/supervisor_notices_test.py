@@ -288,7 +288,7 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
         assert "使用中4、上限6、未割当40" in small and large.count("使用中4、上限6、未割当40") == 2
     assert text not in large and str(body) in large and "全文を読む" in large
     if key in {"queue", "merge_wait"}:
-        assert ("3時間の非マージ採用は今回4件" in large) is (key == "queue")
+        assert ("3時間の採用は今回4件" in large) is (key == "queue")
         for label, value in counts.items():
             if label != "処理量":
                 assert f"{label}{value}件（{value - 3:+d}）" in large

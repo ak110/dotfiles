@@ -179,14 +179,14 @@ def _throughput(item: PendingItem) -> str:
         stamp = counts.get("観測時刻")
         when = f"（{display_time.format_display_time(stamp, seconds=True)}観測）" if stamp is not None else ""
         kinds = "・".join(f"{key}{value}" for key in ADOPTION_KINDS if (value := counts.get(key)) is not None)
-        return f"3時間の非マージ採用は今回{actual}件{f'（{kinds}）' if kinds else ''}{when}。"
+        return f"3時間の採用は今回{actual}件{f'（{kinds}）' if kinds else ''}{when}。"
     last = item.get("last_throughput")
     previous = (
         f"前回成功{last['count']}件（{display_time.format_display_time(last['at'], seconds=True)}観測）"
         if last
         else "前回値なし"
     )
-    return f"3時間の非マージ採用は今回未確認、{previous}。"
+    return f"3時間の採用は今回未確認、{previous}。"
 
 
 def _capacity(item: PendingItem) -> str:

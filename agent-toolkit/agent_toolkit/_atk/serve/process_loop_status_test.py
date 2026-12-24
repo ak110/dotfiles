@@ -215,8 +215,7 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
     git("config", "user.name", "Fixture")
     git("config", "user.email", "fixture@example.test")
 
-    def adopt(name: str, at: int, *, merge: bool = False, kind: str = "") -> None:
-        extra = "merge_branch: feat/x\n" if merge else ""
+    def adopt(name: str, at: int, *, extra: str = "", kind: str = "") -> None:
         extra += f"kind: {kind}\n" if kind else ""
         (dated / name).write_text(
             f"---\ntype: awi\nstate: adopted\ntarget_repo: github.com/example/repo\n{extra}---\n# 件名\n", encoding="utf-8"
@@ -224,11 +223,12 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
         git("add", ".", at=at)
         git("commit", "-m", f"chore: process {name} (adopted)", at=at)
 
-    adopt("20261207-000000-001.md", now - 4 * 3600)
+    bundle = "source: implement\nmerge_branch: feat/x\n"
+    adopt("20261207-000000-001.md", now - 4 * 3600, extra="depends_on: [20261207-020000-001.md, 20261207-020000-002.md]\n")
     for index, kind in enumerate(("feature", "bug", ""), 1):
         adopt(f"20261207-010000-00{index}.md", now - 3600 * index + 60, kind=kind)
-    adopt("20261207-020000-001.md", now - 600, merge=True, kind="bug")
-    adopt("20261207-020000-002.md", now - 7200, merge=True)
+    adopt("20261207-020000-001.md", now - 600, extra=bundle, kind="bug")
+    adopt("20261207-020000-002.md", now - 7200, extra=bundle)
     (dated / "20261207-030000-001.md").write_text(
         "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/repo\n---\n# 件名\n", encoding="utf-8"
     )
@@ -239,8 +239,7 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
 
     loop_cli.print_throughput(tmp_path, now)
     assert (
-        "採用（マージ用AWIを除く）: 直近3時間 3件、直近30分 0件"
-        "（直近3時間の内訳は要望1・不具合1・種別なし1、マージ用AWIを含めると5件）"
+        "採用: 直近3時間 3件、直近30分 0件（直近3時間の内訳は要望1・不具合1・種別なし1、束ねた代表と公開後の確認を含めると5件）"
     ) in capsys.readouterr().out
 
     unreadable = tmp_path_factory.mktemp("unreadable-notes")

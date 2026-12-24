@@ -356,7 +356,7 @@ def test_prepare_extracts_fixed_record_problems_without_naming_them(
 def test_first_pass_stats_keeps_missing_and_denominator() -> None:
     row = {
         "kind": "cost-metrics-first-pass",
-        "stage": "ci",
+        "stage": "review",
         "observed_count": 0,
         "unknown_count": 1,
         "first_success_ratio": None,

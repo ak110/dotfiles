@@ -207,7 +207,7 @@ def test_thread_answers_are_identified_by_post_not_body(tmp_path: pathlib.Path) 
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-def test_adoption_window_ignores_merges_and_other_types(tmp_path: pathlib.Path) -> None:
+def test_adoption_window_ignores_checks_and_other_types(tmp_path: pathlib.Path) -> None:
     start = datetime.datetime(2026, 12, 10, tzinfo=datetime.UTC)
     end = start + datetime.timedelta(days=1)
     files = {}
@@ -215,7 +215,6 @@ def test_adoption_window_ignores_merges_and_other_types(tmp_path: pathlib.Path) 
         (
             ("awi", start, "kind: bug"),
             ("awi", end, ""),
-            ("awi", start, "merge_branch: fix/a"),
             ("awi", start, "observes: x.md"),
             ("uwi", start, ""),
         ),

@@ -11,7 +11,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._atk.wi import entries, filters, frontmatter, sections, uwi_thread
+from agent_toolkit._atk.wi import bundle_origins, entries, filters, frontmatter, sections, uwi_thread
 from agent_toolkit._common import json_lines, review_quality, session_review, skill_modes
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -235,12 +235,12 @@ def adoptions(notes: pathlib.Path, since: datetime.datetime, until: datetime.dat
     rows = entries.iter_entries(
         notes, ["adopted"], None, "awi", indexed=True, archive_states=["adopted"], since=since, until=until
     )
-    return {
-        path.name
+    adopted = {
+        path.name: (frontmatter.parse_frontmatter(text) or ({}, ""))[0]
         for path, _, text, state, kind in rows
-        if frontmatter.is_counted_adoption((frontmatter.parse_frontmatter(text) or ({}, ""))[0])
-        and filters.closed_matches(text, state, kind, since, until)
+        if filters.closed_matches(text, state, kind, since, until)
     }
+    return frontmatter.counted_adoptions(adopted, bundle_origins.read(notes, adopted))
 
 
 def _thread(text: str) -> uwi_thread.Thread | None:

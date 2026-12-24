@@ -69,10 +69,10 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
     counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now)
     short, long = counts["windows"]
     print(
-        f"採用（マージ用AWIを除く）: 直近3時間 {_count_text(long['adopted_regular'])}、"
+        f"採用: 直近3時間 {_count_text(long['adopted_regular'])}、"
         f"直近30分 {_count_text(short['adopted_regular'])}"
         f"（直近3時間の内訳は{process_loop_status.kinds_text(long['kinds'])}、"
-        f"マージ用AWIを含めると{_count_text(long['adopted'])}）"
+        f"束ねた代表と公開後の確認を含めると{_count_text(long['adopted'])}）"
     )
 
 

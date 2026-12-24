@@ -86,7 +86,7 @@ def test_adoption_leaves_the_unchecked_condition_in_a_dated_entry(notes: pathlib
     }
     assert _PROCEDURE in text and "## ユーザー発言の逐語引用\n\n> 警告を出さないで" in text
     assert readiness.calculate_readiness(notes, None).blocked_reasons[_NEW] == "cooldown-until"
-    assert not frontmatter.is_counted_adoption(created)
+    assert not frontmatter.counted_adoptions({_NEW: created}, {})
 
 
 def test_failed_check_becomes_an_ordinary_entry_to_fix(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:

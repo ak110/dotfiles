@@ -346,7 +346,7 @@ def _queue(context: Context) -> CommandResult:
         if isinstance(revision, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision):
             actual = _count_adoptions(context, counts, revision=revision)
         shown = "未確認" if actual is None else f"{actual}件"
-        report.outputs.append(f"3時間の非マージ採用 {shown}")
+        report.outputs.append(f"3時間の採用 {shown}")
         state = state_file.read(context.directory)
         report.outputs.append(merge_wait.previous_line(None if state is None else state.get("merge_wait"), context.now))
         report.outputs.append("WIキューの参考値（ローカル確定記録）: " + json.dumps(local_reference, ensure_ascii=False))

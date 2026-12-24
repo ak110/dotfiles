@@ -42,7 +42,7 @@ _FIELD_USES = {
     ),
     "observed_by": ("transitionsの採用の処理結果", "元のAWIの採用に、未確認の条件が残ることと分けた先を示す。手入力しない"),
     "observes": (
-        "frontmatter.is_observationとis_counted_adoption",
+        "frontmatter.is_observationとcounted_adoptions",
         "公開後の確認だけのAWIを、レーンの未割当と採用の件数から外し、元のAWIへつなぐ。手入力しない",
     ),
     "operation_approval": ("operation_permissions", "対象操作への回答と承認状態を結び付ける。手入力しない"),
