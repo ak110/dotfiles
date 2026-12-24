@@ -9,7 +9,7 @@ import datetime
 import logging
 import sqlite3
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from agent_toolkit._agents_server import (
@@ -391,16 +391,20 @@ def _default_role(session: SessionState) -> Literal["orchestrator", "delegate"]:
     return "orchestrator" if session.model_type == "cli" else "delegate"
 
 
-def _connection_choices(role: str) -> claude_connection.Candidates:
-    """失敗した会話が次に使える接続を返す。  pyfltr: allow-comment
+def connection_choices(
+    role: str, *, env: Mapping[str, str], payg_mode: config_resolution.PaygMode = "all"
+) -> claude_connection.Candidates:
+    """続きの仕事に使える接続を返す。  pyfltr: allow-comment
 
     週予算を確かめられない間は従量課金だけを外し、ほかの接続で仕事を続ける。
     """
     try:
-        return claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="all")
+        return claude_connection.candidates(role, env=env, payg_mode=payg_mode)
     except (OSError, ValueError, sqlite3.Error) as error:
+        if payg_mode == "only":
+            raise
         _LOG.warning("利用枠の観測を読めないため、従量課金を除いて次の接続を選びます: %s", error)
-        return claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="exclude")
+        return claude_connection.candidates(role, env=env, payg_mode="exclude")
 
 
 def _subscription_blocked(session: SessionState) -> bool:
@@ -468,7 +472,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     elif current == "inherit":
         choices = claude_connection.Candidates((claude_connection.Connection("inherit"),))
     else:
-        choices = _connection_choices(role)
+        choices = connection_choices(role, env=child_environment.inherited())
     session.claude_connection_failures[current] = str(original_error or result.get("agent_message") or "利用不能")
     order = [connection.kind for connection in choices.connections]
     connections = choices.connections

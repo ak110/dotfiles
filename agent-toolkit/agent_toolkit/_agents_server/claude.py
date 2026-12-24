@@ -93,7 +93,7 @@ def _avoid_empty_credits(
     selected: connection_settings.Connection, session: SessionState | None, env: Mapping[str, str]
 ) -> connection_settings.Connection:
     """直前の1時間に残高不足が分かっていれば、続きを始める接続を`credits`から次の接続へ替える。  pyfltr: allow-comment"""
-    choices = claude_connection.candidates("delegate", env=env).connections
+    choices = resume_waits.connection_choices("delegate", env=env, payg_mode=config_resolution.PAYG_MODE.get()).connections
     first = next(iter(api_credits.order(choices, _connection_kind, engine="claude")), selected)
     if first.kind == "credits" or session is not None and first.kind in session.claude_connection_failures:
         return selected

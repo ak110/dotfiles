@@ -206,7 +206,7 @@ def candidates(
 def outside_order(kind: str | None, role: str) -> bool:
     if kind == settings.LEGACY_API_KIND or not managed():
         return False
-    return (kind == "inherit" or kind in CONNECTION_KINDS) and kind not in connection_order("claude", role)
+    return (kind == "inherit" or kind in CONNECTION_KINDS) and not config_resolution.in_connection_order("claude", kind, role)
 
 
 def apply_current_settings(

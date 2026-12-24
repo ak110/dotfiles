@@ -585,6 +585,16 @@ def connection_order(
     return _apply_decided_payments(engine, tuple(kind for kind in order if kind in kinds))
 
 
+def in_connection_order(engine: str, kind: str | None, role: str) -> bool:
+    """この接続が、設定の使用順に含まれるかを返す。  pyfltr: allow-comment
+
+    週予算が決めるのは従量課金の可否だけなので、ほかの接続では読まない。読むと、予算の記録を読めない間、
+    従量課金を使わない会話の再開まで失敗する。
+    """
+    ignores_budget = kind != "payg" and PAYG_MODE.get() != "only"
+    return kind in connection_order(engine, role, payg_mode="exclude" if ignores_budget else None)
+
+
 def _decided_payments(engine: str) -> tuple[ConnectionKind, ...]:
     launch = _LAUNCH_CHOICE.get()
     if launch is None or launch[1][0] != engine:

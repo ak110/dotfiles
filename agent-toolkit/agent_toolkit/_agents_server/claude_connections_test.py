@@ -6,6 +6,7 @@ import os
 import pathlib
 import sqlite3
 import threading
+from collections.abc import Generator
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -275,7 +276,82 @@ async def test_credit_shortage_switch_does_not_wait_for_observation_db(
     assert (usage_observation.read_credit_shortage("claude") is not None) is writable
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+_CREDIT_SHORTAGE: dict[str, Any] = {
+    "status": "failed",
+    "error": {"message": "credit balance is too low"},
+    "agent_message": "",
+}
+
+
+def _credits_session(monkeypatch: pytest.MonkeyPatch, directory: pathlib.Path, payg_budget: str) -> state.SessionState:
+    """全種類の接続を設定し、クレジットで動く会話を返す。  pyfltr: allow-comment"""
+    config.save_mutable_settings(
+        {"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n", "claude_payg_env": "ANTHROPIC_API_KEY=payg-test\n"}
+    )
+    monkeypatch.setenv(config_settings.config_env_name("claude_payg_weekly_budget_usd"), payg_budget)
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
+    session = state.SessionState("blocked", str(directory), engine="claude", claude_connection="credits", model_type="execute")
+    session.availability_checked = True
+    return session
+
+
+@pytest.fixture(name="_short_lock_wait")
+def _short_lock_wait_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(usage_observation, "READ_LOCK_WAIT_SECONDS", 0.05)
+
+
+@contextlib.contextmanager
+def _observation_db(*, blocked: bool) -> Generator[None]:
+    usage_observation.record_credit_shortage("other", 1.0)
+    path = usage_observation.state_dir() / "usage-observations.sqlite3"
+    with contextlib.closing(sqlite3.connect(path, isolation_level=None)) as holder:
+        if blocked:
+            holder.execute("PRAGMA locking_mode=EXCLUSIVE")
+            holder.execute("BEGIN EXCLUSIVE")
+            holder.execute("CREATE TABLE blocking(value)")
+        yield
+
+
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend", "_short_lock_wait")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget", ["100", "0"])
+@pytest.mark.parametrize("start", ["credit_shortage", "subscription_reset", "credits", "payg"])
+async def test_work_resumes_without_payg_while_observation_db_is_blocked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, budget: str, start: str
+) -> None:
+    """観測DBが塞がっていても、選んだ接続で会話の再開まで進み、従量課金の会話だけは始めない。  pyfltr: allow-comment"""
+    session = _credits_session(monkeypatch, tmp_path, budget)
+    with _observation_db(blocked=True):
+        if start == "credit_shortage":
+            assert resume_waits.begin_usage_limit_wait(session, dict(_CREDIT_SHORTAGE))
+        elif start == "subscription_reset":
+            session.claude_connection = "subscription"
+            session.claude_subscription_retry_at = 1.0
+        elif start == "payg":
+            session.claude_connection = "payg"
+        async with claude.ClaudeServerManager() as backend:
+            started = AsyncMock(return_value=session)
+            monkeypatch.setattr(backend, "_start_owned_task", started)
+            with contextlib.closing(state.ResumePrompt("続行")) as prompt:
+                resuming = backend.resume(
+                    "blocked",
+                    prompt,
+                    str(tmp_path),
+                    model_type="execute",
+                    subscription_retry_at=session.claude_subscription_retry_at,
+                    existing_session=session,
+                )
+                if start == "payg":
+                    with pytest.raises(ValueError, match="database is locked"):
+                        await resuming
+                    started.assert_not_awaited()
+                    return
+                await resuming
+    assert started.await_args is not None
+    assert started.await_args.kwargs["connection_kind"] == ("credits" if start == "credits" else "subscription")
+
+
+@pytest.mark.usefixtures("agents_server_isolation", "_short_lock_wait")
 @pytest.mark.parametrize(("blocked", "expected"), [(False, ["subscription", "payg"]), (True, ["subscription"])])
 def test_credit_shortage_moves_on_while_observation_db_is_blocked(
     monkeypatch: pytest.MonkeyPatch,
@@ -288,25 +364,11 @@ def test_credit_shortage_moves_on_while_observation_db_is_blocked(
 
     2026-12-24、次の接続を選ぶ間に「database is locked」が起き、担当の仕事がfailedで終わった。
     """
-    config.save_mutable_settings(
-        {"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n", "claude_payg_env": "ANTHROPIC_API_KEY=payg-test\n"}
-    )
-    monkeypatch.setenv(config_settings.config_env_name("claude_payg_weekly_budget_usd"), "100")
-    monkeypatch.setattr(usage_observation, "READ_LOCK_WAIT_SECONDS", 0.05)
-    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
-    usage_observation.record_credit_shortage("other", 1.0)
-    session = state.SessionState("blocked", str(tmp_path), engine="claude", claude_connection="credits", model_type="execute")
-    session.availability_checked = True
+    session = _credits_session(monkeypatch, tmp_path, "100")
     kinds = []
-    path = usage_observation.state_dir() / "usage-observations.sqlite3"
-    with contextlib.closing(sqlite3.connect(path, isolation_level=None)) as holder:
-        if blocked:
-            holder.execute("PRAGMA locking_mode=EXCLUSIVE")
-            holder.execute("BEGIN EXCLUSIVE")
-            holder.execute("CREATE TABLE blocking(value)")
+    with _observation_db(blocked=blocked):
         for _ in range(2):
-            result = {"status": "failed", "error": {"message": "credit balance is too low"}, "agent_message": ""}
-            if resume_waits.begin_usage_limit_wait(session, result):
+            if resume_waits.begin_usage_limit_wait(session, dict(_CREDIT_SHORTAGE)):
                 kinds.append(session.claude_connection)
                 session.claude_connection_failures["subscription"] = "上限"
                 session.claude_connection = "credits"

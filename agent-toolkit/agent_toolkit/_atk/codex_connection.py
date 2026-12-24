@@ -115,7 +115,7 @@ def outside_order(provider: str | None, role: str, *, subscription_provider: str
     if not managed():
         return False
     kind = provider_kind(provider, subscription_provider=subscription_provider)
-    return kind is None or kind not in config.connection_order("codex", role)
+    return kind is None or not config_resolution.in_connection_order("codex", kind, role)
 
 
 def subscription_provider_for(provider: str | None) -> str | None:
