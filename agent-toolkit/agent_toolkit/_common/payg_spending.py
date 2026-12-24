@@ -306,6 +306,8 @@ class Spending:
                 request: amount
                 for request, amount in db.execute("SELECT request, amount FROM payg_recorded WHERE week=?", (_week(start),))
             }
+            sessions_read = {row.session_id for row in rows if row.session_id is not None}
+            boundaries = _boundaries(db, sessions_read)
         if held_only and all(row.actual is not None for row in rows):
             return True
         saved = {row.request: row.state for row in rows}
@@ -341,6 +343,14 @@ class Spending:
         if recorded or states:
             with self._write() as db:
                 assert db is not None
+                # 記録を読む間に会話の次の仕事が始まると、その応答を前の仕事に数えてしまうため、次の照会に任せる。
+                # pyfltr: allow-comment(判断の理由)
+                current = _boundaries(db, sessions_read)
+                moved = {
+                    row.request for row in rows if row.session_id and current[row.session_id] != boundaries[row.session_id]
+                }
+                recorded = [entry for entry in recorded if entry[0] not in moved]
+                states = [entry for entry in states if entry[-1] not in moved]
                 db.executemany(
                     "INSERT INTO payg_recorded VALUES (?, ?, ?, ?) ON CONFLICT(request, week) DO UPDATE"
                     " SET amount=excluded.amount, measured_at=excluded.measured_at WHERE excluded.measured_at>measured_at",
@@ -446,11 +456,11 @@ class Spending:
         with self._write() as db:
             assert db is not None
             self._execute_schema(db)
-            running, _ = _attempt(db, engine, launch, turn)
+            judged, _ = _attempt(db, engine, launch, turn)
         nonce = ""
         if shared:
             assert reserve_shared is not None
-            nonce = reserve_shared(status, 0 if running else _micro(estimate), margin)
+            nonce = reserve_shared(status, 0 if judged else _micro(estimate), margin)
         now = self._clock().timestamp()
         week = payg_budget.week_start_jst(self._clock()).timestamp()
         with self._write() as db:
@@ -459,6 +469,8 @@ class Spending:
             if shared:
                 if not db.execute("DELETE FROM payg_claim WHERE nonce=? AND expires>?", (nonce, now)).rowcount:
                     raise Refused(Check.AUTHORITY.explain("共有財布で起動の確認の期限が切れた"))
+                if judged and not running:
+                    raise Refused(Check.AUTHORITY.explain("共有財布で起動を確認する間に、続けるはずの仕事が終わった"))
             elif not status.unlimited and status.budget_usd is not None:
                 balance = _balance(db, engine, week)
                 used = max(balance.used, _micro(status.used_usd))
@@ -669,6 +681,16 @@ def _attempt(db: sqlite3.Connection, engine: str, launch: str, turn: str) -> tup
     if latest is None:
         return None, 1
     return (latest[0], latest[1]) if latest[2] else (None, latest[1] + 1)
+
+
+def _boundaries(db: sqlite3.Connection, sessions: set[str]) -> dict[str, list[tuple[str, float | None]]]:
+    return {
+        session: [
+            tuple(row)
+            for row in db.execute("SELECT request, closed_at FROM payg_turn WHERE session_id=? ORDER BY request", (session,))
+        ]
+        for session in sessions
+    }
 
 
 def _attributed(rows: list[_Row], charges: dict[str, payg_ledgers.Charges]) -> dict[str, int]:

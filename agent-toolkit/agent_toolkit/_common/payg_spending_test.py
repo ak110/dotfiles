@@ -568,6 +568,62 @@ def test_an_earlier_measurement_does_not_overwrite_a_later_one(
     assert spending.balance("claude") == (7_000_000, 3_000_000)
 
 
+@pytest.mark.parametrize("next_turn", ["payg", "other-connection"])
+def test_a_turn_begun_while_the_record_is_read_is_not_added_to_the_previous_one(
+    spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch, next_turn: str
+) -> None:
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    status = _status(budget=1000.0)
+    spending.end(spending.open(status, launch="s", turn="1", model="ten", role="delegate", session_id="s"), "finished")
+    begun = clock.now.timestamp()
+    responses = {"first": (begun, 1.0)}
+    interrupt = [True]
+
+    def charges(*_args: object, **_kwargs: object) -> dict[str, payg_ledgers.Charges]:
+        if interrupt.pop() if interrupt else False:
+            clock.now += datetime.timedelta(minutes=1)
+            if next_turn == "payg":
+                spending.open(status, launch="s", turn="2", model="ten", role="delegate", session_id="s")
+            else:
+                spending.leave("s")
+            responses["second"] = (clock.now.timestamp() + 5, 10.0)
+        return {"s": payg_ledgers.Charges(dict(responses), True)}
+
+    monkeypatch.setattr(payg_ledgers, "session_charges", charges)
+    spending.refresh("claude")
+    clock.now += datetime.timedelta(minutes=1)
+    spending.refresh("claude")
+    assert spending.balance("claude").used == (11_000_000 if next_turn == "payg" else 1_000_000)
+    with spending._read() as db:
+        assert db is not None
+        assert db.execute("SELECT actual FROM payg_turn WHERE turn='1'").fetchone()[0] == 1_000_000
+
+
+def test_a_shared_turn_that_ends_while_being_confirmed_is_not_reopened_without_its_estimate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(payg_spending.Spending, "estimate_usd", lambda *_: 5.0)
+    status = dataclasses.replace(_status(budget=9.0), shared_hosts=("peer",), wallet_protocol=True)
+    host = payg_spending.Spending(tmp_path / "a", "a", clock=_Clock())
+    asked: list[int] = []
+
+    def reserve(_status: payg_budget.PaygBudgetStatus, amount: int, margin: int) -> str:
+        if asked:
+            host.end(first, "failed")
+        asked.append(amount)
+        nonce = host.claim("claude", _MEMBERS, amount, margin)
+        assert host.issue(nonce, _MEMBERS, (host.observe(status, "a", _MEMBERS),))
+        return nonce
+
+    def start() -> payg_spending.Turn:
+        return host.open(status, launch="a", turn="1", model="m", role="r", reserve_shared=reserve)
+
+    first = start()
+    with pytest.raises(payg_spending.Refused, match="終わった"):
+        start()
+    assert asked == [5_000_000, 0]
+
+
 def test_start_is_allowed_exactly_while_the_shown_room_covers_it(
     tmp_path: pathlib.Path, spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
