@@ -219,7 +219,7 @@ def test_python_lookup_does_not_wait_for_uv_cache_cleanup(
     assert "更新出力" in result.stdout
 
 
-@pytest.mark.parametrize("arguments", [["logs"], ["--help"], ["--prune", "-h"]])
+@pytest.mark.parametrize("arguments", [["logs"], ["logs", "--request", "a"], ["--help"], ["--prune", "-h"]])
 @_POSIX
 def test_codex_logs_and_help_do_not_start_jobs(
     project: tuple[pathlib.Path, dict[str, str]],

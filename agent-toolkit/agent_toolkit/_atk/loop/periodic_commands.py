@@ -103,7 +103,7 @@ def _save_update_output(context: Context, result: dotfiles_update.UpdateResult, 
         f"{stamp:%Y-%m-%d %H:%M} 所要{result.seconds:.0f}秒、終了{result.exit_code}、"
         f"版の照合{result.versions}、候補{(result.candidate or '')[:12]}"
     )
-    atomic_write(path, f"{head}\n\n{result.output}\n\n## 保存ログ（update-dotfiles logs）\n{log}\n")
+    atomic_write(path, f"{head}\n\n{result.output}\n\n## 保存ログ（今回の更新だけ）\n{log}\n")
     for old in previous[_UPDATE_OUTPUTS - 1 :]:
         old.unlink(missing_ok=True)
     lines = [f"今回の出力: {path}", f"- {head}", "前の回の出力（新しい順）:"]
@@ -128,7 +128,8 @@ def _dotfiles_update(context: Context) -> CommandResult:
         atomic_write(mismatch, result.candidate)
     text = f"状態: {result.status}、候補: {result.candidate or 'なし'}、理由: {result.reason}"
     if result.seconds is not None:
-        return CommandResult(True, f"{text}\n\n{_save_update_output(context, result, dotfiles_update.saved_log(repo))}")
+        log = dotfiles_update.saved_log(repo, result.request)
+        return CommandResult(True, f"{text}\n\n{_save_update_output(context, result, log)}")
     return CommandResult(result.status == "failed" or result.selection == "error", text)
 
 

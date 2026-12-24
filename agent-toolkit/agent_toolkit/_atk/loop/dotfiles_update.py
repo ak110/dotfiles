@@ -8,7 +8,8 @@ import shutil
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable
+import uuid
+from collections.abc import Callable, Mapping
 from typing import Literal
 
 from agent_toolkit._atk.loop import children
@@ -24,6 +25,8 @@ _VERSION_ATTEMPTS = 3
 _VERSION_RETRY_SECONDS = 10
 _EXCERPT_LINES = 30
 _EXCERPT_CHARS = 2000
+# `libexec/update_dotfiles.py`の`_REQUEST_ENV`と同じ名前。 pyfltr: allow-comment(連動先)
+_REQUEST_ENV = "UPDATE_DOTFILES_REQUEST_ID"
 
 CandidateStatus = Literal["update", "up_to_date", "no_candidate", "error"]
 UpdateStatus = Literal["updated", "failed", "no_candidate", "up_to_date"]
@@ -49,9 +52,10 @@ class UpdateResult:
     versions: Literal["match", "mismatch", "error"] | None = None
     seconds: float | None = None
     output: str = ""
+    request: str | None = None
 
 
-CommandRunner = Callable[[list[str], pathlib.Path, float], subprocess.CompletedProcess[str]]
+CommandRunner = Callable[..., subprocess.CompletedProcess[str]]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -64,12 +68,16 @@ class _VersionResult:
 VersionProbe = Callable[[pathlib.Path, str, str], _VersionResult]
 
 
-def _default_run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+def _default_run(
+    argv: list[str], cwd: pathlib.Path, timeout: float, *, environment: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    extra = environment or {}
     if argv[1:2] == ["--published-head"] and loop_cgroup.in_service(os.getpid()):
         with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
             result = process_tree.run_with_timeout(
                 [*loop_cgroup.SCOPE, *argv],
                 cwd=cwd,
+                env={**os.environ, **extra},
                 timeout=timeout,
                 stdin=subprocess.DEVNULL,
                 stdout=output,
@@ -83,7 +91,7 @@ def _default_run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subproce
     return process_tree.run_with_timeout(
         argv,
         cwd=cwd,
-        env=repository_environment(),
+        env=repository_environment(**extra),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -329,17 +337,24 @@ def _full_output(completed: subprocess.CompletedProcess[str]) -> str:
     return redact_secrets("\n\n".join(sections)) or "出力なし"
 
 
-def saved_log(repo: pathlib.Path, *, run: CommandRunner = _default_run, command: str | None = None) -> str:
+def log_command(request: str) -> str:
+    return f"update-dotfiles logs --request {request}"
+
+
+def saved_log(repo: pathlib.Path, request: str | None, *, run: CommandRunner = _default_run, command: str | None = None) -> str:
+    unidentified = "今回の更新の保存ログを特定できない"
+    if request is None:
+        return f"{unidentified}: 更新の依頼番号がない"
     executable = command or update_command()
     if not executable:
-        return "読めない: update-dotfilesコマンドが見つからない"
+        return f"{unidentified}: update-dotfilesコマンドが見つからない"
     try:
-        completed = run([executable, "logs"], repo, _COMMAND_TIMEOUT)
+        completed = run([executable, "logs", "--request", request], repo, _COMMAND_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as error:
-        return f"読めない: {type(error).__name__}"
+        return f"{unidentified}: {type(error).__name__}"
     if completed.returncode != 0:
-        return f"読めない: {_failure_output(completed, f'終了コード{completed.returncode}')}"
-    return redact_secrets(completed.stdout.strip()) or "記録なし"
+        return f"{unidentified}: {_failure_output(completed, f'終了コード{completed.returncode}')}"
+    return redact_secrets(completed.stdout.strip()) or f"{unidentified}: 出力がない"
 
 
 def apply_update(
@@ -381,8 +396,14 @@ def apply_update(
             branch=selected.branch,
             reason="update-dotfilesコマンドが見つからない",
         )
+    request = uuid.uuid4().hex
     started = time.monotonic()
-    updated = run([executable, "--published-head", selected.candidate], repo, _UPDATE_TIMEOUT)
+    try:
+        updated = run(
+            [executable, "--published-head", selected.candidate], repo, _UPDATE_TIMEOUT, environment={_REQUEST_ENV: request}
+        )
+    except (subprocess.TimeoutExpired, process_tree.ReclaimError) as error:
+        raise RuntimeError(f"{error}（この回の保存ログ: `{log_command(request)}`）") from error
     seconds = time.monotonic() - started
     verification = version_probe(repo, selected.candidate, selected.branch)
     versions = (f"更新前の{selected.reason}、更新後の" if selected.reason else "") + f"版の照合: {verification.reason}"
@@ -397,6 +418,7 @@ def apply_update(
             versions=verification.status,
             seconds=seconds,
             output=_full_output(updated),
+            request=request,
         )
     return UpdateResult(
         "updated",
@@ -408,4 +430,5 @@ def apply_update(
         versions=verification.status,
         seconds=seconds,
         output=_full_output(updated),
+        request=request,
     )
