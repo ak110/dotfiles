@@ -349,3 +349,18 @@ async def test_web_push_reaches_only_signed_in_browsers(tmp_path: pathlib.Path, 
     assert push.notify("題", "./").subscribed == 1
     auth_store.end_session(token)
     assert push.notify("題", "./").subscribed == 0
+
+
+@pytest.mark.parametrize(
+    ("purpose", "host", "accepted"), [("login", "a", True), ("login", "b", False), ("register", "a", False)]
+)
+def test_challenge_is_used_once_for_its_purpose_and_host(purpose: str, host: str, accepted: bool) -> None:
+    attempts = auth._Attempts()  # noqa: SLF001
+    key = attempts.add("login", "a", None)
+    if accepted:
+        assert attempts.take(key, purpose, host).host == "a"
+    else:
+        with pytest.raises(ActionableError):
+            attempts.take(key, purpose, host)
+    with pytest.raises(ActionableError):
+        attempts.take(key, "login", "a")

@@ -129,6 +129,18 @@ def test_failed_transaction_leaves_no_change(tmp_path: pathlib.Path) -> None:
         assert len(agents_db.open_requests(connection, "a2-one")) == 1
 
 
+def test_second_writer_is_refused_before_it_reads(tmp_path: pathlib.Path) -> None:
+    # 読んだ後に書く処理が2つ同時に進むと、後の方が古い値を元に書く。 pyfltr: allow-comment
+    with (
+        agents_db.connect(tmp_path) as first,
+        agents_db.connect(tmp_path, wait=0) as second,
+        agents_db.transaction(first),
+        pytest.raises(sqlite3.OperationalError, match="locked"),
+        agents_db.transaction(second),
+    ):
+        pass
+
+
 def test_lock_is_released_when_holder_is_killed(tmp_path: pathlib.Path) -> None:
     script = (
         "import pathlib, sys, time\n"
