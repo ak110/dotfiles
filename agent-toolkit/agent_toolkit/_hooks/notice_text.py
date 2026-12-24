@@ -81,9 +81,9 @@ TASK_STOP_OWNER_MISMATCH = NoticeText(
     "起動時の主体から操作してください。",
 )
 GENERIC_AGENT_LAUNCH = NoticeText(
-    "汎用の担当を`Agent`で起動しようとした。`Agent`の担当は、人数の上限にもホストの負荷での待ちにも入らない。",
-    "同じ依頼を`agents_server`の`start_submit`（または`atk agents start-submit`）で出してください。"
-    "空きがなくても、順番が来れば始まります。"
+    "汎用の担当を`Agent`で起動しようとした。`Agent`の担当は、同時に動かす人数の上限に数えられない。",
+    "同じ依頼を`agents_server`の`start`（または`atk agents start`）で出してください。"
+    "満員で断られたら、`atk agents wait`で空きを待ってから頼み直します。"
     "`Agent`で代えてよい条件は`agent-toolkit:delegate/SKILL.md`「実行手段」にあります。"
     "当たる時は、依頼本文に`Agentを使う理由: <理由>`の行を足して出し直してください。",
 )

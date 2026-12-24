@@ -105,8 +105,6 @@ class StartResponse(TypedDict):
     root_session_id: NotRequired[str]
     launch_preference: NotRequired[object]
     warnings: NotRequired[list[str]]
-    admission_wait_seconds: NotRequired[float]
-    admission_limit: NotRequired[int]
     excluded_candidates: NotRequired[list[result_types.Candidate]]
     engine: NotRequired[str]
     model: NotRequired[str | None]
@@ -155,10 +153,6 @@ def public_start_response(response: Mapping[str, Any]) -> StartResponse:
         public["launch_preference"] = response["launch_preference"]
     if response.get("warnings"):
         public["warnings"] = response["warnings"]
-    for key in ("admission_wait_seconds", "admission_limit"):
-        # マシン全体の同時稼働数の上限で待たせた起動だけが持つ。依頼側が待ちの発生と時間を知るために公開する。
-        if key in response:
-            public[key] = response[key]
     if response.get("excluded_candidates"):
         public["excluded_candidates"] = response["excluded_candidates"]
         public["engine"] = response["engine"]
@@ -479,6 +473,4 @@ class ManagerResponses(manager_base.ManagerBase):
         previous_result = pending.take_previous_result()
         if previous_result:
             response["previous_result"] = state.PreviousResult(previous_result, pending.state)
-        admitted = dict(response)
-        admitted.update(vars(self).get("_admission_wait_fields", {}).pop(session.session_id, {}))
-        return admitted
+        return dict(response)

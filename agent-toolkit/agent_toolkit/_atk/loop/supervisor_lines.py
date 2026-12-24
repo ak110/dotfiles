@@ -70,6 +70,11 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
             f"{head} 前の伝言（{carried}）が{item.get('session')}へ渡ったか確かめられなかった。送り直していない。"
             f"処置した伝言IDと状態を確かめ、処置していない項目だけを処置する。本文 {item.get('body') or '（残っていない）'}"
         )
+    if "vacancy" in item:
+        return (
+            f"{head} 満員で断られていた担当を始められる空きができた。その時に一番始めたい仕事を頼む。"
+            "先に他の会話が始めて断られたら、また空いた時に知らせる。"
+        )
     if "lost" in item:
         return (
             f"{head} 待機記録が古い行を畳んだため、"

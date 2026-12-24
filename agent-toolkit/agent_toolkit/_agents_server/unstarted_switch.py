@@ -4,7 +4,6 @@ import logging
 import typing
 
 from agent_toolkit._agents_server import (
-    admission,
     configured_model,
     engine_availability,
     manager_start_lifecycle,
@@ -52,10 +51,9 @@ async def switch(manager: ManagerStart, session: SessionState) -> SessionState |
         # 最初の応答より前のやり直しのため、Claudeの週次枠の保護は起動の時に決めた区分で判定する。  pyfltr: allow-comment
         with (
             manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(session.claude_quota_new_work),
-            admission.REPLY_AWAITED.set(False),
             resume_waits.FAILED_CONNECTIONS.set(failed),
         ):
-            response = await manager._start_with_admission(
+            response = await manager._start_conversation(
                 session.model_type,
                 request.prompt,
                 session.cwd,

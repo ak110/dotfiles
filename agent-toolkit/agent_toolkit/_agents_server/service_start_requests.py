@@ -24,6 +24,7 @@ from agent_toolkit._agents_server.session_errors import (
     START_NOT_CREATED_EXCEPTION_KEY,
     START_NOT_CREATED_KEY,
     START_NOT_CREATED_NEXT_ACTION_KEY,
+    refused_full,
     start_not_created_evidence,
     stated_next_action,
 )
@@ -34,7 +35,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._agents_server import admission, runner_client
+lazy from agent_toolkit._agents_server import runner_client
 
 _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。pending・unknownの間は別のIDで起動し直さない"
@@ -55,6 +56,9 @@ def note_start_result(
 ) -> tuple[bytes | None, CallToolResult]:
     if not result.is_error or not result.content or not isinstance(detail := result.content[0], TextContent):
         return None, result
+    if refused_full(result.structured_content):
+        # 満員は時間がたてば変わるため、同じ入力の出し直しを止めない。  # pyfltr: allow-comment
+        return previous, result
     role = arguments.get("subagent_md_path")
     mode = arguments.get("mode") or agents_server_tools.default_start_mode(
         subagent_md_path=role, prompt=arguments.get("prompt"), whole_contract_path=arguments.get("whole_contract_path")
@@ -74,6 +78,29 @@ def note_start_result(
             update={"content": [detail.model_copy(update={"text": f"{detail.text}\n{hint}"}), *result.content[1:]]}
         )
     return fingerprint, result
+
+
+class _Full(Exception):
+    """満員で断られた受付。要求の記録を残さず、同じ要求IDで出し直せる。  pyfltr: allow-comment"""
+
+    def __init__(self, result: CallToolResult) -> None:
+        text = "\n".join(item.text for item in result.content if isinstance(item, TextContent))
+        super().__init__(text)
+        self.reason = redact_secrets(text.partition("\n次の操作:")[0])
+        self.next_action = redact_secrets((result.structured_content or {}).get(START_NOT_CREATED_NEXT_ACTION_KEY) or "")
+
+    def response(self, request_id: str) -> CallToolResult:
+        value = {
+            "request_id": request_id,
+            "request_status": "full",
+            "diagnostics": [self.reason],
+            "next_action": f"{self.next_action}。この要求は残っていないので、同じ要求IDで出し直せる",
+        }
+        return CallToolResult(
+            content=[TextContent(type="text", text=json.dumps(value, ensure_ascii=False))],
+            structured_content=value,
+            is_error=True,
+        )
 
 
 def settle_failure(record: service_types.StartRecord, outcome: object) -> service_types.StartRecord | None:
@@ -246,6 +273,8 @@ class StartRequests:
         task.add_done_callback(self._finished)
         try:
             return _response(request_id, await asyncio.shield(receipt))
+        except _Full as full:
+            return full.response(request_id)
         except asyncio.CancelledError:
             receipt.cancel()
             raise
@@ -281,7 +310,12 @@ class StartRequests:
             return
         # 担当の行ができる前に答えると、答えた直後に受付のプロセスが終わった時に依頼が消える。  # pyfltr: allow-comment
         with runner_client.ON_ACCEPTED.set(accept):
-            settled = await self._run(path, record, params, start)
+            try:
+                settled = await self._run(path, record, params, start)
+            except _Full as full:
+                if not receipt.done():
+                    receipt.set_exception(full)
+                return
         accept(settled)
 
     def _reserve(
@@ -330,14 +364,19 @@ class StartRequests:
         start: Callable[[CallToolRequestParams], Awaitable[Any]],
     ) -> service_types.StartRecord:
         try:
-            with runner_client.REQUEST_ID.set(path.name), admission.REPLY_AWAITED.set(False):
+            with runner_client.REQUEST_ID.set(path.name), runner_client.REPLY_AWAITED.set(False):
                 result = await start(params)
+            if isinstance(result, CallToolResult) and result.is_error and refused_full(result.structured_content):
+                await run_file_operation(path.unlink, missing_ok=True)
+                raise _Full(result)
             if (settled := settle_failure(record, result)) is not None:
                 record = settled
             elif isinstance(result, CallToolResult) and (data := result.structured_content) and data.get("session_id"):
                 record = service_types.started(record, cast("service_types.StartResult", data))
             else:
                 record = service_types.unknown(record)
+        except _Full:
+            raise
         except Exception as error:  # noqa: BLE001  # 成否を記録へ残し、例外ログに残す
             record = settle_failure(record, error) or record
             if record["state"] == "failed":
@@ -469,7 +508,10 @@ def register_start_request_tools(mcp: AgentsServerMCP) -> None:
     @mcp.tool(
         name="start_submit",
         title="委譲起動の非同期受付",
-        description="起動枠やバックエンドを待たずに受付する。同じID・同じ入力を再提示しても再起動しない。",
+        description=(
+            "バックエンドを待たずに受付する。同じID・同じ入力を再提示しても再起動しない。"
+            "満員ならrequest_statusをfullとして断り、要求を残さないので、同じIDで出し直せる。"
+        ),
         annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True),
         structured_output=True,
     )

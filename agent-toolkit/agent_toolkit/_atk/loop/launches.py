@@ -60,6 +60,9 @@ def ensure(supervisor_id: str, key: str, arguments: Callable[[], LaunchArguments
         )
         # 受付の応答を失っても、受け付けたかは同じ要求IDの記録で決める。  # pyfltr: allow-comment
         current = _status(supervisor_id, rid)
+        if current.state == "not_found" and _full(submitted.stdout):
+            # 次の点検で同じIDを頼み直す。失敗と違い、担当も受付の記録も作られていない。  # pyfltr: allow-comment
+            return Launch("pending", rid, detail="満員のため断られた")
         if current.state == "not_found":
             return Launch("failed", rid, detail=f"起動を受け付けなかった: {children.tail(submitted, 400)}")
     return current
@@ -78,6 +81,14 @@ def _status(supervisor_id: str, rid: str) -> Launch:
     if result.returncode != 0:
         raise ValueError(f"起動の記録を照会できない（{rid}）: {children.tail(result, 300)}")
     return _parse(rid, children.json_output(result))
+
+
+def _full(output: str) -> bool:
+    try:
+        value = json.loads(output)
+    except ValueError:
+        return False
+    return isinstance(value, dict) and value.get("request_status") == "full"
 
 
 def _known_state(value: object) -> TypeGuard[State]:

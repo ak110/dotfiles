@@ -20,6 +20,7 @@ from contextlib import ExitStack
 from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
 
 from agent_toolkit._agents_server import (
+    admission,
     continuation_wait,
     delegation_ownership,
     logging_config,
@@ -62,6 +63,16 @@ _POLL_SCHEDULE = ((30.0, 1.0), (120.0, 2.0))
 _POLL_MAX_SECONDS = 5.0
 _LOCK_WAIT_SECONDS = 0.5
 """1回の確認で結果と記録のロックを待つ上限。取れないものは次の確認へ回す。  pyfltr: allow-comment"""
+
+_VACANCY_SECONDS = 10.0
+"""満員で断られた会話が、空いたかを確かめる間隔。1回ごとに全会話の状態を数えるため、結果の確認より長くする。
+
+pyfltr: allow-comment
+"""
+_VACANCY_NEXT_ACTION = (
+    "満員で断られていた担当を始められる。その時に一番始めたい仕事を頼む。先に他の会話が始めて断られたら、もう一度待つ"
+)
+_STILL_FULL_NEXT_ACTION = "満員で断られた起動は、まだ始められない。同じ`atk agents wait`を再発行し、空きを待つ"
 
 
 def _poll_seconds(elapsed: float) -> float:
@@ -187,7 +198,8 @@ def wait_for_result(
     回収できたものは1件1行で出力する。出力した行の鍵は記録へ追記し、記録済みの終了と通知は再び案内しない。
     対象は、自身の書込主体の状態ファイルへ載るsession、終了時の結果ファイルが残るsession、待機対象の登録簿にあるsession、
     移譲で引き取ったsessionである。
-    対象が0件なら待機しても新着が生じないため、標準エラーへ理由を書いて終了コード10で終わる。
+    満員で起動を断られた会話では、担当を始められる空きも待ち、空いたら`status: vacancy`の行を書いて終わる。
+    対象が0件で空きも待っていなければ、待機しても新着が生じないため、標準エラーへ理由を書いて終了コード10で終わる。
     待機上限までに新着がなければ`status: running`の行を書いて終了コード3で終わる。
     `deadline`（`time.monotonic`の時刻）を渡すと、先行する待機のロックの取得と待機の両方をその時刻で打ち切る。
     """
@@ -229,7 +241,12 @@ def wait_for_result(
         return fail(message, code, next_action=next_action)
     ordered_ids = sorted(origins)
     own_sessions = wait_status.read_sessions(route.own_status_path)
-    if not ordered_ids and not route.runner_targets() and (not route.own_status_path.exists() or own_sessions is not None):
+    if (
+        not ordered_ids
+        and not route.runner_targets()
+        and (not route.own_status_path.exists() or own_sessions is not None)
+        and not route.refused()
+    ):
         if (
             root_resolution is not None
             and root_resolution.root_session_id == route.root_session_id
@@ -308,6 +325,8 @@ class _Route:
         self.writer = writer
         self.recipient = recipient
         self.runner_agent = runner_agent
+        self.asker = runner_agent or recipient
+        self.vacancy_due = 0.0
         self.state_root = state_root
         self.own_status_path = shared_layout.status_directory(root_session_id, state_root) / writer
         self.result_directory = shared_layout.results_directory(root_session_id, state_root)
@@ -329,6 +348,18 @@ class _Route:
             recipient_session_id=self.recipient,
             memo=self.memo,
         )
+
+    def refused(self) -> bool:
+        return admission.refused(self.asker, self.state_root)
+
+    def announce_vacancy(self, now: float) -> bool:
+        if self.asker is None or now < self.vacancy_due:
+            return False
+        self.vacancy_due = now + _VACANCY_SECONDS
+        with admission.vacancy(self.asker, self.state_root) as vacant:
+            if vacant:
+                print(json.dumps({"status": "vacancy", "next_action": _VACANCY_NEXT_ACTION}, ensure_ascii=False), flush=True)
+        return vacant
 
     def runner_targets(self) -> list[str]:
         return runner_wait.targets(self.root_session_id, self.writer, self.recipient, self.state_root, parent=self.runner_agent)
@@ -419,6 +450,7 @@ class _Route:
                     session_registry.resolve(session_id, state_root=self.state_root).phase in session_registry.END_PHASES
                     for session_id in ordered_ids
                 )
+                and not self.refused()
             ):
                 released_interruptions.extend(
                     item
@@ -458,6 +490,9 @@ class _Route:
                 _LOG.info("wait_return reason=collected runner_count=%d", delivered)
                 return WaitExit.COLLECTED
             now = time.monotonic()
+            if self.announce_vacancy(now):
+                _LOG.info("wait_return reason=vacancy asker=%s", self.asker)
+                return WaitExit.COLLECTED
             remaining = deadline - now
             if remaining <= 0:
                 return self.timeout([*ordered_ids, *runner_ids])
@@ -499,7 +534,12 @@ class _Route:
             if elapsed.get(selected) is not None:
                 response["seconds_since_start"] = elapsed[selected]
         running = self.running_sessions(ordered_ids)
-        response["next_action"] = _timeout_next_action(elapsed, running)
+        if self.refused():
+            response["next_action"] = _STILL_FULL_NEXT_ACTION
+            if ordered_ids:
+                response["next_action"] += f"。{_timeout_next_action(elapsed, running)}"
+        else:
+            response["next_action"] = _timeout_next_action(elapsed, running)
         session_listing.add_activity_summary(response, _activity_summary(running.values()))
         awaiting = continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root)
         print(

@@ -23,7 +23,6 @@ from collections.abc import Mapping
 import psutil
 
 from agent_toolkit._agents_server import (
-    admission,
     backends,
     logging_config,
     runner_answers,
@@ -40,7 +39,6 @@ from agent_toolkit._common import (
     process_tree,
     runtime_environment,
 )
-from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
 POLL_SECONDS = 0.2
@@ -103,12 +101,12 @@ class Runner(RequestHandler):
                     self.reopening = self.session is None or self.session.result_available
                     work = self._send(request["id"], body)
                 case "interrupt" | "close" if starting:
-                    # 許可を待つ起動だけを取り消し、始まった起動は成立してから中断する。  # pyfltr: allow-comment
-                    self.gone.set()
+                    # まだ会話を開いていない起動だけを取り消し、始まった起動は成立してから中断する。  # pyfltr: allow-comment
+                    self.stopped.set()
                     continue
                 case "interrupt" | "close" if self.reopening and self._busy("send"):
-                    # 許可を待つ再開だけを取り消す。始まった再開は、途中で止めると追送の返答を失う。  # pyfltr: allow-comment
-                    self.gone.set()
+                    # まだ開いていない再開だけを取り消す。始まった再開は、止めると追送の返答を失う。  # pyfltr: allow-comment
+                    self.stopped.set()
                     continue
                 case "interrupt" | "close":
                     work = self._interrupt(request["id"], body, close=request["kind"] == "close" or bool(body.get("stop")))
@@ -193,24 +191,7 @@ class Runner(RequestHandler):
                 self.fail(_LOST_START)
                 return
             self._restore()
-            token = admission.CALLER_GONE.set(self.gone)
-            watch = asyncio.create_task(self._watch_stops())
-            try:
-                response = await self.manager.send_message(
-                    self.conv_id, unread_sends.attach(_CONTINUE, unread.values()), excludes_admission_wait=True
-                )
-            except ActionableError as error:
-                if not isinstance(error.__cause__, admission.CallerGone):
-                    raise
-                # 次に追送を受けた時は、中断で終えた状態から続ける。  # pyfltr: allow-comment
-                self.manager.expired_sessions.pop(self.conv_id, None)
-                self._stop_unresumed()
-                return
-            finally:
-                admission.CALLER_GONE.reset(token)
-                watch.cancel()
-                await asyncio.gather(watch, return_exceptions=True)
-                self.gone.clear()
+            response = await self.manager.send_message(self.conv_id, unread_sends.attach(_CONTINUE, unread.values()))
             if self.session is None:
                 raise RuntimeError(f"続きの指示を配送できない: {response.get('error') or response['delivery']}")
             self.save(force=True)
@@ -219,12 +200,6 @@ class Runner(RequestHandler):
 
     def _stops(self) -> list[sqlite3.Row]:
         return [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["kind"] in agents_db.STOPS]
-
-    async def _watch_stops(self) -> None:
-        """再開の許可を待つ間に止める依頼が届いたら、待つのをやめさせる。  pyfltr: allow-comment"""
-        while not self._stops():
-            await asyncio.sleep(POLL_SECONDS)
-        self.gone.set()
 
     def _stop_unresumed(self) -> None:
         """止める依頼が残る担当を、会話を起こさずに中断で終える。  pyfltr: allow-comment
@@ -262,7 +237,6 @@ class Runner(RequestHandler):
         )
 
     async def run(self) -> None:
-        admission.AGENT.set(self.agent_id)
         listener = self._dirty_listener
         add_touch_listener(listener, sessions=self.manager.sessions, on_session=self._touched)
         try:
@@ -301,7 +275,7 @@ class Runner(RequestHandler):
         self.tasks = {key: task for key, task in self.tasks.items() if self._unanswered(key)}
         session = self.session
         if session is not None and self._switchable(session):
-            # 空きを待つ間も中断の依頼を受け付けるよう、周回を止めずに始め直す。  # pyfltr: allow-comment
+            # 始め直す間も中断の依頼を受け付けるよう、周回を止めずに始め直す。  # pyfltr: allow-comment
             self.switching = asyncio.create_task(self._switch(session))
             return False
         if session is not None and not session.result_available:
@@ -329,7 +303,6 @@ class Runner(RequestHandler):
 
     async def _switch(self, session: SessionState) -> None:
         """始まる前に断られた最初のturnを、結果にせず次の候補か接続で始め直す。  pyfltr: allow-comment"""
-        # 失敗した会話を作業中に数えたまま、次の会話の許可を待たない。  # pyfltr: allow-comment
         self.save(force=True)
         with self._new_conversation(self.opening):
             successor = await unstarted_switch.switch(self.manager, session)

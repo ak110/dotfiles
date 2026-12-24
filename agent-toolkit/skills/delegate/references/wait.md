@@ -7,7 +7,8 @@
 | 待機対象 | 待機手段 |
 | --- | --- |
 | 自分が`agents_server`で起動したか、`handoff_from`か引き取りで受け継いだ子 | `atk agents wait`（単独コマンドで実行） |
-| 常駐の`process-loop`のオーケストレーターが起動した子 | 待たずにturnを終え、スーパーバイザーの通知で再開する |
+| 満員で断られた起動の空き | 同じ`atk agents wait`（待つ担当がいなくても待てる。`status: vacancy`の行が出たら頼み直す） |
+| 常駐の`process-loop`のオーケストレーターが起動した子と、断られた起動の空き | 待たずにturnを終え、スーパーバイザーの通知で再開する |
 | Claude Code `Agent` / バックグラウンドタスク | 完了通知（必要に応じ`atk wait-background`） |
 | Codex組み込み委譲 / `exec_command` | `wait_agent` / 同一ターン内の`write_stdin`・`functions.wait` |
 | ユーザー回答待ちUWI | 背景での`atk wi wait --uwi <ファイル名> --timeout <秒>` |
@@ -43,7 +44,8 @@ CIは`agent-toolkit:publish-changes`の`wait-ci`で待ち、その他は完了�
 
 ### 起動の成否が不明な時
 
-`start_submit`の結果が`unknown`なら、起動を依頼したセッションで同じ要求IDを`start_status`に渡して照会し、分かるまで別のIDで起動しない。
+`start_submit`の結果が`full`なら、担当も受付の記録も作られていないので、空いた後に同じ要求IDで出し直せる。
+`unknown`なら、起動を依頼したセッションで同じ要求IDを`start_status`に渡して照会し、分かるまで別のIDで起動しない。
 一覧にないことや時間切れだけでは、起動しなかったとは扱わない。
 `started`は起動の成立だけを示すので、担当の状態は返った`session_id`を`show`で確かめる。
 過去の受付は、状態ディレクトリの`services/agents-server/start-requests/<要求ID>`と`agents-server.log`で確かめる。

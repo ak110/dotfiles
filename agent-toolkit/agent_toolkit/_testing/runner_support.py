@@ -153,6 +153,38 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
         thread.join()
 
 
+class Hold:
+    """担当のプロセスを、会話を開く直前で止める。  pyfltr: allow-comment"""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.entered = threading.Event()
+        self.opened = threading.Event()
+        self.opened.set()
+        for name in ("start", "start_handoff", "send_message"):
+            monkeypatch.setattr(runner_manager.RunnerManager, name, self._held(getattr(runner_manager.RunnerManager, name)))
+
+    def close(self) -> None:
+        self.entered.clear()
+        self.opened.clear()
+
+    def _held(self, operation: Any) -> Any:
+        async def held(*args: Any, **options: Any) -> Any:
+            self.entered.set()
+            while not self.opened.is_set():
+                await asyncio.sleep(0.01)
+            return await operation(*args, **options)
+
+        return held
+
+
+@pytest.fixture(name="hold")
+def _hold(monkeypatch: pytest.MonkeyPatch, place: Place) -> Generator[Hold]:
+    del place
+    hold = Hold(monkeypatch)
+    yield hold
+    hold.opened.set()
+
+
 @contextlib.asynccontextmanager
 async def conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **environment: str

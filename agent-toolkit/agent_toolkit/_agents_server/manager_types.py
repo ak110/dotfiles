@@ -70,31 +70,8 @@ class Resolved(TypedDict):
 type LauncherRecord = Unresolved | Missing | Unreadable | Ambiguous | Resolved
 
 
-class WaitingTicket(TypedDict):
-    pid: int
-    host_session_id: str | None
-    agent_id: str | None
-    requested_at: float
-    new: bool
-    """担当を増やす起動。追送・再開・交代では偽。  pyfltr: allow-comment"""
-    load_wait: NotRequired[bool]
-    """直前の判定で、人数の上限でなくホストの負荷だけを理由に待った。  pyfltr: allow-comment"""
-
-
-class AdmittedTicket(TypedDict):
-    pid: int
-    host_session_id: str | None
-    agent_id: str | None
-    admitted_at: float
-
-
 class Empty(TypedDict, closed=True):
     pass
-
-
-class AdmissionWait(TypedDict):
-    admission_wait_seconds: float
-    admission_limit: str
 
 
 class NewLaunch(TypedDict):
@@ -146,8 +123,6 @@ class StartFields(TypedDict):
     excluded_candidates: NotRequired[list[ExcludedCandidate]]
     root_session_id: NotRequired[str]
     persistence_warnings: NotRequired[list[dict[str, str]]]
-    admission_wait_seconds: NotRequired[float]
-    admission_limit: NotRequired[str]
 
 
 class Started(StartFields):

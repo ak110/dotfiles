@@ -11,7 +11,6 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from agent_toolkit._agents_server import (
-    admission,
     antigravity,
     backends,
     child_registry_reads,
@@ -23,6 +22,7 @@ from agent_toolkit._agents_server import (
     launch_requests,
     manager_registry,
     manager_types,
+    opening_guard,
     result_contract,
     resume_waits,
     shared_layout,
@@ -49,7 +49,6 @@ from agent_toolkit._agents_server.resume_waits import (
     is_background_completion_wait,
     is_final_response_with_unobserved_children,
 )
-from agent_toolkit._agents_server.session_errors import AdmissionWaitCancelled
 from agent_toolkit._agents_server.state import PreviousResult, ResumePrompt, SessionResumeState, SessionState
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_wait_background_outputs_async
 from agent_toolkit._atk import claude_connection, codex_connection, launch_admission_port
@@ -64,18 +63,6 @@ from agent_toolkit._common.delivery_class import RESENDABLE
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
-
-
-def admission_wait_fields(manager: object) -> dict[str, manager_types.Empty | manager_types.AdmissionWait]:
-    return vars(manager).setdefault("_admission_wait_fields", {})
-
-
-def note_admission_wait(session: SessionState, ticket: admission.Admission) -> None:
-    fields = ticket.response_fields()
-    if fields:
-        session.last_action = (
-            f"マシン全体の同時稼働数の上限で{fields['admission_wait_seconds']}秒待って再開した（{fields['admission_limit']}）"
-        )
 
 
 class ResumeDeferred(ActionableError):
@@ -141,39 +128,27 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 if codex_provider_retry and isinstance(backend, codex.AppServerManager)
                 else backend.send_message
             )
-        ticket = None
         if session.status != "running":
-            launcher_id = await run_file_operation(self.launcher_session_id)
-            try:
-                ticket = await admission.acquire(launcher_id, state_root=self._state_root(), model_type=session.model_type)
-            except asyncio.CancelledError as exc:
-                raise AdmissionWaitCancelled(*exc.args) from exc
-        try:
-            # 同じ入力の順序の中で判定し、送信が例外なく終わってから記録する。  pyfltr: allow-comment
-            prefix = await run_file_operation(
-                launch_prompts.resource_prefix,
-                session.context_deliveries,
-                "server",
-                SERVER_PLUGIN_ROOT,
-                session.engine,
-                session.cwd,
-            )
-            body = prefix.apply(prompt)
-            if child_delivery is None:
-                if not cli_recovery and isinstance(backend, antigravity.AntigravityManager):
-                    result = await backend.send_message(session, body, delivery_id=delivery_id)
-                else:
-                    result = await send(session, body)
+            opening_guard.check()
+        # 同じ入力の順序の中で判定し、送信が例外なく終わってから記録する。  pyfltr: allow-comment
+        prefix = await run_file_operation(
+            launch_prompts.resource_prefix,
+            session.context_deliveries,
+            "server",
+            SERVER_PLUGIN_ROOT,
+            session.engine,
+            session.cwd,
+        )
+        body = prefix.apply(prompt)
+        if child_delivery is None:
+            if not cli_recovery and isinstance(backend, antigravity.AntigravityManager):
+                result = await backend.send_message(session, body, delivery_id=delivery_id)
             else:
-                assert isinstance(backend, claude.ClaudeServerManager)
-                result = await backend.send_message(session, body, child_delivery=child_delivery)
-            session.context_deliveries.record(prefix)
-        finally:
-            if ticket is not None:
-                ticket.release()
-
-        if ticket is not None:
-            note_admission_wait(session, ticket)
+                result = await send(session, body)
+        else:
+            assert isinstance(backend, claude.ClaudeServerManager)
+            result = await backend.send_message(session, body, child_delivery=child_delivery)
+        session.context_deliveries.record(prefix)
         return result
 
     async def _child_result_is_terminal(self, session_id: str) -> bool:
@@ -790,33 +765,22 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 provider_args["state_provider"] = resume_state.codex_state_provider
             if resume_state.engine in {"claude", "codex"}:
                 provider_args["handoff_prompt"] = resume_state.prompt
-            # 止まっているsessionを再び動かす追送も、マシン全体の同時稼働数の上限に空きが出るまで待つ。
-            ticket = await admission.acquire(
-                await run_file_operation(self.launcher_session_id),
-                state_root=self._state_root(),
-                model_type=resume_state.model_type,
-            )
-            try:
-                with startup_features.selection(resume_state.startup_profile):
-                    session = await backend.resume(
-                        session_id,
-                        prompt,
-                        resume_state.cwd,
-                        resume_state.model,
-                        resume_state.effort,
-                        model_type=resume_state.model_type,
-                        launch_kind=resume_state.launch_kind,
-                        excluded_candidates=resume_state.excluded_candidates,
-                        turn_seq=resume_state.turn_seq,
-                        fast_mode=resume_state.fast_mode,
-                        request_prompt=resume_state.prompt,
-                        **provider_args,
-                    )
-            finally:
-                ticket.release()
-
-            admission_wait_fields(self)[session_id] = ticket.response_fields()
-            note_admission_wait(session, ticket)
+            opening_guard.check()
+            with startup_features.selection(resume_state.startup_profile):
+                session = await backend.resume(
+                    session_id,
+                    prompt,
+                    resume_state.cwd,
+                    resume_state.model,
+                    resume_state.effort,
+                    model_type=resume_state.model_type,
+                    launch_kind=resume_state.launch_kind,
+                    excluded_candidates=resume_state.excluded_candidates,
+                    turn_seq=resume_state.turn_seq,
+                    fast_mode=resume_state.fast_mode,
+                    request_prompt=resume_state.prompt,
+                    **provider_args,
+                )
             model_output_observed = session.model_output_observed or resume_state.model_output_observed
             session_registry.LaunchInfo.of(resume_state).apply_to(session)
             session.model_output_observed = model_output_observed

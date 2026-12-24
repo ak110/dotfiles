@@ -42,6 +42,8 @@ OPENINGS: tuple[Kind, ...] = ("start", "replace")
 STOPS: tuple[Kind, ...] = ("interrupt", "close")
 REPORTS: tuple[Kind, ...] = ("result", "notice")
 RETENTION = datetime.timedelta(days=30)
+REFUSAL_PREFIX = "refused:"
+"""満員で断った会話の記録（`agents_capacity`）の、`settings`の鍵の先頭。  pyfltr: allow-comment"""
 OPEN_STATES: tuple[State, ...] = ("starting", "active")
 
 _SCHEMA = """
@@ -715,7 +717,7 @@ def public_status(connection: sqlite3.Connection, selected: sqlite3.Row, recorde
     if selected["state"] == "done" and any(
         request["kind"] == "replace" for request in open_requests(connection, selected["id"])
     ):
-        # 新しい会話が空きを待つ間に、前の会話の終わりを担当の終わりと見せない。  # pyfltr: allow-comment
+        # 新しい会話が始まる前に、前の会話の終わりを担当の終わりと見せない。  # pyfltr: allow-comment
         return "starting"
     live = recorded in {"starting", "running"}
     if selected["state"] == "active" and not live:
@@ -934,6 +936,9 @@ def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None
         for table, column in (("messages", "agent_id"), ("conversations", "agent_id"), ("agents", "id")):
             connection.executemany(f"DELETE FROM {table} WHERE {column}=?", [(row["id"],) for row in removed])  # noqa: S608 -- 表と列は固定
         connection.execute("DELETE FROM settings WHERE key LIKE 'announced:%' AND value<?", (limit,))
+        connection.execute(
+            "DELETE FROM settings WHERE key GLOB ? AND json_extract(value, '$.at')<?", (f"{REFUSAL_PREFIX}*", limit)
+        )
     for row in removed:
         # IDは使い回さないため、行を消した後のロックファイルを使うプロセスはいない。  # pyfltr: allow-comment
         files = [_lock_path(lock_name(row["id"]), state_root)]

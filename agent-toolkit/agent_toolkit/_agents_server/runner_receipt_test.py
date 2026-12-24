@@ -7,13 +7,11 @@ import os
 import pathlib
 import uuid
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
-    admission,
     mcp_tools,
     runner_answers,
     runner_client,
@@ -240,9 +238,7 @@ def test_start_still_running_after_its_receiver_stopped_stays_pending(tmp_path: 
 async def test_submission_is_answered_after_the_agent_is_saved(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """受付済みと答えた直後に受付のプロセスが終わっても、担当が1つだけ、待つ上限なしで動く。  pyfltr: allow-comment"""
-    acquire = AsyncMock(wraps=admission.acquire)
-    monkeypatch.setattr(admission, "acquire", acquire)
+    """受付済みと答えた直後に受付のプロセスが終わっても、担当が1つだけ動く。  pyfltr: allow-comment"""
     request_id = str(uuid.uuid4())
     requests = service_start_requests.StartRequests(tmp_path, service_transport.process_identity(os.getpid()))
     arguments = {
@@ -274,7 +270,6 @@ async def test_submission_is_answered_after_the_agent_is_saved(
         status = (await requests.call("root-session", inquiry, start)).structured_content
         assert status is not None and (status["request_status"], status["session_id"]) == ("started", agent_id)
     assert len(place.prompts) == 1
-    assert [call.kwargs["wait_limit"] for call in acquire.await_args_list] == [None]
 
 
 @pytest.mark.parametrize("failed", [False, True])

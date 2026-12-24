@@ -105,7 +105,7 @@ def test_simultaneous_starts_begin_one_review(tmp_path: Path) -> None:
     def begin(process: str) -> bool:
         store = allocation.Store(tmp_path, "test-work", clock=_Clock())
         ready.wait()
-        return store.begin_review(allocation.Materials(at=_NOW), process, lambda _: True)
+        return store.begin_review(allocation.Materials(at=_NOW), process, lambda _: True) is not None
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(begin, ("first", "second"))) == [False, True]

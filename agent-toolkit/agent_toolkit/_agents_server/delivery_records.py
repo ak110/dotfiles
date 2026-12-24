@@ -200,14 +200,14 @@ class DeliveryRecords:
             self.not_delivered(session_id, delivery_id, attempt)
             raise
 
-    def record_before_admission(self, session_id: str, delivery_id: str, attempt: str) -> None:
+    def record_before_opening(self, session_id: str, delivery_id: str, attempt: str) -> None:
         self.settle(
             session_id,
             delivery_id,
             "not_delivered",
             attempt=attempt,
-            stage="before_admission",
-            reason="起動枠が許可される前に呼び出し元が去った",
+            stage="before_opening",
+            reason="会話を開く前に中断か破棄の依頼が届いた",
         )
 
     def record_delivery_response(

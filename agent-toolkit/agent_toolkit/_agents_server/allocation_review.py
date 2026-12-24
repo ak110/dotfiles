@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import (
     logging_config,
     retained_results,
     service_transport,
+    session_errors,
     turn_state,
 )
 from agent_toolkit._common import (
@@ -31,7 +32,7 @@ from agent_toolkit._common import (
 )
 lazy from agent_toolkit._agents_server import direct
 lazy from agent_toolkit._atk import config_resolution, usage_control, usage_materials
-lazy from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
+lazy from agent_toolkit._common import usage_allocation, usage_forecast, usage_observation, usage_settings
 
 _ROLE, _CHECK_ROLE = allocation_trigger.ROLES
 _CHECKED_NAME = "allocation-reset-check.json"
@@ -41,7 +42,7 @@ _REJECTION_LIMIT = 2000
 type Dispatch = Callable[[Any, CallToolRequestParams], Awaitable[Any]]
 
 
-def _begin(process: str) -> bool:
+def _begin(process: str) -> usage_allocation.ReviewState | None:
     store = usage_control.local_store()
     materials = usage_materials.review_materials(usage_materials.synchronize(store))
     return store.begin_review(materials, process, service_transport.process_alive)
@@ -136,7 +137,8 @@ async def _review(process: str, dispatch: Dispatch) -> None:
     保存しなかった見直しの後に確認担当が保存し直すと、前の判断を新しい週窓の確認済みにするためである。
     """
     try:
-        if not await asyncio.to_thread(_begin, process):
+        previous = await asyncio.to_thread(_begin, process)
+        if previous is None:
             return
         reason: str | None = "見直しのプロセスが途中で停止"
         session_id = None
@@ -152,6 +154,9 @@ async def _review(process: str, dispatch: Dispatch) -> None:
             choice = await asyncio.to_thread(_reset_choice)
             if reviewed > before and choice is not None and not _same_choice(choice, await asyncio.to_thread(_checked)):
                 await _check(dispatch, choice, reviewed)
+        except _Full:
+            # 頼み直す会話がないため、次に担当を始める時の見直しへ回す。  # pyfltr: allow-comment
+            await asyncio.to_thread(usage_control.local_store().withdraw_review, process, previous)
         except Exception as error:  # noqa: BLE001 -- 元の委譲の成否から切り離し、機密を含み得る例外の本文は保存しない
             reason = f"見直しの起動または終了確認に失敗（{type(error).__name__}）"
         finally:
@@ -186,6 +191,10 @@ async def _check(dispatch: Dispatch, before: tuple[str, float, bool], reviewed: 
         )
         return
     await asyncio.to_thread(_record_checked, confirmed)
+
+
+class _Full(Exception):
+    """満員のため、見直しか確認の担当を始められなかった。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -270,6 +279,8 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
         while True:
             result = await dispatch(None, request)
             if not isinstance(result, CallToolResult) or result.is_error:
+                if isinstance(result, CallToolResult) and session_errors.refused_full(result.structured_content):
+                    raise _Full
                 return _Result(f"見直しの{request.name}要求が拒否された{_rejection(result)}")
             details = result.structured_content or {}
             if details.get("status") in turn_state.TERMINAL_STATUSES:

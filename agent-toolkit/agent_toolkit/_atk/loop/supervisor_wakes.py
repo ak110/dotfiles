@@ -22,6 +22,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_URGENT,
     DELIVERY_DEADLINE_SECONDS,
     UNDELIVERED_LIMIT,
+    VACANCY_SECONDS,
     WAKE_TIMEOUT_SECONDS,
     Delivery,
     Outcome,
@@ -72,6 +73,7 @@ class Wakes(Inbox):
     """起こしの組み立てと配送。`Supervisor`が継承する。  pyfltr: allow-comment"""
 
     _accepted_policies: tuple[str, str] | None = None
+    _vacancy_checked_at: float = float("-inf")
 
     def _with_policies(self, text: str, attempt: WakeAttempt) -> str:
         if self.box is None:
@@ -170,6 +172,8 @@ class Wakes(Inbox):
         assert st.orchestrator is not None
         if st.wake_attempts:
             return "continue"
+        if not in_turn or info.result_held:
+            self._offer_vacancy(now)
         items = list(st.pending)
         # 監査役の結果は返却の本文を含むので末尾に置く。  # pyfltr: allow-comment
         # 画面は最初の監査の行より前の行を他の項目として数える。  # pyfltr: allow-comment
@@ -262,6 +266,19 @@ class Wakes(Inbox):
         self._save()
         self._settle_wakes(now)
         return "continue"
+
+    def _offer_vacancy(self, now: float) -> None:
+        """満員で断られた担当を始められる空きがあれば、項目として残す。  pyfltr: allow-comment
+
+        turnの途中で確かめると、届くまでの間に空きが他の会話へ渡るため、すぐに起こせる時だけ確かめる。
+        """
+        if now - self._vacancy_checked_at < VACANCY_SECONDS or any("vacancy" in item for item in self.state.pending):
+            return
+        self._vacancy_checked_at = now
+        with self.ops.vacancy() as vacant:
+            if vacant:
+                self.state.pending.append({"id": f"vacancy-{int(now)}", "vacancy": True, "queued_at": now})
+                self._save()
 
     def _accept_wake(self, attempt: WakeAttempt) -> None:
         """渡った伝言を反映する。turnの途中の送信でなければ、新しいturnが始まっている。  pyfltr: allow-comment"""

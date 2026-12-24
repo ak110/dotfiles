@@ -99,7 +99,7 @@ def test_resend_guidance_matches_the_id_reservation(wake: bool, admission: bool)
     assert records.reserve("dest", ident, attempt=token) is None
     response = {"delivery": "reply_failed", "label": "担当"}
     if admission:
-        records.record_before_admission("dest", ident, token)
+        records.record_before_opening("dest", ident, token)
         evidence = records.receipt("dest", ident)
         assert evidence is not None
         public = responses.public_send_message_response({**response, "delivery_evidence": evidence})

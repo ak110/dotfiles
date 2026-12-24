@@ -288,9 +288,9 @@ def _advance_one(
         row.pop("since")
         row.pop("failure", None)
     elif launch.state == "pending":
-        # 受け付けた起動は、空きを待つ間も取り消されず後で始まる。待った時間では失敗にしない。  # pyfltr: allow-comment
+        # 満員で断られた起動は、次の点検で同じ要求を頼み直す。待った時間では失敗にしない。  # pyfltr: allow-comment
         row["since"] = now
-        row["status"] = "未処理（公開担当の起動待ち。受け付け済みで、空きができしだい始まる）"
+        row["status"] = "未処理（公開担当の起動待ち。空きができしだい始まる）"
     elif launch.state == "failed" or now - row["since"] >= supervisor_records.LAUNCH_TIMEOUT_SECONDS:
         _launch_ended(directory, supervisor_id, key)
         row["attempt"] += 1

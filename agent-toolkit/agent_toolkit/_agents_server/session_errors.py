@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import logging
 import typing
@@ -72,6 +71,8 @@ START_FAILURE_KINDS = ("no_candidates", "quota_exhausted", "unavailable")
 
 
 START_NOT_CREATED_KEY = "start_not_created"
+FULL_STAGE = "full"
+"""満員か負荷で断った時の、作成前の段階の名前。頼み直せば始められる。  pyfltr: allow-comment"""
 START_NOT_CREATED_EXCEPTION_KEY = "start_not_created_exception"
 START_NOT_CREATED_NEXT_ACTION_KEY = "start_not_created_next_action"
 
@@ -87,6 +88,11 @@ def confirm_before_creation(stage: str) -> typing.Generator[None]:
     except Exception as error:
         mark_start_not_created(error, stage)
         raise
+
+
+def refused_full(structured: typing.Mapping[str, object] | None) -> bool:
+    """ツールの誤り応答の構造化欄が、満員か負荷で断られた起動を示すか。  pyfltr: allow-comment"""
+    return structured is not None and structured.get(START_NOT_CREATED_KEY) == FULL_STAGE
 
 
 def start_not_created_evidence(error: BaseException | None) -> tuple[str, str] | None:
@@ -150,10 +156,6 @@ class StartInputError(ActionableError):
 
 
 class ActionableTimeoutError(ActionableError, TimeoutError):
-    pass
-
-
-class AdmissionWaitCancelled(asyncio.CancelledError):
     pass
 
 

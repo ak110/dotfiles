@@ -12,6 +12,7 @@ import sys
 import time
 import uuid
 from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
 
 from agent_toolkit._atk import candidate_exclusions
@@ -371,6 +372,13 @@ class Operations(Protocol):
         """`since`に拒否されたClaudeの利用枠が、解除予定より前に回復したか。  pyfltr: allow-comment"""
         ...
 
+    def vacancy(self) -> AbstractContextManager[bool]:
+        """満員で断られたオーケストレーターの頼み直しが、今なら通るかを渡す。  pyfltr: allow-comment
+
+        通ると渡した時は、抜けた後に知らせ済みとする。
+        """
+        ...
+
     def publishing_place(self) -> bool:
         """この場所が、場所の間で1回でよい定期の仕事を担うか（`publication_scope.publishing_place`）。
 
@@ -399,10 +407,7 @@ Outcome = Literal["continue", "stop"]
 UNDELIVERED_LIMIT = 2
 """続けてこの回数渡せなかった会話は、伝言を受け取れないとみなして交代する。  pyfltr: allow-comment"""
 WAKE_TIMEOUT_SECONDS = 900
-"""会話が動かないまま伝言を受け取らない時間がこの長さに達したら交代する。  pyfltr: allow-comment
-
-起動枠の空きを待つ間も含む。
-"""
+"""会話が動かないまま伝言を受け取らない時間がこの長さに達したら交代する。  pyfltr: allow-comment"""
 FAILURE_WINDOW_SECONDS = 3600
 """この時間内に`supervisor.FAILURE_LIMIT`回オーケストレーターが止まったら、起こし直しを休む。  pyfltr: allow-comment"""
 FAILURE_PAUSE_SECONDS = 1800
@@ -416,6 +421,8 @@ FAILURE_NOTICE_SECONDS = 1800
 
 伝言を受け取らない会話の交代（`WAKE_TIMEOUT_SECONDS`）と起動の待ち（`LAUNCH_TIMEOUT_SECONDS`）で解けない失敗だけを通知する長さにする。
 """
+VACANCY_SECONDS = 10.0
+"""満員で断られたオーケストレーターへ知らせる空きを確かめる間隔。1回ごとに全会話の状態を数える。  pyfltr: allow-comment"""
 LATE_LAUNCH_SECONDS = 3600
 """見限った起動を点検のたびに照会する時間。  pyfltr: allow-comment"""
 LATE_LAUNCH_INTERVAL_SECONDS = 600
@@ -526,6 +533,8 @@ class PendingItem(TypedDict, total=False):
     last_throughput: dict[str, int] | None
     drain: Literal["start", "resumed", "remains"]
     remains: list[str]
+    vacancy: bool
+    """満員で断られた担当を始められる空きができた。  pyfltr: allow-comment"""
 
 
 class DrainState(TypedDict):

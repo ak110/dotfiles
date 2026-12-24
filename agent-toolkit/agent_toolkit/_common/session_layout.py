@@ -12,7 +12,10 @@ CODEX_AUTO_RESET_DIRECTORY_NAME = "codex-auto-reset"
 """今の実装は使わないが、旧版が残した領域を会話のディレクトリと取り違えないよう予約名に残す。  pyfltr: allow-comment"""
 SETTINGS_DIRECTORY_PREFIX = "settings-"
 RESERVED_DIRECTORY_NAMES = frozenset({"aliases", "sessions", "compaction", "admission", CODEX_AUTO_RESET_DIRECTORY_NAME})
-"""状態ディレクトリ直下でrootに属さない管理用ディレクトリの名前（索引・session登録簿・計測記録・起動待ち）。"""
+"""状態ディレクトリ直下でrootに属さない管理用ディレクトリの名前（索引・session登録簿・計測記録・起動の判定の排他）。
+
+pyfltr: allow-comment
+"""
 
 
 def status_directory(root_session_id: str, state_root: pathlib.Path | None = None) -> pathlib.Path:

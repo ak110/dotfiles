@@ -52,7 +52,7 @@ def _runner_entry(agent: agents_db.Launched) -> Entry:
         cwd=agent.cwd,
         server_instances=(),
         readable=True,
-        # 許可を待つ起動はまだ作業を始めていないため、保留に数えない。  # pyfltr: allow-comment
+        # 会話が始まる前の起動はまだ作業を始めていないため、保留に数えない。  # pyfltr: allow-comment
         pending=agent.working and agent.state != "starting",
         claimed=False,
         released=agent.state == "closed",

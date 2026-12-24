@@ -10,7 +10,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, cast
 
 from agent_toolkit._agents_server import (
-    admission,
     advice_request,
     backends,
     engine_availability,
@@ -22,6 +21,7 @@ from agent_toolkit._agents_server import (
     launch_requests,
     manager_start_lifecycle,
     manager_types,
+    opening_guard,
     plugin_root,
     result_contract,
     session_identity,
@@ -134,7 +134,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         explicit_role_model: bool = False,
     ) -> manager_types.Started:
         launch_requests.validate_start_label(label)
-        return await self._start_with_admission(
+        return await self._start_conversation(
             model_type,
             prompt,
             cwd,
@@ -146,7 +146,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             explicit_role_model=explicit_role_model,
         )
 
-    async def _start_with_admission(
+    async def _start_conversation(
         self,
         model_type: str,
         prompt: str,
@@ -180,15 +180,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                 validate_prompt(prompt)
                 validate_cwd(cwd)
             async with self._lane_worker(prompt, cwd, launch_kind, replaces=replaces):
-                with confirm_before_creation("launch_admission"):
-                    ticket = await admission.acquire(
-                        await run_file_operation(self.launcher_session_id),
-                        state_root=self._state_root(),
-                        model_type=model_type,
-                        # 後任への交代と候補の切り替えは、動いている仕事を続ける。  # pyfltr: allow-comment
-                        new=replaces is None,
-                        wait_limit=admission.START_WAIT_SECONDS if admission.REPLY_AWAITED.get() else None,
-                    )
+                with confirm_before_creation("opening_guard"):
+                    opening_guard.check()
                 creation = _CreationProgress()
                 try:
                     retry_after_override = True
@@ -216,11 +209,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     if not creation.possible and start_not_created_evidence(error) is None:
                         mark_start_not_created(error, "candidate_preparation")
                     raise
-                finally:
-                    ticket.release()
-            if fields := ticket.response_fields():
-                response["admission_wait_seconds"] = fields["admission_wait_seconds"]
-                response["admission_limit"] = fields["admission_limit"]
         except BaseException as error:
             if future is not None and not future.done():
                 future.set_exception(error)

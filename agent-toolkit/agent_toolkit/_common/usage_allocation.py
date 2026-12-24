@@ -366,20 +366,31 @@ class Store:
             db.execute(_REVIEW_TABLE)
             yield db
 
-    def begin_review(self, current: Materials, process: str, alive: Callable[[str], bool]) -> bool:
-        """見直しが動いておらず、材料が変わっていれば、この材料で始めたと記録する。  pyfltr: allow-comment
+    def begin_review(self, current: Materials, process: str, alive: Callable[[str], bool]) -> ReviewState | None:
+        """見直しが動いておらず、材料が変わっていれば、この材料で始めたと記録し、前の記録を返す。始めなければNoneを返す。
 
-        途中で止まっても、同じ材料では始め直さない。
+        途中で止まっても、同じ材料では始め直さない。満員で始められなかった時だけ、前の記録を`withdraw_review`へ渡して戻す。
+
+        pyfltr: allow-comment
         """
         with self._writing() as db:
             review = _read_review(db, self._environment).observed(alive)
             if review.process is not None:
-                return False
+                return None
             if not review.due(_read(db, self._environment).snapshot.last_decision, current):
-                return False
+                return None
             started = review.model_copy(update={"materials": current.over(review.materials), "process": process})
             _write_review(db, self._environment, started)
-            return True
+            return review
+
+    def withdraw_review(self, process: str, previous: ReviewState) -> None:
+        """満員で断られた見直しを始めなかったことにし、材料が変わらなくても次の契機で頼み直せるようにする。
+
+        pyfltr: allow-comment
+        """
+        with self._writing() as db:
+            if _read_review(db, self._environment).process == process:
+                _write_review(db, self._environment, previous)
 
     def finish_review(self, process: str, failure: str | None, session_id: str | None = None) -> None:
         with self._writing() as db:

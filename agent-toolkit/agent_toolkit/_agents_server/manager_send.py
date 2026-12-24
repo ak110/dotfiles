@@ -11,12 +11,12 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, cast
 
 from agent_toolkit._agents_server import (
-    admission,
     codex_resume_state,
     delivery_records,
     launch_requests,
     manager_start,
     manager_types,
+    opening_guard,
     responses,
     result_projection,
     retained_results,
@@ -31,8 +31,6 @@ from agent_toolkit._agents_server.launch_requests import wrap_delivery_body
 from agent_toolkit._agents_server.launch_requests_preflight import require_working_directory
 from agent_toolkit._agents_server.manager_base import PendingResume
 from agent_toolkit._agents_server.session_errors import (
-    ActionableTimeoutError,
-    AdmissionWaitCancelled,
     SessionOwnerGoneError,
 )
 from agent_toolkit._agents_server.state import (
@@ -70,9 +68,7 @@ class ManagerSend(manager_start.ManagerStart):
         supplement: str | None = None,
         new_assignment: bool = False,
         delivery_id: str | None = None,
-        excludes_admission_wait: bool = False,
     ) -> dict[str, Any]:
-        """`excludes_admission_wait`は、起動枠を待つ時間を`timeout`に数えない。  pyfltr: allow-comment"""
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
             raise delivery_class.mark(
                 ActionableError(
@@ -101,12 +97,9 @@ class ManagerSend(manager_start.ManagerStart):
         before = self.sessions.get(session_id)
         prior_turn = None if before is None else before.turn_seq
         reply_token = _REPLY_AT_TIMEOUT.set(None)
-        deadline_token = admission.DEADLINE.set(None)
         attempt = wake or (uuid.uuid4().hex if delivery_id is not None else None)
         try:
-            async with asyncio.timeout(float(timeout)) as deadline:
-                if excludes_admission_wait:
-                    admission.DEADLINE.set(deadline)
+            async with asyncio.timeout(float(timeout)):
                 return dict(
                     await self._send_message_response(
                         session_id,
@@ -134,25 +127,15 @@ class ManagerSend(manager_start.ManagerStart):
                         }
                     ],
                 }
-            if isinstance(exc.__cause__, AdmissionWaitCancelled):
-                if delivery_id is not None and attempt is not None:
-                    self._deliveries().record_before_admission(session_id, delivery_id, attempt)
-                raise delivery_class.mark(
-                    ActionableTimeoutError(
-                        f"send_message timed out: {session_id}; message was not delivered (waiting for a slot)",
-                        next_action="同じ内容で`send_message`を再送できる。起動枠の待ちが続く場合は`timeout`を延ばす",
-                    ),
-                    delivery_class.RESENDABLE,
-                ) from exc
             raise delivery_class.mark(
                 delivery_records.undetermined_timeout(session_id, delivery_id), delivery_class.UNDETERMINED
             ) from exc
-        except admission.CallerGone as exc:
+        except opening_guard.OpeningStopped as exc:
             if delivery_id is not None and attempt is not None:
-                self._deliveries().record_before_admission(session_id, delivery_id, attempt)
+                self._deliveries().record_before_opening(session_id, delivery_id, attempt)
             raise delivery_class.mark(
                 ActionableError(
-                    f"send_message cancelled: {session_id}; message was not delivered (caller left while waiting for a slot)",
+                    f"send_message cancelled: {session_id}; message was not delivered (stopped before resuming)",
                     next_action="同じ内容で`send_message`を再送できる",
                 ),
                 delivery_class.RESENDABLE,
@@ -186,7 +169,6 @@ class ManagerSend(manager_start.ManagerStart):
             raise
         finally:
             _REPLY_AT_TIMEOUT.reset(reply_token)
-            admission.DEADLINE.reset(deadline_token)
             sends.discard(task)
             if not sends:
                 self._active_sends.pop(session_id, None)

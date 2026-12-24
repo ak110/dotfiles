@@ -229,7 +229,7 @@ class Audits(FailureStreaks):
             if (early := self._claim_early_end(launch.session_id)) is not None:
                 self._receive_audit(*early, now)
         elif launch.state == "pending":
-            # 受け付けた起動は空きを待った後に始まるので、待った時間では見限らない。  # pyfltr: allow-comment
+            # 満員で断られた起動は次の点検で頼み直すので、待った時間では見限らない。  # pyfltr: allow-comment
             return
         else:
             if launch.state != "failed":

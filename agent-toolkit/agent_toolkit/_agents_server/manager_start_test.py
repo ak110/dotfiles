@@ -461,5 +461,3 @@ if TYPE_CHECKING:
         started["status"] = "running"
         started["status"] = "unknown"  # ty: ignore[invalid-assignment]
         del started["session_id"]  # ty: ignore[invalid-argument-type]
-        manager_types.AdmittedTicket(pid=1, host_session_id=None, agent_id=None, admitted_at=0.0)
-        manager_types.AdmittedTicket(pid=1, host_session_id=None, agent_id=None)  # ty: ignore[missing-typed-dict-key]

@@ -160,6 +160,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 次はモデルが起こさないか固定するか、モデルの外にあるため、括弧内の試験が直接確かめる。
 
 - 枠の見込み（`quota_pressed`）は偽に固定し、使用量の目安を超える会話は起こさない（`supervisor_delivery_test.py`、`process_loop_status_test.py`、`context_policy_test.py`）。
+- 満員で断られた担当の空きの知らせは起こさない（`supervisor_test.py`）。
+  空きはロックの中で1回だけ渡り、項目として残した後の配送は他の項目と同じである。
 - 回復を観測できない種類のClaudeの枠（`seven_day_overage_included`など）は起こさず、枠は5時間枠に固定する。
   この種類では300秒ごとの確認でなく、30分ごとに起動を試し直す（`supervisor_usage_wait_test.py`）。
 - 実装候補の枯渇は起こさない（`supervisor_audit_test.py`、`supervisor_notices_test.py`）。
