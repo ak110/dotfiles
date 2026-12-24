@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.wi_layout import DATED_NAME, WI_TYPES
 
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
@@ -104,6 +104,6 @@ def records(notes: Path, names: Iterable[str] | None = None) -> dict[str, Record
     except (OSError, ValueError, TypeError, RecursionError) as error:
         raise ActionableError(
             f"完了WIの退避台帳を読み取れません: {path}: {error}",
-            next_action="private-notesのGit履歴と台帳を比較し、破損した月の台帳を復旧してください",
+            next_action=for_error(error, hint="private-notesのGit履歴と台帳を比較し、破損した月の台帳を復旧してください"),
         ) from error
     return result

@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-import functools
 import os
 import pathlib
 import re
 import subprocess
 import time
+from collections.abc import Callable
 from typing import Any, Literal, NotRequired, TypedDict
 from urllib.parse import quote, urlsplit
 
-from agent_toolkit._atk import config_settings, wait_ci_unrelated
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wait_ci_records import (
     _GH_JSON_FIELDS,
     _INFERRED_GITLAB_HOST,
@@ -19,9 +19,7 @@ from agent_toolkit._atk.wait_ci_records import (
     RepositoryTarget,
     RunDiscovery,
     RunListError,
-    RunListFn,
     RunRecord,
-    WaitRunListFn,
 )
 from agent_toolkit._common import json_command as _json_command
 from agent_toolkit._common.rejection import Check
@@ -30,7 +28,7 @@ from agent_toolkit._git import forge_cli as _forge_cli
 from agent_toolkit._git import remote as _git_remote
 
 
-def _parse_repository(repository: str) -> RepositoryTarget:
+def parse_repository(repository: str) -> RepositoryTarget:
     try:
         return _git_remote.parse_remote_location(repository)
     except ValueError as error:
@@ -48,9 +46,9 @@ def _http_port(target: RepositoryTarget) -> int | None:
     return target.port or _HTTP_PORTS.get(target.protocol or "")
 
 
-def _matches_local_push_target(forge: str, repository: str, timeout: float) -> bool:
+def matches_local_push_target(forge: str, repository: str, timeout: float) -> bool:
     try:
-        target = _parse_repository(
+        target = parse_repository(
             repository
             if forge != "gitlab"
             else _forge_cli.glab_repository(repository, environment=_glab_environment(repository))
@@ -60,7 +58,7 @@ def _matches_local_push_target(forge: str, repository: str, timeout: float) -> b
             if api_host := env.get("GITLAB_API_HOST"):
                 api_protocol = env.get("GLAB_API_PROTOCOL") or env.get("API_PROTOCOL") or "https"
                 endpoint = api_host if "://" in api_host else f"{api_protocol}://{api_host}"
-                api = _parse_repository(f"{endpoint.rstrip('/')}/{target.project_path}")
+                api = parse_repository(f"{endpoint.rstrip('/')}/{target.project_path}")
                 if api.hostname != target.hostname or _http_port(api) != _http_port(target):
                     return False
     except RunListError, ValueError:
@@ -78,7 +76,7 @@ def _matches_local_push_target(forge: str, repository: str, timeout: float) -> b
         urls = _git_command.optional_stdout(["remote", "get-url", "--push", "--all", "--", name], timeout=timeout) or ""
         for url in urls.splitlines():
             try:
-                remote = _parse_repository(url)
+                remote = parse_repository(url)
             except RunListError:
                 continue
             if remote.hostname is None or remote.hostname.lower() != hostname.lower():
@@ -102,8 +100,8 @@ def _short_ref(ref: str) -> str:
     return ref
 
 
-def _gh_run_list(repository: str, ref: str, sha: str, subprocess_timeout: float) -> list[RunRecord]:
-    payload = _run_forge_json_command(
+def gh_run_list(repository: str, ref: str, sha: str, subprocess_timeout: float) -> list[RunRecord]:
+    payload = run_forge_json_command(
         [
             "gh",
             "run",
@@ -137,7 +135,7 @@ def _gh_wait_api(target: RepositoryTarget, endpoint: str, deadline: float, *, pa
         command.extend(("--hostname", target.hostname))
     if paginate:
         command.extend(("--paginate", "--slurp"))
-    return _run_forge_json_command(command, remaining, f"gh api {endpoint}")
+    return run_forge_json_command(command, remaining, f"gh api {endpoint}")
 
 
 def _gh_wait_pages(
@@ -318,14 +316,14 @@ def _gh_wait_suite_runs(
     return RunDiscovery([dict(run) for run in validated.values()], tuple(dict.fromkeys(issues)), pending_registration)
 
 
-def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_unpublished: bool) -> RunDiscovery:
-    target = _parse_repository(repository)
+def gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_unpublished: bool) -> RunDiscovery:
+    target = parse_repository(repository)
     deadline = time.monotonic() + timeout
     if target.project_path.count("/") != 1:
         raise RunListError(Check.MISTAKE.explain(f"GitHubのrepository指定が不正: {repository!r}"))
     issues: list[str] = []
     try:
-        ordinary = _gh_run_list(repository, ref, sha, timeout)
+        ordinary = gh_run_list(repository, ref, sha, timeout)
         if len(ordinary) >= 1000:
             issues.append("gh run list: 検索上限1000件に到達")
     except RunListError as error:
@@ -336,8 +334,6 @@ def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_
         run_id = item.get("databaseId")
         if type(run_id) is not int or run_id <= 0:
             issues.append("gh run list: workflow runのIDを確認できない")
-            continue
-        if item.get("event") in wait_ci_unrelated.GITHUB_EVENTS:
             continue
         candidates.setdefault(run_id, item)
     try:
@@ -368,21 +364,11 @@ def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_
     return RunDiscovery(list(candidates.values()), tuple(dict.fromkeys(issues)), tuple(dict.fromkeys(pending_registration)))
 
 
-def _waiting_run_list_fn(
-    forge: str, repository: str, ref: str, subprocess_timeout: float, *, allow_unpublished: bool = False
-) -> WaitRunListFn:
-    if forge == "github":
-        return functools.partial(
-            _gh_wait_runs, repository, ref, timeout=subprocess_timeout, allow_unpublished=allow_unpublished
-        )
-    return _default_run_list_fn(forge, repository, ref, subprocess_timeout)
-
-
-def _gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> list[JobRecord]:
+def gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> list[JobRecord]:
     run_id = run.get("databaseId")
     if not isinstance(run_id, int) or isinstance(run_id, bool):
         raise RunListError(f"GitHub run databaseId is invalid: {run_id!r}")
-    target = _parse_repository(repository)
+    target = parse_repository(repository)
     if target.project_path.count("/") != 1:
         raise RunListError(Check.MISTAKE.explain(f"GitHub repository指定が不正: {repository!r}"))
     command = [
@@ -396,7 +382,7 @@ def _gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> 
     ]
     if target.hostname is not None:
         command.extend(["--hostname", target.hostname])
-    payload = _run_forge_json_command(command, subprocess_timeout, "gh api jobs")
+    payload = run_forge_json_command(command, subprocess_timeout, "gh api jobs")
     if not isinstance(payload, list) or not all(isinstance(page, dict) for page in payload):
         raise RunListError(f"gh api jobs returned unexpected JSON shape: {payload!r}")
     job_pages = [page.get("jobs") for page in payload]
@@ -442,7 +428,7 @@ _GITLAB_PENDING_STATUSES = frozenset(
 )
 
 
-# `canceled`（lが1つ）と`cancelled`（lが2つ）の綴り差を吸収しないと、待機側の全cancelled判定（`_all_cancelled`
+# `canceled`（lが1つ）と`cancelled`（lが2つ）の綴り差を吸収しないと、待機側の全cancelled判定（`all_cancelled`
 # ）が成立しない。
 # `manual`は手動ジョブ待ちで自動進行しないため、完了かつ非成功として扱う（未完了とすると必ずタイムアウトへ至る。GitHub
 # の`action_required`と意味が対応する）。 pyfltr: allow-comment(判断の理由)
@@ -455,7 +441,7 @@ _GITLAB_STATUS_TO_CONCLUSION = {
 }
 
 
-def _normalize_gitlab_pipeline(pipeline: dict[str, Any]) -> _Pipeline:
+def normalize_gitlab_pipeline(pipeline: dict[str, Any]) -> _Pipeline:
     status = str(pipeline.get("status", ""))
     pipeline_id = pipeline.get("id")
     completed = status not in _GITLAB_PENDING_STATUSES
@@ -471,9 +457,16 @@ def _normalize_gitlab_pipeline(pipeline: dict[str, Any]) -> _Pipeline:
     }
 
 
-def _glab_pipeline_list(repository: str, ref: str, sha: str, subprocess_timeout: float) -> list[RunRecord]:
+def glab_pipeline_list(
+    repository: str,
+    ref: str,
+    sha: str,
+    subprocess_timeout: float,
+    *,
+    select: Callable[[list[RunRecord]], list[RunRecord]] = list,
+) -> list[RunRecord]:
     env = _glab_environment(repository)
-    payload = _run_forge_json_command(
+    payload = run_forge_json_command(
         [
             "glab",
             "ci",
@@ -495,15 +488,15 @@ def _glab_pipeline_list(repository: str, ref: str, sha: str, subprocess_timeout:
     )
     if not isinstance(payload, list) or not all(isinstance(item, dict) for item in payload):
         raise RunListError(f"glab ci list returned unexpected JSON shape: {payload!r}")
-    return _glab_expand_pipelines(repository, wait_ci_unrelated.without_scheduled(payload), subprocess_timeout)
+    return glab_expand_pipelines(repository, select(payload), subprocess_timeout)
 
 
-def _glab_published_pipelines(repository: str, ref: str, sha: str, subprocess_timeout: float) -> list[dict[str, Any]]:
-    target = _parse_repository(repository)
+def glab_published_pipelines(repository: str, ref: str, sha: str, subprocess_timeout: float) -> list[dict[str, Any]]:
+    target = parse_repository(repository)
     endpoint = (
         f"projects/{quote(target.project_path, safe='')}/pipelines?ref={quote(_short_ref(ref), safe='')}&sha={sha}&per_page=100"
     )
-    payload = _run_forge_json_command(
+    payload = run_forge_json_command(
         ["glab", "api", endpoint, "-X", "GET", "--paginate", "--output", "json"],
         subprocess_timeout,
         "glab api pipelines",
@@ -518,12 +511,10 @@ def _glab_published_pipelines(repository: str, ref: str, sha: str, subprocess_ti
         for item in payload
     ):
         raise RunListError("GitLabの実行一覧が不完全か、公開先ref・SHAと異なります")
-    return wait_ci_unrelated.without_scheduled(payload)
+    return payload
 
 
-def _glab_named_pipeline(
-    sha: str, *, repository: str, ref: str, pipeline_id: int, subprocess_timeout: float
-) -> list[RunRecord]:
+def glab_named_pipeline(sha: str, *, repository: str, ref: str, pipeline_id: int, subprocess_timeout: float) -> list[RunRecord]:
     payload = _glab_api(repository, f"pipelines/{pipeline_id}", subprocess_timeout, "glab api pipeline")
     if (
         not isinstance(payload, dict)
@@ -537,11 +528,11 @@ def _glab_named_pipeline(
         and payload["tag"] is not ref.startswith("refs/tags/")
     ):
         raise RunListError(f"GitLabの実行 {pipeline_id} を公開先プロジェクト・ref・SHAに対応付けられません")
-    return _glab_expand_pipelines(repository, [payload], subprocess_timeout)
+    return glab_expand_pipelines(repository, [payload], subprocess_timeout)
 
 
-def _glab_expand_pipelines(repository: str, payload: list[dict[str, Any]], subprocess_timeout: float) -> list[RunRecord]:
-    roots = [_normalize_gitlab_pipeline(item) for item in payload]
+def glab_expand_pipelines(repository: str, payload: list[dict[str, Any]], subprocess_timeout: float) -> list[RunRecord]:
+    roots = [normalize_gitlab_pipeline(item) for item in payload]
     pipelines = list(roots)
     seen_ids = {item.get("databaseId") for item in pipelines}
     for parent, run in zip(payload, roots, strict=True):
@@ -556,7 +547,7 @@ def _glab_expand_pipelines(repository: str, payload: list[dict[str, Any]], subpr
         for child in children:
             child_id = child.get("id")
             if child_id not in seen_ids:
-                pipelines.append(_normalize_gitlab_pipeline(child))
+                pipelines.append(normalize_gitlab_pipeline(child))
                 seen_ids.add(child_id)
     return [dict(run) for run in pipelines]
 
@@ -567,7 +558,7 @@ def _glab_downstream_pipelines(
     parent_project_id: int,
     subprocess_timeout: float,
 ) -> list[dict[str, Any]]:
-    target = _parse_repository(repository)
+    target = parse_repository(repository)
     encoded_project = quote(target.project_path, safe="")
     children: list[dict[str, Any]] = []
     pending = [parent_pipeline_id]
@@ -582,7 +573,7 @@ def _glab_downstream_pipelines(
             "--output",
             "json",
         ]
-        bridges = _run_forge_json_command(command, subprocess_timeout, "glab api bridges", env=_glab_environment(repository))
+        bridges = run_forge_json_command(command, subprocess_timeout, "glab api bridges", env=_glab_environment(repository))
         if not isinstance(bridges, list) or not all(isinstance(item, dict) for item in bridges):
             raise RunListError(f"glab api bridges returned unexpected JSON shape: {bridges!r}")
         for bridge in bridges:
@@ -606,7 +597,7 @@ def _glab_downstream_pipelines(
                 "--output",
                 "json",
             ]
-            child = _run_forge_json_command(
+            child = run_forge_json_command(
                 child_command, subprocess_timeout, "glab api downstream pipeline", env=_glab_environment(repository)
             )
             if not isinstance(child, dict):
@@ -616,11 +607,11 @@ def _glab_downstream_pipelines(
     return children
 
 
-def _glab_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> list[JobRecord]:
+def glab_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> list[JobRecord]:
     pipeline_id = run.get("databaseId")
     if not isinstance(pipeline_id, int) or isinstance(pipeline_id, bool):
         raise RunListError(f"GitLab pipeline databaseId is invalid: {pipeline_id!r}")
-    target = _parse_repository(repository)
+    target = parse_repository(repository)
     encoded_project = quote(target.project_path, safe="")
     command = [
         "glab",
@@ -630,7 +621,7 @@ def _glab_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -
         "--output",
         "json",
     ]
-    payload = _run_forge_json_command(command, subprocess_timeout, "glab api jobs", env=_glab_environment(repository))
+    payload = run_forge_json_command(command, subprocess_timeout, "glab api jobs", env=_glab_environment(repository))
     if not isinstance(payload, list) or not all(isinstance(item, dict) for item in payload):
         raise RunListError(f"glab api jobs returned unexpected JSON shape: {payload!r}")
     jobs: list[JobRecord] = []
@@ -657,7 +648,7 @@ def _glab_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -
     return jobs
 
 
-def _run_forge_json_command(
+def run_forge_json_command(
     command: list[str], subprocess_timeout: float, description: str, *, env: dict[str, str] | None = None
 ) -> Any:
     def error_factory(failure: _json_command.Failure) -> Exception:
@@ -680,9 +671,9 @@ def _run_forge_json_command(
     return _json_command.run(command, subprocess_timeout, error_factory=error_factory, env=env, retry_read=True)
 
 
-def _github_ci_configured(repository: str, sha: str, subprocess_timeout: float) -> bool | None:
+def github_ci_configured(repository: str, sha: str, subprocess_timeout: float) -> bool | None:
     try:
-        target = _parse_repository(repository)
+        target = parse_repository(repository)
         if target.project_path.count("/") != 1:
             return None
         command = [
@@ -694,7 +685,7 @@ def _github_ci_configured(repository: str, sha: str, subprocess_timeout: float) 
         ]
         if target.hostname is not None:
             command.extend(["--hostname", target.hostname])
-        payload = _run_forge_json_command(command, subprocess_timeout, "gh api git tree")
+        payload = run_forge_json_command(command, subprocess_timeout, "gh api git tree")
     except RunListError:
         return None
     if not isinstance(payload, dict) or payload.get("truncated") is not False:
@@ -718,16 +709,16 @@ def _github_ci_configured(repository: str, sha: str, subprocess_timeout: float) 
     return False
 
 
-def _gitlab_ci_lint(
+def gitlab_ci_lint(
     repository: str, sha: str, ref: str, subprocess_timeout: float, *, dry_run: bool = True
 ) -> dict[str, Any] | None:
     try:
-        target = _parse_repository(repository)
+        target = parse_repository(repository)
         endpoint = (
             f"projects/{quote(target.project_path, safe='')}/ci/lint?content_ref={quote(sha, safe='')}"
             f"&dry_run={str(dry_run).lower()}&dry_run_ref={quote(_short_ref(ref), safe='')}&include_jobs=true"
         )
-        payload = _run_forge_json_command(
+        payload = run_forge_json_command(
             ["glab", "api", endpoint, "-X", "GET", "--output", "json"],
             subprocess_timeout,
             "glab api ci lint",
@@ -738,10 +729,10 @@ def _gitlab_ci_lint(
     return payload if isinstance(payload, dict) else None
 
 
-def _gitlab_ci_exclusion(
+def gitlab_ci_exclusion(
     repository: str, sha: str, ref: str, subprocess_timeout: float, *, include_missing_config: bool = False
 ) -> list[str] | None:
-    payload = _gitlab_ci_lint(repository, sha, ref, subprocess_timeout)
+    payload = gitlab_ci_lint(repository, sha, ref, subprocess_timeout)
     if payload is None or payload.get("valid") is not False:
         return None
     jobs = payload.get("jobs")
@@ -756,10 +747,10 @@ def _gitlab_ci_exclusion(
     return errors
 
 
-def _resolve_forge(explicit: str, repository: str, cwd: pathlib.Path | None = None) -> tuple[str, str]:
+def resolve_forge(explicit: str, repository: str, cwd: pathlib.Path | None = None) -> tuple[str, str]:
     if explicit != "auto":
         return explicit, repository
-    target = _parse_repository(repository)
+    target = parse_repository(repository)
     if target.hostname is not None:
         if forge := _forge_from_hostname(target.hostname):
             return forge, repository
@@ -772,7 +763,7 @@ def _resolve_forge(explicit: str, repository: str, cwd: pathlib.Path | None = No
     hostnames = _remote_hostnames(target.project_path, cwd)
     for key in registered:
         try:
-            registered_target = _parse_repository(key)
+            registered_target = parse_repository(key)
         except RunListError:
             continue
         if registered_target.hostname is not None and registered_target.project_path.lower() == target.project_path.lower():
@@ -802,7 +793,7 @@ def _remote_hostnames(project_path: str, cwd: pathlib.Path | None) -> list[str]:
     hostnames: list[str] = []
     for url in _git_remote.remote_urls(cwd, timeout=30):
         try:
-            remote = _parse_repository(url)
+            remote = parse_repository(url)
         except RunListError:
             continue
         if remote.hostname is not None and remote.project_path.lower() == project_path.lower():
@@ -810,17 +801,7 @@ def _remote_hostnames(project_path: str, cwd: pathlib.Path | None) -> list[str]:
     return hostnames
 
 
-def _default_run_list_fn(
-    forge: str,
-    repository: str,
-    ref: str,
-    subprocess_timeout: float,
-) -> RunListFn:
-    fetcher = _glab_pipeline_list if forge == "gitlab" else _gh_run_list
-    return functools.partial(fetcher, repository, ref, subprocess_timeout=subprocess_timeout)
-
-
-def _resolve_sha(revision: str, subprocess_timeout: float) -> str | None:
+def resolve_sha(revision: str, subprocess_timeout: float) -> str | None:
     try:
         result = _git_command.run(
             ["rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
@@ -840,7 +821,7 @@ def _full_ref(ref: str) -> str:
     return ref if ref.startswith("refs/") else f"refs/heads/{ref}"
 
 
-def _follow_target(forge: str, repository: str, ref: str, base_sha: str, subprocess_timeout: float) -> FollowTarget:
+def follow_target(forge: str, repository: str, ref: str, base_sha: str, subprocess_timeout: float) -> FollowTarget:
     fetcher = _glab_follow_target if forge == "gitlab" else _gh_follow_target
     return fetcher(repository, _full_ref(ref), base_sha, subprocess_timeout)
 
@@ -854,7 +835,7 @@ def _relation(base_sha: str, tip: str | None, is_ancestor: bool, commits: list[s
 
 
 def _gh_follow_target(repository: str, ref: str, base_sha: str, subprocess_timeout: float) -> FollowTarget:
-    target = _parse_repository(repository)
+    target = parse_repository(repository)
     deadline = time.monotonic() + subprocess_timeout
     matching = _gh_wait_api(target, f"git/matching-refs/{quote(ref.removeprefix('refs/'), safe='/')}", deadline)
     if not isinstance(matching, list):
@@ -887,8 +868,8 @@ def _gh_follow_target(repository: str, ref: str, base_sha: str, subprocess_timeo
 
 
 def _glab_api(repository: str, endpoint: str, subprocess_timeout: float, description: str) -> Any:
-    target = _parse_repository(repository)
-    return _run_forge_json_command(
+    target = parse_repository(repository)
+    return run_forge_json_command(
         ["glab", "api", f"projects/{quote(target.project_path, safe='')}/{endpoint}", "-X", "GET", "--output", "json"],
         subprocess_timeout,
         description,

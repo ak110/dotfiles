@@ -10,6 +10,7 @@ from agent_toolkit._atk import git_sync, outcome
 from agent_toolkit._atk.wi import sync
 from agent_toolkit._common import storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._git import remote
 
 FOLLOWUP_RECORDS = "process-loop/followup-records"
@@ -101,10 +102,10 @@ def main(argv: list[str] | None = None) -> int:
         if saved:
             outcome.report_failure(
                 f"確認記録はローカル保存済み。同期未確認: {error}",
-                next_action="同期の問題を解消してatk wi commitで再送する",
+                next_action=for_error(error, hint="同期できなかった記録は、`atk wi commit`で再送する"),
             )
         else:
-            outcome.report_failure(str(error), next_action="対象と入力、private-notesの状態を確かめて再実行する")
+            outcome.report_failure(str(error), next_action=for_error(error))
         return 1
 
 

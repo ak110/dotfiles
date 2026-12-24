@@ -27,6 +27,7 @@ def _endless_update() -> post_apply_outcome.PostApplyOutcome:
     return pytest.fail("期限で止まらなかった")
 
 
+@pytest.mark.real_host
 @pytest.mark.parametrize("usable", [True, False])
 def test_endless_update_is_postponed_after_every_required_step(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], usable: bool

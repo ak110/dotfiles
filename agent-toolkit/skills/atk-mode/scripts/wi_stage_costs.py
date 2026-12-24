@@ -25,6 +25,7 @@ from agent_toolkit._atk.wi import bundle_origins
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._common import agents_db, background_priority, display_time, host_homes, private_notes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common.next_action import for_error, report
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_lane_run import integrated_wis, load_lane_runs, merge_shares
 from wi_stage_costs_period import (
@@ -798,11 +799,12 @@ def main(argv: list[str] | None = None) -> int:
             for warning in result["warnings"]:
                 print(f"警告: {warning}", file=sys.stderr)
     except (OSError, ValueError) as error:
-        print(f"工程別の消費を集計できない: {error}", file=sys.stderr)
-        print(
-            "次の操作: --state-dir・--supervisor-dir・--scheduler-state・--codex-home・--claude-homeの"
-            "読取と内容を確かめて再実行する",
-            file=sys.stderr,
+        report(
+            f"工程別の消費を集計できない: {error}",
+            next_action=for_error(
+                error,
+                hint="--state-dir・--supervisor-dir・--scheduler-state・--codex-home・--claude-homeの指定も確かめる",
+            ),
         )
         return 2
     if args.command == "period" and (args.summary or args.remote or args.exclude):

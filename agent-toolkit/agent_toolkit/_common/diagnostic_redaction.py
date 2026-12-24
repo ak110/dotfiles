@@ -11,8 +11,6 @@ import subprocess
 from collections.abc import Callable, Sequence
 from typing import Any, BinaryIO, Literal, NamedTuple
 
-from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
-
 REDACTED = "[REDACTED]"
 
 _VALUE = r"""(?:\\"(?:\\.|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;}\]&]+)"""
@@ -319,8 +317,3 @@ def exception_excerpt(error: BaseException, *, chars: int = 600) -> str:
     if detail:
         return diagnostic_excerpt(detail, tail_chars=chars, omission="…", collapse_whitespace=True)
     return diagnostic_excerpt(str(error), prefix_chars=chars, collapse_whitespace=True)
-
-
-def exception_guidance(error: BaseException) -> str:
-    action = f"。{NEXT_ACTION_PREFIX}{error.next_action}" if isinstance(error, ActionableError) else ""
-    return (exception_excerpt(error) or type(error).__name__) + action

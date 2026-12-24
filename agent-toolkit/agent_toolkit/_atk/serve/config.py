@@ -27,6 +27,10 @@ class ServeConfig:
     encrypted_transport: bool = False
 
 
+def installed() -> bool:
+    return _config.resolve_mutable_setting("serve_installed") != "false"
+
+
 def resolve_config(*, host: str | None = None, port: int | None = None, read_only: bool = False) -> ServeConfig:
     shared = None
     if read_only:

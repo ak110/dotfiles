@@ -146,6 +146,7 @@ def save(
     *,
     cwd: pathlib.Path | None = None,
     private_notes: pathlib.Path | None = None,
+    clear: bool = True,
 ) -> int:
     worktree = (cwd or pathlib.Path.cwd()).resolve()
     if _is_queue_repository(worktree, private_notes):
@@ -185,7 +186,7 @@ def save(
                         check=Check.DATA,
                     )
                     return 2
-                return _save(label, ref, shared_ref, worktree)
+                return _save(label, ref, shared_ref, worktree, clear=clear)
             finally:
                 _file_lock.release_lock(lock_file)
     except OSError as error:
@@ -195,7 +196,7 @@ def save(
         return 1
 
 
-def _save(label: str, ref: str, shared_ref: str, worktree: pathlib.Path) -> int:
+def _save(label: str, ref: str, shared_ref: str, worktree: pathlib.Path, *, clear: bool) -> int:
     """片付けの前にrefを記録するため、どこで止まっても、内容は作業ツリーか`ref`にある。
     pyfltr: allow-comment(判断の理由)
     """
@@ -214,6 +215,9 @@ def _save(label: str, ref: str, shared_ref: str, worktree: pathlib.Path) -> int:
             next_action="作業ツリーは変えていない。`git status`で競合などの原因を確かめ、解消して再実行する",
         )
         return 1
+    if not clear:
+        print(ref)
+        return 0
     try:
         left = _content.clear(worktree, oid)
     except (OSError, subprocess.SubprocessError) as error:
@@ -234,25 +238,6 @@ def _save(label: str, ref: str, shared_ref: str, worktree: pathlib.Path) -> int:
     _outcome.report_success(f"現在worktreeの変更を退避した: {ref}", _outcome.ResultKind.VALUE_OUTPUT)
     print(ref)
     return 0
-
-
-def put_back(ref: str, *, cwd: pathlib.Path | None = None) -> int:
-    worktree = (cwd or pathlib.Path.cwd()).resolve()
-    common_dir = _common_dir(worktree)
-    if common_dir is None:
-        return 1
-    shared_ref = _protection_ref(ref, worktree, common_dir)
-    if shared_ref is None:
-        return 1
-    with (common_dir / _LOCK_NAME).open("a+", encoding="utf-8") as lock_file:
-        _file_lock.acquire_lock(lock_file)
-        try:
-            exists = _ref_exists(ref, worktree)
-            if not exists:
-                return 1 if exists is None else 0
-            return 0 if _return_cleared(ref, shared_ref, worktree) else 1
-        finally:
-            _file_lock.release_lock(lock_file)
 
 
 def _drop_ref(identifier: str, shared_ref: str, cwd: pathlib.Path) -> int:

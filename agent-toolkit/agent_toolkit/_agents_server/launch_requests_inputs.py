@@ -9,7 +9,7 @@ from agent_toolkit._agents_server.launch_requests_materials import _check_explor
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.markdown_headings import parse_headings
 from agent_toolkit._common.message_format import auto_message
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._review import table_inputs
 
@@ -131,7 +131,11 @@ def resolve_input_contracts(task_document: pathlib.Path) -> list[tuple[pathlib.P
         raise ActionableError(
             f"入力説明の起動・受領契約を解決できません: {error}",
             next_action=(
-                "指定した役割文書と同じplugin rootで、役割を`起動対象:`に挙げる契約と入力の節を修復し、入力説明を確認する"
+                for_error(
+                    error,
+                    hint="指定した役割文書と同じplugin rootで、"
+                    "役割を`起動対象:`に挙げる契約と入力の節を修復し、入力説明を確認する",
+                )
             ),
         ) from error
 

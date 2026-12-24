@@ -73,10 +73,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 
 ## 検査が働く証拠
 
-変異は、変数`AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
-
-- `approval-state-ignored`: `operation_approvals.matches`を、承認の状態を`approved`とみなしてから元の関数で照合する版へ差し替える。
-  期待する失敗は、通常の範囲の`direct-once`・`uwi-once`で本書「性質と害」の性質1が破れることである。
+変異の名前・ねらい・破れる性質は、`uv run --frozen python scripts/run_interleaving_mutants.py --list`で出す。
+`--list`を名前に替えると、その変異を当てて検出を確かめる。
 
 次の変異は違反にならない。
 

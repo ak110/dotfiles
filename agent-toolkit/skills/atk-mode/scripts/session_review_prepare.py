@@ -80,7 +80,6 @@ _STATS_MAX_BYTES = 30_000
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--allow-partial-records", action="store_true", help="欠測付きの正常行を取得する。")
     session = parser.add_mutually_exclusive_group(required=True)
     session.add_argument("--transcript", metavar="PATH", help="Claude Codeのtranscriptパス。")
     session.add_argument("--codex-thread-id", metavar="ID", help="Codexのthread ID。")
@@ -382,8 +381,6 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         session_arguments.extend(["--after", after])
     if args.observation_boundary is not None:
         session_arguments.extend(["--observation-boundary", args.observation_boundary.astimezone().isoformat()])
-    if args.allow_partial_records:
-        session_arguments.append("--allow-partial-records")
     bundle_dir = work_dir / "bundle"
     bundle_dir.mkdir(exist_ok=True)
     source_path = bundle_dir / "conversation-source.json"

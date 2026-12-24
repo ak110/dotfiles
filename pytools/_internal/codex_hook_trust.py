@@ -10,7 +10,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from pytools._internal import common, post_apply_outcome
+import psutil
+from agent_toolkit._common import process_tree
+
+from pytools._internal import post_apply_outcome
 
 # 再信頼の操作だけではSessionStartの通知が届くことを検収できないため、
 # 新しいセッションでの確認まで案内する。 pyfltr: allow-comment(判断の理由)
@@ -105,7 +108,12 @@ def approval_updates(
 
 
 def query_hooks(
-    process: subprocess.Popen[str], *, timeout: float, registration: tuple[str, Path, str] | None = None
+    process: subprocess.Popen[str],
+    *,
+    timeout: float,
+    known: list[psutil.Process],
+    pins: process_tree.ProcessIdentityPins,
+    registration: tuple[str, Path, str] | None = None,
 ) -> dict[str, Any] | None:
     reader: threading.Thread | None = None
     try:
@@ -185,9 +193,14 @@ def query_hooks(
                 cleanup.callback(process.stdout.close)
             if process.stdin is not None:
                 cleanup.callback(process.stdin.close)
-            residual, owned = common.stop_owned_process(process, stdin_grace_seconds=2)
-            if residual:
-                raise common.ProcessReclaimError(residual, owned, child=process)
+            # 停止は呼び出し側の`process_scope`が行う。起点が先に終わっても残る子孫をたどれるよう、終わらせる前に加える。
+            # pyfltr: allow-comment(判断の理由)
+            known.extend(process_tree.collect_descendants(process.pid, pins=pins))
+            if process.stdin is not None:
+                with contextlib.suppress(OSError):
+                    process.stdin.close()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=2)
 
 
 def notice_required(result: dict[str, Any] | None, plugin_id: str) -> bool:

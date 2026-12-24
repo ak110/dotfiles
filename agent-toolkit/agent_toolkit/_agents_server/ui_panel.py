@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
                 found.paths[0],
                 [record.entry for record in loaded.records],
                 include_descendants=not args.self_only,
-                broken_lines=len(loaded.recoveries),
+                broken_lines=loaded.broken_lines,
             ),
             ensure_ascii=False,
         )

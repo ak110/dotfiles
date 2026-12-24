@@ -9,7 +9,8 @@ import run_interleaving_mutants as runner
 from agent_toolkit._common.isolated_environment import is_development_session_name
 from agent_toolkit._testing.interleaving_mutants import APPLIED
 
-_MUTANT = runner.MUTANTS[0]
+_CASES = runner.collect()
+_MUTANT = _CASES[0].mutant
 _APPLIED_LINE = f"{APPLIED}: {_MUTANT.name}\n"
 
 
@@ -20,7 +21,7 @@ _APPLIED_LINE = f"{APPLIED}: {_MUTANT.name}\n"
         (1, _APPLIED_LINE + "AttributeError\n1 failed", runner.Verdict.INCONCLUSIVE, "期待する性質の違反"),
         (0, _APPLIED_LINE + "6 passed", runner.Verdict.MISSED, "検査が通った"),
         (1, "1 failed", runner.Verdict.INCONCLUSIVE, "適用されなかった"),
-        (1, "MissingTarget: 差し替え先がない", runner.Verdict.INCONCLUSIVE, "差し替え先が見つからない"),
+        (1, "MissingTarget: 差し替え先がない", runner.Verdict.INCONCLUSIVE, "見つからない"),
         (2, _APPLIED_LINE + "Interrupted", runner.Verdict.INCONCLUSIVE, "終了コード2"),
         (None, _APPLIED_LINE, runner.Verdict.INCONCLUSIVE, "終わらなかった"),
     ],
@@ -32,23 +33,31 @@ def test_judge_counts_only_expected_violations_after_applying_the_mutant(
     assert actual is verdict and (expected in reason if expected else not reason)
 
 
-def test_every_exhaustive_check_has_a_mutant() -> None:
+def test_every_exhaustive_check_defines_mutants_with_existing_targets() -> None:
     tracked = subprocess.run(
-        ["git", "ls-files", "--", "*_interleaving_test.py", "*/rotation_receipt_model_test.py"],
-        cwd=runner.ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
+        ["git", "ls-files", "--", "*_interleaving_test.py"], cwd=runner.ROOT, capture_output=True, text=True, check=True
     ).stdout.split()
-    assert sorted(tracked) == sorted({mutant.path for mutant in runner.MUTANTS})
+    assert sorted(tracked) == sorted({case.path for case in _CASES})
+    names = [case.mutant.name for case in _CASES]
+    assert len(names) == len(set(names))
+    for case in _CASES:
+        case.check.check_targets()
 
 
 def test_mutant_variables_reach_the_isolated_tests() -> None:
-    for mutant in runner.MUTANTS:
-        names = [mutant.variable, *dict(mutant.extended)]
+    for case in _CASES:
+        names = [case.check.variable, *case.check.extended]
         assert not any(is_development_session_name(name) for name in names), names
-        source = (runner.ROOT / mutant.path).read_text(encoding="utf-8")
-        assert f'"{mutant.variable}"' in source and f'"{mutant.name}"' in source, mutant
+
+
+def test_list_shows_the_aim_and_violation_without_running(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(runner, "_check_mutants", lambda _selected: pytest.fail("一覧を出すだけの時に変異を当てた"))
+    assert runner.main(["--list"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == len(_CASES) + len({case.path for case in _CASES})
+    assert f"  {_MUTANT.name}: {_MUTANT.aim} → {_MUTANT.violation}" in lines
 
 
 def test_unknown_name_is_rejected(capsys: pytest.CaptureFixture[str]) -> None:
@@ -61,7 +70,7 @@ def test_unknown_name_is_rejected(capsys: pytest.CaptureFixture[str]) -> None:
 def test_slot_wait_precedes_both_mutant_watchdogs_and_the_measured_run(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    mutants = runner.MUTANTS[:2]
+    cases = _CASES[:2]
     events: list[str] = []
     clock = 0.0
 
@@ -77,7 +86,7 @@ def test_slot_wait_precedes_both_mutant_watchdogs_and_the_measured_run(
     def run(argv: list[str], *, env: dict[str, str], timeout: int, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         nonlocal clock
         assert events[0] == "acquired" and "released" not in events
-        mutant = next(mutant for mutant in mutants if env.get(mutant.variable) == mutant.name)
+        mutant = next(case.mutant for case in cases if env.get(case.check.variable) == case.mutant.name)
         assert timeout == 600 and clock > timeout
         events.append(mutant.name)
         clock += 1
@@ -87,8 +96,8 @@ def test_slot_wait_precedes_both_mutant_watchdogs_and_the_measured_run(
     monkeypatch.setattr(runner.execution_slot, "hold", hold)
     monkeypatch.setattr(runner.process_tree, "run_with_timeout", run)
     monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: clock))
-    assert runner.main([mutant.name for mutant in mutants]) == 0
-    assert events == ["acquired", *(mutant.name for mutant in mutants), "released"]
+    assert runner.main([case.mutant.name for case in cases]) == 0
+    assert events == ["acquired", *(case.mutant.name for case in cases), "released"]
     output = capsys.readouterr().out
     assert output.count("検出: ") == 2
     assert "未検出0件、判定不能0件、実行時間2.0秒" in output
@@ -100,32 +109,35 @@ def test_run_inside_the_slot_of_its_caller_does_not_wait_for_another(
     monkeypatch.setattr(runner.short_pytest, "ancestor_slot_directory", lambda: tmp_path)
     monkeypatch.setattr(runner.execution_slot, "hold", lambda **_kwargs: pytest.fail("祖先の枠を持ったまま別の枠を待った"))
     monkeypatch.setattr(runner, "_check_mutants", len)
-    assert runner.main([runner.MUTANTS[0].name]) == 1
+    assert runner.main([_MUTANT.name]) == 1
 
 
 def test_cli_separates_timeout_and_launch_failure_from_undetected_mutant(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    expired, missed, unavailable = runner.MUTANTS[:3]
+    expired, missed, unavailable = _CASES[:3]
 
-    def run(mutant: runner.Mutant) -> tuple[int | None, str]:
-        if mutant == expired:
+    def run(case: runner.Case) -> tuple[int | None, str]:
+        if case == expired:
             return None, ""
-        if mutant == unavailable:
+        if case == unavailable:
             raise OSError("試験用の起動エラー")
-        assert mutant == missed
-        return 0, f"{APPLIED}: {mutant.name}"
+        assert case == missed
+        return 0, f"{APPLIED}: {case.mutant.name}"
 
     monkeypatch.setattr(runner.execution_slot, "hold", lambda **_kwargs: contextlib.nullcontext())
     monkeypatch.setattr(runner, "_run", run)
-    assert runner.main([expired.name, missed.name, unavailable.name]) == 1
+    assert runner.main([case.mutant.name for case in (expired, missed, unavailable)]) == 1
     output = capsys.readouterr().out
-    assert f"title=網羅検査の結果を判定できない::{expired.path}の変異{expired.name}: 600秒以内に検査が終わらなかった" in output
-    assert f"title=網羅検査が変異を検出できない::{missed.path}の変異{missed.name}" in output
+    assert (
+        f"title=網羅検査の結果を判定できない::{expired.path}の変異{expired.mutant.name}: 600秒以内に検査が終わらなかった"
+        in output
+    )
+    assert f"title=網羅検査が変異を検出できない::{missed.path}の変異{missed.mutant.name}" in output
     assert "検査を起動できなかった: 試験用の起動エラー" in output
     assert "未検出1件、判定不能2件" in output
 
 
 def test_checks_are_not_cut_by_the_usual_test_timeout() -> None:
-    argv = _MUTANT.argv()
+    argv = _CASES[0].argv()
     assert f"--timeout={runner.TIMEOUT_SECONDS}" in argv and "-x" in argv

@@ -490,23 +490,25 @@ class _OwnedGroup:
                 reason = f"Windows Jobの所属の終了を確認できない: {type(error).__name__}: {error}"
                 return ReclaimError([reason], [], context=context, unresolved=[reason])
             return None
-        if self._pgid is None:
-            return None
-        pgid = self._pgid
-        if not FORCE_STOP.get():
-            _signal_group(pgid, signal.SIGTERM)
-            deadline = time.monotonic() + RECLAIM_TIMEOUT_SECONDS
-            while _live_members(pgid) and time.monotonic() < deadline:
-                time.sleep(_POLL_INTERVAL_SECONDS)
-        _signal_group(pgid, signal.SIGKILL)
-        _reap_owned_child(process)
+        return None if self._pgid is None else stop_process_group(process, context=context, force=FORCE_STOP.get())
+
+
+def stop_process_group(process: subprocess.Popen[Any], *, context: str, force: bool = False) -> ReclaimError | None:
+    pgid = process.pid
+    if not force:
+        _signal_group(pgid, signal.SIGTERM)
         deadline = time.monotonic() + RECLAIM_TIMEOUT_SECONDS
-        while members := _live_members(pgid):
-            if time.monotonic() >= deadline:
-                reason = f"プロセスグループ{pgid}が強制終了の後も空にならない"
-                return ReclaimError([describe(member) for member in members], members, context=context, unresolved=[reason])
+        while _live_members(pgid) and time.monotonic() < deadline:
             time.sleep(_POLL_INTERVAL_SECONDS)
-        return None
+    _signal_group(pgid, signal.SIGKILL)
+    _reap_owned_child(process)
+    deadline = time.monotonic() + RECLAIM_TIMEOUT_SECONDS
+    while members := _live_members(pgid):
+        if time.monotonic() >= deadline:
+            reason = f"プロセスグループ{pgid}が強制終了の後も空にならない"
+            return ReclaimError([describe(member) for member in members], members, context=context, unresolved=[reason])
+        time.sleep(_POLL_INTERVAL_SECONDS)
+    return None
 
 
 def _signal_group(pgid: int, signum: int) -> None:
@@ -631,8 +633,8 @@ def run_with_timeout(
             except subprocess.TimeoutExpired:
                 stdout = stderr = None
             encoding = kwargs.get("encoding") or "utf-8"
-            error.output = stdout.encode(encoding) if isinstance(stdout, str) else stdout
-            error.stderr = stderr.encode(encoding) if isinstance(stderr, str) else stderr
+            error.output = stdout.encode(encoding, "replace") if isinstance(stdout, str) else stdout
+            error.stderr = stderr.encode(encoding, "replace") if isinstance(stderr, str) else stderr
             raise
     returncode = process.returncode
     assert returncode is not None
@@ -740,7 +742,7 @@ def residual_message(residual: list[str], *, context: str, retryable: bool = Tru
             "`ps -o pid,ppid,lstart,comm -e`などで一覧のPIDの後に起動した不要なプロセスを探して同じ手順で終了させる"
         )
     return (
-        f"委譲先の子孫プロセスを回収できませんでした: context={context} residual={residual}。"
+        f"起動した子孫プロセスを回収できませんでした: context={context} residual={residual}。"
         "次の操作: 一覧のPIDと実行ファイル名で対象を確かめ、不要なら終了させる"
         "（POSIXは`kill -KILL <PID>`、Windowsは`taskkill /PID <PID> /T /F`）。"
         f"{unresolved}"

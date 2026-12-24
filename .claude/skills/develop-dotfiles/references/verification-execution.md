@@ -48,7 +48,9 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    変わった試験（`*_test.py`）もここで動く。
    成功記録のないHEADを`scripts/ci_candidate.py`へ渡すと、pushの前に同じ検査が動き、落ちればpushされない。
 
-`レビュー前チェック`と`実行レビュー`の後、`atk lane submit`が候補をCI全体に通す（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証」）。
+`レビュー前チェック`と`実行レビュー`の後、`atk lane submit`が`scripts/merge_queue_verify.py`で候補を確かめる。
+手順は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証」にある。
+`scripts/ci_candidate.py`の`required_reasons`に当たる候補は、CI全体にも通す。
 手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路）がありうる時は、レビューへ渡す前にもCIに通す。
 `uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行すると、当たる変更がなければpushせずに終了0で返る。
 
@@ -76,14 +78,15 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 ### 網羅検査の変異と記録
 
 `-interleavings`で終わる全スキルに共通の手順である。
-変異の一覧、反例の読み方、対象に固有の追従は各スキルに置く。
+対象に固有の追従は各スキルに、変異の定義は検査のファイルの`MUTANTS`だけに置く。
 検査の一般的な作り方と追従は`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
 
 - 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で各スキルの変異を1つずつ適用し、検査が失敗することを確かめる。
   未検出と判定不能（時間切れなど）を分け、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
 - 対象の順序・ロック・保存の仕方か、検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる。
-  差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先とスキルの一覧を合わせて直す。
-  性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
+  変異の名前・ねらい・破れる性質は`--list`で出す。
+- 性質やシナリオを足したときは、それを破る変異を、同じ検査のファイルの`MUTANTS`へ足す（ほかのファイルは変えなくてよい）。
+  差し替え先か試験を改名・削除して`MUTANTS`を直し忘れると、変異を当てない普通の実行でも`MissingTarget`で失敗する。
 - 各検査の「止まらない」「いつか届く」の性質は、宣言した範囲と手順数の内側での判定であり、その外は未確認として扱う。
 - 反例が出たら、各手順が実際のコードで起こりうるかを確かめる。
   起こらない手順があれば、検査の枠組みの誤りとして直す。

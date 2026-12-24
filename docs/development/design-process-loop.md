@@ -93,7 +93,7 @@ process-loop（`atk wi process-loop run`）でWIが登録から振り返りま�
   hookがない対象は、固定の配置と対象固有のprepareを使い、hookの指定先も反復ごとに別名へ変えて回避しない。
 - Claude Codeの`--worktree`へ置き換える案は、worktree隔離ガードがシェル構文を拒否するため採らない。
 
-`atk worktree-stash`と`update-dotfiles`の退避は、次の理由で既存のGit操作の上に作った。
+`atk worktree-stash`の退避と、`update-dotfiles`が更新と重なる変更に残す写しは、次の理由で既存のGit操作の上に作った。
 
 - 固有refだけでは別のworktreeのGCから到達できないため、共有の`refs/atk/worktree-stash/`でも同じOIDを保護する。
   固定のロックファイルは、次回も同じinodeを排他の対象にするため消さない。
@@ -103,7 +103,6 @@ process-loop（`atk wi process-loop run`）でWIが登録から振り返りま�
   残る隙は、1ファイルを読み直してから置き換えるまでの間と、開いたままのファイルへの書き込みである。
 - 追跡済みの変更は`git stash create`で写す。
   未追跡のファイルは含まれないため、別のcommitに写して`git stash push --include-untracked`と同じ形にまとめる。
-- `git pull --autostash`は、未追跡内容・indexの保全と競合後の回復を満たさないため採らない。
 - 他のworktreeの同じラベルの退避と、既存の共有stashは回収しない。
 
 ## オーケストレーターの起動と利用上限

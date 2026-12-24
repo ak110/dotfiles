@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import functools
 import os
 import re
 import sys
@@ -9,6 +8,7 @@ from typing import Any
 
 from agent_toolkit._common import background_priority, opencode_records
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.session_family import _RecordRecovery, _started_after_boundary
 from session_evidence_ancestors import RESOLVE_NEXT_ACTION, delegation_record
 from session_evidence_catalog import (
@@ -105,7 +105,7 @@ def main(
         try:
             event = lane_costs(args.saved_plan or [], args.saved_rollout or [])
         except (OSError, ValueError) as error:
-            return _print_error(str(error), next_action="計画とrolloutのパスと形式を確認する")
+            return _print_error(str(error), next_action=for_error(error))
         _print_events([event])
         return 0
     if args.scan_claude_projects or args.scan_codex_history:
@@ -129,7 +129,7 @@ def main(
         try:
             events, code = session_evidence_failures.scan_failures(args)
         except (OSError, ValueError, re.error) as error:
-            return _print_error(str(error), next_action="走査対象・固定文字列・時刻窓を確認する")
+            return _print_error(str(error), next_action=for_error(error))
         _print_events(_summary_events(events) if args.summary_only else events)
         return code
     if args.failure_fixed_string is not None and (not args.tool_calls or not args.failure_fixed_string):
@@ -150,7 +150,7 @@ def main(
         try:
             events = _saved_user_events_at(Path(args.user_events_file), args.user_event_at)
         except (OSError, UnicodeError, ValueError) as error:
-            return _print_error(str(error), next_action=next_action)
+            return _print_error(str(error), next_action=for_error(error, hint=next_action))
         _print_events(events)
         return 0
     active_queries = _active_queries(args)
@@ -200,7 +200,7 @@ def main(
             next_action="`--grep`・`--hook-notices`・`--user-events`を別々に実行する。他のkindを返す照会は併用できる",
         )
     catalog_root = args.catalog_claude_project or args.catalog_codex_history
-    if catalog_root is not None and (args.failure_fixed_string is not None or args.allow_partial_records):
+    if catalog_root is not None and args.failure_fixed_string is not None:
         return _print_error(
             "失敗・部分取得の照会は単一記録または横断走査を指定する",
             next_action="カタログ指定を単一記録または--scan-claude-projects・--scan-codex-historyへ変更する",
@@ -256,8 +256,8 @@ def main(
     if args.since is not None:
         try:
             since = _parse_cli_timestamp(args.since)
-        except ValueError:
-            return _print_error(f"開始境界が不正: {args.since}", next_action=_SINCE_NEXT_ACTION)
+        except ValueError as error:
+            return _print_error(f"開始境界が不正: {args.since}", next_action=for_error(error, known=_SINCE_NEXT_ACTION))
 
     sources = (
         args.transcript_path,
@@ -301,8 +301,10 @@ def main(
         assert since is not None and catalog_runtime is not None and args.observation_boundary is not None
         try:
             catalog_boundary = _parse_cli_timestamp(args.observation_boundary)
-        except ValueError:
-            return _print_error(f"観測境界が不正: {args.observation_boundary}", next_action=_BOUNDARY_NEXT_ACTION)
+        except ValueError as error:
+            return _print_error(
+                f"観測境界が不正: {args.observation_boundary}", next_action=for_error(error, known=_BOUNDARY_NEXT_ACTION)
+            )
         if catalog_boundary < since:
             return _print_error("観測境界は開始境界以後を指定する", next_action=_BOUNDARY_NEXT_ACTION)
         if args.delivery_reposts:
@@ -345,15 +347,18 @@ def main(
         except (OSError, UnicodeError, ValueError) as error:
             return _print_error(
                 str(error),
-                next_action="`--opencode-session-id`と`--opencode-db`の値・読取権限・schemaを確認する。"
-                "記録を持つホストで再実行し、取得できないセッションの振り返りは未完了として扱う",
+                next_action=for_error(
+                    error,
+                    hint="`--opencode-session-id`と`--opencode-db`の値・読取権限・schemaを確認する。"
+                    "記録を持つホストで再実行し、取得できないセッションの振り返りは未完了として扱う",
+                ),
             )
         transcript_path = str(opencode_collected[0].path)
     elif args.delegation_record is not None:
         try:
             transcript_path = str(delegation_record(args.delegation_record, args.codex_home))
         except (OSError, UnicodeError, ValueError) as error:
-            return _print_error(str(error), next_action=RESOLVE_NEXT_ACTION)
+            return _print_error(str(error), next_action=for_error(error, hint=RESOLVE_NEXT_ACTION))
     elif args.claude_session_id is not None:
         try:
             transcript_path = str(_resolve_claude_transcript(args.claude_session_id))
@@ -361,8 +366,11 @@ def main(
             return _print_error(
                 str(error),
                 next_action=(
-                    "`--claude-session-id`の値を確かめる。記録が見つからない場合や複数ある場合は、"
-                    f"`--transcript`で記録の絶対パスを直接渡して再実行する。{_RECORD_QUERY_EXAMPLE}"
+                    for_error(
+                        error,
+                        known="`--claude-session-id`の値を確かめる。記録が見つからない場合や複数ある場合は、"
+                        f"`--transcript`で記録の絶対パスを直接渡して再実行する。{_RECORD_QUERY_EXAMPLE}",
+                    )
                 ),
             )
     elif args.codex_thread_id is not None:
@@ -372,8 +380,11 @@ def main(
             return _print_error(
                 str(error),
                 next_action=(
-                    "`--codex-thread-id`の値を確かめる。rolloutが別の場所にある場合は`--codex-home`へCodexのホームを渡し、"
-                    f"複数ある場合は`--transcript`でrolloutの絶対パスを直接渡して再実行する。{_RECORD_QUERY_EXAMPLE}"
+                    for_error(
+                        error,
+                        known="`--codex-thread-id`の値を確かめる。rolloutが別の場所にある場合は`--codex-home`へCodexのホームを渡し、"
+                        f"複数ある場合は`--transcript`でrolloutの絶対パスを直接渡して再実行する。{_RECORD_QUERY_EXAMPLE}",
+                    )
                 ),
             )
     else:
@@ -384,29 +395,22 @@ def main(
     if opencode_collected is not None:
         records = opencode_collected[0].records
     else:
-        loaded = _load_records_checked(transcript_path, allow_partial_records=args.allow_partial_records)
+        loaded = _load_records_checked(transcript_path)
         records, main_recoveries = loaded.records, loaded.recoveries
         if records is None:
-            failure = loaded.failure
-            if failure is not None and failure.line is not None:
-                return _print_error(
-                    f"対象記録を読み込めない: {transcript_path}（{failure.reason}）",
-                    next_action=(
-                        f"`--transcript`の対象の{failure.line}行目のUTF-8とJSONを、セッション記録を変更せず読取専用で確かめる。"
-                        "正常部分だけを調査する場合は--allow-partial-recordsを付け、欠測位置とpartialを確認する。"
-                        "完全な記録が必要な調査は、欠測範囲を未確認として保持する"
-                    ),
-                )
+            reason = f"（{loaded.failure.reason}）" if loaded.failure is not None and loaded.failure.line is not None else ""
             return _print_error(
-                f"対象記録を読み込めない: {transcript_path}",
+                f"対象記録を読み込めない: {transcript_path}{reason}",
                 next_action="`--transcript`の対象の存在・読み取り権限・UTF-8を確かめて再実行する",
             )
     boundary = None
     if args.observation_boundary is not None:
         try:
             boundary = _parse_cli_timestamp(args.observation_boundary)
-        except ValueError:
-            return _print_error(f"観測境界が不正: {args.observation_boundary}", next_action=_BOUNDARY_NEXT_ACTION)
+        except ValueError as error:
+            return _print_error(
+                f"観測境界が不正: {args.observation_boundary}", next_action=for_error(error, known=_BOUNDARY_NEXT_ACTION)
+            )
     if boundary is not None:
         limit = _observation_prefix if args.bundle is not None else _apply_observation_boundary
         records = limit(records, boundary)
@@ -429,7 +433,6 @@ def main(
             boundary,
             main_only=main_only,
             main_recoveries=main_recoveries,
-            record_loader=functools.partial(_load_records_checked, allow_partial_records=args.allow_partial_records),
         )
     compaction_record_dir = _state_paths.state_dir() / "agents-server" / "compaction"
     if loaded is not None and loaded.gaps:

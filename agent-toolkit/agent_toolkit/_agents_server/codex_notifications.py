@@ -28,7 +28,7 @@ from agent_toolkit._agents_server.codex_protocol import (
 )
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, SessionState, append_bounded
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_server_tool_result
-from agent_toolkit._common.shell_segments import extract_execution_segments
+from agent_toolkit._common.bash_invocations import bash_commands
 from agent_toolkit._common.shell_tokens import is_agents_wait_command
 from agent_toolkit._common.status_reader import EndStatus
 
@@ -668,10 +668,7 @@ class CodexNotificationsMixin:
                 item.get("exitCode") == 0
                 and isinstance(command, str)
                 and isinstance(output, str)
-                and any(
-                    segment.resolved and is_agents_wait_command(segment.tokens)
-                    for segment in extract_execution_segments(command)
-                )
+                and any(map(is_agents_wait_command, bash_commands(command)))
             ):
                 await wait_output_tracking.consume_agents_wait_output_async(session, output)
         elif item_type == "mcpToolCall" and item.get("server") == "agents_server":

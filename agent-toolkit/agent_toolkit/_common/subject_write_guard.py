@@ -10,8 +10,7 @@ import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._common import shell_cwd, subject_bash_policy, write_targets
-from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common import record_rows, shell_cwd, subject_bash_policy, write_targets
 
 GUARDED_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash")
 AGENTS_SERVER_OPERATION_TOOLS = (
@@ -399,29 +398,18 @@ def scan_records(
                 findings.append(
                     {"line": line, "tool": f"agents_server.{session_item['tool']}", "paths": [], "agent_operation": True}
                 )
-        if (
-            record.get("type") == "response_item"
-            and isinstance(payload, dict)
-            and payload.get("type") in ("custom_tool_call", "function_call")
-        ):
-            patch = _codex_patch_input(payload)
+        response = record_rows.codex_item(record)
+        if response is not None and response.get("type") in ("custom_tool_call", "function_call"):
+            patch = _codex_patch_input(response)
             if patch is not None:
                 add(line, "apply_patch", {"command": patch})
-            elif payload.get("type") == "function_call" and (command := _codex_command(payload)) is not None:
+            elif response.get("type") == "function_call" and (command := _codex_command(response)) is not None:
                 add(line, "Bash", {"command": command})
     return findings
 
 
 def read_records(path: pathlib.Path) -> list[dict[str, Any]]:
-    records: list[dict[str, Any]] = []
-    for text in split_lines(path.read_text(encoding="utf-8", errors="replace")):
-        try:
-            value = json.loads(text)
-        except ValueError:
-            continue
-        if isinstance(value, dict):
-            records.append(value)
-    return records
+    return [row.entry for row in record_rows.rows(path.read_bytes())]
 
 
 def scan_files(

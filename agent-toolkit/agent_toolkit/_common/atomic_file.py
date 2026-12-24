@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import contextlib
 import os
+import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
-lazy import logging
 
 _REPLACE_RETRY_DELAYS = (0.01, 0.02, 0.04, 0.08, 0.16)
 
 
-def replace_file(source: str, destination: Path) -> None:
+def replace_file(source: str | Path, destination: Path) -> None:
     for attempt in range(len(_REPLACE_RETRY_DELAYS) + 1):
         try:
             os.replace(source, destination)
@@ -18,12 +19,18 @@ def replace_file(source: str, destination: Path) -> None:
         except OSError as error:
             if getattr(error, "winerror", None) not in (5, 32) or attempt == len(_REPLACE_RETRY_DELAYS):
                 error.add_note(f"atomic replace source={source} destination={destination}")
-                logging.getLogger(__name__).exception("原子的な置換に失敗: source=%s destination=%s", source, destination)
                 raise
             time.sleep(_REPLACE_RETRY_DELAYS[attempt])
 
 
-def atomic_write(path: Path, content: str | bytes, *, fsync: bool = False) -> None:
+def atomic_write(
+    path: Path,
+    content: str | bytes,
+    *,
+    fsync: bool = False,
+    mode: int | None = None,
+    before_replace: Callable[[], None] | None = None,
+) -> None:
     data = content if isinstance(content, bytes) else content.encode("utf-8")
     parent = path.parent
     parent.mkdir(parents=True, exist_ok=True)
@@ -38,6 +45,10 @@ def atomic_write(path: Path, content: str | bytes, *, fsync: bool = False) -> No
                 if fsync:
                     handle.flush()
                     os.fsync(handle.fileno())
+        if mode is not None and sys.platform != "win32":
+            os.chmod(tmp_name, mode)
+        if before_replace is not None:
+            before_replace()
         replace_file(tmp_name, path)
     except BaseException:
         with contextlib.suppress(OSError):

@@ -137,7 +137,7 @@ def test_public_review_risk_includes_deleted_and_renamed_source(
     head = _commit_all(repository, "change")
     assert _run(capsys, "--repo", str(repository), "--review-risk", base, head) == (0, "通常\n", "")
     code, out, err = _run(capsys, "--repo", str(repository), "--review-risk", base, "missing")
-    assert code != 0 and not out and "再実行" in err
+    assert code != 0 and not out and "実行し直す" in err
 
 
 def test_saved_materials_match_the_launch_input(repository: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:

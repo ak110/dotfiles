@@ -9,6 +9,7 @@ from agent_toolkit._atk import config_repositories as _config_repositories
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import refs as _git_refs
@@ -29,7 +30,7 @@ def registry(*, strict: bool = False) -> Registry:
             raise
         _outcome.report_warning(
             f"repository登録を読めないため系統を判定できない: {error}",
-            next_action="`atk config repos list`で登録を確認して直す",
+            next_action=for_error(error, hint="登録は`atk config repos list`で確かめる"),
         )
         return _UNREADABLE_REGISTRY
 

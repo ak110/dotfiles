@@ -121,27 +121,6 @@ def test_dynamic_command_is_retained_without_evaluation(argument: str) -> None:
     assert argument in original_input
 
 
-def test_shell_parse_scope_returns_the_same_independent_results_as_outside_a_scope() -> None:
-    command = "cat role.subagent.md; printf '%s' marker"
-    malformed = "cat 'unclosed"
-    expected = execution.shell_simple_commands(command)
-    unparsed = [execution.SimpleCommand((), malformed, False)]
-    with execution.shell_parse_scope():
-        first = execution.shell_simple_commands(command)
-        first.clear()
-        with execution.shell_parse_scope():
-            assert execution.shell_simple_commands(command) == expected
-        for number in range(200):
-            execution.shell_simple_commands(f"echo {number}")
-        assert execution.shell_simple_commands(command) == expected
-        assert execution.shell_simple_commands(malformed) == unparsed
-        assert execution.shell_simple_commands(malformed) == unparsed
-    with pytest.raises(RuntimeError), execution.shell_parse_scope():
-        assert execution.shell_simple_commands(command) == expected
-        raise RuntimeError("処理中断")
-    assert execution.shell_simple_commands(command) == expected
-
-
 @pytest.mark.parametrize(
     ("argv", "visible"),
     [

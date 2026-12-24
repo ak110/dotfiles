@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, record_rows
 from session_evidence_lane_plans import RolloutAssignment, SavedPlan
 from session_evidence_lane_work import plan_costs
 
@@ -57,17 +57,12 @@ def _call_type(arguments: Any) -> str:
 
 
 def _entries(path: Path) -> Iterator[dict[str, Any]]:
+    skipped: list[record_rows.Skipped] = []
     with path.open("rb") as stream:
-        for line in stream:
-            try:
-                obj = json.loads(line)
-            except UnicodeError, ValueError:
-                obj = None
-            yield (
-                obj
-                if isinstance(obj, dict) and isinstance(obj.get("type"), str) and isinstance(obj.get("payload"), dict)
-                else {}
-            )
+        for row in record_rows.rows(stream, skipped=skipped):
+            valid = isinstance(row.entry.get("type"), str) and isinstance(row.entry.get("payload"), dict)
+            yield row.entry if valid else {}
+    yield from ({} for _ in range(record_rows.lost(skipped)))
 
 
 def _seconds(values: list[float]) -> dict[str, Any]:

@@ -23,8 +23,9 @@ from agent_toolkit._atk import git_sync, git_sync_lock, notes_merge
 from agent_toolkit._atk.wi import archive_merge, archive_writer, attachments, background_sync, entry_merge, filenames, restore
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._git import command as git_command
-from agent_toolkit._testing import git_repository, interleaving_mutants
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
+from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 
 _REMOTE = ("remote", "")
 _REMOTE_READS = frozenset({"fetch", "ls-remote"})
@@ -785,82 +786,106 @@ _SCENARIOS = (
 _KNOWN_FINDINGS: dict[str, set[str]] = {}
 
 _MODE = os.environ.get("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "")
-_MUTANT = interleaving_mutants.selected(
-    "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
-    (
-        "overlap-drops-copy",
-        "settle-ignores-attachment",
-        "unlocked-worker-tracking",
-        "merge-takes-local",
-        "shared-attachment-total",
-        "first-seq-always-one",
-        "archive-ignored",
-        "reopened-stays-archived",
-    ),
-)
 _EXPLORATIONS: dict[str, _Exploration] = {}
-
-if _MODE not in ("all", "first"):
-    # 試験ごとのskipにすると、変数を忘れてこのファイルだけを起動した時に、1件も確かめずに終了0になる。
-    # pyfltr: allow-comment(判断の理由)
-    pytest.skip(
-        "全ての順序を実Gitで実行する重い検査のため通常の試験から外す。実行方法は.claude/skills/git-sync-interleavings/SKILL.md",
-        allow_module_level=True,
-    )
 pytestmark = list(HEAVY_SCENARIO_MARKS)
 
 
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    # 試験ごとのskipにすると、変数を忘れてこのファイルだけを起動した時に、1件も確かめずに終了0になる。
+    # 読み込みの時に飛ばすと、変異の定義を集められない。 pyfltr: allow-comment(判断の理由)
+    del metafunc
+    if _MODE not in ("all", "first"):
+        pytest.skip(
+            "全ての順序を実Gitで実行する重い検査のため通常の試験から外す。"
+            "実行方法は.claude/skills/git-sync-interleavings/SKILL.md"
+        )
+
+
+def _unlocked_tracking(real: Callable[..., None]) -> Callable[..., None]:
+    def fetch(transfer: background_sync._Transfer) -> None:
+        git_command.output(["rev-parse", "@{u}"], transfer.notes)
+        real(transfer)
+
+    return fetch
+
+
+def _shared_total(real: Callable[..., dict[pathlib.Path, bytes]]) -> Callable[..., dict[pathlib.Path, bytes]]:
+    def checked(folder: pathlib.Path, *args: Any, **kwargs: Any) -> dict[pathlib.Path, bytes]:
+        return {
+            **real(folder, *args, **kwargs),
+            folder.parent / "cumulative-bytes": f"{getattr(_ACTOR, 'name', '')}\n".encode(),
+        }
+
+    return checked
+
+
+MUTANTS = Mutants(
+    "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+    (
+        Mutant(
+            "overlap-drops-copy",
+            "重なったWIの写しを残さない。",
+            "性質2（重なった時は両方の版が残る）",
+            (Swap(notes_merge._Merge, "_keep_copy", lambda _real: lambda *_args: None),),
+            ("test_every_interleaving_keeps_sync_contract[adopt-append]",),
+        ),
+        Mutant(
+            "settle-ignores-attachment",
+            "採用と添付の重なりを見ない。",
+            "性質2（見ていない変更を採用済みにしない）",
+            (Swap(notes_merge._Merge, "_settles", lambda _real: lambda *_args: False),),
+            ("test_every_interleaving_keeps_sync_contract[adopt-attach]",),
+        ),
+        Mutant(
+            "unlocked-worker-tracking",
+            "裏の同期の受信の時に、排他の外で追跡refを読む。",
+            "共有cloneの操作はロックの内側",
+            (Swap(background_sync._Transfer, "fetch", _unlocked_tracking),),
+            ("test_every_interleaving_keeps_sync_contract[worker-external]",),
+        ),
+        Mutant(
+            "merge-takes-local",
+            "競合したWIの合成で、手元の内容をそのまま返す。",
+            "性質2（合成した時は両方の更新が残る）",
+            (Swap(entry_merge, "merge", lambda _real: lambda _path, _base, _upstream, local: local),),
+            ("test_every_interleaving_keeps_sync_contract[merge]",),
+        ),
+        Mutant(
+            "shared-attachment-total",
+            "添付の保存のたびに、全WIで1つのファイルも書き換える。",
+            "重なっていない変更の写しを作らない",
+            (Swap(attachments, "_checked_additions", _shared_total),),
+            ("test_every_interleaving_keeps_sync_contract[attach-separate-clones]",),
+        ),
+        Mutant(
+            "first-seq-always-one",
+            "新しいWIの最初の連番を、常に1にする。",
+            "追加したWIは示した名前で残る",
+            (Swap(filenames, "_first_seq", lambda _real: lambda: 1),),
+            ("test_every_interleaving_keeps_sync_contract[same-second-add]",),
+        ),
+        Mutant(
+            "archive-ignored",
+            "台帳の変更を見ずに合成する。",
+            "再開した項目は元のパスだけにある",
+            (Swap(notes_merge._Merge, "_archived_months", lambda _real: lambda _merge: set()),),
+            ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),
+        ),
+        Mutant(
+            "reopened-stays-archived",
+            "再開と退避を合成した後も、共有先の台帳をそのまま残す。",
+            "再開した項目は元のパスだけにある",
+            (Swap(archive_merge, "merge_month", lambda real: lambda *args: (real(*args)[0], None)),),
+            ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),
+        ),
+    ),
+    {"AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS": "first"},
+)
+
+
 @pytest.fixture(name="mutant")
-def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
-    if _MUTANT == "unlocked-worker-tracking":
-
-        def unlocked(real: Callable[..., None]) -> Callable[..., None]:
-            def fetch(transfer: background_sync._Transfer) -> None:
-                git_command.output(["rev-parse", "@{u}"], transfer.notes)
-                real(transfer)
-
-            return fetch
-
-        interleaving_mutants.replace(monkeypatch, background_sync._Transfer, "fetch", _MUTANT, unlocked)
-        return
-    if _MUTANT == "merge-takes-local":
-
-        def take_local(_real: object) -> Callable[..., str]:
-            return lambda _path, _base, _upstream, local: local
-
-        interleaving_mutants.replace(monkeypatch, entry_merge, "merge", _MUTANT, take_local)
-        return
-    if _MUTANT == "shared-attachment-total":
-
-        def with_total(real: Callable[..., dict[pathlib.Path, bytes]]) -> Callable[..., dict[pathlib.Path, bytes]]:
-            def checked(folder: pathlib.Path, *args: Any, **kwargs: Any) -> dict[pathlib.Path, bytes]:
-                return {
-                    **real(folder, *args, **kwargs),
-                    folder.parent / "cumulative-bytes": f"{getattr(_ACTOR, 'name', '')}\n".encode(),
-                }
-
-            return checked
-
-        interleaving_mutants.replace(monkeypatch, attachments, "_checked_additions", _MUTANT, with_total)
-        return
-    if _MUTANT == "first-seq-always-one":
-        interleaving_mutants.replace(monkeypatch, filenames, "_first_seq", _MUTANT, lambda _real: lambda: 1)
-        return
-    if _MUTANT == "archive-ignored":
-        interleaving_mutants.replace(
-            monkeypatch, notes_merge._Merge, "_archived_months", _MUTANT, lambda _real: lambda _merge: set()
-        )
-        return
-    if _MUTANT == "reopened-stays-archived":
-        interleaving_mutants.replace(
-            monkeypatch, archive_merge, "merge_month", _MUTANT, lambda real: lambda *args: (real(*args)[0], None)
-        )
-        return
-    if _MUTANT == "overlap-drops-copy":
-        interleaving_mutants.replace(monkeypatch, notes_merge._Merge, "_keep_copy", _MUTANT, lambda _real: lambda *_args: None)
-        return
-    if _MUTANT == "settle-ignores-attachment":
-        interleaving_mutants.replace(monkeypatch, notes_merge._Merge, "_settles", _MUTANT, lambda _real: lambda *_args: False)
+def _mutant(request: pytest.FixtureRequest) -> None:
+    MUTANTS.apply(request)
 
 
 def _explored(tmp_path: pathlib.Path, scenario: _Scenario) -> _Exploration:

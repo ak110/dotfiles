@@ -13,7 +13,7 @@ from typing import Any, NotRequired, TypedDict
 from agent_toolkit._atk import config_settings
 from agent_toolkit._common import file_lock, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 
 SETTING = "serve_auth"
 
@@ -86,7 +86,11 @@ def load() -> Record | None:
     except (OSError, ValueError) as error:
         raise ActionableError(
             f"パスキーの記録{source}を読めない: {error}",
-            next_action=f"`atk config set {SETTING} false`で認証を無効にし、{source}を消してから登録し直す",
+            next_action=for_error(
+                error,
+                hint=f"内容が壊れて直せない時は、`atk config set {SETTING} false`で認証を無効にし、"
+                f"{source}を消してから登録し直す",
+            ),
         ) from error
     return Record(id=data["id"], user=data["user"], passkeys=data["passkeys"], sessions=data["sessions"])
 

@@ -11,11 +11,9 @@ import pathlib
 import typing
 from collections.abc import Iterator
 
-from agent_toolkit._common import display_time, message_format
+from agent_toolkit._common import display_time, message_format, record_rows
 from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common.agy_records import normalize_entries
-from agent_toolkit._common.compaction_copies import RowHistory
-from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.runtime_inserted import is_runtime_generated, is_runtime_inserted_text
 from agent_toolkit._common.transcript import queued_delegation_delivery, queued_prompt_text
 
@@ -56,18 +54,6 @@ agy_session_id = _record_paths.agy_session_id
 
 def agy_events(records: typing.Iterable[dict[str, typing.Any]]) -> list[SessionEvent]:
     return claude_events(normalize_entries(list(records)))[0]
-
-
-def parsed_records(path: pathlib.Path) -> Iterator[dict[str, typing.Any]]:
-    history = RowHistory()
-    with path.open(encoding="utf-8") as record_file:
-        for line in record_file:
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(record, dict) and not history.repeats(record):
-                yield record
 
 
 type EventKind = typing.Literal[
@@ -142,7 +128,7 @@ def claude_events(records: typing.Iterable[dict[str, typing.Any]]) -> tuple[list
                 events.append(SessionEvent(kind="injected", timestamp=timestamp, text=delivery, line=line, ordinal=0))
                 startup = False
             continue
-        if kind == "system" and record.get("subtype") == "compact_boundary":
+        if record_rows.is_compact_boundary(record):
             metadata = record.get("compactMetadata")
             events.append(
                 SessionEvent(
@@ -289,7 +275,7 @@ def codex_events(records: typing.Iterable[dict[str, typing.Any]]) -> tuple[list[
         if not isinstance(payload, dict):
             continue
         record_type = record.get("type")
-        if record_type == "event_msg":
+        if record_rows.is_codex_event(record):
             _codex_apply_token_count(payload, totals)
             item = payload.get("item") if payload.get("type") == "item_completed" else None
             if isinstance(item, dict) and item.get("type") == "CommandExecution":
@@ -329,7 +315,7 @@ def codex_events(records: typing.Iterable[dict[str, typing.Any]]) -> tuple[list[
                 )
             )
             continue
-        if record_type != "response_item":
+        if not record_rows.is_codex_item(record):
             continue
         event = _codex_payload_event(payload, timestamp)
         if event is None:
@@ -460,34 +446,26 @@ def codex_session_id(path: pathlib.Path) -> str:
 
 
 def parse_records(
-    text: str, *, include_positions: bool = False, history: RowHistory | None = None
+    source: str | bytes, *, include_positions: bool = False, history: record_rows.RowHistory | None = None
 ) -> tuple[list[dict[str, typing.Any]], int]:
-    history = history or RowHistory()
     records: list[dict[str, typing.Any]] = []
-    broken = 0
-    for number, line in enumerate(split_lines(text), 1):
-        stripped = line.strip()
-        if not stripped:
-            continue
-        try:
-            record = json.loads(stripped)
-        except json.JSONDecodeError:
-            broken += 1
-            continue
-        if isinstance(record, dict):
-            if history.repeats(record):
-                continue
-            if include_positions:
-                record["_serve_line"] = number
-            records.append(record)
-        else:
-            broken += 1
-    return records, broken
+    skipped: list[record_rows.Skipped] = []
+    for row in record_rows.rows(source, history=history or record_rows.RowHistory(), skipped=skipped):
+        if include_positions:
+            row.entry["_serve_line"] = row.number
+        records.append(row.entry)
+    return records, record_rows.lost(skipped)
 
 
-def record_events(engine: str, records: typing.Iterable[dict[str, typing.Any]]) -> list[SessionEvent]:
+def is_subagent_record(path: pathlib.Path) -> bool:
+    return path.parent.name == _record_paths.SUBAGENT_DIRECTORY
+
+
+def record_events(
+    engine: str, records: typing.Iterable[dict[str, typing.Any]], *, subagent: bool = False
+) -> list[SessionEvent]:
     if engine == "claude":
-        return claude_events(records)[0]
+        return claude_events(record for record in records if subagent or not record_rows.is_sidechain(record))[0]
     if engine == "codex":
         return codex_events(records)[0]
     if engine == "opencode":

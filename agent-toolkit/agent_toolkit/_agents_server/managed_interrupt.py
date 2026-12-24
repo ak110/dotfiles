@@ -19,6 +19,7 @@ from agent_toolkit._common import (
     delegated_session,
     json_file,
     json_lines,
+    record_rows,
     runtime_environment,
     service_distribution,
     session_launchers,
@@ -55,11 +56,11 @@ def _interactive_codex(thread_id: str) -> bool:
     if not records:
         return False
     try:
-        with records[0].open(encoding="utf-8") as stream:
-            first = json.loads(stream.readline())
-    except OSError, UnicodeError, ValueError:
+        with records[0].open("rb") as stream:
+            first = record_rows.decode_row(stream.readline())
+    except OSError:
         return False
-    metadata = first.get("payload") if isinstance(first, dict) else None
+    metadata = first.get("payload") if first is not None else None
     source = metadata.get("source") if isinstance(metadata, dict) else None
     return isinstance(source, str) and source in _CODEX_INTERACTIVE_SOURCES
 

@@ -13,10 +13,10 @@ lazy from agent_toolkit._agents_server.result_contract import wait_statement_tar
 lazy from agent_toolkit._atk.loop_state import orchestrator_identity
 lazy from agent_toolkit._common import agents_db
 lazy from agent_toolkit._common import delegated_session as _delegated_session
+lazy from agent_toolkit._common.bash_invocations import extract_bash_effects
 lazy from agent_toolkit._common.completion_exit import conversation_tool_blocks
 lazy from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTPUT_PREFIX, reference_path
 lazy from agent_toolkit._common.session_state import read_state
-lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._hooks import agents_server_observations as _observations
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_ID_RE, _TASK_NOTIFICATION_RE, _TOOL_USE_ID_RE
@@ -124,9 +124,9 @@ def _read_paths(block: dict) -> set[str]:
     ):
         return {path}
     if block.get("name") == "Bash" and isinstance(command := args.get("command"), str):
-        segments = extract_execution_segments(command)
-        if len(segments) == 1 and (segment := segments[0]).resolved and segment.tokens[:1] == ("cat",):
-            return set(segment.tokens[1:])
+        invocations = extract_bash_effects(command)
+        if len(invocations) == 1 and not (item := invocations[0]).output_redirected and item.variable_tokens[:1] == ("cat",):
+            return set(item.variable_tokens[1:])
     return set()
 
 

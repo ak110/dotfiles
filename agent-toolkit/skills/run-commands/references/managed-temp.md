@@ -17,4 +17,5 @@
    元worktreeの依存はsymlinkなどで共有しない（パッケージマネージャーがリンク越しに書き換え、稼働中の開発環境を壊すため）。
 3. 全利用後に`atk trial-worktree finish <ID> --expected-path <作成先>`で回収する。
    `--hold`には`--consumed`、未取り込みの変更も捨ててよいと確認した時だけ`--discard`を付ける。
+   誤って捨てた時は、出力の`archive.restore`のコマンドで30日以内に取り出す。
    保持理由があれば解消してやり直し、worktreeと専用ブランチの不在を確かめる。

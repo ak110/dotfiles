@@ -50,7 +50,9 @@ _CHECKPOINT_RECORDS = 256
 _SCRIPT_ROOT = Path(__file__).resolve().parent
 _EXTRACTION_MODULES = (
     "agent_toolkit._common.agents_server_tools",
+    "agent_toolkit._common.bash_invocations",
     "agent_toolkit._common.session_record_data",
+    "agent_toolkit._common.shell_tokens",
     "session_evidence_calls",
 )
 

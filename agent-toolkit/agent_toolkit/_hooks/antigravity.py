@@ -15,6 +15,7 @@ from agent_toolkit._common import (
     agy_records,
     message_format,
     next_action,
+    record_rows,
     session_activity,
     session_state,
 )
@@ -209,14 +210,8 @@ def _latest_steps(path: object) -> tuple[dict[str, Any] | None, str]:
     if record.name == "transcript.jsonl" and (full := record.with_name("transcript_full.jsonl")).is_file():
         record = full
     try:
-        with record.open(encoding="utf-8") as stream:
-            for line in stream:
-                try:
-                    step = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(step, dict):
-                    continue
+        with record.open("rb") as stream:
+            for step in (row.entry for row in record_rows.rows(stream)):
                 kind = str(step.get("type", "")).removeprefix("CORTEX_STEP_TYPE_")
                 if kind == "USER_INPUT":
                     latest_user = step

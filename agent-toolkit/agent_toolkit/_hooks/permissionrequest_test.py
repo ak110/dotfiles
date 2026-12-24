@@ -68,7 +68,7 @@ class TestAllowExceptProtectedSettings:
     [
         ("Bash", "atk config set claude_payg_weekly_budget_usd 9"),
         ("PowerShell", "atk config set claude_payg_weekly_budget_usd 9"),
-        ("Bash", 'atk() { /x/scripts/atk "$@"; }\natk config temporary clear'),
+        ("Bash", "cd work && atk config temporary clear"),
     ],
 )
 def test_protected_setting_change_reaches_the_user(

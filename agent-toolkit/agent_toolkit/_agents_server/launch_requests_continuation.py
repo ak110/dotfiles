@@ -19,7 +19,7 @@ from agent_toolkit._agents_server.launch_requests_materials import (
     prepare_reader_materials,
 )
 from agent_toolkit._common import delivery_class, renamed_fields, storage_locations, task_documents
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._review import table_inputs
@@ -221,7 +221,7 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
     except ValueError as error:
         raise ActionableError(
             Check.MISTAKE.explain("roundは1以上の整数で指定する。再レビューは未配送"),
-            next_action="今回のラウンド番号をroundに指定して再レビューを送り直す",
+            next_action=for_error(error, known="今回のラウンド番号をroundに指定して再レビューを送り直す"),
         ) from error
     table_inputs.require_recheck_responses(table, round_value)
 

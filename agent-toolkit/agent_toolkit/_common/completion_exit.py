@@ -10,6 +10,7 @@ from typing import Literal
 from agent_toolkit._common import host_homes, session_record_paths, transcript
 from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.record_rows import is_compact_boundary, is_compact_summary, is_sidechain
 from agent_toolkit._common.send_to_user import COMPLETION_KIND, normalize_completion_message
 
 LAUNCH_ENV = "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID"
@@ -101,7 +102,7 @@ def record_path(session: str, *, root: pathlib.Path | None = None) -> pathlib.Pa
 
 def conversation_tool_blocks(entries: list[dict]) -> Iterator[tuple[dict, dict]]:
     for entry in entries:
-        if entry.get("isSidechain") or entry.get("type") not in ("assistant", "user"):
+        if is_sidechain(entry) or entry.get("type") not in ("assistant", "user"):
             continue
         message = entry.get("message")
         content = message.get("content") if isinstance(message, dict) else None
@@ -169,10 +170,10 @@ def reports(entries: list[dict], *, session: str = "", root: pathlib.Path | None
 def current_turn_start(entries: list[dict]) -> int:
     for index in range(len(entries) - 1, -1, -1):
         entry = entries[index]
-        if entry.get("isSidechain"):
+        if is_sidechain(entry):
             continue
         kind = entry.get("type")
-        if entry.get("isCompactSummary") or (kind == "system" and entry.get("subtype") == "compact_boundary"):
+        if is_compact_summary(entry) or is_compact_boundary(entry):
             return index + 1
         attachment = entry.get("attachment")
         if (

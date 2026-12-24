@@ -20,7 +20,8 @@ class BashToken:
     reserved: bool = False
     unquoted: str = ""
     variable_value: str = ""
-    unknown_word_source: str = ""
+    source: str = ""
+    literal: str = ""
     heredoc: tuple[str, bool, tuple[str, ...]] | None = None
 
 
@@ -28,6 +29,9 @@ BASH_REDIRECTION = re.compile(r"[0-9]*(?:&>>|&>|<<-|<<<|>>|<<|<>|<&|>&|>\||>|<)"
 
 
 _BASH_OPERATORS = ("&&", "||", "|&", ";;&", ";;", ";&", ";", "&", "|", "(", ")", "{", "}", "\n")
+
+
+_PLAIN_WORD = re.compile(r"[\w@%+=:,./-]+(?=[\s;&|)]|[<>](?!\()|\Z)")
 
 
 _ARRAY_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
@@ -114,6 +118,18 @@ def _is_brace_group_boundary(command: str, index: int, tokens: Sequence[BashToke
 
 
 def _bash_word(command: str, start: int) -> tuple[BashToken, int]:
+    if (plain := _PLAIN_WORD.match(command, start)) is not None:
+        value = plain.group()
+        return BashToken(
+            value,
+            assignment=ENV_ASSIGN_PATTERN.match(value) is not None,
+            static_value=value,
+            reserved=True,
+            unquoted=value,
+            variable_value=value,
+            source=value,
+            literal=value,
+        ), plain.end()
     pieces: list[str] = []
     static_pieces: list[str] = []
     variable_pieces: list[str] = []
@@ -229,16 +245,21 @@ def _bash_word(command: str, start: int) -> tuple[BashToken, int]:
     if not known:
         assignment = ENV_ASSIGN_PATTERN.match(value)
         value = (assignment.group() if assignment else "") + UNKNOWN_BASH_WORD
+    static_value = variable_value = values[0]
+    if static_pieces != pieces:
+        static_value = shlex.split("".join(static_pieces), posix=True)[0]
+        variable_value = shlex.split("".join(variable_pieces), posix=True)[0]
     return BashToken(
         value,
         known=known,
         nested=tuple(nested),
         assignment=ENV_ASSIGN_PATTERN.match("".join(pieces)) is not None,
-        static_value=shlex.split("".join(static_pieces), posix=True)[0],
+        static_value=static_value,
         reserved="".join(pieces) == value,
         unquoted="".join(unquoted),
-        variable_value=shlex.split("".join(variable_pieces), posix=True)[0],
-        unknown_word_source=command[start:index] if not known else "",
+        variable_value=variable_value,
+        source=command[start:index],
+        literal=values[0],
     ), index
 
 

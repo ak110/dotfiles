@@ -60,9 +60,7 @@ def _separate_git_recovery(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Pa
     monkeypatch.setattr(
         update_dotfiles_git,
         "update_git_with_recovery",
-        lambda step_no, total, timeout: update_dotfiles_process.run_git_pull(
-            step_no, total, timeout=timeout, original_head="fixture-head"
-        ),
+        lambda step_no, total, timeout: update_dotfiles_process.run_git_pull(step_no, total, timeout=timeout),
     )
 
 
@@ -156,7 +154,7 @@ class _FakePopen:
         if encodings is not None:
             encodings.append(cast(str | None, kwargs.get("encoding")))
 
-    def communicate(self, timeout: int | None = None) -> tuple[str, str]:
+    def communicate(self, input: str | None = None, timeout: int | None = None) -> tuple[str, str]:
         if self._communicate_timeouts is not None:
             self._communicate_timeouts.append(timeout)
         return self._stdout, self._stderr
@@ -196,7 +194,7 @@ class _TimeoutPopen(_FakePopen):
         self._always_timeout = always_timeout
         self._communicate_count = 0
 
-    def communicate(self, timeout: int | None = None) -> tuple[str, str]:
+    def communicate(self, input: str | None = None, timeout: int | None = None) -> tuple[str, str]:
         self._communicate_count += 1
         if self._communicate_timeouts is not None:
             self._communicate_timeouts.append(timeout)
@@ -426,7 +424,7 @@ def _patch_real_pull(monkeypatch: pytest.MonkeyPatch, local: pathlib.Path) -> No
     def _pull(_step_no: int, _total: int, *, timeout: int | None, **_kwargs: object) -> int:
         del timeout
         return subprocess.run(  # noqa: S603
-            ["git", "-C", str(local), "pull", "--rebase", "--quiet"],
+            ["git", "-C", str(local), "fetch", "--quiet"],
             check=False,
             env=update_dotfiles_runtime.git_env(),
         ).returncode

@@ -23,6 +23,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_repositories, config_secret_readers
 
@@ -242,7 +243,7 @@ def load_config_strict() -> dict[str, Any]:
     except ValueError as error:
         raise _next_action.ActionableError(
             f"設定ファイル{path}の資格情報を読めない: {error}",
-            next_action="atk config setで該当する資格情報の設定を入れ直す",
+            next_action=for_error(error, known="atk config setで該当する資格情報の設定を入れ直す"),
         ) from error
 
 
@@ -313,7 +314,7 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
     except (OSError, ValueError) as error:
         raise _next_action.ActionableError(
             f"共有設定ファイル{path}を読めない: {error}",
-            next_action=f"{path}の書式を確認し、正しい設定値に直して再実行する",
+            next_action=for_error(error, hint=f"設定の保存先は{path}"),
         ) from error
     return data
 
@@ -778,7 +779,9 @@ def resolve_configured_repositories(
     except (OSError, UnicodeError, ValueError) as error:
         raise _next_action.ActionableError(
             str(error),
-            next_action="`atk config repos list`で登録を確認し、`atk config repos set REPO --path PATH`で直して再実行する",
+            next_action=for_error(
+                error, hint="登録は`atk config repos list`で確かめ、場所の誤りは`atk config repos set REPO --path PATH`で直す"
+            ),
         ) from error
 
 

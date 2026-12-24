@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi.constants import QUESTION_TYPE_REPORT, WI_STATES, WI_
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.public_terms import Content, find_matches
 
 _REPOS = ("dotfiles", "pyfltr", "pytilpack", "GLATasks", "lc", "gv", ".github")
@@ -162,7 +163,7 @@ def check(private_notes: Path, now: datetime.datetime) -> bool:
     except (OSError, ValueError) as error:
         outcome.report_failure(
             f"非公開の語の一覧を読めないため、公開投稿を照合できません: {redact_secrets(str(error))}",
-            next_action="共有設定と端末の設定を読めるようにしてください。次回に再照合します。",
+            next_action=for_error(error, hint="次回に再照合する"),
         )
         return False
     if not terms:
@@ -214,7 +215,10 @@ def check(private_notes: Path, now: datetime.datetime) -> bool:
             success = False
             outcome.report_failure(
                 f"{repo}の公開投稿を照合できません: {_diagnosis(error, terms)}",
-                next_action="GitHubの一時的な失敗（HTTP 5xx・接続の失敗・タイムアウト）なら操作は不要です。次回に再照合します。"
-                "ほかの失敗が続く場合は、`gh auth status`、表示した取得先、保存先の書き込み権限を確かめてください。",
+                next_action=for_error(
+                    error,
+                    known="GitHubの一時的な失敗（HTTP 5xx・接続の失敗・タイムアウト）なら操作は不要です。次回に再照合します。"
+                    "ほかの失敗が続く場合は、`gh auth status`、表示した取得先、保存先の書き込み権限を確かめてください。",
+                ),
             )
     return success

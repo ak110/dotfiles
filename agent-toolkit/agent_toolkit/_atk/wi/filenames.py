@@ -9,6 +9,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import wi_archive
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.wi.formatters import parse_type
 
@@ -37,10 +38,10 @@ def validate_filename(filename: str, base_dir: pathlib.Path) -> pathlib.Path:
     base_resolved = base_dir.resolve()
     try:
         path.resolve().relative_to(base_resolved)
-    except ValueError:
+    except ValueError as error:
         _outcome.report_failure(
             f"ファイル名が基準ディレクトリ外を指す: {filename}",
-            next_action="基準ディレクトリ内のファイル名を指定して再実行する",
+            next_action=for_error(error, known="基準ディレクトリ内のファイル名を指定して再実行する"),
             check=Check.DATA,
         )
         sys.exit(2)

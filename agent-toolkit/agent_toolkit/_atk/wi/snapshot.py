@@ -19,7 +19,7 @@ from agent_toolkit._common import (
     session_state,
 )
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git.remote import normalize_remote_url
 
@@ -78,7 +78,9 @@ def read(path: pathlib.Path, *, expected_digest: str | None = None) -> frozenset
     except (OSError, UnicodeError, ValueError) as error:
         raise ActionableError(
             f"開始時集合を読み込めない: {path}: {error}",
-            next_action="同じ実行の開始時に保存したJSONと読取権限を確認し、--new-sinceへ指定し直す。基準は更新しない",
+            next_action=for_error(
+                error, hint="直した後は、同じ実行の開始時に保存したJSONを`--new-since`へ指定し直す。基準は更新しない"
+            ),
         ) from error
 
 

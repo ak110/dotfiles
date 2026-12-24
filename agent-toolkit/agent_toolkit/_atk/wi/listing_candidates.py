@@ -34,8 +34,7 @@ from agent_toolkit._atk.wi.formatters import body_summary, parse_source, uwi_bod
 from agent_toolkit._atk.wi.frontmatter import is_observation
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._atk.wi.repo import resolve_repo_id
-from agent_toolkit._common.diagnostic_redaction import exception_guidance
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, exception_guidance
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import selection as _plan_selection

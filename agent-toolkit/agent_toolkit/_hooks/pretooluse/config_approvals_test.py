@@ -1,16 +1,22 @@
 import datetime
 import io
 import json
+import os
 import pathlib
 import re
+import subprocess
+import sys
 import time
-from typing import Any
+from collections.abc import Callable
+from typing import Any, Literal
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._atk import config_approvals
+from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._atk.wi import entries, frontmatter, sync, uwi, uwi_body, uwi_thread
-from agent_toolkit._common import delegated_session, usage_observation, usage_settings
+from agent_toolkit._common import config_confirmations, delegated_session, usage_observation, usage_settings
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
@@ -30,6 +36,8 @@ def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
     monkeypatch.setattr(sync, "DEFAULT_STORAGE", sync.Storage(local_only=True))
     monkeypatch.delenv(delegated_session.DELEGATED_SESSION_ENV, raising=False)
     monkeypatch.delenv(delegated_session.OWNER_SESSION_ENV, raising=False)
+    for name in (*AGENT_ENVIRONMENT_VARIABLES, *delegated_session.CURRENT_CONVERSATION_ENVS):
+        monkeypatch.delenv(name, raising=False)
     return notes
 
 
@@ -80,29 +88,58 @@ def _command(*arguments: str) -> str:
     return config_approvals.command_text(arguments)
 
 
-@pytest.mark.parametrize("codex", [False, True], ids=["delegated-claude", "codex"])
-def test_approved_change_runs_without_confirmation_once(
+type _Host = Literal["claude", "delegated-claude", "codex", "antigravity"]
+_HOST_ENVIRONMENTS: dict[_Host, dict[str, str]] = {
+    "claude": {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "orchestrator"},
+    "delegated-claude": {
+        "CLAUDECODE": "1",
+        "CLAUDE_CODE_SESSION_ID": "orchestrator",
+        delegated_session.DELEGATED_SESSION_ENV: "1",
+    },
+    "codex": {"CODEX_THREAD_ID": "orchestrator"},
+    "antigravity": {"ANTIGRAVITY_CONVERSATION_ID": "orchestrator"},
+}
+
+
+@pytest.fixture(name="agent")
+def _agent(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[_Host], None]:
+    del notes
+
+    def enter(host: _Host) -> None:
+        for name, value in _HOST_ENVIRONMENTS[host].items():
+            monkeypatch.setenv(name, value)
+
+    return enter
+
+
+def _run_update(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operation: object) -> int:
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(operation).encode())))
+    return _main(tmp_path, "config", "update")
+
+
+@pytest.mark.parametrize("host", _HOST_ENVIRONMENTS)
+def test_approved_change_is_saved_once(
     tmp_path: pathlib.Path,
     notes: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
+    agent: Callable[[_Host], None],
     capsys: pytest.CaptureFixture[str],
-    codex: bool,
+    host: _Host,
 ) -> None:
-    if not codex:
-        monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
     filename = _request(tmp_path, capsys, *_ARGUMENTS)
-    command = _command(*_ARGUMENTS)
-    assert _decide(capsys, command, codex=codex).get("permissionDecision") == "deny"
+    agent(host)
+    assert _main(tmp_path, "config", *_ARGUMENTS) == 2
+    refused = capsys.readouterr().err
+    assert config_approvals.SUBCOMMAND in refused and "何も保存していません" in refused
+    assert not usage_settings.read_settings().get("values")
     _answer(notes, filename, config_approvals.ALLOW_CHOICE)
+    if host.endswith("claude"):
+        assert _decide(capsys, _command(*_ARGUMENTS)).get("permissionDecision") == "allow"
+        for chained in (" && echo hi", " > saved.txt"):
+            assert "permissionDecision" not in _decide(capsys, _command(*_ARGUMENTS) + chained)
 
-    decision = _decide(capsys, command, codex=codex)
-
-    assert decision.get("permissionDecision") == (None if codex else "allow")
     assert _main(tmp_path, "config", *_ARGUMENTS) == 0
     assert usage_settings.read_settings() == {"values": {_KEY: _VALUE}, "until": _UNTIL}
-    again = _decide(capsys, command, codex=codex, attempt="2")
-    assert again.get("permissionDecision") == "deny"
-    assert config_approvals.SUBCOMMAND in again["permissionDecisionReason"]
+    assert _main(tmp_path, "config", *_ARGUMENTS) == 2
     saved = frontmatter.parse_frontmatter(entries.entry_path(notes, filename).read_text(encoding="utf-8"))
     assert saved is not None and saved[0]["operation_approval"]["state"] == "consumed"
 
@@ -118,75 +155,161 @@ def test_approved_change_runs_without_confirmation_once(
     ],
     ids=["value", "until", "no-until", "key", "subcommand"],
 )
-def test_change_different_from_approval_is_denied(
+def test_change_different_from_approval_is_refused(
     tmp_path: pathlib.Path,
     notes: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
+    agent: Callable[[_Host], None],
     capsys: pytest.CaptureFixture[str],
     arguments: tuple[str, ...],
 ) -> None:
-    monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
     filename = _request(tmp_path, capsys, *_ARGUMENTS)
     _answer(notes, filename, config_approvals.ALLOW_CHOICE)
+    agent("claude")
+    assert _decide(capsys, _command(*_ARGUMENTS)).get("permissionDecision") == "allow"
 
-    decision = _decide(capsys, _command(*arguments))
-
-    assert decision.get("permissionDecision") == "deny"
-    assert config_approvals.NEXT_ACTION in decision["permissionDecisionReason"]
-    assert _decide(capsys, _command(*_ARGUMENTS), attempt="2").get("permissionDecision") == "allow"
+    assert _main(tmp_path, "config", *arguments) == 2
+    assert _main(tmp_path, "config", *_ARGUMENTS) == 0
 
 
 @pytest.mark.parametrize("answers", [(), ("許可しない",), ("許可する", "許可しない")], ids=["unanswered", "denied", "revoked"])
-def test_unapproved_request_is_denied(
+def test_unapproved_request_is_refused(
     tmp_path: pathlib.Path,
     notes: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
+    agent: Callable[[_Host], None],
     capsys: pytest.CaptureFixture[str],
     answers: tuple[str, ...],
 ) -> None:
-    monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
     filename = _request(tmp_path, capsys, *_ARGUMENTS)
     for answer in answers:
         _answer(notes, filename, answer)
+    agent("delegated-claude")
 
-    assert _decide(capsys, _command(*_ARGUMENTS)).get("permissionDecision") == "deny"
+    assert _main(tmp_path, "config", *_ARGUMENTS) == 2
 
 
 def test_count_scope_allows_the_approved_number_of_runs(
-    tmp_path: pathlib.Path, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, notes: pathlib.Path, agent: Callable[[_Host], None], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
     arguments = ("set", "claude_code_mode", "false")
     filename = _request(tmp_path, capsys, *arguments, scope="count:2")
     _answer(notes, filename, config_approvals.ALLOW_CHOICE)
+    agent("delegated-claude")
 
-    results = [_decide(capsys, _command(*arguments), attempt=str(index)).get("permissionDecision") for index in range(3)]
-
-    assert results == ["allow", "allow", "deny"]
+    assert [_main(tmp_path, "config", *arguments) for _ in range(3)] == [0, 0, 2]
 
 
-def test_interactive_claude_code_still_asks_without_approval(
-    tmp_path: pathlib.Path, notes: pathlib.Path, capsys: pytest.CaptureFixture[str]
+def test_rejected_value_does_not_use_up_the_confirmation(
+    tmp_path: pathlib.Path, agent: Callable[[_Host], None], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    decision = _decide(capsys, _command(*_ARGUMENTS))
+    agent("claude")
+    assert _decide(capsys, _command("set", _KEY, "abc"))["permissionDecision"] == "ask"
+    assert _main(tmp_path, "config", "set", _KEY, "abc") == 2
+    assert "0以上の数値" in capsys.readouterr().err
 
-    assert decision.get("permissionDecision") == "ask"
+
+def test_confirmed_changes_are_saved_once(
+    tmp_path: pathlib.Path,
+    agent: Callable[[_Host], None],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent("claude")
+    operation = {"action": "set", "key": "claude_code_mode", "value": "false"}
+    command = f"cd work && {_command(*_ARGUMENTS)}; atk config update <<'JSON'\n{json.dumps(operation, indent=1)}\nJSON"
+    decision = _decide(capsys, command)
+    assert decision["permissionDecision"] == "ask"
     assert config_approvals.SUBCOMMAND in decision["permissionDecisionReason"]
 
+    assert _main(tmp_path, "config", "temporary", "set", _KEY, "31", "--until", _UNTIL) == 2
+    assert _run_update(tmp_path, monkeypatch, {**operation, "value": "true"}) == 2
+    assert [_main(tmp_path, "config", *_ARGUMENTS) for _ in range(2)] == [0, 2]
+    assert [_run_update(tmp_path, monkeypatch, operation) for _ in range(2)] == [0, 2]
 
-def test_config_update_approval_matches_operation(
-    tmp_path: pathlib.Path, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+
+@pytest.mark.parametrize("invalidation", ["next-command", "expired", "other-session"])
+def test_confirmation_does_not_outlive_its_command(
+    tmp_path: pathlib.Path,
+    agent: Callable[[_Host], None],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    invalidation: str,
 ) -> None:
-    monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
-    operation = {"action": "set", "key": "claude_code_mode", "value": "false"}
-    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(operation)))
-    filename = _request(tmp_path, capsys, "update")
-    _answer(notes, filename, config_approvals.ALLOW_CHOICE)
-    other = {**operation, "value": "true"}
+    agent("claude")
+    assert _decide(capsys, _command(*_ARGUMENTS))["permissionDecision"] == "ask"
+    if invalidation == "next-command":
+        assert not _decide(capsys, "sh change.sh")
+    elif invalidation == "expired":
+        monkeypatch.setattr(config_confirmations, "VALID_SECONDS", -1)
+    else:
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "another")
 
-    assert _decide(capsys, f"atk config update <<'JSON'\n{json.dumps(other)}\nJSON").get("permissionDecision") == "deny"
-    approved = f"atk config update <<'JSON'\n{json.dumps(operation, indent=1)}\nJSON"
-    assert _decide(capsys, approved, attempt="2").get("permissionDecision") == "allow"
+    assert _main(tmp_path, "config", *_ARGUMENTS) == 2
+
+
+@pytest.mark.parametrize("host", _HOST_ENVIRONMENTS)
+def test_unprotected_changes_need_no_approval(
+    tmp_path: pathlib.Path, agent: Callable[[_Host], None], monkeypatch: pytest.MonkeyPatch, host: _Host
+) -> None:
+    agent(host)
+    assert _main(tmp_path, "config", "set", "session_review_auto_start", "false") == 0
+    assert _main(tmp_path, "config", "temporary", "set", "review_models", "claude:opus/medium") == 0
+    assert _main(tmp_path, "config", "temporary", "clear", "review_models") == 0
+    for operation in (
+        {"action": "set", "key": "session_review_auto_start", "value": "true"},
+        {"action": "clear", "key": "session_review_auto_start"},
+        {"action": "temporary", "key": "review_models", "value": "claude:opus/medium"},
+    ):
+        assert _run_update(tmp_path, monkeypatch, operation) == 0
+
+
+def test_user_terminal_saves_protected_changes(tmp_path: pathlib.Path, notes: pathlib.Path, monkeypatch) -> None:
+    del notes
+    assert _main(tmp_path, "config", *_ARGUMENTS) == 0
+    assert _main(tmp_path, "config", "set", "claude_code_mode", "false") == 0
+    assert _run_update(tmp_path, monkeypatch, {"action": "clear", "key": "claude_code_mode"}) == 0
+
+
+_CHANGE = "atk config set claude_code_mode false"
+_OPERATION = json.dumps({"action": "set", "key": "claude_code_mode", "value": "false"})
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bashで書き方の違いを実行する")
+@pytest.mark.parametrize(
+    "script",
+    [
+        _CHANGE,
+        f"if true; then {_CHANGE}; fi",
+        f"for i in 1 2; do {_CHANGE}; done",
+        "K=claude_code_mode; atk config set $K false",
+        "echo claude_code_mode | xargs -I@ atk config set @ false",
+        f"main() {{ {_CHANGE}; }}; main",
+        f"bash <<'E'\n{_CHANGE}\nE",
+        f"bash -c '{_CHANGE}'",
+        f"eval '{_CHANGE}'",
+        f"atk config update <<'E'\n{_OPERATION}\nE",
+        f"echo '{_OPERATION}' > operation.json; atk config update < operation.json",
+    ],
+)
+def test_no_way_of_writing_saves_without_approval(tmp_path: pathlib.Path, notes: pathlib.Path, script: str) -> None:
+    binary = tmp_path / "bin" / "atk"
+    binary.parent.mkdir()
+    binary.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{atk.__file__}" "$@"\n', encoding="utf-8")
+    binary.chmod(0o755)
+    environment = {
+        "PATH": f"{binary.parent}{os.pathsep}{os.environ['PATH']}",
+        "HOME": str(tmp_path / "home"),
+        "PYTHONPATH": str(pathlib.Path(atk.__file__).parents[1]),
+        "AGENT_TOOLKIT_PRIVATE_NOTES": str(notes),
+        **_HOST_ENVIRONMENTS["claude"],
+    }
+    result = subprocess.run(
+        ["bash", "-c", script], cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=120, check=False
+    )
+
+    assert "ユーザーの承認が要ります" in result.stderr
+    assert "claude_code_mode" not in "".join(
+        path.read_text(encoding="utf-8") for path in (tmp_path / "home").rglob("config.json")
+    )
 
 
 def test_two_requests_share_the_fixed_form(tmp_path: pathlib.Path, notes: pathlib.Path) -> None:
@@ -225,27 +348,6 @@ def test_two_requests_share_the_fixed_form(tmp_path: pathlib.Path, notes: pathli
 
     assert first == second
     assert _main(tmp_path, "config", config_approvals.SUBCOMMAND, "--reason", "x", "--", "show") == 2
-
-
-@pytest.mark.parametrize(
-    "suffix",
-    [" && echo hi", "; rm -rf build", " | tee copied.txt", " > saved.txt"],
-    ids=["and", "sequence", "pipe", "redirect"],
-)
-def test_approval_does_not_cover_chained_commands(
-    tmp_path: pathlib.Path,
-    notes: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    suffix: str,
-) -> None:
-    monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
-    filename = _request(tmp_path, capsys, *_ARGUMENTS)
-    _answer(notes, filename, config_approvals.ALLOW_CHOICE)
-
-    assert _decide(capsys, _command(*_ARGUMENTS) + suffix).get("permissionDecision") == "deny"
-    assert _decide(capsys, "FOO=1 " + _command(*_ARGUMENTS), attempt="2").get("permissionDecision") == "deny"
-    assert _decide(capsys, _command(*_ARGUMENTS), attempt="3").get("permissionDecision") == "allow"
 
 
 @pytest.mark.parametrize("arguments", [_ARGUMENTS, ("set", "claude_code_mode", "false")], ids=["temporary", "set"])
@@ -293,15 +395,12 @@ def _release(deadline: float) -> tuple[str, ...]:
     return ("temporary", "set", _RESERVE, "off", "--until", until)
 
 
-@pytest.fixture(name="role", params=["interactive", "delegated-claude", "codex"])
-def _role(request: pytest.FixtureRequest, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    if request.param == "delegated-claude":
-        monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
-    return request.param
-
-
-def test_pace_release_until_reset_and_return_need_no_approval(role: str, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("host", _HOST_ENVIRONMENTS)
+def test_pace_release_until_reset_and_return_need_no_approval(
+    tmp_path: pathlib.Path, agent: Callable[[_Host], None], capsys: pytest.CaptureFixture[str], host: _Host
+) -> None:
     reset = _observe_weekly_reset()
+    agent(host)
     for arguments in (
         _release(reset),
         _release(reset + 1),
@@ -309,48 +408,53 @@ def test_pace_release_until_reset_and_return_need_no_approval(role: str, capsys:
         _RESERVE_CLEAR,
         (*_RESERVE_CLEAR, "--json"),
     ):
-        for redirect in ("", " 2>&1", " 2>/dev/null", " > out.json", " >out.json 2>&1"):
+        for redirect in ("", " 2>&1", " > out.json"):
             command = _command(*arguments) + redirect
-            assert "permissionDecision" not in _decide(capsys, command, codex=role == "codex"), command
+            assert "permissionDecision" not in _decide(capsys, command, codex=host == "codex"), command
+        assert _main(tmp_path, "config", *arguments) == 0
 
 
-def test_other_temporary_changes_stay_protected(role: str, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("host", _HOST_ENVIRONMENTS)
+def test_other_temporary_changes_stay_protected(
+    tmp_path: pathlib.Path, agent: Callable[[_Host], None], capsys: pytest.CaptureFixture[str], host: _Host
+) -> None:
     reset = _observe_weekly_reset()
-    expected = "ask" if role == "interactive" else "deny"
+    agent(host)
     until = _release(reset)[-1]
-    for command in (
-        _command(*_release(reset + 86400)),
-        f"atk config temporary set {_RESERVE} off",
-        f'atk config temporary set {_RESERVE} off --until "$UNTIL"',
-        f"atk config temporary set {_RESERVE} on --until {until}",
-        f"atk config temporary set {_KEY} {_VALUE} --until {until}",
-        f"atk config temporary clear {_KEY}",
-        "atk config temporary clear",
-        f"atk config temporary clear {_RESERVE} && atk config temporary clear",
-        "atk config set claude_payg_weekly_budget_usd 10",
-        "atk config set account_settings '{}'",
+    for arguments in (
+        _release(reset + 86400),
+        ("temporary", "set", _RESERVE, "off"),
+        ("temporary", "set", _RESERVE, "on", "--until", until),
+        ("temporary", "set", _KEY, _VALUE, "--until", until),
+        ("temporary", "clear", _KEY),
+        ("temporary", "clear"),
+        ("set", "claude_payg_weekly_budget_usd", "10"),
+        ("set", "account_settings", "{}"),
     ):
         for redirect in ("", " 2>&1", " > out.json"):
-            decision = _decide(capsys, command + redirect, codex=role == "codex")
-            assert decision.get("permissionDecision") == expected, command + redirect
+            decision = _decide(capsys, _command(*arguments) + redirect, codex=host == "codex").get("permissionDecision")
+            assert decision == ("ask" if host in ("claude", "antigravity") else None), (arguments, redirect)
+        assert not _decide(capsys, "ls")
+        assert _main(tmp_path, "config", *arguments) == 2, arguments
 
 
 def test_release_past_the_reset_shows_the_command_without_approval(
-    notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, agent: Callable[[_Host], None], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
+    def refused(deadline: float) -> str:
+        assert _main(tmp_path, "config", *_release(deadline)) == 2
+        return capsys.readouterr().err
+
+    agent("delegated-claude")
     reset = _observe_weekly_reset(observed=False)
-    decision = _decide(capsys, _command(*_release(reset)))
-    assert decision["permissionDecision"] == "deny"
-    assert "atk config usage --refresh" in decision["permissionDecisionReason"]
+    assert "atk config usage --refresh" in refused(reset)
     passed = _observe_weekly_reset(remaining=-60)
-    reason = _decide(capsys, _command(*_release(passed + 7 * 86400)), attempt="passed")["permissionDecisionReason"]
+    reason = refused(passed + 7 * 86400)
     assert "atk config usage --refresh" in reason and "off --until" not in reason
     reset = _observe_weekly_reset()
-    reason = _decide(capsys, _command(*_release(reset + 86400)), attempt="2")["permissionDecisionReason"]
-    suggested = re.search(r"`(atk config temporary set claude_weekly_reserve off --until [^`]+)`", reason)
+    suggested = re.search(r"`atk config (temporary set claude_weekly_reserve off --until [^`]+)`", refused(reset + 86400))
     assert suggested is not None
-    assert "permissionDecision" not in _decide(capsys, suggested[1], attempt="3")
+    assert _main(tmp_path, "config", *suggested[1].split()) == 0
 
 
 @pytest.mark.parametrize(

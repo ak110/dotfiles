@@ -27,11 +27,6 @@ def _cost_record(item: _CollectedRecord, fallback_engine: str) -> session_cost.C
     )
 
 
-def legacy_payg_ledger(engine: str, path: Path, entries: list[dict[str, Any]]) -> session_cost.ChargeLedger:
-    family, _ = _collect_records(str(path), [_Record(line, "", entry) for line, entry in enumerate(entries, 1)], main_only=True)
-    return session_cost.legacy_record_ledger(_cost_record(family[0], engine))
-
-
 def estimate_detail_cost(
     engine: str,
     path: Path,
@@ -93,7 +88,7 @@ def estimate_detail_family(
         record_loader=record_loader,
     )
     records = [_cost_record(item, engine if index == 0 else "unknown") for index, item in enumerate(family)]
-    complete = not unresolved and broken_lines == 0
+    complete = not unresolved and broken_lines == 0 and not any(item.gaps for item in family)
     return DetailCost(
         session_cost.estimate_family(records, incomplete=not complete),
         tuple(item.path for item in family),

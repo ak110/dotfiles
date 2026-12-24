@@ -17,8 +17,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import run_script
-from agent_toolkit._common.shell_segments import split_bash_commands
-from agent_toolkit._common.shell_tokens import split_words, strip_redirections
+from agent_toolkit._common.bash_invocations import bash_commands
 
 
 class _ParserCaptured(Exception):
@@ -81,13 +80,8 @@ def example_argv(command: str) -> list[str]:
     command = command.replace("<保存済み計画の相対パス>", "2026/01/example.md")
     command = re.sub(r"<[^<>]+>", "example", command)
 
-    commands = split_bash_commands(command)
-    if not commands:
-        return []
-    segment = commands[0][1]
-    words = split_words(segment)
-    comment = next((index for index, word in enumerate(words) if segment[word.start] == "#"), len(words))
-    return list(strip_redirections(words[:comment]))
+    commands = bash_commands(command)
+    return list(commands[0]) if commands else []
 
 
 def validate_example(command: str, *, source: str, parsers: dict[str, argparse.ArgumentParser] | None = None) -> None:

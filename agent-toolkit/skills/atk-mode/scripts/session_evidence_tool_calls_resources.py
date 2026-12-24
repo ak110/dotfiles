@@ -5,7 +5,8 @@ import pathlib
 import re
 from typing import Any
 
-from agent_toolkit._common import requirement_units, shell_segments, shell_tokens
+from agent_toolkit._common import requirement_units, shell_tokens
+from agent_toolkit._common.bash_invocations import extract_bash_effects
 from session_evidence_extract import _HOOK_NOTICE_MARKER, _codex_text_blocks, _CollectedRecord, _launch_mode, _text_blocks
 from session_evidence_stats import _stats_summary_data
 from session_evidence_tool_calls_records import (
@@ -44,21 +45,13 @@ def _expected_body_read(tool: str, inputs: dict[str, Any]) -> bool:
     command = inputs.get("command", inputs.get("cmd"))
     if not isinstance(command, str):
         return False
-    commands = shell_segments.split_bash_commands(command)
+    commands = extract_bash_effects(command)
     if len(commands) != 1:
         return False
-    try:
-        words = shell_tokens.split_words(commands[0][1])
-    except ValueError:
+    item, argv = commands[0], commands[0].variable_tokens
+    if item.output_redirected or item.inline_input or item.stdin_path is not None or not argv:
         return False
-
-    if any(word.redirection or set("()<>") & set(word.unquoted) for word in words):
-        return False
-    argv = list(words)
-    if not argv:
-        return False
-    executable = pathlib.PurePosixPath(argv[0]).name
-    return executable == "cat" or shell_tokens.is_atk_command(argv) and argv[1:2] == ["read-file"]
+    return pathlib.PurePosixPath(argv[0]).name == "cat" or shell_tokens.is_atk_command(argv) and argv[1:2] == ("read-file",)
 
 
 def _input_component(name: str, inputs: dict[str, Any]) -> str:
