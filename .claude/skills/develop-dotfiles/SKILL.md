@@ -29,6 +29,7 @@ description: >
 | 公開した変更でCIが失敗したか、反映したホストが止まった時の復旧 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」 |
 | Windowsでの更新全体の試行 | `.claude/skills/develop-dotfiles/references/worktree.md`「Windowsの更新を最後まで試す」 |
 | 依存更新、ホストの調査、commit、文書の語調 | 本書の該当節 |
+| 検査や試験の仕組みの不足を探す点検 | `docs/development/audit-records-agent-readiness.md`「8層の判定と観測した根拠：2026年12月24日」（前回の判定と再点検の手順） |
 
 ## 検証で守ること
 

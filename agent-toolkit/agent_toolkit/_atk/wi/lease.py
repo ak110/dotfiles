@@ -76,6 +76,7 @@ from agent_toolkit._common.display_time import format_display_time
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
+lazy from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 lazy from agent_toolkit._atk.wi import attachments
 lazy from agent_toolkit._atk.wi.history import RELEASE_HEADING
 lazy from agent_toolkit._common import agents_db, session_activity, session_launchers, session_registry
@@ -197,11 +198,7 @@ def _released_delegate(session_id: str, observer: Observer) -> Verdict | None:
 
 
 def _supervisor_state() -> tuple[str | None, bool]:
-    from agent_toolkit._atk.loop import runner as _loop_runner  # noqa: PLC0415
-    from agent_toolkit._atk.loop import state_file as _loop_state_file  # noqa: PLC0415
-
-    directory = _loop_runner.root()
-    return _supervisor_id(), _loop_state_file.is_running(directory)
+    return _supervisor_id(), state_file.is_running(orchestrator_identity.supervisor_directory())
 
 
 def _process_alive(identity: ProcessIdentity) -> bool | None:

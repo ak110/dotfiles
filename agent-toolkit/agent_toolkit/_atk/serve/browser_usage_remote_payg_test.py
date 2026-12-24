@@ -10,6 +10,7 @@ import pytest
 
 from agent_toolkit._atk import config, config_screen, payg_peers, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import payg_budget
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
@@ -51,7 +52,7 @@ async def test_weekly_payg_remote_observation_states(
     def unavailable(_host: str, **_options: bool) -> None:
         raise ValueError("ブラウザー側で取得応答を制御します")
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", unavailable)
+    monkeypatch.setattr(config_access, "remote_snapshot", unavailable)
     release = asyncio.Event()
     release_ready = asyncio.Event()
     contacted: list[str] = []
@@ -211,13 +212,13 @@ async def test_weekly_payg_rereads_host_list_after_failure(
 
     def snapshot(host: str, **_options: bool):
         if host == "remote-legacy":
-            raise settings_routes._ReadOnlyUnsupported
+            raise config_access.ReadOnlyUnsupported
         return {
             "settings": {},
             "payg_budget": {"claude": {"week_start": period, "used_usd": 5, "budget_usd": 20, "remaining_usd": 15}},
         }, None
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     await page.clock.install()
     await page.goto(screen_harness.base_url + "/")
     await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
@@ -274,7 +275,7 @@ async def test_weekly_payg_remote_save_readback_failure_keeps_previous_value(
         assert target == host and payload["key"] == key and payload["value"] == "60" and expected == "40"
         saved = True
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     monkeypatch.setattr(settings_routes, "_remote_update", update)
     page = screen_harness.page
     expect = playwright.async_api.expect
@@ -323,7 +324,7 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
         budget = {"week_start": period, "used_usd": used, "own_used_usd": used, "budget_usd": 20, "account": account}
         return {"settings": {}, "payg_budget": {"claude": budget}}, None
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     # pyfltr: allow-comment 予算判定が相手の値を取得して保存した後に、相手が到達不能になる順序を再現する。
     assert not config.payg_budget_status("claude").allowed
     await screen_harness.prepare_values()
@@ -426,7 +427,7 @@ def _same_account_peer(monkeypatch: pytest.MonkeyPatch, *, store: bool) -> None:
         budget = {"week_start": period, "used_usd": 6, "own_used_usd": 6, "budget_usd": 20, "account": "team"}
         return {"settings": {}, "payg_budget": {"claude": budget}}, None
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     if store:
         assert not config.payg_budget_status("claude").allowed
 
@@ -536,7 +537,7 @@ async def test_weekly_payg_peer_answering_another_account_is_not_merged_by_store
         budget = {"week_start": period, "used_usd": 8, "own_used_usd": 8, "budget_usd": 20, "account": ""}
         return {"settings": {}, "payg_budget": {"claude": budget}}, None
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", unassigned)
+    monkeypatch.setattr(config_access, "remote_snapshot", unassigned)
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     claude = page.locator('[data-payg-engine="claude"]')

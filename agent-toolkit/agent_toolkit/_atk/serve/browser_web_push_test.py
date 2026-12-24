@@ -1,7 +1,10 @@
 import asyncio
 import base64
+import contextlib
 import json
 import pathlib
+import threading
+from collections.abc import AsyncGenerator
 
 import playwright.async_api
 import pytest
@@ -11,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from http_ece import decrypt
 
 from agent_toolkit._atk import config_settings
+from agent_toolkit._atk.serve import web_push
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
@@ -143,3 +147,301 @@ async def test_worker_displays_notification_without_work_item_page(
             }""",
             url,
         )
+
+
+# 外部のPushサービスとの購読だけを、Push APIの仕様の動きで代用する。 pyfltr: allow-comment
+# 購読が残っていれば、鍵が同じなら同じ購読を返し、鍵が違えば失敗する。 pyfltr: allow-comment
+_FAKE_PUSH_MANAGER = """(() => {
+  const read = () => JSON.parse(localStorage.getItem('fake-subscription'));
+  const wrap = saved => saved && {
+    endpoint: saved.endpoint,
+    toJSON: () => ({endpoint: saved.endpoint, keys: saved.keys}),
+    unsubscribe: async () => { localStorage.removeItem('fake-subscription'); return true; }
+  };
+  PushManager.prototype.getSubscription = async () => wrap(read());
+  PushManager.prototype.subscribe = async options => {
+    const saved = read();
+    if (saved && saved.applicationServerKey !== options.applicationServerKey) {
+      throw new DOMException('鍵が違う購読が残っている', 'InvalidStateError');
+    }
+    if (!saved) {
+      localStorage.setItem('fake-subscription', JSON.stringify({
+        endpoint: 'https://fcm.googleapis.com/fcm/send/created', applicationServerKey: options.applicationServerKey,
+        keys: {p256dh: options.applicationServerKey, auth: 'AAAAAAAAAAAAAAAAAAAAAA'}
+      }));
+    }
+    return wrap(read());
+  };
+})();"""
+_OLD_ENDPOINT = "https://fcm.googleapis.com/fcm/send/old"
+_NEW_ENDPOINT = "https://fcm.googleapis.com/fcm/send/created"
+
+
+async def _open_with_old_subscription(
+    context: playwright.async_api.BrowserContext, page: playwright.async_api.Page, base: str, key: str
+) -> None:
+    await context.grant_permissions(["notifications"], origin=base)
+    await page.add_init_script(_FAKE_PUSH_MANAGER)
+    saved = json.dumps({"endpoint": _OLD_ENDPOINT, "applicationServerKey": key, "keys": {}})
+    await page.goto(base + "/wi-push-worker.js")
+    await page.evaluate("saved => localStorage.setItem('fake-subscription', saved)", saved)
+    await page.goto(base + "/")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("same_key", [True, False])
+async def test_subscribing_again_replaces_the_subscription_left_in_the_browser(
+    notification_browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    same_key: bool,
+) -> None:
+    """失効した購読や、作り直す前の鍵の購読がブラウザーに残っていても、押せば届く宛先に替わる。  pyfltr: allow-comment"""
+    _isolate_screen_server(tmp_path, monkeypatch)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    _write_entries(tmp_path)
+    push = web_push.WebPush(web_push.default_directory())
+    async with _serve(_browser_app(tmp_path, plans), notification_browser) as (context, page, port):
+        base = f"http://127.0.0.1:{port}"
+        await _open_with_old_subscription(context, page, base, push.public_key() if same_key else "old-key")
+        subscribe = page.get_by_role("button", name="閉じていても通知する")
+        await subscribe.click()
+        await playwright.async_api.expect(subscribe).to_be_hidden()
+        assert list(push._subscriptions()) == [_NEW_ENDPOINT]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(
+    ("status", "text"),
+    [
+        (
+            403,
+            "この端末へ通知が届きません。「閉じていても通知する」で購読し直してください。",
+        ),
+        (410, "購読が失効し、この端末へ通知が届きません。「閉じていても通知する」で購読し直してください。"),
+        (413, "この端末へ通知が届きません。購読し直しても直らないため、AWIで修正を依頼してください（HTTP 413）。"),
+    ],
+)
+async def test_refused_device_shows_the_failure_and_next_action(
+    notification_browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    text: str,
+) -> None:
+    _isolate_screen_server(tmp_path, monkeypatch)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    _write_entries(tmp_path)
+    push = web_push.WebPush(web_push.default_directory())
+    push.update_subscription(_OLD_ENDPOINT, {"endpoint": _OLD_ENDPOINT, "keys": {}})
+    monkeypatch.setattr(web_push, "_send", lambda *_args: status)
+    push.notify("題名", "./")
+    async with _serve(_browser_app(tmp_path, plans), notification_browser) as (context, page, port):
+        await _open_with_old_subscription(context, page, f"http://127.0.0.1:{port}", push.public_key())
+        notice = page.locator("#operation-notice")
+        await playwright.async_api.expect(notice).to_contain_text(text)
+        subscribe = page.get_by_role("button", name="閉じていても通知する")
+        unsubscribe = page.get_by_role("button", name="Web Pushを解除")
+        if status == 413:
+            await playwright.async_api.expect(unsubscribe).to_be_visible()
+            await playwright.async_api.expect(subscribe).to_be_hidden()
+            return
+        await page.set_viewport_size({"width": 390, "height": 844})
+        await playwright.async_api.expect(page.get_by_role("button", name="新規追加")).to_be_in_viewport(ratio=1)
+        await subscribe.click()
+        await playwright.async_api.expect(notice).to_contain_text("この端末のWeb Pushを購読し直しました。")
+        await playwright.async_api.expect(subscribe).to_be_hidden()
+        await playwright.async_api.expect(notice).not_to_contain_text("届きません")
+        assert [item for item in push._subscriptions().values() if "refused" in item] == []
+        await playwright.async_api.expect(unsubscribe).to_be_visible()
+
+
+@contextlib.asynccontextmanager
+async def _open_page_with_undecided_first_item(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: int
+) -> AsyncGenerator[tuple[playwright.async_api.Page, web_push.WebPush, threading.Event, str]]:
+    """購読した画面が最初のUWIを受け取り終え、サーバーの送信の結果がまだ決まらない状態にする。  pyfltr: allow-comment"""
+    _isolate_screen_server(tmp_path, monkeypatch)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    _write_entries(tmp_path)
+    push = web_push.WebPush(web_push.default_directory())
+    push.update_subscription(_OLD_ENDPOINT, {"endpoint": _OLD_ENDPOINT, "keys": {}})
+    scanned = threading.Event()
+    decide = threading.Event()
+    scan = web_push.WebPush.scan
+
+    def observed_scan(*args):
+        try:
+            return scan(*args)
+        finally:
+            scanned.set()
+
+    def send(*_args):
+        decide.wait(60)
+        return status
+
+    monkeypatch.setattr(web_push, "_SCAN_INTERVAL_SECONDS", 0.1)
+    monkeypatch.setattr(web_push.WebPush, "scan", observed_scan)
+    monkeypatch.setattr(web_push, "_send", send)
+    app = _browser_app(tmp_path, plans)
+    async with _serve(app, browser) as (context, page, port):
+        try:
+            await page.add_init_script(
+                """window.pageNotices = [];
+                ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
+                  window.pageNotices.push(options.body);
+                };"""
+            )
+            await _observe_screen_requests(page)
+            await _open_with_old_subscription(context, page, f"http://127.0.0.1:{port}", push.public_key())
+            await _wait_wi_initial_load(page)
+            assert await asyncio.to_thread(scanned.wait, 30)
+            item = "20261125-231000-001.md"
+            async with page.expect_response(_is_check):
+                wi_entry_files.write_uwi(tmp_path, item, state="inbox")
+                app.config["SERVE_STATE"].publish()
+            yield page, push, decide, item
+        finally:
+            decide.set()
+
+
+def _is_check(response: playwright.async_api.Response) -> bool:
+    return "/api/web-push" in response.url and '"check":true' in (response.request.post_data or "")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(("status", "text"), [(403, "HTTP 403）"), (410, "購読が失効し"), (413, "HTTP 413）"), (201, "")])
+async def test_open_page_learns_the_result_of_the_first_item(
+    notification_browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    text: str,
+) -> None:
+    """開いたままの画面が、次のUWIも操作もなしに、最初の1件が断られたことと次の操作を出す。  pyfltr: allow-comment"""
+    async with _open_page_with_undecided_first_item(notification_browser, tmp_path, monkeypatch, status) as opened:
+        page, _push, decide, item = opened
+        notice = page.locator("#operation-notice")
+        await playwright.async_api.expect(notice).to_be_hidden()
+        assert await page.evaluate("window.pageNotices") == []
+        async with page.expect_response(_is_check) as rechecked:
+            decide.set()
+        await (await rechecked.value).finished()
+        if status == 201:
+            # 次の確認まで終われば、前の確認の結果は画面へ反映済みになる。 pyfltr: allow-comment
+            await page.evaluate("async () => (await import('/static/wi_push.js')).recheckPush()")
+            await playwright.async_api.expect(notice).to_be_hidden()
+            assert await page.evaluate("window.pageNotices") == []
+            return
+        await playwright.async_api.expect(notice).to_contain_text(text)
+        await page.wait_for_function("window.pageNotices.length > 0")
+        assert await page.evaluate("window.pageNotices") == [item]
+        await page.get_by_role("button", name="操作通知を閉じる").click()
+        await page.evaluate("async () => (await import('/static/wi_push.js')).recheckPush()")
+        await playwright.async_api.expect(notice).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_refusal_is_shown_together_with_another_failure(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _open_page_with_undecided_first_item(notification_browser, tmp_path, monkeypatch, 403) as opened:
+        page, _push, decide, item = opened
+        await page.evaluate("async () => (await import('/static/wi_feedback.js')).setGlobalError('別の操作の失敗')")
+        decide.set()
+        await page.wait_for_function("window.pageNotices.length > 0")
+        assert await page.evaluate("window.pageNotices") == [item]
+        notice = page.locator("#operation-notice")
+        await playwright.async_api.expect(notice).to_contain_text("HTTP 403）")
+        await playwright.async_api.expect(notice).to_contain_text("別の操作の失敗")
+        await page.evaluate("async () => (await import('/static/wi_feedback.js')).setGlobalError('後から出た失敗')")
+        text = await notice.inner_text()
+        assert text.index("届きません") < text.index("後から出た失敗") < text.index("別の操作の失敗")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_check_started_before_subscribing_again_does_not_bring_back_the_refusal(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _open_page_with_undecided_first_item(notification_browser, tmp_path, monkeypatch, 403) as opened:
+        page, _push, decide, _item = opened
+        decide.set()
+        notice = page.locator("#operation-notice")
+        await playwright.async_api.expect(notice).to_contain_text("HTTP 403）")
+        answered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def hold(route: playwright.async_api.Route) -> None:
+            if answered.is_set() or '"check":true' not in (route.request.post_data or ""):
+                await route.fallback()
+                return
+            response = await route.fetch()
+            answered.set()
+            await release.wait()
+            await route.fulfill(response=response)
+
+        await page.route("**/api/web-push", hold)
+        await page.evaluate("() => { window.checking = import('/static/wi_push.js').then(push => push.recheckPush()); }")
+        await answered.wait()
+        subscribe = page.get_by_role("button", name="閉じていても通知する")
+        await subscribe.click()
+        await playwright.async_api.expect(notice).to_contain_text("この端末のWeb Pushを購読し直しました。")
+        await playwright.async_api.expect(page.get_by_role("button", name="Web Pushを解除")).to_be_visible()
+        # サーバーの知らせによる次の確認が直してしまうため、途中で一度でもボタンが戻ったかを見る。 pyfltr: allow-comment
+        await page.locator("#push-subscribe-button").evaluate(
+            """button => {
+              window.reappeared = false;
+              new MutationObserver(() => { window.reappeared ||= !button.hidden; }).observe(button, {attributes: true});
+            }"""
+        )
+        release.set()
+        await page.evaluate("window.checking")
+        assert not await page.evaluate("window.reappeared")
+        await playwright.async_api.expect(subscribe).to_be_hidden()
+        await playwright.async_api.expect(notice).not_to_contain_text("HTTP 403")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_page_that_missed_the_result_learns_it_after_reconnecting(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _open_page_with_undecided_first_item(notification_browser, tmp_path, monkeypatch, 403) as opened:
+        page, push, decide, _item = opened
+        await page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}))")
+        decide.set()
+        await asyncio.to_thread(push.notify, "題名", "./")
+        assert push.outcomes() == {_OLD_ENDPOINT: 403}
+        notice = page.locator("#operation-notice")
+        await playwright.async_api.expect(notice).to_be_hidden()
+        await page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+        await playwright.async_api.expect(notice).to_contain_text("HTTP 403）")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_subscribing_again_in_one_tab_clears_the_refusal_in_the_other(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _isolate_screen_server(tmp_path, monkeypatch)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    _write_entries(tmp_path)
+    push = web_push.WebPush(web_push.default_directory())
+    push.update_subscription(_OLD_ENDPOINT, {"endpoint": _OLD_ENDPOINT, "keys": {}})
+    monkeypatch.setattr(web_push, "_send", lambda *_arguments: 403)
+    monkeypatch.setattr(web_push, "_SCAN_INTERVAL_SECONDS", 0.2)
+    push.notify("題名", "./")
+    async with _serve(_browser_app(tmp_path, plans), notification_browser) as (context, page, port):
+        await _open_with_old_subscription(context, page, f"http://127.0.0.1:{port}", push.public_key())
+        other = await context.new_page()
+        await other.add_init_script(_FAKE_PUSH_MANAGER)
+        await other.goto(page.url)
+        for tab in (page, other):
+            await playwright.async_api.expect(tab.locator("#operation-notice")).to_contain_text("届きません")
+        await page.get_by_role("button", name="閉じていても通知する").click()
+        await playwright.async_api.expect(page.locator("#operation-notice")).not_to_contain_text("届きません")
+        # 隠した知らせの要素には、直前の文が残る。  # pyfltr: allow-comment
+        await playwright.async_api.expect(other.locator("#operation-notice")).to_be_hidden(timeout=15_000)
+        await playwright.async_api.expect(other.get_by_role("button", name="閉じていても通知する")).to_be_hidden()

@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import (
-    drain,
-    lane_timeline,
-    neglect,
-)
+from agent_toolkit._atk.loop import lane_timeline, neglect
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import display_time
 

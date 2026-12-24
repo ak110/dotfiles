@@ -17,7 +17,7 @@ from collections.abc import Collection, Generator, Mapping
 from typing import Any
 
 from agent_toolkit._atk import lane_records
-from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import (
     file_lock,
     registry_index,

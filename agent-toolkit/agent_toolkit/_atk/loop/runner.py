@@ -30,23 +30,19 @@ from typing import Any, TypeGuard
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import codex_connection, lane_records, outcome, publisher
+from agent_toolkit._atk import codex_connection, lane_records, launch_admission_port, outcome, publisher
 from agent_toolkit._atk.loop import (
     children,
-    drain,
     launches,
     leases,
     merge_queue_worker,
-    orchestrator_identity,
-    place_status,
-    publication_scope,
     scheduled_release,
     sessions,
-    state_file,
     supervisor_records,
 )
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.state_file import read_heartbeat
+from agent_toolkit._atk.loop_state import drain, orchestrator_identity, place_status, publication_scope, state_file
+from agent_toolkit._atk.loop_state.state_file import read_heartbeat
 from agent_toolkit._common import (
     agents_db,
     delivery_class,
@@ -249,7 +245,7 @@ class AgentsOperations:
         )
 
     def disable_service(self) -> str | None:
-        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 
         try:
             service.disable_autostart()
@@ -533,6 +529,13 @@ class AgentsOperations:
 
         return process_loop_status.claude_quota_pressed(now)
 
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
+        try:
+            return launch_admission_port.admissions().claude_usage_recovered(limit_type, since, "orchestrate")
+        except (OSError, RuntimeError, ValueError) as error:
+            _report_failure(f"Claudeの利用枠の回復を確かめられない: {redact_secrets(str(error))}")
+            return False
+
     def publishing_place(self) -> bool:
         return publication_scope.publishing_place()
 
@@ -646,7 +649,7 @@ class _Loop:
                 signal.signal(getattr(signal, name), self._signal)
         current = generation(_ROOT)
         print(f"スーパーバイザーを起動した（{current}、コード {_ROOT}、記録 {self.directory}）", flush=True)
-        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 
         migrated = False
         last_release = -60.0
@@ -721,7 +724,7 @@ class _Loop:
         止まり始めた後に落ちた時は、サービスの起動し直しなら残る仕事を確かめ直し、
         ユーザーの起動なら再開の操作として記録を消す。  pyfltr: allow-comment
         """
-        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 
         record = drain.read(self.directory)
         if record is None:

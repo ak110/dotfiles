@@ -143,6 +143,15 @@ CONTAINER_WRITABLE_HOST_MOUNT = NoticeText(
     "非`root`実行の原則は`agent-basics:coding-standards/references/dockerfiles.md`を確認してください。"
     "正当な`root`実行は、所有者と回収方法を確認した上で継続してよい。",
 )
+PRIVATE_TERMS_UNAVAILABLE = NoticeText(
+    "非公開の語の一覧が空か読めないため、投稿内容を照合していません。",
+    "設定画面で非公開の語の一覧を確認してください。",
+)
+POSTED_CONTENT_NOT_CHECKED = NoticeText(
+    "GitHubへの投稿のうち、{locations}の内容を実行前に読めなかったため、非公開の語と照合していません（投稿は止めていません）。",
+    "公開した内容に、勤め先などを特定できる語がないかを確かめ、あれば取り除いてください。"
+    "次からは、内容を直接書くか、固定のパスのファイルへ先に保存して`--body-file <パス>`で渡すと、投稿の前に照合できます。",
+)
 GIT_STASH_SHARED = NoticeText(
     "`git stash`で作った共有の退避は、専用作業ツリーを片付けてもリポジトリに残ります。",
     "担当の差分は一時コミットにするか、元の作業ツリーに残したまま別の`専用worktree`へ移ってください。"
@@ -166,7 +175,8 @@ PROCESS_SEARCH_MATCHES_SELF = NoticeText(
 )
 REPOSITORY_AUTHORIZATION_UNAVAILABLE = NoticeText(
     "リポジトリの編集可否を確認できない。",
-    "`atk config repos list`で設定の診断を確認し、登録を直して再実行してください。",
+    "`atk config repos list`で設定の診断を確認し、登録を直して再実行してください。"
+    "`origin`がローカルのパスの複製は登録できないため、試すだけなら一時領域（managed-temp）に複製し直してください。",
 )
 
 # セッションの開始、圧縮と一時領域  # pyfltr: allow-comment

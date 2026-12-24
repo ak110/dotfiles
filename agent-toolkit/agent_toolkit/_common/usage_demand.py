@@ -3,7 +3,8 @@ from __future__ import annotations
 import hashlib
 import math
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
 from agent_toolkit._common import usage_observation, usage_settings
@@ -57,6 +58,47 @@ class Demand(TypedDict):
     other_window_percent: float | None
 
 
+@dataclass
+class _WindowUsage:
+    stamp: float
+    before: float | None = None
+    peak: float = 0.0
+    recoveries: int = 0
+    series: dict[str | None, tuple[int, float]] = field(default_factory=dict)
+
+
+def _increases(history: Sequence[Mapping[str, Any]], contract: str | None) -> Iterator[tuple[float, float, float]]:
+    """直前の観測時刻、観測時刻、その間に増えた使用率を、古い順に返す。 pyfltr: allow-comment
+
+    同じ枠の使用率は、値がずれた2つの系列で届く。それまでの最大値を超えた分だけを数え、同じ消費を2回足さない。
+    期間の途中の回復では`resets_at`が変わらず使用率だけが下がるため、最大値は回復ごとに取り直す。
+    回復の後に古い値のまま届く系列は、その系列の値も下がるまで使わない。
+    """
+    usages: dict[float, _WindowUsage] = {}
+    for row in reversed(history):
+        used, reset, stamp = row.get("used_percent"), row.get("resets_at"), row["observed_at"]
+        # 使用率のない通知は消費を示さない。使用率のある観測どうしの間隔で、途切れを判定する。  pyfltr: allow-comment
+        if used is None or not reset or row.get("contract") != contract:
+            continue
+        usage = usages.setdefault(reset, _WindowUsage(stamp))
+        name = row.get("window_id")
+        recoveries, last = usage.series.get(name, (usage.recoveries, used))
+        # 系列の最初の値と回復の直後の値は、ほかの系列とのずれを含むため、増加に数えない。  pyfltr: allow-comment
+        baseline = name not in usage.series or used < last
+        recoveries += used < last
+        usage.series[name] = (recoveries, used)
+        if recoveries < usage.recoveries:
+            continue
+        if recoveries > usage.recoveries:
+            usage.recoveries, usage.peak = recoveries, used
+        if stamp > usage.stamp:
+            usage.before, usage.stamp = usage.stamp, stamp
+        delta = 0.0 if baseline else max(0.0, used - usage.peak)
+        usage.peak = max(usage.peak, used)
+        if usage.before is not None and stamp - usage.before <= _SLOT:
+            yield usage.before, stamp, delta
+
+
 def estimate(slots: list[int], history: Sequence[Mapping[str, Any]], now: float) -> Demand:
     """4週分の同じ時間帯を比べる。手動と自動が混ざる区間の消費は手動需要の上側に使う。 pyfltr: allow-comment"""
     latest = history[0] if history else {}
@@ -86,21 +128,9 @@ def estimate(slots: list[int], history: Sequence[Mapping[str, Any]], now: float)
     manual: dict[int, float] = {}
     other = 0.0
     measured = False
-    # 使用率のない通知は消費を示さない。使用率のある観測どうしの間隔で、途切れを判定する。  pyfltr: allow-comment
-    known = [row for row in history if row.get("used_percent") is not None]
-    for after, before in zip(known, known[1:], strict=False):
-        stamp = after["observed_at"]
-        if (
-            not 0 < stamp - before["observed_at"] <= _SLOT
-            or not after.get("resets_at")
-            or after["resets_at"] != before.get("resets_at")
-            or after.get("contract") != latest.get("contract")
-            or before.get("contract") != latest.get("contract")
-        ):
-            continue
+    for before, stamp, delta in _increases(history, latest.get("contract")):
         measured = True
-        delta = max(0.0, after["used_percent"] - before["used_percent"])
-        slot = int(before["observed_at"]) // _SLOT
+        slot = int(before) // _SLOT
         if slot in recent:
             manual[slot] = manual.get(slot, 0.0) + delta
         elif 0 <= now - stamp < 86400:

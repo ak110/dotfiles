@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._atk.wi import add_question_review, uwi_reply, uwi_thread
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi.web_input import WebInputError

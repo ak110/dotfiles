@@ -1,6 +1,6 @@
 # 運用機能: 常駐サービス
 
-unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve.py`、`agent-toolkit/agent_toolkit/_atk/loop/service.py`）から読み、本書にはリポジトリの外の構成、手で行う手順、判断の基準だけを置く。
+unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve.py`、`agent-toolkit/agent_toolkit/_atk/loop_state/service.py`）から読み、本書にはリポジトリの外の構成、手で行う手順、判断の基準だけを置く。
 
 ## 特定ホストでの常駐サービス自動起動
 

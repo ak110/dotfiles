@@ -10,13 +10,7 @@ runs:
       run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       shell: bash
     - uses: ./dotfiles/.github/actions/prepare-install-test
-    - name: PowerShell + PSScriptAnalyzer の確認
       id: prepared
-      shell: pwsh
-      run: |
-        $ErrorActionPreference = 'Stop'
-        $PSVersionTable.PSVersion
-        Import-Module PSScriptAnalyzer -ErrorAction Stop -PassThru
     - name: 旧版からの更新と結果確認
       working-directory: ${{ env.DOTFILES_DIR }}
       run: |
@@ -34,6 +28,12 @@ runs:
       if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       working-directory: ${{ env.DOTFILES_DIR }}
       run: bash scripts/ci_linux_phase.sh verify-install 45s bash scripts/ci_verify_linux.sh
+      shell: bash
+    - name: PowerShellスクリプトの静的検査
+      # 静的検査のjobのコンテナーにはpwshが無く、同じスクリプトが検査を省いて成功するため、pwshを持つこのjobで検査する。
+      if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+      working-directory: ${{ env.DOTFILES_DIR }}
+      run: bash scripts/ci_linux_phase.sh powershell-lint 2m bash scripts/ci_powershell_lint.sh
       shell: bash
     - name: 工程の診断ログを保存
       if: ${{ always() }}

@@ -14,8 +14,9 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_report
-from agent_toolkit._atk.loop import periodic, place_status, supervisor_lines, supervisor_records
+from agent_toolkit._atk.loop import periodic, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._common import context_policy, quota_failure
 from agent_toolkit._testing.message_box_support import boxed, put
 
@@ -71,6 +72,8 @@ class FakeOps:
         self.counter = 0
         self.lanes: set[str] | None = set()
         self.pressed = False
+        self.recovered = False
+        self.recovery_checks: list[tuple[str | None, float]] = []
         self.publishing = True
         self.commands: list[tuple[str, float]] = []
         """動かした定期の仕事のコマンドと、渡した前回の実施の時刻。  pyfltr: allow-comment"""
@@ -197,6 +200,10 @@ class FakeOps:
 
     def quota_pressed(self, now: float) -> bool:
         return self.pressed
+
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
+        self.recovery_checks.append((limit_type, since))
+        return self.recovered
 
     def publishing_place(self) -> bool:
         return self.publishing

@@ -19,9 +19,9 @@ from typing import Any
 from agent_toolkit import wait_ci
 from agent_toolkit._atk import (
     lane_cleanup,
+    lane_merge_preflight,
     lane_publication,
     lane_records,
-    merge_preflight,
     wait_ci_forge,
     wait_ci_records,
 )
@@ -39,6 +39,8 @@ _RERUN = "同じコマンドを再実行する（済んだ工程は繰り返さ�
 # Claude Codeの背景実行の上限（7200秒）より先に、待機の結果を返す。  pyfltr: allow-comment
 _CI_TIMEOUT = 6600.0
 _CI_QUERY_TIMEOUT = 60.0
+_PASSED_CI = frozenset({wait_ci.EXIT_SUCCESS, wait_ci.EXIT_NO_CI_CONFIG, wait_ci.EXIT_CI_EXCLUDED})
+"""公開を完了してよい`wait-ci`の終了値。監視するCIがない公開は、手元の検証の成功と組で受理する。  pyfltr: allow-comment"""
 _CI_PREFIX = "ci-candidate/"
 """CIだけを動かす一時branchの接頭辞。WIを持たないものもあるため、CIの終了で使い終わりを判定する。  pyfltr: allow-comment"""
 _TEMPORARY_PREFIXES = (_CI_PREFIX, "handoff/")
@@ -176,8 +178,8 @@ class _Publication:
 
     def wait(self) -> None:
         pipeline = self.args.pipeline_id
-        # 成功の後に実行IDを足した時は、その実行を改めて待つ。  pyfltr: allow-comment
-        waited = self.state["ci_exit"] == wait_ci.EXIT_SUCCESS and pipeline in (None, self.state.get("pipeline_id"))
+        # 通過の後に実行IDを足した時は、その実行を改めて待つ。  pyfltr: allow-comment
+        waited = self.state["ci_exit"] in _PASSED_CI and pipeline in (None, self.state.get("pipeline_id"))
         if self.args.skip_ci or waited:
             return
         options = () if pipeline is None else ("--pipeline-id", str(pipeline))
@@ -186,7 +188,7 @@ class _Publication:
             self.state["pipeline_id"] = pipeline
         self.state["ci_exit"] = code
         self.save()
-        if code:
+        if code not in _PASSED_CI:
             report_failure(
                 f"CIの成功を確認できない（wait-ciが終了{code}）",
                 next_action="上のwait-ciの出力の`次の操作`に従い、失敗は`agent-toolkit:publish-changes/SKILL.md`「CI失敗の証拠と対処」で処置する。"
@@ -297,7 +299,7 @@ def _remove_published_branches(publication: _Publication) -> None:
     if args.destination and args.destination != args.branch:
         return
     lane_publication._check_origin(work, args.repository, args.branch)
-    shared = merge_preflight.shared_branches(work, args.branch, args.repository)
+    shared = lane_merge_preflight.shared_branches(work, args.branch, args.repository)
     listed = lane_records.git(work, "ls-remote", "--heads", "origin")
     heads = {ref.removeprefix("refs/heads/"): oid for oid, ref in (line.split("\t") for line in listed.splitlines())}
     if heads.get(args.branch) != args.candidate:
@@ -357,7 +359,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="atk run-script publish-candidate",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="公開前の照合、push、レーンの回収、CIの待機を続けて行い、結果のJSONを1行返す。\n"
-        "終了0は全工程の完了、1は途中の停止（stopped_atが止まった工程を示す）。直した後に同じ引数で再実行すると、続きから進む。",
+        "終了0は全工程の完了、1は途中の停止（stopped_atが止まった工程を示す）。直した後に同じ引数で再実行すると、続きから進む。\n"
+        "結果のci_exitは、0がCIの成功、5がCI定義なし、8がCI実行対象外で、どれも完了として扱う（5と8は手元の検証の成功と組で受理する）。",
         epilog="実行例（取得済みのorigin/<branch>から、統合先と同じbranchへ送る）:\n"
         "  atk run-script publish-candidate -- --work-dir <作業ツリー> --repository <ホスト/所有者/名前> --branch <branch> "
         "--base <origin/<branch>の完全OID> --candidate <公開する完全OID> --record <新しい記録の絶対パス>\n"
@@ -385,7 +388,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="ID",
         help="push後に自分で起動したGitLabの実行ID。同じ引数に足して再実行する",
     )
-    parser.add_argument("--skip-ci", action="store_true", help="CIの定義がないか、CIを判定しない指示がある時に付ける")
+    parser.add_argument(
+        "--skip-ci",
+        action="store_true",
+        help="CIを判定しない指示がある時か、CI設定のないGitLabへ公開する時に付ける（GitHubのCI定義の有無は自動で判定する）",
+    )
     args = lane_publication.parse_arguments(parser, argv)
     try:
         publication = _Publication(args)

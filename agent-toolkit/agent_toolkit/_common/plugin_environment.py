@@ -429,7 +429,10 @@ def launcher_command(root: Path, *, windows: bool | None = None) -> tuple[str, s
             )
         else:
             entry = scripts / shell_tokens.ATK_BATCH
-            argument_note = "\ncmd.exeが別のコマンドとして解釈しうるため、|・&・<・>・^を含む引数は渡さない。"
+            argument_note = (
+                "\n空白や改行を含む値は単一引用符で囲む。"
+                '|・&・<・>・" を含む値と、日本語の標準入力は、cmd.exeかPowerShellが別の値に変えるため、UTF-8のファイルで渡す。'
+            )
         return "& '" + str(entry).replace("'", "''") + "'", argument_note
     return shlex.quote(str(scripts / shell_tokens.ATK_POSIX)), argument_note
 

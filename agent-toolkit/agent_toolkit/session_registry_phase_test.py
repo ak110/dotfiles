@@ -25,7 +25,7 @@ from agent_toolkit._agents_server import (
     wait_output_tracking,
 )
 from agent_toolkit._agents_server.session_state import SessionState
-from agent_toolkit._atk import lane_activity, lane_workers
+from agent_toolkit._atk import lane_workers, worktree_usage
 from agent_toolkit._atk.loop import lane_presence, runner
 from agent_toolkit._atk.managed_temp import finished_sessions
 from agent_toolkit._atk.wi import lease
@@ -215,7 +215,7 @@ def _lane_state(_scene: _Scene) -> object:
 
 def _lane_collected(scene: _Scene) -> object:
     scene.set(registry_index, "result_collected", lambda *_a, **_kw: True)
-    return lane_activity._exited_and_collected(_ID, scene.root)
+    return worktree_usage._exited_and_collected(_ID, scene.root)
 
 
 def _release_request(scene: _Scene) -> object:

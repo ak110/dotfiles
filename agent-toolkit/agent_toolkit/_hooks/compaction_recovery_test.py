@@ -102,6 +102,36 @@ def test_compact_extracts_original_user_events(
     assert "atk-auto" not in body
 
 
+def test_digest_shows_input_kept_across_compaction_once(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def user(identifier: str, second: int, text: str) -> dict[str, object]:
+        at = f"2026-12-24T00:00:{second:02}.000Z"
+        return {"type": "user", "uuid": identifier, "timestamp": at, "message": {"role": "user", "content": text}}
+
+    entries = [
+        user("a", 1, "圧縮の直前の依頼"),
+        {"type": "system", "subtype": "compact_boundary", "timestamp": "2026-12-24T00:00:03.000Z"},
+        {**user("b", 1, "圧縮の直前の依頼"), "copyOf": "a"},
+        {
+            "type": "assistant",
+            "timestamp": "2026-12-24T00:00:04.000Z",
+            "message": {"role": "assistant", "content": [{"type": "text", "text": "依頼を終えた。"}]},
+        },
+        user("c", 5, "圧縮の直前の依頼"),
+    ]
+    path = tmp_path / "transcript.jsonl"
+    path.write_text("\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries), encoding="utf-8")
+    work = tmp_path / "work"
+    work.mkdir()
+    arguments = ["--transcript", str(path), "--work-dir", str(work), "--conversation-only", "--conversation-digest"]
+    assert run_script.dispatch(argparse.Namespace(script_name="session-review-prepare", script_args=arguments)) == 0
+    body = pathlib.Path(json.loads(capsys.readouterr().out)["conversation_path"]).read_text(encoding="utf-8")
+    assert [line for line in body.splitlines() if line.startswith("- ")] == [
+        "- ユーザー: 【返答の記録あり】圧縮の直前の依頼",
+        "- エージェント: 依頼を終えた。",
+        "- ユーザー: 【返答の記録なし】圧縮の直前の依頼",
+    ]
+
+
 @pytest.mark.parametrize(
     "instructions,retained",
     [

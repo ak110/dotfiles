@@ -11,7 +11,7 @@ from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import agents_db, delegated_session, session_state
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import session_record_format
-lazy from agent_toolkit._atk.loop import orchestrator_identity
+lazy from agent_toolkit._atk.loop_state import orchestrator_identity
 lazy from agent_toolkit._common import message_format, session_record_paths, task_documents
 
 _AUTONOMOUS_SOURCES = ("process-loop", "process-loop-audit", "process-wi", "run-skill")

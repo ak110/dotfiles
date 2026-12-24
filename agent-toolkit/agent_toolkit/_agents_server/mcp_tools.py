@@ -49,7 +49,7 @@ from agent_toolkit._common.send_to_user import (
     normalize_completion_message,
     requests_decision,
 )
-lazy from agent_toolkit._atk.loop import orchestrator_identity
+lazy from agent_toolkit._atk.loop_state import orchestrator_identity
 lazy from agent_toolkit._atk.send_to_user_recovery import resend_guidance
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import completion_exit, send_misdetection, sent_warnings

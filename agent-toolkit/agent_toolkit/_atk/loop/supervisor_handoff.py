@@ -17,8 +17,6 @@ from agent_toolkit._atk.loop import (
     supervisor_records,
     supervisor_streaks,
 )
-from agent_toolkit._atk.loop.orchestrator_identity import WORK_DIRECTORY
-from agent_toolkit._atk.loop.service import LOGS_COMMAND
 from agent_toolkit._atk.loop.supervisor_lines import clock, kept_line
 from agent_toolkit._atk.loop.supervisor_records import (
     FINISHING_REASON,
@@ -34,6 +32,8 @@ from agent_toolkit._atk.loop.supervisor_records import (
     SessionInfo,
 )
 from agent_toolkit._atk.loop.supervisor_wakes import Wakes
+from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
+from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
 from agent_toolkit._common.atomic_file import atomic_write
 
 FAILURE_LIMIT = 3
@@ -176,8 +176,16 @@ class Handoffs(Wakes):
                 + "\n".join(rows)
                 + "\n"
             )
-        if self.state.drain is not None:
-            text += f"\n{DRAIN_SECTION}"
+        text += "".join(f"\n{section}" for section in self._place_sections())
+        with contextlib.suppress(OSError):
+            if contract.read_text(encoding="utf-8") == text:
+                return contract
+        atomic_write(contract, text)
+        return contract
+
+    def _place_sections(self) -> list[str]:
+        """この場所の終了待ちと、前任が残した段取りの節。  pyfltr: allow-comment"""
+        sections = [] if self.state.drain is None else [DRAIN_SECTION]
         try:
             reason = judgment.lane_reason(self.directory)
             line = None if reason is None else f"- {clock(reason['at'])}記録: {reason['text']}"
@@ -196,26 +204,25 @@ class Handoffs(Wakes):
                 "この場所のレーンと利用枠から段取りを決め直して`judgment lane-reason`で書き直す。"
             )
         if line is not None:
-            text += (
-                f"\n{LANE_REASON_HEADING}\n\n前任のオーケストレーターが`judgment lane-reason`で残した、この場所だけの段取り"
+            sections.append(
+                f"{LANE_REASON_HEADING}\n\n前任のオーケストレーターが`judgment lane-reason`で残した、この場所だけの段取り"
                 "（レーンを増やさない理由、枠待ち、起動の順番など）。当てはまらなくなれば書き直すか`--clear`で消す。\n\n"
                 + line
                 + "\n"
             )
-        with contextlib.suppress(OSError):
-            if contract.read_text(encoding="utf-8") == text:
-                return contract
-        atomic_write(contract, text)
-        return contract
+        return sections
 
     def _boot_prompt(self) -> str:
         """起動の依頼。交代では、前任の引き継ぎを載せて開き直しを減らす。  pyfltr: allow-comment
 
+        この場所の終了待ちと段取りも載せる。
+        起動の本文は、契約に有効なユーザーの指示があるとその節だけを届ける（`launch_requests.whole_contract_reference`）。
         起動時点の状態は、受け付けさせる時に`Operations.start`の実装が足す（`boot_state.py`）。
         """
+        sections = "".join(f"\n\n{section.rstrip()}" for section in self._place_sections())
         pending = self.state.pending_handoff
         if pending is None:
-            return BOOT_PROMPT
+            return f"{BOOT_PROMPT}{sections}"
         note = pending.get("note")
         body = "引き継ぎの記録はない。起動時点の状態と元の記録から続ける。"
         if note:
@@ -229,7 +236,7 @@ class Handoffs(Wakes):
                 f"未登録分だけをcaptureし、未処置分をdecideする。\n\n{text}"
             )
         origin = f"前任 {pending['predecessor']} から交代した（理由: {pending['reason']}）。"
-        return f"{BOOT_PROMPT}\n\n{HANDOFF_HEADING}\n\n{origin}{body}\n"
+        return f"{BOOT_PROMPT}{sections}\n\n{HANDOFF_HEADING}\n\n{origin}{body}\n"
 
     def _arguments(
         self, excluded: list[str] | None = None, payg: list[str] | None = None
@@ -295,6 +302,8 @@ class Handoffs(Wakes):
             releases = supervisor_records.launch_releases(launch, rejected, now, USAGE_LIMIT_WAIT_SECONDS)
             for engine in rejected - candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
                 st.rejected_engines[engine] = max(releases[engine], st.rejected_engines.get(engine, 0.0))
+            if "claude" in rejected:
+                st.claude_rejection = {"at": now, "limit_type": supervisor_records.claude_launch_limit(launch)}
             supervisor_payg.record_launch(st, {*rejected, *payg}, now + USAGE_LIMIT_WAIT_SECONDS)
             payg_retry = [now + USAGE_LIMIT_WAIT_SECONDS] if payg else []
             st.launch_wait_until = min(

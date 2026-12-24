@@ -10,6 +10,7 @@ from typing import Any
 
 import session_evidence_unit_costs
 from agent_toolkit._common.agy_records import normalize_entries, usage_tokens
+from agent_toolkit._common.compaction_copies import original_id
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.runtime_identity import distinct_identities as _distinct_identities
 from session_evidence_calls import _claude_call_hint, _codex_call_hint
@@ -116,7 +117,7 @@ def _latest_claude_usages(records: list[_Record]) -> list[tuple[_Record, dict[st
     latest: dict[str, tuple[_Record, dict[str, int]]] = {}
     for record in records:
         message = record.entry.get("message")
-        if not isinstance(message, dict):
+        if not isinstance(message, dict) or original_id(record.entry) is not None:
             continue
         usage = message.get("usage")
         if not isinstance(usage, dict):

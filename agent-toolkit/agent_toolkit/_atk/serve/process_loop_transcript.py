@@ -20,9 +20,10 @@ import typing
 from collections.abc import Callable, Iterator, Sequence
 
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._atk.serve.sessions_models import SessionsContext, report_message
+from agent_toolkit._common.compaction_copies import recorded_before
 from agent_toolkit._common.session_record_paths import find_session_record
 lazy from agent_toolkit._common import agents_db
 
@@ -131,7 +132,7 @@ def read_page(
                 continue
             first = 0 if lower is None else max(0, lower - base)
             for offset, line in _lines_before(path, None if end is None else end - base, first):
-                events = _utterances(engine, line)
+                events = _utterances(engine, line, path, offset)
                 if not events:
                     continue
                 start = base + offset
@@ -164,7 +165,7 @@ def _floor(
             stream.seek(max(0, target - base - 1))
             if target > base and stream.read(1) != b"\n":
                 return None
-            if 0 <= ordinal < len(_utterances(engine, stream.readline())):
+            if 0 <= ordinal < len(_utterances(engine, stream.readline(), path, target - base)):
                 return Cursor(generation, target)
         return None
     return None
@@ -213,12 +214,12 @@ def _lines_before(path: pathlib.Path, end: int | None, first: int = 0) -> Iterat
                     yield offset, line
 
 
-def _utterances(engine: str, line: bytes) -> list[dict[str, typing.Any]]:
+def _utterances(engine: str, line: bytes, path: pathlib.Path, offset: int) -> list[dict[str, typing.Any]]:
     try:
         record = json.loads(line)
     except ValueError:
         return []
-    if not isinstance(record, dict):
+    if not isinstance(record, dict) or recorded_before(path, record, offset):
         return []
     utterances = []
     for event in session_record_format.record_events(engine, [record]):

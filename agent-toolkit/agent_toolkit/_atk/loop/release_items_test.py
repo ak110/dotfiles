@@ -5,7 +5,7 @@ import pytest
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.loop import release_items
-from agent_toolkit._atk.serve import entry_index
+from agent_toolkit._atk.wi import entry_index
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
 

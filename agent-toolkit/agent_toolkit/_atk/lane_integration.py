@@ -12,12 +12,12 @@ import sys
 import typing
 import uuid
 
-from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_deferred, lane_publication, lane_treatments, outcome, plans_wi_review
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_legacy as _lane_integration_legacy
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.help_workflow import REVIEWED_HEAD_RULE
 from agent_toolkit._atk.run_command import atk_script
 from agent_toolkit._atk.wi import lease as _wi_lease
@@ -27,7 +27,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations as _plan_locations
-lazy from agent_toolkit._atk import lane_integration_checks, lane_merge_groups, merge_queue, publisher_gate
+lazy from agent_toolkit._atk import lane_integration_checks, lane_merge_groups, lane_merge_queue, publisher_gate
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 
@@ -73,7 +73,7 @@ def _update_target(
 
 def _require_no_queue(target: pathlib.Path, reviewed: str) -> None:
     """列を使うリポジトリの変更は、列の検証を通さずに統合先へ入れない。  pyfltr: allow-comment"""
-    if merge_queue.settings(target, "HEAD") is not None and not _lane_records.is_ancestor(target, reviewed, "HEAD"):
+    if lane_merge_queue.settings(target, "HEAD") is not None and not _lane_records.is_ancestor(target, reviewed, "HEAD"):
         raise ActionableError(
             "このリポジトリの変更は、列（マージキュー）が統合先へ入れる",
             next_action="同じ所有登録とレビュー済みHEADを`atk lane handoff`へ渡し、レーンを終える。"

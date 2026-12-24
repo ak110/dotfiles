@@ -12,14 +12,12 @@ import json
 import logging
 import os
 import shutil
-import subprocess
 import sys
 import threading
 import time
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
-from typing import NotRequired, TypedDict
 
 import filelock
 import platformdirs
@@ -791,45 +789,18 @@ def start_cache_maintenance() -> int:
     return start_detached_post_apply("--internal-uv-cache-maintenance")
 
 
-class _DetachOptions(TypedDict):
-    """起動元から切り離す`subprocess.Popen`の引数。OSごとにどちらか一方だけを持つ。  pyfltr: allow-comment"""
-
-    creationflags: NotRequired[int]
-    start_new_session: NotRequired[bool]
-
-
 def start_detached_post_apply(option: str) -> int:
-    command = [sys.executable, "-m", "pytools.post_apply", option]
-    attempts: list[_DetachOptions] = [{"start_new_session": True}]
-    if os.name == "nt":
-        flags = windows_job.HIDDEN_DETACHED_CREATIONFLAGS
-        attempts = [{"creationflags": flags | windows_job.CREATE_BREAKAWAY_FROM_JOB}, {"creationflags": flags}]
-    refused = False
-    for index, options in enumerate(attempts):
-        try:
-            process = subprocess.Popen(
-                command,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                cwd=Path.home(),
-                **options,
-            )
-        except PermissionError:
-            if index + 1 == len(attempts):
-                raise
-            refused = True
-            continue
-        if refused:
-            logger.warning(
-                "prune: 起動元のWindows Jobが離脱を許可しないため、離脱せずに独立プロセス（%s）を開始した。"
-                "起動元のJobが終了するとその処理も止まり、次の更新で再試行する",
-                option,
-            )
-
-        threading.Thread(target=process.wait, daemon=True).start()
-        return process.pid
-    raise AssertionError("起動の試行が空です")
+    process, left = windows_job.start_detached_process(
+        [sys.executable, "-m", "pytools.post_apply", option], windows=os.name == "nt", cwd=Path.home()
+    )
+    if not left:
+        logger.warning(
+            "prune: 起動元のWindows Jobが離脱を許可しないため、離脱せずに独立プロセス（%s）を開始した。"
+            "起動元のJobが終了するとその処理も止まり、次の更新で再試行する",
+            option,
+        )
+    threading.Thread(target=process.wait, daemon=True).start()
+    return process.pid
 
 
 def _start_maintenance(*, clean: bool) -> post_apply_outcome.PostApplyOutcome:

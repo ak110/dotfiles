@@ -18,6 +18,7 @@
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/loop/runner.py",
         "agent-toolkit/agent_toolkit/_atk/loop/children.py",
+        "agent-toolkit/agent_toolkit/_atk/loop/commands.py",
         "agent-toolkit/agent_toolkit/_atk/loop/sessions.py",
         "agent-toolkit/agent_toolkit/_atk/loop/launches.py",
         "agent-toolkit/agent_toolkit/_atk/wi/cli_process_parsers.py"
@@ -41,7 +42,7 @@
         "agent-toolkit/agent_toolkit/_atk/loop/periodic_commands.py",
         "agent-toolkit/agent_toolkit/_atk/loop/cli.py",
         "agent-toolkit/agent_toolkit/_atk/loop/tell_cli.py",
-        "agent-toolkit/agent_toolkit/_atk/loop/orchestrator_identity.py",
+        "agent-toolkit/agent_toolkit/_atk/loop_state/orchestrator_identity.py",
         "agent-toolkit/agent_toolkit/_atk/loop/message_box.py",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py",
         "agent-toolkit/agent_toolkit/_atk/loop/retention.py",
@@ -50,7 +51,7 @@
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundary",
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_handoff_from_the_orchestrator_starts_a_successor_with_the_note",
-        "agent-toolkit/agent_toolkit/_atk/loop/orchestrator_identity_test.py::test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath",
+        "agent-toolkit/agent_toolkit/_atk/loop_state/orchestrator_identity_test.py::test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath",
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_a_passed_release_cutoff_wakes_the_orchestrator",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_delivery_test.py::test_a_crash_after_delivery_recovers_the_receipt_without_repeating_items",
         "agent-toolkit/agent_toolkit/_atk/loop/retention_test.py::test_records_past_the_retention_are_removed_but_pending_and_current_handoff_stay",
@@ -81,7 +82,8 @@
       "state": "レーンの記録、worktreeとbranch、選定ファイルの統合状態、統合先branch、WIの状態",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/lane*.py",
-        "agent-toolkit/agent_toolkit/_atk/merge_queue.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/assignments.py",
+        "agent-toolkit/agent_toolkit/_atk/worktree_usage.py",
         "agent-toolkit/agent_toolkit/_atk/loop/merge_queue_worker.py",
         "agent-toolkit/agent_toolkit/_testing/lane_*.py",
         "scripts/merge_queue_verify.py",
@@ -92,7 +94,7 @@
         "agent-toolkit/agent_toolkit/_atk/process_flow_treatments_e2e_test.py::test_mixed_treatments_are_integrated_twice_and_published",
         "agent-toolkit/agent_toolkit/_atk/lane_report_test.py::test_saves_a_report_whose_head_is_the_lane_tip",
         "agent-toolkit/agent_toolkit/_atk/lane_release_test.py::test_merge_release_keeps_integrations_and_adds_release",
-        "agent-toolkit/agent_toolkit/_atk/merge_queue_test.py::test_batch_lands_together_and_adopts_every_wi",
+        "agent-toolkit/agent_toolkit/_atk/lane_merge_queue_test.py::test_batch_lands_together_and_adopts_every_wi",
         "scripts/pyfltr_precommit_test.py::test_integration_gives_pytest_the_integration_timeout_unless_configured"
       ],
       "formal_verification": [
@@ -190,6 +192,7 @@
       "owners": [
         "agent-toolkit/agent_toolkit/_agents_server/**",
         "agent-toolkit/agent_toolkit/_common/agents_db.py",
+        "agent-toolkit/agent_toolkit/_common/agents_replies.py",
         "agent-toolkit/agent_toolkit/_common/opencode_records.py",
         "agent-toolkit/agent_toolkit/agents_server_mcp.py",
         "agent-toolkit/mcp.json"
