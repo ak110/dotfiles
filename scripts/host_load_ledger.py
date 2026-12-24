@@ -71,6 +71,7 @@ class _Process:
     parent: int
     own: int
     children: int
+    blocked: bool = False
 
 
 class Ledger:
@@ -80,6 +81,8 @@ class Ledger:
         self._last = self._scan()
         self.own: collections.Counter[Key] = collections.Counter()
         self.unseen: collections.Counter[Key] = collections.Counter()
+        self.blocked: collections.Counter[Key] = collections.Counter()
+        self.samples = 0
         self._balance: dict[Key, int] = {}
 
     def _scan(self) -> dict[int, _Process]:
@@ -90,7 +93,9 @@ class Ledger:
                 continue
             fields = stat[stat.rindex(")") + 2 :].split()
             pid, start = int(entry), int(fields[19])
-            found[pid] = _Process(start, int(fields[1]), int(fields[11]) + int(fields[12]), int(fields[13]) + int(fields[14]))
+            found[pid] = _Process(
+                start, int(fields[1]), int(fields[11]) + int(fields[12]), int(fields[13]) + int(fields[14]), fields[0] == "D"
+            )
             known = self._commands.get((pid, start))
             if known is None or now - known[1] < _YOUNG_SECONDS:
                 command = _read(f"/proc/{entry}/cmdline").replace("\0", " ").strip()
@@ -103,6 +108,8 @@ class Ledger:
 
     def sample(self) -> None:
         current = self._scan()
+        self.samples += 1
+        self.blocked.update((pid, process.start) for pid, process in current.items() if process.blocked)
 
         def survives(pid: int) -> bool:
             return pid in current and current[pid].start == self._last[pid].start
@@ -187,7 +194,9 @@ def measure(seconds: float, windows: int) -> dict:
     sources: dict[str, dict] = {}
 
     def source(name: str) -> dict:
-        return sources.setdefault(name, {"cores": 0.0, "unseen": 0.0, "wait": 0.0, "switches": 0.0, "commands": {}})
+        return sources.setdefault(
+            name, {"cores": 0.0, "unseen": 0.0, "wait": 0.0, "blocked": 0.0, "switches": 0.0, "commands": {}}
+        )
 
     for key in ledger.own.keys() | ledger.unseen.keys():
         own, unseen = ledger.own[key] / _TICKS / elapsed, ledger.unseen[key] / _TICKS / elapsed
@@ -204,6 +213,8 @@ def measure(seconds: float, windows: int) -> dict:
             child = source(f"{name}が動かしたコマンド" if engine else name)
             child["cores"] += unseen
             child["unseen"] += unseen
+    for key, count in ledger.blocked.items():
+        source(source_of(ledger.chain(key)))["blocked"] += count / ledger.samples
     live = {str(pid): (pid, process.start) for pid, process in ledger._last.items()}
     for (pid, task), (wait, switches) in _threads().items():
         if pid in live and (pid, task) in threads:
@@ -237,14 +248,16 @@ def render(result: dict, baseline: dict | None) -> str:
             f"  区間{number} 使用{row['busy']:.1f} 負荷{row['load']:.1f}（最大{row['load_max']:.1f}）"
             for number, row in enumerate(result["windows"], 1)
         ),
-        "コア（うち標本の間に消えた子） 順番待ち 切り替え/秒 出どころ",
+        "コア（うち標本の間に消えた子） 順番待ち ディスク待ち 切り替え/秒 出どころ",
     ]
     before = {} if baseline is None else baseline["sources"]
-    empty = {"cores": 0.0, "unseen": 0.0, "wait": 0.0, "switches": 0.0, "commands": {}}
+    empty = {"cores": 0.0, "unseen": 0.0, "wait": 0.0, "blocked": 0.0, "switches": 0.0, "commands": {}}
     rows = {name: (before.get(name, empty), result["sources"].get(name, empty)) for name in {*before, *result["sources"]}}
     for name, (old, new) in sorted(rows.items(), key=lambda item: -max(item[1][0]["cores"], item[1][1]["cores"])):
         cores = f"{new['cores']:.2f}" if baseline is None else f"{old['cores']:.2f}→{new['cores']:.2f}"
-        lines.append(f"{cores}（{new['unseen']:.2f}） {new['wait']:.2f} {new['switches']:.0f} {name}")
+        lines.append(
+            f"{cores}（{new['unseen']:.2f}） {new['wait']:.2f} {new.get('blocked', 0.0):.2f} {new['switches']:.0f} {name}"
+        )
         top = sorted(new["commands"].items(), key=lambda item: -item[1])[:5]
         lines += [f"    {value:.2f} {command}" for command, value in top if value >= 0.02]
     return "\n".join(lines)

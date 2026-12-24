@@ -140,7 +140,7 @@ def test_request_seen_with_a_changed_choice_keeps_only_the_common_engines(
 ) -> None:
     key = f"orchestrator:{supervisor.state.launch_attempt}"
     monkeypatch.setattr(payg_launch, "available", lambda engine, _role: engine == "codex")
-    ops.launch_results[key] = "unknown"
+    ops.launch_results[key] = "pending"
     supervisor.step(NOW, "gen-1")
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: True)
     del ops.launch_results[key]

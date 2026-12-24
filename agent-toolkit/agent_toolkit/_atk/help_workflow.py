@@ -261,11 +261,6 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": '公開後にしか確かめられない完成条件を、期日付きの別のAWIに分ける。\n\n目的: 実装を終えたAWIを統合の時に採用し、残る確認だけを期日に、選定と計画をやり直さずに行えるようにする。\n利用場面: 今できる確認を終え、公開後の確認だけが残る時に、採用か`atk lane submit`の前に実行する。\n対象と出力: 確かめる条件と手段、元のAWIのユーザー発言の引用を写したAWIをinboxに作り、元のAWIに分けた先を記録して、1つのcommitでpushする。元のAWIを採用すると、処理結果に未確認の条件が残ることと分けた先が入る。`--recheck`で元のAWIの観測の結果を待つ後続は、依存を付けた順序によらず、分けたAWIが終わるまで待つ。分けたAWIは、元のAWIの対応commitが系統（`--branch`、既定は元のAWIの系統）へ公開され、期日も過ぎるまで候補に出ない。\n前提: 元のAWIがinbox・processing・holdにあること。前に分けたAWIが終わっていなければ、分け直しは拒否する。\n復元・後始末: 確かめる内容は`atk wi edit`で直す。不合格を同じAWIで直す時は、本文を直す内容へ変え、frontmatterに`observes: ""`と書いて保存する。',
         "epilog": "実行例:\n\n  atk wi check-after-release <WIのファイル名> --body-file=<確かめる条件と手段のファイル> --at=2027-01-06T09:00:00+09:00\n  atk wi check-after-release <WIのファイル名> --body-file=<確かめる条件と手段のファイル> --at=2027-01-06T09:00:00+09:00 --branch=master",
     },
-    "atk wi record-observation": {
-        "summary": "旧い形で観測を待つAWIの再開記録を保存する",
-        "description": "旧い形で観測を待つAWIの再開記録を保存する。\n\n目的: 2026年12月23日までの形で、公開後の確認だけを残して`processing`で待つAWIを、後の担当が観測から再開できるようにする。新しく確認を残す時は、`atk wi check-after-release`で別のAWIに分ける。\n利用場面: 既に再開記録（frontmatterの`observation`）を持つAWIで、観測先への反映を確かめたとき。観測の時刻や期限が変わったとき。観測で未達が分かり、再実装へ戻すとき。\n対象と出力: 値をAWIのfrontmatterの`observation`へ保存し、本文の`## 反映後の観測の再開記録`を値から作った表示に置き換えてcommit・pushする。前の表示は添付（history.md）に残る。再開の判定と画面の表示は値だけを読み、本文の書き方に左右されない。\n前提: 対象はinbox・processing・holdのAWIであること。初回は`--commit`・`--remaining-file`・`--earliest`・`--deadline`・`--plan`を指定する。2回目からは変わった値だけを指定し、ほかは前の値を保つ。`--commit`を変えると前の反映と待機の記録を外す。`--resume=reimplement`では`--remaining-file`へ観測commit・未達条件・操作・実結果・証拠の所在を書く。\n復元・後始末: 前の値はprivate-notesのGit履歴に残る。",
-        "epilog": "実行例:\n\n  atk wi record-observation <WIのファイル名> --commit=<完全OID> --remaining-file=<残る条件のファイルの絶対パス> --earliest=unknown --deadline=2026-12-30T12:00+09:00 --plan=計画なし\n  atk wi record-observation <WIのファイル名> --reflected-head=<公開済みの完全OID> --reflected-at=2026-12-23T09:00+09:00 --reflected-result='公開の記録の所在と版' --no-wait\n  atk wi record-observation <WIのファイル名> --resume=reimplement --remaining-file=<未達の内容のファイルの絶対パス>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
-    },
     "atk wi set-dependencies": {
         "summary": "AWIの明示依存だけを更新する",
         "description": "AWIの明示依存だけを更新する。\n\n目的: 既存AWIの明示依存だけを更新する。\n利用場面: 先に終了すべき項目が判明したとき。依存を追加・削除・解除するとき。\n対象と出力: private-notesの対象ファイルのfrontmatterへ依存先のファイル名を記録してcommit・pushする。\n前提: 対象がinbox、processingまたはholdにあること。依存の更新は保存状態を変えない。既存依存を保ったまま更新する場合は`--add`・`--remove`を使う（`--depends-on`は一覧全体を置換し、無指定で省略すると依存をすべて解除する）。\n復元・後始末: 変更前の依存はprivate-notesのGit履歴に残る。",
@@ -490,7 +485,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     "atk lane delete": {
         "summary": "使い終えたレーン資源を割当ごとに判定して回収する",
         "description": "使い終えたレーン資源を割当ごとに判定して回収する。\n\n使い終えたレーンの作業ツリー・branch・登録を片付ける。利用中の資源、処理中のWIがある割当、統合先から辿れない成果は残し、理由を`retained`に示す。\n使う形: `--list --summary`で確かめ（削除しない）、`--lane <割当>`で1件を回収する。同じ名前が複数あれば`--repo`か`--record`で1件に限る。未回収があると終了1、入力不正は2。\n中断: `--suspend --lane <割当>`は、一部のWIを取り込んだ割当の作業ツリーだけを外して番号を空ける。branchと登録は残る。担当を止めて変更をcommitした後に使い、残りは同じ引数の`atk lane create`で再開する。\n失うもの: 通常の回収は、成果が統合先にあると確かめた後、作業ツリーに残る変更・生成物・中断したGit操作も消す。`--discard`は不要と確定した割当の指定で、未統合の成果も捨て、未処置のWIをinboxへ戻す。戻せないので、先に成果が要らないことを確かめる。\n残るもの: 稼働中の担当、主・統合先の作業ツリー、upstreamのあるbranchはどの指定でも消さない。途中で失敗しても同じ操作で続けられる。",
-        "epilog": "実行例:\n\n  atk lane delete --lane lane-01\n  atk lane delete --lane lane-01 --repo <統合先worktreeの絶対パス> --discard\n  atk lane delete --list\n  atk lane delete --list --summary --repo <統合先worktreeの絶対パス>\n  atk lane delete --lane lane-01 --handoff-observation <反映後の観測だけが残るWI>",
+        "epilog": "実行例:\n\n  atk lane delete --lane lane-01\n  atk lane delete --lane lane-01 --repo <統合先worktreeの絶対パス> --discard\n  atk lane delete --list\n  atk lane delete --list --summary --repo <統合先worktreeの絶対パス>",
     },
     "atk review-table": {
         "summary": "レビュー指摘管理表（7列TSV）を操作する",

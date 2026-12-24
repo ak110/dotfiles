@@ -83,7 +83,7 @@ def required_reasons(paths: list[str]) -> list[str]:
     if len(paths) >= _REQUIRED_FILE_COUNT:
         reasons.append(f"変更ファイルが{len(paths)}件（{_REQUIRED_FILE_COUNT}件以上）")
     if verification_records.requires_impact_record(paths):
-        reasons.append("Pythonファイルか役割文書")
+        reasons.append("Pythonファイル・役割文書・画面の資産")
     return reasons
 
 

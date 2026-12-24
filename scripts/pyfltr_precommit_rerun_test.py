@@ -306,73 +306,24 @@ def test_integration_runs_node_screen_tests_when_screen_scripts_change(
     assert tests == expected
 
 
-@pytest.mark.parametrize(
-    ("changed_rel", "expected_names"),
-    [
-        (
-            "agent-toolkit/agent_toolkit/_atk/serve/static/shell.js",
-            {"browser_shell_test.py", "browser_preload_test.py", "browser_layout_stability_test.py"},
-        ),
-        (
-            "agent-toolkit/agent_toolkit/_atk/serve/static/sessions.js",
-            {"browser_sessions_test.py", "browser_session_cost_test.py"},
-        ),
-        (
-            "agent-toolkit/agent_toolkit/_atk/serve/static/app_wi_list.css",
-            {"browser_wi_test.py"},
-        ),
-        (
-            "agent-toolkit/agent_toolkit/_atk/serve/static/wi_push.js",
-            {"browser_wi_test.py", "browser_web_push_test.py"},
-        ),
-        (
-            "agent-toolkit/agent_toolkit/_atk/serve/static/common.js",
-            {
-                "browser_shell_test.py",
-                "browser_preload_test.py",
-                "browser_layout_stability_test.py",
-                "browser_sessions_test.py",
-                "browser_session_cost_test.py",
-                "browser_wi_test.py",
-                "browser_web_push_test.py",
-            },
-        ),
-        ("src/a.py", set()),
-    ],
-)
-def test_integration_selects_browser_tests_when_serve_static_changes(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, changed_rel: str, expected_names: set[str]
-) -> None:
+def test_integration_leaves_browser_tests_that_ci_runs_to_ci(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = _repository(tmp_path)
-    static = repo / "agent-toolkit/agent_toolkit/_atk/serve/static"
-    static.mkdir(parents=True)
-    for name in ("shell.js", "sessions.js", "app_wi_list.css", "wi_push.js", "common.js"):
-        (static / name).write_text("/* v1 */\n", encoding="utf-8")
-    all_browser = (
-        "browser_shell_test.py",
-        "browser_preload_test.py",
-        "browser_layout_stability_test.py",
-        "browser_sessions_test.py",
-        "browser_session_cost_test.py",
-        "browser_wi_test.py",
-        "browser_web_push_test.py",
-    )
-    for name in all_browser:
-        (static.parent / name).write_text("import pytest\n\n@pytest.mark.browser\ndef test_ok():\n    pass\n", encoding="utf-8")
-    commit_all(repo, "init")
-    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
-    (repo / changed_rel).write_text("/* v2 */\n", encoding="utf-8")
+    serve = repo / "agent-toolkit/agent_toolkit/_atk/serve"
+    serve.mkdir(parents=True)
+    base = commit_all(repo, "init")
+    screen = "import pytest\n\n@pytest.mark.browser\ndef test_ok():\n    pass\n"
+    (serve / "browser_shell_test.py").write_text(screen, encoding="utf-8")
+    (repo / "src/outside_test.py").write_text(screen, encoding="utf-8")
     commit_all(repo, "change")
     monkeypatch.chdir(repo)
-    marked_calls: list[list[str]] = []
+    launched: list[list[str]] = []
     monkeypatch.setattr(
         pyfltr_precommit,
-        "_run_marked_tests",
-        lambda root, executable, excluded, paths, *, label: marked_calls.append(list(paths)) or 0,
+        "_launch_marked_tests",
+        lambda root, executable, excluded, targets, *, label: launched.append(targets) or 0,
     )
+    monkeypatch.setattr(pyfltr_precommit, "_collected_files", lambda _root, paths, _options: set(paths))
     _record_pyfltr(monkeypatch)
 
     assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
-    assert len(marked_calls) == 1
-    actual_names = {pathlib.Path(path).name for path in marked_calls[0] if pathlib.Path(path).name.startswith("browser_")}
-    assert actual_names == expected_names
+    assert launched == [[str(repo / "src/outside_test.py")]]

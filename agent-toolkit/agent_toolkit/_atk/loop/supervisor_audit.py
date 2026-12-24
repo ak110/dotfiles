@@ -18,7 +18,9 @@ from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_ROLE,
     AUDIT_TIMEOUT_SECONDS,
     FINISHING_REASON,
+    LAUNCH_TIMEOUT_SECONDS,
     AuditArguments,
+    Launch,
     Operations,
     SessionInfo,
     State,
@@ -78,8 +80,6 @@ class Audits(FailureStreaks):
 
         def _claim_early_end(self, session_id: str) -> tuple[int, Mapping[str, Any]] | None: ...
 
-        def _discard(self, session_id: str) -> None: ...
-
     def _due_jobs(self, now: float) -> list[periodic.Due]:
         st = self.state
         due = periodic.due_jobs(
@@ -135,7 +135,6 @@ class Audits(FailureStreaks):
         られるためである。 pyfltr: allow-comment(判断の理由)
         """
         st = self.state
-        self._reap_audits(now)
         if st.audit_session is not None:
             assert st.audit_started_at is not None
             if st.audit_ended or now - st.audit_started_at >= AUDIT_TIMEOUT_SECONDS:
@@ -200,6 +199,13 @@ class Audits(FailureStreaks):
         try:
             payg = supervisor_payg.usable(st, now, AUDIT_MODEL_TYPE)
             launch = self.ops.start(key, self._audit_arguments(payg)) if st.drain is None else self.ops.launch_status(key)
+            reason = f"起動を{LAUNCH_TIMEOUT_SECONDS}秒以内に引き受けるプロセスがなかった"
+            if (
+                launch.state == "pending"
+                and now - (st.audit_started_at or now) >= LAUNCH_TIMEOUT_SECONDS
+                and self.ops.withdraw(key, reason)
+            ):
+                launch = Launch("failed", detail=reason)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(
                 "WARNING process-loop: "
@@ -215,18 +221,17 @@ class Audits(FailureStreaks):
             st.audit_started_at = now
             if (early := self._claim_early_end(launch.session_id)) is not None:
                 self._receive_audit(*early, now)
-        elif launch.state in {"pending", "full"}:
-            # 満員で断られた起動は次の点検で頼み直すので、待った時間では見限らない。 pyfltr: allow-comment(判断の理由)
+        elif launch.state == "full":
+            # 満員の間を含めると、受け付けられた直後に、引き受けが遅いと誤って取り下げる。 pyfltr: allow-comment(判断の理由)
+            st.audit_started_at = now
             self._save()
             return
+        elif launch.state == "pending":
+            return
         else:
-            if launch.state != "failed":
-                st.audit_abandoned[key] = now
-                st.audit_abandoned_places[key] = st.audit_places
-            self._record_audit_failure(now, f"{launch.state}: {launch.detail}" if launch.detail else launch.state)
+            self._record_audit_failure(now, f"failed: {launch.detail}" if launch.detail else "failed")
             print(
-                "WARNING process-loop: "
-                f"監査役を起動できない（{launch.state}）: {redact_secrets(launch.detail)}。次の間隔で起動し直す",
+                f"WARNING process-loop: 監査役を起動できない: {redact_secrets(launch.detail)}。次の間隔で起動し直す",
                 flush=True,
             )
         st.audit_attempt += 1
@@ -242,40 +247,7 @@ class Audits(FailureStreaks):
             self._orchestrator_seen = seen
         return seen[1]
 
-    def _reap_audits(self, now: float) -> None:
-        st = self.state
-        if not st.audit_abandoned:
-            return
-        kept: dict[str, float] = {}
-        for key, since in st.audit_abandoned.items():
-            try:
-                launch = (
-                    self.ops.start(key, self._audit_arguments(places=st.audit_abandoned_places.get(key, {})))
-                    if st.drain is None
-                    else self.ops.launch_status(key)
-                )
-            except (OSError, ValueError, subprocess.SubprocessError) as error:
-                print(
-                    "WARNING process-loop: "
-                    f"見限った監査役の起動（{key}）を照会できない: {redact_secrets(str(error))}。次の点検で照会し直す",
-                    flush=True,
-                )
-                self._failure_continues(
-                    now, AUDIT_QUERY, AUDIT_QUERY_LABEL, type(error).__name__, str(error), show_reason=False
-                )
-                kept[key] = since
-                continue
-            self._failure_ended(AUDIT_QUERY)
-            if launch.state == "started" and launch.session_id:
-                print(f"見限った起動（{key}）の監査役{launch.session_id}が現れたため破棄する", flush=True)
-                self._discard(launch.session_id)
-            elif launch.state not in {"failed", "full"} and now - since < AUDIT_TIMEOUT_SECONDS:
-                kept[key] = since
-        st.audit_abandoned = kept
-        st.audit_abandoned_places = {key: v for key, v in st.audit_abandoned_places.items() if key in kept}
-        self._save()
-
-    def _audit_arguments(self, payg: list[str] | None = None, *, places: dict[str, str] | None = None) -> AuditArguments:
+    def _audit_arguments(self, payg: list[str] | None = None) -> AuditArguments:
         directory = self.directory / AUDIT_DIRECTORY
         directory.mkdir(exist_ok=True)
         last = directory / AUDIT_LAST
@@ -290,8 +262,7 @@ class Audits(FailureStreaks):
                 "前回の監査結果": str(last) if last.is_file() else "なし",
             },
         }
-        targets = self.state.audit_places if places is None else places
-        if targets:
+        if targets := self.state.audit_places:
             arguments["params"]["点検する場所"] = json.dumps(targets, ensure_ascii=False, sort_keys=True)
         if history := scheduled_release.history(self.directory):
             atomic_write(directory / "releases.txt", "\n".join(history))

@@ -13,7 +13,7 @@ import sqlite3
 from collections.abc import Generator
 from typing import BinaryIO
 
-from agent_toolkit._common import file_lock, private_directory, state_paths
+from agent_toolkit._common import file_lock, private_directory, sqlite_sync, state_paths
 
 RETENTION = datetime.timedelta(days=30)
 _SCHEMA = """
@@ -110,6 +110,7 @@ def _create_database(path: pathlib.Path) -> None:
             draft.unlink(missing_ok=True)
             with contextlib.closing(sqlite3.connect(draft)) as connection:
                 connection.isolation_level = None
+                sqlite_sync.configure(connection)
                 connection.execute("PRAGMA journal_mode=WAL")
                 _migrate(connection)
             draft.replace(path)
@@ -145,7 +146,7 @@ def connect(state_root: pathlib.Path | None = None, *, wait: float | None = None
     connection = sqlite3.connect(path, timeout=WRITE_WAIT_SECONDS if wait is None else wait, isolation_level=None)
     try:
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA synchronous=FULL")
+        sqlite_sync.configure(connection)
         _migrate(connection)
         yield connection
     finally:

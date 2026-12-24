@@ -4,7 +4,7 @@ import {createCurrentRead, responseFailure} from "./current_read.js";
 import {decorateWiReferences} from "./wi_reference.js";
 
 export function createPlanPreview({
-  filePageUrl, fileQuery, fileSelectionFromUrl, fileSource, getFiles, getRootDirs,
+  filePageUrl, openedPageUrl, fileQuery, fileSelectionFromUrl, fileSource, getFiles, getRootDirs,
   isMobileViewport, refreshFiles, renderFiles, showPlanList,
 }) {
   const selection = {host: null, source: "", path: null};
@@ -246,7 +246,7 @@ export function createPlanPreview({
     clearCopyResult();
     document.getElementById("copy-btn").disabled = true;
     document.getElementById("copy-path-btn").disabled = true;
-    if (clearUrl && fileSelectionFromUrl()) history.replaceState({atkPlan: true}, "", `${BASE_PATH}/wi-processing-lists`);
+    if (clearUrl && fileSelectionFromUrl()) history.replaceState({atkPlan: true}, "", openedPageUrl(`${BASE_PATH}/wi-processing-lists`));
     const preview = document.getElementById("preview");
     preview.replaceChildren();
     const status = document.createElement("div");
@@ -279,7 +279,7 @@ export function createPlanPreview({
     }
     if (!source && candidates.length === 1) selection.source = fileSource(candidates[0]);
     if (fileSelectionFromUrl()) {
-      history.replaceState({atkPlan: true}, "", filePageUrl(host, path, selection.source));
+      history.replaceState({atkPlan: true}, "", openedPageUrl(filePageUrl(host, path, selection.source)));
     }
     document.getElementById("copy-btn").disabled = false;
     updateCopyPathButton(host, selection.source);

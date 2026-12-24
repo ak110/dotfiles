@@ -7,7 +7,6 @@
 - `atk wi process-loop candidates --pull`で新規・回答済み・待ち期限到来のWIを含む全候補を取り直す。
   `agent-toolkit:process-wi/references/selection.md`に従って空きレーンへ配分し、伝言にある未仕分けの改善点も処置して、`judgment selection`を更新する。
 - 期日の来た「公開後の確認」のAWIは、レーンの空きを待たず、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」でまとめて1つの担当に渡す。
-  frontmatterの`observation`が`resume: observe`のまま終わっていないAWIは、同じ節の終わりの手順で、残るのが確認だけか実装もあるかを見て処置する。
 - `atk status`の要対応は同じturnで項目ごとに処置し、続けるか、止めるか、取り下げるかを決める。
   二重起動や作業破壊を防ぐため、所有者を確かめられないもの（所有不明、他ホスト、照会失敗）は所有を保って選定対象から外し、動かさない。
   ユーザー自身が着手した`user`項目などユーザーにしか決められない事項に限り、意図しない状態変更を避けるため`agent-toolkit:confirm-with-user`に基づきUWIで確認する。
@@ -20,11 +19,11 @@
 - `atk run-script wi-stage-costs -- period --since <24時間前> --until <今> --table`および`atk run-script cost-metrics -- --only efficiency`で直近の1件あたりコストと効率指標を確認する。
   週900件の1件あたり目標額と合計行の実績を比べ、枯渇・採用構成・見送りも調べる。
   超過や停滞があれば枠の消費と処理量から改善効果が直す費用を上回る要因を効果の大きい順に選ぶ（なければ選ばない）。
-  既存AWIがあれば優先し、なければ`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従って登録する。
+  既存AWIを使うか`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従って登録し、ほかのWIの順番を待たずに割り当てる。
   欠測を改善とせず、公開後も改善しなければ原因を調べ直す。
 - process-loopが2か所以上で動く時、公開担当の場所は、別の場所で同じ`--since`・`--until`を`period --summary`で集計したJSONを`--remote`に渡し、全部の場所の合計と全体の採用で判定する。
   受け取れない場所は`--exclude <場所> <理由>`で示し、採用1件あたりと倍率を不明のまま扱う。
-  公開担当でない場所へは、その場所のClaudeの週の利用枠が尽きる見込みの時だけ届くので、その利用枠の使い方だけを点検する。
+  公開担当の場所でなければ、その場所のClaudeの週の利用枠が尽きる見込みの時だけ届くので、その利用枠の使い方だけを点検する。
 - 外す条件が成立した続けて守る指示は`atk wi process-loop tell --release <ID> --note <理由>`で外し、当てはまらなくなった段取りは`atk wi process-loop judgment lane-reason`で書き直すか`--clear`で消す。
   整理と確認の完了後に`atk wi process-loop periodic-done efficiency`（つないだ場合は`--wi <WIファイル名>`付き）を実行する。
 

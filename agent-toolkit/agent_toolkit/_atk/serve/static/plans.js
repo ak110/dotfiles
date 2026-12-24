@@ -5,7 +5,7 @@ import {
 } from "./common.js";
 import {createCurrentRead, responseFailure} from "./current_read.js";
 import {createPlanPreview} from "./plans_preview.js";
-import {registerScreen} from "./shell.js";
+import {registerScreen, restoreSearch, writeSearch} from "./shell.js";
 
 let ROOT_DIRS = {};
 
@@ -35,7 +35,7 @@ let sentinelObserver = null;
 const hostFailures = new Map();
 
 const planPreview = createPlanPreview({
-  filePageUrl, fileQuery, fileSelectionFromUrl, fileSource, getFiles: () => files, getRootDirs: () => ROOT_DIRS,
+  filePageUrl, openedPageUrl, fileQuery, fileSelectionFromUrl, fileSource, getFiles: () => files, getRootDirs: () => ROOT_DIRS,
   isMobileViewport, refreshFiles, renderFiles, showPlanList,
 });
 
@@ -71,6 +71,13 @@ function fileQuery(host, path, source) {
 
 function filePageUrl(host, path, source) {
   return `${BASE_PATH}/wi-processing-lists?${fileQuery(host, path, source)}`;
+}
+
+function openedPageUrl(href) {
+  const url = new URL(href, location.href);
+  const search = document.getElementById("plans-filter").value.trim();
+  if (search) url.searchParams.set("q", search);
+  return url.href;
 }
 
 function isPlanPagePath(pathname) {
@@ -128,7 +135,7 @@ function createFileItem(file) {
   item.addEventListener("click", event => {
     if (!isPlainPrimaryClick(event) || item.target) return;
     event.preventDefault();
-    history.pushState({atkPlan: true}, "", item.href);
+    history.pushState({atkPlan: true}, "", openedPageUrl(item.href));
     void planPreview.openFile(file.host, file.path, fileSource(file));
   });
   return item;
@@ -438,26 +445,29 @@ function bindScreenEvents() {
   const search = document.getElementById("plans-filter");
   bindSearchScopeTooltip(search);
   search.addEventListener("input", () => {
+    writeSearch(search);
     scheduleFullTextSearch();
   });
   planPreview.bindCopyButtons();
   document.getElementById("plans-menu-btn").addEventListener("click", () => showPlanList({focus: true}));
   document.getElementById("plans-clear-filter").addEventListener("click", () => {
-    document.getElementById("plans-filter").value = "";
+    search.value = "";
+    writeSearch(search);
     scheduleFullTextSearch();
-    document.getElementById("plans-filter").focus();
+    search.focus();
   });
   document.getElementById("preview").addEventListener("click", (event) => {
     const link = event.target.closest("a[data-plan-path]");
     if (!link || !isPlainPrimaryClick(event) || link.target) return;
     event.preventDefault();
-    history.pushState({atkPlan: true}, "", link.href);
+    history.pushState({atkPlan: true}, "", openedPageUrl(link.href));
     void planPreview.openFile(planPreview.selection.host, link.dataset.planPath, planPreview.selection.source);
   });
 }
 
 async function restoreFileFromUrl() {
   if (!isPlanPagePath(location.pathname)) return;
+  if (restoreSearch(document.getElementById("plans-filter"))) scheduleFullTextSearch();
   const selection = fileSelectionFromUrl();
   if (!selection) {
     showPlanList({focus: isMobileViewport()});
@@ -482,6 +492,7 @@ async function init() {
   globalThis.addEventListener?.("popstate", () => { void restoreFileFromUrl(); });
 
   const selection = fileSelectionFromUrl();
+  if (isPlanPagePath(location.pathname) && restoreSearch(document.getElementById("plans-filter"))) scheduleFullTextSearch();
   subscribeEvents();
   await Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
   initialLoadStarted = true;

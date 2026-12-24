@@ -45,38 +45,17 @@ def test_child_output_tails_are_redacted() -> None:
     _clean(children.outcome(_completed(1, stderr=_LEAK))[1])
 
 
-def _no_arguments() -> supervisor_records.LaunchArguments:
+def _no_arguments(_replaced: str | None) -> supervisor_records.LaunchArguments:
     return typing.cast("supervisor_records.LaunchArguments", {})
 
 
-def test_launch_details_and_query_errors_are_redacted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    parsed = launches._parse("rid", {"request_status": "failed", "diagnostics": [_LEAK]})  # noqa: SLF001
-    _clean(parsed.detail)
-    with pytest.raises(ValueError, match="起動の記録の状態を読めない") as unreadable:
-        launches._parse("rid", {"request_status": "broken", "token": _NAMED, "detail": _LEAK})  # noqa: SLF001
-    _clean(str(unreadable.value))
-
-    not_found = _completed(0, stdout=json.dumps({"request_status": "not_found"}))
-
-    def fake_atk(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        return not_found if args[1] == "start-status" else _completed(1, stderr=_LEAK)
-
-    monkeypatch.setattr(children, "atk", fake_atk)
+def test_launch_details_are_redacted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("HOME", "USERPROFILE", "XDG_STATE_HOME", "LOCALAPPDATA"):
+        monkeypatch.setenv(name, str(tmp_path / "home"))
+    monkeypatch.setattr(children, "atk", lambda *_args, **_kwargs: _completed(1, stderr=_LEAK))
     _clean(launches.ensure("sup", "orchestrator:0", _no_arguments, tmp_path).detail)
-
-    monkeypatch.setattr(children, "atk", lambda *_args, **_kwargs: _completed(2, stderr=_LEAK))
-    with pytest.raises(ValueError, match="起動の記録を照会できない") as failed:
-        launches.ensure("sup", "orchestrator:0", _no_arguments, tmp_path)
-    _clean(str(failed.value))
-
-
-def test_a_launch_refused_while_full_is_not_a_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_atk(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        state = "not_found" if args[1] == "start-status" else "full"
-        return _completed(args[1] == "start-submit", stdout=json.dumps({"request_status": state}))
-
-    monkeypatch.setattr(children, "atk", fake_atk)
-    assert launches.ensure("sup", "audit:0", _no_arguments, tmp_path).state == "full"
+    launches.withdraw("sup", "orchestrator:1", _LEAK)
+    _clean(launches.settled("sup", "orchestrator:1").detail)
 
 
 @pytest.mark.parametrize("failing", ["upstream", "fetch", "gh", "update"])
@@ -198,7 +177,7 @@ def test_step_and_launch_query_errors_are_redacted_in_the_journal(
 
     monkeypatch.setattr(ops, "start", broken)
     arguments = typing.cast("supervisor_records.OrchestratorArguments", {})
-    assert supervisor._query_launch(NOW + 60, "orchestrator:9", arguments) is None  # noqa: SLF001
+    assert supervisor._query_launch(NOW + 60, "orchestrator:9", arguments, None) is None  # noqa: SLF001
     _clean(capsys.readouterr().out)
 
 

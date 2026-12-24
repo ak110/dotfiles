@@ -124,7 +124,7 @@ def _assignment(scene: _Scene) -> object:
     result = progress_evidence.Assignments(complete=True)
     live: dict[str, str | None] = {_ID: "lane"} if scene.resolution.phase is Phase.RUNNING else {}
     scan = progress_evidence._AssignmentScan(result, "root", live, {}, 0.0)
-    progress_evidence._assigned_session(scan, _ID, {"owner_agent_id": "main"}, scene.root)
+    progress_evidence._assigned_session(scan, _ID, {"owner_agent_id": "main"})
     return "不明" if not result.complete else "稼働" if result.executor_pids else "終了"
 
 
@@ -191,7 +191,11 @@ def _predecessor_release(scene: _Scene) -> object:
         return subprocess.CompletedProcess([], 0, "", "")
 
     scene.set(runner.children, "atk", stop)
-    return runner.AgentsOperations(scene.root).release_predecessor(_ID), bool(stopped)
+    try:
+        runner.AgentsOperations(scene.root)._replaceable(_ID)
+    except OSError:
+        return False, bool(stopped)
+    return True, bool(stopped)
 
 
 def _lane_worker(scene: _Scene) -> object:

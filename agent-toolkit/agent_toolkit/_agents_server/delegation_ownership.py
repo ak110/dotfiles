@@ -8,7 +8,7 @@ import sqlite3
 from collections.abc import AsyncGenerator, Generator, Iterable
 lazy import logging
 
-from agent_toolkit._common import file_lock, session_layout, state_paths
+from agent_toolkit._common import file_lock, session_layout, sqlite_sync, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -54,6 +54,7 @@ def _connect(root: pathlib.Path | None, *, write: bool = False) -> Generator[sql
         path.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.closing(sqlite3.connect(path.as_uri() + ("?mode=rwc" if write else "?mode=ro"), uri=True)) as connection:
         if write:
+            sqlite_sync.configure(connection)
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS ownership (session_id TEXT PRIMARY KEY, owner TEXT NOT NULL, "
                 "physical_parent TEXT NOT NULL, source_root TEXT NOT NULL, source_writer TEXT NOT NULL)"

@@ -1,10 +1,6 @@
 import datetime
 import pathlib
 import re
-from typing import Any
-
-from agent_toolkit._atk.wi import frontmatter, observation_record, partial_record
-from agent_toolkit._atk.wi.constants import OBSERVATION_KEY
 
 FIXTURE_UNDATED_DATE = datetime.date(2026, 10, 1)
 HELD_LEASE = (
@@ -26,18 +22,6 @@ def entry_path(
     directory = private_notes / state if legacy_layout else private_notes / year / month
     directory.mkdir(parents=True, exist_ok=True)
     return directory / filename
-
-
-def with_observation(text: str, resume: str = observation_record.RESUME_OBSERVE, **fields: Any) -> str:
-    data, body = frontmatter.parse_frontmatter(text) or ({}, text)
-    value = observation_record.Observation(resume, partials=partial_record.count(text), **fields)
-    stored = {**data, OBSERVATION_KEY: observation_record.to_metadata(value)}
-    return frontmatter.serialize_frontmatter(stored, f"{body.rstrip()}\n\n{observation_record.render(value)}")
-
-
-def append_observation_resume(private_notes: pathlib.Path, filename: str, commit: str, **fields: Any) -> None:
-    path = entry_path(private_notes, filename, state="processing")
-    path.write_text(with_observation(path.read_text(encoding="utf-8"), commit=commit, **fields), encoding="utf-8")
 
 
 def write_uwi(

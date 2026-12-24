@@ -8,7 +8,7 @@ import {
   reloadFromExternalChange
 } from "./wi.js";
 import {
-  buildQuery, refreshRepositoryDisplays, renderEntries, setDisplayMode
+  buildQuery, refreshRepositoryDisplays, renderEntries, resetConditions, setDisplayMode, writeListUrl
 } from "./wi_list_render.js";
 import {
   api, resolveFailure, setGlobalError
@@ -91,6 +91,8 @@ export async function movePage(offset) {
   );
   if (targetPage === wiState.currentPage) return;
   wiState.currentPage = targetPage;
+  writeListUrl();
+  pageMoved = true;
   await (loadEntries({announce: true}));
 }
 
@@ -119,6 +121,7 @@ export function applyPagination(payload) {
 }
 
 let countScope;
+let pageMoved = false;
 
 const listRead = createCurrentRead({
   screen: 'wi', key: 'list', message: 'WI一覧を取得できません。',
@@ -129,6 +132,8 @@ const listRead = createCurrentRead({
   show: ({lists, payload}) => {
     resolveFailure('list');
     showList(payload);
+    if (pageMoved) byId('entry-list').closest('.entry-pane').scrollIntoView({block: 'start', behavior: 'instant'});
+    pageMoved = false;
     keepList(lists, listRead.target, payload);
   },
   refuse: error => {
@@ -409,20 +414,11 @@ export async function clearFilters({timing, mode = 'normal'} = {}) {
   const visibleClearOrigin = scrollArea && listViewportShift(origin, scrollArea) === 0 ? origin : null;
   cancelSearchTimer();
   const operation = beginUserListOperation();
-  byId('search-input').value = '';
-  byId('kind-filter').value = 'all';
-  byId('state-filter').value = 'all';
-  byId('period-filter').value = 'all';
-  byId('answer-filter').value = 'all';
-  byId('target-filter').value = '';
-  byId('target-branch-filter').value = '';
-  byId('source-filter').value = 'all';
-  byId('merge-pending-filter').value = 'all';
-  byId('cooldown-filter').value = 'all';
-  byId('priority-filter').value = 'all';
+  resetConditions();
   setDisplayMode(mode);
   wiState.currentPage = 1;
   wiState.pagination.page = 1;
+  writeListUrl();
   try {
     await (loadTargetRepos({timing}));
     if (!isCurrentUserListOperation(operation)) return;

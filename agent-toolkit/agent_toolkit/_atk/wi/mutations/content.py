@@ -74,7 +74,6 @@ from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.wi import history as _history
-lazy from agent_toolkit._atk.wi import observation_record
 
 
 def _resolve_edit_message(args: argparse.Namespace) -> str | None:
@@ -506,7 +505,6 @@ def cmd_append(
     message: str,
     *,
     dry_run: bool = False,
-    prepare: Callable[[str], tuple[str, str]] | None = None,
 ) -> None:
     assert args.filename is not None
     if _reject_agent_user_comment_message(message):
@@ -526,13 +524,7 @@ def cmd_append(
     original = snapshot.decode("utf-8")
     entry_type = _wi_entries.entry_type_of(path, normalized)
     base = original
-    if prepare is not None:
-        try:
-            base, message = prepare(original)
-        except WebInputError as error:
-            _outcome.report_failure(f"再開記録の保存を拒否した: {error.reason}", next_action=error.next_action)
-            sys.exit(1)
-    elif entry_type == WI_TYPE_AWI:
+    if entry_type == WI_TYPE_AWI:
         base, message = _prepare_awi_append(original, message, path.name)
         if _reject_agent_user_comment_message(message):
             sys.exit(1)
@@ -542,15 +534,10 @@ def cmd_append(
         entry_type=entry_type,
         target="追記する本文",
     )
-    if entry_type == WI_TYPE_AWI and prepare is None:
-        _add_validation.reject_appended_observation(message, path.name)
     archived: list[str] = []
     draft = message.encode("utf-8")
     if entry_type == WI_TYPE_AWI:
         current, archived = _history.split(message)
-        if observation_record.records(current):
-            base, previous = _history.split(base, reviewed=frozenset(), superseded=True)
-            archived = previous + archived
         draft = current.encode("utf-8")
     if entry_type == WI_TYPE_UWI:
         updated, inserted = _uwi_body.append_progress(original, message)
@@ -615,7 +602,7 @@ def cmd_append(
         _add.print_deferral_candidates([finalized_content["content"]], [path.name], previous=original)
         _print_append_review_notice(message, path.name, entry_type)
         return
-    _outcome.report_success(f"{'追記を反映した' if prepare is None else '再開記録を保存した'}: {path.name}")
+    _outcome.report_success(f"追記を反映した: {path.name}")
     if archived:
         print(f"経緯を{len(archived)}件保存した。`atk wi show {path.name} --history`で確認する。")
     _add.read_saved_entry_details(

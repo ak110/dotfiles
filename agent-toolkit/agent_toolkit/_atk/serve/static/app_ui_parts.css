@@ -288,7 +288,7 @@
     display: grid;
     place-items: center;
     min-block-size: var(--field-height);
-    border-block-end: 2px solid transparent;
+    border-block-end: var(--tab-indicator-width) solid transparent;
     color: var(--color-secondary-text);
     white-space: nowrap;
     cursor: pointer;
@@ -297,7 +297,6 @@
   .ui-segmented label:has(:checked) {
     border-block-end-color: var(--color-primary);
     color: var(--color-primary);
-    font-weight: var(--weight-label);
   }
   .ui-segmented label:has(:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: 2px; }
   .ui-segmented input { position: absolute; opacity: 0; }

@@ -10,7 +10,7 @@ HEADING_SUFFIX_PATTERN = rf"(?: {COUNT_KEY}=(?P<attachments>[1-9][0-9]*))?"
 
 LIST_HEADING = "#### 添付一覧（showが付けた本文外の情報）"
 
-_LINE_RE = re.compile(r"添付: (?P<name>\S+) \((?P<path>[^()]+)\)")
+_LINE_RE = re.compile(r"添付: (?P<name>\S+) \((?P<path>.+)\)")
 
 
 _HISTORY_NOTICE = "経緯: {}件（--historyで表示）"

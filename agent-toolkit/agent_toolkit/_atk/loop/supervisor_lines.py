@@ -200,10 +200,10 @@ def _summary(item: PendingItem, text: str) -> str:
         delta = "前回不明" if before is None else f"{value - before:+d}"
         return f"{key}{value}件（{delta}）"
 
-    summary = "、".join(change(key) for key in ("放置", "要対応", "観測期限", "未割当通常", "未割当マージ用"))
+    summary = "、".join(change(key) for key in ("放置", "要対応", "未割当通常", "未割当マージ用"))
     attention = (
-        "放置・要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。"
-        if any((counts.get(key) or 0) > 0 for key in ("放置", "要対応", "観測期限"))
+        "放置・要対応は前回と同数でも全文から項目ごとに処置する。"
+        if any((counts.get(key) or 0) > 0 for key in ("放置", "要対応"))
         else ""
     )
     return f"\n  要約（前回配送比）: {_capacity(item)}{summary}。\n  全文を読む: {attention}対象ごとの根拠は要約に含まない。"

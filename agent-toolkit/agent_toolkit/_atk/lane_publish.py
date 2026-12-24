@@ -22,8 +22,8 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.outcome import report_failure, report_warning
-from agent_toolkit._atk.wi import deferred_merge, entries, frontmatter
-from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_PROCESSING, WI_STATE_REJECTED, WI_STATES
+from agent_toolkit._atk.wi import entries, frontmatter
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_STATES
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
@@ -212,54 +212,12 @@ def _ci_in_use(args: argparse.Namespace, work: pathlib.Path, branch: str, head: 
     return None
 
 
-def _released_handoff(args: argparse.Namespace, work: pathlib.Path, branch: str, head: str) -> str | None:
-    missing = "判定不能（対応するWIがない。引き渡しの途中の場合がある）"
-    if not branch.startswith("handoff/lane-") or not branch.endswith(f"-{head}"):
-        return missing
-    hint = f"gh run list --branch {branch}"
-    try:
-        ci = _branch_ci(args, work, branch, head)
-    except (*_ERRORS, wait_ci_records.RunListError) as error:
-        return f"判定不能（CIの照会失敗: {error}。{hint}）"
-    ids = "、".join(str(run.get("databaseId", "?")) for run in ci.runs)
-    hint = f"CI: {ids or hint}。WI候補は git log -1 --format=%B {head} のWI欄を確認"
-    if ci.state is not commit_ci.State.SUCCESS:
-        return f"{missing}。CI未完了か成功を確認できない。{hint}"
-    if not lane_records.is_ancestor(work, head, args.candidate):
-        return f"未統合（先端を公開していない）。{hint}"
-    notes = locations.private_notes_root()
-    since = int(lane_records.git(work, "show", "-s", "--format=%ct", head)) - 86400
-    history = lane_records.git(
-        notes, "log", f"--since=@{since}", "--format=", "--name-only", f"-Smerge_branch: {branch}", "--", "20*/*/*.md"
-    )
-    names = {pathlib.Path(path).name for path in history.splitlines() if path}
-    if not names:
-        return f"{missing}。{hint}"
-    found, _ = entries.read_named_entries(notes, [(name, name) for name in sorted(names)], target_repo=args.repository)
-    if {path.name for path, *_ in found} != names:
-        return f"判定不能（引き渡したWIを照合できない: {'、'.join(sorted(names))}）。{hint}"
-    for path, _, text, state, kind in found:
-        data, body = frontmatter.parse_frontmatter(text) or ({}, "")
-        observed = deferred_merge.observed_commit(text)
-        if (
-            kind != "awi"
-            or state not in {WI_STATE_PROCESSING, *_SETTLED_STATES}
-            or data.get("merge_branch")
-            or not observed
-            or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", observed)
-            or not lane_records.is_ancestor(work, observed, head)
-            or not body.rpartition("\n先端: ")[2].startswith(f"{head}\nCI: ")
-        ):
-            return f"判定不能（{path.name}の引き渡し終了を確認できない）。{hint}"
-    return None
-
-
 def _retention_reason(
     args: argparse.Namespace, work: pathlib.Path, branch: str, head: str, group: list[tuple[str, str, str]]
 ) -> str | None:
     ci_branch = branch.startswith(_CI_PREFIX)
     if not group and not ci_branch:
-        return _released_handoff(args, work, branch, head)
+        return "判定不能（対応するWIがない。引き渡しの途中の場合がある）"
     if unsettled := [f"{name}（{state}）" for name, state, _ in group if state not in _SETTLED_STATES]:
         return f"使用中（処置を終えていないWI: {'、'.join(unsettled)}）"
     if not all(_records_head(body, head) for _, _, body in group):

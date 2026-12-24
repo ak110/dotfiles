@@ -43,7 +43,7 @@ def test_a_released_orchestrator_that_cannot_resume_is_replaced_with_the_pending
     ops.end("worker-a")
     supervisor.step(NOW + 1830, "gen-1")
     successor = supervisor.state.orchestrator
-    assert successor not in (None, orchestrator) and ops.stopped == [orchestrator]
+    assert successor not in (None, orchestrator)
     assert len(supervisor.state.failures) == 1
     assert supervisor.state.orchestrators[-1]["reason"] == "伝言を続けて渡せない"
 
@@ -72,7 +72,7 @@ def test_a_message_not_taken_replaces_the_orchestrator_only_after_the_limit(
         assert [session for session, _ in ops.sent] == [orchestrator] and not ops.stopped
         return
     successor = supervisor.state.orchestrator
-    assert successor not in (None, orchestrator) and ops.stopped == [orchestrator]
+    assert successor == orchestrator and supervisor.state.generation == 2 and not ops.stopped
     assert supervisor.state.orchestrators[-1]["reason"] == "伝言を期限までに受け取らない"
     ops.status[successor] = "completed"
     supervisor.step(limit + 30, "gen-1")
@@ -103,5 +103,5 @@ def test_only_consecutive_refusals_replace_the_orchestrator(tmp_path: pathlib.Pa
         supervisor.step(NOW + offset, "gen-1")
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 120, "gen-1")
-    assert (supervisor.state.orchestrator == orchestrator) == (last == "accepted")
+    assert supervisor.state.generation == (1 if last == "accepted" else 2)
     assert [_ids(text) for _, _, text in ops.wakes[:2]] == [["end-1"], ["end-1"]]

@@ -43,7 +43,7 @@ _ACTION = (
 )
 _AUTOSQUASH_ACTION = (
     "エラーが示した対象と端点を確認する。--resolved-conflictと--exclude-pathは--operation rebaseだけで受け付ける。"
-    "autosquashが競合した場合は、`agent-toolkit:commit-changes/SKILL.md`「失敗時の扱い」の手順4に従って競合を解消し、"
+    "autosquashが競合した場合は、`agent-toolkit:commit-changes/SKILL.md`「失敗時の扱い」に従って競合を解消し、"
     "rebase --continueで続けた後の新HEADで再実行する。"
     "fixupを宛先と別のcommitへ統合した履歴は検収できないため、それ以外の内容変化は履歴操作を中止して委譲元へ返す"
 )

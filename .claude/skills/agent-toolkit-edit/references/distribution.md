@@ -18,8 +18,6 @@ Codexのhook定義は、`pytools/_internal/codex_plugin_manifests.py`が許可�
 `develop`では、`update-dotfiles`がコミット数を付けたバージョン（例: `2.322.3.123`）でローカル導入用のプラグインを生成する。
 Claude CodeとCodexはそこから導入し、新しく起動したagents_serverもローカル導入用のプラグインのバージョンに対応する保持先を使う。
 
-dotfilesの配布プラグインは、リリースworkflowの有無にかかわらず、バージョンを提案するときも確認するときも `operate-ak110-projects` の個人プロジェクト共通方針に従う。
-
 公開済みの`master`とリリース候補を比べ、プラグインのディレクトリ配下に配布差分があれば採番の対象とする。
 `*_test.py`だけの差分は除く。
 コメント、docstring、文書、誤字、入出力を変えない内部整理の差分も対象とする。
@@ -52,7 +50,7 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
 ## 生成物の同期
 
 プラグインの `.claude-plugin/plugin.json` と `.claude-plugin/marketplace.json` の同名エントリで `version` と `description` をそろえる（`description`は手で同期する）。
-次回同期での上書き消失を防ぐため生成物は直接編集せず、生成元を直して`uv run python scripts/sync_generated_files.py`で一括同期する（詳細は`docs/development/operations.md`）。
+次回同期での上書き消失を防ぐため生成物は直接編集せず、生成元を直して`uv run --frozen python scripts/sync_generated_files.py`で一括同期する（詳細は`docs/development/operations.md`）。
 同期後は`manifest_ssot_invariant_test.py`で定義元の一致を確かめる。
 
 - Agent Pluginsの`plugin.json`・`mcp.json`とCodexのマニフェストは、定義元の2ファイルと`agent-toolkit/.mcp.json`から`scripts/sync_codex_plugin_manifests.py`が生成する。

@@ -36,7 +36,6 @@ def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
         "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(checker) + "\n", encoding="utf-8"
     )
     head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
-    wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 0 and result["phase"] == "finalized", stderr
     assert not marker.exists()
@@ -46,7 +45,6 @@ def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
 
     (worktree / "next.txt").write_text("次", encoding="utf-8")
     head2 = git_repository.commit_all(worktree, "追加成果\n\nWI: 20261023-000000-001.md")
-    wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head2)
     code, result2, stderr = _invoke(capsys, *_integration_args(record, repo, head2), "--run-verification")
     assert code == 0 and result2["phase"] == "finalized", stderr
     assert marker.exists()
@@ -68,7 +66,6 @@ def test_explicit_project_verification_even_with_force(
             "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(checker) + "\n", encoding="utf-8"
         )
     head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
-    wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
     options = ["--run-verification", *(["--force"] if exit_code is not None else [])]
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head), *options)
     if exit_code is None:
@@ -95,7 +92,6 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature").write_text("成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
-    wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
     (repo / "upstream").write_text("先行統合", encoding="utf-8")
     upstream = git_repository.commit_all(repo, "先行統合")
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
@@ -129,7 +125,6 @@ def test_resuming_a_merged_lane_with_nothing_to_verify_is_refused(
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature").write_text("成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
-    wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
     (repo / "upstream").write_text("先行統合", encoding="utf-8")
     upstream = git_repository.commit_all(repo, "先行統合")
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))

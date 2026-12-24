@@ -341,8 +341,9 @@ class World:
         code, out = self.atk("wi", "process-loop", "handoff", "--file", str(note), session=self.inside(current))
         if code != 0:
             raise NotReady(f"交代を申し出られない（終了{code}）: {out[-2000:]}")
+        before = len(self.orchestrators())
         self.finish(current)
-        until(lambda: self.orchestrators()[-1] != current, 200, "オーケストレーターの交代")
+        until(lambda: len(self.orchestrators()) > before, 200, "オーケストレーターの交代")
         return self._recorded(self.orchestrators()[-1])
 
     def kill_all(self, host: Host) -> None:

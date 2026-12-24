@@ -17,7 +17,6 @@ from agent_toolkit._atk.wi import archive, frontmatter
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
-from agent_toolkit._atk.wi import observation_record as wi_observation_record
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import user_comment as user_comment_mutations
 from agent_toolkit._atk.wi import uwi as uwi_mutations
@@ -256,8 +255,7 @@ def _cooling_down(kind: str | None, state: str, metadata: dict[str, typing.Any],
 def _awaiting_observation(kind: str, state: str, metadata: dict[str, typing.Any]) -> bool:
     if kind != wi_constants.WI_TYPE_AWI or state not in wi_constants.WI_PROCESSABLE_STATES:
         return False
-    value = wi_observation_record.of(metadata)
-    return frontmatter.is_observation(metadata) or (value is not None and value.observing)
+    return frontmatter.is_observation(metadata)
 
 
 def _json_sort_key(value: typing.Any) -> str:
@@ -428,8 +426,10 @@ def read_detail(private_notes: pathlib.Path, path: pathlib.Path | None, filename
             if state == wi_constants.WI_STATE_PROCESSING
             else None,
         }
-        metadata = {key: value for key, value in metadata.items() if key != wi_constants.OBSERVATION_KEY}
-        display_text = wi_observation_record.for_display(text)
+        # 撤去した観測待ちの記録は本文の節で読めるので、同じ内容の値と節の終端の目印を画面に出さない。
+        # pyfltr: allow-comment(判断の理由)
+        metadata = {key: value for key, value in metadata.items() if key != "observation"}
+        display_text = text.replace("\n<!-- atk:observation-record:end -->\n", "\n")
         if kind == wi_constants.WI_TYPE_UWI and uwi_mutations.ANSWER_MARKER in text:
             before_answer, answer = text.rsplit(uwi_mutations.ANSWER_MARKER, 1)
             display_text = before_answer + answer

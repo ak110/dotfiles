@@ -112,7 +112,11 @@
   text-overflow: ellipsis;
   font-weight: normal;
 }
-.settings-content details.settings-row[open] .settings-row-label { font-weight: var(--weight-label); }
+.settings-content details.settings-row[open] .settings-row-label {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
+}
 .settings-content .settings-current-values {
   order: 1;
   flex: 1 1 0;

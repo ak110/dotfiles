@@ -1,6 +1,6 @@
 """保存済みCodex会話の再開拒否を分類し、不透明な状態の生成先を確かめる。
 
-観測した記録形と架空fixtureの境界は`docs/development/audit-records.md`の
+観測した記録形と架空fixtureの境界は`docs/development/audit-records-agents-server.md`の
 「agent-toolkit/agent_toolkit/_agents_server/codex_resume_state.py：会話状態の生成先：2026年10月23日」にある。
 pyfltr: allow-comment(判断の理由)
 """

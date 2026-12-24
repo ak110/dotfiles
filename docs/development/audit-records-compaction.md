@@ -2,44 +2,6 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年10月9日
-
-Claude Code 2.1.295で、`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`を設定し、`--plugin-dir`に作業ツリーのagent-toolkitを指定して検証した。
-当時の予約は任意指示を受け付けていた。
-
-- 対話UI: モデルが予約した後に現在ターンを終えると、予約の受付と、その後の`Conversation compacted`・`Compacted`表示がPTYに残った。
-  人による`/compact`入力はなく、セッションは正常終了した。
-- 非対話（`claude -p --verbose --output-format stream-json --include-hook-events`）: モデルがBashのバックグラウンドタスクで65秒待機を起動し、予約後にターンを終えた。
-  PreCompact・PostCompact、manual compact境界とホストの圧縮成功結果が現れ、待機終了のtask-notificationから同じ会話が再開した。
-- 故障: 隔離プラグインの`command.run`呼び出し直前に一度だけ例外を注入すると、セッションへ失敗原因と再予約可能の通知が届き、モデルの再予約で圧縮が成功した。
-  実ホスト自身のコマンド拒否は観測していない。
-
-再検証では隔離ディレクトリで作業ツリーのプラグインを読み込み、対話と非対話の両方でモデルへ引数なしの予約を指示する。
-受付応答、ターン終了、ホストの圧縮成功を順に記録する。
-非対話はBashのバックグラウンドタスクと組み合わせ、圧縮後に注入された要約から同じ工程を再開でき、同じsessionと担当・監視対象が続行することを確かめる。
-故障と再予約は隔離した検証用プラグインだけへ例外を注入して試し、製品のプラグインを改変しない。
-
-## agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年10月23日
-
-Claude Code 2.1.309の`claude plugin test agent-toolkit`で、公開modの登録・時計・turn・背景タスク・圧縮APIを使う結合テストを実行した。
-`session.compact()`はturn間に呼ぶと、成功のmessages、見送りのskip、例外を別の結果として返した。
-外部モデルによる実際の要約生成はこの試験へ含まない。
-再検証では公開testコマンドで手動予約を、`wait_compaction_context_test.py`で再起動に使う所有確認を確かめる。
-
-## agent-toolkit/hooks/compact_conversation.ts：原本参照圧縮：2026年11月2日
-
-- 観測日: 2026年11月2日。
-- 確認した環境: Claude Code 2.1.316、Claude Agent SDK 0.2.174。
-  直接の`/compact`入力は`session.compact`の返却messagesで原本所在へ置換でき、復元turnがReadで元の目的・訂正・認可・未完了を確認した。
-  同pluginの`$.session.compact()`予約では、debugの`session.compact skipped: re-entry (the plugin's own code raised it; origin ...)`と`source=compact`のAPI要求を観測した。
-  公開`SessionCompactArgs`はinstructionsのみを受け付ける。
-- 再検証: 読み取りと予約ツールだけを持つ新規対話セッションへ、目的・色の訂正・認可・未完了を含む検証入力を与える。
-  最初は直接`/compact`、別の新規セッションでは予約ツールを1回使いターンを終える。
-  原本の圧縮境界、要約要求の有無、復元時のReadと回答を比較する。
-  実際の作業セッションは再開しない。
-  `claude plugin test agent-toolkit`で公開hook入力のmanual・auto・plugin・precomputeと、記録未解決・失敗時の標準処理を検証する。
-  同plugin予約はテストハーネスの外からのplugin入力と区別する。
-
 ## agent-toolkit/hooks/compact_conversation.ts：要約モデルを呼ばない圧縮：2026年12月8日
 
 - 観測日: 2026年12月8日。

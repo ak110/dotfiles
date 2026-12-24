@@ -161,7 +161,7 @@ export function setDetailMode(mode) {
   const savedPriority = wiState.currentEntry?.priority || 'normal';
   if (!detailRead.isCurrent(shownPriority.visit) || shownPriority.value !== savedPriority) byId('priority-select').value = savedPriority;
   shownPriority = {visit: detailRead.visit, value: savedPriority};
-  syncPriorityButton();
+  byId('priority-button').hidden = prioritySetting.hidden;
   byId('return-to-inbox-button').hidden = mutating || !(terminal || wiState.currentEntry?.state === 'processing');
   byId('delete-button').hidden = mutating || !deletable;
   byId('save-entry-button').hidden = !editing;
@@ -187,11 +187,6 @@ export function setDetailMode(mode) {
   if (!editing) setFieldError(byId('edit-content'), byId('edit-content-error'), '');
   if (!answering) setFieldError(byId('answer-input'), byId('answer-input-error'), '');
   if (!commenting) setFieldError(byId('user-comment-input'), byId('user-comment-input-error'), '');
-}
-
-export function syncPriorityButton() {
-  byId('priority-button').hidden = byId('priority-setting').hidden ||
-    byId('priority-select').value === (wiState.currentEntry?.priority || 'normal');
 }
 
 export function confirmableEntry(entry) {

@@ -80,19 +80,6 @@ Disable-ScheduledTask -TaskName McpAuthProxy
 手動でタスクを再起動すると実行中の処理が失われるため、処理を終えてから再起動する。
 30分使わずに時間切れになったセッションは、次の呼び出しでMcpAuthProxyが作り直す。
 
-### 旧版から移行する時
-
-先にdotfilesの作業ツリーで追跡先を確認し、`git pull --ff-only`で新版に更新する。
-更新に失敗した場合や、次のコマンドで停止処理が見つかった場合は、旧版のままなので`update-dotfiles`を実行しない。
-
-```powershell
-Select-String -Path libexec/update_bootstrap.ps1 -Pattern Invoke-UpdateMcpStop
-```
-
-停止処理がなくなったことを確認してから`update-dotfiles`を実行する。
-旧版のコマンドはソースの更新前にタスクを止めるためである。
-従来の環境が使用中でPythonなどの更新が延期されたら、ログオンし直した後の通常更新でやり直せる。
-
 ## 別のホストへ移す
 
 1. `.chezmoi-source/.chezmoidata.toml`の`[host_roles]`で、`desktop_commander_mcp`の対象を移し先のホスト名へ変え、developへ反映する。
