@@ -242,6 +242,13 @@ def launch_releases(launch: Launch, engines: Iterable[str], now: float, wait: fl
     return {engine: min(values, default=now + wait) for engine, values in times.items()}
 
 
+def claude_launch_limit(launch: Launch) -> str | None:
+    """起動が断られたClaudeの枠の種類を返す。候補により違うか、種類の分からない理由があればNone。  pyfltr: allow-comment"""
+    reasons = {item.reason for item in _launch_exclusions(launch) if item.engine == "claude" and item.quota}
+    status, _, kind = reasons.pop().partition(":") if len(reasons) == 1 else ("", "", "")
+    return kind if status == "429" and kind not in ("", "rate_limit") else None
+
+
 class WakeResult(enum.StrEnum):
     ACCEPTED = "accepted"
     RETRY = "not_delivered_retry"
@@ -358,6 +365,10 @@ class Operations(Protocol):
 
     def quota_pressed(self, now: float) -> bool:
         """Claudeの週次枠が、新規の起動を止めているか、リセット前に尽きる見込みか。  pyfltr: allow-comment"""
+        ...
+
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
+        """`since`に拒否されたClaudeの利用枠が、解除予定より前に回復したか。  pyfltr: allow-comment"""
         ...
 
     def publishing_place(self) -> bool:
@@ -642,6 +653,12 @@ class State:
 
     期限は拒否された接続のどれかが回復しうる最も早い時刻（解除予定、取れなければ`USAGE_LIMIT_WAIT_SECONDS`後）。
     """
+    claude_rejection: dict[str, Any] | None = None
+    """Claudeを待つ間（`claude_wait_until`）の、回復を確かめる起点の時刻（`at`）と、分かれば枠の種類（`limit_type`）。
+
+    `at`より後の観測だけを回復の根拠にする。
+    pyfltr: allow-comment
+    """
     exhaustion: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     rejected_payg: dict[str, float] = dataclasses.field(default_factory=dict)
     """`rejected_engines`のうち従量課金の接続も使えなかったengineと、従量課金も外しておく期限。  pyfltr: allow-comment"""
@@ -767,6 +784,11 @@ class State:
 
     def held_wake_items(self) -> set[str]:
         return {item for attempt in self.wake_attempts.values() for item in attempt["items"]}
+
+
+def claude_wait_until(state: State) -> float:
+    """Claudeを候補から外しているか、止まった会話の解除を待つ期限。待っていなければ過去の時刻か0。  pyfltr: allow-comment"""
+    return max(state.rejected_engines.get("claude", 0.0), state.usage_limit_until or 0.0)
 
 
 def load(directory: pathlib.Path) -> State:

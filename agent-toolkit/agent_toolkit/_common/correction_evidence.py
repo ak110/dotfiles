@@ -5,6 +5,7 @@ import re
 from collections.abc import Iterator
 
 from agent_toolkit._common.claude_turn import human_prompt_text
+from agent_toolkit._common.compaction_copies import original_id, recorded_before
 from agent_toolkit._common.completion_exit import delivered_messages
 from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY, interpretation_categories
 lazy from agent_toolkit._common.markdown_headings import without_literal_blocks
@@ -45,7 +46,7 @@ def latest_turn(path: str) -> tuple[str, list[dict], str | None] | None:
             entry = json.loads(line.decode("utf-8"))
             if not isinstance(entry, dict):
                 return None
-            if entry.get("isSidechain"):
+            if entry.get("isSidechain") or recorded_before(path, entry):
                 continue
             if (prompt := human_prompt_text(entry)) is not None:
                 value = entry.get("uuid")
@@ -110,7 +111,7 @@ def source_lines_match(transcript_path: str, human_id: str, numbers: set[int]) -
                     return None
                 if number in numbers:
                     record = json.loads(line)
-                    if not isinstance(record, dict) or record.get("uuid") != human_id:
+                    if not isinstance(record, dict) or human_id not in (record.get("uuid"), original_id(record)):
                         return False
     except OSError, ValueError, RecursionError:
         return None

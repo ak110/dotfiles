@@ -21,6 +21,7 @@ from collections.abc import Iterator
 from agent_toolkit._common import display_time, message_format
 from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common.agy_records import normalize_entries
+from agent_toolkit._common.compaction_copies import RowHistory
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.runtime_inserted import is_runtime_generated, is_runtime_inserted_text
 from agent_toolkit._common.transcript import queued_delegation_delivery, queued_prompt_text
@@ -76,13 +77,14 @@ def agy_events(records: typing.Iterable[dict[str, typing.Any]]) -> list[SessionE
 
 
 def parsed_records(path: pathlib.Path) -> Iterator[dict[str, typing.Any]]:
+    history = RowHistory()
     with path.open(encoding="utf-8") as record_file:
         for line in record_file:
             try:
                 record = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if isinstance(record, dict):
+            if isinstance(record, dict) and not history.repeats(record):
                 yield record
 
 
@@ -492,7 +494,11 @@ def codex_session_id(path: pathlib.Path) -> str:
     return _record_paths.codex_session_id(path)
 
 
-def parse_records(text: str, *, include_positions: bool = False) -> tuple[list[dict[str, typing.Any]], int]:
+def parse_records(
+    text: str, *, include_positions: bool = False, history: RowHistory | None = None
+) -> tuple[list[dict[str, typing.Any]], int]:
+    """記録の本文を行ごとに読む。分けて読む呼び出し側は、同じ`history`を渡し続ける。  pyfltr: allow-comment"""
+    history = history or RowHistory()
     records: list[dict[str, typing.Any]] = []
     broken = 0
     for number, line in enumerate(split_lines(text), 1):
@@ -505,6 +511,8 @@ def parse_records(text: str, *, include_positions: bool = False) -> tuple[list[d
             broken += 1
             continue
         if isinstance(record, dict):
+            if history.repeats(record):
+                continue
             if include_positions:
                 record["_serve_line"] = number
             records.append(record)

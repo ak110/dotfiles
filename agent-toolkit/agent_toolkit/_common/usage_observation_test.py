@@ -130,7 +130,7 @@ store.observe([])
     crashed = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(marker_written)], check=False)
     assert crashed.returncode == 42
     assert (json.loads(path.read_text("utf-8")) != source) is marker_written
-    assert subject.snapshot(include_history=True)["history"] == [payload["window"]]
+    assert subject.snapshot(include_history=True)["history"] == [{**payload["window"], "rejected": False}]
     monkeypatch.setattr(subject.time, "time", lambda: 300.0)
     subject.observe([subject.QuotaWindow("codex", "new", "codex:secondary", 50, 6000, 300)])
     assert [row["engine"] for row in subject.snapshot(include_history=True)["history"]] == ["claude", "codex"]

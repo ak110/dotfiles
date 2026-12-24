@@ -27,6 +27,10 @@ class Admissions(Protocol):
         """process-loopの新しい作業をClaudeで始める時に、利用枠の保護が止める判定を返す。  pyfltr: allow-comment"""
         ...
 
+    def claude_usage_recovered(self, limit_type: str | None, since: float, model_type: str) -> bool:
+        """`since`から待っているClaudeの枠が、解除予定より前に回復したかを、古い観測を取り直して返す。  pyfltr: allow-comment"""
+        ...
+
 
 def admissions() -> Admissions:
     """起動の判定を返す。  pyfltr: allow-comment"""

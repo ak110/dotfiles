@@ -1,5 +1,6 @@
 import asyncio
 import json
+import pathlib
 import time
 
 import pytest
@@ -88,6 +89,62 @@ def test_session_path_validation(session_id, monkeypatch):
     with pytest.raises(ValueError, match="会話ID"):
         requests.state_path(session_id, "ui-request")
     requests.cleanup(session_id)
+
+
+@pytest.fixture(name="denied")
+def _denied(monkeypatch: pytest.MonkeyPatch) -> set[pathlib.Path]:
+    # Windowsでは、別のプロセスが開いているファイルの削除が`PermissionError`になる。 pyfltr: allow-comment
+    denied: set[pathlib.Path] = set()
+    unlink = pathlib.Path.unlink
+
+    def deny(path: pathlib.Path, missing_ok: bool = False) -> None:
+        if path in denied:
+            raise PermissionError(13, "別のプロセスが使用中", str(path))
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(pathlib.Path, "unlink", deny)
+    return denied
+
+
+def _answered(session: str) -> tuple[pathlib.Path, pathlib.Path]:
+    identifier, _ = requests.enqueue(session, "background_snapshot", {"ids": []})
+    response = requests.request_path(session, "ui-response", identifier)
+    return requests.request_path(session, "ui-request", identifier), response
+
+
+@pytest.mark.parametrize("held", ["ui-request", "ui-response"])
+def test_cleanup_skips_file_held_by_another_hook_and_collects_it_later(
+    denied: set[pathlib.Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], held: str
+) -> None:
+    pairs = [_answered("shared"), _answered("shared")]
+    expires = 0.0
+    for source, response in pairs:
+        expires = json.loads(source.read_text(encoding="utf-8"))["expires"]
+        response.write_text(json.dumps({"id": source.stem[-32:], "ok": True, "expires": expires}), encoding="utf-8")
+    denied.update(source if held == "ui-request" else response for source, response in pairs[:1])
+    monkeypatch.setattr("sys.argv", ["function_hook_requests", "--cleanup-session", "shared"])
+    assert requests.main() == 1
+    assert json.loads(capsys.readouterr().out) == {"complete": False}
+    assert all(path.exists() for path in denied)
+    assert not any(path.exists() for path in pairs[1])
+    denied.clear()
+    # 要求だけが消えた応答は、本体が読み終えていない応答と区別できないため、期限の後に消える。 pyfltr: allow-comment
+    now = time.time() if held == "ui-request" else expires + 1
+    monkeypatch.setattr(requests.time, "time", lambda: now)
+    assert requests.main() == 0
+    assert not any(path.exists() for pair in pairs for path in pair)
+
+
+@pytest.mark.asyncio
+async def test_reply_is_returned_even_when_its_file_is_held(denied: set[pathlib.Path]) -> None:
+    task = asyncio.create_task(requests.request("held", "send_to_user", {"message": "本文"}))
+    base = requests.state_path("held", "ui-request")
+    while not (paths := list(base.parent.glob(f"{base.stem}-*.txt"))):
+        await asyncio.sleep(0)
+    response = requests.request_path("held", "ui-response", paths[0].stem[-32:])
+    denied.update({paths[0], response})
+    response.write_text(json.dumps({"id": paths[0].stem[-32:], "ok": True}), encoding="utf-8")
+    assert (await task)["ok"] is True
 
 
 def test_interactive_missing_reply_is_false_even_with_ready_marker(monkeypatch):

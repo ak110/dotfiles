@@ -2,6 +2,7 @@ import contextlib
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -72,3 +73,36 @@ class TestExclusiveFileLock:
             assert proc.wait(timeout=_CHILD_COMPLETION_TIMEOUT_SEC) == 0
 
         assert marker.read_text(encoding="utf-8") == "acquired"
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="`msvcrt.locking`の待つ指定は1秒ごとにしか試し直さない")
+def test_waiter_polls_without_the_waiting_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert sys.platform == "win32"
+    lock_path = tmp_path / "lock"
+    acquired, retried = threading.Event(), threading.Event()
+    refusals: list[int] = []
+    locking = file_lock.msvcrt.locking
+
+    def observe(descriptor: int, mode: int, size: int) -> None:
+        try:
+            locking(descriptor, mode, size)
+        except OSError:
+            refusals.append(mode)
+            if len(refusals) == 2:
+                retried.set()
+            raise
+
+    def wait() -> None:
+        with file_lock.exclusive_file_lock(lock_path):
+            acquired.set()
+
+    monkeypatch.setattr(file_lock.msvcrt, "locking", observe)
+    with file_lock.exclusive_file_lock(lock_path):
+        waiter = threading.Thread(target=wait)
+        waiter.start()
+        retried.wait()
+        assert not acquired.is_set()
+    waiter.join()
+    assert acquired.is_set()
+    assert set(refusals) == {file_lock.msvcrt.LK_NBLCK}

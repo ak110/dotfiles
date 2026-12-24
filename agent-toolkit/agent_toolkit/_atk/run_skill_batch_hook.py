@@ -91,6 +91,9 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
     launch_path = session_review.directory() / "launches" / f"{launch_id}.json"
     log_path = launch_path.with_suffix(".log")
     with session_review.locked():
+        # 同時に始まったセッションの分は、実行の重複の判定までにPythonの起動だけを費やす。 pyfltr: allow-comment
+        if session_review.launching(mode):
+            return notice
         owner = session_registry.ProcessIdentity.of(os.getpid())
         value = session_review.LaunchAttempt.model_validate(
             {

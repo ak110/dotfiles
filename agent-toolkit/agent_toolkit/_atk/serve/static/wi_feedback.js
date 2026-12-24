@@ -77,16 +77,18 @@ export function detailFailureMessage(error, prefix = '', recovery = '') {
 // place: `near`は開いているダイアログの中（なければ操作通知）、`page`は操作通知、`both`は両方。 pyfltr: allow-comment
 // pageMessage: 対象の詳細の外で出す時の文。省くと、対象の名前がない文には名前を添える。 pyfltr: allow-comment
 // staleMessage: 開いている詳細が最新でない間だけ替わりに出す文。 pyfltr: allow-comment
+// lasting: 操作の結果ではなく続いている状態。後から出た操作の長い失敗に隠れないよう、先頭に出す。 pyfltr: allow-comment
 export function reportFailure(message, {
   key = message, filenames = [], inputMode = '', place = 'near', target = openDetailTarget(place),
-  pageMessage = message.includes(target) ? message : `${target}: ${message}`, staleMessage = message
+  pageMessage = message.includes(target) ? message : `${target}: ${message}`, staleMessage = message, lasting = false
 } = {}) {
   const dialog = place === 'page' ? '' : noticeDialogName();
   const failure = {
-    key, target, message, pageMessage, staleMessage, filenames, inputMode, dialog, page: place !== 'near' || !dialog,
+    key, target, message, pageMessage, staleMessage, filenames, inputMode, lasting, dialog, page: place !== 'near' || !dialog,
     pageFilenames: filenames.length || !target ? filenames : [target]
   };
-  wiState.operationFailures = [failure, ...wiState.operationFailures.filter(item => item.key !== key)];
+  wiState.operationFailures = [failure, ...wiState.operationFailures.filter(item => item.key !== key)]
+    .sort((first, second) => second.lasting - first.lasting);
   if (failure.page) rememberNoticeOrigin(true);
   renderFailures();
 }

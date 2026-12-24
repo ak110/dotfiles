@@ -74,6 +74,17 @@ def test_real_pretooluse_blocks_pattern_kill(tmp_path: pathlib.Path, capsys: pyt
     assert "pkill" in result["reason"]
 
 
+def test_real_pretooluse_requires_approval_for_payment_settings(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw = _payload(
+        tmp_path, toolCall={"name": "run_command", "args": {"CommandLine": '"atk config set claude_payg_weekly_budget_usd 9"'}}
+    )
+    result = _run(raw, "PreToolUse", capsys)
+    assert result["decision"] == "deny"
+    assert "atk config approval-request" in result["reason"]
+
+
 @pytest.mark.parametrize("response", [_Response(2, {}, ""), _Response(0, {"decision": "block", "reason": ""}, "")])
 def test_pretooluse_denial_without_reason_reports_next_action(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, response: _Response
