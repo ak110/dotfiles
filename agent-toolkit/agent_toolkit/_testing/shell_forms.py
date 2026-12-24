@@ -21,6 +21,8 @@ EXECUTED = [
     'echo "a;b" # note; |\nCHANGE',
     "ls a/{b,c}.py; CHANGE",
     "timeout 5 CHANGE",
+    "timeout -k 5 --signal=KILL --foreground 10 CHANGE",
+    "sudo -n -u root CHANGE",
 ]
 DATA = [
     "echo 'CHANGE'",

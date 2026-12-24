@@ -44,6 +44,11 @@ def _destination(tokens: tuple[str, ...]) -> str | None:
     return operands[-1] if len(operands) >= 2 else None
 
 
+def _directory_is_unknown(path: str) -> bool:
+    directory, _, name = path.rstrip("/").rpartition("/")
+    return STATIC_UNKNOWN in directory or not directory and name.startswith(STATIC_UNKNOWN)
+
+
 def _is_backup_outside_temp(path: str, position: CwdResolution) -> bool:
     name = path.rstrip("/").rsplit("/", 1)[-1]
     if not _BACKUP_NAME.search(name):
@@ -62,7 +67,7 @@ def _local_backup_copy(command: str, cwd: str = "") -> bool:
             continue
         home = any(getattr(word, "unquoted", "").startswith("~") for word in invocation.segment.tokens)
         destination = _destination(tokens)
-        if destination is None or STATIC_UNKNOWN in destination[int(home) :]:
+        if destination is None or _directory_is_unknown(destination[int(home) :]):
             continue
         if _is_backup_outside_temp(destination, position):
             return True

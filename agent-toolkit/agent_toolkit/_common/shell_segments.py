@@ -13,35 +13,78 @@ from agent_toolkit._common.uv_arguments import (
 
 ENV_ASSIGN_PATTERN = re.compile(r"^[A-Za-z_]\w*=")
 
-_EXEC_PREFIX_WITH_ENV_ASSIGNMENTS: frozenset[str] = frozenset({"sudo"})
-"""続く`KEY=VALUE`形式の代入を走査対象から除く実行前置語。
-`-`始まりトークンが続く場合は、引数を取るか否かがコマンドの実装やバージョンにより異なり値の境界を確定できないため、そ
-の区間を実行位置未確定として扱う。 pyfltr: allow-comment(判断の理由)
-"""
 
-_ENV_SHORT_FLAGS = frozenset("i0v")
-_ENV_SHORT_VALUED = frozenset("u")
-_ENV_LONG_FLAGS = frozenset(
-    {
-        "--ignore-environment",
-        "--null",
-        "--debug",
-        "--list-signal-handling",
-        "--block-signal",
-        "--default-signal",
-        "--ignore-signal",
-    }
+@dataclasses.dataclass(frozen=True)
+class _PrefixOptions:
+    short_flags: str
+    short_valued: str
+    long_flags: frozenset[str]
+    long_valued: frozenset[str]
+
+
+_ENV_OPTIONS = _PrefixOptions(
+    "i0v",
+    "u",
+    frozenset(
+        {
+            "--ignore-environment",
+            "--null",
+            "--debug",
+            "--list-signal-handling",
+            "--block-signal",
+            "--default-signal",
+            "--ignore-signal",
+        }
+    ),
+    frozenset({"--unset"}),
 )
-_ENV_LONG_VALUED = frozenset({"--unset"})
 """`-S`・`--split-string`は値が実行するコマンドそのものであり、走査から除くと実行されるコマンドが実行位置から外
 れるため含めない。
 `-C`・`--chdir`は実行するコマンドの作業ディレクトリを変え、作業ディレクトリで判定する検査が元の作業ディレクトリを前提
 に判定してしまうため含めない。 pyfltr: allow-comment(判断の理由)
 """
 
-_EXEC_PREFIX_WITHOUT_OPTIONS: frozenset[str] = frozenset({"command", "nohup", "uvx", "xargs"})
-"""`-`始まりトークンが続く場合は`_EXEC_PREFIX_WITH_ENV_ASSIGNMENTS`と同じ理由で実行位置未確定とする。
+_SUDO_OPTIONS = _PrefixOptions(
+    "ABbEHkNnPS",
+    "CghprTtUu",
+    frozenset(
+        {
+            "--askpass",
+            "--background",
+            "--bell",
+            "--no-update",
+            "--non-interactive",
+            "--preserve-env",
+            "--preserve-groups",
+            "--reset-timestamp",
+            "--set-home",
+            "--stdin",
+        }
+    ),
+    frozenset(
+        {
+            "--close-from",
+            "--command-timeout",
+            "--group",
+            "--host",
+            "--other-user",
+            "--prompt",
+            "--role",
+            "--type",
+            "--user",
+        }
+    ),
+)
+"""作業ディレクトリやルートを変える`-D`・`-R`と、シェルを通して実行する`-i`・`-s`は、実行位置を確定できないため含めない。
 pyfltr: allow-comment(判断の理由)
+"""
+_TIMEOUT_OPTIONS = _PrefixOptions(
+    "fpv", "ks", frozenset({"--foreground", "--preserve-status", "--verbose"}), frozenset({"--kill-after", "--signal"})
+)
+
+_EXEC_PREFIX_WITHOUT_OPTIONS: frozenset[str] = frozenset({"command", "nohup", "uvx", "xargs"})
+"""`-`始まりトークンが続く場合は、引数を取るか否かがコマンドの実装やバージョンにより異なり値の境界を確定できないため、
+その区間を実行位置未確定として扱う。 pyfltr: allow-comment(判断の理由)
 """
 
 _TIMEOUT_DURATION_RE = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
@@ -132,14 +175,14 @@ def resolve_execution_segment(tokens: list[str], *, runtime_options: bool = Fals
     is_agent_toolkit_script = False
     while index < len(tokens):
         token = tokens[index]
-        if token in _EXEC_PREFIX_WITH_ENV_ASSIGNMENTS:
-            index = skip_env_assignments(tokens, index + 1)
-            continue
-        if token == "env":
-            env_index = _skip_env_prefix(tokens, index + 1)
-            if env_index is None:
+        if token in {"env", "sudo", "timeout"}:
+            options = {"env": _ENV_OPTIONS, "sudo": _SUDO_OPTIONS, "timeout": _TIMEOUT_OPTIONS}[token]
+            command_index = _skip_prefix_options(tokens, index + 1, options)
+            if command_index is None:
                 return ExecutionSegment((), False)
-            index = env_index
+            index = command_index
+            if token == "timeout" and index < len(tokens) and _TIMEOUT_DURATION_RE.match(tokens[index]):
+                index += 1
             continue
         if token == "exec":
             if index + 1 == len(tokens) or tokens[index + 1].startswith("-"):
@@ -148,11 +191,6 @@ def resolve_execution_segment(tokens: list[str], *, runtime_options: bool = Fals
             continue
         if token in _EXEC_PREFIX_WITHOUT_OPTIONS:
             index += 1
-            continue
-        if token == "timeout":
-            index += 1
-            if index < len(tokens) and _TIMEOUT_DURATION_RE.match(tokens[index]):
-                index += 1
             continue
         if token == "uv":
             uv_index = resolve_uv_execution_index(tokens, index)
@@ -172,7 +210,7 @@ def resolve_execution_segment(tokens: list[str], *, runtime_options: bool = Fals
     return ExecutionSegment(tuple(tokens[index:]), True, is_agent_toolkit_script)
 
 
-def _skip_env_prefix(tokens: list[str], start: int) -> int | None:
+def _skip_prefix_options(tokens: list[str], start: int, options: _PrefixOptions) -> int | None:
     index = start
     while index < len(tokens):
         token = tokens[index]
@@ -182,14 +220,14 @@ def _skip_env_prefix(tokens: list[str], start: int) -> int | None:
             return skip_env_assignments(tokens, index + 1)
         elif token.startswith("--"):
             name, has_value, _ = token.partition("=")
-            if name in _ENV_LONG_FLAGS:
+            if name in options.long_flags:
                 index += 1
-            elif name in _ENV_LONG_VALUED:
+            elif name in options.long_valued:
                 index += 1 if has_value else 2
             else:
                 return None
         elif token.startswith("-"):
-            consumed = _env_short_option_width(token)
+            consumed = _short_option_width(token, options)
             if consumed is None:
                 return None
             index += consumed
@@ -198,11 +236,11 @@ def _skip_env_prefix(tokens: list[str], start: int) -> int | None:
     return index
 
 
-def _env_short_option_width(token: str) -> int | None:
+def _short_option_width(token: str, options: _PrefixOptions) -> int | None:
     for position, letter in enumerate(token[1:], start=1):
-        if letter in _ENV_SHORT_FLAGS:
+        if letter in options.short_flags:
             continue
-        if letter in _ENV_SHORT_VALUED:
+        if letter in options.short_valued:
             return 1 if position + 1 < len(token) else 2
         return None
     return 1

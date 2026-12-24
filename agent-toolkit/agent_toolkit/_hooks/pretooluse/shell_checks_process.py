@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 import pathlib
 import re
+import shlex
 import warnings
 lazy from collections.abc import Sequence
 
@@ -122,6 +123,12 @@ _LANGUAGE_KILL_RE = re.compile(
     r"\(\s*(?:[\[(]\s*)?[bfru]?['\"`](?:\S*/)?(?:pkill|killall)\b"
     r"|['\"]-c['\"]\s*,\s*[bfru]?['\"][^'\"]*\b(?:pkill|killall)\b"
 )
+_LANGUAGE_STRING = r"\"\"\".*?\"\"\"|\'\'\'.*?\'\'\'|\"(?:[^\"\\]|\\.)*\"|\'(?:[^\'\\]|\\.)*\'|`[^`]*`"
+_LANGUAGE_CALL_RE = re.compile(
+    r"(?:system|popen|run|call|check_call|check_output|Popen|exec\w*|spawn\w*)\(\s*(?:\w+\s*=\s*)?"
+    rf"(?P<arguments>[\[(]?\s*(?:[bfru]*(?:{_LANGUAGE_STRING})[\s,]*[\[(]?\s*)+)",
+    re.DOTALL,
+)
 _SED_KILL_RE = re.compile(r"(?:^|[\s\d$/;{,])e\s+(?:\S*/)?(?:pkill|killall)\b")
 
 
@@ -154,10 +161,23 @@ def _written_files(item: BashInvocation, items: Sequence[BashInvocation]) -> lis
     return [pathlib.PurePosixPath(path).name for path in files]
 
 
+def _language_may_kill(code: str) -> bool:
+    if _LANGUAGE_KILL_RE.search(code):
+        return True
+    for call in _LANGUAGE_CALL_RE.finditer(code):
+        words = [
+            word[3:-3] if word.startswith(('"""', "'''")) else word[1:-1]
+            for word in re.findall(_LANGUAGE_STRING, call["arguments"], re.DOTALL)
+        ]
+        if _may_kill_by_pattern(words[0] if len(words) == 1 else shlex.join(words)):
+            return True
+    return False
+
+
 def _text_may_kill(text: str, runner: BashInvocation) -> bool:
     names = {pathlib.PurePosixPath(token).name for token in runner.variable_tokens}
     if names.isdisjoint(_SCRIPT_RUNNERS) and any(name in _LANGUAGE_RUNNERS or is_python_token(name) for name in names):
-        return _LANGUAGE_KILL_RE.search(text) is not None
+        return _language_may_kill(text)
     return _may_kill_by_pattern(text)
 
 
@@ -242,7 +262,7 @@ def _may_kill(item: BashInvocation, items: Sequence[BashInvocation]) -> bool:
     if name == "sed":
         return any(_SED_KILL_RE.search(token) for token in arguments)
     if is_python_token(name) or name in {"deno", "node"}:
-        return any(_LANGUAGE_KILL_RE.search(token) for token in arguments)
+        return any(_language_may_kill(token) for token in arguments)
     if _has_unknown_name(item) or _runs_arguments(name, tokens):
         return True
     if name in _DATA_COMMANDS and not (name == "gh" and "ssh" in tokens):
