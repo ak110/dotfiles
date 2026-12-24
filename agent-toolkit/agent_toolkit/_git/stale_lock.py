@@ -587,6 +587,12 @@ def _released(lock: pathlib.Path) -> Callable[[], bool | None]:
     return lambda: True if not os.path.lexists(lock) else None
 
 
+def remaining_locks(stderr: str, cwd: pathlib.Path | str | None) -> list[pathlib.Path]:
+    base = pathlib.Path(cwd) if cwd is not None else pathlib.Path.cwd()
+    paths = dict.fromkeys(base / match for match in _LOCK_PATH_PATTERN.findall(stderr))
+    return [path for path in paths if os.path.lexists(path)]
+
+
 def recover_after_failure(
     stderr: str, cwd: pathlib.Path | str | None, *, wait_seconds: float, context: LockContext | None = None
 ) -> Recovery:
@@ -595,14 +601,7 @@ def recover_after_failure(
     ロックを示さない失敗、または存在しないロックでは何もせず再試行しない。
     ロックが消えた、または残存ロックを回収できた場合に限り`retry`が真になる。
     """
-    base = pathlib.Path(cwd) if cwd is not None else pathlib.Path.cwd()
-    candidates: list[pathlib.Path] = []
-    for match in _LOCK_PATH_PATTERN.findall(stderr):
-        candidate = pathlib.Path(match)
-        if not candidate.is_absolute():
-            candidate = base / candidate
-        if candidate not in candidates and os.path.lexists(candidate):
-            candidates.append(candidate)
+    candidates = remaining_locks(stderr, cwd)
     if not candidates:
         return Recovery(False)
     # 標準エラーに引用された`.lock`のうち、Git自身が解決した管理ディレクトリ（共通ディレクトリを含む）の中だけを対象にする。

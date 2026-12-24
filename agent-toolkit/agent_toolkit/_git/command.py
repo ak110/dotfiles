@@ -20,7 +20,7 @@ agent-toolkitの非テストのコードは`git`を直接起動せず、本モ�
 デフォルト値を超える転送を見込む場合である。
 時間上限の付く呼び出しは常に子孫まで止める起動を使う。gitが起動したsshなどがパイプを保持したまま残ると、
 親だけを止める起動は時間切れの後も戻らないためである。
-一時的な通信失敗と、`fetch`中に追跡refが別の操作で進んだ失敗の再試行では、新たな子プロセスの上限は最初に決めた期限の残りとし、待機も同じ期限に含める。
+一時的な通信失敗と、`fetch`が同じrefを更新する別の操作と重なった失敗の再試行では、新たな子プロセスの上限は最初に決めた期限の残りとし、待機も同じ期限に含める。
 """
 
 import contextlib
@@ -344,8 +344,8 @@ def _network_operation(
     def retryable(error: Exception) -> bool:
         if not isinstance(error, subprocess.CalledProcessError):
             return False
-        moved = command == "fetch" and _tracking_ref_moved(error.stderr)
-        if not moved and not network_failures.is_transient_process_failure(error.returncode, error.stderr):
+        raced = command == "fetch" and _lost_ref_race(error.stderr, cwd)
+        if not raced and not network_failures.is_transient_process_failure(error.returncode, error.stderr):
             return False
         if before is None:
             return False
@@ -367,17 +367,20 @@ def _network_operation(
     return result
 
 
-def _tracking_ref_moved(stderr: bytes | None) -> bool:
-    """取得は終えたが、手元のrefを更新できなかった失敗かを返す。  pyfltr: allow-comment
+def _lost_ref_race(stderr: bytes | None, cwd: _Cwd) -> bool:
+    """取得は終えたが、同じrefを更新する別の操作と重なり、手元のrefを更新できなかった失敗かを返す。  pyfltr: allow-comment
 
-    同じcloneの別のfetchかpushが、取得の間に同じ追跡refを進めると起きる。取り直せば進んだ値から続けられる。
-    理由の文言はGitの版と言語で変わるため、refごとの結果の行の先頭だけで見分ける。
-    `! [rejected]`（早送りできない更新とタグの上書き）は取り直しても変わらず、`.lock`の残存は`stale_lock`が扱う。
+    同じcloneの別のfetchかpushが、取得の間に追跡refを進めるか、refのロックを持つと起きる。取り直せば続けられる。
+    refごとの結果の行（`! `で始まる）で見分け、その行を出さない`--quiet`と`--atomic`は、訳されない`cannot lock ref`で見分ける。
+    `! [rejected]`（早送りできない更新とタグの上書き）は、取り直しても変わらない。
+    今も残るロックは`stale_lock`が待ち終えているため、もう一度は待たない。
     """
-    if not isinstance(stderr, bytes) or b".lock" in stderr:
+    if not isinstance(stderr, bytes):
         return False
     refused = [line for line in map(bytes.strip, stderr.splitlines()) if line.startswith(b"! ")]
-    return bool(refused) and not any(line.startswith(b"! [rejected]") for line in refused)
+    if any(line.startswith(b"! [rejected]") for line in refused) or not (refused or b"cannot lock ref" in stderr):
+        return False
+    return not stale_lock.remaining_locks(stderr.decode("utf-8", errors="replace"), cwd)
 
 
 def _attempt(

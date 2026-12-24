@@ -83,14 +83,17 @@ private-notesへ送る全ての操作は、送り直しの判断に`git_sync.pus
 
 ### 取得中の追跡refの競合
 
-`git fetch`の間に、同じcloneの別の操作が同じ追跡refを進めると、fetchは`cannot lock ref`で失敗する。
+`git fetch`の間に、同じcloneの別の操作が同じ追跡refを進めるかロックを持つと、fetchは`cannot lock ref`で失敗する。
 裏の同期は作業ツリーのロックの外でpushし、pushも追跡refを進めるため、ロックを持つ取得とも重なる。
 2026年12月24日、`atk wi process-loop candidates --pull`がこの失敗で終わった（`20261224-221332-200.md`）。
 
-取り直しは、全てのfetchが通る`agent_toolkit/_git/command.py`で、通信の一時失敗と同じ回数と期限で行う。
+取り直しは、`agent_toolkit/_git/command.py`を通るfetchの全てで、通信の一時失敗と同じ回数と期限で行う。
 呼び出し元ごとに書くと、レーンや公開のfetchに同じ不具合が残るためである。
-pushと同じく理由の文言では分けず、refごとの結果の行が`!`で始まるかで見分ける。
+`_atk/loop/dotfiles_update.py`のfetchだけは別に起動しており、失敗を結果として返し、次の周期で取り直す。
+
+refごとの結果の行が`!`で始まるかで見分け、その行を出さない`--quiet`と`--atomic`は`cannot lock ref`の文言で見分ける。
 `! [rejected]`は、取り直しても変わらないので失敗とする。
+相手がすぐに放したロックは取り直し、残り続けるロックは、`stale_lock`が1回待った後に診断を付けて失敗とする。
 裏のpushを作業ツリーのロックの中で行う案は、通信の間、ほかのWIの操作を待たせるため採らない。
 
 ### 完了したWIの退避

@@ -106,10 +106,14 @@ env -u PYTHONPATH uv run --frozen python -m agent_toolkit._testing.network_isola
   server=$!
   curl --silent --output /dev/null --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:<空きポート>/
   uv run --frozen playwright screenshot --viewport-size 390,844 --wait-for-timeout 2000 http://127.0.0.1:<空きポート>/ <保存先.png>
+  result=$?
   kill "$server"; wait "$server"
+  exit "$result"
 '
 ```
 
+終了コードは撮影の結果である。
+終わった直後はサーバーの子孫が短い間残るため、終了を確かめてから一時領域を消す（後述の「止める時」）。
 別々に前へ置くと、サーバーとブラウザーが別のネットワークになり、つながらない。
 ブラウザーツールなど、外で動いているブラウザーから開く時は、`network_isolation`を使わない。
 外部とは通信できないため、依存の同期とブラウザーの導入は先に済ませる。

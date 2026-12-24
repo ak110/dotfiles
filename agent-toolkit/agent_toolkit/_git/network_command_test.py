@@ -1,5 +1,7 @@
 import itertools
+import pathlib
 import subprocess
+import sys
 
 import pytest
 
@@ -124,3 +126,72 @@ def test_retry_preserves_whole_deadline_after_head_probe_or_lock_recovery(tmp_pa
         command.run([verb], cwd=tmp_path, timeout=8, capture_output=True, env={"GIT_SSH_COMMAND": "ssh"})
     assert error.value.timeout == 8
     assert transfers == pytest.approx([8.0, 0.1] if inspection_seconds < 8 else [8.0])
+
+
+# 取得する値を送った後、手元がrefを更新する前に、別の操作を1回だけ割り込ませる。  pyfltr: allow-comment
+_UPLOAD_PACK = """\
+import os, pathlib, subprocess, sys
+
+repo, commit, interference, log = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], pathlib.Path(sys.argv[4])
+code = subprocess.run(["git", "upload-pack", *sys.argv[5:]]).returncode
+first = not log.exists()
+with log.open("a") as file:
+    file.write("fetch\\n")
+if first and interference == "advance":
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/main", commit], check=True, env=env)
+elif first:
+    (repo / ".git/refs/remotes/origin/main.lock").touch()
+sys.exit(code)
+"""
+
+
+@pytest.mark.parametrize(
+    ("interference", "options", "attempts"),
+    [
+        ("advance", [], 2),
+        ("advance", ["--quiet"], 2),
+        ("advance", ["--atomic"], 2),
+        ("released", [], 2),
+        ("held", [], 1),
+    ],
+)
+def test_fetch_retries_after_losing_the_ref_race(tmp_path, monkeypatch, interference, options, attempts):
+    """相手がrefを進めたか、ロックを放した後は取り直し、ロックが残る時は待ちを重ねずに失敗する。  pyfltr: allow-comment"""
+    monkeypatch.setenv("GIT_DEFAULT_REF_FORMAT", "files")
+    remote = git_repository.init_repository(tmp_path / "remote", initial_branch="main", files={"seed": "1"}, commit_message="1")
+    repo = tmp_path / "repo"
+    git_repository.run_git(tmp_path, "clone", "--quiet", str(remote), str(repo))
+    (remote / "seed").write_text("2", encoding="utf-8")
+    advanced = git_repository.commit_all(remote, "2")
+    script, log = tmp_path / "upload_pack.py", tmp_path / "fetches.log"
+    script.write_text(_UPLOAD_PACK, encoding="utf-8")
+    words = [
+        pathlib.Path(sys.executable).as_posix(),
+        script.as_posix(),
+        repo.as_posix(),
+        advanced,
+        interference,
+        log.as_posix(),
+    ]
+    git_repository.run_git(repo, "config", "remote.origin.uploadpack", " ".join(f'"{word}"' for word in words))
+    lock = repo / ".git/refs/remotes/origin/main.lock"
+    recover = command.stale_lock.recover_after_failure
+
+    def recover_after_interference(*args, **kwargs):
+        # 残る時は、保持者が動いていて待ちの上限に達した結果にする。  pyfltr: allow-comment
+        if interference == "held":
+            return command.stale_lock.Recovery(False)
+        # 失敗したfetchが終わった後、残ったロックを調べる前に、相手が更新を終える順序に固定する。  pyfltr: allow-comment
+        lock.unlink(missing_ok=True)
+        return recover(*args, **kwargs)
+
+    retry = network_retry.retry_call
+    monkeypatch.setattr(network_retry, "retry_call", lambda op, **kwargs: retry(op, initial_delay=0.001, **kwargs))
+    monkeypatch.setattr(command.stale_lock, "recover_after_failure", recover_after_interference)
+    result = command.run(["fetch", *options], cwd=repo, capture_output=True)
+
+    assert log.read_text(encoding="utf-8").split() == ["fetch"] * attempts
+    assert (result.returncode == 0) is (attempts == 2), result.stderr
+    if attempts == 2:
+        assert git_repository.git_output(repo, "rev-parse", "origin/main") == advanced
