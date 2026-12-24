@@ -28,7 +28,7 @@ from agent_toolkit._agents_server import (
     steward,
     wait_output,
 )
-from agent_toolkit._common import agents_db, session_record_paths
+from agent_toolkit._common import agents_db, agents_db_reads, session_record_paths
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
@@ -533,7 +533,7 @@ MUTANTS = Mutants(
             "hide-waiting-replacement",
             "始まる前の交代を持つ担当を、実行中と数えない。",
             "性質6: 始まる前の交代を持つ担当が、終わった担当に見えた",
-            (Swap(agents_db, "working", _only_open_states),),
+            (Swap(agents_db_reads, "working", _only_open_states),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
         ),
         Mutant(
