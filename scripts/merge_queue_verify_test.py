@@ -1,5 +1,7 @@
 import pathlib
+import subprocess
 
+import check_function_hooks_types
 import ci_candidate
 import merge_queue_verify as verify
 import pytest
@@ -67,3 +69,25 @@ def test_unknown_does_not_blame_the_change(calls: list[str], monkeypatch: pytest
         monkeypatch.setattr(verify, "_failed_local_check", broken)
     assert verify.main(["other" if reason == "other-head" else "head"]) == verify.UNKNOWN
     assert calls == []
+
+
+@pytest.mark.parametrize(
+    "changed, has_types, code, expected",
+    [
+        ("agent-toolkit/hooks/a.json", False, 1, verify.PASSED),
+        ("agent-toolkit/hooks/a.ts", False, 1, verify.UNKNOWN),
+        ("agent-toolkit/hooks/a.tsx", True, 1, verify.FAILED),
+        ("agent-toolkit/hooks/a.ts", True, 0, verify.PASSED),
+    ],
+)
+def test_missing_hook_types_do_not_blame_the_change(
+    calls: list[str], monkeypatch: pytest.MonkeyPatch, changed: str, has_types: bool, code: int, expected: int
+) -> None:
+    outputs = {"rev-parse": "head", "merge-base": "base", "diff": changed}
+    monkeypatch.setattr(verify.git, "output", lambda argv, _root: outputs[argv[0]])
+    monkeypatch.setattr(check_function_hooks_types, "worktree_definitions", lambda _root: [])
+    types = [pathlib.Path("claude-code.d.ts")] if has_types else []
+    monkeypatch.setattr(check_function_hooks_types, "_bundled_types", lambda: (types, "9.9.9"))
+    monkeypatch.setattr(verify.subprocess, "run", lambda *_a, **_kw: subprocess.CompletedProcess([], code))
+    assert verify.main(["head"]) == expected
+    assert ("ci" in calls) == (expected == verify.PASSED)
