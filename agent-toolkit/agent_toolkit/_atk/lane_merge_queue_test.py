@@ -22,6 +22,8 @@ print("検証した", sys.argv[1])
 print("実行枠を待っている" * 1000, file=sys.stderr)
 if "PYTHONPATH" in os.environ:
     sys.exit("候補でなく配布版のコードを読む環境が渡った")
+if os.environ.get("AGENT_TOOLKIT_SLOT_PRIORITY") != "1":
+    sys.exit("候補の検証が、レーンの検証の後ろに並ぶ")
 sys.exit(int((tree / "code").read_text()) if (tree / "code").exists() else 0)
 """
 
@@ -220,8 +222,8 @@ def test_comment_during_verification_stops_the_push(queue: _Queue, monkeypatch: 
     queue.merge(head)
     verify = lane_merge_queue.verify
 
-    def commented(*args: Any) -> None:
-        verify(*args)
+    def commented(*args: Any, **options: Any) -> None:
+        verify(*args, **options)
         _edit_elsewhere(queue.flow, wi, lambda _data, body: f"{body}\n## ユーザーコメント\n\nやめて\n", pull=False)
 
     monkeypatch.setattr(lane_merge_queue, "verify", commented)

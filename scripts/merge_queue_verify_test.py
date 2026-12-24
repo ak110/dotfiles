@@ -6,6 +6,7 @@ import ci_candidate
 import merge_queue_verify as verify
 import pytest
 from agent_toolkit import wait_ci
+from agent_toolkit._common import short_pytest
 
 
 @pytest.fixture(name="calls")
@@ -56,6 +57,16 @@ def test_failed_local_check_does_not_use_ci(calls: list[str], monkeypatch: pytes
     monkeypatch.setattr(verify, "_failed_local_check", lambda _root, _base: True)
     assert verify.main(["head"]) == verify.FAILED
     assert calls == []
+
+
+def test_local_checks_do_not_wait_for_the_shared_slot() -> None:
+    root = pathlib.Path(verify.__file__).parents[1]
+    checks = verify._local_checks(root, "base")
+    assert not [argv for argv in checks if any(pathlib.PurePath(part).name.startswith("pyfltr") for part in argv)]
+    tests = [arguments for argv in checks if (arguments := short_pytest.pytest_arguments(argv)) is not None]
+    assert tests and all(short_pytest.arguments_are_short(arguments, root) for arguments in tests)
+    validated = next(argv for argv in checks if "scripts/validate-claude-plugins.sh" in argv)
+    assert "agent-toolkit/.claude-plugin/plugin.json" in validated and ".claude-plugin/marketplace.json" in validated
 
 
 @pytest.mark.parametrize("reason", ["other-head", "release", "error"])

@@ -220,6 +220,15 @@ jobs:
           source: dotfiles
           target: x86_64-pc-windows-msvc
           binary: atk-launcher.exe
+      # ホストのPowerShellとcmd.exeの更新で値が欠け始めても気付けるよう、ビルドした実物へ値を渡す。
+      - name: atk.exeの検証
+        if: needs.common-ci-owner.outputs.rust == 'true'
+        shell: pwsh
+        working-directory: ${{ github.workspace }}/dotfiles
+        env:
+          ATK_LAUNCHER_BINARY: ${{ github.workspace }}/dotfiles/rust/atk-launcher/target/x86_64-pc-windows-msvc/release/atk-launcher.exe
+        run: uv run --frozen --python 3.15 pytest -v -p no:cacheprovider agent-toolkit/agent_toolkit/_common/batch_arguments_test.py
+          bin/atk_launcher_test.py
   test-windows-install:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (install) (non-owner)' || 'test-windows (install)' }}
