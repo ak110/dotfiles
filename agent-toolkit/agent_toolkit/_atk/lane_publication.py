@@ -88,8 +88,14 @@ def trailer_wis(
 def _check_origin(work: pathlib.Path, repository: str, branch: str) -> str:
     fetch = lane_records.git(work, "remote", "get-url", "--all", "origin").splitlines()
     push = lane_records.git(work, "remote", "get-url", "--push", "--all", "origin").splitlines()
-    if not fetch or not push or {git_remote.normalize_remote_url(url) for url in (*fetch, *push)} != {repository}:
-        raise ValueError(Check.AUTHORITY.explain("originの取得先と送信先が同じ公開先ではないため、取得済み追跡refを使えない"))
+    actual = {git_remote.normalize_remote_url(url) for url in (*fetch, *push)}
+    if not fetch or not push or actual != {repository}:
+        raise ValueError(
+            Check.AUTHORITY.explain(
+                "originの取得先と送信先が同じ公開先ではないため、取得済み追跡refを使えない"
+                f"（--repository: {repository}、origin: {'、'.join(sorted(actual)) or 'なし'}）"
+            )
+        )
     ref = f"refs/heads/{branch}"
     tracking = f"refs/remotes/origin/{branch}"
     source_refs: set[str] = set()
@@ -267,6 +273,13 @@ def _branch_name(value: str) -> str:
     return name
 
 
+def _repository(value: str) -> str:
+    try:
+        return git_remote.normalize_remote_url(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(Check.MISTAKE.explain(str(error))) from error
+
+
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--work-dir",
@@ -275,7 +288,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         required=True,
         help="公開先branchの作業ツリー",
     )
-    parser.add_argument("--repository", required=True, help="公開先リポジトリの識別子（例: github.com/<所有者>/<名前>）")
+    parser.add_argument(
+        "--repository",
+        required=True,
+        type=_repository,
+        help="公開先リポジトリの識別子（例: github.com/<所有者>/<名前>）",
+    )
     parser.add_argument("--branch", required=True, type=_branch_name, help="統合先の短縮名またはrefs/heads/から始まる完全名")
     parser.add_argument(
         "--destination",
