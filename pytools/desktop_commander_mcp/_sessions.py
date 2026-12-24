@@ -13,11 +13,13 @@ import collections.abc
 import http.client
 import itertools
 import json
+import logging
 import os
 import pathlib
 import secrets
 import threading
 
+LOGGER = logging.getLogger("mcp-auth-proxy")
 SESSION_HEADER = "Mcp-Session-Id"
 _VERSION_HEADER = "MCP-Protocol-Version"
 # 仕様は、ヘッダーがない要求をこの版とみなすよう定めている。  pyfltr: allow-comment
@@ -169,7 +171,7 @@ class UpstreamSessions:
             except FileNotFoundError:
                 return
             except OSError as error:
-                print(f"session record unreadable: {error}")
+                LOGGER.warning("session record unreadable: %s", error)
                 return
             if saved is not None and isinstance(session := saved.get("session"), str) and "result" in saved:
                 self._shared_session = session
@@ -185,7 +187,7 @@ class UpstreamSessions:
             pending.write_text(json.dumps({"session": session, "result": init_result}), encoding="utf-8")
             os.replace(pending, self._record)
         except OSError as error:
-            print(f"session record not saved: {error}")
+            LOGGER.warning("session record not saved: %s", error)
 
     def _resolve_locked(self, session: str) -> str:
         # 再起動か上限で対応を失った別名も、上流のセッションは1つだけなので共有中のものを指す。  pyfltr: allow-comment
@@ -389,17 +391,17 @@ class UpstreamSessions:
         try:
             renewed, init_result = self._initialize(headers)
         except (OSError, http.client.HTTPException) as error:
-            print(f"session renewal failed: {error}")
+            LOGGER.error("session renewal failed: %s", error)
             return None
         if renewed is None:
-            print("session renewal failed: upstream rejected initialize")
+            LOGGER.error("session renewal failed: upstream rejected initialize")
             return None
         self._share_locked(renewed, init_result)
         self._upstream_initialized = True
         for key in [alias for alias, target in self._aliases.items() if target == lost]:
             self._aliases[key] = renewed
         self._record_alias_locked(session, renewed)
-        print(f"session renewed: {session[:8]} -> {renewed[:8]}")
+        LOGGER.info("session renewed: %s -> %s", session[:8], renewed[:8])
         return renewed
 
     def _initialize(self, headers: dict[str, str]) -> tuple[str | None, object]:

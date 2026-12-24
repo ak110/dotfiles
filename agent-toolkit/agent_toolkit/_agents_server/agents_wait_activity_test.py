@@ -128,7 +128,7 @@ def test_agents_wait_returns_stall_notice_after_threshold(
 
     response = json.loads(capsys.readouterr().out)
     assert "output_updated_at" not in response
-    assert response["seconds_since_activity"] >= state.STALL_NOTICE_SECONDS
+    assert response["seconds_since_activity"] >= 300
 
 
 def test_agents_wait_keeps_waiting_after_stall_threshold(
@@ -138,9 +138,9 @@ def test_agents_wait_keeps_waiting_after_stall_threshold(
 ) -> None:
     """停滞候補の診断後も待機を続け、次の周回で終了時の結果を回収する。"""
     _write_own_status(wait_environment, [{"session_id": "session-1", "updated_at": "2000-01-01T00:00:00+00:00"}])
-    last_value = state.STALL_NOTICE_SECONDS + 1.0
+    last_value = 300 + 1.0
     monotonic_values = iter((0.0, 1.0, last_value))
-    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: state.STALL_NOTICE_SECONDS + 100.0)
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 300 + 100.0)
     monkeypatch.setattr(agents_wait.time, "monotonic", lambda: next(monotonic_values, last_value))
 
     monkeypatch.setattr(agents_wait.time, "sleep", _publish_result_on_sleep(wait_environment))

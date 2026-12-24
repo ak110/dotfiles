@@ -81,7 +81,6 @@ def test_equivalent_evidence_is_only_for_proven_non_ci_target(tmp_path, monkeypa
         "argv": ["make", "test"],
         "exit_code": 0,
         "output": str(report),
-        "output_sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
         "review": str(review),
     }
     _write_evidence(evidence, review, values)
@@ -90,11 +89,15 @@ def test_equivalent_evidence_is_only_for_proven_non_ci_target(tmp_path, monkeypa
             merge_verification.check(_body(evidence), head=_COMMIT)
     else:
         assert merge_verification.check(_body(evidence), head=_COMMIT).message.startswith("CI非対象")
-        for changes in ({"commit": "b" * 40}, {"argv": ["true"]}, {"exit_code": False}, {"output_sha256": "f" * 64}):
+        for changes in ({"commit": "b" * 40}, {"argv": ["true"]}, {"exit_code": False}):
             _write_evidence(evidence, review, {**values, **changes})
             with pytest.raises(ActionableError, match="同等の検証記録"):
                 merge_verification.check(_body(evidence), head=_COMMIT)
         _write_evidence(evidence, review, values)
+        report.write_text("\n", encoding="utf-8")
+        with pytest.raises(ActionableError, match="同等の検証記録"):
+            merge_verification.check(_body(evidence), head=_COMMIT)
+        report.write_text("検証の出力", encoding="utf-8")
         evidence.write_text(evidence.read_text(encoding="utf-8") + "\n", encoding="utf-8")
         with pytest.raises(ActionableError, match="独立コンテキストレビューで"):
             merge_verification.check(_body(evidence), head=_COMMIT)

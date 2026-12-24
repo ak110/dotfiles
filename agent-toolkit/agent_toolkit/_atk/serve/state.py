@@ -51,6 +51,8 @@ class ServeState(watchdog.events.FileSystemEventHandler):
 
         self.shutdown_requested = asyncio.Event()
 
+        self.open_streams = 0
+
         self.stop_requested = threading.Event()
 
         self.publish_listener: collections.abc.Callable[[str], None] | None = None

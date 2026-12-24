@@ -115,7 +115,7 @@ agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキ�
   週次上限のこの場合を除き、どちらもその行の保存値を消すだけで、環境変数か一時指定が優先していれば実効値は変わらない。
   画面は保存できれば優先元があっても保存の結果を示し、優先元は欄の下の注記で示す。
   CLI（`--clear`と既定値と同じ値の`set`）は保存値を消したうえで、優先元が残っていれば出力にその優先元を示す。
-  終了コードは、優先元の値をCLIが既定値の表記（画面の「既定値:」の表記）と照合した結果で決まる。
+  終了コードは、CLIが優先元の値を既定値の表記（画面の「既定値:」の表記）と文字どおりに比べて決める。
   一致すれば成功で終わり、優先元が残っていて解除するまで既定値の変更に従わないことを示す。
   一致しなければ、同じ意味の別表記（`1.5x`に対する`1.50x`など）でも、優先元と解除の操作を示して終了コード2で終わる。
   `dotfiles_mode`は例外で、環境変数が優先していても警告を出して成功で終わる。
@@ -133,8 +133,8 @@ agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキ�
 
 | 保存先 | 対象の設定 |
 | --- | --- |
-| 共有（private-notesの`atk-config.json`） | [工程別モデル](claude-code-models.md#工程別モデル)（全7工程）、アカウント別設定（従量課金のアカウント名を付けた端末の週次上限を含む）、リポジトリ共通属性（編集可否・検証OS・系統・GitHub取り込み設定・短縮名）など |
-| 端末ごと（`config.json`） | 待受設定・同時実行数、cloneのパス、process-loop対象の有無、資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`gemini_credits_api_key`・`gemini_payg_api_key`・`protected_values`）、`codex_payg_provider`、従量課金のアカウント名（`claude_payg_account`・`codex_payg_account`・`gemini_payg_account`）、アカウント名がない端末の従量課金の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd`） |
+| 共有（private-notesの`atk-config.json`） | [工程別モデル](claude-code-models.md#工程別モデル)（全7工程）、アカウント別設定（従量課金のアカウント名を付けた端末の週次上限を含む）、リポジトリ共通属性（編集可否・検証OS・系統・GitHub取り込み設定・短縮名）など、次の行にない設定すべて |
+| 端末ごと（`config.json`） | cloneのパスとprocess-loopの対象の有無、待受と認証（`serve_host`・`serve_port`・`serve_auth`・`serve_encrypted_transport`・`serve_installed`）、同時実行数（`agents_concurrency`）、導入範囲（`dotfiles_mode`）、接続先のホスト（`remote_hosts`）、読み取るサービス（`ops_sources`）、この端末で動かす処理（`process_loop_service`・`weekly_meta_auto_start`・`weekly_architecture_auto_start`・`weekly_ablation_auto_start`・`weekly_research_auto_start`・`weekly_research_x_api`）、資格情報と伏せる値（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`gemini_credits_api_key`・`gemini_payg_api_key`・`protected_values`）、Codexの接続先（`codex_credits_provider`・`codex_payg_provider`）、従量課金のアカウント名（`claude_payg_account`・`codex_payg_account`・`gemini_payg_account`）、アカウント名がない端末の従量課金の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd`） |
 
 - 従量課金の週予算変更: ブラウザーでは`atk serve`の「設定」→「利用枠」から端末の行へ米ドルで入力して保存する。
   同じ従量課金アカウント名で同じprivate-notesを使う端末は1つの行にまとまり、保存した値を全端末で使う（一時指定か環境変数で上書きした端末があれば、どの端末も上書きした値と保存した値の小さい方で判定する。資格情報と接続先は共有先へ複製しない。認証の用意は[認証の用意](claude-code-connections.md#認証の用意)）
@@ -160,7 +160,7 @@ CLIの例は `atk config set private_terms '["架空の語","Qz"]'`。
 
 dotfilesのpre-pushとエージェントのgh投稿前に、大文字と小文字を区別せず部分一致で調べる。
 検出したら、表示された場所を直して再実行する。
-非公開と確認できた宛先は除く。
+非公開と確認できた宛先への送信は調べない。
 一覧が空か読めなければ未照合と表示し、送信を妨げない。
 既存のフックは自動で置き換わらない。
 dotfilesのpre-pushで `scripts/check_plugin_version.py --pre-push "$@"` のようにリモート名と送信先URLを渡しているか確認する。
@@ -185,7 +185,7 @@ dotfilesを登録した環境でprocess-loopが定期照合するのは、dotfil
 Issue・PR・Releaseの題名と本文、IssueとPRのコメント、PRのレビュー本文とレビューコメントを調べる。
 該当する投稿の場所は各リポジトリ宛ての報告UWIで知らせる。
 本文や編集履歴は自動で変更しない。
-変数や標準入力などから送った内容や、ブラウザーからの投稿は次の照合まで公開されることがある。
+変数や標準入力などから送った内容と、ブラウザーからの投稿は、投稿の前に調べられないため、次の照合で見つかるまで公開されたままになることがある。
 巡回停止中は確認できない。
 他者のリポジトリは投稿前だけが対象で、画像や添付の中は調べない。
 

@@ -462,7 +462,7 @@ HELP["atk wi verify-merge"]["description"] += (
     "\n\n作業ブランチがpush CIの対象外の場合:\n"
     "同じOIDの手動CIもpush起点のCIと同じに判定する。CI実行がなく、取り込み先のpushでCIが動くと確認できたときは、公開工程でCI成功を確認するよう情報行で示す。\n"
     "取り込み先でCIが動くと確認できないときは、対象OIDで行った同等の検証の記録を`merge_local_verification`へ絶対パスで指定する。\n"
-    "記録には`target_repo`、`commit`、実際の`argv`、`exit_code`、出力の絶対パス`output`とSHA-256の`output_sha256`、独立コンテキストレビュー返却の絶対パス`review`を含める。\n"
+    "記録には`target_repo`、`commit`、実際の`argv`、`exit_code`、出力の絶対パス`output`、独立コンテキストレビュー返却の絶対パス`review`を含める。\n"
     "独立コンテキストレビューは実行した検査の同等性を確かめ、未解決0件の対象OIDの返却へ、行頭の空白を除いた次の行を入れる。\n"
     "  同等検証記録SHA-256: <記録ファイルのSHA-256>\n"
 )

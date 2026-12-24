@@ -354,14 +354,6 @@ def _record_source(root: Path, target: Path) -> None:
     atomic_write(path, json.dumps(sources, ensure_ascii=False, sort_keys=True))
 
 
-def launch_command(root: Path, target: Path) -> list[str]:
-    """配布root内のスクリプトを、配布root外の依存環境で起動するargvを返す。
-
-    配布rootをuvのprojectに指定するとそこへ仮想環境が作成されるため、案内文もlaunch.pyを使う。
-    """
-    return launch_tool_command(root, str(target))
-
-
 def cli_environment(root: Path, environment: Mapping[str, str]) -> dict[str, str]:
     result = dict(environment)
     scripts = str(root.resolve() / "scripts")

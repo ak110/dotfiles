@@ -74,10 +74,6 @@ def find_wi_source(name: str, root: pathlib.Path) -> pathlib.Path | None:
     )
 
 
-def new_plans_root(private_notes: pathlib.Path | str | None = None) -> pathlib.Path:
-    return private_notes_root(private_notes) / NEW_PLANS_DIRECTORY
-
-
 def working_plans_root(home: pathlib.Path | str | None = None) -> pathlib.Path:
     """実行レビュー完了まで使う、Claude Codeの設定ディレクトリ配下の`plans`の絶対パスを返す。
 

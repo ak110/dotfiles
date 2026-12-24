@@ -93,9 +93,9 @@ async def _serve(root: pathlib.Path, failure: bool) -> None:
     observed_threads: list[threading.Thread] = []
     # 割当からbindまでの間に他の試験へポートを取られないよう、終了まで保持して記述子の複製を渡す。  pyfltr: allow-comment
     reserved = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    reserved.bind(("127.0.0.1", 0))
-    port = int(reserved.getsockname()[1])
     try:
+        reserved.bind(("127.0.0.1", 0))
+        port = int(reserved.getsockname()[1])
         async with watched:
             application = app.create_app(
                 notes,

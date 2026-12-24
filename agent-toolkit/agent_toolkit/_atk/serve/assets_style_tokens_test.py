@@ -150,7 +150,7 @@ def test_style_guard_accepts_shared_values_and_content_geometry() -> None:
 _RADIUS_OR_LAYER = re.compile(r"(?:^|[;{\s])((?:border(?:-[\w-]+)?-radius)|z-index)\s*:\s*([^;}]+)")
 
 
-@pytest.mark.parametrize("name", [name for name in assets.STYLES if name != "app_markdown.css"])
+@pytest.mark.parametrize("name", list(assets.STYLES))
 def test_radius_and_stacking_use_scale_tokens(name: str) -> None:
     violations = []
     for prop, value in _RADIUS_OR_LAYER.findall(_COMMENT.sub("", assets.STYLES[name])):

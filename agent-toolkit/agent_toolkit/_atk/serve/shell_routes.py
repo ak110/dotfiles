@@ -1,3 +1,4 @@
+import contextlib
 import dataclasses
 import functools
 import html
@@ -431,9 +432,30 @@ def _subscription_stream(
     return event_stream(generate())
 
 
+_STREAM_LIMIT = 128
+"""同時に開く更新通知の数。画面は1つのブラウザーで通知を共有するため、通常の利用では届かない。  pyfltr: allow-comment"""
+
+
 def event_stream(events: typing.AsyncGenerator[str]) -> quart.Response:
+    state: serve_state.ServeState = quart.current_app.config["SERVE_STATE"]
+    if state.open_streams >= _STREAM_LIMIT:
+        response = json_no_store(
+            {"error": "開いている画面が多すぎるため、更新を受け取れません。使わない画面を閉じて読み込み直してください。"}
+        )
+        response.status_code = 503
+        return response
+
+    async def counted() -> typing.AsyncGenerator[str]:
+        state.open_streams += 1
+        try:
+            async with contextlib.aclosing(events) as opened:
+                async for item in opened:
+                    yield item
+        finally:
+            state.open_streams -= 1
+
     response = quart.Response(
-        events, content_type="text/event-stream", headers={"Cache-Control": "no-store", "Connection": "keep-alive"}
+        counted(), content_type="text/event-stream", headers={"Cache-Control": "no-store", "Connection": "keep-alive"}
     )
     # pyfltr: allow-comment Quartの既定（60秒）では送信だけが打ち切られ、接続は開いたまま更新が届かなくなる。
     response.timeout = None

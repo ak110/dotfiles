@@ -7,7 +7,6 @@ import pytest
 
 from agent_toolkit._agents_server import (
     result_projection,
-    state,
 )
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -95,8 +94,8 @@ def test_activity_projection_decides_stall_by_activity_time() -> None:
 
     assert {"updated_at", "output_updated_at", "seconds_since_output"}.isdisjoint(text_silent)
     assert text_silent["seconds_since_activity"] == 0
-    assert text_silent["seconds_since_activity"] < state.STALL_NOTICE_SECONDS
-    assert inactive["seconds_since_activity"] >= state.STALL_NOTICE_SECONDS
+    assert text_silent["seconds_since_activity"] < 300
+    assert inactive["seconds_since_activity"] >= 300
     assert not unreadable
 
 
