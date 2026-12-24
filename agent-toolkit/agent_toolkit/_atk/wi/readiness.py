@@ -3,7 +3,7 @@ import datetime
 import functools
 import pathlib
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Literal
 
 from agent_toolkit._atk import config_settings
@@ -501,6 +501,7 @@ def calculate_readiness(
     branch_settings: _wi_branches.Registry | None = None,
     target_branch: str | None = None,
     resolver_cache: dict[str, str | None] | None = None,
+    landing_together: Mapping[str, Collection[str]] | None = None,
 ) -> ReadinessResult:
     if now is None:
         now = datetime.datetime.now(datetime.UTC)
@@ -682,7 +683,9 @@ def calculate_readiness(
             target
             for dependency in graph.get(entry.filename, ())
             for target in _dependency_targets(entry, dependency, entries_by_name)
-            if (target.filename, target.target_repo) in active_pairs and not published.satisfied(entry, target)
+            if (target.filename, target.target_repo) in active_pairs
+            and target.filename not in (landing_together or {}).get(entry.filename, ())
+            and not published.satisfied(entry, target)
         )
         legacy_satisfied = _legacy_dependency_is_satisfied(
             entry,
