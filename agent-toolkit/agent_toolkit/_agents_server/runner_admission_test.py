@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     admission,
     mcp_tools,
     runner,
+    runner_manager,
 )
 from agent_toolkit._common import agents_db, delivery_class
 from agent_toolkit._common.next_action import ActionableError
@@ -33,8 +34,8 @@ async def test_send_waits_for_a_seat_longer_than_its_timeout(
 ) -> None:
     """起動枠を待つ間は追送を打ち切らず、待つ間に止めた時だけ届けない。  pyfltr: allow-comment"""
     limit = 2.0
-    send = runner.RunnerManager.send_message
-    monkeypatch.setattr(runner.RunnerManager, "send_message", functools.partialmethod(send, timeout=limit))
+    send = runner_manager.RunnerManager.send_message
+    monkeypatch.setattr(runner_manager.RunnerManager, "send_message", functools.partialmethod(send, timeout=limit))
     monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
     monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
     working = 0

@@ -250,7 +250,7 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
             assert session.live_child_session_ids == {"child"}
             assert not session.result_available
             session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-            pending = await manager_conversation.wait(manager)
+            pending = await manager_conversation.wait(manager, once=True)
             assert pending["status"] in {"starting", "running"}
             await backend._handle_notification(_completed_turn(session))
             result = await manager_conversation.wait(manager)

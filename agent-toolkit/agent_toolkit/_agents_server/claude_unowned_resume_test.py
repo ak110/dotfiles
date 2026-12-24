@@ -104,7 +104,6 @@ async def test_ended_claude_reply_without_init_can_be_waited_for_and_recovered(
         ) as backend,
     ):
         install_backend(manager, "claude", backend)
-        manager_conversation.WAIT_SECONDS[manager] = 1
         writer = manager._status_writer
         assert writer is not None
         await writer.activate_async()

@@ -471,10 +471,12 @@ def _decision_schema() -> dict[str, Any]:
 
 
 _FIELD_NOTES = {
+    "snapshot": "許可と利用枠の観測。observationsのreset_countが、Codexのリセット権の在庫（nullは未観測）",
     "catalogs": "接続ごとのモデル一覧。nullの接続は取得できなかったので候補にしない",
     "model_observations": "接続ごとに観測したモデルの受理と不受理",
     "demand": "工程ごとの需要と枠の見込み",
-    "codex_global_resets": "nullは、自動リセットを許可していない時の正常な値",
+    "codex_global_resets": "全体リセットの外部の予測。補助の情報で、必須の観測ではない。"
+    "nullは、自動リセットを許可していない（取得しない）か、取得できなかったことを示し、どちらでも判断を保存できる",
     "active_wis": "進行中のWI。空の配列は0件",
 }
 

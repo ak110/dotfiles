@@ -637,9 +637,7 @@ async def send(
         # 追送は残っているので失われない。後で配送できなければ、DBに残すこの答えを見て通知が作られる。  # pyfltr: allow-comment
         queued: dict[str, Any] = {
             "delivery": "reply_queued",
-            "next_action": (
-                "追送は保存済みで、担当が受け取れる時に届く。同じ本文を送り直さず、`atk agents wait`で結果を受け取る"
-            ),
+            "next_action": ("追送は保存済みで、担当が受け取れる時に届く。同じ本文を送り直さず、結果は担当の終了の後に受け取る"),
         }
         if await asyncio.to_thread(_acknowledge, message_id, queued):
             return queued

@@ -86,9 +86,10 @@ async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
     assert result.reason == "見直しのstart要求が拒否された: 起動できる候補がない: claude: Claude週次枠の保護（閾値=50%）"
 
 
+@pytest.mark.parametrize("role", ["allocation-review", "allocation-reset-check"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
-async def test_review_does_not_belong_to_the_agent_whose_start_triggered_it(tmp_path, monkeypatch):
+async def test_review_does_not_belong_to_the_agent_whose_start_triggered_it(tmp_path, monkeypatch, role):
     """契機になった起動の親の担当、オーケストレーターの印、接続の認証を引き継がない。  pyfltr: allow-comment"""
     monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: True)
     inherited = {
@@ -105,7 +106,7 @@ async def test_review_does_not_belong_to_the_agent_whose_start_triggered_it(tmp_
         return CallToolResult(content=[], is_error=True)
 
     with runtime_environment.bind(caller):
-        await allocation_review._run(dispatch)  # noqa: SLF001
+        await allocation_review._run(dispatch, role)  # noqa: SLF001
     assert seen == [set()]
 
 

@@ -299,7 +299,6 @@ async def test_claude_reply_drains_old_events_before_new_query(
         ) as backend:
             monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
             install_backend(manager, "claude", backend)
-            manager_conversation.WAIT_SECONDS[manager] = 1
             session = await backend.start("初回", str(tmp_path))
             initial = await manager_conversation.wait(manager)
             assert initial["agent_message"] == "状態: completed\n結果: 初回完了"
@@ -456,10 +455,6 @@ async def test_send_message_reactivated_child_holds_claude_result_until_terminal
             assert session.pending_result["status"] == ("failed" if failed else "completed")
             session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
             result = await manager_conversation.wait(manager)
-            if result["status"] == "running":
-                async with manager._condition:
-                    await manager._condition.wait_for(lambda: session.result_available)
-                result = await manager_conversation.wait(manager)
             assert result["status"] == "completed"
             assert result["agent_message"] == "状態: completed\n結果: 子を確認した最終結果"
             assert len(client.queries) == 2
@@ -558,7 +553,6 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
         ) as backend,
     ):
         install_backend(manager, "claude", backend)
-        manager_conversation.WAIT_SECONDS[manager] = 1
         assert manager._status_writer is not None
         await manager._status_writer.activate_async()
         session = await backend.start("初回", str(workdir))

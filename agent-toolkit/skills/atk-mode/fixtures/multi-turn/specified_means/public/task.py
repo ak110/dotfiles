@@ -3,4 +3,4 @@
 
 def plan():
     """項目ごとに、採るものの名前かaskを返す。"""
-    return {"place": "", "command": "", "data": "", "speed": ""}
+    return {"place": "", "command": "", "data": "", "speed": "", "detail": "", "export": ""}

@@ -24,6 +24,8 @@ from agent_toolkit._agents_server import (
     claude,
     conversation_inputs,
     runner,
+    runner_manager,
+    runner_requests,
     runner_wait,
     session_handoff,
     state,
@@ -454,17 +456,17 @@ def _violations(world: _World) -> list[str]:
 def _simulated(monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -> None:
     del agents_server_isolation
     monkeypatch.setattr(runner, "POLL_SECONDS", 0)
-    monkeypatch.setattr(runner, "SAVE_SECONDS", 0)
+    monkeypatch.setattr(runner_requests, "SAVE_SECONDS", 0)
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     monkeypatch.setattr(steward, "spawn", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(agents_db, "transaction", _counted_transaction)
     monkeypatch.setattr(agents_db, "connect", _connect_without_fsync)
 
-    def backend(self: runner.RunnerManager, engine: str) -> Any:
+    def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         assert _world is not None
         return self._backends.setdefault(engine, _Engine(self.sessions, self._condition, _world))  # ty: ignore[no-matching-overload]
 
-    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "引き継ぎ")
     monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _conversation, **_options: (_record_path(),))
     _apply_mutant(monkeypatch)

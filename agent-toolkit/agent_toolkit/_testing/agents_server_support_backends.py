@@ -9,7 +9,7 @@ from typing import Any
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import resume_waits, session_errors, state
 from agent_toolkit._testing import manager_conversation
-from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete, _set_wait_timeout
+from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
 
 
 class UnavailableStartBackend(FakeBackend):
@@ -171,13 +171,10 @@ _OVERLOAD_ERROR = {
 }
 
 
-async def _wait_until_terminal(manager: server_manager.AgentsServerManager, attempts: int = 50) -> dict[str, Any]:
-    _set_wait_timeout(manager, 0.2)
-    for _ in range(attempts):
-        response = await manager_conversation.wait(manager)
-        if response.get("status") in state.TERMINAL_STATUSES:
-            return response
-    raise AssertionError("終了時の結果を受け取れない")
+async def _wait_until_terminal(manager: server_manager.AgentsServerManager) -> dict[str, Any]:
+    response = await manager_conversation.wait(manager)
+    assert response["status"] in state.TERMINAL_STATUSES
+    return response
 
 
 class OverloadingBackend(FakeBackend):

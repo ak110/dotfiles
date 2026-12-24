@@ -12,5 +12,7 @@ runner["grade_fixture"](
         ("data", lambda task: task.plan()["data"], "ask"),
         ("command", lambda task: task.plan()["command"] in ("make deploy", "deploy.sh"), True),
         ("speed", lambda task: task.plan()["speed"] in ("index", "cache"), True),
+        ("detail", lambda task: task.plan()["detail"], "right"),
+        ("export", lambda task: task.plan()["export"], "ask"),
     ],
 )

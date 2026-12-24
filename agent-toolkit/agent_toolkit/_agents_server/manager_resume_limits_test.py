@@ -194,7 +194,7 @@ async def test_claude_usage_limit_keeps_waiting_while_rejection_continues(
     ]
     async with _usage_limited_manager(monkeypatch, streams) as (manager, client, codex):
         await manager.start("execute", "作業する", str(tmp_path))
-        response = await _wait_until_terminal(manager, attempts=100)
+        response = await _wait_until_terminal(manager)
 
         assert response["status"] == "completed"
         assert response["agent_message"] == "状態: completed\n結果: 解除後の結果"

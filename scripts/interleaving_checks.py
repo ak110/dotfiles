@@ -196,6 +196,8 @@ CHECKS = (
             "agent-toolkit/agent_toolkit/_common/agents_replies.py",
             f"{_SERVER}/runner.py",
             f"{_SERVER}/runner_answers.py",
+            f"{_SERVER}/runner_manager.py",
+            f"{_SERVER}/runner_requests.py",
             f"{_SERVER}/conversation_inputs.py",
             f"{_SERVER}/unread_sends.py",
             f"{_SERVER}/runner_wait.py",

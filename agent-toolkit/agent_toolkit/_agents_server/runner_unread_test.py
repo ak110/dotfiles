@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import claude, mcp_tools, runner
+from agent_toolkit._agents_server import claude, mcp_tools, runner, runner_manager
 from agent_toolkit._agents_server.runner_test import _AGENT, _create
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
 from agent_toolkit._common import agents_db, agents_replies, delivery_class, message_format, session_record_paths
@@ -210,7 +210,7 @@ async def test_unread_send_survives_the_switch_of_the_connection(
         clients.append(Client([messages]))
         return clients[-1]
 
-    def backend(self: runner.RunnerManager, engine: str) -> Any:
+    def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         return self._backends.setdefault(
             engine,
             claude.ClaudeServerManager(self.sessions, self._condition, client_factory=factory, publish_registry=False),
@@ -230,7 +230,7 @@ async def test_unread_send_survives_the_switch_of_the_connection(
         accept(self)
 
     monkeypatch.setattr(runner.Runner, "_accept", steered_before_the_failure)
-    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
     _create(tmp_path)
     assert await asyncio.to_thread(runner.run, _AGENT) == 0
     assert len(clients) == 2 and sum(query.count("追加の指示") for query in clients[1].queries) == 1

@@ -16,6 +16,8 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 COMMAND_TIMEOUT_SECONDS = 1500.0
 """コマンドの仕事1回の上限。次の期日（最短30分）より前に打ち切って失敗を届ける。  pyfltr: allow-comment"""
+REVIEW_SECONDS = 24 * 3600.0
+"""理由と対象が変わらない結果を、オーケストレーターの判断を見直させるためにもう一度渡すまでの時間。  pyfltr: allow-comment"""
 
 
 class Commands:
@@ -134,6 +136,24 @@ class Commands:
         assert isinstance(result, CommandResult)
         self._finish_command(key, result)
 
+    def _hands_over(self, key: str, result: CommandResult, now: float) -> bool:
+        """結果をオーケストレーターへ渡すかを決め、渡す理由と対象を記録する。  pyfltr: allow-comment
+
+        判断を済ませた同じ公開待ちを30分ごとに渡すと、1日48回の起こしが同じ判断を繰り返した（2026年12月24日）。
+        失敗のように`subject`のない結果は毎回渡し、記録も変えない。
+        """
+        handed = self.state.periodic_handed
+        if not result.handoff:
+            handed.pop(key, None)
+            return False
+        if result.subject is None:
+            return True
+        previous = handed.get(key)
+        if previous is not None and previous["subject"] == result.subject and now - previous["at"] < REVIEW_SECONDS:
+            return False
+        handed[key] = {"subject": result.subject, "at": now}
+        return True
+
     def _finish_command(self, key: str, result: CommandResult) -> None:
         """実施を記録してから、渡す結果を項目にする。途中で落ちても、同じ実行から同じ項目を作り直す。  pyfltr: allow-comment"""
         st = self.state
@@ -141,7 +161,8 @@ class Commands:
         merge_check_only = run.get("merge_check_only", False)
         if not merge_check_only:
             self._record_command(key, run["at"])
-        if result.handoff and not merge_check_only:
+        handed = not merge_check_only and self._hands_over(key, result, run["at"])
+        if handed:
             item = self._queue_result(key, run["id"], result.text)
             if result.urgent:
                 item["urgent"] = True
@@ -150,7 +171,7 @@ class Commands:
             actual, observed = counts.get("処理量"), counts.get("観測時刻")
             if actual is not None and observed is not None:
                 st.last_throughput = {"count": actual, "at": observed}
-            if result.handoff and not merge_check_only:
+            if handed:
                 st.pending[-1].update(queue_counts=counts, previous=st.delivered_queue.get("queue"))
                 if actual is None:
                     st.pending[-1]["last_throughput"] = st.last_throughput

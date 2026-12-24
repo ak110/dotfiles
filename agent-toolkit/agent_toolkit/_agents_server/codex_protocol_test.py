@@ -104,7 +104,6 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
                 assert "authentication denied" not in public
             else:
                 started = await root.start("codex:gpt-6-sol/high", "作業", str(tmp_path))
-                manager_conversation.WAIT_SECONDS[root] = 3
                 result = await manager_conversation.wait(root)
                 assert result["status"] == "failed"
                 public = json.dumps(

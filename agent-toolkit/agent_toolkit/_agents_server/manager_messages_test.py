@@ -379,7 +379,7 @@ async def test_send_message_keeps_previous_result_after_wait_without_result(tmp_
         session = state.SessionState("thread-1", str(tmp_path), engine="codex")
         manager.sessions[session.session_id] = session
 
-        assert "agent_message" not in await manager_conversation.wait(manager)
+        assert "agent_message" not in await manager_conversation.wait(manager, once=True)
         _complete(session, message="未回収結果")
         response = await manager.send_message(session.session_id, "続行")
 
