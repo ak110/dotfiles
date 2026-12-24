@@ -269,7 +269,7 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
   `test-windows (tests, 1/2)`と`(tests, 2/2)`は`windows` markerの試験を分けて実行する。
   `test-windows (codex, atk-launcher)`はCodex統合・公開ランチャー・`rust/atk-launcher/`の検証、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
-- `test-linux`: 旧版を適用して候補へ更新する工程と、新規導入・主要ファイルを確認する工程を、1つのjobで順に実行する。
+- `test-linux`: 旧版を適用して候補へ更新する工程と、新規導入・主要ファイルを確認する工程と、PowerShellスクリプトの静的検査を、1つのjobで順に実行する。
   更新が失敗しても新規導入は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`）と終了コードで見分ける。
   `common-ci-owner` の理由から実処理を行うrunを特定し、失敗したjobのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
 - `rust-lint`: `rust/claude-statusline/`と`rust/atk-launcher/`（Linux）のcargoによる検証。
