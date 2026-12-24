@@ -12,7 +12,7 @@ import pytest
 from agent_toolkit._agents_server import claude, mcp_tools, runner
 from agent_toolkit._agents_server.runner_test import _AGENT, _create
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
-from agent_toolkit._common import agents_db, delivery_class, message_format, session_record_paths
+from agent_toolkit._common import agents_db, agents_replies, delivery_class, message_format, session_record_paths
 from agent_toolkit._testing.agents_server_support import AssistantMessage, FakeClaudeClient, ResultMessage, SystemMessage
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -62,7 +62,7 @@ async def test_send_left_at_the_end_of_the_turn_is_delivered_once(
         agent_id = (await start_explore(manager, caller))["session_id"]
         assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
         (sent,) = _sends(agent_id)
-        assert sent["consumed_at"] is None and agents_db.sent_mark(sent) == "accepted"
+        assert sent["consumed_at"] is None and agents_replies.sent_mark(sent) == "accepted"
         if answered is not None:
             with record.open("a", encoding="utf-8") as stream:
                 stream.write(_line("user", message_format.request_marker(sent["id"])))
@@ -71,7 +71,7 @@ async def test_send_left_at_the_end_of_the_turn_is_delivered_once(
         place.release.set()
         await ended(agent_id)
     (sent,) = _sends(agent_id)
-    assert sent["consumed_at"] is not None and agents_db.sent_mark(sent) == "accepted"
+    assert sent["consumed_at"] is not None and agents_replies.sent_mark(sent) == "accepted"
     assert len(place.prompts) == (2 if answered else 3)
     if not answered:
         assert ("追加の指示" if answered is None else runner._CONTINUE) in place.prompts[-1]
