@@ -15,9 +15,9 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import launch_requests, manager, mcp_tools, record_paths, state, status_file
+from agent_toolkit._agents_server import launch_requests, manager, mcp_tools, record_paths, shared_roots, state
 from agent_toolkit._common import task_documents
-from agent_toolkit._testing import agents_server_support, manager_conversation
+from agent_toolkit._testing import agents_server_support, legacy_status_files, manager_conversation
 from agent_toolkit._testing.helpers import delivery_payload
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
@@ -106,13 +106,12 @@ async def test_task_record_reaches_public_evidence(
 ) -> None:
     monkeypatch.setenv("CLAUDECODE", "1")
     records = {name: _write_record(tmp_path, engine, name) for name in ("direct-parent", "ancestor", "other", "self")}
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
-        status_file.StatusFileIdentity("ancestor", "nested-writer.json", "direct-parent"),
+        shared_roots.StatusFileIdentity("ancestor", "nested-writer.json", "direct-parent"),
         state_root=tmp_path / "state",
-        aggregate_seconds=0,
     )
-    async with manager.AgentsServerManager(writer) as current:
+    async with legacy_status_files.serving(writer) as current:
         backend = _ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
@@ -217,9 +216,8 @@ async def test_task_record_reaches_public_observation_evidence(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], engine: str
 ) -> None:
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("CODEX_THREAD_ID", "observation-parent")
     transcript = _write_observation_record(tmp_path, engine)
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager(launcher="observation-parent") as current:
         backend = _ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
@@ -299,9 +297,8 @@ async def test_task_starts_with_record_shortage_without_substitute(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, availability: str
 ) -> None:
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
-    if availability != "unresolved":
-        monkeypatch.setenv("CODEX_THREAD_ID", "direct-parent")
-    async with manager.AgentsServerManager(None) as current:
+    launcher = None if availability == "unresolved" else "direct-parent"
+    async with manager.AgentsServerManager(launcher=launcher) as current:
         backend = _ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
@@ -313,7 +310,6 @@ async def test_task_starts_with_record_shortage_without_substitute(
             return record_paths.SessionRecord(engine, candidates) if availability == "ambiguous" else None
 
         monkeypatch.setattr(record_paths, "find_session_record", find_record)
-        monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
         started = await _start_task(monkeypatch, tmp_path, "request=github.com/example/repository=awi=記録を取得しない観測")
         assert started["session_id"] == "claude-session"
         context = _context(backend.prompts[0], tmp_path)

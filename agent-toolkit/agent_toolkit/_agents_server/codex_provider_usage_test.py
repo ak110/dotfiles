@@ -139,7 +139,7 @@ async def test_provider_recovery_delivery_failure_publishes_original_result(monk
     async def unavailable(_session, _prompt, **_kwargs):
         raise OSError("資源案内を読み取れない")
 
-    async with manager.AgentsServerManager(None) as owner:
+    async with manager.AgentsServerManager() as owner:
         session = state.SessionState("provider-delivery", str(tmp_path), engine="codex", announced=True)
         original = {"status": "failed", "agent_message": "元の失敗", "error": {"message": "connection rejected"}}
         session.hold_result(turn_state.CodexProviderWait(original))

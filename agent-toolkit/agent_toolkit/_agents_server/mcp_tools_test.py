@@ -10,12 +10,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import mcp_tools, shared_roots, state, status_file, tool_names
+from agent_toolkit._agents_server import mcp_tools, shared_roots, state, tool_names
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import completion_exit, function_hook_requests
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     UnavailableStartBackend,
@@ -187,7 +186,7 @@ async def test_send_message_returns_label_of_delivered_session(
         assert (resumed_after_expiry["delivery"], resumed_after_expiry["label"]) == ("reply_started", "add-wi-568")
 
         _complete(manager.sessions[second_id])
-        await manager.stop(second_id)
+        await manager_conversation.release(manager, second_id)
         resumed_after_stop = await mcp_tools.send_message(second_id, "続行")
         assert (resumed_after_stop["delivery"], resumed_after_stop["label"]) == ("reply_started", "add-wi-569")
 
@@ -252,12 +251,12 @@ async def test_success_response_key_sets_for_all_tools(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
         shared_roots.StatusFileIdentity("root-session", "root.json", None),
         state_root=tmp_path,
     )
-    async with server_manager.AgentsServerManager(writer) as manager:
+    async with legacy_status_files.serving(writer) as manager:
         _install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))
         monkeypatch.setattr(
             _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("codex", "model", "high")]
@@ -276,7 +275,6 @@ async def test_success_response_key_sets_for_all_tools(
             "model",
             "effort",
             "model_type",
-            "root_session_id",
             "launch_preference",
         }
         assert started.keys() == start_keys
@@ -289,7 +287,7 @@ async def test_success_response_key_sets_for_all_tools(
 
         session_id = str(started["session_id"])
         session = manager.sessions[session_id]
-        assert (await manager.send_message(session_id, "追加指示")).keys() == {"delivery", "label", "root_session_id"}
+        assert (await manager.send_message(session_id, "追加指示")).keys() == {"delivery", "label"}
         session.turn_id = "turn-1"
         assert (await manager.kill(session_id, timeout=0)).keys() == {"status", "kill_requested"}
 
@@ -307,17 +305,16 @@ async def test_success_response_key_sets_for_all_tools(
             "launch_identity",
             "observed_identity",
         }
-        assert await manager.stop(terminal_id) == {}
 
 
 @pytest.mark.asyncio
 async def test_send_message_tool_returns_same_root_as_list(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
         shared_roots.StatusFileIdentity("root-session", "root.json", None),
         state_root=tmp_path,
     )
-    async with server_manager.AgentsServerManager(writer) as manager:
+    async with legacy_status_files.serving(writer) as manager:
         manager_conversation.use(monkeypatch, manager)
         session = state.SessionState("thread-1", str(tmp_path), engine="codex")
         _install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))

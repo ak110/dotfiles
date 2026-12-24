@@ -15,8 +15,7 @@ from agent_toolkit._atk import (
     lane_integration_input,
     lane_records,
 )
-from agent_toolkit._common import session_registry
-from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing import git_repository, legacy_registry, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
@@ -179,7 +178,7 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
         # 割当のWIを別の会話がリース中なら、統合を拒否する。  pyfltr: allow-comment
         hold_leases(monkeypatch, {"20261023-000000-001.md": "foreign"})
     else:
-        session_registry.publish("child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree))
+        legacy_registry.publish("child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree))
     code, _result, _stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 2
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == old_head

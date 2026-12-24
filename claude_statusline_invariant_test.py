@@ -1,8 +1,9 @@
 """statusline（`rust/claude-statusline/`）が他の領域と共有する契約の一致を検証する。
 
-- agent-toolkitの`status_file.py`が書く状態ファイルの版・期限・キー・状態ディレクトリの構成が、
+- agent-toolkitが読む古い状態ファイルの版・期限・キー・状態ディレクトリの構成が、
   Rust側のテストも読むfixture`rust/claude-statusline/testdata/agents_server_state.json`と一致する
 - `release-statusline.yaml`が公開する配布物の名前が、`pytools/_internal/setup_statusline_binary.py`の取得する名前と一致する
+pyfltr: allow-comment
 """
 
 import json
@@ -11,7 +12,9 @@ import shlex
 
 import pytest
 import yaml
-from agent_toolkit._agents_server import context_usage, state, status_file
+from agent_toolkit._agents_server import context_usage, shared_layout, shared_roots, state
+from agent_toolkit._common import status_reader
+from agent_toolkit._testing import legacy_status_files
 
 from pytools._internal import setup_statusline_binary
 
@@ -22,11 +25,8 @@ _RELEASE_WORKFLOW = _ROOT / ".github" / "workflows" / "release-statusline.yaml"
 
 
 @pytest.mark.asyncio
-async def test_status_file_writer_matches_state_fixture(tmp_path: pathlib.Path) -> None:
-    """書き込み側の版・ハートビートの期限・キーがstatuslineの読み取り側と共有するfixtureと一致する。
-
-    書き込み側だけを変えると、statuslineは版の不一致か必須キーの欠落でその状態ファイルの行を表示しなくなる。
-    """
+async def test_status_file_matches_state_fixture(tmp_path: pathlib.Path) -> None:
+    """古い状態ファイルの版・期限・キーが、statuslineと共有するfixtureと一致する。  pyfltr: allow-comment"""
     contract = json.loads(_STATE_CONTRACT.read_text(encoding="utf-8"))
     example = contract["example"]["sessions"][0]
     session = state.SessionState(example["session_id"], str(tmp_path))
@@ -38,27 +38,24 @@ async def test_status_file_writer_matches_state_fixture(tmp_path: pathlib.Path) 
     session.label = example["label"]
     session.announced = True
     context_usage.record_context_usage(session, example["context_tokens"], example["context_window"])
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {session.session_id: session},
-        status_file.StatusFileIdentity("root-session", "root.json", "host-session"),
+        shared_roots.StatusFileIdentity("root-session", "root.json", "host-session"),
         state_root=tmp_path,
     )
 
-    writer.activate()
-    try:
-        written = json.loads(writer.path.read_text(encoding="utf-8"))
-    finally:
-        writer.deactivate()
+    writer.flush()
+    written = json.loads(writer.path.read_text(encoding="utf-8"))
 
     assert written["version"] == contract["version"]
-    assert contract["heartbeat_expiry_seconds"] == status_file.HEARTBEAT_EXPIRY_SECONDS
+    assert contract["heartbeat_expiry_seconds"] == status_reader.HEARTBEAT_EXPIRY_SECONDS
     assert sorted(written) == sorted(contract["state_file_keys"])
     assert sorted(written["sessions"][0]) == sorted(contract["session_keys"])
 
 
 def test_state_directory_layout_matches_state_fixture() -> None:
     contract = json.loads(_STATE_CONTRACT.read_text(encoding="utf-8"))
-    directory = status_file.status_directory("root-1")
+    directory = shared_layout.status_directory("root-1")
     expected = [("root-1" if part == "<root_session_id>" else part) for part in contract["state_directory"]]
 
     assert list(directory.parts[-len(expected) :]) == expected

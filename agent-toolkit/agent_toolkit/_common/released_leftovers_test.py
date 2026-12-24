@@ -9,7 +9,8 @@ import pytest
 
 from agent_toolkit._common import released_leftovers, session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing.service_index_support import own_as
+from agent_toolkit._testing import legacy_registry
+from agent_toolkit._testing.legacy_registry import own_as
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -37,9 +38,9 @@ def _owner() -> ProcessIdentity:
 
 
 def _publish(session_id: str, cwd: pathlib.Path, cli: ProcessIdentity, state_root: pathlib.Path) -> None:
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         cwd=str(cwd),
         processes=(_owner(), cli),
         state_root=state_root,
@@ -60,9 +61,9 @@ def test_live_cli_of_explicitly_stopped_registry_is_not_reported(tmp_path, monke
     own_as(monkeypatch, _INSTANCE)
     child, cli = spawn()
     _publish("expired", tmp_path, cli, tmp_path)
-    assert session_registry.release("expired", reason="retention_expired", state_root=tmp_path)
+    legacy_registry.release("expired", reason="retention_expired", state_root=tmp_path)
     _publish("stopped", tmp_path, cli, tmp_path)
-    assert session_registry.release("stopped", reason="stopped", state_root=tmp_path)
+    legacy_registry.release("stopped", reason="stopped", state_root=tmp_path)
     assert set(_found(tmp_path)) == {"expired"}
     child.kill()
     child.wait()
@@ -83,7 +84,7 @@ def test_live_cli_of_released_registry_is_reported_with_its_location(tmp_path, m
     workdir = tmp_path / "work"
     workdir.mkdir()
     _publish("released", workdir, cli, tmp_path)
-    assert session_registry.release("released", reason="retention_expired", state_root=tmp_path)
+    legacy_registry.release("released", reason="retention_expired", state_root=tmp_path)
     payload = json.loads((session_registry.registry_directory(tmp_path) / "released.json").read_text(encoding="utf-8"))
     assert not {"processes", "cwd"} & payload.keys()
     if not resume_info:
@@ -145,15 +146,15 @@ def test_unreleased_reused_and_in_use_processes_are_not_reported(tmp_path, spawn
     # 同じ親（このプロセス）が起動した別の子へpidが再利用された状態を、起動時刻と起動識別の違いで作る。  # pyfltr: allow-comment
     reused = ProcessIdentity(other.pid, other.create_time - 100.0, None if other.start_id is None else other.start_id + "0")
     _publish("reused", tmp_path, reused, tmp_path)
-    assert session_registry.release("reused", reason="retention_expired", state_root=tmp_path)
+    legacy_registry.release("reused", reason="retention_expired", state_root=tmp_path)
 
     # 所有が別の世代へ移った実行中の委譲先が、同じCLIを解放していない登録で使い続ける。  # pyfltr: allow-comment
     _moved_child, moved_cli = spawn()
     _publish("released-before-move", tmp_path, moved_cli, tmp_path)
-    assert session_registry.release("released-before-move", reason="retention_expired", state_root=tmp_path)
-    session_registry.publish(
+    legacy_registry.release("released-before-move", reason="retention_expired", state_root=tmp_path)
+    legacy_registry.publish(
         "running",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         cwd=str(tmp_path),
         processes=(_owner(), moved_cli),
         state_root=tmp_path,

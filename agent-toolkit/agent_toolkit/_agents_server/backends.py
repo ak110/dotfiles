@@ -13,7 +13,7 @@ import pathlib
 import sys
 import sysconfig
 import typing
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._agents_server import antigravity as antigravity_backend
@@ -130,19 +130,16 @@ def create_backend(
     root_session_id: str | None,
     log_directory: pathlib.Path | None,
     validate_session_id: IdentityValidator | None = None,
-    before_held_reply: Callable[[SessionState], Awaitable[None]] | None = None,
-    on_held_reply_undelivered: Callable[[str, str, str, str], None] | None = None,
 ) -> Backend:
     """engine名に対応するbackendを生成する。
 
     `expire_session`はClaudeのbackendだけが使う。  pyfltr: allow-comment
-    `log_directory`・`before_held_reply`・`on_held_reply_undelivered`はAntigravityのbackendだけが使う。  pyfltr: allow-comment
+    `log_directory`はAntigravityとOpenCodeのbackendだけが使う。  pyfltr: allow-comment
     """
     if engine == CODEX_ENGINE:
         return codex_backend.AppServerManager(
             sessions,
             condition,
-            publish_registry=True,
             root_session_id=root_session_id,
             validate_session_id=validate_session_id,
         )
@@ -151,27 +148,21 @@ def create_backend(
             sessions,
             condition,
             expire_session=expire_session,
-            publish_registry=True,
             root_session_id=root_session_id,
             validate_session_id=validate_session_id,
         )
     if engine == "agy":
-        backend = antigravity_backend.AntigravityManager(
+        return antigravity_backend.AntigravityManager(
             sessions,
             condition,
-            publish_registry=True,
             log_directory=log_directory,
             root_session_id=root_session_id,
             validate_session_id=validate_session_id,
         )
-        backend.before_held_reply = before_held_reply
-        backend.on_held_reply_undelivered = on_held_reply_undelivered
-        return backend
     if engine == "opencode":
         return opencode_backend.OpenCodeManager(
             sessions,
             condition,
-            publish_registry=True,
             log_directory=log_directory / "opencode" if log_directory is not None else None,
             root_session_id=root_session_id,
             validate_session_id=validate_session_id,

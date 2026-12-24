@@ -210,7 +210,7 @@ async def test_start_rejects_invalid_label_before_preparing_session(
     def unexpected_manager() -> None:
         pytest.fail("形式外の担当名で起動処理に到達してはいけない")
 
-    monkeypatch.setattr(mcp_tools, "_manager", unexpected_manager)
+    monkeypatch.setattr(mcp_tools, "_caller", unexpected_manager)
     inputs = {
         "task": {"subagent_md_path": "exec"},
         "delegate": {"prompt": "監査", "model_type": "chores"},

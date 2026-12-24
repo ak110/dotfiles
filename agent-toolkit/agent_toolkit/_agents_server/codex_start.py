@@ -220,7 +220,6 @@ class CodexStartMixin:
             effort=effort,
             engine="codex",
             turn_seq=1,
-            publish_registry=self._publish_registry,
             prompt=request_prompt if request_prompt is not None else prompt,
             result_contract_recovery_consumed=result_contract_recovery_consumed,
             codex_model_provider=(thread_response.get("modelProvider") or selection.primary) if selection else None,
@@ -253,9 +252,7 @@ class CodexStartMixin:
                 await self._mark_turn_start_ambiguous(session, exc, client)
             else:
                 await self._mark_failed(session, exc)
-            await session.drain_registration()
             return session
-        await session.drain_registration()
         return session
 
     async def _start_thread(
@@ -461,7 +458,6 @@ class CodexStartMixin:
             engine="codex",
             turn_seq=turn_seq + 1,
             fast_mode=fast_mode,
-            publish_registry=self._publish_registry,
             prompt=request_prompt if request_prompt is not None else prompt if isinstance(prompt, str) else handoff_prompt,
             result_contract_recovery_consumed=result_contract_recovery_consumed,
             codex_model_provider=model_provider,
@@ -500,7 +496,6 @@ class CodexStartMixin:
                 if not session.codex_start_requested:
                     prompt.before_send_error = before_send_error("thread/resume", exc)
                 await self._mark_failed(session, exc, followup=True)
-        await session.drain_registration()
         return session
 
     async def _cancel_resume(self: CodexManager, session: SessionState) -> None:

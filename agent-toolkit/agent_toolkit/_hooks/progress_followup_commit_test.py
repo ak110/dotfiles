@@ -14,7 +14,7 @@ from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import lease, listing, progress_source, snapshot
 from agent_toolkit._common import session_registry, session_state
 from agent_toolkit._hooks import rules_context
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
 
 _REPO = "github.com/example/foo"
@@ -94,9 +94,9 @@ def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(pro
     )
     process = session_registry.ProcessIdentity.of(os.getpid())
     assert process is not None
-    session_registry.publish(
+    legacy_registry.publish(
         worker,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         cwd=str(repo),
         owner_root_session_id=predecessor,
         processes=(process, process),

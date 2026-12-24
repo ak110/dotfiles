@@ -16,7 +16,7 @@ import pytest
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import codex_rpc
 from agent_toolkit._common import process_identity, process_scan, process_tree, session_registry
-from agent_toolkit._testing import codex_app_server_support, late_descendant
+from agent_toolkit._testing import codex_app_server_support, late_descendant, legacy_registry, manager_conversation
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
 
 # backendの内部境界を直接検証する。
@@ -80,7 +80,7 @@ async def test_close_reclaims_app_server_and_mcp_when_reader_and_term_stall(
 
         monkeypatch.setattr(subject.lifetime, "wait_for_shutdown", bounded_wait)
         try:
-            await manager.stop(session_id)
+            await manager_conversation.release(manager, session_id)
             assert not fake.alive(server_pid)
             assert not any(fake.alive(pid) for pid in mcp_pids)
         finally:
@@ -155,7 +155,7 @@ async def test_stop_reclaims_late_descendant_with_short_lived_parent(
         else:
             late_descendant.arm(work, monkeypatch.setattr)
         try:
-            await manager.stop(session_id)
+            await manager_conversation.release(manager, session_id)
         finally:
             # 対照版が失敗した場合も、試験自身のholderを確認後に回収する。
             await asyncio.to_thread(late_descendant.assert_released, work)
@@ -196,9 +196,9 @@ async def test_force_kill_reclaims_grandchild_and_resumes_thread(
             server_pid, mcp_pids = fake.server_pid(session_id), fake.mcp_pids(session_id)
             assert server_pid in {parent.pid for parent in grandchild.parents()[1:]}
             child_id = "force-descendant"
-            session_registry.publish(
+            legacy_registry.publish(
                 child_id,
-                state=session_registry.PublicationState.from_status("running", result_available=False),
+                state=legacy_registry.PublicationState.from_status("running", result_available=False),
                 engine="claude",
                 cwd=str(tmp_path),
                 model="haiku",

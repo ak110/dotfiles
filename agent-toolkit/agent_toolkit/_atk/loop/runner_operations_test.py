@@ -22,7 +22,7 @@ from agent_toolkit._common import (
     storage_locations,
 )
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing import process_loop_snapshot_support, subprocess_diagnostics
+from agent_toolkit._testing import legacy_registry, process_loop_snapshot_support, subprocess_diagnostics
 
 
 @pytest.mark.parametrize(
@@ -192,9 +192,9 @@ def test_supervisor_reads_the_ended_orchestrator_then_wakes_it(tmp_path: pathlib
     monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(tmp_path / "state-fixture"))
     fake = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, fake)
-    session_registry.publish(
+    legacy_registry.publish(
         orchestrator,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         engine="claude",
         cwd=str(tmp_path),
         turn_seq=1,

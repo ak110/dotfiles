@@ -13,7 +13,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
 if TYPE_CHECKING:
-    from agent_toolkit._agents_server.manager import AgentsServerManager
+    from agent_toolkit._agents_server.caller_conversation import CallerConversation
     from agent_toolkit._agents_server.service_start_requests import StartRequests
 
 
@@ -31,7 +31,7 @@ class _Skipped(TypedDict):
 class _HandoffResponse(TypedDict):
     sessions: list[_Received]
     skipped: list[_Skipped]
-    root_session_id: NotRequired[str]
+    root_session_id: str
     warnings: NotRequired[list[str]]
 
 
@@ -120,7 +120,7 @@ class ServiceHandoff:
     async def _handoff_sessions(
         self,
         successor: str,
-        manager: AgentsServerManager,
+        caller: CallerConversation,
         *,
         predecessor: str | None,
         identifier: str | None,
@@ -200,10 +200,11 @@ class ServiceHandoff:
         finally:
             if refresh_statusline and not inspect:
                 statusline_current = await run_file_operation(ownership.refresh_statusline, root)
-        response: _HandoffResponse = {"sessions": received, "skipped": skipped}
-        caller_root, _writer = manager.status_owner()
-        if caller_root is not None:
-            response["root_session_id"] = caller_root
+        response: _HandoffResponse = {
+            "sessions": received,
+            "skipped": skipped,
+            "root_session_id": caller.root_session_id,
+        }
         if not statusline_current and received:
             response["warnings"] = [
                 "移譲は確定しましたがstatusLineの参照を更新できませんでした。"

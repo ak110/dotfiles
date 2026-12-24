@@ -248,7 +248,7 @@ async def test_public_start_uses_configured_candidate_and_fallback(
             session.observe_model_output()
             return session
 
-    async with server_manager.AgentsServerManager(None) as current:
+    async with server_manager.AgentsServerManager() as current:
         actual = opencode.OpenCodeManager(current.sessions, current._condition)
         fallback = ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "opencode", actual)

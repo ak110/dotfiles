@@ -153,7 +153,7 @@ async def test_reader_fit_recovery_receives_complete_resubmission(tmp_path, monk
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "model", "high")])
     # SDKの入出力だけを代用し、結果検査・形式回復・再提出の公開は実装を通す。
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: client) as backend,
     ):
         monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())

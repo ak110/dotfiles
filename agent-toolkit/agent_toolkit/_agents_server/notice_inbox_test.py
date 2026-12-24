@@ -13,7 +13,7 @@ from agent_toolkit._agents_server import (
     shared_layout,
     shared_roots,
 )
-from agent_toolkit._common import session_registry
+from agent_toolkit._testing import agents_wait_support, legacy_registry
 
 
 def test_take_notices_keeps_invalid_values_and_removes_ordered_valid_notices(tmp_path: pathlib.Path) -> None:
@@ -30,11 +30,11 @@ def test_take_notices_keeps_invalid_values_and_removes_ordered_valid_notices(tmp
     }
     for name, payload in payloads.items():
         (directory / name).write_text(json.dumps(payload), encoding="utf-8")
-    session_registry.publish(
-        "target", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
+    legacy_registry.publish(
+        "target", state=legacy_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
     )
 
-    notices = notice_inbox.take_notices(
+    notices = agents_wait_support.take_notices(
         "root", "target", tmp_path, recipient_session_id="parent", owner_status_file="parent.json"
     )
 
@@ -53,8 +53,8 @@ def test_take_notices_keeps_invalid_values_and_removes_ordered_valid_notices(tmp
 
 def test_waiting_later_delivers_saved_notice_once_to_its_recipient(tmp_path: pathlib.Path) -> None:
     identity = shared_roots.StatusFileIdentity("root", "child.json", "child")
-    session_registry.publish(
-        "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
+    legacy_registry.publish(
+        "child", state=legacy_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
     )
     notify.save_notification("後から読む内容", identity, state_root=tmp_path)
     directory = shared_layout.notices_directory("root", tmp_path)
@@ -62,18 +62,18 @@ def test_waiting_later_delivers_saved_notice_once_to_its_recipient(tmp_path: pat
     assert len(saved) == 1
     original = saved[0].read_bytes()
 
-    assert not notice_inbox.take_notices(
+    assert not agents_wait_support.take_notices(
         "root", "child", tmp_path, recipient_session_id="other", owner_status_file="other.json"
     )
     assert tuple(directory.iterdir()) == saved
     assert saved[0].read_bytes() == original
 
-    delivered = notice_inbox.take_notices(
+    delivered = agents_wait_support.take_notices(
         "root", "child", tmp_path, recipient_session_id="parent", owner_status_file="parent.json"
     )
     assert delivered == [{"body": json.loads(original)["body"]}]
     assert not list(directory.iterdir())
-    assert not notice_inbox.take_notices(
+    assert not agents_wait_support.take_notices(
         "root", "child", tmp_path, recipient_session_id="parent", owner_status_file="parent.json"
     )
 
@@ -83,8 +83,8 @@ def test_wait_round_without_notices_reads_no_status_files(tmp_path: pathlib.Path
     status.mkdir(parents=True)
     for writer in range(20):
         (status / f"writer-{writer}.json").write_text(json.dumps({"version": 1, "sessions": []}), encoding="utf-8")
-    session_registry.publish(
-        "target", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
+    legacy_registry.publish(
+        "target", state=legacy_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
     )
     loaded: list[str] = []
     load_root = notice_inbox.status_reader.load_root
@@ -96,7 +96,7 @@ def test_wait_round_without_notices_reads_no_status_files(tmp_path: pathlib.Path
     monkeypatch.setattr(notice_inbox.status_reader, "load_root", counting_load_root)
 
     def take() -> list[dict[str, str]]:
-        return notice_inbox.take_notices(
+        return agents_wait_support.take_notices(
             "root", "target", tmp_path, recipient_session_id="parent", owner_status_file="parent.json"
         )
 
@@ -114,8 +114,8 @@ def test_wait_round_without_notices_reads_no_status_files(tmp_path: pathlib.Path
 def test_reading_notices_is_repeatable_and_only_the_winner_delivers(tmp_path: pathlib.Path) -> None:
     directory = shared_layout.notices_directory("root", tmp_path)
     directory.mkdir(parents=True)
-    session_registry.publish(
-        "target", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
+    legacy_registry.publish(
+        "target", state=legacy_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
     )
     damaged = directory / "target.bad.json"
     damaged.write_bytes(b"{")
@@ -126,10 +126,12 @@ def test_reading_notices_is_repeatable_and_only_the_winner_delivers(tmp_path: pa
         "root", "target", tmp_path, recipient_session_id="parent", owner_status_file="root.json"
     )
     assert damaged.read_bytes() == b"{"
-    taken = notice_inbox.take_notices("root", "target", tmp_path, recipient_session_id="parent", owner_status_file="root.json")
+    taken = agents_wait_support.take_notices(
+        "root", "target", tmp_path, recipient_session_id="parent", owner_status_file="root.json"
+    )
     assert len(taken) == 1 and "破損" in taken[0]["body"] and "削除しました" in taken[0]["body"]
     assert not notice_inbox.consume_notices(pending)
-    assert not notice_inbox.take_notices(
+    assert not agents_wait_support.take_notices(
         "root", "target", tmp_path, recipient_session_id="parent", owner_status_file="root.json"
     )
 
@@ -140,8 +142,8 @@ def test_notice_access_error_preserves_original_and_reports_retry(
 ) -> None:
     directory = shared_layout.notices_directory("root", tmp_path)
     directory.mkdir(parents=True)
-    session_registry.publish(
-        "target", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
+    legacy_registry.publish(
+        "target", state=legacy_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
     )
     original = directory / "target.pending.json"
     original.write_text(
@@ -156,7 +158,7 @@ def test_notice_access_error_preserves_original_and_reports_retry(
         return method(path, *args, **kwargs)
 
     monkeypatch.setattr(pathlib.Path, operation, denied)
-    assert not notice_inbox.take_notices(
+    assert not agents_wait_support.take_notices(
         "root", "target", tmp_path, recipient_session_id="parent", owner_status_file="root.json"
     )
     assert original.is_file()

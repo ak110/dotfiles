@@ -63,7 +63,7 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import runner_client
 
 if TYPE_CHECKING:
-    from agent_toolkit._agents_server.manager import AgentsServerManager
+    from agent_toolkit._agents_server.caller_conversation import CallerConversation
     from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
 
 _SessionTool = Callable[..., Coroutine[Any, Any, dict[str, Any]]]
@@ -110,7 +110,7 @@ def _excluded_engine_candidates(model_type: str, engines: Iterable[str]) -> dict
 
 def register_session_tools(
     mcp: AgentsServerMCP,
-    _manager: Callable[[], AgentsServerManager],
+    _caller: Callable[[], CallerConversation],
 ) -> tuple[_SessionTool, _SessionTool, _SessionTool, _SessionTool, _SessionTool, _SessionTool, _SessionTool]:
     """sessionを操作するツールを登録する。
 
@@ -263,7 +263,7 @@ def register_session_tools(
                         )
                     predecessor = adopted
                 operation = functools.partial(
-                    runner_client.hand_off, _manager(), predecessor, model_type=model_type, **override_args
+                    runner_client.hand_off, _caller(), predecessor, model_type=model_type, **override_args
                 )
 
                 async def handoff() -> dict[str, Any]:
@@ -312,7 +312,7 @@ def register_session_tools(
                 []
                 if launch_mode == "task"
                 else await check_model_override(
-                    _manager(),
+                    _caller(),
                     model_type or default_type,
                     reason=model_override,
                     evidence=model_override_evidence,
@@ -340,7 +340,7 @@ def register_session_tools(
             if launch_mode == "task":
                 assert subagent_md_path is not None
                 params = await run_file_operation(launch_requests.task_start_inputs, subagent_md_path, extra_params or {}, cwd)
-                launcher = await run_file_operation(_manager().launcher_session_id)
+                launcher = await run_file_operation(_caller().launcher_session_id)
                 task_model_type, task_prompt, launch_kind, handoff_path = await run_file_operation(
                     launch_requests.task_document_request,
                     subagent_md_path,
@@ -357,7 +357,7 @@ def register_session_tools(
                 resolved_type = model_type or task_model_type
                 document = launch_requests.resolve_task_document_path(subagent_md_path).resolve()
                 warnings = await check_model_override(
-                    _manager(),
+                    _caller(),
                     resolved_type,
                     default_type=task_model_type,
                     reason=model_override,
@@ -365,7 +365,7 @@ def register_session_tools(
                     launch={**launch, "subagent_md_path": str(document)},
                     launch_kind=launch_kind,
                 )
-                context = await run_file_operation(_manager().launcher_record_context)
+                context = await run_file_operation(_caller().launcher_record_context)
                 role = pathlib.PurePath(subagent_md_path).name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
                 lane_label = await run_file_operation(lane_naming.role_label, cwd, role, params)
                 task_prompt = launch_requests.with_launcher_record(task_prompt, context)
@@ -392,7 +392,7 @@ def register_session_tools(
                     replacement_head = f"`対象HEAD`を完全OIDへ置き換えた: {requested_head} → {params['対象HEAD']}"
             elif launch_mode == "delegate":
                 assert prompt is not None and model_type is not None
-                launcher = await run_file_operation(_manager().launcher_session_id)
+                launcher = await run_file_operation(_caller().launcher_session_id)
                 delegate_prompt, handoff_path = await run_file_operation(
                     launch_requests.delegate_request,
                     prompt,

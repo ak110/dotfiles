@@ -8,6 +8,7 @@ import functools
 import logging
 import pathlib
 from collections.abc import AsyncGenerator, Mapping
+from typing import Protocol
 
 from agent_toolkit._agents_server import (
     backends,
@@ -19,9 +20,7 @@ from agent_toolkit._agents_server import (
     peer_sessions,
     session_handoff,
     state,
-    status_file,
     subagent_contract,
-    wait_targets,
 )
 from agent_toolkit._agents_server import model_override as _model_override
 from agent_toolkit._agents_server.codex_protocol import AppServerError
@@ -120,8 +119,12 @@ def _configured_selection_hint(phase: str | None, launch_kind: LaunchKind) -> st
     )
 
 
+class WeeklyLimits(Protocol):
+    async def has_weekly_limit_for_all(self, phase: str, launch_kind: LaunchKind, launch: manager_types.Launch) -> bool: ...
+
+
 async def check_model_override(
-    manager: ManagerStartLifecycle,
+    manager: WeeklyLimits,
     model_type: str | None,
     *,
     default_type: str | None = None,
@@ -234,7 +237,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
 
     async def _peers(self) -> list[peer_sessions.Peer]:
         launcher = await run_file_operation(self.launcher_session_id)
-        agents = await run_file_operation(peer_sessions.of_agents, launcher, self._state_root(), excluded=self._seat())
+        agents = await run_file_operation(peer_sessions.of_agents, launcher, excluded=self._seat())
         return [*peer_sessions.of_sessions(self.sessions.values()), *agents]
 
     def _worker_ids(self, replaces: str | None) -> tuple[str, ...]:
@@ -353,8 +356,15 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
     ) -> manager_types.HandoffStarted:
         if instruction is not None:
             validate_prompt(instruction)
-        await run_file_operation(connection_limit.require_session_scope, session_id, self._state_root())
-        current = await self.resolve_handoff_predecessor(session_id)
+        await run_file_operation(connection_limit.require_session_scope, session_id)
+        current = self._resolve_expired_session(session_id) or await self._get_session(session_id)
+        if session_id in self._pending_resumes or isinstance(current, SessionState) and not current.result_available:
+            raise ActionableError(
+                Check.OWNER.explain(f"前任は実行中です: {session_id}"),
+                next_action=(
+                    f"前任`{session_id}`の終了を`atk agents wait`で待つか、同じ前任へ`kill`で中断を要求して終了後に引き継ぐ"
+                ),
+            )
         predecessor = SessionResumeState.from_session(current) if isinstance(current, SessionState) else current
         assert predecessor.model_type is not None
         if instruction is not None and predecessor.launch_kind == "shell":
@@ -451,53 +461,14 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         return response
 
     async def _save_started_session(self, session: SessionState) -> list[dict[str, str]]:
-        """開始済みの情報を公開し、共有状態などの補助的な保存に失敗してもsessionが存在しないとは扱わない。"""
-        warnings: list[dict[str, str]] = []
-        if self._status_writer is not None:
-            session.owner_root_session_id = self._status_writer.root_session_id
-        try:
-            session.touch()
-        except OSError as error:
-            _LOG.exception("開始済みsessionの共有状態更新に失敗: session_id=%s", session.session_id)
-            warnings.append({"scope": "shared-state", "message": str(error)})
-        await session.drain_registration()
-        await self._drain_diagnostics()
-        registration_error = await session.publish_registration_async()
-        if registration_error is not None:
-            warnings.append({"scope": "registration", "message": registration_error})
+        """開始済みの担当を知らせる。補助的な保存に失敗しても、担当が存在しないとは扱わない。  pyfltr: allow-comment"""
+        session.touch()
         if session.announced:
             try:
                 await self._drain_candidate_records()
             except OSError as error:
-                warnings.append({"scope": "shared-state", "message": str(error)})
-        writer = self._status_writer
-        if writer is None:
-            return warnings
-        saved = False
-        try:
-            await writer.flush_async()
-            saved = True
-        except status_file.ProjectionWriteError as error:
-            warnings.append({"scope": "projection", "message": str(error)})
-        except OSError as error:
-            _LOG.exception(
-                "開始済みsessionの結果・共有状態保存に失敗: session_id=%s writer=%s", session.session_id, writer.path
-            )
-            warnings.append({"scope": "shared-state", "message": str(error)})
-        if session.announced and not saved:
-            # 正常時は既存の表示・hook登録を使い、表示へ届かない起動だけを同じ待機登録へ補う。
-            try:
-                await run_file_operation(
-                    wait_targets.retain_wait_targets,
-                    writer.root_session_id,
-                    writer.path.name,
-                    [session.session_id],
-                    writer.state_root,
-                )
-            except OSError as error:
-                _LOG.exception("開始済みsessionの待機登録に失敗: session_id=%s writer=%s", session.session_id, writer.path)
-                warnings.append({"scope": "wait-target", "message": str(error)})
-        return warnings
+                return [{"scope": "shared-state", "message": str(error)}]
+        return []
 
     async def _start_until_initialized(
         self,
@@ -589,14 +560,8 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
     async def _abandon_unavailable_session(self, session: SessionState) -> None:
         """次候補へ進む前に、可用性の失敗で終了したsessionの全資源を解放する。"""
         await self._backend(session.engine).release_session(session)
-        await session.drain_registration()
         self._cancel_retention_timer(session.session_id)
         self.sessions.pop(session.session_id, None)
-        if self._status_writer is not None and session.finalized_at is not None:
-            await self._status_writer.delete_result_async(
-                session.session_id, collector="start-unavailable", expected_end=(session.turn_seq, session.finalized_at)
-            )
-            self._status_writer.schedule()
 
     async def _await_start_outcome(self, session: SessionState, timeout: float = state.START_AVAILABILITY_TIMEOUT) -> None:
         """起動直後の可用性失敗を確定するため、上限付きで終了を待つ。

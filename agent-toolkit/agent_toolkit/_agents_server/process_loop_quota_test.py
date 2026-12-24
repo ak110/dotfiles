@@ -30,6 +30,8 @@ from agent_toolkit._agents_server import (
     mcp_tools,
     service_start_requests,
     session_errors,
+    shared_layout,
+    shared_roots,
     state,
     wait_journal,
 )
@@ -40,7 +42,7 @@ from agent_toolkit._atk.loop import children, orchestrator_status, runner, super
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._common import quota_failure, state_paths, usage_settings
-from agent_toolkit._testing import limit_policies, manager_conversation
+from agent_toolkit._testing import legacy_status_files, limit_policies, manager_conversation
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.status_file_checkpoints import StartedBackend
@@ -83,9 +85,14 @@ class _Server:
     """実際のagents_serverへ、スーパーバイザーの点検のスレッドから`atk`の子の代わりに届ける。  pyfltr: allow-comment"""
 
     def __init__(
-        self, manager: server_manager.AgentsServerManager, loop: asyncio.AbstractEventLoop, tmp_path: pathlib.Path
+        self,
+        manager: server_manager.AgentsServerManager,
+        writer: legacy_status_files.StatusFile,
+        loop: asyncio.AbstractEventLoop,
+        tmp_path: pathlib.Path,
     ) -> None:
         self.manager = manager
+        self.writer = writer
         self.loop = loop
         self.state_root = tmp_path / "state"
         self.requests = service_start_requests.StartRequests(tmp_path / "service", "process")
@@ -107,25 +114,25 @@ class _Server:
         return result.structured_content
 
     async def _flush(self) -> None:
-        assert self.manager._status_writer is not None
-        await self.manager._status_writer.flush_async()
+        self.writer.flush()
 
     @property
     def root(self) -> str:
-        assert self.manager._status_writer is not None
-        return self.manager._status_writer.root_session_id
+        return self.writer.identity.root_session_id
+
+    def _result_path(self, session_id: str) -> pathlib.Path:
+        return shared_layout.results_directory(self.root, self.state_root) / f"{session_id}.json"
 
     def collect(self, session_id: str) -> None:
         """rootの待機（`atk agents wait`）が結果を回収する。待機記録へ行を追記してから結果を消す。  pyfltr: allow-comment"""
-        assert self.manager._status_writer is not None
-        assert self.manager._status_writer.result_exists(session_id), "回収する結果がある"
+        assert self._result_path(session_id).exists(), "回収する結果がある"
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
             code = agents_wait.wait_for_result(
                 environment={}, state_root=self.state_root, root_session_id=self.root, deadline=time.monotonic() + 10
             )
         assert code == agents_wait.WaitExit.COLLECTED, buffer.getvalue()
-        assert not self.manager._status_writer.result_exists(session_id), "結果は回収された"
+        assert not self._result_path(session_id).exists(), "結果は回収された"
 
     def journal(self) -> list[wait_journal.Entry]:
         return wait_journal.entries(wait_journal.journal_path(self.root, self.state_root))
@@ -163,7 +170,7 @@ class _Server:
         if command[:2] == ["agents", "show"]:
             value = self.show(command[2])
         elif command[1] in ("kill", "stop"):
-            self.run(self.manager.stop(json.loads(command[3])["session_id"]))
+            self.run(self.writer.release(json.loads(command[3])["session_id"]))
             value = {}
         elif command[:2] == ["agents", "start-status"]:
             value = self.run(self._call("start_status", json.loads(command[3])))
@@ -210,10 +217,12 @@ async def _served(
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", models)
     monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: True)
-    async with server_manager.AgentsServerManager() as manager:
+    identity = shared_roots.StatusFileIdentity("supervisor-root", "root.json", None)
+    writer = legacy_status_files.StatusFile({}, identity, state_root=tmp_path / "state")
+    async with legacy_status_files.serving(writer) as manager:
         manager_conversation.activate(manager)
         manager_conversation.use(monkeypatch, manager)
-        server = _Server(manager, asyncio.get_running_loop(), tmp_path)
+        server = _Server(manager, writer, asyncio.get_running_loop(), tmp_path)
         try:
             yield server, _ServedOps(tmp_path, server, monkeypatch)
         finally:

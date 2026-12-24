@@ -27,7 +27,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._atk import candidate_exclusions, config
 from agent_toolkit._common import delegated_session, session_registry, stop_reasons, task_documents, usage_observation
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     _codex_model_rejected_error,
@@ -606,9 +606,9 @@ async def test_turn_history_survives_collection_release_and_registry_restart(tmp
     predecessor.agent_message = "第2turnの応答全文"
     predecessor.error = {"codexErrorInfo": "usageLimitExceeded"}
     predecessor.touch()
-    session_registry.publish(
+    legacy_registry.publish(
         predecessor.session_id,
-        state=session_registry.PublicationState.RESULT_FAILED,
+        state=legacy_registry.PublicationState.RESULT_FAILED,
         engine=predecessor.engine,
         cwd=predecessor.cwd,
         model=predecessor.model,
@@ -618,7 +618,7 @@ async def test_turn_history_survives_collection_release_and_registry_restart(tmp
         launch_info=session_registry.LaunchInfo.of(predecessor),
         state_root=tmp_path,
     )
-    session_registry.release(predecessor.session_id, reason="stopped", state_root=tmp_path)
+    legacy_registry.release(predecessor.session_id, reason="stopped", state_root=tmp_path)
     resolution = session_registry.resolve(predecessor.session_id, state_root=tmp_path)
     assert resolution.state is session_registry.Resolution.RELEASED
     assert resolution.resume_info is not None

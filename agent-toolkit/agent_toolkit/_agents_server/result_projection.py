@@ -14,6 +14,7 @@ from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.output_policy import guidance_text, guidance_variant, has_read_review_guidance
 from agent_toolkit._common.session_layout import valid_session_id
+from agent_toolkit._common.session_registry_records import InterruptionReason
 from agent_toolkit._common.session_state import read_state
 
 # 待機のコマンドも読むため、読み込むだけで配布物を保持する`plugin_root`は使わない。  pyfltr: allow-comment
@@ -382,16 +383,14 @@ class Activity(TypedDict, total=False):
 
 
 class Interruption(TypedDict):
-    heldRepliesNotDelivered: NotRequired[object]
-    heldRepliesMessage: NotRequired[object]
     message: str
-    interruptionReason: session_registry.InterruptionReason
+    interruptionReason: InterruptionReason
     diagnostics: logging_config.DiagnosticReference
 
 
 class InterruptedTurn(TypedDict):
     turn_seq: int
-    interruptionReason: session_registry.InterruptionReason
+    interruptionReason: InterruptionReason
     diagnostics: Mapping[str, object]
 
 
@@ -465,7 +464,7 @@ def public_result(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def interruption_error(
-    reason: session_registry.InterruptionReason,
+    reason: InterruptionReason,
     *,
     server_instance: str | None,
     turn_seq: int,

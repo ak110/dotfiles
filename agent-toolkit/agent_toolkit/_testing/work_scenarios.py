@@ -143,65 +143,6 @@ def _shared_state(state: pathlib.Path, size: int) -> None:
         _write(state / "hook-sessions" / f"session-00000000-0000-4000-8000-{index:012d}.json")
 
 
-def status_writer(workdir: pathlib.Path, size: int) -> dict[str, object]:
-    """管理サービスの起動（状態ファイルの書込の有効化）。2回目の起動が共有状態の全件を見ないこと。"""
-    from agent_toolkit._agents_server import shared_roots, status_file  # noqa: PLC0415
-
-    state = workdir / "state"
-    _shared_state(state, size)
-    stale = state / "agents-server" / "stale-root" / "root.json"
-    _write(stale, mtime=time.time() - 30 * 24 * 3600)
-
-    def writer(root: str):
-        return status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity(root, "root.json", None), state_root=state)
-
-    async def scenario() -> tuple[dict[str, int], bool]:
-        first = writer("current-a")
-        await first.activate_async()
-        swept = not stale.exists()
-        second = writer("current-b")
-        with _counting() as counts:
-            await second.activate_async()
-        for item in (first, second):
-            await item.deactivate_async()
-        return counts, swept
-
-    counts, swept = asyncio.run(scenario())
-    return {"counts": counts, "checks": {"初回の起動が期限切れのrootを回収した": swept}}
-
-
-def status_event(workdir: pathlib.Path, size: int) -> dict[str, object]:
-    """管理サービスのイベント1件（稼働担当1件の状態変化の反映）。担当数に比例する投影の書込だけを許す。"""
-    from agent_toolkit._agents_server import shared_roots, state, status_file  # noqa: PLC0415
-
-    root = workdir / "state"
-    sessions = {
-        f"s-{index:04d}": state.SessionState(f"s-{index:04d}", str(workdir), announced=True) for index in range(max(size, 1))
-    }
-    for session in sessions.values():
-        session.record_turn_started(f"turn-{session.session_id}")
-    writer = status_file.StatusFileWriter(
-        sessions, shared_roots.StatusFileIdentity("current", "root.json", None), state_root=root
-    )
-
-    async def scenario() -> tuple[dict[str, float], bool]:
-        await writer.activate_async()
-        target = sessions["s-0000"]
-        before = writer.path.read_text(encoding="utf-8")
-        with _counting() as counts:
-            # 本番のturnの完了と同じく、投影に載るstatusと更新時刻も変える（turn_end自体は投影しない）。  pyfltr: allow-comment
-            target.status = "completed"
-            target.record_turn_completed()
-            target.touch()
-            await writer.flush_async()
-        changed = writer.path.read_text(encoding="utf-8") != before
-        await writer.deactivate_async()
-        return counts, changed
-
-    counts, changed = asyncio.run(scenario())
-    return {"counts": counts, "checks": {"状態の変化を投影へ書いた": changed}}
-
-
 def session_end(workdir: pathlib.Path, size: int) -> dict[str, object]:
     """SessionEndのhook本体。間隔内の2回目が全件を見ないことと、clearで自会話の状態を消すこと。"""
     from agent_toolkit._common import session_state  # noqa: PLC0415
@@ -472,8 +413,6 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
 
 SCENARIOS = {
     "serve_idle": serve_idle,
-    "status_writer": status_writer,
-    "status_event": status_event,
     "session_end": session_end,
     "lifetime": lifetime,
     "managed_temp_startup": managed_temp_startup,

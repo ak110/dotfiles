@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import io
-import json
 import pathlib
 import subprocess
 from types import SimpleNamespace
@@ -11,9 +8,7 @@ from types import SimpleNamespace
 import pytest
 from mcp.types import CallToolRequestParams, CallToolResult
 
-from agent_toolkit import atk
 from agent_toolkit._agents_server import (
-    agents_wait,
     claude,
     mcp_tools,
     record_paths,
@@ -41,13 +36,6 @@ async def _call(name: str, arguments: dict[str, str]) -> CallToolResult:
     return result
 
 
-def _read_wait(root_session_id: str) -> list[dict[str, object]]:
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
-        atk.main(["agents", "wait", "--root-session-id", root_session_id])
-    return [json.loads(line) for line in out.getvalue().splitlines() if line.startswith("{")]
-
-
 def _fake_transcript(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, predecessor: str) -> list[pathlib.Path]:
     record = tmp_path / "predecessor.jsonl"
     record.write_text('{"type": "assistant"}', encoding="utf-8")
@@ -72,8 +60,8 @@ def _fake_transcript(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, pr
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
-@pytest.mark.cpu_limit(1.5, reason="実MCPとローカルのwaitで、2つのturnの書き込みと結果回収を通す。")
-@pytest.mark.parametrize("action", ["send_message", "stop", "start"])
+@pytest.mark.cpu_limit(1.5, reason="実MCPで、2つのturnの結果回収を通す。")
+@pytest.mark.parametrize("action", ["send_message", "start"])
 @pytest.mark.asyncio
 async def test_ended_claude_reply_without_init_can_be_waited_for_and_recovered(
     action: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
@@ -92,7 +80,6 @@ async def test_ended_claude_reply_without_init_can_be_waited_for_and_recovered(
     attempts = iter(clients)
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "sonnet", "medium")])
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
-    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda *_args: 0.5)
     async with (
         server_manager.AgentsServerManager() as manager,
         claude.ClaudeServerManager(
@@ -100,25 +87,19 @@ async def test_ended_claude_reply_without_init_can_be_waited_for_and_recovered(
             manager._condition,
             client_factory=lambda _options: next(attempts),
             expire_session=manager._expire_session,
-            publish_registry=True,
         ) as backend,
     ):
         install_backend(manager, "claude", backend)
         manager_conversation.WAIT_SECONDS[manager] = 1
-        writer = manager._status_writer
-        assert writer is not None
-        await writer.activate_async()
         session = await backend.start("最初の指示", str(tmp_path), model="sonnet", effort="medium", model_type="execute")
         session.announced = True
         async with manager._condition:
             await manager._condition.wait_for(lambda: session.result_available)
-        await writer.flush_async()
-        opened = await asyncio.to_thread(_read_wait, writer.root_session_id)
-        assert [row["status"] for row in opened] == ["completed"]
+        assert (await manager_conversation.wait(manager))["status"] == "completed"
 
         session.effort = "high"
         manager_conversation.use(monkeypatch, manager)
-        token = mcp_tools._SELECTED_MANAGER.set(manager)
+        token = mcp_tools.CALLER.set(manager_conversation.caller_of(manager))
         try:
             with monkeypatch.context() as scoped:
                 scoped.setattr(state, "SESSION_INITIALIZATION_TIMEOUT", 0.1)
@@ -127,16 +108,10 @@ async def test_ended_claude_reply_without_init_can_be_waited_for_and_recovered(
             assert "undetermined" in str(failed.content)
             assert clients[1].disconnected
             assert session.turn_seq == 2 and session.turn_completed and session.status == "failed"
-            await writer.flush_async()
-            rows = await asyncio.to_thread(_read_wait, writer.root_session_id)
-            assert [row["status"] for row in rows] == ["failed"]
+            assert (await manager_conversation.wait(manager))["status"] == "failed"
 
             arguments = (
-                {"handoff_from": predecessor}
-                if action == "start"
-                else {"session_id": predecessor, "prompt": "再開する"}
-                if action == "send_message"
-                else {"session_id": predecessor}
+                {"handoff_from": predecessor} if action == "start" else {"session_id": predecessor, "prompt": "再開する"}
             )
             with monkeypatch.context() as scoped:
                 extracted = _fake_transcript(scoped, tmp_path, predecessor) if action == "start" else []
@@ -146,13 +121,11 @@ async def test_ended_claude_reply_without_init_can_be_waited_for_and_recovered(
                 assert recovered.structured_content is not None
                 assert recovered.structured_content["session_id"] == successor
                 assert len(extracted) == 1 and str(extracted[0]) in clients[2].queries[0]
-            elif action == "send_message":
+            else:
                 assert recovered.structured_content is not None
                 assert recovered.structured_content["delivery"] == "reply_started"
-            else:
-                assert predecessor not in manager.sessions
         finally:
-            mcp_tools._SELECTED_MANAGER.reset(token)
+            mcp_tools.CALLER.reset(token)
 
 
 class _ConnectingClaudeClient(QueueClaudeClient):

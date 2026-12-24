@@ -47,7 +47,7 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、�
 - `queued`: 実行中turnを中断せずに預かった（Antigravity。IDが`a2-`で始まる担当ではOpenCodeも）。
   そのturnの終了（中断を含む）の後、預かった順に1つの次のturnとして渡す。
 - `reply_started`: 新しいturnを開始した。
-- `reply_handoff_required`・`reply_failed`・`reply_ambiguous`・`reply_duplicate`: 応答の`next_action`に従う。
+- `reply_handoff_required`・`reply_failed`・`reply_ambiguous`: 応答の`next_action`に従う。
 応答の`label`で意図した担当へ届いたかを確かめる。
 前のturnの未回収の結果は、追送の後も`atk agents wait`で受け取る。
 IDが`a2-`で始まらない担当（更新の前の版が起動した担当）だけは、消費した結果を応答の`previous_result`で返し、再取得できない。
@@ -83,7 +83,7 @@ SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION = parameter_description(
 
 SEND_MESSAGE_DELIVERY_ID_DESCRIPTION = parameter_description(
     "再送しても一度だけ届けるための呼出元の配送ID。配送の前に予約として記録し、受理で確定する。"
-    "既知のIDには配送せず、受理済みならreply_duplicate、受理を確定できなかったならreply_ambiguousを返す。"
+    "既知のIDには配送せず、最初の要求の応答を返す。"
     "未知のIDでは新たに配送するため、成否不明の指示は同じIDでも照会目的で再発行しない。"
 )
 

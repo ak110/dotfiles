@@ -26,7 +26,7 @@ from agent_toolkit._common import (
     session_state,
     state_paths,
 )
-from agent_toolkit._testing import managed_temp_support
+from agent_toolkit._testing import legacy_registry, managed_temp_support
 from agent_toolkit._testing.git_repository import init_repository, run_git
 
 pytestmark = pytest.mark.windows
@@ -280,7 +280,7 @@ def _refer(source: str, target: pathlib.Path) -> None:
         path.write_text(
             json.dumps({**record, "prompt": "依頼", "followup_prompts": [text]}, ensure_ascii=False), encoding="utf-8"
         )
-        assert session_registry.release("successor", reason="retention_expired")
+        legacy_registry.release("successor", reason="retention_expired")
         assert "followup_prompts" not in json.loads(path.read_text(encoding="utf-8"))
     elif source == "running-request":
         _register("successor", state="running")

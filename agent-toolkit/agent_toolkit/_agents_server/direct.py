@@ -37,11 +37,10 @@ from agent_toolkit._agents_server import (
     session_views,
     shared_roots,
     state,
-    status_file,
 )
+from agent_toolkit._agents_server.caller_conversation import CallerConversation
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.launch_requests import resolve_task_document_path
-from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_handoff import ServiceHandoff
 from agent_toolkit._agents_server.service_start_requests import StartRequests, note_start_result
 from agent_toolkit._common import (
@@ -92,16 +91,16 @@ async def _interrupt_managed(arguments: dict[str, Any], environment: Mapping[str
 class Conversation:
     """操作を頼んだ会話と、その会話が見てよい古い側の担当。  pyfltr: allow-comment"""
 
-    def __init__(self, identifier: str, manager: AgentsServerManager, requests: StartRequests) -> None:
+    def __init__(self, identifier: str, caller: CallerConversation, requests: StartRequests) -> None:
         self.identifier = identifier
-        self.manager = manager
+        self.caller = caller
         self.requests = requests
         self.last_start_rejection: bytes | None = None
 
     async def _owns(self, session_id: str) -> bool:
         transfer = await run_file_operation(delegation_ownership.lookup, session_id)
         owner = transfer.owner if transfer else await run_file_operation(session_launchers.launcher_of, session_id)
-        launcher = await run_file_operation(self.manager.launcher_session_id)
+        launcher = await run_file_operation(self.caller.launcher_session_id)
         return any([await self.requests.same_owner(owner, caller) for caller in {self.identifier, launcher}])
 
     async def adopt(self, session_id: str) -> str | None:
@@ -112,10 +111,10 @@ class Conversation:
             or not await self._owns(session_id)
         ):
             return None
-        return await runner_client.adopt(self.manager, session_id)
+        return await runner_client.adopt(self.caller, session_id)
 
     async def start(self, mode: str, prompt: str, cwd: str, **options: Any) -> manager_types.Started:
-        return await runner_client.start(self.manager, mode, prompt, cwd, **options)
+        return await runner_client.start(self.caller, mode, prompt, cwd, **options)
 
     async def forward(self, tool: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         """動いている古い管理サービスへ操作を渡し、その応答を返す。  pyfltr: allow-comment"""
@@ -186,7 +185,7 @@ class Conversation:
             previous = predecessor
             response = dict(
                 await handoff._handoff_sessions(
-                    self.identifier, self.manager, predecessor=predecessor, identifier=session_id, inspect=inspect
+                    self.identifier, self.caller, predecessor=predecessor, identifier=session_id, inspect=inspect
                 )
             )
             if session_id is not None or previous is None:
@@ -198,7 +197,7 @@ class Conversation:
         self, handoff: ServiceHandoff, previous: str, target: str | None, response: dict[str, Any], *, inspect: bool
     ) -> None:
         """前任の会話が起動したrunnerの担当を引き取り、応答へ足す。  pyfltr: allow-comment"""
-        place = await run_file_operation(runner_client._place, self.manager, runtime_environment.environment())
+        place = await run_file_operation(runner_client._place, self.caller, runtime_environment.environment())
         assert place is not None
         owner = place.launcher or self.identifier
         if previous == owner:
@@ -234,9 +233,7 @@ class Conversation:
             return session_views.listing(*session_views.groups(viewer, human=False, include_terminated=include_terminated))
 
         response = await run_file_operation(read)
-        root, _writer = self.manager.status_owner()
-        if root is not None:
-            response["root_session_id"] = root
+        response["root_session_id"] = self.caller.root_session_id
         session_listing.add_activity_summary(response, session_listing.activity_summary(response["sessions"]))
         return response
 
@@ -274,7 +271,7 @@ class Conversation:
 
     async def _handoff_owners(self, predecessor: str) -> set[str]:
         transfer = await run_file_operation(delegation_ownership.lookup, predecessor)
-        launcher = await run_file_operation(self.manager.launcher_session_id)
+        launcher = await run_file_operation(self.caller.launcher_session_id)
         return {value for value in (self.identifier, launcher, None if transfer is None else transfer.owner) if value}
 
 
@@ -301,11 +298,11 @@ class Tools:
         if (found := self._conversations.get(identifier)) is not None:
             return found
         identity = await run_file_operation(caller_identity.status_identity, identifier, env, native_codex)
-        sessions: dict[str, state.SessionState] = {}
-        manager = AgentsServerManager(status_file.StatusFileWriter(sessions, identity), launcher_environment=env)
         if not identifier.startswith(shared_roots.PROCESS_ROOT_PREFIX):
             await run_file_operation(shared_roots.write_root_alias, identifier, identity.root_session_id)
-        return self._conversations.setdefault(identifier, Conversation(identifier, manager, self._start_requests()))
+        return self._conversations.setdefault(
+            identifier, Conversation(identifier, CallerConversation(identity, env), self._start_requests())
+        )
 
     async def call(self, _context: Any, params: CallToolRequestParams) -> CallToolResult | InputRequiredResult:
         try:
@@ -331,7 +328,7 @@ class Tools:
             with (
                 direct_context.CURRENT.set(conversation),
                 _START.set(self._start_detached),
-                mcp_tools._SELECTED_MANAGER.set(conversation.manager),
+                mcp_tools.CALLER.set(conversation.caller),
             ):
                 if params.name in {"start_submit", "start_status"}:
                     # 受付の応答は状態ごとに形が違うため、ツールの定義を通さずに返す。  # pyfltr: allow-comment

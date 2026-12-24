@@ -5,23 +5,22 @@ import typing
 from agent_toolkit._agents_server import service_state, state
 
 
-def test_codec_round_trips_registry_resume_state() -> None:
+def test_codec_round_trips_resume_state() -> None:
     codec = service_state._StateCodec()
     stopped = {
-        "child": state.RegistryResumeState(
+        "child": state.SessionResumeState(
             "child",
             "/project",
             None,
             None,
             "codex",
             excluded_candidates=frozenset({("codex", "model", "high")}),
-            result_root_session_id="root",
         )
     }
     copied = codec.decode(json.loads(json.dumps(codec.encode(stopped))))
     assert copied == stopped
 
-    assert type(copied["child"]) is state.RegistryResumeState
+    assert type(copied["child"]) is state.SessionResumeState
 
 
 def test_resume_display_action_does_not_change_projection_schema() -> None:

@@ -16,10 +16,9 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import shared_roots, state, status_file
+from agent_toolkit._agents_server import state
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane
-from agent_toolkit._common import state_paths
 from agent_toolkit._testing import codex_app_server_support, git_repository, manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
 from agent_toolkit._testing.lane_support import _create_args, settle
@@ -267,7 +266,7 @@ async def _fake_app_server_manager(
 ) -> AsyncGenerator[
     tuple[server_manager.AgentsServerManager, subject.AppServerManager, codex_app_server_support.FakeAppServer]
 ]:
-    """模擬App Serverを実プロセスで起動する実Codex backendと、登録簿を公開する所有managerを用意する。"""
+    """模擬App Serverを実プロセスで起動する実Codex backendと、担当の管理を用意する。  pyfltr: allow-comment"""
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.05)
     fake = codex_app_server_support.install(monkeypatch, tmp_path)
     monkeypatch.setattr(
@@ -275,17 +274,9 @@ async def _fake_app_server_manager(
         "parse_unresolved_model_candidates",
         lambda _model_type, **_kwargs: candidates or [("codex", "gpt-test", "high")],
     )
-    writer = status_file.StatusFileWriter(
-        {},
-        shared_roots.StatusFileIdentity("release-root", "root.json", None),
-        state_root=state_paths.state_dir(),
-        aggregate_seconds=0,
-    )
     async with (
-        server_manager.AgentsServerManager(writer) as manager,
-        subject.AppServerManager(
-            manager.sessions, manager._condition, publish_registry=True, root_session_id="release-root"
-        ) as backend,
+        server_manager.AgentsServerManager(root_session_id="release-root") as manager,
+        subject.AppServerManager(manager.sessions, manager._condition, root_session_id="release-root") as backend,
     ):
         install_backend(manager, "codex", backend)
         manager_conversation.activate(manager)

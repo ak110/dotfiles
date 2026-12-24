@@ -163,25 +163,6 @@ def consume_notices(pending: list[PendingNotice]) -> list[dict[str, str]]:
     return taken
 
 
-def take_notices(
-    root_session_id: str,
-    session_id: str,
-    state_root: pathlib.Path | None = None,
-    *,
-    recipient_session_id: str | None,
-    owner_status_file: str | None,
-) -> list[dict[str, str]]:
-    return consume_notices(
-        read_notices(
-            root_session_id,
-            session_id,
-            state_root,
-            recipient_session_id=recipient_session_id,
-            owner_status_file=owner_status_file,
-        )
-    )
-
-
 def wait_notice(notice: PendingNotice) -> dict[str, str]:
     """`atk agents wait`が案内する通知。案内の記録の鍵に使う通知IDを持つ。  pyfltr: allow-comment"""
     return _taken_notice(notice, action="削除", retain_identity=True)

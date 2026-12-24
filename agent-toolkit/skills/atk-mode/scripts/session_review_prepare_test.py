@@ -10,8 +10,8 @@ import pytest
 import session_review_evidence as evidence
 import session_review_prepare as prepare
 import session_review_state
-from agent_toolkit._common import response_language_check, session_registry, session_review
-from agent_toolkit._testing import git_repository
+from agent_toolkit._common import response_language_check, session_review
+from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit._testing import session_evidence_support as support
 from agent_toolkit._testing.session_review_prepare_support import (
     _BACKGROUND_OUTPUT_NOTICE,
@@ -63,9 +63,9 @@ def test_agents_session_id_resolves_conversation(tmp_path, monkeypatch, capsys, 
             )
         ]
     support.write_jsonl(path, entries)
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         engine=engine,
         cwd=str(tmp_path),
         model="test",

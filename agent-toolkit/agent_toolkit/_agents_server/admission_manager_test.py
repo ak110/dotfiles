@@ -31,7 +31,7 @@ async def test_public_start_waits_for_free_slot_and_reports_wait(
         return admission.Observation(observed.working + busy["working"], observed.admitted, observed.waiting)
 
     monkeypatch.setattr(admission, "observe", observe)
-    async with server_manager.AgentsServerManager(None) as current:
+    async with server_manager.AgentsServerManager() as current:
         backend = agents_server_support.FakeBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)

@@ -1,6 +1,5 @@
 """所有移管と入れ子待機が同じ登録簿の世代を観測することを検証する。"""
 
-import asyncio
 import json
 import multiprocessing
 import os
@@ -18,61 +17,24 @@ from agent_toolkit._agents_server import (
     codex,
     responses,
     resume_waits,
+    retained_results,
     shared_sweep,
     state,
-    wait_targets,
 )
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import session_registry, state_paths
-from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     FakeCodexClient,
     _complete,
     _resume_test_manager,
+    exited_process_identity,
     install_backend,
 )
 from agent_toolkit._testing.lock_probe import probe_lock
-from agent_toolkit._testing.service_index_support import own_as
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
-
-
-@pytest.mark.asyncio
-async def test_retention_callback_keeps_new_owner_running_turn(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """旧managerの保持期限callbackは、資源解放中に再開した新ownerの登録を保持する。"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    own_as(monkeypatch, "old-owner")
-    async with server_manager.AgentsServerManager(status_writer=None) as manager:
-        backend = FakeBackend(manager.sessions, "codex")
-        install_backend(manager, "codex", backend)
-        previous = state.SessionState("retained", str(tmp_path), engine="codex", turn_seq=1, publish_registry=True)
-        _complete(previous)
-        manager.sessions[previous.session_id] = previous
-        await previous.drain_registration()
-        started, finish = asyncio.Event(), asyncio.Event()
-        release = backend.release_session
-
-        async def release_after_resume(session: state.SessionState, **_kwargs: Any) -> None:
-            started.set()
-            await finish.wait()
-            await release(session)
-
-        monkeypatch.setattr(backend, "release_session", release_after_resume)
-        manager._expire_session(previous.session_id)
-        try:
-            await started.wait()
-            own_as(monkeypatch, "new-owner")
-            session_registry.publish(previous.session_id, state=session_registry.PublicationState.PENDING_RUNNING, turn_seq=2)
-        finally:
-            own_as(monkeypatch, "old-owner")
-            finish.set()
-        await manager._wait_for_resource_release(previous.session_id)
-        current = session_registry.resolve(previous.session_id)
-        assert current.state is session_registry.Resolution.RUNNING
-        assert current.server_instance == "new-owner"
-        assert current.resume_info is not None and current.resume_info.turn_seq == 2
 
 
 @pytest.mark.parametrize("registry_state", ["missing", "released", "unreadable", "terminal"])
@@ -82,14 +44,14 @@ async def test_child_collected_during_registry_lookup_is_not_reintroduced(
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     if registry_state == "released":
-        session_registry.release("child", reason="stopped")
+        legacy_registry.release("child", reason="stopped")
     elif registry_state == "terminal":
-        session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED)
     elif registry_state == "unreadable":
         path = session_registry.registry_directory() / "child.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("{", encoding="utf-8")
-    async with server_manager.AgentsServerManager(status_writer=None) as manager:
+    async with server_manager.AgentsServerManager() as manager:
         backend = FakeBackend(manager.sessions, "codex")
         install_backend(manager, "codex", backend)
         parent = state.SessionState("parent", str(tmp_path), engine="codex")
@@ -113,100 +75,6 @@ async def test_child_collected_during_registry_lookup_is_not_reintroduced(
 
 
 @pytest.mark.asyncio
-async def test_stop_keeps_new_owner_and_discards_stale_local_state(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async with _resume_test_manager(monkeypatch, tmp_path) as (manager, writer):
-        backend = FakeBackend(manager.sessions, "codex")
-        install_backend(manager, "codex", backend)
-        session = state.SessionState("changing-owner", str(tmp_path), engine="codex", turn_seq=1, publish_registry=True)
-        _complete(session, message="前turnの結果")
-        manager.sessions[session.session_id] = session
-        await session.drain_registration()
-        writer.flush()
-        release_resources = backend.release_session
-
-        async def transfer_owner(previous: state.SessionState, **_kwargs: Any) -> None:
-            await release_resources(previous)
-            own_as(monkeypatch, "new-owner")
-            session_registry.publish(previous.session_id, state=session_registry.PublicationState.PENDING_RUNNING, turn_seq=2)
-
-        monkeypatch.setattr(backend, "release_session", transfer_owner)
-        with pytest.raises(ActionableError) as changed:
-            await manager.stop(session.session_id)
-        resolution = session_registry.resolve(session.session_id)
-        assert resolution.state is session_registry.Resolution.RUNNING
-        assert resolution.resume_info is not None and resolution.resume_info.turn_seq == 2
-        assert session.session_id not in manager.stopped_sessions
-        assert "show" in changed.value.next_action
-        assert writer.result_exists(session.session_id)
-
-
-@pytest.mark.asyncio
-async def test_stop_keeps_successor_result_published_after_registry_release(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async with _resume_test_manager(monkeypatch, tmp_path) as (manager, writer):
-        install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))
-        child = state.SessionState("changing-owner", str(tmp_path), engine="codex", turn_seq=1, publish_registry=True)
-        _complete(child)
-        manager.sessions[child.session_id] = child
-        await child.drain_registration()
-        writer.flush()
-        release = session_registry.release
-        successor = state.SessionState(child.session_id, str(tmp_path), engine="codex", turn_seq=2)
-        _complete(successor, message="新所有者の結果")
-
-        def release_then_resume(identifier: str, **kwargs: Any) -> bool:
-            if not release(identifier, **kwargs):
-                return False
-            own_as(monkeypatch, "successor")
-            session_registry.publish(identifier, state=session_registry.PublicationState.RESULT_COMPLETED, turn_seq=2)
-            wait_targets.retain_wait_targets(writer.root_session_id, writer.path.name, [identifier], tmp_path)
-            writer.retain_result(successor)
-            return True
-
-        monkeypatch.setattr(session_registry, "release", release_then_resume)
-        assert await manager.stop(child.session_id) == {}
-        assert child.session_id in writer._published_results
-        assert wait_targets.read_wait_targets(writer.root_session_id, writer.path.name, tmp_path) == ({child.session_id}, None)
-        with pytest.raises(ActionableError, match="停止を拒否") as rejection:
-            await manager.stop(child.session_id)
-        assert "原因=turn_changed" in str(rejection.value)
-        result, error = writer.take_result(child.session_id, collector="cli")
-        assert error is None and result is not None and result["agent_message"] == "新所有者の結果"
-        assert writer.take_result(child.session_id, collector="cli") == (None, None)
-
-
-@pytest.mark.parametrize("engine", ["codex", "claude", "agy", "opencode"])
-@pytest.mark.parametrize("reason", ["stopped", "retention_expired"])
-def test_old_owner_cannot_release_or_republish_new_turn(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str, reason: session_registry.ReleaseReason
-) -> None:
-    own_as(monkeypatch, "old-owner")
-    session_registry.publish(
-        "child", state=session_registry.PublicationState.RESULT_COMPLETED, engine=engine, turn_seq=1, state_root=tmp_path
-    )
-    own_as(monkeypatch, "new-owner")
-    session_registry.publish(
-        "child", state=session_registry.PublicationState.PENDING_RUNNING, engine=engine, turn_seq=2, state_root=tmp_path
-    )
-    path = session_registry.registry_directory(tmp_path) / "child.json"
-    running = path.read_bytes()
-    assert not session_registry.release("child", reason=reason, expected_owner=("old-owner", 1), state_root=tmp_path)
-    own_as(monkeypatch, "old-owner")
-    session_registry.publish(
-        "child", state=session_registry.PublicationState.RESULT_COMPLETED, engine=engine, turn_seq=1, state_root=tmp_path
-    )
-    assert path.read_bytes() == running
-    resolution = session_registry.resolve("child", state_root=tmp_path)
-    assert resolution.state is session_registry.Resolution.RUNNING
-    assert resolution.server_instance == "new-owner"
-    assert resolution.resume_info is not None
-    assert resolution.resume_info.turn_seq == 2
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("engine", ["codex", "claude", "agy", "opencode"])
 @pytest.mark.parametrize("missing", ["missing", "released", "unreadable"])
 async def test_unobserved_child_stays_pending_until_terminal(
@@ -216,10 +84,10 @@ async def test_unobserved_child_stays_pending_until_terminal(
     directory = session_registry.registry_directory(tmp_path)
     directory.mkdir(parents=True, exist_ok=True)
     if missing == "released":
-        session_registry.release("child", reason="retention_expired")
+        legacy_registry.release("child", reason="retention_expired")
     elif missing == "unreadable":
         (directory / "child.json").write_text("{", encoding="utf-8")
-    async with server_manager.AgentsServerManager(status_writer=None) as manager:
+    async with server_manager.AgentsServerManager() as manager:
         backend = FakeBackend(manager.sessions, engine)
         install_backend(manager, engine, backend)
         parent = state.SessionState("parent", str(tmp_path), engine=engine)
@@ -232,10 +100,10 @@ async def test_unobserved_child_stays_pending_until_terminal(
             assert parent.live_child_session_ids == {"child"}
             assert not parent.result_available
             assert backend.send_calls == 0
-        session_registry.publish("child", state=session_registry.PublicationState.PENDING_RUNNING, turn_seq=2)
+        legacy_registry.publish("child", state=legacy_registry.PublicationState.PENDING_RUNNING, turn_seq=2)
         await manager._advance_child_session_wait(parent)
         assert backend.send_calls == 0
-        session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, turn_seq=2)
+        legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, turn_seq=2)
         await manager._advance_child_session_wait(parent)
         assert backend.send_calls == 1
         assert "child" in backend.prompts[0]
@@ -277,13 +145,16 @@ def _lock_is_available(path: pathlib.Path) -> bool:
             process.close()
 
 
-@pytest.mark.parametrize("operation", ["publish", "release", "interrupted", "sweep"])
+@pytest.mark.parametrize("operation", ["close", "handoff", "sweep"])
 def test_registry_updates_hold_process_shared_lock(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
-    """公開・解放・中断追記・掃引の更新時点が別OSプロセスとの排他区間にある。"""
-    session_registry.publish(
-        "child", state=session_registry.PublicationState.RESULT_INTERRUPTED, turn_seq=1, state_root=tmp_path
+    legacy_registry.publish(
+        "child",
+        state=legacy_registry.PublicationState.RESULT_INTERRUPTED,
+        turn_seq=1,
+        processes=(exited_process_identity(),),
+        state_root=tmp_path,
     )
     path = session_registry.registry_directory(tmp_path) / "child.json"
     lock = path.parent / ".locks/child.lock"
@@ -302,16 +173,10 @@ def test_registry_updates_hold_process_shared_lock(
 
     monkeypatch.setattr(session_registry, "atomic_write", write)
     monkeypatch.setattr(pathlib.Path, "unlink", unlink)
-    if operation == "publish":
-        session_registry.publish(
-            "child", state=session_registry.PublicationState.PENDING_RUNNING, turn_seq=2, state_root=tmp_path
-        )
-    elif operation == "release":
-        session_registry.release("child", reason="stopped", state_root=tmp_path)
-    elif operation == "interrupted":
-        session_registry.record_interrupted_turn(
-            "child", turn_seq=1, reason=session_registry.OWNER_SERVER_STOPPED, state_root=tmp_path
-        )
+    if operation == "close":
+        assert session_registry.close_orphaned("child", expected_owner=(None, 1), state_root=tmp_path)
+    elif operation == "handoff":
+        assert session_registry.claim_handoff("child", state_root=tmp_path) == ("claimed", None)
     else:
         stamp = time.time() - 8 * 24 * 60 * 60
         os.utime(path, (stamp, stamp))
@@ -324,9 +189,7 @@ def test_registry_sweep_failure_preserves_record_and_guides_operator(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """登録簿の排他取得に失敗しても原本を保持し、確認操作と報告先を通知する。"""
-    session_registry.publish(
-        "child", state=session_registry.PublicationState.RESULT_INTERRUPTED, turn_seq=1, state_root=tmp_path
-    )
+    legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_INTERRUPTED, turn_seq=1, state_root=tmp_path)
     path = session_registry.registry_directory(tmp_path) / "child.json"
 
     def denied(*_args: Any, **_kwargs: Any) -> Any:
@@ -348,9 +211,7 @@ async def test_public_wait_holds_unknown_child_then_collects_resumed_result_once
     monkeypatch.setattr(agents_wait, "is_human_terminal", lambda: False)
     async with (
         _resume_test_manager(monkeypatch, tmp_path) as (manager, writer),
-        codex.AppServerManager(
-            manager.sessions, manager._condition, publish_registry=True, root_session_id="root-session"
-        ) as backend,
+        codex.AppServerManager(manager.sessions, manager._condition, root_session_id="root-session") as backend,
     ):
         install_backend(manager, "codex", backend)
         client = FakeCodexClient()
@@ -387,17 +248,17 @@ async def test_public_wait_holds_unknown_child_then_collects_resumed_result_once
         await complete("待機中: child")
         await manager._advance_child_session_wait(parent)
         # CLIへ現在の状態を渡すため、予約済みの保存と同じ排他で投影を書き込む。  pyfltr: allow-comment
-        await writer.flush_async()
+        writer.flush()
         with pytest.raises(SystemExit) as waiting:
             atk.main(["agents", "wait", "--root-session-id", "root-session"])
         assert waiting.value.code == 3
         assert "待機中: child" not in capsys.readouterr().out
-        session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, turn_seq=2)
+        legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, turn_seq=2)
         await manager._advance_child_session_wait(parent)
         assert sum(method == "turn/start" for method, _params in client.requests) == 2
         final_message = "状態: completed\n結果: 残作業を完了した結果"
         await complete(final_message)
-        await writer.flush_async()
+        writer.flush()
         with pytest.raises(SystemExit) as collected:
             atk.main(["agents", "wait", "--root-session-id", "root-session"])
         assert collected.value.code == 0
@@ -408,7 +269,7 @@ async def test_public_wait_holds_unknown_child_then_collects_resumed_result_once
             atk.main(["agents", "wait", "--root-session-id", "root-session"])
         assert consumed.value.code == 3
         assert "agent_message_path" not in capsys.readouterr().out
-        assert not writer.result_exists(parent.session_id)
+        assert retained_results.read_retained_result("root-session", parent.session_id, tmp_path) is None
         assert sum(method == "turn/start" for method, _params in client.requests) == 2
 
 
@@ -443,16 +304,3 @@ def test_shared_sweep_failure_preserves_original_and_guides_operator(
     assert f"次の操作: {kind}の使用状況と書込権限を確認" in caplog.text
     assert "使用中なら保持する" in caplog.text
     assert "解消できない場合はこのログを添えて管理者へ報告する" in caplog.text
-
-
-def test_registry_keeps_retry_until_explicit_reset(tmp_path: pathlib.Path) -> None:
-    for seq, consumed in enumerate([True, None, False], 1):
-        session_registry.publish(
-            "child",
-            state=session_registry.PublicationState.PENDING_RUNNING,
-            turn_seq=seq,
-            state_root=tmp_path,
-            result_contract_recovery_consumed=consumed,
-        )
-        info = session_registry.resolve("child", state_root=tmp_path).resume_info
-        assert info and info.result_contract_recovery_consumed is (seq < 3)

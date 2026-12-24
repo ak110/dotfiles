@@ -6,7 +6,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
-from agent_toolkit._common import session_registry
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.pretooluse_support import _plan_file_state_env, _run
 
 
@@ -47,9 +47,9 @@ def _kill_env(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> dict[s
     directory.mkdir(parents=True)
     (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": "supervisor"}), encoding="utf-8")
     for child, parent in (("orchestrator", "supervisor"), ("worker", "orchestrator"), ("own-child", _CONVERSATION)):
-        session_registry.publish(
+        legacy_registry.publish(
             child,
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             cwd="/work",
             turn_seq=1,

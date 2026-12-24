@@ -1,7 +1,7 @@
 """利用上限・残高不足による失敗の判定情報。  pyfltr: allow-comment
 
 agents_serverは失敗で終わったsessionの`error`をこのモジュールで分類し、結果が未回収の間は`atk agents show`の
-`quota_failure`（`status_file.py`）へ、回収の後は回収した待機が追記する待機記録の行（`agents_wait.py`）へ出す。
+`quota_failure`（`status_rows.py`）へ、回収の後は回収した待機が追記する待機記録の行（`agents_wait.py`）へ出す。
 `atk agents show`は、回収と解放の後も登録簿に残る`error`を返す。
 process-loopのスーパーバイザーはそのどちらか（なければ`error`）を同じ分類で読み、
 失敗に数えるか、待つか、拒否されたengineを外して後任を起動するかを決める（`_atk/loop/supervisor.py`）。
@@ -250,7 +250,7 @@ def is_authentication(value: object) -> bool:
 def status_field(status: str | None, error: object, engine: str | None) -> StatusField:
     """失敗で終わったsessionの判定を、結果の回収の後も`atk agents show`で照会できるよう状態の行へ載せる欄。
 
-    process-loopのスーパーバイザーが本文を読まずに判定できるよう、本文を含まない判定だけを残す（`status_file.py`が使う）。
+    process-loopのスーパーバイザーが本文を読まずに判定できるよう、本文を含まない判定だけを残す（`status_rows.py`が使う）。
     pyfltr: allow-comment
     """
     if status != "failed":

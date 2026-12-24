@@ -7,16 +7,13 @@ import pytest
 
 from agent_toolkit._agents_server import (
     agents_wait,
-    notice_inbox,
     notify,
     shared_layout,
     shared_roots,
-    state,
-    status_file,
     wait_output,
     wait_targets,
 )
-from agent_toolkit._common import session_registry
+from agent_toolkit._testing import agents_wait_support, legacy_registry
 
 
 @pytest.mark.parametrize("parent_published", [False, True])
@@ -39,8 +36,8 @@ def test_ancestor_wait_preserves_notice_for_launcher(
             json.dumps({"version": 1, "sessions": [{"session_id": "child", "status": "running"}]}),
             encoding="utf-8",
         )
-    session_registry.publish(
-        "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="launcher", state_root=tmp_path
+    legacy_registry.publish(
+        "child", state=legacy_registry.PublicationState.PENDING_RUNNING, launcher_session_id="launcher", state_root=tmp_path
     )
     wait_targets.retain_wait_targets("ancestor", "root.json", ["child"], tmp_path)
     wait_targets.retain_wait_targets("ancestor", "launcher.json", ["child"], tmp_path)
@@ -72,8 +69,8 @@ def test_ancestor_wait_preserves_notice_for_launcher(
 
 
 def test_notice_keeps_launcher_ownership(tmp_path: pathlib.Path) -> None:
-    session_registry.publish(
-        "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
+    legacy_registry.publish(
+        "child", state=legacy_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
     )
     directory = shared_layout.notices_directory("root", tmp_path)
     directory.mkdir(parents=True)
@@ -82,17 +79,17 @@ def test_notice_keeps_launcher_ownership(tmp_path: pathlib.Path) -> None:
         json.dumps({"version": 1, "session_id": "child", "sent_at": "2026-11-02T00:00:00Z", "body": "親への連絡"}),
         encoding="utf-8",
     )
-    assert not notice_inbox.take_notices(
+    assert not agents_wait_support.take_notices(
         "root", "child", tmp_path, recipient_session_id="ancestor", owner_status_file="root.json"
     )
     assert path.is_file()
-    assert notice_inbox.take_notices(
+    assert agents_wait_support.take_notices(
         "root", "child", tmp_path, recipient_session_id="parent", owner_status_file="parent.json"
     ) == [{"body": "親への連絡"}]
 
 
 def test_notice_without_owner_or_launcher_keeps_original(tmp_path: pathlib.Path) -> None:
-    session_registry.publish("child", state=session_registry.PublicationState.PENDING_RUNNING, state_root=tmp_path)
+    legacy_registry.publish("child", state=legacy_registry.PublicationState.PENDING_RUNNING, state_root=tmp_path)
     directory = shared_layout.notices_directory("root", tmp_path)
     directory.mkdir(parents=True)
     path = directory / "child.notice.json"
@@ -100,35 +97,10 @@ def test_notice_without_owner_or_launcher_keeps_original(tmp_path: pathlib.Path)
         json.dumps({"version": 1, "session_id": "child", "sent_at": "2026-11-02T00:00:00Z", "body": "親への連絡"}),
         encoding="utf-8",
     )
-    assert not notice_inbox.take_notices(
+    assert not agents_wait_support.take_notices(
         "root", "child", tmp_path, recipient_session_id="parent", owner_status_file="parent.json"
     )
     assert path.is_file()
-
-
-@pytest.mark.asyncio
-async def test_writer_collects_notice_from_its_renamed_projection(tmp_path, capsys):
-    session = state.SessionState("child", str(tmp_path), announced=True)
-    writer = status_file.StatusFileWriter(
-        {"child": session}, shared_roots.StatusFileIdentity("root", "parent.json", "parent"), state_root=tmp_path
-    )
-    writer.activate()
-    try:
-        writer._projection_path = writer.path.with_name("parent-server.json")
-        writer.path.unlink()
-        writer.flush()
-        assert (
-            notify.send_notification(
-                "親への連絡",
-                environment={"AGENT_TOOLKIT_OWNER_SESSION": "root", "CODEX_THREAD_ID": "child"},
-                state_root=tmp_path,
-            )
-            == 0
-        )
-        capsys.readouterr()
-        assert "親への連絡" in writer.take_notices("child")[0]["body"]
-    finally:
-        await writer.deactivate_async()
 
 
 @pytest.mark.parametrize("explicit_root", [None, "ancestor"])
@@ -149,9 +121,9 @@ def test_current_writer_receives_notice_after_owner_changes(monkeypatch, tmp_pat
         json.dumps({"version": 1, "host_session_id": "current", "sessions": [{"session_id": "child", "status": "running"}]}),
         encoding="utf-8",
     )
-    session_registry.publish(
+    legacy_registry.publish(
         "child",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         launcher_session_id="original-parent",
         state_root=tmp_path,
     )

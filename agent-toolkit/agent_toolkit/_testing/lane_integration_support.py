@@ -13,7 +13,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import lane, run_command
 from agent_toolkit._common import session_registry, task_documents
-from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing import git_repository, legacy_registry, wi_entry_files
 from agent_toolkit._testing.lane_support import _create, _invoke
 
 
@@ -184,11 +184,11 @@ def _running(
 ) -> None:
     if role is not None:
         prompt = task_documents.task_prompt_header(_role_document(role)) + "\n本文"
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.RESULT_COMPLETED
+        state=legacy_registry.PublicationState.RESULT_COMPLETED
         if terminal
-        else session_registry.PublicationState.PENDING_RUNNING,
+        else legacy_registry.PublicationState.PENDING_RUNNING,
         cwd=str(cwd),
         launch_kind=kind,
         launch_info=session_registry.LaunchInfo(label=f"{session_id}-label", prompt=prompt),

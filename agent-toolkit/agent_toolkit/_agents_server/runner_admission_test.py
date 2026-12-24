@@ -40,8 +40,8 @@ async def test_send_waits_for_a_seat_longer_than_its_timeout(
     working = 0
     monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(working, 0, 0))
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
         working = 1
         sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
@@ -76,12 +76,12 @@ async def test_sends_waiting_for_a_seat_do_not_take_seats(
     """枠を待つ追送は稼働数に入らず、動いていた担当が終われば全部届く。  pyfltr: allow-comment"""
     _seats(monkeypatch, None)
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        waiting = [(await start_explore(manager, caller))["session_id"] for _ in range(2)]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        waiting = [(await start_explore(asker, caller))["session_id"] for _ in range(2)]
         for agent_id in waiting:
             await ended(agent_id)
         place.release.clear()
-        working = (await start_explore(manager, caller))["session_id"]
+        working = (await start_explore(asker, caller))["session_id"]
         _seats(monkeypatch, 1)
         sends = [asyncio.create_task(mcp_tools.send_message(agent_id, "続けて")) for agent_id in waiting]
         await until(lambda: _tickets() == 2)
@@ -98,8 +98,8 @@ async def test_agents_that_crashed_together_all_resume_within_the_limit(
 ) -> None:
     monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, _message_id: True)
     _seats(monkeypatch, 2)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        crashed = [(await start_explore(manager, caller))["session_id"] for _ in range(2)]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        crashed = [(await start_explore(asker, caller))["session_id"] for _ in range(2)]
         place.crashes = True
         for agent_id in crashed:
             await ended(agent_id)
@@ -119,8 +119,8 @@ async def test_crashed_agent_stopped_while_waiting_for_a_seat_is_not_resumed(
 ) -> None:
     monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, _message_id: True)
     _seats(monkeypatch, None)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         place.crashes = True
         await ended(agent_id)
         place.crashes = False
@@ -151,8 +151,8 @@ async def test_kill_of_a_crashed_agent_cancels_the_sends_before_it(
     sending: asyncio.Task[Any] | None = None
     if waiting == "send":
         place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         if waiting == "send":
             await ended(agent_id)
             _seats(monkeypatch, 0)
@@ -202,8 +202,8 @@ async def test_kill_of_a_crashed_agent_reports_a_queued_send_and_keeps_a_later_o
     monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, message_id: message_id == 1)
     _seats(monkeypatch, None)
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
         _seats(monkeypatch, 0)
         assert (await mcp_tools.send_message(agent_id, "先の追送", timeout=0.1))["delivery"] == "reply_queued"
@@ -248,8 +248,8 @@ async def test_kill_stops_a_send_that_is_reopening_the_conversation(
 
     monkeypatch.setattr(runner_support.Engine, "resume", slow)
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
         place.release.clear()
         sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
@@ -273,8 +273,8 @@ async def test_kill_saved_before_the_process_starts_cancels_the_send(
 ) -> None:
     _seats(monkeypatch, None)
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
         place.release.clear()
         place.takes = False
@@ -302,8 +302,8 @@ async def test_kill_of_an_ended_agent_is_answered_before_the_next_turn_ends(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
         place.release.clear()
         place.takes = False
@@ -334,8 +334,8 @@ async def test_send_after_a_kill_during_the_start_is_delivered(
 
     monkeypatch.setattr(runner_support.Engine, "start", slow)
     _seats(monkeypatch, 5)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        launch = asyncio.create_task(start_explore(manager, caller))
+    async with conversation(tmp_path, monkeypatch) as asker:
+        launch = asyncio.create_task(start_explore(asker, caller))
         await until(starting.is_set)
         (row,) = agents_db.rows()
         agent_id = row["session_id"]

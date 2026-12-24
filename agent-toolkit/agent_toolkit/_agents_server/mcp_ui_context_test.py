@@ -11,7 +11,8 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolRequestParams, CallToolResult
 
-from agent_toolkit._agents_server import mcp_tools
+from agent_toolkit._agents_server import mcp_tools, shared_roots
+from agent_toolkit._agents_server.caller_conversation import CallerConversation
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import function_hook_requests, runtime_environment, send_misdetection, session_record_paths
 from agent_toolkit._common.send_to_user import DELIVERED_NEXT_ACTION
@@ -123,21 +124,22 @@ async def test_ui_timeout_returns_caller_host_recovery(
     host: str,
     bound: bool,
 ) -> None:
-    from agent_toolkit._agents_server.manager import AgentsServerManager
-
     codex_id = "019a0000-0000-7000-8000-000000000001"
     claude_id = "launcher-main"
     identifier = claude_id if host == "claude" else codex_id
     environment = {"CODEX_THREAD_ID": codex_id, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
-    manager = AgentsServerManager(None, launcher_environment=environment)
+    caller_session = CallerConversation(
+        shared_roots.StatusFileIdentity(
+            claude_id if host == "claude" else f"{shared_roots.PROCESS_ROOT_PREFIX}test", "root.json", None
+        ),
+        environment,
+    )
     if host == "claude" or bound:
         environment["CLAUDE_CODE_SESSION_ID"] = claude_id
-    if host == "claude":
-        monkeypatch.setattr(manager, "launcher_session_id", lambda: identifier)
     timeout = TimeoutError("会話内modの確認応答が期限内にない。表示・予約は成功として扱わない。")
     request = AsyncMock(side_effect=timeout)
     monkeypatch.setattr(function_hook_requests, "request", request)
-    manager_conversation.use(monkeypatch, manager)
+    manager_conversation.use(monkeypatch, caller_session)
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     caller = runtime_environment.CallerContext(environment, tmp_path)
 
@@ -175,11 +177,8 @@ async def test_ui_timeout_returns_caller_host_recovery(
 async def test_conversation_mod_rejection_returns_operation_recovery(
     monkeypatch: pytest.MonkeyPatch, operation: str, inputs: dict[str, object], expected: str
 ) -> None:
-    from agent_toolkit._agents_server.manager import AgentsServerManager
-
-    manager = AgentsServerManager(None, launcher_environment={})
-    monkeypatch.setattr(manager, "launcher_session_id", lambda: "launcher-main")
-    manager_conversation.use(monkeypatch, manager)
+    identity = shared_roots.StatusFileIdentity("launcher-main", "root.json", None)
+    manager_conversation.use(monkeypatch, CallerConversation(identity, {}))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     monkeypatch.setattr(
         function_hook_requests,

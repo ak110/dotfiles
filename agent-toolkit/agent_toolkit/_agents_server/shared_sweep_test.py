@@ -9,14 +9,15 @@ import pytest
 
 from agent_toolkit._agents_server import logging_config, shared_layout, shared_sweep
 from agent_toolkit._common import session_registry
-from agent_toolkit._testing.service_index_support import own_as
+from agent_toolkit._testing import legacy_registry
+from agent_toolkit._testing.legacy_registry import own_as
 
 _DAY = 24 * 60 * 60
 
 
 def test_orphaned_release_files_follow_existing_session_sweep(tmp_path: pathlib.Path) -> None:
-    session_registry.publish(
-        "active", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), state_root=tmp_path
+    legacy_registry.publish(
+        "active", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), state_root=tmp_path
     )
     directory = session_registry.registry_directory(tmp_path)
     now = time.time()
@@ -66,9 +67,7 @@ def test_instance_diagnostics_follow_references(monkeypatch: pytest.MonkeyPatch,
     unreferenced_old = _diagnostics(tmp_path, "srv-old", age_days=8, now=now)
     unreferenced_new = _diagnostics(tmp_path, "srv-new", age_days=6, now=now)
     own_as(monkeypatch, "srv-registry")
-    session_registry.publish(
-        "held", state=session_registry.PublicationState.RESULT_INTERRUPTED, turn_seq=3, state_root=tmp_path
-    )
+    legacy_registry.publish("held", state=legacy_registry.PublicationState.RESULT_INTERRUPTED, turn_seq=3, state_root=tmp_path)
     record = session_registry.registry_directory(tmp_path) / "held.json"
     _age(record, days=5, now=now)
     results = shared_layout.results_directory("root-a", tmp_path)
@@ -99,7 +98,7 @@ def test_instance_diagnostics_capacity_keeps_referenced(monkeypatch: pytest.Monk
     current = _diagnostics(tmp_path, "srv-current", age_days=6, now=now, size=4000)
     monkeypatch.setattr(logging_config, "_CURRENT_INSTANCE", logging_config.ServerInstance("srv-current", current))
     own_as(monkeypatch, "srv-referenced")
-    session_registry.publish("held", state=session_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
+    legacy_registry.publish("held", state=legacy_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
     size = referenced.stat().st_size
 
     shared_sweep.sweep_stale_shared_state(
@@ -143,8 +142,8 @@ def test_unused_registry_locks_are_removed_and_used_ones_kept(tmp_path: pathlib.
     locks = registry / ".locks"
     orphan = _old_file(locks / "orphan.lock", now=now)
     recent = _old_file(locks / "recent.lock", now=now, days=1)
-    session_registry.publish(
-        "active", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), state_root=tmp_path
+    legacy_registry.publish(
+        "active", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), state_root=tmp_path
     )
     registered = locks / "active.lock"
     _age(registered, days=8, now=now)
@@ -181,8 +180,8 @@ def test_unused_result_locks_are_removed_inside_live_root(tmp_path: pathlib.Path
         _old_file(results / ".fresh.claim.lock", now=now, days=1),
         _old_file(results / "fresh.publish.lock", now=now, days=1),
     ]
-    session_registry.publish(
-        "registered", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), state_root=tmp_path
+    legacy_registry.publish(
+        "registered", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), state_root=tmp_path
     )
     shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
     assert [path for path in removable if path.exists()] == []
@@ -212,8 +211,8 @@ def test_wait_locks_and_hosts_are_not_swept_by_lock_expiry(tmp_path: pathlib.Pat
 
 def test_pending_session_registry_and_lock_are_kept(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     now = time.time()
-    session_registry.publish(
-        "pending", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), state_root=tmp_path
+    legacy_registry.publish(
+        "pending", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), state_root=tmp_path
     )
     registry = session_registry.registry_directory(tmp_path)
     record = registry / "pending.json"

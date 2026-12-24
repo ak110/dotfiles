@@ -89,8 +89,9 @@ def _restore_session_listeners() -> Generator[None]:
     """テストが登録した共有リスナーを、テスト終了時に元の集合へ戻す。
 
     `SessionState.touch`のリスナー集合はプロセス全体で共有される。
-    有効化したままの`StatusFileWriter`が残ると、後続の別モジュールのテストが`touch`を呼んだ時点で
+    登録したままのリスナーが残ると、後続の別モジュールのテストが`touch`を呼んだ時点で
     実行中のイベントループを要求して失敗するため、テストごとに登録を元へ戻す。
+    pyfltr: allow-comment
     """
     touch_listeners = set(state._TOUCH_LISTENERS)
     touch_owners = dict(state._TOUCH_OWNERS)

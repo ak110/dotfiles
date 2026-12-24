@@ -87,7 +87,7 @@ def details(selected: Viewer, session_id: str, *, delivery_id: str | None = None
             if transfer is not None
             else (selected.root or shared_roots.find_root_session_id_for_session(session_id))
         )
-        public["delivery"] = delivery_records.DeliveryRecords.under(root, None).lookup(session_id, delivery_id)
+        public["delivery"] = delivery_records.lookup(root, session_id, delivery_id)
     return public
 
 

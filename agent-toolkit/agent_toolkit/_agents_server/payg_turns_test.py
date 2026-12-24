@@ -12,10 +12,8 @@ from agent_toolkit._agents_server import (
     claude,
     claude_turns,
     resume_waits,
-    retained_results,
     shared_roots,
     state,
-    status_file,
 )
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
@@ -23,6 +21,7 @@ from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery
 from agent_toolkit._agents_server.codex_protocol import JsonRpcResponseError
 from agent_toolkit._atk import config_resolution
 from agent_toolkit._common import payg_budget, payg_spending
+from agent_toolkit._testing import agents_wait_support, legacy_status_files
 from agent_toolkit._testing.agents_server_support_claude import (
     BlockingContinuationClaudeClient,
     FakeClaudeClient,
@@ -297,18 +296,13 @@ async def test_failed_payg_turn_delivers_the_failure_reason(
     _budget(monkeypatch, 100.0)
     session = await _running_session("claude", True, tmp_path, monkeypatch)
     identity = shared_roots.StatusFileIdentity("parent", "root.json", None)
-    sender = status_file.StatusFileWriter({session.session_id: session}, identity, state_root=tmp_path)
-    try:
-        await sender.activate_async()
-        claude.ClaudeServerManager._record_failure(
-            session, RuntimeError("接続の切替後に失敗"), diagnostic=claude._InitializationDiagnostic()
-        )
-        await sender.flush_async()
-        result, error = retained_results.take_result(
-            "parent", session.session_id, "root.json", collector="cli", state_root=tmp_path
-        )
-    finally:
-        await sender.deactivate_async()
+    sender = legacy_status_files.StatusFile({session.session_id: session}, identity, state_root=tmp_path)
+    sender.flush()
+    claude.ClaudeServerManager._record_failure(
+        session, RuntimeError("接続の切替後に失敗"), diagnostic=claude._InitializationDiagnostic()
+    )
+    sender.flush()
+    result, error = agents_wait_support.take_result("parent", session.session_id, "root.json", state_root=tmp_path)
     assert error is None and result is not None and result["status"] == "failed"
     assert result["error"]["message"] == "接続の切替後に失敗"
     assert "error=RuntimeError: 接続の切替後に失敗" in caplog.text
@@ -565,7 +559,7 @@ async def test_codex_follow_up_to_a_waiting_session_stays_reserved_until_its_tur
     session = _codex_session(tmp_path)
     resume_waits.begin_auto_resume_wait(session, {"status": "completed", "agent_message": "待機中: bg", "error": None})
     session.status = "running"
-    async with server_manager.AgentsServerManager(None) as manager:
+    async with server_manager.AgentsServerManager() as manager:
         backend = cast(Any, manager._backend("codex"))
 
         async def request(method, params=None, **kwargs):

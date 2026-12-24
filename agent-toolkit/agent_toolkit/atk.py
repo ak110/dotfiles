@@ -282,7 +282,7 @@ def _dispatch_wi(invocation: _Invocation) -> int:
             delivery=lambda root, session, ident: (
                 _runner_client.receipt(session, ident)
                 if _agents_db.is_agent_id(session)
-                else _delivery_records.DeliveryRecords.under(root, None).receipt(session, ident)
+                else _delivery_records.receipt(root, session, ident)
             ),
             backlog=lambda root, writer: _wait_origins.writer_backlog(root, writer),
         )

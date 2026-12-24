@@ -14,8 +14,9 @@ from mcp.types import CallToolResult, TextContent
 from agent_toolkit import atk
 from agent_toolkit._agents_server import legacy_service, service_owner_lookup, service_rpc, service_transport, tool_commands
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import delegated_session, delivery_class, runtime_environment, session_registry
-from agent_toolkit._testing.service_index_support import own_as
+from agent_toolkit._common import delegated_session, delivery_class, runtime_environment
+from agent_toolkit._testing import legacy_registry
+from agent_toolkit._testing.legacy_registry import own_as
 
 _TARGET: Any = {"endpoint": "endpoint", "process": "1:1", "generation": "g1"}
 _OWNER: Any = {"endpoint": "old", "process": "2:2", "generation": "g0"}
@@ -134,9 +135,9 @@ def test_an_agent_without_its_old_service_is_refused_with_the_next_step(
 ) -> None:
     monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [])
     if registered:
-        session_registry.publish(
+        legacy_registry.publish(
             _SESSION,
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             cwd="/work",
             turn_seq=1,
@@ -177,9 +178,9 @@ def test_schema_shows_mcp_tool_definition(command: str, tool: str, capsys: pytes
 
 def _register(monkeypatch: pytest.MonkeyPatch, *, alive: set[str], current: Any) -> None:
     own_as(monkeypatch, "owner")
-    session_registry.publish(
+    legacy_registry.publish(
         _SESSION,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd="/work",
         turn_seq=1,

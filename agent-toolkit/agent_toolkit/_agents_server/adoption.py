@@ -63,7 +63,7 @@ def adopt(session_id: str, *, state_root: pathlib.Path | None = None, **owner: A
 def _take_over(session_id: str, state_root: pathlib.Path | None, owner: Mapping[str, Any]) -> str | None:
     if not released(session_id, session_registry.resolve(session_id, state_root=state_root), state_root):
         return None
-    # 今の側の`claim_resume`・`claim_handoff`と同じロックで、同じ会話を両方の側で動かさない。  # pyfltr: allow-comment
+    # `claim_handoff`と、前の版の再開の予約と同じロックで、同じ会話を両方の側で動かさない。  # pyfltr: allow-comment
     with session_registry.registry_lock(session_id, state_root=state_root):
         resolution = session_registry.resolve(session_id, state_root=state_root)
         info = resolution.resume_info or resolution.handoff_info
@@ -98,12 +98,8 @@ def released(session_id: str, resolution: session_registry.SessionResolution, st
         return False
     if session_registry.resolve(session_id, state_root=state_root).phase in session_registry.RELEASED_PHASES:
         return True
-    return session_registry.release(
-        session_id,
-        reason="retention_expired",
-        state_root=state_root,
-        expected_owner=(resolution.server_instance, resolution.recorded_turn_seq),
-        orphaned=True,
+    return session_registry.close_orphaned(
+        session_id, expected_owner=(resolution.server_instance, resolution.recorded_turn_seq), state_root=state_root
     )
 
 

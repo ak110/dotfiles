@@ -85,11 +85,11 @@ async def test_kill_retry_after_interruption_confirms_stopped_state(
 
         monkeypatch.setattr(backend, "interrupt", interrupt_and_finish)
 
-        first_kill = await manager.kill(sid, timeout=5, stop=True)
+        first_kill = await manager.kill(sid, timeout=5)
         assert first_kill["status"] == "interrupted"
         assert session.terminal is True
 
-        retry_kill = await manager.kill(sid, timeout=5, stop=True)
+        retry_kill = await manager.kill(sid, timeout=5)
         assert retry_kill["status"] in {"interrupted", "expired"}
         assert retry_kill["kill_requested"] is False
 

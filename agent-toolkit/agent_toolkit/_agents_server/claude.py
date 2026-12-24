@@ -639,7 +639,6 @@ class ClaudeServerManager(ClaudeStream):
             diagnostic.debug_file = str(
                 await run_file_operation(rename_debug_file_for_session, debug_file, session.session_id, launch_kind)
             )
-        await session.drain_registration()
         session.claude_applied_effort = effort
         return session
 

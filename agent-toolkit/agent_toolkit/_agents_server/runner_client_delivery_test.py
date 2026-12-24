@@ -57,8 +57,8 @@ async def test_cancelled_start_closes_the_agent(
 
     monkeypatch.setattr(runner_client, "_create", slow_create)
     monkeypatch.setattr(steward, "ensure", lambda: None if while_creating else waiting.set())
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        task = asyncio.create_task(start_explore(manager, caller))
+    async with conversation(tmp_path, monkeypatch) as asker:
+        task = asyncio.create_task(start_explore(asker, caller))
         await until(created.is_set if while_creating else waiting.is_set)
         task.cancel()
         await asyncio.sleep(0)
@@ -105,8 +105,8 @@ async def test_start_stopped_while_waiting_for_admission_is_not_restarted(
     monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
     monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(1, 0, 0))
     monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        task = asyncio.create_task(start_explore(manager, caller))
+    async with conversation(tmp_path, monkeypatch) as asker:
+        task = asyncio.create_task(start_explore(asker, caller))
         await until(lambda: list(admission.admission_directory(None).glob("*.json")))
         (row,) = agents_db.rows()
         assert (await mcp_tools.kill(row["session_id"], stop=stop))["status"] == "interrupted"
@@ -142,7 +142,7 @@ async def test_only_a_launch_whose_reply_is_awaited_gives_up_waiting_for_a_slot(
 
     monkeypatch.setattr(admission, "acquire", observed)
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+    async with conversation(tmp_path, monkeypatch) as asker:
         started = await mcp_tools.start(
             str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
         )
@@ -154,7 +154,7 @@ async def test_only_a_launch_whose_reply_is_awaited_gives_up_waiting_for_a_slot(
             with admission.REPLY_AWAITED.set(awaited):
                 if handoff:
                     return await mcp_tools.start(handoff_from=predecessor)
-                return await start_explore(manager, caller)
+                return await start_explore(asker, caller)
 
         task = asyncio.create_task(launch())
         await asyncio.wait({task}, timeout=20 if awaited else 0.5)
@@ -174,8 +174,8 @@ async def test_start_stopped_before_anyone_takes_it_is_not_restarted(
 ) -> None:
     place.takes = False
     monkeypatch.setattr(runner_client, "TAKE_SECONDS", 0.3)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        task = asyncio.create_task(start_explore(manager, caller))
+    async with conversation(tmp_path, monkeypatch) as asker:
+        task = asyncio.create_task(start_explore(asker, caller))
         await until(agents_db.rows)
         (row,) = agents_db.rows()
         assert (await mcp_tools.kill(row["session_id"]))["status"] == "interrupted"
@@ -202,8 +202,8 @@ async def test_agent_never_changes_who_pays_after_its_process_stops(
     place.crashes = True
     # 値を渡したrunnerがロックを取る前に、代役の常駐が値なしで始めないようにする。  pyfltr: allow-comment
     place.skips_backoff = False
-    async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         assert agents_db.is_agent_id(agent_id)
         await ended(agent_id)
         place.crashes = False
@@ -225,7 +225,7 @@ async def test_agent_never_changes_who_pays_after_its_process_stops(
             await mcp_tools.send_message(agent_id, "値を持たないセッションから続ける")
         assert delivery_class.classify(refused.value) == delivery_class.REJECTED
         with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
-            await _start_child(manager, caller, agent_id)
+            await _start_child(asker, caller, agent_id)
         # 中断と破棄は会話を動かさないため、値がなくても受け付ける。  # pyfltr: allow-comment
         await runner_client.stop(agent_id)
     assert len(place.prompts) == 2
@@ -233,12 +233,12 @@ async def test_agent_never_changes_who_pays_after_its_process_stops(
         assert "dummy-value" not in "".join(connection.iterdump())
 
 
-async def _start_child(manager: Any, cwd: pathlib.Path, parent: str) -> None:
+async def _start_child(asker: Any, cwd: pathlib.Path, parent: str) -> None:
     caller = runtime_environment.current()
     assert caller is not None
     environment = {**caller.environment, agents_db.AGENT_ENV: parent}
     with runtime_environment.bind(runtime_environment.CallerContext(environment, caller.cwd)):
-        await start_explore(manager, cwd)
+        await start_explore(asker, cwd)
 
 
 @pytest.mark.asyncio
@@ -296,8 +296,8 @@ async def test_queued_send_keeps_the_result_of_the_turn_before_it(
     capsys: pytest.CaptureFixture[str],
     engine: str,
 ) -> None:
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller, f"{engine}:test/low"))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller, f"{engine}:test/low"))["session_id"]
         assert (await mcp_tools.send_message(agent_id, "追加"))["delivery"] == "queued"
         place.release.set()
         await ended(agent_id)
@@ -330,8 +330,8 @@ async def test_queued_send_that_cannot_be_delivered_is_reported_by_the_wait(
             raise failure
         return dict(failure)
 
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller, "agy:test/low"))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller, "agy:test/low"))["session_id"]
         assert (await mcp_tools.send_message(agent_id, "追加の本文"))["delivery"] == "queued"
         monkeypatch.setattr(runner.RunnerManager, "send_message", refuse)
         place.release.set()
@@ -350,8 +350,8 @@ async def test_send_asks_for_a_handoff_when_the_preferred_candidate_recovered(
     monkeypatch.setattr(runner.RunnerManager, "_preferred_candidate_recovered", AsyncMock(return_value=True))
     work = tmp_path / "work"
     work.mkdir()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, work))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, work))["session_id"]
         await ended(agent_id)
         assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_handoff_required"
         await ended(agent_id)
@@ -371,8 +371,8 @@ async def test_send_answered_by_the_time_limit_is_reported_when_it_fails_later(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
         monkeypatch.setattr(runner.RunnerManager, "send_message", AsyncMock(side_effect=RuntimeError("起動できない")))
         place.takes = False
@@ -401,8 +401,8 @@ async def test_send_while_waiting_for_a_child_does_not_report_the_waiting_reply(
         return {**await send(self, session_id, prompt, **options), "previous_result": previous.pop(0)}
 
     monkeypatch.setattr(runner.RunnerManager, "send_message", deliver)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         for body in ("途中の追加", "次の追加"):
             await mcp_tools.send_message(agent_id, body)
         place.release.set()
@@ -428,8 +428,8 @@ async def test_handoff_never_changes_who_pays(
             assert selected is not None
             return selected["caller"]
 
-    async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
         before = saved(agent_id)
         place.start_error = RuntimeError("始められない")
@@ -439,14 +439,14 @@ async def test_handoff_never_changes_who_pays(
         await ended(agent_id)
         assert saved(agent_id) == before
     started = len(place.prompts)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+    async with conversation(tmp_path, monkeypatch) as asker:
         with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
             await mcp_tools.start(handoff_from=agent_id)
         with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
             await mcp_tools.send_message(agent_id, "値を持たないセッションから続ける")
         monkeypatch.setattr(orchestrator_identity, "supervisor_of_agent", lambda _agent: "supervisor")
         with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
-            await _start_child(manager, caller, agent_id)
+            await _start_child(asker, caller, agent_id)
     assert saved(agent_id) == before and len(place.prompts) == started
 
 
@@ -465,8 +465,8 @@ async def test_send_that_meets_the_end_of_the_agent_keeps_who_pays(
         await close(self)
 
     monkeypatch.setattr(runner.RunnerManager, "close", slow_close)
-    async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         place.release.set()
         await asyncio.to_thread(closing.wait)
         sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
@@ -501,8 +501,8 @@ async def test_send_during_a_failed_handoff_continues_with_the_previous_credenti
 
     monkeypatch.setattr(runner.RunnerManager, "send_message", record)
     monkeypatch.setattr(runner.RunnerManager, "start_handoff", refuse)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller))["session_id"]
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
         await ended(agent_id)
     async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value"):
         with pytest.raises(ActionableError):

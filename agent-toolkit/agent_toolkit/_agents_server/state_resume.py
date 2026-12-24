@@ -4,7 +4,7 @@ import asyncio
 import contextvars
 import dataclasses
 import datetime
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_toolkit._agents_server import result_types, turn_state
@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
 
 ResumeDelivery = Literal["reply_started", "reply_failed", "reply_ambiguous"]
-TicketOutcome = Literal["delivered", "withdrawn", "interrupted"]
 
 
 def local_now() -> str:
@@ -39,8 +38,6 @@ class ResumePrompt:
         self._delivery: ResumeDelivery | None = None
         self.before_send_error: dict[str, Any] | None = None
         self._sending: int | None = None
-        self._outcomes: dict[int, TicketOutcome] = {}
-        self._watchers: dict[int, list[Callable[[TicketOutcome], None]]] = {}
         self.context: ContextPrefix | None = None
         self.deliveries = ContextDeliveries()
         self._delivered: str | None = None
@@ -65,20 +62,6 @@ class ResumePrompt:
             raise RuntimeError("再開要求の配送結果は確定済みです")
         self._delivery = delivery
 
-    def watch(self, ticket: int, callback: Callable[[TicketOutcome], None]) -> None:
-        """要求の扱いが決まった時に一度だけ呼ぶ。既に決まっていればすぐに呼ぶ。  pyfltr: allow-comment"""
-        if (outcome := self._outcomes.get(ticket)) is not None:
-            callback(outcome)
-            return
-        self._watchers.setdefault(ticket, []).append(callback)
-
-    def _settle(self, ticket: int, outcome: TicketOutcome) -> None:
-        if ticket in self._outcomes:
-            return
-        self._outcomes[ticket] = outcome
-        for callback in self._watchers.pop(ticket, ()):
-            callback(outcome)
-
     @property
     def initial_ticket(self) -> int:
         return 1
@@ -102,7 +85,6 @@ class ResumePrompt:
         current[2].set()
         if self._sending == ticket:
             return
-        self._settle(ticket, "withdrawn")
         self._current = None
         self._signal_change()
 
@@ -111,8 +93,6 @@ class ResumePrompt:
         current = self._current
         self._current = None
         if current is not None:
-            if self._sending != current[0]:
-                self._settle(current[0], "withdrawn")
             current[2].set()
         self._signal_change()
 
@@ -140,7 +120,6 @@ class ResumePrompt:
                     if delivery_task.cancelled():
                         continue
                 delivery_task.result()
-                self._settle(ticket, "delivered")
                 self._delivered = prompt
                 if self.context is not None:
                     self.deliveries.record(self.context)
@@ -148,12 +127,10 @@ class ResumePrompt:
                 self._closed = True
                 return
             except BaseException:
-                self._settle(ticket, "interrupted")
                 delivery_task.cancel()
                 await asyncio.gather(delivery_task, return_exceptions=True)
                 raise
             finally:
-                self._settle(ticket, "interrupted")
                 self._sending = None
                 if self._current is current:
                     self._current = None
@@ -165,16 +142,6 @@ class ResumePrompt:
         changed = self._changed
         self._changed = asyncio.Event()
         changed.set()
-
-
-class PreviousResult(dict[str, Any]):
-    def __init__(self, payload: Mapping[str, Any], origin: SessionResumeState) -> None:
-        super().__init__(payload)
-        self.origin = origin
-
-    @property
-    def end(self) -> tuple[int, str] | None:
-        return (self.origin.turn_seq, self.origin.finalized_at) if self.origin.finalized_at is not None else None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -274,14 +241,6 @@ class SessionResumeState:
         )
 
 
-@dataclasses.dataclass(frozen=True)
-class RegistryResumeState(SessionResumeState):
-    """別プロセスの共有登録から復元し、照会時に鮮度確認を要する再開状態。  pyfltr: allow-comment"""
-
-    result_root_session_id: str | None = None
-    result_owner_status_file: str = "root.json"
-
-
 def fast_mode_fields(engine: str | None, fast_mode: object) -> dict[str, bool]:
     """Codexの既知の速度だけを公開し、旧形式と他engineの表示を保持する。"""
     return {"fast_mode": fast_mode} if engine == "codex" and isinstance(fast_mode, bool) else {}
@@ -293,19 +252,13 @@ def selected_candidate(session: SessionState | SessionResumeState) -> ModelCandi
     return session.engine, session.model, session.effort
 
 
-def has_uncollected_result(session: SessionState | SessionResumeState, result_consumed: bool | None) -> bool:
-    if session.finalized_at is None or session.result_delivered:
-        return False
-    return result_consumed is None or not result_consumed
-
-
 def previous_result_payload(session: SessionState) -> dict[str, Any]:
     if session.result_delivered:
         return {}
     result: result_types.Message = {"status": session.status, "agent_message": session.agent_message}
     if nonempty_error(session.error):
         result["error"] = session.error
-    return PreviousResult(with_result_next_action(dict(result), session.label), SessionResumeState.from_session(session))
+    return with_result_next_action(dict(result), session.label)
 
 
 def terminal_result_payload(session: SessionState | SessionResumeState) -> result_types.TerminalPayload:

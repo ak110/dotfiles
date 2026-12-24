@@ -161,7 +161,6 @@ class CliTurnManager:
         self,
         sessions: dict[str, SessionState] | None = None,
         condition: asyncio.Condition | None = None,
-        publish_registry: bool = False,
         log_directory: pathlib.Path | None = None,
         *,
         root_session_id: str | None = None,
@@ -169,7 +168,6 @@ class CliTurnManager:
     ) -> None:
         self.sessions = sessions if sessions is not None else {}
         self._condition = condition if condition is not None else asyncio.Condition()
-        self._publish_registry = publish_registry
         self._log_directory = log_directory
         self._root_session_id = root_session_id
         self._validate_session_id = validate_session_id or session_identity.identity_validator(self.sessions, root_session_id)
@@ -268,7 +266,7 @@ class CliTurnManager:
             else:
                 await launch_requests.reject_stale_role_reply(session)
                 if not session.terminal:
-                    await self.prepare_active_reply(session)
+                    raise result_projection.resend_after_wait(f"the active {self.NAME} turn has not finished")
             previous_result = session.previous_result()
             await self._stop_owned_task(session.session_id)
             await self._start_turn(
@@ -288,10 +286,6 @@ class CliTurnManager:
     def use_api_key(self, process: asyncio.subprocess.Process) -> None:
         del process
 
-    async def prepare_active_reply(self, session: SessionState) -> None:
-        del session
-        raise result_projection.resend_after_wait(f"the active {self.NAME} turn has not finished")
-
     async def interrupt(self, session: SessionState) -> None:
         if session.terminal:
             return
@@ -305,7 +299,6 @@ class CliTurnManager:
 
     async def release_session(self, session: SessionState) -> None:
         await self._stop_owned_task(session.session_id)
-        await session.drain_registration()
         self._writer_session_ids.pop(session.session_id, None)
 
     async def close(self) -> None:
@@ -324,12 +317,6 @@ class CliTurnManager:
         for task in tasks:
             self._tasks.discard(task)
             self._task_sessions.pop(task, None)
-        for session in tuple(self.sessions.values()):
-            try:
-                if session.engine == self.ENGINE:
-                    await session.drain_registration()
-            except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
-                errors.append(error)
         if errors:
             for error in errors[1:]:
                 errors[0].add_note(f"停止時の別の失敗: {error!r}")
@@ -394,7 +381,6 @@ class CliTurnManager:
         task.add_done_callback(self._forget_task)
         try:
             initialized_session = await asyncio.wait_for(initialized, timeout=shared_state.SESSION_INITIALIZATION_TIMEOUT)
-            await initialized_session.drain_registration()
             return initialized_session
         except TimeoutError as exc:
             await self._release_unstarted_task(task)
@@ -572,10 +558,7 @@ class CliTurnManager:
                     initialized.set_result(session)
         finally:
             if session is not None:
-                try:
-                    await session.drain_registration()
-                finally:
-                    self._processes.pop(session.session_id, None)
+                self._processes.pop(session.session_id, None)
                 if initialized.cancelled() and shared_state.finish_unowned_start(
                     initialized, turn_seq, asyncio.CancelledError(), session=session
                 ):
@@ -648,7 +631,6 @@ class CliTurnManager:
             effort=effort,
             engine=self.ENGINE,
             turn_seq=turn_seq,
-            publish_registry=self._publish_registry,
         )
 
 

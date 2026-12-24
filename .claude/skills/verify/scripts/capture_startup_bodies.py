@@ -278,7 +278,6 @@ class _CaptureBackend(FakeBackend):
         self.sessions.pop(session.session_id)
         session.session_id = str(uuid.uuid4())
         self.sessions[session.session_id] = session
-        session.publish_registry = True
         session.model_output_observed = True
         return session
 
@@ -348,7 +347,7 @@ async def _start_and_record(tmp_path, monkeypatch, record_body, engine: str, nam
     whole.write_text("# 作業契約\n目的: 検証\n", encoding="utf-8")
     for kind in ("CHORES", "EXECUTE", "REVIEW", "REVIEW_FAST"):
         monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{kind}_MODEL", CANDIDATES[engine])
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         backend = _CaptureBackend(current.sessions, engine)
         install_backend(current, engine, backend)
         manager_conversation.use(monkeypatch, current)

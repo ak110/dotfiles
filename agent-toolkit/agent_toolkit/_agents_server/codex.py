@@ -111,7 +111,6 @@ class AppServerManager(
         self,
         sessions: dict[str, SessionState] | None = None,
         condition: asyncio.Condition | None = None,
-        publish_registry: bool = False,
         *,
         root_session_id: str | None = None,
         validate_session_id: session_identity.IdentityValidator | None = None,
@@ -122,7 +121,6 @@ class AppServerManager(
         """sessionへの所有移譲前と、短命な照会中の接続。解放失敗後も再試行できるよう保持する。"""
         self.sessions = sessions if sessions is not None else {}
         self._condition = condition if condition is not None else asyncio.Condition()
-        self._publish_registry = publish_registry
         self._root_session_id = root_session_id
         self._validate_session_id = validate_session_id or session_identity.identity_validator(self.sessions, root_session_id)
         self._lock = asyncio.Lock()

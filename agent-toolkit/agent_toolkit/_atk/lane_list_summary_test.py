@@ -12,7 +12,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import config_settings, lane_records, lane_run
 from agent_toolkit._atk.loop import children, periodic_commands
 from agent_toolkit._common import session_registry
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit._testing.lane_support import allow_lanes, hold_leases, partially_integrated
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -253,11 +253,11 @@ def test_publication_hands_over_a_processing_lane_only_while_no_worker_runs(
     if worker == "session":
         owner = session_registry.owner_process()
         assert owner is not None
-        session_registry.publish(
-            "child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=record["worktree"], processes=(owner,)
+        legacy_registry.publish(
+            "child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=record["worktree"], processes=(owner,)
         )
         assert publication() == (True, False)
-        session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=record["worktree"])
+        legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=record["worktree"])
     else:
         record_path = pathlib.Path(record["record_path"])
         directory = lane_run._run_directory(record_path, json.loads(record_path.read_text(encoding="utf-8")))  # noqa: SLF001

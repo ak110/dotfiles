@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, shared_layout, shared_roots
+from agent_toolkit._agents_server import agents_wait, notice_inbox, retained_results, shared_layout, shared_roots
 from agent_toolkit._common import state_paths, wait_schedule
 
 
@@ -159,3 +159,26 @@ def _observe_cli_wait_limit(
 
 
 _STOPPED_SERVER = "20261019T010203000000Z-777-abcdef01"
+
+
+def take_notices(
+    root: str, session_id: str, state_root: pathlib.Path | None = None, *, recipient_session_id: str, owner_status_file: str
+) -> list[dict[str, str]]:
+    """`atk agents wait`と同じ手順で、宛先に届いた通知を受け取る。  pyfltr: allow-comment"""
+    return notice_inbox.consume_notices(
+        notice_inbox.read_notices(
+            root, session_id, state_root, recipient_session_id=recipient_session_id, owner_status_file=owner_status_file
+        )
+    )
+
+
+def take_result(
+    root: str, session_id: str, owner: str = "root.json", *, state_root: pathlib.Path | None = None
+) -> tuple[dict[str, Any] | None, str | None]:
+    """`atk agents wait`と同じ手順で、最も古い未回収の結果を受け取る。  pyfltr: allow-comment"""
+    queued, error = retained_results.peek_result(root, session_id, owner, state_root=state_root)
+    if queued is None:
+        return None, error
+    if (error := retained_results.retire_result(queued, collector="test")) is not None:
+        return None, error
+    return retained_results.project_retained_result(queued.payload, state_root), None

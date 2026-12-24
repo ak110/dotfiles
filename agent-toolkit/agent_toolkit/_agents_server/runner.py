@@ -136,13 +136,13 @@ def stop_leftovers(run_id: str | None) -> list[str]:
 
 
 class RunnerManager(AgentsServerManager):
-    """1人の担当だけを持つmanager。登録簿と状態ファイルへは書かない。  pyfltr: allow-comment"""
+    """1人の担当だけを持つmanager。  pyfltr: allow-comment"""
 
-    def __init__(self, agent: sqlite3.Row, connection: sqlite3.Connection, environment: Mapping[str, str]) -> None:
-        super().__init__(status_writer=None, launcher_environment=environment)
+    def __init__(self, agent: sqlite3.Row, connection: sqlite3.Connection) -> None:
+        super().__init__(
+            launcher=agent["launcher"], root_session_id=agent["owner_root"], log_directory=agents_db.event_log_directory()
+        )
         self._agent_id = agent["id"]
-        self._owner_root = agent["owner_root"]
-        self._launcher = agent["launcher"]
         self._connection = connection
         self.request_id: int | None = None
         """エンジンへ渡している依頼の番号。渡す本文の末尾にだけ印を付ける。  pyfltr: allow-comment"""
@@ -176,31 +176,6 @@ class RunnerManager(AgentsServerManager):
     @override
     def _seat(self) -> str:
         return self._agent_id
-
-    @override
-    async def _claim_resume(self, resume_state: SessionResumeState) -> bool:
-        return True
-
-    @override
-    def launcher_session_id(self) -> str | None:
-        return self._launcher
-
-    @override
-    def _backend(self, engine: str) -> backends.Backend:
-        backend = self._backends.get(engine)
-        if backend is None:
-            backend = backends.create_backend(
-                engine,
-                self.sessions,
-                self._condition,
-                expire_session=self._expire_session,
-                root_session_id=self._owner_root,
-                log_directory=agents_db.event_log_directory(),
-                validate_session_id=self._validate_session_id,
-            )
-            vars(backend)["_publish_registry"] = False
-            self._backends[engine] = backend
-        return backend
 
     @override
     async def _advance_pending_result(self, session: SessionState) -> None:
@@ -252,7 +227,7 @@ class Runner:
             agents_db.RUN_ENV: run_id,
         }
         self.caller = runtime_environment.CallerContext(environment, pathlib.Path(caller["cwd"]), parent_settings=settings)
-        self.manager = RunnerManager(agent, connection, environment)
+        self.manager = RunnerManager(agent, connection)
         self.manager.on_started = self._started
         self.opening: int | None = None
         """今の会話を始めている依頼の番号。  pyfltr: allow-comment"""

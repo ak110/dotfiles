@@ -6,14 +6,14 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, logging_config, shared_roots, state, status_file, wait_targets
-from agent_toolkit._agents_server import manager as server_manager
+from agent_toolkit._agents_server import agents_wait, logging_config, result_projection, shared_roots, state, wait_targets
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing import legacy_registry, legacy_status_files
 from agent_toolkit._testing.agents_server_support import FakeBackend, _install_backend, exited_process_identity
 from agent_toolkit._testing.agents_wait_support import _STOPPED_SERVER
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
-from agent_toolkit._testing.service_index_support import own_as
+from agent_toolkit._testing.legacy_registry import own_as
 
 
 def test_wait_absent_reports_interrupted_diagnostics(
@@ -27,9 +27,9 @@ def test_wait_absent_reports_interrupted_diagnostics(
     logging_config.append_instance_event(diagnostics_path, writer="launcher", event="process_exited", returncode=-15)
     wait_targets.retain_wait_targets("root-session", "root.json", ["session-1"], state_root)
     own_as(monkeypatch, _STOPPED_SERVER)
-    session_registry.publish(
+    legacy_registry.publish(
         "session-1",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         turn_seq=4,
         processes=(exited_process_identity(), exited_process_identity()),
         state_root=state_root,
@@ -55,19 +55,33 @@ async def test_wait_returns_stopped_interruption_diagnostics(
     monkeypatch.setattr(logging_config, "_CURRENT_INSTANCE", None)
     instance = logging_config.start_server_instance(environment={}, state_root=tmp_path)
     own_as(monkeypatch, instance.instance_id)
-    writer = status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity("root-session", "root.json", None))
-    async with server_manager.AgentsServerManager(writer) as manager:
+    writer = legacy_status_files.StatusFile({}, shared_roots.StatusFileIdentity("root-session", "root.json", None))
+    async with legacy_status_files.serving(writer) as manager:
         _install_backend(manager, "claude", FakeBackend(manager.sessions, "claude"))
-        writer.activate()
+        writer.flush()
         session_id = "c0ffee00-0000-4000-8000-000000000001"
-        running = state.SessionState(session_id, str(tmp_path), engine="claude", turn_seq=1, publish_registry=True)
+        running = state.SessionState(session_id, str(tmp_path), engine="claude", turn_seq=1)
         state.initialize_turn(running)
         running.announced = True
         manager.sessions[session_id] = running
         running.touch()
-        await running.drain_registration()
 
-        await manager.close()
+        # 更新の前の版の管理サービスが、止まる時に残した記録と同じ形にする。  # pyfltr: allow-comment
+        running.status = "interrupted"
+        running.error = result_projection.interruption_error(
+            session_registry.OWNER_SERVER_STOPPED, server_instance=instance.instance_id, turn_seq=1
+        )
+        running.record_turn_completed()
+        running.touch()
+        legacy_registry.publish(
+            session_id,
+            state=legacy_registry.PublicationState.RESULT_INTERRUPTED,
+            engine="claude",
+            turn_seq=1,
+            interruption=session_registry.OWNER_SERVER_STOPPED,
+        )
+        logging_config.record_instance_event("sessions_interrupted", sessions=[{"session_id": session_id, "turn_seq": 1}])
+        writer.flush()
         logging_config.record_instance_event("exited", outcome="normal", exception_type=None, message=None)
 
         assert agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": "root-session"}, state_root=tmp_path) == 0

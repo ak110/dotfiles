@@ -37,7 +37,6 @@ class CodexManager(typing.Protocol):
     _resume_close_events: dict[str, asyncio.Event]
     sessions: dict[str, SessionState]
     _condition: asyncio.Condition
-    _publish_registry: bool
     _root_session_id: str | None
     _validate_session_id: session_identity.IdentityValidator
     _lock: asyncio.Lock

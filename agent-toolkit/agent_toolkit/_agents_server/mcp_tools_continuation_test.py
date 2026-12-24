@@ -31,7 +31,6 @@ from agent_toolkit._testing.agents_server_support import (
     _manager_with_fake,
     _observed_input_params,
     _recording_candidates,
-    _without_root,
 )
 from agent_toolkit._testing.git_repository import commit_all, init_repository
 from agent_toolkit._testing.helpers import delivery_payload
@@ -96,7 +95,7 @@ async def test_send_message_tool_returns_previous_result(
 
         response = await mcp_tools.send_message(session.session_id, "追加の確認を進めよ")
 
-        assert _without_root(response) == {
+        assert response == {
             "delivery": "reply_started",
             "label": "",
             "previous_result": {"status": "completed", "agent_message": body},
@@ -296,8 +295,8 @@ async def test_continuation_input_errors_return_reason_and_next_action(
         ("send_message", {"session_id": session_id, "prompt": "続行する", "extra_params": {}}, "排他的"),
         ("send_message", {"session_id": session_id, "instruction": "宣言されていない指示"}, "宣言された継続指示ではありません"),
         ("send_message", {"session_id": session_id, "prompt": "   "}, "prompt must be a non-empty string"),
-        ("send_message", {"session_id": "", "prompt": "続行する"}, "invalid session_id"),
-        ("kill", {"session_id": ""}, "invalid session_id"),
+        ("send_message", {"session_id": "", "prompt": "続行する"}, "unknown session"),
+        ("kill", {"session_id": ""}, "unknown session"),
     ]
     try:
         for tool, arguments, reason in cases:

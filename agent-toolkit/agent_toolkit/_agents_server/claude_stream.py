@@ -233,7 +233,6 @@ class ClaudeStream(ClaudeTurns):
                 effort=effort,
                 engine="claude",
                 turn_seq=turn_seq,
-                publish_registry=self._publish_registry,
                 prompt=request_prompt or "",
                 result_contract_recovery_consumed=result_contract_recovery_consumed,
                 claude_api_env_file=api_env_file or None,
@@ -546,7 +545,6 @@ class ClaudeStream(ClaudeTurns):
                     if session is not None:
                         resources.callback(self._channels.pop, session.session_id, None)
                         resources.callback(self._sdk_clients.pop, session.session_id, None)
-                        resources.push_async_callback(session.drain_registration)
                     await cleanup_runtime(resources.enter_context(process_tree.ProcessIdentityPins()))
 
             await finish_task(asyncio.create_task(cleanup()))

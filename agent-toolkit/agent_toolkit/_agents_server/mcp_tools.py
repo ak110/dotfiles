@@ -56,19 +56,17 @@ lazy from agent_toolkit._common.operation_approvals import request_display
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 if TYPE_CHECKING:
-    from agent_toolkit._agents_server.manager import AgentsServerManager
+    from agent_toolkit._agents_server.caller_conversation import CallerConversation
 
 
 _UI_DELEGATED = delegated_session.is_delegated(os.environ)
-_SELECTED_MANAGER: contextvars.ContextVar[AgentsServerManager | None] = contextvars.ContextVar(
-    "agents_server_request_manager", default=None
-)
+CALLER: contextvars.ContextVar[CallerConversation | None] = contextvars.ContextVar("agents_server_caller", default=None)
 
 
-def _manager() -> AgentsServerManager:
-    manager = _SELECTED_MANAGER.get()
-    assert manager is not None, "操作を頼んだ会話を決める前に、ツールの関数が呼ばれた"
-    return manager
+def _caller() -> CallerConversation:
+    caller = CALLER.get()
+    assert caller is not None, "操作を頼んだ会話を決める前に、ツールの関数が呼ばれた"
+    return caller
 
 
 # 会話内modが応答しない場合（ホストUIのない実行、mod未導入、Codex）の、要求とホストごとの回復操作。
@@ -100,8 +98,8 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
     caller = runtime_environment.current()
     if _UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment):
         raise ValueError(Check.OWNER.explain("メイン専用ツール。結果本文は委譲元へ最終応答で返せ。"))
-    manager = _manager()
-    identifier = manager.launcher_session_id()
+    conversation = _caller()
+    identifier = conversation.launcher_session_id()
     if identifier is None:
         raise ValueError("呼出元会話を解決できない。Claude CodeでMCPへ再接続する。")
     try:
@@ -128,7 +126,7 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
         raise ActionableError(str(error), next_action=next_action) from error
     except TimeoutError as error:
         if caller is None:
-            is_codex = manager.launcher_is_codex(identifier)
+            is_codex = conversation.launcher_is_codex(identifier)
         else:
             is_codex = identifier == caller.environment.get("CODEX_THREAD_ID") and identifier != caller.environment.get(
                 "CLAUDE_CODE_SESSION_ID"
@@ -196,7 +194,7 @@ mcp = AgentsServerMCP(
 start, send_message, collect_handoff, kill, stop_session, list_sessions, show_session = register_session_tools(
     # テストはリクエストを処理する前の例外を確かめるため、マネージャーの解決自体を差し替える。 pyfltr: allow-comment
     mcp,
-    lambda: _manager(),
+    lambda: _caller(),
 )
 register_start_request_tools(mcp)
 
@@ -268,7 +266,7 @@ async def send_to_user(
         )
     tool_use_id = _TOOL_USE_ID.get()
     claims, error = send_misdetection.parse(misdetection)
-    session_id = _manager().launcher_session_id()
+    session_id = _caller().launcher_session_id()
     if not error and claims:
         error = send_misdetection.validate_displayed(session_id or "", claims)
     retry = send_misdetection.retry_checks(claims)
@@ -293,7 +291,7 @@ async def send_to_user(
         check, explanation = rejection
         action = await run_file_operation(
             resend_guidance,
-            _manager().launcher_session_id(),
+            _caller().launcher_session_id(),
             message,
             tool_name=CLAUDE_TOOL_NAME,
             tool_use_id=tool_use_id,
@@ -334,12 +332,12 @@ async def send_to_user(
         for text in [*(relayed if isinstance(relayed, list) else []), guidance, misdetection_warning]
         if isinstance(text, str) and text
     ]
-    if warnings and (warning_session := _manager().launcher_session_id()):
+    if warnings and (warning_session := _caller().launcher_session_id()):
         await run_file_operation(send_misdetection.remember_warnings, warning_session, warnings)
     if (
         warnings
         and tool_use_id
-        and (session_id := _manager().launcher_session_id())
+        and (session_id := _caller().launcher_session_id())
         and sent_warnings.stash(session_id, tool_use_id, warnings)
     ):
         # pyfltr: allow-comment -- 警告は送信結果の本文（データとして読まれる）に入れない。
@@ -374,8 +372,8 @@ async def permissions(
     ] = None,
     scope: Annotated[str | None, Field(description="prepareで表示する試行範囲。onceまたはcount:N")] = None,
 ) -> dict[str, Any]:
-    manager = _manager()
-    identifier = manager.launcher_session_id()
+    conversation = _caller()
+    identifier = conversation.launcher_session_id()
     if identifier is None:
         raise ValueError("呼出元会話を解決できない")
     if action == "list":

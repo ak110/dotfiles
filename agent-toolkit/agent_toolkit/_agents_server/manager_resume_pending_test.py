@@ -12,9 +12,9 @@ import pytest
 
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import shared_roots, state, status_file
+from agent_toolkit._agents_server import shared_roots, state
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     BlockingResultClaudeClient,
     BlockingResumeBackend,
@@ -135,8 +135,8 @@ async def test_each_manager_delivers_its_root_to_claude_start_and_resume(
 ) -> None:
     """`AGENT_TOOLKIT_OWNER_SESSION`が別のrootを指していても、SDKで新規に開始するsessionと再開するsessionへ各Managerのrootを渡す。"""
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "other-environment-root")
-    writer = status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity(root, "root.json", None), state_root=tmp_path)
-    async with server_manager.AgentsServerManager(writer) as manager:
+    writer = legacy_status_files.StatusFile({}, shared_roots.StatusFileIdentity(root, "root.json", None), state_root=tmp_path)
+    async with legacy_status_files.serving(writer) as manager:
         backend = manager._backend("claude")
         options_received: list[Any] = []
 
@@ -362,7 +362,7 @@ async def test_claude_resume_replaces_retained_terminal_state_while_new_turn_run
 async def test_force_releases_unregistered_resume_before_waiting_for_cancellation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with server_manager.AgentsServerManager(None) as manager:
+    async with server_manager.AgentsServerManager() as manager:
         backend = BlockingResumeBackend(manager.sessions, "claude")
         install_backend(manager, "claude", backend)
         session = state.SessionState("force-unregistered", str(tmp_path), engine="claude")

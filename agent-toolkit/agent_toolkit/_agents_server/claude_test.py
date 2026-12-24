@@ -5,7 +5,6 @@ from __future__ import annotations
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
-import json
 import pathlib
 import sys
 from collections.abc import Callable
@@ -46,10 +45,8 @@ async def _until(condition: Callable[[], bool]) -> None:
 
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
-async def test_claude_start_records_owner_and_cli_processes(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """登録簿の記録は、所有プロセスとSDKの転送が起動したClaude CLIの識別を持つ。"""
-    owner = session_registry.owner_process()
-    assert owner is not None
+async def test_claude_start_records_the_cli_process(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """担当の状態は、SDKの転送が起動したClaude CLIの識別を持つ。  pyfltr: allow-comment"""
     options = SimpleNamespace(system_prompt={"type": "preset", "preset": "claude_code"})
     with late_descendant.held_process(tmp_path) as process:
         child = session_registry.ProcessIdentity.of(process.pid)
@@ -57,15 +54,10 @@ async def test_claude_start_records_owner_and_cli_processes(monkeypatch: pytest.
         client = _TransportClient(
             [[SystemMessage("claude-recorded"), ResultMessage("状態: completed\n結果: 完了")]], pid=process.pid
         )
-        async with claude.ClaudeServerManager(client_factory=lambda _options: client, publish_registry=True) as manager:
+        async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
             monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: options)
             session = await manager.start("調査", str(tmp_path))
-            record = session_registry.registry_directory() / f"{session.session_id}.json"
-            processes = json.loads(record.read_text(encoding="utf-8"))["processes"]
-        assert processes == [
-            owner.payload(),
-            child.payload(),
-        ]
+            assert session.executor_process == child
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")

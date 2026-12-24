@@ -11,6 +11,7 @@ from agent_toolkit._common import completion_exit, registry_index, session_regis
 from agent_toolkit._hooks import background_tasks as _background_tasks
 from agent_toolkit._hooks import notice, stop
 from agent_toolkit._hooks import transcript_scan as _transcript_scan
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.helpers import _write_transcript, repl_send_to_user_entries
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
@@ -128,8 +129,8 @@ def test_stop_bell_waits_for_transcript_async_work(tmp_path: pathlib.Path) -> No
     assert not stop.evaluate(json.dumps({"session_id": "bell-async", "transcript_path": str(transcript)}))
 
 
-def _publish_delegation(session_id: str, launcher: str, state: session_registry.PublicationState) -> None:
-    session_registry.publish(session_id, state=state, engine="claude", launcher_session_id=launcher)
+def _publish_delegation(session_id: str, launcher: str, state: legacy_registry.PublicationState) -> None:
+    legacy_registry.publish(session_id, state=state, engine="claude", launcher_session_id=launcher)
 
 
 @pytest.mark.usefixtures("bell_ready")
@@ -155,13 +156,13 @@ def test_stop_bell_waits_for_session_crons() -> None:
 def test_stop_bell_follows_running_owned_delegations(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, child: str, launcher: str, transfer_to: str | None, rings: bool
 ) -> None:
-    _publish_delegation(child, launcher, session_registry.PublicationState.PENDING_RUNNING)
+    _publish_delegation(child, launcher, legacy_registry.PublicationState.PENDING_RUNNING)
     if transfer_to is not None:
         assert delegation_ownership.move(child, previous=launcher, successor=transfer_to, source=(launcher, f"{launcher}.json"))
     payload = json.dumps({"session_id": "bell-owner"})
     assert stop.evaluate(payload) == ({"terminalSequence": "\a"} if rings else {})
 
-    _publish_delegation(child, launcher, session_registry.PublicationState.RESULT_COMPLETED)
+    _publish_delegation(child, launcher, legacy_registry.PublicationState.RESULT_COMPLETED)
     assert stop.evaluate(payload) == {"terminalSequence": "\a"}
 
 
@@ -178,7 +179,7 @@ def test_stop_bell_stays_silent_when_delegations_are_unreadable(
         monkeypatch.setattr(registry_index, "delegation_children", fail)
         expected = "登録簿を読めない"
     else:
-        _publish_delegation("broken-child", "bell-unreadable", session_registry.PublicationState.PENDING_RUNNING)
+        _publish_delegation("broken-child", "bell-unreadable", legacy_registry.PublicationState.PENDING_RUNNING)
         record = session_registry.registry_directory() / "broken-child.json"
         record.write_text(json.dumps({**json.loads(record.read_text(encoding="utf-8")), "version": 0}), encoding="utf-8")
         expected = "委譲先broken-childの登録を読めない"

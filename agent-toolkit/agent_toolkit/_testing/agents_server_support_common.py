@@ -10,7 +10,7 @@ from collections.abc import AsyncGenerator
 from types import TracebackType
 from typing import Any
 
-from agent_toolkit._agents_server import backends, launch_requests, resume_waits, shared_layout, state
+from agent_toolkit._agents_server import backends, launch_requests, resume_waits, state
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
@@ -118,7 +118,6 @@ class FakeBackend:
         self.start_calls: list[tuple[str | None, str | None, str]] = []
         self.prompts: list[str] = []
 
-        self.publish_registry = False
         self.pending: list[asyncio.Task[None]] = []
 
     async def __aenter__(self) -> FakeBackend:
@@ -224,12 +223,9 @@ class FakeBackend:
             result_contract_recovery_consumed=result_contract_recovery_consumed,
             turn_seq=turn_seq + 1,
             fast_mode=fast_mode,
-            publish_registry=self.publish_registry,
         )
         self.sessions[session_id] = session
         state.initialize_turn(session)
-        if self.publish_registry:
-            session.touch()
         await prompt.deliver(accept_prompt)
         return session
 
@@ -269,12 +265,6 @@ class FakeBackend:
 def _without_body_path(result: dict[str, Any]) -> dict[str, Any]:
     body = dict(result)
     assert pathlib.Path(body.pop("agent_message_path")).read_text(encoding="utf-8") == body["agent_message"]
-    return body
-
-
-def _without_root(response: dict[str, Any]) -> dict[str, Any]:
-    body = dict(response)
-    assert shared_layout.valid_session_id(body.pop("root_session_id"))
     return body
 
 

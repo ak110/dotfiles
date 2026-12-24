@@ -12,8 +12,8 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import (
-    agents_wait,
     backends,
+    caller_conversation,
     child_environment,
     codex,
     launch_prompts,
@@ -22,24 +22,20 @@ from agent_toolkit._agents_server import (
     mcp_tools,
     record_paths,
     session_errors,
-    shared_layout,
     state,
-    status_file,
 )
 from agent_toolkit._agents_server.tool_descriptions import StartMode
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import (
-    atomic_file,
     connection_limit,
     delegated_session,
     display_time,
     runtime_environment,
-    session_registry,
     stop_reasons,
     task_documents,
 )
-from agent_toolkit._testing import agents_server_support, manager_conversation
+from agent_toolkit._testing import agents_server_support, legacy_registry, manager_conversation
 from agent_toolkit._testing.helpers import delivery_payload
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
@@ -60,7 +56,7 @@ async def test_execute_default_uses_high_effort_for_codex(tmp_path, monkeypatch,
 
     monkeypatch.setattr(launch_requests, "check_plugin_commands", check_plugin_commands)
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", raising=False)
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
 
         async def codex_candidate(stage, **_kwargs):
             assert stage == "execute"
@@ -85,10 +81,10 @@ async def test_execute_default_uses_high_effort_for_codex(tmp_path, monkeypatch,
 @pytest.mark.parametrize("first_engine,selected_engine", [("codex", "claude"), ("claude", "codex")])
 @pytest.mark.asyncio
 async def test_advice_request_notice_follows_selected_candidate(tmp_path, first_engine, selected_engine):
-    async with manager.AgentsServerManager(None, launcher_environment={"CODEX_THREAD_ID": "parent-session"}) as current:
-        session_registry.publish(
+    async with manager.AgentsServerManager(launcher="parent-session") as current:
+        legacy_registry.publish(
             "parent-session",
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="codex",
             cwd=str(tmp_path),
             model="gpt-6-sol",
@@ -120,7 +116,7 @@ async def test_advice_request_notice_follows_selected_candidate(tmp_path, first_
 async def test_focused_reading_notice_reaches_only_research_roles_on_claude(tmp_path, engine):
     roles = sorted((launch_prompts.PLUGIN_ROOT / "skills/delegate/roles").glob("*.subagent.md"))
     received = {}
-    async with manager.AgentsServerManager(None, launcher_environment={}) as current:
+    async with manager.AgentsServerManager() as current:
         backend = ObservedBackend(current.sessions, engine)
         agents_server_support.install_backend(current, engine, backend)
         for prompt in (*map(task_documents.task_prompt_header, roles), "処理"):
@@ -149,14 +145,14 @@ async def test_launcher_model_reads_latest_record_without_effort(tmp_path, monke
         else [{"type": "turn_context", "payload": {"model": model}} for model in ("gpt-6-sol", "gpt-6-astra")]
     )
     record.write_text("".join(json.dumps(entry) + "\n" for entry in entries), encoding="utf-8")
-    async with manager.AgentsServerManager(None, launcher_environment={"CODEX_THREAD_ID": "parent-session"}) as current:
+    async with manager.AgentsServerManager(launcher="parent-session") as current:
         monkeypatch.setattr(
             record_paths, "find_session_record", lambda *_a, **_k: record_paths.SessionRecord(engine, (record,))
         )
         assert current.launcher_model() == (engine, "claude-fable-5" if engine == "claude" else "gpt-6-astra")
-        session_registry.publish(
+        legacy_registry.publish(
             "parent-session",
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="codex",
             cwd=str(tmp_path),
             model="gpt-6-luna",
@@ -170,7 +166,7 @@ async def test_launcher_model_reads_only_the_end_of_a_growing_record(tmp_path, m
     record = tmp_path / "parent.jsonl"
     latest = json.dumps({"type": "assistant", "message": {"model": "claude-fable-5"}})
     record.write_text("読まない古い行\n" + latest + "\n" + '{"type": "user"}\n' + latest[:20], encoding="utf-8")
-    async with manager.AgentsServerManager(None, launcher_environment={"CODEX_THREAD_ID": "parent-session"}) as current:
+    async with manager.AgentsServerManager(launcher="parent-session") as current:
         monkeypatch.setattr(
             record_paths, "find_session_record", lambda *_a, **_k: record_paths.SessionRecord("claude", (record,))
         )
@@ -185,10 +181,9 @@ async def test_unreadable_launcher_record_warning_names_failed_path(tmp_path, mo
     def find_record(*_args: Any, **_kwargs: Any) -> None:
         raise PermissionError(13, "Permission denied", str(denied))
 
-    async with manager.AgentsServerManager(None, launcher_environment={"CODEX_THREAD_ID": "parent-session"}) as current:
-        monkeypatch.setattr(record_paths, "find_session_record", find_record)
-        with caplog.at_level("WARNING"):
-            context = current.launcher_record_context()
+    monkeypatch.setattr(record_paths, "find_session_record", find_record)
+    with caplog.at_level("WARNING"):
+        context = caller_conversation.launcher_record("parent-session")
     assert context["status"] == "unreadable"
     messages = [record.getMessage() for record in caplog.records if "委譲元の記録" in record.getMessage()]
     assert len(messages) == 1
@@ -206,7 +201,6 @@ class ObservedBackend(agents_server_support.FakeBackend):
     async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
         session = await super().start(*args, **kwargs)
         session.observe_model_output()
-        session.publish_registry = True
         return session
 
 
@@ -218,7 +212,7 @@ async def test_freeform_start_appends_result_guidance_only_to_delivery(
     for setting in ("CHORES_FAST", "CHORES", "WRITE"):
         monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{setting}_MODEL", "claude:test/medium")
     request = "原稿を確認する。\n未確認の点を挙げる。"
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         backend = ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
@@ -269,7 +263,7 @@ async def test_public_start_keeps_connection_and_mcp_diagnostics(
             session.claude_mcp_diagnostics = (mcp_diagnostic,)
             return session
 
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         agents_server_support.install_backend(current, "claude", DiagnosticBackend(current.sessions, "claude"))
         manager_conversation.use(monkeypatch, current)
         response = await mcp_tools.start(
@@ -290,7 +284,7 @@ async def test_public_start_classifies_dependency_import_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, mismatched_runtime: bool
 ) -> None:
     """Claude依存の読込失敗を次候補へ接続し、実行系の不一致を診断し、他engineの例外境界を保つ。"""
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
 
         class MissingDependency(agents_server_support.FakeBackend):
             calls = 0
@@ -332,7 +326,7 @@ async def test_public_start_classifies_dependency_import_failure(
 async def test_start_advances_only_for_confirmed_prelaunch_candidate_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with manager.AgentsServerManager(None) as first:
+    async with manager.AgentsServerManager() as first:
         probe = UnavailableProbeBackend(first.sessions, "codex")
         selected = ObservedBackend(first.sessions, "claude")
         agents_server_support.install_backend(first, "codex", probe)
@@ -348,7 +342,7 @@ async def test_start_advances_only_for_confirmed_prelaunch_candidate_failure(
         assert len(selected.start_calls) == 1
         assert stop_reasons.load("chores_fast", "explore", now=datetime.datetime.now(datetime.UTC))
 
-        async with manager.AgentsServerManager(None) as second:
+        async with manager.AgentsServerManager() as second:
             second_probe = UnavailableProbeBackend(second.sessions, "codex")
             second_selected = ObservedBackend(second.sessions, "claude")
             agents_server_support.install_backend(second, "codex", second_probe)
@@ -363,7 +357,7 @@ async def test_start_advances_only_for_confirmed_prelaunch_candidate_failure(
 
 @pytest.mark.asyncio
 async def test_engine_dependency_exhaustion_is_request_local(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
 
         class DependencyUnavailable(ObservedBackend):
             calls = 0
@@ -406,7 +400,7 @@ async def test_prelaunch_candidate_exhaustion(tmp_path: pathlib.Path, monkeypatc
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         probes = {engine: UnavailableProbeBackend(current.sessions, engine) for engine in ("codex", "claude")}
         for engine, probe in probes.items():
             agents_server_support.install_backend(current, engine, probe)
@@ -462,7 +456,7 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
     monkeypatch.setattr("agent_toolkit._agents_server.codex_weekly_reserve.check_start", no_reserve_check)
     clients: list[_UsageLimitedCodexClient] = []
     for _ in range(2):
-        async with manager.AgentsServerManager(None) as current, codex.AppServerManager(current.sessions) as limited:
+        async with manager.AgentsServerManager() as current, codex.AppServerManager(current.sessions) as limited:
             client = _UsageLimitedCodexClient()
             clients.append(client)
 
@@ -489,95 +483,10 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
 
 
 @pytest.mark.asyncio
-async def test_started_session_survives_projection_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """表示保存の継続失敗後も、公開応答のIDを同じsend_messageへ使える。"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
-    writer = status_file.StatusFileWriter(
-        {},
-        status_file.StatusFileIdentity("root-session", "root.json", "parent-thread"),
-        state_root=tmp_path,
-        aggregate_seconds=0,
-    )
-    async with manager.AgentsServerManager(writer) as current:
-        backend = ObservedBackend(current.sessions, "claude")
-        agents_server_support.install_backend(current, "claude", backend)
-        manager_conversation.use(monkeypatch, current)
-        writer.activate()
-        original_write = status_file.atomic_write
-
-        def reject_projection(path: pathlib.Path, content: str, **kwargs: Any) -> None:
-            if path == writer.path:
-                error = _WindowsAccessDenied(13, "表示ファイルの置換を拒否", str(path))
-                raise error
-            original_write(path, content, **kwargs)
-
-        monkeypatch.setattr(status_file, "atomic_write", reject_projection)
-        try:
-            started = await mcp_tools.start(mode="delegate", cwd=str(tmp_path), prompt="処理", model_type="chores")
-            assert started["session_id"] == "claude-session"
-            assert started["persistence_warnings"]
-            registered = session_registry.resolve(started["session_id"])
-            assert registered.state == session_registry.Resolution.RUNNING
-            assert registered.resume_info is not None
-            assert registered.resume_info.cwd == str(tmp_path)
-            record = json.loads(
-                (session_registry.registry_directory() / f"{started['session_id']}.json").read_text(encoding="utf-8")
-            )
-            assert record["launcher_session_id"] == "parent-thread"
-            sent = await mcp_tools.send_message(started["session_id"], "続ける")
-            assert sent["delivery"] == "steered"
-            assert backend.send_calls == 1
-            assert len(backend.start_calls) == 1
-        finally:
-            monkeypatch.setattr(status_file, "atomic_write", original_write)
-            await current.close()
-
-
-@pytest.mark.parametrize("engine", ("claude", "codex", "agy"))
-@pytest.mark.asyncio
-async def test_registration_failure_keeps_started_session_and_recovers_on_flush(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str
-) -> None:
-    """開始後の登録保存だけが失敗してもIDを返し、既存flushで同じ登録を復旧する。"""
-    model = "gpt-6-sol" if engine == "codex" else "test"
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", f"{engine}:{model}/medium")
-    writer = status_file.StatusFileWriter(
-        {},
-        status_file.StatusFileIdentity("root-session", "root.json", "parent-thread"),
-        state_root=tmp_path,
-        aggregate_seconds=0,
-    )
-    async with manager.AgentsServerManager(writer) as current:
-        backend = ObservedBackend(current.sessions, engine)
-        agents_server_support.install_backend(current, engine, backend)
-        manager_conversation.use(monkeypatch, current)
-        writer.activate()
-        original_publish = session_registry.publish
-
-        def refuse(*_args: Any, **_kwargs: Any) -> None:
-            raise PermissionError("登録簿の置換を拒否")
-
-        monkeypatch.setattr(session_registry, "publish", refuse)
-        try:
-            started = await mcp_tools.start(mode="delegate", cwd=str(tmp_path), prompt="処理", model_type="chores")
-            assert started["session_id"] == f"{engine}-session"
-            assert any(warning["scope"] == "registration" for warning in started["persistence_warnings"])
-            monkeypatch.setattr(session_registry, "publish", original_publish)
-            writer.flush()
-            resolution = session_registry.resolve(started["session_id"])
-            assert resolution.state == session_registry.Resolution.RUNNING
-            assert resolution.resume_info is not None and resolution.resume_info.cwd == str(tmp_path)
-            assert len(backend.start_calls) == 1
-        finally:
-            monkeypatch.setattr(session_registry, "publish", original_publish)
-            await current.close()
-
-
-@pytest.mark.asyncio
 async def test_prelaunch_save_failure_does_not_register_an_unstarted_backend(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
 
         class RejectedBeforeStart(agents_server_support.FakeBackend):
             async def start(self, *_args: Any, **_kwargs: Any) -> state.SessionState:
@@ -593,140 +502,6 @@ async def test_prelaunch_save_failure_does_not_register_an_unstarted_backend(
         assert not backend.start_calls
 
 
-class ReplaceRefusal:
-    """指定先への置換だけを、Windowsの継続するアクセス拒否として共通保存の置換段階で失敗させる。"""
-
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, destination: pathlib.Path) -> None:
-        self.destination = destination
-        self.active = True
-        self.attempts: list[tuple[str, str]] = []
-        self._original = os.replace
-        monkeypatch.setattr(atomic_file.os, "replace", self._replace)
-
-    def _replace(self, source: Any, target: Any) -> None:
-        if not self.active or pathlib.Path(target) != self.destination:
-            self._original(source, target)
-            return
-        self.attempts.append((str(source), str(target)))
-        error = _WindowsAccessDenied(13, "アクセスが拒否されました", str(source), None, str(target))
-        raise error
-
-
-class TerminalBeforeResponseBackend(ObservedBackend):
-    async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
-        session = await super().start(*args, **kwargs)
-        session.status = "completed"
-        session.agent_message = "応答前に終えた報告"
-        session.record_turn_completed()
-        session.touch()
-        return session
-
-
-@pytest.mark.parametrize(
-    ("file_name", "host_session_id"), (("root.json", "parent-thread"), ("delegate-host.json", "delegate-host"))
-)
-@pytest.mark.parametrize("terminal_before_response", (False, True))
-@pytest.mark.asyncio
-async def test_nested_and_early_terminal_start_preserves_registration(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    file_name: str,
-    host_session_id: str,
-    terminal_before_response: bool,
-) -> None:
-    """表示射影を一度も保存できない書込主体でも、起動結果・待機登録・終了本文の回収が同じsessionへ届く。
-
-    root以外の書込主体（入れ子の委譲）と、応答前に終了したsessionの双方で、
-    公開応答のID・cwd・委譲元と、CLI待機の登録と終了時の結果を表示ファイルから独立して扱えることを確かめる。
-    """
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
-    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
-    writer = status_file.StatusFileWriter(
-        {},
-        status_file.StatusFileIdentity("root-session", file_name, host_session_id),
-        state_root=tmp_path,
-        aggregate_seconds=0,
-    )
-    async with manager.AgentsServerManager(writer) as current:
-        backend_type = TerminalBeforeResponseBackend if terminal_before_response else ObservedBackend
-        backend = backend_type(current.sessions, "claude")
-        agents_server_support.install_backend(current, "claude", backend)
-        manager_conversation.use(monkeypatch, current)
-        writer.activate()
-        writer.path.unlink(missing_ok=True)
-        refusal = ReplaceRefusal(monkeypatch, writer.path)
-        try:
-            started = await mcp_tools.start(mode="delegate", cwd=str(tmp_path), prompt="処理", model_type="chores")
-            session_id = started["session_id"]
-            assert started["status"] == ("completed" if terminal_before_response else "running")
-            assert started["root_session_id"] == "root-session"
-            assert {warning["scope"] for warning in started["persistence_warnings"]} == {"projection"}
-            assert "同じ`session_id`" in started["next_action"]
-            assert refusal.attempts and not writer.path.exists()
-
-            record = json.loads((session_registry.registry_directory() / f"{session_id}.json").read_text(encoding="utf-8"))
-            assert record["launcher_session_id"] == host_session_id
-            resolution = session_registry.resolve(session_id)
-            assert resolution.resume_info is not None and resolution.resume_info.cwd == str(tmp_path)
-            assert (shared_layout.wait_targets_directory("root-session", file_name, tmp_path) / f"{session_id}.json").is_file()
-
-            if not terminal_before_response:
-                agents_server_support._complete(current.sessions[session_id], message="起動後に終えた報告")
-            with pytest.raises(status_file.ProjectionWriteError):
-                writer.flush()
-            assert not writer.path.exists()
-
-            environment = {"CLAUDE_CODE_SESSION_ID": "root-session"}
-            if file_name != "root.json":
-                environment["AGENT_TOOLKIT_STATUS_HOST_SESSION"] = host_session_id
-            capsys.readouterr()
-            code = agents_wait.wait_for_result(environment=environment, state_root=tmp_path)
-            rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-            assert code == 0
-            assert [(row["session_id"], row["status"]) for row in rows] == [(session_id, "completed")]
-            expected = "応答前に終えた報告" if terminal_before_response else "起動後に終えた報告"
-            assert expected in json.dumps(rows, ensure_ascii=False)
-            assert len(backend.start_calls) == 1
-        finally:
-            refusal.active = False
-            await current.close()
-
-
-@pytest.mark.asyncio
-async def test_close_during_projection_failure_still_releases_writer(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """終了時の表示保存が失敗しても、終了時の結果を残したうえで書込主体の後始末まで進む。"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
-    writer = status_file.StatusFileWriter(
-        {},
-        status_file.StatusFileIdentity("root-session", "root.json", "parent-thread"),
-        state_root=tmp_path,
-        aggregate_seconds=0,
-    )
-    async with manager.AgentsServerManager(writer) as current:
-        agents_server_support.install_backend(current, "claude", ObservedBackend(current.sessions, "claude"))
-        manager_conversation.use(monkeypatch, current)
-        writer.activate()
-        refusal = ReplaceRefusal(monkeypatch, writer.path)
-        started = await mcp_tools.start(mode="delegate", cwd=str(tmp_path), prompt="処理", model_type="chores")
-        close_error: OSError | None = None
-        try:
-            await current.close()
-        except OSError as error:
-            close_error = error
-        finally:
-            refusal.active = False
-        released = writer.schedule not in state._TOUCH_LISTENERS
-        if close_error is not None or not released:
-            await current.close()
-        result = shared_layout.results_directory("root-session", tmp_path) / f"{started['session_id']}.json"
-        assert json.loads(result.read_text(encoding="utf-8"))["status"] == "interrupted"
-        assert close_error is None
-        assert released
-
-
 @pytest.mark.parametrize("engine", ("claude", "codex"))
 @pytest.mark.parametrize("record_count", (0, 1, 2))
 @pytest.mark.asyncio
@@ -734,12 +509,10 @@ async def test_task_start_delivers_launcher_record_without_manual_input(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, record_count: int
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:test/medium")
-    monkeypatch.setenv("CODEX_THREAD_ID", "direct-parent")
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager(launcher="direct-parent") as current:
         backend = ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
-        monkeypatch.delenv("CODEX_THREAD_ID")
         paths = tuple(tmp_path / f"record-{index}.jsonl" for index in range(record_count))
         for path in paths:
             path.write_text("{}\n", encoding="utf-8")
@@ -778,7 +551,7 @@ async def test_task_start_delivers_launcher_record_without_manual_input(
 async def test_connection_limit_filters_parent_and_grandchild_without_affecting_other_conversation(tmp_path):
     async def start(environment, candidates, expected):
         with runtime_environment.bind(runtime_environment.CallerContext(environment, tmp_path)):
-            async with manager.AgentsServerManager(None) as current:
+            async with manager.AgentsServerManager() as current:
                 for engine in ("codex", "claude"):
                     agents_server_support.install_backend(current, engine, ObservedBackend(current.sessions, engine))
                 response = await current.start(candidates, "隔離した委譲", str(tmp_path))

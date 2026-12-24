@@ -280,8 +280,6 @@ ENTRIES = (
         _hook("sessionend", {"hook_event_name": "SessionEnd", "reason": "other"}, repeat=2),
         work_probe.judge_constant,
     ),
-    Entry("server_start", _in_process("status_writer"), work_probe.judge_constant),
-    Entry("server_event", _in_process("status_event"), work_probe.judge_linear),
     Entry("serve_idle", _in_process("serve_idle"), work_probe.judge_constant),
     Entry("sessionend_body", _in_process("session_end"), work_probe.judge_constant),
     Entry("atk_startup", _in_process("managed_temp_startup"), STARTUP_JUDGE),
@@ -291,7 +289,7 @@ ENTRIES = (
     Entry("atk_wi_hold", _atk("wi", "hold", "20261001-000001-001.md"), work_probe.judge_constant),
 )
 
-IN_PROCESS = frozenset({"server_start", "server_event", "serve_idle", "sessionend_body", "atk_startup"})
+IN_PROCESS = frozenset({"serve_idle", "sessionend_body", "atk_startup"})
 """同じプロセス内で数える入口。CPU時間を測れるため、基点とのCPU単価の比較に使う。"""
 
 

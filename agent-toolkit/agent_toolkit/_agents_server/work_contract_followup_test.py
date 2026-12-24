@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit._agents_server import launch_requests, mcp_tools
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import _role_document_text
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -281,19 +281,19 @@ async def test_registered_launcher_reference_is_inherited(
     whole_ref = launch_requests.whole_contract_reference(whole_contract_path=str(whole))
     assert whole_ref is not None
     delivered = "依頼本文の例示: 全体作業契約: /not/the/reference.md\n\n" + whole_ref
-    session_registry.publish(
+    legacy_registry.publish(
         "lane-session",
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         engine="claude",
         cwd=str(tmp_path),
         launch_info=session_registry.LaunchInfo(prompt=delivered),
     )
     if released:
-        session_registry.release("lane-session", reason="retention_expired")
+        legacy_registry.release("lane-session", reason="retention_expired")
     legacy = "全体作業契約: 未解決。担当の成果が全体の要求を満たすことを確認する工程では、委譲元へ記録の所在を求める。"
-    session_registry.publish(
+    legacy_registry.publish(
         "legacy-session",
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         engine="claude",
         cwd=str(tmp_path),
         launch_info=session_registry.LaunchInfo(

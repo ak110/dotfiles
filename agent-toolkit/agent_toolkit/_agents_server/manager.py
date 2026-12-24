@@ -2,22 +2,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Self, cast
+from typing import Any, Self
 
 from agent_toolkit._agents_server import (
     backends,
     effort_control,
     lifetime,
     logging_config,
-    manager_registry,
     manager_send,
     manager_types,
-    notice_inbox,
+    responses,
     resume_waits,
-    retained_results,
     state,
-    status_descendants,
-    status_file,
 )
 from agent_toolkit._agents_server.delivery_uncertainty import DEFAULT_SEND_MESSAGE_TIMEOUT
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
@@ -28,18 +24,15 @@ from agent_toolkit._agents_server.session_errors import (
 )
 from agent_toolkit._agents_server.state import (
     DEFAULT_KILL_TIMEOUT,
-    SessionResumeState,
     SessionState,
 )
 from agent_toolkit._agents_server.state_publication import (
     remove_lifecycle_listener,
     remove_terminal_listener,
-    remove_touch_listener,
 )
 from agent_toolkit._common import (
     process_tree,
     recorded_process,
-    session_registry,
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -51,9 +44,6 @@ START_AVAILABILITY_TIMEOUT = state.START_AVAILABILITY_TIMEOUT
 
 class AgentsServerManager(manager_send.ManagerSend):
     _close_task: asyncio.Task[None] | None = None
-
-    def _record_held_reply_undelivered(self, session_id: str, delivery_id: str, stage: str, reason: str) -> None:
-        self._deliveries().record_held_not_delivered(session_id, delivery_id, stage=stage, reason=reason)
 
     async def __aenter__(self) -> Self:
         return self
@@ -70,52 +60,24 @@ class AgentsServerManager(manager_send.ManagerSend):
         """元のモジュールで外部から差し替えられる待機上限を、起動処理へ渡す。"""
         await super()._await_start_outcome(session, START_AVAILABILITY_TIMEOUT if timeout is None else timeout)
 
-    def _kill_notices(self, response: manager_types.Kill, notices: list[notice_inbox.PendingNotice]) -> manager_types.Kill:
-        self._deliver_notices(cast(dict[str, Any], response), notices)
-        return response
-
-    async def _kill_result_response_async(
-        self, session: SessionState, *, kill_requested: bool, stop: bool, collect: bool = True
-    ) -> manager_types.Kill:
-        if not collect:
-            return {"status": cast(manager_types.ResultStatus, session.status), "kill_requested": kill_requested}
-        notices = await self._read_notices(session.session_id)
+    async def _kill_result_response_async(self, session: SessionState, *, kill_requested: bool) -> manager_types.Kill:
         response: dict[str, Any] = await self._result_response_async(session, include_progress=False)
         if "agent_message" in response and session.finalized_at is not None:
-            end = session.turn_seq, session.finalized_at
-
-            claimed = not stop and not session.result_delivered
-            if claimed and self._status_writer is not None:
-                try:
-                    claimed = (
-                        await self._claim_resume_result(SessionResumeState.from_session(session), response, collector="kill")
-                        is not None
-                    )
-                except retained_results.ResultBeingCollected:
-                    return self._kill_notices({"status": response["status"], "kill_requested": kill_requested}, notices)
-            if not stop and not session.result_delivered and end == (session.turn_seq, session.finalized_at):
+            if session.result_delivered:
+                response = {"status": response["status"]}
+            else:
                 session.result_delivered = True
                 session.touch()
-            if stop:
-                response.pop("agent_message", None)
-            elif not claimed:
-                response = {"status": response["status"]}
-        killed: manager_types.Kill = {**response, "status": response["status"], "kill_requested": kill_requested}
-        await self._stop_after_terminal_response(session.session_id, killed, stop)
-        return self._kill_notices(killed, notices)
+        return {**response, "status": response["status"], "kill_requested": kill_requested}
 
-    async def _force_kill(self, session_id: str, timeout: float, stop: bool) -> manager_types.Kill:
+    async def _force_kill(self, session_id: str, timeout: float) -> manager_types.Kill:
         if session_id in self._force_stopping:
             raise ActionableError(Check.OWNER.explain("強制停止の処理中です"), next_action="先行した停止の結果を確認する")
         session = self.sessions.get(session_id)
         pending = self._pending_resumes.get(session_id)
         sends = set(self._active_sends.get(session_id, ()))
         if session is None and pending is None and not sends:
-            orphaned = await self._force_finalize_orphaned_session(session_id)
-            if orphaned is not None:
-                await self._stop_after_terminal_response(session_id, orphaned, stop)
-                return self._kill_notices(orphaned, await self._read_registry_notices(session_id))
-            return await self._kill_with_interrupt(session_id, timeout, stop)
+            return await self._kill_with_interrupt(session_id, timeout)
         self._force_stopping.add(session_id)
         operations = sends
         if pending is not None:
@@ -148,12 +110,8 @@ class AgentsServerManager(manager_send.ManagerSend):
                 if pending is not None and self._pending_resumes.get(session_id) is pending:
                     self._pending_resumes.pop(session_id, None)
                     self.expired_sessions.setdefault(session_id, pending.state)
-                await self._cancel_owner_loss_recovery(session_id)
-                response: manager_types.Kill = {"status": "interrupted", "kill_requested": requested}
-                await self._stop_after_terminal_response(session_id, response, stop)
-                return self._kill_notices(response, await self._read_registry_notices(session_id))
-            await session.drain_registration()
-            return await self._kill_result_response_async(session, kill_requested=requested, stop=stop)
+                return {"status": "interrupted", "kill_requested": requested}
+            return await self._kill_result_response_async(session, kill_requested=requested)
         finally:
             if current := self.sessions.get(session_id):
                 current.interrupt_requested = False
@@ -168,50 +126,10 @@ class AgentsServerManager(manager_send.ManagerSend):
                 raise ActionableError(failure, next_action="停止できない理由を解消してforce付きkillを再試行する")
         await self._backend(session.engine).release_session(session)
 
-    async def _cancel_owner_loss_recovery(self, identifier: str) -> bool:
-        """持ち主を失って中断した登録を、続きを始めない中断として確定する。  pyfltr: allow-comment"""
-        resolution = await run_file_operation(session_registry.resolve, identifier, state_root=self._state_root())
-        info = resolution.resume_info
-        if info is None or resolution.interruption not in (
-            session_registry.OWNER_PROCESSES_EXITED,
-            session_registry.OWNER_SERVER_STOPPED,
-        ):
-            return False
-        await self._publish_registry_terminal(identifier, info, "interrupted", interruption=None)
-        return True
-
-    async def _force_finalize_orphaned_session(self, session_id: str) -> manager_types.Kill | None:
-        resolution = await run_file_operation(session_registry.resolve, session_id)
-        info = resolution.resume_info
-        if (
-            resolution.phase is not session_registry.Phase.RUNNING
-            or not resolution.executor_processes
-            or resolution.live_executors
-            or info is None
-            or await run_file_operation(
-                status_descendants.live_writer_holds_session, session_id, recorded_root=resolution.owner_root_session_id
-            )
-        ):
-            return None
-
-        if session_id in self.sessions or session_id in self._pending_resumes:
-            return None
-        await self._publish_registry_terminal(session_id, info, "interrupted", interruption=None, expected=resolution)
-        current = await run_file_operation(session_registry.resolve, session_id)
-        if (
-            current.phase not in session_registry.END_PHASES
-            or current.recorded_turn_seq != info.turn_seq
-            or current.resume_info is None
-            or current.resume_info.status != "interrupted"
-        ):
-            return None
-        return {"status": "interrupted", "kill_requested": True}
-
     async def kill(
         self,
         session_id: str,
         timeout: float = DEFAULT_KILL_TIMEOUT,
-        stop: bool = False,
         *,
         force: bool = False,
     ) -> dict[str, Any]:
@@ -222,13 +140,10 @@ class AgentsServerManager(manager_send.ManagerSend):
             )
         if force:
             with process_tree.FORCE_STOP.set(True):
-                return dict(await self._force_kill(session_id, timeout, stop))
-        return dict(await self._kill_with_interrupt(session_id, timeout, stop))
+                return dict(await self._force_kill(session_id, timeout))
+        return dict(await self._kill_with_interrupt(session_id, timeout))
 
-    async def _kill_with_interrupt(
-        self, session_id: str, timeout: float, stop: bool, *, collect: bool = True
-    ) -> manager_types.Kill:
-        await self._drain_diagnostics()
+    async def _kill_with_interrupt(self, session_id: str, timeout: float) -> manager_types.Kill:
         observed_session = self.sessions.get(session_id)
         observed_turn = (
             None
@@ -236,38 +151,6 @@ class AgentsServerManager(manager_send.ManagerSend):
             else (observed_session.turn_seq, observed_session.terminal, observed_session.interrupt_requested)
         )
         await self._wait_for_resource_release(session_id)
-        session = self.sessions.get(session_id)
-        if session is not None:
-            await session.drain_registration()
-        if self._status_writer is not None:
-            await self._status_writer.drain()
-        stopped_state = await self._resolve_stopped_session(session_id)
-        recovered_state: SessionResumeState | None = None
-        if stopped_state is None and session_id not in self.sessions and session_id not in self._pending_resumes:
-            owner_lost_response = await self._kill_owner_lost(session_id)
-            if owner_lost_response is not None:
-                notices = await self._read_registry_notices(session_id)
-                await self._stop_after_terminal_response(session_id, owner_lost_response, stop)
-                return self._kill_notices(owner_lost_response, notices)
-        if stopped_state is None:
-            recovered_state = await self._restore_registry_session(session_id)
-            stopped_state = recovered_state
-        if recovered_state is not None:
-            recovered = self._recovered_result_response(recovered_state)
-            response: manager_types.Kill = {
-                **recovered,
-                "status": recovered["status"],
-                "kill_requested": await self._cancel_owner_loss_recovery(session_id),
-            }
-            return self._kill_notices(response, await self._read_registry_notices(session_id))
-        if stopped_state is not None:
-            notices = await self._read_notices(session_id)
-            try:
-                stopped_response = await self._take_stopped_result(session_id, stopped_state, collector="kill")
-            except retained_results.ResultBeingCollected:
-                stopped_response = manager_types.ResultState(status=cast(manager_types.ResultStatus, stopped_state.status))
-            response = await run_file_operation(manager_registry.stopped_kill_response, session_id, stopped_response)
-            return self._kill_notices(response, notices)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + float(timeout) if timeout > 0 else None
         delivery_deadline = deadline if deadline is not None else loop.time() + DEFAULT_SEND_MESSAGE_TIMEOUT
@@ -284,12 +167,10 @@ class AgentsServerManager(manager_send.ManagerSend):
                     next_action=KILL_NOT_DELIVERED_NEXT_ACTION,
                 ) from exc
             if interrupt_requested:
-                await session.drain_registration()
-                return await self._kill_result_response_async(session, kill_requested=True, stop=stop, collect=collect)
+                return await self._kill_result_response_async(session, kill_requested=True)
         else:
-            expired_response = await self._expired_kill_response(session_id)
-            if expired_response is not None:
-                return await self._stop_after_terminal_response(session_id, expired_response, stop)
+            if self._resolve_expired_session(session_id) is not None:
+                return {"status": "expired", "kill_requested": False, "next_action": responses.EXPIRED_KILL_NEXT_ACTION}
             session = await self._get_session(session_id)
         if observed_session is session and observed_turn is not None and observed_turn[0] == session.turn_seq:
             _, started_terminal, requested_before_call = observed_turn
@@ -297,7 +178,7 @@ class AgentsServerManager(manager_send.ManagerSend):
             started_terminal = session.terminal
             requested_before_call = session.interrupt_requested
         if started_terminal:
-            return await self._kill_result_response_async(session, kill_requested=False, stop=stop, collect=collect)
+            return await self._kill_result_response_async(session, kill_requested=False)
 
         requested = requested_before_call
         backend = self._backend(session.engine)
@@ -336,8 +217,7 @@ class AgentsServerManager(manager_send.ManagerSend):
                             next_action=KILL_NOT_DELIVERED_NEXT_ACTION,
                         ) from exc
                     if session.terminal:
-                        await session.drain_registration()
-                        return await self._kill_result_response_async(session, kill_requested=False, stop=stop, collect=collect)
+                        return await self._kill_result_response_async(session, kill_requested=False)
                 session.interrupt_requested = True
                 session.touch()
                 try:
@@ -372,8 +252,7 @@ class AgentsServerManager(manager_send.ManagerSend):
             session.turn_control_lock.release()
 
         if not requested:
-            await session.drain_registration()
-            return await self._kill_result_response_async(session, kill_requested=False, stop=stop, collect=collect)
+            return await self._kill_result_response_async(session, kill_requested=False)
         if timeout > 0:
             assert deadline is not None
             try:
@@ -390,8 +269,7 @@ class AgentsServerManager(manager_send.ManagerSend):
                         "`atk agents wait`で終了を観測する"
                     ),
                 ) from exc
-        await session.drain_registration()
-        return await self._kill_result_response_async(session, kill_requested=True, stop=stop, collect=collect)
+        return await self._kill_result_response_async(session, kill_requested=True)
 
     async def close(self) -> None:
         task = self._close_task
@@ -422,23 +300,12 @@ class AgentsServerManager(manager_send.ManagerSend):
         if resume_tasks:
             await lifetime.wait_for_shutdown(resume_tasks)
         try:
-            # 1つのbackendの停止失敗で、他のbackendの停止と後段の結果公開・listener解除・writer停止を止めない。
+            # 1つのbackendの停止失敗で、他のbackendの停止と後段のlistener解除を止めない。  pyfltr: allow-comment
             if backend_tasks:
                 outcomes = await lifetime.wait_for_shutdown(backend_tasks)
                 errors.extend(outcome for outcome in outcomes if isinstance(outcome, Exception))
-            try:
-                await self._publish_closed_sessions()
-            except status_file.ProjectionWriteError:
-                _LOG.exception("停止時の表示用状態保存に失敗しました。終了時の結果を保持して後始末を続けます")
-            except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
-                errors.append(error)
         finally:
             remove_terminal_listener(self._carry_over_unavailable_candidate)
-            remove_lifecycle_listener(self._record_resources)
-            try:
-                await self._drain_diagnostics()
-            except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
-                errors.append(error)
             try:
                 await self._drain_candidate_records()
             except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
@@ -446,19 +313,6 @@ class AgentsServerManager(manager_send.ManagerSend):
                     errors[0].add_note(f"候補除外記録の保存にも失敗しました: {error}")
                 else:
                     errors.append(error)
-            finally:
-                if self._status_writer is not None:
-                    remove_touch_listener(self._status_writer.schedule)
-                    try:
-                        await self._status_writer.drain(cancel_scheduled=True)
-                    except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
-                        errors.append(error)
-                    finally:
-                        # 保存taskの回収に失敗しても予約を解除し、所有する状態ファイルを残さない。
-                        try:
-                            await self._status_writer.deactivate_async()
-                        except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
-                            errors.append(error)
         if errors:
             for error in errors[1:]:
                 errors[0].add_note(f"停止時の別の失敗: {error!r}")

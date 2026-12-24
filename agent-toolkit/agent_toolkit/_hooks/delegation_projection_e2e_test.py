@@ -92,7 +92,7 @@ async def test_wait_receives_result_that_hook_and_http_only_project(
             started = await mcp_tools.start(**tool_input)
             # 実CLIの委譲先と同じく、モデルの出力を観測した後のturnの終了を共有の登録へ公開させる。  pyfltr: allow-comment
             session = manager.sessions[started["session_id"]]
-            session.model_output_observed = session.publish_registry = True
+            session.model_output_observed = True
             _observe_start(tmp_path, tool_input, started, f"start-{index}")
             identifiers.append(started["session_id"])
         finished, running = identifiers

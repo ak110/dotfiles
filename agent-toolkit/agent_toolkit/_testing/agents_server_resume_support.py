@@ -13,10 +13,10 @@ import pytest
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import shared_roots, state, status_file
+from agent_toolkit._agents_server import shared_roots, state
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import session_registry, state_paths
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._common import state_paths
+from agent_toolkit._testing import legacy_registry, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import claude_manager, install_backend
 
 _STREAM_END = object()
@@ -243,7 +243,7 @@ async def _auto_resume_after_child_termination(
     wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
     await _await_state(lambda: session.awaiting_auto_resume)
     assert wait_task.done() is False
-    session_registry.publish(child_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
+    legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.RESULT_COMPLETED)
     await _await_state(lambda: len(client.queries) == 2)
     client.emit(ResultMessage("状態: completed\n結果: 孫session確認後の結果"))
     return await wait_task
@@ -253,16 +253,17 @@ async def _auto_resume_after_child_termination(
 async def _codex_parent_with_child(
     tmp_path: pathlib.Path,
 ) -> AsyncGenerator[
-    tuple[server_manager.AgentsServerManager, codex_backend.AppServerManager, state.SessionState, status_file.StatusFileWriter]
+    tuple[
+        server_manager.AgentsServerManager, codex_backend.AppServerManager, state.SessionState, legacy_status_files.StatusFile
+    ]
 ]:
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
         shared_roots.StatusFileIdentity("root", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
     async with (
-        server_manager.AgentsServerManager(writer) as manager,
+        legacy_status_files.serving(writer) as manager,
         codex_backend.AppServerManager(manager.sessions, manager._condition) as backend,
     ):
         install_backend(manager, "codex", backend)
@@ -276,7 +277,7 @@ async def _codex_parent_with_child(
             turn_id="turn-1",
         )
         manager.sessions[session.session_id] = session
-        writer.activate()
+        writer.flush()
         yield manager, backend, session, writer
 
 

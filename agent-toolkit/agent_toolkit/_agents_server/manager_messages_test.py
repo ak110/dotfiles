@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import dataclasses
 import json
@@ -10,13 +9,14 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, plugin_root, result_projection, result_types, state
+# テストでは共有状態とバックエンドの内部境界も直接検証する。
+from agent_toolkit._agents_server import launch_requests, plugin_root, result_projection, result_types, state, subagent_contract
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import review_table
 from agent_toolkit._common import codex_models, delivery_class, session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import git_repository, manager_conversation, review_bodies
+from agent_toolkit._testing import git_repository, legacy_registry, manager_conversation, review_bodies
 from agent_toolkit._testing.agents_server_support import (
     BlockingContinuationClaudeClient,
     FailedResumeBackend,
@@ -25,7 +25,6 @@ from agent_toolkit._testing.agents_server_support import (
     _assert_no_forbidden_keys,
     _complete,
     _manager_with_fake,
-    _without_root,
     claude_manager,
     install_backend,
 )
@@ -94,9 +93,9 @@ async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatc
             session.model_type = "chores"
             session.explicit_role_model = False
         if phase.startswith("registry"):
-            session_registry.publish(
+            legacy_registry.publish(
                 session.session_id,
-                state=session_registry.PublicationState.RESULT_COMPLETED,
+                state=legacy_registry.PublicationState.RESULT_COMPLETED,
                 cwd=session.cwd,
                 engine=session.engine,
                 model=session.model,
@@ -104,6 +103,7 @@ async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatc
                 model_type=session.model_type,
                 launch_info=session_registry.LaunchInfo.of(session),
             )
+            manager_conversation.adopt(manager, session.session_id)
         elif phase == "expired":
             manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
         else:
@@ -402,7 +402,7 @@ async def test_send_message_keeps_previous_result_after_started_turn_fails(tmp_p
         )
 
         first = await manager.send_message(session_id, "1回目")
-        assert _without_root(first) == {"delivery": "reply_started", "label": ""}
+        assert first == {"delivery": "reply_started", "label": ""}
 
         second = await manager.send_message(session_id, "2回目")
         assert second["previous_result"]["agent_message"] == "reply失敗結果"
@@ -440,7 +440,7 @@ async def test_send_message_steered_response_has_no_previous_result(tmp_path: pa
         session.turn_id = "turn-1"
         manager.sessions[session.session_id] = session
         response = await manager.send_message(session.session_id, "追加指示")
-        assert _without_root(response) == {"delivery": "steered", "label": ""}
+        assert response == {"delivery": "steered", "label": ""}
 
 
 @pytest.mark.asyncio
@@ -460,7 +460,9 @@ async def test_send_message_timeout_reports_undetermined_delivery(
                 with pytest.raises(
                     TimeoutError, match="send_message timed out: claude-blocking; delivery is undetermined"
                 ) as raised:
-                    await manager.send_message(session.session_id, "継続", timeout=_SEND_HANG_GUARD)
+                    await manager.send_message(
+                        session.session_id, "継続", timeout=_SEND_HANG_GUARD, contract_changes={"目的": "変更後"}
+                    )
             finally:
                 expire.cancel()
         assert "atk agents wait" in _actionable_message(raised.value)
@@ -490,7 +492,7 @@ def _expire_send_timeout_when(delayed: pytest.MonkeyPatch, started: asyncio.Even
     return asyncio.get_running_loop().create_task(expire_when_started())
 
 
-def _expire_send_timeout_after_delivery(delayed: pytest.MonkeyPatch, backend: FakeBackend, session: state.SessionState) -> None:
+def _expire_send_timeout_after_delivery(delayed: pytest.MonkeyPatch, backend: FakeBackend) -> None:
     """送信の後で`send_message`の期限を今へ縮め、実時間に頼らず送信後の時間切れを起こす。  pyfltr: allow-comment"""
     scopes: list[asyncio.Timeout] = []
     original_timeout = asyncio.timeout
@@ -501,13 +503,13 @@ def _expire_send_timeout_after_delivery(delayed: pytest.MonkeyPatch, backend: Fa
             scopes.append(scope)
         return scope
 
-    async def expire_after_send() -> None:
+    async def expire_after_send(*_args: object) -> None:
         if backend.send_calls:
             scopes[-1].reschedule(asyncio.get_running_loop().time())
             await asyncio.Event().wait()
 
     delayed.setattr(asyncio, "timeout", recording_timeout)
-    delayed.setattr(session, "drain_registration", expire_after_send)
+    delayed.setattr(subagent_contract, "record_followup", expire_after_send)
 
 
 @pytest.mark.asyncio
@@ -520,8 +522,10 @@ async def test_send_message_timeout_after_delivery_returns_confirmed_outcome(
         manager.sessions[predecessor.session_id] = predecessor
 
         with monkeypatch.context() as delayed:
-            _expire_send_timeout_after_delivery(delayed, backend, predecessor)
-            response = await manager.send_message(predecessor.session_id, "継続", timeout=_SEND_HANG_GUARD)
+            _expire_send_timeout_after_delivery(delayed, backend)
+            response = await manager.send_message(
+                predecessor.session_id, "継続", timeout=_SEND_HANG_GUARD, contract_changes={"目的": "変更後"}
+            )
         assert response["delivery"] == "steered" and backend.send_calls == 1
         assert response["warnings"][0]["scope"] == "post-delivery"
 
@@ -536,9 +540,11 @@ async def test_send_message_timeout_does_not_confirm_ambiguous_delivery(
         manager.sessions[predecessor.session_id] = predecessor
 
         with monkeypatch.context() as delayed:
-            _expire_send_timeout_after_delivery(delayed, backend, predecessor)
+            _expire_send_timeout_after_delivery(delayed, backend)
             with pytest.raises(TimeoutError, match="delivery is undetermined") as raised:
-                await manager.send_message(predecessor.session_id, "継続", timeout=_SEND_HANG_GUARD)
+                await manager.send_message(
+                    predecessor.session_id, "継続", timeout=_SEND_HANG_GUARD, contract_changes={"目的": "変更後"}
+                )
         assert backend.send_calls == 1
         message = _actionable_message(raised.value)
         assert "配送結果は確定" not in message
@@ -551,15 +557,15 @@ async def test_send_message_includes_stopped_previous_result_regardless_of_deadl
     expired: bool,
     tmp_path: pathlib.Path,
 ) -> None:
-    """stop=true後の再開は未回収であれば期限後も直前結果を返す。"""
+    """資源を放した後の再開は未回収であれば期限後も直前結果を返す。  pyfltr: allow-comment"""
     async with _manager_with_fake("codex") as (manager, _):
         session = state.SessionState(f"stopped-send-{expired}", str(tmp_path), engine="codex")
         _complete(session, message="直前結果")
         manager.sessions[session.session_id] = session
-        await manager.kill(session.session_id, timeout=0, stop=True)
+        await manager_conversation.release(manager, session.session_id)
         if expired:
-            manager.stopped_sessions[session.session_id] = dataclasses.replace(
-                manager.stopped_sessions[session.session_id],
+            manager.expired_sessions[session.session_id] = dataclasses.replace(
+                manager.expired_sessions[session.session_id],
                 retention_deadline=asyncio.get_running_loop().time() - 1,
             )
 

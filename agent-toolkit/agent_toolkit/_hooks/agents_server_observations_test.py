@@ -13,9 +13,9 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import manager, mcp_tools, shared_layout, shared_roots, status_file
+from agent_toolkit._agents_server import mcp_tools, shared_layout, shared_roots
 from agent_toolkit._agents_server import state as server_state
-from agent_toolkit._common import atomic_file, session_registry, session_state, state_paths, task_documents
+from agent_toolkit._common import atomic_file, session_state, state_paths, task_documents
 from agent_toolkit._hooks import (
     agents_server_observations,
     agents_server_session_advisor,
@@ -23,7 +23,7 @@ from agent_toolkit._hooks import (
     pretooluse,
 )
 from agent_toolkit._hooks.pretooluse import dispatch
-from agent_toolkit._testing import agents_server_support, manager_conversation
+from agent_toolkit._testing import agents_server_support, legacy_registry, legacy_status_files, manager_conversation
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
 
@@ -80,7 +80,6 @@ class _RegisteredBackend(agents_server_support.FakeBackend):
     async def start(self, *args: Any, **kwargs: Any) -> server_state.SessionState:
         session = await super().start(*args, **kwargs)
         session.observe_model_output()
-        session.publish_registry = True
         return session
 
 
@@ -105,70 +104,61 @@ def _hook(hook: Callable[[str], int], payload: dict[str, Any]) -> int:
 
 
 @pytest.mark.asyncio
-async def test_public_start_after_projection_failure_reaches_hook_records_and_send_message(
+async def test_public_start_reaches_hook_records_and_send_message(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """表示保存に失敗した公開start応答から、PostToolUseが所有・cwd・待機登録を記録し、同じsessionへの追送が受理される。"""
+    """公開startの応答から、PostToolUseが所有・cwd・待機登録を記録し、追送が受理される。  pyfltr: allow-comment"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
     for key in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "observed-root")
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
-        status_file.StatusFileIdentity("observed-root", "root.json", None),
+        shared_roots.StatusFileIdentity("observed-root", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
-    async with manager.AgentsServerManager(writer) as current:
+    async with legacy_status_files.serving(writer) as current:
         backend = _RegisteredBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
-        writer.activate()
-        writer.path.unlink(missing_ok=True)
-        original_replace = _refuse_replace_into(monkeypatch, writer.path)
+        writer.flush()
         tool_name = "mcp__plugin_agent-toolkit_agents_server__start"
         start_input = {"mode": "delegate", "prompt": "処理", "cwd": str(tmp_path), "model_type": "chores"}
-        try:
-            started = await mcp_tools.start(
-                mode="delegate", prompt=start_input["prompt"], cwd=str(tmp_path), model_type="chores"
-            )
-            assert started["persistence_warnings"] and not writer.path.exists()
-            child = started["session_id"]
-            payload = {
-                "session_id": "observed-root",
-                "tool_name": tool_name,
-                "tool_use_id": "start-call",
-                "transcript_path": str(tmp_path / "transcript.jsonl"),
-                "cwd": str(tmp_path),
-                "tool_input": start_input,
-            }
-            assert _hook(pretooluse.main, payload) == 0
-            assert _hook(posttooluse.main, {**payload, "tool_response": {"structuredContent": started}}) == 0
+        started = await mcp_tools.start(mode="delegate", prompt=start_input["prompt"], cwd=str(tmp_path), model_type="chores")
+        child = started["session_id"]
+        payload = {
+            "session_id": "observed-root",
+            "tool_name": tool_name,
+            "tool_use_id": "start-call",
+            "transcript_path": str(tmp_path / "transcript.jsonl"),
+            "cwd": str(tmp_path),
+            "tool_input": start_input,
+        }
+        assert _hook(pretooluse.main, payload) == 0
+        assert _hook(posttooluse.main, {**payload, "tool_response": {"structuredContent": started}}) == 0
 
-            recorded = session_state.read_state("observed-root")
-            assert _session_cwd(recorded, child) == str(tmp_path)
-            record = agents_server_observations.session_record(recorded, child)
-            assert record is not None and record["owner_agent_id"] == "main" and record["pending_observation"] is True
-            assert agents_server_observations.pending_session_ids(recorded, "main") == [child]
-            assert (shared_layout.wait_targets_directory("observed-root", "root.json", tmp_path) / f"{child}.json").is_file()
+        recorded = session_state.read_state("observed-root")
+        assert _session_cwd(recorded, child) == str(tmp_path)
+        record = agents_server_observations.session_record(recorded, child)
+        assert record is not None and record["owner_agent_id"] == "main" and record["pending_observation"] is True
+        assert agents_server_observations.pending_session_ids(recorded, "main") == [child]
+        assert (shared_layout.wait_targets_directory("observed-root", "root.json", tmp_path) / f"{child}.json").is_file()
 
-            send_input = {"session_id": child, "prompt": "続ける"}
-            send_payload = {
-                **payload,
-                "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_message",
-                "tool_use_id": "send-call",
-                "tool_input": send_input,
-            }
-            assert _hook(pretooluse.main, send_payload) == 0
-            sent = await mcp_tools.send_message(child, "続ける")
-            assert sent["delivery"] == "steered" and backend.send_calls == 1
-            assert _hook(posttooluse.main, {**send_payload, "tool_response": {"structuredContent": sent}}) == 0
-            after_send = agents_server_observations.session_record(session_state.read_state("observed-root"), child)
-            assert after_send is not None and after_send["status"] == "running"
-            assert len(backend.start_calls) == 1
-        finally:
-            monkeypatch.setattr(atomic_file.os, "replace", original_replace)
+        send_input = {"session_id": child, "prompt": "続ける"}
+        send_payload = {
+            **payload,
+            "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_message",
+            "tool_use_id": "send-call",
+            "tool_input": send_input,
+        }
+        assert _hook(pretooluse.main, send_payload) == 0
+        sent = await mcp_tools.send_message(child, "続ける")
+        assert sent["delivery"] == "steered" and backend.send_calls == 1
+        assert _hook(posttooluse.main, {**send_payload, "tool_response": {"structuredContent": sent}}) == 0
+        after_send = agents_server_observations.session_record(session_state.read_state("observed-root"), child)
+        assert after_send is not None and after_send["status"] == "running"
+        assert len(backend.start_calls) == 1
 
 
 _CONVERSATION_ENVS = (
@@ -198,7 +188,7 @@ def _use_conversation(monkeypatch: pytest.MonkeyPatch, environment: dict[str, st
 
 async def _observe_public_list_response(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, name: str
-) -> status_file.StatusFileIdentity:
+) -> shared_roots.StatusFileIdentity:
     """会話のMCPが返す公開`list`応答を、その会話のPostToolUseフックへ渡し、MCPが書く状態ファイルの主体を返す。
 
     MCPの状態ファイルの主体は、会話の環境から解決できればその主体とし、
@@ -206,13 +196,13 @@ async def _observe_public_list_response(
     """
     environment, _child = _CONVERSATIONS[name]
     _use_conversation(monkeypatch, environment)
-    identity = shared_roots.resolve_status_owner_identity(os.environ, tmp_path) or status_file.StatusFileIdentity(
+    identity = shared_roots.resolve_status_owner_identity(os.environ, tmp_path) or shared_roots.StatusFileIdentity(
         _CODEX_PROCESS_ROOT, "root.json", None
     )
-    writer = status_file.StatusFileWriter({}, identity, state_root=tmp_path, aggregate_seconds=0)
-    async with manager.AgentsServerManager(writer) as current:
+    writer = legacy_status_files.StatusFile({}, identity, state_root=tmp_path)
+    async with legacy_status_files.serving(writer) as current:
         manager_conversation.use(monkeypatch, current)
-        writer.activate()
+        writer.flush()
         listed = await mcp_tools.list_sessions()
     assert listed["root_session_id"] == identity.root_session_id
     conversation = environment.get("CLAUDE_CODE_SESSION_ID") or environment["CODEX_THREAD_ID"]
@@ -366,17 +356,16 @@ async def test_public_handoff_start_registers_successor_for_wait_and_followup(
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "handoff-root")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
-        status_file.StatusFileIdentity("handoff-root", "root.json", None),
+        shared_roots.StatusFileIdentity("handoff-root", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
-    async with manager.AgentsServerManager(writer) as current:
+    async with legacy_status_files.serving(writer) as current:
         backend = _RegisteredBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
-        writer.activate()
+        writer.flush()
         started = await mcp_tools.start(
             str(tmp_path),
             mode="delegate",
@@ -458,9 +447,9 @@ def test_response_cwd_is_accepted_only_for_handoff_start(
 @pytest.mark.parametrize("actor", ["main", "agent-a"])
 def test_owned_show_recovers_missing_cwd(tmp_path, monkeypatch, namespace, operation, actor):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    session_registry.publish(
+    legacy_registry.publish(
         "owned-child",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd=str(tmp_path),
         launcher_session_id="local",
@@ -543,13 +532,13 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
     with contextlib.redirect_stdout(io.StringIO()) as output:
         assert pretooluse.main(json.dumps(start, ensure_ascii=False)) == 0
     launch = json.loads(output.getvalue())["hookSpecificOutput"]["updatedInput"]
-    writer = status_file.StatusFileWriter(
-        {}, status_file.StatusFileIdentity("local", "root.json", None), state_root=tmp_path, aggregate_seconds=0
+    writer = legacy_status_files.StatusFile(
+        {}, shared_roots.StatusFileIdentity("local", "root.json", None), state_root=tmp_path
     )
-    async with manager.AgentsServerManager(writer) as current:
+    async with legacy_status_files.serving(writer) as current:
         agents_server_support.install_backend(current, "claude", _RegisteredBackend(current.sessions, "claude"))
         manager_conversation.use(monkeypatch, current)
-        writer.activate()
+        writer.flush()
         started = asyncio.Event()
 
         async def drop_response():
@@ -604,9 +593,9 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
 def test_foreign_show_does_not_recover_cwd(tmp_path, monkeypatch, failure):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     if failure != "unknown":
-        session_registry.publish(
+        legacy_registry.publish(
             "child",
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             cwd=str(tmp_path),
             launcher_session_id="foreign" if failure == "foreign" else "local",

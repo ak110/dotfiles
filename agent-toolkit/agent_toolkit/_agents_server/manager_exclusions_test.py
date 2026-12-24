@@ -134,7 +134,8 @@ async def test_stop_without_wait_keeps_the_quota_record(
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_CONNECTIONS", providers)
     candidates = [("codex", "first", "high"), ("codex", "second", "medium")]
     async with _start_late_unavailability(monkeypatch, tmp_path, candidates) as (manager, failed):
-        assert await manager.stop(failed["session_id"]) == {}
+        await manager_conversation.release(manager, failed["session_id"])
+        await manager._drain_candidate_records()
         available = FakeBackend(manager.sessions, "codex")
         _install_backend(manager, "codex", available)
 
@@ -277,7 +278,8 @@ async def test_late_codex_model_rejection_is_carried_over_to_next_start(
         failure_release.set()
         await asyncio.gather(*delayed.pending)
         assert failed["status"] == "running"
-        assert await manager.stop(failed["session_id"]) == {}
+        await manager_conversation.release(manager, failed["session_id"])
+        await manager._drain_candidate_records()
         assert stop_reasons.load("execute", "delegate", now=datetime.datetime.now(datetime.UTC)) == {
             ("codex", "gpt-6.1-sol", "medium"): "modelRejected"
         }

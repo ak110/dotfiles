@@ -23,8 +23,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.state import ResumePrompt
 from agent_toolkit._atk import config, config_env, config_resolution, usage_refresh
-from agent_toolkit._common import session_registry
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     FakeClaudeClient,
@@ -198,18 +197,15 @@ async def test_unconfigured_start_and_cold_resume_preserve_parent_auth(
         )
 
     async with server_manager.AgentsServerManager() as manager:
-        install_backend(
-            manager, "claude", claude.ClaudeServerManager(manager.sessions, client_factory=factory, publish_registry=True)
-        )
+        install_backend(manager, "claude", claude.ClaudeServerManager(manager.sessions, client_factory=factory))
         started = await manager.start("claude:sonnet/high", "作業", str(tmp_path))
         assert started["session_id"] == "inherited-auth"
-        await manager.stop("inherited-auth")
-        info = session_registry.resolve("inherited-auth").resume_info
-        assert info is not None and info.claude_connection == "inherit"
+        await manager_conversation.release(manager, "inherited-auth")
+        saved = manager.expired_sessions["inherited-auth"]
+        assert saved.claude_connection == "inherit"
     async with server_manager.AgentsServerManager() as manager:
-        install_backend(
-            manager, "claude", claude.ClaudeServerManager(manager.sessions, client_factory=factory, publish_registry=True)
-        )
+        install_backend(manager, "claude", claude.ClaudeServerManager(manager.sessions, client_factory=factory))
+        manager.expired_sessions["inherited-auth"] = saved
         await manager.send_message("inherited-auth", "継続")
         assert len(seen) == 2 and seen[-1].resume == "inherited-auth"
 
@@ -259,7 +255,6 @@ async def test_usage_limit_api_migration_and_cold_resume(
             claude.ClaudeServerManager(
                 manager.sessions,
                 client_factory=factory,
-                publish_registry=True,
             ) as backend,
         ):
             install_backend(manager, "claude", backend)
@@ -319,10 +314,11 @@ async def test_usage_limit_api_migration_and_cold_resume(
         await manager.send_message("api-session", "追送")
         assert session.claude_connection == "payg"
         assert (await terminal(manager, "api-session"))["status"] == "completed"
-        await manager.stop("api-session")
+        await manager_conversation.release(manager, "api-session")
         assert not pathlib.Path(options_seen[1].settings).exists()
-        info = session_registry.resolve("api-session").resume_info
-        assert info is not None and info.claude_api_env_file == config_env.reference("claude_payg_env")
+        saved = manager.expired_sessions["api-session"]
+        assert saved.claude_api_env_file == config_env.reference("claude_payg_env")
+        assert "dummy-secret" not in repr(saved)
         switches = [
             record.getMessage()
             for record in caplog.records
@@ -334,6 +330,7 @@ async def test_usage_limit_api_migration_and_cold_resume(
 
     config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_AUTH_TOKEN=rotated-secret"})
     async with open_manager() as manager:
+        manager.expired_sessions["api-session"] = saved
         await manager.send_message("api-session", "残作業を続ける")
         assert (await terminal(manager, "api-session"))["status"] == "completed"
         assert options_seen[-1].env["ANTHROPIC_AUTH_TOKEN"] == "rotated-secret"
@@ -345,9 +342,6 @@ async def test_usage_limit_api_migration_and_cold_resume(
         fresh = await manager.start("claude:sonnet/high", "新規", str(tmp_path), launch_kind=launch_kind)
         await terminal(manager, fresh["session_id"])
         assert not options_seen[-1].env.get("ANTHROPIC_AUTH_TOKEN")
-        for path in session_registry.registry_directory().glob("*.json"):
-            content = path.read_text(encoding="utf-8")
-            assert "dummy-secret" not in content and "rotated-secret" not in content
     for options in options_seen:
         if isinstance(options.settings, claude_settings.SettingsFile):
             assert not pathlib.Path(options.settings).exists()
@@ -469,9 +463,7 @@ async def test_api_switched_delegate_returns_to_subscription_after_reset(
         pytest.fail("会話が終了しない")
 
     async with server_manager.AgentsServerManager() as manager:
-        install_backend(
-            manager, "claude", claude.ClaudeServerManager(manager.sessions, client_factory=factory, publish_registry=True)
-        )
+        install_backend(manager, "claude", claude.ClaudeServerManager(manager.sessions, client_factory=factory))
         await manager.start("claude:sonnet/high", "作業する", str(tmp_path))
         assert (await terminal(manager))["status"] == "completed"
         assert len(options_seen) == 2
@@ -533,11 +525,9 @@ async def test_api_switched_delegate_auto_resume_returns_to_subscription_after_r
 
     async with server_manager.AgentsServerManager() as manager:
         condition = manager._condition  # noqa: SLF001
-        async with claude.ClaudeServerManager(
-            manager.sessions, condition, client_factory=factory, publish_registry=True
-        ) as backend:
+        async with claude.ClaudeServerManager(manager.sessions, condition, client_factory=factory) as backend:
             install_backend(manager, "claude", backend)
-            session_registry.publish("child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
+            legacy_registry.publish("child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
             # 公開待機が呼ばれるかによらず、上限からのAPI移行と孫sessionの終了による自動再開を常駐監視で進める。
             manager_conversation.activate(manager)
             try:
@@ -568,7 +558,7 @@ async def test_api_switched_delegate_auto_resume_returns_to_subscription_after_r
                 await _until(lambda: session.awaiting_auto_resume)
                 if after_reset:
                     clock["now"] += 150
-                session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
+                legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
                 result = await manager_conversation.wait(manager)
                 while result["status"] == "running":
                     result = await manager_conversation.wait(manager)

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
-
 from agent_toolkit._agents_server import (
     context_usage,
     result_projection,
@@ -15,7 +13,7 @@ from agent_toolkit._agents_server.state import (
     SessionState,
     fast_mode_fields,
 )
-from agent_toolkit._common import display_time, quota_failure, session_registry
+from agent_toolkit._common import quota_failure, session_registry
 
 
 def _serialize_session(session: SessionState | SessionResumeState) -> result_types.SessionRow:
@@ -65,10 +63,3 @@ def _serialize_retained_session(session: SessionState | SessionResumeState) -> r
         **quota_failure.status_field(session.status, session.error, session.engine),
         **result_projection.terminal_error_field(session.status, session.error),
     }
-
-
-def _updated_at(sessions: list[SessionState | SessionResumeState]) -> str:
-    updated = [session.updated_at for session in sessions if session.updated_at is not None]
-    if updated:
-        return max(updated, key=display_time.iso_sort_key)
-    return datetime.datetime.now().astimezone().isoformat()

@@ -11,6 +11,7 @@ import pytest
 from agent_toolkit._agents_server import launch_requests
 from agent_toolkit._common import session_activity, session_registry
 from agent_toolkit._hooks import rules_context, work_contract
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process as run_hook
 
 
@@ -25,7 +26,7 @@ def _publish_launch(
     handoff: pathlib.Path | None = None,
     *,
     launcher: str | None = None,
-    state: session_registry.PublicationState = session_registry.PublicationState.RESULT_COMPLETED,
+    state: legacy_registry.PublicationState = legacy_registry.PublicationState.RESULT_COMPLETED,
 ) -> None:
     """`agents_server`が委譲先を起動した時と同じ起動入力（全体作業契約の全文と引き継ぎ記録先）を登録簿へ置く。"""
     whole_ref = launch_requests.whole_contract_reference(whole_contract_path=str(whole))
@@ -33,7 +34,7 @@ def _publish_launch(
     prompt = whole_ref
     if handoff is not None:
         prompt = launch_requests.handoff_notice(handoff) + "\n\n" + prompt
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
         state=state,
         engine="claude",

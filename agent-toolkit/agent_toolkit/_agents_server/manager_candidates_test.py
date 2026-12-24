@@ -11,9 +11,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import responses, shared_layout, shared_roots, state, status_file
+from agent_toolkit._agents_server import responses, shared_roots, state
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     DelayedUnavailableBackend,
     FakeBackend,
@@ -167,28 +167,16 @@ async def test_abandoned_candidate_is_released(
 ) -> None:
     candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
         shared_roots.StatusFileIdentity("root-session", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
-    async with server_manager.AgentsServerManager(writer) as manager:
+    async with legacy_status_files.serving(writer) as manager:
         codex = UnavailableStartBackend(manager.sessions, "codex")
         claude = FakeBackend(manager.sessions, "claude")
         _install_backend(manager, "codex", codex)
         _install_backend(manager, "claude", claude)
-        writer.activate()
-        original_start = codex.start
-
-        async def start_and_publish(*args: Any, **kwargs: Any) -> state.SessionState:
-            session = await original_start(*args, **kwargs)
-            writer.flush()
-            return session
-
-        monkeypatch.setattr(codex, "start", start_and_publish)
-        abandoned_result = shared_layout.results_directory("root-session", tmp_path) / "codex-session.json"
-
         response = await manager.start("plan", "調査", str(tmp_path))
 
         assert response["session_id"] == "claude-session"
@@ -196,7 +184,6 @@ async def test_abandoned_candidate_is_released(
         assert set(manager.sessions) == {"claude-session"}
         listed = (await manager_conversation.listed(manager, include_terminated=True))["sessions"]
         assert [item["session_id"] for item in listed] == ["claude-session"]
-        assert not abandoned_result.exists()
         assert codex.release_calls == ["codex-session"]
         await manager.close()
 

@@ -14,7 +14,7 @@ from agent_toolkit._atk import lane, lane_activity, lane_integration_input, lane
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import paths as temp_paths
 from agent_toolkit._common import session_registry
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
 from agent_toolkit._testing.lane_support import (
     _create,
@@ -451,8 +451,8 @@ def test_recover_protects_unfinished_work_and_resumes_after_failure(
     elif condition == "active-session":
         owner = session_registry.owner_process()
         assert owner is not None
-        session_registry.publish(
-            "child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree), processes=(owner,)
+        legacy_registry.publish(
+            "child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree), processes=(owner,)
         )
     elif condition == "foreign-owner":
         hold_leases(monkeypatch, {_HELD_WI: "another-session"})

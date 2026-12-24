@@ -10,7 +10,15 @@ import typing
 
 import pytest
 
-from agent_toolkit._common import payg_budget, payg_ledgers, session_cost_records, session_registry, state_paths
+from agent_toolkit._common import (
+    payg_budget,
+    payg_ledgers,
+    session_cost_records,
+    session_registry,
+    session_registry_records,
+    state_paths,
+)
+from agent_toolkit._testing import legacy_registry
 
 
 def test_parse_and_normalize_budget() -> None:
@@ -116,9 +124,9 @@ def test_unseparated_claude_keeps_only_its_former_contribution(
         path.write_text("\n".join(map(json.dumps, entries)), encoding="utf-8")
         updated = current.timestamp()
         os.utime(path, (updated, updated))
-        session_registry.publish(
+        legacy_registry.publish(
             name,
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             cwd=str(tmp_path),
             state_root=state,
@@ -164,9 +172,9 @@ def test_codex_weekly_charges_do_not_depend_on_how_rollouts_are_copied(
     logfile = f"rollout-2026-11-28T23-59-59-{session_id}.jsonl"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state)
     monkeypatch.setenv("CODEX_HOME", str(codex))
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="codex",
         cwd=str(tmp_path),
         state_root=state,
@@ -233,9 +241,9 @@ def test_claude_legacy_eligibility_unions_aliases_before_charging(
     (project / "ineligible.jsonl").hardlink_to(record)
     os.utime(record, (now.timestamp(), now.timestamp()))
     for session_id, moment in (("eligible", now), ("ineligible", before)):
-        session_registry.publish(
+        legacy_registry.publish(
             session_id,
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             cwd=str(tmp_path),
             state_root=state,
@@ -269,9 +277,9 @@ def test_codex_legacy_and_weekly_union_counts_only_recorded_charges(
     archive = codex / "archived_sessions" / filename
     monkeypatch.setattr(state_paths, "state_dir", lambda: state)
     monkeypatch.setenv("CODEX_HOME", str(codex))
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="codex",
         cwd=str(tmp_path),
         state_root=state,
@@ -333,9 +341,9 @@ def test_claude_weekly_snapshot_and_legacy_estimate_count_an_overlap_once(
     copy = home / "projects" / "copy" / f"{session_id}.jsonl"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd=str(tmp_path),
         state_root=state,
@@ -387,9 +395,9 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
     paths = {}
     for number in range(2):
         session_id = f"cached-session-{number}"
-        session_registry.publish(
+        legacy_registry.publish(
             session_id,
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             cwd=str(tmp_path),
             state_root=state,
@@ -487,7 +495,7 @@ def test_gemini_models_rereads_only_changed_files(
     released = {
         "version": 3,
         "session_id": "unrecorded",
-        "released_reason": sorted(session_registry.RELEASE_REASONS)[0],
+        "released_reason": sorted(session_registry_records.RELEASE_REASONS)[0],
         "updated_at": "2026-12-14T01:00:00+00:00",
     }
     entry.write_text(json.dumps(released), encoding="utf-8")
@@ -529,7 +537,7 @@ def test_a_file_that_failed_to_open_once_is_read_again(
     released = {
         "version": 3,
         "session_id": "ended",
-        "released_reason": sorted(session_registry.RELEASE_REASONS)[0],
+        "released_reason": sorted(session_registry_records.RELEASE_REASONS)[0],
         "updated_at": "2026-12-14T01:00:00+00:00",
     }
     path.write_text(json.dumps(released if kind == "registration" else _RESPONSE) + "\n", encoding="utf-8")
@@ -669,9 +677,9 @@ def test_weekly_zero_needs_priced_usage(tmp_path: pathlib.Path, monkeypatch: pyt
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     if case == "no_sessions":
-        session_registry.publish(
+        legacy_registry.publish(
             "subscription-only",
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             cwd=str(tmp_path),
             state_root=state,
@@ -683,9 +691,9 @@ def test_weekly_zero_needs_priced_usage(tmp_path: pathlib.Path, monkeypatch: pyt
         (registry_dir / "corrupt-session.json").write_text("{bad}\n", encoding="utf-8")
     elif case != "missing_registry":
         for name in ("measured", "peer") if case in ("past", "absent") else ("measured",):
-            session_registry.publish(
+            legacy_registry.publish(
                 name,
-                state=session_registry.PublicationState.PENDING_RUNNING,
+                state=legacy_registry.PublicationState.PENDING_RUNNING,
                 engine="claude",
                 cwd=str(tmp_path),
                 state_root=state,

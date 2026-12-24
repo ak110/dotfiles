@@ -12,6 +12,7 @@ import pytest
 from agent_toolkit._atk import config_screen, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
 from agent_toolkit._common import payg_budget, session_registry, usage_settings
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -442,9 +443,9 @@ async def test_weekly_payg_keeps_the_failed_engines_last_value(
 async def test_weekly_payg_zero_sessions_is_measured_and_merged_with_peers(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session_registry.publish(
+    legacy_registry.publish(
         "subscription-only-session",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd=".",
         claude_connection="subscription",

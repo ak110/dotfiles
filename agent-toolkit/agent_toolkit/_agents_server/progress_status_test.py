@@ -28,7 +28,7 @@ from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._testing import git_repository, subprocess_diagnostics
+from agent_toolkit._testing import git_repository, legacy_registry, subprocess_diagnostics
 from agent_toolkit._testing.atk_support import _setup_notes, _setup_notes_with_pending_commit, _write_awi_file
 from agent_toolkit._testing.service_index_support import OldRegistry
 
@@ -296,9 +296,9 @@ def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path,
         (directory / filename).write_text(json.dumps(payload), encoding="utf-8")
 
     ended = session_registry.ProcessIdentity(2147483647, 1.0)
-    session_registry.publish(
+    legacy_registry.publish(
         "orphan",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd=str(tmp_path),
         turn_seq=1,
@@ -621,13 +621,13 @@ def test_released_cli_left_alive_is_reported_with_its_location(tmp_path: pathlib
         cli = session_registry.ProcessIdentity.of(child.pid)
         owner = session_registry.owner_process()
         assert cli is not None and owner is not None
-        session_registry.publish(
+        legacy_registry.publish(
             "left-cli",
-            state=session_registry.PublicationState.RESULT_COMPLETED,
+            state=legacy_registry.PublicationState.RESULT_COMPLETED,
             cwd=str(tmp_path),
             processes=(owner, cli),
         )
-        assert session_registry.release("left-cli", reason="retention_expired")
+        legacy_registry.release("left-cli", reason="retention_expired")
         report = progress_status.Report(freshness={"checked_at": "2026-12-08T09:00:00+09:00"})
         progress_status._released_leftovers(report)
         [issue] = report.attention

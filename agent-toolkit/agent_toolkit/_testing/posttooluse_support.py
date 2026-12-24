@@ -9,8 +9,9 @@ import types
 import pytest
 
 from agent_toolkit._agents_server import shared_layout
-from agent_toolkit._common import session_registry, session_state, state_paths
+from agent_toolkit._common import session_state, state_paths
 from agent_toolkit._testing import fork_runner as _fork_runner
+from agent_toolkit._testing import legacy_registry
 
 _SCRIPT = (pathlib.Path(__file__).resolve().parents[1] / "_hooks/posttooluse_test.py").parents[1] / "hook.py"
 
@@ -207,9 +208,9 @@ def _shell_payload(tool_name: str, response: dict) -> dict:
 class _TestAgentsServerSessionStateSupport:
     @staticmethod
     def _publish_owned_child(sid: str, tmp_path: pathlib.Path) -> dict[str, object]:
-        session_registry.publish(
+        legacy_registry.publish(
             "thread-child",
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             cwd=str(tmp_path),
             launcher_session_id=sid,

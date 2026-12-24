@@ -9,7 +9,6 @@ from agent_toolkit._testing.agents_server_support_backends import (
     OutputObservedBackend,
     OverloadingBackend,
     UnavailableStartBackend,
-    _RegistryBackend,
     _wait_until_terminal,
 )
 from agent_toolkit._testing.agents_server_support_claude import (
@@ -61,7 +60,6 @@ from agent_toolkit._testing.agents_server_support_common import (
     _manager_with_fake,
     _set_wait_timeout,
     _without_body_path,
-    _without_root,
     _write_notice,
     install_backend,
 )
@@ -129,7 +127,6 @@ __all__ = [
     "_MODE_INPUT_CASES",
     "_OVERLOAD_ERROR",
     "_REAL_PLUGIN_PREFLIGHT",
-    "_RegistryBackend",
     "_actionable_message",
     "_assert_no_forbidden_keys",
     "_blocking_resume_claude_manager",
@@ -160,7 +157,6 @@ __all__ = [
     "_use_real_plugin_preflight",
     "_wait_until_terminal",
     "_without_body_path",
-    "_without_root",
     "_write_declared_task_document",
     "_write_failing_uv",
     "_write_notice",

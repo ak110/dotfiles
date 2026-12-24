@@ -63,7 +63,7 @@ fn session(
     })
 }
 
-/// agent-toolkitの`status_file.py`と共有する状態ファイルの契約。
+/// 更新の前の版の管理サービスが書いた状態ファイルの契約。  pyfltr: allow-comment
 ///
 /// 同じfixtureをリポジトリ直下の`claude_statusline_invariant_test.py`が書き込み側と比べる。
 /// 版・期限・キー・状態ディレクトリの構成の一方だけを変えると、どちらかのテストが失敗する。

@@ -128,7 +128,7 @@ async def test_handoff_stops_the_cli_before_the_successor_starts(
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     cli = _RetryCLI("limited-work")
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: cli) as backend,
     ):
         install_backend(owner, "claude", backend)

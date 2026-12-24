@@ -181,29 +181,13 @@ class SessionState:
     codex_subagent_activity_ids: set[tuple[str, str, str, str]] = dataclasses.field(default_factory=set, repr=False)
     codex_self_message_observed: bool = False
     codex_self_message_repair_consumed: bool = False
-    publish_registry: bool = dataclasses.field(default=False, repr=False)
-
     launcher_session_id: str | None = dataclasses.field(default=None, repr=False)
     start_observation: str | None = dataclasses.field(default=None, repr=False)
-    # turnを実行する委譲先CLIのプロセスの識別。所有するagents_serverの識別とともに登録簿へ公開し、
-    # 所有側が終了を公開せずに終了した記録を、照会側が全プロセスの不在から終了と判定する入力にする。
+    # turnを実行する委譲先CLIのプロセスの識別。停止と、残ったCLIの確認に使う。  pyfltr: allow-comment
     executor_process: session_registry.ProcessIdentity | None = dataclasses.field(default=None, repr=False)
 
-    owner_root_session_id: str | None = dataclasses.field(default=None, repr=False)
-    _published_registry_launcher: str | None = dataclasses.field(default=None, repr=False)
-    _published_registry_state: session_registry.PublicationState | None = dataclasses.field(default=None, repr=False)
-    _published_registry_turn_seq: int | None = dataclasses.field(default=None, repr=False)
-    _published_registry_turn_id: str | None = dataclasses.field(default=None, repr=False)
-    _published_registry_fast_mode: bool | None = dataclasses.field(default=None, repr=False)
-    _published_registry_effort: str | None = dataclasses.field(default=None, repr=False)
-    _published_registry_result_contract_recovery_consumed: bool = dataclasses.field(default=False, repr=False)
-    _published_registry_launch_info: session_registry.LaunchInfo | None = dataclasses.field(default=None, repr=False)
-    _published_registry_executor: session_registry.ProcessIdentity | None = dataclasses.field(default=None, repr=False)
-    _published_registry_owner_root: str | None = dataclasses.field(default=None, repr=False)
     _terminal_notified: bool = dataclasses.field(default=False, repr=False)
     _lifecycle_running: bool = dataclasses.field(default=False, repr=False)
-    _registration_task: asyncio.Task[str | None] | None = dataclasses.field(default=None, repr=False)
-    _registration_lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock, repr=False)
 
     def hold_result(self, hold: turn_state.ResultHold) -> None:
         self.hold = hold
@@ -469,10 +453,6 @@ class SessionState:
     def current_item(self) -> dict[str, Any] | None:
         return self._active_item.item if self._active_item is not None else None
 
-    @property
-    def current_item_started_at(self) -> str | None:
-        return self._active_item.started_at if self._active_item is not None else None
-
     def record_current_item_start(self, item: dict[str, Any] | None) -> None:
         """Codex backendの進行中itemと受信時刻を記録し、最後の行動をitem種別と入力の要約で更新する。"""
         self._active_item = contracts.ActiveItem(item, contracts.local_now()) if item is not None else None
@@ -482,34 +462,6 @@ class SessionState:
         if isinstance(item_type, str) and item_type:
             detail = action_detail(item, exclude=("type", "id"))
             self.last_action = f"{item_type}: {detail}" if detail else item_type
-
-    def active_tool_uses(self) -> list[dict[str, str]]:
-        """未完了のツール呼び出しを、開始時刻の昇順で公開項目へ射影する。
-
-        委譲元が停滞の可能性を確認する際、1回の照会で長時間のコマンドを実行しているのか
-        活動そのものが停止したのかを判別できるようにする。
-        Claude backendは`tool_use`ブロックの記録から、Codex backendは進行中itemから射影する。
-        1つのsessionはいずれか一方のbackendだけを使うため、両者を同じ項目で返す。
-        入力の1行要約は`detail`として載せ、要約が空の場合だけこのkeyを置かない。
-        どのコマンドまたはどのファイルで止まっているかは、ツール名とitem種別だけでは判別できないためである。
-        """
-        if (active_item := self._active_item) is not None:
-            entry: dict[str, str] = {"started_at": active_item.started_at}
-            item_type = active_item.item.get("type")
-            if isinstance(item_type, str) and item_type:
-                entry["type"] = item_type
-            detail = action_detail(active_item.item, exclude=("type", "id"))
-            if detail:
-                entry["detail"] = detail
-            return [entry]
-        ordered = sorted(self.pending_tool_uses.items(), key=lambda item: (item[1][1], item[0]))
-        entries: list[dict[str, str]] = []
-        for _, (tool_name, started_at, detail) in ordered:
-            entry = {"name": tool_name, "started_at": started_at}
-            if detail:
-                entry["detail"] = detail
-            entries.append(entry)
-        return entries
 
     def reset_progress(self) -> None:
         self._progress_text = ""
@@ -544,19 +496,6 @@ class SessionState:
         if model_result and (not self.final_responses or self.final_responses[-1][0] != self.turn_seq):
             self.last_model_response_at = contracts.local_now()
         state_publication.touch(self)
-
-    async def drain_registration(self) -> None:
-        await state_publication.drain_registration(self)
-
-    async def publish_registration_async(self) -> str | None:
-        return await state_publication.publish_registration_async(self)
-
-    def publish_registration(self) -> str | None:
-        return state_publication.publish_registration(self)
-
-    @property
-    def registration_pending(self) -> bool:
-        return self._registration_task is not None and not self._registration_task.done()
 
     def public_status(self, *, include_result: bool = False) -> result_types.PublicStatus:
         """waitとkillが消費する状態を公開契約へ射影する。"""

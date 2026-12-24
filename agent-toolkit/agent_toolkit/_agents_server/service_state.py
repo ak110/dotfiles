@@ -9,7 +9,7 @@ from agent_toolkit._agents_server.dataclass_codec import DataclassCodec
 
 class _StateCodec(DataclassCodec):
     def __init__(self) -> None:
-        super().__init__({"resume": state.SessionResumeState, "registry_resume": state.RegistryResumeState})
+        super().__init__({"resume": state.SessionResumeState})
 
     def _field_names(self, cls: type) -> tuple[str, ...]:
         return tuple(name for name in super()._field_names(cls) if name not in ("last_action", "context_deliveries"))

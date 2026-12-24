@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import responses, state
+from agent_toolkit._agents_server import state
 from agent_toolkit._agents_server.codex_protocol import AppServerError, RequestNotSentError, TurnStartNotSentError
 from agent_toolkit._common import delivery_diagnostic, state_paths
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
@@ -65,7 +65,6 @@ async def _resume(
     held: FakeCodexClient,
     fresh: list[FakeCodexClient],
     *,
-    delivery_id: str | None = None,
     retained: bool = False,
 ) -> tuple[server_manager.AgentsServerManager, dict[str, Any]]:
     assert pathlib.Path.home().is_relative_to(tmp_path) and state_paths.state_dir().is_relative_to(tmp_path)
@@ -92,7 +91,7 @@ async def _resume(
         manager.expired_sessions[_SESSION] = state.SessionResumeState(
             session_id=_SESSION, cwd=str(tmp_path), model="gpt-test", effort="high", engine="codex"
         )
-    response = await manager.send_message(_SESSION, "保存開始", delivery_id=delivery_id)
+    response = await manager.send_message(_SESSION, "保存開始")
     return manager, response
 
 
@@ -103,9 +102,7 @@ def _delivered(client: FakeCodexClient) -> list[str]:
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("subscription_only_backend")
-async def test_retained_session_preserves_unsent_turn_start_receipt(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
+async def test_retained_session_reports_an_unsent_turn_start(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     client = FakeCodexClient()
     request = client.request
 
@@ -115,13 +112,9 @@ async def test_retained_session_preserves_unsent_turn_start_receipt(
         return await request(method, params, **kwargs)
 
     monkeypatch.setattr(client, "request", reject_turn_start)
-    manager, response = await _resume(monkeypatch, tmp_path, client, [], delivery_id="save-1", retained=True)
+    manager, response = await _resume(monkeypatch, tmp_path, client, [], retained=True)
     try:
-        public = responses.public_send_message_response(response)
-        receipt = manager._deliveries().receipt(_SESSION, "save-1")
-        assert receipt == public["delivery_evidence"]
-        assert receipt is not None and (receipt["mark"], receipt["stage"]) == ("not_delivered", "before_send")
-        assert receipt["reason"] and public["next_action"] == receipt["next_action"]
+        assert response["error"]["requestNotSent"] is True
         assert _delivered(client) == []
     finally:
         await manager.close()
@@ -135,14 +128,11 @@ async def test_stale_held_connection_is_replaced_and_the_instruction_arrives_onc
 ) -> None:
     """保持接続が送出前に失敗した時は、新しい接続で同じ会話を再開し、指示を1回だけ届ける。  pyfltr: allow-comment"""
     held, fresh = _StaleClient(), FakeCodexClient()
-    manager, response = await _resume(monkeypatch, tmp_path, held, [fresh], delivery_id="save-1", retained=retained)
+    manager, response = await _resume(monkeypatch, tmp_path, held, [fresh], retained=retained)
     try:
         assert response["delivery"] == "reply_started"
         assert held.requests == [] and held.attempted and held.closed
         assert [params["threadId"] for method, params in fresh.requests if method == "thread/resume"] == [_SESSION]
-        assert _delivered(fresh) == ["保存開始"]
-        again = await manager.send_message(_SESSION, "保存開始", delivery_id="save-1")
-        assert again["delivery"] == "reply_duplicate"
         assert _delivered(fresh) == ["保存開始"]
     finally:
         await manager.close()
@@ -150,25 +140,19 @@ async def test_stale_held_connection_is_replaced_and_the_instruction_arrives_onc
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("subscription_only_backend")
-async def test_reconnect_failure_before_send_allows_a_resend_with_the_same_delivery_id(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    """やり直した接続も送出前に失敗した時は1回だけで止め、未配送として同じ配送IDの再送を受け付ける。  pyfltr: allow-comment"""
+async def test_reconnect_failure_before_send_allows_a_resend(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """やり直した接続も送出前に失敗した時は1回だけで止め、未配送として再送を受け付ける。  pyfltr: allow-comment"""
     held, retry, recovered = _StaleClient(), _StaleClient(), FakeCodexClient()
-    manager, response = await _resume(monkeypatch, tmp_path, held, [retry, recovered], delivery_id="save-1")
+    manager, response = await _resume(monkeypatch, tmp_path, held, [retry, recovered])
     try:
         assert response["delivery"] == "reply_failed"
         assert held.requests == [] and retry.requests == []
         error = manager.sessions[_SESSION].error
         assert isinstance(error, dict)
         assert (error["exceptionType"], error["requestNotSent"]) == ("RequestNotSentError", True)
-        public = responses.public_send_message_response(response)
-        receipt = manager._deliveries().receipt(_SESSION, "save-1")
-        assert receipt == public["delivery_evidence"]
-        assert receipt is not None and (receipt["mark"], receipt["stage"]) == ("not_delivered", "before_send")
-        assert receipt["reason"] and public["next_action"] == receipt["next_action"]
+        assert response["error"]["requestNotSent"] is True and response["error"]["beforeSendReason"]
         assert recovered.requests == []
-        resent = await manager.send_message(_SESSION, "保存開始", delivery_id="save-1")
+        resent = await manager.send_message(_SESSION, "保存開始")
         assert resent["delivery"] == "reply_started"
         assert _delivered(recovered) == ["保存開始"]
     finally:
@@ -180,14 +164,13 @@ async def test_reconnect_failure_before_send_allows_a_resend_with_the_same_deliv
 async def test_response_lost_after_send_is_not_retried_or_resent(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """送出後に応答を失った時は接続を作り直さず、結果不明として同じ配送IDの再送を止める。  pyfltr: allow-comment"""
+    """送出後に応答を失った時は接続を作り直さず、結果不明として再送を止める。  pyfltr: allow-comment"""
     held = _LostAfterSendClient()
-    manager, response = await _resume(monkeypatch, tmp_path, held, [], delivery_id="save-1")
+    manager, response = await _resume(monkeypatch, tmp_path, held, [])
     try:
         assert response["delivery"] == "reply_ambiguous"
-        assert response["delivery_evidence"]["stage"] == "after_send"
         assert _delivered(held) == ["保存開始"]
-        again = await manager.send_message(_SESSION, "保存開始", delivery_id="save-1")
+        again = await manager.send_message(_SESSION, "保存開始")
         assert again["delivery"] == "reply_ambiguous"
         assert _delivered(held) == ["保存開始"]
     finally:
@@ -214,8 +197,8 @@ async def test_delivery_diagnostic_is_for_followups_on_either_provider(
 @pytest.mark.parametrize("retained", [False, True], ids=["released", "retained"])
 @pytest.mark.usefixtures("subscription_only_backend")
 @pytest.mark.parametrize("stage", ["thread/resume", "acquire_client"])
-async def test_resume_failure_before_turn_is_logged_and_not_delivered(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, retained: bool, caplog: pytest.LogCaptureFixture, stage: str
+async def test_resume_failure_before_turn_is_not_delivered(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, retained: bool, stage: str
 ) -> None:
     client = FakeCodexClient()
 
@@ -233,15 +216,10 @@ async def test_resume_failure_before_turn_is_logged_and_not_delivered(
         monkeypatch.setattr(subject.AppServerManager, "_acquire_owned_client", reject_acquisition)
     else:
         monkeypatch.setattr(client, "request", reject_resume)
-    manager, response = await _resume(monkeypatch, tmp_path, client, [], delivery_id="wake-1", retained=retained)
+    manager, response = await _resume(monkeypatch, tmp_path, client, [], retained=retained)
     try:
         assert response["delivery"] == "reply_failed"
-        receipt = manager._deliveries().receipt(_SESSION, "wake-1")
-        assert receipt is not None and (receipt["mark"], receipt["stage"]) == ("not_delivered", "before_send")
-        assert f"{stage}: RuntimeError: 再開失敗" in receipt["reason"]
-        assert any(
-            record.levelname == "WARNING" and all(item in record.message for item in (_SESSION, "wake-1", receipt["reason"]))
-            for record in caplog.records
-        )
+        reason = response["error"]["beforeSendReason"]
+        assert f"{stage}: RuntimeError: 再開失敗" in reason
     finally:
         await manager.close()

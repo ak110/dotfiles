@@ -14,6 +14,7 @@ from agent_toolkit._atk import lane_report
 from agent_toolkit._common import session_registry, status_reader
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.agents_server_support import exited_process_identity
 from agent_toolkit._testing.agents_wait_support import (
     _publish_result_on_sleep,
@@ -318,8 +319,8 @@ def test_agents_wait_reissues_for_registered_session_after_notice(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """通知後に状態投影が消えても、再発行した待機が同じsessionの終了時の結果を回収する。"""
-    session_registry.publish(
-        "session-1", state=session_registry.PublicationState.PENDING_RUNNING, state_root=wait_environment.parents[2]
+    legacy_registry.publish(
+        "session-1", state=legacy_registry.PublicationState.PENDING_RUNNING, state_root=wait_environment.parents[2]
     )
     status_path = _write_own_status(wait_environment, [{"session_id": "session-1"}])
     notices = wait_environment.parent / "notices"
@@ -361,7 +362,7 @@ def test_agents_wait_releases_registered_session_missing_from_registry(
     """
     wait_targets.retain_wait_targets("root-session", "root.json", ["session-1"], wait_environment.parents[2])
     if released:
-        session_registry.release("session-1", reason="retention_expired", state_root=wait_environment.parents[2])
+        legacy_registry.release("session-1", reason="retention_expired", state_root=wait_environment.parents[2])
 
     with pytest.raises(SystemExit, match="10"):
         atk.main(["agents", "wait"])
@@ -391,11 +392,11 @@ def test_agents_wait_releases_registered_session_terminal_in_registry(
     state_root = wait_environment.parents[2]
     wait_targets.retain_wait_targets("root-session", "root.json", ["session-1"], state_root)
     if record == "terminal":
-        session_registry.publish("session-1", state=session_registry.PublicationState.RESULT_INTERRUPTED, state_root=state_root)
+        legacy_registry.publish("session-1", state=legacy_registry.PublicationState.RESULT_INTERRUPTED, state_root=state_root)
     else:
         processes = (exited_process_identity(), exited_process_identity())
-        session_registry.publish(
-            "session-1", state=session_registry.PublicationState.PENDING_RUNNING, processes=processes, state_root=state_root
+        legacy_registry.publish(
+            "session-1", state=legacy_registry.PublicationState.PENDING_RUNNING, processes=processes, state_root=state_root
         )
 
     with pytest.raises(SystemExit, match="10"):
@@ -422,7 +423,7 @@ def test_agents_wait_ends_when_only_target_becomes_terminal_without_result(
     """
     state_root = wait_environment.parents[2]
     wait_targets.retain_wait_targets("root-session", "root.json", ["session-1"], state_root)
-    session_registry.publish("session-1", state=session_registry.PublicationState.PENDING_RUNNING, state_root=state_root)
+    legacy_registry.publish("session-1", state=legacy_registry.PublicationState.PENDING_RUNNING, state_root=state_root)
     # 上限到達による終了と区別するため、待機上限をテストの実行時間より十分大きくする。
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 3600.0)
     sleeps: list[float] = []
@@ -430,13 +431,13 @@ def test_agents_wait_ends_when_only_target_becomes_terminal_without_result(
     def terminate_on_sleep(seconds: float) -> None:
         sleeps.append(seconds)
         if record == "terminal":
-            session_registry.publish(
-                "session-1", state=session_registry.PublicationState.RESULT_INTERRUPTED, state_root=state_root
+            legacy_registry.publish(
+                "session-1", state=legacy_registry.PublicationState.RESULT_INTERRUPTED, state_root=state_root
             )
         else:
             processes = (exited_process_identity(),)
-            session_registry.publish(
-                "session-1", state=session_registry.PublicationState.PENDING_RUNNING, processes=processes, state_root=state_root
+            legacy_registry.publish(
+                "session-1", state=legacy_registry.PublicationState.PENDING_RUNNING, processes=processes, state_root=state_root
             )
 
     monkeypatch.setattr(agents_wait.time, "sleep", terminate_on_sleep)
@@ -504,9 +505,9 @@ def test_agents_wait_collects_result_left_in_recorded_launch_root(
     """委譲元のサーバーが替わり、登録簿が記録する起動時のrootにだけ残った終了時の結果を回収する。  pyfltr: allow-comment"""
     state_root = wait_environment.parents[2]
     wait_targets.retain_wait_targets("root-session", "root.json", ["session-1"], state_root)
-    session_registry.publish(
+    legacy_registry.publish(
         "session-1",
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         owner_root_session_id="former-root",
         state_root=state_root,
     )
@@ -538,9 +539,9 @@ def test_quiet_wait_passes_do_not_resolve_each_target(
     owner = session_registry.ProcessIdentity.of(os.getpid())
     assert owner is not None
     for session in sessions:
-        session_registry.publish(
+        legacy_registry.publish(
             session,
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             processes=(owner,),
             owner_root_session_id="root-session",
             state_root=state_root,
@@ -623,9 +624,9 @@ def test_quiet_wait_passes_do_not_reread_transferred_or_registered_targets(
         owner = session_registry.ProcessIdentity.of(owner_process.pid)
         assert owner is not None
         for session in sessions:
-            session_registry.publish(
+            legacy_registry.publish(
                 session,
-                state=session_registry.PublicationState.PENDING_RUNNING,
+                state=legacy_registry.PublicationState.PENDING_RUNNING,
                 processes=(owner,),
                 owner_root_session_id="former-root" if origin == "transferred" else "root-session",
                 state_root=state_root,

@@ -10,12 +10,12 @@ from agent_toolkit._agents_server import (
     cli_turn,
     engine_availability,
     opencode,
-    retained_results,
     session_listing,
     shared_layout,
     state,
     status_rows,
 )
+from agent_toolkit._testing import legacy_status_files
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -89,6 +89,6 @@ def test_retained_session_returns_the_error() -> None:
         "agent_message": "",
         "error": {"message": "TimeoutError"},
     }
-    retained_results.publish_result(shared_layout.results_directory("root", None) / "failed-session.json", result)
+    legacy_status_files.publish_result(shared_layout.results_directory("root", None) / "failed-session.json", result)
     shown = session_listing.retained_session("root", "failed-session")
     assert shown is not None and shown["error"] == {"message": "TimeoutError"}

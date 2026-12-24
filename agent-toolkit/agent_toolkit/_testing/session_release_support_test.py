@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit._testing import legacy_status_files
 from agent_toolkit._testing import session_release_support as subject
 
 
@@ -31,7 +32,7 @@ async def test_retained_executor_releases_child_when_manager_fails(
             del args, kwargs
             raise RuntimeError("所有managerの準備失敗")
 
-    class FailingManager(subject.server_manager.AgentsServerManager):
+    class FailingManager(legacy_status_files.AgentsServerManager):
         async def close(self) -> None:
             await super().close()
             raise RuntimeError("所有managerの解放失敗")
@@ -40,7 +41,7 @@ async def test_retained_executor_releases_child_when_manager_fails(
     if failure == "prepare":
         monkeypatch.setattr(subject, "FakeBackend", FailingBackend)
     else:
-        monkeypatch.setattr(subject.server_manager, "AgentsServerManager", FailingManager)
+        monkeypatch.setattr(legacy_status_files, "AgentsServerManager", FailingManager)
     with pytest.raises(RuntimeError, match="所有manager"):
         async with subject.retained_executor(tmp_path, dict(os.environ), monkeypatch):
             assert failure == "close"

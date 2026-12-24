@@ -26,7 +26,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._common import session_registry, task_documents
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import ResultMessage
 
 
@@ -507,23 +507,16 @@ async def test_antigravity_contract_hold_keeps_result_with_pending_child(tmp_pat
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
-async def test_consumption_survives_registry_publication_and_new_owner(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_consumption_is_read_from_the_registry(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     session = _task_session(tmp_path)
-    session.publish_registry = True
     session.status = "completed"
     session.record_turn_completed()
     session.result_contract_recovery_consumed = True
     session.touch()
-    await session.drain_registration()
 
-    session_registry.publish(session.session_id, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=session.cwd)
+    legacy_registry.publish_session(session)
     info = session_registry.resolve(session.session_id).resume_info
     assert info is not None and info.result_contract_recovery_consumed
-    async with manager.AgentsServerManager() as owner:
-        restored = await owner._restore_registry_session(session.session_id)  # noqa: SLF001
-    assert restored is not None and restored.result_contract_recovery_consumed
 
 
 @pytest.mark.asyncio

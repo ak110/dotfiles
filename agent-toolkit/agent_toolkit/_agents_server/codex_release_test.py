@@ -15,9 +15,9 @@ import pytest
 
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import lifetime
-from agent_toolkit._common import process_tree, session_registry
+from agent_toolkit._common import process_tree
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import fake_codex_app_server
+from agent_toolkit._testing import fake_codex_app_server, manager_conversation
 from agent_toolkit._testing.codex_backend_support import (
     _create_integrated_lane,
     _fake_app_server_manager,
@@ -54,11 +54,10 @@ async def test_stop_terminates_owned_app_server_and_mcp(
         assert mcp_pids and [record["cwd"] for record in fake.events("mcp")] == [str(worktree)]
         assert fake.alive(server_pid) and all(fake.alive(pid) for pid in mcp_pids)
 
-        assert await manager.stop(session_id) == {}
+        await manager_conversation.release(manager, session_id)
 
         assert not fake.alive(server_pid)
         assert not any(fake.alive(pid) for pid in mcp_pids)
-        assert session_registry.resolve(session_id).state is session_registry.Resolution.RELEASED
         code, result, stderr = await asyncio.to_thread(_invoke_lane, capsys, "delete")
         assert code == 0, (result, stderr)
         assert result["removed"] == ["lane-01"]
@@ -81,7 +80,7 @@ async def test_release_keeps_other_session_and_resumes(tmp_path: pathlib.Path, m
         stopped_server, other_server = fake.server_pid(stopped_id), fake.server_pid(other_id)
         assert stopped_server != other_server
 
-        assert await manager.stop(stopped_id) == {}
+        await manager_conversation.release(manager, stopped_id)
 
         assert not fake.alive(stopped_server) and not any(fake.alive(pid) for pid in fake.mcp_pids(stopped_id))
         assert fake.alive(other_server) and all(fake.alive(pid) for pid in fake.mcp_pids(other_id))
@@ -135,7 +134,6 @@ async def test_other_release_paths_terminate_owned_resources(
             manager._expire_session(session_id)
             await manager._resource_release_tasks[session_id]
             assert session_id in manager.expired_sessions
-            assert session_registry.resolve(session_id).state is session_registry.Resolution.RELEASED
         else:
             await manager.close()
         assert not fake.alive(server_pid)
@@ -226,16 +224,15 @@ async def test_unresolved_generation_stop_is_retried_instead_of_reported_release
             monkeypatch.setattr(subject.windows_job.WindowsJob, "terminate", terminate_job)
         try:
             with pytest.raises(ActionableError) as raised:
-                await manager.stop(session_id)
+                await manager_conversation.release(manager, session_id)
             assert "生成の停止を確認できない" in str(raised.value)
-            assert session_registry.resolve(session_id).state is not session_registry.Resolution.RELEASED
             assert fake.alive(server_pid)
             stopped_once = len(job_stops if sys.platform == "win32" else [*suspends, *native_stops])
         finally:
             first_stop = False
 
         with caplog.at_level(logging.WARNING, logger="agent_toolkit._common.process_tree"):
-            assert await manager.stop(session_id) == {}
+            await manager_conversation.release(manager, session_id)
         retry_warnings = [record.getMessage() for record in caplog.records if "再試行でも確認できない" in record.getMessage()]
         assert bool(retry_warnings) is (sys.platform != "win32")
 
@@ -244,7 +241,6 @@ async def test_unresolved_generation_stop_is_retried_instead_of_reported_release
         assert len(job_stops if sys.platform == "win32" else [*suspends, *native_stops]) > stopped_once
         assert not fake.alive(server_pid)
         assert not any(fake.alive(pid) for pid in mcp_pids)
-        assert session_registry.resolve(session_id).state is session_registry.Resolution.RELEASED
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -284,18 +280,16 @@ async def test_release_failure_is_retryable(tmp_path: pathlib.Path, monkeypatch:
         if sys.platform == "win32":
             monkeypatch.setattr(subject.windows_job.WindowsJob, "terminate", terminate_job)
         with pytest.raises(ActionableError) as raised:
-            await manager.stop(session_id)
+            await manager_conversation.release(manager, session_id)
         assert session_id in str(raised.value)
         assert "`stop`を再発行" in raised.value.next_action
         assert all(str(pid) in str(raised.value) for pid in mcp_pids)
         assert manager.sessions[session_id] is session
-        assert session_id not in manager.stopped_sessions
-        assert session_registry.resolve(session_id).state is not session_registry.Resolution.RELEASED
+        assert session_id not in manager.expired_sessions
         assert not fake.alive(server_pid)
         assert all(fake.alive(pid) for pid in mcp_pids)
 
         unkillable.clear()
-        assert await manager.stop(session_id) == {}
+        await manager_conversation.release(manager, session_id)
 
         assert not any(fake.alive(pid) for pid in mcp_pids)
-        assert session_registry.resolve(session_id).state is session_registry.Resolution.RELEASED

@@ -1,23 +1,18 @@
 """共有状態の非同期操作で、待機中のloop進行とworker回収を確かめる。"""
 
 import asyncio
-import pathlib
 import threading
 from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import manager, retained_results, status_file
-from agent_toolkit._agents_server.shared_roots import StatusFileIdentity
+from agent_toolkit._agents_server import manager
 from agent_toolkit._atk import candidate_exclusions, config
 
 
-@pytest.mark.parametrize("operation", ["activate", "claim", "candidates"])
 @pytest.mark.parametrize("wait_kind", ["lock", "event", "join", "io"])
 @pytest.mark.asyncio
-async def test_blocking_waits_do_not_stall_event_loop(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, operation: str, wait_kind: str
-) -> None:
+async def test_blocking_waits_do_not_stall_event_loop(monkeypatch: pytest.MonkeyPatch, wait_kind: str) -> None:
     """解放前に独立taskが進み、同期待機とloop状態操作のthreadが分かれる。"""
     entered, progressed, release = threading.Event(), threading.Event(), threading.Event()
     lock = threading.Lock()
@@ -38,7 +33,7 @@ async def test_blocking_waits_do_not_stall_event_loop(
         else:
             release.wait()
         observed.append(progressed.is_set() and threading.get_ident() != loop_thread)
-        return None if operation == "claim" else {}
+        return {}
 
     def controller() -> None:
         if entered.wait():
@@ -54,21 +49,11 @@ async def test_blocking_waits_do_not_stall_event_loop(
         progressed.set()
 
     heartbeat_task = asyncio.create_task(heartbeat())
-    writer = status_file.StatusFileWriter({}, StatusFileIdentity("root", "writer.json", None), state_root=tmp_path)
-    async with manager.AgentsServerManager(status_writer=None) as server:
+    async with manager.AgentsServerManager() as server:
         try:
-            if operation == "activate":
-                monkeypatch.setattr(status_file, "sweep_stale_shared_state", blocking)
-                await writer.activate_async()
-            elif operation == "claim":
-                monkeypatch.setattr(retained_results, "_oldest_owned", blocking)
-                await writer.take_result_async("child", collector="test")
-            else:
-                monkeypatch.setattr(
-                    config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", None, None)]
-                )
-                monkeypatch.setattr(candidate_exclusions, "current_reasons", blocking)
-                await server._resolve_start_candidates("plan", launch_kind="delegate")  # noqa: SLF001
+            monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", None, None)])
+            monkeypatch.setattr(candidate_exclusions, "current_reasons", blocking)
+            await server._resolve_start_candidates("plan", launch_kind="delegate")  # noqa: SLF001
             await heartbeat_task
             assert observed == [True]
         finally:
@@ -76,4 +61,3 @@ async def test_blocking_waits_do_not_stall_event_loop(
             await asyncio.to_thread(worker.join)
             await asyncio.to_thread(controller_thread.join)
             await server.close()
-            await writer.deactivate_async()

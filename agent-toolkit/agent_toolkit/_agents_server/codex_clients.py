@@ -154,11 +154,6 @@ class CodexClientsMixin:
                 task.cancel()
         outcomes = await lifetime.wait_for_shutdown((*tasks, *releases))
         failures = [outcome for outcome in outcomes if isinstance(outcome, Exception)]
-        for session in self._codex_sessions():
-            try:
-                await session.drain_registration()
-            except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
-                failures.append(error)
         if failures:
             for other in failures[1:]:
                 failures[0].add_note(str(other))

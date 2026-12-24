@@ -25,7 +25,7 @@ from agent_toolkit._common import (
     usage_observation,
     usage_settings,
 )
-from agent_toolkit._testing import isolation, limit_policies
+from agent_toolkit._testing import isolation, legacy_registry, limit_policies
 
 
 @pytest.fixture(name="usage_client")
@@ -689,9 +689,9 @@ async def test_display_payg_budget_reports_zero_without_sessions_and_unknown_whe
     missing_registry = await (await usage_client.get("/api/usage/payg-budget")).get_json()
     assert missing_registry["claude"]["usage_state"] == "unknown"
 
-    session_registry.publish(
+    legacy_registry.publish(
         "subscription-only",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd=".",
         claude_connection="subscription",

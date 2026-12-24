@@ -183,7 +183,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                 with confirm_before_creation("launch_admission"):
                     ticket = await admission.acquire(
                         await run_file_operation(self.launcher_session_id),
-                        state_root=self._state_root(),
                         model_type=model_type,
                         # 後任への交代と候補の切り替えは、動いている仕事を続ける。  # pyfltr: allow-comment
                         new=replaces is None,
@@ -258,8 +257,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     "effort": session.effort,
                     "label": session.label,
                 }
-                if self._status_writer is not None:
-                    observed["root_session_id"] = self._status_writer.root_session_id
                 return observed
         return None
 
@@ -318,9 +315,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         with _config_resolution.agy_subscription_exhausted():
             return await start()
 
-    async def _observe_started_session(self, session: SessionState, registration_warnings: list[dict[str, str]]) -> None:
-        await self._await_start_outcome(session)
-
     @staticmethod
     def _startup_documents(
         role_document: pathlib.Path | None,
@@ -375,7 +369,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         候補を除外して後続の候補で成立した場合は、除外した候補と除外の根拠を応答へ加える。
         """
         validate_prompt(prompt)
-        await self._drain_diagnostics()
         validate_cwd(cwd)
         startup_features.effective(launch_kind)
         await launch_requests.check_plugin_commands(cwd)
@@ -600,7 +593,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             connection_limit.bind_session,
                             session.session_id,
                             runtime_environment.environment(),
-                            self._state_root(),
                         )
                     session.label = display_label
                     session.engine = engine
@@ -631,14 +623,12 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         prompt, startup_document, dict(startup_inputs) if startup_inputs else None
                     )
 
-                    if self._status_writer is not None:
-                        await self._status_writer.launcher_session_id_async()
                     session.launcher_session_id = self.launcher_session_id()
                     session.start_observation = session_launchers.START_OBSERVATION.get()
                     if session.status == "starting":
                         session.status = "running"
-                    registration_warnings = await self._save_started_session(session)
-                    await self._observe_started_session(session, registration_warnings)
+                    await self._save_started_session(session)
+                    await self._await_start_outcome(session)
 
                     session.availability_checked = True
                     response: manager_types.StartFields = {
@@ -664,8 +654,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             list[manager_types.ExcludedCandidate],
                             excluded_candidate_payload(effective_excluded, excluded_session_ids),
                         )
-                    if self._status_writer is not None:
-                        response["root_session_id"] = self._status_writer.root_session_id
                     unavailable_reason = self._unavailable_reason(session)
                     changed_model = unstarted_switch.configured_model_changed(session)
                     if changed_model:

@@ -15,14 +15,11 @@ from agent_toolkit._common.next_action import ActionableError
 
 MODEL_OVERRIDE_RECORD: contextvars.ContextVar[str | None] = contextvars.ContextVar("MODEL_OVERRIDE_RECORD", default=None)
 
-PreviousResult = state_resume.PreviousResult
-RegistryResumeState = state_resume.RegistryResumeState
 ResumeDelivery = state_resume.ResumeDelivery
 ResumePrompt = state_resume.ResumePrompt
 SessionResumeState = state_resume.SessionResumeState
 begin_reply = state_resume.begin_reply
 fast_mode_fields = state_resume.fast_mode_fields
-has_uncollected_result = state_resume.has_uncollected_result
 initialize_turn = state_resume.initialize_turn
 selected_candidate = state_resume.selected_candidate
 terminal_result_payload = state_resume.terminal_result_payload

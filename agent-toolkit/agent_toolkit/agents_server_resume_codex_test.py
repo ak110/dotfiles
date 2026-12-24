@@ -13,10 +13,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import codex as codex_backend
-from agent_toolkit._agents_server import codex_protocol, shared_layout, shared_roots, state, status_file, wait_targets
-from agent_toolkit._agents_server import manager as server_manager
+from agent_toolkit._agents_server import codex_protocol, shared_layout, shared_roots, state, wait_targets
 from agent_toolkit._common import session_registry, state_paths
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import agents_wait_support, legacy_registry, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
     _await_state,
@@ -30,13 +29,12 @@ from agent_toolkit._testing.agents_server_support import install_backend
 
 @pytest.mark.asyncio
 async def test_run_resume_preserves_previous_result_until_delivery(tmp_path: pathlib.Path) -> None:
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
         shared_roots.StatusFileIdentity("root", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
-    async with server_manager.AgentsServerManager(writer) as manager:
+    async with legacy_status_files.serving(writer) as manager:
 
         class ResumeBackend:
             async def resume(
@@ -79,14 +77,14 @@ async def test_run_resume_preserves_previous_result_until_delivery(tmp_path: pat
         source.record_turn_completed()
         source.touch()
         writer.retain_result(source)
-        writer.activate()
+        writer.flush()
         resumed = await manager._run_resume(
             state.SessionResumeState.from_session(source),
             state.ResumePrompt("続行"),
         )
 
         assert resumed.turn_seq == 2
-        previous, error = writer.take_result(source.session_id, collector="cli")
+        previous, error = agents_wait_support.take_result("root", source.session_id, state_root=tmp_path)
         assert error is None and previous is not None and previous["agent_message"] == "前の結果"
         assert not result_path.exists()
 
@@ -102,7 +100,7 @@ async def test_codex_child_session_holds_result_until_single_auto_resume(
     """
     async with _codex_parent_with_child(tmp_path) as (manager, backend, session, _writer):
         child_session_id = "codex-child"
-        session_registry.publish(child_session_id, state=session_registry.PublicationState.PENDING_RUNNING)
+        legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.PENDING_RUNNING)
         await _complete_codex_turn_with_child(backend, session, child_session_id)
 
         assert session.awaiting_auto_resume is True
@@ -124,7 +122,7 @@ async def test_codex_child_session_holds_result_until_single_auto_resume(
             return {"delivery": "reply_started", "previous_result": {}}
 
         monkeypatch.setattr(backend, "send_message", resume)
-        session_registry.publish(child_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         result = await _wait_with_timeout(manager, 5)
         assert result["status"] == "completed"
         assert result["agent_message"] == "AUTO_RESUME_COMPLETED"
@@ -178,7 +176,7 @@ async def test_agents_wait_cli_keeps_target_until_child_termination_and_same_ses
         )
         cli = pathlib.Path(__file__).with_name("atk.py")
         try:
-            session_registry.publish(child, state=session_registry.PublicationState.PENDING_RUNNING)
+            legacy_registry.publish(child, state=legacy_registry.PublicationState.PENDING_RUNNING)
             await _complete_codex_turn_with_child(backend, session, child)
             manager_conversation.activate(manager)
             process = await asyncio.create_subprocess_exec(
@@ -199,13 +197,13 @@ async def test_agents_wait_cli_keeps_target_until_child_termination_and_same_ses
             assert wait_targets.active_targets("root", "root.json", isolated_state) == {session.session_id}
             assert session_registry.resolve(child).state is session_registry.Resolution.RUNNING
             assert session.awaiting_auto_resume and not session.result_available
-            assert not writer.result_exists(session.session_id)
+            assert not (shared_layout.results_directory("root", isolated_state) / f"{session.session_id}.json").exists()
             await manager._advance_child_session_wait(session)
             await asyncio.sleep(0)
             assert process.returncode is None, "子の未終了中はCLIが待機を続ける"
             assert not resumed
 
-            session_registry.publish(child, state=session_registry.PublicationState.RESULT_COMPLETED)
+            legacy_registry.publish(child, state=legacy_registry.PublicationState.RESULT_COMPLETED)
             stdout, stderr = await process.communicate()
             assert process.returncode == 0, stderr.decode()
             rows = [json.loads(line) for line in stdout.decode().splitlines()]
@@ -230,7 +228,7 @@ async def test_codex_kill_during_hold_returns_pending_result_with_unobserved_chi
     """保留中のCodex sessionへの中断は要求を送らず、保留した結果を未観測の孫の識別子とともに確定する。"""
     async with _codex_parent_with_child(tmp_path) as (_manager, backend, session, _writer):
         child_session_id = "codex-child"
-        session_registry.publish(child_session_id, state=session_registry.PublicationState.PENDING_RUNNING)
+        legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.PENDING_RUNNING)
         await _complete_codex_turn_with_child(backend, session, child_session_id)
         await backend.interrupt(session)
         assert session.result_available is True
@@ -246,10 +244,10 @@ async def test_codex_auto_resume_failure_reports_unobserved_child(
     """再開の配送に失敗した場合は、待機表明を成功として扱わず、失敗と孫の識別子を返す。"""
     async with _codex_parent_with_child(tmp_path) as (manager, backend, session, _writer):
         child_session_id = "codex-child"
-        session_registry.publish(child_session_id, state=session_registry.PublicationState.PENDING_RUNNING)
+        legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.PENDING_RUNNING)
         await _complete_codex_turn_with_child(backend, session, child_session_id)
         monkeypatch.setattr(backend, "send_message", AsyncMock(side_effect=RuntimeError("resume unavailable")))
-        session_registry.publish(child_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         result = await _wait_with_timeout(manager, 5)
         assert result["status"] == "failed"
         assert result["error"]["unobservedSessions"] == [child_session_id]
@@ -261,7 +259,7 @@ async def test_codex_live_child_survives_notification_deadline(monkeypatch: pyte
     """子の生存中は期限を過ぎても保留し、終了後に同じ親を再開して最終結果を返す。"""
     async with _codex_parent_with_child(tmp_path) as (manager, backend, session, _writer):
         child_session_id = "codex-child"
-        session_registry.publish(child_session_id, state=session_registry.PublicationState.PENDING_RUNNING)
+        legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.PENDING_RUNNING)
         await _complete_codex_turn_with_child(backend, session, child_session_id)
         session.set_background_deadline(0.0)
 
@@ -278,7 +276,7 @@ async def test_codex_live_child_survives_notification_deadline(monkeypatch: pyte
         assert (await _wait_with_timeout(manager, 0))["status"] == "running"
         assert session.awaiting_auto_resume
         send_message.assert_not_awaited()
-        session_registry.publish(child_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         result = await _wait_with_timeout(manager, 5)
         assert result["status"] == "completed"
         assert result["agent_message"] == "子の成果を反映した最終結果"
@@ -313,7 +311,7 @@ async def test_send_message_preserves_child_wait_until_completion(
                 if self.fail:
                     raise codex_protocol.TurnStartNotSentError("Codex App Server client is closed")
                 if completion_order == "during":
-                    session_registry.publish(child, state=session_registry.PublicationState.RESULT_COMPLETED)
+                    legacy_registry.publish(child, state=legacy_registry.PublicationState.RESULT_COMPLETED)
                 self.turns += 1
                 if on_sent is not None:
                     on_sent()
@@ -325,7 +323,7 @@ async def test_send_message_preserves_child_wait_until_completion(
 
         client = Client()
         backend._clients[session.session_id] = cast(codex_backend.JsonRpcProcess, client)
-        session_registry.publish(child, state=session_registry.PublicationState.PENDING_RUNNING)
+        legacy_registry.publish(child, state=legacy_registry.PublicationState.PENDING_RUNNING)
         await _complete_codex_turn_with_child(backend, session, child)
         failed = await manager.send_message(session.session_id, "追加指示", timeout=1)
         assert failed["delivery"] == "reply_failed"
@@ -334,7 +332,7 @@ async def test_send_message_preserves_child_wait_until_completion(
         assert session.live_child_session_ids == {child}
         client.fail = False
         if completion_order == "before":
-            session_registry.publish(child, state=session_registry.PublicationState.RESULT_COMPLETED)
+            legacy_registry.publish(child, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         for _ in range(2):
             response = await manager.send_message(session.session_id, "追加指示", timeout=1)
             assert response["delivery"] == "reply_started"
@@ -355,7 +353,7 @@ async def test_send_message_preserves_child_wait_until_completion(
             )
             assert session.awaiting_auto_resume
         if completion_order == "after":
-            session_registry.publish(child, state=session_registry.PublicationState.RESULT_COMPLETED)
+            legacy_registry.publish(child, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
         await _await_state(lambda: client.turns == 3)
         await backend._handle_notification(

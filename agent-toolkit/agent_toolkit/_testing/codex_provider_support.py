@@ -10,7 +10,8 @@ from typing import Any
 
 from agent_toolkit._agents_server import codex
 from agent_toolkit._atk import config
-from agent_toolkit._common import session_registry, usage_settings
+from agent_toolkit._common import usage_settings
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.agents_server_support import FakeCodexClient
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
 
@@ -150,9 +151,9 @@ async def complete(backend, session, error=None):
 
 
 def publish_api_session(tmp_path):
-    session_registry.publish(
+    legacy_registry.publish(
         "provider-thread",
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         engine="codex",
         cwd=str(tmp_path),
         codex_model_provider="paid-b",

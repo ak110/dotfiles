@@ -9,10 +9,11 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import shared_layout, shared_roots, state, status_file
+from agent_toolkit._agents_server import shared_layout, shared_roots, state
 from agent_toolkit._atk import environment
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._testing import legacy_status_files
 
 
 @pytest.mark.parametrize(
@@ -159,34 +160,30 @@ async def test_public_show_preserves_latest_speed_in_live_and_retained_results(
         fast_mode=fast_mode,
         announced=True,
     )
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {session.session_id: session},
         shared_roots.StatusFileIdentity("root-session", "fast.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
-    writer.activate()
-    try:
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "show", session.session_id])
-        visible = json.loads(capsys.readouterr().out)
-        if engine == "codex" and fast_mode is not None:
-            assert visible["fast_mode"] is fast_mode
-        else:
-            assert "fast_mode" not in visible
-        session.status = "completed"
-        session.record_turn_completed()
-        session.agent_message = "完了"
-        session.touch()
-        writer.flush()
-        writer.deactivate()
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "show", session.session_id])
-        retained = json.loads(capsys.readouterr().out)
-        assert retained.get("fast_mode") == visible.get("fast_mode")
-        assert retained["agent_message"] == "完了"
-    finally:
-        writer.deactivate()
+    writer.flush()
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "show", session.session_id])
+    visible = json.loads(capsys.readouterr().out)
+    if engine == "codex" and fast_mode is not None:
+        assert visible["fast_mode"] is fast_mode
+    else:
+        assert "fast_mode" not in visible
+    session.status = "completed"
+    session.record_turn_completed()
+    session.agent_message = "完了"
+    session.touch()
+    writer.flush()
+    writer.path.unlink()
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "show", session.session_id])
+    retained = json.loads(capsys.readouterr().out)
+    assert retained.get("fast_mode") == visible.get("fast_mode")
+    assert retained["agent_message"] == "完了"
 
 
 @pytest.mark.parametrize("environment_name", environment.AGENT_ENVIRONMENT_VARIABLES)

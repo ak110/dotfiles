@@ -13,13 +13,14 @@ import psutil
 import pytest
 
 from agent_toolkit._agents_server import (
-    retained_results,
     service_prune,
     service_rpc,
     service_transport,
 )
-from agent_toolkit._common import agents_generation_index, file_lock, session_layout, session_registry
-from agent_toolkit._testing.service_index_support import OldRegistry, hold_alive, own_as
+from agent_toolkit._common import agents_generation_index, file_lock, session_layout, session_registry, session_registry_records
+from agent_toolkit._testing import legacy_registry, legacy_status_files
+from agent_toolkit._testing.legacy_registry import own_as
+from agent_toolkit._testing.service_index_support import OldRegistry, hold_alive
 
 pytestmark = pytest.mark.real_host
 
@@ -64,7 +65,7 @@ def test_accepting_service_with_a_running_agent_is_asked_to_end_and_kept(
         registry.reserve("current", directory, "1.0.0")
         identity = service_transport.process_identity(process.pid)
         registry.publish("current", endpoint="unused", process=identity, server_instance=instance)
-        _record(tmp_path, monkeypatch, instance, session_registry.PublicationState.PENDING_RUNNING)
+        _record(tmp_path, monkeypatch, instance, legacy_registry.PublicationState.PENDING_RUNNING)
 
         report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=1.0, candidates=[])
 
@@ -176,13 +177,13 @@ def _old_generation(directory: pathlib.Path, process: subprocess.Popen[str]) -> 
 
 
 def _record(
-    state_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, instance: str, state: session_registry.PublicationState
+    state_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, instance: str, state: legacy_registry.PublicationState
 ) -> str:
-    """その世代を所有者とする登録簿の記録を、管理サービスと同じ`session_registry.publish`で書く。  pyfltr: allow-comment"""
+    """その世代を所有者とする登録簿の記録を、管理サービスと同じ`legacy_registry.publish`で書く。  pyfltr: allow-comment"""
     session_id = "prune-test-session"
     with monkeypatch.context() as patch:
         own_as(patch, instance)
-        session_registry.publish(session_id, state=state, turn_seq=1, state_root=state_root)
+        legacy_registry.publish(session_id, state=state, turn_seq=1, state_root=state_root)
     return session_id
 
 
@@ -225,14 +226,14 @@ def test_unused_old_generation_that_ignores_termination_is_stopped(tmp_path: pat
     ("code", "state", "reason"),
     [
         pytest.param(
-            _IGNORE_TERM, session_registry.PublicationState.PENDING_RUNNING, "実行中か自動再開を待つ担当", id="running"
+            _IGNORE_TERM, legacy_registry.PublicationState.PENDING_RUNNING, "実行中か自動再開を待つ担当", id="running"
         ),
         # pyfltr: allow-comment 自動再開の待ちは、結果を出さないまま終わったturn（completedで`terminal`が偽）として公開される。
         pytest.param(
-            _IGNORE_TERM, session_registry.PublicationState.PENDING_COMPLETED, "実行中か自動再開を待つ担当", id="auto-resume"
+            _IGNORE_TERM, legacy_registry.PublicationState.PENDING_COMPLETED, "実行中か自動再開を待つ担当", id="auto-resume"
         ),
         pytest.param(
-            _IGNORE_TERM, session_registry.PublicationState.RESULT_COMPLETED, "ファイルに公開していない結果", id="result"
+            _IGNORE_TERM, legacy_registry.PublicationState.RESULT_COMPLETED, "ファイルに公開していない結果", id="result"
         ),
         pytest.param(_WITH_CHILD, None, "子プロセス1件", id="child"),
     ],
@@ -241,7 +242,7 @@ def test_old_generation_in_use_is_kept(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     code: str,
-    state: session_registry.PublicationState | None,
+    state: legacy_registry.PublicationState | None,
     reason: str,
 ) -> None:
     """実行中・自動再開の待ちの担当、ファイルにない結果、子プロセスを持つ旧世代は止めない。  pyfltr: allow-comment"""
@@ -269,9 +270,9 @@ def test_old_generation_in_use_is_kept(
 @pytest.mark.skipif(os.name == "nt", reason="実プロセスへのシグナルをLinuxで確かめる")
 @pytest.mark.parametrize("reason", ["stopped", "retention_expired"])
 def test_old_generation_with_only_released_records_is_stopped(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reason: session_registry.ReleaseReason
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reason: session_registry_records.ReleaseReason
 ) -> None:
-    """管理サービスと同じ`session_registry.release`が書いた解放済みの記録だけを持つ旧世代を止める。  pyfltr: allow-comment
+    """管理サービスと同じ`legacy_registry.release`が書いた解放済みの記録だけを持つ旧世代を止める。  pyfltr: allow-comment
 
     2026-12-22のcirceで、解放済みの記録を実行中の担当と読み、未使用の旧世代3つを更新9回の全てで残した。
     """
@@ -279,8 +280,8 @@ def test_old_generation_with_only_released_records_is_stopped(
     process = _spawn(_IGNORE_TERM)
     try:
         _identity, instance = _old_generation(directory, process)
-        session_id = _record(tmp_path, monkeypatch, instance, session_registry.PublicationState.RESULT_COMPLETED)
-        assert session_registry.release(session_id, reason=reason, state_root=tmp_path)
+        session_id = _record(tmp_path, monkeypatch, instance, legacy_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.release(session_id, reason=reason, state_root=tmp_path)
         assert session_registry.resolve(session_id, state_root=tmp_path).server_instance == instance
 
         report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=2.0, candidates=[])
@@ -327,10 +328,10 @@ def test_published_result_stays_readable_after_stop(
     process = _spawn(_IGNORE_TERM)
     try:
         _identity, instance = _old_generation(directory, process)
-        session_id = _record(tmp_path, monkeypatch, instance, session_registry.PublicationState.RESULT_COMPLETED)
+        session_id = _record(tmp_path, monkeypatch, instance, legacy_registry.PublicationState.RESULT_COMPLETED)
         result = session_layout.results_directory("root-session", tmp_path) / f"{session_id}.json"
         result.parent.mkdir(parents=True)
-        retained_results.publish_result(
+        legacy_status_files.publish_result(
             result, {"status": "completed", "turn_seq": 1, "finalized_at": "t", "agent_message": "済"}
         )
         if change != "readable":
@@ -465,14 +466,14 @@ def test_unverifiable_registry_or_result_keeps_old_generation(
             _registry_file(tmp_path, "broken.json").write_text("{", encoding="utf-8")
             expected = "登録簿の記録を読めない（broken）"
         elif damage == "denied":
-            session_id = _record(tmp_path, monkeypatch, instance, session_registry.PublicationState.PENDING_RUNNING)
+            session_id = _record(tmp_path, monkeypatch, instance, legacy_registry.PublicationState.PENDING_RUNNING)
             _registry_file(tmp_path, f"{session_id}.json").chmod(0)
             expected = f"登録簿の記録を読めない（{session_id}）"
         else:
-            session_id = _record(tmp_path, monkeypatch, instance, session_registry.PublicationState.RESULT_COMPLETED)
+            session_id = _record(tmp_path, monkeypatch, instance, legacy_registry.PublicationState.RESULT_COMPLETED)
             result = session_layout.results_directory("root-session", tmp_path) / f"{session_id}.json"
             result.parent.mkdir(parents=True)
-            retained_results.publish_result(
+            legacy_status_files.publish_result(
                 result, {"status": "completed", "turn_seq": 1, "finalized_at": "t", "agent_message": "済"}
             )
             _change_result(result, damage)
@@ -542,7 +543,7 @@ def test_use_appearing_after_previous_check_stops_the_next_signal(
             calls.append(1)
             if len(calls) == appear_at:
                 if use == "record":
-                    _record(tmp_path, monkeypatch, instance, session_registry.PublicationState.PENDING_RUNNING)
+                    _record(tmp_path, monkeypatch, instance, legacy_registry.PublicationState.PENDING_RUNNING)
                 elif use == "connection":
                     import socket
 

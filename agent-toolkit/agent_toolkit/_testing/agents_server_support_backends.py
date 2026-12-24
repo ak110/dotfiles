@@ -147,13 +147,6 @@ class ConcurrentOwnerGoneBackend(FakeBackend):
         return await super().send_message(session, prompt)
 
 
-class _RegistryBackend(FakeBackend):
-    async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
-        session = await super().start(*args, **kwargs)
-        session.publish_registry = True
-        return session
-
-
 _LAUNCHER_ENVIRONMENT_NAMES = (
     "CLAUDE_CODE_SESSION_ID",
     "AGENT_TOOLKIT_OWNER_SESSION",

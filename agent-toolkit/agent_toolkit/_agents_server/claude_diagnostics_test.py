@@ -123,8 +123,8 @@ def test_assistant_message_without_text_advances_activity_time() -> None:
 
     assert session.updated_at != "2000-01-01T00:00:00+00:00"
     assert session.output_updated_at is None
-    assert session.active_tool_uses()[0]["name"] == "Bash"
-    assert session.active_tool_uses()[0]["detail"] == "command=ls"
+    assert next(iter(session.pending_tool_uses.values()))[0] == "Bash"
+    assert next(iter(session.pending_tool_uses.values()))[2] == "command=ls"
     assert session.last_action == "Bash: command=ls"
 
 

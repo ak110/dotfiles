@@ -26,7 +26,6 @@ from agent_toolkit._atk import candidate_exclusions, config_resolution, config_s
 from agent_toolkit._common import (
     antigravity_cli,
     model_catalog,
-    session_registry,
     stop_reasons,
     storage_locations,
     usage_observation,
@@ -196,7 +195,6 @@ async def _finished(manager: server_manager.AgentsServerManager, response: manag
     session = manager.sessions[response["session_id"]]
     while not session.terminal:
         await asyncio.sleep(0.01)
-    await session.drain_registration()
     return session
 
 
@@ -211,7 +209,7 @@ _EXHAUSTIONS = pytest.mark.parametrize("how", ["observation", "record", "notice"
 async def test_exhausted_gemini_candidate_starts_with_credits(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str, how: str
 ) -> None:
-    """完成条件1: 判断の内容によらず、元の候補順の位置で特典の経路で起動し、登録簿に残す。  pyfltr: allow-comment"""
+    """完成条件1: 判断の内容によらず、元の候補順の位置で特典の経路で起動し、担当の状態に残す。  pyfltr: allow-comment"""
     agy = _Agy(tmp_path, monkeypatch)
     _register_key()
     _use_candidates(monkeypatch, source, "agy:gemini-4-neon/medium")
@@ -222,8 +220,6 @@ async def test_exhausted_gemini_candidate_starts_with_credits(
         session = await _finished(manager, response)
     assert session.status == "completed", session.error
     assert session.gemini_connection == "credits"
-    info = session_registry.resolve(session.session_id).resume_info
-    assert info is not None and info.gemini_connection == "credits"
     launches = agy.launches()
     assert launches[-1]["api"] and launches[-1]["key"] == _KEY
     expected = [False, True] if how == "notice" else [True]

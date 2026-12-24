@@ -13,6 +13,7 @@ import pytest
 
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.lane_support import _create, _invoke, settle
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -80,8 +81,8 @@ def _alive(pid: int) -> bool:
     return psutil.pid_exists(pid) and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
 
 
-def _publish(name: str, state: session_registry.PublicationState, cwd: pathlib.Path, *processes: ProcessIdentity) -> None:
-    session_registry.publish(name, state=state, engine="claude", cwd=str(cwd), processes=processes)
+def _publish(name: str, state: legacy_registry.PublicationState, cwd: pathlib.Path, *processes: ProcessIdentity) -> None:
+    legacy_registry.publish(name, state=state, engine="claude", cwd=str(cwd), processes=processes)
 
 
 @pytest.mark.parametrize("ended", ["released", "completed", "failed"])
@@ -89,10 +90,10 @@ def test_delete_stops_cli_left_by_ended_delegate_without_force(
     worktree: pathlib.Path, service_child: int, capsys: pytest.CaptureFixture[str], ended: str
 ) -> None:
     """所有の移った担当はstopで止まらず、回収のたびに`--force`が要った（2026-12-19）。  pyfltr: allow-comment"""
-    state = session_registry.PublicationState
+    state = legacy_registry.PublicationState
     _publish("ended-session", state.RESULT_FAILED if ended == "failed" else state.RESULT_COMPLETED, worktree, _exited())
     if ended == "released":
-        assert session_registry.release("ended-session", reason="retention_expired")
+        legacy_registry.release("ended-session", reason="retention_expired")
 
     code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
 
@@ -108,7 +109,7 @@ def test_delete_keeps_cli_while_a_delegate_may_continue(
 ) -> None:
     owner = _exited() if state == "RESULT_INTERRUPTED" else session_registry.owner_process()
     assert owner is not None
-    _publish("other-session", session_registry.PublicationState[state], worktree, owner)
+    _publish("other-session", legacy_registry.PublicationState[state], worktree, owner)
 
     code, result, _stderr = _invoke(capsys, "delete", "--lane", "lane-01", *flags)
 
@@ -121,8 +122,8 @@ def test_delete_keeps_the_service_cli_of_a_running_delegate_registered_elsewhere
 ) -> None:
     identity, owner = ProcessIdentity.of(service_child), session_registry.owner_process()
     assert identity is not None and owner is not None
-    _publish("ended-session", session_registry.PublicationState.RESULT_COMPLETED, worktree, _exited())
-    _publish("elsewhere-session", session_registry.PublicationState.PENDING_RUNNING, tmp_path, owner, identity)
+    _publish("ended-session", legacy_registry.PublicationState.RESULT_COMPLETED, worktree, _exited())
+    _publish("elsewhere-session", legacy_registry.PublicationState.PENDING_RUNNING, tmp_path, owner, identity)
 
     code, result, _stderr = _invoke(capsys, "delete", "--lane", "lane-01")
 
@@ -136,7 +137,7 @@ def test_delete_stops_cli_whose_service_is_gone(
 ) -> None:
     identity = ProcessIdentity.of(executor.pid)
     assert identity is not None
-    _publish("ended-session", session_registry.PublicationState.RESULT_COMPLETED, worktree, _exited(), identity)
+    _publish("ended-session", legacy_registry.PublicationState.RESULT_COMPLETED, worktree, _exited(), identity)
 
     code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
 
@@ -149,7 +150,7 @@ def test_delete_names_the_delegate_that_uses_the_worktree_from_elsewhere(
 ) -> None:
     identity, owner = ProcessIdentity.of(executor.pid), session_registry.owner_process()
     assert identity is not None and owner is not None
-    _publish("elsewhere-session", session_registry.PublicationState.PENDING_RUNNING, tmp_path, owner, identity)
+    _publish("elsewhere-session", legacy_registry.PublicationState.PENDING_RUNNING, tmp_path, owner, identity)
 
     code, result, _stderr = _invoke(capsys, "delete", "--lane", "lane-01")
 

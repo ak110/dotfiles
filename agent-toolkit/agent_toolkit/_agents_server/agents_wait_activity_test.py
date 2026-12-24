@@ -19,7 +19,8 @@ from agent_toolkit._agents_server import (
     wait_status,
     wait_targets,
 )
-from agent_toolkit._common import display_time, session_registry
+from agent_toolkit._common import display_time
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.agents_wait_support import (
     _publish_result_on_sleep,
     _running_body,
@@ -62,9 +63,9 @@ def test_agents_wait_reports_seconds_since_start_on_timeout(
     """待機上限の応答は状態投影か登録簿の開始時刻から各対象の経過を示す。  pyfltr: allow-comment"""
     started_at = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=3600)).isoformat()
     _write_own_status(wait_environment, [{"session_id": "session-1", "started_at": started_at}])
-    session_registry.publish(
+    legacy_registry.publish(
         "session-2",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd="/work",
         started_at=(datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=600)).isoformat(),

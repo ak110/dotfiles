@@ -17,7 +17,7 @@ import psutil
 import pytest
 
 from agent_toolkit._common import agents_db, process_tree, session_activity, session_registry
-from agent_toolkit._testing import isolation, late_descendant
+from agent_toolkit._testing import isolation, late_descendant, legacy_registry
 from agent_toolkit._testing.hook_input_contract import build_hook_input
 
 
@@ -215,8 +215,8 @@ def test_loop_descendants_and_other_loop(tmp_path: pathlib.Path, monkeypatch: py
 
 
 def test_registry_active_child_and_terminal(tmp_path: pathlib.Path) -> None:
-    session_registry.publish(
-        "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="loop", state_root=tmp_path
+    legacy_registry.publish(
+        "child", state=legacy_registry.PublicationState.PENDING_RUNNING, launcher_session_id="loop", state_root=tmp_path
     )
     assert session_activity.scan_activity(state_root=tmp_path, processes=()).active_session_ids == {"child"}
     assert not session_activity.scan_activity(
@@ -224,7 +224,7 @@ def test_registry_active_child_and_terminal(tmp_path: pathlib.Path) -> None:
         processes=(),
         excluded_session_ids={"loop"},
     ).has_activity
-    session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
+    legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
     assert not session_activity.scan_activity(state_root=tmp_path, processes=()).has_activity
 
 
@@ -342,9 +342,9 @@ def test_codex_parent_precedes_inherited_owner(tmp_path: pathlib.Path, monkeypat
 
 def test_registered_host_of_excluded_session_is_not_unknown(tmp_path: pathlib.Path) -> None:
     host = _host("codex")
-    session_registry.publish(
+    legacy_registry.publish(
         "own",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         processes=[host.identity],
         launcher_session_id="loop",
         state_root=tmp_path,
@@ -560,8 +560,8 @@ def test_ancestors_detect_real_parent_engine(outer: str, expected: bool, tmp_pat
 
 
 def test_conversation_taken_over_by_a_runner_stays_active_while_the_agent_works(tmp_path: pathlib.Path) -> None:
-    session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
-    assert session_registry.release("child", reason="stopped", state_root=tmp_path)
+    legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
+    legacy_registry.release("child", reason="stopped", state_root=tmp_path)
     with agents_db.connect(tmp_path) as connection:
         agent_id = agents_db.adopt(
             connection,

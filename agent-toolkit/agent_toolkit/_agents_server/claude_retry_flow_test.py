@@ -45,7 +45,7 @@ async def test_started_claude_keeps_wait_target_despite_stage_model_change(
     resumed = _RetryCLI("changed-model-retry")
     clients = iter([cli, resumed])
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
     ):
         install_backend(owner, "claude", backend)
@@ -102,7 +102,7 @@ async def test_changed_model_rejection_before_init_resolves_start(kind, tmp_path
 
     monkeypatch.setattr(cli, "query", change_setting)
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: cli) as backend,
     ):
         install_backend(owner, "claude", backend)
@@ -219,7 +219,7 @@ async def test_long_five_hour_retry_waits_after_credit_shortage(tmp_path, monkey
     clients = iter((initial, resumed))
     delay = 5_597_714
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
     ):
         install_backend(owner, "claude", backend)
@@ -302,7 +302,7 @@ async def test_weekly_retry_continues_same_session_on_api(
     resumed = _RetryCLI("retry-flow")
     clients = iter([cli, resumed])
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
     ):
         install_backend(owner, "claude", backend)
@@ -391,7 +391,7 @@ async def test_weekly_api_resume_retains_request_followup_and_completed_work(
         return client
 
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=factory) as backend,
     ):
         install_backend(owner, "claude", backend)
@@ -430,7 +430,7 @@ async def test_retry_kill_reclaims_owner_without_rescheduling(
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     cli = _RetryCLI("retry-flow", fail_on_interrupt=late_failure)
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: cli) as backend,
     ):
         install_backend(owner, "claude", backend)
@@ -458,7 +458,7 @@ async def test_unclassified_retry_is_published_and_cleared_on_response(
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     cli = _RetryCLI("retry-flow")
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: cli) as backend,
     ):
         install_backend(owner, "claude", backend)
@@ -492,7 +492,7 @@ async def test_retry_kill_verifies_cli_process_exit(tmp_path: pathlib.Path, monk
         # ClaudeSDKClientのtransportが所有する、起動済みのCLI processと同じ境界を渡す。
         cli._transport = SimpleNamespace(_process=process)
         async with (
-            manager.AgentsServerManager(None) as owner,
+            manager.AgentsServerManager() as owner,
             claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: cli) as backend,
         ):
             install_backend(owner, "claude", backend)
@@ -528,7 +528,7 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
     monkeypatch.setattr(resumed, "connect", connect)
     clients = iter([cli, resumed])
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
     ):
         install_backend(owner, "claude", backend)
@@ -579,7 +579,7 @@ async def test_api_switch_cancellation_terminates_session(tmp_path: pathlib.Path
     monkeypatch.setattr(resumed, "connect", connect)
     clients = iter([cli, resumed])
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
     ):
         install_backend(owner, "claude", backend)
@@ -631,7 +631,7 @@ async def test_sleeping_retry_resumes_when_usage_recovers(
     initial, sleeping, resumed = _RetryCLI("sleep"), _RetryCLI("sleep"), _RetryCLI("sleep")
     clients = iter((initial, sleeping, resumed))
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
     ):
         install_backend(owner, "claude", backend)

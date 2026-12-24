@@ -13,6 +13,7 @@ import pytest
 
 from agent_toolkit._agents_server import responses, resume_waits, state, turn_state, wait_file, wait_output_tracking
 from agent_toolkit._common import session_registry
+from agent_toolkit._testing import legacy_registry
 
 
 @pytest.mark.parametrize("namespace", ["mcp__plugin_agent-toolkit_agents_server__", "mcp__agents_server__", ""])
@@ -488,9 +489,7 @@ async def test_old_background_output_does_not_release_later_turn(tmp_path, monke
 
     async def restart_after_read(function, *args):
         collected = function(*args)
-        session_registry.publish(
-            "child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), turn_seq=2
-        )
+        legacy_registry.publish("child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), turn_seq=2)
         if not registry_readable:
             (session_registry.registry_directory() / "child.json").write_text("{", encoding="utf-8")
         return collected

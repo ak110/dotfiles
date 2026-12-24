@@ -20,6 +20,7 @@ from agent_toolkit._common import (
     state_paths,
     usage_observation,
 )
+from agent_toolkit._testing import legacy_registry
 
 _SUNDAY = datetime.datetime(2026, 12, 6, tzinfo=payg_budget.JST)
 _NOW = _SUNDAY + datetime.timedelta(days=2, hours=10)
@@ -437,12 +438,12 @@ def test_restart_requires_completion_of_same_turn_and_charges(spending, clock, t
     spending.open(_status(), launch="s", turn="1", model="ten", role="delegate", session_id="s")
     clock.now += datetime.timedelta(seconds=30)
     state = tmp_path / "state"
-    session_registry.publish(
+    legacy_registry.publish(
         "s",
         engine="claude",
         cwd=str(tmp_path),
         turn_seq=seq,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         state_root=state,
         session_updated_at=clock.now.isoformat(),
     )
@@ -456,15 +457,15 @@ def test_restart_requires_completion_of_same_turn_and_charges(spending, clock, t
 def test_restart_settles_a_turn_completed_after_the_conversation_moved_to_a_runner(spending, clock, tmp_path, monkeypatch):
     _fixed_estimates(monkeypatch, spending, {"ten": 10})
     state = tmp_path / "state"
-    session_registry.publish(
+    legacy_registry.publish(
         "s",
         engine="claude",
         cwd=str(tmp_path),
         turn_seq=1,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         state_root=state,
     )
-    assert session_registry.release("s", reason="stopped", state_root=state)
+    legacy_registry.release("s", reason="stopped", state_root=state)
     row = {"engine": "claude", "cwd": str(tmp_path), "status": "completed", "launch_kind": "delegate"}
     unset = dict.fromkeys(("model", "effort", "model_type"))
     with agents_db.connect(state) as connection:
@@ -642,9 +643,9 @@ def test_delegate_leaves_room_for_recent_orchestrator_on_a_different_model(spend
 
 def _publish(tmp_path: pathlib.Path, session_id: str, connection: str = "payg") -> pathlib.Path:
     state = tmp_path / "state"
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd=str(tmp_path),
         state_root=state,

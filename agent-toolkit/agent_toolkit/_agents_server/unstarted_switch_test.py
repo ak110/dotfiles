@@ -87,8 +87,8 @@ async def test_agent_restarts_the_request_and_returns_one_result(
 
     monkeypatch.setattr(runner_support.Engine, "_run", reject_first)
     place.release.set()
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        started = await start_explore(manager, caller)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        started = await start_explore(asker, caller)
         await ended(started["session_id"])
     assert len(place.prompts) == 2 and place.prompts[0] == place.prompts[1]
     with agents_db.connect() as connection:

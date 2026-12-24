@@ -9,7 +9,6 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server import (
-    delivery_records,
     record_paths,
     responses,
 )
@@ -88,33 +87,3 @@ def test_ambiguous_reply_guidance_forbids_resending() -> None:
     assert "同じIDでも別IDでも送り直さない" in action
     assert "`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」" in action
     assert "根拠が不足する間は保留" in action and "`atk agents wait`で正式な終了または失敗" in action
-
-
-@pytest.mark.parametrize("wake", [False, True])
-@pytest.mark.parametrize("admission", [False, True])
-def test_resend_guidance_matches_the_id_reservation(wake: bool, admission: bool) -> None:
-    records = delivery_records.DeliveryRecords(None)
-    token = "a" * 32
-    ident = f"root-wake-1-{token}" if wake else "ordinary"
-    assert records.reserve("dest", ident, attempt=token) is None
-    response = {"delivery": "reply_failed", "label": "担当"}
-    if admission:
-        records.record_before_admission("dest", ident, token)
-        evidence = records.receipt("dest", ident)
-        assert evidence is not None
-        public = responses.public_send_message_response({**response, "delivery_evidence": evidence})
-    else:
-        failed: delivery_records.DeliveryResponse = {
-            "delivery": "reply_failed",
-            "label": "担当",
-            "error": {"requestNotSent": True},
-        }
-        records.record_delivery_response("dest", ident, token, failed, codex=True)
-        public = responses.public_send_message_response(failed)
-    action = public["next_action"]
-    assert public["delivery_evidence"]["next_action"] == action
-    reserved = records.reserve("dest", ident, attempt="fresh")
-    if wake:
-        assert "次の点検" in action and "新しい配送ID" in action and reserved == "not_delivered"
-    else:
-        assert "同じ本文と配送ID" in action and reserved is None

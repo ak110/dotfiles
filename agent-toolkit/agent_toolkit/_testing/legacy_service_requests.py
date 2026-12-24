@@ -8,8 +8,8 @@ import pathlib
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._common import atomic_file, session_registry
+from agent_toolkit._testing import legacy_status_files
 
 
 def pending(kind: str, state_root: pathlib.Path | None = None) -> list[pathlib.Path]:
@@ -33,11 +33,11 @@ def declare_effort_receiver(session_id: str, state_root: pathlib.Path | None = N
     atomic_file.atomic_write(path, json.dumps(record, ensure_ascii=False))
 
 
-async def answer_releases(manager: AgentsServerManager, root: pathlib.Path) -> None:
+async def answer_releases(file: legacy_status_files.StatusFile, root: pathlib.Path) -> None:
     """更新の前から動く管理サービスと同じく、解放の要求を受けて担当の資源を放す。  pyfltr: allow-comment"""
     while True:
         for request in pending("release", root):
             packet = json.loads(request.read_text(encoding="utf-8"))
-            await manager.stop(packet["session_id"], retain_result=True)
+            await file.release(packet["session_id"])
             answer(request, {key: packet[key] for key in ("session_id", "record_digest")})
         await asyncio.sleep(0.01)

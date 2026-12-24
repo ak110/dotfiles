@@ -18,7 +18,7 @@ from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._common import session_layout, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
 from agent_toolkit._testing.lane_support import (
     _create,
@@ -89,8 +89,8 @@ def test_delete_preserves_unfinished_work_and_recovers_after_condition_is_resolv
         owner = session_registry.owner_process()
         assert owner is not None
         processes = (owner,) if condition == "active-session" else ()
-        session_registry.publish(
-            "child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree), processes=processes
+        legacy_registry.publish(
+            "child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree), processes=processes
         )
     code, held, _stderr = _invoke(capsys, "delete")
     assert code == 1 and held["retained"] and worktree.is_dir()
@@ -105,7 +105,7 @@ def test_delete_preserves_unfinished_work_and_recovers_after_condition_is_resolv
     elif condition == "unmerged":
         git_repository.run_git(repo, "merge", "--ff-only", record["branch"])
     else:
-        session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(worktree))
+        legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=str(worktree))
     code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0, stderr
     assert deleted["removed"] == ["lane-01"]
@@ -124,8 +124,8 @@ def test_delete_treats_session_whose_recorded_processes_exited_as_finished(
         identity = session_registry.ProcessIdentity.of(exited.pid)
         exited.wait()
     assert identity is not None
-    session_registry.publish(
-        "child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree), processes=(identity,)
+    legacy_registry.publish(
+        "child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree), processes=(identity,)
     )
     assert lane._session_activity(worktree.resolve()) is None
     code, deleted, stderr = _invoke(capsys, "delete")
@@ -198,11 +198,11 @@ def test_lane_preserves_session_when_running_or_owner_unresponsive(
     _repo, record = _create(tmp_path, monkeypatch, capsys)
     owner = session_registry.owner_process()
     assert owner is not None
-    session_registry.publish(
+    legacy_registry.publish(
         "held-session",
-        state=session_registry.PublicationState.RESULT_COMPLETED
+        state=legacy_registry.PublicationState.RESULT_COMPLETED
         if terminal
-        else session_registry.PublicationState.PENDING_RUNNING,
+        else legacy_registry.PublicationState.PENDING_RUNNING,
         cwd=record["worktree"],
         processes=(owner,),
     )
@@ -249,9 +249,9 @@ def test_lane_skips_owner_release_only_for_exited_and_collected_session(
                 identity = session_registry.ProcessIdentity.of(executor.pid)
                 assert identity is not None
                 processes = (owner, identity)
-            session_registry.publish(
+            legacy_registry.publish(
                 "reviewer",
-                state=session_registry.PublicationState.RESULT_COMPLETED,
+                state=legacy_registry.PublicationState.RESULT_COMPLETED,
                 cwd=str(worktree),
                 turn_seq=2,
                 processes=processes,
@@ -295,9 +295,9 @@ def test_automatic_exit_keeps_unreleased_terminal_sessions_without_waiting(
     owner = session_registry.owner_process()
     assert owner is not None
     for index, record in enumerate((first, second)):
-        session_registry.publish(
+        legacy_registry.publish(
             f"unresponsive-{index}",
-            state=session_registry.PublicationState.RESULT_COMPLETED,
+            state=legacy_registry.PublicationState.RESULT_COMPLETED,
             cwd=record["worktree"],
             processes=(owner,),
         )
@@ -368,7 +368,7 @@ def test_integrate_ignores_session_outside_the_lane_worktree(
     cwd = {"target-root": repo, "target-direct": repo / "direct"}.get(location, repo / ".claude/worktrees/other")
     if location == "nested-worktree":
         git_repository.run_git(repo, "worktree", "add", "-b", "other", str(cwd))
-    session_registry.publish("other-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(cwd))
+    legacy_registry.publish("other-writer", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(cwd))
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, record["initial_head"]))
     assert code == 0 and result["phase"] == "finalized", stderr
 
@@ -383,9 +383,9 @@ def test_worktree_activity_ignores_nested_worktree(
     worktree = pathlib.Path(record["worktree"])
     nested = worktree / ".claude/worktrees/nested"
     git_repository.run_git(worktree, "worktree", "add", "-b", "nested", str(nested))
-    session_registry.publish("nested-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(nested))
+    legacy_registry.publish("nested-writer", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(nested))
     assert lane._worktree_activity(worktree) is None
-    session_registry.publish("direct-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree))
+    legacy_registry.publish("direct-writer", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree))
     assert "direct-writer" in (lane._worktree_activity(worktree) or "")
 
 
@@ -635,7 +635,7 @@ async def test_lane_returns_independent_activity_after_owner_release_without_rep
         checks += 1
         assert checks == 1, "所有側の解放完了後も独立した使用を反復照会した"
         if activity == "new-session":
-            session_registry.publish("new-user", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(path))
+            legacy_registry.publish("new-user", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(path))
         return original_activity(path)
 
     async with retained_executor(worktree, dict(os.environ), monkeypatch) as retained:
@@ -662,8 +662,8 @@ async def test_lane_returns_independent_activity_after_owner_release_without_rep
                 monkeypatch.setattr(_lane_activity, "session_activity", original_activity)
                 external.communicate(input="", timeout=30)
                 if activity == "new-session":
-                    session_registry.publish(
-                        "new-user", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(worktree)
+                    legacy_registry.publish(
+                        "new-user", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=str(worktree)
                     )
         code, result, stderr = await asyncio.to_thread(_invoke, capsys, *argv)
         assert code == 0, stderr
@@ -716,7 +716,7 @@ def test_readable_registration_of_another_worktree_is_excluded_from_decision(
     settle(record)
     elsewhere = repo / ".claude/worktrees/elsewhere"
     git_repository.run_git(repo, "worktree", "add", "-b", "elsewhere", str(elsewhere))
-    session_registry.publish("elsewhere-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(elsewhere))
+    legacy_registry.publish("elsewhere-writer", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(elsewhere))
     assert not _lane_activity.running_sessions(pathlib.Path(record["worktree"]))
     code, result, stderr = _invoke(capsys, "delete")
     assert code == 0 and not result["retained"], stderr

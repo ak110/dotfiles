@@ -7,8 +7,8 @@ import pytest
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import service_start_requests, service_types, session_errors
-from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import legacy_registry
 
 
 @pytest.mark.asyncio
@@ -161,9 +161,9 @@ async def test_abandoned_handoff_settles_from_the_candidate_state(tmp_path, monk
     new.directory.mkdir(parents=True)
     (new.directory / f"handoff-{_PREDECESSOR}").write_text(json.dumps(record), encoding="utf-8")
     if candidate_status not in {None, "unregistered"}:
-        session_registry.publish(
+        legacy_registry.publish(
             _CANDIDATE,
-            state=session_registry.PublicationState.from_status(
+            state=legacy_registry.PublicationState.from_status(
                 candidate_status, result_available=candidate_status != "running"
             ),
             cwd=str(tmp_path),

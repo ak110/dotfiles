@@ -68,7 +68,6 @@ class ClaudeRuntime:
         condition: asyncio.Condition | None = None,
         client_factory: Callable[[Any], Any] | None = None,
         expire_session: Callable[[str], None] | None = None,
-        publish_registry: bool = False,
         *,
         root_session_id: str | None = None,
         validate_session_id: session_identity.IdentityValidator | None = None,
@@ -77,7 +76,6 @@ class ClaudeRuntime:
         self._condition = condition if condition is not None else asyncio.Condition()
         self._client_factory = client_factory or self._default_client_factory
         self._expire_session = expire_session or self._expire_local_session
-        self._publish_registry = publish_registry
         self._root_session_id = root_session_id
         self._validate_session_id = validate_session_id or session_identity.identity_validator(self.sessions, root_session_id)
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -174,7 +172,6 @@ class ClaudeRuntime:
 
     async def release_session(self, session: SessionState) -> None:
         await self._stop_owned_task(session.session_id)
-        await session.drain_registration()
 
     async def _release_unstarted_task(self, task: asyncio.Task[Any]) -> None:
         if not task.done():
@@ -226,8 +223,5 @@ class ClaudeRuntime:
                 await self._reclaim_runtime(session_id)
             except session_errors.DelegateBackendError as error:
                 failures.append(error)
-        for session in tuple(self.sessions.values()):
-            if session.engine == "claude":
-                await session.drain_registration()
         if failures:
             raise failures[0]

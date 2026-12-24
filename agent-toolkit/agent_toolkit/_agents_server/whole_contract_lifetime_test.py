@@ -18,7 +18,7 @@ import pytest
 from agent_toolkit._agents_server import launch_requests, mcp_tools
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import session_registry, task_documents
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import _role_document_text
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -48,9 +48,9 @@ def _inputs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: Liter
 
 
 def _register(session_id: str, prompt: str, cwd: pathlib.Path) -> None:
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         engine="claude",
         cwd=str(cwd),
         launch_info=session_registry.LaunchInfo(prompt=prompt),

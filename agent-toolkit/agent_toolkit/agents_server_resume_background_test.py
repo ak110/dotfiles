@@ -11,10 +11,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._agents_server import commands, resume_waits, shared_roots, state, status_file, turn_state
+from agent_toolkit._agents_server import commands, resume_waits, shared_roots, state, turn_state
 from agent_toolkit._atk.loop import runner
-from agent_toolkit._common import session_registry, state_paths
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._common import state_paths
+from agent_toolkit._testing import legacy_registry, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
     AssistantMessage,
@@ -126,7 +126,7 @@ async def test_claude_collects_background_wait_before_holding_result(
         session = await _start(manager, tmp_path, monkeypatch)
         _emit_child_start(client, child)
         if remaining == "child":
-            session_registry.publish("remaining-child", state=session_registry.PublicationState.PENDING_RUNNING)
+            legacy_registry.publish("remaining-child", state=legacy_registry.PublicationState.PENDING_RUNNING)
             _emit_child_start(client, "remaining-child")
         elif remaining == "task":
             client.emit(TaskStartedMessage("remaining-task"))
@@ -160,7 +160,7 @@ async def test_claude_collects_background_wait_before_holding_result(
             client.emit(TaskNotificationMessage("remaining-task", "completed"))
             client.emit(ResultMessage("状態: completed\n結果: 残作業後の結果", origin={"kind": "task-notification"}))
         elif remaining == "child":
-            session_registry.publish("remaining-child", state=session_registry.PublicationState.RESULT_COMPLETED)
+            legacy_registry.publish("remaining-child", state=legacy_registry.PublicationState.RESULT_COMPLETED)
         wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
         if remaining == "child":
             await _await_state(lambda: len(client.queries) == 2)
@@ -400,13 +400,12 @@ async def test_supervisor_sees_a_held_result_through_the_show_command(
 ) -> None:
     """バックグラウンドの処理を待つ会話は、公開コマンドの出力から結果の保留と分かる。  pyfltr: allow-comment"""
     session = state.SessionState("orchestrator", str(tmp_path), engine="claude", announced=True)
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {session.session_id: session},
         shared_roots.StatusFileIdentity("supervisor", "supervisor.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
-    writer.activate()
+    writer.flush()
     parser = argparse.ArgumentParser()
     commands.build_parser(parser)
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
@@ -426,4 +425,3 @@ async def test_supervisor_sees_a_held_result_through_the_show_command(
     session.hold_result(turn_state.UsageLimitWait({"status": "failed"}, 0.0))
     writer.flush()
     assert not operations.info("orchestrator").result_held
-    writer.deactivate()

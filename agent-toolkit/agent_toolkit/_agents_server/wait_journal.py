@@ -272,18 +272,6 @@ def _line(entry: Entry | WrittenEntry | Folded) -> str:
     return json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n"
 
 
-def delivered_turns(path: pathlib.Path, turns: Mapping[str, int], recipient: str) -> set[str]:
-    """`recipient`へ案内した終了のうち、`turns`のturnと一致するsessionを返す。  pyfltr: allow-comment"""
-    return {
-        session_id
-        for entry in entries(path)
-        if entry.get("recipient") == recipient
-        and isinstance(session_id := entry["row"].get("session_id"), str)
-        and isinstance(turn := entry["row"].get("turn_seq"), int)
-        and turns.get(session_id) == turn
-    }
-
-
 def previous_completed_body(path: pathlib.Path, session_id: str, turn_seq: int) -> str | None:
     found = None
     for entry in entries(path):

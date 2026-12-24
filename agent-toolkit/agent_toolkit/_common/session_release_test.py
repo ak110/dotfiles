@@ -12,14 +12,14 @@ from typing import Any
 import pytest
 
 from agent_toolkit._common import registry_requests, session_registry, session_release
-from agent_toolkit._testing import legacy_service_requests
+from agent_toolkit._testing import legacy_registry, legacy_service_requests
 
 
 def _publish(tmp_path: pathlib.Path, *, turn_seq: int = 0, resuming: bool = False) -> None:
     owner = session_registry.owner_process()
     assert owner is not None
-    states = session_registry.PublicationState
-    session_registry.publish(
+    states = legacy_registry.PublicationState
+    legacy_registry.publish(
         "child",
         state=states.PENDING_RUNNING if resuming else states.RESULT_COMPLETED,
         cwd=str(tmp_path),
@@ -38,7 +38,7 @@ def _respond(tmp_path: pathlib.Path, condition: str) -> None:
         _publish(tmp_path, turn_seq=2, resuming=True)
         return
     if condition == "released":
-        session_registry.release("child", reason="stopped", state_root=tmp_path)
+        legacy_registry.release("child", reason="stopped", state_root=tmp_path)
     elif condition == "failed":
         result["error"] = "解放に失敗"
     elif condition == "other-record":

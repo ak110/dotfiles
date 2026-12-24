@@ -165,8 +165,6 @@ class CodexTurnsMixin:
     ) -> str:
         if client is None:
             client = await self._acquire_owned_client(session.session_id, session.launch_kind)
-        if session.owner_root_session_id is None:
-            session.owner_root_session_id = self._root_session_id
         await session.attach_executor_async(_client_pid(client))
         provider = session.codex_model_provider or session.codex_state_provider
         # 課金先の観測の取り直しはCLIを起動しうるため、同期の許可判定より先にループの外で行う。  pyfltr: allow-comment

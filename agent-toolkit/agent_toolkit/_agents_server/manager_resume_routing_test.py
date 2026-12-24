@@ -66,7 +66,7 @@ async def test_delegate_candidate_order_is_fixed_and_kept_on_resume(
 
     async with (
         server_manager.AgentsServerManager() as manager,
-        claude_backend.ClaudeServerManager(manager.sessions, client_factory=factory, publish_registry=True) as backend,
+        claude_backend.ClaudeServerManager(manager.sessions, client_factory=factory) as backend,
     ):
         install_backend(manager, "claude", backend)
         try:
@@ -75,7 +75,7 @@ async def test_delegate_candidate_order_is_fixed_and_kept_on_resume(
             assert options_seen[0].env.get("ANTHROPIC_API_KEY") == "test-api-key"
             await manager.send_message(started["session_id"], "継続")
             assert (await _wait_until_terminal(manager))["status"] == "completed"
-            await manager.stop(started["session_id"])
+            await manager_conversation.release(manager, started["session_id"])
             await manager.send_message(started["session_id"], "再開")
             assert (await _wait_until_terminal(manager))["status"] == "completed"
             assert bool(options_seen[-1].env.get("ANTHROPIC_API_KEY")) is (not unavailable)
@@ -103,7 +103,7 @@ async def test_invalid_env_file_warning_reaches_start_response(
 
     async with (
         server_manager.AgentsServerManager() as manager,
-        claude_backend.ClaudeServerManager(manager.sessions, client_factory=factory, publish_registry=True) as backend,
+        claude_backend.ClaudeServerManager(manager.sessions, client_factory=factory) as backend,
     ):
         install_backend(manager, "claude", backend)
         try:
@@ -172,7 +172,7 @@ async def test_api_credit_exhaustion_moves_to_subscription(
 
     async with (
         server_manager.AgentsServerManager() as manager,
-        claude_backend.ClaudeServerManager(manager.sessions, client_factory=factory, publish_registry=True) as backend,
+        claude_backend.ClaudeServerManager(manager.sessions, client_factory=factory) as backend,
     ):
         install_backend(manager, "claude", backend)
         try:
@@ -182,7 +182,7 @@ async def test_api_credit_exhaustion_moves_to_subscription(
             assert not options_seen[1].env.get("ANTHROPIC_API_KEY")
             assert options_seen[1].resume == started["session_id"]
             assert options_seen[1].model == "sonnet" and options_seen[1].effort == "high"
-            await manager.stop(started["session_id"])
+            await manager_conversation.release(manager, started["session_id"])
             await manager.send_message(started["session_id"], "残作業")
             assert (await _wait_until_terminal(manager))["status"] == "completed"
             assert not options_seen[-1].env.get("ANTHROPIC_API_KEY")
@@ -264,13 +264,14 @@ async def test_minimal_followup_uses_restored_launch_history(monkeypatch: pytest
             model="sonnet",
             effort="medium",
             prompt=prompt,
-            publish_registry=True,
         )
         manager.sessions[session.session_id] = session
         _complete(session)
-        await session.publish_registration_async()
+        await manager_conversation.release(manager, session.session_id)
+        saved = manager.expired_sessions[session.session_id]
         await manager.close()
         async with _resume_test_manager(monkeypatch, tmp_path) as (resumed, _):
+            resumed.expired_sessions[session.session_id] = saved
             with pytest.raises(ValueError, match="検証結果"):
                 await resumed.send_message(session.session_id, "再レビューせよ\nround: 2\n検証結果: 成功")
             response = await resumed.send_message(session.session_id, instruction="再レビューせよ", extra_params={"round": "2"})

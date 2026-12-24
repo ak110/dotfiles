@@ -168,9 +168,7 @@ def test_credit_shortage_moves_to_subscription_in_the_runner(tmp_path: pathlib.P
 
     def backend(self: runner.RunnerManager, engine: str) -> Any:
         if engine not in self._backends:
-            self._backends[engine] = claude.ClaudeServerManager(
-                self.sessions, self._condition, client_factory=factory, publish_registry=False
-            )
+            self._backends[engine] = claude.ClaudeServerManager(self.sessions, self._condition, client_factory=factory)
         return self._backends[engine]
 
     monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
@@ -212,9 +210,7 @@ def test_followup_around_a_credit_shortage_reaches_the_restarted_conversation(
 
     def backend(self: runner.RunnerManager, engine: str) -> Any:
         if engine not in self._backends:
-            self._backends[engine] = claude.ClaudeServerManager(
-                self.sessions, self._condition, client_factory=factory, publish_registry=False
-            )
+            self._backends[engine] = claude.ClaudeServerManager(self.sessions, self._condition, client_factory=factory)
         return self._backends[engine]
 
     if moment == "after_failure":
@@ -303,9 +299,7 @@ def test_limited_conversation_is_handed_to_another_candidate(tmp_path: pathlib.P
 
     def backend(self: runner.RunnerManager, engine: str) -> Any:
         if engine not in self._backends:
-            self._backends[engine] = claude.ClaudeServerManager(
-                self.sessions, self._condition, client_factory=factory, publish_registry=False
-            )
+            self._backends[engine] = claude.ClaudeServerManager(self.sessions, self._condition, client_factory=factory)
         return self._backends[engine]
 
     monkeypatch.setattr(runner.RunnerManager, "_backend", backend)

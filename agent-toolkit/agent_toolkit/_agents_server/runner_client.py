@@ -49,8 +49,7 @@ lazy from agent_toolkit._agents_server import allocation_trigger, plugin_root
 lazy from agent_toolkit._atk import managed_temp
 
 if TYPE_CHECKING:
-    from agent_toolkit._agents_server.manager import AgentsServerManager
-    from agent_toolkit._agents_server.manager_base import ManagerBase
+    from agent_toolkit._agents_server.caller_conversation import CallerConversation
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
 
@@ -110,31 +109,29 @@ class _Place(NamedTuple):
     """process-loopの新しい作業を始めたオーケストレーター。Claudeの週の枠の保護が見分けに使う。  pyfltr: allow-comment"""
 
 
-def _place(manager: ManagerBase, environment: Mapping[str, str]) -> _Place | None:
-    """起動か交代を頼んだ側から、担当の置き場所を決める。状態の書込主体がなければNoneを返す。  pyfltr: allow-comment
+def _place(conversation: CallerConversation, environment: Mapping[str, str]) -> _Place:
+    """起動か交代を頼んだ側から、担当の置き場所を決める。  pyfltr: allow-comment
 
     オーケストレーターは親にせず、担当をスーパーバイザーへ預ける。交代で別の担当になるため、親にすると、
     動いている子の親と結果の宛先を交代のたびに移すことになる。
     """
-    writer = manager._status_writer
-    if writer is None:
-        return None
-    launcher = manager.launcher_session_id()
+    launcher = conversation.launcher_session_id()
     agent_id = environment.get(agents_db.AGENT_ENV)
     supervisor = orchestrator_identity.supervisor_of_agent(agent_id)
     if supervisor is None and orchestrator_identity.in_process_loop([launcher]):
         supervisor = orchestrator_identity.supervisor()
     if supervisor is None:
-        return _Place(writer.root_session_id, writer.path.name, launcher, agent_id)
+        return _Place(conversation.root_session_id, conversation.file_name, launcher, agent_id)
     caller = environment.get(delegated_session.RERUN_CALLER) or agent_id or (launcher if launcher != supervisor else None)
     return _Place(supervisor, "root.json", supervisor, None, caller)
 
 
-async def adopt(manager: ManagerBase, session_id: str) -> str | None:
+async def adopt(conversation: CallerConversation, session_id: str) -> str | None:
     """管理サービスで動いていた、終わった担当の会話を取り込む。取り込めない時はNoneを返す。  pyfltr: allow-comment"""
     caller = runtime_environment.current()
-    if caller is None or (place := await asyncio.to_thread(_place, manager, runtime_environment.environment())) is None:
+    if caller is None:
         return None
+    place = await asyncio.to_thread(_place, conversation, runtime_environment.environment())
     payload, _withheld = await asyncio.to_thread(caller_credentials.split, caller)
     if place.orchestrator is not None:
         payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
@@ -159,7 +156,7 @@ def _first_engine(model_type: str, launch_kind: state.LaunchKind) -> str:
 
 
 async def start(
-    manager: AgentsServerManager,
+    conversation: CallerConversation,
     mode: str,
     prompt: str,
     cwd: str,
@@ -177,7 +174,7 @@ async def start(
     """
     caller = runtime_environment.current()
     assert caller is not None
-    place = await asyncio.to_thread(_place, manager, runtime_environment.environment())
+    place = await asyncio.to_thread(_place, conversation, runtime_environment.environment())
     assert place is not None
     parent = place.parent_id
     resolved = model_type or tool_names.START_MODE_MODEL_TYPES[mode]
@@ -328,9 +325,9 @@ def _require_credentials_of(source: str | None, caller: runtime_environment.Call
     )
 
 
-async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) -> manager_types.HandoffStarted:
+async def hand_off(conversation: CallerConversation, agent_id: str, **options: Any) -> manager_types.HandoffStarted:
     """終わった担当の会話を新しい会話へ替える。担当のIDは変わらず、結果は頼んだ側へ届く。  pyfltr: allow-comment"""
-    place = await asyncio.to_thread(_place, manager, runtime_environment.environment())
+    place = await asyncio.to_thread(_place, conversation, runtime_environment.environment())
     assert place is not None
     caller = runtime_environment.current()
     payload, withheld = (None, {}) if caller is None else await asyncio.to_thread(caller_credentials.split, caller)

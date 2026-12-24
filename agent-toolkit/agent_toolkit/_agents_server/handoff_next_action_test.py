@@ -9,7 +9,6 @@ import pytest
 from agent_toolkit._agents_server import (
     codex_resume_state,
     handoff_next_action,
-    retained_results,
     session_handoff,
     shared_layout,
     state,
@@ -17,6 +16,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._testing import agents_wait_support, legacy_registry, legacy_status_files
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex", "agy", "opencode", "unknown"])
@@ -133,8 +133,8 @@ def test_result_guidance_offers_the_handoff_for_runner_agents() -> None:
 
 
 def _record_successor(predecessor: str, successor: str, state_root: pathlib.Path | None) -> None:
-    session_registry.publish(
-        predecessor, state=session_registry.PublicationState.RESULT_FAILED, engine="codex", turn_seq=1, state_root=state_root
+    legacy_registry.publish(
+        predecessor, state=legacy_registry.PublicationState.RESULT_FAILED, engine="codex", turn_seq=1, state_root=state_root
     )
     assert session_registry.claim_handoff(predecessor, state_root=state_root) == ("claimed", None)
     assert session_registry.finish_handoff(predecessor, successor, state_root=state_root) == successor
@@ -206,8 +206,8 @@ def test_retained_and_restored_results_point_to_registered_successor(
     )
 
     def collect(turn_seq: int) -> tuple[dict[str, Any], dict[str, Any]]:
-        retained_results.publish_result(path, {**body, "turn_seq": turn_seq})
-        taken, error = retained_results.take_result("root", "predecessor", "root.json", collector="test", state_root=state_root)
+        legacy_status_files.publish_result(path, {**body, "turn_seq": turn_seq})
+        taken, error = agents_wait_support.take_result("root", "predecessor", "root.json", state_root=state_root)
         assert error is None and taken is not None
         restored = AgentsServerManager._stopped_result_response(resume_state)
         assert restored is not None
@@ -233,9 +233,9 @@ def test_result_guidance_asks_review_successor_for_current_round_inputs(
 
     2026-12-08、round5の途中で止まった担当の後任が、前任の最初の依頼にあったround1の対象HEADで判定した。
     """
-    session_registry.publish(
+    legacy_registry.publish(
         "predecessor",
-        state=session_registry.PublicationState.RESULT_FAILED,
+        state=legacy_registry.PublicationState.RESULT_FAILED,
         engine="codex",
         turn_seq=1,
         launch_info=session_registry.LaunchInfo(prompt="依頼", task_role=task_role),

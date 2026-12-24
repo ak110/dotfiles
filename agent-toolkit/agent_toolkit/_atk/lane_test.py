@@ -14,7 +14,7 @@ import pytest
 
 from agent_toolkit._atk import lane, lane_activity, lane_records, managed_temp
 from agent_toolkit._common import session_registry
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
@@ -513,8 +513,8 @@ def test_hook_cannot_adopt_preexisting_worktree(
         (tree / "untracked.txt").write_text("未追跡のユーザー成果", encoding="utf-8")
     process = session_registry.owner_process()
     assert process is not None
-    session_registry.publish(
-        "other-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(other), processes=(process,)
+    legacy_registry.publish(
+        "other-writer", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(other), processes=(process,)
     )
 
     def snapshot() -> list[tuple[str, str, str, bytes, bytes]]:

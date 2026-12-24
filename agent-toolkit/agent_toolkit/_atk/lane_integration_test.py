@@ -19,8 +19,7 @@ from agent_toolkit._atk import (
     lane_records,
     run_script,
 )
-from agent_toolkit._common import session_registry
-from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing import git_repository, legacy_registry, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
@@ -184,7 +183,7 @@ def test_integrate_uses_registered_composed_candidate(
         assert code != 0 and rejection in stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_base
     monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
-    session_registry.publish("candidate-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tree))
+    legacy_registry.publish("candidate-writer", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(tree))
     code, _, stderr = _invoke(capsys, *_integration_args(record, repo, head), "--candidate-record", candidate["record_path"])
     assert code != 0 and "書込所有に含まれない担当が稼働中" in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_base

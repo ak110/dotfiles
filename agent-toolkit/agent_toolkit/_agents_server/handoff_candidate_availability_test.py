@@ -6,9 +6,10 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import antigravity, cli_turn, handoff_next_action, opencode, session_handoff, state
+from agent_toolkit._agents_server import adoption, antigravity, cli_turn, handoff_next_action, opencode, session_handoff, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import session_registry
+from agent_toolkit._testing import legacy_registry
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -48,10 +49,10 @@ async def _observe(manager: Any, session: state.SessionState, timing: str) -> No
     assert (session.agent_message != "") is (timing == "text")
 
 
-async def _restored(session: state.SessionState) -> state.SessionResumeState:
-    session_registry.publish(
+def _restored(session: state.SessionState) -> state.SessionResumeState:
+    legacy_registry.publish(
         session.session_id,
-        state=session_registry.PublicationState.RESULT_FAILED,
+        state=legacy_registry.PublicationState.RESULT_FAILED,
         engine=session.engine,
         cwd=session.cwd,
         model=session.model,
@@ -60,10 +61,10 @@ async def _restored(session: state.SessionState) -> state.SessionResumeState:
         turn_seq=session.turn_seq,
         launch_info=session_registry.LaunchInfo.of(session),
     )
-    session_registry.release(session.session_id, reason="stopped")
-    async with server_manager.AgentsServerManager() as manager:
-        restored = await manager.resolve_handoff_predecessor(session.session_id)
-    assert isinstance(restored, state.SessionResumeState)
+    legacy_registry.release(session.session_id, reason="stopped")
+    info = session_registry.resolve(session.session_id).resume_info
+    assert info is not None
+    restored = adoption._resume_state(session.session_id, info)
     assert restored.error is None
     return restored
 
@@ -87,7 +88,7 @@ async def test_handoff_excludes_the_predecessor_candidate_like_a_normal_start(en
 
     normal = server_manager.AgentsServerManager._unavailable_reason(session)
     live = session_handoff.availability_reason(state.SessionResumeState.from_session(session))
-    restored = session_handoff.availability_reason(await _restored(session))
+    restored = session_handoff.availability_reason(_restored(session))
 
     assert (normal is None) is (kind == "general" and timing != "before")
     assert live == normal

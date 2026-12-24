@@ -12,13 +12,13 @@ import pytest
 
 from agent_toolkit._agents_server import (
     admission,
-    retained_results,
     session_listing,
     shared_layout,
 )
 from agent_toolkit._atk.loop import orchestrator_identity
 from agent_toolkit._common import process_identity, session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._testing import legacy_registry, legacy_status_files
 from agent_toolkit._testing.agents_server_support import strip_released_resume_info
 
 _ROOT = "root-session"
@@ -33,9 +33,9 @@ def _state_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> path
 
 
 def _publish(
-    session_id: str, publication: session_registry.PublicationState, turn_seq: int, root: pathlib.Path, *, prompt: str = "作業"
+    session_id: str, publication: legacy_registry.PublicationState, turn_seq: int, root: pathlib.Path, *, prompt: str = "作業"
 ) -> None:
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
         state=publication,
         cwd=str(root),
@@ -84,36 +84,36 @@ def test_registry_end_status_prefers_same_or_later_terminal(
     state_root: pathlib.Path, registry: str, row_turn: int | None, expected: str | None
 ) -> None:
     if registry == "released":
-        _publish("child", session_registry.PublicationState.RESULT_COMPLETED, 1, state_root)
-        assert session_registry.release("child", reason="retention_expired", state_root=state_root)
+        _publish("child", legacy_registry.PublicationState.RESULT_COMPLETED, 1, state_root)
+        legacy_registry.release("child", reason="retention_expired", state_root=state_root)
     elif registry == "released-bare":
-        _publish("child", session_registry.PublicationState.RESULT_COMPLETED, 1, state_root, prompt="")
-        assert session_registry.release("child", reason="stopped", state_root=state_root)
+        _publish("child", legacy_registry.PublicationState.RESULT_COMPLETED, 1, state_root, prompt="")
+        legacy_registry.release("child", reason="stopped", state_root=state_root)
         strip_released_resume_info("child", state_root)
     elif registry == "terminal":
-        _publish("child", session_registry.PublicationState.RESULT_FAILED, 1, state_root)
+        _publish("child", legacy_registry.PublicationState.RESULT_FAILED, 1, state_root)
     elif registry == "terminal-previous-turn":
-        _publish("child", session_registry.PublicationState.RESULT_COMPLETED, 1, state_root)
+        _publish("child", legacy_registry.PublicationState.RESULT_COMPLETED, 1, state_root)
     elif registry == "running":
-        _publish("child", session_registry.PublicationState.PENDING_RUNNING, 1, state_root)
+        _publish("child", legacy_registry.PublicationState.PENDING_RUNNING, 1, state_root)
 
     assert status_reader.registry_end_status("child", row_turn, state_root) == expected
 
 
 def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root: pathlib.Path) -> None:
     """現行heartbeatの投影に、解放済みの古い稼働行と正当な稼働行を混在させる。 pyfltr: allow-comment"""
-    _publish(_RELEASED, session_registry.PublicationState.RESULT_COMPLETED, 3, state_root)
-    assert session_registry.release(_RELEASED, reason="retention_expired", state_root=state_root)
-    _publish(_SAME_LABEL_LIVE, session_registry.PublicationState.PENDING_RUNNING, 1, state_root)
-    _publish("next-turn", session_registry.PublicationState.RESULT_COMPLETED, 1, state_root)
-    _publish("finished-unread", session_registry.PublicationState.RESULT_COMPLETED, 1, state_root)
+    _publish(_RELEASED, legacy_registry.PublicationState.RESULT_COMPLETED, 3, state_root)
+    legacy_registry.release(_RELEASED, reason="retention_expired", state_root=state_root)
+    _publish(_SAME_LABEL_LIVE, legacy_registry.PublicationState.PENDING_RUNNING, 1, state_root)
+    _publish("next-turn", legacy_registry.PublicationState.RESULT_COMPLETED, 1, state_root)
+    _publish("finished-unread", legacy_registry.PublicationState.RESULT_COMPLETED, 1, state_root)
     _write_projection(
         state_root,
         [_row(_RELEASED, 3), _row(_SAME_LABEL_LIVE, 1), _row("next-turn", 2), _row("finished-unread", 1)],
     )
     result_path = shared_layout.results_directory(_ROOT, state_root) / "finished-unread.json"
     result_path.parent.mkdir(parents=True)
-    retained_results.publish_result(
+    legacy_status_files.publish_result(
         result_path, {"status": "completed", "turn_seq": 1, "finalized_at": "2026-11-29T00:00:01+00:00"}
     )
 
@@ -163,7 +163,7 @@ def test_registry_end_status_over_all_publication_orders(state_root: pathlib.Pat
 
     後の正当な稼働は稼働中のまま残し、古い稼働だけを終端と判定することを確かめる。
 
-    登録簿の公開規則（古いturnの公開と、解放済みの同じturnの公開を拒否する）を独立に模した期待値と比べる。
+    古い版の管理サービスは、古いturnの公開と、解放済みの同じturnの公開を拒否したので、その順は書かない。
     """
     events = (("terminal", 1), ("running", 2), ("terminal", 2), ("release", None))
     cases = 0
@@ -171,21 +171,21 @@ def test_registry_end_status_over_all_publication_orders(state_root: pathlib.Pat
         for order in itertools.permutations(events, length):
             identifier = f"order-{cases}"
             cases += 1
-            _publish(identifier, session_registry.PublicationState.PENDING_RUNNING, 1, state_root)
+            _publish(identifier, legacy_registry.PublicationState.PENDING_RUNNING, 1, state_root)
             version, turn, kind = 2, 1, "running"
             for event, event_turn in order:
                 if event == "release":
-                    assert session_registry.release(identifier, reason="retention_expired", state_root=state_root)
+                    legacy_registry.release(identifier, reason="retention_expired", state_root=state_root)
                     version = 3
                     continue
                 assert event_turn is not None
                 publication = (
-                    session_registry.PublicationState.PENDING_RUNNING
+                    legacy_registry.PublicationState.PENDING_RUNNING
                     if event == "running"
-                    else session_registry.PublicationState.RESULT_COMPLETED
+                    else legacy_registry.PublicationState.RESULT_COMPLETED
                 )
-                _publish(identifier, publication, event_turn, state_root)
                 if not (turn > event_turn or version == 3 and turn == event_turn):
+                    _publish(identifier, publication, event_turn, state_root)
                     version, turn, kind = 2, event_turn, event
             for row_turn in (1, 2, 3):
                 ended = (version == 3 or kind == "terminal") and turn >= row_turn

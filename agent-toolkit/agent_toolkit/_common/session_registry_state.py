@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import enum
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 
 if TYPE_CHECKING:
     from agent_toolkit._common.session_registry import SessionResolution
@@ -50,31 +50,6 @@ def released_source(payload: dict[str, Any]) -> Any:
         if key in payload:
             return payload[key]
     return payload
-
-
-class PublicationState(enum.Enum):
-    PENDING_STARTING = (False, "starting")
-    PENDING_RUNNING = (False, "running")
-    PENDING_COMPLETED = (False, "completed")
-    PENDING_FAILED = (False, "failed")
-    PENDING_INTERRUPTED = (False, "interrupted")
-    RESULT_COMPLETED = (True, "completed")
-    RESULT_FAILED = (True, "failed")
-    RESULT_INTERRUPTED = (True, "interrupted")
-
-    @property
-    def terminal(self) -> bool:
-        return self.value[0]
-
-    @property
-    def status(self) -> Literal["starting", "running", "completed", "failed", "interrupted"]:
-        return self.value[1]
-
-    @classmethod
-    def from_status(cls, status: str, *, result_available: bool) -> PublicationState:
-        if not isinstance(result_available, bool):
-            raise TypeError("result_available must be a bool")
-        return cls((result_available, status))
 
 
 class Resolution(enum.StrEnum):

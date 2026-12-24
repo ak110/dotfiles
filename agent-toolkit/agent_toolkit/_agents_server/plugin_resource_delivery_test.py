@@ -25,7 +25,7 @@ from agent_toolkit._agents_server import (
     state,
     tool_descriptions,
 )
-from agent_toolkit._common import plugin_roots, session_registry, task_documents
+from agent_toolkit._common import plugin_roots, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
@@ -160,7 +160,6 @@ class ResourceBackend(FakeBackend):
     def __init__(self, sessions: dict[str, state.SessionState], engine: str) -> None:
         super().__init__(sessions, engine)
         self.delivered: list[str] = []
-        self.publish_registry = True
         self.reject_start = False
 
     def capture(self, prompt: str, cwd: str, launch_kind: state.LaunchKind) -> None:
@@ -187,7 +186,6 @@ class ResourceBackend(FakeBackend):
         self.sessions.pop(session.session_id)
         session.session_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{self.engine}:{cwd}:{len(self.start_calls)}"))
         self.sessions[session.session_id] = session
-        session.publish_registry = True
         session.observe_model_output()
         return session
 
@@ -208,7 +206,6 @@ class ResourceBackend(FakeBackend):
             model_type=kwargs.get("model_type"),
             launch_kind=kwargs.get("launch_kind", "delegate"),
             turn_seq=kwargs.get("turn_seq", 0) + 1,
-            publish_registry=True,
         )
         self.sessions[session_id] = session
         state.initialize_turn(session)
@@ -271,7 +268,7 @@ async def test_public_start_delivers_both_resource_roots(
     resources: ResourceInventory, monkeypatch: pytest.MonkeyPatch, host: str, mode: tool_descriptions.StartMode
 ) -> None:
     project = resources.root / "project-b"
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         backend = ResourceBackend(current.sessions, host)
         install_backend(current, host, backend)
         manager_conversation.use(monkeypatch, current)
@@ -309,7 +306,7 @@ async def test_public_start_resolves_basics_next_to_source_of_held_agy_root(
     monkeypatch.setattr(plugin_root, "SERVER_PLUGIN_ROOT", toolkit)
     monkeypatch.setattr(manager_start, "SERVER_PLUGIN_ROOT", toolkit)
     assert plugin_roots.resolve_plugin_root("agent-basics", toolkit, host, project) == basics
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         backend = ResourceBackend(current.sessions, host)
         install_backend(current, host, backend)
         manager_conversation.use(monkeypatch, current)
@@ -332,7 +329,7 @@ async def test_public_start_resolves_resources_again_after_engine_fallback(
 
     monkeypatch.setattr(plugin_roots, "_plugin_inventory", inventory)
     project = resources.root / "project-a"
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         first = ResourceBackend(current.sessions, "codex")
         first.reject_start = failure == "backend"
         second = ResourceBackend(current.sessions, "claude")
@@ -356,7 +353,7 @@ async def test_public_send_message_refreshes_resource_roots(
     resources: ResourceInventory, monkeypatch: pytest.MonkeyPatch, host: str, saved: bool
 ) -> None:
     project = resources.root / "project-b"
-    async with manager.AgentsServerManager(None) as first:
+    async with manager.AgentsServerManager() as first:
         backend = ResourceBackend(first.sessions, host)
         install_backend(first, host, backend)
         manager_conversation.use(monkeypatch, first)
@@ -365,7 +362,6 @@ async def test_public_send_message_refreshes_resource_roots(
         if saved:
             session = first.sessions[identifier]
             cli_turn.finalize_turn(session, {"status": "completed", "agent_message": "状態: completed", "error": None})
-            await session.drain_registration()
         resources.generation = 2
         resources.calls.clear()
         if not saved:
@@ -373,8 +369,8 @@ async def test_public_send_message_refreshes_resource_roots(
             assert response["delivery"] == "steered"
             _assert_resources(backend.delivered[-1], resources, host, project)
             return
-    assert session_registry.resolve(identifier).resume_info is not None
-    async with manager.AgentsServerManager(None) as restored:
+    async with manager.AgentsServerManager() as restored:
+        restored.expired_sessions[identifier] = state.SessionResumeState.from_session(first.sessions[identifier])
         backend = ResourceBackend(restored.sessions, host)
         install_backend(restored, host, backend)
         manager_conversation.use(monkeypatch, restored)
@@ -394,7 +390,7 @@ async def test_public_start_does_not_succeed_without_unique_enabled_basics(
 ) -> None:
 
     resources.defect = defect
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         backend = ResourceBackend(current.sessions, host)
         install_backend(current, host, backend)
         manager_conversation.use(monkeypatch, current)
@@ -454,7 +450,7 @@ async def test_role_start_names_incomplete_selected_installation(
     project = resources.root / "project-a"
     missing = _REQUIRED_MATERIAL
     stale, user = _stale_claude_installation(resources, monkeypatch, missing, project, shared_folder=shared_folder)
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         backend = ResourceBackend(current.sessions, "claude")
         install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
@@ -485,7 +481,7 @@ async def test_role_start_ignores_stale_installation_of_other_project(
     resources: ResourceInventory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _stale, user = _stale_claude_installation(resources, monkeypatch, _REQUIRED_MATERIAL, resources.root / "project-a")
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         backend = ResourceBackend(current.sessions, "claude")
         install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)

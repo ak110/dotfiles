@@ -134,7 +134,7 @@ async def environment(
         return client
 
     monkeypatch.setattr(codex_clients, "JsonRpcProcess", client_factory)
-    async with manager.AgentsServerManager(None) as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:
+    async with manager.AgentsServerManager() as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:
         install_backend(owner, "codex", backend)
         yield owner, backend, clients
 

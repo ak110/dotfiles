@@ -18,8 +18,8 @@ from agent_toolkit._agents_server import antigravity, gemini, launch_admission
 from agent_toolkit._atk import config_resolution, config_settings, usage_control, usage_materials
 from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve.config import ServeConfig
-from agent_toolkit._common import env_values, model_catalog, model_pricing, payg_budget, session_registry, storage_locations
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._common import env_values, model_catalog, model_pricing, payg_budget, storage_locations
+from agent_toolkit._testing import legacy_registry, limit_policies
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolate_serve_environment_fixture, _main
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
@@ -224,14 +224,13 @@ async def test_allocated_agy(tmp_path: Path, monkeypatch, kind):
                 launch_admission.antigravity_usage, "antigravity_exhausted_until", lambda *a, **kw: time.time() + 99
             )
             launch_admission.check_antigravity_quota(_MODEL)
-        async with antigravity.AntigravityManager(publish_registry=True) as backend:
+        async with antigravity.AntigravityManager() as backend:
             session = await backend.start("通常の作業", str(tmp_path), _MODEL, "medium", model_type="execute")
             while not session.terminal:
                 await asyncio.sleep(0.01)
-            await session.drain_registration()
     assert session.status == "completed"
-    info = session_registry.resolve(session.session_id).resume_info
-    assert info and info.gemini_connection == (None if kind == "subscription" else kind)
+    assert session.gemini_connection == (None if kind == "subscription" else kind)
+    legacy_registry.publish_session(session)
     _usage(tmp_path, session.session_id)
     assert [payg_budget.weekly_payg_spend_usd(engine) for engine in payg_budget.ENGINES] == [0, 0, float(kind == "payg")]
     charge = json.loads(ledger.read_text())

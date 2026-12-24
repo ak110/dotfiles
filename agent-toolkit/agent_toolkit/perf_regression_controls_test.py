@@ -73,7 +73,6 @@ def _launcher(tree: pathlib.Path, workdir: pathlib.Path) -> work_probe.Verdict:
 
 _CONTROLS = {
     "be220ecb1": _lifetime,
-    "7ea098e99": _series_verdict("status_writer", work_probe.judge_constant),
     "fc08c908a": _series_verdict("session_end", work_probe.judge_constant),
     "c089770dd": _launcher,
     "fbc3255e3": _series_verdict("managed_temp_startup", work_entries.STARTUP_JUDGE),

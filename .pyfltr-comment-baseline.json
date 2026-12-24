@@ -101,9 +101,7 @@
     "終了時の結果を持つsessionと通知だけを持つsessionが同時にある場合は双方の行を返す。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/antigravity.py": {
-    "コマンド列の構築を通し、モジュールの読み込みだけで失敗しないことを確かめる。": 1,
-    "保留した待機結果を引き継ぎ、同じ会話へ継続を配送する。": 1,
-    "形式回復が保持した今回の本文を、孫待機用の旧状態で上書きしない。": 1
+    "コマンド列の構築を通し、モジュールの読み込みだけで失敗しないことを確かめる。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/antigravity_test.py": {
     "この試験は生存するCLIの識別を要求するため、workerでの照会と保存が終わるまで子を保持する。": 1,
@@ -136,14 +134,10 @@
     "Claudeの起動時の依存読込失敗を、実行環境の診断付きの候補不成立へ分類する。": 1,
     "Codexのbackendを、モデルの一覧を返せるbackendとして返す。": 1,
     "Codexのengine名。モデルの一覧と`thread/read`はCodexのbackendだけが持つ。": 1,
-    "`ORPHAN_TAKEOVER`が真のengineのbackendを、turnの一覧を読めるbackendとして返す。": 1,
     "backendを持つengine名の集合。": 1,
     "engine別のbackendが満たす操作の型（`Backend`）と、engine名からbackendを生成する関数。 engineごとの性質（起動の例外の扱い、可用性の失敗の判定、中断に要する識別子、所有者のいない記録の引き継ぎ）は 各backendのクラスが属性と静的メソッドで持つ。`manager`系のモジュールはengine名を比べずにbackendへ問い合わせ、 engine名とbackendのクラスの対応と、engineごとに異なる生成時の引数は本モジュールだけが持つ。": 1,
-    "engine名に対応するbackendを生成する。 `expire_session`はClaudeのbackendだけが、`log_directory`はAntigravityのbackendだけが使う。": 1,
     "中断の要求にturnの識別子を要するか。": 1,
     "保持期限到達時とstopでmanagerが呼び、終了後に残るsession単位の全資源を解放する。 プロセス、接続、ロード済みthreadとその子孫を含む。共有一覧から除去した後も解放できるよう、 解放対象のメモリ状態を渡す。保存済み会話の再開性と他sessionの資源は保つ。 解放を完了できない場合は例外を送出し、managerは解放済みと記録せずに同じsessionへの再試行を受け付ける。": 1,
-    "委譲先CLIの記録からturnの一覧を読めるbackend。`ORPHAN_TAKEOVER`が真のbackendが満たす。": 1,
-    "所有者のいない登録簿の記録を、委譲先CLIの記録から終了として引き継げるか。": 1,
     "接続先が受け付けるモデルの一覧を返せるbackend。Codexのbackendが満たす。": 1,
     "新しいsessionの最初のturnを開始する。 request_promptは資源案内で装飾する前の起動本文。最初の結果が応答より早く到着しても、 元の役割契約を検査できるよう、状態の生成時に設定する。": 1,
     "終了したsessionがengineの可用性を理由に失敗した場合、その除外理由を返す。": 1,
@@ -178,7 +172,6 @@
     "「agent-toolkit/agent_toolkit/_agents_server/claude.py：CLIプロセスの終了とバックグラウンドタスクの通知：2026年11月19日」にある。 # noqa: E501": 1,
     "バックグラウンドタスクは止めた旧CLIプロセスに属し、プロセスの終了で止まる。旧プロセスは受信列へ": 1,
     "中断の要求にturnの識別子を使わない。": 1,
-    "保存済みClaude sessionを新しい所有タスクで再開する。 `fast_mode`はCodexの速度の指定であり、本backendは受け取って使わない。": 1,
     "制御リクエストの受理とCLIの終了は別の事象である。所有タスクの後始末でCLIと子孫を回収してから停止を公開する。": 1,
     "同じプロセスで直前に残高不足を観測した場合は、クレジットで失敗して切り替える往復を省く。": 1,
     "所有taskだけがSDKの制御リクエストを送る。進行中のturnは中断しない。": 1,
@@ -223,8 +216,7 @@
     "claudeのcontinuationの契約を検証する。": 1,
     "message streamの例外と同じ待機バッチに入った継続要求を、所有タスクの終了として解決する。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "旧CLIを止めた会話への再送は、所有タスクの無い会話の再開として同じく作業ディレクトリの不在を返す。": 1,
-    "次のturnを新しいCLIで始める追送は、作業ディレクトリ（回収済みのworktree）が無ければ会話を変えずに失敗を返す。 再送しても、前のturnの終了状態・turn番号・結果の受領状態と登録簿の記録は変わらず、未受領の結果は 別プロセスの`atk agents wait`で受け取れる。作業ディレクトリを戻せば同じ会話の次のturnを始められ、 受け取り済みの前の結果は追送の`previous_result`で再び返さない。": 1
+    "旧CLIを止めた会話への再送は、所有タスクの無い会話の再開として同じく作業ディレクトリの不在を返す。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/claude_diagnostics.py": {
     "Claude SDK初期化の到達段階と、件数と長さに上限を設けた観測値を保持する。": 1,
@@ -342,7 +334,6 @@
     "_build_optionsも実装を通し、SDKへ渡すresume・接続環境の欠落を検出する。": 1,
     "再試行中のkillは、終了未送出と停止後の失敗通知の双方で所有CLIを回収して停止を返す。": 1,
     "利用枠の根拠が無い429と529は一般再試行として公開し、正常応答で理由を解除する。": 1,
-    "実SDKの拒否通知を通し、工程の別モデル設定だけが下位CLIの再試行を終える。": 1,
     "接続交換中の停止は同じ所有境界で受け付け、交換の失敗は元の拒否とともに公開する。": 1,
     "模擬CLIと公開Managerへ同じ通知用Conditionを渡す。": 1,
     "終了しない再試行と、停止後の遅延結果を所有する模擬CLI。": 1
@@ -370,7 +361,6 @@
     "Codexだけを使う場合はClaude Agent SDKを読み込まない。": 1,
     "claudeのsettings_ownershipの契約を検証する。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "停止時の登録保存が失敗しても、SDK切断、要求チャネル閉鎖とsettings回収へ到達する。": 1,
     "探索のMCP定義読取後にoptions生成が失敗しても、生成したsettingsを回収する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/claude_settings_test.py": {
@@ -380,7 +370,6 @@
     "公開startと保存済み会話の再開で、APIキー・Bedrock・親settingsの認証を引き継ぐ。": 1,
     "公開待機が呼ばれるかによらず、上限からのAPI移行と孫sessionの終了による自動再開を常駐監視で進める。": 1,
     "常駐監視が旧接続の切断を待つ間も、公開waitへ中断前の失敗を渡さない。": 1,
-    "条件の成立を短い間隔で確かめ、上限までに成立しなければ失敗させる。": 1,
     "親の環境変数と親settingsにあるAPI認証を遮断し、OAuth接続を保持する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/claude_stream.py": {
@@ -399,7 +388,6 @@
     "保留後のモデル出力だけで次turnの開始が分かる場合も、古い待機期限を解除する。": 1,
     "初期化の待機と終了時の失敗結果を、同じ受信失敗から確定する。": 1,
     "利用枠の更新と、既に429を受けた会話の再試行状態を反映する。": 1,
-    "受入準備の失敗で、旧世代が保持する稼働中の子孫を切断しない。": 1,
     "古い期限は止めるが、実際のモデル出力か結果を受けるまでは待機表明を失わない。": 1,
     "導入一覧の取得で回収できなかった子孫もCLIの子孫と同じ所有対象として保持する。": 1,
     "発行するため、initより先に届き得る。捨てると最初のturnの判定が追跡集合だけの方法へ戻るため、": 1,
@@ -417,8 +405,7 @@
     "保持期限経過時にSDKを切断し、未回収結果を伴う再開状態を退避する。": 1,
     "初期化の完了後の失敗は、原因の特定に要する診断を終了時の結果へ添える。": 1,
     "応答開始以外の部分出力とAPI失敗のメッセージでは、可用性待機を上限まで続ける。": 1,
-    "旧poll期限を過ぎてもstreamを維持し、解放後の結果を返す。": 1,
-    "登録簿の記録は、所有プロセスとSDKの転送が起動したClaude CLIの識別を持つ。": 1
+    "旧poll期限を過ぎてもstreamを維持し、解放後の結果を返す。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/claude_turns.py": {
     "Claudeのturn結果と継続コマンドの処理。": 1,
@@ -462,7 +449,6 @@
     "既存sessionの次のturnのCLIを起動できなければ、送信を失敗として返し、前のturnの結果とturn番号を保つ。 作業ディレクトリの削除後の追送で、届いていない指示を開始済みと報告しないことを確かめる。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex.py": {
-    "Codex App Serverと共有session状態を管理する。 App Serverは委譲sessionごとに起動し、そのsessionの開始・継続・再開・中断を所有する接続へ送る。 App Serverはthreadごとのstdio MCPサーバーを子孫として起動し、購読解除の後も猶予の間は生存させる。 このためsessionの資源解放は、所有するApp Serverと子孫の終了を確認して完了とする。": 1,
     "Codex App Serverと共有session状態を管理する公開入口。": 1,
     "`turn/interrupt`はturnの識別子を要するため、中断の要求はturnの開始を待ってから送る。": 1,
     "sessionへの所有移譲前と、短命な照会中の接続。解放失敗後も再試行できるよう保持する。": 1,
@@ -730,7 +716,6 @@
   "agent-toolkit/agent_toolkit/_agents_server/codex_turns.py": {
     "Codexターンの開始。": 1,
     "Codexターンの開始。 AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。": 1,
-    "turn/startの失敗が実行状態を判定できない応答喪失であるかを返す。": 1,
     "ターン開始の失敗を終了状態へ反映し、待機者を起こす。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_writer_conflict_test.py": {
@@ -815,8 +800,6 @@
     "応答喪失時にも重複送信せず、失敗はsessionに残して親へ返す。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/effort_control_test.py": {
-    "pytest workerの監視スレッドとロックを継承しない、新しいPythonで実forkする。": 1,
-    "to_threadの取消だけでは同期CLIは止まらないため、有限期限の終了まで回収する。": 1,
     "応答の読取拒否が期限まで続けば、期限切れに応答のパスと最後のOSエラーを加え、現在値の確認と再送しない案内を残す。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/elevated_state_test.py": {
@@ -897,8 +880,7 @@
   "agent-toolkit/agent_toolkit/_agents_server/launch_requests_delivery_test.py": {
     "`_agents_server/launch_requests.py`の振る舞いを検証する。": 1,
     "startは`<役割名>.subagent.md`の本文のプラグインルート変数を、そのファイルが属するプラグインルートへ展開して配送する。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "必須入力名を取得できない`<役割名>.subagent.md`は警告してbackendを起動する。": 1
+    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/launch_requests_exec_review_test.py": {
     "`_agents_server/launch_requests.py`の振る舞いを検証する。": 1,
@@ -987,8 +969,7 @@
   "agent-toolkit/agent_toolkit/_agents_server/launcher_record_evidence_test.py": {
     "Claudeのtool_result本文は公開照会で外側の空白を除いた形になる。": 1,
     "taskの生成本文から、公開された証拠の抽出までの記録の受け渡しを検証する。 明示出所の選択は試験入力として固定する。文書を読む担当の意味判断は自動化しない。 fixtureの形式はsession_evidence_user_events_test.pyの実記録由来の形に従う。 Claude Code 2.1.295のoriginと、2026年8月〜10月のCodex rolloutのmessageを使う。": 1,
-    "保存済み位置の単発照会は直接出力する公開仕様なので、検証成果物へ保持する。": 1,
-    "既存tool_call_sessionが写した実記録の形で、発話を持たない観測記録を作成する。 形式の出所は_testing/session_evidence_support.pyのclaude_call/claude_resultと、 tool_call_sessionの2026年10月4日Codex rollout由来のfunction_call/outputである。": 1
+    "保存済み位置の単発照会は直接出力する公開仕様なので、検証成果物へ保持する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/lifetime_test.py": {
     "taskの取消し受理を完了待機の前提にせず、後続の所有資源回収へ進む。": 1
@@ -1021,31 +1002,19 @@
     "Markdownの読者に見せるClaude Code記録を選ぶ。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager.py": {
-    "1つのbackendの停止失敗で、他のbackendの停止と後段の結果公開・listener解除・writer停止を止めない。": 1,
-    "保存taskの回収に失敗しても予約を解除し、所有する状態ファイルを残さない。": 1,
     "元のモジュールで外部から差し替えられる待機上限を、起動処理へ渡す。": 1,
-    "公開待機操作が呼ばれるかによらず、孫session終了後の自動再開を進める。": 1,
-    "監視・記録taskや他backendの待機が停止要求の配送を妨げないよう、先に全backendを開始する。": 1,
-    "配送の打ち切りで追送の応答がなくても、直前の結果はCLIに残す。": 1,
-    "配送は既に完了した。先行CLIを待たず、原本を次のwaitに残す。": 1,
-    "開始時と同じbest-effort公開で、配送結果と同じsessionの待機登録を保つ。": 1
+    "監視・記録taskや他backendの待機が停止要求の配送を妨げないよう、先に全backendを開始する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager_base.py": {
-    "作成するsessionの委譲元sessionの識別子を返す。 状態ファイルの書込主体が射影する委譲元、所有ルート（プロセス専用ルートを除く）、 呼び出しプロセスの環境の`CODEX_THREAD_ID`の順に解決する。 公開`start`は通常起動の全体作業契約と専用記録先の解決にも同じ値を使う。": 1,
     "保存失敗も呼出元へ渡し、観測済みのtaskを保持し続けない。": 1,
     "再開・明示解放により不要になった期限通知を取り消す。": 1,
     "可用性を理由に終了した候補を、同じ起動条件の次回へ引き継ぐ。 終了時の結果が確定した時点の通知として`SessionState.touch`から呼ぶ。 結果本文の受領、`stop`による破棄、保持期限切れのいずれの場合も記録を保存できるよう、 記録の契機を終了の確定点だけに置く。共有の通知先は全managerへ届くため、 自身が保持するsessionだけを記録の対象とする。": 1,
     "同じsessionで次のturnを始めたら、旧turnの保持期限を取り消す。": 1,
-    "失敗した探索対象のパスは例外が保持するので、それを案内に使う。": 1,
-    "期限に到達したsession本体を解放し、再開状態と未回収結果を保持する。": 1,
-    "期限の自動再発火は抑え、保存済みの結果と資源の登録を維持する。": 1,
     "期限解放が進行中なら完了を待ち、再開したthreadを遅れて解放する競合を防ぐ。": 1,
     "期限通知が指す同じ終了状態だけを解放し、再開後のturnを解放しない。": 1,
     "終了したsessionがengineの可用性を理由に失敗した場合、その除外理由をengineのbackendから得る。": 1,
     "終了の確定時に期限通知を登録し、ツール照会のないsessionも解放する。": 1,
-    "解放taskの失敗を記録し、成功済みのtaskを保持しない。": 1,
-    "解放に失敗したbackendを、公開stopが再試行できる所有状態へ戻す。": 1,
-    "記録の所在を表示する公開操作も同じ探索を実行するため回復の手段にならない。": 1
+    "解放taskの失敗を記録し、成功済みのtaskを保持しない。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager_candidates_test.py": {
     "`_agents_server/manager.py`の振る舞いを検証する。": 1,
@@ -1068,8 +1037,7 @@
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager_identity_test.py": {
     "`_agents_server/manager.py`の振る舞いを検証する。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "重複したbackend初期化は永続化前に失敗し、既存の登録と結果を保持する。": 1
+    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager_kill_test.py": {
     "Codexのturn_idの待機が上限を超えた場合は、中断要求を未配送として報告する。": 1,
@@ -1085,50 +1053,8 @@
   "agent-toolkit/agent_toolkit/_agents_server/manager_messages_test.py": {
     "`_agents_server/manager.py`の振る舞いを検証する。": 1,
     "reply失敗時は直前の進捗を保持し、replyが開始済みか開始の成否が曖昧な場合だけ破棄する。": 1,
-    "stop=true後の再開は未回収であれば期限後も直前結果を返す。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
     "配送後に実行失敗したturnの結果を、次の追送のprevious_resultから回収できる。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/manager_registry.py": {
-    "backendの停止で委譲先CLIの終了を確かめられないturnは進行中の可能性があるため、記録を実行中のまま残す。": 1,
-    "現在の稼働状態を確認しても、再試行する破棄の対象は元の所有者・turnのままとする。": 1,
-    "登録簿は委譲先CLIの実在から実行中と解決し、後続のMCPサーバーは所有サーバーを失った実行中として扱う。": 1,
-    "終了済みsessionを破棄し、会話再開用の最小状態だけを保持する。 `stopped_sessions`への在籍は、このプロセスが解放すべきbackend資源を 持たないことを表す。解放後の同期失敗では再発行が同期だけを再試行する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/manager_registry_orphaned_test.py": {
-    "`_agents_server/manager_registry.py`の振る舞いを検証する。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "再起動後の引き継ぎが`thread/read`の元turnと比べられるよう、Codexのturn識別子も登録簿へ残す。": 1,
-    "実行中sessionを持つマネージャーの停止で登録簿と結果ファイルへ終了を公開し、別のマネージャーが再開できる。 停止時に公開しないと登録簿が`running`のまま残り、再起動後の`show`・`send_message`が実行中の可能性として拒否し続け、 委譲元の`atk agents wait`も待機上限での終了を繰り返す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/manager_registry_recovery_test.py": {
-    "`_agents_server/manager_registry.py`の振る舞いを検証する。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "再起動後の最初の待機だけが保存済みの終了時の結果本文を返す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/manager_registry_resolution_test.py": {
-    "`_agents_server/manager_registry.py`の振る舞いを検証する。": 1,
-    "stop=trueで保持した結果は期限到来後も最初の観測へ本文を返す。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "未登録のUUIDを期限切れ識別子と区別し、記録が無いことと復旧手順を返す。 登録簿のレコードは再起動では削除されないため、再起動を原因として案内しない。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/manager_registry_restore.py": {
-    "保持期限を反映し、期限切れsessionの再開状態を返す。": 1,
-    "所有サーバーを失った実行中のsessionなら、回収した通知と待つかkillの案内を持つエラーを送出する。 追送は新しいbackendで会話を再開せず、登録簿へ終了も公開しない。旧委譲先CLIが会話の書込主体を保持しており、 再開は書込主体の競合で失敗するためである。": 1,
-    "所有者のいない`running`の登録簿記録を、turnの終了を確かめられる場合だけ終了として公開する。 登録簿が終了を示さない記録は、別のプロセスがturnを実行している可能性を排除できないため再開しない。 ただし所有側が終了を公開せずに終了した記録は、この拒否を続ける限り回収できない。 そこで次のいずれかの場合に終了を公開し、後続の`show`と`send_message`が通常の復元へ進めるようにする。 1つはengineを問わず、記録された所有プロセスと実行プロセスがすべて存在せず、`resolve`が`interrupted`の 終了と解決した場合である。もう1つは`ORPHAN_TAKEOVER`のengine（Codex）で、所有状態が `session_registry.RunningOwnership.ORPHANED`（記録プロセスを持たない旧形式の記録か、委譲先CLIが実在しない記録） であり、`thread/read`が元turn（記録がない場合は全turn）の終了を示し、それより後に進行中のturnがない場合である。 委譲先CLIが実在する記録（所有サーバーを失った実行中を含む）は引き継がない。 別プロセスで実行中のturnを、専用App Serverの`thread/read`が終了と返すことを観測したためである。 どちらも生存の印が有効な状態ファイルがそのsessionを載せていない（書ける所有者がいない）ことを前提とする。 経過時間だけでは終了と推定しない。照会の失敗と条件の不成立では何もせず、従来の拒否に委ねる。": 1,
-    "期限切れsessionなら中断対象がないことを示す成功応答を返す。": 1,
-    "期限切れsessionの未回収結果を1回だけ返す。": 1,
-    "期限切れ・停止済み・登録簿のsessionの復元と結果回収。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/manager_registry_stop_test.py": {
-    "`_agents_server/manager_registry.py`の振る舞いを検証する。": 1,
-    "killとsend_messageによる結果削除をMCP待機へ誤分類しない。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "期限切れ保持先のsessionも破棄し、一覧非表示の再開状態へ移す。": 1,
-    "状態同期の再発行では成功済みのbackend解放を繰り返さない。": 1,
-    "登録簿の保存失敗でも解放済みを明示し、再発行は状態の同期だけを行う。": 1,
-    "結果を破棄するstopは旧待機対象を解放し、後続sessionの結果待機を妨げない。": 1,
-    "結果公開の失敗後は解放を重ねず同じ本文だけを再公開する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager_resume.py": {
     "CLI内の再試行を所有単位ごと回収し、killと同じ境界で同じ会話を再開する。": 1,
@@ -1142,7 +1068,6 @@
     "別の操作との競合でbackendの再開には着手していない。": 1,
     "利用上限の解除予定時刻を迎えたsessionへ、同じ作業を続ける指示を新しいturnとして送る。 再び拒否された場合はbackendが同じ待機へ戻すため、回数と総時間では打ち切らない。": 1,
     "孫sessionの終了と待機の解除を観測して自動で継続し、保存済みsessionを再開する。": 1,
-    "待機側が旧turnを回収済みとして対象から外す前に、失敗通知を確定する。": 1,
     "所有backendが公開するモデル一覧で、Codexの実受理段を確認する。 呼び出し元セッション・直接の親の明示したeffort要求の監視が段の取得を使う。": 1,
     "期限切れ状態を一意な進行中再開操作へ原子的に移す。": 1,
     "止まっているsessionを再び動かす追送も、マシン全体の同時稼働数の上限に空きが出るまで待つ。": 1,
@@ -1154,8 +1079,6 @@
     "先に終了した子を同じturnの待機で回収した後、残る子の終了で1回だけ再開し、回収済みの子を再び示さない。": 1,
     "子sessionの終了を観測した待機が、killを伴わずに継続指示を1回配送する。": 1,
     "孫sessionの照会中に追跡集合が更新されても、待機の前進が例外で止まらない。 照会の`await`の間に委譲先の出力の追跡が同じ集合へ孫sessionを加えると、集合を直接回す実装は `RuntimeError: Set changed size during iteration`で終わり、待機中の全担当を巻き込む。": 1,
-    "所有側が保持期限で解放した後も、終了時の結果ファイルを第2の根拠に終了と判定する。": 1,
-    "所有者の生存、進行中のturn、照会の失敗、Codex以外のengineでは引き継がず、従来どおり実行中の可能性として拒否する。 引き継ぐと、別のプロセスが実行中のturnへ同じsessionの新しいturnを重ねて起動する。": 1,
     "普通の最終本文を上流へ返しても、子の結果は元の所有者が回収できる。": 1,
     "登録簿と終了時の結果ファイルが消えた後も、背景待機の出力ファイルに終了行がある孫sessionは未観測にしない。": 1,
     "終了済みsessionの再開でも、起動コマンドが失敗する作業ディレクトリでは委譲先を再開しない。": 1,
@@ -1194,13 +1117,9 @@
   "agent-toolkit/agent_toolkit/_agents_server/manager_resume_test.py": {
     "`_agents_server/manager_resume.py`の振る舞いを検証する。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "両engineで、複数turn後に保持期限に達したsessionを再開し、その結果を`atk agents wait`の待機で観測する。": 1,
-    "停止後・保持期限後・所有主体消失後の再開は、配送結果と前後の結果を応答順序によらず分離する。": 1,
-    "再開応答の直後に公開CLIで待つと、登録済みの同じsessionとして待機できる。": 1,
-    "明示rootを受け取る最上位CLIの入力とし、主体不明の委譲先へ読み替えない。": 1
+    "両engineで、複数turn後に保持期限に達したsessionを再開し、その結果を`atk agents wait`の待機で観測する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager_start.py": {
-    "モデル設定の候補を先頭から試し、起動できたturnを返す。 `model_type`は工程別設定または直接指定された候補列を表す。 起動直後にengineの可用性を理由として終了した候補とagyの失敗候補を 除外集合へ加えて次候補へ進む。Claudeの依存読込失敗も型付きの候補不成立として扱う。 engine共通能力の不成立は同じ要求内の同engine候補をすべて除外し、永続記録へ渡さない。 Claude/Codexで候補を変えても結果が変わらない失敗は、そのまま委譲元へ返す。 候補を除外して後続の候補で成立した場合は、除外した候補と除外の根拠を応答へ加える。": 1,
     "起動の本文へ入れる資料を、候補のhostとcwdで解決する。 役割の起動の失敗は、役割文書の配布元と対応付けて起動前に返す。役割文書のない起動は資料を入れない。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager_start_contract_test.py": {
@@ -1210,20 +1129,13 @@
     "Windowsの`os.replace`が返すWinError 5と同じ識別値を持つ置換拒否。": 1,
     "全候補が型付きの事前判定で不成立のとき、候補ごとの理由と次の操作を公開startの失敗で返す。": 1,
     "公開startから候補切替、起動済みsessionの追送、taskの記録配送へつながる契約を検証する。": 1,
-    "指定先への置換だけを、Windowsの継続するアクセス拒否として共通保存の置換段階で失敗させる。": 1,
-    "終了時の表示保存が失敗しても、終了時の結果を残したうえで書込主体の後始末まで進む。": 1,
-    "表示保存の継続失敗後も、公開応答のIDを同じsend_messageへ使える。": 1,
-    "表示射影を一度も保存できない書込主体でも、起動結果・待機登録・終了本文の回収が同じsessionへ届く。 root以外の書込主体（入れ子の委譲）と、応答前に終了したsessionの双方で、 公開応答のID・cwd・委譲元と、CLI待機の登録と終了時の結果を表示ファイルから独立して扱えることを確かめる。": 1,
-    "記録の探索が読取で失敗した場合、警告は例外が保持する探索対象のパスを次の確認先として示す。": 1,
-    "開始後の登録保存だけが失敗してもIDを返し、既存flushで同じ登録を復旧する。": 1
+    "記録の探索が読取で失敗した場合、警告は例外が保持する探索対象のパスを次の確認先として示す。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager_start_lifecycle.py": {
     "初期化の上限超過だけを同じ候補で再試行し、全試行の超過を例外で確定する。 上限超過はbackendがそのsessionの資源を解放してから返るため、再試行は新しい起動として成立する。 上限超過が続けば例外を上位へ返し、engineごとの候補切替条件を適用する。": 1,
     "次候補へ進む前に、可用性の失敗で終了したsessionの全資源を解放する。": 1,
-    "正常時は既存の表示・hook登録を使い、表示へ届かない起動だけを同じ待機登録へ補う。": 1,
     "終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。": 1,
-    "起動直後の可用性失敗を確定するため、上限付きで終了を待つ。 engineの可用性失敗は最初のモデル出力より前に生じるため、モデル出力を観測した時点で待機を打ち切る。 Claudeでは、APIの応答開始（`message_start`）をモデル出力の観測とする。 Weekly limitか5時間の利用上限の解除待ちへ入った時点でも打ち切り、`start`は`running`を返す。 上限内に終了もモデル出力もしないsessionと、打ち切ったsessionは通常の実行中として扱い、 以降は`atk agents wait`が観測する。": 1,
-    "開始済みの情報を公開し、共有状態などの補助的な保存に失敗してもsessionが存在しないとは扱わない。": 1
+    "起動直後の可用性失敗を確定するため、上限付きで終了を待つ。 engineの可用性失敗は最初のモデル出力より前に生じるため、モデル出力を観測した時点で待機を打ち切る。 Claudeでは、APIの応答開始（`message_start`）をモデル出力の観測とする。 Weekly limitか5時間の利用上限の解除待ちへ入った時点でも打ち切り、`start`は`running`を返す。 上限内に終了もモデル出力もしないsessionと、打ち切ったsessionは通常の実行中として扱い、 以降は`atk agents wait`が観測する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager_start_test.py": {
     "`_agents_server/manager.py`の振る舞いを検証する。": 1,
@@ -1234,15 +1146,9 @@
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager_test.py": {
     "`_agents_server/manager.py`の振る舞いを検証する。": 1,
-    "backendの停止かwriterの回収が失敗しても、listener解除とwriterの停止へ到達し、失敗を呼出元へ返す。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "保存された解放失敗を一度観測した後、公開stopから所有資源を再解放できる。": 1,
-    "保持期限の解放中・失敗時は登録簿の資源を保持し、閉鎖成功だけを解放済みとして公開する。": 1,
     "保持期限より前に再開したturnへ、旧turnの解放を遅れて適用しない。": 1,
     "同時停止は同じ失敗を受け取り、再試行成功後の停止は資源へ再送しない。": 1,
-    "後始末の失敗は最初の停止失敗へ注記し、writerを停止する。": 1,
-    "正常終了、本文の例外、起動失敗で監視とwriterとbackendを回収する。": 1,
-    "終了の保持期限到達は照会なしで解放を呼び、後からstopしても重ねて解放しない。": 1,
     "診断・保存の所要によらず、返信の受付を旧turnの保持期限より前へ固定する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/mcp_environment_test.py": {
@@ -1259,11 +1165,8 @@
   "agent-toolkit/agent_toolkit/_agents_server/mcp_tools.py": {
     "Claude CodeがMCPリクエストの`_meta`へ渡す呼び出しのtool_use_id。送達表示を呼び出し単位で区別するために使う。": 1,
     "Codexには会話内modがなく、MCPサーバーとpluginは会話の起動時に読み込まれる。": 1,
-    "Codexの通常MCP起動には会話IDの環境値がない。リクエストのthreadIdを元に既存のrootを確定する。": 1,
     "agents_serverのMCPツールの定義と、MCPサーバーのlifespanおよび依存の確認。": 1,
     "会話内modが応答しない場合（ホストUIのない実行、mod未導入、Codex）の、要求とホストごとの回復操作。": 1,
-    "別世代のshow成功応答へ、実行所有者と照会の受付先を同じ形式で示す。": 1,
-    "同じMCP接続から受けたCodexの会話を、所有者と終了処理ごとに分離する。": 1,
     "委譲先の環境を整え、Claude Agent SDKの依存を読み込んでoptionsを構築できることを確かめる。": 1,
     "標準エラーと永続ファイルへagents_serverの診断ログを出力する。": 1,
     "起動元の仮想環境と会話contextを、以降に起動する委譲先から取り除く。 Claude backendが渡す`ClaudeAgentOptions.env`は継承環境へ重なる仕様であり、 キーの削除を表現できない。Codex backendのApp Server子プロセスも本プロセスの環境を継承する。 このため両方の処理を起動する本プロセスの環境を、起動時に1回だけ整える。": 1
@@ -1286,7 +1189,6 @@
     "起動処理が後続工程より前に、起動元ツールの仮想環境を`VIRTUAL_ENV`と`PATH`から取り除く。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/mcp_tools_test.py": {
-    "killで保留を打ち切って受け取る待機表明にも、再開結果でないことを案内する。": 1,
     "mcp_toolsの基本動作の契約を検証する。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
     "公開`send_message`の応答が、配送した宛先sessionの担当名を`label`で返す。 実行中turnへのsteer、終了後のreply、保持期限の経過後と破棄後の再開の各配送で、 宛先以外のsessionや追送本文から担当名を返すと、委譲元は誤送を応答から検出できない。": 1
@@ -1338,12 +1240,8 @@
     "所有サーバーを失った実行中のsessionへの照会と追送が返す次の操作。待つ操作を先に示し、停止は呼出側の明示操作に限る。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/owner_lost_test.py": {
-    "process-loopの記録は`claude`子プロセスの識別を持ち、process-loopの終了後も子の生存中は終了と解決されない（完成条件7）。": 1,
     "受入テストはMCPツールの関数と共有状態のファイルを直接確かめる。": 1,
-    "委譲先CLIが終了しても回収待ちの子孫が残る間は、`kill`が停止を再試行し、回収までは`interrupted`を公開しない。": 1,
     "待機対象の終了時の結果が旧ルートに残る場合も、新しいルートの`atk agents wait`が回収する（反映内容5）。": 1,
-    "所有サーバーを失った実行中のsessionを、MCPツールの関数とCLIの公開コマンドから各処理へ通して検証する受入テスト。 委譲元のagents_serverが別のルートの新しいプロセスへ替わった後も、旧サーバーの下で委譲先CLIが作業を続ける状況を再現する。 記録プロセス（所有サーバーと委譲先CLI）は実プロセスで表し、旧サーバーの状態ファイルは生存の印が失効した形で残す。 Codexの記録には、専用App Serverの`thread/read`が元turnを終了と返す偽backendを組み合わせる。": 1,
-    "旧ルートの通知は追送の応答確定まで残り、終了結果の競合には巻き込まれない。": 1,
     "未完了の記録はプロセスの有無によらず保持し、完了・回収後は通常の期限で掃引する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/plugin_resource_delivery_test.py": {
@@ -1361,31 +1259,19 @@
   },
   "agent-toolkit/agent_toolkit/_agents_server/registry_ownership_test.py": {
     "テストでは共通監視と所有移管の内部境界を直接検証する。": 1,
-    "公開・解放・中断追記・掃引の更新時点が別OSプロセスとの排他区間にある。": 1,
     "同じ掃引の各回収失敗で対象、例外、次操作、報告先と原本保持を確認する。": 1,
     "所有移管と入れ子待機が同じ登録簿の世代を観測することを検証する。": 1,
-    "旧managerの保持期限callbackは、資源解放中に再開した新ownerの登録を保持する。": 1,
     "登録簿の排他取得に失敗しても原本を保持し、確認操作と報告先を通知する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/resource_snapshot.py": {
-    "計測の失敗をsession処理から隔離し、欠損とその理由もログへ残す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/resource_snapshot_test.py": {
-    "loggerのhandlerの退避と回収は`pytest_plugin`の自動fixtureが行う。": 1,
-    "公開session操作と共有状態の一覧から資源記録の契約を検証する。": 1,
-    "状態欠損とOS値の取得失敗はゼロ件にせず、Windowsのloadは取得せず、sessionの完了は妨げない。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/responses.py": {
     "マシン全体の同時稼働数の上限で待たせた起動だけが持つ。依頼側が待ちの発生と時間を知るために公開する。": 1,
-    "起動の応答のうち委譲元へ公開する項目を返す。 候補を切り替えて成立した起動だけが、除外した候補と採用した候補を加える。 除外した候補のうち実際に作成したsessionは、その識別子も保持する。 切り替えが起きない起動は`session_id`、`status`および起動したsessionが保持する担当名の`label`を返す。 サーバーがroot sessionの識別子を保持する場合は`root_session_id`も加える。 起動直後に失敗で終了した応答は、委譲元が状態値だけで次の行動を決められるよう`next_action`を加える。": 1,
-    "退避元の違いによらず、同じturnの排他回収に成功した本文だけを返す。": 1
+    "起動の応答のうち委譲元へ公開する項目を返す。 候補を切り替えて成立した起動だけが、除外した候補と採用した候補を加える。 除外した候補のうち実際に作成したsessionは、その識別子も保持する。 切り替えが起きない起動は`session_id`、`status`および起動したsessionが保持する担当名の`label`を返す。 サーバーがroot sessionの識別子を保持する場合は`root_session_id`も加える。 起動直後に失敗で終了した応答は、委譲元が状態値だけで次の行動を決められるよう`next_action`を加える。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/responses_test.py": {
     "Codex 0.160.1の記録の`turn_context`行の形（最上位の`type`、`payload`の`model`と`effort`）を写した。": 1,
     "`_agents_server/responses.py`の振る舞いを検証する。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "公開射影は失敗した再開のwriter競合だけに専用の再送条件を付ける。": 1,
-    "旧turnが待機表明でも、新たに配送した入力の再送を促さない。": 1
+    "公開射影は失敗した再開のwriter競合だけに専用の再送条件を付ける。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/result_contract_roles_test.py": {
     "役割taskは状態行・役割固有の固定行・待機・区分付きの続行不能だけを完了として公開する。": 1,
@@ -1396,8 +1282,6 @@
     "共通契約の先頭状態行を持つ返却を、本文と終了状態を保って公開する。": 1,
     "同じsessionへ1回だけ継続し、成功後の最終結果と配送失敗時の本文を保持する。": 1,
     "孫session待機が併存しても、形式回復へ渡す結果を旧本文で上書きしない。": 1,
-    "正常結果と待機はそのまま、不足申告は一度再確認して公開する。": 1,
-    "自由本文の再違反は、元の本文を保ち診断付きの失敗にする。": 1,
     "自由本文の調査結果を公開する境界で、全理由と追加報告を含む共通契約を検査する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/result_projection.py": {
@@ -1406,8 +1290,7 @@
     "保存済みの待機表明に付いたレビュー受領案内だけを、回復して出力するときにも除く。": 1,
     "利用上限の解除待ちでは、種類と解除予定時刻を加えてAPI再試行と区別できるようにする。": 1,
     "完了の形で公開された結果が、再開結果ではなく保留していた待機表明か返す。": 1,
-    "最後の活動からの経過とAPI失敗を公開項目へ射影する。 停滞の判定入力は活動時刻とする。テキスト出力の時刻を判定入力にすると、 ツール呼び出しだけを長時間続ける正常なsessionを停滞と判定し、 委譲元が不要な催促と巻き取りへ進む。 `show`・`list`・`atk agents wait`・`atk agents list`は本関数を共有する。 呼び出し手段ごとに判定入力が分かれると、同じsessionへ異なる停滞の印が返る。": 1,
-    "読者別探索の結果はレビュー担当が受領し、同担当向けの契約で採否を確定する。": 1
+    "最後の活動からの経過とAPI失敗を公開項目へ射影する。 停滞の判定入力は活動時刻とする。テキスト出力の時刻を判定入力にすると、 ツール呼び出しだけを長時間続ける正常なsessionを停滞と判定し、 委譲元が不要な催促と巻き取りへ進む。 `show`・`list`・`atk agents wait`・`atk agents list`は本関数を共有する。 呼び出し手段ごとに判定入力が分かれると、同じsessionへ異なる停滞の印が返る。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/result_projection_test.py": {
     "`_agents_server/result_projection.py`の振る舞いを検証する。": 1,
@@ -1458,8 +1341,7 @@
   },
   "agent-toolkit/agent_toolkit/_agents_server/retained_results.py": {
     "Windowsの非ブロック取得は他の所有者がいる場合にEACCESを返す。": 1,
-    "turn番号と終了時刻で区別した未回収結果の公開・読取・排他回収。": 1,
-    "回収中のCLIを待たず、次の保存で旧名を補う。": 1
+    "turn番号と終了時刻で区別した未回収結果の公開・読取・排他回収。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/retained_results_test.py": {
     "`_agents_server/retained_results.py`の振る舞いを検証する。": 1,
@@ -1502,14 +1384,6 @@
     "同期の登録処理を現行writerへ渡し、応答喪失後の変更を再送しない。": 1,
     "認証済みの世代間接続で、1回の内部操作とその確定結果を交換する。": 1
   },
-  "agent-toolkit/agent_toolkit/_agents_server/service_state.py": {
-    "受信側の既知schemaだけを復元し、同期資源と公開差分cacheは受信側で作る。": 1,
-    "明示した状態型だけを往復し、SessionStateの保存taskを含む内部状態も検収する。": 1,
-    "登録公開の完了を待ってから、保留・期限・追跡・配送段階を損失なく写す。 完了を待つ間に、届いた通知が新しい登録公開を始めることがある。 未保存の登録を写して移譲しないよう、未完了がないことを確かめてから待機なしで写す。 2026-11-17、世代移譲の状態保存の応答を待つ間に始まった公開を写せず、継続指示の実行が失敗した。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/service_state_test.py": {
-    "予約・再開中・再試行連鎖を、稼働中の別世代が読む形式で往復させる。": 1
-  },
   "agent-toolkit/agent_toolkit/_agents_server/service_transport.py": {
     "Connection.closeのclosed判定とCloseHandleは別操作なので、複数threadのcloseを原子的にする。": 1,
     "Windowsでは同じアカウントでも、非昇格のプロセスは別ログオンの昇格プロセス（SSH経由で起動した世代など）を開けない。": 1,
@@ -1538,9 +1412,7 @@
     "通常ファイルと確かめられても本文を開けない場合（読取権限が無い場合など）を、OSとroot実行に依らず再現する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/session_registry_test.py": {
-    "テストでは状態ディレクトリ解決の内部境界を差し替える。": 1,
-    "保持期限へ到達したsessionのレコードを所有主体が解放済みへ置き換える。": 1,
-    "終了を観測した待機処理はレコードを残し、所有主体による破棄だけが解放済みへ置き換える。": 1
+    "テストでは状態ディレクトリ解決の内部境界を差し替える。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/session_state.py": {
     "Claude Code CLIが`session_state_changed`で報告した最新のturn状態（`running`・`idle`・`requires_action`）。": 1,
@@ -1551,14 +1423,12 @@
     "Codex backendの進行中itemと受信時刻を記録し、最後の行動をitem種別と入力の要約で更新する。": 1,
     "Codexのprovider切替待ちかを返す。": 1,
     "Codex接続が購読した子孫thread。通知の振り分けと解放に使い、状態ファイルや再開記録へ射影しない。": 1,
-    "Codex接続先は内部の再開条件だけへ写し、公開状態へ射影しない。": 1,
     "`child_tool_uses`は`agents_server`のツール呼び出しの引数を孫session追跡のために保持する別の責務を持つため統合しない。": 1,
     "`has_pending_auto_resume_targets`は従来どおり追跡集合だけで判定する。": 1,
     "`start`は新しいsessionだけを待つため、turnごとに初期化しない。": 1,
     "backend資源の解放期限。未回収の終了時の結果はこの期限を過ぎても保持する。": 1,
     "engineの可用性失敗は最初のモデル出力より前に生じるため、`start`はこの値で起動直後の終了待ちを打ち切る。": 1,
     "turnをまたいで最新の報告を保持し、turnの開始時に初期化しない（次のturnの開始はCLIが`running`で報告する）。": 1,
-    "turnを実行する委譲先CLIのプロセスの識別。所有するagents_serverの識別とともに登録簿へ公開し、": 1,
     "waitとkillが消費する状態を公開契約へ射影する。": 1,
     "モデル由来の出力（テキスト、思考、ツール呼び出し）を1回以上受信したか。": 1,
     "一度も報告を受けていないsession（Codex backendと、報告を発行しないCLI）では`None`とし、": 1,
@@ -1566,10 +1436,8 @@
     "失敗を観測し、実行中turnの終了を待つ段階を記録する。": 1,
     "失敗を観測した実行中turnの終了待ちかを返す。": 1,
     "待機対象以外の終了と委譲元の`kill`・`send_message`で初期化し、回数では打ち切らない。": 1,
-    "所有側が終了を公開せずに終了した記録を、照会側が全プロセスの不在から終了と判定する入力にする。": 1,
     "新規開始または状態互換性を確認して確定した生成先。状態互換性の照合前に保存した接続先とは区別する。": 1,
     "未完了のツール呼び出し。キーは`tool_use_id`、値はツール名、そのブロックを受信した時刻および入力の1行要約の組とする。": 1,
-    "未完了のツール呼び出しを、開始時刻の昇順で公開項目へ射影する。 委譲元が停滞の可能性を確認する際、1回の照会で長時間のコマンドを実行しているのか 活動そのものが停止したのかを判別できるようにする。 Claude backendは`tool_use`ブロックの記録から、Codex backendは進行中itemから射影する。 1つのsessionはいずれか一方のbackendだけを使うため、両者を同じ項目で返す。 入力の1行要約は`detail`として載せ、要約が空の場合だけこのkeyを置かない。 どのコマンドまたはどのファイルで止まっているかは、ツール名とitem種別だけでは判別できないためである。": 1,
     "背景処理の完了通知にだけ適用する期限を返す。": 1,
     "背景完了待ちの期限を更新し、異なる理由の保留を変更しない。": 1,
     "連続するAPI失敗を記録し、活動時刻を変えずに状態の読者へ通知する。": 1,
@@ -1639,78 +1507,13 @@
     "遅延importを無効にしても、状態契約の初期化前に型の再公開へ入らない。": 1,
     "（`_agents_server/manager.py`のSTART_AVAILABILITY_TIMEOUT）を直列に加えた和が": 1
   },
-  "agent-toolkit/agent_toolkit/_agents_server/state_publication.py": {
-    "SessionStateが所有する登録の差分と通知の状態を、このモジュールで更新する。": 1,
-    "先頭を所有サーバーとする順序契約を保つため、所有サーバーの識別を得られない場合は委譲先CLIも載せない。": 1,
-    "登録簿を更新し、保存不成立でも開始済みのsessionと通知を失わせない。 成功した値だけを公開済みとして覚えるため、次の状態更新・flushでも保存を再試行できる。 この操作だけでは活動時刻を進めない。": 1
-  },
   "agent-toolkit/agent_toolkit/_agents_server/state_resume.py": {
     "Codexの既知の速度だけを公開し、旧形式と他engineの表示を保持する。": 1,
     "要求ごとに確定した配送結果を返す。未配送で終了した要求は開始失敗とする。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/state_test.py": {
-    "Codex backendの進行中itemを、種別・開始時刻と入力の要約として返し、内部IDを保持だけに使う。": 1,
     "agents_server共有プロンプトと状態遷移の契約を検証する。": 1,
     "失敗後の終了待ち・完了・実行中を排他的に表し、開始の識別子を保持する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/status_file.py": {
-    "agents_serverのsession状態を、Claude Codeのstatuslineと`atk agents`のCLIが読む状態ファイルへ出力する。 状態ファイルは書込主体ごとに`<状態ディレクトリ>/<ルートsession識別子>/<書込主体>.json`へ置き、生存の印を定期的に更新する。": 1,
-    "保持期限で本体を解放したsessionの再開状態を返す。稼働中の子孫を持つ祖先の表示に使う。": 1,
-    "同じ名前へ書く別の書込主体の一時ファイルは、列挙の後にrenameで消えることがある。": 1,
-    "回収競合で起動を保留した直接の子。表示だけに使い、登録簿や結果を書かない。": 1,
-    "待機対象sessionの正常な通知を回収する。": 1,
-    "稼働中の子孫を持つsessionは、自身の結果回収と表示期限によらず祖先の行として残す。": 1,
-    "結果の再公開や期限の延長はせず、子孫の終了後の次回flushで通常の判定へ戻る。": 1,
-    "結果の排他回収を待ち、公開台帳をloop上で更新する。": 1,
-    "自身の書込主体が登録した待機対象を明示破棄する。": 1,
-    "自身の状態ファイルと保持期限を超えた通知だけを削除する。 同名のファイルを、生存の印が有効なまま生存中の別プロセスが書いている場合は削除しない。 同じ会話で起動単位が交代し旧起動単位が残ると（Claude Codeの`<会話ID>/root.json`）、削除は旧起動単位が 所有するsessionを状態ファイルから削除し、そのsessionを書ける所有者がいないと誤って判定させるためである。 この場合は自身の射影を`<書込主体>-p<pid>.json`へ書く。": 1,
-    "表示期限後もCLIの詳細表示へ必要な起動情報を結果と共に残す。": 1,
-    "起動時の共有状態の期限掃引の間隔。 掃引は全rootと登録簿の全件を読み、2026-11-19の実測（root 194、登録簿1,605件）で1回0.4〜0.9 CPU秒かかった。 保持期限（7日）に対し1日遅れても回収の結果は変わらないため、ホストのいずれかの起動が1日1回だけ行う。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/status_file_async_test.py": {
-    "保存境界の故障注入と管理中taskの回収を確認する。": 1,
-    "旧snapshotの成功は旧値として覚え、待機中に始めた新turnを続けて保存する。": 1,
-    "登録解放の保存中にCLIが回収した結果を、期限解放の保持処理が再公開しない。": 1,
-    "終了通知の読取待機中にもwriterを動かし、終了時の結果と確定時刻の一貫性を保つ。": 1,
-    "非同期のファイル保存で、置換再試行と状態・終了の競合を検証する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/status_file_failures_test.py": {
-    "status_fileのfailuresの契約を検証する。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "予約flushとheartbeatの置換失敗をスタック・両パス・書込主体・sessionとともに残し、次周期で保存を再開する。": 1,
-    "終了時の結果の保存失敗を、起動応答・直接flush・予約flushで表示失敗と区別し、解消後に結果を保存する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/status_file_heartbeat_test.py": {
-    "status_fileのheartbeatの契約を検証する。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "ルートwriterは自身と保持期限切れの共有ファイルだけを除く。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/status_file_manager_test.py": {
-    "status_fileのmanagerの契約を検証する。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "全候補が利用不能なら、応答へ載せた最後の失敗sessionだけを書く。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/status_file_retention_test.py": {
-    "CLIの`atk agents wait`と同じ`take_result`で、書込主体の外から結果を取得する。": 1,
-    "status_fileのretentionの契約を検証する。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "再出力時点で保持期限を過ぎたsessionを表示対象から除く。": 1,
-    "期限で予約した保存はファイル操作のスレッドを経て完了するため、固定時間でなく状態ファイルの反映を待つ。": 1,
-    "期限到達後はsession表示を除き、未回収の結果を保持する。": 1,
-    "破棄済みsessionから保持した結果も期限到達後に維持する。": 1,
-    "結果を回収した場合の対照として、未回収かつ表示期限内の親は孫の終了後も従来どおり表示に残る。": 1,
-    "表示期限の到達後も、本体を解放したsessionも、稼働中の子孫がある間は表示する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/status_file_sweep_test.py": {
-    "agents_server共有状態の期限掃引テスト。": 1,
-    "root削除の個別失敗が登録簿の掃引を妨げない。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/status_file_test.py": {
-    "API失敗の診断は活動時刻を変えず、CLIが読む状態ファイルへ届く。": 1,
-    "status_fileの基本動作の契約を検証する。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "保持期限を過ぎた書込主体索引をactivate時に回収する。": 1,
-    "同期・非同期の結果保存でエラーだけを伏せ、会話本文と判定コードを保つ。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/task_document_frontmatter_test.py": {
     "起動側の入力契約へ、条件と条件付きの必須入力名を生成する。": 1
@@ -1719,7 +1522,6 @@
     "Claude Codeは初期送信のツール説明とserver instructionsを、設定を変えない状態で各4,096文字に切り詰める": 1,
     "`start`の`mode`が受理する値。`tool_names.START_MODES`と同じ集合を保つ。": 1,
     "modeごとの入力と委譲先へ届く内容は`mode`の引数説明へ置く。": 1,
-    "全体作業契約の指定を受理し、参照を省く軽量taskの公開例。": 1,
     "全体作業契約を配送する通常taskの公開例。": 1,
     "（ツール検索で後から読む説明は16,384文字）。初期送信の上限内に収め、観測と結果受領の手順を先頭に置く。": 1
   },
@@ -1806,7 +1608,6 @@
   "agent-toolkit/agent_toolkit/_agents_server/work_contract_followup_test.py": {
     "Codexメインの識別子を起動時に保持し、会話context除去後も同じ全体記録へ届く。": 1,
     "全体契約の参照を公開startで配送する。 起動時に保持する会話識別子、Managerが解決する委譲元、session登録簿と保存領域を組み合わせ、 明示入力、委譲元の受領済み参照、所有会話の記録の解決順と、解決できない起動の拒否を検証する。": 1,
-    "契約不足では記録先を生成せず未起動を返し、作成後の再発行で同じ全体記録を配送する。": 1,
     "明示した記録の不在・ディレクトリ・UTF-8で読めない内容・相対パスを起動前に拒否し、用意後の再発行で起動する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/work_contract_test.py": {
@@ -2035,7 +1836,6 @@
   },
   "agent-toolkit/agent_toolkit/_atk/lane_activity_test.py": {
     "lane activityの契約を検証する。": 1,
-    "外部ホストの起動だけを有限の実プロセスへ差し替え、CLI・登録・Git・回収は実物を使う。": 1,
     "実行プロセスはworktreeの外で動かし、外部プロセスの使用判定と区別する。": 1,
     "所有側が無応答でも、実行プロセスの終了と結果の回収を両方観測できる終了済みの担当だけは保持の理由にしない。": 1,
     "無応答の所有者を持つ複数登録を理由付きで保持し、解放待機を省いて終了要求と回収結果を返す。 別プロセスが登録簿を書き込み中でも、そのロックを待たずに10秒の上限内で終える。": 1,
@@ -2073,20 +1873,17 @@
     "排他を保持する統合が無いのに残る統合先の中断状態と未commitの変更は、短い更新で拒否して統合先を変えない。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/lane_integration_test.py": {
-    "lane integrationの契約を検証する。": 1,
-    "最終化の途中失敗はGit統合と成功済み保存を繰り返さず、未完了のWI終了から再開する。": 1
+    "lane integrationの契約を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/lane_records.py": {
     "操作ごとの診断を期限付き領域へ置き、既存所有記録へ最新の所在を残す。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/lane_recovery_test.py": {
-    "dirty・稼働中・所有不一致の登録を保持し、途中失敗は同じ回復操作で残りから再開する。": 1,
     "lane recoveryの契約を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/lane_test.py": {
     "laneの契約を検証する。": 1,
     "作成前と環境準備の失敗を登録へ残し、入力を是正して同じ資源から再開する。": 1,
-    "固定作成先に残る未完了の前回資源を上書き・別パスへ回避せず、理由と回復操作を返して再開できる。": 1,
     "移行前のcreateが保存した個別managed-tempの値を再現する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/lane_verification_test.py": {
@@ -4668,10 +4465,6 @@
     "UUIDv7のCodexのthread IDは、Codexの全期間の一覧を読まずに`find_session_record`と同じ記録を返す。": 1,
     "一覧に無いAntigravityの委譲先は、Claude CodeとCodexの保存先を走査し直さずに同じ結果を返す。": 1
   },
-  "agent-toolkit/agent_toolkit/_common/session_registry.py": {
-    "同じ終了turnの再開を1プロセスだけに予約し、ロックは起動前に解放する。 元の終了状態は予約中も保持する。予約したプロセスが消失した場合は次の再開が予約を取得できる。 登録を持たないローカル保持状態は、既存のManager内の再開排他を使う。": 1,
-    "移譲後の旧writerを、保存と同じ登録ロックの中で拒否する。": 1
-  },
   "agent-toolkit/agent_toolkit/_common/session_registry_records.py": {
     "`api`は課金方式を区別する前の保存値で、Claudeバックエンドが再開時に`credits`か`payg`へ読み替える。": 1,
     "`running`の記録で、解決の時点で実在した委譲先CLI。終了の記録では照会しないため空とする。": 1,
@@ -4692,10 +4485,6 @@
     "消費済みの要求との競合や壊れた要求は、CLI側の有限期限と既存掃引で回収する。": 1,
     "終了済みの資源の解放応答を期限まで待ち、保持が必要なら理由を返す。 所有者のプロセスは登録順の先頭であり、解放後も存続する。後続の実行プロセスと、 worktreeのcwd保持は呼出側の再走査と合わせて検収する。": 1,
     "要求の配送中に保持期限か別のstopが解放を完了した場合も、所有側の応答を返す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_common/session_release_test.py": {
-    "別プロセスが1件のsessionの登録簿を書き込み中でも、所有側はその応答を返し、同じ監視が扱う別sessionをロックの保持中に解放する。": 1,
-    "要求後の再開・所有変更を解放せず、解放失敗・残存資源と成功を配送側が区別する。": 1
   },
   "agent-toolkit/agent_toolkit/_common/session_review.py": {
     "Claudeの準備はtranscript指定で始める。記録先のないhook再生入力を実対象へ登録しない。": 1,
@@ -5125,7 +4914,6 @@
     "公開startの起動後に応答を止め、同じ呼出主体だけがshowで回復することを確かめる。": 1,
     "前任IDだけの公開start応答から後任のcwdと待機対象を登録し、後任への追送を通す。": 1,
     "同主体の観測済み記録から新作業を保存する更新だけが、同じロック内で通知を解除する。": 1,
-    "表示保存に失敗した公開start応答から、PostToolUseが所有・cwd・待機登録を記録し、同じsessionへの追送が受理される。": 1,
     "記録する工程種別は、サーバーが各modeの省略時に使う種別と一致する。 writeで種別を省略すると`write`を使うため、shellと同じ`chores_fast`を記録すると工程を別の種別に加算してしまう。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/agents_server_session_advisor.py": {
@@ -5835,11 +5623,7 @@
   "agent-toolkit/agent_toolkit/_hooks/work_contract_session_flow_test.py": {
     "`agents_server`が委譲先を起動した時と同じ起動入力（全体作業契約の全文と引き継ぎ記録先）を登録簿へ置く。": 1,
     "公開hookから既存の作業契約の本文を通知する流れを確認する。": 1,
-    "登録簿に無い委譲先（組み込みの委譲機能の子など）へは、全体作業契約の案内と圧縮後の所在を出さない。": 1,
-    "起動入力に入れた版から更新された全体作業契約を、本文を配らずに版ごとに1回案内し、圧縮後は所在を示す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/work_contract_test.py": {
-    "契約の更新後の実ユーザー発話を数え、初回観測より前を0件と表示しない。": 1
+    "登録簿に無い委譲先（組み込みの委譲機能の子など）へは、全体作業契約の案内と圧縮後の所在を出さない。": 1
   },
   "agent-toolkit/agent_toolkit/_plan/bundle_kinds.py": {
     "ファイル名の末尾。メイン計画は拡張子`.md`だけを持つ。": 1,
@@ -6012,7 +5796,6 @@
   },
   "agent-toolkit/agent_toolkit/_testing/agents_server_fixtures.py": {
     "mcp_toolsを経てMCPライブラリの`logging.basicConfig`を呼ぶため、pytestのログ機能が": 1,
-    "テストが登録した共有リスナーを、テスト終了時に元の集合へ戻す。 `SessionState.touch`のリスナー集合はプロセス全体で共有される。 有効化したままの`StatusFileWriter`が残ると、後続の別モジュールのテストが`touch`を呼んだ時点で 実行中のイベントループを要求して失敗するため、テストごとに登録を元へ戻す。": 1,
     "テストでは共有状態とバックエンドの内部境界、配布物cacheも直接検証する。": 1,
     "ルートロガーを準備する前に読むと、全試験の出力へDEBUGログが混ざる。使う時点で読む。": 1,
     "本モジュールはpytestプラグインの読込時にimportされる。codex_provider_supportは": 1,
@@ -6032,15 +5815,11 @@
     "agents_server.startの利用と結果をClaudeメッセージとして投入する。": 1,
     "turnの結果を送り、実CLIと同じ順序でturn状態を報告する。 Claude Code 2.1.289とClaude Agent SDK 0.2.163の観測では、キューに完了通知が残らない場合は `ResultMessage`の直後に`idle`が届く。turnの終了前に完了通知がキューへ入った場合は`idle`を間に送らず 次のturnを開始し、そのturnの`ResultMessage`の後に`idle`が届く。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "実時間の待機量が不足して自動再開の送信前に打ち切られる。": 1,
     "実行中のturnだけを中断する。 Claude Code CLIはturnを終えた後に受けた中断要求へ`ResultMessage`もtaskの終了通知も返さない （claude_agent_sdk 0.2.161で背景Bashを残してturnを終えた後の`interrupt()`で68秒間観測した）。": 1,
     "待機上限を確定してから引数なしのwaitを発行する。 `wait`は待機上限を入力として受け取らないため、上限の導出結果だけをテスト用の値へ差し替える。": 1,
     "次のturnがキューにない`ResultMessage`の直後に`idle`を発行する（`finish_turn`）。": 1,
-    "状態遷移の観測は経過時間で打ち切る。反復回数で打ち切ると、CPU競合時に": 1,
     "真の場合は実CLIと同じ順序でturn状態を報告する。turnの開始で`running`、": 1,
-    "真の場合は最初のturnの`running`を初期化メッセージより先に送る。CLIはコマンドループの先頭で": 1,
-    "自動再開を観測するテストでは、_STATE_TIMEOUTより長い待機上限をmanager.waitへ与える。": 1,
-    "観測前にwaitが期限切れになると自動再開の送信自体が発生しない。": 1
+    "真の場合は最初のturnの`running`を初期化メッセージより先に送る。CLIはコマンドループの先頭で": 1
   },
   "agent-toolkit/agent_toolkit/_testing/agents_server_status_file_support.py": {
     "Windowsの`os.replace`が返すWinError 5と同じ識別値を持つ置換拒否。": 1,
@@ -6051,7 +5830,6 @@
     "置換元の一時ファイルと置換先を、同じ失敗の診断として読めるかを返す。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/agents_server_support_backends.py": {
-    "Codex App Serverの`thread/read`へ固定のturn一覧を返すか、照会の失敗を返すバックエンド。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
     "再開turnを結果本文付きの失敗として確定する偽バックエンド。": 1,
     "失敗・保留・過負荷を再現する共有backend。": 1,
@@ -6100,8 +5878,7 @@
   },
   "agent-toolkit/agent_toolkit/_testing/agents_server_support_registry.py": {
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "保持期限を過ぎた終了sessionとして、同じmanagerの`send_message`で再開させる。": 1,
-    "所有者が終了を公開せずに終了したCodexの`running`記録を保存する。": 1
+    "保持期限を過ぎた終了sessionとして、同じmanagerの`send_message`で再開させる。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/agents_wait_support.py": {
     "CLIはMCPのツール呼び出しを経由しないため、委譲先の印だけでは縮めない。MCPの待機だけが240秒へ縮める。": 1,
@@ -6149,7 +5926,6 @@
     "CLI 0.166.0で確認済みの断片を使う分類試験。全文の実機観測を主張するfixtureではない。": 1,
     "Codex試験の会話・接続スタブを共有する。": 1,
     "受入仕様の未配送・原因の可能性・解放後の再送条件が案内にある。": 1,
-    "模擬App Serverを実プロセスで起動する実Codex backendと、登録簿を公開する所有managerを用意する。": 1,
     "行を返さないまま待機し続けるストリームのスタブ。": 1,
     "試験が観測する内部境界を準備する。": 1
   },
@@ -6599,15 +6375,12 @@
     "atkの共通起動の判定。期限の候補を探す一時rootの1回の列挙（項目数と、その読取バイト）は、 期限を迎えた対象の処置に要るため件数に比例してよい。": 1,
     "シナリオの機能の確認（必要な処理を省いていないこと）がすべて成り立つときだけ仕事量を返す。": 1,
     "フックの祖先でない無関係なプロセスを`count`個動かす。": 1,
-    "フック本体を起動する。`repeat`回目だけを数える（SessionEndの間隔内の2回目など）。": 1,
     "ユーザーの状態・設定とエージェントの環境変数を外した、合成環境だけを見る環境変数。": 1,
     "代表入口1つ。`judge`は規模ごとの仕事量から合否を決める。": 1,
-    "代表入口。管理サービスの周期処理（`server_tick`）は区間を閉じる巡回を数える。 ホスト全体のプロセス列挙を周期処理へ戻さないことは、`_agents_server/service_context_test.py`の既存の試験も保証する。": 1,
     "判定に使わない時間（秒・CPU）を外した仕事量。": 1,
     "同じプロセス内で数える入口。CPU時間を測れるため、基点とのCPU単価の比較に使う。": 1,
     "同じプロセス内の操作を`work_scenarios.py`で数える。旧版にない入口は`None`の代わりに例外で区別する。": 1,
     "小・中・大の件数。全段（3段階）で線形を超える伸びを判定する。": 1,
-    "性能回帰検査の代表入口と、規模を変えた合成環境。 入口は、検査する版のソース（`agent-toolkit`ディレクトリ）を引数に取り、同じ合成環境で現行・基点・旧版を起動できる。 現場の状態やアカウントの写しは使わず、件数だけを変えた空のファイル・WI・プロセスを置く。 判定の選び方と規模の段階は`docs/development/design-performance-regression.md`にある。": 1,
     "検査する版にその入口がない（旧版の起動不能）。退行の検出には数えない。": 1,
     "測った仕事量をOS別に記録する（判定とは別に、後から規模ごとの推移を比べるため）。": 1,
     "無関係な会話のroot、登録簿、hook状態を`size`件ずつ置く。": 1,
@@ -6638,17 +6411,12 @@
     "atkの共通起動。期限前の管理対象を、2回目以降の起動で検証し直さないこと。": 1,
     "stdio起動単位の寿命監視（撤去済みの旧入口）。同じ監視時間での子孫の列挙の回数を数える。": 1,
     "プロセスのCPU時間とファイルI/O（回数・バイト）。時間に左右されるCPUは参考値として返す。": 1,
-    "ランチャーが探す準備済みの共有依存環境を、試験を動かしている仮想環境へのリンクで作る。 依存の同期（ネットワークと時間を要する）を省き、旧版と現行版のランチャーを同じPythonで比べるための準備である。 指定したソースの`plugin_environment`が選ぶ場所に、`pyvenv.cfg`の写しと実行ファイル・site-packagesへのリンクを置く。": 1,
     "列挙されたディレクトリの項目数。全件の走査を、列挙の回数ではなく見た件数で数える。": 1,
-    "区間を閉じる巡回（最も仕事の多い巡回）を数えるため、それまでの巡回は数えずに進める。": 1,
     "性能回帰検査の同一プロセスのシナリオ。旧版と現行版のどちらのソースでも動くよう、単独のスクリプトとして起動する。 使い方: `python work_scenarios.py <agent-toolkitのディレクトリ> <シナリオ> <作業ディレクトリ> <件数>` 指定したソースの`agent_toolkit`を読み込み、準備は数えずに行い、測る操作の仕事量だけを監査フックで数える。 結果は1行のJSON（`counts`と、必要な処理を保ったことの確認`checks`）で標準出力へ書く。 旧版にない入口は終了コード3（起動不能）で返し、検出の失敗と区別する。": 1,
     "無関係な会話のroot、登録簿、hook状態を`size`件ずつ置く（期限前なので回収されない）。": 1,
     "版ごとの状態rootの決め方に従い、その版が掃引する場所へ置く。": 1,
     "現行版は期限の到来した掃引を切り離した子で行うため、回収の完了を待つ。": 1,
     "監査フックで数える、時間とホストの負荷に左右されない仕事量の項目。": 1,
-    "管理サービスのイベント1件（稼働担当1件の状態変化の反映）。担当数に比例する投影の書込だけを許す。": 1,
-    "管理サービスの周期処理1巡（状態の投影の定期書込と負荷の区間計測）。担当数に比例する投影の書込だけを許す。": 1,
-    "管理サービスの起動（状態ファイルの書込の有効化）。2回目の起動が共有状態の全件を見ないこと。": 1,
     "試験の隔離が止めた自動掃引を、この入口の対象として有効に戻す。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/xdist_stop.py": {
@@ -8247,10 +8015,6 @@
     "実PowerShellがpytest相当の成否を最終ログとstep終了コードの両方へ保持する。": 1,
     "導入stepの実PowerShellがnpm失敗・CLI不在・版不一致を非0にし、成功時だけPATHを配送する。": 1,
     "必須checkの`test-windows`は境界テストと初回導入の両jobを待ち、両方の成功だけを成功にする。": 1
-  },
-  "claude_statusline_invariant_test.py": {
-    "statusline（`rust/claude-statusline/`）が他の領域と共有する契約の一致を検証する。 - agent-toolkitの`status_file.py`が書く状態ファイルの版・期限・キー・状態ディレクトリの構成が、 Rust側のテストも読むfixture`rust/claude-statusline/testdata/agents_server_state.json`と一致する - `release-statusline.yaml`が公開する配布物の名前が、`pytools/_internal/setup_statusline_binary.py`の取得する名前と一致する": 1,
-    "書き込み側の版・ハートビートの期限・キーがstatuslineの読み取り側と共有するfixtureと一致する。 書き込み側だけを変えると、statuslineは版の不一致か必須キーの欠落でその状態ファイルの行を表示しなくなる。": 1
   },
   "completions/_pytools.bash": {
     "": 1,
@@ -11039,7 +10803,6 @@
   },
   "rust/claude-statusline/src/agents_server/tests.rs": {
     "/": 1,
-    "/ agent-toolkitの`status_file.py`と共有する状態ファイルの契約。": 1,
     "/ 同じfixtureをリポジトリ直下の`claude_statusline_invariant_test.py`が書き込み側と比べる。": 1,
     "/ 版・期限・キー・状態ディレクトリの構成の一方だけを変えると、どちらかのテストが失敗する。": 1
   },

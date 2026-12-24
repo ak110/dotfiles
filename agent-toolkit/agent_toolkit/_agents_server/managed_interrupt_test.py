@@ -17,11 +17,11 @@ from agent_toolkit._common import (
     runtime_environment,
     service_distribution,
     session_layout,
-    session_registry,
     state_paths,
 )
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing.service_index_support import own_as
+from agent_toolkit._testing import legacy_registry
+from agent_toolkit._testing.legacy_registry import own_as
 
 pytestmark = [pytest.mark.usefixtures("agents_server_isolation"), pytest.mark.timeout(30)]
 
@@ -50,9 +50,9 @@ def _environment(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def _publish(session_id: str, launcher: str) -> None:
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd="/work",
         turn_seq=1,

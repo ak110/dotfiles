@@ -5,7 +5,6 @@ from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import engine_types
 from agent_toolkit._common.agents_server_tools import StartMode
-from agent_toolkit._common.process_identity import ProcessPayload
 from agent_toolkit._common.startup_features import StartupProfile
 
 type Status = Literal["starting", "running", "completed", "failed", "interrupted"]
@@ -170,9 +169,8 @@ type BackendReply = engine_types.DeliveryResult
 
 
 class Delivered(TypedDict):
-    delivery: Literal["reply_started", "reply_failed", "reply_duplicate", "reply_ambiguous", "steered", "queued"]
+    delivery: Literal["reply_started", "reply_failed", "reply_ambiguous", "steered", "queued"]
     label: str | None
-    delivery_evidence: NotRequired[dict[str, str]]
     error: NotRequired[object]
     previous_result: NotRequired[Mapping[str, object] | None]
     root_session_id: NotRequired[str]
@@ -195,9 +193,7 @@ class ResultState(TypedDict):
 
 class Kill(ResultState):
     kill_requested: bool
-    stop_skipped_reason: NotRequired[str]
     next_action: NotRequired[str]
-    stopped_processes: NotRequired[list[ProcessPayload]]
     error: NotRequired[object]
 
 

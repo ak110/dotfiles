@@ -13,9 +13,9 @@ import pytest
 from agent_toolkit._agents_server import launch_requests, mcp_tools, result_contract, resume_waits, tool_descriptions
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
-from agent_toolkit._common import session_registry, task_documents
+from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _actionable_message,
     _manager_with_fake,
@@ -128,8 +128,8 @@ async def test_every_delivery_path_wraps_body_with_sender_label(
         await manager.send_message(session_id, "継続本文", timeout=1)
 
         session = manager.sessions[session_id]
-        session_registry.publish(
-            "child-session", state=session_registry.PublicationState.RESULT_COMPLETED, engine=engine, cwd=str(tmp_path)
+        legacy_registry.publish(
+            "child-session", state=legacy_registry.PublicationState.RESULT_COMPLETED, engine=engine, cwd=str(tmp_path)
         )
         session.live_child_session_ids.add("child-session")
         resume_waits.begin_auto_resume_wait(

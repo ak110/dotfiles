@@ -22,8 +22,8 @@ from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_
 from agent_toolkit._atk import antigravity_usage, claude_connection, config_resolution
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk.loop import cli, orchestrator_identity, state_file
-from agent_toolkit._common import claude_quota_guard, session_registry
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._common import claude_quota_guard
+from agent_toolkit._testing import legacy_registry, limit_policies
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
@@ -47,9 +47,9 @@ def _observe(monkeypatch: pytest.MonkeyPatch, hours: float, percent: float) -> i
 
 
 def _publish(session_id: str, launcher: str, model_type: str = "execute") -> None:
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd="/work",
         model_type=model_type,

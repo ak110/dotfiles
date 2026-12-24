@@ -5,9 +5,10 @@ import json
 import pytest
 
 from agent_toolkit._agents_server import shared_layout, shared_roots, wait_targets
-from agent_toolkit._common import session_registry, session_state
+from agent_toolkit._common import session_state
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._hooks import posttooluse, stop
+from agent_toolkit._testing import legacy_registry
 
 
 def test_wait_result_keeps_running_target_until_continuation_is_owned(monkeypatch, capsys):
@@ -18,7 +19,7 @@ def test_wait_result_keeps_running_target_until_continuation_is_owned(monkeypatc
     monkeypatch.setattr(shared_roots, "resolve_wait_identity", lambda *_args, **_kwargs: identity)
     monkeypatch.setattr(shared_roots, "resolve_conversation_root_session_id", lambda *_args, **_kwargs: root)
     wait_targets.retain_wait_targets(root, "root.json", [remote])
-    session_registry.publish(remote, state=session_registry.PublicationState.PENDING_RUNNING, cwd="/test")
+    legacy_registry.publish(remote, state=legacy_registry.PublicationState.PENDING_RUNNING, cwd="/test")
     session_state.update_state(
         local,
         lambda state: {
@@ -56,7 +57,7 @@ def test_wait_result_keeps_running_target_until_continuation_is_owned(monkeypatc
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     assert not stop.evaluate(json.dumps({"session_id": local, "last_assistant_message": f"待機中: {remote}"}))
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION")
-    session_registry.publish(remote, state=session_registry.PublicationState.RESULT_COMPLETED, cwd="/test")
+    legacy_registry.publish(remote, state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd="/test")
     assert stop.evaluate(payload) == {"terminalSequence": "\a"}
 
 

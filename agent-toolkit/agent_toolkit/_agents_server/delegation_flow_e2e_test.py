@@ -16,7 +16,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import mcp_tools, shared_roots
 from agent_toolkit._common import session_registry
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _conversation_records, _service, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, ended
@@ -81,16 +81,16 @@ async def test_wait_reports_a_worker_left_by_a_crashed_service(
     async with _service(tmp_path) as (manager, writer, _backend):
         manager_conversation.use(monkeypatch, manager)
         session_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore"))["session_id"]
-        await writer.flush_async()
+        writer.flush()
         exited = {"pid": 2**22 - 1, "create_time": 1.0}
         if abandoned:
             status = tmp_path / "agents-server" / "root-session" / "root.json"
             payload = json.loads(status.read_text(encoding="utf-8"))
             payload.update(heartbeat_at="2026-01-01T00:00:00+09:00", writer_process=exited)
             status.write_text(json.dumps(payload), encoding="utf-8")
-        session_registry.publish(
+        legacy_registry.publish(
             session_id,
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="codex",
             cwd=str(caller),
             turn_seq=1,
@@ -121,7 +121,7 @@ async def test_notice_sent_with_a_provisional_id_reaches_the_caller(
     async with _service(tmp_path) as (manager, writer, _backend):
         manager_conversation.use(monkeypatch, manager)
         session_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore"))["session_id"]
-        await writer.flush_async()
+        writer.flush()
         shared_roots.write_host_alias("root-session", provisional, session_id, tmp_path)
         with monkeypatch.context() as delegated:
             delegated.delenv("CLAUDE_CODE_SESSION_ID")

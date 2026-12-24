@@ -6,12 +6,10 @@ import functools
 import logging
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     admission,
-    antigravity,
     backends,
     child_registry_reads,
     claude,
@@ -20,13 +18,11 @@ from agent_toolkit._agents_server import (
     configured_model,
     launch_prompts,
     launch_requests,
-    manager_registry,
     manager_types,
+    responses,
     result_contract,
     resume_waits,
-    shared_layout,
     turn_state,
-    wait_journal,
 )
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery, child_delivery_error
 from agent_toolkit._agents_server.cli_turn import CliTurnManager
@@ -44,22 +40,22 @@ from agent_toolkit._agents_server.resume_waits import (
     cli_turn_may_continue,
     finalize_pending_result,
     has_pending_auto_resume_targets,
-    is_background_completion_wait,
     is_final_response_with_unobserved_children,
 )
 from agent_toolkit._agents_server.session_errors import AdmissionWaitCancelled
-from agent_toolkit._agents_server.state import PreviousResult, ResumePrompt, SessionResumeState, SessionState
+from agent_toolkit._agents_server.state import ResumePrompt, SessionResumeState, SessionState
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_wait_background_outputs_async
 from agent_toolkit._atk import claude_connection, codex_connection
 from agent_toolkit._common import (
     connection_limit,
+    delivery_class,
     payg_spending,
     session_registry,
     startup_features,
 )
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
-from agent_toolkit._common.delivery_class import RESENDABLE
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
@@ -79,15 +75,37 @@ def note_admission_wait(session: SessionState, ticket: admission.Admission) -> N
 class ResumeDeferred(ActionableError):
     """別の操作との競合でbackendの再開には着手していない。"""
 
-    delivery_class = RESENDABLE
+    delivery_class = delivery_class.RESENDABLE
 
 
-class ResumeClaimBusy(ResumeDeferred):
-    """backendの再開より前に、別の処理が再開を確保していた。  pyfltr: allow-comment"""
-
-
-class ManagerResume(manager_registry.ManagerRegistry):
+class ManagerResume(responses.ManagerResponses):
     """孫sessionの終了と待機の解除を観測して自動で継続し、保存済みsessionを再開する。"""
+
+    async def _get_session(self, session_id: str) -> SessionState:
+        if self._resolve_expired_session(session_id) is not None:
+            raise delivery_class.mark(
+                ActionableError(f"session retention expired: {session_id}", next_action=responses.EXPIRED_SESSION_NEXT_ACTION),
+                delivery_class.RESENDABLE,
+            )
+        if (session := self.sessions.get(session_id)) is None:
+            raise delivery_class.mark(
+                ActionableError(
+                    Check.MISTAKE.explain(f"unknown session: {session_id}"), next_action=responses.UNKNOWN_SESSION_NEXT_ACTION
+                ),
+                delivery_class.REJECTED,
+            )
+        return session
+
+    def _resolve_expired_session(self, session_id: str) -> SessionResumeState | None:
+        """保持期限を反映し、期限切れsessionの再開状態を返す。  pyfltr: allow-comment"""
+        session = self.sessions.get(session_id)
+        if (
+            session is not None
+            and session.retention_deadline is not None
+            and asyncio.get_running_loop().time() >= session.retention_deadline
+        ):
+            self._expire_session(session_id)
+        return self.expired_sessions.get(session_id)
 
     async def _effort_catalog(self, engine: str) -> list[dict[str, Any]]:
         """所有backendが公開するモデル一覧で、Codexの実受理段を確認する。
@@ -109,9 +127,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
         result_recovery: bool = False,
         codex_provider_retry: bool = False,
         child_delivery: ChildCompletionDelivery | None = None,
-        delivery_id: str | None = None,
     ) -> manager_types.BackendReply:
-        await run_file_operation(connection_limit.require_session_scope, session.session_id, self._state_root())
+        await run_file_operation(connection_limit.require_session_scope, session.session_id)
         if limit := connection_limit.current():
             kind = (
                 session.claude_connection
@@ -121,10 +138,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
             limit.require_match(session.engine, kind)
         backend = self._backend(session.engine)
         if result_recovery and isinstance(backend, CliTurnManager):
-            cli_recovery = True
             send = backend.recover_result_contract
         else:
-            cli_recovery = False
             send = (
                 functools.partial(backend.send_message, provider_retry=True)
                 if codex_provider_retry and isinstance(backend, codex.AppServerManager)
@@ -134,7 +149,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         if session.status != "running":
             launcher_id = await run_file_operation(self.launcher_session_id)
             try:
-                ticket = await admission.acquire(launcher_id, state_root=self._state_root(), model_type=session.model_type)
+                ticket = await admission.acquire(launcher_id, model_type=session.model_type)
             except asyncio.CancelledError as exc:
                 raise AdmissionWaitCancelled(*exc.args) from exc
         try:
@@ -149,10 +164,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             )
             body = prefix.apply(prompt)
             if child_delivery is None:
-                if not cli_recovery and isinstance(backend, antigravity.AntigravityManager):
-                    result = await backend.send_message(session, body, delivery_id=delivery_id)
-                else:
-                    result = await send(session, body)
+                result = await send(session, body)
             else:
                 assert isinstance(backend, claude.ClaudeServerManager)
                 result = await backend.send_message(session, body, child_delivery=child_delivery)
@@ -164,11 +176,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
         if ticket is not None:
             note_admission_wait(session, ticket)
         return result
-
-    async def _child_result_is_terminal(self, session_id: str) -> bool:
-        if self._status_writer is None or not shared_layout.valid_session_id(session_id):
-            return False
-        return (await run_file_operation(self._status_writer.read_result, session_id)) is not None
 
     async def _advance_child_session_wait(self, session: SessionState) -> None:
         """保留中の結果を、孫sessionの終了・過負荷と利用上限の待機の経過または保持期限に応じて進める。"""
@@ -193,14 +200,11 @@ class ManagerResume(manager_registry.ManagerRegistry):
     ) -> None:
         async def deliver() -> None:
             try:
-                delivery = await self._send_with_resources(session, prompt, child_delivery=attempt)
+                await self._send_with_resources(session, prompt, child_delivery=attempt)
             except Exception as error:  # noqa: BLE001  # 失敗を配送記録へ保持する
                 attempt.cause = attempt.cause or child_delivery_error(error)
                 if attempt.outcome == "sent" and not attempt.settled:
                     attempt.outcome = "unconfirmed"
-            else:
-                if attempt.settled:
-                    await self._discard_automatic_reply(session, delivery)
             if attempt.settled:
                 return
             if attempt.outcome == "unconfirmed":
@@ -333,75 +337,24 @@ class ManagerResume(manager_registry.ManagerRegistry):
             )
             for session_id in live_children
         }
-        writer = self._status_writer
-        tracked_turns = {
-            child_id: entry.recorded_turn_seq
-            for child_id, entry in resolutions.items()
-            if entry.recorded_turn_seq is not None
-            and entry.phase in session_registry.END_PHASES | session_registry.RELEASED_PHASES
-        }
-        delivered: set[str] = set()
-        if writer is not None and tracked_turns and shared_layout.valid_session_id(session.session_id):
-            # 案内の記録は子の結果の待ち行列のroot（移譲後も起動元のroot）にある。  # pyfltr: allow-comment
-            by_root: dict[str, dict[str, int]] = {}
-            for child_id, turn in tracked_turns.items():
-                queue_root = resolutions[child_id].owner_root_session_id or writer.root_session_id
-                by_root.setdefault(queue_root, {})[child_id] = turn
-            for queue_root, turns in by_root.items():
-                journal = wait_journal.journal_path(queue_root, self._state_root())
-                delivered |= await run_file_operation(wait_journal.delivered_turns, journal, turns, session.session_id)
-            for child_id in sorted(delivered):
-                current = await run_file_operation(session_registry.resolve, child_id)
-                if session.pending_result is not own_pending:
-                    return
-                if current.phase is session_registry.Phase.RESUMING or current.recorded_turn_seq != tracked_turns[child_id]:
-                    delivered.remove(child_id)
-                    continue
-                if session.engine == "claude" and not still_tracking(child_id):
-                    delivered.remove(child_id)
-                    continue
-                session.live_child_session_ids.discard(child_id)
-                session.discard_child_completions((child_id,))
         if session.pending_result is not own_pending:
             return
 
         if not cli_turn_may_continue(session) and is_final_response_with_unobserved_children(session):
             self._publish_pending_result(session)
             return
-        if (
-            delivered
-            and own_pending is not None
-            and is_background_completion_wait(session)
-            and not has_pending_auto_resume_targets(session)
-            and not session.terminal_child_session_ids
-            and not session.codex_terminal_subagent_thread_ids
-            and not session.codex_self_message_observed
-            and not result_contract.is_session_wait_statement(session, own_pending.get("agent_message"))
-        ):
-            self._publish_pending_result(session)
-            return
         terminal = {
-            session_id
-            for session_id, resolution in resolutions.items()
-            if resolution.phase in session_registry.END_PHASES and session_id not in delivered
+            child
+            for child, resolution in resolutions.items()
+            if resolution.phase in session_registry.END_PHASES and still_tracking(child)
         }
-        unobserved: set[str] = set()
-        for session_id, resolution in resolutions.items():
-            if session_id in delivered or resolution.phase not in {
-                session_registry.Phase.MISSING,
-                session_registry.Phase.UNREADABLE,
-                *session_registry.RELEASED_PHASES,
-            }:
-                continue
-
-            if await self._child_result_is_terminal(session_id):
-                terminal.add(session_id)
-                continue
-            unobserved.add(session_id)
-        if session.engine == "claude" and session.pending_result is not own_pending:
-            return
-        terminal = {child for child in terminal if still_tracking(child)}
-        unobserved = {child for child in unobserved if still_tracking(child)}
+        unobserved = {
+            child
+            for child, resolution in resolutions.items()
+            if resolution.phase
+            in {session_registry.Phase.MISSING, session_registry.Phase.UNREADABLE, *session_registry.RELEASED_PHASES}
+            and still_tracking(child)
+        }
         for session_id in terminal:
             session.live_child_session_ids.discard(session_id)
             session.record_child_completion(session_id)
@@ -466,7 +419,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
 
             session.discard_child_completions(identifiers)
             session.codex_terminal_subagent_thread_ids.difference_update(identifiers)
-            await self._discard_automatic_reply(session, delivery)
             return
 
         # 保留対象が背景taskの終了だけで消えた場合は確定しない。backendはその終了に続く再開turnの結果で
@@ -638,7 +590,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         )
         finalize_pending_result(session, touch=False, keep_resume_chain=True)
         try:
-            delivery = await self._send_with_resources(session, prompt)
+            await self._send_with_resources(session, prompt)
         except Exception as exc:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
             clear_overload_resume(session)
             session.status = pending_result["status"]
@@ -648,7 +600,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
             session.touch()
             return
         session.api_error = None
-        await self._discard_automatic_reply(session, delivery)
 
     async def _resume_after_usage_limit(self, session: SessionState) -> None:
         """利用上限の解除予定時刻を迎えたsessionへ、同じ作業を続ける指示を新しいturnとして送る。
@@ -671,7 +622,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             return
         finalize_pending_result(session, touch=False, keep_resume_chain=True)
         try:
-            delivery = await self._send_with_resources(session, prompt)
+            await self._send_with_resources(session, prompt)
         except Exception as exc:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
             clear_usage_limit_wait(session)
             session.status = pending_result["status"]
@@ -680,35 +631,16 @@ class ManagerResume(manager_registry.ManagerRegistry):
             session.record_turn_completed()
             session.touch()
             return
-        await self._discard_automatic_reply(session, delivery)
-
-    async def _discard_automatic_reply(self, session: SessionState, delivery: manager_types.BackendReply) -> None:
-        previous = delivery.get("previous_result")
-        if self._status_writer is not None and isinstance(previous, PreviousResult) and (end := previous.end) is not None:
-            await self._status_writer.delete_result_async(session.session_id, collector="auto-resume", expected_end=end)
-
-    async def _claim_resume(self, resume_state: SessionResumeState) -> bool:
-        return await run_file_operation(
-            session_registry.claim_resume, resume_state.session_id, resume_state.turn_seq, state_root=self._state_root()
-        )
 
     async def _run_resume(
         self,
         resume_state: SessionResumeState,
         prompt: ResumePrompt,
-        on_failure: Callable[[str, Exception], Awaitable[None]] | None = None,
     ) -> SessionState:
         """backendの再開を完了し、失敗時だけ再試行用状態を復元する。"""
         session_id = resume_state.session_id
-        await run_file_operation(connection_limit.require_session_scope, session_id, self._state_root())
-        claimed = False
+        await run_file_operation(connection_limit.require_session_scope, session_id)
         try:
-            claimed = await self._claim_resume(resume_state)
-            if not claimed:
-                raise ResumeClaimBusy(
-                    f"同じsessionの再開が別の処理で進行しています: {session_id}",
-                    next_action="同じ`session_id`を`show`で確認し、`atk agents wait`で終了を観測する",
-                )
             backend = self._backend(resume_state.engine)
             # 同じプロセスで止めた会話は送達記録を引き継ぎ、保存状態から復元した会話は最初の入力で送る。  pyfltr: allow-comment
             prompt.deliveries = ContextDeliveries(resume_state.context_deliveries)
@@ -740,7 +672,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
             # 止まっているsessionを再び動かす追送も、マシン全体の同時稼働数の上限に空きが出るまで待つ。
             ticket = await admission.acquire(
                 await run_file_operation(self.launcher_session_id),
-                state_root=self._state_root(),
                 model_type=resume_state.model_type,
             )
             try:
@@ -775,7 +706,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 session.status = "running"
             session.announced = True
             session.touch()
-            await session.drain_registration()
             _LOG.info(
                 "session_transition event=resume session_id=%s writer=mcp-manager status=%s turn_seq=%d",
                 session.session_id,
@@ -783,24 +713,15 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 session.turn_seq,
             )
             return session
-        except BaseException as error:
+        except BaseException:
             if session_id not in self.sessions:
                 self.expired_sessions[session_id] = resume_state
-            if on_failure is not None and isinstance(error, Exception):
-                # 待機側が旧turnを回収済みとして対象から外す前に、失敗通知を確定する。
-                await on_failure(session_id, error)
             raise
         finally:
-            try:
-                if claimed:
-                    await run_file_operation(
-                        session_registry.release_resume_claim, session_id, resume_state.turn_seq, state_root=self._state_root()
-                    )
-            finally:
-                prompt.close()
-                pending = self._pending_resumes.get(session_id)
-                if pending is not None and pending.task is asyncio.current_task():
-                    self._pending_resumes.pop(session_id, None)
+            prompt.close()
+            pending = self._pending_resumes.get(session_id)
+            if pending is not None and pending.task is asyncio.current_task():
+                self._pending_resumes.pop(session_id, None)
 
     @staticmethod
     def _consume_resume_exception(task: asyncio.Task[SessionState]) -> None:
@@ -812,17 +733,14 @@ class ManagerResume(manager_registry.ManagerRegistry):
         resume_state: SessionResumeState,
         prompt: str,
         previous_result: manager_types.StoppedResult | None,
-        *,
-        on_failure: Callable[[str, Exception], Awaitable[None]] | None = None,
     ) -> tuple[PendingResume, int]:
         """期限切れ状態を一意な進行中再開操作へ原子的に移す。"""
         session_id = resume_state.session_id
         if session_id in self._force_stopping:
             raise ResumeDeferred("強制停止中のため再開は未配送です", next_action="強制停止の結果を確認してから追送する")
         self.expired_sessions.pop(session_id, None)
-        self.stopped_sessions.pop(session_id, None)
         resume_prompt = ResumePrompt(prompt)
-        task = asyncio.create_task(self._run_resume(resume_state, resume_prompt, on_failure))
+        task = asyncio.create_task(self._run_resume(resume_state, resume_prompt))
         if task.done() and not task.cancelled() and task.exception() is not None:
             task.result()
         pending = PendingResume(
@@ -860,8 +778,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         if session is None or session.turn_seq <= resume_state.turn_seq:
             identifier = resume_state.session_id
             if session is None:
-                self.expired_sessions.pop(identifier, None)
-                self.stopped_sessions[identifier] = resume_state
+                self.expired_sessions[identifier] = resume_state
             if self._pending_resumes.get(identifier) is pending:
                 self._pending_resumes.pop(identifier, None)
             await self._notify_waiters()
@@ -893,8 +810,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
         """
         await self._wait_for_resource_release(resume_state.session_id)
         await launch_requests.reject_stale_role_reply(resume_state)
-        if previous_result and self._status_writer is not None and not self._is_registry_resume_state(resume_state):
-            await self._status_writer.retain_result_async(resume_state)
         pending, ticket = self._start_resume(
             resume_state,
             prompt,

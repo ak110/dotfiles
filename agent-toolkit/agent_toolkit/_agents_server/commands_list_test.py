@@ -14,9 +14,10 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import commands, delegation_ownership, retained_results, shared_layout, shared_roots
+from agent_toolkit._agents_server import commands, delegation_ownership, shared_layout, shared_roots
 from agent_toolkit._atk import environment
 from agent_toolkit._common import session_activity, session_registry, state_paths
+from agent_toolkit._testing import legacy_status_files
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 
 
@@ -265,7 +266,7 @@ def test_list_and_show_follow_only_the_transferred_writer(
             "finalized_at": datetime.datetime.now(datetime.UTC).isoformat(),
             "agent_message": f"{root}/{writer}",
         }
-        retained_results.publish_result(shared_layout.results_directory(root, tmp_path) / "pending.json", result)
+        legacy_status_files.publish_result(shared_layout.results_directory(root, tmp_path) / "pending.json", result)
 
     for flags, expected in [([], {"live", "pending"}), (["--include-terminated"], {"live", "pending", "collected"})]:
         with pytest.raises(SystemExit, match="^0$"):

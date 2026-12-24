@@ -13,7 +13,6 @@ from agent_toolkit._agents_server import (
     direct,
     legacy_service,
     notify,
-    retained_results,
     service_handoff,
     service_start_requests,
     shared_layout,
@@ -21,6 +20,7 @@ from agent_toolkit._agents_server import (
     wait_output,
 )
 from agent_toolkit._agents_server import delegation_ownership as ownership
+from agent_toolkit._agents_server.caller_conversation import CallerConversation
 from agent_toolkit._common import (
     registry_index,
     runtime_environment,
@@ -29,6 +29,7 @@ from agent_toolkit._common import (
     state_paths,
 )
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import legacy_registry, legacy_status_files
 from agent_toolkit._testing.agents_wait_support import _write_own_status
 
 
@@ -247,8 +248,7 @@ def test_successor_reclaims_children_only_from_an_ended_predecessor(tmp_path, mo
     monkeypatch.setattr(session_activity, "root_activity", lambda key, **_: {"status": statuses.get(key, "不明")})
 
     async def scenario():
-        manager = Mock()
-        manager.status_owner.return_value = (None, None)
+        manager = CallerConversation(shared_roots.StatusFileIdentity("middle", "root.json", None), {})
         handoff = _handoff(tmp_path)._handoff_sessions
         with pytest.raises(ActionableError, match="稼働中"):
             await handoff("middle", manager, predecessor="former", identifier=None)
@@ -257,10 +257,11 @@ def test_successor_reclaims_children_only_from_an_ended_predecessor(tmp_path, mo
             await handoff("middle", manager, predecessor="former", identifier=None)
         statuses["former"] = "終了"
         result = await handoff("middle", manager, predecessor="former", identifier="left")
-        assert result == {"sessions": [{"session_id": "left", "owner": "middle"}], "skipped": []}
+        assert result["sessions"] == [{"session_id": "left", "owner": "middle"}] and not result["skipped"]
         handoff = _handoff(tmp_path)._handoff_sessions
         moved = await handoff("next", manager, predecessor="former", identifier="left")
         assert moved == {
+            "root_session_id": "middle",
             "sessions": [],
             "skipped": [{"session_id": "left", "reason": "別の会話へ移譲済み", "owner": "middle"}],
         }
@@ -387,9 +388,9 @@ def _old_agents(monkeypatch, tmp_path):
     monkeypatch.setattr(legacy_service, "directory", lambda _caller: tmp_path / "services" / "agents-server")
 
     def publish(identifier, launcher, status):
-        session_registry.publish(
+        legacy_registry.publish(
             identifier,
-            state=session_registry.PublicationState.from_status(status, result_available=status != "running"),
+            state=legacy_registry.PublicationState.from_status(status, result_available=status != "running"),
             cwd=str(tmp_path),
             turn_seq=1,
             launcher_session_id=launcher,
@@ -438,7 +439,7 @@ async def test_public_transfer_of_a_grandchild(tmp_path, monkeypatch, capsys, ol
         "孫の通知", shared_roots.StatusFileIdentity("middle", "grandchild.json", "grandchild"), state_root=tmp_path
     )
     for root, identifier, message in (("middle", "grandchild", "孫の結果"), ("parent", "middle", "直属の結果")):
-        retained_results.publish_result(
+        legacy_status_files.publish_result(
             shared_layout.results_directory(root, tmp_path) / f"{identifier}.json",
             {
                 "status": "completed",

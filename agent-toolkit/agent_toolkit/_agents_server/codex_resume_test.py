@@ -12,10 +12,9 @@ import pytest
 
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import notice_inbox, plugin_root, state
-from agent_toolkit._agents_server.notify import send_notification
+from agent_toolkit._agents_server import plugin_root, state
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import codex_fast_mode, inherited_venv, state_paths, task_documents
+from agent_toolkit._common import codex_fast_mode, inherited_venv, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
@@ -31,7 +30,6 @@ from agent_toolkit._testing.agents_server_support import (
     _complete,
     _pending_codex_manager,
     _start_blocked_codex_resume,
-    _without_root,
     install_backend,
 )
 from agent_toolkit._testing.helpers import delivery_payload
@@ -43,67 +41,22 @@ pytestmark = pytest.mark.usefixtures("subscription_only_backend", "codex_stable_
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-@pytest.mark.parametrize("environment_owner", [None, "environment-root"])
-async def test_manager_root_connects_codex_start_resume_and_notification(
-    environment_owner: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    for name in (
-        "AGENT_TOOLKIT_OWNER_SESSION",
-        "CLAUDE_CODE_SESSION_ID",
-        "CODEX_THREAD_ID",
-        "AGENT_TOOLKIT_STATUS_HOST_SESSION",
-    ):
-        monkeypatch.delenv(name, raising=False)
-    if environment_owner is not None:
-        monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", environment_owner)
-        monkeypatch.setenv("CODEX_THREAD_ID", "host-thread")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    async with server_manager.AgentsServerManager() as manager, server_manager.AgentsServerManager() as other:
-        assert manager._status_writer is not None
-        assert other._status_writer is not None
-        root = manager._status_writer.root_session_id
-        if environment_owner is None:
-            assert root != other._status_writer.root_session_id
-        else:
-            assert root == environment_owner
+async def test_manager_root_reaches_codex_start_and_resume(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    async with server_manager.AgentsServerManager(root_session_id="delegation-root") as manager:
         client = FakeCodexClient()
         backend = manager._backend("codex")
         monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
-        try:
-            session = await backend.start("調査", str(tmp_path))
-            await backend.resume("resumed-thread", state.ResumePrompt("続行"), str(tmp_path))
-            session.announced = True
-            manager._status_writer.activate()
-            configs = [params["config"] for method, params in client.requests if method in {"thread/start", "thread/resume"}]
-            assert len(configs) == 2
-            parent_environment = dict(os.environ)
-            inherited_venv.strip_inherited_venv(parent_environment)
-            for config in configs:
-                assert config["mcp_servers"]["agents_server"]["env"]["AGENT_TOOLKIT_OWNER_SESSION"] == root
-                assert config["mcp_servers"]["agents_server"]["env_vars"] == list(
-                    subject.mcp_environment.runtime_environment_variable_names(parent_environment)
-                )
-            environment = {**configs[0]["mcp_servers"]["agents_server"]["env"], "CODEX_THREAD_ID": session.session_id}
-            assert send_notification("途中の観測", environment=environment, state_root=tmp_path) == 0
-            [notice] = notice_inbox.take_notices(
-                root,
-                session.session_id,
-                state_root=tmp_path,
-                recipient_session_id=manager._status_writer.launcher_session_id(),
-                owner_status_file=manager._status_writer.path.name,
+        await backend.start("調査", str(tmp_path))
+        await backend.resume("resumed-thread", state.ResumePrompt("続行"), str(tmp_path))
+        configs = [params["config"] for method, params in client.requests if method in {"thread/start", "thread/resume"}]
+        assert len(configs) == 2
+        parent_environment = dict(os.environ)
+        inherited_venv.strip_inherited_venv(parent_environment)
+        for config in configs:
+            assert config["mcp_servers"]["agents_server"]["env"]["AGENT_TOOLKIT_OWNER_SESSION"] == "delegation-root"
+            assert config["mcp_servers"]["agents_server"]["env_vars"] == list(
+                subject.mcp_environment.runtime_environment_variable_names(parent_environment)
             )
-            assert "途中の観測" in notice["body"] and f"delegate:{session.session_id}" in notice["body"]
-            if environment_owner is None:
-                assert not notice_inbox.take_notices(
-                    other._status_writer.root_session_id,
-                    session.session_id,
-                    state_root=tmp_path,
-                    recipient_session_id=other._status_writer.launcher_session_id(),
-                    owner_status_file=other._status_writer.path.name,
-                )
-        finally:
-            await manager.close()
-            await other.close()
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -343,7 +296,7 @@ async def test_shared_manager_integrates_codex_start_and_send_message(
 ) -> None:
     """共有MCP層から実Codexバックエンドの開始と継続入力を通す。"""
     async with (
-        server_manager.AgentsServerManager(status_writer=None) as manager,
+        server_manager.AgentsServerManager() as manager,
         subject.AppServerManager(manager.sessions, manager._condition) as backend,
     ):
         client = FakeCodexClient()
@@ -411,7 +364,7 @@ async def test_shared_manager_send_message_resumes_expired_codex_thread(
         )
         response = await manager.send_message("thread-saved", "続行")
 
-        assert _without_root(response) == {"delivery": "reply_started", "label": ""}
+        assert response == {"delivery": "reply_started", "label": ""}
         resume = next(params for method, params in client.requests if method == "thread/resume")
         assert resume["threadId"] == "thread-saved"
         assert (resume["cwd"], resume["model"], resume["modelProvider"]) == (str(tmp_path), "gpt-test", "openai")

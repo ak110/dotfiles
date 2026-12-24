@@ -12,10 +12,9 @@ import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import result_types, shared_layout, shared_roots, state
-from agent_toolkit._agents_server import status_file as subject
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import atomic_file
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend
 
 
@@ -42,12 +41,11 @@ def _completed_with_retention_deadline(session_id: str, tmp_path: pathlib.Path, 
     return session
 
 
-def _root_writer(sessions: dict[str, state.SessionState], tmp_path: pathlib.Path) -> subject.StatusFileWriter:
-    return subject.StatusFileWriter(
+def _root_writer(sessions: dict[str, state.SessionState], tmp_path: pathlib.Path) -> legacy_status_files.StatusFile:
+    return legacy_status_files.StatusFile(
         sessions,
         shared_roots.StatusFileIdentity("root", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
 
 
@@ -86,7 +84,7 @@ def _terminal_parent(tmp_path: pathlib.Path, status: result_types.ResumeStatus) 
     return session
 
 
-def _shown_sessions(writer: subject.StatusFileWriter) -> dict[str, str]:
+def _shown_sessions(writer: legacy_status_files.StatusFile) -> dict[str, str]:
     payload = json.loads(writer.path.read_text(encoding="utf-8"))
     return {item["session_id"]: item["status"] for item in payload["sessions"]}
 
@@ -95,12 +93,11 @@ def _use_candidates(monkeypatch: pytest.MonkeyPatch, *candidates: tuple[str, str
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: list(candidates))
 
 
-def _status_writer(tmp_path: pathlib.Path) -> subject.StatusFileWriter:
-    return subject.StatusFileWriter(
+def _status_writer(tmp_path: pathlib.Path) -> legacy_status_files.StatusFile:
+    return legacy_status_files.StatusFile(
         {},
         shared_roots.StatusFileIdentity("root", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
 
 
@@ -228,7 +225,6 @@ def _replace_failure_logged(log_text: str, destination: pathlib.Path) -> bool:
 class _TerminalBeforeResponseBackend(FakeBackend):
     async def start(self, *args: typing.Any, **kwargs: typing.Any) -> state.SessionState:
         session = await super().start(*args, **kwargs)
-        session.publish_registry = True
         session.status = "completed"
         session.agent_message = "応答前の報告"
         session.record_turn_completed()

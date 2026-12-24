@@ -64,58 +64,32 @@ def test_pending_tool_uses_track_tools_outside_agents_server() -> None:
         {"content": [{"id": "toolu_1", "name": "Bash", "input": {"command": "secret --token=abc"}}]},
     )
 
-    assert [entry["name"] for entry in session.active_tool_uses()] == ["Bash"]
+    assert [entry[0] for entry in session.pending_tool_uses.values()] == ["Bash"]
 
     wait_output_tracking.consume_claude_agents_server_message(
         session,
         {"content": [{"tool_use_id": "toolu_1", "content": "done"}]},
     )
 
-    assert not session.active_tool_uses()
+    assert not session.pending_tool_uses
 
 
-def test_active_tool_uses_include_input_detail_and_sort_by_start() -> None:
-    session = state.SessionState("parent-1", "/tmp")
-    session.pending_tool_uses.update(
-        {
-            "toolu_2": ("Read", "2026-09-15T00:00:02+00:00", "file_path=/tmp/a.py"),
-            "toolu_1": ("Bash", "2026-09-15T00:00:01+00:00", "command=rg -n foo"),
-            "toolu_3": ("TodoWrite", "2026-09-15T00:00:03+00:00", ""),
-        }
-    )
-
-    assert session.active_tool_uses() == [
-        {"name": "Bash", "started_at": "2026-09-15T00:00:01+00:00", "detail": "command=rg -n foo"},
-        {"name": "Read", "started_at": "2026-09-15T00:00:02+00:00", "detail": "file_path=/tmp/a.py"},
-        {"name": "TodoWrite", "started_at": "2026-09-15T00:00:03+00:00"},
-    ]
-
-
-def test_current_item_is_projected_as_active_tool_use() -> None:
-    """Codex backendの進行中itemを、種別・開始時刻と入力の要約として返し、内部IDを保持だけに使う。"""
+def test_current_item_is_kept_until_it_ends() -> None:
+    """Codexの進行中itemを持ち、入力の要約を最後の操作に残す。  pyfltr: allow-comment"""
     session = state.SessionState("thread-1", "/tmp", engine="codex")
 
     session.record_current_item_start({"type": "commandExecution", "id": "item-1", "command": "rg -n foo"})
-    entries = session.active_tool_uses()
-
-    assert len(entries) == 1
-    assert entries[0]["type"] == "commandExecution"
-    assert "id" not in entries[0]
     assert session.current_item is not None and session.current_item["id"] == "item-1"
 
-    assert entries[0]["detail"] == "command=rg -n foo"
-    assert entries[0]["started_at"]
     assert session.last_action == "commandExecution: command=rg -n foo"
 
     session.record_current_item_start(None)
 
-    assert not session.active_tool_uses()
-    assert session.current_item is None and session.current_item_started_at is None
+    assert session.current_item is None
 
     session.record_current_item_start({"type": "commandExecution", "id": "item-2"})
     state.initialize_turn(session)
-    assert not session.active_tool_uses()
-    assert session.current_item is None and session.current_item_started_at is None
+    assert session.current_item is None
 
 
 def test_last_action_prefers_tool_use_issued_after_text() -> None:
@@ -155,7 +129,7 @@ def test_action_detail_collapses_whitespace_and_truncates_at_limit() -> None:
     assert session.last_action == "Write: path=a.py content=x y z line=12"
 
     session.record_tool_use_start("toolu_2", "Write", {"content": "y" * 300})
-    detail = session.active_tool_uses()[-1]["detail"]
+    detail = session.pending_tool_uses["toolu_2"][2]
 
     assert detail == f"content={'y' * 192}…"
 
@@ -224,7 +198,7 @@ def _observed_axes(session: state.SessionState) -> dict[str, str | int | bool]:
         "start": session.turn_start.name,
         "end": session.turn_end.name,
         "hold": session.hold is not None,
-        "item": bool(session.active_tool_uses()),
+        "item": session.current_item is not None,
         "effort": effort,
         "overload": session.overload_resume_count,
         "usage": session.usage_limit_wait_count,
@@ -281,11 +255,6 @@ def test_generated_turn_operations_preserve_state_edges(operations: list[str]) -
             assert before["effort"] == "running" or session.turn_completed
         elif operation == "finish-resume" and before["effort"] == "running":
             assert after["effort"] == "none"
-        assert (
-            bool(session.active_tool_uses())
-            == (session.current_item is not None)
-            == (session.current_item_started_at is not None)
-        )
         assert (session.overload_resume_count > 0) == (session.overload_first_at is not None)
         assert (session.usage_limit_wait_count > 0) == (session.usage_limit_first_at is not None)
         if (

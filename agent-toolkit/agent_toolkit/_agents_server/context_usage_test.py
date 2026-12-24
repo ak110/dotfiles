@@ -21,12 +21,13 @@ from agent_toolkit._agents_server import (
     commands,
     context_usage,
     shared_layout,
+    shared_roots,
     state,
     state_publication,
-    status_file,
 )
 from agent_toolkit._agents_server.cli_turn_test import _ACP_OPEN, _acp_update
 from agent_toolkit._common import state_paths
+from agent_toolkit._testing import legacy_status_files
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     QueueClaudeClient,
@@ -57,73 +58,69 @@ async def test_public_cli_connects_shared_fixture_parent_ids_and_formats_usage(
             context_usage.record_context_usage(session, 53500, 1000000)
             owned[session_id] = session
             sessions.append(session)
-        writer = status_file.StatusFileWriter(
+        writer = legacy_status_files.StatusFile(
             owned,
-            status_file.StatusFileIdentity("tree-root", file["file_name"], file["host_session_id"]),
+            shared_roots.StatusFileIdentity("tree-root", file["file_name"], file["host_session_id"]),
             state_root=tmp_path,
         )
-        writer.activate()
+        writer.flush()
         writers.append(writer)
-    try:
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "list"])
-        lines = capsys.readouterr().out.splitlines()[1:]
-        assert len(lines) == len(contract["tree_order"])
-        assert [line.split()[1] for line in lines] == contract["tree_order"]
-        assert lines[1].startswith("   └─ child")
-        assert lines[2].startswith("      └─ deep")
-        assert lines[-1].startswith("   └─ orphan-deep")
-        assert all("1m5s · 53.5k/5% · running" in line for line in lines)
-        for error_type, diagnostic in [("rate_limit_error", "HTTP 429"), ("usage_limit", "解除時刻確認中")]:
-            sessions[1].api_error = {"type": error_type, "http_status": 429, "first_at": sessions[1].started_at, "count": 2}
-            writers[1].flush()
-            with pytest.raises(SystemExit, match="0"):
-                atk.main(["agents", "list"])
-            output = capsys.readouterr().out
-            assert diagnostic in output
-            assert "53.5k/5%" in output
-        sessions[1].api_error = None
-
-        sessions[0].status = "completed"
-        sessions[0].record_turn_completed()
-        sessions[0].touch()
-        context_usage.record_context_usage(sessions[1], 0, None)
-        for writer in writers:
-            writer.flush()
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "list", "--include-terminated"])
-        output = capsys.readouterr().out
-        assert "53.5k/5% · completed" in output
-        assert "0.0k · running" in output
-        polls = 0
-
-        def update_or_interrupt(_seconds: float) -> None:
-            nonlocal polls
-            polls += 1
-            if polls == 2:
-                raise KeyboardInterrupt
-            context_usage.record_context_usage(sessions[1], 1000, 100000)
-            writers[1].flush()
-
-        monkeypatch.setattr(commands.sys.stdout, "isatty", lambda: True)
-        monkeypatch.setattr(commands.time, "sleep", update_or_interrupt)
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "list", "--watch", "--include-terminated"])
-        output = capsys.readouterr().out
-        assert "0.0k · running" in output
-        assert "1.0k/1% · running" in output
-        monkeypatch.setattr(commands.shutil, "get_terminal_size", lambda *_args, **_kwargs: os.terminal_size((80, 30)))
-        sessions[1].label = "長いラベル" * 40
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list"])
+    lines = capsys.readouterr().out.splitlines()[1:]
+    assert len(lines) == len(contract["tree_order"])
+    assert [line.split()[1] for line in lines] == contract["tree_order"]
+    assert lines[1].startswith("   └─ child")
+    assert lines[2].startswith("      └─ deep")
+    assert lines[-1].startswith("   └─ orphan-deep")
+    assert all("1m5s · 53.5k/5% · running" in line for line in lines)
+    for error_type, diagnostic in [("rate_limit_error", "HTTP 429"), ("usage_limit", "解除時刻確認中")]:
+        sessions[1].api_error = {"type": error_type, "http_status": 429, "first_at": sessions[1].started_at, "count": 2}
         writers[1].flush()
         with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "list", "--include-terminated"])
+            atk.main(["agents", "list"])
         output = capsys.readouterr().out
-        assert "1.0k/1%" in output
-        for line in output.splitlines()[1:]:
-            assert sum(2 if ord(char) >= 0x3000 else 1 for char in line) <= 80
-    finally:
-        for writer in writers:
-            writer.deactivate()
+        assert diagnostic in output
+        assert "53.5k/5%" in output
+    sessions[1].api_error = None
+
+    sessions[0].status = "completed"
+    sessions[0].record_turn_completed()
+    sessions[0].touch()
+    context_usage.record_context_usage(sessions[1], 0, None)
+    for writer in writers:
+        writer.flush()
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list", "--include-terminated"])
+    output = capsys.readouterr().out
+    assert "53.5k/5% · completed" in output
+    assert "0.0k · running" in output
+    polls = 0
+
+    def update_or_interrupt(_seconds: float) -> None:
+        nonlocal polls
+        polls += 1
+        if polls == 2:
+            raise KeyboardInterrupt
+        context_usage.record_context_usage(sessions[1], 1000, 100000)
+        writers[1].flush()
+
+    monkeypatch.setattr(commands.sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(commands.time, "sleep", update_or_interrupt)
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list", "--watch", "--include-terminated"])
+    output = capsys.readouterr().out
+    assert "0.0k · running" in output
+    assert "1.0k/1% · running" in output
+    monkeypatch.setattr(commands.shutil, "get_terminal_size", lambda *_args, **_kwargs: os.terminal_size((80, 30)))
+    sessions[1].label = "長いラベル" * 40
+    writers[1].flush()
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list", "--include-terminated"])
+    output = capsys.readouterr().out
+    assert "1.0k/1%" in output
+    for line in output.splitlines()[1:]:
+        assert sum(2 if ord(char) >= 0x3000 else 1 for char in line) <= 80
 
 
 def test_shared_usage_examples_match_python_format() -> None:
@@ -189,41 +186,36 @@ async def test_context_usage_reaches_human_show_without_activity(
     session = state.SessionState("session-1", str(tmp_path), announced=True)
     activity = session.updated_at
     output_activity = session.output_updated_at
-    writer = status_file.StatusFileWriter(
-        {session.session_id: session}, status_file.StatusFileIdentity("root-session", "root.json", None), state_root=tmp_path
+    writer = legacy_status_files.StatusFile(
+        {session.session_id: session}, shared_roots.StatusFileIdentity("root-session", "root.json", None), state_root=tmp_path
     )
-    state_publication.add_touch_listener(writer.schedule)
-    writer.activate()
-    try:
-        context_usage.record_context_usage(session, tokens, 1000000)
-        writer.flush()
-        assert session.updated_at == activity
-        assert session.output_updated_at == output_activity
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "show", session.session_id])
-        row = json.loads(capsys.readouterr().out)
-        if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0:
-            assert row["context_tokens"] == tokens
-        else:
-            assert "context_tokens" not in row
-        assert row["context_window"] == 1000000
-        context_usage.record_context_usage(session, 1000, None)
-        session.status = "completed"
-        session.record_turn_completed()
-        session.touch()
-        retained = state.SessionResumeState.from_session(session)
-        assert retained.context_tokens == 1000
-        writer.flush()
+    writer.flush()
+    context_usage.record_context_usage(session, tokens, 1000000)
+    writer.flush()
+    assert session.updated_at == activity
+    assert session.output_updated_at == output_activity
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "show", session.session_id])
+    row = json.loads(capsys.readouterr().out)
+    if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0:
+        assert row["context_tokens"] == tokens
+    else:
+        assert "context_tokens" not in row
+    assert row["context_window"] == 1000000
+    context_usage.record_context_usage(session, 1000, None)
+    session.status = "completed"
+    session.record_turn_completed()
+    session.touch()
+    retained = state.SessionResumeState.from_session(session)
+    assert retained.context_tokens == 1000
+    writer.flush()
 
-        writer.path.unlink()
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "show", session.session_id])
-        row = json.loads(capsys.readouterr().out)
-        assert row["context_tokens"] == 1000
-        assert "context_window" not in row
-    finally:
-        state_publication.remove_touch_listener(writer.schedule)
-        writer.deactivate()
+    writer.path.unlink()
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "show", session.session_id])
+    row = json.loads(capsys.readouterr().out)
+    assert row["context_tokens"] == 1000
+    assert "context_window" not in row
 
 
 _UNCLASSIFIED_STATE_VALUES = {"cost_usd": 1.25, "cache_read_tokens": 900, "rate_limit_used_percent": 80}
@@ -246,38 +238,35 @@ async def test_agent_list_and_show_omit_context_usage(
     if not human:
         monkeypatch.setenv("AI_AGENT", "1")
     session = state.SessionState("session-1", str(tmp_path), announced=True, label="worker")
-    writer = status_file.StatusFileWriter(
-        {session.session_id: session}, status_file.StatusFileIdentity("root-session", "root.json", None), state_root=tmp_path
+    writer = legacy_status_files.StatusFile(
+        {session.session_id: session}, shared_roots.StatusFileIdentity("root-session", "root.json", None), state_root=tmp_path
     )
-    writer.activate()
-    try:
-        context_usage.record_context_usage(session, 53500, 1000000)
-        writer.flush()
+    writer.flush()
+    context_usage.record_context_usage(session, 53500, 1000000)
+    writer.flush()
 
-        stored = json.loads(writer.path.read_text(encoding="utf-8"))
-        assert stored["sessions"][0]["context_tokens"] == 53500
-        stored["sessions"][0].update(_UNCLASSIFIED_STATE_VALUES)
-        writer.path.write_text(json.dumps(stored), encoding="utf-8")
-        for argv in (["agents", "list"], ["agents", "show", session.session_id]):
-            with pytest.raises(SystemExit, match="0"):
-                atk.main(argv)
-            output = capsys.readouterr().out
-            for key in _UNCLASSIFIED_STATE_VALUES:
-                assert key not in output
-            if human and argv[1] == "list":
-                assert "session-1" in output and "worker" in output and "53.5k" in output
-                continue
-            payload = json.loads(output)
-            row = payload["sessions"][0] if "sessions" in payload else payload
-            assert row["session_id"] == "session-1"
-            assert row["label"] == "worker"
-            assert "status" in row
-            if human:
-                assert row["context_tokens"] == 53500
-            else:
-                assert "context_tokens" not in output and "context_window" not in output
-    finally:
-        writer.deactivate()
+    stored = json.loads(writer.path.read_text(encoding="utf-8"))
+    assert stored["sessions"][0]["context_tokens"] == 53500
+    stored["sessions"][0].update(_UNCLASSIFIED_STATE_VALUES)
+    writer.path.write_text(json.dumps(stored), encoding="utf-8")
+    for argv in (["agents", "list"], ["agents", "show", session.session_id]):
+        with pytest.raises(SystemExit, match="0"):
+            atk.main(argv)
+        output = capsys.readouterr().out
+        for key in _UNCLASSIFIED_STATE_VALUES:
+            assert key not in output
+        if human and argv[1] == "list":
+            assert "session-1" in output and "worker" in output and "53.5k" in output
+            continue
+        payload = json.loads(output)
+        row = payload["sessions"][0] if "sessions" in payload else payload
+        assert row["session_id"] == "session-1"
+        assert row["label"] == "worker"
+        assert "status" in row
+        if human:
+            assert row["context_tokens"] == 53500
+        else:
+            assert "context_tokens" not in output and "context_window" not in output
 
 
 @pytest.mark.asyncio
@@ -290,39 +279,34 @@ async def test_agent_wait_result_and_retained_show_omit_context_usage(
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AI_AGENT", "1")
     session = state.SessionState("session-1", str(tmp_path), announced=True, label="worker")
-    writer = status_file.StatusFileWriter(
-        {session.session_id: session}, status_file.StatusFileIdentity("root-session", "root.json", None), state_root=tmp_path
+    writer = legacy_status_files.StatusFile(
+        {session.session_id: session}, shared_roots.StatusFileIdentity("root-session", "root.json", None), state_root=tmp_path
     )
-    state_publication.add_touch_listener(writer.schedule)
-    writer.activate()
-    try:
-        context_usage.record_context_usage(session, 53500, 1000000)
-        session.agent_message = "状態: completed"
-        session.status = "completed"
-        session.record_turn_completed()
-        session.touch()
-        writer.flush()
-        saved = shared_layout.results_directory("root-session", tmp_path) / "session-1.json"
+    writer.flush()
+    context_usage.record_context_usage(session, 53500, 1000000)
+    session.agent_message = "状態: completed"
+    session.status = "completed"
+    session.record_turn_completed()
+    session.touch()
+    writer.flush()
+    saved = shared_layout.results_directory("root-session", tmp_path) / "session-1.json"
 
-        assert json.loads(saved.read_text(encoding="utf-8"))["session"]["context_tokens"] == 53500
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "show", session.session_id])
-        shown = capsys.readouterr().out
-        assert json.loads(shown)["status"] == "completed"
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "wait"])
-        # エージェント環境の`wait`は終了行と本文ファイルの位置を行形式で返す。
-        output = capsys.readouterr().out
-        assert "status=completed" in output and "label=worker" in output
-        body_path = re.search(r"agent_message_path=(\S+)", output)
-        assert body_path is not None
-        body = pathlib.Path(body_path.group(1)).read_text(encoding="utf-8")
-        assert body == "状態: completed"
-        for text in (shown, output, body):
-            assert "context_tokens" not in text and "context_window" not in text
-    finally:
-        state_publication.remove_touch_listener(writer.schedule)
-        writer.deactivate()
+    assert json.loads(saved.read_text(encoding="utf-8"))["session"]["context_tokens"] == 53500
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "show", session.session_id])
+    shown = capsys.readouterr().out
+    assert json.loads(shown)["status"] == "completed"
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "wait"])
+    # エージェント環境の`wait`は終了行と本文ファイルの位置を行形式で返す。
+    output = capsys.readouterr().out
+    assert "status=completed" in output and "label=worker" in output
+    body_path = re.search(r"agent_message_path=(\S+)", output)
+    assert body_path is not None
+    body = pathlib.Path(body_path.group(1)).read_text(encoding="utf-8")
+    assert body == "状態: completed"
+    for text in (shown, output, body):
+        assert "context_tokens" not in text and "context_window" not in text
 
 
 @pytest.mark.asyncio

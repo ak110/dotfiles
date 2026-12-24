@@ -1089,8 +1089,6 @@
   "agent-toolkit/agent_toolkit/perf_regression_test.py::test_entry_work_matches_its_scale[hook_posttooluse]": 3.3,
   "agent-toolkit/agent_toolkit/perf_regression_test.py::test_entry_work_matches_its_scale[hook_pretooluse]": 3.304,
   "agent-toolkit/agent_toolkit/perf_regression_test.py::test_entry_work_matches_its_scale[hook_sessionend]": 2.169,
-  "agent-toolkit/agent_toolkit/perf_regression_test.py::test_entry_work_matches_its_scale[server_event]": 7.865,
-  "agent-toolkit/agent_toolkit/perf_regression_test.py::test_entry_work_matches_its_scale[server_start]": 10.304,
   "agent-toolkit/agent_toolkit/perf_regression_test.py::test_entry_work_matches_its_scale[server_tick]": 5.915,
   "agent-toolkit/agent_toolkit/perf_regression_test.py::test_entry_work_matches_its_scale[sessionend_body]": 8.589,
   "agent-toolkit/agent_toolkit/perf_regression_test.py::test_launcher_starts_hook_without_a_second_launcher": 1.254,

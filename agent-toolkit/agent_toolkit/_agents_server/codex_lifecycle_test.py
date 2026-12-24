@@ -49,7 +49,7 @@ async def _complete(backend, session, items=()):
 @pytest.mark.parametrize("terminal", ["completed", "interrupted", "child-turn"])
 @pytest.mark.asyncio
 async def test_native_children_hold_and_resume_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, terminal: str):
-    async with manager.AgentsServerManager(None) as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:
+    async with manager.AgentsServerManager() as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:
         install_backend(owner, "codex", backend)
         client = FakeCodexClient()
         monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
@@ -149,7 +149,7 @@ async def test_child_message_to_parent_is_not_parent_self_message(tmp_path):
 @pytest.mark.parametrize("launch_kind", ["explore", "shell", "write", "delegate", "task"])
 @pytest.mark.asyncio
 async def test_self_message_repairs_final_response_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch_kind):
-    async with manager.AgentsServerManager(None) as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:
+    async with manager.AgentsServerManager() as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:
         install_backend(owner, "codex", backend)
         client = FakeCodexClient()
         monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
@@ -195,7 +195,7 @@ async def test_deadline_and_lost_connection_report_unfinished_threads(tmp_path: 
 
 @pytest.mark.asyncio
 async def test_self_message_and_child_share_resume_and_restore_rejected_delivery(tmp_path, monkeypatch):
-    async with manager.AgentsServerManager(None) as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:
+    async with manager.AgentsServerManager() as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:
         install_backend(owner, "codex", backend)
         client = FakeCodexClient()
         monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))

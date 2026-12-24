@@ -9,8 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent_toolkit._agents_server import resume_waits
-from agent_toolkit._common import session_registry
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
     AssistantMessage,
@@ -251,7 +250,7 @@ async def test_child_then_stream_end_then_child_done(
     async with _manager(client, monkeypatch) as (manager, _backend):
         child = f"child-{extra}"
         session = await _start(manager, tmp_path, monkeypatch)
-        session_registry.publish(child, state=session_registry.PublicationState.PENDING_RUNNING)
+        legacy_registry.publish(child, state=legacy_registry.PublicationState.PENDING_RUNNING)
         _emit_child_start(client, child)
         if extra == "local_agent_task":
             client.emit(TaskStartedMessage("bg-1", task_type="local_agent"))
@@ -263,7 +262,7 @@ async def test_child_then_stream_end_then_child_done(
             await _await_state(lambda: session.cli_turn_state == "running")
         client.end_stream()
         await asyncio.sleep(0.3)
-        session_registry.publish(child, state=session_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.publish(child, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         result = await _wait_with_timeout(manager, 8)
         assert result["status"] != "running", "期限も解除契機も無い保留が残った"
 
@@ -274,7 +273,7 @@ async def test_child_only_then_stream_end_then_child_done(monkeypatch: pytest.Mo
     async with _manager(client, monkeypatch) as (manager, _backend):
         child = "child-only"
         session = await _start(manager, tmp_path, monkeypatch)
-        session_registry.publish(child, state=session_registry.PublicationState.PENDING_RUNNING)
+        legacy_registry.publish(child, state=legacy_registry.PublicationState.PENDING_RUNNING)
         _emit_child_start(client, child)
         client.finish_turn(ResultMessage(f"待機中: {child}"))
         await _await_state(lambda: session.awaiting_auto_resume and session.cli_turn_state == "idle")
@@ -286,7 +285,7 @@ async def test_child_only_then_stream_end_then_child_done(monkeypatch: pytest.Mo
             raise ConnectionError("CLI process has exited")
 
         monkeypatch.setattr(client, "query", dead_query)
-        session_registry.publish(child, state=session_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.publish(child, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         result = await _wait_with_timeout(manager, 8)
         assert result["status"] != "running"
         assert result["status"] != "completed" or (result.get("error") or {}).get("heldResultFinalized"), result
