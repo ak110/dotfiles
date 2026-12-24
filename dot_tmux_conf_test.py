@@ -95,6 +95,7 @@ def tmux_server_fixture(
         )
 
 
+@pytest.mark.linux_vm
 @pytest.mark.parametrize("format_name", WINDOW_FORMAT_NAMES)
 def test_window_format_evaluates_running_panes(
     tmux_server: tuple[str, str],

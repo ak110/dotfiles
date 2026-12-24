@@ -9,8 +9,9 @@ import os
 import pathlib
 import shutil
 import sys
+from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -258,6 +259,10 @@ async def _capture_initialize_exchange(
     monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]:
     process = _SilentProcess()
+    # Windowsでは、起動した子をジョブへ入れる。子は偽物なので、ジョブも偽物にする。  pyfltr: allow-comment
+    transport = Mock(get_extra_info=Mock(return_value=SimpleNamespace(_handle=0)))
+    monkeypatch.setattr(process, "_transport", transport, raising=False)
+    monkeypatch.setattr(codex_rpc.windows_job, "WindowsJob", Mock)
 
     async def _spawn(*args: Any, **kwargs: Any) -> _SilentProcess:
         del args, kwargs  # noqa

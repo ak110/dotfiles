@@ -82,6 +82,7 @@ def test_linux_install_phase_keeps_bounded_redacted_diagnostics(tmp_path: Path, 
     assert not list(tmp_path.glob("linux-phase.*"))
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 @pytest.mark.parametrize("copy_code", [1, 8])
 @pytest.mark.parametrize(
