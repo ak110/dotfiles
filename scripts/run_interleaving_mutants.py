@@ -320,7 +320,7 @@ MUTANTS = (
         f"{_ATK}/loop/supervisor_interleaving_test.py",
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "wake-timeout-ignored",
-        "性質14: 起こしの失敗が期限で交代に至らない",
+        "性質14: 渡らない伝言が期限で交代に至らない",
         ("test_wake_deadline",),
     ),
     Mutant(

@@ -300,10 +300,6 @@ def _insert(
     return cursor.lastrowid
 
 
-REVOKED_BODY = "{}"
-"""送った側が取り消し、後から届いても渡さない追送の本文。  pyfltr: allow-comment"""
-
-
 def post(
     connection: sqlite3.Connection,
     agent_id: str,
@@ -329,7 +325,7 @@ def post(
             previous = sent(connection, dedup_key)
             if previous is not None:
                 undelivered = {"not_delivered", *(["unconfirmed"] if resend else [])}
-                if agents_replies.sent_mark(previous) not in undelivered or previous["body"] == REVOKED_BODY:
+                if agents_replies.sent_mark(previous) not in undelivered:
                     return previous["id"]
                 # 渡らなかった追送だけは、同じ配送IDで送り直せるようにする。  # pyfltr: allow-comment
                 connection.execute("UPDATE messages SET dedup_key=NULL WHERE id=?", (previous["id"],))
@@ -338,19 +334,6 @@ def post(
         if plugin_root is not None and selected["state"] == "done":
             connection.execute("UPDATE agents SET plugin_root=? WHERE id=?", (plugin_root, agent_id))
         return _insert(connection, agent_id, kind, body, turn_seq=json.loads(selected["row"])["turn_seq"], dedup_key=dedup_key)
-
-
-def posted_or_revoked(connection: sqlite3.Connection, agent_id: str, dedup_key: str, refusal: Mapping[str, Any]) -> sqlite3.Row:
-    """同じ`dedup_key`の追送を返す。なければ`refusal`で返答済みの行を残し、後から足せないようにする。  pyfltr: allow-comment"""
-    with transaction(connection):
-        connection.execute(
-            "INSERT OR IGNORE INTO messages(agent_id, kind, body, dedup_key, created_at, response, consumed_at)"
-            " VALUES(?,'send',?,?,?,?,?)",
-            (agent_id, REVOKED_BODY, dedup_key, now(), json.dumps(refusal, ensure_ascii=False), now()),
-        )
-        settled = sent(connection, dedup_key)
-        assert settled is not None
-        return settled
 
 
 def submission_key(request_id: str) -> str:
@@ -579,13 +562,21 @@ def _notify(connection: sqlite3.Connection, agent_id: str, text: str, **marks: b
     _insert(connection, agent_id, "notice", {"sent_at": now(), "body": text, **marks})
 
 
-def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
-    """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。  pyfltr: allow-comment"""
+def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> bool:
+    """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。  pyfltr: allow-comment
+
+    送った側が行を読んで結果を確かめる追送（`watched`）は、動作中の担当へ届けたと答えた後に失った時だけ知らせる。
+    送った側は、届いたと読んだ行を確かめ直さない。
+    """
     request = message(connection, message_id)
     if request["kind"] != "send" or request["response"] is None:
-        return
-    if (text := agents_replies.undelivered_notice(request, response)) is not None:
-        _notify(connection, request["agent_id"], text, undelivered=True)
+        return False
+    if json.loads(request["body"]).get("watched") and json.loads(request["response"]).get("delivery") != "steered":
+        return False
+    if (text := agents_replies.undelivered_notice(request, response)) is None:
+        return False
+    _notify(connection, request["agent_id"], text, undelivered=True)
+    return True
 
 
 def _report_failed_opening(connection: sqlite3.Connection, request: sqlite3.Row, error: Mapping[str, Any] | None) -> None:
@@ -604,9 +595,11 @@ def _report_failed_opening(connection: sqlite3.Connection, request: sqlite3.Row,
 
 
 def _answer(connection: sqlite3.Connection, answers: Answers) -> None:
+    answers = dict(answers)
     for message_id, response in answers.items():
         _report_failed_opening(connection, message(connection, message_id), response.get("error"))
-        _report_undelivered(connection, message_id, response)
+        if _report_undelivered(connection, message_id, response):
+            answers[message_id] = {**response, "reported": True}
     connection.executemany(
         "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
         [(json.dumps(response, ensure_ascii=False), now(), message_id) for message_id, response in answers.items()],

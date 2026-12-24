@@ -8,7 +8,7 @@
 オーケストレーターが止まったか交代を求めたときに後任を起動するだけである（設計は`docs/development/design-process-loop.md`）。
 スーパーバイザーの記録（`state.json`）は配送の読み位置とオーケストレーターの会話IDだけで、
 レーンとWIの状態は持たない（正はレーンの登録・WIのリース・Git）。
-起こしは送る前に項目を記録し、当該の送信の受理を確かめたときだけ消し込む。
+起こしは項目を記録してから担当のDBへ1行だけ足し、担当へ渡ったと行が示した時に消し込む。
 """
 
 from __future__ import annotations
@@ -42,7 +42,6 @@ from agent_toolkit._atk.loop.supervisor_handoff import (
 )
 from agent_toolkit._atk.loop.supervisor_lines import clock
 from agent_toolkit._atk.loop.supervisor_records import (
-    DELIVERED,
     DELIVERY_DEADLINE_SECONDS,
     FAILURE_PAUSE_SECONDS,
     FAILURE_WINDOW_SECONDS,
@@ -50,18 +49,15 @@ from agent_toolkit._atk.loop.supervisor_records import (
     HANDOFF_REQUEST,
     HANDOFF_STALL_SECONDS,
     HANDOFF_USAGE,
-    IN_TURN_RETRY_SECONDS,
     KEPT_HEADING,
     LANE_REASON_HEADING,
     LAUNCH_TIMEOUT_SECONDS,
-    SEND_FAILED,
-    SEND_FAILURE_LIMIT_SECONDS,
+    UNDELIVERED_LIMIT,
     Operations,
     Outcome,
     SessionInfo,
     load,
 )
-from agent_toolkit._atk.loop.supervisor_wakes import WAKE_RECEIPT
 from agent_toolkit._atk.loop_state import drain, state_file
 from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
 from agent_toolkit._atk.wi import process_loop_release
@@ -72,7 +68,6 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 __all__ = [
     "BOOT_PROMPT",
     "CONTRACT",
-    "DELIVERED",
     "DELIVERY_DEADLINE_SECONDS",
     "DISTRIBUTION_LIMIT_SECONDS",
     "DISTRIBUTION_MIN_AGE_SECONDS",
@@ -80,7 +75,6 @@ __all__ = [
     "FAILURE_LIMIT",
     "FAILURE_PAUSE_SECONDS",
     "FAILURE_WINDOW_SECONDS",
-    "IN_TURN_RETRY_SECONDS",
     "INFO",
     "INFO_LABEL",
     "KEPT_HEADING",
@@ -91,8 +85,6 @@ __all__ = [
     "LAUNCH_QUERY",
     "LAUNCH_QUERY_LABEL",
     "LAUNCH_TIMEOUT_SECONDS",
-    "SEND_FAILED",
-    "SEND_FAILURE_LIMIT_SECONDS",
     "STEP",
     "STEP_LABEL",
     "STOPS",
@@ -101,7 +93,6 @@ __all__ = [
     "USAGE_LIMIT_HANDOFF_SECONDS",
     "USAGE_LIMIT_RESUME_GRACE_SECONDS",
     "USAGE_LIMIT_WAIT_SECONDS",
-    "WAKE_RECEIPT",
     "WAKE_RELEASE",
     "WORK_DIRECTORY",
     "Supervisor",
@@ -124,6 +115,9 @@ STEP = "step"
 STEP_LABEL = "スーパーバイザーの点検"
 UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。オーケストレーターが止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
+
+
+_REFUSED = "伝言を続けて渡せない"
 
 
 def _retry_at(now: float, quota: quota_failure.Failure) -> float:
@@ -295,7 +289,7 @@ class Supervisor(Commands, Drains):
         st = self.state
         self._orchestrator_seen = None
         self._observe_drain(now)
-        self._reconcile_wakes(now)
+        self._settle_wakes(now)
         self._ingest(now)
         self._housekeep(now)
         self._reap_abandoned(now)
@@ -345,9 +339,8 @@ class Supervisor(Commands, Drains):
                 return "stop"
             if exhausted and self._drained(now, reachable=False):
                 return "stop"
-            if info.status == "running" and st.send_failed_since is not None:
-                st.send_failed_since = None
-                self._save()
+            for attempt in st.wake_attempts.values():
+                attempt["idle_since"] = None
             if info.status == "running" and (handoff := self._usage_wait_handoff(now, distribution, info)) is not None:
                 return handoff
             # 停止を求められた後の伝言はturnを延ばすため、次の起動まで残す。  # pyfltr: allow-comment
@@ -356,17 +349,23 @@ class Supervisor(Commands, Drains):
             # 交代は保留中のバックグラウンドの処理も止めるので、turnの区切りまで待つ。  # pyfltr: allow-comment
             if (
                 info.status == "running"
-                and (st.in_turn_retry_at is None or now >= st.in_turn_retry_at)
+                and (st.undelivered < UNDELIVERED_LIMIT or now - (st.undelivered_at or 0.0) >= DELIVERY_DEADLINE_SECONDS)
                 and (info.result_held or self._overdue(now) or any(item.standalone for item in self._due_jobs(now)))
                 and (not self._handoff_requested() or self._stalled_handoff(now, info) is not None)
             ):
-                return self._wake(now, distribution, info, in_turn=True)
+                return self._wake(now, info, in_turn=True)
             return "continue"
+        if st.wake_attempts and self._stop_waiting_orchestrator():
+            return "stop"
         if self._take_stop() or self._drained(now, reachable=info.status in ("completed", None)):
             return "stop"
-        self._release_finished_periodic_wakes()
-        if self._wake_receipt_expired(now):
-            return self._begin_handoff(now, distribution, "起こしの受理を期限までに確認できない", failure=True, info=info)
+        if st.wake_attempts:
+            # 渡れば次のturnが始まるため、前のturnの終わり方では交代を決めない。  # pyfltr: allow-comment
+            if not self._wake_expired(now):
+                return "continue"
+            return self._begin_handoff(now, distribution, "伝言を期限までに受け取らない", failure=True, info=info)
+        if st.undelivered >= UNDELIVERED_LIMIT:
+            return self._begin_handoff(now, distribution, _REFUSED, failure=True, info=info)
         # 照会で不明（None）な会話は、turnを終えて保持期限で解放され、  # pyfltr: allow-comment
         # 管理サービスの手元でだけ再開できるものを含む。  # pyfltr: allow-comment
         # 照会は登録簿しか読めないので、turnの区切りとして扱い、起こしの送信の結果で交代を決める。  # pyfltr: allow-comment
@@ -390,7 +389,10 @@ class Supervisor(Commands, Drains):
             return self._begin_handoff(now, distribution, "配布物の更新", kind=HANDOFF_DISTRIBUTION)
         if info.tokens is not None and info.tokens >= context_policy.rotation_ceiling(info.window, info.engine):
             return self._begin_handoff(now, distribution, f"コンテキスト使用量{int(info.tokens)}が上限を超えた")
-        return self._wake(now, distribution, info)
+        outcome = self._wake(now, info)
+        if st.undelivered >= UNDELIVERED_LIMIT:
+            return self._begin_handoff(now, distribution, _REFUSED, failure=True, info=info)
+        return outcome
 
     def _judged(self, now: float, info: SessionInfo) -> SessionInfo:
         """失敗したオーケストレーターの照会へ、利用上限・残高不足・認証の失敗の判定を補う。  pyfltr: allow-comment
@@ -456,9 +458,8 @@ class Supervisor(Commands, Drains):
             return None
         resets = quota.resets()
         engine = quota.engine
-        # 起こしの判定を保留した前任は正式なturn終了まで解放できない。交代待ちに入ると追送も止まる。  # pyfltr: allow-comment
         if (
-            not self.state.wake_release_required
+            not self.state.wake_attempts
             and engine is not None
             and engine not in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES
             and (resets is None or resets - now >= USAGE_LIMIT_HANDOFF_SECONDS)

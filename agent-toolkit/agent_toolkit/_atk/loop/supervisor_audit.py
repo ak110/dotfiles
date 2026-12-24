@@ -184,8 +184,10 @@ class Audits(FailureStreaks):
                 return
             since = st.audit_started_at if st.audit_started_at is not None else st.periodic_origin
             # 定期の仕事が単独で起こす期限を過ぎたまま届かないときも、伝言の積残と同じく監査する。  # pyfltr: allow-comment
-            undelivered = any(not item.get("quiet") for item in st.pending) or any(
-                item.standalone for item in self._due_jobs(now)
+            undelivered = (
+                bool(st.wake_attempts)
+                or any(not item.get("quiet") for item in st.pending)
+                or any(item.standalone for item in self._due_jobs(now))
             )
             if now - since < AUDIT_INTERVAL_SECONDS or (st.last_wake_at < since and not undelivered):
                 return

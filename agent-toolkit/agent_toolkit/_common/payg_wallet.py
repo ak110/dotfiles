@@ -472,7 +472,15 @@ class Ledger:
                 and entry.report is not None
             }
 
-    def report(self, topology: Topology, receipt: Receipt, report: Report) -> bool:
+    def report(
+        self,
+        topology: Topology,
+        receipt: Receipt,
+        report: Report,
+        *,
+        also: Callable[[sqlite3.Connection], None] | None = None,
+    ) -> bool:
+        """`also`は実績と同じトランザクションで保存し、途中で終わっても片方だけを残さない。  pyfltr: allow-comment"""
         report = Report.model_validate(report)
         if report.phase == "finished" and not report.charges:
             return False
@@ -507,6 +515,8 @@ class Ledger:
             elif any(amounts.get(item.week, 0) < item.amount for item in prior.charges):
                 return False
             _save_entry(db, _key(topology.wallet), _Entry(receipt=receipt, report=report, mirrored=prior.mirrored))
+            if also is not None:
+                also(db)
             return True
 
     def permits_start(self, receipt: Receipt, *, reachable: frozenset[str] | None, policy_revision: int | None) -> bool:

@@ -8,12 +8,13 @@ from __future__ import annotations
 import collections
 import dataclasses
 import datetime
+import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
 from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState
+from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Delivery
 from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure
 
@@ -31,6 +32,20 @@ class Session:
     turn: int = 1
     payg: bool = False
     """従量課金だけで試す指定で起動したか。  pyfltr: allow-comment"""
+
+
+_ROW_ENDS = ("accepted", "not_delivered", "unconfirmed-received", "unconfirmed-lost")
+"""伝言の行の終わり方。確かめられない時は、会話が受け取っていたかどうかで分ける。  pyfltr: allow-comment"""
+_CARRIED = re.compile(r"前の伝言（([^）]*)）")
+
+
+@dataclasses.dataclass
+class Row:
+    """担当のDBに足した伝言。  pyfltr: allow-comment"""
+
+    session: str
+    text: str
+    state: Delivery = Delivery.WAITING
 
 
 class Choices:
@@ -65,13 +80,11 @@ class World:
         """会話は動いているが、照会にはまだ`pending`と答える起動の鍵。  pyfltr: allow-comment"""
         self.entries: list[dict[str, Any]] = []
         self.delivered: set[str] = set()
-        self.wake_deliveries: dict[tuple[str, str], int] = {}
-        self.wake_sent_to: dict[str, set[str]] = {}
-        self.receipts: set[tuple[str, str]] = set()
-        self.held_wake_destinations: set[str] = set()
-        self.held_wake_items: set[str] = set()
-        self.forwarded_held_item = False
-        self.missing_predecessor_note = False
+        self.rows: dict[str, Row] = {}
+        """配送IDごとの、担当のDBの伝言の行。  pyfltr: allow-comment"""
+        self.wake_deliveries: dict[str, int] = {}
+        """項目ごとの、会話が受け取った回数。  pyfltr: allow-comment"""
+        self.overlapping_wake = False
         self.conflicting_launch = False
         self.supervisor_id = ""
         self.choices: Choices | None = None
@@ -128,7 +141,8 @@ class World:
         if known is None:
             if key.startswith("orchestrator:"):
                 self.conflicting_launch |= any(
-                    self.sessions[session].status is not None for session in self.held_wake_destinations
+                    row.state == Delivery.WAITING and self.sessions[row.session].status is not None
+                    for row in self.rows.values()
                 )
             options = ("started", "pending", "pending-running", "failed", "quota", "refused", "lost-response")
             skipped = list(arguments.get("excluded_engines") or ())
@@ -194,6 +208,9 @@ class World:
         return {"kind": "quota_exhausted", "excluded": [{"engine": engine, **row} for engine, row in rows.items()]}
 
     def stop(self, session_id: str) -> None:
+        for row in self.rows.values():
+            if row.session == session_id and row.state == Delivery.WAITING:
+                self._settle_row(row, self._pick("stopped-row", *_ROW_ENDS[1:]))
         self.sessions[session_id].status = None
 
     def info(self, session_id: str) -> sv.SessionInfo:
@@ -208,55 +225,61 @@ class World:
             connection="payg" if session.payg else "subscription",
         )
 
+    def told(self, text: str) -> set[str]:
+        """渡ったか確かめられない伝言の知らせが挙げる項目。知らせの中の知らせもたどる。  pyfltr: allow-comment"""
+        found: set[str] = set()
+        for listed in _CARRIED.findall(text):
+            for ident in listed.split("、"):
+                found.add(ident)
+                for delivery_id, row in self.rows.items():
+                    if ident == f"unconfirmed-{delivery_id.rpartition('-')[2][:12]}":
+                        found |= {*self._items_in(row.text), *self.told(row.text)}
+        return found
+
     def _receive(self, session_id: str, text: str) -> list[str]:
         ids = self._items_in(text)
-        self.received_items.update(ids)
-        self.forwarded_held_item |= any(ident in self.held_wake_items for ident in ids)
-        for ident in ids:
-            previous = self.wake_sent_to.get(ident, set()) - {session_id}
-            if previous and not any(f"前任（{pred}）へ送ったが受理を確かめられなかった" in text for pred in previous):
-                self.missing_predecessor_note = True
-        self.delivered.update(entry["row"]["session_id"] for entry in self.entries if f"end-{entry['seq']}]" in text)
+        known = {*ids, *self.told(text)}
+        self.received_items.update(known)
+        self.delivered.update(entry["row"]["session_id"] for entry in self.entries if f"end-{entry['seq']}" in known)
         session = self.sessions[session_id]
         session.status = "running"
         session.turn += 1
         return ids
 
-    def send(self, session_id: str, text: str) -> str | None:
-        session = self.sessions[session_id]
-        if session.status is None:
-            return supervisor_records.UNRESUMABLE
-        result = self._pick("send", "reply_started", sv.SEND_FAILED, "timed_out", "reply_failed")
-        if result == "reply_started":
-            self._receive(session_id, text)
-        return result
+    def deliver(self, session_id: str, delivery_id: str, text: str | None) -> Delivery:
+        """担当のDBの1行。足した後の応答の消失と、後で渡るか渡らないかを選べる。  pyfltr: allow-comment"""
+        row = self.rows.get(delivery_id)
+        if row is None:
+            if text is None:
+                return Delivery.NOT_DELIVERED
+            if self.sessions[session_id].status is None:
+                return Delivery.GONE
+            self.overlapping_wake |= any(other.state == Delivery.WAITING for other in self.rows.values())
+            result = self._pick("deliver", *_ROW_ENDS, "waiting", "lost-response", "refused")
+            if result == "refused":
+                raise OSError("担当のDBへ書き込めない")
+            row = self.rows[delivery_id] = Row(session_id, text)
+            if result == "lost-response":
+                raise OSError("担当のDBの応答がない")
+        elif row.state == Delivery.WAITING:
+            result = self._pick("row", *_ROW_ENDS, "waiting", "unreadable")
+            if result == "unreadable":
+                raise OSError("担当のDBを読めない")
+        else:
+            return row.state
+        self._settle_row(row, result)
+        return row.state
 
-    def send_wake(self, session_id: str, text: str, delivery_id: str) -> supervisor_records.WakeResult:
-        if self.sessions[session_id].status is None:
-            return supervisor_records.WakeResult.HANDOFF
-        kind = self._pick("wake", "reply_started", "reply_handoff_required", sv.SEND_FAILED, "timed_out", "lost_response")
-        sent_ids = self._items_in(text)
-        if kind in ("timed_out", "lost_response"):
-            for ident in sent_ids:
-                self.wake_sent_to.setdefault(ident, set()).add(session_id)
-        if kind in ("reply_started", "lost_response"):
-            for ident in self._receive(session_id, text):
-                key = (session_id, ident)
-                self.wake_deliveries[key] = self.wake_deliveries.get(key, 0) + 1
-            self.receipts.add((session_id, delivery_id))
-        return supervisor_records.wake_result(kind)
-
-    def wake_status(self, session_id: str, delivery_id: str) -> supervisor_records.WakeResult:
-        if self.sessions[session_id].status is None:
-            return supervisor_records.WakeResult.UNCONFIRMED
-        if (session_id, delivery_id) not in self.receipts or self._pick("receipt", "accepted", "unreachable") == "unreachable":
-            return supervisor_records.WakeResult.UNCONFIRMED
-        return supervisor_records.WakeResult.ACCEPTED
+    def _settle_row(self, row: Row, result: str) -> None:
+        if result == "waiting":
+            return
+        row.state = Delivery.UNCONFIRMED if result.startswith("unconfirmed") else Delivery(result)
+        if result in ("accepted", "unconfirmed-received"):
+            for ident in self._receive(row.session, row.text):
+                self.wake_deliveries[ident] = self.wake_deliveries.get(ident, 0) + 1
 
     def release_predecessor(self, session_id: str) -> bool:
-        if self.sessions[session_id].status in ("running", "pending", "starting"):
-            return False
-        if self._pick("release", "released", "writer_busy") == "writer_busy":
+        if self._pick("release", "released", "failed") == "failed":
             return False
         self.stop(session_id)
         return True

@@ -22,7 +22,6 @@ from agent_toolkit._common.rejection import Check
 
 # 使うサブコマンドだけを読み込む。
 lazy from agent_toolkit._agents_server import commands as _agents
-lazy from agent_toolkit._agents_server import delivery_records as _delivery_records
 lazy from agent_toolkit._agents_server import notify as _notify
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runner_client as _runner_client
@@ -63,10 +62,10 @@ lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 lazy from agent_toolkit._atk.wi import grep as _wi_grep
 lazy from agent_toolkit._atk.wi import show as _wi_show
-lazy from agent_toolkit._common import agents_db as _agents_db
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
 lazy from agent_toolkit._common import plugin_root_leases as _plugin_root_leases
 lazy from agent_toolkit._common import private_notes as _private_notes  # noqa: E402
+lazy from agent_toolkit._common import runtime_environment as _runtime_environment
 lazy from agent_toolkit._git import command as _git_command
 
 
@@ -285,10 +284,11 @@ def _dispatch_wi(invocation: _Invocation) -> int:
         # スーパーバイザーが使うagents_serverの待機と配送の記録は、両方の層をimportできる起動層で渡す。  # pyfltr: allow-comment
         server = _loop_children.AgentsServer(
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
-            delivery=lambda root, session, ident: (
-                _runner_client.receipt(session, ident)
-                if _agents_db.is_agent_id(session)
-                else _delivery_records.DeliveryRecords.under(root, None).receipt(session, ident)
+            deliver=lambda root, session, ident, text: _runner_client.deliver(
+                session,
+                ident,
+                text,
+                _runtime_environment.CallerContext(_loop_children.environment(root), _loop_children.PLUGIN_ROOT),
             ),
             backlog=lambda root, writer: _wait_origins.writer_backlog(root, writer),
         )

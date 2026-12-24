@@ -213,6 +213,7 @@ async def test_serve_shuts_down_on_signal_and_stops_state(
         handlers[sig] = (callback, signal_name)
 
     monkeypatch.setattr(loop, "add_signal_handler", add_signal_handler)
+    monkeypatch.setattr(serve.stop_report, "arm", lambda _loop: None)
     observed: dict[str, object] = {}
 
     async def fake_serve(app: object, hypercorn_config: typing.Any, *, shutdown_trigger: typing.Any) -> None:
