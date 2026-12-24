@@ -73,6 +73,8 @@ function announcePlace(place) {
   document.dispatchEvent(new CustomEvent("atk-loop-place", {detail: place}));
 }
 
+// 選んだ場所（`view.selected`）とURLは、ユーザーの選択と「戻る」「進む」だけで変える。
+// 未接続の場所も応答の候補に入らないため、応答で消すと、再び接続しても戻れない。 pyfltr: allow-comment(判断の理由)
 function writePlaceUrl() {
   if (document.body.dataset.screen !== SCREEN) return;
   const url = new URL(location.href);
@@ -92,8 +94,13 @@ function restorePlaceFromUrl() {
   // 場所の指定がないURLは、サーバーの既定（`process_loop_remote.py`の`select`）と同じ場所を指す。 pyfltr: allow-comment(連動先)
   const places = lastStatus?.places ?? [];
   const host = requested ?? (places.find(place => place.answered) ?? places[0])?.host;
-  if (view.names.has(host)) selectPlace(host);
-  else writePlaceUrl();
+  if (view.names.has(host)) {
+    selectPlace(host);
+    return;
+  }
+  if (view.switching) restorePlace();
+  view.selected = requested;
+  void statusRead.open(requested);
 }
 
 function selectPlace(host) {
@@ -260,8 +267,6 @@ const statusRead = createCurrentRead({
     return response.json();
   },
   show: data => {
-    if (view.selected !== null && view.selected !== (data.host ?? "")) view.selected = null;
-    writePlaceUrl();
     const switched = view.switching !== null;
     if (switched) endSwitching();
     kept.set(`status ${data.host ?? ""}`, data);

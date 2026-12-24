@@ -426,9 +426,13 @@ function stopSearchOnLeave() {
   clearTimeout(filterTimer);
   const input = filterEl.value.trim().toLowerCase();
   if (!fullTextRequest && input === queryText) return;
+  if (input !== queryText) fullTextMatches = null;
+  interruptSearch(input);
+}
+
+function interruptSearch(input) {
   fullTextRequest?.abort();
   fullTextRequest = null;
-  if (input !== queryText) fullTextMatches = null;
   queryText = input;
   searchInterrupted = Boolean(input);
   fullTextStatus = searchInterrupted ? "検索を中断しました。" : "";
@@ -559,7 +563,8 @@ async function init() {
   initialDetail = fromUrl && !selected
     ? openSession(fromUrl.host, fromUrl.engine, fromUrl.path, [], false, false) : null;
   await initialList;
-  if (queryText) void applySessionFilter();
+  if (queryText && document.body.dataset.screen === "sessions") void applySessionFilter();
+  else if (queryText && !sessions.some(matchesFilter)) interruptSearch(queryText);
   const mobile = window.matchMedia("(width <= 48rem)").matches;
   if (initialDetail) {
     await initialDetail;
