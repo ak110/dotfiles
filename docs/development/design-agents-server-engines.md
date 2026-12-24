@@ -253,6 +253,6 @@ engine別のJSONを共通の実行処理へ埋め込む案も、イベント仕�
 ## Antigravityへの配布
 
 - 生成するmanifestの名前は元の`agent-toolkit`・`agent-basics`を保ち、品質スキルの所有と名前空間をそろえる。
-  生成処理は、Claude Code・Codex・Agent Plugins向けの既存3形式と原本の品質本文を変えない。
+  生成処理は、Claude Code・Codex・Agent Plugins向けの既存3形式と`agent-basics/skills/`の本文を変えない。
 - post-applyは`~/.gemini/config/plugins.json`の`entries`へ登録を足すだけで、他の登録と継承設定、プラグインの有効・無効を記録するユーザーの`config.json`を変えない。
 - MCPとスキル本文の中の実行用rootは、環境変数の展開に頼らないよう、生成時に配布rootの絶対パスへ投影する。

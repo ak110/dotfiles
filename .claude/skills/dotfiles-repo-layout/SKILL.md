@@ -9,8 +9,8 @@ description: >
 
 # dotfilesのロールとファイル配置
 
-守る結果: 配布元と配布先の対応および対象ロールを確かめてから原本を直し、ユーザー環境への意図しない配布や旧ファイルの残留を防ぐ。
-配布する設定・スキル・案内を改める担当は、誰の利用に作用するかと、配布元・配布先の対応を確かめてから原本を変更する。
+守る結果: 配布元と配布先の対応および対象ロールを確かめてから配布元のファイルを直し、ユーザー環境への意図しない配布や旧ファイルの残留を防ぐ。
+配布する設定・スキル・案内を改める担当は、誰の利用に作用するかと、配布元・配布先の対応を確かめてから配布元のファイルを変更する。
 エージェント向け規範をどの層・スキルへ置くかは`.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`が扱う。
 
 ## ロールとファイル群の対応
@@ -35,7 +35,7 @@ description: >
 | `agent-basics/README.md` | agent-basicsユーザー | 品質スキルの単独導入と併用の案内 |
 | `agent-toolkit/README.md` | agent-toolkitユーザー | ツールキットの概要・導入・初回操作の案内 |
 | `.chezmoi-source/dot_claude/`配下 | 全プロジェクト編集者・dotfilesユーザー | `~/.claude/`へ配る常時規範と、条件に応じて読むスキル・参照資料 |
-| `.chezmoi-source/dot_codex/`配下 | 全プロジェクト編集者 | Codex向けのユーザー設定とClaude Code側原本へのリンク |
+| `.chezmoi-source/dot_codex/`配下 | 全プロジェクト編集者 | Codex向けのユーザー設定と`.chezmoi-source/dot_claude/`のファイルへのリンク |
 | `docs/guide/claude-code-guide.md`・`docs/guide/codex-guide.md` | agent-toolkitユーザー・dotfilesユーザー | 詳細設定・操作とdotfiles固有の運用の案内 |
 | `.claude/`（リポジトリ直下） | dotfiles編集者 | 本リポジトリ開発時のみ参照されるClaude Codeプロジェクト設定 |
 | `AGENTS.md`（リポジトリ直下） | dotfiles編集者 | 本リポジトリの案内 |
@@ -45,7 +45,7 @@ description: >
 
 Claude CodeとCodexの設定ディレクトリは複数あり、取り違えると影響範囲の違う不具合になるため、変更の指示がどのディレクトリを指すかを先に確かめる。
 成果物はLinuxとWindowsの複数の環境へ配る。
-`chezmoi apply`による上書き消失を防ぐため配布先のファイルは直接編集せず、配布原本（chezmoiのソース、`share/`配下の`*_managed*.json`、agent-toolkitプラグインなど）を編集する。
+`chezmoi apply`による上書き消失を防ぐため配布先のファイルは直接編集せず、配布元のファイル（chezmoiのソース、`share/`配下の`*_managed*.json`、agent-toolkitプラグインなど）を編集する。
 ユーザーが単一の環境向けと明示した場合と、既存の規範が環境を限定している成果物（Linux前提の開発・CI用`scripts/`。`docs/development/architecture.md`）は例外とする。
 `libexec/`配下はchezmoiで配らず、`~/dotfiles`の作業ツリーからエンドユーザーの環境で直接実行するため、LinuxとWindowsの両方で動くように書く。
 
@@ -57,7 +57,7 @@ Claude CodeとCodexの設定ディレクトリは複数あり、取り違える�
   - `AGENTS.md`はCodex用のアダプターで、`scripts/sync_codex_agents.py`（`scripts/sync_generated_files.py`から起動）が生成するため、生成元を変える。
     生成元は個人用の規範`.chezmoi-source/dot_claude/rules/myprojects-common.md`だけであり、二重配送を防ぐためagent-toolkitの規範は埋め込まない。
     Claude Codeが入れ子で読まないよう、`.claude/settings.json`の`claudeMdExcludes`で除外している。
-  - `setup_codex_links.py`は`~/.codex/`から`.chezmoi-source/dot_claude/`配下の共有スキルと`docs`の原本へのリンクを作る。
+  - `setup_codex_links.py`は`~/.codex/`から`.chezmoi-source/dot_claude/`配下の共有スキルと`docs`へのリンクを作る。
     LinuxとmacOSはシンボリックリンク、Windowsはディレクトリジャンクションにする（chezmoiの`symlink_`はWindowsで特権不足により失敗するため）。
   - 全プロジェクトへの誤読込を防ぐため`~/.codex/skills`には全体で使うスキルだけを置き、リポジトリ固有スキルは各リポジトリの`.claude/skills/`へ置く。
 - `.chezmoi-source/dot_gemini/`: Antigravity CLI向けに`~/.gemini/`へ配るファイル群（`GEMINI.md`、`antigravity-cli/skills/`など）。

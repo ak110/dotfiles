@@ -241,7 +241,14 @@ function returnToView() {
   setDetailMode('view');
   if (!wiState.detailRefreshRequired) return;
   setTextMessage('detail-alert', '');
-  void reloadOpenDetailFromExternalChange();
+  void showLatestAfterCancel();
+}
+
+async function showLatestAfterCancel() {
+  const {filename} = wiState.currentEntry;
+  await reloadOpenDetailFromExternalChange();
+  if (!byId('detail-dialog').open || wiState.currentEntry?.filename !== filename || wiState.detailRefreshRequired) return;
+  setTextMessage('detail-status', '編集中に外部で更新されたため、最新の内容を表示しました。');
 }
 
 function cancelDetailEdit() {

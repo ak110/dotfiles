@@ -132,7 +132,7 @@ function finishDetailMutation(sent, message, timing = {}) {
   const reloaded = loadEntriesAfterChange({showLoading: false, timing}).then(() => {
     if (!sameDetail || document.activeElement !== document.body) return;
     (entryButtonForKey(sent.filename) || document.querySelector('.entry-select') ||
-      (!byId('empty-clear-button').hidden && byId('empty-clear-button')) || byId('search-input')).focus();
+      ['empty-clear-button', 'clear-filters-button', 'search-input'].map(byId).find(control => !control.hidden)).focus();
   });
   if (sameDetail) deliverOperationMessage(message);
   else showToast(message);

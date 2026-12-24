@@ -34,7 +34,7 @@ pyfltr: allow-comment(判断の理由)
 """
 
 LIGHTWEIGHT_LAUNCH_KINDS = frozenset({"explore", "shell", "write"})
-"""原本は`_agents_server/launch_prompts.py`の`LIGHTWEIGHT_LAUNCH_KINDS`である。
+"""定義元は`_agents_server/launch_prompts.py`の`LIGHTWEIGHT_LAUNCH_KINDS`である。
 層の順序で`_common`からimportできないためコピーを置き、一致は`_agents_server/launch_prompts_test.py`が確かめる。
 pyfltr: allow-comment(連動先)
 """

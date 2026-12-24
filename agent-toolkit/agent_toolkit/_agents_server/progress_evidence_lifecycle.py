@@ -15,6 +15,7 @@ from agent_toolkit._agents_server.progress_history import (
     read_timestamp,
     review_requests,
 )
+from agent_toolkit._common import renamed_fields
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
@@ -99,7 +100,7 @@ def _review_fields(session: str, response: str) -> tuple[str, int] | None:
     from agent_toolkit._atk.managed_temp import find_session_temp
 
     lines = response.splitlines()
-    if source := evidence_field(lines, "正式原本", bullet=False):
+    if source := renamed_fields.labeled_value(lines, renamed_fields.REVIEW_RESULT_FILE_LABELS):
         root = find_session_temp(session)
         review = checked(partial(read_owned_evidence, root, source), None) if root is not None else None
         lines = review.splitlines() if review is not None else []

@@ -36,7 +36,7 @@ _DESCRIPTION = """レビュー評価セットの事例を準備し、レビュ�
 レビュー担当の起動はagents_serverのMCP（`start`）からしか行えないため、本コマンドは起動に渡す入力の準備と、
 レビュー結果の採点と、消費済み評価worktreeの回収を担う。
 事例の入力は、private-notesに保存した過去の計画と対象リポジトリのcommitから再構成するか、
-`review_eval_materials/`の合成素材（差分・計画・WI原本）から小さいリポジトリを作って用意する。
+`review_eval_materials/`の合成素材（差分・計画・WIのファイル）から小さいリポジトリを作って用意する。
 手順は`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「評価の手順」にある。
 """
 
@@ -45,7 +45,7 @@ _REPO = pathlib.Path(__file__).resolve().parent.parent
 MATERIALS_PATH = pathlib.Path(__file__).resolve().with_name("review_eval_materials")
 _ISSUE_COLUMN = 3
 _LOCATION_COLUMN = 2
-_DRAFT_BODY_INPUTS = ("原稿", "要求原本")
+_DRAFT_BODY_INPUTS = ("原稿", "要求の全文")
 _TRIAL_ID_FILE = "trial-worktree-id"
 _WORK_CONTRACT_FILE = "work-contract.md"
 # 起動元の会話の契約が自動で渡ると無関係な目的と経緯が混ざるため、素性を示さない通常の依頼の契約を渡す。
@@ -465,7 +465,7 @@ def _case_dir_name(case: _Case) -> str:
 def _prepare_draft_opening(case_dir: pathlib.Path, params: dict[str, str]) -> None:
     draft = pathlib.Path(params["原稿"])
     draft_text = ""
-    for name in (*_DRAFT_BODY_INPUTS, "調査原本"):
+    for name in (*_DRAFT_BODY_INPUTS, "調査の記録"):
         if name not in params:
             continue
         path = pathlib.Path(params[name])
@@ -560,7 +560,7 @@ def _prepare_case(
             originals[name] = str(saved)
         manifest = case_dir / "wi-originals.json"
         manifest.write_text(json.dumps(originals, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        extra_params["評価用WI原本"] = str(manifest)
+        extra_params["評価用WIの一覧"] = str(manifest)
     continuation = _prepare_recheck(case, case_dir, extra_params)
     contract_path = case_dir / _WORK_CONTRACT_FILE
     contract_path.write_text(_WORK_CONTRACT, encoding="utf-8")

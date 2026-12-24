@@ -48,13 +48,13 @@ _USER_COMMENT_EDIT_NEXT_ACTION = (
 )
 _USER_COMMENT_BROKEN_NEXT_ACTION = recover_from_failure(
     component="WIのユーザーコメント",
-    evidence="保存原本",
+    evidence="保存されたWIのファイル",
     first_step="`atk wi show {name}`でユーザーコメント節の構造を確認する",
     retry="ユーザーのコメントを改変せず、構造の不良を解消してから再試行する",
 )
 _BROKEN_STORED_NEXT_ACTION = recover_from_failure(
     component="WIの本文",
-    evidence="保存原本",
+    evidence="保存されたWIのファイル",
     first_step="`atk wi show {name}`で本文の構造を確認する",
     retry="元の内容を保持し、構造を修復してから再試行する",
 )

@@ -31,7 +31,7 @@ class TrailerWi:
     settlement: lane_deferred.Disposition | None
 
     def describe(self) -> str:
-        return f"{self.name}（状態 {self.state or '原本なし'}）: {', '.join(sorted(self.commits))}"
+        return f"{self.name}（状態 {self.state or 'ファイルなし'}）: {', '.join(sorted(self.commits))}"
 
 
 def _settlement(
@@ -234,7 +234,7 @@ def check(args: argparse.Namespace) -> Publication:
             next_action=(
                 "終えるWIは、そのレーンを`atk lane submit`で終えるか、`atk wi adopt`などで処置する。"
                 "途中成果として送って処理を続けるWIは、次の本文を`atk wi edit <WI> --append --body-file <原稿>`で保存する。"
-                "原本なしのWIは、`atk wi pull`で取得する。"
+                "ファイルなしのWIは、`atk wi pull`で取得する。"
                 "それでも見つからなければ、trailerのファイル名の誤記を直して統合からやり直す。"
                 f"全て済んだら同じコマンドを再実行する\n\n{partial_record.body(args.candidate)}"
             ),

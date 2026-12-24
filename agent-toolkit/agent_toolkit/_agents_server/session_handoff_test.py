@@ -55,7 +55,7 @@ def test_record_only_handoff_uses_the_conversation_and_any_unique_recovery_input
         prompt=f"元の依頼\n引き継ぎ記録先: {handoff}（新規）",
     )
     prompt = session_handoff.prepare_prompt(session, record_only=True)
-    assert f"会話の原本: {record}" in prompt
+    assert f"会話の記録: {record}" in prompt
     assert f"引き継ぎ記録先: {handoff}（継続）" in prompt
     assert (f"引き継ぎ記録: {handoff}" in prompt) is has_handoff
     assert handoff.is_file() is has_handoff

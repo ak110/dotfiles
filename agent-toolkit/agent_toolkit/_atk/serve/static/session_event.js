@@ -48,6 +48,8 @@ export function renderSessionEvent(event, index, {formatTime, scope, linked = fa
   }
 
   const summary = document.createElement("summary");
+  // ユーザーが試作で選んだ位置（20261222-215459-201.md）。 pyfltr: allow-comment(判断の理由)
+  summary.dataset.marker = "end";
   const kind = document.createElement("span");
   kind.className = "event-kind status-chip";
   kind.dataset.state = ({user: "inbox", assistant: "success"})[event.kind] || "";

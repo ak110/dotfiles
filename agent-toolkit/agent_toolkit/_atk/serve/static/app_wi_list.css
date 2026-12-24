@@ -64,8 +64,15 @@
 .wi-screen .entry-select { color: var(--color-text); font-size: var(--font-size-base); font-variant-numeric: tabular-nums; text-decoration: none; }
 .wi-screen :is(.entry-kind, .target-repo-cell) { color: var(--color-hint-text); font-size: var(--font-size-secondary); }
 .wi-screen .entry-copy { color: var(--color-secondary-text); }
+.wi-screen .entry-row[data-terminal="true"] {
+  --terminal-ground: color-mix(in srgb, var(--color-surface) 84%, var(--color-secondary-text));
+  box-shadow: calc(-1 * var(--ui-table-gutter)) 0 var(--terminal-ground), var(--ui-table-gutter) 0 var(--terminal-ground);
+  background: var(--terminal-ground);
+}
+.wi-screen .entry-row[data-terminal="true"]:hover { --terminal-ground: var(--color-normal-hover); }
+.wi-screen .entry-row[data-terminal="true"]:has([aria-current="true"]) { --terminal-ground: var(--color-primary-quiet); }
 .wi-screen .entry-row[data-terminal="true"],
-.wi-screen .entry-row[data-terminal="true"] .entry-select { color: var(--color-secondary-text); }
+.wi-screen .entry-row[data-terminal="true"] :is(.entry-select, .entry-kind, .target-repo-cell) { color: var(--color-secondary-text); }
 .wi-screen .entry-row[data-terminal="true"] .state-badge {
   color: var(--color-secondary-text);
   background: var(--color-background);

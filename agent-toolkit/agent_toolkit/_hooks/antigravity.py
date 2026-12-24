@@ -221,7 +221,7 @@ def _latest_steps(path: object) -> tuple[dict[str, Any] | None, str]:
     except OSError as error:
         shown_path = str(record.absolute())
         next_action.report(
-            f"Antigravityの原本を読めない: {error}。復旧後のPreInvocationまたはStopでhookが再読する。",
+            f"Antigravityの会話の記録を読めない: {error}。復旧後のPreInvocationまたはStopでhookが再読する。",
             next_action=recover_from_failure(
                 component="transcriptの取得",
                 evidence="診断と元のtranscript",

@@ -215,7 +215,10 @@ def test_snapshot_counts_long_formal_review_originals(tmp_path, monkeypatch, pro
         long.write_text(body, encoding="utf-8")
         assert body.encode().index("再レビュー".encode()) > 16 * 1024
     formal = _review_session(2)
-    formal["final_responses"] = [[n, f"状態: completed\n正式原本: {path}"] for n, path in enumerate((short, long), 1)]
+    formal["final_responses"] = [
+        [1, f"状態: completed\n正式原本: {short}"],
+        [2, f"状態: completed\nレビュー結果のファイル: {long}"],
+    ]
 
     row = snapshot._lane_row(record, record_path, [], NOW, {LANE: [("review", formal)]})  # noqa: SLF001
     assert row["timeline"]["review_count"] == (2 if problem is None else None)
@@ -253,7 +256,7 @@ def test_reviews_do_not_count_partial_or_blocked_results(tmp_path, monkeypatch, 
     _report(directory, 10_200, "plan_ready", merge=merge)
     original = tmp_path / "original.md"
     monkeypatch.setattr("agent_toolkit._atk.managed_temp.find_session_temp", lambda _session: tmp_path)
-    report_body = f"状態: completed\n正式原本: {original}"
+    report_body = f"状態: completed\nレビュー結果のファイル: {original}"
     if file_result:
         original.write_text(_return_body(1), encoding="utf-8")
     formal = _review_session(1)

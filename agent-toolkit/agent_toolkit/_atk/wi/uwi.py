@@ -166,7 +166,7 @@ def answer_uwi(
                 Check.MISTAKE.explain(f"回答欄マーカーがありません: {path.name}"),
                 next_action=recover_from_failure(
                     component="UWIの回答反映",
-                    evidence="保存原本",
+                    evidence="保存されたUWIのファイル",
                     first_step="回答を反映できなかったUWIの構造を確認する",
                     retry="元の内容を保持し、保存内容を修復してから未反映の回答を反映する",
                 ),
@@ -222,7 +222,7 @@ def _post_user_answer(
             f"UWIのスレッドを読めません: {path.name}（{error}）",
             next_action=recover_from_failure(
                 component="UWIの回答反映",
-                evidence="保存原本",
+                evidence="保存されたUWIのファイル",
                 first_step=f"`atk wi show {path.name}`で投稿の標識を確認する",
                 retry="元の内容を保持し、保存内容を修復してから未反映の回答を反映する",
             ),

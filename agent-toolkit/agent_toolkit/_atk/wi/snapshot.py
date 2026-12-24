@@ -129,7 +129,7 @@ def _record_unavailable(session_id: str, error: Exception, mark: Callable[[dict]
     if not session_state.update_state(session_id, mark or (lambda state: {**state, _START_UNAVAILABLE: True})):
         raise ActionableError(
             "処理の開始時集合と失敗の記録を保存できない",
-            next_action="保存先の障害を解消して初回取得の原本を回復する。現在の一覧を開始時集合の代わりに使わない",
+            next_action="保存先の障害を解消して初回に取得した一覧の保存ファイルを回復する。現在の一覧を開始時集合の代わりに使わない",
         ) from error
 
 
@@ -246,7 +246,7 @@ def _claim_start(directory: pathlib.Path) -> bool:
 
 
 def _unavailable(reason: str, output: pathlib.Path | None) -> None:
-    action = "初回取得の診断を確認し、原本を回復するまで現在の一覧を開始時集合の代わりに使わない"
+    action = "初回取得の診断を確認し、初回に取得した一覧の保存ファイルを回復するまで現在の一覧を開始時集合の代わりに使わない"
     if output is not None:
         raise ActionableError(reason, next_action=action)
     next_action.report(reason, next_action=action)

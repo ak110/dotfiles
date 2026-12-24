@@ -1,4 +1,4 @@
-# 共通文書の章順と原本
+# 共通文書の章順と共通ファイルを編集する場所
 
 ## README.mdの標準章構成
 
@@ -29,9 +29,9 @@
 5. プロジェクト固有章（任意。glatasksのDocker構成・CI/CD・バックアップとリストア、lcのAnalyzerルールの導入・.NET SDKの更新・環境制限など）
 6. リリース手順（リリースサイクルを持つプロジェクトのみ）
 
-## 共通ファイルの原本
+## 共通ファイルを編集する場所
 
-`ak110/.github` は `SECURITY.md`、 `CONTRIBUTING.md`、 `.github/ISSUE_TEMPLATE/`、 `.github/PULL_REQUEST_TEMPLATE.md` の原本を持つ。
+`SECURITY.md`、 `CONTRIBUTING.md`、 `.github/ISSUE_TEMPLATE/`、 `.github/PULL_REQUEST_TEMPLATE.md` は、`ak110/.github` のファイルを編集する。
 共通のアクセシビリティ方針は `policies/accessibility.md` にあり、既定ファイルではない。
 GitHubの既定ファイルはcloneに含まれず、自前のIssueテンプレートが1件でもあるとすべての既定テンプレートが無効になる。
 

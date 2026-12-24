@@ -9,6 +9,7 @@ import datetime
 import re
 from typing import Any
 
+from agent_toolkit._common import renamed_fields
 from wi_stage_costs_records import (
     _LANE_PREFIX,
     _LANE_ROLE,
@@ -343,7 +344,7 @@ def review_reruns(reviews: list[dict[str, Any]]) -> dict[str, Any]:
             bucket = result["unmatched"]
         else:
             track = (inputs.get("レビュー種別", ""), inputs.get("レビュー基準", ""))
-            premise = tuple(inputs.get(key, "") for key in _PREMISE_KEYS)
+            premise = tuple(renamed_fields.value(inputs, key) or "" for key in _PREMISE_KEYS)
             key = (review["lane"], review["role"], track, head, premise)
             head_key = (review["lane"], review["role"] or "", head)
             first = seen.get(key)

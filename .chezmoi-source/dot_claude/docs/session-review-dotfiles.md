@@ -36,7 +36,7 @@ pyfltrを使った場面では、検索・置換・自動チェックの出力�
 
 ## dotfiles配布物
 
-原本と配布先、Claude CodeとCodex、POSIXとWindowsの同期、およびplugin・rules・skills・agents・hooks・settings・生成物の責務と読込時機を点検する。
+配布元（`.chezmoi-source/`・`share/`・`agent-toolkit/`など）と配布先、Claude CodeとCodex、POSIXとWindowsの同期、およびplugin・rules・skills・agents・hooks・settings・生成物の責務と読込時機を点検する。
 
 - 規範や通知の分量を不遵守の原因候補にするときは、根拠のない削除を防ぐため`docs/development/audit-records-agent-documents.md`を開く。
   「.chezmoi-source/dot_claude/docs/session-review-dotfiles.md：dotfiles配布物：2026年11月18日」で測定範囲と未測定範囲を分け、記録がない範囲は仮説とする。

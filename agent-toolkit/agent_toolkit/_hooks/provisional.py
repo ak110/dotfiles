@@ -54,7 +54,7 @@ def changes(session: str, actor: str, payload: dict, hook: str, *, start: bool =
         selected = after.keys() if full else {k for k in after if after[k] != before.get(k)}
         inline = _inline(sorted(removed), {k: items[k] for k in sorted(selected)}, full=full)
         data = {
-            "原本": str(root),
+            "方針を保存したディレクトリ": str(root),
             "配布版": version,
             "解除": sorted(removed),
             "先行適用": {k: items[k]._asdict() for k in sorted(selected)},

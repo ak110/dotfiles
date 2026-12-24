@@ -58,9 +58,12 @@ renderEmptyState();
 const recentActive = activeState();
 elements['search-input'].value = 'none';
 renderEmptyState();
+const filteredOpen = !elements['empty-clear-button'].hidden;
+elements['wi-filter-options'].hidden = true;
+renderEmptyState();
 const filtered = {
   message: elements['empty-state-message'].textContent,
-  clear: !elements['empty-clear-button'].hidden
+  clear: !elements['empty-clear-button'].hidden, clearWhileOpen: filteredOpen
 };
 elements['search-input'].value = '';
 elements['state-filter'].value = 'all';
@@ -84,7 +87,7 @@ process.stdout.write(JSON.stringify({active, recentActive, filtered, recent, all
     assert result == {
         "active": {"message": "対応中の項目はありません。", "allStates": True, "allPeriods": False},
         "recentActive": {"message": "直近2週間に作成された対応中の項目はありません。", "allStates": True, "allPeriods": True},
-        "filtered": {"message": "条件に一致する項目はありません。", "clear": True},
+        "filtered": {"message": "条件に一致する項目はありません。", "clear": True, "clearWhileOpen": False},
         "recent": {"message": "直近2週間に作成された項目はありません。", "create": False, "allPeriods": True},
         "all": {"message": "項目はまだありません。", "create": True, "allPeriods": False},
     }

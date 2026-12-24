@@ -25,12 +25,27 @@ function costOf(input: unknown): Cost {
 }
 
 function costSummary(cost: Cost): string {
-  return `推定合計: ${cost.estimated_usd === null ? "未確定" : `${cost.estimated_usd} USD`} / 既知額: ${cost.known_usd} USD\n単価不明: ${cost.unknown_responses}応答 / 原本不足: ${cost.incomplete ? "あり" : "なし"}`;
+  const partial = cost.estimated_usd === null;
+  const parts = [`推定${partial ? "（既知分）" : ""} USD ${cost.known_usd > 0 && cost.known_usd < 0.01 ? "0.01未満" : cost.known_usd.toFixed(2)}`];
+  if (cost.unknown_responses > 0) parts.push(`単価不明 ${cost.unknown_responses}件`);
+  if (cost.incomplete) parts.push("会話の記録の不足あり");
+  return parts.join(" · ");
 }
 
 function objectOf(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("応答がオブジェクトではない");
   return value as Record<string, unknown>;
+}
+
+const COST_RETRY = "「使用量」の「使用量・費用を更新」で取り直せる。";
+
+function costFailure(label: string, error: unknown): string {
+  return `${failure(label, error)}\n${COST_RETRY}`;
+}
+
+function processFailure(exitCode: number, stderr: string): Error {
+  const last = stderr.trim().split(/\r?\n/).at(-1) ?? "";
+  return new Error(last.startsWith("ValueError: ") ? last.slice("ValueError: ".length) : `終了コード${exitCode}。${last || "診断なし"}`);
 }
 
 function failure(label: string, error: unknown): string {
@@ -69,7 +84,7 @@ async function refreshCost($: EngineInterface, state: Panel): Promise<void> {
   try {
     const result = await $.process.run(pluginLaunchCommand($.plugin.root, "agent_toolkit/_agents_server/ui_panel.py", ["--session-id", await $.session.id()]), { timeoutMs: 30_000 });
     if (result.isStdoutTruncated || result.isStderrTruncated) throw new Error("費用応答が切り詰められた");
-    if (result.exitCode !== 0) throw new Error(`終了コード${result.exitCode}。${result.stderr.trim().split(/\r?\n/).at(-1) ?? "診断なし"}`);
+    if (result.exitCode !== 0) throw processFailure(result.exitCode, result.stderr);
     const value = objectOf(JSON.parse(result.stdout));
     state.cost = costOf(value);
     const breakdown = value.breakdown === undefined ? undefined : objectOf(value.breakdown);
@@ -84,7 +99,7 @@ async function refreshCost($: EngineInterface, state: Panel): Promise<void> {
     state.pricingAsOf = undefined;
     state.costDetail = "";
     state.costExpanded = false;
-    state.costError = failure("費用の取得", error);
+    state.costError = costFailure("費用の取得", error);
   }
 }
 
@@ -104,7 +119,7 @@ async function refreshSelected($: EngineInterface, state: Panel): Promise<void> 
     const value = objectOf(JSON.parse(result.stdout));
     state.workerCost = costOf(value);
     state.workerCostError = undefined;
-  } catch (error) { state.workerCost = undefined; state.workerCostError = failure("担当自身の費用取得", error); }
+  } catch (error) { state.workerCost = undefined; state.workerCostError = costFailure("担当自身の費用の取得", error); }
 }
 
 async function refreshAll($: EngineInterface, state: Panel): Promise<void> {

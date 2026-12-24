@@ -21,12 +21,17 @@ def _reason(tmp_path, message: str) -> str | None:
 
 
 @pytest.mark.parametrize("remaining", ["", _REMAINING])
-@pytest.mark.parametrize("layout", ["plain", "fenced", "saved"])
+@pytest.mark.parametrize("layout", ["plain", "fenced", "saved", "saved-former"])
 def test_accepts_every_layout_of_a_finished_review(tmp_path, layout: str, remaining: str) -> None:
     message = f"状態: completed\nレビューHEAD: {_HEAD}\n未解決の指摘数: 0\n{_ASPECTS}{remaining}"
     original = tmp_path / "result.md"
     original.write_text(message, encoding="utf-8")
-    layouts = {"plain": message, "fenced": f"```text\n{message}\n```", "saved": f"状態: completed\n正式原本: {original}"}
+    layouts = {
+        "plain": message,
+        "fenced": f"```text\n{message}\n```",
+        "saved": f"状態: completed\nレビュー結果のファイル: {original}",
+        "saved-former": f"状態: completed\n正式原本: {original}",
+    }
     assert _reason(tmp_path, layouts[layout]) is None
 
 
@@ -39,7 +44,7 @@ def test_review_with_an_aspect_not_done_is_asked_to_continue(tmp_path, aspects: 
     if saved:
         original = tmp_path / "result.md"
         original.write_text(message, encoding="utf-8")
-        message = f"状態: completed\n正式原本: {original}"
+        message = f"状態: completed\nレビュー結果のファイル: {original}"
     reason = _reason(tmp_path, message)
     assert reason is not None and reason.endswith("読者別探索")
 

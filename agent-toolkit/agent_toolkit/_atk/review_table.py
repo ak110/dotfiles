@@ -74,7 +74,7 @@ _SAVED_RESPONSE_MISMATCH_NEXT_ACTION = (
 )
 _SAVED_UNRESOLVED_NEXT_ACTION = recover_from_failure(
     component="レビュー表の保存",
-    evidence="診断と表の保存原本",
+    evidence="診断と保存された表のファイル",
     first_step="`atk review-table show <PATH>`で保存結果を確認する",
     retry="既存の保存結果を確認してから未反映の処理だけを再実行する",
 )

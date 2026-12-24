@@ -237,7 +237,7 @@ async def test_prepare_passes_saved_wi_originals_accepted_by_launch_preflight(tm
     assert review_eval.main(["prepare", "--out", str(out), "--repo", f"target={repo}", "--private-notes", str(notes)]) == 0
     (prepared,) = _results(capsys)
     extra_params = prepared["start"]["params"]
-    originals = json.loads(pathlib.Path(extra_params["評価用WI原本"]).read_text(encoding="utf-8"))
+    originals = json.loads(pathlib.Path(extra_params["評価用WIの一覧"]).read_text(encoding="utf-8"))
     assert set(originals) == {f"20261001-000000-00{n}.md" for n in range(1, 6)}
     assert pathlib.Path(originals["20261001-000000-001.md"]).read_bytes() == original_bytes
     saved_text = pathlib.Path(originals["20261001-000000-001.md"]).read_text(encoding="utf-8")
@@ -254,7 +254,7 @@ async def test_prepare_passes_saved_wi_originals_accepted_by_launch_preflight(tm
         pathlib.Path(again["start"]["cwd"]).parent.joinpath("wi-commits.jsonl").read_bytes()
         == pathlib.Path(prepared["start"]["cwd"]).parent.joinpath("wi-commits.jsonl").read_bytes()
     )
-    again_originals = json.loads(pathlib.Path(again["start"]["params"]["評価用WI原本"]).read_text(encoding="utf-8"))
+    again_originals = json.loads(pathlib.Path(again["start"]["params"]["評価用WIの一覧"]).read_text(encoding="utf-8"))
     assert pathlib.Path(again_originals["20261001-000000-001.md"]).read_text(encoding="utf-8") == saved_text
     subprocess.run(_cleanup_argv(again), check=True)
     try:
@@ -263,7 +263,7 @@ async def test_prepare_passes_saved_wi_originals_accepted_by_launch_preflight(tm
         sender.assert_awaited_once()
         sender.reset_mock()
         pathlib.Path(originals["20261001-000000-001.md"]).unlink()
-        with pytest.raises(ActionableError, match="評価用WI原本"):
+        with pytest.raises(ActionableError, match="評価用WIの一覧"):
             await mcp_tools.start(**prepared["start"])
         sender.assert_not_awaited()
     finally:
