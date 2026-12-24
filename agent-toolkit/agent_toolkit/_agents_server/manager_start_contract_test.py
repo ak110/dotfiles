@@ -11,11 +11,11 @@ import pytest
 
 from agent_toolkit._agents_server import (
     backends,
-    caller_conversation,
     child_environment,
     codex,
     launch_prompts,
     launch_requests,
+    launcher_records,
     manager,
     mcp_tools,
     record_paths,
@@ -180,7 +180,7 @@ async def test_unreadable_launcher_record_warning_names_failed_path(tmp_path, mo
 
     monkeypatch.setattr(record_paths, "find_session_record", find_record)
     with caplog.at_level("WARNING"):
-        context = caller_conversation.launcher_record("parent-session")
+        context = launcher_records.launcher_record("parent-session")
     assert context["status"] == "unreadable"
     messages = [record.getMessage() for record in caplog.records if "委譲元の記録" in record.getMessage()]
     assert len(messages) == 1

@@ -10,9 +10,9 @@ from typing import Any
 
 from agent_toolkit._agents_server import (
     backends,
-    caller_conversation,
     engine_availability,
     launch_models,
+    launcher_records,
     manager_types,
     session_identity,
 )
@@ -189,7 +189,7 @@ class ManagerBase:
             return (info.engine, info.model) if info.model else None
         if resolution.state != session_registry.Resolution.MISSING:
             return None
-        context = caller_conversation.launcher_record(launcher)
+        context = launcher_records.launcher_record(launcher)
         if context["status"] != "resolved":
             return None
         engine = context["record_engine"]
