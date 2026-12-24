@@ -271,8 +271,6 @@ async def test_routes_save_and_remove_subscription_without_disclosing_it(tmp_pat
         }
         invalid = await client.post("/api/web-push", json={"endpoint": ENDPOINT})
         assert invalid.status_code == 400
-        cross_site = await client.delete("/api/web-push", json=data, headers={"Sec-Fetch-Site": "cross-site"})
-        assert cross_site.status_code == 403
         added = await client.post("/api/web-push", json=data)
         assert await added.get_json() == {"subscribed": True}
         check = await client.post("/api/web-push", json={"endpoint": ENDPOINT, "check": True})

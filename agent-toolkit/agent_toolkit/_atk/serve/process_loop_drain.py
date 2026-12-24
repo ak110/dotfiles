@@ -89,8 +89,6 @@ def register(
 
     @app.post("/api/process-loop/drain")
     async def change_drain() -> tuple[dict[str, typing.Any], int]:
-        if quart.request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
-            return {"error": "別のサイトから操作できません"}, 403
         if not quart.request.is_json:
             return {"error": "JSONの本文で送ってください"}, 400
         data = await quart.request.get_json(silent=True)

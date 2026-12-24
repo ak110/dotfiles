@@ -150,7 +150,7 @@ def create_app(
     parts = request_parts.RequestParts(app.asgi_app, lambda: _wi_routes.upload_body_limit(app.config["MAX_CONTENT_LENGTH"]))
     gate = auth.Gate(parts, plans.hostname)
     auth.register(app, gate)
-    app.asgi_app = gate  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
+    app.asgi_app = auth.SiteGuard(gate)  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
     _runtime.register_lifecycle(app, runtime, plans, sessions)
 
     plans.state.stop_requested = state.stop_requested
@@ -170,7 +170,7 @@ def create_app(
     transport.get_max_body_size = lambda: _wi_routes.upload_body_limit(body_limit() if body_limit is not None else None)
     app.asgi_app = transport  # type: ignore[method-assign,assignment]
     app.asgi_app = _runtime.ShutdownAwareAsgi(  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
-        pytilpack.quart.ProxyFix(app, x_host=1), state.shutdown_requested
+        auth.SiteGuard(pytilpack.quart.ProxyFix(app, x_host=1)), state.shutdown_requested
     )
     return app
 

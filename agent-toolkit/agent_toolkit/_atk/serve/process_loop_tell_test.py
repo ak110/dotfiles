@@ -83,7 +83,6 @@ async def test_status_shows_undelivered_then_the_first_delivery_mark(tmp_path: p
 @pytest.mark.parametrize(
     ("kwargs", "code"),
     [
-        ({"json": {"text": "x", "keep": False}, "headers": {"Sec-Fetch-Site": "cross-site"}}, 403),
         ({"data": "text=x"}, 400),
         ({"json": {"text": "x"}}, 400),
         ({"json": {"text": "x", "keep": "yes"}}, 400),

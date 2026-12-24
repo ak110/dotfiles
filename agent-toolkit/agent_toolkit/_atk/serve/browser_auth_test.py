@@ -187,6 +187,9 @@ async def test_login_works_over_encrypted_transport(browser: playwright.async_ap
         await _sign_in(page)
         status = typing.cast(int, await page.evaluate("fetch('/api/repos').then(response => response.status)"))
         assert status == 200
+        # 復号した後の画面の応答にも、埋め込みを断る指定が残る。 pyfltr: allow-comment
+        policy = await page.evaluate("fetch('/').then(response => response.headers.get('content-security-policy'))")
+        assert policy == "frame-ancestors 'none'"
 
 
 @pytest.mark.cpu_limit(2.0, reason="2つの幅で削除と登録の失敗を実サーバーとブラウザーで描く。")
