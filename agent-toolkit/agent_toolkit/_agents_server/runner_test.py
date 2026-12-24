@@ -405,6 +405,21 @@ def test_agent_stopped_without_waiting_does_not_start_the_next_candidate(
     """終わりを待たないか、待つ時間を過ぎた中断の後に断られても、始め直さず、終わりを待機で1回届ける。  pyfltr: allow-comment"""
     _refuse_the_first_candidate(monkeypatch)
     monkeypatch.setattr(_LateRefusal, "interrupt", AsyncMock())
+    interrupted = asyncio.Event()
+    interrupt = runner.Runner._interrupt
+
+    async def refused_after_the_interrupt(self: _LateRefusal, session: Any) -> None:
+        await interrupted.wait()
+        await DelayedUnavailableBackend._fail_after_response(self, session)
+
+    async def interrupt_then_refuse(self: runner.Runner, *args: Any, **kwargs: Any) -> None:
+        try:
+            await interrupt(self, *args, **kwargs)
+        finally:
+            interrupted.set()
+
+    monkeypatch.setattr(_LateRefusal, "_fail_after_response", refused_after_the_interrupt)
+    monkeypatch.setattr(runner.Runner, "_interrupt", interrupt_then_refuse)
     accept = runner.Runner._accept
     requests: list[int | None] = []
 
@@ -424,7 +439,7 @@ def test_agent_stopped_without_waiting_does_not_start_the_next_candidate(
         if timeout == 0:
             assert response["status"] == "running"
         else:
-            assert "did not terminate" in response["error"]["message"]
+            assert "kill timed out" in response["error"]["message"]
         (report,) = agents_db.pending_reports(connection, [_AGENT])
     assert json.loads(report["body"])["status"] == "failed"
     assert _state()["conv_id"] == "codex-session"
