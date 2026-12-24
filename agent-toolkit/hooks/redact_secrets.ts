@@ -86,13 +86,14 @@ async function load($: EngineInterface, state: State): Promise<void> {
   state.loadedAt = await $.clock.now();
 }
 
-function takeNotice($: EngineInterface, state: State, agentId: string | undefined): string | undefined {
+async function takeNotice($: EngineInterface, state: State, agentId: string | undefined): Promise<string | undefined> {
   const { notice, notified } = state;
   if (!notice) return undefined;
-  if (!notified.has(notice.key)) $.ui.toast(notice.text);
-  notified.add(notice.key);
-  // 担当の会話は分かれており、ほかの担当へ届いた知らせは読めない。 pyfltr: allow-comment(判断の理由)
-  const key = `${agentId ?? "main"}\n${notice.key}`;
+  // `/clear`の後の会話とほかの担当の会話は、前に届いた知らせを読めない。 pyfltr: allow-comment(判断の理由)
+  const session = `${await $.session.id()}\n${notice.key}`;
+  if (!notified.has(session)) $.ui.toast(notice.text);
+  notified.add(session);
+  const key = `${agentId ?? "main"}\n${session}`;
   if (notified.has(key)) return undefined;
   notified.add(key);
   return notice.text;
@@ -117,7 +118,7 @@ export function register(on: On): void {
     }
     const rules = state.catalog ?? state.general;
     const redacted = rules ? redactTree(e.message.content, rules) : e.message.content;
-    const notice = takeNotice($, state, e.agentId);
+    const notice = await takeNotice($, state, e.agentId);
     const content = notice ? withNotice(redacted, notice) : redacted;
     if (JSON.stringify(content) === JSON.stringify(e.message.content)) return next(e);
     return next({ ...e, message: { ...e.message, content } });

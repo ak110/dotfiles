@@ -53,11 +53,12 @@ _SPREAD = "\U000ffffd"
 _BASH_SPREAD = re.compile(r"\$[@*]|\$\{[@*][^}]*\}|\$\{\w+\[[@*]\][^}]*\}")
 # `@me`と`@copilot`は、ghが担当者の名前として読む値である。 pyfltr: allow-comment(外部制約)
 _POWERSHELL_SPREAD = re.compile(r"@(?!(?:me|copilot)$)[A-Za-z_]\w*")
-_ACTION = "|".join(
-    rf"{group}(?:\s+(?:-R|--repo)[ =]\S+)*\s+(?:{'|'.join(sorted(actions))})\b" for group, actions in _ACTIONS.items()
-)
-_ANY_ACTION = re.compile(rf"\b(?:{_ACTION}|api\s)")
-_WRITTEN_POST = re.compile(rf"\bgh(?:\.exe)?[\"']?(?:\s+(?:-R|--repo|--hostname)[ =]\S+)*\s+(?:{_ACTION}|api\b)")
+_ALIASES = {"new": "create"}
+_GAP = r"[\s\"',]+"
+_WORDS = {group: "|".join(sorted(actions | set(_ALIASES))) for group, actions in _ACTIONS.items()}
+_ACTION = "|".join(rf"{group}(?:{_GAP}(?:-R|--repo)[ =]\S+)*{_GAP}(?:{words})\b" for group, words in _WORDS.items())
+_ANY_ACTION = re.compile(rf"\b(?:{_ACTION}|api{_GAP})")
+_WRITTEN_POST = re.compile(rf"\bgh(?:\.exe)?(?:{_GAP}(?:-R|--repo|--hostname)[ =]\S+)*{_GAP}(?:{_ACTION}|api\b)")
 _LINE_CONTINUATION = re.compile(r"[\\`]\r?\n")
 _WITHOUT_TEXT = re.compile(
     r"--(?:(?:add|remove|enable|allow)-.+|repo|hostname|web|merge|squash|rebase|delete-branch|auto|disable-auto|admin"
@@ -453,7 +454,7 @@ def _bash_posts(command: str, cwd: str) -> Iterator[_Post]:
     # pyfltr: allow-comment(判断の理由)
     for invocation, position in bash_invocation_cwds(command, cwd, effects=True, unknown_moves=False):
         post = flow.post(invocation, position)
-        if post.tokens and Path(post.tokens[0]).name in {"gh", "gh.exe"}:
+        if post.tokens and Path(post.tokens[0]).name in {"gh", "gh.exe", _SPREAD}:
             yield post
         flow.record(invocation, post)
 
@@ -477,14 +478,26 @@ def _powershell_posts(command: str, cwd: str) -> Iterator[_Post]:
             yield _Post(tuple(values), position, writes=writes)
 
 
+def _hidden_action(args: tuple[str, ...], post: _Post) -> re.Pattern[str] | None:
+    if post.tokens[0] == _SPREAD:
+        return _WRITTEN_POST
+    if args[:1] == (_SPREAD,):
+        return _ANY_ACTION
+    if args[1:2] == (_SPREAD,) and args[0] in _WORDS:
+        return re.compile(rf"\b(?:{_WORDS[args[0]]})\b")
+    return None
+
+
 def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[str, NoticeText | None]:
     notice = None
-    hidden = False
+    hidden: list[re.Pattern[str]] = []
     posted = False
     for post in (_powershell_posts if powershell else _bash_posts)(command, cwd):
         args, explicit_repo = _arguments(post.tokens[1:])
-        if not _is_post(args, post):
-            hidden |= _SPREAD in args[: 1 if args[:1] == (_SPREAD,) else 2]
+        args = (*args[:1], *(_ALIASES.get(word, word) for word in args[1:2]), *args[2:])
+        if post.tokens[0] == _SPREAD or not _is_post(args, post):
+            if (pattern := _hidden_action(args, post)) is not None:
+                hidden.append(pattern)
             continue
         posted = True
         terms = saved_private_terms()
@@ -505,7 +518,7 @@ def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[st
         notice = notice or posted_content_not_checked(unread)
     text = _LINE_CONTINUATION.sub(" ", command)
     unread_command = (powershell_unread_sources if powershell else unread_sources)(command)
-    if (unread_command and _WRITTEN_POST.search(text)) or (hidden and not posted and _ANY_ACTION.search(text)):
+    if (unread_command and _WRITTEN_POST.search(text)) or (not posted and any(pattern.search(text) for pattern in hidden)):
         if not saved_private_terms():
             return "", PRIVATE_TERMS_UNAVAILABLE
         notice = notice or GITHUB_COMMAND_NOT_READ

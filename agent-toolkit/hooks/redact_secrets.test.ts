@@ -26,6 +26,8 @@ function engine(on: On, run: () => Run, general: string = GENERAL) {
   const stored: unknown[] = [];
   const toasts: string[] = [];
   const calls = { count: 0 };
+  const session = { id: "s1" };
+  on("session.id", () => ({ value: session.id }));
   on("process.run", (_$, e) => {
     calls.count++;
     expect(e.argv.at(-1)).toMatch("skills/atk-mode/scripts/secret_catalog.py");
@@ -37,7 +39,7 @@ function engine(on: On, run: () => Run, general: string = GENERAL) {
   });
   on("ui.toast", (_$, e) => { toasts.push(e.text); return { value: undefined }; });
   on("session.append", (_$, e, next) => { stored.push(e.message.content); return next(e); });
-  return { clock, stored, toasts, calls };
+  return { clock, stored, toasts, calls, session };
 }
 
 let sequence = 0;
@@ -110,6 +112,15 @@ test("一覧を作れない間の知らせは、担当の会話ごとに届く",
   for (const agentId of [undefined, "a1", "a1", undefined]) await append($, "output", false, agentId);
   expect(stored.map((content) => JSON.stringify(content).includes("redact-secrets"))).toEqual([true, true, false, false]);
   expect(toasts.length).toBe(1);
+});
+
+test("新しい会話を始めた後は、前の会話へ届いた知らせも届け直す", async ($, on) => {
+  const { stored, toasts, session } = engine(on, () => ({ exitCode: 1 }));
+  await append($, "output");
+  session.id = "s2";
+  for (const text of ["output", "output"]) await append($, text);
+  expect(stored.map((content) => JSON.stringify(content).includes("redact-secrets"))).toEqual([true, true, false]);
+  expect(toasts.length).toBe(2);
 });
 
 test("一覧を作れない間は次の結果で作り直し、作れたらすぐに伏せる", async ($, on) => {
