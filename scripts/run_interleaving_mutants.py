@@ -282,6 +282,12 @@ MUTANTS = (
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "launch-left-behind",
+        "性質2: 誰も持たないorchestratorの会話が残った",
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "stage-candidate-return-ignored",
         "性質12: 他エンジンの候補が復帰しても起動を試さなかった",
         ("test_sequences_from_caller_only_wait_check_candidate_recovery",),

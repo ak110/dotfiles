@@ -372,47 +372,29 @@ def test_handoff_does_not_repeat_items_accepted_before_a_crash(tmp_path: pathlib
     assert [(session, _ids(text)) for session, text in ops.sent[1:]] == [(successor, ["end-2"])]
 
 
-def test_an_unknown_launch_times_out_and_a_late_orchestrator_is_stopped(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    ops.launch_results["orchestrator:0"] = "unknown"
+@pytest.mark.parametrize("taken", [False, True])
+def test_only_a_launch_nobody_took_is_withdrawn_at_the_deadline(tmp_path: pathlib.Path, ops: FakeOps, taken: bool) -> None:
+    ops.launch_results["orchestrator:0"] = "pending"
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     supervisor.step(NOW, "gen-1")
     again = _restarted(tmp_path, ops, NOW + sv.LAUNCH_TIMEOUT_SECONDS - 1)
-    assert again.state.orchestrator is None, "期限までは同じ要求を照会する"
+    assert again.state.orchestrator is None and ops.launch_results["orchestrator:0"] == "pending"
 
-    again.step(NOW + sv.LAUNCH_TIMEOUT_SECONDS, "gen-1")
-    again.step(NOW + sv.LAUNCH_TIMEOUT_SECONDS + 1, "gen-1")
-    current = again.state.orchestrator
-    assert current is not None and ops.launches[-1] == "orchestrator:1"
-
-    ops.launch_results["orchestrator:0"] = "late-orchestrator"
-    ops.status["late-orchestrator"] = "running"
-    again.step(NOW + sv.LAUNCH_TIMEOUT_SECONDS + 10, "gen-1")
-    assert ops.stopped == ["late-orchestrator"] and again.state.orchestrator == current
-    assert not again.state.abandoned
-
-
-def test_an_unsettled_launch_is_queried_at_intervals_after_the_late_launch_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    ops.launch_results["orchestrator:0"] = "unknown"
-    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
-    supervisor.step(NOW, "gen-1")
-    given_up = NOW + sv.LAUNCH_TIMEOUT_SECONDS
-    supervisor.step(given_up, "gen-1")
-    supervisor.step(given_up + 10, "gen-1")
-
-    def queried(elapsed: float) -> bool:
-        before = ops.launches.count("orchestrator:0")
-        supervisor.step(given_up + elapsed, "gen-1")
-        return ops.launches.count("orchestrator:0") > before
-
-    limit = supervisor_records.LATE_LAUNCH_SECONDS
-    assert queried(20) and queried(limit - 1), "期限までは点検のたびに照会する"
-    queries = [queried(limit + minute * 60) for minute in range(60)]
-    assert sum(queries) == 3600 / supervisor_records.LATE_LAUNCH_INTERVAL_SECONDS, "期限の後は間隔ごとに1回だけ照会する"
-
-    ops.launch_results["orchestrator:0"] = "late-orchestrator"
-    ops.status["late-orchestrator"] = "running"
-    supervisor.step(given_up + limit * 5, "gen-1")
-    assert "late-orchestrator" in ops.stopped and not supervisor.state.abandoned
+    if taken:
+        ops.taken.add("orchestrator:0")
+    for elapsed in range(0, 7200, 600):
+        if again.state.orchestrator is None:
+            again.step(NOW + sv.LAUNCH_TIMEOUT_SECONDS + elapsed, "gen-1")
+    if taken:
+        assert set(ops.launches) == {"orchestrator:0"} and again.state.orchestrator is None
+        ops.launch_results["orchestrator:0"] = "slow-orchestrator"
+        ops.status["slow-orchestrator"] = "running"
+        again.step(NOW + 9000, "gen-1")
+        assert again.state.orchestrator == "slow-orchestrator", "引き受けられた起動を、今の担当として使う"
+    else:
+        assert ops.launch_results["orchestrator:0"] == "failed" and ops.launches[-1] == "orchestrator:1"
+        assert again.state.orchestrator is not None
+    assert not ops.stopped
 
 
 _LAUNCHING = ("start", "stop", "deliver", "release_predecessor", "start_command", "open_failure", "close_failure")
@@ -440,8 +422,8 @@ def test_an_operation_that_never_settles_does_not_add_work_every_hour(
     for name in _LAUNCHING:
         monkeypatch.setattr(ops, name, counted(name, getattr(ops, name)))
     if stuck in ("orchestrator", "audit"):
-        unknown = supervisor_records.Launch("unknown")
-        ops.server_start = lambda key, _arguments: unknown if key.startswith(stuck) else None
+        waiting = supervisor_records.Launch("pending")
+        ops.server_start = lambda key, _arguments: waiting if key.startswith(stuck) else None
     if stuck == "command":
         monkeypatch.setattr(ops, "command_result", lambda _ident: supervisor_records.CommandState.RUNNING)
 
@@ -464,19 +446,23 @@ def test_an_operation_that_never_settles_does_not_add_work_every_hour(
     assert sum(hourly[25:48]) <= sum(hourly[2:25]) * 1.01, f"1時間ごとの起動の数が増え続ける: {hourly}"
 
 
-def test_launches_recorded_without_a_time_are_queried_one_by_one(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    supervisor, _orchestrator = _started(tmp_path, ops)
+def test_launches_given_up_by_an_earlier_version_are_retired_once(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
     path = tmp_path / "supervisor" / "state.json"
     saved = json.loads(path.read_text(encoding="utf-8"))
-    path.write_text(json.dumps({**saved, "abandoned": ["orchestrator:487", "orchestrator:488"]}), encoding="utf-8")
-    ops.launch_results.update({"orchestrator:487": "unknown", "orchestrator:488": "unknown"})
+    given_up = {"abandoned": {"orchestrator:487": NOW, "orchestrator:488": NOW}, "audit_abandoned": {"audit:9": NOW}}
+    path.write_text(json.dumps({**saved, **given_up}), encoding="utf-8")
+    ops.launch_results.update({"orchestrator:487": "pending", "orchestrator:488": "late", "audit:9": "failed"})
+    ops.status["late"] = "running"
+    ops.crash_after = "stop"
 
-    again = sv.Supervisor(tmp_path / "supervisor", ops)
-    interval = supervisor_records.LATE_LAUNCH_INTERVAL_SECONDS
-    for elapsed in (10, 40, 10 + interval, 40 + interval, 10 + interval * 2):
-        again.step(NOW + elapsed, "gen-1")
-    late = [key for key in ops.launches if key in ("orchestrator:487", "orchestrator:488")]
-    assert late == ["orchestrator:487", "orchestrator:488", "orchestrator:487"]
+    with pytest.raises(Crash):
+        _restarted(tmp_path, ops, NOW + 10)
+    again = _restarted(tmp_path, ops, NOW + 20)
+    again.step(NOW + 30, "gen-1")
+    assert not again.state.legacy_launches and again.state.orchestrator == orchestrator
+    assert ops.launch_results["orchestrator:487"] == "failed" and set(ops.stopped) == {"late"}
+    assert ops.launches == ["orchestrator:0"], "止めるための照会で新しく起動しない"
 
 
 def test_a_failed_launch_is_retried_with_a_new_request(tmp_path: pathlib.Path, ops: FakeOps) -> None:

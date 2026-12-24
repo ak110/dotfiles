@@ -10,7 +10,6 @@ from agent_toolkit._atk.loop import drain
 from agent_toolkit._atk.loop.supervisor_handoff import Handoffs
 from agent_toolkit._atk.loop.supervisor_records import (
     DELIVERY_DEADLINE_SECONDS,
-    LATE_LAUNCH_SECONDS,
     DrainState,
     deliverable,
 )
@@ -84,8 +83,7 @@ class Drains(Handoffs):
         st = self.state
         found = []
         requested = st.launch_payg is not None and st.launch_payg["attempt"] == st.launch_attempt
-        young = [at for at in (*st.abandoned.values(), *st.audit_abandoned.values()) if now - at < LATE_LAUNCH_SECONDS]
-        if st.launch_since is not None or requested or st.audit_launching or young:
+        if st.launch_since is not None or requested or st.audit_launching:
             found.append("起動の結果の確定待ち")
         if st.audit_session is not None:
             found.append("監査役")

@@ -48,7 +48,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   ディスクへの同期は検査では省くため、電源断は扱わない。
 - 前のrunnerが残したCLIは止まったものとする（`runner.stop_leftovers`は差し替える）。
   残りを確かめ直す順序は`runner_test.py`が扱う。
-- 引き受ける者のない起動の取り下げ（`agents_db.withdraw`）と、runnerの引き受け（`begin_run`）の重なりは、範囲の外である。
+- 引き受ける者のない起動の取り下げ（`agents_db.withdraw`・`settle_unstarted`）と、runnerの引き受け（`begin_run`）の重なりは、範囲の外である（`launches_test.py`が両方の順を確かめる）。
   `withdraw`は`run_id`が空で`state`が`starting`であることを、`begin_run`は破棄済みでなく仕事が残ることを、それぞれ1回のトランザクションで確かめる。
   `begin_run`は前の`run_id`を確かめないため、二重の引き受けは担当のOSロックが防ぐ。
 - 候補の枠切れなどで失敗した交代と、続けて失敗した担当・落ちている間に中断した担当の交代と追送は、`runner_client_test.py`が扱う。

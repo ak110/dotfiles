@@ -243,20 +243,6 @@ def test_a_worker_starting_after_a_long_queue_can_still_publish_the_slot(tmp_pat
     assert row["session"] == "publication" and row["attempt"] == 0 and "failures" not in row
 
 
-def test_a_queued_launch_with_unknown_outcome_is_retried_after_the_limit(tmp_path: Path, repo: Path) -> None:
-    del repo
-    limit = supervisor_records.LAUNCH_TIMEOUT_SECONDS
-    ops = _Submitted(tmp_path, supervisor_records.Launch("pending"))
-    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW)
-    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + limit)
-    ops.launch = supervisor_records.Launch("unknown")
-    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + limit + 61)
-    assert _rows(tmp_path)[0]["attempt"] == 0
-    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + 2 * limit)
-    (row,) = _rows(tmp_path)
-    assert row["attempt"] == 1 and row["failures"] == 1
-
-
 def test_reason_keeps_the_end_of_a_long_response(tmp_path: Path, repo: Path) -> None:
     del repo
     detail = f"起動を受け付けなかった: 終了1: {'経過の行 ' * 120}RuntimeError: 実際の原因"

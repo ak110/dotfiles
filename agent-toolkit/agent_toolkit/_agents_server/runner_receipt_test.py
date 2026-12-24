@@ -119,7 +119,7 @@ def test_start_still_running_after_its_receiver_stopped_stays_pending(tmp_path: 
     with agents_db.connect() as connection:
         agents_db.create(
             connection,
-            agent_id=runner_client.submitted_agent_id(request_id),
+            agent_id=agents_db.submitted_agent_id(request_id),
             owner_root="root-session",
             owner_writer="root.json",
             launcher=None,
@@ -160,7 +160,7 @@ async def test_submission_is_answered_after_the_agent_is_saved(
     async with conversation(tmp_path, monkeypatch):
         receipt = await requests.call("root-session", submission, start)
         assert receipt.structured_content is not None and receipt.structured_content["request_status"] == "pending"
-        agent_id = runner_client.submitted_agent_id(request_id)
+        agent_id = agents_db.submitted_agent_id(request_id)
         assert agents_db.read(agent_id) is not None, "担当を保存する前に受付済みと答えた"
         await requests.close()
         path = requests.directory / request_id
@@ -183,7 +183,7 @@ def test_start_whose_receiver_stopped_is_settled_from_the_database(tmp_path: pat
     pending: Any = {"owner": "root-session", "digest": "d", "process": "1:0", "state": "pending", "cwd": "/"}
     path.write_text(json.dumps(pending), encoding="utf-8")
     assert service_start_requests._settle_from_runner(path, pending)["state"] == "pending"
-    agent_id = runner_client.submitted_agent_id(request_id)
+    agent_id = agents_db.submitted_agent_id(request_id)
     _ended_agent(agent_id)
     failure = {"kind": "candidates_exhausted", "excluded": []}
     if failed:

@@ -1,45 +1,45 @@
-"""オーケストレーターの起動を、起動ごとに固定した要求IDで1回だけ行う。  pyfltr: allow-comment
+"""スーパーバイザーが起こす会話の起動を、鍵ごとに1回だけ行い、成否を担当のDBの行だけで決める。  pyfltr: allow-comment
 
-同じ記録からオーケストレーターを特定する。
-
-要求IDは呼出元（スーパーバイザー）の会話IDと起動の鍵（オーケストレーターの起動の試行番号）から決まるUUID v4である。
-agents_serverの`start_submit`は要求IDを起動の前に予約し、同じIDでは二度起動しない。
-起動の再試行と回収は`start_status`で同じ記録を照会し、起動の応答を失ってもオーケストレーターを特定する。
-記録を1回照会して返し、起動中（pending）の確定を待たない。待つのはスーパーバイザーの点検の周期である。
+要求IDはスーパーバイザーの会話IDと起動の鍵（試行番号など）から決まるUUID v4で、担当のIDも同じ値から決まる。
+受け付けた起動は担当のDBに1行として残り、子のコマンドの応答を失っても、同じ行から担当を特定する。
+点検は行を1回読んで返し、確定を待たない。
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 import json
 import pathlib
+import sqlite3
+import subprocess
 import uuid
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Literal, TypeGuard
+from collections.abc import Callable, Generator
+from typing import TYPE_CHECKING, Any, Literal
 
 from agent_toolkit._atk.loop import children
+from agent_toolkit._common import agents_db, agents_replies
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 if TYPE_CHECKING:
     from agent_toolkit._atk.loop.supervisor_records import LaunchArguments
 
-State = Literal["not_found", "pending", "started", "failed", "unknown"]
-_STATES: frozenset[State] = frozenset({"not_found", "pending", "started", "failed", "unknown"})
-# 受付と照会は起動の完了を待たないので、agents_serverの応答の上限を使う。  # pyfltr: allow-comment
-_QUERY_SECONDS = 60
+State = Literal["pending", "started", "failed"]
+# 受付は起動の完了を待たないので、agents_serverの応答の上限を使う。  # pyfltr: allow-comment
+_SUBMIT_SECONDS = 60
+_NOT_SUBMITTED = "起動を受け付けた記録がない"
 
 
 @dataclasses.dataclass(frozen=True)
 class Launch:
-    """起動の記録の状態。startedだけがsession_idを持つ。unknownは受付後にサービスが落ちて成否不明。  pyfltr: allow-comment"""
+    """起動の状態。startedだけがsession_idを持つ。  pyfltr: allow-comment"""
 
     state: State
-    request_id: str
     session_id: str | None = None
     detail: str = ""
     failure: dict[str, Any] | None = None
-    """failedの時、起動候補が残らなかった構造（`start_status`の`start_failure`）。  pyfltr: allow-comment"""
+    """failedの時、起動候補が残らなかった構造（返答の`start_failure`）。  pyfltr: allow-comment"""
 
 
 def request_id(supervisor_id: str, key: str) -> str:
@@ -47,49 +47,93 @@ def request_id(supervisor_id: str, key: str) -> str:
     return str(uuid.UUID(bytes=digest[:16], version=4))
 
 
+def session_id(supervisor_id: str, key: str) -> str:
+    """鍵の起動で動く担当のID。  pyfltr: allow-comment"""
+    return agents_db.submitted_agent_id(request_id(supervisor_id, key))
+
+
 def ensure(supervisor_id: str, key: str, arguments: Callable[[], LaunchArguments], directory: pathlib.Path) -> Launch:
-    """鍵の起動を1回だけ受け付けさせ、その時点の記録を返す。  pyfltr: allow-comment"""
+    """鍵の起動を1回だけ受け付けさせ、今の状態を返す。  pyfltr: allow-comment"""
     rid = request_id(supervisor_id, key)
-    current = _status(supervisor_id, rid)
-    if current.state == "not_found":
-        path = directory / f"start-{rid}.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"request_id": rid, "arguments": arguments()}, ensure_ascii=False), encoding="utf-8")
-        submitted = children.atk(
-            ["agents", "start-submit", "--arguments-file", str(path)], session_id=supervisor_id, timeout=_QUERY_SECONDS
-        )
-        # 受付の応答を失っても、受け付けたかは同じ要求IDの記録で決める。  # pyfltr: allow-comment
-        current = _status(supervisor_id, rid)
-        if current.state == "not_found":
-            return Launch("failed", rid, detail=f"起動を受け付けなかった: {children.tail(submitted, 400)}")
-    return current
-
-
-def status(supervisor_id: str, key: str) -> Launch:
-    """鍵の起動の記録を照会するだけで、記録がなくても起動しない。  pyfltr: allow-comment"""
-    return _status(supervisor_id, request_id(supervisor_id, key))
-
-
-def _status(supervisor_id: str, rid: str) -> Launch:
-    arguments = json.dumps({"request_id": rid})
-    result = children.atk(
-        ["agents", "start-status", "--arguments", arguments], session_id=supervisor_id, timeout=_QUERY_SECONDS
+    if (known := _read(rid)) is not None:
+        return known
+    path = directory / f"start-{rid}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"request_id": rid, "arguments": arguments()}, ensure_ascii=False), encoding="utf-8")
+    submitted = children.atk(
+        ["agents", "start-submit", "--arguments-file", str(path)], session_id=supervisor_id, timeout=_SUBMIT_SECONDS
     )
-    if result.returncode != 0:
-        raise ValueError(f"起動の記録を照会できない（{rid}）: {children.tail(result, 300)}")
-    return _parse(rid, children.json_output(result))
+    if (known := _read(rid)) is not None:
+        return known
+    if _submitting(submitted):
+        # 前のスーパーバイザーが始めた受付の子が、まだ担当を足している。  # pyfltr: allow-comment
+        return Launch("pending")
+    return _settled(rid, f"起動を受け付けなかった: {children.tail(submitted, 400)}", _refusal(submitted))
 
 
-def _known_state(value: object) -> TypeGuard[State]:
-    return value in _STATES
+def settled(supervisor_id: str, key: str) -> Launch:
+    """鍵の起動の今の状態を返す。受け付けた記録がなければ、後から始まらないよう失敗で確定する。  pyfltr: allow-comment"""
+    rid = request_id(supervisor_id, key)
+    return _read(rid) or _settled(rid, _NOT_SUBMITTED)
 
 
-def _parse(rid: str, value: dict[str, Any]) -> Launch:
-    state = value.get("request_status")
-    if not _known_state(state):
-        raise ValueError(f"起動の記録の状態を読めない: {redact_secrets(str(value))}")
-    session = value.get("session_id") if state == "started" else None
-    detail = "; ".join(str(item) for item in value.get("diagnostics", ())) or str(value.get("next_action", ""))
-    detail = redact_secrets(detail)
-    failure = value.get("start_failure") if state == "failed" else None
-    return Launch(state, rid, str(session) if session else None, detail, failure if isinstance(failure, dict) else None)
+def withdraw(supervisor_id: str, key: str, reason: str) -> bool:
+    """担当のプロセスが引き受けていない起動を取り下げる。引き受けた後なら偽を返す。  pyfltr: allow-comment"""
+    with _database() as connection:
+        return agents_db.settle_unstarted(connection, request_id(supervisor_id, key), {"message": reason})
+
+
+@contextlib.contextmanager
+def _database() -> Generator[sqlite3.Connection]:
+    try:
+        with agents_db.connect() as connection:
+            yield connection
+    except sqlite3.Error as error:
+        raise OSError(f"担当のDBを読み書きできない: {error}") from error
+
+
+def _read(rid: str) -> Launch | None:
+    if not agents_db.exists():
+        return None
+    with _database() as connection:
+        request = agents_db.submission(connection, rid)
+        if request is None:
+            return None
+        if request["consumed_at"] is None:
+            return Launch("pending")
+        response = json.loads(request["response"])
+        if (error := response.get("error")) is None or "session_id" in response:
+            return Launch("started", request["agent_id"])
+        reason, _action = agents_replies.failed_opening(error, stopped=agents_db.stopped_after(connection, request))
+    failure = error.get("start_failure")
+    return Launch("failed", detail=redact_secrets(reason), failure=failure if isinstance(failure, dict) else None)
+
+
+def _settled(rid: str, reason: str, failure: dict[str, Any] | None = None) -> Launch:
+    error: dict[str, Any] = {"message": reason}
+    if failure is not None:
+        error["start_failure"] = failure
+    with _database() as connection:
+        agents_db.settle_unstarted(connection, rid, error)
+    # 受付の途中だった子が先に足していれば、その行に従う。  # pyfltr: allow-comment
+    settled_now = _read(rid)
+    assert settled_now is not None
+    return settled_now
+
+
+def _reply(submitted: subprocess.CompletedProcess[str]) -> dict[str, Any]:
+    try:
+        value = children.json_output(submitted)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _submitting(submitted: subprocess.CompletedProcess[str]) -> bool:
+    return submitted.returncode == 0 and _reply(submitted).get("request_status") == "pending"
+
+
+def _refusal(submitted: subprocess.CompletedProcess[str]) -> dict[str, Any] | None:
+    """担当を作る前に断られた起動の、候補が残らなかった構造。  pyfltr: allow-comment"""
+    failure = _reply(submitted).get("start_failure")
+    return failure if isinstance(failure, dict) else None

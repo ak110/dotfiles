@@ -47,7 +47,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | --- | --- | --- |
 | 時間の経過 | 30秒、30分余り、1時間余り | 点検の間隔、起動の待ち、監査役の間隔 |
 | 出来事 | なし、担当の失敗（すぐに起こす）、担当の正常な終了（期限まで他の契機を待つ）、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち（残り10分・1時間）、呼出元の除外だけで待つ間に他の候補が復帰 | 待機記録の行、`atk agents show`の状態、工程の候補列 |
-| 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、呼出元の除外だけで候補なし、接続拒否、起動した後の応答の消失。受付に記録の無い監査役の起動では、従量課金の指定（`payg_only_engines`）を受け取る | `Operations.start` |
+| 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、呼出元の除外だけで候補なし、接続拒否、起動した後の応答の消失。受け付けた記録の無い監査役の起動では、従量課金の指定（`payg_only_engines`）を受け取る | `Operations.start` |
+| 起動の取り下げ | 取り下げた、直前に担当のプロセスが引き受けた、DBへ書き込めない | `Operations.withdraw` |
 | 照会 | 成功（会話の接続は、起動の最初の要求がClaudeの従量課金を指定していれば`payg`、なければ`subscription`）、照会不能（`UNREACHABLE`） | `Operations.info` |
 | 伝言を足す時 | 足せない、足した後の応答の消失、待ち、受け取った、渡らなかった、確かめられない（会話が受け取っていた場合と受け取っていない場合） | `Operations.deliver` |
 | 待っている伝言の照会 | 待ち、受け取った、渡らなかった、確かめられない（同じ2通り）、照会不能 | `Operations.deliver` |
@@ -92,8 +93,9 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
     監査役が自身の工程（`review`）で照会することは`supervisor_audit_test.py`が確かめる。
   - サブスクリプションの上限の観測（`supervisor_limits.observed_reset`）は、従量課金ありでは常に到達、なしでは常に未到達を返す。
     停止の原因の判定と通知の有無は`supervisor_limits_test.py`と`_agents_server/process_loop_quota_test.py`が確かめる。
-  - 代用は見限った起動の鍵も受付に記録を残すため、見限った鍵の照会が新しい起動になる順序は現れない。
-    その照会に従量課金を指定しないことは`supervisor_audit_test.py`の`test_abandoned_audit_query_does_not_use_payg`が確かめる。
+  - 受付の途中の子が後から担当を足す順序は、代用の外にある。
+    取り下げた起動が後から始まらないことと、担当のDBの行から成否を読むことは、実際のDBを使う`launches_test.py`が確かめる。
+  - 前の版が見限った起動の後始末（`Operations.retire`）は起こさない（`supervisor_delivery_test.py`）。
   - 従量課金の指定を受けたagents_serverが従量課金の巡だけで監査役を起動し、結果がオーケストレーターへ届くことはモデルの外である。
     `_agents_server/process_loop_quota_test.py`の`test_audit_runs_on_payg_while_claude_is_weekly_limited`が実際のagents_server（偽のbackend）で確かめる。
 
@@ -144,8 +146,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 従量課金だけの起動へ移った後に従量課金を外す切替は、点検5回・出来事4個が要るためどの範囲も届かず、`supervisor_payg_test.py`が確かめる。
 利用上限に起因する停止が3回続く手順も範囲に入らず、休止の原因の判定は`supervisor_limits_test.py`が確かめる。
 
-成否の分からないまま見限ったオーケストレーターの起動は、1時間の後も照会を続ける。
-やめると、動く会話を見失いオーケストレーターが2つになる（性質2が破れる）。
+オーケストレーターの起動は、担当のプロセスが引き受けていない時だけ600秒で取り下げ、引き受けた後は結果まで待つ。
+取り下げずに次を起動すると、オーケストレーターが2つになる（性質2が破れる）。
 伝言を待つ間に長い解除待ちを確認する順序では、早期に交代すると、受け取った後の会話を止める（性質7が破れる）。
 そのため、伝言を待つ間は早期の交代に入らない。
 
@@ -184,6 +186,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   `test_remote_audit_retry`が進行中・成功・失敗、この場所を含むか、起動からの経過0秒・3599秒・3600秒を組み合わせ、見送りと再照会の期限を確かめる。
 - `launch-query-uncaught`: `supervisor.Supervisor._query_launch`を、起動の照会の例外を捕まえない版へ差し替える。
   期待する失敗は、通常の範囲（`short`）で本書「性質と害」の性質1・2・5・7が破れることである。
+- `launch-left-behind`: 引き受けられた起動も取り下げたとみなして、次を起動する。
+  期待する失敗は、`short`で性質2が破れることである。
 - `stop-ignored`: `supervisor.Supervisor._take_stop`を、停止要求を読まず常に偽を返す版へ差し替える。
   期待する失敗は、`short`で本書「性質と害」の性質6が破れることである。
 - `stage-candidate-return-ignored`: 候補の復帰を無視し、性質12が破れる（試験は本節末尾）。

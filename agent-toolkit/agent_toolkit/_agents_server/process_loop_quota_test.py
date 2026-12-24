@@ -29,7 +29,6 @@ from agent_toolkit._agents_server import (
     commands,
     mcp_tools,
     service_start_requests,
-    session_errors,
     state,
     wait_journal,
 )
@@ -39,7 +38,7 @@ from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk.loop import children, orchestrator_status, runner, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
-from agent_toolkit._common import quota_failure, state_paths, usage_settings
+from agent_toolkit._common import agents_db, quota_failure, state_paths, usage_settings
 from agent_toolkit._testing import limit_policies, manager_conversation
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.agents_server_support import install_backend
@@ -89,6 +88,7 @@ class _Server:
         self.loop = loop
         self.state_root = tmp_path / "state"
         self.requests = service_start_requests.StartRequests(tmp_path / "service", "process")
+        self.conversations: dict[str, str] = {}
         self.on_show: list[str] = []
         """照会の直前（回収が照会より前の順序）に回収する会話。  pyfltr: allow-comment"""
         self.after_show: list[str] = []
@@ -157,6 +157,26 @@ class _Server:
             self.collect(pending)
         return value
 
+    def _save_agent(self, request_id: str, session_id: str) -> None:
+        """この試験の会話はrunnerを通らないため、起動の成功を担当のDBへ代わりに書く。  pyfltr: allow-comment"""
+        agent_id = agents_db.submitted_agent_id(request_id)
+        self.conversations[agent_id] = session_id
+        with agents_db.connect() as connection:
+            message_id = agents_db.create(
+                connection,
+                agent_id=agent_id,
+                owner_root="owner",
+                owner_writer="root.json",
+                launcher="owner",
+                parent_id=None,
+                cwd="/",
+                caller={},
+                plugin_root="/",
+                launch={},
+                row={"turn_seq": 1},
+            )
+            agents_db.answer(connection, message_id, {"session_id": agent_id})
+
     def atk(self, args: Sequence[str], *, session_id: str | None, timeout: float) -> subprocess.CompletedProcess[str]:
         del session_id, timeout
         command = list(args)
@@ -165,10 +185,13 @@ class _Server:
         elif command[1] in ("kill", "stop"):
             self.run(self.manager.stop(json.loads(command[3])["session_id"]))
             value = {}
-        elif command[:2] == ["agents", "start-status"]:
-            value = self.run(self._call("start_status", json.loads(command[3])))
         elif command[:2] == ["agents", "start-submit"]:
-            value = self.run(self._call("start_submit", json.loads(pathlib.Path(command[3]).read_text(encoding="utf-8"))))
+            request = json.loads(pathlib.Path(command[3]).read_text(encoding="utf-8"))
+            self.run(self._call("start_submit", request))
+            # 受付の応答は結果より先に返るため、確定した結果を読み直す。  # pyfltr: allow-comment
+            value = self.run(self._call("start_status", {"request_id": request["request_id"]}))
+            if value["request_status"] == "started":
+                self._save_agent(request["request_id"], value["session_id"])
         else:
             raise AssertionError(command)
         return subprocess.CompletedProcess(command, 0, json.dumps(value, ensure_ascii=False), "")
@@ -190,7 +213,8 @@ class _ServedOps(FakeOps):
         self.real.supervisor_id = self._supervisor_id()
         launch = self.real.start(key, arguments)
         if launch.state == "started" and launch.session_id:
-            self.served[key] = launch.session_id
+            self.served[key] = self.server.conversations[launch.session_id]
+            return dataclasses.replace(launch, session_id=self.served[key])
         return launch
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
@@ -800,31 +824,6 @@ async def test_ordinary_launch_failure_is_still_counted(tmp_path: pathlib.Path, 
         assert await _step(supervisor, NOW) == "continue"
         assert supervisor.state.failures == [NOW] and supervisor.state.launch_wait_until is None
         assert supervisor.state.orchestrator is None and supervisor.state.launch_attempt == 1
-
-
-async def test_candidate_rejection_after_initialization_timeout_does_not_confirm_no_creation(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async with _served(tmp_path, monkeypatch, "claude:test/medium") as (server, ops):
-        backend = _BrokenBackend(server.manager.sessions, "claude")
-        attempts = 0
-        reject = backend.start
-
-        async def timeout_then_reject(*args: Any, **kwargs: Any) -> state.SessionState:
-            nonlocal attempts
-            attempts += 1
-            if attempts == 1:
-                raise session_errors.SessionInitializationTimeoutError("応答が来ず、会話の作成は未確認")
-            return await reject(*args, **kwargs)
-
-        monkeypatch.setattr(backend, "start", timeout_then_reject)
-        install_backend(server.manager, "claude", backend)
-        supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
-        assert await _step(supervisor, NOW) == "continue"
-        assert await _step(supervisor, NOW + 1) == "continue"
-        assert attempts == 2 and ops.launches == ["orchestrator:0", "orchestrator:0"]
-        assert supervisor.state.launch_since == NOW
-        assert not supervisor.state.failures and supervisor.state.orchestrator is None
 
 
 @pytest.fixture(autouse=True)

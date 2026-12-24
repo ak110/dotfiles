@@ -117,7 +117,7 @@ def test_a_usage_limit_handoff_is_cancelled_when_the_predecessor_resumes(tmp_pat
     supervisor, orchestrator = _started(tmp_path, ops)
     now = NOW + 10
     ops.quota[orchestrator] = _waiting(now + 3600)
-    ops.launch_results["orchestrator:1"] = "unknown"
+    ops.launch_results["orchestrator:1"] = "pending"
     supervisor.step(now, "gen-1")
     assert supervisor.state.pending_handoff is not None
 
@@ -125,7 +125,7 @@ def test_a_usage_limit_handoff_is_cancelled_when_the_predecessor_resumes(tmp_pat
     ops.end("worker-a")
     supervisor.step(now + 30, "gen-1")
     assert supervisor.state.pending_handoff is None and supervisor.state.orchestrator == orchestrator
-    assert "orchestrator:1" in supervisor.state.abandoned and not ops.stopped
+    assert ops.launch_results["orchestrator:1"] == "failed" and not ops.stopped
     ops.status[orchestrator] = "completed"
     supervisor.step(now + 60, "gen-1")
     assert ops.sent[-1][0] == orchestrator and "end-1" in _ids(ops.sent[-1][1]), "溜まった伝言は前任へ届く"

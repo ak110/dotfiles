@@ -90,9 +90,7 @@ class Explorer:
         st, world = node.state, node.world
         if sv.STEP in st.failure_streaks:
             self.violate("性質1: 点検が想定外の例外を出した", node)
-        unresolved = {
-            world.keys.get(key) for key in (f"orchestrator:{st.launch_attempt}", f"audit:{st.audit_attempt}", *st.abandoned)
-        } | {world.keys.get(key) for key in st.audit_abandoned}
+        unresolved = {world.keys.get(key) for key in (f"orchestrator:{st.launch_attempt}", f"audit:{st.audit_attempt}")}
         for session_id, session in world.sessions.items():
             if session.status is not None and session_id not in {st.orchestrator, st.audit_session} | unresolved:
                 paused = session.role == "orchestrator" and st.failure_pause_until is not None

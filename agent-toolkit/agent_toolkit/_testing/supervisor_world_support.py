@@ -20,7 +20,7 @@ from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failu
 NOW = 1_800_000_000.0
 _GUARD_RELEASE = 600.0
 AUDIT_PAYG_SUBMISSIONS: collections.Counter[str] = collections.Counter()
-"""監査役の起動の送信を、従量課金の指定の有無と見限った鍵の照会で数える。全枝を数える。  pyfltr: allow-comment"""
+"""監査役の起動の送信を、従量課金の指定の有無で数える。全枝を数える。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass
@@ -76,7 +76,7 @@ class World:
         self.keys: dict[str, str] = {}
         """起動の鍵から、起動した会話ID・`pending`・`failed`。  pyfltr: allow-comment"""
         self.hidden: set[str] = set()
-        """会話は動いているが、照会にはまだ`pending`と答える起動の鍵。  pyfltr: allow-comment"""
+        """担当のプロセスが引き受けて会話が動いているが、返答がまだない起動の鍵。  pyfltr: allow-comment"""
         self.entries: list[dict[str, Any]] = []
         self.delivered: set[str] = set()
         self.rows: dict[str, Row] = {}
@@ -130,7 +130,7 @@ class World:
         known = self.keys.get(key)
         self.new_work |= known is None and self.draining and key.startswith("audit:")
         if known is None and key.startswith("audit:"):
-            self._check_audit_payg(key, list(arguments.get("payg_only_engines") or ()))
+            self._check_audit_payg(list(arguments.get("payg_only_engines") or ()))
         if known is None:
             if key.startswith("orchestrator:"):
                 self.conflicting_launch |= any(
@@ -181,16 +181,12 @@ class World:
             self.hidden.discard(key)
         return supervisor_records.Launch("started", known)
 
-    def _check_audit_payg(self, key: str, payg: list[str]) -> None:
-        """受付に記録の無い監査役の起動が、その時点で従量課金を使えるengineだけに従量課金を指定するか。
-
-        見限った鍵の照会から現れた監査役は破棄するため、従量課金を指定しない。  pyfltr: allow-comment
-        """
+    def _check_audit_payg(self, payg: list[str]) -> None:
+        """受付に記録の無い監査役の起動が、その時点で使えるengineだけに従量課金を指定するか。  pyfltr: allow-comment"""
         assert self.state is not None
-        abandoned = key in self.state.audit_abandoned
-        expected = [] if abandoned else supervisor_payg.usable(self.state, self.now, supervisor_audit.AUDIT_MODEL_TYPE)
+        expected = supervisor_payg.usable(self.state, self.now, supervisor_audit.AUDIT_MODEL_TYPE)
         self.wrong_audit_payg |= payg != expected
-        AUDIT_PAYG_SUBMISSIONS["見限り" if abandoned else ("従量課金あり" if payg else "従量課金なし")] += 1
+        AUDIT_PAYG_SUBMISSIONS["従量課金あり" if payg else "従量課金なし"] += 1
 
     def _quota_failure(self) -> dict[str, Any]:
         release = datetime.datetime.fromtimestamp(self.now + _GUARD_RELEASE, datetime.UTC).isoformat()
@@ -342,6 +338,24 @@ class World:
 
     def launch_status(self, key: str) -> supervisor_records.Launch:
         return self.start(key, {}) if key in self.keys else supervisor_records.Launch("failed")
+
+    def withdraw(self, key: str, reason: str) -> bool:
+        """引き受けられていない起動だけを取り下げる。照会の直後に引き受けられることもある。  pyfltr: allow-comment"""
+        del reason
+        if self.keys.get(key, "pending") != "pending":
+            return False
+        result = self._pick("withdraw", "withdrawn", "taken", "refused")
+        if result == "refused":
+            raise OSError("担当のDBへ書き込めない")
+        if result == "taken":
+            self._launch(key)
+            self.hidden.add(key)
+            return False
+        self.keys[key] = "failed"
+        return True
+
+    def retire(self, key: str) -> None:
+        raise AssertionError(key)
 
     def drain_remains(self) -> supervisor_records.Remains:
         if self._pick("remains", "ok", "unreachable") == "unreachable":

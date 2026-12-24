@@ -73,7 +73,6 @@ class Inbox(Audits):
             elif (
                 # 受け付けた後に届かなかった追送の知らせは、オーケストレーター宛てでも残す。  # pyfltr: allow-comment
                 (session not in own or row.get("undelivered_reply"))
-                and session not in st.audit_discarded
                 and entry.get("recipient") == st.supervisor_id
                 and not _turn_end(entry)
                 and _notice(entry)
@@ -88,12 +87,7 @@ class Inbox(Audits):
                     item["unsaved_improvements"] = unsaved
                 self._remember_reports(item["body"])
                 st.pending.append(item)
-            elif (
-                session not in own
-                and session not in st.audit_discarded
-                and entry.get("recipient") == st.supervisor_id
-                and _turn_end(entry)
-            ):
+            elif session not in own and entry.get("recipient") == st.supervisor_id and _turn_end(entry):
                 item = {
                     "id": f"end-{self._entry_name(entry['seq'])}",
                     "session": session,
@@ -168,14 +162,6 @@ class Inbox(Audits):
             if row.get("session_id") == session_id and _turn_end(entry):
                 return seq, row
         return None
-
-    def _discard(self, session_id: str) -> None:
-        """見限った起動から後で現れた会話を止め、その会話の行を担当の項目として渡さない。  pyfltr: allow-comment"""
-        st = self.state
-        self._claim_early_end(session_id)
-        st.audit_discarded = [*st.audit_discarded, session_id][-10:]
-        self._save()
-        self.ops.stop(session_id)
 
     def _claim_messages(self, now: float) -> bool:
         """共有の受付を`MESSAGE_POLL_SECONDS`ごとに取得し、自分が届ける伝言を項目にする。

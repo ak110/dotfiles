@@ -19,6 +19,7 @@ import pathlib
 import subprocess
 import sys
 import traceback
+from collections.abc import Callable
 
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import (
@@ -285,7 +286,7 @@ class Supervisor(Commands, Drains):
         self._settle_wakes(now)
         self._ingest(now)
         self._housekeep(now)
-        self._reap_abandoned(now)
+        self._retire_legacy_launches(now)
         self._take_over_children(now)
         self._observe_distribution(now, distribution)
         self._advance_commands(now)
@@ -489,7 +490,7 @@ class Supervisor(Commands, Drains):
     def _cancel_usage_handoff(self, now: float) -> Outcome | None:
         """利用上限で決めた交代の途中に前任が再開したら、後任を起動せずに前任へ配送を戻す。  pyfltr: allow-comment
 
-        起動の結果を待つ要求は放棄の扱いにし、後から現れた後任は止める（`_reap_abandoned`）。
+        担当のプロセスが引き受けた後の後任は止めず、そのまま交代を続ける。
         """
         st = self.state
         pending = st.pending_handoff
@@ -499,13 +500,12 @@ class Supervisor(Commands, Drains):
         info = self._orchestrator_info()
         if info.status != "running" or info.quota is not None:
             return None
-        # 要求済みの起動（`record_request`が今の番号を残す）だけを放棄の対象にする。  # pyfltr: allow-comment
-        # 要求していない番号を照会すると起動してしまう。  # pyfltr: allow-comment
-        if st.launch_payg is not None and st.launch_payg["attempt"] == st.launch_attempt:
-            st.abandoned[f"orchestrator:{st.launch_attempt}"] = now
-            st.launch_attempt += 1
-            st.launch_since = None
-            st.launch_payg = None
+        withdrawn = self._withdraw_launch(now, f"orchestrator:{st.launch_attempt}", "前任が再開したため交代を取り消した")
+        if not withdrawn:
+            return "continue" if withdrawn is None else None
+        st.launch_attempt += 1
+        st.launch_since = None
+        st.launch_payg = None
         if info.engine is not None:
             st.rejected_engines.pop(info.engine, None)
         st.pending_handoff = None
@@ -587,11 +587,17 @@ class Supervisor(Commands, Drains):
             print(f"停止の上限による休止を終え、オーケストレーターの起動を再び試す（{why}）", flush=True)
 
     def _query_launch(
-        self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments | None
+        self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments
     ) -> supervisor_records.Launch | None:
-        """起動の結果を照会する。`arguments`がNoneなら、記録がなくても新しく起動しない。  pyfltr: allow-comment"""
+        return self._launch_operation(now, key, lambda: self.ops.start(key, arguments))
+
+    def _withdraw_launch(self, now: float, key: str, reason: str) -> bool | None:
+        """起動を取り下げたら真、担当のプロセスが引き受けた後なら偽、確かめられなければNoneを返す。  pyfltr: allow-comment"""
+        return self._launch_operation(now, key, lambda: self.ops.withdraw(key, reason))
+
+    def _launch_operation[T](self, now: float, key: str, operation: Callable[[], T]) -> T | None:
         try:
-            launch = self.ops.launch_status(key) if arguments is None else self.ops.start(key, arguments)
+            result = operation()
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(
                 "WARNING process-loop: "
@@ -601,7 +607,16 @@ class Supervisor(Commands, Drains):
             self._failure_continues(now, LAUNCH_QUERY, LAUNCH_QUERY_LABEL, type(error).__name__, str(error), show_reason=False)
             return None
         self._failure_ended(LAUNCH_QUERY)
-        return launch
+        return result
+
+    def _retire_legacy_launches(self, now: float) -> None:
+        """前の版が見限ったまま照会を続けていた起動を、1回だけ取り下げるか止める。  pyfltr: allow-comment"""
+        st = self.state
+        for key in list(st.legacy_launches):
+            if self._launch_operation(now, key, lambda key=key: self.ops.retire(key) or True) is None:
+                return
+            st.legacy_launches.remove(key)
+            self._save()
 
     def _record_failure(self, now: float, info: SessionInfo | None = None) -> bool:
         """停止か起動の失敗を数え、窓の中で上限に達したかを返す。`info`は止まった会話の照会。  pyfltr: allow-comment"""

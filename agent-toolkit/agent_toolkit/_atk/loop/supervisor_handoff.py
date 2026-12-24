@@ -27,8 +27,6 @@ from agent_toolkit._atk.loop.supervisor_records import (
     HANDOFF_RETRY_SECONDS,
     KEPT_HEADING,
     LANE_REASON_HEADING,
-    LATE_LAUNCH_INTERVAL_SECONDS,
-    LATE_LAUNCH_SECONDS,
     LAUNCH_TIMEOUT_SECONDS,
     Outcome,
     SessionInfo,
@@ -117,8 +115,10 @@ class Handoffs(Wakes):
         def _excluded_engines(self, now: float) -> list[str]: ...
 
         def _query_launch(
-            self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments | None
+            self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments
         ) -> supervisor_records.Launch | None: ...
+
+        def _withdraw_launch(self, now: float, key: str, reason: str) -> bool | None: ...
 
         def _record_failure(self, now: float, info: SessionInfo | None = None) -> bool: ...
 
@@ -343,9 +343,11 @@ class Handoffs(Wakes):
             if st.launch_since is None:
                 st.launch_since = now
                 self._save()
-            if now - st.launch_since < LAUNCH_TIMEOUT_SECONDS:
+            reason = f"起動を{LAUNCH_TIMEOUT_SECONDS}秒以内に引き受けるプロセスがなかった"
+            # 引き受けた後の起動は、必ず成功か失敗で終わるため待つ。取り下げずに次を始めると2つ動く。  # pyfltr: allow-comment
+            if now - st.launch_since < LAUNCH_TIMEOUT_SECONDS or not self._withdraw_launch(now, key, reason):
                 return None, None
-            st.abandoned[key] = now
+            launch = supervisor_records.Launch("failed", detail=reason)
         st.launch_attempt += 1
         st.launch_since = None
         self._failure_continues(
@@ -361,33 +363,6 @@ class Handoffs(Wakes):
         if self._record_failure(now):
             return None, self._failed(now, f"オーケストレーターを起動できない（{launch.state}）: {launch.detail}")
         return None, None
-
-    def _reap_abandoned(self, now: float) -> None:
-        """失敗とみなした起動のオーケストレーターが後から現れたら止める。  pyfltr: allow-comment
-
-        オーケストレーターは常に1つにする。
-        見限ってから`LATE_LAUNCH_SECONDS`を過ぎた鍵は、点検のたびではなく、`LATE_LAUNCH_INTERVAL_SECONDS`ごとに1件ずつ順に照会する。
-        確定しない起動が増えるたびに、`atk`の起動が増え続けるためである。
-        照会をやめると、確定しないまま動く会話を見失い、オーケストレーターが2つになる。
-        """
-        st = self.state
-        late = [key for key, since in st.abandoned.items() if now - since >= LATE_LAUNCH_SECONDS]
-        turn = late[0] if late and now - st.abandoned_checked >= LATE_LAUNCH_INTERVAL_SECONDS else None
-        kept = dict(st.abandoned)
-        for key, since in st.abandoned.items():
-            if key in late and key != turn:
-                continue
-            launch = self._query_launch(now, key, self._arguments() if st.drain is None else None)
-            del kept[key]
-            if launch is not None and launch.state == "started" and launch.session_id:
-                if launch.session_id != st.orchestrator:
-                    self._discard(launch.session_id)
-            elif launch is None or launch.state != "failed":
-                kept[key] = since
-        if turn is not None or kept != st.abandoned:
-            st.abandoned = kept
-            st.abandoned_checked = now if turn is not None else st.abandoned_checked
-            self._save()
 
     def _start(self, now: float, distribution: str) -> Outcome:
         session, stopped = self._launch(now)

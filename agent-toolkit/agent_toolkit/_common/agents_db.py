@@ -5,7 +5,7 @@
 PIDの再利用、心拍の遅れ、別の名前空間からの照会で判定を誤らない。
 
 `agents`の状態を変えるのは、その担当のロックを持つrunnerだけとする（作成の挿入を除く）。
-例外は、引き受けのない起動の取り下げ（`withdraw`）と、終わった担当への追送（`post`）・交代（`request_replacement`）で、
+例外は、引き受けのない起動と交代の取り下げ（`withdraw`・`settle_unstarted`）と、終わった担当への追送（`post`）・交代（`request_replacement`）で、
 次のrunnerの始め方（`retry_at`と版。交代では呼出元と結果の届け先も）を決める列である。
 終わった会話の担当の引き取り（`take_over`）は、runnerが書かない所有者と起動元の列だけを替える。
 ほかの主体は`messages`へ1行を足し、依頼を失うような状態での分岐をしないため、終わりと追送が重なっても依頼を失わない。
@@ -336,6 +336,37 @@ def post(
 def submission_key(request_id: str) -> str:
     """受け付けた交代を、要求IDから引く鍵を作る。起動は、要求IDから決まる担当のIDで引く。  pyfltr: allow-comment"""
     return f"submission:{request_id}"
+
+
+def submitted_agent_id(request_id: str) -> str:
+    """受け付けた起動の担当のIDを、要求IDから決める。  pyfltr: allow-comment"""
+    return f"{ID_PREFIX}{request_id}"
+
+
+def submission(connection: sqlite3.Connection, request_id: str) -> sqlite3.Row | None:
+    """要求IDで受け付けた起動か交代の依頼を返す。保存されていなければNoneを返す。  pyfltr: allow-comment"""
+    return connection.execute(
+        "SELECT * FROM messages WHERE agent_id=? AND kind='start'", (submitted_agent_id(request_id),)
+    ).fetchone() or sent(connection, submission_key(request_id))
+
+
+def settle_unstarted(connection: sqlite3.Connection, request_id: str, error: Mapping[str, Any]) -> bool:
+    """要求IDの起動を、runnerが引き受けていなければ失敗で確定し、真を返す。引き受けた後なら偽を返す。  pyfltr: allow-comment
+
+    まだ保存されていない起動も失敗として残すため、受付の途中のプロセスが後から同じ起動を足せない。
+    """
+    agent_id = submitted_agent_id(request_id)
+    if agent(connection, agent_id) is None:
+        with contextlib.suppress(sqlite3.IntegrityError), transaction(connection):
+            moment = now()
+            connection.execute(
+                "INSERT INTO agents(id, owner_root, owner_writer, cwd, caller, plugin_root, state, row, created_at, updated_at)"
+                " VALUES(?,'','','','{}','','closed','{}',?,?)",
+                (agent_id, moment, moment),
+            )
+            _answer(connection, {_insert(connection, agent_id, "start", {"reply_awaited": True}): {"error": error}})
+            return True
+    return withdraw(connection, agent_id, error)
 
 
 def request_replacement(

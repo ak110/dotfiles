@@ -377,7 +377,15 @@ class Operations(Protocol):
     def command_result(self, ident: str) -> CommandResult | CommandState: ...
     def stop_command(self, ident: str) -> None: ...
     def launch_status(self, key: str) -> Launch:
-        """起動の記録を照会するだけで、起動しない。記録がなければ`failed`を返す。  pyfltr: allow-comment"""
+        """起動せずに状態を返す。受け付けた記録がなければ、起動しないと確定して`failed`を返す。  pyfltr: allow-comment"""
+        ...
+
+    def withdraw(self, key: str, reason: str) -> bool:
+        """担当のプロセスが引き受けていない起動を取り下げる。引き受けた後なら偽を返す。  pyfltr: allow-comment"""
+        ...
+
+    def retire(self, key: str) -> None:
+        """要らなくなった起動を取り下げ、担当が動いていれば止める。  pyfltr: allow-comment"""
         ...
 
     def drain_remains(self) -> Remains: ...
@@ -408,18 +416,8 @@ FAILURE_NOTICE_SECONDS = 1800
 
 伝言を受け取らない会話の交代（`WAKE_TIMEOUT_SECONDS`）と起動の待ち（`LAUNCH_TIMEOUT_SECONDS`）で解けない失敗だけを通知する長さにする。
 """
-LATE_LAUNCH_SECONDS = 3600
-"""見限った起動を点検のたびに照会する時間。  pyfltr: allow-comment"""
-LATE_LAUNCH_INTERVAL_SECONDS = 600
-"""`LATE_LAUNCH_SECONDS`を過ぎた起動を、古く照会した順に1件ずつ照会する間隔。  pyfltr: allow-comment
-
-1件ずつにするのは、見限った起動が増え続けても、時間あたりの照会の数を一定に保つためである。
-"""
 LAUNCH_TIMEOUT_SECONDS = 600
-"""起動の結果がこの時間確定しなければ失敗とみなし、次の試行へ進む。  pyfltr: allow-comment
-
-後で現れたオーケストレーターは止める。
-"""
+"""担当のプロセスが起動をこの時間引き受けなければ取り下げ、次の試行へ進む。  pyfltr: allow-comment"""
 DELIVERY_DEADLINE_SECONDS = 540
 """届けるべき項目の最古がこの時間を超えたら、急がない項目だけでも、モデルのturnの途中でも送る。  pyfltr: allow-comment
 
@@ -579,9 +577,8 @@ class State:
     generation: int = 0
     launch_attempt: int = 0
     launch_since: float | None = None
-    abandoned: dict[str, float] = dataclasses.field(default_factory=dict)
-    """成否が確定しないまま見限ったオーケストレーターの起動の鍵と、見限った時刻。  pyfltr: allow-comment"""
-    abandoned_checked: float = 0.0
+    legacy_launches: list[str] = dataclasses.field(default_factory=list)
+    """前の版が見限ったまま照会を続けていた起動の鍵。1つずつ取り下げるか止めて空にする。  pyfltr: allow-comment"""
     distribution: str = ""
     ingested: int = 0
     pending: list[PendingItem] = dataclasses.field(default_factory=list)
@@ -730,7 +727,6 @@ class State:
     """実行中の監査役の会話ID。turnの終了か打ち切りで破棄して空に戻す。  pyfltr: allow-comment"""
     audit_places: dict[str, str] = dataclasses.field(default_factory=dict)
     """場所の名前とOSから接続先への対応。起動時は予定、成功後は実際に点検できた場所。  pyfltr: allow-comment"""
-    audit_abandoned_places: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
     audit_deferred_to: str | None = None
     audit_retry_at: float = 0
     audit_attempt: int = 0
@@ -744,13 +740,6 @@ class State:
     audit_last_failure_reason: str | None = None
     audit_launching: bool = False
     audit_ended: bool = False
-    audit_abandoned: dict[str, float] = dataclasses.field(default_factory=dict)
-    """結果が確定しないまま見限った監査役の起動の鍵と、見限った時刻。後から現れた会話を破棄する。  pyfltr: allow-comment"""
-    audit_discarded: list[str] = dataclasses.field(default_factory=list)
-    """見限った起動から後で現れて破棄した監査役とオーケストレーターの会話。そのturn終了を担当の終了として転送しない。
-
-    pyfltr: allow-comment
-    """
     wake_attempts: dict[str, WakeAttempt] = dataclasses.field(default_factory=dict)
     """担当へ渡るのを待つ伝言。この版が足すのは同時に1つだけである。  pyfltr: allow-comment"""
     wake_sequence: int = 0
@@ -785,9 +774,7 @@ def load(directory: pathlib.Path) -> State:
         return State(supervisor_id=str(uuid.uuid4()))
     fields = {field.name for field in dataclasses.fields(State)}
     state = State(**{key: value for key, value in raw.items() if key in fields})
-    if isinstance(raw.get("abandoned"), list):
-        # 時刻を持たない以前の形式。見限ってから長く過ぎた鍵として扱う。  # pyfltr: allow-comment
-        state.abandoned = dict.fromkeys(raw["abandoned"], 0.0)
+    state.legacy_launches += [*raw.get("abandoned", ()), *raw.get("audit_abandoned", ())]
     if "cutoff_delivered" not in raw and state.last_wake_at:
         state.cutoff_delivered = state.last_wake_at
     for attempt in state.wake_attempts.values():

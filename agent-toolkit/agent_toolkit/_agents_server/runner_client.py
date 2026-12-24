@@ -206,7 +206,7 @@ async def start(
     }
     moment = agents_db.now()
     submitted = REQUEST_ID.get()
-    agent_id = agents_db.new_agent_id() if submitted is None else submitted_agent_id(submitted)
+    agent_id = agents_db.new_agent_id() if submitted is None else agents_db.submitted_agent_id(submitted)
     row = {
         "session_id": agent_id,
         "turn_seq": 1,
@@ -280,10 +280,6 @@ def _accepted() -> None:
         notify()
 
 
-def submitted_agent_id(request_id: str) -> str:
-    return f"{agents_db.ID_PREFIX}{request_id}"
-
-
 class Submitted(NamedTuple):
     """非同期の受付で保存した起動か交代の、今の結果。返答がまだなら全てNoneとする。  pyfltr: allow-comment"""
 
@@ -299,10 +295,7 @@ def submitted_outcome(request_id: str) -> Submitted | None:
     if not agents_db.exists():
         return None
     with agents_db.connect() as connection:
-        request = connection.execute(
-            "SELECT * FROM messages WHERE agent_id=? AND kind='start'", (submitted_agent_id(request_id),)
-        ).fetchone() or agents_db.sent(connection, agents_db.submission_key(request_id))
-        if request is None:
+        if (request := agents_db.submission(connection, request_id)) is None:
             return None
         if request["consumed_at"] is None:
             return Submitted()

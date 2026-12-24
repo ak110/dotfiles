@@ -112,8 +112,6 @@ def test_unconfirmed_audit_is_settled_without_a_new_launch(tmp_path: pathlib.Pat
     supervisor, orchestrator = _draining(tmp_path, ops, _IDLE)
     supervisor.state.audit_launching = True
     supervisor.state.audit_started_at = NOW
-    supervisor.state.audit_abandoned = {"audit:9": NOW}
-    supervisor.state.abandoned = {"orchestrator:9": NOW}
     before = list(ops.launches)
     ops.status[orchestrator] = "completed"
     assert supervisor.step(NOW + 10, "gen-1") == "stop", "受付に記録のない起動は、待たずに失敗とする"

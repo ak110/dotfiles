@@ -50,7 +50,7 @@ def test_release_is_confirmed_by_the_record_after_the_kill(tmp_path: pathlib.Pat
     info = session_registry.ResumeInfo("codex", str(tmp_path), None, None, None, "delegate", 2, "completed")
     ended = session_registry.SessionResolution(session_registry.Resolution.TERMINAL, info)
     stopped = dataclasses.replace(ended, state=session_registry.Resolution.RELEASED, released_reason="stopped")
-    rows = iter((ended, ended, ended, stopped, stopped))
+    rows = iter((ended, ended, ended, stopped, stopped, stopped))
     monkeypatch.setattr(runner.session_registry, "resolve", lambda _: next(rows))
     calls: list[str] = []
 

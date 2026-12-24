@@ -66,6 +66,8 @@ class FakeOps:
         self.writers: set[str] = set()
         self.launches: list[str] = []
         self.launch_results: dict[str, str] = {}
+        self.taken: set[str] = set()
+        """担当のプロセスが引き受けた、結果の決まっていない起動。  pyfltr: allow-comment"""
         self.started: list[str] = []
         self.stopped: list[str] = []
         self.taken_over: list[str] = []
@@ -109,7 +111,7 @@ class FakeOps:
                 self.started.append(key)
                 self.status.setdefault(served.session_id, "running")
             return served
-        if (state := self.launch_results.get(key)) in ("failed", "unknown", "pending"):
+        if (state := self.launch_results.get(key)) in ("failed", "pending"):
             return supervisor_records.Launch(state, detail="起動の結果")
         if key not in self.started and key not in self.launch_results:
             self.started.append(key)
@@ -217,6 +219,16 @@ class FakeOps:
         if key not in self.launch_results:
             return supervisor_records.Launch("failed")
         return supervisor_records.Launch("started", self.launch_results[key])
+
+    def withdraw(self, key: str, reason: str) -> bool:
+        if self.launch_results.get(key, "pending") != "pending" or key in self.taken:
+            return False
+        self.launch_results[key] = "failed"
+        return True
+
+    def retire(self, key: str) -> None:
+        if not self.withdraw(key, "") and self.launch_results[key] in self.status:
+            self.stop(self.launch_results[key])
 
     def drain_remains(self) -> supervisor_records.Remains:
         return self.remains

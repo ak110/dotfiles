@@ -44,6 +44,7 @@ _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
     (
         "launch-query-uncaught",
+        "launch-left-behind",
         "stop-ignored",
         "stage-candidate-return-ignored",
         "command-result-dropped",
@@ -151,6 +152,8 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
             return query_launch
 
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_query_launch", _MUTANT, uncaught)
+    elif _MUTANT == "launch-left-behind":
+        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_withdraw_launch", _MUTANT, lambda _real: lambda *_args: True)
     elif _MUTANT == "wake-timeout-ignored":
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_wake_expired", _MUTANT, lambda _real: lambda *_args: False)
     elif _MUTANT == "remote-audit-ignored":
