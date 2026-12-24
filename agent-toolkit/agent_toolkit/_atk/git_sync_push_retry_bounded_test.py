@@ -125,6 +125,10 @@ class _Model:
         elif args == ["merge-base", "--is-ancestor", "HEAD", "@{u}"]:
             if not self.tracking_has_head:
                 raise subprocess.CalledProcessError(1, ["git", *args])
+        elif args == ["merge", "--ff-only", "@{u}"]:
+            if not self.tracking_has_head:
+                raise subprocess.CalledProcessError(128, ["git", *args])
+            self.base = self.tracking
         elif args == [*git_sync.REBASE, "@{u}"]:
             self.base = self.tracking
             self.integrations += 1
@@ -181,6 +185,9 @@ def _model_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(git_sync, "assert_repo_lock_held", lambda _path: None)
     monkeypatch.setattr(git_sync, "ensure_not_rebasing", lambda _path: None)
     monkeypatch.setattr(git_sync, "is_rebase_in_progress", lambda _path, **_kwargs: False)
+    monkeypatch.setattr(git_sync, "is_worktree_dirty", lambda _path, **_kwargs: False)
+    monkeypatch.setattr(git_sync, "_recover_matching_tree_divergence", lambda _path, **_kwargs: False)
+    monkeypatch.setattr(git_sync, "_keep_remote_initial_file", lambda *_args: False)
     monkeypatch.setattr(git_sync, "_report_sync_failure", lambda *_args: None)
     monkeypatch.setattr(command, "output", lambda _args, _cwd: "before")
 

@@ -70,6 +70,7 @@ def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Place:
     monkeypatch.setattr(ci_candidate.wait_ci, "main", wait)
     monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
     monkeypatch.setattr(ci_candidate, "_succeeded", lambda *_args: None)
+    monkeypatch.setattr(ci_candidate.pyfltr_precommit, "main", lambda _argv: 0)
     monkeypatch.setattr(ci_candidate.git_remote, "resolve_repo_identifier", lambda _path: None)
     monkeypatch.setattr(integration_turn, "recorded_processes", lambda _ticket: ())
     monkeypatch.setattr(integration_turn.lane_workers, "is_working", lambda lane: lane.record_path.stem in place.working)
