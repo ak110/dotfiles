@@ -610,6 +610,6 @@ async def test_download_saves_the_attachment_and_keeps_the_detail(
         (tmp_path / "attachments" / _NAME.removesuffix(".md") / "old.txt").unlink()
         async with context.expect_page() as opened:
             await link.click()
-        await (await opened.value).wait_for_load_state()
+        await _expect((await opened.value).locator("body")).to_contain_text("添付「old.txt」が見つかりません。")
         await _expect(page.locator("#detail-dialog")).to_be_visible()
         await _expect(page.locator("#detail-filename")).to_have_text(_NAME)

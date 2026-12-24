@@ -3,7 +3,7 @@ import {
 } from "./common.js";
 import {byId, wiState} from "./wi_state.js";
 import {
-  adoptDisplayedList, applyPagination, beginUserListOperation, endUserListOperation, loadEntriesAfterChange, shownListCount
+  adoptDisplayedList, applyPagination, beginUserListOperation, endUserListOperation
 } from "./wi_list.js";
 import {
   api, deliverOperationFailure, deliverOperationMessage, resolveFailure
@@ -23,7 +23,7 @@ export function renderWaitingNavigation() {
   if (navigation.hidden) return;
   const index = wiState.entries.findIndex(item => item.filename === entry.filename);
   byId('waiting-progress').textContent = index < 0
-    ? `判断待ち ${wiState.pagination.total_count}件（現在の項目は一覧の対象外）`
+    ? `判断待ち ${wiState.pagination.total_count}件`
     : `判断待ち ${(wiState.currentPage - 1) * wiState.pagination.page_size + index + 1} / ${wiState.pagination.total_count}件`;
   const waitingFor = button => wiState.waitingMovePending && button.getAttribute('aria-busy') !== 'true';
   const [previous, next] = [byId('waiting-previous-button'), byId('waiting-next-button')];
@@ -67,7 +67,6 @@ export async function moveWaiting(direction) {
   resolveFailure('move');
   let failure = null;
   let exhausted = false;
-  const shown = shownListCount();
   try {
     const {found, payload: lastPayload} = await waitingNeighbors(origin.filename, direction);
     for (const {entry, payload} of found) {
@@ -98,7 +97,6 @@ export async function moveWaiting(direction) {
     wiState.waitingMovePending = false;
     syncDetailMutationAvailability();
     endUserListOperation(listOperation);
-    if (shownListCount() !== shown) void loadEntriesAfterChange({showLoading: false});
     if (detailRead.takePending()) void reloadOpenDetailFromExternalChange();
   }
   if (!stillCurrent()) return;

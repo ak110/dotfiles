@@ -69,6 +69,7 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await expect(detail.locator("#detail-filename")).to_have_text(waiting_report.name)
     await expect(detail.locator("#confirm-report-button")).to_be_hidden()
     await expect(detail.locator("#waiting-next-button")).to_be_focused()
+    await expect(detail.locator("#waiting-progress")).to_have_text("判断待ち 2件")
     await detail.locator("#waiting-next-button").click()
     await expect(detail.locator("#detail-filename")).to_have_text(question.name)
     await expect(detail.locator("#answer-input")).to_be_visible()
@@ -137,6 +138,7 @@ async def test_moving_does_not_wait_for_the_confirmation(browser_harness: _Brows
     if outcome.startswith("refused"):
         await expect(detail.locator("#detail-alert")).to_contain_text(f"{report.name}を確認済みにできませんでした。")
     else:
+        harness.current_state.publish()
         await expect(detail.locator("#waiting-progress")).to_have_text("判断待ち 1 / 1件")
         assert wi_entries.entry_state_of(report) == "adopted"
     await expect(detail.locator("#detail-filename")).to_have_text(following.name)

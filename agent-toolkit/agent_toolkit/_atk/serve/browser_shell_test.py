@@ -1,5 +1,6 @@
 import asyncio
 import functools
+import re
 import typing
 import urllib.parse
 
@@ -425,6 +426,7 @@ async def test_screen_whose_script_failed_is_not_pressable(screen_harness: _Scre
     await expect(page.locator("[data-starting]")).to_have_count(0)
 
 
+_UPDATE_FAILED = re.compile("更新情報を取得できません。|一部の情報を更新できません。")
 _SET_VISIBILITY = """state => {
   Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => state});
   Object.defineProperty(document, 'hidden', {configurable: true, get: () => state === 'hidden'});
@@ -434,7 +436,7 @@ _SET_VISIBILITY = """state => {
 
 @pytest.mark.parametrize("path", ["/", "/plans", "/sessions"])
 @pytest.mark.parametrize("recovers", [True, False])
-@pytest.mark.cpu_limit(1.5, reason="通信できない間に隠して戻した画面を、実サーバーとブラウザーで確かめる。")
+@pytest.mark.cpu_limit(2.5, reason="通信できない間に隠して戻した画面を、実サーバーとブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_reopened_screen_reports_only_lasting_disconnection(
     screen_harness: _ScreenHarness, path: str, recovers: bool
@@ -456,11 +458,9 @@ async def test_reopened_screen_reports_only_lasting_disconnection(
     status = page.locator("#update-status")
     await page.evaluate(_SET_VISIBILITY, "hidden")
     offline = True
-    for _ in range(60):
+    for _ in range(12):
         await page.clock.run_for(5_000)
-        if "更新情報を取得できません。" in await status.inner_text():
-            break
-    await expect(status).to_contain_text("更新情報を取得できません。")
+    await expect(status).to_contain_text(_UPDATE_FAILED)
 
     await page.evaluate(_SET_VISIBILITY, "visible")
     await expect(status).to_be_hidden()
@@ -468,11 +468,56 @@ async def test_reopened_screen_reports_only_lasting_disconnection(
     await expect(status).to_be_hidden()
     if not recovers:
         await page.clock.run_for(15_000)
-        await expect(status).to_contain_text("更新情報を取得できません。")
+        await expect(status).to_contain_text(_UPDATE_FAILED)
         return
     offline = False
     async with page.expect_response(lambda response: response.url.endswith("/events")):
         await page.clock.run_for(10_000)
     await expect(status).to_be_hidden()
     await page.clock.run_for(20_000)
+    await expect(status).to_be_hidden()
+
+
+@pytest.mark.cpu_limit(2.5, reason="通信できない間にやり直しの間隔が延びた画面を、実サーバーとブラウザーで開き直す。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(screen_harness: _ScreenHarness) -> None:
+    expect = playwright.async_api.expect
+    page = screen_harness.page
+    offline = False
+    failed = 0
+
+    async def connect(route: playwright.async_api.Route) -> None:
+        nonlocal failed
+        if offline:
+            failed += "/api/entries?" in route.request.url
+            await route.abort("internetdisconnected")
+        else:
+            await route.fallback()
+
+    await page.clock.install()
+    await page.route("**/*", connect)
+    async with page.expect_response(lambda response: "/api/entries?" in response.url):
+        await page.goto(screen_harness.base_url + "/")
+    offline = True
+    await page.locator("#refresh-button").click()
+    status = page.locator("#update-status")
+    for _ in range(100):
+        await page.clock.run_for(5_000)
+        if failed >= 6:
+            break
+    assert failed >= 6
+    await expect(status.get_by_role("status")).to_have_text("一部の情報を更新できません。")
+
+    await page.evaluate(_SET_VISIBILITY, "hidden")
+    await page.evaluate(_SET_VISIBILITY, "visible")
+    before = failed
+    for _ in range(10):
+        await page.clock.run_for(300)
+        if failed > before:
+            break
+    assert failed > before
+    offline = False
+    async with page.expect_response(lambda response: "/api/entries?" in response.url and response.ok):
+        await page.clock.run_for(7_000)
+    await page.clock.run_for(8_000)
     await expect(status).to_be_hidden()

@@ -172,11 +172,7 @@ function countScopeOf(query) {
   return scope.toString();
 }
 
-let shownLists = 0;
-export const shownListCount = () => shownLists;
-
 function showList(payload) {
-  shownLists += 1;
   const counts = byId('wi-state-counts');
   wiState.entries = Array.isArray(payload.entries) ? payload.entries : [];
   applyPagination(payload);
