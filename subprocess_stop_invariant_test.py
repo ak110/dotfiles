@@ -29,7 +29,7 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "_stop_server_process",
     ): "stdlibだけのbootstrapで、独立sessionとして起動した子のprocess groupを有限時間で回収する",
     (
-        "agent-toolkit/agent_toolkit/_agents_server/runner.py",
+        "agent-toolkit/agent_toolkit/_agents_server/runner_requests.py",
         "_interrupt",
     ): "プロセスでなく担当のturnを中断するmanagerの操作で、CLIの停止はbackendが共通関数で行う",
     ("agent-toolkit/agent_toolkit/_common/process_tree.py", "reclaim_processes"): "子孫回収の共通実装",
@@ -87,13 +87,13 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "agent-toolkit/agent_toolkit/_atk/agents_exit_session.py",
         "request_termination",
     ): "登録済み所有セッションへの終了要求であり起動した子の打ち切りではない",
-    ("agent-toolkit/agent_toolkit/_atk/serve/remote.py", "_terminate"): "ローカルのsshだけを停止し、remoteはEOFで終了する",
+    ("agent-toolkit/agent_toolkit/_atk/ssh/remote.py", "_terminate"): "ローカルのsshだけを停止し、remoteはEOFで終了する",
     (
-        "agent-toolkit/agent_toolkit/_atk/serve/remote.py",
+        "agent-toolkit/agent_toolkit/_atk/ssh/remote.py",
         "stop_resident_helper",
     ): "ローカルのsshだけを停止し、remoteはEOFで終了する",
     (
-        "agent-toolkit/agent_toolkit/_atk/serve/ssh_mux.py",
+        "agent-toolkit/agent_toolkit/_atk/ssh/ssh_mux.py",
         "communicate",
     ): "OSのプロセスではなく集約したSSH接続の論理チャネルを止める合図で、接続先の多重化サーバーが子孫ごと停止する",
     ("agent-toolkit/agent_toolkit/_common/claude_connection.py", "subscription_available"): "claude auth statusの単発照会",

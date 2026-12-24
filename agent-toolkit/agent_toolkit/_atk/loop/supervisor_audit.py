@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk import launch_admission_port, place
-from agent_toolkit._atk.loop import audit_requests, periodic, place_status, scheduled_release, supervisor_payg
+from agent_toolkit._atk.loop import audit_requests, periodic, scheduled_release, supervisor_payg
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
     AUDIT_INTERVAL_SECONDS,
@@ -26,6 +26,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     State,
 )
 from agent_toolkit._atk.loop.supervisor_streaks import FailureStreaks
+from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._common import claude_quota_guard, quota_failure
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
@@ -183,8 +184,10 @@ class Audits(FailureStreaks):
                 return
             since = st.audit_started_at if st.audit_started_at is not None else st.periodic_origin
             # 定期の仕事が単独で起こす期限を過ぎたまま届かないときも、伝言の積残と同じく監査する。  # pyfltr: allow-comment
-            undelivered = any(not item.get("quiet") for item in st.pending) or any(
-                item.standalone for item in self._due_jobs(now)
+            undelivered = (
+                bool(st.wake_attempts)
+                or any(not item.get("quiet") for item in st.pending)
+                or any(item.standalone for item in self._due_jobs(now))
             )
             if now - since < AUDIT_INTERVAL_SECONDS or (st.last_wake_at < since and not undelivered):
                 return

@@ -408,7 +408,7 @@ def _add_predecessors(predecessors: list[str], lines: list[bytes], session_id: s
 
 
 def update_state(session_id: str, mutator: Callable[[dict], dict | None], *, state_root: pathlib.Path | None = None) -> bool:
-    """セッション状態を排他ロック下で読み取り・変更・書き込みする。
+    """セッション状態を排他ロック下で読み取り・変更・書き込みする。  pyfltr: allow-comment
 
     `mutator`は現在の状態辞書を受け取り、書き込むべき新しい辞書を返す。
     変更不要時は`None`を返すと書き込みをスキップする。
@@ -416,7 +416,7 @@ def update_state(session_id: str, mutator: Callable[[dict], dict | None], *, sta
 
     並列ツール呼び出しで同一セッションのhookが同時起動する場合に備え、
     ロックファイル経由でOS別排他ロックを取得する（POSIX: `fcntl.flock(LOCK_EX)`、
-    Windows: `msvcrt.locking(LK_LOCK, 1)`）。
+    Windows: `msvcrt.locking(LK_NBLCK, 1)`の試し直し）。
     書き込みは同一ディレクトリの一時ファイルへ出力後、`os.replace`でアトミックに反映する。
 
     `session_id`が無効、書き込みに失敗した場合はベストエフォートで例外を抑制する。

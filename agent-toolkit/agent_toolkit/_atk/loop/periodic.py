@@ -15,8 +15,8 @@ import time
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from agent_toolkit._atk.loop import state_file
 from agent_toolkit._atk.loop.supervisor_records import DELIVERY_DEADLINE_SECONDS
+from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._common import file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check

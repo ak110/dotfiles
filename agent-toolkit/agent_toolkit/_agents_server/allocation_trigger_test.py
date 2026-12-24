@@ -73,8 +73,9 @@ def test_a_review_that_is_not_due_starts_nothing(spawned: list[Any], monkeypatch
 
 def test_a_failing_review_does_not_fail_the_start(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     def fail() -> bool:
-        raise OSError("読めない")
+        raise KeyError("rejected")
 
     monkeypatch.setattr(usage_control, "review_due", fail)
     _start({})
     assert "見直しを始められません" in caplog.text
+    assert "in fail" in caplog.text and "KeyError: 'rejected'" in caplog.text

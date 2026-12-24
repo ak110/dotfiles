@@ -2,9 +2,9 @@
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
-  レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`の番号と上限、割当のWI、排他）、割り当てたWIの着手と返却（`lane_claims.py`）、
+  レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`・`wi/assignments.py`の番号と上限、割当のWI、排他）、割り当てたWIの着手と返却（`lane_claims.py`）、
   レーンの仕上がりの取り込み（`lane_submit.py`・`lane_integration.py`）、公開前の照合（`lane_publication.py`・`lane_deferred.py`・`wi/partial_record.py`）、統合工程・入力差替え（`lane_integration_steps.py`・`lane_integration_input.py`・`lane_treatments.py`）、
-  マージキューの「入れる」（`merge_queue.py`）、作業ツリーの使用判定（`lane_activity.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
+  マージキューの「入れる」（`lane_merge_queue.py`）、作業ツリーの使用判定（`worktree_usage.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、並行する作成・統合・回収・持ち主の交代の全ての順序で、
   WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開、割り当てと処理中の食い違い、列の変更の喪失や二重の採用が起きないかを確かめる時に起動する。
 ---
@@ -53,7 +53,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   - 1つの会話は操作を1つずつ行う。
     同じ会話が`--discard`と同じWIの作成を同時に行うと、WIが割り当てに入ったまま`inbox`へ戻る順序がある。
     この順序は範囲の外で、レーンの担当の着手で`processing`へ戻る。
-  - 作業ツリーを使うプロセスの検査（`lane_activity.worktree_activity`）は実際の判定を使い、試験の外のプロセスは作業ツリーを使わない。
+  - 作業ツリーを使うプロセスの検査（`worktree_usage.worktree_activity`）は実際の判定を使い、試験の外のプロセスは作業ツリーを使わない。
   - 範囲は主体2つ、割当2つ、WI2件、統合先branch1つ、手順・hook・準備の出力のないレーンである。
   - 早期回収では送信の成立を前提とし、除去直前の書き込みは`lane_early_cleanup_test.py`で確かめる。
 
@@ -74,7 +74,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 
 ### マージキュー
 
-`agent-toolkit/agent_toolkit/_atk/merge_queue_interleaving_test.py`は、実際の`merge_queue.land`を、統合先・WI・検証をメモリーに置いて動かす。
+`agent-toolkit/agent_toolkit/_atk/lane_merge_queue_interleaving_test.py`は、実際の`lane_merge_queue.land`を、統合先・WI・検証をメモリーに置いて動かす。
 常に全範囲を通常の試験で動かす（1秒ほど）。
 
 - 主体は、同じ`develop`から別々の候補を作った担当AとB（公開担当の交代や、2か所のスーパーバイザーで二重に起動した場合に当たる）と、WIを保留にするユーザーUである。
@@ -82,7 +82,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - シナリオは、同じ変更を含む候補（`same-changes`）、別の変更（`other-change`）、検証の間の取り消し（`canceled`）、Aがpushの直後に止まる場合（`killed-after-push`）の4つである。
 - pushの直前の読み直しより後の取り消しは間に合わない。
   変更は入り、WIは保留のまま残って、保留を解いた後に採用になる。
-- 範囲の外: 候補の形と中身の検査、枝の先端の更新、実Gitでのpushの拒否は`merge_queue_test.py`で確かめる。
+- 範囲の外: 候補の形と中身の検査、枝の先端の更新、実Gitでのpushの拒否は`lane_merge_queue_test.py`で確かめる。
   スーパーバイザーが担当を1人だけ起こすことは`loop/merge_queue_worker_test.py`で確かめる。
 
 ## 性質と害
@@ -139,7 +139,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - 公開のコマンドの工程の順と再開は`lane_publish_test.py`、保存した計画と未保存の計画があるレーンの統合は`lane_integration_plan_test.py`、必須検査の再実行の範囲は`lane_integration_rerun_test.py`で確かめる。
 - 中断したレーンの番号の再利用と旧登録の回収は`lane_recover_reuse_test.py`、未送信のレーンの強制回収は`process_flow_publication_e2e_test.py`で確かめる。
 - WI 1件の処置の区分（`lane_deferred.disposition`）は、どのシナリオも途中成果の宣言を通らないため`lane_disposition_test.py`で確かめる。
-- 担当の終了の判定は、`lane_activity._exited_and_collected`を`session_registry_phase_test.py`、`worktree_activity`を`lane_activity_test.py`で確かめる。
+- 担当の終了の判定は、`worktree_usage._exited_and_collected`を`session_registry_phase_test.py`、`worktree_activity`を`worktree_usage_test.py`で確かめる。
   `released_delegate_leftovers`と`_orphaned_executors`の区分は試験で確かめていない。
 - 回収した登録の集計（統合の組の識別、共有登録の分離、回収の中断と再試行、強制解放と24時間の保持）は`retired_lane_metrics_test.py`で確かめる。
 
@@ -160,7 +160,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 | `discard-vs-create` | Aが作った`lane-<X>`（X）を、Aが`--discard`で回収し、Bが`lane-<Y>`を`--wi X`で作成 | Aの回収とBの作成か、Aの回収だけでBは拒否（Xは`inbox`へ戻り、Bの再実行で作成できる） |
 
 検査の場所には終了待ちの記録がなく、終了待ちの間の拒否は通らない。
-拒否する組は`agent-toolkit/agent_toolkit/_atk/loop/drain_test.py`で直接確かめる。
+拒否する組は`agent-toolkit/agent_toolkit/_atk/loop_state/drain_test.py`で直接確かめる。
 
 ## 検査が働く証拠
 

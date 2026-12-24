@@ -7,12 +7,12 @@ import pathlib
 import shlex
 import typing
 
-from agent_toolkit._atk import config_repositories, config_settings, lane_prepare_outputs
-from agent_toolkit._atk import lane_activity as _lane_activity
+from agent_toolkit._atk import config_repositories, config_settings, prepare_outputs
 from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk.loop import drain
+from agent_toolkit._atk import worktree_usage as _lane_activity
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.wi import deferred_merge, entries
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._common import private_notes, worktree_hooks
@@ -82,7 +82,7 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     if registered != branch or _lane_records.common(worktree) != record["common_dir"]:
         raise ValueError(Check.DATA.explain("作成先のGit登録が入力と一致しない。記録と作成先を確認する"))
     outputs = record["commands"].get("prepare_outputs", [])
-    absent = lane_prepare_outputs.absent_roots(worktree, outputs)
+    absent = prepare_outputs.absent_roots(worktree, outputs)
     _lane_records.procedure(record, "prepare")
     if outputs:
         record["prepare_outputs"] = {"roots": [root.as_posix() for root in absent] if record["commands"].get("prepare") else []}

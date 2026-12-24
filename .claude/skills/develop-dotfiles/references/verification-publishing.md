@@ -14,9 +14,7 @@ push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「
 
 ## push前のチェックとCIだけが実行するチェック
 
-次の3つを実行し、成功の行を確かめてから公開する。
-CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや統合時の検証の合格では代えられない。
-同じtreeでそのチェック自身が成功した記録があれば省ける。
+次の3つを実行し、成功の行を確かめてから公開する（省ける条件は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」）。
 公開担当の返却の「実行した公開工程」には、それぞれの結果か、再利用した成功記録の所在を書く。
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
@@ -138,31 +136,22 @@ git revert --no-commit <commit> <commit> ...; echo "終了$?"
 
 ##### 枝ごと取り消す（競合した時だけ）
 
-一番新しいcommitが`develop`に入った所を探す。
+同じ枝で入ったWIを、WIの本文の`先端:`の一致で探す。
 
 ```sh
-C=<一番新しいcommit>
-for M in $(git rev-list --first-parent --reverse $C..origin/develop); do git merge-base --is-ancestor $C $M && break; done
-git log -1 --format='%H %s' $M
-git merge-base --is-ancestor $C $M^1; echo "終了$?"
+L=$(atk wi show <WI> | grep -E '^先端: [0-9a-f]{40}$' | tail -1); echo "$L"
+atk wi grep --state=all --target-repo=<REPO> -l -F "$L"
 ```
 
-表題が「Merge commit '…' into HEAD」（末尾が`into HEAD`）で、`終了1`の時だけ、列が枝を入れたmergeである。
-どちらかが違えば止まる。
-末尾がレーンの枝の名前なら`develop`を枝へ取り込んだmergeで、取り消すと無関係な変更まで消える。
+`先端:`の行が出ないか、出たWIが`<WI>`だけなら止まる。
 
-`<merge>`に、上で出た完全OIDを書いて取り消す。
+出たWIの全部で、手順1のコマンドの`--grep='^WI: <WI>$'`をWIごとに並べてcommitを取り直し、上と同じ`git revert --no-commit`へ全部を渡す。
 
-```sh
-git revert --no-commit -m 1 <merge>; echo "終了$?"
-```
-
-- `終了0`: 下のコマンドで出る全部のWIも「対象のWI」に加えて、手順3へ進む。
+- `終了0`: `WI:`の行が出たWIの全部を「対象のWI」にして、手順3へ進む。
 - ほか: `git revert --abort`で元へ戻して止まる。
 
-```sh
-git log --no-merges --format=%B <merge>^1..<merge> | grep '^WI: ' | sort -u
-```
+mergeのcommitは取り消さない。
+`develop`を枝へ取り込んだmergeと見分けられず、無関係な変更まで消えるためである。
 
 #### 3. 取り消しのWIを作る
 
@@ -201,7 +190,6 @@ commitかpushの前の検査に落ちたら止まる。
 
 次のとおり原稿を作り、取り消しのWIへ追記する。
 `取り消すcommit:`には手順2で取り消した元のcommitを、1件を1行で書く。
-枝ごと取り消した時は、そのmergeを書く。
 取り消しのcommitの値は手で書かず、手順4で保存したファイルから入れる。
 レビューを受けた時は、`実行レビュー:`に、省いた理由の代わりに返却の絶対パスを書く。
 
@@ -257,7 +245,9 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 分けたjobの結果を集約する5件（`test-windows`、`python-lint (3.15)`、`pytest (3.15)`、`pytest-toolkit (3.15)`、`browser-e2e`）は、`master`向けPRとrelease branchへのpushだけで動く。
 他のpushではスキップされるため、合否はrunの結論と、分けた各jobの結果で読む。
 
-CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`）の失敗を集約する。
+CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci`）の失敗を集約する。
+外す検査は`.github/workflows/ci.yaml`の`--disable`にある。
+PowerShellの静的検査は、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
 Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
 どれもコンテナーのGitで各テストを1回実行する。
 作業ブランチへのpushでは前のrunのtestscopeの記録から影響する試験だけを実行し（`scripts/ci_pytest_impact.sh`）、全件はdevelop・master・release・統合候補へのpushとPRが実行する。
@@ -267,7 +257,7 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
   `test-windows (tests, 1/2)`と`(tests, 2/2)`は`windows` markerの試験を分けて実行する。
   `test-windows (codex, atk-launcher)`はCodex統合・公開ランチャー・`rust/atk-launcher/`の検証、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
-- `test-linux`: 旧版を適用して候補へ更新する工程と、新規導入・主要ファイルを確認する工程を、1つのjobで順に実行する。
+- `test-linux`: 旧版を適用して候補へ更新する工程と、新規導入・主要ファイルを確認する工程と、PowerShellスクリプトの静的検査を、1つのjobで順に実行する。
   更新が失敗しても新規導入は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`）と終了コードで見分ける。
   `common-ci-owner` の理由から実処理を行うrunを特定し、失敗したjobのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
 - `rust-lint`: `rust/claude-statusline/`と`rust/atk-launcher/`（Linux）のcargoによる検証。

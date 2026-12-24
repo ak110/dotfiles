@@ -10,6 +10,7 @@ import contextlib
 import dataclasses
 import json
 import pathlib
+import subprocess
 import types
 import typing
 from collections.abc import Callable
@@ -25,7 +26,7 @@ from agent_toolkit._agents_server import (
     wait_output_tracking,
 )
 from agent_toolkit._agents_server.session_state import SessionState
-from agent_toolkit._atk import lane_activity, lane_workers
+from agent_toolkit._atk import lane_workers, worktree_usage
 from agent_toolkit._atk.loop import lane_presence, runner
 from agent_toolkit._atk.managed_temp import finished_sessions
 from agent_toolkit._atk.wi import lease
@@ -194,7 +195,7 @@ def _predecessor_release(scene: _Scene) -> object:
 
     def stop(*args: object, **_kwargs: object) -> object:
         stopped.append(args)
-        return types.SimpleNamespace(returncode=0)
+        return subprocess.CompletedProcess([], 0, "", "")
 
     scene.set(runner.children, "atk", stop)
     return runner.AgentsOperations(scene.root).release_predecessor(_ID), bool(stopped)
@@ -215,7 +216,7 @@ def _lane_state(_scene: _Scene) -> object:
 
 def _lane_collected(scene: _Scene) -> object:
     scene.set(registry_index, "result_collected", lambda *_a, **_kw: True)
-    return lane_activity._exited_and_collected(_ID, scene.root)
+    return worktree_usage._exited_and_collected(_ID, scene.root)
 
 
 def _release_request(scene: _Scene) -> object:
@@ -317,14 +318,14 @@ _TABLE: dict[str, tuple[_Observe, tuple[object, ...]]] = {
     "process-loop: 前任の破棄": (
         _predecessor_release,
         (
-            (False, False),
-            (False, False),
-            (True, True),
-            (False, False),
-            (True, True),
+            (False, True),
+            (False, True),
+            (False, True),
+            (False, True),
+            (False, True),
             (True, False),
-            (False, False),
-            (False, False),
+            (True, False),
+            (False, True),
         ),
     ),
     "レーン: 別の担当が動作中": (_lane_worker, (True, True, False, False, False, False, False, False)),

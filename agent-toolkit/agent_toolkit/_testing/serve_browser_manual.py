@@ -12,8 +12,10 @@ from pathlib import Path
 import pytest
 
 from agent_toolkit._atk import config_screen, config_settings
-from agent_toolkit._atk.loop import orchestrator_identity, state_file
-from agent_toolkit._atk.serve import config, entry_index, settings_routes, timings
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
+from agent_toolkit._atk.serve import config, settings_routes, timings
+from agent_toolkit._atk.ssh import config_access
+from agent_toolkit._atk.wi import entry_index
 from agent_toolkit._common import host_homes, state_paths
 from agent_toolkit._common import private_notes as private_notes_store
 from agent_toolkit._common.process_identity import ProcessIdentity
@@ -203,7 +205,7 @@ def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[s
     def remote_update(_host: str, _payload: dict[str, typing.Any], _expected: object = None) -> None:
         return None
 
-    patch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
+    patch.setattr(config_access, "remote_snapshot", remote_snapshot)
     patch.setattr(settings_routes, "_remote_update", remote_update)
     return {
         "remote_hosts": (_REMOTE_HOST,),

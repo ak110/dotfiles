@@ -17,18 +17,9 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import (
-    cli,
-    intake_status,
-    orchestrator_identity,
-    orchestrator_status,
-    place_status,
-    publication_scope,
-    runner,
-    supervisor_drain,
-    supervisor_records,
-)
+from agent_toolkit._atk.loop import cli, intake_status, orchestrator_status, runner, supervisor_drain, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop_state import orchestrator_identity, place_status, publication_scope
 from agent_toolkit._common import delegated_session, status_reader
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._testing.message_box_support import clone
@@ -59,18 +50,13 @@ class _Agents:
     def info(self, session_id: str) -> sv.SessionInfo:
         return sv.SessionInfo("completed", 1000, 1_000_000)
 
-    def send(self, session_id: str, text: str) -> str | None:
+    def deliver(self, session_id: str, delivery_id: str, text: str | None) -> supervisor_records.Delivery:
+        del delivery_id
+        assert text is not None
         self.sent.append((session_id, text))
         if self.turns:
             self.turns.pop(0)(session_id)
-        return "reply_started"
-
-    def send_wake(self, session_id: str, text: str, delivery_id: str) -> supervisor_records.WakeResult:
-        del delivery_id
-        return supervisor_records.wake_result(self.send(session_id, text))
-
-    def wake_status(self, session_id: str, delivery_id: str) -> supervisor_records.WakeResult:
-        return supervisor_records.WakeResult.UNCONFIRMED
+        return supervisor_records.Delivery.ACCEPTED
 
     def release_predecessor(self, session_id: str) -> bool:
         self.stop(session_id)
@@ -93,6 +79,9 @@ class _Agents:
         return []
 
     def quota_pressed(self, now: float) -> bool:
+        return False
+
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
         return False
 
     def publishing_place(self) -> bool:

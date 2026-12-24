@@ -17,8 +17,6 @@ from agent_toolkit._atk.loop import (
     supervisor_records,
     supervisor_streaks,
 )
-from agent_toolkit._atk.loop.orchestrator_identity import WORK_DIRECTORY
-from agent_toolkit._atk.loop.service import LOGS_COMMAND
 from agent_toolkit._atk.loop.supervisor_lines import clock, kept_line
 from agent_toolkit._atk.loop.supervisor_records import (
     FINISHING_REASON,
@@ -34,6 +32,8 @@ from agent_toolkit._atk.loop.supervisor_records import (
     SessionInfo,
 )
 from agent_toolkit._atk.loop.supervisor_wakes import Wakes
+from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
+from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
 from agent_toolkit._common.atomic_file import atomic_write
 
 FAILURE_LIMIT = 3
@@ -176,8 +176,16 @@ class Handoffs(Wakes):
                 + "\n".join(rows)
                 + "\n"
             )
-        if self.state.drain is not None:
-            text += f"\n{DRAIN_SECTION}"
+        text += "".join(f"\n{section}" for section in self._place_sections())
+        with contextlib.suppress(OSError):
+            if contract.read_text(encoding="utf-8") == text:
+                return contract
+        atomic_write(contract, text)
+        return contract
+
+    def _place_sections(self) -> list[str]:
+        """この場所の終了待ちと、前任が残した段取りの節。  pyfltr: allow-comment"""
+        sections = [] if self.state.drain is None else [DRAIN_SECTION]
         try:
             reason = judgment.lane_reason(self.directory)
             line = None if reason is None else f"- {clock(reason['at'])}記録: {reason['text']}"
@@ -196,26 +204,25 @@ class Handoffs(Wakes):
                 "この場所のレーンと利用枠から段取りを決め直して`judgment lane-reason`で書き直す。"
             )
         if line is not None:
-            text += (
-                f"\n{LANE_REASON_HEADING}\n\n前任のオーケストレーターが`judgment lane-reason`で残した、この場所だけの段取り"
+            sections.append(
+                f"{LANE_REASON_HEADING}\n\n前任のオーケストレーターが`judgment lane-reason`で残した、この場所だけの段取り"
                 "（レーンを増やさない理由、枠待ち、起動の順番など）。当てはまらなくなれば書き直すか`--clear`で消す。\n\n"
                 + line
                 + "\n"
             )
-        with contextlib.suppress(OSError):
-            if contract.read_text(encoding="utf-8") == text:
-                return contract
-        atomic_write(contract, text)
-        return contract
+        return sections
 
     def _boot_prompt(self) -> str:
         """起動の依頼。交代では、前任の引き継ぎを載せて開き直しを減らす。  pyfltr: allow-comment
 
+        この場所の終了待ちと段取りも載せる。
+        起動の本文は、契約に有効なユーザーの指示があるとその節だけを届ける（`launch_requests.whole_contract_reference`）。
         起動時点の状態は、受け付けさせる時に`Operations.start`の実装が足す（`boot_state.py`）。
         """
+        sections = "".join(f"\n\n{section.rstrip()}" for section in self._place_sections())
         pending = self.state.pending_handoff
         if pending is None:
-            return BOOT_PROMPT
+            return f"{BOOT_PROMPT}{sections}"
         note = pending.get("note")
         body = "引き継ぎの記録はない。起動時点の状態と元の記録から続ける。"
         if note:
@@ -229,7 +236,7 @@ class Handoffs(Wakes):
                 f"未登録分だけをcaptureし、未処置分をdecideする。\n\n{text}"
             )
         origin = f"前任 {pending['predecessor']} から交代した（理由: {pending['reason']}）。"
-        return f"{BOOT_PROMPT}\n\n{HANDOFF_HEADING}\n\n{origin}{body}\n"
+        return f"{BOOT_PROMPT}{sections}\n\n{HANDOFF_HEADING}\n\n{origin}{body}\n"
 
     def _arguments(
         self, excluded: list[str] | None = None, payg: list[str] | None = None
@@ -295,6 +302,8 @@ class Handoffs(Wakes):
             releases = supervisor_records.launch_releases(launch, rejected, now, USAGE_LIMIT_WAIT_SECONDS)
             for engine in rejected - candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
                 st.rejected_engines[engine] = max(releases[engine], st.rejected_engines.get(engine, 0.0))
+            if "claude" in rejected:
+                st.claude_rejection = {"at": now, "limit_type": supervisor_records.claude_launch_limit(launch)}
             supervisor_payg.record_launch(st, {*rejected, *payg}, now + USAGE_LIMIT_WAIT_SECONDS)
             payg_retry = [now + USAGE_LIMIT_WAIT_SECONDS] if payg else []
             st.launch_wait_until = min(
@@ -411,11 +420,10 @@ class Handoffs(Wakes):
         """
         st = self.state
         assert st.orchestrator is not None
-        requires_release = st.wake_release_required
         note = self._handoff_note()
         if not failure:
             self._failure_ended(STOPS)
-        elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, now) and not requires_release:
+        elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, now):
             self.ops.stop(st.orchestrator)
             # 休止の後も止まり続けるなら、ユーザーが原因を確かめられるよう1回だけ通知する。  # pyfltr: allow-comment
             # 利用上限に起因する停止は枠のリセットで戻るため、記録と表示だけにする。  # pyfltr: allow-comment
@@ -443,7 +451,8 @@ class Handoffs(Wakes):
         st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note}
         if kind:
             st.pending_handoff["kind"] = kind
-        if st.wake_release_required:
+        if st.wake_attempts:
+            # 前任が残る伝言で動き出すと、後任と同時に書き込む。  # pyfltr: allow-comment
             st.pending_handoff["release"] = "waiting"
         self._save()
 
@@ -466,16 +475,20 @@ class Handoffs(Wakes):
                 self._failure_continues(
                     now,
                     WAKE_RELEASE,
-                    "前任オーケストレーターの書き込みの解放確認",
-                    "終了と解放を確定できない",
+                    "前任オーケストレーターの破棄",
+                    "破棄できたか確かめられない",
                     pending["predecessor"],
                     notify_user=False,
-                    hint="前任の正式なturn終了と書き込み資源の解放を次の点検で確認する。後任はまだ起動しない",
+                    hint="次の点検で破棄し直す。後任はまだ起動しない",
                 )
                 return "continue"
             pending["release"] = "done"
             self._save()
         self._failure_ended(WAKE_RELEASE)
+        # 前任に渡らなかった項目は後任へ、渡った項目は交代の知らせへ分ける。  # pyfltr: allow-comment
+        self._settle_wakes(now)
+        if st.wake_attempts:
+            return "continue"
         # 後任は会話を引き継がずに新しく起動する。  # pyfltr: allow-comment
         # 状態はレーンの登録・WI・Gitにあり、所有はスーパーバイザーの会話IDにあるため。  # pyfltr: allow-comment
         attempt = st.launch_attempt
@@ -535,8 +548,7 @@ class Handoffs(Wakes):
         st.distribution_seen = st.distribution_first_at = st.distribution_changed_at = None
         st.distribution_update_status = None
         st.token_notice = False
-        st.send_failed_since = None
-        st.wake_release_required = False
+        st.undelivered, st.undelivered_at = 0, None
         st.last_wake_at = now
         if st.cutoff_delivered is None:
             st.cutoff_delivered = now

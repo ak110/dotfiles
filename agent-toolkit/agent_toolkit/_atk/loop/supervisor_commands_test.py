@@ -6,13 +6,14 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import drain, glatasks_request, periodic, supervisor_commands
+from agent_toolkit._atk.loop import glatasks_request, periodic, supervisor_commands
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import (
     CommandResult,
     CommandState,
 )
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ops, _started  # noqa: F401
+from agent_toolkit._atk.loop_state import drain
 
 _COMMANDS = [job for job in periodic.JOBS if job.command]
 _DUE = NOW + periodic.INTERVAL_SECONDS
@@ -177,7 +178,7 @@ def test_a_restarted_supervisor_receives_the_running_command(tmp_path: pathlib.P
 def test_a_command_waits_until_its_previous_result_is_delivered(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.results["queue"] = CommandResult(True, "候補がある")
-    ops.replies = [sv.SEND_FAILED] * 3
+    ops.replies = ["refused"] * 3
     supervisor.step(_DUE, "gen-1")
     supervisor.step(_DUE + 30, "gen-1")
     supervisor.step(_DUE + periodic.INTERVAL_SECONDS, "gen-1")

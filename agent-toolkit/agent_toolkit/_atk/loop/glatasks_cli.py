@@ -11,7 +11,8 @@ import pathlib
 import time
 
 from agent_toolkit._atk import glatasks, outcome, publisher
-from agent_toolkit._atk.loop import drain, glatasks_request, periodic, publication_scope, runner, state_file
+from agent_toolkit._atk.loop import glatasks_request, periodic, runner
+from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
 from agent_toolkit._common import file_lock
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 

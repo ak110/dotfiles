@@ -44,7 +44,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as git_remote
-lazy from agent_toolkit._atk import merge_queue, publisher_gate
+lazy from agent_toolkit._atk import lane_merge_queue, publisher_gate
 
 _MANUALS = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-wi" / "references" / "lane-run"
 _RETENTION_SECONDS = 30 * 24 * 60 * 60
@@ -307,7 +307,7 @@ class _Run:
     def check_integrable(self) -> None:
         """統合できない場所では、統合の直前で止まらないよう、始める前に断る。  pyfltr: allow-comment"""
         root = pathlib.Path(self.registration["repo"])
-        if merge_queue.settings(root, f"refs/heads/{self.registration['base_branch']}") is not None:
+        if lane_merge_queue.settings(root, f"refs/heads/{self.registration['base_branch']}") is not None:
             raise _Refused(
                 Check.AUTHORITY.explain(
                     "このリポジトリの変更は列（マージキュー）が統合先へ入れるため、lane-runは統合の直前で止まる。"

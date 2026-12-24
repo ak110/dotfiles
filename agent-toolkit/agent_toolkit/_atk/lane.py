@@ -16,15 +16,15 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import lane_submit as _lane_submit
 from agent_toolkit._atk import trial_worktree as _trial_worktree
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.lane_activity import process_activity as _process_activity
-from agent_toolkit._atk.lane_activity import session_activity as _session_activity
-from agent_toolkit._atk.lane_activity import worktree_activity as _worktree_activity
 from agent_toolkit._atk.lane_create import prepare as _prepare
 from agent_toolkit._atk.lane_integration_steps import IntegrationStepError, verification_summary
 from agent_toolkit._atk.lane_records import SESSION_ENV, current_session_id, list_resources
 from agent_toolkit._atk.lane_records import git as _git
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._atk.run_command import atk_script as _atk_script
+from agent_toolkit._atk.worktree_usage import process_activity as _process_activity
+from agent_toolkit._atk.worktree_usage import session_activity as _session_activity
+from agent_toolkit._atk.worktree_usage import worktree_activity as _worktree_activity
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wait_schedule import get_wait_timeout
@@ -273,16 +273,16 @@ def dispatch(args: argparse.Namespace) -> int:
         elif args.lane_subcommand == "submit":
             result = _lane_submit.submit(args, callers)
         elif args.lane_subcommand in {"queue", "land", "unqueue"}:
-            from agent_toolkit._atk import merge_queue
+            from agent_toolkit._atk import lane_merge_queue
 
             tree = (args.worktree or pathlib.Path.cwd()).resolve(strict=True)
             if args.lane_subcommand == "queue":
-                result = typing.cast(dict[str, typing.Any], merge_queue.queue(tree, args.target_branch))
+                result = typing.cast(dict[str, typing.Any], lane_merge_queue.queue(tree, args.target_branch))
             elif args.lane_subcommand == "land":
-                result = merge_queue.land(tree, args.target_branch, base=args.base, chosen=args.branch)
+                result = lane_merge_queue.land(tree, args.target_branch, base=args.base, chosen=args.branch)
             else:
                 reason = args.reason_file.read_text(encoding="utf-8")
-                result = merge_queue.return_entry(tree, args.target_branch, branch=args.branch, reason=reason)
+                result = lane_merge_queue.return_entry(tree, args.target_branch, branch=args.branch, reason=reason)
         elif args.suspend:
             if args.lane is None or args.discard or args.force or args.early or args.handoff_observation:
                 raise ValueError(Check.MISTAKE.explain("--suspendは--laneと指定し、ほかの回収の指定と併用しない"))

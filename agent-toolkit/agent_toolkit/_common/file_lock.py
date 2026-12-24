@@ -32,11 +32,11 @@ _WINDOWS_LOCK_TIMEOUT_SECONDS = 60.0
 正常な競合で取得できる時間を上回る値を選び、保持側が終了しない状態だけを打ち切る。
 """
 
-_WINDOWS_LOCK_POLL_INTERVAL_SECONDS = 0.1
-"""Windows向けのブロッキングロック取得で、失敗した取得の後に待つ時間（秒）。
+_WINDOWS_LOCK_POLL_INTERVAL_SECONDS = 0.02
+"""Windows向けのブロッキングロック取得を試し直す間隔（秒）。  pyfltr: allow-comment
 
-`msvcrt.locking`の`LK_LOCK`は取得できない場合に内部で再試行してから`OSError`を送出するため、
-この値は再試行の間隔を支配しない。取得が即座に失敗する場合の密な再試行だけを避ける。
+待つ指定の`LK_LOCK`は1秒ごとにしか試し直さず、数ミリ秒で空くロックでも約1秒待つため、使わない。
+並列のhookは、共有の状態と記録のロックを毎回取る。
 """
 
 
@@ -248,22 +248,20 @@ if os.name == "nt":
     import msvcrt  # type: ignore[import-not-found]
 
     def _acquire_lock_impl(fh: IO, *, blocking: bool) -> None:
-        """Windows: バイト範囲ロックを取得する。
+        """Windows: バイト範囲ロックを取得する。  pyfltr: allow-comment
 
-        `blocking=True`時、空ファイルでも`LK_LOCK`はブロッキング取得可能。
-        `LK_LOCK`は最大10秒で再試行する仕様のため、長時間の競合に備えてOSError時は再試行する。
-        再試行は`_WINDOWS_LOCK_TIMEOUT_SECONDS`を上限とし、超えた場合は`OSError`を呼び出し側へ返す。
+        `blocking=True`時は`_WINDOWS_LOCK_TIMEOUT_SECONDS`まで試し直し、超えた場合は`OSError`を呼び出し側へ返す。
         この`OSError`はロック対象と経過時間を持つ。
-        `blocking=False`時は`LK_NBLCK`で即時判定し、取得不能なら`OSError`を送出する。
+        `blocking=False`時は1回だけ試し、取得不能なら`OSError`を送出する。
         """
         fh.seek(0)
-        if not blocking:
-            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
-            return
 
         def _lock_once() -> None:
-            msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)  # type: ignore[attr-defined]
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
 
+        if not blocking:
+            _lock_once()
+            return
         acquire_with_deadline(
             _lock_once,
             timeout=_WINDOWS_LOCK_TIMEOUT_SECONDS,

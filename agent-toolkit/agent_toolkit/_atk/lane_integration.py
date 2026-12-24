@@ -11,12 +11,12 @@ import sys
 import typing
 import uuid
 
-from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_deferred, lane_publication, lane_treatments, outcome, plans_wi_review
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_legacy as _lane_integration_legacy
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.run_command import atk_script
 from agent_toolkit._atk.wi import lease as _wi_lease
 from agent_toolkit._atk.wi import partial_record

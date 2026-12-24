@@ -40,13 +40,9 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 1. 整形: 変更したファイルと整形ツールを明示して実行し、生成物も更新して内容を確定する（全体への適用が要る時だけ`make format`）。
 2. 静的検査: 変更したPythonファイルのコメントは`uv run --frozen python scripts/pyfltr_precommit.py --comment-check -- <ファイル...>`で確かめる。
    同じ書き方を広げる前に代表の1件で検査が届くかを確かめ、全件が除外された成功は検査済みに数えない。
-3. 試験: 変更ファイルと、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
-   広い範囲の試験（`make test`など）を手元で実行しない。
-   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
+3. 試験: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」の範囲で実行する。
 4. commit: 本書「操作例3」で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く。
-5. 関所: 未commitの差分がない状態で本書「操作例4」の`--review-static`を実行し、成功記録を初回の実行レビューへ渡す。
-   レビュー指摘の修正をcommitしたら、`atk lane submit`の前に実行し直す。
-   別の検査や別のHEADの成功では代えられず、依頼文が全体検証をCIに任せていても省けない。
+5. 関所: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」のとおり、`--review-static`を実行する。
 
 関所と実行レビューの後、`atk lane submit`が候補をCI全体に通す（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」）。
 手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路）がありうる時は、レビューへ渡す前にもCIに通す。

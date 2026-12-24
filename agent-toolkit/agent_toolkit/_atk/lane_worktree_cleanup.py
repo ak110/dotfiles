@@ -11,9 +11,9 @@ import re
 import typing
 from collections.abc import Iterable, Mapping
 
-from agent_toolkit._atk import lane_activity as _lane_activity
-from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_retirement
+from agent_toolkit._atk import lane_launch_cache, lane_retirement, prepare_outputs
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._common import plugin_manifest
 from agent_toolkit._common.rejection import Check
@@ -357,7 +357,7 @@ def inspect_worktree(
             result.reasons.append(str(error))
             return result
 
-    roots = lane_prepare_outputs.recorded_roots(record) if record and inspect_ignored else []
+    roots = prepare_outputs.recorded_roots(record) if record and inspect_ignored else []
     dirty = set()
     ignored = set()
     for code, raw in _status_paths(status):
@@ -369,7 +369,7 @@ def inspect_worktree(
             continue
         below = [root for root in roots if root.is_relative_to(relative)]
         if below:
-            ignored.update(path.as_posix() for path in lane_prepare_outputs.siblings(worktree, relative, below))
+            ignored.update(path.as_posix() for path in prepare_outputs.siblings(worktree, relative, below))
         elif not record or not record.get("ready"):
             ignored.add(raw)
         else:

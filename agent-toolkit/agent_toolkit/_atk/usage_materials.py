@@ -31,8 +31,8 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import usage_allocation as allocation
 from agent_toolkit._common import usage_permissions as permissions
-lazy from agent_toolkit._atk.serve import entry_index
 lazy from agent_toolkit._atk.wi import constants as wi_constants
+lazy from agent_toolkit._atk.wi import entry_index
 
 CREDITS_KEYS = config_resolution.CREDITS_CONNECTION_KEYS
 PAYG_KEYS = {"claude": "claude_payg_env", "codex": "codex_payg_provider"}

@@ -171,7 +171,7 @@ GitHubの仕様は、2026年8月26日時点の[Rulesets REST API](https://docs.g
 
 レーンが順番とCIを待たずに終われるよう、渡された変更を1人の担当がまとめて検証し、`develop`へ入れる。
 担当の手順は`.claude/skills/develop-dotfiles/references/merge-queue.md`にある。
-条件を確かめるコードは`agent-toolkit/agent_toolkit/_atk/merge_queue.py`にある。
+条件を確かめるコードは`agent-toolkit/agent_toolkit/_atk/lane_merge_queue.py`にある。
 担当を起こす側は`agent-toolkit/agent_toolkit/_atk/loop/merge_queue_worker.py`にある。
 
 - コードが持つのは、間違えると戻せない操作（`atk lane land`・`atk lane unqueue`）と、仕事があるかの点検だけとする。
@@ -201,10 +201,9 @@ GitHubの仕様は、2026年8月26日時点の[Rulesets REST API](https://docs.g
 - 専用のコマンドは作らない。
   それまでの復旧は4回だけで、プロジェクトごとの違いもコードが抱えることになる。
   手順書で同じ誤りが2回起きたら、その1点だけをコードの確認にする。
-- 枝ごと取り消すのは、列が枝を入れたmerge（列はブランチを離れた状態でmergeするため、表題の末尾が`into HEAD`になる）だけとする。
-  `develop`を枝へ取り込んだmergeも統合先の履歴に並び、親の関係だけでは見分けられない。
-  表題の始まりだけでも見分けられない（`atk lane`も`develop`を完全OIDで取り込む）。
-  12月24日、実行レビューが、取り違えると無関係な変更が100〜200ファイル、競合なしで消えることを見つけた。
+- 枝ごと取り消す時も、mergeは取り消さず、同じ`先端:`を持つWIのcommitだけを取り消す。
+  列が枝を入れたmergeと、`develop`を枝へ取り込んだmergeは、表題でも親の関係でも確実には見分けられない。
+  12月24日、実行レビューが、取り違えると無関係な変更が100〜200ファイル、競合なしで消えることを見つけ、見分け方を2回直しても別の形が残った。
 - 対象のWIは、取り消しが入った後に列の担当が開き直す。
   先に開き直すと、取り消しが入らなかった時に、変更が残っているのに「戻してから直す」と案内し続ける。
 - 直した変更は、取り消しのcommitを`git revert`してから積む。

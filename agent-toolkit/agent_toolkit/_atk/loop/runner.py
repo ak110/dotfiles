@@ -22,6 +22,7 @@ import json
 import os
 import pathlib
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
@@ -30,26 +31,21 @@ from typing import Any, TypeGuard
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import codex_connection, lane_records, outcome, publisher
+from agent_toolkit._atk import codex_connection, lane_records, launch_admission_port, outcome, publisher
 from agent_toolkit._atk.loop import (
     children,
-    drain,
     launches,
     leases,
     merge_queue_worker,
-    orchestrator_identity,
-    place_status,
-    publication_scope,
     scheduled_release,
     sessions,
-    state_file,
     supervisor_records,
 )
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.state_file import read_heartbeat
+from agent_toolkit._atk.loop_state import drain, orchestrator_identity, place_status, publication_scope, state_file
+from agent_toolkit._atk.loop_state.state_file import read_heartbeat
 from agent_toolkit._common import (
     agents_db,
-    delivery_class,
     display_time,
     plugin_environment,
     process_tree,
@@ -249,7 +245,7 @@ class AgentsOperations:
         )
 
     def disable_service(self) -> str | None:
-        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 
         try:
             service.disable_autostart()
@@ -293,22 +289,12 @@ class AgentsOperations:
                 _report_failure(f"セッション{session_id}を{command}できない（後任・次の監査は続ける）: {detail}")
 
     def release_predecessor(self, session_id: str) -> bool:
-        record = session_registry.resolve(session_id)
-        if record.phase is session_registry.Phase.STOPPED:
+        # 記録ごと消えた担当は、残る伝言もないため動き出さない。  # pyfltr: allow-comment
+        inert = {session_registry.Phase.STOPPED, session_registry.Phase.MISSING}
+        if session_registry.resolve(session_id).phase in inert:
             return True
-        if record.phase not in {session_registry.Phase.ENDED, session_registry.Phase.EXPIRED}:
-            return False
-        if record.resume_info is None or record.resume_info.status not in ("completed", "failed", "interrupted"):
-            return False
-        try:
-            result = children.atk(
-                ["agents", "stop", "--arguments", json.dumps({"session_id": session_id})],
-                session_id=self.supervisor_id,
-                timeout=children.KILL_SECONDS,
-            )
-        except OSError, ValueError, subprocess.SubprocessError:
-            return False
-        return result.returncode == 0
+        self.stop(session_id)
+        return session_registry.resolve(session_id).phase in inert
 
     def take_over_children(self, predecessor: str) -> str | None:
         if agents_db.is_agent_id(predecessor):
@@ -385,88 +371,15 @@ class AgentsOperations:
         except OSError as error:
             _report_failure(f"オーケストレーターの利用上限の解除待ちを記録できない: {error}")
 
-    def send(self, session_id: str, text: str) -> str | None:
-        return self._send(session_id, text)
-
-    def send_wake(self, session_id: str, text: str, delivery_id: str) -> supervisor_records.WakeResult:
-        return supervisor_records.wake_result(self._send(session_id, text, delivery_id))
-
-    def wake_status(self, session_id: str, delivery_id: str) -> supervisor_records.WakeResult:
+    def deliver(self, session_id: str, delivery_id: str, text: str | None) -> supervisor_records.Delivery:
+        if not agents_db.is_agent_id(session_id):
+            return supervisor_records.Delivery.GONE
         try:
-            mark = self._wake_mark(session_id, delivery_id)
-        except OSError, ValueError:
-            mark = None
-        if mark == "accepted":
-            return supervisor_records.WakeResult.ACCEPTED
-        if mark == "not_delivered":
-            return supervisor_records.WakeResult.RETRY
-        return supervisor_records.WakeResult.UNCONFIRMED
-
-    def _wake_mark(self, session_id: str, delivery_id: str) -> str | None:
-        receipt = children.agents_server().delivery(self.supervisor_id, session_id, delivery_id)
-        if receipt is None:
-            return None
-        attempt = delivery_class.wake_attempt(delivery_id)
-        if attempt and receipt.get("attempt") != attempt:
-            return "unconfirmed"
-        return receipt["mark"]
-
-    def _failed_wake(self, result: subprocess.CompletedProcess[str], session_id: str, delivery_id: str) -> str | None:
-        classification = delivery_class.parse(result.stdout + "\n" + result.stderr)
-        if classification == delivery_class.REJECTED:
-            return supervisor_records.UNRESUMABLE
-        if classification == delivery_class.RESENDABLE:
-            try:
-                mark = self._wake_mark(session_id, delivery_id)
-            except OSError, ValueError:
-                return None
-            if mark == "accepted":
-                return "reply_duplicate"
-            return sv.SEND_FAILED if mark in (None, "not_delivered") else None
-        if classification is None and result.returncode == 1 and result.stdout.startswith("追送は未配送です: "):
-            return sv.SEND_FAILED
-        return None
-
-    def _send(self, session_id: str, text: str, delivery_id: str | None = None) -> str | None:
-        arguments = {"session_id": session_id, "prompt": text, "timeout": 120}
-        if delivery_id is not None:
-            arguments["delivery_id"] = delivery_id
-        path = self.directory / "launch" / "send.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(path, json.dumps(arguments, ensure_ascii=False))
-        try:
-            result = children.atk(
-                ["agents", "send-message", "--arguments-file", str(path)], session_id=self.supervisor_id, timeout=180
+            return supervisor_records.Delivery(
+                children.agents_server().deliver(self.supervisor_id, session_id, delivery_id, text)
             )
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            _report_failure(f"オーケストレーターへ送れない: {error}")
-            return sv.SEND_FAILED if delivery_id is None else None
-        ok, detail = children.outcome(result)
-        if not ok:
-            _report_failure(f"オーケストレーターへ送れない: {detail}")
-            if delivery_id is not None:
-                return self._failed_wake(result, session_id, delivery_id)
-            rejected = delivery_class.parse(result.stdout + "\n" + result.stderr) == delivery_class.REJECTED
-            return supervisor_records.UNRESUMABLE if rejected else sv.SEND_FAILED
-        try:
-            value = children.json_output(result)
-        except ValueError:
-            _report_failure("伝言の送信結果を解釈できない")
-            return None
-        delivery = value.get("delivery") if isinstance(value, dict) else None
-        if (
-            delivery_id is not None
-            and delivery == "reply_failed"
-            and self.wake_status(session_id, delivery_id) == supervisor_records.WakeResult.RETRY
-        ):
-            return sv.SEND_FAILED
-        if delivery not in supervisor_records.DELIVERED and isinstance(value, dict):
-            detail = json.dumps(
-                {key: value[key] for key in ("delivery", "delivery_evidence", "error") if value.get(key) is not None},
-                ensure_ascii=False,
-            )
-            _report_failure(f"伝言の配送が成立していない: {redact_secrets(detail)[:500]}")
-        return delivery if isinstance(delivery, str) and delivery else None
+        except sqlite3.Error as error:
+            raise OSError(f"担当のDBを読み書きできない: {error}") from error
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return children.agents_server().journal(self.supervisor_id)
@@ -532,6 +445,13 @@ class AgentsOperations:
         from agent_toolkit._atk.serve import process_loop_status  # noqa: PLC0415
 
         return process_loop_status.claude_quota_pressed(now)
+
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
+        try:
+            return launch_admission_port.admissions().claude_usage_recovered(limit_type, since, "orchestrate")
+        except (OSError, RuntimeError, ValueError) as error:
+            _report_failure(f"Claudeの利用枠の回復を確かめられない: {redact_secrets(str(error))}")
+            return False
 
     def publishing_place(self) -> bool:
         return publication_scope.publishing_place()
@@ -646,7 +566,7 @@ class _Loop:
                 signal.signal(getattr(signal, name), self._signal)
         current = generation(_ROOT)
         print(f"スーパーバイザーを起動した（{current}、コード {_ROOT}、記録 {self.directory}）", flush=True)
-        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 
         migrated = False
         last_release = -60.0
@@ -721,7 +641,7 @@ class _Loop:
         止まり始めた後に落ちた時は、サービスの起動し直しなら残る仕事を確かめ直し、
         ユーザーの起動なら再開の操作として記録を消す。  pyfltr: allow-comment
         """
-        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 
         record = drain.read(self.directory)
         if record is None:

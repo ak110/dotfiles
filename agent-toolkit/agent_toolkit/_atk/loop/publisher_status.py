@@ -14,7 +14,7 @@ lazy from agent_toolkit._atk import publisher_gate
 lazy from agent_toolkit._git import remote
 
 if TYPE_CHECKING:
-    from agent_toolkit._atk.serve.entry_index import IndexedEntry
+    from agent_toolkit._atk.wi.entry_index import IndexedEntry
 
 
 def notices(read: Callable[[], Iterable[IndexedEntry] | None]) -> list[str]:

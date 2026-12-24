@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_push, lane_records, merge_queue
+from agent_toolkit._atk import lane_merge_queue, lane_push, lane_records, merge_queue_settings
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
 from agent_toolkit._common.next_action import ActionableError
@@ -175,7 +175,7 @@ def test_returned_change_is_handed_off_again(flow: _Flow, monkeypatch: pytest.Mo
     wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
     branch = json.loads(flow.ok(*args))["branch"]
     with sync.local_save(False):
-        merge_queue._edit([wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きの枝: `{branch}`\n"), branch=branch)
+        lane_merge_queue._edit([wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きの枝: `{branch}`\n"), branch=branch)
     flow.ok("wi", "start-processing", wi, "--target-repo", str(flow.repo))
     assert json.loads(flow.ok(*args))["branch"] == branch
     assert "merge_branch: " in entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
@@ -281,8 +281,8 @@ def test_queue_repository_decides_the_handoff_with_its_own_command(
     wi, _, bare, head, args = _ready_handoff(flow, monkeypatch)
     monkeypatch.setattr(merge_verification, "check", None)
     verification = [sys.executable, "-c", f"import sys; print('検証', sys.argv[1]); sys.exit({code})"]
-    config = merge_queue.Settings(verification, "guide.md")
-    monkeypatch.setattr(merge_queue, "settings", lambda _tree, _commit: config)
+    config = merge_queue_settings.Settings(verification, "guide.md")
+    monkeypatch.setattr(lane_merge_queue, "settings", lambda _tree, _commit: config)
     result, _, err = flow.atk(*args)
     data, body = frontmatter.parse_frontmatter(entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")) or ({}, "")
     sent = git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
@@ -295,8 +295,8 @@ def test_queue_repository_decides_the_handoff_with_its_own_command(
 
 
 def _use_queue(monkeypatch: pytest.MonkeyPatch) -> None:
-    config = merge_queue.Settings([sys.executable, "-c", ""], "guide.md")
-    monkeypatch.setattr(merge_queue, "settings", lambda _tree, _commit: config)
+    config = merge_queue_settings.Settings([sys.executable, "-c", ""], "guide.md")
+    monkeypatch.setattr(lane_merge_queue, "settings", lambda _tree, _commit: config)
 
 
 def _states(flow: _Flow, wis: list[str]) -> list[str]:

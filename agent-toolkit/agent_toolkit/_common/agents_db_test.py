@@ -25,7 +25,7 @@ def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
         cwd="/work",
         caller={"environment": {}},
         plugin_root="/plugin",
-        launch={"mode": "explore"},
+        launch={"mode": "explore", "reply_awaited": False},
         row={"turn_seq": 1},
     )
 
@@ -69,6 +69,17 @@ def test_send_posted_while_turn_finishes_keeps_agent_runnable(tmp_path: pathlib.
             if not send_first:
                 agents_db.post(connection, agent_id, "send", {"prompt": "続けて"})
         assert {row["id"] for row in agents_db.runnable(connection, 0.0)} == {"a2-before", "a2-after"}
+
+
+def test_opening_refused_by_close_is_not_reported_as_a_failure(tmp_path: pathlib.Path) -> None:
+    """始まる前の担当を破棄した側へ、起動が失敗したと知らせない。  pyfltr: allow-comment"""
+    with agents_db.connect(tmp_path) as connection:
+        start = _create(connection)
+        close = agents_db.post(connection, "a2-one", "close", {})
+        assert close is not None
+        agents_db.update(connection, "a2-one", state="closed", answers={close: {"status": "interrupted"}})
+        assert agents_db.message(connection, start)["consumed_at"] is not None
+        assert agents_db.pending_reports(connection, ["a2-one"]) == []
 
 
 def test_same_delivery_is_posted_once(tmp_path: pathlib.Path) -> None:

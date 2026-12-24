@@ -17,11 +17,11 @@ from agent_toolkit._atk import (
     help_text,
     lane_integration,
     lane_integration_input,
+    lane_merge_queue,
     lane_push,
     lane_records,
     lane_result,
     lane_treatments,
-    merge_queue,
     outcome,
 )
 from agent_toolkit._atk.lane_integration_steps import EMPTY_RANGE_KEY, verification_summary
@@ -180,7 +180,7 @@ def _check_review(record: dict[str, typing.Any], tree: pathlib.Path, head: str, 
 
 
 def _pushes(args: argparse.Namespace, record: dict[str, typing.Any], tree: pathlib.Path) -> bool:
-    if args.push or merge_queue.settings(tree, f"refs/heads/{record['base_branch']}") is not None:
+    if args.push or lane_merge_queue.settings(tree, f"refs/heads/{record['base_branch']}") is not None:
         return True
     repo = git_remote.resolve_repo_identifier(record["repo"])
     return repo is not None and not publisher_gate.can_publish(repo)

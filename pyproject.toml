@@ -224,6 +224,13 @@ colloquial-check-exclude = [
     "scripts/review_eval_draft_cases.json",
     "scripts/review_eval_materials",
 ]
+# commit hookで、ステージした差分に入った鍵やトークンを止める。
+# ステージした差分がないCIと実行レビュー前の検査では外す（.github/workflows/ci.yaml、scripts/pyfltr_precommit.py）。
+# 試験用の値などの誤検出は、その行へ`gitleaks:allow`のコメントを付ける。
+gitleaks = true
+gitleaks-fast = true
+gitleaks-args = ["git", "--pre-commit", "--staged", "--no-banner"]
+gitleaks-subproject-aware = false
 # textlint自身のキャッシュ（--cache）はルール実装の更新を識別しないため、引数から外して毎回現在のルールで検査する。
 # pyfltrの結果キャッシュも同じ理由でcommit時には使わない（scripts/pyfltr_precommit.pyのFAST_ARGUMENTS）。
 textlint-args = []

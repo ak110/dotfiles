@@ -1,6 +1,7 @@
-"""Claude Code plugin agent-toolkit: PermissionRequestフック。
+"""Claude Code plugin agent-toolkit: PermissionRequestフック。  pyfltr: allow-comment
 
-Claude Codeの確認ダイアログを無条件に許可する。
+Claude Codeの確認ダイアログを許可する。
+接続・課金の設定の変更だけは、ユーザーの承認を操作の時点で求めるため応答を返さず、ホストの確認をそのまま出す。
 
 許可した要求は、設定`state_dir`が指すディレクトリ配下の`permissionrequest.log`へ1行1レコードのJSONで追記する。
 レコードには要求元セッションの識別子に加えて、委譲の起点となった最上位セッションの識別子を`root_session_id`として残す。
@@ -8,7 +9,7 @@ Claude Codeの確認ダイアログを無条件に許可する。
 委譲元は自身が解決した値を同名の変数で委譲先へ渡すため、多段の委譲でも最上位の識別子が保たれる。解決できない場合はnullとする。
 ログが上限を超えた場合は`permissionrequest.log.1`へ退避し、退避は1世代だけ保持する。
 記録に失敗した場合も許可の応答を返す。フックの障害で操作が止まる事態を避けるためである。
-明示的なask規則に一致していても、このフックに届いた確認要求には許可を返す。
+明示的なask規則に一致していても、上記の変更のほかは許可を返す。
 本フックはセキュリティ境界ではない。許否の歯止めはClaude Code本体のdeny規則とauto modeが担う。
 """
 
@@ -18,7 +19,9 @@ import os
 from typing import TypedDict
 lazy import datetime
 
+from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
 lazy from agent_toolkit._common import state_paths as _state_paths
+lazy from agent_toolkit._hooks.pretooluse import setting_changes
 lazy from agent_toolkit._plan import owner_records as _owner_records
 
 _LOG_NAME = "permissionrequest.log"
@@ -29,6 +32,8 @@ _LOG_SIZE_LIMIT = 1048576
 
 
 def main(payload_text: str) -> int:
+    if _needs_user_approval(payload_text):
+        return 0
     _record(payload_text)
     print(
         json.dumps(
@@ -42,6 +47,20 @@ def main(payload_text: str) -> int:
         )
     )
     return 0
+
+
+def _needs_user_approval(payload_text: str) -> bool:
+    try:
+        payload = json.loads(payload_text)
+    except json.JSONDecodeError, ValueError:
+        return False
+    if not isinstance(payload, dict) or payload.get("tool_name") not in ATK_SHELL_TOOLS:
+        return False
+    tool_input = payload.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    return isinstance(command, str) and bool(
+        setting_changes.protected_changes(command, powershell=payload["tool_name"] == "PowerShell")
+    )
 
 
 def _record(payload_text: str) -> None:

@@ -34,7 +34,8 @@ _MAX_FAMILIES = 4000
 _FLUSH_INTERVAL_SEC = 30.0
 """背景の算出の結果を保存する間隔。保存先は家族の全件を1ファイルに書くため、1件ごとに書き直さない。"""
 
-_CACHE_VERSION = 1
+_CACHE_VERSION = 2
+"""同じ記録から出る費用が変わる時に上げ、前の版の結果を算出し直す。  pyfltr: allow-comment"""
 
 _Stamp = tuple[str, int, int] | tuple[str, None, None]
 """パスと、その更新時刻（ナノ秒）・サイズ。存在しないパスは両方をNoneにする。"""

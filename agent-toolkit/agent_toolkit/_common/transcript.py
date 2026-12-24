@@ -13,6 +13,7 @@ import typing
 
 from agent_toolkit._common import message_format
 from agent_toolkit._common.agy_records import normalize_entries
+from agent_toolkit._common.compaction_copies import RowHistory
 from agent_toolkit._common.json_lines import split_joined_line, split_lines
 
 SEND_TO_USER_TOOL_SUFFIX = "__send_to_user"
@@ -98,7 +99,10 @@ def read_transcript_snapshot(transcript_path: str) -> TranscriptSnapshot | None:
 
     途切れた断片と完全な記録が改行なしで連結された行は、断片を除いた後半の記録を同じ位置に置く。
     断片がUTF-8の多バイト文字の途中で途切れていても他の行を読めるよう、UTF-8の解釈は行ごとに行う。
+    圧縮で書き直された行は`lines`にだけ残し、`entries_by_line`へ入れない。
     解釈できない行は、置換文字で偶然JSONとして成立しないよう空文字列とし、利用側の解析対象から外す。
+
+    pyfltr: allow-comment
     """
     data = read_transcript_bytes(transcript_path)
     if data is None:
@@ -106,6 +110,7 @@ def read_transcript_snapshot(transcript_path: str) -> TranscriptSnapshot | None:
     lines: list[str] = []
     entries: list[dict] = []
     positions: list[int] = []
+    history = RowHistory()
     for position, raw in enumerate(split_lines(data)):
         try:
             line = raw.decode("utf-8")
@@ -121,7 +126,7 @@ def read_transcript_snapshot(transcript_path: str) -> TranscriptSnapshot | None:
             start, entry = joined
             line = raw[start:].decode("utf-8")
         lines.append(line)
-        if isinstance(entry, dict):
+        if isinstance(entry, dict) and not history.repeats(entry):
             positions.append(position)
             entries.append(entry)
     normalized_entries = normalize_entries(entries, hook_view=True)

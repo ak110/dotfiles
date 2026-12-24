@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import pathlib
@@ -10,7 +11,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 lazy import psutil
 
@@ -19,10 +20,11 @@ from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import process_identity
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.delegated_session import is_delegated
-lazy from agent_toolkit._atk import lane as _lane
-lazy from agent_toolkit._atk import lane_cleanup, lane_records
 lazy from agent_toolkit._atk.completion_correction import HOLD_NEXT_ACTION, HOLD_REASON, claim_unresolved_correction_hold
 lazy from agent_toolkit._common import completion_exit, transcript
+
+type LaneCleanup = Callable[[pathlib.Path | None], dict[str, Any]]
+"""会話の終わりにレーンの資源を回収する処理。レーンはこのモジュールの上に載るため、起動側が渡す。  pyfltr: allow-comment"""
 
 _NO_VALUE = frozenset(
     {
@@ -353,15 +355,11 @@ def sweep_function_hook_files(*, keep_session_id: str | None = None, clear: bool
             resume_own = pattern in ("rate-limit-*.txt", "server-error-*.txt") and path.name.startswith(
                 f"{pattern.removesuffix('*.txt')}{keep_session_id}."
             )
-            if own_paths and (path in own_paths or resume_own or ui_name is not None and ui_name[1] == keep_session_id):
-                if clear:
-                    path.unlink(missing_ok=True)
-                continue
-            try:
-                if path.stat().st_mtime < threshold:
+            own = own_paths and (path in own_paths or resume_own or ui_name is not None and ui_name[1] == keep_session_id)
+            # 開かれていて消せないファイルは次の掃引へ残し、ほかのファイルの回収を続ける。 pyfltr: allow-comment
+            with contextlib.suppress(OSError):
+                if clear if own else path.stat().st_mtime < threshold:
                     path.unlink()
-            except FileNotFoundError:
-                continue
 
 
 def request_termination(
@@ -397,48 +395,8 @@ def request_termination(
     return "terminating", target
 
 
-def _cleanup_for_exit(identifier: str | None, repo: pathlib.Path | None) -> dict:
-    """主の会話の終了時に、使い終えた割当のレーン資源と登録外資源を回収する。
-
-    委譲先の終了では回収しない。  pyfltr: allow-comment
-    """
-    if is_delegated(os.environ):
-        return {"removed": [], "retained": [], "recovered": [], "missing": []}
-    orphan_target = None
-    orphan_error = None
-    try:
-        orphan_target = lane_cleanup.exit_orphan_target(repo)
-    except lane_records.record_errors() as error:
-        orphan_error = str(error)
-    cleanup = lane_cleanup.cleanup(lane_records.caller_sessions(identifier), wait_release=False)
-    if orphan_target is not None:
-        try:
-            cleanup["orphans"] = lane_cleanup.cleanup_orphans(*orphan_target, pathlib.Path.cwd())
-            lane_records.save(pathlib.Path(cleanup["result_path"]), cleanup)
-        except lane_records.record_errors() as error:
-            orphan_error = str(error)
-    if orphan_error is not None:
-        cleanup["orphan_cleanup_error"] = orphan_error
-        _outcome.report_warning(
-            f"終了時に登録外資源の回収を確認できない: {orphan_error}",
-            next_action="`atk lane delete --list --repo <統合先worktree>`で残る資源と理由を確認してください",
-        )
-    if cleanup["retained"]:
-        _outcome.report_warning(
-            "終了時に回収できない登録済みレーン資源を保持した",
-            next_action=f"{cleanup.get('result_path')}の理由を解消し、`atk lane delete`を実行してください",
-        )
-    if cleanup.get("orphans", {}).get("retained"):
-        _outcome.report_warning(
-            "終了時に回収できない登録外資源を保持した",
-            next_action="`atk lane delete --list --repo <統合先worktree>`で保持理由と残る資源を確認してください",
-        )
-    return cleanup
-
-
-def main(repo: pathlib.Path | None = None) -> int:
-    identifier = _lane.current_session_id()
-    cleanup = _cleanup_for_exit(identifier, repo)
+def main(repo: pathlib.Path | None = None, *, lane_cleanup: LaneCleanup) -> int:
+    cleanup = lane_cleanup(repo)
 
     def _before_signal(target: Target) -> None:
         _outcome.report_success(
@@ -570,5 +528,5 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     options.add_argument("--repo", type=pathlib.Path, help="登録外資源の回収基準となる、確認済みの統合先worktree")
 
 
-def dispatch(args: argparse.Namespace) -> int:
-    return request_completion_exit() if args.after_completion else main(args.repo)
+def dispatch(args: argparse.Namespace, *, lane_cleanup: LaneCleanup) -> int:
+    return request_completion_exit() if args.after_completion else main(args.repo, lane_cleanup=lane_cleanup)

@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_activity, managed_temp, trial_worktree
+from agent_toolkit._atk import managed_temp, trial_worktree, worktree_usage
 from agent_toolkit._atk.managed_temp import paths, resources, sweep, trial_registry
 from agent_toolkit._common import commit_hook_environment, process_identity
 from agent_toolkit._common.rejection import Check
@@ -58,7 +58,7 @@ def test_recovery_uses_process_paths_without_resolving_them_again(repo, scan_pro
             return str(tracked_file)
         return realpath(value, *args, **kwargs)
 
-    username = lane_activity.psutil.Process().username()
+    username = worktree_usage.psutil.Process().username()
 
     class Process:
         info = {"username": username}
@@ -79,8 +79,8 @@ def test_recovery_uses_process_paths_without_resolving_them_again(repo, scan_pro
     processes = [own, holder]
     with monkeypatch.context() as patch:
         patch.setattr(os.path, "realpath", resolve_path)
-        patch.setattr(lane_activity.psutil, "process_iter", lambda *_args, **_kwargs: processes)
-        patch.setattr(lane_activity, "_external_process_paths", scan_processes)
+        patch.setattr(worktree_usage.psutil, "process_iter", lambda *_args, **_kwargs: processes)
+        patch.setattr(worktree_usage, "_external_process_paths", scan_processes)
         held = trial_worktree.finish(trial.id)
         assert not held.removed and held.reason.endswith(f"pid=-1\n{Check.DATA}")
         assert trial.path.is_dir()
@@ -102,7 +102,7 @@ def test_trial_recovery_uses_latest_external_reference(repo, scan_processes, mon
             raise PermissionError(13, "参照先を読み取れない", value)
         return original(value, *args, **kwargs)
 
-    username = lane_activity.psutil.Process().username()
+    username = worktree_usage.psutil.Process().username()
 
     class Process:
         info = {"username": username}
@@ -134,8 +134,8 @@ def test_trial_recovery_uses_latest_external_reference(repo, scan_processes, mon
 
     with monkeypatch.context() as patch:
         patch.setattr(module, attribute, resolve_component)
-        patch.setattr(lane_activity.psutil, "process_iter", processes)
-        patch.setattr(lane_activity, "_external_process_paths", scan_processes)
+        patch.setattr(worktree_usage.psutil, "process_iter", processes)
+        patch.setattr(worktree_usage, "_external_process_paths", scan_processes)
         # 模擬プロセス表には祖先がなく、別の実機表から自己参照を補わない。  # pyfltr: allow-comment
         patch.setattr(process_identity, "parents", lambda _process: [])
         outcome = trial_worktree.finish(trial.id)
@@ -494,7 +494,7 @@ def test_finish_handles_overlong_non_shell_process_argument(repo, scan_processes
         if mentions_trial
         else f'{{"DBUS_SESSION_BUS_ADDRESS":"unix:path={repo.parent / "bus"}","PAD":"{padding}"}}'
     )
-    username = lane_activity.psutil.Process().username()
+    username = worktree_usage.psutil.Process().username()
 
     class Process:
         pid = -99
@@ -507,8 +507,8 @@ def test_finish_handles_overlong_non_shell_process_argument(repo, scan_processes
             return [sys.executable, "worker.py", payload]
 
     with monkeypatch.context() as patch:
-        patch.setattr(lane_activity.psutil, "process_iter", lambda *_args, **_kwargs: iter((Process(),)))
-        patch.setattr(lane_activity, "_external_process_paths", scan_processes)
+        patch.setattr(worktree_usage.psutil, "process_iter", lambda *_args, **_kwargs: iter((Process(),)))
+        patch.setattr(worktree_usage, "_external_process_paths", scan_processes)
         result = trial_worktree.finish(trial.id)
 
     if mentions_trial:

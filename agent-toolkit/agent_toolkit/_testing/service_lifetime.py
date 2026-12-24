@@ -24,7 +24,7 @@ def guard(state_base: Path) -> Generator[None]:
         stdin=subprocess.PIPE,
         close_fds=True,
         start_new_session=os.name != "nt",
-        creationflags=windows_job.HIDDEN_DETACHED_CREATIONFLAGS if os.name == "nt" else 0,
+        creationflags=windows_job.CREATE_NEW_PROCESS_GROUP | windows_job.CREATE_NO_WINDOW if os.name == "nt" else 0,
     ) as janitor:
         assert janitor.stdin is not None
         try:

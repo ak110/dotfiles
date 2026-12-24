@@ -72,10 +72,10 @@ class Inbox(Audits):
                     self._receive_audit(entry["seq"], row, now)
             elif (
                 # 受け付けた後に届かなかった追送の知らせは、オーケストレーター宛てでも残す。  # pyfltr: allow-comment
-                (session not in own or row.get("undelivered_reply"))
+                # 失敗した会話の知らせは、終わりと同じ行に載る。終わりは項目にせず、知らせだけを残す。  # pyfltr: allow-comment
+                (row.get("undelivered_reply") if session in own else not _turn_end(entry))
                 and session not in st.audit_discarded
                 and entry.get("recipient") == st.supervisor_id
-                and not _turn_end(entry)
                 and _notice(entry)
             ):
                 item = {
@@ -210,7 +210,7 @@ class Inbox(Audits):
         """届ける1件を項目にし、取り消しか置き換えが遡る伝言を全部やめさせる。  pyfltr: allow-comment
 
         まだ送っていない対象は取り下げる。
-        受理を確かめている対象は届いたかもしれないため、結果が決まるまで残し、届いていても一覧へ入れず、送り直さない。
+        渡るのを待つ対象は届くかもしれないため、結果が決まるまで残し、届いていても一覧へ入れず、送り直さない。
         知らせには、遡った中で最も新しい、届いたか届いたかもしれない伝言を示す。
         続けて守る指示の契約の節は、この項目が届いたときに直す。
         """

@@ -7,6 +7,8 @@ OS別ロック実装は実行環境のOSと一致する側のみ`pytest.mark.ski
 import errno
 import multiprocessing
 import pathlib
+import sys
+import threading
 
 import pytest
 
@@ -259,3 +261,40 @@ def test_nonblocking_raises_when_already_locked(tmp_path: pathlib.Path) -> None:
                 _file_lock.acquire_lock(fh2, blocking=False)
         finally:
             _file_lock.release_lock(fh1)
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="`msvcrt.locking`の待つ指定は1秒ごとにしか試し直さない")
+def test_waiter_polls_without_the_waiting_mode(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert sys.platform == "win32"
+    lock_path = tmp_path / "lock"
+    acquired, retried = threading.Event(), threading.Event()
+    refusals: list[int] = []
+    locking = _file_lock.msvcrt.locking
+
+    def observe(descriptor: int, mode: int, size: int) -> None:
+        try:
+            locking(descriptor, mode, size)
+        except OSError:
+            refusals.append(mode)
+            if len(refusals) == 2:
+                retried.set()
+            raise
+
+    def wait() -> None:
+        with lock_path.open("a+", encoding="utf-8") as handle:
+            _file_lock.acquire_lock(handle)
+            _file_lock.release_lock(handle)
+            acquired.set()
+
+    monkeypatch.setattr(_file_lock.msvcrt, "locking", observe)
+    with lock_path.open("a+", encoding="utf-8") as held:
+        _file_lock.acquire_lock(held)
+        waiter = threading.Thread(target=wait)
+        waiter.start()
+        retried.wait()
+        assert not acquired.is_set()
+        _file_lock.release_lock(held)
+    waiter.join()
+    assert acquired.is_set()
+    assert set(refusals) == {_file_lock.msvcrt.LK_NBLCK}

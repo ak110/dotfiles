@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-from agent_toolkit._atk.loop import drain
 from agent_toolkit._atk.loop.supervisor_handoff import Handoffs
 from agent_toolkit._atk.loop.supervisor_records import (
     DELIVERY_DEADLINE_SECONDS,
@@ -14,6 +13,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     DrainState,
     deliverable,
 )
+from agent_toolkit._atk.loop_state import drain
 
 CHECK_SECONDS = 60.0
 """残る仕事を照会する間隔。止まる直前は、間隔によらず照会し直す。  pyfltr: allow-comment"""
@@ -124,7 +124,7 @@ class Drains(Handoffs):
             if any(deliverable(item) and "drain" not in item for item in st.pending):
                 own.append("オーケストレーターへ届ける知らせ")
             elif st.wake_attempts:
-                own.append("起こす伝言の受理の確認待ち")
+                own.append("担当へ渡るのを待つ伝言")
         if own != st.drain["own"]:
             st.drain["own"] = own
             self._save()
@@ -156,7 +156,6 @@ class Drains(Handoffs):
         st.launch_wait_candidates = None
         st.failure_pause_cause = None
         st.wake_attempts = {}
-        st.wake_release_required = False
         st.turn_items = []
         self._write_contract()
         self._save()

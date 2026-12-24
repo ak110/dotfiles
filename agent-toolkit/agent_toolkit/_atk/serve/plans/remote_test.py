@@ -9,11 +9,11 @@ import typing
 import pytest
 
 from agent_toolkit._atk.serve import plans
-from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve.plans import local_scan as plans_local_scan
 from agent_toolkit._atk.serve.plans import remote as plans_remote
 from agent_toolkit._atk.serve.plans import rendering as plans_rendering
 from agent_toolkit._atk.serve.plans import views as plans_views
+from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._plan import viewer_files as plan_viewer_files
 from agent_toolkit._testing import serve_remote_support
 from agent_toolkit._testing.serve_plans_support import _context, _plan, _read_payload
@@ -239,7 +239,8 @@ async def test_single_shot_ssh_launches_plans_helper_and_reports_failure(monkeyp
 
     計画ファイル画面のbootstrap・op・argsと要求全体の上限を共通の起動へ渡すことを確かめる。
     共通の起動はPythonのバージョン照会と全ての試行で要求の期限を共有し、最初の起動の試行が上限のほぼ全てを受け取る。
-    共通の起動のPythonのバージョン、依存、起動し直しと期限は、serve/remote_test.pyが独立した期待値で検証する。
+    共通の起動のPythonのバージョン、依存、起動し直しと期限は、ssh/remote_test.pyが独立した期待値で検証する。
+    pyfltr: allow-comment
     """
     sent: list[tuple[list[str], float]] = []
 

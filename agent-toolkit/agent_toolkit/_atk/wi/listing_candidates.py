@@ -40,8 +40,8 @@ from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import selection as _plan_selection
 lazy from agent_toolkit._atk import place as _place
-lazy from agent_toolkit._atk.loop import judgment as _judgment
-lazy from agent_toolkit._atk.loop import publication_scope as _publication_scope
+lazy from agent_toolkit._atk.loop_state import publication_scope as _publication_scope
+lazy from agent_toolkit._atk.wi import assignments
 lazy from agent_toolkit._atk.wi import lease as _lease
 lazy from agent_toolkit._atk.wi import unattended_returns as _unattended_returns
 
@@ -390,7 +390,7 @@ def print_candidates(snapshots: tuple[RepositorySnapshot, ...]) -> None:
     for record in sorted(records, key=lambda row: (WI_PRIORITIES.index(row.get("priority", "normal")), row["filename"])):
         public = {key: value for key, value in record.items() if key != "body"}
         print(json.dumps(public, ensure_ascii=False, separators=(",", ":")))
-    _unattended_returns.warn(snapshots, frozenset().union(*(_judgment.lane_wis() or {}).values()))
+    _unattended_returns.warn(snapshots, frozenset().union(*(assignments.lane_wis() or {}).values()))
 
 
 def validate_candidate_branch(args: argparse.Namespace) -> None:

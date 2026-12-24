@@ -9,17 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, TypedDict
 
 from agent_toolkit._atk import config_usage_view, status_resources
-from agent_toolkit._atk.loop import (
-    drain,
-    neglect,
-    periodic,
-    publication_scope,
-    release_items,
-    runner,
-    selection,
-    state_file,
-    supervisor_records,
-)
+from agent_toolkit._atk.loop import neglect, periodic, release_items, runner, selection, supervisor_records
 from agent_toolkit._atk.loop.snapshot_format import _timeline_lines as _timeline_lines
 from agent_toolkit._atk.loop.snapshot_format import format_text as format_text
 from agent_toolkit._atk.loop.snapshot_format import summary_lines as summary_lines
@@ -28,10 +18,11 @@ from agent_toolkit._atk.loop.snapshot_lanes import _active_wis as _active_wis
 from agent_toolkit._atk.loop.snapshot_lanes import _age_seconds as _age_seconds
 from agent_toolkit._atk.loop.snapshot_lanes import _collect_lanes as _collect_lanes
 from agent_toolkit._atk.loop.snapshot_lanes import _lane_row as _lane_row
-from agent_toolkit._atk.serve import entry_index, process_loop_status
+from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
+from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import deferred_merge, lease, lease_owner, listing_candidates
+from agent_toolkit._atk.wi import deferred_merge, entry_index, lease, lease_owner, listing_candidates
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import readiness as wi_readiness
@@ -439,7 +430,7 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
     pending = (state or {}).get("pending")
     attempts = (state or {}).get("wake_attempts")
     held: list[HeldWake] = [
-        {"delivery_id": ident, "session": entry.get("session"), "items": entry["items"], "reason": "受理・未配送の確証待ち"}
+        {"delivery_id": ident, "session": entry.get("session"), "items": entry["items"], "reason": "担当へ渡るのを待っている"}
         for ident, entry in (attempts.items() if isinstance(attempts, Mapping) else ())
         if isinstance(entry, Mapping) and isinstance(entry.get("items"), list)
     ]

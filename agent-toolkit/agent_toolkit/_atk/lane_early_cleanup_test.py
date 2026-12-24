@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_activity, lane_records, lane_worktree_cleanup
+from agent_toolkit._atk import lane_records, lane_worktree_cleanup, worktree_usage
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _finalize_lane_for_cleanup,
@@ -22,7 +22,7 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
 
 
 @pytest.mark.parametrize("case", ["ignored", "late-ignored", "link", "pending", "live"])
@@ -60,7 +60,7 @@ def test_early_delete_discards_ignored_outputs_of_settled_lane(
         saved["wis"].append("20261023-000000-002.md")
         lane_records.save(path, saved)
     elif case == "live":
-        monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_k: "使用中")
+        monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: "使用中")
     elif case == "late-ignored":
         remove = lane_worktree_cleanup.remove_registered_worktree
 
@@ -154,7 +154,7 @@ def test_early_delete_requires_exclusive_and_inspectable_worktree(
     if guard == "共有":
         lane_records.save(path.with_name("lane-02.json"), dict(saved, lane="lane-02"))
     elif guard == "利用中":
-        monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_k: "使用中")
+        monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: "使用中")
     elif guard == "照会失敗":
         monkeypatch.setattr(
             lane_worktree_cleanup, "inspect_worktree", lambda *_a, **_k: lane_worktree_cleanup.WorktreeData(["照会失敗"])

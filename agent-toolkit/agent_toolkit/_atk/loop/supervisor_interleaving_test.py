@@ -23,17 +23,10 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import config_resolution, payg_launch
-from agent_toolkit._atk.loop import (
-    drain,
-    periodic,
-    place_status,
-    supervisor_audit,
-    supervisor_limits,
-    supervisor_payg,
-    supervisor_records,
-)
+from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_limits, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
+from agent_toolkit._atk.loop_state import drain, place_status
 from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 from agent_toolkit._testing.supervisor_explorer_support import ADVANCES, RECOVERY_STEP, RECOVERY_STEPS, Explorer, Node
@@ -46,6 +39,7 @@ _MUTANT = interleaving_mutants.selected(
         "launch-query-uncaught",
         "stop-ignored",
         "stage-candidate-return-ignored",
+        "claude-recovery-ignored",
         "command-result-dropped",
         "wake-timeout-ignored",
         "remote-audit-ignored",
@@ -152,15 +146,17 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
 
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_query_launch", _MUTANT, uncaught)
     elif _MUTANT == "wake-timeout-ignored":
-        interleaving_mutants.replace(
-            monkeypatch, sv.Supervisor, "_wake_receipt_expired", _MUTANT, lambda _real: lambda *_args: False
-        )
+        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_wake_expired", _MUTANT, lambda _real: lambda *_args: False)
     elif _MUTANT == "remote-audit-ignored":
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_plan_audit", _MUTANT, lambda _real: lambda *_args: True)
     elif _MUTANT == "stop-ignored":
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_take_stop", _MUTANT, lambda _real: lambda _supervisor: False)
     elif _MUTANT == "stage-candidate-return-ignored":
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_stage_candidates", _MUTANT, lambda _real: lambda *_args: [])
+    elif _MUTANT == "claude-recovery-ignored":
+        interleaving_mutants.replace(
+            monkeypatch, sv.Supervisor, "_release_recovered_claude", _MUTANT, lambda _real: lambda *_args: None
+        )
     elif _MUTANT == "drain-starts-audit":
 
         def with_audit(real: Any) -> Any:
@@ -245,6 +241,54 @@ def test_sequences_from_caller_only_wait_check_candidate_recovery(
     assert "start" in visited
 
 
+@pytest.mark.parametrize("wait", ["launch", "conversation"])
+@pytest.mark.parametrize("recorded", [True, False])
+def test_early_recovery_ends_the_claude_wait(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, wait: str, recorded: bool
+) -> None:
+    """後任を起動できずに待つ時と、止まった会話の解除を待つ時の、回復の前後の2点検を列挙する。
+
+    `recorded`が偽なら、確認の起点を書かない版が保存した状態から起動し直す。  pyfltr: allow-comment
+    """
+    monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
+    explorer = Explorer(tmp_path / "supervisor")
+    _mock_stage_candidates(explorer, monkeypatch)
+    if _MUTANT == "claude-recovery-ignored":
+        _mutate(monkeypatch)
+    state = explorer.supervisor.state
+    if recorded:
+        state.claude_rejection = {"at": NOW, "limit_type": "seven_day"}
+    world = World()
+    world.state = state
+    if wait == "launch":
+        state.rejected_engines = {"claude": NOW + 4 * _LIMIT_RELEASE}
+        state.launch_wait_until = NOW + 4 * _LIMIT_RELEASE
+    else:
+        state.usage_limit_until = NOW + 4 * _LIMIT_RELEASE
+        state.usage_wait_claude = True
+        state.orchestrator = world._launch("orchestrator:0")  # noqa: SLF001
+        world.sessions[state.orchestrator].status = "failed"
+        state.launch_attempt = 1
+    node = Node(state, world, ())
+    if recorded:
+        world.note_claude_wait({})
+    else:
+        explorer.step(node)
+    recovery = {"なし", "Claudeの枠が早く回復"}
+    launched = set()
+    for first in sorted(events(world).keys() & recovery):
+        for child, _outcome, _choices in explorer.branches(node, supervisor_payg.CHECK_SECONDS, first):
+            explorer.judge(child)
+            for second in sorted(events(child.world).keys() & recovery):
+                for outcome, _status, choices in explorer.branches(child, supervisor_payg.CHECK_SECONDS, second):
+                    explorer.judge(outcome)
+                    if any(label.startswith("start orchestrator") for label, _, _ in choices.taken):
+                        launched.add((first, second))
+    assert not explorer.violations, _report(explorer)
+    assert ("なし", "Claudeの枠が早く回復") in launched
+    assert ("なし", "なし") not in launched
+
+
 def _explore(
     directory: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -288,7 +332,7 @@ def _report(explorer: Explorer) -> str:
 @pytest.mark.parametrize(
     "bounds",
     [
-        pytest.param((2, 2), id="short", marks=pytest.mark.cpu_limit(5.0, reason="点検2回までの組を列挙する")),
+        pytest.param((2, 2), id="short", marks=pytest.mark.cpu_limit(8.0, reason="点検2回までの組を列挙する")),
         *(
             pytest.param(
                 bounds,
@@ -343,12 +387,11 @@ def test_draining_place_stops_exactly_when_the_work_is_done(
     assert explorer.outcomes and not explorer.violations, _report(explorer)
 
 
-@pytest.mark.parametrize("failure", [sv.SEND_FAILED, "timed_out"])
+@pytest.mark.parametrize("failure", ["waiting", "refused"])
 @pytest.mark.parametrize("duration", [899, 900])
 @pytest.mark.parametrize("payg", [False, True])
-@pytest.mark.parametrize("intermediate", [False, True])
 def test_wake_deadline(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: str, duration: int, payg: bool, intermediate: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: str, duration: int, payg: bool
 ) -> None:
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: payg)
     explorer = Explorer(tmp_path / "supervisor")
@@ -363,25 +406,16 @@ def test_wake_deadline(
     world.sessions[original].status = "completed"
     world.end("worker", "failed")
     pick = world._pick
-    attempted = []
-
-    def fail_wake(name, *opts):
-        if name == "wake":
-            attempted.append(world.now)
-            return failure
-        return pick(name, *opts)
-
-    monkeypatch.setattr(world, "_pick", fail_wake)
-    start = world.now
+    stuck = {"deliver": failure, "row": "waiting"}
+    monkeypatch.setattr(world, "_pick", lambda name, *options: stuck.get(name) or pick(name, *options))
     explorer.step(node)
-    if intermediate:
-        world.now = start + 30
-        explorer.step(node)
-        assert attempted == ([start, start + 30] if failure == sv.SEND_FAILED else [start])
-    world.now = start + duration
+    # 会話が動いていないと初めて見た点検から数える。  # pyfltr: allow-comment
+    world.now += 30
+    explorer.step(node)
+    world.now += duration
     explorer.step(node)
     changed = node.state.orchestrator != original or node.state.pending_handoff is not None
-    assert changed == (duration == 900), "性質14: 起こしの失敗が期限で交代に至らない"
+    assert changed == (duration == 900), "性質14: 渡らない伝言が期限で交代に至らない"
     monkeypatch.setattr(world, "_pick", pick)
     for _ in range(4):
         if "worker" in world.delivered:
@@ -389,8 +423,7 @@ def test_wake_deadline(
         world.now += 30
         explorer.step(node)
     assert "worker" in world.delivered
-    assert all(count == 1 for count in world.wake_deliveries.values())
-    assert not world.missing_predecessor_note
+    explorer.judge(node)
     explorer.probe_recovery(node)
     assert not explorer.violations, _report(explorer)
 

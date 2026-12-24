@@ -1,6 +1,7 @@
 """Code Modeにも届く設定hookから背景観測とCron装着要求を配送する。"""
 
 import json
+import pathlib
 
 import pytest
 
@@ -71,3 +72,30 @@ def test_repl_observation_rejects_other_actor_and_invalid_lifetime(monkeypatch, 
         }
     )
     assert not observed
+
+
+def test_background_command_is_recorded_while_another_hook_holds_an_answered_request(monkeypatch):
+    base = function_hook_requests.state_path("bridge", "ui-request")
+    base.parent.mkdir(parents=True, exist_ok=True)
+    held, _ = function_hook_requests.enqueue("bridge", "background_snapshot", {"ids": []})
+    function_hook_requests.request_path("bridge", "ui-response", held).write_text("{}", encoding="utf-8")
+
+    def deny(path, missing_ok=False):
+        del missing_ok
+        raise PermissionError(13, "別のプロセスが使用中", str(path))
+
+    monkeypatch.setattr(pathlib.Path, "unlink", deny)
+    posttooluse.main(
+        json.dumps(
+            {
+                "session_id": "bridge",
+                "hook_event_name": "PostToolUse",
+                "tool_name": "Bash",
+                "cwd": "",
+                "tool_input": {"command": "atk agents wait", "run_in_background": True},
+                "tool_response": {"backgroundTaskId": "background-id"},
+            }
+        )
+    )
+    operations = [json.loads(path.read_text(encoding="utf-8"))["operation"] for path in base.parent.glob(f"{base.stem}-*.txt")]
+    assert "background_task" in operations

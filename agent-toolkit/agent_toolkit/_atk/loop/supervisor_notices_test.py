@@ -12,9 +12,10 @@ import time
 import pytest
 
 from agent_toolkit._atk import lane_result
-from agent_toolkit._atk.loop import publication_scope, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
+from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._common import display_time
 
 
@@ -78,7 +79,7 @@ def _rotate(supervisor: sv.Supervisor, now: float, ops: FakeOps) -> str:
 def test_a_release_cutoff_survives_a_rotation_until_its_delivery_is_confirmed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, lost_delivery: bool
 ) -> None:
-    """締切の後に、伝言より先に後任が立っても、伝言の配送が打ち切られても、後任へ1回届く。  pyfltr: allow-comment"""
+    """締切の後に、伝言より先に後任が立っても、伝言を渡せなくても、後任へ1回届く。  pyfltr: allow-comment"""
     monkeypatch.setattr(publication_scope, "release_due_here", lambda: True)
     cutoff = time.mktime((2026, 12, 9, 11, 0, 0, 0, 0, -1))
     line = f"の締切（{supervisor_lines.clock(cutoff)}）を過ぎた"
@@ -89,9 +90,9 @@ def test_a_release_cutoff_survives_a_rotation_until_its_delivery_is_confirmed(
     assert first is not None
     if lost_delivery:
         ops.status[first] = "completed"
-        ops.replies = ["timeout"]
+        ops.replies = ["not_delivered"]
         supervisor.step(cutoff + 1, "gen-1")
-        assert len(supervisor.state.wake_attempts) == 1 and not ops.sent
+        assert len(ops.wakes) == 1 and not ops.sent
     successor = _rotate(supervisor, cutoff + 10, ops)
 
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)

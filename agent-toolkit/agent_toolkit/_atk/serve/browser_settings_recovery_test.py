@@ -7,11 +7,11 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_screen, config_settings
-from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
     _open_setting,
     isolate_observation_refresh,
 )
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -87,7 +87,7 @@ async def test_remote_host_settings_are_limited_to_the_local_setting_list(
     config_settings.save_config({"remote_hosts": '["demo-host"]'})
     # 旧版のatkは、このホストに無い設定とその保存値を返しうる。  # pyfltr: allow-comment
     snapshot = {"settings": {"retired_remote_setting": {"saved": '[{"id":"retired-saved-value"}]'}}, "paths": {}}
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda _host, **_kwargs: (snapshot, None))
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host, **_kwargs: (snapshot, None))
     page = screen_harness.page
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
@@ -270,7 +270,7 @@ async def test_retrying_a_failed_host_keeps_editing_in_another_item(
         assert release.wait()
         return copy.deepcopy(snapshot), None
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", remote_snapshot)
     page = screen_harness.page
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")

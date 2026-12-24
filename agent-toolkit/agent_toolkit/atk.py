@@ -22,7 +22,6 @@ from agent_toolkit._common.rejection import Check
 
 # 使うサブコマンドだけを読み込む。
 lazy from agent_toolkit._agents_server import commands as _agents
-lazy from agent_toolkit._agents_server import delivery_records as _delivery_records
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runner_client as _runner_client
 lazy from agent_toolkit._agents_server import wait_journal as _wait_journal
@@ -36,6 +35,7 @@ lazy from agent_toolkit._atk import git_sync as _git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help  # noqa: E402
 lazy from agent_toolkit._atk import info as _info
 lazy from agent_toolkit._atk import lane as _lane
+lazy from agent_toolkit._atk import lane_cleanup as _lane_cleanup
 lazy from agent_toolkit._atk import lane_retired as _lane_retired
 lazy from agent_toolkit._atk import managed_temp as _managed_temp  # noqa: E402
 lazy from agent_toolkit._atk import operations as _operations
@@ -54,16 +54,17 @@ lazy from agent_toolkit._atk import wait_background as _wait_background
 lazy from agent_toolkit._atk import weekly_command as _weekly_cmd
 lazy from agent_toolkit._atk import worktree_stash as _worktree_stash  # noqa: E402
 lazy from agent_toolkit._atk.loop import children as _loop_children
+lazy from agent_toolkit._atk.loop import commands as _loop_commands
 lazy from agent_toolkit._atk.managed_temp import auto_sweep as _auto_sweep
 lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 lazy from agent_toolkit._atk.wi import grep as _wi_grep
 lazy from agent_toolkit._atk.wi import show as _wi_show
-lazy from agent_toolkit._common import agents_db as _agents_db
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
 lazy from agent_toolkit._common import plugin_root_leases as _plugin_root_leases
 lazy from agent_toolkit._common import private_notes as _private_notes  # noqa: E402
+lazy from agent_toolkit._common import runtime_environment as _runtime_environment
 lazy from agent_toolkit._git import command as _git_command
 
 
@@ -111,6 +112,10 @@ def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:
 _PROCESSING_LIST_COMMAND = "wi-processing-lists"
 
 
+def _build_wi_parser(parser: argparse.ArgumentParser, subcommand: str | None = None) -> None:
+    _wi_cli.build_parser(parser, subcommand, process_loop=lambda loop: _loop_commands.build_parser(loop))
+
+
 def _ops_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("action", choices=["check"], help="登録先と自ホストの増分ログを点検")
 
@@ -121,7 +126,7 @@ _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None
     ("info", lambda parser: _info.build_parser(parser)),
     ("status", lambda parser: _progress_status.build_parser(parser)),
     ("setup-project", lambda parser: _setup_project.build_parser(parser)),
-    ("wi", lambda parser: _wi_cli.build_parser(parser)),
+    ("wi", lambda parser: _build_wi_parser(parser)),
     ("run-script", lambda parser: _run_script.build_parser(parser)),
     ("run-skill", lambda parser: _run_skill.build_parser(parser)),
     (_PROCESSING_LIST_COMMAND, lambda parser: _plans.build_parser(parser)),
@@ -157,7 +162,7 @@ def _build_parser(command: str | None = None, subcommand: str | None = None) -> 
             subparser = _atk_help.add_command(top, name, **_atk_help.HELP[f"atk {name}"])
         if command is None or name == command or (name == _PROCESSING_LIST_COMMAND and command == "plans"):
             if name == "wi":
-                _wi_cli.build_parser(subparser, subcommand)
+                _build_wi_parser(subparser, subcommand)
             else:
                 register(subparser)
     for name, register in (
@@ -269,15 +274,18 @@ def _dispatch_wi(invocation: _Invocation) -> int:
         # スーパーバイザーが使うagents_serverの待機と配送の記録は、両方の層をimportできる起動層で渡す。  # pyfltr: allow-comment
         server = _loop_children.AgentsServer(
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
-            delivery=lambda root, session, ident: (
-                _runner_client.receipt(session, ident)
-                if _agents_db.is_agent_id(session)
-                else _delivery_records.DeliveryRecords.under(root, None).receipt(session, ident)
+            deliver=lambda root, session, ident, text: _runner_client.deliver(
+                session,
+                ident,
+                text,
+                _runtime_environment.CallerContext(_loop_children.environment(root), _loop_children.PLUGIN_ROOT),
             ),
             backlog=lambda root, writer: _wait_origins.writer_backlog(root, writer),
         )
         with _loop_children.bind_agents_server(server):
-            return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)
+            return _loop_commands.dispatch(args, home=invocation.home)
+    if args.wi_subcommand == "process-loop":
+        return _loop_commands.dispatch(args, home=invocation.home)
     return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)
 
 
@@ -286,7 +294,9 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
     "wait-background": lambda invocation: _wait_background.dispatch(invocation.args),
     "weekly": lambda invocation: _weekly_cmd.dispatch(invocation.args),
     "agents": lambda invocation: _agents.dispatch(invocation.args),
-    "agents-exit-session": lambda invocation: _agents_exit_session.dispatch(invocation.args),
+    "agents-exit-session": lambda invocation: _agents_exit_session.dispatch(
+        invocation.args, lane_cleanup=lambda repo: _lane_cleanup.cleanup_for_exit(repo)
+    ),
     "lane": lambda invocation: _lane.dispatch(invocation.args),
     "run-script": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _run_script.dispatch),
     "run-skill": lambda invocation: _run_skill.dispatch(invocation.args),
@@ -347,7 +357,7 @@ def _main(
     _outcome.force_utf8_stdio()
     raw_argv = argv if argv is not None else sys.argv[1:]
     if not _output_capture_active and "_ARGCOMPLETE" not in os.environ:
-        from agent_toolkit._atk.loop import orchestrator_identity  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import orchestrator_identity  # noqa: PLC0415
 
         if (rerun_exit := orchestrator_identity.rerun_as_supervisor(raw_argv)) is not None:
             sys.exit(rerun_exit)

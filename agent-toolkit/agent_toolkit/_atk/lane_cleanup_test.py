@@ -20,10 +20,10 @@ from agent_toolkit._atk import (
     agents_exit_session,
     git_sync_lock,
     lane,
-    lane_activity,
     lane_records,
     managed_temp,
     trial_worktree,
+    worktree_usage,
 )
 from agent_toolkit._atk.managed_temp import auto_sweep
 from agent_toolkit._atk.serve import wi_operations
@@ -53,7 +53,7 @@ def _published_main(repo: pathlib.Path) -> None:
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
 
 
 @pytest.mark.parametrize("branch", (False, True))
@@ -61,7 +61,7 @@ def test_lane_orphan_cleanup_keeps_registered_trials(tmp_path, monkeypatch, caps
     # 自動掃引と明示回収は同じ掃引ロックを使う。  # pyfltr: allow-comment
     monkeypatch.setattr(auto_sweep, "schedule", lambda _now: None)
     # 試行の走査は共用ホストの無関係なプロセスを見ない。実OS走査はtrial_worktree_testが検証する。  # pyfltr: allow-comment
-    monkeypatch.setattr(lane_activity, "_external_process_paths", lambda **_kwargs: iter(()))
+    monkeypatch.setattr(worktree_usage, "_external_process_paths", lambda **_kwargs: iter(()))
     repo, _registered = _create(tmp_path, monkeypatch, capsys)
     settle(_registered)
     _published_main(repo)

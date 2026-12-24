@@ -17,10 +17,11 @@ from collections.abc import Iterable
 from agent_toolkit._atk import (
     lane_deferred,
     lane_integration_steps,
+    lane_merge_preflight,
+    lane_merge_queue,
     lane_records,
     lane_treatments,
-    merge_preflight,
-    merge_queue,
+    merge_queue_settings,
     outcome,
 )
 from agent_toolkit._atk.wait_ci_records import RunListError
@@ -52,13 +53,13 @@ def published_base(tree: pathlib.Path, base: str) -> str:
     return lane_records.git(tree, "rev-parse", "FETCH_HEAD")
 
 
-def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue.Settings | None) -> str:
+def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue_settings.Settings | None) -> str:
     """枝を送り、検証の合格を示す文を返す。  pyfltr: allow-comment
 
     列を使うリポジトリでは、列の担当と同じ検証コマンドで先端を確かめ、合格してから枝を送る。
     """
     if queue is not None:
-        merge_queue.verify(tree, queue.verification, head)
+        lane_merge_queue.verify(tree, queue.verification, head)
         _send(tree, ref, head)
         return f"検証コマンドに合格: {' '.join(queue.verification)}"
     results = []
@@ -182,7 +183,7 @@ def _same_request(saved: dict[str, typing.Any], request: Request, head: str) -> 
 def _was_returned(previous: dict[str, typing.Any], notes: pathlib.Path) -> bool:
     """前に渡した変更が、列から担当へ戻されていれば、待たずに渡し直せる。  pyfltr: allow-comment"""
     texts = _texts(previous["finished"], notes).values()
-    return any(merge_queue.was_returned(text, previous["merge_branch"], previous["head"]) for text in texts)
+    return any(lane_merge_queue.was_returned(text, previous["merge_branch"], previous["head"]) for text in texts)
 
 
 def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, head: str) -> Plan:
@@ -247,7 +248,7 @@ def _merge_texts(
         ):
             raise ValueError(f"枝で渡せるのは、同じリポジトリで処理中の通常のAWIだけである: {wi}")
         text = frontmatter.serialize_frontmatter({**data, "merge_branch": branch}, body)
-        merge_preflight.preflight(f"{text}\n\n{report}\n", tree, record["base_branch"])
+        lane_merge_preflight.preflight(f"{text}\n\n{report}\n", tree, record["base_branch"])
         inputs = merge_verification.merge_input(text)
         assert inputs is not None
         _, _, local, workflow = merge_verification.validate_input(inputs)
@@ -342,7 +343,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         if (record.get("integration") or {}).get("phase", "finalized") != "finalized":
             del record["integration"]
         lane_records.save(path, record)
-        ci = _publish(tree, ref, head, checks.values(), merge_queue.settings(tree, published)) if plan.finished else ""
+        ci = _publish(tree, ref, head, checks.values(), lane_merge_queue.settings(tree, published)) if plan.finished else ""
         # CIを待つ間に書き直された回答を、読まずに閉じない。  # pyfltr: allow-comment
         lane_treatments.check_answers(plan.rows)
         _settle(record, state, plan.rows, tree)

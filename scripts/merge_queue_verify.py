@@ -10,6 +10,7 @@ import pathlib
 import subprocess
 import sys
 
+import check_function_hooks_types
 import ci_candidate
 import pyfltr_precommit
 from agent_toolkit import wait_ci
@@ -42,8 +43,24 @@ def _local_checks(base: str) -> list[list[str]]:
         [*python, "scripts/removed_paths_check.py", base],
         [*python, "scripts/removed_names_check.py", base],
         [sys.executable, "-m", "pytest", "-q", "-rfE", "-n", "4", *_CROSS_FILE_TESTS],
-        ["pyfltr", "ci", "--commands=claude-plugin-validate,function-hooks-types"],
+        ["pyfltr", "ci", "--commands=claude-plugin-validate"],
     ]
+
+
+def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
+    """型はClaude Codeの更新のたびに用意し直すため、Function hooksを変えた候補だけで求め、なければ変更のせいにしない。
+
+    pyfltr: allow-comment
+    """
+    if not any(path.startswith("agent-toolkit/hooks/") and path.endswith((".ts", ".tsx")) for path in changed):
+        return PASSED
+    if not check_function_hooks_types.worktree_definitions(root):
+        found, version = check_function_hooks_types._bundled_types()
+        if not found:
+            print(f"merge-queue: {check_function_hooks_types._missing_bundled_guidance(version)}", flush=True)
+            return UNKNOWN
+    code = subprocess.run(["pyfltr", "ci", "--commands=function-hooks-types"], cwd=root, check=False).returncode
+    return FAILED if code else PASSED
 
 
 def _failed_local_check(root: pathlib.Path, base: str) -> bool:
@@ -76,6 +93,8 @@ def verify(root: pathlib.Path, candidate: str) -> int:
     if _failed_local_check(root, base):
         return FAILED
     changed = git.output(["diff", "--name-only", "--no-renames", base, candidate], root).splitlines()
+    if result := _function_hooks_result(root, changed):
+        return result
     if ci_candidate.required_reasons(changed):
         code = ci_candidate.verify(None, prefix=_PREFIX, timeout=_CI_SECONDS)
         if (result := _CI_RESULTS.get(code, UNKNOWN)) != PASSED:

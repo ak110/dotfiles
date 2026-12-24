@@ -15,8 +15,10 @@ import re
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from agent_toolkit._atk.loop import drain, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_payg, supervisor_records
+from agent_toolkit._atk.loop.supervisor_lines import item_line
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._testing.supervisor_world_support import NOW, Choices, Session, Supervisor, World, events
 
 ADVANCES = (30.0, sv.USAGE_LIMIT_WAIT_SECONDS + 1.0, supervisor_records.AUDIT_INTERVAL_SECONDS + 1.0)
@@ -50,19 +52,13 @@ class Explorer:
         node.world.supervisor_id = node.state.supervisor_id
         node.world.state = node.state
         node.world.draining = drain.read(self.directory) is not None
-        node.world.held_wake_destinations = (
-            {node.state.orchestrator} if node.state.wake_release_required and node.state.orchestrator else set()
-        )
-        node.world.held_wake_items = {
-            item
-            for attempt in node.state.wake_attempts.values()
-            if attempt["session"] == node.state.orchestrator
-            for item in attempt["items"]
-        }
         # 点検の間隔を空けるための手元の記録は状態の外にあり、枝の間で混ざる。毎回確かめる側に寄せる。  # pyfltr: allow-comment
         self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001
+        self.supervisor._recovery_checked_at = float("-inf")  # noqa: SLF001
+        waits = node.world.claude_waits()
         outcome = self.supervisor.step(node.world.now, "gen")
-        node.state = self.supervisor.state
+        node.state = node.world.state = self.supervisor.state
+        node.world.note_claude_wait(waits)
         return outcome
 
     def branches(
@@ -107,12 +103,19 @@ class Explorer:
                 if not paused:
                     self.violate(f"性質2: 誰も持たない{session.role}の会話が残った", node)
         # 起動の結果が未確定の会話は、確定した時に項目から除く。  # pyfltr: allow-comment
-        if any(item.get("session") in world.sessions.keys() - unresolved for item in st.pending):
+        if any(item.get("session") in world.sessions.keys() - unresolved for item in st.pending if "unconfirmed" not in item):
             self.violate("性質3: オーケストレーターか監査役の終了を担当の項目にした", node)
         ended = {entry["row"]["session_id"] for entry in world.entries if entry["seq"] <= st.ingested}
         if st.audit_session in ended and not st.audit_ended:
             self.violate("性質4: 監査役の終了を受け取らなかった", node)
-        if "worker" in ended - world.delivered and not any(item.get("session") == "worker" for item in st.pending):
+        # 渡ったか確かめられない伝言の項目は、その知らせがオーケストレーターへ届くまで残る。  # pyfltr: allow-comment
+        doubted = world.told("\n".join(item_line(item) for item in st.pending if "unconfirmed" in item))
+        worker_ends = {f"end-{entry['seq']}" for entry in world.entries if entry["row"]["session_id"] == "worker"}
+        if (
+            "worker" in ended - world.delivered
+            and not any(item.get("session") == "worker" for item in st.pending)
+            and not worker_ends & doubted
+        ):
             self.violate("性質5: 担当の終了が失われた", node)
 
         # 待つ上限（`usage_limit_until`）は、従量課金より解除の待ちを優先する仕様のため含めない。  # pyfltr: allow-comment
@@ -122,17 +125,18 @@ class Explorer:
         if st.launch_wait_until is not None and st.launch_wait_candidates == [] and world.other_candidate:
             self.violate("性質12: 他エンジンの候補が復帰しても起動を試さなかった", node)
 
-        if (
-            world.forwarded_held_item
-            or world.missing_predecessor_note
-            or any(count > 1 for count in world.wake_deliveries.values())
-        ):
-            self.violate("性質9: 同じ宛先へ二重に届けた、又は退いた宛先の確証待ちの注記が欠けた", node)
+        since = world.claude_unchecked_since
+        unchecked = since is not None and world.now - since >= supervisor_payg.CHECK_SECONDS
+        if (world.claude_back and unchecked) or world.kept_recovered_wait:
+            self.violate("性質18: Claudeの枠が回復しても、除外と起動の待ちを終えなかった", node)
+
+        if world.overlapping_wake or any(count > 1 for count in world.wake_deliveries.values()):
+            self.violate("性質9: 同じ項目を2回渡した、又は前の伝言が渡る前に次の伝言を足した", node)
         if world.conflicting_launch:
-            self.violate("性質10: 判定保留の起こしの前任の解放より先に後任を起動した", node)
+            self.violate("性質10: 前任が残る伝言で動き出しうる間に後任を起動した", node)
         if world.wrong_audit_payg:
             self.violate("性質11: 監査役の起動の従量課金の指定が、その時点の判定と一致しない", node)
-        items = {item["id"] for item in st.pending}
+        items = {item["id"] for item in st.pending} | doubted
         made = {f"periodic-{run}" for run in world.commands} & (items | world.received_items)
         if world.overlapping_command or made - world.owed_items() or world.owed_items() - made:
             self.violate("性質13: コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した", node)
@@ -187,7 +191,7 @@ class Explorer:
         self.violate("性質7: 環境が回復しても、オーケストレーターへ項目が届かなかった", child)
 
     def _probe_handoff_recovery(self, node: Node) -> None:
-        """確証待ちを抱えたまま交代した時、解放済み前任宛ての確証待ちを打ち切り後任へ届け終えること。  pyfltr: allow-comment"""
+        """渡るのを待つ伝言を抱えたまま交代した時、前任宛ての伝言を決着させて後任へ届け終えること。  pyfltr: allow-comment"""
         if not node.state.wake_attempts or node.state.orchestrator is None:
             return
         predecessor = node.state.orchestrator
@@ -220,7 +224,7 @@ class Explorer:
         finally:
             handoff.unlink(missing_ok=True)
         child.trace = (*node.trace, f"交代({predecessor}→後任)後に以後の外部の操作は全て成功")
-        self.violate("性質7: 交代後に退いた宛先の確証待ちが打ち切られず、後任へ項目が届かなかった", child)
+        self.violate("性質7: 交代の後に前任宛ての伝言が決着せず、後任へ項目が届かなかった", child)
 
     def probe_all(self, node: Node) -> None:
         self._probe_stop(node)
@@ -287,9 +291,12 @@ def fingerprint(node: Node) -> str:
         return [relative(item) for item in value] if isinstance(value, (list, tuple)) else value
 
     world = node.world
+    # 本文は時刻を含み、会話が受け取る内容は項目で決まる。  # pyfltr: allow-comment
     raw["wake_attempts"] = [
-        (attempt, (attempt["session"], ident) in world.receipts) for ident, attempt in node.state.wake_attempts.items()
+        ({**attempt, "text": attempt["text"] is None}, ident in world.rows)
+        for ident, attempt in node.state.wake_attempts.items()
     ]
+    doubted = sorted(world.told("\n".join(item_line(item) for item in node.state.pending if "unconfirmed" in item)))
     sessions = {
         key: (item.role, item.status, item.turn, item.payg, _resets(item, world.now)) for key, item in world.sessions.items()
     }
@@ -306,13 +313,15 @@ def fingerprint(node: Node) -> str:
             sorted(world.hidden),
             rows,
             sorted(world.delivered),
-            sorted((f"{session}:{ident}", count) for (session, ident), count in world.wake_deliveries.items()),
-            sorted((ident, sorted(sessions)) for ident, sessions in world.wake_sent_to.items()),
-            world.forwarded_held_item,
-            world.missing_predecessor_note,
+            sorted(world.wake_deliveries.items()),
+            doubted,
+            world.overlapping_wake,
             world.conflicting_launch,
             world.wrong_audit_payg,
             world.other_candidate,
+            world.claude_back,
+            relative(world.claude_unchecked_since),
+            world.kept_recovered_wait,
             relative(world.periodic_done),
             undelivered,
             world.overlapping_command,
@@ -321,6 +330,7 @@ def fingerprint(node: Node) -> str:
         default=str,
     )
     # 実行と項目の識別子は、起動の時刻を含む。  # pyfltr: allow-comment
+    text = re.sub(r"unconfirmed-[0-9a-f]{12}", "unconfirmed", text)
     return re.sub(r"(?<=queue-)\d+", lambda found: str(int(found[0]) - round(world.now)), text)
 
 

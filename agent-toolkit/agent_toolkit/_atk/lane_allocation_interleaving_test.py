@@ -41,7 +41,7 @@ from agent_toolkit._atk import (
     publisher_gate,
 )
 from agent_toolkit._atk.loop import retired_lane_metrics
-from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi import assignments, lease
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository, interleaving_mutants, wi_entry_files
@@ -192,11 +192,13 @@ def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
         return real_integrated(path, record, state)
 
     monkeypatch.setattr(lane_submit, "_integrated", integrated)
-    monkeypatch.setattr(lane_records, "lane_locked", lane_locked)
+    # 差し戻しの記録は、割当の登録のモジュールの中で同じ関数を呼ぶ。  pyfltr: allow-comment
+    for module in (lane_records, assignments):
+        monkeypatch.setattr(module, "lane_locked", lane_locked)
+        monkeypatch.setattr(module, "save", save)
+        monkeypatch.setattr(module, "list_resources", list_resources)
     monkeypatch.setattr(lane_records, "_keyed_locked", keyed_locked)
-    monkeypatch.setattr(lane_records, "save", save)
     monkeypatch.setattr(lane_records, "retire_record", retire)
-    monkeypatch.setattr(lane_records, "list_resources", list_resources)
     monkeypatch.setattr(lane_cleanup.lane_retirement, "prove", prove)
     monkeypatch.setattr(lane_worktree_cleanup, "remove_registered_worktree", remove)
 

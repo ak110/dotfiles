@@ -290,6 +290,24 @@ def test_stats_sums_codex_last_token_usage_across_rewind(tmp_path: pathlib.Path,
     }
 
 
+def test_stats_skips_rewritten_response_in_forked_record(tmp_path: pathlib.Path, capsys) -> None:
+    """圧縮の境界から始まる分岐の記録では、元の行がないまま使用量0の応答が残る。  pyfltr: allow-comment"""
+
+    def response(identifier: str, tokens: int, **extra: str) -> dict:
+        usage = {"input_tokens": tokens, "output_tokens": tokens}
+        return {
+            "type": "assistant",
+            "uuid": identifier,
+            "timestamp": "2026-12-24T00:00:00Z",
+            "message": {"id": f"msg-{identifier}", "usage": usage, "content": [{"type": "text", "text": "結果"}]},
+            **extra,
+        }
+
+    transcript = _write_transcript(tmp_path, [response("copy", 0, copyOf="original"), response("next", 10)])
+    assert evidence.main([str(transcript), "--stats"]) == 0
+    assert events_by_kind(read_jsonl(capsys), "stats-summary")[0]["api_messages"] == 1
+
+
 def test_stats_skips_codex_duplicate_token_count_records(tmp_path: pathlib.Path, capsys) -> None:
     """同一リクエストを再送した`token_count`は合計へ加算しない。
 
