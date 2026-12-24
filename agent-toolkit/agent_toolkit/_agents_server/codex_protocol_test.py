@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 
@@ -67,8 +66,6 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
     async with manager.AgentsServerManager() as root:
         client = ProviderClient()
         client.allowed = stage == "thread/resume"
-        # 起動の受付が返る前に再開の失敗が届くと、別の接続先で起動し直す。  pyfltr: allow-comment
-        returned = asyncio.Event()
         async with backend_with_client(monkeypatch, client, root) as backend:
             install_backend(root, "codex", backend)
             original_request = client.request
@@ -77,8 +74,6 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
                 nonlocal reached
                 if method == stage:
                     reached = True
-                    if stage == "thread/resume":
-                        await returned.wait()
                     if not rpc:
                         client.reader_failure = OSError("connection closed")
                         raise OSError(reason)
@@ -112,7 +107,6 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
                 public = json.dumps([started, response, await manager_conversation.show(root, "thread-codex")])
             else:
                 started = await root.start("codex:gpt-6-sol/high", "作業", str(tmp_path))
-                returned.set()
                 result = await manager_conversation.wait(root)
                 assert result["status"] == "failed"
                 public = json.dumps(
