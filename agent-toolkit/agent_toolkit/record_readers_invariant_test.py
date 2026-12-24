@@ -212,7 +212,11 @@ def test_every_surface_reads_the_same_conversation(
 
 def test_raw_record_fields_are_read_only_through_the_entry() -> None:
     root = pathlib.Path(__file__).resolve().parents[1]
-    names = re.compile("|".join((*record_rows.RAW_FIELDS, "split_joined_line")))
+    fields = [
+        value for name, value in vars(record_rows).items() if name.isupper() and isinstance(value, str) and name[0] != "_"
+    ]
+    assert {"isSidechain", "copyOf", "response_item"} <= set(fields)
+    names = re.compile("|".join((*fields, "split_joined_line")))
     found = {
         path.relative_to(root).as_posix()
         for path in root.rglob("*.py")

@@ -25,7 +25,6 @@ PARENT = "parentUuid"
 CODEX_ITEM = "response_item"
 CODEX_EVENT = "event_msg"
 COMPACT_SUMMARY = "isCompactSummary"
-RAW_FIELDS = (SIDECHAIN, COPY, PARENT, CODEX_ITEM, CODEX_EVENT, COMPACT_SUMMARY)
 
 _BLOCK_BYTES = 1 << 20
 _JSON_WHITESPACE = " \t\n\r"
