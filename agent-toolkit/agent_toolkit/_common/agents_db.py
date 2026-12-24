@@ -172,6 +172,7 @@ FRESH_RUN = "fresh-"
 
 REQUESTS: tuple[Kind, ...] = ("start", "replace", "send", "interrupt", "close", "effort")
 REPORTS: tuple[Kind, ...] = ("result", "notice")
+REFUSAL_PREFIX = "refused:"
 
 
 def new_agent_id() -> str:
@@ -609,6 +610,9 @@ def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None
         for table, column in (("messages", "agent_id"), ("conversations", "agent_id"), ("agents", "id")):
             connection.executemany(f"DELETE FROM {table} WHERE {column}=?", [(row["id"],) for row in removed])  # noqa: S608 -- 表と列は固定
         connection.execute("DELETE FROM settings WHERE key LIKE 'announced:%' AND value<?", (limit,))
+        connection.execute(
+            "DELETE FROM settings WHERE key GLOB ? AND json_extract(value, '$.at')<?", (f"{REFUSAL_PREFIX}*", limit)
+        )
     for row in removed:
         files = [_lock_path(lock_name(row["id"]), state_root)]
         if row["conv_id"] is not None:

@@ -51,7 +51,7 @@ function detailReturnTarget() {
   const firstRow = document.querySelectorAll('.entry-select')[0];
   if (firstRow) return firstRow;
   const emptyAction = [
-    byId('empty-clear-button'), byId('empty-all-states-button'), byId('empty-all-periods-button'), byId('empty-create-button')
+    byId('empty-clear-button'), byId('clear-filters-button'), byId('empty-all-states-button'), byId('empty-all-periods-button'), byId('empty-create-button')
   ]
     .find(button => !button.hidden);
   return emptyAction || byId('search-input');

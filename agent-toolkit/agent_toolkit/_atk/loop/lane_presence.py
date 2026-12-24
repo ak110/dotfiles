@@ -123,7 +123,7 @@ def unreadable(rows: list[dict[str, Any]]) -> list[str]:
         f"（登録: {row['record_path']}）。{row['next_action']}"
         for row in rows
         if row.get("delete_action") == "indeterminate"
-    ] or ["レーンの登録かWIキューを読めない。`atk lane list`と`atk wi list`で読めない原本を確かめる"]
+    ] or ["レーンの登録かWIキューを読めない。`atk lane list`と`atk wi list`で読めないファイルを確かめる"]
 
 
 def _has_worker(entry: Any, rows: list[dict[str, Any]], *, in_lane: bool) -> bool:

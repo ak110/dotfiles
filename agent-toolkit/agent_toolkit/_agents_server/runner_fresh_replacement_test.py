@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 
-from agent_toolkit._agents_server import admission, runner, runner_answers, runner_client
+from agent_toolkit._agents_server import runner, runner_answers, runner_client
 from agent_toolkit._common import agents_db, agents_replacement, runtime_environment
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -27,7 +27,7 @@ async def _replace(manager: typing.Any, agent_id: str, cwd: pathlib.Path, reques
     with (
         runtime_environment.bind(runtime_environment.CallerContext(environment, cwd)),
         runner_client.REQUEST_ID.set(request_id or str(uuid.uuid4())),
-        admission.REPLY_AWAITED.set(False),
+        runner_client.REPLY_AWAITED.set(False),
     ):
         return await runner_client.start(manager, "explore", _SUCCESSOR, str(cwd), label=None, model_type=HAIKU)
 

@@ -157,7 +157,7 @@ START = (
     Argument(
         "handoff_record_only",
         bool,
-        "既存の引き継ぎ記録か会話原本から起動し、会話の全文を生成しない。",
+        "既存の引き継ぎ記録か会話の記録から起動し、会話の全文を生成しない。",
         default=False,
         hidden=True,
         flags=("--handoff-record-only",),
@@ -175,7 +175,8 @@ START = (
     Argument(
         "claude_quota_override",
         str | None,
-        "週の利用枠の保護を越えて、着手済みの作業を仕上げる理由。",
+        "process-loopのオーケストレーターが、着手済みの作業の仕上げか`high`の仕事を起動する理由。利用枠に余裕があっても毎回渡す。"
+        "渡した起動は、Claudeの週の利用枠の保護でもホストの負荷でも断らない。ほかの新しい作業には使わない。",
         hidden=True,
         flags=("--claude-quota-override",),
     ),

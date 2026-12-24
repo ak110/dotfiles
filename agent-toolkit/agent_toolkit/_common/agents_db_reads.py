@@ -109,7 +109,7 @@ def public_status(connection: sqlite3.Connection, selected: sqlite3.Row, recorde
     if selected["state"] == "done" and any(
         request["kind"] == "replace" for request in open_requests(connection, selected["id"])
     ):
-        # 新しい会話が空きを待つ間に、前の会話の終わりを担当の終わりと見せない。 pyfltr: allow-comment(判断の理由)
+        # 新しい会話が始まる前に、前の会話の終わりを担当の終わりと見せない。 pyfltr: allow-comment(判断の理由)
         return "starting"
     return "running" if working(connection, selected) and not live else recorded
 

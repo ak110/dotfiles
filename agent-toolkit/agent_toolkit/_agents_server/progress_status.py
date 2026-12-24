@@ -278,7 +278,7 @@ def _resources(report: Report, now: float) -> None:
                 cores=load[1],
                 description="長い試行・計測・分析スクリプトの開始を負荷が下がるまで見送る"
                 + (
-                    f"（新しい担当の起動は、負荷が論理CPU数の{admission.LOAD_FACTOR}倍を下回るまで自動で待つ。動いている担当は止めない）"
+                    f"（process-loopの新しい作業の起動は、負荷が論理CPU数の{admission.LOAD_FACTOR}倍以上の間は断られる。レビューや公開と、動いている担当は止めない）"
                     if admission.gates_load()
                     else ""
                 ),

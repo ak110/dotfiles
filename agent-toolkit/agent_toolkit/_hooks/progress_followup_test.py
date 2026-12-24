@@ -91,7 +91,7 @@ def test_review_health_uses_current_review_result_not_predecessor(tmp_path, monk
             LaunchInfo(
                 prompt="以前の観測を使う。\n## 前任からの引き継ぎ\n" if handoff else "",
                 followup_prompts=followups,
-                final_responses=((turn, body if body is not None else f"状態: completed\n正式原本: {source}"),),
+                final_responses=((turn, body if body is not None else f"状態: completed\nレビュー結果のファイル: {source}"),),
             ),
             session_updated_at=datetime.datetime.fromtimestamp(stamp, datetime.UTC).isoformat(),
         )

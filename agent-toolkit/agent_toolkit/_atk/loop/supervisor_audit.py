@@ -211,6 +211,11 @@ class Audits(FailureStreaks):
             st.audit_started_at = now
             if (early := self._claim_early_end(launch.session_id)) is not None:
                 self._receive_audit(*early, now)
+        elif launch.state == "full":
+            # 満員の間を含めると、受け付けられた直後に、引き受けが遅いと誤って取り下げる。 pyfltr: allow-comment(判断の理由)
+            st.audit_started_at = now
+            self._save()
+            return
         elif launch.state == "pending":
             return
         else:

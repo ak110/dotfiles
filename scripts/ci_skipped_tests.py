@@ -35,7 +35,7 @@ _EXCLUDED = {
     "pytools._internal.codex_plugin_manifests_proxy_test::"
     "test_codex_registers_all_agent_toolkit_hooks_independent_of_project_trust": _CODEX,
     "pytools._internal.codex_plugin_manifests_proxy_test::test_codex_stdio_inherits_proxy_variables": _CODEX,
-    "scripts.pyfltr_precommit_rerun_test::test_network_isolation_prefix_hides_host_interfaces": (
+    f"{_TOOLKIT}_testing.network_isolation_test::test_browser_run_sees_only_the_loopback": (
         "一般ユーザーのネットワーク名前空間が要るが、CIのコンテナーとUbuntuのrunnerは既定で作成を拒む。手元のLinuxで確かめる"
     ),
 }

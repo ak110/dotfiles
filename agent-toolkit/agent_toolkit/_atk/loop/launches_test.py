@@ -92,6 +92,18 @@ def test_a_refused_submission_is_final_and_keeps_its_reason(tmp_path: pathlib.Pa
     assert _ensure(tmp_path) == first and submissions.count == 1
 
 
+def test_a_launch_refused_while_full_starts_later_with_the_same_request(
+    tmp_path: pathlib.Path, submissions: _Submissions
+) -> None:
+    submissions.act = lambda: None
+    submissions.reply, submissions.returncode = {"request_status": "full"}, 1
+    assert _ensure(tmp_path).state == "full"
+    submissions.act, submissions.reply, submissions.returncode = _create, {"request_status": "pending"}, 0
+    assert _ensure(tmp_path).state == "pending"
+    _answer({"session_id": _AGENT})
+    assert _ensure(tmp_path) == launches.Launch("started", _AGENT)
+
+
 def test_a_submission_still_running_is_waited_for(tmp_path: pathlib.Path, submissions: _Submissions) -> None:
     submissions.act = lambda: None
     assert _ensure(tmp_path).state == "pending"

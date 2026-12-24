@@ -48,7 +48,9 @@ def _saved(repo: pathlib.Path, record: dict[str, Any]) -> tuple[str, str]:
         pytest.param(False, ("--adopt", _WI), "付け忘れと見分けられない", id="missing-trailer-of-chosen"),
         pytest.param(True, ("--adopt", "20261023-000000-077.md"), "割当に無いWI", id="unassigned"),
         pytest.param(True, ("--adopt", f"{_WI}=0123456"), "commitを解決できない", id="unknown-commit"),
-        pytest.param(True, ("--return", f"{_WI}=20261023-000000-077.md"), "待つWIの原本が見つからない", id="unknown-upstream"),
+        pytest.param(
+            True, ("--return", f"{_WI}=20261023-000000-077.md"), "待つWIのファイルが見つからない", id="unknown-upstream"
+        ),
         pytest.param(True, ("--reject", _WI), "不採用には理由が要る", id="reject-without-reason"),
         pytest.param(True, ("--leave", _WI), "扱わないWIのcommitが統合の範囲にある", id="leave-with-commit"),
     ],

@@ -89,7 +89,7 @@ def test_normal_task_gets_one_record_path(
     if explicit:
         assert sum(line.startswith("引き継ぎ記録先:") for line in prompt.splitlines()) == 1
         assert delegated_session.handoff_environment(prompt) == {delegated_session.HANDOFF_PATH_ENV: str(handoff)}
-    assert "原本から戻せない値" in prompt and _WORK_CONTRACT_PROCEDURE not in prompt
+    assert "そこから戻せない値" in prompt and _WORK_CONTRACT_PROCEDURE not in prompt
     assert not handoff.exists()
 
 
@@ -111,7 +111,7 @@ async def test_delegate_preserves_original_and_returns_same_record(
     assert delivered.startswith(original + "\n\n")
     assert f"引き継ぎ記録先: {path}（新規）" in delivered
     assert response["handoff_record_path"] == str(path)
-    assert "原本から戻せない値" in delivered and _WORK_CONTRACT_PROCEDURE not in delivered
+    assert "そこから戻せない値" in delivered and _WORK_CONTRACT_PROCEDURE not in delivered
     assert not path.exists()
 
 

@@ -131,7 +131,7 @@ def test_inputs_returns_declared_continuation_inputs(tmp_path: pathlib.Path, cap
         {
             "instruction": "再レビューせよ",
             "required_inputs": ["round"],
-            "optional_inputs": ["対象HEAD", "WI記録", "rewrite_map", "検証結果の返却原本"],
+            "optional_inputs": ["対象HEAD", "WI記録", "rewrite_map", "検証結果のファイル"],
         }
     ]
     result, guidance = _generate(tmp_path, capsys, {"kind": "inputs", "subagent_md_path": "ui-ux-review"})

@@ -28,7 +28,7 @@ UNPUSHED_NEXT_ACTION = "commitはローカルに残っている。`atk wi commit
 
 REPORT_BUG_NEXT_ACTION = recover_from_failure(
     component="計画バンドル",
-    evidence="診断と保存原本",
+    evidence="診断と保存された計画のファイル",
     first_step="表示された保存元と保存先の状態を確認する",
     retry="先行操作の反映範囲を確認してから未処理分だけ再試行する",
 )

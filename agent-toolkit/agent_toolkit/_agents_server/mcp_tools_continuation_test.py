@@ -323,7 +323,7 @@ async def test_exec_review_start_delivers_verification_return_without_handoff_re
     params = {
         **_observed_input_params("exec-review.subagent.md", tmp_path),
         "対象HEAD": target_head,
-        "検証結果の返却原本": str(return_path),
+        "検証結果のファイル": str(return_path),
     }
     if rereview:
         params.update({"レビュー種別": "引き継ぎ再レビュー", "round": "2", "前回確認版": str(tmp_path / "previous.md")})
@@ -332,7 +332,7 @@ async def test_exec_review_start_delivers_verification_return_without_handoff_re
         started = await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
         prompt = manager.sessions[started["session_id"]].prompt
         assert f"対象HEAD: {target_head}" in prompt
-        assert f"検証結果の返却原本: {return_path}" in prompt
+        assert f"検証結果のファイル: {return_path}" in prompt
         assert return_path.read_text(encoding="utf-8").strip() not in prompt
         assert not (tmp_path / "handoff.md").exists()
 
@@ -417,11 +417,11 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
         await mcp_tools.send_message(
             started["session_id"],
             instruction="再レビューせよ",
-            extra_params={"round": "8", "対象HEAD": target_head, "検証結果の返却原本": references},
+            extra_params={"round": "8", "対象HEAD": target_head, "検証結果のファイル": references},
         )
         payload = delivery_payload(backend.prompts[-1])
         assert f"対象HEAD: {target_head}" in payload
-        assert f"検証結果の返却原本: {references}" in payload
+        assert f"検証結果のファイル: {references}" in payload
         await mcp_tools.send_message(started["session_id"], instruction="再レビューせよ", extra_params={"round": "9"})
         assert delivery_payload(backend.prompts[-1]) == "再レビューせよ\nround: 9"
         assert not (tmp_path / "handoff.md").exists()
@@ -430,8 +430,8 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
             {},
             {"round": "8", "rewrite_map": str(tmp_path / "missing.json")},
             {"round": "8", "WI記録": str(tmp_path / "missing.yaml") + " 説明"},
-            {"round": "8", "対象HEAD": target_head, "検証結果の返却原本": "relative.md"},
-            {"round": "8", "対象HEAD": target_head, "検証結果の返却原本": str(tmp_path / "missing.md")},
+            {"round": "8", "対象HEAD": target_head, "検証結果のファイル": "relative.md"},
+            {"round": "8", "対象HEAD": target_head, "検証結果のファイル": str(tmp_path / "missing.md")},
         ):
             with pytest.raises(ToolError):
                 await mcp_tools.mcp.call_tool(
@@ -522,7 +522,7 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
         materials = {}
-        for name in ("方針", "原稿", "要求原本", "指摘の扱い"):
+        for name in ("方針", "原稿", "要求の全文", "指摘の扱い"):
             path = tmp_path / f"{name}.md"
             path.write_text(f"# {name}\n", encoding="utf-8")
             materials[name] = str(path)
@@ -537,7 +537,7 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
                 encoding="utf-8",
             )
             materials["原稿"] = str(draft_table)
-        common = {key: materials[key] for key in ("要求原本",)}
+        common = {key: materials[key] for key in ("要求の全文",)}
         started = await mcp_tools.start(
             str(tmp_path),
             subagent_md_path="wi-draft-review",

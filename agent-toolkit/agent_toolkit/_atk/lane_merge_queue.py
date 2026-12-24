@@ -103,7 +103,7 @@ def _recorded_head(text: str) -> str | None:
     return heads[-1] if heads else None
 
 
-def _read(repository: str, base_branch: str) -> dict[str, list[tuple[str, str, str]]]:
+def _read(repository: str, base_branch: str | None) -> dict[str, list[tuple[str, str, str]]]:
     registry = branches.registry()
     groups: dict[str, list[tuple[str, str, str]]] = {}
     notes = locations.private_notes_root()
@@ -115,7 +115,7 @@ def _read(repository: str, base_branch: str) -> dict[str, list[tuple[str, str, s
     return groups
 
 
-def waiting_branches(repository: str, base_branch: str) -> list[str]:
+def waiting_branches(repository: str, base_branch: str | None) -> list[str]:
     """担当を起こすかを決めるため、通信せずにWIだけを読む。 pyfltr: allow-comment(判断の理由)"""
     groups = {
         branch: rows

@@ -199,7 +199,7 @@ def effective_recorded_exclusions(
 
 
 class ManagerStartLifecycle(manager_resume.ManagerResume):
-    async def _start_with_admission(
+    async def _start_conversation(
         self,
         model_type: str,
         prompt: str,
@@ -419,7 +419,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
             state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None),
             FINISHING_LAUNCH.set(True),
         ):
-            started = await self._start_with_admission(
+            started = await self._start_conversation(
                 successor_type,
                 prompt,
                 cwd,

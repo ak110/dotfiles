@@ -93,7 +93,7 @@ def _plugin_reference_status(match: re.Match[str]) -> str:
 def check_references(text: str, path_roots: list[pathlib.Path]) -> _Report:
     report = _Report()
     for rules in _USER_RULES.finditer(text):
-        report.add("EXCLUDED", f"配布済みの規範（検証対象の原本でない）: {rules[1]}")
+        report.add("EXCLUDED", f"配布済みの規範（検証対象のworktreeのファイルでない）: {rules[1]}")
     text = _USER_RULES.sub("", text)
     if _STARTUP_INPUT.search(text):
         report.add("EXCLUDED", "run-skillの起動入力のデータ（受理する作業名の一覧で、参照でない）")
@@ -279,7 +279,7 @@ def _task_inputs(role: str, tmp_path: pathlib.Path) -> dict[str, str]:
                 "レビュー基準": "WI",
                 "WI記録": f"対象WI: {wi.name}",
                 "開始時のHEAD": head,
-                "評価用WI原本": str(originals),
+                "評価用WIの一覧": str(originals),
             }
         )
     if role == "reader-fit-review":

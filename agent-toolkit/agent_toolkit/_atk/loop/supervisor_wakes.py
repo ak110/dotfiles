@@ -18,6 +18,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_URGENT,
     DELIVERY_DEADLINE_SECONDS,
     UNDELIVERED_LIMIT,
+    VACANCY_SECONDS,
     WAKE_TIMEOUT_SECONDS,
     Delivery,
     Outcome,
@@ -63,6 +64,7 @@ def _can_wait(item: PendingItem, now: float) -> bool:
 
 class Wakes(Inbox):
     _accepted_policies: tuple[str, str] | None = None
+    _vacancy_checked_at: float = float("-inf")
 
     def _with_policies(self, text: str, attempt: WakeAttempt) -> str:
         if self.box is None:
@@ -156,6 +158,8 @@ class Wakes(Inbox):
         assert st.orchestrator is not None
         if st.wake_attempts:
             return "continue"
+        if info.status != "running" or info.result_held:
+            self._offer_vacancy(now)
         items = list(st.pending)
         # 起こすたびに会話全体を読み直すため、1件ずつ起こすより1回にまとめるほうが安い。
         # pyfltr: allow-comment(判断の理由)
@@ -228,6 +232,18 @@ class Wakes(Inbox):
         self._save()
         self._settle_wakes(now)
         return "continue"
+
+    def _offer_vacancy(self, now: float) -> None:
+        """turnの途中で確かめると、届くまでの間に空きが他の会話へ渡るため、すぐに起こせる時だけ確かめる。
+        pyfltr: allow-comment(判断の理由)
+        """
+        if now - self._vacancy_checked_at < VACANCY_SECONDS or any("vacancy" in item for item in self.state.pending):
+            return
+        self._vacancy_checked_at = now
+        with self.ops.vacancy() as vacant:
+            if vacant:
+                self.state.pending.append({"id": f"vacancy-{int(now)}", "vacancy": True, "queued_at": now})
+                self._save()
 
     def _accept_wake(self, attempt: WakeAttempt) -> None:
         st = self.state

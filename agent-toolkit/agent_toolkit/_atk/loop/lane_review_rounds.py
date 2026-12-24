@@ -10,7 +10,7 @@ from typing import Any, NamedTuple
 
 from agent_toolkit._atk import managed_temp, runner_records_port
 from agent_toolkit._atk.loop import lane_report_owners
-from agent_toolkit._common import display_time, session_launchers, task_documents
+from agent_toolkit._common import display_time, renamed_fields, session_launchers, task_documents
 from agent_toolkit._common.session_registry_records import LaunchInfo
 from agent_toolkit._common.session_registry_state import released_source
 
@@ -83,9 +83,9 @@ def _field(lines: Sequence[str], label: str) -> str:
 
 
 def _completed_return(session: str, body: str) -> tuple[list[str], str | None] | None:
-    """2026-12-24までの役割文書は、返却を原本のパスだけで渡すことを認めていた。 pyfltr: allow-comment(判断の理由)"""
+    """2026-12-24までの役割文書は、返却をファイルのパスだけで渡すことを認めていた。 pyfltr: allow-comment(判断の理由)"""
     lines = body.splitlines()
-    if source := _field(lines, "正式原本"):
+    if source := renamed_fields.labeled_value(lines, renamed_fields.REVIEW_RESULT_FILE_LABELS):
         if _field(lines, "状態") != "completed":
             return None
         root = managed_temp.find_session_temp(session)

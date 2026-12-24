@@ -170,6 +170,9 @@ keep.addEventListener("change", () => {
   syncSubmit();
   showDestination();
 });
+document.addEventListener("atk-loop-status", ({detail}) => {
+  document.getElementById("process-loop-tell-stopped").hidden = !detail.stopped;
+});
 document.addEventListener("atk-loop-place", ({detail}) => {
   switching = Boolean(detail?.switching);
   if (!switching) place = detail;

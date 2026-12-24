@@ -15,7 +15,6 @@ from collections.abc import Mapping
 import psutil
 
 from agent_toolkit._agents_server import (
-    admission,
     backends,
     logging_config,
     runner_answers,
@@ -34,7 +33,6 @@ from agent_toolkit._common import (
     process_tree,
     runtime_environment,
 )
-from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
 POLL_SECONDS = 0.2
@@ -91,7 +89,7 @@ class Runner(RequestHandler):
                     work = self._start(request["id"], body)
                 case "replace" if self.switching is not None or self._busy("send"):
                     if self.switching is not None or self.reopening:
-                        self.gone.set()
+                        self.stopped.set()
                     continue
                 case "replace" if self.yields:
                     continue
@@ -112,10 +110,14 @@ class Runner(RequestHandler):
                     self.reopening = self.session is None or self.session.result_available
                     work = self._send(request["id"], body)
                 case "interrupt" | "close" if starting:
-                    self.gone.set()
+                    # まだ会話を開いていない起動だけを取り消し、始まった起動は成立してから中断する。
+                    # pyfltr: allow-comment(判断の理由)
+                    self.stopped.set()
                     continue
                 case "interrupt" | "close" if self.reopening and self._busy("send"):
-                    self.gone.set()
+                    # まだ開いていない再開だけを取り消す。始まった再開は、止めると追送の返答を失う。
+                    # pyfltr: allow-comment(判断の理由)
+                    self.stopped.set()
                     continue
                 case "interrupt" | "close":
                     work = self._interrupt(request["id"], body, close=request["kind"] == "close" or bool(body.get("stop")))
@@ -201,23 +203,7 @@ class Runner(RequestHandler):
                 self.fail(_LOST_START)
                 return
             self._restore()
-            token = admission.CALLER_GONE.set(self.gone)
-            watch = asyncio.create_task(self._watch_stops())
-            try:
-                response = await self.manager.send_message(
-                    self.conv_id, unread_sends.attach(_CONTINUE, unread.values()), excludes_admission_wait=True
-                )
-            except ActionableError as error:
-                if not isinstance(error.__cause__, admission.CallerGone):
-                    raise
-                self.manager.expired_sessions.pop(self.conv_id, None)
-                self._stop_unresumed()
-                return
-            finally:
-                admission.CALLER_GONE.reset(token)
-                watch.cancel()
-                await asyncio.gather(watch, return_exceptions=True)
-                self.gone.clear()
+            response = await self.manager.send_message(self.conv_id, unread_sends.attach(_CONTINUE, unread.values()))
             if self.session is None:
                 raise RuntimeError(f"続きの指示を配送できない: {response.get('error') or response['delivery']}")
             self.save(force=True)
@@ -232,11 +218,6 @@ class Runner(RequestHandler):
             row["kind"] == "replace" and row["taken_by"] is None
             for row in agents_db.open_requests(self.connection, self.agent_id)
         )
-
-    async def _watch_stops(self) -> None:
-        while not self._stops():
-            await asyncio.sleep(POLL_SECONDS)
-        self.gone.set()
 
     def _stop_unresumed(self) -> None:
         """止める依頼より前の追送も同じ書き込みで確定する。
@@ -273,7 +254,6 @@ class Runner(RequestHandler):
         )
 
     async def run(self) -> None:
-        admission.AGENT.set(self.agent_id)
         listener = self._dirty_listener
         add_touch_listener(listener, sessions=self.manager.sessions, on_session=self._touched)
         try:
@@ -293,12 +273,12 @@ class Runner(RequestHandler):
         try:
             await self.manager.close()
         except Exception:  # noqa: BLE001 -- 失敗の種類によらず、残ったプロセスで判定する
-            _LOG.warning("runner_close_failed agent=%s stopped=%s", self.agent_id, self.stopped, exc_info=True)
-            if not self.stopped:
+            _LOG.warning("runner_close_failed agent=%s stopped=%s", self.agent_id, self.engine_stopped, exc_info=True)
+            if not self.engine_stopped:
                 await asyncio.to_thread(_ensure_stopped, self.run_id)
-            self.stopped = True
+            self.engine_stopped = True
             return False
-        self.stopped = True
+        self.engine_stopped = True
         return True
 
     def _all_tasks(self) -> list[asyncio.Task[None]]:
@@ -322,6 +302,7 @@ class Runner(RequestHandler):
         self.tasks = {key: task for key, task in self.tasks.items() if self._unanswered(key)}
         session = self.session
         if session is not None and self._switchable(session):
+            # 始め直す間も中断の依頼を受け付けるよう、周回を止めずに始め直す。 pyfltr: allow-comment(判断の理由)
             self.switching = asyncio.create_task(self._switch(session))
             return False
         if session is not None and not session.result_available:

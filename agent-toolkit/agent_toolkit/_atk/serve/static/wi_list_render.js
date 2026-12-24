@@ -218,15 +218,24 @@ function hasNonStateFilters() {
     query.has('merge_pending') || query.has('cooldown');
 }
 
+let emptyClearable = false;
+
+function showEmptyClear() {
+  const button = byId('empty-clear-button');
+  // 条件の欄を開いている間は、欄の下に同じ操作がある。押した直後は、読み込みに失敗した時に押し直せるよう、
+  // フォーカスのあるボタンを消さない。 pyfltr: allow-comment(判断の理由)
+  button.hidden = !emptyClearable || !byId('wi-filter-options').hidden && document.activeElement !== button;
+}
+
 function renderEmptyState() {
   const empty = byId('empty-state');
   const message = byId('empty-state-message');
-  const clear = byId('empty-clear-button');
   const allStates = byId('empty-all-states-button');
   const allPeriods = byId('empty-all-periods-button');
   const create = byId('empty-create-button');
   empty.hidden = wiState.entries.length !== 0;
-  clear.hidden = true;
+  emptyClearable = false;
+  showEmptyClear();
   allStates.hidden = true;
   allPeriods.hidden = true;
   create.hidden = true;
@@ -240,7 +249,8 @@ function renderEmptyState() {
   allPeriods.hidden = !periodLabel;
   if (hasNonStateFilters() || !['active', 'all'].includes(query.get('status'))) {
     message.textContent = '条件に一致する項目はありません。';
-    clear.hidden = false;
+    emptyClearable = true;
+    showEmptyClear();
   } else if (query.get('status') === 'active') {
     message.textContent = periodLabel ? `${periodLabel}に作成された対応中の項目はありません。` : '対応中の項目はありません。';
     allStates.hidden = false;
@@ -362,5 +372,6 @@ export function setDisplayMode(mode, {openOptions = true} = {}) {
   byId('wi-mode-waiting').checked = mode === 'waiting';
   options.hidden = !open;
   byId('clear-filters-button').hidden = !open;
+  showEmptyClear();
   renderEffectiveConditions();
 }

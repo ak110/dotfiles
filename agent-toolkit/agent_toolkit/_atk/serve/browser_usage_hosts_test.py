@@ -131,6 +131,8 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         content = page.locator("#usage-content")
         notices = content.locator(".usage-host-notices")
         await expect(notices).to_contain_text("down-hostの利用枠を取得できません。SSH先が時間内に応答しませんでした。")
+        text_left = "node => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft)"
+        assert await notices.evaluate(text_left) == await page.locator("#usage-payg-heading").evaluate(text_left)
         await expect(notices).to_contain_text("old-host: SSH先のatkを更新してください。最後の観測: 2020-09-13")
         await expect(notices.get_by_text("old-empty: SSH先のatkを更新してください。", exact=True)).to_be_visible()
         await expect(circe).to_contain_text("Claude: 認証に失敗。claude auth statusで認証状態を確認してください。")

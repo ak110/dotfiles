@@ -192,6 +192,22 @@ def test_an_audit_launch_that_nobody_takes_is_withdrawn(tmp_path: pathlib.Path, 
     assert supervisor.state.audit_failure_count == 1
 
 
+def test_an_audit_refused_while_full_keeps_its_request_and_its_time_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _orchestrator = _started(tmp_path, ops)
+    ops.launch_results["audit:0"] = "full"
+    requested = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
+    waited = 3 * supervisor_records.LAUNCH_TIMEOUT_SECONDS
+    for offset in range(0, waited, 300):
+        supervisor.step(requested + offset, "gen-1")
+    ops.launch_results["audit:0"] = "pending"
+    supervisor.step(requested + waited, "gen-1")
+    assert ops.launch_results["audit:0"] == "pending", "満員だった時間を、引き受けを待つ期限に含めない"
+    del ops.launch_results["audit:0"]
+    supervisor.step(requested + waited + 30, "gen-1")
+    assert supervisor.state.audit_session is not None and set(_audits(ops)) == {"audit:0"}
+    assert not supervisor.state.audit_failure_count
+
+
 def test_an_auditor_starting_after_a_long_queue_audits_with_the_full_time_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, _orchestrator = _started(tmp_path, ops)
     ops.launch_results["audit:0"] = "pending"

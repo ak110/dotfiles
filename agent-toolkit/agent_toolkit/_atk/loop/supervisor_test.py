@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
 from typing import Any
 
 import pytest
@@ -25,6 +26,8 @@ class Crash(BaseException):
 class FakeOps:
     def __init__(self, tmp_path: pathlib.Path) -> None:
         self.tmp_path = tmp_path
+        self.vacant = False
+        self.vacancies_told = 0
         self.status: dict[str, str | None] = {}
         self.tokens: dict[str, float] = {}
         self.quota: dict[str, quota_failure.Failure] = {}
@@ -181,6 +184,12 @@ class FakeOps:
         self.recovery_checks.append((limit_type, since))
         return self.recovered
 
+    @contextlib.contextmanager
+    def vacancy(self) -> Generator[bool]:
+        yield self.vacant
+        self.vacancies_told += self.vacant
+        self.vacant = False
+
     def publishing_place(self) -> bool:
         return self.publishing
 
@@ -277,6 +286,20 @@ def _ids(text: str) -> list[str]:
 
 
 _EFFICIENCY_SECONDS = next(job.interval for job in periodic.JOBS if job.key == "efficiency")
+
+
+def test_vacancy_wakes_an_orchestrator_that_ended_its_turn_after_a_refusal(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.vacant = True
+    supervisor.step(NOW + 5, "gen-1")
+    assert not ops.sent and not ops.vacancies_told
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert ops.vacancies_told == 1
+    assert len(ops.sent) == 1 and "満員で断られていた担当を始められる空きができた" in ops.sent[0][1]
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 60, "gen-1")
+    assert len(ops.sent) == 1, "同じ空きを二度知らせない"
 
 
 def test_worker_end_reaches_the_orchestrator_once_after_its_turn(tmp_path: pathlib.Path, ops: FakeOps) -> None:

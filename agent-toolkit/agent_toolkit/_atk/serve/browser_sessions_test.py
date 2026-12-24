@@ -22,6 +22,8 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _hold_route,
     _isolate_screen_server,
+    _pause_clock,
+    _step_read_retry,
 )
 
 pytestmark = [
@@ -152,7 +154,7 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.parametrize("width", [320, 390, 1280])
 async def test_closed_events_share_row_height_regardless_of_kind(screen_harness: _ScreenHarness, width: int) -> None:
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
@@ -172,16 +174,67 @@ async def test_closed_events_share_row_height_regardless_of_kind(screen_harness:
           preview: row.querySelector(":scope > summary .event-input-summary") !== null,
           height: row.querySelector(":scope > summary").getBoundingClientRect().height,
           top: row.getBoundingClientRect().top,
+          labelFits: (label => label.scrollWidth <= label.clientWidth)(row.querySelector(":scope > summary .event-kind")),
         }))"""
     )
     kinds = {metric["kind"] for metric in metrics}
     assert {"user", "developer", "assistant", "thinking", "tool_result", "tool_call", "compact_boundary"} <= kinds
+    assert all(metric["labelFits"] for metric in metrics), metrics
     assert {metric["preview"] for metric in metrics} == {True, False}
     assert len({metric["height"] for metric in metrics}) == 1, metrics
     pitches = {round(after["top"] - before["top"], 1) for before, after in zip(metrics, metrics[1:], strict=False)}
     assert len(pitches) == 1, metrics
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
         await page.locator("#detail").screenshot(path=Path(directory) / f"closed-event-rows-{width}.png")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [320, 360, 390, 520, 900, 1280])
+async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_harness: _ScreenHarness, width: int) -> None:
+    # ユーザーが試作で選んだ位置（20261222-215459-201.mdのui3-loop-log.png）。 pyfltr: allow-comment(判断の理由)
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await _show_all_events(page)
+    rows = page.locator("#detail > details.event")
+    await playwright.async_api.expect(page.locator("#detail > details.kind-tool_call").first).to_be_visible()
+    measure = """rows => rows.map(row => {
+      const summary = row.querySelector(":scope > summary");
+      const after = getComputedStyle(summary, "::after");
+      const texts = [...summary.children].filter(child => !child.matches(".event-link") && child.getClientRects().length);
+      const link = summary.querySelector(".event-link");
+      const style = getComputedStyle(summary);
+      const end = link ? link.getBoundingClientRect().left :
+        summary.getBoundingClientRect().right - parseFloat(style.paddingRight);
+      const mark = parseFloat(style.columnGap) + parseFloat(after.marginLeft) + parseFloat(after.width);
+      return {
+        kind: row.className,
+        before: getComputedStyle(summary, "::before").content,
+        after: after.content,
+        size: parseFloat(after.width),
+        linkOverflow: link ? link.getBoundingClientRect().right - summary.getBoundingClientRect().right : 0,
+        room: end - Math.max(...texts.map(child => child.getBoundingClientRect().right)) - mark,
+      };
+    })"""
+    calls = page.locator("#detail > details.kind-tool_call")
+    names = calls.locator(".event-name bdi")
+    linked = calls.last.locator(".event-input-summary")
+    await linked.evaluate("node => { node.innerHTML = `<a href='#'>${'20261222-215459-201.md '.repeat(5)}</a>`; }")
+    for name in ("Bash", "WebSearch", "mcp__plugin_agent-toolkit_agents_server__start"):
+        await names.evaluate_all("(nodes, name) => nodes.forEach(node => { node.textContent = name; })", name)
+        for metric in await rows.evaluate_all(measure):
+            assert (metric["before"], metric["after"]) == ("none", '""'), metric
+            assert metric["size"] > 0 and metric["room"] >= -1 and metric["linkOverflow"] <= 0, (name, metric)
+        if name == "Bash":
+            assert await calls.first.locator(".event-input-summary").evaluate("node => node.clientWidth") >= 30
+            for row in await calls.all():
+                assert await row.locator(".event-name").evaluate("node => node.scrollWidth <= node.clientWidth")
+        summary = calls.first.locator(":scope > summary")
+        await summary.press("Enter")
+        await playwright.async_api.expect(summary).to_be_focused()
+    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+        await page.locator("#detail").screenshot(path=Path(directory) / f"event-disclosure-mark-{width}.png")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -679,7 +732,7 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
 async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenHarness, width: int, failure: str) -> None:
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
-    await page.clock.install()
+    await _pause_clock(page)
     await page.route("**/api/sessions/events", lambda route: route.fulfill(content_type="text/event-stream", body=""))
     host = "test-offline-peer"
     attempts = 0
@@ -714,9 +767,10 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
     try:
         await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
         expect = playwright.async_api.expect
+        await _step_read_retry(page, lambda: attempts, count=1)
         await expect(page.locator(".session-item").first).to_be_visible()
         if failure == "temporary":
-            await page.clock.run_for(1_600)
+            await _step_read_retry(page, lambda: attempts)
             notice = page.locator("#update-status")
             await expect(notice).to_contain_text(host)
             await expect(notice.get_by_role("button", name="再取得")).to_be_visible()

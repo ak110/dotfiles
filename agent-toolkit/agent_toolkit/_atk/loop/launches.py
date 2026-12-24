@@ -18,7 +18,7 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 if TYPE_CHECKING:
     from agent_toolkit._atk.loop.supervisor_records import LaunchArguments
 
-State = Literal["pending", "started", "failed"]
+State = Literal["pending", "full", "started", "failed"]
 _SUBMIT_SECONDS = 60
 _NOT_SUBMITTED = "起動を受け付けた記録がない"
 
@@ -65,6 +65,9 @@ def ensure(
         return known
     if _submitting(submitted):
         return Launch("pending")
+    if _reply(submitted).get("request_status") == "full":
+        # 失敗で確定すると、空いた時に同じ要求を頼み直せない。 pyfltr: allow-comment(判断の理由)
+        return Launch("full")
     return _settled(rid, f"起動を受け付けなかった: {children.tail(submitted, 400)}", _refusal(submitted))
 
 

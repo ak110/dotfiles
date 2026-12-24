@@ -12,7 +12,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolRequestParams, CallToolResult
 
-from agent_toolkit._agents_server import logging_config, mcp_transport, tool_call_metrics
+from agent_toolkit._agents_server import admission, logging_config, mcp_transport, tool_call_metrics
 from agent_toolkit._agents_server.session_errors import CandidatesQuotaExhausted
 from agent_toolkit._common import file_lock, process_tree
 from agent_toolkit._common.agents_server_tools import StartMode
@@ -52,6 +52,7 @@ def _read(path: pathlib.Path) -> list[dict[str, Any]]:
         ("collect_handoff", {}, "waiting", None),
         ("crash", {}, "unexpected_error", None),
         ("exhausted", {}, "quota_exhausted", None),
+        ("refused", {}, "full", None),
         ("unclassified", {}, "unexpected_error", None),
     ],
 )
@@ -99,6 +100,10 @@ async def test_registered_tool_records_only_known_values(
     @server.tool()
     def exhausted() -> None:
         raise CandidatesQuotaExhausted("no available model candidates: quota-secret", next_action="Wait")
+
+    @server.tool()
+    def refused() -> None:
+        raise admission.Full(admission.Block("full-secret"))
 
     @server.tool()
     def unclassified() -> None:

@@ -10,6 +10,7 @@ import sys
 import time
 import uuid
 from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
 
 from agent_toolkit._atk import candidate_exclusions
@@ -285,6 +286,8 @@ class Operations(Protocol):
 
     def claude_recovered(self, limit_type: str | None, since: float) -> bool: ...
 
+    def vacancy(self) -> AbstractContextManager[bool]: ...
+
     def publishing_place(self) -> bool: ...
 
     def start_command(self, ident: str, key: str, since: float) -> None: ...
@@ -316,6 +319,8 @@ FAILURE_NOTICE_SECONDS = 1800
 伝言を受け取らない会話の交代（`WAKE_TIMEOUT_SECONDS`）と起動の待ち（`LAUNCH_TIMEOUT_SECONDS`）で解けない失敗だけを通知する長さにする。
 pyfltr: allow-comment(判断の理由)
 """
+VACANCY_SECONDS = 10.0
+"""1回ごとに全会話の状態を数えるため、点検のたびには確かめない。 pyfltr: allow-comment(判断の理由)"""
 LAUNCH_TIMEOUT_SECONDS = 600
 DELIVERY_DEADLINE_SECONDS = 540
 """届けるべき項目の最古がこの時間を超えたら、急がない項目だけでも、モデルのturnの途中でも送る。
@@ -391,6 +396,7 @@ class PendingItem(TypedDict, total=False):
     last_throughput: dict[str, int] | None
     drain: Literal["start", "resumed", "remains"]
     remains: list[str]
+    vacancy: bool
 
 
 class DrainState(TypedDict):

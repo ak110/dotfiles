@@ -18,7 +18,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import peer_sessions
 from agent_toolkit._atk.lane_records import FINALIZED_TREATMENTS
-from agent_toolkit._common import background_priority, display_time, session_cost, session_record_paths
+from agent_toolkit._common import background_priority, display_time, renamed_fields, session_cost, session_record_paths
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
 from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _compaction_event, _latest_claude_usages
 from wi_stage_costs_history import historical_records
@@ -62,8 +62,21 @@ pyfltr: allow-comment(判断の理由)
 _KNOWN_ROLES = tuple(sorted({*_STAGES, _LANE_ROLE}, key=len, reverse=True))
 _LANE_PREFIX = re.compile(r"^(?:[a-z0-9]+-)*lane-[0-9a-z-]*?-(?=[a-z])")
 _INPUT_LINE = re.compile(r"^(?P<key>[^:\s][^:]{0,40}):[ \t]*(?P<value>.*)$")
-_PREMISE_KEYS = ("検証結果の返却原本", "受理済みの完成条件証拠", "CI記録", "rewrite_map", "計画", "WI記録")
-_INHERITED_KEYS = ("対象HEAD", "レビュー基準", "レビュー種別", *_PREMISE_KEYS)
+_PREMISE_KEYS = (
+    renamed_fields.VERIFICATION_RESULT_FILE,
+    "受理済みの完成条件証拠",
+    "CI記録",
+    "rewrite_map",
+    "計画",
+    "WI記録",
+)
+_INHERITED_KEYS = (
+    "対象HEAD",
+    "レビュー基準",
+    "レビュー種別",
+    *_PREMISE_KEYS,
+    renamed_fields.FORMER_NAMES[renamed_fields.VERIFICATION_RESULT_FILE],
+)
 _REVIEW_INPUT_KEYS = frozenset({*_INHERITED_KEYS, "round", "レーン識別子", "対象HEAD引継ぎ"})
 _WI_NAME = re.compile(r"\b(\d{8}-\d{6}-\d{3}\.md)\b")
 _TABLE_SUFFIX = ".exec-review.tsv"
@@ -262,7 +275,8 @@ def _turn_inputs(prompts: list[str]) -> list[dict[str, str]]:
             match = _INPUT_LINE.match(line.strip().removeprefix("- "))
             if match is not None and match["key"].strip() not in values:
                 values[match["key"].strip()] = match["value"].strip()
-        merged = {key: previous[key] for key in _INHERITED_KEYS if key in previous}
+        replaced = {renamed_fields.other_name(key) for key in values}
+        merged = {key: previous[key] for key in _INHERITED_KEYS if key in previous and key not in replaced}
         merged.update(values)
         if turns and "対象HEAD" not in values:
             merged["対象HEAD引継ぎ"] = "1"

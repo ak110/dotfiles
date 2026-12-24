@@ -28,11 +28,19 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager
 from typing import Any, TypeGuard
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import codex_connection, lane_records, launch_admission_port, outcome, publisher
+from agent_toolkit._atk import (
+    codex_connection,
+    lane_records,
+    launch_admission_port,
+    outcome,
+    publisher,
+    runner_records_port,
+)
 from agent_toolkit._atk.loop import (
     children,
     launches,
@@ -467,6 +475,9 @@ class AgentsOperations:
         except (OSError, RuntimeError, ValueError) as error:
             _report_failure(f"Claudeの利用枠の回復を確かめられない: {redact_secrets(str(error))}")
             return False
+
+    def vacancy(self) -> AbstractContextManager[bool]:
+        return runner_records_port.vacancy(self.supervisor_id)
 
     def publishing_place(self) -> bool:
         return publication_scope.publishing_place()
