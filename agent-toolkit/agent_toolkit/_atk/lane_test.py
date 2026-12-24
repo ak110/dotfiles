@@ -12,7 +12,7 @@ import sys
 
 import pytest
 
-from agent_toolkit._atk import lane, lane_activity, lane_records, managed_temp
+from agent_toolkit._atk import lane, lane_records, managed_temp, worktree_usage
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
@@ -114,7 +114,7 @@ def test_reopen_after_no_merge_preserves_unmerged_work(
     original = git_repository.git_output(worktree, "rev-parse", "HEAD")
     (repo / "accepted.txt").write_text("統合先で保存済み", encoding="utf-8")
     accepted = git_repository.commit_all(repo, "統合先に先行成果を保存")
-    code, finalized, stderr = _invoke(capsys, *_integration_args(record, repo, original), "--no-merge")
+    code, finalized, stderr = _invoke(capsys, *_integration_args(record, repo, original))
     assert code == 0 and finalized["phase"] == "finalized" and finalized["integrated_head"] == accepted, stderr
     assert git_repository.git_output(worktree, "rev-parse", "HEAD") == original != accepted
 
@@ -623,7 +623,7 @@ def test_hook_cannot_adopt_preexisting_worktree(
 )
 @pytest.mark.cpu_limit(3.0, reason="実Gitで統合先だけが消えた後の回収と保持を公開操作で確認する。")
 def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, capsys, variant):
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     target = tmp_path / "integration"
     git_repository.run_git(repo, "worktree", "add", "--detach", str(target))
@@ -653,7 +653,7 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
     elif variant == "dirty":
         (worktree / "notes.txt").write_text("残す変更", encoding="utf-8")
     elif variant == "busy":
-        monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: "使用中の対照")
+        monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: "使用中の対照")
     elif variant == "replacement":
         git_repository.init_repository(target, initial_branch="main", commit_message="別リポジトリ")
     elif variant == "late-replacement":
@@ -662,7 +662,7 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
             git_repository.init_repository(target, initial_branch="main", commit_message="別リポジトリ")
             return None
 
-        monkeypatch.setattr(lane_activity, "process_activity", replace_during_inspection)
+        monkeypatch.setattr(worktree_usage, "process_activity", replace_during_inspection)
     elif variant == "unknown-common":
         lane_records.save(record_path, {**stored, "common_dir": str(tmp_path / "unknown.git")})
     elif variant == "unreadable-registration":

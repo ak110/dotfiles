@@ -47,6 +47,7 @@ _FIELD_USES = {
         "frontmatter.is_observationとis_counted_adoption",
         "公開後の確認だけのAWIを、レーンの未割当と採用の件数から外し、元のAWIへつなぐ。手入力しない",
     ),
+    "observes_branch": ("readinessの公開待ち", "元のAWIの系統と違う系統への公開を待つ確認で、その系統を指定する"),
     "operation_approval": ("operation_permissions", "対象操作への回答と承認状態を結び付ける。手入力しない"),
     "operation_approval_last_use": ("atk wi showで消費記録を読む", "承認を消費した実行を追跡する。手入力しない"),
     "permission_request": ("operation_permissions", "承認対象の操作を限定する。手入力しない"),

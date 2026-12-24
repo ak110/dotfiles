@@ -589,7 +589,7 @@ def test_publisher_race(hosts, monkeypatch):
 
 
 def test_publisher_remote_identity(monkeypatch):
-    from agent_toolkit._atk.loop import place_status  # noqa: PLC0415
+    from agent_toolkit._atk.loop_state import place_status  # noqa: PLC0415
 
     states = [place_status.RemoteState("ssh", "user@pc", "running", "Windows")]
     monkeypatch.setattr(place_status, "remote_states", lambda: states)

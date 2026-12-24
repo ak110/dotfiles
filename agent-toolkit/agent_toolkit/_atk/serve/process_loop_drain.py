@@ -16,7 +16,7 @@ import subprocess
 import typing
 from collections.abc import Callable, Mapping
 
-from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._atk.serve import process_loop_intervene, read_thread
 from agent_toolkit._common import delegated_session
 lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets

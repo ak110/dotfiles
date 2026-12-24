@@ -6,32 +6,29 @@ import pathlib
 import subprocess
 import time
 import typing
-from collections.abc import Callable
 
 lazy import psutil
 
 from agent_toolkit._atk import help_text, managed_temp, outcome, run_command
 from agent_toolkit._atk import lane_cleanup as _lane_cleanup
 from agent_toolkit._atk import lane_create as _lane_create
-from agent_toolkit._atk import lane_integration as _lane_integration
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import lane_report as _lane_report
+from agent_toolkit._atk import lane_submit as _lane_submit
 from agent_toolkit._atk import trial_worktree as _trial_worktree
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.lane_activity import process_activity as _process_activity
-from agent_toolkit._atk.lane_activity import session_activity as _session_activity
-from agent_toolkit._atk.lane_activity import worktree_activity as _worktree_activity
 from agent_toolkit._atk.lane_create import prepare as _prepare
-from agent_toolkit._atk.lane_integration_steps import RESUME_WITHOUT_RESTART_REVIEW, IntegrationStepError, verification_summary
+from agent_toolkit._atk.lane_integration_steps import IntegrationStepError, verification_summary
 from agent_toolkit._atk.lane_records import SESSION_ENV, current_session_id, list_resources
 from agent_toolkit._atk.lane_records import git as _git
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._atk.run_command import atk_script as _atk_script
+from agent_toolkit._atk.worktree_usage import process_activity as _process_activity
+from agent_toolkit._atk.worktree_usage import session_activity as _session_activity
+from agent_toolkit._atk.worktree_usage import worktree_activity as _worktree_activity
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
-lazy from agent_toolkit._atk import lane_release as _lane_release
 
 __all__ = [
     "SESSION_ENV",
@@ -105,7 +102,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--timeout",
         type=_lane_records.positive_timeout,
         default=_lane_records.DEFAULT_TIMEOUT,
-        help="固有の手順と最終化の操作の上限秒数。省略すると600秒。",
+        help="固有の手順とWIの採否の操作の上限秒数。省略すると600秒。",
     )
     create_parser.add_argument("--session-id", help="操作するセッション。省略すると実行環境から解決する。")
     list_parser = help_text.add_command(children, "list", **help_text.HELP["atk lane list"])
@@ -149,7 +146,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="append",
         metavar="WI",
         help=(
-            "最終化済みの割当で、公開後の観測（延期adopt）を待つWIを割当から外してから回収する。"
+            "取り込みを終えた割当で、公開後の観測（延期adopt）を待つWIを割当から外してから回収する。"
             "--laneか--recordと組で反復指定可。WIの状態・所有・観測の記録は変えない。"
         ),
     )
@@ -166,7 +163,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "送信済みの証拠を引き継いだ後に、公開の検収を待たずに回収する。"
-            "--laneか--recordで最終化した割当を指定する。未commit・未追跡の変更があれば保持する。"
+            "--laneか--recordで取り込みを終えた割当を指定する。未commit・未追跡の変更があれば保持する。"
             "送信と引き継ぎは呼出側で確かめる。"
         ),
     )
@@ -197,151 +194,35 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="--forceを指定する任意の理由（誤検出や手動回復の経緯など）。",
     )
-    recover_parser = help_text.add_command(children, "recover", **help_text.HELP["atk lane recover"])
-    recover_parser.add_argument(
-        "--session-id", help="操作するセッション。割当のWIの所有者と照合する。省略すると実行環境から解決する。"
-    )
-    recover_parser.add_argument(
-        "--lane",
-        required=True,
-        help="中断する割当識別子（lane-NNかlane-<先頭WIのID>）。部分統合済みの1割当を指定する。",
-    )
-    recover_parser.add_argument(
-        "--repo",
-        type=pathlib.Path,
-        help="統合先worktreeの絶対パス。同じ割当識別子が複数のリポジトリにある時に、その統合先の割当に限定する。",
-    )
-    _lane_report.build_parser(help_text.add_command(children, "report", **help_text.HELP["atk lane report"]))
-    release_parser = help_text.add_command(children, "merge-release", **help_text.HELP["atk lane merge-release"])
-    release_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
-    release_parser.add_argument("--release-head", required=True, help="公開済みのリリースのcommitの完全OID。")
-    release_parser.add_argument(
-        "--upstream-head",
-        help=(
-            "省略可。取得済みの公開上流の完全OID。統合先が同じかfast-forwardできる場合だけ、そのOIDから取り込む。"
-            "統合先が上流より先行するときは--accepted-headと一致する場合だけ受理する。"
-        ),
-    )
-    release_parser.add_argument(
-        "--accepted-head",
-        help=(
-            "省略可。--upstream-headと併用する。委譲元が同じpushに含めてよいと認めた未pushの統合を載せた統合先HEADの完全OID。"
-            "HEADがこのOIDと一致し上流がその祖先なら、fast-forwardせずにその上へ取り込む。一致しなければ終了2。"
-        ),
-    )
-    handoff = help_text.add_command(children, "handoff", **help_text.HELP["atk lane handoff"])
-    handoff.add_argument(
-        "--record",
-        type=pathlib.Path,
-        required=True,
-        help="atk lane createまたはatk lane delete --listのrecord_path（絶対パス）。",
-    )
-    handoff.add_argument(
-        "--reviewed-head", required=True, help=f"検証と実行レビューを通したレーンの完全OID。{help_text.REVIEWED_HEAD_RULE}"
-    )
-    handoff.add_argument(
-        "--result", required=True, type=pathlib.Path, help="全件に追記する実装・検証・レビュー結果の本文ファイル。"
-    )
-    handoff.add_argument("--unfinished", action="append", default=[], help="変更を外した未完のWI名。複数回指定可。")
-    handoff.set_defaults(session_id=None)
-    integrate_parser = help_text.add_command(children, "integrate", **help_text.HELP["atk lane integrate"])
-    integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="atk lane createが返した登録の絶対パス。")
-    integrate_parser.add_argument(
-        "--candidate-record",
-        type=pathlib.Path,
-        metavar="PATH",
-        help="オーケストレーターが使用を承認した、同じリポジトリ・統合先にある合成候補の登録。省略時は--recordの作業ツリー。",
-    )
-    integrate_parser.add_argument(
-        "--reviewed-head",
-        help=f"受理済みレビュー対象HEAD。--check-onlyでは省くと現在のHEADを調べる。{help_text.REVIEWED_HEAD_RULE}",
-    )
-    integrate_parser.add_argument(
-        "--target-worktree",
-        type=pathlib.Path,
-        help="統合先worktreeの絶対パス。省略すると統合先branchをcheckoutしているworktreeを使う。",
-    )
-    integrate_parser.add_argument(
-        "--target-branch", help="統合先branch。省略すると所有登録のbase_branchを使う。指定時は所有登録と同じ値にする。"
-    )
-    for option, dest, metavar, text in (
-        (
-            "--adopt",
-            "adopt",
-            "WI[=COMMIT]",
-            "WI:の行を持つcommitがないWI（調査だけのWI、ほかのcommitで済んだWI）か、途中成果の残りを終えたWIを採用する。",
-        ),
-        ("--reject", "reject", "WI=REASON", "不採用にするWIと理由。"),
-        (
-            "--return",
-            "return_wi",
-            "WI[=UPSTREAM]",
-            "差し戻すWI。上流のWI（コンマ区切り）を渡すと、それを待つ依存を付けてから戻す。",
-        ),
-        ("--continue", "continue_wi", "WI", "途中成果を統合し、処理中のまま続けるWI。"),
-        ("--leave", "leave", "WI", "今回の統合では扱わないWI。"),
-        ("--note", "note", "WI=TEXT", "採用のメモ。省くと定型の文を記録する。"),
-        ("--note-file", "note_file", "WI=PATH", "採用のメモか不採用の理由を書いたファイル。"),
-    ):
-        integrate_parser.add_argument(option, dest=dest, action="append", metavar=metavar, help=f"{text}反復できる。")
-    integrate_parser.add_argument(
-        "--no-merge",
-        action="store_true",
-        help=("Gitを変えず、WIの採否だけを行う。他レーンが統合済みの成果は、実際にレビューしたHEADを--reviewed-headへ渡す。"),
-    )
-    integrate_parser.add_argument(
-        "--restart-review",
-        action="store_true",
-        help="Git統合の前から、最新の統合先を取り込んでやり直す。",
-    )
-    integrate_parser.add_argument(
-        "--check-only",
+    delete_parser.add_argument(
+        "--suspend",
         action="store_true",
         help=(
-            "何も変えずに、WIごとの扱いを1件1行で示し、HEAD・WI: の行を統合と同じ判定で確かめる。"
-            "統合先を取り込み済みなら、先に実行する検証をproject_verificationで返す。"
+            "--laneで指定した部分統合済みの割当を中断し、branchと登録を残して作業ツリーだけを外し、番号を空ける。"
+            "同じ引数のatk lane createで再開する。"
         ),
     )
-    # `atk lane run`だけが使う。検査を続けて実行し、名前を読む担当がいない。  # pyfltr: allow-comment
-    integrate_parser.add_argument("--omit-check-names", action="store_true", help=argparse.SUPPRESS)
-    # `atk lane run`だけが使う。取り込んだ候補を自身の検証に通すため、統合の中では取り込まない。  # pyfltr: allow-comment
-    integrate_parser.add_argument("--without-merge", action="store_true", help=argparse.SUPPRESS)
-    integrate_parser.add_argument("--session-id", help="操作するセッション。省略すると実行環境から解決する。")
-    integrate_parser.add_argument(
-        "--writer-session",
-        action="append",
-        default=None,
-        help=(
-            "レーンの作業ツリーへ書き込む稼働中の担当のうち、統合に合意したもの。"
-            "初回と再開の両方で、合意した担当の実session ID全要素を1件ずつ渡し、担当の追加・交代後は更新後の全要素を渡す。"
-            "呼出元と、書き込まない役割は要らない。"
-        ),
-    )
-    integrate_parser.add_argument(
-        "--run-verification",
-        nargs="?",
-        const="",
-        metavar="COMMAND",
-        help=(
-            "プロジェクトの設定（[tool.agent-toolkit.lane-integration]）の検証を、このコマンドの中で実行する。"
-            "設定のないプロジェクトでは、実行するコマンドを1つの引数で渡す。"
-            "付けない統合（既定）では実行せず、担当が先に実行した結果を前提にする。"
-        ),
-    )
-    integrate_parser.add_argument(
-        "--force",
-        action="store_true",
-        help=(
-            "コマンドの誤判定の時に、HEADの不一致、WI: の行の不足、稼働中の担当などの検査を警告にして続ける。"
-            "未commitの変更、統合先の前進、ほかのセッションの所有、リポジトリの検証の失敗は外れない。"
-        ),
-    )
-    integrate_parser.add_argument(
-        "--reason",
-        metavar="TEXT",
-        default=None,
-        help="--forceを使う理由。",
-    )
+    _lane_submit.build_parser(help_text.add_command(children, "submit", **help_text.HELP["atk lane submit"]))
+    for name in ("queue", "land", "unqueue"):
+        queued = help_text.add_command(children, name, **help_text.HELP[f"atk lane {name}"])
+        queued.add_argument(
+            "--worktree",
+            type=pathlib.Path,
+            default=None,
+            help="対象リポジトリの作業ツリー。landでは候補をcheckoutした作業ツリー。省略すると現在の場所。",
+        )
+        queued.add_argument("--target-branch", required=True, help="統合先branch。")
+        queued.set_defaults(session_id=None)
+        if name == "land":
+            queued.add_argument("--base", required=True, help="候補を作った時の統合先の完全OID（atk lane queueのbase）。")
+            queued.add_argument(
+                "--branch", action="append", required=True, help="候補に入れた枝。列のentriesのbranch。複数回指定可。"
+            )
+        elif name == "unqueue":
+            queued.add_argument("--branch", required=True, help="列から外して担当へ戻す枝。")
+            queued.add_argument(
+                "--reason-file", type=pathlib.Path, required=True, help="戻す理由と、失敗の説明・証拠の所在を書いたファイル。"
+            )
 
 
 def _without_execution_conditions(value: object) -> object:
@@ -362,7 +243,7 @@ def _print_result(result: object) -> None:
     print(json.dumps(_without_execution_conditions(result), ensure_ascii=False))
 
 
-def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | None = None) -> int:
+def dispatch(args: argparse.Namespace) -> int:
     if args.lane_subcommand == "list" or (args.lane_subcommand == "delete" and getattr(args, "list", False)):
         try:
             if getattr(args, "summary", False):
@@ -385,23 +266,26 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         except (OSError, ValueError) as error:
             outcome.report_failure(str(error), next_action="指定したリポジトリと登録の保存先・読取権限を確認する")
             return 2
-    if args.lane_subcommand == "merge-release":
-        return _lane_release.dispatch(args)
-    if args.lane_subcommand == "report":
-        return _lane_report.dispatch(args, notify_owner=notify_owner)
     callers = _lane_records.caller_sessions(args.session_id)
     try:
         if args.lane_subcommand == "create":
             result = _lane_create.create(args, callers)
-        elif args.lane_subcommand == "handoff":
-            from agent_toolkit._atk import lane_handoff
+        elif args.lane_subcommand == "submit":
+            result = _lane_submit.submit(args, callers)
+        elif args.lane_subcommand in {"queue", "land", "unqueue"}:
+            from agent_toolkit._atk import lane_merge_queue
 
-            result = lane_handoff.handoff(args, callers)
-        elif args.lane_subcommand == "integrate":
-            if not getattr(args, "force", False) and getattr(args, "reason", None) is not None:
-                raise ValueError(Check.MISTAKE.explain("--reasonは--forceと併せて指定する"))
-            result = _lane_integration.integrate(args, callers)
-        elif args.lane_subcommand == "recover":
+            tree = (args.worktree or pathlib.Path.cwd()).resolve(strict=True)
+            if args.lane_subcommand == "queue":
+                result = typing.cast(dict[str, typing.Any], lane_merge_queue.queue(tree, args.target_branch))
+            elif args.lane_subcommand == "land":
+                result = lane_merge_queue.land(tree, args.target_branch, base=args.base, chosen=args.branch)
+            else:
+                reason = args.reason_file.read_text(encoding="utf-8")
+                result = lane_merge_queue.return_entry(tree, args.target_branch, branch=args.branch, reason=reason)
+        elif args.suspend:
+            if args.lane is None or args.discard or args.force or args.early or args.handoff_observation:
+                raise ValueError(Check.MISTAKE.explain("--suspendは--laneと指定し、ほかの回収の指定と併用しない"))
             result = _lane_cleanup.recover(callers, args.lane, args.repo.resolve() if args.repo else None)
         else:
             if getattr(args, "summary", False):
@@ -444,7 +328,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
                     base = _lane_records.git(repo, "symbolic-ref", "HEAD")
                     result["orphans"] = _lane_cleanup.cleanup_orphans(repo, base, caller)
                     _lane_records.save(pathlib.Path(result["result_path"]), result)
-        shown = _with_verification_summary(result) if args.lane_subcommand == "integrate" else result
+        shown = result
         if args.lane_subcommand == "create" and is_agent_environment():
             keys = ("lane", "record_path", "worktree", "branch", "base_branch", "initial_head", "ready", "reused")
             shown = {key: result[key] for key in keys}
@@ -465,14 +349,15 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             )
         if result.get("target_advanced"):
             outcome.report_warning(
-                f"統合先が準備の時点から進んだ: {result['target_advanced']['actual']}", next_action=result["next_action"]
+                f"統合先が進み続けている: {result['target_advanced']['actual']}",
+                next_action="同じ`atk lane submit`を再実行してください",
             )
             return 1
         if result.get("retained"):
-            if args.lane_subcommand == "recover":
+            if getattr(args, "suspend", False):
                 outcome.report_warning(
                     "中断できない登録を保持した",
-                    next_action="retainedの理由を解消し同じlane recoverを再実行してください",
+                    next_action="retainedの理由を解消し同じ`atk lane delete --suspend`を再実行してください",
                 )
             else:
                 outcome.report_warning(
@@ -505,15 +390,5 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         next_action = "理由に示された指定か状態を直してから実行してください。登録と残った資源は`atk lane list`で確かめられます"
         if isinstance(error, ActionableError):
             next_action = error.next_action
-        elif args.lane_subcommand == "integrate" and args.restart_review and _git_integrated(args.record):
-            next_action = RESUME_WITHOUT_RESTART_REVIEW
         outcome.report_failure(str(error), next_action=next_action)
         return 2
-
-
-def _git_integrated(record_path: pathlib.Path) -> bool:
-    try:
-        integration = json.loads(record_path.read_text(encoding="utf-8")).get("integration") or {}
-    except OSError, ValueError, AttributeError:
-        return False
-    return isinstance(integration, dict) and integration.get("phase") in {"git-integrated", "finalized"}

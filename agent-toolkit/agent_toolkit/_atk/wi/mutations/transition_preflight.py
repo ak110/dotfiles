@@ -48,8 +48,9 @@ _ANSWER_DISPOSITIONS_NEXT = (
 
 
 def answer_disposition_notes(
-    paths: list[pathlib.Path], *, action: str, actor_is_agent: bool, raw: str | None
+    paths: list[pathlib.Path], *, action: str, actor_is_agent: bool, raw: str | None, command: tuple[str, ...] = ()
 ) -> dict[pathlib.Path, str]:
+    """`command`は、やり直す操作として案内するコマンド。省くと`atk wi`の同じ操作を示す。  pyfltr: allow-comment"""
     if action not in {"adopt", "reject"} or not (actor_is_agent or raw is not None):
         return {}
     required = {}
@@ -69,7 +70,7 @@ def answer_disposition_notes(
         raise WebInputError(
             Check.MISTAKE.explain("--answer-dispositionsはJSONオブジェクトで指定する"), next_action=_ANSWER_DISPOSITIONS_NEXT
         )
-    values = _read_dispositions(required, values, action=action)
+    values = _read_dispositions(required, values, command=command or ("atk", "wi", action, *required))
     invalid = []
     notes = {}
     for name, path in required.items():
@@ -102,7 +103,7 @@ def answer_disposition_notes(
 
 
 def _read_dispositions(
-    required: dict[str, pathlib.Path], values: dict[str, typing.Any], *, action: str
+    required: dict[str, pathlib.Path], values: dict[str, typing.Any], *, command: tuple[str, ...]
 ) -> dict[str, typing.Any]:
     """読んだ最後の投稿のIDを照合し、IDを除いた判定を返す。
 
@@ -121,12 +122,12 @@ def _read_dispositions(
             unread.append(uwi_thread.unread_message(name, posts))
             corrected[name] = {**(fields or {"artifact": "<反映箇所と判断の1行>"}), "post": posts[-1].id}
     if unread:
-        command = ["atk", "wi", action, *required, "--answer-dispositions", json.dumps(corrected, ensure_ascii=False)]
+        rerun = [*command, "--answer-dispositions", json.dumps(corrected, ensure_ascii=False)]
         raise WebInputError(
             Check.MISTAKE.explain("最後のユーザーの投稿を読んだと確かめられない。\n" + "\n\n".join(unread)),
             next_action=(
                 "上の投稿を読み、反映と判定が合っているかを確かめる。合っていれば、付けていたほかの引数も添えて再実行する: "
-                + shlex.join(command)
+                + shlex.join(rerun)
             ),
         )
     return checked

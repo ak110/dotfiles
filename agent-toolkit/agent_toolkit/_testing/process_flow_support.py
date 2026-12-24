@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import io
 import json
 import pathlib
 import re
@@ -17,7 +16,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_records, lane_treatments
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository
 
@@ -37,11 +36,6 @@ class _Flow:
         output = self.capsys.readouterr()
         code = ended.value.code
         return (code if isinstance(code, int) else 1), output.out, output.err
-
-    def atk_with_stdin(self, stdin: str, *argv: str) -> tuple[int, str, str]:
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(sys, "stdin", io.StringIO(stdin))
-            return self.atk(*argv)
 
     def ok(self, *argv: str) -> str:
         code, out, err = self.atk(*argv)
@@ -82,6 +76,29 @@ def _add_awi(flow: _Flow, title: str) -> str:
     assert match is not None, out
     flow.titles[match[1]] = title
     return match[1]
+
+
+def _answered_uwi(flow: _Flow, answer: str) -> str:
+    """ユーザーが答えた質問を、保存先に置く。  pyfltr: allow-comment"""
+    name = "20261220-000000-001.md"
+    question = uwi_thread.QuestionInput("どちらにしますか？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")), None, None)
+    thread = uwi_thread.new_question_thread(question)
+    data = {"state": "inbox", "type": "uwi", "target_repo": "github.com/test/repo", "question_type": "choice"}
+    path = flow.notes / "2026" / "12" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = dataclasses.replace(thread, posts=(*thread.posts, uwi_thread.user_post(answer))).render()
+    path.write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")
+    git_repository.commit_all(flow.notes, "chore: 回答済みの質問")
+    git_repository.run_git(flow.notes, "push", "--quiet")
+    return name
+
+
+def _answer_options(stderr: str, reflected: str) -> list[str]:
+    """拒否が示した再実行の形から、担当が1行を書き足した指定を返す。  pyfltr: allow-comment"""
+    lines = [line for line in stderr.splitlines() if "atk lane submit --answer-dispositions" in line]
+    assert len(lines) == 1, stderr
+    options = shlex.split(lines[0][lines[0].index("atk lane submit") :])[3:]
+    return [value.replace("<反映箇所と判断の1行>", reflected) for value in options]
 
 
 def _help_lines(flow: _Flow, *command: str) -> list[str]:
@@ -188,19 +205,23 @@ def _integrate(
         flow.assert_notes_synced()
     code, out, err = flow.atk(
         "lane",
-        "integrate",
-        "--record",
-        record["record_path"],
+        "submit",
+        "--lane",
+        record["lane"],
         "--reviewed-head",
         head,
         "--run-verification",
         shlex.join(check or [sys.executable, "-c", "pass"]),
         *options,
     )
+    result = json.loads(out) if out.strip() else {}
     if code == 0:
         flow.ok("wi", "commit")
         flow.assert_notes_synced()
-    return code, json.loads(out) if out.strip() else {}, err
+        if "report" in result:
+            # 応答にない統合の途中経過も試すため、登録に残る状態を合わせて返す。  pyfltr: allow-comment
+            result |= json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))["integration"]
+    return code, result, err
 
 
 def _ready(flow: _Flow) -> set[str]:
@@ -272,8 +293,8 @@ def _claim(data: dict[str, Any], body: str) -> str:
     return body
 
 
-def _edit_elsewhere(flow: _Flow, name: str, edit: Callable[[dict[str, Any], str], str]) -> None:
-    """別の場所のcloneでWIを書き換えて送り、手元へ取り込む。  pyfltr: allow-comment"""
+def _edit_elsewhere(flow: _Flow, name: str, edit: Callable[[dict[str, Any], str], str], *, pull: bool = True) -> None:
+    """別の場所のcloneでWIを書き換えて送り、`pull`なら手元へ取り込む。  pyfltr: allow-comment"""
     other = flow.tmp / "second-host"
     if not other.exists():
         _other_notes(flow)
@@ -286,7 +307,8 @@ def _edit_elsewhere(flow: _Flow, name: str, edit: Callable[[dict[str, Any], str]
     path.write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")
     git_repository.commit_all(other, "chore: 別の場所の更新")
     git_repository.run_git(other, "push", "--quiet")
-    flow.ok("wi", "pull")
+    if pull:
+        flow.ok("wi", "pull")
 
 
 def _push_wi_update(other: pathlib.Path, name: str) -> None:

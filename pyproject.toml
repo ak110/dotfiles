@@ -112,23 +112,20 @@ dev = [
 pytest-impact = ["testscope==0.4.2"]
 
 [tool.agent-toolkit.lane-integration]
-# atk lane integrateがこのargvの末尾に統合先OIDを渡す。試験の選定は.claude/skills/develop-dotfiles/references/verification-integration.md「統合時の検証の実装と観測」。
+# atk lane submitがこのargvの末尾に統合先OIDを渡す。試験の選定は.claude/skills/develop-dotfiles/references/verification-integration.md「統合時の検証の実装と観測」。
 verification = [
     "uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--verification-manages-slot", "--integration",
 ]
 
 [tool.agent-toolkit.lane-integration-checks]
-# atk lane integrate --check-onlyが末尾に統合先OIDを渡し、上のverificationが選ぶ検査の名前を、実行せずに取得する。
+# atk lane submit --check-onlyが末尾に統合先OIDを渡し、上のverificationが選ぶ検査の名前を、実行せずに取得する。
 list = ["uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--list-checks", "--integration"]
 
-[tool.agent-toolkit.lane-run]
-# lane-runは{target_branch}を登録済みの統合先ブランチ名に置き換え、末尾に分岐点のOIDを渡す。
-# verificationはレビューの前、integration-verificationは統合先を取り込んだ後に実行する。
-verification = ["uv", "run", "--frozen", "python", "scripts/lane_candidate.py", "--target-branch", "{target_branch}"]
-integration-verification = [
-    "uv", "run", "--frozen", "python", "scripts/lane_candidate.py", "--target-branch", "{target_branch}", "--integration",
-]
-verification-retry-exit-code = 75
+[tool.agent-toolkit.merge-queue]
+# この設定があると、developへ入れるのは列の担当だけになる。設計は docs/development/design-release.md「マージキュー」。
+# verificationの末尾には、候補の完全OIDが付く。
+verification = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py"]
+guide = ".claude/skills/develop-dotfiles/references/merge-queue.md"
 
 [tool.pyfltr]
 preset = "latest"
@@ -227,6 +224,13 @@ colloquial-check-exclude = [
     "scripts/review_eval_draft_cases.json",
     "scripts/review_eval_materials",
 ]
+# commit hookで、ステージした差分に入った鍵やトークンを止める。
+# ステージした差分がないCIと実行レビュー前の検査では外す（.github/workflows/ci.yaml、scripts/pyfltr_precommit.py）。
+# 試験用の値などの誤検出は、その行へ`gitleaks:allow`のコメントを付ける。
+gitleaks = true
+gitleaks-fast = true
+gitleaks-args = ["git", "--pre-commit", "--staged", "--no-banner"]
+gitleaks-subproject-aware = false
 # textlint自身のキャッシュ（--cache）はルール実装の更新を識別しないため、引数から外して毎回現在のルールで検査する。
 # pyfltrの結果キャッシュも同じ理由でcommit時には使わない（scripts/pyfltr_precommit.pyのFAST_ARGUMENTS）。
 textlint-args = []

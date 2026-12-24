@@ -1,6 +1,6 @@
 """処理を続けるWIの途中成果を統合した記録の書式と読み取り。
 
-`atk lane integrate`の最終化がWIの本文へ書き、統合前の検査と公開前の照合が読む。  pyfltr: allow-comment
+`atk lane submit`の最終化がWIの本文へ書き、統合前の検査と公開前の照合が読む。  pyfltr: allow-comment
 """
 
 from __future__ import annotations

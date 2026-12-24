@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from agent_toolkit._common import context_policy, context_usage_record, delegated_session
 from agent_toolkit._common.session_state import update_state
 from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
-lazy from agent_toolkit._atk.loop import orchestrator_identity
+lazy from agent_toolkit._atk.loop_state import orchestrator_identity
 
 _STATE_KEY = "context_boundary_notified"
 

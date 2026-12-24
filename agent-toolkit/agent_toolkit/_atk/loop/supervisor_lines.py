@@ -31,11 +31,6 @@ INLINE_LIMIT_BYTES = 4096
 2026年12月16日10時からの24時間では、本文の90%が2,372バイト以下、報告の最大が3,474バイトだった。
 """
 NOTICE_LABEL = "通知の全文（担当の出力）"
-REPEAT_NOTE = "\n  本文は先に通知で届いた報告を指すだけで、新しい事項は無い。"
-"""報告済みの内容だけの終了に付ける行。  pyfltr: allow-comment
-
-`wi-stage-costs`は、この行を持つ項目を起こした契機に数えない。
-"""
 _REPORT_PATH = re.compile(r"^報告: (\S+\.json)\s*$", re.MULTILINE)
 _WRAPPER = re.compile(rf"^</?(?:{message_format.AUTO_ELEMENT_NAME_PATTERN})(?:\s[^>\n]*)?>[ \t]*$\n?", re.MULTILINE)
 
@@ -89,10 +84,6 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
             f"スーパーバイザーは出力の取得だけを済ませた。判断と処置はこのturnで行う。コマンドの出力 {item.get('body')}"
             + _inlined(item.get("body"), shown, "出力の全文", item)
         )
-    if item.get("merge_wait"):
-        return f"{head} 取り込み待ちの判断: 未割当のマージ用AWIが30分を超えた。本文 {item.get('body')}" + _inlined(
-            item.get("body"), shown, "キュー再確認の結果", item
-        )
     if "uwi_answered" in item:
         return (
             f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"
@@ -132,10 +123,7 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
         )
     body = item.get("body") or "（本文なし）"
     line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
-    if item.get("repeat"):
-        line += REPEAT_NOTE
-    else:
-        line += _inlined(item.get("body"), shown)
+    line += _inlined(item.get("body"), shown)
     if notices := item.get("notices"):
         quoted = _inlined(notices, shown, NOTICE_LABEL)
         unread = "" if quoted.startswith(f"\n  {NOTICE_LABEL}") else "通知のファイルも読み、"
@@ -173,7 +161,7 @@ def read_body(path: object) -> str | None:
 
 
 def report_paths(text: str | None) -> list[str]:
-    """本文の`報告: <パス>`の行が指す、レーンの報告ファイル（`atk lane report`が保存したJSON）。  pyfltr: allow-comment"""
+    """本文の`報告: <パス>`の行が指す、レーンの報告ファイル（`atk lane submit`が保存したJSON）。  pyfltr: allow-comment"""
     return list(dict.fromkeys(_REPORT_PATH.findall(text or "")))
 
 
@@ -211,7 +199,7 @@ def _capacity(item: PendingItem) -> str:
 
 
 def _summary(item: PendingItem, text: str) -> str:
-    if item.get("periodic") != "queue" and not item.get("merge_wait"):
+    if item.get("periodic") != "queue":
         first = text.splitlines()[0]
         excerpt = first[:100] + ("…" if len(first) > 100 else "")
         return f"\n  要約（冒頭）: {excerpt}\n  全文を読む: 対象と処置の詳細が省かれている。"

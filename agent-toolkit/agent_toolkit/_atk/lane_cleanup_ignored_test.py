@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import agents_exit_session, lane, lane_activity, managed_temp
+from agent_toolkit._atk import agents_exit_session, lane, managed_temp, worktree_usage
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, partially_integrated, settle
 
@@ -29,7 +29,7 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
 
 
 @pytest.mark.parametrize("operation", ["delete", "exit"])
@@ -253,7 +253,7 @@ def test_recover_reaches_remove_hook_with_foreign_ignored_output(
         original_owner_check(metadata, path)
 
     monkeypatch.setattr(lane.temp_permissions, "_require_owner", require_owner)
-    code, recovered, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
+    code, recovered, stderr = _invoke(capsys, "delete", "--suspend", "--lane", "lane-01")
     assert code == 0, stderr
     assert not destination.exists()
     assert recovered["recovered"][0]["head"] == record["initial_head"]
@@ -303,7 +303,14 @@ def test_lane_keeps_foreign_os_owner_and_reports_owner_action(
     try:
         with monkeypatch.context() as patch:
             patch.setattr(os, "scandir", foreign_owner_entries)
-            code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
+            code, result, stderr = _invoke(
+                capsys,
+                *(("delete", "--suspend") if operation == "recover" else (operation,)),
+                "--session-id",
+                "lane-test-session",
+                "--lane",
+                "lane-01",
+            )
         assert code == 1, stderr
         retained = result["retained"][0]
         assert str(locked) in retained["reason"] and f"uid={foreign_uid}" in retained["reason"]

@@ -13,7 +13,7 @@
 
 `実装担当`と`CI修正担当`は、すべてのcommitと変更範囲の検証を終えたら次の形式だけを返す。
 `レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review/references/fix.md`「修正の完了報告」の形式だけを返す。
-`レーン担当`は、相の区切りを`agent-toolkit:process-wi/references/lane.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
+`レーン担当`は`agent-toolkit:process-wi/references/lane.md`「終わり方」の形式で返し、次の形式は自分の実行レビューの入力に使う。
 共通の返却契約は、起動時に届いた「返却形式の受け渡し」に従う。
 
 ```text

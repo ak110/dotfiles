@@ -224,7 +224,7 @@ def _head_matches(line: str, head: str) -> bool:
 def leading_head(line: str, heads: Iterable[str]) -> str | None:
     """最終応答の1行目が示す見出しを返す。見出しの後にコロンと値を続けた行も見出しとして扱う。  pyfltr: allow-comment
 
-    2026-12-15、agyの担当が`計画作成完了: <パス>`と書き、正常な相の報告が失敗と判定された。
+    2026-12-15、agyの担当が`<見出し>: <パス>`と書き、正常な返却が失敗と判定された。
     """
     stripped = line.strip()
     return next((head for head in heads if _head_matches(stripped, head)), None)

@@ -7,12 +7,12 @@ import pathlib
 import shlex
 import typing
 
-from agent_toolkit._atk import config_repositories, config_settings, lane_prepare_outputs
-from agent_toolkit._atk import lane_activity as _lane_activity
+from agent_toolkit._atk import config_repositories, config_settings, prepare_outputs
 from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk.loop import drain
+from agent_toolkit._atk import worktree_usage as _lane_activity
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.wi import deferred_merge, entries
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._common import private_notes, worktree_hooks
@@ -82,7 +82,7 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     if registered != branch or _lane_records.common(worktree) != record["common_dir"]:
         raise ValueError(Check.DATA.explain("作成先のGit登録が入力と一致しない。記録と作成先を確認する"))
     outputs = record["commands"].get("prepare_outputs", [])
-    absent = lane_prepare_outputs.absent_roots(worktree, outputs)
+    absent = prepare_outputs.absent_roots(worktree, outputs)
     _lane_records.procedure(record, "prepare")
     if outputs:
         record["prepare_outputs"] = {"roots": [root.as_posix() for root in absent] if record["commands"].get("prepare") else []}
@@ -220,8 +220,8 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], 
             f"上限{limit}の内側に空き番号が無い（{'; '.join(held)}）。上限外の番号では作らない。"
             "`atk lane delete --list --summary`で各割当の保持理由を確かめ、"
             "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する。"
-            "統合を最終化した割当は公開前でも回収できる。"
-            "延期adoptだけが残る最終化済みの割当は、先に延期のWIへ観測担当を記録する"
+            "取り込みを終えた割当は公開前でも回収できる。"
+            "延期adoptだけが残る取り込みを終えた割当は、先に延期のWIへ観測担当を記録する"
             "（`atk lane delete --lane <割当識別子> --handoff-observation <WI>`で記録と回収を1回で行う）"
         )
     )
@@ -591,7 +591,7 @@ def _reuse(
         existing["commands"] = commands
     recovery = existing.get("recovery", {})
     if recovery.get("suspended") and recovery.get("phase") == "started":
-        raise ValueError("中断でworktreeの解放が未完了。同じlane recoverを再実行する")
+        raise ValueError("中断でworktreeの解放が未完了。同じ`atk lane delete --suspend`を再実行する")
     registered = _lane_records.worktrees(repo).get(existing["worktree"])
     # 中断したレーンの番号は別のレーンが使っていることがあり、その登録は外さない。  # pyfltr: allow-comment
     if (
@@ -701,7 +701,7 @@ def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) ->
     """既存の割当をすべて含めてWIを足すだけの指定かを返す。
 
     統合準備中のレーンへ、branchを統合先へ進めずに割当だけを足すためにある（再開の経路は早送りを試みる）。
-    `atk lane integrate`が入力を保存してから最終化するまでの間は、統合の集合が変わるため足さずに止める。
+    `atk lane submit`が統合先を更新し始めてからWIの採否を終えるまでの間は、統合の集合が変わるため足さずに止める。
     pyfltr: allow-comment
     """
     if args.commands_file is not None:
@@ -764,7 +764,7 @@ def _forward_base(record: dict[str, typing.Any], current: dict[str, typing.Any],
     base = _lane_records.git(pathlib.Path(record["repo"]), "rev-parse", f"refs/heads/{record['base_branch']}")
     if _lane_integration_input.has_worktree_changes(worktree):
         raise ValueError(
-            Check.DATA.explain("再開するレーンに最終化後の成果か未コミット変更がある。現在の担当へ戻して成果を検収する")
+            Check.DATA.explain("再開するレーンに取り込みの後の成果か未コミット変更がある。現在の担当へ戻して成果を検収する")
         )
     if head == base:
         return None

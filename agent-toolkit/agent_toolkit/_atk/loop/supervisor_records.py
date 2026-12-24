@@ -16,11 +16,9 @@ from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
 
 from agent_toolkit._atk import candidate_exclusions
-from agent_toolkit._atk.loop import place_status, state_file
-from agent_toolkit._atk.loop.merge_wait import History as MergeWaitHistory
-from agent_toolkit._atk.loop.merge_wait import Observation as MergeWaitObservation
 from agent_toolkit._atk.loop.neglect import History as NeglectHistory
 from agent_toolkit._atk.loop.neglect import Observation as NeglectObservation
+from agent_toolkit._atk.loop_state import place_status, state_file
 from agent_toolkit._common import claude_quota_guard, quota_failure
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_diagnostic_values
 
@@ -271,7 +269,6 @@ class CommandResult:
     """オーケストレーターの判断が要る。偽なら実施の記録だけで終える。  pyfltr: allow-comment"""
     text: str = ""
     urgent: bool = False
-    merge_wait: MergeWaitObservation | None = None
     neglect: NeglectObservation | None = None
     queue_counts: dict[str, int | None] | None = None
     subject: str | None = None
@@ -333,7 +330,13 @@ class AuditArguments(_StartArguments):
     extra_params: dict[str, str]
 
 
-type LaunchArguments = OrchestratorArguments | AuditArguments
+class QueueArguments(_StartArguments):
+    mode: Literal["delegate"]
+    model_type: Literal["chores_fast"]
+    prompt: str
+
+
+type LaunchArguments = OrchestratorArguments | AuditArguments | QueueArguments
 
 
 class Operations(Protocol):
@@ -508,7 +511,6 @@ class PendingItem(TypedDict, total=False):
     next_action: str
     diagnostic: dict[str, Any]
     notices: str
-    repeat: bool
     unsaved_improvements: int
     uwi_answered: str
     target_repo: str
@@ -527,7 +529,6 @@ class PendingItem(TypedDict, total=False):
     quiet: bool
     periodic: str
     urgent: bool
-    merge_wait: bool
     queue_counts: dict[str, int | None]
     previous: dict[str, int | None] | None
     last_throughput: dict[str, int] | None
@@ -705,14 +706,10 @@ class State:
     """動かしている定期の仕事のコマンド。実行のID、開始と前回の実施の時刻、やり直しかを持つ。  pyfltr: allow-comment"""
     periodic_handed: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、最後に渡すと決めた結果の理由と対象（`subject`）と時刻（`at`）。  pyfltr: allow-comment"""
-    merge_wait: MergeWaitHistory | None = None
-    """定期のキュー再判定で連続観測した、未割当のマージ用AWIの履歴。  pyfltr: allow-comment"""
     neglect: NeglectHistory | None = None
     """定期のキュー再判定で積んだ、進められるのに担当がいない時間。  pyfltr: allow-comment"""
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
-    reported: list[str] = dataclasses.field(default_factory=list)
-    """通知で取り込んだレーンの報告ファイルのパスの直近分。同じ報告を繰り返す終了の判定に使う。  pyfltr: allow-comment"""
     periodic_origin: float | None = None
     """定期の仕事の期日を、記録も配送も無い時に数える起点（最初のオーケストレーターの起動）。  pyfltr: allow-comment
 

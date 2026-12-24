@@ -34,6 +34,8 @@ _MARKED_EXPRESSION = "browser or perf_controls"
 _CI_MARKED_TESTS = ("agent-toolkit/agent_toolkit/_atk/serve/", "agent-toolkit/agent_toolkit/perf_regression_controls_test.py")
 # 変更していないファイルとの関係（重複、呼び出し元の型）を見るため、作業ツリー全体へかける検査。  pyfltr: allow-comment
 _WHOLE_TREE_LINTERS = ("arid", "ty")
+# ステージした差分だけを読むため、commit済みの変更を調べる段では何も調べずに成功する検査。  pyfltr: allow-comment
+_STAGED_LINTERS = ("gitleaks",)
 WHOLE_TREE_ENV = "DOTFILES_PYFLTR_WHOLE_TREE"
 _FAST_ENTRY = str(pathlib.Path(__file__).with_name("pyfltr_precommit_fast.py"))
 
@@ -70,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--verification-manages-slot",
         action="store_true",
-        help="atk lane integrateへ、共有実行枠をこのスクリプトが取ることを示す。--integrationと組で指定する。",
+        help="atk lane submitへ、共有実行枠をこのスクリプトが取ることを示す。--integrationと組で指定する。",
     )
     parser.add_argument(
         "--list-checks",
@@ -257,7 +259,11 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             verification_records.record_review_static_for_head(root, commit)
         return 0
     config = load_config(config_dir=root)
-    excluded = [name for name, tool in config.commands.items() if tool.type != "linter" and not (tests and name == "pytest")]
+    excluded = [
+        name
+        for name, tool in config.commands.items()
+        if name in _STAGED_LINTERS or (tool.type != "linter" and not (tests and name == "pytest"))
+    ]
     if not tests:
         if (code := _run_review_static(root, executable, excluded, paths, config, label=label)) == 0:
             import verification_records  # noqa: PLC0415

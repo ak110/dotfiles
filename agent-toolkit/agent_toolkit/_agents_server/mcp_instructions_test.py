@@ -4,7 +4,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server import mcp_tools, tool_descriptions
-from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import agents_db, delegated_session
 
 

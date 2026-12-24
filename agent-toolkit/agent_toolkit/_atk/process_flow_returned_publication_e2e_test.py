@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_activity, lane_cleanup, lane_records
+from agent_toolkit._atk import lane_cleanup, lane_records, worktree_usage
 from agent_toolkit._atk.wi import partial_record
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import allow_lanes
@@ -98,7 +98,7 @@ def test_partial_result_of_no_merge_member_is_published(flow: _Flow, monkeypatch
     git_repository.run_git(primary["worktree"], "merge", "--quiet", "--ff-only", second_head)
     head = _implement(flow, primary, first)
     _finalize(flow, primary, head)
-    _finalize(flow, member, second_head, "--no-merge", "--continue", second)
+    _finalize(flow, member, second_head, "--continue", second)
     assert partial_record.heads(_body(flow, second)) == {second_head}
     assert _published(flow, base, head) == {first: "adopted", second: "partial"}
 
@@ -146,7 +146,7 @@ def test_return_during_summary_leaves_lane_removable(flow: _Flow, monkeypatch: p
         assert resume.wait(30)
 
     with monkeypatch.context() as patch:
-        patch.setattr(lane_activity, "worktree_activity", paused)
+        patch.setattr(worktree_usage, "worktree_activity", paused)
         patch.setattr(lane_records, "processing_wis", lambda _record: [])
         summary = threading.Thread(target=lambda: lane_cleanup.summarize_resources(frozenset()))
         summary.start()

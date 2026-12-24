@@ -8,17 +8,10 @@ import typing
 import pytest
 import quart
 
-from agent_toolkit._atk.serve import (
-    agent_routes,
-    remote,
-    retained,
-    sessions_models,
-    sessions_remote,
-    settings_routes,
-    shell_routes,
-)
+from agent_toolkit._atk.serve import agent_routes, retained, sessions_models, sessions_remote, shell_routes
 from agent_toolkit._atk.serve.plans import remote as plans_remote
 from agent_toolkit._atk.serve.plans import views as plans_views
+from agent_toolkit._atk.ssh import config_access, remote
 from agent_toolkit._common import network_retry
 
 
@@ -118,11 +111,11 @@ def test_settings_ssh_retries_only_explicitly_read_only_operations(monkeypatch):
         success = argv[-1].endswith("--read-only") and len(calls) == 2
         return subprocess.CompletedProcess(argv, 0 if success else 255, b"{}", b"Connection reset by peer")
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
-    result = settings_routes._ssh("host", "atk config snapshot --read-only")
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
+    result = config_access.run_posix("host", "atk config snapshot --read-only")
     assert result.returncode == 0
     assert 0 < calls[1][1] < calls[0][1] <= 100
-    assert settings_routes._ssh("host", "atk config update", {"action": "set"}).returncode == 255
+    assert config_access.run_posix("host", "atk config update", {"action": "set"}).returncode == 255
     assert len(calls) == 3 and json.loads(calls[-1][2]) == {"action": "set"}
 
 
@@ -138,9 +131,9 @@ def test_unelevated_settings_read_can_retry_within_one_deadline(monkeypatch):
         calls.append(kwargs["timeout"])
         return subprocess.CompletedProcess(argv, 255 if len(calls) != 2 else 0, b"{}", b"Connection reset by peer")
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
-    assert settings_routes._ssh_unelevated("host", "atk config snapshot --read-only").returncode == 0
-    assert settings_routes._ssh_unelevated("host", "atk config update", {"action": "set"}).returncode == 255
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
+    assert config_access.run_unelevated("host", "atk config snapshot --read-only").returncode == 0
+    assert config_access.run_unelevated("host", "atk config update", {"action": "set"}).returncode == 255
     assert len(calls) == 3 and 0 < calls[1] < calls[0] <= 100 and calls[2] is None
 
 

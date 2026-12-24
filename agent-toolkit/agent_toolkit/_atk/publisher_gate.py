@@ -6,11 +6,10 @@ import os
 from typing import Literal
 
 from agent_toolkit._atk import config_repositories, config_settings, publisher
-from agent_toolkit._atk.loop import place_status, state_file
+from agent_toolkit._atk.loop_state import orchestrator_identity, place_status, state_file
 from agent_toolkit._atk.wi import lease_owner
 from agent_toolkit._common import session_launchers, session_state
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk.loop import runner
 lazy from agent_toolkit._atk.wi import background_sync, sync
 
 Caller = Literal["service", "standalone", "interactive"]
@@ -19,7 +18,7 @@ State = Literal["running", "stopped", "unknown"]
 
 def publisher_state(owner: publisher.Publisher) -> State:
     if owner == publisher.here():
-        return "running" if state_file.is_running(runner.root()) else "stopped"
+        return "running" if state_file.is_running(orchestrator_identity.supervisor_directory()) else "stopped"
     try:
         matches = {
             item.state
@@ -35,7 +34,7 @@ def publisher_state(owner: publisher.Publisher) -> State:
 
 def _caller() -> Caller:
     """委譲先でも起動元と同じ区分を使う。  pyfltr: allow-comment"""
-    state = state_file.read(runner.root()) or {}
+    state = state_file.read(orchestrator_identity.supervisor_directory()) or {}
     sessions = set(lease_owner.holder_sessions(os.environ))
     pending = list(sessions)
     while pending:
@@ -84,7 +83,7 @@ def require_publisher(repo: str) -> None:
     if not _allowed(owner, caller):
         raise RuntimeError(
             Check.AUTHORITY.explain(
-                f"公開担当は{owner}。統合せず、レビュー後にatk lane handoffで担当へ渡す。"
+                f"公開担当は{owner}。統合先へ入れず、atk lane submitで担当へ渡す。"
                 f"ユーザーが指示した時だけ、移転先でatk config repos set {repo} --publisher here --user-instructionを使う"
             )
         )

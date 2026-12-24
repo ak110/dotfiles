@@ -159,7 +159,6 @@ Webhook URLは、`/services/`や`/webhooks/`に続く部分（Power Automateで�
 | `protected_env_names` | 1行1つの環境変数名。`MYCORP_.*`のように、名前の全体に合う正規表現も書ける | private-notesを同期する全端末で共有 |
 | `protected_values` | 1行1つの`名前=値`（8文字以上）。`社内キー=/corp_[A-Za-z0-9]{32}/`のように`/`で囲むと正規表現になる | この端末だけ（難読化して保存） |
 
-- 書き方の誤った正規表現と、空の文字列にも合う正規表現は保存できない
 - 登録は、実行中のセッションにも1分以内に反映される
 - 守る対象の名前は、`protected_env_names`の欄の下に一覧で出る。
   登録したものと自動で見つけたものの両方を、`atk serve`を動かしている環境で調べて出す
@@ -244,7 +243,3 @@ Agentツールとワークフローで作る子は、この上限の対象外で
 既定値へ戻すには、戻したい端末で`atk config set agents_concurrency --clear`を実行するか、`atk serve`の「設定」→「環境」の`agents_concurrency`で、「既定値:」の値をその端末の欄に入力して「保存」を押す。
 欄の値が既に同じなら、`--clear`を使う。
 どちらも保存値を消すだけで、環境変数`AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY`が優先している間は実効値が変わらないため、解除してから`atk config get agents_concurrency`で確かめる（[既定値と固定](claude-code-settings.md#atk-config)）。
-
-## 補足・保存値の確認
-
-- 上書き時の診断: `atk config set`で保存した値が環境変数や一時指定に覆われると、上書き元と解除方法を案内して非0で終わる（上書き解除後に再保存せず`get`で確かめられる）

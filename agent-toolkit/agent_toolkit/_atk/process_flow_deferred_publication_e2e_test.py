@@ -1,4 +1,4 @@
-"""延期adoptの統合前のtrailer照合、統合報告の受理、公開前の照合を確かめる公開CLIの通し試験。
+"""延期adoptの統合前のtrailer照合、公開前の照合を確かめる公開CLIの通し試験。
 
 補助は`agent_toolkit/_testing/process_flow_publication_support.py`を共有する。
 pyfltr: allow-comment
@@ -18,7 +18,6 @@ from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.process_flow_publication_support import _check_publication as _check_publication
 from agent_toolkit._testing.process_flow_publication_support import _finalize as _finalize
 from agent_toolkit._testing.process_flow_publication_support import _fix as _fix
-from agent_toolkit._testing.process_flow_publication_support import _integrated_report as _integrated_report
 from agent_toolkit._testing.process_flow_publication_support import _observation_resume as _observation_resume
 from agent_toolkit._testing.process_flow_publication_support import _publication_lane as _publication_lane
 from agent_toolkit._testing.process_flow_publication_support import _published as _published
@@ -65,58 +64,12 @@ def test_integration_requires_trailer_of_deferred_wi(flow: _Flow, check_only: bo
     target = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     extra = ("--check-only",) if check_only else ()
     code, _, err = _integrate(flow, lane, reviewed, *leave, *extra)
-    assert code == 2 and "WI: trailerが無い" in err and deferred in err and "--reviewed-head" in err, err
+    assert code == 2 and "WI: trailerが無い" in err and deferred in err and "atk lane submit" in err, err
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target
     fixed = _add_trailer(lane, deferred)
     code, result, err = _integrate(flow, lane, fixed, *leave, *extra)
     assert code == 0, err
-    assert result.get("passed") if check_only else result["integrated_head"] == fixed
-
-
-@pytest.mark.parametrize("stale", ["reimplement", "other-commit"])
-@pytest.mark.cpu_limit(
-    3.0, reason="正規CLIで延期AWIの再開記録が未更新の統合報告の拒否と、更新後の受理・公開前照合の通過を対照する。"
-)
-def test_integrated_report_requires_resume_record_of_deferred_wi(flow: _Flow, stale: str) -> None:
-    deferred, lane, leave, _ = _deferred_lane(flow)
-    fixed = _add_trailer(lane, deferred)
-    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
-    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
-    _observation_resume(flow, deferred, fixed)
-    code, integrated, err = _integrate(flow, lane, fixed, *leave)
-    assert code == 0 and integrated["phase"] == "finalized", err
-    head = integrated["integrated_head"]
-    owner = pathlib.Path(lane["record_path"])
-    if stale == "reimplement":
-        _observation_resume(flow, deferred, fixed, resume="reimplement")
-    else:
-        _observation_resume(flow, deferred, "a" * 40)
-    payload = {
-        "lane_id": lane["lane"],
-        "phase": "integrated",
-        "head": head,
-        "integrated_head": head,
-        "summary": "観測の再開を残す",
-        "outcome": {
-            "plans": [],
-            "adopted": [],
-            "rejected": [],
-            "deferred": [{"awi": deferred, "commit": fixed}],
-            "agent_docs": [],
-            "agent_docs_total": [],
-        },
-    }
-    source = flow.tmp / "stale-integrated.json"
-    source.write_text(json.dumps(payload), encoding="utf-8")
-    reports = owner.parent / "reports"
-    for extra in ((), ("--force", "--reason", "手動統合の対照")):
-        code, out, err = flow.atk("lane", "report", "--record", str(owner), "--file", str(source), *extra)
-        assert code == 1 and not out, (out, err)
-        assert deferred in err and "atk wi record-observation" in err and "反映後の観測だけが残る" in err, err
-        assert not reports.is_dir() or not list(reports.glob("*.json"))
-    _observation_resume(flow, deferred, fixed)
-    _integrated_report(flow, owner, lane["lane"], head, deferred, fixed)
-    assert _published(flow, base, head) == {deferred: "observation"}
+    assert result["check_only"] if check_only else result["integrated_head"] == fixed
 
 
 @pytest.mark.cpu_limit(
@@ -174,8 +127,8 @@ def test_adopted_wi_with_resume_record_is_not_a_deferred_candidate(flow: _Flow) 
     worktree = pathlib.Path(lane["worktree"])
     git_repository.run_git(worktree, "commit", "--allow-empty", "--quiet", "-m", f"fix: 採用後の修正\n\nWI: {deferred}")
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    code, checked, err = _integrate(flow, lane, head, *leave, "--restart-review", "--check-only")
-    assert code == 0 and checked["passed"], err
+    code, checked, err = _integrate(flow, lane, head, *leave, "--check-only")
+    assert code == 0 and checked["check_only"], err
 
 
 @pytest.mark.cpu_limit(3.0, reason="実装が統合先に入った後にinboxへ戻したAWIを割当に残し、次の統合前照合を正規CLIで確かめる。")
@@ -192,8 +145,8 @@ def test_inbox_wi_whose_resume_commit_is_in_target_is_not_a_deferred_candidate(f
     worktree = pathlib.Path(lane["worktree"])
     git_repository.run_git(worktree, "commit", "--allow-empty", "--quiet", "-m", "fix: 別の修正")
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    code, checked, err = _integrate(flow, lane, head, *leave, "--restart-review", "--check-only")
-    assert code == 0 and checked["passed"], err
+    code, checked, err = _integrate(flow, lane, head, *leave, "--check-only")
+    assert code == 0 and checked["check_only"], err
 
 
 @pytest.mark.cpu_limit(3.0, reason="統合範囲に実装を持つinboxの延期候補を割当に置き、統合前照合の拒否を正規CLIで確かめる。")
@@ -212,9 +165,9 @@ def test_inbox_wi_whose_resume_commit_is_in_integration_range_is_rejected(flow: 
 
 @pytest.mark.cpu_limit(
     4.0,
-    reason="延期の再開記録が公開済みのcommitを指す統合を、統合前と報告の受理で同じ理由で拒否するかを正規CLIで確かめる。",
+    reason="延期の再開記録が公開済みのcommitを指す統合を、事前の確認と本実行で同じ理由で拒否するかを正規CLIで確かめる。",
 )
-def test_integration_requires_resume_record_before_integrated_report(flow: _Flow) -> None:
+def test_integration_requires_resume_record_of_deferred_wi(flow: _Flow) -> None:
     deferred, lane, leave, _ = _deferred_lane(flow)
     base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
@@ -226,11 +179,9 @@ def test_integration_requires_resume_record_before_integrated_report(flow: _Flow
         assert lane_deferred.DEFERRED_PROBLEMS_REASON in err and "atk wi record-observation" in err, err
     _observation_resume(flow, deferred, fixed)
     code, checked, err = _integrate(flow, lane, fixed, *leave, "--check-only")
-    assert code == 0 and checked["passed"] and "warnings" not in checked, err
+    assert code == 0 and checked["check_only"], err
     code, integrated, err = _integrate(flow, lane, fixed, *leave)
     assert code == 0 and integrated["phase"] == "finalized", err
-    owner = pathlib.Path(lane["record_path"])
-    _integrated_report(flow, owner, lane["lane"], integrated["integrated_head"], deferred, fixed)
 
 
 @pytest.mark.cpu_limit(
@@ -294,7 +245,7 @@ def test_partial_records_do_not_skip_deferred_metadata(flow: _Flow, no_merge: bo
     _observation_resume(flow, deferred, implemented, earliest="2099-01-01T00:00:00+09:00")
     if no_merge:
         git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", head)
-    options = ("--continue", partial, "--return", returned, *(("--no-merge",) if no_merge else ()))
+    options = ("--continue", partial, "--return", returned)
     _finalize(flow, lane, head, *options)
     saved = json.loads(pathlib.Path(lane["record_path"]).read_text(encoding="utf-8"))["integration"]
     assert saved["results"]["deferred-observation-metadata"]["removed_merge_branches"] == {deferred: "fix/deferred"}

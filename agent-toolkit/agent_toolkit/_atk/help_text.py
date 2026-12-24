@@ -50,13 +50,12 @@ ROOT_EPILOG += """
   結果・通知を待つ:
     通常の委譲元は atk agents wait --help。MCPのlist・showは状態照会であり、結果回収ではない。
     process-loopのオーケストレーターはスーパーバイザーの伝言を受け取る。atk agents waitは使わない。
-    レーン担当が自分の委譲先を待つ場合は通常の委譲元と同じ。自身の相の報告は atk lane report --help。
+    レーン担当が自分の委譲先を待つ場合は通常の委譲元と同じ。
   レーンを作る: atk lane create --help で入力を調べる。process-loopのオーケストレーターは
     atk lane create … で作る。process-wiのレーン準備は
     agent-toolkit:process-wi を参照。レーン担当や通常の委譲元というだけでは作成役にならない。
-  レーンを公開担当へ渡す: atk lane handoff --help
-  レーンを統合する: atk lane integrate --help。実行レビューを収束させたレーン担当が、許可を待たずに
-    実行する。オーケストレーター・通常の委譲元は担当に代わって統合しない。
+  レーンの仕上がりを渡す: atk lane submit --help。実行レビューを収束させたレーン担当が、許可を待たずに
+    実行する。オーケストレーター・通常の委譲元は担当に代わって実行しない。
 
 役割の定義: agent-toolkit:process-loop、agent-toolkit:delegate/roles/exec.subagent.md、
 通常の委譲は agent-toolkit:delegate。MCPはホストに登録されたツールと入力スキーマを調べる。
@@ -388,7 +387,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk lane": {
         "summary": "レーン資源の作成と回収を管理する",
-        "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主のセッションに依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備・統合・回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listはすべての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: ローカル資源への書き込む操作（create・recover・delete --discard/--force）は、割当のWIを同一ホストの別のセッションが所有していれば拒否する（--wiの縮小で外す場合は稼働がないことを確認して--forceを付ける。別ホストが所有するWIは通常の--wi縮小で外せる）。統合（integrate）は別ホストを含む他のセッションが所有するWIがあれば拒否し、縮小手順を案内する。操作するセッションは環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",
+        "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主のセッションに依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備し、仕上がりを渡し、回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listはすべての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: ローカル資源への書き込む操作（create・delete --suspend/--discard/--force）は、割当のWIを同一ホストの別のセッションが所有していれば拒否する（--wiの縮小で外す場合は稼働がないことを確認して--forceを付ける。別ホストが所有するWIは通常の--wi縮小で外せる）。submitは別ホストを含む他のセッションが所有するWIがあれば拒否し、縮小手順を案内する。操作するセッションは環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",
         "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --wi <WI>\n  atk lane delete",
     },
     "atk trial-worktree": {

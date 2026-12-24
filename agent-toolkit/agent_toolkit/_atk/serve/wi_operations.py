@@ -10,7 +10,6 @@ import threading
 import typing
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.serve.wi_presentation import _ENTRY_STATES as _ENTRY_STATES
 from agent_toolkit._atk.serve.wi_presentation import MARKDOWN as MARKDOWN
 from agent_toolkit._atk.serve.wi_presentation import PERIOD_WEEKS as PERIOD_WEEKS
@@ -38,7 +37,7 @@ from agent_toolkit._atk.serve.wi_presentation import _terminal_processing_time a
 from agent_toolkit._atk.serve.wi_presentation import _uwi_answer as _uwi_answer
 from agent_toolkit._atk.serve.wi_presentation import _without_source_frontmatter as _without_source_frontmatter
 from agent_toolkit._atk.wi import add as awi_add
-from agent_toolkit._atk.wi import attachments, frontmatter
+from agent_toolkit._atk.wi import attachments, entry_index, frontmatter
 from agent_toolkit._atk.wi import background_sync as wi_background_sync
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import branches as wi_branches

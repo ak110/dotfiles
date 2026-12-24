@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import pathlib
-import shutil
 
 import pytest
 
@@ -12,7 +11,7 @@ from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
 )
-from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, allow_lanes
+from agent_toolkit._testing.lane_support import _create, _invoke
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -121,38 +120,6 @@ def test_target_untracked_conflicting_with_rename_destination_is_rejected(
     assert path.read_text(encoding="utf-8") == "担当外\n"
 
 
-def test_composed_candidate_checks_target_untracked_against_candidate_diff(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, record, _worktree, source_head = _prepare(tmp_path, monkeypatch, capsys, {"work.txt": "成果\n"})
-    allow_lanes(monkeypatch, 3)
-    code, candidate, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, lane_id="lane-02")
-    assert code == 0, stderr
-    tree = pathlib.Path(candidate["worktree"])
-    git_repository.run_git(tree, "merge", "--ff-only", source_head)
-    _put(tree, "composed/part.txt", "合成\n")
-    head = git_repository.commit_all(tree, "合成")
-    base = git_repository.git_output(repo, "rev-parse", "HEAD")
-    args = (*_integration_args(record, repo, head), "--candidate-record", candidate["record_path"])
-    blocking = _put(repo, "composed", "担当外\n")
-
-    code, _result, stderr = _invoke(capsys, *args)
-
-    assert code == 2 and "'composed'" in stderr, stderr
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
-    blocking.unlink()
-    nested = git_repository.init_repository(repo / "composed", files={"own.txt": "別のリポジトリ\n"}, commit_message="入れ子")
-    code, _result, stderr = _invoke(capsys, *args)
-    assert code == 2 and "'composed/'" in stderr, stderr
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
-    assert not (nested / "part.txt").exists()
-    shutil.move(nested, tmp_path / "moved-composed")
-    unrelated = _put(repo, "composed.bak", "担当外\n")
-    code, result, stderr = _invoke(capsys, *args)
-    assert code == 0 and result["integrated_head"] == head, stderr
-    assert unrelated.read_text(encoding="utf-8") == "担当外\n"
-
-
 @pytest.mark.parametrize(("changed", "conflict"), [("vendor/new.txt", True), ("vendor2/x", False)])
 def test_target_untracked_nested_repository_is_checked_as_directory(
     tmp_path: pathlib.Path,
@@ -179,14 +146,14 @@ def test_target_untracked_nested_repository_is_checked_as_directory(
     assert not git_repository.git_output(nested, "status", "--porcelain=v1", "--untracked-files=all")
 
 
-def test_no_merge_ignores_target_untracked_files(
+def test_integrated_head_ignores_target_untracked_files(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record, _worktree, head = _prepare(tmp_path, monkeypatch, capsys, {"a/b": "成果\n"})
     git_repository.run_git(repo, "merge", "--ff-only", head)
     files = [_put(repo, name, "担当外\n") for name in ("a/c", "abc")]
 
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head), "--no-merge")
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
 
     assert code == 0 and result["phase"] == "finalized", stderr
     saved = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
@@ -219,11 +186,8 @@ def test_target_tracked_and_staged_changes_are_still_rejected(
     else:
         _put(repo, "staged.txt", "ステージ済み\n")
         git_repository.run_git(repo, "add", "staged.txt")
-    extra = ("--no-merge",) if no_merge else ()
 
-    code, _result, stderr = _invoke(
-        capsys, *_integration_args(record, repo, head), *extra, "--force", "--reason", "誤判定の回避"
-    )
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, head), "--force", "--reason", "誤判定の回避")
 
     assert code == 2 and f"統合作業ツリーに未commitまたは未追跡の変更がある: {repo}" in stderr, stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == before
@@ -238,9 +202,8 @@ def test_lane_worktree_untracked_files_are_still_rejected(
         git_repository.run_git(repo, "merge", "--ff-only", head)
     before = git_repository.git_output(repo, "rev-parse", "HEAD")
     _put(worktree, "unrelated.txt", "レーンの未追跡\n")
-    extra = ("--no-merge",) if no_merge else ()
 
-    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, head), *extra)
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
 
     assert code == 2 and f"統合作業ツリーに未commitまたは未追跡の変更がある: {worktree}" in stderr, stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == before

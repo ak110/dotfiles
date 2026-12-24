@@ -15,6 +15,7 @@ from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import periodic, snapshot
+from agent_toolkit._atk.wi import assignments
 from agent_toolkit._common import private_notes
 from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes, write_wi
 
@@ -145,15 +146,10 @@ def test_snapshot_includes_recent_partial_integration_and_its_verification(
     data = snapshot.collect(sup_dir, notes, now=now)
     assert data["lanes"] is not None and data["recent_integrated_lanes"] is not None
     assert [row["lane"] for row in data["recent_integrated_lanes"]] == ["lane-05"]
-    active = next(row for row in data["lanes"] if row["lane"] == "lane-05")["timeline"]
     (latest,) = data["recent_integrated_lanes"]
-    assert active["ready_to_integrated_running"] is True and active["ready_to_integrated_seconds"] == 900
-    assert latest["timeline"]["ready_to_integrated_running"] is False
-    assert latest["timeline"]["ready_to_integrated_seconds"] == 2700
     assert latest["timeline"]["stages"][-1]["phase"] == "integrated"
     lines = _attached_timeline(data, "lane-05")
-    assert "統合時検証 2回・失敗 1回（" in lines[-1]
-    assert "統合準備から統合まで 45分" in lines[-1]
+    assert "取り込みの検証 2回・失敗 1回（" in lines[-1]
 
     event = sup_dir / "events" / "2.md"
     reports = (lanes_dir / "reports").glob("lane-05-*.json")
@@ -163,7 +159,7 @@ def test_snapshot_includes_recent_partial_integration_and_its_verification(
     recent = snapshot.collect(sup_dir, notes, now=now)["recent_integrated_lanes"]
     assert recent is not None
     (retired,) = recent
-    assert retired["registration"] == "retired" and retired["timeline"]["ready_to_integrated_seconds"] == 2700
+    assert retired["registration"] == "retired"
     assert retired["timeline"]["stages"][-1]["phase"] == "integrated"
 
 
@@ -215,7 +211,7 @@ def test_queue_reassessment_lists_every_kind_of_unassigned_work(
 ) -> None:
     notes, directory, now = _case(tmp_path, monkeypatch)
     monkeypatch.setattr(private_notes, "default_private_notes", lambda *_args: notes)
-    monkeypatch.setattr(loop_judgment, "lane_wis", dict)
+    monkeypatch.setattr(assignments, "lane_wis", dict)
     write_wi(
         notes / "2026" / "12" / "20261207-100010-001.md",
         frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: processing",
@@ -236,11 +232,11 @@ def test_queue_reassessment_lists_every_kind_of_unassigned_work(
 def test_queue_distinguishes_lane_assignment_before_processing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes, directory, now = _case(tmp_path, monkeypatch)
     registered = frozenset({"20261207-100200-001.md", "20261207-100300-001.md"})
-    monkeypatch.setattr(loop_judgment, "lane_wis", lambda: {"lane": registered})
+    monkeypatch.setattr(assignments, "lane_wis", lambda: {"lane": registered})
     (line,) = _queue_lines(directory, notes, now)
     assert "通常1件（最古20261207-100550-001.md）" in line
     assert all(name not in line for name in registered)
-    monkeypatch.setattr(loop_judgment, "lane_wis", lambda: None)
+    monkeypatch.setattr(assignments, "lane_wis", lambda: None)
     queue = snapshot.scan_queue(notes, now, snapshot.scan_entries(notes))
     assert queue is not None and queue["unassigned"] is None, "レーンの登録を読めない時は0件と区別する"
 
@@ -253,7 +249,7 @@ def test_efficiency_linked_wi_persists_in_queue_until_started_or_closed(
     pyfltr: allow-comment
     """
     notes, directory, now = _case(tmp_path, monkeypatch)
-    monkeypatch.setattr(loop_judgment, "lane_wis", dict)
+    monkeypatch.setattr(assignments, "lane_wis", dict)
     target = "20261207-100200-001.md"
 
     parser = argparse.ArgumentParser()

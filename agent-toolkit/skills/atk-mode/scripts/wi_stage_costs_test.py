@@ -725,9 +725,7 @@ def test_weekly_quota_counts_only_values_observed_in_the_period(tmp_path: pathli
     assert weekly_quota_percent_used(tmp_path, period[0], period[1], []) == {"claude": 2.0}
 
 
-def test_quota_efficiency_reports_model_quota_and_integration_ready(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_quota_efficiency_reports_model_quota(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     homes = {name: tmp_path / name for name in ("state", "claude", "codex")}
     notes = tmp_path / "notes"
     since = "2026-12-06T00:00:00Z"
@@ -744,7 +742,6 @@ def test_quota_efficiency_reports_model_quota_and_integration_ready(
         [
             model,
             _usage(at_1, 10, 11),
-            _report(at_1, LANE, "integration_ready"),
             _finalized(at_2, LANE, [WI_1, WI_2]),
         ],
     )
@@ -774,8 +771,6 @@ def test_quota_efficiency_reports_model_quota_and_integration_ready(
     qe = result["quota_efficiency"]
     assert qe["adopted"] == 2
     assert qe["adopted_per_3h"] == pytest.approx(1.0)
-    assert qe["integration_ready_count"] == 1
-    assert qe["wis_per_integration_ready"] == pytest.approx(2.0)
     assert qe["weekly_quota_percent_used"] == {"codex": 2.0}
     assert qe["by_model"]["gpt-6.3-astra"]["adopted_per_weekly_percent"] == pytest.approx(1.0)
 

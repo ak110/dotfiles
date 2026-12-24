@@ -162,7 +162,8 @@ def _supervisor(tmp_path: pathlib.Path, ops: FakeOps) -> sv.Supervisor:
 
 
 def test_audit_failure_reason_is_redacted_in_state_and_status(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    from agent_toolkit._atk.loop import cli, state_file
+    from agent_toolkit._atk.loop import cli
+    from agent_toolkit._atk.loop_state import state_file
 
     supervisor = _supervisor(tmp_path, ops)
     supervisor.state.audit_started_at = NOW

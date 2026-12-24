@@ -20,10 +20,10 @@ from agent_toolkit._atk import (
     agents_exit_session,
     git_sync_lock,
     lane,
-    lane_activity,
     lane_records,
     managed_temp,
     trial_worktree,
+    worktree_usage,
 )
 from agent_toolkit._atk.managed_temp import auto_sweep
 from agent_toolkit._atk.serve import wi_operations
@@ -53,7 +53,7 @@ def _published_main(repo: pathlib.Path) -> None:
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
 
 
 @pytest.mark.parametrize("branch", (False, True))
@@ -61,7 +61,7 @@ def test_lane_orphan_cleanup_keeps_registered_trials(tmp_path, monkeypatch, caps
     # 自動掃引と明示回収は同じ掃引ロックを使う。  # pyfltr: allow-comment
     monkeypatch.setattr(auto_sweep, "schedule", lambda _now: None)
     # 試行の走査は共用ホストの無関係なプロセスを見ない。実OS走査はtrial_worktree_testが検証する。  # pyfltr: allow-comment
-    monkeypatch.setattr(lane_activity, "_external_process_paths", lambda **_kwargs: iter(()))
+    monkeypatch.setattr(worktree_usage, "_external_process_paths", lambda **_kwargs: iter(()))
     repo, _registered = _create(tmp_path, monkeypatch, capsys)
     settle(_registered)
     _published_main(repo)
@@ -277,7 +277,7 @@ def test_recover_retains_resources_and_explains_retry_after_ignore_check_failure
         return original(arguments, *args, **kwargs)
 
     monkeypatch.setattr(lane.git_command, "run", fail_ignore)
-    code, held, _stderr = _invoke(capsys, "recover", "--lane", "lane-01")
+    code, held, _stderr = _invoke(capsys, "delete", "--suspend", "--lane", "lane-01")
     assert code == 1 and not held["recovered"]
     reason = held["retained"][0]["reason"]
     assert "git check-ignoreが終了128: fatal: invalid configuration" in reason
@@ -413,7 +413,7 @@ def test_delete_recovers_absent_resources_for_each_registration_state(
     path = pathlib.Path(record["record_path"])
     if state == "recovered":
         partially_integrated(record)
-        code, recovered, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
+        code, recovered, stderr = _invoke(capsys, "delete", "--suspend", "--lane", "lane-01")
         assert code == 0 and recovered["recovered"], stderr
     else:
         git_repository.run_git(repo, "worktree", "remove", "--force", record["worktree"])
@@ -460,7 +460,14 @@ def test_delete_recovers_permissions_before_checking_untracked_work(
         code, _listed, stderr = _invoke(capsys, "delete", "--list")
         assert code == 0, stderr
         assert stat.S_IMODE(locked.stat().st_mode) == 0
-        code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
+        code, result, stderr = _invoke(
+            capsys,
+            *(("delete", "--suspend") if operation == "recover" else (operation,)),
+            "--session-id",
+            "lane-test-session",
+            "--lane",
+            "lane-01",
+        )
         if dirty and operation == "recover":
             assert code == 1, stderr
             assert "未commitまたは未追跡" in result["retained"][0]["reason"]

@@ -217,6 +217,22 @@ MUTANTS = (
     Mutant(
         f"{_ATK}/lane_allocation_interleaving_test.py",
         "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
+        "result-reads-worktree",
+        "性質4: 統合先が成果を含むのに、取り込みが失敗したと返した",
+        ("test_every_interleaving_keeps_lane_allocation_contract[integrate-vs-delete]",),
+        (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
+    ),
+    Mutant(
+        f"{_ATK}/lane_allocation_interleaving_test.py",
+        "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
+        "report-after-release",
+        "性質4: 回収したレーンの仕上がりの記録が、登録の場所に残った",
+        ("test_every_interleaving_keeps_lane_allocation_contract[resume-vs-delete]",),
+        (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
+    ),
+    Mutant(
+        f"{_ATK}/lane_allocation_interleaving_test.py",
+        "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
         "publication-ignores-state",
         "性質6: 処置を終えていないWIのcommitが公開前の照合を通った",
         ("test_every_interleaving_keeps_lane_allocation_contract[integrate-vs-publish]",),
@@ -261,6 +277,27 @@ MUTANTS = (
         "性質10: 組の不足を見逃した",
         ("test_publisher_order[group]",),
         (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
+    ),
+    Mutant(
+        f"{_ATK}/lane_merge_queue_interleaving_test.py",
+        "AGENT_TOOLKIT_MERGE_QUEUE_INTERLEAVINGS_MUTANT",
+        "push-without-lease",
+        "性質12: 入っていた変更が統合先から消えた",
+        ("test_two_workers_never_lose_or_repeat_a_change[other-change]",),
+    ),
+    Mutant(
+        f"{_ATK}/lane_merge_queue_interleaving_test.py",
+        "AGENT_TOOLKIT_MERGE_QUEUE_INTERLEAVINGS_MUTANT",
+        "skip-reread",
+        "性質13: 検証の間に取り消した変更が入った",
+        ("test_two_workers_never_lose_or_repeat_a_change[canceled]",),
+    ),
+    Mutant(
+        f"{_ATK}/lane_merge_queue_interleaving_test.py",
+        "AGENT_TOOLKIT_MERGE_QUEUE_INTERLEAVINGS_MUTANT",
+        "adopt-before-check",
+        "性質14: 入っていないX.mdを採用した",
+        ("test_two_workers_never_lose_or_repeat_a_change[same-changes]",),
     ),
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
@@ -334,24 +371,6 @@ MUTANTS = (
         "AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT",
         "approval-state-ignored",
         "性質1: 承認の回数を超えて許可した",
-    ),
-    Mutant(
-        "scripts/integration_turn_interleaving_test.py",
-        "INTEGRATION_TURN_INTERLEAVINGS_MUTANT",
-        "dead-worker-keeps-turn",
-        "性質13: 順番を持つレーンがないのに、待つレーンが順番を得られない",
-    ),
-    Mutant(
-        "scripts/integration_turn_interleaving_test.py",
-        "INTEGRATION_TURN_INTERLEAVINGS_MUTANT",
-        "newcomer-goes-first",
-        "性質11:",
-    ),
-    Mutant(
-        "scripts/integration_turn_interleaving_test.py",
-        "INTEGRATION_TURN_INTERLEAVINGS_MUTANT",
-        "fix-keeps-turn",
-        "性質13: 順番を持つレーンがないのに、待つレーンが順番を得られない",
     ),
 )
 

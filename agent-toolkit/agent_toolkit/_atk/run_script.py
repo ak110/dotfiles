@@ -32,6 +32,7 @@ SCRIPT_PATHS = {
     "lane-run": pathlib.Path("skills/atk-mode/scripts/lane_run_entry.py"),
     "check-lane-publication": pathlib.Path("agent_toolkit/_atk/lane_publication.py"),
     "publish-candidate": pathlib.Path("agent_toolkit/_atk/lane_publish.py"),
+    "merge-release": pathlib.Path("agent_toolkit/_atk/lane_release.py"),
     "verify-command": pathlib.Path("agent_toolkit/_atk/run_command.py"),
     "multi-turn-trials": pathlib.Path("skills/atk-mode/scripts/multi_turn_trials.py"),
     "wait-compaction-context": pathlib.Path("skills/atk-mode/scripts/wait_compaction_context.py"),

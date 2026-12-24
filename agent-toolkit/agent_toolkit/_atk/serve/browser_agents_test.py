@@ -11,7 +11,8 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import usage_refresh
-from agent_toolkit._atk.serve import remote, sessions_local, sessions_remote
+from agent_toolkit._atk.serve import sessions_local, sessions_remote
+from agent_toolkit._atk.ssh import remote
 from agent_toolkit._common import session_activity, session_layout, session_registry, state_paths
 from agent_toolkit._testing.agents_server_commands_support import (
     _agent_row_status,

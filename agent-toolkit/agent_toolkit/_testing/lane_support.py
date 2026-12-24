@@ -18,7 +18,13 @@ def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, dict[s
         atk.main(["lane", *args])
     output = capsys.readouterr()
     assert isinstance(ended.value.code, int)
-    return ended.value.code, json.loads(output.out) if output.out.strip() else {}, output.err
+    result = json.loads(output.out) if output.out.strip() else {}
+    if args[0] == "submit" and "report" in result:
+        # 応答にない統合の途中経過も試すため、登録に残る状態を合わせて返す。  pyfltr: allow-comment
+        found = [json.loads(path.read_text(encoding="utf-8")) for path in lane_records.find_records(result["lane_id"])]
+        states = [record["integration"] for record in found if "integration" in record]
+        result |= next((state for state in states if state.get("integrated_head") == result.get("integrated_head")), {})
+    return ended.value.code, result, output.err
 
 
 def lane_wi(lane_id: str = "lane-01") -> str:

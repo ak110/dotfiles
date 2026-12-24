@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_activity, lane_records
+from agent_toolkit._atk import lane_records, worktree_usage
 from agent_toolkit._atk.wi import lease as wi_lease
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
@@ -42,7 +42,7 @@ def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
     assert not marker.exists()
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     assert "verification-skipped" in result["completed"]
-    assert "--run-verificationが無い" in result["results"]["verification-skipped"]["skipped"]
+    assert "担当が先に検証した先端" in result["results"]["verification-skipped"]["skipped"]
 
     (worktree / "next.txt").write_text("次", encoding="utf-8")
     head2 = git_repository.commit_all(worktree, "追加成果\n\nWI: 20261023-000000-001.md")
@@ -172,7 +172,7 @@ def test_integrate_force_bypasses_trailer_and_reviewed_head_but_keeps_dirty_tree
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == second
 
 
-def test_manual_merge_then_report_force_allows_normal_lane_delete(
+def test_submit_after_a_manual_merge_settles_the_wi_and_allows_delete(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
@@ -183,50 +183,16 @@ def test_manual_merge_then_report_force_allows_normal_lane_delete(
     (worktree / "manual.txt").write_text("手動統合", encoding="utf-8")
     head = git_repository.commit_all(worktree, f"手動統合\n\nWI: {wi}")
 
-    report_path = _write_json(
-        tmp_path / "report.json",
-        {
-            "lane_id": "lane-01",
-            "phase": "integrated",
-            "head": head,
-            "integrated_head": head,
-            "summary": "手動統合完了",
-            "outcome": {
-                "plans": [],
-                "adopted": [wi],
-                "rejected": [],
-                "deferred": [],
-                "agent_docs": [],
-                "agent_docs_total": [],
-            },
-        },
-    )
-    code, _, stderr = _invoke(capsys, "report", "--record", record["record_path"], "--file", str(report_path), "--force")
-    assert code == 1 and "integrated_headを含まない" in stderr
-
     git_repository.run_git(repo, "merge", "--ff-only", head)
-    code, _, stderr = _invoke(capsys, "report", "--record", record["record_path"], "--file", str(report_path))
-    assert code == 1 and "所有登録の統合が完了していない" in stderr
-
-    code, reported, stderr = _invoke(
-        capsys,
-        "report",
-        "--record",
-        record["record_path"],
-        "--file",
-        str(report_path),
-        "--force",
-        "--reason",
-        "コマンド不具合のため手動統合",
-    )
-    assert code == 0 and reported["phase"] == "integrated", stderr
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
+    assert code == 0 and result["phase"] == "finalized", stderr
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert stored["integration"]["phase"] == "finalized"
-    assert stored["treatments"] == {wi: "adopt"}
+    assert stored["treatments"] == {wi: "done"}
     assert lane_records.allocation(stored)["integrated"] is True
 
     wi_entry_files.entry_path(notes, wi, state="processing").unlink()
-    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_kw: None)
+    monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_kw: None)
     code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
 
@@ -243,37 +209,30 @@ def test_next_integration_follows_manual_integration(
     (worktree / "manual.txt").write_text("手動統合", encoding="utf-8")
     head = git_repository.commit_all(worktree, "手動統合")
     git_repository.run_git(repo, "merge", "--ff-only", head)
-    lists = {"plans": [], "adopted": [lane_wi()], "rejected": [], "deferred": [], "agent_docs": [], "agent_docs_total": []}
-    heads = {"head": head, "integrated_head": head}
-    report = _write_json(
-        tmp_path / "report.json",
-        {"lane_id": "lane-01", "phase": "integrated", "summary": "手動統合", "outcome": lists, **heads},
-    )
-    args = ("report", "--record", str(record_path), "--file", str(report), "--force")
-    code, _, stderr = _invoke(capsys, *args)
-    assert code == 0, stderr
+    # 古い版が、手動の統合を報告の時に整合させて書いた記録。  pyfltr: allow-comment
+    stored = json.loads(record_path.read_text(encoding="utf-8"))
+    rows: dict[str, Any] = {"wis": [{"name": lane_wi(), "treatment": "adopt"}]}
     if legacy:
-        stored = json.loads(record_path.read_text(encoding="utf-8"))
-        rows = [{"name": lane_wi(), "commands": [["atk", "wi", "adopt", lane_wi()]]}]
-        del stored["integration"]["input"]["wis"], stored["treatments"]
-        stored["integration"]["input"]["manifest"] = {
-            "plans": [],
-            "wis": rows,
-            "processed_wis": [lane_wi()],
-            "verification": [],
-        }
+        commands = [{"name": lane_wi(), "commands": [["atk", "wi", "adopt", lane_wi()]]}]
+        rows = {"manifest": {"plans": [], "wis": commands, "processed_wis": [lane_wi()], "verification": []}}
         stored["processed_wis"] = [lane_wi()]
-        _write_json(record_path, stored)
-    before = record_path.read_bytes()
-    code, _, stderr = _invoke(capsys, *args)
-    assert code == 0 and record_path.read_bytes() == before, stderr
+    stored["integration"] = {
+        "phase": "finalized",
+        "completed": [],
+        "old_head": head,
+        "new_head": head,
+        "integrated_head": head,
+        "verified_base": record["initial_head"],
+        "input": {"reviewed_head": head, "target": str(repo), "branch": "main", "no_merge": False, **rows},
+    }
+    _write_json(record_path, stored)
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 0 and result["phase"] == "finalized", stderr
 
     (worktree / "next.txt").write_text("次の成果", encoding="utf-8")
     next_head = git_repository.commit_all(worktree, "次の成果")
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, next_head), "--check-only")
-    assert code == 0 and result["passed"] and result["reviewed_head"] == next_head, stderr
+    assert code == 0 and result["check_only"], stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
 
 
@@ -292,7 +251,7 @@ def test_lane_delete_force_releases_corrupted_record_and_keeps_foreign_lease_gua
 
     dirty_file = worktree / "uncommitted.txt"
     dirty_file.write_text("未保存の作業", encoding="utf-8")
-    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_kw: None)
+    monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_kw: None)
     code, held_dirty, stderr = _invoke(
         capsys, "delete", "--record", str(record_path), "--force", "--reason", "未commit保護テスト"
     )
@@ -323,7 +282,7 @@ def test_lane_delete_force_detach_preserves_unmerged_branch_without_discard(
     twin_path.write_text(json.dumps(twin, ensure_ascii=False), encoding="utf-8")
     git_repository.run_git(worktree, "checkout", "--detach", "HEAD")
 
-    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_kw: None)
+    monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_kw: None)
     code, deleted, stderr = _invoke(capsys, "delete", "--record", str(record_path), "--force", "--reason", "共有登録解除テスト")
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
     assert record["branch"] in lane_records.branches(repo)

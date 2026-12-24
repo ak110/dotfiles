@@ -12,10 +12,10 @@ import pytest
 from agent_toolkit import atk as atk_cli
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
-from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import periodic, publication_scope, snapshot, supervisor_records
-from agent_toolkit._atk.serve import entry_index, process_loop_status
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.loop import periodic, snapshot, supervisor_records
+from agent_toolkit._atk.loop_state import publication_scope
+from agent_toolkit._atk.serve import process_loop_status
+from agent_toolkit._atk.wi import assignments, entry_index, frontmatter
 from agent_toolkit._testing.process_loop_snapshot_support import (
     configure_repository,
     init_notes,
@@ -66,8 +66,6 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert lane["age_seconds"] == 5400
     assert lane["latest_report_phase"] == "integration_ready"
     assert lane["latest_report_age_seconds"] == 300
-    assert lane["integration_ready"] is True
-    assert lane["integration_ready_count"] == 2
 
     assert data["resources"]["verification_queue"] == {"capacity": 2, "waiting": 3, "oldest_wait_seconds": 950}
     assert data["resources"]["cpu_load"] == {"load1": 12.5, "cpus": 6}
@@ -78,48 +76,7 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert "- github.com/ak110/dotfiles: 未割当1件、レーンに割り当て済み2件。レーン 使用中3/上限1（" in text
     assert "レーンごとの工程:\n- lane-01 " in text
     assert "未達積残 2件（最古 30分前）" in text
-    assert "統合待ち" in text
-    assert "統合準備2回" in text
     assert "load1 12.50 / 6コア" in text
-
-
-@pytest.mark.parametrize("kind", ["context_handoff", "external_wait", "other"])
-def test_snapshot_cli_distinguishes_the_latest_blocker(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], kind: str
-) -> None:
-    now = 1_796_640_000
-    sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
-    reports = lane_records.record_directory("/tmp/dotfiles/.git", "develop") / "reports"
-    handoff = {
-        "lane_id": "lane-01",
-        "phase": "blocked",
-        "head": "a" * 40,
-        "summary": "次の担当へ引き継ぐ",
-        "blocker": {"kind": kind, "detail": "表示しない詳細"},
-    }
-    (reports / f"lane-01-{(now - 10) * 1_000_000_000}-blocked.json").write_text(json.dumps(handoff), encoding="utf-8")
-    future = {**handoff, "blocker": {"kind": "other", "detail": "未来の報告"}}
-    (reports / f"lane-01-{(now + 10) * 1_000_000_000}-blocked.json").write_text(json.dumps(future), encoding="utf-8")
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
-    collect = snapshot.collect
-    monkeypatch.setattr(snapshot, "collect", lambda: collect(sup_dir, tmp_path / "missing-notes", now=now))
-
-    with pytest.raises(SystemExit) as json_exit:
-        atk_cli.main(["wi", "process-loop", "snapshot", "--json"])
-    assert json_exit.value.code == 0
-    data = json.loads(capsys.readouterr().out)
-    lane = data["lanes"][0]
-    assert lane["latest_report_phase"] == "blocked"
-    assert lane["timeline"]["stages"][-1].get("blocker_kind") == (None if kind == "other" else kind)
-
-    with pytest.raises(SystemExit) as text_exit:
-        atk_cli.main(["wi", "process-loop", "snapshot"])
-    assert text_exit.value.code == 0
-    output = capsys.readouterr().out
-    for displayed in ("context_handoff", "external_wait"):
-        assert (f"blocked ({displayed})" in output) is (kind == displayed)
-    assert "表示しない詳細" not in output
 
 
 def test_queue_separates_unstarted_ready_from_processing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -173,8 +130,6 @@ def test_merge_items_of_another_publisher_wait_apart(tmp_path: pathlib.Path, mon
     assert before is not None and after is not None
     assert before["unassigned"] is not None and after["unassigned"] is not None
     assert after["unassigned"]["マージ用"]["count"] == before["unassigned"]["マージ用"]["count"] + 1
-    assert after["merge_wait_entries"] is not None and "20261207-140000-001.md" not in after["merge_wait_entries"]
-    assert "20261207-140000-002.md" in after["merge_wait_entries"]
     assert after["merge_elsewhere"] == {"count": 1, "oldest": "20261207-140000-001.md"}
     assert "公開担当の取り込み待ち: マージ用 1件（最古 20261207-140000-001.md）" in snapshot.format_text(data)
 
@@ -391,15 +346,15 @@ def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path
         path.write_text(f"{label}\n報告: {gone}/lane-09-{(now - offset) * 1_000_000_000}-{phase}.json\n", encoding="utf-8")
         os.utime(path, (now - offset, now - offset))
 
-    event("2.md", "plan_ready", 7200, "計画作成完了")
-    event("3.md", "integration_ready", 3600, "統合準備完了")
+    event("2.md", "plan_ready", 7200, "計画の報告")
+    event("3.md", "integration_ready", 3600, "統合前の報告")
     event("4.md", "integrated", 600, "統合完了")
     old = sup_dir / "events" / "5.md"
     old.write_text(f"統合完了\n報告: {gone}/lane-08-{(now - 20000) * 1_000_000_000}-integrated.json\n", encoding="utf-8")
     os.utime(old, (now - 20000, now - 20000))
     registered = sup_dir / "events" / "6.md"
     registered.write_text(
-        f"統合準備完了\n報告: {gone}/lane-01-{(now - 300) * 1_000_000_000}-integration_ready.json\n", encoding="utf-8"
+        f"統合前の報告\n報告: {gone}/lane-01-{(now - 300) * 1_000_000_000}-integration_ready.json\n", encoding="utf-8"
     )
 
     data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
@@ -409,7 +364,6 @@ def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path
     retired = data["recent_integrated_lanes"][0]
     assert retired["registration"] == "retired"
     assert retired["timeline"]["integrated_at"] == now - 600
-    assert retired["timeline"]["ready_to_integrated_seconds"] == 3000
     assert [stage["phase"] for stage in retired["timeline"]["stages"]] == [
         "started",
         "plan_ready",
@@ -419,13 +373,10 @@ def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path
     text = snapshot.format_text(data)
     assert "- lane-09 [登録回収済み] WI ?件 / " in text
     assert "起動から統合まで 未記録" in text
-    assert "統合準備から統合まで 50分" in text
 
 
-def test_retired_lane_without_ready_report_shows_unrecorded_counts(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """統合の報告だけが残る回収済みレーンは、統合時刻を示し、統合準備とレビューの回数を未記録とする。  pyfltr: allow-comment"""
+def test_retired_lane_without_metrics_shows_unrecorded_counts(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """統合の報告だけが残る回収済みレーンは、統合時刻を示し、レビューの回数を未記録とする。  pyfltr: allow-comment"""
     now = 1_796_640_000
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
@@ -440,13 +391,10 @@ def test_retired_lane_without_ready_report_shows_unrecorded_counts(
     assert data["recent_integrated_lanes"] is not None
     (retired,) = data["recent_integrated_lanes"]
     assert retired["timeline"]["integrated_at"] == now - 600
-    assert retired["integration_ready_count"] is None
-    assert retired["timeline"]["integration_ready_count"] is None
     assert retired["timeline"]["review_count"] is None
     text = snapshot.format_text(data)
-    assert "統合準備 未記録 / " in text
     assert "実行レビュー 未記録" in text
-    assert "統合準備 0回" not in text and "実行レビュー 0回" not in text
+    assert "実行レビュー 0回" not in text
 
 
 def test_partially_integrated_lane_with_remaining_wis_is_counted_as_active(
@@ -480,7 +428,7 @@ def test_partially_integrated_lane_with_remaining_wis_is_counted_as_active(
     assert sorted(lane["lane"] for lane in data["lanes"]) == ["lane-01", "lane-05"]
     lane = next(lane for lane in data["lanes"] if lane["lane"] == "lane-05")
     assert lane["wi_count"] == 2
-    judged = loop_judgment.lane_wis()
+    judged = assignments.lane_wis()
     assert judged is not None
     judged_lanes = {pathlib.Path(key.rsplit(":", 1)[0]).stem for key in judged}
     assert "lane-05" in judged_lanes
