@@ -464,8 +464,8 @@ async def test_answer_rebase_in_progress_shows_recovery(
     alert_text = await alert.inner_text()
     notes_path = str(harness.root)
     quoted_notes = f"'{notes_path.replace("'", "''")}'" if sys.platform == "win32" else shlex.quote(notes_path)
-    for operation in ("--continue", "--abort"):
-        assert f"`git -C {quoted_notes} -c submodule.recurse=false rebase {operation}`" in alert_text
+    assert "`atk wi commit`" in alert_text
+    assert f"`git -C {quoted_notes} -c submodule.recurse=false rebase --abort`" in alert_text
     assert "開き直して" not in alert_text
     assert await field.input_value() == "解消後に保存する回答"
 

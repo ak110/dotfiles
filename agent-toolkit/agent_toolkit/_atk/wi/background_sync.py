@@ -18,9 +18,9 @@ from collections.abc import Generator
 
 import filelock
 
-from agent_toolkit._atk import git_sync, outcome
+from agent_toolkit._atk import config_shared_merge, git_sync, git_sync_diagnostics, outcome
 from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_MIGRATION_MESSAGE
-from agent_toolkit._atk.wi import sync
+from agent_toolkit._atk.wi import restore, sync
 from agent_toolkit._common import display_time, inherited_venv, network_failures, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
@@ -271,6 +271,7 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
         stop = PERIODIC_STOP.get()
         with _worker_lock(notes, stop):
             sync.ensure_mutation_allowed(notes)
+            restore.save_interrupted(notes)
             remote, ref, tracking = _upstream_refs(notes)
             before = git.output(["rev-parse", tracking], notes)
             objects = _ordinary_objects(notes) if stop is not None else None
@@ -371,13 +372,15 @@ def _rebase(notes: pathlib.Path, status: pathlib.Path, upstream: str, last_fetch
         return False
     try:
         if not git_sync.keep_remote_initial_file(notes, SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_MIGRATION_MESSAGE):
-            git.run(["-c", "submodule.recurse=false", "rebase", upstream], cwd=notes, check=True, capture_output=True)
+            git.run([*git_sync.REBASE, upstream], cwd=notes, check=True, capture_output=True)
     except subprocess.CalledProcessError:
         if not git_sync.is_rebase_in_progress(notes):
             raise
         if git_sync.continue_mergeable_rebase(notes):
             return True
-        _report(status, "recovery-required", last_fetch=last_fetch, reason="private-notesのrebaseを完了できない")
+        names = "、".join(config_shared_merge.conflicts(notes) or ())
+        reason = "private-notesのrebaseを完了できない" + (f"（競合: {names}）" if names else "")
+        _report(status, "recovery-required", last_fetch=last_fetch, reason=reason)
         return False
     return True
 
@@ -488,7 +491,9 @@ def warn_if_unhealthy(notes: pathlib.Path) -> bool:
     problem = "手動回復が必要" if status["state"] == "recovery-required" else "通信または同期に失敗"
     outcome.report_warning(
         f"以前のprivate-notes同期が未回復（{problem}、{when}）: {status.get('reason') or '原因不明'}",
-        next_action=f"git -C {notes} statusで原因を確認し、解消後に atk wi pull または atk wi commit を実行してください",
+        next_action=git_sync_diagnostics.rebase_next_action(notes)
+        if git_sync.is_rebase_in_progress(notes)
+        else f"git -C {notes} statusで原因を確認し、解消後に atk wi pull または atk wi commit を実行してください",
     )
     return True
 
