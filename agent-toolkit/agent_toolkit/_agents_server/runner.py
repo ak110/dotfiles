@@ -186,7 +186,7 @@ class RunnerManager(AgentsServerManager):
         collected = False
         for child in [key for key in session.live_child_session_ids if agents_db.is_agent_id(key)]:
             row = agents_db.agent(self._connection, child)
-            if row is not None and (row["state"] in agents_db.OPEN_STATES or agents_db.open_requests(self._connection, child)):
+            if row is not None and agents_db.working(self._connection, row):
                 continue
             session.live_child_session_ids.discard(child)
             if agents_db.pending_reports(self._connection, [child]):

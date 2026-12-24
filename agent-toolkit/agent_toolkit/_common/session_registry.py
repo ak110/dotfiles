@@ -162,6 +162,13 @@ def resolve_conversation(
     return resolution
 
 
+_RUNNER_RESOLUTIONS = {
+    Phase.STOPPED: Resolution.RELEASED,
+    Phase.RUNNING: Resolution.RUNNING,
+    Phase.ENDED: Resolution.TERMINAL,
+}
+
+
 def _resolve_runner_agent(agent_id: str, state_root: pathlib.Path | None) -> SessionResolution:
     """runnerで動く担当は登録簿に書かれないため、同じ形の解決結果をDBの状態から返す。  pyfltr: allow-comment"""
     if not agents_db.exists(state_root):
@@ -171,13 +178,7 @@ def _resolve_runner_agent(agent_id: str, state_root: pathlib.Path | None) -> Ses
         if selected is None:
             return SessionResolution(Resolution.MISSING)
         row = agents_db.public_row(connection, selected)
-        state = (
-            Resolution.RELEASED
-            if selected["state"] == "closed"
-            else Resolution.RUNNING
-            if agents_db.working(connection, selected)
-            else Resolution.TERMINAL
-        )
+        state = _RUNNER_RESOLUTIONS[agents_db.phase(connection, selected)]
     return SessionResolution(
         state,
         parse_resume_info(row),

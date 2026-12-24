@@ -26,6 +26,7 @@ from agent_toolkit._atk import lane_records, lane_workers, managed_temp
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
 from agent_toolkit._common import (
     agents_db,
+    agents_db_storage,
     delegated_session,
     message_format,
     session_registry,
@@ -180,7 +181,7 @@ async def test_kill_result_survives_a_runner_that_stops_before_the_end(
 async def test_agent_survives_a_long_write_of_another_process(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(agents_db, "WRITE_WAIT_SECONDS", 0.3)
+    monkeypatch.setattr(agents_db_storage, "WRITE_WAIT_SECONDS", 0.3)
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
         with agents_db.connect() as writer:

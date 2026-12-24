@@ -46,10 +46,7 @@ def read() -> list[RunnerAgent]:
             "SELECT id, parent_id, cwd, state, conv_id, row, engine_pid, engine_start, updated_at FROM agents"
             " ORDER BY created_at"
         ).fetchall()
-        waiting = {
-            report["agent_id"]
-            for report in connection.execute("SELECT agent_id FROM messages WHERE consumed_at IS NULL AND kind='result'")
-        }
+        waiting = {row["id"] for row in rows if agents_db.result_waiting(connection, row["id"])}
         working = {row["id"] for row in rows if agents_db.working(connection, row)}
         needed = working | _last_results(rows, working)
         return [_agent(connection, row, row["id"] in working, row["id"] in waiting, row["id"] in needed) for row in rows]

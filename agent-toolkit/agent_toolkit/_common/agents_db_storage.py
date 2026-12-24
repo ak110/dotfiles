@@ -1,0 +1,199 @@
+"""担当のDB（`agents_db`）の置き場所・接続・表の形と、担当のOSロック。  pyfltr: allow-comment
+
+表の形の番号は`PRAGMA user_version`に置く。更新の後もしばらくは古い版のプロセスが同じDBを読み書きするため、
+変更は、既定値かNULLを許す列・表・索引の追加に限る。使わなくなった列も、`RETENTION`を過ぎるまでは消さず、意味も変えない。
+番号が自分の版より新しいDBも、この決まりがあるため、そのまま使う。
+"""
+
+from __future__ import annotations
+
+import contextlib
+import datetime
+import pathlib
+import sqlite3
+from collections.abc import Generator
+from typing import BinaryIO
+
+from agent_toolkit._common import file_lock, private_directory, state_paths
+
+RETENTION = datetime.timedelta(days=30)
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS agents(
+  id TEXT PRIMARY KEY,
+  owner_root TEXT NOT NULL,
+  owner_writer TEXT NOT NULL,
+  launcher TEXT,
+  parent_id TEXT,
+  cwd TEXT NOT NULL,
+  caller TEXT NOT NULL,
+  plugin_root TEXT NOT NULL,
+  state TEXT NOT NULL,
+  conv_id TEXT,
+  resume TEXT,
+  row TEXT,
+  run_id TEXT,
+  engine_pid INTEGER,
+  engine_start REAL,
+  retry_at REAL,
+  fail_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agents_owner ON agents(owner_root, owner_writer);
+CREATE INDEX IF NOT EXISTS agents_state ON agents(state);
+CREATE INDEX IF NOT EXISTS agents_conversation ON agents(conv_id);
+CREATE TABLE IF NOT EXISTS messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  agent_id TEXT NOT NULL REFERENCES agents(id),
+  kind TEXT NOT NULL,
+  body TEXT NOT NULL,
+  turn_seq INTEGER,
+  dedup_key TEXT UNIQUE,
+  created_at TEXT NOT NULL,
+  taken_by TEXT,
+  response TEXT,
+  consumed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS messages_open ON messages(agent_id, consumed_at);
+CREATE TABLE IF NOT EXISTS conversations(
+  conv_id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL REFERENCES agents(id),
+  opening_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS conversations_agent ON conversations(agent_id);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+_MIGRATIONS = (_SCHEMA,)
+"""番号を1つ進めるSQL。番号のない時期のDBにも当てるため、先頭は何度流しても同じ結果になる形にする。  pyfltr: allow-comment"""
+SCHEMA_VERSION = len(_MIGRATIONS)
+
+
+def now() -> str:
+    return datetime.datetime.now().astimezone().isoformat()
+
+
+def directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
+    return (state_paths.state_dir() if state_root is None else state_root) / "agents-runner"
+
+
+def database_path(state_root: pathlib.Path | None = None) -> pathlib.Path:
+    return directory(state_root) / "state.db"
+
+
+def event_log_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
+    return directory(state_root) / "logs"
+
+
+def event_log_path(conversation_id: str, engine: str, state_root: pathlib.Path | None = None) -> pathlib.Path:
+    """自分で記録を残さないCLIの、イベントの記録の場所を返す。  pyfltr: allow-comment"""
+    parent = event_log_directory(state_root)
+    return (parent / "opencode" if engine == "opencode" else parent) / f"{conversation_id}.jsonl"
+
+
+WRITE_WAIT_SECONDS = 20.0
+
+
+def _create_database(path: pathlib.Path) -> None:
+    """最初のDBを、1つのプロセスが作り終えてから置く。  pyfltr: allow-comment
+
+    WALへの切り替えは、ほかの接続があると待たずに失敗する。
+    """
+    with path.with_suffix(".lock").open("a+b") as handle:
+        file_lock.acquire_lock(handle)
+        try:
+            if path.exists():
+                return
+            draft = path.with_suffix(".new")
+            draft.unlink(missing_ok=True)
+            with contextlib.closing(sqlite3.connect(draft)) as connection:
+                connection.isolation_level = None
+                connection.execute("PRAGMA journal_mode=WAL")
+                _migrate(connection)
+            draft.replace(path)
+        finally:
+            file_lock.release_lock(handle)
+
+
+def _migrate(connection: sqlite3.Connection) -> None:
+    """表を今の形へ進める。同時に開いたプロセスのうち、先に書いた1つだけが進める。  pyfltr: allow-comment"""
+    if _schema_version(connection) >= SCHEMA_VERSION:
+        return
+    with transaction(connection):
+        for script in _MIGRATIONS[_schema_version(connection) :]:
+            for statement in script.split(";"):
+                connection.execute(statement)
+        connection.execute(f"PRAGMA user_version={max(SCHEMA_VERSION, _schema_version(connection))}")
+
+
+def _schema_version(connection: sqlite3.Connection) -> int:
+    return connection.execute("PRAGMA user_version").fetchone()[0]
+
+
+@contextlib.contextmanager
+def connect(state_root: pathlib.Path | None = None, *, wait: float | None = None) -> Generator[sqlite3.Connection]:
+    """`wait`は、ほかのプロセスの書き込みが終わるのを待つ秒数。  pyfltr: allow-comment"""
+    path = database_path(state_root)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
+    if not path.exists():
+        _create_database(path)
+    connection = sqlite3.connect(path, timeout=WRITE_WAIT_SECONDS if wait is None else wait, isolation_level=None)
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA synchronous=FULL")
+        _migrate(connection)
+        yield connection
+    finally:
+        connection.close()
+
+
+def exists(state_root: pathlib.Path | None = None) -> bool:
+    """担当が一度も作られていないホストで、読み取りだけの処理がDBを作らないようにする。  pyfltr: allow-comment"""
+    return database_path(state_root).exists()
+
+
+@contextlib.contextmanager
+def transaction(connection: sqlite3.Connection) -> Generator[sqlite3.Connection]:
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        yield connection
+    except BaseException:
+        connection.execute("ROLLBACK")
+        raise
+    connection.execute("COMMIT")
+
+
+def lock_name(agent_id: str) -> str:
+    return f"agent-{agent_id}"
+
+
+def _lock_path(name: str, state_root: pathlib.Path | None) -> pathlib.Path:
+    return directory(state_root) / "locks" / f"{name}.lock"
+
+
+@contextlib.contextmanager
+def hold(name: str, state_root: pathlib.Path | None = None) -> Generator[BinaryIO | None]:
+    """ロックを取れれば保持し、ほかのプロセスが保持中ならNoneを渡す。ロックファイルは消さない。  pyfltr: allow-comment"""
+    path = _lock_path(name, state_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        try:
+            file_lock.acquire_lock(handle, blocking=False)
+        except OSError:
+            yield None
+            return
+        try:
+            yield handle
+        finally:
+            file_lock.release_lock(handle)
+
+
+def held(name: str, state_root: pathlib.Path | None = None) -> bool:
+    if not _lock_path(name, state_root).exists():
+        return False
+    with hold(name, state_root) as handle:
+        return handle is None
+
+
+def setting(connection: sqlite3.Connection, key: str) -> str | None:
+    row = connection.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return None if row is None else row["value"]
