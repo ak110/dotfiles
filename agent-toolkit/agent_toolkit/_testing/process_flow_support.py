@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import io
 import json
 import pathlib
 import re
@@ -37,11 +36,6 @@ class _Flow:
         output = self.capsys.readouterr()
         code = ended.value.code
         return (code if isinstance(code, int) else 1), output.out, output.err
-
-    def atk_with_stdin(self, stdin: str, *argv: str) -> tuple[int, str, str]:
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(sys, "stdin", io.StringIO(stdin))
-            return self.atk(*argv)
 
     def ok(self, *argv: str) -> str:
         code, out, err = self.atk(*argv)
