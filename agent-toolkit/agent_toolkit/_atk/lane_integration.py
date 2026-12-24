@@ -35,6 +35,8 @@ class Request:
 
     record: pathlib.Path
     chosen: typing.Mapping[str, lane_treatments.Row] = dataclasses.field(default_factory=dict)
+    answers: typing.Mapping[str, object] = dataclasses.field(default_factory=dict)
+    """閉じるUWIごとの、回答の反映先か保存対象外の理由と、読んだ最後の投稿のID。  pyfltr: allow-comment"""
     confirmed: bool = False
     """担当が、検証とレビューを終えた先端だと示したか。  pyfltr: allow-comment"""
     check_only: bool = False
@@ -545,6 +547,8 @@ def _finalize(
     names = _lane_records.allocation(record)["lane_wis"]
     if missing := sorted(set(lane_treatments.of(rows, _lane_records.FINALIZED_TREATMENTS)) - set(names)):
         raise ValueError(Check.OWNER.explain(f"今回閉じるWIがレーンの割当に無い: {missing}"))
+    # 取り込みの後にユーザーが書き直した回答を、読まずに閉じない。  # pyfltr: allow-comment
+    lane_treatments.check_answers(rows, request.answers)
     started = record.get("lane_started_at") or state["input"].get("lane_started_at")
     if started is not None and "finalization_values" not in state:
         state["finalization_values"] = _lane_integration_input.finalization_values(
@@ -678,6 +682,7 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
             for row in rows:
                 print(f"{outcome.INFO_PREFIX}{lane_treatments.describe(row, facts[row['name']])}", file=sys.stderr)
         lane_treatments.require(decision.problems)
+        lane_treatments.check_answers(rows, request.answers)
         if (
             request.run_verification == ""
             and not no_merge

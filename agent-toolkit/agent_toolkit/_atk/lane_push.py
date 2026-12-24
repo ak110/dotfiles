@@ -137,6 +137,7 @@ class Request:
     base: str
     """公開済みの統合先の先端。  pyfltr: allow-comment"""
     chosen: typing.Mapping[str, lane_treatments.Row]
+    answers: typing.Mapping[str, object]
     result: str | None = None
     """渡すWIへ書く、実装・検証・レビューの結果。省くとcommitの件名から作る。  pyfltr: allow-comment"""
     check_only: bool = False
@@ -219,6 +220,7 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
     lane_treatments.require(problems)
     if not finished and not lane_treatments.of(decision.rows, {"adopt", "reject", "return"}):
         raise ValueError(Check.MISTAKE.explain(f"渡す変更も、終えるWIもない。{lane_treatments.CHOICES}"))
+    lane_treatments.check_answers(decision.rows, request.answers)
     return Plan(decision.rows, described, finished, returned)
 
 
@@ -309,6 +311,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         if resumed is not None and resumed.get("completed"):
             # 採否の一部を終えた後の再実行では、変わった状態から扱いを決め直さない。  # pyfltr: allow-comment
             plan = Plan(resumed["rows"], resumed["treatments"], resumed["finished"], resumed["unfinished"])
+            lane_treatments.check_answers(plan.rows, request.answers)
         else:
             plan = _plan(request, record, tree, head)
         branch = f"handoff/{record['lane']}-{head}"
@@ -340,6 +343,8 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
             del record["integration"]
         lane_records.save(path, record)
         ci = _publish(tree, ref, head, checks.values(), merge_queue.settings(tree, published)) if plan.finished else ""
+        # CIを待つ間に書き直された回答を、読まずに閉じない。  # pyfltr: allow-comment
+        lane_treatments.check_answers(plan.rows)
         _settle(record, state, plan.rows, tree)
         record["treatments"] = record.get("treatments", {}) | {
             row["name"]: row["treatment"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 from typing import Any
@@ -9,13 +10,17 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_integration, lane_result, publisher_gate
+from agent_toolkit._atk.wi import entries, uwi_thread
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.session_registry_records import LaunchInfo
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import (
     _add_awi,
     _advance_target,
+    _answer_options,
+    _answered_uwi,
     _create_lane,
+    _edit_elsewhere,
     _Flow,
     _implement,
     _state,
@@ -154,6 +159,56 @@ def test_other_publishers_repository_is_submitted_by_push(flow: _Flow, monkeypat
     monkeypatch.chdir(lane["worktree"])
     code, _, err = flow.atk("lane", "submit")
     assert code == 2 and "git fetch" in err, "枝で渡すため、公開済みの統合先を取得しに行く"
+
+
+def test_an_answered_uwi_stops_before_the_target_changes_until_it_is_read(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    """読んだ判定がなければ、事前の確認でも本実行でも、統合先を変える前に投稿と再実行の形を示す。  pyfltr: allow-comment"""
+    wi, uwi = _add_awi(flow, "first"), _answered_uwi(flow, "Bを少し変えた形でお願いします")
+    lane = _create_lane(flow, "lane-01", wi, uwi)
+    head = _implement(flow, lane, wi)
+    _reviewed(lane, head)
+    base = git_repository.git_output(flow.repo, "rev-parse", "main")
+    monkeypatch.chdir(lane["worktree"])
+    monkeypatch.setenv("AI_AGENT", "1")
+    for options in (["--check-only"], []):
+        code, _, err = flow.atk("lane", "submit", "--adopt", uwi, *options)
+        assert code == 2 and "Bを少し変えた形でお願いします" in err, err
+        assert git_repository.git_output(flow.repo, "rev-parse", "main") == base and _state(flow, uwi) == "processing"
+    answered = _answer_options(err, "src/first.pyの値")
+    flow.ok("lane", "submit", "--adopt", uwi, *answered, "--check-only")
+    result = json.loads(flow.ok("lane", "submit", "--adopt", uwi, *answered))
+    assert result["integrated_head"] == head and (_state(flow, wi), _state(flow, uwi)) == ("adopted", "adopted")
+    assert "回答の反映先: src/first.pyの値" in entries.entry_path(flow.notes, uwi).read_text(encoding="utf-8")
+
+
+def test_an_answer_rewritten_after_the_target_changed_is_read_before_closing(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wi, uwi = _add_awi(flow, "first"), _answered_uwi(flow, "A")
+    lane = _create_lane(flow, "lane-01", wi, uwi)
+    head = _implement(flow, lane, wi)
+    _reviewed(lane, head)
+    monkeypatch.chdir(lane["worktree"])
+    monkeypatch.setenv("AI_AGENT", "1")
+    answered = _answer_options(flow.atk("lane", "submit", "--adopt", uwi)[2], "src/first.pyの値")
+    finalize = lane_integration._finalize  # pylint: disable=protected-access
+
+    def rewritten(*args: Any) -> None:
+        def add(_data: dict[str, Any], body: str) -> str:
+            thread = uwi_thread.parse(body)
+            return dataclasses.replace(thread, posts=(*thread.posts, uwi_thread.user_post("やはりBにします"))).render()
+
+        _edit_elsewhere(flow, uwi, add)
+        finalize(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_integration, "_finalize", rewritten)
+        code, _, err = flow.atk("lane", "submit", "--adopt", uwi, *answered)
+    assert code == 2 and "やはりBにします" in err, err
+    assert git_repository.git_output(flow.repo, "rev-parse", "main") == head
+    assert (_state(flow, wi), _state(flow, uwi)) == ("processing", "processing"), "1件も閉じずに止まる"
+    result = json.loads(flow.ok("lane", "submit", "--adopt", uwi, *_answer_options(err, "")))
+    assert result["phase"] == "integrated" and (_state(flow, wi), _state(flow, uwi)) == ("adopted", "adopted")
 
 
 @pytest.mark.parametrize("command", ["report", "integrate", "handoff", "recover", "merge-release"])

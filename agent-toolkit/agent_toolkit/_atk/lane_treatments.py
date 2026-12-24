@@ -8,14 +8,18 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import pathlib
+import shlex
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import lane_deferred, lane_integration_steps, lane_records
+from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.run_command import atk_script
-from agent_toolkit._atk.wi import add_validation, entries
-from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_PROCESSING, WI_STATE_REJECTED
+from agent_toolkit._atk.wi import add_validation, entries, sync
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_PROCESSING, WI_STATE_REJECTED, WI_TYPE_UWI
+from agent_toolkit._atk.wi.mutations import transition_preflight
 from agent_toolkit._common import atomic_file
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import locations
@@ -58,6 +62,8 @@ class Row(TypedDict):
     commit: NotRequired[str]
     upstream: NotRequired[list[str]]
     note: NotRequired[str]
+    answer: NotRequired[object]
+    """閉じるUWIの、回答の反映先か保存対象外の理由と、担当が読んだ最後の投稿のID。  pyfltr: allow-comment"""
     commands: NotRequired[list[list[str]]]
     """旧い版が保存した最終化のargv。`lane_integration_legacy`だけが書く。  pyfltr: allow-comment"""
 
@@ -302,7 +308,70 @@ def commands(row: Row, directory: pathlib.Path, default_note: str) -> list[list[
     draft.parent.mkdir(parents=True, exist_ok=True)
     atomic_file.atomic_write(draft, (row.get("note") or default_note) + "\n")
     commit = ("--commit", row["commit"]) if "commit" in row else ()
-    return [atk_script("wi", treatment, name, "--note-file", str(draft), *commit)]
+    answer = ("--answer-dispositions", json.dumps({name: row["answer"]}, ensure_ascii=False)) if "answer" in row else ()
+    return [atk_script("wi", treatment, name, "--note-file", str(draft), *commit, *answer)]
+
+
+def check_answers(rows: Iterable[Row], answers: Mapping[str, object] | None = None) -> None:
+    """これから閉じるUWIの回答を担当が読んだかを、最新の本文と照合する。足りなければ投稿と次の操作を示して止める。
+
+    `answers`は`rows`へ書き足し、途中で止まった後の再実行でも使う。
+    投稿のIDと判定をツールが補うと、回答を読まずに閉じられるため、渡された値だけを使う。  pyfltr: allow-comment
+    """
+    rows = list(rows)
+    for row in rows:
+        if answers and row["name"] in answers:
+            row["answer"] = answers[row["name"]]
+    closing = [row for row in rows if row["treatment"] in {"adopt", "reject"}]
+    notes = locations.private_notes_root()
+    paths = {
+        row["name"]: path
+        for row in closing
+        if (path := entries.entry_path(notes, row["name"])).is_file()
+        and entries.entry_type_of(path, path.read_text(encoding="utf-8")) == WI_TYPE_UWI
+    }
+    if extra := sorted(set(answers or {}) - {*paths, *of(rows, {"done"})}):
+        require([f"{name}: `--answer-dispositions`は、今回`--adopt`か`--reject`で閉じるUWIにだけ指定する" for name in extra])
+    if not paths:
+        return
+    given = {row["name"]: row["answer"] for row in closing if "answer" in row}
+    with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes, push_pending=True):
+        for action in ("adopt", "reject"):
+            targets = [
+                paths[row["name"]]
+                for row in closing
+                if row["treatment"] == action
+                and row["name"] in paths
+                and entries.entry_state_of(paths[row["name"]]) not in _FINISHED
+            ]
+            if not targets:
+                continue
+            values = {path.name: given[path.name] for path in targets if path.name in given}
+            transition_preflight.answer_disposition_notes(
+                targets,
+                action=action,
+                actor_is_agent=is_agent_environment(),
+                raw=json.dumps(values, ensure_ascii=False) if values else None,
+                command=("atk", "lane", "submit"),
+            )
+
+
+def answers_of(raw: str | None) -> dict[str, object]:
+    """`--answer-dispositions`のJSONを、UWIの名前ごとの判定として読む。  pyfltr: allow-comment"""
+    if raw is None:
+        return {}
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        value = None
+    if not isinstance(value, dict):
+        example = json.dumps(
+            {"<UWI>": {"artifact": "<反映箇所と判断の1行>", "post": "<読んだ最後の投稿のID>"}}, ensure_ascii=False
+        )
+        raise ValueError(
+            Check.MISTAKE.explain(f"--answer-dispositionsはJSONオブジェクトで指定する。例: {shlex.quote(example)}")
+        )
+    return value
 
 
 def same_choice(requested: Row, saved: Row | None) -> bool:

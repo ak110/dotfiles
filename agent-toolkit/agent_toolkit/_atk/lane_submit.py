@@ -61,6 +61,14 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     ):
         parser.add_argument(option, dest=dest, action="append", metavar=metavar, help=f"{text}反復できる。")
     parser.add_argument(
+        "--answer-dispositions",
+        metavar="JSON",
+        help=(
+            "回答済みのUWIを--adoptか--rejectで閉じる時に、ファイル名ごとに反映先（artifact）か保存対象外の理由（reason）と、"
+            "読んだ最後のユーザーの投稿のID（post）を指定する。足りなければ、何も変える前に投稿と再実行の形を示す。"
+        ),
+    )
+    parser.add_argument(
         "--reviewed-head",
         metavar="OID",
         help=f"検証とレビューを確かめた今の先端。実行レビューの結果と先端の差で止まった時だけ渡す。"
@@ -197,11 +205,12 @@ def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typin
     record = json.loads(path.read_text(encoding="utf-8"))
     tree = lane_records.require_worktree(record)
     head = lane_records.git(tree, "rev-parse", "HEAD")
-    chosen = lane_treatments.requested(args)
+    chosen, answers = lane_treatments.requested(args), lane_treatments.answers_of(args.answer_dispositions)
     text = args.result.read_text(encoding="utf-8") if args.result is not None else None
     request = lane_integration.Request(
         path,
         chosen,
+        answers,
         check_only=args.check_only,
         writer_sessions=tuple(args.writer_session or ()),
         run_verification=args.run_verification,
@@ -236,7 +245,7 @@ def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typin
             )
         warnings.append(f"{review}（--forceにより続行した）")
     if pushes:
-        pushed = lane_push.push(lane_push.Request(path, base, chosen, text, args.check_only), callers, head)
+        pushed = lane_push.push(lane_push.Request(path, base, chosen, answers, text, args.check_only), callers, head)
         output = _output(record, "submitted", head, pushed.get("treatments", []), branch=pushed["merge_branch"])
         if args.check_only:
             return _checked(output, review)

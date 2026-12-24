@@ -14,6 +14,8 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import (
     _add_awi,
+    _answer_options,
+    _answered_uwi,
     _claim,
     _create_lane,
     _edit_elsewhere,
@@ -300,6 +302,21 @@ def _use_queue(monkeypatch: pytest.MonkeyPatch) -> None:
 def _states(flow: _Flow, wis: list[str]) -> list[str]:
     texts = [entries.entry_path(flow.notes, wi).read_text(encoding="utf-8") for wi in wis]
     return [(frontmatter.parse_frontmatter(text) or ({}, ""))[0]["state"] for text in texts]
+
+
+def test_an_answered_uwi_is_read_before_the_branch_is_pushed(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, uwi = _add_awi(flow, "first"), _answered_uwi(flow, "Bを少し変えた形でお願いします")
+    record = _create_lane(flow, "lane-01", wi, uwi)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    args = _submit(flow, _implement(flow, record, wi), "--adopt", uwi)
+    monkeypatch.setenv("AI_AGENT", "1")
+    for options in (["--check-only"], []):
+        code, _, err = flow.atk(*args, *options)
+        assert code == 2 and "Bを少し変えた形でお願いします" in err, err
+        assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    flow.ok(*args, *_answer_options(err, "src/first.pyの値"))
+    assert _states(flow, [wi, uwi]) == ["inbox", "adopted"]
 
 
 def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
