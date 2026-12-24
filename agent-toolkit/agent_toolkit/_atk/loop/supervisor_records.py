@@ -709,11 +709,6 @@ class State:
     """最後に渡せなかった時刻。区切りの来ない会話へは、上限の後も間隔を空けて送り直す。  pyfltr: allow-comment"""
     journal_restarts: int = 0
     """待機記録が消えて番号が1から始まり直した回数。項目のIDと本文のファイル名を前の記録と分ける。  pyfltr: allow-comment"""
-    legacy_scheduler_id: str | None = None
-    """旧スケジューラーの記録（`process-loop/state.json`）を消す前に移した`scheduler_id`。  pyfltr: allow-comment
-
-    消費の集計（`wi-stage-costs`）が旧スケジューラーの起動したレーンを判別するために残す。
-    """
     audit_session: str | None = None
     """実行中の監査役の会話ID。turnの終了か打ち切りで破棄して空に戻す。  pyfltr: allow-comment"""
     audit_places: dict[str, str] = dataclasses.field(default_factory=dict)

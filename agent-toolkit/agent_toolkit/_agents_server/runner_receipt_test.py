@@ -225,3 +225,13 @@ def test_known_sessions_include_every_conversation_of_the_orchestrator() -> None
     state = {"supervisor_id": "root-session", "orchestrator": _ID, "orchestrators": [{"session_id": "earlier"}]}
     expected = {"root-session", _ID, "conversation-1", "conversation-2", "earlier"}
     assert orchestrator_identity.known_sessions(state) == expected
+
+
+def test_the_judgment_of_a_failed_conversation_is_shown() -> None:
+    """process-loopのスーパーバイザーが、結果の回収と関係なく利用上限を読めるようにする。  pyfltr: allow-comment"""
+    judgment = {"kind": "usage_limit", "waits": True, "engine": "claude"}
+    with agents_db.connect() as connection:
+        columns = dict.fromkeys(("owner_root", "owner_writer", "launcher", "cwd", "plugin_root"), "x")
+        row = {"turn_seq": 1, "status": "failed", "quota_failure": judgment}
+        agent_id = agents_db.adopt(connection, "conversation", caller={}, resume={}, row=row, **columns)
+    assert runner_client.shown(agent_id, False, None)["quota_failure"] == judgment

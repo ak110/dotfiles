@@ -825,6 +825,7 @@ _SHOW_FIELDS = (
     "result_held",
     "result_available",
     "error",
+    "quota_failure",
 )
 _VERBOSE_FIELDS = ("created_at", "started_at", "updated_at", "turn_seq", "launch_preference", "conversation_id")
 

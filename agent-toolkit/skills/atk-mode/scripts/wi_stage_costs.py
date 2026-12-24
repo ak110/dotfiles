@@ -407,8 +407,6 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         warnings,
         "process-loopを動かしていない環境なら無視し、動かしていれば--state-dirか--supervisor-dirを確かめる",
     )
-    # スーパーバイザーは旧スケジューラーの記録を消す前にscheduler_idを自分の記録へ移す。  # pyfltr: allow-comment
-    legacy_scheduler = supervisor.get("legacy_scheduler_id")
     scheduler_warnings: list[str] = []
     scheduler = _read_state(
         args.scheduler_state,
@@ -416,10 +414,8 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         scheduler_warnings,
         "常駐スケジューラーを使ったことがない環境なら無視する",
     )
-    if not scheduler and isinstance(legacy_scheduler, str) and legacy_scheduler:
-        scheduler = {"scheduler_id": legacy_scheduler}
-    elif not supervisor:
-        # スーパーバイザーの記録があり旧IDを持たなければ、旧方式は使われていない。  pyfltr: allow-comment
+    if not supervisor:
+        # スーパーバイザーの記録があれば、旧方式は使われていない。  pyfltr: allow-comment
         warnings += scheduler_warnings
     pruned_until = supervisor.get("orchestrators_pruned_until")
     pruned = (
@@ -672,7 +668,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=pathlib.Path,
         default=None,
         metavar="PATH",
-        help="常駐スケジューラーの記録。既定は`<state_dir>/process-loop/state.json`。無ければスーパーバイザーが移した`legacy_scheduler_id`を使う。",
+        help="常駐スケジューラーの記録。既定は`<state_dir>/process-loop/state.json`。",
     )
     period.add_argument(
         "--private-notes",

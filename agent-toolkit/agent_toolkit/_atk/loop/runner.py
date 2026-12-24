@@ -56,7 +56,6 @@ from agent_toolkit._common import (
     plugin_environment,
     process_tree,
     session_registry,
-    state_paths,
 )
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.atomic_file import atomic_write
@@ -568,9 +567,7 @@ class _Loop:
         self.directory = directory
         self.launched_code = launched_code
         self.ops = AgentsOperations(directory)
-        self.supervisor = sv.Supervisor(
-            directory, self.ops, state_dir=state_paths.state_dir(), box=_private_notes.default_private_notes()
-        )
+        self.supervisor = sv.Supervisor(directory, self.ops, box=_private_notes.default_private_notes())
         self.ops.supervisor_id = self.supervisor.supervisor_id
         # 更新の前に隔離した領域で始めた担当と起動の受付の記録を、続けて見つける。  # pyfltr: allow-comment
         if scope := self.supervisor.state.service_scope:

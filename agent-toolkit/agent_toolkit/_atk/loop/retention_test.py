@@ -50,7 +50,7 @@ def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_
     """
     loop = tmp_path / "state" / "process-loop"
     ops = FakeOps(loop)
-    supervisor = sv.Supervisor(loop / "supervisor", ops, state_dir=tmp_path / "state")
+    supervisor = sv.Supervisor(loop / "supervisor", ops)
     supervisor.step(NOW, "gen-1")
     first = supervisor.state.orchestrator
     assert first is not None

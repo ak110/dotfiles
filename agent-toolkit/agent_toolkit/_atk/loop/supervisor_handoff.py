@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import pathlib
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeGuard
@@ -106,8 +105,6 @@ def _handoff_text(note: str, text: str) -> tuple[str, str]:
 class Handoffs(Wakes):
     """オーケストレーターの起動・交代・配布更新観測・後始末。`Supervisor`が継承する。  pyfltr: allow-comment"""
 
-    state_dir: pathlib.Path | None
-    _legacy_done: bool
     _swept_at: float | None
 
     if TYPE_CHECKING:
@@ -513,16 +510,11 @@ class Handoffs(Wakes):
         self._save()
 
     def _housekeep(self, now: float) -> None:
-        """起動後の最初の点検で旧方式の記録を消し、周期ごとに期限を過ぎた記録と世代を消す。  pyfltr: allow-comment
+        """周期ごとに、期限を過ぎた記録と世代を消す。  pyfltr: allow-comment
 
         配達前の項目が指す本文、交代の途中と今の世代の引き継ぎは期限を過ぎても残す。
         """
         loop = self.directory.parent
-        if not self._legacy_done and self.state_dir is not None:
-            self._legacy_done = True
-            self._adopt_legacy_scheduler(self.state_dir / "process-loop" / "state.json")
-            for path in retention.remove_legacy(self.state_dir, _report):
-                print(f"旧方式のprocess-loopの記録を消した: {path}", flush=True)
         if self._swept_at is not None and now - self._swept_at < retention.SWEEP_INTERVAL_SECONDS:
             return
         self._swept_at = now
@@ -530,18 +522,6 @@ class Handoffs(Wakes):
         if removed:
             print(f"保持期間を過ぎたprocess-loopの記録を{len(removed)}件消した", flush=True)
         self._prune_orchestrators(now)
-
-    def _adopt_legacy_scheduler(self, path: pathlib.Path) -> None:
-        st = self.state
-        if st.legacy_scheduler_id is not None:
-            return
-        try:
-            value = json.loads(path.read_text(encoding="utf-8")).get("scheduler_id")
-        except OSError, ValueError, AttributeError:
-            return
-        if isinstance(value, str) and value:
-            st.legacy_scheduler_id = value
-            self._save()
 
     def _kept_files(self) -> list[pathlib.Path]:
         st = self.state

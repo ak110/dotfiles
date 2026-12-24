@@ -130,17 +130,14 @@ class Supervisor(Commands, Drains):
         directory: pathlib.Path,
         ops: Operations,
         *,
-        state_dir: pathlib.Path | None = None,
         box: pathlib.Path | None = None,
     ) -> None:
-        """`state_dir`を渡すと、最初の点検でその配下の旧方式の記録を消す。  pyfltr: allow-comment
+        """`directory`は`<状態ディレクトリ>/process-loop/supervisor`である。  pyfltr: allow-comment
 
-        `directory`は`<state_dir>/process-loop/supervisor`である。
         `box`は`tell`の伝言の共有の受付を持つprivate-notesで、Noneなら伝言を扱わない。
         """
         self.directory = directory
         self.ops = ops
-        self.state_dir = state_dir
         self.box = box
         self._box_polled_at = None
         self._payg_checked_at = float("-inf")
@@ -150,7 +147,6 @@ class Supervisor(Commands, Drains):
         if self.state.periodic_origin is None and self.state.orchestrators:
             self.state.periodic_origin = float(self.state.orchestrators[0].get("started_at") or 0) or None
         self._save()
-        self._legacy_done = False
         self._swept_at = None
         self._reload = False
 

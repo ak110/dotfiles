@@ -14,7 +14,7 @@ from agent_toolkit._atk.loop import intake_status, message_box, retention, super
 from agent_toolkit._atk.loop.supervisor_audit import Audits
 from agent_toolkit._atk.loop.supervisor_records import KeptInstruction, PendingItem
 from agent_toolkit._atk.wi import uwi_answers
-from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
+from agent_toolkit._common import agents_db, delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.requirement_units import without_fenced_blocks
@@ -42,6 +42,14 @@ class Inbox(Audits):
             request = None
         return request if isinstance(request, dict) else {}
 
+    def _keeps_judgment(self, session: object) -> bool:
+        """待機が記録した利用上限などの判定を控えるか。  pyfltr: allow-comment
+
+        古い管理サービスの会話は、結果を回収した後の照会に判定が残らないため控える。
+        runnerの担当は照会が今の会話の判定を持つため控えない。交代の後もIDが同じで、前の会話の判定を後任に使ってしまう。
+        """
+        return isinstance(session, str) and session in self.orchestrator_sessions() and not agents_db.is_agent_id(session)
+
     def _ingest(self, now: float) -> None:
         """待機記録の新しい行と、共有の受付で配達の印を取った伝言を、項目として状態へコピーする。
 
@@ -64,8 +72,8 @@ class Inbox(Audits):
             raw = entry.get("row")
             row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
             session = row.get("session_id")
-            if session in own and isinstance(judged := row.get(quota_failure.JOURNAL_KEY), Mapping) and _turn_end(entry):
-                # 結果を回収した後の照会には判定が残らないため、回収した待機が記録した判定を控える。  # pyfltr: allow-comment
+            judged = row.get(quota_failure.JOURNAL_KEY)
+            if self._keeps_judgment(session) and isinstance(judged, Mapping) and _turn_end(entry):
                 st.quota_seen[str(session)] = dict(judged)
             if session is not None and session == st.audit_session:
                 if _turn_end(entry):
