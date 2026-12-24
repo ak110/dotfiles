@@ -23,7 +23,9 @@ FunnelとAIクライアントの認可はユーザーが行い、Windowsの常�
    設定と秘密情報はリポジトリに保存しない。
 2. `update-dotfiles` を実行する。
    更新を適用したうえで、2つの常駐タスクと初回のトークンが [構成](#構成) のとおり自動で用意される。
-3. 認証が動いてから、ユーザーが `tailscale funnel --bg 8020` を実行して公開する。
+   登録を見送る警告が出ず、PowerShellの`Get-ScheduledTask -TaskName McpAuthProxy,DesktopCommanderBridge`で両方が`Running`になったことを確かめる。
+   そうならない間は、次の手順へ進まない。
+3. ユーザーが `tailscale funnel --bg 8020` を実行して公開する。
    外部へ公開するのは、認可を受け付ける8020だけにする。
    デスクトップ操作を中継する8010はローカル専用で、公開しない。
 4. AIクライアントで `https://<public_hostの名前>/mcp` を接続先にし、認可画面で `owner_code` を入力する。

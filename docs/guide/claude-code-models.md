@@ -185,7 +185,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   止める新しい作業は、オーケストレーターが始める起動だけである。
   対話から頼んだ作業、後任、レーンの担当などが自分の作業のために起動するレビュー・調査・検証、理由を添えて着手済みの作業を仕上げる起動は止めない。
   5時間枠の有無、APIクレジットの設定、期間配分の方針はこの判定を変えない。
-  急ぎの不良の修正には`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で次回リセットまで外せる。
+  急ぎの不良の修正には`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で次回リセットまで外せる（日時の求め方は[Claudeの後回しを次回リセットまで外す](#claudeの後回しを次回リセットまで外す)）。
   Codexは週次の使用率が「100 − 取り置き」に達したときに、サブスクリプションによる委譲の新規起動を止め、次の候補へ進み、既存のセッションの次turnも止める。
   5時間枠はこの判定に含めない。
   Codexの取り置きは週の経過に合わせて直線で減らし、週の90%経過で0にする。
@@ -216,7 +216,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 
 #### Claudeの後回しを次回リセットまで外す
 
-5時間枠の無い契約で、Claudeの見込みによる後回しを外したい場合は、`atk config usage --json`で`metadata.claude.account`を確認する。
+Claudeの見込みによる後回しを外したい場合は、`atk config usage --json`で`metadata.claude.account`を確認する。
 `usage.windows`から同じ`account`で`engine`が`claude`、`window_id`が`weekly_all`か`seven_day`の全体の週の利用枠を選ぶ。
 `resets_at`のUNIX秒を時差付きの日時に変換し、`atk config temporary set claude_weekly_reserve off --until 2030-01-01T12:00:00+09:00`の日時をその時刻に置き換える。
 この期限は他の一時指定の期限とは別で、互いに変わらない（`atk config temporary show --json`では`claude_weekly_reserve_until`）。
