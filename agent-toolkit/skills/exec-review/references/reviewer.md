@@ -77,6 +77,7 @@ atk agents wait
 対象worktreeの編集・`git checkout`・`reset`は禁止する。
 
 別HEADで試す時や、対象worktreeに未コミットの変更がある時は、自分のmanaged-tempに試行用のworktreeを作り、返却前に`atk trial-worktree finish`で回収する。
+依存の用意は`agent-toolkit:run-commands/references/managed-temp.md`「試行用worktree」に従う。
 
 ```sh
 atk trial-worktree create <作成先> --repo <対象worktree> --base <対象HEADの完全OID> --discard
