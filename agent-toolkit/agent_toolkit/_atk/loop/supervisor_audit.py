@@ -20,7 +20,6 @@ from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_ROLE,
     AUDIT_TIMEOUT_SECONDS,
     FINISHING_REASON,
-    LAUNCH_TIMEOUT_SECONDS,
     AuditArguments,
     Operations,
     SessionInfo,
@@ -224,9 +223,11 @@ class Audits(FailureStreaks):
         self._failure_ended(AUDIT_QUERY)
         if launch.state == "started" and launch.session_id:
             st.audit_session = launch.session_id
+            st.audit_started_at = now
             if (early := self._claim_early_end(launch.session_id)) is not None:
                 self._receive_audit(*early, now)
-        elif launch.state == "pending" and now - (st.audit_started_at or now) < LAUNCH_TIMEOUT_SECONDS:
+        elif launch.state == "pending":
+            # 受け付けた起動は空きを待った後に始まるので、待った時間では見限らない。  # pyfltr: allow-comment
             return
         else:
             if launch.state != "failed":
