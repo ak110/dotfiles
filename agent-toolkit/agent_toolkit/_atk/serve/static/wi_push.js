@@ -29,7 +29,7 @@ const resubscribe = '「閉じていても通知する」で購読し直して�
 function deliveryFailure(state) {
   if (!state.subscribed) return `購読が失効し、この端末へ通知が届きません。${resubscribe}`;
   const {refused} = state;
-  const reason = refused === null ? '送信の失敗' : `配信サービスの拒否、HTTP ${refused}`;
+  const reason = refused === null ? '送信の失敗' : `HTTP ${refused}`;
   return 'この端末へ通知が届きません。' + (canResubscribe(state)
     ? `${resubscribe}再発したら、AWIで調査を依頼してください（${reason}）。`
     : `購読し直しても直らないため、AWIで修正を依頼してください（${reason}）。`);

@@ -220,11 +220,7 @@ async def test_subscribing_again_replaces_the_subscription_left_in_the_browser(
             "この端末へ通知が届きません。「閉じていても通知する」で購読し直してください。",
         ),
         (410, "購読が失効し、この端末へ通知が届きません。「閉じていても通知する」で購読し直してください。"),
-        (
-            413,
-            "この端末へ通知が届きません。購読し直しても直らないため、AWIで修正を依頼してください"
-            "（配信サービスの拒否、HTTP 413）。",
-        ),
+        (413, "この端末へ通知が届きません。購読し直しても直らないため、AWIで修正を依頼してください（HTTP 413）。"),
     ],
 )
 async def test_refused_device_shows_the_failure_and_next_action(
