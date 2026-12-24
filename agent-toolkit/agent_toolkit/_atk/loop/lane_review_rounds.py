@@ -36,8 +36,6 @@ class LaneSessions(NamedTuple):
 
 
 def _launch_records(state_root: pathlib.Path) -> Iterator[tuple[str, Any]]:
-    """どちらの側で動いた担当も、会話のIDと起動の記録で返す。  pyfltr: allow-comment"""
-    # 新しい側へ取り込んだ会話は登録簿にも残るため、新しい側の記録だけを使う。  # pyfltr: allow-comment
     runner = runner_records_port.launch_records(state_root)
     yield from runner.items()
     for path in session_launchers.registry_directory(state_root).glob("*.json"):
@@ -85,10 +83,7 @@ def _field(lines: Sequence[str], label: str) -> str:
 
 
 def _completed_return(session: str, body: str) -> tuple[list[str], str | None] | None:
-    """終えたレビューの返却の行と、原本のパスを返す。  pyfltr: allow-comment
-
-    2026-12-24までの役割文書は、返却を原本のパスだけで渡すことを認めていた。
-    """
+    """2026-12-24までの役割文書は、返却を原本のパスだけで渡すことを認めていた。 pyfltr: allow-comment(判断の理由)"""
     lines = body.splitlines()
     if source := _field(lines, "正式原本"):
         if _field(lines, "状態") != "completed":
@@ -128,7 +123,6 @@ def _return_evidence(session: str, body: str) -> tuple[str, str | None] | None:
 
 
 def _last_head(session: str, info: dict[str, Any]) -> str | None:
-    """最後の返却が示すレビューHEAD。頼んだ返却がまだなければ、前の返却で代えない。  pyfltr: allow-comment"""
     responses = LaunchInfo.from_record(info).final_responses
     if not responses or responses[-1][0] != info.get("turn_seq"):
         return None
@@ -181,7 +175,6 @@ def _session_rounds(session: str, raw: dict[str, Any], inputs: Mapping[str, str]
 
 
 def count(sessions: Sequence[tuple[str, dict[str, Any]]]) -> int | None:
-    """レーンの実行レビューの回数。1件でも返却を読めなければ、少なく数えずにNoneとする。  pyfltr: allow-comment"""
     results: set[tuple[str, str]] = set()
     for session, raw in sessions:
         rounds = _session_rounds(session, raw, task_documents.task_prompt_inputs(raw["prompt"]))
@@ -192,10 +185,6 @@ def count(sessions: Sequence[tuple[str, dict[str, Any]]]) -> int | None:
 
 
 def reviewed_heads(state_root: pathlib.Path, lane: str, worktree: pathlib.Path, since: datetime.datetime | None) -> list[str]:
-    """レーンの実行レビューごとの、最後の返却が示すレビューHEADを、新しく動いた順に返す。  pyfltr: allow-comment
-
-    最後に動いたレビューが返却の途中か、読めない時は、前のレビューのHEADで代えずに空で返す。
-    """
     lanes: set[str] = set()
     reviews: list[tuple[datetime.datetime, str, str | None, dict[str, Any]]] = []
     for session, payload in _launch_records(state_root):

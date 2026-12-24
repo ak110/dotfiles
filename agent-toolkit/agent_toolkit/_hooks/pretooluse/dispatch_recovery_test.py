@@ -1,7 +1,3 @@
-"""正常拒否と、引用を保った質問・計画の再発行を検証する。"""
-
-# 対象tool集合の追加漏れと内部出力の分離を契約として検証する。
-
 import json
 import os
 from types import SimpleNamespace

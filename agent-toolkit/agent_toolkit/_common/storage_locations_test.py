@@ -11,7 +11,6 @@ from agent_toolkit._common import storage_locations
 @pytest.mark.parametrize("value", [None, "", "relative/state", "/absolute/xdg", "/absolute/xdg/"])
 @pytest.mark.parametrize("home", ["/home/example", "/home/example/", "relative-home"])
 def test_platform_directory_matches_platformdirs(monkeypatch: pytest.MonkeyPatch, value: str | None, home: str) -> None:
-    """保存先の変数とホームのどの形でも、`platformdirs`と同じ位置を返す。  pyfltr: allow-comment"""
     monkeypatch.setenv("HOME", home)
     for name in ("XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
         if value is None:

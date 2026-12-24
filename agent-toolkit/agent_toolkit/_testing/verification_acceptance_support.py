@@ -75,8 +75,6 @@ def _entry(root: pathlib.Path, label: str, argv: list[str]) -> None:
 
 
 class _OfflineOperations(wi_operations.Operations):
-    """一時データの配信と監視を実行し、外部Gitとの同期を省く。"""
-
     def sync(self) -> bool:
         return True
 
@@ -92,11 +90,10 @@ async def _serve(root: pathlib.Path, failure: bool) -> None:
     plan_root.mkdir()
     watched = state.ServeState(notes)
     observed_threads: list[threading.Thread] = []
-    # 割当からbindまでの間に他の試験へポートを取られないよう、終了まで保持して記述子の複製を渡す。  pyfltr: allow-comment
     reserved = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    reserved.bind(("127.0.0.1", 0))
-    port = int(reserved.getsockname()[1])
     try:
+        reserved.bind(("127.0.0.1", 0))
+        port = int(reserved.getsockname()[1])
         async with watched:
             application = app.create_app(
                 notes,
@@ -143,7 +140,6 @@ def main() -> None:
     with execution_slot.hold(label=label):
         if mode == "hold":
             (root / f"{label}.ready").touch()
-            # 親が解放を指示するか、親が終了するとパイプが閉じる。  pyfltr: allow-comment
             sys.stdin.read()
         elif mode == "serve":
             asyncio.run(_serve(root, failure=label == "failure"))

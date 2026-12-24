@@ -1,8 +1,5 @@
-"""mcp_toolsのstartupの契約を検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import logging
 import os
 import pathlib
@@ -39,7 +36,6 @@ def test_main_strips_conversation_context_before_backend_start(monkeypatch: pyte
 
 
 def test_main_strips_launcher_venv_from_child_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """起動処理が後続工程より前に、起動元ツールの仮想環境を`VIRTUAL_ENV`と`PATH`から取り除く。"""
     venv_root = "/tmp/agents-server-environment"
     monkeypatch.setenv("VIRTUAL_ENV", venv_root)
     monkeypatch.setenv("PATH", os.pathsep.join([f"{venv_root}/bin", "/usr/local/bin", "", "/usr/bin"]))

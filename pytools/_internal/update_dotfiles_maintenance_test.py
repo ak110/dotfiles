@@ -1,5 +1,3 @@
-"""更新工程の内容一致による省略と、Windowsの報告出力に対する診断を検証する。"""
-
 import json
 import os
 import shutil
@@ -49,7 +47,7 @@ def _mise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[st
         args = command[1:]
         output = ""
         if "--tracked-configs" in args:
-            # mise 2026.12.15は、この指定では`--json`を付けてもパスだけを1行ずつ返す。  pyfltr: allow-comment
+            # mise 2026.12.15は、この指定では`--json`を付けてもパスだけを1行ずつ返す。 pyfltr: allow-comment(外部制約)
             output = f"{config}\n"
         elif args[:2] == ["config", "ls"]:
             output = json.dumps([{"path": str(config), "tools": ["node"], "override": False}])
@@ -85,7 +83,6 @@ def test_winget_skips_equal_or_older_candidate(mise, monkeypatch: pytest.MonkeyP
 def test_winget_repeated_access_denied_guides_diagnosis_without_assuming_a_holder(mise, monkeypatch, caplog) -> None:
     calls, responses, _config = mise
     responses["candidate"] = "2026.11.1"
-    # Windowsでの報告出力から削除時の診断を抜粋し、パスを短縮した。
     responses[
         "upgrade --id jdx.mise --exact --accept-package-agreements --accept-source-agreements --disable-interactivity"
     ] = subprocess.CompletedProcess([], 0x8A150003, 'remove_all: Access is denied.: "C:\\mise"', "")
@@ -119,7 +116,6 @@ def test_install_privilege_failure_preserves_error_and_guides_developer_mode(mis
     assert "開発者モード" in caplog.text
     assert "os error 1314" in caplog.text
     assert "ネットワーク到達" not in caplog.text
-    # 失敗を成功として記録すると、次回の再試行が省かれる。
     assert not post_apply_cache.record_path("mise-tools").exists()
 
 
@@ -228,7 +224,6 @@ def test_gcloud_outside_mise_needs_no_guidance_only_when_it_works(
 
 
 def test_empty_install_directory_is_not_an_installed_version(mise, tmp_path: Path) -> None:
-    """展開に失敗して空の導入先が残っても、使える古い版を残し、新しい版は未導入として扱う。  pyfltr: allow-comment"""
     _calls, responses, _config = mise
     empty, usable = tmp_path / "594", tmp_path / "592"
     empty.mkdir()

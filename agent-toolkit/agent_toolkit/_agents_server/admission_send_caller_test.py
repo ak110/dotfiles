@@ -1,4 +1,3 @@
-# 依頼元の切断は、管理サービスの受付が設定するCALLER_GONEの事象で模す。  pyfltr: allow-comment
 from __future__ import annotations
 
 import asyncio
@@ -7,22 +6,20 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import admission
+from agent_toolkit._agents_server import admission, state_resume
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import delivery_class, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import agents_server_support
 
 
-async def _send_as_caller(
-    manager: server_manager.AgentsServerManager, gone: asyncio.Event, session_id: str, delivery_id: str
-) -> dict[str, Any]:
+async def _send_as_caller(manager: server_manager.AgentsServerManager, gone: asyncio.Event, session_id: str) -> dict[str, Any]:
     admission.CALLER_GONE.set(gone)
-    return await manager.send_message(session_id, "続行", timeout=30, delivery_id=delivery_id)
+    return await manager.send_message(session_id, "続行", timeout=30)
 
 
 async def _leave_before_admission(
-    manager: server_manager.AgentsServerManager, state_root: pathlib.Path, session_id: str, delivery_id: str
+    manager: server_manager.AgentsServerManager, state_root: pathlib.Path, session_id: str
 ) -> None:
     holder = await admission.acquire("other", state_root=state_root)
     gone = asyncio.Event()
@@ -39,7 +36,7 @@ async def _leave_before_admission(
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(admission, "acquire", register)
             with pytest.raises(ActionableError, match="message was not delivered") as raised:
-                sending = asyncio.create_task(_send_as_caller(manager, gone, session_id, delivery_id))
+                sending = asyncio.create_task(_send_as_caller(manager, gone, session_id))
                 await asyncio.wait_for(sending, timeout=30)
             assert gone.is_set(), "追送が待ち行列に入る前に終了した"
             assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE
@@ -60,17 +57,11 @@ async def test_send_message_dropped_when_caller_leaves_before_admission(
         session = server_manager.SessionState("stopped-send", str(tmp_path), engine="claude")
         agents_server_support._complete(session)
         manager.sessions[session.session_id] = session
-        await _leave_before_admission(manager, state_root, session.session_id, "d-1")
+        await _leave_before_admission(manager, state_root, session.session_id)
         await asyncio.sleep(0.1)
         assert backend.send_calls == 0
-        receipt = manager._deliveries().receipt(session.session_id, "d-1")
-        assert receipt is not None and receipt["mark"] == "not_delivered"
-        assert receipt["stage"] == "before_admission" and receipt["reason"] and receipt["next_action"]
-
-        resent = await manager.send_message(session.session_id, "続行", delivery_id="d-1")
-        again = await manager.send_message(session.session_id, "続行", delivery_id="d-1")
+        resent = await manager.send_message(session.session_id, "続行")
     assert resent["delivery"] == "reply_started"
-    assert again["delivery"] == "reply_duplicate"
     assert backend.send_calls == 1
 
 
@@ -94,10 +85,9 @@ async def test_send_message_admitted_before_caller_leaves_is_delivered(
             return await deliver(current, prompt)
 
         monkeypatch.setattr(backend, "send_message", leave_after_admission)
-        response = await _send_as_caller(manager, gone, session.session_id, "d-2")
+        response = await _send_as_caller(manager, gone, session.session_id)
         assert response["delivery"] == "reply_started"
         assert backend.send_calls == 1
-        assert manager._deliveries().known(session.session_id, "d-2") == "accepted"
 
 
 @pytest.mark.asyncio
@@ -112,7 +102,7 @@ async def test_send_message_to_released_session_dropped_when_caller_leaves_befor
     async with agents_server_support._manager_with_fake("claude") as (manager, backend):
         session = server_manager.SessionState("released-send", str(tmp_path), engine="claude")
         agents_server_support._complete(session)
-        manager.expired_sessions[session.session_id] = server_manager.SessionResumeState.from_session(session)
+        manager.expired_sessions[session.session_id] = state_resume.SessionResumeState.from_session(session)
         resumed = 0
         resume = backend.resume
 
@@ -122,9 +112,7 @@ async def test_send_message_to_released_session_dropped_when_caller_leaves_befor
             return await resume(*args, **kwargs)
 
         monkeypatch.setattr(backend, "resume", count_resume)
-        await _leave_before_admission(manager, state_root, session.session_id, "d-3")
+        await _leave_before_admission(manager, state_root, session.session_id)
         await asyncio.sleep(0.1)
         assert resumed == 0
         assert session.session_id in manager.expired_sessions
-        receipt = manager._deliveries().receipt(session.session_id, "d-3")
-        assert receipt is not None and receipt["mark"] == "not_delivered" and receipt["stage"] == "before_admission"

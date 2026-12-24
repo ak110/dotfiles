@@ -1,5 +1,3 @@
-"""`send_message`の拒否文が、送り直してよいかを示す配送区分の行を持つことを経路ごとに検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -10,16 +8,14 @@ import pytest
 
 from agent_toolkit._agents_server import (
     admission,
-    antigravity,
     claude,
     claude_channels,
     codex,
     manager_resume,
     mcp_tools,
-    opencode,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._common import delivery_class, session_registry, state_paths
+from agent_toolkit._common import delivery_class, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import agents_server_support, manager_conversation
 
@@ -43,20 +39,12 @@ async def test_rejections_carry_the_delivery_class(monkeypatch: pytest.MonkeyPat
         manager.sessions[session.session_id] = session
         cases = {
             "unknown session": ({"session_id": _UNKNOWN, "prompt": "続行"}, delivery_class.REJECTED),
-            "identifier scheme": ({"session_id": "agent-session", "prompt": "続行"}, delivery_class.REJECTED),
-            "prompt and message": (
-                {"session_id": session.session_id, "prompt": "続行", "message": "続行"},
-                delivery_class.REJECTED,
-            ),
+            "no body": ({"session_id": session.session_id}, delivery_class.REJECTED),
         }
         for name, (arguments, expected) in cases.items():
             message = await _rejection(**arguments)
             assert delivery_class.parse(message) == expected, name
             assert message.index(delivery_class.PREFIX) < message.index("次の操作: "), name
-
-        running = session_registry.SessionResolution(session_registry.Resolution.RUNNING)
-        elsewhere = await manager._running_elsewhere_error(session.session_id, running, next_action="終了を待つ")
-        assert delivery_class.classify(elsewhere) == delivery_class.RESENDABLE
 
         manager._force_stopping.add(session.session_id)
         message = await _rejection(session_id=session.session_id, prompt="続行")
@@ -126,63 +114,6 @@ _REGISTRY_SESSION = "7c6b5a49-3827-4165-a4f3-2e1d0c9b8a76"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("resolution", "owner_lost", "marker", "expected"),
-    [
-        (
-            session_registry.SessionResolution(session_registry.Resolution.UNREADABLE),
-            False,
-            "error.recovery=unreadable",
-            delivery_class.REJECTED,
-        ),
-        (
-            session_registry.SessionResolution(session_registry.Resolution.TERMINAL),
-            False,
-            "error.recovery=no_resume_info",
-            delivery_class.REJECTED,
-        ),
-        (
-            session_registry.SessionResolution(session_registry.Resolution.RUNNING),
-            False,
-            "error.recovery=turn_unobserved",
-            delivery_class.RESENDABLE,
-        ),
-        (
-            session_registry.SessionResolution(session_registry.Resolution.RUNNING),
-            True,
-            "所有サーバーを失った",
-            delivery_class.RESENDABLE,
-        ),
-    ],
-)
-async def test_registry_rejections_carry_the_delivery_class(
-    monkeypatch: pytest.MonkeyPatch,
-    resolution: session_registry.SessionResolution,
-    owner_lost: bool,
-    marker: str,
-    expected: str,
-) -> None:
-    async with agents_server_support._manager_with_fake("claude") as (manager, backend):
-        manager_conversation.use(monkeypatch, manager)
-        monkeypatch.setattr(session_registry, "resolve", lambda *_args, **_kwargs: resolution)
-        if owner_lost:
-
-            class _Lost:
-                @staticmethod
-                def message() -> str:
-                    return f"所有サーバーを失った: {_REGISTRY_SESSION}"
-
-            async def diagnose(_session_id: str, _resolution: Any) -> _Lost:
-                return _Lost()
-
-            monkeypatch.setattr(manager, "_diagnose_owner_lost", diagnose)
-        message = await _rejection(session_id=_REGISTRY_SESSION, prompt="続行")
-    assert marker in message
-    assert delivery_class.parse(message) == expected
-    assert backend.send_calls == 0
-
-
-@pytest.mark.asyncio
 async def test_backend_exception_is_undetermined(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     async with agents_server_support._manager_with_fake("claude") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
@@ -239,12 +170,4 @@ async def test_claude_rejection_while_interrupting_is_resendable(tmp_path: pathl
     backend._channels[session.session_id] = claude_channels._CommandChannel()  # type: ignore[assignment]
     with pytest.raises(ActionableError, match="is being interrupted") as raised:
         await backend.send_message(session, "続行")
-    assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("backend", [antigravity.AntigravityManager, opencode.OpenCodeManager])
-async def test_unfinished_turns_of_other_engines_are_resendable(backend: Any) -> None:
-    with pytest.raises(ActionableError) as raised:
-        await backend.prepare_active_reply(backend.__new__(backend), None)
     assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE

@@ -140,7 +140,6 @@ def _dotfiles_hook_handles_slot(root: pathlib.Path, hook: pathlib.Path, source: 
     ):
         return False
 
-    # prekが退避した後の設定と、ここで読む設定をそろえる。  # pyfltr: allow-comment
     if git_command.run(["diff", "--quiet", "--", _HOOK_CONFIG], cwd=root).returncode:
         return False
     config = yaml.safe_load((root / _HOOK_CONFIG).read_bytes())
@@ -208,13 +207,10 @@ def _interrupt(process: subprocess.Popen[bytes]) -> None:
 
 
 def _wait_for_session(session: int, targets: list[psutil.Process]) -> list[psutil.Process]:
-    """commitのセッションが空になるまで待ち、残った対象を返す。
-
-    SIGINTを受けたgitは先に終わり、prekは退避の復元（`git apply`）を後から起動して親を失っても続けるため、
-    根や列挙済みの対象の終了は復元の完了を意味しない。復元の所要は負荷で延びるので、
-    セッションに残るすべてのプロセスの終了を待ち、上限はハングの検出だけに使う。
-
-    pyfltr: allow-comment
+    """SIGINTを受けたgitは先に終わり、prekは退避の復元（`git apply`）を後から起動して親を失っても続けるため、根や列挙済
+    みの対象の終了は復元の完了を意味しない。
+    復元の所要は負荷で延びるので、セッションに残るすべてのプロセスの終了を待ち、上限はハングの検出だけに使う。
+    pyfltr: allow-comment(外部制約)
     """
     deadline = time.monotonic() + _SESSION_HANG_SECONDS
     while True:
@@ -253,10 +249,6 @@ _USAGE_EXAMPLE = (
 
 
 def _describe_target(repository: pathlib.Path) -> str | None:
-    """commit先の作業ツリーの最上位・branch・HEADを1行で返す。作業ツリーでなければNone。
-
-    読み取りのGitだけを起動し、呼び出し側の`git_command.timeout_scope`の期限に従う。  pyfltr: allow-comment
-    """
     top = git_command.run(["rev-parse", "--show-toplevel"], cwd=repository, capture_output=True, text=True)
     if top.returncode != 0 or not top.stdout.strip():
         return None
@@ -268,7 +260,6 @@ def _describe_target(repository: pathlib.Path) -> str | None:
 
 
 def _resolve_repository(value: str | None) -> tuple[pathlib.Path, str] | str:
-    """`-C`の値を検査し、commit先と表示の行を返す。不正なら失敗の理由を返す。  pyfltr: allow-comment"""
     if value is None:
         return "commit先の作業ツリーが指定されていない。作業ディレクトリの取り違えを防ぐため`-C`が必須"
     repository = pathlib.Path(value)
@@ -303,8 +294,8 @@ def main(argv: list[str] | None = None) -> int:
     arguments_in = sys.argv[1:] if argv is None else argv
     parser = _parser()
     parser.parse_args(arguments_in)
-    # argparseが受け付ける省略形や重複のうち、hookがcommitと読まない形を実行しないよう、  pyfltr: allow-comment
-    # hookと同じ関数で分け直す。  pyfltr: allow-comment
+    # argparseが受け付ける省略形や重複のうち、hookがcommitと読まない形を実行しないよう、
+    # hookと同じ関数で分け直す。 pyfltr: allow-comment(判断の理由)
     parsed = git_invocation.parse_commit_with_timeout(arguments_in)
     if parsed is None:
         parser.error(
@@ -341,7 +332,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     repository, target_line = resolved
     print(target_line, file=sys.stderr, flush=True)
-    # `-C`で選んだリポジトリだけを対象にし、呼び出し側が別のindexを選んだ時はそのindexからcommitする。  # pyfltr: allow-comment
     index = os.environ.get("GIT_INDEX_FILE")
     previous = signal.signal(signal.SIGTERM, _term_as_interrupt)
 

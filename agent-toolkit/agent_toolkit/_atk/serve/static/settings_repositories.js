@@ -3,7 +3,7 @@ import {confirmAction} from "./confirm_dialog.js";
 import {bindFormDraft} from "./drafts.js";
 import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, rowDirty, setValue, nextFieldId} from "./settings_parts.js";
 
-// pyfltr: allow-comment 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。
+// 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。 pyfltr: allow-comment(判断の理由)
 const REPOSITORY_SHARED = [
   ["edit", ["allow", "awi", "deny"]],
   ["platforms"],
@@ -14,7 +14,6 @@ const REPOSITORY_SHARED = [
 ];
 const REPOSITORY_HOST_FIELDS = ["path", "process_loop"];
 
-// 公開担当を変える時だけ、保存の前に変更先を示して確かめる。取り消したら何も保存しない。 pyfltr: allow-comment
 export async function confirmPublisher(rows) {
   const change = rows.find(row => row.publisherChange)?.publisherChange();
   return !change || confirmAction({
@@ -22,7 +21,6 @@ export async function confirmPublisher(rows) {
   });
 }
 
-// pyfltr: allow-comment 設定画面の「リポジトリ」分類の行を作り、保存した設定と各ホストの値へ合わせる。
 export function createRepositorySection({sections, repositories, data, ready, getState, newRecord, reconcileInputs, actions}) {
   function repositoryValues(attributes = {}) {
     return [
@@ -68,7 +66,6 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.block.dataset.search = record.searchText;
     record.label = record.summary.querySelector(".settings-row-label");
     record.label.title = repo;
-    // pyfltr: allow-comment 閉じた行は略称だけにし、URLは開いた中で確かめる。長いURLで見出しが読めなくなるのを避けるため。
     record.description.textContent = repo;
     record.description.classList.add("settings-repository-url");
     record.current.remove();
@@ -78,8 +75,6 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     reorder.append(record.up, record.down);
     record.description.after(reorder);
     const common = element("fieldset", "", "settings-repository-shared ui-fieldset");
-    // pyfltr: allow-comment `atk config repos --help`と同じ区分で、pathとprocess_loop以外は「共有設定」、pathとprocess_loopは「端末ごと」の見出しの下に置く。
-    // pyfltr: allow-comment 共有できない登録は、`atk config repos list`と同じ「保存先: この端末だけ」の1行で示す。
     record.sharedLegend = element("legend", "共有設定");
     record.scopeNote = element("p", "保存先: この端末だけ", "secondary-text settings-repository-scope");
     record.scopeNote.hidden = true;
@@ -101,12 +96,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       shared.element.append(wrapper);
       shared.inputs.push(input);
     }
-    // pyfltr: allow-comment 公開担当はほかの共有設定と保存先が違うため、同じ「保存」で別の要求として送る。
     const field = element("div", "", "settings-repository-publisher ui-stack");
     field.dataset.density = "compact";
     const owner = createRow(record, "", field);
     owner.result.id = `settings-row-result-${nextFieldId()}`;
-    // pyfltr: allow-comment 選択肢は場所ごとの応答で増えるため、選んだだけの担当は書きかけとして残さず、離れる前にも確かめない。
     owner.secret = true;
     const wrapper = element("div", "", "settings-field ui-field ui-field-inline");
     const destination = control([]);
@@ -118,7 +111,6 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     owner.inputs.push(destination);
     owner.payload = () => ({
       action: "repo", operation: "publisher", repo, user_instruction: true,
-      // pyfltr: allow-comment 名前の末尾のOSは、送り先の指定（ユーザー@ホスト）に含めない。
       publisher: destination.value === data("").publisher_here ? "here" : destination.value.replace(/ \([^()]*\)$/, ""),
     });
     owner.publisherChange = () => ({repo, target: destination.value});
@@ -147,14 +139,12 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       });
       return payload;
     };
-    // pyfltr: allow-comment ホストごとの欄も共通欄と同じラベルと入力欄の2列にし、同じ節の入力欄の左端と幅をそろえる。
     record.hostBody = element("fieldset", "", "settings-repository-hosts ui-fieldset ui-stack");
     record.hostBody.dataset.separated = "";
     record.hostBody.append(element("legend", "端末ごと"));
     record.rows.append(common, record.hostBody);
     record.footer.after(shared.result);
     record.sharedRow = shared;
-    // pyfltr: allow-comment 取り消せない操作のため、保存から離して左端に置き、危険な操作の見た目で示す。
     const remove = button("登録を削除", async () => {
       if (await confirmAction({title: "登録の削除の確認", text: `${repo}の登録を削除しますか？`, action: "削除する", danger: true})) void actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
     }, "button-danger settings-form-start form-actions-start");
@@ -187,7 +177,6 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     row.inputs = [];
     const entry = getState().entries.get(row.host);
     if (!entry?.data?.settings) {
-      // pyfltr: allow-comment 取得中も読み込み後と同じ項目の行を置き、読み込みの前後で後続の行を動かさない。
       if (!entry || entry.state === "loading") {
         for (const title of REPOSITORY_HOST_FIELDS) {
           const wrapper = element("div", "", "settings-field ui-field ui-field-inline");
@@ -287,7 +276,6 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     const output = element("p", "", "settings-row-result");
     output.setAttribute("role", "status");
     const fields = {};
-    // pyfltr: allow-comment 追加の時のpathはserveの端末の値だけを保存するため、開いた行と同じく「端末ごと」とホスト名の見出しの下に置く。
     const hostFields = element("div", "", "settings-repository-host-fields ui-stack");
     hostFields.dataset.density = "compact";
     const host = element("fieldset", "", "settings-repository-host ui-fieldset");

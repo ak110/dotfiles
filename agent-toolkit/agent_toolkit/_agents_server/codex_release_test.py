@@ -1,5 +1,3 @@
-"""Codexのreleaseを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -15,17 +13,15 @@ import pytest
 
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import lifetime
-from agent_toolkit._common import process_tree, session_registry
+from agent_toolkit._common import process_tree
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import fake_codex_app_server
+from agent_toolkit._testing import fake_codex_app_server, manager_conversation
 from agent_toolkit._testing.codex_backend_support import (
     _create_integrated_lane,
     _fake_app_server_manager,
     _invoke_lane,
     _wait_terminal,
 )
-
-# backendの内部境界を直接検証する。
 
 pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.usefixtures("own_process_tree")]
 
@@ -40,10 +36,6 @@ pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.
 async def test_stop_terminates_owned_app_server_and_mcp(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """終了したCodex委譲のstopは、成功時点で所有するApp ServerとthreadのMCPを終了させ、同じ回でレーンを回収できる。
-
-    模擬App Serverは実Codexと同じく、購読解除の後もMCPサーバー役の子プロセスを生存させる。
-    """
     worktree = _create_integrated_lane(tmp_path, monkeypatch, capsys)
     async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, _backend, fake):
         started = await manager.start("plan", "担当", str(worktree))
@@ -54,11 +46,10 @@ async def test_stop_terminates_owned_app_server_and_mcp(
         assert mcp_pids and [record["cwd"] for record in fake.events("mcp")] == [str(worktree)]
         assert fake.alive(server_pid) and all(fake.alive(pid) for pid in mcp_pids)
 
-        assert await manager.stop(session_id) == {}
+        await manager_conversation.release(manager, session_id)
 
         assert not fake.alive(server_pid)
         assert not any(fake.alive(pid) for pid in mcp_pids)
-        assert session_registry.resolve(session_id).state is session_registry.Resolution.RELEASED
         code, result, stderr = await asyncio.to_thread(_invoke_lane, capsys, "delete")
         assert code == 0, (result, stderr)
         assert result["removed"] == ["lane-01"]
@@ -81,7 +72,7 @@ async def test_release_keeps_other_session_and_resumes(tmp_path: pathlib.Path, m
         stopped_server, other_server = fake.server_pid(stopped_id), fake.server_pid(other_id)
         assert stopped_server != other_server
 
-        assert await manager.stop(stopped_id) == {}
+        await manager_conversation.release(manager, stopped_id)
 
         assert not fake.alive(stopped_server) and not any(fake.alive(pid) for pid in fake.mcp_pids(stopped_id))
         assert fake.alive(other_server) and all(fake.alive(pid) for pid in fake.mcp_pids(other_id))
@@ -111,7 +102,6 @@ async def test_release_keeps_other_session_and_resumes(tmp_path: pathlib.Path, m
 async def test_other_release_paths_terminate_owned_resources(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
-    """保持期限の失効、候補切替前の断念、managerの終了も、所有するApp ServerとMCPの終了まで確かめる。"""
     candidates = [("codex", "gpt-test", "high")]
     if path == "candidate":
         candidates.insert(0, ("codex", fake_codex_app_server.UNAVAILABLE_MODEL, "high"))
@@ -121,7 +111,6 @@ async def test_other_release_paths_terminate_owned_resources(
         await _wait_terminal(manager, session_id, fake)
         threads = [record["thread"] for record in fake.events("thread/start")]
         if path == "candidate":
-            # 可用性の失敗で断念した候補の資源は、次の候補の開始より前に解放済みである。
             assert len(threads) == 2 and threads[1] == session_id
             abandoned = threads[0]
             assert not fake.alive(fake.server_pid(abandoned))
@@ -135,7 +124,6 @@ async def test_other_release_paths_terminate_owned_resources(
             manager._expire_session(session_id)
             await manager._resource_release_tasks[session_id]
             assert session_id in manager.expired_sessions
-            assert session_registry.resolve(session_id).state is session_registry.Resolution.RELEASED
         else:
             await manager.close()
         assert not fake.alive(server_pid)
@@ -155,10 +143,6 @@ async def test_other_release_paths_terminate_owned_resources(
 async def test_unresolved_generation_stop_is_retried_instead_of_reported_released(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """生成の停止を確認できなかった停止は再試行できる失敗として返し、再発行で同じ所有対象を改めて回収する。
-
-    POSIXでは再試行でも辿れない子が残り得るため、解放後も確認できない旨を残存診断へ記録する。
-    """
     async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, _backend, fake):
         session_id = (await manager.start("plan", "担当", str(tmp_path)))["session_id"]
         await _wait_terminal(manager, session_id, fake)
@@ -209,7 +193,6 @@ async def test_unresolved_generation_stop_is_retried_instead_of_reported_release
                 native_kill(process)
 
         async def wait_injected_shutdown(tasks: Any, **kwargs: Any) -> Any:
-            # 初回は終了要求を拒否するため、実時間5秒の待機自体はこの回収試験の検出対象に含めない。
             if first_stop and kwargs.get("timeout") == 5:
                 kwargs = {**kwargs, "timeout": 0.01}
             return await wait_shutdown(tasks, **kwargs)
@@ -226,16 +209,15 @@ async def test_unresolved_generation_stop_is_retried_instead_of_reported_release
             monkeypatch.setattr(subject.windows_job.WindowsJob, "terminate", terminate_job)
         try:
             with pytest.raises(ActionableError) as raised:
-                await manager.stop(session_id)
+                await manager_conversation.release(manager, session_id)
             assert "生成の停止を確認できない" in str(raised.value)
-            assert session_registry.resolve(session_id).state is not session_registry.Resolution.RELEASED
             assert fake.alive(server_pid)
             stopped_once = len(job_stops if sys.platform == "win32" else [*suspends, *native_stops])
         finally:
             first_stop = False
 
         with caplog.at_level(logging.WARNING, logger="agent_toolkit._common.process_tree"):
-            assert await manager.stop(session_id) == {}
+            await manager_conversation.release(manager, session_id)
         retry_warnings = [record.getMessage() for record in caplog.records if "再試行でも確認できない" in record.getMessage()]
         assert bool(retry_warnings) is (sys.platform != "win32")
 
@@ -244,7 +226,6 @@ async def test_unresolved_generation_stop_is_retried_instead_of_reported_release
         assert len(job_stops if sys.platform == "win32" else [*suspends, *native_stops]) > stopped_once
         assert not fake.alive(server_pid)
         assert not any(fake.alive(pid) for pid in mcp_pids)
-        assert session_registry.resolve(session_id).state is session_registry.Resolution.RELEASED
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -255,7 +236,6 @@ async def test_unresolved_generation_stop_is_retried_instead_of_reported_release
 )
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_release_failure_is_retryable(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """子孫を回収できないstopは再試行の方法とともに失敗し、解放済みと記録せず、再発行で回収を完了する。"""
     async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, _backend, fake):
         session_id = (await manager.start("plan", "担当", str(tmp_path)))["session_id"]
         session = await _wait_terminal(manager, session_id, fake)
@@ -284,18 +264,16 @@ async def test_release_failure_is_retryable(tmp_path: pathlib.Path, monkeypatch:
         if sys.platform == "win32":
             monkeypatch.setattr(subject.windows_job.WindowsJob, "terminate", terminate_job)
         with pytest.raises(ActionableError) as raised:
-            await manager.stop(session_id)
+            await manager_conversation.release(manager, session_id)
         assert session_id in str(raised.value)
         assert "`stop`を再発行" in raised.value.next_action
         assert all(str(pid) in str(raised.value) for pid in mcp_pids)
         assert manager.sessions[session_id] is session
-        assert session_id not in manager.stopped_sessions
-        assert session_registry.resolve(session_id).state is not session_registry.Resolution.RELEASED
+        assert session_id not in manager.expired_sessions
         assert not fake.alive(server_pid)
         assert all(fake.alive(pid) for pid in mcp_pids)
 
         unkillable.clear()
-        assert await manager.stop(session_id) == {}
+        await manager_conversation.release(manager, session_id)
 
         assert not any(fake.alive(pid) for pid in mcp_pids)
-        assert session_registry.resolve(session_id).state is session_registry.Resolution.RELEASED

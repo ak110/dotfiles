@@ -1,5 +1,3 @@
-"""公開hookが返すコーディングエージェント向け通知の日本語を検証する。"""
-
 import ast
 import collections
 import json
@@ -98,7 +96,6 @@ def _module_constants(tree: ast.Module, imported: dict[str, str]) -> dict[str, s
 def _collect_notice_texts(trees: dict[pathlib.Path, ast.Module] | None = None) -> list[tuple[str, str]]:
     if trees is None:
         trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in scan_files(__file__)}
-    # 取り込んだ定数を名前で引くため全モジュールの定数を集め、各モジュールでは自分の定数を先に使う。  # pyfltr: allow-comment
     shared: dict[str, str] = {}
     for tree in trees.values():
         shared.update(_module_constants(tree, shared))
@@ -145,8 +142,6 @@ def _collect_notice_texts(trees: dict[pathlib.Path, ast.Module] | None = None) -
                 text = _literal_text(value, constants)
                 if text is not None:
                     texts.append((f"{relative}:{node.lineno} {label}", text))
-    # `hook.py`の共通障害通知は公開hookの試験で検証し、本走査は`_hooks/`の通知生成元を対象とする。
-    # 置換欄だけで構成される本文（`f"{a}\n{b}"`など）は自然言語を持たないため判定対象から外す。
     return [(source, text) for source, text in texts if re.sub(r"[{}\s]", "", text)]
 
 
@@ -208,7 +203,6 @@ def _hook_notice_texts() -> list[tuple[str, str]]:
     reason="全hookソースの通知をASTから抽出し日本語を検査する。共有準備も当該試験へ計上し、Linux CPU合計0.813秒を基準とする。",
 )
 def test_hook_source_notice_texts_are_japanese(hook_notice_texts: list[tuple[str, str]]) -> None:
-    """hookのソースが持つ通知の本文と解消手段が、自然言語部分を日本語だけで書く契約を満たすことを検証する。"""
     texts = hook_notice_texts
 
     assert len(texts) >= 40

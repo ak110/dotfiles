@@ -54,7 +54,6 @@ async def test_remove_api_rejects_changed_and_unreadable_expected_content(
         }
         assert entry_path(tmp_path, filename).exists()
 
-    # 空本文にはstateを保存できないため、旧配置由来の状態を使う互換入力として確認する。
     empty = entry_path(tmp_path, "empty.md", legacy_layout=True)
     empty.write_text("", encoding="utf-8")
     empty_response = await client.post(
@@ -104,11 +103,6 @@ async def test_add_api_rejects_omitted_target_repo_without_frontmatter_value(
 async def test_batch_api_imports_crlf_text(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fixed_now: datetime.datetime
 ) -> None:
-    """CRLF改行の一括登録テキストも取り込み、保存内容の改行をLFへ正規化し、日付の無い名前を投入日の年月へ保存する。
-
-    APIは時刻を引数で受け取らないため、一括取り込みの既存の`now`引数へ固定時刻を渡す。
-    月末・年末の前後で、保存先の年月が投入日に従うことを確かめる。
-    """
     _patch_batch_repo_operations(monkeypatch)
     original = wi_operations.awi_batch.add_batch_entries
 

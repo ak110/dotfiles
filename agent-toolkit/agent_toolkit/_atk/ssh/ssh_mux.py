@@ -1,6 +1,6 @@
 """OpenSSHの`ControlMaster`を使えない接続元（Windows）で、`atk serve`のSSH接続を接続先ごとに1本へ集約する。
 
-pyfltr: allow-comment
+
 
 接続先ごとに1本のsshで多重化サーバー（`ssh_mux_server.py`）を常駐させ、各コマンドをその上の論理チャネルで実行する。
 `path`は接続口を表す文字列（以下、接続口）を返し、呼び出し側はPOSIXの`ControlPath`と同じく
@@ -18,6 +18,7 @@ pyfltr: allow-comment
 チャネルが1つもない状態が`idle_timeout`秒続くと接続を閉じる。常駐のチャネルがある間は保つ。
 多重化サーバーの本体はsshのコマンド行ではなく標準入力の1行目でbase64として渡し、cmd.exeの1行の上限と記号の制約を避ける。
 接続先から接続元への出力に流量の制御はなく、受け取った出力は呼び出し側が読むまで接続元のメモリーに置く。
+pyfltr: allow-comment(判断の理由)
 """
 
 import asyncio
@@ -60,11 +61,6 @@ def server_source() -> bytes:
 
 
 def route(cmd: typing.Sequence[str]) -> tuple[str, str, str] | None:
-    """sshのコマンド行が接続口を含めば、接続口、接続先、リモートで実行するコマンド文字列を返す。  pyfltr: allow-comment
-
-    接続口は`client_options`がsshの直後へ置く。他のオプションは集約した接続が既に持つため使わない。
-    sshと同じく、接続先より後の要素を空白で連結したものをコマンド文字列とする。
-    """
     if len(cmd) < 3 or cmd[0] != "ssh" or cmd[1] != "-S" or not is_token(cmd[2]):
         return None
     index = 1
@@ -122,8 +118,6 @@ class _ChannelInput:
 
 
 class MuxProcess:
-    """集約した接続の上のチャネルを、`asyncio.subprocess.Process`の呼び出し側が使う範囲で表す。  pyfltr: allow-comment"""
-
     def __init__(self, connection: _Connection | None, number: int, *, use_stdin: bool, limit: int) -> None:
         self.connection = connection
         self.number = number
@@ -159,10 +153,6 @@ class MuxProcess:
         self.send("kill", sig="term")
 
     def kill(self) -> None:
-        """接続先のコマンドを止める合図を送り、直接のsshを強制終了した時と同じく終了を待たずにチャネルを終える。
-
-        pyfltr: allow-comment
-        """
         self.send("kill", sig="kill")
         if self.connection is not None:
             self.connection.release(self)
@@ -221,7 +211,6 @@ class _Connection:
             except ConnectionResetError, BrokenPipeError:
                 ready = False
             if not ready:
-                # pyfltr: allow-comment 標準エラーの診断を読み終えるまでパイプを閉じない。閉じるのは下の後始末である。
                 await _stop(process, close=False)
                 assert process.stderr is not None
                 stderr = await process.stderr.read()
@@ -311,10 +300,6 @@ class _Connection:
             self._process.stdin.close()
 
     def close(self) -> None:
-        """新しい要求の受付をやめ、標準入力を閉じて多重化サーバーへ終了を伝える。残るチャネルは成否不明で終わる。
-
-        pyfltr: allow-comment
-        """
         self._retire()
         if self._process.stdin is not None and not self._process.stdin.is_closing():
             self._process.stdin.close()
@@ -326,7 +311,6 @@ class _Connection:
 
 
 async def _wait_ready(stream: asyncio.StreamReader) -> bool:
-    # pyfltr: allow-comment 接続先のシェルの起動スクリプトが標準出力へ書いた行は使わない。
     while line := await stream.readline():
         with contextlib.suppress(ValueError):
             frame = json.loads(line)
@@ -350,7 +334,6 @@ async def _stop(process: asyncio.subprocess.Process, *, close: bool = True) -> N
 
 
 def finished(host: str, *, use_stdin: bool, limit: int) -> MuxProcess:
-    """未送信の要求を、直接のsshの接続失敗と同じ終了コード255で終えたチャネルとして返す。  pyfltr: allow-comment"""
     process = MuxProcess(None, 0, use_stdin=use_stdin, limit=limit)
     process.finish(_SSH_FAILED, _not_sent(host))
     return process
@@ -362,12 +345,6 @@ def _lookup(socket: str) -> _Connection | None:
 
 
 async def create_process(*cmd: str, **kwargs: typing.Any) -> asyncio.subprocess.Process:
-    """`asyncio.create_subprocess_exec`と同じ引数を受け取り、接続口を含むsshのコマンド行だけをチャネルで実行する。
-
-    pyfltr: allow-comment
-
-    チャネルは`MuxProcess`で、呼び出し側（`remote`の単発・常駐の起動）が使う属性と操作だけを持つ。
-    """
     parsed = route(cmd)
     if parsed is None:
         return await asyncio.create_subprocess_exec(*cmd, **kwargs)
@@ -380,17 +357,10 @@ async def create_process(*cmd: str, **kwargs: typing.Any) -> asyncio.subprocess.
         if connection is None
         else connection.open(command, use_stdin=use_stdin, limit=limit)
     )
-    # pyfltr: allow-comment 呼び出し側の型を変えずに渡す。チャネルは呼び出し側が使う範囲だけを実装する。
     return typing.cast("asyncio.subprocess.Process", channel)
 
 
 def run(cmd: list[str], *, input: bytes | None, timeout: float | None) -> subprocess.CompletedProcess[bytes]:  # noqa: A002  # subprocess.runの公開引数とそろえる
-    """接続口を含むsshのコマンド行を、同期の呼び出し側（イベントループ外のスレッド）からチャネルで実行する。
-
-    pyfltr: allow-comment
-
-    期限に達すると`subprocess.TimeoutExpired`を、取消の合図で`ProcessCancelled`を送出し、どちらもチャネルを止める。
-    """
     parsed = route(cmd)
     if parsed is None:
         raise ValueError("接続口を含まないsshのコマンド行です")
@@ -455,8 +425,6 @@ class _Peer:
 
 
 class MuxTransport:
-    """接続先ごとの集約した接続を持つ。`path`と`close`はイベントループの外のスレッドから呼ぶ。  pyfltr: allow-comment"""
-
     def __init__(
         self, loop: asyncio.AbstractEventLoop, *, idle_timeout: float, commands: CommandCandidates | None = None
     ) -> None:
@@ -468,10 +436,6 @@ class MuxTransport:
         self._closed = False
 
     def path(self, host: str, timeout: float) -> str:
-        """`host`への生きた接続の接続口を返し、なければ接続する。  pyfltr: allow-comment
-
-        接続できなければsshの終了コードと標準エラーを持つ`subprocess.CalledProcessError`を送出する。
-        """
         if self._closed:
             raise OSError("リモート接続の受付を終了しました")
         return _wait_from_thread(self._loop, self._path(host, timeout), timeout, ["ssh", host])
@@ -488,7 +452,6 @@ class MuxTransport:
             try:
                 return await self._connect(peer, host, deadline, timeout)
             except remote.RemoteHelperError as error:
-                # pyfltr: allow-comment 接続前のPythonの照会が接続に失敗したときも、接続の失敗として返す。
                 raise subprocess.CalledProcessError(error.returncode, ["ssh", host], b"", str(error).encode()) from error
 
     async def _connect(self, peer: _Peer, host: str, deadline: float, timeout: float) -> str:
@@ -525,5 +488,4 @@ class MuxTransport:
     async def _stop_all(self) -> None:
         connections = [peer.connection for peer in self._peers.values() if peer.connection is not None]
         self._peers.clear()
-        # pyfltr: allow-comment 取り消しや時間切れで打ち切った接続の準備も、子とパイプの後始末を終えてから戻る。
         await asyncio.gather(*(connection.stop() for connection in connections), *self._stopping, return_exceptions=True)

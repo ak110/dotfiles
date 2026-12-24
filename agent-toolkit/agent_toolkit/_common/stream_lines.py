@@ -1,11 +1,8 @@
-"""非同期のバイトストリームを、transportの上限と独立したLF区切りのrecordへ復元する。"""
-
 import asyncio
 from collections.abc import AsyncIterator
 
 
 async def iter_lines(stream: asyncio.StreamReader) -> AsyncIterator[bytes]:
-    """LFを含む行を返し、EOFの改行なしの残余も1回返す。デコードは呼び出し側が行う。"""
     buffer = bytearray()
     while True:
         scan_from = len(buffer)

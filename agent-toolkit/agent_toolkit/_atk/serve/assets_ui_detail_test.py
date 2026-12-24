@@ -39,7 +39,6 @@ process.stdout.write(JSON.stringify({items, heading: elements['detail-state'].te
         "values",
     ]
     assert [item["className"] for item in result["items"]] == ["metadata-item"] * 8
-    # pyfltr: allow-comment target_repoの値は略称で示し、URLはtitleに置く。
     assert result["items"][0]["value"] == "repo"
     assert result["items"][1]["value"] == "web"
     assert result["items"][2]["value"] == "high"
@@ -119,7 +118,6 @@ process.stdout.write(JSON.stringify({
 
 
 def test_assets_preserve_external_update_recovery_across_operation_failures() -> None:
-    """外部更新後の一般失敗と競合は復旧手順を保ち、単独の権限拒否は再試行できる。"""
     result = _run_node_ui(
         """
 async function exercise(kind, status, code, withExternalUpdate) {

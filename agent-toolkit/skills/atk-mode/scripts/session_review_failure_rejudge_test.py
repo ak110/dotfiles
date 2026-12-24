@@ -1,5 +1,3 @@
-"""失敗署名管理表が抽出と同じhook分類を再適用する契約を検証する。  pyfltr: allow-comment"""
-
 import datetime
 import json
 import pathlib
@@ -26,7 +24,6 @@ from agent_toolkit._testing.helpers import _write_transcript
     ],
 )
 def test_prepare_removes_hook_classified_failure_records(tmp_path: pathlib.Path, capsys, event) -> None:
-    """旧分類で保存した失敗を、反復件数と書き戻す管理表の双方から除く。  pyfltr: allow-comment"""
     now = datetime.datetime(2026, 10, 18, tzinfo=datetime.UTC)
     ledger = state_paths.state_dir() / "session-review" / "failure-signatures.jsonl"
     ledger.parent.mkdir(parents=True)
@@ -49,7 +46,6 @@ def test_prepare_removes_hook_classified_failure_records(tmp_path: pathlib.Path,
 
 
 def test_failure_extraction_and_ledger_rejudging_agree(tmp_path: pathlib.Path, capsys) -> None:
-    """同じ入力集合で、抽出と再判定が失敗として残す記録位置を比較する。"""
     notice = {
         "kind": "hook-notice",
         "record": "claude:source",

@@ -1,5 +1,3 @@
-"""公開照会で失敗検索と欠測伝播を確認する。"""
-
 import json
 import pathlib
 
@@ -36,7 +34,6 @@ def _entries(error=True):
 
 
 def test_scan_failure_window(tmp_path: pathlib.Path, capsys):
-    """Unicodeエスケープを含む複数projectから失敗呼出しだけを返す。"""
     for project, error in [("a", True), ("b", False)]:
         path = tmp_path / project / "session.jsonl"
         path.parent.mkdir()
@@ -93,7 +90,6 @@ def test_partial_main_and_prepare(tmp_path: pathlib.Path, capsys):
 
 
 def test_scan_codex_and_persisted(tmp_path: pathlib.Path, capsys):
-    """Codexの実行結果とClaudeの退避結果を公開走査から照会する。"""
     codex = tmp_path / "codex"
     codex.mkdir()
     records = [
@@ -134,7 +130,6 @@ def test_scan_codex_and_persisted(tmp_path: pathlib.Path, capsys):
 
 
 def test_failure_query_invalid_combinations(tmp_path: pathlib.Path, capsys):
-    """単一・横断・カタログの意味を混ぜた指定と空の失敗文言は拒否する。"""
     for args in [
         ["--failure-fixed-string", "x"],
         ["--tool-calls", "--failure-fixed-string="],
@@ -147,7 +142,6 @@ def test_failure_query_invalid_combinations(tmp_path: pathlib.Path, capsys):
 
 @pytest.mark.parametrize("scan", [False, True])
 def test_failure_filter_preserves_negative_classification(tmp_path: pathlib.Path, capsys, scan: bool):
-    """空の検索結果と引用を失敗へ変えず、実エラーの入力と結果だけを返す。"""
     path = tmp_path / "rollout.jsonl"
     entries = []
     for call_id, command, output, exit_code in [
@@ -193,7 +187,6 @@ def test_failure_filter_preserves_negative_classification(tmp_path: pathlib.Path
 
 
 def test_failure_filter_keeps_unresolved_and_since_summary(tmp_path: pathlib.Path, capsys):
-    """失敗だけの選択でも未取得診断と時刻欠測・内訳を保持する。"""
     path = tmp_path / "parent.jsonl"
     entries = _entries()
     entries[0].pop("timestamp")

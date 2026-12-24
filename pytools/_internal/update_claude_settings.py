@@ -1,10 +1,3 @@
-"""Claude Code設定ファイルを管理対象設定とマージするコマンド。
-
-`~/dotfiles/share/`配下のmanaged JSONを対応する設定ファイルへマージする。
-OS別の差分（主にhookコマンドのshell/PowerShellラッパー）は
-`*.posix.json`/`*.win32.json`のオーバーライドで上乗せする。
-"""
-
 import copy
 import datetime
 import json
@@ -39,13 +32,9 @@ _REMOVED_WINDOWS_AUTONOMOUS_EXIT_COMMAND = (
     "uv run --no-project --script $env:USERPROFILE\\dotfiles\\scripts\\claude_hook.py autonomous_exit"
 )
 
-# settings.json の hooks 配下から除去する command 部分文字列。
-# share/claude_settings_json_managed.* から廃止したエントリを列挙する。
-# union マージは削除を反映しないため、ここで明示的に除去する。
-# Windows向けPreToolUseは、複合構文を外側のシェルへ渡さず、`-File`でPowerShellスクリプトを起動する。
 # `-Command`の引用符は起動経路によって除去の有無が異なり、argvへ引用符が残る経路では実行されない。
+# pyfltr: allow-comment(外部制約)
 _REMOVED_HOOK_COMMAND_SUBSTRINGS: tuple[removal_registry.Registered[str], ...] = (
-    # 2026-07: 共通エントリポイント (claude_hook.py <subcommand>) へ集約したため旧エントリを除去
     removal_registry.Registered(
         "uv run --no-project --script ~/dotfiles/scripts/claude_hook_pretooluse.py", datetime.date(2026, 7, 27)
     ),
@@ -90,7 +79,6 @@ _REMOVED_HOOK_COMMAND_SUBSTRINGS: tuple[removal_registry.Registered[str], ...] =
     removal_registry.Registered("sh -c 'dotfiles-claude-hook ", datetime.date(2026, 9, 26)),
     removal_registry.Registered("dotfiles-claude-hook posttooluse", datetime.date(2026, 9, 26)),
     removal_registry.Registered("claude-hook-posttooluse.ps1", datetime.date(2026, 9, 26)),
-    # 2026-10: Windowsの個人用PreToolUseの実体をlibexec/へ移したため、scripts/を指す旧登録を除去する
     removal_registry.Registered("\\dotfiles\\scripts\\claude-hook-pretooluse.ps1", datetime.date(2026, 10, 7)),
     removal_registry.Registered(
         "dotfiles-claude-hook pretooluse; code=$?; [ $code -eq 2 ] && exit 2", datetime.date(2026, 10, 7)
@@ -101,9 +89,6 @@ _REMOVED_HOOK_REGISTRATIONS: tuple[removal_registry.Registered[tuple[str, str, s
     removal_registry.Registered(("PreToolUse", "AskUserQuestion", _BELL_COMMAND), datetime.date(2026, 11, 28)),
 )
 
-# settings.json の env 配下から除去するキー。
-# share/claude_settings_json_managed.* から廃止した env キーを列挙する。
-# dict は再帰マージのため、配布元から削除してもユーザー設定に残り続ける。ここで明示的に除去する。
 _REMOVED_ENV_KEYS: tuple[removal_registry.Registered[str], ...] = (
     removal_registry.Registered("AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL", datetime.date(2026, 12, 1)),
     removal_registry.Registered("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", datetime.date(2026, 11, 18)),
@@ -123,20 +108,14 @@ _REMOVED_KEY_VALUES: tuple[removal_registry.Registered[tuple[str, str]], ...] = 
     removal_registry.Registered(("skillOverrides.verify", "user-invocable-only"), datetime.date(2026, 12, 23)),
 )
 
-# `~/.claude.json`から除去する設定キーのドット区切りパス。
-# `verbose`は`~/.claude/settings.json`が管理するため、`~/.claude.json`側に残ると
-# 両方が同じ表示を指定し、どちらの値が適用されるかをユーザーが判別できない。
+# `verbose`は`~/.claude/settings.json`が管理するため、`~/.claude.json`側に残ると両方が同じ表示を指定し、どちらの値が適
+# 用されるかをユーザーが判別できない。 pyfltr: allow-comment(判断の理由)
 _REMOVED_CONFIG_KEYS: tuple[removal_registry.Registered[str], ...] = (
     *_REMOVED_KEYS,
     removal_registry.Registered("verbose", datetime.date(2026, 9, 17)),
 )
 
-# settings.json 配下のリスト要素から除去する部分文字列のペア。
-# ドット区切りパスで対象配列を指定し、配列要素のうち部分文字列を含むものを除去する。
-# share/claude_settings_json_managed.* から廃止した配列項目を列挙する。
-# union マージは削除を反映しないため、ここで明示的に除去する。
 _REMOVED_LIST_ITEMS: tuple[removal_registry.Registered[tuple[str, str]], ...] = (
-    # 2026-12: 待機の定期再確認（Cronのtask）を撤去したため、その装着・回収に使った許可を除去
     removal_registry.Registered(("permissions.allow", "CronCreate"), datetime.date(2026, 12, 5)),
     removal_registry.Registered(("permissions.allow", "CronList"), datetime.date(2026, 12, 5)),
     removal_registry.Registered(("permissions.allow", "CronDelete"), datetime.date(2026, 12, 5)),
@@ -145,13 +124,9 @@ _REMOVED_LIST_ITEMS: tuple[removal_registry.Registered[tuple[str, str]], ...] = 
 _REMOVED_LIST_ITEM_SUBSTRINGS: tuple[removal_registry.Registered[tuple[str, str]], ...] = (
     removal_registry.Registered(("permissions.allow", "mcp__plugin_agent-toolkit_pyfltr"), datetime.date(2026, 11, 30)),
     removal_registry.Registered(("autoMode.allow", "Reconsidered Retry Approval: "), datetime.date(2026, 10, 8)),
-    # 2026-08: agents_serverへ移行したため旧Codex App Serverの許可項目を除去
     removal_registry.Registered(
         ("permissions.allow", "mcp__plugin_agent-toolkit_codex_app_server__"), datetime.date(2026, 8, 24)
     ),
-    # 2026-07: Exit-Session Termination の文面を数回改訂した際、union マージで
-    # 旧文面が除去されず`~/.claude/settings.json`に重複蓄積していたため除去する
-    # （`claude auto-mode critique`実測で4件の重複を検出）
     removal_registry.Registered(
         (
             "autoMode.allow",
@@ -187,7 +162,6 @@ _REMOVED_LIST_ITEM_SUBSTRINGS: tuple[removal_registry.Registered[tuple[str, str]
         ),
         datetime.date(2026, 8, 9),
     ),
-    # 2026-08: 旧Codex User scope MCPの登録廃止に伴い、そのMCPツールの許可項目を除去
     removal_registry.Registered(
         (
             "permissions.allow",
@@ -216,11 +190,6 @@ _REMOVED_LIST_ITEM_SUBSTRINGS: tuple[removal_registry.Registered[tuple[str, str]
         ),
         datetime.date(2026, 9, 3),
     ),
-    # 2026-09: autoMode.allow を4件の包括ルールへ再編したため、廃止したラベルの旧文面を除去する。
-    # `_strip_stale_labeled_list_items`は配布原本に現存するラベルの旧文面だけを除去するため、
-    # 配布原本から消えたラベルはここで明示しないとユーザー設定に残り続ける
-    # （配布原本14件に対し`~/.claude/settings.json`が16件を保持していた実測による。
-    # 残留していたのは下記の`Feedback-`で始まる2件）。
     removal_registry.Registered(("autoMode.allow", "Session-Owned Amend: "), datetime.date(2026, 9, 17)),
     removal_registry.Registered(("autoMode.allow", "Exit-Session Termination: "), datetime.date(2026, 9, 17)),
     removal_registry.Registered(("autoMode.allow", "AWI-Originated Gate Revision: "), datetime.date(2026, 9, 17)),
@@ -240,9 +209,6 @@ _REMOVED_LIST_ITEM_SUBSTRINGS: tuple[removal_registry.Registered[tuple[str, str]
 
 _LABELED_LIST_ITEM_PATTERN = re.compile(r"^([A-Za-z][A-Za-z0-9 -]*): ")
 
-# `_strip_stale_labeled_list_items`の対象パス一覧（ドット区切り）。
-# managed側がその配列を管理していない設定ファイルでの誤削除を防ぐため、
-# `_SETTINGS_PATH`向けの呼び出しでのみ明示指定する（`_REMOVED_LIST_ITEM_SUBSTRINGS`と同じ設計）。
 _STALE_LABELED_LIST_PATHS: tuple[str, ...] = ("autoMode.allow",)
 
 _MODEL_SETTINGS_KEY = "modelSettings"
@@ -254,17 +220,10 @@ _MAX_INLINE_DIFF = 3
 
 _IGNORED_KEYS: frozenset[str] = frozenset({"$schema"})
 
-# 設定コマンド文字列内でホームディレクトリ絶対パスへ置換するプレースホルダー。
-# share/claude_settings_json_managed.*.json の statusLine command で使う。
-# JSONマージはテンプレートエンジンを介さない生のdictマージのため、シェルの`~`展開に
-# よらずバイナリを直接起動できるよう本関数で明示的に絶対パスへ解決する。
-# Windows環境ではGit Bash経由でシェルへ渡される場合バックスラッシュがエスケープシーケンスとして
-# 解釈されるため、command側はフォワードスラッシュ表記に統一する（_substitute_home_placeholder参照）。
 _HOME_PLACEHOLDER = "__HOME__"
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """Claude 設定ファイル 2 件をマージ更新する。書き込みの失敗と作業ツリーを解決できない場合は失敗と数える。"""
     dotfiles_root = common.find_dotfiles_root()
     if dotfiles_root is None:
         return post_apply_outcome.PostApplyOutcome(
@@ -355,7 +314,6 @@ def _updated_settings_data(
 
 
 def preview_managed_settings_update(original: dict, managed: dict) -> dict:
-    """通常の settings.json と同じ除去指定を使い、ファイルを書かずに結果を得る。"""
     return _updated_settings_data(
         original,
         managed,
@@ -383,30 +341,6 @@ def update_claude_settings(
     strip_legacy_codex_timeout: bool = False,
     strip_model_auto_compact_window: bool = False,
 ) -> bool | None:
-    """`managed_path` の設定を `settings_path` にマージして書き込む。
-
-    `overrides` が与えられた場合は、`managed_path` の内容に上乗せしてからマージする。
-    マージ前に `settings_path` から `removed_hook_substrings` に該当する hooks エントリ、
-    `removed_env_keys` に該当する env キー、`removed_keys` に該当する設定キー、
-    `removed_list_item_substrings` を含む配列要素、`removed_list_items` と完全一致する配列要素を
-    除去することで、配布元から削除されたエントリが残り続けるのを防ぐ。
-    現行の管理対象フックもイベント別に一度除去してから再追加し、管理対象側のグループ
-    構造を変更した場合に旧構造が残るのを防ぐ。
-
-    `removed_list_item_substrings` と `removed_list_items` は省略すると空タプルになる。
-    settings.json 専用の配列項目を対象とする場合は呼び出し元で明示指定する（managed JSON がその配列を管理していない
-    .claude.json などで誤削除が起きるのを防ぐため）。
-
-    `stale_labeled_list_paths` は `managed_path` 側の対象配列からラベル
-    （`_LABELED_LIST_ITEM_PATTERN`が捕捉する`ラベル: `形式の接頭辞）を抽出し、
-    `settings_path` 側の同一配列からラベルが一致する要素をマージ前に全件除去する。
-    配布元でラベル本文を改訂した場合に、通常のunionマージ（文字列完全一致判定）では
-    残り続ける旧文面をラベル単位で自動除去するために使う。省略すると空タプルになり、
-    `removed_list_item_substrings`と同じ理由で呼び出し元が明示指定する。
-
-    Returns:
-        実際にファイルを書き換えた場合は `True`、変更がない場合は `False`、書き込みに失敗した場合は `None`。
-    """
     managed = effective_managed_settings(
         json.loads(managed_path.read_text(encoding="utf-8")),
         [json.loads(path.read_text(encoding="utf-8")) for path in overrides or []],
@@ -451,7 +385,6 @@ def update_claude_settings(
 
 
 def _strip_legacy_codex_timeout(data: dict) -> None:
-    """完全な旧User scope Codex定義から管理値のtimeoutだけを除去する。"""
     servers = data.get("mcpServers")
     if not isinstance(servers, dict):
         return
@@ -471,6 +404,7 @@ def _strip_model_auto_compact_window(data: dict) -> None:
     `"auto"`もモデル標準の値へ戻す指定で配布値へは戻らないため、値を問わず除去する。
     空になったモデルの項目と、除去で空になった`modelSettings`も除去する。
     `_diff_lines`は`modelSettings`配下で削除したdictだけを葉まで展開するため、消えた値は更新の出力に表れる。
+    pyfltr: allow-comment(判断の理由)
     """
     model_settings = data.get(_MODEL_SETTINGS_KEY)
     if not isinstance(model_settings, dict):
@@ -489,11 +423,8 @@ def _strip_model_auto_compact_window(data: dict) -> None:
 
 
 def _substitute_home_placeholder(value: object) -> object:
-    """`_HOME_PLACEHOLDER` をホームディレクトリの絶対パスへ再帰的に置換する。
-
-    Windows環境ではGit Bash経由でシェルへ渡される場合バックスラッシュがエスケープ
-    シーケンスとして解釈され`command`文字列が破壊されるため、置換後の絶対パスは
-    フォワードスラッシュ表記へ正規化する。
+    """Windows環境ではGit Bash経由でシェルへ渡される場合バックスラッシュがエスケープシーケンスとして解釈され`command`文
+    字列が破壊されるため、置換後の絶対パスはフォワードスラッシュ表記へ正規化する。 pyfltr: allow-comment(外部制約)
     """
     if isinstance(value, str):
         home = str(Path.home()).replace("\\", "/") if sys.platform == "win32" else str(Path.home())
@@ -531,10 +462,6 @@ def _diff_lines(before: dict, after: dict, path: str = "") -> list[str]:
 
 
 def _list_diff_summary(before: list, after: list) -> str:
-    """リストの件数差と追加・削除アイテムを文字列化する。
-
-    全要素が文字列かつ差分が`_MAX_INLINE_DIFF`件以下の場合のみ内容を表示し、それ以外は件数のみ。
-    """
     summary = f"{len(before)} → {len(after)} 件"
     if all(isinstance(x, str) for x in before + after):
         b_set, a_set = set(before), set(after)
@@ -574,7 +501,6 @@ def _strip_removed_hooks(data: dict, substrings: tuple[str, ...]) -> None:
 
 
 def _windows_autonomous_exit_pattern(substrings: tuple[str, ...]) -> re.Pattern[str] | None:
-    """置換済みWindowsホーム絶対パスの旧autonomous_exit command検出正規表現を返す。"""
     if sys.platform != "win32" or not (
         _REMOVED_POSIX_AUTONOMOUS_EXIT_COMMAND in substrings or _REMOVED_WINDOWS_AUTONOMOUS_EXIT_COMMAND in substrings
     ):
@@ -695,7 +621,6 @@ def _strip_removed_keys(data: dict, paths: tuple[str, ...]) -> None:
 
 
 def _strip_removed_key_values(data: dict, mappings: tuple[tuple[str, str], ...]) -> None:
-    """配布していた値のままのキーだけを除去し、ユーザーが別の値へ変えたキーを残す。  pyfltr: allow-comment"""
     for path, value in mappings:
         resolved = _resolve_dict_container(data, path.split("."))
         if resolved is None:
@@ -729,21 +654,6 @@ def _get_list_at_path(value: dict, keys: list[str]) -> list:
 
 
 def _strip_stale_labeled_list_items(data: dict, managed: dict, paths: tuple[str, ...]) -> None:
-    """ラベル付き配列要素を、配布原本の現行ラベル集合に基づき配布先から一括除去する。
-
-    `_strip_managed_hooks` と同じ考え方をラベル付き配列要素へ適用する。`paths` で指定した
-    ドット区切りパスごとに、配布原本（`managed`）側の配列要素から先頭ラベルを
-    `_LABELED_LIST_ITEM_PATTERN` で抽出し、配布先（`data`）側の同一配列からラベルが一致する
-    要素をマージ前に全件除去する。通常のunionマージ（`_union_list`）は文字列完全一致でしか
-    重複判定しないため、配布原本側でラベル本文を改訂すると旧文面が残り続ける。本関数は
-    改訂のたびに `_REMOVED_LIST_ITEM_SUBSTRINGS` へ旧文面を手動追記する運用に頼らず、
-    ラベル単位で旧文面を自動除去する。ラベルを持たない要素（ユーザー独自エントリ）は
-    除去対象にならず保護される。
-
-    `paths` は省略すると空タプルになる。settings.json 専用の配列項目を対象とする場合は呼び出し元で
-    明示指定する（managed JSON がその配列を管理していない .claude.json などで誤削除が
-    起きるのを防ぐため。`removed_list_item_substrings` と同じ設計とする）。
-    """
     if not paths:
         return
     for path in paths:
@@ -771,32 +681,21 @@ def _strip_stale_labeled_list_items(data: dict, managed: dict, paths: tuple[str,
 
 
 def _warn_orphan_dotfiles_hook_commands(settings: dict, managed_path: Path) -> None:
-    """配布原本のいずれにも存在しない`dotfiles/scripts/`参照のフックコマンドを警告する。
-
-    対象は`~/.claude/settings.json`のフックコマンドのうち`dotfiles/scripts/`を参照するものに限る。
-    ユーザーが手動で追加したフックやプラグイン由来のフックを誤検出しないためである。
-    `_platform_overrides`は`sys.platform`により片方の原本しか返さないため、
-    本検査では`.posix.json`・`.win32.json`の両方とbase JSONを明示的に読む。
-    """
-
     managed_commands: set[str] = set()
 
     base_json = json.loads(managed_path.read_text(encoding="utf-8"))
     _collect_hook_commands(base_json, managed_commands)
 
-    # .posix.json があれば読む
     posix_path = managed_path.with_suffix(".posix.json")
     if posix_path.exists():
         posix_json = json.loads(posix_path.read_text(encoding="utf-8"))
         _collect_hook_commands(posix_json, managed_commands)
 
-    # .win32.json があれば読む
     win32_path = managed_path.with_suffix(".win32.json")
     if win32_path.exists():
         win32_json = json.loads(win32_path.read_text(encoding="utf-8"))
         _collect_hook_commands(win32_json, managed_commands)
 
-    # settings.json のフックコマンドから dotfiles/scripts/ 参照を抽出
     settings_hooks = settings.get("hooks")
     if not isinstance(settings_hooks, dict):
         return
@@ -850,11 +749,6 @@ def _collect_hook_commands(data: dict, commands: set[str]) -> None:
 
 
 def _merge(data: dict, managed: dict) -> None:
-    """managedの設定をdataに再帰的にマージする。
-
-    dictは再帰マージ、listはunionマージ（順序維持・重複排除）、
-    それ以外はmanaged側で上書き。`_IGNORED_KEYS` はマージ対象外。
-    """
     for key, value in managed.items():
         if key in _IGNORED_KEYS:
             continue

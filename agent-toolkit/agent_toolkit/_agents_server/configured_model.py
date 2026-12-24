@@ -32,32 +32,16 @@ class ChangedModelError(TypedDict):
 
 
 class ConfiguredModelChanged(Exception):
-    """下位CLIの再試行を終了し、turnを`error`の失敗で確定する。
-
-    工程設定の変更か、期間配分の待たない方針で、委譲元へ引き継ぎ起動を返す時に使う。  pyfltr: allow-comment
-    """
-
     def __init__(self, error: ChangedModelError) -> None:
         super().__init__(error["message"])
         self.error = error
 
 
 def is_handoff_error(error: object) -> TypeGuard[ChangedModelError]:
-    """後任へ引き継いで続ける失敗かを返す。  pyfltr: allow-comment"""
     return isinstance(error, dict) and error.get("configuredModelChanged") is True
 
 
 async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | None = None) -> ChangedModelError | None:
-    """工程設定で自身より前に起動できる候補があれば、既存の可用性失敗へ変換する。  pyfltr: allow-comment
-
-    呼出側が利用上限の拒否を確定してから呼ぶ。effortだけの変更と候補列の直接指定は切替の契機にしない。
-    `cause`（元の失敗）の利用上限の印（`codexErrorInfo`・`usageLimit`）は置き換えた内容へ残し、
-    除外の理由と解除時刻までの保持を元の失敗と同じに判定させる。
-    別engineの候補は、paygへ移るかの判定（`has_other_pass1_candidate`）と同じ1巡目の可否で数える。
-    同じengineの別モデルは、1巡目の可否によらず工程設定の変更として扱う。
-    自身の候補は1巡目に起動できなくても選び、待機・paygへの移行・方針による引き継ぎを`resume_waits.begin_usage_limit_wait`へ任せる。
-    作業を始めたClaudeの会話は、工程設定の変更だけでは切り替えない。
-    """
     if (
         session.engine == "claude"
         and session.usage_limit is not None
@@ -95,7 +79,6 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
             now=datetime.datetime.now(datetime.UTC),
         )
     except (OSError, ValueError) as error:
-        # 不正な設定や照会失敗をモデル変更の指示と推測せず、元の上限対応を維持する。
         _LOG.warning(
             "利用上限時の工程%sの候補を解決できない: %s。"
             "`atk config usage`で工程別の候補を確認し、診断が示す環境変数またはモデル一覧の照会先を修正してください。",
@@ -107,7 +90,6 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
         engine = candidate[0]
         if candidate in excluded:
             if engine == session.engine:
-                # pyfltr: allow-comment 解決できない同じengineの候補は自身の可能性があり、後ろの候補への交代を判定しない。
                 return None
             continue
         if candidate[:2] == (session.engine, session.model):
@@ -139,14 +121,6 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
 def claude_quota_block(
     *, new_work: bool, model_type: str = "delegate", refresh: Callable[[], bool] | None = None
 ) -> tuple[usage_forecast.MatchedWindow, usage_forecast.ForecastResult, claude_quota_guard.GuardDecision] | None:
-    """サブスクリプションの週次枠で起動を止める根拠を返す。止めなければNone。  pyfltr: allow-comment
-
-    古い観測を取り直すのは起動時だけ。
-    上限到達ではいつも止める。使用率が前回のリセットからの経過の割合を超えている間（尽きる見込み）は、
-    process-loopの新しい作業（`new_work`）で、Claudeの従量課金の接続（週予算の残りがあるもの）がない時だけ止める
-    （`claude_quota_guard.blocks_new_work`。表示も同じ関数を使う）。
-    一時指定`claude_weekly_reserve off`の間は止めない。
-    """
     if not config.claude_weekly_guard_enabled():
         return None
     window, prediction = claude_quota_guard.observed()
@@ -170,12 +144,10 @@ def claude_quota_block(
 
 
 def session_new_work(session: SessionState) -> bool:
-    """最初の応答より前のsessionを、起動の時に決めたprocess-loopの新しい作業として扱うか。  pyfltr: allow-comment"""
     return session.claude_quota_new_work and not session.has_started_work
 
 
 def _engine_pass1_available(engine: str, model_type: str, *, model: str | None = None, new_work: bool = False) -> bool:
-    """従量課金を使わない巡で起動できるか。接続の有無のほかは、起動と同じ`judge`で決める。  pyfltr: allow-comment"""
     if engine == "codex" and codex_connection.managed():
         entries = codex_connection.provider_entries(codex_connection.role_of(model_type), payg_mode="exclude")
         if not any(kind == "subscription" for kind, _ in entries):
@@ -193,11 +165,11 @@ def _engine_pass1_available(engine: str, model_type: str, *, model: str | None =
 
 
 def has_other_pass1_candidate(session: SessionState) -> bool:
-    """別engineが1巡目で起動できるかを返す。  pyfltr: allow-comment
+    """別engineが1巡目で起動できるかを返す。
 
     期間配分の方針で利用上限の作業を別の候補へ引き継ぐ先の有無も、この判定で決める。
     Claudeの`credits`が失敗して次が`payg`だけ残る時と、Codexがサブスクリプションから代替接続へ移る時に呼び、
-    使えれば`payg`や代替へ移らない。最初から次が`payg`の場合は呼ばない。
+    使えれば`payg`や代替へ移らない。最初から次が`payg`の場合は呼ばない。 pyfltr: allow-comment(判断の理由)
     """
     model_type = session.model_type
     if model_type is None or model_type == "cli":

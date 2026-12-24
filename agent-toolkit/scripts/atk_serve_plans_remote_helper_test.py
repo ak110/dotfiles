@@ -16,8 +16,6 @@ assert _SPEC is not None and _SPEC.loader is not None
 helper = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(helper)
 
-# リモートの実行環境（`uv run --no-project --with watchdog --with platformdirs`）と同じ依存集合だけを
-# importできる状態でヘルパーを`python -c`と同じ名前空間で実行する。
 _RESTRICTED_RUNNER = """
 import importlib.abc
 import sys
@@ -109,7 +107,6 @@ def test_read_and_search_resolve_files_within_the_source(
 
 @pytest.mark.parametrize("name", ("p.detail.md", "p.plan-review.tsv"))
 def test_working_root_excludes_removed_attachments(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, name: str) -> None:
-    """リモート側も`~/.claude/plans`の旧付属ファイルを読み取りの対象にしない。"""
     _, legacy_root = _isolate(monkeypatch, tmp_path)
     (legacy_root / name).write_text("legacy\n", encoding="utf-8")
 

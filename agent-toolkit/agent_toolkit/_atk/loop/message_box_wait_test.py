@@ -1,5 +1,3 @@
-"""伝言の配達を待つ照会が4種類の結果を返す。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -32,7 +30,6 @@ def _ahead(notes: pathlib.Path) -> int:
 
 
 def test_returns_the_mark_written_by_the_supervisor_between_queries(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
-    """照会の間は排他を持たず、その間にスーパーバイザーが書いた印を次の照会で返して終わる。  pyfltr: allow-comment"""
     sender, receiver = hosts("circe", "euryale")
     supervisor = receiver.start()
     sent = message_id(sender.tell("lane-01を先に統合する")[1])
@@ -57,14 +54,12 @@ def test_returns_the_mark_written_by_the_supervisor_between_queries(hosts, monke
 def test_reports_undelivered_only_after_confirming_the_shared_history(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
     sender = hosts("circe")[0]
     sent = message_id(sender.tell("lane-02を止める")[1])
-    # 上限は照会の同期を含むため、負荷が高くても最初の照会が終わる長さにし、照会の回数は間隔で抑える。  # pyfltr: allow-comment
     monkeypatch.setattr(tell_cli, "_WAIT_INTERVAL_SECONDS", 1.0)
 
     code, out = sender.tell("--status", sent, "--wait", "3")
 
     assert code == tell_cli.WAIT_UNDELIVERED
     assert out.splitlines()[0] == "結果: 上限まで未配達"
-    # 非0の終了は標準エラーへ失敗行と次の操作を書く（tellのヘルプの約束）。  # pyfltr: allow-comment
     assert "失敗: " in out and "次の操作: 未配達と報告する" in out
 
 
@@ -98,7 +93,6 @@ def test_a_failed_sync_is_unconfirmed_not_undelivered(hosts, monkeypatch: pytest
 
 
 def test_unpushed_local_history_is_unconfirmed_and_waiting_does_not_push_it(hosts) -> None:
-    """未送信のcommitがあればpushせず確認不能を返す。  pyfltr: allow-comment"""
     sender = hosts("circe")[0]
     sent = message_id(sender.tell("lane-05を見直す")[1])
     (sender.notes / "local.txt").write_text("未送信\n", encoding="utf-8")
@@ -123,8 +117,6 @@ def test_unknown_id_and_wait_without_status_keep_the_usage_error(hosts) -> None:
 
 
 class _Clock:
-    """`time.monotonic`と`time.sleep`を置き換える固定の時計。眠った分だけ進む。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self.now = 1000.0
 
@@ -147,7 +139,6 @@ def _observation(mark: message_box.Mark | None, *, confirmed: bool = True) -> me
 
 
 def test_a_short_wait_queries_again_just_before_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
-    """上限が照会の間隔より短くても、上限の手前でもう一度照会し、その間に付いた印を返す。  pyfltr: allow-comment"""
     clock = _Clock()
     monkeypatch.setattr(tell_cli, "_WAIT_INTERVAL_SECONDS", 10.0)
     monkeypatch.setattr(tell_cli.time, "monotonic", clock.monotonic)
@@ -174,7 +165,6 @@ def test_no_finished_query_before_the_deadline_is_unconfirmed(capsys: pytest.Cap
 def test_a_query_cut_off_by_the_deadline_keeps_the_last_finished_result(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """最後の照会が時間切れなら、その前に確認した結果を返す。  pyfltr: allow-comment"""
     clock = _Clock()
     monkeypatch.setattr(tell_cli, "_WAIT_INTERVAL_SECONDS", 10.0)
     monkeypatch.setattr(tell_cli.time, "monotonic", clock.monotonic)
@@ -207,7 +197,6 @@ def test_a_remote_without_an_upstream_is_unconfirmed(hosts) -> None:
 
 
 def test_an_unknown_id_is_a_usage_error_only_when_the_history_is_confirmed(hosts) -> None:
-    """未知のIDは、確認できる履歴に無いと確かめた時だけ使用法の誤りにする。  pyfltr: allow-comment"""
     sender = hosts("circe")[0]
     unknown = "msg-1765000000000000000-circe-1"
     assert sender.tell("--status", unknown, "--wait", "1")[0] == tell_cli.USAGE_ERROR
@@ -221,7 +210,6 @@ def test_an_unknown_id_is_a_usage_error_only_when_the_history_is_confirmed(hosts
 
 
 def test_the_wait_limit_counts_from_the_command_entry(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
-    """上限は保存先の解決を含めて入口から数え、解決で上限を過ぎたら照会せずに確認不能で終える。  pyfltr: allow-comment"""
     sender = hosts("circe")[0]
     sent = message_id(sender.tell("lane-09を見直す")[1])
     locate = tell_cli.notes_location.default_private_notes
@@ -237,7 +225,6 @@ def test_the_wait_limit_counts_from_the_command_entry(hosts, monkeypatch: pytest
 
 
 def test_a_slow_first_query_still_leaves_a_query_within_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """初回の照会が上限の4割を要しても、残りで照会し、その間に付いた印を返す。  pyfltr: allow-comment"""
     clock = _Clock()
     monkeypatch.setattr(tell_cli, "_WAIT_INTERVAL_SECONDS", 10.0)
     monkeypatch.setattr(tell_cli.time, "monotonic", clock.monotonic)
@@ -256,7 +243,6 @@ def test_a_slow_first_query_still_leaves_a_query_within_the_limit(monkeypatch: p
 
 
 def test_a_query_finished_after_the_deadline_is_not_counted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """上限を過ぎてから終えた照会は、正常に終えても結果に数えない。  pyfltr: allow-comment"""
     clock = _Clock()
     monkeypatch.setattr(tell_cli.time, "monotonic", clock.monotonic)
     monkeypatch.setattr(tell_cli.time, "sleep", clock.sleep)
@@ -271,7 +257,6 @@ def test_a_query_finished_after_the_deadline_is_not_counted(monkeypatch: pytest.
 
 @pytest.mark.parametrize("unreadable", ["missing", "file"])
 def test_an_unreadable_explicit_private_notes_is_unconfirmed_not_an_unknown_id(hosts, unreadable: str) -> None:
-    """保存先を読めない時はIDの誤りにせず確認不能を返す。  pyfltr: allow-comment"""
     sender = hosts("circe")[0]
     sent = message_id(sender.tell("lane-11を見直す")[1])
     target = sender.root / "unmounted-private-notes"
@@ -292,7 +277,6 @@ def test_an_unreadable_explicit_private_notes_is_unconfirmed_not_an_unknown_id(h
 def test_waiting_without_the_default_private_notes_is_unconfirmed_and_creates_nothing(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """省略時の保存先が未作成の時も、照会したとみなさず確認不能を返し、保存先を初期化しない。  pyfltr: allow-comment"""
     monkeypatch.delenv(wi_sync._private_notes.PRIVATE_NOTES_ENV, raising=False)
     storage = tmp_path / "storage"
     monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(storage))
@@ -330,7 +314,6 @@ def _no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("no_waiting")
 def test_a_release_before_any_mark_is_final_for_the_message_and_its_notice(hosts) -> None:
-    """止まっている場所への伝言の取り消しは待たずに決まり、動かした後も届かない。  pyfltr: allow-comment"""
     sender, receiver = hosts("circe", "euryale")
     sent = message_id(sender.tell("lane-12を止める", "--to", "euryale")[1])
     receipt = sender.tell("--release", sent)[1]
@@ -351,14 +334,12 @@ def test_a_release_before_any_mark_is_final_for_the_message_and_its_notice(hosts
     receiver.start()
     assert receiver.deliver(NOW + 10) is None
     assert sender.tell("--status", sent, "--wait", "20")[0] == tell_cli.WAIT_WITHDRAWN
-    # 動かした場所が知らせに付けた印で、決まった結果を覆さない。  # pyfltr: allow-comment
     code, out = sender.tell("--status", notice, "--wait", "20")
     assert code == tell_cli.WAIT_DELIVERED and out.splitlines()[0] == "結果: 取り消し済み"
     assert all("配達の印あり" not in text for text in (out, sender.tell("--status", notice)[1]))
 
 
 def test_a_replacement_before_any_mark_points_to_the_message_that_will_arrive(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
-    """元の伝言はすぐ取り下げで戻って最後の置き換えを示し、置き換えた伝言は印で判定する。  pyfltr: allow-comment"""
     sender, receiver = hosts("circe", "euryale")
     sent = message_id(sender.tell("lane-12を止める", "--to", "euryale")[1])
     second = message_id(sender.tell("lane-13を止める", "--replace", sent)[1])
@@ -378,7 +359,6 @@ def test_a_replacement_before_any_mark_points_to_the_message_that_will_arrive(ho
 def test_a_release_of_a_received_message_is_waited_for_until_it_arrives(
     hosts, monkeypatch: pytest.MonkeyPatch, replaced: bool
 ) -> None:
-    """届いた伝言の取り消しは、届いた後に未配達の置き換えを挟んでも、受け取った場所へ届くまで待てる。  pyfltr: allow-comment"""
     monkeypatch.setattr(tell_cli, "_WAIT_INTERVAL_SECONDS", 1.0)
     sender, receiver = hosts("circe", "euryale")
     receiver.start()
@@ -395,7 +375,6 @@ def test_a_release_of_a_received_message_is_waited_for_until_it_arrives(
 
 
 def test_the_final_wording_stays_true_when_a_release_crosses_a_mark(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
-    """印のpushの直前に取り消しが入ると、示した文のとおり取り消しも同じ場所へ届く。  pyfltr: allow-comment"""
     sender, receiver = hosts("circe", "euryale")
     receiver.start()
     sent = message_id(sender.tell("lane-12を止める")[1])

@@ -201,7 +201,6 @@ def test_classifier_unavailable_requires_matching_cancellation_result(tmp_path, 
     ids=["repository", "error", "skipped", "denied"],
 )
 def test_reissuable_response_guides_one_identical_retry(tmp_path, monkeypatch, delegated, content, reissue):
-    """ホストが同じ呼び出しの出し直しを求めた時は1回の再試行を禁じず、通常の拒否では禁じる。  pyfltr: allow-comment"""
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1" if delegated else "0")
     transcript = tmp_path / "transcript.jsonl"
     _denial(tmp_path, tool_use_id="denied", reason="Classifier unavailable")

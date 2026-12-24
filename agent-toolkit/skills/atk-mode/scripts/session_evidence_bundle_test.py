@@ -117,7 +117,6 @@ def test_bundle_writes_every_scan_to_files_and_returns_summary_only(
     candidate_evidence = [json.loads((bundle_dir / item["path"]).read_text(encoding="utf-8")) for item in evidence_index]
     assert [item["candidate_id"] for item in candidate_evidence] == ["c0001", "c0002"]
     assert all(item["events"] for item in candidate_evidence)
-    # 失敗したツール結果の本文は切り詰めず、実行時警告など定型本文の種別だけに上限を残す。
     assert [item["text_limit"] for item in candidate_evidence] == [None, 2000]
     assert all(item["source_chars"] > 0 for item in candidate_evidence)
     assert {
@@ -333,7 +332,6 @@ def test_bundle_reports_hook_blocked_tool_call_as_hook_notice(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """hookが遮断したツール呼び出しの失敗を、`--bundle`の候補でhook通知として発生源と区分を付けて返す。"""
     blocked = (
         "PreToolUse:TaskStop hook error: [uv run hook.py pretooluse]: "
         '<agent-toolkit-auto-inserted source="agent-toolkit/pretooluse" kind="block">'

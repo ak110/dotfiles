@@ -101,10 +101,6 @@ def test_release_keeps_interpreter_resource_tracker(tmp_path: pathlib.Path) -> N
 
 @pytest.mark.parametrize("workers", [0, 2])
 def test_collection_binds_import_time_home_to_basetemp(tmp_path: pathlib.Path, workers: int) -> None:
-    """収集時にimportされたモジュールが確定するホームは、実行環境のホームでなくbasetemp配下を指す。
-
-    試験関数ごとの隔離は収集の後に始まるため、収集区間の隔離が無いとimport時の定数が実ホームを指す。
-    """
     (tmp_path / "home_probe.py").write_text("import pathlib\n\nHOME = pathlib.Path.home()\n", encoding="utf-8")
     (tmp_path / "home_test.py").write_text(
         textwrap.dedent(f"""\
@@ -184,7 +180,6 @@ def test_agents_server_logging_reclaimed_before_next_test(tmp_path: pathlib.Path
 
 
 def test_pytest_notifies_once_while_waiting_for_slot_held_by_other_process(tmp_path: pathlib.Path) -> None:
-    """別プロセスが実行枠を保持する間に起動したpytestは、保持者の情報を含む待機の通知を標準エラーへ1回出す。"""
     probe = tmp_path / "probe_test.py"
     probe.write_text("def test_probe():\n    pass\n", encoding="utf-8")
     holder_script = tmp_path / "holder.py"
@@ -231,7 +226,6 @@ def test_pytest_notifies_once_while_waiting_for_slot_held_by_other_process(tmp_p
                 encoding="utf-8",
             ) as child:
                 deadline = time.monotonic() + 60
-                # 子pytestの待機の開始を確かめてから保持を解く。
                 while "実行枠を保持している" not in error_path.read_text(encoding="utf-8"):
                     assert child.poll() is None, error_path.read_text(encoding="utf-8")
                     assert time.monotonic() < deadline
@@ -250,7 +244,6 @@ def test_pytest_notifies_once_while_waiting_for_slot_held_by_other_process(tmp_p
 
 @pytest.mark.parametrize("mode", ["weighted", "unknown", "missing", "invalid"])
 def test_test_shards_partition_files_across_runs(tmp_path: pathlib.Path, mode: str) -> None:
-    """各分割は自分のファイルだけを読み込み、全分割で各試験を1回ずつ実行する。  pyfltr: allow-comment"""
     files = ["a_test.py", "b_test.py", "pkg/c_test.py", "pkg/d_test.py"]
     (tmp_path / "pkg").mkdir()
     for index, name in enumerate(files):
@@ -259,7 +252,6 @@ def test_test_shards_partition_files_across_runs(tmp_path: pathlib.Path, mode: s
             f"def test_more_{index}(): pass\n",
             encoding="utf-8",
         )
-    # 記録の配置だけを隔離し、公開CLIからの読込・収集・選択は実物を通す。
     (tmp_path / "recorded.py").write_text(
         "import pathlib\nfrom agent_toolkit._testing import pytest_plugin\n"
         "pytest_plugin.__file__ = str(pathlib.Path(__file__).with_name('pytest_plugin.py'))\n",
@@ -283,7 +275,6 @@ def test_test_shards_partition_files_across_runs(tmp_path: pathlib.Path, mode: s
         "unknown": [{0}, {1, 2, 3}],
         "missing": [{0, 2}, {1, 3}],
     }[mode]
-    # ディレクトリの指定と、並び順の違うファイルの指定は同じ配分になる。  pyfltr: allow-comment
     for index, targets in ((1, ["."]), (2, ["pkg/d_test.py", "pkg/c_test.py", "b_test.py", "a_test.py"])):
         workers = ["-p", "xdist.plugin", "-n", "2"] if mode == "weighted" else []
         result = _run_child_pytest(tmp_path, "-rA", *load_record, *workers, f"--test-shard={index}/2", *targets)
@@ -298,7 +289,6 @@ def test_test_shards_partition_files_across_runs(tmp_path: pathlib.Path, mode: s
 
 
 def test_shard_weights_ignore_files_the_marker_deselects() -> None:
-    """選択から外れるファイルの記録で、実行するファイルの配分を偏らせない。  pyfltr: allow-comment"""
     seconds = {"browser_test.py": 100.0, "a_test.py": 4.0, "b_test.py": 3.0}
     assigned = file_shards.assign(seconds, seconds, 2, frozenset({"browser_test.py"}))
     assert assigned["a_test.py"] != assigned["b_test.py"]
@@ -326,7 +316,6 @@ def test_parallel_collection_preserves_usage_error(tmp_path: pathlib.Path, targe
     assert serial.returncode == pytest.ExitCode.USAGE_ERROR, serial.stdout + serial.stderr
     expected = [line for line in serial.stderr.splitlines() if line.startswith("ERROR:")]
     assert expected, serial.stderr
-    # 入力形式の網羅は軽いxdist適応だけで行い、混在の代表例では共通プラグインからの登録も通す。
     plugin = pytest_plugin.__name__ if len(targets) > 1 else xdist_stop.__name__
     parallel = _run_child_pytest(tmp_path, "-p", "xdist.plugin", "-n", "2", *targets, plugin=plugin)
     assert parallel.returncode == serial.returncode, parallel.stdout + parallel.stderr
@@ -347,7 +336,6 @@ def test_parallel_collection_preserves_usage_error(tmp_path: pathlib.Path, targe
 def test_windows_selection_skips_unmarked_test_modules(
     tmp_path: pathlib.Path, markexpr: str, name: str, body: str, expected: bool | None
 ) -> None:
-    """`-m windows`では本文にmarkerが無い試験モジュールだけを読み込まず、他の選択では収集を変えない。"""
     path = tmp_path / name
     path.write_text(body, encoding="utf-8")
 
@@ -439,12 +427,6 @@ raise SystemExit(code)
 )
 @pytest.mark.timeout(120)
 def test_pytest_holds_slot_until_all_tests_finish(tmp_path: pathlib.Path, workers: int, route: str, mode: str) -> None:
-    """試験の途中で並んだ別の検証は、pytestの全試験が終わるまで待ってから実行枠を取得する。
-
-    直接起動、xdistのworker、祖先の所有を継承する入れ子（外側の保持、pyfltr経由、統合検証経由）と、
-    失敗・中断する試験を含む実行で、待機者の保持区間がどの試験の実行区間よりも後に始まることを確かめる。
-    残りの試験は待機者が待ち列へ並んだ印を待ってから進むため、待機者の起動が遅れても判定は変わらない。
-    """
     evidence = tmp_path / "evidence"
     evidence.mkdir()
     probe = _SLOT_PROBE
@@ -502,7 +484,6 @@ def test_pytest_holds_slot_until_all_tests_finish(tmp_path: pathlib.Path, worker
         argv, cwd=tmp_path, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8"
     ) as child:
         deadline = time.monotonic() + 60
-        # 最初の試験の完了後に待機者を起動する。残りの試験は待機者が並んだ印を待ってから進む。
         while not list(evidence.glob("test-*.json")):
             assert child.poll() is None and time.monotonic() < deadline
             time.sleep(0.05)
@@ -521,13 +502,11 @@ def test_pytest_holds_slot_until_all_tests_finish(tmp_path: pathlib.Path, worker
     tests = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(evidence.glob("test-*.json"))]
     assert len(tests) == 6
     window = json.loads(waited.read_text(encoding="utf-8"))
-    # 待機者は試験の区切りでは進まず、最後の試験が終わった後に保持を始める。
     assert max(test["ended"] for test in tests) <= window["started"], (window, tests)
     if route == "run-command":
         record = json.loads((tmp_path / "run-command.json").read_text(encoding="utf-8"))
         assert record["child_exit_code"] == record["wrapper_exit_code"] == 0
         assert not record["timed_out"] and record["failure"] is None
-        # 統合検証は開始前の待機だけを記録し、実行中に実行枠を取り直さない。
         assert all(wait["kind"] == "initial" for wait in record["timing"]["slot_waits"])
 
 
@@ -579,7 +558,6 @@ def test_parallel_worktrees_keep_and_release_their_pytest_fixtures(tmp_path: pat
     for worktree in worktrees:
         run_git(checkout, "worktree", "add", "--detach", str(worktree))
     temp_root = managed_temp.temp_root_path()
-    # 試験ファイルの指定は専用の枠（1つ）を使うため、共有実行枠2つで並行するディレクトリの指定にする。  pyfltr: allow-comment
     argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", pytest_plugin.__name__, "."]
 
     @contextlib.contextmanager

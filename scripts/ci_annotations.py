@@ -1,4 +1,4 @@
-"""CIで失敗した検査を、GitHub Actionsのrunの概要に出る注釈（`::error`）へ変換する。  pyfltr: allow-comment
+"""CIで失敗した検査を、GitHub Actionsのrunの概要に出る注釈（`::error`）へ変換する。
 
 `gh run view`の概要にはジョブの終了コードしか出ず、失敗した検査と箇所はログの末尾まで読まないと分からない。
 pyfltrの`--output-format=github-annotations`は、出力の順で非失敗の検査の警告を先に出し、
@@ -18,7 +18,6 @@ import xml.etree.ElementTree as ET
 from agent_toolkit._atk import outcome
 from agent_toolkit._common.json_lines import split_lines
 
-# GitHubは1ステップあたりerrorの注釈を10件まで概要に表示し、超えた分を捨てる。  pyfltr: allow-comment
 MAX_ANNOTATIONS = 10
 MESSAGE_MAX_LINES = 5
 MESSAGE_MAX_CHARS = 500
@@ -131,7 +130,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("path", type=pathlib.Path)
     args = parser.parse_args(argv)
     convert: typing.Callable[[str], list[str]] = from_pyfltr_jsonl if args.kind == "pyfltr" else from_junit
-    # 注釈作成の失敗でジョブの失敗理由を上書きしないよう、変換できないときも注釈を出して正常終了する。  pyfltr: allow-comment
     try:
         lines = convert(args.path.read_text(encoding="utf-8"))
     except (OSError, ValueError, ET.ParseError) as error:

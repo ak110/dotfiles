@@ -1,5 +1,3 @@
-"""「前回から残存」の指摘連鎖が複数ラウンドの自由形式応答・再確認で整合することを検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib

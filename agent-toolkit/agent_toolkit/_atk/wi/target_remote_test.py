@@ -1,5 +1,3 @@
-"""投入・本文編集の公開CLIで別名リモートへの指定を警告付きで受理する契約を検証する。"""
-
 import os
 import pathlib
 import subprocess

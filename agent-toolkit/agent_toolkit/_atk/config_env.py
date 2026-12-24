@@ -7,7 +7,6 @@ from agent_toolkit._common import env_values
 
 
 def path() -> pathlib.Path:
-    # 資格情報は共有のリポジトリへ複製せず、ホストの設定ファイルにだけ置く。 pyfltr: allow-comment
     return config_settings.config_file_path()
 
 

@@ -26,7 +26,6 @@ def _managed_temp(base: pathlib.Path) -> pathlib.Path:
 
 
 def _plugin_root_lock(base: pathlib.Path) -> pathlib.Path:
-    """配布物の保持領域のロックを、状態ディレクトリ直下の`plugin-root-leases`へ作成する。"""
     with plugin_root_leases.plugin_root_lock(base / "plugin-root"):
         pass
     (lock,) = (base / "agent-toolkit" / "plugin-root-leases").glob("*.lock")

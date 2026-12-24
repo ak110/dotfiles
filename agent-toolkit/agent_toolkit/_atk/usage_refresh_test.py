@@ -1,5 +1,3 @@
-"""公式応答の単位・欠損・対象の違いを観測値へ保つ。"""
-
 import asyncio
 import contextlib
 import datetime
@@ -184,14 +182,12 @@ def test_failed_refresh_preserves_verified_identity_unless_account_changed(
     windows = usage_observation.snapshot()["windows"]
     assert windows[0]["observed_at"] == 100
     changed = auth is not None and auth.startswith('{"email"')
-    # 認証境界の回帰を、表示対象の選別まで通す。
     assert bool(config_usage.profile_windows({"windows": windows})) is not changed
     if not changed:
         assert usage_settings.read_metadata("claude")["account"] == "known"
 
 
 def test_refresh_uses_explicit_authentication_after_parent_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
-    """親がOAuthを退避しても、候補判定と両読取コマンドは明示した同じ認証を使う。"""
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_CONNECTIONS", "subscription")
     environments = []
@@ -493,7 +489,6 @@ def test_concurrent_claude_report_fetches_keep_each_accounts_boundary(
     usage_observation.observe(
         [usage_observation.QuotaWindow("claude", "account-a", "seven_day_overage_included", 30, 9e12, 1)],
     )
-    # pyfltr: allow-comment 2つの取得の読み取りを、毎回もう一方と同じ時点にそろえる。ロック内で待つ側は時間切れで進む。
     barrier = threading.Barrier(2, timeout=0.3)
     read = usage_settings.read_settings
 
@@ -579,7 +574,6 @@ def test_launch_refresh_skips_fetch_within_retry_window_after_failure(monkeypatc
 
 
 def test_skipped_retry_is_logged_once_per_failure(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    """取り直しを控える間に判定を繰り返しても、控えた記録は失敗1回につき1行にする。  pyfltr: allow-comment"""
     clock = [1000.0]
     monkeypatch.setattr(launch_refresh.time, "monotonic", lambda: clock[0])
     caplog.set_level("INFO", logger="agent-toolkit.usage")
@@ -600,7 +594,6 @@ def test_skipped_retry_is_logged_once_per_failure(monkeypatch: pytest.MonkeyPatc
 
 
 def test_launch_refresh_failure_does_not_hold_back_display_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
-    """画面でユーザーが押した再取得は、起動の判定の失敗の間隔に関わらず取得する。  pyfltr: allow-comment"""
     refreshed: list[bool] = []
 
     def failing() -> None:
@@ -645,11 +638,6 @@ def test_concurrent_launch_refreshes_share_one_fetch(monkeypatch: pytest.MonkeyP
 
 
 def test_fable_limited_right_is_reobserved_inside_the_shared_weekly_window(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fable限定のリセット権の行使後は、取り直した観測だけで週枠と5時間枠を置き換える。  pyfltr: allow-comment
-
-    2026-12-10確認の公式説明の例: 共有週枠80%のうちFableが50ポイントなら、行使後の週枠は30%で、5時間枠は全体が戻る。
-    Fableの枠は共有週枠の内数として表示し、起動の判定は共有週枠で行う。atkは権利を行使しない。
-    """
     from agent_toolkit._common import claude_quota_guard, usage_forecast
 
     fable = {"model": {"display_name": "Fable"}}

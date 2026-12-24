@@ -1,9 +1,3 @@
-r"""Claude Code plugin agent-toolkit: PreToolUse統合フック。  pyfltr: allow-comment
-
-任意ツールの実行前に実害保護（無差別プロセス終了、未引用heredocのバッククォート実行、編集不可リポジトリ保護、
-伏せた秘匿値の印の書き戻し、文字化けと改行破損、他者所有タスク停止遮断）と最小限の状態通知を直列実行する。
-"""
-
 from __future__ import annotations
 
 import json
@@ -28,7 +22,6 @@ lazy from agent_toolkit._hooks import (
 lazy from agent_toolkit._hooks import (
     tool_input as _hook_tool_input,
 )
-lazy from agent_toolkit._hooks.agents_server_observations import start_observation_input
 lazy from agent_toolkit._hooks.background_tasks import observe_repl_bash
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.message_format import llm_notice
@@ -53,11 +46,9 @@ lazy from agent_toolkit._hooks.notice_text import (
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.pretooluse import gh_content, setting_changes, user_facing_checks
 lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
-    _AGENTS_SERVER_KILL_TOOLS,
     _AGENTS_SERVER_SEND_TOOLS,
     _AGENTS_SERVER_TOOL_NAMES,
     AGENT_TOOL_NAMES,
-    _check_agents_server_continuation_target,
     _check_generic_agent_launch,
     _check_subagent_kill,
 )
@@ -128,7 +119,6 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
                     _llm_notice(
                         bash_completion_record_failed(),
                         tag="warn",
-                        removable_cause=False,
                     )
                 )
         if denial_notice := permission_denial_notice.next_notice(payload, session_id):
@@ -260,16 +250,8 @@ def _emit(
 
 
 def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> Decision:
-    if tool_name in _AGENTS_SERVER_SEND_TOOLS | _AGENTS_SERVER_KILL_TOOLS:
-        actor = _agent_id.resolve_hook_agent_id(payload)
-        decision = _check_agents_server_continuation_target(session_id, tool_input, actor=actor)
-        if decision.allow and tool_name in _AGENTS_SERVER_SEND_TOOLS and not is_codex_payload(payload):
-            updated = send_delivery_ids.reserve(session_id, tool_input, actor)
-            if updated is not None:
-                return dataclasses.replace(decision, updated_input=updated)
-        return decision
-    if tool_name.endswith("__start") and not is_codex_payload(payload):
-        updated = start_observation_input(session_id, tool_input, _agent_id.resolve_hook_agent_id(payload))
+    if tool_name in _AGENTS_SERVER_SEND_TOOLS and not is_codex_payload(payload):
+        updated = send_delivery_ids.reserve(session_id, tool_input, _agent_id.resolve_hook_agent_id(payload))
         return Decision(allow=True, updated_input=updated)
     return Decision(allow=True)
 
@@ -296,7 +278,8 @@ def _decide_model_settings(payload: dict, command: str, session_id: str, shell: 
             shell, allow=True, context=f"UWI {approved}でユーザーが承認した接続・課金の設定の変更と一致したため通す。"
         )
     guidance = config_approvals.pace_release_guidance(writes) + config_approvals.unread_key_guidance(writes)
-    # Antigravityのhookは確認を出す応答を持たないため、確認に答える人がいない実行と同じく止める。  # pyfltr: allow-comment
+    # Antigravityのhookは確認を出す応答を持たないため、確認に答える人がいない実行と同じく止める。
+    # pyfltr: allow-comment(外部制約)
     if is_codex or is_antigravity_payload(payload) or delegated_session.is_delegated(os.environ):
         return Decision(
             block=Check.AUTHORITY.explain(
@@ -369,7 +352,7 @@ def _decide_gh_posts(command: str, cwd: str, *, powershell: bool = False) -> Dec
     if refusal:
         return Decision(block=_block_notice(refusal, fix="指摘された箇所を一般的な表現に直してください。", check=Check.SECRET))
     if notice:
-        return Decision(notices=(_llm_notice(notice, tag=_WARN_TAG, removable_cause=True, escalate_on_repeat=False),))
+        return Decision(notices=(_llm_notice(notice, tag=_WARN_TAG),))
     return Decision()
 
 

@@ -1,5 +1,3 @@
-"""Claude Code公式ネイティブバイナリを導入または更新する。"""
-
 import logging
 import subprocess
 import sys
@@ -18,7 +16,6 @@ _COMMAND_TIMEOUT = 300.0
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """未導入か実行できない時だけ、公式のClaude Codeを導入する。導入済みの更新は`update`が行う。  pyfltr: allow-comment"""
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
     if is_usable():
@@ -46,10 +43,6 @@ def update(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOu
 
 
 def _install(client: httpx.Client | None) -> post_apply_outcome.PostApplyOutcome:
-    """公式のClaude Codeを導入または更新し、確認後にnpmで導入したCLIを案内する。
-
-    取得・導入・更新と確認の失敗は警告を出力してスキップと数える。
-    """
     launcher = _launcher_path()
     if running := setup_cli_common.find_windows_cli_processes("claude", native=(launcher,)):
         logger.warning(

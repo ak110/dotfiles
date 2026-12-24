@@ -15,7 +15,6 @@ from agent_toolkit._common.send_to_user import COMPLETION_KIND, normalize_comple
 LAUNCH_ENV = "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID"
 DISABLE_ENV = "AGENT_TOOLKIT_KEEP_SESSION"
 _COMPACTION_TOOL = "mcp__plugin_agent-toolkit_agents_server__compact_conversation"
-# REPLの中の呼び出しは`tools["<名前>"](...)`の形だけを予約とみなし、名前を含む検索や読み取りを除く。 pyfltr: allow-comment
 _REPL_COMPACTION_CALL = re.compile(re.escape(_COMPACTION_TOOL) + r"""\\?["']\]\s*\(""")
 
 MissingDelivery = Literal["failed", "previous-turn", "missing-copy", "unconfirmed"]
@@ -71,7 +70,6 @@ def save_receipt(session: str, identifier: object, body: str, *, root: pathlib.P
         return False
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        # 送達IDは再利用せず、古いコピーを後から差し替えない。 pyfltr: allow-comment
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
             stream.write(json.dumps(body, ensure_ascii=False).encode("utf-8"))
     except OSError, UnicodeError:
@@ -114,7 +112,6 @@ def conversation_tool_blocks(entries: list[dict]) -> Iterator[tuple[dict, dict]]
 def _result_objects(entry: dict, block: dict) -> Iterator[dict]:
     content = block.get("content")
     items = content if isinstance(content, list) else [{"text": content}]
-    # REPL内のMCP呼び出しは同じIDの仮想tool_resultの本文が空で、応答はtoolUseResultに残る。pyfltr: allow-comment
     if entry.get("isVirtual") is True:
         items = [*items, {"text": entry.get("toolUseResult")}]
     for item in items:

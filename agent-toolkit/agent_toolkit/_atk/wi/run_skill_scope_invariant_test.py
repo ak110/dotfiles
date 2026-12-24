@@ -11,7 +11,6 @@ from agent_toolkit._common import mcp_environment, session_activity, session_rev
 from agent_toolkit._testing.run_skill_support import without_resume_guide
 from agent_toolkit._testing.wi_bodies import question_json
 
-# pytestがモジュールの属性から取得する共有fixtureを公開する。
 __all__ = ["_engine_env"]
 
 
@@ -160,7 +159,6 @@ def test_renamed_review_imports_saved_scopes_without_rewriting(tmp_path, monkeyp
 def test_new_run_imports_uwi_saved_with_unqualified_work_name_by_older_cli(
     tmp_path, monkeypatch, skill_invocation, skill, arguments, legacy_scope
 ):
-    """作業名を修飾名へそろえる前のCLIが無修飾で保存した確認UWIを、新規実行の取込対象scopeが受け付ける。"""
     expected_scope = skill + (" " + arguments if arguments else "")
     data = skill_invocation(skill, arguments, expected_scope)
     notes = _setup_notes(tmp_path)

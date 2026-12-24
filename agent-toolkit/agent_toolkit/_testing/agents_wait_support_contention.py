@@ -10,7 +10,6 @@ def _wait_lock_path(tmp_path: pathlib.Path) -> pathlib.Path:
 
 
 def _wait_while_owner_is_locked(tmp_path: pathlib.Path, own_session_id: str) -> int:
-    """別実行が同じ書込主体の待機所有権を保持する状態で待機を発行する。"""
     _write_own_status(shared_layout.results_directory("root-session", tmp_path), [{"session_id": own_session_id}])
     lock_path = _wait_lock_path(tmp_path)
     lock_path.parent.mkdir(parents=True)

@@ -17,14 +17,17 @@ Geminiなどの外部のAIクライアントから、WindowsのPCをMCPで操作
 FunnelとAIクライアントの認可はユーザーが行い、Windowsの常駐登録は `update-dotfiles` が行う。
 準備が足りない場合は登録せず、足りない設定を警告する。
 
-1. ユーザーが `tailscale funnel --bg 8020` を実行する。
-   外部へ公開するのは、認可を受け付ける8020だけにする。
-   デスクトップ操作を中継する8010はローカル専用で、公開しない。
-2. Funnelで表示されたホスト名（`<マシン名>.<tailnet名>.ts.net`）を `~/.config/mcp-auth-proxy/public_host`、認可画面用のパスワードを `~/.config/mcp-auth-proxy/owner_code` に書く。
+1. 公開の前に、ホスト名を `~/.config/mcp-auth-proxy/public_host`、認可画面用のパスワードを `~/.config/mcp-auth-proxy/owner_code` に書く。
+   ホスト名は`<マシン名>.<tailnet名>.ts.net`で、`tailscale status --json`の`Self.DNSName`から末尾の`.`を除いた値である。
    認可画面はインターネットから開けるため、パスワードには16文字以上のランダムな文字列を使う。
    設定と秘密情報はリポジトリに保存しない。
-3. `update-dotfiles` を実行する。
-   2つの常駐タスクと初回のトークンは [構成](#構成) のとおり自動で用意される。
+2. `update-dotfiles` を実行する。
+   更新を適用したうえで、2つの常駐タスクと初回のトークンが [構成](#構成) のとおり自動で用意される。
+   登録を見送る警告が出ず、PowerShellの`Get-ScheduledTask -TaskName McpAuthProxy,DesktopCommanderBridge`で両方が`Running`になったことを確かめる。
+   そうならない間は、次の手順へ進まない。
+3. ユーザーが `tailscale funnel --bg 8020` を実行して公開する。
+   外部へ公開するのは、認可を受け付ける8020だけにする。
+   デスクトップ操作を中継する8010はローカル専用で、公開しない。
 4. AIクライアントで `https://<public_hostの名前>/mcp` を接続先にし、認可画面で `owner_code` を入力する。
    接続できたら、AIクライアントでDesktop Commanderのツールを選ぶ。
 
@@ -77,7 +80,9 @@ Disable-ScheduledTask -TaskName McpAuthProxy
 手動でタスクを再起動すると実行中の処理が失われるため、処理を終えてから再起動する。
 30分使わずに時間切れになったセッションは、次の呼び出しでMcpAuthProxyが作り直す。
 
-旧版からの移行時は、先にdotfilesの作業ツリーで追跡先を確認し、`git pull --ff-only`で新版に更新する。
+### 旧版から移行する時
+
+先にdotfilesの作業ツリーで追跡先を確認し、`git pull --ff-only`で新版に更新する。
 更新に失敗した場合や、次のコマンドで停止処理が見つかった場合は、旧版のままなので`update-dotfiles`を実行しない。
 
 ```powershell

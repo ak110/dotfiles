@@ -1,5 +1,3 @@
-"""`atk serve`の計画ファイル画面の実ブラウザー統合テスト（Mermaidの図表の描画・失敗・安全設定）。"""
-
 import asyncio
 import contextlib
 import datetime
@@ -14,8 +12,6 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _write_entries,
 )
 from agent_toolkit._testing.serve_browser_mermaid_support import MERMAID_CDN_URL, route_mermaid
-
-# pytestがテストの引数名で参照するfixtureを、このモジュールへ登録する。
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserOperations,
@@ -100,9 +96,7 @@ async def test_diagrams_render_and_refresh_safely(screen_harness: _ScreenHarness
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("valid", [False, True])
 async def test_delayed_svg_result_survives_same_html_resync(screen_harness: _ScreenHarness, valid: bool) -> None:
-    """同じ本文の再同期後も、表示中のSVGの描画結果とblob URLの所有を維持する。"""
     page = screen_harness.page
-    # SVGだけを確かめる試験のため、共有の入力にあるMermaid図の外部の読込を待たない（読込の失敗は図の位置へ表示されるだけ）。
     await page.route(MERMAID_CDN_URL, lambda route: route.abort())
     source = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>' if valid else "<svg>broken"
     screen_harness.plan_path.write_text(f"# 遅延SVG\n\n```svg\n{source}\n```\n", encoding="utf-8")

@@ -3,29 +3,9 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-r"""入口ごとに実際に動く環境で、遅延importが隠す読み込みの失敗を検出する。
-
-agent-toolkitとpytoolsはPython 3.15の`lazy`構文で多くのimportを遅延している。遅延importは外部依存の不足と循環importを、
-起動時ではなくその名前を初めて使う操作のときまで隠す。そこで入口の環境ごとに、`sys.set_lazy_imports_filter`で遅延を無効にして
-読み込み、外部依存の不足と循環importを失敗にする。
-
-入口と環境は`_ENTRIES`が持つ。
-
-- 依存を入れていないPythonで動く入口: 起動部分（`agent-toolkit/scripts/launch.py`）と、MCPホストが会話ごとに起動する中継
-  （`mcp_door`）。site-packagesを外したPythonで読み込み、静的にも遅延・関数内のimportまで
-  たどって標準ライブラリ外のimportを失敗にする。入口が呼ばない関数だけが遅延か関数内のimportで読み込む辺は
-  `_STDLIB_ALLOWED_EDGES`に根拠とともに置き、その辺の先は読まない。
-- 依存を伴う入口: SSH先で動く`atk serve`のリモートヘルパー、hook・`atk`のCLI・管理サービスが動くagent-toolkitの共有依存環境、
-  pytoolsのCLI、pre-commitの静的検査。開発環境の仮想環境のPythonで、入口の環境にない配布物のimportを拒否して読み込む。
-  hookとCLIは処理するモジュールを実行時に選ぶため、パッケージは全モジュールを入口とみなして1つのプロセスで読み込む。
-  循環importの失敗は最初に読み込んだモジュールで決まるため、循環の一部をなすモジュールはそれぞれ読み込み直して調べる。
-- 全importを遅延させるhookと`atk`のすぐ終わる操作では、遅延が外部パッケージの内部にも及ぶ。
-  agent-toolkitが使う外部パッケージを、全importの遅延の下で初期化して使い、壊れるものと`_DEFERRED_PROBES`にないものを失敗にする。
-- `lazy`構文を使うファイルが上のどの入口にも属さなければ失敗にし、入口の追加を求める。
-
+r"""遅延importは外部依存の不足と循環importを、起動時ではなくその名前を初めて使う操作のときまで隠す。
 2026-12-04に当時の転送側が`send_message`のたびに`psutil`を読み込もうとして終了し、ホストのMCP接続が切断された。
-循環importの修正も2026-11-20以降に5件あり、うち1件は遅延を無効にした実行で初めて見えた。本スクリプト自体は依存のない環境で動く。
-pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -53,12 +33,10 @@ def _display_path(path: pathlib.Path) -> pathlib.Path:
 
 
 class _RuntimeImportVisitor(check_script_imports._ImportVisitor):
-    """実行時に読み込みうるimportを集める。`if TYPE_CHECKING:`だけを除く。
-
-    例外の捕捉で囲んだimportも集める。捕捉した後に再送出して処理を止める場合があるため、依存がなくても続けられると
-    確かめた辺だけを`_STDLIB_ALLOWED_EDGES`へ置く。
-
-    遅延（`lazy`）か関数内のimportは、referencesでの位置を`deferred`に持つ。  pyfltr: allow-comment
+    """`if TYPE_CHECKING:`だけを除く。
+    例外の捕捉で囲んだimportも集める。
+    捕捉した後に再送出して処理を止める場合があるため、依存がなくても続けられると確かめた辺だけを
+    `_STDLIB_ALLOWED_EDGES`へ置く。 pyfltr: allow-comment(判断の理由)
     """
 
     def __init__(self) -> None:
@@ -101,14 +79,6 @@ class _RuntimeImportVisitor(check_script_imports._ImportVisitor):
 
 @dataclasses.dataclass(frozen=True)
 class _Entry:
-    """入口と、その入口が動く環境。パスはリポジトリ相対。入口を足すときは`_ENTRIES`へ加える。  pyfltr: allow-comment
-
-    scriptsは起動されるファイル、modulesは起動時に読み込むモジュールのうちscriptsの関数内からだけ読み込まれるもの、
-    packageは全モジュールを入口とみなすパッケージ（hookとCLIは処理するモジュールを実行時に選ぶため）。
-    環境は、lockの配布物（projectを指定したときはuv.lockのそのプロジェクトから開発用の依存を除いてたどれるもの）と
-    distributionsだけを読み込める。どちらもない入口は依存を入れていないPythonで動き、静的な読み込み範囲も調べる。
-    """
-
     name: str
     paths: tuple[str, ...] = ("agent-toolkit",)
     scripts: tuple[str, ...] = ()
@@ -161,7 +131,6 @@ _ENTRIES: tuple[_Entry, ...] = (
 )
 
 
-# pyfltr: allow-comment 許容一覧。値は辺の先を読み込む関数と、起動部分・中継がそれを呼ばない根拠。
 _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
     ("agent_toolkit._agents_server.launch_runtime", "agent_toolkit._agents_server.plugin_root"): (
         "`--agents-service`の分岐だけが読み込む。この版は管理サービスを起動しない"
@@ -194,12 +163,6 @@ def _stdlib_module_name(root: pathlib.Path, path: pathlib.Path) -> str:
 
 
 def _check_stdlib_entry_points() -> list[str]:
-    """依存を入れていないPythonで動く入口の読み込み範囲に、標準ライブラリ外のimportがないことを静的に検査する。
-
-    遅延import（`lazy`）と関数内のimportもたどる。実行される関数が使わない辺は`_STDLIB_ALLOWED_EDGES`に理由とともに置き、
-    その辺の先はたどらない。許容できるのは遅延か関数内の辺だけで、起動時に読み込む辺は許容しても読み込みで失敗する。
-    使われなくなった許容の辺も失敗とし、一覧を実態に合わせる。  pyfltr: allow-comment
-    """
     allowed = _STDLIB_ALLOWED_EDGES
     root = _REPO_ROOT / "agent-toolkit"
     search_paths = [root]
@@ -316,11 +279,6 @@ print(json.dumps(failures, ensure_ascii=False))
 def _load_eagerly(
     entry: _Entry, python: list[str], payload: dict[str, object], targets: list[list[str]], *, separately: bool
 ) -> list[str]:
-    """targetsを遅延なしに読み込み、失敗を返す。
-
-    separatelyなら、対象ごとにリポジトリのモジュールを読み込み直す。外部の配布物は読み込んだまま使い回して時間を抑える。
-    pyfltr: allow-comment
-    """
     roots = [_REPO_ROOT / path for path in entry.paths]
     local = sorted({marker.parent.name for root in roots for marker in root.glob("*/__init__.py")})
 
@@ -364,7 +322,6 @@ def _project_python() -> pathlib.Path:
 
 
 def _lock_distributions(lock: pathlib.Path, project: str | None) -> list[str]:
-    """ロックファイルから入口の環境に入る配布物を返す。projectなら開発用の依存を除いてたどる。  pyfltr: allow-comment"""
     packages = {package["name"]: package for package in tomllib.loads(lock.read_text(encoding="utf-8")).get("package", [])}
     if project is None:
         return sorted(packages)
@@ -400,8 +357,6 @@ def _package_modules(package: str) -> dict[str, pathlib.Path]:
 
 
 class _ModuleLevelImports(check_script_imports._StatementVisitor):
-    """起動時に実行されるimport（遅延を含み、関数内と`if TYPE_CHECKING:`を除く）の先を集める。  pyfltr: allow-comment"""
-
     def __init__(self, name: str, is_package: bool) -> None:
         self.package = name if is_package else name.rpartition(".")[0]
         self.names: list[str] = []
@@ -430,7 +385,6 @@ class _ModuleLevelImports(check_script_imports._StatementVisitor):
 
 
 def _cyclic_modules(modules: dict[str, pathlib.Path]) -> list[str]:
-    """起動時のimportがなす循環（強連結成分）に属するモジュールを返す。  pyfltr: allow-comment"""
     edges: dict[str, set[str]] = {}
     for name, path in modules.items():
         visitor = _ModuleLevelImports(name, path.name == "__init__.py")
@@ -472,13 +426,6 @@ def _cyclic_modules(modules: dict[str, pathlib.Path]) -> list[str]:
 
 
 def _check_eager_load() -> list[str]:
-    """入口ごとの環境で、遅延を無効にして入口を読み込み、外部依存の不足と循環importを検出する。
-
-    依存を入れていない入口は、site-packagesを外したPythonで、許容一覧の辺だけを遅延のまま残して読み込む。
-    他の入口は開発環境の仮想環境のPythonで、入口の環境にない配布物のimportを拒否して読み込む。
-    パッケージは全モジュールを1つのプロセスで読み込み、循環importの一部をなすモジュールはそれぞれ新しいプロセスで読み込む。
-    循環importの失敗は最初に読み込んだモジュールで決まるため。  pyfltr: allow-comment
-    """
     python = _project_python()
     problems: list[str] = []
     for entry in _ENTRIES:
@@ -613,10 +560,6 @@ _LAZY_SYNTAX = re.compile(r"^\s*lazy\s+(?:import|from)\s", re.MULTILINE)
 
 
 def _tracked_python_files() -> list[pathlib.Path]:
-    """Git管理下のPythonファイルを返し、生成物と仮想環境を除く。Gitの作業ツリーでなければ全ファイルを返す。
-
-    pyfltr: allow-comment
-    """
     result = subprocess.run(
         ["git", "ls-files", "-z", "--", "*.py"],  # noqa: S607
         capture_output=True,
@@ -629,7 +572,6 @@ def _tracked_python_files() -> list[pathlib.Path]:
 
 
 def _check_lazy_files_have_entry() -> list[str]:
-    """`lazy`構文を使うファイルが、いずれかの入口の検査対象であることを確かめる。  pyfltr: allow-comment"""
     covered = {(_REPO_ROOT / script).resolve() for entry in _ENTRIES for script in entry.scripts}
     packages = [(_REPO_ROOT / entry.package).resolve() for entry in _ENTRIES if entry.package is not None]
     problems = []
@@ -657,6 +599,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    # 大量の構文木とモジュールを保つ短命な処理のため、生きている値を何度もたどる自動の回収を止める。  pyfltr: allow-comment
     gc.disable()
     sys.exit(main())

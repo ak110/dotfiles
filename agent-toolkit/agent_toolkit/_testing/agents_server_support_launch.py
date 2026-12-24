@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import contextlib
 import json
@@ -52,7 +51,6 @@ def _write_declared_task_document(
     required: tuple[str, ...] = ("対象",),
     **declaration: Any,
 ) -> pathlib.Path:
-    """agent-toolkitの役割文書の置き場所と同じ構造の一時の`<役割名>.subagent.md`を作成し、その絶対パスを返す。"""
     plugin_root = tmp_path / "plugin"
     manifest = plugin_root / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True)
@@ -137,7 +135,6 @@ async def _start_late_unavailability(
     tmp_path: pathlib.Path,
     candidates: list[tuple[str, str, str]],
 ) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, manager_types.Started]]:
-    """起動応答の返却後に最初の候補を失敗させ、結果の回収前で返す。"""
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     async with server_manager.AgentsServerManager() as manager:
@@ -158,7 +155,6 @@ async def _carry_over_late_unavailability(
     tmp_path: pathlib.Path,
     candidates: list[tuple[str, str, str]],
 ) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, FakeBackend]]:
-    """開始確認の上限後に候補が失敗した状態まで進め、利用できるbackendへ差し替える。"""
     async with _start_late_unavailability(monkeypatch, tmp_path, candidates) as (manager, _):
         assert (await manager_conversation.wait(manager))["status"] == "failed"
         available = FakeBackend(manager.sessions, "codex")
@@ -167,7 +163,9 @@ async def _carry_over_late_unavailability(
 
 
 def _codex_model_rejected_error(param: str = "model") -> dict[str, Any]:
-    """接続先がCodex候補の引数を拒否した失敗（2026-09-30に観測した`TurnError`の形）を返す。"""
+    """接続先がCodex候補の引数を拒否した失敗（2026-09-30に観測した`TurnError`の形）を返す。
+    pyfltr: allow-comment(外部制約)
+    """
     body = {
         "error": {
             "message": "gpt-6.1-sol は利用できません。使用可能なモデル: gpt-5.6-sol, gpt-6-sol",
@@ -202,31 +200,12 @@ def _recording_candidates(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return requested
 
 
-_MODE_INPUT_CASES = [
-    pytest.param("task", {}, "subagent_md_path", id="task-missing-document"),
-    pytest.param("task", {"subagent_md_path": "/abs/x.subagent.md", "prompt": "本文"}, "prompt", id="task-mixed-prompt"),
-    pytest.param("delegate", {"prompt": "本文"}, "model_type", id="delegate-missing-model-type"),
-    pytest.param(
-        "delegate",
-        {"prompt": "本文", "model_type": "execute", "extra_params": {}},
-        "extra_params",
-        id="delegate-mixed-extra-params",
-    ),
-    pytest.param("explore", {}, "prompt", id="explore-missing-prompt"),
-    pytest.param("write", {"prompt": "本文", "command": "ls"}, "command", id="write-mixed-command"),
-    pytest.param("shell", {"command": "make test"}, "summary_policy", id="shell-missing-policy"),
-    pytest.param(
-        "shell",
-        {"command": "make test", "summary_policy": "終了状態", "prompt": "本文"},
-        "prompt",
-        id="shell-mixed-prompt",
-    ),
-    pytest.param(
-        "explore",
-        {"prompt": "本文", "subagent_md_path": "/abs/x.subagent.md"},
-        "subagent_md_path",
-        id="explore-mixed-document",
-    ),
+_REJECTED_START_CASES = [
+    pytest.param({}, "prompt", id="nothing"),
+    pytest.param({"role": "explore"}, "prompt", id="light-role-without-prompt"),
+    pytest.param({"role": "shell"}, "prompt", id="shell-without-command"),
+    pytest.param({"role": "write", "prompt": "本文", "command": "ls"}, "command", id="command-without-shell"),
+    pytest.param({"role": "exec"}, "必須入力が欠けています", id="role-without-inputs-or-prompt"),
 ]
 
 

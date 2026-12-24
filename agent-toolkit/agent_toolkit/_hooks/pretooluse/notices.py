@@ -1,5 +1,3 @@
-r"""PreToolUse統合フックが共有する通知整形関数。"""
-
 from __future__ import annotations
 
 from agent_toolkit._hooks.notice import block_formatter as _block_notice_formatter

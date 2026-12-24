@@ -1,5 +1,3 @@
-"""Codexが出力を省略したときの包絡の識別と、省略を回収させる通知。"""
-
 from __future__ import annotations
 
 import re

@@ -1,5 +1,3 @@
-"""リリースの便の締切の算出の試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import time

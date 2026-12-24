@@ -90,7 +90,6 @@ def test_worker_is_followed_to_its_end_after_the_publisher_moves(world: _World) 
 
 
 def test_accepted_launch_is_followed_while_draining(world: _World) -> None:
-    """空きを待つ起動は、終了待ちが始まっても後で始まる。始まる前に残る仕事なしと数えない。  pyfltr: allow-comment"""
     started = world.ops.start.side_effect
     world.ops.start.side_effect = lambda _key, _arguments: supervisor_records.Launch("pending", None)
     world.advance()
@@ -154,7 +153,6 @@ def test_unreadable_queue_is_reported_without_stopping(world: _World, monkeypatc
 def test_target_comes_from_the_tracked_branch_when_no_line_is_registered(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, state: str
 ) -> None:
-    """`origin/HEAD`が指す`master`にも列の設定があるが、変更を入れる先ではない。  pyfltr: allow-comment"""
     text = "" if state == "unused" else _CONFIG
     origin = init_repository(
         tmp_path / "origin", initial_branch="master", files={"pyproject.toml": text}, commit_message="master"

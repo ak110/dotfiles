@@ -1,4 +1,3 @@
-// WIの追加・編集とUWIの回答で、貼り付け・ドロップ・ファイル選択で受けた添付を、保存を押すまで画面だけに持つ。 pyfltr: allow-comment
 import {
   ATTACHMENT_LIMITS, BASE_PATH, formatCliTime, markEdited
 } from "./common.js";
@@ -23,7 +22,6 @@ function timestampText(now) {
   return formatCliTime(now).slice(0, 19).replaceAll(/[-:]/g, '').replace('T', '-');
 }
 
-// サーバーの`validate_name`が受け付ける名前にする。英数字が残らない名前は日時から付ける。 pyfltr: allow-comment
 export function safeAttachmentName(original, usedNames, now = new Date()) {
   const dot = original.lastIndexOf('.');
   const extension = dot > 0 ? original.slice(dot + 1).replace(/[^A-Za-z0-9]/g, '').slice(0, 20) : '';
@@ -66,7 +64,6 @@ function pastedImages(event) {
   return [...(event.clipboardData?.files ?? [])].filter(file => file.type.startsWith('image/'));
 }
 
-// 添付を受け付けない場所へ落としたファイルをブラウザーが開くと、画面と入力を失う。 pyfltr: allow-comment
 document.addEventListener('dragover', event => {
   if (!carriesFiles(event) || event.defaultPrevented) return;
   event.preventDefault();
@@ -76,8 +73,6 @@ document.addEventListener('drop', event => {
   if (carriesFiles(event)) event.preventDefault();
 });
 
-// `refusal`は添付を受け付けない理由を返す。受け付ける時は空文字列、画面の対象外の時は`null`を返す。 pyfltr: allow-comment
-// `owned`は一覧へ出して外せる保存済みの添付の名前の集合を返す。省くと全部を出す。 pyfltr: allow-comment
 export function createAttachmentInput({prefix, dropZone, refusal, contentId = `${prefix}-content`, owned = null}) {
   const content = byId(contentId);
   const list = byId(`${prefix}-attachment-list`);
@@ -154,8 +149,6 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     return {own: all.filter(item => !names || names.has(item.name)), rest: all.filter(item => names && !names.has(item.name))};
   }
 
-  // 保存済みの添付を最新へ置き換え、残っている添付を外す指定は保つ。 pyfltr: allow-comment
-  // 追加した添付は重なった名前だけを、ほかの追加した添付とも重ならない名前へ変え、元の名前からの対応を返す。 pyfltr: allow-comment
   function mergeSaved(entry) {
     const {own, rest} = split(entry);
     const latest = [...own, ...rest];
@@ -177,7 +170,6 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     return renames;
   }
 
-  // 保存済みの添付と名前が重なって変えた添付を、本文の参照へも反映する。 pyfltr: allow-comment
   function mergeSavedReferences(entry) {
     const renames = mergeSaved(entry);
     const references = [...content.value.matchAll(REFERENCE)].filter(match => renames.has(match[1]));
@@ -189,7 +181,6 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
 
   const lostMessage = items => `${items.map(item => item.name).join('、')}は残っていないため、戻せませんでした。もう一度添付してください。`;
 
-  // 残した添付の中身を読む。読めない添付は外して、付け直しを求める。 pyfltr: allow-comment
   async function loadStored(items, stored) {
     const files = new Map((await stored).map(({name, file}) => [name, file]));
     const lost = [];
@@ -283,12 +274,12 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
 
   content.addEventListener('paste', event => {
     const images = pastedImages(event);
-    // 表計算などは文字と一緒に画像も渡すため、文字があれば今までどおり文字を貼り付ける。 pyfltr: allow-comment
+    // 表計算などは文字と一緒に画像も渡すため、文字があれば今までどおり文字を貼り付ける。
+    // pyfltr: allow-comment(外部制約)
     if (!images.length || event.clipboardData.getData('text/plain')) return;
     event.preventDefault();
     add(images, {pasted: true});
   });
-  // 送信中は本文欄が無効でフォーカスを失い、貼り付けは文書へ届く。 pyfltr: allow-comment
   document.addEventListener('paste', event => {
     if (dropZone.open && content.disabled && pastedImages(event).length) add([]);
   });
@@ -331,7 +322,6 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       restoring = null;
       this.load(entry);
     },
-    // 最新の内容へ置き換えた本文に、添付の変更を入れ直す。 pyfltr: allow-comment
     load(entry) {
       mergeSaved(entry);
       removed.forEach(removeReference);
@@ -339,7 +329,6 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       showError('');
       render();
     },
-    // 書きかけの添付を戻す。中身を読み終える前でも、名前と大きさを示す。 pyfltr: allow-comment
     restore(entry, {files = [], removed: names = []}, stored) {
       removed = split(entry).own.filter(item => names.includes(item.name));
       const items = files.map(item => ({...item, storedName: item.name, file: null, url: ''}));
@@ -359,11 +348,9 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       await restoring?.lost;
       return pending.map(({name, file}) => ({name, file}));
     },
-    // 一覧に残る添付を本文が参照しなければ、末尾へ入れ直す。 pyfltr: allow-comment
     restoreReferences() {
       insertMissingReferences([...saved, ...pending]);
     },
-    // 他の担当が変えた保存済みの添付だけを、入力中の本文を保って取り込む。変わっていなければ`false`を返す。 pyfltr: allow-comment
     refresh(entry) {
       const key = items => JSON.stringify(items.map(item => [item.name, item.size]).sort());
       const {own, rest} = split(entry);
@@ -381,7 +368,6 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     },
     changed: () => pending.length > 0 || removed.length > 0,
     hasPending: () => pending.length > 0,
-    // `clear`は投稿ごと取り消す時に指定し、一覧の保存済みの添付も外す。 pyfltr: allow-comment
     async payload({clear = false} = {}) {
       const lost = await restoring?.lost ?? [];
       if (lost.length) throw new Error(lostMessage(lost));

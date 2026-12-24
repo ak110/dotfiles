@@ -249,6 +249,5 @@ def test_exceeding_timeout_prints_complete_refetch_command(tmp_path: pathlib.Pat
     expected_cmd = "gh api repos/owner/repository/actions/jobs/99/logs --allow-escape-sequences"
     assert f"ログ取得が期限{wait_ci_failed_tests.JOB_LOG_TIMEOUT:.0f}秒内に終わらなかった" in captured.out
     assert f"`{expected_cmd}`" in captured.err
-    # 出力されたコマンドをそのまま渡せば手入力を補わずにログを取得できる。  pyfltr: allow-comment
     refetched = too_slow(expected_cmd.split(), timeout=simulated_seconds + 1)
     assert wait_ci_failed_tests.extract_failed_tests(refetched.decode("utf-8")) == ["pkg/huge_test.py::test_x"]

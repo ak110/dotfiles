@@ -175,10 +175,6 @@ def test_prepare_marks_wi_candidates_and_similar_past_records(
 def test_prepare_counts_wi_processed_inside_compound_commands(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], command: str
 ) -> None:
-    """複合コマンドとグループの中で処理したWIも処理済みとして扱い、ユーザーの記入を評価の候補へ載せる。
-
-    数え漏れると、処理したWIへのユーザーの是正が振り返りの評価から抜ける。
-    """
     root = tmp_path / "private-notes"
     awi = {"target_repo": "github.com/example/repo", "type": "awi"}
     _write_wi(
@@ -220,7 +216,6 @@ def test_prepare_keeps_first_human_intervention_after_process_loop_start(
     expected_candidates: dict[str, int],
     expected_initial_request: int | None,
 ) -> None:
-    """process-loopの起動後に続く人間の発話は候補へ残し、人間の依頼で始まる記録では初期依頼を除く。"""
     monkeypatch.setenv("PATH", str(tmp_path / "no-atk"))
     entries = [
         {"type": "user", "timestamp": "2026-09-06T12:00:00Z", "message": {"role": "user", "content": first_text}},
@@ -270,10 +265,6 @@ def test_prepare_keeps_improvement_lines_in_full_main_report(
 
 
 def _delegate_adhoc_session(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """メインがCodexの委譲先（役割文書exec、mode task）を起動し、委譲先がその場のコードを実行したセッションを書く。
-
-    記録の形は`agent_toolkit._testing.session_evidence_support`のCodex rollout（2026年10月4日の記録）を写す。
-    """
     parent = support.tool_call_session(tmp_path, monkeypatch, "rg needle")
     entries = [json.loads(line) for line in parent.read_text(encoding="utf-8").splitlines()]
     entries[5]["message"]["content"][0]["input"]["mode"] = "task"
@@ -309,11 +300,6 @@ def _delegate_adhoc_session(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPa
 def test_prepare_adds_record_provenance_to_candidate_locations(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """委譲先の記録にある候補の記録位置へ、役割文書・起動mode・起動元とその役割を添える。
-
-    要約の文言（コマンドやパス）から実行主体を推させないための契約であり、期待値は同じbundleの
-    `record-provenance`の項目（`role_document`、`mode`、`source_record`）から導く。
-    """
     parent = _delegate_adhoc_session(tmp_path, monkeypatch)
 
     exit_code = prepare.main(["--transcript", str(parent), "--work-dir", str(_work_dir(tmp_path))], now=_FIXED_NOW)

@@ -1,5 +1,3 @@
-"""hook_inputの契約テスト。"""
-
 import json
 import os
 import pathlib
@@ -52,8 +50,6 @@ def _run_session_start(
 
 
 class TestStandardInputAndPayloadDump:
-    """共通処理によるUTF-8のデコードとpayloadダンプを検証する。"""
-
     _copy_entrypoint = staticmethod(_copy_entrypoint)
 
     @staticmethod

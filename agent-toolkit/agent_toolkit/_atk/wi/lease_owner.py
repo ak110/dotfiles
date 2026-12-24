@@ -1,5 +1,3 @@
-"""WIの所有の記録、着手、引き継ぎと書き込み権限の照合。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -29,7 +27,6 @@ lazy from agent_toolkit._common import session_activity, session_launchers, sess
 KEY = WI_OWNER_KEY
 LEGACY_KEY = WI_LEASE_KEY
 LEGACY_TTL = datetime.timedelta(hours=6)
-"""旧版の`lease`の期限の長さ。旧版の項目を旧版と同じ期限で判定するためだけに使う。  pyfltr: allow-comment"""
 _DELEGATOR_DEPTH = 8
 _HELD = "wi_held_leases"
 
@@ -53,22 +50,14 @@ class Kind(enum.StrEnum):
 
 
 class Status(enum.StrEnum):
-    """一覧と要対応に出す、所有者の判定。  pyfltr: allow-comment"""
-
     ALIVE = "alive"
     OTHER_HOST = "other_host"
     UNKNOWN = "unknown"
     ENDED = "ended"
-    """所有者の終了を確かめた。書き換えない読取（一覧の表示）や同期の失敗の後にだけ見え、次の照会でinboxへ戻る。
-
-    pyfltr: allow-comment
-    """
 
 
 @dataclasses.dataclass(frozen=True)
 class Owner:
-    """期限を持たない所有。`process`は対話の会話のプロセス（他の種類と記録できなかったときはNone）。  pyfltr: allow-comment"""
-
     id: str
     host: str
     kind: Kind
@@ -77,14 +66,12 @@ class Owner:
     acquired: datetime.datetime
     user: str | None = None
     system: str | None = None
-    """着手した場所のOSユーザーとOSの種類。旧版の記録には無い。  pyfltr: allow-comment"""
 
     @property
     def place(self) -> _place.Place:
         return _place.Place(self.host, self.user, self.system)
 
     def to_frontmatter(self) -> _OwnerFields:
-        # frontmatterの読取は値をすべて文字列で返すため、書く時点で文字列にそろえる。  # pyfltr: allow-comment
         return {
             "id": self.id,
             "host": self.host,
@@ -121,8 +108,6 @@ class Owner:
 
 @dataclasses.dataclass(frozen=True)
 class Lease:
-    """旧版が書く期限付きの所有。  pyfltr: allow-comment"""
-
     id: str
     host: str
     session: str | None
@@ -198,21 +183,15 @@ def _process(value: object) -> ProcessIdentity | None:
 
 
 def holder_of(data: Mapping[str, object]) -> Holder | None:
-    """frontmatterから現在の所有を返す。旧版の`lease`があればそれを優先する（旧版が着手し直した印）。  pyfltr: allow-comment"""
     return Lease.parse(data.get(LEGACY_KEY)) or Owner.parse(data.get(KEY))
 
 
 def held_elsewhere(data: Mapping[str, object], *, here: _place.Place | None = None) -> bool:
-    """別の場所（`_atk/place.py`、既定はこの場所）が持つ所有か。
-
-    process-loopが2か所以上で動く時に、場所ごとの上限と要対応から別の場所の処理中を除くために使う。  pyfltr: allow-comment
-    """
     holder = holder_of(data)
     return holder is not None and not holder.place.same(here or _place.current())
 
 
 def held_by_process_loop(data: Mapping[str, object]) -> bool:
-    """process-loopかその委譲先の所有か。場所は問わない。  pyfltr: allow-comment"""
     holder = holder_of(data)
     if holder is None:
         return False
@@ -232,7 +211,6 @@ def host_name() -> str:
 
 
 def _own(kind: Kind, session: str | None, process: ProcessIdentity | None, acquired: datetime.datetime) -> Owner:
-    """この場所で着手した所有。  pyfltr: allow-comment"""
     here = _place.current()
     return Owner(uuid.uuid4().hex, here.host, kind, session, process, acquired, here.user, here.system)
 
@@ -250,8 +228,6 @@ def _conversation_process(session: str | None) -> ProcessIdentity | None:
 
 @dataclasses.dataclass(frozen=True)
 class Context:
-    """着手の時点の観測。試験は観測を差し替える。  pyfltr: allow-comment"""
-
     supervisor_id: Callable[[], str | None] = _supervisor_id
     conversation_process: Callable[[str | None], ProcessIdentity | None] = _conversation_process
 
@@ -265,8 +241,6 @@ def acquire(now: datetime.datetime, environ: Mapping[str, str] | None = None, co
     if not is_agent_environment(environment):
         kind = Kind.USER
     elif session is not None and session == observed.supervisor_id():
-        # pyfltr: allow-comment オーケストレーターのatkは委譲先の印を残してスーパーバイザーの会話IDで動くため、
-        # pyfltr: allow-comment 委譲先より先に判定する。
         kind = Kind.PROCESS_LOOP
     elif delegated_session.is_delegated(environment):
         kind = Kind.DELEGATE
@@ -315,7 +289,6 @@ def _current(text: str) -> Holder | None:
 
 
 def leased(private_notes: pathlib.Path, filenames: Iterable[str]) -> bool:
-    """指定した項目のうち、ローカルで所有を持つprocessingの項目があるかを返す。  pyfltr: allow-comment"""
     names = set(filenames)
     for path in iter_entry_paths(private_notes):
         if path.name in names or path.stem in names:
@@ -328,7 +301,6 @@ def leased(private_notes: pathlib.Path, filenames: Iterable[str]) -> bool:
 
 
 def current_leases(private_notes: pathlib.Path, filenames: Iterable[str]) -> dict[str, Holder]:
-    """指定した項目のうち、processingで所有を持つ項目の所有を名前ごとに返す。  pyfltr: allow-comment"""
     paths: dict[str, pathlib.Path] = {}
     pending: set[str] = set()
     for name in set(filenames):
@@ -384,7 +356,6 @@ def _describe(holder: Holder) -> str:
 
 
 def owns(holder: Holder, environ: Mapping[str, str], private_notes: pathlib.Path, name: str) -> bool:
-    """呼出元の会話か委譲元が、この所有のidを控えているか、所有の会話自身かを返す。  pyfltr: allow-comment"""
     sessions = holder_sessions(environ)
     if (
         holder.session is not None
@@ -396,7 +367,6 @@ def owns(holder: Holder, environ: Mapping[str, str], private_notes: pathlib.Path
 
 
 def check_expired_owner(private_notes: pathlib.Path, name: str, environ: Mapping[str, str] | None = None) -> None:
-    """解放後も正当な編集と結果の追記は残し、取り直していない元の会話による置換だけを防ぐ。  pyfltr: allow-comment"""
     for session in holder_sessions(os.environ if environ is None else environ):
         previous = held(session, private_notes).get(name)
         if previous and any(item.name == "history.md" for item in attachments.paths(private_notes, name)):
@@ -412,12 +382,6 @@ def guard(
     *,
     claiming: bool = False,
 ) -> Callable[[], None] | None:
-    """エージェントがprocessingの項目を変える前に、現在の所有を自分が持つかを確かめる。
-
-    同期後のロック内で呼ぶ。持たない項目があれば拒否し、持つ項目があればpush競合の再試行前に上流でも同じidかを確かめる関数を返す。
-    所有の記録のない項目は照合できる着手がないため通す。
-    pyfltr: allow-comment
-    """
     environment = os.environ if environ is None else environ
     expected: dict[str, str] = {}
     for path in paths:
@@ -453,14 +417,12 @@ def guard(
 
 
 def _reaches_supervisor(environment: Mapping[str, str], supervisor: str) -> bool:
-    """現在の会話または起動元の連鎖が指定スーパーバイザーの会話IDへ到達するかを返す。  pyfltr: allow-comment"""
     own = delegated_session.current_conversation_session_id(environment)
     parent = delegated_session.owner_session_id(environment)
     return launched_from([session for session in (own, parent) if session], frozenset({supervisor}))
 
 
 def launched_from(sessions: Iterable[str], targets: frozenset[str]) -> bool:
-    """会話のどれかか、その起動元の連鎖が`targets`の会話へ届くか。  pyfltr: allow-comment"""
     for start in sessions:
         if start in targets:
             return True
@@ -486,13 +448,6 @@ def transfer_deferred_owners(
     context: Context | None = None,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
 ) -> tuple[str, ...]:
-    """延期adoptを確定したprocessingのWIの所有をprocess-loop（または統合を許可した会話）へ移す。
-
-    現在の会話または起動元連鎖がスーパーバイザーへ到達する場合はスーパーバイザーの会話ID（`Kind.PROCESS_LOOP`）へ移し、
-    process-loopの外では統合を許可した会話（委譲元があればその会話、無ければ現在の会話）へ移す。
-    元の所有が`Kind.DELEGATE`の項目だけを対象とし、会話IDが確定しない場合は書き換えない。
-    pyfltr: allow-comment
-    """
     names = sorted(dict.fromkeys(wi_names))
     if not names or not private_notes.is_dir():
         return ()

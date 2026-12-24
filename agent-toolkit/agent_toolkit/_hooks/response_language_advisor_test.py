@@ -1,5 +1,3 @@
-"""Codexの公開停止入力から非遮断の言語警告までを確かめる。 pyfltr: allow-comment"""
-
 import json
 
 import pytest
@@ -91,7 +89,6 @@ def test_claude_stop_defers_language_advice_until_the_next_event(tmp_path, capsy
 
 
 def test_language_followup_shows_the_repeat_count_on_the_second_occurrence(tmp_path, capsys, monkeypatch):
-    """処置されないまま同じ会話で再び届く言語の追送は、回数と未処置を示す。  pyfltr: allow-comment"""
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("response_language_advisor",))
@@ -175,7 +172,6 @@ def test_claude_english_completion_rewrites_once(delegated, child, monkeypatch, 
 @pytest.mark.parametrize("codex", [False, True])
 @pytest.mark.parametrize("marker_body", ["ready", "consumed", None])
 def test_stop_language_follows_user_delivery_path(tmp_path, monkeypatch, marker_body, codex):
-    """待機対象のないStopでは、送達ツールの準備状態によらず最終本文を判定する。"""
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     marker = tmp_path / "marker.txt"

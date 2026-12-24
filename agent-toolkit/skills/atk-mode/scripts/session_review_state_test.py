@@ -12,7 +12,6 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 @pytest.mark.parametrize("condition", ["empty", "unconfirmed", "completed", "resolved", "running", "failed"])
 def test_finish_validates_batch_without_committing_targets(tmp_path, monkeypatch, capsys, condition):
-    """報告同期前のfinishはpendingを変更せず、確定済みのbatchへ遅延書込しない。"""
     session_review.record({"hook_event_name": "SessionStart", "session_id": "one"}, host="codex")
     target = session_review.pending()[0]
     path = tmp_path / "batch.json"
@@ -45,7 +44,6 @@ def test_finish_validates_batch_without_committing_targets(tmp_path, monkeypatch
 
 
 def test_failure_report_does_not_mark_new_generation(tmp_path: pathlib.Path) -> None:
-    """旧世代の遅延した失敗同期を、新しいSessionStartへ適用しない。"""
     payload = {"hook_event_name": "SessionStart", "session_id": "one"}
     session_review.record(payload, host="codex")
     old = session_review.pending()[0]

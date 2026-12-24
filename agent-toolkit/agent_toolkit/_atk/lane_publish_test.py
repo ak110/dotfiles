@@ -1,8 +1,3 @@
-"""公開コマンド（`atk run-script publish-candidate`）の試験。
-
-公開先は手元のbareのリポジトリ、forgeの応答は`gh`の応答の代役で置き換える。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -36,8 +31,6 @@ _REPOSITORY = "github.com/test/repo"
 
 @dataclasses.dataclass
 class _Site:
-    """統合を終えた候補と、公開先・CIの代役。  pyfltr: allow-comment"""
-
     flow: _Flow
     base: str
     candidate: str
@@ -56,7 +49,6 @@ class _Site:
             *("--repository", _REPOSITORY, "--branch", branch, "--base", self.base, "--candidate", self.candidate),
             *("--record", str(self.flow.tmp / "publication.json"), "--lane-record", str(self.lane), *args),
         )
-        # 経過を標準出力へ混ぜず、結果を1行だけ返す。  pyfltr: allow-comment
         assert len(out.splitlines()) == 1, out + err
         return code, json.loads(out), err
 
@@ -118,7 +110,6 @@ def _site(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Site:
 
 @pytest.mark.cpu_limit(6.0, reason="実Gitで統合した候補を、CIの失敗・再開・完了まで同じコマンドで公開する。")
 def test_publication_returns_once_and_resumes_without_repeating(site: _Site) -> None:
-    # 残りのrunが続いていても、失敗を見つけた時点で1回返す。  pyfltr: allow-comment
     site.ci = [("completed", "failure"), ("in_progress", None)]
     code, result, err = site.publish(branch="refs/heads/main")
     assert (code, result["stopped_at"], result["ci_exit"], result["pushed"]) == (1, "ci", wait_ci.EXIT_NEW_FAILURE, True), err
@@ -132,7 +123,6 @@ def test_publication_returns_once_and_resumes_without_repeating(site: _Site) -> 
     queries = site.queries
     assert site.publish()[0] == 0 and site.queries == queries
 
-    # 送信の成立後、記録の前に止まった状態から続ける。  pyfltr: allow-comment
     record = pathlib.Path(result["record"])
     record.write_text(json.dumps(json.loads(record.read_text(encoding="utf-8")) | {"pushed": False}), encoding="utf-8")
     code, result, err = site.publish()
@@ -151,7 +141,6 @@ def test_publication_stops_before_sending(site: _Site, stage: str) -> None:
     else:
         other = git_repository.git_output(repo, "commit-tree", f"{site.base}^{{tree}}", "-p", site.base, "-m", "他者の送信")
         git_repository.run_git(repo, "push", "--quiet", str(site.bare), f"{other}:refs/heads/main")
-        # git 2.56は、URLを指定したpushでも同じURLのremoteの追跡refを更新する。  pyfltr: allow-comment
         git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", site.base)
     before = site.published()
     code, result, err = site.publish()
@@ -240,11 +229,9 @@ def test_publication_without_monitored_ci_completes(site: _Site, monkeypatch: py
 
     def observe(argv: list[str]) -> int:
         waits.append(argv[0])
-        # GitLabの対象外の判定は、wait-ciの試験が確かめる。  pyfltr: allow-comment
         return passed if argv[0] == "--baseline" and passed == wait_ci.EXIT_CI_EXCLUDED else wait(argv)
 
     monkeypatch.setattr(lane_publish.wait_ci, "main", observe)
-    # レーンは待機が始まるまで使用中とし、待機の後の回収だけが外せる。  pyfltr: allow-comment
     monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: None if "--baseline" in waits else "使用中")
     _push(site, site.base, "ready")
     _record_wi(site, 1, "adopted", "ready", site.base)
@@ -263,7 +250,7 @@ def test_publication_judges_busy_lane_again_after_ci(site: _Site, monkeypatch: p
     monkeypatch.setattr(
         worktree_usage, "worktree_activity", lambda *_a, **_k: None if released and site.queries > before else "使用中"
     )
-    before = site.queries + 2  # 送信前の記録の2回の照会より後（CIの待機中）に空く。  pyfltr: allow-comment
+    before = site.queries + 2
     code, result, err = site.publish()
     assert code == 0 and result["ci_exit"] == 0, err
     assert result["lanes"][str(site.lane)]["removed"] is released and site.lane.exists() is not released
@@ -341,7 +328,6 @@ def test_publication_removes_settled_contained_branches_and_explains_the_rest(
 ) -> None:
     registered = lane_publish.lane_merge_preflight.shared_branches
     monkeypatch.setattr(lane_publish.lane_merge_preflight, "shared_branches", lambda *args: registered(*args) | {"registered"})
-    # 同じ変更を別のcommitで取り込んだ枝と、候補に入っていない変更を持つ枝。  pyfltr: allow-comment
     rebased = _commit(site, site.base, site.candidate, "取り込み前の同じ変更")
     (site.flow.repo / "unpublished").write_text("候補にない変更\n", encoding="utf-8")
     git_repository.run_git(site.flow.repo, "add", "unpublished")

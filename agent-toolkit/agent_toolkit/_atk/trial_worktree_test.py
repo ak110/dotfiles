@@ -490,7 +490,6 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
 
 @pytest.mark.skipif(os.name != "posix", reason="固定文字列はPOSIXで観測した前置きで、引用符の要らないパスを前提にする")
 def test_claude_bash_fixture_matches_prefix_writers(tmp_path):
-    """観測した前置きの固定文字列が、前置きを作る側の現在の出力と一致する。  pyfltr: allow-comment"""
     paths = {name: tmp_path / name for name in ("snapshot", "scripts", "data", "hooks", "root", "uv", "cache", "native")}
     values = dict.fromkeys(commit_hook_environment.CLAUDE_EXPORTS, "")
     values.update(
@@ -517,7 +516,6 @@ def test_claude_bash_fixture_matches_prefix_writers(tmp_path):
     ],
 )
 def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processes, monkeypatch, command, expected):
-    """Bashツールの前置きは参照先の判定に数えず、後ろのコマンドの参照と判定不能は保つ。  pyfltr: allow-comment"""
     trial = trial_worktree.create(repo, _target(), branch=True)
     overlong = f"printf '%s\\n' {OVERLONG_WORD}"
     user_command = {

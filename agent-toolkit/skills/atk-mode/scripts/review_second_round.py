@@ -29,12 +29,8 @@ def _withdrawn(row: list[str]) -> bool:
 def _exclusion(row: list[str]) -> str | None:
     if format_table.classification(format_table.issue_content(row)) == "要求追加":
         return "要求追加"
-    decision = [
-        line.removeprefix("採否:").strip()
-        for line in format_table.decision_content(row).splitlines()
-        if line.startswith("採否:")
-    ]
-    if decision == ["不採用"] and format_table.rejection_reason_class(row[6]) == "レビュー担当の前提の誤り・撤回":
+    decision = format_table.parse_decision(format_table.decision_content(row))
+    if decision == "不採用" and format_table.rejection_reason_class(row[6]) == "レビュー担当の前提の誤り・撤回":
         return "取り下げ"
     return None
 

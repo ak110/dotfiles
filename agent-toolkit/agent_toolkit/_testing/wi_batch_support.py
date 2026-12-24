@@ -1,5 +1,3 @@
-"""WI一括取り込み（`batch`）の試験が共有する取り込み先と入力の準備。 pyfltr: allow-comment"""
-
 import argparse
 import contextlib
 import datetime
@@ -23,7 +21,6 @@ def setup_notes(tmp_path: pathlib.Path, name: str = "private-notes") -> pathlib.
 
 
 def patch_repo_operations(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """ロック・remote同期・commitを差し替え、commitメッセージ列を返す。"""
     messages: list[str] = []
 
     @contextlib.contextmanager
@@ -37,12 +34,6 @@ def patch_repo_operations(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def assume_case_insensitive(monkeypatch: pytest.MonkeyPatch) -> None:
-    """取り込み先が大文字小文字を区別しないファイルシステムである状況を再現する。
-
-    Linuxの一時ディレクトリでは実際に区別しないファイルシステムを用意できないため、
-    実際の判定結果だけを差し替える。プローブ処理そのものは`filenames_test`の該当テストと
-    差し替えを行わない他のテストが実際の呼び出しを通して検証する。
-    """
     monkeypatch.setattr(_wi_filenames, "is_case_sensitive", lambda _directory: False)
 
 

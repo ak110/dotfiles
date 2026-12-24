@@ -27,7 +27,7 @@
 
 ## 起動
 
-`agents_server`の`start`で`subagent_md_path`に`publication`を指定して起動する。
+`agents_server`の`start`で`role`に`publication`を指定して起動する。
 
 ## 直接実行
 

@@ -1,5 +1,3 @@
-"""shell_checks_gitの契約テスト。"""
-
 import json
 import pathlib
 
@@ -36,7 +34,6 @@ from agent_toolkit._testing.shell_checks_support import _run_git_commit_message_
 def test_git_subcommand_tokens_recognizes_only_the_fixed_commit_wrapper(
     command: str, expected: tuple[str, tuple[str, ...]] | None
 ) -> None:
-    """専用起動の固定構文だけを通常commitへ対応付け、データと別scriptを除外する。"""
     segments = shell_checks.extract_execution_segments(command)
     assert len(segments) == 1
     assert shell_checks.git_subcommand_tokens(segments[0]) == expected
@@ -157,6 +154,5 @@ def test_stash_warns_only_when_another_worktree_can_share_it(command: str, warne
     ],
 )
 def test_git_global_options_returns_the_commit_target_of_the_wrapper(command: str, expected: tuple[str, ...] | None) -> None:
-    """専用起動の`-C`を、Gitの呼び出しの全体オプションと同じ形で返す。  pyfltr: allow-comment"""
     segments = shell_checks.extract_execution_segments(command)
     assert git_invocation.git_global_options(segments[0]) == expected

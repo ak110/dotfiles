@@ -13,8 +13,8 @@ _SKILLS = _ENTRY.parents[1]
 
 # Claude Codeは自動圧縮の後、起動済みのスキルの内容を付け直すが、長い内容は途中までに短縮する。
 # 付け直す内容は「Base directory for this skill: <導入先の絶対パス>」の1行と、frontmatterを除いた本文である。
-# Claude Code 2.1.327のtranscriptの`invoked_skills`では、この内容を19,900文字に縮め、短縮の印を付けて計20,000文字にしていた。
-# 先頭の1行の分（約150文字）と余裕を引いた本文の文字数を上限にする。
+# Claude Code 2.1.327のtranscriptの`invoked_skills`では、この内容を19,900文字に縮め、短縮の印を付けて計20,000文
+# 字にしていた。 pyfltr: allow-comment(外部制約)
 _MAX_BODY_CHARACTERS = 19_000
 
 
@@ -27,7 +27,6 @@ def test_entry_body_fits_reattached_range() -> None:
 
 
 def test_every_entry_work_has_a_skill() -> None:
-    # `/atk-mode <作業>`は同名のスキル`agent-toolkit:<作業>`へ読み替えるため、作業ごとにスキルが要る。 pyfltr: allow-comment
     for work in skill_modes.ENTRY_WORKS:
         resolved, _ = skill_modes.resolve_work(skill_modes.ENTRY_SKILL, work)
         assert resolved == f"agent-toolkit:{work}"
@@ -72,7 +71,6 @@ def test_distributed_guidance_names_only_accepted_entry_work() -> None:
         ("$atk-mode process-wi", True),
         ("`$atk-mode \t process-wi single-lane`", True),
         ("`/atk-mode <作業>`", True),
-        # `subagent`は入口の作業から外れ、委譲先の手順はdelegateスキルが持つ。 pyfltr: allow-comment
         ("委譲の依頼文には、[`/atk-mode subagent <役割名>`](../delegate/SKILL.md)の起動を書く。", False),
         ("/atk-mode unregistered", False),
     ],

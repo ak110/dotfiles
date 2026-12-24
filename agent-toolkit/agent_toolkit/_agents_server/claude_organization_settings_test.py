@@ -1,5 +1,3 @@
-"""組織の設定を読み込めずにClaude Codeが起動できない時の再試行と、止まった時に示す原因。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -11,6 +9,7 @@ import pytest
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import session_errors, state
 from agent_toolkit._atk import claude_connection
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support_claude import (
     AssistantMessage,
     FakeClaudeClient,
@@ -26,8 +25,6 @@ _SHORTAGE = "Credit balance is too low · Add funds: clau.de/add-funds"
 
 
 class _Blocked(FakeClaudeClient):
-    """組織の設定の読み込みを待ちきれずに終わるCLI。依頼を受け取る前か、受け取って読む前に失敗する。  pyfltr: allow-comment"""
-
     def __init__(self, stage: str = "connect") -> None:
         super().__init__([])
         self.stage = stage
@@ -130,7 +127,7 @@ async def test_followup_to_an_ended_agent_retries(
     async with claude_manager(monkeypatch, None, client_factory=_factory(clients)) as (manager, _backend):
         await manager.start("claude:haiku/low", "画面を直す", str(tmp_path))
         await _ended(manager)
-        await manager.stop("worker")
+        await manager_conversation.release(manager, "worker")
         if failures == 1:
             await manager.send_message("worker", "もう1つ直す")
             assert "追送を終えた" in (await _ended(manager)).agent_message

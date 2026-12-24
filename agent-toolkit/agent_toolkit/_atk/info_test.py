@@ -1,5 +1,3 @@
-"""`atk info`が配布形式ごとの正規manifestから版数を表示する契約のテスト。"""
-
 import json
 import pathlib
 
@@ -24,7 +22,6 @@ def _info_output(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[
 def test_info_reports_codex_distribution_version(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """root直下のmanifestを持たないCodex配布物でも、同じrootのmanifestの版数を表示する。"""
     root = tmp_path / "agent-toolkit" / "9.8.7"
     _write_manifest(root, ".codex-plugin/plugin.json", {"name": "agent-toolkit", "version": "9.8.7"})
     _write_manifest(root, ".claude-plugin/plugin.json", {"name": "agent-toolkit", "version": "9.8.7"})

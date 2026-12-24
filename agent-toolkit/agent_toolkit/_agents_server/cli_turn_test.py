@@ -44,7 +44,6 @@ def _acp_update(identifier: str, kind: str, **fields: object) -> dict:
 
 @pytest.fixture(autouse=True)
 def _use_stub_command_without_credential_check(monkeypatch):
-    """共通のturnの試験では製品の認証の確認でなく、各試験の子コマンドを使う。"""
     monkeypatch.setattr(antigravity.AntigravityManager, "prepare_command", CliTurnManager.prepare_command)
 
 
@@ -82,8 +81,6 @@ async def test_large_jsonl_event_is_preserved_through_backend(
     data.write_bytes(b"\n".join(lines) + (b"\n" if final_lf else b""))
     emitter = tmp_path / "emit.py"
     emitter.write_text(
-        # pyfltr: allow-comment 偽ACPはmodeの選択肢を返さず、mode=autoを送らない。
-        # pyfltr: allow-comment initialize・session/new・model・thought_levelの後の5番目がpromptになる。
         (_ACP_OPEN + 'assert acp_open("large-conversation") == 5\n' if agy else "")
         + "import pathlib, sys\nsys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())\n",
         encoding="utf-8",
@@ -202,7 +199,6 @@ async def test_close_reclaims_descendant_started_after_first_listing(
 async def test_start_returns_failed_session_when_bookkeeping_after_init_fails(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, cancel: bool
 ) -> None:
-    """initの後の記録処理が失敗しても、開始は初期化の上限まで待たずに原因を持つ失敗のsessionを返す。"""
     emitter = tmp_path / "emit.py"
     emitter.write_text(_ACP_OPEN + "acp_open('after-init')\n", encoding="utf-8")
     monkeypatch.setattr(
@@ -237,10 +233,6 @@ async def test_start_returns_failed_session_when_bookkeeping_after_init_fails(
 
 @pytest.mark.asyncio
 async def test_send_message_fails_when_next_turn_cannot_launch(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """既存sessionの次のturnのCLIを起動できなければ、送信を失敗として返し、前のturnの結果とturn番号を保つ。
-
-    作業ディレクトリの削除後の追送で、届いていない指示を開始済みと報告しないことを確かめる。
-    """
     first_result = "状態: completed\n結果: 初回の結果"
     update = _acp_update("next-turn", "agent_message_chunk", content={"type": "text", "text": first_result})
     emitter = tmp_path / "emit.py"
@@ -284,7 +276,6 @@ async def test_send_message_fails_when_next_turn_cannot_launch(tmp_path: pathlib
 async def test_failed_child_reports_redacted_bounded_stderr(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, stderr: bytes
 ) -> None:
-    """初期化前に終了した子の標準エラーは、伏せて上限内に抜粋して失敗へ載せる。非JSON行も伏せる。  pyfltr: allow-comment"""
     secret_line = "x" * 180 + " https://" + "A" * 45 + "@example.org"
     emitter = tmp_path / "emit.py"
     emitter.write_text(

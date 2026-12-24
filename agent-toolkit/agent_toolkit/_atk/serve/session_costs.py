@@ -22,23 +22,15 @@ from agent_toolkit._common.model_pricing import PRICE_TABLE_ID
 logger = logging.getLogger(__name__)
 
 _TRUSTED_AGE_NS = 2_000_000_000
-"""結果を保持するために必要な、算出開始時刻と家族の記録の更新時刻の差。"""
 
 _MAX_FAMILIES = 4000
-"""保持する家族の上限。古いものから破棄して保存先の大きさを抑える。
-
-背景の算出は一覧の全件（`sessions.MAX_LIST_ENTRIES`の2000件）を対象にするため、その2倍を保持し、
-一覧から外れた記録を画面で開いた結果まで背景の算出が押し出さないようにする。
-"""
 
 _FLUSH_INTERVAL_SEC = 30.0
-"""背景の算出の結果を保存する間隔。保存先は家族の全件を1ファイルに書くため、1件ごとに書き直さない。"""
 
 _CACHE_VERSION = 2
-"""同じ記録から出る費用が変わる時に上げ、前の版の結果を算出し直す。  pyfltr: allow-comment"""
+"""同じ記録から出る費用が変わる時に上げ、前の版の結果を算出し直す。 pyfltr: allow-comment(判断の理由)"""
 
 _Stamp = tuple[str, int, int] | tuple[str, None, None]
-"""パスと、その更新時刻（ナノ秒）・サイズ。存在しないパスは両方をNoneにする。"""
 
 
 def _stamp(path: pathlib.Path) -> _Stamp:
@@ -50,7 +42,6 @@ def _stamp(path: pathlib.Path) -> _Stamp:
 
 
 def family_stamps(members: typing.Iterable[pathlib.Path]) -> list[_Stamp]:
-    """家族の各記録と、Claude Codeのサブエージェントの置き場所（`<記録のstem>/subagents`）の状態を返す。"""
     stamps: list[_Stamp] = []
     for member in members:
         stamps.append(_stamp(member))
@@ -59,8 +50,6 @@ def family_stamps(members: typing.Iterable[pathlib.Path]) -> list[_Stamp]:
 
 
 class FamilyCostCache:
-    """起点の記録ごとに、家族の状態と推定費用を保持する。複数スレッドから使えるようロックで保護する。"""
-
     def __init__(self, path: pathlib.Path | None) -> None:
         self._path = path
         self._lock = threading.Lock()
@@ -113,7 +102,6 @@ class FamilyCostCache:
         return self._prices.current()
 
     def request_prices(self, cost: dict[str, typing.Any]) -> None:
-        """単価不明のモデルがあれば公開の単価を背景で取り直し、増えた後の`get`は古い費用を返さない。  pyfltr: allow-comment"""
         self._prices.request(cost.get("unknown_models") or ())
 
     def put(
@@ -126,7 +114,6 @@ class FamilyCostCache:
         prices: str = "",
         save: bool = True,
     ) -> None:
-        """`prices`は、費用の算出に使った公開の単価の識別子（`DetailCost.prices`）。  pyfltr: allow-comment"""
         stamps = family_stamps(members)
         if any(mtime is not None and started_ns - mtime < _TRUSTED_AGE_NS for _, mtime, _ in stamps):
             return
@@ -271,7 +258,6 @@ class FamilyCostWarmer:
                         self._process = cleanup.enter_context(_start_worker())
                         self._worker_cleanup = cleanup.pop_all()
                 except OSError as error:
-                    # 起動の失敗（プロセス数やファイル記述子の上限など）でもスレッドは終えず、次の`request`で起動し直す。
                     self._pending = []
                     logger.warning(
                         "推定費用を背景で算出する別プロセスを起動できないため、背景の算出を止めます: %s。"
@@ -301,13 +287,11 @@ class FamilyCostWarmer:
             self._worker_cleanup = None
             self._process = None
             self._pending = []
-        # stopとEOF処理が競合しても、所有を取得した側だけが回収する。
         if cleanup is not None:
             failure = _stop_worker(cleanup)
             if failure is not None:
                 with self._condition:
                     self._worker_failure = failure
-        # systemdの停止は、serveと同時に別プロセスへもSIGTERMを送る。  pyfltr: allow-comment
         if not stopping and process.returncode != -signal.SIGTERM:
             logger.warning(
                 "推定費用を背景で算出する別プロセスが終了コード%sで終了したため、背景の算出を止めます。"
@@ -323,7 +307,6 @@ _WORKER_START_CHECK = (
     if sys.platform == "win32"
     else "プロセス数とファイル記述子の上限（`ulimit -u`・`ulimit -n`）と現在の使用数を確認してください"
 )
-"""背景の算出の別プロセスを起動できない場合に確かめる対象。原因になりやすい資源の確認手段はOSごとに異なる。"""
 
 
 @contextlib.contextmanager
@@ -346,7 +329,6 @@ def _start_worker() -> typing.Generator[subprocess.Popen[str]]:
         if process is not None:
             for stream in (process.stdin, process.stdout):
                 if stream is not None:
-                    # 送信失敗後のbufferをcloseが再送しても、所有回収の結果を上書きしない。
                     with contextlib.suppress(BrokenPipeError):
                         stream.close()
 

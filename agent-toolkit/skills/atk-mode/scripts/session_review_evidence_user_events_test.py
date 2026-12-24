@@ -41,7 +41,6 @@ def test_user_events_keeps_claude_question_state_across_start_boundary(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """開始境界以前のClaude質問を保持し、回答が成立した時刻で区間を判定する。"""
     entries: list[dict] = []
 
     def add_question(timestamp: str, call_id: str) -> None:
@@ -87,7 +86,6 @@ def test_user_events_keeps_codex_question_state_across_start_boundary(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """開始境界以前のCodex質問を保持し、回答が成立した時刻で区間を判定する。"""
     entries: list[dict] = []
 
     def add_question(timestamp: str, call_id: str, question_id: str, question: str) -> None:
@@ -269,7 +267,6 @@ def test_user_events_includes_offered_options_claude(tmp_path: pathlib.Path, cap
 
 
 def test_user_events_includes_offered_options_codex(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """Codexのrequest_user_inputの回答イベントも、提示した全選択肢のlabelとdescriptionを質問文の直後に持つ。"""
     arguments = {
         "questions": [
             {

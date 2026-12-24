@@ -76,7 +76,6 @@ def _rows(dialog: playwright.async_api.Locator) -> playwright.async_api.Locator:
 
 
 async def _screenshot(page: playwright.async_api.Page, name: str) -> None:
-    """`ATTACHMENT_EVIDENCE`を渡した時だけ、通常幅と狭い幅の画面を保存する。  pyfltr: allow-comment"""
     if not (directory := os.environ.get("ATTACHMENT_EVIDENCE")):
         return
     original = page.viewport_size
@@ -105,7 +104,6 @@ async def _open_edit(page: playwright.async_api.Page, base_url: str) -> playwrig
 
 
 async def _paste_image(page: playwright.async_api.Page, content: playwright.async_api.Locator) -> str:
-    """実際のクリップボードの画像をCtrl+Vで貼り付け、付いた名前を返す。  pyfltr: allow-comment"""
     await page.evaluate(_COPY_IMAGE)
     await content.press("Control+v")
     await _expect(content).to_have_value(re.compile(r"attachment:image-\d{8}-\d{6}(-\d+)?\.png"))
@@ -304,7 +302,6 @@ async def test_retry_after_a_lost_response_reports_the_saved_input(browser_harne
     harness, page = browser_harness, browser_harness.page
     _write_target(harness.root)
     dialog = await _open_edit(page, harness.base_url)
-    # 本文に参照を残さない保存では本文が変わらず、やり直しは競合でなく同名の添付として拒否される。 pyfltr: allow-comment
     await dialog.locator("#edit-attachment-input").set_input_files({"name": "a.txt", "mimeType": "", "buffer": b"a"})
     await dialog.locator("#edit-content").fill(_BODY)
 
@@ -345,7 +342,6 @@ async def test_encrypted_transport_saves_an_item_sized_upload(
             [{"name": f"{n}.bin", "mimeType": "", "buffer": data} for n in range(4)]
         )
         await dialog.get_by_role("button", name="追加", exact=True).click()
-        # 約20MBの暗号化と保存は、負荷が高いと20秒を超える。止まった時は試験ごとの上限が検出する。 pyfltr: allow-comment
         await _expect(dialog).to_be_hidden(timeout=60000)
         (folder,) = (path for path in (tmp_path / "attachments").iterdir() if path.is_dir())
         await page.locator(f'.entry-select[data-key="{folder.name}.md"]').click()
@@ -483,7 +479,6 @@ async def test_dropping_a_file_outside_the_attachment_area_keeps_the_screen(
     for kind in ("dragEnter", "dragOver", "drop"):
         await cdp.send("Input.dispatchDragEvent", {"type": kind, **point, "data": data})
     await cdp.detach()
-    # ドロップした後の画面の移動は、次の操作の往復より後に始まらない。 pyfltr: allow-comment
     await page.evaluate("() => new Promise(resolve => setTimeout(resolve, 200))")
     assert (page.url, opened) == (url, [])
     await _expect(target).to_be_visible()
@@ -549,7 +544,6 @@ async def test_renamed_attachments_keep_their_own_references(
 async def test_large_attachment_is_added_on_a_slow_line_and_gives_up_on_a_stalled_one(
     browser_harness: _BrowserHarness, line: str
 ) -> None:
-    """送信が続く間は打ち切らず、途絶えた時は添付の大きさによらず約2分で終える。  pyfltr: allow-comment"""
     harness, page = browser_harness, browser_harness.page
     data = b"x" * 500_000
     waited = 0
@@ -561,7 +555,6 @@ async def test_large_attachment_is_added_on_a_slow_line_and_gives_up_on_a_stalle
 
     async def carry(route: playwright.async_api.Route) -> None:
         if line == "slow":
-            # 毎秒4KBの回線で届くまでの時間だけ、画面の時計を進める。  # pyfltr: allow-comment
             for _ in range(len(route.request.post_data_buffer or b"") // 20_000):
                 await advance()
             await route.continue_()

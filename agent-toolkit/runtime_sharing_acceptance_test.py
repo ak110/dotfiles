@@ -56,7 +56,6 @@ def _run(arguments: list[str] | str, environment: dict[str, str], cwd: Path, *, 
     ),
 )
 def test_real_shared_environment_offline_public_entries_and_current_code(tmp_path_factory, host_environ):
-    # Windowsの共有環境のhashとDLL名を含むパスも通常のロード上限内に保つ。
     tmp_path = tmp_path_factory.mktemp("r")
     first = tmp_path / "old-plugin"
     second = tmp_path / "new-plugin"
@@ -162,9 +161,8 @@ def test_real_shared_environment_offline_public_entries_and_current_code(tmp_pat
     console = selected / ("Scripts/pygmentize.exe" if os.name == "nt" else "bin/pygmentize")
     assert console.is_file()
     _run([str(console), "-V"], environment, tmp_path)
-    # 依存の固定内容が進んだrootは既存環境のready状態と混同しない。
     # 依存宣言を変えてlockfileを解決し直すと、オフラインでは取得物の保存先に索引の情報が無い環境（CIなど）で失敗する。
-    # そのため解決結果を変えずにlockfileの内容だけを進めて、`uv sync --locked`が成功する未準備のrootを作る。
+    # pyfltr: allow-comment(外部制約)
     lock = plugin_environment.dependency_lock(second)
     lock.write_text(lock.read_text(encoding="utf-8") + "\n# 依存の固定内容が進んだ版\n", encoding="utf-8")
     assert selected != plugin_environment.project_environment(second, environment)
@@ -181,14 +179,11 @@ def test_real_shared_environment_offline_public_entries_and_current_code(tmp_pat
     assert missing.returncode == 1
     assert "update-dotfiles" in missing.stderr
     assert str(plugin_environment.base_python()) in missing.stderr.splitlines()[0]
-    # dotfilesの更新直後と同じく依存の固定内容だけが進んだ未準備のrootでも、CLIの起動部分は準備してから実CLIを返す。
-    # hookなどの起動対象は直前の`missing`のとおり待たずに終了する。
     cli = [str(second / "scripts/atk.cmd")] if os.name == "nt" else [str(second / "scripts/atk")]
     prepared_cli = _run([*cli, "--help"], environment, tmp_path)
     assert "config" in prepared_cli.stdout
     assert "共有依存環境を準備してから起動します" in prepared_cli.stderr
     assert plugin_environment.prepared_python(second, environment) is not None
-    # 更新先の依存キーが変わっても、更新元の環境とコードは残る。
     assert plugin_environment.prepared_python(first, environment) is not None
     assert (
         json.loads(_run([sys.executable, str(first / "scripts/launch.py"), "probe.py"], environment, tmp_path).stdout)["label"]
@@ -223,6 +218,5 @@ def test_real_shared_environment_offline_public_entries_and_current_code(tmp_pat
                 process.communicate(timeout=15)
     plugin_environment_cleanup.cleanup([current], environment, python_executable=Path(sys.executable))
     assert not selected.exists() and current.is_dir()
-    # 回収後の現行環境は再準備なしで公開操作を実行できる。
     current_probe = _run([sys.executable, str(second / "scripts/launch.py"), "probe.py"], environment, tmp_path)
     assert json.loads(current_probe.stdout)["label"] == "new"

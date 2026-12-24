@@ -3,7 +3,8 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# 更新処理のBypassは環境変数で子へ引き継がれ、PowerShell 7のモジュールを読んだ5.1は照会に失敗するため、両方を外して照会する。  pyfltr: allow-comment
+# 更新処理のBypassは環境変数で子へ引き継がれ、PowerShell 7のモジュールを読んだ5.1は照会に失敗するため、両方を外して照会する。
+# pyfltr: allow-comment(外部制約)
 function Get-ProfileScriptState([string]$Executable) {
     $command = Get-Command $Executable -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $command) { return 'Allowed' }
@@ -54,7 +55,6 @@ foreach ($edition in @{ Name = 'WindowsPowerShell'; Executable = 'powershell' },
                 "起動時の読み込みエラーを止めるには、mouse_prompt.ps1を読み込む行を手で削除し、署名付きなら署名し直してください。")
             continue
         }
-        # ユーザーの記述を文字コードによらず保つため、追記分のバイト列だけを除く（ISO-8859-1はバイトと文字が1対1）。  pyfltr: allow-comment
         $latin1 = [Text.Encoding]::GetEncoding(28591)
         $data = [IO.File]::ReadAllBytes($path)
         $pattern = $encoding.GetBytes($appended)

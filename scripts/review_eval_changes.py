@@ -1,11 +1,6 @@
-"""後で不具合が見つかった過去の変更を、今の手順の実行レビューが見つけるかを数える。  pyfltr: allow-comment
-
-題材は`review_eval_cases.json`の`changes`にある。`defects`は後で分かった不具合で、レビューの担当には渡さない。
-`defects`のない題材は14日間直されなかった変更で、指摘の増えすぎを見る対照に使う。
-後の直しを読むと見つけた数が増えるため、担当には対象HEADまでの履歴だけの複製を渡し、
-ホームのほかの場所と、ほかの担当の一時ファイルを、Linuxの名前空間で隠す。
-
-利用枠を使うため、CIや定期工程からは起動しない。`claude`のサブスクリプションの資格情報を使う。
+"""`defects`のない題材は14日間直されなかった変更で、指摘の増えすぎを見る対照に使う。
+後の直しを読むと見つけた数が増えるため、担当には対象HEADまでの履歴だけの複製を渡し、ホームのほかの場所と、ほかの担当
+の一時ファイルを、Linuxの名前空間で隠す。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -57,8 +52,6 @@ _ROLE_ENVIRONMENT = {
 - 指摘のほかの行は、`report`に書く。
 """,
 }
-# 引数は、ホーム、題材のディレクトリ、claudeの実体、uvの実体、残りが実行するコマンド。  pyfltr: allow-comment
-# OAuthの更新が失われないよう、`~/.claude`は元の場所を重ね、記録の入る下のディレクトリだけを空にする。  pyfltr: allow-comment
 _ISOLATE = r"""
 set -eu
 home=$1; case=$2; claude=$3; uv=$4; shift 4
@@ -95,7 +88,9 @@ exec "$@"
 
 @dataclasses.dataclass(frozen=True)
 class Defect:
-    """後で分かった不具合。`text`は壊れる条件と結果、`source`は直したcommitか観測したWI。  pyfltr: allow-comment"""
+    """後で分かった不具合。`text`は壊れる条件と結果、`source`は直したcommitか観測したWI。
+    pyfltr: allow-comment(判断の理由)
+    """
 
     text: str
     source: str
@@ -103,7 +98,9 @@ class Defect:
 
 @dataclasses.dataclass(frozen=True)
 class Change:
-    """1件の題材。`role`は読ませる役割で、`defects`は対照にはない。`wis`は実行レビューだけに渡す。  pyfltr: allow-comment"""
+    """1件の題材。`role`は読ませる役割で、`defects`は対照にはない。`wis`は実行レビューだけに渡す。
+    pyfltr: allow-comment(判断の理由)
+    """
 
     id: str
     base: str
@@ -149,7 +146,6 @@ def _run(*command: str) -> str:
 
 
 def _prepare(change: Change, reviewer: Reviewer, repo: pathlib.Path, directory: pathlib.Path) -> None:
-    """対象HEADまでの履歴だけの複製と、変更の時点のWI本文と、手順書の写しを置く。  pyfltr: allow-comment"""
     clone = str(directory / "repo")
     _run("git", "init", "-q", clone)
     upload = "git -c uploadpack.allowAnySHA1InWant=true upload-pack"
@@ -159,14 +155,13 @@ def _prepare(change: Change, reviewer: Reviewer, repo: pathlib.Path, directory: 
     )
     _run("git", "-C", clone, "checkout", "-q", "-B", "develop", change.head)
     _run("git", "-C", clone, "cat-file", "-e", f"{change.base}^{{commit}}")
-    # 元のリポジトリの場所を担当に見せない。  pyfltr: allow-comment
     (directory / "repo/.git/FETCH_HEAD").unlink()
     (directory / "wi").mkdir()
     for name, revision in change.wis.items():
         text = _run("git", "-C", str(reviewer.private_notes), "show", f"{revision}:{name[:4]}/{name[4:6]}/{name}")
         (directory / "wi" / name).write_text(text, encoding="utf-8")
     for part in (_SKILLS, "agent-basics/skills"):
-        # コードには後の直しが入っているため、文書だけを写す。  pyfltr: allow-comment
+        # コードには後の直しが入っているため、文書だけを写す。 pyfltr: allow-comment(判断の理由)
         shutil.copytree(
             reviewer.norms / part, directory / "norms" / part, ignore=shutil.ignore_patterns("*.py", "scripts", "fixtures")
         )
@@ -216,8 +211,8 @@ _JUDGE_SCHEMA = _object(same={"type": "array", "items": {"type": "integer"}}, re
 
 
 def _executables() -> tuple[pathlib.Path, pathlib.Path]:
-    """隔離した場所へ重ねる`claude`と`uv`の実体を返す。  pyfltr: allow-comment"""
-    # `uv run`が自分の実体のパスを`UV`へ入れる。PATHにあるmiseの中継は、隔離した場所で動かない。  pyfltr: allow-comment
+    # `uv run`が自分の実体のパスを`UV`へ入れる。PATHにあるmiseの中継は、隔離した場所で動かない。
+    # pyfltr: allow-comment(外部制約)
     found = {"claude": shutil.which("claude"), "uv": os.environ.get("UV") or shutil.which("uv")}
     if missing := [name for name, path in found.items() if path is None or not pathlib.Path(path).is_file()]:
         raise RuntimeError(f"{'と'.join(missing)}が見つからない。導入してPATHを通してからやり直す")
@@ -227,7 +222,6 @@ def _executables() -> tuple[pathlib.Path, pathlib.Path]:
 def _claude(
     directory: pathlib.Path, name: str, prompt: str, schema: dict[str, Any], reviewer: Reviewer, *, tools: str, system: str = ""
 ) -> dict[str, Any]:
-    """隔離した場所で`claude -p`を1回動かし、記録を残して、結果のイベントを返す。  pyfltr: allow-comment"""
     home = pathlib.Path.home()
     claude, uv = _executables()
     model = reviewer.judge_model if name.startswith("judge") else reviewer.model
@@ -243,7 +237,6 @@ def _claude(
     }
     environment.pop("UV", None)
     environment["PATH"] = os.pathsep.join([str(home / "bin"), "/usr/local/bin", "/usr/bin", "/bin"])
-    # 担当が動かす試験で、同じホストのほかの作業を遅らせない。  pyfltr: allow-comment
     environment["PYTEST_XDIST_AUTO_NUM_WORKERS"] = "2"
     result = subprocess.run(
         ["nice", "-n", "19", "unshare", "-Urm", "bash", "-c", _ISOLATE, "isolate"]

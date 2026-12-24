@@ -18,7 +18,6 @@ _OTHER = "55555555-5555-4555-8555-555555555555"
 def _registry(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sessions: dict[str, tuple[str | None, str, bool]]
 ) -> pathlib.Path:
-    """会話ごとに（委譲元、作業場所、稼働中か）を持つ共有状態を作る。  pyfltr: allow-comment"""
     directory = tmp_path / "sessions"
     directory.mkdir()
     for session, (parent, cwd, _running) in sessions.items():
@@ -151,7 +150,6 @@ def test_pre_commit_stops_before_existing_hooks(
     unstaged: bool,
     blocked: bool,
 ) -> None:
-    """未stageの変更を既存hook（prek）が退避する時だけ、転送の前に止める。  pyfltr: allow-comment"""
     repository = git_repository.init_repository(tmp_path / "repo", files={"tracked.txt": "元の内容\n"}, commit_message="基点")
     (repository / "staged.txt").write_text("commitする内容\n", encoding="utf-8")
     git_repository.run_git(repository, "add", "staged.txt")

@@ -138,7 +138,6 @@ async def test_session_assistant_markdown_escapes_raw_html(
         body = page.locator("#detail .event.kind-assistant .event-markdown")
         await playwright.async_api.expect(body).to_contain_text("<script>window.__sessionXss = 1</script>")
         assert await page.evaluate("window.__sessionXss") is None
-        # 同じ実行環境では生scriptが動き、試験用の観測値へ反映されることを先に確認する。
         await page.evaluate(
             """() => {
                 const script = document.createElement('script');

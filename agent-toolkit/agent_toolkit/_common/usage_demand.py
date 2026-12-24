@@ -25,7 +25,6 @@ def _key() -> str | None:
 
 
 def record_manual() -> None:
-    """同じ30分内の手動入力を1回の活動として扱い、発話や会話IDを保存しない。 pyfltr: allow-comment"""
     key = _key()
     if key is None:
         return
@@ -58,11 +57,9 @@ class Demand(TypedDict):
 
 
 def _increases(history: Sequence[Mapping[str, Any]], contract: str | None) -> Iterator[tuple[float, float, float]]:
-    """直前の観測時刻、観測時刻、その間に増えた使用率を、古い順に返す。 pyfltr: allow-comment"""
     observations = (
         usage_consumption.Observation(row["observed_at"], row.get("window_id"), row["resets_at"], row["used_percent"])
         for row in reversed(history)
-        # 使用率のない通知は消費を示さない。使用率のある観測どうしの間隔で、途切れを判定する。  pyfltr: allow-comment
         if row.get("used_percent") is not None and row.get("resets_at") and row.get("contract") == contract
     )
     spans: dict[int, tuple[float | None, float]] = {}
@@ -72,12 +69,12 @@ def _increases(history: Sequence[Mapping[str, Any]], contract: str | None) -> It
             before, latest = latest, stamp
         spans[window] = before, latest
         if before is not None and stamp - before <= _SLOT:
-            # 期間の最初と回復の直後の値は、識別子ごとのずれを含むため、需要に数えない。  pyfltr: allow-comment
+            # 期間の最初と回復の直後の値は、識別子ごとのずれを含むため、需要に数えない。
+            # pyfltr: allow-comment(判断の理由)
             yield before, stamp, 0.0 if restarted else percent
 
 
 def estimate(slots: list[int], history: Sequence[Mapping[str, Any]], now: float) -> Demand:
-    """4週分の同じ時間帯を比べる。手動と自動が混ざる区間の消費は手動需要の上側に使う。 pyfltr: allow-comment"""
     latest = history[0] if history else {}
     reset = latest.get("resets_at")
     current = int(now) // _SLOT

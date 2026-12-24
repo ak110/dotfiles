@@ -1,5 +1,3 @@
-"""統合と公開前の照合が使う、WI 1件の処置の区分を確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -39,7 +37,6 @@ def test_disposition_is_decided_in_one_place(
 
 
 def test_observation_steps_agree_on_one_wi(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """観測待ちのWIを、延期の候補・統合前の照合・公開前の照合のどれでも延期と扱う。  pyfltr: allow-comment"""
     name = "20261222-000000-001.md"
     found = [(tmp_path / name, "repo", _OBSERVED, "processing", "awi")]
     monkeypatch.setattr(lane_deferred.locations, "private_notes_root", lambda: tmp_path)

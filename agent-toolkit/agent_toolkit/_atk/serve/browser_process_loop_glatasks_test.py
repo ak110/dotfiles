@@ -1,8 +1,3 @@
-"""「GLATasks連携」を、実ブラウザーで1回押して始め、結果と理由を読めることを確かめる。  pyfltr: allow-comment
-
-実際の`atk`は起動しない。
-"""
-
 from __future__ import annotations
 
 import os

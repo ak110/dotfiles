@@ -1,5 +1,3 @@
-"""証拠抽出のカタログ走査（`session_evidence_catalog.py`）を、`session_review_evidence.py`の起動で検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -136,7 +134,6 @@ def test_completed_item_requires_exit_zero(
 def test_claude_success_is_explicit_and_terminal(
     output: str, flag: bool | None, expected: int, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Claudeも不明な結果と背景実行を成功へ数えず、明示失敗を優先する。"""
     entries: list[dict[str, Any]] = [
         {"message": {"content": [{"type": "tool_use", "id": "a", "input": {"command": "atk wi get"}}]}},
         {"message": {"content": [{"type": "tool_result", "tool_use_id": "a", "content": output, "is_error": flag}]}},
@@ -158,7 +155,6 @@ def test_claude_success_is_explicit_and_terminal(
 def test_claude_quoted_operator_is_argument_data(
     command: str, expected: list[str], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """引用された記号は引数のデータとして数え、引用されていない記号でつないだコマンドは数えない。"""
     entries: list[dict[str, Any]] = [
         {"message": {"content": [{"type": "tool_use", "id": "a", "input": {"command": command}}]}},
         {"message": {"content": [{"type": "tool_result", "tool_use_id": "a", "content": "ok", "is_error": False}]}},
@@ -178,7 +174,6 @@ def test_claude_quoted_operator_is_argument_data(
 def test_codex_argv_operator_is_argument_data(
     command: list[str], expected: list[str], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """引数の列の要素はデータであり、シェルへ渡す文字列の中の記号だけをコマンドの区切りとして扱う。"""
     entry = {
         "type": "event_msg",
         "payload": {
@@ -190,7 +185,6 @@ def test_codex_argv_operator_is_argument_data(
 
 
 def _catalog_fixture(tmp_path: pathlib.Path, runtime: str) -> list[str]:
-    """既存のClaude・Codexテストコードと同じ記録形で、時刻順と条件が異なる3つの親セッションを作成する。"""
     root = tmp_path / "catalog"
     for prefix, second, workflow, cwd in (
         ("a", 2, True, "/repo/selected"),
@@ -271,7 +265,6 @@ def test_catalog_claude_project_aggregates_traceable_descendants_without_leaving
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Claudeカタログはroot内のサブエージェント記録だけを集約し、root外参照を未解決として数える。"""
     root = tmp_path / "project"
     child_id = "child-session"
     missing_id = "outside-session"
@@ -419,7 +412,6 @@ def test_catalog_codex_history_reports_unknown_fields_and_successful_wi_operatio
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Codexカタログはメイン記録を期間で選び、未記録値をunknownとして返す。"""
     root = tmp_path / "codex-history"
     session_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     write_jsonl(
@@ -672,7 +664,6 @@ def test_catalog_unresolved_counts_keep_query_specific_scope(
     runtime: str,
     query: list[str],
 ) -> None:
-    """全期間の読込失敗を保持し、家族の照会ではroot外の解決済み診断を除く。"""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     base = tmp_path / "home/.claude/projects" if runtime == "claude" else tmp_path / "codex/sessions"
@@ -748,7 +739,6 @@ def test_catalog_period_edges_and_timestamp_ties(
 
 
 def test_catalog_duplicate_ids_and_cycles_keep_first_record(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """重複IDは最初のpathを採用し、子の自己循環を一度だけ集約して閉じた循環を親にしない。"""
     root = tmp_path / "graph"
     timestamp = "2026-10-06T00:00:00Z"
     for name, identity, child, amount in [

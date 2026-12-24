@@ -1,8 +1,3 @@
-"""画面の間隔・配置を部品に持たせる規約を、静的資産の全件で検査する。  pyfltr: allow-comment
-
-例外を許す一覧は持たず、全ての画面を例外なしで検査する。
-"""
-
 import pytest
 
 from agent_toolkit._atk.serve import shell_routes
@@ -15,10 +10,6 @@ def test_static_assets_have_no_layout_outside_components() -> None:
 
 
 def test_static_assets_use_only_declared_layers() -> None:
-    """宣言にない層は宣言済みの全ての層より優先され、層の順序と違う結果になる。 pyfltr: allow-comment
-
-    層`vendor`は外から取り込む見た目だけが使う。静的資産ではMermaidの図のstyle要素を包む`plans_preview.js`に限る。
-    """
     declared, used = serve_layout_guard.declared_layers(), serve_layout_guard.used_layers()
     assert declared == ("reset", "tokens", "base", "vendor", "primitives", "components", "screens")
     assert set(used) <= set(declared), sorted(set(used) - set(declared))
@@ -55,7 +46,6 @@ def test_css_guard_reports_spacing_outside_components_and_id_placement(css: str,
     ],
 )
 def test_screen_files_cannot_write_spacing_even_in_component_layers(name: str, expected: list[tuple[str, ...]]) -> None:
-    """間隔を書けるのは共有の部品のファイルだけで、画面のファイルは層によらず書けない。 pyfltr: allow-comment"""
     css = "@layer primitives { .a { gap: var(--space-2); } } @layer tokens { :root { --gap: 1px; } }"
     found = serve_layout_guard._css_violations(name, css.replace("primitives", "components"))  # noqa: SLF001
     assert found == expected
@@ -84,7 +74,6 @@ def test_script_guard_reports_direct_style(name: str, line: str, found: bool) ->
 
 
 def test_served_css_has_no_rule_outside_layers() -> None:
-    """層の外の規則は全ての層に勝ち層の順序と違う結果になるため、配信するCSSを全て層に入れる。 pyfltr: allow-comment"""
     assert serve_layout_guard.unlayered_rules(shell_routes.served_css()) == []
 
 

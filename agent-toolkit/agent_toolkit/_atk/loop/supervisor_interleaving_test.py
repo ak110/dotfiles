@@ -1,13 +1,3 @@
-"""スーパーバイザーの点検を、外部の操作の結果・会話の出来事・時間の経過の全ての組で進めて確かめる（有界の網羅検査）。
-
-実際の`Supervisor`の点検を動かす。
-agents_serverの操作は結果を選べる世界（`supervisor_world_support.py`の`World`）へ置き換え、工程の候補列、従量課金の可否、利用枠の観測も合成する。
-到達した状態ごとに、性質の判定と、停止要求・環境の回復を試す分岐を行う。
-性質、範囲、実行コマンドは`.claude/skills/process-loop-supervisor-interleavings/SKILL.md`にある。
-
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -48,24 +38,12 @@ _MUTANT = interleaving_mutants.selected(
         "drain-never-stops",
     ),
 )
-"""既知の誤りの版。内容は`.claude/skills/process-loop-supervisor-interleavings/SKILL.md`「検査が働く証拠」にある。
-
-pyfltr: allow-comment
-"""
 _LIMIT_RELEASE = 86400.0
 _JOBS = tuple(job for job in periodic.JOBS if job.key in ("queue", periodic.EFFICIENCY_JOB))
-"""コマンドで進める仕事は、処理の同じ仕事の代表として`queue`だけを動かす。  pyfltr: allow-comment"""
 
 
 class _DrainExplorer(Explorer):
-    """到達した状態から終了待ちにして、性質15から17を確かめる。  pyfltr: allow-comment"""
-
     def probe_drain(self, node: Node, *, busy: bool, failures: bool) -> None:
-        """終了待ちにして外部の操作が成功すれば、担当が終わった時だけ止まること。
-
-        `failures`では、最初の点検の外部の操作の1つが成功以外になる場合も全て調べる。
-        途中でスーパーバイザーを起動し直しても、解除しても、同じ性質を保つ。  pyfltr: allow-comment
-        """
         prefixes: list[tuple[int, ...]] = [()]
         while prefixes:
             child = copy.deepcopy(node)
@@ -114,7 +92,6 @@ class _DrainExplorer(Explorer):
             if current is not None and current.status == "running" and current.quota is None:
                 current.status = "completed"
             node.world.hidden.clear()
-            # 保存と読み直しを挟み、起動し直した時も続くことを合わせて確かめる。  # pyfltr: allow-comment
             node.state = supervisor_records.State(**json.loads(json.dumps(dataclasses.asdict(node.state))))
             if self.step(node) == "stop":
                 return "stop"
@@ -130,10 +107,6 @@ class _DrainExplorer(Explorer):
 
 
 def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
-    """既知の誤りを`Supervisor`へ当てる。
-
-    pyfltr: allow-comment
-    """
     if _MUTANT == "launch-query-uncaught":
 
         def uncaught(_real: Any) -> Any:
@@ -246,10 +219,6 @@ def test_sequences_from_caller_only_wait_check_candidate_recovery(
 def test_early_recovery_ends_the_claude_wait(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, wait: str, recorded: bool
 ) -> None:
-    """後任を起動できずに待つ時と、止まった会話の解除を待つ時の、回復の前後の2点検を列挙する。
-
-    `recorded`が偽なら、確認の起点を書かない版が保存した状態から起動し直す。  pyfltr: allow-comment
-    """
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
     explorer = Explorer(tmp_path / "supervisor")
     _mock_stage_candidates(explorer, monkeypatch)
@@ -297,7 +266,6 @@ def _explore(
     *,
     drain_failures: bool | None = None,
 ) -> Explorer:
-    """`drain_failures`を渡すと、停止要求と回復の代わりに終了待ちを試す。  pyfltr: allow-comment"""
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: payg)
     monkeypatch.setattr(supervisor_limits, "observed_reset", lambda _engine, now: now + _LIMIT_RELEASE if payg else None)
     monkeypatch.setattr(periodic, "JOBS", _JOBS)
@@ -409,7 +377,6 @@ def test_wake_deadline(
     stuck = {"deliver": failure, "row": "waiting"}
     monkeypatch.setattr(world, "_pick", lambda name, *options: stuck.get(name) or pick(name, *options))
     explorer.step(node)
-    # 会話が動いていないと初めて見た点検から数える。  # pyfltr: allow-comment
     world.now += 30
     explorer.step(node)
     world.now += duration

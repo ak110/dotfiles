@@ -27,7 +27,6 @@ def _close_app_server(process: subprocess.Popen[str], reader: threading.Thread |
                 pass
             else:
                 return
-    # 単体導入では配布先に回収ライブラリがないため、起動時に専有したプロセス群を回収する。 pyfltr: allow-comment
     with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
     process.wait(timeout=5)

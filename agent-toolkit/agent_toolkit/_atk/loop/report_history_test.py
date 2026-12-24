@@ -110,7 +110,7 @@ def test_report_keeps_the_release_snapshot(tmp_path, monkeypatch, capsys):
     assert report_history.read(tmp_path)[0]["next_release"] is None
 
 
-def test_judgment_rejects_temporary_prevention(tmp_path, monkeypatch):
+def test_judgment_records_checked_time_and_lane_presence(tmp_path, monkeypatch):
     (tmp_path / "state.json").write_text('{"orchestrator":"first"}')
     monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
     monkeypatch.setattr(cli, "_own_session", lambda: "first")
@@ -118,23 +118,11 @@ def test_judgment_rejects_temporary_prevention(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.lane_presence, "collect", lambda: (["lane-01"], ["lane-03は担当停止"]))
     parser = argparse.ArgumentParser()
     cli.build_judgment_parser(parser)
-    body = tmp_path / "report.md"
-    args = parser.parse_args(["report", "--file", str(body), "--checked-at", "2026-01-01T01:02:03+09:00"])
-    for bad in [
-        "再発防止: 確認項目として dir-870 を記録しました。",
-        "再発防止: 確認項目: dir-870を記録（回帰試験は未実施）",
-        "再発防止: 確認項目: dir-870 を後任に伝える",
-    ]:
-        body.write_text("## 進行中の変更\n" + bad, encoding="utf-8")
-        with pytest.raises(ValueError):
-            cli.cmd_judgment(args)
-        assert not report_history.read(tmp_path)
-    body.write_text(
-        "## 進行中の変更\n応急処置: dir-870を記録\n再発防止: 自動検出: 判断記録だけの対策を配布版CLIで拒否する",
-        encoding="utf-8",
-    )
-    assert cli.cmd_judgment(args) == 0
-    assert "lane-03は担当停止" in report_history.read(tmp_path)[0]["text"]
+    text = "## 進行中の変更\n再発防止: 確認項目: dir-870 を後任に伝える"
+    assert cli.cmd_judgment(parser.parse_args(["report", "--text", text, "--checked-at", "2026-01-01T01:02:03+09:00"])) == 0
+    (row,) = report_history.read(tmp_path)
+    assert "lane-03は担当停止" in row["text"] and row["text"].endswith("dir-870 を後任に伝える")
+    assert row["at"] == int(datetime.datetime.fromisoformat("2026-01-01T01:02:03+09:00").timestamp())
 
 
 def test_report_accepts_lane_names_and_defaults_to_the_current_time(tmp_path, monkeypatch):
@@ -153,9 +141,8 @@ def test_report_accepts_lane_names_and_defaults_to_the_current_time(tmp_path, mo
     assert int(before) <= row["at"] <= time.time()
     assert row["text"] == "## 進行中の変更\n稼働を確認したレーン: lane-01\n\nレーン3で画面を直している"
     future = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1)).isoformat()
-    for bad in ("2026-01-01T01:02:03", future):
-        with pytest.raises(ValueError, match="点検時刻"):
-            cli.cmd_judgment(parser.parse_args(["report", "--file", str(body), "--checked-at", bad]))
-    with pytest.raises(ValueError, match="--file"):
-        cli.cmd_judgment(parser.parse_args(["report", "--text", "本文"]))
-    assert report_history.read(tmp_path) == [row]
+    local = "2026-01-01T01:02:03"
+    expected = {local: datetime.datetime.fromisoformat(local).astimezone().timestamp(), future: time.time()}
+    for given, at in expected.items():
+        assert cli.cmd_judgment(parser.parse_args(["report", "--file", str(body), "--checked-at", given])) == 0
+        assert any(abs(row["at"] - at) < 60 for row in report_history.read(tmp_path)), given

@@ -1,12 +1,9 @@
-"""回収失敗診断のAPI境界と、自身が起動するWindows保持者の識別を検証する。"""
-
 import contextlib
 import ctypes
 import errno
 import json
 import os
 import pathlib
-import secrets
 import subprocess
 import sys
 import time
@@ -16,94 +13,15 @@ from typing import cast
 from unittest import mock
 
 import pytest
-from pyfltr.command import execution_slot
 
 from agent_toolkit._common import process_scan, process_tree
 from agent_toolkit._testing import pytest_plugin, resource_diagnostics
-
-
-def test_slot_wait_records_processes_once_after_delay(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
-) -> None:
-    """待機pollを通し、閾値前の無出力と、保持者記録・実親列の一度だけの保存を確認する。"""
-    clock = types.SimpleNamespace(value=0.0)
-    monkeypatch.setattr(resource_diagnostics, "time", types.SimpleNamespace(monotonic=lambda: clock.value))
-    marker = secrets.token_hex()
-    owner = execution_slot.SlotOwner(os.getpid(), 1.0, "test", "test", marker)
-    monkeypatch.setattr(execution_slot, "read_owners", lambda: [owner])
-    monkeypatch.setattr(resource_diagnostics.managed_temp, "create_managed_temp", lambda _prefix: tmp_path)
-    probe = resource_diagnostics.slot_wait_probe(delay=10)
-    clock.value = 9
-    assert probe() is False
-    assert not capsys.readouterr().err
-    clock.value = 10
-    assert probe() is False
-    assert str(tmp_path / "diagnostic.json") in capsys.readouterr().err
-    raw = (tmp_path / "diagnostic.json").read_text(encoding="utf-8")
-    if marker in raw:
-        pytest.fail("保持者の任意ラベルが診断に含まれる", pytrace=False)
-    record = json.loads(raw)
-    assert record["event"] == "execution_slot_wait"
-    assert record["owners"][0]["create_time"] == 1.0
-    observed = record["owners"][0]["observed"]
-    assert observed["pid"] == os.getpid() and observed["create_time"] != 1.0
-    ancestry = record["ancestry"]
-    assert ancestry[0]["pid"] == os.getpid()
-    assert ancestry[0]["ppid"] == os.getppid()
-    assert ancestry[1]["pid"] == os.getppid()
-    assert ancestry[0]["name"] and "cmdline" not in ancestry[0] and ancestry[0]["create_time"] > 0
-    clock.value = 20
-    assert probe() is False
-    assert not capsys.readouterr().err
-
-
-def test_slot_wait_records_owner_file_metadata_without_copying_contents(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    directory = tmp_path / "locks"
-    directory.mkdir()
-    owner_file = directory / "execution.owner.json"
-    owner_file.write_text("{}", encoding="utf-8")
-    original_read = pathlib.Path.read_text
-
-    def read(path: pathlib.Path, *args, **kwargs):
-        if path == owner_file:
-            raise PermissionError("読取拒否")
-        return original_read(path, *args, **kwargs)
-
-    monkeypatch.setattr(pathlib.Path, "read_text", read)
-    monkeypatch.setattr(execution_slot, "default_lock_dir", lambda: directory)
-    monkeypatch.setattr(resource_diagnostics.managed_temp, "create_managed_temp", lambda _prefix: tmp_path)
-    probe = resource_diagnostics.slot_wait_probe(delay=0)
-    assert probe() is False
-    record = json.loads((tmp_path / "diagnostic.json").read_text(encoding="utf-8"))
-    assert not record["owners"]
-    assert record["owner_files"]["entries"] == [{"name": "execution.owner.json", "size": 2}]
-
-
-@pytest.mark.parametrize("save_fails", [False, True])
-def test_slot_output_failure_keeps_waiting(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, save_fails: bool) -> None:
-    """保存と失敗通知の双方が失敗しても、実行枠の待機は中断しない。"""
-    monkeypatch.setattr(resource_diagnostics.managed_temp, "create_managed_temp", lambda _prefix: tmp_path)
-    if save_fails:
-        (tmp_path / "diagnostic.json").mkdir()
-    with open(os.devnull, "w", encoding="utf-8") as closed:
-        pass
-    monkeypatch.setattr(resource_diagnostics.sys, "stderr", closed)
-    probe = resource_diagnostics.slot_wait_probe(delay=0)
-    assert probe() is False
-    assert probe() is False
-    if not save_fails:
-        assert json.loads((tmp_path / "diagnostic.json").read_text(encoding="utf-8"))["event"] == "execution_slot_wait"
 
 
 @pytest.mark.parametrize(
     "outcome", ["holder", "empty", "open-denied", "query-denied", "overflow", "incomplete", "raise", "close-failed"]
 )
 def test_file_holders_preserves_api_state_and_closes_handle(monkeypatch: pytest.MonkeyPatch, outcome: str) -> None:
-    """ULONG件数・HANDLE幅の応答を読み、失敗や空集合と自診断PIDを区別してhandleを閉じる。"""
-    # Microsoft Learn NtQueryInformationFile/FILE_INFORMATION_CLASSと
-    # System Informer phnt/ntioapi.hのFILE_PROCESS_IDS_USING_FILE_INFORMATION（2026-11-02）。
     kernel = types.SimpleNamespace(
         CreateFileW=mock.Mock(return_value=ctypes.c_void_p(-1).value if outcome == "open-denied" else 123),
         CloseHandle=mock.Mock(return_value=0 if outcome == "close-failed" else 1),
@@ -157,7 +75,6 @@ def test_file_holders_preserves_api_state_and_closes_handle(monkeypatch: pytest.
 
 
 def test_non_windows_does_not_query_native_api(monkeypatch: pytest.MonkeyPatch) -> None:
-    """非Windowsの取得不能を、成功した空集合に変換しない。"""
     monkeypatch.setattr(sys, "platform", "linux")
     assert resource_diagnostics.file_holders(pathlib.Path("failure")) == {"state": "unsupported", "platform": "linux"}
 
@@ -167,7 +84,6 @@ def test_diagnostic_api_failure_keeps_original_path(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """API呼出し自体の例外も採取不能として、元の失敗パスと分離して記録する。"""
     target = tmp_path / "locked"
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(resource_diagnostics, "file_holders", mock.Mock(side_effect=OSError("診断API失敗")))
@@ -203,10 +119,10 @@ def test_pytest_cleanup_preserves_failure_and_reports_cause_path(
     )
     monkeypatch.setattr(sys, "platform", "win32")
     # 実際の`create_managed_temp`は作成済みのディレクトリを返すため、差し替えも作成して契約をそろえる。
+    # pyfltr: allow-comment(外部制約)
     owned = tmp_path / "owned"
     owned.mkdir()
     monkeypatch.setattr(pytest_plugin.managed_temp, "create_managed_temp", lambda *_args, **_kwargs: owned)
-    # 実機の`pytest-fixtures-*`を回収対象にしない。
     monkeypatch.setattr(pytest_plugin, "reclaim_stale_pytest_fixtures", list)
     monkeypatch.setattr(process_tree, "collect_descendants", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(
@@ -254,7 +170,6 @@ def test_pytest_cleanup_preserves_failure_and_reports_cause_path(
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="Windowsのファイル共有違反とネイティブAPIを検証する")
 def test_windows_owned_holder_is_identified_and_released(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """所有子の実PIDと失敗パスを対応付け、子の終了後に削除と診断handleの解放を確認する。"""
     target = tmp_path / "locked.txt"
     target.write_text("保持試験", encoding="utf-8")
     ready = tmp_path / "ready"
@@ -279,6 +194,7 @@ def test_windows_owned_holder_is_identified_and_released(tmp_path: pathlib.Path,
             assert child.poll() is None, "保持用の子が準備前に終了した"
             assert time.monotonic() < deadline, "保持用の子が準備完了を通知しなかった"
             # Windowsでは置換直後のファイルを、走査などの他のhandleが一時的に開いていて読めないことがある。
+            # pyfltr: allow-comment(外部制約)
             with contextlib.suppress(FileNotFoundError, PermissionError):
                 holder_pid = int(ready.read_text(encoding="utf-8"))
             if holder_pid is None:

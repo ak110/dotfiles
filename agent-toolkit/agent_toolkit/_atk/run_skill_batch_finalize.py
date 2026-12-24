@@ -1,5 +1,3 @@
-"""分析済みのbatchを報告の保存状態から確定する。  pyfltr: allow-comment"""
-
 import contextlib
 import pathlib
 from typing import Any

@@ -1,5 +1,3 @@
-"""役割が宣言したスキルだけを委譲先の一覧に残すための、Claude Codeへ渡すスキル名を集める。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -14,27 +12,18 @@ from agent_toolkit._common import host_homes, task_documents
 _LOG = logging.getLogger(__name__)
 
 UNUSED_TOOLS = ("ReportFindings", "ScheduleWakeup", "ListAgents")
-"""スキルを宣言した役割の起動から定義ごと外すツール。過去14日のレーン363件での使用は計3件だった。  pyfltr: allow-comment"""
 
 _OWN_PLUGINS = frozenset({"agent-toolkit", "agent-basics"})
 _FRONTMATTER_NAME = re.compile(r"^name:[ \t]*([\"']?)(.+?)\1[ \t]*$", re.MULTILINE)
-# Claude Agent SDKは次の文字を含む名前を起動時に拒否する。  pyfltr: allow-comment
+# Claude Agent SDKは次の文字を含む名前を起動時に拒否する。 pyfltr: allow-comment(外部制約)
 _UNSAFE_NAME = re.compile(r"[(),\\\x00-\x1f\x7f-\x9f\ufeff\ud800-\udfff]|^[/ ]|[ *]$")
 
 
 def role_skills(launch_prompt: str) -> tuple[str, ...] | None:
-    """起動本文の役割が宣言したスキルを返す。  pyfltr: allow-comment
-
-    再開と交代でも同じ起動本文を渡すため、登録簿に別の欄を持たない。
-    """
     return task_documents.declared_role_skills(launch_prompt, plugin_roots.SERVER_PLUGIN_ROOT)
 
 
 def listed_skills(declared: tuple[str, ...], cwd: str) -> list[str] | None:
-    """宣言したスキルに、プロジェクト・ユーザー・ほかのプラグインの全スキルを加えて返す。  pyfltr: allow-comment
-
-    一覧に無い名前は担当から見えなくなるため、名前を集めきれない時は`None`を返して絞らない。
-    """
     try:
         names = {*declared, *_local_names(cwd), *_plugin_names()}
     except (OSError, UnicodeError, ValueError, TypeError, AttributeError) as error:
@@ -54,7 +43,6 @@ def _skill_names(directory: pathlib.Path) -> Iterator[str]:
 
 
 def _command_names(directory: pathlib.Path) -> Iterator[str]:
-    """`commands`のMarkdownは、下位のディレクトリを`:`でつないだ名前のスキルとして一覧に載る。  pyfltr: allow-comment"""
     if directory.is_dir():
         for document in directory.rglob("*.md"):
             yield ":".join(document.relative_to(directory).with_suffix("").parts)
@@ -75,10 +63,6 @@ def _local_names(cwd: str) -> Iterator[str]:
 
 
 def _plugin_names() -> Iterator[str]:
-    """導入済みの全プラグインのスキル名を返す。  pyfltr: allow-comment
-
-    無効なプラグインの名前は、一致する対象がなく影響しない。
-    """
     inventory = host_homes.claude_config_dir() / "plugins" / "installed_plugins.json"
     if not inventory.is_file():
         return

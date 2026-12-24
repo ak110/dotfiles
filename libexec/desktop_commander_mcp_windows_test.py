@@ -133,7 +133,7 @@ if ($issues.Count -ne 1 -or $issues[0] -notmatch $Names[0] -or $issues[0] -notma
 
 _PARTIAL_START = r"""
 $DesktopCommanderMcpPorts[$Names[0]] = [int](Get-Content -LiteralPath (Join-Path $PSScriptRoot $Names[2]))
-# 続くタスクの起動もこの時間だけ待つため、混んだrunnerでPythonが起動するまでの時間を含める。  pyfltr: allow-comment
+# 続くタスクの起動もこの時間だけ待つため、混んだrunnerでPythonが起動するまでの時間を含める。
 $DesktopCommanderMcpWaitSeconds = 10
 $issues = [System.Collections.Generic.List[string]]::new()
 Invoke-DesktopCommanderMcpStart -Errors $issues
@@ -206,7 +206,6 @@ def _tasks(tmp_path: Path, *, cold_start: bool = False) -> Generator[tuple[list[
 
 @pytest.mark.parametrize("missing_time", [False, True], ids=["通常", "片方の生成時刻が欠損"])
 def test_stop_and_restart_task_trees(tmp_path: Path, *, missing_time: bool) -> None:
-    """旧版は時刻欠損時にもタスクを先に止め、共通の目印を残す。  pyfltr: allow-comment"""
     with _tasks(tmp_path) as (names, ports, markers):
         before = {name: _probe(name, ports[name]) for name in names}
         stopped = names[1:2] if missing_time else names[:2]
@@ -233,7 +232,6 @@ def test_stop_and_restart_task_trees(tmp_path: Path, *, missing_time: bool) -> N
 
 
 def test_first_start_retries_only_unconfirmed_listener(tmp_path: Path) -> None:
-    """旧目印から初回起動し、別タスクの待ち受けを成功とせず、残した目印から再試行する。  pyfltr: allow-comment"""
     with _tasks(tmp_path, cold_start=True) as (names, ports, markers):
         first, second, control = names
         before = _probe(control, ports[control])

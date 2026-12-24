@@ -16,7 +16,6 @@ from agent_toolkit._common import process_tree, startup_features
 
 pytestmark = pytest.mark.windows
 
-# 実装はそのまま読み、外部Codexの実行ファイルだけをプロセス境界で代用する。
 _RUNNER = r"""
 import asyncio
 import os
@@ -273,7 +272,6 @@ async def test_public_launcher_preserves_work_and_stop_contract(peer: _Peer, mod
         assert output["cwd"] == record["cwd"]
         assert record["turns"][-1]["status"] == "completed"
         if mode == "mcp-unavailable":
-            # agents_serverが起動しなくてもCodexは使え、復旧した仕事は子孫の復元なしで続く。
             assert not (peer.root / "children" / f"{record['id']}.json").exists()
         else:
             child = json.loads((peer.root / "children" / f"{record['id']}.json").read_text(encoding="utf-8"))
@@ -303,7 +301,6 @@ async def test_public_launcher_preserves_work_and_stop_contract(peer: _Peer, mod
 )
 @pytest.mark.asyncio
 async def test_windows_daemon_record_without_process_identity_keeps_recovery(peer: _Peer) -> None:
-    """processIdentityを書かないWindowsの世代記録でも終了せず、世代交代後に同じ仕事を再開する。"""
     code, stdout, stderr = await peer.run(
         ["--cd", str(peer.work), "--config", 'model_reasoning_effort="medium"', "owned work"],
         mode="active",
@@ -342,7 +339,6 @@ async def test_launcher_closes_proxy_pipes_after_proxy_exit(peer: _Peer) -> None
 )
 @pytest.mark.asyncio
 async def test_tui_connection_reset_on_exit_keeps_exit_status(peer: _Peer) -> None:
-    """子孫の復元中に通常TUIが接続をリセットして終了しても、自動復旧の失敗として報告しない。"""
     code, stdout, stderr = await peer.run(
         ["--cd", str(peer.work), "--config", 'model_reasoning_effort="medium"', "owned work"], mode="tui-reset"
     )
@@ -413,7 +409,6 @@ async def test_daemon_start_drops_the_launching_conversation_marks(peer: _Peer) 
 )
 @pytest.mark.asyncio
 async def test_parallel_public_launchers_keep_distinct_threads(peer: _Peer) -> None:
-    """同じcwdの2会話を同時に再開しても、IDと起動条件を互いへ転用しない。"""
     results = await asyncio.gather(
         *(
             peer.run(

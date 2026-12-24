@@ -1,5 +1,3 @@
-"""統合インストーラーの主題別公開契約を検証する。"""
-
 import json
 import os
 import pathlib
@@ -40,7 +38,6 @@ def test_preserves_disabled_codex_plugin(kind: str, tmp_path: pathlib.Path, raw_
     assert lines.count("codex plugin marketplace upgrade ak110-dotfiles --json") == 1
     assert "codex plugin add agent-basics@ak110-dotfiles --json" not in lines
     assert old.read_text(encoding="utf-8") == "disabled cache"
-    # 共有のmarketplace updateが入れ替える、このインストーラーが更新しないagent-toolkitのcacheも残る。
     assert toolkit_old.read_text(encoding="utf-8") == "toolkit cache"
     assert not (home / ".codex/.dotfiles-plugin-cache-saved").exists()
     assert "Codex側のagent-basics は無効に設定されているため、更新しません。" in result.stdout
@@ -51,10 +48,6 @@ def test_preserves_disabled_codex_plugin(kind: str, tmp_path: pathlib.Path, raw_
 def test_plugin_update_preserves_all_previous_cache_versions(
     kind: str, other_volume: bool, tmp_path: pathlib.Path, raw_base_url: str, request: pytest.FixtureRequest
 ) -> None:
-    """更新時は全ての通常versionディレクトリを保持し、互換リンクは復元しない。
-
-    Codexのpluginsが別ボリュームへのリンクの配下にあり、退避先との間で名前の変更による移動ができない構成も含む。
-    """
     home = tmp_path / "home"
     home.mkdir()
     codex_home = tmp_path / "custom-codex"
@@ -97,7 +90,6 @@ def test_plugin_update_preserves_all_previous_cache_versions(
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="実行名をsymlinkで与える常駐プロセスはLinuxで起動する")
 @pytest.mark.parametrize("kind", installer_runners())
 def test_running_codex_updates_and_preserves_previous_cache(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
-    """Codexセッションの稼働中も更新し、CLIが削除した旧cacheを同じ絶対パスへ戻す。"""
     home = tmp_path / "home"
     home.mkdir()
     codex_home = home / ".codex"
@@ -152,7 +144,6 @@ def _assert_invalid_plugin_state_stops_before_plugin_add(
     tmp_path: pathlib.Path,
     raw_base_url: str,
 ) -> None:
-    """plugin状態の不正応答で失敗し、更新を開始しない共通契約を確認する。"""
     home = tmp_path / "home"
     home.mkdir()
     stub_bin, stub_log = make_command_stubs(tmp_path)
@@ -180,7 +171,6 @@ def test_powershell_invalid_plugin_state_stops_before_plugin_add(
     tmp_path: pathlib.Path,
     raw_base_url: str,
 ) -> None:
-    """PowerShellではinstalledが配列でない応答を取得失敗として扱う。"""
     _assert_invalid_plugin_state_stops_before_plugin_add("ps1", plugin_state, tmp_path, raw_base_url)
 
 
@@ -223,7 +213,6 @@ def test_other_plugin_details_do_not_block_install(kind: str, tmp_path: pathlib.
 
 @pytest.mark.parametrize("kind", installer_runners())
 def test_plugin_add_failure_restores_previous_cache(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
-    """plugin addが旧cacheを削除して失敗した場合は、更新前の全versionを復旧する。"""
     home = tmp_path / "home"
     home.mkdir()
     codex_home = home / ".codex"
@@ -253,7 +242,6 @@ def test_plugin_add_failure_restores_previous_cache(kind: str, tmp_path: pathlib
 
 @pytest.mark.parametrize("kind", installer_runners())
 def test_cache_restore_failure_reports_retained_backup(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
-    """更新と復元を失敗させ、全退避bytesと失敗理由・保存先・次の操作を保持し、次回の実行で戻す。"""
     home = tmp_path / "home"
     home.mkdir()
     cache_root = home / ".codex/plugins/cache/ak110-dotfiles/agent-basics"
@@ -356,7 +344,6 @@ def test_partially_removed_copy_is_completed_from_backup(
     locked = codex_home / "plugins/cache/ak110-dotfiles/agent-basics/1.2.1"
     (locked / "skills/old").mkdir(parents=True)
     (locked / "skills/old/SKILL.md").write_text("older skill\n", encoding="utf-8")
-    # 書込みを拒む版は移動できずに複製で退避され、配下の削除は中身だけ消えて途中で失敗する。
     locked.chmod(0o555)
     stub_bin, stub_log = make_command_stubs(tmp_path)
     try:
@@ -376,7 +363,6 @@ def test_partially_removed_copy_is_completed_from_backup(
             assert result.returncode != 0
         assert (locked / "skills/old/SKILL.md").read_text(encoding="utf-8") == "older skill\n"
     finally:
-        # 使用の終了に当たる。複製が権限を引き継ぐ実装では退避した側の削除も失敗するため、退避した側も戻す。
         for path in (locked, codex_home / ".dotfiles-plugin-cache-saved/ak110-dotfiles/agent-basics/1.2.1"):
             if path.is_dir():
                 path.chmod(0o755)

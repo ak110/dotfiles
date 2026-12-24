@@ -1,5 +1,3 @@
-"""共有の管理サービスと担当を、process-loopの停止対象から分け、担当のCPUの重みを下げる。  pyfltr: allow-comment"""
-
 import pathlib
 import sys
 
@@ -8,9 +6,10 @@ SCOPE = ("systemd-run", "--user", "--scope", "--collect", "--quiet", "--")
 AGENT_WEIGHT = "CPUWeight=20"
 AGENT_SLICE = "app-atkagents.slice"
 AGENT_SCOPE = (*SCOPE[:-1], f"--slice={AGENT_SLICE}", f"--property={AGENT_WEIGHT}", "--")
-"""担当1人を動かすscope。オーケストレーターには使わない。  pyfltr: allow-comment
+"""担当1人を動かすscope。オーケストレーターには使わない。
 
 全員を1つのsliceに入れるのは、人数が増えても、担当の合計の重みをサービス1つ分（100）に収めるためである。
+pyfltr: allow-comment(判断の理由)
 """
 SCOPE_FAILURE = "agents-server-scope-failed"
 
@@ -34,7 +33,6 @@ def _inside(pid: int, unit: str) -> bool:
 
 
 def members(group: str) -> set[int]:
-    """旧世代の子が親から離れていても、所属が残る間は停止の範囲を広げない。  pyfltr: allow-comment"""
     path = pathlib.PurePosixPath(group)
     if not path.is_absolute() or path.name != UNIT or ".." in path.parts:
         raise ValueError("サービスのcgroupを確認できません")

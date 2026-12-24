@@ -1,5 +1,3 @@
-"""実chezmoiとuvを使ってdotfilesプラグインの反映と失敗伝播を検証する。"""
-
 import json
 import logging
 import os
@@ -18,7 +16,6 @@ from pytools._internal import apply_dotfiles_plugins, common
 @pytest.fixture(name="plugin_root")
 def _plugin_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     restore_host_environment(monkeypatch)
-    # ランタイムの設定・信頼記録を保ち、chezmoiの配布先と状態だけを隔離する。
     chezmoi = shutil.which("chezmoi")
     assert chezmoi is not None
     if Path(chezmoi).parent in common.mise_shim_directories():
@@ -87,7 +84,6 @@ def test_applies_plugins_in_order_with_separate_state(plugin_root: Path, caplog:
 
 @pytest.mark.real_host
 def test_failures_continue_other_plugins(plugin_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """apply失敗時は後処理を省略し、後処理失敗後も後続プラグインを反映する。"""
     bad = _plugin(plugin_root, "10-bad")
     _plugin(plugin_root, "20-script-failure", script_code=3)
     _plugin(plugin_root, "30-good")

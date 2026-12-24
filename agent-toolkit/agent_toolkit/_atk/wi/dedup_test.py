@@ -35,7 +35,6 @@ def test_duplicate_filenames_deduplicated_without_warning(
     present_directories: tuple[str, ...],
     commit_message: str,
 ) -> None:
-    """重複指定を除去し、各サブコマンドで対象を1回だけ処理する。"""
     notes = _setup_notes(tmp_path)
     path = _write_awi_file(notes, "fb-001.md")
     git_calls: list[_GitCall] = []

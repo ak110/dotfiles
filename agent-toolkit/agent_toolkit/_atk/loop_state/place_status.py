@@ -1,5 +1,3 @@
-"""別の場所のスーパーバイザーの稼働の照会と、`tell --to`の宛先の照合。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +12,6 @@ lazy from agent_toolkit._atk.ssh import remote
 
 logger = logging.getLogger(__name__)
 RUNNING_OPERATION = "process-loop-running"
-"""接続先のヘルパーへ稼働を尋ねる操作。  pyfltr: allow-comment"""
 RUNNING_SECONDS = 5.0
 RUNNING = "running"
 STOPPED = "stopped"
@@ -35,22 +32,17 @@ def _parse(name: str) -> place.Place:
 @dataclasses.dataclass(frozen=True)
 class RemoteState:
     host: str
-    """接続に使う`remote_hosts`の値。  pyfltr: allow-comment"""
     name: str
-    """`tell --to`に渡せる場所の名前。相手が名乗った名前で、応答しなければ`host`と同じ。  pyfltr: allow-comment"""
     state: str
     system: str | None = None
-    """相手のOSの種類。応答しないか、応答に無ければNone。  pyfltr: allow-comment"""
 
     audit: dict[str, Any] | None = None
 
     def at(self, other: place.Place) -> bool:
-        """`other`の場所か。どちらかにOSの種類が無ければ、名前だけで比べる。  pyfltr: allow-comment"""
         return place.addressed(self.name, other) and (None in (self.system, other.system) or self.system == other.system)
 
     @property
     def label(self) -> str:
-        """SSHの別名で登録した場所には、どの接続先かが分かるよう`host`を添える。  pyfltr: allow-comment"""
         known = place.addressed(self.host, _parse(self.name))
         return self.name if known else f"{self.name}（接続先 {self.host}）"
 
@@ -61,19 +53,11 @@ class RemoteState:
 
 @dataclasses.dataclass(frozen=True)
 class Destination:
-    """`tell --to`の宛先を照会した結果。  pyfltr: allow-comment"""
-
     found: list[RemoteState]
-    """宛先に当たる場所。  pyfltr: allow-comment"""
     problem: str = ""
-    """当たる場所を確かめられなかった理由。  pyfltr: allow-comment"""
 
 
 def find_destination(target: str) -> Destination:
-    """この場所でない宛先を、接続先が名乗った名前と照合する。  pyfltr: allow-comment
-
-    `remote_hosts`の値は別名のことがあり、その値に当たるだけでは伝言が届くか分からないため、接続して確かめる。
-    """
     try:
         hosts = _remote_hosts()
     except (OSError, ValueError) as error:
@@ -94,23 +78,17 @@ async def _run_helper(host: str, op: str, args: list[str]) -> str:
 
 
 class Answer(NamedTuple):
-    """CLIからの単発照会の応答。応答しない・読めないホストはすべてNone（確かめていない）。  pyfltr: allow-comment"""
-
     running: bool | None = None
     name: str | None = None
-    """相手が名乗った`<ユーザー>@<ホスト>`。  pyfltr: allow-comment"""
     system: str | None = None
-    """相手のOSの種類。同じPCのWindowsとWSLは同じ名前を名乗るため、場所の照合に使う。  pyfltr: allow-comment"""
     audit: dict[str, Any] | None = None
 
 
 def query_running(
     hosts: Sequence[str], runner: Callable[[str, str, list[str]], Awaitable[str]] | None = None
 ) -> dict[str, Answer]:
-    """`hosts`の各ホストでスーパーバイザーが動くかと、相手が名乗った場所を、serveの常駐接続を持たないCLIから単発SSHで照会する。
-
-    判定は画面と同じヘルパーの`RUNNING_OPERATION`の応答に任せ、上限は画面の照会と同じ数秒とする。
-    応答しない・読めないホストは確かめていないとし、稼働していないことと区別する。  pyfltr: allow-comment
+    """応答しない・読めないホストは確かめていないとし、稼働していないことと区別する。
+    pyfltr: allow-comment(判断の理由)
     """
     call = _run_helper if runner is None else runner
 
@@ -135,7 +113,6 @@ def query_running(
 
 
 def remote_states(hosts: Sequence[str] | None = None) -> list[RemoteState]:
-    """`remote_hosts`の接続先ごとの稼働を、atk serveの画面と同じ判定で照会する。  pyfltr: allow-comment"""
     hosts = _remote_hosts() if hosts is None else hosts
     if not hosts:
         return []
@@ -147,7 +124,6 @@ def remote_states(hosts: Sequence[str] | None = None) -> list[RemoteState]:
 
 
 def remote_text(*, local_running: bool) -> str:
-    """接続先ごとの稼働。起動の案内は、全ての接続先が応答し、どの場所でも動いていない時だけ出す。  pyfltr: allow-comment"""
     try:
         states = remote_states()
     except (OSError, ValueError) as error:

@@ -1,5 +1,3 @@
-"""非同期振り返りのhookからrun-skill・状態・報告へ渡る契約を隔離して検証する。"""
-
 from __future__ import annotations
 
 import argparse
@@ -22,7 +20,6 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.failure_records import failure_entries
 from agent_toolkit._testing.run_skill_support import no_host_sessions as no_host_sessions
 from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -82,9 +79,7 @@ def test_recovers_finished_analysis_with_saved_report(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", run_id)
     names = add.add_entries(
         notes,
-        messages=[
-            f"---\nrun_skill_report: true\n---\n# 結果\n\n準備済み範囲を分析した。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
-        ],
+        messages=["---\nrun_skill_report: true\n---\n# 結果\n\n準備済み範囲を分析した。\n\n## 背景\n\n一覧が長い。"],
         target_repo=target["target_repo"],
         source="run-skill",
         now=datetime.datetime.now(datetime.UTC),
@@ -157,7 +152,6 @@ def _request_batch_start(tmp_path, monkeypatch, spawn) -> None:
 
 @pytest.mark.parametrize(("platform", "denied"), [("linux", False), ("win32", False), ("win32", True)])
 def test_hook_launches_existing_cli_as_an_independent_process(tmp_path, monkeypatch, platform, denied) -> None:
-    """Windowsでは、hookを所有するJobと一緒に回収されないよう、離脱できなければ失敗する。  pyfltr: allow-comment"""
     calls = []
     argvs = []
 
@@ -184,7 +178,6 @@ def test_hook_launches_existing_cli_as_an_independent_process(tmp_path, monkeypa
 @pytest.mark.parametrize("event", ["SessionStart", "SessionEnd"])
 @pytest.mark.parametrize("host", ["claude", "codex"])
 def test_hook_cli_resolves_package_without_editable_install(tmp_path, monkeypatch, event, host) -> None:
-    # -Sでeditableの.pthだけを読ませず、依存パッケージは同じ環境から利用する。
     monkeypatch.setenv("PYTHONPATH", sysconfig.get_path("purelib"))
     _target(tmp_path, "main")
     monkeypatch.setattr(run_skill_batch.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: "example.com/team/repo")
@@ -215,7 +208,6 @@ def test_hook_cli_resolves_package_without_editable_install(tmp_path, monkeypatc
 
 @pytest.mark.parametrize("condition", ["empty", "active", "locked", "running"])
 def test_hook_launch_normal_outcomes_do_not_report_failure(tmp_path, monkeypatch, condition):
-    """対象なし・活動中のみ・排他・実行中を受付前失敗から区別する。"""
     launch_id = "a" * 32
     path = session_review.directory() / "launches" / f"{launch_id}.json"
     session_review.write(
@@ -327,9 +319,7 @@ def test_batch_prepares_all_and_commits_scope_after_one_report(tmp_path, monkeyp
         monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
         add.add_entries(
             notes,
-            messages=[
-                f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n2件を確認した。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
-            ],
+            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n2件を確認した。\n\n## 背景\n\n一覧が長い。"],
             target_repo=args.target_repo,
             source="run-skill",
             now=datetime.datetime.now(datetime.UTC),
@@ -469,10 +459,7 @@ def test_missing_finish_keeps_report_and_suppresses_auto_retry(tmp_path, monkeyp
         monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", args.run_id)
         add.add_entries(
             notes,
-            messages=[
-                "---\nrun_skill_report: true\n---\n# 振り返り結果\n\n報告まで保存した。\n\n"
-                f"## 判断材料\n\n{UWI_DECISION_FIELDS}"
-            ],
+            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n報告まで保存した。\n\n## 背景\n\n一覧が長い。"],
             target_repo=args.target_repo,
             source="run-skill",
             now=datetime.datetime.now(datetime.UTC),
@@ -510,7 +497,6 @@ def test_active_target_is_not_prepared(tmp_path, monkeypatch) -> None:
 @pytest.mark.parametrize("other", [None, "ready", "broken"])
 @_REAL_REPORT_CPU
 def test_activity_resumed_after_selection_is_deferred(tmp_path, monkeypatch, other) -> None:
-    """選定後の活動再開はpendingへ残し、真の準備失敗だけを抑止する。"""
     notes = _notes()
     _target(tmp_path, "resumed")
     if other is not None:
@@ -538,9 +524,7 @@ def test_activity_resumed_after_selection_is_deferred(tmp_path, monkeypatch, oth
         monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
         add.add_entries(
             notes,
-            messages=[
-                f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n対象を確認した。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
-            ],
+            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n対象を確認した。\n\n## 背景\n\n一覧が長い。"],
             target_repo=args.target_repo,
             source="run-skill",
             now=datetime.datetime.now(datetime.UTC),
@@ -560,7 +544,6 @@ def test_activity_resumed_after_selection_is_deferred(tmp_path, monkeypatch, oth
     assert len(failures) == (1 if other == "broken" else 0)
     if failures:
         assert '"session_id": "broken"' in failures[0].read_text(encoding="utf-8")
-    # 元対象の準備は、活動が終わった後の次の公開batchから再試行できる。
     if other is None:
         monkeypatch.setattr(
             session_activity, "review_activity", lambda *args, **kwargs: session_activity.ActivitySnapshot(frozenset(), ())
@@ -570,7 +553,6 @@ def test_activity_resumed_after_selection_is_deferred(tmp_path, monkeypatch, oth
 
 
 def _failure_awis(notes: pathlib.Path) -> list[pathlib.Path]:
-    """失敗報告として保存されたAWIを返す。"""
     return [
         path
         for path in layout.iter_entry_paths(notes)
@@ -579,7 +561,6 @@ def _failure_awis(notes: pathlib.Path) -> list[pathlib.Path]:
 
 
 def _fail_prepare_for(monkeypatch, names: set[str]) -> list[str]:
-    """指定した対象の準備だけを、実記録で観測した未確認範囲の失敗と同じ形で失敗させる。"""
     original = run_skill_batch._prepare
     calls: list[str] = []
 
@@ -601,9 +582,7 @@ def _report_and_finish(notes, monkeypatch, calls):
         monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
         add.add_entries(
             notes,
-            messages=[
-                f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n確認した。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
-            ],
+            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n確認した。\n\n## 背景\n\n一覧が長い。"],
             target_repo=args.target_repo,
             source="run-skill",
             now=datetime.datetime.now(datetime.UTC),

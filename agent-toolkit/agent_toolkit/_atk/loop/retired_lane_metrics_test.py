@@ -29,7 +29,7 @@ def _reports(
     lane_id = record["lane"]
     directory = lane_result.reports_directory(path)
     directory.mkdir(exist_ok=True)
-    # 準備の取り込みが今の時刻で書いた記録は、時刻を決めた記録より後になるため除く。  # pyfltr: allow-comment
+    # 準備の取り込みが今の時刻で書いた記録は、時刻を決めた記録より後になるため除く。 pyfltr: allow-comment(判断の理由)
     for written in directory.glob("*.json"):
         written.unlink()
     result = []

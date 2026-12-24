@@ -33,7 +33,6 @@ from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 )
 @pytest.mark.parametrize("outcome", ["adopted", "rejected"])
 def test_run_report_sync_ignores_later_answer_and_state(tmp_path: pathlib.Path, outcome: str) -> None:
-    """報告のpush後に回答・採否を未pushで追加しても、報告本体の未同期だけを検出する。"""
     notes = git_repository.init_repository(tmp_path / "notes", files={"README": "base\n"}, commit_message="base")
     origin = git_repository.init_bare_repository(tmp_path / "origin.git")
     git_repository.run_git(notes, "remote", "add", "origin", str(origin))
@@ -92,7 +91,6 @@ def test_report_sync_distinguishes_remote_failure_from_missing_report(tmp_path, 
 
 
 def _gap_reason(notes: pathlib.Path) -> str | None:
-    """同期を確認できなかった段階の区分を返す。真偽値の判定と同じ結果になることも確かめる。  pyfltr: allow-comment"""
     gap = add_module.check_run_report_sync(notes, run_id="run-1")
     assert add_module.has_synced_run_report(notes, run_id="run-1") is (gap is None)
     if gap is not None:
@@ -206,7 +204,6 @@ def test_public_add_choice_requires_two_options(
 def _run_question_add(
     tmp_path: pathlib.Path, *, dry_run: bool = False, question: str = "どの案を選びますか？", **fields: Any
 ) -> None:
-    """sourceのある質問を`--question-file`で公開CLIから投入する。  pyfltr: allow-comment"""
     path = tmp_path / "question.json"
     path.write_text(question_json(question, **fields), encoding="utf-8")
     argv = [
@@ -235,8 +232,7 @@ def _run_question_add(
     [
         {"question": "Windowsで2つの検査が終了0で完走するかを確認してもらえますか？", "reason": None, "verification": None},
         {"question": "管理者を追加しました。問題ありませんか？", "reason": ""},
-        {"question": "選びますか？", "reason": "どちらも仕様を満たすため、選好を尋ねる。"},
-        {"question": "選びますか？", "reason": None, "body": "尋ねる理由: [出所: なし] 選好を尋ねる。"},
+        {"question": "選びますか？", "reason": None, "body": "尋ねる理由: 選好を尋ねる。"},
     ],
 )
 def test_public_question_requires_decision_fields(tmp_path, monkeypatch, capsys, fields, dry_run):
@@ -249,17 +245,15 @@ def test_public_question_requires_decision_fields(tmp_path, monkeypatch, capsys,
     assert failed.value.code == 1
     diagnostic = capsys.readouterr().err
     assert "尋ねる理由（reason）" in diagnostic
-    assert "出所の印" in diagnostic
     assert "確認要否の判定" in diagnostic
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
-_STATE_QUESTION_REASON = "[出所: なし] 仕事の環境のdotfilesの版は、仕事の環境へエージェントから接続できないため確かめられない。"
+_STATE_QUESTION_REASON = "仕事の環境のdotfilesの版は、仕事の環境へエージェントから接続できないため確かめられない。"
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
-def test_public_question_without_how_to_check_is_rejected_with_both_forms(tmp_path, monkeypatch, capsys, dry_run):
-    """2026-12-08、状態を尋ねるUWIが確かめ方を書かずに保存され、ユーザーが確認手順を求めた。  pyfltr: allow-comment"""
+def test_public_question_without_how_to_check_is_rejected_with_both_cases(tmp_path, monkeypatch, capsys, dry_run):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
 
@@ -271,7 +265,7 @@ def test_public_question_without_how_to_check_is_rejected_with_both_forms(tmp_pa
     assert failed.value.code == 1
     diagnostic = capsys.readouterr().err
     assert "確かめ方（verification）" in diagnostic and "尋ねる理由" not in diagnostic.split("次の操作")[0]
-    assert "そのまま貼り付けて実行できるコマンド" in diagnostic and "`不要（<理由>）`" in diagnostic
+    assert "そのまま貼り付けて実行できるコマンド" in diagnostic and "確かめる操作が要らない理由" in diagnostic
     assert "ユーザーへ操作を依頼する場合" in diagnostic
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
@@ -322,18 +316,20 @@ def test_add_entries_rejects_answer_marker_in_uwi_body(tmp_path: pathlib.Path, m
         )
 
 
-def test_add_entries_rejects_answer_heading_in_uwi_body(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_add_entries_accepts_answer_heading_in_uwi_body(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = _prepare_notes(tmp_path, monkeypatch)
-    with pytest.raises(WebInputError):
-        add_module.add_entries(
-            notes,
-            messages=[f"この方針を採用しますか？\n\n{uwi_module.ANSWER_HEADING}\n\n未記入\n"],
-            target_repo="github.com/example/repo",
-            source=None,
-            now=_FIXED_DT,
-            entry_type=WI_TYPE_UWI,
-            question_type="yes-no",
-        )
+    add_module.add_entries(
+        notes,
+        messages=[f"この方針を採用しますか？\n\n{uwi_module.ANSWER_HEADING}の例\n\n{uwi_module.ANSWER_HEADING}\n\n前の回答\n"],
+        target_repo="github.com/example/repo",
+        source=None,
+        now=_FIXED_DT,
+        entry_type=WI_TYPE_UWI,
+        question_type="yes-no",
+    )
+    (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    thread = uwi_thread.parse(uwi_thread.body_of(saved.read_text(encoding="utf-8")))
+    assert "前の回答" in thread.posts[0].body and len(thread.posts) == 1
 
 
 @pytest.mark.parametrize("input_kind", ["editor", "body-file"])
@@ -408,52 +404,17 @@ def test_add_accepts_fenced_user_comment_heading_in_agent_environment(
 
 
 @pytest.mark.parametrize(
-    ("question", "point", "reason", "source"),
+    ("question", "reason"),
     [
-        (
-            "統合前にCI全体を待ちますか？",
-            "統合の待ち時間と、push後のCI失敗による公開の遅れのどちらを受け入れるかという選好。12月5日にユーザーが「待たない」側を選んでいる。",
-            "どちらの運用も機能としては成り立ち、待ち時間と遅れの重み付けは試験では決まらない。過去のユーザー判断を変えるため、エージェントだけでは確定できない。",
-            "技術案の了承: 12月5日の回答",
-        ),
-        (
-            "是正の未処理がない場合を完了の停止から外しますか？",
-            "完了・終了を止める対象から、是正と結び付く未処理記録がないケースを外してよいか。",
-            "限定版では当初の完了条件より止められる範囲が狭くなり、元の事例が解決する保証はありません。",
-            "当初の完成条件",
-        ),
+        ("バックアップを完全に削除してよいですか？", "削除を取り消せず、承認が必要です。"),
+        ("通知先のアドレスは何ですか？", "通知先は未登録でユーザーしか知りません。"),
+        ("一覧の初期表示を名前順に変えてよいですか？", "初回の回答で指定した日付順を変えるためです。"),
     ],
 )
-@pytest.mark.parametrize("declared", [True, False])
-def test_public_add_rejects_technical_or_missing_origin(
-    tmp_path, monkeypatch, capsys, question, point, reason, source, declared
-):
+def test_public_add_accepts_user_decision(tmp_path, monkeypatch, question, reason):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    prefix = f"[出所: {source}] " if declared else ""
-    with pytest.raises(SystemExit) as failed:
-        _run_question_add(
-            tmp_path, question=question, body=point, reason=f"{prefix}{reason}", verification="不要（判断を尋ねるため）"
-        )
-    assert failed.value.code == 1
-    assert "出所" in capsys.readouterr().err
-    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
-
-
-@pytest.mark.parametrize(
-    ("question", "origin", "reason"),
-    [
-        ("バックアップを完全に削除してよいですか？", "なし", "削除を取り消せず、承認が必要です。"),
-        ("通知先のアドレスは何ですか？", "なし", "通知先は未登録でユーザーしか知りません。"),
-        ("一覧の初期表示を名前順に変えてよいですか？", "ユーザー要件: 初回の回答で指定した日付順を変更", "使い方によります。"),
-    ],
-)
-def test_public_add_accepts_user_decision(tmp_path, monkeypatch, question, origin, reason):
-    notes = _setup_notes(tmp_path)
-    _patch_cmd_add_operations(monkeypatch)
-    _run_question_add(
-        tmp_path, question=question, reason=f"[出所: {origin}] {reason}", verification="不要（ユーザーの判断か入力）"
-    )
+    _run_question_add(tmp_path, question=question, reason=reason, verification="不要（ユーザーの判断か入力）")
     assert list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 

@@ -28,10 +28,6 @@ async def test_explore_start_reaches_normal_commands(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """モデルを呼ばず、実thread開始とcommand/execで得た本文を入力資料と比べる。
-
-    開始・再開への設定配送の両経路はcodex_test.pyで検証する。
-    """
     restore_host_environment(monkeypatch)
     if shutil.which("codex") is None:
         pytest.skip("codexコマンドが導入されていません")

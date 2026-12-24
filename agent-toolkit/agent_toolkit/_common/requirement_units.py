@@ -1,8 +1,3 @@
-"""要求原文を箇条書きの項目と文の単位へ分ける規則を提供する。
-
-起草者が位置で示す単位と、その位置を受け取る検収の単位をこの規則へそろえるため、本モジュールへ集約する。  pyfltr: allow-comment
-"""
-
 import re
 
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -18,10 +13,8 @@ INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
 
 
 def fenced_blocks(lines: list[str]) -> list[tuple[int, int, str]]:
-    """閉じたフェンス付きコードブロックの開始行・終了行の位置と情報文字列を出現順に返す。
-
-    閉じるフェンスは開始と同じ文字で同じ長さ以上とし、長いフェンスの内側にある短いフェンスは内容として扱う。
-    閉じていないフェンスはブロックとして扱わない。後続の要求を補足資料として失わないためである。
+    """閉じていないフェンスはブロックとして扱わない。
+    後続の要求を補足資料として失わないためである。 pyfltr: allow-comment(判断の理由)
     """
     blocks: list[tuple[int, int, str]] = []
     index = 0
@@ -51,7 +44,6 @@ def fenced_blocks(lines: list[str]) -> list[tuple[int, int, str]]:
 
 
 def without_fenced_blocks(lines: list[str]) -> list[str]:
-    """補足資料のフェンス付きコードブロックを空行へ置き換え、前後の地の文を別の段落に保つ。"""
     remaining = list(lines)
     for start, end, _info in fenced_blocks(lines):
         remaining[start : end + 1] = [""] * (end + 1 - start)
@@ -84,10 +76,8 @@ def sentences(text: str) -> list[str]:
 
 
 def requirement_units(content: list[str]) -> list[str]:
-    """要求原文を、箇条書きの項目と文の単位へ分ける。
-
-    補足のフェンス付きコードブロック（ログ、設定断片、コマンド出力など）は分割の前に除く。
-    句点やピリオドを含むログの断片を要求として数えないためである。資料として読む責務はレビュー担当に残る。
+    """補足のフェンス付きコードブロック（ログ、設定断片、コマンド出力など）は分割の前に除く。
+    句点やピリオドを含むログの断片を要求として数えないためである。 pyfltr: allow-comment(判断の理由)
     """
     units: list[str] = []
     paragraph: list[str] = []

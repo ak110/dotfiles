@@ -9,14 +9,8 @@ from agent_toolkit._common.session_family import _Record
 from session_evidence_extract_claude import _extract_claude, _set_entry_timestamp
 from session_evidence_extract_common import _event
 
-# Antigravity（agy）の委譲先ログは、agents_serverが公開JSONイベントを1行ずつ保存したものである。
-
 
 def _extract_agy(entries: list[dict[str, Any]], lines: list[int]) -> list[dict[str, Any]]:
-    """対話トランスクリプトと委譲先ログを、同じ会話・失敗イベントへ変換する。  pyfltr: allow-comment
-
-    時刻・使用量・ツール対応は共通の解析コピーを使い、公開ストリーム固有のエラーも残す。
-    """
     events = _extract_claude(_agy_records.normalize_entries(entries), lines)
     for line, entry in zip(lines, entries, strict=True):
         original = entry.get("_agy_original", entry)
@@ -30,7 +24,6 @@ def _extract_agy(entries: list[dict[str, Any]], lines: list[int]) -> list[dict[s
 
 
 def _agy_entry_events(entry: dict[str, Any]) -> list[dict[str, Any]]:
-    """agyの1イベントから、ツール失敗・エラー報告・失敗終了・返却本文の共通イベントを取得する。"""
     event_type = entry.get("event")
     body = entry.get(event_type) if isinstance(event_type, str) else None
     if not isinstance(body, dict):
@@ -48,7 +41,6 @@ def _agy_entry_events(entry: dict[str, Any]) -> list[dict[str, Any]]:
         elif step_type == "tool" and body.get("state") != "ACTIVE":
             tool_info = body.get("tool_info")
             error = tool_info.get("error") if isinstance(tool_info, dict) else None
-            # 終了したツールステップは、`ERROR`状態に加えて`DONE`状態でも`tool_info.error`で失敗を表す。
             if body.get("state") == "ERROR" or error is not None:
                 message = error.get("message") if isinstance(error, dict) else None
                 if isinstance(message, str) and message.strip():
@@ -82,7 +74,6 @@ def _agy_entry_events(entry: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _opencode_records(records: list[_Record]) -> list[_Record]:
-    """OpenCodeの共通表示イベントを既存の発話・ツール・使用量の抽出契約へ接続する。"""
     converted: list[_Record] = []
     for record in records:
         if record.entry.get("_opencode_sqlite") is True:

@@ -1,9 +1,3 @@
-"""PreToolUseの遮断が原因と次の操作を伝える。
-
-入力は既存dispatchテストと同じClaude Code・Codexのhook payload形式を用いる。
-Stopの遮断はツールの実行前ではないため、この文を含めない。
-"""
-
 import json
 import pathlib
 import re
@@ -77,8 +71,6 @@ def test_repeated_warning_preserves_normal_operation(capsys: pytest.CaptureFixtu
             fix="入力を直す",
             cause="case",
             session_id="escalated-block",
-            removable_cause=True,
-            escalate_on_repeat=True,
         )
     body = capsys.readouterr().err
     assert not body

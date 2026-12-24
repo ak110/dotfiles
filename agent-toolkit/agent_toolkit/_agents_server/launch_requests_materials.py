@@ -12,12 +12,11 @@ from typing import Any
 from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIMEOUT
 from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._atk import lane_records
-from agent_toolkit._atk.wi import entries as wi_entries
-from agent_toolkit._common import private_notes, storage_locations, task_documents
+from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
-from agent_toolkit._plan import related_wis, review_contract
+from agent_toolkit._plan import related_wis, wi_originals
 lazy from agent_toolkit._atk import managed_temp
 
 
@@ -28,7 +27,6 @@ def _material_error(name: str, reason: str, *, next_action: str | None = None) -
     )
 
 
-# 相対パスの途中から読まないよう、行頭、空白、日本語、引用符・開き括弧・区切りの直後だけから読む。  # pyfltr: allow-comment
 _PATH_START = r"(?:(?<![!-~])|(?<=[\"'`(<\[=:,;|]))"
 _PATH_TOKEN = re.compile(rf"`(/[^`\n]+)`|{_PATH_START}(/[^\s`\"'（）()「」、。，,；;]+)")
 _PROSE = re.compile(r"[`（）「」、。，；;]|\s/")
@@ -36,7 +34,6 @@ _PATH_PLACEHOLDER = re.compile(r"[*?<>{}\[\]$|…]")
 
 
 def _decoded_strings(value: str) -> list[str]:
-    """値がJSONなら中の文字列を全部、JSONでなければ値そのものを返す。  pyfltr: allow-comment"""
     text = value.strip()
     try:
         decoded = json.loads(text) if text.startswith(("[", "{", '"')) else text
@@ -56,10 +53,6 @@ def _decoded_strings(value: str) -> list[str]:
 
 
 def _existing_path(token: str, text: str) -> pathlib.Path:
-    """文の中の語が指す実在のパスを返す。見つからなければ語をそのままパスにして返す。  pyfltr: allow-comment
-
-    文では、パスの直後に助詞・行番号・節の名前が続き、名前に空白も入る。語の区切りだけでは名前の終わりが決まらない。
-    """
     path = pathlib.Path(token)
     if path.exists():
         return path
@@ -75,7 +68,6 @@ def _existing_path(token: str, text: str) -> pathlib.Path:
 
 
 def _shown_paths(value: str) -> list[pathlib.Path]:
-    """値が示す絶対パスを、書き方（パスだけ、文の中、JSON）によらず取り出す。  pyfltr: allow-comment"""
     paths: list[pathlib.Path] = []
     for text in (line.strip() for string in _decoded_strings(value) for line in string.splitlines()):
         whole = pathlib.Path(text)
@@ -83,18 +75,12 @@ def _shown_paths(value: str) -> list[pathlib.Path]:
             paths.append(whole)
         else:
             shown = [_existing_path(quoted or bare, text) for quoted, bare in _PATH_TOKEN.findall(text)]
-            # 空白を含むパスだけの行は、途中で切らずに示す。  pyfltr: allow-comment
             cut = whole.is_absolute() and not _PROSE.search(text) and not any(p.exists() for p in shown)
             paths.extend([whole] if cut else shown)
     return list(dict.fromkeys(paths))
 
 
 def check_shown_paths(name: str, value: str) -> list[pathlib.Path]:
-    """値が示すファイルのうち実在しないものを断り、実在するパスを返す。  pyfltr: allow-comment
-
-    書き方は担当が読めばよいため問わない。URLのパスや画面の経路のように、このホストの場所を指さない`/`始まりの語と、
-    `*`などの代用の記号を含む語は、パスとして扱わない。
-    """
     found: list[pathlib.Path] = []
     missing: list[str] = []
     for path in _shown_paths(value):
@@ -113,7 +99,6 @@ def check_shown_paths(name: str, value: str) -> list[pathlib.Path]:
 
 
 def material_paths(name: str, value: str) -> list[pathlib.Path]:
-    """コードか担当が必ず開くファイルを、1件以上のUTF-8の通常ファイルとして返す。  pyfltr: allow-comment"""
     paths = _shown_paths(value)
     if not paths:
         raise _material_error(name, Check.MISTAKE.explain("保存ファイルの絶対パスが無い"))
@@ -135,10 +120,8 @@ CARRIED_SCOPE = "前回の修正範囲の影響先を引き継ぐ"
 
 
 def _scope_text(params: Mapping[str, str], *, continuation: bool) -> str:
-    """継続で`修正範囲`を省いたときは、担当が前回の影響先を捨てないよう引き継ぎを明示する。
-
-    担当は継続で渡された入力で前回の値を置き換えるため、比較元と対象コミットだけの値を送ると初回の影響先を失う。
-    pyfltr: allow-comment
+    """担当は継続で渡された入力で前回の値を置き換えるため、比較元と対象コミットだけの値を送ると初回の影響先を失う。
+    pyfltr: allow-comment(判断の理由)
     """
     if continuation and "修正範囲" not in params:
         return CARRIED_SCOPE
@@ -163,10 +146,6 @@ def _git(cwd: pathlib.Path, *args: str) -> bytes | None:
 
 
 def _compared_commits(text: str, root: pathlib.Path) -> tuple[str, str] | None:
-    """文章が比較元と対象の組として書いた2つのcommitを返す。1組に決まらなければ`None`とする。  pyfltr: allow-comment
-
-    変更したcommitを並べただけの文章を範囲と読むと、先のcommitの変更が差分から抜ける。
-    """
     pairs = set(_COMMIT_RANGE.findall(text))
     if not pairs:
         pairs = {(base, head) for base in _BASE_COMMIT.findall(text) for head in _HEAD_COMMIT.findall(text)}
@@ -183,7 +162,6 @@ def _compared_commits(text: str, root: pathlib.Path) -> tuple[str, str] | None:
 
 
 def _git_materials(current: list[pathlib.Path], base: str, head: str, root: pathlib.Path) -> list[dict[str, str]] | None:
-    """成果物ごとの比較元・差分・現行本文を保存する。作業ツリーの本文が対象commitと違えば作らない。  pyfltr: allow-comment"""
     contents: list[tuple[str, dict[str, bytes]]] = []
     for path in current:
         relative = path.resolve().relative_to(root).as_posix()
@@ -211,7 +189,6 @@ def _git_materials(current: list[pathlib.Path], base: str, head: str, root: path
 
 
 def _check_reader_materials(params: Mapping[str, str]) -> tuple[list[pathlib.Path], list[pathlib.Path]]:
-    """reader-fit-reviewの成果物と、`比較資料`が示すファイルを返す。  pyfltr: allow-comment"""
     current = material_paths("成果物", params["成果物"])
     shown = check_shown_paths("比較資料", params.get("比較資料", ""))
     check_shown_paths("未解決事項", params.get("未解決事項", ""))
@@ -219,10 +196,6 @@ def _check_reader_materials(params: Mapping[str, str]) -> tuple[list[pathlib.Pat
 
 
 def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = False) -> Mapping[str, str]:
-    """比べる2つのcommitが分かり、資料のファイルがなければ、比較元・差分・現行本文をGitから作る。  pyfltr: allow-comment
-
-    作れない時は、渡された文章をそのまま担当へ渡す。足りない資料は担当が作業ツリーから取る。
-    """
     current, shown = _check_reader_materials(params)
     targets = [str(path) for path in current]
     prepared = {**params, "成果物": targets[0] if len(targets) == 1 else json.dumps(targets, ensure_ascii=False)}
@@ -256,10 +229,6 @@ def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = 
 
 
 def changed_screens(value: str) -> list[str]:
-    """ui-ux-reviewの入力`変更画面`を、画面か通知の一覧として読む。  pyfltr: allow-comment
-
-    JSONの配列か、全部の行が箇条書きか番号で始まる文章は1項目を1画面とし、ほかの文章は全体で1画面とする。
-    """
     text = value.strip()
     try:
         decoded = json.loads(text)
@@ -476,11 +445,6 @@ def _review_wi_record_error(reason: str) -> LaunchInputError:
 
 
 def _review_wi_record_names(record: str, *, planned: bool) -> set[str]:
-    """`WI記録`が示す対象のWIを返す。  pyfltr: allow-comment
-
-    計画があれば、対象を狭めるのは`対象WI:`の行か、名前だけの列挙に限る。説明の文に出た名前は、参考や除外のこともある。
-    計画がなければ、説明の文に出た名前を全部対象にする。
-    """
     value = record.strip()
     path = pathlib.Path(value)
     if "\n" not in value and path.is_absolute() and not _REVIEW_WI_NAME.search(value):
@@ -505,13 +469,6 @@ def _review_wi_record_names(record: str, *, planned: bool) -> set[str]:
 
 
 def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
-    """起動前の検査と返却の検査が共有する、実行レビューの対象WIの集合を返す。  pyfltr: allow-comment
-
-    `WI記録`が計画の関連WIを1件以上名指しするときは部分統合とみなし、計画からは名指ししたWIだけを対象にする。
-    `WI記録`の計画にないWIは、計画と併用しても対象へ加える。
-    `レビュー基準`が`計画`だけでも、渡された`WI記録`を読む（無視すると部分統合の指定が黙って失われる）。
-    計画の対象が決まる時、`対象WI:`の行も名前だけの列挙もない説明の記録は、計画の全件を対象にする。
-    """
     basis = params.get("レビュー基準")
     bases = _REVIEW_BASES if basis is None else _review_bases(basis)
     planned: set[str] = set()
@@ -527,48 +484,20 @@ def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
     return planned | recorded
 
 
-def exec_review_originals(params: Mapping[str, str]) -> dict[str, tuple[pathlib.Path, str]]:
-    names = exec_review_wi_names(params)
-    if original := params.get("評価用WI原本"):
-        try:
-            if not pathlib.Path(original).is_absolute() or "\n" in original:
-                raise ValueError(Check.MISTAKE.explain("一覧ファイル1件の絶対パスが必要"))
-            originals = material_paths("評価用WI原本", original)
-            return review_contract.read_wi_originals(originals[0], names)
-        except ValueError as error:
-            raise _material_error("評価用WI原本", Check.MISTAKE.explain(str(error))) from error
-    else:
-        if not names:
-            return {}
-        selected, missing = wi_entries.read_named_entries(
-            private_notes.default_private_notes(storage_locations.home()),
-            [(name, name) for name in sorted(names)],
-            target_repo=None,
-        )
-        if missing:
-            raise _material_error("WI記録", f"AWI本文を取得できません: {', '.join(missing)}")
-        return {path.name: (path, text) for path, _repo, text, _state, _kind in selected}
-
-
 def _check_exec_review_materials(params: Mapping[str, str]) -> None:
     _check_review_bases(params)
-    if "評価用WI原本" in params:
-        exec_review_originals(params)
-    else:
-        exec_review_wi_names(params)
-    value = params.get("review_contract", "")
-    if value:
-        try:
-            review_contract.contract_text(value)
-        except (OSError, ValueError) as error:
-            raise _material_error("review_contract", str(error)) from error
-
-
-READER_FIT_TARGETS_FORM = "reader-fitの`成果物`は、実在するファイルの絶対パス1件か、重複の無いその空でないJSON配列で渡す"
+    names = exec_review_wi_names(params)
+    if not (original := params.get("評価用WI原本")):
+        return
+    try:
+        if not pathlib.Path(original).is_absolute() or "\n" in original:
+            raise ValueError(Check.MISTAKE.explain("一覧ファイル1件の絶対パスが必要"))
+        wi_originals.check_wi_originals(material_paths("評価用WI原本", original)[0], names)
+    except ValueError as error:
+        raise _material_error("評価用WI原本", Check.MISTAKE.explain(str(error))) from error
 
 
 def reader_fit_targets(value: str) -> list[str]:
-    """reader-fitの`成果物`入力を対象の一覧へ解釈する。不正なら理由を`ValueError`で返す。 pyfltr: allow-comment"""
     text = value.strip()
     try:
         targets = json.loads(text) if text.startswith("[") else [text]

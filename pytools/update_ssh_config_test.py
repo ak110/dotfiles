@@ -80,7 +80,6 @@ def _run_public_update(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     ],
 )
 def test_public_update_adds_only_key_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str, expected: bool) -> None:
-    """公開コマンドは有効な鍵行だけをauthorized_keysへ追加する。"""
     ssh_dir = tmp_path / ".ssh"
     (ssh_dir / "conf.d").mkdir(parents=True)
     (ssh_dir / "conf.d" / "authorized_keys").write_text(line, encoding="utf-8")

@@ -58,7 +58,6 @@ def test_oversized_record_shows_latest_events_and_partial_cost(
 
 
 def test_detail_renders_claude_records_in_order(tmp_path: pathlib.Path) -> None:
-    """Claude Codeの詳細は思考・ツール呼び出しと結果・圧縮境界・使用量を時系列に返す。"""
     path = _claude_record(tmp_path)
     meta = path.with_suffix("") / "subagents" / "agent-1.meta.json"
     meta.parent.mkdir(parents=True, exist_ok=True)
@@ -154,14 +153,12 @@ def test_subagent_records_are_reachable_from_the_parent_detail(tmp_path: pathlib
 
 
 def test_detail_renders_codex_records_in_order(tmp_path: pathlib.Path) -> None:
-    """Codexの詳細は発話・思考・ツール呼び出しを時系列に返し、使用量へ累計値を反映する。"""
     path = _codex_record(tmp_path)
 
     detail = sessions.read_local_detail(_context(tmp_path), "codex", str(path))
 
     assert [event["kind"] for event in detail["events"]] == ["user", "thinking", "tool_call"]
     assert detail["events"][2]["name"] == "shell"
-    # Codexは累計値を通知するため、加算せず最後の観測値で置き換える。
     assert detail["usage"] == {"input_tokens": 21, "output_tokens": 5}
     assert "project" not in detail
     assert detail["session_name"] is None
@@ -197,7 +194,6 @@ def test_claude_detail_session_name_prefers_custom_title(
 
 
 def test_codex_detail_session_name_uses_last_matching_session_index_line(tmp_path: pathlib.Path) -> None:
-    """Codexのセッション名は`<codex_home>/session_index.jsonl`のthread IDが一致する最後の行の`thread_name`とする。"""
     path = _codex_record(tmp_path)
     context = _context(tmp_path)
     thread_id = sessions.read_local_detail(context, "codex", str(path))["session_id"]
@@ -218,7 +214,6 @@ def test_codex_detail_session_name_uses_last_matching_session_index_line(tmp_pat
 
 
 def test_codex_roles_and_compaction_are_preserved(tmp_path: pathlib.Path) -> None:
-    """Codexの各発話ロールと圧縮境界を、表示用の種別と付随情報へ変換する。"""
     path = _write(
         tmp_path / "codex" / "sessions" / "2026" / "09" / "01" / "rollout-roles.jsonl",
         [
@@ -331,7 +326,6 @@ def test_broken_record_is_reported_per_entry(tmp_path: pathlib.Path) -> None:
 
     assert [event["text"] for event in detail["events"]] == ["1件目", "3件目"]
     assert detail["broken_lines"] == 2
-    # 破損した1件が一覧全体を失敗させない。
     assert [entry.session_id for entry in sessions.list_local_sessions(_context(tmp_path))] == ["abc"]
 
 
@@ -375,10 +369,6 @@ def test_local_record_path_outside_the_roots_is_rejected(tmp_path: pathlib.Path)
 
 
 def test_runtime_outputs_and_codex_notifications_are_injected(tmp_path: pathlib.Path) -> None:
-    """bashモードの出力とCodexの内部指示・hook出力・委譲先通知を挿入本文として折りたたみ、人間の入力は残す。
-
-    各記録はClaude Code 2.1.282の実記録とCodexの2026年8月〜10月のrolloutから、本文の格納先の形を写した。
-    """
     claude = _write(
         tmp_path / "claude" / "projects" / "p" / "claude.jsonl",
         [
@@ -416,10 +406,6 @@ def test_runtime_outputs_and_codex_notifications_are_injected(tmp_path: pathlib.
 def test_local_detail_reuses_parse_only_for_the_same_record_version(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str
 ) -> None:
-    """同じ版の再表示は解析を再利用する。 pyfltr: allow-comment
-
-    追記・直近の同じ大きさの上書き・読み取り権の喪失・削除では最新の状態を返す。
-    """
     path = _claude_record(tmp_path) if engine == "claude" else _codex_record(tmp_path)
     context = _context(tmp_path)
     parses = []

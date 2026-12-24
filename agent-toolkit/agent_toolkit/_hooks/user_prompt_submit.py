@@ -1,47 +1,6 @@
-"""UserPromptSubmitでセッション状態と応答の案内を扱う。  pyfltr: allow-comment
-
-ホスト別コマンド形式（Claude Codeは`/agent-toolkit:<name>`・`/<name>`、
-Codexは`$agent-toolkit:<name>`・`$<name>`）で発話した手動のスキル起動を検出し、
-対応するセッション状態フラグを立てる。
-入口の起動（`/atk-mode <作業> [入力]`）は、作業の名前を持つスキルの手動起動として扱う。
-
-検出対象スキルと対応フラグ:
-
-- 自律モードの作業process-wi・process-loop（`/atk-mode process-wi`、`/agent-toolkit:process-loop`など）
-  → `process_wi_skill_invoked`
-
-計画の工程の開始（`plan_mode_skill_invoked`）は、全ホストでPostToolUseが処理対象WI一覧の作成成功から記録する。
-作成コマンドは`atk run-script wi-processing-list-create`と旧入口を受理する。
-
-セッション名はUserPromptSubmitのコマンドhookが通常状態から設定する。
-
-posttooluse.pyは、実ユーザー発話に「例えば」「たとえば」「例として」「その手の」「に限らず」「だけじゃない」の
-いずれかを含むか「とか」が2回以上ある場合に、経過時間と状態によらず該当する文を挙げ、
-`agent-toolkit:atk-mode/SKILL.md`「原文の保持と取り込み」の所在を示し、
-原文の対象と例示の関係を判断させる。調査を求める語（「確認」「調査」「見直」など）も含む発話では、
-調査を分担するかの比較も求める。判定はコードブロック、インラインコードおよび
-引用行を除いた本文の部分文字列の一致だけで行い、範囲語の有無は判定に含めない（範囲語は「など」「とか」のような
-一般的な語で表され、条件に加えても発火がほとんど減らないため）。発話が範囲判断を要するかの判断は受領側に残し、
-本フックは発話の意味を判断しない。
-一定間隔ごとの進捗のセルフチェック通知（`progress_self_check`が判定する）は、
-実ユーザー発話と機械注入ターンの両方で前回通知からの経過時間に基づいて付ける。
-成立した注記を1つの`additionalContext`へまとめる。
-
-発話ごとの初動（「発話の理解」）の案内は、指摘かどうかを受領側に判定させず、コンテキストごとに最初の実ユーザー発話へ届ける。
-ターンの途中に届いた発話（`queued_command`）への同じ注記はPostToolUseが返し（`queued_utterances`）、
-本フックはその読取位置をターンの始まりの記録の長さに合わせる。
-時刻は毎回の案内に含めない。要るときは、受領側が現在時刻を`date`で、過去の送信や操作の時刻を会話の記録の記録時刻で観測する。
-ユーザー発話向けの注記の対象は、自動的なプロンプトを除くすべてのユーザー発話とする。ユーザー自身が入力した発話は、
-スラッシュコマンド（Claude Codeは`/`、Codexは`$`）で始まるものも対象に含める。
-機械注入ターンでは、実ユーザー発話向けの起動案内を返さず、配送待ちの状態も消費しない。
-機械注入ターンの判定入力は次の4系統とし、いずれかが成立したターンを対象とする。
-
-1. payloadの`source`が存在し、値が`user`以外であること
-2. 委譲先として起動されていること
-3. `prompt`がタスク通知か委譲先の返却の枠で始まること
-4. `prompt`の1行目が新旧の自動挿入要素の開始タグを含むこと
-
-例外時はfail-openで exit 0 を返す。
+"""判定はコードブロック、インラインコードおよび引用行を除いた本文の部分文字列の一致だけで行い、範囲語の有無は判定に含め
+ない（範囲語は「など」「とか」のような一般的な語で表され、条件に加えても発火がほとんど減らないため）。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -99,7 +58,7 @@ def _is_harness_message(prompt: str) -> bool:
 
 
 def _is_machine_injected(payload: dict, prompt: str) -> bool:
-    """ユーザーが発話していないターンかを判定する。  pyfltr: allow-comment
+    """ユーザーが発話していないターンかを判定する。
 
     判定入力は次の4系統とし、いずれかが成立したターンを機械注入とする。
 
@@ -115,6 +74,7 @@ def _is_machine_injected(payload: dict, prompt: str) -> bool:
     実ユーザー発話が受け取るべき発話の内容を現物で確かめる手順を示す注記をそのターンが消費する。
     第4の系統は、process-loopが子セッションの最初の入力として渡す本文を対象とする。
     生成側が付ける`atk-auto`の開始タグだけを判定入力とし、本文の文言をコピーした別の判定を持たない。
+    pyfltr: allow-comment(判断の理由)
     """
     source = payload.get(_USER_PROMPT_SOURCE_KEY)
     if isinstance(source, str) and source and source != _USER_PROMPT_SOURCE_USER:
@@ -137,9 +97,8 @@ def _emit_hook_output(*, additional_context: str | None, title: str | None = Non
 
 def _utterance_notice() -> str:
     """発話への初動の案内を、同じコンテキスト（セッションの開始か会話の圧縮の後）で最初の実ユーザー入力にだけ届ける。
-
     同じ文面を入力ごとに届けると注意を引かなくなり、警告を含む通知全体が軽く扱われた（2026年11月25日の分析）。
-    重複抑止の記録は、コンテキストを失うSessionStartで`rules_context`が消すため、圧縮の後は再び届く。 pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     return informational(_llm_notice(UNDERSTAND_UTTERANCE))
 
@@ -202,6 +161,7 @@ def main(payload_text: str) -> int:
 
     # 公式契約では`prompt`はユーザーの送信本文である。Claude Code 2.1.221で観測した
     # `<task-notification>`通知がユーザー発話として届く場合だけを防御的に除外し、一般的な入力契約とは扱わない。
+    # pyfltr: allow-comment(外部制約)
     if _is_harness_message(prompt):
         harness_notices: list[str] = list(initial_notices)
         if not is_codex and not is_antigravity_payload(payload):

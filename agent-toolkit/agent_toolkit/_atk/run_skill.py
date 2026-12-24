@@ -1,14 +1,6 @@
-"""`atk run-skill`: 定期実行から任意のスキルを自律モードの最上位セッションとして1回実行する。
-
-cron、systemd timer、Windowsのタスクスケジューラーなど端末を持たない起動元が1行で呼ぶコマンドとする。
-`claude`コマンドを直接書く場合に必要になる非対話起動、モデル選択、利用上限の待機、多重起動の防止、時間上限、
-ログ保存、自律モードの印付けおよび終了コードを本コマンドが吸収する。
-
-モデル候補の解決、可用性判定と利用上限の待機は`atk wi process-loop`と同じ`orchestrator`の関数を呼ぶ。
-子セッションには`atk wi process-loop`用の環境印を渡さない。その印は対話型のCLI本体を停止させる終了工程を
-Stopの条件にするhookを有効にし、自ら最終応答で終わる非対話セッションを時間上限まで終われなくするためである。
-報告用UWIはセッション内で完了報告の手順書（`agent-toolkit:report-to-user/SKILL.md`）に従って作成し、
-本コマンドは後処理で報告を作成しない。
+"""子セッションには`atk wi process-loop`用の環境印を渡さない。
+その印は対話型のCLI本体を停止させる終了工程をStopの条件にするhookを有効にし、自ら最終応答で終わる非対話セッションを時
+間上限まで終われなくするためである。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -61,25 +53,12 @@ from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import run_skill_state as _run_state
 
 DEFAULT_TIMEOUT_SECONDS = 21600
-"""セッションの時間上限の省略時の値（6時間）。数日に1回の定期実行で1回のスキル実行が収まる長さとする。"""
 
 LOG_RETENTION_SECONDS = 30 * 24 * 60 * 60
-"""ログを残す期間（30日）。
-
-数日に1回の起動で同じ組の直近約10回分の失敗を調べられる長さとする。
-各実行の開始時にこの期間を超えたログを削除し、ログの数は起動間隔と期間で決まる件数に収まる。
-"""
 
 CONCURRENT_EXIT_CODE = 1
-"""同じ対象リポジトリと同じスキルの実行が進行中の場合の終了コード。"""
 
 OUTPUT_DRAIN_SECONDS = 5.0
-"""子セッションの終了後に、残りの出力をログへコピーし終えるまで待つ上限（秒）。  pyfltr: allow-comment
-
-子セッションが起動した子孫が出力のパイプを保持したまま残ると、出力の終了が届かず読み取りが終わらない。
-待ちに上限を置き、`--timeout`の外で待ち続けないようにする。終了した子セッションの出力はパイプへ書き込み済みであり、
-上限はそれを読み終える余裕として置く。
-"""
 
 _TITLE = "atk run-skill"
 _LOG_DIRNAME = "run-skill"
@@ -136,7 +115,6 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
 def dispatch(args: argparse.Namespace) -> int:
     explicit_arguments = args.args is not None
     if args.skill is not None:
-        # 無修飾の作業名（`review-session`など）と入口`atk-mode`への作業の名指しを、どちらも作業の修飾名へそろえる。
         args.skill = skill_modes.qualified(args.skill)
         skill, arguments = skill_modes.resolve_work(args.skill, args.args)
         if skill != args.skill:
@@ -144,7 +122,6 @@ def dispatch(args: argparse.Namespace) -> int:
     if identifier := getattr(args, "resume", None):
         try:
             record = _run_state.load(identifier)
-            # 保存記録は書き換えず、読んだ作業名を指定名と同じ規則でそろえ、以降の比較と起動単位はこの値で行う。
             saved_skill = skill_modes.qualified(record.input.skill)
             if any(
                 getattr(args, name, None) is not None
@@ -325,8 +302,6 @@ def _dispatch_with_log(
         args.target_repo = resolve_repo_id_or_raise(args.target_repo)
     else:
         repo_root = _resolve_repo_root(resolve_local_worktree(args.target_repo))
-    # 再開は確かめない。  # pyfltr: allow-comment
-    # モデル候補の決定はcodexを起動しうるため、スキル名の判定を先に行う。  # pyfltr: allow-comment
     if record is None:
         missing = run_skill_lookup.unknown_skill(args.skill, repo_root)
         if missing is not None:
@@ -428,7 +403,6 @@ def _session_readers(
     executor: _registry.ProcessIdentity | None,
     summarize: bool = False,
 ) -> typing.Generator[tuple[threading.Lock, list[threading.Thread]]]:
-    """読取スレッドを起動し、準備失敗と中断でも子とパイプを回収する。"""
     lock = threading.Lock()
     readers: list[threading.Thread] = []
     streams = (process.stdout, process.stderr)
@@ -464,11 +438,6 @@ def _session_readers(
 
 
 def _stop_executor(process: subprocess.Popen[bytes], executor: _registry.ProcessIdentity | None) -> list[str]:
-    """子セッションを子孫ごと停止し、回収できなかった所有対象を同じ実行の再開時の停止へ引き継ぐ。
-
-    子が終了すると残った子孫は子から辿れず、再開時の`stop_recorded_executor`は記録がなければ停止済みと判定する。
-    回収待ちとして記録し、再開前に同じ対象の回収を再試行させる。
-    """
     failure = _process_tree.stop_owned_process(process, context="run-skill")
     if failure is None:
         return []
@@ -631,9 +600,8 @@ def _copy_stream(
     output: _SessionOutput | None = None,
     summarize: bool = False,
 ) -> None:
-    """子の出力を行ごとにログへコピーし、読み取りを終えた側がstreamを閉じる。  pyfltr: allow-comment
-
-    主スレッドからcloseすると読み取り中のロックを待ち、出力待機の上限を超えるため行わない。
+    """主スレッドからcloseすると読み取り中のロックを待ち、出力待機の上限を超えるため行わない。
+    pyfltr: allow-comment(判断の理由)
     """
     private_key = False
     with stream:
@@ -643,7 +611,6 @@ def _copy_stream(
                 if log.closed:
                     return
                 if summarize:
-                    # 外部の本文を読む作業は、診断の行もstderrも種類と文字数だけを記録する。  # pyfltr: allow-comment
                     saved = summarize_event_line(line, error=diagnostic_process.is_error_event(line))
                 elif label == "stderr" or diagnostic_process.is_error_event(line):
                     saved, private_key = diagnostic_process.redact_stream_line(line, private_key)
@@ -686,7 +653,6 @@ def _resolve_repo_root(path: pathlib.Path) -> pathlib.Path:
 
 
 def _lock_path(repo_root: pathlib.Path, skill: str, *, target_repo: str | None = None) -> pathlib.Path:
-    """対象リポジトリとスキルの組ごとのロックファイルのパスを、ロックファイルのディレクトリ配下に返す。"""
     from agent_toolkit._git import remote  # noqa: PLC0415
 
     target = target_repo or remote.resolve_repo_identifier(str(repo_root)) or str(repo_root)

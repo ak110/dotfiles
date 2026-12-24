@@ -49,7 +49,7 @@ def test_new_role_launches_without_role_name_mapping(tmp_path: Path) -> None:
         launch_requests.continuation_prompt(prompt, instruction="追加確認", extra_params={"追加の対象": "追加成果物"})
         == "追加確認\n追加の対象: 追加成果物"
     )
-    with pytest.raises(ValueError, match="必須欠落"):
+    with pytest.raises(ValueError, match="要る入力がありません: 追加の対象"):
         launch_requests.continuation_prompt(prompt, instruction="追加確認", extra_params={})
 
 
@@ -58,17 +58,18 @@ def test_continuation_rejection_names_required_and_optional_inputs(tmp_path: Pat
     settings["continuations"][0]["optional"] = ["任意の観点"]
     path = _document(tmp_path, "followup-fields", settings)
     _, prompt, _, _ = launch_requests.task_document_request(str(path), {"対象": "成果"})
-    with pytest.raises(ActionableError, match="宣言外の項目・行=.*未定義") as rejected:
+    with pytest.raises(ActionableError, match="要る入力がありません: 追加の対象") as rejected:
         launch_requests.continuation_prompt(prompt, instruction="追加確認", extra_params={"未定義": "説明"})
     assert "追加の対象" in rejected.value.next_action
     assert "任意で渡せる項目: 任意の観点" in rejected.value.next_action
 
 
-@pytest.mark.parametrize("inputs, expected", [({}, "必須入力が欠け"), ({"対象": "x", "説明": "y"}, "宣言していない")])
-def test_frontmatter_inputs_are_checked_before_launch(tmp_path: Path, inputs: dict, expected: str) -> None:
+def test_frontmatter_inputs_are_checked_before_launch(tmp_path: Path) -> None:
     path = _document(tmp_path, "input-check", _settings())
-    with pytest.raises(ValueError, match=expected):
-        launch_requests.task_document_request(str(path), inputs)
+    with pytest.raises(ValueError, match="必須入力が欠け"):
+        launch_requests.task_document_request(str(path), {})
+    _, prompt, _, _ = launch_requests.task_document_request(str(path), {"対象": "x", "説明": "y"})
+    assert "説明: y" in prompt
 
 
 def _conditional_settings() -> dict:
@@ -101,7 +102,6 @@ def test_conditional_required_inputs_are_checked_before_launch(tmp_path: Path, i
 
 
 def test_conditional_required_inputs_reach_generated_input_contract(tmp_path: Path) -> None:
-    """起動側の入力契約へ、条件と条件付きの必須入力名を生成する。"""
     path = _document(tmp_path, "conditional-check", _conditional_settings())
     body = task_documents.input_contract_body(path)
     assert "- 条件付きの必須入力名（`担当種別`が`統合あり`の時）: `記録`" in body.splitlines()

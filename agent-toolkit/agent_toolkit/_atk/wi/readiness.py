@@ -35,13 +35,10 @@ from agent_toolkit._git import remote as _git_remote
 type RepairKind = Literal["frontmatter"]
 
 RELEASE_WAIT_LIMIT = datetime.timedelta(days=7)
-"""期日からこの時間が過ぎたら、公開を待たずに確認を候補に出す。
-
-別の場所からの公開を取得していない時や、公開の前にcommitを作り直した時は、手元の判定が公開待ちのまま変わらない。
-pyfltr: allow-comment
+"""別の場所からの公開を取得していない時や、公開の前にcommitを作り直した時は、手元の判定が公開待ちのまま変わらない。
+pyfltr: allow-comment(判断の理由)
 """
 RELEASE_WAIT = "release-pending"
-"""公開後の確認が、元の実装の公開を待つ理由。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -80,11 +77,9 @@ class ReadinessResult:
     release_waits: frozenset[str] = frozenset()
     internal_prerequisites: tuple[tuple[str, tuple[str, ...]], ...] = ()
     startable_together: frozenset[str] = frozenset()
-    """内部の先行を待つWIのうち、自分も先行の全ても`inbox`で、1組で割り当てれば始められるもの。  pyfltr: allow-comment"""
 
     @functools.cached_property
     def blocked_reasons(self) -> dict[str, str]:
-        """CLI既定の理由の優先順を維持する。後の更新が優先。  pyfltr: allow-comment"""
         internal = set(self.internal_dependency_waits)
         reasons = {
             filename: "dependency-unmet-internal" if filename in internal else "dependency-unmet-external"
@@ -123,10 +118,9 @@ def _normalized_repo_or_none(
     value: str | None,
     resolver_cache: dict[str, str | None] | None = None,
 ) -> str | None:
-    """対象リポジトリを正規化する。解析できない値はNoneを返す。
-
-    frontmatterが破損したエントリや対象リポジトリ未設定のエントリが1件でもあると
-    キュー全体の読み込みが失敗するため、そのエントリだけを依存判定の対象外にする。
+    """解析できない値はNoneを返す。
+    frontmatterが破損したエントリや対象リポジトリ未設定のエントリが1件でもあるとキュー全体の読み込みが失敗するため、
+    そのエントリだけを依存判定の対象外にする。 pyfltr: allow-comment(判断の理由)
     """
     if not value:
         return None
@@ -180,7 +174,6 @@ def _queue_entry(
 
 
 def _observation_until(data: dict[str, object]) -> datetime.datetime | None:
-    """反映や再実装の追記で待ちを解けるよう、観測待ちをWIの冷却期限には書き込まない。  pyfltr: allow-comment"""
     value = observation_record.of(data)
     if value is None or not value.observing:
         return None
@@ -246,10 +239,6 @@ def _dependency_names(
 def _release_checks(
     names: Iterable[str], metadata_of: Callable[[str], Mapping[str, object]], *, own: str | None = None
 ) -> list[str]:
-    """WIから分けた公開後の確認の名前を、確認からさらに分けた先まで返す。  pyfltr: allow-comment
-
-    `own`は待つ側のWIで、自分とその先を待たないよう、そこでたどるのをやめる。
-    """
     pending = list(names)
     seen = {own, *pending}
     found = []
@@ -268,12 +257,6 @@ def _has_explicit_dependencies(entry: QueueEntry) -> bool:
 
 
 def applicable_cooldown_until(kind: str | None, value: object) -> datetime.datetime | None:
-    """保存された再処理抑制期限のうち、冷却期限として適用できる日時を返す。
-
-    期限を適用するのはAWIだけとする。UWIはユーザーの判断を待つ項目であり、時間経過で解消する待機へ変えない。
-    AWI以外の種別、空・解析不能・タイムゾーンなしの値では`None`を返す。
-    着手可否判定と`atk serve`の画面用の期限はこの判定を共有し、日時の解析だけを再利用して種別の条件を省かない。
-    """
     return display_time.parse_aware(value) if kind == WI_TYPE_AWI else None
 
 
@@ -310,7 +293,6 @@ def _startable_together(
     wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]],
     inbox: set[tuple[str, str | None]],
 ) -> set[tuple[str, str | None]]:
-    """先行が既に処理中のWIは、その担当が終えるまで始められないため除く。  pyfltr: allow-comment"""
     together = internal_waits & inbox
     while removed := {
         key
@@ -344,7 +326,6 @@ def active_dependency_names(
 def snapshot_from_index(
     entries: list[IndexedEntry], *, resolver_cache: dict[str, str | None] | None = None
 ) -> tuple[_wi_entries.EntryRecord, ...]:
-    """自動処理の対象でない項目の本文は、依存先と判明するまで読み込まない。  pyfltr: allow-comment"""
     active = [entry for entry in entries if entry.state in WI_PROCESSABLE_STATES]
     dependency_names = active_dependency_names((entry.metadata for entry in active), resolver_cache=resolver_cache)
     metadata = {entry.path.name: entry.metadata for entry in entries}
@@ -404,7 +385,6 @@ def _legacy_dependency_is_satisfied(
 
 
 def _cycle_members(graph: dict[str, tuple[str, ...]]) -> set[str]:
-    """依存グラフ内で循環に属する全項目名を返す。"""
     visiting: set[str] = set()
     visited: set[str] = set()
     cyclic: set[str] = set()
@@ -445,8 +425,6 @@ def _dependency_targets(
 
 
 class _PublishedPrecedents:
-    """先行の実装が公開済みかを見分ける。登録とgitは、当たり得る先行がある時だけ読む。  pyfltr: allow-comment"""
-
     def __init__(self, branch_settings: _wi_branches.Registry | None, resolver_cache: dict[str, str | None]) -> None:
         self._given_branches = branch_settings
         self._resolver_cache = resolver_cache
@@ -464,11 +442,6 @@ class _PublishedPrecedents:
         return _wi_branches.registry() if self._given_branches is None else self._given_branches
 
     def satisfied(self, entry: QueueEntry, target: QueueEntry) -> bool:
-        """後続が先行の採用を待たずに始められるかを返す。
-
-        `--recheck`を付けた後続は、先行の観測の結果を待つため対象にしない。
-        別のリポジトリの先行は、公開されても後続のリポジトリで使えるとは限らないため対象にしない。  pyfltr: allow-comment
-        """
         if target.kind != WI_TYPE_AWI or not deferred_merge.observation_only(target.text):
             return False
         if WI_COOLDOWN_RECHECK_KEY in (parse_frontmatter(entry.text) or ({}, ""))[0]:
@@ -482,11 +455,7 @@ class _PublishedPrecedents:
         )
 
     def awaits_release(self, entry: QueueEntry, source: QueueEntry | None, now: datetime.datetime) -> bool:
-        """公開後の確認が、採用された元のAWIの実装の公開を待つかを返す。
-
-        手元で確かめられない時まで待たせると、確認が候補に出なくなる。リポジトリか系統の取得済みrefか対応commitがなければ待たせない。
-        pyfltr: allow-comment
-        """
+        """手元で確かめられない時まで待たせると、確認が候補に出なくなる。 pyfltr: allow-comment(判断の理由)"""
         if source is None:
             return False
         original = (parse_frontmatter(source.text) or ({}, ""))[0]
@@ -512,7 +481,6 @@ def _repository_comparison_names(
     dependency_map: dict[str, tuple[str, ...] | None],
     dependency_names: set[str],
 ) -> tuple[set[str], set[str]]:
-    """同名候補の優先には依存元も、旧repo指定の照合には依存先だけが必要。  pyfltr: allow-comment"""
     counts = Counter(entry.filename for entry in (*all_active, *terminal) if entry.filename in dependency_names)
     ambiguous = {name for name, count in counts.items() if count > 1}
     names = set(ambiguous)
@@ -556,10 +524,6 @@ def calculate_readiness(
         return {} if record is None else record.metadata
 
     def effective_dependencies(entry: QueueEntry) -> tuple[str, ...] | None:
-        """`--recheck`で先行の観測の結果を待つ後続には、先行が分けた公開後の確認のうち終わっていないものを足す。
-
-        保存した`depends_on`だけを読むと、確認を分けた後に足した後続が、先行の採用だけで動き出す。  pyfltr: allow-comment
-        """
         dependencies = _effective_dependencies(entry, resolver_cache)
         if not dependencies or WI_COOLDOWN_RECHECK_KEY not in (parse_frontmatter(entry.text) or ({}, ""))[0]:
             return dependencies

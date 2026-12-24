@@ -106,10 +106,6 @@ def test_announced_result_does_not_end_a_later_wait(wait_environment, tmp_path, 
 
 
 def test_the_next_action_of_an_end_is_recorded_for_the_supervisor(wait_environment, tmp_path, monkeypatch, capsys):
-    """process-loopのスーパーバイザーが担当の終了を伝えるため、`atk agents wait`の呼び出し元と同じ次の操作が待機記録に残る。
-
-    pyfltr: allow-comment
-    """
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
     _publish(wait_environment, "session-1")
     monkeypatch.setattr(continuation_wait, "continuation_wait_seconds", lambda *_args, **_kwargs: 5)
@@ -122,7 +118,6 @@ def test_the_next_action_of_an_end_is_recorded_for_the_supervisor(wait_environme
 
 
 def test_failed_end_records_only_the_masked_delivery_diagnostic(wait_environment, tmp_path, capsys):
-    """失敗の終了は、配送の判断に要る項目だけを待機記録に残し、例外の文面と本文は残さない。  pyfltr: allow-comment"""
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
     error = {
         "message": "Codex App Server is not running: token=sk-test-secret-value-1234567890",
@@ -190,10 +185,6 @@ def test_wait_stopped_before_the_output_announces_once(wait_environment, tmp_pat
 
 
 def test_wait_stopped_between_the_output_and_the_journal_announces_again(wait_environment, tmp_path, monkeypatch, capsys):
-    """出力の後・記録の前に止まった案内は失わず、
-
-    次の待機がもう一度案内する（at-least-onceで許す重複）。  pyfltr: allow-comment
-    """
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
     original = _publish(wait_environment, "session-1")
     with monkeypatch.context() as patch:
@@ -282,7 +273,6 @@ def test_successor_receives_a_result_the_stopped_predecessor_did_not_output(wait
 
 
 def test_transfer_after_the_predecessor_read_announces_once_across_recipients(wait_environment, tmp_path, monkeypatch, capsys):
-    """前任が読んだ後・案内の確定前に移譲されると、前任は案内せず、後任が1回だけ案内する。  pyfltr: allow-comment"""
     former = shared_layout.results_directory("former-root", tmp_path)
     _write_own_status(former, [{"session_id": "child", "status": "running"}])
     original = _publish(former, "child")
@@ -312,10 +302,6 @@ def test_transfer_after_the_predecessor_read_announces_once_across_recipients(wa
 def test_second_transfer_after_a_recorded_but_undeleted_result_does_not_repeat_it(
     wait_environment, tmp_path, monkeypatch, capsys
 ):
-    """A→Bの後にBが記録して原本の削除前に止まり、
-
-    B→Cと移譲しても、Cは案内し直さず原本を消すだけにする。  pyfltr: allow-comment
-    """
     original = _publish(shared_layout.results_directory("former-root", tmp_path), "child")
     source = ("former-root", "root.json")
     delegation_ownership.move("child", previous="former-root", successor="middle", source=source, root=tmp_path)
@@ -337,10 +323,6 @@ def test_second_transfer_after_a_recorded_but_undeleted_result_does_not_repeat_i
 
 @pytest.mark.parametrize("held", ["result", "journal"])
 def test_wait_returns_at_the_timeout_while_another_process_holds_a_lock(wait_environment, tmp_path, monkeypatch, capsys, held):
-    """別プロセスが結果か案内の記録のロックを持つ間も`--timeout`で戻り、
-
-    原本を残して次の待機で案内する。  pyfltr: allow-comment
-    """
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 1)
     _write_own_status(wait_environment, [{"session_id": "lane", "status": "running"}])
     original = _publish(wait_environment, "lane", agent_message="レーンの結果")
@@ -457,7 +439,6 @@ atk.main(sys.argv[2:])
 
 
 def _delivered_text(stdout: str) -> str:
-    """呼び出し元へ届いた出力と、出力が参照するファイルの内容をつなげて返す。  pyfltr: allow-comment"""
     referenced = [
         pathlib.Path(token).read_text(encoding="utf-8")
         for token in re.findall(r"/[^\s\"'`（）、。]+", stdout)
@@ -468,10 +449,6 @@ def _delivered_text(stdout: str) -> str:
 
 @pytest.mark.parametrize("kind", ["result", "notice"])
 def test_cli_wait_stopped_right_after_the_journal_has_already_delivered_the_row(wait_environment, tmp_path, kind):
-    """エージェント環境のCLIが記録の確定直後に止まっても、案内の行は既に呼び出し元の標準出力へ届いている。
-
-    `atk`の自動保存が標準出力を受け取って終了時に書く形では、ここで止まると記録だけが残り案内を失う。  pyfltr: allow-comment
-    """
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
     if kind == "result":
         original = _publish(wait_environment, "session-1", agent_message="届くべき本文")
@@ -507,10 +484,6 @@ def test_cli_wait_stopped_right_after_the_journal_has_already_delivered_the_row(
 
 
 def test_windows_lock_contention_on_a_result_keeps_it_for_the_next_wait(wait_environment, monkeypatch, capsys):
-    """Windowsの非ブロック取得は競合をEACCESで返す。
-
-    期限付きの取得はこれも打ち切りとして扱い、原本を残す。  pyfltr: allow-comment
-    """
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
     original = _publish(wait_environment, "session-1")
     acquire = file_lock._acquire_lock_impl
@@ -533,10 +506,6 @@ def test_windows_lock_contention_on_a_result_keeps_it_for_the_next_wait(wait_env
 
 
 def test_a_locked_journal_of_another_root_does_not_hold_back_free_results(wait_environment, tmp_path, capsys):
-    """移譲で引き取った別rootの記録のロックを別プロセスが持つ間も、
-
-    自分のrootの結果はその待機で案内する。  pyfltr: allow-comment
-    """
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
     own = _publish(wait_environment, "session-1", agent_message="空いている側の本文")
     moved = _publish(shared_layout.results_directory("former-root", tmp_path), "child", agent_message="競合する側の本文")

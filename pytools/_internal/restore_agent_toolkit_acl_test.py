@@ -31,7 +31,6 @@ def test_nothing_to_repair_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None
 
 @pytest.mark.parametrize("elevated", [False, True])
 def test_blocked_items_fail_with_next_step(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, elevated: bool) -> None:
-    """戻せない項目は理由とともに失敗とし、非昇格の実行では昇格した`update-dotfiles`の実行を案内する。"""
     first, second = tmp_path / "services", tmp_path / "managed-temp"
     _repair(
         monkeypatch,
@@ -50,7 +49,6 @@ def test_blocked_items_fail_with_next_step(monkeypatch: pytest.MonkeyPatch, tmp_
 
 
 def test_many_blocked_items_show_count_and_first_items(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """戻せない項目が多い場合は、全件数と先頭の項目だけを失敗に示す。"""
     blocked = tuple((tmp_path / f"item-{index}", "アクセスが拒否されました。") for index in range(8))
     _repair(monkeypatch, windows_security.InheritanceRepair(blocked=blocked))
     monkeypatch.setattr(_step.windows_security, "is_elevated", lambda: False)

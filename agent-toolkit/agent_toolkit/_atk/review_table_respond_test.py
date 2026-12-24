@@ -1,5 +1,3 @@
-"""review table respondの契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -222,7 +220,6 @@ def test_respond_rejects_invalid_row_id_without_changing_table(tmp_path: pathlib
 
 
 def test_respond_rejects_row_id_with_legacy_key(tmp_path: pathlib.Path) -> None:
-    """row-idと従来の部分複合キーは同時指定できない。"""
     path = tmp_path / "review.tsv"
     table.init(path)
     table.add(path, "1", _TRACK, "module.py:10", "指摘")

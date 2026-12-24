@@ -133,8 +133,6 @@ def _fake_win_error(code: int) -> OSError:
 
 
 class TestSetLinkTimes:
-    """Win32 API失敗時の診断とハンドル解放を検証する。"""
-
     def test_create_file_failure_raises_last_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         invalid_handle = ctypes.c_void_p(-1).value
         kernel32 = _FakeKernel32(invalid_handle, 1)

@@ -39,7 +39,7 @@ description: >
   広い範囲の試験（`make test`など）は手元で実行せず、候補のCIに任せる。
   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
 - 初回の実行レビューの前に、未commitの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`を実行し、成功記録をレビューへ渡す。
-  レビュー指摘の修正をcommitしたら、`atk lane submit`の前に実行し直す。
+  レビュー指摘の修正や統合先の取り込みの後は、実行し直さず`atk lane submit`へ進む（引き渡しの枝のCIが同じ検査を動かす）。
   別の検査や別のHEADの成功では代えられず、依頼文が全体検証をCIに任せていても省けない。
 - 公開する担当は、`make sync`・`function-hooks-types`・`claude-plugin-validate`の3つを、pushの前に実行する。
   CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや統合時の検証の合格では代えられない。
@@ -64,6 +64,8 @@ description: >
 公開直後の自作パッケージの版へ上げるときは、両方の除外を確かめる。
 GitHub Actionsのハッシュピンだけなら `make update-actions` を使い、それ以外はスコープ外の差分混入を防ぐため `Makefile` の `update` と子targetが依頼対象を含むときだけ `make update` を候補にする。
 両uvロックの更新後は `ci-deps-check` でコンテナー内の導入を確かめ、`prek autoupdate`、`mise lock`、`pinact` へ進み、Rustのロックは `Cargo.toml` 制約内で更新してfmt・clippy・testを実行する。
+通信・通知・認証・保存を任せる依存のメジャー版を上げる時は、既定の時限の変化で処理が止まるのを防ぐため、使用箇所と既定値を比べ直す。
+比べる一覧は`docs/development/audit-records-dependencies.md`「実行時の動きを任せる仕組みと公式ガイドの比較：2026年12月24日」にある。
 全体検証の範囲は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」に従う。
 
 ## ホスト本体のバイナリの検索

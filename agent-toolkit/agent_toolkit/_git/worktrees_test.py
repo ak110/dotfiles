@@ -1,5 +1,3 @@
-"""`worktrees.list_worktrees`が実Gitの登録を、Gitの版によらず元の登録と一致する形で復元することを確かめる。"""
-
 import os
 import pathlib
 import shutil
@@ -11,7 +9,6 @@ import pytest
 from agent_toolkit._git import command, worktrees
 from agent_toolkit._testing import git_repository
 
-# Windows CIの「Windows境界テスト」（`pytest -m windows`）で、主作業ツリーの判定を実Gitに対して確かめる。
 pytestmark = pytest.mark.windows
 
 
@@ -142,7 +139,6 @@ def test_lists_bare_repository_and_its_linked_worktree(tmp_path: pathlib.Path) -
     ),
 )
 def test_reports_failure_outside_repository(tmp_path: pathlib.Path) -> None:
-    """Gitリポジトリでない場所では列挙の失敗を例外で返す。"""
     outside = tmp_path / "outside"
     outside.mkdir()
     with pytest.raises(worktrees.WorktreeListError):
@@ -176,7 +172,6 @@ def test_owning_worktree(tmp_path: pathlib.Path) -> None:
     ],
 )
 def test_main_worktree_path_strips_git_suffix_in_git_format(common_dir: str, expected: str) -> None:
-    """Gitが返す`/`区切りの共通ディレクトリから`.git`を除く。WindowsのPath表現へ変換する前に除くため区切り文字に依存しない。"""
     assert worktrees.main_worktree_path(common_dir) == pathlib.Path(expected)
 
 

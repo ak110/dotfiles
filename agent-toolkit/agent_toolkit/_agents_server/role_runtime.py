@@ -1,5 +1,3 @@
-"""起動時の実装と後から読む役割資源のバージョンを、起動前の失敗診断へ対応付ける。"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -27,7 +25,6 @@ class RuntimeCode:
         return cls(root, manifest_version(root))
 
     def check_role[T](self, stage: str, document: pathlib.Path, operation: Callable[[], T]) -> T:
-        """役割検査の失敗に稼働実装と役割資源のバージョンを添え、両方を取得できて一致しない場合は再接続か新プロセスからの回復を案内する。"""
         try:
             return operation()
         except (ActionableError, OSError, UnicodeError, ValueError) as error:

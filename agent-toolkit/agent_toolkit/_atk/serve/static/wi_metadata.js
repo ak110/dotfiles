@@ -1,4 +1,3 @@
-// WI詳細のキーと値の欄。 pyfltr: allow-comment
 import {formatCliTime, identifierElement} from "./common.js";
 import {linkWiReferences, wiLink} from "./wi_reference.js";
 import {FRONTMATTER_EXCLUDED_KEYS, ownerText, repositoryName} from "./wi_state.js";
@@ -47,7 +46,6 @@ function appendMetadataItem(metadata, label, value, entry) {
     definition.textContent = repositoryName(entry?.target_repo_id || value, value);
     definition.title = value;
   } else {
-    // pyfltr: allow-comment 空白を含まない英数字だけの値（日時・ホスト名・キーなど）は識別子として途中で折らない。
     const text = formatMetadataValue(value);
     if (/^[\x21-\x7e]+$/.test(text)) definition.append(identifierElement(text));
     else definition.textContent = text;
@@ -57,7 +55,6 @@ function appendMetadataItem(metadata, label, value, entry) {
   metadata.append(item);
 }
 
-// pyfltr: allow-comment キーと値の欄は`atk wi show`が出すfrontmatterと同じ値（日時は保存された形）で示す。
 export function renderMetadata(entry, metadata) {
   metadata.replaceChildren();
   if (entry.answered === true || entry.answered === false) {

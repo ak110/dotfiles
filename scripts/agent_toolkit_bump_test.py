@@ -518,14 +518,11 @@ raise SystemExit(ns["main"](["--plugin", sys.argv[2], "patch"]))
 
 
 class TestWriteVersion:
-    """manifest同時更新のテスト。"""
-
     def test_marketplace_mismatch_does_not_modify_plugin(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path,
     ) -> None:
-        """marketplace検証失敗時、plugin.jsonを部分更新しない。"""
         plugin_manifest = tmp_path / "plugin.json"
         marketplace_manifest = tmp_path / "marketplace.json"
         plugin_manifest.write_text(json.dumps({"version": "0.1.0"}) + "\n", encoding="utf-8")
@@ -563,7 +560,6 @@ class TestResolveBaseVersion:
         assert bump.resolve_base_version(self._TARGET) is None
 
     def test_prefers_upstream_branch(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """上流ブランチを解決できる場合はそちらを採用する。"""
         monkeypatch.setattr(
             bump,
             "_read_version_at",
@@ -572,7 +568,6 @@ class TestResolveBaseVersion:
         assert bump.resolve_base_version(self._TARGET) == ("1.0.0", "@{u}")
 
     def test_falls_back_to_origin_head(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """上流ブランチを解決できない場合はorigin/HEADを使う。"""
         monkeypatch.setattr(bump, "_read_version_at", self._fake_reader({"origin/HEAD": "0.9.0"}))
         assert bump.resolve_base_version(self._TARGET) == ("0.9.0", "origin/HEAD")
 

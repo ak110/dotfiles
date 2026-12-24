@@ -41,10 +41,10 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert data["supervisor"]["oldest_pending_age_seconds"] == 1800
 
     assert data["windows"]["30m"]["adopted_total"] == 2
-    assert data["windows"]["30m"]["adopted_non_merge"] == 2
+    assert data["windows"]["30m"]["adopted_regular"] == 2
     assert data["windows"]["30m"]["rotations"] == 1
     assert data["windows"]["3h"]["adopted_total"] == 3
-    assert data["windows"]["3h"]["adopted_non_merge"] == 2
+    assert data["windows"]["3h"]["adopted_regular"] == 2
     assert data["windows"]["3h"]["rotations"] == 1
 
     assert data["queue"] is not None and data["queue"]["repositories"] is not None
@@ -72,7 +72,7 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
 
     text = snapshot.format_text(data)
     assert f"スーパーバイザー: このホスト（{data['supervisor']['host']}）で停止（第2世代" in text
-    assert "非マージ採用 2件（要望0・不具合0・種別なし2、全採用 3件、" in text
+    assert "採用 2件（要望0・不具合0・種別なし2、束ねた代表と公開後の確認を含めて 3件、" in text
     assert "- github.com/ak110/dotfiles: 未割当1件、レーンに割り当て済み2件。レーン 使用中3/上限1（" in text
     assert "レーンごとの工程:\n- lane-01 " in text
     assert "未達積残 2件（最古 30分前）" in text
@@ -80,7 +80,6 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
 
 
 def test_queue_separates_unstarted_ready_from_processing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """所有の記録がない処理中の項目は再開の区分に数え、未割当には数えない。  pyfltr: allow-comment"""
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
@@ -102,10 +101,6 @@ def test_queue_separates_unstarted_ready_from_processing(tmp_path: pathlib.Path,
 
 
 def test_merge_items_of_another_publisher_wait_apart(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """公開担当が別の場所のリポジトリのマージ用AWIは、未割当と滞留に数えず、公開担当の取り込み待ちとして別に示す。
-
-    pyfltr: allow-comment
-    """
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
@@ -167,13 +162,12 @@ def test_missing_merge_file_keeps_adoption_counts(tmp_path: pathlib.Path, capsys
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
     (notes / "2026/12/20261207-100100-001.md").unlink()
-    # 同時採用の直前までを見る。通常とマージ用が各1件。  pyfltr: allow-comment
     at = now - 1000
     window = snapshot.collect(tmp_path / "missing-sup", notes, now=at)["windows"]["3h"]
-    assert (window["adopted_non_merge"], window["adopted_total"]) == (1, 2)
+    assert (window["adopted_regular"], window["adopted_total"]) == (1, 2)
     loop_cli.print_throughput(notes, at)
     assert (
-        "直近3時間 1件、直近30分 1件（直近3時間の内訳は要望0・不具合0・種別なし1、マージ用AWIを含めると2件）"
+        "直近3時間 1件、直近30分 1件（直近3時間の内訳は要望0・不具合0・種別なし1、束ねた代表と公開後の確認を含めると2件）"
         in capsys.readouterr().out
     )
 
@@ -181,7 +175,6 @@ def test_missing_merge_file_keeps_adoption_counts(tmp_path: pathlib.Path, capsys
 def test_snapshot_and_status_count_adoptions_with_one_definition(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """同じ採用履歴で、snapshotとstatusの採用件数と内訳が一致する（UWIとマージ用AWIの扱いを含む）。  pyfltr: allow-comment"""
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
@@ -194,10 +187,10 @@ def test_snapshot_and_status_count_adoptions_with_one_definition(
     long, short = data["windows"]["3h"], data["windows"]["30m"]
     kinds = process_loop_status.kinds_text(long["adopted_kinds"])
     assert (
-        f"採用（マージ用AWIを除く）: 直近3時間 {long['adopted_non_merge']}件、直近30分 {short['adopted_non_merge']}件"
-        f"（直近3時間の内訳は{kinds}、マージ用AWIを含めると{long['adopted_total']}件）"
+        f"採用: 直近3時間 {long['adopted_regular']}件、直近30分 {short['adopted_regular']}件"
+        f"（直近3時間の内訳は{kinds}、束ねた代表と公開後の確認を含めると{long['adopted_total']}件）"
     ) in status_text
-    assert long["adopted_total"] != long["adopted_non_merge"], "マージ用AWIの除外が働く履歴で比べる"
+    assert long["adopted_total"] != long["adopted_regular"], "束ねた代表の除外が働く履歴で比べる"
 
 
 def test_recently_integrated_lanes_are_listed_with_timeline(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -248,7 +241,7 @@ def test_collect_fail_open_when_missing(tmp_path: pathlib.Path, monkeypatch: pyt
     assert data["supervisor"]["running"] is False
     assert data["supervisor"]["pending_count"] == 0
     assert data["windows"]["3h"]["adopted_total"] is None
-    assert data["windows"]["3h"]["adopted_non_merge"] is None
+    assert data["windows"]["3h"]["adopted_regular"] is None
     assert data["queue"] is None
     assert data["lanes"] == []
     text = snapshot.format_text(data)
@@ -281,8 +274,8 @@ def test_cli_parser_and_cmd_snapshot_json(
                 "oldest_pending_age_seconds": None,
             },
             "windows": {
-                "30m": {"adopted_total": 0, "adopted_non_merge": 0, "added": 0, "rotations": 0},
-                "3h": {"adopted_total": 0, "adopted_non_merge": 0, "added": 0, "rotations": 0},
+                "30m": {"adopted_total": 0, "adopted_regular": 0, "added": 0, "rotations": 0},
+                "3h": {"adopted_total": 0, "adopted_regular": 0, "added": 0, "rotations": 0},
             },
             "queue": None,
             "lanes": [],
@@ -310,7 +303,6 @@ def test_unreadable_lane_registration_makes_lanes_unknown(tmp_path: pathlib.Path
 @pytest.mark.parametrize(
     ("pending", "expected"),
     [
-        # 2026-12-08 00:51の滞留: 交代でlast_wake_atが進んでも最古の項目の経過で途絶が分かる。  pyfltr: allow-comment
         (
             [
                 {"id": "audit-1", "audit": "なし", "quiet": True, "queued_at": 0.0},
@@ -318,7 +310,6 @@ def test_unreadable_lane_registration_makes_lanes_unknown(tmp_path: pathlib.Path
             ],
             4700,
         ),
-        # 伝言の無い監査結果だけが残る状態は途絶でない。  pyfltr: allow-comment
         ([{"id": "audit-1", "audit": "なし", "quiet": True, "queued_at": 0.0}], None),
     ],
 )
@@ -331,10 +322,6 @@ def test_oldest_pending_age_counts_only_items_to_deliver(
 
 
 def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """回収で所有登録と報告が消えたレーンも、events/の返却の「報告:」の行から直近3時間の統合に数える。  pyfltr: allow-comment
-
-    2026-12-08 09:49、09:06と09:44に統合したレーンが回収の後に一覧から消え、律速の判定に所要を添えられなかった。
-    """
     now = 1_796_640_000
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
@@ -376,7 +363,6 @@ def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path
 
 
 def test_retired_lane_without_metrics_shows_unrecorded_counts(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """統合の報告だけが残る回収済みレーンは、統合時刻を示し、レビューの回数を未記録とする。  pyfltr: allow-comment"""
     now = 1_796_640_000
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
@@ -438,7 +424,6 @@ def test_partially_integrated_lane_with_remaining_wis_is_counted_as_active(
 def test_integrating_lane_after_releasing_leases_is_counted_as_active(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """2026-12-08、統合中でWIのリースを外したレーンが「レーン: 0本」に数えられなかった。  pyfltr: allow-comment"""
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
@@ -466,7 +451,6 @@ def test_integrating_lane_after_releasing_leases_is_counted_as_active(
 
 
 def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathlib.Path) -> None:
-    """未達の伝言が0件でも、単独で起こす期限を過ぎた定期の仕事を配送と同じ定義で示す。  pyfltr: allow-comment"""
     interval = periodic.JOBS[0].interval
     standalone = interval + supervisor_records.DELIVERY_DEADLINE_SECONDS
     origin = 1000.0
@@ -538,7 +522,6 @@ def test_unresolved_wake_is_not_an_overdue_unsent_item(tmp_path):
 
 
 def test_scan_reads_the_shared_analysis_without_writing_it(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`cache_path`を渡さなくても、`atk wi list`などが保存した解析結果を読み、照会では書かない。  pyfltr: allow-comment"""
     cache = tmp_path / "state" / "wi-entry-index.json"
     monkeypatch.setattr(entry_index, "default_cache_path", lambda: cache)
     path = tmp_path / "2026" / "12" / "20261207-100000-001.md"

@@ -8,7 +8,6 @@ from agent_toolkit._testing.git_repository import commit_all, git_output, init_r
 def _merge_two_lanes(
     tmp_path: pathlib.Path, base: dict[str, str], first: dict[str, str | None], second: dict[str, str | None]
 ) -> tuple[pathlib.Path, str]:
-    """統合先から2つのレーンを分け、両方を合成した候補をHEADにする。  pyfltr: allow-comment"""
     repo = init_repository(tmp_path / "repo", initial_branch="main")
     for relative, text in base.items():
         (repo / relative).parent.mkdir(parents=True, exist_ok=True)

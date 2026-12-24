@@ -1,5 +1,3 @@
-"""スーパーバイザーの起こしの組み立てと、担当へ渡るまでの追跡。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import re
@@ -39,12 +37,9 @@ _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MUL
 
 
 def _urgent(item: PendingItem) -> bool:
-    """届いたらすぐに起こす項目か。  pyfltr: allow-comment
-
-    急がないのは、正常に終わった担当、重要の印のない監査の結果、CI失敗の登録を除く定期の仕事の結果だけである。
-
-    通知は委譲元の判断が要る事項に限る契約なので、終了と同じ回収で届いた通知も急ぐ。
+    """通知は委譲元の判断が要る事項に限る契約なので、終了と同じ回収で届いた通知も急ぐ。
     レーンの仕上がり（`報告:`の行）を示す終了は、回収と次の割り当てを待たせるため急ぐ。
+    pyfltr: allow-comment(判断の理由)
     """
     if "audit" in item:
         return AUDIT_URGENT in item["audit"]
@@ -63,13 +58,10 @@ def _urgent(item: PendingItem) -> bool:
 
 
 def _can_wait(item: PendingItem, now: float) -> bool:
-    """急がない項目で、まだ単独で起こす期限に達していないか。  pyfltr: allow-comment"""
     return now - float(item.get("queued_at", now)) < DELIVERY_DEADLINE_SECONDS and not _urgent(item)
 
 
 class Wakes(Inbox):
-    """起こしの組み立てと配送。`Supervisor`が継承する。  pyfltr: allow-comment"""
-
     _accepted_policies: tuple[str, str] | None = None
 
     def _with_policies(self, text: str, attempt: WakeAttempt) -> str:
@@ -86,7 +78,6 @@ class Wakes(Inbox):
         def _stalled_handoff(self, now: float, info: SessionInfo) -> float | None: ...
 
     def _stamp_pending(self, now: float) -> None:
-        """溜まった時刻を持たない項目へ今の時刻を付ける。配送の期限と監査役の途絶の判定に使う。  pyfltr: allow-comment"""
         stamped = False
         for item in self.state.pending:
             if "queued_at" not in item:
@@ -100,7 +91,6 @@ class Wakes(Inbox):
         return bool(stamps) and now - min(stamps) >= DELIVERY_DEADLINE_SECONDS
 
     def _settle_wakes(self, now: float) -> None:
-        """待っている伝言を担当のDBへ1回だけ足し、渡ったか渡らなかったかが決まったものを反映する。  pyfltr: allow-comment"""
         for ident, attempt in list(self.state.wake_attempts.items()):
             try:
                 delivery = self.ops.deliver(attempt["session"], ident, attempt["text"])
@@ -119,12 +109,12 @@ class Wakes(Inbox):
             st.undelivered, st.undelivered_at = 0, None
             self._accept_wake(attempt)
         else:
-            # 確かめられない結果が続く会話も、伝言を受け取れないとみなす。  # pyfltr: allow-comment
             st.undelivered = UNDELIVERED_LIMIT if delivery == Delivery.GONE else st.undelivered + 1
             st.undelivered_at = now
             print(f"WARNING process-loop: 伝言を{attempt['session']}へ渡せなかった（{delivery}、配送ID: {ident}）", flush=True)
         if delivery == Delivery.UNCONFIRMED:
-            # 知らせと交代の知らせは、繰り返しても害がないため残し、元の項目を直接示し続ける。  # pyfltr: allow-comment
+            # 知らせと交代の知らせは、繰り返しても害がないため残し、元の項目を直接示し続ける。
+            # pyfltr: allow-comment(判断の理由)
             notices = {item["id"] for item in st.pending if "unconfirmed" in item}
             attempt["items"] = [item for item in attempt["items"] if item not in notices]
             if attempt["items"] or attempt["periodic"] or attempt["cutoff"] is not None:
@@ -135,7 +125,9 @@ class Wakes(Inbox):
         self._save()
 
     def _report_unconfirmed(self, ident: str, attempt: WakeAttempt, now: float) -> None:
-        """送り直すと2回処理されうるため、処置の有無をオーケストレーターに確かめさせる。  pyfltr: allow-comment"""
+        """送り直すと2回処理されうるため、処置の有無をオーケストレーターに確かめさせる。
+        pyfltr: allow-comment(判断の理由)
+        """
         name = f"unconfirmed-{ident.rpartition('-')[2][:12]}"
         item: PendingItem = {
             "id": name,
@@ -151,7 +143,6 @@ class Wakes(Inbox):
         self.state.pending.append(item)
 
     def _wake_expired(self, now: float) -> bool:
-        """動いていない会話が、伝言を受け取らないまま期限に達したか。  pyfltr: allow-comment"""
         expired = False
         for attempt in self.state.wake_attempts.values():
             if attempt["idle_since"] is None:
@@ -161,20 +152,13 @@ class Wakes(Inbox):
         return expired
 
     def _wake(self, now: float, info: SessionInfo, *, in_turn: bool = False) -> Outcome:
-        """前の伝言が渡るまでは足さない。  pyfltr: allow-comment
-
-        `in_turn`は会話が実行中（モデルのturnの途中か結果の保留中）の送信。
-        """
         st = self.state
         assert st.orchestrator is not None
         if st.wake_attempts:
             return "continue"
         items = list(st.pending)
-        # 監査役の結果は返却の本文を含むので末尾に置く。  # pyfltr: allow-comment
-        # 画面は最初の監査の行より前の行を他の項目として数える。  # pyfltr: allow-comment
-        # 伝言のない結果だけでは起こさない。  # pyfltr: allow-comment
-        # 急がない項目も、期限までは単独で起こさず、他の契機の伝言に添える。  # pyfltr: allow-comment
-        # 起こすたびに会話全体を読み直すため、1件ずつ起こすより1回にまとめるほうが安い。  # pyfltr: allow-comment
+        # 起こすたびに会話全体を読み直すため、1件ずつ起こすより1回にまとめるほうが安い。
+        # pyfltr: allow-comment(判断の理由)
         waiting = [item for item in items if _can_wait(item, now)]
         shown: set[str] = set()
         lines = [item_line(item, shown) for item in items if "audit" not in item and item not in waiting]
@@ -211,7 +195,6 @@ class Wakes(Inbox):
         if not lines and not loud:
             return "continue"
         if rotation is not None:
-            # 引き継ぎの全文は起動の依頼に載せたので、この行だけでは起こさない。  # pyfltr: allow-comment
             note = rotation.get("note") or "（無し）"
             if delivered := rotation.get("delivered"):
                 lines.insert(
@@ -255,7 +238,7 @@ class Wakes(Inbox):
             lines.append(unsorted_line(count))
         text = f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines)
         attempt["text"] = self._with_policies(text, attempt)
-        # 足す前に保存し、途中で落ちても同じ配送IDで足し直して1行にする。  # pyfltr: allow-comment
+        # 足す前に保存し、途中で落ちても同じ配送IDで足し直して1行にする。 pyfltr: allow-comment(判断の理由)
         st.wake_sequence += 1
         st.wake_attempts[f"{st.supervisor_id}-wake-{st.wake_sequence}-{uuid.uuid4().hex}"] = attempt
         self._save()
@@ -263,7 +246,6 @@ class Wakes(Inbox):
         return "continue"
 
     def _accept_wake(self, attempt: WakeAttempt) -> None:
-        """渡った伝言を反映する。turnの途中の送信でなければ、新しいturnが始まっている。  pyfltr: allow-comment"""
         st = self.state
         if "policies" in attempt:
             self._accepted_policies = (attempt["session"], attempt["policies"])

@@ -137,7 +137,6 @@ def test_retry_preserves_whole_deadline_after_head_probe_or_lock_recovery(tmp_pa
     ],
 )
 def test_fetch_retries_after_losing_the_ref_race(tmp_path, monkeypatch, interference, options, attempts):
-    """相手がrefを進めたか、ロックを放した後は取り直し、ロックが残る時は待ちを重ねずに失敗する。  pyfltr: allow-comment"""
     monkeypatch.setenv("GIT_DEFAULT_REF_FORMAT", "files")
     remote = git_repository.init_repository(tmp_path / "remote", initial_branch="main", files={"seed": "1"}, commit_message="1")
     repo = tmp_path / "repo"
@@ -149,10 +148,8 @@ def test_fetch_retries_after_losing_the_ref_race(tmp_path, monkeypatch, interfer
     recover = command.stale_lock.recover_after_failure
 
     def recover_after_interference(*args, **kwargs):
-        # 残る時は、保持者が動いていて待ちの上限に達した結果にする。  pyfltr: allow-comment
         if interference == "held":
             return command.stale_lock.Recovery(False)
-        # 失敗したfetchが終わった後、残ったロックを調べる前に、相手が更新を終える順序に固定する。  pyfltr: allow-comment
         lock.unlink(missing_ok=True)
         return recover(*args, **kwargs)
 

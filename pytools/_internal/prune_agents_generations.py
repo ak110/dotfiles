@@ -1,10 +1,3 @@
-"""古い版が起動したagents_serverの管理サービスを終わらせ、使い終わった隔離領域を消す。  pyfltr: allow-comment
-
-この版は管理サービスを使わず、残るとCPUとI/Oを使い続ける。
-止めてよいかの判定と停止は`service_prune`が持ち、本工程は結果の表示だけを持つ。
-process-loopの管理サービスは隔離領域で動いていたため、通常の管理領域とすべての隔離領域を対象にする。
-"""
-
 import logging
 import os
 from pathlib import Path
@@ -49,11 +42,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
 
 def _area(base: Path, directory: Path) -> str:
-    """出力で管理領域を見分ける名前を返す。隔離領域は、世代の記録から名前の元になった配布元を探す。  pyfltr: allow-comment"""
     if directory == base:
         return "通常の管理領域"
     if not directory.is_dir():
-        # pyfltr: allow-comment 削除した領域の索引を開くと、領域を作り直す。
         return f"隔離領域（{directory.name.removeprefix(f'{base.name}-isolated-')[:12]}）"
     try:
         roots = {entry["root"] for entry in GenerationRegistry(directory).generations().values() if entry.get("root")}

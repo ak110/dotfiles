@@ -1,5 +1,3 @@
-"""単独起動の更新スクリプトに、プラグイン管理の依存を持ち込まず起動引数を渡す。pyfltr: allow-comment"""
-
 import os
 import sys
 from pathlib import Path
@@ -25,7 +23,9 @@ def native_launcher() -> Path | None:
 
 
 def launch_uv_arguments(cache: Path | None) -> list[str]:
-    """Codexが照合する配布物に書き込まず、通常のuvキャッシュの整理ともロックを分ける。 pyfltr: allow-comment"""
+    """Codexが照合する配布物に書き込まず、通常のuvキャッシュの整理ともロックを分ける。
+    pyfltr: allow-comment(判断の理由)
+    """
     return [
         "uv",
         "run",

@@ -16,7 +16,6 @@ def test_operations_reads_local_entries_and_detail_without_pull(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """一覧と詳細はGit同期を開始せずローカル内容を返す。"""
     inbox = tmp_path / "inbox"
     inbox.mkdir(parents=True)
     entry = inbox / "entry.md"
@@ -92,7 +91,6 @@ def test_detail_escapes_frontmatter_values(tmp_path: pathlib.Path) -> None:
 def test_uwi_preview_hides_answer_separator_and_preserves_raw_content(
     tmp_path: pathlib.Path, question_type: str, answer: str
 ) -> None:
-    """各質問形式の両プレビューは区切りだけを除き、回答と安全な本文表示・原文を保つ。"""
     content = (
         f"---\ntype: uwi\nquestion_type: {question_type}\nchoices: [選択肢]\n---\n\n"
         "## 質問\n\n質問本文\n\n<!-- 一般のコメント -->\n\n<script>alert(1)</script>\n\n"
@@ -137,7 +135,6 @@ def test_detail_with_empty_frontmatter_renders_body_only(tmp_path: pathlib.Path)
 
 
 def test_operations_sort_entries_by_filename_across_states_and_render_markdown(tmp_path: pathlib.Path) -> None:
-    """一覧を状態横断のファイル名順で返し、詳細本文を安全なHTMLへ整形する。"""
     inbox = tmp_path / "inbox"
     processing = tmp_path / "processing"
     inbox.mkdir()

@@ -206,7 +206,6 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, UnicodeError) as exc:
             print(f"{path}: 入力エラー: {exc}。UTF-8の読書き可能なファイルを指定する", file=sys.stderr)
             result = 2
-    # 後続入力の失敗で一部だけが修正されないよう、全入力の解析・出力生成を先に終える。
     if args.fix and result == 2:
         return result
     for path, content in changes.items():

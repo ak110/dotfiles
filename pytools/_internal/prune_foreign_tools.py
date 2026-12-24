@@ -1,17 +1,5 @@
-r"""dotfilesのmiseが管理するツールと重複する、dotfiles外の導入物を導入元の手順で削除する。
-
-同じ名前の実行ファイルがPATH上に複数あると、PATHの順序や起動経路によって別の導入元の実行ファイルが動き、
-dotfilesの更新や設定が反映されない。miseで管理するツールを実行できる名前に限り、次の導入元を削除する。
-
-- WinGetのportable導入（`%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages`配下とそのLinks）: `winget uninstall --id <ID> --exact`
-- npmのグローバル導入（miseのNodeとは別のprefix）: `npm uninstall --global --prefix <prefix> <パッケージ>`
-- pnpmのstandalone導入（`PNPM_HOME`直下の`pnpm`）: pnpm公式の削除手順どおり`PNPM_HOME`を削除し、
-  Windowsではユーザー環境変数`PNPM_HOME`とユーザーPATHの該当エントリーも除く
-
-管理者権限が必要な導入（Program Filesなど）は自動で削除せず、Windowsでmiseのツールより先にPATHへ現れる場合だけ削除を案内する。
-WindowsはシステムのPATHがユーザーのPATHより前に並ぶため、この順序は対話シェルでも同じである。
-Linuxは対話シェルでmiseを有効化してmiseで管理するツールを先頭に置くため、更新処理のPATHの順序では判定しない。
-削除できなかった導入物は警告して次回の`update-dotfiles`で再試行する。
+r"""Linuxは対話シェルでmiseを有効化してmiseで管理するツールを先頭に置くため、更新処理のPATHの順序では判定しない。
+pyfltr: allow-comment(判断の理由)
 """
 
 import dataclasses
@@ -87,7 +75,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 )
             continue
         if removal.manual_only:
-            # reasonが空でも、npmの起動ファイルは各CLIの導入工程で案内する。
             if removal.reason and (removal.kind, removal.target, str(removal.location)) not in warned:
                 warned.add((removal.kind, removal.target, str(removal.location)))
                 _warn_unconfirmed(removal, name, found)
@@ -130,7 +117,6 @@ def classify(found: Path, name: str, layout: Layout) -> Removal | None:
         if package_id is not None:
             return Removal("winget", package_id, resolved)
     if name in _PNPM_NAMES and _same(found.parent, layout.pnpm_home) and _has_pnpm_binary(layout.pnpm_home):
-        # PNPM_HOMEはディレクトリごと削除するため、pnpm本体と付属物と確認できた項目だけを含む場合に限る。
         try:
             unknown = _unknown_pnpm_home_entries(layout.pnpm_home)
         except OSError as error:
@@ -276,8 +262,6 @@ def _has_pnpm_binary(home: Path) -> bool:
     return any((home / name).is_file() for name in ("pnpm.exe", "pnpm"))
 
 
-# 単体で導入したpnpmの`PNPM_HOME`に置かれる、pnpm本体と付属物の名前（小文字）。
-# `pnpm add --global`の起動ファイルや`pnpm env`のNodeなど、これ以外の項目がある場合はディレクトリを削除しない。
 _PNPM_HOME_ENTRIES = frozenset(
     {
         *(f"{name}{suffix}" for name in ("pnpm", "pnpx") for suffix in ("", ".exe", ".cmd", ".ps1")),
@@ -294,16 +278,13 @@ _SHIM_PACKAGE = re.compile(r"node_modules/((?:@[^/\"'\s]+/)?[^/\"'\s]+)/")
 
 
 def _unknown_pnpm_home_entries(home: Path) -> list[str]:
-    """`PNPM_HOME`直下のうち、pnpm本体と付属物と確認できない項目の名前を返す。読めない場合はOSErrorを送出する。"""
     names = sorted(entry.name for entry in home.iterdir())
     return [name for name in names if name.lower() not in _PNPM_HOME_ENTRIES]
 
 
 def _npm_global_root(found: Path) -> tuple[Path, Path] | None:
-    """起動ファイルの所在を`bin`に持つnpmのprefixと、`npm --prefix <prefix>`が実際に使うglobal rootを返す。
-
-    npmはPOSIXでは`<prefix>/bin`と`<prefix>/lib/node_modules`、Windowsでは`<prefix>`と`<prefix>/node_modules`を使う。
-    削除の可否を確かめるrootと`npm uninstall --prefix`が操作するrootを一致させるため、この規則以外の配置は対象外とする。
+    """npmはPOSIXでは`<prefix>/bin`と`<prefix>/lib/node_modules`、Windowsでは`<prefix>`と`<prefix>/node_modules`を使う。
+    pyfltr: allow-comment(外部制約)
     """
     directory = found.parent
     if sys.platform == "win32":
@@ -314,10 +295,8 @@ def _npm_global_root(found: Path) -> tuple[Path, Path] | None:
 
 
 def _launcher_package(found: Path, modules: Path) -> str | None:
-    """起動ファイルが指すglobal root配下のパッケージのインストールキーを返す。確認できなければNoneを返す。
-
-    POSIXのnpmはパッケージ内のファイルへのsymlinkを、Windowsのnpm（cmd-shim）はパッケージ内のファイル（`node_modules`配下のキーのディレクトリ）を
-    参照するスクリプトを置く。
+    """POSIXのnpmはパッケージ内のファイルへのsymlinkを、Windowsのnpm（cmd-shim）はパッケージ内のファイル（`node_modules`
+    配下のキーのディレクトリ）を参照するスクリプトを置く。 pyfltr: allow-comment(外部制約)
     """
     root = common.safe_resolve(modules)
     if found.is_symlink():
@@ -416,7 +395,6 @@ def _remove(removal: Removal, mise: Path) -> bool:
 
 
 def _remove_pnpm_standalone(home: Path) -> bool:
-    """pnpm公式の削除手順どおり`PNPM_HOME`を削除し、Windowsではその環境変数とユーザーPATHのエントリーも除く。"""
     try:
         shutil.rmtree(home, onexc=_retry_writable)
     except OSError as error:
@@ -435,7 +413,6 @@ def _remove_pnpm_standalone(home: Path) -> bool:
 
 
 def _retry_writable(function: typing.Callable[[str], object], path: str, error: BaseException) -> None:
-    """読み取り専用の属性で削除できなかったファイルは、書込可能にして再試行する。"""
     if not isinstance(error, PermissionError):
         raise error
     os.chmod(path, stat.S_IWRITE)
@@ -443,7 +420,6 @@ def _retry_writable(function: typing.Callable[[str], object], path: str, error: 
 
 
 def _remove_windows_pnpm_registration(home: Path) -> None:
-    """ユーザー環境変数`PNPM_HOME`と、ユーザーPATHの`PNPM_HOME`を指すエントリーを除く。"""
     key = winutils.path_key(str(home))
     registered, _ = winutils.read_user_env_var("PNPM_HOME")
     if registered and winutils.path_key(registered) == key:

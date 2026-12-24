@@ -1,5 +1,3 @@
-"""委譲契約の主題別不変条件を検証する。"""
-
 import pathlib
 
 import pytest
@@ -24,7 +22,6 @@ from scripts.verification_scan_rules import scan_files
 
 
 def test_all_launch_contract_inputs_are_generated() -> None:
-    """返却生成の対象表にない起動契約も、入力宣言との同期を保つ。"""
     errors = _generated_input_errors(pathlib.Path(__file__).resolve().parent)
     assert not errors, "\n".join(errors)
 
@@ -39,7 +36,6 @@ def _early_recipient_reads(text: str, recipient: str) -> list[str]:
 
 
 def test_callers_do_not_preread_launched_role_documents() -> None:
-    """起動契約の読込表と読む時機の箇条は委譲先を先読みさせない。同じ担当の直接実行は別経路とする。"""
     root = pathlib.Path(__file__).resolve().parent
     sources = set(scan_files(__file__, "launch-contracts"))
     for parent, role in task_documents.launch_contract_documents(root):
@@ -65,7 +61,6 @@ def test_caller_preread_rule_distinguishes_direct_execution(condition: str, bloc
 
 
 def test_wi_draft_review_declares_rejudgment_continuation() -> None:
-    """`draft_review_rounds.py`が再判定として数える継続の指示を、投入前レビューの役割が宣言する。  pyfltr: allow-comment"""
     root = pathlib.Path(__file__).resolve().parent
     declaration = task_documents.read_declaration(task_documents.require_role_document(root, "wi-draft-review"))
     assert isinstance(declaration, task_documents.TaskDocumentDeclaration), declaration
@@ -109,11 +104,6 @@ def test_new_role_configuration_needs_no_python_registration(tmp_path: pathlib.P
 
 
 def test_parent_input_names_are_declared_by_recipient() -> None:
-    """`<役割名>.parent.md`が`` - `<項目名>`: ``で渡すと定める項目は、起動対象か読込表で読む文書が宣言した入力名である。
-
-    宣言外の項目を渡す委譲元の手順は、`agents_server`の`start`が起動を拒否するため成立しない。
-    全ての`<役割名>.subagent.md`の宣言が読めること（不正な`mode:`を含まないこと）も同時に確かめる。
-    """
     recipients = {path.name: path for path in scan_files(__file__, "recipients")}
     errors: list[str] = []
     parents = scan_files(__file__, "parents")
@@ -133,11 +123,6 @@ def test_parent_input_names_are_declared_by_recipient() -> None:
 
 
 def test_every_task_document_declares_worktree_write() -> None:
-    """全ての`<役割名>.subagent.md`が作業ツリーへの書込を宣言し、宣言を読める。
-
-    `atk lane submit`の稼働判定は、宣言を読めない役割の担当を書込主体として数え、統合を止める。
-    起動対象を持たない役割文書も判定の対象になるため、起動関係からではなく全文書を列挙して確かめる。  pyfltr: allow-comment
-    """
     documents = scan_files(__file__, "recipients")
     errors = [
         declaration for document in documents if isinstance(declaration := task_documents.read_declaration(document), str)
@@ -148,11 +133,6 @@ def test_every_task_document_declares_worktree_write() -> None:
 
 
 def test_fixed_reply_formats_limit_reply_to_declared_lines(tmp_path: pathlib.Path) -> None:
-    """固定の返却形式を持つ全`<役割名>.subagent.md`は、`## 出力`節で返却をその形式の行に限る。
-
-    限定の語が無いと、委譲先が規定行の前後へ要約などを加え、受領側が返却形式だけの再送を求める往復が増える。
-    `text`ブロックを持たない`## 出力`節は自由な形で返す設計であり、判定の対象から外す。
-    """
     plugin_root = pathlib.Path(__file__).resolve().parent
 
     assert not _fixed_reply_errors(plugin_root), (

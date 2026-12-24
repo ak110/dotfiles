@@ -1,5 +1,3 @@
-"""shell_checks_commit_inputsの契約テスト。"""
-
 import json
 import pathlib
 import shlex
@@ -51,7 +49,6 @@ def test_bundled_commit_messages_reach_public_format_check(tmp_path, codex, form
     ],
 )
 def test_bundled_search_patterns_preserve_public_process_protection(command, blocked, codex):
-    """検索語と確定した引数だけを免除し、ファイル・pager・実行位置の保護を保つ。"""
     result = _run({"tool_name": "Bash", "tool_input": {"command": command}, **({"turn_id": "t"} if codex else {})})
     assert result.returncode == 0 and not result.stderr
     if blocked:

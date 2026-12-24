@@ -21,12 +21,6 @@ from pytools._internal import (
 
 
 def ensure_mise_installed(client: httpx.Client | None = None) -> bool:
-    """mise本体を導入し、後続のmise管理ツール導入を同じ実行で可能にする。
-
-    mise不在を正常終了として扱うと管理ツールがすべて未導入のまま残るため、不在時は
-    Windowsではwinget、その他では公式インストーラーを使う。既存のself-update方針と
-    矛盾させないため`MISE_VERSION`は渡さず、導入するmiseのバージョンを固定しない。
-    """
     if setup_mise_common.is_windows():
         try:
             result = common.run_subprocess(
@@ -101,11 +95,6 @@ def ensure_mise_installed(client: httpx.Client | None = None) -> bool:
 
 
 def find_mise_binary() -> Path | None:
-    """Mise の実行ファイルを絶対パスで返す。
-
-    現プロセスの PATH にない場合 (Windows で User PATH 更新直後など) も看過しないよう、
-    既知のインストールパスも併せて確認する。
-    """
     from_path = shutil.which("mise")
     if from_path is not None:
         return Path(from_path).absolute()
@@ -125,15 +114,13 @@ def find_mise_binary() -> Path | None:
     return None
 
 
-# `mise self-update`は公式インストーラーで導入したmiseだけが使える。手動でも失敗する場合の代替手段。
+# `mise self-update`は公式インストーラーで導入したmiseだけが使える。 pyfltr: allow-comment(外部制約)
 _SELF_UPDATE_FALLBACK = "手動でも失敗する場合は、miseを導入した手段（パッケージマネージャーや公式インストーラー）で更新する"
 
 
 def _is_winget_managed(mise_bin: Path) -> bool:
     r"""Mise実行ファイルがWinGetの配置先（`WinGet\\Links`や`WinGet\\Packages`）にあるかを返す。
-
-    WinGetで導入したmiseは`mise self-update`を拒否するため、更新操作の選択に使う。
-    PATHで別の配置のmiseが先行する場合は、実際に使う実行ファイルの配置で判定する。
+    WinGetで導入したmiseは`mise self-update`を拒否するため、更新操作の選択に使う。 pyfltr: allow-comment(外部制約)
     """
     if not setup_mise_common.is_windows():
         return False
@@ -144,12 +131,6 @@ def _is_winget_managed(mise_bin: Path) -> bool:
 
 
 def ensure_mise_up_to_date(mise_bin: Path) -> bool:
-    """Mise本体を、導入した手段に合う操作で取得元が公開する最新のバージョンへ更新する。
-
-    WinGetで導入したmiseは`mise self-update`を拒否するため`winget upgrade`で更新し、
-    それ以外は`mise self-update -y`で更新する。
-    更新の失敗は警告して吸収し、後続ステップ（trust・global node・tools install）は継続する。
-    """
     if _is_winget_managed(mise_bin):
         current = setup_mise_common.run_mise(mise_bin, ["--version"])
         match = re.search(r"\b(\d{4}\.\d+\.\d+)\b", current.stdout) if current is not None and current.returncode == 0 else None
@@ -234,23 +215,14 @@ def _mise_in_use_hint(output: str) -> str | None:
     )
 
 
-# 同梱プラグインが`require("python")`を解決できず、gcloudの導入と実行が失敗するmiseのバージョン。  pyfltr: allow-comment
-# 経緯はjdx/mise#15034にある。  pyfltr: allow-comment
+# 同梱プラグインが`require("python")`を解決できず、gcloudの導入と実行が失敗するmiseのバージョン。
+# pyfltr: allow-comment(外部制約)
 _GCLOUD_PLUGIN_BROKEN_VERSIONS = frozenset({"2026.10.20", "2026.10.21"})
 
-# Gitから導入したプラグインは`hooks/`配下のモジュールを解決できる。  pyfltr: allow-comment
 _GCLOUD_PLUGIN_URL = "https://github.com/jdx/vfox-gcloud"
 
 
 def ensure_gcloud_plugin_usable(mise_bin: Path) -> bool:
-    """gcloudの導入に失敗するmiseでは、同梱プラグインをGitから導入するプラグインに置き換える。
-
-    WinGetなどの更新経路によっては修正を含まないmiseが残るため、実際に動く本体のバージョンで判定する。
-    導入済みなら再導入しない。導入の失敗は警告し、後続の`mise install`へ進む。
-
-    Returns:
-        プラグインを新たに導入した場合True。
-    """
     version_result = setup_mise_common.run_mise(mise_bin, ["--version"])
     if version_result is None or version_result.returncode != 0:
         return False

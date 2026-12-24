@@ -72,7 +72,7 @@ def test_candidate_that_fails_local_checks_is_not_pushed(tmp_path: pathlib.Path,
     repository, origin, sha = _candidate(tmp_path, monkeypatch)
     checks = _fake_local_check(monkeypatch, code=2)
     calls = _fake_ci(monkeypatch, origin, [])
-    # 基点が統合先に含まれない記録は、検査を省く根拠にしない。  pyfltr: allow-comment
+    # 基点が統合先に含まれない記録は、検査を省く根拠にしない。 pyfltr: allow-comment(判断の理由)
     verification_records.record_review_static_success(repository, sha, sha)
     assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
     assert checks == [["--review-static", git_output(repository, "rev-parse", "develop")]]
@@ -112,7 +112,6 @@ def test_new_candidate_replaces_the_previous_one_of_the_same_worktree(
 
     monkeypatch.setattr(ci_candidate.wait_ci, "main", wait)
     assert ci_candidate.main([first]) == ci_candidate.wait_ci.EXIT_TIMEOUT
-    # 修正で履歴を書き換えた候補も、前の候補の子孫でなくても置き換える。  pyfltr: allow-comment
     (repository / "file").write_text("修正\n", encoding="utf-8")
     run_git(repository, "commit", "--all", "--amend", "--message", "修正した候補")
     second = run_git(repository, "rev-parse", "HEAD").stdout.strip()

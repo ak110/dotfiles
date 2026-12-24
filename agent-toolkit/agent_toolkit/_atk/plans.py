@@ -145,12 +145,6 @@ class WorkingPlan(TypedDict):
 
 
 def list_working_plans(home: pathlib.Path | str | None = None) -> tuple[WorkingPlan, ...]:
-    """`~/.claude/plans`の計画ファイル（メイン）を所有セッションと最終更新時刻とともに返す。
-
-    所有の有無で対象を絞らないため、他のセッションが取得した計画と所有記録を持たない計画も返す。
-    最終更新時刻はその計画バンドルの構成ファイルの更新時刻の最大値とする。
-    一覧の作成前に、`~/.claude/plans`へ残る孤立したsidecarロックを回収する。
-    """
     entries: list[WorkingPlan] = []
     for directory in _plan_file.PLAN_DIRECTORIES:
         root = _plan_file.working_lists_root(home, directory).resolve(strict=False)
@@ -174,12 +168,8 @@ def list_working_plans(home: pathlib.Path | str | None = None) -> tuple[WorkingP
 
 
 def _remove_legacy_sidecar_locks(root: pathlib.Path) -> None:
-    """`~/.claude/plans`配下に残る、レビュー指摘管理表の兄弟ロックを削除する。
-
-    レビュー指摘管理表はロックを`~/.claude/plans`の外へ置き、以前の兄弟ファイルを読み書きしない。
-    本体の表が実在するかで残置を分けると、表を
-    `~/.claude/plans`へ置いたままの計画で回収の契機が永久に訪れないため、本体の有無によらず削除する。
-    計画作成の排他に使う共有ロックは残す。削除できないファイルがあっても一覧の出力は続ける。
+    """本体の表が実在するかで残置を分けると、表を`~/.claude/plans`へ置いたままの計画で回収の契機が永久に訪れないため、本
+    体の有無によらず削除する。 pyfltr: allow-comment(判断の理由)
     """
     for path in root.rglob(f"*{_plans_bundle.LOCK_SUFFIX}"):
         if path.name == _plans_bundle.PLAN_CREATE_LOCK_NAME or path.is_symlink() or not path.is_file():

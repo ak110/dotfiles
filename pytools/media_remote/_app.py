@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from urllib.parse import urlsplit
 
 import quart
 
@@ -10,25 +11,31 @@ COOKIE_MAX_AGE = 365 * 24 * 60 * 60
 
 
 def create_app(token: str, send_key: Callable[[str], None] | None = None) -> quart.Quart:
-    """メディアリモコンのQuartアプリを生成する。
-
-    `send_key`を差し替えるとテストやドライランで実キー送出を回避できる。
-    `None`のとき`_keys.send_key`を使う。
-    """
     app = quart.Quart(__name__)
     actual_send_key = send_key if send_key is not None else _keys.send_key
 
     @app.before_request
     async def _auth() -> quart.Response | None:
-        # `/icon.svg`等の静的資産も含めて全経路をトークン認証配下に置く。
-        # クエリ`?t=`はホーム画面追加用の初回URL、Cookie`mrt`はその後の常用経路。
         provided = quart.request.args.get("t") or quart.request.cookies.get(COOKIE_NAME)
         if provided != token:
-            return quart.Response(
-                ("認証に失敗しました。Windows側でdotfiles-media-remote urlを実行し、表示されたURLを開いてください。"),
-                status=401,
-            )
+            message = "認証が切れています。PCでdotfiles-media-remote urlを実行し、表示されたURLを開いてください。"
+            if quart.request.method == "GET":
+                # 開き直した画面そのものになるため、スマートフォンで縮小されない形で返す。
+                # pyfltr: allow-comment(判断の理由)
+                message = _assets.MESSAGE_HTML.format(message=message)
+            return quart.Response(message, status=401)
+        # 同じPCの別のポートで開いた画面からの操作は、CookieのSameSiteでは断れない。
+        # 平文のHTTPではブラウザーがSec-Fetch-Siteを付けないため、OriginとHostを比べる。
+        # pyfltr: allow-comment(判断の理由)
+        origin = quart.request.headers.get("Origin")
+        if origin is not None and urlsplit(origin).netloc != quart.request.host:
+            return quart.Response("別のサイトからは操作できません。Media Remoteの画面を開いて操作してください。", status=403)
         return None
+
+    @app.after_request
+    async def _refuse_embedding(response: quart.Response) -> quart.Response:
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+        return response
 
     @app.get("/")
     async def index() -> quart.Response:

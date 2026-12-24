@@ -1,5 +1,3 @@
-"""パスキーの登録、有効化、ログイン、削除、ログアウトを、仮想の認証器を持つ実ブラウザーで確かめる。  pyfltr: allow-comment"""
-
 import asyncio
 import contextlib
 import functools
@@ -70,9 +68,16 @@ async def _register(card: playwright.async_api.Locator, name: str) -> None:
 
 
 async def _require_login(page: playwright.async_api.Page) -> None:
-    # 開いたままの画面は、ログインが要ると分かると読み直し、続く画面の移動と競合する。  # pyfltr: allow-comment
     await page.goto("about:blank")
     config.save_mutable_settings({"serve_auth": "true"})
+
+
+async def _other_site(route: playwright.async_api.Route, *, port: int, policy: str) -> None:
+    form = f'<form method="post" action="http://localhost:{port}/api/auth/logout"></form>'
+    await route.fulfill(
+        body=f"{form}<script>document.forms[0].submit()</script>",
+        headers={"Content-Type": "text/html", "Referrer-Policy": policy},
+    )
 
 
 async def _sign_in(page: playwright.async_api.Page) -> None:
@@ -109,7 +114,6 @@ async def test_passkey_is_registered_and_then_required(browser: playwright.async
         assert not auth_store.enabled()
         await dialog.get_by_role("button", name="有効にする").click()
 
-        # 保存の直後から、開いていた画面も含めてログインを求める。 pyfltr: allow-comment
         await expect(page.get_by_role("button", name="パスキーでログイン")).to_be_visible()
         assert auth_store.enabled()
         await watching.reload()
@@ -119,13 +123,11 @@ async def test_passkey_is_registered_and_then_required(browser: playwright.async
         await _sign_in(page)
         [cookie] = [item for item in await context.cookies() if item.get("name", "").startswith("atk_serve_")]
         assert cookie.get("httpOnly") is True and cookie.get("sameSite") == "Lax"
-        # ログインは同じブラウザーの別のタブにも及ぶ。 pyfltr: allow-comment
         await watching.reload()
         await expect(watching.locator("#connection-status")).to_have_attribute("data-connected", "true")
 
         card = await _open_settings(page, port)
         await expect(card.get_by_role("listitem")).to_contain_text("ログイン中")
-        # ログインから時間が経った後の削除は、パスキーでの確認を挟んでから行う。 pyfltr: allow-comment
         with auth_store.editing() as record:
             for session in record["sessions"]:
                 session["authenticated_at"] -= 3600
@@ -153,7 +155,6 @@ async def test_open_screen_moves_to_login_when_enabled_elsewhere(
         await page.goto(f"http://localhost:{port}/")
         await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
         config.save_mutable_settings({"serve_auth": "true"})
-        # 画面を操作しなくても、更新通知を断られたことからログイン画面へ移る。 pyfltr: allow-comment
         await playwright.async_api.expect(page.get_by_role("button", name="パスキーでログイン")).to_be_visible(timeout=20000)
 
 
@@ -186,6 +187,16 @@ async def test_login_works_over_encrypted_transport(browser: playwright.async_ap
         await _sign_in(page)
         status = typing.cast(int, await page.evaluate("fetch('/api/repos').then(response => response.status)"))
         assert status == 200
+        policy = await page.evaluate("fetch('/').then(response => response.headers.get('content-security-policy'))")
+        assert policy == "frame-ancestors 'none'"
+        for policy in ("strict-origin-when-cross-origin", "no-referrer"):
+            await page.route("http://other.test/", functools.partial(_other_site, port=port, policy=policy))
+            async with page.expect_response(f"http://localhost:{port}/api/auth/logout") as refused:
+                await page.goto("http://other.test/")
+            assert (await refused.value).status == 403
+            await page.unroute("http://other.test/")
+        await page.goto(f"http://localhost:{port}/")
+        await playwright.async_api.expect(page.locator("#entry-list")).to_contain_text("編集対象の本文")
 
 
 @pytest.mark.cpu_limit(2.0, reason="2つの幅で削除と登録の失敗を実サーバーとブラウザーで描く。")
@@ -211,7 +222,6 @@ async def test_failures_are_readable_where_the_action_was(
         )
     async with _screen(tmp_path, browser) as (_context, page, port):
         await page.set_viewport_size({"width": size[0], "height": size[1]})
-        # IPアドレスで開くと登録の欄は出ないが、削除の結果は出る。 pyfltr: allow-comment
         await page.goto(f"http://127.0.0.1:{port}/settings")
         await expect(page.locator('[data-setting="serve_auth"]')).to_have_count(1)
         if size[0] < 600:

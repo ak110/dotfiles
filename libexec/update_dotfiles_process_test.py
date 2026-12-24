@@ -132,7 +132,6 @@ def test_github_transport_recovery_preserves_repository_and_budget(monkeypatch: 
     "url", ["git@other.example:org/repo.git", "git@github.com:../repo.git", "https://github.com/org/repo.git"]
 )
 def test_transport_recovery_does_not_rewrite_other_urls(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
-    """正準GitHub SSH以外を別のURLへ切り替えない。"""
     calls: list[list[str]] = []
     monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
     monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(isatty=lambda: False))
@@ -145,7 +144,6 @@ def test_transport_recovery_does_not_rewrite_other_urls(monkeypatch: pytest.Monk
 def test_transport_recovery_preserves_terminal_and_explicit_unlimited_wait(
     monkeypatch: pytest.MonkeyPatch, interactive: bool, timeout: int | None
 ) -> None:
-    """端末でのSSH認証と、ユーザーが指定した無期限待機は事前プローブで変更しない。"""
     calls: list[list[str]] = []
     monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
     monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(isatty=lambda: interactive))
@@ -165,7 +163,6 @@ def test_git_timeout_environment_is_applied(
     raw_value: str | None,
     expected_timeout: int | None,
 ) -> None:
-    """未設定・正数・0をgit pullの待機上限へ反映する。"""
     if raw_value is None:
         monkeypatch.delenv("UPDATE_DOTFILES_GIT_TIMEOUT_SEC", raising=False)
     else:
@@ -246,7 +243,6 @@ def test_git_timeout_reclaims_owned_tree_and_limits_output_recovery(
 def test_unreclaimed_git_child_stops_update_before_chezmoi(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], target: str
 ) -> None:
-    """時間上限のGit子プロセスを回収できなければ、任意プラグイン更新でも続行せずchezmoiを起動しない。"""
     calls: list[list[str]] = []
     process = _TimeoutPopen(["chezmoi", "git"], calls, output_text="", error_text="", communicate_timeouts=[])
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
@@ -263,7 +259,6 @@ def test_unreclaimed_git_child_stops_update_before_chezmoi(
 
     assert update_dotfiles.main() == 1
 
-    # 偽のPopenは起動したGit段を`chezmoi git`として記録する。chezmoiの再展開・適用の段は起動しない。
     assert not [call for call in calls if call[:2] != ["chezmoi", "git"]]
     assert "回収または所有を確認できないため更新を中止" in capsys.readouterr().err
 
@@ -273,7 +268,6 @@ def test_git_timeout_does_not_wait_again_when_output_recovery_times_out(
     monkeypatch: pytest.MonkeyPatch,
     platform_name: str,
 ) -> None:
-    """二重timeout後は復帰し、POSIXだけが呼出側でpipeを閉じる。"""
     calls: list[list[str]] = []
     communicate_timeouts: list[int | None] = []
     process = _TimeoutPopen(
@@ -300,10 +294,9 @@ def test_git_timeout_does_not_wait_again_when_output_recovery_times_out(
 def test_git_pull_closes_real_pipes_after_detached_descendant_timeout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    # Linux prctlの公開定数。孤児の孫を本テストがwaitpidし、PID 1へ残さない。
     libc = ctypes.CDLL(None, use_errno=True)
     previous = ctypes.c_int(0)
-    assert libc.prctl(37, ctypes.byref(previous), 0, 0, 0) == 0  # PR_GET_CHILD_SUBREAPER
+    assert libc.prctl(37, ctypes.byref(previous), 0, 0, 0) == 0  # PR_GET_CHILD_SUBREAPER pyfltr: allow-comment(外部制約)
     pid_path = tmp_path / "holder.pid"
     holder_source = late_descendant.held_source(tmp_path / "pipe.release")
     child_code = (
@@ -325,7 +318,7 @@ def test_git_pull_closes_real_pipes_after_detached_descendant_timeout(
             os.waitpid(holder_pid, 0)
 
     with contextlib.ExitStack() as cleanup:
-        assert libc.prctl(36, 1, 0, 0, 0) == 0  # PR_SET_CHILD_SUBREAPER
+        assert libc.prctl(36, 1, 0, 0, 0) == 0  # PR_SET_CHILD_SUBREAPER pyfltr: allow-comment(外部制約)
         cleanup.callback(restore_subreaper)
         process = cleanup.enter_context(
             common.process_scope(
@@ -351,8 +344,6 @@ def test_git_pull_closes_real_pipes_after_detached_descendant_timeout(
 
 @pytest.mark.parametrize("operation", ["pull", "stash", "probe"])
 def test_git_subprocess_closes_both_pipes_when_one_close_fails(monkeypatch: pytest.MonkeyPatch, operation: str) -> None:
-    """POSIXのpipe解放の片側が失敗しても、残る側を閉じて元の例外を返す。"""
-
     class FailingClose(io.StringIO):
         def close(self) -> None:
             if not self.closed:

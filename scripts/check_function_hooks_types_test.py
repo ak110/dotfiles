@@ -1,5 +1,3 @@
-"""型検査の全件選択と失敗終了を検証する。"""
-
 import json
 import pathlib
 import subprocess
@@ -36,7 +34,6 @@ def test_explicit_types_priority(tmp_path: pathlib.Path, monkeypatch: pytest.Mon
 def test_unreadable_bundled_types_have_actionable_diagnostic(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: Exception
 ) -> None:
-    """読取失敗はトレースバックにせず、指定方法を案内して失敗する。"""
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("FUNCTION_HOOKS_TYPES", raising=False)
     monkeypatch.setattr("sys.argv", ["check"])
@@ -181,7 +178,6 @@ def test_worktree_types_take_priority_and_report_whether_they_match_claude(
     version: str,
     warning: bool,
 ) -> None:
-    """worktree内の旧い生成型が同梱型より優先される時も、使った型の版を示し、異なれば暫定と警告する。  pyfltr: allow-comment"""
     definition = tmp_path / "agent-toolkit/.claude-plugin/types/claude-code.d.ts"
     definition.parent.mkdir(parents=True)
     definition.write_text(f"// Written by Claude Code {version}.\n", encoding="utf-8")
@@ -210,7 +206,6 @@ def test_worktree_types_take_priority_and_report_whether_they_match_claude(
 def test_every_used_type_must_match_claude_for_a_formal_success(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], headers: list, match: bool
 ) -> None:
-    """同版と旧版・版不明の型が混在すれば、tscの終了値を保ったまま一致を出さずに暫定と警告する。  pyfltr: allow-comment"""
     directory = tmp_path / "agent-toolkit/.claude-plugin/types"
     directory.mkdir(parents=True)
     for name, header in zip(("a.d.ts", "b.d.ts"), headers, strict=True):
@@ -312,7 +307,6 @@ def test_missing_types_without_claude_on_path_guides_both_entrypoints(
 def test_compiler_start_failure_guides_preparation_and_report(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """コンパイラー起動失敗は準備の確認と解消不能時の報告先を示して非0で終了する。"""
     definition = tmp_path / "claude-code.d.ts"
     definition.write_text("export {};", encoding="utf-8")
     monkeypatch.chdir(tmp_path)

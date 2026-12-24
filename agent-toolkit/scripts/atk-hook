@@ -11,7 +11,7 @@ exit 0
 # uvのshimが呼出元や配布元のプロジェクト設定を読む前にcwdを外す。相対起動のパスも保持する。
 # ホストは終了コード2を遮断として扱うため、uvの起動失敗などの非0は非遮断のhookエラー（終了コード1）へ変える。
 # 編集途中のdotfiles作業ツリーは自動fallbackに使わない。現行版の導入と有効状態はCodex公式CLIへ委ね、
-# 古いバージョンの保存管理表は設けない。  pyfltr: allow-comment
+# 古いバージョンの保存管理表は設けない。
 
 import contextlib
 import json

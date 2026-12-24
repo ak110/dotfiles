@@ -1,5 +1,3 @@
-"""回答を読んだ後の書き直しを、返事と閉じる操作が見落とさないことを確かめる。  pyfltr: allow-comment"""
-
 import json
 import pathlib
 import re
@@ -135,7 +133,6 @@ def test_question_without_user_post_needs_no_id(notes: pathlib.Path) -> None:
 
 
 def test_answer_during_recovery_keeps_the_failure_question(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """未回答と確かめた後、閉じる前に回答が付いても、読む担当に残す。  pyfltr: allow-comment"""
     path = _question(
         notes, repo=plugin_manifest.required_text(failure_questions.children.PLUGIN_ROOT, "repository"), proposal_id="p"
     )

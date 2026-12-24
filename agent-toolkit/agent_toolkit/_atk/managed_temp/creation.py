@@ -1,9 +1,3 @@
-"""managed-tempのディレクトリと、会話ごとのセッションのmanaged-tempの作成・解決。
-
-作成した領域は登録簿や管理情報を持たず、一時root直下の実体だけで管理する。
-回収は作成者の明示回収と、`sweep`の期限による自動回収が担う。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -17,17 +11,8 @@ from agent_toolkit._common import delegated_session, json_file, private_director
 from agent_toolkit._common.rejection import Check
 
 SESSION_TEMP_PREFIX = "session"
-"""会話ごとに再利用するセッションのmanaged-tempの接頭辞。
-
-フックとagents_serverの双方が同じ領域を求めるため、両者が読み込む下位の層にあるこのモジュールで定義する。
-"""
 
 READER_MATERIALS_PREFIX = "reader-materials"
-"""agents_serverがreader-fit-reviewの比較資料を保存するmanaged-tempの接頭辞。
-
-保存した成果物のコピーを担当が読む操作をフックが見分けるため、両者が読み込むこのモジュールで定義する。
-pyfltr: allow-comment
-"""
 
 
 def create_managed_temp(prefix: str) -> pathlib.Path:

@@ -1,8 +1,5 @@
-"""圧縮で書き直された行を、会話の記録を読むどの経路でも2回と数えないことを確かめる。
-
-行の形は、Claude Code 2.1.357が代役のMessages APIの下で書いた記録から、使う欄だけを残した。
-
-pyfltr: allow-comment
+"""行の形は、Claude Code 2.1.357が代役のMessages APIの下で書いた記録から、使う欄だけを残した。
+pyfltr: allow-comment(外部制約)
 """
 
 import datetime
@@ -84,7 +81,7 @@ def test_kept_rows_are_read_once(tmp_path: pathlib.Path, read: typing.Callable[[
     record = _write(tmp_path / "record.jsonl", [*_RECORD, resent])
     assert _bodies(read(record)) == ["依頼", *_ONCE, "分類: 是正", "そこは違う"]
 
-    # 会話を分岐した記録は圧縮の境界から始まり、元の行を含まない。  pyfltr: allow-comment
+    # 会話を分岐した記録は圧縮の境界から始まり、元の行を含まない。 pyfltr: allow-comment(外部制約)
     fork = _write(tmp_path / "fork.jsonl", [*_AFTER, _ANSWER])
     assert _bodies(read(fork)) == [*_ONCE, "分類: 是正"]
 

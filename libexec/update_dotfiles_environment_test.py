@@ -1,5 +1,3 @@
-"""update-dotfilesが子工程へ渡す環境の契約を検証する。"""
-
 import update_dotfiles
 import update_dotfiles_runtime
 

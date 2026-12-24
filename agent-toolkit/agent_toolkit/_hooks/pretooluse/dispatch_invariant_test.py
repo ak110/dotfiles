@@ -1,5 +1,3 @@
-"""両ホストのhook登録とagents_serverツール名の整合を検証する。"""
-
 import json
 import pathlib
 import re

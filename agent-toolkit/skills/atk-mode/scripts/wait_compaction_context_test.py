@@ -1,5 +1,3 @@
-"""再起動前の待機所有照会を、所有・起動区分の入力で確認する。"""
-
 import argparse
 import json
 import types

@@ -32,8 +32,8 @@ if typing.TYPE_CHECKING:
 MAX_LIST_ENTRIES = 2000
 
 
-# 変更監視が動いている間に前回のローカル一覧を再利用する上限の秒数。
-# watchdogは監視の追加失敗を通知しないため、取りこぼした変更もこの間隔で全件走査に反映する。  pyfltr: allow-comment
+# watchdogは監視の追加失敗を通知しないため、取りこぼした変更もこの間隔で全件走査に反映する。
+# pyfltr: allow-comment(外部制約)
 LOCAL_LIST_REUSE_SEC = 60.0
 
 
@@ -41,8 +41,6 @@ MAX_RECORD_BYTES = 64 * 1024 * 1024
 
 
 DETAIL_RECORD_BYTES = 4 * 1024 * 1024
-# 詳細の解析結果を再利用する記録の件数。 pyfltr: allow-comment
-# 画面で移動しながら開く数件の再表示を賄い、1件で数MBになりうる保持量を抑える。 pyfltr: allow-comment
 DETAIL_CACHE_ENTRIES = 8
 
 
@@ -70,10 +68,10 @@ STDERR_EXCERPT_MAX_CHARS = _atk_serve_remote.STDERR_EXCERPT_MAX_CHARS
 
 # リモートヘルパーの操作ごとの上限秒。常駐接続のRPCと単発SSHで同じ値を使う。
 # `list`は全記録を走査し、常駐ヘルパーの最初の要求と単発SSHでは所要時間が記録量に比例する。
-# 300秒は、2026-10-07に走査対象約3,600件・約6GBのホストで、走査を1回読みへ改める前の単発`list`が  pyfltr: allow-comment
-# 負荷平均1前後で28.7秒、7前後で56.6秒かかった観測に、低性能のホストと記録の増加を見込んだ値とする。  pyfltr: allow-comment
-# 上限を外すと、応答しないヘルパーで取得が終わらない。  pyfltr: allow-comment
-# `read`は記録1件の読み取りで、記録量に比例しない。
+# 300秒は、2026-10-07に走査対象約3,600件・約6GBのホストで、走査を1回読みへ改める前の単発`list`が
+# 負荷平均1前後で28.7秒、7前後で56.6秒かかった観測に、低性能のホストと記録の増加を見込んだ値とする。
+# 上限を外すと、応答しないヘルパーで取得が終わらない。
+# `read`は記録1件の読み取りで、記録量に比例しない。 pyfltr: allow-comment(判断の理由)
 OPERATION_TIMEOUT_SEC = {
     "list": 300.0,
     "read": 30.0,
@@ -91,9 +89,9 @@ OPERATION_TIMEOUT_SEC = {
 }
 
 
-# 全件を走査する操作は、RPCの期限を超えても単発SSHへ切り替えない。  pyfltr: allow-comment
-# 単発SSHは同じ走査を索引のないプロセスで最初からやり直すためRPCより先に終わらず、  pyfltr: allow-comment
-# 打ち切られずに走査を続ける常駐ヘルパーとCPUを奪い合う。  pyfltr: allow-comment
+# 全件を走査する操作は、RPCの期限を超えても単発SSHへ切り替えない。
+# 単発SSHは同じ走査を索引のないプロセスで最初からやり直すためRPCより先に終わらず、
+# 打ち切られずに走査を続ける常駐ヘルパーとCPUを奪い合う。 pyfltr: allow-comment(判断の理由)
 _NO_FALLBACK_ON_RPC_TIMEOUT = frozenset({"list", "search"})
 
 
@@ -105,10 +103,8 @@ BACKOFF_INITIAL_SEC = 1.0
 
 BACKOFF_MAX_SEC = 30.0
 SHOWN_FAILURES = 2
-"""定期の取得の失敗を、警告として記録し画面に示し始める連続回数。1回だけの失敗は次の取り直しで回復することが多い。
-
-WIのGit同期の失敗を示す回数（`static/wi.js`）とそろえる。
-pyfltr: allow-comment
+"""1回だけの失敗は次の取り直しで回復することが多い。
+WIのGit同期の失敗を示す回数（`static/wi.js`）とそろえる。 pyfltr: allow-comment(連動先)
 """
 
 
@@ -116,7 +112,6 @@ def failure_level(failures: int) -> int:
     return logging.WARNING if failures >= SHOWN_FAILURES else logging.INFO
 
 
-# リモート側で実行する短いPython bootstrap。組み立ての制約は`_atk_serve_remote`が定める。
 REMOTE_BOOTSTRAP = _atk_serve_remote.SESSIONS_BOOTSTRAP
 
 
@@ -191,10 +186,6 @@ def _json_object(value: typing.Any) -> dict[str, typing.Any] | None:
 
 
 def report_message(event: session_record_format.SessionEvent) -> str | None:
-    """send_to_userの呼び出しなら、その`message`を返す（送達の成否は見ない）。  pyfltr: allow-comment
-
-    セッション画面とprocess-loop画面が同じ判定を使う。
-    """
     if event.kind != "tool_call" or not agents_server_tools.is_send_to_user_tool(event.name):
         return None
     arguments = _json_object((event.detail or {}).get("input"))
@@ -366,9 +357,7 @@ class SessionsState:
 
     local_list_path: pathlib.Path | None = None
     saved_local_list: list[SessionSummary] | None = None
-    # ローカル一覧の全件の走査を1つずつ実行する。要求の中の走査と背景の再走査が記録単位の索引を同時に更新しないためである。
     local_scan_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
-    # 再利用の上限時間を過ぎた後の背景の再走査が動いているか。同時に1つだけ動かす。
     local_rescan_running: bool = False
     local_rescan_thread: threading.Thread | None = None
     local_rescan_stopping: bool = False
@@ -378,9 +367,7 @@ class SessionsState:
     local_rescan_again: bool = False
 
     watch_loop: asyncio.AbstractEventLoop | None = None
-    # 進行中の一覧の取得（ローカルの走査とリモートの取得）。同時に届いた一覧の要求はこの1回の結果を共有する。
     list_task: asyncio.Future[tuple[list[SessionSummary], list[dict[str, str]]]] | None = None
-    # ローカルの記録ごとの詳細の解析結果（省略量と本文のハッシュ、解析した詳細）。古い順に捨てる。 pyfltr: allow-comment
     detail_cache: collections.OrderedDict[tuple[str, pathlib.Path], tuple[tuple[int, bytes], dict[str, typing.Any]]] = (
         dataclasses.field(default_factory=collections.OrderedDict)
     )

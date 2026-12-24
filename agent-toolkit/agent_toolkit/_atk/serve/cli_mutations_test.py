@@ -151,7 +151,6 @@ async def test_web_add_mutations_reject_null_target_repo(
     path: str,
     payload: dict[str, object],
 ) -> None:
-    """`target_repo`キーが存在しても値が`null`の場合は必須検証を回避できず400になる。"""
     app = serve_app.create_app(
         tmp_path,
         config.ServeConfig("127.0.0.1", 28766),

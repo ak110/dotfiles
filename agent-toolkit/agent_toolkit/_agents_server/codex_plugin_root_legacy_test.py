@@ -1,5 +1,3 @@
-"""Codexのplugin_root_legacyを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -30,8 +28,6 @@ from agent_toolkit._testing.codex_plugin_support import (
 )
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 
-# backendの内部境界を直接検証する。
-
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 
 
@@ -52,8 +48,6 @@ async def test_legacy_plugin_root_real_mcp_lifecycle(
     source = tmp_path / "legacy-distribution" / version
     shutil.copytree(plugin, source, ignore=shutil.ignore_patterns(".venv", "__pycache__", ".git", "node_modules"))
     (source / "agent_toolkit/_agents_server/plugin_root.py").write_text(_LEGACY_PLUGIN_ROOT_SOURCE, encoding="utf-8")
-    # 旧stdio入口と旧root生成だけを合成し、現在の公開bootstrapは保証しない。
-    # fixtureは現行の登録済みツールをSDK標準のstdio起動で公開し、旧rootから起動した実プロセスとして残る。
     (source / "agent_toolkit/agents_server_mcp.py").write_text(
         '"""旧stdio入口の試験fixture。現行公開bootstrapは対象外。"""\n'
         "from agent_toolkit._agents_server import mcp_tools, plugin_root\n"
@@ -62,11 +56,11 @@ async def test_legacy_plugin_root_real_mcp_lifecycle(
         encoding="utf-8",
     )
     environment = _real_mcp_environment(tmp_path, tmp_path_factory)
-    # pyfltr: allow-comment 試験が失敗・中断しても、実MCPが起動した管理サービスを別プロセスで回収する。
     with service_lifetime.guard(tmp_path / "runtime-state"):
         uv = shutil.which("uv", path=environment["PATH"])
         assert uv is not None
         # Windowsでは124パッケージのcopy導入に成功時53秒、失敗時60秒超を観測したため、補助関数の60秒より長い上限を使う。
+        # pyfltr: allow-comment(外部制約)
         prepare_plugin_environment(source, environment, timeout=_REAL_MCP_PREPARE_TIMEOUT)
         python = plugin_environment.prepared_python(source, environment)
         assert python is not None
@@ -142,7 +136,6 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             try:
                 assert parallel.stdout is not None
                 assert (await parallel.stdout.readline()).rstrip() == b"ready"
-                # Windowsで約40秒を要したcold導入と、実MCP操作の予算を確保する。
                 with log.open("w", encoding="utf-8") as errors, anyio.fail_after(90):
                     async with contextlib.AsyncExitStack() as stack:
                         streams = await stack.enter_async_context(
@@ -172,8 +165,6 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                                 for member in (process, *ancestors[:parent_index]):
                                     owned[member.pid] = member
                         process_diagnostics = [(process.pid, process.ppid(), process.cmdline()) for process in owned.values()]
-                        # venv redirector等の祖先を所有したまま、単一系列の末端を実MCPの観測主体にする。
-                        # 複数系列から同じscriptが起動した場合は末端が複数となり失敗する。
                         runtime_processes = [process for process in servers if process.pid not in ancestor_pids]
                         assert len(runtime_processes) == 1, process_diagnostics
                         server = runtime_processes[0]

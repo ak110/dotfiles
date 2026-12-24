@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# 追跡するPowerShellスクリプトを全件検査する。pwshが無ければ、検査を省かずに失敗する。  pyfltr: allow-comment
 set -euo pipefail
 
 pwsh -NoProfile -NonInteractive -Command 'Import-Module PSScriptAnalyzer -ErrorAction Stop'

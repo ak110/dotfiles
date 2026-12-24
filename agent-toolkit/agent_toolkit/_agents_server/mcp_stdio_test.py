@@ -51,8 +51,6 @@ async def test_registered_tool_processing_exception(monkeypatch: pytest.MonkeyPa
 
 
 class _FailingSend:
-    """id=3の応答だけ送信に失敗する送信先。"""
-
     async def send(self, item: SessionMessage) -> None:
         if getattr(item.message, "id", None) == 3:
             raise OSError("write failed")
@@ -67,7 +65,6 @@ async def test_initialization_streams_persist_initialize_diagnostics(
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     logging_config.configure_logging()
-    # SDK 2.3.0のJSON-RPC型から、受信と送信の公式構造を生成する。
     sender, receiver = anyio.create_memory_object_stream[SessionMessage | Exception](4)
     for i in range(1, 5):
         sender.send_nowait(SessionMessage(JSONRPCRequest(jsonrpc="2.0", method="initialize", id=i)))
@@ -118,12 +115,6 @@ async def test_tool_error_body_carries_next_action(
     operation: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """MCPツールのエラー本文は理由の後に`次の操作: `の行を持ち、失敗の種類に応じた操作を示す。
-
-    MCPServerは例外の`str()`をエラー本文へ使うため、共通の例外型の次の操作も想定外の例外の案内も、
-    登録の共通層が加えない限り委譲元へ届かない。
-    """
-
     def raise_error(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         raise error
 
@@ -139,7 +130,6 @@ async def test_tool_error_body_carries_next_action(
 
 
 def test_candidate_unavailable_next_action_follows_its_cause() -> None:
-    """候補の不成立が原因に応じた次の操作を持つ場合はその操作を返し、利用上限で認証の確認へ誘導しない。"""
     waiting = "解除予定まで待つか、`model_type`へ別のengineの候補を指定して起動し直す"
     limited = codex_backend.StartCandidateUnavailable("利用上限で通常利用できない", next_action=waiting)
     assert mcp_transport._unexpected_error_next_action(limited) == waiting

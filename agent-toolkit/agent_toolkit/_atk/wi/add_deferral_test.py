@@ -1,8 +1,3 @@
-"""`atk wi add`・`atk wi edit`が示す先送りの候補（`情報:`の行）の試験。
-
-候補の行は、過去に投入前レビューを合格したAWIの本文から抜き出した実例（先送り14行、処理へ残してよい記述4行）で組み立てる。
-"""
-
 import pathlib
 import subprocess
 
@@ -202,7 +197,7 @@ def test_each_added_expression_matches_on_its_own(line: str) -> None:
         "- 一時ブランチ: `fix/usage-credits-and-help`。先端: `87ada156a39e97b4ae4e5798fe3678287efd6df8`。基点: "
         "`6c5adb8212910f819e9f5dfa908f9a1e44091161`（着手時の `origin/develop`）。",
         "- 並行するレーンとの関係（2026-12-08 lane-01の着手時）: "
-        "同じ`review_contract.py`に触れる20261207-160529-001はlane-06で処理中である。先に統合された側の変更を、"
+        "同じ`related_wis.py`に触れる20261207-160529-001はlane-06で処理中である。先に統合された側の変更を、"
         "後の側が統合時に取り込んで前提を読み直す。",
         "処理時の具体化（エージェントの判断）: 現行の集計主体は "
         "`agent-toolkit/agent_toolkit/_agents_server/progress_evidence.py` に移っている。",
@@ -224,7 +219,6 @@ def test_settled_records_and_questions_are_not_candidates(line: str) -> None:
     assert add_reports.deferral_candidates(f"# AWI\n\n{line}\n") == []
 
 
-# `20261207-195607-001.md`で確認の動詞だけで候補になった5行（処置が確定した記述）。  # pyfltr: allow-comment
 _SETTLED_LINES = [
     "- 現行の「メインは、ユーザー向けの発話へ識別子と原文を行頭に保って書き写し、確かめていない主張は委譲先からの"
     "未検証の報告と分かる形にする（書式はreport-to-userスキルの「作業中の改善点の報告」）。」を、次の趣旨に置き換える。",
@@ -252,7 +246,6 @@ def test_confirmation_verb_alone_is_not_a_candidate(line: str) -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        # `20261129-023714-002.md`が根拠に挙げた先送り  # pyfltr: allow-comment
         "この方針が検討されたかを処理時に確かめる",
         "手順は未確認であり、処理時に確かめ、複製するなら同じ入口で扱う",
         "経路の有無は未確認であり、処理の最初に確かめる",

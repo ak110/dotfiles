@@ -1,9 +1,3 @@
-"""監査役の返却のうち、別の場所のオーケストレーターへの依頼を、共有の受付へ宛先付きの伝言として保存する。  pyfltr: allow-comment
-
-監査役は委譲先の会話なので`atk wi process-loop tell`を実行できない。スーパーバイザーが返却の欄から保存し、
-宛先の場所のスーパーバイザーが次の起こしで届ける。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -30,7 +24,6 @@ class Request:
 
 
 def parse(text: str) -> tuple[list[Request], list[str]]:
-    """返却の欄にある依頼と、書式を読めなかった行。欄が無いか`なし`なら、どちらも空。  pyfltr: allow-comment"""
     lines = iter(text.splitlines())
     if not any(line.strip() == HEADING for line in lines):
         return [], []
@@ -47,11 +40,6 @@ def parse(text: str) -> tuple[list[Request], list[str]]:
 
 
 def deliver(box: pathlib.Path | None, text: str) -> list[str]:
-    """返却の欄の依頼を保存し、次の監査役が配達の印を確かめるための結果の行を返す。  pyfltr: allow-comment
-
-    同じ宛先と同じ事項の依頼が受付にあれば保存せず、その伝言のIDを示す。
-    保存に失敗した依頼は受付に残らないので、次の監査で同じ依頼を返せば保存される。
-    """
     requests, unread = parse(text)
     return [_save(box, request) for request in requests] + [
         f"- 保存していない（書式`{SHAPE}`で読めない）: {item}" for item in unread
@@ -79,7 +67,6 @@ def _save(box: pathlib.Path | None, request: Request) -> str:
 
 
 def _saved(box: pathlib.Path, to: str, opening: str) -> str | None:
-    """同じ宛先と同じ事項の、取り消されていない依頼のID。  pyfltr: allow-comment"""
     messages = message_box.read_messages(box)
     withdrawn = {message_box.target_of(raw) for raw in messages.values()}
     for stem, raw in messages.items():

@@ -1,5 +1,3 @@
-"""SessionEndでの共有状態の回収と、会話破棄時の削除を検証するテスト。"""
-
 from __future__ import annotations
 
 import json
@@ -22,7 +20,6 @@ _STALE_AGE_SECONDS = 15 * 24 * 60 * 60
 
 @pytest.fixture(autouse=True)
 def _isolated_state_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """親の状態準備とSessionEnd子プロセスが使う固定保存先をそろえる。"""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "state"))
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START", "false")
@@ -56,7 +53,6 @@ def _write_state(state_dir: pathlib.Path, session_id: str, *, age_seconds: float
 
 
 def _write_lock(*, age_seconds: float = 0.0) -> pathlib.Path:
-    """全セッションが共有し、状態の有無と期限によらず残す固定lockを作成する。"""
     path = session_state.state_path("unused").parent / ".state.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("", encoding="utf-8")
@@ -91,7 +87,6 @@ def test_state_is_preserved_when_session_can_resume(tmp_path: pathlib.Path, reas
 
 
 def test_state_is_deleted_when_conversation_is_cleared(tmp_path: pathlib.Path) -> None:
-    """会話破棄時は自セッションの状態を削除し、共有ロックと他セッションの状態を残す。"""
     target = _write_state(tmp_path, "target")
     target_lock = _write_lock()
     other = _write_state(tmp_path, "other")
@@ -107,7 +102,6 @@ def test_state_is_deleted_when_conversation_is_cleared(tmp_path: pathlib.Path) -
 
 
 def test_stale_state_is_collected_but_its_lock_is_kept(tmp_path: pathlib.Path) -> None:
-    """期限を過ぎた状態ファイルを回収し、固定の共有ロックと新しい状態を残す。"""
     stale = _write_state(tmp_path, "stale", age_seconds=_STALE_AGE_SECONDS)
     shared_lock = _write_lock(age_seconds=_STALE_AGE_SECONDS)
     fresh = _write_state(tmp_path, "fresh")
@@ -121,7 +115,6 @@ def test_stale_state_is_collected_but_its_lock_is_kept(tmp_path: pathlib.Path) -
 
 
 def test_function_hook_requests_are_collected_without_breaking_resume(tmp_path: pathlib.Path) -> None:
-    """期限切れの終了要求を回収し、現行IDは再開まで保持してclear時に除く。"""
     directory = tmp_path / "claude-config" / "agent-toolkit-function-hooks"
     directory.mkdir(parents=True)
     stale_marker = directory / "marker-stale.txt"
@@ -149,7 +142,6 @@ def test_function_hook_requests_are_collected_without_breaking_resume(tmp_path: 
 
 
 def test_shared_lock_is_preserved_without_any_state(tmp_path: pathlib.Path) -> None:
-    """共有ロックは状態JSONが存在せず、期限を過ぎても回収しない。"""
     shared_lock = _write_lock(age_seconds=_STALE_AGE_SECONDS)
 
     result = _run(_session_end("other", reason="logout"), tmp_path)
@@ -159,7 +151,6 @@ def test_shared_lock_is_preserved_without_any_state(tmp_path: pathlib.Path) -> N
 
 
 def _run_codex_session_end_without_output(tmp_path: pathlib.Path) -> None:
-    """Codexの`reason: other`のSessionEndを`codex-session`で実行し、出力なしの正常終了を確かめる。"""
     payload = json.dumps(
         {
             "hook_event_name": "SessionEnd",
@@ -177,7 +168,6 @@ def _run_codex_session_end_without_output(tmp_path: pathlib.Path) -> None:
 
 
 def test_codex_other_reason_keeps_own_expired_state(tmp_path: pathlib.Path) -> None:
-    """自セッションの状態は期限を過ぎていても残し、別セッションの期限切れは回収する。"""
     own = _write_state(tmp_path, "codex-session", age_seconds=_STALE_AGE_SECONDS)
     own_lock = _write_lock(age_seconds=_STALE_AGE_SECONDS)
     stale = _write_state(tmp_path, "stale", age_seconds=_STALE_AGE_SECONDS)
@@ -188,7 +178,6 @@ def test_codex_other_reason_keeps_own_expired_state(tmp_path: pathlib.Path) -> N
 
 
 def test_own_expired_state_is_deleted_when_conversation_is_cleared(tmp_path: pathlib.Path) -> None:
-    """会話破棄時は、自セッションの期限切れ状態も削除する。"""
     own = _write_state(tmp_path, "target", age_seconds=_STALE_AGE_SECONDS)
 
     result = _run(_session_end("target", reason="clear"), tmp_path)
@@ -224,7 +213,6 @@ def test_invalid_payload_is_ignored(tmp_path: pathlib.Path, payload_text: str) -
 
 
 def test_expiry_sweep_runs_once_per_interval(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """期限切れ状態の回収は1日1回に限り、間隔内のSessionEndでは回収しない。"""
     payload = {"hook_event_name": "SessionEnd", "session_id": "ending", "reason": "other"}
     assert _run_hook_in_process("session_end_cleanup", payload).returncode == 0
     stale = _write_state(tmp_path, "stale", age_seconds=_STALE_AGE_SECONDS)
@@ -237,7 +225,6 @@ def test_expiry_sweep_runs_once_per_interval(tmp_path: pathlib.Path, monkeypatch
 
 
 def test_delete_failure_is_silent_and_fails_open(tmp_path: pathlib.Path) -> None:
-    # 状態パスをディレクトリにしてunlinkを失敗させる。
     state_path = session_state.state_path("sid")
     state_path.mkdir(parents=True)
     result = _run(_session_end("sid", reason="clear"), tmp_path)
@@ -278,7 +265,6 @@ def test_session_scoped_managed_temp_survives_session_end(
 
 
 def test_runner_agent_keeps_its_regenerable_files_until_its_result_is_collected(monkeypatch: pytest.MonkeyPatch) -> None:
-    """SessionEndは担当のturnごとに届くため、続きのturnが使う環境を消さない。  pyfltr: allow-comment"""
     cleaned: list[pathlib.Path] = []
     monkeypatch.setattr(
         session_end_cleanup.resources, "cleanup_regenerable", lambda area, **_options: cleaned.append(area) or {"retained": []}

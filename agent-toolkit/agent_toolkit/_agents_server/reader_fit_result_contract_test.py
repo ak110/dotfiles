@@ -3,7 +3,6 @@ import pathlib
 from types import SimpleNamespace
 from typing import Any
 
-# SDK入出力からManagerの状態通知までを通すため、内部の同期点を共有する。
 import claude_agent_sdk
 import pytest
 
@@ -94,7 +93,6 @@ def test_reader_fit_retarget_continuation_updates_target_set(tmp_path, returned,
         extra_params={"成果物": json.dumps(updated), "レビュー種別": "再レビュー"},
         supplement=supplement,
     )
-    # 担当のプロセスは、組み立て済みの本文をもう一度同じ検査に通す。  pyfltr: allow-comment
     assert launch_requests.continuation_prompt(prompt, prompt=followup) == followup
     session = state.SessionState("reader-fit", str(tmp_path), prompt=prompt, launch_kind=kind, followup_prompts=(followup,))
     if returned == "updated":
@@ -106,7 +104,6 @@ def test_reader_fit_retarget_continuation_updates_target_set(tmp_path, returned,
 
 @pytest.mark.parametrize("entry", ["start", "continuation"])
 def test_newline_separated_targets_are_kept_as_a_set(tmp_path: pathlib.Path, entry: str) -> None:
-    """改行で区切った`成果物`を、起動でも追送でも受け付け、返却の照合でも同じ集合として読む。  pyfltr: allow-comment"""
     paths = [str(tmp_path / name) for name in ("first file.md", "second.md")]
     for path in paths:
         pathlib.Path(path).write_text("# 対象\n本文\n", encoding="utf-8")
@@ -151,9 +148,8 @@ async def test_reader_fit_recovery_receives_complete_resubmission(tmp_path, monk
     publications = []
     monkeypatch.setattr(state, "_TERMINAL_LISTENERS", {lambda session: publications.append(session.agent_message)})
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "model", "high")])
-    # SDKの入出力だけを代用し、結果検査・形式回復・再提出の公開は実装を通す。
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: client) as backend,
     ):
         monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())

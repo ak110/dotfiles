@@ -161,7 +161,6 @@ def test_json_lines_readers_use_lf() -> None:
     violations: list[str] = []
     for path in paths:
         source = path.read_text(encoding="utf-8-sig")
-        # 復号の関数はjsonか利用上限を読むモジュールから来る。どちらも本文に無ければ違反しえない。  pyfltr: allow-comment
         if "splitlines" not in source or not any(name in source for name in ("json", "usage_limit")):
             continue
         violations.extend(f"{path}:{line}" for line in _violations(source, str(path.relative_to(_ROOT))))

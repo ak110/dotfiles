@@ -1,8 +1,5 @@
-"""Claude所有タスクへの要求とコンテキスト使用量の観測。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
 import asyncio
 import dataclasses
 import logging
@@ -132,12 +129,6 @@ _Command = tuple[
 
 
 class _CommandChannel:
-    """1つのClaude sessionへの継続要求と中断要求を所有タスクへ渡す。
-
-    受理した要求の応答futureは、所有タスクによる処理か`close`のいずれかで必ず解決する。
-    所有タスクを終了させる処理が増えても、`close`の1箇所で受理済みの要求を解決できる。
-    """
-
     def __init__(self) -> None:
         self._queue: asyncio.Queue[_Command] = asyncio.Queue()
         self._closed = False
@@ -153,7 +144,6 @@ class _CommandChannel:
         if self._closed:
             raise SessionOwnerGoneError("the Claude session owner task has ended")
         future: asyncio.Future[_DeliveryResult] = asyncio.get_running_loop().create_future()
-        # 所有タスクは送信側のcontextを引き継がないため、新しい指示の印は要求と一緒に渡す。  pyfltr: allow-comment
         self._queue.put_nowait((kind, prompt, future, child_delivery, payg, NEW_INSTRUCTION.get()))
         return future
 
@@ -189,7 +179,6 @@ class _ContextUsageObserver:
             try:
                 usage = await self._client.get_context_usage()
             except Exception as exc:  # noqa: BLE001  # 補助情報の照会失敗は空で縮退し、debugに記録する
-                # 旧CLIの未対応や照会失敗で、起動とモデル出力の処理を失敗させない。
                 _LOG.debug("context_usage_unavailable session_id=%s error=%s", session.session_id, exc)
                 usage = {}
             if revision != self._revision:

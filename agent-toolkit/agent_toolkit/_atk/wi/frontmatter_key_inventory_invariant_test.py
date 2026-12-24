@@ -44,7 +44,7 @@ _FIELD_USES = {
     ),
     "observed_by": ("transitionsの採用の処理結果", "元のAWIの採用に、未確認の条件が残ることと分けた先を示す。手入力しない"),
     "observes": (
-        "frontmatter.is_observationとis_counted_adoption",
+        "frontmatter.is_observationとcounted_adoptions",
         "公開後の確認だけのAWIを、レーンの未割当と採用の件数から外し、元のAWIへつなぐ。手入力しない",
     ),
     "observes_branch": ("readinessの公開待ち", "元のAWIの系統と違う系統への公開を待つ確認で、その系統を指定する"),
@@ -126,7 +126,7 @@ def _literal_metadata_keys(path: pathlib.Path) -> set[str]:
     return keys
 
 
-# test-copy-contract: 実装から抽出したWIキーに消費箇所と変更理由を求める。  # pyfltr: allow-comment
+# test-copy-contract: 実装から抽出したWIキーに消費箇所と変更理由を求める。
 @pytest.mark.cpu_limit(
     0.6,
     reason="全WI実装のASTを調べる。判定CPU秒はWI編集の保護を戻した後のCIで0.76〜0.78。係数1.4適用後の上限0.84秒を保つ",

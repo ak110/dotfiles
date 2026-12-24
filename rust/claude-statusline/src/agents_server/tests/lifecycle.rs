@@ -202,7 +202,6 @@ fn terminal_parent_stays_while_grandchild_runs() {
             )
         };
 
-        // 親の結果は回収済みで結果ファイルが無い。
         let mut files = [parent(), grandchild("running")];
         retain_displayed_sessions(&mut files, |_| false);
         let lines = render_state_files(&files, 140, now);
@@ -213,7 +212,6 @@ fn terminal_parent_stays_while_grandchild_runs() {
         assert!(lines[1].starts_with("└ grandchild (claude)"), "{lines:?}");
         assert!(lines[1].ends_with("30s · running"), "{lines:?}");
 
-        // 最後の孫が終了すると、親は通常の結果判定へ戻る。
         let mut files = [parent(), grandchild("completed")];
         retain_displayed_sessions(&mut files, |_| false);
         assert!(displayed_ids(&files).is_empty());

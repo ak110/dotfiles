@@ -1,10 +1,3 @@
-"""`atk serve`がリモートホスト側ヘルパーを起動・停止する処理のうち、両画面に共通する契約を持つ。
-
-計画ファイル画面とセッション画面はそれぞれ別のヘルパーを起動するが、
-リモート側の実行名前空間の構成、単発SSHの起動と停止、常駐接続の子プロセスの起動と段階的な終了、
-常駐接続のタスクと読み取り専用の走査を停止要求で終える条件は共通の契約とするため、本モジュールへ集約する。
-"""
-
 import asyncio
 import contextlib
 import dataclasses
@@ -45,13 +38,12 @@ _PYTHON_MINOR = "3.15"
 
 _PREPARE_TIMEOUT_SEC = 60.0
 # `uv python list`はPATH上の応答しないPythonで止まる。
-# `uv run`は最初に見つけたPythonで起動できる。照会だけで操作全体の期限を費やさず、単発の`read`の30秒でも起動を試す時間を残す。
+# `uv run`は最初に見つけたPythonで起動できる。 pyfltr: allow-comment(外部制約)
 _RESOLVE_TIMEOUT_SEC = 10.0
 
 _HELPER_UV_CACHE = ".cache/agent-toolkit/remote-helper-uv"
 
 _SSH_CONNECTION_FAILED = 255
-# 単発のヘルパーのコードが動き始めたときに標準エラー出力へ書く1行。uvの起動の失敗とヘルパーの操作のエラーを区別する。
 _HELPER_STARTED = "atk-remote-helper-started"
 _HELPER_FINISHED = "atk-remote-helper-finished"
 
@@ -81,11 +73,8 @@ class ReadFailure(typing.TypedDict):
 
 
 def _ssh_read_failure_kind(returncode: int, stderr: bytes) -> ReadFailureKind:
-    """SSHの終了コード255を、認証拒否・設定不良・ヘルパーの異常終了と確認できたときだけ再試行の対象外とする。
-
-    pyfltr: allow-comment
-
-    標準エラーが空や未知の文言の255は、接続の中断を含めて原因を断定できないため一時障害として扱う。
+    """標準エラーが空や未知の文言の255は、接続の中断を含めて原因を断定できないため一時障害として扱う。
+    pyfltr: allow-comment(判断の理由)
     """
     if returncode != _SSH_CONNECTION_FAILED:
         return "unknown"
@@ -174,10 +163,6 @@ def raise_read_failure(status: int, kind: object = None, *, diagnostic: object =
 
 
 def stderr_excerpt(stderr: bytes) -> str:
-    """失敗元の標準エラー出力を、警告本文へ埋め込む1行の文字列へ整える。
-
-    デコードできない列は置換し、共通の抜粋で秘匿値を伏せてから末尾側を残す（失敗の直接原因は出力の末尾に現れるため）。
-    """
     text = diagnostic_excerpt(
         stderr.decode("utf-8", errors="replace").strip(),
         collapse_whitespace=True,
@@ -197,7 +182,7 @@ def raise_if_stopping(stop: threading.Event | None) -> None:
 
 
 SSH_CREATIONFLAGS = windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-"""コンソールなしの`atk serve`の`ssh`ごとに、Windowsが端末のタブを開くのを防ぐ。  pyfltr: allow-comment"""
+"""コンソールなしの`atk serve`の`ssh`ごとに、Windowsが端末のタブを開くのを防ぐ。 pyfltr: allow-comment(外部制約)"""
 
 
 async def run_ssh(cmd: list[str], timeout: float) -> tuple[int, bytes, bytes]:
@@ -237,20 +222,15 @@ async def _terminate(proc: asyncio.subprocess.Process) -> None:
 
 
 def remote_bootstrap(helper_name: str) -> str:
-    """リモート側の`python -c`へ渡すbootstrapコードを返す。
-
-    リモート起動コマンドはPOSIXシェル非依存とする。
-    クオートはPOSIXシェル/cmd.exe共通のダブルクォートのみを使うため本文にダブルクォートを含めず、
-    `$`・`%`・`<`・`>`・`|`・`&`・`^`はPOSIXシェル/cmd.exe双方で意味を持つため本文に含めない。
-    `~`はcmd.exeでは展開されないため、Pythonの`os.path.expanduser('~')`で展開する。
-    Windowsはロケールを指定しない場合にUTF-8とは限らないため、ヘルパー本体の読み込みと標準入出力は
-    エンコーディングを明示する。cp932では2バイト目に`0x5C`を含む文字があり、JSON文字列を
-    UTF-8として受信するとそのバイトが不正な逆斜線エスケープとして解釈されるためである。
-    標準出力の改行は、bootstrap本文へ逆斜線を含めないよう`chr(10)`で指定する。
-
+    """クオートはPOSIXシェル/cmd.exe共通のダブルクォートのみを使うため本文にダブルクォートを含めず、`$`・`%`・`<`・`>`・
+    `|`・`&`・`^`はPOSIXシェル/cmd.exe双方で意味を持つため本文に含めない。
+    Windowsはロケールを指定しない場合にUTF-8とは限らないため、ヘルパー本体の読み込みと標準入出力はエンコーデ
+    ィングを明示する。
+    cp932では2バイト目に`0x5C`を含む文字があり、JSON文字列をUTF-8として受信するとそのバイトが不正な逆斜線エスケープと
+    して解釈されるためである。
     ヘルパー本体は`exec`で読み込むため、`python -c`が用意する実行名前空間をそのまま使う。
-    この名前空間には`__file__`がなく、ヘルパーが自身の設置場所を`__file__`から解決できないため、
-    `exec`の前にヘルパー本体の絶対パスを`__file__`へ束縛し、通常のスクリプト実行と同じ属性を与える。
+    この名前空間には`__file__`がなく、ヘルパーが自身の設置場所を`__file__`から解決できないため、`exec`の前にヘルパー
+    本体の絶対パスを`__file__`へ束縛し、通常のスクリプト実行と同じ属性を与える。 pyfltr: allow-comment(外部制約)
     """
     return (
         "import os, pathlib, sys; "
@@ -267,10 +247,6 @@ SESSIONS_BOOTSTRAP = remote_bootstrap("atk_serve_sessions_remote_helper.py")
 
 
 def _time_left(deadline: float, command: list[str]) -> float:
-    """`deadline`（イベントループの時刻）までの残り秒数を、`command`のSSHを始める直前に返す。
-
-    子プロセスの終了待ちなどで期限を過ぎていれば、結果を使えない接続を始めずに`subprocess.TimeoutExpired`を送出する。
-    """
     remaining = deadline - asyncio.get_running_loop().time()
     if remaining <= 0:
         raise subprocess.TimeoutExpired(command, 0)
@@ -278,18 +254,10 @@ def _time_left(deadline: float, command: list[str]) -> float:
 
 
 async def _resolved_pythons(host: str, *, ssh_options: tuple[str, ...], deadline: float) -> typing.AsyncGenerator[str]:
-    """リモートに導入済みのCPython 3.15の正式リリースから最新を返す。
-
-    選ぶ単位はパッチバージョン（例: `3.15.2`）である。
-
-    uvは`3.15`の指定を、管理Pythonのマイナーバージョンを指すjunction（`cpython-3.15-windows-x86_64-none`）を経由して解決する。
-    junctionは非昇格のuvが作り、WindowsのSSHのセッションは昇格したtokenで動くため、RedirectionGuardがjunctionを
-    たどらせず、`os error 448`で起動できない。パッチバージョンまで指定すると、uvは実体のディレクトリのPythonを使う。
-    一覧を得られない場合と正式リリースのバージョンがない場合は`3.15`を返し、起動時のuv自身の探索と診断に任せる。
-    照会が`_RESOLVE_TIMEOUT_SEC`に達し、`deadline`まで時間が残る場合は、先に`3.15`を返す。
-    `3.15`で起動できずに次の候補を求められた場合は、`deadline`を上限に再照会してバージョンを返す。
-    接続先へ接続できない場合は、起動しても同じく失敗するため`RemoteHelperError`を送出する。
-    `deadline`までに一覧が届かなければ`subprocess.TimeoutExpired`を送出する。
+    """uvは`3.15`の指定を、管理Pythonのマイナーバージョンを指すjunction（`cpython-3.15-windows-x86_64-none`）を
+    経由して解決する。
+    junctionは非昇格のuvが作り、WindowsのSSHのセッションは昇格したtokenで動くため、RedirectionGuardがjunctionをたどら
+    せず、`os error 448`で起動できない。 pyfltr: allow-comment(外部制約)
     """
     command = ["ssh", *ssh_options, host, "uv", "python", "list", "--only-installed", "--cache-dir", _HELPER_UV_CACHE]
     command += ["--no-python-downloads", "--output-format", "json", _PYTHON_MINOR]
@@ -319,21 +287,12 @@ async def _resolved_pythons(host: str, *, ssh_options: tuple[str, ...], deadline
 
 
 def _uv_run_python(python: str, *, offline: bool) -> list[str]:
-    """リモートヘルパーの依存を伴うPythonを`uv run`で起動するargv要素列を返す。
-
-    `uv run`は子の終了まで、使ったuvキャッシュの共有ロックを持つ。
-    リモートが普段使うuvキャッシュを使うと、ヘルパーが動く間リモートの`uv cache prune`がロック待ちで保留され続けるため、
-    リモートヘルパーだけが使う専用キャッシュで起動する。
-    uvは`--with`の依存を起動のたびに解決し、索引の応答のキャッシュの期限（PyPIは600秒）を過ぎると索引へ問い合わせ、
-    索引へ到達できなければ依存が専用キャッシュにあっても起動に失敗する。`offline`はキャッシュだけで解決させる。
+    """リモートが普段使うuvキャッシュを使うと、ヘルパーが動く間リモートの`uv cache prune`がロック待ちで保留され続けるた
+    め、リモートヘルパーだけが使う専用キャッシュで起動する。
+    uvは`--with`の依存を起動のたびに解決し、索引の応答のキャッシュの期限（PyPIは600秒）を過ぎると索引へ問い合わせ、索
+    引へ到達できなければ依存が専用キャッシュにあっても起動に失敗する。
     WindowsのSSHのセッションは昇格したtokenで動くため、`-B`でcheckoutへ`.pyc`を書かない。
-    `--no-python-downloads`は、指定のバージョンがないときに管理Pythonを昇格したtokenで導入せず、起動を失敗させて
-    `_attempts`の次の試行でバージョンを選び直させる。
-    `watchdog`は常駐モードの変更監視に、`platformdirs`は状態ディレクトリの解決
-    （計画ファイル画面の作成日時の索引と、セッション画面が読むagents_serverの登録簿）に使う。
-    `psutil`・`filelock`・`markdown-it-py`・`pydantic`・`pyyaml`は、エージェント画面の一覧（`agents-list`）が
-    読み込むagents_serverの登録簿と状態の解釈に使う。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(外部制約)
     """
     return [
         "uv",
@@ -368,22 +327,14 @@ MUX_SERVER_BOOTSTRAP = "import base64, sys; exec(compile(base64.b64decode(sys.st
 
 
 def _remote_command_line(argv: typing.Sequence[str]) -> str:
-    """SSH接続先へ渡す起動要素列を空白区切りの単一コマンド文字列へ連結する。
-
-    Windowsの`subprocess.list2cmdline`は空白を含まないダブルクォート付き要素（`'"pydantic>=2"'`など）を外側の引用符なしの
-    `\\"pydantic>=2\\"`へ変換し、MSYS2/OpenSSH系の`ssh.exe`経由でリモートPOSIXシェルの引用と`>`解釈が崩れる。
-    空白を含む1要素のコマンド文字列として渡すことで、常に外側引用符付きで`ssh`へ引き渡す。
-    pyfltr: allow-comment
+    r"""Windowsの`subprocess.list2cmdline`は空白を含まないダブルクォート付き要素（`'"pydantic>=2"'`など）を外側の引用符な
+    しの`\"pydantic>=2\"`へ変換し、MSYS2/OpenSSH系の`ssh.exe`経由でリモートPOSIXシェルの引用と`>`解釈が崩れる。
+    pyfltr: allow-comment(外部制約)
     """
     return " ".join(argv)
 
 
 def mux_server_argv(python: str) -> list[str]:
-    """集約したSSH接続の多重化サーバーを起動するargv要素列を返す。  pyfltr: allow-comment
-
-    多重化サーバーは標準ライブラリだけを使うため、`--with`の依存も索引への照会も要らず、専用キャッシュだけで起動する。
-    本体は標準入力の1行目でbase64として受け取り、コマンド行の長さとシェルの記号の制約（`remote_command_argv`）を避ける。
-    """
     return [
         _remote_command_line(
             [
@@ -406,10 +357,6 @@ def mux_server_argv(python: str) -> list[str]:
 
 
 async def mux_pythons(host: str, deadline: float) -> typing.AsyncGenerator[str]:
-    """多重化サーバーを起動するPythonの候補を、前回に起動できたもの、照会の結果の順に返す。  pyfltr: allow-comment
-
-    照会は集約した接続より前に直接のSSHで行う。`deadline`はイベントループの時刻で、照会の期限は`_resolved_pythons`に従う。
-    """
     remembered = _remote_pythons.get(host)
     if remembered is not None:
         yield remembered
@@ -424,16 +371,6 @@ def remember_python(host: str, python: str) -> None:
 
 
 def remote_command_argv(bootstrap: str, op: str, args: list[str], *, python: str, offline: bool) -> list[str]:
-    """SSH経由でリモートヘルパーを起動するargv要素列を返す。両画面が同じ起動形を使う。  pyfltr: allow-comment
-
-    SSHは末尾の各要素を空白で連結してリモートシェルへ渡すため、
-    シェルにより1単位として解釈すべき要素はあらかじめダブルクォートで囲み、空白を含む1つのコマンド文字列へ連結して返す。
-    リモート起動コマンドはPOSIXシェル非依存とする。
-    Windows OpenSSHが指定を省いた場合に使う`cmd.exe`では`bash -c`やheredoc展開が利用できないため、
-    シェル組み込みコマンドへ依存しない。クオートはPOSIXシェル/cmd.exe共通のダブルクォートのみを使い、
-    `$`・`%`・`<`・`>`・`|`・`&`・`^`はコマンド本体に含めない。bootstrapコード本体が満たす制約は`remote_bootstrap`が定める。
-    `python`と`offline`の意味は`_uv_run_python`が定める。
-    """
     return [_remote_command_line([*_uv_run_python(python, offline=offline), "-c", f'"{bootstrap}"', op, *args])]
 
 
@@ -478,16 +415,6 @@ def _check_remote_result(request: str, returncode: int, stderr: bytes) -> bool:
 async def _launch(
     host: str, ssh_options: tuple[str, ...], program: list[str], *, timeout: float, request: str | None = None
 ) -> tuple[str, bytes]:
-    """単発SSHで起動したPythonのバージョンと標準出力を返す。
-
-    `uv run`で起動したPythonへ`python -B`以降の`program`を渡す。
-    単発のリクエストでは、同じリクエストの開始・結果の通知を標準エラー出力の独立した行から読む。
-    開始後の操作の失敗や結果不明では起動し直さず、起動前の失敗だけを次の試行へ渡す。
-    接続先へ接続できない失敗は、選び直しても変わらないためそのまま送出する。
-    Pythonのバージョンの照会とすべての起動試行は`timeout`秒の1つの期限を共有し、期限に達すると上限を`timeout`秒とする`subprocess.TimeoutExpired`を送出する。
-    期限を過ぎた後は、照会も試行も新しいSSHを始めない。
-    呼び出し元がキャンセルされた場合は子プロセスを終了させてから`CancelledError`を送出する。
-    """
     deadline = asyncio.get_running_loop().time() + timeout
     failure: RemoteHelperError | None = None
     try:
@@ -504,7 +431,6 @@ async def _launch(
                 if returncode == _SSH_CONNECTION_FAILED:
                     raise failure
     except subprocess.TimeoutExpired as error:
-        # 期限に達した段階へ渡した残り時間ではなく、操作全体の上限を示す。
         raise subprocess.TimeoutExpired(error.cmd, timeout) from None
     assert failure is not None
     raise failure
@@ -520,11 +446,6 @@ async def run_remote_helper(
     timeout: float,
     reuse_connection: bool = True,
 ) -> str:
-    """リモートヘルパーを単発SSHで起動し、標準出力をUTF-8文字列で返す。
-
-    Pythonのバージョン、依存の取得、失敗、期限と停止の扱いは`_launch`に従う。
-    ヘルパーを読み込んだ後、操作の開始と結果をリクエスト識別子付きで通知する。
-    """
     request = secrets.token_hex(16)
     code = (
         f"__name__ = 'atk_remote_request'; {bootstrap}; operation = main; "
@@ -543,7 +464,8 @@ async def run_remote_helper(
     return stdout.decode("utf-8")
 
 
-# pyfltr: allow-comment 接続先のヘルパーも本モジュールを読むため、接続元専用の依存は使う関数の中で読み込む。
+# 接続先のヘルパーも本モジュールを読むため、接続元専用の依存は使う関数の中で読み込む。
+# pyfltr: allow-comment(判断の理由)
 async def run_remote_read(bootstrap: str, host: str, op: str, args: list[str], *, timeout: float) -> str:
     from agent_toolkit._common import network_retry  # noqa: PLC0415
 
@@ -561,7 +483,6 @@ async def run_remote_read(bootstrap: str, host: str, op: str, args: list[str], *
         max_retries=2,
         retry_if=lambda error: isinstance(error, RemoteHelperError) and error.transient_ssh_failure,
         logger=_LOG,
-        # 再試行の後も失敗した時は、呼び出し元が連続した回数に応じて記録する。 pyfltr: allow-comment
         loglevel=logging.INFO,
     )
 
@@ -609,11 +530,10 @@ async def send_rpc_request[T](
 
 
 def raise_if_cancelling() -> None:
-    """後始末の待機が吸収したキャンセル要求が残っていれば、タスクを終えるため送出する。
-
-    常駐接続のタスクは、キャンセルされた場合も子プロセスの段階的な終了を完了させるため、後始末の待機で
-    `CancelledError`を吸収する。停止処理はタスクをキャンセルして完了を待つため、吸収したまま再接続へ進むと
-    新しい子プロセスの出力を待ち続けて停止処理が完了しない。再接続の反復へ戻る前に本関数を呼ぶ。
+    """常駐接続のタスクは、キャンセルされた場合も子プロセスの段階的な終了を完了させるため、後始末の待機で
+    `CancelledError`を吸収する。
+    停止処理はタスクをキャンセルして完了を待つため、吸収したまま再接続へ進むと新しい子プロセスの出力を待ち続けて停止
+    処理が完了しない。 pyfltr: allow-comment(判断の理由)
     """
     task = asyncio.current_task()
     if task is not None and task.cancelling():
@@ -629,15 +549,8 @@ async def start_resident_helper(
     logger: logging.Logger,
     label: str,
 ) -> tuple[asyncio.subprocess.Process, asyncio.Task[None]]:
-    """SSH越しの常駐ヘルパーの子プロセスと標準エラー出力の転写タスクを返す。
-
-    標準入力でRPCリクエストを送り、標準出力から行区切りJSONを読むため、3つの標準ストリームをパイプにする。
-    ヘルパーは初回の一覧を1行のJSONで出力し、`asyncio`が標準で使う64KiBの上限を超えると`readline()`が例外を
-    送出するため、行の上限を`stream_limit`で与える。
-    ヘルパーの起動失敗（依存解決の失敗など）は標準出力が空のまま終わり原因が残らないため、
-    標準エラー出力を常時読み取り、`label`を付けて`logger`の警告へ転写する。
-    常駐の起動は成否が後から分かるため、起動の前に同じ依存のPythonを単発SSHで起動して、索引へ出ずに起動できる
-    Pythonのバージョンを`_launch`で確かめる。
+    """ヘルパーは初回の一覧を1行のJSONで出力し、`asyncio`が標準で使う64KiBの上限を超えると`readline()`が例外を送出するた
+    め、行の上限を`stream_limit`で与える。 pyfltr: allow-comment(外部制約)
     """
     from agent_toolkit._atk.ssh import ssh_transport  # noqa: PLC0415
 
@@ -681,14 +594,8 @@ async def stop_resident_helper(
     *,
     grace_timeout: float = TERMINATE_GRACE_TIMEOUT_SEC,
 ) -> bool:
-    """常駐接続の標準エラー出力の転写タスクを終え、子プロセスを段階的に終了させ、終了を確認できたかを返す。
-
-    常駐ヘルパーは標準入力のEOFを受け取ると停止するため、まず標準入力を閉じて穏当な終了を試み、
-    応答がなければ`terminate`、それでも応答がなければ`kill`で終了させる。
-    切断とキャンセルの後始末で呼ぶため、待機中のキャンセルは吸収して段階的な終了を完了させる。
-    吸収した後に再接続の反復へ戻る呼び出し側は、`raise_if_cancelling`でキャンセル要求を確かめる。
-    偽を返した場合、呼び出し側は新しい接続を起動せず、同じプロセスの停止を再試行する（`stop_resident_helper_until_confirmed`）。
-    停止を確認できないまま再接続すると、残ったヘルパーと新しいヘルパーが同じ遠隔資源を使い、旧プロセスの参照も失う。
+    """停止を確認できないまま再接続すると、残ったヘルパーと新しいヘルパーが同じ遠隔資源を使い、旧プロセスの参照も失う。
+    pyfltr: allow-comment(判断の理由)
     """
     if stderr_task is not None:
         stderr_task.cancel()
@@ -723,12 +630,6 @@ async def stop_resident_helper_until_confirmed(
     *,
     backoff: float,
 ) -> None:
-    """常駐ヘルパーの終了を確認するまで、`backoff`秒ごとに同じプロセスの停止を再試行する。
-
-    再接続の反復は本関数が戻るまで新しい接続を起動しない。停止を確認できないまま再接続すると、
-    残ったヘルパーと新しいヘルパーが同じ遠隔資源を使うためである。
-    再試行の待機前にキャンセル要求を確かめ、要求があれば送出してタスクを終える。
-    """
     if await stop_resident_helper(proc, stderr_task):
         return
     while True:

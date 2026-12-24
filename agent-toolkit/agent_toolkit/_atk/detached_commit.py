@@ -1,8 +1,3 @@
-"""作業ツリー・index・HEADを動かさずに、private-notesのcommitを1つ作って上流へ送る。  pyfltr: allow-comment
-
-送れなかったcommitは手元の履歴に残らない。送れたcommitは、次の取り込みで手元へ入る。
-"""
-
 import dataclasses
 import pathlib
 import subprocess
@@ -20,7 +15,6 @@ class Upstream:
 
 
 def upstream(notes: pathlib.Path) -> Upstream:
-    """現在のbranchの送受信先を返す。  pyfltr: allow-comment"""
     fields = git.output(
         [
             "for-each-ref",
@@ -40,7 +34,6 @@ def upstream(notes: pathlib.Path) -> Upstream:
 
 
 def create(notes: pathlib.Path, parent: str, changes: Mapping[str, bytes | None], message: str) -> str:
-    """`parent`へ`changes`（相対パスと内容。Noneは削除）を加えたcommitを作り、OIDを返す。  pyfltr: allow-comment"""
     with tempfile.TemporaryDirectory() as directory:
         env = git.repository_environment(GIT_INDEX_FILE=str(pathlib.Path(directory) / "index"))
 
@@ -59,7 +52,6 @@ def create(notes: pathlib.Path, parent: str, changes: Mapping[str, bytes | None]
 
 
 def send(notes: pathlib.Path, commit: str, target: Upstream) -> None:
-    """指定したcommitだけを上流のbranchへ送る。  pyfltr: allow-comment"""
     try:
         git.run(["push", "--", target.remote, f"{commit}:{target.ref}"], notes, check=True, capture_output=True, text=True)
     except subprocess.CalledProcessError as error:

@@ -38,7 +38,6 @@ def test_append_user_path_skips_registered_entries(monkeypatch: pytest.MonkeyPat
 
 
 def test_append_user_path_appends_and_promotes_type(monkeypatch: pytest.MonkeyPatch) -> None:
-    """未登録なら末尾へ追記し、`%`を含む値はREG_EXPAND_SZで書く。"""
     registry = FakeEnvironmentRegistry(user_path=r"C:\Windows", user_path_type=FakeEnvironmentRegistry.REG_SZ)
     registry.install(monkeypatch)
 

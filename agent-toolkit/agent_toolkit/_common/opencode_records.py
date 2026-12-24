@@ -1,11 +1,3 @@
-"""OpenCodeのSQLite記録を読取専用スナップショットから証拠抽出へ渡す。
-
-対象契約はOpenCode v1.19.3のpackages/core/src/session/sql.tsと
-packages/schema/src/v1/session.ts（session/message/partとJSON data）である。
-各記録位置のlineはセッション内のmessage・part順から得た論理位置であり、
-元のテーブル名と行IDをopencode_sourceへ保持する。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -27,7 +19,6 @@ def database_path(environment: Mapping[str, str] = os.environ) -> Path:
 
 
 def has_user_text(session_id: str, needle: str, environment: Mapping[str, str]) -> bool | None:
-    """会話に、`needle`を含むユーザーの入力があるかを返す。記録を読めない時はNoneを返す。  pyfltr: allow-comment"""
     path = database_path(environment).resolve()
     if not path.is_file():
         return None

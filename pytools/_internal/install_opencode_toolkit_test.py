@@ -42,10 +42,6 @@ def test_post_apply_sync_preserves_settings_and_updates_owned_skills(
     *,
     custom_config_dir: bool,
 ) -> None:
-    """後処理から導入し、独自設定・名前空間・自動選択設定と原文を保って再同期する。
-
-    frontmatterの期待値はOpenCode 1.19.3の公式skills仕様のname/metadataから導く。
-    """
     root = tmp_path / "dotfiles"
     _source(root)
     config_root = tmp_path / "config"
@@ -114,7 +110,6 @@ def test_missing_cli_and_owned_path_conflict_do_not_overwrite_user_files(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """CLI不在はスキップとし、ユーザースキルとの衝突は書込前に失敗する。"""
     root = tmp_path / "dotfiles"
     _source(root)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -135,7 +130,6 @@ def test_missing_cli_and_owned_path_conflict_do_not_overwrite_user_files(
 
 
 def test_resync_replaces_legacy_rules_body_and_requires_entry_skill(tmp_path: Path) -> None:
-    """従来の導入処理が常時規範を連結した案内のファイルを案内だけへ置き換え、入口のスキルが無い配布元は書込前に失敗する。"""
     root = tmp_path / "dotfiles"
     _source(root)
     destination = tmp_path / "config" / "opencode"

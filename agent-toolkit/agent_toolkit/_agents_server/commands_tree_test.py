@@ -1,8 +1,5 @@
-"""commandsのtreeの契約を検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import datetime
 import json
 import pathlib
@@ -92,7 +89,6 @@ def test_human_tree_leaves_description_width_on_narrow_terminal() -> None:
 
 
 def test_human_tree_prefers_usage_limit_and_api_retry_over_progress() -> None:
-    """実行中sessionの利用上限の解除待ちとAPI再試行を、通常の行動や進捗より優先して区別する。"""
     now = datetime.datetime(2026, 9, 13, 1, 0, tzinfo=datetime.UTC)
     base: dict[str, Any] = {
         "status": "running",

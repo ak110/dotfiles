@@ -32,7 +32,6 @@ class TestCleanupPaths:
         assert removed == 0
 
     def test_missing_base_dir_is_noop(self, tmp_path: Path):
-        """base_dir 自体が存在しなくても安全。"""
         removed = cleanup_paths(tmp_path / "not_exists", (Path("a"),))
         assert removed == 0
 
@@ -62,7 +61,6 @@ class TestCleanupPaths:
     def test_os_error_skips_target_and_continues(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """1件の検査失敗後も後続対象を削除する。"""
         caplog.set_level("INFO")
         failing = tmp_path / "failing"
         succeeding = tmp_path / "succeeding"
@@ -90,7 +88,6 @@ class TestCleanupPaths:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Windowsのジャンクション相当はリンク先を辿らずrmdirで除去する。"""
         target = tmp_path / "skills" / "old-skill"
         target.mkdir(parents=True)
         real_rmdir = Path.rmdir
@@ -163,7 +160,6 @@ class TestCleanupPathsIfContentMatches:
         assert removed == 0
 
     def test_missing_base_dir_is_noop(self, tmp_path: Path):
-        """base_dir 自体が存在しなくても安全。"""
         removed = cleanup_paths_if_content_matches(tmp_path / "not_exists", {Path("a"): b"x"})
         assert removed == 0
 
@@ -184,7 +180,6 @@ class TestCleanupPathsIfContentMatches:
     def test_counts_only_matching(self, tmp_path: Path):
         (tmp_path / "match.md").write_bytes(b"ok\n")
         (tmp_path / "mismatch.md").write_bytes(b"edited\n")
-        # missing.md は存在しない
 
         removed = cleanup_paths_if_content_matches(
             tmp_path,
@@ -202,7 +197,6 @@ class TestCleanupPathsIfContentMatches:
     def test_os_error_skips_target_and_continues(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """内容一致検査の失敗後も後続対象を削除する。"""
         caplog.set_level("INFO")
         failing = tmp_path / "failing.md"
         succeeding = tmp_path / "succeeding.md"

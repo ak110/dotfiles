@@ -51,11 +51,6 @@ def cache_window_elapsed(session: SessionState | SessionResumeState, now: dateti
 
 
 def availability_reason(predecessor: SessionResumeState) -> str | None:
-    """候補除外と同じbackendの判定で、前任の終了時の結果の可用性失敗を判定する。
-
-    turnの番号と出力の観測も前任のものを渡し、稼働途中の失敗を起動前の失敗と取り違えない。
-    backendの判定は稼働中のsessionの型を受けるため、前任の状態をその型へ移す。  pyfltr: allow-comment
-    """
     backend = backends.backend_class(predecessor.engine)
     if backend is None:
         return None
@@ -79,11 +74,6 @@ def predecessor_error(session: SessionState | SessionResumeState) -> Any:
 
 
 def prepare_prompt(session: SessionState | SessionResumeState, *, record_only: bool = False) -> str:
-    """会話の流れを生成し、追送と各turnの最終応答全文を元の起動本文へ加える。
-
-    会話が分かる場合はセッションのmanaged-tempの子へ保存し、既存managed-tempと同じ保持期間で掃引される。
-    成功時はconversation.mdだけを残し、抽出失敗時だけ両出力の診断を保存して後任を起動せず、記録の回復を案内する。
-    """
     if not session.prompt or not session.model_type:
         raise ActionableError(
             f"前任の起動入力が保持されていません: {session.session_id}",
@@ -144,7 +134,6 @@ def prepare_prompt(session: SessionState | SessionResumeState, *, record_only: b
             next_action="保存したprepare.stderrを読み、抽出が成立してから引き継ぎ起動を再発行する",
         ) from error
     if completed.returncode != 0:
-        # 診断は失敗時だけ保存する。成功時の両出力は会話の流れの生成に使い終え、後任へ渡すのはconversation.mdだけである。
         (directory / "prepare.stdout").write_text(redact_secrets(completed.stdout), encoding="utf-8")
         (directory / "prepare.stderr").write_text(redact_secrets(completed.stderr), encoding="utf-8")
         raise ActionableError(
@@ -195,7 +184,6 @@ _WAIT_BODY_NAME = re.compile(r"^(?P<session_id>.+?)(?:-[1-9][0-9]{0,3})?\.md$")
 
 
 def _collected_wait_results(session_id: str) -> list[tuple[str, pathlib.Path]]:
-    """前任が`atk agents wait`で回収した子の結果本文ファイルを列挙する。  pyfltr: allow-comment"""
     area = find_session_temp(session_id)
     if area is None:
         return []
@@ -325,7 +313,6 @@ def _prepare_record_prompt(session: SessionState | SessionResumeState, record: p
         lines.append(f"会話の原本: {record.resolve()}")
     lines.extend(_collected_wait_lines(session.session_id))
     if session.followup_prompts:
-        # Codexの原本に未反映の配送済み追送も後任へ渡す。pyfltr: allow-comment
         directory = managed_temp.create_output_temp("session-handoff")
         followups = directory / "followups.json"
         followups.write_text(json.dumps(session.followup_prompts, ensure_ascii=False), encoding="utf-8")

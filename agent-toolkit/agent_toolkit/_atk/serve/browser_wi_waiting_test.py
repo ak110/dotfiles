@@ -5,7 +5,6 @@ import pathlib
 import playwright.async_api
 import pytest
 
-# pytestの引数で参照する共有fixtureを登録する。
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import frontmatter, uwi_thread
@@ -68,7 +67,6 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await expect(detail.locator("#detail-filename")).to_have_text(waiting_report.name)
     await expect(detail.locator("#answer-input")).to_be_hidden()
     await detail.get_by_role("button", name="確認した", exact=True).click()
-    # 閉じずに状態だけが変わり、一覧から外れた項目からも「次へ」で続きへ進む。  pyfltr: allow-comment
     await expect(detail.locator("#detail-state")).to_have_attribute("data-state", "adopted")
     await expect(detail.locator("#detail-filename")).to_have_text(waiting_report.name)
     await expect(detail.locator("#confirm-report-button")).to_be_hidden()
@@ -185,7 +183,6 @@ async def test_waiting_keyboard_save_and_move_across_page_boundary(browser_harne
     await page.keyboard.press("Enter")
     await expect(page.locator("#detail-filename")).to_have_text(names[1])
     await expect(answer).to_have_value("")
-    # 答えた項目も省かず、「前へ」で元の項目へ戻る。  pyfltr: allow-comment
     await previous.focus()
     await page.keyboard.press("Enter")
     await expect(page.locator("#detail-filename")).to_have_text(first_item.name)
@@ -282,6 +279,56 @@ async def test_waiting_move_failure_keeps_input_and_can_be_retried(browser_harne
     assert harness.operations.answer_calls == 0
 
 
+@pytest.mark.parametrize("ending", ["failed", "closed"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_list_failure_recovers_after_an_unfinished_move(browser_harness: _BrowserHarness, ending: str) -> None:
+    harness, page = browser_harness, browser_harness.page
+    first = _question(harness.root, "20200101-000000-001.md")
+    second = _question(harness.root, "20200101-000000-002.md")
+    expect = playwright.async_api.expect
+    warning = page.locator("#update-status")
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{first.name}"]').click()
+    list_reads = detail_reads = 0
+    moving, release = asyncio.Event(), asyncio.Event()
+
+    async def fail_list(route: playwright.async_api.Route) -> None:
+        nonlocal list_reads
+        list_reads += 1
+        if moving.is_set():
+            await route.continue_()
+        else:
+            await route.fulfill(status=503, json={"error": "一時的な失敗"})
+
+    async def hold_detail(route: playwright.async_api.Route) -> None:
+        nonlocal detail_reads
+        detail_reads += 1
+        if ending == "closed":
+            await release.wait()
+        await route.fulfill(status=503, json={"error": "一時的な失敗"})
+
+    await page.route("**/api/entries?*", fail_list)
+    await page.route(f"**/api/entries/{second.name}", hold_detail)
+    third = _question(harness.root, "20200101-000000-003.md")
+    harness.current_state.publish()
+    await _wait_read_retry(lambda: list_reads)
+    await expect(warning).to_contain_text("WI一覧を取得できません")
+    moving.set()
+    await page.locator("#waiting-next-button").click()
+    await _wait_read_retry(lambda: detail_reads, count=1)
+    if ending == "closed":
+        await page.locator("#detail-close-button").click()
+        release.set()
+    await _wait_read_retry(lambda: detail_reads)
+    if ending == "failed":
+        await expect(page.locator("#detail-alert")).to_contain_text("次へ移れませんでした")
+        await page.locator("#detail-close-button").click()
+    await expect(page.locator(f'.entry-select[data-key="{third.name}"]')).to_be_visible()
+    await expect(warning).to_be_hidden()
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_save_failure_and_external_change_keep_current_input(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -367,7 +414,7 @@ async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness:
     page = harness.page
     await _observe_screen_requests(page)
     await page.goto(harness.base_url + "/")
-    # 遅れた購読の読み直しが重なると、再取得がその完了を待つ。  # pyfltr: allow-comment
+    # 遅れた購読の読み直しが重なると、再取得がその完了を待つ。 pyfltr: allow-comment(判断の理由)
     await _wait_wi_initial_load(page)
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     await playwright.async_api.expect(page.locator(".entry-select").first).to_have_attribute("data-key", first.name)
@@ -407,7 +454,6 @@ async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
     page = harness.page
     await _observe_screen_requests(page)
     await page.goto(harness.base_url + "/")
-    # pyfltr: allow-comment 合図が遅れた時の取り直しは開いた詳細も読み直すため、初期読み込みを終えてから操作する。
     await _wait_wi_initial_load(page)
     if lookup_without_retry:
         await page.get_by_role("radio", name="条件検索", exact=True).check()

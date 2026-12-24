@@ -1,5 +1,3 @@
-"""公開CLIを模した子プロセスでOpenCodeの開始・継続・終了・失敗と規範配送を検証する。"""
-
 import asyncio
 import json
 import os
@@ -23,7 +21,6 @@ _CREATE_PROCESS = asyncio.create_subprocess_exec
 def test_shared_result_contract_is_delivered_once(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch_kind: opencode.LaunchKind
 ) -> None:
-    """他のbackendと同じ起動の本文を渡し、共通返却契約は各プロンプトに1回だけ含める。"""
     monkeypatch.setattr(opencode.host_homes, "claude_config_dir", lambda: tmp_path / "claude")
     prompt = opencode.system_prompt(launch_kind)
     assert prompt.count(launch_prompts.result_contract()) == 1
@@ -55,11 +52,6 @@ emit("step_finish", part=dict(type="step-finish", reason="stop", cost=0.01, toke
 
 
 def _install_cli(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """偽の`opencode`を置き、受け取った引数と標準入力の記録先を返す。  pyfltr: allow-comment
-
-    WindowsではnpmのラッパーのとおりにPythonを呼ぶ`opencode.cmd`を置き、`cmd.exe`の層を通す。
-    実環境で`opencode.cmd`を呼ぶmise shimの`opencode.exe`はCIにないため、`.cmd`の絶対パスを直接起動する。
-    """
     directory = tmp_path / "bin"
     directory.mkdir()
     script = directory / "opencode"
@@ -86,7 +78,6 @@ def _received(capture: pathlib.Path) -> list[dict[str, Any]]:
 
 
 async def _finished(manager: opencode.OpenCodeManager, session: SessionState) -> None:
-    """backendの終了通知を、有限の待機で受け取る。"""
     async with manager._condition:
         await manager._condition.wait_for(lambda: session.terminal)
 
@@ -186,7 +177,6 @@ async def test_interrupt_ends_turn_while_prompt_is_unread(tmp_path: pathlib.Path
 async def test_failed_turn_is_available_for_candidate_exclusion(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prompt: str
 ) -> None:
-    """認証失敗と本文なしの終了を、完了として受理せず候補の不成立として返す。"""
     _install_cli(tmp_path, monkeypatch)
     async with opencode.OpenCodeManager() as manager:
         session = await manager.start(prompt, str(tmp_path), "local/qwen")
@@ -197,7 +187,6 @@ async def test_failed_turn_is_available_for_candidate_exclusion(
 
 @pytest.mark.asyncio
 async def test_missing_cli_and_missing_model_fail_start(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """CLI不在とモデル未指定を起動時の可用性の失敗として返す。"""
     monkeypatch.setenv("PATH", str(tmp_path / "absent"))
     monkeypatch.setattr(opencode.host_homes, "claude_config_dir", lambda: tmp_path / "claude")
     async with opencode.OpenCodeManager() as manager:
@@ -231,7 +220,6 @@ async def test_cli_receives_all_plugin_and_user_rules(tmp_path: pathlib.Path, mo
 async def test_public_start_uses_configured_candidate_and_fallback(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    """公開startで候補の有無と順序を保ち、認証失敗なら次engineへ進む。"""
     capture = _install_cli(tmp_path, monkeypatch)
 
     async def launch_fake(*args: str, **kwargs: Any) -> asyncio.subprocess.Process:
@@ -248,7 +236,7 @@ async def test_public_start_uses_configured_candidate_and_fallback(
             session.observe_model_output()
             return session
 
-    async with server_manager.AgentsServerManager(None) as current:
+    async with server_manager.AgentsServerManager() as current:
         actual = opencode.OpenCodeManager(current.sessions, current._condition)
         fallback = ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "opencode", actual)

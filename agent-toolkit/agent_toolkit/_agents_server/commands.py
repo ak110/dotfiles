@@ -32,11 +32,8 @@ from agent_toolkit._common.next_action import ActionableError, recover_from_fail
 lazy from agent_toolkit._agents_server import agents_wait, runner_client, session_views
 
 _WATCH_INTERVAL_SECONDS = 2.0
-"""`atk agents list --watch`が一覧を描き替える間隔（秒）。"""
 _COLUMN_GAP = 2
-"""一覧の列の間に置く最小の空白数。statusLineの行と同じ値にする。"""
 _MIN_DESCRIPTION_WIDTH = 20
-"""狭い端末でも行動・進捗の欄へ残す表示幅。名前の欄はこの幅を残すよう先に短くする。"""
 _ELLIPSIS = "…"
 _CLEAR_SCREEN = "\x1b[H\x1b[2J"
 
@@ -108,11 +105,6 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def _dump(payload: Any, environment: Mapping[str, str]) -> str:
-    """エージェント環境では区切り文字だけの1行、人間が読む環境では字下げしたJSONを返す。
-
-    エージェント環境では出力量がそのままトークン消費になるため空白を含めず、
-    人間が端末で読む環境では字下げした形にする。値そのものはいずれでも変えない。
-    """
     if is_agent_environment(environment):
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     return json.dumps(payload, ensure_ascii=False, indent=2)
@@ -271,12 +263,6 @@ def _watch_list(*, include_terminated: bool) -> int:
 
 
 def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.datetime) -> str:
-    """ルートと委譲先の関係を端末で選択しやすいツリーにし、session IDの右側へstatusLine相当の状況を並べる。
-
-    session IDは端末幅によらず省略しない。右側の状況は端末幅に収まるよう、行動・進捗の欄へ
-    `_MIN_DESCRIPTION_WIDTH`を残すまで名前の欄を先に短くし、残りを説明の切り詰めで合わせる。
-    表示対象の選別は`session_listing.list_groups`で行い、生存rootは委譲先がなくても見出しを残す。 pyfltr: allow-comment
-    """
     rows = session_listing.tree_rows(groups)
     if not rows:
         return "sessionはありません"

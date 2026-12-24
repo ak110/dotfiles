@@ -21,12 +21,6 @@ def _make_png(path: pathlib.Path, size: tuple[int, int] = (100, 100)) -> None:
 
 
 def _make_corrupt_text_png(path: pathlib.Path) -> None:
-    """tEXt チャンクの CRC を意図的に破損させた PNG を生成する。
-
-    Pillow 通常モード（``LOAD_TRUNCATED_IMAGES = False``）では
-    ``UnidentifiedImageError`` が送出されるが、寛容モードでは画像本体を
-    読み込めるという、`open_image_with_exif` の 2 段構え動作確認用の入力。
-    """
     buf = io.BytesIO()
     PIL.Image.new("RGB", (50, 50), color=(0, 255, 0)).save(buf, format="PNG")
     data = buf.getvalue()
@@ -80,7 +74,6 @@ def test_open_image_with_exif_fallback_on_exif_error(tmp_path: pathlib.Path) -> 
 def test_open_image_with_exif_truncated_fallback(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "corrupt.png"
     _make_corrupt_text_png(path)
-    # 通常モード（LOAD_TRUNCATED_IMAGES = False）では Pillow が読み込みに失敗することを事前確認する
     PIL.ImageFile.LOAD_TRUNCATED_IMAGES = False
     with pytest.raises(PIL.UnidentifiedImageError), PIL.Image.open(path) as img:
         img.load()
@@ -104,7 +97,6 @@ def test_open_image_with_exif_unidentified_propagates(tmp_path: pathlib.Path) ->
 def test_open_image_closes_failed_load_before_retry(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, interrupt_retry: bool
 ) -> None:
-    """再open前に失敗した画像を閉じ、再試行の中断でも開いたファイルを残さない。"""
     path = tmp_path / "retry.png"
     _make_png(path)
     real_open = PIL.Image.open
@@ -171,7 +163,6 @@ def test_convert_directory_keeps_text(tmp_path: pathlib.Path) -> None:
 
 
 def test_convert_directory_keeps_bat(tmp_path: pathlib.Path) -> None:
-    """`.bat` は `_IGNORE_SUFFIXES` で除外され、変換対象に含まれない。"""
     (tmp_path / "run.bat").write_text("echo hello", encoding="utf-8")
     _make_png(tmp_path / "a.png")
     result = imageconverter.convert_directory(tmp_path, output_type="jpeg")
@@ -213,7 +204,6 @@ def test_convert_directory_unreadable_image_is_warned_and_kept(tmp_path: pathlib
 
 
 def test_convert_directory_random_bin_signature_skipped(tmp_path: pathlib.Path) -> None:
-    """`.bin` の非画像バイト列も `PIL.Image.open()` がシグネチャ判定で失敗するためスキップされる。"""
     bad = tmp_path / "data.bin"
     bad.write_bytes(b"random binary blob")
     result = imageconverter.convert_directory(tmp_path, output_type="jpeg", remove_failed=True)
@@ -223,7 +213,6 @@ def test_convert_directory_random_bin_signature_skipped(tmp_path: pathlib.Path) 
 
 
 def test_convert_directory_save_failure_is_error(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pillow が画像認識後に変換で失敗するケースは error イベントとして記録され、削除される。"""
     _make_png(tmp_path / "a.png", size=(50, 50))
 
     def fake_save(self: PIL.Image.Image, *args: typing.Any, **kwargs: typing.Any) -> None:
@@ -264,7 +253,6 @@ def test_convert_directory_extensionless_png(tmp_path: pathlib.Path) -> None:
 
 
 def test_main_recursive_glob_no_duplicate_processing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`**/*` 再帰展開でディレクトリと配下ファイルが同時に得られても、ファイルは 1 度のみ処理される。"""
     sub = tmp_path / "sub"
     sub.mkdir()
     _make_png(sub / "a.png")
@@ -325,16 +313,10 @@ def _rgb_pixel(img: PIL.Image.Image) -> tuple[int, ...]:
 
 
 _TARGET_MODES = ("L", "LA", "RGB", "RGBA")
-"""PNGとWebPの出力で保存を許す画像モード。"""
 
 _LOSSY_COLOR_TOLERANCE = 8
-"""非可逆圧縮の出力で許す画素値の差。JPEGは`jpeg_quality`の省略時の値、WebPはPillowへ品質を指定しない保存で再符号化する。"""
 
 _UNIFORM_LUMINANCE = {"1": 1, "I;16": 76, "F": 76.0}
-"""輝度だけを持つモードの単色画像に与える値。
-
-`convert`の誤差拡散で画素ごとに値が分かれると、非可逆圧縮の出力で画素の比較が成立しない。
-"""
 
 _EXPECTED_SAVED_MODES = {
     "RGB": {"jpeg": "RGB", "png": "RGB"},
@@ -347,10 +329,8 @@ _EXPECTED_SAVED_MODES = {
     "I;16": {"jpeg": "L", "png": "L"},
     "F": {"jpeg": "L", "png": "L"},
 }
-"""入力モードと出力形式に対する保存後のモード。
-
-WebPはPillowが保存時にRGBまたはRGBAへ変換するため、保存後のモードが
-`_TARGET_MODES`へ収まることだけを契約とし、本対応表の対象から外す。
+"""WebPはPillowが保存時にRGBまたはRGBAへ変換するため、保存後のモードが`_TARGET_MODES`へ収まることだけを契約とし、本対応
+表の対象から外す。 pyfltr: allow-comment(外部制約)
 """
 
 
@@ -507,7 +487,6 @@ def test_repack_failure_removes_only_corrupt_image(
 
 
 def test_repack_write_failure_keeps_image(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """容量不足のPNGの書き込みは、ImageMagickが破損と同じ型の例外で送る。  pyfltr: allow-comment"""
     _make_png(tmp_path / "a.png")
     image = unittest.mock.MagicMock()
     image.__enter__.return_value.save.side_effect = wand.exceptions.CoderError("WriteBlob Failed")

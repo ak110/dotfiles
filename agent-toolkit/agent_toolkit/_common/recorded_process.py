@@ -10,17 +10,9 @@ _LOG = logging.getLogger(__name__)
 
 
 def stop_recorded_executor(identity: session_registry.ProcessIdentity) -> str | None:
-    """保存されたPIDと起動時刻が一致する実行プロセスを子孫ごと停止し、回収を確認できない場合は理由を返す。
-
-    起点の終了だけでは停止済みとしない。子孫が残る場合と生成の停止を確認できない場合も理由を返し、
-    所有した対象を`reclaim_records`へ残す。同じ識別の再呼び出しは、起点が消滅・再利用されていても
-    残した対象を回収し直し、すべて回収できたら記録を消して`None`を返す。
-    生成の停止を確認できなかった理由は再試行で解消せず、記録を残して理由を返し続ける。
-    回収を確認できなかった直接の子は、zombie表示でも同じPID世代が残る間は回収待ちとして理由を返す。
-    一時停止や列挙をすり抜けた子孫は親の終了後に起点から辿れず、残した対象の再停止では回収を確かめられないためである。
-    運用者が残存を確かめて記録を削除するまで、呼び出し元は再開・終了の公開を止める。
-    PIDの再利用先は元の実行とみなさず、シグナルを送らない。
-    他の会話を所有するサーバーのプロセスは呼び出し側で除外する。
+    """回収を確認できなかった直接の子は、zombie表示でも同じPID世代が残る間は回収待ちとして理由を返す。
+    一時停止や列挙をすり抜けた子孫は親の終了後に起点から辿れず、残した対象の再停止では回収を確かめられないた
+    めである。 pyfltr: allow-comment(判断の理由)
     """
     if identity.pid == os.getpid():
         return f"pid {identity.pid} は呼び出し元自身のプロセスである"
@@ -76,11 +68,6 @@ def stop_recorded_executor(identity: session_registry.ProcessIdentity) -> str | 
 
 
 def retain_unreclaimed(identity: session_registry.ProcessIdentity, failure: process_tree.ReclaimError) -> None:
-    """起点の子を直接停止した呼び出し元が、回収できなかった所有対象を同じ識別の次の停止へ引き継ぐ。
-
-    起点が終了した後は子孫を起点から辿れないため、`stop_recorded_executor`の再試行が使う記録へ所有対象を残す。
-    回収を確認できなかった直接の子（`failure.child`）は、zombie表示でも終了済みと扱わないよう別に残す。
-    """
     unreaped: list[psutil.Process] = []
     if failure.child is not None:
         with contextlib.suppress(psutil.NoSuchProcess):
@@ -93,7 +80,6 @@ def _unresolved_descriptions(unresolved: list[str]) -> list[str]:
 
 
 def _unconfirmed_reason(identity: session_registry.ProcessIdentity, residual: list[str], unresolved: list[str]) -> str:
-    """生成の停止を確認できなかった記録について、再試行では解消しない理由と解除の操作を返す。"""
     record = reclaim_records.path(identity.pid, identity.create_time)
     return (
         f"pid {identity.pid} の子孫の回収を確認できない: residual={residual + _unresolved_descriptions(unresolved)}。"

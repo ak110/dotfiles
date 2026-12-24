@@ -185,15 +185,8 @@ def _upstream_mapping(
     acknowledged: set[str],
     excluded: set[str],
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """省略された旧変更を、統合先で追加された同一変更へ一意に対応付ける。
-
-    空白も区別する既存の内容識別で同一変更を探し、旧commitの変更そのものが新baseに残っている場合に限る。
-    同じpathの後続編集でも、変更箇所とその文脈に重ならなければ受理し、取消し・不採用は拒否する。
-    重なる書換えは取消しと区別できないため、`acknowledged`（`--resolved-conflict`）で明示された旧commitだけを受理し、
-    2つ目の戻り値で返す。明示は、書換え後の統合先でレーンの変更が成立することを呼出側が確かめた表明である。
-    `excluded`（`--exclude-path`）を併せて指定した旧commitは、除外の検収を経ずに対応付けることになるため拒否する。
-    履歴内に同一変更があるだけでは受理しない。
-    `explicit`は競合解消または除外を明示した旧commitであり、変更が残る場合も新系列のcommitとの対応を検収するため省略の対象から外す。
+    """重なる書換えは取消しと区別できないため、`acknowledged`（`--resolved-conflict`）で明示された旧commitだけを受理し、
+    2つ目の戻り値で返す。 pyfltr: allow-comment(判断の理由)
     """
     if len(old) <= len(new):
         return {}, {}
@@ -288,11 +281,6 @@ def _check_pair(
     added_paths: dict[tuple[str, str], list[str]],
     removed_paths: dict[tuple[str, str], list[str]],
 ) -> None:
-    """旧commitと対応先の1組を検収する。
-
-    競合解消の組で増えた変更パスは`added_paths`へ、統合先にないため外れた旧パスは`removed_paths`へ記録する。
-    除外を指定した旧commitは、指定したパスを除いた変更を対応先と比べる。
-    """
     excluded = exclusions.get(oid, frozenset())
     if excluded:
         _check_exclusion(work_dir, oid, target, excluded)
@@ -303,10 +291,6 @@ def _check_pair(
     if _same_content(work_dir, oid, target, excluded):
         raise ValueError(f"--resolved-conflictに指定した旧commitの内容が変わっていません: {oid}")
     paths, target_paths = _changed_paths(work_dir, oid) - excluded, _changed_paths(work_dir, target)
-    # 統合先で新しく入ったファイルへの追随は旧commitにないパスを増やし、統合先の改名・削除への追随は旧パスを外す。
-    # 外れてよい旧パスは、旧commitの親にあった既存ファイルで、対応先の親（統合先側）から消えたものだけとする。
-    # 旧commitが新設したパスや統合先に残るパスを変更しない解消は、追随ではなく変更の欠落として拒否する。
-    # 増えたパスと外れた旧パスは検収の入力として成功出力へ示す。
     missing = sorted(
         path
         for path in paths - target_paths
@@ -321,11 +305,6 @@ def _check_pair(
 
 
 def _check_exclusion(work_dir: pathlib.Path, oid: str, target: str, excluded: frozenset[str]) -> None:
-    """除外を指定した旧commitと対応先の件名と変更パスを検収する。
-
-    除外後に残る旧commitの変更パスと対応先の変更パスは、競合解消を併せて指定した組でも完全に一致させる。
-    競合解消の指定が認めるのは残るパスの内容差だけであり、統合先への追随によるパスの増減は除外指定のない対応に限る。
-    """
     if _git(work_dir, "show", "-s", "--format=%s", oid) != _git(work_dir, "show", "-s", "--format=%s", target):
         raise ValueError(f"--exclude-pathに指定した旧commitの件名が対応しません: {oid} -> {target}")
     remaining, target_paths = _changed_paths(work_dir, oid) - excluded, _changed_paths(work_dir, target)
@@ -384,8 +363,9 @@ def _rebase(
     old_ids = [_content_id(work_dir, oid, exclusions.get(oid, frozenset())) for oid in old]
     new_ids = [_content_id(work_dir, oid) for oid in new]
     if len(set(old_ids)) != len(old) or len(set(new_ids)) != len(new):
-        # 同一変更の繰り返しは内容で対応先を決められない。同数の系列では位置対応が相対順を保つ唯一の全単射のため、
-        # 各組を通常と同じ基準で検収できる場合だけ受理する。並びの崩れは組の内容不一致として拒否する。
+        # 同一変更の繰り返しは内容で対応先を決められない。
+        # 同数の系列では位置対応が相対順を保つ唯一の全単射のため、各組を通常と同じ基準で検収できる場合だけ受理する。
+        # pyfltr: allow-comment(判断の理由)
         mapping = dict(zip(old, new, strict=True))
         try:
             for oid, target in mapping.items():

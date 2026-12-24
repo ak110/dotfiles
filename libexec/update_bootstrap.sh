@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# 管理Python自身を起動する前に、ランタイムの更新を試みる。
 set -euo pipefail
 uv_path=$1
 root=${BASH_SOURCE[0]%/*}
@@ -7,14 +6,12 @@ root=${BASH_SOURCE[0]%/*}
 # shellcheck disable=SC1091 # 検査は各ファイルを個別の入力として起動する。
 source "$root/uv_output.sh"
 export UPDATE_DOTFILES_BOOTSTRAP_FAILURES=''
-# bashだけでは孫まで安全に回収できないため、coreutilsの`timeout --kill-after`を前提にし、無ければ上限なしで更新を始めない。  pyfltr: allow-comment
+# bashだけでは孫まで安全に回収できないため、coreutilsの`timeout --kill-after`を前提にし、無ければ上限なしで更新を始めない。
+# pyfltr: allow-comment(判断の理由)
 if ! command -v timeout >/dev/null; then
     printf '%s\n' 'timeoutが見つからないため更新を開始できません。coreutilsを導入して再実行してください。' >&2
     exit 127
 fi
-# 外側は端末の前景でCtrl+Cと期限を内側へ渡す。内側のtimeoutは段専用の
-# プロセス群を作り、応答しない子には10秒後にKILLを送る。
-# waitを担当する段が子孫を止めて戻るまで、呼出し元は終了しない。
 bootstrap_interrupted=0
 trap 'bootstrap_interrupted=1' INT
 timed_stage() {
@@ -27,7 +24,6 @@ timed_stage() {
     ((bootstrap_interrupted == 0)) || return 130
     stage_command() {
         if [[ "$name" == '管理Pythonの検索' ]]; then
-            # stdoutはpython_pathの値として呼出し元へ返す。
             timeout --foreground "$limit" bash "$root/update_stage.sh" "$@" >&3
         else
             timeout --foreground "$limit" bash "$root/update_stage.sh" "$@"
@@ -46,7 +42,6 @@ timed_stage() {
         ((status != 0)) || return 0
         ((status != 124)) || return 124
         ((matched)) || return 1
-        # uvと修復installerで元の段の時間上限を共有する。
         limit=$((deadline - SECONDS))
         ((limit > 0)) || return 124
         capture_uv_command printf '%s\n' 'uvの導入先の記録を現在の実体へそろえるため、公式installerで再導入する。'
@@ -94,7 +89,6 @@ run_stage() {
     fi
 }
 if [[ ! -x "$uv_path" ]]; then
-    # インストーラーの取得・実行は既存のupdate_uv.shと同じ公式経路を使う。
     install_uv() {
         set -o pipefail
         export UV_INSTALL_DIR="${uv_path%/*}" UV_NO_MODIFY_PATH=1
@@ -134,7 +128,6 @@ if [[ "${AGENT_TOOLKIT_PROCESS_LOOP_SESSION:-}" != 1 ]]; then
     run_stage '管理Pythonの更新' continue 900 update_managed_python "$uv_path"
     export -n -f update_managed_python
 fi
-# 前回の更新が始めたuvの整理がキャッシュを排他している間も待たないよう、キャッシュを使わずに解決する。
 find_python() {
     timed_stage '管理Pythonの検索' 60 "$uv_path" python find --no-cache 3.15
 }

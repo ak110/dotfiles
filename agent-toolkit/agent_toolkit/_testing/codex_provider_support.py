@@ -1,5 +1,3 @@
-"""Codex接続先の試験でRPCと保存会話を準備する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -10,11 +8,10 @@ from typing import Any
 
 from agent_toolkit._agents_server import codex
 from agent_toolkit._atk import config
-from agent_toolkit._common import session_registry, usage_settings
+from agent_toolkit._common import usage_settings
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.agents_server_support import FakeCodexClient
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
-
-# 公開操作へ渡す状態とRPC応答を準備する。
 
 
 class ProviderClient(FakeCodexClient):
@@ -117,7 +114,6 @@ def set_connections(monkeypatch, order: str = "subscription,payg", *, payg: str 
 
 
 def clear_connections(monkeypatch) -> None:
-    """Codexの接続設定をすべて外し、config.tomlの通常設定へ戻す。"""
     for key in _CODEX_CONNECTION_KEYS:
         monkeypatch.delenv(config._config_env_name(key), raising=False)
 
@@ -150,9 +146,9 @@ async def complete(backend, session, error=None):
 
 
 def publish_api_session(tmp_path):
-    session_registry.publish(
+    legacy_registry.publish(
         "provider-thread",
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         engine="codex",
         cwd=str(tmp_path),
         codex_model_provider="paid-b",

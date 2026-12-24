@@ -11,7 +11,6 @@ _ACTIVE_SHOW = "ActiveState=active\nNRestarts=0\n"
 
 @pytest.fixture(autouse=True)
 def _no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    """常駐確認の待機時間を無効化する。"""
     monkeypatch.setattr(systemd_user_unit, "_SETTLE_SECONDS", 0.0)
     monkeypatch.setattr(systemd_user_unit, "_POLL_SECONDS", 0.0)
     monkeypatch.setattr(systemd_user_unit, "_CONFIRM_SECONDS", 0.0)
@@ -219,7 +218,6 @@ def test_setup_raises_for_systemctl_failures(
     failed_label: str,
     return_value: int,
 ) -> None:
-    """systemctl失敗を例外へ変換して後続処理を打ち切る。"""
     executable = tmp_path / "tool"
     executable.write_text("", encoding="utf-8")
     show_calls: list[list[str]] = []
@@ -246,7 +244,6 @@ def test_setup_raises_for_systemctl_failures(
         )
     assert "Unit tool.service not found" in str(excinfo.value)
     assert not isinstance(excinfo.value, systemd_user_unit.UserManagerUnavailableError)
-    # systemctl失敗時は常駐確認へ到達しない（旧プロセス残存による誤判定を避けるため）。
     assert not show_calls
 
 
@@ -363,7 +360,6 @@ def test_setup_raises_when_state_query_fails(
     tmp_path: pathlib.Path,
     monkeypatch: typing.Any,
 ) -> None:
-    """状態照会が失敗した場合はSetupErrorを送出する。"""
     executable = tmp_path / "tool"
     executable.write_text("", encoding="utf-8")
 
@@ -438,7 +434,6 @@ def test_setup_reports_user_manager_unavailable_without_enable(
 
 
 def test_state_query_failure_message_includes_stderr(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """状態取得（show）の失敗にも標準エラーを含める。"""
     executable = tmp_path / "tool"
     executable.write_text("", encoding="utf-8")
 
@@ -464,7 +459,6 @@ def test_linger_failure_warning_includes_stderr(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """linger確認の失敗警告に標準エラーを含める。"""
     executable = tmp_path / "tool"
     executable.write_text("", encoding="utf-8")
 
@@ -492,7 +486,6 @@ def test_linger_failure_warning_includes_stderr(
 def test_setup_resumes_application_that_failed_halfway(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failing: str, restart_needed: bool
 ) -> None:
-    """反映の途中で失敗したら、内容が同じ次の実行でもう一度反映し、成功した後は再起動しない。  pyfltr: allow-comment"""
     executable = tmp_path / "tool"
     executable.write_text("", encoding="utf-8")
     unit = tmp_path / "tool.service"

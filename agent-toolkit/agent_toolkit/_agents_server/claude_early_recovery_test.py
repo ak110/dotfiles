@@ -1,5 +1,3 @@
-"""利用上限の解除を待つClaudeの会話が、予定より早い枠の回復（リセット権の使用など）で続きを始める。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -25,7 +23,6 @@ pytestmark = [
 async def test_waiting_turn_resumes_after_an_early_reset(
     stopped: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """終わったturnも、CLIの中で眠るturnも、枠の通知が届かないまま、取り直した観測だけで再開する。  pyfltr: allow-comment"""
     isolation.allow_usage_refresh(monkeypatch)
     limit_policies.use(monkeypatch, "claude", wait="always")
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
@@ -44,7 +41,7 @@ async def test_waiting_turn_resumes_after_an_early_reset(
     limited, resumed = _RetryCLI("early-reset"), _RetryCLI("early-reset")
     clients = iter((limited, resumed))
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
     ):
         install_backend(owner, "claude", backend)
@@ -70,7 +67,6 @@ async def test_waiting_turn_resumes_after_an_early_reset(
 async def test_slow_check_does_not_block_and_yields_to_a_newer_state(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """確かめている間は従量課金などへ移さず、その間に待機が変われば回復の結果を捨てる。  pyfltr: allow-comment"""
     limit_policies.use(monkeypatch, "claude", wait="always")
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
@@ -87,7 +83,7 @@ async def test_slow_check_does_not_block_and_yields_to_a_newer_state(
 
     limited = _RetryCLI("slow-check")
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: limited) as backend,
     ):
         install_backend(owner, "claude", backend)

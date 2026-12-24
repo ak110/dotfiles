@@ -1,7 +1,6 @@
-"""Claude Codeの権限拒否について、次のツール呼び出しかStopで一度だけ案内する。  pyfltr: allow-comment
-
-委譲先での実行可否: `agents_server`の委譲先でも実行し、委譲元への報告を案内する。
+"""委譲先での実行可否: `agents_server`の委譲先でも実行し、委譲元への報告を案内する。
 組み込みのサブエージェントの通知は同じ`agent_id`のツール呼び出しで扱い、メインのStopでは消費しない。
+pyfltr: allow-comment(実行時に参照)
 """
 
 import json
@@ -18,10 +17,9 @@ lazy from agent_toolkit._hooks import stop_session
 lazy from agent_toolkit._hooks.notice_render import permission_denial
 
 _STATE_KEY = "pending_permission_denials"
-"""未案内の権限拒否。拒否した操作の入力や診断本文は残さず、操作の承認にも使わない。  pyfltr: allow-comment"""
+"""未案内の権限拒否。拒否した操作の入力や診断本文は残さず、操作の承認にも使わない。 pyfltr: allow-comment(判断の理由)"""
 _SOURCE = "permission_denial_notice"
 _CANCELLED_REVIEW = "another call in this response was changed after auto mode reviewed it"
-# 審査が成立しなかった呼び出しについて、ホストが同じ呼び出しの1回の出し直しを認める応答。  # pyfltr: allow-comment
 _REISSUE_REQUEST = re.compile(
     r"This is not a judgement against (\S+)\. Repeat the identical \1 call once "
     r"|The server-side auto mode classifier gave no verdict \(error\).*You may try the action again once, as-is\.",
@@ -70,7 +68,6 @@ def record(payload: dict, session_id: str, tool_name: object) -> None:
 
 
 def _retry_request(payload: dict, entry: dict) -> _Retry | None:
-    """失敗した呼び出しの結果の本文から、ホストが求める出し直しの種類を返す。通常の拒否は`None`。  pyfltr: allow-comment"""
     path = payload.get("transcript_path")
     use_id = entry.get("tool_use_id")
     if (
@@ -138,7 +135,6 @@ def next_notice(payload: dict, session_id: str) -> str:
     return _warn(
         permission_denial(main_agent=is_main_agent_context(payload), retry=retry, tool_name=denied_tool),
         tag="warn",
-        removable_cause=False,
     )
 
 

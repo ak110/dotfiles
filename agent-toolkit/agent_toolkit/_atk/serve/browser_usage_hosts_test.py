@@ -127,7 +127,6 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         await expect(merged.locator(".metric-quota-group > h4")).to_have_count(0)
         circe = page.locator("#usage-content .metric-section").filter(has_text="Claude（eco@circe）")
         await expect(circe.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "41")
-        # pyfltr: allow-comment まとめられない端末は見出しの端末名で示し、ユーザーが消せない文は出さない。
         await expect(page.locator("#usage-content")).not_to_contain_text("アカウントを確認できない")
         content = page.locator("#usage-content")
         notices = content.locator(".usage-host-notices")
@@ -138,7 +137,6 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         await expect(content.locator('section[aria-labelledby="usage-claude-old-host"] progress')).to_have_count(0)
         for hidden in ("追加利用分", "前の観測", "未取得", "ローカル", "起動元", "ペース保護", "もつ見込み"):
             await expect(content).not_to_contain_text(hidden)
-        # 契約のプランの行は出さない。Codexの取り置きの幅の「プランごとの値」は設定値の表示である。  # pyfltr: allow-comment
         await expect(content).not_to_contain_text(re.compile("プラン(?!ごとの値)"))
         await expect(content).not_to_contain_text("週次リセット権")
         assert await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
@@ -340,7 +338,6 @@ async def test_usage_sections_explain_that_nothing_is_observed_yet(
 async def test_value_less_five_hour_event_does_not_hide_the_usage_of_the_same_window(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, newer: str
 ) -> None:
-    # pyfltr: allow-comment リセット時刻は分の境界にあり、/usageは小数秒、値を持たない通知は整数秒で届く。
     now = time.time()
     reset = float(int(now // 60) * 60 + 3600)
     usage_settings.record_metadata("claude", {"account": "euryale-claude", "contract": "max", "account_key": "mail-a"})
@@ -388,8 +385,6 @@ async def test_value_less_five_hour_event_does_not_hide_the_usage_of_the_same_wi
 
 
 def _host_readings() -> list[tuple[str, ...]]:
-    # pyfltr: allow-comment 端末へ割り当てる5時間枠の読み取り。
-    # pyfltr: allow-comment carriedは値なしの通知へ古い値を補った行で、observed_atが最も新しい。
     pairs = [("carried", "fresh"), ("fresh", "carried")]
     return pairs + list(itertools.permutations(("value-less", "stale", "fresh")))
 
@@ -437,7 +432,6 @@ async def test_host_merge_shows_the_most_recently_read_usage_of_the_same_window(
 async def test_merged_claude_weekly_forecast_comes_from_the_adopted_reading(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, reading: str
 ) -> None:
-    """2台の観測をまとめた行は、使用率を採用した観測の見込みを使う。  pyfltr: allow-comment"""
     now = time.time()
     resets_at = (int(now) // 60 + 6 * 1440) * 60
     local_at, remote_usage_at = (now - 60, now - 900) if reading == "local" else (now - 900, now - 60)

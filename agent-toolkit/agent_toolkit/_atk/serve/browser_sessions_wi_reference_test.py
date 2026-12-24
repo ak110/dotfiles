@@ -251,7 +251,6 @@ async def test_session_reference_links_are_independent_on_touch(screen_harness: 
         await _open_reference(page, summary.get_by_role("link", name=_FILENAME, exact=True), touch=True)
         await summary.get_by_role("link", name=f"セッションを開く: {_LABEL}").tap()
         await _show_all_events(page)
-        # 表示の切り替えは直前の位置の記録を開くため、閉じた見出しの操作を確かめる前に閉じる。  # pyfltr: allow-comment
         await page.evaluate(
             "() => document.querySelectorAll('#detail details.event[open]').forEach(node => { node.open = false; })"
         )

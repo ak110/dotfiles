@@ -1,5 +1,3 @@
-"""update_dotfilesのcodex_daemonの試験。"""
-
 import pathlib
 import subprocess
 

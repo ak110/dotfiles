@@ -17,7 +17,6 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 _REPO = "github.com/example/repo"
 _OTHER_REPO = "github.com/example/other"
 _UNRESOLVABLE_REPO = "/missing/legacy-repo"
-"""正規化できない保存値。実在しないローカルパスは`origin`を取得できないため識別子へ解決されない。"""
 
 
 def _write(
@@ -173,7 +172,6 @@ async def test_bom_preserves_cli_and_web_summaries(
     capsys: pytest.CaptureFixture[str],
     kind: str,
 ) -> None:
-    """同じ保存本文の先頭BOMだけを変え、一覧・検索・表示と一覧APIの要約を比較する。"""
     notes = tmp_path / "notes"
     name = "20260101-000000-001.md"
     _write(notes, "inbox", name, kind=kind, target_repo=_REPO, source=None, answered=False)
@@ -202,7 +200,6 @@ async def test_bom_preserves_cli_and_web_summaries(
                 atk.main(["wi", *command, "--skip-pull", "--summary-only"], home=tmp_path)
             assert raised.value.code == 0
             captured = capsys.readouterr()
-            # 要約だけの表示は回答を待たないため、名前で表示した未回答のUWIでも警告しない。  # pyfltr: allow-comment
             assert not captured.err, captured.err
             current.extend((captured.out, captured.err))
         outputs.append(current)

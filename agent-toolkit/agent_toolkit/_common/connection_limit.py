@@ -27,7 +27,6 @@ class ConnectionLimit(NamedTuple):
 
     def require_match(self, engine: str, kind: str | None) -> None:
         if self != (engine, kind):
-            # 追送では本文を渡す前の検査であり、この会話へは送り直しても通らない。  pyfltr: allow-comment
             raise delivery_class.mark(
                 next_action.ActionableError(
                     Check.AUTHORITY.explain(
@@ -77,7 +76,8 @@ def recorded(session_id: str, state_root: Path | None = None) -> ConnectionLimit
 
 
 def bind_session(session_id: str, received: Mapping[str, str], state_root: Path | None = None) -> dict[str, str]:
-    # 別プロセスのMCP再接続や世代交代では元の起動環境を失うため、会話IDで上限を復元する。 pyfltr: allow-comment
+    # 別プロセスのMCP再接続や世代交代では元の起動環境を失うため、会話IDで上限を復元する。
+    # pyfltr: allow-comment(判断の理由)
     incoming = read(received)
     if incoming is None:
         saved = recorded(session_id, state_root)

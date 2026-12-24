@@ -123,7 +123,6 @@ async def test_missing_local_file_is_reported_as_not_found(tmp_path: pathlib.Pat
 
 
 def test_default_legacy_root_follows_claude_config_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """設定でrootを明示しない場合の旧rootは、Claude Codeの設定ディレクトリ配下の`plans`を指す。"""
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
 
     specs = plan_viewer_files.default_root_specs()

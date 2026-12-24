@@ -1,8 +1,3 @@
-"""`atk lane create`の失敗が割当のWIを変えず、統合準備中のレーンへbranchを保ってWIを足せることを確かめる。
-
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import json
@@ -59,10 +54,6 @@ def _integrate(
 def _ready_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str | None
 ) -> tuple[pathlib.Path, dict, str]:
-    """統合準備中のレーン（branchが統合先より先行）を作る。`phase`がfinalizedなら先頭のWIを統合・最終化済みにする。
-
-    pyfltr: allow-comment
-    """
     monkeypatch.setenv(lane.SESSION_ENV, "owner")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
     lane_support.allow_lanes(monkeypatch, 2)
@@ -158,7 +149,6 @@ def test_narrowing_wis_keeps_the_reuse_path(
 def test_lane_started_from_a_removed_selection_file_continues_with_registered_wis(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """選定原本で始めた古い登録は、そのことを1行で知らせ、登録の割当のWIで追加・統合・回収まで続く。  pyfltr: allow-comment"""
     repo, created, head = _ready_lane(tmp_path, monkeypatch, capsys, None)
     _edit(created, selection_file=str(tmp_path / "pick-wi.yaml"))
 

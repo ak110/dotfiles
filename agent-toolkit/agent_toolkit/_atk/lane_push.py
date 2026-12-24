@@ -1,8 +1,3 @@
-"""レーンの成果を1本の枝でpushし、マージ用AWIにして、取り込む担当へ渡す。呼び出し元は`lane_submit`だけである。
-
-統合先は変えない。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -45,19 +40,11 @@ def _remote_head(tree: pathlib.Path, ref: str) -> str:
 
 
 def published_base(tree: pathlib.Path, base: str) -> str:
-    """取得し直した`origin`の統合先の先端を返す。  pyfltr: allow-comment
-
-    公開を担当しない場所では手元の統合先がホストの更新まで進まず、レーンが合流した公開済みの範囲を成果に数えてしまう。
-    """
     lane_records.git(tree, "fetch", "--no-tags", "origin", f"refs/heads/{base}")
     return lane_records.git(tree, "rev-parse", "FETCH_HEAD")
 
 
 def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue_settings.Settings | None) -> str:
-    """枝を送り、検証の合格を示す文を返す。  pyfltr: allow-comment
-
-    列を使うリポジトリでは、列の担当と同じ検証コマンドで先端を確かめ、合格してから枝を送る。
-    """
     if queue is not None:
         lane_merge_queue.verify(tree, queue.verification, head)
         _send(tree, ref, head)
@@ -87,7 +74,6 @@ def _unconfirmed_ci_action(ref: str) -> str:
 
 
 def _wait_ci(text: str, ref: str, head: str) -> merge_verification.Verification:
-    """pushしたCIが終わるまで待つ。途中で止められても、同じ`atk lane submit`の再実行が続きを待つ。  pyfltr: allow-comment"""
     started = time.monotonic()
     fetch_failures = 0
     announced = False
@@ -136,11 +122,9 @@ def _wait_ci(text: str, ref: str, head: str) -> merge_verification.Verification:
 class Request:
     record: pathlib.Path
     base: str
-    """公開済みの統合先の先端。  pyfltr: allow-comment"""
     chosen: typing.Mapping[str, lane_treatments.Row]
     answers: typing.Mapping[str, object]
     result: str | None = None
-    """渡すWIへ書く、実装・検証・レビューの結果。省くとcommitの件名から作る。  pyfltr: allow-comment"""
     check_only: bool = False
 
 
@@ -148,9 +132,7 @@ class Plan(typing.NamedTuple):
     rows: list[lane_treatments.Row]
     described: list[str]
     finished: list[str]
-    """枝と一緒に渡すWI。  pyfltr: allow-comment"""
     returned: list[str]
-    """手を付けていないので、枝を付けずにinboxへ戻すWI。  pyfltr: allow-comment"""
 
 
 def _head_line(head: str) -> str:
@@ -163,11 +145,9 @@ def _texts(names: Iterable[str], notes: pathlib.Path) -> dict[str, str]:
 
 
 def _completed(pending: dict[str, typing.Any], notes: pathlib.Path) -> bool:
-    """記録の保存の前に止まった受け渡しが、WIの返却まで終えていたかを返す。
-
-    返却は全件を1つのcommitで行い、取り込む担当は後で`state`と`merge_branch`を変えるため、本文に残る先端だけで判定する。
-    その後に列から戻された先端は、前の受け渡しのものである。
-    pyfltr: allow-comment
+    """返却は全件を1つのcommitで行い、取り込む担当は後で`state`と`merge_branch`を変えるため、本文に残る先端だけ
+    で判定する。
+    その後に列から戻された先端は、前の受け渡しのものである。 pyfltr: allow-comment(判断の理由)
     """
     head, branch = pending["head"], pending["merge_branch"]
     texts = _texts(pending["finished"], notes)
@@ -178,7 +158,6 @@ def _completed(pending: dict[str, typing.Any], notes: pathlib.Path) -> bool:
 
 
 def _same_request(saved: dict[str, typing.Any], request: Request, head: str) -> bool:
-    """保存した受け渡しが、同じ先端と同じ指定のものか。  pyfltr: allow-comment"""
     rows = {row["name"]: row for row in saved.get("chosen", ())}
     return saved["head"] == head and all(
         lane_treatments.same_choice(row, rows.get(name)) for name, row in request.chosen.items()
@@ -186,17 +165,16 @@ def _same_request(saved: dict[str, typing.Any], request: Request, head: str) -> 
 
 
 def _was_returned(previous: dict[str, typing.Any], notes: pathlib.Path) -> bool:
-    """前に渡した変更が、列から担当へ戻されていれば、待たずに渡し直せる。  pyfltr: allow-comment"""
     texts = _texts(previous["finished"], notes).values()
     return any(lane_merge_queue.was_returned(text, previous["merge_branch"], previous["head"]) for text in texts)
 
 
 def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, head: str) -> Plan:
-    """WIごとの扱いを決め、枝で渡せない組み合わせを、何かを変える前に断る。  pyfltr: allow-comment"""
     base = request.base
     names = lane_records.allocation(json.loads(json.dumps(record)))["remaining_wis"]
     chosen = dict(request.chosen)
-    # 枝はまだ統合先に入らないため、採用の根拠に示せるのは公開済みのcommitだけである。  # pyfltr: allow-comment
+    # 枝はまだ統合先に入らないため、採用の根拠に示せるのは公開済みのcommitだけである。
+    # pyfltr: allow-comment(判断の理由)
     lane_treatments.resolve(chosen, tree, head, base, no_merge=True)
     facts, orphans = lane_treatments.read_facts(names, tree, record["initial_head"], base, head, (), no_merge=False)
     decision = lane_treatments.decide(names, chosen, facts, orphans)
@@ -244,7 +222,6 @@ def _summary(tree: pathlib.Path, base: str, head: str) -> str:
 def _merge_texts(
     plan: Plan, record: dict[str, typing.Any], texts: dict[str, str], tree: pathlib.Path, branch: str, report: str
 ) -> dict[str, str]:
-    """渡すWIをマージ用AWIにした本文を作り、取り込む時と同じ検査を先に通して、検証の種類ごとに返す。  pyfltr: allow-comment"""
     target = remote.resolve_repo_identifier(str(tree))
     if not target:
         raise ValueError("originから対象リポジトリを確定できない")
@@ -272,7 +249,6 @@ def _merge_texts(
 def _settle(
     record: dict[str, typing.Any], state: dict[str, typing.Any], rows: Iterable[lane_treatments.Row], tree: pathlib.Path
 ) -> None:
-    """枝に変更がないWIの採用・不採用・差し戻しを終える。済んだ操作は再実行で繰り返さない。  pyfltr: allow-comment"""
     for row in rows:
         if row["name"] in state["finished"]:
             continue
@@ -283,10 +259,6 @@ def _settle(
 
 
 def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typing.Any]:
-    """`head`（検証とレビューを確かめたレーンの先端）を枝としてpushし、WIをマージ用AWIにして返す。
-
-    呼び出し元がレーンの排他（`lane_locked`）を持つ。  pyfltr: allow-comment
-    """
     path = request.record
     record = json.loads(path.read_text(encoding="utf-8"))
     tree = lane_records.require_worktree(record)
@@ -311,7 +283,6 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
             "lane_wis"
         ] == previous.get("wis", sorted({*previous["finished"], *previous["unfinished"]})):
             return previous
-        # 区切って渡すレーンは、割当を替えて同じ枝の続きを渡す。  # pyfltr: allow-comment
         if not lane_records.is_ancestor(tree, previous["head"], published):
             raise ActionableError(
                 f"前に渡した枝（{previous['merge_branch']}）がまだ取り込まれていない",
@@ -323,7 +294,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         return _finish(path, record)
     lane_records.require_integrable_leases(record, callers)
     if resumed is not None and resumed.get("completed"):
-        # 採否の一部を終えた後の再実行では、変わった状態から扱いを決め直さない。  # pyfltr: allow-comment
+        # 採否の一部を終えた後の再実行では、変わった状態から扱いを決め直さない。 pyfltr: allow-comment(判断の理由)
         plan = Plan(resumed["rows"], resumed["treatments"], resumed["finished"], resumed["unfinished"])
         lane_treatments.check_answers(plan.rows, request.answers)
     else:
@@ -349,16 +320,16 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         "chosen": [row for row in plan.rows if row.get("chosen")],
         "rows": plan.rows,
         "treatments": plan.described,
-        # 更新の前の版が残した受け渡しは、WIごとの扱いを持たない。  # pyfltr: allow-comment
+        # 更新の前の版が残した受け渡しは、WIごとの扱いを持たない。 pyfltr: allow-comment(判断の理由)
         "completed": resumed.get("completed", []) if resumed is not None else [],
     }
     record["handoff_pending"] = state
-    # 統合先へ入れる前に止まった取り込みは、枝で渡せば続きが要らない。  # pyfltr: allow-comment
+    # 統合先へ入れる前に止まった取り込みは、枝で渡せば続きが要らない。 pyfltr: allow-comment(判断の理由)
     if (record.get("integration") or {}).get("phase", "finalized") != "finalized":
         del record["integration"]
     lane_records.save(path, record)
     ci = _publish(tree, ref, head, checks.values(), lane_merge_queue.settings(tree, published)) if plan.finished else ""
-    # CIを待つ間に書き直された回答を、読まずに閉じない。  # pyfltr: allow-comment
+    # CIを待つ間に書き直された回答を、読まずに閉じない。 pyfltr: allow-comment(判断の理由)
     lane_treatments.check_answers(plan.rows)
     _settle(record, state, plan.rows, tree)
     record["treatments"] = record.get("treatments", {}) | {

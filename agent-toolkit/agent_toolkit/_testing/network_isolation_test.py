@@ -21,7 +21,6 @@ def test_browser_run_sees_only_the_loopback(tmp_path: pathlib.Path, monkeypatch:
     monkeypatch.delenv(network_isolation.ISOLATED_ENV, raising=False)
     if not network_isolation.prefix():
         pytest.skip("この環境では非特権のネットワーク名前空間を作れない")
-    # 起動し直す前のフォントの取得で、外部へ接続しない。  pyfltr: allow-comment
     fonts = browser_fonts.cache_root(pathlib.Path(os.environ["XDG_CACHE_HOME"]))
     fonts.mkdir(parents=True)
     (fonts / "complete").touch()

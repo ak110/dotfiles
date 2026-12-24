@@ -98,7 +98,6 @@ async def test_entry_copy_button_copies_filename_without_selecting(
         }""")
         assert metrics["width"] >= metrics["prefixWidth"], metrics
         assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-        # pyfltr: allow-comment 題名はラベルの右（広い幅）か、ラベルの段の下（狭い幅の段組み）に置き、ラベルと重ねない。
         assert metrics["summaryLeft"] >= metrics["statusRight"] or metrics["summaryTop"] >= metrics["statusBottom"], metrics
 
     assert visible_summary
@@ -106,7 +105,6 @@ async def test_entry_copy_button_copies_filename_without_selecting(
 
     await row.locator(".entry-copy").click()
 
-    # ボタンの表示が2秒間だけ変わることは確かめない。害の小さい一時的な表示であり、時間に頼る確認は負荷で偶然に失敗する。
     assert await page.evaluate("() => navigator.clipboard.readText()") == filename
     await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
     await assert_readable()
@@ -167,7 +165,6 @@ async def test_duplicate_titles_are_not_displayed_or_copied(browser_harness: _Br
 async def test_detail_header_actions_are_one_evenly_spaced_group(
     screen_harness: _ScreenHarness, width: int, height: int
 ) -> None:
-    """コピーと、共通関数が足す「先頭へ」「末尾へ」は1つの操作群として間を空けずに同じ高さで並ぶ。 pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": height})
     await page.goto(screen_harness.base_url + "/?filename=awi.md")
@@ -181,7 +178,6 @@ async def test_detail_header_actions_are_one_evenly_spaced_group(
     close = await header.get_by_role("button", name="閉じる").bounding_box()
     last = await header.get_by_role("button", name="末尾へ").bounding_box()
     assert close is not None and last is not None
-    # 広い幅では閉じる操作と同じ行に、群から離して続く。狭い幅では群だけが次の行へ回る。 pyfltr: allow-comment
     if width >= 1280:
         assert close["x"] - (last["x"] + last["width"]) > gaps[0]
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -214,7 +210,6 @@ async def test_work_item_filename_link_supports_get_and_shift_click(screen_harne
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_work_item_copy_failure_survives_screen_switch(screen_harness: _ScreenHarness) -> None:
-    """コピーの失敗は画面を切り替えて戻った後も対象と次の操作を保持する。  pyfltr: allow-comment"""
     harness = screen_harness
     page = harness.page
     await page.add_init_script(
@@ -232,7 +227,6 @@ async def test_work_item_copy_failure_survives_screen_switch(screen_harness: _Sc
     await page.locator('#screen-plans nav a[href="/"]').click()
     await playwright.async_api.expect(notice).to_be_visible()
     await playwright.async_api.expect(notice).to_contain_text("クリップボード権限")
-    # pyfltr: allow-comment 押し直して成功したら失敗の通知を消し、コピーと関係のない通知は残す。
     await page.evaluate("() => { navigator.clipboard.writeText = async () => {}; }")
     await button.click()
     await playwright.async_api.expect(button).to_have_attribute("data-copied", "true")
@@ -258,7 +252,6 @@ async def test_page_buttons_keep_keyboard_focus_while_and_after_loading(browser_
     await page.goto(harness.base_url + "/")
     status = page.locator("#pagination-status")
     await expect(status).to_contain_text("ページ 1 / 3")
-    # pyfltr: allow-comment 新規UWIの通知の基準を取る要求が一覧の表示の後に続くため、初期読み込みを終えてから数える。
     await _wait_connected(page)
     release = asyncio.Event()
     requests: list[str] = []

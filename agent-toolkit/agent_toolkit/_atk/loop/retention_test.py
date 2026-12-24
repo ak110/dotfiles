@@ -1,8 +1,3 @@
-"""スーパーバイザーがprocess-loopの記録を保持期間で片付ける振る舞い。  pyfltr: allow-comment
-
-外部（agents_server）は`supervisor_test`の偽物の操作で置き換える。
-"""
-
 from __future__ import annotations
 
 import json
@@ -45,10 +40,6 @@ def _rotate(supervisor: sv.Supervisor, ops: FakeOps, now: float) -> str:
 
 
 def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_stay(tmp_path: pathlib.Path) -> None:
-    """7日を過ぎた記録は起こしの周期で消える。  pyfltr: allow-comment
-
-    未配達の項目が指す本文と今の世代の引き継ぎ、登録中のレーンは残る。
-    """
     loop = tmp_path / "state" / "process-loop"
     ops = FakeOps(loop)
     supervisor = sv.Supervisor(loop / "supervisor", ops, state_dir=tmp_path / "state")
@@ -109,7 +100,6 @@ def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_
 
 
 def test_pruning_orchestrators_keeps_the_periodic_origin(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """次の世代へ替わってから7日を過ぎた世代だけを刈り込み、定期の仕事の期日の起点は変えない。  pyfltr: allow-comment"""
     supervisor, _ = _started(tmp_path, ops)
     _rotate(supervisor, ops, NOW + DAY)
     _rotate(supervisor, ops, NOW + 2 * DAY)
@@ -134,7 +124,6 @@ def test_pruning_orchestrators_keeps_the_periodic_origin(tmp_path: pathlib.Path,
 def test_a_state_saved_before_the_periodic_origin_takes_it_from_the_first_generation(
     tmp_path: pathlib.Path, ops: FakeOps
 ) -> None:
-    """専用の起点を持たない記録は、刈り込む前に最初の世代の起動時刻を起点として移す。  pyfltr: allow-comment"""
     directory = tmp_path / "supervisor"
     directory.mkdir()
     rows = [
@@ -154,10 +143,6 @@ def test_a_state_saved_before_the_periodic_origin_takes_it_from_the_first_genera
 
 
 def test_lane_directories_are_matched_by_the_assignment_id_not_the_display_number(tmp_path: pathlib.Path) -> None:
-    """レーンの登録の割当識別子だけを使う。  pyfltr: allow-comment
-
-    他のレーンが使い回す表示番号では、古いディレクトリを残さない。
-    """
     registry = state_paths.state_dir() / "lanes" / "session-1"
     registry.mkdir(parents=True)
     record = {"lane": "lane-20261207-000000-001", "display_lane": "lane-02"}

@@ -1,9 +1,3 @@
-"""DesktopCommanderBridgeとMcpAuthProxyのプロセスを起動し、終了まで待つ。  pyfltr: allow-comment
-
-タスクは`pythonw.exe -m pytools.desktop_commander_mcp <bridge|proxy>`で起動する。
-pythonwは標準出力を持たないため、子プロセスの出力と起動の失敗は設定ディレクトリのログへ書く。
-"""
-
 import argparse
 import datetime
 import os
@@ -22,7 +16,6 @@ BRIDGE_PORT = 8010
 PROXY_PORT = 8020
 LOG_ROTATE_BYTES = 10 * 1024 * 1024
 
-# Windowsでコンソール窓を出さずに子プロセスを起動する。他のOSでは0（指定なし）になる。  pyfltr: allow-comment
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -62,12 +55,11 @@ def main(argv: list[str] | None = None) -> int:
             return _run_bridge(log, args.node, args.supergateway, args.desktop_commander)
         return _run_proxy(log, directory)
     except Exception:  # noqa: BLE001 -- pythonwでは例外の表示先がないため、ログへ残して失敗で終える。
-        _append(log, traceback.format_exc())
+        _append(log, f"{_now()} ERROR {traceback.format_exc()}")
         return 1
 
 
 def _run_bridge(log: pathlib.Path, node: pathlib.Path, supergateway: pathlib.Path, desktop_commander: pathlib.Path) -> int:
-    # supergatewayは`--stdio`の文字列をシェル（Windowsではcmd.exe）で起動する。  pyfltr: allow-comment
     stdio = _shell_join([str(node), str(desktop_commander)])
     command = [
         str(node),
@@ -77,7 +69,6 @@ def _run_bridge(log: pathlib.Path, node: pathlib.Path, supergateway: pathlib.Pat
         "--outputTransport",
         "streamableHttp",
         "--stateful",
-        # 8010をこのPCの外へ出さず、OAuthのproxyを経ない接続を受けない。  pyfltr: allow-comment
         "--host",
         "127.0.0.1",
         "--port",
@@ -85,7 +76,7 @@ def _run_bridge(log: pathlib.Path, node: pathlib.Path, supergateway: pathlib.Pat
         "--streamableHttpPath",
         "/mcp",
     ]
-    # stdinを閉じるとsupergatewayが`stdin closed`で終了するため、PIPEで開いたまま待つ。  pyfltr: allow-comment
+    # stdinを閉じるとsupergatewayが`stdin closed`で終了するため、PIPEで開いたまま待つ。 pyfltr: allow-comment(外部制約)
     return _run_child(log, command, os.environ.copy(), stdin=subprocess.PIPE)
 
 
@@ -95,7 +86,11 @@ def _run_proxy(log: pathlib.Path, directory: pathlib.Path) -> int:
         host_file = directory / PUBLIC_HOST_FILE
         public_host = host_file.read_text(encoding="utf-8").strip() if host_file.is_file() else ""
         if not public_host:
-            _append(log, f"MCP_PUBLIC_HOSTが未設定で、{host_file}もありません。公開ホスト名をこのファイルへ書いてください。\n")
+            _append(
+                log,
+                f"{_now()} ERROR MCP_PUBLIC_HOSTが未設定で、{host_file}もありません。"
+                "公開ホスト名をこのファイルへ書いてください。\n",
+            )
             return 1
         environment["MCP_PUBLIC_HOST"] = public_host
     environment.update(
@@ -113,7 +108,7 @@ def _run_proxy(log: pathlib.Path, directory: pathlib.Path) -> int:
 
 
 def _run_child(log: pathlib.Path, command: list[str], environment: dict[str, str], *, stdin: int) -> int:
-    _append(log, f"{_now()} 起動: {_shell_join(command)}\n")
+    _append(log, f"{_now()} INFO 起動: {_shell_join(command)}\n")
     with log.open("ab") as output:
         process = subprocess.Popen(  # noqa: S603
             command, stdin=stdin, stdout=output, stderr=subprocess.STDOUT, env=environment, creationflags=_NO_WINDOW
@@ -123,7 +118,7 @@ def _run_child(log: pathlib.Path, command: list[str], environment: dict[str, str
         finally:
             if process.stdin is not None:
                 process.stdin.close()
-    _append(log, f"{_now()} 終了: exit={code}\n")
+    _append(log, f"{_now()} {'ERROR' if code else 'INFO'} 終了: exit={code}\n")
     return code
 
 

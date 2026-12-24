@@ -12,9 +12,9 @@ from agent_toolkit._agents_server import (
     session_state,
     shared_roots,
     state_resume,
-    status_file,
 )
 from agent_toolkit._common import claude_connection, session_registry
+from agent_toolkit._testing import legacy_registry, legacy_status_files
 
 _CONTRACT = pathlib.Path(__file__).resolve().parents[3] / "rust/claude-statusline/testdata/agents_server_state.json"
 
@@ -51,21 +51,18 @@ async def test_connection_reaches_status_file_registry_and_restored_rows(
     session = session_state.SessionState("session-1", str(tmp_path), engine=engine, model="model", announced=True)
     for name, value in recorded.items():
         setattr(session, name, value)
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {session.session_id: session}, shared_roots.StatusFileIdentity("root", "root.json", None), state_root=tmp_path
     )
-    writer.activate()
-    try:
-        [saved] = json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]
-    finally:
-        writer.deactivate()
+    writer.flush()
+    [saved] = json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]
     assert saved["connection"] == expected
     retained = state_resume.SessionResumeState.from_session(session)
     assert session_registry.connection_label(retained) == expected
 
-    session_registry.publish(
+    legacy_registry.publish(
         "session-1",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine=engine,
         cwd=str(tmp_path),
         model="model",

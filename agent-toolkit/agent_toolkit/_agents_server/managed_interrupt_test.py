@@ -1,5 +1,3 @@
-"""介入した対話の会話から、process-loopの配下の会話の実行中のturnだけを中断できることを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -17,11 +15,11 @@ from agent_toolkit._common import (
     runtime_environment,
     service_distribution,
     session_layout,
-    session_registry,
     state_paths,
 )
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing.service_index_support import own_as
+from agent_toolkit._testing import legacy_registry
+from agent_toolkit._testing.legacy_registry import own_as
 
 pytestmark = [pytest.mark.usefixtures("agents_server_isolation"), pytest.mark.timeout(30)]
 
@@ -50,9 +48,9 @@ def _environment(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def _publish(session_id: str, launcher: str) -> None:
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd="/work",
         turn_seq=1,
@@ -63,7 +61,6 @@ def _publish(session_id: str, launcher: str) -> None:
 
 @pytest.fixture(name="interrupted")
 def _interrupted(environment: None, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """更新の前からの管理サービスが、process-loopの会話を動かしている状態を作る。中断した会話を返す。  pyfltr: allow-comment"""
     del environment
     directory = service_distribution.normal_namespace(runtime_environment.CallerContext(dict(os.environ), tmp_path))
     directory.mkdir(parents=True)
@@ -78,7 +75,6 @@ def _interrupted(environment: None, tmp_path: pathlib.Path, monkeypatch: pytest.
     def request_sync(target: object, operation: str, arguments: dict[str, Any], *, timeout: float) -> dict[str, Any]:
         assert target == owner and timeout > 5
         if operation != managed_interrupt.OPERATION:
-            # 起動した側ではない会話からの通常の`kill`を、古い管理サービスは断る。  # pyfltr: allow-comment
             return {"content": [{"type": "text", "text": "拒否\n次の操作: 確かめる"}], "isError": True}
         interrupted.append(arguments["session_id"])
         answer = {"status": "interrupted", "kill_requested": True}
@@ -91,7 +87,6 @@ def _interrupted(environment: None, tmp_path: pathlib.Path, monkeypatch: pytest.
 
 
 def _as_antigravity(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, listed: str) -> None:
-    """呼出元をAntigravityの会話にし、入力の履歴に会話`listed`だけを載せる。  pyfltr: allow-comment"""
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
     monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", _CALLER)
     history = tmp_path / "home" / ".gemini" / "antigravity-cli" / "history.jsonl"
@@ -104,7 +99,6 @@ _ASKED_AT = 1796521202.0
 
 
 def _as_first_antigravity_turn(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **changes: Any) -> None:
-    """会話の最初の入力のturn。履歴の行に会話IDがまだ無い実記録の形にする。  pyfltr: allow-comment"""
     text = "/atk-mode intervene 止まったオーケストレーターを\n中断して"
     case = {"display": text, "typed_at": _ASKED_AT + 0.95, "type": "USER_INPUT", "source": "USER_EXPLICIT", **changes}
     _as_antigravity(tmp_path, monkeypatch, "another")
@@ -138,7 +132,6 @@ def test_an_interactive_conversation_interrupts_a_managed_turn(
     target: str,
     host: str,
 ) -> None:
-    """通常の`kill`は別の会話の担当として断られるため、環境変数を差し替えずに中断できる経路を使う。  pyfltr: allow-comment"""
     if host == "antigravity":
         _as_antigravity(tmp_path, monkeypatch, _CALLER)
     elif host == "antigravity-first-turn":
@@ -255,7 +248,6 @@ def test_codex_caller_is_judged_by_its_recorded_source(
 
 
 def test_the_supervisor_keeps_its_own_route(environment: None) -> None:
-    """スーパーバイザー自身の中断は、結果を回収する通常の経路を保つ。  pyfltr: allow-comment"""
     del environment
     _publish(_ORCHESTRATOR, _SUPERVISOR)
     arguments = {"session_id": _ORCHESTRATOR}
@@ -295,7 +287,6 @@ def test_runner_agents_of_the_loop_are_stopped_only_by_their_launchers_or_an_int
     interactive = {"CLAUDE_CODE_SESSION_ID": _CALLER}
     delegated = {**interactive, "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}
     for target in (lane, child, "child-talk"):
-        # hookは、この判定が真の会話へのサブエージェントからの中断を止める。  # pyfltr: allow-comment
         assert managed_interrupt.covers({"session_id": target})
         assert allowed(target, interactive) and not allowed(target, delegated)
         assert not allowed(target, interactive, stop=True) and not allowed(target, interactive, force=True)

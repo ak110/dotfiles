@@ -1,5 +1,3 @@
-"""Codex接続先のfailoverを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +9,6 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import codex, codex_connections, codex_providers, codex_reset, manager, resume_waits
-from agent_toolkit._agents_server.delivery_records import DeliveryRecords
 from agent_toolkit._agents_server.state_resume import fast_mode_fields
 from agent_toolkit._common import codex_fast_mode
 from agent_toolkit._testing import manager_conversation
@@ -23,8 +20,6 @@ from agent_toolkit._testing.codex_provider_support import (
     fail_subscription,
     set_connections,
 )
-
-# 公開結果とRPCの内部状態を比較する。
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -81,7 +76,6 @@ async def test_turn_start_rejection_keeps_diagnostic_log_for_generic_error(monke
 async def test_manager_turn_start_failure_finishes_without_provider_details(
     monkeypatch, tmp_path, provider_environment, subscription
 ):
-    """RPC拒否を実監視から継続し、各API候補を一度だけ試して安全な終了を回収する。"""
     del provider_environment
     set_connections(monkeypatch, "subscription,payg")
     async with manager.AgentsServerManager() as root:
@@ -240,7 +234,6 @@ async def test_interrupt_during_provider_resume_prevents_turn(monkeypatch, tmp_p
 @pytest.mark.parametrize("failure_source", ["notification", "request"])
 @pytest.mark.asyncio
 async def test_provider_failover_result_collection(monkeypatch, tmp_path, provider_environment, caplog, failure_source):
-    """公開startとwaitが内部失敗を返さず、監視後の最終結果だけを回収する。"""
     del provider_environment
     async with manager.AgentsServerManager() as root:
         client = ProviderClient()
@@ -327,7 +320,6 @@ async def test_provider_failover_result_collection(monkeypatch, tmp_path, provid
 
 @pytest.mark.asyncio
 async def test_provider_transition_preserves_pending_children(monkeypatch, tmp_path, provider_environment):
-    """上限失敗が孫の保留を解除せず、移行後の次turnも追跡を維持する。"""
     del provider_environment
     async with backend_with_client(monkeypatch, ProviderClient()) as backend:
         session = await backend.start("孫の結果を待つ作業", str(tmp_path))
@@ -344,7 +336,7 @@ async def test_provider_transition_preserves_pending_children(monkeypatch, tmp_p
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["JsonRpcResponseError", "TimeoutError", "OSError", "候補切れ"])
-async def test_switch_failure_reason_reaches_receipt_and_warning(monkeypatch, tmp_path, provider_environment, caplog, failure):
+async def test_switch_failure_reason_reaches_response(monkeypatch, tmp_path, provider_environment, failure):
     del provider_environment
     client = ProviderClient()
     async with backend_with_client(monkeypatch, client) as backend:
@@ -362,16 +354,11 @@ async def test_switch_failure_reason_reaches_receipt_and_warning(monkeypatch, tm
             session.codex_attempted_provider_ids.add("paid-b")
         else:
             monkeypatch.setattr(backend, "_close_for_provider_switch", fail_close)
-        records = DeliveryRecords(None)
-        records.reserve(session.session_id, "wake-1", attempt="first")
         response = await backend.send_message(session, codex_providers.CONTINUE_PROMPT)
-        records.record_delivery_response(session.session_id, "wake-1", "first", response, codex=True)
-        receipt = records.receipt(session.session_id, "wake-1")
-        assert receipt and receipt["mark"] == "not_delivered"
-        reason = receipt["reason"]
+        assert response["delivery"] == "reply_failed" and response["error"]["requestNotSent"] is True
+        reason = response["error"]["beforeSendReason"]
         assert reason.startswith("switch_provider: ")
         if failure == "候補切れ":
             assert "未試行の接続先がない" in reason
         else:
             assert failure in reason and "unsubscribe expired" in reason and "private-test-credential" not in reason
-        assert any(record.levelname == "WARNING" and reason in record.message for record in caplog.records)

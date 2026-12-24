@@ -39,6 +39,8 @@ def comparison_material_events(collected: list[_CollectedRecord]) -> list[dict[s
             if not (delegate or explicit_read or opaque):
                 continue
             inputs = _recorded_input(entries[call.line], call.call_id)
+            if delegate:
+                inputs = _agents_server_tool_names.canonical_arguments(inputs)
             body = next(
                 (inputs[key] for key in ("prompt", "message", "instructions") if isinstance(inputs.get(key), str)),
                 None,
@@ -99,10 +101,6 @@ def _tool_call_events(item: _CollectedRecord, tools: list[str] | None, pattern: 
 
 
 def _sorted_tool_call_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`tool-call`イベントを時刻の昇順に並べる。同時刻と時刻を持たないイベントは収集順と行番号の順を保つ。
-
-    時刻を持たないイベントは最後に置く。入力のイベント列は記録の収集順と行番号の順に並んでいる前提とする。
-    """
     timed: list[tuple[datetime.datetime, int, dict[str, Any]]] = []
     untimed: list[dict[str, Any]] = []
     for index, event in enumerate(events):

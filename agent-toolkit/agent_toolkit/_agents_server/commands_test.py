@@ -1,18 +1,16 @@
-"""commandsの基本動作の契約を検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import json
 import pathlib
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import shared_layout, shared_roots, state, status_file
+from agent_toolkit._agents_server import shared_layout, shared_roots, state
 from agent_toolkit._atk import environment
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._testing import legacy_status_files
 
 
 @pytest.mark.parametrize(
@@ -36,12 +34,6 @@ def test_mcp_only_operations_are_actionable_errors(operation: str, capsys: pytes
     assert "公開説明で引数を確認" in captured.err
     assert f"tools.mcp__agents_server__{operation}" in captured.err
     assert "ALL_TOOLS" in captured.err
-
-
-def test_mcp_tool_name_guides_to_cli_send_message(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit, match="2"):
-        atk.main(["agents", "send_message"])
-    assert "atk agents send-message --schema" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -93,7 +85,6 @@ def test_agents_show_selects_one_session(capsys: pytest.CaptureFixture[str]) -> 
 def test_agents_show_finds_uncollected_result_after_status_expires(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """期限後に状態一覧から消えたsessionも保存済みの起動情報と結果を返す。"""
     root = shared_layout.status_directory("root-session", tmp_path)
     (root / "root.json").write_text('{"version": 1, "sessions": []}', encoding="utf-8")
     results = shared_layout.results_directory("root-session", tmp_path)
@@ -159,34 +150,30 @@ async def test_public_show_preserves_latest_speed_in_live_and_retained_results(
         fast_mode=fast_mode,
         announced=True,
     )
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {session.session_id: session},
         shared_roots.StatusFileIdentity("root-session", "fast.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
-    writer.activate()
-    try:
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "show", session.session_id])
-        visible = json.loads(capsys.readouterr().out)
-        if engine == "codex" and fast_mode is not None:
-            assert visible["fast_mode"] is fast_mode
-        else:
-            assert "fast_mode" not in visible
-        session.status = "completed"
-        session.record_turn_completed()
-        session.agent_message = "完了"
-        session.touch()
-        writer.flush()
-        writer.deactivate()
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "show", session.session_id])
-        retained = json.loads(capsys.readouterr().out)
-        assert retained.get("fast_mode") == visible.get("fast_mode")
-        assert retained["agent_message"] == "完了"
-    finally:
-        writer.deactivate()
+    writer.flush()
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "show", session.session_id])
+    visible = json.loads(capsys.readouterr().out)
+    if engine == "codex" and fast_mode is not None:
+        assert visible["fast_mode"] is fast_mode
+    else:
+        assert "fast_mode" not in visible
+    session.status = "completed"
+    session.record_turn_completed()
+    session.agent_message = "完了"
+    session.touch()
+    writer.flush()
+    writer.path.unlink()
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "show", session.session_id])
+    retained = json.loads(capsys.readouterr().out)
+    assert retained.get("fast_mode") == visible.get("fast_mode")
+    assert retained["agent_message"] == "完了"
 
 
 @pytest.mark.parametrize("environment_name", environment.AGENT_ENVIRONMENT_VARIABLES)

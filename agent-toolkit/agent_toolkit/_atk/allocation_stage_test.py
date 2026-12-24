@@ -93,7 +93,6 @@ def test_commit_drops_only_candidates_outside_the_stage(tmp_path: Path, monkeypa
 
 
 def test_decision_keeps_default_families_after_its_order(monkeypatch):
-    """判断が工程の候補を1つに絞っても、既定の系列の残りを既定の順とeffortで末尾に補う。  pyfltr: allow-comment"""
     monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind: value)
     decisions = {
         "orchestrate": "claude:opus[1m]/medium",
@@ -107,7 +106,6 @@ def test_decision_keeps_default_families_after_its_order(monkeypatch):
 
 
 def test_unpermitted_defaults_are_not_completed(monkeypatch):
-    """許可された接続で使えない既定の系列は補わない。  pyfltr: allow-comment"""
     monkeypatch.setattr(
         config_resolution,
         "usable_user_candidates",
@@ -125,7 +123,6 @@ def test_user_candidates_are_not_completed(tmp_path: Path, monkeypatch):
 
 
 def test_initial_candidates_keep_default_families(tmp_path: Path, monkeypatch):
-    """移行の記録と移行前の保存値のどちらでも、欠けた既定の系列を末尾に補い、記録は書き換えない。  pyfltr: allow-comment"""
     monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind: value)
     store = usage_control.local_store()
     previous = "codex:gpt-6.3-astra/low,claude:sonnet[1m]/medium"

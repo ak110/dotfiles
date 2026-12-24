@@ -70,12 +70,6 @@ class DisplayFields(TypedDict, total=False):
 
 @dataclasses.dataclass(frozen=True)
 class PeerUsage:
-    """同じアカウント名の他端末の、自端末分の使用額と週次上限。
-
-    `stale`は今回の取得に失敗し、`fetched_at`（UNIX時刻）に最後に取得できた値を使っていることを表す。
-    pyfltr: allow-comment
-    """
-
     host: str
     used_usd: float
     budget_usd: float | None
@@ -186,7 +180,6 @@ def account_setting_key(engine: str) -> str:
 
 
 def parse_account(raw: str) -> str:
-    """従量課金のアカウント名を前後の空白を除いて返す。空文字列はこの端末だけの枠を表す。 pyfltr: allow-comment"""
     name = raw.strip()
     if len(name) > ACCOUNT_NAME_MAX_LENGTH or any(not char.isprintable() for char in name):
         raise ValueError(
@@ -196,8 +189,6 @@ def parse_account(raw: str) -> str:
 
 
 class _Registration(NamedTuple):
-    """登録簿のファイル1件のうち、従量課金かの判定に使う値。起動の依頼文などは持ち続けない。  pyfltr: allow-comment"""
-
     readable: bool
     engine: str = ""
     claude_connection: str | None = None
@@ -206,8 +197,6 @@ class _Registration(NamedTuple):
 
 
 def _registration(path: pathlib.Path, state_root: pathlib.Path | None) -> _Registration:
-    """ファイルの中身だけで決まる値を返す。プロセスの生死で変わる終了の判定は含めない。  pyfltr: allow-comment"""
-
     def read() -> tuple[_Registration, bool]:
         opened = True
 
@@ -254,7 +243,6 @@ def _payg_sessions(
     state_root: pathlib.Path | None,
     recorded_ids: set[str],
 ) -> tuple[dict[str, bool], bool]:
-    """従量課金のsessionと、登録簿の対象を全て読めたかを返す。  pyfltr: allow-comment"""
     directory = session_registry.registry_directory(state_root)
     sessions = {}
     readable = True
@@ -291,10 +279,7 @@ def _payg_sessions(
 
 
 def _runner_registrations(state_root: pathlib.Path | None) -> list[tuple[str, float, _Registration]]:
-    """runnerの担当の会話のIDと、最後の更新の時刻と、使っている接続を返す。  pyfltr: allow-comment
-
-    交代の前の会話の接続は残らないため、今の会話と同じとみなす。
-    """
+    """交代の前の会話の接続は残らないため、今の会話と同じとみなす。 pyfltr: allow-comment(判断の理由)"""
     found: list[tuple[str, float, _Registration]] = []
     for conversation in registry_index.runner_conversations(state_root):
         resolution = session_registry.resolve_conversation(conversation, state_root=state_root)
@@ -309,15 +294,11 @@ def _runner_registrations(state_root: pathlib.Path | None) -> list[tuple[str, fl
 
 
 class Tracked(NamedTuple):
-    """1つのsessionで、財布が実績として別に数えている期間と、その今週の合計額。  pyfltr: allow-comment"""
-
     windows: tuple[payg_ledgers.Window, ...] = ()
     posted_usd: float = 0.0
 
 
 class SessionSpend(NamedTuple):
-    """記録を共有するsessionの組の、財布の実績と重ならない使用額と、全ての記録を読めたか。  pyfltr: allow-comment"""
-
     sessions: tuple[str, ...]
     usd: float
     readable: bool
@@ -330,12 +311,9 @@ class _Measurement:
 
 @dataclasses.dataclass
 class UntrackedSpend:
-    """財布の実績と重ねずに数えた使用額の内訳。  pyfltr: allow-comment"""
-
     tracked: Mapping[str, Tracked]
     groups: list[SessionSpend] = dataclasses.field(default_factory=list)
     complete: bool = False
-    """登録簿を全て読めて、対象の全sessionの記録を読めたか。  pyfltr: allow-comment"""
 
 
 def weekly_payg_spend_usd(
@@ -349,11 +327,6 @@ def weekly_payg_spend_usd(
     untracked: UntrackedSpend | None = None,
     measurement: _Measurement | None = None,
 ) -> float:
-    """今週の従量課金の推定使用額を返す。
-
-    返す額は、財布が別に数えるturnも含む全額である。`untracked`を渡すと、財布の実績と重ならない額をsessionの組ごとに記す。
-    pyfltr: allow-comment
-    """
     if engine not in ENGINES or (engine == "codex" and not codex_payg_provider):
         return 0.0
     if not session_registry.registry_directory(state_root).is_dir() and not agents_db.exists(state_root):
@@ -404,8 +377,8 @@ def weekly_payg_spend_usd(
         if untracked is not None:
             tracked = [untracked.tracked.get(session_id, Tracked()) for session_id in sessions]
             windows = tuple(window for item in tracked for window in item.windows)
-            # 累計はturnごとに分けられないため、実績の合計を引く。  pyfltr: allow-comment
-            # 累計と明細の差で引きすぎないよう、期間の外の明細を下回らせない。  pyfltr: allow-comment
+            # 累計はturnごとに分けられないため、実績の合計を引く。
+            # 累計と明細の差で引きすぎないよう、期間の外の明細を下回らせない。 pyfltr: allow-comment(判断の理由)
             outside = payg_ledgers.weekly_group_amount(
                 [payg_ledgers.outside_windows(ledger.itemized or ledger.weekly, windows) for ledger in own.values()],
                 [],
@@ -435,16 +408,9 @@ def session_charges_usd(
     claude_home: pathlib.Path | None = None,
     codex_home: pathlib.Path | None = None,
 ) -> dict[datetime.date, float] | None:
-    """1つのsessionの期間内の従量の明細を、JSTの週（日曜日）ごとの金額で返す。
-
-    記録が無い、時刻か単価の分からない明細がある、累計値でしか分けられない場合はNoneを返し、0と区別する。
-    Claudeは親とサブエージェントの会話の記録を読み、期間内に課金される応答が無ければ空の辞書を返す。
-    pyfltr: allow-comment
-    """
     try:
         if engine == "claude":
             parents = session_record_paths.find_claude_records(session_id, claude_home=claude_home)
-            # 同じ会話のサブエージェントの応答も、そのturnの従量課金に含める。  pyfltr: allow-comment
             paths = tuple(
                 path
                 for parent in parents
@@ -493,7 +459,6 @@ def session_charges_usd(
                 if (moment := payg_ledgers.codex_measured_zero(entry)) is not None and start <= moment < end:
                     return {week_start_jst(moment).date(): 0.0}
     if not charges:
-        # Claudeは全ての応答が時刻と単価を持つと確かめた上で、期間内の応答が無いことを0件の明細で返す。  pyfltr: allow-comment
         return {} if engine == "claude" else None
     weeks: dict[datetime.date, list[float]] = {}
     for moment, amount in charges.values():
@@ -545,12 +510,8 @@ def _limit(budget_usd: float | None, unlimited: bool) -> float:
 
 
 def with_peers(status: PaygBudgetStatus, peers: list[PeerUsage], missing: tuple[str, ...]) -> PaygBudgetStatus:
-    """同じアカウント名の他端末の使用額を合算し、アカウントで1つの上限と比べた判定を返す。
-
-    上限は全端末の設定値の最小値とし、どの端末も同じ合計と同じ上限で判定する。
-    今回取得できなかった端末は最後に取得できた値（`stale`）で合算し、取得できない間に禁止が許可へ変わらないようにする。
-    一度も取得できていない端末（`missing`）は合算せず、新規開始の判定へ未確認として渡す。
-    pyfltr: allow-comment
+    """今回取得できなかった端末は最後に取得できた値（`stale`）で合算し、取得できない間に禁止が許可へ変わらないよ
+    うにする。 pyfltr: allow-comment(判断の理由)
     """
     if not peers:
         return dataclasses.replace(status, missing_hosts=missing)
@@ -582,14 +543,9 @@ _unchanged_files: dict[pathlib.Path, tuple[list[int], Any]] = {}
 
 
 def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], tuple[T, bool]]) -> T:
-    """前回と同じファイルなら、読み取った結果を使い直す。
-
-    `read`は、値と、ファイルを開けたかを返す。開けなかった結果を残すと、ファイルが変わらない限り誤った使用額が続くため、
-    次の照会で読み直す。開けたが内容が壊れているファイルは、変わるまで同じ結果になるため使い直す。
-
-    `atk serve`の設定画面は30秒ごとに使用額と`gemini_models`を照会するため、変わらない全件の読み直しが常時の負荷になる。
-    1つのファイルから読む値は、呼び出し元によらず1種類にする。
-    pyfltr: allow-comment
+    """開けなかった結果を残すと、ファイルが変わらない限り誤った使用額が続くため、次の照会で読み直す。
+    `atk serve`の設定画面は30秒ごとに使用額と`gemini_models`を照会するため、変わらない全件の読み直しが常時の
+    負荷になる。 pyfltr: allow-comment(判断の理由)
     """
     try:
         stamp = derived_index.identity(path.stat())
@@ -605,18 +561,18 @@ def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], tuple[T, bo
 
 
 def _is_terminal(session_id: str) -> bool:
-    """終了の推定はプロセスの生死で変わり、登録簿のファイルは変わらないため、毎回調べる。  pyfltr: allow-comment"""
+    """終了の推定はプロセスの生死で変わり、登録簿のファイルは変わらないため、毎回調べる。
+    pyfltr: allow-comment(判断の理由)
+    """
     return session_registry.resolve_conversation(session_id).phase in session_registry.END_PHASES
 
 
 def _gemini_record_models(path: pathlib.Path) -> tuple[set[str] | None, bool]:
     entries, complete = payg_ledgers.read_record(path)
-    # 開けなかった記録は1件も返らない。一部の行が壊れた記録は、変わるまで同じ結果になる。  pyfltr: allow-comment
     return payg_ledgers.gemini_usage_models(entries if complete else []), complete or bool(entries)
 
 
 def gemini_models() -> tuple[frozenset[str], str]:
-    """単価があり、応答の時刻と使用量を読めたモデルだけを返す。未計測の今週の従量分を0とみなさない。 pyfltr: allow-comment"""
     if not any(name.startswith("gemini-") for name in model_pricing.MODEL_PRICES):
         return frozenset(), "Geminiのモデル単価がないため従量課金を使えません。"
     measured: set[str] = set()
@@ -651,7 +607,6 @@ def gemini_models() -> tuple[frozenset[str], str]:
 
 
 def display_fields(status: PaygBudgetStatus, *, key_configured: bool) -> DisplayFields:
-    """丸め前の実績と計測の有無を区別し、対処できる理由だけを画面に渡す。 pyfltr: allow-comment"""
     gemini = status.engine == "gemini"
     known = status.usage_measured and not status.reason and (not gemini or key_configured)
     fields: DisplayFields = {}

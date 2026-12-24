@@ -1,12 +1,3 @@
-"""`atk weekly`: 週次の作業を判定して実行し、OSのスケジューラへ定期確認を登録する。  pyfltr: allow-comment
-
-`run`は最新の週枠で未完了の作業（メタ分析、外部情報の調査、設計の点検）を前景で1件ずつ実行する。
-`atk serve`の定期の判定とOSのスケジューラの両方がこの入口を呼ぶ。
-週枠はClaudeの週間上限のリセットから12時間後に始まる。
-判定はセッションの開始や終了時に未完了分を実行する場合と共通にする。
-`install`はLinuxのsystemdユーザータイマーかWindowsのタスクスケジューラへ15分ごとの確認を登録する。以前の登録も再実行で更新する。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -30,8 +21,8 @@ UNIT_NAME = "atk-weekly"
 TASK_NAME = "agent-toolkit-weekly"
 CALENDAR = "*-*-* *:00/15:00"
 _RESET_REFRESH_INTERVAL = 6 * 60 * 60
-# pyfltr: allow-comment OSのスケジューラが1回の確認を打ち切るまでの時間。systemdのoneshotは既定で時間切れが無いため、
-# pyfltr: allow-comment タスクスケジューラと同じ値を両方へ明示する。
+# systemdのoneshotは既定で時間切れが無いため、タスクスケジューラと同じ値を両方へ明示する。
+# pyfltr: allow-comment(外部制約)
 RUN_LIMIT_HOURS = 12
 
 
@@ -97,7 +88,6 @@ def run_due() -> int:
             weekly_account.skip("Claudeの週間上限のリセット時刻を確認できない")
             return 1
     due = [work for work in enabled if run_skill_batch.weekly_auto_start_due(work, now=now)]
-    # 起動する作業がある時は、起動の直前の確認も通ってから見送りの終わりとする。  # pyfltr: allow-comment
     if enabled and not due and not session_review.consultation_open():
         weekly_account.end_skips()
     if not due:
@@ -250,7 +240,6 @@ def _submit_user_service(
 ) -> None:
     from agent_toolkit._common import plugin_environment  # noqa: PLC0415
 
-    # 資格情報をunitのプロパティへ渡さない。  # pyfltr: allow-comment
     names = (
         "PATH",
         "XDG_CACHE_HOME",

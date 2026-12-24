@@ -1,12 +1,3 @@
-"""セッション記録の一覧判定と変更監視を、サーバーとリモートヘルパーで共有する。
-
-サーバー側`sessions.py`と、SSH先で単独実行する`atk_serve_sessions_remote_helper.py`の双方が読み込む。
-watchdogは監視の開始時に遅延importする。
-
-一覧に載せる記録は、ユーザー発話の記録行を1件以上持つものに限る。
-発話を持たない記録（Codexを起動しただけで入力しなかった記録など）は、選んでも本文がほぼ空になるためである。
-"""
-
 import dataclasses
 import json
 import logging
@@ -22,7 +13,6 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.runtime_inserted import is_runtime_generated, is_runtime_inserted_text
 lazy from agent_toolkit._common import watch_observer
 
-# サブエージェントの記録は同じディレクトリの`*.meta.json`で親子関係を確定するため、その作成と削除も一覧を変える。
 logger = logging.getLogger(__name__)
 
 _CLAUDE_META_SUFFIX = ".meta.json"
@@ -43,7 +33,6 @@ def _first_line(value: typing.Any) -> str | None:
 
 
 def _is_user_record(record: dict[str, typing.Any], engine: str) -> bool:
-    """記録行がユーザー発話かを返す。Claude Codeは`type`、Codexは`payload.role`で判定する。"""
     if engine == "claude":
         return record.get("type") == "user"
     payload = record.get("payload")
@@ -51,15 +40,11 @@ def _is_user_record(record: dict[str, typing.Any], engine: str) -> bool:
 
 
 SummaryFields = tuple[str | None, str | None, bool | None, str | None]
-"""全件の選別に使う作業ディレクトリ、開始日時、発話の有無およびCodexの親threadの識別子。"""
 
-# ユーザー発話の記録行は、Claude Codeでは`"type":"user"`、Codexでは`"role":"user"`を持つ。
-# この文字列を含まない行はユーザー発話になり得ないため、JSONとして解析しない。
 _USER_MARKER = '"user"'
 
 
 def _codex_parent_thread_id(payload: dict[str, typing.Any]) -> str | None:
-    """Codexの`session_meta`の`source`から、`spawn_agent`系で起動した親threadの識別子を取り出す。"""
     source = payload.get("source")
     subagent = source.get("subagent") if isinstance(source, dict) else None
     spawn = subagent.get("thread_spawn") if isinstance(subagent, dict) else None
@@ -68,12 +53,6 @@ def _codex_parent_thread_id(payload: dict[str, typing.Any]) -> str | None:
 
 
 class _SummaryScan:
-    """記録の行を順に受け取り、`summary_fields`の値を求める。
-
-    作業ディレクトリ・開始日時（Codexでは最初の`session_meta`も）の識別項目が揃うまでは全行を解析し、
-    揃った後は表示できる発話が見つかるまで`"user"`を含む行だけを解析する。
-    """
-
     def __init__(self, engine: str, *, include_message: bool = False) -> None:
         self.engine = engine
         self.include_message = include_message
@@ -124,6 +103,9 @@ class _SummaryScan:
         is_meta = record.get("type") == "session_meta"
         if is_meta and not self.meta_seen:
             self.meta_seen = True
+            # 親threadはCodex自身のサブエージェントの記録だけが持ち、最初の`session_meta`行の値を使う。
+            # 2行目以降の`session_meta`行は親thread側のメタデータのコピーであり、記録自身を表さないためである。
+            # pyfltr: allow-comment(外部制約)
             self.parent_thread_id = _codex_parent_thread_id(payload)
         if self.started_at is None and is_meta and isinstance(payload.get("timestamp"), str):
             self.started_at = payload["timestamp"]
@@ -148,11 +130,10 @@ class RecordScan:
     fields: SummaryFields
     labels: dict[str, str]
     delegated_ids: frozenset[str]
-    """子セッションIDの集合。`scan_record`へ`delegations=False`を渡した場合は求めずに空集合とする。"""
 
 
 def scan_record(path: pathlib.Path, engine: str, *, delegations: bool = True) -> RecordScan:
-    """記録を1回だけ開き、一覧が記録1件ごとに求める値を1つの走査で求める。  pyfltr: allow-comment
+    """記録を1回だけ開き、一覧が記録1件ごとに求める値を1つの走査で求める。
 
     全件で保持する選別メタ情報だけを返し、表示本文は選択後に`first_user_message`で取得する。
     行は要約と子セッションIDのどちらかが結果を変え得る場合だけJSONとして解析する。
@@ -162,6 +143,7 @@ def scan_record(path: pathlib.Path, engine: str, *, delegations: bool = True) ->
     記録単位の値を加える時は、記録を別に開く関数を足さずこの走査へ加える。値ごとに開くと、起動直後や単発の`list`の
     初回走査で全記録の読み込みが値の数だけ増える。2026-10-07に走査対象約3,600件・約6GBのホストで、リモートヘルパーの
     単発`list`は1回読みへ改める前の148.8〜173.2秒から31.8〜66.5秒になった（負荷平均15〜28の条件で交互に2回ずつ計測）。
+    pyfltr: allow-comment(判断の理由)
     """
     summary = _SummaryScan(engine)
     collector = session_delegations.DelegationCollector(engine) if delegations else None
@@ -194,18 +176,6 @@ def scan_record(path: pathlib.Path, engine: str, *, delegations: bool = True) ->
     delegated = collector.children if collector is not None and readable else frozenset()
     labels = collector.labels if collector is not None and readable else {}
     return RecordScan(fields=summary.fields(readable=readable), delegated_ids=delegated, labels=labels)
-
-
-def summary_fields(path: pathlib.Path, engine: str) -> SummaryFields:
-    """一覧の選別に使う作業ディレクトリ、開始日時、発話の有無および親threadを先頭から取得する。  pyfltr: allow-comment
-
-    発話の有無は、ユーザー発話の記録行を1件でも持てば`True`とする。
-    最初の発話が本文を持たない形式でも`True`とし、`first_user_message`がnullであることとは区別する。
-    記録を読み取れない場合は判定できないため`None`を返す。
-    親threadはCodex自身のサブエージェントの記録だけが持ち、最初の`session_meta`行の値を使う。
-    2行目以降の`session_meta`行は親thread側のメタデータのコピーであり、記録自身を表さないためである。
-    """
-    return scan_record(path, engine, delegations=False).fields
 
 
 def first_user_message(path: pathlib.Path, engine: str) -> str | None:
@@ -245,7 +215,9 @@ def has_user_message(path: pathlib.Path, engine: str) -> bool | None:
 
 
 _TRUSTED_AGE_NS = 2_000_000_000
-"""解析結果を信用するために必要な、解析の開始時刻と更新時刻の差。更新時刻の精度が1秒または2秒（FAT）のファイルシステムでも書き換えを区別できる値とする。"""
+"""更新時刻の精度が1秒または2秒（FAT）のファイルシステムでも書き換えを区別できる値とする。
+pyfltr: allow-comment(判断の理由)
+"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -253,31 +225,18 @@ class _IndexedRecord:
     mtime_ns: int
     size: int
     trusted: bool
-    """更新から2秒以上後に解析しており、無効化キーの一致だけで再利用できるか。"""
     fields: SummaryFields
     labels: dict[str, str]
     delegated_ids: frozenset[str]
-    """子セッションIDの集合。`fields`と同じ走査で求める。"""
 
 
 class RecordSummaryIndex:
-    """セッション一覧が記録1件ごとに求める値を、記録の実パスごとに保持する索引。
-
-    一覧は要求のたびに全記録を巡回するため、記録単位の解析結果を再利用しないと、変更のない記録まで
-    毎回全行を読み直す。再利用の条件はワークアイテム一覧の`EntryIndex`と同じく、更新時刻（ナノ秒）と
-    サイズが一致し、解析を始めた時点が更新時刻より2秒以上後であることとする。秒精度のファイルシステムで
-    同じ秒に同じサイズのまま追記された記録を、更新時刻とサイズだけでは区別できないためである。
-    `begin_scan`から`finish_scan`までの走査で参照しなかった記録は破棄し、保持件数を走査対象の記録数に
-    追従させる。固定の上限を置くと、巡回する記録数が上限を超えた時点でLRUが全件を順に破棄し、再利用が止まる。
-    走査が停止要求などで途中で終わった場合は破棄せずに残し、次の走査の終わりにまとめて破棄する。
-    サーバーとリモートヘルパーの常駐モードが1プロセスに1つ持ち、複数スレッドから使えるようロックで保護する。
-
-    `cache_path`を渡すと、信用できる解析結果と表示用の本文を走査の終わりにファイルへ保存し、次の起動で読み込む。
-    記録は数千件・数十GBに及び、起動のたびに全件を読み直すと最初の一覧表示に数分かかるためである。
-    読み込んだ結果も更新時刻とサイズの一致を確かめてから再利用するため、停止中に変わった記録は読み直す。
-    保存は走査ごとではなく`_SAVE_INTERVAL_SEC`以上の間隔で行い、進行中の記録への追記のたびに全体を書き直さない。
-    間隔は生成時点から数え、短時間で終わる起動（試験や一時的な起動）では書き込まない。
-    全件の読み直しが必要な初回の走査は間隔より長くかかるため、その走査の終わりに保存される。
+    """再利用の条件はワークアイテム一覧の`EntryIndex`と同じく、更新時刻（ナノ秒）とサイズが一致し、解析を始めた時点が更
+    新時刻より2秒以上後であることとする。
+    秒精度のファイルシステムで同じ秒に同じサイズのまま追記された記録を、更新時刻とサイズだけでは区別できない
+    ためである。
+    固定の上限を置くと、巡回する記録数が上限を超えた時点でLRUが全件を順に破棄し、再利用が止まる。
+    pyfltr: allow-comment(判断の理由)
     """
 
     _CACHE_VERSION = 1
@@ -319,7 +278,6 @@ class RecordSummaryIndex:
                 self._messages[key] = (record, item["message"])
 
     def _save_cache(self) -> None:
-        """信用できる解析結果を原子的に保存する。失敗は警告だけを残し、一覧の取得を失敗させない。"""
         path = self._cache_path
         if path is None:
             return
@@ -460,18 +418,9 @@ def _cached_record(item: typing.Any) -> _IndexedRecord | None:
 
 
 class RecordChangeTracker:
-    """記録の変更を、一覧の再取得と記録1件の更新の2種類の通知へ振り分ける。
-
-    一覧の再取得を促すのは、一覧に載る項目の集合か表示する値が変わり得る変更に限る。
-    一覧に載っている記録への追記では記録1件の更新だけを通知する。
+    """一覧に載っている記録への追記では記録1件の更新だけを通知する。
     一覧の応答は大きく、進行中のセッションの追記ごとに再取得させると転送量が増えるためである。
-
-    `listed`は記録ごとの発話の有無（一覧に載るか）を保持する。一覧の取得時に`prime`で初期化し、
-    未知の記録は変更の観測時に判定する。発話は追記で消えないため、一度`True`となった記録は再判定しない。
-    watchdogのスレッドから呼ばれるため、状態はロックで保護する。
-
-    通知とは別に、前回の一覧の取得以降の変更を`take_list_changes`で渡す。
-    通知の遅延（`debounce_sec`）を待たずに変更の観測時点で記録し、一覧の再利用で変更を見落とさないようにする。
+    pyfltr: allow-comment(判断の理由)
     """
 
     def __init__(
@@ -723,7 +672,6 @@ class RecordWatch:
         if isinstance(event, (events.FileOpenedEvent, events.FileClosedNoWriteEvent)):
             return
         if isinstance(event, events.EventsLostEvent):
-            # 取りこぼしの中に、監視の対象にする保存先の作成が含まれることがある。  pyfltr: allow-comment
             self._schedule_roots()
             self.tracker.structure_changed()
             return

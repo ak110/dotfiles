@@ -1,5 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/transcript_scan.py のテスト。"""
-
 import collections.abc
 import json
 import os
@@ -20,8 +18,6 @@ def _user_entry(text: str) -> dict:
 
 
 class TestReadTranscriptEntriesCached:
-    """`read_transcript_entries_cached`の待機・解析の重複回避を検証する。"""
-
     def test_second_call_with_same_path_reuses_first_result(self, tmp_path: pathlib.Path) -> None:
         _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()
         transcript = _write_transcript(tmp_path, [_user_entry("hello")])
@@ -60,8 +56,6 @@ def _jsonl(entries: list[dict | str]) -> str:
 
 
 class _ClockAndReads:
-    """待機のpollごとに記録を書き換える操作を挿入し、全量の読取・デコード・行分割の回数を数える。"""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch, steps: list[collections.abc.Callable[[], None]]) -> None:
         self.reads = 0
         self.polls = 0
@@ -122,7 +116,6 @@ def test_wait_for_end_turn_rereads_after_change(tmp_path: pathlib.Path, monkeypa
 
 @pytest.mark.usefixtures("real_end_turn_wait")
 def test_wait_for_end_turn_late_arrival_and_timeout(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """即着のend_turnは読取1回で戻り、未到着は上限で戻り、読取失敗は待たずに戻る。"""
     arrived = tmp_path / "arrived.jsonl"
     arrived.write_text(_jsonl([_assistant("end_turn")]), encoding="utf-8")
     counter = _ClockAndReads(monkeypatch, [])
@@ -133,8 +126,6 @@ def test_wait_for_end_turn_late_arrival_and_timeout(tmp_path: pathlib.Path, monk
     _transcript_scan.wait_for_end_turn(str(missing), timeout=5)
     assert counter.polls == 0
 
-    # 不正なUTF-8は行ごとの解釈で空行として読めるため読取失敗に当たらない。
-    # statは成功し読取だけが失敗する対象として、ディレクトリを使う。
     unreadable = tmp_path / "unreadable.jsonl"
     unreadable.mkdir()
     _transcript_scan.wait_for_end_turn(str(unreadable), timeout=5)

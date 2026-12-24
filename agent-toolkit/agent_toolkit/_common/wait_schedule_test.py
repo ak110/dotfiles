@@ -112,7 +112,6 @@ def test_prompt_cache_ttl_selected_without_auth_status(
 
 
 def test_user_settings_ttl_reads_claude_config_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """`CLAUDE_CONFIG_DIR`が絶対パスなら、その配下の`settings.json`のTTL指定を採用する。"""
     _write_user_settings(json.dumps({"promptCacheTtl": "5m"}))
     configured = tmp_path / "configured"
     configured.mkdir()
@@ -123,7 +122,6 @@ def test_user_settings_ttl_reads_claude_config_dir(monkeypatch: pytest.MonkeyPat
 
 
 def test_valid_subscription_status_uses_one_hour_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
-    """正常なClaude.aiサブスクリプション応答を1時間系へ分類する。"""
     calls: list[dict[str, Any]] = []
 
     def fake_run(cmd: list[str], *_args: object, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
@@ -197,11 +195,6 @@ def test_unconfirmed_subscription_status_uses_five_minute_ttl(
 def test_wait_timeouts_follow_ttl_host_and_delegation(
     monkeypatch: pytest.MonkeyPatch, environment: dict[str, str], expected_wait: float, expected_cli_wait: float
 ) -> None:
-    """MCP内の待機は委譲先で240秒へ収める。CLIの待機は保持期間とホストだけから導く。
-
-    CLIはMCPのツール呼び出しを経由しないため、240秒を適用すると背景待機が約4分ごとに終了と再発行を反復する。
-    pyfltr: allow-comment
-    """
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
     _forbid_auth_status(monkeypatch)
@@ -218,11 +211,6 @@ def test_rejects_unknown_request_bucket() -> None:
 
 # test-copy-contract: 待機値が独立したホスト上限1800秒とTTL3600秒を下回り、ホスト先行打切りとcache満了を防ぐ制約を検査する。
 def test_1h_wait_timeout_below_host_limits() -> None:
-    """保持期間1hの待機上限は、Bashツールの背景実行で上限を指定しない場合の1800秒とキャッシュTTLの3600秒を下回る。
-
-    CLIの`atk agents wait`は外側の`timeout`を付けずに背景実行で待つため、上限が1800秒以上になると
-    ホストが先に待機を打ち切り、終了コード3を受けて待機を再発行できない。3600秒以上ではキャッシュが満了してから戻る。
-    """
     limit = _wait_schedule._WAIT_TIMEOUT_FOR_1H_TTL
     assert limit < 1800.0
     assert limit < 3600.0

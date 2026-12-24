@@ -1,9 +1,3 @@
-"""コマンドを管理者権限で起動する (C# runAsAdmin の Python 移植)。
-
-Windows 専用。UAC ダイアログ経由で昇格されたプロセスを `ShellExecuteW`
-で起動する。非 Windows では起動直後にエラー終了する。
-"""
-
 import argparse
 import logging
 import subprocess
@@ -13,7 +7,6 @@ logger = logging.getLogger(__name__)
 
 
 def main() -> None:
-    """コマンドを管理者権限で起動するエントリポイント。"""
     if sys.platform != "win32":
         print(("run-as-admin は Windows 専用です。WindowsでrunAsAdminを同じ引数で実行してください。"), file=sys.stderr)
         sys.exit(1)
@@ -33,6 +26,7 @@ def run_elevated(command: str, args: list[str], *, wait: bool = False) -> None:
     params = subprocess.list2cmdline(args)
     SW_SHOWNORMAL = 1
     # ctypes.windll は Windows 限定のため、型チェックを回避するよう getattr 経由で参照する
+    # pyfltr: allow-comment(判断の理由)
     shell32 = getattr(ctypes, "windll").shell32  # noqa: B009
     result = shell32.ShellExecuteW(None, "runas", command, params, None, SW_SHOWNORMAL)
     if int(result) <= 32:

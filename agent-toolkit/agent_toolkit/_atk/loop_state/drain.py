@@ -1,11 +1,3 @@
-"""終了待ち（新しい仕事を受け付けず、動いている仕事が終わったら止まる状態）の記録と、新しい仕事の拒否。  pyfltr: allow-comment
-
-記録はこの場所のスーパーバイザーの状態ディレクトリの`drain.json`だけに置く。
-指定・解除・止まり始めの印は同じロックの中で書き、解除と停止が同時に成立しないようにする。
-拒否するのは常駐のオーケストレーターとその担当の操作だけで、人の会話・一時巡回・介入は対象にしない。
-オーケストレーターが交代や圧縮の後に終了待ちを忘れても、仕事が増えないようにするためである。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -31,11 +23,8 @@ RESUME_COMMAND = "atk wi process-loop stop --resume"
 @dataclasses.dataclass(frozen=True)
 class Drain:
     at: float
-    """指定した時刻。読めない記録では0。  pyfltr: allow-comment"""
     stopping: bool = False
-    """残る仕事がないと確かめ、止まり始めた。この後の解除は受け付けない。  pyfltr: allow-comment"""
     started: frozenset[str] = frozenset()
-    """指定した時点で担当が着手していたWI。担当の異常終了でinboxへ戻っても、後任が続けられる。  pyfltr: allow-comment"""
 
 
 class Resumed(enum.Enum):
@@ -45,7 +34,6 @@ class Resumed(enum.Enum):
 
 
 def read(directory: pathlib.Path) -> Drain | None:
-    """終了待ちの記録。壊れた記録は、受け付けを止めた意図を失わないよう終了待ちとして扱う。  pyfltr: allow-comment"""
     try:
         raw: Any = json.loads((directory / FILE).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -79,7 +67,6 @@ def _write(directory: pathlib.Path, record: Drain) -> None:
 
 
 def request(directory: pathlib.Path, now: float, started: Iterable[str]) -> bool:
-    """終了待ちを記録する。既に終了待ちなら、着手済みの一覧を変えずに偽を返す。  pyfltr: allow-comment"""
     with _locked(directory):
         if read(directory) is not None:
             return False
@@ -88,7 +75,6 @@ def request(directory: pathlib.Path, now: float, started: Iterable[str]) -> bool
 
 
 def resume(directory: pathlib.Path, *, running: bool) -> Resumed:
-    """終了待ちを解除する。止まり始めた後は、動いている間だけ拒む。  pyfltr: allow-comment"""
     with _locked(directory):
         record = read(directory)
         if record is None:
@@ -100,7 +86,6 @@ def resume(directory: pathlib.Path, *, running: bool) -> Resumed:
 
 
 def mark_stopping(directory: pathlib.Path, at: float, *, stopping: bool = True) -> bool:
-    """`at`の指定の、止まり始めた印を付けるか外す。先に解除か指定し直しがあれば変えずに偽を返す。  pyfltr: allow-comment"""
     with _locked(directory):
         record = read(directory)
         if record is None or record.at != at:
@@ -115,12 +100,10 @@ def clear(directory: pathlib.Path) -> None:
 
 
 def resident_sessions(state: Mapping[str, Any] | None) -> frozenset[str]:
-    """スーパーバイザーと歴代のオーケストレーターの会話。  pyfltr: allow-comment"""
     return orchestrator_identity.known_sessions(None if state is None else dict(state))
 
 
 def from_resident(directory: pathlib.Path, environ: Mapping[str, str] | None = None) -> bool:
-    """呼出元が、常駐のオーケストレーターか、そこから起動された担当か。  pyfltr: allow-comment"""
     environment = os.environ if environ is None else environ
     callers = lease_owner.holder_sessions(environment)
     if caller := environment.get(delegated_session.RERUN_CALLER):
@@ -129,7 +112,6 @@ def from_resident(directory: pathlib.Path, environ: Mapping[str, str] | None = N
 
 
 def refusing() -> Drain | None:
-    """呼出元の新しい仕事を拒む終了待ちの記録。拒まないならNone。  pyfltr: allow-comment"""
     directory = orchestrator_identity.supervisor_directory()
     record = read(directory)
     return record if record is not None and from_resident(directory) else None
@@ -146,7 +128,6 @@ def _refuse(what: str) -> ValueError:
 
 
 def require_new_lane() -> None:
-    """終了待ちの間と、停止を求められて区切りを待つ間は、常駐の側からの新しいレーンを拒む。  pyfltr: allow-comment"""
     if refusing() is not None:
         raise _refuse("新しいレーンを作らない")
     directory = orchestrator_identity.supervisor_directory()
@@ -160,16 +141,11 @@ def require_new_lane() -> None:
 
 
 def require_assignable(added: Collection[str]) -> None:
-    """既存のレーンへ足すか、着手し直すWIが、着手済みのものだけかを確かめる。  pyfltr: allow-comment"""
     if added and (record := refusing()) is not None and (new := sorted(set(added) - record.started)):
         raise _refuse(f"未着手のWIを割り当てない: {', '.join(new)}")
 
 
 def require_startable(private_notes: pathlib.Path, filenames: Iterable[str]) -> None:
-    """着手するWIが、指定の時点で着手済みか、担当が処理中のものだけかを確かめる。
-
-    スーパーバイザーの会話が所有する`processing`は、レーンへ割り当てただけで担当がまだ着手していない。  pyfltr: allow-comment
-    """
     record = refusing()
     if record is None:
         return
@@ -189,10 +165,6 @@ def require_startable(private_notes: pathlib.Path, filenames: Iterable[str]) -> 
 
 
 def view(directory: pathlib.Path, state: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """`status`と画面が示す終了待ち。スーパーバイザーがまだ観測していない間は、担当の数をNoneにする。
-
-    止まっているのに残る記録は、次の起動まで何も待っていないため示さない。  pyfltr: allow-comment
-    """
     record = read(directory)
     if record is None or not state_file.is_running(directory):
         return None
@@ -206,13 +178,11 @@ def view(directory: pathlib.Path, state: Mapping[str, Any] | None) -> dict[str, 
 
 
 def line(view: Mapping[str, Any]) -> str:
-    """`view`の値を、`status`と`snapshot`が示す1行にする。  pyfltr: allow-comment"""
     count = "確認中" if view["workers"] is None else f"{view['workers']}件"
     return f"終了待ち: 新しい仕事を受け付けない。残りの担当 {count}。待っている理由: {'、'.join(view['waiting'])}"
 
 
 def published_here() -> list[str]:
-    """この場所が公開を担当するリポジトリ。記録を読めなければ空。  pyfltr: allow-comment"""
     try:
         here = publisher.here()
         return [repo for repo in publication_scope.repositories() if publisher.get_publisher(repo) == here]

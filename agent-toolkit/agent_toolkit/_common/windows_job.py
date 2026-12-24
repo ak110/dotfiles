@@ -1,8 +1,5 @@
-"""開始時に所有するWindows Jobの所属を固定し、短命な親から生まれた子孫も回収する。
-
-PIDの列挙・後からのhandle取得では、列挙から保持までに終了した親の子を所有へ戻せない。
-所有rootをCREATE_SUSPENDEDで開始し、元世代のPopen handleでJobへ登録してから再開する。
-明示したCREATE_BREAKAWAY_FROM_JOBは、独立workerを親の終了から分離する既存契約として保つ。
+"""PIDの列挙・後からのhandle取得では、列挙から保持までに終了した親の子を所有へ戻せない。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -25,13 +22,10 @@ lazy from agent_toolkit._common import process_identity
 CREATE_SUSPENDED = 0x00000004
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_NO_WINDOW = 0x08000000
-# 起動元が属するJobのうち離脱を許すJobから子を外す。離脱を許さないJobの中ではCreateProcessが失敗する。
-# 子を自動で離脱させるJob（JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK。venvのpython.exeが作るJobなど）の中でも、
-# 指定がなければ子は外側のJobに残る（2026-11-19、SSHのセッションのJobで観測）。
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
-# 端末から切り離して背景で動かす子の生成フラグ。DETACHED_PROCESSはコンソール自体を持たせないため、
-# その子が起動するコンソールアプリ（venvのpython.exeが中継する本体を含む）へWindowsが新しい可視コンソールを割り当てる。
-# CREATE_NO_WINDOWは非表示の新しいコンソールを持たせ、子孫も同じ非表示コンソールを継承する。
+# 端末から切り離して背景で動かす子の生成フラグ。
+# DETACHED_PROCESSはコンソール自体を持たせないため、その子が起動するコンソールアプリ（venvのpython.exeが中継する本体を
+# 含む）へWindowsが新しい可視コンソールを割り当てる。 pyfltr: allow-comment(外部制約)
 _HIDDEN_DETACHED_CREATIONFLAGS = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
 
 
@@ -46,7 +40,6 @@ def start_owned_process(
     stderr: int | IO[bytes] | None = None,
     pass_fds: Sequence[int] = (),
 ) -> subprocess.Popen[bytes]:
-    """Windowsでは停止状態の子をJobへ所属させ、POSIXでは回収できる新しいプロセス群を起動する。"""
     process = subprocess.Popen(
         args,
         cwd=cwd,
@@ -89,7 +82,6 @@ _INHERITED_JOB = (
 
 
 def _leave_job[T](start: Callable[[int], T], *, windows: bool) -> tuple[T, bool]:
-    """起動元のJobから離脱して始める。離脱を拒否されたら、Jobに所属したまま始め直して2つ目に偽を返す。  pyfltr: allow-comment"""
     if not windows:
         return start(0), True
     try:
@@ -105,10 +97,6 @@ def start_detached_process(
     cwd: str | PathLike[str] | None = None,
     env: Mapping[str, str] | None = None,
 ) -> tuple[subprocess.Popen[bytes], bool]:
-    """始めた側の端末・標準入出力・Jobの終了に巻き込まれない子を始める。2つ目は、Jobから離脱したか。  pyfltr: allow-comment
-
-    子のままなので、始めた側が終了を待てる。始めた側の子孫を止める操作は届く。
-    """
     return _leave_job(
         lambda flags: subprocess.Popen(
             args,
@@ -124,7 +112,6 @@ def start_detached_process(
     )
 
 
-# 本体を始め、そのPIDか負のerrnoを標準出力へ書いて終わる。本体の標準出力には、自分の標準入力を渡す。  # pyfltr: allow-comment
 _INTERMEDIARY = """
 import subprocess, sys
 flags = int(sys.argv[1])
@@ -139,8 +126,6 @@ print(process.pid)
 
 
 class IndependentProcess:
-    """始めた側の子ではないプロセス。親でないため、終了コードは分からない。  pyfltr: allow-comment"""
-
     def __init__(self, pid: int) -> None:
         self.pid = pid
         self._process: psutil.Process | None = None
@@ -148,10 +133,8 @@ class IndependentProcess:
             self._process = psutil.Process(pid)
 
     def poll(self) -> int | None:
-        """動いていればNone、終わっていれば-1を返す。  pyfltr: allow-comment"""
         if self._process is not None:
             with contextlib.suppress(psutil.NoSuchProcess):
-                # 孤児を回収しないinit（一部のコンテナー）の下では、終わった後もzombieが残る。  # pyfltr: allow-comment
                 if self._process.is_running() and not process_identity.terminated(self._process):
                     return None
         return -1
@@ -166,11 +149,8 @@ def start_independent_process(
     cwd: str | PathLike[str] | None = None,
     env: Mapping[str, str] | None = None,
 ) -> IndependentProcess:
-    """始めた側と、その祖先が子孫ごと止められても動き続けるプロセスを始める。  pyfltr: allow-comment
-
-    OSのセッション・プロセスグループ・scope・Jobを分けても親子の関係は残り、`process_tree.stop_tree`が届く。
-    そこで、すぐ終わる仲介に始めさせ、親子の関係もなくす。
-    WindowsでJobから離脱できなければJobに所属したまま始め、`stderr`のファイルへそのことを書く。
+    """OSのセッション・プロセスグループ・scope・Jobを分けても親子の関係は残り、`process_tree.stop_tree`が届く。
+    そこで、すぐ終わる仲介に始めさせ、親子の関係もなくす。 pyfltr: allow-comment(判断の理由)
     """
     process, left = _leave_job(
         lambda flags: _start_through_intermediary(args, flags, stdout=stdout, stderr=stderr, cwd=cwd, env=env),
@@ -190,7 +170,6 @@ def _start_through_intermediary(
     cwd: str | PathLike[str] | None,
     env: Mapping[str, str] | None,
 ) -> IndependentProcess:
-    # 時間上限なし: 仲介は、本体を始めるだけで終わる。  # pyfltr: allow-comment
     with subprocess.Popen(
         [sys.executable, "-I", "-S", "-c", _INTERMEDIARY, str(flags), *args],
         cwd=cwd,
@@ -259,7 +238,6 @@ class _ThreadEntry(ctypes.Structure):
 
 class WindowsJob:
     def __init__(self, *, kill_on_close: bool = True) -> None:
-        # WinDLL等はWindows専用属性。DLLの公開関数signatureをここだけで定義する。
         self._ctypes: Any = ctypes
         self._kernel = self._ctypes.WinDLL("kernel32", use_last_error=True)
         signatures = {
@@ -317,7 +295,6 @@ class WindowsJob:
             resumed = False
             while found:
                 if entry.owner_pid == pid:
-                    # THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION。
                     thread = self._kernel.OpenThread(0x0802, False, entry.thread_id)
                     if not thread:
                         raise self._error()
@@ -332,7 +309,7 @@ class WindowsJob:
                             raise self._error()
                 entry = _ThreadEntry(ctypes.sizeof(_ThreadEntry))
                 found = self._kernel.Thread32Next(snapshot, ctypes.byref(entry))
-            if self._ctypes.get_last_error() != 18:  # ERROR_NO_MORE_FILES
+            if self._ctypes.get_last_error() != 18:  # ERROR_NO_MORE_FILES pyfltr: allow-comment(外部制約)
                 raise self._error()
             if not resumed:
                 raise OSError("開始したプロセスの停止中threadが見つかりません")

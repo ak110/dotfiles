@@ -1,4 +1,4 @@
-"""作業ブランチCI向けに、直近のdevelopのpush CI成果物から全分割のtestscope記録を取得してまとめる。  pyfltr: allow-comment
+"""作業ブランチCI向けに、直近のdevelopのpush CI成果物から全分割のtestscope記録を取得してまとめる。
 
 Actionsキャッシュの10GB上限による追い出しと、分割ごとの照合による大量の未記録扱いを避けるため、
 developのCI成果物（`pytest-*-testscope-<i>-of-<n>`）の全分割を取得して`.testscope`へ統合する。
@@ -31,8 +31,6 @@ _REQUIRED_FILES = ("map.json", "boundary.json", "modes.json")
 
 
 class _StripAuthOnCrossHostRedirect(urllib.request.HTTPRedirectHandler):
-    """成果物ダウンロードの302リダイレクト先へGitHubトークンを送らないリダイレクト処理。  pyfltr: allow-comment"""
-
     def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
         redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
         if redirected is None:
@@ -70,7 +68,6 @@ def _download_bytes(url: str, token: str) -> bytes:
 def find_complete_artifacts(
     repository: str, job: str, token: str, *, api_base: str = _API_BASE
 ) -> tuple[int, str, dict[str, str]] | None:
-    """対象ジョブの全分割の期限内成果物がそろう最新のdevelop push CIの情報を返す。  pyfltr: allow-comment"""
     shards = testscope_merge.job_shards(job)
     expected = {shard.artifact for shard in shards}
     runs_url = (
@@ -98,7 +95,6 @@ def find_complete_artifacts(
 def fetch_and_merge(
     repository: str, job: str, token: str, destination: pathlib.Path, *, api_base: str = _API_BASE
 ) -> tuple[int, str] | None:
-    """全分割の成果物を取得・展開して統合する。成功時は(run_id, head_sha)、不可時はNoneを返す。  pyfltr: allow-comment"""
     shards = testscope_merge.job_shards(job)
     found = find_complete_artifacts(repository, job, token, api_base=api_base)
     if found is None:

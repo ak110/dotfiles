@@ -40,8 +40,8 @@ def _owner(host: str, acquired: datetime.datetime) -> str:
     )
 
 
-# pyfltr: allow-comment ラベル列のチップの種類。ユーザーの要件で列を狭く保つため、
-# pyfltr: allow-comment wi_list_render.jsの定義と一緒にここも直さない限り種類を増やせない。
+# ユーザーの要件で列を狭く保つため、`wi_list_render.js`の定義と一緒にここも直さない限り種類を増やせない。
+# pyfltr: allow-comment(連動先)
 _STATUS_CHIP_CLASSES = {
     "state-badge",
     "merge-pending-badge",
@@ -51,10 +51,6 @@ _STATUS_CHIP_CLASSES = {
     "plan-badge",
     "unanswered-badge",
 }
-# pyfltr: allow-comment 全種類のチップを持つ行のチップの文言。所有者のチップは含めず、
-# pyfltr: allow-comment セルの幅はこの文言のチップを1行に並べた幅（チップの内容で決まる幅）を超えない。
-# pyfltr: allow-comment 幅をpxの定数で固定すると描画環境のフォントで変わる（手元586px、CIのUbuntu 648px）ため、
-# pyfltr: allow-comment 同じ描画の中で比べる。
 _STATUS_CHIP_TEXTS = ["processing", "取り込み待ち", "blocked", "release-candidate-branch", "low", "plan", "unanswered"]
 
 
@@ -86,7 +82,6 @@ async def _render_all_chips(harness: _BrowserHarness) -> playwright.async_api.Lo
     await page.set_viewport_size({"width": 1280, "height": 840})
     await _observe_screen_requests(page)
     await page.goto(harness.base_url + "/")
-    # pyfltr: allow-comment 経路の差し替えが応答を待つ間に試験が終わらないよう、初期読み込みの取得を終えてから測る。
     await _wait_wi_initial_load(page)
     row = page.locator(".entry-row").filter(has=page.locator('.entry-select[data-key="all-chips.md"]'))
     await playwright.async_api.expect(row.locator(".status-cell > .unanswered-badge")).to_be_visible()
@@ -117,7 +112,6 @@ async def test_status_cell_keeps_defined_chip_kinds_and_base_width(browser_harne
         kind for classes in measured["classes"] for kind in _STATUS_CHIP_CLASSES.intersection(classes)
     } == _STATUS_CHIP_CLASSES
     assert measured["texts"] == _STATUS_CHIP_TEXTS
-    # pyfltr: allow-comment 行のリンクの読み上げは、表示するチップと同じ文字を同じ順で並べる。
     label = await row.locator(".entry-select").get_attribute("aria-label")
     assert label is not None
     assert label.split("、")[1 : 1 + len(_STATUS_CHIP_TEXTS)] == _STATUS_CHIP_TEXTS
@@ -177,7 +171,6 @@ async def test_legacy_lease_detail_shows_the_owner_summary_once(browser_harness:
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_processing_item_returns_to_inbox_from_detail(browser_harness: _BrowserHarness) -> None:
-    """続けないと決めた処理中の項目を、詳細の「inboxへ戻す」から直接戻し、保存でも所有が外れる。  pyfltr: allow-comment"""
     page = browser_harness.page
     path = _entry_path(browser_harness.root, "stuck.md")
     path.write_text(

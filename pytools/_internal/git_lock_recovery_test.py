@@ -1,5 +1,3 @@
-"""標準ロックの競合で失敗したgitの再実行の試験。"""
-
 import subprocess
 from pathlib import Path
 
@@ -21,7 +19,6 @@ def _lock_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_run_git_with_lock_recovery_reclaims_orphan_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """所有者のいない`index.lock`で失敗したgitを、回収後に1回だけ再実行して成功させる。"""
     repo = _lock_repo(tmp_path, monkeypatch)
     lock = repo / ".git" / "index.lock"
     lock.write_bytes(b"")
@@ -40,7 +37,6 @@ def test_run_git_with_lock_recovery_reclaims_orphan_lock(tmp_path: Path, monkeyp
 
 
 def test_run_git_with_lock_recovery_keeps_lock_of_live_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """生存中の所有者のロックは回収せず、元のエラーに判定結果を添えて返す。"""
     repo = _lock_repo(tmp_path, monkeypatch)
     lock = repo / ".git" / "index.lock"
     lock.write_bytes(b"")

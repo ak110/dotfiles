@@ -56,7 +56,6 @@ def test_later_records_keep_the_values_that_were_not_given(path: pathlib.Path, t
     text = path.read_text(encoding="utf-8")
     assert text.count("\n## 反映後の観測の再開記録\n") == 1 and "\n- 観測待機: なし\n" in text
 
-    # 新しい実装の観測では、前の実装の反映を使わない。  pyfltr: allow-comment
     assert _record(tmp_path, "--commit", "c" * 40, remaining=None) == 0
     assert (_saved(path).reflection, _saved(path).waiting) == (None, None)
 
@@ -70,7 +69,6 @@ def test_returning_to_implementation_drops_the_observation_schedule(path: pathli
     assert (value.observing, value.deadline, value.commit, value.remaining) == (False, None, _COMMIT, "未達の内容")
     assert deferred_merge.observed_commit(path.read_text(encoding="utf-8")) is None
 
-    # 再実装した後は、手順書の例のまま観測へ戻せる。  pyfltr: allow-comment
     again = ("--commit", _PUBLIC, *_FIRST[2:])
     assert _record(tmp_path, *again) == 0
     assert deferred_merge.observed_commit(path.read_text(encoding="utf-8")) == _PUBLIC

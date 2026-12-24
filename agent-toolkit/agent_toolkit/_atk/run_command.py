@@ -28,7 +28,6 @@ from agent_toolkit._git import command as _git_command
 
 _EXIT_TIMEOUT = 124
 _EXIT_WRAPPER_FAILURE = 125
-# 実行枠の待ちの上限で子を起動せずに終えた。sysexitsのEX_TEMPFAIL（再実行してよい失敗）に当たる。  pyfltr: allow-comment
 _EXIT_SLOT_WAIT_TIMEOUT = 75
 
 _notify_slot_wait = slot_wait_notice.notifier(
@@ -41,16 +40,16 @@ _GIT_STATE_TIMEOUT_SECONDS = 30.0
 # miseのセッション差分とshimの起動経路（プロセス番号を含む）は、
 # 実行や再開のたびに値が変わるが、同じバージョン・argv・cwdでの検証結果は変わらない。
 # 値の比較で再開ごとに同じ検証を繰り返さないよう、有無だけを比較する。有無は通知先の解決などで動作を切り替えうる。
-# 委譲の種別や`1`で有効化するフラグ  pyfltr: allow-comment
-# （`AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND`、`AGENT_TOOLKIT_DELEGATED_SESSION`など）は  pyfltr: allow-comment
-# 値が動作を変えるため、ここへ入れず値を比較する。  pyfltr: allow-comment
+# 委譲の種別や`1`で有効化するフラグ
+# （`AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND`、`AGENT_TOOLKIT_DELEGATED_SESSION`など）は
+# 値が動作を変えるため、ここへ入れず値を比較する。
 # cwdは記録の`cwd`で別に比較する。名前で扱うのはここに挙げた既知の変数だけとし、未知の変数は値を比較する。
-# 値を比べていた間は、同じHEAD・argv・cwdの成功が再開のたびに再利用されず、  pyfltr: allow-comment
-# 全体検証を繰り返した（2026年11月の観測）。  pyfltr: allow-comment
-# 環境値の平文を別の管理表へ保存する案は採らない。  pyfltr: allow-comment
-# 接頭辞による一括除外は、意味を確かめていない変数を比較から除くため採らない。  pyfltr: allow-comment
-# 結果に影響する変数だけを許す一覧は、プロジェクト固有の未知の入力が比較から落ちるため採らない。  pyfltr: allow-comment
-# 一覧を変えたら実行条件の`version`を上げ、旧形式の記録を再利用の対象から外す。  pyfltr: allow-comment
+# 値を比べていた間は、同じHEAD・argv・cwdの成功が再開のたびに再利用されず、
+# 全体検証を繰り返した（2026年11月の観測）。
+# 環境値の平文を別の管理表へ保存する案は採らない。
+# 接頭辞による一括除外は、意味を確かめていない変数を比較から除くため採らない。
+# 結果に影響する変数だけを許す一覧は、プロジェクト固有の未知の入力が比較から落ちるため採らない。
+# 一覧を変えたら実行条件の`version`を上げ、旧形式の記録を再利用の対象から外す。 pyfltr: allow-comment(判断の理由)
 _VOLATILE_ENVIRONMENT_NAMES = frozenset(
     {
         "_",
@@ -76,10 +75,7 @@ _VOLATILE_ENVIRONMENT_NAMES = frozenset(
         "__MISE_DIFF",
         "__MISE_SESSION",
         "__MISE_SHIM_FALLBACK_CHAIN",
-        # 起動・実行ごとの識別子と一時ファイルのパス。  pyfltr: allow-comment
-        # 値を読むのは管理サービスの起動記録のログ注記、update-dotfilesの実行の識別と完了の印、  pyfltr: allow-comment
-        # agyの会話とlanguage serverへの接続だけで、検証の子の結果は変えない。  pyfltr: allow-comment
-        # agyの値はリポジトリのコードが読まない。`ANTIGRAVITY_`の他の変数は値を比較する。  pyfltr: allow-comment
+        # `ANTIGRAVITY_`の他の変数は値を比較する。 pyfltr: allow-comment(判断の理由)
         "AGENT_TOOLKIT_AGENTS_SERVER_LAUNCH_RECORD",
         "UPDATE_DOTFILES_RUN_ID",
         "DOTFILES_PRUNE_READY_FILE",
@@ -97,12 +93,6 @@ def _file_metrics(path: pathlib.Path) -> tuple[int, int]:
 
 
 def _git_state(cwd: pathlib.Path) -> tuple[str | None, list[str] | None]:
-    """起動直前の作業ツリーのHEADと、未commit・未追跡の状態を返す。
-
-    HEADはcommit、`git status`は変更ファイルと変更状態を示す。
-    未commit・未追跡の本文は保持しないため、その内容の同定には取得時の本文など別の根拠が要る。
-    Git作業ツリーの外では両方を`None`とする。取得に失敗した場合も子プロセスの実行は続け、警告を標準エラーへ書く。
-    """
     try:
         inside = _git_command.run(
             ["rev-parse", "--is-inside-work-tree"],
@@ -167,17 +157,11 @@ def _pyfltr_run_evidence(argv: list[str], cwd: pathlib.Path, env: dict[str, str]
     return {"schema": "pyfltr-run-v1", "executable": argv_digest([str(executable.resolve())])}
 
 
-# `pyfltr run --short-static`と併用すると共有実行枠の外で実行しない引数（pyfltr v3.36.1の条件）。  pyfltr: allow-comment
 _SHORT_STATIC_EXCLUSIVE = ("--changed-since", "--only-failed", "--slot-priority")
 _SHORT_STATIC_MAX_TARGETS = 8
 
 
 def _short_static_request(argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> tuple[bool, str | None]:
-    """`pyfltr run --short-static`の実行かと、引数から分かる枠外実行の条件外の理由を返す。  pyfltr: allow-comment
-
-    枠外で実行するかはpyfltr自身が実効設定で決め、条件外ならpyfltrが共有実行枠を取る。
-    外側で共有実行枠を取ると子のpyfltrが継承して枠外で実行できないため、この実行では外側で枠を取らない。
-    """
     if (
         argv[1:2] != ["run"]
         or not any(token == "--short-static" or token.startswith("--short-static=") for token in argv[2:])
@@ -307,7 +291,6 @@ def _metadata(
 
 
 def atk_script(*arguments: str) -> list[str]:
-    """統合先cwdやPATH上のプラグインへ切り替えず、現在のCLIと同じ実体・依存環境を使う。  pyfltr: allow-comment"""
     root = pathlib.Path(__file__).resolve().parents[2]
     source = (
         f"import sys; sys.path.insert(0, {str(root)!r}); from agent_toolkit import atk; "
@@ -327,13 +310,10 @@ def execute(
     descendant_slot: bool = False,
     slot_wait_timeout: float | None = None,
 ) -> tuple[CommandRecord, int, str | None]:
-    """コマンドを実行して記録を返す。  pyfltr: allow-comment
-
-    公開の`atk run-command`は撤去したが、`atk lane submit`が統合の各段を記録して再開するために使う。
+    """公開の`atk run-command`は撤去したが、`atk lane submit`が統合の各段を記録して再開するために使う。
     `descendant_slot`は、子孫（pyfltrなど）が共有の実行枠を取る検証を示す。
     外側は枠を取らず、枠を子孫以外が埋めている区間を待ちとして`timeout`の計時から除き、`slot_waits`へ残す。
-    `slot_wait_timeout`は検証が外側で枠を取るときの待ちの上限（秒）で、`None`なら上限なく待つ。
-    上限に達したら子を起動せず、記録の`slot_wait_timed_out`を真にして`_EXIT_SLOT_WAIT_TIMEOUT`を返す。
+    pyfltr: allow-comment(判断の理由)
     """
     started = time.monotonic()
     timing: _Timing = {
@@ -385,8 +365,6 @@ def execute(
     def wait_expired() -> bool:
         return slot_wait_deadline is not None and time.monotonic() >= slot_wait_deadline
 
-    # 検証は開始から子孫の回収まで実行枠を保持する。子のpyfltrとpytestは祖先の所有を継承する。
-    # `pyfltr run --short-static`は枠の判断をpyfltrに任せ、外側では枠を取らない。  pyfltr: allow-comment
     ownership = contextlib.nullcontext()
     if verification:
         child_env = {**os.environ, **(extra_env or {})}
@@ -401,7 +379,6 @@ def execute(
                 flush=True,
             )
         if not short_static and not short_pytest.takes_slots_by_section(argv):
-            # 少数の試験だけを指定したpytestは専用の枠を取る。最終の判定は子のpytestプラグインが行う。  pyfltr: allow-comment
             pytest_arguments = short_pytest.pytest_arguments(argv)
             short_pytest_run = pytest_arguments is not None and short_pytest.arguments_are_short(pytest_arguments, cwd)
             if short_pytest.uses_exhaustive_slot(short_pytest.launches_exhaustive_run(argv, child_env)):
@@ -457,7 +434,6 @@ def execute(
             timing["slot_wait_timed_out"] = True
             observed, code, failure = _slot_wait_timeout_record(argv, cwd, directory, slot_wait_timeout)
         finally:
-            # 取得前の中断でも、完了した待機区間と未到達のコマンドを区別して保持する。
             timing["finished_at"] = datetime.datetime.now().astimezone().isoformat()
             timing["elapsed"] = time.monotonic() - started
             atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
@@ -533,9 +509,6 @@ def execution_conditions(environment: dict[str, str] | None = None) -> Execution
     environment = dict(os.environ if environment is None else environment)
     strip_inherited_venv(environment)
     strip_distribution_pythonpath(environment)
-    # 起動層の復元情報とvenvは子にも渡らない。値を比べないのは`_VOLATILE_ENVIRONMENT_NAMES`だけとする。
-    # 比較方法の変更で記録の項目の意味が変わったため、versionを上げて旧記録を形式違いとして扱う。
-    # CLIで所有者を替えた時だけ付く元の会話IDは、検証結果に関わらない。  pyfltr: allow-comment
     environment.pop(delegated_session.RERUN_CALLER, None)
     for name in _VOLATILE_ENVIRONMENT_NAMES & environment.keys():
         environment[name] = ""
@@ -577,7 +550,6 @@ def reusable_success(
     equivalent_head: str | None = None,
     next_action: str = "適合する成功記録が無ければ、必要な検証を実行してください",
 ) -> dict[str, Any] | None:
-    """照合先のHEADを変える場合、入力同一性は呼び出し側で確かめる。pyfltr: allow-comment"""
     return _reusable_success(
         path,
         argv,
@@ -680,7 +652,6 @@ _SLOT_POLL_SECONDS = 1.0
 
 
 def _slots_held_by_others(pid: int) -> list[execution_slot.SlotOwner] | None:
-    """枠のすべてを子孫以外が保持していれば保持者を返し、そうでなければ`None`を返す。  pyfltr: allow-comment"""
     owners = execution_slot.read_owners()
     if len(owners) < execution_slot.slot_count():
         return None
@@ -691,11 +662,8 @@ def _slots_held_by_others(pid: int) -> list[execution_slot.SlotOwner] | None:
 def _wait_processing(
     process: subprocess.Popen[bytes], timeout: float | None, on_wait: Callable[[_DescendantWait], None]
 ) -> None:
-    """子孫が実行枠を待つ区間を除いた処理時間が`timeout`を超えたら`TimeoutExpired`を送出する。  pyfltr: allow-comment
-
-    子孫が枠を取る検証では、外側の待機時間に枠の待ちが混ざると、他の検証が枠を持つ間に打ち切られる。
-    枠のすべてを子孫以外が保持している区間を待ちとみなし、上限の計時から除く。待ちには上限を設けない。
-    最初に待ちへ入ったときに、外側で枠を待つ場合と同じ通知を標準エラーへ1回出す。
+    """子孫が枠を取る検証では、外側の待機時間に枠の待ちが混ざると、他の検証が枠を持つ間に打ち切られる。
+    pyfltr: allow-comment(判断の理由)
     """
     processed = 0.0
     last = time.monotonic()
@@ -757,7 +725,6 @@ def _execute(
     extra_env: dict[str, str] | None = None,
     on_descendant_wait: Callable[[_DescendantWait], None] | None = None,
 ) -> tuple[CommandRecord, int, str | None]:
-    """終了する子プロセスを実行して記録を保存し、表示とは別に結果・終了コード・保存の失敗を返す。"""
     child_env = dict(os.environ)
     child_env.update(extra_env or {})
     strip_inherited_venv(child_env)
@@ -783,9 +750,8 @@ def _execute(
         stderr_path = (directory / "stderr.bin").resolve()
         with stdout_path.open("xb") as stdout_stream, stderr_path.open("xb") as stderr_stream:
             try:
-                # 回収不能でも記録を確定するため、context managerの無期限waitを重ねない。
-                # Windowsは`atk`を`atk.cmd`へ解決せず、cmd.exeを通すと引数の記号が解釈し直される。  pyfltr: allow-comment
-                # 記録と再利用の照合は、解決する前のargvで行う。  pyfltr: allow-comment
+                # Windowsは`atk`を`atk.cmd`へ解決せず、cmd.exeを通すと引数の記号が解釈し直される。
+                # pyfltr: allow-comment(外部制約)
                 process = subprocess.Popen(  # noqa: S603
                     atk_script(*argv[1:]) if argv[:1] == ["atk"] else argv,
                     cwd=cwd,
@@ -892,7 +858,6 @@ def _execute(
 
 
 def is_git_diff_check(argv: list[str]) -> bool:
-    # この組み込みGit検査だけを枠外にする。任意の引数・ラッパーは通常の検証として扱う。  pyfltr: allow-comment
     return (
         argv[:3] == ["git", "diff", "--check"]
         and len(argv) <= 5
@@ -945,7 +910,6 @@ def main() -> int:
 def _print_result(observed: Mapping[str, object], *, reused_from: pathlib.Path | None = None) -> None:
     fields = ("record_path", "git_head", "git_status", "stdout_path", "stderr_path", "wrapper_exit_code", "failure")
     result = {key: observed[key] for key in fields}
-    # この欄の追加前に保存した成功記録を再利用するときは、待ちの上限で終えていない。  pyfltr: allow-comment
     result["slot_wait_timed_out"] = observed.get("slot_wait_timed_out", False)
     if reused_from is not None:
         result["reused_from"] = str(reused_from)

@@ -47,7 +47,6 @@ def test_a_pushed_lane_waits_for_ci_and_becomes_a_merge_awi(
         return git(repo, *(str(bare) if value == "origin" else value for value in argv))
 
     monkeypatch.setattr(lane_records, "git", local)
-    # 手元の統合先は古いまま、公開済みの他のWIの成果をレーンへ合流する。  pyfltr: allow-comment
     git(tree, "checkout", "--quiet", "--detach")
     (tree / "published").write_text("published", encoding="utf-8")
     published = git_repository.commit_all(tree, "feat: published\n\nWI: 20261221-000000-999.md")
@@ -128,7 +127,6 @@ def _finished(record: dict[str, Any]) -> list[str]:
 
 
 def _bare_origin(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """レーンのGit通信だけをbareへ向け、統合先を公開しておく。  pyfltr: allow-comment"""
     bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
     git = lane_records.git
     monkeypatch.setattr(
@@ -139,7 +137,6 @@ def _bare_origin(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
 
 
 def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, dict[str, Any], pathlib.Path, str, list[str]]:
-    """CIに合格する1件のレーンと、その引き渡しの引数を返す。  pyfltr: allow-comment"""
     wi = _add_awi(flow, "first")
     record = _create_lane(flow, "lane-01", wi)
     bare = _bare_origin(flow, monkeypatch)
@@ -152,7 +149,6 @@ def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, d
 
 
 def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    """区切って渡すレーンが、割当を替えて同じ枝の続きを渡せる。  pyfltr: allow-comment"""
     _, record, bare, head, args = _ready_handoff(flow, monkeypatch)
     flow.ok(*args)
     following = _add_awi(flow, "second")
@@ -171,7 +167,6 @@ def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow
 
 
 def test_returned_change_is_handed_off_again(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    """列から戻された変更は、公開を待たず、成功済みともみなさずに渡し直せる。  pyfltr: allow-comment"""
     wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
     branch = json.loads(flow.ok(*args))["branch"]
     with sync.local_save(False):
@@ -189,7 +184,6 @@ def test_returned_change_is_handed_off_again(flow: _Flow, monkeypatch: pytest.Mo
 def test_a_returned_change_whose_new_handoff_stops_is_not_taken_as_finished(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """戻された後に同じ先端を渡し直して検証に落ちた時、前に渡した時の記録で終えたとみなさない。  pyfltr: allow-comment"""
     wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
     branch = json.loads(flow.ok(*args))["branch"]
     with sync.local_save(False):
@@ -330,7 +324,6 @@ def test_handoff_of_a_missing_worktree_names_the_command_that_lets_the_rerun_fin
 def test_queue_repository_decides_the_handoff_with_its_own_command(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, code: int
 ) -> None:
-    """列を使うリポジトリでは、CIサービスの種類によらず、検証コマンドの合否で渡せる。  pyfltr: allow-comment"""
     wi, _, bare, head, args = _ready_handoff(flow, monkeypatch)
     monkeypatch.setattr(merge_verification, "check", None)
     verification = [sys.executable, "-c", f"import sys; print('検証', sys.argv[1]); sys.exit({code})"]
@@ -373,7 +366,6 @@ def test_an_answered_uwi_is_read_before_the_branch_is_pushed(flow: _Flow, monkey
 
 
 def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    """調査・不採用・手を付けていないWIが混ざるレーンも、列へ1回で渡して回収まで終える。  pyfltr: allow-comment"""
     wis = [_add_awi(flow, title) for title in ("first", "survey", "refused", "untouched")]
     record = _create_lane(flow, "lane-01", *wis)
     bare = _bare_origin(flow, monkeypatch)
@@ -384,7 +376,6 @@ def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.Monk
     checked = json.loads(flow.ok(*args, "--check-only"))
     assert checked["check_only"] and _states(flow, wis) == ["processing"] * 4
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
-    # 採否を終えた後に止まっても、同じ引数の再実行が残りだけを終える。  pyfltr: allow-comment
     with monkeypatch.context() as patch:
         patch.setattr(lane_push, "_return", lambda *_args: (_ for _ in ()).throw(OSError("返却の前に停止")))
         assert flow.atk(*args)[0] == 2
@@ -422,7 +413,6 @@ def test_choices_a_branch_cannot_carry_change_nothing(
 def test_a_verification_the_branch_route_never_runs_is_refused(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, command: tuple[str, ...]
 ) -> None:
-    """枝で渡す時に、実行しない検証の指定を黙って受けない。  pyfltr: allow-comment"""
     wi, _, bare, _, args = _ready_handoff(flow, monkeypatch)
     code, _, err = flow.atk(*args, "--run-verification", *command)
     assert code == 2 and "`--run-verification`を外して" in err, err

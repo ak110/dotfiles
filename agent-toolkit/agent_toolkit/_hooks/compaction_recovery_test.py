@@ -1,5 +1,3 @@
-"""SessionStartの実記録解決と、既存抽出CLIとの圧縮復元連携を検証する。"""
-
 import argparse
 import json
 import pathlib
@@ -140,7 +138,6 @@ def test_digest_shows_input_kept_across_compaction_once(tmp_path: pathlib.Path, 
     ],
 )
 def test_compact_original_read_to_same_session_resume(tmp_path, monkeypatch, capsys, instructions, retained):
-    """圧縮後の通知が示す要約の所在と本文から、契約への統合と再開までを接続する。"""
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.setattr(rules_context.managed_temp, "resolve_session_temp", lambda *_args, **_kwargs: tmp_path)
@@ -175,7 +172,6 @@ def test_compact_original_read_to_same_session_resume(tmp_path, monkeypatch, cap
     assert contract.read_text(encoding="utf-8") == "目的: 作業を完了する\n"
     body = _prepare_from_notice(context, tmp_path / "manual", capsys).read_text(encoding="utf-8")
     assert all(f"- ユーザー: 【返答の記録なし】{prompt}\n" in body for prompt in instructions)
-    # 自然文の採否はエージェントの責務であり、この試験では判定済みの契約を消費側へ渡す。
     contract.write_text(f"目的: 作業を完了する\n現在の指示: {retained}\n", encoding="utf-8")
     restart = run_hook("user_prompt_submit", {"session_id": session, "prompt": "続きを進めて"})
     assert restart.returncode == 0 and retained not in restart.stdout

@@ -1,5 +1,3 @@
-"""Codexのplugin hookの内容ハッシュを計算し、配布したプラグインのhookの信頼を照会・登録する。 pyfltr: allow-comment"""
-
 import contextlib
 import hashlib
 import json
@@ -14,8 +12,8 @@ from typing import Any
 
 from pytools._internal import common, post_apply_outcome
 
-# 再信頼の操作だけではSessionStartの通知が届くことを検収できないため、  # pyfltr: allow-comment
-# 新しいセッションでの確認まで案内する。  # pyfltr: allow-comment
+# 再信頼の操作だけではSessionStartの通知が届くことを検収できないため、
+# 新しいセッションでの確認まで案内する。 pyfltr: allow-comment(判断の理由)
 TRUST_NOTICE = post_apply_outcome.PostApplyNotice(
     message=(
         "Codexの入力欄で`/hooks`を実行し、agent-toolkitの未信頼・変更済みフックの定義を確認して信頼してください。"
@@ -32,7 +30,6 @@ _HOOKS = Path("hooks", "hooks.codex.json")
 
 
 def bundle_hash(source: Path) -> str | None:
-    """Codex 0.171のplugin_fingerprint.rsと同じ形式で計算する。 pyfltr: allow-comment"""
     if not (source / _HOOKS).is_file():
         return None
     digest = hashlib.sha256(b"codex-plugin-bundle-v1")
@@ -110,7 +107,6 @@ def approval_updates(
 def query_hooks(
     process: subprocess.Popen[str], *, timeout: float, registration: tuple[str, Path, str] | None = None
 ) -> dict[str, Any] | None:
-    """読取準備から応答待機までのパイプとスレッドを所有する。 pyfltr: allow-comment"""
     reader: threading.Thread | None = None
     try:
         assert process.stdin is not None
@@ -182,7 +178,6 @@ def query_hooks(
         return {"data": []}
 
     finally:
-        # 途中のclose失敗でも、残るパイプと読取スレッドを回収する。  # pyfltr: allow-comment
         with contextlib.ExitStack() as cleanup:
             if reader is not None and reader.ident is not None:
                 cleanup.callback(reader.join, timeout=2)

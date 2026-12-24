@@ -77,8 +77,6 @@ async def test_answer_api_returns_edit_conflict_for_unreadable_expected_content(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """回答対象が非UTF-8へ書き換えられた場合は409の競合として返し、元のバイト列を保つ。"""
-
     @contextlib.contextmanager
     def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
         yield

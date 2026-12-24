@@ -1,11 +1,3 @@
-"""単価表に無いモデルを、`atk serve`の推定費用の保存結果から見つけて1件のAWIにまとめる。
-
-推定費用が「単価不明」のモデルと、公開の単価データで補っているモデルを、単価表
-（`model_pricing.MODEL_PRICES`）へ足すための作業にする。従量課金の予算の判定は単価表だけを使うため、
-画面で費用が出ていても、表への追加は要る。
-単価表を直せる環境だけで起票するため、dotfilesの登録が`edit=allow`のときに限る。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import collections
@@ -27,10 +19,6 @@ from agent_toolkit._common import json_file, model_pricing, state_paths
 DOTFILES_REPO = "github.com/ak110/dotfiles"
 KEY_PREFIX = "model-price:"
 UNNAMED_KEY = "model-price-unnamed"
-"""モデル名を読めない応答のキー。
-
-空の名前を接頭辞に続けると、frontmatterの値がコロンで終わり読み違えやすいため別にする。  pyfltr: allow-comment
-"""
 
 
 def alert_key(name: str) -> str:
@@ -40,9 +28,7 @@ def alert_key(name: str) -> str:
 @dataclasses.dataclass(frozen=True)
 class ModelPriceResult:
     submitted: int
-    """作ったAWIの件数（0か1）。  pyfltr: allow-comment"""
     appended: str | None = None
-    """モデルを足した、着手前のAWIのファイル名。  pyfltr: allow-comment"""
     skipped: str | None = None
 
 
@@ -70,11 +56,6 @@ def unknown_models(path: pathlib.Path) -> dict[str, int] | None:
 
 
 def _missing_models(path: pathlib.Path) -> tuple[dict[str, int], public_model_prices.Prices] | None:
-    """単価表に無いモデルを、推論強度の違いをまとめた名前ごとの単価不明の応答の件数と、補っている公開の単価で返す。
-
-    公開の単価で補えたモデルの件数は0とする。
-    pyfltr: allow-comment
-    """
     unknown = unknown_models(path)
     if unknown is None:
         return None
@@ -141,7 +122,7 @@ def _append_to_waiting(private_notes: pathlib.Path, models: dict[str, int], pric
     """着手前の同じ用件のAWIがあれば、モデルを足してファイル名を返す。
 
     着手済みのAWIへは足さない。担当が本文を読んだ後に足すと、処理されないまま登録済みとして扱われるため。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     for path, _, text, _, _ in _entries.iter_entries(
         private_notes, (WI_STATE_INBOX, WI_STATE_HOLD), DOTFILES_REPO, WI_TYPE_AWI

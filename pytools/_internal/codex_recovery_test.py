@@ -1,5 +1,3 @@
-"""公開RPCの観測順序と、復旧時に維持する会話状態の契約を検証する。"""
-
 from typing import Any
 
 import pytest
@@ -8,7 +6,6 @@ from pytools._internal import codex_recovery
 
 
 def _select(recovery: codex_recovery.ConversationRecovery, identifier: str = "thread") -> None:
-    # codex_test_helpers.pyのpeerと同じthread/start応答形式を使う。
     recovery.observe_client({"id": 1, "method": "thread/start", "params": {}})
     recovery.observe_server(
         {

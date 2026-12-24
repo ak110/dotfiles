@@ -1,9 +1,3 @@
-"""`atk serve`のLinux向け自動起動セットアップ。
-
-`chezmoi apply`後処理（`pytools.post_apply`）から呼ばれ、
-特定ホストでのみsystemd user serviceユニットをべき等に配置・有効化する。
-"""
-
 import logging
 import pathlib
 import shlex
@@ -25,7 +19,6 @@ _LEGACY_SERVICE_UNIT = "claude-plans-viewer.service"
 _LAUNCHER_RELATIVE = pathlib.PurePath(".local") / "bin" / "atk-serve"
 _UNIT_PATH_RELATIVE = pathlib.PurePath(".config") / "systemd" / "user" / _SERVICE_UNIT
 _LEGACY_UNIT_PATH_RELATIVE = pathlib.PurePath(".config") / "systemd" / "user" / _LEGACY_SERVICE_UNIT
-# 再起動後に更新先のコミットOIDを返すまでの待ち上限。uvの環境確認を含む起動に十分な値とする。  # pyfltr: allow-comment
 _IDENTITY_WAIT_SECONDS = 60.0
 _IDENTITY_POLL_SECONDS = 1.0
 _STALE_NEXT_ACTION = (
@@ -35,23 +28,21 @@ _STALE_NEXT_ACTION = (
 
 # ランチャー本文のテンプレート。dotfiles 作業ツリーの agent-toolkit を直接参照し、
 # Claude Code のプラグインキャッシュ配置を前提とせず解決先を1点に定める。
-# プラグインはバージョン付きディレクトリへ展開されるため、unitへ絶対パスを固定で書き込めない。  pyfltr: allow-comment
+# プラグインはバージョン付きディレクトリへ展開されるため、unitへ絶対パスを固定で書き込めない。
 # uv は systemd user service の PATH に存在しないため、導入時に解決した絶対パスを埋め込む。
-# miseのshimはサービス実行環境でバージョン未解決となり起動しないため使わない。  pyfltr: allow-comment
+# miseのshimはサービス実行環境でバージョン未解決となり起動しないため使わない。
 # ~/.local/bin/atk は旧 install-claude.sh が生成したラッパーで内容が競合したため、本モジュールは
 # サービス専用の別名を用いる。dotfiles ホストでは post_apply の旧配布物削除が ~/.local/bin/atk を除去する。
+# pyfltr: allow-comment(判断の理由)
 _LAUNCHER_TEMPLATE = """#!/bin/sh
 set -eu
 exec "{uv}" run --no-cache --no-config --no-project --python 3.15 python \\
   "{dotfiles}/agent-toolkit/scripts/launch.py" agent_toolkit/atk.py serve "$@"
 """
 
-# 適用ごとに保存するのはホストの役割から決まる導入状態だけとする。  # pyfltr: allow-comment
-# `serve_host`・`remote_hosts`はユーザーが`atk config`か設定画面で保存した値を正とし、書き換えない。  # pyfltr: allow-comment
 _SERVE_SETTINGS = {"serve_installed": "true"}
 
 
-# CPUが混むと、試験などを動かす重み100（既定）のサービスと順番を待つため、先に使わせる。  # pyfltr: allow-comment
 _UNIT_CONTENT = f"""[Unit]
 Description=agent-toolkit work item server
 After=network.target
@@ -83,19 +74,6 @@ def _save_settings(settings: dict[str, str]) -> post_apply_outcome.PostApplyOutc
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """`atk serve`の導入有無を設定し、役割linux_serverのホストでは自動起動状態を整える。
-
-    対象ホストで状態を確認した場合は変更あり、非対象ホストでは導入有無の設定を変更したかどうかを返す。
-    旧unitの撤去の失敗は失敗と数え、ランチャーとunitの配置は続ける。
-    ホスト固有の設定を統一設定へ保存できない場合は、配置へ進まず失敗として返す。
-    ユーザーマネージャーへ接続できない場合は、復旧手順を次の操作とする失敗として返す。
-
-    Raises:
-        systemd_user_unit.SetupError: restart 後にサービスが常駐状態へ至らない場合に送出する。
-        OSError: ランチャーを書き込めない場合に送出する。
-
-    pyfltr: allow-comment
-    """
     if not host_roles.is_linux_server():
         return _save_settings({"serve_installed": "false"})
 
@@ -148,8 +126,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     plugin_version = plugin_manifest.required_text(dotfiles / "agent-toolkit", "version")
 
     unit_content = f"{_UNIT_CONTENT}# agent-toolkit version: {plugin_version}\n"
-    # unitやランチャーに出ない差分があるため、稼働中のコミットOIDとHEADを比べる。  # pyfltr: allow-comment
-    # 未commitの変更がある間に始めたサービスは版を返さず、放置すると古いコードで動き続ける。  # pyfltr: allow-comment
+    # unitやランチャーに出ない差分があるため、稼働中のコミットOIDとHEADを比べる。
+    # 未commitの変更がある間に始めたサービスは版を返さず、放置すると古いコードで動き続ける。
+    # pyfltr: allow-comment(判断の理由)
     checkout_revision = serve_versions.startup_revision(dotfiles)
     address = _serve_address() if checkout_revision is not None else None
     running_revision = serve_versions.serve_running(*address) if address is not None else None
@@ -179,7 +158,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             journal_identifier="atk-serve-setup",
         )
     except systemd_user_unit.UserManagerUnavailableError as error:
-        # 環境の異常のため、汎用の例外経路ではなく復旧手順を次の操作として返す。
         failure = str(error) if legacy_failure is None else f"{legacy_failure} / {error}"
         return post_apply_outcome.PostApplyOutcome(failure=failure, next_action=error.next_action)
     stale = None
@@ -221,12 +199,8 @@ def _wait_for_revision(address: tuple[str, int], revision: str) -> str | None:
 
 
 def _remove_legacy_unit() -> str | None:
-    """旧計画ビューアーのsystemd unitを停止・無効化してから削除し、失敗した場合はその内容を返す。
-
-    停止、無効化または削除に失敗した場合はunitファイルを残し、後続の配置を続ける。
-    失敗は撤去の失敗として工程の失敗に数えるが、主目的であるサービス設定の配置は止めない。
-    削除より先にunitファイルを除去すると、稼働中のサービスを停止も無効化もできないまま残すため、
-    停止と無効化を済ませてから削除する本工程で扱い、`post_apply`の一括削除の対象に含めない。
+    """削除より先にunitファイルを除去すると、稼働中のサービスを停止も無効化もできないまま残すため、停止と無効化を済ませ
+    てから削除する本工程で扱い、`post_apply`の一括削除の対象に含めない。 pyfltr: allow-comment(判断の理由)
     """
     unit_path = _legacy_unit_path()
     if not unit_path.exists():

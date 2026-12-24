@@ -1,8 +1,5 @@
-//! agents_serverが出力した状態ファイルをClaude Codeのstatusline行へ変換する。
-//!
-//! 状態ディレクトリはPython側の`platformdirs.user_state_dir("agent-toolkit")`と合わせる。
-//! Linuxは絶対パスの`XDG_STATE_HOME`を優先し、無ければ`HOME/.local/state`、
-//! Windowsは`LOCALAPPDATA`の配下に`agent-toolkit`を結合する。
+//! 状態ディレクトリはPython側（`storage_locations.py`）の`platformdirs.user_state_dir`と合わせる。
+//! pyfltr: allow-comment(連動先)
 
 use std::path::Path;
 
@@ -21,8 +18,7 @@ pub(crate) use state::{read_state_files, state_directory};
 
 const STATE_VERSION: u64 = 1;
 const HEARTBEAT_EXPIRY_SECONDS: i64 = 120;
-// Claude Codeの描画は先頭の字下げ2セルと行末の2セルを確保する。
-// 確保幅は描画された行の表示幅とCOLUMNSの差から導出した。
+// Claude Codeの描画は先頭の字下げ2セルと行末の2セルを確保する。 pyfltr: allow-comment(外部制約)
 const STATUSLINE_RESERVED_COLUMNS: usize = 4;
 
 #[derive(Debug)]
@@ -59,12 +55,10 @@ struct ApiError {
     http_status: Option<u64>,
     first_at: String,
     count: u64,
-    /// Claude Codeの利用上限の解除待ちだけが持つ、利用枠の種類と解除予定時刻。
     limit_type: Option<String>,
     resets_at: Option<String>,
 }
 
-/// `api_error.type`のうち、Claude Codeの利用上限の解除待ちを表す値。
 const USAGE_LIMIT_ERROR_TYPE: &str = "usage_limit";
 
 #[derive(Debug)]
@@ -85,7 +79,6 @@ fn statusline_columns(columns: usize) -> usize {
     columns.saturating_sub(STATUSLINE_RESERVED_COLUMNS)
 }
 
-/// 現在の環境から状態ファイルを読み、statuslineに追加する行を返す。
 pub(crate) fn render_for_session(root_session_id: &str) -> Vec<String> {
     let environment = |key: &str| std::env::var(key).ok();
     let Some(directory) = state_directory(std::env::consts::OS, environment, root_session_id)

@@ -1,5 +1,3 @@
-"""定期の仕事のコマンドを、スーパーバイザーが動かし、記録し、判断が要る時だけ渡すことの試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -71,7 +69,6 @@ def test_a_command_result_to_judge_is_delivered_once_with_its_output(
 
 
 def _round(supervisor: sv.Supervisor, ops: FakeOps, orchestrator: str, at: float) -> int:
-    """公開待ちの点検を期日どおりに1回行い、オーケストレーターへ渡した数を返す。  pyfltr: allow-comment"""
     ops.status[orchestrator] = "completed"
     before = len(ops.sent)
     periodic.record(supervisor.directory, orchestrator, list(periodic.KEYS), at=at)
@@ -120,7 +117,6 @@ def test_a_registered_ci_failure_wakes_at_the_next_turn_boundary(tmp_path: pathl
 
 
 def test_a_running_command_does_not_hold_the_other_items(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """コマンドが動いている間も点検は進み、上限を過ぎたら止めて失敗として1回渡す。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.results["queue"] = CommandState.RUNNING
     supervisor.step(_DUE, "gen-1")
@@ -162,7 +158,6 @@ def test_a_command_that_cannot_start_is_reported(tmp_path: pathlib.Path, ops: Fa
 
 
 def test_a_restarted_supervisor_receives_the_running_command(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """起動の直後に落ちても、起動し直した後は同じ実行の結果を受け取り、重ねて動かさない。  pyfltr: allow-comment"""
     supervisor, _ = _started(tmp_path, ops)
     ops.crash_after = "command"
     with pytest.raises(Crash):

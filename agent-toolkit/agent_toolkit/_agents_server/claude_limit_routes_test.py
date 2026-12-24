@@ -1,5 +1,3 @@
-"""利用上限に達したClaudeの作業が、期間配分の判断どおりに続き、二重に動かない。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -28,8 +26,6 @@ pytestmark = [pytest.mark.usefixtures("subscription_only_backend", "agents_serve
 
 
 class _Routes:
-    """使える続け方の代用。週予算の余地がない間は、候補の一覧に従量課金を出さない。  pyfltr: allow-comment"""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *, payg: bool, other: bool) -> None:
         self.payg, self.other = payg, other
         monkeypatch.setattr(claude_connection, "candidates", self._candidates)
@@ -128,7 +124,7 @@ async def test_handoff_stops_the_cli_before_the_successor_starts(
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     cli = _RetryCLI("limited-work")
     async with (
-        manager.AgentsServerManager(None) as owner,
+        manager.AgentsServerManager() as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: cli) as backend,
     ):
         install_backend(owner, "claude", backend)
@@ -185,7 +181,6 @@ async def test_waiting_turn_moves_when_the_decision_changes(
 async def test_refused_payg_turn_returns_to_the_wait_then_moves(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """週予算が送信の前に拒否した従量課金は使わず、別の候補があれば次の点検で引き継ぐ。  pyfltr: allow-comment"""
     routes = _Routes(monkeypatch, payg=True, other=True)
     limit_policies.use(monkeypatch, "claude", wait="never")
     async with _manager_with_fake("claude") as (owner, backend):

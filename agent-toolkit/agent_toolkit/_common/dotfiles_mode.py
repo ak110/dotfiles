@@ -1,4 +1,4 @@
-"""初回導入前の素のPythonからも使えるdotfilesモード設定。  pyfltr: allow-comment
+"""初回導入前の素のPythonからも使えるdotfilesモード設定。
 
 保存先とキーはatk configと共通にし、保存先は`storage_locations`で解決する。
 同モジュールは標準ライブラリだけで読める。
@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Literal
 
 if not __package__:
-    # `install.sh`・`install.ps1`はファイルのパスで起動するため、配布物のルートを加える。  # pyfltr: allow-comment
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from agent_toolkit._common import atomic_file, storage_locations  # noqa: E402
@@ -55,7 +54,8 @@ def select(value: str | None = None) -> Mode:
     if value is not None:
         value = validate(value)
         settings = _settings()
-        # 既定値は保存せず、既定値を変えたときに追随させる（atk configの保存と同じ扱い）。  pyfltr: allow-comment
+        # 既定値は保存せず、既定値を変えたときに追随させる（atk configの保存と同じ扱い）。
+        # pyfltr: allow-comment(判断の理由)
         if value == DEFAULT_MODE:
             settings.pop("dotfiles_mode", None)
         else:

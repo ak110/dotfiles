@@ -1,11 +1,4 @@
-"""ツール呼び出しが、ファイルの現在の全文をモデルへ返したかを判定する。
-
-Claude Codeの`Read`は、応答の`file.content`が現在の全文と一致したものを数える。`offset`・`limit`の値は信じず、
-範囲を限った読取、トークン上限で本文を省略した読取（`truncatedByTokenCap`）、現行の本文と異なる内容の読取を数えない。
-シェルの読取は、出力をリダイレクトしない本文表示と、1行目から始まる`sed -n`の行範囲の表示を候補にし、
-結果が現在の全文を含むものを数える。Codexの結果は終了コードを含まないため、全文を含むことを読取の成功とする。
-途中で終わる範囲の読取、省略された結果、失敗した読取は全文を含まないため数えない。
-"""
+"""Codexの結果は終了コードを含まないため、全文を含むことを読取の成功とする。 pyfltr: allow-comment(外部制約)"""
 
 from __future__ import annotations
 
@@ -33,7 +26,6 @@ def _current_text(path: pathlib.Path) -> str | None:
 def read_tool_full_read(
     tool_input: Mapping[str, object], response: object, wanted: Callable[[pathlib.Path], bool]
 ) -> pathlib.Path | None:
-    """Claude Codeの`Read`が現在の全文を返した、`wanted`が真のファイルを返す。"""
     value = tool_input.get("file_path")
     file = response.get("file") if isinstance(response, dict) else None
     if not isinstance(value, str) or not value or not isinstance(file, dict):
@@ -83,11 +75,6 @@ def full_reads(
 
 
 def skill_entry(path: pathlib.Path) -> tuple[str, str] | None:
-    """ファイルがスキルの入口なら、所有pluginとスキルの名前を返す。
-
-    入口は`SKILL.md`とAntigravity向けの全文`references/antigravity-full-instructions.md`とする。
-    所有pluginは実在するmanifestの`name`から求める。
-    """
     parts = path.parts
     if len(parts) >= 3 and parts[-1] == "SKILL.md" and parts[-3] == "skills":
         skill, root = parts[-2], path.parents[2]

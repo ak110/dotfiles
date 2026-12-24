@@ -25,13 +25,9 @@ from session_evidence_stats import (
 
 
 def _context_at_events(collected: list[_CollectedRecord], locator: str, phrases: list[str]) -> tuple[list[dict[str, Any]], int]:
-    """指定した記録位置の時点で、各phraseがその記録のコンテキストにあったかを判定する。
-
-    コンテキストはエージェントごとに独立するため、母集団は指定した記録の指定行より前のレコードだけとする。
-    指定行より前で最後の圧縮境界（有効境界）の行自身とそれより後の一致は、圧縮後もコンテキストにある一致として扱う。
-    Codexは`compacted`レコードの`replacement_history`が圧縮後のコンテキストを保持し、
-    Claude Codeは境界の直後にルールファイルと起動済みスキル本文を再注入するため、
-    境界以後に現れた一致だけで圧縮後のコンテキストを判定できる。
+    """Codexは`compacted`レコードの`replacement_history`が圧縮後のコンテキストを保持し、Claude Codeは境界の直後にルール
+    ファイルと起動済みスキル本文を再注入するため、境界以後に現れた一致だけで圧縮後のコンテキストを判定できる。
+    pyfltr: allow-comment(外部制約)
     """
     if ":" in locator:
         record_id, raw_line = locator.rsplit(":", 1)
@@ -161,7 +157,6 @@ def _context_channels(records: list[_Record]) -> dict[int, dict[str, Any]]:
 
 
 _CONTEXT_TOOL_INPUT_LENGTH = 200
-"""`channel`へ添える呼び出し入力の上限。用途はどのファイルやコマンドの結果かの識別に限られるため、先頭行を短く切り詰める。"""
 
 
 def _tool_result_channel(call: tuple[str, str | None] | None) -> dict[str, Any]:

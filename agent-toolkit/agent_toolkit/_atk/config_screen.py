@@ -1,5 +1,3 @@
-"""設定画面（`atk serve`とSSH先の`atk config snapshot`・`update`）が使う設定の一覧と操作を持つ。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -66,7 +64,6 @@ def temporary_key_available(key: str) -> bool:
 
 
 def _payg_display(engine: str) -> payg_budget.BudgetSnapshot:
-    """端末の予算判定に、画面の理由と省略の判定を重ねる。他端末の画面もこの値で同じ条件を使う。 pyfltr: allow-comment"""
     status = payg_budget_status(engine, include_usage_when_disabled=True, include_peers=False)
     try:
         key_configured = bool(resolve_mutable_setting("gemini_payg_api_key"))
@@ -242,7 +239,6 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
 
 
 def _account_row(key: str, local: dict[str, str], shared: dict[str, str]) -> _AccountRowFields:
-    """週予算を置くアカウントの行を示す。画面はこの印のある端末だけを、同じ行ごとに1つの欄へまとめる。  pyfltr: allow-comment"""
     row, budget = _config_settings.payg_account_budget(key, local=local, shared=shared)
     return {"account_row": {"key": row, "saved": budget is not None}} if row else {}
 
@@ -288,7 +284,6 @@ def _mutable_key(payload: dict[str, Any]) -> str:
 
 
 def validate_update(payload: dict[str, Any]) -> None:
-    """`repo`を除く操作を、保存の前に検査する。承認の依頼も同じ検査を使う。  pyfltr: allow-comment"""
     action = payload.get("action")
     if action in ("repo", "temporary-clear"):
         return
@@ -386,7 +381,6 @@ def update_settings(payload: dict[str, Any]) -> None:
 
 
 def _repository_scopes() -> dict[str, str]:
-    """共有していない登録だけを、保存先の説明とともに返す。  pyfltr: allow-comment"""
     try:
         scopes = _config_settings.repository_scopes()
     except ValueError:

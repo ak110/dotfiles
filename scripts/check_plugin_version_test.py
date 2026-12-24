@@ -187,7 +187,6 @@ def test_version_rollback_fails(tmp_path: Path) -> None:
 
 
 def test_bumped_version_and_test_only_change_pass(tmp_path: Path) -> None:
-    """バージョンを更新した配布変更と、`*_test.py`だけの差分と、配布root外の差分は終了0にする。"""
     checkout, published = _repository(tmp_path)
     _write(checkout / "agent-toolkit/agent_toolkit/hook.py", "VALUE = 2\n")
     _set_version(checkout, "agent-toolkit", "1.0.1")
@@ -248,7 +247,6 @@ def test_broken_manifest_reports_next_action(tmp_path: Path, broken: str) -> Non
     elif broken == "entry-shape":
         marketplace.write_text(json.dumps({"plugins": ["agent-toolkit", {"source": "./agent-basics"}]}), encoding="utf-8")
     else:
-        # 作業ツリー側（CURRENT_SHAなし）のplugin.jsonが無い状態で、配布物に差分がある。
         _write(checkout / "agent-toolkit/agent_toolkit/hook.py", "VALUE = 2\n")
         (checkout / "agent-toolkit/.claude-plugin/plugin.json").unlink()
     result = _run(checkout, BASE_SHA=published)
@@ -293,7 +291,6 @@ def test_public_terms_pre_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
 
 
 def test_starts_without_installed_packages() -> None:
-    """CIは依存を入れない`python3`で起動するため、読み込みの連鎖が`agent_toolkit`を先に要求しない。  pyfltr: allow-comment"""
     code = f"import sys; sys.path.insert(0, {str(_SCRIPT.parent)!r}); import check_plugin_version"
     completed = subprocess.run([sys.executable, "-S", "-s", "-c", code], capture_output=True, text=True, check=False)
     assert completed.returncode == 0, completed.stderr

@@ -1,5 +1,3 @@
-"""install_codex_pluginsの基本動作の試験。"""
-
 import dataclasses
 import json
 import shutil
@@ -55,7 +53,6 @@ def test_development_catalog_is_not_registered_as_an_install_source(
 
 
 def test_registers_and_installs_with_official_cli(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """未導入pluginは公式CLIへ導入を委譲し、legacy linkを除去する。"""
     monkeypatch.setattr(host_roles, "is_linux_server", lambda: True)
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: (_SESSION,))
     destination = _legacy_link(plugin_env)
@@ -128,7 +125,6 @@ def test_running_codex_updates_and_preserves_previous_caches(
     old_version: str,
     first_transition: bool,
 ) -> None:
-    """Codexの稼働中も更新し、CLIが削除した全旧版を同じ絶対パスへ戻す。"""
     cache = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit"
     older = cache / "1.2.1"
     (older / "skills/older").mkdir(parents=True)
@@ -201,7 +197,6 @@ def test_running_codex_session_updates_without_removing_old_cache(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """実在するCodexセッションがあっても更新し、CLIが削除した旧cacheを復旧する。"""
     monkeypatch.setattr(codex_processes, "codex_processes", _REAL_CODEX_PROCESSES)
     monkeypatch.setattr(post_apply.sync_report, "REPORT_PATH", tmp_path / "state" / "sync-report.json")
     monkeypatch.setattr(post_apply, "_UPDATE_LOG_PATH", tmp_path / "update-dotfiles.log")
@@ -345,7 +340,6 @@ def test_reinstalls_when_state_requires_it(
     before: dict[str, Any],
     case: str,
 ) -> None:
-    """導入状態が要件を満たさない場合は公式CLIを呼び出して検証する。"""
     del case
     calls: list[list[str]] = []
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), before, _installed_state()])
@@ -367,7 +361,6 @@ def test_disabled_plugin_keeps_state_and_cache(
     version: str,
     migrate_marketplace: bool,
 ) -> None:
-    """明示的な無効状態は版相違とmarketplace移行の後も同期によって有効化しない。"""
     state = _installed_state(version=version, enabled=False)
     marketplace = (
         {"marketplaces": [{"name": "ak110-dotfiles", "root": str(_git_marketplace_config())}]}
@@ -476,7 +469,6 @@ def test_same_version_enabled_is_unchanged(plugin_env: Path, monkeypatch: pytest
 
 
 def test_running_codex_with_current_plugin_reports_no_deferral(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """版が一致して有効な導入は更新すべき差が無く、Codexの稼働中でも延期の案内を返さない。"""
     monkeypatch.setattr(host_roles, "is_linux_server", lambda: True)
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: (_SESSION,))
     monkeypatch.setattr(

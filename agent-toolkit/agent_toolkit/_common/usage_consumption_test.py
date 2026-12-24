@@ -20,9 +20,7 @@ def _total(*values: tuple[str, float] | tuple[str, float, float | None], restart
     ("values", "expected"),
     [
         ((50, 49, 50), 0),
-        # 揺れが続いて合計が1%を超えても、回復とはみなさない。  pyfltr: allow-comment
         ((50, 49.3, 48.6, 50, 51), 1),
-        # 揺れの幅が観測した最大の1.0を少し超えても、使用率の全部を消費に数えない。  pyfltr: allow-comment
         ((10, 8.9, 10, 8.9, 10.5), 0.5),
         ((60, 55, 60, 61), 1),
         ((3, 0.5, 3, 4), 1),

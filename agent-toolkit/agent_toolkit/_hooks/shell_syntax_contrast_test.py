@@ -1,11 +1,3 @@
-"""引用・エスケープで同じ意味になる入力と、演算子で意味が変わる入力を、共通表現と各消費側の解析APIで対照する。
-
-各消費側が構文を別々に解釈すると、引用した演算子を実際の区切りやリダイレクトと取り違える。
-同じ対照入力を区間解析、取得計画、待機回収、CLI例の各判定へ通し、
-同じ意味の表記は同じ結果に、異なる意味の演算子は用途ごとの受理条件どおりの結果になることを確かめる。
-公開hook入力から最終結果（警告、取得記録、待機回収）までの対照は、各消費側の試験に置く。
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -20,7 +12,6 @@ from agent_toolkit._testing import cli_examples
     ["cat 'a;b>c|d.md'", 'cat "a;b>c|d.md"', "cat a\\;b\\>c\\|d.md", "cat 'a;'b'>c|d.md'"],
 )
 def test_quoted_operators_are_data_for_every_consumer(command: str) -> None:
-    """引用・エスケープした演算子は1つの語の値になり、区切りやリダイレクトとして扱われない。"""
     segments = shell_segments.extract_execution_segments(command)
     assert len(segments) == 1
     assert strip_redirections(segments[0].tokens) == ("cat", "a;b>c|d.md")
@@ -39,7 +30,6 @@ def test_quoted_operators_are_data_for_every_consumer(command: str) -> None:
     ],
 )
 def test_redirections_are_removed_only_when_unquoted(command: str, arguments: tuple[str, ...]) -> None:
-    """引数を数える消費側は、引用した`'>'`を引数として残し、実際のリダイレクトだけを除く。"""
     (segment,) = shell_segments.extract_execution_segments(command)
     assert strip_redirections(segment.tokens) == arguments
 
@@ -56,7 +46,6 @@ def test_redirections_are_removed_only_when_unquoted(command: str, arguments: tu
     ],
 )
 def test_wait_collection_uses_segment_execution_positions(command: str, *, expected: bool) -> None:
-    """待機回収は実行位置の語だけを比べ、引用した文字列中の同じ語を起動と誤認しない。"""
     found = any(
         segment.resolved and is_agents_wait_command(segment.tokens)
         for segment in shell_segments.extract_execution_segments(command)
@@ -74,5 +63,4 @@ def test_wait_collection_uses_segment_execution_positions(command: str, *, expec
     ],
 )
 def test_cli_examples_keep_quoted_operators(command: str, argv: list[str]) -> None:
-    """CLI例の検査は、引用した演算子を引数として残し、実際のパイプ・リダイレクト・連結・コメントを除く。"""
     assert cli_examples.example_argv(command) == argv

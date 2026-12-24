@@ -12,34 +12,15 @@ from agent_toolkit._atk.wi import provisional as _provisional
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
-from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
 from agent_toolkit._common import markdown_headings, requirement_units
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._plan import review_contract as _review_contract
 from agent_toolkit._plan import structure as _plan_structure
 
 
-def validate_report_body(body: str, choices: object) -> None:
-    """報告（`question_type: report`）の本文が質問の形を持たないかを確かめる。
-
-    新規保存と本文編集が共有する。  pyfltr: allow-comment
-    """
-    if not body.lstrip().startswith(REPORT_TITLE_PREFIX):
-        raise WebInputError(
-            Check.MISTAKE.explain("報告の1行目は`# 報告: `で始める"),
-            next_action="本文の1行目を`# 報告: <要点>`にして保存し直す",
-        )
-    if choices or any(line.strip() == "## 選択肢と帰結" for line in body.splitlines()):
-        raise WebInputError(
-            Check.MISTAKE.explain("報告は選択肢を持たない"),
-            next_action="choicesと`## 選択肢と帰結`を除き、ユーザーの判断が必要な事項は別の質問のUWIとして投入する",
-        )
-
-
 def _target_repo_error(value: object, error: WebInputError) -> WebInputError:
-    """target_repoの解決失敗を、投入を拒否する1件の`WebInputError`へ変換する。"""
     return WebInputError(f"target_repoを解決できません: {value}（{error.reason}）", next_action=error.next_action)
 
 
@@ -63,12 +44,6 @@ _EMPTY_AWI_NEXT_ACTION = "本文を記入して再投入する"
 
 
 def parse_entry_message(message: str, *, entry_type: str, check_thread: bool = True) -> tuple[dict[str, object], str]:
-    """先頭frontmatterと論理本文を返し、`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」の要件のうち種別共通のものを検証する。
-
-    `check_thread`が偽なら、スレッド形式の本文は検査せずに返す（`atk wi edit`は保存済みの形式に合わせて検査し、
-    `atk wi add`向けの案内を出さないため）。
-    pyfltr: allow-comment
-    """
     frontmatter, body = _parse_leading_frontmatter(_frontmatter.normalize_newlines(message))
     if entry_type == WI_TYPE_AWI and body_is_effectively_empty(body):
         raise WebInputError(_EMPTY_AWI_ERROR, next_action=_EMPTY_AWI_NEXT_ACTION)
@@ -76,21 +51,19 @@ def parse_entry_message(message: str, *, entry_type: str, check_thread: bool = T
         return frontmatter, body
     if entry_type != WI_TYPE_AWI and _uwi_thread.is_thread(body):
         try:
-            thread = _uwi_thread.parse(body)
+            _uwi_thread.parse(body)
         except _uwi_thread.ThreadFormatError as error:
             raise WebInputError(
                 Check.MISTAKE.explain(f"UWIのスレッド形式を読めません: {error}"),
                 next_action="質問は`--question-file`のJSONで、報告は`--body-file`の本文で指定し直す。スレッドの標識は手で書かない",
             ) from error
-        del thread
     elif entry_type != WI_TYPE_AWI:
         body = _uwi.strip_unanswered_uwi_wrapper(body)
-        _uwi.reject_reserved_uwi_markup(body)
         _uwi_thread.reject_reserved_markup(body, what="UWIの本文")
-        if not _uwi.question_opening(body).strip():
+        if body_is_effectively_empty(body):
             raise WebInputError(
-                Check.MISTAKE.explain("UWIの質問の冒頭が空です"),
-                next_action=("本文の1行目（最初のH2見出しより前）に質問の文を書く。投稿の区切りと回答の場所は`atk`が付ける"),
+                Check.MISTAKE.explain("UWIの本文が空です"),
+                next_action="質問か報告の文を書いて再投入する。投稿の区切りと回答の場所は`atk`が付ける",
             )
     return frontmatter, body
 
@@ -127,54 +100,18 @@ def _applies_agent_awi_checks(frontmatter: Mapping[str, object], *, entry_type: 
     return entry_type == WI_TYPE_AWI and bool(item_source) and item_source != "human"
 
 
-def reject_unfilled_placeholders(
-    body: str,
-    frontmatter: Mapping[str, object],
-    *,
-    entry_type: str | None,
-    source: str | None,
-    intake_name: str | None = None,
-    target: str = "本文（frontmatterを除く）",
-) -> None:
-    if not _applies_agent_awi_checks(frontmatter, entry_type=entry_type, source=source):
+def warn_unfilled_placeholders(body: str, frontmatter: Mapping[str, object], *, entry_type: str | None, target: str) -> None:
+    if not _applies_agent_awi_checks(frontmatter, entry_type=entry_type, source=None):
         return
-    if not (found := unfilled_placeholders(body)):
-        return
-    locations = "、".join(f"{number}行目の{placeholder}" for number, placeholder in found)
-    raise WebInputError(
-        Check.MISTAKE.explain(
-            (f"{intake_name}: " if intake_name is not None else "")
-            + f"{target}に未置換のプレースホルダーが残っています: {locations}"
-        ),
-        next_action="プレースホルダーの箇所へ本文を書き足す。引用として残すならインラインコードかコードブロックで囲む",
-    )
-
-
-def reject_appended_placeholders(stored: str, message: str, *, entry_type: str | None) -> None:
-    metadata = (_frontmatter.parse_frontmatter(stored) or ({}, stored))[0]
-    try:
-        reject_unfilled_placeholders(message, metadata, entry_type=entry_type, source=None, target="追記する本文")
-    except WebInputError as error:
-        raise WebInputError(f"追記を拒否した: {error.reason}", next_action=error.next_action) from error
-
-
-def reject_appendix_headings(message: str) -> None:
-    if not (problems := _review_contract.appendix_heading_problems(message)):
-        return
-    names = "・".join(f"### {name}" for name in _review_contract.APPENDIX_SUBSECTIONS)
-    raise WebInputError(
-        Check.MISTAKE.explain(
-            f"追記を拒否した: 追記の反映内容・完成条件・逐語引用の見出しが決めた名前と一致しない: {'、'.join(problems)}"
-        ),
-        next_action=(
-            f"見出しを{names}のどれかに直す。反映内容と完成条件の項目には本文と前の追記から続く番号を付ける"
-            "（`agent-toolkit:draft-wi/SKILL.md`「追記」）"
-        ),
-    )
+    if found := unfilled_placeholders(body):
+        locations = "、".join(f"{number}行目の{placeholder}" for number, placeholder in found)
+        outcome.report_warning(
+            f"{target}に未置換のプレースホルダーらしい語がある: {locations}",
+            next_action="書き足し忘れなら`atk wi edit`で本文を直す。その語自体を示す文なら対応は要らない",
+        )
 
 
 def reject_appended_observation(message: str, filename: str) -> None:
-    """値にならない再開記録を本文だけに残さないよう、書き込みの操作へ案内する。  pyfltr: allow-comment"""
     heading = _constants.OBSERVATION_RESUME_HEADING
     if heading in message and any(section.heading.startswith(heading) for section in _observation_record.sections(message)):
         raise WebInputError(
@@ -191,40 +128,18 @@ def reject_appended_observation(message: str, filename: str) -> None:
         )
 
 
-def reject_misplaced_policy(
+def reject_incomplete_policy(
     metadata: Mapping[str, object],
     body: str,
     *,
     entry_type: str | None,
     previous: tuple[Mapping[str, object], str] | None = None,
 ) -> None:
-    """配布の対象にならない位置・書式の先行適用を足す保存を拒否する。
-
-    `previous`は保存済みのfrontmatterと本文。  pyfltr: allow-comment
-    """
-    if entry_type == WI_TYPE_AWI and _provisional.misplaced(metadata, body, previous):
+    if entry_type == WI_TYPE_AWI and _provisional.undeliverable(metadata, body, previous):
         raise WebInputError(
-            Check.MISTAKE.explain("`### 先行適用`の位置か書式が誤っているため、保存してもどの担当にも配られない"),
+            Check.MISTAKE.explain("`### 先行適用`に要る項目が欠けているか、節が2つ以上あるため、どの担当にも配れない"),
             next_action=_provisional.FORMAT_GUIDANCE,
         )
-
-
-def check_agent_awi_sections(
-    body: str,
-    frontmatter: dict[str, object],
-    *,
-    entry_type: str | None,
-    source: str | None,
-    intake_name: str | None = None,
-    allow_legacy: bool = False,
-    check_layout: bool = True,
-) -> None:
-    """未置換プレースホルダー（`{{...}}`）と実質空本文のみを検査する。  pyfltr: allow-comment"""
-    del allow_legacy
-    if not _applies_agent_awi_checks(frontmatter, entry_type=entry_type, source=source):
-        return
-    if check_layout:
-        reject_unfilled_placeholders(body, frontmatter, entry_type=entry_type, source=source, intake_name=intake_name)
 
 
 def item_source(frontmatter: dict[str, object], source: str | None) -> str | None:
@@ -293,8 +208,6 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "repair_kind": "通常新規投入では除き、修復UWIの生成処理に任せる",
 }
 
-"""通常新規投入が採用しない管理キーと、指定方法の対応。保存前に存在自体を拒否する。"""
-
 _RETIRED_ADD_KEYS = frozenset(
     {
         "scope_alignment",
@@ -313,7 +226,6 @@ _RETIRED_ADD_KEYS = frozenset(
 
 
 def normalize_choices(value: object) -> tuple[str, ...] | None:
-    """文字列はカンマ区切りの列として読み、配列は各要素をカンマも含めて1つの選択肢とする。  pyfltr: allow-comment"""
     if isinstance(value, str):
         parts: Sequence[str] = value.split(",")
     elif isinstance(value, list) and all(isinstance(part, str) for part in value):
@@ -355,8 +267,6 @@ def _remove_matching_fields(
 
 _RESERVED_FRONTMATTER_KEYS = ("target_repo", "target_branch", "source", *_RESERVED_ADD_KEY_NEXT_ACTIONS)
 
-"""生成側が所有するキー。target_repo・target_branch・sourceだけは入力値を優先して採用する。"""
-
 
 def normalize_cooldown_until(value: str) -> str:
     next_action = "--cooldown-untilへ空でないタイムゾーン付きISO 8601日時を指定する"
@@ -374,7 +284,6 @@ def normalize_cooldown_until(value: str) -> str:
 
 
 def validate_priority(data: dict[str, object], entry_type: str | None, previous: Mapping[str, object] | None = None) -> None:
-    """優先度の指定を確かめる。保存済みと同じ値は、廃止前の値でも受理する。  pyfltr: allow-comment"""
     key = _constants.WI_PRIORITY_KEY
     if key not in data or (previous is not None and data[key] == previous.get(key)):
         return
@@ -460,20 +369,12 @@ def _validate_add_entries(
                     f"frontmatterから{key}を除き、{_RESERVED_ADD_KEY_NEXT_ACTIONS[key]}" for key in rejected_keys
                 ),
             )
-        if entry_type == WI_TYPE_UWI and question_type == _constants.QUESTION_TYPE_REPORT:
-            validate_report_body(body, choices)
         if agent_cli:
             _normalize_agent_source(
                 frontmatter, source, draft_sources[index - 1] if draft_sources and len(messages) > 1 else None
             )
-        check_agent_awi_sections(
-            body,
-            frontmatter,
-            entry_type=entry_type,
-            source=source,
-            intake_name=input_name,
-        )
-        reject_misplaced_policy(
+        warn_unfilled_placeholders(body, {"source": source, **frontmatter}, entry_type=entry_type, target=f"{input_name}の本文")
+        reject_incomplete_policy(
             {"source": source, _constants.DETAILED_KEY: detailed, **frontmatter}, body, entry_type=entry_type
         )
         if body_scope is not None:
@@ -522,15 +423,11 @@ def thread_body(
     source: str | None,
     now: datetime.datetime | None = None,
 ) -> str:
-    """UWIの本文をスレッド形式の本文にし、1件目の投稿を検査する。
-
-    質問の入力（`--question-file`）から作った本文はそのまま検査する。
-    報告と事後承認の報告は`# 報告:`の本文から、`source`のないユーザー自身の質問は本文と選択肢から1件目の投稿を作る。
-    `source`のある質問は、尋ねる理由と確かめ方を入力の欄で受けるため、質問の入力でだけ受け付ける。
-    pyfltr: allow-comment
-    """
     metadata = dict(frontmatter)
     agent = bool(item_source(dict(frontmatter), source))
+    reports = (_constants.QUESTION_TYPE_POST_APPROVAL, _constants.QUESTION_TYPE_REPORT)
+    if agent and question_type in reports and not _uwi_thread.is_thread(body):
+        body = _uwi.with_report_title(body, metadata=metadata)
     work_report = _uwi.is_work_report(body, question_type=question_type, metadata=metadata)
     fixed = _constants.POST_APPROVAL_CHOICES if question_type == _constants.QUESTION_TYPE_POST_APPROVAL else None
     if _uwi_thread.is_thread(body):
@@ -548,9 +445,7 @@ def thread_body(
                 )
             return body
         if question_type == _constants.QUESTION_TYPE_REPORT:
-            raise WebInputError(
-                Check.MISTAKE.explain("報告は問いを持たない"), next_action="--body-fileへ`# 報告: <要点>`で始まる本文を書く"
-            )
+            raise WebInputError(Check.MISTAKE.explain("報告は問いを持たない"), next_action="--body-fileへ報告の本文を書く")
         question = _uwi_thread.QuestionInput(
             question=first.question or "",
             choices=first.choices,
@@ -574,7 +469,7 @@ def thread_body(
         raise WebInputError(
             Check.MISTAKE.explain("エージェントの質問は質問の入力（JSON）で投入する"), next_action=_QUESTION_FILE_NEXT_ACTION
         )
-    title, rest = _split_title(body)
+    title, rest = _uwi_thread.split_title(body)
     labels = (
         list(_constants.POST_APPROVAL_CHOICES)
         if fixed is not None
@@ -599,29 +494,3 @@ def _replace_question(post: _uwi_thread.Post, question: _uwi_thread.QuestionInpu
     import dataclasses
 
     return dataclasses.replace(post, question=question.question, choices=question.choices)
-
-
-_TITLE_LIMIT = 200
-
-
-def _split_title(body: str) -> tuple[str, str]:
-    """ユーザーが書いた質問の本文から、表題（最初のH1か最初の行）と残りの本文を分ける。  pyfltr: allow-comment"""
-    lines = body.strip("\n").split("\n")
-    first = lines[0].strip() if lines else ""
-    title = first.removeprefix("# ").strip() if first.startswith("# ") else first
-    rest = "\n".join(lines[1:]).strip("\n")
-    if len(title) <= _TITLE_LIMIT:
-        return title, rest
-    # 表題に収まらない1行目は、入力を失わないよう全文を本文の先頭に残す。  pyfltr: allow-comment
-    return title[: _TITLE_LIMIT - 1] + "…", (title + "\n\n" + rest).strip("\n")
-
-
-def note_placeholder_problem(note: str) -> str | None:
-    found = unfilled_placeholders(note)
-    if not found:
-        return None
-    listed = "、".join(f"{number}行目の{text}" for number, text in found)
-    return (
-        f"採否のメモに置き換わっていない参照が残っている: {listed}。保存していない。"
-        "実際の値を書き、参照そのものに触れるならインラインコードで囲んで再実行する"
-    )

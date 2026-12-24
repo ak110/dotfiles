@@ -1,5 +1,3 @@
-"""別々のクローンが同じ秒にWIを追加した時の、名前と同期を確かめる。  pyfltr: allow-comment"""
-
 import datetime
 import pathlib
 
@@ -69,4 +67,3 @@ def test_first_number_leaves_room_for_following_entries() -> None:
 
 
 _FIRST_SEQ = filenames._first_seq
-"""共通の隔離が001へ固定する前の、製品の選び方。  pyfltr: allow-comment"""

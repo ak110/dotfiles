@@ -11,7 +11,6 @@ _SHARD_NAME = re.compile(r"(?P<job>.+)-junit-(?P<index>\d+)-of-(?P<count>\d+)")
 
 
 def shard_jobs(paths: list[Path]) -> set[str]:
-    """入力のジョブ名を返す。分割の一部だけの入力は、記録から試験が抜けるため拒否する。  pyfltr: allow-comment"""
     groups: dict[tuple[str, int], list[int]] = {}
     for path in paths:
         if (match := _SHARD_NAME.fullmatch(path.stem)) is None:
@@ -37,7 +36,7 @@ def read_durations(paths: list[Path]) -> dict[str, float]:
             raise ValueError(Check.MISTAKE.explain(f"JUnitの試験がありません: {path}"))
         for case in cases:
             if not case.get("classname") and case.find("skipped") is not None:
-                continue  # モジュールごと飛ばした収集の記録で、実行した試験ではない。  pyfltr: allow-comment
+                continue
             classname = case.get("classname", "").split(".")
             name = case.get("name", "")
             module = next((i for i, part in enumerate(classname) if part.endswith("_test")), None)
@@ -59,7 +58,6 @@ def read_durations(paths: list[Path]) -> dict[str, float]:
 
 
 def _file_seconds(paths: list[Path]) -> dict[str, float]:
-    """分割の偏りを左右しない2秒未満のファイルは記録しない。  pyfltr: allow-comment"""
     totals: dict[str, float] = {}
     for nodeid, value in read_durations(paths).items():
         path = nodeid.partition("::")[0]

@@ -1,5 +1,3 @@
-"""混在明細、既存セント、十進金額を固定期待値で採点する。"""
-
 import pathlib
 import runpy
 import sys

@@ -1,5 +1,3 @@
-"""セッション振り返りの試験（session_evidence_warn_self_invocation_test）。"""
-
 from __future__ import annotations
 
 import json
@@ -52,7 +50,6 @@ def test_query_modes_ignore_own_invocation_and_its_result(
     capsys: pytest.CaptureFixture[str],
     command: str,
 ) -> None:
-    """起動形式を問わず、本スクリプトを実行したコマンドとその照会結果を報告しない。"""
     transcript = _write_transcript(tmp_path, _self_invocation_entries(command))
 
     print_warnings(evidence.main, transcript)
@@ -66,7 +63,6 @@ def test_query_modes_ignore_own_invocation_recorded_as_codex_exec_command(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Codexのコマンド実行記録（`arguments`が`cmd`キーを持つ形式）の自己呼び出しも報告しない。"""
     command = "python3 /plugin/skills/atk-mode/scripts/session_review_evidence.py --warn /tmp/foo.jsonl"
     transcript = _write_transcript(
         tmp_path,
@@ -147,7 +143,6 @@ def test_query_modes_keep_records_that_only_reference_the_script_file(
     capsys: pytest.CaptureFixture[str],
     command: str,
 ) -> None:
-    """スクリプトを検索・閲覧・編集するだけのコマンドは実行と扱わず、その警告を照会し続ける。"""
     transcript = _write_transcript(
         tmp_path,
         [

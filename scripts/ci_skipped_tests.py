@@ -1,4 +1,4 @@
-"""1つのrunの全てのJUnit XMLを突き合わせ、どのjobでも動かなかった試験を失敗にする。  pyfltr: allow-comment
+"""1つのrunの全てのJUnit XMLを突き合わせ、どのjobでも動かなかった試験を失敗にする。
 
 `skip`は成功に数えられるため、必要な道具や権限がCIのどこにも無い試験は、壊れても公開の前に分からない。
 コンテナーで動かせない試験は`linux_vm`の印で`test-linux`が、`windows`の印で`test-windows`が動かす。
@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 
 from check_rejection import Check
 
-# JUnit XMLのファイル名の先頭。1つでも欠けたら、照合の対象が足りない。  pyfltr: allow-comment
+# JUnit XMLのファイル名の先頭。1つでも欠けたら、照合の対象が足りない。 pyfltr: allow-comment(判断の理由)
 _SOURCES = ("pytest-root-junit-", "pytest-toolkit-junit-", "pytest-windows-junit-", "linux-vm-junit")
 _CODEX = "Codex CLIが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
 _CMD = "cmd.exeかWindows PowerShellが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
@@ -39,7 +39,8 @@ _EXCLUDED = {
         "一般ユーザーのネットワーク名前空間が要るが、CIのコンテナーとUbuntuのrunnerは既定で作成を拒む。手元のLinuxで確かめる"
     ),
 }
-# 重いシナリオは、対象を変えた候補のCIのinterleavingと、毎日のAuditが環境変数を付けて動かす。  pyfltr: allow-comment
+# 重いシナリオは、対象を変えた候補のCIのinterleavingと、毎日のAuditが環境変数を付けて動かす。
+# pyfltr: allow-comment(判断の理由)
 _EXHAUSTIVE_SUFFIX = "_interleaving_test"
 
 
@@ -48,24 +49,23 @@ def _excluded(module: str, name: str) -> bool:
 
 
 def never_run(paths: list[pathlib.Path]) -> dict[str, str]:
-    """どのJUnit XMLでもskipだった試験の名前と、最初に見つけたskipの理由を返す。  pyfltr: allow-comment"""
     ran: set[tuple[str, str]] = set()
     skipped: dict[tuple[str, str], str] = {}
     for path in paths:
         for case in ET.parse(path).getroot().iter("testcase"):
             key = (case.get("classname", ""), case.get("name", ""))
             skip = case.find("skipped")
-            # 予期した失敗（xfail）もskippedの要素になるが、試験の本体は動いている。  pyfltr: allow-comment
+            # 予期した失敗（xfail）もskippedの要素になるが、試験の本体は動いている。 pyfltr: allow-comment(外部制約)
             if skip is None or skip.get("type") == "pytest.xfail":
                 ran.add(key)
             else:
-                # 収集時のskipの要素は、本文が`(ファイル, 行, 理由)`になる。  pyfltr: allow-comment
+                # 収集時のskipの要素は、本文が`(ファイル, 行, 理由)`になる。 pyfltr: allow-comment(外部制約)
                 skipped.setdefault(key, (skip.get("message") if key[0] else skip.text) or "")
     modules = {module for module, _ in ran}
     found = {}
     for (module, name), reason in sorted(skipped.items()):
-        # ファイルごと収集で飛ばした時は、classnameが空で、nameがモジュール名になる。  pyfltr: allow-comment
-        if (module, name) in ran or (not module and name in modules) or _excluded(module, name):
+        # ファイルごと収集で飛ばした時は、classnameが空で、nameがモジュール名になる。 pyfltr: allow-comment(外部制約)
+        if (module, name) in ran or (not module and name in modules) or _excluded(module or name, name):
             continue
         found[f"{module}::{name}" if module else name] = " ".join(reason.split())
     return found

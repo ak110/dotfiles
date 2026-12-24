@@ -65,7 +65,6 @@ def test_verify_rejects_non_executable_python(tmp_path: pathlib.Path) -> None:
 
 
 def _npm_install(root: pathlib.Path, package: str) -> pathlib.Path:
-    """miseと同じく、入口をリンクで置き、依存をリンク先の隣に置く。  pyfltr: allow-comment"""
     modules = root / "node_modules"
     isolated = modules / f".mise/{package}@1/node_modules"
     for name, source in (
@@ -98,7 +97,6 @@ def test_prepare_requires_resolvable_dependencies(tmp_path: pathlib.Path, monkey
     execute = runtime._run
 
     def run(_directory: pathlib.Path, executable: str, *arguments: str) -> None:
-        # 100MBを超えるNodeは複製せず、導入済みの実体で入口を確かめる。  pyfltr: allow-comment
         if executable == "node.exe":
             execute(installed.parent, installed.name, *arguments)
 

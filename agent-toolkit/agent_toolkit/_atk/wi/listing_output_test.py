@@ -1,5 +1,3 @@
-"""WIのlisting: outputのテスト。"""
-
 import json
 import os
 import pathlib
@@ -32,14 +30,11 @@ def _git_succeeds(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
 
 @pytest.fixture
 def real_git() -> None:
-    """実Gitを使う試験が要求し、Gitを成功させる既定の代役を外す。 pyfltr: allow-comment"""
+    pass
 
 
 class TestListCount:
-    """listサブコマンド: --count指定時は種別ヘッダ・エントリ行を抑制し件数のみ出力する。"""
-
     def test_count_outputs_total_after_filters(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-        """--countはAWIとUWIの合計を、フィルター適用後の整数1行で出力する。 pyfltr: allow-comment"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md")
         _write_awi_file(notes, "fb-002.md")
@@ -54,7 +49,6 @@ class TestListCount:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """inbox空時は0を出力する。"""
         _setup_notes(tmp_path)
 
         captured = _run_wi(capsys, tmp_path, 0, ["wi", "list", "--count"])
@@ -62,15 +56,12 @@ class TestListCount:
 
 
 class TestListJson:
-    """listサブコマンド: --jsonは端末幅によらず同じ形式のJSON Linesを返す。"""
-
     def test_json_preserves_long_fields_and_reports_readiness(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """狭い端末でも本文要約・target_repo・blocked理由を切り詰めず出力する。"""
         notes = _setup_notes(tmp_path)
         long_repo = "github.com/example/" + "repository-" * 12
         body = "本文の長い要約 " + "長文" * 100
@@ -132,7 +123,6 @@ class TestListJson:
         capsys: pytest.CaptureFixture[str],
         initial: bool,
     ) -> None:
-        """依存の未充足を、未終了の依存先が同じ出力へ現れるかで2値へ分けて報告する。"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "leader.md")
         _write_awi_file(notes, "external.md", target_repo="github.com/example/bar")
@@ -211,7 +201,6 @@ class TestListJson:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """各エージェント環境変数で明示指定なしの出力をJSON Linesにする。"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "awi.md", body="全文")
         monkeypatch.setenv(environment_name, "1")
@@ -228,7 +217,6 @@ class TestListJson:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """エージェント環境でも明示テキストと件数形式を優先する。"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "awi.md", body="全文")
         monkeypatch.setenv("CODEX_CI", "1")
@@ -248,7 +236,6 @@ def test_list_summary_only_outputs_filename_and_summary(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """要約出力はAWIとUWIをファイル名順の最小JSONへ変換する。"""
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "z-awi.md", body="AWIの要約")
     _write_uwi_file(notes, "a-uwi.md", question="UWIの質問", answer="")
@@ -265,7 +252,6 @@ def test_list_warns_about_undecodable_entry_and_lists_the_rest(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """UTF-8として読めない項目が1件あっても警告して残りを一覧し、終了コードは0のまま。  pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "z-awi.md", body="AWIの要約")
     broken = wi_entry_files.entry_path(notes, "broken.md")
@@ -280,7 +266,6 @@ def test_list_warns_about_undecodable_entry_and_lists_the_rest(
 def test_list_output_options_are_mutually_exclusive(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], options: list[str]
 ) -> None:
-    """出力形式の同時指定を引数解析で拒否する。 pyfltr: allow-comment"""
     captured = _run_wi(capsys, tmp_path, 2, ["wi", "list", *options])
 
     assert "not allowed with argument" in captured.err
@@ -292,7 +277,6 @@ def test_list_rejects_legacy_json_option_names(
     capsys: pytest.CaptureFixture[str],
     legacy_option: str,
 ) -> None:
-    """旧名は出力形式を誤読させるため、新名の省略形としても受理しない。"""
     with pytest.raises(SystemExit) as exc_info:
         atk.main(["wi", "list", legacy_option], home=tmp_path)
 

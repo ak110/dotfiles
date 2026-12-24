@@ -1,4 +1,4 @@
-"""選択中・使用中の公式Codexパッケージを保ち、導入済みの古いパッケージを整理する。"""
+"""選択中・使用中の公式Codexパッケージを保ち、導入済みの古いパッケージを整理する。 pyfltr: allow-comment(判断の理由)"""
 
 import collections.abc
 import contextlib
@@ -28,7 +28,7 @@ _NEXT_ACTION = "原因を解消し、`prune-codex-packages`を再実行する"
 
 @dataclasses.dataclass
 class PruneResult:
-    """削除・保持理由・延期・失敗を呼び出し元へ渡す。"""
+    """削除・保持理由・延期・失敗を呼び出し元へ渡す。 pyfltr: allow-comment(判断の理由)"""
 
     removed: list[pathlib.Path] = dataclasses.field(default_factory=list)
     retained: dict[pathlib.Path, list[str]] = dataclasses.field(default_factory=dict)
@@ -37,16 +37,16 @@ class PruneResult:
 
 
 class _DeferredError(RuntimeError):
-    """更新との排他競合またはWindowsの実行中判定により次回へ延期する。"""
+    """更新との排他競合またはWindowsの実行中判定により次回へ延期する。 pyfltr: allow-comment(判断の理由)"""
 
 
 def codex_home() -> pathlib.Path:
-    """公式インストーラーと同じ実効CODEX_HOMEを返す。"""
+    """公式インストーラーと同じ実効CODEX_HOMEを返す。 pyfltr: allow-comment(判断の理由)"""
     return codex_runtime.codex_home()
 
 
 def prune(*, home: pathlib.Path | None = None, windows: bool | None = None, dry_run: bool = False) -> PruneResult:
-    """両パッケージを公式排他の内側で整理し、運用不良をfailureとして返す。"""
+    """両パッケージを公式排他の内側で整理し、運用不良をfailureとして返す。 pyfltr: allow-comment(判断の理由)"""
     result = PruneResult()
     packages = (home if home is not None else codex_home()).absolute() / "packages"
     windows = sys.platform == "win32" if windows is None else windows
@@ -61,7 +61,7 @@ def prune(*, home: pathlib.Path | None = None, windows: bool | None = None, dry_
                 continue
             if any(path.is_symlink() or path.is_junction() for path in (packages, root, root / "releases")):
                 raise ValueError("パッケージ配置が外部へのリンク")
-            # CODEX_HOME自体がリンクの場合も、列挙と選択先を同じ実体パスで比較する。
+            # CODEX_HOME自体がリンクの場合も、列挙と選択先を同じ実体パスで比較する。 pyfltr: allow-comment(判断の理由)
             root = root.resolve(strict=True)
             with _install_lock(root, windows=windows):
                 _prune_package(root, result, windows=windows, dry_run=dry_run)
@@ -92,13 +92,15 @@ def _prune_package(root: pathlib.Path, result: PruneResult, *, windows: bool, dr
     processes = codex_processes.codex_processes()
     identified = [process for process in processes if process.identified]
     # 常駐する管理daemonと更新ループで延期するとWindowsでは整理が実行されないため、これらのパッケージは使用中として保持する。
-    # デスクトップアプリに同梱された実行体のように、整理先の外と確認できるものは延期の理由にしない。  pyfltr: allow-comment
+    # デスクトップアプリに同梱された実行体のように、整理先の外と確認できるものは延期の理由にしない。
+    # pyfltr: allow-comment(判断の理由)
     if windows and any(process.role == "session" and not _runs_outside(process, releases) for process in identified):
         raise _DeferredError("Codex実行中。Codexを終了して次回に整理する")
     for process in identified:
         if not process.executable:
             raise ValueError(f"Codexの実行パスを取得できない (pid {process.pid})")
         # Linuxの/procは削除済み実行体に接尾辞を付ける。実行中のパッケージへ対応付ける。
+        # pyfltr: allow-comment(判断の理由)
         executable = pathlib.Path(process.executable.removesuffix(" (deleted)"))
         try:
             relative = executable.resolve().relative_to(releases.resolve())
@@ -134,10 +136,11 @@ def _runs_outside(process: codex_processes.CodexProcess, releases: pathlib.Path)
 
 
 def _file_in_use(release: pathlib.Path) -> pathlib.Path | None:
-    """途中まで削除した版を作らないよう、消せない実行ファイルを消す前に探す。  pyfltr: allow-comment
+    """途中まで削除した版を作らないよう、消せない実行ファイルを消す前に探す。
 
     Windowsは、実行中の実行ファイルを書き込みで開くことを拒否する。所在を読めないプロセスが使うものも分かる。
     実行中の実行ファイルを含むディレクトリの改名は成功するため、改名では見分けられない（2026-12-23にWindows 11で確認）。
+    pyfltr: allow-comment(判断の理由)
     """
     for path in release.rglob("*"):
         if path.suffix.lower() not in {".exe", ".dll", ".node"} or not path.is_file():
@@ -191,6 +194,7 @@ def _selected_releases(root: pathlib.Path) -> dict[pathlib.Path, list[str]]:
     # 公式の整理（app-server-daemonのrelease_pruning.rsとinstall.shのprune_standalone_releases）は、
     # 稼働中のプロセスの有無によらず、selection-historyの2行目に記録した直前のパッケージを残す。
     # 1行目が選択中のパッケージを指さない古い記録では直前の選択が不明なので、公式と同じく整理しない。
+    # pyfltr: allow-comment(判断の理由)
     try:
         recorded = (root / "selection-history").read_text(encoding="utf-8").splitlines()[:2]
     except FileNotFoundError:
@@ -259,7 +263,7 @@ def _complete_release(release: pathlib.Path, *, package: str) -> bool:
 
 @contextlib.contextmanager
 def _install_lock(root: pathlib.Path, *, windows: bool) -> collections.abc.Generator[None]:
-    """公式install.lockを共有不可オープンまたはflockで保持する。"""
+    """公式install.lockを共有不可オープンまたはflockで保持する。 pyfltr: allow-comment(判断の理由)"""
     path = root / "install.lock"
     directory_lock = root / "install.lock.d"
     if any(candidate.is_symlink() or candidate.is_junction() for candidate in (path, directory_lock)):
@@ -268,7 +272,7 @@ def _install_lock(root: pathlib.Path, *, windows: bool) -> collections.abc.Gener
         raise _DeferredError("公式install.lock.dが使用中")
     if windows:
         # 公式install.ps1のFileShare.Noneと同じ共有モードを指定する。
-        # Linuxのctypes型情報にないWindows専用APIは、このOS分岐内で使用する。
+        # Linuxのctypes型情報にないWindows専用APIは、このOS分岐内で使用する。 pyfltr: allow-comment(判断の理由)
         kernel32 = ctypes.WinDLL(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
             "kernel32", use_last_error=True
         )
@@ -286,7 +290,7 @@ def _install_lock(root: pathlib.Path, *, windows: bool) -> collections.abc.Gener
         handle = create(str(path), 0xC0000000, 0, None, 4, 0x80, None)
         if handle == ctypes.c_void_p(-1).value:
             error = ctypes.get_last_error()  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
-            if error == 32:  # CreateFileWのERROR_SHARING_VIOLATION。
+            if error == 32:  # CreateFileWのERROR_SHARING_VIOLATION。 pyfltr: allow-comment(判断の理由)
                 raise _DeferredError("公式install.lockが使用中")
             raise OSError(f"公式install.lockを取得できない (Windows error {error})")
         close = kernel32.CloseHandle
@@ -304,7 +308,7 @@ def _install_lock(root: pathlib.Path, *, windows: bool) -> collections.abc.Gener
             try:
                 lock_operation(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError as error:
-                # fcntlのLOCK_NBはOSに応じてEACCESまたはEAGAINで競合を返す。
+                # fcntlのLOCK_NBはOSに応じてEACCESまたはEAGAINで競合を返す。 pyfltr: allow-comment(判断の理由)
                 if error.errno in {errno.EACCES, errno.EAGAIN}:
                     raise _DeferredError("公式install.lockが使用中") from error
                 raise

@@ -1,5 +1,3 @@
-"""証拠抽出の`--tool-calls`照会（`session_evidence_tool_calls.py`）を、`session_review_evidence.py`の起動で検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -19,7 +17,6 @@ from agent_toolkit._testing.session_evidence_support import (
 
 
 def test_custom_exec_preserves_opaque_input(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """Codexのfreeform入力を保持し、命令文字列から読了した資料を推定しない。"""
     script = 'await tools.exec_command({cmd: "cat /rules/read.md"});'
     transcript = _write_transcript(
         tmp_path,
@@ -50,7 +47,6 @@ def test_custom_exec_preserves_opaque_input(tmp_path: pathlib.Path, capsys: pyte
 def test_tool_calls_lists_main_and_delegate_calls_in_time_order(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """メイン、サブエージェントおよびCodex委譲先の呼び出しを、自己呼び出しを含めて時刻順に切り詰めずに返す。"""
     long_command = "echo " + "x" * 3000
     transcript = tool_call_session(tmp_path, monkeypatch, long_command)
     codex_record = f"codex:{TOOL_CALL_THREAD}"

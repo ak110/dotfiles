@@ -135,7 +135,6 @@ class _ScreenHarness:
     observations: retained.Observations
 
     async def prepare_values(self) -> None:
-        """試験の代役を登録した後の状態で、画面を開く前に監視を開始する。  pyfltr: allow-comment"""
         await self.observations.stop()
         await self.observations.start()
         while any(
@@ -198,7 +197,6 @@ async def _screen_harness_fixture(
 
 
 def _write_session_records(root: Path) -> None:
-    """Claude CodeとCodexのセッション記録を1件ずつ作成する。"""
     claude_path = root / "claude" / "projects" / "-home-aki-proj" / "11111111-2222-3333-4444-555555555555.jsonl"
     claude_path.parent.mkdir(parents=True, exist_ok=True)
     claude_path.write_text(

@@ -30,7 +30,7 @@
 `atk run-script agent-doc-changes -- --repo <対象worktree> <開始時点> <レビューHEAD> --review-risk`でリスクを調べる。
 低リスクの管理下文書と、他の文書に依存しない人間向けの誤字・整形だけの変更は直接確認できる。
 ただし外部送信文面・管理外文書・回答下書き・読者別根拠を求められた文書・可読性の是正は独立の担当へ渡す。
-`agents_server`の`start`で`subagent_md_path`に`reader-fit-review`を指定し、読者像ごとにまとめる。
+`agents_server`の`start`で`role`に`reader-fit-review`を指定し、読者像ごとにまとめる。
 1回に渡す量は、1人が全文を読み切れる量にする。
 先行の独立確認は比較元・対象・差分・判定範囲・読者要件が同じで未解決0件の組だけ引き継ぐ。
 再レビューでは変更の及ぶ未点検箇所も調べる。

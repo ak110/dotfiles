@@ -88,7 +88,6 @@ def fake_preflight_probes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def mock_hosted_runner(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Windowsの更新工程を模す既存テストは使い捨てrunner相当で実行する。"""
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("RUNNER_ENVIRONMENT", "github-hosted")
     monkeypatch.setenv("RUNNER_OS", "Windows")
@@ -195,7 +194,6 @@ def test_refuses_windows_upgrade_before_any_work_outside_hosted_windows(
 
 
 def test_blocked_windows_upgrade_does_not_offer_a_local_retry(tmp_path: pathlib.Path) -> None:
-    """公開CLIは続けてよい環境を示し、同じ危険な環境での再試行へ誘導しない。"""
     result = subprocess.run(
         [sys.executable, str(_SCRIPT), "--platform", "windows", "--repo", str(tmp_path)],
         env={**os.environ, "RUNNER_ENVIRONMENT": "self-hosted", "PYTHONIOENCODING": "utf-8"},
@@ -217,7 +215,6 @@ def test_old_python_pin_reports_command_timing(
     capsys: pytest.CaptureFixture[str],
     outcome: int | str,
 ) -> None:
-    """成功・子の失敗・起動失敗の所要を診断へ残し、子の出力と例外を保つ。"""
     ticks = iter((10.0, 10.25))
     monkeypatch.setattr(time, "perf_counter", lambda: next(ticks))
 
@@ -242,10 +239,6 @@ def test_old_python_pin_reports_command_timing(
 
 @pytest.fixture(name="chezmoi_bin", autouse=True)
 def _chezmoi_bin(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """検証が検証homeへ複製するchezmoiを、実ホームの外のディレクトリから`PATH`で解決できるようにする。
-
-    CIのpytestジョブにはchezmoiが無く、実機のchezmoiを複製の元にすると試験が実行環境に依存するため、偽の実行ファイルを置く。
-    """
     directory = tmp_path_factory.mktemp("chezmoi-bin")
     chezmoi = directory / "chezmoi"
     chezmoi.write_bytes(b"fake-chezmoi")
@@ -257,7 +250,6 @@ def _chezmoi_bin(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.M
 @pytest.mark.parametrize("level", ["WARNING", "ERROR", "CRITICAL"])
 @pytest.mark.parametrize("name", ["update-dotfiles.log", "update-dotfiles.log.1"])
 def test_update_warning_fails_even_when_command_succeeded(tmp_path: pathlib.Path, level: str, name: str) -> None:
-    """終了0で継続する警告も永続ログから検証失敗へ接続する。"""
     log = tmp_path / name
     log.write_text(f"2026-10-28 12:00:00 run=check {level} warmup failed\n", encoding="utf-8")
     with pytest.raises(upgrade.UpgradeCheckError, match="warmup failed"):
@@ -400,7 +392,6 @@ def test_update_info_log_succeeds(tmp_path: pathlib.Path) -> None:
 
 
 def test_expected_update_warnings_succeed(tmp_path: pathlib.Path) -> None:
-    """正常な更新の案内、隔離homeへ展開されたPATH項目、uvの複製切替は検証失敗にしない。"""
     missing = tmp_path / ".dotnet" / "tools"
     (tmp_path / "update-dotfiles.log").write_text(
         f"2026-10-28 12:00:00,000 run=check WARNING {_LEGACY_AGY_NOTICE}\n"
@@ -528,7 +519,6 @@ def test_upgrade_accepts_planned_codex_restart_notice(
     ],
 )
 def test_other_update_warnings_still_fail(tmp_path: pathlib.Path, message: str) -> None:
-    """個別に許容した出力以外の警告は、失敗を伝える案内や隔離home外のPATH項目を含めて検出する。"""
     (tmp_path / "update-dotfiles.log").write_text(f"2026-10-28 12:00:00,000 run=check WARNING {message}\n", encoding="utf-8")
     with pytest.raises(upgrade.UpgradeCheckError, match="警告以上"):
         upgrade.verify_update_logs(tmp_path)
@@ -556,7 +546,6 @@ def test_linux_upgrade_requires_shipped_hook_trust(tmp_path: pathlib.Path) -> No
 
 @pytest.mark.parametrize("message", ["plugin contents changed; hook approval required", "hook failed", "gcloud update failed"])
 def test_hook_trust_notice_keeps_other_warning_failures(tmp_path: pathlib.Path, message: str) -> None:
-    """承認案内と同居しても、実hook失敗や別ツールの警告は検出する。"""
     (tmp_path / "update-dotfiles.log").write_text(
         f"2026-10-28 12:00:00,000 run=check WARNING {_CODEX_TRUST_MESSAGE}\n"
         f"2026-10-28 12:00:00,000 run=check WARNING {message}\n",
@@ -582,7 +571,6 @@ def test_missing_update_log_fails(tmp_path: pathlib.Path) -> None:
 def test_public_upgrade_rejects_child_stderr_warning(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, platform_name: str
 ) -> None:
-    """公開更新が終了0でも子ツールの標準エラーの警告を検証失敗へ伝える。"""
     uv = tmp_path / "uv"
     uv.write_bytes(b"fake-uv")
     monkeypatch.setenv("UV", str(uv))
@@ -655,7 +643,6 @@ def _write_update_log(arguments: list[str]) -> None:
 
 
 def test_cli_outputs_japanese_when_default_stream_encoding_is_not_utf8() -> None:
-    """標準ストリームの文字コードがUTF-8でない環境でも日本語のCLI出力を維持する。"""
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "cp1252"
     result = subprocess.run(
@@ -712,8 +699,6 @@ def test_platform_entrypoint_selects_real_launcher(tmp_path: pathlib.Path, platf
 def test_upgrade_check_isolates_uv_tools_and_child_output(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, platform_name: str
 ) -> None:
-    """CIのtool配置を引き継がず、初期適用と更新へ隔離した配置とUTF-8を渡す。"""
-    # 検証homeへ置くuvは、pytestを起動したuv本体を指す`UV`から取る。
     uv_executable = os.environ.get("UV")
     assert uv_executable, "uv run経由でpytestを起動する"
     runner_temp = tmp_path / "runner-temp"
@@ -770,7 +755,6 @@ def test_upgrade_check_isolates_uv_tools_and_child_output(
             shared_bin = home / ".local" / "bin"
             codex_bin = home / ".local" / "share" / "codex" / "bin" if platform_name == "windows" else shared_bin
             assert env["CODEX_INSTALL_DIR"] == str(codex_bin)
-            # Windowsのinstallerが専用binを作成・置換できるよう、事前に作成しない。
             assert platform_name != "windows" or not codex_bin.exists()
             uv_name = "uv.exe" if platform_name == "windows" else "uv"
             assert (shared_bin / uv_name).is_file()
@@ -788,7 +772,6 @@ def test_upgrade_check_isolates_uv_tools_and_child_output(
                 assert launcher == herdr_bin / "herdr.exe"
                 visible_bins = list(dict.fromkeys((str(codex_bin), str(shared_bin), str(herdr_bin))))
             else:
-                # Linuxの消費側はAppDataを参照しないため、親の値を変更しない。
                 assert env["LOCALAPPDATA"] == os.environ["LOCALAPPDATA"]
                 assert env["APPDATA"] == os.environ["APPDATA"]
                 assert launcher == shared_bin / "herdr"
@@ -839,7 +822,6 @@ def test_upgrade_check_isolates_uv_tools_and_child_output(
 def _resolve_consumer_paths(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], platform_name: str
 ) -> tuple[pathlib.Path, pathlib.Path]:
-    """検証環境を受け取ったpost-applyの消費側が解決するHerdrランチャーとCodex可視binを返す。"""
     platform = types.SimpleNamespace(platform="win32" if platform_name == "windows" else "linux")
     with monkeypatch.context() as context:
         context.setattr(os, "environ", env)

@@ -1,5 +1,3 @@
-"""起動の候補を止めた理由の記録（`_common/stop_reasons.py`）の振る舞いを検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime

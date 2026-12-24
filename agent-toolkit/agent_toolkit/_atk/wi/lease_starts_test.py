@@ -11,7 +11,6 @@ from agent_toolkit._testing import git_repository
 def test_starts_since_reads_only_the_period_without_a_path_filter(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """期間の前の着手とほかのcommitは読まない。パスで絞ると全履歴の差分を調べて時間切れになる。  pyfltr: allow-comment"""
     notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main")
     for name, subject, at in (
         ("old.md", "chore: start processing 1 entry", 1_000),

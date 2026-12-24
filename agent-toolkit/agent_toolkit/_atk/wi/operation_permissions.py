@@ -1,9 +1,9 @@
-"""権限拒否された具体的な操作を、ユーザーの承認に基づいて許可する。  pyfltr: allow-comment
+"""権限拒否された具体的な操作を、ユーザーの承認に基づいて許可する。
 
 承認の出所には、モデルの入力に含まれる`answers`を除いた実回答を使う。
 許可は拒否時と同じ入力・範囲で、現在の実効設定が拒否時と同じ場合に限る。
 適用結果の`returned`は応答の到着だけを表し、業務処理の成否は別に確かめる。
-構造化欄のない旧UWIの回答は、保留中の1操作だけを指す場合に限り、1回だけ使う。
+構造化欄のない旧UWIの回答は、保留中の1操作だけを指す場合に限り、1回だけ使う。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -114,7 +114,6 @@ def _call(payload: dict[str, Any]) -> tuple[str, _Operation] | None:
 
 
 def observe_denial(payload: dict[str, Any]) -> None:
-    """ホストが返した拒否だけを記録する。記録したことを再試行の許可にはしない。"""
     if payload.get("hook_event_name") != "PermissionDenied":
         return
     session = payload.get("session_id")

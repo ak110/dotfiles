@@ -13,7 +13,6 @@ _HOOK_NOTICE_CANDIDATE_TAGS = frozenset({"block", "warn"})
 
 
 _HOOK_ORIGIN_MIN_MATCH_LENGTH = 20
-"""hook通知の本文どうしを前方一致で比較するときに一致を求める最小の文字数。短い定型句だけの一致で別の通知を同一視しないための下限とする。"""
 
 
 def _hook_notice_candidate_exclusion(tag: Any) -> str | None:
@@ -45,12 +44,6 @@ def _hook_originated_event(
     event: dict[str, Any],
     hook_notices: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
-    """hookが出力したと記録から判定できる失敗または警告を、hook通知の候補イベントへ変換して返す。
-
-    ツール失敗は本文が`<フック名> hook error:`で始まり、通知の標識が`block`または`warn`の区分を持つ場合に変換する。
-    警告は本文が同じセッションのhook通知の本文と一致する場合に、その通知の発生源と区分で変換する。
-    変換しない場合は`None`を返す。
-    """
     text = event.get("text")
     if not isinstance(text, str):
         return None
@@ -106,7 +99,6 @@ def _same_hook_notice_text(left: str, right: str) -> bool:
 
 
 def _same_hook_event(candidate_kind: str, event: dict[str, Any], notice: dict[str, Any]) -> bool:
-    """同じ記録位置の警告または失敗が構造化hook通知から生じたかを返す。"""
     text = event.get("text")
     notice_text = notice.get("text")
     if not isinstance(text, str) or not isinstance(notice_text, str):

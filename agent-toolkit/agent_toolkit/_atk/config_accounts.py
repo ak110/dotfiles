@@ -1,5 +1,3 @@
-"""アカウントごとの設定（共有設定の`account_settings`の表）の行の指定・更新と、端末に残る値の移行。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -13,7 +11,6 @@ from agent_toolkit._common.rejection import Check
 
 
 def account_target(account: str, key: str) -> str:
-    """`--account`の指定を、キーのengineに合う表の行のキーへ解決する。  pyfltr: allow-comment"""
     engine = _config_settings.ACCOUNT_SETTING_ENGINE.get(key)
     if engine is None:
         allowed = ", ".join(_config_settings.ACCOUNT_SETTING_ENGINE)
@@ -38,10 +35,9 @@ def account_target(account: str, key: str) -> str:
 
 
 def update_account_setting(account: str, key: str, value: str | None) -> bool:
-    """共有設定の`account_settings`の表で、行のキーを書き換え、内容が変わったかを返す。`None`なら消す。  pyfltr: allow-comment
-
-    表は全アカウントの値を1つのキーに持つため、同期と排他の内側で読んだ現在の表から書き換える。
+    """表は全アカウントの値を1つのキーに持つため、同期と排他の内側で読んだ現在の表から書き換える。
     同期前に読んだ表を書き戻すと、他の端末が先に保存した値を古い値へ戻してしまう。
+    pyfltr: allow-comment(判断の理由)
     """
     if value is not None:
         _config_settings.validate_mutable_setting(key, value)
@@ -63,9 +59,8 @@ def update_account_setting(account: str, key: str, value: str | None) -> bool:
 
 
 def save_payg_budgets(updates: dict[str, str]) -> tuple[dict[str, str], bool]:
-    """従量課金のアカウント名がある端末の週予算をその名前の行へ書き、残りの更新と変更の有無を返す。  pyfltr: allow-comment
-
-    既定値の0も行へ書く。行を消すと、端末ごとに残る古い週予算へ戻るためである。
+    """既定値の0も行へ書く。
+    行を消すと、端末ごとに残る古い週予算へ戻るためである。 pyfltr: allow-comment(判断の理由)
     """
     if not _config_settings.PAYG_BUDGET_KEYS & updates.keys():
         return updates, False
@@ -76,10 +71,6 @@ def save_payg_budgets(updates: dict[str, str]) -> tuple[dict[str, str], bool]:
 
 
 def _update_table(updated: Callable[[str], str]) -> bool:
-    """保存先の排他の内側で現在の`account_settings`を読み、`updated`で作った表を書く。  pyfltr: allow-comment
-
-    共有設定では同期（pull）の後に読むため、他の端末が先に保存した行や値を上書きしない。
-    """
     shared_path = config_shared_migration.shared_write_path()
     if shared_path is not None:
         return config_shared_migration.update_shared_settings(
@@ -93,7 +84,6 @@ def _update_table(updated: Callable[[str], str]) -> bool:
     with _config_settings.local_config_lock(local_path):
         saved = _config_settings.load_config_strict()
         local = _config_settings.local_setting_strings(saved)
-        # 書く先の端末の表から作る。Git管理でないprivate-notesの表から作ると端末の行を失う。  pyfltr: allow-comment
         table = updated(_config_settings.raw_mutable_setting("account_settings", local=local, shared={}))
         if saved.get("account_settings") == table:
             return False
@@ -102,13 +92,6 @@ def _update_table(updated: Callable[[str], str]) -> bool:
 
 
 def migrate_host_account_settings() -> list[str]:
-    """ホストの保存値として残るアカウントごとの設定を、このホストで観測したアカウントの行へ移す。  pyfltr: allow-comment
-
-    ホストの保存値は値の解決に使わないため、移さないとユーザーへ知らせずに既定値へ変わる。
-    端末の値はこのホストのアカウントの行へ、共有設定の値は表にある同じengineのすべての行とこのホストのアカウントの行へ移す。
-    行に同じキーの値があれば行の値を保つ。アカウントを観測していないengineの値は移さずに残す。
-    移した内容を`<キー>=<値> → <行のキー>`の形で返す。
-    """
     accounts = {engine: current_account(engine) for engine in _config_settings.ACCOUNT_SETTING_KEYS}
     movable = {key for key, engine in _config_settings.ACCOUNT_SETTING_ENGINE.items() if accounts[engine] is not None}
     local_path = _config_settings.config_file_path()

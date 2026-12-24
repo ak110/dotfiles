@@ -1,5 +1,3 @@
-"""独立した合成入力で候補・例外・母集団・失敗終了の公開CLI契約を検証する。"""
-
 import json
 import pathlib
 

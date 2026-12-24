@@ -1,10 +1,3 @@
-"""端末の設定ファイルに残る共通の値（リポジトリ登録の共通属性と共有キー）を、共有設定へ自動で移す。  pyfltr: allow-comment
-
-共有にない値は共有へ加え、共有に同じ対象があり値が違うときは、他の端末が既に使っている共有の値を残す。
-移した後の端末側には、リポジトリ登録の`path`・`process_loop`と端末ごとのキーだけを残す。
-共有へ書けないときは端末側の値を消さずに次の実行へ持ち越す。読む処理は共有の値を優先する合成で続ける。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -19,7 +12,6 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._atk import config_repository_readers, config_shared_migration
 
-# 失敗の原因は数分で解消しないことが多く、実行ごとの同期で遅くしないよう間隔を置く。  pyfltr: allow-comment
 _RETRY_SECONDS = 600
 _NOTICE_SECONDS = 14 * 24 * 3600
 
@@ -55,7 +47,6 @@ def _write_state(data: dict[str, Any]) -> None:
 
 
 def notices() -> list[dict[str, str]]:
-    """移行で採用しなかった値の記録を返す。設定画面が該当する登録・キーに表示する。  pyfltr: allow-comment"""
     now = time.time()
     return [
         notice
@@ -190,10 +181,6 @@ def _migrate_gemini_key() -> None:
 
 
 def migrate(*, suppress_repeats: bool = False) -> None:
-    """端末側の共通の値を共有設定へ移す。移せないときは理由を示して次の実行へ持ち越し、例外を送出しない。  pyfltr: allow-comment
-
-    `suppress_repeats`は常駐する入口（process-loop、`atk serve`）が指定し、前回と同じ失敗の理由を繰り返し表示しない。
-    """
     try:
         local = config_settings.load_config_strict()
         if "gemini_api_key" in local:
@@ -222,7 +209,6 @@ def migrate(*, suppress_repeats: bool = False) -> None:
     discarded: list[dict[str, str]] = []
     try:
         if plan.repositories or plan.overrides or plan.removed:
-            # 端末側の登録を分離形式へ書き換えるため、旧版の管理サービスが読まない状態を確かめる。  pyfltr: allow-comment
             config_repository_readers.require_compatible_readers("移行")
         config_shared_migration.update_shared_settings(shared_path, lambda shared: _merge_into_shared(plan, shared, discarded))
         _clean_local(plan, local)

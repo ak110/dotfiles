@@ -1,7 +1,3 @@
-"""Claude backendの子session追跡と自動再開を検証する。"""
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
-
 import asyncio
 import pathlib
 
@@ -9,7 +5,7 @@ import pytest
 
 from agent_toolkit._agents_server import resume_waits, state
 from agent_toolkit._common import session_registry
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
     ControlledClaudeClient,
     ResultMessage,
@@ -31,7 +27,7 @@ async def test_wait_defers_result_until_child_session_terminates(
     async with _manager(client, monkeypatch) as (manager, _backend):
         child_session_id = "child-wait"
         session = await _start(manager, tmp_path, monkeypatch)
-        session_registry.publish(child_session_id, state=session_registry.PublicationState.PENDING_RUNNING)
+        legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.PENDING_RUNNING)
         _emit_child_start(client, child_session_id)
         client.emit(ResultMessage(f"待機中: {child_session_id}"))
 
@@ -58,7 +54,7 @@ async def test_wait_keeps_child_until_registration_recovers(
             registry_path.parent.mkdir(parents=True, exist_ok=True)
             registry_path.write_text("{", encoding="utf-8")
         elif registry_state == "released":
-            session_registry.release(child_session_id, reason="retention_expired")
+            legacy_registry.release(child_session_id, reason="retention_expired")
         _emit_child_start(client, child_session_id)
         client.emit(ResultMessage(f"待機中: {child_session_id}"))
         await _await_state(lambda: session.awaiting_auto_resume)
@@ -87,7 +83,7 @@ async def test_wait_preserves_unobserved_child_sessions_until_all_terminate(
         terminal_session_id = f"child-terminal-{unobserved_state}"
         unobserved_session_id = f"child-{unobserved_state}"
         session = await _start(manager, tmp_path, monkeypatch)
-        session_registry.publish(terminal_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.publish(terminal_session_id, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         if unobserved_state == "unreadable":
             registry_path = session_registry.registry_directory() / f"{unobserved_session_id}.json"
             registry_path.parent.mkdir(parents=True, exist_ok=True)
@@ -101,7 +97,7 @@ async def test_wait_preserves_unobserved_child_sessions_until_all_terminate(
         await manager._advance_child_session_wait(session)
         assert not wait_task.done() and len(client.queries) == 1
         assert session.live_child_session_ids == {unobserved_session_id}
-        session_registry.publish(unobserved_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.publish(unobserved_session_id, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         await _await_state(lambda: len(client.queries) == 2)
         client.emit(ResultMessage("状態: completed\n結果: 孫session混在時の再開結果"))
         result = await wait_task
@@ -125,7 +121,7 @@ async def test_wait_tracks_new_unobserved_children_across_auto_resumes(
         second_terminal_session_id = "child-terminal-second"
         unreadable_session_id = "child-unreadable-second"
         session = await _start(manager, tmp_path, monkeypatch)
-        session_registry.publish(first_terminal_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.publish(first_terminal_session_id, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         _emit_child_start(client, first_terminal_session_id)
         _emit_child_start(client, missing_session_id)
         client.emit(ResultMessage(f"待機中: {missing_session_id}"))
@@ -134,10 +130,10 @@ async def test_wait_tracks_new_unobserved_children_across_auto_resumes(
         await _await_state(lambda: session.awaiting_auto_resume)
         await manager._advance_child_session_wait(session)
         assert len(client.queries) == 1 and not wait_task.done()
-        session_registry.publish(missing_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.publish(missing_session_id, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         await _await_state(lambda: len(client.queries) == 2)
 
-        session_registry.publish(second_terminal_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.publish(second_terminal_session_id, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         registry_path = session_registry.registry_directory() / f"{unreadable_session_id}.json"
         registry_path.parent.mkdir(parents=True, exist_ok=True)
         registry_path.write_text("{", encoding="utf-8")
@@ -147,7 +143,7 @@ async def test_wait_tracks_new_unobserved_children_across_auto_resumes(
         await _await_state(lambda: session.awaiting_auto_resume)
         await manager._advance_child_session_wait(session)
         assert len(client.queries) == 2 and not wait_task.done()
-        session_registry.publish(unreadable_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
+        legacy_registry.publish(unreadable_session_id, state=legacy_registry.PublicationState.RESULT_COMPLETED)
         await _await_state(lambda: len(client.queries) == 3)
 
         client.emit(ResultMessage("状態: completed\n結果: 連続自動再開後の結果"))
@@ -171,7 +167,7 @@ async def test_wait_response_keys_are_unchanged_with_child_sessions(
     async with _manager(client, monkeypatch) as (manager, _backend):
         child_session_id = "child-keys"
         session = await _start(manager, tmp_path, monkeypatch)
-        session_registry.publish(child_session_id, state=session_registry.PublicationState.PENDING_RUNNING)
+        legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.PENDING_RUNNING)
         _emit_child_start(client, child_session_id)
         client.emit(ResultMessage(f"待機中: {child_session_id}"))
 
@@ -195,13 +191,12 @@ async def test_live_claude_child_survives_notification_deadline(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """従来の通知期限を過ぎても生存中の子を待ち、子の終了後の最終結果を返す。"""
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 0.03)
     client = ControlledClaudeClient("claude-child-deadline")
     async with _manager(client, monkeypatch) as (manager, _backend):
         child_session_id = "child-deadline"
         session = await _start(manager, tmp_path, monkeypatch)
-        session_registry.publish(child_session_id, state=session_registry.PublicationState.PENDING_RUNNING)
+        legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.PENDING_RUNNING)
         _emit_child_start(client, child_session_id)
         client.emit(ResultMessage(f"待機中: {child_session_id}"))
 
@@ -218,7 +213,6 @@ async def test_unobserved_child_sessions_merge_into_existing_error(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """未観測の子を待機中に明示終了すると、既存の失敗内容へ未観測sessionを併合する。"""
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 0.03)
     client = ControlledClaudeClient("claude-child-error")
     async with _manager(client, monkeypatch) as (manager, _backend):

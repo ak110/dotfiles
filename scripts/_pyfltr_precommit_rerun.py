@@ -1,5 +1,3 @@
-"""前回の失敗した統合時検証から、今回のpytestへ渡す試験を限定する。  pyfltr: allow-comment"""
-
 import dataclasses
 import hashlib
 import importlib.metadata
@@ -15,12 +13,10 @@ import _pyfltr_precommit_selection as selection
 from agent_toolkit._common import json_lines
 from agent_toolkit._git import command as git_command
 
-# atk lane submitが、失敗後に直した候補の再実行で前回の実行記録（record.json）を渡す環境変数。  pyfltr: allow-comment
 PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
 INPUTS_LINE = "統合の検証: 入力の同定値 "
 LINT_REUSED_LINE = "統合の検証: 前回のlintを使う: "
 MARKED_STAGE_LINE = "統合の検証: 印付きの試験の段へ進む"
-# 変わると全試験の前提が変わるため、再実行を絞らずに全体を実行するファイル。  pyfltr: allow-comment
 _TEST_PREMISE_NAMES = frozenset({"pyproject.toml", "uv.lock", "conftest.py", ".python-version"})
 _TEST_PREMISE_PATHS = frozenset(
     {
@@ -31,11 +27,6 @@ _TEST_PREMISE_PATHS = frozenset(
 
 
 def inputs_identity() -> str:
-    """HEADの外にあり試験の結果を変えうる入力の同定値を返す。
-
-    pyfltrの全体設定の内容と、pyfltrとPythonのバージョンを含む。
-    pyfltr: allow-comment
-    """
     from pyfltr.config.model import default_global_config_path  # noqa: PLC0415
 
     digest = hashlib.sha256()
@@ -53,18 +44,9 @@ def inputs_identity() -> str:
 class _Narrowed:
     targets: list[str]
     marked: bool
-    """前回が印付きの試験の段で落ちた（本体のpytestは成功した）時に真。  pyfltr: allow-comment"""
 
 
 def narrowed_tests(root: pathlib.Path, previous: str | None, *, label: str) -> _Narrowed | None:
-    """前回の失敗した統合時検証から、今回のpytestへ渡す試験を返す。絞る条件を欠けば理由を示して`None`を返す。
-
-    前回（H1）がlintを通りpytestの試験の失敗だけで終わり、失敗ファイルを取り出せ、HEADの外の入力が同じで、
-    H1からHEADまでに試験の前提ファイルが変わっていないときだけ、前回の失敗ファイルとH1から変わった試験を返す。
-    HEADがH1から進んでいれば、常時対象の試験は呼び出し側が加える。
-    印付きの試験の段で落ちた時は、同じHEADなら呼び出し側がその段の失敗ファイルだけを実行する。
-    pyfltr: allow-comment
-    """
     if not previous:
         return None
     try:
@@ -128,8 +110,6 @@ def head(root: pathlib.Path) -> str:
 
 
 class _PyfltrRun(typing.TypedDict):
-    """前回の標準出力に並ぶpyfltrの1回の実行。各行はpyfltrが定める外部のJSONで、項目を固定しない。  pyfltr: allow-comment"""
-
     header: dict[str, typing.Any]
     commands: list[dict[str, typing.Any]]
     diagnostics: list[dict[str, typing.Any]]
@@ -137,11 +117,6 @@ class _PyfltrRun(typing.TypedDict):
 
 
 def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None, str]:
-    """前回の標準出力から失敗した試験ファイルとpytestのrun_idを返す。
-
-    取り出せなければ`None`と理由を返す。
-    pyfltr: allow-comment
-    """
     lines = json_lines.split_lines(output)
     identity = next((line[len(INPUTS_LINE) :] for line in lines if line.startswith(INPUTS_LINE)), None)
     if identity != inputs_identity():
@@ -177,7 +152,6 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
     if any(not run["summary"] or run["summary"].get("exit") != 0 for run in tests[:-1]):
         return None, "印付きの試験の段の前のpytestが成功していない"
     summary = pytest_run["summary"] or {}
-    # 長い実行では、経過を示す`running`の行が終了の行より先に並ぶ。  pyfltr: allow-comment
     command = next(
         (item for item in pytest_run["commands"] if item.get("command") == "pytest" and item.get("status") != "running"), None
     )
@@ -189,14 +163,14 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
         or command.get("rc") != 1
     ):
         return None, "前回のpytestが試験の失敗だけで完了していない（時間切れ・収集の失敗・異常終了を含む）"
-    # `truncated`は生の出力の抜粋にも付く。失敗の一覧を切り詰めた時だけ`diagnostics_total`を持つ。  pyfltr: allow-comment
     if "diagnostics_total" in (command.get("truncated") or {}):
         return None, "前回の失敗の一覧が切り詰められている"
     diagnostics = [item for item in pytest_run["diagnostics"] if item.get("command") == "pytest"]
     files = {item.get("file") for item in diagnostics}
     if not files or not all(isinstance(name, str) and name.endswith("_test.py") for name in files):
         return None, "前回の失敗した試験ファイルを取り出せない"
-    # 打ち切りで実行されなかった試験は失敗にも差分にも現れないため、上限に達した実行からは絞らない。  pyfltr: allow-comment
+    # 打ち切りで実行されなかった試験は失敗にも差分にも現れないため、上限に達した実行からは絞らない。
+    # pyfltr: allow-comment(判断の理由)
     limit = _maxfail(root)
     failures = sum(len(item.get("messages") or [None]) for item in diagnostics)
     if limit is not None and failures >= limit:
@@ -208,10 +182,6 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
 
 
 def _maxfail(root: pathlib.Path) -> int | None:
-    """pytestの設定と環境変数のaddoptsが指定する失敗の上限を返す。指定がなければ`None`。
-
-    pyfltr: allow-comment
-    """
     try:
         with (root / "pyproject.toml").open("rb") as stream:
             options = tomllib.load(stream).get("tool", {}).get("pytest", {}).get("ini_options", {}).get("addopts", [])

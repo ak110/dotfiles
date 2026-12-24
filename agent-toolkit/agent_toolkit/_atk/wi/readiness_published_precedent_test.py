@@ -1,5 +1,3 @@
-"""公開済みで反映後の観測だけが残る先行を持つ後続の着手可否を、ローカルGitで確かめる。  pyfltr: allow-comment"""
-
 import json
 import pathlib
 from typing import Any
@@ -19,7 +17,6 @@ _FOLLOWER = "20261201-000000-002.md"
 
 @pytest.fixture(name="commits")
 def _commits(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
-    """公開済みのcommitと、手元だけにあるcommitを返す。`next`の系統には、どちらも含まれない。  pyfltr: allow-comment"""
     path = git.init_repository(
         tmp_path / "one", initial_branch="main", origin=f"https://{_REPO}.git", files={"a": "0"}, commit_message="base"
     )
@@ -49,7 +46,6 @@ def _queue(notes: pathlib.Path, commit: str, *, prior_repo: str = _REPO, extra: 
 
 
 def _startable(notes: pathlib.Path) -> bool:
-    """全体の判定と、候補の表が使う対象ごとの判定が同じ結果になることも確かめる。  pyfltr: allow-comment"""
     whole = _FOLLOWER in readiness.calculate_readiness(notes, None).ready
     scopes = listing.configured_repo_snapshot(notes, config.resolve_configured_repositories())
     assert whole == any(_FOLLOWER in scope.readiness.ready for scope in scopes)
@@ -65,7 +61,6 @@ def test_follower_waits_for_an_unpublished_precedent(tmp_path: pathlib.Path, com
     notes = tmp_path / "notes"
     _queue(notes, commits[1])
     assert not _startable(notes)
-    # 公開された後は、同じプロセスのままで着手できるようになる。  pyfltr: allow-comment
     git.run_git(tmp_path / "one", "update-ref", "refs/remotes/origin/main", commits[1])
     assert _startable(notes)
 

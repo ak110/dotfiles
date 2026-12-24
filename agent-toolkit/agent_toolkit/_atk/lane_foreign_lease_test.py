@@ -1,7 +1,3 @@
-"""他会話リース（別ホスト・同一ホスト）の分離・縮小・回収・所有判定と、
-手動統合後の公開前検査整合を検証する。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -36,7 +32,6 @@ def _repo(tmp_path: pathlib.Path, *, with_origin: bool = False) -> pathlib.Path:
 
 
 def _mock_leases(monkeypatch: pytest.MonkeyPatch, holders: dict[str, tuple[str, str]]) -> None:
-    """WI名 -> (session, host) のリース表へ差し替える。  pyfltr: allow-comment"""
     now = datetime.datetime.now(datetime.UTC)
 
     def current(_notes: pathlib.Path, names: Any) -> dict[str, wi_lease.Holder]:
@@ -79,7 +74,6 @@ def test_remote_host_lease_allows_normal_shrink_and_guides_integrate(
     capsys: pytest.CaptureFixture[str],
     phase: str | None,
 ) -> None:
-    """完成条件1: 別ホストリース中の通常縮小と統合時の終了2案内を検証する。  pyfltr: allow-comment"""
     repo, created = _setup_two_wi_lane(tmp_path, monkeypatch, capsys, with_origin=True)
     worktree = pathlib.Path(created["worktree"])
     record_path = pathlib.Path(created["record_path"])
@@ -94,7 +88,6 @@ def test_remote_host_lease_allows_normal_shrink_and_guides_integrate(
     monkeypatch.setattr(lane_records.private_notes, "default_private_notes", lambda *_a, **_k: notes)
 
     if phase == "finalized":
-        # 未送信の最終化記録を持ち、かつ未統合コミットが先行している状態を再現する。  # pyfltr: allow-comment
         (worktree / "prev.txt").write_text("前回成果\n", encoding="utf-8")
         prev_head = git_repository.commit_all(worktree, f"前回成果\n\nWI: {_WI_A}")
         base_before = git_repository.git_output(repo, "rev-parse", "main")
@@ -129,21 +122,18 @@ def test_remote_host_lease_allows_normal_shrink_and_guides_integrate(
     local_host = wi_lease.host_name()
     _mock_leases(monkeypatch, {_WI_A: ("owner-session", local_host), _WI_B: ("remote-session", "other-host")})
 
-    # 外さずに統合（--check-only、--force --reason含む）すると終了2で縮小手順を案内する。  # pyfltr: allow-comment
     for extra in (("--check-only",), ("--check-only", "--force", "--reason", "test")):
         code, _res, stderr = _invoke(capsys, *_integration_args(created, repo, head), *extra)
         assert code == 2, stderr
         assert "別の会話が所有して処理中" in stderr
         assert "atk lane create" in stderr and "--wi" in stderr
 
-    # 別ホストリースWIを通常のcreate --wi <残り> でbranchを動かさずに外せる。  # pyfltr: allow-comment
     code, shrunk, stderr = _create_lane(capsys, repo, "--wi", _WI_A)
     assert code == 0 and shrunk["reused"] is True, stderr
     assert git_repository.git_output(worktree, "rev-parse", "HEAD") == head
     saved = json.loads(record_path.read_text(encoding="utf-8"))
     assert saved["wis"] == [_WI_A]
 
-    # 外した後は残りのWIを統合できる。  # pyfltr: allow-comment
     code, integrated, stderr = _invoke(capsys, *_integration_args(created, repo, head))
     assert code == 0 and integrated["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
@@ -156,7 +146,6 @@ def test_all_remote_host_leases_can_be_deleted_with_discard_or_force_but_kept_no
     capsys: pytest.CaptureFixture[str],
     flag: str,
 ) -> None:
-    """完成条件2: 別ホスト全WIリース時のdelete --discard/--force回収と通常delete保持を検証する。  pyfltr: allow-comment"""
     _repo_path, created = _setup_two_wi_lane(tmp_path, monkeypatch, capsys)
     _mock_leases(monkeypatch, {_WI_A: ("remote-1", "other-host"), _WI_B: ("remote-2", "other-host")})
 
@@ -175,7 +164,6 @@ def test_local_host_foreign_lease_requires_force_and_idle_worktree_to_shrink(
     capsys: pytest.CaptureFixture[str],
     phase: str | None,
 ) -> None:
-    """完成条件3: 同一ホスト他会話リース時の保護と稼働なし--force縮小を検証する。  pyfltr: allow-comment"""
     repo, created = _setup_two_wi_lane(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(created["worktree"])
     record_path = pathlib.Path(created["record_path"])
@@ -193,7 +181,6 @@ def test_local_host_foreign_lease_requires_force_and_idle_worktree_to_shrink(
     local_host = wi_lease.host_name()
     _mock_leases(monkeypatch, {_WI_A: ("owner-session", local_host), _WI_B: ("other-local-session", local_host)})
 
-    # 通常の縮小・discard・force deleteはいずれも拒否する。  # pyfltr: allow-comment
     code, _res, stderr = _create_lane(capsys, repo, "--wi", _WI_A)
     assert code == 2 and "--force" in stderr
     code, kept, _stderr = _invoke(capsys, "delete", "--lane", _LANE, "--discard")
@@ -201,16 +188,13 @@ def test_local_host_foreign_lease_requires_force_and_idle_worktree_to_shrink(
     code, kept_f, _stderr = _invoke(capsys, "delete", "--lane", _LANE, "--force")
     assert code == 1 and "別の会話が所有して処理中" in kept_f["retained"][0]["reason"]
 
-    # 新--wiに他会話リースが残る場合は--forceでも拒否する。  # pyfltr: allow-comment
     code, _res, stderr = _create_lane(capsys, repo, "--wi", _WI_B, "--force")
     assert code == 2 and "別の会話が所有するWIが残る" in stderr
 
-    # 作業ツリーが稼働中なら--force縮小も拒否する。  # pyfltr: allow-comment
     monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: "別の担当が稼働中")
     code, _res, stderr = _create_lane(capsys, repo, "--wi", _WI_A, "--force", "--reason", "縮小理由")
     assert code == 2 and "稼働中" in stderr
 
-    # 稼働がなければ--force --reasonでbranchを動かさずに外せる。  # pyfltr: allow-comment
     monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: None)
     code, shrunk, stderr = _create_lane(capsys, repo, "--wi", _WI_A, "--force", "--reason", "縮小理由")
     assert code == 0 and shrunk["reused"] is True, stderr
@@ -226,7 +210,6 @@ def test_shrink_rejected_during_unfinished_integration(
     capsys: pytest.CaptureFixture[str],
     phase: str,
 ) -> None:
-    """統合途中のレーンからは別ホストリースでも縮小できない。  pyfltr: allow-comment"""
     repo, created = _setup_two_wi_lane(tmp_path, monkeypatch, capsys)
     record_path = pathlib.Path(created["record_path"])
     rec = json.loads(record_path.read_text(encoding="utf-8"))
@@ -243,7 +226,6 @@ def test_ownership_and_snapshot_ignore_remote_host_leases(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """別ホストが一部・全WIをリースしてもlane_wi_ownershipとsnapshotの所有判定から外れない。  pyfltr: allow-comment"""
     _repo_path, created = _setup_two_wi_lane(tmp_path, monkeypatch, capsys)
     record = json.loads(pathlib.Path(created["record_path"]).read_text(encoding="utf-8"))
     callers = frozenset({"owner-session"})
@@ -251,16 +233,13 @@ def test_ownership_and_snapshot_ignore_remote_host_leases(
 
     _mock_leases(monkeypatch, {_WI_A: ("owner-session", local_host), _WI_B: ("remote", "other-host")})
     assert lane_records.lane_wi_ownership(record, callers)[0] == "owned"
-    assert lane_records.owned_lane_wis(record, callers) == [_WI_A, _WI_B]
 
     _mock_leases(monkeypatch, {_WI_A: ("remote-1", "other-host"), _WI_B: ("remote-2", "other-host")})
     assert lane_records.lane_wi_ownership(record, callers)[0] == "owned"
-    assert lane_records.owned_lane_wis(record, callers) == [_WI_A, _WI_B]
     assert loop_snapshot._active_wis({**record, "integration": {"phase": "prepared"}}, callers, set()) == [_WI_A, _WI_B]
 
     _mock_leases(monkeypatch, {_WI_A: ("other-local", local_host)})
     assert lane_records.lane_wi_ownership(record, callers)[0] == "foreign"
-    assert lane_records.owned_lane_wis(record, callers) is None
     assert loop_snapshot._active_wis({**record, "integration": {"phase": "prepared"}}, callers, set()) is None
 
 
@@ -269,7 +248,6 @@ def test_manual_integration_report_force_passes_check_lane_publication(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """完成条件4: 手作業統合後のlane report --forceでcheck-lane-publicationが通ることを検証する。  pyfltr: allow-comment"""
     repo, created = _setup_two_wi_lane(tmp_path, monkeypatch, capsys, with_origin=True)
     base_oid = git_repository.git_output(repo, "rev-parse", "refs/remotes/origin/main")
     worktree = pathlib.Path(created["worktree"])
@@ -317,7 +295,6 @@ def test_manual_integration_report_force_passes_check_lane_publication(
 
 
 def test_another_user_on_the_same_host_is_a_foreign_place(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """同じホスト名でも別のOSユーザーの所有は、手元の会話でなく別の場所の所有として数える。  pyfltr: allow-comment"""
     here = place.current()
     now = datetime.datetime.now(datetime.UTC)
     owners = {

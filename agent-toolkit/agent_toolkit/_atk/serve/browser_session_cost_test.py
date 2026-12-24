@@ -28,7 +28,6 @@ pytestmark = [pytest.mark.browser]
 
 
 def _priced_records(root: Path) -> None:
-    """親の算出額はnative子を含み、別プロセスのCodexだけを追加する入力を用意する。"""
     parent = next((root / "claude" / "projects").glob("*/*.jsonl"))
     child = parent.with_suffix("") / "subagents" / "agent-first.jsonl"
     delegate = next((root / "codex" / "sessions").rglob("*.jsonl"))
@@ -249,7 +248,6 @@ async def test_opening_another_record_aborts_pending_cost(screen_harness: _Scree
             return
         held.set()
         await release.wait()
-        # 中止済みの要求は継続できないため、継続の失敗は無視する。
         with contextlib.suppress(playwright.async_api.Error):
             await route.continue_()
 

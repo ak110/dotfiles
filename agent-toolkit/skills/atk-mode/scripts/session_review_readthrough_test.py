@@ -1,5 +1,3 @@
-"""公開の準備から全体像と詳細の記録位置へ到達できる契約を検証する。"""
-
 import json
 import pathlib
 
@@ -10,7 +8,6 @@ from agent_toolkit._testing.session_evidence_support import write_subagent
 
 
 def test_prepare_keeps_all_records_as_compact_flow(tmp_path: pathlib.Path, capsys) -> None:
-    """候補に限定せずメインと委譲先の目的・操作量・失敗を概要へ残す。"""
     command = "echo " + "x" * 2500 + "中間の操作" + "y" * 6500 + "末尾の操作"
     output = "z" * 3999 + "\n保存先: /results/success.txt"
     transcript = _write_transcript(
@@ -147,7 +144,6 @@ def test_prepare_keeps_all_records_as_compact_flow(tmp_path: pathlib.Path, capsy
     ],
 )
 def test_prepare_summarizes_native_and_agy_successful_operations(tmp_path: pathlib.Path, capsys, entries) -> None:
-    """通常のツール結果以外の実行記録も入力と位置を個別行へ載せ、結果本文を除く。"""
     transcript = _write_transcript(tmp_path, entries)
     work = tmp_path / "work"
     work.mkdir()

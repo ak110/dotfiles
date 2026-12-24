@@ -25,7 +25,6 @@ def fixture_notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pa
 
 
 def _edit(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], argv: list[str]) -> str:
-    """編集を実行して終了コード0を確かめ、標準出力を返す。  pyfltr: allow-comment"""
     capsys.readouterr()
     with pytest.raises(SystemExit) as exc_info:
         atk.main(argv, home=tmp_path)

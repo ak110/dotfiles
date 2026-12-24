@@ -12,7 +12,6 @@ from agent_toolkit._common import environment_usage, file_lock, plugin_environme
 
 
 def _process_references() -> tuple[list[str], list[str]]:
-    """同じアカウントのプロセスが参照するパスと、参照を読めなかったプロセスの説明を返す。  pyfltr: allow-comment"""
     references: list[str] = []
     unreadable: list[str] = []
     username = psutil.Process().username()
@@ -23,12 +22,14 @@ def _process_references() -> tuple[list[str], list[str]]:
             except psutil.AccessDenied:
                 # 所有者を読めないのは他アカウントやシステムのプロセスであり、同じアカウントの参照の根拠にならない。
                 # 不確実扱いにすると、Windowsでは常に存在するこれらのプロセスのために回収が一度も成立しない。
+                # pyfltr: allow-comment(判断の理由)
                 continue
             if owner != username or process_identity.terminated(process):
                 continue
             command = process.cmdline()
             references.extend(command)
             # 名前で起動したPythonではargvと実体のどちらにも有効化した仮想環境が出ない。
+            # pyfltr: allow-comment(外部制約)
             if (
                 command
                 and (name := Path(command[0]).name) == command[0]
@@ -36,7 +37,7 @@ def _process_references() -> tuple[list[str], list[str]]:
                 and (active := process.environ().get("VIRTUAL_ENV"))
             ):
                 references.append(active)
-            # 公開launcherは環境内Pythonの絶対パスをargv[0]へ渡す。
+            # 公開launcherは環境内Pythonの絶対パスをargv[0]へ渡す。 pyfltr: allow-comment(判断の理由)
             try:
                 references.append(process.exe())
             except psutil.AccessDenied as error:
@@ -58,7 +59,7 @@ def _describe_unreadable(process: psutil.Process, error: Exception) -> str:
 
 
 def _contended(error: OSError) -> bool:
-    """他のプロセスが排他を持つための失敗か。WindowsのLockFileExは`ERROR_LOCK_VIOLATION`で返す。  pyfltr: allow-comment"""
+    """WindowsのLockFileExは`ERROR_LOCK_VIOLATION`で返す。 pyfltr: allow-comment(外部制約)"""
     return isinstance(error, BlockingIOError) or getattr(error, "winerror", None) == 33
 
 
@@ -96,13 +97,11 @@ def _release_reason(target: Path, sources: object, environment: Mapping[str, str
 class CleanupResult(TypedDict):
     path: str
     status: Literal["retained", "deferred", "deleted", "failed"]
-    """`deferred`は使用中か確かめられず次回へ回したもの、`failed`は回収の途中で失敗し対応が要るもの。  pyfltr: allow-comment"""
     sources: object
     reason: NotRequired[str]
 
 
 def cleanup(required: Sequence[Path], environment: Mapping[str, str], *, python_executable: Path) -> list[CleanupResult]:
-    """環境ごとの保持・回収理由を返す。個別失敗は他の対象の回収を妨げない。"""
     directory = plugin_environment.runtime_data(environment) / "environments"
     required_set = {path.absolute() for path in required}
     references, unreadable = _process_references()
@@ -128,7 +127,6 @@ def cleanup(required: Sequence[Path], environment: Mapping[str, str], *, python_
             if unreadable:
                 row.update(status="deferred", reason=f"使用中か確認できない（{'、'.join(unreadable)}）")
                 continue
-            # prepareと同じinodeの即時排他を取り、構築中の環境も保護する。
             with target.with_name(target.name + ".prepare-lock").open("a+b") as preparation:
                 try:
                     file_lock.acquire_lock(preparation, blocking=False)

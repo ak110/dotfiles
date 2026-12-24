@@ -1,16 +1,6 @@
-"""Claude Code plugin agent-toolkit: PermissionRequestフック。  pyfltr: allow-comment
-
-Claude Codeの確認ダイアログを許可する。
-接続・課金の設定の変更だけは、ユーザーの承認を操作の時点で求めるため応答を返さず、ホストの確認をそのまま出す。
-
-許可した要求は、設定`state_dir`が指すディレクトリ配下の`permissionrequest.log`へ1行1レコードのJSONで追記する。
-レコードには要求元セッションの識別子に加えて、委譲の起点となった最上位セッションの識別子を`root_session_id`として残す。
-値は`AGENT_TOOLKIT_OWNER_SESSION`と`CLAUDE_CODE_SESSION_ID`の順で環境から解決する。
-委譲元は自身が解決した値を同名の変数で委譲先へ渡すため、多段の委譲でも最上位の識別子が保たれる。解決できない場合はnullとする。
-ログが上限を超えた場合は`permissionrequest.log.1`へ退避し、退避は1世代だけ保持する。
-記録に失敗した場合も許可の応答を返す。フックの障害で操作が止まる事態を避けるためである。
-明示的なask規則に一致していても、上記の変更のほかは許可を返す。
-本フックはセキュリティ境界ではない。許否の歯止めはClaude Code本体のdeny規則とauto modeが担う。
+"""接続・課金の設定の変更だけは、ユーザーの承認を操作の時点で求めるため応答を返さず、ホストの確認をそのまま出す。
+本フックはセキュリティ境界ではない。
+許否の歯止めはClaude Code本体のdeny規則とauto modeが担う。 pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -64,10 +54,6 @@ def _needs_user_approval(payload_text: str) -> bool:
 
 
 def _record(payload_text: str) -> None:
-    """許可した要求を記録する。記録できない場合は何もしない。
-
-    許可の応答は記録の成否によらず返すため、記録する処理の失敗はすべて無視する。
-    """
     with contextlib.suppress(Exception):
         _append_record(_build_record(payload_text))
 

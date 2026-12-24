@@ -19,8 +19,6 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _write_entries,
 )
 from agent_toolkit._testing.serve_browser_mermaid_support import MERMAID_CDN_URL, route_mermaid
-
-# pytestがテストの引数名で参照するfixtureを、このモジュールへ登録する。
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
@@ -30,6 +28,8 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _serve,
     _shift_click_default_prevented,
+    retry_pressed,
+    watch_retry_presses,
 )
 
 pytestmark = [
@@ -256,7 +256,6 @@ async def test_initial_plan_restore_preserves_earlier_selection(
         if not select_during_initial_fetch:
             await route.fulfill(response=response)
         else:
-            # 選択変更で中断した初回本文はブラウザーへ再配信できない場合がある。 pyfltr: allow-comment
             with contextlib.suppress(playwright.async_api.Error):
                 await route.fulfill(response=response)
         fulfilled.set()
@@ -343,7 +342,6 @@ async def test_later_file_selection_wins_when_first_response_arrives_last(
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHarness) -> None:
-    """再同期が先行しても、選択状態とツールバーの操作可否を保つ。"""
     harness = screen_harness
     await harness.page.goto(harness.base_url + "/plans")
     await playwright.async_api.expect(harness.page.locator("#preview h1")).to_have_text("初回")
@@ -384,7 +382,6 @@ async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHa
     second_path.write_text("# 再同期後\n\n更新後の内容\n", encoding="utf-8")
     stat = second_path.stat()
     os.utime(second_path, (stat.st_atime, stat.st_mtime + 1))
-    # ウィンドウのフォーカス復帰時と同じ処理で強制再同期を起動する。
     async with harness.page.expect_response("**/api/plans/files"):
         await harness.page.evaluate("() => window.dispatchEvent(new Event('focus'))")
     assert second_request_count == 1
@@ -427,7 +424,6 @@ async def test_root_warnings_distinguish_hosts_and_sources(multi_root_harness: _
     assert serve_plans.NEW_SOURCE_ID not in await warnings.inner_text()
 
 
-# 見出しの操作群（コピー・先頭へ・末尾へ）のボタンを行ごとに並べ、同じ行で隣り合うボタンの間隔を返す。 pyfltr: allow-comment
 _TOOLBAR_GAPS_SCRIPT = """toolbar => {
   const rects = [...toolbar.querySelectorAll('button')].filter(button => button.getClientRects().length)
     .map(button => button.getBoundingClientRect());
@@ -441,7 +437,6 @@ _TOOLBAR_GAPS_SCRIPT = """toolbar => {
 async def test_plan_masthead_actions_are_one_evenly_spaced_group(
     screen_harness: _ScreenHarness, width: int, height: int
 ) -> None:
-    """計画の見出しのコピー・先頭へ・末尾へは1つの操作群として等間隔に並ぶ。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": height})
     await page.goto(screen_harness.base_url + "/plans")
@@ -474,7 +469,6 @@ async def test_change_during_a_list_read_is_shown_by_the_next_read(screen_harnes
     resync = "window.dispatchEvent(new Event('focus'))"
     await page.evaluate(resync)
     await read.wait()
-    # pyfltr: allow-comment 2回目の取り直しが一覧の要求まで進んでから、1回目の応答を返す。
     async with page.expect_response("**/api/plans/root-status"):
         await page.evaluate(resync)
     await page.wait_for_timeout(100)
@@ -484,7 +478,6 @@ async def test_change_during_a_list_read_is_shown_by_the_next_read(screen_harnes
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_notice_during_the_first_read_keeps_the_displayed_plan(screen_harness: _ScreenHarness) -> None:
-    """本文の取得中に届いた変更通知が、同じ本文を描き直して読む位置を戻さない。  pyfltr: allow-comment"""
     page = screen_harness.page
     screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
     started, release = asyncio.Event(), asyncio.Event()
@@ -503,7 +496,6 @@ async def test_notice_during_the_first_read_keeps_the_displayed_plan(screen_harn
     await started.wait()
     async with page.expect_response("**/api/plans/files"):
         await serve_plans.schedule_broadcast(screen_harness.plans_state)
-    # 再取得が、最初の取得の終わりを待つ所まで進める。  # pyfltr: allow-comment
     await page.evaluate(
         """() => new Promise(resolve => {
             globalThis.previewDraws = 0;
@@ -527,6 +519,35 @@ _READING_POSITION = "document.querySelector('#screen-plans main').scrollTop"
 _NEXT_FRAME = "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
 
 
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_retry_after_a_failure_keeps_the_reading_position(screen_harness: _ScreenHarness, width: int) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 長い本文\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    await page.set_viewport_size({"width": width, "height": 800})
+    await page.goto(screen_harness.base_url + "/plans")
+    await page.locator("#files .file").filter(has_text="plan.md").first.click()
+    expect = playwright.async_api.expect
+    await expect(page.locator("#preview h1")).to_have_text("長い本文")
+    await page.evaluate(f"() => {{ {_READING_POSITION} = 1500; }}")
+
+    async def fail(route: playwright.async_api.Route) -> None:
+        if await retry_pressed(page):
+            await route.continue_()
+        else:
+            await route.fulfill(status=503, body="一時失敗")
+
+    await page.route("**/api/plans/file?*", fail)
+    await watch_retry_presses(page)
+    await serve_plans.schedule_broadcast(screen_harness.plans_state)
+    notice = page.locator("#update-status")
+    await expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
+    await notice.get_by_role("button", name="再取得").click()
+    await expect(notice).to_be_hidden()
+    await page.evaluate(_NEXT_FRAME)
+    assert await page.evaluate(_READING_POSITION) == 1500
+
+
 async def _hold(route: playwright.async_api.Route, started: asyncio.Event, release: asyncio.Event) -> None:
     started.set()
     await release.wait()
@@ -544,7 +565,6 @@ async def test_changed_plan_keeps_the_position_read_while_it_was_fetched(screen_
     started, release = asyncio.Event(), asyncio.Event()
     await page.route("**/api/plans/file?*", lambda route: _hold(route, started, release))
 
-    # 書きかけの短い本文では送った位置が切り詰められるため、完成した本文へ一度に置き換える。 pyfltr: allow-comment
     updated = screen_harness.root / "plan.md.new"
     updated.write_text("# 更新\n\n" + "段落\n\n" * 200, encoding="utf-8")
     updated.replace(screen_harness.plan_path)
@@ -665,7 +685,6 @@ async def test_plan_updated_behind_the_list_does_not_move_the_reader_later(scree
         await screen_harness.notify_file_update(f"# {heading}\n\n" + "段落\n\n" * 200)
         await playwright.async_api.expect(page.locator("#preview h1")).to_have_text(heading)
         await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
-        # 広い幅では、選び直さなくても本文が一覧の横に出る。 pyfltr: allow-comment
         await page.set_viewport_size({"width": 1280, "height": 800})
         await page.evaluate(_NEXT_FRAME)
         assert await page.evaluate(_READING_POSITION) == 0

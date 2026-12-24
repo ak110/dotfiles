@@ -1,11 +1,3 @@
-"""Claude Code・Antigravityの実行中の記録の読み取りと、アシスタント直前ターンの抽出。
-
-hookの全量・増分読取は`read_transcript_bytes`、待機の末尾観測は`read_transcript_tail_signature`が担う。
-両方とも本モジュールに置き、hook側は判定と待機を扱う。
-
-pyfltr: allow-comment
-"""
-
 import json
 import os
 import pathlib
@@ -17,7 +9,6 @@ from agent_toolkit._common.compaction_copies import RowHistory
 from agent_toolkit._common.json_lines import split_joined_line, split_lines
 
 SEND_TO_USER_TOOL_SUFFIX = "__send_to_user"
-"""agent-toolkitのMCPが登録する`send_to_user`ツールの名前の末尾。ホストごとの前置名は判定に使わない。"""
 
 
 def queued_prompt_text(prompt: object) -> str | None:
@@ -47,11 +38,6 @@ def queued_delegation_delivery(attachment: dict[str, typing.Any]) -> str | None:
 
 
 def read_transcript_bytes(transcript_path: str, *, offset: int = 0) -> bytes | None:
-    """記録を`offset`のバイト位置から末尾まで読む。
-
-    読み取りに失敗した場合（空文字列パス・存在しないパス・OSエラーを含む）と、記録が`offset`より短い場合は
-    `None`を返す。後者は記録の置き換えなどで以前に観測した位置が失われたことを示す。
-    """
     try:
         with pathlib.Path(transcript_path).open("rb") as stream:
             if offset:
@@ -69,7 +55,6 @@ def _signature_metadata(metadata: os.stat_result) -> tuple[int, int, int, int, i
 
 
 def read_transcript_tail_signature(path: str, *, max_bytes: int) -> tuple[tuple[int, int, int, int, int], bytes] | None:
-    """パス属性の失敗は例外、観測中の不成立はNoneで伝え、待機側が即時の全量読取と再読を区別する。  pyfltr: allow-comment"""
     expected = _signature_metadata(os.stat(path))
     try:
         with pathlib.Path(path).open("rb") as stream:
@@ -95,15 +80,6 @@ class TranscriptSnapshot(typing.NamedTuple):
 
 
 def read_transcript_snapshot(transcript_path: str) -> TranscriptSnapshot | None:
-    """記録を物理行の位置を保った行リストとして読み込み、読み取りに失敗した場合はNoneを返す。
-
-    途切れた断片と完全な記録が改行なしで連結された行は、断片を除いた後半の記録を同じ位置に置く。
-    断片がUTF-8の多バイト文字の途中で途切れていても他の行を読めるよう、UTF-8の解釈は行ごとに行う。
-    圧縮で書き直された行は`lines`にだけ残し、`entries_by_line`へ入れない。
-    解釈できない行は、置換文字で偶然JSONとして成立しないよう空文字列とし、利用側の解析対象から外す。
-
-    pyfltr: allow-comment
-    """
     data = read_transcript_bytes(transcript_path)
     if data is None:
         return None
@@ -148,10 +124,9 @@ def read_transcript_entries(transcript_path: str) -> list[dict]:
 
 def visible_text_blocks(content: typing.Any) -> list[str]:
     """Assistant messageの`content`から、ユーザーへ届いた本文を出現順に返す。
-
     `text`ブロックに加えて、`send_to_user`の呼び出しの`message`を、その呼び出しの位置の本文として扱う。
-    ツール呼び出しより前の地の文はAPIが要約へ置き換えることがあり、原文どおり届ける内容はこのツールの入力で運ぶためである。
-    名前の前置部分はmoduleの登録が決めるため、末尾の一致で判定する。
+    ツール呼び出しより前の地の文はAPIが要約へ置き換えることがあり、原文どおり届ける内容はこのツールの入力で運
+    ぶためである。 pyfltr: allow-comment(外部制約)
     """
     if not isinstance(content, list):
         return []

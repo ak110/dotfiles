@@ -1,17 +1,8 @@
-"""網羅検査ごとの対象ファイルと、CIが動かす範囲の一覧。  pyfltr: allow-comment
-
-候補のCI（`.github/workflows/ci.yaml`の`interleaving`）は、変更に当たる検査の`candidate`を動かす。
-毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-full`）は、候補のCIに収まらない全範囲（`audit`）を動かす。
+"""毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-full`）は、候補のCIに収まらない全範囲（`audit`）を動かす。
 対象のファイルを足す・改名する・消す変更では、同じ変更でこの一覧を直す。
-検査の内容と手元での実行は、`.claude/skills/<名前>-interleavings/SKILL.md`にある。
-網羅検査の実行枠はホストに1つで、pytestの終了まで放されない。
-そこで`run --full`は、全範囲（`audit`）の重いシナリオを、10分ほどを目安に区切って別のpytestで動かす。
-合間に、待っている別の検査を通す。
-細かく分けるほど枠に並び直す回数が増え、自分の終わりが遅れるため、短いシナリオは何件かずつまとめる。
+そこで`run --full`は、全範囲の重いシナリオを何件かずつ区切って別のpytestで動かし、合間に、待っている別の検査を通す。
 シナリオを足すうちに長くなっても枠を持ち続けないよう、全範囲には区切らない指定を設けない。
-この起動の外側で枠を取ると合間に譲れない。
-そのため、`atk run-command`などで包んでも外側は枠を取らない（`agent_toolkit._common.short_pytest`）。
-`select`と`audit-names`は依存を入れる前のjobで動くため、標準ライブラリだけを使う。
+`select`と`audit-names`は依存を入れる前のjobで動くため、標準ライブラリだけを使う。 pyfltr: allow-comment(連動先)
 """
 
 import argparse
@@ -28,32 +19,21 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 @dataclasses.dataclass(frozen=True)
 class Run:
-    """pytestの1回の起動。  pyfltr: allow-comment"""
-
     tests: tuple[str, ...]
     variable: tuple[str, str] | None = None
-    """検査の範囲を選ぶ環境変数の名前と値。なければ通常の範囲で動く。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
 class SectionedRun(Run):
-    """重いシナリオを区切って、別々のpytestで動かす起動。  pyfltr: allow-comment"""
-
     heavy_per_section: int = dataclasses.field(kw_only=True)
-    """1回のpytestで動かす重いシナリオの数。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
 class Check:
-    """1つの網羅検査。  pyfltr: allow-comment"""
-
     name: str
-    """スキルの名前から末尾の`-interleavings`を除いた名前。  pyfltr: allow-comment"""
     targets: tuple[str, ...]
-    """変えたらこの検査を動かすファイル（リポジトリ相対）。検査のファイルも含む。  pyfltr: allow-comment"""
     candidate: tuple[Run, ...]
     audit: tuple[SectionedRun, ...] = ()
-    """候補のCIに収まらない全範囲。空なら`candidate`が全範囲である。  pyfltr: allow-comment"""
 
 
 _SERVER = "agent-toolkit/agent_toolkit/_agents_server"
@@ -205,6 +185,8 @@ CHECKS = (
         "runner-agent",
         targets=(
             "agent-toolkit/agent_toolkit/_common/agents_db.py",
+            "agent-toolkit/agent_toolkit/_common/agents_db_reads.py",
+            "agent-toolkit/agent_toolkit/_common/agents_db_storage.py",
             "agent-toolkit/agent_toolkit/_common/agents_replies.py",
             f"{_SERVER}/runner.py",
             f"{_SERVER}/runner_answers.py",
@@ -252,7 +234,6 @@ def _select_since(base: str) -> list[str]:
 
 
 _NO_TESTS = 5
-"""選んだ試験が1件もないときのpytestの終了コード。  pyfltr: allow-comment"""
 
 
 def _pytest(arguments: list[str], environment: dict[str, str], *, collect: bool = False) -> subprocess.CompletedProcess[str]:
@@ -263,7 +244,6 @@ def _pytest(arguments: list[str], environment: dict[str, str], *, collect: bool 
 
 
 def _run_sections(tests: list[str], environment: dict[str, str], size: int) -> bool:
-    """重いシナリオを`size`件ずつ、残りを1回で動かし、全部の成否を返す。  pyfltr: allow-comment"""
     collected = _pytest(["-m", "heavy_scenario", *tests], environment, collect=True)
     if collected.returncode not in (0, _NO_TESTS):
         print(collected.stdout)
@@ -276,7 +256,6 @@ def _run_sections(tests: list[str], environment: dict[str, str], size: int) -> b
         print(f"区切り {number}/{total}: {' '.join(arguments)}", flush=True)
         started = time.monotonic()
         code = _pytest(arguments, environment).returncode
-        # 残りが1件もないのは正常だが、集めた重いシナリオが動かないのは誤りである。  pyfltr: allow-comment
         passed &= code == 0 or (code == _NO_TESTS and number == total)
         print(f"区切り {number}/{total}: 終了{code}、枠の待ちを含めて{time.monotonic() - started:.0f}秒", flush=True)
     return passed

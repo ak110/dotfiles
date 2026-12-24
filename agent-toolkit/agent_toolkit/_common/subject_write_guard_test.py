@@ -182,7 +182,6 @@ def test_symlink_escaping_the_workspace_is_denied(work: pathlib.Path) -> None:
 def test_hook_command_runs_isolated_and_prints_deny(
     work: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`agent_toolkit`を持たない共有依存環境のPythonからも、隔離した起動で判定を返す。  pyfltr: allow-comment"""
     monkeypatch.setattr(sys, "executable", str(dependency_only_python.create(tmp_path / "environment")))
     settings = subject_write_guard.claude_settings([work])
     [entry] = settings["hooks"]["PreToolUse"]

@@ -1,5 +1,3 @@
-"""セッション振り返りの試験（session_review_evidence_claude_answers_test）。"""
-
 from __future__ import annotations
 
 import pathlib
@@ -10,7 +8,6 @@ from agent_toolkit._testing.helpers import _write_transcript
 
 
 def test_claude_question_answers_become_one_user_event_in_insertion_order(tmp_path: pathlib.Path) -> None:
-    """Claudeの質問回答だけを質問順の単一userイベントへ変換する。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -188,7 +185,6 @@ def test_claude_answer_ignores_non_string_annotation_notes(tmp_path: pathlib.Pat
     ],
 )
 def test_claude_ignores_non_string_answer_maps(tmp_path: pathlib.Path, answers: object) -> None:
-    """文字列辞書ではないClaude answersからユーザー判断を捏造しない。"""
     transcript = _write_transcript(
         tmp_path,
         [

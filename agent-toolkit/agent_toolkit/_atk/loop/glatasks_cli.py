@@ -1,9 +1,3 @@
-"""`atk wi process-loop glatasks`。定期の回を待たずに、GLATasksの取り込みを始める。  pyfltr: allow-comment
-
-件数はこのプロセスで調べ、未着手がある時だけスーパーバイザーへ渡す（0件でオーケストレーターを起こさないため）。
-始められない時は何も記録せず、次の定期の回を遅らせない。
-"""
-
 from __future__ import annotations
 
 import json
@@ -20,7 +14,6 @@ REFUSED = 2
 
 
 def _refusal(directory: pathlib.Path) -> tuple[str, str] | None:
-    """この場所で始められない理由と、次の操作。  pyfltr: allow-comment"""
     if not all(glatasks.configured_settings()):
         return (
             "GLATasks連携が未設定のため、取り込みを始められない",
@@ -49,7 +42,6 @@ def _refusal(directory: pathlib.Path) -> tuple[str, str] | None:
 
 
 def _handed(directory: pathlib.Path) -> str | None:
-    """前の回がまだ済んでいない時の知らせ。ファイル、状態の順に読む。  pyfltr: allow-comment"""
     requested = glatasks_request.read(directory) is not None
     state = state_file.read(directory) or {}
     if requested or any(item.get("periodic") == glatasks_request.JOB for item in state.get("pending") or ()):
@@ -68,7 +60,6 @@ def _start(directory: pathlib.Path) -> int:
     try:
         payload = {"status": "ok", "url": url, **glatasks.list_open_tasks(url, list_name)}
     except glatasks.GlatasksAuthError as error:
-        # 連携は場所ごとなので、例外の本文にある場所を示さない案内は、場所を示す次の操作へ替える。  # pyfltr: allow-comment
         outcome.report_failure(
             redact_secrets(str(error).partition("。")[0]),
             next_action=f"{publisher.here()}のatk serveの設定画面にある「GLATasks OAuth連携」で連携してから、やり直す",

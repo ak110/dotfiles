@@ -1,5 +1,3 @@
-"""統合時検証の再実行の絞り込みと、不安定な試験・止まった試験の表示を確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -18,7 +16,6 @@ from agent_toolkit._testing.lane_support import _create, _invoke
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
-# lintと試験の2段を持つ検証。前回の記録を受けたら、成功したlintを省いて試験だけをやり直す。  pyfltr: allow-comment
 _TWO_STAGES = """
 import json, os, pathlib, sys
 calls = pathlib.Path(sys.argv[1])
@@ -96,7 +93,6 @@ def test_failed_tests_are_read_from_pytest_vitest_and_pyfltr(tmp_path: pathlib.P
 def test_summary_shows_exit_code_of_each_verification_on_failure_and_success(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """統合の出力だけで、検査ごとの終了コードを統合自体の終了コードと分けて読める。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     calls = tmp_path / "calls"
@@ -117,7 +113,6 @@ def test_summary_shows_exit_code_of_each_verification_on_failure_and_success(
 def test_summary_tells_empty_range_apart_from_project_verification_that_ran(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """候補と統合先の中身が同じで差分が空なら、差分は検査なしと示し、検査の終了コードは別の行に示す。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     calls = tmp_path / "calls"

@@ -196,7 +196,6 @@ async function openReferencedWi(filename, origin) {
   open.type = 'button';
   open.textContent = 'このWIを開く';
   open.className = 'button-primary';
-  // pyfltr: allow-comment 読み込みを終えるまで押せなくし、場所だけを残して読み込みの前後で本文の高さを変えない。
   open.inert = true;
   const footer = document.createElement('footer');
   footer.className = 'dialog-footer ui-dialog-footer';
@@ -239,7 +238,6 @@ async function openReferencedWi(filename, origin) {
     }
     layer.append(dialog);
   }
-  // 重ねて開いた参照は、CSSが深さで親の枠（アンカー）を選び、同じ範囲から少しずらして置く。 pyfltr: allow-comment
   if (parent) dialog.dataset.depth = String(Math.min(6, Number(parent.dataset.depth ?? 0) + 1));
   childDialogs.push(dialog);
   dialog.showModal();
@@ -255,7 +253,6 @@ async function openReferencedWi(filename, origin) {
         parts.set(part.id, part);
         part.removeAttribute('id');
       }
-      // pyfltr: allow-comment 参照の枠は狭いため、メタデータは見出しと値を1行に並べて詰める。
       parts.get('detail-metadata').dataset.layout = 'inline-items';
       parts.set('detail-filename', titleFilename);
       parts.set('detail-state', titleState);

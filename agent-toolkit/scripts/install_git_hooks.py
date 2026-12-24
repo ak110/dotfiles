@@ -1,4 +1,4 @@
-"""公式Codexの実行環境へ固定パスのcommit検査を導入する。pyfltr: allow-comment"""
+"""公式Codexの実行環境へ固定パスのcommit検査を導入する。"""
 
 import argparse
 import os

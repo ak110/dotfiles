@@ -27,7 +27,6 @@ def relative(current: str | None, direction: str, levels: tuple[str, ...]) -> st
 
 
 def catalog_levels(model: str, catalog: Iterable[Mapping[str, Any]]) -> tuple[str, ...]:
-    """Codex model/listの該当モデルの受理値だけを使う。"""
     for item in catalog:
         if item.get("model") == model or item.get("id") == model:
             values = item.get("supportedReasoningEfforts", [])
@@ -58,7 +57,7 @@ def fetch_agy_models(key: str = "") -> model_catalog.Catalog:
         creationflags=antigravity_cli.CAPTURED_CREATIONFLAGS,
     )
     if result.returncode:
-        # CLIの診断原文には認証情報が入る場合があるため、失敗の種類だけを伝える。  # pyfltr: allow-comment
+        # CLIの診断原文には認証情報が入る場合があるため、失敗の種類だけを伝える。 pyfltr: allow-comment(判断の理由)
         authentication = re.search(r"auth|log[ -]?in|sign[ -]?in|unauthorized|401|403", result.stderr, re.IGNORECASE)
         raise next_action.ActionableError(
             f"agy modelsが終了{result.returncode}" + ("（認証を確認できない）" if authentication else ""),
@@ -69,7 +68,8 @@ def fetch_agy_models(key: str = "") -> model_catalog.Catalog:
             ),
         )
     models: model_catalog.Catalog = {}
-    # agent-toolkit/agent_toolkit/_common/effort.py：Antigravity CLIのモデル指定：2026年9月18日  # pyfltr: allow-comment
+    # agent-toolkit/agent_toolkit/_common/effort.py：Antigravity CLIのモデル指定：2026年9月18日
+    # pyfltr: allow-comment(判断の理由)
     for line in result.stdout.splitlines():
         slug, tab, _label = line.strip().partition("\t")
         if not tab or not slug or any(character.isspace() for character in slug):
@@ -88,7 +88,6 @@ def agy_models() -> model_catalog.Catalog:
 
 
 def cli_levels(engine: str, model: str | None) -> tuple[str, ...]:
-    """Claudeの既知モデル、またはCLIが公開するモデル一覧から受理値を求める。"""
     if not model:
         raise ValueError("モデルが未設定のためeffortの段を確認できない")
     if engine == "codex":
@@ -108,7 +107,6 @@ def cli_levels(engine: str, model: str | None) -> tuple[str, ...]:
 
 
 def opencode_variants(model: str) -> tuple[str, ...]:
-    """上下の順序が定義されていないvariantも直接指定できる。  pyfltr: allow-comment"""
     command = ["opencode", "models", model.split("/", 1)[0], "--verbose"]
     result = process_tree.run_with_timeout(
         command, capture_output=True, encoding="utf-8", errors="replace", check=True, timeout=20

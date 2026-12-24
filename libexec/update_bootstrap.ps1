@@ -48,7 +48,6 @@ try {
         Write-UpdateError 'uvの導入: Ctrl+Cで中断できます。'
         $env:UV_INSTALL_DIR = Split-Path -Parent $UvPath
         $env:UV_NO_MODIFY_PATH = '1'
-        # 自己更新補助と同じ公式の導入経路を使う。
         $installer = 'Invoke-RestMethod -Uri https://astral.sh/uv/install.ps1 -TimeoutSec 120 | Invoke-Expression'
         [void](Invoke-UpdateInstallStage 'uvの導入' 300 'powershell.exe' @('-NoProfile', '-Command', $installer))
     }
@@ -112,7 +111,6 @@ try {
             $pythonDeferred = $true
             Write-UpdateError ("管理Pythonの更新を見送りました（連続${count}回）: $detail。導入済みの管理Pythonで続行し次回再試行します。")
         } else {
-            # 止めたメディアリモコンは、post-applyの工程か、更新を終える各層の共通の再開が起動し直す。  pyfltr: allow-comment
             if ($locking.Count) { Set-UpdateStoppedMarker 'media-remote' }
             Invoke-PytoolsMediaRemoteStop -Processes $locking
             $code = Invoke-UpdateStage '管理Pythonの更新' continue 900 $UvPath @('python', 'install', $requirement)
@@ -124,7 +122,6 @@ try {
         $script:bootstrapFailures += @{title='管理Pythonの更新'; detail="$_"}
         Write-UpdateError ("管理Pythonの更新を完了できませんでした: $_。導入済みの管理Pythonで続行し、次回起動時に再試行します。")
     }
-    # 前回の更新が始めたuvの整理がキャッシュを排他している間も待たないよう、キャッシュを使わずに解決する。
     Write-UpdateError '管理Pythonの検索: Ctrl+Cで中断できます。'
     $findCode = Invoke-UpdateStage '管理Pythonの導入' abort 60 $UvPath @('python', 'find', '--no-cache', '3.15') -Probe
     if ($findCode -ne 0) {
@@ -144,7 +141,6 @@ try {
     Write-UpdateError ("$_")
     exit 1
 } finally {
-    # Ctrl+Cの後にcmd.exeがバッチを打ち切ると、cmd側の再開まで届かないため、ここでも再開する。  pyfltr: allow-comment
     if (-not $script:bootstrapCompleted) {
         try {
             Write-UpdateStoppedResumeResult (Invoke-UpdateStoppedResume)
@@ -154,7 +150,6 @@ try {
     }
     if ($script:stageInterrupted) {
         Write-DeferredUvDiagnostic
-        # -Fileで起動した専用ホストは、停止したパイプラインのexitだけでは0を返す場合がある。
         if (-not $MyInvocation.Line) { $Host.SetShouldExit(130) }
         exit 130
     }

@@ -34,9 +34,9 @@ WI保存前に独立担当が原要求との一致・実現可能性・過剰制
 
 ## 起動
 
-`agents_server`の`start`で`subagent_md_path`に`wi-draft-review`を指定して起動する。
+`agents_server`の`start`で`role`に`wi-draft-review`を指定して起動する。
 
-`agents_server.start`（`subagent_md_path: "wi-draft-review"`、`cwd`: 対象リポジトリ）へ`要求原本`・`原稿`（または`方針`）を渡す。
+`agents_server.start`（`role: "wi-draft-review"`、`cwd`: 対象リポジトリ）へ`要求原本`・`原稿`（または`方針`）を渡す。
 
 ## 検収と修正
 

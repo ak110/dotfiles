@@ -5,7 +5,7 @@ import functools
 import inspect
 import logging
 import typing
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
@@ -43,12 +43,13 @@ from agent_toolkit._agents_server.session_errors import (
     start_not_created_evidence,
     stated_next_action,
 )
-from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, StartMode, schema_text
+from agent_toolkit._agents_server.tool_arguments import Argument
+from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, schema_text
+from agent_toolkit._common import agents_server_tools
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
-_START_MODES = typing.get_args(StartMode)
 _WAITING_STATUS = {
     "collect_handoff": ("running",),
     "kill": ("starting", "running"),
@@ -58,7 +59,6 @@ _WAITING_STATUS = {
 
 
 def _start_input_error(error: ActionableError) -> bool:
-    # 同じActionableErrorでも起動の失敗はあるため、入力の検査が送出する型に限る。 pyfltr: allow-comment
     return isinstance(error, (LaunchInputError, StartInputError))
 
 
@@ -85,7 +85,6 @@ def _exception_result(tool: str, error: BaseException) -> tool_call_metrics.Resu
 
 
 def _unexpected_error_type(error: BaseException) -> str:
-    """SDKが包んだ`ToolError`をたどり、予期しない失敗の元の例外の型名を返す。  pyfltr: allow-comment"""
     while isinstance(error, ToolError) and error.__cause__ is not None:
         error = error.__cause__
     return type(error).__name__
@@ -238,15 +237,14 @@ class _InitializationLoggingSendStream(ObjectSendStream[SessionMessage]):
 
 
 def _unexpected_error_next_action(error: Exception) -> str:
-    """共通の例外型でない例外へ、失敗の種類に応じた次の操作を返す。"""
     if isinstance(error, SessionInitializationTimeoutError):
         return (
             "ホストのCLI（`claude`・`codex`・`agy`・`opencode`）の認証を確かめ、原因を解消して同じ工程で起動し直す。"
             "原因はエラー本文のdiagnosticと、session_idが分かる場合は`atk agents logs <session_id>`で調べる"
         )
     # Claude Agent SDKの例外（CLIの未導入、接続失敗、プロセス異常）はbackendが包まずに届くため、型の所属で同じ分類にする。
+    # pyfltr: allow-comment(外部制約)
     if isinstance(error, DelegateBackendError) or type(error).__module__.startswith("claude_agent_sdk"):
-        # 利用上限などCLIの導入と認証では解消しない原因は、backendが原因に応じた次の操作を例外へ持たせる。
         specific = getattr(error, "next_action", None)
         if isinstance(specific, str) and specific:
             return specific
@@ -267,7 +265,6 @@ def _unexpected_error_next_action(error: Exception) -> str:
 
 
 def _error_result(text: str, error: BaseException) -> CallToolResult:
-    """誤り応答。起動の不成立の構造があれば、本文を読まずに区別できるよう構造化欄に載せる。  pyfltr: allow-comment"""
     detail: dict[str, Any] = {}
     if (failure := start_failure(error)) is not None:
         detail[START_FAILURE_KEY] = failure
@@ -341,15 +338,14 @@ class AgentsServerMCP(MCPServer[None]):
             structured_output,
         )
 
-    def require_when(self, tool: str, condition: dict[str, Any], required: dict[str, Any]) -> None:
-        # 検査は引数のモデルと各ツールが持ち、条件は呼び出し前に読まれる案内とする。 pyfltr: allow-comment
-        # Claude APIは最上位のallOf・anyOf・oneOfを拒否するため、最上位のif/then1組に限る。 pyfltr: allow-comment
+    def hide_arguments(self, tool: str, arguments: Sequence[Argument]) -> None:
         registered = self._tool_manager.get_tool(tool)
         assert registered is not None, tool
-        registered.parameters = {**registered.parameters, "if": condition, "then": required}
+        hidden = {item.name for item in arguments if item.hidden}
+        properties = {name: value for name, value in registered.parameters["properties"].items() if name not in hidden}
+        registered.parameters = {**registered.parameters, "properties": properties}
 
     def confirm_start_argument_boundary(self) -> None:
-        """SDKがstartの本体を呼ぶ前に行う引数検証だけを、担当未生成の境界とする。  pyfltr: allow-comment"""
         registered = self._tool_manager.get_tool("start")
         assert registered is not None
         metadata = registered.fn_metadata
@@ -363,7 +359,6 @@ class AgentsServerMCP(MCPServer[None]):
         metadata.arg_model = type(argument_model.__name__, (argument_model,), {"model_validate": validate_arguments})
 
     async def call_local_tool(self, name: str, arguments: Mapping[str, Any]) -> CallToolResult:
-        """接続と会話のmanagerを使わないツールを、接続を経る呼び出しと同じ検査と誤りの形で呼ぶ。  pyfltr: allow-comment"""
         try:
             return typing.cast(CallToolResult, await self.call_tool(name, dict(arguments)))
         except ToolError as error:
@@ -378,18 +373,14 @@ class AgentsServerMCP(MCPServer[None]):
         instance = logging_config.current_server_instance()
         if instance is None:
             return None
-        schema = self._tool_input_schema(params.name)
-        tool = params.name if schema is not None else "未登録"
-        declared = (schema or {}).get("properties", {})
-        ignored = sum(1 for key in params.arguments or {} if key not in declared) if schema is not None else 0
+        registered = self._tool_manager.get_tool(params.name)
+        tool = params.name if registered is not None else "未登録"
+        accepted = registered.fn_metadata.arg_model.model_fields if registered is not None else {}
+        ignored = sum(1 for key in params.arguments or {} if key not in accepted) if registered is not None else 0
         mode = None
         if tool == "start":
             arguments = params.arguments or {}
-            if "mode" not in arguments:
-                mode = "省略"
-            else:
-                value = arguments["mode"]
-                mode = value if isinstance(value, str) and value in _START_MODES else "その他"
+            mode = "引き継ぎ" if arguments.get("handoff_from") else agents_server_tools.start_mode(tool, arguments) or "その他"
         return tool_call_metrics.Call.start(instance, tool, mode, ignored)
 
     async def _call_registered_tool(

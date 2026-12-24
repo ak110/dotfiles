@@ -1,8 +1,5 @@
-"""配布元から削除されたファイル/ディレクトリを削除する汎用モジュール。
-
-chezmoiは配布元から削除されたファイルをdestination側から自動削除しないため、
-過去に配布して不要になったファイルを追従して削除する仕組みを提供する。
-各関数は`failures`を渡すと、検査と削除の失敗を警告の代わりにそこへ加えて残りの項目を続ける。
+"""chezmoiは配布元から削除されたファイルをdestination側から自動削除しないため、過去に配布して不要になったファイルを追従
+して削除する仕組みを提供する。 pyfltr: allow-comment(外部制約)
 """
 
 import dataclasses
@@ -33,7 +30,6 @@ class RemovedPathIfContent:
 
 
 def _report_failure(failures: list[str] | None, message: str) -> None:
-    """検査または削除の失敗を`failures`へ加える。`failures`がない場合は警告として記録して処理を続ける。"""
     if failures is None:
         logger.info("%s（スキップして続行した）", message, extra=log_format.SHOW)
     else:
@@ -41,14 +37,6 @@ def _report_failure(failures: list[str] | None, message: str) -> None:
 
 
 def cleanup_paths(base_dir: Path, relative_paths: Iterable[Path], *, failures: list[str] | None = None) -> int:
-    """`base_dir` 配下から `relative_paths` に列挙されたパスを安全に削除する。
-
-    シンボリックリンクを辿って `base_dir` 外を削除しないよう、削除前にresolve後のパスが
-    `base_dir` 配下に収まることを確認する。
-
-    Returns:
-        実際に削除した件数（存在しないパスはカウントしない）。
-    """
     if not base_dir.exists():
         return 0
     base_resolved = base_dir.resolve()

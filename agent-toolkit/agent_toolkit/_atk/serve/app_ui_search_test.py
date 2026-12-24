@@ -53,7 +53,6 @@ process.stdout.write(JSON.stringify({
 
 
 def test_assets_keep_choices_when_repos_request_fails() -> None:
-    """候補の取得に失敗しても既存の選択肢と選択値を壊さない。"""
     result = _run_node_ui(
         """
 fetchHandler = async () => {
@@ -140,7 +139,6 @@ process.stdout.write(JSON.stringify({
 
 
 def test_assets_ignore_error_from_stale_repo_candidate_request() -> None:
-    """失効した候補要求の失敗で最新候補とエラー領域を上書きしない。"""
     result = _run_node_ui(
         """
 let finishAdopted;

@@ -1,6 +1,7 @@
-"""コンテナーの書込可能なroot bind mountの検査。  pyfltr: allow-comment
+"""コンテナーの書込可能なroot bind mountの検査。
 
 ホストへroot所有の生成物を残した事例による。正当なroot実行も続けられるよう警告にとどめ、イメージの既定USERは照会しない。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -176,5 +177,5 @@ def _warn_container_root_bind_mount(command: str) -> str | None:
                 writable |= fields.get("type") == "bind" and not readonly
         if not writable or user is not None and user.split(":", 1)[0] not in {"root", "0"}:
             continue
-        return _llm_notice(CONTAINER_WRITABLE_HOST_MOUNT, tag=_WARN_TAG, subject=command, removable_cause=True)
+        return _llm_notice(CONTAINER_WRITABLE_HOST_MOUNT, tag=_WARN_TAG, subject=command)
     return None

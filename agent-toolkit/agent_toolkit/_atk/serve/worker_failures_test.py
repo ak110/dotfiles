@@ -1,5 +1,3 @@
-"""WI登録と明示同期の要求がロック競合に遭った時の応答とサーバーログ。"""
-
 import asyncio
 import json
 import os
@@ -68,7 +66,6 @@ async def test_disconnected_worker_reports_lock_holder(
                 await connection.disconnect()
         finally:
             proceed.set()
-        # 同じ実行枠を使う次の要求が応答すれば、切断した要求の同期処理は終わっている。
         assert (await client.post("/api/entries", json=_ADD)).status_code == 409
 
     assert "Task exception was never retrieved" not in caplog.text

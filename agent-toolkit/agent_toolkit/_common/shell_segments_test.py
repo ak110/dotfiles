@@ -1,8 +1,3 @@
-"""agent-toolkit/agent_toolkit/_common/shell_segments.py のテスト。
-
-実行位置の抽出とセグメント分割（heredoc本文の扱いを含む）の挙動を検証する。
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -39,7 +34,6 @@ _TOOLKIT_PREFIX = "agent-" + "toolkit"
 def test_shell_execution_target_separates_option_values_and_positional_data(
     options: list[str], expected: tuple[str, str] | None
 ) -> None:
-    """シェルの引数仕様に従って実行対象を選び、本文の後ろのデータを再走査しない。"""
     assert shell_execution_target(["/bin/bash", *options]) == expected
 
 
@@ -69,7 +63,6 @@ def test_shell_specific_options_are_not_assumed_for_posix_shells() -> None:
 def test_runtime_resolution_preserves_mode_and_argument_boundaries(
     argv: list[str], kind: str, tokens: tuple[str, ...], directories: tuple[str, ...]
 ) -> None:
-    """値・モジュール・通常引数を混ぜず、起動方式とcwdの指定を消費側へ渡す。"""
     result = resolve_execution_segment(argv, runtime_options=True)
     assert result.resolved and result.tokens == tokens
     assert result.invocation_kind == kind and result.directories == directories

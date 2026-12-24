@@ -1,5 +1,3 @@
-"""Claudeのユーザー・project・local設定の所在を共有する。"""
-
 from __future__ import annotations
 
 import json

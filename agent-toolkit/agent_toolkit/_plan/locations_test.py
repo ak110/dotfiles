@@ -1,5 +1,3 @@
-"""計画ファイルの保存先の解決、参照表記とパスの検証（`_plan/locations.py`）を検証する。"""
-
 import datetime
 import os
 import pathlib
@@ -333,7 +331,6 @@ def test_portable_plan_file_rejects_escape_or_command_substitution(
     tmp_path: pathlib.Path,
     value: str,
 ) -> None:
-    """可搬表記がroot外または任意のコマンド置換を指す場合は拒否する。"""
     with pytest.raises(ValueError):
         _plan_file.resolve_plan_file(value, private_notes=tmp_path / "private-notes")
 

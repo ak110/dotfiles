@@ -1,5 +1,3 @@
-"""review tableの契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -19,7 +17,6 @@ __all__ = ["_isolated_home"]
 
 
 def test_locked_update_does_not_create_sidecar_lock(tmp_path: pathlib.Path) -> None:
-    """行追加の排他は、ロック格納先へロックを置く。"""
     path = tmp_path / "review.tsv"
     table.init(path)
     table.add(path, "1", _TRACK, "module.py:10", "修正が必要")
@@ -31,7 +28,6 @@ def test_locked_update_does_not_create_sidecar_lock(tmp_path: pathlib.Path) -> N
 
 
 def test_lock_path_is_stable_for_same_target(tmp_path: pathlib.Path) -> None:
-    """ロックパスは同じ表へ同じ値を返し、別の表とは共有しない。"""
     first = tmp_path / "sample.plan-review.tsv"
     second = tmp_path / "sample.exec-review.tsv"
 
@@ -121,7 +117,6 @@ def test_respond_updates_only_reviewee_columns(tmp_path: pathlib.Path) -> None:
 
 
 def test_respond_rejects_response_and_reason_together(tmp_path: pathlib.Path) -> None:
-    """対応内容と対応不要理由の同時指定を拒否する。"""
     path = tmp_path / "review.tsv"
     table.init(path)
     table.add(path, "1", _TRACK, "module.py:10", "修正が必要")
@@ -196,7 +191,6 @@ def test_start_gate_preserves_existing_table_and_initializes_only_missing_table(
 def test_cli_lock_is_created_under_state_lock_dir(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`atk review-table`のロックは状態ディレクトリ配下の`locks/`に作成され、`~/.claude`配下には作成されない。"""
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))

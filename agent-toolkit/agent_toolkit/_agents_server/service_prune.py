@@ -1,16 +1,5 @@
-"""古い版が起動した管理サービスを終わらせ、終了済みの世代の情報と使い終わった隔離領域を片付ける。  pyfltr: allow-comment
-
-この版は管理サービスを使わない。受付先には毎回SIGTERMを送り、持っている担当が終わってから自分で終わらせる（`_end_acceptor`）。
-受付先でない世代は次のとおり止める。
-
-update-dotfilesの後処理から呼ぶ。まず各世代に終了を求め、終了しない世代は外から読める情報だけで使用中かを判定し、
-使用中でなければSIGTERM、続いてSIGKILLで止める。世代の応答（保持する会話や資源）や、外から読めないメモリ内だけの状態は
-残す理由にしない（2026-12-21のユーザーの指示。旧版や応じない世代が何日も残り、手で止めるまで資源を使い続けた）。
-残すのは、現行の受付、子プロセスか外部からの接続を持つ世代、登録簿に実行中か自動再開を待つ担当（`terminal`が偽）を持つ世代、
-ファイルに公開していない結果を持つ世代と、これらを確かめられない世代である。
-SIGTERMとSIGKILLのそれぞれの直前に、同じPIDと起動時刻であること、受付先でないこと、上の残す条件に当たらないことを
-世代索引の排他の内側で確かめ、退役の印を付けてから照合した同じプロセスへ送るため、
-停止までの間に受付の予約・公開・復元が対象を受付先へ戻すことはない。
+"""世代の応答（保持する会話や資源）や、外から読めないメモリ内だけの状態は残す理由にしない（2026-12-21のユーザーの指示。
+旧版や応じない世代が何日も残り、手で止めるまで資源を使い続けた）。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -44,19 +33,15 @@ _SIGNAL_WAIT_SECONDS = 10.0
 _CONNECTION_SETTLE_SECONDS = 1.0
 _SERVICE_SCRIPT = ("_agents_server", "service.py")
 _ISOLATED_QUIET_SECONDS = 600.0
-"""隔離領域を削除する前に、領域内のファイルが変わっていない時間。  pyfltr: allow-comment
-
+"""隔離領域を削除する前に、領域内のファイルが変わっていない時間。
 起動する側は予約（世代索引の書き込み）の後に起動ロックを取るため、その間に領域を消すと予約を失う。
-索引が直近に書かれた領域は消さない。
+pyfltr: allow-comment(判断の理由)
 """
 _START_REQUEST_KEEP_SECONDS = 86400.0
 _MOVE_WHILE_LOCKED = os.name != "nt"
-"""ロックを持ったまま隔離領域を移す。Windowsは開いたファイルを含むディレクトリを移せない。  pyfltr: allow-comment"""
+"""Windowsは開いたファイルを含むディレクトリを移せない。 pyfltr: allow-comment(外部制約)"""
 _REPORTED_CONNECTIONS = os.name == "nt"
-"""外部からの接続を、世代の終了要求への応答（「MCP接続」）で確かめる。  pyfltr: allow-comment
-
-Windowsは名前付きパイプの接続を外から数えられない。
-"""
+"""Windowsは名前付きパイプの接続を外から数えられない。 pyfltr: allow-comment(外部制約)"""
 _REMOVING = ".removing-"
 
 
@@ -64,16 +49,10 @@ _REMOVING = ".removing-"
 class PruneReport:
     stopped: list[str] = dataclasses.field(default_factory=list)
     forced: list[str] = dataclasses.field(default_factory=list)
-    """`stopped`のうち、終了要求に応じずシグナルで止めた世代。  pyfltr: allow-comment"""
     kept: list[tuple[str, str]] = dataclasses.field(default_factory=list)
     forgotten: int = 0
     removed: bool = False
-    """使い終わった隔離領域を削除した。  pyfltr: allow-comment"""
     index_stamp: object = None
-    """この片付けが最後に書いた世代索引の識別（i-node・更新時刻・大きさ）。  pyfltr: allow-comment
-
-    削除の前の静止の判定で、自分の書き込みを除く。
-    """
 
     def summary(self) -> str | None:
         if not (self.stopped or self.kept or self.forgotten):
@@ -95,7 +74,6 @@ def _label(target: _PruneTarget) -> str:
 
 
 def _service_processes() -> list[tuple[int, list[str]]]:
-    """起動形が管理サービス本体（とそのランチャー）のプロセスを、すべての管理領域の分まとめて返す。  pyfltr: allow-comment"""
     found = []
     for process in psutil.process_iter(["pid", "cmdline"]):
         argv = process.info.get("cmdline") or []
@@ -105,7 +83,6 @@ def _service_processes() -> list[tuple[int, list[str]]]:
 
 
 def _unrecorded_processes(directory: pathlib.Path, candidates: list[tuple[int, list[str]]] | None = None) -> list[_PruneTarget]:
-    """世代の記録や受付記録から外れても、同じ管理領域で動くサービス本体を起動形から見つける。  pyfltr: allow-comment"""
     found = []
     resolved = directory.resolve()
     for pid, argv in _service_processes() if candidates is None else candidates:
@@ -118,7 +95,6 @@ def _unrecorded_processes(directory: pathlib.Path, candidates: list[tuple[int, l
                 "endpoint": service_transport.endpoint(directory, generation),
                 "process": service_transport.process_identity(pid),
             }
-            # pyfltr: allow-comment 起動層（ランチャー）も同じ引数を持つため、接続口の認証に応じた本体だけを残す。
             service_rpc.request_sync(target, "ping", {}, timeout=_REQUEST_TIMEOUT)
         except OSError, EOFError, ValueError, RuntimeError:
             continue
@@ -148,7 +124,6 @@ def _targets(
         entry = entries.get(found["generation"])
         if found["process"] in targets or (current is not None and found["process"] == current["process"]):
             continue
-        # pyfltr: allow-comment 記録された世代の正当なプロセスや、公開前の新しい候補は対象にしない。
         if entry is not None and (
             entry.get("process") in {None, found["process"]} or (current_epoch is not None and entry["epoch"] > current_epoch)
         ):
@@ -176,29 +151,17 @@ def _pid(process: str) -> int:
 
 
 def _instance_pid(instance: str) -> int | None:
-    """管理サービスの起動単位（`<時刻>-<pid>-<乱数>`）からPIDを返す。  pyfltr: allow-comment
-
-    形は`logging_config.start_server_instance`が決める。
-    """
     parts = instance.split("-")
     return int(parts[1]) if len(parts) == 3 and parts[1].isdecimal() else None
 
 
 class _Records:
-    """登録簿と結果の公開の印から、世代が持つ担当と結果を外から判定する。  pyfltr: allow-comment"""
-
     def __init__(self, state_root: pathlib.Path) -> None:
         self.state_root = state_root
         self.entries = registry_index.entries(state_root)
         self.roots = session_layout.list_root_session_ids(state_root, strict=True)
 
     def hold(self, instances: set[str], pid: int) -> str | None:
-        """世代を残す理由を返す。  pyfltr: allow-comment
-
-        PIDが同じ起動単位も同じ世代とみなす（PIDの再利用では残す側に倒れる）。
-        読めない記録は、どの世代の担当かを確かめられないため残す理由にする。
-        """
-
         def ours(instance: str | None) -> bool:
             return instance is not None and (instance in instances or _instance_pid(instance) == pid)
 
@@ -216,7 +179,6 @@ class _Records:
                 return f"登録簿の記録を読めない（{session_id}）"
             if not ours(session_registry.recorded_server_instance(payload)):
                 continue
-            # pyfltr: allow-comment 解放済みの記録は`terminal`を外側に持たないため、`terminal`より先に見分ける。
             if session_registry.resolve_payload(session_id, payload).phase in session_registry.RELEASED_PHASES:
                 continue
             if payload.get("terminal") is not True:
@@ -229,7 +191,6 @@ class _Records:
         return None
 
     def _result_state(self, session_id: str, turn_seq: object) -> str:
-        """結果をファイルへ公開して読めるか、回収済み（または受け渡して破棄した）かを返す。  pyfltr: allow-comment"""
         if not isinstance(turn_seq, int) or isinstance(turn_seq, bool):
             return "unpublished"
         states = {
@@ -244,13 +205,11 @@ class _Records:
 
 
 def _connections(process: psutil.Process) -> int:
-    """接続口で受け付けた接続の数を返す（Linux）。受付口は同じアドレスの1本目として数えない。  pyfltr: allow-comment"""
     counts = collections.Counter(connection.laddr for connection in process.net_connections(kind="unix") if connection.laddr)
     return sum(count - 1 for count in counts.values())
 
 
 def _process_hold(process: psutil.Process, reported_connections: bool | None, *, connections: bool) -> str | None:
-    """プロセスの所有者・子プロセス・接続から、止めてはいけない理由を返す。  pyfltr: allow-comment"""
     if process.pid == os.getpid():
         return "片付けを実行しているプロセス自身"
     try:
@@ -264,7 +223,8 @@ def _process_hold(process: psutil.Process, reported_connections: bool | None, *,
             if reported_connections is None:
                 return "接続の有無を確かめられない"
             return "MCP接続あり" if reported_connections else None
-        # pyfltr: allow-comment 片付けの要求で開いた接続は、相手が閉じるまで少し残るため、短い間だけ読み直す。
+        # 片付けの要求で開いた接続は、相手が閉じるまで少し残るため、短い間だけ読み直す。
+        # pyfltr: allow-comment(外部制約)
         deadline = time.monotonic() + _CONNECTION_SETTLE_SECONDS
         while (count := _connections(process)) and time.monotonic() < deadline:
             time.sleep(0.2)
@@ -295,10 +255,6 @@ def _hold_reason(
     *,
     connections: bool = True,
 ) -> str | None:
-    """プロセスと登録簿から、世代を止めてはいけない理由を返す。シグナルごとに直前で呼ぶ。  pyfltr: allow-comment
-
-    `connections`が偽なら、担当を持たない接続だけの利用は理由にしない。
-    """
     if (reason := _process_hold(process, reported_connections, connections=connections)) is not None:
         return reason
     try:
@@ -308,7 +264,6 @@ def _hold_reason(
 
 
 def _reported_connections(target: _PruneTarget) -> bool | None:
-    """世代へ終了要求を送り直し、応答のMCP接続の有無を返す。応答が無ければNoneを返す。  pyfltr: allow-comment"""
     held = _request_shutdown(target)
     return any(item.startswith("MCP接続") for item in held) if isinstance(held, list) else None
 
@@ -320,16 +275,11 @@ def _signal(
     victim: psutil.Process | None,
     report: PruneReport,
 ) -> psutil.Process | str | None:
-    """受付の予約・公開と排他して対象と使用の有無を確かめ直し、シグナルを送る。  pyfltr: allow-comment
-
-    送ったプロセスか、残す理由か、終了済みならNoneを返す。
-    `victim`を渡すとSIGKILL、渡さなければSIGTERMを送る。SIGKILLは、SIGTERMで照合した同じプロセスの対象へ送り、
-    psutilが送る直前に起動時刻を照らすため、間にPIDが再利用されても別のプロセスへ届かない。
-    両方のシグナルの直前に、子プロセス・接続・登録簿の判定をやり直す。
+    """SIGKILLは、SIGTERMで照合した同じプロセスの対象へ送り、psutilが送る直前に起動時刻を照らすため、間にPIDが再利用され
+    ても別のプロセスへ届かない。 pyfltr: allow-comment(外部制約)
     """
     process = target["process"]
     kill = victim is not None
-    # pyfltr: allow-comment Windowsの接続は世代の応答でしか分からず、応答は世代索引のロックを要するため、ロックの前に尋ねる。
     reported = _reported_connections(target) if _REPORTED_CONNECTIONS else None
     with agents_generation_index.locked_index(directory, write=False) as data:
         try:
@@ -337,8 +287,6 @@ def _signal(
                 return None
             if victim is None:
                 victim = psutil.Process(_pid(process))
-                # pyfltr: allow-comment 対象を作るまでの再利用を除くため作った後にも照合する。
-                # pyfltr: allow-comment 照合から送信までの再利用は、psutilが対象の起動時刻で見分ける。
                 if service_transport.process_identity(_pid(process)) != process:
                     return None
             if not victim.is_running():
@@ -354,7 +302,6 @@ def _signal(
         if (hold := _hold_reason(directory, target, victim, entry, reported)) is not None:
             return hold
         if entry is not None and entry.get("process") == process and not entry.get("retired"):
-            # pyfltr: allow-comment 終了までの間に受付の復元（restore）が選ばないよう、退役の印を付ける。
             entry["retired"] = True
             agents_generation_index.save_locked_index(directory, data)
             report.index_stamp = _stamp((directory / "generations.json").stat())
@@ -371,10 +318,8 @@ def _signal(
 
 
 def _end_acceptor(directory: pathlib.Path, registry: GenerationRegistry, report: PruneReport, wait_seconds: float) -> None:
-    """受付先を、持っている担当と結果を失わずに終わらせる。  pyfltr: allow-comment
-
-    開いたままの古いセッションの接続だけでは残さない。接続の先は、次の操作で起動し直す。
-    WindowsのSIGTERMはプロセスを直ちに止めるため、担当が終わった後の更新まで送らない。
+    """WindowsのSIGTERMはプロセスを直ちに止めるため、担当が終わった後の更新まで送らない。
+    pyfltr: allow-comment(外部制約)
     """
     current = registry.current()
     if current is None or not service_transport.process_alive(current["process"]):
@@ -439,7 +384,6 @@ def prune(
     undecided.extend((target, False) for target in remaining)
     signalled: dict[str, psutil.Process] = {}
     for target, reported in undecided:
-        # pyfltr: allow-comment 初回の判定は残す理由を早く示すためのもので、送る直前に`_signal`が判定をやり直す。
         try:
             reason = _hold_reason(
                 directory, target, psutil.Process(_pid(target["process"])), entries.get(target["generation"]), reported
@@ -476,16 +420,11 @@ def prune(
 
 
 def namespaces(base: pathlib.Path) -> list[pathlib.Path]:
-    """通常の管理領域と、同じ親にある隔離領域（`service_distribution.scoped_namespace`の名前）を返す。  pyfltr: allow-comment
-
-    process-loopの管理サービスは、公開前の配布物から起動すると隔離領域で動く。
-    """
     isolated = sorted(path for path in base.parent.glob(f"{base.name}-isolated-*") if (path / "generations.json").is_file())
     return [base, *isolated]
 
 
 def _marker_locked(path: pathlib.Path) -> bool:
-    """生存の印（`service_alive`）のロックを、生きたプロセスが持っているかを返す。  pyfltr: allow-comment"""
     try:
         with path.open("rb") as handle:
             try:
@@ -499,9 +438,8 @@ def _marker_locked(path: pathlib.Path) -> bool:
 
 
 def _recorded_processes(directory: pathlib.Path) -> set[str]:
-    """領域の世代索引・受付記録・所有の記録に書かれたプロセスを返す。読めない記録は送出する。  pyfltr: allow-comment
-
-    世代索引のロックを持つ呼出元からも呼ぶため、索引はロックを取らずに読む（置き換えは原子的に行われる）。
+    """世代索引のロックを持つ呼出元からも呼ぶため、索引はロックを取らずに読む（置き換えは原子的に行われる）。
+    pyfltr: allow-comment(判断の理由)
     """
     processes: set[str] = set()
     with contextlib.suppress(FileNotFoundError):
@@ -520,7 +458,6 @@ def _recorded_processes(directory: pathlib.Path) -> set[str]:
 
 
 def _unused_reason(directory: pathlib.Path, candidates: list[tuple[int, list[str]]], own_stamp: object) -> str | None:
-    """隔離領域を消してはいけない理由を返す。  pyfltr: allow-comment"""
     resolved = directory.resolve()
     for pid, argv in candidates:
         with contextlib.suppress(OSError, ValueError):
@@ -550,13 +487,9 @@ def _stamp(info: os.stat_result) -> tuple[int, int, int]:
 
 
 def remove_unused(directory: pathlib.Path, candidates: list[tuple[int, list[str]]], *, own_stamp: object = None) -> str | None:
-    """使い終わった隔離領域をディレクトリごと消す。消せばNone、残せばその理由を返す。  pyfltr: allow-comment
-
-    起動・公開・世代索引のロックを取って確かめ直し、ロックを持ったまま領域を別名へ移してから消す。
-    移した後に取ったロックは、`file_lock.still_at`で領域の削除を見分けた起動側が、作り直した領域で取り直す。
-    Windowsは開いたファイルを含むディレクトリを移せないため、ロックを閉じてから移し、移せなければ残す。
-    閉じてから移すまでに書かれた予約は領域とともに消えるが、古い版の起動側は、起動ロックを取った領域の索引に予約が無いことを
-    見分けて予約からやり直す。
+    """Windowsは開いたファイルを含むディレクトリを移せないため、ロックを閉じてから移し、移せなければ残す。
+    閉じてから移すまでに書かれた予約は領域とともに消えるが、古い版の起動側は、起動ロックを取った領域の索引に予約が無
+    いことを見分けて予約からやり直す。 pyfltr: allow-comment(外部制約)
     """
     if (reason := _unused_reason(directory, candidates, own_stamp)) is not None:
         return reason
@@ -570,7 +503,6 @@ def remove_unused(directory: pathlib.Path, candidates: list[tuple[int, list[str]
                 return f"{name}を取れない（起動か公開の途中）"
             locks.callback(file_lock.release_lock, handle)
             handles.append(handle)
-        # pyfltr: allow-comment ロックの前に起動を終えた管理サービスは、受付記録か生存の印を持つ。
         if (reason := _unused_reason(directory, [], own_stamp)) is not None:
             return reason
         tombstone = directory.with_name(f".{directory.name}{_REMOVING}{secrets.token_hex(4)}")
@@ -592,10 +524,6 @@ def isolated_areas(base: pathlib.Path) -> list[pathlib.Path]:
 def prune_all(
     base: pathlib.Path, *, wait_seconds: float = _EXIT_WAIT_SECONDS
 ) -> list[tuple[pathlib.Path, PruneReport | OSError | ValueError]]:
-    """すべての管理領域を片付け、領域ごとの報告か失敗を返す。1つの領域の失敗で他の領域を止めない。  pyfltr: allow-comment
-
-    片付けの後、使い終わった隔離領域を削除する（`remove_unused`）。前回に消しきれなかった削除中の領域も消す。
-    """
     candidates = _service_processes()
     results: list[tuple[pathlib.Path, PruneReport | OSError | ValueError]] = []
     for directory in namespaces(base):

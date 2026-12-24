@@ -1,5 +1,3 @@
-"""run skill streamsの契約を検証する。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -189,7 +187,6 @@ def test_session_readers_close_both_pipes(
 
         def start(reader: threading.Thread, *args: typing.Any, **kwargs: typing.Any) -> None:
             nonlocal count
-            # 対象セッションのreaderだけへ起動失敗を注入する。
             if getattr(reader, "_target", None) is run_skill._copy_stream:  # noqa: SLF001
                 count += 1
                 if count == (1 if mode == "first-reader" else 2):

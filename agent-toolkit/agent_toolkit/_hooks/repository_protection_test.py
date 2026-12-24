@@ -1,5 +1,3 @@
-"""repository編集制約を両ホストの公開hook入力から検証する。"""
-
 import json
 import pathlib
 import shlex
@@ -120,7 +118,6 @@ def test_allowed_worktree_and_exempt_paths(tmp_path: pathlib.Path, monkeypatch: 
     ],
 )
 def test_commit_location_is_checked(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str) -> None:
-    """shellのcd・gitの対象指定とメッセージ非変更commitにも同じ拒否を適用する。"""
     allowed = git.init_repository(managed_temp.temp_root_path() / "allowed")
     target = git.init_repository(tmp_path / "denied", origin="https://example.test/team/denied.git")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", "{}")
@@ -150,7 +147,6 @@ def test_commit_location_is_checked(tmp_path: pathlib.Path, monkeypatch: pytest.
 def test_commit_with_repository_environment_is_left_to_pre_commit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
-    """環境変数が行き先を変えるcommitは、cwdのものとみなさず`pre-commit`へ任せる。  pyfltr: allow-comment"""
     denied = git.init_repository(tmp_path / "denied", origin="https://example.test/team/denied.git")
     target = git.init_repository(tmp_path / "target", origin="https://example.test/team/target.git")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", "{}")
@@ -193,7 +189,6 @@ def test_git_dir_exemption_uses_repository_storage(
     ],
 )
 def test_repository_environment_does_not_taint_independent_commit(monkeypatch: pytest.MonkeyPatch, command: str) -> None:
-    """子環境と後続だけの代入を、作用しないcommitへ広げない。"""
     repository = git.init_repository(managed_temp.temp_root_path() / "allowed")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", "{}")
     result = _run_hook_in_process(
@@ -403,7 +398,6 @@ def test_commit_with_an_unreadable_target_is_left_to_pre_commit(tmp_path, comman
 
 
 def test_writes_follow_registration(tmp_path, monkeypatch):
-    """登録の編集可否だけで判定し、commit以外のgitの書き込みは止めない。  pyfltr: allow-comment"""
     repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git", commit_message="初期履歴")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/repo": {"edit": "allow"}}')
     session_id = "lane-session"

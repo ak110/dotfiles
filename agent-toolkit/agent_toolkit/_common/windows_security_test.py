@@ -14,12 +14,10 @@ from agent_toolkit._common import windows_security
 pytestmark = pytest.mark.windows
 
 _LEGACY_DACL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)"
-"""従来の作成処理がWindowsの`mkdir(mode=0o700)`と`tempfile.mkdtemp`で付けたDACL。"""
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows以外の挙動を確かめる")
 def test_restore_inheritance_leaves_posix_directories_unchanged(tmp_path: pathlib.Path) -> None:
-    """Windows以外では昇格を判定せず、ディレクトリのmodeも変えない。"""
     directory = tmp_path / "state"
     directory.mkdir(mode=0o700)
     assert windows_security.restore_inheritance(tmp_path) == windows_security.InheritanceRepair()
@@ -86,12 +84,6 @@ def test_restore_inheritance_reopens_legacy_directories(profile: pathlib.Path) -
 
 
 def test_restore_inheritance_reopens_owned_items_closed_to_the_user_without_administrators(profile: pathlib.Path) -> None:
-    """所有者がユーザーでSYSTEMとAdministratorsだけを許す項目を、非昇格のプロセスが継承するACLへ戻す。
-
-    2026-11-19、sthenoで世代索引など4,985件がこの形（保護付きの`(A;;FA;;;SY)(A;;FA;;;BA)`と、
-    その形のディレクトリから継承した子）になり、非昇格の管理サービスが世代索引を読めずに起動できなかった。
-    OWNER RIGHTSのACEが無ければ所有者は暗黙のREAD_CONTROLとWRITE_DACを持つため、非昇格でもDACLを戻せる。
-    """
     from agent_toolkit._testing import windows_tokens  # noqa: PLC0415
 
     user = windows_security.user_sid()
@@ -120,13 +112,9 @@ def test_restore_inheritance_reopens_owned_items_closed_to_the_user_without_admi
 def test_restore_inheritance_ignores_owner_rights_inherited_from_outside_root(
     profile: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """root外の親から継承したOWNER RIGHTSのACEは対象にせず、明示したディレクトリだけを1回で戻す。
-
-    WindowsのCIでは、更新検証のhomeが`tempfile.mkdtemp`の配下にあり、状態ディレクトリの全配下がOWNER RIGHTSを継承した。
-    継承したACEも対象にすると、戻した後も全配下を対象と誤認し、配下ごとに走査と継承の再計算を繰り返した。
-    """
     # 通常のプロセスも昇格したtokenで動く環境（WindowsのCI）として判定する。
     # UACの承認モードでは所有者がAdministratorsのrootを通常のプロセスが読めず、この試験の前提にならない。
+    # pyfltr: allow-comment(外部制約)
     monkeypatch.setattr(windows_security, "is_elevated_above_user_processes", lambda: False)
     outside = profile / "outside"
     os.mkdir(outside, 0o700)
@@ -141,15 +129,9 @@ def test_restore_inheritance_ignores_owner_rights_inherited_from_outside_root(
 def test_restore_inheritance_leaves_items_owned_by_administrators_for_elevated_run(
     profile: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """非昇格のプロセスは所有者がAdministratorsで読めない項目を変えずに返し、UACの環境で昇格した実行が戻す。
-
-    非昇格のtokenで親の保護を外しても、OSは書けない配下を更新しないまま成功を返す。
-    残った配下は読めない項目として次の走査でも見つかる。
-    """
     from agent_toolkit._testing import windows_tokens  # noqa: PLC0415
 
     legacy = profile / "services"
-    # 非昇格のプロセスが従来の作成処理で作成したディレクトリ（所有者がユーザー）を再現する。
     windows_tokens.create_directory(legacy, f"O:{windows_security.user_sid()}{_LEGACY_DACL}")
     written = legacy / "generations.json"
     written.write_text("{}", encoding="utf-8")
@@ -163,6 +145,7 @@ def test_restore_inheritance_leaves_items_owned_by_administrators_for_elevated_r
     assert not windows_tokens.readable_without_administrators(written)
 
     # WindowsのCIは組み込みAdministratorでUACの承認モードを適用しないため、通常のプロセスも昇格する環境として判定される。
+    # pyfltr: allow-comment(外部制約)
     monkeypatch.setattr(windows_security, "is_elevated_above_user_processes", lambda: True)
     elevated = windows_security.restore_inheritance(profile)
 

@@ -9,7 +9,6 @@ import pytest
 
 from pytools._internal import common, file_lock
 
-# 別プロセスからロックを取得してマーカーファイルを作成する子プロセス用スクリプト。
 _CHILD_SCRIPT = """
 import pathlib
 import sys
@@ -22,17 +21,12 @@ with file_lock.exclusive_file_lock(lock_path):
     marker.write_text("acquired", encoding="utf-8")
 """
 
-# 子プロセスがロック待ちで滞留していることを確認する観測時間（秒）。
 _BLOCKED_OBSERVATION_SEC = 0.5
-# ロック解放後に子プロセスの完了を待つ上限（秒）。
 _CHILD_COMPLETION_TIMEOUT_SEC = 30.0
 
 
 class TestExclusiveFileLock:
-    """`exclusive_file_lock`の契約を検証する。"""
-
     def test_creates_lock_file_and_allows_reacquisition(self, tmp_path: Path):
-        """コンテキスト内でロックファイルが作成され、終了後に再取得できること。"""
         lock_path = tmp_path / "nested" / "index.json.lock"
 
         with file_lock.exclusive_file_lock(lock_path):
@@ -42,7 +36,6 @@ class TestExclusiveFileLock:
             assert lock_path.is_file()
 
     def test_releases_lock_after_exception(self, tmp_path: Path):
-        """コンテキスト内の例外発生後もロックが解放されること。"""
         lock_path = tmp_path / "index.json.lock"
 
         with pytest.raises(RuntimeError, match="想定内の失敗"), file_lock.exclusive_file_lock(lock_path):
@@ -58,7 +51,6 @@ class TestExclusiveFileLock:
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
 
         with contextlib.ExitStack() as resources:
-            # 先にロックを保持してから子プロセスを起動し、取得順序を確定させる。
             with file_lock.exclusive_file_lock(lock_path):
                 proc = resources.enter_context(
                     common.process_scope(
@@ -66,7 +58,6 @@ class TestExclusiveFileLock:
                         env=env,
                     )
                 )
-                # 子プロセスがロック待ちで完了しないこと（進入できれば`wait`が即座に返る）。
                 with pytest.raises(subprocess.TimeoutExpired):
                     proc.wait(timeout=_BLOCKED_OBSERVATION_SEC)
                 assert not marker.exists()

@@ -44,7 +44,6 @@ def main() -> int:
                 "started_ns": started_ns,
                 "prices": estimated.prices,
             }
-        # ASCIIに限定し、Windowsの標準出力の文字コードに左右されないようにする。
         sys.stdout.write(json.dumps(result) + "\n")
         sys.stdout.flush()
     return 0

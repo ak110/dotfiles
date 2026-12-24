@@ -127,7 +127,6 @@ def test_candidates_exclude_injections_before_selecting_initial_request(
 def test_bundle_selects_initial_request_after_runtime_injections(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], injection: str
 ) -> None:
-    """Codexの先行注入と最初の依頼を候補から除き、後続是正と通常文の標識を保持する。"""
     texts = [injection, "最初の依頼", "後続の訂正", "通常文中の <skill> という表記"]
     records, _ = _bundle_candidates_and_evidence(
         tmp_path,

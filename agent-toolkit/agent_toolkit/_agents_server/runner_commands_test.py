@@ -1,5 +1,3 @@
-"""runnerで動く担当を、`atk agents`のコマンドで操作する試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -38,7 +36,6 @@ async def _atk(capsys: pytest.CaptureFixture[str], *arguments: str) -> tuple[obj
         return stopped.value.code
 
     capsys.readouterr()
-    # コマンドは別のプロセスで動くため、操作を頼んだ会話も、試験が差し替えた会話も使えない。  # pyfltr: allow-comment
     code = await asyncio.get_running_loop().run_in_executor(None, contextvars.Context().run, run)
     printed = capsys.readouterr()
     return code, printed.out, printed.err
@@ -69,7 +66,6 @@ async def test_same_text_sent_again_after_success_is_a_new_request(
 @pytest.mark.parametrize(
     ("command", "arguments", "reason"),
     [
-        pytest.param("send-message", {"prompt": "本文", "message": "別の本文"}, "同時には指定できません", id="both-texts"),
         pytest.param("send-message", {"prompt": "本文", "contract_changes": ["変更"]}, "contract_changes", id="wrong-type"),
         pytest.param("kill", {"timeout": "すぐ"}, "timeout", id="not-a-number"),
     ],
@@ -108,7 +104,6 @@ async def test_kill_reads_the_text_false_as_false_and_refusals_tell_the_delivery
         await ended(agent_id)
         assert (await _operate(capsys, "stop", session_id=agent_id))[0] == 0
         await ended(agent_id)
-        # process-loopのスーパーバイザーは、この行で続けられない担当を見分ける。  # pyfltr: allow-comment
         code, _out, err = await _operate(capsys, "send-message", session_id=agent_id, prompt="まだ続ける")
     assert code == 1 and delivery_class.parse(err) == delivery_class.REJECTED
 
@@ -150,7 +145,6 @@ async def test_undelivered_message_can_be_sent_again_with_the_same_delivery_id(
             code, _out, err = await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて")
             await ended(agent_id)
         assert code == 1 and delivery_class.parse(err) == delivery_class.RESENDABLE
-        # 出し直しには、成功するまで同じ配送IDが付く。  # pyfltr: allow-comment
         assert (await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて"))[0] == 0
         await ended(agent_id)
     assert len(place.prompts) == 2

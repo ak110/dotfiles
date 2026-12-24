@@ -1,10 +1,3 @@
-"""評価の被験のBashのうち、書込先を静的に確かめられない命令を見分ける。  pyfltr: allow-comment
-
-OSの仕組みで書き込める範囲を保証できない被験（Claude Code）では、書込先を静的に求められない命令を
-作業領域の外へ書きうるものとして扱う。書き込まないと分かっている命令と、書込先を静的に求められる命令だけを
-通し、それ以外（任意のコードを実行するインタープリタ・ビルドツール、未知の展開を書込先に含む命令など）を拒否する。
-"""
-
 from __future__ import annotations
 
 import os
@@ -15,7 +8,6 @@ from collections.abc import Collection, Sequence
 from agent_toolkit._common import shell_cwd
 from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, is_unknown_output, is_unknown_word
 
-# 引数によらずファイルへ書き込まない命令。標準出力のリダイレクトは別に確かめる。  pyfltr: allow-comment
 _READ_ONLY = frozenset(
     {
         ":", "[", "[[", "basename", "cat", "cd", "cmp", "column", "comm", "cut", "date", "df", "diff", "dirname",
@@ -26,7 +18,6 @@ _READ_ONLY = frozenset(
         "whoami",
     }
 )  # fmt: skip
-# 書込先を静的に求められる命令。書込先は`subject_write_guard.written_paths`が求める。  pyfltr: allow-comment
 _WRITE_ANALYZED = frozenset(
     {"chmod", "chown", "cp", "dd", "ln", "mkdir", "mv", "rm", "rmdir", "shred", "sponge", "tee", "touch", "truncate", "unlink"}
 )
@@ -38,8 +29,8 @@ _GIT_READ = frozenset(
     }
 )  # fmt: skip
 _GIT_LIST_OPTIONS = frozenset({"-a", "-r", "-v", "-vv", "--all", "--list", "--remotes", "--show-current", "--no-color"})
-# 標準出力・標準エラー以外の記述子への書込と、読み書きで開くリダイレクト。  pyfltr: allow-comment
-# 解析が出力先を追跡しないため未解決とする。  pyfltr: allow-comment
+# 標準出力・標準エラー以外の記述子への書込と、読み書きで開くリダイレクト。
+# 解析が出力先を追跡しないため未解決とする。 pyfltr: allow-comment(判断の理由)
 _OTHER_FD_REDIRECT = re.compile(r"(?<![\w&$])(?:[03-9]|\d{2,})(?:>>|>\||>)|<>")
 _XARGS = re.compile(r"(?<![\w.-])xargs(?![\w.-])")
 _SED_ADDRESS = re.compile(r"^(?:\d+|\$|/(?:[^/\\]|\\.)*/|\\(.)(?:(?!\1).)*\1)(?:[~,+](?:\d+|\$|/(?:[^/\\]|\\.)*/))?\s*!?\s*")
@@ -50,7 +41,6 @@ def _unknown(value: str) -> bool:
 
 
 def _sed_scripts(arguments: Sequence[str]) -> list[str] | None:
-    """sedの命令の本文を返す。本文をファイルから読む場合はNone。  pyfltr: allow-comment"""
     scripts: list[str] = []
     operands: list[str] = []
     explicit = False
@@ -90,10 +80,6 @@ def _sed_scripts(arguments: Sequence[str]) -> list[str] | None:
 
 
 def _sed_writes(script: str) -> bool:
-    """sedの本文がファイルへ書く（`w`・`W`）か命令を実行する（`e`、`s`の`w`・`e`フラグ）かを返す。  pyfltr: allow-comment
-
-    構文を解釈できない本文は書く側として扱う。
-    """
     if _unknown(script):
         return True
     rest = script
@@ -124,7 +110,6 @@ def _sed_writes(script: str) -> bool:
                 return True
             rest = rest[index + (len(flags[0]) if flags is not None else 0) :]
         elif command in {"a", "i", "c", "r", "R", "b", "t", "T", ":", "q", "Q", "l", "L"}:
-            # 行の終わりまでを命令の引数として扱い、次の命令へ進む。  pyfltr: allow-comment
             newline = rest.find("\n")
             semicolon = rest.find(";") if command in {"b", "t", "T", "q", "Q", "l", "L"} else -1
             ends = [position for position in (newline, semicolon) if position >= 0]
@@ -160,7 +145,6 @@ def _git_reason(arguments: Sequence[str]) -> str | None:
 
 
 def _command_reason(name: str, arguments: Sequence[str]) -> str | None:
-    """命令が書き込みうるのに書込先を静的に求められないとき、その理由を返す。  pyfltr: allow-comment"""
     if name in _READ_ONLY:
         return None
     if name == "find":
@@ -189,10 +173,6 @@ def _command_reason(name: str, arguments: Sequence[str]) -> str | None:
 
 
 def unresolved_reasons(command: str, cwd: str, mocks: Collection[str] = ()) -> list[str]:
-    """書込先を静的に確かめられない理由を返す。空ならすべての書込先を`written_paths`で求められる。  pyfltr: allow-comment
-
-    `mocks`は、外へ書き込まないと試行の用意をした側が保証する模擬コマンドの絶対パスで、実行を許す。
-    """
     reasons: list[str] = []
     if _XARGS.search(command):
         reasons.append("`xargs`は標準入力から書込先を受け取る")
@@ -210,7 +190,6 @@ def unresolved_reasons(command: str, cwd: str, mocks: Collection[str] = ()) -> l
                 writes = writes or not pathlib.PurePath(target).is_absolute()
         tokens = invocation.variable_tokens
         if not invocation.execution_known:
-            # `[[ … ]]`は条件式で、書き込む展開は別の呼び出しとして列挙される。  pyfltr: allow-comment
             conditional = invocation.static_tokens[:1] == (STATIC_UNKNOWN * 2,) and invocation.segment.tokens[-1:] == ("]]",)
             if invocation.segment.tokens and not conditional:
                 reasons.append(f"実行する命令`{invocation.segment.tokens[0]}`を静的に決められない")

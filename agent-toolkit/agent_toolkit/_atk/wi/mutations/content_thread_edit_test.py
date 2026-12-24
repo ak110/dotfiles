@@ -1,10 +1,3 @@
-"""スレッド形式のUWIの本文全体の編集を、入口（画面の保存APIと`atk wi edit --body-file`）・項目の種類・入力の組で確かめる。
-
-2つの入口は同じ`normalize_thread_edit`を通るため、同じ組では同じ結果（正規化して保存するか、理由と次の操作を示して拒否し
-保存内容を変えない）になる。
-pyfltr: allow-comment
-"""
-
 import dataclasses
 import pathlib
 import re
@@ -16,7 +9,6 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import add_validation, constants, frontmatter, uwi_thread
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.mutations import entry_edit
-from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing.serve_app_support import _serve_app
 from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
@@ -94,7 +86,6 @@ _INPUTS: dict[str, Callable[[str, uwi_thread.Thread], str]] = {
     "markers-removed": _markers_removed,
 }
 
-# 受理する組と、保存後の表題・1件目の本文・問い。載せない組は拒否する。  pyfltr: allow-comment
 _ACCEPTED: dict[tuple[str, int, str], tuple[str, str, str | None]] = {
     ("own-question", 1, "title-only"): ("今週の予定をきめますか？を直した", "背景", "今週の予定をきめますか？を直した"),
     ("own-question", 2, "title-only"): ("今週の予定をきめますか？を直した", "背景", "今週の予定をきめますか？を直した"),
@@ -186,11 +177,6 @@ async def test_thread_edit_matrix(
 
 
 def test_normalized_edit_is_idempotent() -> None:
-    """正規化した本文をもう一度通しても変わらない。
-
-    `--body-file`は正規化した後に、保存の処理でもう一度同じ関数を通る。
-    pyfltr: allow-comment
-    """
     for kind, posts, change in _ACCEPTED:
         question_type, thread = _KINDS[kind](posts)
         data: dict[str, object] = {"type": "uwi", "question_type": question_type}
@@ -200,7 +186,6 @@ def test_normalized_edit_is_idempotent() -> None:
 
 
 def test_own_question_keeps_separately_written_question() -> None:
-    """表題と別に書いた問いは、表題だけを直しても保つ。  pyfltr: allow-comment"""
     _type, thread = _own_question(1)
     first = dataclasses.replace(thread.posts[0], question="別に書いた問い？")
     stored = thread.with_posts([first]).render()
@@ -211,9 +196,9 @@ def test_own_question_keeps_separately_written_question() -> None:
 
 
 @pytest.mark.parametrize("make", [_report, _post_approval])
-def test_report_title_must_keep_report_prefix(make: Callable[[int], tuple[str, uwi_thread.Thread]]) -> None:
+def test_report_title_regains_report_prefix(make: Callable[[int], tuple[str, uwi_thread.Thread]]) -> None:
     question_type, thread = make(1)
     stored = thread.render()
     data: dict[str, object] = {"type": "uwi", "question_type": question_type}
-    with pytest.raises(WebInputError, match="報告: "):
-        entry_edit.normalize_thread_edit(data, data, stored, stored.replace("# 報告: 通知\n", "# 通知\n", 1))
+    edited = stored.replace("# 報告: 通知\n", "# 直した通知\n", 1)
+    assert uwi_thread.parse(entry_edit.normalize_thread_edit(data, data, stored, edited)).title == "報告: 直した通知"

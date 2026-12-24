@@ -43,7 +43,8 @@ def state_path(session_id: str, kind: RequestKind) -> pathlib.Path:
     if kind not in {"ui-request", "ui-response"}:
         raise ValueError("リクエスト種別が不正")
 
-    # 終了目印など過去の会話のファイルをmodのポーリングの列挙から外すため、固定64個へ分ける。  pyfltr: allow-comment
+    # 終了目印など過去の会話のファイルをmodのポーリングの列挙から外すため、固定64個へ分ける。
+    # pyfltr: allow-comment(判断の理由)
     shard = f"{sum(map(ord, session_id)) % 64:02x}"
     return host_homes.claude_config_dir() / "agent-toolkit-function-hooks" / "ui-requests" / shard / f"{kind}-{session_id}.txt"
 
@@ -56,11 +57,8 @@ def request_path(session_id: str, kind: RequestKind, identifier: str) -> pathlib
 
 
 def _discard(path: pathlib.Path) -> bool:
-    """使い終えたファイルを消し、残っていないかを返す。  pyfltr: allow-comment
-
-    Windowsでは、並列のhookやmodが開いているファイルを消せない。
-    後始末の失敗で呼び出し元の記録や受け取った応答を失わないよう、残して次へ進む。
-    残ったファイルは、次の`cleanup`か、14日を過ぎたファイルの掃引が消す。
+    """Windowsでは、並列のhookやmodが開いているファイルを消せない。
+    後始末の失敗で呼び出し元の記録や受け取った応答を失わないよう、残して次へ進む。 pyfltr: allow-comment(外部制約)
     """
     try:
         path.unlink(missing_ok=True)
@@ -70,8 +68,6 @@ def _discard(path: pathlib.Path) -> bool:
 
 
 def cleanup(session_id: str) -> bool:
-    """期限切れと、応答済みの非同期観測だけを回収し、消せずに残ったファイルがないかを返す。  pyfltr: allow-comment"""
-
     if re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:
         return True
     complete = True
@@ -92,7 +88,8 @@ def cleanup(session_id: str) -> bool:
         response = request_path(session_id, "ui-response", pending["id"])
         if pending["expires"] > time.time() and not (pending.get("detached") and response.exists()):
             continue
-        # 応答を先に消すと、残った要求が応答待ちに戻るため、要求を消せた時だけ応答を消す。 pyfltr: allow-comment
+        # 応答を先に消すと、残った要求が応答待ちに戻るため、要求を消せた時だけ応答を消す。
+        # pyfltr: allow-comment(判断の理由)
         complete = _discard(path) and _discard(response) and complete
     response_base = state_path(session_id, "ui-response")
     for path in response_base.parent.glob(f"{response_base.stem}-*.txt"):
@@ -167,8 +164,6 @@ async def request(session_id: str, operation: str, inputs: dict[str, Any], *, ti
                 if operation == "apply_runtime_changes" and isinstance(apply_by, (int, float)):
                     now = time.time() * 1000
                     if now < apply_by <= now + 60_000:
-                        # Modはリクエストの消失を受付回収とみなさない。 pyfltr: allow-comment
-                        # 肯定応答を読んだ呼出元だけが確定する。 pyfltr: allow-comment
                         receipt: _Receipt = {"id": identifier, "collected": True, "expires": apply_by / 1000}
                         atomic_write(response, json.dumps(receipt))
                         collected = True
@@ -213,7 +208,6 @@ def interactive_available(
 
 
 def main() -> int:
-    """modが処理済み・期限切れと確認した一時リクエストを単発で回収する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cleanup-session", required=True)
     args = parser.parse_args()

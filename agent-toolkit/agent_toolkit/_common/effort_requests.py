@@ -1,5 +1,3 @@
-"""相対effortリクエストをCLIから所有MCPへ渡す有限期限のプロトコル。"""
-
 from __future__ import annotations
 
 import json
@@ -68,11 +66,9 @@ def authorized(actor: str, target: str, payload: Mapping[str, Any]) -> bool:
 def request(
     direction: str, target: str | None, environment: Mapping[str, str], *, state_root: pathlib.Path | None = None
 ) -> dict[str, Any]:
-    """所有MCPへリクエストを送り、応答か期限切れを返す。応答不明時に自動再送しない。"""
     deadline = time.monotonic() + 30
     actor = _actor_session(environment, state_root)
     root = delegated_session.owner_session_id(environment)
-    # モデルはstartの可用性確認中にもツールを呼ぶ。announcedになるまで同じリクエストの期限内で待つ。
     while (
         actor is None
         and root is not None

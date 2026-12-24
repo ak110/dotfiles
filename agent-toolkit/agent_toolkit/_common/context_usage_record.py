@@ -25,10 +25,6 @@ def context_usage(
     codex_turn_id: str | None = None,
     agent_id: str | None = None,
 ) -> ContextUsage:
-    """`agent_id`はホストの組み込みの子の識別子。
-
-    指定すると親の記録ではなく、その子の記録の、その子の行だけを読む。  pyfltr: allow-comment
-    """
     if engine not in {"claude", "codex"}:
         return ContextUsage()
     path = pathlib.Path(transcript_path) if transcript_path else None
@@ -67,12 +63,10 @@ def context_usage(
 
 
 def _child_record(session_id: str, engine: str, parent: pathlib.Path | None, agent_id: str) -> pathlib.Path | None:
-    """組み込みの子の記録の所在。
-
-    Claude Codeのhookの`transcript_path`は子の中の発火でも親の記録を指し、子の記録はその横の
+    """Claude Codeのhookの`transcript_path`は子の中の発火でも親の記録を指し、子の記録はその横の
     `<会話ID>/subagents/agent-<agent_id>.jsonl`にある。
     Codexの子のhookの`transcript_path`は子自身のロールアウト記録で、`session_id`は親の会話IDである。
-    使用量の行は`thread_id`で子を示す。  pyfltr: allow-comment
+    pyfltr: allow-comment(外部制約)
     """
     if _AGENT_ID.fullmatch(agent_id) is None:
         return None

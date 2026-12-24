@@ -1,9 +1,7 @@
-"""退避・再開と重なって競合したWIと月の台帳を、WIごとに合成する。
-
-WIは「元のパスのファイル」か「台帳の1件」のどちらか一方にあり、Gitはその対応を知らない。
+"""WIは「元のパスのファイル」か「台帳の1件」のどちらか一方にあり、Gitはその対応を知らない。
 退避済みのWIの中身を台帳のblobとして読み、どちらの置き場所でも同じ3つの版（基点・上流・手元）で比べる。
 判断の要るWIは台帳から除き、両方の内容を競合の印とともに元のパスへ書いて、そのWIだけを競合のまま残す。
-競合を直した人は台帳を触らずに済み、同じWIがファイルと台帳の両方に残らない。  pyfltr: allow-comment
+競合を直した人は台帳を触らずに済み、同じWIがファイルと台帳の両方に残らない。 pyfltr: allow-comment(判断の理由)
 """
 
 import dataclasses
@@ -42,18 +40,16 @@ class _Side:
 
 @dataclasses.dataclass(frozen=True)
 class _Undecided:
-    """両方の内容を見て決める必要があるWI。  pyfltr: allow-comment"""
-
     stages: dict[int, str]
     upstream: str
     local: str
 
 
 def resolve(notes: Path, conflicts: list[str]) -> set[str]:
-    """`conflicts`のうち台帳のある月の競合を合成し、判断の要る競合として残るパスを返す。  pyfltr: allow-comment"""
     rest = set(conflicts)
     stages = _stages(notes)
-    # 3つの版がそろう競合は、Gitか前回の本処理が用意し終えており、人が直している途中のことがある。  # pyfltr: allow-comment
+    # 3つの版がそろう競合は、Gitか前回の本処理が用意し終えており、人が直している途中のことがある。
+    # pyfltr: allow-comment(判断の理由)
     months = {
         "".join(filter(None, match.groups()))
         for path in conflicts
@@ -93,11 +89,9 @@ def _stages(notes: Path) -> dict[str, dict[int, str]]:
 
 
 def _leave_conflict(notes: Path, path: str, item: _Undecided, stages: dict[int, str]) -> None:
-    """退避していないWIの競合と同じ形（3つの版のindexと、競合の印を付けたファイル）で残す。  pyfltr: allow-comment"""
     if stages == item.stages:
         return
     file = notes / path
-    # 人が直した内容は上書きしない。  # pyfltr: allow-comment
     if not file.exists() or frontmatter.decode_entry_text(file.read_bytes()) in (item.upstream, item.local):
         label = git.output(["log", "-1", "--format=%h (%s)", "REBASE_HEAD"], notes)
         atomic_write(file, _marked(item.upstream, item.local, label))
@@ -115,7 +109,7 @@ def _marked(upstream: str, local: str, label: str) -> str:
     start = first = 0
     for end, last, size in blocks:
         same = current[end : end + size]
-        # 空行だけの一致で区切ると、投稿の見出しと本文が別々の競合に分かれる。  # pyfltr: allow-comment
+        # 空行だけの一致で区切ると、投稿の見出しと本文が別々の競合に分かれる。 pyfltr: allow-comment(判断の理由)
         if size and not any(same):
             continue
         if (start, first) != (end, last):
@@ -137,12 +131,7 @@ def _side(notes: Path, revision: str, month: str) -> _Side:
 
 
 def _merge_month(notes: Path, month: str, conflicts: set[str]) -> dict[str, str | bytes | _Undecided | None] | None:
-    """月の中で手元のcommitが変えたWIの、書くべき内容（消すなら`None`）を返す。台帳のない月は`None`を返す。
-
-    rebase中は、載せ直すcommitの親が基点、HEADが上流、載せ直すcommitが手元である。
-    片方が消し、もう片方が変えたファイルは結果に含めず、Gitが残した競合のままにする。
-    pyfltr: allow-comment
-    """
+    """rebase中は、載せ直すcommitの親が基点、HEADが上流、載せ直すcommitが手元である。 pyfltr: allow-comment(外部制約)"""
     base, upstream, local = (_side(notes, revision, month) for revision in ("REBASE_HEAD^", "HEAD", "REBASE_HEAD"))
     if not (base.records or upstream.records or local.records):
         return None

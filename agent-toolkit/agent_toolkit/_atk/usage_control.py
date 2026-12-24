@@ -177,11 +177,6 @@ def _snapshot(snapshot: allocation.Snapshot) -> ReviewSnapshot:
 
 
 def reset_held(account: str, window_end: float | None) -> bool:
-    """最後に保存した判断が、このアカウントのこの週窓でリセット権の温存を選んでいるかを返す。  pyfltr: allow-comment
-
-    週窓の解除予定が変われば（定期回復・全体リセット・手動のリセット）、同じ窓ではないため温存しない。
-    解除予定の観測ごとの揺れは同じ窓として扱う（`usage_forecast.same_window`）。
-    """
     saved = local_store().snapshot().last_decision
     hold = saved.decision.reset_hold if saved is not None else None
     if hold is None or hold.account != account or window_end is None:
@@ -196,8 +191,6 @@ def review_due() -> bool:
 
 
 class ReadMark(pydantic.BaseModel):
-    """判断の材料を読んだ時の、保存済みの判断の版と材料。  pyfltr: allow-comment"""
-
     model_config = pydantic.ConfigDict(strict=True)
     id: str | None = None
     revision: pydantic.NonNegativeInt
@@ -211,7 +204,6 @@ class Submission(pydantic.BaseModel):
 
 
 def _accept_decision(snapshot: allocation.Snapshot, submitted: dict[str, Any]) -> tuple[allocation.Decision, list[str]]:
-    """提出のうち使える部分だけで判断を作り、外した部分と理由を返す。  pyfltr: allow-comment"""
     reason = submitted.get("reason")
     if not isinstance(reason, str) or not reason.strip():
         raise ValueError(Check.MISTAKE.explain("decision.reasonに判断の理由を書いてください"))
@@ -278,7 +270,6 @@ def _brief(error: ValueError) -> str:
 
 
 def _current_permissions(snapshot: allocation.Snapshot) -> list[allocation.Permission]:
-    """今ログインしているアカウントの利用許可を返す。  pyfltr: allow-comment"""
     return [
         row
         for row in snapshot.permissions
@@ -289,23 +280,16 @@ def _current_permissions(snapshot: allocation.Snapshot) -> list[allocation.Permi
 
 
 def _base_limits(snapshot: allocation.Snapshot) -> tuple[allocation.LimitPolicy, ...]:
-    """直前の判断の上限の方針を、無い製品は初回方針で補って返す。  pyfltr: allow-comment"""
     saved = snapshot.last_decision
     known = {policy.engine: policy for policy in saved.decision.limits} if saved is not None else {}
     return tuple(known.get(engine, policy) for engine, policy in config_resolution.INITIAL_LIMIT_POLICIES.items())
 
 
 def _auto_reset_account(snapshot: allocation.Snapshot) -> str | None:
-    """リセット権の自動使用を許可した、今のCodexアカウントを返す。  pyfltr: allow-comment"""
     return next((row.account.account.identity for row in _current_permissions(snapshot) if row.codex_auto_reset), None)
 
 
 def _hold(snapshot: allocation.Snapshot, chosen: object) -> allocation.ResetHold:
-    """担当が選んだ温存を、今のアカウントの今の週の枠に結び付ける。  pyfltr: allow-comment
-
-    解除予定を観測できない間は、同じアカウントの直前の温存を続ける。
-    """
-    # 以前の版の担当は、アカウントと週の枠の終わりを書いた辞書で温存を選ぶ。  pyfltr: allow-comment
     if chosen is not True and not isinstance(chosen, dict):
         raise ValueError("trueかfalseで選ぶ")
     account = _auto_reset_account(snapshot)
@@ -378,7 +362,6 @@ def _accepted(check: Callable[[], None]) -> bool:
 
 
 def candidate_choices(snapshot: allocation.Snapshot) -> list[dict[str, Any]]:
-    """今の許可・アカウント・モデル一覧で`commit`が受け付ける候補を、工程ごとの既定の順で返す。  pyfltr: allow-comment"""
     accounts = {row.account.account.product: row.account.account.identity for row in _current_permissions(snapshot)}
     found = []
     for key, defaults in config_settings.MODEL_DEFAULTS.items():
@@ -411,10 +394,6 @@ def candidate_choices(snapshot: allocation.Snapshot) -> list[dict[str, Any]]:
 
 
 def decision_draft(snapshot: allocation.Snapshot) -> dict[str, Any]:
-    """値を書き換えれば`commit`が受け付ける判断の原稿を返す。判断の理由は書くまで保存できないよう空にする。
-
-    直前の判断のうち今も受け付ける値を引き継ぐ。  pyfltr: allow-comment
-    """
     saved = snapshot.last_decision.decision if snapshot.last_decision is not None else None
     draft: dict[str, Any] = {
         "reason": "",
@@ -511,10 +490,6 @@ def read_snapshot() -> DraftedSnapshot:
 
 
 def claim(*, work_revision: str | None = None, reset_check: bool = False) -> Claimed:
-    """判断の材料と、保存できる判断の原稿を返す。  pyfltr: allow-comment
-
-    `reset_check`は、保存したばかりの判断を確かめるために読む。配分を見直したことにはしない。
-    """
     store = local_store()
     if work_revision:
         store.record_work(digest(work_revision))
@@ -547,7 +522,6 @@ def claim(*, work_revision: str | None = None, reset_check: bool = False) -> Cla
 
 
 def commit(source: Path) -> Committed:
-    """判断を保存する。使えない候補などは外して保存し、外した理由を`dropped`で返す。  pyfltr: allow-comment"""
     try:
         submission = Submission.model_validate_json(source.read_bytes())
     except pydantic.ValidationError as error:

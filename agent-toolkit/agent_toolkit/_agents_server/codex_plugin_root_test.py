@@ -1,5 +1,3 @@
-"""Codexのplugin_rootを検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -17,8 +15,6 @@ from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing.codex_plugin_support import _lease_plugin_source, _make_plugin_root
-
-# backendの内部境界を直接検証する。
 
 pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.usefixtures("own_process_tree")]
 
@@ -78,7 +74,6 @@ def test_plain_plugin_root_is_used_as_is(tmp_path: pathlib.Path) -> None:
 def test_copy_failure_is_not_reused(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, legacy_server_present: bool
 ) -> None:
-    """同namespaceの旧MCPが生存する場合も、失敗物を回収して次の解決で完成した実体を使用する。"""
     source = _lease_plugin_source(tmp_path / "broken")
     if legacy_server_present:
         process = psutil.Process()

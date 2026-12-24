@@ -31,11 +31,6 @@ def _output_path(source: pathlib.Path) -> pathlib.Path:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """エントリポイント。
-
-    `pyproject.toml`の`[project.scripts]`から
-    `markdown-viewer = "pytools.markdown_viewer:main"`の形で参照される。
-    """
     setup_logging()
     args = parse_args(argv)
     source: pathlib.Path = args.file

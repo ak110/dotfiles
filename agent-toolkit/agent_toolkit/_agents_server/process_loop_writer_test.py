@@ -1,10 +1,3 @@
-"""スーパーバイザーの会話の状態が`root.json`以外の書込主体で書かれても、担当の終了がオーケストレーターへの起こしになること。
-
-2026-12-11、スーパーバイザーの会話の担当の結果が`<スーパーバイザーの会話ID>.json`の書込主体に載り、
-`root.json`で待つ待機の子が「待機対象の登録が0件」で終わり続け、担当2件の終了が約30分届かなかった。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import json
@@ -23,10 +16,6 @@ from agent_toolkit._common import session_layout, state_paths
 
 
 def _strand_worker_end(supervisor_id: str) -> None:
-    """担当の終了の結果が`<スーパーバイザーの会話ID>.json`の書込主体に残り、`root.json`には何も無い状態を作る。
-
-    pyfltr: allow-comment
-    """
     status = shared_layout.status_directory(supervisor_id)
     status.mkdir(parents=True)
     (status / "root.json").write_text(json.dumps({"version": 1, "sessions": []}), encoding="utf-8")
@@ -71,13 +60,10 @@ def test_a_worker_end_left_for_the_supervisor_writer_wakes_the_orchestrator_by_t
     loop = _loop(supervisor, tmp_path / "supervisor")
     capsys.readouterr()
 
-    # 既定の待機の子を先に終わらせ、結果が他の書込主体に残る時の0件の判定を観測する。  # pyfltr: allow-comment
-    # 2つの子を同時に動かすと、補助の子が先に回収して既定の子の判定値から結果が消える順序がある。  # pyfltr: allow-comment
     deadline = time.monotonic() + 50
     loop.waiter.poll(supervisor_id, True)
     while loop.waiter.busy() and time.monotonic() < deadline:
         time.sleep(0.2)
-    # 以降はスーパーバイザーの巡回と同じ順で、実プロセスの子が終わるまで回す。  # pyfltr: allow-comment
     loop._poll_waiters()
     while (loop.waiter.busy() or loop.host_waiter.busy()) and time.monotonic() < deadline:
         time.sleep(0.2)
@@ -99,19 +85,12 @@ def test_a_worker_end_left_for_the_supervisor_writer_wakes_the_orchestrator_by_t
     assert path is not None
     body = pathlib.Path(path)
     assert body.parent == tmp_path / "supervisor" / "events" and body.read_text(encoding="utf-8") == "計画を作った"
-    # 材料が無くなった書込主体の待機は起動し直さない。  # pyfltr: allow-comment
     loop._poll_waiters()
     assert not loop.host_waiter.busy()
     loop.waiter.close()
 
 
 class _FakeWaiter:
-    """終了コードを決めて返す待機。起動した回数と、各起動の時に呼び出し側が渡した後に現れる材料を数える。
-
-    `before_exit`を渡すと、起動した子が0件と判定した後、親がその終了を拾う前に材料を書き換える順序を作る。
-    pyfltr: allow-comment
-    """
-
     def __init__(self, code: int, before_exit: Any = None) -> None:
         self.code = code
         self.spawned = 0
@@ -136,7 +115,6 @@ class _FakeWaiter:
 
 
 def _backlog_loop(monkeypatch: pytest.MonkeyPatch, backlog: list[tuple[str, ...]]) -> runner._Loop:
-    """補助の待機の材料を`backlog[0]`で返す照会と、基準の無い巡回を用意する。  pyfltr: allow-comment"""
     monkeypatch.setattr(
         children,
         "_server",
@@ -153,7 +131,6 @@ def _backlog_loop(monkeypatch: pytest.MonkeyPatch, backlog: list[tuple[str, ...]
 
 
 def test_unchanged_stale_backlog_does_not_restart_the_writer_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    """0件で終わった時と同じ材料しか残らない間は起動し直さず、材料が変われば起動する。  pyfltr: allow-comment"""
     backlog: list[tuple[str, ...]] = [("registered:stale-session",)]
     loop = _backlog_loop(monkeypatch, backlog)
     waiter = _FakeWaiter(sessions.ABSENT)
@@ -174,11 +151,6 @@ def test_unchanged_stale_backlog_does_not_restart_the_writer_wait(monkeypatch: p
 
 
 def test_a_result_that_appears_after_the_absent_decision_restarts_the_writer_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    """子が0件と判定した後、親が終了を拾う前に現れた結果は、0件の時の材料に数えず、次の巡回で待機を起動し直す。
-
-    2026-12-11の実行レビューで、終了を拾った時の材料を基準にしたため、その結果を回収しないまま待機を止めた。
-    pyfltr: allow-comment
-    """
     backlog: list[tuple[str, ...]] = [("registered:stale-session",)]
 
     def appear_after_first_decision(spawned: int) -> None:
@@ -200,8 +172,6 @@ def test_a_result_that_appears_after_the_absent_decision_restarts_the_writer_wai
 def test_the_writer_wait_does_not_delay_a_restart_after_an_absent_end(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """補助の待機は0件の終了に再起動の待ちを掛けず、既定の待機は従来どおり待ちを掛ける。  pyfltr: allow-comment"""
-
     class _Exited:
         returncode = sessions.ABSENT
 
@@ -223,7 +193,6 @@ def test_the_writer_wait_does_not_delay_a_restart_after_an_absent_end(
 def test_result_after_projection_switch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, projection: str, host_result: bool, outcome: str
 ) -> None:
-    """2026-12-12、結果の保存後に同じ宛先の投影先が替わり、どちらの待機も終了を取り込まなかった。  pyfltr: allow-comment"""
     ops = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, ops)
     root = supervisor.supervisor_id
@@ -278,7 +247,6 @@ def test_result_after_projection_switch(
 
 
 def test_stale_registrations_do_not_multiply_root_scans(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """待機の開始時に古い登録を片付ける間にも、通知と終了が届く。  pyfltr: allow-comment"""
     root = "supervisor"
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     writer = f"{root}.json"

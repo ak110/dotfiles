@@ -1,5 +1,3 @@
-"""Codexの公開control proxyを、通常TUIと同じWebSocket形式で中継する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -70,7 +68,6 @@ class RpcChannel:
         return self._messages.popleft()
 
     async def handshake(self, *, token: str | None = None) -> None:
-        """公開HTTP Upgradeを行い、ローカル待受では起動ごとの認証を要求する。"""
         if self.codec.client:
             self.writer.write(self.codec.send(Request(host="localhost", target="/")))
             await self.writer.drain()
@@ -117,7 +114,6 @@ async def accept_tui(
 
 @contextlib.asynccontextmanager
 async def native_proxy(binary: str, environment: Mapping[str, str], *, timeout: float) -> AsyncGenerator[RpcChannel]:
-    """OSごとのcontrol socketへの接続を、Codex自身の公開proxyへ委ねる。"""
     process = await asyncio.create_subprocess_exec(
         binary,
         "app-server",
@@ -170,6 +166,7 @@ async def _reclaim_proxy(
                     raise TimeoutError("control proxyの終了待機") from error
         # wait()は子の終了で戻り、pipeのtransportはEOFを処理してから閉じる。
         # 閉じる前にイベントループが終わると、破棄時にWindowsのProactorがValueErrorを出す。
+        # pyfltr: allow-comment(外部制約)
         readers: list[Awaitable[bytes]] = [process.stdout.read()] if process.stdout is not None else []
         if stderr is not None:
             readers.append(stderr)

@@ -1,5 +1,3 @@
-"""Codexコンパクションの計測記録を検証する。"""
-
 from __future__ import annotations
 
 import json

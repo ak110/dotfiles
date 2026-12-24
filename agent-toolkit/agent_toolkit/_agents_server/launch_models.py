@@ -1,5 +1,3 @@
-"""起動時に支払い区分を決めた後で、その接続で使えるモデルへ解決する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses

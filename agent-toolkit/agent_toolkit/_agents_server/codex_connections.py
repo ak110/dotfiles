@@ -1,5 +1,3 @@
-"""Codex接続先の切替と状態互換性。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -46,17 +44,11 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
 
 class CodexConnectionsMixin:
-    """Codex接続先の切替と状態互換性。
-
-    AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
-    """
-
     async def _switch_provider(self: CodexManager, session: SessionState, client: Any) -> Exception | str | None:
-        """新しいturnを開始する前に、同じthreadを独立API認証の次候補へcold resumeする。
-
-        新しいCodexは接続先の変更を拒否する。観測は`docs/development/audit-records.md`の
+        """新しいCodexは接続先の変更を拒否する。
+        観測は`docs/development/audit-records.md`の
         「agent-toolkit/agent_toolkit/_agents_server/codex_connections.py：接続先の変更の拒否：2026年12月24日」にある。
-        pyfltr: allow-comment
+        pyfltr: allow-comment(外部制約)
         """
         if (
             connection_limit.current() is not None
@@ -153,9 +145,8 @@ class CodexConnectionsMixin:
         self: CodexManager, session: SessionState, client: Any, handoff_prompt: str = ""
     ) -> tuple[Any, str | None]:
         """保持した接続で会話を再開し、書き込む前の検査で失敗した時だけ新しい接続で1回やり直す。
-
         書き込む前の失敗は相手が再開の要求を受け取っていないことを示すため、同じ会話を重ねずにやり直せる。
-        書込所有の衝突、互換性の不一致、送出後の失敗はやり直さず、そのまま送出する。  pyfltr: allow-comment
+        pyfltr: allow-comment(判断の理由)
         """
         writer_session_id = self._writer_session_ids.get(session.session_id)
         try:
@@ -181,7 +172,6 @@ class CodexConnectionsMixin:
         quota_workspace: str | None = None,
         auth_observed_at: datetime.datetime | None = None,
     ) -> str | None:
-        """保存済みCodex threadを現在の実行条件で再開する。"""
         if archive := self._archive_tasks.get(session.session_id):
             await asyncio.shield(archive)
         selection = await self._apply_connection_order(session, client)
@@ -232,8 +222,8 @@ class CodexConnectionsMixin:
             resume_params = typing.cast(codex_types.ResumeParams, startup_features.codex_thread_config(dict(resume_params)))
         resume_params = {**resume_params, **await run_file_operation(codex_instruction_fields, session.launch_kind)}
         if owner_session_id is not None and writer_session_id is not None:
-            # `thread/resume`の送信前に`hosts`索引を公開する。子MCPが起動時に直接の親を確定でき、  pyfltr: allow-comment
-            # その親が起動した孫を復旧候補へ戻せるようにするためである。  pyfltr: allow-comment
+            # `thread/resume`の送信前に`hosts`索引を公開する。子MCPが起動時に直接の親を確定でき、
+            # その親が起動した孫を復旧候補へ戻せるようにするためである。 pyfltr: allow-comment(判断の理由)
             await run_file_operation(shared_roots.write_host_alias, owner_session_id, writer_session_id, session.session_id)
         resume_response = await self._request_thread_resume(client, resume_params, decision=decision)
         resumed_thread = resume_response.get("thread")
@@ -252,6 +242,7 @@ class CodexConnectionsMixin:
     async def _compatible_resume_provider(session: SessionState, client: Any) -> str:
         # 状態の生成先の観測根拠は`docs/development/audit-records.md`の
         # 「agent-toolkit/agent_toolkit/_agents_server/codex_resume_state.py：会話状態の生成先：2026年10月23日」にある。
+        # pyfltr: allow-comment(判断の理由)
         target = session.codex_model_provider
         if target is None:
             effective = await codex_fast_mode.read_with_retry(
@@ -301,9 +292,9 @@ class CodexConnectionsMixin:
     async def _request_thread_resume(
         self: CodexManager, client: Any, params: codex_types.ResumeParams, *, decision: codex_fast_mode.FastTier | None = None
     ) -> dict[str, Any]:
-        """unsubscribe後の閉鎖と再開が競合した場合だけ、閉鎖通知を待って再送する。  pyfltr: allow-comment
+        """unsubscribe後の閉鎖と再開が競合した場合だけ、閉鎖通知を待って再送する。
 
-        待つ前に届いた閉鎖通知も保持し、固定秒数の待機へ置き換えない。
+        待つ前に届いた閉鎖通知も保持し、固定秒数の待機へ置き換えない。 pyfltr: allow-comment(判断の理由)
         """
         if "baseInstructions" not in params:
             params = {**params, **await run_file_operation(codex_instruction_fields)}
@@ -362,7 +353,6 @@ class CodexConnectionsMixin:
             self._resume_close_events.pop(thread_id, None)
 
     def _hold_provider_failure(self: CodexManager, session: SessionState, error: Any = None) -> bool:
-        """候補切替の間は失敗を公開せず、既存の監視から継続を一度だけ配送する。"""
         if (
             session.interrupt_requested
             or not self._provider_failure(session, error)
@@ -384,10 +374,6 @@ class CodexConnectionsMixin:
 
     @staticmethod
     def _provider_failure(session: SessionState, error: Any = None) -> bool:
-        """利用上限で終了した失敗と、移行済みAPIが受け付けなかった失敗だけを、代替の接続先での試行の対象と判定する。
-
-        オーケストレーターは会話の中で接続を切り替えないため対象にしない。
-        """
         if not session.codex_model_provider or not session.turn_completed or session.turn_start_ambiguous:
             return False
         if codex_connection.role_of(session.model_type) in {"cli", "orchestrator"}:

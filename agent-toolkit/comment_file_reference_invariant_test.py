@@ -1,9 +1,3 @@
-"""`agent-toolkit/`配下のPythonのコメントとdocstringが挙げるファイル名が、追跡中のファイルとして実在することを確かめる。
-
-ファイルの移動・分割・改名の後にコメントとdocstringへ旧名が残ると、読み手は存在しないファイルを探す。
-対象は`<名前>.py`の形の語とし、`*`を含むglobの語と、`<照会モード>_test.py`のように`>`の直後から始まる名前の型の語は対象から外す。
-"""
-
 import ast
 import functools
 import io
@@ -20,7 +14,6 @@ from scripts.verification_scan_rules import scan_files
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent
 _FILE_NAME_PATTERN = re.compile(r"[A-Za-z0-9_.*/\\-]*?([A-Za-z0-9_*-]+\.py)(?![A-Za-z0-9_])")
-# 解釈後の文字列に`.py`を生じうるエスケープ。  # pyfltr: allow-comment
 _ESCAPE_PATTERN = re.compile(r"\\[xuUN0-7]")
 _SHARDS = 4
 
@@ -40,7 +33,6 @@ def _shard(paths: tuple[pathlib.Path, ...], shard: int) -> tuple[pathlib.Path, .
 
 
 def _statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
-    """入れ子の文を全て返す。docstringを持つ定義は文にしか現れないため、式の部分木は辿らない。  pyfltr: allow-comment"""
     for node in body:
         yield node
         for field in ("body", "orelse", "finalbody"):
@@ -54,12 +46,6 @@ _NAME_CHARACTERS = frozenset(string.ascii_letters + string.digits + "_-*")
 
 
 def _may_reference_missing_file(source: str, tracked: frozenset[str]) -> bool:
-    """本文全体に、追跡中でないファイル名か、解釈後に別の名前へ変わりうるエスケープがあるかを返す。
-
-    コメントとdocstringは本文の一部なので、本文の全ての名前が追跡中なら構文解析をせずに合格とできる。
-    docstringは行継続をつないだ本文でも確かめる。
-    pyfltr: allow-comment
-    """
     if _ESCAPE_PATTERN.search(source) is not None:
         return True
     texts = [source, source.replace("\\\n", "")] if "\\\n" in source else [source]
@@ -117,10 +103,6 @@ def _missing_references(shard: int | None = None) -> list[str]:
 )
 @pytest.mark.parametrize("shard", range(_SHARDS))
 def test_comment_and_docstring_file_names_exist(shard: int) -> None:
-    """追跡Pythonを分けた1片を検査する。判定はファイルごとに閉じ、全追跡名の集合だけを共有する。  pyfltr: allow-comment
-
-    全量を1つの試験で解析すると単独で約7.5秒かかり、負荷下で時間上限に近づいた。
-    """
     problems = _missing_references(shard)
     assert not problems, (
         "コメント・docstringが追跡中のファイルに無いファイル名を挙げている:\n"
@@ -138,7 +120,6 @@ def test_shards_cover_every_plugin_python_file() -> None:
 def test_deleted_sources_are_omitted_but_references_to_deleted_or_untracked_files_fail(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """削除済みの走査元を読まず、削除済み・未追跡の参照先は存在として数えない。"""
     repository = init_repository(
         tmp_path / "repo",
         files={

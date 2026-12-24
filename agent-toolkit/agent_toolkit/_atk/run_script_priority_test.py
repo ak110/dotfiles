@@ -1,5 +1,3 @@
-"""分析・計測のスクリプトが、直接起動された時にも自分で優先度を下げることを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -56,13 +54,11 @@ def test_direct_run_lowers_priority_only_after_the_grace_cpu_time(tmp_path: path
     before = os.getpriority(os.PRIO_PROCESS, 0)
     assert priorities(str(script)) == [before, background_priority.NICENESS]
     assert priorities("-X", "utf8", "-W", "ignore", str(script)) == [before, background_priority.NICENESS]
-    # 別のスクリプトが入口のプロセス（`atk run-script`や試験のworkerに当たる）では変えない。  pyfltr: allow-comment
     assert priorities(str(script), str(tmp_path / "other.py")) == [before, before]
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="スレッドごとの優先度はLinuxで確かめる")
 def test_work_in_threads_and_their_children_also_yields_after_the_grace(tmp_path: pathlib.Path) -> None:
-    """仕事をスレッドの子に任せる集計でも、全スレッドと後から起動する子を下げる。  pyfltr: allow-comment"""
     if os.getpriority(os.PRIO_PROCESS, 0) >= background_priority.NICENESS:
         pytest.skip("呼び出し元が既に下げた優先度で動いており、引き下げを観測できない")
     script = tmp_path / "threads.py"
@@ -95,7 +91,6 @@ def test_work_in_threads_and_their_children_also_yields_after_the_grace(tmp_path
 
 @pytest.mark.skipif(not hasattr(os, "setpriority"), reason="優先度の引き下げはPOSIXだけで行う")
 def test_run_that_ends_before_the_grace_keeps_its_exit_code(tmp_path: pathlib.Path) -> None:
-    """終了処理に時間がかかる集計を、残ったタイマーの合図で終わらせない。  pyfltr: allow-comment"""
     script = tmp_path / "short.py"
     script.write_text(
         "import time\n"

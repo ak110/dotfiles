@@ -67,7 +67,6 @@ def test_untracked_file_counts_as_change(repo: pathlib.Path) -> None:
 
 
 def test_committed_change_is_judged_against_current_sha(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """CIと同じく`CURRENT_SHA`を与えた場合はそのcommitまでの差分で判定する。"""
     _write(repo, "rust/claude-statusline/Cargo.lock", "# lock\n")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "lock only")
@@ -115,7 +114,6 @@ def test_change_after_release_candidate_requires_bump_from_candidate_worktree(
 
 
 def test_cargo_metadata_reads_current_sha_regardless_of_checkout(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """checkoutにmanifestが無くても比較先のcommitの内容でcargo metadataを確かめる。  pyfltr: allow-comment"""
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
     _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))
     _write(repo, "rust/claude-statusline/Cargo.lock", "# lock 0.1.1\n")
@@ -143,7 +141,6 @@ def test_cargo_metadata_reads_current_sha_regardless_of_checkout(repo: pathlib.P
 
 
 def test_existing_tag_for_new_version_fails(repo: pathlib.Path) -> None:
-    """更新後のバージョンのタグがoriginに既にあれば失敗とする。"""
     _git(repo, "tag", "statusline-v0.1.1")
     _git(repo, "push", "origin", "statusline-v0.1.1")
     _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))
@@ -156,7 +153,6 @@ def test_existing_tag_for_new_version_fails(repo: pathlib.Path) -> None:
 
 
 def test_existing_tag_on_same_source_passes_and_other_source_fails(repo: pathlib.Path) -> None:
-    """release branchで公開済みのタグが同じソースを指せば成功とし、ソースが変われば失敗とする。  pyfltr: allow-comment"""
     _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))
     published = _commit(repo, "bump")
     _write(repo, "README.md", "公開後の別のcommit\n")
@@ -174,7 +170,6 @@ def test_existing_tag_on_same_source_passes_and_other_source_fails(repo: pathlib
 
 
 def test_cargo_metadata_failure_is_not_treated_as_success(repo: pathlib.Path) -> None:
-    """Cargo.lockとの不整合などでcargo metadataが失敗した場合は前提の失敗として扱う。"""
     _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))
 
     with pytest.raises(check_statusline_version.CheckError, match="cargo metadata"):
@@ -212,10 +207,6 @@ def _push_tag(repo: pathlib.Path, tag: str, revision: str) -> None:
     ],
 )
 def test_release_prepare_compares_with_published_master(repo: pathlib.Path, change: str, expected: dict[str, str]) -> None:
-    """release branchの先端を公開済みのmasterと比べ、第一親より前のstatuslineの変更も公開の対象にする。
-
-    pyfltr: allow-comment
-    """
     _write(repo, change, "changed\n")
     _commit(repo, "change")
     _write(repo, "docs.md", "先端のcommitはstatuslineを変更しない。\n")
@@ -238,10 +229,6 @@ def test_release_prepare_compares_with_published_master(repo: pathlib.Path, chan
     ],
 )
 def test_release_modes_accept_only_tag_on_current_source(repo: pathlib.Path, tagged: str, expected_failure: str | None) -> None:
-    """Releaseの再実行やrelease branchへの追加のpushで作成済みの同じソースのタグは受け入れ、別のソースは失敗とする。
-
-    pyfltr: allow-comment
-    """
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
     _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))
     bumped = _commit(repo, "bump")
@@ -282,7 +269,6 @@ def test_release_tag_on_non_commit_object_is_a_precondition_failure(
 
 
 def test_release_tag_lookup_failure_is_not_treated_as_missing_tag(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """タグ照会がGitの障害で失敗した場合は、タグ不在として扱わず前提の失敗とする。"""
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
     original = check_statusline_version._git
 
@@ -299,7 +285,6 @@ def test_release_tag_lookup_failure_is_not_treated_as_missing_tag(repo: pathlib.
 def test_release_main_appends_outputs_and_requires_current_sha(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """release用の指定は結果を`--github-output`へ追記し、`CURRENT_SHA`が無ければ前提の失敗とする。"""
     monkeypatch.chdir(repo)
     output = repo.parent / "github-output"
     output.write_text("existing=1\n", encoding="utf-8")
@@ -506,7 +491,6 @@ def test_consecutive_statusline_releases(repo: pathlib.Path, older_arrives_late:
         "notes",
         *(f"statusline-v{version}" for version in versions),
     }
-    # release branchをmasterへマージした後は、statuslineを変えない次の便で配布物をビルドしない。  pyfltr: allow-comment
     _git(repo, "push", "origin", "HEAD:master")
     _write(repo, "README.md", "次のpushではstatuslineを変更しない。\n")
     _commit(repo, "unrelated")

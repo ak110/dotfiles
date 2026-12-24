@@ -1,5 +1,3 @@
-"""dispatch_file_checksの契約テスト。"""
-
 import json
 
 import pytest
@@ -66,8 +64,6 @@ class TestMojibakeCheck:
 
 
 class TestPs1EolCheck:
-    """PowerShell ファイルへの LF-only 書き込み検出（警告）。"""
-
     def test_ps1_with_lf_only_warns(self):
         content = "Set-StrictMode\nWrite-Host 'x'\n"
         result = _run({"tool_name": "Write", "tool_input": {"file_path": "C:/x/a.ps1", "content": content}})
@@ -80,7 +76,6 @@ class TestPs1EolCheck:
         assert "既存ファイルには`Edit`ツールを使" in context
 
     def test_ps1_tmpl_edit_with_lf_only_allowed(self, tmp_path):
-        """Edit は内部的に CRLF を維持するため、LF-only でもブロックしない。"""
         content = "Set-StrictMode\n{{ .chezmoi.homeDir }}\n"
         result = _run(
             {"cwd": str(tmp_path), "tool_name": "Edit", "tool_input": {"file_path": "./a.ps1.tmpl", "new_string": content}}
@@ -90,7 +85,6 @@ class TestPs1EolCheck:
         assert specific.get("permissionDecision") != "deny"
 
     def test_ps1_tmpl_write_with_lf_only_warns(self):
-        """Write は LF のまま書き込むため警告する。"""
         content = "Set-StrictMode\n{{ .chezmoi.homeDir }}\n"
         result = _run({"tool_name": "Write", "tool_input": {"file_path": "./a.ps1.tmpl", "content": content}})
         assert result.returncode == 0
@@ -104,7 +98,6 @@ class TestPs1EolCheck:
         assert specific.get("permissionDecision") != "deny"
 
     def test_non_ps1_with_lf_only_allowed(self, tmp_path):
-        """対象拡張子でなければ LF-only は関知しない。"""
         result = _run(
             {"cwd": str(tmp_path), "tool_name": "Write", "tool_input": {"file_path": "a.txt", "content": "hello\nworld\n"}}
         )

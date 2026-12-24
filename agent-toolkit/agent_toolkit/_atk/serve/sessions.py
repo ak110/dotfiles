@@ -109,14 +109,8 @@ def _retrieve_exception(task: asyncio.Future[typing.Any]) -> None:
 
 
 async def list_sessions(context: SessionsContext) -> tuple[list[SessionSummary], list[dict[str, str]]]:
-    """ローカルと設定済みリモートホストの一覧を、到達できないホストの警告とともに返す。  pyfltr: allow-comment
-
-    進行中の取得があればその結果を共有し、なければ新しく取得する。同時に届いたリクエストごとに取得すると、
-    ローカルの重い走査がスレッドで重なってGILを奪い合い、他の画面のリクエストも待たされる。
-    リモートホストからの取得は常駐接続を使い、順に処理する。
-    共有する取得はリクエストのキャンセルで止めない（`asyncio.shield`）。1つのリクエストの打ち切りが、
-    同じ結果を待つ他のリクエストを失敗させないためである。ローカルの走査はサーバーの停止要求
-    （`stop_requested`）で打ち切る。
+    """同時に届いたリクエストごとに取得すると、ローカルの重い走査がスレッドで重なってGILを奪い合い、他の画面のリクエスト
+    も待たされる。 pyfltr: allow-comment(判断の理由)
     """
     state = context.state
     task = state.list_task
@@ -267,7 +261,6 @@ async def session_detail(context: SessionsContext, engine: str, host: str, path:
         raise SessionNotFoundError(path)
     path_b64 = base64.b64encode(path.encode("utf-8")).decode("ascii")
     arguments = {"path": path_b64, "compress": "zlib"}
-    # 記録のあるホストは公開の単価を持たないことがあるため、この画面のホストの単価で計算させる。  pyfltr: allow-comment
     prices = await read_thread.run(context.state.family_costs.public_prices)
     if prices.models:
         arguments["prices"] = base64.b64encode(public_model_prices.dumps(prices).encode("utf-8")).decode("ascii")
@@ -278,8 +271,6 @@ async def session_detail(context: SessionsContext, engine: str, host: str, path:
     detail = build_detail(
         engine, records, broken_lines=broken, subagents=subagents, subagents_unavailable=subagents_unavailable
     )
-    # アーカイブなどで記録が移っていれば、ヘルパーは移動先のパスを返す。  pyfltr: allow-comment
-    # この欄を返さないヘルパーでは要求のパスを使う。  pyfltr: allow-comment
     moved = payload.get("path")
     if isinstance(moved, str) and is_safe_remote_record_path(moved):
         path = moved
@@ -290,7 +281,7 @@ async def session_detail(context: SessionsContext, engine: str, host: str, path:
     detail["omitted_bytes"] = payload.get("omitted_bytes", 0)
     detail["started_at"] = None if detail["omitted_bytes"] else _started_at(engine, records)
     # Codexのthread名はロールアウトの記録に無く、リモートホストの`session_index.jsonl`をヘルパーが読んで返す。
-    # この欄を返さないヘルパーでは名前なしとして扱う。
+    # pyfltr: allow-comment(外部制約)
     thread_name = payload.get("thread_name")
     detail["session_name"] = (
         session_record_format.claude_session_name(records)
@@ -305,12 +296,6 @@ async def session_detail(context: SessionsContext, engine: str, host: str, path:
 
 
 def _remote_record_bytes(payload: dict[str, typing.Any], host: str) -> bytes:
-    """リモートの読み取り応答から記録本文を取り出す。 pyfltr: allow-comment
-
-    zlibで圧縮した本文（`data_zlib`）は、ヘルパーが読む末尾の上限（`DETAIL_RECORD_BYTES`）までだけ展開する。
-    上限を超える展開結果、途中で終わる圧縮データ、圧縮と非圧縮の本文の併存は、不正な応答として失敗にする。
-    圧縮を知らない古いヘルパーは従来の`data`だけを返す。
-    """
     compressed = payload.get("data_zlib")
     if compressed is None:
         return base64.b64decode(str(payload["data"]))

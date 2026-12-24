@@ -1,9 +1,4 @@
 # PYTHON_ARGCOMPLETE_OK
-"""ディレクトリツリーの差分同期 (C# clonedir の Python 移植)。
-
-コピー元の内容をコピー先へ複製する。オプションを指定しない場合は更新モード (コピー元が新しいものだけコピー)。
-`--mirror` でコピー先の不要ファイル・ディレクトリも削除する。
-"""
 
 import argparse
 import fnmatch
@@ -18,7 +13,6 @@ logger = logging.getLogger(__name__)
 
 
 def main() -> None:
-    """ディレクトリツリーを差分同期するエントリポイント。"""
     parser = argparse.ArgumentParser(description="ディレクトリを同期する")
     parser.add_argument("src", type=pathlib.Path, help="コピー元ディレクトリ")
     parser.add_argument("dst", type=pathlib.Path, help="コピー先ディレクトリ")
@@ -54,7 +48,6 @@ def clone(
     top_only: bool = False,
     dry_run: bool = False,
 ) -> None:
-    """`src` から `dst` へツリーを同期する。"""
     excludes = excludes or []
     src = src.resolve()
     dst = dst.resolve()

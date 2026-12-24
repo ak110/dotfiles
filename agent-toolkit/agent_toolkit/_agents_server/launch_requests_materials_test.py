@@ -1,8 +1,5 @@
-"""`_agents_server/launch_requests.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import json
 import pathlib
 from unittest.mock import AsyncMock
@@ -84,7 +81,6 @@ async def _delivered_reader_inputs(
 async def test_reader_fit_starts_with_any_wording_and_delivers_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, form: str
 ) -> None:
-    """資料の所在が分かれば、書き方によらず1回で起動し、担当がその文章をそのまま受け取る。  pyfltr: allow-comment"""
     params = _observed_input_params("reader-fit-review.subagent.md", tmp_path)
     artifacts = [tmp_path / "guide.md", tmp_path / "second.md"]
     for path in artifacts:
@@ -155,7 +151,6 @@ async def test_reader_fit_materials_are_built_from_two_commits(
 async def test_reader_fit_does_not_guess_a_version(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, obstacle: str
 ) -> None:
-    """作業ツリーと対象commitの本文が違う時や、commitが2つに決まらない時は、別の版を作らず文章を渡す。  pyfltr: allow-comment"""
     repository, base, head = _reader_repository(tmp_path)
     if obstacle == "uncommitted":
         (repository / "guide.md").write_text("未commitの本文\n", encoding="utf-8")
@@ -333,7 +328,6 @@ async def test_reader_git_materials_continuation_keeps_previous_scope(
     ["{path}を見る", "{path}:12-15", "{path}#節", "{path}。", "記録は{path}。次を見る", "「{path}」", "{path}，{path}"],
 )
 def test_material_path_ends_before_japanese_punctuation(tmp_path: pathlib.Path, template: str) -> None:
-    """資料の値で絶対パスの直後に句点や鉤括弧が続いても、パスだけを読む。  pyfltr: allow-comment"""
     material = tmp_path / "material.md"
     material.write_text("本文\n", encoding="utf-8")
 

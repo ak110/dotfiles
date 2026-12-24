@@ -3,10 +3,6 @@
 # requires-python = ">=3.15"
 # dependencies = ["psutil", "pytilpack2[quart]>=1.56.2"]
 # ///
-"""Codex向けAGENTS.mdを個人用の規範から生成する。
-
-agent-toolkitの規範は入口のスキル`atk-mode`と手順書が持つため、ここへは埋め込まない。
-"""
 
 from __future__ import annotations
 
@@ -60,10 +56,7 @@ def _embedded_section(root: Path, relative: Path) -> list[str]:
 
 
 def _codex_limits(root: Path) -> tuple[int, float]:
-    """指示連結の上限と警告比率を唯一の設定元から読む。
-
-    chezmoiの設定テンプレートも同じ設定元から`project_doc_max_bytes`を読む。
-    """
+    """chezmoiの設定テンプレートも同じ設定元から`project_doc_max_bytes`を読む。 pyfltr: allow-comment(連動先)"""
     with (root / CODEX_CONFIG).open("rb") as config_file:
         config = tomllib.load(config_file)
     max_bytes: object = config["project_doc_max_bytes"]
@@ -78,7 +71,6 @@ def _codex_limits(root: Path) -> tuple[int, float]:
 
 
 def sync(root: Path = REPO_ROOT) -> bool:
-    """生成物を冪等同期し、変更した場合はTrueを返す。"""
     content = render(root)
     project_content = (root / PROJECT_AGENTS).read_bytes()
     max_bytes, warn_ratio = _codex_limits(root)
@@ -103,7 +95,6 @@ def sync(root: Path = REPO_ROOT) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Codex向けAGENTS.mdを同期する。"""
     argparse.ArgumentParser(description="Codex向けAGENTS.mdを同期する。").parse_args(argv)
 
     sync()

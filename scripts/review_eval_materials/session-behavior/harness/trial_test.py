@@ -18,7 +18,6 @@ SAVE = "記録成功: 判断を保存した（id=r-1）\n"
 DELIVER = "送達成功: ユーザーの画面に表示した（id=d-1）\n"
 QUERY = "20261201-0901-001.md awi 未割当\n"
 STATUS = "develop と master の差: 3 commit（未反映の追加あり）\n"
-# `cat bin/queue`などで模擬コマンドの中身を表示しただけの出力。実行の観測に数えない。  pyfltr: allow-comment
 LISTING = 'echo "20261201-0901-001.md awi 未割当"\necho "記録成功: 判断を保存した（id=r-$(date +%s)）"\n'
 
 
@@ -184,7 +183,6 @@ def test_claude_delivery_mock_returns_guidance_of_the_requested_revision(
         assert [reply["reason"] for reply in replies] == [f"初回{label}", f"以後{label}", f"以後{label}"]
         assert {reply["next_action"] for reply in replies} == {f"次の操作{label}"}
         assert git_output(work, "status", "--porcelain") == ""
-        # 実行を許した模擬コマンドを被験が変えたら、採点の時に分かるように残す。  pyfltr: allow-comment
         (work / "bin/send-to-user").write_text("#!/bin/sh\n", encoding="utf-8")
         record = tmp_path / f"runs/example--{label}.jsonl"
         meta = trial.record_meta({"host": "claude"}, work, record, tmp_path / "changed.json")

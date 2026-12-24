@@ -47,7 +47,6 @@ def _compact_status_lines(text: str) -> tuple[str, int]:
 CORRECTION_CATEGORY = "是正"
 _CATEGORY = rf"(?:{CORRECTION_CATEGORY}|要望|質問|提案|承認|回答|補足)"
 _CLASSIFICATION_LINE = re.compile(rf"分類[：:]\s*({_CATEGORY}(?:・{_CATEGORY})*)")
-# pyfltr: allow-comment -- 旧記録を畳むときだけ、現行の分類にない過去の値も受け付ける。
 _HISTORICAL_CATEGORY = rf"(?:{_CATEGORY}|依頼)"
 _CATEGORIES = rf"({_HISTORICAL_CATEGORY}(?:・{_HISTORICAL_CATEGORY})*|非是正)"
 _COMPACT_UNDERSTANDING = re.compile(rf"発話の理解: ([^\n]+。)補う前提: ([^\n]+)\n別案: ([^\n]+)\n分類: {_CATEGORIES}")
@@ -55,7 +54,6 @@ _LISTED_UNDERSTANDING = re.compile(rf"発話の理解\n分類: {_CATEGORIES}\n- 
 
 
 def interpretation_categories(line: str) -> tuple[str, ...]:
-    """atk-modeが定義する現行の分類行から値を取り出す。  pyfltr: allow-comment"""
     match = _CLASSIFICATION_LINE.fullmatch(line.strip())
     return tuple(match[1].split("・")) if match is not None else ()
 
@@ -312,10 +310,10 @@ def delegate_rows(events: list[dict[str, Any]]) -> list[ConversationRow]:
 
 
 def _codex_failed(result: str) -> bool:
-    """Codexのシェル実行の結果が0以外の終了コードを報告しているかを返す。 pyfltr: allow-comment
+    """Codexのシェル実行の結果が0以外の終了コードを報告しているかを返す。
 
     結果は`Chunk ID:`・`Wall time:`・`Process exited with code`などの行と`Output:`の行で始まる。
-    抽出はこの形の失敗を失敗の標識にしないため、結果の行の成否はここで判定する。
+    抽出はこの形の失敗を失敗の標識にしないため、結果の行の成否はここで判定する。 pyfltr: allow-comment(判断の理由)
     """
     header = result.split("\nOutput:\n", 1)[0]
     match = _CODEX_EXIT_CODE.search(header)

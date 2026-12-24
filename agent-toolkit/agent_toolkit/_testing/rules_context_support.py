@@ -21,10 +21,6 @@ def _output(capsys: pytest.CaptureFixture[str]) -> str:
 
 
 def _session_start_length_report(output: str) -> str:
-    """SessionStartの追加本文が上限を超えた場合の失敗本文を組み立てる。
-
-    超過分と区分別の長さを示し、追随すべき通知を失敗本文から確定できるようにする。
-    """
     total = len(output)
     overage = total - rules_context.CLAUDE_CODE_OUTPUT_LIMIT
     breakdown = "、".join(f"{block.split('>', 1)[0]}={len(block)}文字" for block in output.split("<atk-auto ")[1:])

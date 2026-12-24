@@ -31,7 +31,6 @@ def _codex_result(identity: str, output: str, *, custom: bool = False) -> dict[s
 
 
 def _codex_notice(message_id: str, *, provenance: bool = True) -> dict[str, object]:
-    """Codexの2026-11-01のdeveloper記録265行で観測したメタデータ形式。"""
     return {
         "type": "response_item",
         "payload": {
@@ -128,7 +127,6 @@ def test_wait_notifications_are_delegate_candidates(
 def test_wait_notifications_follow_execution_and_cell_handles(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], route: str
 ) -> None:
-    """2026-11-02のCodex標準ツールの二層回収形式で、別コマンドとコード中の引用を除く。"""
     body = "気付いた改善点: 後続回収の通知"
     notice = json.dumps({"session_id": "child", "status": "running", "notices": [{"body": body}]}, ensure_ascii=False)
     command = "cat example.json" if route == "unrelated" else "atk agents wait"

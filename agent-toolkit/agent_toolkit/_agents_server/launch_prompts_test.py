@@ -1,5 +1,3 @@
-"""`_agents_server/launch_prompts.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
 import os
@@ -166,7 +164,6 @@ _MARKERS = {
 
 
 def _playbook_fixture(markers: dict[str, str]) -> str:
-    """見出しと標識だけを本物の原本にそろえ、節ごとに区別できる本文を置いた原本を返す。"""
     return f"""# 委譲先の入口
 
 {markers["intro"]}
@@ -256,7 +253,6 @@ _KINDS: tuple[LaunchKind, ...] = ("delegate", "explore", "shell", "write")
 
 @pytest.mark.usefixtures("agents_server_isolation", "playbook")
 def test_launch_kinds_reach_sdk_with_their_sections(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """原本の節が起動の種類ごとに切り出され、別の種類の本文を含まずにSDKへ届く。硬い制約は全ての種類へ届く。"""
     captured = _capture_options(monkeypatch)
     for kind in _KINDS:
         claude_options._build_options(str(tmp_path), "model", "medium", launch_kind=kind)
@@ -320,7 +316,6 @@ def test_every_backend_delivers_the_same_launch_body(
     ],
 )
 def test_missing_heading_or_marker_fails_with_source_and_heading(playbook: pathlib.Path, removed: str, message: str) -> None:
-    """見出しか標識が無い原本では、空の本文で起動せず、原本のパスと欠けた見出しを示して失敗する。"""
     playbook.write_text(_playbook_fixture(_MARKERS).replace(removed, ""), encoding="utf-8")
     with pytest.raises(session_errors.ActionableRuntimeError) as raised:
         launch_prompts.launch_prompt("explore")

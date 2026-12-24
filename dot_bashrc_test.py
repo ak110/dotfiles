@@ -1,5 +1,3 @@
-"""dot_bashrcの起動時契約全般を検証する。"""
-
 import os
 import pathlib
 import re
@@ -65,7 +63,6 @@ def test_interactive_startup_does_not_list_work_items(tmp_path: pathlib.Path) ->
 
 
 def test_claude_wrapper_preserves_exit_without_screen_commands(tmp_path: pathlib.Path) -> None:
-    """Claude終了後に画面操作を行わず、本体の終了状態を返す。"""
     home = tmp_path / "home"
     bin_dir = home / ".local/bin"
     bin_dir.mkdir(parents=True)
@@ -141,7 +138,6 @@ def test_completion_generation_is_cached_and_disables_mise_auto_install(tmp_path
 
 
 def test_failed_completion_generation_leaves_no_cache_and_continues(tmp_path: pathlib.Path) -> None:
-    """補完生成の失敗時は書きかけを残さず、シェル初期化を継続する。"""
     home = tmp_path / "home"
     fake_bin = home / "fake-bin"
     fake_bin.mkdir(parents=True)
@@ -322,13 +318,10 @@ _NONINTERACTIVE_LOADS = {
     '*/mise/installs/*) \\. "$NVM_DIR/nvm.sh" --no-use ;;': "nvmコマンドの定義だけ。約0.01秒",
     '*) \\. "$NVM_DIR/nvm.sh" ;;': "miseがnodeを出さないホストだけが読む",
 }
-"""非対話のシェルの起動が読み込む行と、毎回動いてよい理由。  pyfltr: allow-comment"""
 
 _NONINTERACTIVE_PROGRAMS = {"mkdir": "一時ディレクトリの作成", "mise": "nodeなどのPATH"}
-"""非対話のシェルの起動が動かすプログラムと、毎回動いてよい理由。
-
-エージェントはコマンドを1つ実行するたびに`.bashrc`のこの部分を通る。`nvm.sh`がnodeを選ぶ処理（1回約0.3秒のCPU）は、
-euryaleで約0.5コアを使い続けていた（2026年12月19日の実測）。  pyfltr: allow-comment
+"""`nvm.sh`がnodeを選ぶ処理（1回約0.3秒のCPU）は、euryaleで約0.5コアを使い続けていた（2026年12月19日の実測）。
+pyfltr: allow-comment(判断の理由)
 """
 
 _MEASURE = (
@@ -363,7 +356,6 @@ def test_noninteractive_startup_loads_only_what_was_measured() -> None:
     ],
 )
 def test_noninteractive_startup_runs_only_what_was_measured(tmp_path: pathlib.Path, added: str, program: str | None) -> None:
-    """起動が動かすプログラムを数える。入っていないプログラムと、パスで指したプログラムも数える。  pyfltr: allow-comment"""
     home, stubs, started = tmp_path / "home", tmp_path / "stubs", tmp_path / "started"
     node = home / ".local/share/mise/installs/node/26.0.0/bin"
     for directory in (stubs, node):
@@ -504,7 +496,6 @@ _tmux_cmd_idle
 def test_tmux_command_state_prompt_hook_is_unique_and_gated(
     tmp_path: pathlib.Path,
 ) -> None:
-    """tmux内のPROMPT_COMMANDを末尾へ一度だけ追加し、tmux外では追加しない。"""
     home = tmp_path / "home"
     fake_bin = home / "fake-bin"
     fake_bin.mkdir(parents=True)
@@ -640,7 +631,6 @@ def test_non_interactive_shell_points_tmpdir_to_cache(tmp_path: pathlib.Path) ->
         env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
         if cache_home is not None:
             env["XDG_CACHE_HOME"] = str(cache_home)
-        # 固定したPATHに`python3`が無い環境（CIのcontainerなど）でも検証できるよう、テストを実行中のPythonを絶対パスで渡す。
         completed = subprocess.run(
             [
                 "/bin/bash",

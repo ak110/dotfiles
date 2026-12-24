@@ -1,8 +1,3 @@
-"""pytools._internal.warmup_agents_server のテスト。
-
-外部コマンド・plugin一覧を差し替え、実際の`uv`を起動せずに対象の列挙、失敗、起動確認を検証する。
-"""
-
 import hashlib
 import json
 import os
@@ -201,7 +196,6 @@ class TestTargets:
             ]
         )
         assert len(warmed) == len(set(warmed))
-        # 同じ依存定義を持つrootは環境準備を共有するが、起動確認は両rootへ届く。
         assert len(_prepared(calls)) == 1
         assert _prepared(calls)[0] in warmed
 
@@ -228,14 +222,12 @@ class TestTargets:
         assert not _warmed(calls)
 
     def test_broken_installed_plugins_json_is_excluded(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        """`installed_plugins.json`が不正でも例外を送出せず残る対象を実行する。"""
         calls = _setup(monkeypatch, tmp_path, installed_plugins="{ broken")
 
         assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
         assert not _warmed(calls)
 
     def test_absent_installed_plugins_file_is_excluded(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        """`installed_plugins.json`が無い場合もClaude Code分だけを除外する。"""
         calls = _setup(monkeypatch, tmp_path)
         monkeypatch.setattr(_warmup, "_INSTALLED_PLUGINS_PATH", tmp_path / "absent.json")
 
@@ -274,8 +266,6 @@ class TestTargets:
 
 
 class TestCodexResolution:
-    """Codexプラグインキャッシュの版解決。"""
-
     def test_uses_enabled_version_from_cli(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         calls = _setup(
             monkeypatch,
@@ -291,7 +281,6 @@ class TestCodexResolution:
         assert str(current_script) not in warmed
 
     def test_disabled_version_is_excluded(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        """`enabled`が偽の版はCodexから参照されないため対象にしない。"""
         calls = _setup(
             monkeypatch,
             tmp_path,
@@ -312,7 +301,6 @@ class TestCodexResolution:
         assert str(script) not in _warmed(calls)
 
     def test_missing_codex_cli_excludes_codex_target(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        """codex CLI不在ではCodex分だけを除外して継続する。"""
         calls = _setup(monkeypatch, tmp_path)
         monkeypatch.setattr(
             _common,
@@ -326,7 +314,6 @@ class TestCodexResolution:
         assert len(_warmed(calls)) == 1
 
     def test_failed_codex_list_excludes_codex_target(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        """一覧取得の失敗ではCodex分だけを除外して継続する。"""
         calls = _setup(monkeypatch, tmp_path, codex_returncode=1)
         codex_script = _write_script(_codex_script(tmp_path / "codex", "1.0.0"))
 
@@ -334,7 +321,6 @@ class TestCodexResolution:
         assert str(codex_script) not in _warmed(calls)
 
     def test_missing_entry_excludes_codex_target(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        """該当プラグインのエントリが無い場合もCodex分だけを除外する。"""
         calls = _setup(
             monkeypatch,
             tmp_path,
@@ -385,7 +371,6 @@ class TestFailureHandling:
         assert len(_prepared(calls)) == 1
 
     def test_continues_after_execution_error(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        """実行自体の失敗（タイムアウト等でNone）でも残る対象を実行する。"""
         calls = _setup(monkeypatch, tmp_path, warmup_returncode=None)
         _write_script(_codex_script(tmp_path / "codex", "1.0.0"))
 
@@ -394,7 +379,6 @@ class TestFailureHandling:
         assert len(_prepared(calls)) == 1
 
     def test_prepared_server_startup_failure_is_reported(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        """依存準備の成功と起動失敗を区別し、残る対象を確認した後で失敗を返す。"""
         _setup(monkeypatch, tmp_path)
         observed = []
 

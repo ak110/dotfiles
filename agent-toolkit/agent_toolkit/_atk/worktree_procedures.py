@@ -1,5 +1,3 @@
-"""作業ツリーの作成・準備・削除に使うプロジェクトの手順（手順ファイル）を読み、実行する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -10,7 +8,6 @@ from collections.abc import Mapping
 from agent_toolkit._atk import prepare_outputs, run_command
 from agent_toolkit._common.rejection import Check
 
-# 受領記録へ後から足した欄。旧版が保存した受領記録には無い。  pyfltr: allow-comment
 RECEIPT_MEASUREMENTS = ("timing", "argv_digest", "failed_tests", "running")
 
 
@@ -58,7 +55,6 @@ def commands(path: pathlib.Path | None) -> dict[str, list[str]]:
 
 
 def run_procedure(argv: list[str], fields: Mapping[str, str], timeout: float) -> tuple[dict[str, typing.Any], int, str | None]:
-    """手順のargvの差込欄を埋め、元の作業ツリーで実行する。  pyfltr: allow-comment"""
     expanded = []
     for argument in argv:
         for name, value in fields.items():

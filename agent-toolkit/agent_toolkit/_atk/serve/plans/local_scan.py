@@ -22,17 +22,10 @@ from agent_toolkit._atk.serve.plans.roots import (
 from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._plan import viewer_files as _viewer_files
 
-# リモート側で実行する短いPython bootstrap。組み立ての制約は`_atk_serve_remote`が定める。
 REMOTE_BOOTSTRAP = _atk_serve_remote.remote_bootstrap("atk_serve_plans_remote_helper.py")
 
 
 class LocalScans:
-    """監視している計画の置き場所の走査結果を、次の変更まで使い回す。
-
-    監視していない置き場所は毎回走査する。変更の印は監視のスレッドが付けるため、排他して扱う。
-    pyfltr: allow-comment
-    """
-
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._watched: dict[pathlib.Path, tuple[int, int]] = {}
@@ -57,17 +50,16 @@ class LocalScans:
         root: pathlib.Path,
         scan: typing.Callable[[typing.Callable[[], None]], tuple[list[FileEntry], str | None]],
     ) -> tuple[list[FileEntry], str | None]:
-        """`scan`には、配下のディレクトリを読めない時に呼ぶ関数を渡す。  pyfltr: allow-comment"""
         unreadable = threading.Event()
         with self._lock:
             watched, changes, kept = self._watched.get(root), self._changes[root], self._results.get(root)
-        # 監視は作り直した置き場所を追わないため、監視を始めた時と同じディレクトリかを確かめる。  pyfltr: allow-comment
         if watched is None or _directory_identity(root) != watched:
             return scan(unreadable.set)
         if kept is not None and kept[0] == changes:
             return kept[1], kept[2]
         entries, warning = scan(unreadable.set)
-        # 一部を読めなかった結果は、読めるようになっても変更の通知が来ないことがあるため使い回さない。  pyfltr: allow-comment
+        # 一部を読めなかった結果は、読めるようになっても変更の通知が来ないことがあるため使い回さない。
+        # pyfltr: allow-comment(判断の理由)
         if warning is None and not unreadable.is_set():
             with self._lock:
                 self._results[root] = (changes, entries, warning)
@@ -98,7 +90,6 @@ class PlansEventHandler(watchdog.events.FileSystemEventHandler):
 
     @typing.override
     def on_any_event(self, event: watchdog.events.FileSystemEvent) -> None:
-        # 走査の結果に響く変更をここで選び分けず、どの通知でも次の取得で走査する。  pyfltr: allow-comment
         self.scans.mark_changed(self.root)
         if isinstance(event, watchdog.events.DirDeletedEvent) and pathlib.Path(str(event.src_path)) == self.root:
             self.scans.unwatch(self.root)
@@ -106,10 +97,9 @@ class PlansEventHandler(watchdog.events.FileSystemEventHandler):
             return
         if event.is_directory:
             return
-        # src_pathはwatchdog型定義上bytes|strだが実行時はstr。str変換でPath型エラーを回避する。
         src = pathlib.Path(str(event.src_path))
         # atomic-write保存では`FileMovedEvent(src_path="plan.md.tmp", dest_path="plan.md")`となるため、
-        # src_pathとdest_pathの両方を確認する。
+        # src_pathとdest_pathの両方を確認する。 pyfltr: allow-comment(外部制約)
         if isinstance(event, watchdog.events.FileMovedEvent):
             dest = pathlib.Path(str(event.dest_path))
             if not (

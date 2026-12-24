@@ -1,9 +1,3 @@
-"""照会の要約選択と横断発話検索を、証拠抽出の公開関数から検証する。
-
-記録の形はsession_evidence_user_events_test.pyのClaude Code 2.1.281〜2.1.295と
-2026年8月〜10月のCodex rollout、および共有のsession_evidence_supportから写した。
-"""
-
 from __future__ import annotations
 
 import json

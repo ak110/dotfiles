@@ -1,13 +1,3 @@
-"""解放した委譲先の登録に載ったCLIが、解放の後も生きているものを見つける。  pyfltr: allow-comment
-
-管理サービスは保持期限か停止で委譲先の登録を解放し、登録に載ったCLIを止める。報告するのは保持期限で解放した登録だけとする。
-止める経路に漏れがあると、CLIは管理サービスの子として残り、その世代の退役も妨げる。
-ここでは登録の保存先を直接列挙し、解放した登録が記録したプロセスの同一性（pid・起動時刻・起動識別）と
-生きているプロセスの同一性が一致するものだけを残りとして返す。
-pidが生きているだけのもの（同じ親が起動した別の子にpidが再利用された場合を含む）と、
-解放していない登録が使うプロセス（実行中のturn、所有が別の世代へ移った委譲先）は返さない。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -29,7 +19,6 @@ class Leftover:
     pid: int
     cwd: str | None
     server_instance: str | None
-    """登録が記録した所有世代（管理サービスの起動単位）。  pyfltr: allow-comment"""
     released_reason: str
     released_at: str | None
     parent_pid: int | None
@@ -38,16 +27,13 @@ class Leftover:
 @dataclasses.dataclass(frozen=True)
 class _Record:
     released_reason: str | None
-    """解放していない登録は`None`。  pyfltr: allow-comment"""
     released_at: str | None
     server_instance: str | None
     cwd: str | None
     processes: tuple[ProcessIdentity, ...]
-    """解放した登録は所有者を除いた実行プロセス、解放していない登録は使用中の全てのプロセス。  pyfltr: allow-comment"""
 
 
 def released_leftovers(state_root: pathlib.Path | None = None) -> list[Leftover]:
-    """解放した登録に載ったCLIのうち、同一性が一致して生きているものを返す。  pyfltr: allow-comment"""
     state_root = _state_paths.state_dir() if state_root is None else state_root
     records = derived_index.refreshed(
         state_root / "agents-server" / "released-processes-index.json",

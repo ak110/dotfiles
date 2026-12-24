@@ -1,5 +1,3 @@
-"""chezmoiインストーラーの再試行契約を検証する。"""
-
 import hashlib
 import io
 import os
@@ -202,7 +200,6 @@ def _set_ci_environment(root: Path, monkeypatch: pytest.MonkeyPatch, arch: str) 
 
 @pytest.mark.parametrize(("first_script", "first_exit"), [("", 1), ("exit 1", 0)])
 def test_install_sh_retries_after_failure(tmp_path: Path, first_script: str, first_exit: int) -> None:
-    """install.shの導入関数は本文取得またはインストーラーの失敗後に処理全体を再実行する。"""
     function = _single_install_function(INSTALL_SCRIPT.read_text(encoding="utf-8"))
     _assert_script_retries(tmp_path, f"{function}\ninstall_chezmoi", first_script, first_exit, {})
 

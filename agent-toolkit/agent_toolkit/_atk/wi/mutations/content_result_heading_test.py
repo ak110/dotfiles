@@ -37,7 +37,6 @@ def _body(path: pathlib.Path) -> str:
 
 
 def test_body_replacement_after_agent_append_keeps_empty_result_heading(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
-    """エージェント環境の追記が作る空の`## 処理結果`を残したまま、本文を置き換えられる。  pyfltr: allow-comment"""
     path = _write_awi_file(notes, "entry.md", target_repo=_REPO, body=_BODY, source="process-wi")
     draft = tmp_path / "append.md"
     draft.write_text("## 観測結果\n\n追記の本文。\n", encoding="utf-8")
@@ -86,9 +85,7 @@ def test_append_merge_results(notes: pathlib.Path, tmp_path: pathlib.Path, secon
         ("---\nmerge_branch: fix/result\nstate: inbox\n---\n", "新しい結果", "state"),
         ("---\nowner: other\n---\n", "新しい結果", "owner"),
         ("---\nmerge_branch: null\n---\n", "新しい結果", "merge_branch"),
-        ("---\nmerge_branch: fix/result\n---\n", "反映内容と反映先", "既存の節"),
         ("---\nmerge_branch: [\n---\n", "反映内容と反映先", "frontmatter"),
-        ("", "反映内容と反映先", "既存の節"),
     ],
 )
 def test_reject_invalid_result_append(

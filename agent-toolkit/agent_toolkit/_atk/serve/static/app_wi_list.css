@@ -1,4 +1,3 @@
-/* WI画面の一覧。間隔は部品（app_ui.css）が持ち、ここは列の組み方・色・表示の切替だけを書く。 pyfltr: allow-comment */
 @layer screens {
 .wi-screen,
 .wi-screen * {
@@ -8,7 +7,6 @@
 .wi-screen :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { inline-size: 100%; }
 .wi-screen .ui-actions > select { inline-size: auto; }
 .wi-screen [hidden] { display: none !important; }
-/* 右下の操作通知（ui-toast）を末尾に置くため、縦のflexにする。 pyfltr: allow-comment */
 .wi-screen-scroll {
   display: flex;
   flex: 1 1 auto;
@@ -34,7 +32,6 @@
   align-items: center;
   min-block-size: 1lh;
 }
-/* pyfltr: allow-comment 件数が折り返す幅でもコピー操作を動かさないよう、読み込み表示の幅と取得中の旧件数の高さを保つ。 */
 .wi-screen .loading-indicator[hidden] {
   display: inline-flex !important;
   visibility: hidden;
@@ -54,20 +51,19 @@
   grid-template-columns: subgrid;
   align-items: center;
 }
-/* pyfltr: allow-comment `priority: low`の見出しの行は全ての列にまたがり、ファイル名の列を広げない。 */
 .wi-screen .entry-list > .ui-table-row { grid-column: 1 / -1; }
 .wi-screen .wi-entry-head {
-  color: var(--color-secondary-text);
+  color: var(--color-hint-text);
   border-block-end: 1px solid var(--color-border);
 }
 .wi-screen .entry-row { position: relative; }
-/* 回答を待つUWIと、未確認の返事がある行は、行の地の色で示す。色は罫線の外の余白まで広げる。 pyfltr: allow-comment */
 .wi-screen .entry-row:has(.entry-select:is([data-unanswered-uwi="true"], [data-unconfirmed-reply="true"])) {
   box-shadow: calc(-1 * var(--ui-table-gutter)) 0 var(--color-warning-quiet), var(--ui-table-gutter) 0 var(--color-warning-quiet);
   background: var(--color-warning-quiet);
 }
 .wi-screen .entry-select { color: var(--color-text); font-size: var(--font-size-base); font-variant-numeric: tabular-nums; text-decoration: none; }
-.wi-screen :is(.entry-kind, .target-repo-cell, .entry-copy) { color: var(--color-secondary-text); }
+.wi-screen :is(.entry-kind, .target-repo-cell) { color: var(--color-hint-text); font-size: var(--font-size-secondary); }
+.wi-screen .entry-copy { color: var(--color-secondary-text); }
 .wi-screen .entry-row[data-terminal="true"],
 .wi-screen .entry-row[data-terminal="true"] .entry-select { color: var(--color-secondary-text); }
 .wi-screen .entry-row[data-terminal="true"] .state-badge {
@@ -91,7 +87,6 @@
 }
 
 @media (width <= 38rem) {
-  /* pyfltr: allow-comment 狭幅では行を段に組み、横スクロールせずに全ての列を読めるようにする。 */
   .wi-screen .entry-columns { flex-wrap: wrap; }
   .wi-screen .wi-table-scroll { overflow-x: visible; }
   .wi-screen :is(.wi-entry-table, .entry-list) { display: block; }
@@ -102,15 +97,12 @@
     block-size: 1px;
     overflow: hidden;
   }
-  /* pyfltr: allow-comment ファイル名とコピー、状態・種別・リポジトリ、題名の段に組む。リポジトリはバッジの隣に入り切らなければ次の行へ送る。 */
-  /* pyfltr: allow-comment 列の幅を分け合うと、バッジの多い行で日本語の名前が文字の間で割れる。1行に収まらない長い名前だけを折り返す。 */
   .wi-screen .entry-row { display: flex; flex-wrap: wrap; }
   .wi-screen .entry-row > * { min-inline-size: 0; max-inline-size: 100%; }
   .wi-screen .entry-row > :not(.filename-cell, .row-copy-cell) { order: 1; }
   .wi-screen .entry-row > .filename-cell { flex: 1 1 calc(100% - var(--control-height)); white-space: normal; overflow-wrap: anywhere; }
   .wi-screen .entry-row > .status-cell { flex-wrap: wrap; white-space: normal; }
   .wi-screen .entry-row > .target-repo-cell { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
-  .wi-screen .entry-row > :is(.entry-kind, .target-repo-cell) { font-size: var(--font-size-secondary); }
   .wi-screen .entry-row > .summary-cell {
     display: -webkit-box;
     flex: 1 1 100%;
@@ -136,6 +128,6 @@
   font-variant-numeric: tabular-nums;
 }
 .wi-screen .entry-pane:has(.wi-empty-state:not([hidden])) .wi-entry-head { display: none; }
-.wi-screen .wi-state-counts { font-variant-numeric: tabular-nums; }
+.wi-screen .wi-state-counts { color: var(--color-hint-text); font-variant-numeric: tabular-nums; }
 .wi-screen .wi-state-counts b { color: var(--color-text); font-weight: var(--weight-label); }
 }

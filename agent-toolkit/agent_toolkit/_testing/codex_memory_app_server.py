@@ -1,8 +1,3 @@
-"""実readerとメモリー内のApp Serverで、Codexのturnを駆動する組み立て。
-
-RPC標本はhttps://learn.chatgpt.com/docs/app-server（2026-11-05取得）による。 pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -29,7 +24,6 @@ class MemoryAppServer(codex.JsonRpcProcess):
         self.turn_count = 0
         self.weekly_usage: Any = 10
         self.weekly_resets_at = 1900000000
-        # Noneは在庫を応答に含めない。数値は在庫数で、消費はbackendと同じ結果を返す。 pyfltr: allow-comment
         self.reset_credits: int | None = None
         self.redeemed: set[str] = set()
         self.plan_type = "promax"
@@ -134,7 +128,7 @@ async def environment(
         return client
 
     monkeypatch.setattr(codex_clients, "JsonRpcProcess", client_factory)
-    async with manager.AgentsServerManager(None) as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:
+    async with manager.AgentsServerManager() as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:
         install_backend(owner, "codex", backend)
         yield owner, backend, clients
 

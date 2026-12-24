@@ -1,5 +1,3 @@
-"""Codex接続先の選定と起動を検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,8 +30,6 @@ from agent_toolkit._testing.codex_provider_support import (
     set_connections,
 )
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
-
-# 公開結果とRPCの内部状態を比較する。
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -149,7 +145,6 @@ async def test_start_projects_authenticated_workspace_only(identity, monkeypatch
         if identified:
             await complete(backend, session)
         else:
-            # 認証した作業領域を特定できない読取では、同梱分の枯渇後の課金先も確かめられない。  pyfltr: allow-comment
             assert session.status == "failed" and "利用を許可していない支払い区分" in str(session.error)
     methods = [method for method, _ in client.requests]
     assert session.codex_model_provider == "openai"
@@ -414,7 +409,6 @@ async def test_empty_provider_configuration_does_not_switch_to_unbudgeted_provid
 
 @pytest.mark.asyncio
 async def test_provider_order_overrides_codex_default(monkeypatch, tmp_path, provider_environment):
-    """Codexの通常接続がAPIでも、明示した接続先列の先頭にあるサブスクリプションで開始する。"""
     del provider_environment
     client = ProviderClient()
     client.primary = "paid-b"
@@ -464,7 +458,6 @@ async def test_usage_limit_without_other_connection_is_candidate_unavailable(mon
 async def test_start_abandonment_other_than_usage_limit_stays_error(
     monkeypatch, tmp_path, provider_environment, caplog, branch
 ):
-    """接続先の拒否と応答の契約違反は、次のengineへ進める型にせず原因を保ったエラーで返す。"""
     del provider_environment
     limit_policies.use(monkeypatch, "codex", wait="five-hour")
     client = ProviderClient()
@@ -665,7 +658,6 @@ async def test_existing_thread_without_providers_preserves_rejection(monkeypatch
     "failure", [RuntimeError("refresh failed: access_token=synthetic-token-value"), ValueError("no account")]
 )
 async def test_unconfirmed_auth_excludes_codex_so_the_next_engine_starts(tmp_path, provider_environment, failure):
-    """`account/read`が失敗し利用枠も読めない時は、Codexを除き次の候補へ進む例外で理由を返す。  pyfltr: allow-comment"""
     del provider_environment
 
     class Client(ProviderClient):
@@ -688,7 +680,6 @@ async def test_unconfirmed_auth_excludes_codex_so_the_next_engine_starts(tmp_pat
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_stage_start_uses_claude_when_codex_auth_is_unconfirmed(monkeypatch, tmp_path, provider_environment):
-    """工程名の`start`は、Codexの認証を確かめられない時にClaudeで起動し、除外の理由に原因を残す。  pyfltr: allow-comment"""
     del provider_environment
     candidates = [("codex", "gpt-test", "medium"), ("claude", "sonnet[1m]", "medium")]
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
@@ -720,7 +711,6 @@ async def test_stage_start_uses_claude_when_codex_auth_is_unconfirmed(monkeypatc
 
 @pytest.mark.asyncio
 async def test_unreadable_provider_config_stays_an_error_without_switching(tmp_path, provider_environment):
-    """実効接続先設定を読めない欠陥は、次の候補へ切り替えずに設定の誤りとして返す。  pyfltr: allow-comment"""
     del provider_environment
 
     class Client(ProviderClient):

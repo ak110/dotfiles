@@ -1,11 +1,3 @@
-"""runnerを起動するだけの短命な常駐。  pyfltr: allow-comment
-
-担当の状態は書かず、runnerの要る担当を見つけて起動する。いつ落ちても、動作中の担当は最後まで進む。
-仕事のある担当がなくなって一定の時間がたつと自分で終わるため、試し用の保存先での後始末が要らない。
-担当が途切れない間に新しい版へ更新されたら、その版の常駐へ替わる。
-次の担当の起動か`atk agents wait`などの操作が、必要な時にまた起動する。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -41,13 +33,11 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.steward")
 
 LOCK = "steward"
 SUCCESSOR_LOCK = "steward-successor"
-"""`LOCK`が空くのを待つ後任が持つ。前任はこれを見てから放し、古い版の常駐が始まる隙間を作らない。  pyfltr: allow-comment"""
 _SUCCESSOR = "--successor"
 POLL_SECONDS = 0.5
 RESCAN_SECONDS = 5.0
 IDLE_EXIT_SECONDS = 60.0
 RESPAWN_SECONDS = 30.0
-"""起動したrunnerがロックを取るまで待つ時間。過ぎれば、起動に失敗したものとして起動し直す。  pyfltr: allow-comment"""
 REPLACE_RETRY_SECONDS = 60.0
 _RELEASE_NUMBERS = 4
 SUCCESSOR_POLL_SECONDS = 0.05
@@ -56,7 +46,6 @@ _OWN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 def _environment() -> dict[str, str]:
-    # 管理サービスは自分の環境でなく呼出元の環境で保存先を決めるため、同じDBを見る値を渡す。  # pyfltr: allow-comment
     caller = runtime_environment.environment()
     environment = {
         name: value for name, value in os.environ.items() if name not in storage_locations.RESOLUTION_ENVIRONMENT_NAMES
@@ -77,10 +66,6 @@ def spawn(
     withheld: Mapping[str, str] | None = None,
     environment: Mapping[str, str] | None = None,
 ) -> windows_job.IndependentProcess:
-    """起動した側の終了・端末・サービスの停止に巻き込まれないプロセスを始める。  pyfltr: allow-comment
-
-    `environment`を渡さなければ、呼出元の会話の値を除いた環境で始める。
-    """
     extra = {agents_db.WITHHELD_ENV: json.dumps(withheld)} if withheld else {}
     root = plugin_root if plugin_root is not None and (plugin_root / "agent_toolkit").is_dir() else _OWN_ROOT
     environment = {**(_environment() if environment is None else environment), **extra, "PYTHONPATH": str(root)}
@@ -89,7 +74,6 @@ def spawn(
     if yields and _agent_scopes_work(environment):
         command = [*loop_cgroup.AGENT_SCOPE, *command]
     elif loop_cgroup.in_service(os.getpid()) or loop_cgroup.in_agent_scope(os.getpid()):
-        # 担当の中から始めた常駐とオーケストレーターを、その担当の重みの下に置かない。  # pyfltr: allow-comment
         command = [*loop_cgroup.SCOPE, *command]
     log = agents_db.directory() / f"{module}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
@@ -108,7 +92,6 @@ def spawn(
 
 
 def _python(root: pathlib.Path, environment: Mapping[str, str]) -> str | None:
-    """`root`の版の依存がそろったPython。まだ準備されていなければNone。  pyfltr: allow-comment"""
     if root == _OWN_ROOT:
         return sys.executable
     with contextlib.suppress(OSError, ValueError):
@@ -118,7 +101,6 @@ def _python(root: pathlib.Path, environment: Mapping[str, str]) -> str | None:
 
 
 def _agent_scopes_work(environment: Mapping[str, str]) -> bool:
-    """担当をscopeで始められるか。ユーザーのsystemdがないホストでは、scopeなしで始める。  pyfltr: allow-comment"""
     if not sys.platform.startswith("linux"):
         return False
     with contextlib.suppress(OSError, subprocess.SubprocessError, process_tree.ReclaimError):
@@ -136,11 +118,6 @@ def _agent_scopes_work(environment: Mapping[str, str]) -> bool:
 
 
 def _yields_cpu(agent_id: str) -> bool:
-    """niceとscopeの重みを下げる担当か。優先度を下げる相手は、ここだけで決める。  pyfltr: allow-comment
-
-    担当の終了を取り込んで枠を空けるオーケストレーターと、Linux以外は下げない。
-    読めない時は下げずに続ける。優先度のために、始めた担当を失敗にしない。
-    """
     if not sys.platform.startswith("linux"):
         return False
     try:
@@ -152,13 +129,11 @@ def _yields_cpu(agent_id: str) -> bool:
 
 
 def ensure() -> None:
-    """runnerを待つ担当があるのに常駐がいなければ始める。二重に始めても、ロックを取れない方が終わる。  pyfltr: allow-comment"""
     if agents_db.exists() and not agents_db.held(LOCK):
         spawn("steward")
 
 
 def ensure_for_open_agents() -> None:
-    """動かすプロセスのいない未終了の担当がある時だけ、常駐を始める。  pyfltr: allow-comment"""
     if not agents_db.exists() or agents_db.held(LOCK):
         return
     with agents_db.connect() as connection:
@@ -196,7 +171,6 @@ def serve(*, successor: bool = False) -> int:
                     version, scanned = current, moment
                     if not agents_db.exists():
                         return 0
-                    # 再試行の時刻を待つ担当がある間も残る。  # pyfltr: allow-comment
                     if open_agents := agents_db.runnable(connection, float("inf")):
                         busy = moment
                         if moment >= replace_after and (newer := _newer_release(row["plugin_root"] for row in open_agents)):
@@ -212,20 +186,17 @@ def serve(*, successor: bool = False) -> int:
 
 
 def _version(root: pathlib.Path) -> tuple[int, ...]:
-    """読めない版は、どの版よりも古いとみなす。  pyfltr: allow-comment"""
     with contextlib.suppress(OSError, ValueError):
         return agents_generation_index.version_tuple(plugin_manifest.required_text(root, "version"))
     return ()
 
 
 def newest_release(roots: Iterable[str]) -> pathlib.Path | None:
-    """最も新しい配布版。作業ツリーの版は、配布の時に付く4つ目の番号がないため選ばない。  pyfltr: allow-comment"""
     releases = [root for root in map(pathlib.Path, set(roots)) if len(_version(root)) == _RELEASE_NUMBERS]
     return max(releases, key=_version, default=None)
 
 
 def _newer_release(roots: Iterable[str]) -> pathlib.Path | None:
-    """自分より新しい版で起動された担当があれば、その版のroot。依存の準備を終えていなければNone。  pyfltr: allow-comment"""
     newest = newest_release(roots)
     if newest is None or _version(newest) <= _version(_OWN_ROOT) or _python(newest, os.environ) is None:
         return None
@@ -233,7 +204,6 @@ def _newer_release(roots: Iterable[str]) -> pathlib.Path | None:
 
 
 def _start_successor(root: pathlib.Path) -> bool:
-    """`root`の版の常駐を始め、ロックを待ち始めたかを返す。  pyfltr: allow-comment"""
     _LOG.info("steward_successor root=%s", root)
     try:
         process = spawn("steward", _SUCCESSOR, plugin_root=root)
@@ -250,11 +220,6 @@ def _start_successor(root: pathlib.Path) -> bool:
 
 
 def replace_older(root: pathlib.Path) -> bool:
-    """動いている常駐が`root`より古い版なら替え、替えたかを返す。更新の処理が呼ぶ。  pyfltr: allow-comment
-
-    版を比べる処理のない古い常駐は自分では終わらないため、後任を待たせてから止める。
-    常駐だけを止め、それが始めた担当は止めない。
-    """
     if not agents_db.exists() or not agents_db.held(LOCK):
         return False
     older = _running_before(_version(root))
@@ -267,7 +232,6 @@ def replace_older(root: pathlib.Path) -> bool:
 
 
 def _running_before(version: tuple[int, ...]) -> list[psutil.Process]:
-    """同じ保存先で動く、`version`より古い常駐。`spawn`が保存先をcwdに、版をPYTHONPATHにする。  pyfltr: allow-comment"""
     found = []
     for process in psutil.process_iter():
         with contextlib.suppress(psutil.Error, OSError):

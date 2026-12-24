@@ -1,11 +1,3 @@
-//! Antigravity CLI statusline: Claude Code statusLineと同じ体裁で状況を示す。
-//!
-//! Antigravity CLIはstdinへ`agent_state`・`context_window`・`vcs`・`sandbox`・`task_count`・
-//! `model`を持つJSONを渡す。Claude Code側と項目が完全には重ならないため、
-//! 受け取れる項目だけを同じ区切りと日本語ラベルへ射影する。
-//! 1行目はモデル名とcwd、コンテキスト、状態、タスク数、sandboxの有無をパイプ区切りで並べる。
-//! 2行目にはVCSのブランチを表示する。ブランチ情報のない入力では2行目を出力しない。
-
 use serde_json::Value;
 
 use crate::statusline::{
@@ -18,7 +10,6 @@ const LABEL_TASKS: &str = "タスク";
 const LABEL_SANDBOX: &str = "sandbox";
 const LABEL_BRANCH: &str = "ブランチ";
 
-/// stdinから受け取った生JSON文字列を解釈し、標準出力へ最大2行を出力する。
 pub fn run(raw: &str) {
     let Ok(data) = serde_json::from_str::<Value>(raw) else {
         return;

@@ -35,7 +35,6 @@ pytestmark = [pytest.mark.browser]
 
 @pytest.fixture(autouse=True)
 def _no_repository_counts(monkeypatch: pytest.MonkeyPatch) -> None:
-    """リポジトリの件数の観測が、導入済みのatkを起動して実際の記録を集計しないようにする。  pyfltr: allow-comment"""
     collect = process_loop_remote._collect
 
     def without_counts(at: float | None, previous: typing.Any) -> dict[str, typing.Any]:
@@ -58,10 +57,6 @@ async def _open_log(page: playwright.async_api.Page, port: int) -> None:
 async def test_remote_supervisor_shows_status_without_host_name(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """serveのホストで止まっていても、別のホストで動くスーパーバイザーの発話と稼働を表示する。
-
-    接続先のホスト名は出さない。  pyfltr: allow-comment
-    """
     texts = _write_orchestrators(tmp_path, monkeypatch, running=False)
     remote = tmp_path / "remote-supervisor"
     shutil.copytree(tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor", remote)
@@ -118,10 +113,6 @@ def _host_records(tmp_path: pathlib.Path, name: str, generation: int, count: int
 async def test_switching_to_the_screen_shows_prepared_content_without_waiting(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """別の画面を表示している間に準備し、切り替えた直後に応答を待たずに最新の発話と状況を見せる。
-
-    開くたびに読み直していた時は、回線の弱い環境で切替のたびに「取得中」を出した。  pyfltr: allow-comment
-    """
     texts = _write_orchestrators(tmp_path, monkeypatch, running=False)
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
     expect = playwright.async_api.expect
@@ -154,10 +145,6 @@ async def test_switching_to_the_screen_shows_prepared_content_without_waiting(
 async def test_switching_the_supervisor_host_replaces_the_utterances(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """表示するホストが替わると、新しいホストの発話だけに置き換わる。
-
-    世代の大小と古い側の読み込み中の切り替えによらない。  pyfltr: allow-comment
-    """
     local = _write_orchestrators(tmp_path, monkeypatch, running=False)
     hosts = {
         "host-a": _host_records(tmp_path, "host-a", 7, 210),
@@ -210,10 +197,6 @@ async def test_switching_the_supervisor_host_replaces_the_utterances(
 async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_utterances(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """旧ホストが古いページの要求を受理して応答を保留している間にホストが替わっても、状況欄と発話欄のホストは揃う。
-
-    旧ホストの発話は状況欄が新しいホストを示した時点で外れ、保留が解けた後の応答でも戻らない。  pyfltr: allow-comment
-    """
     _write_orchestrators(tmp_path, monkeypatch, running=False)
     hosts = {"host-a": _host_records(tmp_path, "host-a", 7, 210), "host-b": _host_records(tmp_path, "host-b", 1, 3)}
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
@@ -346,10 +329,6 @@ async def test_failed_older_page_is_not_retried_for_the_next_host(
 async def test_utterances_follow_the_latest_status_host_across_consecutive_switches(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """発話欄は状況欄が最後に示したホストの発話だけを採る。
-
-    A→B→Cと続けて替わりBの応答が後から届く場合と、状況欄より遅れて旧ホストの応答が返る場合を含む。  pyfltr: allow-comment
-    """
     _write_orchestrators(tmp_path, monkeypatch, running=False)
     hosts = {
         "host-a": _host_records(tmp_path, "host-a", 7, 210),
@@ -391,7 +370,6 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
         await expect(orchestrator).to_have_text("動作中")
 
-        # pyfltr: allow-comment A→B（Bの最新のページの応答を保留）→C。Bの応答はCの表示の後に届く。
         hold_b.set()
         current["status"] = "host-b"
         store.request("loop-host")
@@ -437,11 +415,6 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
 async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    """2か所で動いていれば両方から選べ、選んだ場所の状況・報告・指示・発話へ替わり、1回限りの伝言はその場所へ送る。
-
-    一度も読めていない場所の応答を待つ間は、前の場所の内容と宛先を示さず、失敗すれば選択と内容を前の場所へ戻す。
-    続けて守る指示は宛先を付けず、1か所に減れば選択を隠して残る場所を見せる。  pyfltr: allow-comment
-    """
     _write_orchestrators(tmp_path, monkeypatch, running=False)
     hosts = {"aki@euryale": _host_records(tmp_path, "host-a", 7, 2), "stheno": _host_records(tmp_path, "host-b", 1, 3)}
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
@@ -550,7 +523,6 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
         finally:
             release.set()
             await page.unroute(status_url, fail_switch)
-        # pyfltr: allow-comment 応答を待つ間に元の場所へ戻せば、後から届く応答によらず元の内容を見せる。
         try:
             await places.select_option("stheno")
             await started.wait()
@@ -593,10 +565,6 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
 async def test_switching_places_shows_prepared_content_without_waiting(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """表示していない場所の内容も持っておき、選んだ瞬間に全部のタブと伝言の宛先を替える。
-
-    表示していない間に変わった報告も、選ぶ前に受け取っておく。  pyfltr: allow-comment
-    """
     _write_orchestrators(tmp_path, monkeypatch, running=False)
     hosts = {"euryale": _host_records(tmp_path, "host-a", 7, 2), "stheno": _host_records(tmp_path, "host-b", 1, 3)}
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
@@ -675,7 +643,6 @@ async def test_switching_places_shows_prepared_content_without_waiting(
 async def test_the_failure_notice_disappears_after_recovery_without_new_utterances(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """発話の読み足しに失敗しても、取得が回復すれば、新しい発話が無くても失敗の表示を消す。  pyfltr: allow-comment"""
     expected = _write_orchestrators(tmp_path, monkeypatch, running=True)
     expect = playwright.async_api.expect
     failing = True
@@ -704,7 +671,6 @@ async def test_the_failure_notice_disappears_after_recovery_without_new_utteranc
 async def test_the_reading_notice_names_the_place_as_its_option_does(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """serveの動く場所を選んだ直後の読み込みの文と送り先は、選択肢と同じ名前を出す。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     directory, texts = _host_records(tmp_path, "host-a", 7, 2)
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
@@ -747,10 +713,6 @@ async def test_the_reading_notice_names_the_place_as_its_option_does(
 async def test_the_place_choice_shares_the_row_of_the_status(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, count: int
 ) -> None:
-    """場所の選択と、異常時だけ見える稼働状況は、広い幅でタブと同じ行に収まる。  pyfltr: allow-comment
-
-    狭い幅では切らずに折り返す。
-    """
     _write_orchestrators(tmp_path, monkeypatch, running=False)
     directory, texts = _host_records(tmp_path, "host-a", 7, 2)
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
@@ -791,7 +753,6 @@ async def test_the_place_choice_shares_the_row_of_the_status(
 async def test_status_changes_keep_the_tabs_in_place_and_show_the_whole_text(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, count: int
 ) -> None:
-    """稼働状況が出ても消えてもタブは動かず、終了待ちの長い理由も全文を読める。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     changes: dict[str, typing.Any] = {}
     places = [{"host": f"host-{index}", "place": f"aki@host-{index}", "name": f"aki@host-{index}"} for index in range(count)]
@@ -838,7 +799,6 @@ async def test_status_changes_keep_the_tabs_in_place_and_show_the_whole_text(
 async def test_fewer_than_two_places_keep_the_message_form_without_places(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, hosts: tuple[str, ...]
 ) -> None:
-    """0か所と1か所では場所の選択も送り先も出さず、宛先の無い伝言を送り、配達はホスト名だけで示す。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=hosts == ("",))
     directory, _texts = _host_records(tmp_path, "host-a", 7, 2)
     box = FakeBox()

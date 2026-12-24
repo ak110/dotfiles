@@ -136,7 +136,6 @@ def test_setup_rejects_non_empty_scratch_and_evidence_inside(tmp_path: pathlib.P
 
 
 @pytest.mark.windows
-# 切り離された裏同期のworkerは試験の子孫から外れるため、残存の検出にはホスト全体の走査が要る。  # pyfltr: allow-comment
 @pytest.mark.real_host
 @pytest.mark.cpu_limit(
     30.0, reason="作業ツリーのatkを隔離環境で準備から実行まで起動する通し試験（依存は共有キャッシュから入れる）。"

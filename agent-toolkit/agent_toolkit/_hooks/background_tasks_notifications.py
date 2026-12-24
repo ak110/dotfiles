@@ -1,5 +1,3 @@
-"""完了通知と配送キューの解決。"""
-
 import contextlib
 lazy from collections import deque
 
@@ -49,12 +47,8 @@ def _extract_queue_operation_notification_ids(
     session_id: str | None = None,
     monitor_task_ids: set[str] | None = None,
 ) -> set[str]:
-    """最上位`queue-operation`の完了通知から完了`tool_use_id`集合を解決する。
-
-    Claude Codeの多段委譲では、子エージェントの完了通知が最上位transcriptの
-    `queue-operation`へ記録される。`enqueue`と`remove`はいずれも同じ完了通知を
-    表すため処理し、その他のキュー操作は対象外とする。LLM実行主体へ通知を配送する
-    契約とは別に、Stop hookが生transcriptを観測するために使う。
+    """Claude Codeの多段委譲では、子エージェントの完了通知が最上位transcriptの`queue-operation`へ記録される。
+    pyfltr: allow-comment(外部制約)
     """
     if entry.get("type") != "queue-operation" or entry.get("operation") not in {"enqueue", "remove"}:
         return set()

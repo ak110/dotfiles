@@ -1,5 +1,3 @@
-"""agyの利用枠を`agy -p /usage`で取得し、観測として保存する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -16,9 +14,8 @@ _ANTIGRAVITY_DURATIONS = {"weekly": 604_800.0, "5h": 18_000.0}
 
 
 def _antigravity_buckets() -> list[dict[str, Any]] | None:
-    """`agy -p /usage`の系統ごとの枠を返す。agyがない時と取得を止めた環境ではNoneを返す。  pyfltr: allow-comment
-
-    実測（agy 1.5.27、2026-12-10）では1回4〜5秒で、ターンを起動せず利用枠を消費しない。  pyfltr: allow-comment
+    """実測（agy 1.5.27、2026-12-10）では1回4〜5秒で、ターンを起動せず利用枠を消費しない。
+    pyfltr: allow-comment(外部制約)
     """
     if usage_refresh.refresh_disabled():
         return None
@@ -89,10 +86,6 @@ def read_antigravity_usage() -> list[dict[str, Any]]:
 
 
 def refresh_antigravity() -> list[usage_observation.QuotaWindow]:
-    """agyの利用枠を取得し、engine`agy`の観測として保存する。agyがなければ何もしない。  pyfltr: allow-comment
-
-    系統名を`limit_name`、系統に属するモデル名を`group`（`,`区切り）、枠の識別子を`window_id`に置く。
-    """
     buckets = _antigravity_buckets()
     if not buckets:
         return []
@@ -118,11 +111,6 @@ def refresh_antigravity() -> list[usage_observation.QuotaWindow]:
 
 
 def antigravity_exhausted_until(model: str | None, *, now: float) -> float | None:
-    """`model`の系統に残量0%で解除が未来の枠があれば、その解除時刻（複数なら最も遅いもの）を返す。  pyfltr: allow-comment
-
-    観測のないモデルと系統の分からないモデルはNoneを返し、起動を試させる。
-    該当する観測が`usage_observation.FRESH_SECONDS`より古ければ、早い回復を見落とさないよう`launch_refresh.refresh_for_launch`で取り直してから判定する。
-    """
     if not model:
         return None
 

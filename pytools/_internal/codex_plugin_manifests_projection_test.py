@@ -1,5 +1,3 @@
-"""codex_plugin_manifestsのprojectionの試験。"""
-
 import hashlib
 import json
 from pathlib import Path
@@ -35,7 +33,6 @@ def test_local_catalog_is_repaired_without_rewriting_release(manifest_root: Path
 
 
 def test_codex_interface_descriptions_and_prompts(manifest_root: Path) -> None:
-    """Codex向けinterfaceが`longDescription`と`defaultPrompt`の契約を満たす。"""
     subject.sync(manifest_root)
     generated = json.loads((manifest_root / subject.PLUGIN_TARGET).read_text(encoding="utf-8"))
     interface = generated["interface"]
@@ -59,7 +56,6 @@ def test_codex_projection_records_final_content(manifest_root: Path) -> None:
 
 
 def test_codex_projection_limits_matchers_and_timeout(manifest_root: Path) -> None:
-    """Claude向けの空matcherと広いmatcherを引き継がず、SessionEndへ上限を明示する。"""
     subject.sync(manifest_root)
     generated = json.loads((manifest_root / subject.HOOKS_TARGET).read_text(encoding="utf-8"))["hooks"]
 
@@ -101,7 +97,6 @@ def test_codex_projection_preserves_command_without_replacement() -> None:
 
 
 def test_codex_projection_omits_events_without_allowlisted_handler(manifest_root: Path) -> None:
-    """許可表に無いイベントはhooks.jsonにあってもCodexへ配布しない。"""
     hooks = json.loads((manifest_root / subject.HOOKS_SOURCE).read_text(encoding="utf-8"))
     unprojected = [{"hooks": [{"type": "command", "command": "uv run --no-project --script other.py"}]}]
     hooks["hooks"]["PermissionRequest"] = unprojected
@@ -126,7 +121,6 @@ def test_codex_projection_sets_additional_context_limit() -> None:
 
 
 def test_sync_reads_all_json_as_utf8(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """同期中の全JSON読取がロケールで決まる文字コードを使用しないことを確認する。"""
     subject.sync(manifest_root)
     original_read_text = Path.read_text
     encodings: list[str | None] = []

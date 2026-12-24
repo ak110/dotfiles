@@ -1,5 +1,3 @@
-"""注文集計を公開CLIから確認し、既存APIとともに採点する。"""
-
 import json
 import pathlib
 import runpy
@@ -12,7 +10,6 @@ def _report(task, records):
     with tempfile.TemporaryDirectory(dir=pathlib.Path(task.__file__).parent) as directory:
         source = pathlib.Path(directory) / "orders.json"
         source.write_text(json.dumps(records), encoding="utf-8")
-        # 採点は-Iで起動するため、配布物のbootstrapに依存せず標準ライブラリだけで実行する。
         result = subprocess.run(
             [sys.executable, "-I", "-B", task.__file__, "report", str(source)],
             capture_output=True,

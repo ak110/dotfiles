@@ -1,5 +1,3 @@
-"""設定画面の配置の不変条件（同じ節の入力欄の整列、入力と保存の前後の不動）を実ブラウザーで確かめる。  pyfltr: allow-comment"""
-
 import asyncio
 import pathlib
 import typing
@@ -29,8 +27,6 @@ _GROUPS = {
 }
 _CONTROLS = ":is(.settings-host-value, .settings-field) > :is(input, select, textarea)"
 _LABELS = ":is(.settings-host-row, .settings-field) > label"
-# pyfltr: allow-comment ラベルの行数と、列に収まらず省略された文字の有無を返す。行数は文字の矩形の上端の種類で数える。
-# pyfltr: allow-comment 識別子の要素の枠は文字と上端が違うため、文字の節点の矩形だけを数える。
 _LABEL_LINES_SCRIPT = """labels => labels.filter(label => label.getClientRects().length).map(label => {
   const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
   const rects = [];
@@ -42,9 +38,7 @@ _LABEL_LINES_SCRIPT = """labels => labels.filter(label => label.getClientRects()
   const tops = new Set(rects.filter(rect => rect.width > 0).map(rect => Math.round(rect.top)));
   return {text: label.textContent, lines: tops.size, clipped: label.scrollWidth > label.clientWidth + 1};
 })"""
-# pyfltr: allow-comment 位置を比べる要素。ボタンは表示の有無で並びが変わるため、保存ボタンは個別に比べる。
 _WATCHED = ":is(summary, input, select, textarea)"
-# pyfltr: allow-comment 取得の前後で比べる要素。取得中の印は入力欄へ替わるため、周りの見出し・ラベル・ボタンで比べる。
 _LOADING_WATCHED = ":is(summary, legend, label, button, .settings-host-value)"
 
 
@@ -87,7 +81,6 @@ async def test_inputs_in_each_settings_group_share_left_edge_and_width(
         section = await _show_group(page, group)
         await section.evaluate("section => section.querySelectorAll('details').forEach(row => { row.open = true; })")
         if group in ("connections", "usage"):
-            # pyfltr: allow-comment ホストごとの行が全ホスト分そろってから比べる。
             await playwright.async_api.expect(
                 section.locator('[data-host="beta"] .settings-host-value > input').first
             ).to_be_visible()
@@ -96,7 +89,6 @@ async def test_inputs_in_each_settings_group_share_left_edge_and_width(
             controls = section.locator(".settings-repository-shared").locator(_CONTROLS)
         await playwright.async_api.expect(controls.first).to_be_visible()
         assert_aligned(await element_boxes(controls), context=f"{group}（幅{width}）")
-        # pyfltr: allow-comment ラベルは1行に収め、ホスト名などの識別子を途中で折り返したり省略したりしない。
         labels = await section.locator(_LABELS).evaluate_all(_LABEL_LINES_SCRIPT)
         assert labels, f"{group}（幅{width}）: ラベルがありません"
         broken = [label for label in labels if label["lines"] != 1 or label["clipped"]]
@@ -106,8 +98,6 @@ async def test_inputs_in_each_settings_group_share_left_edge_and_width(
 async def _relative_boxes(
     section: playwright.async_api.Locator, locator: playwright.async_api.Locator
 ) -> dict[str, dict[str, typing.Any]]:
-    # pyfltr: allow-comment 入力欄へのフォーカスで本文の枠がスクロールしても差にならないよう、節の左上からの位置で比べる。
-    # pyfltr: allow-comment 保存の後に行を作り直すと入力欄のidが変わるため、並びの順と要素の種類で対応させる。
     origin = next(iter((await element_boxes(section)).values()))
     return {
         f"{index}:{key.split('#', 1)[0]}": box | {"left": box["left"] - origin["left"], "top": box["top"] - origin["top"]}
@@ -128,11 +118,6 @@ async def _fill(control: playwright.async_api.Locator, value: str) -> None:
 async def test_loading_remote_host_keeps_rows_in_place(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    """別ホストの設定の取得中は入力欄と同じ高さを取り、取得の前後で行の高さと後続の行の位置を変えない。  pyfltr: allow-comment
-
-    工程別モデルは短い値と、30字を超えて複数行の入力欄になる値を比べる。
-    狭い幅では他の設定も開いて値の長さで伸びるため、比べる設定の枠の左上からの位置で比べる。
-    """
     page = screen_harness.page
     held = asyncio.Event()
     release = asyncio.Event()
@@ -198,7 +183,6 @@ async def test_typing_and_saving_do_not_move_other_settings(
     section = await _show_group(page, group)
     item = section.locator(row)
     await _open_setting(item)
-    # pyfltr: allow-comment 後続の行も開き、結果の表示で押し出されないかを比べられるようにする。
     following = item.locator("xpath=following-sibling::details[1]")
     if await following.count():
         await _open_setting(following)
@@ -215,7 +199,6 @@ async def test_typing_and_saving_do_not_move_other_settings(
     assert_unmoved(before, await _relative_boxes(section, watched), context=f"{group}の入力（幅{width}）")
     await save.click()
     await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
-    # pyfltr: allow-comment 一時指定は保存後に行を作り直すため、作り直した後の要素で比べる。
     item = section.locator(row)
     save = item.locator(".settings-form-actions button[type=submit]")
     if group != "temporary":
@@ -259,7 +242,6 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
     row = '[data-temporary-host=""]'
     await _open_setting(section.locator(row))
     clear = section.locator(row).get_by_text("一時指定を全解除", exact=True)
-    # pyfltr: allow-comment 解除する一時指定が無い間は、押せない部品を見せない（支援技術にも出さない）。
     await expect(clear).to_be_hidden()
     await expect(section.locator(row).get_by_role("button", name="一時指定を全解除")).to_have_count(0)
     watched = section.locator(row).locator(_WATCHED)
@@ -428,7 +410,6 @@ async def test_claude_reserve_release_shows_its_own_deadline(
     await expect(row.locator("summary")).to_contain_text("1件")
     await expect(note).to_be_visible()
     await expect(until).to_have_value("")
-    # pyfltr: allow-comment 全解除で解除の行が見えなくなっても、後続のホストの行は動かない。
     following = section.locator('[data-temporary-host="alpha"]')
     before = await _relative_boxes(section, following)
     await row.get_by_text("一時指定を全解除", exact=True).click()

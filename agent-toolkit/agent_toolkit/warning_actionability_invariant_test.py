@@ -12,7 +12,6 @@ import pytest
 from scripts.verification_scan_rules import scan_files
 
 _WARNING_NAMES = frozenset({"report_warning", "report_persistent_warning", "report", "warning"})
-# 呼び出しまでに閉じ括弧・行継続・コメントを挟む場合や、生成関数の別名も候補に含める。  pyfltr: allow-comment
 _WARNING_TOKEN = re.compile(
     r"\b(?:" + "|".join(sorted(_WARNING_NAMES)) + r")\s*[()\\#]|\bwarning_formatter\b|\b(?:default_)?tag\s*[=\\#]"
 )
@@ -30,7 +29,6 @@ def _reference(node: ast.AST) -> str:
 
 
 _Constants = typing.Callable[[str], list[ast.AST] | None]
-"""名前ごとの値の候補。同じスコープの複数の代入は全てを候補にし、どれか1つでも違反なら違反とする。  pyfltr: allow-comment"""
 
 _MAX_VARIANTS = 32
 
@@ -62,7 +60,6 @@ def _combine(parts: list[list[str]]) -> list[str]:
 
 
 def _strings(node: ast.AST, constants: _Constants, seen: frozenset[str] = frozenset()) -> list[str]:
-    """節が取りうる文字列の候補（上限`_MAX_VARIANTS`件）を返す。  pyfltr: allow-comment"""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return [node.value]
     if isinstance(node, (ast.Name, ast.Attribute)):
@@ -79,14 +76,6 @@ _LEAVES = frozenset({ast.Name, ast.Constant, ast.Load, ast.Store, ast.Del, ast.a
 
 
 class _ModuleScan:
-    """モジュールを1回走査し、代入を関数のスコープごとに、呼び出しを囲む関数の並びとともに集める。
-
-    スコープはモジュール（`0`）と関数（節の`id`）で、クラスの本体は囲むスコープに含める。
-    代入は行番号とともに持ち、呼び出しを含む関数では呼び出しより前の代入だけを候補にする。
-
-    pyfltr: allow-comment
-    """
-
     __slots__ = ("definitions", "scopes", "imports", "from_imports", "calls")
 
     def __init__(self, tree: ast.AST) -> None:
@@ -111,13 +100,11 @@ class _ModuleScan:
             if isinstance(node, _FUNCTIONS):
                 inner = (*chain, id(node))
                 self.scopes[id(node)] = {}
-            # 名前・定数・演算子は、集める節もその子も持たないため、たどる対象に入れない。  pyfltr: allow-comment
             pending.extend((child, inner) for child in ast.iter_child_nodes(node) if type(child) not in _LEAVES)
         self.calls.sort(key=lambda item: (item[0].lineno, item[0].col_offset))
         self.definitions: dict[str, list[ast.AST]] = {
             name: [value for _, value in values] for name, values in self.scopes[0].items()
         }
-        """モジュールの直下の代入。他のモジュールから取り込む定数の値に使う。  pyfltr: allow-comment"""
 
 
 def _violations_from_scan(scan: _ModuleScan, lookup: typing.Callable[[str], dict[str, str]]) -> list[int]:
@@ -136,7 +123,6 @@ def _violations_from_scan(scan: _ModuleScan, lookup: typing.Callable[[str], dict
 
     @functools.cache
     def imported(reference: str) -> list[ast.AST] | None:
-        # 同じ別名があれば、従来の走査順で最後に値が見つかった取り込み元を使う。  pyfltr: allow-comment
         prefix, _, key = reference.rpartition(".")
         for module in reversed(modules.get(prefix, [])):
             if (value := lookup(module).get(key)) is not None:
@@ -148,7 +134,6 @@ def _violations_from_scan(scan: _ModuleScan, lookup: typing.Callable[[str], dict
 
     def constants_for(chain: tuple[int, ...], line: int) -> _Constants:
         def resolve(reference: str) -> list[ast.AST] | None:
-            # 呼び出しを含む関数では呼び出しより前の代入だけを候補にする。  pyfltr: allow-comment
             for scope in reversed(chain):
                 assignments = scan.scopes[scope].get(reference, [])
                 if values := [value for number, value in assignments if scope == 0 or scope != chain[-1] or number <= line]:
@@ -217,7 +202,6 @@ def _violations_from_scan(scan: _ModuleScan, lookup: typing.Callable[[str], dict
 
 
 def _candidate_scan(source: str) -> _ModuleScan | None:
-    # Pythonは識別子をNFKCで正規化する。生成関数を別名にしてもwarning_formatterかdefault_tagが残る。  pyfltr: allow-comment
     if _WARNING_TOKEN.search(unicodedata.normalize("NFKC", source)) is None:
         return None
     return _ModuleScan(ast.parse(source))
@@ -244,7 +228,6 @@ def _repository_violations(repository: pathlib.Path, paths: list[pathlib.Path]) 
 
     @functools.cache
     def lookup(name: str) -> dict[str, str]:
-        # 警告を呼ばないモジュールも定数の取り込み元になった時点で解析する。  pyfltr: allow-comment
         if name not in sources:
             return {}
         path, source = sources[name]
@@ -256,7 +239,6 @@ def _repository_violations(repository: pathlib.Path, paths: list[pathlib.Path]) 
 
 @pytest.mark.cpu_limit(8.0, reason="本体とpytoolsの全ファイルから警告の候補を探し、参照先の定数も構文解析する。")
 def test_warning_actionability_invariant() -> None:
-    """本体とpytoolsの警告を、参照先定数の本文も含めて走査する。"""
     repository = pathlib.Path(__file__).resolve().parents[2]
     violations = _repository_violations(repository, scan_files(__file__))
     assert not violations, "\n".join(violations)
@@ -358,14 +340,12 @@ def test_formatter_explicit_non_warn_tag_skips_warning_checks() -> None:
 
 
 def test_report_without_warning_prefix_rejects_declarative() -> None:
-    """警告接頭辞のない次操作reportも対象にし、失敗専用APIの集合は広げない。"""
     assert _violations('next_action.report("読取不能", next_action="原本を再読する。")') == [1]
     assert not _violations('outcome.report_failure("読取不能", next_action="原本を再読する。")')
     assert not _violations('formatter("生成元が原本を再読する。", tag="warn", fix="入力を確認してください。")')
 
 
 def test_variables_resolve_within_the_enclosing_function() -> None:
-    """別の関数の同じ名前の代入で判定せず、関数を移しても他の関数の判定が変わらない。  pyfltr: allow-comment"""
     declarative = 'def first():\n    action = "原本を再読する。"\n    outcome.report_warning("a", next_action=action)\n'
     polite = 'def second():\n    action = "原本を読み直してください"\n    outcome.report_warning("b", next_action=action)\n'
     assert _violations(declarative + polite) == [3]

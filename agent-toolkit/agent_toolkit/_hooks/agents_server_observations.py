@@ -1,28 +1,21 @@
-"""agents_serverの観測の記録の書き込みと読み取り。  pyfltr: allow-comment
-
-記録はセッション状態の`agents_server_sessions`（委譲先sessionごとの公開状態、観測待ち`pending_observation`と
-呼出主体`owner_agent_id`）と`agents_server_cwd_by_session`（委譲先sessionごとの`cwd`）である。
-PostToolUseがagents_serverのMCPツールと`atk agents wait`の実行結果を本モジュールで記録し、
-Stopの未観測作業の警告（`agents_server_session_advisor`）・Stopの継続判定（`background_tasks`）・
-PreToolUseの続行判定（`pretooluse/agent_checks`）が同じ記録を本モジュールで読む。
-記録の形を知るモジュールを1つにし、書き手と読み手の食い違いを防ぐ。
-"""
-
 import hashlib
 import json
 import os
 import pathlib
 import re
-import secrets
 from collections.abc import Iterator
 
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
 from agent_toolkit._common import agents_server_tools
-
-# 委譲の観測でだけ使う依存（設定・利用枠・pydanticまで読み込む）は、通常のBashのPostToolUseで毎回読み込まない。
 lazy from agent_toolkit._agents_server import launch_prompts, shared_layout, shared_roots, wait_body_observation, wait_targets
+lazy from agent_toolkit._common import (
+    agents_db,
+    send_delivery_ids,
+    session_launchers,
+    session_registry,
+    task_documents,
+)
 lazy from agent_toolkit._common import delegated_session as _delegated_session
-lazy from agent_toolkit._common import send_delivery_ids, session_launchers, session_registry, state_paths, task_documents
 lazy from agent_toolkit._common.file_lock import acquire_lock, release_lock
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
@@ -35,11 +28,9 @@ lazy from agent_toolkit._hooks.notice_render import (
     repeated_tool_outcome,
 )
 
-# Claude CodeとCodexが生成するagents_serverの完全修飾MCP tool名。
 _AGENTS_SERVER_NAMESPACES = _agents_server_tool_names.MCP_NAMESPACES
 
 
-# 統合前の起動ツール名を公開する従来のサーバーが稼働中でも、同じ観測義務とcwdを記録する。
 _AGENTS_SERVER_START_OPERATIONS = _agents_server_tool_names.RECORDED_START_OPERATIONS
 
 
@@ -71,8 +62,8 @@ _AGENTS_SERVER_DIAGNOSTIC_TOOLS = _AGENTS_SERVER_TOOL_NAMES | _AGENTS_SERVER_LIS
 _AGENTS_SERVER_SHOW_TOOLS = frozenset(f"{namespace}show" for namespace in _AGENTS_SERVER_NAMESPACES)
 
 
-# hooks.json・hooks.codex.jsonのPostToolUse matcherが被覆すべきagents_serverツール名の全体。
-# 集合の一致を確かめるテスト（posttooluse_test.py）が実装側の集合として参照するため、下線接頭辞を付けない。
+# `hooks.json`・`hooks.codex.json`のPostToolUse matcherが被覆すべき`agents_server`ツール名の全体。
+# pyfltr: allow-comment(連動先)
 _ASYNC_START_RESULT_TOOLS = {
     namespace + operation
     for namespace in _AGENTS_SERVER_NAMESPACES
@@ -208,7 +199,7 @@ def operation_notice(payload: dict, *, now: float) -> NoticeText | None:
         else:
             same_status = previous.get("status") == outcome
             same_target = previous.get("signature") == signature
-            # 別々の依頼の起動が失敗しても、同じ操作の再試行ではない。  # pyfltr: allow-comment
+            # 別々の依頼の起動が失敗しても、同じ操作の再試行ではない。 pyfltr: allow-comment(判断の理由)
             contiguous = same_status and (same_target or outcome == "実行失敗" and operation != "start_status")
             count = min(previous.get("count", 0) + 1, 3) if contiguous else 1
             if count == 2:
@@ -233,7 +224,6 @@ def operation_notice(payload: dict, *, now: float) -> NoticeText | None:
 
 
 def _agents_server_response_failed(response: object, *, moved_to_background: bool) -> bool:
-    """MCPの失敗標識と、構造化成功応答を持たないToolError本文を除外する。"""
     if isinstance(response, str):
         if response.lstrip().startswith("ToolError:"):
             return True
@@ -247,7 +237,6 @@ def _agents_server_response_failed(response: object, *, moved_to_background: boo
         structured = response.get("structuredContent")
         if isinstance(structured, dict):
             return _agents_server_response_failed(structured, moved_to_background=moved_to_background)
-        # 正常show/killが返す終了session自身のerrorはツールの失敗ではない。
         if "error" in response and "status" not in response:
             return True
         if "content" not in response:
@@ -281,7 +270,11 @@ def _agents_server_recorded_cwd(session_id: str, payload: dict, structured: dict
             response_cwd = structured.get("cwd")
             return response_cwd if _is_nonempty_absolute_cwd(response_cwd) else None
         input_cwd = tool_input.get("cwd") if isinstance(tool_input, dict) else None
-        return input_cwd if _is_nonempty_absolute_cwd(input_cwd) else None
+        if _is_nonempty_absolute_cwd(input_cwd):
+            return input_cwd
+        defaults = structured.get("defaults")
+        decided = defaults.get("cwd") if isinstance(defaults, dict) else None
+        return decided if _is_nonempty_absolute_cwd(decided) else None
     state = read_state(session_id)
     remote_session_id = _agents_server_remote_session_id(tool_input, structured, tool_name)
     cwd_map = state.get(_AGENTS_SERVER_SESSION_CWD_KEY)
@@ -289,6 +282,7 @@ def _agents_server_recorded_cwd(session_id: str, payload: dict, structured: dict
 
 
 def _agents_server_model_type(tool_input: dict, operation: str) -> str | None:
+    tool_input = _agents_server_tool_names.canonical_arguments(tool_input)
     model_type = tool_input.get("model_type")
     if isinstance(model_type, str):
         return model_type
@@ -304,9 +298,9 @@ def _agents_server_model_type(tool_input: dict, operation: str) -> str | None:
             path = task_documents.role_document_directory(launch_prompts.PLUGIN_ROOT) / name
         declaration = task_documents.read_declaration(path)
         return declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
-    if mode is None:
-        return None
-    return _agents_server_tool_names.START_MODE_MODEL_TYPES.get(mode)
+    if mode == "delegate" and operation in _agents_server_tool_names.START_OPERATIONS:
+        return _agents_server_tool_names.DELEGATE_STEP
+    return None if mode is None else _agents_server_tool_names.START_MODE_MODEL_TYPES.get(mode)
 
 
 def _agents_server_missing_response_fields(session_id: str, payload: dict, structured: dict, tool_name: str) -> list[str]:
@@ -357,69 +351,12 @@ def _live_child_session_cwds(structured: dict) -> list[tuple[str, str]]:
     return pairs
 
 
-_START_OBSERVATIONS_KEY = "agents_server_start_observations"
-_PENDING_START_OBSERVATIONS_KEY = "agents_server_pending_start_observations"
-
-
-def _start_request_fingerprint(actor: str, tool_input: dict) -> str:
-    cleaned = {key: value for key, value in tool_input.items() if key != session_launchers.START_OBSERVATION_KEY}
-    payload = json.dumps({"actor": actor, "input": cleaned}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
-def start_observation_input(session_id: str, tool_input: dict, actor: str) -> dict | None:
-    cwd = tool_input.get("cwd")
-    if not shared_layout.valid_session_id(session_id) or not _is_nonempty_absolute_cwd(cwd):
-        return None
-    fingerprint = _start_request_fingerprint(actor, tool_input)
-    selected_token: str | None = None
-
-    def remember(state: dict) -> dict:
-        nonlocal selected_token
-        pending = state.get(_PENDING_START_OBSERVATIONS_KEY)
-        pending_map = dict(pending) if isinstance(pending, dict) else {}
-        existing = pending_map.get(fingerprint)
-        token = existing if isinstance(existing, str) and existing else secrets.token_hex(16)
-        selected_token = token
-        pending_map.pop(fingerprint, None)
-        pending_map[fingerprint] = token
-        state[_PENDING_START_OBSERVATIONS_KEY] = dict(list(pending_map.items())[-128:])
-        observations = {**state.get(_START_OBSERVATIONS_KEY, {}), token: actor}
-        state[_START_OBSERVATIONS_KEY] = dict(list(observations.items())[-128:])
-        return state
-
-    if not update_state(session_id, remember) or selected_token is None:
-        return None
-    return {**tool_input, session_launchers.START_OBSERVATION_KEY: selected_token}
-
-
-def _clear_pending_start_observation(session_id: str, actor: str, tool_input: dict) -> None:
-    fingerprint = _start_request_fingerprint(actor, tool_input)
-    observed = tool_input.get(session_launchers.START_OBSERVATION_KEY)
-
-    def clear(state: dict) -> dict | None:
-        pending = state.get(_PENDING_START_OBSERVATIONS_KEY)
-        if not isinstance(pending, dict):
-            return None
-        updated = {
-            key: value
-            for key, value in pending.items()
-            if key != fingerprint and (not isinstance(observed, str) or value != observed)
-        }
-        if len(updated) == len(pending):
-            return None
-        state[_PENDING_START_OBSERVATIONS_KEY] = updated
-        return state
-
-    update_state(session_id, clear)
-
-
 def _record_child_session_cwds(session_id: str, structured: dict, tool_input: dict, owner_agent_id: str) -> None:
-    """成功した`show`の応答から、対象と稼働中の子のcwdを回復する。  pyfltr: allow-comment
+    """成功した`show`の応答から、対象と稼働中の子のcwdを回復する。
 
     回復は、永続session登録簿の`launcher_session_id`が呼出会話と、記録の`launcher_agent_id`が呼出主体と一致する時だけ行う。
     `root_session_id`や変更できる`owner_agent_id`だけでは所有の根拠にせず、所有不明・他者・応答ID不一致・空や相対のcwdでは
-    回復せずに遮断を保つ。
+    回復せずに遮断を保つ。 pyfltr: allow-comment(判断の理由)
     """
     remote_session_id = tool_input.get("session_id")
     if not isinstance(remote_session_id, str) or structured.get("session_id") != remote_session_id:
@@ -428,7 +365,6 @@ def _record_child_session_cwds(session_id: str, structured: dict, tool_input: di
         (remote_session_id, structured.get("cwd")),
         *(pair for pair in _live_child_session_cwds(structured) if pair[0] != remote_session_id),
     ]
-    directory = session_launchers.registry_directory(state_paths.state_dir())
     pairs = [
         (remote_id, cwd)
         for remote_id, cwd in pairs
@@ -444,24 +380,7 @@ def _record_child_session_cwds(session_id: str, structured: dict, tool_input: di
         changed = False
         for child_session_id, child_cwd in pairs:
             record = session_record(state, child_session_id)
-            if record is None:
-                if child_session_id != remote_session_id or not isinstance(child_cwd, str):
-                    continue
-                token = session_launchers.read_start_observation(directory / f"{child_session_id}.json", session_id, child_cwd)
-                observations = state.get(_START_OBSERVATIONS_KEY, {})
-                if token is None or observations.get(token) != owner_agent_id:
-                    continue
-                observations.pop(token)
-                state.setdefault(_AGENTS_SERVER_SESSION_STATE_KEY, {})[child_session_id] = {
-                    "session_id": child_session_id,
-                    "launcher_agent_id": owner_agent_id,
-                    "recovered_start": True,
-                    "owner_agent_id": owner_agent_id,
-                    "status": structured.get("status"),
-                    "pending_observation": True,
-                }
-                changed = True
-            elif record.get("launcher_agent_id") != owner_agent_id:
+            if record is None or record.get("launcher_agent_id") != owner_agent_id:
                 continue
             if cwd_map.get(child_session_id) != child_cwd:
                 cwd_map[child_session_id] = child_cwd
@@ -586,11 +505,6 @@ def _record_agents_server_session_state(
 
 
 def _remove_agents_server_session_record(session_id: str, remote_session_id: str | None) -> None:
-    """破棄したsessionの記録を状態キーから除去する。
-
-    `stop`は実行中turnを持つsessionと未終了のsessionを拒否するため、その成功応答は
-    そのsessionが終了済み、期限切れまたは既破棄のいずれかであることを含意する。
-    """
     if remote_session_id is None:
         return
 
@@ -605,12 +519,6 @@ def _remove_agents_server_session_record(session_id: str, remote_session_id: str
 
 
 def _clear_agents_server_pending_observation(session_id: str, owner_agent_id: str) -> None:
-    """呼出主体が所有する全sessionの観測待ちを解消する。
-
-    待機は対象sessionを入力に持たず、呼出主体が保持するsession全体を観測するため、
-    所有者が一致する既存記録の全件を対象とする。記録がないsessionへ新規の記録は作成しない。
-    """
-
     def _mutator(state: dict) -> dict | None:
         sessions = state.get(_AGENTS_SERVER_SESSION_STATE_KEY)
         if not isinstance(sessions, dict):
@@ -635,14 +543,8 @@ def _record_agents_server_observation_attempt(
     *,
     operation: str,
 ) -> None:
-    """バックグラウンドタスクへ移った`kill`の移行通知から観測の試みだけを記録する。
-
-    実行環境が呼び出しをバックグラウンドタスクへ移すと構造化応答が返らないため、応答の`session_id`と
-    `status`を入力とする`_record_agents_server_session_state`は何も更新せずに戻る。
-    呼び出しが受理された時点で観測を試みたものとして扱い、応答境界へ到達しない場合でも
-    `pending_observation`を偽にする。`tool_input`の`session_id`で解決した既存記録に限り、
-    記録がないsessionへ新規の記録を作成しない。`status`・`turn_id`・`kill_requested`などの
-    公開状態は移行通知から確定できないため更新しない。
+    """実行環境が呼び出しをバックグラウンドタスクへ移すと構造化応答が返らないため、応答の`session_id`と`status`を入力と
+    する`_record_agents_server_session_state`は何も更新せずに戻る。 pyfltr: allow-comment(外部制約)
     """
     if operation != "kill":
         return
@@ -668,11 +570,6 @@ _VARIABLE_WORD = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0
 
 
 def runs_agents_wait(command: object) -> bool:
-    """`atk agents wait`の呼び出しを含むかを判定する。 pyfltr: allow-comment
-
-    同じコマンド列の前の文で1語の値を代入した変数（`A=/path/atk; $A agents wait`）は先頭語として展開する。
-    値がコマンド置換・変数・空白を含む代入と、環境から引き継いだ変数は確定できないため展開しない。
-    """
     if not isinstance(command, str):
         return False
     assigned: dict[str, str] = {}
@@ -703,10 +600,6 @@ def record_wait_observation_attempt(session_id: str, command: str, owner_agent_i
 def observe_tool(
     payload: dict, session_id: str, tool_name: str, tool_input: dict, *, moved_to_background: bool
 ) -> list[NoticeText]:
-    """agents_serverのツールの実行結果を観測の記録へ反映し、記録できなかった項目の警告を返す。
-
-    `moved_to_background`は実行環境が呼び出しをバックグラウンドタスクへ移し、構造化応答を返さなかったことを示す。
-    """
     if tool_name not in AGENTS_SERVER_HOOK_TOOL_NAMES:
         return []
     response = payload.get("tool_response", {})
@@ -722,11 +615,7 @@ def observe_tool(
         tool_name = tool_name.rsplit("__", 1)[0] + "__start"
         tool_input = {"cwd": structured.get("cwd"), "model_type": structured.get("model_type")}
         payload = {**payload, "tool_input": tool_input}
-        # 応答は今の状態を持たない。起動の成立を、終了を観測するまでの実行中として登録する。  pyfltr: allow-comment
         structured = {**structured, "status": "running"}
-    # agents_serverの応答が`root_session_id`を持てば、操作名によらずここで1回だけ別名索引へ記録する。
-    # 後続の待機対象の登録より前に置き、再起動後の最初の操作が`send_message`でも、
-    # 登録と`atk agents wait`が同じルートを使えるようにする。
     _record_agents_server_root_alias(session_id, structured)
 
     if tool_name in _AGENTS_SERVER_SHOW_TOOLS:
@@ -752,7 +641,6 @@ def observe_tool(
         return warnings
     fallback_status_host_session = session_id if tool_name.startswith("mcp__agents_server__") else None
     if tool_name in _AGENTS_SERVER_START_TOOLS:
-        _clear_pending_start_observation(session_id, owner_agent_id, tool_input)
         cwd_value = _agents_server_recorded_cwd(session_id, payload, structured, tool_name)
         if isinstance(tool_input.get("handoff_from"), str):
             restored_type = structured.get("model_type")
@@ -810,13 +698,17 @@ def _pending_owned_observations(state: dict, owner_agent_id: str, conversation_i
     sessions = state.get(_AGENTS_SERVER_SESSION_STATE_KEY)
     if not isinstance(sessions, dict):
         return
-    for session_id, record in sessions.items():
-        if (
-            not isinstance(session_id, str)
-            or not isinstance(record, dict)
-            or record.get("pending_observation") is not True
-            or record.get("owner_agent_id") != owner_agent_id
-        ):
+    owned = {
+        session_id: record
+        for session_id, record in sessions.items()
+        if isinstance(session_id, str) and isinstance(record, dict) and record.get("owner_agent_id") == owner_agent_id
+    }
+    runner_agents = {session_id for session_id in owned if agents_db.is_agent_id(session_id)}
+    if runner_agents:
+        receivable = receivable_runner_agents(conversation_id)
+        yield from (session_id for session_id in runner_agents if receivable.get(session_id))
+    for session_id, record in owned.items():
+        if session_id in runner_agents or record.get("pending_observation") is not True:
             continue
         reference = record.get("wait_result_run")
         if (
@@ -828,12 +720,27 @@ def _pending_owned_observations(state: dict, owner_agent_id: str, conversation_i
         yield session_id
 
 
-def retained_running_session_ids(state: dict, owner_agent_id: str) -> list[str]:
-    """観測を試みた後にも登録されている実行中の待機対象だけを返す。"""
+def receivable_runner_agents(conversation_id: str | None) -> dict[str, bool]:
+    try:
+        identity = shared_roots.resolve_wait_identity(os.environ, None)
+    except ValueError:
+        identity = None
+    if identity is None:
+        root, writer, recipient = None, None, conversation_id
+    else:
+        root, writer = identity.root_session_id, identity.file_name
+        recipient = conversation_id or shared_roots.wait_recipient(os.environ, root)
+    return agents_db.receivable(root, writer, recipient, parent=os.environ.get(agents_db.AGENT_ENV))
+
+
+def retained_running_session_ids(state: dict, owner_agent_id: str, *, conversation_id: str | None = None) -> list[str]:
     identity = shared_roots.resolve_wait_identity(os.environ, None)
     if identity is None:
         return []
     registered = _registered_wait_targets(identity.root_session_id, identity.file_name)
+    if any(map(agents_db.is_agent_id, registered)):
+        receivable = receivable_runner_agents(conversation_id)
+        registered = {name for name in registered if not agents_db.is_agent_id(name) or name in receivable}
     return sorted(
         identifier
         for identifier in registered
@@ -845,7 +752,6 @@ def retained_running_session_ids(state: dict, owner_agent_id: str) -> list[str]:
 
 
 def own_waited_session_ids(session_ids: list[str]) -> set[str]:
-    """現在の待機主体がロックを保持している場合だけ、その登録対象を返す。"""
     if not session_ids:
         return set()
     identity = shared_roots.resolve_wait_identity(os.environ, None)
@@ -855,13 +761,6 @@ def own_waited_session_ids(session_ids: list[str]) -> set[str]:
 
 
 def actively_waited_session_ids(session_ids: list[str]) -> set[str]:
-    """待機中の主体が待機対象としているsession識別子を返す。
-
-    待機所有権は待機主体を単位とし、`atk agents wait`は
-    `wait-locks/<待機主体のstatusファイル名>.lock`を保持して
-    `wait-targets/<待機主体のstatusファイル名>/<対象session識別子>.json`へ対象を登録する。
-    判定側も同じ単位で読み、対象session識別子を名前とするロックを探さない。
-    """
     root_session_id = shared_roots.resolve_conversation_root_session_id(os.environ)
     if root_session_id is None:
         return set()
@@ -875,7 +774,6 @@ def actively_waited_session_ids(session_ids: list[str]) -> set[str]:
 
 
 def _held_wait_lock_owners(root_session_id: str) -> list[str]:
-    """待機所有権のロックを別プロセスが保持している待機主体を返す。"""
     lock_directory = shared_layout.status_directory(root_session_id) / "wait-locks"
     try:
         lock_paths = sorted(lock_directory.glob("*.lock"))
@@ -897,10 +795,6 @@ def _held_wait_lock_owners(root_session_id: str) -> list[str]:
 
 
 def _registered_wait_targets(root_session_id: str, owner_status_file: str) -> set[str]:
-    """待機主体の登録簿に残る待機対象のsession識別子を返す。
-
-    この登録簿は`atk agents wait`が所有するため、本フックは読むだけで内容を変更しない。
-    """
     directory = shared_layout.wait_targets_directory(root_session_id, owner_status_file)
     try:
         return {path.stem for path in directory.glob("*.json")}

@@ -18,11 +18,8 @@ def iter_entry_paths(
 
 
 def unique_dated_entry_path(private_notes: pathlib.Path, filename: str) -> pathlib.Path | None:
-    """日付形式の名前の年月保存先が実在し、移行前の状態配置に同名がない場合だけ、そのパスを返す。
-
-    名前から1件を探す処理は全件の列挙で数千件を走査し、画面の更新がロックを保持したまま1秒近く待つ。
-    同名が年月配置にだけある場合は列挙の結果も同じパスになるため、直接確かめて列挙を省く。
-    `None`のときは呼出側が従来の列挙で解決する。
+    """名前から1件を探す処理は全件の列挙で数千件を走査し、画面の更新がロックを保持したまま1秒近く待つ。
+    pyfltr: allow-comment(判断の理由)
     """
     if _wi_layout.DATED_NAME.fullmatch(filename) is None:
         return None

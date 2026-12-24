@@ -11,10 +11,8 @@ const PENDING_REASON = "設定を取得中です。少し待ってから再取�
 const LEGACY_REASON = "SSH先のatkが旧バージョンのため取得できません。SSH先のatkを更新してください。";
 
 
-// ホストごとの取得結果。stateはloading・ready・errorで、取得に失敗しても前回の値（data）は残す。  pyfltr: allow-comment
 const entries = new Map([["", {state: "loading"}]]);
 let names = [""];
-// ホストごとに保存要求を直列にし、同じ項目へ続けた保存を送った順に反映する。  pyfltr: allow-comment
 const queues = new Map();
 const reads = new Map();
 
@@ -38,7 +36,6 @@ async function request(host, {payload, selection, preload = false, wait = false,
     throw new Error(payload ? unansweredText("保存できた", "入力は残っています。もう一度保存してください。") : "設定を取得できません。");
   };
   const url = BASE_PATH + "/api/settings" + query;
-  // SSH先の共有設定とprocess-loopのサービスは、サーバーが最大370秒待ってから理由を返す。 pyfltr: allow-comment
   const response = await (payload ? writeRequest(url, {
     timeoutMs: 400_000,
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
@@ -73,7 +70,6 @@ function setHosts(hosts) {
   return true;
 }
 
-// 同じホストの取得が進行中なら合流し、取得の結果だけを画面へ反映する。取得できた時だけtrueで終わる。  pyfltr: allow-comment
 function loadHost(host, {preload = false, retry = false, background = false, fresh = false} = {}) {
   if (reads.has(host)) {
     const current = reads.get(host);
@@ -82,7 +78,6 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
   const entry = entries.get(host);
   if (!entry) return Promise.resolve();
   if (!background || entry.state === "error") {
-    // 失敗から読み直す間は、再取得の操作か自動の読み直しかによらず、失敗の行とボタンを残して処理中として示す。 pyfltr: allow-comment
     const retrying = entry.state === "error" || Boolean(entry.retrying);
     entries.set(host, {...entry, state: entry.data && !retry ? entry.state : "loading", retrying});
   }
@@ -91,7 +86,6 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
       const data = host ? await readRemote(host, retry) : await readLocal(background, preload);
       if (!entries.has(host)) return;
       if (!data) {
-        // 取得待ちで戻ったら、失敗から読み直していた処理中の表示を解き、もう一度押せる行に戻す。 pyfltr: allow-comment
         const current = entries.get(host);
         if (current.retrying) entries.set(host, {...current, state: "error", retrying: false, reason: PENDING_REASON});
         return;
@@ -123,7 +117,6 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
   return read;
 }
 
-// 保存の後に読み直す。読み直しが終わっていないホストは、古い値へ戻さないよう前の取得結果を保存した値に合わせる。  pyfltr: allow-comment
 async function reloadSaved(hosts, payload, result) {
   const loaded = await Promise.all(hosts.map(host => loadHost(host, {fresh: true})));
   const stale = result ? hosts.filter((host, index) => !loaded[index] && entries.get(host)?.data) : [];
@@ -156,7 +149,6 @@ function enqueue(host, job) {
   return next;
 }
 
-// pyfltr: allow-comment 保存中と保存の結果は保存ボタンの横の欄に短く出し、後続の行を押し出さない。失敗だけは原因の行の下に出す。
 function showSaving(record) {
   const rows = record.collect();
   for (const row of rows) row.element.toggleAttribute("data-saving", Boolean(row.pending));
@@ -215,7 +207,6 @@ function revealResult(result, record) {
   if (active && record.block?.contains(active) && active.matches("button")) result.scrollIntoView({block: "nearest"});
 }
 
-// 直列送信した保存のうち、最後に受け付けた操作の結果だけを入力欄と表示へ反映する。  pyfltr: allow-comment
 function saveRows(rows) {
   for (const row of rows) {
     if (!rowSavable(row)) continue;
@@ -229,12 +220,10 @@ function saveRows(rows) {
       try {
         result = await request(row.host, {payload: {...payload, ...(payload.action === "set" ? {expected: row.expected} : {})}});
         warning = result.warning;
-        // 送る指定（here、ユーザー@ホスト）と表示する名前が違うため、読み直す前の表示には選んだ名前を使う。 pyfltr: allow-comment
         if (payload.operation === "publisher") result = {...result, public_value: submitted[0]};
         if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       } catch (error) {
         failed = true;
-        // 複数の項目を一度に保存した時は、どの項目の失敗かを示す。 pyfltr: allow-comment
         const names = rows.length > 1 ? row.changedNames?.() : "";
         message = names ? `${names}を保存できません。${error.message}` : error.message;
       }
@@ -311,10 +300,8 @@ function updateUnsaved() {
     const rows = record.collect();
     const unsaved = rows.some(rowDirty);
     const savable = rows.some(rowSavable);
-    // pyfltr: allow-comment 変更が無い間と保存中は押せない。入力を保存済みの値へ戻すと再び押せなくなる。
     record.submit.setAttribute("aria-disabled", String(!savable));
     showSaving(record);
-    // pyfltr: allow-comment 入力を保存済みの値へ戻した行の古い失敗は、もう当てはまらないため消す。
     for (const row of rows) {
       if (row.candidateError) refreshCandidateError(row);
       else if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
@@ -368,7 +355,6 @@ function init() {
   setHosts(INITIAL_HOSTS);
   for (const host of names) if (host) void loadHost(host);
   return loadHost("", {preload: true}).then(() => {
-    // 起動後に他の画面やCLIで変えた設定も、先読みの表示を待たせずに取り込む。  pyfltr: allow-comment
     if (entries.get("").state === "ready") void loadHost("", {background: true});
   });
 }

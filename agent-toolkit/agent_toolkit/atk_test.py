@@ -1,5 +1,3 @@
-"""atkの契約を検証する。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -117,7 +115,6 @@ def test_cli_exits_quietly_when_stdout_pipe_is_closed_early(
     tmp_path: pathlib.Path,
     argv: list[str],
 ) -> None:
-    """公開された出力処理は読取側の早期クローズをTracebackなしのexit 1として処理する。"""
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "awi.md", body="searchable")
     with contextlib.ExitStack() as descriptors, contextlib.ExitStack() as reader_owner:
@@ -130,7 +127,6 @@ def test_cli_exits_quietly_when_stdout_pipe_is_closed_early(
         env["XDG_CONFIG_HOME"] = str(tmp_path / "config")
         env["LOCALAPPDATA"] = str(tmp_path / "config")
         env.update(_child_config_env())
-        # `codex`が起動されると印のファイルを書く偽の実行ファイルをPATHの先頭へ置き、起動の有無を観測する。
         fake_bin = tmp_path / "fake-bin"
         fake_bin.mkdir()
         marker = tmp_path / "codex-started"
@@ -240,10 +236,6 @@ def test_main_does_not_report_commit_pushed_by_concurrent_process(
     capsys: pytest.CaptureFixture[str],
     entry: str,
 ) -> None:
-    """別プロセスがロック内でcommitしてからpushする間に終えた同期対象操作は、未pushを通知しない。
-
-    commit後・push前の一時状態を読むと、同期が完了する途中の状態を同期未達として終了コード3で報告する。
-    """
     notes = _setup_notes_with_pending_commit(tmp_path, pending=False)
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
     argv = _prepare_sync_mutation(entry, monkeypatch)
@@ -278,8 +270,6 @@ def test_main_does_not_report_commit_pushed_by_concurrent_process(
 
 
 class TestMainFailureNextAction:
-    """`atk.py:main`が捕捉した例外を失敗行と次の操作の行の2行で出力することを検証する。"""
-
     @staticmethod
     def _run_wi_commit(
         tmp_path: pathlib.Path,
@@ -300,7 +290,6 @@ class TestMainFailureNextAction:
 
     @staticmethod
     def _next_action_after_failure(lines: list[str]) -> str:
-        """失敗行の直後の行が次の操作の行であることを確かめて返す。"""
         index = next(i for i, line in enumerate(lines) if line.startswith("失敗: "))
         assert lines[index + 1].startswith("次の操作: ")
         return lines[index + 1]
@@ -323,7 +312,6 @@ class TestMainFailureNextAction:
     def test_rebase_in_progress_error_is_reported_without_traceback(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """wiの処理で発生した`RebaseInProgressError`は失敗行と競合解消の次の操作で出力する。"""
         error = _git_sync.RebaseInProgressError("rebase中", tmp_path)
         lines = self._run_wi_commit(tmp_path, monkeypatch, capsys, error)
         assert str(tmp_path) in self._next_action_after_failure(lines)
@@ -361,7 +349,6 @@ class TestMainFailureNextAction:
     def test_unreported_git_failure_names_status_check(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """同期基盤が報告していないGit操作の失敗は、`git -C <private-notes> status`での確認を案内する。"""
         error = subprocess.CalledProcessError(1, ["git", "commit"])
         lines = self._run_wi_commit(tmp_path, monkeypatch, capsys, error)
         assert f"`git -C {tmp_path.resolve()} status`" in self._next_action_after_failure(lines)
@@ -369,7 +356,6 @@ class TestMainFailureNextAction:
     def test_reported_git_failure_is_not_repeated(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """同期基盤が原因と次の操作を出力済みのGit操作の失敗へ、汎用の失敗行を重ねない。"""
         error = subprocess.CalledProcessError(1, ["git", "push"])
         _git_sync.mark_reported(error)
         lines = self._run_wi_commit(tmp_path, monkeypatch, capsys, error)

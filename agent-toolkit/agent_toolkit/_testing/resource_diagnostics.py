@@ -1,128 +1,22 @@
-"""pytestの実行枠待ちとWindowsの回収失敗時の保持PIDを診断する。
-
-取得不能は状態とAPIのエラー番号で表し、保持PIDの空集合と区別する。
-汎用の削除処理や回収対象には介入しない。
-"""
-
-import contextlib
 import ctypes
 import datetime
 import json
 import os
 import pathlib
 import sys
-import time
-from collections.abc import Callable
 from typing import Any
 
-import psutil
-from pyfltr.command import execution_slot
-
-from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import process_scan
 
 
-def _slot_process(pid: int) -> dict[str, Any]:
-    try:
-        return psutil.Process(pid).as_dict(attrs=["pid", "ppid", "create_time", "name"], ad_value="unavailable")
-    except (psutil.Error, OSError) as error:
-        return {"pid": pid, "unavailable": type(error).__name__}
-
-
-def _slot_ancestry() -> list[dict[str, Any]]:
-
-    ancestry = []
-    seen: set[int] = set()
-    pid = os.getpid()
-    while pid > 0 and pid not in seen:
-        seen.add(pid)
-        process = _slot_process(pid)
-        ancestry.append(process)
-        parent = process.get("ppid")
-        if not isinstance(parent, int):
-            break
-        pid = parent
-    return ancestry
-
-
-def _slot_files(directory: pathlib.Path) -> dict[str, Any]:
-    try:
-        paths = sorted(directory.iterdir())
-    except OSError as error:
-        return {"unavailable": type(error).__name__}
-    entries = []
-    for path in paths:
-        entry: dict[str, Any] = {"name": path.name}
-        try:
-            entry["size"] = path.lstat().st_size
-            if path.is_symlink() or not path.is_file():
-                entry["unavailable"] = "not_regular_file"
-        except OSError as error:
-            entry["unavailable"] = type(error).__name__
-        entries.append(entry)
-    return {"entries": entries}
-
-
-def _save_slot_wait() -> pathlib.Path:
-    directory = execution_slot.default_lock_dir()
-    record = {
-        "event": "execution_slot_wait",
-        "at": datetime.datetime.now(datetime.UTC).isoformat(),
-        "lock_dir": str(directory),
-        "owner_files": _slot_files(directory),
-        "owners": [
-            {
-                "pid": owner.pid,
-                "create_time": owner.create_time,
-                "observed": _slot_process(owner.pid),
-            }
-            for owner in execution_slot.read_owners()
-        ],
-        "ancestry": _slot_ancestry(),
-    }
-
-    path = managed_temp.create_managed_temp("pytest-slot-wait") / "diagnostic.json"
-    path.write_text(json.dumps(record, ensure_ascii=True) + "\n", encoding="utf-8")
-    return path
-
-
-def slot_wait_probe(*, delay: float = 10.0) -> Callable[[], bool]:
-    """実行枠の既存の待機pollから、一度だけ親列と保持者を保持期限付きファイルへ保存する。
-
-    短い競合待ちを記録で埋めず、時間上限に達する前の親列を採取する。
-    should_abortへ渡すが常にFalseを返し、取得規則や待機上限を変えない。
-    """
-    deadline = time.monotonic() + delay
-    reported = False
-
-    def probe() -> bool:
-        nonlocal reported
-        if reported:
-            return False
-        try:
-            if time.monotonic() < deadline:
-                return False
-            reported = True
-            path = _save_slot_wait()
-            print(f"resource-diagnostics: execution_slot_wait saved={path}", file=sys.stderr, flush=True)
-        except Exception as error:  # noqa: BLE001  # 補助診断の失敗で実行枠の取得を変えない
-            reported = True
-            with contextlib.suppress(Exception):
-                print(f"resource-diagnostics: execution_slot_wait unavailable={type(error).__name__}", file=sys.stderr)
-        return False
-
-    return probe
-
-
 class _IoStatusBlock(ctypes.Structure):
-    # StatusとPointerのunionはpointer幅。InformationはULONG_PTR。
     _fields_ = [("status", ctypes.c_void_p), ("information", ctypes.c_size_t)]
 
 
 class _ProcessIdsUsingFile(ctypes.Structure):
     # https://raw.githubusercontent.com/winsiderss/systeminformer/master/phnt/include/ntioapi.h
     # FILE_PROCESS_IDS_USING_FILE_INFORMATIONはULONGとHANDLE配列。
-    # HANDLE配列の先頭には64bit環境でalignment paddingがある。
+    # HANDLE配列の先頭には64bit環境でalignment paddingがある。 pyfltr: allow-comment(外部制約)
     _fields_ = [("count", ctypes.c_uint32), ("pids", ctypes.c_void_p * 1)]
 
 
@@ -151,15 +45,13 @@ def file_holders(path: pathlib.Path) -> dict[str, Any]:
         ctypes.c_int,
     ]
     native.NtQueryInformationFile.restype = ctypes.c_int32
-    # 属性照会のみを要求し、共有read/write/deleteを許可する。BACKUP_SEMANTICSでディレクトリも開く。
     handle = kernel.CreateFileW(str(path), 0x80, 0x7, None, 3, 0x02000000, None)
     if handle == ctypes.c_void_p(-1).value:
         return {"state": "unavailable", "api": "CreateFileW", "winerror": ctypes.get_last_error()}
     try:
         buffer = ctypes.create_string_buffer(1024 * 1024)
         status_block = _IoStatusBlock()
-        # FILE_INFORMATION_CLASSのFileProcessIdsUsingFileInformationは47。
-        # https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ne-wdm-_file_information_class
+        # FILE_INFORMATION_CLASSのFileProcessIdsUsingFileInformationは47。 pyfltr: allow-comment(外部制約)
         status = native.NtQueryInformationFile(handle, ctypes.byref(status_block), buffer, len(buffer), 47)
         if status < 0:
             return {"state": "unavailable", "api": "NtQueryInformationFile", "ntstatus": f"0x{status & 0xFFFFFFFF:08x}"}
@@ -189,7 +81,6 @@ def report_cleanup_failure(
     before: list[dict[str, int | float | str]],
     after: list[dict[str, int | float | str]],
 ) -> None:
-    """原因鎖の失敗パスだけを診断し、診断自身の例外で元の失敗を置き換えない。"""
     if sys.platform != "win32":
         return
     next_action = (

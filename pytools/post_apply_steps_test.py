@@ -13,9 +13,6 @@ from pytools._internal.post_apply_test_helpers import _make_plugin_step, _make_s
 
 
 class TestDefaultSteps:
-    """`DEFAULT_STEPS`の登録内容と先行工程・対象OSの宣言を検証する。"""
-
-    # 共有資源と実行ファイルの前提から定めた先行工程。宣言の欠落は同時実行による競合を招く。
     _EXPECTED_PREDECESSORS: dict[str, set[str]] = {
         "mise セットアップ": {"npm/pnpm サプライチェーン対策", "bin PATH 登録 (Windows)"},
         "mise 管理ツールと重複する導入物の削除": {"mise セットアップ", "bin PATH 登録 (Windows)"},
@@ -84,7 +81,6 @@ class TestDefaultSteps:
 
     # test-copy-contract: 実schedulerの依存先解決を通し、一意な工程名と循環の無い通常工程表を保証する。
     def test_step_names_are_unique_and_declarations_resolve(self) -> None:
-        """ステップ名は一意であり、全ての先行工程の宣言が既存ステップを指し循環しない。"""
         steps = post_apply.DEFAULT_STEPS  # noqa: SLF001
         names = [step.name for step in steps]
         assert len(names) == len(set(names))
@@ -167,8 +163,6 @@ class TestDefaultSteps:
 
 
 class TestPluginRecommendations:
-    """``install_claude_plugins.run()`` の推奨コマンド戻り値による案内出力。"""
-
     def test_prints_single_recommendation_without_continuation(
         self,
         capsys: pytest.CaptureFixture[str],
@@ -182,7 +176,6 @@ class TestPluginRecommendations:
         stdout_lines = capsys.readouterr().out.splitlines()
         assert any("推奨プラグイン設定" in line for line in stdout_lines)
         assert "claude plugin install a --scope=user" in stdout_lines
-        # コマンド行は cmd.exe での貼り付け失敗を避けるため行頭インデントを付けない。
         assert not any(line.startswith(" ") for line in stdout_lines if "claude plugin" in line)
         assert not any("&&" in line for line in stdout_lines)
 
@@ -203,14 +196,12 @@ class TestPluginRecommendations:
         assert "claude plugin install a --scope=user && \\" in stdout_lines
         assert "claude plugin install b --scope=user && \\" in stdout_lines
         assert "claude plugin disable c --scope=user" in stdout_lines
-        # コマンド行は cmd.exe での貼り付け失敗を避けるため行頭インデントを付けない。
         assert not any(line.startswith(" ") for line in stdout_lines if "claude plugin" in line)
 
     def test_prints_multiple_recommendations_windows(
         self,
         capsys: pytest.CaptureFixture[str],
     ):
-        """Windows では && ^ で連結し、最終行のみ継続記号なしで出力する。"""
         fake_recommendations = [
             "claude plugin install a --scope=user",
             "claude plugin disable b --scope=user",

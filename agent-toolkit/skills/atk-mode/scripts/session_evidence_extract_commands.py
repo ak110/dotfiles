@@ -86,7 +86,6 @@ def _command_runs_self(tokens: list[str]) -> bool:
         return True
     name = _basename(words[0])
     if name in _SHELL_NAMES:
-        # 記録されたパスの区切りを既存の実行名判定とそろえてから、起動引数を解析する。
         target = _shell_segments.shell_execution_target([name, *words[1:]])
         if target is None:
             return False
@@ -113,19 +112,13 @@ def _shell_tokens(command: str) -> list[str]:
 
 
 def _payload_command_tokens(payload: dict[str, Any]) -> list[str]:
-    """Codexの記録から、実行したコマンドのトークン列を取得する。
-
-    カタログの操作集計は語の列を使い、自己呼び出しの判定は改行を失わない元の入力を使う。
-    """
     command = _payload_command_input(payload)
     return _shell_tokens(command) if isinstance(command, str) else command
 
 
 def _payload_command_input(payload: dict[str, Any]) -> str | list[str]:
-    """Codexの記録から、実行したコマンドの文字列またはargvを取得する。
-
-    コマンドを保持するキー名は記録の種類で異なり、コマンド実行の呼び出し引数は`cmd`、
-    完了項目は`command`を用いる。いずれの記録も同じ判定へ渡すため、両方のキーを探す。
+    """コマンドを保持するキー名は記録の種類で異なり、コマンド実行の呼び出し引数は`cmd`、完了項目は`command`を用いる。
+    pyfltr: allow-comment(外部制約)
     """
     item = payload.get("item")
     for source in (_json_object(payload.get("arguments")), item if isinstance(item, dict) else None):

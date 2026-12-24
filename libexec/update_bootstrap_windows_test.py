@@ -1,5 +1,3 @@
-"""PS bootstrapのnative境界と、実Windowsランチャーの時間切れを検証する。"""
-
 import contextlib
 import importlib
 import json
@@ -38,7 +36,6 @@ def test_stage_command_line_quotes_empty_quotes_and_trailing_backslash() -> None
     assert result.stdout.strip() == r'''"" "a\"b" "C:\space path\\"'''
 
 
-# 同じ代用品で、PowerShellの実Process起動・待機・子孫回収まで通す。
 _NATIVE_SOURCE = r"""
 using System;
 using System.Diagnostics;
@@ -111,7 +108,6 @@ public class Program {
 
 @pytest.fixture(name="native_program", scope="module")
 def _native_program(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
-    """Windows標準コンパイラーで小さな実Win32代用品を一度だけ構築する。"""
     if os.name != "nt" or _PS is None:
         pytest.skip("Win32 native実行体とWindows PowerShellが必要")
     root = tmp_path_factory.mktemp("bootstrap-native")
@@ -139,7 +135,6 @@ def _native_program(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
 
 @contextlib.contextmanager
 def _owned_native_pids(directory: pathlib.Path, executable: pathlib.Path) -> Generator[None]:
-    """失敗した試験でも、代用品自身が記録したPIDだけを回収する。"""
     try:
         yield
     finally:
@@ -172,6 +167,7 @@ def _run_stage(
             capture_output=True,
             # Windows PowerShell 5.1は標準エラーをコンソールのコードページ（日本語環境ではcp932）で書く。
             # 厳密なUTF-8復号ではreader threadが例外で止まり、stderrがNoneになって失敗の診断を失う。
+            # pyfltr: allow-comment(外部制約)
             encoding=encoding or ("oem" if os.name == "nt" else "utf-8"),
             errors="replace",
             check=False,
@@ -191,7 +187,6 @@ def _run_stage(
 
 
 def test_stage_timeout_diagnostic_preserves_outputs_and_owned_targets(tmp_path, monkeypatch):
-    """後段のassertに届かない時間切れでも、両出力・同期点・所有対象を診断へ残す。"""
     monkeypatch.setattr(importlib.import_module(__name__), "_PS", pathlib.Path("powershell.exe"))
     (tmp_path / "calls").write_text("observed-native-call\n", encoding="utf-8")
     (tmp_path / "pids").mkdir()
@@ -230,7 +225,6 @@ def test_stage_classification(tmp_path: pathlib.Path) -> None:
 
 @pytest.mark.linux_vm
 def test_stage_timeout_and_unknown_ownership(tmp_path: pathlib.Path) -> None:
-    """時間切れ124と、continueでも回収不明を伝播する契約を分ける。"""
     result = _run_stage(
         tmp_path,
         "$p=New-Object PSObject; $p | Add-Member ScriptMethod Dispose {}; "
@@ -245,7 +239,6 @@ def test_stage_timeout_and_unknown_ownership(tmp_path: pathlib.Path) -> None:
 
 @pytest.mark.linux_vm
 def test_install_stage_retries_once_only_after_recoverable_failure(tmp_path: pathlib.Path) -> None:
-    """両方の導入段で使う再試行が、回収不能を再起動に変えないことを確かめる。"""
     result = _run_stage(
         tmp_path,
         "$script:calls=0; "
@@ -263,7 +256,6 @@ def test_install_stage_retries_once_only_after_recoverable_failure(tmp_path: pat
 
 @pytest.mark.linux_vm
 def test_install_stage_does_not_retry_if_stop_and_dispose_fail(tmp_path: pathlib.Path) -> None:
-    """回収と終了処理の両方が例外でも、再試行せず両方の理由を返す。"""
     result = _run_stage(
         tmp_path,
         "$script:calls=0; $p=New-Object PSObject; "
@@ -307,7 +299,6 @@ def test_stage_native_job_reaps_tree(
             'throw "準備前に起点終了: ${env:PIDS}" } }; '
             "$p.Wait($ms) }; "
             "if ($code -notin @(17,124)) {throw 'exit'}",
-            # 準備20秒、準備後のtimeout2秒とJob/pipeの有限回収を、外側の期限より内側へ収める。
             timeout=45,
         )
         assert result.returncode == 0, result.stdout + result.stderr
@@ -320,7 +311,6 @@ def test_stage_native_job_reaps_tree(
 def test_bootstrap_entry_prepares_python(
     tmp_path: pathlib.Path, native_program: pathlib.Path, monkeypatch: pytest.MonkeyPatch, missing_python: bool
 ) -> None:
-    """Probeのパスを返し、既存版がなければ導入前に待機の可能性を表示する。"""
     bootstrap = str(_ROOT / "libexec/update_bootstrap.ps1").replace("'", "''")
     monkeypatch.setenv("CALLS", str(tmp_path / "calls"))
     monkeypatch.setenv("PYTHON_PATH", "managed-python")
@@ -464,7 +454,6 @@ def test_report_only_recovers_diagnostic_when_runtime_did_not_start(tmp_path: pa
 
 @pytest.mark.linux_vm
 def test_stage_continued_failure_reaches_update_result(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """continueの記録は更新結果で失敗として消費され、成功に埋もれない。"""
     monkeypatch.syspath_prepend(str(_ROOT / "libexec"))
     runtime = importlib.import_module("update_dotfiles_runtime")
     report = tmp_path / "update-bootstrap-1-1.json"
@@ -563,7 +552,6 @@ function Invoke-UpdateInstallStage {
 def test_bootstrap_marks_media_remote_before_stop_and_leaves_restart_to_common_resume(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """メディアリモコンを止める前に目印を書き、再起動はpost-applyか共通の再開に任せる。  pyfltr: allow-comment"""
     bootstrap = tmp_path / "update_bootstrap.ps1"
     shutil.copyfile(_ROOT / "libexec/update_bootstrap.ps1", bootstrap)
     shutil.copyfile(_ROOT / "libexec/update_stopped.ps1", tmp_path / "update_stopped.ps1")

@@ -26,18 +26,15 @@ UNTRUNCATED_EVIDENCE_KINDS = frozenset(
     }
 )
 """個別証拠の本文を切り詰めない候補種別。
-
-これらの本文は振り返りの分析主体が原因を判断するための一次資料であり、切り詰めると
-裏取りのために元記録を読み直す工程が生じる。hook通知など定型本文の種別だけに上限を残す。
+これらの本文は振り返りの分析主体が原因を判断するための一次資料であり、切り詰めると裏取りのために元記録を読み
+直す工程が生じる。 pyfltr: allow-comment(判断の理由)
 """
 
 
 _TOOL_USE_EVIDENCE_KINDS = frozenset({"hook-notice", "command-failure", "tool-failure", "permission-denial"})
-"""個別証拠へ対象のツール呼び出しの入力を加える候補種別。"""
 
 
 _CANDIDATE_EVIDENCE_DIRNAME = "candidate-evidence"
-"""候補ごとの証拠を保存するbundle直下のディレクトリ名。"""
 
 
 def _write_candidate_evidence_files(directory: Path, evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -138,11 +135,6 @@ def _candidate_evidence_events(
 
 
 def _tool_use_index(collected: list[_CollectedRecord]) -> dict[tuple[str, str], dict[str, Any]]:
-    """記録ごとに、呼び出し識別子からツール呼び出しの入力と記録位置を取得できる索引を作成する。
-
-    hook通知と失敗したツール結果は呼び出し識別子だけを持ち、対象のコマンドは別の行にある。
-    Claude Codeは`tool_use`ブロックの`id`、Codexは`function_call`等の`call_id`で対応付ける。
-    """
     index: dict[tuple[str, str], dict[str, Any]] = {}
     for item in collected:
         for record in item.records:

@@ -18,7 +18,6 @@ def _run_main(monkeypatch: pytest.MonkeyPatch, *args: str) -> int | str | None:
 def test_exit_code_one_when_rmtree_fails_and_continues(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """1件の削除が失敗しても残りを削除し、終了コード1で終える。"""
     (tmp_path / "cache_a").mkdir()
     (tmp_path / "cache_b").mkdir()
     real_rmtree = shutil.rmtree
@@ -38,7 +37,6 @@ def test_exit_code_one_when_rmtree_fails_and_continues(
 
 
 def test_exit_code_zero_without_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """失敗が無ければ一致したディレクトリを削除して終了コード0で終える。"""
     (tmp_path / "cache_a").mkdir()
     (tmp_path / "keep").mkdir()
 

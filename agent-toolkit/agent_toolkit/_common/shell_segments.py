@@ -16,18 +16,13 @@ from agent_toolkit._common.uv_arguments import (
 ENV_ASSIGN_PATTERN = re.compile(r"^[A-Za-z_]\w*=")
 
 
-# --- Bash: 実行位置のトークン列抽出（助言の判定に共通して使う関数）---
-
-# 本ヘルパーはPreToolUseで助言するかの判定とPostToolUseの実行済みコマンド記録が共有する。
-# 遮断を伴う`_check_bash_process_kill_by_pattern`は、コマンド置換・サブシェル・改行・未知の前置語を
-# 保持しない本解析を使わない。入力文字列上で安全な検索リテラルと確定できる場合だけ遮断を緩める
-# （解析の不足で既存の保護を外さないため）。
+# 入力文字列上で安全な検索リテラルと確定できる場合だけ遮断を緩める（解析の不足で既存の保護を外さないため）。
+# pyfltr: allow-comment(判断の理由)
 
 _EXEC_PREFIX_WITH_ENV_ASSIGNMENTS: frozenset[str] = frozenset({"sudo"})
-"""続く`KEY=VALUE`形式の代入を走査対象から除く実行前置語。  pyfltr: allow-comment
-
-`-`始まりトークンが続く場合は、引数を取るか否かがコマンドの実装やバージョンにより異なり値の境界を確定できないため、
-その区間を実行位置未確定として扱う。`env`は`_skip_env_prefix`が既知のオプションだけを実行位置の走査から除く。
+"""続く`KEY=VALUE`形式の代入を走査対象から除く実行前置語。
+`-`始まりトークンが続く場合は、引数を取るか否かがコマンドの実装やバージョンにより異なり値の境界を確定できないため、そ
+の区間を実行位置未確定として扱う。 pyfltr: allow-comment(判断の理由)
 """
 
 _ENV_SHORT_FLAGS = frozenset("i0v")
@@ -44,29 +39,25 @@ _ENV_LONG_FLAGS = frozenset(
     }
 )
 _ENV_LONG_VALUED = frozenset({"--unset"})
-"""GNU coreutilsの`env`のオプションのうち、実行位置の確定で走査から除くもの。  pyfltr: allow-comment
-
-`-S`・`--split-string`は値が実行するコマンドそのものであり、走査から除くと実行されるコマンドが実行位置から外れるため含めない。
-`-C`・`--chdir`は実行するコマンドの作業ディレクトリを変え、作業ディレクトリで判定する検査が元の作業ディレクトリを前提に判定してしまうため含めない。
-シグナルのオプションは値を`=`でだけ取る。
+"""`-S`・`--split-string`は値が実行するコマンドそのものであり、走査から除くと実行されるコマンドが実行位置から外
+れるため含めない。
+`-C`・`--chdir`は実行するコマンドの作業ディレクトリを変え、作業ディレクトリで判定する検査が元の作業ディレクトリを前提
+に判定してしまうため含めない。 pyfltr: allow-comment(判断の理由)
 """
 
 _EXEC_PREFIX_WITHOUT_OPTIONS: frozenset[str] = frozenset({"command", "nohup", "uvx", "xargs"})
-"""次のトークンを実行位置候補とする実行前置語。
-
-`-`始まりトークンが続く場合は`_EXEC_PREFIX_WITH_ENV_ASSIGNMENTS`と同じ理由で実行位置未確定とする。
+"""`-`始まりトークンが続く場合は`_EXEC_PREFIX_WITH_ENV_ASSIGNMENTS`と同じ理由で実行位置未確定とする。
+pyfltr: allow-comment(判断の理由)
 """
 
 _TIMEOUT_DURATION_RE = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
 
 _SHELL_TOKENS: frozenset[str] = frozenset({"sh", "bash", "dash", "zsh"})
-"""`-c`の文字列を1段だけ展開するシェルの実行ファイル名。絶対パスで起動した場合も名前で判定する。"""
 
 
 PIPE_SEPARATORS: frozenset[str] = frozenset({"|", "|&"})
-"""前後の区間を同一パイプラインへ属させる区切り演算子。
-
-`;`・`&&`・`||`・`&`は前段の標準出力を後段へ渡さないため、別のパイプラインの開始として扱う。
+"""`;`・`&&`・`||`・`&`は前段の標準出力を後段へ渡さないため、別のパイプラインの開始として扱う。
+pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -125,27 +116,13 @@ def _is_redirection_continuation(previous: str, separator: str, following: str) 
 
 
 def extract_execution_pipelines(command: str, *, expand_shell: bool = True) -> list[list[ExecutionSegment]]:
-    """Bashコマンドをパイプライン単位へ分割し、各パイプラインの区間列を実行順で返す。
-
-    1つのパイプラインは`|`だけで連結された一続きの区間列であり、前段の標準出力が後段へ渡る。
-    `;`・`&&`・`||`・`&`は出力を渡さないため別のパイプラインとして分ける。
-    前段の出力が後段へ渡るかを判定する処理は、同じパイプライン内の前後関係だけを見ればよい。
-
-    区間分割は`split_bash_segments`（`;`・`&&`・`||`・`|`・`&`で分割し、クォート内のメタ文字を除く）、
-    トークン化は`shell_tokens.split_words`を使い、各トークンは引用とリダイレクトの構文情報を持つ`ShellWord`である。
-    実行前置語（`sudo`・`env`・`uv run`など）を解決した後の実行位置が`sh -c`・`bash -c`
-    （`-lc`等の結合形を含む）である場合、続く文字列引数を1段だけ同じ手順で展開する。
-    2段以上の入れ子は展開せず実行位置未確定とする。
-    展開結果が1つのパイプラインへ収まる場合は、上流・下流とも呼び出し元のパイプラインへ連結する。
-    内側が`;`・`&&`などにより複数の文へ分かれる場合、上流と下流を非対称に扱う。
-
-    - 下流（`sh -c '...' | 後続`）は連結する。内側の各文は同じ標準出力を継承し実行順に書き込むため、
-      どの文の出力も後続へ渡る。内側の各文それぞれの末尾へ後続の区間列を複製して連結する
-    - 上流（`前段 | sh -c '...'`）は連結しない。渡された標準入力をどの文が消費するかは
-      実行時の消費順で決まり、静的なトークン列の解析では確定できないため、その区間を実行位置未確定とする
-
-    本ヘルパーはコマンド置換・サブシェル・`--`によるオプション終端・前置語の値境界を解決しない。
-    この解析水準で成立するのは、実行を止めない助言用の判定に限る。
+    """内側が`;`・`&&`などにより複数の文へ分かれる場合、上流と下流を非対称に扱う。
+    - 下流（`sh -c '...' | 後続`）は連結する。
+    内側の各文は同じ標準出力を継承し実行順に書き込むため、どの文の出力も後続へ渡る。
+    内側の各文それぞれの末尾へ後続の区間列を複製して連結する
+    - 上流（`前段 | sh -c '...'`）は連結しない。
+    渡された標準入力をどの文が消費するかは実行時の消費順で決まり、静的なトークン列の解析では確定できないため、その区
+    間を実行位置未確定とする pyfltr: allow-comment(判断の理由)
     """
     pipelines: list[list[ExecutionSegment]] = []
     for raw_pipeline in _split_bash_pipelines(command):
@@ -173,8 +150,6 @@ def _resolve_pipeline(raw_segments: Sequence[str], *, expand_shell: bool) -> lis
         if len(inner) <= 1:
             current.extend(inner[0] if inner else ())
             continue
-        # 内側が複数の文へ分かれる場合、上流は接続せずその区間を実行位置未確定とする。
-        # 下流の区間列は内側の各文へ複製して連結し、それぞれを独立したパイプラインとする。
         current.append(ExecutionSegment((), False))
         rest = _resolve_pipeline(raw_segments[index + 1 :], expand_shell=expand_shell)
         downstream = rest[0] if rest else []
@@ -242,16 +217,6 @@ def shell_execution_target_index(tokens: Sequence[str]) -> tuple[str, int] | Non
 
 
 def resolve_execution_segment(tokens: list[str], *, runtime_options: bool = False) -> ExecutionSegment:
-    """トークン列の実行位置を求め、実行位置以降のトークン列と確定可否を返す。
-
-    先頭の`KEY=VALUE`形式の環境変数代入の次の位置から、既知の実行前置語を順に走査対象から除く。
-    除いた後の位置が存在しない場合、またはそのトークンが`-`で始まる場合は、
-    前置語の引数境界を確定できていないため実行位置未確定とする。
-
-    生のargvの起動方式を確定する消費側はruntime_optionsを指定する。省略時は助言用の
-    既存の未確定扱いを保ち、指定時はuv・uvx・Pythonの解析結果とcwd変更を返す。
-    その他の実行ファイルのオプションは解釈しない。
-    """
     if runtime_options:
         invocation = resolve_runtime_invocation(tokens)
         return ExecutionSegment(
@@ -274,7 +239,6 @@ def resolve_execution_segment(tokens: list[str], *, runtime_options: bool = Fals
             index = env_index
             continue
         if token == "exec":
-            # コマンドのない`exec > file`は、シェル自身の出力先を変えるだけの組み込みとして残す。  # pyfltr: allow-comment
             if index + 1 == len(tokens) or tokens[index + 1].startswith("-") or redirection_kind(tokens[index + 1]):
                 break
             index += 1
@@ -306,10 +270,6 @@ def resolve_execution_segment(tokens: list[str], *, runtime_options: bool = Fals
 
 
 def _skip_env_prefix(tokens: list[str], start: int) -> int | None:
-    """`env`の後の代入と既知のオプションを走査から除き、実行位置を返す。  pyfltr: allow-comment
-
-    未知のオプションと`-S`ではNoneを返す。
-    """
     index = start
     while index < len(tokens):
         token = tokens[index]

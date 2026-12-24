@@ -1,7 +1,5 @@
 import argparse
-import contextlib
 import datetime
-import io
 import pathlib
 import subprocess
 import sys
@@ -16,7 +14,6 @@ lazy from agent_toolkit._atk import git_sync as _atk_git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk import outcome as _outcome
 lazy from agent_toolkit._atk.wi import add_cli
-lazy from agent_toolkit._atk.wi import add_validation as _add_validation
 lazy from agent_toolkit._atk.wi import attachments as _attachments
 lazy from agent_toolkit._atk.wi import background_sync as _background_sync
 lazy from agent_toolkit._atk.wi import batch as _batch
@@ -47,10 +44,10 @@ lazy from agent_toolkit._common import private_notes as _private_notes
 def build_parser(
     mq: argparse.ArgumentParser, subcommand: str | None = None, *, process_loop: Callable[[argparse.ArgumentParser], None]
 ) -> None:
-    """`subcommand`を渡すと、`process-loop`と`glatasks`の引数は、それを使う時だけ登録する。  pyfltr: allow-comment
-
-    この2つの登録は、集計・従量課金・HTTPのモジュールを読み込み、他のサブコマンドの起動の大半を占めるためである。
+    """`process-loop`と`glatasks`の引数の登録は、集計・従量課金・HTTPのモジュールを読み込み、
+    他のサブコマンドの起動の大半を占めるため、使う時だけ行う。
     `process-loop`の引数は、このモジュールの上に載る常駐の処理が登録するため、起動側が`process_loop`で渡す。
+    pyfltr: allow-comment(判断の理由)
     """
     sub = _atk_help.add_subcommands(
         mq,
@@ -94,9 +91,6 @@ _BULK_TRANSITION_SUBCOMMANDS = (
     "rm",
 )
 
-"""`--all`とフィルター系引数を受理する状態遷移サブコマンド。"""
-
-
 _SINGLE_ITEM_STATES: dict[str, tuple[str, ...]] = {
     "hold": ("processing", "adopted", "rejected"),
     "return-to-inbox": ("adopted", "rejected"),
@@ -105,7 +99,6 @@ _SINGLE_ITEM_STATES: dict[str, tuple[str, ...]] = {
 
 
 def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
-    """状態遷移サブコマンドの個別指定と一括指定が排他的であることを検証する。"""
     if args.command != "wi" or args.wi_subcommand not in _BULK_TRANSITION_SUBCOMMANDS:
         return
     if args.all:
@@ -139,31 +132,6 @@ def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
     non_all_filters = args.type != ["all"] or status_explicit or args.answered != ["all"] or args.source is not None
     if non_all_filters:
         args.subparser.error("--type・--status・--answered・--sourceは--allとともに指定してください。")
-
-
-def transition_argument_problem(subcommand: str, arguments: list[str]) -> str | None:
-    """対象リポジトリの解決と--note-fileの読み込みは実行時に決まるため判定に含めない。  pyfltr: allow-comment"""
-    return transition_arguments(subcommand, arguments)[1]
-
-
-def transition_arguments(subcommand: str, arguments: list[str]) -> tuple[argparse.Namespace | None, str | None]:
-    parser = argparse.ArgumentParser(prog="atk wi", add_help=False)
-    # 調べるのは状態遷移の操作だけで、process-loopの引数は登録されない。  # pyfltr: allow-comment
-    build_parser(parser, subcommand, process_loop=lambda _loop: None)
-    errors = io.StringIO()
-    try:
-        with contextlib.redirect_stderr(errors):
-            args = parser.parse_args([subcommand, *arguments])
-            args.command = "wi"
-            _normalize_repeatable_wi_filters(args)
-            _normalize_source_filter(args)
-            if args.all and args.target_repo is None:
-                args.target_repo = "（実行時に作業ディレクトリから解決する）"
-            _validate_bulk_transition_args(args)
-    except SystemExit:
-        reason = errors.getvalue().strip()
-        return None, reason.split(": error: ", 1)[1] if ": error: " in reason else reason
-    return args, None
 
 
 def _resolve_wi_target_repo(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
@@ -209,7 +177,6 @@ def _normalize_repeatable_wi_filters(args: argparse.Namespace) -> None:
 
 
 def _normalize_source_filter(args: argparse.Namespace) -> None:
-    """条件の`--source`に`all`を含む指定は、いずれかに一致すれば対象なので指定なしと同じにする。  pyfltr: allow-comment"""
     if not getattr(args, "_source_filter", False) or args.source is None:
         return
     values = [args.source] if isinstance(args.source, str) else args.source
@@ -218,7 +185,6 @@ def _normalize_source_filter(args: argparse.Namespace) -> None:
 
 
 def _resolve_note_file(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    """メモファイルを状態変更より前にUTF-8として解決する。"""
     note_file = getattr(args, "note_file", None)
     if note_file is None:
         return
@@ -234,7 +200,6 @@ def _resolve_note_file(args: argparse.Namespace, parser: argparse.ArgumentParser
 
 
 def _resolve_reply_file(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    """閉じる一言のファイルを状態変更より前にUTF-8として解決する。  pyfltr: allow-comment"""
     reply_file = getattr(args, "reply_file", None)
     if reply_file is None:
         return
@@ -249,11 +214,6 @@ def _resolve_reply_file(args: argparse.Namespace, parser: argparse.ArgumentParse
 
 
 def _validate_add_args(args: argparse.Namespace) -> None:
-    """`atk wi add`の`--batch`併用制約を検証し、種別を指定しない場合の値を確定する。
-
-    `--type`を省略した場合は`None`を設定することで、`--batch`との併用判定で明示指定
-    （`--type=awi`を含む）を区別する。検証後に通常のadd処理が省略時に使う`awi`へ正規化する。
-    """
     if args.batch and args.dry_run:
         args.subparser.error("--dry-runは--batchと併用できません。")
     for option, names in (
@@ -310,7 +270,6 @@ def _validate_add_args(args: argparse.Namespace) -> None:
 
 
 def _pull_command(private_notes: pathlib.Path) -> None:
-    """private-notesを排他ロック内で明示的に同期する。"""
     with _wi_sync.repo_lock(private_notes):
         _wi_sync.pull(private_notes)
         has_remote = _atk_git_sync.has_remote(private_notes)
@@ -343,15 +302,6 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
     _resolve_wi_target_repo(args, parser)
     _resolve_note_file(args, parser)
     _resolve_reply_file(args, parser)
-    _reject_note_placeholders(args, parser)
-
-
-def _reject_note_placeholders(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    if args.command != "wi" or getattr(args, "wi_subcommand", None) not in {"adopt", "reject"}:
-        return
-    note = getattr(args, "note", None)
-    if isinstance(note, str) and (problem := _add_validation.note_placeholder_problem(note)):
-        parser.error(Check.MISTAKE.explain(problem))
 
 
 def _validate_uwi_add_args(args: argparse.Namespace) -> None:
@@ -385,7 +335,6 @@ def _validate_uwi_add_args(args: argparse.Namespace) -> None:
 
 
 def validate_args(args: argparse.Namespace) -> None:
-    """一括指定の排他と`atk wi add`の引数の組み合わせを検証する。managed-tempの掃引の後に呼ぶ。"""
     _validate_bulk_transition_args(args)
     if args.wi_subcommand in ("add", "edit") and args.opening_output is not None and not args.dry_run:
         args.subparser.error("--opening-outputは--dry-runでのみ指定できます。")
@@ -396,7 +345,6 @@ def validate_args(args: argparse.Namespace) -> None:
 
 
 def _convert_observations(private_notes: pathlib.Path) -> None:
-    """旧形式の再開記録を変換する。失敗は求められた操作を止めず、次の操作で試し直す。  pyfltr: allow-comment"""
     try:
         count = _observation_convert.run_once(private_notes)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
@@ -433,7 +381,6 @@ def dispatch(
         _convert_observations(private_notes)
         return private_notes
 
-    # 読み取りの操作は同期も書き込みもしない指定があるため、変換は状態を変える操作に任せる。  pyfltr: allow-comment
     if sub not in {"add", "list", "show", "grep"} and not getattr(args, "dry_run", False):
         _convert_observations(private_notes)
 

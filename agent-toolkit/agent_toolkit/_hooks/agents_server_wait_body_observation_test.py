@@ -6,8 +6,9 @@ import pathlib
 
 from agent_toolkit._agents_server import agents_wait, wait_body_observation, wait_journal
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import session_registry, session_state
+from agent_toolkit._common import session_state
 from agent_toolkit._hooks import agents_server_observations
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.agents_wait_support import _wait_environment as _wait_environment
 from agent_toolkit._testing.agents_wait_support import _write_own_status
 
@@ -31,9 +32,9 @@ def test_saved_wait_resolves_stop_warning_without_command_recognition(wait_envir
     assert _pending(recipient)
     _write_own_status(results, [{"session_id": child}])
     state_root = results.parents[2]
-    session_registry.publish(
+    legacy_registry.publish(
         child,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         turn_seq=1,
         state_root=state_root,
     )
@@ -69,8 +70,8 @@ def test_pending_observation_requires_delivered_unchanged_body(wait_environment,
         recipient, lambda _: {"agents_server_sessions": {_CHILD: {"owner_agent_id": "main", "pending_observation": True}}}
     )
     _write_own_status(results, [{"session_id": _CHILD}])
-    session_registry.publish(
-        _CHILD, state=session_registry.PublicationState.RESULT_COMPLETED, turn_seq=turn, state_root=state_root
+    legacy_registry.publish(
+        _CHILD, state=legacy_registry.PublicationState.RESULT_COMPLETED, turn_seq=turn, state_root=state_root
     )
 
     def pending() -> list[str]:
@@ -110,7 +111,7 @@ def test_pending_observation_requires_delivered_unchanged_body(wait_environment,
     assert pending() == [_CHILD]
     journal.write_bytes(before)
     assert pending() == []
-    session_registry.publish(
-        _CHILD, state=session_registry.PublicationState.RESULT_COMPLETED, turn_seq=turn + 1, state_root=state_root
+    legacy_registry.publish(
+        _CHILD, state=legacy_registry.PublicationState.RESULT_COMPLETED, turn_seq=turn + 1, state_root=state_root
     )
     assert pending() == [_CHILD]

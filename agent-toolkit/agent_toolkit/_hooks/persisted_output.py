@@ -8,6 +8,7 @@ PostToolUseの`updatedToolOutput`で`stdout`を通知の本文へ置き換える
 
 退避の有無はホストが`tool_response`へ付ける`persistedOutputPath`で判定し、上限値をhook側で再実装しない。
 CodexのPostToolUseは`persistedOutputPath`を持たない（出力は切り詰めて返る）ため発動しない。
+pyfltr: allow-comment(判断の理由)
 """
 
 lazy from agent_toolkit._common import next_action as _next_action
@@ -26,10 +27,10 @@ def _notice(path: str, size: object) -> str:
 
 def replacement(payload: dict) -> dict | None:
     """退避したBash・PowerShellの結果なら、`stdout`だけを通知の本文へ置き換えた`tool_response`のコピーを返す。
-    pyfltr: allow-comment
+
 
     他の項目（`stderr`、`persistedOutputPath`、`persistedOutputSize`など）は保つ。退避していない結果、
-    他のツールおよびPostToolUse以外のイベントでは`None`を返す。
+    他のツールおよびPostToolUse以外のイベントでは`None`を返す。 pyfltr: allow-comment(判断の理由)
     """
     if payload.get("hook_event_name", "PostToolUse") != "PostToolUse" or payload.get("tool_name") not in _SHELL_TOOLS:
         return None

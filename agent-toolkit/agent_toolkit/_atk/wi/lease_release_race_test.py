@@ -1,5 +1,3 @@
-"""所有の解放と、ほかのホストの更新が重なった時の結果を確かめる。  pyfltr: allow-comment"""
-
 import dataclasses
 import datetime
 import pathlib
@@ -32,7 +30,6 @@ def test_release_loses_to_a_concurrent_reclaim(tmp_path: pathlib.Path, monkeypat
 
 
 def test_release_loses_to_a_concurrent_progress_note(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """生死の分からない会話を時間で戻す直前に、別のホストで進捗が書かれたら、所有を残す。  pyfltr: allow-comment"""
     monkeypatch.setenv("GIT_COMMITTER_DATE", _NOW.isoformat())
     held = _owner(host=lease.host_name(), process=None)
     remote, host_a, host_b = _clones(tmp_path, held)

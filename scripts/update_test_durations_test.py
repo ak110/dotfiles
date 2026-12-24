@@ -1,5 +1,3 @@
-"""JUnit全分割からの所要生成の契約を確かめる。"""
-
 import json
 import sys
 from pathlib import Path

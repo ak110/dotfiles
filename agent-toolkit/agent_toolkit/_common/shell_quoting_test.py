@@ -1,5 +1,3 @@
-"""agent-toolkit/agent_toolkit/_common/shell_quoting.py のテスト。"""
-
 from __future__ import annotations
 
 import pytest

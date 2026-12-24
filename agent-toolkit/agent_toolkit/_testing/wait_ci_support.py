@@ -1,5 +1,3 @@
-"""CI待機試験の入力。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -113,7 +111,6 @@ def _run_wait(
     baseline_ids=frozenset(),
     repository="owner/repository",
 ):
-    """`follow_shas_fn`は後続SHAの一覧を返す簡略形で、空なら先端が対象SHAのままの応答とする。  pyfltr: allow-comment"""
     if follow_target_fn is None:
         shas_fn = follow_shas_fn or (lambda _b: ["sha2"])
 
@@ -183,7 +180,6 @@ def _job(
 
 
 def _wait_for_ci_without_runs(repository: str, *, forge: str = "github") -> int:
-    """runが1件も登録されない状態で、即時に時間切れとなる待機を実行して終了コードを返す。"""
     return wait_ci.wait_for_ci(
         "sha1",
         10.0,
@@ -207,7 +203,6 @@ def _next_action(stderr: str) -> str:
 
 
 def _port_endpoint_options(repository: str) -> list[str]:
-    """baselineとSHA待機へ同じrepository・ref・登録猶予・poll間隔を与える。"""
     return [
         "--repo",
         repository,

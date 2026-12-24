@@ -1,5 +1,3 @@
-"""後任の起動の依頼に載せる、起動時点の状態の試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime
@@ -52,7 +50,6 @@ _LONG_RECORD = "# develop公開 pub9\n" + "- 途中の経過\n" * 120 + "- 残: 
 
 
 def _parts(text: str) -> dict[str, str]:
-    """見出しの名前（括弧の前）ごとの本文。  pyfltr: allow-comment"""
     sections = [part.partition("\n\n") for part in text.split("\n### ")[1:]]
     return {title.partition("（")[0]: body.strip() for title, _, body in sections}
 
@@ -140,7 +137,6 @@ def test_an_unreadable_part_is_named_and_does_not_stop_the_launch(
 def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
     case: tuple[pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch, model_type: str, attached: bool
 ) -> None:
-    """受付に記録がある起動の照会では、状態を集め直さない。  pyfltr: allow-comment"""
     directory, notes = case
     submitted: list[dict[str, Any]] = []
     collected: list[float] = []
@@ -164,15 +160,14 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
     operations = runner.AgentsOperations(directory)
 
     class ReviewArguments(supervisor_records.AuditArguments):
-        model_type: str
+        step: str
         prompt: str
 
     arguments: supervisor_records.OrchestratorArguments | ReviewArguments
     if model_type == "orchestrate":
         arguments = {
-            "model_type": model_type,
+            "step": model_type,
             "prompt": "動く",
-            "mode": "delegate",
             "cwd": str(directory),
             "whole_contract_path": str(directory / "contract.md"),
             "label": "orchestrator",
@@ -180,15 +175,14 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
         }
     else:
         arguments = {
-            "model_type": model_type,
+            "step": model_type,
             "prompt": "動く",
-            "mode": "task",
             "cwd": str(directory),
             "whole_contract_path": str(directory / "contract.md"),
             "label": "audit",
             "claude_quota_override": "試験",
-            "subagent_md_path": "audit.subagent.md",
-            "extra_params": {},
+            "role": "audit",
+            "params": {},
         }
     for _ in range(2):
         operations.start("key", arguments)

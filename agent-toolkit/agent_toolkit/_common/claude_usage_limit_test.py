@@ -1,5 +1,3 @@
-"""Claude Codeの利用上限の分類を検証する。"""
-
 import json
 from typing import Any, cast
 
@@ -32,7 +30,6 @@ def test_rejected_weekly_and_five_hour_limits_are_wait_targets(limit_type: str) 
     ],
 )
 def test_other_states_are_not_wait_targets(status: str, limit_type: str | None) -> None:
-    """`overage`、種類の欠けた拒否、許可と警告は待機の対象外とする。"""
     state = claude_usage_limit.from_info({"status": status, "rateLimitType": limit_type})
 
     assert state is not None

@@ -13,7 +13,6 @@ BODY_DIRECTORY = "agents-wait"
 
 
 def remember_delivery(recipient: str | None, delivered: dict[str, tuple[pathlib.Path, int, int]]) -> None:
-    """本文を案内した子ごとに、案内の記録とその行（`seq`）、turnを受け取った会話の状態へ残す。  pyfltr: allow-comment"""
     if not recipient or not delivered:
         return
 
@@ -64,7 +63,6 @@ def _current_turn(session_id: str) -> int | None:
 
 
 def was_delivered(recipient: str, session_id: str, reference: dict) -> bool:
-    """会話の状態が指す案内の記録の行が、現在のturnの本文を受け取った会話へ案内したものかを返す。  pyfltr: allow-comment"""
     if not shared_layout.valid_session_id(session_id):
         return False
     path_text, seq, turn = reference.get("path"), reference.get("seq"), reference.get("turn")

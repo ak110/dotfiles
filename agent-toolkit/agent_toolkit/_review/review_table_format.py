@@ -1,8 +1,3 @@
-"""レビュー指摘管理表の列・ラベル・本文の書式を定め、表の本文を解析・検証する。
-
-ファイルの読み書きと排他制御は`review_table`、`atk review-table`の引数の解析は`review_table_cli`が扱う。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -45,18 +40,13 @@ _RECOVERY_GUIDANCE = (
 )
 _FIX_FORMAT_NEXT_ACTION = f"表を次の形式へ直して再実行する。{_RECOVERY_GUIDANCE}"
 _FIX_ROW_NEXT_ACTION = "`atk review-table show <PATH>`で該当行を確認し、表を直して再実行する"
-ACCEPTANCE_RESULT_LABEL = "検収結果:"
-RESPONSE_LABELS = ("採用する修正範囲:", ACCEPTANCE_RESULT_LABEL)
-NO_RESPONSE_REASON_LABELS = ("根拠の所在:", "判断主体:")
 DECISION_MAKER_VALUES = ("メイン", "レーン担当", "統括", "ユーザー", "レビュー担当")
 _TRANSFER_TARGET_RE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
 CLASSIFICATION_LABEL = "区分:"
 CLASSIFICATION_VALUES = ("前回から残存", "修正に起因", "前回の見落とし", "新しい変更", "要求追加")
 _OWN_RECORD_PREFIX = "担当の記録:"
-# 再レビューでレビュー担当が前回の指摘行の応答を確かめた判定。応答のある列の末尾へ1行ずつ追記する。
-# 対応不十分・未対応の詳細は`recheck`が現在のroundへ登録する行に書くため、判定の行には根拠の文章を書かせず、
-# 登録した行の識別子だけを書く。登録先の行をレビュー担当に選ばせると、別の指摘の行を指しても収束と判定できたため、
-# 登録はこのCLIだけが行い、登録した行へ元の指摘の識別子（`元の指摘: 行<row-id>`）を書く。
+# 登録先の行をレビュー担当に選ばせると、別の指摘の行を指しても収束と判定できたため、登録はこのCLIだけが行い、登録した行
+# へ元の指摘の識別子（`元の指摘: 行<row-id>`）を書く。 pyfltr: allow-comment(判断の理由)
 RECHECK_LABEL = "再確認:"
 RECHECK_VERDICTS = ("完了", "対応不十分", "未対応")
 RECHECK_DONE = RECHECK_VERDICTS[0]
@@ -97,19 +87,10 @@ def _decode_cell(value: str, *, line: int, column: int) -> str:
 
 
 def _normalize_track(value: str) -> str:
-    """レビューtrackの読み取り互換値を正規値へ変換する。"""
     return _TRACK_ALIASES.get(value, value)
 
 
 def _drop_legacy_response_needed(row: list[str]) -> list[str]:
-    """保存済みの旧形式から`response-needed`列を除き、現行の7列へそろえる。
-
-    列数が8の行は`level`と`response-needed`の双方を持つ旧形式である。
-    列数が7の行は現行形式と、`level`を持たない旧形式のいずれかであり、5列目の値域で判別する。
-    5列目が`level`の正規値であれば現行形式、yes/noの値域であれば旧形式とする。
-    5列目が空の行は、残る2列が空であれば両解釈が同じ値へ帰着するため現行形式として扱い、
-    いずれかが埋まっていればlevelを空とする現行形式と確定する。
-    """
     if len(row) == _LEGACY_WIDE_COLUMN_COUNT:
         return [*row[:5], *row[6:]]
     fifth = _normalized(row[4]).casefold()
@@ -119,10 +100,6 @@ def _drop_legacy_response_needed(row: list[str]) -> list[str]:
 
 
 def _decode_text(text: str) -> list[tuple[str, list[str]]]:
-    """Raw TSVを検証し、元の行と、旧形式の列を現行の7列へそろえたデコード済み行を対応づけて返す。
-
-    trackの読み取り互換値は変換しない。
-    """
     rows: list[tuple[str, list[str]]] = []
     for line_number, raw_line in enumerate(text.splitlines(keepends=True), start=1):
         line = raw_line.rstrip("\r\n")
@@ -147,11 +124,6 @@ def _parse_text(text: str) -> list[tuple[str, list[str]]]:
 
 
 def display_rows(text: str) -> list[list[str]]:
-    """表示のために、レビュー指摘管理表の本文を`COLUMNS`の順の7列の行へ解析して返す。
-
-    保存済みの旧形式は現行の7列へそろえ、trackは記録された値のまま返す。
-    形式が不正な表は`ValueError`を送出し、表示側が表として描画しない扱いを選ぶ。
-    """
     rows = [row for _raw_line, row in _decode_text(text)]
     return [display_row(rows, row_id) for row_id in range(1, len(rows) + 1)]
 
@@ -165,10 +137,10 @@ def response_state(row: list[str]) -> str:
         return "adopted"
     if not row[6].strip():
         return "unanswered"
+    if (decision := parse_decision(decision_content(row))) is not None:
+        return "transferred" if decision == "移管" else "rejected"
     targets = _label_values(row[6], "移管先:")
-    if len(targets) == 1 and _TRANSFER_TARGET_RE.fullmatch(targets[0]):
-        return "transferred"
-    return "rejected"
+    return "transferred" if len(targets) == 1 and _TRANSFER_TARGET_RE.fullmatch(targets[0]) else "rejected"
 
 
 def rejection_reason_class(body: str) -> str:
@@ -288,11 +260,8 @@ ISSUE_DIGEST_LENGTH = 16
 
 
 def issue_digest(issue: str) -> str:
-    """`add`と`recheck`の受領行へ出す指摘本文の照合値。
-
-    採否集計は、本文を変数展開や任意のスクリプトで作った登録でも、表の行の本文から作った値と突き合わせて担当へ帰属する。
-    本文そのものを出すと受領行が本文の量で伸び、指摘が会話へ再掲されるため、固定長の値にする。
-    pyfltr: allow-comment
+    """本文そのものを出すと受領行が本文の量で伸び、指摘が会話へ再掲されるため、固定長の値にする。
+    pyfltr: allow-comment(判断の理由)
     """
     return hashlib.sha256(issue_key(issue).encode()).hexdigest()[:ISSUE_DIGEST_LENGTH]
 
@@ -301,24 +270,35 @@ DISPOSITION_LABEL = "採否:"
 DISPOSITION_VALUES = ("採用", "不採用", "移管")
 
 
-def _single_value(body: str, label: str) -> str | None:
-    matches = _label_values(body, label)
-    return matches[0] if len(matches) == 1 and matches[0] else None
+_DECISION_LINE = re.compile(
+    rf"[\s>*_`-]*(?:{DISPOSITION_LABEL[:-1]}[*_`]*\s*[:：][\s*_`]*({'|'.join(DISPOSITION_VALUES)})(?:する|とする|した)?"
+    rf"(?:$|[\s。、,.（(*_`])|({'|'.join(DISPOSITION_VALUES)})[\s。*_`]*$)"
+)
+
+
+def parse_decision(body: str) -> str | None:
+    found = {match[1] or match[2] for line in body.splitlines() if (match := _DECISION_LINE.match(line))}
+    return found.pop() if len(found) == 1 else None
+
+
+def decision_body(disposition: str, reason: str) -> str:
+    if parse_decision(reason) == disposition:
+        return reason
+    return f"{DISPOSITION_LABEL} {disposition}\n{reason}".strip()
 
 
 def require_decision(row_id: int, body: str) -> str:
-    disposition = _single_value(body, DISPOSITION_LABEL)
-    if disposition not in DISPOSITION_VALUES:
+    disposition = parse_decision(body)
+    if disposition is None:
         raise _ActionableError(
-            f"{_row_position(row_id)}の採否を一意に読み取れない",
-            next_action=f"採否: で始まる行を1つ置き、値は{'・'.join(DISPOSITION_VALUES)}から選ぶ。理由は別の行に書く",
+            f"{_row_position(row_id)}の採否を1つに決められない",
+            next_action=f"値を`--decision`で{'・'.join(DISPOSITION_VALUES)}から指定する。理由は--decision-fileへ自由に書ける",
         )
     return disposition
 
 
-def response_disposition(row: list[str]) -> str | None:
-    state = response_state(row)
-    return {"adopted": "採用", "transferred": "移管", "rejected": "不採用"}.get(state)
+def matches_response(disposition: str, *, adopted: bool) -> bool:
+    return (disposition == "採用") == adopted
 
 
 _RESPONSE_MARKER = re.compile(r"<!-- review-response-v2:([0-9a-f]{32}) -->")
@@ -334,9 +314,9 @@ def _response_version(lines: list[str]) -> tuple[int, str] | None:
 
 def response_content(body: str) -> str:
     lines = body.split("\n")
-    version = _response_version(lines)
-    marked = version[0] if version else None
-    return "\n".join(line for index, line in enumerate(lines) if index != marked and not line.strip().startswith(RECHECK_LABEL))
+    if version := _response_version(lines):
+        return "\n".join(lines[: version[0]])
+    return "\n".join(line for line in lines if not line.strip().startswith(RECHECK_LABEL))
 
 
 def response_with_history(body: str, *previous: str) -> str:
@@ -431,15 +411,7 @@ def withdrawn_reason(origin_row_id: int, round_value: int) -> str:
 
 
 def recheck_lines(body: str) -> list[str]:
-    return [line.strip() for line in body.splitlines() if line.strip().startswith(RECHECK_LABEL)]
-
-
-def reject_recheck_label(body: str, option: str) -> None:
-    if any(line.strip().startswith(RECHECK_LABEL) for line in body.splitlines()):
-        raise _ActionableError(
-            f"{option}の本文に{RECHECK_LABEL}で始まる行がある",
-            next_action=(
-                f"{RECHECK_LABEL}はレビュー担当が`atk review-table recheck`で記録する判定に使うため、"
-                "その行を除くか行頭の語を変えて同じコマンドを再実行する"
-            ),
-        )
+    lines = body.splitlines()
+    if version := _response_version(lines):
+        lines = lines[version[0] + 1 :]
+    return [line.strip() for line in lines if line.strip().startswith(RECHECK_LABEL)]

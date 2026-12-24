@@ -1,5 +1,3 @@
-"""`interleaving_checks`の一覧と、CI・Auditでの選択と実行の試験。  pyfltr: allow-comment"""
-
 import json
 import os
 import pathlib
@@ -24,7 +22,6 @@ def _workflow(name: str) -> dict:
 
 
 def _select_in_ci(repo: pathlib.Path, output: pathlib.Path, base: str) -> str:
-    """`ci.yaml`の選択のstepを実際に動かし、`interleaving`へ渡る名前を返す。  pyfltr: allow-comment"""
     steps = _workflow("ci.yaml")["jobs"]["common-ci-owner"]["steps"]
     step = next(step for step in steps if step.get("id") == "interleavings")
     script = step["run"].replace("python3 scripts/interleaving_checks.py", '"$PYTHON" "$SCRIPT"')
@@ -76,12 +73,10 @@ def test_every_target_exists_and_every_check_is_listed() -> None:
     listed = {
         test.partition("::")[0] for check in checks.CHECKS for run in (check.audit or check.candidate) for test in run.tests
     }
-    # 変異の一覧は、追跡中の網羅検査のファイルの全部と一致する（run_interleaving_mutants_test.py）。  pyfltr: allow-comment
     assert listed >= {mutant.path for mutant in run_interleaving_mutants.MUTANTS}
 
 
 def test_range_variables_are_read_by_the_tests() -> None:
-    """名前を誤ると、全部のシナリオがskipになって成功してしまう。  pyfltr: allow-comment"""
     for check in checks.CHECKS:
         for run in (*check.candidate, *check.audit):
             files = {test.partition("::")[0] for test in run.tests}
@@ -103,7 +98,7 @@ def test_candidate_ci_and_audit_run_the_selected_ranges() -> None:
     full = jobs["interleaving-full"]
     assert full["strategy"]["matrix"]["name"] == "${{ fromJSON(needs.interleaving-names.outputs.names) }}"
     assert 'interleaving_checks.py run --full "$NAME"' in full["steps"][-1]["run"]
-    # 定期実行の既定の取得先はmasterのため、developを明示する。  pyfltr: allow-comment
+    # 定期実行の既定の取得先はmasterのため、developを明示する。 pyfltr: allow-comment(外部制約)
     for name in ("interleaving-names", "interleaving-full"):
         assert jobs[name]["steps"][0]["with"]["ref"] == "${{ github.event_name == 'schedule' && 'develop' || github.ref }}"
 
@@ -116,7 +111,6 @@ def test_audit_names_are_the_checks_that_do_not_fit_in_the_candidate(capsys: pyt
 def _fake_pytest(
     monkeypatch: pytest.MonkeyPatch, heavy: list[str], execute: Callable[[list[str]], int]
 ) -> list[tuple[list[str], dict[str, str]]]:
-    """pytestの起動を、重いシナリオの一覧`heavy`と、実行の終了コードを返す`execute`に替える。  pyfltr: allow-comment"""
     calls: list[tuple[list[str], dict[str, str]]] = []
 
     def run(argv: list[str], *, env: dict[str, str], **_kwargs: object) -> SimpleNamespace:
@@ -153,7 +147,6 @@ _HEAVY = ["a_test.py::test_a[one]", "a_test.py::test_a[two]"]
     [
         (None, 0, True),
         ("a_test.py::test_a[one]", 1, False),
-        # 集めたシナリオが動かないのは誤りで、残りの試験が1件もないのは正常である。  pyfltr: allow-comment
         ("a_test.py::test_a[two]", 5, False),
         ("supervisor_interleaving_test.py", 5, True),
         ("supervisor_interleaving_test.py", 1, False),
@@ -169,7 +162,6 @@ def test_full_run_starts_each_heavy_scenario_alone_and_then_the_rest(
 
 
 def test_full_run_groups_short_scenarios_into_one_section(monkeypatch: pytest.MonkeyPatch) -> None:
-    """並び直す回数を抑えるため、短いシナリオは決めた件数ずつまとめる。  pyfltr: allow-comment"""
     heavy = [f"a_test.py::test_a[{number}]" for number in range(5)]
     calls = _fake_pytest(monkeypatch, heavy, lambda _arguments: 0)
     assert checks.main(["run", "--full", "git-sync"]) == 0
@@ -178,7 +170,6 @@ def test_full_run_groups_short_scenarios_into_one_section(monkeypatch: pytest.Mo
 
 @pytest.mark.parametrize("name", [check.name for check in checks.CHECKS if check.audit])
 def test_every_full_run_is_split_into_sections(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-    """1回のpytestで動く全範囲は、終わるまで枠を放さない。  pyfltr: allow-comment"""
     heavy = [f"a_test.py::test_a[{number}]" for number in range(12)]
     calls = _fake_pytest(monkeypatch, heavy, lambda _arguments: 0)
     assert checks.main(["run", "--full", name]) == 0
@@ -190,8 +181,6 @@ def test_every_full_run_is_split_into_sections(monkeypatch: pytest.MonkeyPatch, 
 def test_a_waiting_check_starts_between_the_sections_of_a_full_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """全範囲の終了を待たずに、待っている検査が次の区切りで枠を得る。  pyfltr: allow-comment"""
-    # スレッドを別々のプロセスの代わりに使うため、同じプロセスが持つ枠を継ぐ扱いを外す。  pyfltr: allow-comment
     monkeypatch.setattr(short_pytest.execution_slot, "_is_ancestor", lambda _owner: False)
     monkeypatch.setattr(short_pytest.execution_slot, "_local", threading.local())
     order: list[str] = []

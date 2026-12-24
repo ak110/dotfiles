@@ -1,17 +1,13 @@
-// WIの詳細の入力欄（回答・ファイル全体・ユーザーコメント・採否のメモ）の書きかけを、WIと欄ごとに残す。 pyfltr: allow-comment
 import {markDraftKept} from "./common.js";
 import {createDraftNotice, draftKeys, draftSent, draftUndo, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
 import {byId, wiState} from "./wi_state.js";
 
-// `key`は今の入力の保存先（なければ空）、`base`は書き始めた時の保存済みの内容、`changed`は保存済みの内容との違いの有無、 pyfltr: allow-comment
-// `reset`は欄を保存済みの内容へ戻す処理、`resume`は残した書きかけを欄へ戻す処理を渡す。 pyfltr: allow-comment
 export function bindFieldDraft({control, before = control, attachments = null, key, base, changed, reset, resume}) {
   let filesKept = true;
   let filesGeneration = 0;
   const notice = createDraftNotice(before, async () => {
     const target = key();
     const undo = draftUndo(target, () => {
-      // 待つ間に別のWIか欄へ移っていたら、次に開いた時に戻す。 pyfltr: allow-comment
       if (key() !== target) return;
       resume();
       control.focus();
@@ -61,7 +57,6 @@ export function bindFieldDraft({control, before = control, attachments = null, k
       markDraftKept(control, true);
       notice.show(detail);
     },
-    // 保存の要求を包み、保存できたと分かった時に、送った書きかけを消す。 pyfltr: allow-comment
     sent() {
       const forget = draftSent(key());
       return {
@@ -92,7 +87,6 @@ function filesSavedIn(entry, {files = [], removed = []}) {
   return files.every(item => sizes.get(item.name) === item.size) && removed.every(name => !sizes.has(name));
 }
 
-// 会話では、書き始めた後に増えた自分の投稿か、書き換えていた投稿が同じ文なら、保存済みとみなす。 pyfltr: allow-comment
 export function answerDraftSaved(entry, draft, editedPost) {
   if (entry.thread !== true) return sameText(entry.answer, draft.text);
   const posts = entry.posts ?? [];
@@ -110,15 +104,12 @@ function newPosts(entry, draft) {
   return posts.slice(posts.findIndex(post => post.id === draft.base) + 1);
 }
 
-// 戻した書きかけと、今の保存済みの内容の違いを伝える文。 pyfltr: allow-comment
 export function answerDraftDetail(entry, draft, editedPost) {
   if (entry.thread !== true) return draft.base === (entry.answer || '') ? '' : '書いた後に、保存済みの回答が変わっています。';
   if (editedPost && !wiState.editingPostId) return '直していた投稿はもう直せないため、新しい投稿として送れます。';
   return newPosts(entry, draft).some(post => post.author === 'agent') ? '書いた後に、エージェントの新しい投稿が届いています。' : '';
 }
 
-// 今の回答欄の保存先。会話では投稿の書き換えごとに分ける。 pyfltr: allow-comment
-// 直せなくなった投稿の書きかけは、新しい投稿の書きかけより先に、新しい投稿として出す。 pyfltr: allow-comment
 export function answerDraftTarget(entry) {
   if (entry.thread !== true) return {key: `answer:${entry.filename}`, post: ''};
   const prefix = `answer-edit:${entry.filename}:`;

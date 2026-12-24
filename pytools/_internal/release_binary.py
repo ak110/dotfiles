@@ -1,5 +1,3 @@
-"""GitHub Releaseから取得する実行ファイルの、内容の検査と導入の記録。  pyfltr: allow-comment"""
-
 import hashlib
 import sys
 
@@ -17,7 +15,6 @@ def is_installed(record: str, release: str, content: bytes) -> bool:
 
 
 def download(client: httpx.Client, url: str) -> bytes:
-    """実行ファイルを取得する。プロキシの案内など、別の内容が届いたら`RuntimeError`にする。  pyfltr: allow-comment"""
     content = http_retry.get(client, url).content
     if not _is_executable(content):
         raise RuntimeError(f"取得した内容が実行ファイルではない: {url}")

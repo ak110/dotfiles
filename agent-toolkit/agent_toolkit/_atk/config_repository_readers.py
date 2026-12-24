@@ -62,9 +62,6 @@ def _prepare() -> _ReaderReadiness:
                 return _ReaderReadiness.LEGACY_IN_USE
             if None in legacy:
                 return _ReaderReadiness.INDETERMINATE
-            # 旧版が使用中でないことは上で確かめたため、互換の世代の稼働は求めない。  pyfltr: allow-comment
-            # 稼働中の世代を優先し、なければ記録だけの互換の世代を使う。  pyfltr: allow-comment
-            # それもなければ起動情報を写さずに境界だけを書く。  pyfltr: allow-comment
             compatible = [current for _, data in snapshots if (current := _compatible_current(data)) is not None]
             anchor = next(
                 (
@@ -125,7 +122,6 @@ def _fence(data: dict[str, Any], anchor: dict[str, Any] | None) -> None:
     legacy = _legacy_entries(data)
     current = _compatible_current(data)
     if current is None and anchor is not None:
-        # 切替前の受付でも参照する復旧候補だけを確保し、別の名前空間の生存・接続先は流用しない。pyfltr: allow-comment
         generation = anchor["generation"]
         recovery: _RecoveryGeneration = {
             "generation": generation,
@@ -139,7 +135,6 @@ def _fence(data: dict[str, Any], anchor: dict[str, Any] | None) -> None:
         data["current"] = generation
         data["next_epoch"] += 1
     elif current is not None:
-        # 切替のロック取得前に従来の受付が取得した予約も、現行受付より前に置く。pyfltr: allow-comment
         old_epoch = current["epoch"]
         required_epoch = max((entry["epoch"] + 1 for entry in legacy), default=old_epoch)
         if (shift := required_epoch - old_epoch) > 0:

@@ -1,5 +1,3 @@
-"""記録からの証拠イベント抽出（session_evidence_extract_claude）。"""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +31,6 @@ def _failed_tool_events(entry: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _failure_diagnostic(text: str) -> str:
-    """hookの失敗は通知本文を診断にし、通常の失敗は最後の本文行を返す。"""
     if _HOOK_FAILURE_PREFIX.match(text):
         body = _HOOK_FAILURE_PREFIX.sub("", text, count=1)
         return re.sub(r"</?[^>]+>", "", body).strip()
@@ -67,7 +64,6 @@ def _is_subagent_record(entries: list[dict[str, Any]]) -> bool:
 def _extract_claude(
     entries: list[dict[str, Any]], lines: list[int], *, include_delivery_id: bool = False
 ) -> list[dict[str, Any]]:
-    """Claude Code形式を由来別の共通イベントへ変換する。"""
     events: list[dict[str, Any]] = []
     pending_claude_questions: dict[str, _PendingQuestion] = {}
     tool_uses: dict[str, tuple[str, str]] = {}
@@ -99,8 +95,7 @@ def _extract_claude(
                 event["is_sidechain"] = True
             _set_entry_timestamp(event, entry)
             events.append(event)
-    # Claude Code形式の本文は途中発話と最終応答を区別する標識を持たない。
-    # 送信は報告そのものとして扱う。後続に作業ツールがある本文だけを、同一エントリ内の順序も含めて途中発話にする。
+    # Claude Code形式の本文は途中発話と最終応答を区別する標識を持たない。 pyfltr: allow-comment(外部制約)
     for event in events:
         position = (event["line"], event.pop("_content_index", -1))
         if (
@@ -124,11 +119,6 @@ def _claude_entry_events(
     pending_claude_questions: dict[str, _PendingQuestion],
     subagent_record: bool = False,
 ) -> list[dict[str, Any]]:
-    """Claude Codeの1エントリから共通イベントを取得する。
-
-    メイン記録に混在するサブエージェントのエントリは完了報告だけを残す。
-    記録全体が1件のサブエージェントの会話である場合は、走査対象そのものであるため通常のエントリとして扱う。
-    """
     events: list[dict[str, Any]] = []
     if entry.get("isSidechain") is True and not subagent_record:
         completion = _completion_event(entry)
@@ -193,7 +183,6 @@ def _claude_entry_events(
                     for call_id, options in _claude_question_options(message.get("content")).items()
                 }
             )
-            # ユーザーへ届いた本文として、`text`ブロックに加えて`send_to_user`の呼び出しの`message`もイベントにする。
             content = message.get("content")
             blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
             for block_index, block in enumerate(blocks if isinstance(blocks, list) else []):
@@ -220,7 +209,6 @@ def _claude_entry_events(
 
 
 def _handback_messages(content: Any) -> list[str]:
-    """Claude Codeのサブエージェントが`SubagentHandback`で委譲元へ渡した報告本文を返す。"""
     if not isinstance(content, list):
         return []
     messages: list[str] = []

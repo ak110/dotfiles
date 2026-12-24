@@ -15,10 +15,8 @@ CODEX_DISABLED = (
     "skill_search",
 )
 
-# 画面の確認はPlaywrightのライブラリで行う。  pyfltr: allow-comment
-# 委譲先ごとに常駐するnpmとnodeの3プロセス（約65MB）を`full`以外では起動しない。  pyfltr: allow-comment
+# 委譲先ごとに常駐するnpmとnodeの3プロセス（約65MB）を`full`以外では起動しない。 pyfltr: allow-comment(判断の理由)
 PLAYWRIGHT_PLUGIN = "playwright@claude-plugins-official"
-# `atk run-skill`の起動（WIの投入担当、振り返りなど）も画面を扱わないため、同じ指定を使う。  pyfltr: allow-comment
 CLAUDE_PLUGIN_SETTINGS: dict[str, object] = {"enabledPlugins": {PLAYWRIGHT_PLUGIN: False}}
 
 CLAUDE_SETTINGS: dict[str, object] = {
@@ -44,7 +42,6 @@ def codex_thread_config(params: dict[str, Any]) -> dict[str, Any]:
 
 @contextlib.contextmanager
 def selection(profile: StartupProfile | None) -> Generator[None]:
-    """委譲の起動要求ごとに指定を保持し、同時実行に混ぜない。"""
     token = _REQUESTED.set(profile)
     try:
         yield

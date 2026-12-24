@@ -123,7 +123,6 @@ function Invoke-DesktopCommanderMcpStart {
         encoding="utf-8",
     )
     if powershell:
-        # Windowsの既知フォルダーはUSERPROFILEを差し替えても実ユーザーを指し得る。  pyfltr: allow-comment
         installer = helpers / "install_mouse_prompt.ps1"
         if sys.platform == "linux":
             (home / ".config").mkdir(exist_ok=True)
@@ -146,7 +145,6 @@ function Invoke-DesktopCommanderMcpStart {
     if not save:
         log.mkdir(parents=True)
         if not powershell:
-            # 後始末も失敗する場合でも、uvの診断と本来の終了状態は失わない。
             remove = binary / "rm"
             remove.write_text("#!/bin/sh\nexit 1\n")
             remove.chmod(0o755)

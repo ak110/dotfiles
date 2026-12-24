@@ -23,13 +23,11 @@ POWERSHELL = shutil.which("powershell.exe") or shutil.which("pwsh")
 
 
 def _read(path: Path) -> str:
-    """BOMの有無を許容してテンプレートを読む。"""
     return path.read_text(encoding="utf-8-sig")
 
 
 @pytest.mark.skipif(POWERSHELL is None, reason="PowerShell実行体が見つからない")
 def test_windows_post_apply_failure_exit_propagates(tmp_path: Path) -> None:
-    """post-applyが失敗したとき、Windowsテンプレートの最終分岐も非0で終了する。"""
     powershell = POWERSHELL
     assert powershell is not None
     post_apply = tmp_path / "failing-post-apply.ps1"
@@ -55,7 +53,6 @@ def test_windows_post_apply_failure_exit_propagates(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell 5.1の出力の文字コードはWindowsでだけ観測できる")
 def test_windows_template_writes_utf8_when_redirected(tmp_path: Path) -> None:
-    """テンプレートが設定する文字コードの下で、リダイレクトしたWrite-Hostの日本語をUTF-8として読める。"""
     text = _read(WINDOWS_TEMPLATE)
     prologue = text[text.index("$originalOutputEncoding = [Console]::OutputEncoding") : text.index("try {")]
     message = "[pytools] 日本語の案内"
@@ -76,12 +73,6 @@ def test_windows_template_writes_utf8_when_redirected(tmp_path: Path) -> None:
 
 
 def test_windows_template_limits_to_reinstall() -> None:
-    """テンプレートはpytoolsの再導入とその前の停止だけを持ち、user.envの反映とmedia-remoteの起動を持たない。
-
-    再導入の要否はpost-applyの`setup_media_remote`工程が環境変数から読むため、変数名をその定義と比べる。
-    止めたことは共通の目印で渡し、止める前に書く（停止の後に失敗・中断しても共通の再開が起動し直せるようにするため）。
-    pyfltr: allow-comment
-    """
     text = _read(WINDOWS_TEMPLATE)
 
     assert "user.env" not in text
@@ -370,7 +361,6 @@ def test_expected_shims_cover_project_scripts(template: Path, suffix: str, patte
 
 
 def test_linux_install_failure_preserves_hash_and_continues() -> None:
-    """Linux側は更新対象を保持するプロセスを停止せず、成功時だけハッシュを更新する。"""
     text = _read(LINUX_TEMPLATE)
     install = text.index("uv tool install --exclude-newer-package pyfltr2=false --exclude-newer-package pytilpack2=false")
     hash_write = text.index('printf \'%s\' "$current_hash" >"$hash_file"')
@@ -454,7 +444,6 @@ def test_windows_python_bootstrap_process_ownership(
         PYTHON_INSTALLED=json.dumps([{"key": key, "path": str(python_root / key / "python.exe")} for key in versions]),
     )
     if os.name == "nt":
-        # Windows PowerShell 5.1の標準コンパイラーで、実際のWin32プロセスとなる代用品を作る。
         build = tmp_path / "build.ps1"
         build.write_text(
             """Add-Type -OutputAssembly $env:BOOTSTRAP_BINARY -OutputType ConsoleApplication -TypeDefinition @'
@@ -543,7 +532,6 @@ public class Program {
     environment["DEFERRED_STATE"] = str(tmp_path / "state/agent-toolkit/python-upgrade-deferred.txt")
     environment["PROCESS_PYTHON_DIR"] = older if other_patch else "cpython-3.15-windows-x86_64-none"
     command_list = ",".join(f"'{command}'" for command in commands)
-    # POSIXでWin32 Jobを模擬せず呼ばない。段APIの契約を実native Processで検証し、Windowsでは実Jobを使う。
     posix_stage = POSIX_UPDATE_STAGE_JOB if os.name != "nt" else ""
     driver.write_text(
         posix_stage + "if ($env:BOOTSTRAP_IS_WINDOWS -ne '1') { "
@@ -565,7 +553,6 @@ public class Program {
         "$global:BootstrapCommand = $command\n"
         "& $env:BOOTSTRAP_SCRIPT $env:BOOTSTRAP_UV\n"
         "$code = $LASTEXITCODE\n"
-        # 正常終了時の再開は、更新を終える呼び出し側が引き受ける。 pyfltr: allow-comment
         "if ($code -eq 0) {\n"
         ". (Join-Path (Split-Path $env:BOOTSTRAP_SCRIPT) 'update_stopped.ps1')\n"
         "Write-UpdateStoppedResumeResult (Invoke-UpdateStoppedResume)\n"
@@ -694,7 +681,6 @@ def test_locking_process_detail_classifies_kinds_and_hides_command_line(tmp_path
 
 
 _MOUSE_PROMPT_EDITIONS = ("WindowsPowerShell", "PowerShell")
-# pwshは起動時に自身の導入先をPATHの先頭へ足すため、偽の実行体は導入処理と同じプロセスでPATHへ置く。  pyfltr: allow-comment
 _MOUSE_PROMPT_DRIVER = r"""
 param([string]$Installer, [string]$Steps, [string]$Bin)
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

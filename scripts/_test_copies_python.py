@@ -1,5 +1,3 @@
-"""`check_test_copies.py`のうち、Pythonの試験関数をASTで解析する部分。  pyfltr: allow-comment"""
-
 import ast
 import dataclasses
 import functools
@@ -71,7 +69,6 @@ def _name(node: ast.AST) -> str:
 
 @functools.cache
 def _nodes(node: ast.AST) -> tuple[ast.AST, ...]:
-    """木は解析の間変わらず、同じ補助関数と代入を呼び出し元ごとに繰り返し読むため、走査の結果を残す。  pyfltr: allow-comment"""
     return tuple(ast.walk(node))
 
 
@@ -140,7 +137,6 @@ class PythonAnalysis:
                     if parts[-1] in analysis.helpers:
                         return analysis, parts[-1]
                 except OSError, UnicodeError, SyntaxError:
-                    # 補助の静的な解決に失敗した場合は出自不明のままに保つ。  pyfltr: allow-comment
                     return None
         return None
 
@@ -333,7 +329,6 @@ class PythonAnalysis:
         return "text-only"
 
     def check(self, node: ast.AST, env: dict[str, str]) -> str:
-        # 起動成功だけでは、同居する文言検査の独立契約を保証しない。  pyfltr: allow-comment
         if (
             isinstance(node, ast.Compare)
             and len(node.ops) == 1

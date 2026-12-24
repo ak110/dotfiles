@@ -65,7 +65,6 @@ def test_main_closes_persistent_log_when_start_record_is_interrupted(
 
     def handler(*args: Any, **kwargs: Any):
         instance = real_handler(*args, **kwargs)
-        # 被検証側の終了後を観測し、実装に不具合があって試験が失敗してもfixtureが残存資源を回収する。
         request.addfinalizer(instance.close)
         request.addfinalizer(lambda: update_dotfiles_runtime.logger.removeHandler(instance))
         created.append(instance)
@@ -152,7 +151,6 @@ def test_dependency_warning_points_to_its_diagnostic_once(
     parent_exit: int | None,
     storage: str,
 ) -> None:
-    """依存構築の失敗は警告に留め、親の終了値や保存可否によらず同じ対処を繰り返さない。"""
     monkeypatch.setattr(post_apply, "_UPDATE_LOG_PATH", logs_path)
     monkeypatch.setattr(update_dotfiles_runtime, "LOG_PATH", logs_path)
     if storage == "open-failure":
@@ -193,7 +191,6 @@ def test_dependency_warning_points_to_its_diagnostic_once(
 def test_parent_locates_saved_child_warning_across_retries(
     logs_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fault: str
 ) -> None:
-    """同期結果や他のレコードの成否ではなく、警告の明細を書いた時の結果で所在を示す。"""
     monkeypatch.setenv("UPDATE_DOTFILES_RUN_ID", "11-1")
     monkeypatch.setattr(post_apply, "_UPDATE_LOG_PATH", logs_path)
     monkeypatch.setattr(update_dotfiles_runtime, "LOG_PATH", logs_path)
@@ -287,7 +284,6 @@ def test_update_parent_and_post_apply_child_can_rotate_the_same_log(
 
 @pytest.mark.parametrize("exit_code", [0, 7])
 def test_logs_cli_preserves_rotated_multiline_records(logs_path: pathlib.Path, exit_code: int) -> None:
-    """成功・失敗の実行を世代境界から読み、diffとpost-applyの続きも保つ。"""
     first = "2026-10-01 12:00:00,000 run=100-2 INFO update-dotfiles開始: root=test\n"
     diff = "2026-10-01 12:00:01,000 run=100-2 INFO chezmoi diffの出力:\n-old\n+日本語の差分\n"
     post_apply_record = "2026-10-01 12:00:02,000 run=100-2 WARNING post-applyの記録\nTraceback: 保存した続き\n"
@@ -328,7 +324,6 @@ def test_logs_cli_reports_no_saved_update(logs_path: pathlib.Path, contents: str
 
 
 def test_logs_cli_does_not_write_state(logs_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """表示によるログ追記、同期結果更新、ロック生成と更新開始を検出する。"""
     logs_path.write_text("2026-10-01 12:00:00,000 run=100-2 INFO 保存済みログ\n", encoding="utf-8")
     report = logs_path.with_name("sync-report.json")
     report.write_text('{"status": "failed"}', encoding="utf-8")
@@ -344,7 +339,6 @@ def test_logs_cli_does_not_write_state(logs_path: pathlib.Path, monkeypatch: pyt
 
 
 def test_logs_cli_reports_read_failure(logs_path: pathlib.Path) -> None:
-    """読めない保存先を空ログ扱いせず、対象と失敗を示す。"""
     logs_path.mkdir()
 
     result = _run_logs_cli()
