@@ -1,7 +1,7 @@
 """基点からHEADまでに撤去・改名した定義名への、残った参照を探す。  pyfltr: allow-comment
 
 撤去した名前を文字列や属性で参照する箇所（`monkeypatch.setattr`の対象名、`getattr`の名前、`mock.patch`の対象パス）は
-型検査で見つからないため、`--review-static`から呼んで統合準備の前に見つける。
+型検査で見つからないため、`--review-static`から呼んで、レビューへ渡す前に見つける。
 変わった`.py`と削除した`.py`の構文木を前後で比べ、消えた最上位の定義（関数、クラス、代入、import）、
 クラスの属性、fixtureを集め、追跡ファイル全体から`git grep -w -F`で引く。
 参照先が撤去した定義だと分かる一致（元のモジュールを経由する参照、元のモジュールから名前をimportする文とその利用）
@@ -512,7 +512,7 @@ def check(root: pathlib.Path, base: str) -> Report:
 def render(report: Report, *, all_candidates: bool = False) -> str:
     out: list[str] = [f"注記: {notice}" for notice in report.notices]
     if report.blocking:
-        out.append("撤去・改名した定義への参照が残っている。統合準備の前に、参照を新しい名前へ直すか削除する:")
+        out.append("撤去・改名した定義への参照が残っている。レビューへ渡す前に、参照を新しい名前へ直すか削除する:")
         for target, entries in report.blocking.items():
             out.append(f"  {target.label}（撤去元: {target.path}）")
             out.extend(f"    {entry}" for entry in entries)

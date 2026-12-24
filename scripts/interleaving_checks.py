@@ -123,6 +123,7 @@ CHECKS = (
             f"{_ATK}/loop/retired_lane_metrics.py",
             f"{_ATK}/lane_worktree_cleanup.py",
             f"{_ATK}/lane_retirement.py",
+            f"{_ATK}/lane_submit.py",
             f"{_ATK}/lane_integration.py",
             f"{_ATK}/lane_publication.py",
             f"{_ATK}/lane_deferred.py",

@@ -49,7 +49,7 @@ def test_restart_review_hands_previous_failure_to_project_verification_of_fixed_
     (worktree / ("fixed" if fixed else "other")).write_text("", encoding="utf-8")
     repaired = git_repository.commit_all(worktree, "失敗の修正")
 
-    args = (*_integration_args(record, repo, repaired), "--restart-review", "--run-verification")
+    args = (*_integration_args(record, repo, repaired), "--run-verification")
     code, resumed, stderr = _invoke(capsys, *args)
 
     assert seen.read_text(encoding="utf-8").splitlines() == ["-", previous]

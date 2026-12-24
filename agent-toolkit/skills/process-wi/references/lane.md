@@ -1,6 +1,6 @@
 # レーン担当の手順
 
-割り当てられたWIを、詳細化から実装・検証・実行レビュー・統合・報告まで1つの会話で終える。
+割り当てられたWIを、詳細化から実装・検証・実行レビュー・取り込みまで1つの会話で終える。
 通常の経路はこの1本で進め、ほかの資料は次の条件に当たった時だけ読む。
 判断は次の9つの原則に従う（ここに書いた分で足りるので、`agent-basics:quality-principles`は当てはめに迷った時だけ読む）。
 
@@ -19,7 +19,7 @@
 | WIを詳細化するか、方針確認の対象かを確かめる | `agent-toolkit:draft-wi/SKILL.md`（「詳細化と方針確認」「方針確認の印」） |
 | ユーザー原文のWI（`source`なしか`user`） | `agent-toolkit:intake-request/SKILL.md` |
 | 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「複数の計画やWI外の条項を基準にする時」 |
-| 画面・通知を変えた（統合の前と、確認用の試作も含めてユーザーに画面を見せる前） | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
+| 画面・通知を変えた（取り込みの前と、確認用の試作も含めてユーザーに画面を見せる前） | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変えた（条件は`agent-toolkit:implement/references/pre-check.md`「順序を変える時」） | `agent-toolkit:delegate/roles/order-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
 | ユーザーだけが決める事項が出たか、ユーザーが指定した手段を替えたくなった | `agent-toolkit:confirm-with-user/SKILL.md` |
@@ -36,7 +36,7 @@
    `confirm_plan: true`のWIは内容によらず対象で、印がなくても、エンドユーザーの観測する挙動の変更の範囲をエージェントが具体化したWIは対象になる（除く条件は`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）。
    未詳細化のWIは現物を調べ、`atk wi edit <WI> --detail --body-file <原稿>`で保存する。
    保存前の独立検収（`wi-draft-review`）は、`agent-toolkit:draft-wi/SKILL.md`「直接起草と独立した検収の選択」に当たる時に通す。
-3. `plan_ready`を報告し、返事を待たずに進む（実装のない計画は統合へ進む）。
+3. 委譲元の返事を待たずに実装へ進む（実装のないWIは「取り込み」へ進む）。
 
 ### 複数のWIの一覧を作る時
 
@@ -83,11 +83,11 @@ related_wis:
 
 ## 実行レビュー
 
-先に、`WI:`の行の不足など、commitをやり直す誤りがないかを確かめる（ここでは`--reviewed-head`は要らない）。
-出力のWIごとの扱いが違えば、本書「統合」の指定を足す。
+先に、レーンの作業ツリーで次を実行し、`WI:`の行の不足など、commitをやり直す誤りがないかを確かめる。
+出力のWIごとの扱いが違えば、本書「取り込み」の指定を足す。
 
 ```sh
-atk lane integrate --record <所有登録> --check-only
+atk lane submit --check-only
 ```
 
 実装者と別の担当に、原要求と実物を比べさせる。
@@ -111,7 +111,7 @@ atk agents wait
    直した不具合と同じ困りごとが別の経路に残る指摘は、`agent-toolkit:exec-review/references/fix.md`「残る経路の指摘への対応」に従う。
 3. 応答を記録する。
    返却の`再レビュー:`が「要」なら、示された範囲の再レビューを同じ担当に頼む。
-   「不要」なら頼まず、直して検証した時点でその指摘を解消とし、直した後のHEADを`--reviewed-head`へ渡す。
+   「不要」なら頼まず、直して検証した時点でその指摘を解消とし、直した後の先端を`atk lane submit`の`--reviewed-head`へ渡す。
    直しが返却の示した前提を変えた時は、変えた前提を同じ担当に伝えて要否を尋ねる。
 
 ```sh
@@ -134,85 +134,64 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 同じ論点の指摘が2回出たら、部分的な修正を重ねずに方式を見直し、その結論と理由を書く。
 <!-- references:review-response:end -->
 
-## 統合
+## 取り込み
 
-計画を作ったレーンは、統合か引き渡しの前に、`atk wi-processing-lists commit <計画の絶対パス>`で計画と指摘管理表を保存する（統合のコマンドは計画を保存しない）。
+計画を作ったレーンは、先に`atk wi-processing-lists commit <計画の絶対パス>`で計画と指摘管理表を保存する（`atk lane submit`は計画を保存しない）。
 保存した後に計画か表を変える時は、`atk wi-processing-lists checkout <private-notesに保存された計画の絶対パス>`で取り直して直し、もう一度`commit`する。
 計画を作ったディレクトリ（`~/.claude/plans`など）に変更済みの計画か表が残っていれば、取り直す前にそのディレクトリの外へ移し、要る差分だけを写す。
 
-対象リポジトリの`pyproject.toml`に`[tool.agent-toolkit.merge-queue]`があれば、場所や公開担当によらず「公開担当へ渡す」へ進む。
-渡した変更は列（マージキュー）の担当が統合先へ入れるので、レーンは順番も取り込みも待たない。
+公開後にしか確かめられない完成条件が残るWIがあれば、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
 
-ほかのリポジトリでは固有指示に従い、指示がなければ`atk config repos list`で公開担当を、`atk wi process-loop status`で稼働を確かめる。
-次のどちらかなら「公開担当へ渡す」へ進み、ほかは統合する。
+レーンの作業ツリーで次を実行すると、割当のWIごとの扱いが決まり、仕上がりが渡される（数分から30分かかるため、バックグラウンドで実行する）。
 
-- 常駐（process-loop）が起動したレーンで、公開担当が別の場所に設定されている。
-- 会話が起動したレーンで、公開担当が設定され、その常駐の停止を確かめられない（応答がないことは停止の根拠にしない）。
-
-1. 公開後にしか確かめられない完成条件が残るWIがあれば、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
-   統合先を取り込んで検証し、事前に検査する。
-   出力の`treatments`に、割当のWIごとの扱いが1件1行で出る。
-
-   ```sh
-   atk lane integrate --record <所有登録> --reviewed-head <レビュー済みHEAD> --check-only
-   ```
-
-   扱いは`WI:`の行を持つcommitとWIの状態から決まる。
-   実際と違うWIだけを次で指定し、合うまで同じ検査をやり直す（反復でき、統合の時も同じ指定を付ける）。
-
-   - `--adopt <WI>`: `WI:`の行を持つcommitがないWI（調査だけのWI）か、途中成果の残りを終えたWIを採用する。
-     ほかのcommitで済んだWIは`--adopt <WI>=<commit>`とする。
-     採用の根拠を残す時は`--note <WI>=<文>`を足す。
-   - `--reject '<WI>=<理由>'`: 不採用にする。
-   - `--continue <WI>`: 途中成果を統合し、処理中のまま続ける。
-   - `--return <WI>=<上流WI>`: 差し戻す（待つ上流がなければ`--return <WI>`）。
-   - `--leave <WI>`: 今回は扱わない。
-
-   どの指定でも、レビュー済みHEADのcommitは全て統合先に入る。
-   不採用か差し戻しにするWIの成果を入れない時は、先にそのcommitを除いて検証と実行レビューをやり直す。
-
-   出力の`project_verification`が空でなければ、そのargvを実行して成功を確かめる。
-2. `integration_ready`を報告し、返事を待たずに、同じコマンドから`--check-only`を外して統合する。
-   ほかに書き込んだ担当がいれば、`--writer-session <session_id>`を1件ずつ足す。
-   統合先が先に進んだ時は、出力の`次の操作`に従って`--restart-review`でやり直す。
-3. `phase`が`finalized`になったら`integrated`を報告する。
-   対象リポジトリのpushは行わない。
-
-### 公開担当へ渡す
-
-完了したWIが1件もなければ引き渡さず、未完の理由に応じて続行不能を報告するか、WIを差し戻す。
-渡すcommitが1つもなければ引き渡さず、本書「統合」の番号付きの手順でWIを終える。
-
-1. 公開後にしか確かめられない完成条件が残るWIは、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
-   調査だけのWIは`atk wi adopt <WI> --note=<採用の根拠>`、行わないWIは`atk wi reject <WI> --note=<理由>`で先に終える（引き渡しは、終えたWIを除いて進む）。
-   未完のWIの変更を外し、残りの全件をまとめて検証し、実行レビューを収束させる。
-2. `integration_ready`を`"merge":true`、`"wis":[<完了分>]`で報告する。
-   `summary`は「公開担当へ引き渡し。未完: <WI名かなし>」で始める。
-3. 引き渡す。
-   結果のファイルには実装・検証・レビューの結果を書き、未完のWIがなければ`--unfinished`を省く。
-
-   ```sh
-   atk lane handoff --record <所有登録> --reviewed-head <レビュー済みHEAD> --result <結果のファイル> --unfinished <未完のWI>
-   ```
-
-   一時ブランチのpushと検証の完了待ち（CIなら最長30分、列を使うリポジトリでは設定の検証コマンド）はこのコマンドが行うので、バックグラウンドで実行する。
-   pushの拒否とCIの失敗は自分で直し、変えた分の実行レビューを受けてやり直す（中断したら同じ入力で再開する）。
-
-## レーンの相の報告
-
-`atk lane report --record <所有登録> --file -`へ、次のJSONを標準入力で渡す。
-レーン名・HEAD・`plan_ready`のWI・統合の結果は、省くとコマンドが補う。
-
-```text
-{"phase":"plan_ready","merge":true,"summary":"<要約>"}
-{"phase":"integration_ready","merge":true,"summary":"<要約>","review":{"verdict":"pass","record":"<レビューの返却の絶対パス>","head":"<レビュー済みHEAD>"},"verification":{"commands":[["<コマンド>","<引数>"]],"passed":true,"record":"<検証結果の絶対パス>"}}
-{"phase":"integrated","summary":"<要約>"}
-{"phase":"blocked","summary":"<要約>","blocker":{"kind":"question","detail":"<前提と再開に要る判断>"}}
+```sh
+atk lane submit
 ```
 
-- 変更をマージしない時は`"merge":false`とし、実行レビューがなければ`"review":null`と書く。
-- `blocked`は、自分で直せない失敗、ユーザーの要求を外すか完成条件を変える判断、自分で決められない事項に使い、返事を待つ。
-  `kind`は`conflict`・`environment`・`question`・`other`・`context_handoff`（容量の区切り）・`external_wait`から選ぶ。
-- 作業を進めるのに要るユーザーの操作待ち（動作確認は除く）は`external_wait`とし、`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を`detail`と続行できない理由に書く。
-- 終える時は、相の見出し（`統合完了`か`引き渡し完了`）の1行と`報告: <保存された報告の絶対パス>`の2行だけを返す。
-  `blocked`では続行不能の2行を返す。
+どちらの形になるかは、コマンドがリポジトリの設定から決める。
+
+- 枝で渡す: 列（マージキュー）を使うリポジトリか、公開担当が別の場所にいるリポジトリの時は、枝をpushし、検証かCIの成功を確かめて、WIをマージ用AWIにして`inbox`へ戻す。
+  統合先へは、列の担当か公開担当が後で取り込む。
+  `--result <ファイル>`で、実装・検証・実行レビューの結果を渡す（WIの本文に入る）。
+  省くと、取り込む担当に渡るのは件名・先端・CIの結果だけになり、検証とレビューの記録が足りないとして待たされることがある。
+- その場で取り込む: ほかのリポジトリでは、統合先へ取り込み、WIの採否まで終える。
+  統合先のpushは行わない。
+  `atk lane submit --check-only`の`project_verification`に検証が出て、今の先端で合格した記録がなければ、`--run-verification`を足す（足さずに統合先も進んでいなければ、その検証を通さずに取り込む）。
+- GitLabのマージトレインなど、プロジェクトの手順書が自前の取り込みを定めていれば、`--push`を付ける。
+  枝で渡す形になり、取り込みは、マージ用AWIを受け取る側が手順書に従って行うので、レーン担当は同じように終える。
+
+扱いは`WI:`の行を持つcommitとWIの状態から決まる。
+実際と違うWIだけを次で指定する（反復できる。先に確かめる時は`--check-only`を足す）。
+
+- `--adopt <WI>`: `WI:`の行を持つcommitがないWI（調査だけのWI）か、途中成果の残りを終えたWIを採用する。
+  ほかのcommitで済んだWIは`--adopt <WI>=<commit>`とする。
+  採用の根拠を残す時は`--note <WI>=<文>`を足す。
+- `--reject '<WI>=<理由>'`: 不採用にする。
+- `--continue <WI>`: 途中成果を取り込み、処理中のまま同じレーンで残りを続ける（枝で渡す時は使えない）。
+- `--return <WI>=<上流WI>`: 差し戻す（待つ上流がなければ`--return <WI>`）。
+- `--leave <WI>`: `WI:`の行を持つcommitがないWIを、今回は扱わない（枝で渡す時は`inbox`へ戻る）。
+
+指定を変えても、先端までのcommitは全て渡る。
+途中のWIでも、`WI:`の行を持つcommitがあれば、指定しない限り終えたものとして扱われる。
+成果を入れないWIがあれば、先にそのcommitを除いて、検証と実行レビューをやり直す。
+枝で渡す時は、commitの残るWIに`--reject`・`--return`・`--leave`を付けると止まるため、途中のWIは残りを終えるか、commitを除く。
+
+止まった時は、何が変わったかと次の操作が出力に出る。
+判断が要るのは次の時である。
+
+- 実行レビューの後に変更が変わっている: 変えた分の実行レビューを受ける（別々にレビューを受けた変更の合流は、自動のmergeなら止まらない）。
+  返却の`再レビュー:`が「不要」の直しだけなら、検証した先端を`--reviewed-head`へ渡す。
+- 回答済みのUWIを閉じる: 出力に出た投稿を読み、示された形の`--answer-dispositions`に、反映先か保存対象外の理由を書いて足す。
+- 統合先を取り込んだ先端を検証していない: 検証して、示された形で再実行する。
+  `--run-verification`を足せば、コマンドが検証も行う。
+- 競合した: レーンの作業ツリーで解いて検証し、解いた先端を`--reviewed-head`へ渡して再実行する。
+- ほかの担当が作業ツリーで稼働している: 渡すことに合意した担当を`--writer-session <session_id>`で1件ずつ足す。
+- pushの拒否とCIの失敗: 自分で直し、変えた分の実行レビューを受けて再実行する。
+
+## 終わり方
+
+`--continue`を付けたWIがあれば、終えずに同じレーンで残りを実装し、レビューの後にもう一度`atk lane submit`を実行する。
+なければ、`phase`が`integrated`なら`取り込み完了`、`submitted`なら`取り込み待ち`を1行目に書き、2行目に`報告: <出力のreport>`を書いて終える。
+
+自分で直せない失敗、ユーザーの要求を外すか完成条件を変える判断、自分で決められない事項がある時は、依存しない作業を進めてから、共通の`続行できない区分`と理由の2行で終える（返事が届けば同じ会話で続ける）。
+作業を進めるのに要るユーザーの操作待ち（動作確認は除く）は`external_wait`とし、`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を理由に書く。

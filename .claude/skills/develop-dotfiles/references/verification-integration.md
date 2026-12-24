@@ -2,16 +2,6 @@
 
 守る結果: 実行レビュー済みの候補と合成後の組み合わせを確実に検証し、他レーンの変更との衝突や未検証コードの混入を防ぐ。
 
-## 統合準備での行数検査
-
-マージするレーンの担当は、統合準備の報告の前に、候補の作業ツリーで次の成功記録を用意し、`record_path`を受理する担当へ渡す（HEAD・比較先・引数が一致する成功記録があれば使う）。
-受理する担当は、原本のHEADと比較先が今の統合入力と統合先に一致し、作業ツリーがcleanで、終了コードが0であることを確かめる。
-合成後の検査の代わりにはしない。
-
-```sh
-uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen python scripts/check_file_lines.py --integration-base <統合先の完全OID>
-```
-
 ## 統合の最終検証
 
 統合時とpush前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3の比較で選ぶ。
@@ -21,16 +11,16 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 変更モジュールを使う試験はCIが実行するため、手元では実行しない。
 
 1. レーン固有の検証（受入の操作、CIが動かさない画面試験、`make`・`tmux`・Codex CLIなどが無いCIで省かれる試験の変更など、列の検証コマンドが覆わないもの。なければ変更ファイルに当てる最も軽い検査）を実行する。
-2. `atk lane handoff`で渡す。
-   引き渡しは、列と同じ検証コマンド（`scripts/merge_queue_verify.py`。CI全体と、CIが動かさない検査）で、レーンの先端を確かめる。
+2. `atk lane submit --result <検証とレビューの結果のファイル>`で渡す。
+   枝を送る前に、列と同じ検証コマンド（`scripts/merge_queue_verify.py`。ファイルの行数などの短い検査、CIが動かさない検査、条件に当たる候補だけCI全体）で、レーンの先端を確かめる。
    落ちたら直してcommitし、実行レビューを受けて渡し直す。
 
 渡した後は、列の担当が`.claude/skills/develop-dotfiles/references/merge-queue.md`に従って、最新の`develop`の上でまとめて検証し、入れる。
 落ちた変更は、理由を付けて`high`で戻る。
 
-統合時の検証を手元で再実行させる`--run-verification`は既定で付けず、生成物・設定・型検査のように合成で初めて失敗しうる対象を変えた候補だけに付ける（レーン固有の検証も実行させる時は`--run-verification '<コマンド>'`で渡す）。
+枝で渡すため、`atk lane submit`の`--run-verification`は使えない（付けると止まる）。
 
-- 画面試験（`browser`の印）は既定の選択から外れるため、操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡す。
+- 画面試験（`browser`の印）は既定の選択から外れるため、操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で、手順1のうちに実行する。
   先に`--collect-only`で1件以上選ばれることを確かめる。
 - 更新経路（`update_dotfiles`系、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`など）の修正は、候補のCIの`test-linux`と`update-dotfiles-upgrade (windows)`で確かめる。
   手元の実環境を汚さないため、`scripts/check_update_dotfiles_upgrade.py`は手元で実行しない。

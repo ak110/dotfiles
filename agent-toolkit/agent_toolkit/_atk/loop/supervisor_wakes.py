@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Container
 from typing import TYPE_CHECKING
 
 from agent_toolkit._atk.loop import intake_status, periodic
@@ -39,14 +38,13 @@ SEND = "send"
 _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MULTILINE)
 
 
-def _urgent(item: PendingItem, reported: Container[str]) -> bool:
+def _urgent(item: PendingItem) -> bool:
     """届いたらすぐに起こす項目か。  pyfltr: allow-comment
 
     急がないのは、正常に終わった担当、重要の印のない監査の結果、CI失敗の登録を除く定期の仕事の結果だけである。
 
     通知は委譲元の判断が要る事項に限る契約なので、終了と同じ回収で届いた通知も急ぐ。
-    レーンの報告は通知で届くが、`atk lane report`が通知を保存できなければ終了の本文だけで届く。
-    `reported`（通知で取り込み済みの報告のパス）にない報告を指す終了は、その報告として急ぐ。
+    レーンの仕上がり（`報告:`の行）を示す終了は、回収と次の割り当てを待たせるため急ぐ。
     """
     if "audit" in item:
         return AUDIT_URGENT in item["audit"]
@@ -60,13 +58,13 @@ def _urgent(item: PendingItem, reported: Container[str]) -> bool:
         or "notices" in item
         or "diagnostic" in item
         or _BLOCKED.search(body) is not None
-        or any(path not in reported for path in report_paths(body))
+        or bool(report_paths(body))
     )
 
 
-def _can_wait(item: PendingItem, now: float, reported: Container[str]) -> bool:
+def _can_wait(item: PendingItem, now: float) -> bool:
     """急がない項目で、まだ単独で起こす期限に達していないか。  pyfltr: allow-comment"""
-    return now - float(item.get("queued_at", now)) < DELIVERY_DEADLINE_SECONDS and not _urgent(item, reported)
+    return now - float(item.get("queued_at", now)) < DELIVERY_DEADLINE_SECONDS and not _urgent(item)
 
 
 class Wakes(Inbox):
@@ -177,7 +175,7 @@ class Wakes(Inbox):
         # 伝言のない結果だけでは起こさない。  # pyfltr: allow-comment
         # 急がない項目も、期限までは単独で起こさず、他の契機の伝言に添える。  # pyfltr: allow-comment
         # 起こすたびに会話全体を読み直すため、1件ずつ起こすより1回にまとめるほうが安い。  # pyfltr: allow-comment
-        waiting = [item for item in items if _can_wait(item, now, st.reported)]
+        waiting = [item for item in items if _can_wait(item, now)]
         shown: set[str] = set()
         lines = [item_line(item, shown) for item in items if "audit" not in item and item not in waiting]
         audits = [item_line(item) for item in items if "audit" in item]

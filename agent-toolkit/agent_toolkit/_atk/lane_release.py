@@ -4,6 +4,8 @@ import argparse
 import json
 import pathlib
 import subprocess
+import sys
+from collections.abc import Sequence
 from typing import Literal, TypedDict
 
 from agent_toolkit._atk import lane_integration_input, lane_records, outcome
@@ -65,7 +67,31 @@ def merge_release(
         return {"merged_head": lane_records.git(target, "rev-parse", "HEAD"), "release_head": release}
 
 
-def dispatch(args: argparse.Namespace) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="atk run-script merge-release",
+        description=(
+            "公開済みのリリースのcommitを、統合先の排他の中で統合先branchへ取り込む。"
+            "競合したら統合先を変えずに終了2で返す。取り込み済みなら成功する。pushはしない。"
+        ),
+    )
+    parser.add_argument("--target-worktree", type=pathlib.Path, metavar="DIR", required=True, help="統合先worktreeの絶対パス。")
+    parser.add_argument("--release-head", required=True, help="公開済みのリリースのcommitの完全OID。")
+    parser.add_argument(
+        "--upstream-head",
+        help=(
+            "省略可。取得済みの公開上流の完全OID。統合先が同じかfast-forwardできる場合だけ、そのOIDから取り込む。"
+            "統合先が上流より先行するときは--accepted-headと一致する場合だけ受理する。"
+        ),
+    )
+    parser.add_argument(
+        "--accepted-head",
+        help=(
+            "省略可。--upstream-headと併用する。委譲元が同じpushに含めてよいと認めた未pushの統合を載せた統合先HEADの完全OID。"
+            "HEADがこのOIDと一致し上流がその祖先なら、fast-forwardせずにその上へ取り込む。一致しなければ終了2。"
+        ),
+    )
+    args = parser.parse_args(argv)
     try:
         result = merge_release(args.target_worktree, args.release_head, args.upstream_head, args.accepted_head)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -73,3 +99,7 @@ def dispatch(args: argparse.Namespace) -> int:
         return 2
     print(json.dumps(result, ensure_ascii=False))
     return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

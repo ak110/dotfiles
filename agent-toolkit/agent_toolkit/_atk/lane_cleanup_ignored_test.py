@@ -253,7 +253,7 @@ def test_recover_reaches_remove_hook_with_foreign_ignored_output(
         original_owner_check(metadata, path)
 
     monkeypatch.setattr(lane.temp_permissions, "_require_owner", require_owner)
-    code, recovered, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
+    code, recovered, stderr = _invoke(capsys, "delete", "--suspend", "--lane", "lane-01")
     assert code == 0, stderr
     assert not destination.exists()
     assert recovered["recovered"][0]["head"] == record["initial_head"]
@@ -303,7 +303,14 @@ def test_lane_keeps_foreign_os_owner_and_reports_owner_action(
     try:
         with monkeypatch.context() as patch:
             patch.setattr(os, "scandir", foreign_owner_entries)
-            code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
+            code, result, stderr = _invoke(
+                capsys,
+                *(("delete", "--suspend") if operation == "recover" else (operation,)),
+                "--session-id",
+                "lane-test-session",
+                "--lane",
+                "lane-01",
+            )
         assert code == 1, stderr
         retained = result["retained"][0]
         assert str(locked) in retained["reason"] and f"uid={foreign_uid}" in retained["reason"]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 import re
@@ -7,9 +8,9 @@ from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from agent_toolkit._atk import lane_report, managed_temp, runner_records_port
+from agent_toolkit._atk import managed_temp, runner_records_port
 from agent_toolkit._atk.loop import lane_report_owners
-from agent_toolkit._common import session_launchers, task_documents
+from agent_toolkit._common import display_time, session_launchers, task_documents
 from agent_toolkit._common.session_registry_records import LaunchInfo
 from agent_toolkit._common.session_registry_state import released_source
 
@@ -83,7 +84,11 @@ def _field(lines: Sequence[str], label: str) -> str:
     return found[0] if len(found) == 1 else ""
 
 
-def _return_evidence(session: str, body: str) -> tuple[str, str | None] | None:
+def _completed_return(session: str, body: str) -> tuple[list[str], str | None] | None:
+    """終えたレビューの返却の行と、原本のパスを返す。  pyfltr: allow-comment
+
+    2026-12-24までの役割文書は、返却を原本のパスだけで渡すことを認めていた。
+    """
     lines = body.splitlines()
     if source := _field(lines, "正式原本"):
         if _field(lines, "状態") != "completed":
@@ -104,15 +109,33 @@ def _return_evidence(session: str, body: str) -> tuple[str, str | None] | None:
                 lines = [line for line in stream if line.startswith(_EVIDENCE_PREFIXES)]
         except OSError, UnicodeError, ValueError:
             return None
-    if (
-        _field(lines, "状態") != "completed"
-        or any(line.startswith(("続行できない区分:", "続行できない理由:")) for line in lines)
-        or not _field(lines, "再レビュー").startswith(("要", "不要"))
+    if _field(lines, "状態") != "completed" or any(
+        line.startswith(("続行できない区分:", "続行できない理由:")) for line in lines
     ):
+        return None
+    return lines, source or None
+
+
+def _return_evidence(session: str, body: str) -> tuple[str, str | None] | None:
+    if (returned := _completed_return(session, body)) is None:
+        return None
+    lines, source = returned
+    if not _field(lines, "再レビュー").startswith(("要", "不要")):
         return None
     review_head = _field(lines, "レビューHEAD")
     remaining = _field(lines, "未解決の指摘数")
-    return (review_head, source or None) if _OID.fullmatch(review_head) and re.fullmatch(r"[0-9]{1,6}", remaining) else None
+    return (review_head, source) if _OID.fullmatch(review_head) and re.fullmatch(r"[0-9]{1,6}", remaining) else None
+
+
+def _last_head(session: str, info: dict[str, Any]) -> str | None:
+    """最後の返却が示すレビューHEAD。頼んだ返却がまだなければ、前の返却で代えない。  pyfltr: allow-comment"""
+    responses = LaunchInfo.from_record(info).final_responses
+    if not responses or responses[-1][0] != info.get("turn_seq"):
+        return None
+    if (returned := _completed_return(session, responses[-1][1])) is None:
+        return None
+    head = _field(returned[0], "レビューHEAD")
+    return head if _OID.fullmatch(head) else None
 
 
 def _requested_rounds(head: str, initial: str, followups: Sequence[str]) -> list[tuple[str, str]]:
@@ -157,54 +180,44 @@ def _session_rounds(session: str, raw: dict[str, Any], inputs: Mapping[str, str]
     return found
 
 
-def _review_plans(value: str) -> frozenset[str]:
-    if not value.startswith("["):
-        return frozenset({value}) if value else frozenset()
-    try:
-        items = json.loads(value)
-    except ValueError:
-        return frozenset()
-    return frozenset(items) if isinstance(items, list) and all(isinstance(path, str) for path in items) else frozenset()
-
-
-def count(lane: str, reports: Sequence[lane_report.LaneReport], sessions: Sequence[tuple[str, dict[str, Any]]]) -> int | None:
-    planned = [report for report in reports if report.phase == "plan_ready"]
-    plans = {plan for report in planned for plan in report.plan_files}
-    required = {plan for report in planned if report.merge for plan in report.plan_files}
-    targets = {
-        (report.review.head, report.review.record)
-        for report in reports
-        if report.phase == "integration_ready" and report.review is not None
-    }
-    if not sessions and not targets and planned and all(report.merge is False for report in planned):
-        return 0
-    if not plans:
-        return None
-    observed: dict[frozenset[str], set[int]] = defaultdict(set)
-    results: set[tuple[str, int, str]] = set()
-    heads: set[str] = set()
-    originals: set[tuple[str, str]] = set()
+def count(sessions: Sequence[tuple[str, dict[str, Any]]]) -> int | None:
+    """レーンの実行レビューの回数。1件でも返却を読めなければ、少なく数えずにNoneとする。  pyfltr: allow-comment"""
+    results: set[tuple[str, str]] = set()
     for session, raw in sessions:
-        if raw.get("task_role") != _REVIEW_ROLE:
-            continue
-        inputs = task_documents.task_prompt_inputs(raw["prompt"])
-        group = _review_plans(inputs.get("計画", ""))
-        if not group or not group <= plans or inputs.get("レーン識別子", lane) != lane:
-            continue
-        rounds = _session_rounds(session, raw, inputs)
+        rounds = _session_rounds(session, raw, task_documents.task_prompt_inputs(raw["prompt"]))
         if rounds is None:
             return None
-        for round_number, (head, source) in rounds.items():
-            observed[group].add(round_number)
-            if source is None:
-                heads.add(head)
-                results.add((session, round_number, head))
-            else:
-                originals.add((head, source))
-    if not required <= {plan for group in observed for plan in group} or any(
-        sorted(rounds) != list(range(1, len(rounds) + 1)) for rounds in observed.values()
-    ):
-        return None
-    if any(head not in heads and (head, source) not in originals for head, source in targets):
-        return None
-    return len(results) + len(originals) if results or originals else None
+        results |= {(head, source or f"{session}:{number}") for number, (head, source) in rounds.items()}
+    return len(results) or None
+
+
+def reviewed_heads(state_root: pathlib.Path, lane: str, worktree: pathlib.Path, since: datetime.datetime | None) -> list[str]:
+    """レーンの実行レビューごとの、最後の返却が示すレビューHEADを、新しく動いた順に返す。  pyfltr: allow-comment
+
+    最後に動いたレビューが返却の途中か、読めない時は、前のレビューのHEADで代えずに空で返す。
+    """
+    lanes: set[str] = set()
+    reviews: list[tuple[datetime.datetime, str, str | None, dict[str, Any]]] = []
+    for session, payload in _launch_records(state_root):
+        info = released_source(payload) if isinstance(payload, dict) else None
+        if not isinstance(info, dict) or not isinstance(info.get("prompt"), str):
+            continue
+        created = display_time.parse_or_utc(info.get("created_at"))
+        if created is None or (since is not None and created < since):
+            continue
+        identity = lane_report_owners.worker_identity(payload)
+        if identity is not None and identity[1] == lane and _in_tree(payload, info, worktree):
+            lanes.add(session)
+        if info.get("task_role") == _REVIEW_ROLE:
+            parent = payload.get(session_launchers.LAUNCHER_KEY) or info.get(session_launchers.LAUNCHER_KEY)
+            active = display_time.parse_or_utc(info.get("last_model_response_at")) or created
+            owner = parent if isinstance(parent, str) else None
+            reviews.append((active, session, None if _in_tree(payload, info, worktree) else owner, info))
+    mine = [(active, session, info) for active, session, owner, info in reviews if owner is None or owner in lanes]
+    heads = [_last_head(session, info) for _active, session, info in sorted(mine, key=lambda item: item[:2], reverse=True)]
+    return [head for head in heads if head is not None] if heads and heads[0] is not None else []
+
+
+def _in_tree(payload: Mapping[str, Any], info: Mapping[str, Any], worktree: pathlib.Path) -> bool:
+    cwd = payload.get("cwd") or info.get("cwd")
+    return isinstance(cwd, str) and pathlib.Path(cwd).resolve().is_relative_to(worktree.resolve())

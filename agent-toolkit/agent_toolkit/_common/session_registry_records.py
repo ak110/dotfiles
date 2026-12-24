@@ -122,6 +122,7 @@ class LaunchInfo:
 
     @classmethod
     def from_record(cls, payload: dict[str, Any]) -> LaunchInfo:
+        """JSONの登録簿の列（list）と、runnerの記録の列（tuple）の両方を読む。  pyfltr: allow-comment"""
         values = {
             field.name: payload[field.name] for field in dataclasses.fields(cls) if isinstance(payload.get(field.name), str)
         }
@@ -153,22 +154,24 @@ class LaunchInfo:
             effort_history=tuple(
                 (item[0], item[1], item[2], item[3])
                 for item in history
-                if isinstance(item, list) and len(item) == 4 and all(isinstance(value, str) for value in item)
+                if isinstance(item, (list, tuple)) and len(item) == 4 and all(isinstance(value, str) for value in item)
             )
-            if isinstance(history, list)
+            if isinstance(history, (list, tuple))
             else (),
-            effort_levels=tuple(item for item in levels if isinstance(item, str)) if isinstance(levels, list) else (),
-            followup_prompts=tuple(item for item in followups if isinstance(item, str)) if isinstance(followups, list) else (),
+            effort_levels=tuple(item for item in levels if isinstance(item, str)) if isinstance(levels, (list, tuple)) else (),
+            followup_prompts=tuple(item for item in followups if isinstance(item, str))
+            if isinstance(followups, (list, tuple))
+            else (),
             final_responses=tuple(
                 (item[0], item[1])
                 for item in responses
-                if isinstance(item, list)
+                if isinstance(item, (list, tuple))
                 and len(item) == 2
                 and isinstance(item[0], int)
                 and not isinstance(item[0], bool)
                 and isinstance(item[1], str)
             )
-            if isinstance(responses, list)
+            if isinstance(responses, (list, tuple))
             else (),
         )
 

@@ -111,7 +111,7 @@ def test_recovered_lane_is_deleted_without_touching_lane_reusing_its_slot(
     old_lane, new_lane = "lane-20261023-000000-001", "lane-20261023-000000-003"
     old = create(old_lane, _WI_1, _WI_2)
     _finalize(repo, old, _WI_1)
-    code, recovered, stderr = _invoke(capsys, "recover", "--lane", old_lane)
+    code, recovered, stderr = _invoke(capsys, "delete", "--suspend", "--lane", old_lane)
     assert code == 0 and recovered["recovered"][0]["phase"] == "done", stderr
     assert (external / old_lane).exists() is not with_delete_procedure
     new = create(new_lane, _WI_3)
@@ -142,7 +142,7 @@ def test_resuming_a_recovered_lane_keeps_the_lost_worktree_of_the_lane_reusing_i
     code, old, stderr = _invoke(capsys, *old_args)
     assert code == 0, stderr
     _finalize(repo, old, _WI_1)
-    assert _invoke(capsys, "recover", "--lane", old["lane"])[0] == 0
+    assert _invoke(capsys, "delete", "--suspend", "--lane", old["lane"])[0] == 0
     code, new, stderr = _invoke(capsys, *target, "lane-20261023-000000-003", "--wi", _WI_3)
     assert code == 0 and new["worktree"] == old["worktree"], stderr
     shutil.rmtree(new["worktree"])

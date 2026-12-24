@@ -46,7 +46,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    変わった試験（`*_test.py`）もここで動く。
    成功記録のないHEADを`scripts/ci_candidate.py`へ渡すと、pushの前に同じ検査が動き、落ちればpushされない。
 
-関所と実行レビューの後、`atk lane handoff`が候補をCI全体に通す（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」）。
+関所と実行レビューの後、`atk lane submit`が候補をCI全体に通す（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」）。
 手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路）がありうる時は、レビューへ渡す前にもCIに通す。
 `uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行すると、当たる変更がなければpushせずに終了0で返る。
 
@@ -68,7 +68,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 - post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所の対象に含まれない。
 - miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で起動する。
 - レーンの検証でstatuslineかClaude Code同梱の型の生成物が要る時は、`uv run --frozen python scripts/capture_lane_generated.py <statusline|claude-types>`で作る（対象ディレクトリがない状態で使う）。
-  別の方法で作ると、`atk lane recover`で中断する時に作業ツリーが残るため、中断の前にその生成物を消す。
+  別の方法で作ると、`atk lane delete --suspend`で中断する時に作業ツリーが残るため、中断の前にその生成物を消す。
   生成物が要らなければ何もしなくてよく、統合を終えたレーンの回収は作り方に依らない。
 
 ### 網羅検査の変異と記録

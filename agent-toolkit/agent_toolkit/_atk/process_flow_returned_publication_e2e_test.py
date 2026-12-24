@@ -98,7 +98,7 @@ def test_partial_result_of_no_merge_member_is_published(flow: _Flow, monkeypatch
     git_repository.run_git(primary["worktree"], "merge", "--quiet", "--ff-only", second_head)
     head = _implement(flow, primary, first)
     _finalize(flow, primary, head)
-    _finalize(flow, member, second_head, "--no-merge", "--continue", second)
+    _finalize(flow, member, second_head, "--continue", second)
     assert partial_record.heads(_body(flow, second)) == {second_head}
     assert _published(flow, base, head) == {first: "adopted", second: "partial"}
 

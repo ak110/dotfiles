@@ -114,7 +114,7 @@ def test_reopen_after_no_merge_preserves_unmerged_work(
     original = git_repository.git_output(worktree, "rev-parse", "HEAD")
     (repo / "accepted.txt").write_text("統合先で保存済み", encoding="utf-8")
     accepted = git_repository.commit_all(repo, "統合先に先行成果を保存")
-    code, finalized, stderr = _invoke(capsys, *_integration_args(record, repo, original), "--no-merge")
+    code, finalized, stderr = _invoke(capsys, *_integration_args(record, repo, original))
     assert code == 0 and finalized["phase"] == "finalized" and finalized["integrated_head"] == accepted, stderr
     assert git_repository.git_output(worktree, "rev-parse", "HEAD") == original != accepted
 

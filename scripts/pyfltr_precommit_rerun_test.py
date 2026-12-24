@@ -55,7 +55,7 @@ def test_integration_does_not_start_pytest_when_lint_fails(
 def test_integration_requests_priority_only_for_ci_fix_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, slot_events: list[str], marked: bool
 ) -> None:
-    """`atk lane integrate`がCI修正担当の印を渡した統合時検証だけが、共有の実行枠を優先で取る。  pyfltr: allow-comment"""
+    """`atk lane submit`がCI修正担当の印を渡した統合時検証だけが、共有の実行枠を優先で取る。  pyfltr: allow-comment"""
     repo, base = _layout_repository(tmp_path, "together")
     (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
     commit_all(repo, "change")

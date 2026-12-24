@@ -70,7 +70,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
         取り込む側は上流とし、含めてよい統合先HEADがあればそのOIDとする。
         候補のOIDは`release-dotfiles`の工程6が渡す。
         渡されない直接の依頼では、第二親から第一親をたどり、`release_dotfiles.py prepare`が作るcommit（`chore(release): <名前>の便を採番する`と`Merge <12桁> into release`）を除いた最初のcommitと推定し、推定したことを報告に書く。
-      - 取り込み: `atk lane merge-release`へ、上流を`--upstream-head`、確認した`origin/master`を`--release-head`で渡し、含めてよい統合先HEADがあれば`--accepted-head`も渡す。
+      - 取り込み: `atk run-script merge-release`へ、上流を`--upstream-head`、確認した`origin/master`を`--release-head`で渡し、含めてよい統合先HEADがあれば`--accepted-head`も渡す。
         返った`merged_head`を記録して候補に固定し、`develop`がさらに進んでも差し替えない。
         `agent-toolkit:publish-changes`の認可・差分・検証の条件はこのOIDで満たす。
       - push: `develop`のCIは同じconcurrency groupで先行のrunを取り消すため、先に上流のOIDのpush CIを`atk run-script wait-ci`の`--wait-sha`で完了まで待つ（失敗したらpushしない）。

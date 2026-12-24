@@ -135,8 +135,8 @@ def test_parent_input_names_are_declared_by_recipient() -> None:
 def test_every_task_document_declares_worktree_write() -> None:
     """全ての`<役割名>.subagent.md`が作業ツリーへの書込を宣言し、宣言を読める。
 
-    `atk lane integrate`の稼働判定は、宣言を読めない役割の担当を書込主体として数え、統合を止める。
-    起動対象を持たない役割文書も判定の対象になるため、起動関係からではなく全文書を列挙して確かめる。
+    `atk lane submit`の稼働判定は、宣言を読めない役割の担当を書込主体として数え、統合を止める。
+    起動対象を持たない役割文書も判定の対象になるため、起動関係からではなく全文書を列挙して確かめる。  pyfltr: allow-comment
     """
     documents = scan_files(__file__, "recipients")
     errors = [

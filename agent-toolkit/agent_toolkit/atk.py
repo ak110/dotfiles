@@ -22,10 +22,8 @@ from agent_toolkit._common.rejection import Check
 
 # 使うサブコマンドだけを読み込む。
 lazy from agent_toolkit._agents_server import commands as _agents
-lazy from agent_toolkit._agents_server import notify as _notify
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runner_client as _runner_client
-lazy from agent_toolkit._agents_server import shared_roots as _shared_roots
 lazy from agent_toolkit._agents_server import wait_journal as _wait_journal
 lazy from agent_toolkit._agents_server import wait_origins as _wait_origins
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
@@ -38,6 +36,7 @@ lazy from agent_toolkit._atk import help_text as _atk_help  # noqa: E402
 lazy from agent_toolkit._atk import info as _info
 lazy from agent_toolkit._atk import lane as _lane
 lazy from agent_toolkit._atk import lane_cleanup as _lane_cleanup
+lazy from agent_toolkit._atk import lane_retired as _lane_retired
 lazy from agent_toolkit._atk import managed_temp as _managed_temp  # noqa: E402
 lazy from agent_toolkit._atk import operations as _operations
 lazy from agent_toolkit._atk import outcome as _outcome  # noqa: E402
@@ -269,15 +268,6 @@ def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
     return [dict(row) for row in _agent_listing(include_terminated=include_terminated)]
 
 
-def _notify_owner(body: str) -> bool:
-    """turnを続ける担当のレーンの報告も届くよう、即時通知と同じ保存先へ置く。委譲先の外では置かない。  pyfltr: allow-comment"""
-    identity = _shared_roots.resolve_status_file_identity(os.environ)
-    if identity is None or identity.host_session_id is None:
-        return False
-    _notify.save_notification(body, identity)
-    return True
-
-
 def _dispatch_wi(invocation: _Invocation) -> int:
     args = invocation.args
     if args.wi_subcommand == "process-loop" and args.process_loop_subcommand == "run":
@@ -307,7 +297,7 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
     "agents-exit-session": lambda invocation: _agents_exit_session.dispatch(
         invocation.args, lane_cleanup=lambda repo: _lane_cleanup.cleanup_for_exit(repo)
     ),
-    "lane": lambda invocation: _lane.dispatch(invocation.args, notify_owner=_notify_owner),
+    "lane": lambda invocation: _lane.dispatch(invocation.args),
     "run-script": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _run_script.dispatch),
     "run-skill": lambda invocation: _run_skill.dispatch(invocation.args),
     "serve": lambda invocation: _serve_command.dispatch(
@@ -372,6 +362,8 @@ def _main(
         if (rerun_exit := orchestrator_identity.rerun_as_supervisor(raw_argv)) is not None:
             sys.exit(rerun_exit)
 
+    if _lane_retired.rejected(raw_argv):
+        sys.exit(2)
     default_operations = {
         ("config", "repos"): "list",
         ("wi",): "list",

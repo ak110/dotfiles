@@ -53,7 +53,7 @@ def test_mixed_treatments_are_integrated_twice_and_published(flow: _Flow) -> Non
     chosen = ("--continue", continued, "--reject", f"{rejected}=効果がない", "--return", f"{returned}={upstream}")
 
     code, checked, err = _integrate(flow, lane, head, *chosen, "--check-only")
-    assert code == 0 and checked["passed"], err
+    assert code == 0 and checked["check_only"], err
     shown = {line.partition(": ")[0]: line.partition(": ")[2].partition("（")[0] for line in checked["treatments"]}
     assert shown == {
         adopted: "採用",
@@ -66,7 +66,9 @@ def test_mixed_treatments_are_integrated_twice_and_published(flow: _Flow) -> Non
     }
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == base
 
-    _finalize(flow, lane, head, *chosen)
+    code, integrated, err = _integrate(flow, lane, head, *chosen)
+    assert code == 0 and integrated["phase"] == "finalized", err
+    assert f"{continued}の残りを同じレーンで" in integrated["next_action"] and "終える" not in integrated["next_action"]
     assert {wi: _state(flow, wi) for wi in assigned} == {
         adopted: "adopted",
         observed: "processing",
@@ -125,19 +127,13 @@ def test_stopped_finalization_finishes_after_head_or_target_changed(
     target = flow.tmp / "target"
     git_repository.run_git(flow.repo, "worktree", "add", "--quiet", str(target), "main")
     with _finalization_stopped(monkeypatch, second):
-        assert _integrate(flow, lane, head, "--target-worktree", str(target))[0] == 2
+        assert _integrate(flow, lane, head)[0] == 2
     assert (_state(flow, first), _state(flow, second)) == ("adopted", "processing")
     flow.ok("wi", "commit")
 
     if change == "reviewed-head":
         latest = _fix(lane, second)
-        # 新しいHEADを前の統合の結果として扱うと、その成果が統合先に入らないまま採用になる。  pyfltr: allow-comment
-        for extra in ((), ("--force", "--reason", "対照")):
-            code, _, err = _integrate(flow, lane, latest, *extra)
-            assert code == 2 and f"--reviewed-head {head}" in err and "新しいHEADは、その後に" in err, err
-        assert _state(flow, second) == "processing"
-        _finalize(flow, lane, head)
-        assert _state(flow, second) == "adopted" and git_repository.git_output(target, "rev-parse", "HEAD") == head
+        # 前の取り込みの採否を終えてから、新しい変更も続けて取り込む。  pyfltr: allow-comment
         _finalize(flow, lane, latest)
         assert git_repository.git_output(target, "rev-parse", "HEAD") == latest
         head = latest
@@ -146,9 +142,7 @@ def test_stopped_finalization_finishes_after_head_or_target_changed(
     else:
         git_repository.run_git(flow.repo, "worktree", "remove", "--force", str(target))
         git_repository.run_git(flow.repo, "switch", "--quiet", "main")
-        code, _, err = _integrate(flow, lane, head)
-        assert code == 2 and "--force --reason" in err, err
-        _finalize(flow, lane, head, "--force", "--reason", "統合先の作業ツリーを作り直した")
+        _finalize(flow, lane, head)
     assert (_state(flow, first), _state(flow, second)) == ("adopted", "adopted")
     assert _published(flow, base, head) == {first: "adopted", second: "adopted"}
 

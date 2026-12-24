@@ -262,7 +262,7 @@ def check(args: argparse.Namespace) -> Publication:
                 "処置を終えていないWIのcommitが公開範囲にある:\n" + "\n".join(f"- {wi.describe()}" for wi in unsettled)
             ),
             next_action=(
-                "終えるWIは、そのレーンを`atk lane integrate`で最終化するか、`atk wi adopt`などで処置する。"
+                "終えるWIは、そのレーンを`atk lane submit`で終えるか、`atk wi adopt`などで処置する。"
                 "途中成果として送って処理を続けるWIは、次の本文を`atk wi edit <WI> --append --body-file <原稿>`で保存する。"
                 "原本なしのWIは、`atk wi pull`で取得する。"
                 "それでも見つからなければ、trailerのファイル名の誤記を直して統合からやり直す。"

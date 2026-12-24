@@ -98,7 +98,7 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
     writers = [argument for identity in json.loads(writer_input) for argument in ("--writer-session", identity)]
     assert "integration" not in json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
 
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head), "--session-id", sessions[0], *writers)
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head), *writers)
 
     assert code == 0, stderr
     assert result["phase"] == "finalized" and result["integrated_head"] == head
@@ -119,9 +119,8 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
         + "581秒。"
     ),
 )
-@pytest.mark.parametrize("no_merge", [False, True])
 def test_integrate_reports_all_unowned_writers_then_resumes_with_agreement(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_merge: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
@@ -154,14 +153,12 @@ def test_integrate_reports_all_unowned_writers_then_resumes_with_agreement(
         "--writer-session",
         "agreed",
     )
-    if no_merge:
-        args = (*args, "--no-merge")
     target_head = git_repository.git_output(repo, "rev-parse", "HEAD")
 
     code, _result, stderr = _invoke(capsys, *args)
 
     assert code == 2
-    assert f"現在の書込所有に含まれない担当が稼働中: {len(counted)}件" in stderr
+    assert f"ほかの担当が稼働中: {len(counted)}件" in stderr
     for session_id, cwd in counted.items():
         assert f"session_id={session_id}, label={session_id}-label" in stderr
         assert f"cwd={cwd}, 所属worktree={worktree}" in stderr

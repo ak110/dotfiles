@@ -81,8 +81,8 @@
       "formal_verification": []
     },
     "process-loop-lanes": {
-      "summary": "オーケストレーターがレーンを作り、報告を受け取り、統合先へ統合するかマージキューへ渡し、リリースへmergeし、片付ける",
-      "entry": "atk lane create / report / integrate / handoff / queue / land / merge-release / delete（オーケストレーターの呼び出しはスーパーバイザーの会話IDで動く）",
+      "summary": "オーケストレーターがレーンを作り、レーン担当が仕上がりを統合先へ取り込むか列へ渡し、リリースを取り込み、片付ける",
+      "entry": "atk lane create / submit / queue / land / delete、atk run-script merge-release（オーケストレーターの呼び出しはスーパーバイザーの会話IDで動く）",
       "state": "レーンの記録、worktreeとbranch、選定ファイルの統合状態、統合先branch、WIの状態",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/lane*.py",
@@ -96,7 +96,7 @@
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/lane_test.py::test_create_reuses_integrated_resources_then_delete_removes_only_owned_lane",
         "agent-toolkit/agent_toolkit/_atk/process_flow_treatments_e2e_test.py::test_mixed_treatments_are_integrated_twice_and_published",
-        "agent-toolkit/agent_toolkit/_atk/lane_report_test.py::test_saves_a_report_whose_head_is_the_lane_tip",
+        "agent-toolkit/agent_toolkit/_atk/lane_submit_test.py::test_submit_without_arguments_uses_the_worktree_it_runs_in",
         "agent-toolkit/agent_toolkit/_atk/lane_release_test.py::test_merge_release_keeps_integrations_and_adds_release",
         "agent-toolkit/agent_toolkit/_atk/lane_merge_queue_test.py::test_batch_lands_together_and_adopts_every_wi",
         "scripts/pyfltr_precommit_test.py::test_integration_gives_pytest_the_integration_timeout_unless_configured"

@@ -217,6 +217,22 @@ MUTANTS = (
     Mutant(
         f"{_ATK}/lane_allocation_interleaving_test.py",
         "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
+        "result-reads-worktree",
+        "性質4: 統合先が成果を含むのに、取り込みが失敗したと返した",
+        ("test_every_interleaving_keeps_lane_allocation_contract[integrate-vs-delete]",),
+        (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
+    ),
+    Mutant(
+        f"{_ATK}/lane_allocation_interleaving_test.py",
+        "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
+        "report-after-release",
+        "性質4: 回収したレーンの仕上がりの記録が、登録の場所に残った",
+        ("test_every_interleaving_keeps_lane_allocation_contract[resume-vs-delete]",),
+        (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
+    ),
+    Mutant(
+        f"{_ATK}/lane_allocation_interleaving_test.py",
+        "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
         "publication-ignores-state",
         "性質6: 処置を終えていないWIのcommitが公開前の照合を通った",
         ("test_every_interleaving_keeps_lane_allocation_contract[integrate-vs-publish]",),
