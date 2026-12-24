@@ -21,7 +21,7 @@ from agent_toolkit._agents_server import (
     handoff_next_action,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import candidate_exclusions, codex_connection, config
+from agent_toolkit._atk import candidate_exclusions, codex_connection, config, config_resolution
 from agent_toolkit._common import connection_limit, display_time, usage_allocation, usage_observation, usage_settings
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, _manager_with_fake, install_backend
@@ -643,7 +643,8 @@ async def test_existing_thread_without_providers_preserves_rejection(monkeypatch
 
     del provider_environment
     client = ProviderClient()
-    monkeypatch.setattr(config, "connection_order", lambda *args, **kwargs: ())
+    for module in (config, config_resolution):
+        monkeypatch.setattr(module, "connection_order", lambda *args, **kwargs: ())
     async with backend_with_client(monkeypatch, client) as backend:
         session = await backend.resume("thread-codex", state.ResumePrompt("継続"), str(tmp_path), model_provider="paid-b")
         assert session.error["message"].startswith("Codex connection rejected the request")

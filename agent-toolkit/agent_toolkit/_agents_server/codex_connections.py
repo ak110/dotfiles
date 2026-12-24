@@ -268,6 +268,12 @@ class CodexConnectionsMixin:
 
     @staticmethod
     async def _apply_connection_order(session: SessionState, client: Any) -> codex_providers.ProviderSelection | None:
+        """会話を続ける接続先を決める。会話の接続先を使えない時は、別の接続先へ送らずに拒否する。
+
+        Codexは続きの接続先の変更を拒否する。観測は`docs/development/audit-records.md`の
+        「agent-toolkit/agent_toolkit/_agents_server/codex_connections.py：接続先の変更の拒否：2026年12月24日」にある。
+        pyfltr: allow-comment
+        """
         role = codex_connection.role_of(session.model_type)
         if limit := connection_limit.current():
             kind = codex_connection.recorded_explicit_kind(session.codex_model_provider, session.codex_subscription_provider)

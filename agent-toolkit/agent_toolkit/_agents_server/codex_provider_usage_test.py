@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 
 import pytest
 
 from agent_toolkit._agents_server import api_credits, codex, handoff_next_action, manager, resume_waits, state
+from agent_toolkit._common import codex_usage_limit, session_registry
 from agent_toolkit._testing import limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_provider_support import (
@@ -275,6 +277,51 @@ async def test_usage_limit_keeps_partial_response_and_hands_off(monkeypatch, tmp
         assert "handoff_from" in result["next_action"]
         assert [method for method, _ in client.requests].count("turn/start") == 1
         assert not any(method == "thread/resume" for method, _ in client.requests)
+
+
+@pytest.mark.parametrize("connections", ["subscription", "subscription,payg"])
+@pytest.mark.parametrize("limit_type", [None, "seven_day", "five_hour"])
+@pytest.mark.asyncio
+async def test_usage_limit_with_ended_children_keeps_partial_response(
+    monkeypatch, tmp_path, provider_environment, connections, limit_type
+):
+    """子が終わっても、待たない上限の会話へは続きを送らず、途中の応答を返す。
+
+    待つ上限では続きを送り、解除を待つ。  pyfltr: allow-comment
+    """
+    del provider_environment
+    set_connections(monkeypatch, connections)
+    monkeypatch.setattr(
+        codex_usage_limit,
+        "from_thread",
+        lambda *_a, **_k: codex_usage_limit.UsageLimitState(int(time.time()) + 3600, limit_type),
+    )
+    client = ProviderClient()
+    async with manager.AgentsServerManager() as root, backend_with_client(monkeypatch, client, root) as backend:
+        install_backend(root, "codex", backend)
+        manager_conversation.activate(root)
+        started = await root.start("codex:gpt-6-sol/high", "編集してから検証する", str(tmp_path))
+        session = root.sessions[started["session_id"]]
+        session.agent_message = "編集を完了し、検証が残っている"
+        session.live_child_session_ids.add("child-thread")
+        await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
+        assert resume_waits.is_background_completion_wait(session)
+        session_registry.publish(
+            "child-thread", state=session_registry.PublicationState.RESULT_COMPLETED, engine="codex", cwd=str(tmp_path)
+        )
+        await root._process_auto_resume()
+        turns = [method for method, _ in client.requests].count("turn/start")
+        if limit_type == "five_hour":
+            assert turns == 2
+            await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
+            assert session.usage_limit_resume_at is not None
+            return
+        result = await manager_conversation.wait(root)
+        assert result["status"] == "failed" and result["error"]["codexErrorInfo"] == "usageLimitExceeded"
+        assert result["error"][resume_waits.UNOBSERVED_SESSIONS_KEY] == ["child-thread"]
+        assert result["agent_message"] == "編集を完了し、検証が残っている"
+        assert "handoff_from" in result["next_action"]
+        assert turns == 1
 
 
 @pytest.mark.asyncio

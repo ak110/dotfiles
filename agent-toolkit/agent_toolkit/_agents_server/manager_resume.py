@@ -402,6 +402,15 @@ class ManagerResume(manager_registry.ManagerRegistry):
             and not session.codex_self_message_repair_consumed
         ):
             identifiers = sorted(session.terminal_child_session_ids | session.codex_terminal_subagent_thread_ids)
+            if isinstance(backend := self._backends.get(session.engine), codex.AppServerManager):
+                failed_by_connection = await backend.ended_by_connection(session)
+                if session.pending_result is not own_pending:
+                    return
+                if failed_by_connection:
+                    session.discard_child_completions(identifiers)
+                    session.codex_terminal_subagent_thread_ids.difference_update(identifiers)
+                    self._publish_pending_result(session, unobserved_sessions=set(identifiers))
+                    return
             repair_message = session.codex_self_message_observed and not session.codex_self_message_repair_consumed
             prompt = wrap_delivery_body(
                 (

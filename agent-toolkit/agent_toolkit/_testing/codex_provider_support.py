@@ -34,8 +34,6 @@ class ProviderClient(FakeCodexClient):
         self.window_minutes: int | None = None
         self.explicit_openai_api = False
         self.backend: codex.AppServerManager | None = None
-        self.resume_started: asyncio.Event | None = None
-        self.resume_release: asyncio.Event | None = None
 
     async def request(self, method: str, params: Any = None, **kwargs: Any) -> dict[str, Any]:
         if method == "config/read":
@@ -79,10 +77,6 @@ class ProviderClient(FakeCodexClient):
                 raise codex.JsonRpcResponseError(method, -32600, "model is not accepted", self.reject_data)
             result["modelProvider"] = "unrequested" if self.start_mismatch else self.connection
         if method == "thread/resume":
-            if self.resume_started is not None:
-                self.resume_started.set()
-                assert self.resume_release is not None
-                await self.resume_release.wait()
             candidate = params.get("modelProvider", self.primary)
             if candidate in self.reject:
                 raise codex.JsonRpcResponseError(method, -32600, "model is not accepted")
