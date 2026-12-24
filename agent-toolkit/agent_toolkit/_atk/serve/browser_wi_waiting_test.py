@@ -93,6 +93,7 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await expect(page.locator(f'.entry-select[data-key="{normal_report.name}"]')).to_have_count(0)
 
 
+@routed_responses
 @pytest.mark.parametrize("outcome", ["after-move", "before-move", "refused-after-move", "refused-before-move"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_moving_does_not_wait_for_the_confirmation(browser_harness: _BrowserHarness, outcome: str) -> None:

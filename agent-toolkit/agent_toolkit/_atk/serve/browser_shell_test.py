@@ -443,6 +443,7 @@ _SET_VISIBILITY = """state => {
 }"""
 
 
+@routed_responses
 @pytest.mark.parametrize("path", ["/", "/plans", "/sessions"])
 @pytest.mark.parametrize("recovers", [True, False])
 @pytest.mark.cpu_limit(2.5, reason="通信できない間に隠して戻した画面を、実サーバーとブラウザーで確かめる。")
@@ -487,6 +488,7 @@ async def test_reopened_screen_reports_only_lasting_disconnection(
     await expect(status).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.parametrize(
     ("path", "read", "search"),
     [
