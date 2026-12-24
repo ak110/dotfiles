@@ -522,7 +522,6 @@ def pytest_configure(config: pytest.Config) -> None:
             hold(
                 label="pytest",
                 on_wait=_notify_slot_wait,
-                should_abort=resource_diagnostics.slot_wait_probe(),
                 priority=delegated_session.slot_priority(os.environ),
             )
         )

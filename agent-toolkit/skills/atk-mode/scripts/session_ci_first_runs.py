@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import collections
 import datetime
-import re
 import subprocess
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -21,12 +20,6 @@ _LIST_LIMIT = 1000
 
 _PAGE_SIZE = 100
 _MIN_WINDOW = datetime.timedelta(hours=1)
-_RUN_URL = re.compile(r"https://github\.com/([^/\s]+/[^/\s]+)/actions/runs/([0-9]+)")
-
-
-def run_key(url: str) -> tuple[str, int] | None:
-    match = _RUN_URL.match(url)
-    return (match[1].lower(), int(match[2])) if match else None
 
 
 def github_repositories(repo_ids: Iterable[str]) -> list[str]:
@@ -163,23 +156,18 @@ def first_pass_groups(
     units: list[dict[str, Any]],
     since: datetime.datetime,
     until: datetime.datetime,
-    sources: dict[tuple[str, int], dict[str, Any]],
     week_of: Callable[[datetime.datetime], str],
 ) -> list[dict[str, Any]]:
-    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    groups: dict[str, dict[str, Any]] = {}
     for unit in units:
         if not since <= unit["timestamp"] <= until:
             continue
-        key = run_key(unit["run_url"])
-        source = sources.get(key) if key is not None else None
-        workflow = source["workflow"] if source else "unknown"
         week = week_of(unit["timestamp"])
         group = groups.setdefault(
-            (week, workflow),
+            week,
             {
                 "kind": "cost-metrics-first-pass",
                 "week": week,
-                "workflow": workflow,
                 "stage": "ci",
                 "since": since.astimezone().isoformat(),
                 "until": until.astimezone().isoformat(),
@@ -201,10 +189,7 @@ def first_pass_groups(
         group["cancelled_count"] += outcome == "cancelled"
         group["incomplete_count"] += outcome == "incomplete"
         group["unresolved_count"] += unit["latest_outcome"] != "success"
-        row = {name: value for name, value in unit.items() if name != "timestamp"}
-        row["source"] = source["source"] if source else None
-        row["review_tables"] = source["review_tables"] if source else []
-        group["units"].append(row)
+        group["units"].append({name: value for name, value in unit.items() if name != "timestamp"})
     for group in groups.values():
         count = group["observed_count"]
         group["first_success_ratio"] = group["first_success_count"] / count if count else None

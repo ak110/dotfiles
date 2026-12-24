@@ -13,7 +13,6 @@ import os
 import pytest
 
 from agent_toolkit._common import delegated_session, short_pytest, slot_wait_notice
-from agent_toolkit._testing import resource_diagnostics
 
 SHARED_PLUGIN = "agent_toolkit._testing.pytest_plugin"
 _HELD = pytest.StashKey[bool]()
@@ -39,7 +38,6 @@ def pytest_configure(config: pytest.Config) -> None:
         short_pytest.hold(
             label="pytest",
             on_wait=slot_wait_notice.notifier("pytest", "試験を実行する", "待機時間は試験の処理時間に含まれない"),
-            should_abort=resource_diagnostics.slot_wait_probe(),
             priority=delegated_session.slot_priority(os.environ),
             directory=short_pytest.exhaustive_lock_dir(),
         )

@@ -125,19 +125,14 @@ def test_capped_listing_splits_the_window_and_reports_what_cannot_be_split() -> 
     assert all(unit["first_outcome"] == "unknown" for unit in units)
 
 
-def test_first_pass_groups_attach_the_recorded_wait_as_source() -> None:
+def test_first_pass_groups_count_the_first_runs_of_a_week() -> None:
     github = _GitHub([_run(1, 10, conclusion="failure"), _run(2, 20, head_sha="b" * 40)])
     units, _ = first_runs_module.first_runs("owner/repo", _SINCE, _UNTIL, github)
-    sources = {("owner/repo", 1): {"source": "claude:lane:4", "review_tables": ["t.tsv"], "workflow": "process-wi"}}
-    groups = first_runs_module.first_pass_groups(units, _SINCE, _UNTIL, sources, lambda _moment: "2026-11-30")
-    by_workflow = {group["workflow"]: group for group in groups}
-    attributed = by_workflow["process-wi"]
-    assert (attributed["observed_count"], attributed["first_success_count"]) == (1, 0)
-    (unit,) = attributed["units"]
-    assert (unit["source"], unit["review_tables"]) == ("claude:lane:4", ["t.tsv"])
-    assert unit["work"] == f"push:github.com/owner/repo:develop:{'a' * 40}:CI"
-    (unattributed,) = by_workflow["unknown"]["units"]
-    assert (unattributed["first_outcome"], unattributed["source"]) == ("success", None)
+    (group,) = first_runs_module.first_pass_groups(units, _SINCE, _UNTIL, lambda _moment: "2026-11-30")
+    assert (group["observed_count"], group["first_success_count"], group["first_success_ratio"]) == (2, 1, 0.5)
+    assert [unit["work"] for unit in group["units"]] == [
+        f"push:github.com/owner/repo:develop:{sha * 40}:CI" for sha in ("a", "b")
+    ]
 
 
 def test_listing_is_fetched_one_page_at_a_time() -> None:
