@@ -522,11 +522,11 @@
             <button type="button" id="report-latest" class="button-secondary">最新</button>
           </div>
         </div>
-        <p id="process-loop-report-state" role="status"><span class="loading-state" role="progressbar" aria-label="点検報告を取得中"></span></p>
+        <p id="process-loop-report-state" class="empty-state" role="status"><span class="loading-state" role="progressbar" aria-label="点検報告を取得中"></span></p>
         <article id="process-loop-report" class="markdown-body" data-density="document"></article>
       </section>
       <section hidden id="process-loop-repositories-panel" role="tabpanel" aria-labelledby="process-loop-repositories-button" class="process-loop-panel ui-panel ui-bleed ui-stack" data-plain>
-        <p id="process-loop-repositories-state" role="status"><span class="loading-state" role="progressbar" aria-label="リポジトリごとの件数を取得中"></span></p>
+        <p id="process-loop-repositories-state" class="empty-state" role="status"><span class="loading-state" role="progressbar" aria-label="リポジトリごとの件数を取得中"></span></p>
         <table id="process-loop-repositories" class="process-loop-repositories ui-grid-table" role="table" hidden>
           <caption class="visually-hidden">リポジトリごとのWIの件数とレーン数</caption>
           <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="visually-hidden">リポジトリ</span></th><th role="columnheader" scope="col">未着手</th><th role="columnheader" scope="col">待ち</th><th role="columnheader" scope="col">処理中</th><th role="columnheader" scope="col" class="process-loop-repository-lanes" data-group>レーン</th></tr></thead>
@@ -539,12 +539,12 @@
         <div id="process-loop-directives-body" class="ui-stack" hidden>
           <section class="process-loop-directive-group ui-panel ui-bleed ui-stack" data-plain aria-labelledby="process-loop-kept-heading">
             <h3 id="process-loop-kept-heading" class="section-heading">解除まで続けて守る指示</h3>
-            <p id="process-loop-kept-empty" class="secondary-text" hidden>登録されている指示はありません。</p>
+            <p id="process-loop-kept-empty" class="empty-state" hidden>登録されている指示はありません。</p>
             <ul id="process-loop-kept-list" class="process-loop-directive-list ui-list ui-ruled"></ul>
           </section>
           <section class="process-loop-directive-group ui-panel ui-bleed ui-stack" data-plain aria-labelledby="process-loop-lane-reason-heading">
             <h3 id="process-loop-lane-reason-heading" class="section-heading">この場所の段取り（lane_reason）</h3>
-            <p id="process-loop-lane-reason-empty" class="secondary-text" hidden>記録されている段取りはありません。</p>
+            <p id="process-loop-lane-reason-empty" class="empty-state" hidden>記録されている段取りはありません。</p>
             <ul id="process-loop-lane-reason-list" class="process-loop-directive-list ui-list ui-ruled"></ul>
           </section>
         </div>

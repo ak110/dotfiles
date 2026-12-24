@@ -256,6 +256,42 @@ async def test_publisher_guidance_is_left_to_the_cli(
         assert "publisher_notices" not in status
 
 
+@pytest.mark.cpu_limit(1.5, reason="概要・ログ・指示の空の表示を実ブラウザーで描き、寸法と色を比べる")
+@pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_empty_tabs_look_the_same(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    (tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "state.json").unlink()
+    measured = {}
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.set_viewport_size({"width": width, "height": 900})
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        for tab, text in (
+            ("overview", "まだ報告はありません。"),
+            ("log", "オーケストレーターの発話はまだありません。"),
+            ("directives", "登録されている指示はありません。"),
+        ):
+            await page.locator(f"#process-loop-{tab}-button").click()
+            empty = page.get_by_text(text, exact=True)
+            await playwright.async_api.expect(empty).to_be_visible()
+            measured[tab] = await empty.evaluate(
+                """element => {
+                  const style = getComputedStyle(element);
+                  const box = element.getBoundingClientRect();
+                  const panel = element.closest('.ui-panel').getBoundingClientRect();
+                  return {
+                    text: [style.color, style.fontSize, style.lineHeight, box.left],
+                    place: [box.top - panel.top, panel.top, panel.height - box.height],
+                  };
+                }"""
+            )
+    assert measured["overview"] == measured["log"], measured
+    # 指示の空の文は面の見出しの下に置くため、上端と面の高さはそろわない。 pyfltr: allow-comment(判断の理由)
+    assert measured["overview"]["text"] == measured["directives"]["text"], measured
+
+
 def _repository(name: str, counts: tuple[int, int, int], used: int = 0, stopped: int = 0) -> dict[str, object]:
     return {
         "name": f"github.com/example/{name}",

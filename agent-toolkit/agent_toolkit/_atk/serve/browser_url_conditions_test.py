@@ -4,6 +4,7 @@ from pathlib import Path
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.serve import wi_routes
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -163,6 +164,51 @@ async def test_leaving_before_the_first_list_does_not_start_the_search(screen_ha
         release.set()
     await _expect(page.locator("#sessions-search-status")).to_have_text("検索を中断しました。")
     assert searches == []
+
+
+@pytest.mark.cpu_limit(3.0, reason="100件の一覧を実ブラウザーで描き、ページ送り・詳細の開閉・画面の移動を続けて確かめる")
+@pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_paging_shows_the_top_and_returning_keeps_the_reading_position(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    monkeypatch.setattr(wi_routes, "_ENTRY_PAGE_SIZE", 50)
+    for index in range(100):
+        _entry_path(browser_harness.root, f"paged-{index:03}.md").write_text(
+            f"---\ntype: awi\nstate: hold\ntarget_repo: {_REPO}\n---\n\n# 項目{index}\n", encoding="utf-8"
+        )
+    page = browser_harness.page
+    await page.set_viewport_size({"width": width, "height": 800})
+    await page.goto(browser_harness.base_url + "/?mode=search&status=hold")
+    status = page.locator("#pagination-status")
+    rows = page.locator("#entry-list .entry-select")
+    scroller = page.locator(".wi-screen-scroll")
+    for button, shown in (("#next-page-button", "ページ 2 /"), ("#previous-page-button", "ページ 1 /")):
+        await _expect(rows.last).to_be_attached()
+        await page.locator(button).scroll_into_view_if_needed()
+        await _expect(rows.first).not_to_be_in_viewport()
+        await page.locator(button).click()
+        await _expect(status).to_contain_text(shown)
+        await _expect(rows.first).to_be_in_viewport(ratio=1)
+
+    middle = rows.nth(25)
+    await middle.scroll_into_view_if_needed()
+    position = await scroller.evaluate("element => element.scrollTop")
+    assert position > 0
+    await middle.click()
+    await _expect(page.locator("#detail-dialog")).to_be_visible()
+    await page.keyboard.press("Escape")
+    await _expect(page.locator("#detail-dialog")).to_be_hidden()
+    assert await scroller.evaluate("element => element.scrollTop") == position
+    navigation = page.locator("nav.app-nav:visible")
+    if width == 390:
+        await navigation.locator("select").select_option(label="設定")
+    else:
+        await navigation.get_by_role("link", name="設定").click()
+    await _expect(scroller).to_be_hidden()
+    await page.go_back()
+    await _expect(middle).to_be_in_viewport()
+    assert await scroller.evaluate("element => element.scrollTop") == position
 
 
 @pytest.mark.cpu_limit(1.5, reason="2画面を実ブラウザーで描き、選ぶ前後の幅と太さを比べる")
