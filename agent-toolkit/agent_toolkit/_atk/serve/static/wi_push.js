@@ -191,14 +191,15 @@ export async function recheckPush() {
   await pushInitialization;
   // 購読のないタブも調べる。別のタブが購読し直す途中で調べていると、購読がないと覚えたままになる。 pyfltr: allow-comment
   if (!publicKey) return;
-  let failing;
+  let undelivered;
   try {
-    failing = await checkDelivery();
+    // 保留した後に購読を解除すると、サーバーから届く宛先がなくなる。 pyfltr: allow-comment
+    undelivered = Boolean(await checkDelivery()) || !subscription;
   } catch {
     return;
   }
   const notices = withheld.splice(0);
-  if (failing) await displayNotifications(notices);
+  if (undelivered) await displayNotifications(notices);
 }
 
 async function displayNotifications(notices) {

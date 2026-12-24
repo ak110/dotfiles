@@ -345,6 +345,21 @@ async def test_open_page_learns_the_result_of_the_first_item(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_unsubscribing_shows_the_item_left_to_web_push(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Web Pushに任せて出さなかった通知を、届く前に購読を解除した画面が自分で出す。  pyfltr: allow-comment"""
+    async with _open_page_with_undecided_first_item(notification_browser, tmp_path, monkeypatch, 410) as opened:
+        page, _push, decide, item = opened
+        assert await page.evaluate("window.pageNotices") == []
+        await page.get_by_role("button", name="Web Pushを解除").click()
+        await playwright.async_api.expect(page.get_by_role("button", name="閉じていても通知する")).to_be_visible()
+        decide.set()
+        await page.wait_for_function("window.pageNotices.length > 0")
+        assert await page.evaluate("window.pageNotices") == [item]
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_refusal_is_shown_together_with_another_failure(
     notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
