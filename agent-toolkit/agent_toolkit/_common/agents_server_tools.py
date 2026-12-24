@@ -99,7 +99,7 @@ def canonical_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
     """
     given = {name: value for name, value in arguments.items() if value is not None}
     role = given.pop("role", None)
-    if role == "delegate" or role in LIGHT_ROLES:
+    if role in ("delegate", *LIGHT_ROLES):
         given["mode"] = role
     elif role and role != "task":
         given["subagent_md_path"] = role
@@ -121,7 +121,7 @@ def _start_mode(given: Mapping[str, Any]) -> StartMode | None:
     if given.get("subagent_md_path"):
         return "task"
     mode = given.get("mode")
-    if mode not in {None, "task"}:
+    if mode not in (None, "task"):
         return mode if mode in START_MODES else None
     if given.get("prompt") is not None:
         return "delegate"
