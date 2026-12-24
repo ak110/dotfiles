@@ -1,5 +1,6 @@
 """Antigravity向け配布物の生成・検査とローカルプラグイン登録を行う。"""
 
+import copy
 import json
 import os
 import shlex
@@ -227,8 +228,9 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
         if sync(root, plugin_name):
             changed = True
     registry = Path.home() / ".gemini/config/plugins.json"
-    value = json.loads(registry.read_text(encoding="utf-8")) if registry.exists() else {}
-    if not isinstance(value, dict) or not isinstance(value.get("entries", []), list):
+    source, value = common.read_settings(registry)
+    original = copy.deepcopy(value)
+    if not isinstance(value.get("entries", []), list):
         raise ValueError(f"Antigravity plugin登録の構造が不正です: {registry}")
     entries = value.setdefault("entries", [])
     selected = [plugin_directory(name) for name in plugins]
@@ -256,8 +258,7 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
             entries.append(entry)
         else:
             entries[entries.index(previous)] = entry
-        registry.parent.mkdir(parents=True, exist_ok=True)
-        if not common.atomic_write_text(registry, _json(value).decode("utf-8"), tag="Antigravity plugins"):
+        if not common.write_settings_hybrid(registry, original, value, tag="Antigravity plugins", source=source):
             raise OSError(f"Antigravity plugin登録の書き込みに失敗: {registry}")
         changed = True
     notices = (post_apply_outcome.PostApplyNotice(message=UPDATED_NOTICE, warning=False),) if changed else ()

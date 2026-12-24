@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
@@ -21,10 +20,12 @@ _CLAUDE_CONFIG_PATH = claude_common.CLAUDE_CONFIG_PATH
 def _load_user_codex() -> dict[str, Any] | None:
     """User scope設定のcodex定義を読み取る。"""
     try:
-        data = json.loads(_CLAUDE_CONFIG_PATH.read_text(encoding="utf-8"))
-    except OSError, json.JSONDecodeError:
-        return None
-    if not isinstance(data, dict):
+        _, data = common.read_settings(_CLAUDE_CONFIG_PATH)
+    except (OSError, ValueError) as error:
+        logger.info(
+            log_format.format_status("legacy-codex-mcp", f"設定を読めないため旧登録の有無を確かめられない: {error}"),
+            extra=log_format.SHOW,
+        )
         return None
     servers = data.get("mcpServers")
     if not isinstance(servers, dict):

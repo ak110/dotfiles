@@ -55,9 +55,11 @@ class _PnpmConfigError(Exception):
 
 def _update_npmrc(path: Path) -> bool:
     short = log_format.home_short(path)
-    existed = path.exists()
-    content = path.read_text(encoding="utf-8") if existed else ""
-    new_content = _LEGACY_NPMRC_PATTERN.sub("", content)
+    source = common.read_settings_text(path)
+    existed = source is not None
+    content = source or ""
+    # npmはBOMを先頭のキーの一部として読むため、残さない。  pyfltr: allow-comment
+    new_content = _LEGACY_NPMRC_PATTERN.sub("", content.removeprefix("\ufeff"))
     if _NPM_PATTERN.search(new_content):
         new_content = _NPM_PATTERN.sub(_NPM_LINE, new_content)
     else:
@@ -66,7 +68,8 @@ def _update_npmrc(path: Path) -> bool:
     if new_content == content:
         logger.info(log_format.format_status(short, f"{_NPM_LINE} は既に設定済み"))
         return False
-    path.write_text(new_content, encoding="utf-8")
+    if not common.write_settings_text(path, new_content, tag=short):
+        raise OSError(f"{short} の書き込みに失敗")
     if existed:
         logger.info(log_format.format_status(short, f"{_NPM_LINE} を設定しました"))
     else:

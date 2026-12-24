@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import datetime
+import functools
 import math
 import socket
 import sqlite3
@@ -565,8 +566,12 @@ class Spending:
             if receipt is None:
                 continue
             if outcome == "launch_failed":
-                if ledger.report(wallet_topology, receipt, payg_wallet.Report(phase="launch_failed")):
-                    self._record_actual(request, None)
+                ledger.report(
+                    wallet_topology,
+                    receipt,
+                    payg_wallet.Report(phase="launch_failed"),
+                    also=functools.partial(self._record_actual, request, None, None),
+                )
                 continue
             started = datetime.datetime.fromtimestamp(started_at, datetime.UTC)
             settled_until = ended_at
@@ -591,8 +596,12 @@ class Spending:
                         (ended_at, request),
                     ).rowcount:
                         continue
-            if ledger.report(wallet_topology, receipt, payg_wallet.Report(phase="finished", charges=items)):
-                self._record_actual(request, sum(item.amount for item in items), settled_until)
+            ledger.report(
+                wallet_topology,
+                receipt,
+                payg_wallet.Report(phase="finished", charges=items),
+                also=functools.partial(self._record_actual, request, sum(item.amount for item in items), settled_until),
+            )
 
     def _charges(
         self, engine: str, session_id: str | None, start: datetime.datetime, end: float
@@ -603,14 +612,12 @@ class Spending:
             engine, session_id, start, datetime.datetime.fromtimestamp(end, datetime.UTC), **self._homes
         )
 
-    def _record_actual(self, request: str, actual: int | None, settled_until: float | None = None) -> None:
-        with self._write() as db:
-            assert db is not None
-            self._execute_schema(db)
-            db.execute(
-                "UPDATE payg_turn SET actual=?, settled_until=? WHERE request=?",
-                (-1 if actual is None else actual, settled_until, request),
-            )
+    def _record_actual(self, request: str, actual: int | None, settled_until: float | None, db: sqlite3.Connection) -> None:
+        self._execute_schema(db)
+        db.execute(
+            "UPDATE payg_turn SET actual=?, settled_until=? WHERE request=?",
+            (-1 if actual is None else actual, settled_until, request),
+        )
 
     @property
     def host(self) -> str:
