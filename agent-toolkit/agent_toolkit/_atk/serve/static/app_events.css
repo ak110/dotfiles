@@ -126,7 +126,7 @@
     align-items: center;
     gap: var(--space-1);
     inline-size: auto;
-    padding-inline: var(--space-1);
+    padding-inline: var(--space-2);
   }
   .event-link.browse-icon-action::after { content: none; }
   .event-link-caption { display: inline; }
