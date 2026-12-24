@@ -223,6 +223,17 @@ def conversations(connection: sqlite3.Connection, agent_id: str) -> tuple[str, .
     )
 
 
+def conversation_history(agent_id: str, state_root: pathlib.Path | None = None) -> list[str]:
+    if not exists(state_root):
+        return []
+    with connect(state_root) as connection:
+        known = [
+            row["conv_id"]
+            for row in connection.execute("SELECT conv_id FROM conversations WHERE agent_id=? ORDER BY rowid", (agent_id,))
+        ]
+        return known or list(conversations(connection, agent_id))
+
+
 def records_conversations(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
     return connection.execute("SELECT 1 FROM conversations WHERE conv_id=?", (selected["conv_id"],)).fetchone() is not None
 

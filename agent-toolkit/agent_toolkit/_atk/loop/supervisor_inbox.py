@@ -12,7 +12,7 @@ from agent_toolkit._atk.loop import intake_status, message_box, retention
 from agent_toolkit._atk.loop.supervisor_audit import Audits
 from agent_toolkit._atk.loop.supervisor_records import KeptInstruction, PendingItem
 from agent_toolkit._atk.wi import uwi_answers
-from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
+from agent_toolkit._common import agents_db, delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.session_state import read_state
@@ -36,6 +36,12 @@ class Inbox(Audits):
             request = None
         return request if isinstance(request, dict) else {}
 
+    def _keeps_judgment(self, session: object) -> bool:
+        """runnerの担当は交代の後もIDが同じで、控えると前の会話の判定を後任に使ってしまう。
+        pyfltr: allow-comment(判断の理由)
+        """
+        return isinstance(session, str) and session in self.orchestrator_sessions() and not agents_db.is_agent_id(session)
+
     def _ingest(self, now: float) -> None:
         st = self.state
         own = self.orchestrator_sessions()
@@ -52,14 +58,14 @@ class Inbox(Audits):
             raw = entry.get("row")
             row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
             session = row.get("session_id")
-            if session in own and isinstance(judged := row.get(quota_failure.JOURNAL_KEY), Mapping) and _turn_end(entry):
+            judged = row.get(quota_failure.JOURNAL_KEY)
+            if self._keeps_judgment(session) and isinstance(judged, Mapping) and _turn_end(entry):
                 st.quota_seen[str(session)] = dict(judged)
             if session is not None and session == st.audit_session:
                 if _turn_end(entry):
                     self._receive_audit(entry["seq"], row, now)
             elif (
                 (row.get("undelivered_reply") if session in own else not _turn_end(entry))
-                and session not in st.audit_discarded
                 and entry.get("recipient") == st.supervisor_id
                 and _notice(entry)
             ):
@@ -72,12 +78,7 @@ class Inbox(Audits):
                 if unsaved := _capture_improvements(session, notices=item["body"]):
                     item["unsaved_improvements"] = unsaved
                 st.pending.append(item)
-            elif (
-                session not in own
-                and session not in st.audit_discarded
-                and entry.get("recipient") == st.supervisor_id
-                and _turn_end(entry)
-            ):
+            elif session not in own and entry.get("recipient") == st.supervisor_id and _turn_end(entry):
                 item = {
                     "id": f"end-{self._entry_name(entry['seq'])}",
                     "session": session,
@@ -135,13 +136,6 @@ class Inbox(Audits):
             if row.get("session_id") == session_id and _turn_end(entry):
                 return seq, row
         return None
-
-    def _discard(self, session_id: str) -> None:
-        st = self.state
-        self._claim_early_end(session_id)
-        st.audit_discarded = [*st.audit_discarded, session_id][-10:]
-        self._save()
-        self.ops.stop(session_id)
 
     def _claim_messages(self, now: float) -> bool:
         st = self.state

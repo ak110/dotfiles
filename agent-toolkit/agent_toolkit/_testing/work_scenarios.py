@@ -237,12 +237,9 @@ def _place_serve_records(workdir: pathlib.Path, size: int) -> tuple[pathlib.Path
     for index in range(size):
         session = f"00000000-0000-4000-9000-{index:012d}"
         kind = "uwi" if index % 2 else "awi"
-        value = "" if index % 2 else "observation:\n  resume: observe\n  partials: '0'\n"
-        record = "" if index % 2 else "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n"
         put(
             notes / "2026" / "10" / f"20261001-{index:06d}-001.md",
-            f"---\ntarget_repo: github.com/example/repo\ntype: {kind}\nstate: inbox\n{value}---\n\n"
-            f"## 質問\n\n{index}\n\n## 回答\n\n{record}",
+            f"---\ntarget_repo: github.com/example/repo\ntype: {kind}\nstate: inbox\n---\n\n## 質問\n\n{index}\n\n## 回答\n\n",
         )
         put(session_registry.registry_directory() / f"{session}.json", "{}\n")
         put(home / ".claude" / "plans" / f"plan-{index:04d}.md", f"# 計画 {index}\n")
@@ -281,7 +278,7 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
     from agent_toolkit._atk.serve import app as serve_app  # noqa: PLC0415
     from agent_toolkit._atk.serve import config, runtime, state, web_push  # noqa: PLC0415
     from agent_toolkit._atk.serve.plans import views  # noqa: PLC0415
-    from agent_toolkit._atk.wi import background_sync, observation_record, readiness, sync  # noqa: PLC0415
+    from agent_toolkit._atk.wi import background_sync, readiness, sync  # noqa: PLC0415
 
     # 比べる基点の版では、索引が`serve/`にある。基点が移動後の版だけになったら、except側を消す。
     # pyfltr: allow-comment(判断の理由)
@@ -309,7 +306,7 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
             opened.append(os.fspath(args[0]))
 
     sys.addaudithook(observe)
-    calls = {"readiness": 0, "markdown": 0, "plan_scan": 0}
+    calls = {"readiness": 0, "plan_scan": 0}
 
     def count(owner: object, name: str, key: str, counted: Callable[..., bool] = lambda *_args, **_kwargs: True) -> None:
         original = getattr(owner, name)
@@ -322,7 +319,6 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
 
     count(readiness, "calculate_readiness", "readiness")
     count(views, "scan_files", "plan_scan", lambda root, *_args, **_kwargs: root.is_dir())
-    count(vars(observation_record)["_MARKDOWN"], "parse", "markdown")
 
     def recorded(*texts: str) -> int:
         written = timing.read_text(encoding="utf-8") if timing.exists() else ""
@@ -362,7 +358,7 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
                 await until(1, "index-text-preload")
                 await until(1, *synced)
                 before, started, cpu = recorded(*synced), len(opened), time.process_time()
-                calls.update(markdown=0, plan_scan=0)
+                calls["plan_scan"] = 0
                 for _ in range(2):
                     for path in screens:
                         statuses[path] = max(statuses[path], (await client.get(path)).status_code)

@@ -514,11 +514,6 @@ def eligibility(
             f"割当のWIが処理中: {', '.join(busy)}。採否を確定するか、所有が外れた後に回収する"
             "（担当を起動せずにやめる時は、`--discard`で自分が所有するWIをinboxへ戻して回収する）"
         )
-        if (record.get("integration") or {}).get("phase") == "finalized":
-            reason += (
-                "。統合を終えて公開後の観測（延期adopt）だけを待つWIなら、観測担当を記録して割当から外してから回収する"
-                "（`atk lane delete --lane <割当識別子> --handoff-observation <WI>`）"
-            )
         if force:
             if foreign := _lane_records.foreign_leases(record, callers):
                 return WorktreeData([f"割当のWIは、別の会話が所有して処理中: {', '.join(foreign)}"])

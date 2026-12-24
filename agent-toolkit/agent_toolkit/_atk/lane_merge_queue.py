@@ -13,19 +13,16 @@ import subprocess
 import typing
 from collections.abc import Sequence
 
-from agent_toolkit._atk import lane_deferred, lane_merge_preflight, lane_records
+from agent_toolkit._atk import lane_merge_preflight, lane_records, lane_settlement
 from agent_toolkit._atk.merge_queue_settings import settings
 from agent_toolkit._atk.wi import (
     branches,
-    deferred_merge,
     entries,
     entry_index,
     frontmatter,
-    observation_record,
     readiness,
     sync,
     user_comment,
-    waits,
 )
 from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
@@ -132,10 +129,8 @@ def waiting_branches(repository: str, base_branch: str | None) -> list[str]:
 
 
 def _waits(groups: dict[str, list[tuple[str, str, str]]]) -> dict[str, str]:
-    """反映後の観測の期日と、同じ枝で一緒に入る先行は、変更を入れるのを待つ理由ではない。
-    pyfltr: allow-comment(判断の理由)
-    """
-    names = [name for rows in groups.values() for name, _, text in rows if not deferred_merge.observation_only(text)]
+    """同じ枝で一緒に入る先行は、変更を入れるのを待つ理由ではない。 pyfltr: allow-comment(判断の理由)"""
+    names = [name for rows in groups.values() for name, _, _ in rows]
     branch_names = [frozenset(name for name, _, _ in rows) for rows in groups.values()]
     notes = locations.private_notes_root()
     index = entry_index.EntryIndex(notes, cache_path=entry_index.default_cache_path(), verify_content=True, save=False)
@@ -254,8 +249,7 @@ def _verify_merges(tree: pathlib.Path, base: str, candidate: str, heads: set[str
 
 
 def _verify_wis(tree: pathlib.Path, base: str, candidate: str, names: set[str]) -> None:
-    """列から外した変更のcommitが、別の枝に含まれて入ることを防ぐ。 pyfltr: allow-comment(判断の理由)"""
-    traced = lane_deferred.wi_commits(tree, base, candidate)
+    traced = lane_settlement.wi_commits(tree, base, candidate)
     if extra := sorted(traced.keys() - names):
         raise ValueError(
             Check.AUTHORITY.explain(
@@ -378,39 +372,20 @@ def _settle(tree: pathlib.Path, repository: str, base_branch: str, items: Sequen
     if outside := [item["branch"] for item in items if not lane_records.is_ancestor(tree, item["head"], integrated)]:
         raise ValueError(f"統合先に入っていない枝がある: {'、'.join(outside)}")
     names = [name for item in items for name in item["wis"]]
-    observed = [
-        name for name in names if deferred_merge.observation_only(entries.entry_path(notes, name).read_text(encoding="utf-8"))
-    ]
-    adopted = [name for name in names if name not in observed]
     now = datetime.datetime.now().astimezone()
     with sync.local_save(False):
-        if adopted:
+        if names:
             transition_entries(
                 notes,
                 action="adopt",
-                filenames=adopted,
+                filenames=names,
                 now=now,
                 note=f"検証に合格し、{base_branch}へ入った（{integrated[:10]}までに反映）。",
                 actor_is_agent=True,
                 target_repo=repository,
                 local_worktree=tree,
             )
-        if observed:
-            _edit(
-                observed,
-                f"chore: 反映後の観測だけが残る{len(observed)}件の枝の指定を外す",
-                _await_observation,
-            )
-    return {"adopted": adopted, "observing": observed}
-
-
-def _await_observation(data: dict[str, object], body: str) -> tuple[dict[str, object], str]:
-    value = observation_record.read(frontmatter.serialize_frontmatter(data, body))
-    earliest = readiness.applicable_cooldown_until(WI_TYPE_AWI, value.earliest) if value is not None else None
-    existing = readiness.applicable_cooldown_until(WI_TYPE_AWI, data.get("cooldown_until"))
-    if earliest is not None and earliest > datetime.datetime.now(datetime.UTC) and (existing is None or existing < earliest):
-        waits.set_known_deadline(data, earliest.isoformat(), "反映後の観測の再開記録に記載された最も早い時刻")
-    return data, body
+    return {"adopted": names}
 
 
 def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: str) -> dict[str, typing.Any]:
@@ -446,7 +421,7 @@ def _edit(
     subject: str,
     update: typing.Callable[[dict[str, object], str], tuple[dict[str, object], str]],
     *,
-    branch: str | None = None,
+    branch: str,
 ) -> None:
     notes = locations.private_notes_root()
     with sync.DEFAULT_STORAGE.mutation(notes, push_pending=True) as mutation:
@@ -454,7 +429,7 @@ def _edit(
         for name in names:
             path = entries.entry_path(notes, name)
             data, body = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) or ({}, "")
-            if data.get("state") != WI_STATE_INBOX or (branch is not None and data.get("merge_branch") != branch):
+            if data.get("state") != WI_STATE_INBOX or data.get("merge_branch") != branch:
                 raise ActionableError(f"{name}の状態か枝が変わった", next_action="列の一覧を読み直してやり直す")
             data, body = update(dict(data), body)
             for key in WI_MERGE_KEYS:

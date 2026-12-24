@@ -298,23 +298,6 @@ def test_returned_branch_keeps_the_user_comment_readable(queue: _Queue) -> None:
     assert text.index("## 列から戻した変更") < text.index("## ユーザーコメント")
 
 
-def test_observation_waits_after_landing(queue: _Queue) -> None:
-    wi, branch, head = queue.add("first", {"a": "1"})
-
-    def observing(data: dict[str, Any], body: str) -> str:
-        data["observation"] = {"resume": "observe", "commit": head, "earliest": "2099-01-01T00:00:00+09:00"}
-        return body
-
-    _edit_elsewhere(queue.flow, wi, observing)
-    queue.flow.ok("wi", "pull")
-    queue.merge(head)
-    code, out, err = queue.land(branch)
-    assert code == 0, err
-    assert json.loads(out)["observing"] == [wi]
-    data, _ = queue.wi(wi)
-    assert data["state"] == "inbox" and "merge_branch" not in data and str(data["cooldown_until"]).startswith("2099")
-
-
 def _dependent_pair(queue: _Queue) -> tuple[str, str, str, str]:
     lower = queue.add("lower", {"a": "1"})
     base, queue.base = queue.base, lower[2]
@@ -334,18 +317,13 @@ def _depend(queue: _Queue, name: str, *on: str) -> None:
     _edit_elsewhere(queue.flow, name, lambda data, body: data.update(depends_on=list(on)) or body)
 
 
-@pytest.mark.parametrize("observing", [False, True])
-def test_dependency_inside_one_branch_lands_together(queue: _Queue, observing: bool) -> None:
+def test_dependency_inside_one_branch_lands_together(queue: _Queue) -> None:
     lower, upper, branch, head = _dependent_pair(queue)
-    if observing:
-        record = {"resume": "observe", "commit": head, "earliest": "2099-01-01T00:00:00+09:00"}
-        _edit_elsewhere(queue.flow, lower, lambda data, body: data.update(observation=record) or body)
     assert lane_merge_queue.waiting_branches("github.com/test/repo", "main") == [branch]
     queue.merge(head)
     code, out, err = queue.land(branch)
     assert code == 0, err
-    result = json.loads(out)
-    assert (result["adopted"], result["observing"]) == (([upper], [lower]) if observing else ([lower, upper], []))
+    assert json.loads(out)["adopted"] == [lower, upper]
 
 
 @pytest.mark.parametrize("wait", ["other-branch", "not-handed", "cooldown", "cycle"])

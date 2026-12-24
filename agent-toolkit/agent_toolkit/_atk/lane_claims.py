@@ -16,7 +16,7 @@ from agent_toolkit._atk import lane_merge_groups, outcome
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop_state import drain
-from agent_toolkit._atk.wi import branches, deferred_merge, entries, readiness
+from agent_toolkit._atk.wi import branches, entries, readiness
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
@@ -130,9 +130,7 @@ def release(names: collections.abc.Iterable[str], callers: frozenset[str]) -> li
     holders = _lease.current_leases(notes, targets)
     held = set(holders) - set(_lane_records.foreign_holders(targets, callers))
     found, _ = entries.read_named_entries(notes, [(name, name) for name in targets], target_repo=None)
-    returning = sorted(
-        path.name for path, _, text, _, _ in found if path.name in held and not deferred_merge.observation_only(text)
-    )
+    returning = sorted(path.name for path, *_ in found if path.name in held)
     returned: list[str] = []
     for unassigned in (True, False):
         names_to_return = [name for name in returning if (holders[name].session in callers) is unassigned]

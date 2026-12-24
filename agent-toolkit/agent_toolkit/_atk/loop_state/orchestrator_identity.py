@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import pathlib
 import subprocess
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk.loop_state import state_file
@@ -48,6 +48,42 @@ def known_sessions(state: dict[str, Any] | None, state_root: pathlib.Path | None
     return agents_db.with_conversations((value for value in known if isinstance(value, str) and value), state_root)
 
 
+def generations(state: Mapping[str, Any] | None, state_root: pathlib.Path) -> list[tuple[dict[str, Any], tuple[str, ...]]]:
+    rows = (state or {}).get("orchestrators")
+    rows = (
+        [row for row in rows if isinstance(row, dict) and isinstance(row.get("session_id"), str)]
+        if isinstance(rows, list)
+        else []
+    )
+    found = []
+    histories = {
+        name: agents_db.conversation_history(name, state_root)
+        for row in rows
+        if agents_db.is_agent_id(name := row["session_id"])
+    }
+    for index, row in enumerate(rows):
+        name = row["session_id"]
+        if (history := histories.get(name)) is None:
+            found.append((row, (name,)))
+            continue
+        start = history.index(row["conversation_id"]) if row.get("conversation_id") in history else 0
+        following = next((later.get("conversation_id") for later in rows[index + 1 :] if later["session_id"] == name), None)
+        end = history.index(following) if following in history else len(history)
+        found.append((row, tuple(history[start:end])))
+        histories[name] = history[end:]
+    return found
+
+
+def requested_by_current(request: Mapping[str, Any], state: Mapping[str, Any], state_root: pathlib.Path) -> bool:
+    """世代の番号では、記録されるより先に後任が求めた時に、前の世代の求めと見分けられないため、求めた会話で照らす。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if request.get("session_id") != state.get("orchestrator"):
+        return False
+    conversation, rows = request.get("conversation_id"), generations(state, state_root)
+    return conversation is None or bool(rows) and conversation in rows[-1][1]
+
+
 def owner_conversations(session_id: str, state_root: pathlib.Path) -> frozenset[str]:
     directory = supervisor_directory(state_root)
     state = state_file.read(directory)
@@ -69,7 +105,9 @@ def retired_orchestrators(supervisor: str, state_root: pathlib.Path) -> frozense
     if state is None or supervisor != supervisor_of(state):
         return frozenset()
     current = state.get("orchestrator")
-    kept = agents_db.with_conversations([current] if isinstance(current, str) else [], state_root)
+    kept = set()
+    if isinstance(current, str):
+        kept = {current, (agents_db.read(current, state_root) or {}).get("conversation_id")}
     return known_sessions(state, state_root) - {supervisor} - kept
 
 

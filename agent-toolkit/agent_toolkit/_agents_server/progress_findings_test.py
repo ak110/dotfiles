@@ -9,7 +9,7 @@ import pytest
 from agent_toolkit._agents_server import progress_evidence, progress_findings
 from agent_toolkit._atk import lane_records, place
 from agent_toolkit._atk.config_settings import ConfiguredRepository
-from agent_toolkit._atk.wi import lease, listing
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._atk.wi.listing import RepositorySnapshot
@@ -48,9 +48,8 @@ def test_queue_diagnostics_show_only_due_items(tmp_path: pathlib.Path, monkeypat
     monkeypatch.setenv("AI_AGENT", "1")
     now = datetime.datetime.now(datetime.UTC)
     future = (now + datetime.timedelta(days=1)).isoformat()
-    past = (now - datetime.timedelta(days=1)).isoformat()
-    cooling, scheduled, due = (f"20261210-00000{n}-001.md" for n in (1, 2, 3))
-    for name, deadline in ((cooling, None), (scheduled, future), (due, past)):
+    cooling, due = (f"20261210-00000{n}-001.md" for n in (1, 2))
+    for name in (cooling, due):
         here = place.current()
         owner = lease.Owner(
             "abcd" * 4,
@@ -63,13 +62,10 @@ def test_queue_diagnostics_show_only_due_items(tmp_path: pathlib.Path, monkeypat
             here.system,
         )
         metadata = {"type": "awi", "state": "processing", "target_repo": repo, lease.KEY: owner.to_frontmatter()}
-        body = "# WI\n"
-        if deadline is None:
+        if name == cooling:
             metadata["cooldown_until"] = future
-        else:
-            metadata["observation"] = {"resume": "observe", "deadline": deadline}
         path = _write_awi_file(notes, name, target_repo=repo)
-        path.write_text(serialize_frontmatter(metadata, body), encoding="utf-8")
+        path.write_text(serialize_frontmatter(metadata, "# WI\n"), encoding="utf-8")
     git_repository.commit_all(notes, "fixture")
     result = subprocess_diagnostics.run_with_timeout_diagnostics(
         [sys.executable, "-m", "agent_toolkit.atk", "status"],
@@ -82,17 +78,6 @@ def test_queue_diagnostics_show_only_due_items(tmp_path: pathlib.Path, monkeypat
     status = json.loads(result.stdout)
     assert status["repositories"][0]["cooldown"] == 1
     assert [item["wi"] for item in status["attention"] if item["kind"] == "processing_long"] == [due]
-    assert [item["wi"] for item in status["unconfirmed"] if item["source"] == "observation"] == [due]
-    assert [(item["wi"], item["reason"]) for item in status["attention"] if item["kind"] == "observation_deadline"] == [
-        (due, "expired")
-    ]
-
-    snapshot = listing.status_snapshot(notes, None, pull=False)
-    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: progress_evidence.Assignments(complete=True))
-    categories, *_ = progress_findings.collect_progress_findings("fixture", snapshot, now.timestamp(), {})
-    unknown = categories["unconfirmed"].items
-    assert any(due in item for item in unknown)
-    assert all(scheduled not in item for item in unknown)
 
 
 @pytest.mark.parametrize(

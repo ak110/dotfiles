@@ -6,7 +6,7 @@ import pytest
 from pytilpack import modelcheck
 
 from agent_toolkit._atk import lane_merge_queue, lane_records, merge_queue_settings, publisher_gate
-from agent_toolkit._atk.wi import deferred_merge, entries
+from agent_toolkit._atk.wi import entries
 from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 
 _BASE = "base"
@@ -123,7 +123,6 @@ def _install(monkeypatch: pytest.MonkeyPatch, world: _World, *, kill: bool) -> N
         monkeypatch.setattr(lane_merge_queue, name, lambda *_values: None)
     monkeypatch.setattr(publisher_gate, "require_publisher", lambda _repository: None)
     monkeypatch.setattr(entries, "entry_path", lambda _notes, _name: pathlib.Path(__file__))
-    monkeypatch.setattr(deferred_merge, "observation_only", lambda _text: False)
     if kill:
         settle = lane_merge_queue._settle
 

@@ -9,7 +9,8 @@ import json
 import os
 import pathlib
 import sqlite3
-from collections import Counter
+import threading
+from collections import Counter, defaultdict
 from collections.abc import Generator
 from typing import Any, override
 from unittest.mock import AsyncMock, Mock
@@ -28,22 +29,38 @@ from agent_toolkit._agents_server import (
     steward,
     wait_output,
 )
-from agent_toolkit._common import agents_db, agents_db_reads, session_record_paths
+from agent_toolkit._common import (
+    agents_db,
+    agents_db_reads,
+    agents_replacement,
+    agents_replies,
+    session_record_paths,
+    session_registry,
+)
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "") == "all"
 _AGENT = "a2-model"
-_MAX_RUNS = 8
-_UNREAD = ("send-unread", "send-unread-left")
+_MAX_RUNS = 16
+_UNREAD = ("send-unread", "send-unread-left", "send-unclosed")
 _WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
-_TOKENS = ("依頼その1", "依頼その2")
+_TOKENS = ("依頼その1", "依頼その2", "依頼その3", "依頼その4")
+_TWICE = ("renew-twice", "renew-ended")
+_RENEWING = ("renew", "renew-received", "renew-unread", *_TWICE)
+_REPLACING = ("replace", *_RENEWING)
 _OVERRIDE = "モデル設定の上書き: 工程=explore; 指定値=claude:haiku/low; 区分=user_instruction。"
 
 
 class _Killed(BaseException):
     pass
+
+
+@dataclasses.dataclass
+class _Conversation:
+    inherited: list[str] = dataclasses.field(default_factory=list)
+    received: list[str] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass
@@ -62,6 +79,11 @@ class _World:
     received: int = 0
     unanswered: list[str] = dataclasses.field(default_factory=list)
     hidden: bool = False
+    sent: bool = False
+    renewed: bool = False
+    accepted_in: str | None = None
+    conversations: dict[str, _Conversation] = dataclasses.field(default_factory=lambda: defaultdict(_Conversation))
+    wrong: list[str] = dataclasses.field(default_factory=list)
     shown: Counter[tuple[int, str]] = dataclasses.field(default_factory=Counter)
 
     def alive(self) -> None:
@@ -70,9 +92,11 @@ class _World:
 
     def cross(self) -> None:
         self.alive()
-        if not self.arrived and (self.boundary == self.arrives or self.operation == "replace" and self.boundary > self.arrives):
+        if not self.arrived and (
+            self.boundary == self.arrives or self.operation in _REPLACING and self.boundary > self.arrives
+        ):
             self.arrive()
-        if self.operation == "replace" and self.posted is not None:
+        if self.operation in _REPLACING and self.posted is not None:
             self.hidden |= _waiting_replacement_is_hidden()
         if self.boundary == self.kill_at:
             self.boundary += 1
@@ -81,11 +105,25 @@ class _World:
         self.boundary += 1
 
     def arrive(self) -> None:
-        if self.operation == "replace":
-            self.posted = _request_replacement()
+        if self.operation in _RENEWING and not self.sent:
+            self.sent = True
+            with _writes_uncounted(), agents_db.connect() as connection:
+                agents_db.post(connection, _AGENT, "send", {"prompt": _TOKENS[2]})
+        if self.operation in _RENEWING[1:] and _message_waits():
+            return
+        if self.operation == "renew-ended" and self.renewed and _works():
+            return
+        if self.operation in _REPLACING:
+            request = _TOKENS[3 if self.renewed else 1]
+            posted = _request_replacement(request, fresh=self.operation in _RENEWING)
             with _writes_uncounted(), agents_db.connect() as connection:
                 agent = agents_db.agent(connection, _AGENT)
-            self.arrived = self.posted is not None or agent is not None and agent["state"] == "closed"
+            assert agent is not None
+            if posted is not None:
+                self.posted, self.accepted_in = posted, agent["run_id"]
+            again = self.operation in _TWICE and not self.renewed
+            self.renewed |= posted is not None
+            self.arrived = posted is not None and not again or agent["state"] == "closed"
             return
         self.arrived = True
         if self.operation in _WAITS:
@@ -95,6 +133,7 @@ class _World:
             "send-held": ("send", {"prompt": _TOKENS[1]}),
             "send-unread": ("send", {"prompt": _TOKENS[1]}),
             "send-unread-left": ("send", {"prompt": _TOKENS[1]}),
+            "send-unclosed": ("send", {"prompt": _TOKENS[1]}),
             "send": ("send", {"prompt": _TOKENS[1]}),
             "interrupt": ("interrupt", {"timeout": 1.0}),
             "stop": ("interrupt", {"timeout": 1.0, "stop": True}),
@@ -122,9 +161,34 @@ class _World:
         self.alive()
         if runner._CONTINUE in prompt:
             self.finished.clear()
-        self.executed.update(token for text in (prompt, *self.unanswered) for token in _TOKENS if token in text)
+        asked = prompt.partition(_RECEIVED)[0].partition(_INHERITED)[0]
+        self.executed.update(token for text in (asked, *self.unanswered) for token in _TOKENS if token in text)
         self.unanswered.clear()
         self.write("user", prompt)
+
+    def open(self, prompt: str) -> _Conversation:
+        head, _, inherited = prompt.partition(_INHERITED)
+        found = _Conversation(
+            *([token for token in _TOKENS if token in text] for text in (inherited, head.partition(_RECEIVED)[2]))
+        )
+        with _writes_uncounted(), agents_db.connect() as connection:
+            agent = agents_db.agent(connection, _AGENT)
+            assert agent is not None
+            previous = self.conversations[agent["conv_id"]] if agent["conv_id"] is not None else _Conversation()
+            completed = connection.execute(
+                "SELECT 1 FROM messages WHERE kind='result' AND json_extract(body, '$.status')='completed'"
+                " AND dedup_key LIKE '%:' || ?",
+                (agent["conv_id"],),
+            ).fetchone()
+        kept = [] if completed else [*previous.inherited]
+        if found != _Conversation(kept, previous.received):
+            self.wrong.append(
+                f"性質7: 前の会話の追送の、後任への載せ方が違う 載った分={found} 前の会話={previous}"
+                f" 終えた={completed is not None}"
+            )
+        if agent["run_id"] == self.accepted_in and self.accepted_in is not None:
+            self.wrong.append("性質8: 交代を、頼まれる前から動くrunnerが前の版と環境で始めた")
+        return _Conversation([*found.inherited, *found.received])
 
     def write(self, kind: str, text: str) -> None:
         with self.record.open("a", encoding="utf-8") as stream:
@@ -142,18 +206,47 @@ class _World:
         self.unread.clear()
 
 
-def _request_replacement() -> int | None:
+_RECEIVED = agents_replies.unhandled_section([""], []).strip().splitlines()[0]
+_INHERITED = agents_replies.unhandled_section([], [""]).strip().splitlines()[0]
+
+
+def _message_waits() -> bool:
     with _writes_uncounted(), agents_db.connect() as connection:
-        return agents_db.request_replacement(
+        agent = agents_db.agent(connection, _AGENT)
+        waits = connection.execute("SELECT 1 FROM messages WHERE kind='send' AND response IS NULL").fetchone()
+    return agent is not None and agent["state"] != "closed" and waits is not None
+
+
+def _works() -> bool:
+    with _writes_uncounted(), agents_db.connect() as connection:
+        agent = agents_db.agent(connection, _AGENT)
+        return agent is not None and agent["state"] != "closed" and agents_db.has_work(connection, agent)
+
+
+def _launch(prompt: str) -> dict[str, Any]:
+    return {
+        "mode": "explore",
+        "prompt": prompt,
+        "model_type": "claude:haiku/low",
+        "label": "l",
+        "model_override_record": _OVERRIDE,
+        "reply_awaited": False,
+    }
+
+
+def _request_replacement(token: str, *, fresh: bool) -> int | None:
+    with _writes_uncounted(), agents_db.connect() as connection:
+        return agents_replacement.request_replacement(
             connection,
             _AGENT,
-            {"instruction": _TOKENS[1], "reply_awaited": False},
+            _launch(token) if fresh else {"instruction": token, "reply_awaited": False},
             owner_root="root",
             owner_writer="root.json",
             launcher="launcher",
             parent_id=None,
             caller=None,
             plugin_root="/plugin",
+            fresh=fresh,
         )
 
 
@@ -169,21 +262,24 @@ def _waiting_replacement_is_hidden() -> bool:
 
 _transaction = agents_db.transaction
 _world: _World | None = None
+_uncounted = threading.local()
+"""会話の記録は別のスレッドで照会するため、`_world`を外さずスレッドごとに持つ。
+pyfltr: allow-comment(判断の理由)
+"""
 
 
 @contextlib.contextmanager
 def _writes_uncounted() -> Generator[None]:
-    global _world  # noqa: PLW0603 -- 届ける側の書き込みを、止める位置に数えない
-    saved, _world = _world, None
+    saved, _uncounted.active = getattr(_uncounted, "active", False), True
     try:
         yield
     finally:
-        _world = saved
+        _uncounted.active = saved
 
 
 @contextlib.contextmanager
 def _counted_transaction(connection: sqlite3.Connection) -> Generator[sqlite3.Connection]:
-    world = _world
+    world = None if getattr(_uncounted, "active", False) else _world
     if world is not None:
         world.cross()
     with _transaction(connection):
@@ -211,7 +307,7 @@ class _Engine(FakeBackend):
         self.world = world
 
     async def _work(self, session: state.SessionState) -> None:
-        if self.world.operation in _UNREAD:
+        if self.world.operation in (*_UNREAD, "renew-unread"):
             await self._hold_turn(session)
         for _ in range(3):
             await asyncio.sleep(0)
@@ -234,8 +330,13 @@ class _Engine(FakeBackend):
         for _ in range(30 if world.unread else 0):
             await asyncio.sleep(0)
             session.touch()
-        if world.operation == "send-unread" and session.status == "running" and not world.dead:
+        if world.operation != "send-unread-left" and session.status == "running" and not world.dead:
+            self._received(session.session_id, "".join(world.unread))
             world.read_unread()
+
+    def _received(self, session_id: str, text: str) -> None:
+        if _TOKENS[2] in text:
+            self.world.conversations[session_id].received.append(_TOKENS[2])
 
     async def _notify(self) -> None:
         async with self.condition:
@@ -246,12 +347,16 @@ class _Engine(FakeBackend):
 
     @override
     async def start(self, prompt: str, *args: Any, **kwargs: Any) -> state.SessionState:
+        self.world.unread.clear()
+        opened = self.world.open(prompt) if self.world.operation in _RENEWING else _Conversation()
         self.world.deliver(prompt)
         session = await super().start(prompt, *args, **kwargs)
-        if _TOKENS[1] in prompt:
-            del self.sessions[session.session_id]
-            session.session_id = "replaced-session"
-            self.sessions[session.session_id] = session
+        for token, name in ((_TOKENS[1], "replaced-session"), (_TOKENS[3], "renewed-session")):
+            if token in prompt:
+                self.sessions.pop(session.session_id, None)
+                session.session_id = name
+                self.sessions[session.session_id] = session
+        self.world.conversations[session.session_id] = opened
         self._run_turn(session)
         return session
 
@@ -259,6 +364,7 @@ class _Engine(FakeBackend):
     async def resume(self, session_id: str, prompt: Any, *args: Any, **kwargs: Any) -> state.SessionState:
         async def deliver(value: str) -> None:
             self.world.deliver(value)
+            self._received(session_id, value)
 
         self.world.unread.clear()
         await prompt.deliver(deliver)
@@ -268,17 +374,24 @@ class _Engine(FakeBackend):
 
     @override
     async def send_message(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
-        steered = not session.terminal and self.world.operation in _UNREAD
+        steered = not session.terminal and self.world.operation in (*_UNREAD, "renew-unread")
         if steered:
             self.world.alive()
             self.world.unread.append(prompt)
             self.world.received += 1
         else:
             self.world.deliver(prompt)
+            self._received(session.session_id, prompt)
         response = await super().send_message(session, prompt)
         if not steered:
             self._run_turn(session)
         return response
+
+    @override
+    async def close(self) -> None:
+        await super().close()
+        if self.world.operation == "send-unclosed":
+            raise TimeoutError("停止が期限を過ぎた")
 
     @override
     async def interrupt(self, session: state.SessionState) -> None:
@@ -308,14 +421,7 @@ def _create() -> None:
             cwd=str(pathlib.Path.cwd()),
             caller={"environment": dict(os.environ), "cwd": str(pathlib.Path.cwd()), "parent_settings": None},
             plugin_root="/plugin",
-            launch={
-                "mode": "explore",
-                "prompt": _TOKENS[0],
-                "model_type": "claude:haiku/low",
-                "label": "l",
-                "model_override_record": _OVERRIDE,
-                "reply_awaited": False,
-            },
+            launch=_launch(_TOKENS[0]),
             row={
                 "session_id": _AGENT,
                 "turn_seq": 1,
@@ -372,9 +478,12 @@ def _violations(world: _World) -> list[str]:
     for row in messages:
         if row["kind"] not in {"start", "replace", "send"} or row["response"] is None:
             continue
-        token = _TOKENS[1] if row["kind"] == "replace" else json.loads(row["body"])["prompt"]
+        body = json.loads(row["body"])
+        options = body["options"] if row["kind"] == "replace" else body
+        token = options.get("prompt") or options["instruction"]
         if "message" not in (json.loads(row["response"]).get("error") or {}) and world.executed[token] != 1:
             found.append(f"性質2: 受け付けた依頼を実行していない {token}")
+    found += world.wrong
     if world.hidden:
         found.append("性質6: 始まる前の交代を持つ担当が、終わった担当に見えた")
     failed = sum(
@@ -386,13 +495,18 @@ def _violations(world: _World) -> list[str]:
         found.append(f"性質2: 失敗した起動と交代{failed}件を、頼んだ側へ{told}件知らせた")
     if remaining := world.wait():
         found.append(f"性質6: 終わった担当が待機の対象に残った {remaining}")
+    same = Counter((result["turn_seq"], result["agent_message"]) for result in results)
     for result in results:
         times = world.shown[result["turn_seq"], result["agent_message"]]
-        if times == 0 or times > (2 if world.operation == "wait-killed-after-print" else 1):
+        limit = same[result["turn_seq"], result["agent_message"]]
+        if times == 0 or times > (2 if world.operation == "wait-killed-after-print" else limit):
             found.append(f"性質6: turn {result['turn_seq']}の結果を待機が{times}回出力した")
-    if len(results) != len(
-        {(result["turn_seq"], world.operation == "replace" and result["agent_message"]) for result in results}
-    ):
+    ended = [
+        (result["turn_seq"], world.operation in _REPLACING and result["agent_message"])
+        for result in results
+        if world.operation not in _TWICE or result["agent_message"]
+    ]
+    if len(ended) != len(set(ended)):
         found.append("性質3: 同じturnの結果が2つある")
     stopped = world.posted is not None and world.operation in {"interrupt", "stop", "close"}
     refused_start = any(
@@ -403,7 +517,9 @@ def _violations(world: _World) -> list[str]:
         shown = results[-1]["agent_message"] if results else ""
         if missing := [token for token in world.executed if token not in shown]:
             found.append(f"性質3: 実行した依頼の結果が届かない {missing}")
-        if lost := Counter(world.finished) - Counter(result["agent_message"] for result in results):
+        replaced = world.operation in _RENEWING and any(result["status"] == "interrupted" for result in results)
+        lost = Counter(world.finished) - Counter(result["agent_message"] for result in results)
+        if lost and not replaced:
             found.append(f"性質3: 次のturnの前に終わったturnの結果が届かない {sorted(lost)}")
     if agent["state"] not in {"done", "closed"}:
         found.append(f"性質4: runnerなしで{agent['state']}のまま残った")
@@ -437,6 +553,21 @@ def _record_path() -> pathlib.Path:
     return _world.record
 
 
+def _all_accepted_sends(connection: sqlite3.Connection, agent_id: str) -> dict[str, list[int]]:
+    rows = connection.execute(
+        "SELECT * FROM messages WHERE agent_id=? AND kind='send' AND consumed_at IS NOT NULL", (agent_id,)
+    ).fetchall()
+    return {"received": [row["id"] for row in rows if agents_replies.sent_mark(row) == "accepted"], "inherited": []}
+
+
+def _serve_late(original: Any) -> Any:
+
+    async def give_way(self: runner.Runner, message_id: int) -> None:
+        await (original(self, message_id) if self.session is not None else self._replace(message_id))
+
+    return give_way
+
+
 def _is_start(message_id: int) -> bool:
     with agents_db.connect() as connection:
         return agents_db.message(connection, message_id)["kind"] == "start"
@@ -464,6 +595,17 @@ def _nothing(_real: Any) -> Any:
 
 def _only_open_states(_real: Any) -> Any:
     return lambda _connection, selected: selected["state"] in agents_db.OPEN_STATES
+
+
+def _phase_by_state_only(_real: Any) -> Any:
+    return lambda _connection, selected: (
+        session_registry.Phase.RUNNING if selected["state"] in agents_db.OPEN_STATES else session_registry.Phase.ENDED
+    )
+
+
+def _refuse_untaken(_real: Any) -> Any:
+    refusal = {"error": {"message": "担当が止まった"}}
+    return lambda connection, message_id: agents_db.answer(connection, message_id, refusal)
 
 
 MUTANTS = Mutants(
@@ -533,7 +675,7 @@ MUTANTS = Mutants(
             "hide-waiting-replacement",
             "始まる前の交代を持つ担当を、実行中と数えない。",
             "性質6: 始まる前の交代を持つ担当が、終わった担当に見えた",
-            (Swap(agents_db_reads, "working", _only_open_states),),
+            (Swap(agents_db_reads, "phase", _phase_by_state_only),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
         ),
         Mutant(
@@ -542,6 +684,41 @@ MUTANTS = Mutants(
             "を、頼んだ側へ0件知らせた",
             (Swap(agents_db, "_report_failed_opening", _nothing),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[none]",),
+        ),
+        Mutant(
+            "drop-last-turn",
+            "前の会話の最後のturnの追送を、新しい会話の依頼に載せない。",
+            "性質7: 前の会話の追送の、後任への載せ方が違う",
+            (Swap(agents_replacement, "carried", lambda _real: lambda *_arguments: {"received": [], "inherited": []}),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[renew-received]",),
+        ),
+        Mutant(
+            "carry-earlier-generations",
+            "会話の替わり目を見ずに、担当が受け取った全ての追送を載せる。",
+            "性質7: 前の会話の追送の、後任への載せ方が違う",
+            (Swap(agents_replacement, "carried", lambda _real: _all_accepted_sends),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[renew-ended]",),
+        ),
+        Mutant(
+            "refuse-unread-on-replacement",
+            "交代で止めたturnが読まなかった追送を、新しい会話へ渡さずに断る。",
+            "性質2: ",
+            (Swap(agents_db, "untake", _refuse_untaken),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[renew-unread]",),
+        ),
+        Mutant(
+            "fail-on-close",
+            "エンジンの停止が失敗したら、残りを止められるかを見ずに例外で終わる。",
+            "性質5: runnerが例外で終わった",
+            (Swap(runner.Runner, "_stop_engine", lambda _real: lambda self: self.manager.close()),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send-unclosed]",),
+        ),
+        Mutant(
+            "serve-late-replacement",
+            "後から届いた交代を、次のrunnerに任せずに始める。",
+            "性質8: ",
+            (Swap(runner.Runner, "_give_way", _serve_late),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[renew]",),
         ),
     ),
 )
@@ -559,7 +736,7 @@ def _clear() -> None:
     "operation",
     [
         pytest.param(name, marks=HEAVY_SCENARIO_MARKS)
-        for name in ("none", "send", "send-held", *_UNREAD, "replace", "interrupt", "stop", "close", *_WAITS)
+        for name in ("none", "send", "send-held", *_UNREAD, *_REPLACING, "interrupt", "stop", "close", *_WAITS)
     ],
 )
 def test_every_kill_and_arrival_keeps_requests_and_results(
@@ -574,7 +751,7 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
         world.record.touch()
         _clear()
         violations = _run(world)
-        if operation == "replace" and kill_at is None:
+        if operation in _REPLACING and kill_at is None:
             assert world.executed[_TOKENS[1]] == 1, "交代した会話が始まっていない"
         received[0] += world.received
         assert not violations, f"{operation} 届く位置={arrives} 止める位置={kill_at}: {'; '.join(violations)}"
@@ -584,7 +761,14 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
     step = 1 if _EXHAUSTIVE else 5
     total = explore(10_000, None)
     explored = 0
-    for arrives in range(0, total + 1, step) if operation != "none" else (10_000,):
+    if operation == "renew" and not _EXHAUSTIVE:
+        # 起動し直したrunnerが担当を引き受けた直後に届く組は、間引くと外れる。
+        # pyfltr: allow-comment(判断の理由)
+        for kill_at in range(total):
+            explore(kill_at + 2, kill_at)
+            explored += 1
+    arrives_step = step if operation not in _RENEWING[1:] else 5 if _EXHAUSTIVE else 20
+    for arrives in range(0, total + 1, arrives_step) if operation != "none" else (10_000,):
         crossed = explore(arrives, None)
         for kill_at in range(0, crossed, 1 if operation == "none" else step):
             explore(arrives, kill_at)

@@ -12,7 +12,7 @@ from agent_toolkit._atk import lane, lane_publication, lane_records, place, work
 from agent_toolkit._atk.loop import snapshot as loop_snapshot
 from agent_toolkit._atk.wi import lease as wi_lease
 from agent_toolkit._testing import git_repository, wi_entry_files
-from agent_toolkit._testing.lane_integration_support import _integration_args
+from agent_toolkit._testing.lane_integration_support import _integration_args, _skip_adoption
 from agent_toolkit._testing.lane_support import _invoke
 
 _WI_A = "20261216-100000-001.md"
@@ -117,7 +117,6 @@ def test_remote_host_lease_allows_normal_shrink_and_guides_integrate(
 
     (worktree / "feature.txt").write_text("今回の成果\n", encoding="utf-8")
     head = git_repository.commit_all(worktree, f"今回の成果\n\nWI: {_WI_A}")
-    wi_entry_files.append_observation_resume(notes, _WI_A, head)
 
     local_host = wi_lease.host_name()
     _mock_leases(monkeypatch, {_WI_A: ("owner-session", local_host), _WI_B: ("remote-session", "other-host")})
@@ -134,6 +133,7 @@ def test_remote_host_lease_allows_normal_shrink_and_guides_integrate(
     saved = json.loads(record_path.read_text(encoding="utf-8"))
     assert saved["wis"] == [_WI_A]
 
+    _skip_adoption(monkeypatch)
     code, integrated, stderr = _invoke(capsys, *_integration_args(created, repo, head))
     assert code == 0 and integrated["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head

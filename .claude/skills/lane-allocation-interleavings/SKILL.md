@@ -3,7 +3,7 @@ name: lane-allocation-interleavings
 user-invocable: false
 description: >
   レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`・`wi/assignments.py`の番号と上限、割当のWI、排他）、割り当てたWIの着手と返却（`lane_claims.py`）、
-  レーンの仕上がりの取り込み（`lane_submit.py`・`lane_integration.py`）、公開前の照合（`lane_publication.py`・`lane_deferred.py`・`wi/partial_record.py`）、統合工程・入力差替え（`lane_integration_steps.py`・`lane_integration_input.py`・`lane_treatments.py`）、
+  レーンの仕上がりの取り込み（`lane_submit.py`・`lane_integration.py`）、公開前の照合（`lane_publication.py`・`lane_settlement.py`・`wi/partial_record.py`）、統合工程・入力差替え（`lane_integration_steps.py`・`lane_integration_input.py`・`lane_treatments.py`）、
   マージキューの「入れる」（`lane_merge_queue.py`）、作業ツリーの使用判定（`worktree_usage.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、並行する作成・統合・回収・持ち主の交代の全ての順序で、
   WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開、割り当てと処理中の食い違い、列の変更の喪失や二重の採用が起きないかを確かめる時に起動する。
@@ -68,8 +68,6 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   場所と担当の照会結果を差し替え、統合先への書き込みは行わない。
 - `group`: 同じ一時ブランチを指す2件に3件目が加わる時点を、割当の照合（`lane_claims._snapshot`）の前、割当と取り込みの照合（`lane_merge_groups.require_complete`）の間、取り込みの照合後に置く（3通り）。
   不足があれば最初の照合で止め、足りない名前も確かめる。
-  反映後の観測だけを残すWIは組の不足に数えない（`lane_merge_groups.missing`）。
-  この除外は列挙せず、`lane_claims_test.py`の試験で確かめる。
 
 ### マージキュー
 
@@ -112,7 +110,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 次は検査していないか、列挙の外で試験が確かめる。
 
 - 中断した登録（`atk lane delete --suspend`の後）を回収と並行させる順序は検査していない。
-- 観測担当の記録（`lane_records.handoff_observations`）、CI修正の印（`mark_ci_fix`）、返却の記録（`record_returns`）、WIの採否・差し戻し・着手を、回収と並行させるシナリオはない。
+- CI修正の印（`mark_ci_fix`）、返却の記録（`record_returns`）、WIの採否・差し戻し・着手を、回収と並行させるシナリオはない。
 - 途中成果の記録の追記（`atk wi edit`）を照合と並行させるシナリオはない。
 - 上限は固定値へ差し替えるため、系統の解決（`lane_records.registered_branch`）は範囲外である。
   上限の算出は`lane_allocation_test.py`で確かめる。
@@ -121,11 +119,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - WIの採用は、private-notesの同期を伴わない状態の書き換えで表す。
 - 指定した扱いと、扱いを決められないWIの拒否はどのシナリオも通らない。
   条件の全ての組は`lane_treatments_test.py`、混ざったレーンの通しと差し戻したWIの着手し直しは`process_flow_treatments_e2e_test.py`で確かめる。
-- 今回は扱わないWIのcommitと、中身の足りない観測の記録の拒否はどのシナリオも通らない。
-  分岐は`process_flow_deferred_publication_e2e_test.py`の次の2件で確かめる。
-  `test_integration_rejects_commit_of_left_wi`と`test_malformed_observation_record_is_reported_as_deferred_mismatch`である。
-- 延期観測の照合（`wi/deferred_merge.py`）は、部分クローンでは手元のGitオブジェクトだけを読み、replace参照と旧graftsを無視して祖先を判定する。
-  この判定は`lane_deferred_metadata_test.py`で確かめる。
+- 今回は扱わないWIのcommitの拒否はどのシナリオも通らず、`process_flow_treatments_e2e_test.py`の`test_integration_rejects_commit_of_left_wi`で確かめる。
 - 公開済みの系統を複数持つ構成（`lane_integration_published_test.py`）、残ったCLIを持つ構成（`lane_leftover_test.py`）、終わった担当が持つWI（`lane_claims_test.py`）はシナリオにない。
 - 確かめている間にほかの担当がレーンへ足すcommitはシナリオになく、`lane_submit_test.py`の`test_a_commit_added_while_submitting_is_not_integrated`で、mergeの前・mergeの後・検証中の3つの時点を確かめる。
 - 次はシナリオになく、試験で確かめる。
@@ -133,11 +127,11 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   要約と重なる差し戻しは`process_flow_returned_publication_e2e_test.py`、統合の強制終了は`process_flow_e2e_test.py`で確かめる。
 - 別の場所の所有の区別と、他会話リースの縮小・回収・統合・手動統合後の照合は`wi/lease_test.py`と`lane_foreign_lease_test.py`で確かめる。
 - 待ちのあるWI、準備の失敗と縮小での返却は`lane_claims_test.py`で確かめる。
-- 途中成果の記録から照合までは`process_flow_returned_publication_e2e_test.py`、延期は`process_flow_deferred_publication_e2e_test.py`で確かめる。
+- 途中成果の記録から照合までは`process_flow_returned_publication_e2e_test.py`で確かめる。
 - 後続のレーンが統合した後に手前の候補を公開するシナリオはなく、`lane_publish_test.py`と`process_flow_publication_e2e_test.py`で確かめる。
 - 公開のコマンドの工程の順と再開は`lane_publish_test.py`、保存した計画と未保存の計画があるレーンの統合は`lane_integration_plan_test.py`、必須検査の再実行の範囲は`lane_integration_rerun_test.py`で確かめる。
 - 中断したレーンの番号の再利用と旧登録の回収は`lane_recover_reuse_test.py`、未送信のレーンの強制回収は`process_flow_publication_e2e_test.py`で確かめる。
-- WI 1件の処置の区分（`lane_deferred.disposition`）は、どのシナリオも途中成果の宣言を通らないため`lane_disposition_test.py`で確かめる。
+- WI 1件の処置の区分（`lane_settlement.disposition`）は、どのシナリオも途中成果の宣言を通らないため`lane_disposition_test.py`で確かめる。
 - 担当の終了の判定は、`worktree_usage._exited_and_collected`を`session_registry_phase_test.py`、`worktree_activity`を`worktree_usage_test.py`で確かめる。
   `released_delegate_leftovers`と`_orphaned_executors`の区分は試験で確かめていない。
 - 回収した登録の集計（統合の組の識別、共有登録の分離、回収の中断と再試行、強制解放と24時間の保持）は`retired_lane_metrics_test.py`で確かめる。
