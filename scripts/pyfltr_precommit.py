@@ -29,8 +29,7 @@ _COLLECT_TIMEOUT_SECONDS = 600
 # pyfltrの結果キャッシュはtextlintの規則パッケージの更新をキーに含まないため、commit時は使わない。  pyfltr: allow-comment
 FAST_ARGUMENTS = ("run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--no-cache", "--")
 # 既定の-mで外れる印のうち、変わった試験にあれば統合時に実行する印の式。  pyfltr: allow-comment
-# live_agentsは実backendを使うため除く。  pyfltr: allow-comment
-_MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
+_MARKED_EXPRESSION = "browser or perf_controls"
 # 候補のCIが`browser`・`perf_controls`の印の試験を実行する場所。ほかの場所の試験はどのjobも実行しない。  pyfltr: allow-comment
 _CI_MARKED_TESTS = ("agent-toolkit/agent_toolkit/_atk/serve/", "agent-toolkit/agent_toolkit/perf_regression_controls_test.py")
 # 変更していないファイルとの関係（重複、呼び出し元の型）を見るため、作業ツリー全体へかける検査。  pyfltr: allow-comment
@@ -391,7 +390,6 @@ def _run_marked_tests(root: pathlib.Path, executable: str, excluded: list[str], 
     """既定の`-m`で外れる`browser`・`perf_controls`の試験を、変わった試験にあれば印を含めて実行する。
 
     importで選ぶ試験の画面試験・性能の試験は、developへのpush後のCIの`browser-e2e`と`perf_controls`が実行する。
-    `live_agents`は実backendを使うため実行しない。
     pyfltr: allow-comment
     """
     if not (targets := _marked_tests(root, paths, label=label)):
@@ -405,7 +403,6 @@ def _marked_tests(root: pathlib.Path, paths: list[str], *, label: str) -> list[s
     tests = [path for path in paths if path.endswith("_test.py") and _mentions_marks(pathlib.Path(path))]
     if not tests:
         return []
-    # 式は収集と実行の両方に使い、実backendの試験を実行しない。  pyfltr: allow-comment
     collected = _collected_files(root, tests, [f"-m={_MARKED_EXPRESSION}"])
     # 収集の失敗（時間切れ・異常終了）は該当なしと区別し、統合時検証の失敗とする。  pyfltr: allow-comment
     if collected is None:
