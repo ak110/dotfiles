@@ -415,12 +415,6 @@ def guard(
     return verify_upstream
 
 
-def _reaches_supervisor(environment: Mapping[str, str], supervisor: str) -> bool:
-    own = delegated_session.current_conversation_session_id(environment)
-    parent = delegated_session.owner_session_id(environment)
-    return launched_from([session for session in (own, parent) if session], frozenset({supervisor}))
-
-
 def launched_from(sessions: Iterable[str], targets: frozenset[str]) -> bool:
     for start in sessions:
         if start in targets:

@@ -37,26 +37,8 @@ def journal_path(root_session_id: str, state_root: pathlib.Path | None = None) -
     return shared_layout.status_directory(root_session_id, state_root) / DIRECTORY_NAME / FILE_NAME
 
 
-def is_journal_path(path: pathlib.Path) -> bool:
-    return (
-        path.name == FILE_NAME
-        and path.parent.name == DIRECTORY_NAME
-        and shared_layout.valid_session_id(path.parent.parent.name)
-        and path.parent.parent.parent.name == "agents-server"
-    )
-
-
 def reference(path: pathlib.Path, seq: int) -> str:
     return f"{path}#{seq}"
-
-
-def parse_reference(value: object) -> tuple[pathlib.Path, int] | None:
-    if not isinstance(value, str):
-        return None
-    path, marker, seq = value.rpartition("#")
-    if not marker or not seq.isdigit() or not pathlib.Path(path).is_absolute():
-        return None
-    return pathlib.Path(path), int(seq)
 
 
 def end_key(session_id: str, end: tuple[int, str] | None) -> str:
