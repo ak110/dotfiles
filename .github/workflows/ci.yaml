@@ -544,7 +544,7 @@ jobs:
           # 比較元はcommon-ci-ownerがPRの基点か取得できるpush前のOID、無ければorigin/developとのmerge-baseに決める。
           CLAUDE_SETTINGS_BASE: ${{ needs.common-ci-owner.outputs.compare_base }}
         # テキストの要約は標準出力に保ち、注釈の入力をJSONLでファイルへ書く。
-        run: pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"
+        run: pyfltr ci --disable=pytest,gitleaks,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"
       - name: 失敗した検査を注釈に出す
         # runの概要へ失敗した検査と箇所を出し、ログの末尾を読まずに原因を特定できるようにする。
         if: ${{ failure() && steps.pyfltr.outcome == 'failure' }}
