@@ -404,28 +404,20 @@ async def test_continuing_failures_do_not_create_another_request(
             "hint": "atk wi process-loop logs（前景起動では起動元の端末）で止まった理由を確かめる",
         },
         "send": {
-            "reason": "send_failed",
+            "reason": "OSError",
             "since": now - 600,
             "notified": False,
             "label": "オーケストレーターへの送信",
             "show_reason": False,
             "last": now - 60,
         },
-        "wake_receipt": {
-            "reason": "配送の成否を確定できない",
-            "since": now - 1800,
-            "logged": True,
-            "label": "起こしの受理照会",
-            "last": now - 60,
-            "hint": "配送IDを次の点検で確認する",
-        },
         "wake_release": {
-            "reason": "終了と解放を確定できない",
+            "reason": "破棄できたか確かめられない",
             "since": now - 1800,
             "logged": True,
-            "label": "前任の書き込みの解放確認",
+            "label": "前任オーケストレーターの破棄",
             "last": now - 60,
-            "hint": "前任の正式な終了を次の点検で確認する",
+            "hint": "次の点検で破棄し直す",
         },
     }
     state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
