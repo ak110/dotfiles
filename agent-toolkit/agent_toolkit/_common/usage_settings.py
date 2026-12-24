@@ -27,8 +27,8 @@ def context_id() -> str:
 
 def read_metadata(engine: str) -> dict[str, Any]:
     key = f"{context_id()}:{engine}"
-    if engine == "codex" and (metadata := usage_observation.read_codex_metadata(key)) is not None:
-        return metadata
+    if engine == "codex":
+        return usage_observation.read_codex_metadata(key)
     return read_settings().get("metadata", {}).get(key, {})
 
 

@@ -1,10 +1,8 @@
 import argparse
 import datetime
-import json
 import time
 import types
 import zoneinfo
-from dataclasses import asdict
 from typing import Any
 
 import pytest
@@ -183,8 +181,7 @@ def test_weekly_completion_alias_covers_the_whole_legacy_interval(monkeypatch, d
         time.tzset()
 
 
-@pytest.mark.parametrize("legacy_json", [False, True])
-def test_latest_observation_controls_start_after_a_reset_correction(monkeypatch, tmp_path, legacy_json):
+def test_latest_observation_controls_start_after_a_reset_correction(monkeypatch, tmp_path):
     first = datetime.datetime(2026, 1, 9, 2, tzinfo=datetime.UTC)
     corrected = first + datetime.timedelta(hours=1)
     _clock(monkeypatch, first.timestamp())
@@ -195,14 +192,8 @@ def test_latest_observation_controls_start_after_a_reset_correction(monkeypatch,
         usage_observation.QuotaWindow("claude", "active", "weekly_all", 15, reset.timestamp(), last + index, contract="max")
         for index, reset in enumerate((first, corrected))
     ]
-    if legacy_json:
-        (tmp_path / "usage-observations.json").write_text(
-            json.dumps({"observations": [{"window": asdict(window)} for window in windows], "latest": {}}),
-            encoding="utf-8",
-        )
-    else:
-        usage_observation.observe([windows[0]])
-        usage_observation.observe([windows[1]])
+    for window in windows:
+        usage_observation.observe([window])
     assert weekly_schedule.latest_scheduled_slot(first + datetime.timedelta(hours=12, minutes=30)) is None
     assert weekly_schedule.latest_scheduled_slot(corrected + datetime.timedelta(hours=12)) == corrected + datetime.timedelta(
         hours=12

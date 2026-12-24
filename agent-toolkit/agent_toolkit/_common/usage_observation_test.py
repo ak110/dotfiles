@@ -1,7 +1,5 @@
 import json
 import sqlite3
-import subprocess
-import sys
 import threading
 from contextlib import contextmanager
 from dataclasses import replace
@@ -89,58 +87,6 @@ def test_observe_work_does_not_scan_dense_history(tmp_path, monkeypatch, count):
     assert len(subject.snapshot(include_history=True)["history"]) == min(10000, max(count, 3) + 1)
 
 
-@pytest.mark.parametrize("marker_written", [False, True])
-def test_migration_recovered_in_other_process(tmp_path, monkeypatch, marker_written):
-    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
-    path = tmp_path / "usage-observations.json"
-    payload = {
-        "window": {
-            "engine": "claude",
-            "account": "old",
-            "window_id": "weekly",
-            "used_percent": 10,
-            "resets_at": 6000,
-            "observed_at": 100,
-            "scope": "all",
-            "contract": "plan",
-        },
-        "identity": ["claude", "old", "weekly", "all", 100],
-        "setting": "s",
-        "rate": None,
-        "mixed": False,
-    }
-    source = {"observations": [payload], "latest": {"old": payload}, "mixed": False}
-    path.write_text(json.dumps(source), encoding="utf-8")
-    (tmp_path / "usage-settings.json").write_text(
-        json.dumps({"metadata": {"context:codex": {"reset_available_count": 1}}}), encoding="utf-8"
-    )
-    code = """
-import os, sys
-from pathlib import Path
-from agent_toolkit._common import usage_observation as store
-store.state_dir = lambda: Path(sys.argv[1])
-write = store.atomic_write
-def interrupted(*args, **kwargs):
-    if sys.argv[2] == "True":
-        write(*args, **kwargs)
-    os._exit(42)
-store.atomic_write = interrupted
-store.observe([])
-"""
-    crashed = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(marker_written)], check=False)
-    assert crashed.returncode == 42
-    assert (json.loads(path.read_text("utf-8")) != source) is marker_written
-    assert subject.snapshot(include_history=True)["history"] == [payload["window"]]
-    monkeypatch.setattr(subject.time, "time", lambda: 300.0)
-    subject.observe([subject.QuotaWindow("codex", "new", "codex:secondary", 50, 6000, 300)])
-    assert [row["engine"] for row in subject.snapshot(include_history=True)["history"]] == ["claude", "codex"]
-    assert subject.read_codex_metadata("context:codex") == {"reset_available_count": 1}
-    (tmp_path / "usage-settings.json").write_text(
-        json.dumps({"metadata": {"context:codex": {"reset_available_count": None}}}), encoding="utf-8"
-    )
-    assert subject.read_codex_metadata("context:codex") == {"reset_available_count": 1}
-
-
 def test_invalid_percent(tmp_path, monkeypatch):
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     subject.observe([subject.QuotaWindow("codex", "a", "w", float("nan"), None, 100)])
@@ -197,23 +143,25 @@ def test_reads_during_first_creation_see_no_database(tmp_path, monkeypatch):
     2026-12-17の範囲試験で、作成中のDBを読み取り側が開き「no such table: latest」で担当がfailedになった。
     """
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    building = tmp_path / "usage-observations.sqlite3.creating"
+    building.write_text("前の作成が途中で止まった残り", encoding="utf-8")
     seen: list[object] = []
-    set_value = subject._set_value  # noqa: SLF001
+    replace_file = subject.os.replace
 
-    def reading_during_creation(db, name, value):
-        set_value(db, name, value)
-        if not seen:
+    def reading_before_completion(source, target):
+        if target == tmp_path / "usage-observations.sqlite3":
             seen.append(subject.read_credit_shortage("claude"))
+            seen.append(subject.snapshot()["windows"])
             with subject.allocation_database(tmp_path, write=False) as reader:
                 seen.append(reader)
-            seen.append(sorted(path.name for path in tmp_path.glob("*.sqlite3")))
+        replace_file(source, target)
 
-    monkeypatch.setattr(subject, "_set_value", reading_during_creation)
+    monkeypatch.setattr(subject.os, "replace", reading_before_completion)
     subject.record_credit_shortage("claude", 100.0)
 
-    assert seen == [None, None, []]
+    assert seen == [None, [], None]
     assert subject.read_credit_shortage("claude") == 100.0
-    assert not (tmp_path / "usage-observations.sqlite3.migrating").exists()
+    assert not building.exists()
 
 
 def test_snapshot_without_history_does_not_scan_dense_history(tmp_path, monkeypatch):
