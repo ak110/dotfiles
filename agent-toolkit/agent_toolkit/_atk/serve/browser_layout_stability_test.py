@@ -27,6 +27,8 @@ from agent_toolkit._testing.serve_browser_sessions_support import _show_all_even
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _CountedRoute,
+    _pause_clock,
+    _step_read_retry,
     _wait_read_retry,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
@@ -294,19 +296,21 @@ async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _S
     pattern = "**/api/sessions/detail?*"
     failing = _CountedRoute(lambda route: route.fulfill(status=503, json={"error": "一時失敗"}))
     await page.route(pattern, failing)
+    await _pause_clock(page)
     await page.locator('#sessions .session-item[data-engine="codex"]').click()
-    await _wait_read_retry(lambda: failing.count, count=1)
+    await _step_read_retry(page, lambda: failing.count, count=1)
     await playwright.async_api.expect(page.locator("#detail .inline-loading")).to_be_visible()
     await playwright.async_api.expect(page.locator("#session-search")).not_to_be_focused()
     assert not await facts.text_content()
     loading = await element_boxes(fixed, key_attribute="id")
-    await _wait_read_retry(lambda: failing.count)
+    await _step_read_retry(page, lambda: failing.count)
     alert = page.locator("#update-status")
     await playwright.async_api.expect(alert).to_contain_text("セッションの詳細を取得できません。")
     assert not await facts.text_content()
     await page.unroute(pattern, failing)
     async with _held(page, pattern) as held:
         await alert.get_by_role("button", name="再取得").click()
+        await page.clock.run_for(100)
         await held.wait()
         assert not await facts.text_content()
     await playwright.async_api.expect(page.locator("#detail .event").first).to_be_visible()

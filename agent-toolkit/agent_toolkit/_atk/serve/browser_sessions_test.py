@@ -22,6 +22,8 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _hold_route,
     _isolate_screen_server,
+    _pause_clock,
+    _step_read_retry,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -736,7 +738,7 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
 async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenHarness, width: int, failure: str) -> None:
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
-    await page.clock.install()
+    await _pause_clock(page)
     await page.route("**/api/sessions/events", lambda route: route.fulfill(content_type="text/event-stream", body=""))
     host = "test-offline-peer"
     attempts = 0
@@ -771,9 +773,10 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
     try:
         await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
         expect = playwright.async_api.expect
+        await _step_read_retry(page, lambda: attempts, count=1)
         await expect(page.locator(".session-item").first).to_be_visible()
         if failure == "temporary":
-            await page.clock.run_for(1_600)
+            await _step_read_retry(page, lambda: attempts)
             notice = page.locator("#update-status")
             await expect(notice).to_contain_text(host)
             await expect(notice.get_by_role("button", name="再取得")).to_be_visible()

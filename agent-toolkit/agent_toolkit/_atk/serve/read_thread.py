@@ -5,6 +5,7 @@ import os
 import threading
 from collections.abc import Callable
 
+THREAD_NAME = "atk-serve-read"
 _SLOTS = threading.BoundedSemaphore(min(32, (os.process_cpu_count() or 1) + 4))
 
 
@@ -26,7 +27,7 @@ async def run[**P, R](function: Callable[P, R], /, *args: P.args, **kwargs: P.kw
         await asyncio.sleep(0.025)
     result.add_done_callback(lambda _: _SLOTS.release())
     try:
-        threading.Thread(target=invoke, daemon=True, context=contextvars.copy_context()).start()
+        threading.Thread(target=invoke, name=THREAD_NAME, daemon=True, context=contextvars.copy_context()).start()
     except BaseException:
         result.cancel()
         raise

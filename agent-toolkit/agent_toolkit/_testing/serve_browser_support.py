@@ -89,6 +89,21 @@ async def _wait_read_retry(*attempts: Callable[[], int], count: int = 2) -> None
         await asyncio.sleep(0.02)
 
 
+async def _pause_clock(page: playwright.async_api.Page) -> None:
+    """`page.clock.install()`だけでは時計が実時間で進み、確認や操作が負荷で遅れると、先に次の再取得が始まる。
+    過ぎた時刻には止められないため、設置の遅れより長い余裕を取る。 pyfltr: allow-comment(外部制約)
+    """
+    await page.clock.install()
+    await page.clock.pause_at(datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=10))
+
+
+async def _step_read_retry(page: playwright.async_api.Page, attempts: Callable[[], int], *, count: int = 2) -> None:
+    """再取得の予約は前の応答の後に入るため、まとめて進めると、予約の前に時間だけが過ぎる。 pyfltr: allow-comment(判断の理由)"""
+    while attempts() < count:
+        await page.clock.run_for(100)
+        await asyncio.sleep(0.02)
+
+
 async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
     await page.add_init_script(
         """(() => {

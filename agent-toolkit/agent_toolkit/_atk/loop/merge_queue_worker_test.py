@@ -8,8 +8,13 @@ import pytest
 from agent_toolkit._atk import lane_merge_queue, merge_queue_settings
 from agent_toolkit._atk.loop import merge_queue_worker as worker
 from agent_toolkit._atk.loop import supervisor_records
+from agent_toolkit._atk.wi import listing_candidates
+from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
 
 _REPO = "github.com/test/repo"
+
+
+_CONFIG = '[tool.agent-toolkit.merge-queue]\nverification = ["check"]\nguide = "guide.md"\n'
 
 
 class _World:
@@ -23,7 +28,7 @@ class _World:
         self.ops.info.return_value = supervisor_records.SessionInfo("running")
         monkeypatch.setattr(worker.publication_scope, "repositories", lambda: {_REPO: {"path": "/repo"}})
         monkeypatch.setattr(worker.publisher, "get_publisher", lambda _name: self.owner)
-        monkeypatch.setattr(worker, "_base_branch", lambda _name: "develop")
+        monkeypatch.setattr(worker.publication_scope, "merge_target", lambda _name: "develop")
         monkeypatch.setattr(lane_merge_queue, "waiting_branches", lambda _name, _branch: list(self.waiting))
         monkeypatch.setattr(worker.publication_scope, "merge_queue_of", lambda _name: self.config and ("develop", self.config))
 
@@ -84,6 +89,28 @@ def test_worker_is_followed_to_its_end_after_the_publisher_moves(world: _World) 
     assert worker.active(world.directory) == [] and world.started == 1
 
 
+def test_worker_refused_while_full_is_requested_again_until_it_starts(world: _World) -> None:
+    started = world.ops.start.side_effect
+    world.ops.start.side_effect = lambda _key, _arguments: supervisor_records.Launch("full")
+    for _ in range(75):
+        world.advance()
+    assert world.started == 75 and not world.notes and worker.active(world.directory) == []
+    world.ops.start.side_effect = started
+    world.advance()
+    assert worker.active(world.directory) == [_REPO]
+    assert len({call.args[0] for call in world.ops.start.call_args_list}) == 1
+
+
+@pytest.mark.parametrize("draining", [False, True])
+def test_worker_refused_while_full_does_not_start_when_it_is_no_longer_needed(world: _World, draining: bool) -> None:
+    world.ops.start.side_effect = lambda _key, _arguments: supervisor_records.Launch("full")
+    world.advance()
+    if not draining:
+        world.waiting = []
+    world.advance(draining=draining)
+    assert world.started == 1 and worker.active(world.directory) == []
+
+
 def test_accepted_launch_is_followed_while_draining(world: _World) -> None:
     started = world.ops.start.side_effect
     world.ops.start.side_effect = lambda _key, _arguments: supervisor_records.Launch("pending", None)
@@ -142,3 +169,39 @@ def test_unreadable_queue_is_reported_without_stopping(world: _World, monkeypatc
     for _ in range(20):
         world.advance()
     assert len(world.notes) == 1 and "読めないWI" in world.notes[0]
+
+
+@pytest.mark.parametrize("state", ["tracked", "untracked", "unused"])
+def test_target_comes_from_the_tracked_branch_when_no_line_is_registered(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    text = "" if state == "unused" else _CONFIG
+    origin = init_repository(
+        tmp_path / "origin", initial_branch="master", files={"pyproject.toml": text}, commit_message="master"
+    )
+    run_git(origin, "checkout", "-q", "-b", "develop")
+    (origin / "pyproject.toml").write_text(text.replace("guide.md", "develop.md"), encoding="utf-8")
+    (origin / "added").touch()
+    commit_all(origin, "develop")
+    run_git(origin, "checkout", "-q", "master")
+    repo = tmp_path / "repo"
+    run_git(tmp_path, "clone", "-q", str(origin), str(repo))
+    run_git(repo, "checkout", "-q", *(["develop"] if state == "tracked" else ["--no-track", "-b", "develop", "origin/develop"]))
+    entry = {"path": str(repo), "process_loop": True}
+    monkeypatch.setattr(worker.publication_scope.config_settings, "repository_settings", lambda **_: {_REPO: entry})
+    monkeypatch.setattr(worker.publication_scope.branches, "registry", dict)
+    monkeypatch.setattr(worker.publisher, "get_publisher", lambda _name: worker.publisher.here())
+    monkeypatch.setattr(lane_merge_queue, "waiting_branches", lambda _name, _branch: ["handoff/a"])
+    directory = tmp_path / "state"
+    directory.mkdir()
+    ops, notes = Mock(), []
+    ops.start.return_value = supervisor_records.Launch("started", "s")
+    ops.info.return_value = supervisor_records.SessionInfo("running")
+    for minute in range(20):
+        worker.advance(directory, ops, 1000.0 + 60 * minute, lambda _ident, text: notes.append(text))
+    assert ops.start.call_count == int(state == "tracked")
+    if state == "tracked":
+        prompt = ops.start.call_args.args[1]["prompt"]
+        assert "列にある変更をdevelopへ入れる" in prompt and str(repo / "develop.md") in prompt
+    assert listing_candidates.publishable_here(_REPO) is (state == "unused")
+    assert [("統合先を決められない" in note) for note in notes] == ([True] if state == "untracked" else [])

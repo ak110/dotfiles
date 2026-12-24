@@ -22,6 +22,8 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
+    _pause_clock,
+    _step_read_retry,
     press_usage_refresh,
     retry_pressed,
     watch_retry_presses,
@@ -439,9 +441,11 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
 
     await page.route("**/api/usage/refresh", hold_refresh)
     await screen_harness.prepare_values()
+    await _pause_clock(page)
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     banner = page.locator("#update-status")
+    await _step_read_retry(page, lambda: attempts)
     await expect(banner).to_contain_text("利用枠を取得できません。")
     assert attempts == 2
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
@@ -469,6 +473,8 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
         await expect(links).to_be_focused()
     finally:
         release.set()
+    # 結果の通知は次の描画で読むため、時計を止めたままでは反映されない。 pyfltr: allow-comment(判断の理由)
+    await page.clock.resume()
     await expect(banner).to_be_hidden()
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_be_enabled()
     await expect(links).to_be_focused()
@@ -615,17 +621,18 @@ async def test_displayed_failure_clears_by_periodic_refresh_after_recovery(
     page = screen_harness.page
     await page.route("**/api/usage/payg-budget", lambda route: route.fulfill(json={}))
     await page.route("**/api/usage/exchange-rate", lambda route: route.fulfill(json={"rate": None}))
-    await page.clock.install()
+    await _pause_clock(page)
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     banner = page.locator("#update-status")
-    await page.clock.fast_forward(1800)
+    await _step_read_retry(page, lambda: attempts)
     await expect(banner).to_contain_text("利用枠を取得できません。")
     assert attempts == 2
     recovered = True
     screen_harness.observations.request("local-usage")
     await page.clock.fast_forward(300_000)
+    await page.clock.resume()
     await expect(banner).to_be_hidden()
     await expect(page.locator("#screen-usage").get_by_role("button", name="再取得", exact=True)).to_be_enabled()
     assert attempts == 3

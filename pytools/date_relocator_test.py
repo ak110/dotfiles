@@ -37,3 +37,14 @@ def test_exit_code_zero_without_failure(tmp_path: pathlib.Path, monkeypatch: pyt
 
     assert _run_main(monkeypatch, str(target)) == 0
     assert (tmp_path / "photos-202601" / "a.jpg").exists()
+
+
+def test_same_name_keeps_both_files_and_fails(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = _make_target(tmp_path)
+    existing = tmp_path / "photos-202601" / "a.jpg"
+    existing.parent.mkdir()
+    existing.write_bytes(b"old")
+
+    assert _run_main(monkeypatch, str(target)) == 1
+    assert (target / "a.jpg").read_bytes() == b"x"
+    assert existing.read_bytes() == b"old"

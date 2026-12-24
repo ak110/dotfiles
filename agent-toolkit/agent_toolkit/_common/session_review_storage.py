@@ -85,6 +85,7 @@ class _BatchFields(TypedDict):
     hostname: NotRequired[str]
     launcher: NotRequired[Mapping[str, object] | None]
     launch_id: NotRequired[str | None]
+    line_ids: NotRequired[list[str]]
 
 
 class BatchInput(_BatchFields):

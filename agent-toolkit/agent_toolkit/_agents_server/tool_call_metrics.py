@@ -16,8 +16,9 @@ lazy from agent_toolkit._agents_server import plugin_root
 FILE_NAME = "agents-server-tool-calls.jsonl"
 _MAX_BYTES = 32 * 1024 * 1024
 
+# quota_exhaustedは全候補が利用枠で外れた`start`、fullは満員で断った`start`で、障害ではない。 pyfltr: allow-comment(判断の理由)
 type Result = typing.Literal[
-    "success", "invalid_input", "authorization_denied", "cancelled", "waiting", "quota_exhausted", "unexpected_error"
+    "success", "invalid_input", "authorization_denied", "cancelled", "waiting", "quota_exhausted", "full", "unexpected_error"
 ]
 type InputError = typing.Literal["unknown_tool", "missing_required", "type_mismatch", "other"]
 

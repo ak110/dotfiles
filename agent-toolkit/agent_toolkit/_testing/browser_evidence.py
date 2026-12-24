@@ -20,7 +20,7 @@ from _pytest.terminal import TerminalReporter
 
 from agent_toolkit._atk.managed_temp.paths import is_link
 from agent_toolkit._common import private_directory, storage_locations
-from agent_toolkit._testing import browser_fonts, isolation, serve_browser_transport
+from agent_toolkit._testing import browser_fonts, isolation, network_isolation, serve_browser_transport
 
 _BROWSER_REPORTS = pytest.StashKey[dict[str, pytest.TestReport]]()
 _BROWSER_EVIDENCE = pytest.StashKey[pathlib.Path]()
@@ -82,7 +82,7 @@ def root_for_session(pytestconfig: pytest.Config) -> pathlib.Path:
         root.mkdir(parents=True, exist_ok=True)
         return root
     uid = os.geteuid() if os.name == "posix" else None
-    prefix = f"atk-browser-evidence-{uid}" if uid is not None else "atk-browser-evidence"
+    prefix = f"atk-browser-evidence-{network_isolation.host_uid()}" if uid is not None else "atk-browser-evidence"
     root = pathlib.Path(tempfile.gettempdir()).resolve() / prefix
     root.mkdir(mode=private_directory.MODE, exist_ok=True)
     metadata = root.lstat()
@@ -128,13 +128,17 @@ def _browser_evidence_root_fixture(request: pytest.FixtureRequest) -> pathlib.Pa
     return root_for_session(request.config)
 
 
+def fonts_root() -> pathlib.Path:
+    return browser_fonts.cache_root(
+        storage_locations.user_directory("XDG_CACHE_HOME", ".cache", isolation.build_host_environ())
+    )
+
+
 @pytest_asyncio.fixture(scope="session", loop_scope="session", name="shared_serve_browser")
 async def _shared_serve_browser_fixture() -> Any:
     launch: dict[str, Any] = {"ignore_default_args": ["--hide-scrollbars"]}
     if sys.platform.startswith("linux"):
-        fonts = browser_fonts.cache_root(
-            storage_locations.user_directory("XDG_CACHE_HOME", ".cache", isolation.build_host_environ())
-        )
+        fonts = fonts_root()
         browser_fonts.ensure(fonts)
         launch["env"] = browser_fonts.chromium_environment(fonts)
     async with playwright.async_api.async_playwright() as instance:

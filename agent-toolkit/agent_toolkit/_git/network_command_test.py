@@ -5,7 +5,7 @@ import pytest
 
 from agent_toolkit._common import network_retry
 from agent_toolkit._git import command
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, git_sync_support
 
 
 @pytest.mark.parametrize(
@@ -13,6 +13,8 @@ from agent_toolkit._testing import git_repository
     [
         ("fetch", b"Connection reset by peer", None, 3),
         ("fetch", b"Permission denied (publickey)", None, 1),
+        ("fetch", b" ! 51c974e..04b878f  main -> origin/main  (unable to update local ref)", None, 3),
+        ("fetch", b" ! [rejected]  v1 -> v1  (would clobber existing tag)", None, 1),
         ("pull", b"Connection reset by peer", None, 3),
         ("pull", b"Connection reset by peer", "head", 1),
         ("pull", b"Connection reset by peer", "rebase", 1),
@@ -122,3 +124,41 @@ def test_retry_preserves_whole_deadline_after_head_probe_or_lock_recovery(tmp_pa
         command.run([verb], cwd=tmp_path, timeout=8, capture_output=True, env={"GIT_SSH_COMMAND": "ssh"})
     assert error.value.timeout == 8
     assert transfers == pytest.approx([8.0, 0.1] if inspection_seconds < 8 else [8.0])
+
+
+@pytest.mark.parametrize(
+    ("interference", "options", "attempts"),
+    [
+        ("advance", [], 2),
+        ("advance", ["--quiet"], 2),
+        ("advance", ["--atomic"], 2),
+        ("released", [], 2),
+        ("held", [], 1),
+    ],
+)
+def test_fetch_retries_after_losing_the_ref_race(tmp_path, monkeypatch, interference, options, attempts):
+    monkeypatch.setenv("GIT_DEFAULT_REF_FORMAT", "files")
+    remote = git_repository.init_repository(tmp_path / "remote", initial_branch="main", files={"seed": "1"}, commit_message="1")
+    repo = tmp_path / "repo"
+    git_repository.run_git(tmp_path, "clone", "--quiet", str(remote), str(repo))
+    (remote / "seed").write_text("2", encoding="utf-8")
+    advanced = git_repository.commit_all(remote, "2")
+    log = git_sync_support.interfere_with_fetch(repo, advanced, interference)
+    lock = repo / ".git/refs/remotes/origin/main.lock"
+    recover = command.stale_lock.recover_after_failure
+
+    def recover_after_interference(*args, **kwargs):
+        if interference == "held":
+            return command.stale_lock.Recovery(False)
+        lock.unlink(missing_ok=True)
+        return recover(*args, **kwargs)
+
+    retry = network_retry.retry_call
+    monkeypatch.setattr(network_retry, "retry_call", lambda op, **kwargs: retry(op, initial_delay=0.001, **kwargs))
+    monkeypatch.setattr(command.stale_lock, "recover_after_failure", recover_after_interference)
+    result = command.run(["fetch", *options], cwd=repo, capture_output=True)
+
+    assert log.read_text(encoding="utf-8").split() == ["fetch"] * attempts
+    assert (result.returncode == 0) is (attempts == 2), result.stderr
+    if attempts == 2:
+        assert git_repository.git_output(repo, "rev-parse", "origin/main") == advanced

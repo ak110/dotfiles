@@ -416,7 +416,7 @@ def test_extractor_runtimes_match_supported_engines() -> None:
 def test_long_assistant_text_is_clipped_but_keeps_improvement_note(tmp_path: pathlib.Path) -> None:
     body = "本文" * 1500
     note = "気付いた改善点: メインの改善点。"
-    texts = [body, body + "\n" + note]
+    texts = [body, body + "\n" + note, body + "\n気付いた改善点:\n- 一つ目\n  - 詳細\n- 二つ目\n\n終わり"]
     transcript = _write_transcript(
         tmp_path,
         [
@@ -429,6 +429,7 @@ def test_long_assistant_text_is_clipped_but_keeps_improvement_note(tmp_path: pat
 
     assert events[0]["text"] == body[:2000] + "…[省略]"
     assert note in events[1]["text"]
+    assert events[2]["text"].endswith("…[省略]\n気付いた改善点: 一つ目 - 詳細\n気付いた改善点: 二つ目")
 
 
 def test_bundle_shortens_report_copies_but_detail_keeps_the_original(
