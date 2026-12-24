@@ -439,10 +439,11 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
       let failure;
       for (let attempt = 0; attempt < 2; attempt++) {
         const history = readFailures.get(key);
-        if (history) {
+        const wait = (history?.next ?? 0) - Date.now();
+        if (wait > 0) {
           await new Promise(resolve => {
             history.wake = resolve;
-            setTimeout(resolve, Math.max(0, history.next - Date.now()));
+            setTimeout(resolve, wait);
           });
         }
         read.controller.signal.throwIfAborted();
