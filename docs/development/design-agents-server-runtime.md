@@ -397,6 +397,8 @@ Claude Code 2.1.302の対話起動は、環境変数の未承認のAPIキーで�
   全候補が使えなければ指定外の通常接続へ戻さずに失敗する。
 - 接続切替のcold resume: 失敗turnの終了後に購読を外し、同じthread IDへ`modelProvider`を指定して再開し、thread ID・provider・会話状態の互換性を確かめるまで次のturnを送らない。
   上書きの無視・接続終了・応答喪失から新turnを推定して重複起動しない。
+  Codex 0.179.0以降は再開時のproviderの変更を拒否するため（[観測](audit-records-agents-server.md#agent-toolkitagent_toolkit_agents_servercodex_connectionspy接続先の変更の拒否2026年12月24日)）、元の失敗を返して引き継ぎを案内する。
+  `thread/fork`は履歴を別の接続先へ送れるが、thread IDが変わり、暗号化状態を持つ会話には使えないため採らない。
   共有のconfigやauthを差し替える案は並行sessionと直接起動へ波及し、新sessionへ元の要求を再送する案は履歴を失うため採らない。
 - 状態の生成元: 新規開始と互換性を確かめた再開だけが生成元を確定し、生成元が再開先と異なるか不明な場合と記録の欠落・不正では`threadStateIncompatible`で終える。
   登録簿の`completed`だけでは状態の生成先を確定できない。
