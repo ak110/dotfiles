@@ -15,6 +15,7 @@ from check_rejection import Check
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if __name__ == "__main__":
+    sys.path.insert(0, str(REPO_ROOT / "agent-toolkit"))
     sys.path.insert(0, str(REPO_ROOT))
 
 from pytools._internal import common  # noqa: E402
