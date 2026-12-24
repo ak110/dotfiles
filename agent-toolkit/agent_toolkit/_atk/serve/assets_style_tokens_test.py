@@ -78,7 +78,7 @@ def _unshared_declarations(css: str) -> list[tuple[str, str, str]]:
     for block in _BLOCK.finditer(_COMMENT.sub("", css)):
         selector, body = block.groups()
         selector = selector.strip()
-        if selector == ":root" or selector.startswith(".markdown-body") or selector in _DIAGRAM_CONTENT:
+        if selector == ":root" or selector in _DIAGRAM_CONTENT:
             continue
         for prop, value in _DECLARATION.findall(body):
             prop, value = prop.lower(), value.strip()
@@ -92,7 +92,7 @@ def test_inset_shadow_requires_tokens_for_size_and_color(value: str) -> None:
     assert _unshared_declarations(f".entry-row {{ box-shadow: {value}; }}") == [(".entry-row", "box-shadow", value)]
 
 
-@pytest.mark.parametrize("name", [name for name in assets.STYLES if name != "app_markdown.css"])
+@pytest.mark.parametrize("name", list(assets.STYLES))
 def test_operation_style_uses_shared_tokens(name: str) -> None:
     assert not _unshared_declarations(assets.STYLES[name])
 
@@ -141,7 +141,7 @@ def test_style_guard_accepts_shared_values_and_content_geometry() -> None:
         ".detail-toolbar { border: 1px solid var(--color-border); font: inherit; padding: var(--space-2); }"
         "#screen-plans .diagram-source summary { font-size: var(--font-size-base); color: var(--color-secondary-text); }"
         "#screen-plans .diagram-source pre { font-size: 0.875rem; }"
-        ".markdown-body h2 { font-size: 1.5em; }"
+        ""
         "#screen-plans .diagram-output { margin: 1rem; }"
         ".ui-indent { padding-inline-start: min(calc(var(--ui-depth) * 0.875rem), 20%); }"
     )

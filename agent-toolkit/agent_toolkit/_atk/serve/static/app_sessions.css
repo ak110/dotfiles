@@ -86,7 +86,7 @@
   min-block-size: var(--control-height);
   align-content: center;
   color: var(--color-secondary-text);
-  font-size: var(--font-size-secondary);
+  font-size: var(--font-size-base);
   cursor: pointer;
 }
 /* サブエージェントの行（ui-barの余白・ui-rowの間隔）。起動の深さだけ行の余白の後ろから字下げする（ui-indent）。 pyfltr: allow-comment */

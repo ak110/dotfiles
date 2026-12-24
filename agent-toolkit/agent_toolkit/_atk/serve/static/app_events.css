@@ -1,8 +1,6 @@
 /* 発話の一覧の部品。セッションの画面とprocess-loopの記録（ログ）が共有し、行・見出し・本文の間隔を持つ。 pyfltr: allow-comment */
 @layer components {
 :root {
-  --event-disclosure-half-height: 0.32em;
-  --event-disclosure-width: 0.5em;
   --tab-indicator-width: 3px;
 }
 /* 発話の面は文字の左端の外へ広げる。狭い幅では画面の端まで広げて角を丸めない。 pyfltr: allow-comment */
@@ -44,15 +42,12 @@
 .event > summary:focus-visible { outline-offset: -2px; }
 .event > summary::before {
   position: absolute;
-  inset-inline-start: calc(var(--event-gutter) - var(--disclosure-mark-width) - var(--space-1));
-  border-block: var(--disclosure-mark-half-height) solid transparent;
-  border-inline-start: var(--disclosure-mark-width) solid var(--color-secondary-text);
-  content: "";
+  inset-inline-start: calc(var(--event-gutter) - var(--disclosure-mark-size) - var(--space-1));
+  margin-inline: 0;
 }
-.event[open] > summary::before { transform: rotate(90deg); }
 .event .event-time {
   flex: 0 0 auto;
-  color: var(--color-secondary-text);
+  color: var(--color-hint-text);
   font-size: var(--font-size-secondary);
   white-space: nowrap;
 }

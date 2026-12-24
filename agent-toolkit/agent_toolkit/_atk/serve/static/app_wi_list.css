@@ -57,7 +57,7 @@
 /* pyfltr: allow-comment `priority: low`の見出しの行は全ての列にまたがり、ファイル名の列を広げない。 */
 .wi-screen .entry-list > .ui-table-row { grid-column: 1 / -1; }
 .wi-screen .wi-entry-head {
-  color: var(--color-secondary-text);
+  color: var(--color-hint-text);
   border-block-end: 1px solid var(--color-border);
 }
 .wi-screen .entry-row { position: relative; }
@@ -67,7 +67,8 @@
   background: var(--color-warning-quiet);
 }
 .wi-screen .entry-select { color: var(--color-text); font-size: var(--font-size-base); font-variant-numeric: tabular-nums; text-decoration: none; }
-.wi-screen :is(.entry-kind, .target-repo-cell, .entry-copy) { color: var(--color-secondary-text); }
+.wi-screen :is(.entry-kind, .target-repo-cell) { color: var(--color-hint-text); font-size: var(--font-size-secondary); }
+.wi-screen .entry-copy { color: var(--color-secondary-text); }
 .wi-screen .entry-row[data-terminal="true"],
 .wi-screen .entry-row[data-terminal="true"] .entry-select { color: var(--color-secondary-text); }
 .wi-screen .entry-row[data-terminal="true"] .state-badge {
@@ -110,7 +111,6 @@
   .wi-screen .entry-row > .filename-cell { flex: 1 1 calc(100% - var(--control-height)); white-space: normal; overflow-wrap: anywhere; }
   .wi-screen .entry-row > .status-cell { flex-wrap: wrap; white-space: normal; }
   .wi-screen .entry-row > .target-repo-cell { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
-  .wi-screen .entry-row > :is(.entry-kind, .target-repo-cell) { font-size: var(--font-size-secondary); }
   .wi-screen .entry-row > .summary-cell {
     display: -webkit-box;
     flex: 1 1 100%;
@@ -136,6 +136,6 @@
   font-variant-numeric: tabular-nums;
 }
 .wi-screen .entry-pane:has(.wi-empty-state:not([hidden])) .wi-entry-head { display: none; }
-.wi-screen .wi-state-counts { font-variant-numeric: tabular-nums; }
+.wi-screen .wi-state-counts { color: var(--color-hint-text); font-variant-numeric: tabular-nums; }
 .wi-screen .wi-state-counts b { color: var(--color-text); font-weight: var(--weight-label); }
 }

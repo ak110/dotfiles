@@ -35,7 +35,7 @@ dialog.wi-reference-dialog[data-depth] {
 .detail-dialog:has(.user-comment-panel:not([hidden])) .detail-footer { display: none; }
 .detail-more { min-inline-size: 0; }
 .detail-more > summary { display: none; }
-.detail-more[data-answering="true"] > summary { display: list-item; }
+.detail-more[data-answering="true"] > summary { display: block; }
 .detail-footer { align-items: center; }
 .detail-footer-answer { flex: 1 0 100%; }
 /* pyfltr: allow-comment 選択肢と選んだファイルは、入力と送信の行の上に置く。 */
@@ -51,7 +51,7 @@ dialog.wi-reference-dialog[data-depth] {
   resize: vertical;
 }
 .detail-metadata { font-size: var(--font-size-secondary); }
-.detail-metadata dt { color: var(--color-secondary-text); font-weight: normal; overflow-wrap: anywhere; }
+.detail-metadata dt { color: var(--color-hint-text); font-weight: normal; overflow-wrap: anywhere; }
 .detail-metadata dd { white-space: pre-wrap; }
 .entry-content { max-inline-size: var(--reading-width); overflow-wrap: anywhere; }
 .edit-content { min-block-size: clamp(14rem, 38svh, 30rem); }
@@ -97,7 +97,7 @@ dialog[data-dropping] .ui-dialog-body {
 }
 .detail-dialog::backdrop { overflow: hidden; }
 @media (width <= 700px) {
-  .detail-more > summary { display: list-item; }
+  .detail-more > summary { display: block; }
   .detail-more[open] { flex-basis: 100%; }
 }
 @keyframes spin {

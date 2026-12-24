@@ -43,7 +43,8 @@
 .process-loop-summary dd { font-weight: var(--weight-label); font-variant-numeric: tabular-nums; }
 /* pyfltr: allow-comment 稼働状況は、並んだ部品の残りの幅で折り返して全文を見せる。見せるものがない間は場所を取らず、前後の間隔も作らない。 */
 .process-loop-status-tools { align-items: flex-start; }
-.process-loop-status-tools > .process-loop-summary { flex: 1 1 8rem; min-inline-size: 0; }
+/* pyfltr: allow-comment タブの続きに見えないよう、行末へ寄せてタブと縦の中央をそろえる。 */
+.process-loop-status-tools > .process-loop-summary { flex: 1 1 8rem; align-content: center; justify-content: flex-end; min-inline-size: 0; min-block-size: var(--field-height); }
 .process-loop-summary:not(:has(> :not(.visually-hidden))) { display: contents; }
 /* pyfltr: allow-comment 狭い幅では、出たり消えたりする稼働状況を場所の選択と同じ行に置き、集計の時刻をタブの下に置いて、タブの位置を保つ。 */
 @media (width <= 48rem) {
@@ -62,8 +63,8 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* pyfltr: allow-comment 狭い画面では要点の文字を小さくし、最初の表示で発話の本文を読める高さに抑える。 */
+/* pyfltr: allow-comment 狭い画面では要点の文字（操作を除く）を小さくし、最初の表示で発話の本文を読める高さに抑える。 */
 @media (width <= 30rem) {
-  .process-loop-status-tools, .process-loop-report-time { font-size: var(--font-size-secondary); }
+  .process-loop-status-tools > :not(.ui-tabs, select), .process-loop-report-time { font-size: var(--font-size-secondary); }
 }
 }

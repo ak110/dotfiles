@@ -243,9 +243,9 @@ export function createSettingsView({content, navigation, actions}) {
     if (sections.size) return;
     for (const [id, title, url] of GROUPS) {
       const target = element("section", "", "settings-group ui-panel");
-      target.dataset.size = "page";
       target.dataset.plain = "";
       target.id = `settings-group-${id}`;
+      target.dataset.size = "rows";
       target.dataset.settingsGroup = id;
       const header = element("header", "", "settings-section-heading");
       const heading = element("h3", title, "section-heading ui-panel-title");

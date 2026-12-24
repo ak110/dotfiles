@@ -51,7 +51,6 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
-/* 分類ごとの区画（ui-panelのdata-size="page"）。 pyfltr: allow-comment */
 .settings-content > section > a {
   font-size: var(--font-size-secondary);
 }
@@ -94,7 +93,7 @@
 .settings-screen :is(.settings-work, .settings-group-links) {
   overflow-wrap: anywhere;
 }
-.settings-screen .settings-group-links button { text-align: start; }
+.settings-screen .settings-group-links button { inline-size: 100%; text-align: start; }
 
 .settings-content details.settings-row {
   border-block-start: 1px solid var(--color-border);
@@ -112,14 +111,6 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.settings-content details.settings-row > summary::before {
-  flex: none;
-  content: "";
-  border-block: var(--event-disclosure-half-height) solid transparent;
-  border-left: var(--event-disclosure-width) solid var(--color-secondary-text);
-}
-.settings-content details.settings-row[open] > summary::before { transform: rotate(90deg); }
-.settings-content details.settings-row > summary::-webkit-details-marker { display: none; }
 .settings-content details.settings-row > summary:hover,
 .settings-content details.settings-row[open] > summary {
   border-radius: var(--radius-small);
