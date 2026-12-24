@@ -11,6 +11,7 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import git_invocation, shell_cwd
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, is_unknown_word
 lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
+lazy from agent_toolkit._common.shell_segments import ExecutionSegment
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._git import commit_format
@@ -103,10 +104,32 @@ def _stash_help_only(arguments: Sequence[str]) -> bool:
     return False
 
 
-def check_shared_stash_creation(command: str) -> str | None:
-    for invocation in extract_bash_invocations(command):
+def _has_single_worktree(cwd: str, options: Sequence[str]) -> bool:
+    try:
+        result = git_command.run(
+            [*options, "worktree", "list", "--porcelain"], cwd=cwd, capture_output=True, text=True, check=False, timeout=3
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+    return result.returncode == 0 and sum(line.startswith("worktree ") for line in result.stdout.splitlines()) == 1
+
+
+def _stash_stays_in_one_worktree(segment: ExecutionSegment, position: shell_cwd.CwdResolution, *, created: bool) -> bool:
+    """退避を共有する別の作業ツリーがないと分かるかを返す。分からなければ偽。  pyfltr: allow-comment"""
+    options = git_invocation.git_global_options(segment) or ()
+    if not position.resolved or not pathlib.Path(position.path).is_dir() or any(is_unknown_word(option) for option in options):
+        return created
+    return _has_single_worktree(position.path, options)
+
+
+def check_shared_stash_creation(command: str, cwd: str = "") -> str | None:
+    if "stash" not in command:
+        return None
+    created = False
+    for invocation, position in shell_cwd.bash_invocation_cwds(command, cwd):
         segment = invocation.segment
         call = git_subcommand_tokens(segment)
+        created = created or call is not None and call[0] in {"init", "clone"}
         if call is None or call[0] != "stash":
             continue
         args = call[1]
@@ -124,6 +147,8 @@ def check_shared_stash_creation(command: str) -> str | None:
                 continue
             if _stash_help_only(args):
                 continue
+        if _stash_stays_in_one_worktree(segment, position, created=created):
+            continue
         return _llm_notice(GIT_STASH_SHARED, tag="warn", removable_cause=True)
     return None
 

@@ -5,7 +5,7 @@ import re
 from collections.abc import Sequence
 
 from agent_toolkit._common.heredocs import mask_heredoc_bodies
-from agent_toolkit._common.shell_tokens import split_words
+from agent_toolkit._common.shell_tokens import redirection_kind, split_words
 from agent_toolkit._common.uv_arguments import (
     is_agent_toolkit_script_invocation,
     is_python_token,
@@ -272,6 +272,12 @@ def resolve_execution_segment(tokens: list[str], *, runtime_options: bool = Fals
             if env_index is None:
                 return ExecutionSegment((), False)
             index = env_index
+            continue
+        if token == "exec":
+            # コマンドのない`exec > file`は、シェル自身の出力先を変えるだけの組み込みとして残す。  # pyfltr: allow-comment
+            if index + 1 == len(tokens) or tokens[index + 1].startswith("-") or redirection_kind(tokens[index + 1]):
+                break
+            index += 1
             continue
         if token in _EXEC_PREFIX_WITHOUT_OPTIONS:
             index += 1

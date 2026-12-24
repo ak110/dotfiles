@@ -25,6 +25,7 @@ from agent_toolkit._atk import git_sync_diagnostics as _git_sync_diagnostics
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import env_values, operation_approvals
+from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_settings as _config_settings
 lazy from agent_toolkit._atk import config_usage_view
@@ -122,6 +123,16 @@ def pace_release_guidance(writes: Sequence[Sequence[str]]) -> str:
     )
 
 
+def unread_key_guidance(writes: Sequence[Sequence[str]]) -> str:
+    """キーを読めないために承認の対象とした変更を、読める形へ直す方法を返す。なければ空。  pyfltr: allow-comment"""
+    keys = (_config_set_key(arguments[1:] if arguments[0] == "temporary" else arguments) for arguments in writes)
+    if not any(key is not None and STATIC_UNKNOWN in key for key in keys):
+        return ""
+    return (
+        "キーを変数などから読めないため、接続・課金の設定とみなしています。ほかの設定なら、キーを直接書いて実行してください。"
+    )
+
+
 def protects_arguments(arguments: Sequence[str]) -> bool:
     """`atk config`に続く引数（`update`を除く）が接続・課金の設定か、その一時指定を書き換えるかを返す。  pyfltr: allow-comment
 
@@ -133,7 +144,10 @@ def protects_arguments(arguments: Sequence[str]) -> bool:
         return False
     if arguments[:2] in {("temporary", "set"), ("temporary", "clear")}:
         return _config_set_key(arguments[1:]) not in usage_settings.STAGE_MODEL_KEYS and not _is_pace_release(arguments)
-    return arguments[:1] == ("set",) and _config_set_key(arguments) in PROTECTED_POLICY_KEYS
+    if arguments[:1] != ("set",) or (key := _config_set_key(arguments)) is None:
+        return False
+    # 変数などで読めないキーは、保護の対象を指しうるため承認を求める。  # pyfltr: allow-comment
+    return key in PROTECTED_POLICY_KEYS or STATIC_UNKNOWN in key
 
 
 def protects_update(operation: object) -> bool:

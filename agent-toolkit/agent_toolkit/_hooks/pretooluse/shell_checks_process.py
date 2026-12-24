@@ -10,10 +10,10 @@ lazy from collections.abc import Sequence
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import shell_file_reads
 lazy from agent_toolkit._common.bash_invocations import (
-    _bash_substitution,
     extract_bash_invocations,
     heredoc_substitution_commands,
 )
+lazy from agent_toolkit._common.bash_tokens import bash_substitution
 lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments, split_bash_segments
 lazy from agent_toolkit._common.shell_tokens import split_words
@@ -55,7 +55,7 @@ def _has_process_kill_substitution(segment: str) -> bool:
         start = index - 1
         if character == "`" or segment.startswith("$(", start) or quote is None and segment.startswith(("<(", ">("), start):
             try:
-                _, end = _bash_substitution(segment, start)
+                _, end = bash_substitution(segment, start)
             except ValueError:
                 return True
             if _PROCESS_KILL_BY_PATTERN_RE.search(segment[start:end]):
