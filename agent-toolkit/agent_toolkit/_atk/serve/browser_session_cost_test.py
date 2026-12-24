@@ -23,6 +23,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _serve,
     _wait_screen_requests_consumed,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -182,6 +183,7 @@ async def test_unknown_price_is_not_shown_as_zero(screen_harness: _ScreenHarness
     assert "$0" not in await usage.inner_text()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_cost_survives_detail_refreshes_while_estimating(screen_harness: _ScreenHarness) -> None:
     harness = screen_harness
@@ -232,6 +234,7 @@ async def test_cost_survives_detail_refreshes_while_estimating(screen_harness: _
     assert len(cost_requests) == 2
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_opening_another_record_aborts_pending_cost(screen_harness: _ScreenHarness) -> None:
     harness = screen_harness
@@ -268,6 +271,7 @@ async def test_opening_another_record_aborts_pending_cost(screen_harness: _Scree
         release.set()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("parent", [True, False])
 async def test_direct_session_shows_text_before_list_and_waits_for_cost_scope(

@@ -15,6 +15,7 @@ from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
+    _fetch_json,
     _hold_route,
     _serve,
 )
@@ -251,7 +252,7 @@ async def test_publisher_guidance_is_left_to_the_cli(
         overview = page.locator("#process-loop-overview")
         await playwright.async_api.expect(overview).to_contain_text("まだ報告はありません。")
         assert "publisher" not in await page.locator("#process-loop-app").inner_text()
-        status = await (await page.request.get(f"http://127.0.0.1:{port}/api/process-loop/status")).json()
+        _, status = await _fetch_json(page, "/api/process-loop/status")
         assert "publisher_notices" not in status
 
 

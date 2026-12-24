@@ -6,6 +6,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import status_resources
+from agent_toolkit._atk.serve import config
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._testing import browser_evidence, serve_browser_manual, serve_browser_support
 from agent_toolkit._testing.serve_browser_support import _browser_app, _isolate_screen_server, _serve
@@ -66,6 +67,8 @@ async def test_serve_stops_server_when_browser_context_close_fails(monkeypatch: 
             return Context()
 
     class App:
+        config = {"SERVE_CONFIG": config.ServeConfig("127.0.0.1", 28766)}  # noqa: RUF012
+
         async def run_task(self, *_args: Any, shutdown_trigger: Any, **_kwargs: Any) -> None:
             try:
                 await shutdown_trigger()
@@ -89,7 +92,8 @@ async def test_served_requests_record_when_the_body_left_and_what_was_active(
     _isolate_screen_server(tmp_path, monkeypatch)
     browser_evidence._SERVED_REQUESTS.clear()
     release = asyncio.Event()
-    app = _browser_app(tmp_path, tmp_path / "plans")
+    # ブラウザーを通さず、試験用のクライアントから要求を直接送る。 pyfltr: allow-comment(判断の理由)
+    app = _browser_app(tmp_path, tmp_path / "plans", encrypted_transport=False)
 
     @app.get("/held")
     async def held() -> str:

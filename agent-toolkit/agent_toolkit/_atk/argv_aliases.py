@@ -1,3 +1,5 @@
+import re
+
 lazy from agent_toolkit._atk import run_script as _run_script
 
 _RUN_SCRIPT = "run-script"
@@ -25,7 +27,36 @@ SCRIPT_PREFIXES: tuple[tuple[str, ...], ...] = (
 )
 
 
+_WI_FILENAME = re.compile(r"\d{8}-\d{6}-\d{3}(?:\.md)?")
+_CONFIG_KEY = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)+")
+
+
+def _resolve_wi_list(arguments: list[str]) -> list[str] | None:
+    for index, argument in enumerate(arguments):
+        name, separator, value = argument.partition("=")
+        if name == "--grep" and (separator or index + 1 < len(arguments)):
+            pattern, rest = (value, index + 1) if separator else (arguments[index + 1], index + 2)
+            return ["wi", "grep", f"--regexp={pattern}", *arguments[:index], *arguments[rest:]]
+    if any(
+        _WI_FILENAME.fullmatch(argument) and (index == 0 or arguments[index - 1] != "--staleness-for")
+        for index, argument in enumerate(arguments)
+    ):
+        return ["wi", "show", *arguments]
+    return None
+
+
+def _resolve_config(arguments: list[str]) -> list[str] | None:
+    keys = arguments[1:] if arguments[:1] == ["show"] else arguments
+    if keys and (keys[0] == "repositories" or _CONFIG_KEY.fullmatch(keys[0])):
+        return ["config", "get", *keys]
+    return None
+
+
 def resolve(argv: list[str]) -> list[str]:
+    if argv[:2] == ["wi", "list"] and (resolved := _resolve_wi_list(argv[2:])) is not None:
+        return resolved
+    if argv[:1] == ["config"] and (resolved := _resolve_config(argv[1:])) is not None:
+        return resolved
     for guessed, actual in ALIASES.items():
         if tuple(argv[: len(guessed)]) == guessed:
             return [*actual, *argv[len(guessed) :]]

@@ -18,6 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -173,6 +174,7 @@ async def _until(condition: Callable[[], bool]) -> None:
         await asyncio.sleep(0.02)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_transient_usage_failures_stay_quiet_while_values_are_recent(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -289,6 +291,7 @@ async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(
     assert not any(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests)
 
 
+@routed_responses
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
@@ -434,6 +437,7 @@ async def test_weekly_payg_keeps_the_failed_engines_last_value(
     await expect(status).to_be_empty()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_weekly_payg_zero_sessions_is_measured_and_merged_with_peers(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch

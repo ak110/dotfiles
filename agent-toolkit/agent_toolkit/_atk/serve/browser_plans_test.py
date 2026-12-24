@@ -33,6 +33,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _step_read_retry,
     _wait_read_retry,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 from agent_toolkit._testing.serve_layout_guard import UNLAYERED_RULES_SCRIPT
 
@@ -128,6 +129,7 @@ async def test_plan_list_shows_the_distinguishing_end_of_long_filenames(screen_h
         )
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("delay_auto_opened_body", [False, True])
 async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarness, delay_auto_opened_body: bool) -> None:
@@ -166,6 +168,7 @@ async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarn
     await playwright.async_api.expect(page.locator("#copy-btn")).to_be_disabled()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_deleted_plan_status_remains_visible_while_choosing_next_on_mobile(
     screen_harness: _ScreenHarness, tmp_path: Path
@@ -205,6 +208,7 @@ async def test_deleted_plan_status_remains_visible_while_choosing_next_on_mobile
     await playwright.async_api.expect(sidebar_status).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("pending", ["list", "detail"])
 async def test_mobile_plan_keeps_list_visible_after_return_during_fetch(screen_harness: _ScreenHarness, pending: str) -> None:
@@ -480,6 +484,7 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     await expect(reason).to_be_in_viewport()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("failure", ["body", "clipboard", "svg"])
 async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harness: _ScreenHarness, failure: str) -> None:
@@ -519,6 +524,7 @@ async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harne
         ).to_be_visible()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_late_subscription_resync_does_not_delay_body_failure(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -542,6 +548,7 @@ async def test_late_subscription_resync_does_not_delay_body_failure(screen_harne
     await playwright.async_api.expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
 
 
+@routed_responses
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
@@ -658,6 +665,7 @@ async def test_plan_and_wi_detail_share_scroll_edge_controls(screen_harness: _Sc
     assert await body.evaluate("el => el.scrollTop") == 0
 
 
+@routed_responses
 @pytest.mark.parametrize(("warm", "failures"), [(False, 1), (True, 2)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_plan_text_recovers_without_a_missing_notice(screen_harness: _ScreenHarness, warm: bool, failures: int) -> None:
@@ -706,6 +714,7 @@ async def test_plan_text_recovers_without_a_missing_notice(screen_harness: _Scre
         assert attempts == failures + 1
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_search_does_not_show_empty_while_retrying(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -740,6 +749,7 @@ async def test_search_does_not_show_empty_while_retrying(screen_harness: _Screen
     assert attempts == 3
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_search_recovers_after_notifying_without_another_input(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -767,6 +777,7 @@ async def test_search_recovers_after_notifying_without_another_input(screen_harn
     assert attempts == 3
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_partial_search_keeps_success_and_retries_only_failed_host(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -812,6 +823,7 @@ async def test_partial_search_keeps_success_and_retries_only_failed_host(screen_
     await expect(page.locator("#files .file")).to_have_count(3)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_permission_denied_does_not_offer_retry(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -830,6 +842,7 @@ async def test_permission_denied_does_not_offer_retry(screen_harness: _ScreenHar
         assert calls == 1
 
 
+@routed_responses
 @pytest.mark.parametrize("during_first", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarness, during_first: bool) -> None:
@@ -873,6 +886,7 @@ async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarn
     await playwright.async_api.expect(notice).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.parametrize("subscription_delay", [0.0, 1.0], ids=["prompt-subscription", "late-subscription"])
 @pytest.mark.parametrize("kind", ["unknown", "transport"])
 @pytest.mark.asyncio(loop_scope="session")
@@ -919,6 +933,7 @@ async def test_preview_retries_only_the_temporary_remote_failure(
         await page.unroute("**/api/plans/events*", delayed)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page

@@ -21,6 +21,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _open_filters,
     _wait_connected,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [
     pytest.mark.browser,
@@ -85,6 +86,7 @@ async def test_navigation_does_not_reload_document(screen_harness: _ScreenHarnes
     assert [harness.requests.count(url) for url in screen_urls] == [1, 0, 0]
 
 
+@routed_responses
 @pytest.mark.cpu_limit(
     2.75,
     reason=(
@@ -182,6 +184,7 @@ async def test_direct_load_of_each_screen(screen_harness: _ScreenHarness) -> Non
         )
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_detail_loading_keeps_list_and_navigation_positions(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -229,6 +232,7 @@ async def test_detail_loading_keeps_list_and_navigation_positions(browser_harnes
     await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.cpu_limit(
     1.5, reason=("WI一覧と計画プレビューの処理中表示を確認する。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.514秒）。")
 )

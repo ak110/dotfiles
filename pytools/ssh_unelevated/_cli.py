@@ -148,9 +148,10 @@ class Outcome:
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="sshの接続先のWindowsで、ログオン中のユーザーの非昇格の権限でPowerShellスクリプトを実行する。",
+        description="sshの接続先のWindowsで、ログオン中のユーザーの非昇格の権限でPowerShellのスクリプトか命令を実行する。",
         epilog=(
             "例: ssh-unelevated stheno check.ps1 / "
+            "ssh-unelevated ms@stheno 'update-dotfiles logs' / "
             "echo 'update-dotfiles' | ssh-unelevated --timeout 3600 stheno。"
             f"終了コードはスクリプトの終了コード（上限到達は{_EXIT_TIMEOUT}、接続先での失敗は{_EXIT_FAILURE}、"
             f"sshの接続失敗は{_EXIT_SSH_FAILURE}）。"
@@ -166,7 +167,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--emit-request", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--interpret-result", metavar="RUN_ID", help=argparse.SUPPRESS)
     parser.add_argument("host", help="sshの接続先")
-    parser.add_argument("script", nargs="?", default="-", help="PowerShellスクリプトのファイル（省略か-で標準入力）")
+    parser.add_argument(
+        "script",
+        nargs="?",
+        default="-",
+        help=(
+            "PowerShellスクリプトのファイル（省略か-で標準入力）。"
+            "その名前のファイルがなければ、文字列をPowerShellの命令として実行する（.ps1で終わる名前は断る）"
+        ),
+    )
     enable_completion(parser)
     args = parser.parse_args(argv)
     if args.control_path is not None and (os.name != "posix" or not args.control_path.is_absolute()):
@@ -175,10 +184,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.interpret_result is not None:
         _finish(*interpret_relayed(sys.stdin.buffer.read(), run_id=args.interpret_result, host=args.host, timeout=args.timeout))
     try:
-        data = sys.stdin.buffer.read() if args.script == "-" else pathlib.Path(args.script).read_bytes()
-        script = data.decode("utf-8-sig")
+        if args.script == "-":
+            script = sys.stdin.buffer.read().decode("utf-8-sig")
+        elif args.script.lower().endswith(".ps1") or pathlib.Path(args.script).exists():
+            script = pathlib.Path(args.script).read_bytes().decode("utf-8-sig")
+        else:
+            script = args.script
     except (OSError, UnicodeDecodeError) as e:
-        parser.error(f"スクリプトを読めない（UTF-8のファイルか標準入力を指定する）: {e}")
+        parser.error(f"スクリプトを読めない（UTF-8のファイル、標準入力、PowerShellの命令の文字列のどれかを指定する）: {e}")
 
     run_id = secrets.token_hex(8)
     limit = args.timeout + _SSH_MARGIN_SECONDS

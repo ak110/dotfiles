@@ -341,6 +341,23 @@ def test_credit_shortage_is_shown_only_in_text_for_configured_credits(tmp_path, 
     assert json.loads(capsys.readouterr().out).keys() == before.keys()
 
 
+def test_usage_report_starts_with_the_host_and_the_account_of_each_product(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(config_usage.getpass, "getuser", lambda: "user")
+    monkeypatch.setattr(config_usage.socket, "gethostname", lambda: "host")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_ACCOUNT", "仕事用")
+    accounts = {"claude": {"account_key": "a" * 64}, "codex": {"account": "unknown"}}
+    monkeypatch.setattr(config_usage, "read_metadata", accounts.__getitem__)
+    assert _main(tmp_path, "config", "usage") == 0
+    assert capsys.readouterr().out.splitlines()[:4] == [
+        "このホスト: user@host",
+        "Claudeのアカウント: 識別子=aaaaaaaa、従量課金のアカウント名=未設定",
+        "Codexのアカウント: 識別子=不明、従量課金のアカウント名=仕事用",
+        "agyのアカウント: 識別子=不明、従量課金のアカウント名=未設定",
+    ]
+
+
 def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

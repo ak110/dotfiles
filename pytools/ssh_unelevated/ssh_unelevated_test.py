@@ -447,6 +447,21 @@ def test_emit_request_prints_the_ssh_command_and_input_without_running_ssh(
     assert request["stdin"].encode() == base64.b64encode(_cli.build_payload("Write-Output 'x'", request["run_id"], 60))
 
 
+def test_command_text_is_sent_as_the_script_unless_it_names_a_missing_ps1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as excinfo:
+        _cli.main(["--emit-request", "--timeout", "60", "stheno", "update-dotfiles logs"])
+    assert excinfo.value.code == 0
+    request = json.loads(capsys.readouterr().out)
+    assert request["stdin"].encode() == base64.b64encode(_cli.build_payload("update-dotfiles logs", request["run_id"], 60))
+    with pytest.raises(SystemExit) as excinfo:
+        _cli.main(["--emit-request", "stheno", "missing.PS1"])
+    assert excinfo.value.code == 2
+    assert "missing.PS1" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("relayed", "exit_code", "part"),
     [
