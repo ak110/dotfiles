@@ -217,6 +217,10 @@
   }
   /* 本文の上の操作の帯。 pyfltr: allow-comment */
   .ui-toolbar { padding-block: var(--space-2); }
+  /* 操作の帯に複数の群（検索・移動・表示の切り替え）を並べる時は、群の間を群の中より広く空ける。 pyfltr: allow-comment */
+  @media (width > 48rem) {
+    .ui-toolbar.ui-split { column-gap: var(--space-4); }
+  }
   /* pyfltr: allow-comment 狭い幅で折り返した後ろの操作を、行末ではなく行頭から並べる（ui-split）。 */
   @media (width <= 48rem) {
     .ui-split[data-narrow-start] > :last-child { margin-inline-start: 0; }
