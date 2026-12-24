@@ -251,6 +251,11 @@ export function unansweredText(action, check) {
   return `${action}か確かめられません。${SERVE_HOST}から応答がありませんでした。${check}`;
 }
 
+export function withNextAction(reason, nextAction) {
+  if (typeof nextAction !== "string" || !nextAction.trim()) return reason;
+  return `${reason.replace(/[。.]$/, "")}。次の操作: ${nextAction}`;
+}
+
 export function requireAnswer(response) {
   if ([502, 503, 504].includes(response.status) && !response.headers.get("Content-Type")?.includes("json")) {
     throw new Error(`HTTP ${response.status}`);

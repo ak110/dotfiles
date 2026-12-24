@@ -1,5 +1,5 @@
-import {BASE_PATH, formatDisplayTime, interruptedByShutdown, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
-import {writeRequest} from "./write_request.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime, recoverRead, setBusy, textWithIdentifiers} from "./common.js";
+import {settleAnswer, writeRequest} from "./write_request.js";
 import {bindFormDraft} from "./drafts.js";
 
 const form = document.getElementById("process-loop-intervene-form");
@@ -42,10 +42,6 @@ function showResult(message, level, action = null) {
   if (["success", "warning", "error"].includes(level)) result.dataset.tone = level;
   else delete result.dataset.tone;
   result.hidden = false;
-}
-
-function failureText(prefix, response, body) {
-  return interruptedByShutdown(body) ? body.error : `${prefix}: ${body.error ?? `HTTP ${response.status}`}`;
 }
 
 function deliveryText(entry, status) {
@@ -95,54 +91,41 @@ async function checkDelivery(entry) {
   if (entry.checking) return;
   entry.checking = true;
   setBusy(entry.check, true);
-  let status = null;
-  let failure = null;
-  try {
-    const response = await fetch(`${TELL_API}/${encodeURIComponent(entry.id)}`, {cache: "no-store"});
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`);
-    status = body;
-  } catch (error) {
-    failure = error.message;
-  } finally {
-    entry.checking = false;
-    setBusy(entry.check, false);
-  }
+  const {state, payload, reason} = await settleAnswer(
+    recoverRead("process-loop", `${TELL_API}/${encodeURIComponent(entry.id)}`, {cache: "no-store"})
+  );
+  entry.checking = false;
+  setBusy(entry.check, false);
   if (shown !== entry) return;
-  if (failure === null) showDelivery(entry, status);
-  else showCheckError(entry, failure);
+  if (state === "done") showDelivery(entry, payload);
+  else showCheckError(entry, reason ?? `${SERVE_HOST}から応答がありませんでした。もう一度押してください。`);
 }
 
 async function tell() {
-  let message;
   const text = request.value;
   const keepValue = keep.checked;
   const target = !keepValue && place?.name ? place : null;
   const listed = Boolean(place?.name);
-  try {
-    const response = requireAnswer(await writeRequest(TELL_API, {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({text, keep: keepValue, ...(target ? {to: target.address} : {})}),
-    }));
-    const body = await response.json().catch(() => ({}));
-    if (response.status === 202) {
-      const entry = {id: body.id, hasRemote: body.has_remote, pushed: body.pushed, keep: keepValue, listed, destination: target?.name, checking: false};
-      entry.check = checkButton(entry);
-      if (request.value === text) request.value = "";
-      if (keep.checked === keepValue) keep.checked = false;
-      draft.store();
-      showDestination();
-      showDelivery(entry, body);
-      return entry.check;
-    }
-    message = failureText("伝言を送れませんでした", response, body);
-  } catch {
-    message = unansweredText("伝言を送れた", "依頼文は残っています。もう一度送ると、同じ伝言が2通届くことがあります。");
+  const {state, payload, message} = await settleAnswer(writeRequest(TELL_API, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({text, keep: keepValue, ...(target ? {to: target.address} : {})}),
+  }), {action: "伝言を送れ", check: "依頼文は残っています。もう一度送ると、同じ伝言が2通届くことがあります。"});
+  if (state !== "done") {
+    shown = null;
+    showResult(message, "error");
+    return null;
   }
-  shown = null;
-  showResult(message, "error");
-  return null;
+  const entry = {
+    id: payload.id, hasRemote: payload.has_remote, pushed: payload.pushed, keep: keepValue, listed, destination: target?.name, checking: false,
+  };
+  entry.check = checkButton(entry);
+  if (request.value === text) request.value = "";
+  if (keep.checked === keepValue) keep.checked = false;
+  draft.store();
+  showDestination();
+  showDelivery(entry, payload);
+  return entry.check;
 }
 
 async function send(event) {

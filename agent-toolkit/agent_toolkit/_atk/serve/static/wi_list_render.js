@@ -2,13 +2,13 @@ import {
   KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, repositoryName, wiState
 } from "./wi_state.js";
 import {
-  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, renderList, renderWarnings
+  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, renderList, renderWarnings, withNextAction
 } from "./common.js";
 import {
   entryButtonForKey, selectEntry
 } from "./wi_detail.js";
 import {
-  showCopyFailure, withNextAction
+  showCopyFailure
 } from "./wi_feedback.js";
 import {bindCopyButton} from "./copy_button.js";
 import {decorateWiReferences, entryPageUrl} from "./wi_reference.js";

@@ -1,5 +1,5 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError, unansweredText} from "./common.js";
-import {writeRequest} from "./write_request.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError} from "./common.js";
+import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen} from "./shell.js";
 import {isProtectionSetting, rowDirty, rowSavable, storeRowDraft, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
@@ -25,7 +25,18 @@ function render() {
   view.render({names, entries});
 }
 
-async function request(host, {payload, selection, preload = false, wait = false, retry = false} = {}) {
+async function send(host, payload) {
+  const query = host ? "?" + new URLSearchParams({host}) : "";
+  const {state, status, payload: data, reason, message} = await settleAnswer(writeRequest(BASE_PATH + "/api/settings" + query, {
+    timeoutMs: 400_000,
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
+  }), {action: "保存でき", check: "入力は残っています。もう一度保存してください。"});
+  if (state === "done") return data;
+  if (state === "unknown") throw Object.assign(new Error(message), {outcomeUnknown: true});
+  throw new Error(status === 400 && isProtectionSetting(payload.key) && data.error || reason);
+}
+
+async function request(host, {selection, preload = false, wait = false, retry = false} = {}) {
   const parameters = new URLSearchParams();
   if (host) parameters.set("host", host);
   if (selection) parameters.set("selection", "1");
@@ -33,19 +44,15 @@ async function request(host, {payload, selection, preload = false, wait = false,
   if (retry) parameters.set("retry", "1");
   const query = parameters.size ? "?" + parameters : "";
   const unanswered = () => {
-    throw new Error(payload ? unansweredText("保存できた", "入力は残っています。もう一度保存してください。") : "設定を取得できません。");
+    throw new Error("設定を取得できません。");
   };
   const url = BASE_PATH + "/api/settings" + query;
-  const response = await (payload ? writeRequest(url, {
-    timeoutMs: 400_000,
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
-  }) : fetch(url, {
+  const response = await fetch(url, {
     headers: preload ? {"X-Atk-Preload": "1"} : {}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000),
-  })).then(requireAnswer).catch(unanswered);
+  }).then(requireAnswer).catch(unanswered);
   const data = await response.json().catch(() => response.ok ? unanswered() : {error: `サーバーが処理できませんでした（HTTP ${response.status}）。`});
   if (!response.ok) {
-    const invalid = response.status === 400 && isProtectionSetting(payload?.key) && data.error;
-    const error = new Error(invalid ? data.error : data.next_action ? `${data.error.replace(/。$/, "")}。${data.next_action}` : data.error);
+    const error = new Error(data.next_action ? `${data.error.replace(/。$/, "")}。${data.next_action}` : data.error);
     error.status = response.status;
     throw error;
   }
@@ -218,14 +225,14 @@ function saveRows(rows) {
       let message, warning, result;
       let failed = false;
       try {
-        result = await request(row.host, {payload: {...payload, ...(payload.action === "set" ? {expected: row.expected} : {})}});
+        result = await send(row.host, {...payload, ...(payload.action === "set" ? {expected: row.expected} : {})});
         warning = result.warning;
         if (payload.operation === "publisher") result = {...result, public_value: submitted[0]};
         if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       } catch (error) {
         failed = true;
         const names = rows.length > 1 ? row.changedNames?.() : "";
-        message = names ? `${names}を保存できません。${error.message}` : error.message;
+        message = names ? `${names}${error.outcomeUnknown ? ": " : "を保存できません。"}${error.message}` : error.message;
       }
       await reloadSaved(row.peers ?? [row.host], payload, result);
       if (row.pending !== save) return;
@@ -251,7 +258,7 @@ async function runAction(host, payload, output, successMessage = "保存しま�
   return enqueue(host, async () => {
     let result;
     try {
-      result = await request(host, {payload});
+      result = await send(host, payload);
       if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       output.textContent = successMessage + (result.warning ?? "");
       output.classList.toggle("settings-long-result", Boolean(result.warning));

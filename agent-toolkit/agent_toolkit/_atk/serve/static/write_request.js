@@ -1,4 +1,6 @@
-import {BASE_PATH, newRequestId, pause, recoveryDelay, requireAnswer} from "./common.js";
+import {
+  BASE_PATH, interruptedByShutdown, newRequestId, pause, recoveryDelay, requireAnswer, unansweredText, withNextAction
+} from "./common.js";
 
 // 途絶えた接続に乗った要求は、上限がないとブラウザーが切断に気付くまで終わらない。 pyfltr: allow-comment(外部制約)
 const WRITE_TIMEOUT_MS = 120_000;
@@ -64,4 +66,19 @@ export async function writeRequest(url, {timeoutMs = WRITE_TIMEOUT_MS, creation,
     creation.sentAt ??= Date.now();
     return fetchWithin(RESEND_TIMEOUT_MS, url, {...request, headers});
   }, creation.onResend);
+}
+
+export async function settleAnswer(sending, {action = "", check = ""} = {}) {
+  let response, payload;
+  try {
+    response = requireAnswer(await sending);
+    payload = await (response.ok ? response.json() : response.json().catch(() => ({})));
+  } catch (error) {
+    return {state: "unknown", error, message: unansweredText(`${action}た`, check)};
+  }
+  const {status} = response;
+  if (response.ok) return {state: "done", status, payload};
+  const reason = withNextAction(payload.error || `サーバーが処理できませんでした（HTTP ${status}）。`, payload.next_action);
+  if (interruptedByShutdown(payload)) return {state: "unknown", status, payload, reason, message: reason};
+  return {state: "refused", status, payload, reason, message: `${action}ませんでした: ${reason}`};
 }
