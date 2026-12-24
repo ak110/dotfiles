@@ -469,3 +469,28 @@ def test_copies_are_shown_until_they_are_removed(
     other.unlink()
     _, text, err = listed()
     assert "conflict_copies" not in text and "conflicts/" not in err
+
+
+@pytest.mark.parametrize(
+    ("prepare", "expected"),
+    [
+        pytest.param([("rm", _AWI)], {_OTHER, _UWI}, id="stage済みの削除"),
+        pytest.param([("mv", _AWI, "20261201-000000-009.md")], {"20261201-000000-009.md", _OTHER, _UWI}, id="改名"),
+        pytest.param([("add", "new.md"), ("unlink", "new.md")], {_AWI, _OTHER, _UWI}, id="stageの後に消したファイル"),
+        pytest.param([("unlink", _AWI)], {_OTHER, _UWI}, id="作業ツリーだけの削除"),
+        pytest.param([("write", "20261201-000000-009.md")], {"20261201-000000-009.md", _AWI, _OTHER, _UWI}, id="未追跡の追加"),
+    ],
+)
+def test_one_external_commit_sends_every_change(clones: _Clones, prepare: list[tuple[str, ...]], expected: set[str]) -> None:
+    first, _ = clones
+    for operation, *names in prepare:
+        if operation in ("add", "write"):
+            _path(first, names[0]).write_text(_entry(_BODY), encoding="utf-8")
+        if operation == "unlink":
+            _path(first, names[0]).unlink()
+        elif operation != "write":
+            git.run_git(first, operation, *(f"2026/12/{name}" for name in names))
+    mutations.commit_entries(first)
+    assert not git.git_output(first, "status", "--porcelain")
+    sent = git.git_output(first, "ls-tree", "-r", "--name-only", "@{u}", "2026/12/").splitlines()
+    assert {pathlib.PurePath(path).name for path in sent} == expected

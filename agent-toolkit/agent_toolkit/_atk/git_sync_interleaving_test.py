@@ -208,6 +208,13 @@ _ADOPT_ATTACH = _Scenario(
     (_Update("A", "x", 1, kind="attach"), _Update("B", "y", 1, kind="adopt")),
     conflict=True,
 )
+_ATTACH_REOPEN = _Scenario(
+    "attach-reopen",
+    "退避済みの同じ項目の添付と再開",
+    (_Update("A", "x", 1, kind="attach"), _Update("B", "y", 1, kind="reopen")),
+    conflict=False,
+    archived=True,
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -563,6 +570,10 @@ def _judge_archive(repositories: _Repositories, scenario: _Scenario, accepted: s
     ledger = git_repository.run_git(remote, "show", "main:wi-archive/202611.json", check=False).stdout
     archived = {record["path"] for record in json.loads(ledger or "{}").values()}
     reopened = {update.path for update in scenario.updates if update.kind == "reopen" and update.actor in accepted}
+    tree = git_repository.git_output(remote, "ls-tree", "-r", "main")
+    for update in scenario.updates:
+        if update.kind == "attach" and update.actor in accepted and _blob_id(update.content) not in tree:
+            verdict.violate("添付は共有先の先端に残る", f"{update.actor}の添付が共有先の先端に無い")
     if files & archived or files | archived != scenario.base_files.keys() or not reopened <= files:
         verdict.violate(
             "再開した項目は元のパスだけにある", f"元のパス: {sorted(files)}、台帳: {sorted(archived)}、再開: {sorted(reopened)}"
@@ -769,6 +780,7 @@ _SCENARIOS = (
     _REOPEN_TWO,
     _ADOPT_APPEND,
     _ADOPT_ATTACH,
+    _ATTACH_REOPEN,
 )
 _KNOWN_FINDINGS: dict[str, set[str]] = {}
 

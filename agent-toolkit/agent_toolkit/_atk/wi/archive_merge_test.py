@@ -110,16 +110,34 @@ def test_changes_made_before_receiving_the_archive(clones: tuple[Path, Path], sy
     assert archive.bodies(first, records(first))[_name(3)] == _awi(3)
 
 
-def test_attachment_added_beside_the_archive_leaves_one_place(clones: tuple[Path, Path]) -> None:
+@pytest.mark.parametrize(
+    ("beside", "attached_first"),
+    [("archive", False), ("reopen", True), ("reopen", False), ("reply", True), ("reply", False)],
+)
+def test_attachment_added_beside_a_move_leaves_one_place(clones: tuple[Path, Path], beside: str, attached_first: bool) -> None:
     first, second = clones
-    folder = second / "attachments" / _name(1).removesuffix(".md")
+    name = _UWI if beside == "reply" else _name(1)
+    if beside != "archive":
+        assert archive_writer.run(first, _NOW)
+        _worker(first)
+        _worker(second)
+    folder = second / "attachments" / name.removesuffix(".md")
     folder.mkdir(parents=True)
     (folder / "note.txt").write_text("後からの添付", encoding="utf-8")
     commit_all(second, "添付")
-    assert archive_writer.run(first, _NOW)
+    if attached_first:
+        _worker(second)
+    if beside == "archive":
+        assert archive_writer.run(first, _NOW)
+    elif beside == "reopen":
+        _reopen(first, name)
+    else:
+        _reply(first, "返事")
+    _worker(first)
     _worker(second)
 
     _assert_shared(first, second)
+    assert name in (_live(first) if beside != "archive" else records(first))
     assert (first / folder.relative_to(second) / "note.txt").read_text(encoding="utf-8") == "後からの添付"
 
 

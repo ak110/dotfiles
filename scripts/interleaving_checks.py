@@ -46,6 +46,7 @@ _SHORT_GIT_SYNC = (
     "merge",
     "worker-external",
     "adopt-attach",
+    "attach-reopen",
 )
 _MESSAGE_BOX = f"{_ATK}/loop/message_box_interleaving_test.py::test_every_interleaving_delivers_each_message_to_its_places"
 _SHORT_MESSAGE_BOX = ("tell-two-supervisors", "addressed-two-supervisors", "keep-two-supervisors")

@@ -271,6 +271,9 @@ def commit_entries(private_notes: pathlib.Path, *, lock_timeout: float | None = 
         with contextlib.suppress(ActionableError):
             restore.resolve_duplicates(private_notes)
         changed = _atk_git_sync.unsaved_paths(private_notes)
+        if changed:
+            # stage済みの削除は、パスがindexにもなく`git add`へ渡せない。 pyfltr: allow-comment(外部制約)
+            _wi_sync.run_git(["reset", "--quiet", "--", *changed], private_notes)
         pushed = (
             _wi_sync.commit_and_push(private_notes, "chore: edit private notes externally", changed)
             if changed
