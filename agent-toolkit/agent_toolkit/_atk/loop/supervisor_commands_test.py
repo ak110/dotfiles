@@ -9,11 +9,10 @@ import pytest
 from agent_toolkit._atk.loop import drain, glatasks_request, periodic, supervisor_commands
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import (
-    IN_TURN_RETRY_SECONDS,
     CommandResult,
     CommandState,
+    Delivery,
     PendingItem,
-    WakeResult,
 )
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ops, _started  # noqa: F401
 
@@ -180,7 +179,7 @@ def test_a_restarted_supervisor_receives_the_running_command(tmp_path: pathlib.P
 def test_a_command_waits_until_its_previous_result_is_delivered(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.results["queue"] = CommandResult(True, "候補がある")
-    ops.replies = [sv.SEND_FAILED] * 3
+    ops.replies = ["refused"] * 3
     supervisor.step(_DUE, "gen-1")
     supervisor.step(_DUE + 30, "gen-1")
     supervisor.step(_DUE + periodic.INTERVAL_SECONDS, "gen-1")
@@ -221,26 +220,21 @@ def test_threshold_triggers_one_fresh_recheck_even_with_routine_queue_waiting(
     )
     reconnected = sv.Supervisor(tmp_path / "supervisor", ops)
     ops.status[orchestrator] = "running"
-    ops.replies = ["steered"]
-    previous_wake = reconnected.state.last_wake_at
     reconnected.step(after + 1, "gen-1")
-    waiting = [item for item in reconnected.state.pending if item.get("periodic") == "queue"]
-    (routine,) = waiting
-    assert not routine.get("urgent")
-    assert routine["body"] is not None
-    assert "通常のキュー再判定" in pathlib.Path(routine["body"]).read_text(encoding="utf-8")
-    assert not [item for item in reconnected.state.pending if item.get("merge_wait")]
-    assert reconnected.state.last_wake_at == previous_wake
     assert len(ops.wakes) == int(still_unassigned) and not ops.stopped and ops.status[orchestrator] == "running"
-    notices = [body for _, body in ops.sent if "取り込み待ちの判断:" in body]
-    assert len(notices) == int(still_unassigned)
-    for body in notices:
-        assert "キュー再確認の結果" in body and "30分1秒" in body and "担当 None" not in body
-        assert "通常のキュー再判定" not in body
+    waiting = [item for item in reconnected.state.pending if item.get("periodic") == "queue"]
+    if still_unassigned:
+        # 溜まっていた急がない知らせも、同じ伝言に添える。  # pyfltr: allow-comment
+        ((_, text),) = ops.sent
+        assert not reconnected.state.pending and "通常のキュー再判定" in text
+        assert "取り込み待ちの判断:" in text and "キュー再確認の結果" in text and "30分1秒" in text and "担当 None" not in text
+    else:
+        (routine,) = waiting
+        assert not routine.get("urgent") and not ops.sent
     ops.status[orchestrator] = "completed"
     reconnected.step(after + 2, "gen-1")
     reconnected.step(after + 3, "gen-1")
-    assert len(_started_keys(ops, "queue")) == 3 and len(ops.sent) == len(notices)
+    assert len(_started_keys(ops, "queue")) == 3 and len(ops.sent) == int(still_unassigned)
     assert _done(tmp_path)["queue"] == boundary
 
 
@@ -322,7 +316,7 @@ def test_a_stop_request_takes_precedence_over_expedited_merge_recheck(tmp_path: 
     assert not any(item.get("merge_wait") for item in supervisor.state.pending)
 
 
-@pytest.mark.parametrize("blocker", ["retry", "stop", "handoff"])
+@pytest.mark.parametrize("blocker", ["stop", "handoff"])
 def test_in_turn_merge_notice_respects_the_existing_delivery_boundary(
     tmp_path: pathlib.Path, ops: FakeOps, blocker: str
 ) -> None:
@@ -334,103 +328,24 @@ def test_in_turn_merge_notice_respects_the_existing_delivery_boundary(
     ops.status[orchestrator] = "running"
     if blocker == "stop":
         (directory / "stop.json").write_text("{}", encoding="utf-8")
-    elif blocker == "handoff":
-        (directory / "handoff.json").write_text(f'{{"session_id": "{orchestrator}"}}', encoding="utf-8")
     else:
-        ops.replies = [sv.SEND_FAILED, "steered"]
+        (directory / "handoff.json").write_text(f'{{"session_id": "{orchestrator}"}}', encoding="utf-8")
 
     supervisor.step(NOW + 1, "gen-1")
-    assert not ops.sent and len(ops.wakes) == int(blocker == "retry") and not ops.stopped
+    assert not ops.wakes and not ops.stopped
     assert any(item.get("merge_wait") for item in supervisor.state.pending)
-    if blocker == "retry":
-        due = NOW + 1 + IN_TURN_RETRY_SECONDS
-        assert supervisor.state.in_turn_retry_at == due
-        supervisor.step(due - 1, "gen-1")
-        assert not ops.sent and ops.replies == ["steered"]
-        supervisor.step(due, "gen-1")
-        assert len(ops.sent) == 1 and "取り込み待ちの判断:" in ops.sent[0][1]
-        assert not any(item.get("merge_wait") for item in supervisor.state.pending)
-
-
-@pytest.mark.parametrize("crashed_before_transport", [True, False])
-def test_merge_notice_survives_both_crash_positions_without_duplicate_acceptance(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, crashed_before_transport: bool
-) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
-    directory = tmp_path / "supervisor"
-    body = directory / "merge-crash.md"
-    body.write_text("30分を超えた取り込み待ち", encoding="utf-8")
-    supervisor.state.pending.append({"id": "merge-wait-crash", "merge_wait": True, "body": str(body)})
-    ops.status[orchestrator] = "running"
-    send = ops.send_wake
-    attempted: list[tuple[str, str, str]] = []
-
-    def transport(session_id: str, text: str, ident: str) -> WakeResult:
-        attempted.append((session_id, text, ident))
-        if crashed_before_transport and len(attempted) == 1:
-            raise Crash()
-        return send(session_id, text, ident)
-
-    if not crashed_before_transport:
-        ops.crash_after = "send"
-    monkeypatch.setattr(ops, "send_wake", transport)
-    with pytest.raises(Crash):
-        supervisor.step(NOW + 1, "gen-1")
-
-    recovered = sv.Supervisor(directory, ops)
-    (ident,) = recovered.state.wake_attempts
-    assert ident == attempted[0][2]
-    assert len(ops.sent) == int(not crashed_before_transport)
-    assert not recovered.state.wake_release_required
-    recovery_time = NOW + 1 + IN_TURN_RETRY_SECONDS
-    recovered.step(recovery_time - 1, "gen-1")
-    assert len(attempted) == 1
-    recovered.step(recovery_time, "gen-1")
-    recovered.step(recovery_time + 1, "gen-1")
-    assert len(attempted) == 1 + int(crashed_before_transport)
-    if crashed_before_transport:
-        assert attempted[0] == attempted[1], "送れなかった可能性のある同じ配送IDと本文を出し直す"
-    assert len(ops.sent) == 1 and "取り込み待ちの判断:" in ops.sent[0][1]
-    assert not recovered.state.wake_attempts and not any(item.get("merge_wait") for item in recovered.state.pending)
-    assert recovered.state.orchestrator == orchestrator and not ops.stopped
-
-
-def test_uncertain_merge_notice_does_not_generate_a_new_delivery_id(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
-    directory = tmp_path / "supervisor"
-    body = directory / "merge-uncertain.md"
-    body.write_text("成否が不明な取り込み待ち", encoding="utf-8")
-    supervisor.state.pending.append({"id": "merge-wait-uncertain", "merge_wait": True, "body": str(body)})
-    ops.status[orchestrator] = "running"
-    attempted: list[tuple[str, str, str]] = []
-
-    def transport(session_id: str, text: str, ident: str) -> WakeResult:
-        attempted.append((session_id, text, ident))
-        return WakeResult.UNCONFIRMED
-
-    monkeypatch.setattr(ops, "send_wake", transport)
-    supervisor.step(NOW + 1, "gen-1")
-    recovery_time = NOW + 1 + IN_TURN_RETRY_SECONDS
-    supervisor.step(recovery_time, "gen-1")
-    restarted = sv.Supervisor(directory, ops)
-    restarted.step(recovery_time + IN_TURN_RETRY_SECONDS, "gen-1")
-    assert len(attempted) == 2 and attempted[0] == attempted[1]
-    assert not ops.sent and any(item.get("merge_wait") for item in restarted.state.pending)
-    assert list(restarted.state.wake_attempts) == [attempted[0][2]]
 
 
 @pytest.mark.parametrize("running", [True, False])
-@pytest.mark.parametrize("crashed_before_transport", [True, False])
-def test_merge_notice_batched_at_normal_deadline_still_requires_a_delivery_id(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ops: FakeOps, running: bool, crashed_before_transport: bool
+@pytest.mark.parametrize("crashed_before_saving", [True, False])
+def test_merge_notice_survives_a_crash_around_the_delivery(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, running: bool, crashed_before_saving: bool
 ) -> None:
+    """伝言を担当のDBへ足す前と後のどちらで落ちても、溜まった知らせと一緒に1回だけ届く。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     directory = tmp_path / "supervisor"
-    merge_body = directory / "merge-notice.md"
+    merge_body, ordinary_body = directory / "merge-notice.md", directory / "regular-notice.md"
     merge_body.write_text("最新の未割当マージ対象", encoding="utf-8")
-    ordinary_body = directory / "regular-notice.md"
     ordinary_body.write_text("従来の定期通知", encoding="utf-8")
     notices: list[PendingItem] = [
         {"id": "merge-wait-mixed", "merge_wait": True, "body": str(merge_body)},
@@ -438,41 +353,28 @@ def test_merge_notice_batched_at_normal_deadline_still_requires_a_delivery_id(
     ]
     supervisor.state.pending.extend(notices)
     ops.status[orchestrator] = "running" if running else "completed"
-    send = ops.send_wake
-    submissions: list[tuple[str, str, str]] = []
+    if crashed_before_saving:
 
-    def transport(session_id: str, text: str, ident: str) -> WakeResult:
-        submissions.append((session_id, text, ident))
-        if crashed_before_transport and len(submissions) == 1:
-            raise Crash()
-        return send(session_id, text, ident)
+        def crash(*_args: object) -> Delivery:
+            raise Crash
 
-    monkeypatch.setattr(ops, "send_wake", transport)
-    if not crashed_before_transport:
-        ops.crash_after = "send"
-    at = NOW + sv.DELIVERY_DEADLINE_SECONDS
-    with pytest.raises(Crash):
-        supervisor.step(at, "gen-1")
+        with monkeypatch.context() as patch, pytest.raises(Crash):
+            patch.setattr(ops, "deliver", crash)
+            supervisor.step(NOW + 1, "gen-1")
+    else:
+        ops.crash_after = "deliver"
+        with pytest.raises(Crash):
+            supervisor.step(NOW + 1, "gen-1")
 
-    loaded = sv.Supervisor(directory, ops)
-    ((ident, attempt),) = loaded.state.wake_attempts.items()
-    assert attempt["session"] == orchestrator and attempt["items"] == ["merge-wait-mixed", "periodic-old"]
-    assert attempt.get("merge_wait_in_turn") == ("mixed" if running else None)
-    assert attempt["merge_wait_text"] == submissions[0][1] and ident == submissions[0][2]
-    assert len(ops.sent) == int(not crashed_before_transport)
-    restart_time = at + IN_TURN_RETRY_SECONDS
-    loaded.step(restart_time - 1, "gen-1")
-    loaded.step(restart_time, "gen-1")
-    loaded.step(restart_time + 1, "gen-1")
-    assert len(submissions) == 1 + int(crashed_before_transport)
-    if crashed_before_transport:
-        assert submissions[0] == submissions[1]
-    assert len(ops.sent) == 1
-    sent_to, text = ops.sent[0]
-    assert sent_to == orchestrator
+    restarted = sv.Supervisor(directory, ops)
+    ((ident, attempt),) = restarted.state.wake_attempts.items()
+    assert attempt["items"] == ["merge-wait-mixed", "periodic-old"]
+    restarted.step(NOW + 2, "gen-1")
+    restarted.step(NOW + 3, "gen-1")
+    ((session, sent_ident, text),) = ops.wakes
+    assert (session, sent_ident, text) == (orchestrator, ident, attempt["text"])
     assert "取り込み待ちの判断:" in text and "従来の定期通知" in text
-    assert loaded.state.last_wake_at == at
-    assert not loaded.state.wake_attempts and not loaded.state.pending and not ops.stopped
+    assert not restarted.state.wake_attempts and not restarted.state.pending and not ops.stopped
 
 
 def test_one_lost_command_recovers_after_restart(tmp_path: pathlib.Path, ops: FakeOps) -> None:

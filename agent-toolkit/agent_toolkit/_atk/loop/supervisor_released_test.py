@@ -10,8 +10,8 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops, _started  # noqa: F401
+from agent_toolkit._atk.loop import supervisor_records
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _ops, _started  # noqa: F401
 
 
 @pytest.mark.parametrize("shown", ["completed", None], ids=["registry", "server-only"])
@@ -51,58 +51,66 @@ def test_a_released_orchestrator_that_cannot_resume_is_replaced_with_the_pending
     successor = supervisor.state.orchestrator
     assert successor not in (None, orchestrator) and ops.stopped == [orchestrator]
     assert len(supervisor.state.failures) == 1
-    assert supervisor.state.orchestrators[-1]["reason"] == "オーケストレーターへ起こす伝言を届けられない（未配送確定）"
+    assert supervisor.state.orchestrators[-1]["reason"] == "伝言を続けて渡せない"
 
     ops.status[successor] = "completed"
     supervisor.step(NOW + 1840, "gen-1")
     assert ops.sent[-1][0] == successor and "worker-a" in ops.sent[-1][1]
 
 
-@pytest.mark.parametrize("shown", ["completed", None], ids=["registry", "server-only"])
-def test_a_failing_send_replaces_the_orchestrator_only_after_failing_for_the_limit(
-    tmp_path: pathlib.Path, ops: FakeOps, shown: str | None
+@pytest.mark.parametrize("reply", ["refused", "reserved"])
+def test_a_message_not_taken_replaces_the_orchestrator_only_after_the_limit(
+    tmp_path: pathlib.Path, ops: FakeOps, reply: str
 ) -> None:
-    """送信の失敗は一時的なものを含むので、続いた時間が上限に届くまで交代しない。  pyfltr: allow-comment
-
-    上限の前に届けば失敗の起点を消し、次の失敗はそこから数え直す。
-    """
-    supervisor, orchestrator = _started(tmp_path, ops)
-    ops.status[orchestrator] = shown
-    ops.released.add(orchestrator)
-    ops.end("worker-a")
-    start = NOW + 1830
-    ops.replies = [sv.SEND_FAILED] * 3
-    for at in (start, start + 30, start + sv.SEND_FAILURE_LIMIT_SECONDS - 1):
-        supervisor.step(at, "gen-1")
-        assert supervisor.state.orchestrator == orchestrator and not ops.stopped and supervisor.state.failures == []
-    later = start + sv.SEND_FAILURE_LIMIT_SECONDS
-    supervisor.step(later, "gen-1")
-    assert [session for session, _ in ops.sent] == [orchestrator] and "worker-a" in ops.sent[0][1]
-    assert supervisor.state.send_failed_since is None, "届いたら失敗の起点を消す"
-
-    ops.status[orchestrator] = shown
-    ops.end("worker-b")
-    ops.replies = [sv.SEND_FAILED] * 2
-    supervisor.step(later + 10, "gen-1")
-    supervisor.step(later + 10 + sv.SEND_FAILURE_LIMIT_SECONDS, "gen-1")
-    successor = supervisor.state.orchestrator
-    assert successor not in (None, orchestrator) and ops.stopped == [orchestrator]
-    assert len(supervisor.state.failures) == 1
-    assert supervisor.state.orchestrators[-1]["reason"] == (
-        f"オーケストレーターへの送信が{sv.SEND_FAILURE_LIMIT_SECONDS // 60}分失敗し続けた（再開できない）"
-    )
-    ops.status[successor] = "completed"
-    supervisor.step(later + 20 + sv.SEND_FAILURE_LIMIT_SECONDS, "gen-1")
-    assert ops.sent[-1][0] == successor and "worker-b" in ops.sent[-1][1]
-
-
-def test_a_running_orchestrator_clears_the_failing_send(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """足せないか受け取られない伝言は一時的なものを含むので、続いた時間が上限に届くまで交代しない。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = "completed"
     ops.end("worker-a")
-    ops.replies = [sv.SEND_FAILED]
+    ops.replies = [reply] * 5
+    start = NOW + 60
+    supervisor.step(start, "gen-1")
+    limit = start + 30 + supervisor_records.WAKE_TIMEOUT_SECONDS
+    for at in (start + 30, limit - 1):
+        supervisor.step(at, "gen-1")
+        assert supervisor.state.orchestrator == orchestrator and not ops.stopped and not supervisor.state.failures
+    ops.replies = []
+    supervisor.step(limit, "gen-1")
+    if reply == "refused":
+        # 足せるようになれば、同じ会話へ1回だけ渡る。  # pyfltr: allow-comment
+        assert [session for session, _ in ops.sent] == [orchestrator] and not ops.stopped
+        return
+    successor = supervisor.state.orchestrator
+    assert successor not in (None, orchestrator) and ops.stopped == [orchestrator]
+    assert supervisor.state.orchestrators[-1]["reason"] == "伝言を期限までに受け取らない"
+    ops.status[successor] = "completed"
+    supervisor.step(limit + 30, "gen-1")
+    assert [session for session, _ in ops.sent] == [successor] and "worker-a" in ops.sent[0][1]
+
+
+def test_a_running_orchestrator_is_given_time_to_take_the_message(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """会話が動いている間は、伝言が渡らない時間を数えない。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a")
+    ops.replies = ["reserved"]
     supervisor.step(NOW + 60, "gen-1")
-    assert supervisor.state.send_failed_since == NOW + 60
-    ops.status[orchestrator] = "running"
     supervisor.step(NOW + 90, "gen-1")
-    assert supervisor.state.send_failed_since is None
+    ops.status[orchestrator] = "running"
+    supervisor.step(NOW + 90 + supervisor_records.WAKE_TIMEOUT_SECONDS, "gen-1")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 120 + supervisor_records.WAKE_TIMEOUT_SECONDS, "gen-1")
+    assert supervisor.state.orchestrator == orchestrator and not ops.stopped and len(ops.wakes) == 1
+
+
+@pytest.mark.parametrize("last", ["accepted", "not_delivered"])
+def test_only_consecutive_refusals_replace_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps, last: str) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.end("worker-a")
+    ops.replies = ["not_delivered", last]
+    for offset in (60, 90):
+        ops.status[orchestrator] = "completed"
+        supervisor.step(NOW + offset, "gen-1")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 120, "gen-1")
+    assert (supervisor.state.orchestrator == orchestrator) == (last == "accepted")
+    assert [_ids(text) for _, _, text in ops.wakes[:2]] == [["end-1"], ["end-1"]]

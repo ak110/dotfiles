@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+import sqlite3
 import subprocess
 import sys
 import time
@@ -25,153 +26,42 @@ from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import process_loop_snapshot_support, subprocess_diagnostics
 
 
-@pytest.mark.parametrize(
-    ("returncode", "stdout", "stderr", "expected"),
-    [
-        (1, "unknown session: x\n配送区分: rejected\n次の操作: 新規に起動する", "", "unresumable"),
-        (1, "", "error.recovery=no_resume_info: x\n配送区分: rejected\n次の操作: 新規に起動する", "unresumable"),
-        (1, "unknown session: x", "", "send_failed"),
-        (1, "session is being interrupted: x\n配送区分: resendable", "", "send_failed"),
-        (1, "send_message timed out: x; delivery is undetermined\n配送区分: undetermined", "", "send_failed"),
-        (1, "", "失敗: send_messageの成否を確定できません: TimeoutError", "send_failed"),
-        (1, "追送は未配送です: 接続先が閉じた", "", "send_failed"),
-        (4, "", "失敗: 世代を確かめられない", "send_failed"),
-        (1, "send_message timed out: x; message was not delivered (waiting for a slot)", "", "send_failed"),
-        (1, "send_message timed out: x; delivery is undetermined", "", "send_failed"),
-        (1, "同じsessionの再開が別の処理で進行しています: x", "", "send_failed"),
-        (0, '{"delivery": "reply_failed"}', "", "reply_failed"),
-    ],
-)
-def test_send_replaces_only_a_missing_conversation_at_once(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str, stderr: str, expected: str | None
-) -> None:
-    """同じ内容では送れない（配送区分rejected）と示した会話だけを即時の交代とする。  pyfltr: allow-comment
+def test_deliver_hands_the_message_to_the_agents_layer(tmp_path: pathlib.Path) -> None:
+    calls: list[tuple[str, str, str, str | None]] = []
 
-    送り直せる・配送不明・区分の無い旧版の応答は一時的な失敗として返し、交代は続いた時間でスーパーバイザーが決める。
-    """
-    result = subprocess.CompletedProcess([], returncode, stdout, stderr)
-    monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: result)
-    assert runner.AgentsOperations(tmp_path).send("orchestrator", "起こす") == expected
+    def deliver(root: str, session: str, ident: str, text: str | None) -> str:
+        calls.append((root, session, ident, text))
+        if text is None:
+            raise sqlite3.OperationalError("database is locked")
+        return "reserved"
 
-
-def test_send_reports_a_failed_child_as_a_failed_send(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def atk(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        raise subprocess.TimeoutExpired(["atk"], 180)
-
-    monkeypatch.setattr(runner.children, "atk", atk)
-    operations = runner.AgentsOperations(tmp_path)
-    assert operations.send("orchestrator", "起こす") == "send_failed"
-    assert operations.send_wake("orchestrator", "起こす", "delivery-1") == supervisor_records.WakeResult.UNCONFIRMED
-    operations.stop("orchestrator")
-
-
-@pytest.mark.parametrize(
-    ("returncode", "stdout", "stderr", "expected"),
-    [
-        (0, '{"delivery": "reply_started"}', "", supervisor_records.WakeResult.ACCEPTED),
-        (0, '{"delivery": "reply_duplicate"}', "", supervisor_records.WakeResult.ACCEPTED),
-        (0, '{"delivery": "reply_handoff_required"}', "", supervisor_records.WakeResult.HANDOFF),
-        (1, "", "配送区分: rejected", supervisor_records.WakeResult.HANDOFF),
-        (1, "", "unknown session: x", supervisor_records.WakeResult.UNCONFIRMED),
-        (1, "追送は未配送です: 接続口を閉じた", "", supervisor_records.WakeResult.RETRY),
-        (1, "成否の未確定。追送は未配送です: 接続口を閉じた", "", supervisor_records.WakeResult.UNCONFIRMED),
-        (0, '{"delivery": "reply_failed"}', "", supervisor_records.WakeResult.UNCONFIRMED),
-        (0, '{"delivery": "reply_ambiguous"}', "", supervisor_records.WakeResult.UNCONFIRMED),
-        (0, "{invalid", "", supervisor_records.WakeResult.UNCONFIRMED),
-        (1, '{"delivery": "reply_started"}', "", supervisor_records.WakeResult.UNCONFIRMED),
-    ],
-)
-def test_wake_correlates_the_exact_request_and_does_not_interpret_unreliable_responses(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    returncode: int,
-    stdout: str,
-    stderr: str,
-    expected: supervisor_records.WakeResult,
-) -> None:
-    result = subprocess.CompletedProcess([], returncode, stdout, stderr)
-
-    def send(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        assert args[:-1] == ["agents", "send-message", "--arguments-file"]
-        request = json.loads(pathlib.Path(args[-1]).read_text(encoding="utf-8"))
-        assert request == {"session_id": "orch", "delivery_id": "delivery-1", "prompt": "[end-1] 担当が終了", "timeout": 120}
-        return result
-
-    monkeypatch.setattr(runner.children, "atk", send)
     ops = runner.AgentsOperations(tmp_path)
-    monkeypatch.setattr(ops, "_wake_mark", lambda *_: None)
-    assert ops.send_wake("orch", "[end-1] 担当が終了", "delivery-1") == expected
+    ops.supervisor_id = "root"
+    server = runner.children.AgentsServer(journal=lambda _: [], deliver=deliver, backlog=lambda _r, _w: ())
+    with runner.children.bind_agents_server(server):
+        assert ops.deliver("a2-orch", "d-1", "起こす") == supervisor_records.Delivery.WAITING
+        with pytest.raises(OSError, match="担当のDBを読み書きできない"):
+            ops.deliver("a2-orch", "d-1", None)
+        assert ops.deliver("managed-session", "d-1", "起こす") == supervisor_records.Delivery.GONE
+    assert calls == [("root", "a2-orch", "d-1", "起こす"), ("root", "a2-orch", "d-1", None)]
 
 
-@pytest.mark.parametrize(
-    ("mark", "expected"),
-    [
-        (None, supervisor_records.WakeResult.RETRY),
-        ("accepted", supervisor_records.WakeResult.ACCEPTED),
-        ("reserved", supervisor_records.WakeResult.UNCONFIRMED),
-        ("unconfirmed", supervisor_records.WakeResult.UNCONFIRMED),
-        ("not_delivered", supervisor_records.WakeResult.RETRY),
-        ("unreachable", supervisor_records.WakeResult.UNCONFIRMED),
-    ],
-)
-def test_resendable_wake_only_retries_when_no_acceptance_or_unsettled_reservation_remains(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    mark: str | None,
-    expected: supervisor_records.WakeResult,
-) -> None:
-    def delivery(_root: str, session: str, ident: str) -> dict[str, str] | None:
-        assert (session, ident) == ("orch", "d-1")
-        if mark == "unreachable":
-            raise OSError("管理表を取得できない")
-        return {"mark": mark} if mark is not None else None
-
-    result = subprocess.CompletedProcess([], 1, "", "配送区分: resendable")
-    monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: result)
-    with runner.children.bind_agents_server(
-        runner.children.AgentsServer(journal=lambda _: [], delivery=delivery, backlog=lambda _r, _w: ())
-    ):
-        ops = runner.AgentsOperations(tmp_path)
-        assert ops.send_wake("orch", "起こす", "d-1") == expected
-        assert ops.send("orch", "追送") == "send_failed"
-        result = subprocess.CompletedProcess([], 0, '{"delivery":"reply_failed"}', "")
-        retry = supervisor_records.WakeResult.RETRY
-        assert ops.send_wake("orch", "起こす", "d-1") == (
-            retry if mark == "not_delivered" else supervisor_records.WakeResult.UNCONFIRMED
-        )
-
-
-def test_release_requires_formal_end_and_successful_stop_or_a_durable_stop(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    terminal = session_registry.SessionResolution(
-        session_registry.Resolution.TERMINAL,
-        session_registry.ResumeInfo("codex", str(tmp_path), None, None, None, "delegate", 2, "completed"),
-    )
-    rows = iter(
-        (
-            session_registry.SessionResolution(session_registry.Resolution.MISSING),
-            session_registry.SessionResolution(session_registry.Resolution.UNREADABLE),
-            session_registry.SessionResolution(session_registry.Resolution.RUNNING),
-            dataclasses.replace(terminal, inferred_terminal=True),
-            dataclasses.replace(terminal, resume_pending=True),
-            terminal,
-            terminal,
-            dataclasses.replace(terminal, state=session_registry.Resolution.RELEASED, released_reason="stopped"),
-        )
-    )
+def test_release_is_confirmed_by_the_record_after_the_kill(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    info = session_registry.ResumeInfo("codex", str(tmp_path), None, None, None, "delegate", 2, "completed")
+    ended = session_registry.SessionResolution(session_registry.Resolution.TERMINAL, info)
+    stopped = dataclasses.replace(ended, state=session_registry.Resolution.RELEASED, released_reason="stopped")
+    rows = iter((ended, ended, ended, stopped, stopped))
     monkeypatch.setattr(runner.session_registry, "resolve", lambda _: next(rows))
-    replies = iter((1, 0))
-    calls: list[list[str]] = []
+    calls: list[str] = []
 
-    def stop(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        calls.append(args)
-        return subprocess.CompletedProcess(args, next(replies), "", "")
+    def kill(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args[1])
+        return subprocess.CompletedProcess(args, 0, "", "")
 
-    monkeypatch.setattr(runner.children, "atk", stop)
+    monkeypatch.setattr(runner.children, "atk", kill)
     ops = runner.AgentsOperations(tmp_path)
-    assert [ops.release_predecessor("orch") for _ in range(8)] == [False] * 6 + [True, True]
-    assert calls == [["agents", "stop", "--arguments", '{"session_id": "orch"}']] * 2
+    assert [ops.release_predecessor("orch") for _ in range(3)] == [False, True, True]
+    assert calls == ["kill", "stop"] * 2, "破棄を確かめられなければ、次の点検でもう一度破棄する"
 
 
 def _orchestrator_arguments(root: pathlib.Path) -> supervisor_records.OrchestratorArguments:
@@ -203,33 +93,25 @@ def test_supervisor_reads_the_ended_orchestrator_then_wakes_it(tmp_path: pathlib
     ops = runner.AgentsOperations(tmp_path)
     ops.supervisor_id = supervisor.supervisor_id
     monkeypatch.setattr(fake, "info", ops.info)
-    monkeypatch.setattr(fake, "send_wake", ops.send_wake)
-    calls = []
 
     def child(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        calls.append(args[1])
-        if args[1] == "show":
-            result = subprocess_diagnostics.run_with_timeout_diagnostics(
-                runner.children.argv(args), cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=20, check=False
-            )
-            assert result.returncode == 0, result.stderr
-            assert json.loads(result.stdout)["status"] == "completed"
-            return result
-        assert args[1] == "send-message"
-        request = json.loads(pathlib.Path(args[-1]).read_text(encoding="utf-8"))
-        assert request["session_id"] == orchestrator and "worker" in request["prompt"]
-        return subprocess.CompletedProcess(args, 0, '{"delivery":"reply_started"}', "")
+        assert args[1] == "show"
+        result = subprocess_diagnostics.run_with_timeout_diagnostics(
+            runner.children.argv(args), cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=20, check=False
+        )
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["status"] == "completed"
+        return result
 
     monkeypatch.setattr(runner.children, "atk", child)
     assert supervisor.step(NOW + 5, "gen-1") == "continue"
-    assert calls == ["show", "send-message"]
+    ((session, text),) = fake.sent
+    assert session == orchestrator and "worker" in text
     assert not supervisor.state.failure_streaks
 
 
-def test_a_closed_orchestrator_is_replaced_at_the_first_undelivered_wake(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """破棄された会話への起こしは、公開CLIの応答から未配送と確定し、後任を起動する。  pyfltr: allow-comment"""
+def test_a_closed_orchestrator_is_replaced_by_a_successor(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """破棄された会話への伝言は、担当のDBから渡せないと分かり、後任を起動する。  pyfltr: allow-comment"""
     monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(tmp_path / "state-fixture"))
     fake = FakeOps(tmp_path)
     supervisor, first = _started(tmp_path, fake)
@@ -255,7 +137,7 @@ def test_a_closed_orchestrator_is_replaced_at_the_first_undelivered_wake(
     fake.end("worker")
     ops = runner.AgentsOperations(tmp_path)
     ops.supervisor_id = supervisor.supervisor_id
-    for name in ("info", "send_wake", "wake_status", "release_predecessor"):
+    for name in ("info", "deliver", "release_predecessor"):
         monkeypatch.setattr(fake, name, getattr(ops, name))
 
     def child(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -264,9 +146,12 @@ def test_a_closed_orchestrator_is_replaced_at_the_first_undelivered_wake(
         )
 
     monkeypatch.setattr(runner.children, "atk", child)
-    supervisor.step(NOW + 5, "gen-1")
+    server = runner.children.AgentsServer(journal=lambda _: [], deliver=lambda *_: "gone", backlog=lambda *_: ())
+    with runner.children.bind_agents_server(server):
+        for offset in (5, 35):
+            supervisor.step(NOW + offset, "gen-1")
     assert supervisor.state.orchestrator not in {first, closed, None}
-    assert supervisor.state.pending_handoff is None and not supervisor.state.wake_release_required
+    assert supervisor.state.pending_handoff is None and not supervisor.state.wake_attempts
     assert any("worker" in str(item) for item in supervisor.state.pending), "届かなかった通知を後任へ残す"
 
 

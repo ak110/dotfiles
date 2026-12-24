@@ -551,7 +551,6 @@ def test_user_and_note_only_messages_carry_the_receipt_step_on_both_delivery_pat
     else:
         supervisor.step(NOW + 10, "gen-1")
         assert not ops.sent, "期限前はturnの途中へ割り込まない"
-        ops.replies.append("steered")
         supervisor.step(NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
         assert len(ops.sent) == 1
         text = ops.sent[-1][1]
@@ -563,23 +562,22 @@ def test_user_and_note_only_messages_carry_the_receipt_step_on_both_delivery_pat
 
 
 @pytest.mark.parametrize("change", ["release", "replaces"])
-def test_a_change_to_an_unconfirmed_instruction_is_delivered(
+def test_a_change_to_a_waiting_instruction_is_delivered(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
-    """送信の応答を失い、受理を確かめている間の取り消しと置き換えは、届いた指示の後に届ける。  pyfltr: allow-comment"""
+    """渡るのを待つ間の取り消しと置き換えは、届いた指示の後に届ける。  pyfltr: allow-comment"""
     supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     ident = f"msg-{message_box.post(notes, {'at': NOW, 'text': '本番のデータを整理する', 'keep': True}).stem}"
     ops.status[orchestrator] = "completed"
-    ops.replies = ["lost_response"]
-    ops.hidden_wake_receipts = True
+    ops.replies = ["reserved"]
     supervisor.step(NOW + 100, "gen-1")
-    assert ident in ops.sent[-1][1]
+    assert ident in ops.wakes[-1][2]
     request: message_box.Message = {"at": NOW, "release": ident, "note": "やめる"}
     if change == "replaces":
         request = {"at": NOW, "replaces": ident, "text": "消さない"}
     message_box.post(notes, request, target=ident)
     supervisor.step(NOW + 200, "gen-1")
-    ops.hidden_wake_receipts = False
+    ops.settle(supervisor_records.Delivery.ACCEPTED)
     for offset in range(3):
         ops.status[orchestrator] = "completed"
         supervisor.step(NOW + 300 + offset * 700, "gen-1")
@@ -589,12 +587,12 @@ def test_a_change_to_an_unconfirmed_instruction_is_delivered(
 
 
 @pytest.mark.parametrize("change", ["release", "replaces"])
-@pytest.mark.parametrize("original", ["first", "last", "not_delivered"])
+@pytest.mark.parametrize("original", ["accepted", "not_delivered", "unconfirmed"])
 @pytest.mark.parametrize("via", ["direct", "unsent", "unseen"])
-def test_a_changed_instruction_never_returns_whichever_receipt_settles_first(
+def test_a_changed_instruction_never_returns_however_the_waiting_message_ends(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, change: str, original: str, via: str
 ) -> None:
-    """変えた後の古い指示は、受理がどの順で確定しても、一覧へ戻らず、送り直されない。  pyfltr: allow-comment
+    """変えた後の古い指示は、待っていた伝言がどう終わっても、一覧へ戻らず、送り直されない。  pyfltr: allow-comment
 
     `unsent`は、まだ送っていない置き換えを挟んで変える。`unseen`は、その置き換えと変更を1回の点検で受け取る。
     """
@@ -607,14 +605,10 @@ def test_a_changed_instruction_never_returns_whichever_receipt_settles_first(
         f"msg-{message_box.post(notes, {'at': NOW, 'replaces': oldest, 'text': '本番のデータを整理する'}, target=oldest).stem}"
     )
 
-    settled: dict[str, supervisor_records.WakeResult] = {}
-    waiting = supervisor_records.WakeResult.UNCONFIRMED
-    monkeypatch.setattr(ops, "wake_status", lambda _session, delivery: settled.get(delivery, waiting))
-    ops.replies = ["lost_response"]
+    ops.replies = ["reserved"]
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 200, "gen-1")
-    first = ops.wakes[-1][1]
-    assert ident in ops.sent[-1][1]
+    assert ident in ops.wakes[-1][2]
     if via != "direct":
         middle: message_box.Message = {"at": NOW, "replaces": ident, "text": "途中の指示"}
         ident = f"msg-{message_box.post(notes, middle, target=ident).stem}"
@@ -626,17 +620,13 @@ def test_a_changed_instruction_never_returns_whichever_receipt_settles_first(
     if change == "replaces":
         request = {"at": NOW, "replaces": ident, "text": "消さない"}
     message_box.post(notes, request, target=ident)
-    if original == "first":
-        settled[first] = supervisor_records.WakeResult.ACCEPTED
     for offset in range(4):
-        if offset == 2:
-            settled.setdefault(first, supervisor_records.WakeResult.ACCEPTED)
-            if original == "not_delivered":
-                settled[first] = supervisor_records.WakeResult.RETRY
+        if offset == 1:
+            ops.settle(supervisor_records.Delivery(original))
         ops.status[orchestrator] = "completed"
-        supervisor.step(NOW + 300 + offset * 700, "gen-1")
+        supervisor.step(NOW + 300 + offset * 100, "gen-1")
     assert not supervisor.state.wake_attempts and not supervisor.state.pending
-    assert sum("本番のデータを整理する" in text for _, text in ops.sent) == 1
+    assert sum("本番のデータを整理する" in text for _, _, text in ops.wakes) == 1
     assert "途中の指示" not in "".join(text for _, text in ops.sent)
     assert ("やめる" if change == "release" else "消さない") in "".join(text for _, text in ops.sent)
     assert [row["text"] for row in supervisor.state.kept] == ([] if change == "release" else ["消さない"])

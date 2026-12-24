@@ -63,7 +63,7 @@ def test_a_worker_end_left_for_the_supervisor_writer_wakes_the_orchestrator_by_t
         "_server",
         children.AgentsServer(
             journal=lambda _root: [],
-            delivery=lambda _root, _session, _ident: None,
+            deliver=lambda *_: "gone",
             backlog=wait_origins.writer_backlog,
         ),
     )
@@ -142,7 +142,7 @@ def _backlog_loop(monkeypatch: pytest.MonkeyPatch, backlog: list[tuple[str, ...]
         "_server",
         children.AgentsServer(
             journal=lambda _root: [],
-            delivery=lambda _root, _session, _ident: None,
+            deliver=lambda *_: "gone",
             backlog=lambda _root, _writer: backlog[0],
         ),
     )
@@ -268,10 +268,10 @@ def test_result_after_projection_switch(
     deadline = NOW + 5 + supervisor_records.DELIVERY_DEADLINE_SECONDS
     if outcome == "failed":
         assert supervisor.state.pending[0]["status"] == "failed"
-        ops.replies = [supervisor_records.SEND_FAILED]
+        ops.replies = ["not_delivered"]
     supervisor.step(deadline, "gen-1")
     if outcome == "failed":
-        assert not ops.sent and not supervisor.state.held_wake_items()
+        assert not ops.sent and not supervisor.state.wake_attempts
         supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     supervisor.step(deadline + 5, "gen-1")
     assert len(ops.sent) == 1 and "worker" in ops.sent[0][1]
