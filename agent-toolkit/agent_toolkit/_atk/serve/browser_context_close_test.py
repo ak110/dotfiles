@@ -4,10 +4,12 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_route_in_flight_at_close_does_not_fail_the_next_operation(browser: playwright.async_api.Browser) -> None:
     received = asyncio.Event()

@@ -32,6 +32,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_read_retry,
     _wait_screen_requests_consumed,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [
     pytest.mark.browser,
@@ -63,6 +64,7 @@ async def test_session_list_updates_when_records_are_added(screen_harness: _Scre
     await playwright.async_api.expect(listing.locator(".session-cwd", has_text="aki/added-codex")).to_have_count(1)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_operations_record_open_and_notified_reload(screen_harness: _ScreenHarness, tmp_path: Path) -> None:
     page = screen_harness.page
@@ -112,6 +114,7 @@ async def test_session_operations_record_open_and_notified_reload(screen_harness
     assert "/api/sessions/list" in linked_routes(reloaded)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_list_refreshes_are_not_issued_concurrently(screen_harness: _ScreenHarness, tmp_path: Path) -> None:
     page = screen_harness.page
@@ -344,6 +347,7 @@ async def test_session_without_user_message_appears_after_first_message(
     await playwright.async_api.expect(listing.locator(".session-cwd", has_text="aki/silent-codex")).to_have_count(1)
 
 
+@routed_responses
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
@@ -445,6 +449,7 @@ async def test_selected_codex_session_follows_archive_and_unarchive(screen_harne
     await playwright.async_api.expect(page.locator("#sessions .session-item")).to_have_count(2)
 
 
+@routed_responses
 @pytest.mark.cpu_limit(
     1.5,
     reason="一覧から選択中の記録が外れた時に、記録を読み直して選択を保つことを実ブラウザーで確かめる。実ブラウザーの観測が必要。",
@@ -565,6 +570,7 @@ async def test_focused_session_control_survives_append(screen_harness: _ScreenHa
     await playwright.async_api.expect(button).to_be_focused()
 
 
+@routed_responses
 @pytest.mark.parametrize(("terminal", "warm"), [(404, False), (403, True)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_retry_reports_terminal_failure(screen_harness: _ScreenHarness, terminal: int, warm: bool) -> None:

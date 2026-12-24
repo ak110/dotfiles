@@ -9,10 +9,12 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _serve,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = pytest.mark.browser
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_runtime_version_mismatch_does_not_add_a_banner(
     tmp_path: pathlib.Path, browser: playwright.async_api.Browser

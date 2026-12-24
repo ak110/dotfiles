@@ -21,6 +21,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _serve,
     _wait_connected,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [pytest.mark.browser]
@@ -297,6 +298,7 @@ async def test_edit_conflict_keeps_attachments_and_can_be_retried(browser_harnes
     assert _names(harness.root) == ["history.md", image, "old.txt"]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_retry_after_a_lost_response_reports_the_saved_input(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
@@ -539,6 +541,7 @@ async def test_renamed_attachments_keep_their_own_references(
     assert all((folder / name).read_bytes() == b"other" for name in others)
 
 
+@routed_responses
 @pytest.mark.parametrize("line", ["slow", "stalled"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_large_attachment_is_added_on_a_slow_line_and_gives_up_on_a_stalled_one(

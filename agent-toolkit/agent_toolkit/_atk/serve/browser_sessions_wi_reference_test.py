@@ -15,6 +15,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _isolate_screen_server,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 _FILENAME = "20260102-030405-001.md"
@@ -97,6 +98,7 @@ async def _open_reference_in_new_page(page: playwright.async_api.Page, link: pla
         await popup.close()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.cpu_limit(0.7, reason="セッション詳細の所有ワーカーと別タブを含む。正常な単独実行で0.634秒。")
 @pytest.mark.parametrize("surface", ["label", "tool_call", "tool_result", "injected", "initial_work", "delegate", "missing"])
@@ -166,6 +168,7 @@ async def test_session_reference_links_keep_their_own_actions(screen_harness: _S
         await expect(page.locator("#detail")).to_contain_text("サブエージェントの発話")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_compact_rows_show_hosts_and_dates_beside_the_same_wi(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -237,6 +240,7 @@ async def test_compact_rows_show_hosts_and_dates_beside_the_same_wi(screen_harne
             )
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_reference_links_are_independent_on_touch(screen_harness: _ScreenHarness) -> None:
     _write_reference(screen_harness)

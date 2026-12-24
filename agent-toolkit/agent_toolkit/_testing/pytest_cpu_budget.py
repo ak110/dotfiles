@@ -131,6 +131,10 @@ def add_options(parser: pytest.Parser) -> None:
     )
 
 
+# 画面の試験は同じプロセスのサーバーで全部の要求を暗号化し、復号する。 pyfltr: allow-comment(判断の理由)
+_ENCRYPTED_SCREEN_FACTOR = 2
+
+
 def _valid_seconds(value: Any) -> bool:
     return not isinstance(value, bool) and isinstance(value, (int, float)) and 0 < value <= sys.float_info.max
 
@@ -153,6 +157,8 @@ def set_limits(config: pytest.Config, items: list[pytest.Item]) -> None:
         seconds: Any = default_limit
         reason = "通常上限"
         call_limit = None
+        if item.get_closest_marker("browser") and not item.get_closest_marker("plain_transport"):
+            seconds, reason = _ENCRYPTED_SCREEN_FACTOR * default_limit, "暗号化した通信で動かす画面試験の上限"
         if marker is not None:
             if len(marker.args) != 1 or "reason" not in marker.kwargs or marker.kwargs.keys() - {"reason", "call_limit"}:
                 raise pytest.UsageError(f"{item.nodeid}: cpu_limit(seconds, reason=..., call_limit=None) が必要")

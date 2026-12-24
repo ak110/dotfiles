@@ -37,7 +37,7 @@ from agent_toolkit._atk.wi.constants import (
     priority_of,
 )
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
-from agent_toolkit._common import display_time, inherited_venv, process_tree
+from agent_toolkit._common import delegated_session, display_time, inherited_venv, process_tree
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
@@ -264,11 +264,13 @@ def _verify_wis(tree: pathlib.Path, base: str, candidate: str, names: set[str]) 
         )
 
 
-def verify(tree: pathlib.Path, argv: list[str], candidate: str) -> None:
+def verify(tree: pathlib.Path, argv: list[str], candidate: str, *, priority: bool = False) -> None:
     environment = os.environ.copy()
     # 担当の会話から引き継いだ配布版のコードでなく、候補のコードで検証する。 pyfltr: allow-comment(判断の理由)
     inherited_venv.strip_inherited_venv(environment)
     inherited_venv.strip_distribution_pythonpath(environment, keep_under=tree)
+    if priority:
+        environment[delegated_session.SLOT_PRIORITY_ENV] = "1"
     try:
         completed = process_tree.run_with_timeout(
             [*argv, candidate],
@@ -316,7 +318,8 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
             raise ValueError(Check.AUTHORITY.explain("このリポジトリは列を使う設定がない（[tool.agent-toolkit.merge-queue]）"))
         _verify_merges(tree, base, candidate, {item["head"] for item in items})
         _verify_wis(tree, base, candidate, {name for item in items for name in item["wis"]})
-        verify(tree, config.verification, candidate)
+        # 列は1本ずつ進み、枠を待つ遅れが後ろの全部の枝に及ぶ。 pyfltr: allow-comment(判断の理由)
+        verify(tree, config.verification, candidate, priority=True)
         # 検証を待つ間に、取り消し・コメント・枝の更新があった変更は入れない。 pyfltr: allow-comment(判断の理由)
         if _chosen(queue(tree, base_branch), chosen) != items:
             raise ActionableError(

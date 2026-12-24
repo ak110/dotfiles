@@ -24,7 +24,8 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _fetch_json  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -227,9 +228,9 @@ async def test_stage_summary_keeps_saved_candidates_when_the_effective_list_diff
     await expect(row.locator(".settings-row-result")).to_contain_text("保存しました。警告:")
     await expect(row.locator(".settings-row-result")).to_contain_text("effort medium が未確認")
     assert config_settings.load_config()["orchestrate_models"] == saved
-    response = await page.request.get(screen_harness.base_url + "/api/settings")
-    assert response.ok
-    setting = (await response.json())["settings"]["orchestrate_models"]
+    status, settings = await _fetch_json(page, "/api/settings")
+    assert status == 200
+    setting = settings["settings"]["orchestrate_models"]
     assert setting["stage"] == {
         "stage": "orchestrate",
         "candidates": candidates,
@@ -448,6 +449,7 @@ async def test_settings_provenance_keeps_unknown_values_and_sources_distinct(
     assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+@routed_responses
 @pytest.mark.parametrize("running", [None, 54001, 54002])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_serve_port_distinguishes_the_running_value_from_the_effective_setting(

@@ -9,6 +9,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [pytest.mark.browser]
@@ -41,6 +42,7 @@ async def _assert_reloaded(page: playwright.async_api.Page) -> None:
     await page.unroute_all(behavior="wait")
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.0, reason="介入のタブの切り替えと画面の切り替えの前後で、読み直しの有無を実ブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_closed_request_draft_survives_new_assets(browser_harness: _BrowserHarness) -> None:
@@ -63,6 +65,7 @@ async def test_closed_request_draft_survives_new_assets(browser_harness: _Browse
     await _assert_reloaded(page)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_search_and_discarded_dialog_do_not_block_new_assets(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -83,6 +86,7 @@ async def test_search_and_discarded_dialog_do_not_block_new_assets(browser_harne
     await _assert_reloaded(page)
 
 
+@routed_responses
 @pytest.mark.parametrize("operation", ["hidden", "choice"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_unsent_answer_survives_new_assets_until_the_dialog_closes(
@@ -118,6 +122,7 @@ async def test_unsent_answer_survives_new_assets_until_the_dialog_closes(
     await _assert_reloaded(page)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_attachment_left_without_text_waits_until_the_edit_is_cancelled(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -137,6 +142,7 @@ async def test_attachment_left_without_text_waits_until_the_edit_is_cancelled(br
     await _assert_reloaded(page)
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.5, reason="設定の入力・開閉・保存の前後で、読み直しの有無を実ブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_closed_unsaved_setting_waits_without_a_leave_prompt(screen_harness: _ScreenHarness) -> None:

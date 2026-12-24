@@ -27,6 +27,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     retry_pressed,
     watch_retry_presses,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -156,6 +157,7 @@ async def test_an_older_failed_save_does_not_replace_the_newer_input(
     await expect(field).to_have_value("fixed")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -276,7 +278,7 @@ async def test_host_summary_groups_nondefault_values(
         ("weekly_research_x_api", "false"),
         ("weekly_research_x_env", "stheno: X_BEARER_TOKEN=[REDACTED]"),
         ("serve_installed", "stheno: false"),
-        ("serve_encrypted_transport", "stheno: true"),
+        ("serve_encrypted_transport", "browser-test: true（次回起動: false） stheno: true"),
         ("remote_hosts", 'browser-test: ["stheno", "eco@circe"]'),
     ):
         await expect(page.locator(f'[data-setting="{key}"] .settings-current-values')).to_have_text(value)
@@ -298,6 +300,7 @@ async def test_host_summary_groups_nondefault_values(
     assert await notes.evaluate_all("xs => xs.every(e => e.scrollWidth <= e.clientWidth)")
 
 
+@routed_responses
 @pytest.mark.parametrize("initial", (True, False))
 @pytest.mark.parametrize("failed", (("",), ("alpha",), ("", "alpha", "beta")))
 @pytest.mark.asyncio(loop_scope="session")
@@ -360,6 +363,7 @@ async def test_one_retry_per_failed_host(
         await expect(reasons).to_have_count(len(broken))
 
 
+@routed_responses
 @pytest.mark.parametrize("width", [320, 1280])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_host_retry_keeps_focus_and_size_while_reading(
@@ -417,6 +421,7 @@ async def test_host_retry_keeps_focus_and_size_while_reading(
     await expect(page.locator("#settings-content section:not([hidden]) .settings-section-heading h3")).to_be_focused()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_host_retry_answered_pending_can_be_pressed_again(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -508,6 +513,7 @@ async def test_saved_value_stays_until_the_host_is_read_again(
     assert remotes.values["alpha"][key] == after
 
 
+@routed_responses
 @pytest.mark.parametrize(
     ("key", "category", "secret", "after", "shown"),
     [

@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_connected,
     _wait_screen_requests_consumed,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [
@@ -24,6 +25,7 @@ pytestmark = [
 ]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_user_filter_announcement_survives_same_state_sse_repo_request(
     browser_harness: _BrowserHarness,
@@ -78,6 +80,7 @@ async def test_user_filter_announcement_survives_same_state_sse_repo_request(
         release_background.set()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_manual_sync_stays_busy_until_entries_render(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -109,6 +112,7 @@ async def test_manual_sync_stays_busy_until_entries_render(browser_harness: _Bro
     await playwright.async_api.expect(page.locator("#refresh-button")).to_be_enabled()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_clear_filters_stays_busy_through_repos_and_entries(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -140,6 +144,7 @@ async def test_clear_filters_stays_busy_through_repos_and_entries(browser_harnes
     await playwright.async_api.expect(page.locator("#entry-list")).to_have_attribute("aria-busy", "false")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_search_stays_busy_during_debounce_and_entries(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page

@@ -187,6 +187,7 @@ async def test_page_notification_opens_target_after_its_page_is_gone(
             remaining.remove(shown)
 
 
+@pytest.mark.plain_transport("起動後に、暗号化なしで使うWeb Pushのワーカーのファイルを差し替える")
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.cpu_limit(0.8, reason="実ブラウザーでサービスワーカーを登録し、画面を開いたまま更新する。")
 async def test_updated_worker_replaces_old_one_while_page_stays_open(

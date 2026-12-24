@@ -11,7 +11,7 @@ import pytest
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._common import mcp_environment, plugin_environment
 
-from pytools._internal import claude_plugin_references, local_plugin_release
+from pytools._internal import claude_plugin_references, local_plugin_release, setup_atk_launcher
 from pytools._internal import codex_plugin_manifests as subject
 from pytools._internal.codex_plugin_manifests_test_helpers import (
     _CODEX_HOOK_PREFIX,
@@ -60,6 +60,20 @@ def test_local_marketplace_uses_native_launcher(manifest_root: Path, monkeypatch
     hooks_path = local / subject.CODEX_PLUGIN_ROOT_TARGET / subject.HOOKS_TARGET.relative_to("agent-toolkit")
     hooks = json.loads(hooks_path.read_text(encoding="utf-8"))["hooks"]
     assert "--codex-root --hook agent_toolkit/hook.py" in hooks["SessionStart"][0]["hooks"][0]["command"]
+
+
+def test_local_marketplace_carries_the_placed_atk_executable(manifest_root: Path) -> None:
+    assert _install(manifest_root)
+    without = _release(manifest_root)
+    assert not (without / "agent-toolkit/scripts/atk.exe").exists()
+    placed = setup_atk_launcher.atk_executable(manifest_root)
+    placed.parent.mkdir(exist_ok=True)
+    placed.write_bytes(b"MZ launcher")
+    assert subject.sync_install(manifest_root).changed
+    local = _release(manifest_root)
+    assert local != without
+    for name in ("agent-toolkit", subject.CODEX_PLUGIN_ROOT_TARGET.name):
+        assert (local / name / "scripts/atk.exe").read_bytes() == b"MZ launcher"
 
 
 def test_local_develop_marketplace_uses_commit_count_without_modifying_release_manifest(manifest_root: Path) -> None:

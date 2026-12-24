@@ -25,6 +25,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _shown_notifications,
     _wait_wi_initial_load,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -369,6 +370,7 @@ async def test_refusal_is_shown_together_with_another_failure(
         assert text.index("届きません") < text.index("後から出た失敗") < text.index("別の操作の失敗")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_check_started_before_subscribing_again_does_not_bring_back_the_refusal(
     notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

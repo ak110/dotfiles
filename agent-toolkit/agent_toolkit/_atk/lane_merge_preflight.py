@@ -7,7 +7,7 @@ from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import branches, frontmatter, user_comment
 
 _SHARED_BRANCHES = frozenset({"main", "master", "develop"})
-_PREVENTION_LINE = re.compile(r"^[\s*+`-]*再発防止[*`]*[:：]", re.MULTILINE)
+_PREVENTION_LINE = re.compile(r"^[ \t*+`-]*再発防止[*`]*[:：][ \t*`]*(?:\n[ \t]+[-*+` \t]*)?[^\s*`]", re.MULTILINE)
 
 
 def shared_branches(worktree: pathlib.Path, base_branch: str, repository: object) -> set[str]:
@@ -24,6 +24,6 @@ def preflight(text: str, worktree: pathlib.Path, base_branch: str) -> tuple[str,
         raise ValueError(f"merge_branchが共有ブランチ: {branch}")
     if user_comment.has_user_comment(text):
         raise ValueError("ユーザーコメントがある")
-    if data.get("kind") == "bug" and not _PREVENTION_LINE.search(body):
-        raise ValueError("不具合の記録の行がない: 再発防止")
+    if data.get("kind") == "bug" and data.get("source") != "revert" and not _PREVENTION_LINE.search(body):
+        raise ValueError("不具合の記録の行がないか、中身が空: 再発防止")
     return branch, body
