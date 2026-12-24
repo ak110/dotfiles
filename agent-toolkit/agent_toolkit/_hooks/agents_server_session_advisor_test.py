@@ -112,7 +112,7 @@ def _run_stop(
         ("待機中: child\n説明", {"child"}),
         ("説明\n```text\n待機中: child\n```", {"child"}),
         ("説明\n待機中: child\n```text\n待機中: other\n```", {"child"}),
-        ("統合準備完了\n待機中: child", {"child"}),
+        ("実装完了\n待機中: child", {"child"}),
         ("状態: completed\n結果: 完了", set()),
     ],
 )
