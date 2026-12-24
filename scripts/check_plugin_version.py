@@ -33,7 +33,8 @@ _MANIFEST = ".claude-plugin/plugin.json"
 _ZERO_OID = re.compile(r"0+")
 _REVIEW_STATIC_EXEMPT_BRANCHES = frozenset({"develop", "master", "main"})
 # `ci-candidate/`は、scripts/ci_candidate.pyが同じ照合をし、記録がなければその場で検査を動かす。  pyfltr: allow-comment
-_REVIEW_STATIC_EXEMPT_PREFIXES = ("release/", "ci-candidate/")
+# `handoff/`は、引き渡しのコマンドがpushの後にこの枝のCIの成功を待つ。  pyfltr: allow-comment
+_REVIEW_STATIC_EXEMPT_PREFIXES = ("release/", "ci-candidate/", "handoff/")
 
 
 class CheckError(Exception):

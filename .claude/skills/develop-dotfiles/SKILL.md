@@ -39,7 +39,7 @@ description: >
   広い範囲の試験（`make test`など）は手元で実行せず、候補のCIに任せる。
   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
 - 初回の実行レビューの前に、未commitの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`を実行し、成功記録をレビューへ渡す。
-  レビュー指摘の修正をcommitしたら、`atk lane submit`の前に実行し直す。
+  レビュー指摘の修正や統合先の取り込みの後は、実行し直さず`atk lane submit`へ進む（引き渡しの枝のCIが同じ検査を動かす）。
   別の検査や別のHEADの成功では代えられず、依頼文が全体検証をCIに任せていても省けない。
 - 公開する担当は、`make sync`・`function-hooks-types`・`claude-plugin-validate`の3つを、pushの前に実行する。
   CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや統合時の検証の合格では代えられない。
