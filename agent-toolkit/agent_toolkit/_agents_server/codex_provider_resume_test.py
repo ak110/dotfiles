@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import json
-import pathlib
-import subprocess
 
 import pytest
 
-from agent_toolkit._agents_server import handoff_next_action, manager, record_paths, session_handoff, state
+from agent_toolkit._agents_server import handoff_next_action, manager, state
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import manager_conversation
@@ -17,9 +15,7 @@ from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
     backend_with_client,
     clear_connections,
-    complete,
     publish_api_session,
-    set_connections,
     write_resume_rollout,
 )
 
@@ -133,80 +129,6 @@ async def test_api_primary_registry_restores_after_release(monkeypatch, tmp_path
                 await root.close()
 
 
-@pytest.mark.parametrize(
-    "item",
-    [
-        {"type": "compaction", "id": "cmp_fake", "encrypted_content": "fake-compressed-state"},
-        {"type": "compacted", "payload": {"compaction_response_id": "cmp_fake"}},
-        {"type": "reasoning", "summary": [], "encrypted_content": "fake-reasoning-state"},
-    ],
-)
-@pytest.mark.asyncio
-async def test_opaque_state_switch_collects_result_and_hands_off(monkeypatch, tmp_path, provider_environment, item):
-    del provider_environment
-
-    primary = "openai"
-    set_connections(monkeypatch, "subscription,payg")
-    monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
-    record = tmp_path / "rollout.jsonl"
-    client = ProviderClient()
-    client.primary = primary
-    client.rollout_path = record
-    original_request = client.request
-    starts = 0
-
-    async def request(method, params=None, **kwargs):
-        nonlocal starts
-        response = await original_request(method, params, **kwargs)
-        if method == "thread/start":
-            starts += 1
-            if starts > 1:
-                response["thread"]["id"] = "successor-thread"
-        if method == "turn/start" and (params or {}).get("threadId") != "successor-thread" and client.connection != primary:
-            pytest.fail("互換性の無い接続先が元threadの状態を消費した")
-        return response
-
-    def extract(command, **_kwargs):
-        work = pathlib.Path(command[command.index("--work-dir") + 1])
-        (work / "conversation.md").write_text("完了済みの編集と残る検証の会話", encoding="utf-8")
-        return subprocess.CompletedProcess(command, 0, "", "")
-
-    monkeypatch.setattr(client, "request", request)
-    monkeypatch.setattr(record_paths, "find_session_record", lambda _identifier: record_paths.SessionRecord("codex", (record,)))
-    monkeypatch.setattr(session_handoff.process_tree, "run_with_timeout", extract)
-    async with manager.AgentsServerManager() as root, backend_with_client(monkeypatch, client, root) as backend:
-        install_backend(root, "codex", backend)
-        started = await root.start("codex:gpt-6-sol/high", "編集してから検証する", str(tmp_path))
-        session = root.sessions[started["session_id"]]
-        await complete(backend, session)
-        await root.send_message(session.session_id, "検証は最後にまとめる")
-        session.agent_message = "編集を完了し、検証が残っている"
-        failure = {"codexErrorInfo": "usageLimitExceeded"}
-        original = write_resume_rollout(record, session.session_id, primary, item)
-        await complete(backend, session, failure)
-        before = sum(method == "turn/start" for method, _params in client.requests)
-        response = await root.send_message(session.session_id, "残る作業を続ける")
-        assert response["delivery"] == "reply_failed"
-        result = await manager_conversation.wait(root)
-        assert result["status"] == "failed" and "handoff_from" in result["next_action"]
-        assert result["agent_message"] == "編集を完了し、検証が残っている"
-        assert sum(method == "turn/start" for method, _params in client.requests) == before
-        assert not any(method == "thread/resume" and params["modelProvider"] != primary for method, params in client.requests)
-        assert session.codex_model_provider == primary
-        assert record.read_bytes() == original
-        successor = await root.start_handoff(
-            session.session_id,
-            model_type="codex:gpt-6-sol/high",
-            model_override="user_instruction",
-            model_override_evidence="テストの依頼者が前任から後任への引継ぎで同じモデルを指定した",
-        )
-        prompt = root.sessions[successor["session_id"]].prompt
-        assert "検証は最後にまとめる" in prompt and "編集を完了し、検証が残っている" in prompt
-        assert "完了済みの操作" in prompt and str(record) in prompt
-        public = json.dumps([response, result, successor], ensure_ascii=False)
-        assert "codex_state_provider" not in public and "paid-b" not in public
-
-
 @pytest.mark.parametrize("lifecycle", ["released", "restarted", "settings", "legacy_migration"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("subscription_only_backend")
@@ -253,38 +175,6 @@ async def test_opaque_state_resume_uses_origin_in_every_lifecycle(monkeypatch, t
         assert dict(restored.final_responses)[1] == "編集済み"
         assert restored.followup_prompts == ("最後に検証する",)
         assert not any(method in {"thread/resume", "turn/start"} for method, _params in client.requests)
-        assert record.read_bytes() == original
-
-
-@pytest.mark.asyncio
-async def test_opaque_state_created_after_safe_switch_resumes_on_selected_connection(
-    monkeypatch, tmp_path, provider_environment
-):
-    del provider_environment
-    client = ProviderClient()
-    record = tmp_path / "rollout.jsonl"
-    client.rollout_path = record
-    async with backend_with_client(monkeypatch, client) as backend:
-        session = await backend.start("続ける作業", str(tmp_path))
-        write_resume_rollout(record, session.session_id, "openai", None)
-        await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
-        assert (await backend.send_message(session, "継続"))["delivery"] == "reply_started"
-        assert session.codex_state_provider == "paid-b"
-        await complete(backend, session)
-        original = write_resume_rollout(
-            record, session.session_id, "openai", {"type": "reasoning", "encrypted_content": "fake-api-state"}
-        )
-        info = state.SessionResumeState.from_session(session)
-        await backend.release_session(session)
-        client.closed = False
-        resumed = await backend.resume(
-            session.session_id,
-            state.ResumePrompt("同じ接続で継続"),
-            str(tmp_path),
-            model_provider=info.codex_model_provider,
-            state_provider=info.codex_state_provider,
-        )
-        assert resumed.status == "running" and client.connection == "paid-b"
         assert record.read_bytes() == original
 
 

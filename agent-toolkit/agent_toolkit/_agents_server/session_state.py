@@ -34,7 +34,6 @@ class SessionState:
     codex_subscription_provider: str | None = None
     # 新規開始または状態互換性を確認して確定した生成先。状態互換性の照合前に保存した接続先とは区別する。
     codex_state_provider: str | None = None
-    codex_attempted_provider_ids: set[str] = dataclasses.field(default_factory=set, repr=False)
     claude_api_env_file: str | None = None
     claude_credit_source: api_credits.CreditSource | None = dataclasses.field(default=None, repr=False)
     gemini_connection: str | None = None
@@ -259,11 +258,6 @@ class SessionState:
     def claude_api_resume_pending(self) -> bool:
         """Claudeの接続切替待ちかを返す。"""
         return isinstance(self.hold, turn_state.ClaudeConnectionWait)
-
-    @property
-    def codex_provider_resume_pending(self) -> bool:
-        """Codexのprovider切替待ちかを返す。"""
-        return isinstance(self.hold, turn_state.CodexProviderWait)
 
     @property
     def result_contract_recovery_pending(self) -> bool:

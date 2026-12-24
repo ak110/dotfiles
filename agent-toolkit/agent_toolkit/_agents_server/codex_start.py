@@ -198,7 +198,7 @@ class CodexStartMixin:
         async with contextlib.AsyncExitStack() as resources:
             client = await self._ensure_client(launch_kind, prompt)
             resources.push_async_callback(self._discard_client, client)
-            thread_response, selection, attempted, owner_session_id, writer_session_id = await self._start_thread(
+            thread_response, selection, owner_session_id, writer_session_id = await self._start_thread(
                 client, cwd, model, launch_kind, role=codex_connection.role_of(model_type), stage=model_type, effort=effort
             )
             session_id = thread_response["thread"]["id"]
@@ -226,7 +226,6 @@ class CodexStartMixin:
             codex_model_provider=(thread_response.get("modelProvider") or selection.primary) if selection else None,
             codex_subscription_provider=selection.primary if selection is not None and selection.subscription else None,
             codex_state_provider=thread_response.get("modelProvider") or (selection.primary if selection else None),
-            codex_attempted_provider_ids=attempted,
         )
         await connection_kind.confirm_codex(session, client.request)
         self.sessions[session_id] = session
@@ -268,7 +267,7 @@ class CodexStartMixin:
         role: config_resolution.ConnectionRole = "delegate",
         stage: str | None = None,
         effort: str | None = None,
-    ) -> tuple[codex_types.StartedThread, codex_providers.ProviderSelection | None, set[str], str | None, str | None]:
+    ) -> tuple[codex_types.StartedThread, codex_providers.ProviderSelection | None, str | None, str | None]:
         start_params: codex_types.StartParams = {
             "cwd": cwd,
             # Codexが承認を要すると判定するコマンドは拒否され、PermissionRequest hookは呼ばれない。
@@ -286,7 +285,6 @@ class CodexStartMixin:
         if profile != "full":
             params = startup_features.codex_thread_config(params)
         params.update(await run_file_operation(codex_instruction_fields, launch_kind))
-        attempted: set[str] = set()
         try:
             async with asyncio.timeout(shared_state.SESSION_INITIALIZATION_TIMEOUT):
                 selection = None
@@ -346,7 +344,6 @@ class CodexStartMixin:
                             )
                         failures.append(f"{selection.primary}: 試していない。{skipped}")
                     for candidate in order:
-                        attempted.add(candidate)
                         try:
                             tier = await _current_service_tier(
                                 client.request,
@@ -415,7 +412,6 @@ class CodexStartMixin:
         return (
             typing.cast(codex_types.StartedThread, thread_response),
             selection,
-            attempted,
             owner_session_id,
             writer_session_id,
         )

@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import functools
 import logging
 import sqlite3
 import time
@@ -17,7 +16,6 @@ from agent_toolkit._agents_server import (
     child_registry_reads,
     claude,
     codex,
-    codex_providers,
     configured_model,
     launch_prompts,
     launch_requests,
@@ -118,7 +116,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
         prompt: str,
         *,
         result_recovery: bool = False,
-        codex_provider_retry: bool = False,
         child_delivery: ChildCompletionDelivery | None = None,
         delivery_id: str | None = None,
     ) -> manager_types.BackendReply:
@@ -136,11 +133,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             send = backend.recover_result_contract
         else:
             cli_recovery = False
-            send = (
-                functools.partial(backend.send_message, provider_retry=True)
-                if codex_provider_retry and isinstance(backend, codex.AppServerManager)
-                else backend.send_message
-            )
+            send = backend.send_message
         ticket = None
         if session.status != "running":
             launcher_id = await run_file_operation(self.launcher_session_id)
@@ -293,23 +286,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 "この会話に操作と成果物が残っていなければ、依頼を最初から実行してください。"
                 "接続の切替と最初からの実行は想定外事象として報告しないでください。",
             )
-            return
-        if session.codex_provider_resume_pending:
-            pending = session.pending_result
-            assert pending is not None
-            try:
-                await self._send_with_resources(
-                    session,
-                    _continuation(codex_providers.CONTINUE_PROMPT, await self._unread_followups(session)),
-                    codex_provider_retry=True,
-                )
-            except Exception:  # noqa: BLE001  # 送信失敗時は保留していた結果へ戻す
-                session.clear_hold()
-                session.status = pending["status"]
-                session.agent_message = pending["agent_message"]
-                session.error = pending["error"]
-                session.record_turn_completed()
-                session.touch()
             return
         if session.overload_resume_at is not None:
             if asyncio.get_running_loop().time() >= session.overload_resume_at:

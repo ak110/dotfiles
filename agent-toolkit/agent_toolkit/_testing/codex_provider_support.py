@@ -33,13 +33,9 @@ class ProviderClient(FakeCodexClient):
         self.usage_error = False
         self.window_minutes: int | None = None
         self.explicit_openai_api = False
-        self.notify_closed = True
-        self.lose_turn_response = False
         self.backend: codex.AppServerManager | None = None
         self.resume_started: asyncio.Event | None = None
         self.resume_release: asyncio.Event | None = None
-        self.close_started: asyncio.Event | None = None
-        self.close_release: asyncio.Event | None = None
 
     async def request(self, method: str, params: Any = None, **kwargs: Any) -> dict[str, Any]:
         if method == "config/read":
@@ -77,17 +73,6 @@ class ProviderClient(FakeCodexClient):
                 },
             }
         result = await super().request(method, params, **kwargs)
-        if method == "thread/unsubscribe":
-            if self.close_started is not None:
-                self.close_started.set()
-                assert self.close_release is not None
-                await self.close_release.wait()
-            assert self.backend is not None
-            if self.notify_closed:
-                await self.backend._handle_notification({"method": "thread/closed", "params": {"threadId": params["threadId"]}})
-            return {"status": "unsubscribed"}
-        if method == "turn/start" and self.lose_turn_response:
-            raise codex.AppServerError("turn response unavailable")
         if method == "thread/start":
             self.connection = params.get("modelProvider", self.primary)
             if self.connection in self.reject:
@@ -158,12 +143,6 @@ def publish_api_session(tmp_path):
         codex_model_provider="paid-b",
         codex_subscription_provider="openai",
     )
-
-
-async def fail_subscription(backend, tmp_path):
-    session = await backend.start("元の作業", str(tmp_path), None, None)
-    await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
-    return session
 
 
 def write_resume_rollout(path: pathlib.Path, identifier: str, provider: str | None, item: dict[str, Any] | None) -> bytes:

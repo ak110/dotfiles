@@ -324,8 +324,6 @@ class CodexNotificationsMixin:
             session.status = status
             session.error = error
             session.record_turn_completed()
-            if session.status == "completed":
-                session.codex_attempted_provider_ids = {session.codex_model_provider} if session.codex_model_provider else set()
             result = {"status": session.status, "agent_message": session.agent_message, "error": session.error}
             held_by_result_contract = (
                 changed is None
@@ -356,10 +354,11 @@ class CodexNotificationsMixin:
                     session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
                 )
                 session.status = "running"
-            elif self._hold_usage_limit_failure(session, limit, auto_reset=auto_reset) or self._hold_provider_failure(session):
+            elif self._hold_usage_limit_failure(session, limit, auto_reset=auto_reset):
                 pass
             elif not resume_waits.is_overload_failure(session):
                 resume_waits.clear_overload_resume(session)
+                self._record_credit_shortage(session, session.error)
             elif (session.availability_checked or session.turn_seq > 1) and resume_waits.begin_overload_resume_wait(
                 session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
             ):

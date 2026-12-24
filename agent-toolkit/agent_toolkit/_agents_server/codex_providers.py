@@ -32,7 +32,6 @@ from agent_toolkit._common.rejection import Check
 if TYPE_CHECKING:
     from agent_toolkit._common.usage_allocation import ResetRight
 
-CONTINUE_PROMPT = "以前の会話と実行結果を確認し、完了済みの操作を繰り返さず、未完了の作業を続けて所定の返却形式を返せ。"
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
 
@@ -499,12 +498,10 @@ async def record_quota_notification(binding: codex_quota.Binding, observation: c
         _LOG.warning("Codexの利用枠の観測を省略する: %s", error)
 
 
-def fallback_failure(error: Any, *, subscription: bool) -> bool:
-    """サブスクリプションの接続先では利用上限の失敗だけを、移行済みAPIの接続先では候補が受け付けなかった失敗も、次の候補へ進む失敗と判定する。"""
+def connection_rejected(error: Any) -> bool:
+    """APIの接続先が、残高・認証・モデルなどの理由で受け付けなかった失敗かを返す。  pyfltr: allow-comment"""
     if not isinstance(error, dict):
         return False
-    if subscription:
-        return error.get("codexErrorInfo") == "usageLimitExceeded"
     info = error.get("codexErrorInfo")
     if isinstance(info, dict):
         return any(

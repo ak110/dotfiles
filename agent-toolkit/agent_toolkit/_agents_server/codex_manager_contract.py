@@ -67,12 +67,6 @@ class CodexManager(typing.Protocol):
 
     async def _close(self) -> None: ...
 
-    async def _switch_provider(self, session: SessionState, client: Any) -> Exception | str | None: ...
-
-    async def _close_for_provider_switch(self, session: SessionState, client: Any) -> None: ...
-
-    async def _close_thread(self, thread_id: str, client: Any, *, session: SessionState | None = None) -> None: ...
-
     async def _resume_thread_reconnecting(
         self, session: SessionState, client: Any, handoff_prompt: str = ""
     ) -> tuple[Any, str | None]: ...
@@ -82,10 +76,6 @@ class CodexManager(typing.Protocol):
         session: SessionState,
         client: Any,
         writer_session_id: str | None = None,
-        *,
-        auth: dict[str, Any] | None = None,
-        quota_workspace: str | None = None,
-        auth_observed_at: datetime.datetime | None = None,
     ) -> str | None: ...
 
     @staticmethod
@@ -98,8 +88,6 @@ class CodexManager(typing.Protocol):
     async def _request_thread_resume(
         self, client: Any, params: codex_types.ResumeParams, *, decision: codex_fast_mode.FastTier | None = None
     ) -> dict[str, Any]: ...
-
-    def _hold_provider_failure(self, session: SessionState, error: Any = None) -> bool: ...
 
     def _thread_config(
         self, session_id: str | None = None, *, lightweight: bool, client: Any = None
@@ -137,13 +125,9 @@ class CodexManager(typing.Protocol):
 
     async def interrupt(self, session: SessionState) -> None: ...
 
-    async def _start_reply_locked(
-        self, session: SessionState, prompt: str, *, provider_retry: bool = False
-    ) -> codex_types.ReplyStart: ...
+    async def _start_reply_locked(self, session: SessionState, prompt: str) -> codex_types.ReplyStart: ...
 
-    async def _start_reply_accepted(
-        self, session: SessionState, prompt: str, *, provider_retry: bool = False
-    ) -> codex_types.ReplyStart: ...
+    async def _start_reply_accepted(self, session: SessionState, prompt: str) -> codex_types.ReplyStart: ...
 
     async def _wait_after_steer_rejection(
         self, session: SessionState, expected_turn_id: str, client: Any
@@ -190,7 +174,7 @@ class CodexManager(typing.Protocol):
         role: config_resolution.ConnectionRole = "delegate",
         stage: str | None = None,
         effort: str | None = None,
-    ) -> tuple[codex_types.StartedThread, codex_providers.ProviderSelection | None, set[str], str | None, str | None]: ...
+    ) -> tuple[codex_types.StartedThread, codex_providers.ProviderSelection | None, str | None, str | None]: ...
 
     async def resume(
         self,
@@ -274,7 +258,7 @@ class CodexManager(typing.Protocol):
     def _capture_result(session: SessionState) -> codex_types.CapturedResult: ...
 
     @staticmethod
-    def _provider_failure(session: SessionState, error: Any = None) -> bool: ...
+    def _record_credit_shortage(session: SessionState, error: Any) -> None: ...
 
     @staticmethod
     async def _apply_connection_order(session: SessionState, client: Any) -> codex_providers.ProviderSelection | None: ...

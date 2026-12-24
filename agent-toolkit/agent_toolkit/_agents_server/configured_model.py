@@ -196,8 +196,7 @@ def has_other_pass1_candidate(session: SessionState) -> bool:
     """別engineが1巡目で起動できるかを返す。  pyfltr: allow-comment
 
     期間配分の方針で利用上限の作業を別の候補へ引き継ぐ先の有無も、この判定で決める。
-    Claudeの`credits`が失敗して次が`payg`だけ残る時と、Codexがサブスクリプションから代替接続へ移る時に呼び、
-    使えれば`payg`や代替へ移らない。最初から次が`payg`の場合は呼ばない。
+    Claudeの`credits`が失敗して次が`payg`だけ残る時に呼び、使えれば`payg`へ移らない。最初から次が`payg`の場合は呼ばない。
     """
     model_type = session.model_type
     if model_type is None or model_type == "cli":

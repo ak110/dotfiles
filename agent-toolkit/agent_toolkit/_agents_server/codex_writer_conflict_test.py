@@ -79,7 +79,6 @@ async def test_send_message_reports_thread_writer_conflict(
         assert session.error["codexErrorInfo"] == "threadWriterConflict"
         assert "already has an active writer" in session.error["message"]
         assert session.result_available and not session.awaiting_auto_resume
-        assert not session.codex_provider_resume_pending
         assert [method for method, _params in client.requests] == ["thread/resume"]
         assert session.codex_model_provider == provider
         result = await manager_conversation.wait(manager)
@@ -143,33 +142,6 @@ async def test_resume_keeps_unrecognized_writer_errors(
         assert session.error == {"message": f"{method}: {message}", "exceptionType": "JsonRpcResponseError"}
         assert session.status == "failed" and not session.turn_start_ambiguous
         assert [method for method, _params in client.requests] == ["config/read", "thread/resume"]
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures("agents_server_isolation")
-async def test_provider_switch_stops_at_thread_writer_conflict(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """利用枠の失敗から移行する途中のwriter競合も、次providerを試さず公開する。"""
-    async with subject.AppServerManager() as backend:
-        client = _ResumeRejectionClient()
-        monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
-        monkeypatch.setattr(
-            subject.codex_providers,
-            "select",
-            AsyncMock(return_value=subject.codex_providers.ProviderSelection("openai", True, ("api-one", "api-two"))),
-        )
-        session = state.SessionState("switch-writer", str(tmp_path), engine="codex")
-        _complete(session, error={"codexErrorInfo": "usageLimitExceeded", "usageLimit": {"type": "weekly"}})
-        session.codex_model_provider = "openai"
-        session.codex_subscription_provider = "openai"
-        session.codex_state_provider = "openai"
-        backend.sessions[session.session_id] = session
-        result = await backend.send_message(session, "接続失敗からの継続")
-        assert result["delivery"] == "reply_failed"
-        assert session.error["codexErrorInfo"] == "threadWriterConflict"
-        assert not session.awaiting_auto_resume and not session.codex_provider_resume_pending
-        resumes = [params for method, params in client.requests if method == "thread/resume"]
-        assert len(resumes) == 1 and resumes[0]["modelProvider"] == "api-one"
-        assert not any(method == "turn/start" for method, _params in client.requests)
 
 
 @pytest.mark.asyncio

@@ -115,7 +115,7 @@ class CodexTurnsMixin:
             and changed is None
             and not self._hold_usage_limit_failure(session, limit, auto_reset=auto_reset)
         ):
-            self._hold_provider_failure(session, failure)
+            self._record_credit_shortage(session, failure)
         session.touch()
         await self._notify_waiters()
 

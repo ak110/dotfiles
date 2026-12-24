@@ -1,9 +1,8 @@
-"""Codex接続先の切替と状態互換性。"""
+"""Codexの会話の再開と、接続先・状態の互換性。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
 import asyncio
-import datetime
 import logging
 import typing
 import uuid
@@ -14,11 +13,9 @@ from agent_toolkit._agents_server import (
     codex_providers,
     codex_resume_state,
     codex_types,
-    configured_model,
     connection_kind,
     resume_waits,
     shared_roots,
-    turn_state,
 )
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.codex_instructions import (
@@ -27,7 +24,6 @@ from agent_toolkit._agents_server.codex_instructions import (
     codex_instruction_fields,
 )
 from agent_toolkit._agents_server.codex_protocol import (
-    DEFAULT_WAIT_TIMEOUT,
     AppServerError,
     JsonRpcResponseError,
     RequestNotSentError,
@@ -36,7 +32,7 @@ from agent_toolkit._agents_server.codex_protocol import (
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState, begin_reply
-from agent_toolkit._atk import codex_connection, usage_limit_policy
+from agent_toolkit._atk import codex_connection
 from agent_toolkit._common import codex_fast_mode, connection_limit, session_record_paths, startup_features
 
 if typing.TYPE_CHECKING:
@@ -46,108 +42,10 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
 
 class CodexConnectionsMixin:
-    """Codex接続先の切替と状態互換性。
+    """Codexの会話の再開と、接続先・状態の互換性。  pyfltr: allow-comment
 
     AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
     """
-
-    async def _switch_provider(self: CodexManager, session: SessionState, client: Any) -> Exception | str | None:
-        """新しいturnを開始する前に、同じthreadを独立API認証の次候補へcold resumeする。
-
-        新しいCodexは接続先の変更を拒否する。観測は`docs/development/audit-records.md`の
-        「agent-toolkit/agent_toolkit/_agents_server/codex_connections.py：接続先の変更の拒否：2026年12月24日」にある。
-        pyfltr: allow-comment
-        """
-        if (
-            connection_limit.current() is not None
-            or session.turn_start_ambiguous
-            or session.turn_start_sent
-            and not session.turn_completed
-        ):
-            return "切替条件を満たさない"
-        selection = await codex_providers.select(
-            client.request,
-            session.cwd,
-            primary=session.codex_model_provider,
-            role=codex_connection.role_of(session.model_type),
-            client=client,
-        )
-        if session.codex_model_provider:
-            session.codex_attempted_provider_ids.add(session.codex_model_provider)
-        if session.codex_subscription_provider:
-            session.codex_attempted_provider_ids.add(session.codex_subscription_provider)
-        original = session.codex_model_provider
-        rejection: JsonRpcResponseError | None = None
-        for candidate in selection.candidates:
-            if candidate in session.codex_attempted_provider_ids:
-                continue
-            session.codex_attempted_provider_ids.add(candidate)
-            if session.interrupt_requested:
-                return "切替中に中断を要求された"
-            try:
-                await self._close_for_provider_switch(session, client)
-                if session.interrupt_requested:
-                    return "切替中に中断を要求された"
-                session.codex_model_provider = candidate
-                await self._resume_thread(
-                    session,
-                    client,
-                    self._writer_session_ids.get(session.session_id),
-                    auth=selection.auth,
-                    quota_workspace=selection.quota_workspace,
-                    auth_observed_at=selection.auth_observed_at,
-                )
-            except JsonRpcResponseError as exc:
-                session.codex_model_provider = original
-                _LOG.info(
-                    "Codex接続先の再開が拒否されました: session_id=%s provider=%s %s",
-                    session.session_id,
-                    candidate,
-                    exc.diagnostic()[1],
-                )
-                rejection = exc
-                continue
-            except (AppServerError, TimeoutError, OSError) as exc:
-                session.codex_model_provider = original
-                _LOG.info("Codex接続先の再開を確定できません: session_id=%s provider=%s", session.session_id, candidate)
-                return exc
-            except BaseException:
-                session.codex_model_provider = original
-                raise
-            await connection_kind.confirm_codex(session)
-            _LOG.info("Codex接続先を確定しました: session_id=%s provider=%s", session.session_id, candidate)
-            return None
-        return rejection or "未試行の接続先がない"
-
-    async def _close_for_provider_switch(self: CodexManager, session: SessionState, client: Any) -> None:
-        async with asyncio.timeout(DEFAULT_WAIT_TIMEOUT):
-            await self._close_thread(session.session_id, client, session=session)
-
-    async def _close_thread(self: CodexManager, thread_id: str, client: Any, *, session: SessionState | None = None) -> None:
-        closed = asyncio.Event()
-        self._resume_close_events[thread_id] = closed
-        try:
-            if getattr(client, "closed", False) or getattr(client, "reader_failure", None) is not None:
-                raise AppServerError("Codex App Server connection lost before thread closure")
-            response = await client.request("thread/unsubscribe", {"threadId": thread_id})
-            if response.get("status") == "notLoaded":
-                return
-            if response.get("status") not in {"unsubscribed", "notSubscribed"}:
-                raise AppServerError("thread/unsubscribe returned an unexpected status")
-            async with self._condition:
-                await self._condition.wait_for(
-                    lambda: (
-                        closed.is_set()
-                        or session is not None
-                        and session.interrupt_requested
-                        or getattr(client, "closed", False)
-                        or getattr(client, "reader_failure", None) is not None
-                    )
-                )
-            if not closed.is_set() and not (session is not None and session.interrupt_requested):
-                raise AppServerError("thread/unsubscribe did not complete the connection closure")
-        finally:
-            self._resume_close_events.pop(thread_id, None)
 
     async def _resume_thread_reconnecting(
         self: CodexManager, session: SessionState, client: Any, handoff_prompt: str = ""
@@ -176,10 +74,6 @@ class CodexConnectionsMixin:
         session: SessionState,
         client: Any,
         writer_session_id: str | None = None,
-        *,
-        auth: dict[str, Any] | None = None,
-        quota_workspace: str | None = None,
-        auth_observed_at: datetime.datetime | None = None,
     ) -> str | None:
         """保存済みCodex threadを現在の実行条件で再開する。"""
         if archive := self._archive_tasks.get(session.session_id):
@@ -209,9 +103,9 @@ class CodexConnectionsMixin:
             session.cwd,
             subscription=subscription,
             provider=target,
-            auth=selection.auth if selection is not None else auth,
-            quota_workspace=selection.quota_workspace if selection is not None else quota_workspace,
-            auth_observed_at=selection.auth_observed_at if selection is not None else auth_observed_at,
+            auth=selection.auth if selection is not None else None,
+            quota_workspace=selection.quota_workspace if selection is not None else None,
+            auth_observed_at=selection.auth_observed_at if selection is not None else None,
             stage=session.model_type,
             model=session.model,
             effort=session.effort,
@@ -361,58 +255,16 @@ class CodexConnectionsMixin:
         finally:
             self._resume_close_events.pop(thread_id, None)
 
-    def _hold_provider_failure(self: CodexManager, session: SessionState, error: Any = None) -> bool:
-        """候補切替の間は失敗を公開せず、既存の監視から継続を一度だけ配送する。"""
-        if (
-            session.interrupt_requested
-            or not self._provider_failure(session, error)
-            or not codex_providers.has_provider_configuration()
-        ):
-            return False
-        session.hold_result(
-            turn_state.CodexProviderWait(
-                {"status": session.status, "agent_message": session.agent_message, "error": session.error}
-            )
-        )
+    @staticmethod
+    def _record_credit_shortage(session: SessionState, error: Any) -> None:
+        """有限クレジットの接続が受け付けなかった失敗を、新しい会話の接続の順へ伝える。  pyfltr: allow-comment"""
+        if session.status != "failed" or not codex_providers.connection_rejected(error):
+            return
         kind = codex_connection.provider_kind(
             session.codex_model_provider, subscription_provider=session.codex_subscription_provider
         )
         if kind == "credits":
             api_credits.record_shortage("codex")
-        session.status = "running"
-        return True
-
-    @staticmethod
-    def _provider_failure(session: SessionState, error: Any = None) -> bool:
-        """利用上限で終了した失敗と、移行済みAPIが受け付けなかった失敗だけを、代替の接続先での試行の対象と判定する。
-
-        オーケストレーターは会話の中で接続を切り替えないため対象にしない。
-        """
-        if not session.codex_model_provider or not session.turn_completed or session.turn_start_ambiguous:
-            return False
-        if codex_connection.role_of(session.model_type) in {"cli", "orchestrator"}:
-            return False
-        result = session.pending_result
-        status = result["status"] if result is not None else session.status
-        if error is None:
-            error = result["error"] if result is not None else session.error
-        if isinstance(error, dict) and error.get("codexErrorInfo") == codex_resume_state.WRITER_CONFLICT:
-            return False
-        limit = error.get("usageLimit") if isinstance(error, dict) else None
-        if isinstance(limit, dict) and usage_limit_policy.should_wait("codex", limit.get("type")):
-            return False
-        if session.codex_provider_resume_pending:
-            return True
-        is_subscription = session.codex_model_provider == session.codex_subscription_provider
-        if (
-            status == "failed"
-            and is_subscription
-            and codex_providers.fallback_failure(error, subscription=True)
-            and usage_limit_policy.routes("codex", limit.get("type") if isinstance(limit, dict) else None)[0] == "candidate"
-            and configured_model.has_other_pass1_candidate(session)
-        ):
-            return False
-        return status == "failed" and codex_providers.fallback_failure(error, subscription=is_subscription)
 
     @staticmethod
     async def _apply_connection_order(session: SessionState, client: Any) -> codex_providers.ProviderSelection | None:
@@ -428,7 +280,11 @@ class CodexConnectionsMixin:
         ):
             return None
         selection = await codex_providers.select(client.request, session.cwd, role=role, client=client)
-        _LOG.info("Codex接続先を使用順の先頭へ移しました: session_id=%s provider=%s", session.session_id, selection.primary)
+        if session.codex_model_provider not in {None, selection.primary}:
+            raise codex_resume_state.IncompatibleResumeError(
+                "会話の接続先が今の設定か週予算では使えず、Codexは続きの接続先の変更を受け付けない"
+            )
+        _LOG.info("Codexの会話の接続先を決めました: session_id=%s provider=%s", session.session_id, selection.primary)
         session.codex_model_provider = selection.primary
         session.codex_subscription_provider = selection.primary if selection.subscription else None
         await connection_kind.confirm_codex(session)

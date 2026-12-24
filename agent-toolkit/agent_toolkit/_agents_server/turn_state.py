@@ -102,13 +102,6 @@ class ClaudeConnectionWait:
 
 
 @dataclasses.dataclass(frozen=True)
-class CodexProviderWait:
-    """選択済みのCodex providerで再開するまで保留する結果。"""
-
-    result: dict[str, Any]
-
-
-@dataclasses.dataclass(frozen=True)
 class ResultContractWait:
     result: dict[str, Any]
     reason: str
@@ -119,12 +112,4 @@ class InterruptedWait:
     result: dict[str, Any]
 
 
-type ResultHold = (
-    BackgroundWait
-    | OverloadWait
-    | UsageLimitWait
-    | ClaudeConnectionWait
-    | CodexProviderWait
-    | ResultContractWait
-    | InterruptedWait
-)
+type ResultHold = BackgroundWait | OverloadWait | UsageLimitWait | ClaudeConnectionWait | ResultContractWait | InterruptedWait

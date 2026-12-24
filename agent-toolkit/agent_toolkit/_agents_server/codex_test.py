@@ -499,12 +499,6 @@ async def test_managed_start_and_order_change_keep_verified_subscription(tmp_pat
             "priority",
         ]
         resumed.record_turn_completed()
-        resumed.codex_model_provider = "paid"
-        resumed.codex_subscription_provider = None
-        resumed.codex_attempted_provider_ids.clear()
-        assert await manager._switch_provider(resumed, client) is None
-        assert client.requests[-1][0] == "thread/resume"
-        assert client.requests[-1][1]["serviceTier"] == "priority"
         entries = (("payg", "paid"), ("subscription", "openai"))
         monkeypatch.setattr(connection, "provider_entries", lambda _role: entries)
         await manager._start_thread(rpc_client, str(tmp_path), None, "delegate")
