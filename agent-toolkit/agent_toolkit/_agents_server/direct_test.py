@@ -140,6 +140,21 @@ async def test_a_submitted_start_is_answered_by_another_process(
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("conversation_id")
+async def test_a_submitted_start_takes_the_same_arguments_as_start(place: Place, tmp_path: pathlib.Path) -> None:
+    """配列と数値の入力も、省いた作業ディレクトリも、`start`と同じに扱う。  pyfltr: allow-comment"""
+    arguments = {"role": "explore", "prompt": _REQUEST, "step": HAIKU, "params": {"対象": ["一", "二"], "回": 2, "無": None}}
+    async with _tools(tmp_path) as tools:
+        started = await _call(tools, "start", **arguments)
+        accepted = await _call(tools, "start_submit", request_id=str(uuid.uuid4()), arguments=arguments)
+        assert accepted["request_status"]
+        await until(lambda: len(place.prompts) == 2)
+        assert started["defaults"] == {"cwd": str(tmp_path)}
+    for prompt in place.prompts:
+        assert '対象: ["一", "二"]' in prompt and "回: 2" in prompt and "無" not in prompt.splitlines()[-1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("conversation_id")
 async def test_a_start_nobody_takes_is_refused(place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """始められない時は、管理サービスへ回さずに理由を示して断る。  pyfltr: allow-comment"""
     place.takes = False

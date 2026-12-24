@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import launch_requests, mcp_tools, start_inputs, tool_commands
@@ -41,6 +42,42 @@ def _command_arguments(command: str, *argv: str) -> dict[str, Any]:
     parser = argparse.ArgumentParser()
     tool_commands.build_parsers(parser.add_subparsers(dest="agents_subcommand"))
     return tool_commands._load_arguments(parser.parse_args([command, *argv]), tool_commands.TOOLS[command])
+
+
+def _ui_review(tmp_path: pathlib.Path, screens: Any, number: Any) -> dict[str, Any]:
+    policy = tmp_path / "screen-policy.md"
+    policy.write_text("## ユーザー像\n", encoding="utf-8")
+    return {
+        "対象worktree": str(tmp_path),
+        "対象HEAD": "b" * 40,
+        "変更画面": screens,
+        "同種の既存画面": "なし",
+        "主要シナリオ": "操作",
+        "ユーザー像": str(policy),
+        "検証環境": "Linux",
+        "round": number,
+    }
+
+
+@pytest.mark.parametrize("names", [("role", "params"), ("subagent_md_path", "extra_params")], ids=["current", "former"])
+@pytest.mark.asyncio
+async def test_named_inputs_of_any_json_type_start_the_screen_review(
+    launched: AsyncMock, tmp_path: pathlib.Path, names: tuple[str, str]
+) -> None:
+    """2026-12-24、起動資料どおりの配列の`変更画面`と数値の`round`が、4時間で7回断られた。  pyfltr: allow-comment"""
+    bodies = []
+    for screens, number in ((["設定画面", "一覧"], 1), ('["設定画面", "一覧"]', "1")):
+        await _start(cwd=str(tmp_path), **{names[0]: "ui-ux-review", names[1]: _ui_review(tmp_path, screens, number)})
+        bodies.append(launched.await_args_list[-1].kwargs["startup_inputs"] | {"引き継ぎ記録先": ""})
+    assert bodies[0] == bodies[1]
+    assert bodies[0]["変更画面"] == '["設定画面", "一覧"]' and bodies[0]["round"] == "1"
+
+
+@pytest.mark.asyncio
+async def test_null_input_is_reported_as_missing(launched: AsyncMock, tmp_path: pathlib.Path) -> None:
+    with pytest.raises(ToolError, match="必須入力が欠けています: round"):
+        await _start(cwd=str(tmp_path), role="ui-ux-review", params=_ui_review(tmp_path, ["設定画面"], None))
+    launched.assert_not_awaited()
 
 
 def test_command_line_and_mcp_give_the_same_arguments() -> None:
