@@ -53,6 +53,11 @@ from update_dotfiles_runtime import child_env  # noqa: E402
 
 from pytools._internal import sync_report, update_log  # noqa: E402
 
+# `agent-toolkit/agent_toolkit/_atk/loop/dotfiles_update.py`の`_REQUEST_ENV`と同じ名前。 pyfltr: allow-comment(連動先)
+_REQUEST_ENV = "UPDATE_DOTFILES_REQUEST_ID"
+_REQUEST_ID = re.compile(r"[0-9a-f]{32}")
+_START_MESSAGE = "update-dotfiles開始: "
+
 _LOCAL_SKILL_REFERENCE = re.compile(r"(?<![\w-])(?<!plugin:)(agent-toolkit|agent-basics):([A-Za-z0-9_-]+)")
 
 
@@ -220,6 +225,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="logs: 直近1回の更新実行の保存ログを表示する。job: Codexから始めた更新の出力と終了状態を取得する",
     )
     parser.add_argument("job_id", nargs="?", help="jobで取得する更新のID。省略するとこの会話が最後に始めた更新")
+    parser.add_argument("--request", help="logsで、直近1回の代わりに、この依頼番号で始めた更新だけを表示する")
     parser.add_argument("--mode", choices=dotfiles_mode.MODES, help="導入モードを保存して適用する")
     parser.add_argument("--prune", action="store_true", help="互換入力。不要ツールとキャッシュは通常更新でも整理する")
     parser.add_argument("--no-sudo", action="store_true", help="管理一時資源の回収でsudoやUACを使わない")
@@ -234,12 +240,15 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     args = parser.parse_args([] if argv is None else argv)
     if args.published_head is not None and not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", args.published_head):
         parser.error("--published-headには取得・検収済みの完全OIDを指定してください")
+    if args.request is not None and args.command != "logs":
+        parser.error("--requestはlogsと一緒に指定してください")
     if args.command != "job" and args.job_id is not None:
         parser.error(f"余分な引数です: {args.job_id}")
     return args
 
 
-def _show_logs() -> int:
+def _show_logs(request: str | None = None) -> int:
+    requested_id: str | None = None
     records: list[tuple[str, str]] = []
     run_id = ""
     paths = update_log.generations(update_dotfiles_runtime.LOG_PATH, update_dotfiles_runtime.LOG_BACKUP_COUNT)
@@ -250,6 +259,9 @@ def _show_logs() -> int:
                     match = update_log.RECORD_HEADER.match(line)
                     if match is not None:
                         run_id = match[1]
+                        message = line[match.end() :].rstrip("\n")
+                        if request and message.startswith(_START_MESSAGE) and message.endswith(f" request={request}"):
+                            requested_id = run_id
                     records.append((run_id, line))
         except FileNotFoundError:
             continue
@@ -262,6 +274,12 @@ def _show_logs() -> int:
             )
             return 1
 
+    if request is not None:
+        if requested_id is None:
+            print(f"依頼番号{request}の更新の開始記録が保存ログにありません。", file=sys.stderr)
+            return 1
+        sys.stdout.writelines(line for identifier, line in records if identifier == requested_id)
+        return 0
     update_ids = {identifier for identifier, _ in records if re.fullmatch(r"\d+-\d+", identifier)}
     if not update_ids:
         print("保存済みの更新ログはありません。")
@@ -434,9 +452,12 @@ def _acquire_update_lock() -> Generator[None]:
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     if args.command == "logs":
-        return _show_logs()
+        return _show_logs(args.request)
     if args.command == "job":
         return update_dotfiles_job.main(["job", *([args.job_id] if args.job_id else [])])
+    # 子が起動した別の更新へ、この回の依頼番号を引き継がない。 pyfltr: allow-comment(判断の理由)
+    request = os.environ.pop(_REQUEST_ENV, "")
+    request_note = f" request={request}" if _REQUEST_ID.fullmatch(request) else ""
     update_dotfiles_runtime.current_run_id = f"{time.time_ns()}-{os.getpid()}"
     update_dotfiles_runtime.published_head = args.published_head
     update_dotfiles_runtime.current_stage_title = None
@@ -451,7 +472,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"永続ログの開始に失敗しました: {error}", file=sys.stderr)
             log_handler = None
         try:
-            update_dotfiles_runtime.logger.info("update-dotfiles開始: root=%s", update_dotfiles_runtime.DOTFILES_ROOT)
+            update_dotfiles_runtime.logger.info(
+                "%sroot=%s%s", _START_MESSAGE, update_dotfiles_runtime.DOTFILES_ROOT, request_note
+            )
             if log_handler is None:
                 update_dotfiles_runtime.continue_after_failure(
                     "永続ログの開始",
