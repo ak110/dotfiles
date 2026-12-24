@@ -25,6 +25,7 @@ description: >
 | 画面・通知の設計、委譲、レビュー、実ブラウザーでの検証 | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」 |
 | レーンの統合 | `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合準備での行数検査」「統合の最終検証」。合成・競合解消の直後は「合成直後の短い検査」も使う |
 | 公開 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」「push前のチェックとCIだけが実行するチェック」「CI試験の初回結果を確認する」 |
+| 公開した変更でCIが失敗したか、反映したホストが止まった時の復旧 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」 |
 | Windowsでの更新全体の試行 | `.claude/skills/develop-dotfiles/references/worktree.md`「Windowsの更新を最後まで試す」 |
 | 依存更新、ホストの調査、commit、文書の語調 | 本書の該当節 |
 
@@ -94,6 +95,6 @@ dotfilesの`develop`向けの新しいレーンは、取得した`origin/develop
 `atk lane create`は手元の`develop`を使うので、一致しない時はそろえてから作る。
 CIの結果は待たず、失敗が分かっている時だけ、不具合を並行作業へ広げないよう通常の新規作業を保留する。
 既存のレーンは作り直さず独立した作業を続け、オーケストレーターは公開や復旧と結果確認を先に進める。
-復旧担当は失敗した版を調べて直せる（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」）。
+壊れた変更の取り消しと復旧は、CIの失敗でも、反映したホストが止まった時でも、同じ節に従う（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」）。
 
 環境を作る前、変更した `atk` を起動する前、試行を回収する前に、作業場所に応じた準備と後始末を `.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」で確認する。

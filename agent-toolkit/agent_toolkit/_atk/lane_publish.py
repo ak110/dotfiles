@@ -21,7 +21,7 @@ from agent_toolkit._atk import (
     lane_cleanup,
     lane_publication,
     lane_records,
-    lane_run_merge,
+    merge_preflight,
     wait_ci_forge,
     wait_ci_records,
 )
@@ -297,7 +297,7 @@ def _remove_published_branches(publication: _Publication) -> None:
     if args.destination and args.destination != args.branch:
         return
     lane_publication._check_origin(work, args.repository, args.branch)
-    shared = lane_run_merge._shared_branches(work, args.branch, args.repository)
+    shared = merge_preflight.shared_branches(work, args.branch, args.repository)
     listed = lane_records.git(work, "ls-remote", "--heads", "origin")
     heads = {ref.removeprefix("refs/heads/"): oid for oid, ref in (line.split("\t") for line in listed.splitlines())}
     if heads.get(args.branch) != args.candidate:

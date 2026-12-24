@@ -238,7 +238,6 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         print("リポジトリ・系統:" if queue is not None else "リポジトリ・系統: WIのキューを読めず、区分とレーン数は未取得")
         for row in [] if queue is None else queue["repositories"] or []:
             print(f"- {row['line']}")
-        print(snapshot.merge_wait_line(queue, state, now))
         if waiting is None:
             observation = snapshot.observe_neglect(directory, entries, queue, rows, now)
             print(neglect.line(snapshot.neglect_summary(state, observation)))

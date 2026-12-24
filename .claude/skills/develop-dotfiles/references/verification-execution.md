@@ -48,7 +48,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    レビュー指摘の修正をcommitしたら、統合準備の報告の前に実行し直す。
    別の検査や別のHEADの成功では代えられず、依頼文が全体検証をCIに任せていても省けない。
 
-関所の後、統合の順番が来てから、候補をCI全体に1回通す（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」）。
+関所と実行レビューの後、`atk lane handoff`が候補をCI全体に通す（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」）。
 手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路）がありうる時は、レビューへ渡す前にもCIに通す。
 `uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行すると、当たる変更がなければpushせずに終了0で返る。
 

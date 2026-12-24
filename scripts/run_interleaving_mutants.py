@@ -51,7 +51,10 @@ class Mutant:
 
     def argv(self) -> list[str]:
         targets = [f"{self.path}::{test}" for test in self.tests] or [self.path]
-        return [sys.executable, "-m", "pytest", "-s", "-n0", "-p", "no:cacheprovider", *targets]
+        # 変異で探索が広がった試験を通常の1件ごとの上限で打ち切らず、検査全体の上限に合わせる。  # pyfltr: allow-comment
+        # 検出には違反が1件あればよいので、最初に落ちた試験で終える。  # pyfltr: allow-comment
+        options = ["-s", "-n0", "-x", "-p", "no:cacheprovider", f"--timeout={TIMEOUT_SECONDS}"]
+        return [sys.executable, "-m", "pytest", *options, *targets]
 
     def environment(self) -> dict[str, str]:
         return {**os.environ, **dict(self.extended), self.variable: self.name}
@@ -223,6 +226,27 @@ MUTANTS = (
         (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
     ),
     Mutant(
+        f"{_ATK}/merge_queue_interleaving_test.py",
+        "AGENT_TOOLKIT_MERGE_QUEUE_INTERLEAVINGS_MUTANT",
+        "push-without-lease",
+        "性質12: 入っていた変更が統合先から消えた",
+        ("test_two_workers_never_lose_or_repeat_a_change[other-change]",),
+    ),
+    Mutant(
+        f"{_ATK}/merge_queue_interleaving_test.py",
+        "AGENT_TOOLKIT_MERGE_QUEUE_INTERLEAVINGS_MUTANT",
+        "skip-reread",
+        "性質13: 検証の間に取り消した変更が入った",
+        ("test_two_workers_never_lose_or_repeat_a_change[canceled]",),
+    ),
+    Mutant(
+        f"{_ATK}/merge_queue_interleaving_test.py",
+        "AGENT_TOOLKIT_MERGE_QUEUE_INTERLEAVINGS_MUTANT",
+        "adopt-before-check",
+        "性質14: 入っていないX.mdを採用した",
+        ("test_two_workers_never_lose_or_repeat_a_change[same-changes]",),
+    ),
+    Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "remote-audit-ignored",
@@ -287,24 +311,6 @@ MUTANTS = (
         "AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT",
         "approval-state-ignored",
         "性質1: 承認の回数を超えて許可した",
-    ),
-    Mutant(
-        "scripts/integration_turn_interleaving_test.py",
-        "INTEGRATION_TURN_INTERLEAVINGS_MUTANT",
-        "dead-worker-keeps-turn",
-        "性質13: 順番を持つレーンがないのに、待つレーンが順番を得られない",
-    ),
-    Mutant(
-        "scripts/integration_turn_interleaving_test.py",
-        "INTEGRATION_TURN_INTERLEAVINGS_MUTANT",
-        "newcomer-goes-first",
-        "性質11:",
-    ),
-    Mutant(
-        "scripts/integration_turn_interleaving_test.py",
-        "INTEGRATION_TURN_INTERLEAVINGS_MUTANT",
-        "fix-keeps-turn",
-        "性質13: 順番を持つレーンがないのに、待つレーンが順番を得られない",
     ),
 )
 

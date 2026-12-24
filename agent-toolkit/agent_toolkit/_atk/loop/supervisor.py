@@ -169,6 +169,11 @@ class Supervisor(Commands, Drains):
     def _save(self) -> None:
         atomic_write(self.directory / state_file.NAME, json.dumps(dataclasses.asdict(self.state), ensure_ascii=False))
 
+    def add_note(self, ident: str, text: str) -> None:
+        """オーケストレーターの次の区切りに届ける知らせを足す。  pyfltr: allow-comment"""
+        self.state.pending.append({"id": ident, "note": text})
+        self._save()
+
     def step(self, now: float, distribution: str) -> Outcome:
         """1回の点検。想定外の例外でもプロセスを終えず、保存済みの状態へ戻して次の点検でやり直す。  pyfltr: allow-comment
 
@@ -341,12 +346,13 @@ class Supervisor(Commands, Drains):
             if (self.directory / "stop.json").exists():
                 return "continue"
             # 交代は保留中のバックグラウンドの処理も止めるので、turnの区切りまで待つ。  # pyfltr: allow-comment
-            if info.status == "running" and (st.in_turn_retry_at is None or now >= st.in_turn_retry_at):
-                if info.result_held or self._overdue(now) or any(item.standalone for item in self._due_jobs(now)):
-                    if not self._handoff_requested() or self._stalled_handoff(now, info) is not None:
-                        return self._wake(now, distribution, info, in_turn=True)
-                elif any(item.get("merge_wait") for item in st.pending) and not self._handoff_requested():
-                    return self._steer_merge_wait(now)
+            if (
+                info.status == "running"
+                and (st.in_turn_retry_at is None or now >= st.in_turn_retry_at)
+                and (info.result_held or self._overdue(now) or any(item.standalone for item in self._due_jobs(now)))
+                and (not self._handoff_requested() or self._stalled_handoff(now, info) is not None)
+            ):
+                return self._wake(now, distribution, info, in_turn=True)
             return "continue"
         if self._take_stop() or self._drained(now, reachable=info.status in ("completed", None)):
             return "stop"

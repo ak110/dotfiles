@@ -11,7 +11,6 @@ from typing import Any
 import ci_owner
 import pytest
 import yaml
-from agent_toolkit._atk.wi import merge_verification
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
 
 
@@ -78,12 +77,6 @@ def _result_job_names() -> dict[str, str]:
     workflow = yaml.load((root / ".github/workflows/ci.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     names = [job["name"] for job_id, job in workflow["jobs"].items() if job_id.endswith("-result")]
     return {name.rsplit("'", 2)[1]: name.removeprefix("${{ ").removesuffix(" }}") for name in names}
-
-
-def test_merge_verification_recognizes_the_jobs_that_only_summarize() -> None:
-    skipped = set(_result_job_names().values())
-    assert len(skipped) == 5
-    assert all(merge_verification._SKIPPED_RESULT_JOB.fullmatch(name) for name in skipped)
 
 
 def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:
@@ -411,6 +404,29 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
     assert values["lint_base"] == (base if candidate == "different-base" else "")
     if reused:
         assert "統合候補のCI https://example.org/actions/runs/31" in values["reason"]
+
+
+@pytest.mark.parametrize("verified", [True, False])
+def test_handoff_branch_does_not_repeat_the_candidate_ci(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verified: bool
+) -> None:
+    """検証に合格してから送る引き渡しの枝で、同じcommitのCIをもう一度動かさない。  pyfltr: allow-comment"""
+    run = {"id": 1, "run_attempt": 1, "html_url": "https://example.org/actions/runs/1"}
+    jobs = [{"name": "python-lint-other (3.15)", "steps": _lint_steps("d" * 40)}]
+    seen = []
+
+    def runs(_repository: str, sha: str, prefix: str) -> list[Any]:
+        seen.append((sha, prefix))
+        return [(run, jobs)] if verified else []
+
+    monkeypatch.setattr(ci_owner, "_successful_runs", runs)
+    monkeypatch.setattr(ci_owner, "_has_required_checks", lambda *_args, **_kwargs: True)
+    output = _owner_input(tmp_path, monkeypatch, "a" * 40)
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/handoff/lane-01-aaaa")
+    ci_owner.main()
+    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+    assert seen == [("a" * 40, "ci-candidate/")]
+    assert values["owns"] == values["lint"] == str(not verified).lower()
 
 
 def test_develop_prefers_the_candidate_run_with_the_same_base(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -27,7 +27,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations as _plan_locations
-lazy from agent_toolkit._atk import lane_integration_checks, lane_merge_groups, publisher_gate
+lazy from agent_toolkit._atk import lane_integration_checks, lane_merge_groups, merge_queue, publisher_gate
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 
@@ -69,6 +69,16 @@ def _update_target(
         state.update(phase="git-integrated", integrated_head=_lane_records.git(target, "rev-parse", "HEAD"))
         _lane_records.save(pathlib.Path(record["record_path"]), record)
     return None
+
+
+def _require_no_queue(target: pathlib.Path, reviewed: str) -> None:
+    """列を使うリポジトリの変更は、列の検証を通さずに統合先へ入れない。  pyfltr: allow-comment"""
+    if merge_queue.settings(target, "HEAD") is not None and not _lane_records.is_ancestor(target, reviewed, "HEAD"):
+        raise ActionableError(
+            "このリポジトリの変更は、列（マージキュー）が統合先へ入れる",
+            next_action="同じ所有登録とレビュー済みHEADを`atk lane handoff`へ渡し、レーンを終える。"
+            "取り込むだけのマージ用AWIを割り当てたレーンは、`atk wi return-to-inbox <WI>`で戻せば、列が入れる",
+        )
 
 
 def _require_merge_groups(rows: typing.Iterable[lane_treatments.Row]) -> None:
@@ -630,6 +640,9 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 )
         elif state is not None and args.restart_review:
             state = None
+        # 統合先への取り込みを始めた後の再開だけは、列を使う設定になっていても最後まで進める。  # pyfltr: allow-comment
+        if not check_only and not args.no_merge and (state is None or state["phase"] == "prepared"):
+            _require_no_queue(target, reviewed)
         target_head = _lane_records.git(target, "rev-parse", "HEAD") if state is None else _start_of(state)
         unlabeled: str | None = None
         problems: list[str] = []

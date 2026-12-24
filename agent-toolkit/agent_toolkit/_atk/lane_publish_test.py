@@ -310,8 +310,8 @@ def _commit(site: _Site, parent: str, tree: str, message: str) -> str:
 def test_publication_removes_settled_contained_branches_and_explains_the_rest(
     site: _Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    registered = lane_publish.lane_run_merge._shared_branches
-    monkeypatch.setattr(lane_publish.lane_run_merge, "_shared_branches", lambda *args: registered(*args) | {"registered"})
+    registered = lane_publish.merge_preflight.shared_branches
+    monkeypatch.setattr(lane_publish.merge_preflight, "shared_branches", lambda *args: registered(*args) | {"registered"})
     # 同じ変更を別のcommitで取り込んだ枝と、候補に入っていない変更を持つ枝。  pyfltr: allow-comment
     rebased = _commit(site, site.base, site.candidate, "取り込み前の同じ変更")
     (site.flow.repo / "unpublished").write_text("候補にない変更\n", encoding="utf-8")

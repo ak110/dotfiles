@@ -272,8 +272,8 @@ def _claim(data: dict[str, Any], body: str) -> str:
     return body
 
 
-def _edit_elsewhere(flow: _Flow, name: str, edit: Callable[[dict[str, Any], str], str]) -> None:
-    """別の場所のcloneでWIを書き換えて送り、手元へ取り込む。  pyfltr: allow-comment"""
+def _edit_elsewhere(flow: _Flow, name: str, edit: Callable[[dict[str, Any], str], str], *, pull: bool = True) -> None:
+    """別の場所のcloneでWIを書き換えて送り、`pull`なら手元へ取り込む。  pyfltr: allow-comment"""
     other = flow.tmp / "second-host"
     if not other.exists():
         _other_notes(flow)
@@ -286,7 +286,8 @@ def _edit_elsewhere(flow: _Flow, name: str, edit: Callable[[dict[str, Any], str]
     path.write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")
     git_repository.commit_all(other, "chore: 別の場所の更新")
     git_repository.run_git(other, "push", "--quiet")
-    flow.ok("wi", "pull")
+    if pull:
+        flow.ok("wi", "pull")
 
 
 def _push_wi_update(other: pathlib.Path, name: str) -> None:
