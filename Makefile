@@ -140,8 +140,4 @@ test-browser: sync
 	# addoptsの解除後も、共有ブラウザーと失敗証拠の寿命を管理するpluginは登録する。
 	PYTHONDEVMODE=1 $(PYTEST_RUN) -p agent_toolkit._testing.pytest_plugin -m browser agent-toolkit/agent_toolkit/_atk/serve
 
-# agents_serverの実backendを使うライブ一体テスト
-test-agents-live: sync
-	$(PYTEST_RUN) -m live_agents agent-toolkit/agent_toolkit/agents_server_live_test.py
-
-.PHONY: help update update-mise-locks update-actions setup install-plugin-version-hook setup-browser setup-pwsh check-worktree-venv sync ci-deps-check format test test-browser test-agents-live
+.PHONY: help update update-mise-locks update-actions setup install-plugin-version-hook setup-browser setup-pwsh check-worktree-venv sync ci-deps-check format test test-browser

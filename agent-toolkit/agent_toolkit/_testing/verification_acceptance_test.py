@@ -237,12 +237,12 @@ def _environment(root: pathlib.Path) -> dict[str, str]:
 
 _FEW_TESTS_PYPROJECT = (
     "[tool.pytest.ini_options]\n"
-    "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not live_agents', '-n', '2']\n"
+    "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not perf_controls', '-n', '2']\n"
 )
 # 長い検証の側はworkerを使わない。枠の待ちだけを確かめ、CIの負荷の下ではworkerの起動が時間切れを招く。  pyfltr: allow-comment
 _LONG_PYPROJECT = (
     "[tool.pytest.ini_options]\n"
-    "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not live_agents']\n"
+    "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not perf_controls']\n"
 )
 # xdistのworkerで動くと`PYTEST_XDIST_WORKER`が付くため、worker 0で動いたことを試験の成否で確かめる。  pyfltr: allow-comment
 _FEW_TESTS_SOURCE = """\

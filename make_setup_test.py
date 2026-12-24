@@ -138,7 +138,7 @@ def test_sync_repairs_packages_removed_with_their_old_distribution(tmp_path: pat
 
 @pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("make") is None, reason="make未インストール")
-@pytest.mark.parametrize("target", ("sync", "format", "test", "test-browser", "test-agents-live"))
+@pytest.mark.parametrize("target", ("sync", "format", "test", "test-browser"))
 def test_check_entries_override_parent_project_environment(tmp_path: pathlib.Path, target: str) -> None:
     result, calls = _make_stubbed_setup(
         tmp_path, target, environment_overrides={"UV_PROJECT_ENVIRONMENT": str(tmp_path / "parent-venv")}
