@@ -6,7 +6,7 @@ import time
 import pytest
 
 from agent_toolkit._agents_server import claude_stream, launch_admission, resume_waits, state
-from agent_toolkit._atk import claude_connection
+from agent_toolkit._atk import claude_connection, config_resolution
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing import manager_conversation
@@ -113,7 +113,7 @@ def test_credit_shortage_respects_subscription_guard(
     assert resume_waits.begin_usage_limit_wait(session, result) is (expected is not None)
     assert session.claude_connection == (expected or "credits")
     assert session.claude_api_resume_pending is (expected is not None)
-    assert set(session.claude_connection_failures) == {"credits"}
+    assert set(session.claude_blocks) == {"credits"}
 
 
 @pytest.mark.asyncio
@@ -131,6 +131,7 @@ async def test_wait_explains_connections_and_uses_available_payg(tmp_path, monke
     monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: choices)
     monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _: True)
     monkeypatch.setattr(configured_model, "claude_quota_block", lambda **_: None)
+    monkeypatch.setattr(config_resolution, "payg_turn_fits", lambda *_a, **_kw: True)
     session = _session(tmp_path, first, "five_hour")
     for expected in (first, "credits" if first == "subscription" else "subscription"):
         assert session.claude_connection == expected

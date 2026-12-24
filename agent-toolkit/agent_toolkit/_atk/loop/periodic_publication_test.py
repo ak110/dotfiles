@@ -170,7 +170,7 @@ def test_the_subject_follows_what_is_left_and_not_the_judgment_written_in_the_re
 
     first = subject("反映待ち")
     assert first is not None and subject("反映待ち\n今は公開しない", idle_seconds=1801) == first
-    assert subject("反映待ち", reason="統合の途中") != first
+    assert subject("反映待ち", reason="取り込みの途中") != first
     git(worktree, "commit", "--allow-empty", "-m", "second")
     second = subject("反映待ち")
     assert second not in {first, None}

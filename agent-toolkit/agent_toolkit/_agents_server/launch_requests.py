@@ -743,8 +743,8 @@ def whole_contract_lifetime_warning(
 def handoff_notice(path: pathlib.Path | None) -> str:
     record_line = f"引き継ぎ記録先: {path}（新規）\n" if path is not None else ""
     return auto_message(
-        record_line
-        + "継続なら既存の引き継ぎ記録を読む。会話の記録・WI・計画・Git履歴から戻せない再開情報がなければファイルを作らない。"
+        record_line + "継続なら既存の引き継ぎ記録を読む。セッション記録・"
+        "WI・計画・Git履歴から戻せない再開情報がなければファイルを作らない。"
         "書く時は、OSで観測した現在時刻と、(1)開くファイルや記録の所在、"
         "(2)そこから戻せない値（未回収のID、未commitの差分、棄却した案と理由）、(3)次に行う操作だけを短く書く。",
         source="agents-server",

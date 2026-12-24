@@ -18,18 +18,18 @@ CI修正の反映待ちならwait_forにorigin/developで待つ修正の完全OI
 ## developへの取り込みの許可
 
 採番を`develop`へ戻す時（`merge-pr`手順5の2）に、次の条件の範囲で取り込んでpushする。
-処置を終えた統合は同じpushに含めてよい。
+処置を終えた取り込みは同じpushに含めてよい。
 統合先HEADは便の間にも進むため、起動時のOIDではなく取り込みの直前の値で決める。
 
 1. `git fetch origin develop` の直後の `origin/develop` を上流、統合先HEADを候補とし、両方の完全OIDを記録先に残す。
-   統合先HEADが上流と同じか上流の祖先なら、未pushの統合はないので、上流だけを `--upstream-head` に渡す。
+   統合先HEADが上流と同じか上流の祖先なら、未pushの取り込みはないので、上流だけを `--upstream-head` に渡す。
 2. 統合先が先行していれば、統合先worktreeを `--work-dir` にして次を実行する。
 
    ```sh
    atk run-script check-lane-publication -- --work-dir <統合先worktree> --repository github.com/ak110/dotfiles --branch develop --base <上流のOID> --candidate <統合先HEADのOID>
    ```
 
-   終了0で、出力の `commits_without_wi` が0なら、その統合先HEADが含めてよい統合を載せたHEADである。
+   終了0で、出力の `commits_without_wi` が0なら、その統合先HEADが含めてよい取り込みを載せたHEADである。
    終了0だけでは、WIのないcommitを含まないことは分からない。
 3. 許可を受けたOIDとして`merge-pr`手順5の2へ進み、上流を `--upstream-head`、統合先HEADを `--accepted-head` に渡す。
 
@@ -40,7 +40,7 @@ CI修正の反映待ちならwait_forにorigin/developで待つ修正の完全OI
 
 再開は、原因を解消した後に1から照合し直すか、委譲元が指定外のcommitを確かめて含めると決めた時に、そのHEADの完全OIDを追送で受けて `--accepted-head` に渡す。
 取り込みの後に止まった時は、統合先に採番のcommit（WIがない）が入っているため照合はやり直さず、記録した `merged_head` の未完了の工程から進める。
-未pushの統合を載せてpushした時は、報告の公開工程に、含めた範囲（上流のOIDから統合先HEADのOIDまで）と照合が示したWIを書く。
+未pushの取り込みを載せてpushした時は、報告の公開工程に、含めた範囲（上流のOIDから統合先HEADのOIDまで）と照合が示したWIを書く。
 
 ## 結末の記録
 

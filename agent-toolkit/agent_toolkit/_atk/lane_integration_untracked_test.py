@@ -29,7 +29,7 @@ def _prepare(
         path = worktree / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-    head = git_repository.commit_all(worktree, "統合する成果")
+    head = git_repository.commit_all(worktree, "取り込む成果")
     return repo, record, worktree, head
 
 
@@ -93,7 +93,7 @@ def test_target_untracked_conflicting_with_diff_is_rejected_before_target_change
 
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, head), *extra)
 
-    assert code == 2 and "統合の差分のパスと衝突する未追跡ファイル" in stderr and repr(conflict) in stderr, stderr
+    assert code == 2 and "取り込みの差分のパスと衝突する未追跡ファイル" in stderr and repr(conflict) in stderr, stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
     assert path.read_text(encoding="utf-8") == "担当外\n"
     saved = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
@@ -177,7 +177,7 @@ def test_target_tracked_and_staged_changes_are_still_rejected(
     worktree = pathlib.Path(record["worktree"])
     git_repository.run_git(worktree, "merge", "--ff-only", base)
     _put(worktree, "feature", "成果\n")
-    head = git_repository.commit_all(worktree, "統合する成果")
+    head = git_repository.commit_all(worktree, "取り込む成果")
     if no_merge:
         git_repository.run_git(repo, "merge", "--ff-only", head)
     before = git_repository.git_output(repo, "rev-parse", "HEAD")
@@ -189,7 +189,7 @@ def test_target_tracked_and_staged_changes_are_still_rejected(
 
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, head), "--force", "--reason", "誤判定の回避")
 
-    assert code == 2 and f"統合作業ツリーに未commitまたは未追跡の変更がある: {repo}" in stderr, stderr
+    assert code == 2 and f"取り込み作業ツリーに未commitまたは未追跡の変更がある: {repo}" in stderr, stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == before
 
 
@@ -205,7 +205,7 @@ def test_lane_worktree_untracked_files_are_still_rejected(
 
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
 
-    assert code == 2 and f"統合作業ツリーに未commitまたは未追跡の変更がある: {worktree}" in stderr, stderr
+    assert code == 2 and f"取り込み作業ツリーに未commitまたは未追跡の変更がある: {worktree}" in stderr, stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == before
 
 

@@ -154,11 +154,11 @@ def integration_command(
     if code:
         notes = (verification_failures.describe_running(observed.get("running")), unstable)
         detail = "".join(f"。{note}" for note in notes if note)
-        message = f"統合の{key}が終了{code}: {failure or observed['record_path']}{detail}。{_RESUME}"
+        message = f"取り込みの{key}が終了{code}: {failure or observed['record_path']}{detail}。{_RESUME}"
         raise IntegrationStepError(message, state, record["record_path"], key)
     if unstable:
         outcome.report_warning(
-            f"統合の{key}: {unstable}", next_action="統合は続くため、示した試験の不安定さを別の作業として直す"
+            f"取り込みの{key}: {unstable}", next_action="取り込みは続くため、示した試験の不安定さを別の作業として直す"
         )
 
 
@@ -174,17 +174,19 @@ def _already_in_state(key: str, argv: list[str]) -> bool:
 
 
 def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typing.Any], key: str) -> None:
-    from agent_toolkit._atk import git_sync_diagnostics  # noqa: PLC0415
+    from agent_toolkit._atk import git_sync, git_sync_diagnostics  # noqa: PLC0415
     from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415
     from agent_toolkit._atk.wi import sync as wi_sync  # noqa: PLC0415
 
     notes = _private_notes.default_private_notes()
     try:
-        with background_sync.exclusive(notes), wi_sync.repo_lock(notes):
+        with background_sync.exclusive(notes), wi_sync.repo_lock(notes), git_sync.undisplaced([key.split(":")[1]]):
             wi_sync.push_pending_commits(notes)
         background_sync.explicit_sync_finished(notes)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, git_sync_diagnostics.GitSyncError) as error:
-        message = f"統合の{key}: ローカルで済んだWIの状態変更をprivate-notesへ送れなかった: {error}。原因を解消し、{_RESUME}"
+        message = (
+            f"取り込みの{key}: ローカルで済んだWIの状態変更をprivate-notesへ送れなかった: {error}。原因を解消し、{_RESUME}"
+        )
         raise IntegrationStepError(message, state, record["record_path"], key) from error
     results = state.setdefault("results", {})
     results[key] = {

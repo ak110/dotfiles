@@ -37,7 +37,7 @@ def scan(
             if kind == WI_TYPE_AWI and identity not in baseline:
                 frontmatter = (parse_frontmatter(body) or ({}, ""))[0]
                 if has_merge_branch(frontmatter):
-                    label = "取り込み前のマージ用AWI（統合だけで完了・割当停止対象外）"
+                    label = "取り込み前のマージ用AWI（取り込みだけで完了・割当停止対象外）"
                 else:
                     label = "処理可能な新着AWI"
             elif (

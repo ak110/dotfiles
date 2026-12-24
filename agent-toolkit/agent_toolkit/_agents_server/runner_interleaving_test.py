@@ -263,7 +263,7 @@ def _waiting_replacement_is_hidden() -> bool:
 _transaction = agents_db.transaction
 _world: _World | None = None
 _uncounted = threading.local()
-"""会話の記録は別のスレッドで照会するため、`_world`を外さずスレッドごとに持つ。
+"""セッション記録は別のスレッドで照会するため、`_world`を外さずスレッドごとに持つ。
 pyfltr: allow-comment(判断の理由)
 """
 

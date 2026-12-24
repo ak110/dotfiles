@@ -44,11 +44,12 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    同じ書き方を広げる前に代表の1件で検査が届くかを確かめ、全件が除外された成功は検査済みに数えない。
 3. 試験: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」の範囲で実行する。
 4. commit: 本書「操作例3」で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く。
-5. 関所: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」のとおり、`--review-static`を実行する。
+5. `レビュー前チェック`: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」のとおり、`--review-static`を実行する。
    変わった試験（`*_test.py`）もここで動く。
    成功記録のないHEADを`scripts/ci_candidate.py`へ渡すと、pushの前に同じ検査が動き、落ちればpushされない。
 
-関所と実行レビューの後、`atk lane submit`が`scripts/merge_queue_verify.py`で候補を確かめる（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」）。
+`レビュー前チェック`と`実行レビュー`の後、`atk lane submit`が`scripts/merge_queue_verify.py`で候補を確かめる。
+手順は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証」にある。
 `scripts/ci_candidate.py`の`required_reasons`に当たる候補は、CI全体にも通す。
 手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路）がありうる時は、レビューへ渡す前にもCIに通す。
 `uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行すると、当たる変更がなければpushせずに終了0で返る。
@@ -67,12 +68,12 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   `-o`・`-p`を`pyfltr run`へ渡すと終了2になる。
 - リポジトリの外（managed-tempなど）に置いた一時の試験は、ルートをcwdにして`uv run --frozen pytest -n 0 -c pyproject.toml --rootdir . -p conftest <一時の試験の絶対パス>`で起動する。
   この形でないと設定と隔離が読まれない（ブラウザー試験は`-m browser`を加える）。
-- 関所の`removed_names_check.py`は、実行時に組み立てる参照（文字列の連結で作る属性名や対象パス）を検出できないので自分で確かめ、候補として表示された同名の一致は読んで判断する。
-- post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所の対象に含まれない。
+- `レビュー前チェック`の`removed_names_check.py`は、実行時に組み立てる参照（文字列の連結で作る属性名や対象パス）を検出できないので自分で確かめ、候補として表示された同名の一致は読んで判断する。
+- post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は`レビュー前チェック`の対象に含まれない。
 - miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で起動する。
 - レーンの検証でstatuslineかClaude Code同梱の型の生成物が要る時は、`uv run --frozen python scripts/capture_lane_generated.py <statusline|claude-types>`で作る（対象ディレクトリがない状態で使う）。
   別の方法で作ると、`atk lane delete --suspend`で中断する時に作業ツリーが残るため、中断の前にその生成物を消す。
-  生成物が要らなければ何もしなくてよく、統合を終えたレーンの回収は作り方に依らない。
+  生成物が要らなければ何もしなくてよく、取り込みを終えたレーンの回収は作り方に依らない。
 
 ### 網羅検査の変異と記録
 
@@ -92,7 +93,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   すべて起こりうる時の扱いと、性質を変えてよい条件は、`agent-basics:formal-verification/SKILL.md`「作成の手順」4と「追従の手順」4に従う。
 - 検査ごとの対象ファイルと、CIが動かす範囲は、`scripts/interleaving_checks.py`の`CHECKS`にある。
   共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`targets`へ加える。
-- 対象の順序・ロック・保存の仕方を変えたら、実行レビューの前に、該当するスキルの検査を手元で動かす。
+- 対象の順序・ロック・保存の仕方を変えたら、`実行レビュー`の前に、該当するスキルの検査を手元で動かす。
   当たる検査の名前は`python3 scripts/interleaving_checks.py select <統合先のcommit>`が、commit済みの変更から出す。
   検査の側の追従は、`agent-basics:formal-verification/SKILL.md`「追従の手順」に従う。
   文面や型だけの変更と、統合先を取り込んだだけの時は、検査も変異も手元で動かさなくてよい。
@@ -117,7 +118,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 - pytestは試験が所有するCPU（子プロセスと待機は除く）と実時間を別に判定する。
   net CPUが0.5秒以上（暗号化した通信で動かす画面の試験は1秒以上）なら警告だけで、マージまで進めてよい。
   個別の警告ラインは`pytest.mark.cpu_limit(seconds, reason=...)`（試験本体だけなら`call_limit`）で指定し、gross CPUが`max(10秒, secondsの10倍)`以上なら失敗する。
-- ハングはpytest-timeoutで打ち切る（既定10秒、CIは90秒、統合時検証・`-m browser`・エージェントの会話の中の起動は60秒）。
+- ハングはpytest-timeoutで打ち切る（既定10秒、CIは90秒、`統合時の検証`・`-m browser`・エージェントの会話の中の起動は60秒）。
   共通プラグインが値を選ぶので、担当は`PYTEST_TIMEOUT`や`--timeout`を指定しない。
   既定を超える試験は先に短縮を検討し、実境界の検証に時間が要る時だけ、手元の所要から`pytest.mark.timeout`で指定する（CIの遅さだけを理由に足したり上げたりしない）。
 
@@ -159,11 +160,11 @@ pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles
 | `scripts/interleaving_checks.py run --full` | 使わず、専用の枠を10分ほどの区切りごとに取り直す（合間に、待っている別の網羅検査が先に動く）。`verify-command`で包んでも外側は枠を取らない |
 | `--collect-only`のpytest | 使わない |
 | `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
-| `git diff --check`（ラッパー・統合で引数がHEADか完全OIDだけの形） | 使わない |
-| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型検査、変わった試験、横断テストを含む）。変更ファイルの整形とlint（文書の検査を除く）を先に枠外で済ませ、自分の統合時検証と重ねずに実行する。実行する時機は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」が定める |
+| `git diff --check`（ラッパー・取り込みで引数がHEADか完全OIDだけの形） | 使わない |
+| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型検査、変わった試験、横断テストを含む）。変更ファイルの整形とlint（文書の検査を除く）を先に枠外で済ませ、自分の`統合時の検証`と重ねずに実行する。実行する時機は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」が定める |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
-pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
+pytestと`統合時の検証`は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
 
 ## 検証の操作例
 

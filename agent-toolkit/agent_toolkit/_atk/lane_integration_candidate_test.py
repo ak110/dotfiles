@@ -39,7 +39,7 @@ def test_integration_and_reuse_protect_dirty_submodules(
     git_repository.run_git(worktree, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
     git_repository.run_git(repo, "config", "diff.ignoreSubmodules", "all")
     (worktree / "feature").write_text("成果\n", encoding="utf-8")
-    head = git_repository.commit_all(worktree, "統合する成果")
+    head = git_repository.commit_all(worktree, "取り込む成果")
     old_start = record["lane_started_at"]
     integrate_args = _integration_args(record, repo, head)
 
@@ -48,7 +48,7 @@ def test_integration_and_reuse_protect_dirty_submodules(
     for tree, change in ((worktree, lane_change), (repo, target_change)):
         change.write_text("未保存\n", encoding="utf-8")
         code, _result, stderr = _invoke(capsys, *integrate_args)
-        assert code == 2 and f"統合作業ツリーに未commitまたは未追跡の変更がある: {tree}" in stderr
+        assert code == 2 and f"取り込み作業ツリーに未commitまたは未追跡の変更がある: {tree}" in stderr
         assert change.read_text(encoding="utf-8") == "未保存\n"
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
         assert git_repository.git_output(worktree, "rev-parse", "HEAD") == head
@@ -63,8 +63,8 @@ def test_integration_and_reuse_protect_dirty_submodules(
     create_args = _create_args(repo, "lane-01", lane_wi(), "20261023-000000-002.md")
     code, _result, stderr = _invoke(capsys, *create_args)
     assert code == 2 and "未コミット変更" in stderr
-    (repo / "other-lane").write_text("次の統合基点\n", encoding="utf-8")
-    advanced = git_repository.commit_all(repo, "統合基点を進める")
+    (repo / "other-lane").write_text("次の取り込み基点\n", encoding="utf-8")
+    advanced = git_repository.commit_all(repo, "取り込み基点を進める")
     code, _result, stderr = _invoke(capsys, *create_args)
     assert code == 2 and "未コミット変更" in stderr
     assert lane_change.read_text(encoding="utf-8") == "再開前の未保存\n"
@@ -125,7 +125,7 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
     assert git_repository.git_output(worktree / name, "rev-parse", "HEAD") == original
     assert git_repository.git_output(repo / name, "rev-parse", "HEAD") == updated
     if scenario == "dirty":
-        assert code == 2 and "統合作業ツリーに未commitまたは未追跡の変更がある" in stderr
+        assert code == 2 and "取り込み作業ツリーに未commitまたは未追跡の変更がある" in stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == target
         assert (worktree / name / "tracked").read_text(encoding="utf-8") == "未保存"
     else:
@@ -221,8 +221,8 @@ def test_integrate_refreshes_publication_before_rewriting(
     head = git_repository.commit_all(worktree, "公開済み")
     git_repository.run_git(worktree, "push", "publication", record["branch"])
     git_repository.run_git(repo, "update-ref", "-d", f"refs/remotes/publication/{record['branch']}")
-    (repo / "upstream").write_text("先行統合", encoding="utf-8")
-    before = git_repository.commit_all(repo, "先行統合")
+    (repo / "upstream").write_text("先行取り込み", encoding="utf-8")
+    before = git_repository.commit_all(repo, "先行取り込み")
     code, _result, stderr = _invoke(
         capsys, *_integration_args(record, repo, head, *_verify_with([sys.executable, "-c", "pass"]))
     )

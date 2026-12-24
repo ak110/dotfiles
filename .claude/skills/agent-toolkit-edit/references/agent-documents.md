@@ -14,7 +14,7 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 ### 入口を届ける経路
 
 - Claude Code・Codex・AntigravityのメインはSessionStart hookと圧縮後通知、OpenCodeは`instructions`設定が`agent-toolkit:atk-mode`の読込を案内する。
-- `agents_server`委譲先は起動本文で`agent-toolkit:delegate/references/subagent.md`と`<役割名>.subagent.md`を受け取り、ホスト組み込み委譲先は依頼文の絶対パス指定で読む。
+- `agents_server`委譲先は起動の本文で`agent-toolkit:delegate/references/subagent.md`と`<役割名>.subagent.md`を受け取り、ホスト組み込み委譲先は依頼文の絶対パス指定で読む。
 
 ### 配送範囲表
 
@@ -23,7 +23,7 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 | 文書 | メイン（Claude / Codex） | `agents_server`の`delegate` | `agents_server`の軽量mode（`explore`・`write`・`shell`） | ホスト組み込み委譲先 |
 | --- | --- | --- | --- | --- |
 | agent-toolkitのスキル | 届く | 届く | Claude・Codex `explore`は届かない（Codex `write`・`shell`とAntigravityは届く） | 未確認 |
-| `agent-toolkit:delegate/references/subagent.md`と役割文書 | 届かない | 起動本文で届く | 起動本文で必要節が届く | 依頼文の指示で読む |
+| `agent-toolkit:delegate/references/subagent.md`と役割文書 | 届かない | 起動の本文で届く | 起動の本文で必要節が届く | 依頼文の指示で読む |
 | 個人規範（`~/.claude/rules/`等） | 届く（Codexは`*.local.md`読込指示） | 初期指示で届く | 初期指示で届く | 組み込み`Explore`・`Plan`を除き届く |
 | 作業ツリーの`AGENTS.md`等 | 届く | 届く | Claude・Codexは届かない（Antigravityは届く） | 組み込み`Explore`・`Plan`を除き届く |
 
@@ -31,5 +31,5 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 
 ## コンテキスト境界
 
-独立コンテキストで起動した委譲先には委譲元のセッションの履歴・既読ファイル・起動済みスキルが引き継がれないため、必要な入力は起動本文・依頼文で明示的に渡す。
+独立コンテキストで起動した委譲先には委譲元のセッションの履歴・既読ファイル・起動済みスキルが引き継がれないため、必要な入力は起動の本文・依頼文で明示的に渡す。
 観測の記録は`docs/development/audit-records-delegation.md`にある（「.claude/skills/agent-toolkit-edit/references/agent-documents.md：コンテキスト境界：2026年9月27日」）。

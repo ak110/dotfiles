@@ -92,6 +92,14 @@ def _recent(observed_at: float | None, now: float) -> bool:
     return observed_at is not None and 0 <= now - observed_at < CREDIT_SHORTAGE_TTL_SECONDS
 
 
+def shortage_since(engine: str, credit_file: str | None, now: float) -> float | None:
+    key = _key(engine, credit_source(credit_file) if engine == "claude" and credit_file else None)
+    for observed_at in (_caller_observations().get(key), _saved_shortage(key)):
+        if _recent(observed_at, now):
+            return observed_at
+    return None
+
+
 def clear() -> None:
     _caller_observations().clear()
 
@@ -107,19 +115,15 @@ def order[Item](
     if not any(kind_of(item) == "credits" for item in items):
         return tuple(items)
     current = time.time() if now is None else now
-    source = None
-    if engine == "claude":
-        credit_file = guard_credit_file or next(
-            (
-                path
-                for item in items
-                if kind_of(item) == "credits" and isinstance(path := getattr(item, "api_env_file", None), str) and path
-            ),
-            None,
-        )
-        source = credit_source(credit_file) if credit_file else None
-    key = _key(engine, source)
-    if not _recent(_caller_observations().get(key), current) and not _recent(_saved_shortage(key), current):
+    credit_file = guard_credit_file or next(
+        (
+            path
+            for item in items
+            if kind_of(item) == "credits" and isinstance(path := getattr(item, "api_env_file", None), str) and path
+        ),
+        None,
+    )
+    if shortage_since(engine, credit_file, current) is None:
         return tuple(items)
     return tuple(item for item in items if kind_of(item) != "credits") + tuple(
         item for item in items if kind_of(item) == "credits"

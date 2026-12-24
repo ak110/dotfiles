@@ -26,7 +26,7 @@ continuations:
 1. `agent-toolkit:draft-wi`（不具合は`agent-basics:bugfix`も）に従い、渡された`確定済みの観測`を再利用しつつ対象と重複WIを調べて起草する。
    原文が反復・頻度・悪化に触れていれば、委譲元の原因判断も、経過を調べるまでは仮説として扱う。
 2. 付随型では未保存のまま「起草の返却」を返して`保存開始`を待つ。
-3. 専念型では`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の独立検収を通してから`atk wi add`/`edit`で保存し（押さえた既存項目は必ず戻す）、「保存の返却」を返す。
+3. 専念型では`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の`投入前レビュー`を通してから`atk wi add`/`edit`で保存し（自分の担当にした既存項目は必ず戻す）、「保存の返却」を返す。
 
 ## 出力
 

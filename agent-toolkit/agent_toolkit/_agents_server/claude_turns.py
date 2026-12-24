@@ -137,7 +137,7 @@ class ClaudeTurns(ClaudeRuntime):
             limit = session.usage_limit
             model_checked = limit is not None and limit.status == "rejected"
             changed = await configured_model.changed_model_error(session) if model_checked else None
-            if session.claude_connection == "subscription" and "credits" in session.claude_connection_failures:
+            if session.claude_connection == "subscription" and "credits" in session.claude_blocks:
                 _LOG.info(
                     "credits切替後のClaude 429終了通知: session_id=%s turn=%s model_checked=%s model_changed=%s",
                     session.session_id,

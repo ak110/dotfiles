@@ -29,7 +29,7 @@ from agent_toolkit._testing.process_flow_support import _state as _state
 pytestmark = [pytest.mark.timeout(180), pytest.mark.usefixtures("own_process_tree")]
 
 
-@pytest.mark.cpu_limit(12.0, reason="6件の扱いが混ざったレーンの2回の統合を、作成から公開前の照合まで通す。")
+@pytest.mark.cpu_limit(12.0, reason="6件の扱いが混ざったレーンの2回の取り込みを、作成から公開前の照合まで通す。")
 def test_mixed_treatments_are_integrated_twice_and_published(flow: _Flow) -> None:
     titles = ("採用", "続ける", "不採用", "差し戻し", "手を付けていない", "終了済み", "上流")
     adopted, continued, rejected, returned, untouched, done, upstream = (_add_awi(flow, title) for title in titles)
@@ -153,7 +153,7 @@ def test_same_choices_resume_a_stopped_finalization(flow: _Flow, monkeypatch: py
     assert (_state(flow, chosen), _state(flow, following)) == (expected, "processing")
     flow.ok("wi", "commit")
     code, _, err = _integrate(flow, lane, head, "--continue", chosen)
-    assert code == 2 and f"{chosen}: 統合後の操作の一部を済ませたため" in err, err
+    assert code == 2 and f"{chosen}: 取り込み後の操作の一部を済ませたため" in err, err
     _finalize(flow, lane, head, *options)
     assert (_state(flow, chosen), _state(flow, following)) == (expected, "adopted")
     _finalize(flow, lane, head, *options)
@@ -246,7 +246,7 @@ def test_overlapping_assignments_leave_returned_wi_in_one_lane(
 
 @pytest.mark.cpu_limit(
     4.0,
-    reason="今回は扱わないWIの実装commitが統合範囲にある統合を拒否し、外せば通ることを正規CLIで確かめる。",
+    reason="今回は扱わないWIの実装commitが取り込みの範囲にある時は取り込みを拒否し、外せば通ることを正規CLIで確かめる。",
 )
 def test_integration_rejects_commit_of_left_wi(flow: _Flow) -> None:
     repo = str(flow.repo)
@@ -262,7 +262,9 @@ def test_integration_rejects_commit_of_left_wi(flow: _Flow) -> None:
     target = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     for extra in (("--check-only",), ()):
         code, _, err = _integrate(flow, lane, reviewed, "--leave", continuing, *extra)
-        assert code == 2 and f"- {continuing}: 扱わないWIのcommitが統合の範囲にある" in err and f"- {regular}" not in err, err
+        assert code == 2 and f"- {continuing}: 扱わないWIのcommitが取り込みの範囲にある" in err and f"- {regular}" not in err, (
+            err
+        )
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target
     git_repository.run_git(worktree, "reset", "--hard", "--quiet", start)
     reviewed = _implement(flow, lane, regular)
@@ -272,7 +274,7 @@ def test_integration_rejects_commit_of_left_wi(flow: _Flow) -> None:
 
 
 @pytest.mark.parametrize("no_merge", [False, True], ids=["merge", "no-merge"])
-@pytest.mark.cpu_limit(5.0, reason="途中成果と差し戻しを1つの統合で最終化し、記録が示す先端と公開前の照合を見る。")
+@pytest.mark.cpu_limit(5.0, reason="途中成果と差し戻しを1回の取り込みで最終化し、記録が示す先端と公開前の照合を見る。")
 def test_partial_and_returned_wis_are_recorded_and_published(flow: _Flow, no_merge: bool) -> None:
     partial, returned = (_add_awi(flow, title) for title in ("継続", "差し戻し"))
     base = _track(flow)

@@ -5,6 +5,7 @@ import subprocess
 import pytest
 
 from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.user_directories import replace_user_directories
 from agent_toolkit._testing.wi_sync_support import _remote_sync as _remote_sync
@@ -16,7 +17,7 @@ class TestCommitAndPushRetry:
     def _isolate_lock_dir(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         replace_user_directories(monkeypatch, state=tmp_path / "state")
 
-    def test_rebases_divergent_commits_and_pushes_both_results(self, tmp_path: pathlib.Path) -> None:
+    def test_combines_divergent_commits_and_pushes_both_results(self, tmp_path: pathlib.Path) -> None:
         remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)
         (local / "local.md").write_text("ローカル成果\n", encoding="utf-8")
         with _wi_sync.repo_lock(local):
@@ -40,28 +41,22 @@ class TestCommitAndPushRetry:
         assert git_repository.git_output(remote, "rev-parse", "main") == before_remote
         assert git_repository.git_output(local, "show", "HEAD:local.md") == "ローカル成果"
 
-    def test_keeps_real_rebase_conflict_and_reports_manual_steps(
+    def test_overlapping_file_keeps_both_versions_and_fails_the_operation(
         self,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)
         (local / "queue.md").write_text("ローカル競合\n", encoding="utf-8")
-        before_remote = git_repository.git_output(remote, "rev-parse", "main")
-        with pytest.raises(subprocess.CalledProcessError), _wi_sync.repo_lock(local):
+        with pytest.raises(ActionableError, match="queue.md") as caught, _wi_sync.repo_lock(local):
             _wi_sync.commit_and_push(local, "local conflict", ["queue.md"])
-        git_dir = local / ".git"
-        assert (git_dir / "rebase-merge").is_dir() or (git_dir / "rebase-apply").is_dir()
-        assert git_repository.git_output(local, "show", "ORIG_HEAD:queue.md") == "ローカル競合"
-        assert git_repository.git_output(remote, "rev-parse", "main") == before_remote
+        assert "`conflicts/<ID>/`" in caught.value.next_action
+        assert "queue.md（写し: conflicts/" in capsys.readouterr().err
+        assert git_repository.git_output(local, "rev-parse", "HEAD") == git_repository.git_output(remote, "rev-parse", "main")
         assert git_repository.git_output(remote, "show", "main:queue.md") == "updated"
-        assert "queue.md" in git_repository.git_output(local, "diff", "--name-only", "--diff-filter=U")
-        assert "<<<<<<<" in (local / "queue.md").read_text(encoding="utf-8")
-        error = capsys.readouterr().err
-        assert "rebase状態を保持" in error
-        assert "`atk wi commit`" in error
-        assert "自動abortは行っていない" in error
-        assert str(local) in error and "rebase --abort" in error
+        (copy,) = (local / "conflicts").glob("*/queue.md")
+        assert copy.read_text(encoding="utf-8") == "ローカル競合\n"
+        assert not git_repository.git_output(local, "status", "--porcelain")
 
 
 class TestExplicitUpstreamIntegration:
@@ -304,7 +299,7 @@ class TestPullWithRecentNotice:
 
         assert _remote_calls(calls)[-1] == failing
 
-    def test_failed_merge_after_recent_fetch_is_retried_and_rebased(
+    def test_failed_merge_after_recent_fetch_is_retried(
         self,
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,

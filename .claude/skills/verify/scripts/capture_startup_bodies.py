@@ -268,8 +268,8 @@ def _task_inputs(role: str, tmp_path: pathlib.Path) -> dict[str, str]:
         wi = tmp_path / "20260101-000000-001.md"
         wi.write_text(
             "---\ntype: awi\nsource: fix\nstate: processing\ntarget_repo: github.com/example/verify\n---\n\n"
-            "# 起動本文の採取\n\n## 反映内容と反映先\n- 起動前の入力照合を通す。\n\n"
-            "## 完成条件\n- 実行レビューへの起動本文を採取できる。\n",
+            "# 起動の本文の採取\n\n## 反映内容と反映先\n- 起動前の入力照合を通す。\n\n"
+            "## 完成条件\n- 実行レビューへの起動の本文を採取できる。\n",
             encoding="utf-8",
         )
         originals = tmp_path / "wi-originals.json"

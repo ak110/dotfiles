@@ -1,6 +1,6 @@
 """wi-stage-costsの`period`が、レビューの指摘を消費と同じレーン・roundで結び付ける集計。
 
-実行レビューは、private-notesに保存した管理表（`*.exec-review.tsv`）の指摘の区分を、レーンのroundの消費へ結ぶ。
+実行レビューは、private-notesに保存したレビュー指摘管理表（`*.exec-review.tsv`）の指摘の区分を、レーンのroundの消費へ結ぶ。
 セルフレビューは、担当の返却の`未解決の指摘数`を、その担当の消費と入力トークンへ並べる。
 pyfltr: allow-comment(判断の理由)
 """
@@ -36,12 +36,12 @@ NO_FINDINGS = "前roundの指摘なし"
 CATEGORIES = (FIRST_ROUND, *format_table.CLASSIFICATION_VALUES, UNCLASSIFIED, NO_FINDINGS)
 SELF_REVIEW_ROLES = tuple(role for role, stage in _STAGES.items() if stage == "セルフレビュー")
 TABLE_MARGIN = datetime.timedelta(days=2)
-"""期間の開始より前に保存した表も、期間内に統合したレーンへ結ぶため読む幅。
+"""期間の開始より前に保存した表も、期間内に取り込んだレーンへ結ぶため読む幅。
 
 結べなかった表は期間内の表だけを数える。 pyfltr: allow-comment(判断の理由)
 """
 INTEGRATION_SLACK = datetime.timedelta(hours=1)
-"""統合の後に管理表を保存するレーンも結ぶため、稼働期間の終わりを延ばす幅。 pyfltr: allow-comment(判断の理由)"""
+"""取り込みの後にレビュー指摘管理表を保存するレーンも結ぶため、稼働期間の終わりを延ばす幅。 pyfltr: allow-comment(判断の理由)"""
 _DIRECT_TABLE = re.compile(r"^wi-[0-9a-f]+-(\d{8}-\d{6}-\d{3})" + re.escape(_TABLE_SUFFIX) + "$")
 _ISSUE_COUNT = re.compile(r"^(?:- )?未解決の指摘数:[ \t]*(\S[^\n]*)$", re.MULTILINE)
 _EXEC_ROUNDS = "実行レビュー"
@@ -98,7 +98,7 @@ def _matches(mentions: set[str], name: str) -> bool:
 
 
 def _active(lane: dict[str, Any], at: datetime.datetime) -> bool:
-    """表を保存した時刻が、レーンの起動から最後の統合の後`INTEGRATION_SLACK`までに入るか。
+    """表を保存した時刻が、レーンの起動から最後の取り込みの後`INTEGRATION_SLACK`までに入るか。
     pyfltr: allow-comment(判断の理由)
     """
     launched = display_time.parse_or_utc(lane.get("launched_at"))
@@ -121,7 +121,7 @@ def link_tables(
     複数なら、表を保存した時刻（private-notesで最初に追加した時刻）が稼働期間に入るレーンが1つのときに結ぶ。
     WIで1つに決まらなければ、その表のファイル名を会話に含み、保存した時刻が稼働期間に入るレーン（WIで候補が複数ならその中）が
     1つのときに結ぶ（`mention`）。
-    稼働期間はレーンの起動から最後の統合の後`INTEGRATION_SLACK`までで、他のレーンの表を参照しただけの会話を除くために使う。
+    稼働期間はレーンの起動から最後の取り込みの後`INTEGRATION_SLACK`までで、他のレーンの表を参照しただけの会話を除くために使う。
     同名の表が複数ある名前は会話から区別できないため、会話では結ばない。
     1つのレーンが複数の表を持つときは、同じround番号の指摘を合算する。 pyfltr: allow-comment(判断の理由)
     """

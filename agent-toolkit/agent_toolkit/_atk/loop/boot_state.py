@@ -97,7 +97,7 @@ def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset
     return (
         f"- {record.get('display_lane') or lane}（{lane}、{target}）\n"
         f"  - WI: {wis}{ownership}\n"
-        f"  - 最新の報告: {latest}。統合の段階: {phase}\n"
+        f"  - 最新の報告: {latest}。取り込みの段階: {phase}\n"
         f"  - 作業ツリー: {record.get('worktree')}。登録: {path}"
     )
 

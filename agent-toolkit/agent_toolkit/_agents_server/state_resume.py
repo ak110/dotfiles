@@ -156,7 +156,11 @@ class SessionResumeState:
     claude_api_env_file: str | None = None
     gemini_connection: str | None = None
     claude_connection: str | None = None
+    claude_blocks: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     claude_subscription_retry_at: float | None = None
+    """`claude_blocks`を持たない前の版が保存した担当を続けられるよう、読むためだけに残す。
+    pyfltr: allow-comment(判断の理由)
+    """
     confirmed_connection: str | None = None
     claude_role: str | None = None
     model_type: str | None = None
@@ -224,7 +228,7 @@ class SessionResumeState:
             claude_api_env_file=session.claude_api_env_file,
             gemini_connection=session.gemini_connection,
             claude_connection=session.claude_connection,
-            claude_subscription_retry_at=session.claude_subscription_retry_at,
+            claude_blocks={kind: block.saved() for kind, block in session.claude_blocks.items()},
             confirmed_connection=session.confirmed_connection,
             claude_role=session.claude_role,
             status=session.status,

@@ -44,7 +44,7 @@ managed-tempと一時ディレクトリの扱いは`agent-toolkit:run-commands/r
 ### 試行用worktree
 
 別の版での検証・比較・レビューには、未登録のまま残さないよう`git worktree add`ではなく`atk trial-worktree`を使う。
-レーン本体・実装引き継ぎ用・ユーザーのworktree・試験用の模擬データは除く。
+レーン本体・引き渡し用・ユーザーのworktree・試験用の模擬データは除く。
 作成と回収は`agent-toolkit:run-commands/references/managed-temp.md`「試行用worktree」に従う。
 
 ## 注意点

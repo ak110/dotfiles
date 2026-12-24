@@ -85,7 +85,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         const="",
         metavar="COMMAND",
         help=(
-            "取り込みの検証（[tool.agent-toolkit.lane-integration]の設定）をこのコマンドの中で実行する。"
+            "統合時の検証（[tool.agent-toolkit.lane-integration]の設定）をこのコマンドの中で実行する。"
             "設定のないプロジェクトでは、実行するコマンドを1つの引数で渡す。枝で渡す時は使えない。"
         ),
     )

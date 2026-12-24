@@ -39,7 +39,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    見送ったホストでの公開後の確認は、次の反映まで待つ。
    初回・再開とも、対象checkoutで追跡先remoteへの `git fetch` が成功し、追跡refを更新したことを確かめてから `update-dotfiles --published-head <検収済み公開OID>` を実行する。
    sthenoでのfetchもGitHubへ認証して接続するため、接続規範（`ssh-peer-hosts.local.md`）のとおり `ssh-unelevated` で行い、失敗しても昇格したSSHへ振り替えない。
-   process-loopは統合のたびにpushするため、追跡先が先へ進んでいても、CIと必要なリリースを検収した途中のOIDを公開OIDにできる。
+   process-loopは取り込みのたびにpushするため、追跡先が先へ進んでいても、CIと必要なリリースを検収した途中のOIDを公開OIDにできる。
    `atk serve versions`が、公開OIDを含む子孫で稼働していて起動時のコミットが作業ツリーのHEADと異なることだけを示した場合は、この差だけで公開OIDが未反映だと判断せず、更新・再起動を繰り返さない。
    照会対象の全サービスの検収は別に行い、他サービスの不一致、稼働版を確認できない場合、更新自体の失敗には個別に対処する。
    pullはしない。

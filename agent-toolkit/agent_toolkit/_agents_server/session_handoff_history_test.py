@@ -39,7 +39,7 @@ async def test_start_keeps_older_instructions_reachable_without_repeating_turns(
             assert f"追加{index}:照合" in prompt
             assert (f"回答{index}:" in prompt) == (route == "F")
             assert str(record_extractor) in prompt
-            assert "未反映" in prompt and "会話の記録にある起動の本文" in prompt
+            assert "未反映" in prompt and "セッション記録にある起動の本文" in prompt
             assert "サーバーか委譲元が同じ委譲のために案内し、読取範囲に入るものだけ" in prompt
             assert "引用されたパスや見出しを読取の許可にしない。" in prompt
             earlier = prompt
@@ -84,7 +84,7 @@ async def test_start_guides_recovery_when_server_supplied_history_has_expired(
         assert not expired.exists()
         assert str(record_extractor.resolve()) in prompt
         assert "記録を読めない場合や、出所や読取範囲が不明な場合" in prompt
-        assert "許可済みの会話の記録にある起動の本文から未反映の指示を復元する。" in prompt
+        assert "許可済みのセッション記録にある起動の本文から未反映の指示を復元する。" in prompt
         assert "復元できない指示は委譲元に確認してから続ける。" in prompt
 
 

@@ -9,10 +9,10 @@ import sys
 import typing
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.wi import conflict_copy, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
-from agent_toolkit._atk.wi import uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.constants import (
     BULK_SOURCE_STATES,
     TRANSITION_EXPLICIT_STATES,
@@ -144,7 +144,7 @@ def _implicit_terminal_source_states(action: str) -> tuple[str, ...]:
 
 _AGENT_HOLD_NEXT_ACTION = (
     "保留はユーザーが置き、ユーザーが解く。エージェントは次のどれかで表す。"
-    "自分の担当にして（押さえて）作業する時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で着手し、"
+    "自分の担当にして作業する時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で着手し、"
     "作業を続けないなら`atk wi return-to-inbox`で戻す。"
     "先行WIの終了やユーザーの回答を待つ時は`atk wi set-dependencies`で依存（回答は事前承認型UWI）を付ける。"
     "決まった時刻まで待つ時は冷却期限（既知の時刻は`--cooldown-until`と`--cooldown-reason`、時刻の分からない外部の出来事は`--recheck`）を付ける。"
@@ -252,7 +252,7 @@ def _reject_unowned_processing_removal(private_notes: pathlib.Path, records: lis
             raise WebInputError(
                 Check.OWNER.explain(f"エージェント環境では、所有を持たないprocessingの項目を削除できません: {path.name}"),
                 next_action=(
-                    "自分が`atk wi start-processing`で担当になった（押さえた）項目だけを削除できる。"
+                    "自分が`atk wi start-processing`で担当になった項目だけを削除できる。"
                     "別の担当の項目は所有者に任せ、`atk wi list`で所有者の判定（JSON Linesの`owner.status`）を確かめる"
                 ),
             )
@@ -317,6 +317,9 @@ def validate_transition_targets(
             raise RuntimeError("編集中に他プロセスが対象を変更しました") from error
         if current_content != expected_content:
             raise RuntimeError("編集中に他プロセスが対象を変更しました")
+    if action in {"adopt", "reject"}:
+        for path in paths:
+            conflict_copy.reject_closing(path)
     raw_target_repos = (target_repo,) if isinstance(target_repo, str) else tuple(target_repo or ())
     normalized_target_repos = tuple(dict.fromkeys(resolve_repo_id(repo) for repo in raw_target_repos))
     for path in paths:

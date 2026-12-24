@@ -3,15 +3,15 @@ name: develop-dotfiles
 user-invocable: false
 description: >
   dotfilesの環境・専用worktree・一時複製・mise状態の準備、変更したatkの起動、依存更新、検証の選定・実行・判定、
-  テストの配置・新設・編集・レビュー、テストとCIの所要、統合・公開・push前検証、画面の実描画と実ブラウザー検証に使う。
+  テストの配置・新設・編集・レビュー、テストとCIの所要、取り込み・公開・公開前チェック、画面の実描画と実ブラウザー検証に使う。
   makeのupdate・test・format・setup-browser・setup-pwsh・test-browser、pyfltr・pytestの直接起動も含む。
   commit type・メッセージ方針・.gitmessageの編集、Claude Code・Codex・Antigravity本体のバイナリ調査、review-sessionの固有資料の特定、
-  dotfilesを含むprocess-wi（all-reposのオーケストレーターを含む）の所要目標と完了条件の適用時にも使う。
+  dotfilesを含むprocess-wi（all-reposのオーケストレーターを含む）の所要目標と完成条件の適用時にも使う。
 ---
 
 # dotfilesの開発手順
 
-守る結果: 作業環境と検証を実環境から適切に分離し、必要な検査だけを無駄なく通して変更を壊さずに統合・公開する。
+守る結果: 作業環境と検証を実環境から適切に分離し、必要な検査だけを無駄なく通して変更を壊さずに取り込み・公開する。
 
 今の作業を下表で選び、操作の前に該当節を1件ずつ開く（既読の資料は再利用し、リリース運用は`release-dotfiles`、配布元と配布先の対応は`dotfiles-repo-layout`が扱う）。
 
@@ -20,12 +20,12 @@ description: >
 | 作業 | 読む節 |
 | --- | --- |
 | 検証と公開（どの作業でも） | 本書「検証で守ること」 |
-| レーンの準備 | 本書「所要時間と完了条件」「作業ツリーの準備」 |
+| レーンの準備 | 本書「所要時間と完成条件」「作業ツリーの準備」 |
 | テストの作成とレビュー | `.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」 |
 | 実装とレビュー | `.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」「実行の記録と検証範囲」「テストとCIの所要基準」 |
 | 画面・通知の設計、委譲、レビュー、実ブラウザーでの検証 | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」 |
-| レーンの統合 | `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」。合成・競合解消の直後は「合成直後の短い検査」も使う |
-| 公開 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」「push前のチェックとCIだけが実行するチェック」「CI試験の初回結果を確認する」 |
+| レーンの取り込み | `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証」。合成・競合解消の直後は「合成直後の短い検査」も使う |
+| 公開 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」「公開前チェックとCIだけが実行するチェック」「CI試験の初回結果を確認する」 |
 | 公開した変更でCIが失敗したか、反映したホストが止まった時の復旧 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」 |
 | Windowsでの更新全体の試行 | `.claude/skills/develop-dotfiles/references/worktree.md`「Windowsの更新を最後まで試す」 |
 | 依存更新、ホストの調査、commit、文書の語調 | 本書の該当節 |
@@ -34,18 +34,26 @@ description: >
 ## 検証で守ること
 
 コマンドと細目は上の表の資料にある。
+検査は、行う時で次の名前に分ける。
+
+- **レビュー前チェック**: 初回の`実行レビュー`の前に通す`--review-static`。
+- **候補のCI**: 取り込みの前の枝か候補に対して動くCI。
+- **統合時の検証**: 取り込みの時に、統合先と合わせた先端で行う検証。
+- **公開前チェック**: 公開担当がpushの前に実行する`make sync`・`function-hooks-types`・`claude-plugin-validate`の3つ。
+
+守ることは次のとおり。
 
 - 手元の試験は、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
   広い範囲の試験（`make test`など）と画面の試験のファイル全体は手元で実行せず、候補のCIに任せる（画面は`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」）。
   共通設定・`conftest.py`・依存を変えて全テストが対象になる時も、手元は代表の試験に絞る。
   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
-- 初回の実行レビューの前に、未commitの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`を実行し、成功記録をレビューへ渡す。
-  この検査は、別の検査や別のHEADの成功では代えられず、依頼文が全体検証をCIに任せていても省けない。
+- 初回の`実行レビュー`の前に、未commitの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`の`レビュー前チェック`を実行し、成功記録をレビューへ渡す。
+  この検査は、別の検査や別のHEADの成功では代えられず、依頼文が`全体検証`をCIに任せていても省けない。
   レビュー指摘の修正や統合先の取り込みの後は、実行し直さず`atk lane submit`へ進む（pushの前に、`scripts/merge_queue_verify.py`が候補を確かめる）。
   Pythonか役割文書などを変えた候補は、CI全体の成功も待つ（条件は`scripts/ci_candidate.py`の`required_reasons`にある）。
   pushの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで実行し直す。
-- 公開する担当は、`make sync`・`function-hooks-types`・`claude-plugin-validate`の3つを、pushの前に実行する。
-  CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや統合時の検証の合格では代えられない。
+- 公開担当は、pushの前に`公開前チェック`を実行する。
+  CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや`統合時の検証`の合格では代えられない。
   同じtreeでそのチェック自身が成功した記録があれば省ける。
   `function-hooks-types`は、記録にある版が今の`claude --version`とも同じ時に限る。
 
@@ -69,7 +77,7 @@ GitHub Actionsのハッシュピンだけなら `make update-actions` を使い�
 両uvロックの更新後は `ci-deps-check` でコンテナー内の導入を確かめ、`prek autoupdate`、`mise lock`、`pinact` へ進み、Rustのロックは `Cargo.toml` 制約内で更新してfmt・clippy・testを実行する。
 通信・通知・認証・保存を任せる依存のメジャー版を上げる時は、既定の時限の変化で処理が止まるのを防ぐため、使用箇所と既定値を比べ直す。
 比べる一覧は`docs/development/audit-records-dependencies.md`「実行時の動きを任せる仕組みと公式ガイドの比較：2026年12月24日」にある。
-全体検証の範囲は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」に従う。
+`全体検証`の範囲は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」に従う。
 
 ## ホスト本体のバイナリの検索
 
@@ -90,7 +98,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 `rg`を使うのは、組み込みのugrepとGNU grepでは`.{0,N}`の取得が30秒以内に終わらなかったためである。
 観測は`docs/development/audit-records-project-environment.md`「develop-dotfiles：ホスト本体のバイナリの検索：2026年10月4日」にある。
 
-## 所要時間と完了条件
+## 所要時間と完成条件
 
 本リポジトリのWIは、選定から、そのWIを含む公開のCI・反映の検収までを原則180分以内に収める（別cwdのall-reposのオーケストレーターも同じ。見直しは`agent-basics:quality-principles/SKILL.md`の原則2）。
 目標と実績を比べて超過した工程と原因を記録し、繰り返す遅れや削れる負担の改善策は、既存WIへ追記するか`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従って登録する。
@@ -117,7 +125,7 @@ commitのtypeを判定するときは `docs/development/commit-types.md` の判�
 
 dotfilesの`develop`向けの新しいレーンは、取得した`origin/develop`の先端から始める。
 `atk lane create`は手元の`develop`を使うので、遅れていれば`git merge --ff-only origin/develop`で進めてから作る。
-手元が先行している時は、未pushの統合を失わないよう戻さず、その先端から作る。
+手元が先行している時は、未pushの取り込みを失わないよう戻さず、その先端から作る。
 CIの結果は待たず、失敗が分かっている時だけ、不具合を並行作業へ広げないよう通常の新規作業を保留する。
 既存のレーンは作り直さず独立した作業を続け、オーケストレーターは公開や復旧と結果確認を先に進める。
 壊れた変更の取り消しと復旧は、CIの失敗でも、反映したホストが止まった時でも、同じ節に従う（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」）。

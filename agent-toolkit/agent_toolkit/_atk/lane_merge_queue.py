@@ -17,6 +17,7 @@ from agent_toolkit._atk import lane_merge_preflight, lane_records, lane_settleme
 from agent_toolkit._atk.merge_queue_settings import settings
 from agent_toolkit._atk.wi import (
     branches,
+    conflict_copy,
     entries,
     entry_index,
     frontmatter,
@@ -151,7 +152,10 @@ def _waits(groups: dict[str, list[tuple[str, str, str]]]) -> dict[str, str]:
 
 
 def _unfit_reason(tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str, str, str]], tip: str) -> str | None:
+    notes = locations.private_notes_root()
     for name, _, text in rows:
+        if copies := conflict_copy.pending(notes, name):
+            return f"{name}: 別の場所での変更と重なった版が添付に残る（{'、'.join(copies)}）。{conflict_copy.next_action(name)}"
         try:
             lane_merge_preflight.preflight(text, tree, base_branch)
         except ValueError as error:
@@ -363,7 +367,8 @@ def _chosen(current: Queue, chosen: Sequence[str]) -> list[Entry]:
         reasons = {item["branch"]: item["reason"] for item in (*current["unfit"], *current["waiting"])}
         raise ValueError(
             Check.AUTHORITY.explain(
-                "列にない枝は入れない: " + "、".join(f"{branch}（{reasons.get(branch, '列にない')}）" for branch in missing)
+                "マージキューにない枝は取り込まない: "
+                + "、".join(f"{branch}（{reasons.get(branch, 'マージキューにない')}）" for branch in missing)
             )
         )
     return [known[branch] for branch in chosen]
@@ -402,7 +407,7 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
         raise ValueError(Check.AUTHORITY.explain(f"{branch}は統合先に入っている。戻さず、landで採用を終える"))
     found: dict[str, list[str]] = {item["branch"]: item["wis"] for item in (*current["entries"], *current["unfit"])}
     if branch not in found:
-        raise ValueError(Check.MISTAKE.explain(f"列にない枝は戻せない: {branch}"))
+        raise ValueError(Check.MISTAKE.explain(f"マージキューにない枝は戻せない: {branch}"))
     stamp = display_time.format_display_time_with_offset(datetime.datetime.now().astimezone().replace(microsecond=0))
 
     def update(data: dict[str, object], body: str) -> tuple[dict[str, object], str]:

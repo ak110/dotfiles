@@ -196,11 +196,12 @@ def test_worker_preserves_first_shared_settings_migration_on_remote(tmp_path, mo
             git_repository.commit_all(repo, "edit existing WI")
     git_repository.run_git(peer, "push")
     if pending_wi == "conflict":
-        assert background_sync.run(notes) is False
-        assert background_sync.read_status(notes)["state"] == "recovery-required"
+        assert background_sync.run(notes) is True
         background_sync.prepare_read(notes, skip=True, force=False)
-        assert "手動回復が必要" in capsys.readouterr().err
-        assert git_repository.git_output(notes, "diff", "--name-only", "--diff-filter=U") == "item.md"
+        (copy,) = (notes / "conflicts").glob("*/item.md")
+        assert copy.read_text(encoding="utf-8") == "local edit\n"
+        assert copy.relative_to(notes).as_posix() in capsys.readouterr().err
+        assert git_repository.git_output(remote, "show", "main:item.md") == "peer edit"
         return
 
     filename = "20261125-122101-001.md"

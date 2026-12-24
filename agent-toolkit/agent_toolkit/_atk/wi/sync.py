@@ -1,24 +1,19 @@
 import contextlib
 import contextvars
 import dataclasses
-import datetime
 import functools
 import os
 import pathlib
-import re
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Generator, Iterable, Mapping
-from typing import Literal
 
 import filelock
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import legacy as _atk_wi_legacy
-from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES
-from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.rejection import Check
@@ -179,143 +174,6 @@ def migrate_legacy_layout(private_notes: pathlib.Path) -> None:
 PULL_MIN_INTERVAL_SECONDS = 30.0
 
 
-_TERMINAL_COMMIT_SUBJECT = re.compile(
-    r"^chore: process (?P<count>[1-9][0-9]*) (?P<noun>entry|entries) \((?P<outcome>adopted|rejected)\)$"
-)
-
-
-_PROCESSING_TIMESTAMP_PREFIX = "- 処理日時: "
-
-
-def _normalized_terminal_content(content: str, *, has_adoption_time: bool = False) -> str | None:
-    lines = content.splitlines(keepends=True)
-    logical_lines = [line.rstrip("\r\n") for line in lines]
-    headings = [index for index, line in enumerate(logical_lines) if line == "## 処理結果"]
-    timestamps = [index for index, line in enumerate(logical_lines) if line.startswith(_PROCESSING_TIMESTAMP_PREFIX)]
-    if not headings or len(timestamps) != 1 or timestamps[0] <= headings[-1]:
-        return None
-    timestamp_index = timestamps[0]
-    timestamp = logical_lines[timestamp_index].removeprefix(_PROCESSING_TIMESTAMP_PREFIX)
-    try:
-        datetime.datetime.fromisoformat(timestamp)
-    except ValueError:
-        return None
-    line_ending = lines[timestamp_index][len(logical_lines[timestamp_index]) :]
-    lines[timestamp_index] = _PROCESSING_TIMESTAMP_PREFIX + line_ending
-    if has_adoption_time:
-        header = logical_lines[1 : logical_lines.index("---", 1)]
-        field = f"adopted_at: '{timestamp}'"
-        if header.count(field) != 1:
-            return None
-        index = header.index(field) + 1
-        lines[index] = lines[index].replace(timestamp, "")
-    return "".join(lines)
-
-
-def _git_file_content(private_notes: pathlib.Path, revision_path: str) -> str:
-    result = _git_command.run(
-        ["show", revision_path],
-        private_notes,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert isinstance(result.stdout, str)
-    return result.stdout
-
-
-def _terminal_commit_is_redundant(private_notes: pathlib.Path, commit: str) -> bool:
-    subject = _git_command.output(["show", "-s", "--format=%s", commit], private_notes)
-    match = _TERMINAL_COMMIT_SUBJECT.fullmatch(subject)
-    if match is None:
-        return False
-    count = int(match.group("count"))
-    if (count == 1) != (match.group("noun") == "entry"):
-        return False
-    raw_outcome = match.group("outcome")
-    if raw_outcome not in ("adopted", "rejected"):
-        return False
-    outcome: Literal["adopted", "rejected"] = raw_outcome
-    output = _git_command.optional_stdout(
-        ["diff-tree", "--no-commit-id", "--name-status", "-z", "-r", "--no-renames", commit],
-        private_notes,
-    )
-    if output is None:
-        return False
-    changes = output.removesuffix("\0").split("\0") if output else []
-    if len(changes) % 2:
-        return False
-    pairs = tuple(zip(changes[::2], changes[1::2], strict=True))
-    if len(pairs) == count and all(status == "M" for status, _ in pairs):
-        for _status, relative in pairs:
-            path = pathlib.PurePosixPath(relative)
-            if len(path.parts) != 3 or path.suffix != ".md":
-                return False
-            before = parse_frontmatter(_git_file_content(private_notes, f"{commit}^:{relative}"))
-            local = _git_file_content(private_notes, f"{commit}:{relative}")
-            upstream = _git_file_content(private_notes, f"@{{u}}:{relative}")
-            local_metadata = parse_frontmatter(local)
-            upstream_metadata = parse_frontmatter(upstream)
-            if (
-                before is None
-                or before[0].get("state") not in WI_ACTIVE_STATES
-                or local_metadata is None
-                or local_metadata[0].get("state") != outcome
-                or upstream_metadata is None
-                or upstream_metadata[0].get("state") != outcome
-            ):
-                return False
-            has_adoption_time = (
-                outcome == "adopted" and local_metadata[0].get("type") == "awi" and "adopted_at" in local_metadata[0]
-            )
-            normalized = _normalized_terminal_content(local, has_adoption_time=has_adoption_time)
-            if normalized is None or normalized != _normalized_terminal_content(upstream, has_adoption_time=has_adoption_time):
-                return False
-        return True
-    removed: dict[str, str] = {}
-    added: dict[str, str] = {}
-    for status, relative in zip(changes[::2], changes[1::2], strict=True):
-        path = pathlib.PurePosixPath(relative)
-        if len(path.parts) != 2 or path.suffix != ".md":
-            return False
-        state, filename = path.parts
-        if status == "D" and state in WI_ACTIVE_STATES:
-            removed[filename] = relative
-        elif status == "A" and state == outcome:
-            added[filename] = relative
-        else:
-            return False
-    if len(changes) != count * 4 or len(removed) != count or removed.keys() != added.keys():
-        return False
-
-    for filename, destination in added.items():
-        source = removed[filename]
-        source_result = _git_command.run(
-            ["cat-file", "-e", f"@{{u}}:{source}"],
-            private_notes,
-            capture_output=True,
-            text=True,
-        )
-        if source_result.returncode == 0:
-            return False
-        local_content = _git_file_content(private_notes, f"{commit}:{destination}")
-        upstream_content = _git_file_content(private_notes, f"@{{u}}:{destination}")
-        local_normalized = _normalized_terminal_content(local_content)
-        if local_normalized is None or local_normalized != _normalized_terminal_content(upstream_content):
-            return False
-    return True
-
-
-def redundant_terminal_divergence(private_notes: pathlib.Path) -> bool:
-    try:
-        commits = _git_command.lines(["rev-list", "--reverse", "@{u}..HEAD"], private_notes)
-        if not commits:
-            return False
-        return all(_terminal_commit_is_redundant(private_notes, commit) for commit in commits)
-    except OSError, subprocess.SubprocessError, UnicodeError:
-        return False
-
-
 def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
     assert_repo_lock_held(private_notes)
     if _LOCAL_SAVE.get():
@@ -335,7 +193,6 @@ def pull_remote(private_notes: pathlib.Path, *, before_update: Callable[[], None
     _atk_git_sync.pull(
         private_notes,
         run_git=run_git,
-        redundant_divergence=redundant_terminal_divergence,
         before_update=before_update,
     )
 
@@ -404,12 +261,13 @@ def commit_guarded(
 ) -> None:
     assert_repo_lock_held(private_notes)
     upstream = has_remote(private_notes)
+    paths = list(rel_paths)
     before = _git_command.output(["rev-parse", "HEAD"], private_notes)
 
     def push_guarded(notes: pathlib.Path) -> None:
         def integrate() -> bool:
             verify_upstream()
-            _atk_git_sync.integrate_upstream(notes, run_git=run_git)
+            _atk_git_sync.integrate_upstream(notes, run_git=run_git, refuse=paths)
             return True
 
         try:
@@ -420,13 +278,11 @@ def commit_guarded(
                 lambda: _atk_git_sync.remote_contains_head(notes, run_git=run_git),
             )
         except Exception, KeyboardInterrupt:
-            if _atk_git_sync.is_rebase_in_progress(notes):
-                run_git(["rebase", "--abort"], notes)
             run_git(["reset", "--keep", before], notes)
             raise
 
     _atk_git_sync.commit_and_push(
-        private_notes, message, rel_paths, skip_push=not upstream, run_git=run_git, push_pending_fn=push_guarded
+        private_notes, message, paths, skip_push=not upstream, run_git=run_git, push_pending_fn=push_guarded
     )
 
 
@@ -491,7 +347,6 @@ def push_pending_commits(private_notes: pathlib.Path) -> int | None:
     return _atk_git_sync.push_pending_commits(
         private_notes,
         run_git=run_git,
-        redundant_divergence=redundant_terminal_divergence,
     )
 
 

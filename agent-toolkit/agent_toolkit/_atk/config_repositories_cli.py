@@ -58,7 +58,7 @@ def build_parser(sub: argparse._SubParsersAction) -> None:
             "--github-issues",
             action=argparse.BooleanOptionalAction,
             default=None,
-            help="公開GitHubリポジトリのIssueとPRを巡回で取り込む。既定は無効。",
+            help="公開GitHubリポジトリのIssueとPRをprocess-loopで取り込む。既定は無効。",
         )
         command.add_argument(
             "--github-issue-trusted-authors",
@@ -130,7 +130,9 @@ def update_repositories(
         normalized = json.loads(config_settings.normalize_setting("repositories", json.dumps({repo_id: draft})))
         validated: config_repositories.RepositoryEntry = normalized[next(iter(normalized))]
         if args.process_loop is True and not validated.get("path"):
-            raise ValueError(Check.MISTAKE.explain(f"{repo_id}をこの端末で巡回するには--pathでcloneを関連付ける"))
+            raise ValueError(
+                Check.MISTAKE.explain(f"{repo_id}をこの端末のprocess-loopの対象にするには--pathでcloneを関連付ける")
+            )
         item = validated
     shareable = config_repositories.is_shared_id(repo_id)
     shared_path = config_shared_migration.shared_write_path() if shareable else None
@@ -319,7 +321,7 @@ def _print_repositories(
             print(f"  publisher: {owner}")
         if short_name := entry.get("short_name"):
             print(f"  短縮名: {short_name}")
-        print(f"  編集: {edit[entry['edit']]} / 巡回: {'対象' if entry['process_loop'] else '対象外'}")
+        print(f"  編集: {edit[entry['edit']]} / process-loop: {'対象' if entry['process_loop'] else '対象外'}")
         print(f"  検証OS: {', '.join(entry['platforms'])}")
         if path := entry.get("path"):
             print(f"  作業ツリー: {path}")

@@ -10,12 +10,15 @@ import pathlib
 import shlex
 import shutil
 import socket
+import sqlite3
 import subprocess
 import typing
 import uuid
 
 from agent_toolkit._atk import (
     claude_code_mode,
+    claude_connection_plan,
+    claude_release,
     codex_connection,
     config_resolution,
     run_skill_isolation,
@@ -133,7 +136,7 @@ def _predecessor_notice(engine: str, session_id: str | None) -> str:
     where = "、".join(f"`{path}`" for path in record.paths) if record is not None else "見つからない"
     return (
         f"この工程は{engine}のセッション`{session_id or '不明'}`が始めたが、利用上限で止まったため、あなたが引き継いだ。"
-        f"前のセッションは終了している。会話の記録（{where}）と残っている成果物から進み具合を確かめ、残る作業だけを続ける。"
+        f"前のセッションは終了している。セッション記録（{where}）と残っている成果物から進み具合を確かめ、残る作業だけを続ける。"
     )
 
 
@@ -351,76 +354,128 @@ def run_locked(
             }
         )
     )
-    switched: (
-        tuple[_orchestrator.UsageLimitState, _claude_settings.Connection | None, tuple[usage_limit_policy.Route, ...]] | None
-    ) = None
+    blocks: dict[str, claude_connection_plan.Block] = {}
     refused = False
 
-    def follow_limit(usage_limit: _orchestrator.UsageLimitState, routes: tuple[usage_limit_policy.Route, ...]) -> int | None:
-        nonlocal connection, switched
-        alternatives = (
-            tuple(
-                item
-                for item in _connection.candidates("orchestrate", env=env, cli=True).connections
-                if connection is None or item.kind != connection.kind
+    def hand_off() -> int | None:
+        others = [item for item in candidates if item[0] != orchestrator]
+        try:
+            successor = _orchestrator.select_available(
+                others, env, repo_root, dataclasses.replace(context, claude_connection=None, wait_for_limits=False)
             )
-            if orchestrator == "claude"
-            else ()
+        except _orchestrator.NoAvailableCandidateError:
+            return None
+        log_line(log, f"利用上限のため別の候補へ引き継ぐ: {candidate} → {successor[0]}:{successor[1]}/{successor[2]}")
+        args.resume_record = None
+        args.resume_usage_limited = False
+        args.run_id = run_id
+        args.timeout = remaining
+        args.predecessor = _predecessor_notice(orchestrator, writer.record.session_id)
+        return run_locked(
+            args,
+            repo_root=repo_root,
+            candidates=[successor],
+            log=log,
+            log_path=log_path,
+            progress=progress,
+            wait_session=wait_session,
+            clock=clock,
         )
-        for index, route in enumerate(routes):
-            if route == "connection" and alternatives:
-                previous = connection
-                try:
-                    _, _, _, _, connection = _orchestrator.select_available_with_provider(
-                        [(orchestrator, model, effort)],
-                        env,
-                        repo_root,
-                        dataclasses.replace(context, claude_connection=connection, wait_for_limits="candidate" not in routes),
-                    )
-                except _orchestrator.NoAvailableCandidateError as error:
-                    if "candidate" in routes:
-                        continue
-                    _outcome.report_failure(error.detail, next_action=f"接続設定を確認して--resume {run_id}で再開する")
-                    return error.returncode or 1
-                switched = (usage_limit, previous, routes[index + 1 :])
-                break
-            if route == "candidate" and (others := [item for item in candidates if item[0] != orchestrator]):
-                try:
-                    successor = _orchestrator.select_available(
-                        others, env, repo_root, dataclasses.replace(context, claude_connection=None, wait_for_limits=False)
-                    )
-                except _orchestrator.NoAvailableCandidateError:
-                    continue
-                log_line(log, f"利用上限のため別の候補へ引き継ぐ: {candidate} → {successor[0]}:{successor[1]}/{successor[2]}")
-                args.resume_record = None
-                args.resume_usage_limited = False
-                args.run_id = run_id
-                args.timeout = remaining
-                args.predecessor = _predecessor_notice(orchestrator, writer.record.session_id)
-                return run_locked(
-                    args,
-                    repo_root=repo_root,
-                    candidates=[successor],
-                    log=log,
-                    log_path=log_path,
-                    progress=progress,
-                    wait_session=wait_session,
-                    clock=clock,
-                )
-            if route == "wait":
+
+    def resumed() -> None:
+        if observe_start is not None:
+            observe_start("resumed", {"candidate": candidate, "log_path": str(log_path.resolve())})
+
+    def follow_codex_limit(usage_limit: _orchestrator.UsageLimitState) -> int | None:
+        for route in usage_limit_policy.routes(orchestrator, usage_limit.limit_type) or ("wait",):
+            if route == "candidate" and any(item[0] != orchestrator for item in candidates):
+                if (exit_code := hand_off()) is not None:
+                    return exit_code
+            elif route == "wait":
                 delay = usage_limit.delay_seconds(clock.time())
                 record_wait(candidate, usage_limit, delay)
                 clock.sleep(delay)
                 break
-        if observe_start is not None:
-            observe_start("resumed", {"candidate": candidate, "log_path": str(log_path.resolve())})
+        resumed()
         return None
 
+    def payg_fits() -> bool:
+        try:
+            return config_resolution.payg_turn_fits("claude", model=model, role="orchestrate")
+        except (OSError, ValueError, sqlite3.Error) as error:
+            log_line(log, f"従量課金の残りを読めないため、従量課金を除いて続け方を選ぶ（{error}）")
+            return False
+
+    def other_candidate(now: float, retry_at: float) -> bool:
+        return now >= retry_at and any(item[0] != orchestrator for item in candidates)
+
+    def follow_claude_limit() -> int | None:
+        nonlocal connection
+        candidates_retry_at = 0.0
+        announced = False
+        while True:
+            current = connection or _claude_settings.Connection("inherit")
+            now = clock.time()
+            order = _connection.candidates("orchestrate", env=env, cli=True).connections
+            if all(item.kind != current.kind for item in order):
+                order = (current, *order)
+            decision = claude_connection_plan.decide(
+                claude_connection_plan.Situation(
+                    current.kind,
+                    order,
+                    blocks,
+                    now,
+                    payg_fits=payg_fits,
+                    other_candidate=functools.partial(other_candidate, now, candidates_retry_at),
+                )
+            )
+            match decision:
+                case claude_connection_plan.Stay():
+                    resumed()
+                    return None
+                case claude_connection_plan.Move(connection=following):
+                    try:
+                        selected = _orchestrator.select_available_with_provider(
+                            [(orchestrator, model, effort)],
+                            env,
+                            repo_root,
+                            dataclasses.replace(context, claude_connection=following, wait_for_limits=False),
+                        )[4]
+                        available = selected is not None and selected.kind == following.kind
+                    except _orchestrator.NoAvailableCandidateError as error:
+                        log_line(log, f"別の接続（{following.kind}）を使えない: {error.detail}")
+                        available = False
+                    if available:
+                        connection = following
+                        resumed()
+                        return None
+                    blocks[following.kind] = claude_connection_plan.refused(following.kind, "api_credits", now)
+                case claude_connection_plan.HandOff():
+                    if (exit_code := hand_off()) is not None:
+                        return exit_code
+                    candidates_retry_at = now + claude_connection_plan.PAYG_FAILED_SECONDS
+                case claude_connection_plan.Wait(kind=kind, block=block):
+                    assert block.retry_at is not None
+                    if kind != current.kind:
+                        connection = next(item for item in order if item.kind == kind)
+                    delay = block.retry_at - now
+                    if not announced and block.limit is not None:
+                        record_wait(candidate, block.limit, delay)
+                        announced = True
+                    clock.sleep(min(delay, claude_connection_plan.CHECK_SECONDS))
+                    if block.active(clock.time()) and claude_release.recovered(block, "orchestrate"):
+                        blocks[kind] = dataclasses.replace(block, retry_at=clock.time())
+                case claude_connection_plan.Fail():
+                    _outcome.report_failure(
+                        f"使えるClaudeの接続がない。試した接続: {claude_connection_plan.describe(blocks, now)}",
+                        next_action=f"接続設定を確認して--resume {run_id}で再開する",
+                    )
+                    return 1
+
     while True:
-        if refused and switched is not None:
+        if refused:
             refused = False
-            usage_limit, connection, rest = switched
-            if (exit_code := follow_limit(usage_limit, rest)) is not None:
+            if (exit_code := follow_claude_limit()) is not None:
                 return exit_code
         if notes is not None:
             run_skill_isolation.validate_queue(notes)
@@ -506,8 +561,10 @@ def run_locked(
             try:
                 payg_turn = _open_payg_turn(orchestrator, model, connection, provider, writer.record.session_id)
             except payg_spending.Refused as error:
-                if switched is not None:
+                if orchestrator == "claude" and blocks:
                     log_line(log, f"従量課金では再開せず、残る続け方へ進む（{error}）")
+                    refusal = claude_connection_plan.refused("payg", "payg_budget", clock.time(), text=str(error))
+                    blocks["payg"] = refusal
                     refused = True
                     continue
                 args.batch_failure = f"payg-{orchestrator}: {error}"
@@ -621,9 +678,12 @@ def run_locked(
             record = _run_state.load(run_id)
             if record.isolated_private_notes != notes:
                 raise ValueError(Check.DATA.explain("再開するrun-skillの隔離先が保存した指定と一致しない"))
-        exit_code = follow_limit(
-            usage_limit, usage_limit_policy.routes(orchestrator, usage_limit.limit_type) or ("connection", "wait")
-        )
+        if isinstance(usage_limit, _claude_usage_limit.UsageLimitState):
+            kind = "inherit" if connection is None else connection.kind
+            blocks[kind] = claude_connection_plan.refused(kind, "usage_limit", clock.time(), limit=usage_limit)
+            exit_code = follow_claude_limit()
+        else:
+            exit_code = follow_codex_limit(usage_limit)
         if exit_code is not None:
             return exit_code
         if orchestrator == "claude":

@@ -331,7 +331,7 @@ def transition_entries(
         )
         if actor_is_agent and normalized_force_lease is not None:
             _outcome.report_warning(
-                "自分が所有しないWIを拒否する検査（リース不一致）を--force-leaseにより飛ばした"
+                "自分が所有しないWIを拒否する検査（所有の不一致）を--force-leaseにより飛ばした"
                 f"（理由: {normalized_force_lease}）",
                 next_action="飛ばした理由と、コマンド・所有の記録の不具合を報告に残し、必要なら再発防止のAWIを起票してください",
             )

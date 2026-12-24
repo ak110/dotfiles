@@ -249,7 +249,7 @@ def test_two_workers_never_lose_or_repeat_a_change(
         if any((world.wis[wi] == "adopted") != (name in landed and world.wis[wi] != "hold") for name, wi in _CHANGES.items()):
             found.append("性質14: 入った変更とWIの採用が一致しない")
         if not landed:
-            found.append("性質15: 入れられる変更があるのに、誰も入れなかった")
+            found.append("性質15: 取り込める変更があるのに、誰も取り込まなかった")
         for violation in [*found, *world.violations]:
             violations.setdefault(violation, " → ".join(f"{step.actor}:{step.label}" for step in run.steps))
     print(f"マージキュー: 順序{explorer.runs - explorer.equivalent_runs}、結果{results}、違反: {violations or 'なし'}")

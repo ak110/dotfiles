@@ -89,7 +89,8 @@ def update_shared_settings(
             if changed != current:
                 commit_values(path, changed, "chore: update shared agent settings", notes_root=notes_root)
             if reachable:
-                reachable = _push_pending(notes, allow_offline=allow_offline)
+                with git_sync.undisplaced([tracked]):
+                    reachable = _push_pending(notes, allow_offline=allow_offline)
             if allow_offline or not remote:
                 _verify_committed(notes, tracked, changed)
             if remote and (not reachable or git_sync.push_was_deferred(notes)):

@@ -51,7 +51,7 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
                 if blocking:
                     raise
                 raise ValueError(
-                    Check.OWNER.explain(f"{record_path.stem}の統合が実行中。統合の終了後に同じ操作を再実行する")
+                    Check.OWNER.explain(f"{record_path.stem}の取り込みが実行中。取り込みの終了後に同じ操作を再実行する")
                 ) from error
             try:
                 if not _same_file(stream, lock_path):

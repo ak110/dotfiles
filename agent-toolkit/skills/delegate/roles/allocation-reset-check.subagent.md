@@ -7,7 +7,7 @@ writes_worktree: false
 
 # リセット権の判断の確認
 
-`allocation-review`が保存したCodexリセット権の行使・温存判断を独立点検し、前提誤認による権利誤消費や停止を防ぐ。
+`allocation-review`が保存したCodexリセット権の行使・温存判断を`独立コンテキストレビュー`で確かめ、前提誤認による権利誤消費や停止を防ぐ。
 
 ## 手順
 

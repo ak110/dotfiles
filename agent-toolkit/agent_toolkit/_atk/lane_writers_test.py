@@ -26,7 +26,7 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
     2.0,
     reason=(
         "書き込まない担当と呼出元の委譲元の連鎖は、--writer-"
-        + "sessionなしでも統合を止めない。 実Gitの所有worktree"
+        + "sessionなしでも取り込みを止めない。 実Gitの所有worktree"
         + "と保存状態でwriterの拒否/合意後再開を確認する。Linux同群"
         + "CPU最大0.581秒。"
     ),
@@ -68,7 +68,7 @@ def test_integrate_does_not_count_non_writers_or_caller_chain(
     2.0,
     reason=(
         "所有者・レーン担当・メインが別sessionでも、初回の全要素指定で"
-        + "Git統合と最終化を完了する。 実Gitの所有worktreeと保存状"
+        + "Git取り込みと最終化を完了する。 実Gitの所有worktreeと保存状"
         + "態でwriterの拒否/合意後再開を確認する。Linux同群CPU最大"
         + "0.581秒。"
     ),
@@ -79,8 +79,8 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
-    (worktree / "feature.txt").write_text("統合する成果", encoding="utf-8")
-    head = git_repository.commit_all(worktree, "統合する成果")
+    (worktree / "feature.txt").write_text("取り込む成果", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "取り込む成果")
     sessions = ["lane-test-session", "lane-writer", "integration-main"]
     assert len(set(sessions)) == 3
     _caller(monkeypatch)
@@ -100,7 +100,7 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
     assert code == 0, stderr
     assert result["phase"] == "finalized" and result["integrated_head"] == head
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
-    assert (repo / "feature.txt").read_text(encoding="utf-8") == "統合する成果"
+    assert (repo / "feature.txt").read_text(encoding="utf-8") == "取り込む成果"
     assert finalized.read_text(encoding="utf-8") == "finalized"
     persisted = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert "session_id" not in persisted
@@ -111,7 +111,7 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
     2.0,
     reason=(
         "書き込む担当をレーンのworktreeから全件診断し、合意した担当を指定した"
-        + "再実行で統合へ進む。 実Gitの所有worktreeと保存状態で"
+        + "再実行で取り込みへ進む。 実Gitの所有worktreeと保存状態で"
         + "writerの拒否/合意後再開を確認する。Linux同群CPU最大0."
         + "581秒。"
     ),
@@ -176,7 +176,7 @@ def test_integrate_reports_all_unowned_writers_then_resumes_with_agreement(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "解決できない担当登録は許可扱いにせず統合を拒否する。 実Gitの所有"
+        "解決できない担当登録は許可扱いにせず取り込みを拒否する。 実Gitの所有"
         + "worktreeと保存状態でwriterの拒否/合意後再開を確認する。"
         + "Linux同群CPU最大0.581秒。"
     ),
@@ -197,7 +197,7 @@ def test_integrate_rejects_unresolvable_registration(
     assert str((directory / "broken.json").resolve()) in stderr and "atk agents show broken" in stderr
 
 
-@pytest.mark.cpu_limit(2.0, reason="旧い版が書いた統合の記録を、実Gitと採否の操作の失敗から2回で終える。")
+@pytest.mark.cpu_limit(2.0, reason="旧い版が書いた取り込みの記録を、実Gitと採否の操作の失敗から2回で終える。")
 def test_saved_commands_of_old_version_resume_with_the_confirmed_values(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -232,7 +232,7 @@ def test_saved_commands_of_old_version_resume_with_the_confirmed_values(
     stored = json.loads(path.read_text(encoding="utf-8"))
     values = stored["integration"]["finalization_values"]
     code, _, stderr = _invoke(capsys, *args, "--leave", wi)
-    assert code == 2 and "統合後の操作の一部を済ませた" in stderr
+    assert code == 2 and "取り込み後の操作の一部を済ませた" in stderr
 
     permit.touch()
     code, result, stderr = _invoke(capsys, *args)

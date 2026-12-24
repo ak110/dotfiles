@@ -2,12 +2,12 @@
 name: git-sync-interleavings
 user-invocable: false
 description: >
-  private-notesのGit同期のロック、pull、push、commit、分岐とrebase、WIの適用直前の照合、
-  `_atk/wi/mutations/targets.py`の保存順序、競合の合成（`_atk/wi/entry_merge.py`・`_atk/wi/archive_merge.py`・`_atk/config_shared_merge.py`）、
+  private-notesのGit同期のロック、pull、push、commit、分岐の合成、WIの適用直前の照合、
+  `_atk/wi/mutations/targets.py`の保存順序、重なった変更の合成（`_atk/notes_merge.py`・`_atk/wi/conflict_copy.py`・`_atk/wi/entry_merge.py`・`_atk/wi/archive_merge.py`・`_atk/config_shared_merge.py`）、
   完了WIの退避（`_atk/wi/archive_writer.py`）と再開（`_atk/wi/restore.py`）、
   添付の保存（`_atk/wi/attachments.py`）、`_atk/wi/legacy.py`の旧形式の移行、
   `_atk/wi/filenames.py`の新しいWIの連番の決め方を変える時と、
-  それらへ触れた変更を検査せずに統合した後に、
+  それらへ触れた変更を検査せずに取り込んだ後に、
   並行する複数の実行主体の全ての順序で更新が失われないかを確かめる時に起動する。
 ---
 
@@ -32,13 +32,13 @@ uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/w
 workerの最初の受信・送信を一時停止し、通信中に別の主体が作業ツリーのロックを取得できることを確かめる。
 受信待ち中のローカルcommit、送信待ち中のローカルcommit、最初の受信後に別cloneが送る更新の有無を独立に振り、8通りすべてでローカルとremoteが最終的に一致し、作った更新が履歴または本文に残ることを確かめる。
 同じinbox項目の着手を2つのcloneで同じ時刻に確定し、送信を競合させる試験では成功が1件だけであることを確かめる。
-共有設定の初回作成が2つのcloneで競合する試験では、裏の同期が先着の共有設定と後発cloneの独立したWIを維持し、rebaseの途中状態を残さないことを確かめる。
+共有設定の初回作成が2つのcloneで競合する試験では、裏の同期が先着の共有設定と後発cloneの独立したWIを維持することを確かめる。
 この列挙は、指定した停止位置に各主体が1回だけ更新する場合に限る。
 別の停止位置、継続的な書き込み、プロセス停止、認証失敗、Windowsでの子プロセス起動順は列挙しない。
 
 `background_sync_refused_test.py`は、裏の同期のpushをremoteが拒否した後の送り直し（参照のロック、上流の連続した前進、恒久的な拒否、一時的な通信障害による拒否）を確かめる。
 `atk serve`の定期の同期は、先端を照会し、変化があれば同じworkerを始めるだけなので列挙しない。
-照会・受信・rebase・送信の途中でサービスが止まっても次の同期が人の操作なしで終わることは、`serve/periodic_sync_test.py`で確かめる。
+照会・受信・取り込み・送信の途中でサービスが止まっても次の同期が人の操作なしで終わることは、`serve/periodic_sync_test.py`で確かめる。
 
 ```bash
 cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run --full git-sync --file git_sync_interleaving_test.py
@@ -78,13 +78,14 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   明示同期も同じ取り込み・送り直し・排他の関数を使う。
 - 対象の関数は次のとおりである。
   - `git_sync.py`の`repo_lock`、`pull`、`push_pending_commits`、`commit_and_push`、`ensure_not_rebasing`。
-  - 上流の取り込みを全ての経路で担う`git_sync.integrate_upstream`と、送り直しを担う`git_sync.push_with_retry`、止まったrebaseを続ける`continue_mergeable_rebase`。
-  - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`、`redundant_terminal_divergence`。
+  - 上流の取り込みを全ての経路で担う`git_sync.integrate_upstream`と、送り直しを担う`git_sync.push_with_retry`。
+  - 共有先と分かれた手元のcommitを載せ直す`notes_merge.replay`と、残す版を選ぶ`wi/conflict_copy.py`の`choose`。
+  - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`。
   - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
-  - `wi/archive_merge.py`の`resolve`（退避・再開と重なって競合したWIと台帳の合成）、`wi/archive_writer.py`の`run`、`wi/restore.py`の`restored`（退避済みのWIの再開）。
-  - `wi/entry_merge.py`の`merge`（競合したWIの合成）と、`wi/attachments.py`の`Changes`（添付の保存）。
-  - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の統合、確定したOIDの送信。
-- 項目はWIのファイルと添付で、共有設定`atk-config.json`の競合をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
+  - `wi/archive_merge.py`の`merge_month`（退避・再開と重なったWIと台帳の合成）、`wi/archive_writer.py`の`run`、`wi/restore.py`の`restored`（退避済みのWIの再開）。
+  - `wi/entry_merge.py`の`merge`（両側で変わったWIの合成）と、`wi/attachments.py`の`Changes`（添付の保存）。
+  - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の取り込み、確定したOIDの送信。
+- 項目はWIのファイルと添付で、共有設定`atk-config.json`をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
   その合成は`config_shared_merge_test.py`が実Gitの順序を固定した試験で確かめる。
 - 前提: Gitの1回の起動は、他の主体の起動が割り込まずに終わる1手順で、pushは参照を1回で更新する。
   参照のロックの競合による失敗、通信・認証の失敗と時間切れ、ロックの待機上限、操作の途中のプロセスの停止は範囲外とする。
@@ -102,12 +103,16 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 | 競合がない操作は成功する（失敗は、他の主体が操作の間にremoteを変えた場合に限る） | 競合のないWIの操作が失敗し、処理が止まるかやり直しになる（常に失敗する変更は、更新を失わない性質だけでは検出されない） |
 | 性質1（後続の同期の後）: 別々の項目の更新は、受理したものが次の同期ですべてremoteに届く | 未pushのcommitが残り続ける |
 | 性質1（操作の終了時）: 2つの更新と別ホストのcommitが、両方の操作の終了時にすべてremoteにある。非同期の更新は終了時のremote到達を求めない | 更新が他のホストへ届くのが次の操作まで遅れるか、操作をやり直す必要がある |
-| 性質2: rebaseの途中で止まったcloneでは、pullとpushが`RebaseInProgressError`で拒否し、HEADと本文を変えない。止まったことを操作が失敗として返す | 競合の解消前の上書きで、ローカルかremoteのcommitの内容が消える |
-| 追加したWIは示した名前で残る（`same-second-add`。後続の同期の後、remoteの同じ名前に追加した本文がある） | 2つのホストが同じ秒に追加したWIが同名になり、rebaseの競合を解消するまで、そのホストは更新を保存できない |
-| 再開した項目は元のパスだけにある（`archive-reopen`・`reopen-two-archived`。後続の同期の後、remoteの先端で、再開した項目は元のパスだけに、ほかの項目は元のパスか台帳の一方だけにある） | 再開か返信が退避に戻される、WIが消える、または二重に見えて一覧がエラーになる |
+| 途中の状態を残さない: 操作の終了時に、どのcloneもrebaseの途中でなく、未保存の変更もない | そのホストの全てのWIの保存と送信が、人が直すまで止まる |
+| 追加したWIは示した名前で残る（`same-second-add`。後続の同期の後、remoteの同じ名前に追加した本文がある） | 2つのホストが同じ秒に追加したWIが同名になり、片方のWIの本文が写しへ移って一覧から見えなくなる |
+| 再開した項目は元のパスだけにある（`archive-reopen`・`reopen-two-archived`・`attach-reopen`。後続の同期の後、remoteの先端で、再開した項目は元のパスだけに、ほかの項目は元のパスか台帳の一方だけにある） | 再開か返信が退避に戻される、WIが消える、または二重に見えて一覧がエラーになる |
+| 添付は共有先の先端に残る（`attach-reopen`。後続の同期の後） | 添付が、エラーも出ずに両方のホストから消える |
 | 停止: すべての主体がロック待ちで止まった状態に至らず、各主体が停止の上限内に終わる（`_schedules`のdeadlockの判定と停止の上限） | WIの操作と同期が止まり、後続の操作も同じロックを待ち続ける |
 | 性質2（合成した時は両方の更新が残る）: 状態の変更と、期限の設定と追記を、2つの主体が同じ項目へ互いの更新を見ずに行った順序では、止まらずに、remoteの先端の項目が両方の更新を持つ | 片方のホストの着手か追記が、エラーも出ずに消える。無関係なWIの操作まで止まる |
-| 性質2（内容の衝突で止まる）: 2つの主体が同じ項目の同じキーを互いの更新を見ずに別の値へ変えた順序（両方の更新のcommitの親で項目が変更前の本文）では、後続の同期の後に、片方のcloneが競合を保った（`git ls-files --unmerged`に項目がある）rebaseの途中で止まる | 後から統合する側が競合を自動で解決し、先の更新をremoteの先端で通知なく上書きする。先の更新は履歴に残るため、受理した更新を失わない性質では検出されない |
+| 性質2（重なった時は両方の版が残る）: 2つの主体が同じ項目を互いの更新を見ずに、合成できない形で変えた順序（それぞれのcommitの親に相手の更新がない）では、後続の同期の後、共有先の先端に両方の版がある | 先の更新か後の更新が、通知なく消える。更新は履歴に残るため、受理した更新を失わない性質では検出されない |
+| 性質2（見ていない変更を採用済みにしない）: 上の順序で片方が採用なら、共有先の項目は採用済みにならない | 誰も読んでいない追記か添付が、処理済みに見える |
+| 成立しなかった変更を成功と返さない: 自分の版が写しだけにある時、その操作は成功で終わらない | 採用や引き渡しが済んだと誤り、次の操作（公開、枝の削除）へ進む |
+| 重なっていない変更の写しを作らない: 別々の項目の更新と、合成できる更新では、共有先に写しがない | 要らない確認待ちが付き、そのWIの採用が断られる |
 
 ## シナリオ
 
@@ -116,12 +121,13 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 
 通信失敗はこの列挙の範囲外で、排他を解放して待ち、次の操作なしに回復する経路は`background_sync_test.py`で確かめる。
 
-合成する形と止める形の一覧、両方の追記、経緯の合成は`wi/entry_merge_test.py`で確かめる。
+合成する形としない形の一覧、両方の追記、経緯の合成は`wi/entry_merge_test.py`で確かめる。
+残す版の選び方（未読の返事、操作の承認、削除、同じ名前の添付、読めないファイル）と、成立しなかった操作の失敗は、順序を固定した実Gitの`notes_merge_test.py`で確かめる。
 `same-second-add`は、製品の`filenames.next_seq`で名前を決め、最初の連番を選ぶ乱数だけを、AとBで重ならない固定値へ差し替える。
 乱数が重なった場合の競合は列挙しない。
 
 上限は3主体とする。
-従来のシナリオでは各更新主体が1回ずつ更新する。
+workerのないシナリオでは各更新主体が1回ずつ更新する。
 workerのシナリオでは2つの更新主体が各1回更新し、Wは受け取った更新を送受信する。
 Wの起動1回の内側にある再試行は、製品コードの上限を使う。
 
@@ -181,7 +187,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
   退避と再開の重なりは上のシナリオで列挙し、返信・追記・削除・再退避と重なる形は、順序を固定した実Gitの`wi/archive_merge_test.py`で確かめる。
   退避のpushの前後の割り込みは`wi/archive_writer_test.py`で確かめる。
-  途中で終わった再開の引き継ぎ（`restore.save_interrupted`）は`wi/restore_test.py`、競合を人が直した後の`atk wi commit`による続きは`wi/archive_merge_test.py`で確かめる。
+  途中で終わった再開の引き継ぎ（`restore.save_interrupted`）は`wi/restore_test.py`で確かめる。
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
   境界と実Gitの補助試験は`scripts/interleaving_checks.py`の`targets`に含める。
   既に受け取った候補を限定する処理や表示だけを変えたときは、一括CLIの試験で確かめる。

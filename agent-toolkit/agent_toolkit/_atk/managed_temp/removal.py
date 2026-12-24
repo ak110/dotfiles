@@ -125,7 +125,7 @@ def cleanup_managed_temp(path_arg: pathlib.Path | str) -> None:
 
 def release_stable_plugin_root(root: pathlib.Path) -> None:
     """実体は消さず、最終使用から期限を過ぎた後に掃引が回収する。
-    起動した担当はサーバーの世代より長く生き、起動本文が指す実体を使い続けるためである。
+    起動した担当はサーバーの世代より長く生き、起動の本文が指す実体を使い続けるためである。
     pyfltr: allow-comment(判断の理由)
     """
     area = root.parent

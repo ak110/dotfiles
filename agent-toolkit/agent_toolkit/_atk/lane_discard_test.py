@@ -34,8 +34,8 @@ def _refs(repo: pathlib.Path) -> set[str]:
 
 def _leave_content(repo: pathlib.Path, worktree: pathlib.Path, content: str) -> None:
     if content == "unmerged":
-        (worktree / "lane.txt").write_text("未統合の成果", encoding="utf-8")
-        git_repository.commit_all(worktree, "未統合の成果")
+        (worktree / "lane.txt").write_text("未取り込みの成果", encoding="utf-8")
+        git_repository.commit_all(worktree, "未取り込みの成果")
     elif content == "dirty":
         (worktree / "unfinished.txt").write_text("未commitの成果", encoding="utf-8")
     else:
@@ -243,8 +243,8 @@ def test_successor_lists_previous_owner_and_takes_over_or_discards(tmp_path, mon
     code, unfinished, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, lane_id="lane-02")
     assert code == 0, stderr
     finished_worktree = pathlib.Path(finished["worktree"])
-    (finished_worktree / "done.txt").write_text("統合した成果\n", encoding="utf-8")
-    git_repository.run_git(repo, "merge", "--ff-only", git_repository.commit_all(finished_worktree, "統合した成果"))
+    (finished_worktree / "done.txt").write_text("取り込んだ成果\n", encoding="utf-8")
+    git_repository.run_git(repo, "merge", "--ff-only", git_repository.commit_all(finished_worktree, "取り込んだ成果"))
     _leave_content(repo, finished_worktree, "dirty")
     _leave_content(repo, pathlib.Path(unfinished["worktree"]), "unmerged")
     leases = hold_leases(monkeypatch, {lane_wi("lane-02"): "lane-test-session"})

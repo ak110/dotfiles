@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     claude_messages,
     claude_options,
     claude_settings,
+    connection_plan,
     resume_waits,
 )
 from agent_toolkit._agents_server import manager as server_manager
@@ -422,8 +423,8 @@ def _pay_as_you_go_with_clock(tmp_path: pathlib.Path, monkeypatch: pytest.Monkey
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
     clock = {"now": 1_000_000.0}
     fake_time = types.SimpleNamespace(time=lambda: clock["now"])
-    monkeypatch.setattr(resume_waits, "time", fake_time)
-    monkeypatch.setattr(claude_messages, "time", fake_time)
+    for module in (resume_waits, claude_messages, connection_plan):
+        monkeypatch.setattr(module, "time", fake_time)
     return clock
 
 

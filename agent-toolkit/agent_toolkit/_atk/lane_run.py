@@ -269,7 +269,7 @@ class _Run:
         reported = (outcome or {}).get("phase") == "integrated"
         integrating = self.steps and self.steps[-1]["step"] == "integrate"
         if reported or (allocated["integrated"] and not integrating):
-            raise _Refused(Check.MISTAKE.explain("統合済み" + (f"。報告は{outcome['report']}" if outcome else "")))
+            raise _Refused(Check.MISTAKE.explain("取り込み済み" + (f"。報告は{outcome['report']}" if outcome else "")))
         self.wis = allocated["lane_wis"]
         merging = []
         followup = False
@@ -301,14 +301,14 @@ class _Run:
         if lane_merge_queue.settings(root, f"refs/heads/{self.registration['base_branch']}") is not None:
             raise _Refused(
                 Check.AUTHORITY.explain(
-                    "このリポジトリの変更は列（マージキュー）が統合先へ入れるため、lane-runは統合の直前で止まる。"
+                    "このリポジトリの変更はマージキューが統合先へ取り込むため、lane-runは取り込みの直前で止まる。"
                     "execで担当を起動する"
                 )
             )
         repo = git_remote.resolve_repo_identifier(str(root))
         if repo is not None and not publisher_gate.can_publish(repo):
             raise _Refused(
-                Check.AUTHORITY.explain(f"{repo}の公開担当は別の場所で、lane-runは統合の直前で止まる。execで担当を起動する")
+                Check.AUTHORITY.explain(f"{repo}の公開担当は別の場所で、lane-runは取り込みの直前で止まる。execで担当を起動する")
             )
 
     def wi_text(self) -> str:
@@ -552,7 +552,7 @@ class _Run:
             return repaired or written
         if repaired is None:
             request = (
-                "統合の前の検証が失敗した。原因を直し、試し、commitして、手順の「返すもの」を変更の全体について返す。"
+                "取り込みの前の検証が失敗した。原因を直し、試し、commitして、手順の「返すもの」を変更の全体について返す。"
                 f"\n\n# 検証の結果\n\n{failure or self.last_failure()}\n"
             )
             repaired = self.write("repair", written["model"], written["session_id"], request)
@@ -690,7 +690,7 @@ class _Run:
                 kind: _BlockerKind = "conflict" if conflicted else "other"
                 raise _Blocked("integrate", kind, f"`atk lane submit`が失敗した: {error}") from error
             return pathlib.Path(json.loads(output)["report"])
-        raise _Blocked("integrate", "other", "統合先が進み続けて統合できない")
+        raise _Blocked("integrate", "other", "統合先が進み続けて取り込めない")
 
     def finish(self) -> pathlib.Path:
         written, verdict = self.develop()
@@ -713,7 +713,7 @@ class _Run:
             lane_id=self.registration["lane"],
             phase="blocked",
             head=self.git("rev-parse", f"refs/heads/{self.registration['branch']}"),
-            summary=f"{self.wi}をlane-runで進め、工程{step}で統合せずに止まった。"[:_SUMMARY_LENGTH],
+            summary=f"{self.wi}をlane-runで進め、工程{step}で取り込まずに止まった。"[:_SUMMARY_LENGTH],
             blocker=lane_result.Blocker(kind=kind, detail=f"{handoff}{location}理由: {error}"[:2000]),
         )
         return self.settle("blocked", lane_result.save(self.record_path, result))
@@ -723,7 +723,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="atk run-script lane-run",
         description=(
-            "レーンに割り当てた通常AWI1件を、下調べ・実装・検証・レビュー・直し・統合の順に終わりまで進める。"
+            "レーンに割り当てた通常AWI1件を、下調べ・実装・検証・レビュー・直し・取り込みの順に終わりまで進める。"
             "検証は、作業ツリーのpyproject.tomlの[tool.agent-toolkit.lane-run]のverification（argv配列）の末尾に"
             "統合先との分岐点のOIDを付けて実行する。{target_branch}は統合先に展開する。"
             "integration-verificationがあれば、統合先を取り込んだ後はverificationの代わりにそれを実行する。"

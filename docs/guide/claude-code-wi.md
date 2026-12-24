@@ -33,7 +33,7 @@ atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<そ�
 - 方針を確認してから進めるAWI（`--confirm-plan`）: frontmatterに`confirm_plan: true`を付けて登録する。
   `process-loop`や`process-wi`が詳細化と実装の前に方針案をUWIスレッドで提示し、合意を得てから進める（UWI・`--batch`・`--detailed`とは併用できない）。
   提供中の機能を止めるなど、製品の使い方が変わる変更の範囲をエージェントが決めたAWIには、エージェントもこの印を付ける
-- 抑制期限（cooldown）の使い方: 利用枠の回復時刻や公開の予定日のように時刻が分かる待ちに使う（競合の解消やCI修正のように作業で解ける条件には使わない）。
+- 冷却期限（cooldown）の使い方: 利用枠の回復時刻や公開の予定日のように時刻が分かる待ちに使う（競合の解消やCI修正のように作業で解ける条件には使わない）。
   上流の版の公開のように時刻が分からない出来事を待つときは、本文に`## 再確認の手順`（条件を確かめるコマンドか手順）を書いて`--recheck`を付けると、24時間後の期限の後の選定でオーケストレーターが手順を実行して確かめ、成り立たなければ再び24時間待つ。
   期限だけの変更は`atk wi edit <ファイル名> --cooldown-until <日時> --cooldown-reason <その時刻の根拠>`か`--recheck`、解除は`--cooldown-until ''`で行う
 - 一時停止と再開: `atk wi hold <ファイル名>`で保留し、`atk wi unhold <ファイル名>`で再開する。
@@ -44,7 +44,7 @@ atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<そ�
   同じPCでもOSユーザーが異なる場合やWindowsとWSLでは別の場所になる。
   時間が経つだけでは戻らず、所有者の場所の`atk`がセッションや担当の終了を確かめると、自動で `inbox` に戻る。
   長期化・判定不能は `atk status` の要対応を見る。
-  `atk wi process-loop status` と `atk config repos` で、所有者の場所に限らず、稼働中の場所に対象のcloneがあり `process_loop` の対象なら、手で戻さず巡回に任せる。
+  `atk wi process-loop status` と `atk config repos` で、所有者の場所に限らず、稼働中の場所に対象のcloneがあり `process_loop` の対象なら、手で戻さずprocess-loopに任せる。
   どこも稼働していないか、稼働中の全場所で対象外と確かめた場合だけ、WI詳細の「inboxへ戻す」を使うか判断する。
   稼働や対象が不明な場所が残れば戻さない
 
@@ -233,9 +233,9 @@ WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`targe
 ## process-loop
 
 `atk wi process-loop run`で、登録リポジトリのWIを自律処理するスーパーバイザーを前景起動する。
-スーパーバイザーがLLMオーケストレーターの起動・起こし・交代・停止を担い、WI選定・レーン担当の検収・統合・公開はオーケストレーターが判断する。
+スーパーバイザーがLLMオーケストレーターの起動・起こし・交代・停止を担い、WI選定・レーン担当の検収・取り込み・公開はオーケストレーターが判断する。
 同じOSアカウントで稼働できるのは1つだけで、2つ目の起動は終了コード0で戻る（詳細は`atk wi process-loop run --help`を参照）。
-常駐させずにセッションの中で一時的に処理させる方法は、[一時巡回型](claude-code-workflows.md#一時巡回型)にある。
+常駐させずにセッションの中で一時的に処理させる方法は、[単回実行型](claude-code-workflows.md#単回実行型)にある。
 
 ### 複数の場所で同時に動かす
 
@@ -243,15 +243,15 @@ process-loopは、別のPC、同じPCの別のOSユーザー、同じPCのWindow
 同じリポジトリも複数の場所で処理でき、Claudeのアカウントが違う場所どうしなら両方の利用枠を使える。
 処理中のWIは場所ごとに所有を分けて記録し、互いの作業を戻さない。
 
-統合と公開はリポジトリごとに1か所の常駐が担当する。
-初めて巡回する常駐が担当を登録し、ほかの場所は検証とレビューを終えた変更をレーンごとに1本の一時ブランチで渡す。
+取り込みと公開はリポジトリごとに1か所の常駐が担当する。
+そのリポジトリを初めて処理するprocess-loopが担当を登録し、ほかの場所は検証とレビューを終えた変更をレーンごとに1本の一時ブランチで渡す。
 担当はCIに成功した組を取り込み、公開後にそのブランチを片付ける。
 
 担当は`atk config repos list`で、停止・応答なしと取り込み待ち件数は`atk wi process-loop status`で確認できる。
 停止しても担当は自動では移らない。
 移す時は移転先で`atk config repos set <リポジトリ> --publisher here`を実行する。
 `here`の代わりに`remote_hosts`の`<ユーザー>@<ホスト>`も使えるが、接続先を一意に確認できない場合は移転先で実行する。
-担当はOSも区別する。移転前に統合した変更は元の担当が公開を終える。
+担当はOSも区別する。移転前に取り込んだ変更は元の担当が公開を終える。
 
 2か所以上で動かしても、件数は全体で1つとして扱い、1回でよい仕事は1か所だけが行う。
 
@@ -304,9 +304,9 @@ WSLの`/etc/wsl.conf`の`[network]`に`hostname = <別の名前>`を書き、Win
 
 ### サービスのログを点検する
 
-巡回は3時間ごとにログを点検し、続く異常や操作を止める障害を既存のWIに結び付けるか起票する。
+process-loopは3時間ごとにログを点検し、続く異常や操作を止める障害を既存のWIに結び付けるか起票する。
 手元で同じ点検をするには`atk ops check`を実行する。
-初回は直近24時間、以降は巡回と共通の前回位置から読むため、手動で読んだ候補はその場で確認する。
+初回は直近24時間、以降はprocess-loopと共通の前回位置から読むため、手動で読んだ候補はその場で確認する。
 このコマンド自体は起票しない。
 
 - 登録しなくてもprocess-loopとatk serveのjournal、agents_serverとupdate-dotfilesのログ、更新の成否と失敗の記録を調べる。
@@ -329,12 +329,12 @@ atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":
 
 ### 状況の確認とアラート取り込み
 
-- 横断状況（`atk status`）: ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先の要対応・WI件数・レーン・取得不能情報を系統別に表示する。
+- 横断状況（`atk status`）: ローカルのcloneやworktreeを関連付けてprocess-loopを有効にした登録先の要対応・WI件数・レーン・取得不能情報を系統別に表示する。
   `--target-repo ~/project`で限定でき、最新のprivate-notesが必要なときだけ`--pull`を付ける
 - スーパーバイザー稼働（`atk wi process-loop status`）: スーパーバイザー自身の稼働と、直近3時間・30分の採用件数（参考値。複数のAWIを束ねた代表と公開後の確認は数えない。3時間は要望・不具合・種別なしの内訳付き）、6時間以上放置されたWIを表示する。
   放置は、進められるのに担当がいない時間の合計で数える。
   利用枠のために始められない間は数えず、「枠待ち」の件数と最長の時間を分けて示す
-- CI失敗とGitHub Issue・PRの取り込み: オーケストレーターは30分ごとに`atk wi check-alerts --configured-repos`で巡回が有効な手元の全リポジトリを確認する。
+- CI失敗とGitHub Issue・PRの取り込み: オーケストレーターは30分ごとに`atk wi check-alerts --configured-repos`でprocess-loopが有効な手元の全リポジトリを確認する。
   手動でも同じコマンドを使える。
   現在の作業ツリーだけなら引数なし、別の1件なら`--target-repo <作業ツリー>`を指定する。
   全件成功は終了コード0、一部でも取得に失敗すると1になる。
@@ -343,7 +343,7 @@ atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":
   dotfilesを`edit=allow`で登録した環境では、同じ実行が`atk serve`の推定費用から単価表にないモデルを探し、単価の追加を求める1件のAWIにまとめる。
   `gh`はGitHubでの認証が必要であり、`gh auth status --hostname github.com`で認証状態を確認できる。
   非公開リポジトリは対象外で、無効化は`--no-github-issues`で行う。
-  信頼する作成者のIssueはAWI、それ以外のIssueとPRは確認UWIにし、信頼する作成者のPRは取り込まない。
+  信頼する作成者のIssueはAWI、それ以外のIssueとPRは質問UWIにし、信頼する作成者のPRは取り込まない。
   既定では個人リポジトリは所有者のみ・組織リポジトリは誰も信頼せず、`--github-issue-trusted-authors OWNER,ACCOUNT`（空文字列で誰も信頼しない、`@default`で既定へ戻す）で変更できる
 
 ### GLATasksからタスクを取り込む
@@ -467,11 +467,24 @@ Windowsなどで前景起動したときのログは、起動元の端末で読�
 - 送信を待つ: `atk wi commit`を使う（送る範囲は次の段落）
 - 過去の同期エラーが出た場合: 今回のローカル保存とは別に、案内された回復操作を行う
 
-`atk wi commit`は、private-notesの作業ツリーにある未commitの差分（未追跡のファイルを含み、`.gitignore`で除外したファイルを除く）をすべてcommitし、未送信のcommitとまとめてpushする。
+`atk wi commit`は、private-notesの作業ツリーにある未commitの変更をすべてcommitし、未送信のcommitとまとめてpushする。
 別のホストが先に送った変更があれば、取り込んでから送る。
-WIのファイルに限らず、計画（`plans/`配下）、`atk-config.json`、`attachments/`など他のファイルの差分も送る。
+WIのファイルに限らず、計画（`plans/`配下）、`atk-config.json`、`attachments/`など他のファイルの変更も送る。
+`__pycache__`や自分で置いたメモのように、`atk`が管理しない場所にある未追跡のファイルは送らず、同期の妨げにもならない。
 実行前の確認や対象の選択はない。
 private-notesにremoteのupstreamがなければcommitだけを行い、別ホストへは送らない。
 新たにcommitされる差分は、実行前に`git -C "$(atk config get private_notes)" status --short`で確かめられる。
 未送信のcommitはこの表示に含まれない。
 upstreamがあるときは、未送信のcommitの一覧を`git -C "$(atk config get private_notes)" log --oneline '@{u}..'`で確かめられる。
+
+### 2つのホストで同じWIを変えたとき
+
+別々の項目や、同じWIでも離れた行の変更と末尾への追記は、同期が自動で両方を残す。
+片方のホストで採用したWIにもう片方が追記していた時など、自動で決められない重なりでは、そのWIだけが確認待ちになり、ほかのWIの保存と同期は続く。
+
+- WIの本文には片方の版（採用や不採用を決めていない方を優先）が残り、もう片方の版は、同じWIの添付`conflict-<ID>.md`に残る。
+- `atk wi show <WI>`と`atk wi list`が、添付に残った版があることを示す。
+- その添付がある間、そのWIの採用と不採用は断られる（回答、コメント、追記はできる）。
+
+両方を読み、足りない内容を`atk wi edit`か`atk wi reply`で本文へ移してから、`atk wi detach <WI> <添付の名前>`で外す。
+計画など、WIでも添付でもないファイルの重なりでは、使わなかった版が`conflicts/`の下に残り、消すまで`atk wi`の操作が知らせる。

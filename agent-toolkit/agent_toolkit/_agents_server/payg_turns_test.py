@@ -11,6 +11,7 @@ import pytest
 from agent_toolkit._agents_server import (
     claude,
     claude_turns,
+    connection_plan,
     resume_waits,
     shared_roots,
     state,
@@ -19,7 +20,7 @@ from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery
 from agent_toolkit._agents_server.codex_protocol import JsonRpcResponseError
-from agent_toolkit._atk import config_resolution
+from agent_toolkit._atk import claude_connection_plan, config_resolution
 from agent_toolkit._common import payg_budget, payg_ledgers, payg_spending
 from agent_toolkit._testing import agents_wait_support, legacy_status_files
 from agent_toolkit._testing.agents_server_support_claude import (
@@ -237,7 +238,7 @@ async def test_claude_next_query_releases_only_before_dispatch(tmp_path, monkeyp
     session = state.SessionState("s", str(tmp_path), engine="claude", claude_connection="payg")
     session.status = "completed"
     monkeypatch.setattr(claude.claude_connection, "outside_order", lambda *a: False)
-    monkeypatch.setattr(claude, "_returns_to_subscription", lambda *a: False)
+    monkeypatch.setattr(connection_plan, "plan", lambda *_args, **_kwargs: claude_connection_plan.Stay())
     channel = claude._CommandChannel()
 
     def send(*args, payg, **kwargs):
@@ -344,7 +345,7 @@ def _charged_fixture(monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Sp
     _budget(monkeypatch, 100.0)
     _charge(monkeypatch, 3.0)
     monkeypatch.setattr(claude.claude_connection, "outside_order", lambda *_args: False)
-    monkeypatch.setattr(claude, "_returns_to_subscription", lambda *_args: False)
+    monkeypatch.setattr(connection_plan, "plan", lambda *_args, **_kwargs: claude_connection_plan.Stay())
     return spending
 
 

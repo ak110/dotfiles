@@ -187,7 +187,7 @@ class Runner(RequestHandler):
                     },
                 )
             elif (recorded := self._recorded(request["id"])) is None:
-                raise RuntimeError(f"会話の記録を読めないため、依頼を送り直していない: {self.conv_id}")
+                raise RuntimeError(f"セッション記録を読めないため、依頼を送り直していない: {self.conv_id}")
             elif recorded:
                 agents_db.answer(self.connection, request["id"], runner_answers.DELIVERED)
             elif json.loads(request["response"] or "{}").get("delivery") == "steered":

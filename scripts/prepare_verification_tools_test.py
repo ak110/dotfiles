@@ -78,7 +78,7 @@ def test_prepare_uses_only_needed_tool_after_lock_change(tmp_path: pathlib.Path,
     repo = init_repository(
         tmp_path / "candidate",
         files={"mise.lock": '[tools]\nneeded = "1"\nunrelated = "1"\n', "mise.toml": "[tools]\n"},
-        commit_message="統合前",
+        commit_message="取り込み前",
     )
     (repo / "mise.lock").write_text('[tools]\nneeded = "2"\nunrelated = "2"\n', encoding="utf-8")
     head = commit_all(repo, "新しい統合先へ追随")

@@ -3,8 +3,8 @@ name: runner-agent-interleavings
 user-invocable: false
 description: >
   runnerで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB（`agent-toolkit/agent_toolkit/_common/agents_db.py`・`agents_db_reads.py`・`agents_db_storage.py`と、会話を替える`agents_replacement.py`）、
-  担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、依頼ごとの処理（`runner_requests.py`）、渡す本文と子の終わりを扱うmanager（`runner_manager.py`）、依頼への返答（`runner_answers.py`）、追送の配送の状態の判定（`agent-toolkit/agent_toolkit/_common/agents_replies.py`）、会話の記録の照合（`conversation_inputs.py`・`unread_sends.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序か照合の判定を変える時と、
-  それらへ触れた変更を検査せずに統合した後に、追送・交代・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
+  担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、依頼ごとの処理（`runner_requests.py`）、渡す本文と子の終わりを扱うmanager（`runner_manager.py`）、依頼への返答（`runner_answers.py`）、追送の配送の状態の判定（`agent-toolkit/agent_toolkit/_common/agents_replies.py`）、セッション記録の照合（`conversation_inputs.py`・`unread_sends.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序か照合の判定を変える時と、
+  それらへ触れた変更を検査せずに取り込んだ後に、追送・交代・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
 ---
 
@@ -55,12 +55,12 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   追送、強制終了、中断の順の重なり（落ちた担当を止めた時の、先の追送の取りやめ）は、`runner_stop_test.py`が扱う。
 - 不可分の1手順は、`agents_db.transaction`の1回である。
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
-- 模擬のエンジンは、渡された依頼を会話の記録へ書いてから実行する。
+- 模擬のエンジンは、渡された依頼をセッション記録へ書いてから実行する。
   実行中のturnへ足した追送だけは、受け取った後、記録へ書く前に止まる場合と、書いたが応答する前に止まる場合も表す。
   `send-unread`・`send-unread-left`・`send-unclosed`の3場面は、追送が実行中のturnへ届くまでturnを続け、届いた回数が0に近ければ失敗する。
   起動と交代の依頼が記録に入る前に止まる場合は表せない。
   この時、起動と交代は失敗を返し、交代は前の会話へ戻す（`runner_test.py`が確かめる）。
-  会話の記録もClaudeの形だけである。
+  セッション記録もClaudeの形だけである。
   ほかのエンジンの照合は`conversation_inputs_test.py`が扱い、この検査の成功は根拠にならない。
 - 強制終了は、以後の書き込みとエンジンの操作をしない例外で表す。
   ディスクへの同期は検査では省くため、電源断は扱わない。
@@ -73,6 +73,9 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 - 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`・`runner_client_delivery_test.py`・`steward_test.py`が扱う。
 - 会話を開く前と、開き直す間に届く中断は、`runner_stop_test.py`が扱う。
 - 止め始めた交代を取り下げないことと、落ちた担当の中断が待っている交代も取り消すことは、`runner_fresh_replacement_test.py`が扱う。
+- 模擬のエンジンは利用上限に当たらない。
+  接続を替える間の強制終了と依頼の重なりは範囲の外で、どの試験も確かめていない。
+  強制終了がない時に、接続を替える間に届いた追送が1回だけ渡ることと、週予算の拒否で待ちへ戻ることは、`claude_limit_routes_test.py`が確かめる（未読の追送の一覧は固定値へ差し替えている）。
 - 満員の判定と空きの知らせは、`admission_test.py`・`runner_full_test.py`が扱う（この検査は人数の上限を使わない）。
 - 終わりを待たない中断（`timeout`が0）の後の強制終了は、`runner_client_test.py`が扱う。
 

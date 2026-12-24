@@ -106,8 +106,8 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 - 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[工程別モデル設定](../../agent-toolkit/skills/delegate/SKILL.md)を参照）
 - 日本語の文章: `write_models`の候補を、規範・開発文書・作業依頼（AWI）・質問や報告（UWI）・PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドの日本語の節の起草・改稿に使う（タイトルのみ・誤字や数語の訂正・表やコード例のみ・コメントは自動利用の対象外）。
   メールなど対象外の文章では、`write_models`の候補を使うようユーザーが指定したときだけ使う。
-  執筆候補がすべて使えないときは依頼元が仕上げる。
-  依頼元が意図や根拠と照合してから必要な文章チェックとレビューへ進む
+  執筆候補がすべて使えないときは委譲元が仕上げる。
+  委譲元が意図や根拠と照合してから必要な文章チェックとレビューへ進む
 - `agy`（Antigravity CLI）を使う前提: `agy`を導入して認証（GoogleアカウントまたはGemini APIキー）を済ませ、PATHから呼べるようにする。
   見つからなければ次の候補へ進む（改変しない`agy`のsubagent・headless利用は[Antigravityの追加規約](https://antigravity.google/terms)の6条が認めていることを2026年12月1日に確認）
 - OpenCodeを使う前提: 導入とprovider定義は[OpenCodeの委譲先](dotfiles-settings.md#opencodeの委譲先)を参照

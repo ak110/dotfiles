@@ -79,7 +79,7 @@ def load_lane_runs(state_dir: pathlib.Path, warnings: list[str]) -> list[LaneRun
 
 
 def integrated_wis(runs: list[LaneRun]) -> set[str]:
-    """`lane-run`が統合まで終えた作業項目。止まって`exec`の担当が引き継いだ分は`exec`の採用に数える。
+    """`lane-run`が取り込みまで終えた作業項目。止まって`exec`の担当が引き継いだ分は`exec`の採用に数える。
     pyfltr: allow-comment(判断の理由)
     """
     return {wi for run in runs if run.phase == "integrated" for wi in run.wis}

@@ -1,7 +1,7 @@
-"""統合の事前確認で示す、統合時の必須検査の内訳を取得する。
+"""取り込みの事前確認で示す、取り込み時の必須検査の内訳を取得する。
 
-設定を`lane-integration`と別の表に置くのは、旧版の統合の処理が`lane-integration`の知らないキーを拒否し、
-設定を加えたcommitを統合できなくなるためである。 pyfltr: allow-comment(判断の理由)
+設定を`lane-integration`と別の表に置くのは、旧版の取り込みの処理が`lane-integration`の知らないキーを拒否し、
+設定を加えたcommitを取り込めなくなるためである。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations

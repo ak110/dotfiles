@@ -2,7 +2,7 @@
 
 Actionsキャッシュの10GB上限による追い出しと、分割ごとの照合による大量の未記録扱いを避けるため、
 developのCI成果物（`pytest-*-testscope-<i>-of-<n>`）の全分割を取得して`.testscope`へ統合する。
-取得や統合に失敗した場合は`.testscope`を残さずに終了0を返し、後続の`ci_pytest_impact.sh`で安全側（全件実行）へ倒す。
+取得や取り込みに失敗した場合は`.testscope`を残さずに終了0を返し、後続の`ci_pytest_impact.sh`で安全側（全件実行）へ倒す。
 """
 
 from __future__ import annotations
@@ -147,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
     run_id, head_sha = result
-    print(f"testscope取得: {args.job}の全分割成果物をdevelop CI run {run_id}（{head_sha[:10]}）から統合した", file=sys.stderr)
+    print(f"testscope取得: {args.job}の全分割成果物をdevelop CI run {run_id}（{head_sha[:10]}）から取り込んだ", file=sys.stderr)
     return 0
 
 
