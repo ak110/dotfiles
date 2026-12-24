@@ -27,7 +27,7 @@ _PLUGIN = _DRIVER.parents[2]
 
 @pytest.mark.asyncio
 async def test_ready_is_published_after_complete_json(tmp_path, monkeypatch):
-    replace = atomic_file._replace
+    replace = atomic_file.replace
     observed = []
 
     def observe(source, destination):
@@ -37,7 +37,7 @@ async def test_ready_is_published_after_complete_json(tmp_path, monkeypatch):
             (tmp_path / "serve.release").touch()
         replace(source, destination)
 
-    monkeypatch.setattr(atomic_file, "_replace", observe)
+    monkeypatch.setattr(atomic_file, "replace", observe)
     unrelated = watchdog.observers.Observer()
     unrelated.start()
     try:

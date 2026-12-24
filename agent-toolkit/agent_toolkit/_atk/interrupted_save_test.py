@@ -61,7 +61,7 @@ _TABLE = "wi-abcdef0-20261224-000000-000.exec-review.tsv"
 def _killed(monkeypatch: pytest.MonkeyPatch, notes: pathlib.Path, *, at: str = "commit", new_file: bool = False) -> None:
     path = notes / (_SETTINGS_NAME if new_file else SHARED_SETTINGS_FILENAME)
     destination = {"record": notes / ".git" / "agent-toolkit-save.json", "write": path}.get(at)
-    replace, commit = atomic_file._replace, interrupted_save._commit
+    replace, commit = atomic_file.replace, interrupted_save._commit
 
     def stop_replace(source: str, target: pathlib.Path) -> None:
         if target == destination:
@@ -78,7 +78,7 @@ def _killed(monkeypatch: pytest.MonkeyPatch, notes: pathlib.Path, *, at: str = "
             config_shared_migration.commit_values(path, _KILLED_VALUES, "保存", notes_root=notes)
 
     with monkeypatch.context() as patch:
-        patch.setattr(atomic_file, "_replace", stop_replace)
+        patch.setattr(atomic_file, "replace", stop_replace)
         patch.setattr(interrupted_save, "_commit", stop_commit)
         process = multiprocessing.get_context("fork").Process(target=save)
         process.start()
