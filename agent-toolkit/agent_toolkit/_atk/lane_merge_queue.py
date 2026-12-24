@@ -113,7 +113,7 @@ def _recorded_head(text: str) -> str | None:
     return heads[-1] if heads else None
 
 
-def _read(repository: str, base_branch: str) -> dict[str, list[tuple[str, str, str]]]:
+def _read(repository: str, base_branch: str | None) -> dict[str, list[tuple[str, str, str]]]:
     """枝ごとに、同じ統合先へ入れる未終了のAWIの名前・状態・本文を集める。  pyfltr: allow-comment"""
     registry = branches.registry()
     groups: dict[str, list[tuple[str, str, str]]] = {}
@@ -126,8 +126,11 @@ def _read(repository: str, base_branch: str) -> dict[str, list[tuple[str, str, s
     return groups
 
 
-def waiting_branches(repository: str, base_branch: str) -> list[str]:
-    """列の担当が扱う枝の名前。担当を起こすかを決めるため、通信せずにWIだけを読む。  pyfltr: allow-comment"""
+def waiting_branches(repository: str, base_branch: str | None) -> list[str]:
+    """列の担当が扱う枝の名前。担当を起こすかを決めるため、通信せずにWIだけを読む。  pyfltr: allow-comment
+
+    統合先が決まらない時（None）は、系統の指定がない変更を返す。
+    """
     groups = {
         branch: rows
         for branch, rows in _read(repository, base_branch).items()
