@@ -127,3 +127,9 @@ def test_cli_separates_timeout_and_launch_failure_from_undetected_mutant(
     assert f"title=網羅検査が変異を検出できない::{missed.path}の変異{missed.name}" in output
     assert "検査を起動できなかった: 試験用の起動エラー" in output
     assert "未検出1件、判定不能2件" in output
+
+
+def test_checks_are_not_cut_by_the_usual_test_timeout() -> None:
+    """変異で探索が長くなった試験が、通常の1件ごとの上限で落ちて判定不能にならない。  pyfltr: allow-comment"""
+    argv = _MUTANT.argv()
+    assert f"--timeout={runner.TIMEOUT_SECONDS}" in argv and "-x" in argv

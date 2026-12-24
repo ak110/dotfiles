@@ -163,7 +163,8 @@ WIでユーザーが実装モデルを指定した時は、`exec`の`対象WI`�
 
 #### 候補列と設定の確認・変更
 
-接続・課金の設定（予算・アカウント・`account_settings`・`claude_code_mode`）の変更は、ユーザーの明示指示か承認がある場合に限り、対話中のClaude Codeでは直前の確認、確認を出せない実行では`atk config approval-request`で承認を得る。
+接続・課金の設定（予算・アカウント・`account_settings`・`claude_code_mode`）の変更は、ユーザーの明示指示か承認がある場合に限る。
+対話中のClaude Codeでは実行時に出る確認へのユーザーの回答で、確認を出せない実行（委譲先・Codex・Antigravity）では`atk config approval-request`で承認を得る。
 工程別モデルの保存値は同じprivate-notesを使う全端末で共有し、一時指定は設定した端末にだけ適用する。
 `write_models`は、日本語のうまさは評判などを調べないと分からないため、基本はユーザーが選んだ値を使う。
 

@@ -32,6 +32,7 @@ from agent_toolkit._agents_server.session_errors import (
     START_FAILURE_KEY,
     START_NOT_CREATED_EXCEPTION_KEY,
     START_NOT_CREATED_KEY,
+    START_NOT_CREATED_NEXT_ACTION_KEY,
     CandidatesQuotaExhausted,
     DelegateBackendError,
     LaunchInputError,
@@ -40,6 +41,7 @@ from agent_toolkit._agents_server.session_errors import (
     confirm_before_creation,
     start_failure,
     start_not_created_evidence,
+    stated_next_action,
 )
 from agent_toolkit._agents_server.tool_arguments import Argument
 from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, schema_text
@@ -274,6 +276,8 @@ def _error_result(text: str, error: BaseException) -> CallToolResult:
         stage, exception_name = evidence
         detail[START_NOT_CREATED_KEY] = stage
         detail[START_NOT_CREATED_EXCEPTION_KEY] = exception_name
+        if (next_action := stated_next_action(error)) is not None:
+            detail[START_NOT_CREATED_NEXT_ACTION_KEY] = next_action
     return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True, structured_content=detail or None)
 
 

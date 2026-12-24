@@ -39,6 +39,7 @@ from agent_toolkit._git import command as _git_command
 
 GIT_TIMEOUT_NEXT_ACTION = _diagnostics.GIT_TIMEOUT_NEXT_ACTION
 GitSyncError = _diagnostics.GitSyncError
+REBASE = _shared_merge.REBASE
 RebaseInProgressError = _diagnostics.RebaseInProgressError
 git_timeout_reason = _diagnostics.git_timeout_reason
 is_reported = _diagnostics.is_reported
@@ -76,11 +77,7 @@ def keep_remote_initial_file(notes: pathlib.Path, filename: str, migration_messa
         return False
     if _git_command.run(["merge-base", "--is-ancestor", base, "@{u}"], cwd=notes, check=False).returncode:
         return False
-    args = (
-        ["reset", "--merge", "@{u}"]
-        if len(commits) == 1
-        else ["-c", "submodule.recurse=false", "rebase", "--onto", "@{u}", migration]
-    )
+    args = ["reset", "--merge", "@{u}"] if len(commits) == 1 else [*REBASE, "--onto", "@{u}", migration]
     _git_command.run(args, cwd=notes, check=True, capture_output=True)
     return True
 
@@ -180,7 +177,9 @@ def is_rebase_in_progress(
 def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
     """作業ツリーを使う全てのGit操作の入口で、前の操作が途中で残した状態を片付け、残れば拒否する。  pyfltr: allow-comment"""
     if is_rebase_in_progress(private_notes) and not continue_mergeable_rebase(private_notes):
-        raise RebaseInProgressError("rebase中のため新しい更新を開始できない", private_notes)
+        names = "、".join(_shared_merge.conflicts(private_notes) or ())
+        reason = "rebase中のため新しい更新を開始できない" + (f"（競合: {names}）" if names else "")
+        raise RebaseInProgressError(reason, private_notes)
     _interrupted_save.settle(private_notes)
 
 
@@ -193,10 +192,18 @@ def continue_mergeable_rebase(private_notes: pathlib.Path) -> bool:
     return _shared_merge.continue_rebase(private_notes, rebasing=is_rebase_in_progress)
 
 
+def finish_edited_rebase(private_notes: pathlib.Path) -> None:
+    """止まっていたrebaseを、人が直した内容で続ける。終えられなければ、競合を保って拒否する。  pyfltr: allow-comment"""
+    if is_rebase_in_progress(private_notes):
+        assert_repo_lock_held(private_notes)
+        _shared_merge.continue_rebase(private_notes, rebasing=is_rebase_in_progress, edited=True)
+    ensure_not_rebasing(private_notes)
+
+
 def _rebase_onto_upstream(private_notes: pathlib.Path, *, run_git: _GitRunner) -> None:
     """upstreamへrebaseし、内容の判断が要らない競合は合成して続ける。  pyfltr: allow-comment"""
     try:
-        run_git(["-c", "submodule.recurse=false", "rebase", "@{u}"], private_notes, forward_error_output=False)
+        run_git([*REBASE, "@{u}"], private_notes, forward_error_output=False)
     except subprocess.CalledProcessError as error:
         if not _shared_merge.continue_rebase(private_notes, rebasing=is_rebase_in_progress):
             _forward_error_output(error)
@@ -277,7 +284,7 @@ def _pull_impl(
         return
     if is_worktree_dirty(private_notes, result_runner=result_runner):
         _forward_error_output(merge_error)
-        _diagnostics.report_divergence(private_notes, result_runner=result_runner, dirty=True)
+        _diagnostics.report_divergence(private_notes, result_runner=result_runner)
         mark_reported(merge_error)
         raise merge_error
     try:

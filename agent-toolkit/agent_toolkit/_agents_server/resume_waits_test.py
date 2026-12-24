@@ -126,6 +126,7 @@ def test_clearing_wait_only_removes_the_matching_reason(clear_overload: bool, ho
         ),
         ("seven_day", {"kind": "weekly_all", "percent": 20}, None, 1, True),
         ("seven_day", {"kind": "weekly_all", "percent": 100}, None, 1, False),
+        ("seven_day", {"kind": "weekly_all", "percent": 99}, None, 1, False),
         ("seven_day", {"kind": "weekly_all"}, None, 1, False),
         ("seven_day", {"kind": "weekly_all", "percent": 20}, "other-account", 1, False),
         ("seven_day", {"kind": "weekly_all", "percent": 20}, None, -1, False),
@@ -149,3 +150,41 @@ def test_usage_recovery_ignores_a_rejected_window(monkeypatch) -> None:
         {"status": "rejected", "rateLimitType": "seven_day", "utilization": 0.5, "resetsAt": 2000000000}
     )
     assert not resume_waits.usage_recovered("seven_day", 0.0)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_usage_recovery_is_not_hidden_by_a_later_notice_without_usage(monkeypatch) -> None:
+    """ほかの担当が動く間、使用率のない5時間枠の通知が届き続けても、`/usage`が示した回復を読む。  pyfltr: allow-comment"""
+    monkeypatch.setattr(usage_settings, "read_metadata", lambda _engine: {"account": "fixture", "contract": "max"})
+    rows = [{"kind": "session", "percent": 0}]
+    usage_refresh.record_claude_report({"rate_limits": {"limits": rows}}, account="fixture", contract="max")
+    usage_refresh.record_claude_event({"status": "allowed", "rateLimitType": "five_hour", "resetsAt": 2000000000})
+    assert resume_waits.usage_recovered("five_hour", 0.0)
+    usage_refresh.record_claude_event({"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 2000000000})
+    assert not resume_waits.usage_recovered("five_hour", 0.0)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize(
+    ("weekly", "session", "offset", "expected"),
+    [
+        (0, 0, 1, True),
+        (0, None, 1, True),
+        (0, 100, 1, False),
+        (100, 0, 1, False),
+        (99, 0, 1, False),
+        (None, 0, 1, False),
+        (0, 0, -1, False),
+    ],
+)
+def test_usage_recovery_of_an_unknown_limit_needs_both_windows(
+    weekly: int | None, session: int | None, offset: int, expected: bool, monkeypatch
+) -> None:
+    """拒否された枠が不明なら、週の枠の新しい回復と、5時間枠が尽きていないことの両方を見る。  pyfltr: allow-comment"""
+    monkeypatch.setattr(usage_settings, "read_metadata", lambda _engine: {"account": "fixture", "contract": "max"})
+    values = {"weekly_all": weekly, "session": session}
+    rows = [{"kind": kind, "percent": used} for kind, used in values.items() if used is not None]
+    usage_refresh.record_claude_report({"rate_limits": {"limits": rows}}, account="fixture", contract="max")
+    observed = max(window["observed_at"] for window in usage_observation.latest_windows("claude", "fixture"))
+    assert resume_waits.usage_recovered(None, observed - offset) is expected
+    assert (resume_waits.usage_observed_at(None) is None) is (weekly is None)

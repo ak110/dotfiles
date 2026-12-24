@@ -28,13 +28,12 @@ import uuid
 from collections.abc import Generator, Iterable, Mapping
 from typing import Any
 
-from agent_toolkit._common import delivery_class
+from agent_toolkit._common import agents_replies
 from agent_toolkit._common.agents_db_reads import (
     ID_PREFIX,
     OPEN_STATES,
     OPENINGS,
     STOPS,
-    DeliveryMark,
     Kind,
     Launched,
     State,
@@ -44,7 +43,6 @@ from agent_toolkit._common.agents_db_reads import (
     children,
     conversations,
     current_conversation,
-    delivery_mark,
     has_work,
     is_agent_id,
     launched,
@@ -56,6 +54,7 @@ from agent_toolkit._common.agents_db_reads import (
     pending_reports,
     phase,
     public_row,
+    public_status,
     read,
     receivable,
     records_conversations,
@@ -65,7 +64,6 @@ from agent_toolkit._common.agents_db_reads import (
     same_worker,
     seat,
     sent,
-    sent_mark,
     stop_requested,
     with_conversations,
     working,
@@ -91,7 +89,6 @@ from agent_toolkit._common.agents_db_storage import (
 __all__ = [
     "AGENT_ENV",
     "Answers",
-    "DeliveryMark",
     "ID_PREFIX",
     "Kind",
     "Launched",
@@ -121,7 +118,6 @@ __all__ = [
     "create",
     "current_conversation",
     "database_path",
-    "delivery_mark",
     "directory",
     "end_run",
     "event_log_directory",
@@ -147,6 +143,7 @@ __all__ = [
     "posted_or_revoked",
     "prune",
     "public_row",
+    "public_status",
     "read",
     "records_conversations",
     "request_replacement",
@@ -156,11 +153,12 @@ __all__ = [
     "same_worker",
     "seat",
     "sent",
-    "sent_mark",
     "set_setting",
     "setting",
     "snapshot",
     "stop_requested",
+    "stopped_after",
+    "submission_key",
     "take",
     "take_over",
     "transaction",
@@ -302,9 +300,11 @@ def post(
     dedup_key: str | None = None,
     steward_after: float | None = None,
     plugin_root: str | None = None,
+    resend: bool = False,
 ) -> int | None:
     """依頼を1行足す。同じ`dedup_key`の、未配送と確定していない依頼があれば足さず、その番号を返す。  pyfltr: allow-comment
 
+    `resend`は、結果不明の依頼が会話の記録にないと確かめた時に、未配送と同じに扱う。
     破棄した担当か、ない担当なら、足さずにNoneを返す。
     `plugin_root`は、終わった担当を起動した時の版が扱えない依頼を足す時に、代わりに動かす版とする。
     """
@@ -315,7 +315,8 @@ def post(
         if dedup_key is not None:
             previous = sent(connection, dedup_key)
             if previous is not None:
-                if sent_mark(previous) != "not_delivered" or previous["body"] == REVOKED_BODY:
+                undelivered = {"not_delivered", *(["unconfirmed"] if resend else [])}
+                if agents_replies.sent_mark(previous) not in undelivered or previous["body"] == REVOKED_BODY:
                     return previous["id"]
                 # 渡らなかった追送だけは、同じ配送IDで送り直せるようにする。  # pyfltr: allow-comment
                 connection.execute("UPDATE messages SET dedup_key=NULL WHERE id=?", (previous["id"],))
@@ -339,6 +340,11 @@ def posted_or_revoked(connection: sqlite3.Connection, agent_id: str, dedup_key: 
         return settled
 
 
+def submission_key(request_id: str) -> str:
+    """受け付けた交代を、要求IDから引く鍵を作る。起動は、要求IDから決まる担当のIDで引く。  pyfltr: allow-comment"""
+    return f"submission:{request_id}"
+
+
 def request_replacement(
     connection: sqlite3.Connection,
     agent_id: str,
@@ -351,6 +357,7 @@ def request_replacement(
     caller: Mapping[str, Any] | None,
     plugin_root: str,
     steward_after: float | None = None,
+    dedup_key: str | None = None,
 ) -> int | None:
     """終わった担当へ、会話を新しいものへ替える依頼を足す。動作中か、残りの依頼がある担当ならNoneを返す。  pyfltr: allow-comment
 
@@ -382,7 +389,14 @@ def request_replacement(
             "row": row,
             "caller": json.loads(selected["caller"]),
         }
-        return _insert(connection, agent_id, "replace", {"options": body, "previous": previous}, turn_seq=row["turn_seq"])
+        return _insert(
+            connection,
+            agent_id,
+            "replace",
+            {"options": body, "previous": previous},
+            turn_seq=row["turn_seq"],
+            dedup_key=dedup_key,
+        )
 
 
 def take_over(
@@ -412,14 +426,11 @@ def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None
 
     中断と破棄は、担当が止まって目的を果たしたので、成功として返す。
     """
-    refusal = json.dumps({"error": {"type": "Closed", "message": f"担当は破棄された: {agent_id}"}}, ensure_ascii=False)
-    stopped = json.dumps({"status": "interrupted", "kill_requested": True})
-    connection.executemany(
-        "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
-        [
-            (stopped if request["kind"] in STOPS else refusal, now(), request["id"])
-            for request in open_requests(connection, agent_id)
-        ],
+    refusal = {"error": {"type": "Closed", "message": f"担当は破棄された: {agent_id}"}}
+    stopped = {"status": "interrupted", "kill_requested": True}
+    _answer(
+        connection,
+        {request["id"]: stopped if request["kind"] in STOPS else refusal for request in open_requests(connection, agent_id)},
     )
 
 
@@ -439,14 +450,16 @@ def end_run(connection: sqlite3.Connection, agent_id: str) -> None:
         connection.execute("UPDATE agents SET run_id=NULL WHERE id=?", (agent_id,))
 
 
-def withdraw(connection: sqlite3.Connection, agent_id: str) -> bool:
-    """どのrunnerも引き受けていない起動を取り下げる。引き受けた後なら何もせず偽を返す。  pyfltr: allow-comment"""
+def withdraw(connection: sqlite3.Connection, agent_id: str, error: Mapping[str, Any]) -> bool:
+    """引き受けたrunnerのない起動を、`error`を理由に取り下げる。引き受けた後なら何もせず偽を返す。  pyfltr: allow-comment"""
     with transaction(connection):
         withdrawn = connection.execute(
             "UPDATE agents SET state='closed', updated_at=? WHERE id=? AND run_id IS NULL AND state='starting'",
             (now(), agent_id),
         ).rowcount
         if withdrawn:
+            openings = [request["id"] for request in open_requests(connection, agent_id) if request["kind"] in OPENINGS]
+            _answer(connection, {message_id: {"error": error} for message_id in openings})
             _refuse_open_requests(connection, agent_id)
         return bool(withdrawn)
 
@@ -477,32 +490,48 @@ def acknowledge(connection: sqlite3.Connection, message_id: int, response: Mappi
         )
 
 
-def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
-    """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。  pyfltr: allow-comment
+def stopped_after(connection: sqlite3.Connection, request: sqlite3.Row) -> bool:
+    """依頼の後、返答までの間に中断か破棄を頼まれたかを返す。  pyfltr: allow-comment"""
+    return (
+        connection.execute(
+            "SELECT 1 FROM messages WHERE agent_id=? AND id>? AND created_at<=? AND kind IN ('interrupt','close') LIMIT 1",
+            (request["agent_id"], request["id"], request["consumed_at"] or now()),
+        ).fetchone()
+        is not None
+    )
 
-    届いたか分からない時に送り直しを勧めると、始まった依頼が2回実行されるため、未配送と確定した時だけ勧める。
-    """
+
+def _notify(connection: sqlite3.Connection, agent_id: str, text: str, **marks: bool) -> None:
+    _insert(connection, agent_id, "notice", {"sent_at": now(), "body": text, **marks})
+
+
+def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
+    """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。  pyfltr: allow-comment"""
     request = message(connection, message_id)
     if request["kind"] != "send" or request["response"] is None:
         return
-    if (mark := delivery_mark(request, response)) == "accepted":
+    if (text := agents_replies.undelivered_notice(request, response)) is not None:
+        _notify(connection, request["agent_id"], text, undelivered=True)
+
+
+def _report_failed_opening(connection: sqlite3.Connection, request: sqlite3.Row, error: Mapping[str, Any] | None) -> None:
+    """応答を待たずに受け付けた起動と交代の失敗を、頼んだ側の待機で届く通知にする。  pyfltr: allow-comment
+
+    止める依頼が残る時と、破棄に伴って断った時は、止めた側へ終わりを返すので知らせない。
+    """
+    if request["kind"] not in OPENINGS or error is None or error.get("type") == "Closed":
         return
-    error = response.get("error") or {}
-    outcome, default = (
-        ("配送できなかった", "必要なら同じ本文を`send_message`で送り直す")
-        if mark == "not_delivered"
-        else ("配送できたか確かめられない", delivery_class.UNCONFIRMED_REPLY_NEXT_ACTION)
-    )
-    text = (
-        f"受け付けたと答えた追送を{outcome}。理由: {error.get('message') or error or response.get('delivery')}\n"
-        f"次の操作: {response.get('next_action') or error.get('next_action') or default}\n"
-        f"本文: {json.loads(request['body'])['prompt']}"
-    )
-    _insert(connection, request["agent_id"], "notice", {"sent_at": now(), "body": text, "undelivered": True})
+    body = json.loads(request["body"])
+    awaited = (body["options"] if request["kind"] == "replace" else body).get("reply_awaited", True)
+    if awaited or any(other["kind"] in STOPS for other in open_requests(connection, request["agent_id"])):
+        return
+    text = agents_replies.failed_opening_notice(request, error, stopped=stopped_after(connection, request))
+    _notify(connection, request["agent_id"], text)
 
 
 def _answer(connection: sqlite3.Connection, answers: Answers) -> None:
     for message_id, response in answers.items():
+        _report_failed_opening(connection, message(connection, message_id), response.get("error"))
         _report_undelivered(connection, message_id, response)
     connection.executemany(
         "UPDATE messages SET response=?, consumed_at=? WHERE id=?",

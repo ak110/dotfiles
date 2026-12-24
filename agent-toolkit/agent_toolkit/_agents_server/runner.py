@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import dataclasses
 import json
 import logging
 import os
@@ -19,109 +18,41 @@ import sqlite3
 import sys
 import time
 import uuid
-from collections.abc import Callable, Generator, Mapping
-from typing import Any, override
+from collections.abc import Mapping
 
 import psutil
 
 from agent_toolkit._agents_server import (
     admission,
     backends,
-    caller_credentials,
-    conversation_inputs,
-    effort_control,
     logging_config,
-    manager_start,
-    manager_types,
-    peer_sessions,
-    result_contract,
-    result_projection,
-    service_state,
-    session_errors,
-    state,
-    status_rows,
+    runner_answers,
+    unread_sends,
     unstarted_switch,
 )
-from agent_toolkit._agents_server.manager import AgentsServerManager
-from agent_toolkit._agents_server.resume_waits import has_pending_auto_resume_targets
+from agent_toolkit._agents_server.runner_requests import RequestHandler
 from agent_toolkit._agents_server.session_state import SessionState
 from agent_toolkit._agents_server.state_publication import add_touch_listener, remove_touch_listener
-from agent_toolkit._agents_server.state_resume import SessionResumeState, terminal_result_payload
 from agent_toolkit._common import (
     agents_db,
-    delivery_class,
     environment_usage,
-    message_format,
     plugin_root_leases,
     process_tree,
     runtime_environment,
-    startup_features,
 )
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
-
 POLL_SECONDS = 0.2
-SAVE_SECONDS = 2.0
-"""進み具合を保存する最短の間隔。出来事ごとに書くと、担当の数だけDBの書き込みが増える。  pyfltr: allow-comment"""
 MAX_FAILURES = 5
 HANDOVER_SECONDS = 30.0
 WRITE_WAIT_SECONDS = 300.0
 """DBの書き込みの順番を待つ上限。待ち切れずに終わると、動作中のエンジンとその作業を失う。  pyfltr: allow-comment"""
-_REGISTERED_FIELDS = (
-    "startup_profile",
-    "model_override_record",
-    "task_role",
-    "explicit_role_model",
-    "claude_connection",
-    "gemini_connection",
-    "codex_model_provider",
-    "turn_id",
-)
-"""登録簿の担当と同じ判定（課金、レーン、交代）に使うため、公開用の行へ加える項目。  pyfltr: allow-comment"""
-_CODEC = service_state._StateCodec()
 _CONTINUE = (
     "この担当を動かすプロセスが途中で止まったため、同じ会話を続きから再開した。裏で動いていたコマンドも止まっている。\n"
     "この会話に残る操作と成果物を確かめ、済んだ操作を繰り返さずに残りを進め、所定の返却を返してください。"
 )
-
-
-_WITHOUT_CREDENTIALS = (
-    "この会話はClaudeの認証を環境変数か`--settings`で受け取って動くが、値（{names}）が担当のプロセスに届いていない。"
-    "値はDBに残さないため、起動した側から受け取れない再開では使えない。別の課金先へ替えずに止めた"
-)
-_WITHOUT_CREDENTIALS_NEXT = (
-    "同じ値を持つセッションから`send_message`で同じ依頼を送り直す。値を持つセッションがなければ、新しい担当を起動する"
-)
-_ABSENT_VALUES = (
-    "起動した側が渡した次の環境変数は、この担当のプロセスに届いていない: {names}\n"
-    "その値が要る操作は実行せず、値を持つ会話からの追送が要ることを、変数名と一緒に結果へ書いて返す。ほかの作業は続ける。"
-)
-_DELIVERED = {"delivery": "reply_started", "label": ""}
-"""会話の記録にある追送の返答。  pyfltr: allow-comment"""
 _LOST_START = "起動の途中で担当のプロセスが止まり、依頼が始まったかを確かめられないため、送り直していない"
-
-
-def error_payload(error: BaseException) -> dict[str, Any]:
-    payload: dict[str, Any] = {"type": type(error).__name__, "message": str(error) or type(error).__name__}
-    if isinstance(error, ActionableError):
-        payload["next_action"] = error.next_action
-        payload["delivery_class"] = delivery_class.classify(error)
-    if (failure := session_errors.start_failure(error)) is not None:
-        payload[session_errors.START_FAILURE_KEY] = failure
-    if (evidence := session_errors.start_not_created_evidence(error)) is not None:
-        payload[session_errors.START_NOT_CREATED_KEY] = evidence[0]
-    return payload
-
-
-def _stopped_send(agent_id: str) -> dict[str, Any]:
-    """中断か破棄で取りやめた追送の返答を作る。  pyfltr: allow-comment"""
-    error = ActionableError(
-        f"担当が中断か破棄を頼まれたため、始まる前の追送を取りやめた。追送は届いていない: {agent_id}",
-        next_action="止めた理由を確かめ、まだ必要な時だけ`send_message`で送り直す",
-    )
-    delivery_class.mark(error, delivery_class.RESENDABLE)
-    return {"error": error_payload(error)}
 
 
 def stop_leftovers(run_id: str | None) -> list[str]:
@@ -139,503 +70,8 @@ def stop_leftovers(run_id: str | None) -> list[str]:
     return [process_tree.describe(process) for process in process_tree.reclaim_processes(targets)]
 
 
-class RunnerManager(AgentsServerManager):
-    """1人の担当だけを持つmanager。  pyfltr: allow-comment"""
-
-    def __init__(self, agent: sqlite3.Row, connection: sqlite3.Connection) -> None:
-        super().__init__(
-            launcher=agent["launcher"], root_session_id=agent["owner_root"], log_directory=agents_db.event_log_directory()
-        )
-        self._agent_id = agent["id"]
-        self._connection = connection
-        self.request_id: int | None = None
-        """エンジンへ渡している依頼の番号。渡す本文の末尾にだけ印を付ける。  pyfltr: allow-comment"""
-        self.on_started: Callable[[SessionState], None] | None = None
-        self.absent: tuple[str, ...] = ()
-        """起動した側が渡し、この実行に届いていない環境変数の名前。
-
-        この実行が渡す本文には毎回添える。1回で済ませると、届かなかった追送や候補を替えた始め直しの後に、
-        作業する担当へ伝わらない。  pyfltr: allow-comment
-        """
-        self._absent_logged = False
-        self.opening = False
-        """新しい会話を始めている途中か。  pyfltr: allow-comment"""
-
-    def _with_absent(self, prompt: str) -> str:
-        """会話を動かす時にだけ、記録と担当への案内をする。中断と破棄は値を使わない。  pyfltr: allow-comment"""
-        if not self.absent:
-            return prompt
-        if not self._absent_logged:
-            self._absent_logged = True
-            _LOG.warning("withheld_environment_absent agent=%s names=%s", self._agent_id, ",".join(self.absent))
-        return f"{prompt}\n\n{_ABSENT_VALUES.format(names='、'.join(self.absent))}"
-
-    def _marked(self, prompt: str) -> str:
-        return prompt if self.request_id is None else f"{prompt}\n{message_format.request_marker(self.request_id)}"
-
-    @override
-    async def _start_until_initialized(self, engine: str, prompt: str, *args: Any, **kwargs: Any) -> SessionState:
-        return await super()._start_until_initialized(engine, self._marked(self._with_absent(prompt)), *args, **kwargs)
-
-    @override
-    async def _deliver_message(self, session_id: str, prompt: str, **kwargs: Any) -> manager_types.Delivered:
-        return await super()._deliver_message(session_id, self._marked(self._with_absent(prompt)), **kwargs)
-
-    @override
-    async def _save_started_session(self, session: SessionState) -> list[dict[str, str]]:
-        """レーン担当の予約を放す前に、動作中の担当としてDBへ残す。  pyfltr: allow-comment"""
-        warnings = await super()._save_started_session(session)
-        if self.on_started is not None:
-            self.on_started(session)
-        return warnings
-
-    @override
-    def _worker_ids(self, replaces: str | None) -> tuple[str, ...]:
-        return (self._agent_id,)
-
-    @override
-    def _seat(self) -> str:
-        return self._agent_id
-
-    @override
-    async def _advance_pending_result(self, session: SessionState) -> None:
-        """新しい側の子の終わりをDBから取り込み、続きは今までの再開の処理に任せる。  pyfltr: allow-comment"""
-        if session.claude_api_resume_pending and (self.opening or unstarted_switch.applies(session)):
-            # 作業を始める前に接続が失敗した会話は続けず、runnerが次の接続の新しい会話で始め直す。  # pyfltr: allow-comment
-            return
-        collected = False
-        for child in [key for key in session.live_child_session_ids if agents_db.is_agent_id(key)]:
-            with agents_db.snapshot(self._connection):
-                row = agents_db.agent(self._connection, child)
-                working = row is not None and agents_db.working(self._connection, row)
-                reported = bool(agents_db.pending_reports(self._connection, [child]))
-            if working:
-                continue
-            session.live_child_session_ids.discard(child)
-            if reported:
-                session.record_child_completion(child)
-            else:
-                session.discard_child_completions((child,))
-                collected = True
-        pending = session.pending_result
-        if (
-            collected
-            and pending is not None
-            and not has_pending_auto_resume_targets(session)
-            and not session.terminal_child_session_ids
-            and not result_contract.is_session_wait_statement(session, pending.get("agent_message"))
-        ):
-            self._publish_pending_result(session)
-            return
-        await super()._advance_pending_result(session)
-
-
-class Runner:
-    def __init__(
-        self, connection: sqlite3.Connection, agent: sqlite3.Row, run_id: str, withheld: Mapping[str, str] | None = None
-    ) -> None:
-        self.connection = connection
-        self.agent = agent
-        self.agent_id: str = agent["id"]
-        self.run_id = run_id
-        caller = json.loads(agent["caller"])
-        given = dict(withheld or {})
-        self.absent = sorted(caller_credentials.required(caller).difference(given))
-        """この実行に届いていない、Claudeの課金先を決める値の名前。  pyfltr: allow-comment"""
-        absent = sorted(set(caller.get("withheld", ())).difference(given))
-        settings = given.pop(caller_credentials.SETTINGS, None) or caller.get("parent_settings")
-        environment = {
-            **caller["environment"],
-            **given,
-            agents_db.AGENT_ENV: self.agent_id,
-            agents_db.RUN_ENV: run_id,
-        }
-        self.caller = runtime_environment.CallerContext(environment, pathlib.Path(caller["cwd"]), parent_settings=settings)
-        self.manager = RunnerManager(agent, connection)
-        self.manager.on_started = self._started
-        self.manager.absent = tuple(absent)
-        self.opening: int | None = None
-        """今の会話を始めている依頼の番号。  pyfltr: allow-comment"""
-        self.conv_id: str | None = agent["conv_id"]
-        self._saved_conversation = self.conv_id
-        self.tasks: dict[int, asyncio.Task[None]] = {}
-        self.switching: asyncio.Task[None] | None = None
-        """始まる前に断られた担当を、次の候補で始め直す処理。  pyfltr: allow-comment"""
-        self.gone = asyncio.Event()
-        self.reopening = False
-        """最後に受けた追送が、終わった会話を開き直すものか。  pyfltr: allow-comment
-
-        処理を始める前に読んだ中断も待たせるため、受けた時に決める。
-        """
-        self.closing = False
-        self.yields = False
-        """交代を取り消したか、値がなくて断ったか。残りの依頼は、正しい値で始める次のrunnerに任せる。  pyfltr: allow-comment"""
-        self.answers: dict[int, dict[str, Any]] = {}
-        """中断と破棄の返答。担当の状態と同じ書き込みで確定するまで預かる。  pyfltr: allow-comment"""
-        self.returned_turn: int | None = None
-        """中断した側へ結果を返したturn。起動した側へ同じ結果を届け直さない。  pyfltr: allow-comment"""
-        self._dirty = True
-        self._saved_at = 0.0
-
-    @property
-    def session(self) -> SessionState | None:
-        return self.manager.sessions.get(self.conv_id) if self.conv_id is not None else None
-
-    def row(self, session: SessionState) -> dict[str, Any]:
-        return {
-            **status_rows._serialize_session(session),
-            **{name: getattr(session, name) for name in _REGISTERED_FIELDS},
-            "weekly_limit_reset": peer_sessions.weekly_limit_reset(session),
-            "session_id": self.agent_id,
-        }
-
-    def _started(self, session: SessionState) -> None:
-        self.conv_id = session.session_id
-        self.save(force=True)
-
-    def save(self, *, force: bool = False) -> None:
-        """動作中の担当の状態を残す。`force`のない定期の保存は同期を待たない。  pyfltr: allow-comment
-
-        会話のIDを初めて残す時は同期する。失うと、始まった会話を次のrunnerが続けられない。
-        """
-        session = self.session
-        if session is None or not force and (not self._dirty or time.monotonic() - self._saved_at < SAVE_SECONDS):
-            return
-        executor = session.executor_process
-        agents_db.update(
-            self.connection,
-            self.agent_id,
-            synced=force or self.conv_id != self._saved_conversation,
-            state="active",
-            conv_id=self.conv_id,
-            opening=self.opening,
-            row=self.row(session),
-            resume=_CODEC.encode(SessionResumeState.from_session(session)),
-            engine_pid=None if executor is None else executor.pid,
-            engine_start=None if executor is None else executor.create_time,
-        )
-        self._saved_conversation = self.conv_id
-        self._dirty = False
-        self._saved_at = time.monotonic()
-
-    def _touched(self, _session_id: str) -> None:
-        self._dirty = True
-
-    def finish(self, session: SessionState) -> None:
-        payload = {**terminal_result_payload(session), "label": session.label}
-        if session.switched_from_candidates:
-            payload["excluded_candidates"] = session.switched_from_candidates
-        agents_db.update(
-            self.connection,
-            self.agent_id,
-            conv_id=self.conv_id,
-            opening=self.opening,
-            resume=_CODEC.encode(SessionResumeState.from_session(session)),
-        )
-        agents_db.finish_turn(
-            self.connection,
-            self.agent_id,
-            turn_seq=session.turn_seq,
-            row=self.row(session),
-            result=None if self.returned_turn == session.turn_seq else payload,
-            state="closed" if self.closing else "done",
-            answers=self._take_answers(),
-        )
-
-    def _take_answers(self) -> dict[int, dict[str, Any]]:
-        answers, self.answers = self.answers, {}
-        return answers
-
-    def _close(self, answers: agents_db.Answers) -> None:
-        self.closing = True
-        agents_db.update(self.connection, self.agent_id, state="closed", answers=answers)
-
-    def fail(self, message: str) -> None:
-        refusal = {"error": {"type": "RunnerFailed", "message": message}}
-        for request in agents_db.open_requests(self.connection, self.agent_id):
-            if request["kind"] == "replace":
-                self._revert(request["id"], json.loads(request["body"]), refusal["error"])
-        row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
-        row.update(status="failed", updated_at=agents_db.now(), finalized_at=agents_db.now(), turn_seq=row["turn_seq"] + 1)
-        payload = {**self._result_without_session(row), "error": {"message": message}}
-        agents_db.finish_turn(
-            self.connection,
-            self.agent_id,
-            turn_seq=row["turn_seq"],
-            row=row,
-            result=payload,
-            answers={request["id"]: refusal for request in agents_db.open_requests(self.connection, self.agent_id)},
-        )
-
-    @staticmethod
-    def _result_without_session(row: Mapping[str, Any]) -> dict[str, Any]:
-        """会話を動かさずに終える担当の結果を、保存した行から作る。  pyfltr: allow-comment"""
-        return {
-            **{key: row.get(key) for key in ("status", "turn_seq", "finalized_at", "engine", "model", "effort", "model_type")},
-            "agent_message": "",
-            "label": row.get("label", ""),
-        }
-
-    def _missing_credentials(self) -> ActionableError | None:
-        """今の会話か新しい会話を、起動した側と同じ課金先で動かせない時の誤りを返す。  pyfltr: allow-comment
-
-        Claude以外のエンジンの会話の続きは、Claudeの認証を使わないため対象にしない。
-        """
-        if not self.absent or self.session is not None:
-            return None
-        opening = self.conv_id is None or self._opening()
-        agent = agents_db.agent(self.connection, self.agent_id) or self.agent
-        if not opening and json.loads(agent["row"])["engine"] != "claude":
-            return None
-        error = ActionableError(
-            _WITHOUT_CREDENTIALS.format(names="、".join(self.absent)), next_action=_WITHOUT_CREDENTIALS_NEXT
-        )
-        delivery_class.mark(error, delivery_class.REJECTED)
-        return error
-
-    def _refusal(self, error: ActionableError) -> dict[str, Any]:
-        return {**error_payload(error), caller_credentials.MISSING: self.absent}
-
-    @contextlib.contextmanager
-    def _new_conversation(self, message_id: int | None) -> Generator[None]:
-        """会話を始める間、同時に動く数の空きを待つ起動を中断の依頼で取り消せるようにする。  pyfltr: allow-comment"""
-        token = admission.CALLER_GONE.set(self.gone)
-        self.manager.request_id = message_id
-        self.manager.opening = True
-        try:
-            yield
-        finally:
-            admission.CALLER_GONE.reset(token)
-            self.manager.request_id = None
-            self.manager.opening = False
-            self.gone.clear()
-
-    async def _start(self, message_id: int, launch: Mapping[str, Any]) -> None:
-        if (refused := self._missing_credentials()) is not None:
-            self._close({message_id: {"error": self._refusal(refused)}})
-            return
-        agents_db.take(self.connection, message_id, self.run_id)
-        profile = launch.get("startup_profile")
-        document = launch.get("startup_document")
-        self.opening = message_id
-        try:
-            with (
-                self._new_conversation(message_id),
-                startup_features.selection(profile),
-                state.MODEL_OVERRIDE_RECORD.set(launch.get("model_override_record")),
-                manager_start.CLAUDE_QUOTA_OVERRIDE.set(launch.get("claude_quota_override")),
-                manager_start.PAYG_ONLY_ENGINES.set(frozenset(launch.get("payg_only_engines") or ())),
-                admission.REPLY_AWAITED.set(launch.get("reply_awaited", True)),
-            ):
-                response = await self.manager.start(
-                    launch["model_type"],
-                    launch["prompt"],
-                    self.agent["cwd"],
-                    launch_kind=launch["mode"],
-                    label=launch.get("label"),
-                    excluded_candidates={
-                        (engine, model, effort): reason
-                        for engine, model, effort, reason in launch.get("excluded_candidates") or ()
-                    },
-                    startup_document=None if document is None else pathlib.Path(document),
-                    startup_inputs=launch.get("startup_inputs"),
-                    explicit_role_model=bool(launch.get("explicit_role_model")),
-                )
-        except Exception as error:  # noqa: BLE001 -- 失敗は起動した側へ返す
-            _LOG.warning("runner_start_failed agent=%s error=%s", self.agent_id, type(error).__name__)
-            self._close({message_id: {"error": error_payload(error)}})
-            return
-        self._opened(message_id, response, self.agent["cwd"])
-
-    def _opened(self, message_id: int, response: Mapping[str, Any], cwd: str) -> None:
-        self.conv_id = response["session_id"]
-        self.save(force=True)
-        agents_db.answer(
-            self.connection,
-            message_id,
-            {**response, "session_id": self.agent_id, "root_session_id": self.agent["owner_root"], "cwd": cwd},
-        )
-
-    async def _replace(self, message_id: int, body: Mapping[str, Any]) -> None:
-        """終わった会話を新しい会話へ替える。担当のIDと、起動した子との対応は変わらない。  pyfltr: allow-comment"""
-        self._restore()
-        previous = self.conv_id
-        assert previous is not None
-        if (refused := self._missing_credentials()) is not None:
-            self._revert(message_id, body, self._refusal(refused))
-            return
-        agents_db.take(self.connection, message_id, self.run_id)
-        self.opening = message_id
-        try:
-            options = dict(body["options"])
-            with (
-                self._new_conversation(message_id),
-                admission.REPLY_AWAITED.set(options.pop("reply_awaited", True)),
-            ):
-                response = await self.manager.start_handoff(previous, **options)
-        except Exception as error:  # noqa: BLE001 -- 失敗は交代を頼んだ側へ返す
-            _LOG.warning("runner_replacement_failed agent=%s error=%s", self.agent_id, type(error).__name__)
-            self._revert(message_id, body, error_payload(error))
-            return
-        self.manager.expired_sessions.pop(previous, None)
-        self._opened(message_id, response, response["cwd"])
-
-    def _revert(self, message_id: int, body: Mapping[str, Any], error: Mapping[str, Any]) -> None:
-        """失敗を返す交代で、途中まで始めた会話を捨て、前の会話で終わった担当へ戻す。  pyfltr: allow-comment"""
-        self.opening, self.conv_id = None, body["previous"]["conv_id"]
-        agents_db.update(
-            self.connection,
-            self.agent_id,
-            state="done",
-            engine_pid=None,
-            engine_start=None,
-            answers={message_id: {"error": error}},
-            **body["previous"],
-        )
-        self.yields = True
-        self.agent = agents_db.agent(self.connection, self.agent_id) or self.agent
-
-    async def _send(self, message_id: int, body: Mapping[str, Any]) -> None:
-        self._restore()
-        assert self.conv_id is not None
-        if (refused := self._missing_credentials()) is not None:
-            self.yields = True
-            agents_db.answer(self.connection, message_id, {"error": self._refusal(refused)})
-            return
-        self._settle()
-        session = self.session
-        turn = None if session is None else session.turn_seq
-        agents_db.take(self.connection, message_id, self.run_id)
-        self.reopening = session is None or session.result_available
-        if self.reopening:
-            agents_db.update(self.connection, self.agent_id, state="active")
-        token = admission.CALLER_GONE.set(self.gone)
-        self.manager.request_id = message_id
-        try:
-            response = await self.manager.send_message(
-                self.conv_id,
-                body["prompt"],
-                contract_changes=body.get("contract_changes"),
-                new_assignment=bool(body.get("new_assignment")),
-                excludes_admission_wait=True,
-            )
-        except Exception as error:  # noqa: BLE001 -- 失敗は送った側へ返す
-            stopped = isinstance(error.__cause__, admission.CallerGone)
-            refusal = {message_id: _stopped_send(self.agent_id) if stopped else {"error": error_payload(error)}}
-            if self.session is None:
-                agents_db.update(self.connection, self.agent_id, state="done", answers=refusal)
-            else:
-                agents_db.answer(self.connection, message_id, refusal[message_id])
-            return
-        finally:
-            admission.CALLER_GONE.reset(token)
-            self.manager.request_id = None
-            self.gone.clear()
-        if response.get("delivery") == "reply_handoff_required":
-            response["handoff_from"] = self.agent_id
-        previous = response.pop("previous_result", None)
-        if self.session is None:
-            # 配送できず会話も開かなかった。動作中のままにすると、続きの指示を送り続ける。  # pyfltr: allow-comment
-            agents_db.update(self.connection, self.agent_id, state="done", answers={message_id: response})
-            return
-        if (
-            previous
-            and turn is not None
-            and turn != self.returned_turn
-            and not result_projection.is_finalized_wait_statement(previous)
-        ):
-            # 渡す間に前のturnが終わった。結果は次のturnの始まりで会話から消えるため、ここで残す。  # pyfltr: allow-comment
-            payload = {**terminal_result_payload(self.session), **previous, "turn_seq": turn, "label": self.session.label}
-            agents_db.add_result(self.connection, self.agent_id, turn, payload)
-        self.save(force=True)
-        agents_db.answer(self.connection, message_id, response)
-
-    def _settle(self) -> None:
-        """次のturnを始める前に、終わったturnの結果を起動した側へ届く形で残す。  pyfltr: allow-comment"""
-        if self.session is not None and self.session.result_available:
-            self.finish(self.session)
-
-    async def _interrupt(self, message_id: int, body: Mapping[str, Any], *, close: bool) -> None:
-        session = self.session
-        if session is None or session.result_available:
-            if session is None:
-                status = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])["status"]
-            else:
-                status = session.status
-                # 利用上限で断られた後、次の候補で始め直す前に届いた中断でも、始め直さない。  # pyfltr: allow-comment
-                session.unstarted_switch_attempted = True
-            self.closing |= close
-            answer = {"status": status, "kill_requested": False}
-            if session is None and not self.closing:
-                # 確定を待つturnがない。預かると、次の追送で始まるturnの終わりまで返らない。  # pyfltr: allow-comment
-                agents_db.answer(self.connection, message_id, answer)
-            else:
-                self.answers[message_id] = answer
-            return
-        turn = session.turn_seq
-        self.returned_turn = turn
-        if self._busy("send"):
-            # 届ける途中の追送に、止めた会話を開き直させない。  # pyfltr: allow-comment
-            self.gone.set()
-        try:
-            response = await self.manager.kill(
-                session.session_id, body.get("timeout", state.DEFAULT_KILL_TIMEOUT), force=bool(body.get("force"))
-            )
-        except Exception as error:  # noqa: BLE001 -- 失敗は中断した側へ返す
-            self.returned_turn = None
-            agents_db.answer(self.connection, message_id, {"error": error_payload(error)})
-            return
-        self.closing |= close
-        if response["status"] not in state.TERMINAL_STATUSES:
-            # 終わりを待たない中断（`timeout`が0）は結果を持たないため、結果は待機で届ける。  # pyfltr: allow-comment
-            # 依頼は終わりまで残し、途中で落ちても中断を続ける。  # pyfltr: allow-comment
-            self.returned_turn = None
-            # この後に利用上限で断られても、次の候補で始め直さない。  # pyfltr: allow-comment
-            session.unstarted_switch_attempted = True
-            agents_db.acknowledge(self.connection, message_id, response)
-        self.answers[message_id] = dict(response)
-
-    async def _effort(self, message_id: int, body: Mapping[str, Any]) -> None:
-        """段を次のturnから変える。終わった担当では、次に再開する時の段を変える。  pyfltr: allow-comment"""
-        try:
-            deadline = time.monotonic() + body["deadline"] - time.time()
-            if deadline <= time.monotonic():
-                raise ValueError("変更を頼んだ側の待つ時間が過ぎたため、変えていない")
-            self._restore()
-            assert self.conv_id is not None
-            session = self.session or self.manager.expired_sessions[self.conv_id]
-            levels = await effort_control.supported_levels(session, self.manager._effort_catalog, deadline)
-            actor = self.conv_id if body["actor"] == self.agent_id else body["actor"]
-            if isinstance(session, SessionState):
-                async with session.turn_control_lock:
-                    response = await effort_control.change(
-                        session, body["direction"], actor, levels, self.manager._apply_effort, deadline
-                    )
-            else:
-                resume, response = effort_control.change_ended(session, body["direction"], actor, levels)
-                self.manager.expired_sessions[self.conv_id] = resume
-                row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
-                agents_db.update(
-                    self.connection, self.agent_id, resume=_CODEC.encode(resume), row={**row, "effort": resume.effort}
-                )
-        except Exception as error:  # noqa: BLE001 -- 失敗は頼んだ側へ返す
-            agents_db.answer(self.connection, message_id, {"error": error_payload(error)})
-            return
-        agents_db.answer(self.connection, message_id, response)
-
-    def _restore(self) -> None:
-        """前のrunnerが終えた会話を、同じ設定で続けられる状態へ戻す。  pyfltr: allow-comment"""
-        if self.conv_id is None or self.session is not None or self.conv_id in self.manager.expired_sessions:
-            return
-        agent = agents_db.agent(self.connection, self.agent_id) or self.agent
-        resume = peer_sessions.decode_resume(agent)
-        assert resume is not None
-        # 会話を動かさずに終えた担当（失敗、落ちた後の中断）では、`resume`は動作中のまま残る。  # pyfltr: allow-comment
-        row = json.loads(agent["row"])
-        ended = {"status": row["status"], "turn_seq": row["turn_seq"], "finalized_at": row.get("finalized_at")}
-        # 前のturnの結果はDBから届けるため、追送の応答へは載せない。  # pyfltr: allow-comment
-        resume = dataclasses.replace(resume, **ended, result_delivered=True, retention_deadline=None)
-        self.manager.expired_sessions[self.conv_id] = resume
+class Runner(RequestHandler):
+    """依頼を受け取り、落ちた担当を続け、仕事がなくなるまで周回する。  pyfltr: allow-comment"""
 
     def _accept(self) -> None:
         requests = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.tasks]
@@ -651,7 +87,7 @@ class Runner:
                     work = self._start(request["id"], body)
                 case "replace":
                     work = self._replace(request["id"], body)
-                case "send" | "effort" if self.yields:
+                case "send" | "effort" if self.yields or self._ends_with_unread():
                     continue
                 case "effort" if not held and not self.closing and not self._busy("send") and not self._busy("effort"):
                     work = self._effort(request["id"], body)
@@ -711,15 +147,10 @@ class Runner:
         for identifier in started:
             session.record_child_activity(identifier)
 
-    def _opening(self) -> bool:
-        return any(self._busy(kind) for kind in agents_db.OPENINGS)
-
-    def _busy(self, name: str) -> bool:
-        return any(task.get_name() == name and not task.done() for task in self.tasks.values())
-
     async def _recover(self) -> None:
         """前のrunnerが途中で止まった担当を、会話の記録と照らして続ける。  pyfltr: allow-comment"""
         continuing = self.agent["state"] == "active"
+        unread: dict[int, str] = {}  # 届いたと答えたが読まれる前に止まり、続きの指示に添える追送  # pyfltr: allow-comment
         if continuing and self._stops():
             self._stop_unresumed()
             continuing = False
@@ -750,7 +181,9 @@ class Runner:
             elif (recorded := self._recorded(request["id"])) is None:
                 raise RuntimeError(f"会話の記録を読めないため、依頼を送り直していない: {self.conv_id}")
             elif recorded:
-                agents_db.answer(self.connection, request["id"], _DELIVERED)
+                agents_db.answer(self.connection, request["id"], runner_answers.DELIVERED)
+            elif json.loads(request["response"] or "{}").get("delivery") == "steered":
+                unread[request["id"]] = unread_sends.marked(request)
             else:
                 # 会話の記録に入っていない追送だけを送り直す。その入力が続きの指示も兼ねる。  # pyfltr: allow-comment
                 continuing = False
@@ -768,7 +201,9 @@ class Runner:
             token = admission.CALLER_GONE.set(self.gone)
             watch = asyncio.create_task(self._watch_stops())
             try:
-                response = await self.manager.send_message(self.conv_id, _CONTINUE, excludes_admission_wait=True)
+                response = await self.manager.send_message(
+                    self.conv_id, unread_sends.attach(_CONTINUE, unread.values()), excludes_admission_wait=True
+                )
             except ActionableError as error:
                 if not isinstance(error.__cause__, admission.CallerGone):
                     raise
@@ -784,6 +219,8 @@ class Runner:
             if self.session is None:
                 raise RuntimeError(f"続きの指示を配送できない: {response.get('error') or response['delivery']}")
             self.save(force=True)
+            for message_id in unread:
+                agents_db.answer(self.connection, message_id, runner_answers.DELIVERED)
 
     def _stops(self) -> list[sqlite3.Row]:
         return [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["kind"] in agents_db.STOPS]
@@ -798,6 +235,7 @@ class Runner:
         """止める依頼が残る担当を、会話を起こさずに中断で終える。  pyfltr: allow-comment
 
         止める依頼より前の追送も同じ書き込みで確定する。残すと、止めたと返した後に会話を開き直す。
+        次のturnで渡すと答えて預かった追送だけは、動いている担当の中断と同じく、破棄でなければ残して中断の後に渡す。
         """
         row = json.loads(self.agent["row"])
         row.update(status="interrupted", updated_at=agents_db.now(), finalized_at=agents_db.now())
@@ -808,9 +246,14 @@ class Runner:
         for request in agents_db.open_requests(self.connection, self.agent_id):
             if request["kind"] != "send" or request["id"] > stops[-1]["id"]:
                 continue
+            held = request["taken_by"] is None and json.loads(request["response"] or "{}").get("delivery") == "queued"
+            if held and not self.closing:
+                continue
             recorded = request["taken_by"] is not None and self._recorded(request["id"])
             if recorded is not None:
-                self.answers[request["id"]] = _DELIVERED if recorded else _stopped_send(self.agent_id)
+                self.answers[request["id"]] = (
+                    runner_answers.DELIVERED if recorded else runner_answers.undelivered(self.agent_id, runner_answers.STOPPED)
+                )
         # 受け付けた旨だけを既に返した中断（`timeout`が0）では、終わりは待機でしか届かない。  # pyfltr: allow-comment
         acknowledged = all(request["response"] is not None for request in stops)
         agents_db.finish_turn(
@@ -818,14 +261,10 @@ class Runner:
             self.agent_id,
             turn_seq=row["turn_seq"],
             row=row,
-            result=self._result_without_session(row) if acknowledged else None,
+            result=runner_answers.without_session(row) if acknowledged else None,
             state="closed" if self.closing else "done",
             answers=self._take_answers(),
         )
-
-    def _recorded(self, message_id: int) -> bool | None:
-        assert self.conv_id is not None
-        return conversation_inputs.recorded(json.loads(self.agent["row"])["engine"], self.conv_id, message_id)
 
     async def run(self) -> None:
         admission.AGENT.set(self.agent_id)
@@ -872,6 +311,9 @@ class Runner:
             return False
         if session is not None and not session.result_available:
             return False
+        if session is not None and self.unread:
+            await self._confirm_read(session)
+            return True
         waiting = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.answers]
         if waiting and not self.closing and not self.yields:
             if session is not None:
@@ -912,26 +354,28 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
     with agents_db.hold(agents_db.lock_name(agent_id)) as handle, agents_db.connect(wait=WRITE_WAIT_SECONDS) as connection:
         if handle is None:
             return 0
-        agent = agents_db.agent(connection, agent_id)
-        if agent is None:
-            return 0
-        run_id = uuid.uuid4().hex
-        runner: Runner | None = None
-        try:
-            # 残りが止まったと確かめるまで前の印を保ち、次のrunnerも同じ残りを調べられるようにする。  # pyfltr: allow-comment
-            if residual := stop_leftovers(agent["run_id"]):
-                raise RuntimeError(f"前のプロセスが止まったことを確かめられない: {'、'.join(residual)}")
-            agent = agents_db.begin_run(connection, agent_id, run_id)
+        while True:
+            agent = agents_db.agent(connection, agent_id)
             if agent is None:
                 return 0
-            runner = Runner(connection, agent, run_id, withheld)
-            asyncio.run(runner.run())
-            agents_db.end_run(connection, agent_id)
-        except Exception as error:  # noqa: BLE001 -- 失敗を記録し、常駐が間隔を空けて起動し直す
-            _LOG.exception("runner_failed agent=%s", agent_id)
-            _record_failure(connection, agent_id, runner, error)
-            return 1
-        return 0
+            run_id = uuid.uuid4().hex
+            runner: Runner | None = None
+            try:
+                # 残りが止まったと確かめるまで前の印を保ち、次のrunnerも調べられるようにする。  # pyfltr: allow-comment
+                if residual := stop_leftovers(agent["run_id"]):
+                    raise RuntimeError(f"前のプロセスが止まったことを確かめられない: {'、'.join(residual)}")
+                agent = agents_db.begin_run(connection, agent_id, run_id)
+                if agent is None:
+                    return 0
+                runner = Runner(connection, agent, run_id, withheld)
+                asyncio.run(runner.run())
+                agents_db.end_run(connection, agent_id)
+            except Exception as error:  # noqa: BLE001 -- 失敗を記録し、常駐が間隔を空けて起動し直す
+                _LOG.exception("runner_failed agent=%s", agent_id)
+                _record_failure(connection, agent_id, runner, error)
+                return 1
+            if not runner.reruns:
+                return 0
 
 
 def _record_failure(connection: sqlite3.Connection, agent_id: str, runner: Runner | None, error: Exception) -> None:

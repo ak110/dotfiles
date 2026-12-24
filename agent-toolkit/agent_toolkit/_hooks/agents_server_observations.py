@@ -158,8 +158,6 @@ def _operation_outcome(payload: dict, tool_name: str) -> str | None:
         )
     if tool_name.endswith("__start_status"):
         match value.get("request_status"):
-            case "pending":
-                return "起動結果を待機中"
             case "unknown" | "not_found":
                 return "起動結果が未確定"
             case "failed":
@@ -217,7 +215,8 @@ def operation_notice(payload: dict, *, now: float) -> NoticeText | None:
         else:
             same_status = previous.get("status") == outcome
             same_target = previous.get("signature") == signature
-            contiguous = same_status and (same_target or outcome == "実行失敗")
+            # 別々の依頼の起動が失敗しても、同じ操作の再試行ではない。  # pyfltr: allow-comment
+            contiguous = same_status and (same_target or outcome == "実行失敗" and operation != "start_status")
             count = min(previous.get("count", 0) + 1, 3) if contiguous else 1
             if count == 2:
                 notice = repeated_tool_outcome(

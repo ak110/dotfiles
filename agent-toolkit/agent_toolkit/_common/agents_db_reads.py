@@ -5,10 +5,9 @@ from __future__ import annotations
 import json
 import pathlib
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from typing import Any, Literal, NamedTuple
 
-from agent_toolkit._common import delivery_class
 from agent_toolkit._common.agents_db_storage import (
     connect,
     exists,
@@ -98,6 +97,20 @@ def children(connection: sqlite3.Connection, parent_id: str) -> list[sqlite3.Row
     return connection.execute("SELECT * FROM agents WHERE parent_id=? ORDER BY created_at", (parent_id,)).fetchall()
 
 
+def public_status(connection: sqlite3.Connection, selected: sqlite3.Row, recorded: str | None) -> str | None:
+    """runnerが行に残した状態`recorded`を、担当の今の区分（`phase`）に合わせた公開用の状態にする。  pyfltr: allow-comment"""
+    live = recorded in {"starting", "running"}
+    if selected["state"] == "closed":
+        # 起動に失敗して閉じた担当には終わったturnがなく、行に動作中の状態が残る。  # pyfltr: allow-comment
+        return recorded if not live else "interrupted" if stop_requested(connection, selected["id"]) else "failed"
+    if selected["state"] == "done" and any(
+        request["kind"] == "replace" for request in open_requests(connection, selected["id"])
+    ):
+        # 新しい会話が空きを待つ間に、前の会話の終わりを担当の終わりと見せない。  # pyfltr: allow-comment
+        return "starting"
+    return "running" if working(connection, selected) and not live else recorded
+
+
 def public_row(connection: sqlite3.Connection, selected: sqlite3.Row) -> dict[str, Any]:
     """一覧・画面・上限の計数が読む形の1行を返す。項目は今の側の状態ファイルの行と同じにする。  pyfltr: allow-comment"""
     row = json.loads(selected["row"])
@@ -108,12 +121,10 @@ def public_row(connection: sqlite3.Connection, selected: sqlite3.Row) -> dict[st
         conversation_id=selected["conv_id"],
         result_available=result_waiting(connection, selected["id"]),
     )
-    if working(connection, selected):
-        if row.get("status") not in {"starting", "running"}:
-            row["status"] = "running"
-    elif selected["state"] == "closed" and row.get("status") == "starting":
-        # 会話が始まる前に閉じた担当には終わったturnがないため、起動の返答から終わり方を示す。  # pyfltr: allow-comment
-        row["status"] = "interrupted" if stop_requested(connection, selected["id"]) else "failed"
+    recorded = row.get("status")
+    row["status"] = public_status(connection, selected, recorded)
+    if selected["state"] == "closed" and row["status"] != recorded:
+        # 終わったturnがないため、終わり方は起動の返答から示す。  # pyfltr: allow-comment
         opening = opening_request(connection, selected["id"])
         response = None if opening is None else message(connection, opening)["response"]
         if response is not None and (error := json.loads(response).get("error")) is not None:
@@ -327,29 +338,6 @@ def runnable(connection: sqlite3.Connection, moment: float) -> list[sqlite3.Row]
         ") ORDER BY created_at",
         (moment, moment),
     ).fetchall()
-
-
-type DeliveryMark = Literal["reserved", "accepted", "unconfirmed", "not_delivered"]
-"""追送の配送の状態。管理サービスの配送の記録と同じ値を使う。  pyfltr: allow-comment"""
-
-
-def delivery_mark(request: sqlite3.Row, response: Mapping[str, Any]) -> DeliveryMark:
-    """追送が担当へ渡ったかを、確定した返答から決める。  pyfltr: allow-comment"""
-    delivery, error = response.get("delivery"), response.get("error") or {}
-    if delivery in {"steered", "reply_started", "queued"}:
-        return "accepted"
-    refused = (
-        request["taken_by"] is None
-        or error.get("type") in {"Closed", "Revoked"}
-        or error.get("delivery_class") in {delivery_class.RESENDABLE, delivery_class.REJECTED}
-        or delivery not in {None, "reply_ambiguous"}
-    )
-    return "not_delivered" if refused else "unconfirmed"
-
-
-def sent_mark(request: sqlite3.Row) -> DeliveryMark:
-    """保存した追送の、今の配送の状態を返す。  pyfltr: allow-comment"""
-    return "reserved" if request["consumed_at"] is None else delivery_mark(request, json.loads(request["response"]))
 
 
 def sent(connection: sqlite3.Connection, dedup_key: str) -> sqlite3.Row | None:

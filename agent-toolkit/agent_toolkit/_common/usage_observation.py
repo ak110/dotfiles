@@ -161,6 +161,9 @@ def claude_reset_at(value: float) -> float:
 
 
 def _settled(window: StoredWindow) -> StoredWindow:
+    """保存済みの観測を、今の形にそろえる。保存から読む側は、必ずこの関数を通す。  pyfltr: allow-comment"""
+    # 旧版が保存した行には、拒否の有無がない。  pyfltr: allow-comment
+    window.setdefault("rejected", False)
     if window.get("engine") == "claude" and _valid(reset := window.get("resets_at")):
         window["resets_at"] = claude_reset_at(reset)
     return window

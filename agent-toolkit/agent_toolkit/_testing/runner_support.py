@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
     mcp_tools,
     runner,
     runner_client,
+    runner_manager,
     service_start_requests,
     shared_roots,
     state,
@@ -130,7 +131,7 @@ class Place:
 def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
     place = Place()
 
-    def backend(self: runner.RunnerManager, engine: str) -> Any:
+    def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         return self._backends.setdefault(engine, Engine(self.sessions, place, engine))  # ty: ignore[no-matching-overload]
 
     step = runner.Runner._step
@@ -141,7 +142,7 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
         return await step(self)
 
     monkeypatch.setattr(runner.Runner, "_step", advance)
-    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
     monkeypatch.setattr(runner_client, "POLL_SECONDS", 0.01)

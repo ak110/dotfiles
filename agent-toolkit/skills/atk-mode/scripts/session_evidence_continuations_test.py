@@ -529,8 +529,27 @@ def _end(text: str) -> dict:
             2,
             ["依頼", "最後まで続けて"],
         ),
+        (
+            [
+                _claude_user(_deliver("依頼")),
+                _claude_assistant("model-b", "low", [{"type": "text", "text": "途中で返した"}]),
+                {**_claude_user(_deliver("最後まで続けて")), "uuid": "original"},
+                {"type": "system", "subtype": "compact_boundary"},
+                {**_claude_user(_deliver("最後まで続けて")), "uuid": "copy", "copyOf": "original"},
+                _end("返した"),
+            ],
+            2,
+            ["依頼", "最後まで続けて"],
+        ),
     ],
-    ids=["steer-before-end-turn", "unobserved-end", "api-error-end", "steer-with-missing-delivery", "synthetic-after-end"],
+    ids=[
+        "steer-before-end-turn",
+        "unobserved-end",
+        "api-error-end",
+        "steer-with-missing-delivery",
+        "synthetic-after-end",
+        "kept-across-compaction",
+    ],
 )
 def test_claude_turn_boundaries_follow_observed_ends(tmp_path, entries, turn_seq, expected) -> None:
     path = tmp_path / "record.jsonl"

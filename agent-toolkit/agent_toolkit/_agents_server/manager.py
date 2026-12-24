@@ -283,6 +283,8 @@ class AgentsServerManager(manager_send.ManagerSend):
         for timer in self._retention_timers.values():
             timer.cancel()
         self._retention_timers.clear()
+        for _, check in self._recovery_checks.values():
+            check.cancel()
         # 監視・記録taskや他backendの待機が停止要求の配送を妨げないよう、先に全backendを開始する。
         backend_tasks = [asyncio.create_task(backend.close()) for backend in tuple(self._backends.values())]
         errors: list[Exception] = []

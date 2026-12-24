@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 import shlex
 
-lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, is_unknown_word
+lazy from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, extract_bash_invocations, is_unknown_word
 lazy from agent_toolkit._common.heredocs import heredoc_bodies, mask_heredoc_bodies
+lazy from agent_toolkit._common.shell_cwd import CwdResolution, bash_invocation_cwds
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.notice_text import BACKUP_COPY_OUTSIDE_TEMP
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
@@ -47,22 +49,27 @@ def _destination(tokens: tuple[str, ...]) -> str | None:
     return operands[-1] if len(operands) >= 2 else None
 
 
-def _is_backup_outside_temp(path: str) -> bool:
+def _is_backup_outside_temp(path: str, position: CwdResolution) -> bool:
     if is_unknown_word(path):
         # 変数の値が一時領域を指すかを読めないため、案内どおりの操作まで警告しない。  # pyfltr: allow-comment
         return False
     name = path.rstrip("/").rsplit("/", 1)[-1]
     if not _BACKUP_NAME.search(name):
         return False
+    if not path.startswith(("/", STATIC_UNKNOWN)):
+        if position.unresolved_expression is not None:
+            # 移動先を読めない相対パスは、変数の書込先と同じく警告しない。  # pyfltr: allow-comment
+            return False
+        path = os.path.normpath(f"{position.path}/{path}") if position.resolved else path
     return "managed-temp" not in re.split(r"[/\\]", path)
 
 
-def _local_backup_copy(command: str) -> bool:
-    for invocation in extract_bash_invocations(command):
+def _local_backup_copy(command: str, cwd: str = "") -> bool:
+    for invocation, position in bash_invocation_cwds(command, cwd):
         tokens = invocation.variable_tokens
         if not tokens or pathlib.PurePosixPath(tokens[0]).name not in _COPY_COMMANDS:
             continue
-        if (destination := _destination(tokens)) is not None and _is_backup_outside_temp(destination):
+        if (destination := _destination(tokens)) is not None and _is_backup_outside_temp(destination, position):
             return True
     return False
 
@@ -143,6 +150,6 @@ def _remote_scripts(command: str, cwd: str) -> list[str]:
 
 
 def _warn_backup_copy_outside_temp(command: str, cwd: str = "") -> str | None:
-    if _local_backup_copy(command) or any(_local_backup_copy(script) for script in _remote_scripts(command, cwd)):
+    if _local_backup_copy(command, cwd) or any(_local_backup_copy(script) for script in _remote_scripts(command, cwd)):
         return _llm_notice(BACKUP_COPY_OUTSIDE_TEMP, tag=_WARN_TAG, subject=command)
     return None

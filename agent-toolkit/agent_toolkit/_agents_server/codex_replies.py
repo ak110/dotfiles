@@ -492,4 +492,4 @@ class CodexRepliesMixin:
 
     @staticmethod
     def _capture_result(session: SessionState) -> codex_types.CapturedResult:
-        return typing.cast(codex_types.CapturedResult, session.previous_result())
+        return session.previous_result()

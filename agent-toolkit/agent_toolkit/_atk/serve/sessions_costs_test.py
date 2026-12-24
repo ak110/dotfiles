@@ -14,6 +14,7 @@ import typing
 import pytest
 
 from agent_toolkit._atk.serve import sessions, sessions_models
+from agent_toolkit._common import model_pricing
 from agent_toolkit._testing import session_tree
 from agent_toolkit._testing.serve_sessions_support import _claude_record, _codex_record, _context, _start_warmer, _wait_until
 
@@ -190,7 +191,14 @@ def test_cost_with_unresolved_descendant_is_recalculated_each_time(
     assert context.state.family_costs.get(parent) is None
 
 
-def test_saved_unpriced_sol_is_recalculated_without_record_changes(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize(
+    "saved",
+    [{"version": sessions._session_costs._CACHE_VERSION}, {"version": 1, "price_table": model_pricing.PRICE_TABLE_ID}],
+    ids=["old-prices", "old-version"],
+)
+def test_outdated_saved_cost_is_recalculated_without_record_changes(
+    tmp_path: pathlib.Path, saved: dict[str, typing.Any]
+) -> None:
     record = _codex_record(tmp_path)
     with record.open("a", encoding="utf-8") as stream:
         for entry in [
@@ -203,7 +211,7 @@ def test_saved_unpriced_sol_is_recalculated_without_record_changes(tmp_path: pat
     cache.parent.mkdir(parents=True)
     old_cost = {"estimated_usd": None, "known_usd": 0, "unknown_responses": 1, "pricing": {"as_of": "2026-11-11"}}
     family = {"stamps": sessions._session_costs.family_stamps([record]), "cost": old_cost}
-    cache.write_text(json.dumps({"version": 1, "families": {str(record): family}}), encoding="utf-8")
+    cache.write_text(json.dumps({**saved, "families": {str(record): family}}), encoding="utf-8")
 
     cost = sessions.read_local_cost(_context(tmp_path, state_dir=state_dir), "codex", str(record))
     assert cost["estimated_usd"] == pytest.approx(0.002)

@@ -18,6 +18,8 @@ from agent_toolkit._agents_server import (
     mcp_tools,
     runner,
     runner_client,
+    runner_manager,
+    runner_requests,
     runner_wait,
     session_handoff,
     state,
@@ -118,13 +120,13 @@ async def test_kill_guides_what_to_do_with_the_returned_result(
     receipt: bool,
 ) -> None:
     result = {"status": "completed", "agent_message": message, "error": error}
-    interrupt = runner.RunnerManager.kill
+    interrupt = runner_manager.RunnerManager.kill
 
-    async def kill(self: runner.RunnerManager, *arguments: Any, **options: Any) -> Any:
+    async def kill(self: runner_manager.RunnerManager, *arguments: Any, **options: Any) -> Any:
         await interrupt(self, *arguments, **options)
         return result
 
-    monkeypatch.setattr(runner.RunnerManager, "kill", kill)
+    monkeypatch.setattr(runner_manager.RunnerManager, "kill", kill)
     async with conversation(tmp_path, monkeypatch):
         started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="scope-review")
         answer = await mcp_tools.kill(started["session_id"])
@@ -468,7 +470,7 @@ async def test_failed_handoff_returns_to_the_previous_conversation(
     place.release.set()
     unavailable: set[str] = {"claude-session-2"}
     monkeypatch.setattr(
-        runner.RunnerManager,
+        runner_manager.RunnerManager,
         "_unavailable_reason",
         lambda _self, session: "usage limit" if session.session_id in unavailable else None,
     )
@@ -584,7 +586,7 @@ async def test_first_save_of_a_conversation_waits_for_the_disk(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """会話ができてから起動の成立を記録するまでの間に、周回の保存が先に会話のIDを残す。  pyfltr: allow-comment"""
-    monkeypatch.setattr(runner, "SAVE_SECONDS", 0.0)
+    monkeypatch.setattr(runner_requests, "SAVE_SECONDS", 0.0)
     saved: list[bool] = []
     update = agents_db.update
 
@@ -593,16 +595,16 @@ async def test_first_save_of_a_conversation_waits_for_the_disk(
         if options.get("conv_id") is not None:
             saved.append(synced)
 
-    started = runner.RunnerManager._save_started_session
+    started = runner_manager.RunnerManager._save_started_session
 
-    async def after_periodic_saves(self: runner.RunnerManager, session: state.SessionState) -> Any:
+    async def after_periodic_saves(self: runner_manager.RunnerManager, session: state.SessionState) -> Any:
         await until(lambda: bool(saved))
         session.touch()
         await until(lambda: len(saved) > 1)
         return await started(self, session)
 
     monkeypatch.setattr(agents_db, "update", record)
-    monkeypatch.setattr(runner.RunnerManager, "_save_started_session", after_periodic_saves)
+    monkeypatch.setattr(runner_manager.RunnerManager, "_save_started_session", after_periodic_saves)
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
         assert saved[:2] == [True, False]

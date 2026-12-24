@@ -41,6 +41,8 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加の指示を送るか�
 
 応答の`delivery`:
 - `steered`: 実行中のturnへ届いた。既読は示さず、長いコマンドの実行中はturnの区切りまで届かない。
+  読まれる前にturnが終わるか止まった時は、同じ会話へ1回だけ渡し直す。
+  渡せないまま終わった時だけ、未配送の通知が届く。
 - `queued`: 預かった。今のturnの終了の後、預かった順に1つの次のturnとして渡す。
 - `reply_started`: 新しいturnを始めた。
 - `reply_handoff_required`・`reply_failed`・`reply_ambiguous`: 応答の`next_action`に従う。

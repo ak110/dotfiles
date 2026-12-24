@@ -74,6 +74,8 @@ class ManagerBase:
         self._resume_locks: dict[str, asyncio.Lock] = {}
         self._backends: dict[str, backends.Backend] = {}
         self._auto_resume_in_flight: set[str] = set()
+        self._recovery_checks: dict[str, tuple[float, asyncio.Task[None]]] = {}
+        """解除待ちの会話ごとの、枠の回復を最後に確かめ始めた時刻と、その処理。  pyfltr: allow-comment"""
         self._retention_timers: dict[str, asyncio.TimerHandle] = {}
         self._resource_release_tasks: dict[str, asyncio.Task[None]] = {}
         self._active_sends: dict[str, set[asyncio.Task[Any]]] = {}

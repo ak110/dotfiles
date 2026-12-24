@@ -281,6 +281,17 @@ def test_each_change_of_a_window_starts_one_review(tmp_path: Path, change):
     assert not usage_control.review_due()
 
 
+def test_an_observation_saved_before_the_rejection_field_starts_a_review(tmp_path: Path):
+    """旧版が保存した行が残るホストで、見直しが始まらなかった（2026-12-24）。  pyfltr: allow-comment"""
+    _seed()
+    _reached()
+    submit(tmp_path, usage_control.claim())
+    _reached(percent=100)
+    with usage_observation._database(usage_observation.state_dir()) as db:
+        db.execute("UPDATE latest SET payload=json_remove(payload, '$.window.rejected')")
+    assert usage_control.review_due()
+
+
 def test_recovery_starts_a_review_without_a_new_observation(tmp_path: Path, monkeypatch):
     _seed()
     _reached(percent=100, resets_in=600)

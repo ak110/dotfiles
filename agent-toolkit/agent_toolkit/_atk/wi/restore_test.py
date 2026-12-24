@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from agent_toolkit._atk.wi import attachments, batch, bulk_sync, mutations, sync, uwi, uwi_thread
+from agent_toolkit._atk.wi import attachments, batch, bulk_sync, mutations, restore, sync, uwi, uwi_thread
+from agent_toolkit._atk.wi.mutations import targets
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import wi_archive
 from agent_toolkit._common.next_action import ActionableError
@@ -80,6 +81,88 @@ def test_reject_overwrite(notes: Path) -> None:
         mutations.transition_entries(notes, action="hold", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL)
     assert path.read_text(encoding="utf-8") == "未保存"
     assert _AWI in wi_archive.records(notes)
+
+
+@pytest.mark.parametrize("length", [0, 20, None], ids=["empty", "part", "whole"])
+def test_reopen_after_interruption(notes: Path, length: int | None) -> None:
+    """元のパスへ書いた直後に終わった再開を、次の再開が引き継ぐ。  pyfltr: allow-comment"""
+    path = notes / "2026/01" / _AWI
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_TEXT.encode()[:length])
+    mutations.transition_entries(notes, action="return-to-inbox", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL)
+    assert set(wi_archive.records(notes)) == {_UWI}
+    text = path.read_text(encoding="utf-8")
+    assert "state: inbox" in text and "元の本文" in text
+    assert not git_output(notes, "status", "--porcelain")
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_commit_after_interruption_keeps_one_place(notes: Path, edited: bool) -> None:
+    """再開の途中で終わった後の`atk wi commit`は、同じWIをファイルと台帳の両方に保存しない。  pyfltr: allow-comment"""
+    path = notes / "2026/01" / _AWI
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = _TEXT.replace("adopted", "inbox") if edited else _TEXT
+    path.write_text(text, encoding="utf-8")
+    targets.commit_entries(notes)
+    assert path.exists() == edited
+    assert set(wi_archive.records(notes)) == ({_UWI} if edited else {_AWI, _UWI})
+    assert not git_output(notes, "status", "--porcelain")
+
+
+class _Killed(BaseException):
+    """強制終了の代わりに、後始末を持たない所で操作を終わらせる。  pyfltr: allow-comment"""
+
+
+@pytest.fixture(name="interrupted", params=["edited", "ledger"])
+def _interrupted(notes: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """AWIの再開を、元のパスの本文を書き換えた後か、台帳を書いた後に終わらせる。  pyfltr: allow-comment"""
+
+    def kill(*_args: object, **_kwargs: object) -> None:
+        raise _Killed
+
+    target = (restore.Restoration, "changes") if request.param == "edited" else (sync, "commit_and_push")
+    with monkeypatch.context() as patch, pytest.raises(_Killed):
+        patch.setattr(*target, kill)
+        mutations.transition_entries(
+            notes, action="return-to-inbox", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL
+        )
+    assert "state: inbox" in (notes / "2026/01" / _AWI).read_text(encoding="utf-8")
+    assert (_AWI in wi_archive.records(notes)) == (request.param == "edited")
+    return notes
+
+
+def test_next_operation_saves_the_interrupted_one(interrupted: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """書き終えた後・commitの前に終わった再開を、同じ月の別のWIへの返信が保存し、返信も通る。  pyfltr: allow-comment"""
+    assert uwi.answer_uwi(interrupted, filename=_UWI, answer="追伸", storage=_LOCAL)
+    warning = capsys.readouterr().err
+    assert _AWI in warning and "次の操作: " in warning
+    assert not wi_archive.records(interrupted)
+    assert not git_output(interrupted, "status", "--porcelain")
+    assert "state: inbox" in git_output(interrupted, "show", f"HEAD:2026/01/{_AWI}")
+    assert "追伸" in git_output(interrupted, "show", f"HEAD:2026/01/{_UWI}")
+
+
+def test_same_item_after_interruption_is_named(interrupted: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """途中で終わったWIをもう一度再開すると、保存したことと次の操作が分かる。  pyfltr: allow-comment"""
+    with pytest.raises(SystemExit):
+        mutations.transition_entries(
+            interrupted, action="return-to-inbox", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL
+        )
+    message = capsys.readouterr().err
+    assert f"保存した: {_AWI}" in message and "atk wi show" in message
+    assert set(wi_archive.records(interrupted)) == {_UWI}
+    assert "state: inbox" in git_output(interrupted, "show", f"HEAD:2026/01/{_AWI}")
+    assert not git_output(interrupted, "status", "--porcelain")
+
+
+def test_unrelated_edit_is_not_saved_by_an_operation(notes: Path) -> None:
+    """人が未保存で編集しているWIは、同じ月の別のWIの再開で保存しない。  pyfltr: allow-comment"""
+    other = notes / "2026/01/20260101-120000-003.md"
+    other.write_text(_TEXT, encoding="utf-8")
+    commit_all(notes, "追加")
+    other.write_text(_TEXT + "編集中", encoding="utf-8")
+    mutations.transition_entries(notes, action="hold", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL)
+    assert git_output(notes, "status", "--porcelain").split() == ["M", f"2026/01/{other.name}"]
 
 
 def test_batch_name_conflict(notes: Path) -> None:

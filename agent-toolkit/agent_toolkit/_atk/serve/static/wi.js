@@ -1,4 +1,4 @@
-import {initializePush} from "./wi_push.js";
+import {initializePush, recheckPush} from "./wi_push.js";
 import {
   beginUserListOperation, cancelSearchTimer, clearFilters, enableNotifications, endUserListOperation,
   isCurrentUserListOperation, loadBranchRegistry, loadEntries, loadTargetRepos, movePage, prepareOtherLists, refreshKnownEntries,
@@ -67,7 +67,7 @@ async function synchronizeAndLoad() {
       if (!isCurrentUserListOperation(operation)) return;
       await loadEntries({announce: true, timing});
       if (!isCurrentUserListOperation(operation)) return;
-      if (syncFailure) setGlobalError(`${syncFailure.outcomeUnknown ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`, 'sync');
+      if (syncFailure) setGlobalError(`${syncFailure.outcomeUnknown || syncFailure.message.includes('Git同期に失敗しました') ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`, 'sync');
     }));
   } finally {
     endUserListOperation(operation);
@@ -323,6 +323,7 @@ function subscribeEvents() {
         });
         return;
       }
+      void recheckPush();
       void initialization.then(async () => {
         await reloadFromExternalChange('reconnect');
         byId('connection-status').dataset.connected = 'true';
@@ -335,6 +336,7 @@ function subscribeEvents() {
     changed: (event) => {
       void initialization.then(() => reloadFromExternalChange('sse', event));
     },
+    'web-push': () => { void recheckPush(); },
     'sync-error': () => {
       syncFailures += 1;
       if (syncFailures >= 2) setUpdateError('wi', 'sync', 'WIを同期できません。', synchronizeAndLoad);

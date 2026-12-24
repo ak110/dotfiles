@@ -118,7 +118,9 @@ def conversations(bounds: Bounds) -> dict[str, Any]:
                             key = (
                                 product,
                                 stamp,
-                                row.get("uuid") or str(row.get("payload", row.get("message", row.get("attachment")))),
+                                row.get("copyOf")
+                                or row.get("uuid")
+                                or str(row.get("payload", row.get("message", row.get("attachment")))),
                             )
                             if key not in inputs:
                                 inputs.add(key)

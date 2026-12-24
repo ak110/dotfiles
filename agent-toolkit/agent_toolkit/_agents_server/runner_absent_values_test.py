@@ -7,7 +7,14 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import manager_send, manager_start_lifecycle, mcp_tools, runner, runner_client, steward
+from agent_toolkit._agents_server import (
+    manager_send,
+    manager_start_lifecycle,
+    mcp_tools,
+    runner_client,
+    runner_manager,
+    steward,
+)
 from agent_toolkit._common import agents_db
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import Place, conversation, ended, start_explore, until
@@ -116,7 +123,7 @@ async def test_absent_values_are_named_in_every_text_the_run_hands_over(monkeypa
 
     monkeypatch.setattr(manager_send.ManagerSend, "_deliver_message", take)
     monkeypatch.setattr(manager_start_lifecycle.ManagerStartLifecycle, "_start_until_initialized", take)
-    manager = object.__new__(runner.RunnerManager)
+    manager = object.__new__(runner_manager.RunnerManager)
     manager._agent_id, manager.request_id, manager.absent, manager._absent_logged = "a2-test", None, (_NAME,), False  # noqa: SLF001
     for engine in ("codex", "claude"):
         await manager._start_until_initialized(engine, "始める")  # noqa: SLF001

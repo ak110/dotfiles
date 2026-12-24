@@ -16,9 +16,7 @@ lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import commit_hook_environment, delegated_session, message_format, send_delivery_ids
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
-lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, heredoc_substitution_commands
-lazy from agent_toolkit._common.shell_segments import extract_execution_segments
-lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command, strip_redirections
+lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import (
     delivered_repost_gate,
@@ -52,7 +50,7 @@ lazy from agent_toolkit._hooks.notice_text import (
     USER_OUTPUT_MAIN_ONLY,
 )
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
-lazy from agent_toolkit._hooks.pretooluse import gh_content, user_facing_checks
+lazy from agent_toolkit._hooks.pretooluse import gh_content, setting_changes, user_facing_checks
 lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_SEND_TOOLS,
     _AGENTS_SERVER_TOOL_NAMES,
@@ -198,10 +196,13 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         command = tool_input.get("command")
         if isinstance(command, str) and (block := _check_subagent_kill(payload, command)):
             return Decision(block=block)
-        shell = _decide_bash_tool(payload, tool_input, session_id, is_codex=is_codex) if tool_name == "Bash" else Decision()
+        if tool_name == "Bash":
+            shell = _decide_bash_tool(payload, tool_input, session_id, is_codex=is_codex)
+        else:
+            shell = _decide_gh_posts(str(command or ""), str(payload.get("cwd") or ""), powershell=True)
         if shell.block is not None:
             return shell
-        if isinstance(command, str) and (message := check_shared_stash_creation(command)):
+        if isinstance(command, str) and (message := check_shared_stash_creation(command, str(payload.get("cwd") or ""))):
             shell = dataclasses.replace(shell, notices=(*shell.notices, message))
         if isinstance(command, str):
             return _decide_model_settings(payload, command, session_id, shell, is_codex=is_codex)
@@ -261,35 +262,14 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
     return Decision(allow=True)
 
 
-def _model_setting_writes(command: str, *, bash: bool = False) -> list[tuple[str, ...]]:
-    segments = (
-        [invocation.segment for invocation in extract_bash_invocations(command)]
-        if bash
-        else extract_execution_segments(command)
-    )
-    writes: list[tuple[str, ...]] = []
-    for segment in segments:
-        tokens = segment.tokens
-        if not segment.resolved or not tokens or not is_atk_command(tokens) or tokens[1:2] != ("config",):
-            continue
-        arguments = strip_redirections(tokens[2:])
-        if arguments[:1] == ("update",) and "--help" not in arguments and "-h" not in arguments:
-            operation = config_approvals.update_operation(command) if len(segments) == 1 else None
-            if operation is None or config_approvals.protects_update(operation):
-                writes.append(arguments)
-        elif config_approvals.protects_arguments(arguments):
-            writes.append(arguments)
-    return writes
-
-
 def _decide_model_settings(payload: dict, command: str, session_id: str, shell: Decision, *, is_codex: bool) -> Decision:
-    writes = _model_setting_writes(command)
-    substituted = any(_model_setting_writes(source, bash=True) for source in heredoc_substitution_commands(command))
-    if not writes and not substituted:
+    changes = setting_changes.protected_changes(command, powershell=payload.get("tool_name") == "PowerShell")
+    if not changes:
         return shell
+    writes = changes.writes
     tool_use_id = payload.get("tool_use_id")
     if (
-        not substituted
+        not changes.substituted
         and len(writes) == 1
         and (
             approved := config_approvals.consume_for_command(
@@ -303,8 +283,9 @@ def _decide_model_settings(payload: dict, command: str, session_id: str, shell: 
         return dataclasses.replace(
             shell, allow=True, context=f"UWI {approved}でユーザーが承認した接続・課金の設定の変更と一致したため通す。"
         )
-    guidance = config_approvals.pace_release_guidance(writes)
-    if is_codex or delegated_session.is_delegated(os.environ):
+    guidance = config_approvals.pace_release_guidance(writes) + config_approvals.unread_key_guidance(writes)
+    # Antigravityのhookは確認を出す応答を持たないため、確認に答える人がいない実行と同じく止める。  # pyfltr: allow-comment
+    if is_codex or is_antigravity_payload(payload) or delegated_session.is_delegated(os.environ):
         return Decision(
             block=Check.AUTHORITY.explain(
                 "接続・課金の設定または一時指定の変更には、ユーザーの承認が要ります。" + guidance + config_approvals.NEXT_ACTION
@@ -362,21 +343,22 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     drive_letter_path_warning = _warn_windows_drive_letter_path(command, is_codex=is_codex)
     if drive_letter_path_warning is not None:
         warnings.append(drive_letter_path_warning)
-    if "gh" in command:
-        refusal, notice = gh_content.check_posts(command, cwd)
-        if refusal:
-            return Decision(
-                block=_block_notice(refusal, fix="指摘された箇所を一般的な表現に直してください。", check=Check.SECRET)
-            )
-        if notice:
-            warnings.append(
-                _llm_notice(
-                    notice,
-                    tag=_WARN_TAG,
-                    fix="設定画面で非公開の語の一覧を確認してください。",
-                )
-            )
+    posts = _decide_gh_posts(command, cwd)
+    if posts.block:
+        return posts
+    warnings.extend(posts.notices)
     return Decision(notices=tuple(warnings))
+
+
+def _decide_gh_posts(command: str, cwd: str, *, powershell: bool = False) -> Decision:
+    if "gh" not in command:
+        return Decision()
+    refusal, notice = gh_content.check_posts(command, cwd, powershell=powershell)
+    if refusal:
+        return Decision(block=_block_notice(refusal, fix="指摘された箇所を一般的な表現に直してください。", check=Check.SECRET))
+    if notice:
+        return Decision(notices=(_llm_notice(notice, tag=_WARN_TAG),))
+    return Decision()
 
 
 def _decide_edit_tool(tool_name: str, tool_input: dict, cwd: str) -> Decision:
