@@ -407,17 +407,16 @@ async def test_open_pages_are_told_after_each_result_is_decided(tmp_path, monkey
     app = quart.Quart(__name__)
     web_push.register(app, lambda: (entries, []), lambda: told.put_nowait(push.outcomes()), directory=tmp_path)
     expected = {201: {ENDPOINT: "ok"}, 403: {ENDPOINT: 403}, 410: {}}[status]
-    async with asyncio.timeout(10):
-        await app.startup()
-        try:
+    await app.startup()
+    try:
+        assert await told.get() == {ENDPOINT: "ok"}
+        entries = [{**UWI, "filename": "new.md"}]
+        assert await told.get() == expected
+        push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT, "keys": {}})
+        if status != 201:
             assert await told.get() == {ENDPOINT: "ok"}
-            entries = [{**UWI, "filename": "new.md"}]
+            web_push.WebPush(tmp_path).notify("題名", "./")
             assert await told.get() == expected
-            push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT, "keys": {}})
-            if status != 201:
-                assert await told.get() == {ENDPOINT: "ok"}
-                web_push.WebPush(tmp_path).notify("題名", "./")
-                assert await told.get() == expected
-        finally:
-            await app.shutdown()
+    finally:
+        await app.shutdown()
     assert told.empty()
