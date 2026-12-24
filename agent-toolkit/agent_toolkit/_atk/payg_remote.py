@@ -79,7 +79,7 @@ def reserve(status: payg_budget.PaygBudgetStatus, amount: int, margin: int) -> s
             raise
         return nonce
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        raise payg_spending.Refused(Check.AUTHORITY.explain("登録済み代表で共有財布の仮計上を確認できない")) from exc
+        raise payg_spending.Refused(Check.AUTHORITY.explain("登録済み代表で共有財布の未計上の見込みを確認できない")) from exc
 
 
 def _issue(message: _Message) -> dict[str, Any]:

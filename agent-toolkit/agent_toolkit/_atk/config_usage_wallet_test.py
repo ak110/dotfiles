@@ -34,7 +34,7 @@ def test_usage_shows_the_estimate_of_running_turns_and_the_remaining_room(
     assert _main(tmp_path, "config", "usage") == 0
     line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 従量課金 週次予算"))
     assert "日曜0:00 JST起点" in line
-    assert "仮計上=$4.00" in line and "新しい起動に使える額=$13.00" in line, line
+    assert "未計上の見込み=$4.00" in line and "新しい起動に使える額=$13.00" in line, line
     assert spending.reserved_usd("claude") == 4.0
     assert _main(tmp_path, "config", "usage", "--json") == 0
     shown = json.loads(capsys.readouterr().out)["payg_budget"]["claude"]

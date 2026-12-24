@@ -134,7 +134,6 @@ class _Row:
     ended_at: float | None
     closed_at: float | None
     outcome: str | None
-    turn: str
     actual: int | None
     estimate: int | None
     model: str
@@ -271,7 +270,7 @@ class Spending:
         rows = [
             _Row(**dict(row))
             for row in db.execute(
-                "SELECT request, session_id, started_at, ended_at, closed_at, outcome, turn, actual, estimate, model, role,"
+                "SELECT request, session_id, started_at, ended_at, closed_at, outcome, actual, estimate, model, role,"
                 " (SELECT MIN(later.started_at) FROM payg_turn later WHERE later.session_id=payg_turn.session_id"
                 "   AND later.started_at>payg_turn.started_at) AS following,"
                 " (SELECT COALESCE(SUM(amount), 0) FROM payg_recorded WHERE payg_recorded.request=payg_turn.request"
@@ -372,12 +371,15 @@ class Spending:
                 begun = payg_budget.week_start_jst(datetime.datetime.fromtimestamp(row.started_at, datetime.UTC))
                 row.closed_at = (begun + datetime.timedelta(days=7)).timestamp()
         if row.ended_at is None and row.session_id is not None:
-            ends = (self._completion(row.session_id, engine, row.turn, row.started_at), row.following, row.closed_at)
+            ends = (self._completion(row.session_id, engine, row.started_at), row.following, row.closed_at)
             row.ended_at = min((end for end in ends if end is not None and end <= now), default=None)
         elif row.ended_at is None and row.closed_at is not None and row.closed_at <= now:
             row.ended_at = row.closed_at
 
-    def _completion(self, session_id: str, engine: str, turn: str, started_at: float) -> float | None:
+    def _completion(self, session_id: str, engine: str, started_at: float) -> float | None:
+        """異常終了と追送の仕事は、担当のDBに残るturnの名前が起動時と違う。会話は1つずつ仕事をするため、時刻だけで決める。
+        pyfltr: allow-comment(判断の理由)
+        """
         try:
             resolution = session_registry.resolve_conversation(
                 session_id, state_root=self._state_root, include_recorded_at=True
@@ -389,7 +391,6 @@ class Spending:
                 resolution.phase is session_registry.Phase.ENDED
                 and info is not None
                 and info.engine == ("agy" if engine == "gemini" else engine)
-                and turn in {str(info.turn_seq), f"turn-{info.turn_seq}", info.turn_id}
             ):
                 timestamp = info.session_updated_at or resolution.recorded_at
             else:
@@ -711,7 +712,7 @@ def _refusal(status: payg_budget.PaygBudgetStatus, balance: Balance, estimate: f
     reserved = f"オーケストレーターの取り置き${reserve:.2f}、" if reserve else ""
     return (
         f"{status.engine}の使用額・動いている仕事の見込み・今回の見込みと余裕の合計が週予算を超える"
-        f"（使用額${balance.used_usd:.2f}、仮計上${balance.held_usd:.2f}、"
+        f"（使用額${balance.used_usd:.2f}、未計上の見込み${balance.held_usd:.2f}、"
         f"今回の見込み${estimate:.2f}、反映遅れの余裕${status.margin_usd:.2f}、{reserved}週予算{budget}）"
     )
 

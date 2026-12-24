@@ -269,8 +269,10 @@ def test_no_independent_issuance_for_shared_or_unknown_wallet(tmp_path, clock, f
         local.open(dataclasses.replace(_status(), account="solo"), launch=host, turn="1", model="sonnet", role="delegate")
 
 
-@pytest.mark.parametrize(("seq", "detail", "expected"), [(1, True, 0), (2, True, 10), (1, False, 10)])
-def test_restart_requires_completion_of_same_turn_and_charges(spending, clock, tmp_path, monkeypatch, seq, detail, expected):
+@pytest.mark.parametrize(("seq", "detail", "expected"), [(1, True, 0), (2, True, 0), (1, False, 10)])
+def test_restart_settles_a_completed_conversation_only_with_its_charges(
+    spending, clock, tmp_path, monkeypatch, seq, detail, expected
+):
     _fixed_estimates(monkeypatch, spending, {"ten": 10})
     spending.open(_status(), launch="s", turn="1", model="ten", role="delegate", session_id="s")
     clock.now += datetime.timedelta(seconds=30)
@@ -291,7 +293,18 @@ def test_restart_requires_completion_of_same_turn_and_charges(spending, clock, t
     assert restarted.reserved_usd("claude") == pytest.approx(expected, abs=0.01)
 
 
-def test_restart_settles_a_turn_completed_after_the_conversation_moved_to_a_runner(spending, clock, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("turn", "state_name", "expected"),
+    [
+        ("2", "done", 0),
+        pytest.param("1", "done", 0, id="crashed-turn-is-recorded-under-the-next-number"),
+        pytest.param("5f0c", "done", 0, id="steered-turn-is-named-by-its-message"),
+        ("2", "active", 10),
+    ],
+)
+def test_restart_settles_a_turn_ended_after_the_conversation_moved_to_a_runner(
+    spending, clock, tmp_path, monkeypatch, turn, state_name, expected
+):
     _fixed_estimates(monkeypatch, spending, {"ten": 10})
     state = tmp_path / "state"
     legacy_registry.publish(
@@ -317,13 +330,14 @@ def test_restart_settles_a_turn_completed_after_the_conversation_moved_to_a_runn
             cwd=str(tmp_path),
             plugin_root="/",
         )
-    spending.open(_status(), launch="s", turn="2", model="ten", role="delegate", session_id="s")
+        connection.execute("UPDATE agents SET state=?", (state_name,))
+    spending.open(_status(), launch="s", turn=turn, model="ten", role="delegate", session_id="s")
     clock.now += datetime.timedelta(seconds=30)
     _answer(monkeypatch, clock, lambda _session: 0.004)
     restarted = payg_spending.Spending(tmp_path / "wallet", "host-a", clock=clock, state_root=state)
     restarted.refresh("claude")
     clock.now += datetime.timedelta(days=7)
-    assert restarted.reserved_usd("claude") == 0
+    assert restarted.reserved_usd("claude") == pytest.approx(expected, abs=0.01)
 
 
 def test_local_retry_checks_current_capacity(spending, monkeypatch):
@@ -638,7 +652,7 @@ def test_start_is_allowed_exactly_while_the_shown_room_covers_it(
     assert spending.fits(status, "ten", "delegate") and not spending.fits(status, "over", "delegate")
     with pytest.raises(payg_spending.Refused) as refused:
         _open(spending, "over", "over", budget=used + 10.0)
-    for part in ("使用額$", "仮計上$0.00", "今回の見込み$10.01", "週予算$"):
+    for part in ("使用額$", "未計上の見込み$0.00", "今回の見込み$10.01", "週予算$"):
         assert part in str(refused.value)
     _open(spending, "ten", "fits", budget=used + 10.0)
     assert not spending.fits(status, "ten", "delegate")

@@ -28,10 +28,9 @@ def _payg_reservation_text(budget: payg_budget.PaygBudgetStatus) -> str:
     try:
         reserved = payg_spending.default().reserved_usd(budget.engine) + budget.peer_reserved_usd
     except OSError, ValueError:
-        return "、仮計上=取得不明"
+        return "、未計上の見込み=取得不明"
     available = max(0.0, (budget.remaining_usd or 0.0) - reserved - budget.margin_usd)
-    qualification = "（仮計上は動いている仕事の見込み額のうち、まだ記録にない分）" if reserved > 0 else ""
-    return f"、仮計上=${reserved:.2f}、新しい起動に使える額=${available:.2f}{qualification}"
+    return f"、未計上の見込み=${reserved:.2f}、新しい起動に使える額=${available:.2f}"
 
 
 MODEL_ORDER_POLICY = "上書きのない工程は期間配分の判断に任せ、判断がなければ移行時の初回候補を使う。"
