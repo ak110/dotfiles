@@ -100,7 +100,7 @@ def _notice(kept: list[Backup], first_notice: datetime.datetime | None) -> str:
         actions.append(
             f"未コミット変更の写しは git stash show -p --include-untracked {stash} で確認し、"
             f"作業ツリーにない内容があれば git stash apply {stash} で取り出し"
-            f"（同じ名前のファイルがあって戻らない未追跡ファイルは git show '{stash}^3:<ファイル名>'）、"
+            f'（同じ名前のファイルがあって戻らない未追跡ファイルは git show "{stash}^3:<ファイル名>"）、'
             f"なければ atk worktree-stash drop {stash} で削除する"
         )
     if branch is not None:

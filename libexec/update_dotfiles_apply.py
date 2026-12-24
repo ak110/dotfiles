@@ -157,7 +157,7 @@ def _report_changes(branch: str, recovery_branch: str, ref: str) -> None:
     left = "、".join(path for path in (same_names or "").split("\0") if path)
     by_hand = (
         f"ただし{left}は、更新で同じ名前のファイルが加わったため、このコマンドでは戻りません。"
-        f"`git show '{ref}^3:<ファイル名>'`で自分の内容を取り出し、更新後のファイルと合わせてください。"
+        f'`git show "{ref}^3:<ファイル名>"`で自分の内容を取り出し、更新後のファイルと合わせてください。'
         if left
         else ""
     )
