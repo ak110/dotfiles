@@ -406,3 +406,30 @@ def test_account_setting_saved_from_a_stale_clone_keeps_other_hosts_values(clone
         "codex:key-a": {"codex_auto_reset": "true"},
         "codex:key-b": {"codex_future_guard": "false", "codex_auto_reset": "false"},
     }
+
+
+def test_repository_settings_replaced_by_another_host_are_not_reported_as_saved(
+    clones, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, notes, other = clones
+    relative = "atk-extra/app.json"
+    original = wi_sync.push_pending_commits
+
+    def overtaken(repository: pathlib.Path) -> int | None:
+        monkeypatch.setattr(wi_sync, "push_pending_commits", original)
+        (other / relative).parent.mkdir()
+        (other / relative).write_text('{"mode": "other"}\n', encoding="utf-8")
+        git_repository.commit_all(other, "change on other")
+        git_repository.run_git(other, "push", "--quiet")
+        return original(repository)
+
+    monkeypatch.setattr(wi_sync, "push_pending_commits", overtaken)
+    (notes / relative).parent.mkdir()
+    with pytest.raises(ActionableError, match="成立していない"):
+        config_shared_migration.update_shared_settings(
+            notes / relative,
+            lambda _current: {"mode": "mine"},
+            read_values=lambda path: json.loads(path.read_text(encoding="utf-8")) if path.exists() else {},
+            notes_root=notes,
+        )
+    assert json.loads((notes / relative).read_text(encoding="utf-8")) == {"mode": "other"}

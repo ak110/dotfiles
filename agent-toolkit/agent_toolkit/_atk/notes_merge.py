@@ -30,6 +30,7 @@ OTHER_COPIES_ACTION = (
     f"`{OTHER_COPIES}/<ID>/`の下の写しと、同じ名前の元のファイルを比べ、要る内容を元のファイルへ移して写しを消し、"
     "`atk wi commit`を実行してください"
 )
+RESTORED_ACTION = "残した内容を読み、不要ならもう一度削除してください"
 _FILE = "100644"
 _SETTINGS = config_settings.SHARED_SETTINGS_FILENAME
 
@@ -40,6 +41,7 @@ class Replayed:
     copies: dict[str, list[str]] = dataclasses.field(default_factory=dict)
     displaced: dict[str, str] = dataclasses.field(default_factory=dict)
     others: list[str] = dataclasses.field(default_factory=list)
+    restored: list[str] = dataclasses.field(default_factory=list)
     kept_settings: list[str] = dataclasses.field(default_factory=list)
 
     def report(self) -> None:
@@ -50,6 +52,11 @@ class Replayed:
                 f"{filename}は別の場所での変更と重なったため、片方の版を添付に残した: {'、'.join(copies)}。"
                 "ほかのWIの同期は続けた",
                 next_action=conflict_copy.next_action(filename),
+            )
+        if self.restored:
+            outcome.report_warning(
+                f"削除と、別の場所での変更が重なったため、変更された版を残した: {'、'.join(self.restored)}",
+                next_action=RESTORED_ACTION,
             )
         if self.others:
             outcome.report_warning(
@@ -151,7 +158,7 @@ class _Merge:
         return self._result
 
     def _archived_months(self) -> set[str]:
-        theirs, mine = ({archive_merge.month_of(path) for path in changes} for changes in (self._theirs, self._mine))
+        theirs, mine = ({_month(path) for path in changes} for changes in (self._theirs, self._mine))
         changed = self._theirs.keys() | self._mine.keys()
         return {month for month in theirs & mine if month is not None and archive_merge.ledger(month) in changed}
 
@@ -169,6 +176,10 @@ class _Merge:
             return local
         if local is None or upstream is None:
             self._restore_attachments(stem, from_upstream=local is None)
+            if self._report is not None and old is not None:
+                self._keep_copy(stem, old, "deleted.md")
+                if local is None:
+                    self._report.displaced[f"{stem}.md"] = conflict_copy.next_action(f"{stem}.md")
             return upstream if local is None else local
         read = functools.partial(_read, self._notes)
         base = None if old is None else read(old)
@@ -215,6 +226,10 @@ class _Merge:
         old, upstream, local = self._versions(path)
         if upstream is None or local is None:
             self._result[path] = upstream or local
+            if self._report is not None:
+                self._report.restored.append(path)
+                if local is None:
+                    self._report.displaced[path] = RESTORED_ACTION
             return
         if "160000" in (upstream.mode, local.mode):
             return
@@ -248,6 +263,14 @@ class _Merge:
         path = conflict_copy.copy_path(stem, oid, name)
         self._result[path] = Blob(_FILE, oid)
         self._report.copies.setdefault(f"{stem}.md", []).append(path.rsplit("/", 1)[-1])
+
+
+def _month(path: str) -> str | None:
+    """添付だけの変更も、別の側の退避と重なれば、本文の置き場所を1つに決める必要がある。 pyfltr: allow-comment(判断の理由)"""
+    if (match := _ATTACHMENT.fullmatch(path)) is None:
+        return archive_merge.month_of(path)
+    stem = match["stem"]
+    return archive_merge.month_of(f"{stem[:4]}/{stem[4:6]}/{stem}.md")
 
 
 def _attached(changes: _Changes) -> set[str]:

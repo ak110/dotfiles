@@ -110,6 +110,19 @@ def test_changes_made_before_receiving_the_archive(clones: tuple[Path, Path], sy
     assert archive.bodies(first, records(first))[_name(3)] == _awi(3)
 
 
+def test_attachment_added_beside_the_archive_leaves_one_place(clones: tuple[Path, Path]) -> None:
+    first, second = clones
+    folder = second / "attachments" / _name(1).removesuffix(".md")
+    folder.mkdir(parents=True)
+    (folder / "note.txt").write_text("後からの添付", encoding="utf-8")
+    commit_all(second, "添付")
+    assert archive_writer.run(first, _NOW)
+    _worker(second)
+
+    _assert_shared(first, second)
+    assert (first / folder.relative_to(second) / "note.txt").read_text(encoding="utf-8") == "後からの添付"
+
+
 def test_reopen_is_not_written_into_a_similar_new_item(clones: tuple[Path, Path]) -> None:
     first, second = clones
     assert archive_writer.run(first, _NOW)

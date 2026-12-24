@@ -617,7 +617,7 @@ def commit_and_push(
     _SYNC_ATTEMPT.sync_attempted = True
     if skip_push:
         return 0
-    with _undisplaced(paths):
+    with undisplaced(paths):
         return push_fn(private_notes)
 
 
@@ -627,7 +627,7 @@ def _owners(paths: Iterable[str]) -> set[str]:
 
 
 @contextlib.contextmanager
-def _undisplaced(paths: Iterable[str]) -> Generator[None]:
+def undisplaced(paths: Iterable[str]) -> Generator[None]:
     """送信の間に別の場所の変更と重なり、今回の変更が写しへ移ったら、操作の成功として返さない。
     pyfltr: allow-comment(判断の理由)
     """
@@ -635,7 +635,7 @@ def _undisplaced(paths: Iterable[str]) -> Generator[None]:
     yield
     if lost := sorted(_owners(paths) & _SYNC_ATTEMPT.displaced.keys()):
         raise _next_action.ActionableError(
-            f"別の場所での変更と重なり、今回の変更は共有先で成立していない: {'、'.join(lost)}（変更後の版は写しに残した）",
+            f"別の場所での変更と重なり、今回の変更は共有先で成立していない: {'、'.join(lost)}",
             next_action="。".join(dict.fromkeys(_SYNC_ATTEMPT.displaced[name] for name in lost))
             + "。その後、要る操作をやり直す",
         )

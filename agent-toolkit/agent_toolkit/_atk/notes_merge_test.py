@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import config_settings, git_sync
+from agent_toolkit._atk import config_settings, git_sync, lane_integration_steps
 from agent_toolkit._atk.wi import (
     background_sync,
     conflict_copy,
@@ -283,6 +283,22 @@ def test_change_beside_removal_keeps_every_attachment(clones: _Clones, remover: 
     assert "消した側が見ていない追記" in _item(first)[1]
     for name in ("history.md", "spec.txt"):
         assert _attachment(first, _AWI, name).read_text(encoding="utf-8") == f"{name}の中身\n"
+    assert [copy.endswith("-deleted.md") for copy in conflict_copy.pending(first, _AWI)] == [True]
+
+
+def test_removal_overtaken_while_sending_reports_failure(clones: _Clones, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = clones
+
+    def overtake() -> None:
+        _edit(first, _append("先に届いた追記"))
+        sync.synchronize(first)
+
+    _push_before_commit(monkeypatch, git_sync, "commit_and_push", overtake)
+    with pytest.raises(ActionableError, match=_AWI):
+        mutations.transition_entries(
+            second, action="remove", filenames=[_AWI], now=_NOW, storage=sync.DEFAULT_STORAGE, force=True
+        )
+    assert "先に届いた追記" in _item(second)[1]
 
 
 def test_attachments_of_one_name_are_both_kept_and_named(clones: _Clones, capsys: pytest.CaptureFixture[str]) -> None:
@@ -327,6 +343,25 @@ def test_adoption_overtaken_while_sending_reports_failure(clones: _Clones, monke
 
     _settle(first, second)
     assert _item(first)[0] == "processing" and "先に届いた追記" in _item(first)[1]
+
+
+def test_resumed_integration_does_not_finish_an_adoption_undone_by_a_change_elsewhere(
+    clones: _Clones, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    first, second = clones
+    _adopt(second)
+    _edit(first, _append("先に届いた追記"))
+    sync.synchronize(first)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(second))
+    state: dict[str, Any] = {"completed": [], "results": {}}
+    record = {"record_path": str(tmp_path / "lane.json")}
+
+    with pytest.raises(lane_integration_steps.IntegrationStepError, match="成立していない"):
+        lane_integration_steps.integration_command(
+            record, state, f"wis:{_AWI}:0", ["atk", "wi", "adopt", _AWI], second, timeout=None
+        )
+
+    assert not state["completed"] and _item(second)[0] == "processing"
 
 
 def test_guarded_change_overtaken_while_sending_leaves_nothing(clones: _Clones) -> None:

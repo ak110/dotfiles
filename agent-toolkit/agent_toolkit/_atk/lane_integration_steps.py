@@ -174,13 +174,13 @@ def _already_in_state(key: str, argv: list[str]) -> bool:
 
 
 def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typing.Any], key: str) -> None:
-    from agent_toolkit._atk import git_sync_diagnostics  # noqa: PLC0415
+    from agent_toolkit._atk import git_sync, git_sync_diagnostics  # noqa: PLC0415
     from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415
     from agent_toolkit._atk.wi import sync as wi_sync  # noqa: PLC0415
 
     notes = _private_notes.default_private_notes()
     try:
-        with background_sync.exclusive(notes), wi_sync.repo_lock(notes):
+        with background_sync.exclusive(notes), wi_sync.repo_lock(notes), git_sync.undisplaced([key.split(":")[1]]):
             wi_sync.push_pending_commits(notes)
         background_sync.explicit_sync_finished(notes)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, git_sync_diagnostics.GitSyncError) as error:

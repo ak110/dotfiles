@@ -121,7 +121,8 @@ def next_action(filename: str) -> str:
     return (
         f"`atk wi show {filename}`の本文と、添付の写しを両方読む。写しにだけある内容で要るものを"
         "`atk wi edit`（UWIは`atk wi reply`）で本文へ足してから、"
-        f"`atk wi detach {filename} <写しの名前>`で写しを外す"
+        f"`atk wi detach {filename} <写しの名前>`で写しを外す。"
+        "`-deleted.md`の写しは、別の場所で消したWIの元の版で、WIが要らなければもう一度消す"
     )
 
 
