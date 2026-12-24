@@ -24,9 +24,6 @@ import {
 import {
   enterDecision, enterEdit, enterUserComment, reloadEditFromLatest
 } from "./wi_detail_inputs.js";
-import {
-  syncPriorityButton
-} from "./wi_detail_view.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
   changeCreateKind, clearCreateTargetError, closeCreateDialog, createEntry, openCreateDialog, storeCreateDraft, updateCreateBranchChoices,
@@ -257,7 +254,7 @@ function bindEvents() {
   byId('merge-pending-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('cooldown-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('priority-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('priority-select').addEventListener('change', () => { syncPriorityButton(); syncDetailMutationAvailability(); });
+  byId('priority-select').addEventListener('change', syncDetailMutationAvailability);
   byId('priority-button').addEventListener('click', () => { void changePriority(); });
   byId('search-input').addEventListener('compositionstart', () => {
     wiState.searchComposing = true;
