@@ -16,6 +16,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _open_question,
     _wait_connected,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [
@@ -211,6 +212,7 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_global_error_can_be_closed_and_redisplayed_on_narrow_screen(
     browser_harness: _BrowserHarness,
@@ -290,6 +292,7 @@ _NOTICE_REACH_SCRIPT = """button => {
 }"""
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize(
     ("width", "height", "long_error"),

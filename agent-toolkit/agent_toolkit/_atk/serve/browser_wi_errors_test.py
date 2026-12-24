@@ -29,6 +29,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_read_retry,
     _wait_wi_initial_load,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 from agent_toolkit._testing.wi_sync_workers import _sync_workers as _sync_workers
 
@@ -37,6 +38,7 @@ pytestmark = [
 ]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_global_error_closed_during_sync_restores_refresh_focus(
     browser_harness: _BrowserHarness,
@@ -261,6 +263,7 @@ async def test_work_item_warnings_identify_storage_state_and_file(screen_harness
     await playwright.async_api.expect(warnings).to_contain_text(f"WI / browser-test / {notes_root}")
 
 
+@routed_responses
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
@@ -280,6 +283,7 @@ async def test_work_item_list_failure_names_server_and_operation(screen_harness:
     await playwright.async_api.expect(notice).to_contain_text("browser-testで「atk serve」が動いているか確かめてください。")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_detail_retry_preserves_unsaved_input(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -325,6 +329,7 @@ async def test_detail_retry_preserves_unsaved_input(browser_harness: _BrowserHar
     await expect(field).to_have_value("編集途中の本文")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_shared_failure_notice_has_one_sentence_and_one_action(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -338,6 +343,7 @@ async def test_shared_failure_notice_has_one_sentence_and_one_action(screen_harn
     await playwright.async_api.expect(notice.get_by_role("button", name="再取得")).to_have_count(1)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_normal_detail_deleted_after_retry_clears_common_notice(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page

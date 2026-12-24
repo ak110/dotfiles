@@ -17,10 +17,12 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize(
     "expected",
@@ -185,6 +187,7 @@ async def test_settings_search_and_unsaved_value_survives_leaving(
     await expect(editor.get_by_label("browser-test", exact=True)).to_have_value("draft-host")
 
 
+@routed_responses
 @pytest.mark.parametrize("same_shared", [True, False])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_shared_setting_has_one_common_row_and_saves_locally(
@@ -300,6 +303,7 @@ async def test_retrying_a_failed_host_keeps_editing_in_another_item(
     await expect(failures.get_by_role("button", name="再取得")).to_have_count(1)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_focus_moves_to_the_common_row_when_a_peer_row_is_merged(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path

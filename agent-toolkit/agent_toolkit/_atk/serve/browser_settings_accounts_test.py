@@ -18,6 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -123,6 +124,7 @@ async def test_shared_budget_field_shows_every_host_name(
     await _screenshot(page, f"budget-names-{width}")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_draft_moves_into_the_shared_field_when_a_host_arrives_later(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

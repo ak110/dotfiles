@@ -26,6 +26,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_connected,
     _wait_read_retry,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [
     pytest.mark.browser,
@@ -70,6 +71,7 @@ async def test_browser_tabs_share_event_streams_and_transfer_ownership(screen_ha
         await second.close()
 
 
+@pytest.mark.plain_transport("Service Workerを使えないhttpのアドレスで開く。暗号化すると、画面の代わりに案内が出る")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_browser_tabs_can_open_work_item_links_on_plain_http(screen_harness: _ScreenHarness) -> None:
     first = screen_harness.page
@@ -89,6 +91,7 @@ async def test_browser_tabs_can_open_work_item_links_on_plain_http(screen_harnes
         await second.close()
 
 
+@routed_responses
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
@@ -125,6 +128,7 @@ async def test_initial_screen_acquisition_is_consumed_before_observation(
     await _resynchronize_visible(page, "wi")
 
 
+@routed_responses
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
@@ -198,6 +202,7 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
     assert {path: _request_count(harness, path) for path in paths} == before
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_switching_reuses_a_delayed_background_request(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -236,6 +241,7 @@ async def test_switching_reuses_a_delayed_background_request(screen_harness: _Sc
     assert _request_count(screen_harness, path) == 2
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_initial_screen_request_does_not_block_other_screen_prefetch(
     screen_harness: _ScreenHarness,
@@ -343,6 +349,7 @@ async def test_visible_tab_and_bfcache_restore_resynchronize_screens(screen_harn
     )
 
 
+@routed_responses
 @pytest.mark.parametrize(
     ("screen", "endpoint", "resolved"),
     [
@@ -381,6 +388,7 @@ async def test_read_recovery_does_not_offer_an_action_after_one_failure(
     await playwright.async_api.expect(status).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.5, reason="読み込みの失敗か遅れと、その後の操作を実サーバーとブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("motion", ["no-preference", "reduce"])
@@ -407,6 +415,7 @@ async def test_controls_accept_presses_only_after_scripts_load(
     await expect(page.locator("[data-starting]")).to_have_count(0)
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.5, reason="読み込みの失敗か遅れと、その後の操作を実サーバーとブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_screen_whose_script_failed_is_not_pressable(screen_harness: _ScreenHarness) -> None:

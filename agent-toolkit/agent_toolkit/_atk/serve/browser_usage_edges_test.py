@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
@@ -149,6 +150,7 @@ async def test_antigravity_shows_forecast_and_reached_like_other_engines(
     await expect(unknown.get_by_role("progressbar")).not_to_have_attribute("data-warning", "")
 
 
+@routed_responses
 async def test_missing_usage_still_reports_only_a_current_rejection(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     now = time.time()
@@ -421,6 +423,7 @@ async def test_claude_team_and_max_reports_display_all_observed_windows(
     await expect(page.locator("#usage-attention").get_by_text("無効", exact=False)).to_have_count(0)
 
 
+@routed_responses
 async def test_refresh_keeps_keyboard_focus_while_and_after_refreshing(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -16,6 +16,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _wait_wi_initial_load,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [
@@ -88,6 +89,7 @@ async def _render_all_chips(harness: _BrowserHarness) -> playwright.async_api.Lo
     return row
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_status_cell_keeps_defined_chip_kinds_and_base_width(browser_harness: _BrowserHarness) -> None:
     row = await _render_all_chips(browser_harness)

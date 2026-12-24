@@ -15,6 +15,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_connected,
     _wait_screen_requests_consumed,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _POST_APPROVAL_UWI, _entry_path
 
 pytestmark = [
@@ -66,6 +67,7 @@ async def test_answer_save_records_whole_operation_linked_to_requests(browser_ha
     assert all(record["fetch_ms"] >= 0 and record["render_ms"] >= 0 for record in linked if "fetch_ms" in record)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_initial_load_fetches_list_once_after_subscription(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness

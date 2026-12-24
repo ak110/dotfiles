@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import math
 import pathlib
+import socket
 import sys
 import time
 from collections.abc import Callable
@@ -207,6 +209,17 @@ def _claude_credit_status() -> str:
     else:
         status = "観測の期限切れのため次の委譲で再び試します"
     return f"{status}。最後の観測: {_display_weekday_time(observed_at)}"
+
+
+def _identity_lines(metadata: dict[str, dict[str, Any]], resolve: Callable[..., str]) -> list[str]:
+    lines = [f"このホスト: {getpass.getuser()}@{socket.gethostname()}"]
+    for label, engine, payg_engine in (("Claude", "claude", "claude"), ("Codex", "codex", "codex"), ("agy", "agy", "gemini")):
+        profile = metadata.get(engine, {})
+        account = config_settings.account_identifier(engine, profile.get("account_key" if engine == "claude" else "account"))
+        identifier = "不明" if account is None else account.removeprefix(f"{engine}:")[:8]
+        name = resolve(payg_budget.account_setting_key(payg_engine)) or "未設定"
+        lines.append(f"{label}のアカウント: 識別子={identifier}、従量課金のアカウント名={name}")
+    return lines
 
 
 def _quota_report(observed: usage_observation.Snapshot, raw_windows: list[StoredWindow], failures: list[str]) -> None:
@@ -425,6 +438,8 @@ def dispatch(
         include_release_estimate=not args.json,
     )
     if not args.json:
+        for line in _identity_lines(metadata, resolve):
+            print(line)
         for line in stage_model_lines():
             print(line)
         active = _temporary_view(settings, active_only=True)

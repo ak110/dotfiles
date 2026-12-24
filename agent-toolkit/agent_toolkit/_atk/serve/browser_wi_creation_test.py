@@ -15,8 +15,10 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
+    _fetch_json,
     _wait_connected,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [
@@ -37,6 +39,7 @@ def registered_create_targets(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_work_item_hostile_html_keeps_text_without_execution_or_external_requests(
     browser_harness: _BrowserHarness,
@@ -127,9 +130,9 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
         "---\nstate: inbox\ntarget_repo: batch/repo\ntype: awi\n---\n\n一括取り込みの本文\n"
     )
     before = {path: path.read_bytes() for path in harness.root.rglob("*.md")}
-    repeated = await page.request.post(harness.base_url + "/api/entries/batch", data={"text": batch_text})
-    assert repeated.status == 201
-    assert (await repeated.json())["skipped"] == ["imported.md"]
+    status, repeated = await _fetch_json(page, "/api/entries/batch", {"text": batch_text})
+    assert status == 201
+    assert repeated["skipped"] == ["imported.md"]
     assert {path: path.read_bytes() for path in harness.root.rglob("*.md")} == before
 
     await page.get_by_role("button", name="新規追加").click()
@@ -400,6 +403,7 @@ async def test_missing_target_repo_moves_focus_to_the_registered_choices(browser
     await expect(dialog).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.usefixtures("registered_create_targets")
 async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _BrowserHarness) -> None:
@@ -422,6 +426,7 @@ async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _Br
     await page.unroute("**/api/entries", fail_create)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.usefixtures("registered_create_targets")
 async def test_create_interrupted_by_shutdown_does_not_claim_failure(browser_harness: _BrowserHarness) -> None:

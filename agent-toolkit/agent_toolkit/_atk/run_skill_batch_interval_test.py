@@ -11,7 +11,17 @@ import filelock
 import pytest
 
 from agent_toolkit import atk, hook
-from agent_toolkit._atk import managed_temp, run_script, run_skill, run_skill_batch, weekly_account, weekly_schedule
+from agent_toolkit._atk import (
+    managed_temp,
+    run_script,
+    run_skill,
+    run_skill_batch,
+    run_skill_batch_failures,
+    run_skill_batch_targets,
+    run_skill_weekly,
+    weekly_account,
+    weekly_schedule,
+)
 from agent_toolkit._atk.wi import add
 from agent_toolkit._common import (
     diagnostic_process,
@@ -19,7 +29,9 @@ from agent_toolkit._common import (
     private_notes,
     session_activity,
     session_review,
+    session_review_lines,
     session_state,
+    state_paths,
     windows_job,
 )
 from agent_toolkit._common.process_identity import ProcessIdentity
@@ -214,7 +226,7 @@ def test_meta_failure_keeps_auto_suppressed_after_interval(monkeypatch, tmp_path
         saved.append((key, message()))
         return True
 
-    monkeypatch.setattr(run_skill_batch, "_save_failure_report", save_failure)
+    monkeypatch.setattr(run_skill_batch_failures, "save_failure_report", save_failure)
 
     def execute(args):
         args.log_path = tmp_path / "meta-run.log"
@@ -239,17 +251,17 @@ def test_meta_failure_keeps_auto_suppressed_after_interval(monkeypatch, tmp_path
         assert queried == key
         return (tmp_path / "failure.md", {}) if "inbox" in states else None
 
-    monkeypatch.setattr(run_skill_batch, "_failure_entry", failure_entry)
-    assert not run_skill_batch.weekly_auto_start_due("meta", now=now)
+    monkeypatch.setattr(run_skill_batch_failures, "failure_entry", failure_entry)
+    assert not run_skill_weekly.weekly_auto_start_due("meta", now=now)
     assert session_review.auto_start_due(now=now)
 
 
 def test_auto_meta_uses_registered_worktree_from_repository_url(monkeypatch, tmp_path):
     _automatic_launch(monkeypatch, "a" * 32)
     monkeypatch.setattr(session_activity, "living_root_session_ids", frozenset)
-    monkeypatch.setattr(run_skill_batch, "_plugin_repository", lambda: "https://github.com/test/package")
+    monkeypatch.setattr(run_skill_batch_failures, "plugin_repository", lambda: "https://github.com/test/package")
     monkeypatch.setattr(
-        run_skill_batch.config_settings,
+        run_skill_weekly.config_settings,
         "repository_settings",
         lambda **_args: {"github.com/test/package": {"path": str(tmp_path)}},
     )
@@ -269,7 +281,7 @@ def test_auto_meta_uses_registered_worktree_from_repository_url(monkeypatch, tmp
 def test_auto_meta_unregistered_worktree_reports_registration_lookup(monkeypatch):
     _automatic_launch(monkeypatch, "a" * 32)
     monkeypatch.setattr(session_activity, "living_root_session_ids", frozenset)
-    monkeypatch.setattr(run_skill_batch.config_settings, "repository_settings", lambda **_args: {})
+    monkeypatch.setattr(run_skill_weekly.config_settings, "repository_settings", lambda **_args: {})
     monkeypatch.setattr(run_skill, "_dispatch_once", lambda _args: pytest.fail("起動してはならない"))
     reports = []
 
@@ -277,7 +289,7 @@ def test_auto_meta_unregistered_worktree_reports_registration_lookup(monkeypatch
         reports.append(message())
         return True
 
-    monkeypatch.setattr(run_skill_batch, "_save_failure_report", save_failure)
+    monkeypatch.setattr(run_skill_batch_failures, "save_failure_report", save_failure)
 
     with pytest.raises(SystemExit) as result:
         atk.main(["run-skill", "--args", "meta", "agent-toolkit:review-session"])
@@ -291,9 +303,9 @@ def test_auto_meta_unregistered_worktree_reports_registration_lookup(monkeypatch
 def test_auto_meta_queue_failure_records_diagnostic_and_no_log(monkeypatch, tmp_path):
     _automatic_launch(monkeypatch, "a" * 32)
     monkeypatch.setattr(session_activity, "living_root_session_ids", frozenset)
-    monkeypatch.setattr(run_skill_batch, "_plugin_repository", lambda: "https://github.com/test/package")
+    monkeypatch.setattr(run_skill_batch_failures, "plugin_repository", lambda: "https://github.com/test/package")
     monkeypatch.setattr(
-        run_skill_batch.config_settings,
+        run_skill_weekly.config_settings,
         "repository_settings",
         lambda **_args: {"github.com/test/package": {"path": str(tmp_path)}},
     )
@@ -301,7 +313,7 @@ def test_auto_meta_queue_failure_records_diagnostic_and_no_log(monkeypatch, tmp_
     def fail_queue(**_kwargs):
         raise ValueError(f"キューを読み取れない: '{tmp_path / 'private notes' / 'entry.md'}' password=test-only")
 
-    monkeypatch.setattr(run_skill_batch, "_meta_report_target", fail_queue)
+    monkeypatch.setattr(run_skill_batch_targets, "meta_report_target", fail_queue)
     monkeypatch.setattr(run_skill, "_dispatch_once", lambda _args: pytest.fail("モデルを起動してはならない"))
     reports = []
 
@@ -309,7 +321,7 @@ def test_auto_meta_queue_failure_records_diagnostic_and_no_log(monkeypatch, tmp_
         reports.append(message())
         return True
 
-    monkeypatch.setattr(run_skill_batch, "_save_failure_report", save_failure)
+    monkeypatch.setattr(run_skill_batch_failures, "save_failure_report", save_failure)
     with pytest.raises(SystemExit) as result:
         atk.main(["run-skill", "--args", "meta", "agent-toolkit:review-session"])
     assert result.value.code == 1
@@ -354,7 +366,7 @@ def test_meta_retries_unsynced_failure_report_without_rerunning(monkeypatch, man
         saved.append(key)
         return not manual
 
-    monkeypatch.setattr(run_skill_batch, "_save_failure_report", save_failure)
+    monkeypatch.setattr(run_skill_batch_failures, "save_failure_report", save_failure)
     monkeypatch.setattr(run_skill, "_dispatch_once", lambda _args: pytest.fail("起動してはならない"))
     with pytest.raises(SystemExit) as result:
         atk.main(["run-skill", "--args", "meta", "agent-toolkit:review-session"])
@@ -388,7 +400,7 @@ def test_meta_resaves_original_evidence_after_version_and_log_change(monkeypatch
         return len(report_attempts) > 1
 
     monkeypatch.setattr(run_skill, "_dispatch_once", execute)
-    monkeypatch.setattr(run_skill_batch, "_save_failure_report", save_failure)
+    monkeypatch.setattr(run_skill_batch_failures, "save_failure_report", save_failure)
     with pytest.raises(SystemExit) as result:
         atk.main(["run-skill", "--target-repo", str(tmp_path), "--args", "meta", "agent-toolkit:review-session"])
     assert result.value.code == 3
@@ -508,6 +520,26 @@ def test_public_hook_checks_six_hour_boundary(tmp_path, monkeypatch, event, elap
     )
     assert hook.main(["rules_context" if event == "SessionStart" else "session_end_cleanup"]) == 0
     assert bool(calls) is (elapsed == 21600)
+
+
+@pytest.mark.parametrize("process_loop,collected,launched", [(False, None, 0), (True, 21599, 0), (True, 21600, 1)])
+@pytest.mark.usefixtures("hosted_review")
+def test_public_hook_launches_for_process_loop_lines_without_waiting_conversations(
+    tmp_path, monkeypatch, process_loop, collected, launched
+):
+    now = 1798200000.0
+    monkeypatch.setattr("time.time", lambda: now)
+    monkeypatch.setattr(session_activity, "living_root_session_ids", frozenset)
+    if process_loop:
+        session_review.write(state_paths.state_dir() / "process-loop" / "supervisor" / "state.json", {"supervisor_id": "s"})
+        with session_review_lines.edit() as ledger:
+            ledger["collected_at"] = now - collected
+    calls = _capture_batch_launches(monkeypatch)
+    payload = {"hook_event_name": "SessionEnd", "session_id": "ended", "cwd": str(tmp_path)}
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode())))
+    assert hook.main(["session_end_cleanup"]) == 0
+    assert not session_review.pending()
+    assert len(calls) == launched
 
 
 @pytest.mark.parametrize("batch", [True, False])
@@ -670,7 +702,7 @@ def test_public_cli_skips_batch_when_other_target_cannot_be_prepared(tmp_path, m
         raise AssertionError("batch記録だけではモデルを起動しない")
 
     monkeypatch.setattr("agent_toolkit._atk.run_skill_batch._prepare", prepare)
-    monkeypatch.setattr("agent_toolkit._atk.run_skill_batch._failure", failure)
+    monkeypatch.setattr("agent_toolkit._atk.run_skill_batch_failures.fail_batch", failure)
     monkeypatch.setattr(run_skill, "_dispatch_once", unexpected)
     monkeypatch.setattr(session_activity, "review_activity", lambda *a, **k: types.SimpleNamespace(has_activity=False))
     with pytest.raises(SystemExit) as result:
@@ -766,7 +798,7 @@ def test_public_cli_concurrent_launches_create_one_run(tmp_path, monkeypatch):
         del manifest, path, kwargs
         failures.append(reason)
 
-    monkeypatch.setattr("agent_toolkit._atk.run_skill_batch._failure", failure)
+    monkeypatch.setattr("agent_toolkit._atk.run_skill_batch_failures.fail_batch", failure)
     monkeypatch.setattr(run_skill, "_dispatch_once", execute)
     monkeypatch.setattr(session_activity, "review_activity", lambda *a, **k: types.SimpleNamespace(has_activity=False))
     monkeypatch.setattr("agent_toolkit._atk.wi.repo.resolve_repo_id_or_raise", lambda *a, **k: None)
@@ -817,7 +849,7 @@ def test_public_failed_run_defers_automatic_retry_but_accepts_manual(tmp_path, m
         return 3
 
     monkeypatch.setattr("agent_toolkit._atk.run_skill_batch._prepare", prepare)
-    monkeypatch.setattr("agent_toolkit._atk.run_skill_batch._failure", failure)
+    monkeypatch.setattr("agent_toolkit._atk.run_skill_batch_failures.fail_batch", failure)
     monkeypatch.setattr(run_skill, "_dispatch_once", failed_execution)
     monkeypatch.setattr(session_activity, "review_activity", lambda *a, **k: types.SimpleNamespace(has_activity=False))
     _automatic_launch(monkeypatch, "a" * 32)

@@ -22,6 +22,8 @@ print("検証した", sys.argv[1])
 print("実行枠を待っている" * 1000, file=sys.stderr)
 if "PYTHONPATH" in os.environ:
     sys.exit("候補でなく配布版のコードを読む環境が渡った")
+if os.environ.get("AGENT_TOOLKIT_SLOT_PRIORITY") != "1":
+    sys.exit("候補の検証が、レーンの検証の後ろに並ぶ")
 sys.exit(int((tree / "code").read_text()) if (tree / "code").exists() else 0)
 """
 
@@ -220,8 +222,8 @@ def test_comment_during_verification_stops_the_push(queue: _Queue, monkeypatch: 
     queue.merge(head)
     verify = lane_merge_queue.verify
 
-    def commented(*args: Any) -> None:
-        verify(*args)
+    def commented(*args: Any, **options: Any) -> None:
+        verify(*args, **options)
         _edit_elsewhere(queue.flow, wi, lambda _data, body: f"{body}\n## ユーザーコメント\n\nやめて\n", pull=False)
 
     monkeypatch.setattr(lane_merge_queue, "verify", commented)
@@ -313,6 +315,60 @@ def test_observation_waits_after_landing(queue: _Queue) -> None:
     assert json.loads(out)["observing"] == [wi]
     data, _ = queue.wi(wi)
     assert data["state"] == "inbox" and "merge_branch" not in data and str(data["cooldown_until"]).startswith("2099")
+
+
+def _dependent_pair(queue: _Queue) -> tuple[str, str, str, str]:
+    lower = queue.add("lower", {"a": "1"})
+    base, queue.base = queue.base, lower[2]
+    upper, branch, head = queue.add("upper", {"b": "1"})
+    queue.base = base
+
+    def joined(data: dict[str, Any], body: str) -> str:
+        data["merge_branch"] = branch
+        return body.replace(lower[2], head)
+
+    _edit_elsewhere(queue.flow, lower[0], joined)
+    _depend(queue, upper, lower[0])
+    return lower[0], upper, branch, head
+
+
+def _depend(queue: _Queue, name: str, *on: str) -> None:
+    _edit_elsewhere(queue.flow, name, lambda data, body: data.update(depends_on=list(on)) or body)
+
+
+@pytest.mark.parametrize("observing", [False, True])
+def test_dependency_inside_one_branch_lands_together(queue: _Queue, observing: bool) -> None:
+    lower, upper, branch, head = _dependent_pair(queue)
+    if observing:
+        record = {"resume": "observe", "commit": head, "earliest": "2099-01-01T00:00:00+09:00"}
+        _edit_elsewhere(queue.flow, lower, lambda data, body: data.update(observation=record) or body)
+    assert lane_merge_queue.waiting_branches("github.com/test/repo", "main") == [branch]
+    queue.merge(head)
+    code, out, err = queue.land(branch)
+    assert code == 0, err
+    result = json.loads(out)
+    assert (result["adopted"], result["observing"]) == (([upper], [lower]) if observing else ([lower, upper], []))
+
+
+@pytest.mark.parametrize("wait", ["other-branch", "not-handed", "cooldown", "cycle"])
+def test_other_waits_still_hold_a_branch_with_an_inside_dependency(queue: _Queue, wait: str) -> None:
+    lower, upper, branch, _ = _dependent_pair(queue)
+    ready = []
+    if wait == "other-branch":
+        other, other_branch, _ = queue.add("other", {"c": "1"})
+        _depend(queue, upper, lower, other)
+        ready = [other_branch]
+    elif wait == "not-handed":
+        _depend(queue, lower, _add_awi(queue.flow, "other"))
+        git_repository.run_git(queue.flow.notes, "push", "--quiet", "origin", "HEAD:main")
+    elif wait == "cooldown":
+        _edit_elsewhere(queue.flow, lower, lambda data, body: data.update(cooldown_until="2099-01-01T00:00:00+09:00") or body)
+    else:
+        _depend(queue, lower, upper)
+    listed = queue.listed()
+    assert [item["branch"] for item in listed["waiting"]] == [branch]
+    assert [item["branch"] for item in listed["entries"]] == ready
+    assert lane_merge_queue.waiting_branches("github.com/test/repo", "main") == ready
 
 
 def test_repository_without_the_setting_refuses_to_land(queue: _Queue) -> None:

@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_connected,
     _wait_read_retry,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _set_entry_state, _wait_for_detail_reload_deferred
 
 pytestmark = [
@@ -161,6 +162,7 @@ async def test_delete_and_sse_completion_orders_close_owned_dialogs_once(
     await playwright.async_api.expect(page.locator("#entry-list .entry-select").first).to_be_focused()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_external_update_recovery_survives_save_and_answer_failures(
     browser_harness: _BrowserHarness,
@@ -236,6 +238,7 @@ async def test_external_update_recovery_survives_save_and_answer_failures(
     )
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_delete_confirmation_closes_on_detail_failure_and_content_conflict(
     browser_harness: _BrowserHarness,

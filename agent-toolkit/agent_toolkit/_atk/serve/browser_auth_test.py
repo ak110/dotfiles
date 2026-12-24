@@ -18,6 +18,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _hold_route,
     _serve,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -42,12 +43,12 @@ async def _add_authenticator(context: playwright.async_api.BrowserContext, page:
 
 @contextlib.asynccontextmanager
 async def _screen(
-    tmp_path: pathlib.Path, browser: playwright.async_api.Browser, *, encrypted: bool = False
+    tmp_path: pathlib.Path, browser: playwright.async_api.Browser
 ) -> AsyncGenerator[tuple[playwright.async_api.BrowserContext, playwright.async_api.Page, int]]:
     _write_entries(tmp_path)
     plans = tmp_path / "plans"
     plans.mkdir()
-    async with _serve(_browser_app(tmp_path, plans, encrypted_transport=encrypted), browser) as (context, page, port):
+    async with _serve(_browser_app(tmp_path, plans), browser) as (context, page, port):
         await _add_authenticator(context, page)
         yield context, page, port
 
@@ -179,7 +180,7 @@ async def test_address_url_points_to_localhost(browser: playwright.async_api.Bro
 @pytest.mark.cpu_limit(2.0, reason="暗号化した通信に重ねたログインを実サーバーとブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_login_works_over_encrypted_transport(browser: playwright.async_api.Browser, tmp_path: pathlib.Path) -> None:
-    async with _screen(tmp_path, browser, encrypted=True) as (_context, page, port):
+    async with _screen(tmp_path, browser) as (_context, page, port):
         card = await _open_settings(page, port)
         await _register(card, "端末")
         await _require_login(page)
@@ -199,6 +200,7 @@ async def test_login_works_over_encrypted_transport(browser: playwright.async_ap
         await playwright.async_api.expect(page.locator("#entry-list")).to_contain_text("編集対象の本文")
 
 
+@routed_responses
 @pytest.mark.cpu_limit(2.0, reason="2つの幅で削除と登録の失敗を実サーバーとブラウザーで描く。")
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("size", [(1280, 800), (320, 640)])
@@ -266,6 +268,7 @@ async def test_failures_are_readable_where_the_action_was(
             assert text["width"] > form["width"] * 0.8 and abs(text["x"] - form["x"]) < 2
 
 
+@pytest.mark.plain_transport("Service Workerを使えないhttpのアドレスで開く。暗号化すると、画面の代わりに案内が出る")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_other_address_shows_the_registered_host(browser: playwright.async_api.Browser, tmp_path: pathlib.Path) -> None:
     async with _screen(tmp_path, browser) as (_context, page, port):
@@ -283,6 +286,7 @@ async def test_other_address_shows_the_registered_host(browser: playwright.async
         await playwright.async_api.expect(page.locator("#login-recovery")).to_be_visible()
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.5, reason="登録からログインまでを実サーバーとブラウザーで通す。")
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("motion", ["no-preference", "reduce"])
@@ -309,6 +313,7 @@ async def test_login_button_accepts_presses_only_after_scripts_load(
         await _sign_in(page)
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.5, reason="読み込みの失敗か遅れと、その後の操作を実サーバーとブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("script", ["login.js", "passkey.js"])

@@ -7,6 +7,7 @@ import typing
 import pytest
 
 from pytools import rename
+from pytools._internal import file_ops
 
 
 class TestRename:
@@ -149,7 +150,7 @@ class TestCollisionAndScope:
     def test_case_only_rename_is_not_a_collision(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         source = tmp_path / "foo.txt"
         source.touch()
-        monkeypatch.setattr(rename.os.path, "lexists", lambda _path: True)
+        monkeypatch.setattr(file_ops, "is_missing", lambda _path: False)
         monkeypatch.setattr(pathlib.Path, "samefile", lambda _self, _other: True)
 
         assert self._run_main(monkeypatch, "foo", "Foo", str(source)) == 0
@@ -250,3 +251,16 @@ class TestExitCode:
 
         assert self._run_main(monkeypatch, "-f", str(pf), "-t", str(target)) == 0
         assert (target / "bar_a.txt").exists()
+
+    def test_pattern_file_form_exit_code_one_on_collision(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        target = tmp_path / "target"
+        target.mkdir()
+        for number in ("1", "2"):
+            (target / f"img{number}.txt").write_text(number, encoding="utf-8")
+        pf = tmp_path / "rules.txt"
+        pf.write_text("\\d\t\n", encoding="utf-8")
+
+        assert self._run_main(monkeypatch, "-f", str(pf), "-t", str(target)) == 1
+        assert sorted(path.read_text(encoding="utf-8") for path in target.iterdir()) == ["1", "2"]

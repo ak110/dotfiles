@@ -2,11 +2,10 @@
 
 import argparse
 import logging
-import os
 import pathlib
-import shutil
 import sys
 
+from pytools._internal import common, file_ops
 from pytools._internal.cli import enable_completion, setup_logging
 
 logger = logging.getLogger(__name__)
@@ -26,38 +25,19 @@ def main() -> None:
 
 
 def move_dir(src_dir: pathlib.Path, dest_dir: pathlib.Path) -> int:
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    failures = 0
-    for p in list(src_dir.iterdir()):
-        target = dest_dir / p.name
-        try:
-            if p.is_dir() and not p.is_symlink() and not p.is_junction():
-                failures += move_dir(p, target)
-                continue
-            if os.path.lexists(target):
-                failures += 1
-                logger.warning(
-                    "移動先に同名の項目があるためスキップ: %s -> %s。両方を保持します。"
-                    "内容を比較し、不要な方を削除してから再実行してください。",
-                    p,
-                    target,
-                )
-                continue
-            shutil.move(p, target)
-            logger.info(p)
-        except OSError:
-            failures += 1
-            logger.warning(
-                (
-                    f"Error: {p}。"
-                    f"この項目をスキップして後続項目を処理します。"
-                    f"移動元と移動先の権限・使用中のアプリを確認して再実行してください。"
-                ),
-                exc_info=True,
-            )
-    if not failures:
-        src_dir.rmdir()
-    return failures
+    failures = file_ops.Failures()
+    with failures.keep_going(src_dir):
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        for p in file_ops.scan(src_dir, failures, recursive=False):
+            with failures.keep_going(p):
+                if p.is_dir() and not common.is_link_like(p):
+                    failures.count += move_dir(p, dest_dir / p.name)
+                    continue
+                file_ops.move(p, dest_dir / p.name)
+                logger.info(p)
+        if not failures.count:
+            src_dir.rmdir()
+    return failures.count
 
 
 if __name__ == "__main__":

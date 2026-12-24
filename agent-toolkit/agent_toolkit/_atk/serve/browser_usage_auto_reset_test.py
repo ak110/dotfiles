@@ -18,6 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
@@ -120,6 +121,7 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
     await expect(group.get_by_role("heading")).to_have_text("codex:codex-shared")
 
 
+@routed_responses
 @pytest.mark.parametrize("peer_value", ["false", "true"])
 async def test_shared_account_shows_each_known_origin_without_another_editor(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, peer_value: str
@@ -231,6 +233,7 @@ async def test_settings_target_only_the_selected_account(
     assert json.loads(config.resolve_mutable_setting("account_settings")) == {}
 
 
+@routed_responses
 async def test_deleted_account_setting_shows_the_default_before_the_host_is_read_again(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

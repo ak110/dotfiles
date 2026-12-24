@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _open_filters,
     _wait_connected,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _DETAIL_MUTATION_CASES,
     _FREE_FORM_UWI,
@@ -35,6 +36,7 @@ pytestmark = [
 ]
 
 
+@routed_responses
 @pytest.mark.parametrize("action,label", [("adopt", "採用"), ("reject", "却下")])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_cancel_decision_keeps_the_work_item_and_restores_focus(
@@ -62,6 +64,7 @@ async def test_cancel_decision_keeps_the_work_item_and_restores_focus(
     assert entry.read_text(encoding="utf-8") == content
 
 
+@routed_responses
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
@@ -155,6 +158,7 @@ async def test_pending_edit_and_closed_delete_route_results(browser_harness: _Br
     assert harness.operations.remove_calls == 1
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_edit_success_does_not_depend_on_auxiliary_detail_get(
     browser_harness: _BrowserHarness,
@@ -185,6 +189,7 @@ async def test_edit_success_does_not_depend_on_auxiliary_detail_get(
     await page.unroute("**/api/entries/awi.md", fail_detail_get)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("case_name", list(_DETAIL_MUTATION_CASES))
 async def test_detail_mutation_self_write_does_not_warn(browser_harness: _BrowserHarness, case_name: str) -> None:
@@ -255,6 +260,7 @@ async def test_detail_mutation_self_write_does_not_warn(browser_harness: _Browse
         await page.locator('.entry-select[data-key="target.md"]').wait_for(state="visible")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize(
     ("mode_button", "field", "submit", "failure"),
@@ -315,6 +321,7 @@ async def _detail_conflict(harness: _BrowserHarness, mode_button: str | None, fi
     assert path.read_text(encoding="utf-8") == _FREE_FORM_UWI.replace("方針はどうするか？", "他プロセスが変えた質問")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_edit_conflict_cancel_shows_the_latest_content_and_keeps_the_draft(browser_harness: _BrowserHarness) -> None:
     await _detail_conflict(browser_harness, "#edit-button", "#edit-content", "#save-entry-button", "を保存できませんでした。")
@@ -335,6 +342,7 @@ async def test_edit_conflict_cancel_shows_the_latest_content_and_keeps_the_draft
     await playwright.async_api.expect(detail.locator("#detail-alert")).to_contain_text("外部で項目が更新されました。")
 
 
+@routed_responses
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844), (320, 480)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_edit_conflict_recovery_preserves_saved_input_and_external_change(
@@ -471,6 +479,7 @@ async def test_answer_rebase_in_progress_shows_recovery(
     assert "解消後に保存する回答" in _entry_path(harness.root, "question.md").read_text(encoding="utf-8")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_save_failure_message_stays_at_scrolled_dialog_top(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -514,6 +523,7 @@ async def test_save_failure_message_stays_at_scrolled_dialog_top(browser_harness
     await page.unroute("**/api/entries/long-entry.md", fail_save)
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.0, reason="隔離サーバーで応答切断と再読込を一つのブラウザーで検証する。")
 @pytest.mark.parametrize("operation", ["save", "answer", "user-comment"])
 @pytest.mark.parametrize("recovery", ["reload", "retry", "retry-unsent", "watch-during", "watch-after"])

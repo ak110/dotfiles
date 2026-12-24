@@ -9,6 +9,7 @@ import typing
 lazy from agent_toolkit._common import agents_db, state_paths
 
 LAUNCHER_KEY = "launcher_session_id"
+SUPERVISOR_LABEL = "オーケストレーター"
 
 _SESSION_ID_PATTERN = re.compile(r"[0-9A-Za-z_-]+")
 

@@ -13,7 +13,14 @@ import types
 import filelock
 import pytest
 
-from agent_toolkit._atk import run_script, run_skill_batch, run_skill_batch_hook, weekly_schedule
+from agent_toolkit._atk import (
+    run_script,
+    run_skill_batch,
+    run_skill_batch_failures,
+    run_skill_batch_hook,
+    run_skill_weekly,
+    weekly_schedule,
+)
 from agent_toolkit._atk.wi import add, add_reports, layout, sync, uwi
 from agent_toolkit._common import atomic_file, display_time, session_activity, session_review
 from agent_toolkit._testing import git_repository
@@ -136,7 +143,7 @@ def test_hook_disabled_records_and_announces_pending(tmp_path, monkeypatch) -> N
 
 def _request_batch_start(tmp_path, monkeypatch, spawn) -> None:
     monkeypatch.setattr(weekly_schedule, "latest_scheduled_slot", lambda _now: None)
-    monkeypatch.setattr(run_skill_batch.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: "example.com/team/repo")
+    monkeypatch.setattr(run_skill_weekly.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: "example.com/team/repo")
     monkeypatch.setattr(session_activity, "host_process", object)
     monkeypatch.setattr(run_skill_batch_hook.windows_job, "start_independent_process", spawn)
     run_skill_batch_hook.hook_request(
@@ -180,7 +187,7 @@ def test_hook_launches_existing_cli_as_an_independent_process(tmp_path, monkeypa
 def test_hook_cli_resolves_package_without_editable_install(tmp_path, monkeypatch, event, host) -> None:
     monkeypatch.setenv("PYTHONPATH", sysconfig.get_path("purelib"))
     _target(tmp_path, "main")
-    monkeypatch.setattr(run_skill_batch.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: "example.com/team/repo")
+    monkeypatch.setattr(run_skill_weekly.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: "example.com/team/repo")
     monkeypatch.setattr(session_activity, "host_process", object)
     original_popen = subprocess.Popen
     results = []
@@ -259,7 +266,7 @@ def test_batch_prepares_all_and_commits_scope_after_one_report(tmp_path, monkeyp
     notes = _notes()
     plugin = tmp_path / "cached-plugin"
     plugin.mkdir()
-    monkeypatch.setattr(run_skill_batch, "PLUGIN_ROOT", plugin)
+    monkeypatch.setattr(run_skill_batch_failures, "PLUGIN_ROOT", plugin)
     _target(tmp_path, "one")
     _target(tmp_path, "two")
     for name in ("one", "two"):

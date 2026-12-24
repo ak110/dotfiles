@@ -20,6 +20,20 @@ from agent_toolkit._testing import git_repository
         (["agents", "send_message", "--schema"], ["agents", "send-message", "--schema"]),
         (["run-script", "--help"], ["run-script", "--help"]),
         (["wi", "grep", "wait-ci"], ["wi", "grep", "wait-ci"]),
+        (["wi", "list", "--grep", "-語", "--state=all"], ["wi", "grep", "--regexp=-語", "--state=all"]),
+        (["wi", "list", "--state=all", "--grep=語"], ["wi", "grep", "--regexp=語", "--state=all"]),
+        (["wi", "list", "--grep"], ["wi", "list", "--grep"]),
+        (["wi", "list", "20261225-022021-261.md"], ["wi", "show", "20261225-022021-261.md"]),
+        (["wi", "list", "--skip-pull", "20261225-022021-261"], ["wi", "show", "--skip-pull", "20261225-022021-261"]),
+        (
+            ["wi", "list", "--staleness-for", "20261225-022021-261.md"],
+            ["wi", "list", "--staleness-for", "20261225-022021-261.md"],
+        ),
+        (["config", "show", "remote_hosts"], ["config", "get", "remote_hosts"]),
+        (["config", "remote_hosts"], ["config", "get", "remote_hosts"]),
+        (["config", "repositories"], ["config", "get", "repositories"]),
+        (["config", "show"], ["config", "show"]),
+        (["config", "set", "remote_hosts", "a"], ["config", "set", "remote_hosts", "a"]),
         ([], []),
     ],
 )
@@ -40,6 +54,7 @@ def test_aliases_never_hide_a_command_and_never_change_state_under_another_name(
     commands = _commands(atk._build_parser())
     scripts = {(*prefix, name) for prefix in argv_aliases.SCRIPT_PREFIXES for name in run_script.SCRIPT_PATHS}
     assert not commands & (scripts | argv_aliases.ALIASES.keys())
+    assert all(argv_aliases.resolve(list(command)) == list(command) for command in commands)
     for guessed, actual in argv_aliases.ALIASES.items():
         assert actual in commands
         spelling_only = [word.replace("_", "-") for word in guessed] == list(actual)

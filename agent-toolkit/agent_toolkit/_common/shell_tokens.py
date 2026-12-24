@@ -123,7 +123,8 @@ def split_words(text: str) -> list[ShellWord]:
 ATK_POSIX = "atk"
 ATK_POWERSHELL = "atk.ps1"
 ATK_BATCH = "atk.cmd"
-ATK_LAUNCHER_NAMES = (ATK_POSIX, ATK_POWERSHELL, ATK_BATCH, "atk.py")
+ATK_EXECUTABLE = "atk.exe"
+ATK_LAUNCHER_NAMES = (ATK_POSIX, ATK_POWERSHELL, ATK_BATCH, ATK_EXECUTABLE, "atk.py")
 ATK_SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 
 
