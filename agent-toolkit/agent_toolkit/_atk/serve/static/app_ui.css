@@ -229,7 +229,7 @@
   .ui-disclosure-row-body :is(p, ul) { margin: 0; }
   @media (width <= 48rem) {
     .ui-disclosure-row > summary { row-gap: var(--space-1); }
-    /* 開閉の印の幅（文字の大きさの半分）と、印の後ろの間隔の分だけ字下げする。 pyfltr: allow-comment */
+    /* 開閉の印の幅と、印の後ろの間隔の分だけ字下げする。 pyfltr: allow-comment */
     .ui-disclosure-row > summary > .ui-disclosure-row-line { padding-inline-start: calc(var(--space-3) + var(--disclosure-mark-size)); }
     .ui-disclosure-row-body { padding-inline-start: var(--space-2); }
   }
@@ -253,8 +253,8 @@
      文の左端を前の行とそろえる時は、data-marker="end"で文の後ろに置く。 */
   summary { list-style: none; cursor: pointer; }
   summary::-webkit-details-marker { display: none; }
-  summary:not([data-marker="end"])::before,
-  summary[data-marker="end"]::after {
+  :where(summary:not([data-marker="end"]))::before,
+  :where(summary[data-marker="end"])::after {
     display: inline-block;
     box-sizing: border-box;
     flex: none;
