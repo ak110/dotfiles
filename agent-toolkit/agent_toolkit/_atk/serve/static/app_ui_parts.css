@@ -572,8 +572,8 @@
   }
   .pane-item-meta > :last-child { flex: none; }
 
-  /* アイコンだけの操作。名前は吹き出し（data-tooltip）で示し、ポインターの無い端末では名前を並べて出す。
-     pyfltr: allow-comment(判断の理由) */
+  /* アイコンだけの操作。名前は吹き出し（data-tooltip）とaria-labelで示す。スマホでも、名前が
+     見出しの行を占めて邪魔になるので並べない（20261224-204314-269.md）。 pyfltr: allow-comment(判断の理由) */
   .browse-icon-action {
     display: inline-grid;
     place-items: center;
@@ -622,25 +622,6 @@
     font-size: var(--font-size-secondary);
     white-space: normal;
     content: attr(data-tooltip);
-  }
-  @media (hover: none) {
-    :is(button, a).browse-icon-action[data-tooltip] {
-      display: inline-flex;
-      inline-size: auto;
-      gap: var(--space-1);
-      padding-inline: var(--space-2);
-    }
-    .browse-icon-action[data-tooltip]::after { content: attr(data-tooltip); }
-    /* 一覧の行と読む操作の帯・先頭へ末尾へは並ぶ数が多いため、名前を並べずアイコンのまま置く。
-       pyfltr: allow-comment(判断の理由) */
-    .browse-workspace .browse-icon-action:is(.session-tree-toggle, .reading-tools button, .reading-matches button, .ui-actions > .ui-actions > button) {
-      display: inline-grid;
-      inline-size: var(--control-height);
-      padding: 0;
-    }
-    .browse-workspace .browse-icon-action:is(.session-tree-toggle, .reading-tools button, .reading-matches button, .ui-actions > .ui-actions > button)::after {
-      content: none;
-    }
   }
 
   /* チェックボックスとその名前の組。 pyfltr: allow-comment(判断の理由) */
