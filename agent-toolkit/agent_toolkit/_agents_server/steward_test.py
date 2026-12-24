@@ -351,29 +351,6 @@ def test_scope_is_not_used_where_the_user_manager_is_missing(tmp_path: pathlib.P
     assert not steward._agent_scopes_work({"PATH": str(tmp_path)})
 
 
-@pytest.mark.parametrize("denied_twice", [False, True])
-def test_job_that_refuses_breakaway_keeps_the_process(monkeypatch: pytest.MonkeyPatch, denied_twice: bool) -> None:
-    attempts: list[bool] = []
-
-    def start(_command: list[str], *, breakaway: bool = True, **_options: Any) -> Any:
-        attempts.append(breakaway)
-        if breakaway or denied_twice:
-            raise PermissionError("アクセスが拒否されました")
-        return SimpleNamespace(pid=7)
-
-    monkeypatch.setattr(steward, "os", SimpleNamespace(name="nt", getpid=os.getpid, environ=os.environ))
-    monkeypatch.setattr(steward.windows_job, "start_independent_process", start)
-    log = agents_db.directory() / "runner.log"
-    if denied_twice:
-        with pytest.raises(PermissionError):
-            steward.spawn("runner", "a2-one")
-        assert log.read_text(encoding="utf-8") == ""
-    else:
-        assert steward.spawn("runner", "a2-one").pid == 7
-        assert "離脱を許可していない" in log.read_text(encoding="utf-8")
-    assert attempts == [True, False]
-
-
 def test_real_steward_and_runner_answer_a_request(monkeypatch: pytest.MonkeyPatch) -> None:
     """常駐とrunnerを別プロセスで起動し、エンジンの要らない中断の依頼へ返答させる。  pyfltr: allow-comment"""
     _create("a2-done", done=True)

@@ -8,6 +8,7 @@ import math
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import typing
 import urllib.request
@@ -51,6 +52,35 @@ def configured(repo: pathlib.Path, event: str = "WorktreeCreate") -> bool:
     return bool(_hooks(repo, event))
 
 
+def _command_line(hook: dict[str, typing.Any], *, windows: bool) -> list[str]:
+    """command hookを、Claude Codeと同じシェルで動かす命令を返す。  pyfltr: allow-comment
+
+    同じ設定をClaude Codeも実行する。Windowsの既定はGit Bashで、見つからなければPowerShellになる
+    （https://code.claude.com/docs/en/hooks 、2026-12-24に確認）。
+    """
+    command = hook["command"]
+    powershell = hook.get("shell") == "powershell"
+    if windows and not powershell:
+        if (bash := _git_bash()) is not None:
+            return [str(bash), "-c", command]
+        powershell = True
+    if powershell:
+        return [shutil.which("pwsh") or "powershell", "-NoProfile", "-NonInteractive", "-Command", command]
+    return ["sh", "-c", command]
+
+
+def _git_bash() -> pathlib.Path | None:
+    if configured_path := os.environ.get("CLAUDE_CODE_GIT_BASH_PATH"):
+        return pathlib.Path(configured_path)
+    if (git := shutil.which("git")) is None:
+        return None
+    result = process_tree.run_with_timeout(
+        [git, "--exec-path"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, check=False
+    )
+    candidates = (parent / "bin" / "bash.exe" for parent in pathlib.Path(result.stdout.strip()).parents)
+    return next((path for path in candidates if path.is_file()), None)
+
+
 def _execute(
     repo: pathlib.Path,
     event: str,
@@ -75,7 +105,7 @@ def _execute(
             if not math.isfinite(seconds) or seconds <= 0:
                 raise ValueError("hookのtimeoutは有限の正の値で指定する")
             if hook["type"] == "command":
-                argv = ["cmd", "/d", "/s", "/c", hook["command"]] if os.name == "nt" else ["sh", "-c", hook["command"]]
+                argv = _command_line(hook, windows=os.name == "nt")
                 env = {**os.environ, **hook["_environment"], "CLAUDE_PROJECT_DIR": str(repo)}
                 completed = process_tree.run_with_timeout(
                     argv, cwd=repo, env=env, input=body, capture_output=True, timeout=seconds, check=False
