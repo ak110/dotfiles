@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import runpy
@@ -84,7 +85,9 @@ sys.stdin.read()
     monkeypatch.setattr(install_codex_plugins, "_TIMEOUT", 5)
     monkeypatch.setattr(subprocess, "Popen", popen)
     assert _REAL_HOOKS_LIST() is None
-    assert not psutil.pid_exists(int(recorded.read_text(encoding="utf-8")))
+    # 止めた子をinitが回収するまでの短い間は、PIDがゾンビとして残る。 pyfltr: allow-comment(外部制約)
+    with contextlib.suppress(psutil.NoSuchProcess):
+        assert psutil.Process(int(recorded.read_text(encoding="utf-8"))).status() == psutil.STATUS_ZOMBIE
 
 
 def test_hooks_list_reports_unreclaimed_app_server_instead_of_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
