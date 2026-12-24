@@ -153,6 +153,7 @@ def test_main_rejects_non_utf8_script(tmp_path: pathlib.Path, capsys: pytest.Cap
     assert "UTF-8" in capsys.readouterr().err
 
 
+@pytest.mark.linux_vm
 @_requires_pwsh
 @pytest.mark.skipif(sys.platform == "win32", reason="偽のsshをPOSIXのシェルスクリプトで作る")
 def test_main_delivers_large_script_to_remote(
@@ -183,6 +184,7 @@ def test_main_delivers_large_script_to_remote(
     assert "ComObject" in stderr
 
 
+@pytest.mark.linux_vm
 @_requires_pwsh
 @pytest.mark.skipif(sys.platform == "win32", reason="偽のsshをshebangのPythonスクリプトで作る")
 def test_main_reports_stdin_not_arriving(
@@ -247,6 +249,7 @@ def _run_runner(tmp_path: pathlib.Path, script: str, shell: str = "pwsh", stdin:
     return output, code
 
 
+@pytest.mark.linux_vm
 @pytest.mark.timeout(60)
 @_requires_pwsh
 @pytest.mark.parametrize(
@@ -267,6 +270,7 @@ def test_runner_records_output_and_exit_code(
     assert exit_code == expected_exit
 
 
+@pytest.mark.linux_vm
 @pytest.mark.timeout(60)
 @pytest.mark.parametrize("shell", _SHELLS)
 def test_runner_gives_the_script_an_ended_standard_input(tmp_path: pathlib.Path, shell: str) -> None:
@@ -283,6 +287,7 @@ def test_runner_gives_the_script_an_ended_standard_input(tmp_path: pathlib.Path,
     assert exit_code == "0"
 
 
+@pytest.mark.linux_vm
 @pytest.mark.timeout(60)
 @pytest.mark.parametrize("shell", _SHELLS)
 def test_runner_keeps_stop_script_running_on_native_stderr(tmp_path: pathlib.Path, shell: str) -> None:
@@ -302,6 +307,7 @@ def test_runner_keeps_stop_script_running_on_native_stderr(tmp_path: pathlib.Pat
     assert exit_code == "0"
 
 
+@pytest.mark.linux_vm
 @_requires_pwsh
 def test_runner_reports_failure_to_leave_task_job(tmp_path: pathlib.Path) -> None:
     """ジョブの外で起動し直せない場合は、スクリプトを実行せずに理由を出力へ残し、終了コードを残さない。
@@ -338,6 +344,7 @@ def test_interpret_disconnect_after_start_reports_unknown(result_fragment: bytes
     assert "partial" in outcome.output
 
 
+@pytest.mark.linux_vm
 @_requires_pwsh
 def test_cleanup_skips_owned_and_running_requests(tmp_path: pathlib.Path) -> None:
     remote_source = pathlib.Path(_cli.__file__).with_name("remote.ps1")

@@ -412,6 +412,7 @@ def test_text_mode_names_unreadable_directory_and_fails(
     assert "denied" in captured.err and "1件" in captured.err
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="実行権限のないディレクトリを作れない")
 def test_text_mode_names_directory_whose_entries_cannot_be_examined(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture

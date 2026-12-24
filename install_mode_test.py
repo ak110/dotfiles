@@ -57,6 +57,7 @@ def _documented_windows_command(url):
     return command.group(1).replace(published_at, url)
 
 
+@pytest.mark.linux_vm
 @pytest.mark.parametrize(
     ("shell", "mode"),
     [("bash", "full"), ("bash", "minimal"), ("pwsh", "full"), ("pwsh", "minimal"), pytest.param("pwsh", None, id="readme")],
