@@ -48,7 +48,7 @@ _AGENT_REASON = re.compile(r"^[ \t]*Agentを使う理由:[ \t]*\S", re.MULTILINE
 
 
 def _check_generic_agent_launch(payload: dict, tool_input: dict) -> str | None:
-    """人数の上限とホストの負荷での待ちを通らない、汎用の担当の起動を止める。  pyfltr: allow-comment
+    """同時に動かす人数の上限に数えられない、汎用の担当の起動を止める。  pyfltr: allow-comment
 
     経緯と件数は`docs/development/design-hooks.md`「組み込みの汎用Agent定義の起動」にある。
     """

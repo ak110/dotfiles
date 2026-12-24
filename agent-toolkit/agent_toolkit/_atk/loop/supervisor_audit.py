@@ -292,7 +292,7 @@ class Audits(FailureStreaks):
             if launch.state == "started" and launch.session_id:
                 print(f"見限った起動（{key}）の監査役{launch.session_id}が現れたため破棄する", flush=True)
                 self._discard(launch.session_id)
-            elif launch.state != "failed" and now - since < AUDIT_TIMEOUT_SECONDS:
+            elif launch.state not in {"failed", "full"} and now - since < AUDIT_TIMEOUT_SECONDS:
                 kept[key] = since
         st.audit_abandoned = kept
         st.audit_abandoned_places = {key: v for key, v in st.audit_abandoned_places.items() if key in kept}

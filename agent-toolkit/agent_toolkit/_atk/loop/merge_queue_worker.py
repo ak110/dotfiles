@@ -33,7 +33,7 @@ def read(directory: pathlib.Path) -> dict[str, dict[str, Any]]:
 
 
 def active(directory: pathlib.Path) -> list[str]:
-    """担当が動いているか、起動の空きを待っているリポジトリ。待つ起動も、取り消されず後で始まる。  pyfltr: allow-comment"""
+    """担当が動いているか、受け付けた起動がまだ始まっていないリポジトリ。  pyfltr: allow-comment"""
     return [name for name, row in read(directory).items() if _in_progress(row)]
 
 
@@ -116,6 +116,9 @@ def _advance_one(
         row.update(session=launch.session_id, record=str(base), queue=signature, started=now)
         _forget_launch(row)
         row.pop("notified", None)
+    elif launch.state == "full":
+        # 満員で断られ、何も始まらない。次の点検で、列と終了待ちを確かめ直してから同じ要求を頼む。  # pyfltr: allow-comment
+        _forget_launch(row)
     elif launch.state == "pending":
         row["since"] = now
     elif launch.state == "failed" or now - row["since"] >= supervisor_records.LAUNCH_TIMEOUT_SECONDS:

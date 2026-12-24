@@ -84,8 +84,30 @@ def test_worker_is_followed_to_its_end_after_the_publisher_moves(world: _World) 
     assert worker.active(world.directory) == [] and world.started == 1
 
 
+def test_worker_refused_while_full_is_requested_again_until_it_starts(world: _World) -> None:
+    started = world.ops.start.side_effect
+    world.ops.start.side_effect = lambda _key, _arguments: supervisor_records.Launch("full")
+    for _ in range(75):
+        world.advance()
+    assert world.started == 75 and not world.notes and worker.active(world.directory) == []
+    world.ops.start.side_effect = started
+    world.advance()
+    assert worker.active(world.directory) == [_REPO]
+    assert len({call.args[0] for call in world.ops.start.call_args_list}) == 1
+
+
+@pytest.mark.parametrize("draining", [False, True])
+def test_worker_refused_while_full_does_not_start_when_it_is_no_longer_needed(world: _World, draining: bool) -> None:
+    world.ops.start.side_effect = lambda _key, _arguments: supervisor_records.Launch("full")
+    world.advance()
+    if not draining:
+        world.waiting = []
+    world.advance(draining=draining)
+    assert world.started == 1 and worker.active(world.directory) == []
+
+
 def test_accepted_launch_is_followed_while_draining(world: _World) -> None:
-    """空きを待つ起動は、終了待ちが始まっても後で始まる。始まる前に残る仕事なしと数えない。  pyfltr: allow-comment"""
+    """受け付けた起動は、終了待ちが始まっても後で始まる。始まる前に残る仕事なしと数えない。  pyfltr: allow-comment"""
     started = world.ops.start.side_effect
     world.ops.start.side_effect = lambda _key, _arguments: supervisor_records.Launch("pending", None)
     world.advance()
