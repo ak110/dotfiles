@@ -20,7 +20,7 @@ agent-toolkitの非テストのコードは`git`を直接起動せず、本モ�
 デフォルト値を超える転送を見込む場合である。
 時間上限の付く呼び出しは常に子孫まで止める起動を使う。gitが起動したsshなどがパイプを保持したまま残ると、
 親だけを止める起動は時間切れの後も戻らないためである。
-一時的な通信失敗の再試行では、新たな子プロセスの上限は最初に決めた期限の残りとし、待機も同じ期限に含める。
+一時的な通信失敗と、`fetch`中に追跡refが別の操作で進んだ失敗の再試行では、新たな子プロセスの上限は最初に決めた期限の残りとし、待機も同じ期限に含める。
 """
 
 import contextlib
@@ -344,7 +344,10 @@ def _network_operation(
     def retryable(error: Exception) -> bool:
         if not isinstance(error, subprocess.CalledProcessError):
             return False
-        if not network_failures.is_transient_process_failure(error.returncode, error.stderr) or before is None:
+        moved = command == "fetch" and _tracking_ref_moved(error.stderr)
+        if not moved and not network_failures.is_transient_process_failure(error.returncode, error.stderr):
+            return False
+        if before is None:
             return False
         try:
             return snapshot() == before
@@ -362,6 +365,19 @@ def _network_operation(
             print(_decode(result.stderr), end="", file=sys.stderr)
         return subprocess.CompletedProcess(result.args, result.returncode, result.stdout)
     return result
+
+
+def _tracking_ref_moved(stderr: bytes | None) -> bool:
+    """取得は終えたが、手元のrefを更新できなかった失敗かを返す。  pyfltr: allow-comment
+
+    同じcloneの別のfetchかpushが、取得の間に同じ追跡refを進めると起きる。取り直せば進んだ値から続けられる。
+    理由の文言はGitの版と言語で変わるため、refごとの結果の行の先頭だけで見分ける。
+    `! [rejected]`（早送りできない更新とタグの上書き）は取り直しても変わらず、`.lock`の残存は`stale_lock`が扱う。
+    """
+    if not isinstance(stderr, bytes) or b".lock" in stderr:
+        return False
+    refused = [line for line in map(bytes.strip, stderr.splitlines()) if line.startswith(b"! ")]
+    return bool(refused) and not any(line.startswith(b"! [rejected]") for line in refused)
 
 
 def _attempt(

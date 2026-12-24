@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import subprocess
 
+lazy from agent_toolkit._atk import cli_support as _cli_support
+lazy from agent_toolkit._atk import git_sync as _git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk import outcome as _outcome
 lazy from agent_toolkit._atk.loop import cli as _loop_cli
@@ -68,6 +71,14 @@ def dispatch(args: argparse.Namespace, *, home: pathlib.Path) -> int:
     }
     try:
         return commands[args.process_loop_subcommand]()
+    except _git_sync.RebaseInProgressError as error:
+        _cli_support.report_rejected(args, error)
+        return 1
+    except subprocess.CalledProcessError as error:
+        if error.cmd[0] != "git":
+            raise
+        _cli_support.report_git_failure(error, _private_notes.default_private_notes(home))
+        return 1
     except (OSError, ValueError) as error:
         _outcome.report_failure(
             str(error),

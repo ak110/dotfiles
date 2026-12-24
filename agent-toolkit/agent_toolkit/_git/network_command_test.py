@@ -13,6 +13,8 @@ from agent_toolkit._testing import git_repository
     [
         ("fetch", b"Connection reset by peer", None, 3),
         ("fetch", b"Permission denied (publickey)", None, 1),
+        ("fetch", b" ! 51c974e..04b878f  main -> origin/main  (unable to update local ref)", None, 3),
+        ("fetch", b" ! [rejected]  v1 -> v1  (would clobber existing tag)", None, 1),
         ("pull", b"Connection reset by peer", None, 3),
         ("pull", b"Connection reset by peer", "head", 1),
         ("pull", b"Connection reset by peer", "rebase", 1),
