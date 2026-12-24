@@ -646,6 +646,122 @@ async def test_switching_places_shows_prepared_content_without_waiting(
             release.set()
 
 
+def _two_places(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[dict[str, tuple[pathlib.Path, list[str]]], list[str]]:
+    _write_orchestrators(tmp_path, monkeypatch, running=False)
+    hosts = {"euryale": _host_records(tmp_path, "host-a", 7, 2), "stheno": _host_records(tmp_path, "host-b", 1, 3)}
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+    running = list(hosts)
+
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return _places(*running)
+
+    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"]}}
+        return process_loop_remote.payload(op, args, directory=hosts[host][0])
+
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    return hosts, running
+
+
+@pytest.mark.cpu_limit(2.0, reason="2か所の表示を、再読み込み・別のタブ・戻る操作で続けて確かめる")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_the_chosen_place_survives_reload_new_tab_and_back(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hosts, running = _two_places(tmp_path, monkeypatch)
+    expect = playwright.async_api.expect
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+
+    async def shows(page: playwright.async_api.Page, name: str) -> None:
+        await expect(page.get_by_role("combobox", name="表示する場所")).to_have_value(name)
+        await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts[name][1][-1])
+
+    async with _serve(app, browser) as (context, page, port):
+        base = f"http://127.0.0.1:{port}"
+        initial = f"{base}/process-loop?tab=log"
+        await page.goto(initial)
+        await shows(page, "euryale")
+        await expect(page).to_have_url(initial)
+        navigation = page.locator(".app-nav:visible")
+        await navigation.get_by_role("link", name="ワークアイテム", exact=True).click()
+        await navigation.get_by_role("link", name="process-loop", exact=True).click()
+        await page.get_by_role("combobox", name="表示する場所").select_option("stheno")
+        await shows(page, "stheno")
+        chosen = f"{initial}&place=stheno"
+        await expect(page).to_have_url(chosen)
+
+        await page.reload()
+        await shows(page, "stheno")
+        other = await context.new_page()
+        await other.goto(chosen)
+        await shows(other, "stheno")
+        await other.close()
+
+        await navigation.get_by_role("link", name="設定", exact=True).click()
+        await page.go_back()
+        await expect(page).to_have_url(chosen)
+        await shows(page, "stheno")
+        await page.go_back()
+        await page.go_back()
+        await expect(page).to_have_url(re.compile(r"/process-loop\?tab=log"))
+        await shows(page, "euryale")
+        await page.go_forward()
+        await page.go_forward()
+        await shows(page, "stheno")
+
+        running.remove("stheno")
+        store.request("loop-host")
+        await expect(page.get_by_role("combobox", name="表示する場所")).to_be_hidden(timeout=30_000)
+        await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts["euryale"][1][-1])
+        await expect(page).to_have_url(chosen)
+
+        running.append("stheno")
+        store.request("loop-host")
+        await expect(page.get_by_role("combobox", name="表示する場所")).to_have_value("stheno", timeout=30_000)
+        await shows(page, "stheno")
+
+
+@routed_responses
+@pytest.mark.cpu_limit(2.0, reason="別の画面の再読み込みの直後に戻り、先に始めた取得の応答を後から届ける")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_an_earlier_answer_does_not_replace_the_place_restored_by_going_back(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hosts, _running = _two_places(tmp_path, monkeypatch)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        chosen = f"http://127.0.0.1:{port}/process-loop?place=stheno"
+        await page.goto(chosen)
+        place = page.get_by_role("combobox", name="表示する場所")
+        await expect(place).to_have_value("stheno")
+        await page.locator(".app-nav:visible").get_by_role("link", name="設定", exact=True).click()
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def hold(route: playwright.async_api.Route) -> None:
+            started.set()
+            await release.wait()
+            await route.continue_()
+
+        await page.route("**/api/process-loop/status", hold)
+        try:
+            await page.reload()
+            await started.wait()
+            await page.go_back()
+            await expect(page).to_have_url(chosen)
+            async with page.expect_response("**/api/process-loop/status"):
+                release.set()
+        finally:
+            release.set()
+        await expect(place).to_have_value("stheno")
+        await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts["stheno"][1][-1])
+        await expect(page).to_have_url(chosen)
+
+
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_the_failure_notice_disappears_after_recovery_without_new_utterances(
