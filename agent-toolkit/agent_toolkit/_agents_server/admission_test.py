@@ -361,6 +361,26 @@ def test_an_accepted_start_does_not_cancel_the_vacancy_another_refused_start_wai
     assert _told(tmp_path, "supervisor")
 
 
+def test_asking_until_refused_keeps_the_rest_of_the_refused_work_informed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """3件を断られた会話が、知らせに従って断られるまで頼めば、残りの空きも知らされる。  pyfltr: allow-comment"""
+    _limit(monkeypatch, 1)
+    clock = _Clock(monkeypatch)
+    asker = admission.Asker("lane", "root", "lane.json")
+    _agent(tmp_path, "a2-0")
+    with pytest.raises(admission.Full):
+        _ask(tmp_path, "a2-1", asker)
+    for index in range(1, 4):
+        with agents_db.connect(tmp_path) as connection:
+            agents_db.update(connection, f"a2-{index - 1}", state="done")
+        assert _told(tmp_path, "lane")
+        _ask(tmp_path, f"a2-{index}", asker)
+        with pytest.raises(admission.Full):
+            _ask(tmp_path, "a2-rest", asker)
+        clock.now += 1
+
+
 def test_vacancy_is_told_again_when_telling_it_failed(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _limit(monkeypatch, 0)
     with pytest.raises(admission.Full):

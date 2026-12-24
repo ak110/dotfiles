@@ -72,8 +72,8 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
         )
     if "vacancy" in item:
         return (
-            f"{head} 満員で断られていた担当を始められる空きができた。その時に一番始めたい仕事を頼む。"
-            "先に他の会話が始めて断られたら、また空いた時に知らせる。"
+            f"{head} 満員で断られていた担当を始められる空きができた。その時に始めたい順に、断られるまで続けて頼む。"
+            "断られたら、また空いた時に知らせる（断られるまで頼まずに残した仕事は、空いても知らされない）。"
         )
     if "lost" in item:
         return (

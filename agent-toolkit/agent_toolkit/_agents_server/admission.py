@@ -63,7 +63,7 @@ _WORKING_STATUSES = frozenset({"starting", "running"})
 EXEMPT_MODEL_TYPE = "orchestrate"
 _WAIT_NEXT_ACTION = (
     "担当は作られていない。`atk agents wait`で空きを待ち（process-loopのオーケストレーターは待たずにturnを終えれば、"
-    "空いた時に起こされる）、空いたら、その時に一番始めたい仕事を頼む"
+    "空いた時に起こされる）、空いたら、その時に始めたい順に、断られるまで続けて頼む"
 )
 _LOAD_NEXT_ACTION = (
     "公開・統合・実行レビューなどの仕上げか`high`の仕事なら、`claude_quota_override`に理由を書いて、すぐ頼み直す。"

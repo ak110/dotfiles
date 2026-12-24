@@ -7,7 +7,7 @@
 | 待機対象 | 待機手段 |
 | --- | --- |
 | 自分が`agents_server`で起動したか、`handoff_from`か引き取りで受け継いだ子 | `atk agents wait`（単独コマンドで実行） |
-| 満員で断られた起動の空き | 同じ`atk agents wait`（待つ担当がいなくても待てる。`status: vacancy`の行が出たら頼み直す） |
+| 満員で断られた起動の空き | 同じ`atk agents wait`（待つ担当がいなくても待てる。`status: vacancy`の行が出たら、始めたい順に、断られるまで続けて頼む） |
 | 常駐の`process-loop`のオーケストレーターが起動した子と、断られた起動の空き | 待たずにturnを終え、スーパーバイザーの通知で再開する |
 | Claude Code `Agent` / バックグラウンドタスク | 完了通知（必要に応じ`atk wait-background`） |
 | Codex組み込み委譲 / `exec_command` | `wait_agent` / 同一ターン内の`write_stdin`・`functions.wait` |
