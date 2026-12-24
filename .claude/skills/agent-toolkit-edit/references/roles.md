@@ -36,7 +36,8 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 `<役割名>.subagent.md`は、先頭のYAML frontmatterに起動の設定を置く。
 
 値と構文は本書「frontmatterの仕様と例」を使う。
-任意入力が必要になる条件は本文の `## 入力` に書き、返却形式を変えるときは `result_heads` の固定行も同じ変更に含める。
+入力名の値で必須が決まる条件は`required_inputs_when`で宣言し、それ以外の条件は本文の `## 入力` に書く。
+返却形式を変えるときは `result_heads` の固定行も同じ変更に含める。
 
 ### 入力の宣言
 
@@ -110,6 +111,8 @@ continuations:
 | `model_type` | `execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`write`。起動時の上書きは `agent-toolkit:delegate/SKILL.md`「工程別モデル設定」の条件に従う |
 | `required_inputs` | すべての受領条件で必須の入力名の配列 |
 | `optional_inputs` | 任意か条件付きで必要な入力名の配列 |
+| `required_inputs_when` | `when`（入力名と値）と`inputs`（その時に必須の入力名）の組の配列。入力名はどちらも宣言済みのものに限る |
+| `startup_documents` | 起動の本文へ全文を入れる資料の配列。要素は`<plugin名>:<スキル名>/<相対パス>.md`か、条件付きの`{document, when}` |
 | `writes_worktree` | 起動cwdの作業ツリーへ書く役割は`true`、書き込み先をその外へ限った役割は`false` |
 | `continuations` | 継続指示の配列 |
 | `skills` | 起動時の一覧に残す`agent-toolkit`・`agent-basics`のスキルの完全名の配列。プロジェクト・ユーザー・ほかのプラグインのスキルは常に残る。省くと一覧を絞らない。`mode: delegate`のClaude Codeの担当だけに効き、使わないツール（`_agents_server/claude_skills.py`の`UNUSED_TOOLS`）も外れる。外したスキルは`Skill`で起動できないので、担当が使う資料はファイルのパスで示す |

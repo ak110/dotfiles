@@ -146,7 +146,7 @@ async def test_start_delivers_undeclared_input_with_a_warning(monkeypatch: pytes
     response = await mcp_tools.start(str(tmp_path), role="exec", params=extra_params)
 
     (warning,) = [item["message"] for item in response["warnings"] if item["scope"] == "startup-input"]
-    assert "追加指示" in warning and "環境構築" in warning
+    assert "追加指示" in warning and "固有指示" in warning
     assert "追加指示: 検証はpytestで行う" in manager.start.await_args.args[1]
 
 
@@ -363,14 +363,14 @@ async def test_start_accepts_declared_optional_inputs(monkeypatch: pytest.Monkey
     task_document = launch_requests.resolve_task_document_path("exec")
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
     manager_conversation.use(monkeypatch, manager)
-    extra_params = _observed_input_params(task_document.name, tmp_path) | {"環境構築": "完了済み"}
+    extra_params = _observed_input_params(task_document.name, tmp_path) | {"固有指示": "検証は1回"}
 
     await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
 
     prompt = manager.start.await_args.args[1]
     assert "\n入力:\n" in prompt
     assert "追加指示:" not in prompt
-    assert "環境構築: 完了済み" in prompt
+    assert "固有指示: 検証は1回" in prompt
     assert manager.start.await_args.kwargs["launch_kind"] == "delegate"
 
 

@@ -36,23 +36,6 @@ lockだけの変更でもCIのimageでネイティブビルドが必要になり
 再検証では同じ基点コミットのarchiveから上記2入力を作成し、同じimage・ネイティブパッケージ・Pythonのバージョン・uvの同期引数を使う（後のcommitのlockはzstandardを含まないため、基点コミットの入力を使う）。
 実行結果は基点コミットの正常導入とlock変更によるビルド失敗を区別して読む。
 
-## develop-dotfiles：Git動作テストの状態準備：2026年10月9日
-
-出所はリポジトリ外に保存した対照結果と、導入commit `b20e6f20514a381648c730bbf828e2f8ac9e3522`、修正commit `f071d6348670a39e797e9dc54f6276e1e9dad8f6`の実装である。
-対象は`agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks_git_test.py`の`TestBashGitRevParseShortMultiple::test_individual_revision_fix_succeeds`。
-入力は`git rev-parse`のoption `--short`、`--short=12`、`--verify`、`--verify --quiet`とrevision `HEAD`、`HEAD~1`の8組である。
-
-| 履歴条件 | HEADの4入力 | HEAD~1の4入力 |
-| --- | --- | --- |
-| 通常履歴 | 全件終了0 | 全件終了0 |
-| HEADを浅い境界とする深さ1相当 | 全件終了0 | optionの上記順に128・128・128・1 |
-
-HEADを浅い境界とする履歴では`HEAD~1`の入力が失敗するため、修正commitでは試験自身が必要な2commitを作るようにした。
-`isolate_development_state`は設定と環境を隔離するがcommitを作らないため、その成功だけから履歴の準備の成立へ読み替えない。
-CI run `37887505483`の失敗と`37889681072`の成功はリポジトリ外の確認記録に由来し、CIは再照会していない。
-再検証は一時repoに2commitを作成し、通常履歴と同じHEADを浅い境界とするrepoで上記8入力をそれぞれ実行する。
-対象repoを明示し、入力・履歴条件・終了コード・両出力を保存する。
-
 ## agent-basics/skills/ui-ux-standards/references/web-ui.md：Web画面の実装と検収：2026年12月13日
 
 対象はdotfilesの `b89aeefee9fdc358920739b98db8660616c6b84b`、実行環境はLinuxのPlaywright付属のChromium 159.0.8154.6（ヘッドレス）。

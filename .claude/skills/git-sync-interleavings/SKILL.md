@@ -46,7 +46,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 
 - 反例を早く出すには、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first uv run --frozen pytest -s -n0 -p no:cacheprovider '<試験ファイル>::<試験名>[<シナリオ>]'`で1シナリオだけを直接起動する。
   `first`では、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
-  既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける。
+  既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける（登録したら、反例と扱いを本書に書く）。
   変数がなければ、通常のテスト（`make test`、CIのpytest）はこの検査を省いて進み、このファイルだけの起動は収集0件の終了5になる。
   対象を変えた候補のCIは短く終わるシナリオだけを、毎日のAuditは全シナリオを動かす（`scripts/interleaving_checks.py`）。
 - 全シナリオで約50分かかるため、通常のテストから外している。
@@ -124,10 +124,6 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 従来のシナリオでは各更新主体が1回ずつ更新する。
 workerのシナリオでは2つの更新主体が各1回更新し、Wは受け取った更新を送受信する。
 Wの起動1回の内側にある再試行は、製品コードの上限を使う。
-
-## 既知の反例
-
-`_KNOWN_FINDINGS`へ性質の違反を登録した時だけ、反例と扱いをここに書く。
 
 ## tellの共有の受付
 

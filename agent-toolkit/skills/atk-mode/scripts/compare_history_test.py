@@ -296,7 +296,7 @@ def test_history_compare_rejects_whitespace_only_content_change(
         assert "--resolved-conflictへ反復指定" in guidance and "--exclude-pathへ反復指定" in guidance
     else:
         assert "--resolved-conflictへ反復指定" not in guidance
-        assert "「失敗時の扱い」の手順4" in guidance and "rebase --continue" in guidance
+        assert "「失敗時の扱い」に従って" in guidance and "rebase --continue" in guidance
 
 
 def test_rebase_rejects_resolved_conflict_with_same_content_after_parent_change(

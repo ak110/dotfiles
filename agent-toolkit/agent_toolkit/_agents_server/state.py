@@ -56,7 +56,7 @@ HOST_BACKGROUND_THRESHOLD_SECONDS = 120.0
 # HOST_BACKGROUND_THRESHOLD_SECONDSを下回るように選ぶ。
 # この関係が成立しなくなると、初期化の失敗が確定する前にホストがツール呼び出しを背景へ移し、
 # 委譲元は`start`の失敗を受け取らないまま待機へ進む。
-# 監査記録は`docs/development/audit-records.md`の
+# 監査記録は`docs/development/audit-records-agents-server.md`の
 # 「agent-toolkit/agent_toolkit/_agents_server/state.py：session初期化の待機上限：2026年9月11日」にある。
 # pyfltr: allow-comment(判断の理由)
 SESSION_INITIALIZATION_TIMEOUT = 50.0

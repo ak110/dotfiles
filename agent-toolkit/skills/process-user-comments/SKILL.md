@@ -15,11 +15,12 @@ description: >
 ## 主な手順
 
 1. **対象の抽出と確保**: `atk wi list --target-repo all --type awi --state inbox --state hold --user-comment yes --pull`で対象を抽出する（範囲指定時はその範囲のみ）。
-   `atk wi start-processing --target-repo <リポジトリ> <ファイル名>...`で押さえ、`atk wi show --pull --target-repo <リポジトリ> <ファイル名>`で全文を読む。
+   `inbox`の項目は`atk wi start-processing --target-repo <リポジトリ> <ファイル名>...`で押さえ（`hold`の項目は押さえずに直す）、`atk wi show --pull --target-repo <リポジトリ> <ファイル名>`で全文を読む。
 2. **本文への統合または取り下げ**: コメントもユーザーの発話なので、反映の前に`agent-toolkit:atk-mode/SKILL.md`「発話を受けた最初の応答」に従う（是正なら原因と再発防止を本文へ入れる）。
    コメントが中止・不要化を指示していれば`atk wi reject --target-repo <リポジトリ> <ファイル名> --note-file <理由絶対パス>`で終える。
    仕様変更や補足であれば本文と完成条件を更新し、`atk wi edit --target-repo <リポジトリ> <ファイル名> --body-file <原稿絶対パス> --move-user-comment <保存コメント絶対パス>`で本文保存とコメント節移動を同時に行う。
-3. **状態の復元**: 元が`inbox`（または保留解除指示あり）の項目は`atk wi return-to-inbox --target-repo <リポジトリ> <ファイル名>`で戻し、元から`hold`で保留維持の項目は保留状態を保つ。
+3. **状態の復元**: 押さえた項目は`atk wi return-to-inbox --target-repo <リポジトリ> <ファイル名>`で戻す。
+   `hold`の項目は、ユーザーが解除を指示した時だけ`atk wi unhold --user-instruction`で戻す。
 
 ## 注意点
 

@@ -2,6 +2,7 @@ import contextlib
 import pathlib
 import re
 from collections.abc import AsyncGenerator, Callable
+from urllib.parse import parse_qs, urlsplit
 
 import playwright.async_api
 import pytest
@@ -81,13 +82,14 @@ async def test_click_opens_target_in_existing_window_keeping_input(
         assert len(context.pages) == 1
         await expect(page.locator("#detail-dialog")).to_be_visible()
         await expect(page.locator("#detail-filename")).to_have_text("question.md")
-        assert page.url == base + "/?filename=question.md"
+        conditions = {"view": ["search"], "q": ["入力中の検索語"]}
+        assert parse_qs(urlsplit(page.url).query) == {**conditions, "filename": ["question.md"]}
         await expect(page.locator("#search-input")).to_have_value("入力中の検索語")
 
         result = await worker.evaluate(_CLICK, "./?filename=awi.md")
         assert (result["opened"], len(result["focused"])) == ([], 1)
         await expect(page.locator("#detail-filename")).to_have_text("awi.md")
-        assert page.url == base + "/?filename=awi.md"
+        assert parse_qs(urlsplit(page.url).query) == {**conditions, "filename": ["awi.md"]}
 
         result = await worker.evaluate(_CLICK, "./process-loop")
         assert (result["opened"], len(result["focused"])) == ([], 1)

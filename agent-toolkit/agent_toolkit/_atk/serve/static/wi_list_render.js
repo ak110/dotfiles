@@ -11,6 +11,7 @@ import {
   showCopyFailure, withNextAction
 } from "./wi_feedback.js";
 import {bindCopyButton} from "./copy_button.js";
+import {openedAsTarget, replaceUrl} from "./shell.js";
 import {decorateWiReferences, entryPageUrl} from "./wi_reference.js";
 import {
   loadEntries, renderPagination
@@ -118,6 +119,71 @@ export function entrySelectionFromUrl() {
   return filename ? {filename} : null;
 }
 
+const CONDITION_CONTROLS = {
+  type: 'kind-filter', status: 'state-filter', period: 'period-filter', answered: 'answer-filter',
+  target_repo: 'target-filter', target_branch: 'target-branch-filter', source: 'source-filter',
+  merge_pending: 'merge-pending-filter', cooldown: 'cooldown-filter', priority: 'priority-filter'
+};
+// 候補を後から取得する欄。取得の前はURLの値を選べないため、候補へ足す。 pyfltr: allow-comment(判断の理由)
+const LOADED_CONDITIONS = new Set(['target_repo', 'target_branch']);
+
+export function resetConditions() {
+  byId('search-input').value = '';
+  for (const [name, id] of Object.entries(CONDITION_CONTROLS)) byId(id).value = LOADED_CONDITIONS.has(name) ? '' : 'all';
+}
+
+function listPageUrl(filename) {
+  const query = new URLSearchParams();
+  if (wiState.displayMode !== 'normal') query.set('view', wiState.displayMode);
+  if (wiState.displayMode === 'search') {
+    for (const [name, id] of Object.entries(CONDITION_CONTROLS)) {
+      const {value} = byId(id);
+      if (value && value !== 'all') query.set(name, value);
+    }
+    const text = byId('search-input').value.trim();
+    if (text) query.set('q', text);
+  }
+  if (wiState.currentPage > 1) query.set('page', String(wiState.currentPage));
+  if (filename) query.set('filename', filename);
+  return `${BASE_PATH}/${query.size ? `?${query}` : ''}`;
+}
+
+export function openedEntryUrl(entry) { return listPageUrl(entry.filename); }
+
+export function writeListUrl(filename = entrySelectionFromUrl()?.filename) {
+  if (globalThis.location?.pathname === `${BASE_PATH}/`) replaceUrl(listPageUrl(filename));
+}
+
+export function restoreListFromUrl() {
+  if (globalThis.location?.pathname !== `${BASE_PATH}/`) return false;
+  if (openedAsTarget()) {
+    writeListUrl();
+    return false;
+  }
+  const query = new URLSearchParams(location.search);
+  const shown = new URL(listPageUrl(query.get('filename')), location.href).searchParams;
+  query.sort();
+  shown.sort();
+  if (query.toString() === shown.toString()) return false;
+  const mode = ['search', 'waiting'].includes(query.get('view')) ? query.get('view') : 'normal';
+  if (mode === 'search') {
+    resetConditions();
+    for (const [name, id] of Object.entries(CONDITION_CONTROLS)) {
+      const value = query.get(name);
+      const select = byId(id);
+      if (!value) continue;
+      if ([...select.options].some(option => option.value === value)) select.value = value;
+      else if (LOADED_CONDITIONS.has(name)) select.add(new Option(value, value, false, true));
+    }
+  }
+  byId('search-input').value = mode === 'search' ? query.get('q') ?? '' : '';
+  const page = Number(query.get('page'));
+  wiState.currentPage = Number.isSafeInteger(page) && page > 0 ? page : 1;
+  wiState.pagination.page = wiState.currentPage;
+  setDisplayMode(mode, {openOptions: !query.has('q') || Object.keys(CONDITION_CONTROLS).some(name => query.has(name))});
+  return true;
+}
+
 function renderRepositoryCell(cell, entry) {
   const identifier = entry.target_repo_id || entry.target_repo;
   cell.textContent = (wiState.repoNames === null && entry.target_repo_name) || repositoryName(identifier, entry.target_repo);
@@ -186,7 +252,7 @@ function renderEntry(entry) {
   button.addEventListener('click', event => {
     if (!isPlainPrimaryClick(event) || button.target) return;
     event.preventDefault();
-    history.pushState({atkEntry: true}, '', button.href);
+    history.pushState({atkEntry: true}, '', openedEntryUrl(entry));
     void selectEntry(entry, button);
   });
   item.addEventListener('click', event => {

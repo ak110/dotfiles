@@ -63,6 +63,7 @@ def test_long_contract_is_reported_once_per_write(tmp_path: pathlib.Path, monkey
     error = work_contract.write_error("long", edit, writes=True)
     assert error is not None and "作業契約が4000文字を超えています（4001文字）" in error and str(path) in error
     assert "長" * 50 not in error
+    assert "要求の行（済んだ要求も含む）" in error and "消さず" in error
     assert work_contract.write_error("long", shell, writes=False) is None
     save(4001, 1_000_000_002)
     assert work_contract.write_error("long", edit, writes=True) is not None

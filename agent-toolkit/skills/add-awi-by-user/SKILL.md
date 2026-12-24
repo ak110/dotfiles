@@ -15,7 +15,7 @@ description: >
 ## 主な手順
 
 1. **一時押さえと方針の事前確認**:
-   - 既存AWIの更新・懸念時は並行着手防止のため先に`atk wi start-processing`で一時押さえする（保存後は必ず`atk wi return-to-inbox`で戻し、ユーザー`hold`は維持する）。
+   - 既存AWIの更新・懸念時は並行着手防止のため先に`atk wi start-processing`で一時押さえする（保存後は必ず`atk wi return-to-inbox`で戻し、`hold`の項目は押さえずに直し、保留を保つ）。
    - 宛先ブランチの完全OIDを基点に現物と既存WIを調査し、`agent-toolkit:intake-request/SKILL.md`「依頼の種類と確認」に従い、必要な時だけ方針を事前確認する。
 2. **起草・独立検収・保存**:
    - `agent-toolkit:draft-wi`に従い粒度を自律決定して原稿を作成し（不具合は`agent-basics:bugfix`で原因と再発防止を整理）、`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の独立検収を通す。
@@ -29,9 +29,10 @@ description: >
 
 ## 注意点
 
-### 指摘の分類と処置
+### 起草中の発話と指摘
 
-追加発話や原稿レビュー指摘を受けた時は、考慮抜け（`agent-basics:bugfix`で原因と類似箇所を点検）・新要件・前提誤り・不採用提案に仕分け、経緯の継ぎ足しではなく本文を現在の結論へ書き直して必要に応じ再検収を通す。
+追加の発話は`agent-toolkit:atk-mode/SKILL.md`「発話を受けた最初の応答」で扱い、原稿レビューの指摘は`agent-basics:reviewee-standards`で採否を決める。
+経緯を継ぎ足さず、本文を現在の結論へ書き直して、必要なら再検収を通す。
 
 ### セッション境界
 

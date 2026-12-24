@@ -135,7 +135,7 @@ class CodexConnectionsMixin:
 
     @staticmethod
     async def _compatible_resume_provider(session: SessionState, client: Any) -> str:
-        # 状態の生成先の観測根拠は`docs/development/audit-records.md`の
+        # 状態の生成先の観測根拠は`docs/development/audit-records-agents-server.md`の
         # 「agent-toolkit/agent_toolkit/_agents_server/codex_resume_state.py：会話状態の生成先：2026年10月23日」にある。
         # pyfltr: allow-comment(判断の理由)
         target = session.codex_model_provider
@@ -260,7 +260,7 @@ class CodexConnectionsMixin:
     @staticmethod
     async def _apply_connection_order(session: SessionState, client: Any) -> codex_providers.ProviderSelection | None:
         """Codexは続きの接続先の変更を拒否する。
-        観測は`docs/development/audit-records.md`の
+        観測は`docs/development/audit-records-agents-server.md`の
         「agent-toolkit/agent_toolkit/_agents_server/codex_connections.py：接続先の変更の拒否：2026年12月24日」にある。
         pyfltr: allow-comment(外部制約)
         """
