@@ -18,14 +18,6 @@ def _repository(tmp_path: pathlib.Path) -> pathlib.Path:
     return repository
 
 
-_REAL_NETWORK_ISOLATION_PREFIX = pyfltr_precommit._network_isolation_prefix
-
-
-@pytest.fixture(autouse=True)
-def _no_network_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pyfltr_precommit, "_network_isolation_prefix", list)
-
-
 @pytest.fixture(autouse=True)
 def _assume_impact_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(verification_records, "check_integration_impact_record", lambda _root, _base: 0)

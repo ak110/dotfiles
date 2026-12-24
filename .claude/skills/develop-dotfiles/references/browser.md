@@ -81,7 +81,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 | --- | --- |
 | 製品の`atk serve`を合成データで隔離起動する | 空のディレクトリを先に作り、`uv run --frozen python -m agent_toolkit._testing.serve_browser_manual cli <その空のディレクトリの絶対パス> --port <空きポート>`。`http://127.0.0.1:<空きポート>/`を開く。中身のあるディレクトリは拒否される |
 | 製品のCLIを通さず、画面の試験と同じ試験用アプリを合成データで起動する | 同コマンドの `cli` を `fixture` にした形式（空のディレクトリの要件と確認先は同じ）。2台目のホストは応答を合成し、`ssh`は記録して失敗する代わりに置き換えるため、起動ログに接続の失敗が出る |
-| 短い表示の観測（共有の実行枠を待たない） | 上の`fixture`の形式で起動し、`uv run --frozen playwright screenshot --viewport-size 390,844 --wait-for-timeout 2000 http://127.0.0.1:<空きポート>/<画面のパス> <保存先.png>`で撮る。操作を伴う観測は同じ起動先へPlaywrightのスクリプトから接続する。必須の画面試験（`-m browser`）の代わりにはしない |
+| 短い表示の観測（共有の実行枠を待たない） | 上の`fixture`の形式で起動し、`uv run --frozen playwright screenshot --viewport-size 390,844 --wait-for-timeout 2000 http://127.0.0.1:<空きポート>/<画面のパス> <保存先.png>`で撮る。操作を伴う観測は同じ起動先へPlaywrightのスクリプトから接続する。Linuxでは表の後の例の形にまとめる。必須の画面試験（`-m browser`）の代わりにはしない |
 | Chromiumとシステム依存、Ubuntu/Debian用PowerShell | `make setup-browser`、 `make setup-pwsh`（端末所有者向け） |
 | ブラウザーバイナリ | `~/.cache/ms-playwright` |
 | Trace Viewer | `uv run --frozen playwright show-trace <trace.zipの絶対パス>` |
@@ -96,6 +96,28 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 2. 選定を確かめるときだけ、この隔離先の合成ファイル`<D>/private-notes/2026/10/unknown.md`だけを削除して、同じコマンドを実行する。
    `invalid.md`はUTF-8として読めず警告付きで一覧から除かれるので残す。
    終了コード0で、`example.test/team/alpha`宛てのWIが`"ready":true`で出る。
+
+Linuxで、Playwrightのコマンドかスクリプトで画面を撮るか操作する時は、`network_isolation`を1回だけ前に置き、その中の1つのシェルで、サーバーの起動、ブラウザーの操作、停止までを行う。
+同じホストで別の作業のコンテナーが起動・終了すると、Chromiumが読み込みを打ち切り（`net::ERR_NETWORK_CHANGED`）、画面の一部が欠けるためである。
+
+```bash
+uv run --frozen python -m agent_toolkit._testing.network_isolation bash -c '
+  timeout 300 uv run --frozen python -m agent_toolkit._testing.serve_browser_manual fixture <空のディレクトリの絶対パス> --port <空きポート> &
+  server=$!
+  curl --silent --output /dev/null --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:<空きポート>/
+  uv run --frozen playwright screenshot --viewport-size 390,844 --wait-for-timeout 2000 http://127.0.0.1:<空きポート>/ <保存先.png>
+  result=$?
+  kill "$server"; wait "$server"
+  exit "$result"
+'
+```
+
+終了コードは撮影の結果である。
+終わった直後はサーバーの子孫が短い間残るため、終了を確かめてから一時領域を消す（後述の「止める時」）。
+別々に前へ置くと、サーバーとブラウザーが別のネットワークになり、つながらない。
+ブラウザーツールなど、外で動いているブラウザーから開く時は、`network_isolation`を使わない。
+外部とは通信できないため、依存の同期とブラウザーの導入は先に済ませる。
+`-m browser`のpytestと`make test-browser`は、共通のpytestプラグインが自動で切り離すので、前に何も置かない。
 
 手動の起動は`timeout <秒> uv run ...`で背景に置き、直後の`$!`のPIDを控える。
 止める時はそのPIDだけへ`kill`を送り、先に`ps`で控えた子孫（`uv`、`python`、`--isolated-child`付きの`python`）も終わったことを確かめてから一時領域を回収する（名前の一致では止めない）。

@@ -1,17 +1,14 @@
 import contextlib
 import json
 import pathlib
-import subprocess
 from collections.abc import Generator
 from typing import Any
 
 import _pyfltr_precommit_rerun as rerun
 import pyfltr_precommit
 import pytest
-from _pyfltr_precommit_test_support import _REAL_NETWORK_ISOLATION_PREFIX as _REAL_NETWORK_ISOLATION_PREFIX
 from _pyfltr_precommit_test_support import _assume_impact_recorded as _assume_impact_recorded
 from _pyfltr_precommit_test_support import _layout_repository as _layout_repository
-from _pyfltr_precommit_test_support import _no_network_isolation as _no_network_isolation
 from _pyfltr_precommit_test_support import _record_pyfltr as _record_pyfltr
 from _pyfltr_precommit_test_support import _record_pyfltr_with_env as _record_pyfltr_with_env
 from _pyfltr_precommit_test_support import _repository as _repository
@@ -119,41 +116,6 @@ def test_marked_tests_collection_failure_is_not_treated_as_none(
     assert code == 1
     assert not launched
     assert "収集できなかった" in capsys.readouterr().err
-
-
-def test_marked_tests_run_inside_the_network_isolation_prefix(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    test_file = tmp_path / "browser_test.py"
-    test_file.write_text("import pytest\n\n\n@pytest.mark.browser\ndef test_marked():\n    pass\n", encoding="utf-8")
-    monkeypatch.setattr(pyfltr_precommit, "_collected_files", lambda *_args: {str(test_file)})
-    monkeypatch.setattr(pyfltr_precommit, "_network_isolation_prefix", lambda: ["isolate", "--"])
-    launched: list[list[str]] = []
-    monkeypatch.setattr(
-        pyfltr_precommit.subprocess,
-        "run",
-        lambda argv, **_kw: launched.append(argv) or subprocess.CompletedProcess(argv, 0),
-    )
-
-    code = pyfltr_precommit._run_marked_tests(tmp_path, "pyfltr", [], [str(test_file)], label="統合時検証")
-
-    assert code == 0
-    assert launched[0][:3] == ["isolate", "--", "pyfltr"]
-
-
-def test_network_isolation_prefix_is_empty_outside_linux(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pyfltr_precommit.sys, "platform", "win32")
-
-    assert _REAL_NETWORK_ISOLATION_PREFIX() == []
-
-
-def test_network_isolation_prefix_hides_host_interfaces() -> None:
-    prefix = _REAL_NETWORK_ISOLATION_PREFIX()
-    if not prefix:
-        pytest.skip("この環境では非特権のネットワーク名前空間を作れない")
-
-    result = subprocess.run([*prefix, "cat", "/proc/net/dev"], capture_output=True, text=True, check=True, timeout=60)
-
-    interfaces = {line.split(":")[0].strip() for line in result.stdout.splitlines()[2:]}
-    assert interfaces == {"lo"}
 
 
 @pytest.mark.parametrize(
@@ -303,7 +265,6 @@ def test_rerun_after_marked_stage_failure_starts_only_the_failed_marked_tests(
     record.write_text(json.dumps({"git_head": first, "stdout_path": str(stdout)}), encoding="utf-8")
     monkeypatch.setenv(rerun.PREVIOUS_RECORD_ENV, str(record))
     monkeypatch.chdir(repo)
-    monkeypatch.setattr(pyfltr_precommit, "_network_isolation_prefix", list)
     monkeypatch.setattr(
         pyfltr_precommit, "_collected_files", lambda _root, paths, options: set(paths) if options else {repo / "src/a_test.py"}
     )

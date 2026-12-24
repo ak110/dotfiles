@@ -4,7 +4,14 @@ import pathlib
 
 from agent_toolkit._atk import config_repositories, config_settings, publisher
 from agent_toolkit._atk.wi import branches
+from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._atk import merge_queue_settings
+
+_ORIGIN = "refs/remotes/origin/"
+
+
+class UndecidedTargetError(ValueError):
+    pass
 
 
 def repositories() -> dict[str, config_repositories.RepositoryEntry]:
@@ -17,13 +24,32 @@ def responsible(repo: str) -> bool:
     return owner is None or owner == publisher.here()
 
 
-def merge_queue_of(repo: str) -> tuple[str, merge_queue_settings.Settings] | None:
-    item, settings = repositories().get(repo), branches.registry().get(repo)
-    if item is None or settings is None:
+def merge_target(repo: str) -> str | None:
+    """`origin/HEAD`は、変更を入れる先と違うブランチを指すことがあるため、使わない。 pyfltr: allow-comment(判断の理由)"""
+    if (settings := branches.registry().get(repo)) is not None:
+        return settings.default_branch
+    if (item := repositories().get(repo)) is None:
         return None
-    branch = settings.default_branch
-    config = merge_queue_settings.settings(pathlib.Path(item["path"]), f"refs/remotes/origin/{branch}")
-    return None if config is None else (branch, config)
+    argv = ["-C", item["path"], "rev-parse", "--symbolic-full-name", "@{u}"]
+    found = git_command.run(argv, capture_output=True, text=True, check=False)
+    ref = found.stdout.strip()
+    return ref.removeprefix(_ORIGIN) if found.returncode == 0 and ref.startswith(_ORIGIN) else None
+
+
+def merge_queue_of(repo: str) -> tuple[str, merge_queue_settings.Settings] | None:
+    """統合先を決められない時は、列を使わない場合と区別して`UndecidedTargetError`にする。 pyfltr: allow-comment(判断の理由)"""
+    if (item := repositories().get(repo)) is None:
+        return None
+    path, branch = pathlib.Path(item["path"]), merge_target(repo)
+    config = merge_queue_settings.settings(path, "HEAD" if branch is None else f"{_ORIGIN}{branch}")
+    if config is None:
+        return None
+    if branch is None:
+        raise UndecidedTargetError(
+            f"列の統合先を決められない。{path}のブランチの追跡先を`git branch --set-upstream-to=origin/<統合先>`で決めるか、"
+            f"`atk config repos set {repo} --branches <名前,名前> --default-branch <統合先>`で系統を登録する"
+        )
+    return branch, config
 
 
 def publishing_place() -> bool:
