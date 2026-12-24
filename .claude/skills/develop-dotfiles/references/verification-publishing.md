@@ -239,6 +239,7 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`以外のブランチ（implementの一時ブランチ。修正や統合先のmerge後の再pushを含む）: 送るcommitに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
   有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるcommit、ブランチ以外のrefは`--review-static`の照合対象外とする。
+  `ci-candidate/*`は、`scripts/ci_candidate.py`がpushの前に同じ条件で照合し、記録がなければ検査を動かす。
 
 ## CIで持つ検証
 
@@ -260,7 +261,7 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 - `test-linux`: 旧版を適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的検査、コンテナーで動かせない試験（`linux_vm` marker）を、1つのjobで順に実行する。
   先の工程が失敗しても後の工程は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`、`powershell-lint`、`vm-tests`）と終了コードで見分ける。
   `common-ci-owner` の理由から実処理を行うrunを特定し、失敗したjobのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
-- `skipped-tests`: 全件を実行するrunで、どのjobでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。
+- `skip-check`: 全件を実行するrunで、どのjobでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。
 - `rust-lint`: `rust/claude-statusline/`と`rust/atk-launcher/`（Linux）のcargoによる検証。
   `develop`へのpushでは、statuslineのバージョンとタグも確かめる。
 - `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていること。

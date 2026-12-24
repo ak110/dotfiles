@@ -17,6 +17,7 @@ from agent_toolkit._atk import (
     config_screen,
     config_settings,
     config_shared_migration,
+    detached_commit,
     environment,
     publisher,
 )
@@ -570,15 +571,16 @@ def test_publisher_race(hosts, monkeypatch):
     repo = "example.org/team/repo"
     winner = publisher.Publisher("pc", "test", "Windows")
     loser = publisher.Publisher("pc", "test", "Linux")
-    candidate = publisher._candidate
+    create = detached_commit.create
 
-    def compete(notes, tracked, head, owner):
+    def compete(notes, parent, changes, message):
+        ((tracked, content),) = changes.items()
         other = hosts.notes["b"]
-        commit = candidate(other, tracked, head, winner)
+        commit = create(other, parent, {tracked: content.replace(b"Linux", b"Windows")}, message)
         git.run_git(other, "push", "origin", f"{commit}:refs/heads/main")
-        return candidate(notes, tracked, head, owner)
+        return create(notes, parent, changes, message)
 
-    monkeypatch.setattr(publisher, "_candidate", compete)
+    monkeypatch.setattr(detached_commit, "create", compete)
     monkeypatch.setattr(publisher, "here", lambda: loser)
     assert publisher.claim_publisher(repo) == winner
     assert publisher.get_publisher(repo) == winner

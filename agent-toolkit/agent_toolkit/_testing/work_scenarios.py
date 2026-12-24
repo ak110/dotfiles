@@ -378,7 +378,7 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
     from agent_toolkit._atk.serve import app as serve_app  # noqa: PLC0415
     from agent_toolkit._atk.serve import config, runtime, state, web_push  # noqa: PLC0415
     from agent_toolkit._atk.serve.plans import views  # noqa: PLC0415
-    from agent_toolkit._atk.wi import observation_record, readiness, sync  # noqa: PLC0415
+    from agent_toolkit._atk.wi import background_sync, observation_record, readiness, sync  # noqa: PLC0415
 
     # 比べる基点の版では、索引が`serve/`にある。基点が移動後の版だけになったら、except側を消す。  pyfltr: allow-comment
     try:
@@ -386,6 +386,9 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
     except ImportError:
         entry_index = importlib.import_module("agent_toolkit._atk.serve.entry_index")
     from agent_toolkit._common import payg_budget  # noqa: PLC0415
+
+    # 試験の環境は裏の同期を止めている。この測定では、送受信先の一時のリポジトリを照会させる。  # pyfltr: allow-comment
+    os.environ.pop(background_sync.DISABLE_BACKGROUND_SYNC_ENV, None)
 
     vars(payg_budget)["SPEND_CACHE_SECONDS"] = 0.0
     vars(runtime)["_BACKGROUND_SYNC_INTERVAL_SECONDS"] = 0.2
@@ -417,12 +420,16 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
     count(views, "scan_files", "plan_scan", lambda root, *_args, **_kwargs: root.is_dir())
     count(vars(observation_record)["_MARKDOWN"], "parse", "markdown")
 
-    def recorded(text: str) -> int:
-        return timing.read_text(encoding="utf-8").count(text) if timing.exists() else 0
+    def recorded(*texts: str) -> int:
+        written = timing.read_text(encoding="utf-8") if timing.exists() else ""
+        return sum(map(written.count, texts))
 
-    async def until(text: str, count: int) -> None:
+    # 送受信するものがない周期も、照会を終えたら1回と数える。  # pyfltr: allow-comment
+    synced = ('"pulled"', '"fresh"')
+
+    async def until(count: int, *texts: str) -> None:
         async with asyncio.timeout(60):
-            while recorded(text) < count:
+            while recorded(*texts) < count:
                 await asyncio.sleep(0.02)
 
     screens = (
@@ -450,18 +457,18 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
                     while statuses[loop_status] == 503:
                         await asyncio.sleep(0.1)
                         statuses[loop_status] = (await client.get(loop_status)).status_code
-                await until("index-text-preload", 1)
-                await until('"pulled"', 1)
-                before, started, cpu = recorded('"pulled"'), len(opened), time.process_time()
+                await until(1, "index-text-preload")
+                await until(1, *synced)
+                before, started, cpu = recorded(*synced), len(opened), time.process_time()
                 calls.update(markdown=0, plan_scan=0)
                 for _ in range(2):
                     for path in screens:
                         statuses[path] = max(statuses[path], (await client.get(path)).status_code)
                 calls["readiness"] = 0
                 statuses["/api/uwi-notices"] = (await client.get("/api/uwi-notices")).status_code
-                await until('"pulled"', recorded('"pulled"') + 3)
+                await until(recorded(*synced) + 3, *synced)
                 counts = {"open": float(len(opened) - started), "cpu_seconds": time.process_time() - cpu, **calls}
-                return counts, statuses, recorded('"pulled"') - before, started
+                return counts, statuses, recorded(*synced) - before, started
             finally:
                 current.request_shutdown()
                 await app.shutdown()
@@ -471,7 +478,7 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
         "counts": counts,
         "checks": {
             "起動の時は置いたファイルを読んだ": started >= size,
-            "定期のGit同期が取り込みを3回終えた": cycles >= 3,
+            "定期のGit同期が3回終わった": cycles >= 3,
             **{f"{path}が応答した（{status}）": status == 200 for path, status in statuses.items()},
         },
     }

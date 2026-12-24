@@ -846,8 +846,9 @@ jobs:
           set -euo pipefail
           read -r -a names <<< "$NAMES"
           uv run --frozen python scripts/interleaving_checks.py run "${names[@]}"
-  skipped-tests:
+  skip-check:
     # 全件を実行するrunで、どのjobでもskipだった試験を失敗にする。影響する試験だけを選ぶrunでは、skipの相手のjobがそろわないため動かさない。
+    # 名前に`test`を入れない。入れると、引き渡しとマージ用AWIの確認（`merge_verification.py`）が、飛ばしたrunを試験の未実行とみなす。
     # 待つ相手のjobはブラウザーE2Eより先に終わる。実行枠の順番待ちが長い時だけ、このjobがrunの最後になる。
     needs:
       - common-ci-owner
@@ -856,7 +857,7 @@ jobs:
       - pytest-root
       - pytest-toolkit
     if: needs.common-ci-owner.outputs.owns == 'true' && needs.common-ci-owner.outputs.pytest_impact == 'false'
-    name: skipped-tests
+    name: skip-check
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

@@ -35,7 +35,7 @@ description: >
 
 コマンドと細目は上の表の資料にある。
 
-- 手元の試験は、変更ファイルと、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
+- 手元の試験は、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
   広い範囲の試験（`make test`など）は手元で実行せず、候補のCIに任せる。
   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
 - 初回の実行レビューの前に、未commitの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`を実行し、成功記録をレビューへ渡す。
@@ -55,7 +55,9 @@ description: >
 
 ## 依存関係の更新
 
-`make update` の主な対象は `uv.lock`、`agent-toolkit/scripts/launch.py.lock`（`uv lock --upgrade --script`）、Git管理下のすべての `Cargo.lock` である。
+`make update` の主な対象は `uv.lock`、`agent-toolkit/scripts/launch.py.lock`（`uv lock --upgrade --script`）、`pnpm-lock.yaml`、Git管理下のすべての `Cargo.lock` である。
+`pnpm-lock.yaml`はtextlint・markdownlint・oxlintの版を固定し、`make update-lint-tools`だけでも更新できる。
+新しい版が文書へ新しい指摘を出したら、同じ変更で直す。
 公開から日の浅い版を採用しない方針は`docs/development/development.md`「サプライチェーン攻撃対策」にある。
 期間（`exclude-newer`）と除外（`exclude-newer-package`）は2か所にある。
 プロジェクトの解決では`pyproject.toml`の`[tool.uv]`、ランチャーの解決では`agent-toolkit/scripts/launch.py`冒頭の`[tool.uv]`が別々に定める。
