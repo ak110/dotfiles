@@ -395,30 +395,24 @@ def push_pending_commits(
 
 _REMOTE_PUSH_RETRY_DELAYS = (2.0, 4.0, 8.0)
 _ROLLBACK_RESERVE_SECONDS = 5.0
-_TEMPORARY_REMOTE_REASON = re.compile(
-    r"incorrect old value provided"
-    r"|unable to migrate objects to permanent storage"
-    r"|failed to update ref"
-    r"|cannot (?:lock|update) ref '[^']+': "
-    r"(?:is at \S+ but expected \S+|reference already exists|reference is missing but expected \S+)"
-)
-# Gitは状態の列を省略したOIDの桁数に揃えるため、`]`の後の空白は桁の長いリポジトリで複数になる。  # pyfltr: allow-comment
-_REMOTE_REJECTION = re.compile(r"! \[remote rejected\] +\S+ -> \S+ \((?P<reason>.+)\)")
 _GIT_COLOR = re.compile(r"\x1b\[[0-9;]*m")
 
 
-def _temporary_remote_rejection(error: subprocess.CalledProcessError) -> bool:
-    """すべての拒否行が`! [remote rejected]`で、括弧内の理由が一時的な拒否の理由に当たるかを返す。
+def _refusals(error: subprocess.CalledProcessError) -> list[str]:
+    """pushの診断から、参照ごとの拒否行（`! [rejected]`と`! [remote rejected]`など）を返す。  pyfltr: allow-comment
 
-    `remote:`行の説明文は拒否行ではないため、同じ語があっても判定に使わない。  pyfltr: allow-comment
+    `remote:`行の説明文は拒否行ではないため含めない。
     """
     if not isinstance(error.stderr, str):
-        return False
+        return []
     lines = (_GIT_COLOR.sub("", raw).strip() for raw in error.stderr.splitlines())
-    refusals = [_REMOTE_REJECTION.fullmatch(line) for line in lines if line.startswith("! ")]
-    return bool(refusals) and all(
-        match is not None and _TEMPORARY_REMOTE_REASON.fullmatch(match["reason"]) is not None for match in refusals
-    )
+    return [line for line in lines if line.startswith("! ")]
+
+
+def _remote_refused(error: subprocess.CalledProcessError) -> bool:
+    """すべての拒否行が、remoteによる拒否（`! [remote rejected]`）かを返す。括弧内の理由は見ない。  pyfltr: allow-comment"""
+    refusals = _refusals(error)
+    return bool(refusals) and all(line.startswith("! [remote rejected] ") for line in refusals)
 
 
 def push_refused(error: subprocess.CalledProcessError) -> bool:
@@ -427,10 +421,7 @@ def push_refused(error: subprocess.CalledProcessError) -> bool:
     `! [rejected]`（非fast-forwardなど）と`! [remote rejected]`だけを拒否とみなす。
     拒否の行がない失敗（通信の途切れなど）は、上流への反映を確かめられないので偽を返す。  pyfltr: allow-comment
     """
-    if not isinstance(error.stderr, str):
-        return False
-    lines = (_GIT_COLOR.sub("", raw).strip() for raw in error.stderr.splitlines())
-    refusals = [line for line in lines if line.startswith("! ")]
+    refusals = _refusals(error)
     return bool(refusals) and all(line.startswith(("! [rejected] ", "! [remote rejected] ")) for line in refusals)
 
 
@@ -453,13 +444,14 @@ def push_with_retry(
       追加のpushをせずに成功を返す。拒否の文言によらない判定で、remoteが直前のpushの反映前の値で照合した拒否
       （GitHubの`cannot lock ref`など）が当たる。拒否行のない失敗（通信の途切れなど）は、remoteが受け取っていても
       今までどおり失敗とし、次の同期で揃える。
-    - どちらでもなければ、拒否行の括弧内の理由が参照更新の競合による一時的な拒否に当たるときだけ待って送り直す。
-      `remote:`行の説明文と、認証・ネットワーク・権限・保護ブランチ・remote不在の失敗は待たずに失敗とする。
+    - どちらでもなければ、拒否行がすべて`! [remote rejected]`のときだけ待って送り直す。
+      認証・通信・remote不在の失敗（拒否行がない）と`! [rejected]`は、待たずに失敗とする。
 
-    拒否の文言では上流の前進を判定しない。標準のGitは並行するpushとの競合を`failed to update ref`などでも返すためである。
+    拒否の理由の文言は判定に使わない。同じ競合でもGitの版とホスティングで文言が違い、一覧では漏れるためである。
+    保護ブランチ・hook・権限による恒久的な拒否も、送り直しを使い切った後に最初の診断で失敗する。
     `advanced`はremoteを取り直して上流の前進を返し、`integrate`は上流を取り込んで送り直しが要るかを返す。
     `delivered`は取り直した上流が手元のHEADを含むかを返し、送り直しを使い切った後の拒否でも確かめる。
-    一時的な拒否の理由の採否と見直した文面の母集団は`docs/development/design-wi.md`「pushの拒否」に記す。
+    判断の経緯は`docs/development/design-wi.md`「pushの拒否」に記す。
     回数と期限はすべての経路で共有し、回復しなければ最初のpushの例外を送出する。  pyfltr: allow-comment
     """
     try:
@@ -496,7 +488,7 @@ def _retry_push(
                     return True
             elif push_refused(error) and delivered():
                 return True
-            elif delay is not None and _temporary_remote_rejection(error):
+            elif delay is not None and _remote_refused(error):
                 remaining = _git_command.remaining_timeout()
                 if remaining is not None and remaining <= delay:
                     return False

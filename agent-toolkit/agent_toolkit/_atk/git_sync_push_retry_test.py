@@ -19,6 +19,8 @@ from agent_toolkit._testing.git_sync_support import (  # noqa: F401
 
 _OLD_VALUE = "incorrect old value provided"
 _MIGRATION = "unable to migrate objects to permanent storage"
+_SHORT_LOCK_CONFLICT = "reference already exists"
+_DECLINED = "protected branch hook declined"
 _LOCK_CONFLICT = "cannot lock ref 'refs/heads/main': is at {new} but expected {old}"
 
 pytestmark = REAL_GIT_CPU
@@ -65,7 +67,7 @@ def _save(local: pathlib.Path, name: str, text: str, *, guarded: bool = False, v
 
 
 @pytest.mark.parametrize("colored", [False, True])
-@pytest.mark.parametrize("reason", [_OLD_VALUE, _MIGRATION])
+@pytest.mark.parametrize("reason", [_OLD_VALUE, _MIGRATION, _SHORT_LOCK_CONFLICT])
 def test_push_right_after_previous_push_resends_after_temporary_rejection(
     tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], reason: str, colored: bool
 ) -> None:
@@ -203,7 +205,8 @@ def _race_each_push(remote: pathlib.Path, advances: list[str]) -> None:
 def _lock_ref_once(remote: pathlib.Path) -> pathlib.Path:
     """最初のpushの間だけ他の主体がmainの参照をロックしている状態を作る。
 
-    上流は進まず、標準のGitは送信側へ`failed to update ref`を返す。次のpushの前にロックを外す。  pyfltr: allow-comment
+    上流は進まず、Gitは送信側へ`failed to update ref`か`reference already exists`（2.56.1）を返す。
+    次のpushの前にロックを外す。  pyfltr: allow-comment
     """
     record = remote / "pre-receive.log"
     hook = remote / "hooks" / "pre-receive"
@@ -232,7 +235,7 @@ def test_push_waits_and_resends_while_another_push_holds_the_ref_lock(
     assert sleeps == [2.0]
     assert git_repository.git_output(remote, "show", "main:result.md") == "adopted"
     assert git_repository.git_output(local, "rev-parse", "HEAD") == git_repository.git_output(remote, "rev-parse", "main")
-    assert "failed to update ref" not in capsys.readouterr().err
+    assert "[remote rejected]" not in capsys.readouterr().err
 
 
 def _verify_wi_unchanged(local: pathlib.Path) -> None:
@@ -316,36 +319,24 @@ def _fake_ssh(tmp_path: pathlib.Path, local: pathlib.Path, message: str, code: i
 
 
 @pytest.mark.parametrize("guarded", [False, True])
-@pytest.mark.parametrize("failure", ["authentication", "missing-remote", "declined", "explained-lock"])
+@pytest.mark.parametrize("failure", ["authentication", "missing-remote"])
 def test_other_push_failures_send_no_second_push(
     tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], guarded: bool, failure: str
 ) -> None:
-    remote, local, _peer = _clones(tmp_path)
+    _remote, local, _peer = _clones(tmp_path)
     start = git_repository.git_output(local, "rev-parse", "HEAD")
     verified: list[bool] = []
     if failure == "authentication":
         record = _fake_ssh(tmp_path, local, "git@example.invalid: Permission denied (publickey).", 255)
         diagnostic = "Permission denied (publickey)."
-    elif failure == "missing-remote":
+    else:
         record = _fake_ssh(tmp_path, local, "ERROR: Repository not found.", 1)
         diagnostic = "ERROR: Repository not found."
-    else:
-        record = tmp_path / "pre-receive.log"
-        hook = remote / "hooks" / "pre-receive"
-        if failure == "declined":
-            diagnostic = f"! [remote rejected] main -> main ({_OLD_VALUE})"
-        else:
-            diagnostic = "error: cannot lock ref 'refs/heads/main': is at 0000 but expected 1111"
-        hook.write_text(
-            f'#!/bin/sh\necho push >> "{record.as_posix()}"\necho "{diagnostic}" >&2\nexit 1\n',
-            encoding="utf-8",
-        )
-        hook.chmod(0o755)
 
     with pytest.raises(subprocess.CalledProcessError) as raised:
         _save(local, "result.md", "adopted\n", guarded=guarded, verify=lambda: verified.append(True))
 
-    pushes = [line for line in record.read_text(encoding="utf-8").splitlines() if "git-receive-pack" in line or line == "push"]
+    pushes = [line for line in record.read_text(encoding="utf-8").splitlines() if "git-receive-pack" in line]
     assert len(pushes) == 1, pushes
     assert diagnostic in raised.value.stderr
     assert diagnostic in capsys.readouterr().err
@@ -354,23 +345,25 @@ def test_other_push_failures_send_no_second_push(
 
 
 @pytest.mark.parametrize("guarded", [False, True])
-def test_cannot_lock_ref_for_other_reasons_is_not_resent(
+def test_permanent_remote_rejection_fails_with_first_diagnostic_after_all_resends(
     tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], guarded: bool
 ) -> None:
-    """参照の値の不一致でない`cannot lock ref`（権限やディスクの失敗と同じ形）は、待たずに最初の失敗を返す。
+    """保護ブランチやhookの恒久的な拒否は、上限まで送り直した後に、最初の診断を1回だけ出して失敗する。
 
     pyfltr: allow-comment
     """
     remote, local, _peer = _clones(tmp_path)
-    reason = "cannot lock ref 'refs/heads/main': Unable to create 'main.lock': Permission denied"
-    log = reject_pushes(remote, reason, times=99)
+    start = git_repository.git_output(local, "rev-parse", "HEAD")
+    log = reject_pushes(remote, _DECLINED, times=99)
 
-    with pytest.raises(subprocess.CalledProcessError):
+    with pytest.raises(subprocess.CalledProcessError) as raised:
         _save(local, "result.md", "adopted\n", guarded=guarded)
 
-    assert log.read_text(encoding="utf-8").split() == ["rejected"]
-    assert not sleeps
-    assert capsys.readouterr().err.count("Permission denied") == 1
+    assert _DECLINED in raised.value.stderr
+    assert log.read_text(encoding="utf-8").split() == ["rejected"] * 4
+    assert sleeps == [2.0, 4.0, 8.0]
+    assert capsys.readouterr().err.count(_DECLINED) == 1
+    assert (git_repository.git_output(local, "rev-parse", "HEAD") == start) is guarded
 
 
 def test_exclusive_claim_does_not_resend_after_temporary_rejection(tmp_path: pathlib.Path, sleeps: list[float]) -> None:

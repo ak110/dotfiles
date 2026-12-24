@@ -400,7 +400,7 @@ def execute(
                 file=sys.stderr,
                 flush=True,
             )
-        if not short_static:
+        if not short_static and not short_pytest.takes_slots_by_section(argv):
             # 少数の試験だけを指定したpytestは専用の枠を取る。最終の判定は子のpytestプラグインが行う。  pyfltr: allow-comment
             pytest_arguments = short_pytest.pytest_arguments(argv)
             short_pytest_run = pytest_arguments is not None and short_pytest.arguments_are_short(pytest_arguments, cwd)

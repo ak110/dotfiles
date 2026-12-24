@@ -404,9 +404,30 @@ def _commit_times(
     return times
 
 
-def last_start_times(private_notes: pathlib.Path, paths: list[pathlib.Path]) -> dict[str, datetime.datetime]:
-    """項目ごとの最後の着手のcommitの時刻。履歴を読めない項目は含めない。  pyfltr: allow-comment"""
-    return {name: started for name, (started, _updated) in _commit_times(private_notes, paths).items() if started is not None}
+def starts_since(private_notes: pathlib.Path, since: float) -> dict[str, float] | None:
+    """`since`（UNIX時刻）以降に着手のcommitがある項目と、その最後の時刻を返す。履歴を読めなければNone。
+
+    パスで絞ると、該当するcommitが少ない項目では全履歴の差分を調べて時間切れになるため、期間と件名だけで絞る。
+    pyfltr: allow-comment
+    """
+    result = _git_command.run(
+        ["log", f"--since=@{int(since)}", "--grep=^chore: start processing ", "--format=%x1e%ct", "--name-only", "-z", "HEAD"],
+        cwd=private_notes,
+        capture_output=True,
+        text=True,
+        timeout=5.0,
+        recover_stale_lock=False,
+    )
+    if result.returncode:
+        return None
+    times: dict[str, float] = {}
+    for block in result.stdout.split("\x1e")[1:]:
+        raw_time, _, files = block.partition("\0")
+        stamp = float(raw_time)
+        for raw in files.strip("\n\0").split("\0"):
+            name = pathlib.PurePosixPath(raw).name
+            times[name] = max(stamp, times.get(name, stamp))
+    return times
 
 
 def _unleased(private_notes: pathlib.Path, entries: _Entries) -> tuple[Unleased, ...]:

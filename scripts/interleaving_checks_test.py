@@ -5,12 +5,15 @@ import os
 import pathlib
 import subprocess
 import sys
+import threading
+from collections.abc import Callable
 from types import SimpleNamespace
 
 import interleaving_checks as checks
 import pytest
 import run_interleaving_mutants
 import yaml
+from agent_toolkit._common import short_pytest
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
 
 _NAMES = [check.name for check in checks.CHECKS]
@@ -110,22 +113,104 @@ def test_audit_names_are_the_checks_that_do_not_fit_in_the_candidate(capsys: pyt
     assert json.loads(capsys.readouterr().out) == [check.name for check in checks.CHECKS if check.audit]
 
 
+def _fake_pytest(
+    monkeypatch: pytest.MonkeyPatch, heavy: list[str], execute: Callable[[list[str]], int]
+) -> list[tuple[list[str], dict[str, str]]]:
+    """pytestの起動を、重いシナリオの一覧`heavy`と、実行の終了コードを返す`execute`に替える。  pyfltr: allow-comment"""
+    calls: list[tuple[list[str], dict[str, str]]] = []
+
+    def run(argv: list[str], *, env: dict[str, str], **_kwargs: object) -> SimpleNamespace:
+        if "--collect-only" in argv:
+            return SimpleNamespace(returncode=0 if heavy else 5, stdout="\n".join([*heavy, "", "2 tests collected in 0.1s"]))
+        arguments = argv[argv.index("no:cacheprovider") + 1 :]
+        calls.append((arguments, env))
+        return SimpleNamespace(returncode=execute(arguments))
+
+    monkeypatch.setattr(checks.subprocess, "run", run)
+    return calls
+
+
 @pytest.mark.parametrize("full", [False, True])
 def test_run_reports_a_failure_after_running_every_selected_check(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], full: bool
 ) -> None:
-    calls: list[tuple[list[str], dict[str, str]]] = []
-
-    def run(argv: list[str], *, env: dict[str, str], **_kwargs: object) -> SimpleNamespace:
-        calls.append((argv, env))
-        return SimpleNamespace(returncode=int(len(calls) == 1))
-
-    monkeypatch.setattr(checks.subprocess, "run", run)
+    calls = _fake_pytest(monkeypatch, [], lambda arguments: int("operation_permissions" in arguments[-1]))
     assert checks.main(["run", *(["--full"] if full else []), "runner-agent", "operation-approval"]) == 1
     assert "operation-approval-interleavings/SKILL.md" in capsys.readouterr().out
-    assert [argv[-1].rsplit("/", 1)[1] for argv, _ in calls] == [
+    assert [arguments[-1].rsplit("/", 1)[1] for arguments, _ in calls] == [
         "operation_permissions_interleaving_test.py",
         "runner_interleaving_test.py",
     ]
     assert calls[0][1]["AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS"] == "all"
     assert (calls[1][1].get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS") == "all") is full
+
+
+_HEAVY = ["a_test.py::test_a[one]", "a_test.py::test_a[two]"]
+
+
+@pytest.mark.parametrize(
+    ("failing", "code", "passed"),
+    [
+        (None, 0, True),
+        ("a_test.py::test_a[one]", 1, False),
+        # 集めたシナリオが動かないのは誤りで、残りの試験が1件もないのは正常である。  pyfltr: allow-comment
+        ("a_test.py::test_a[two]", 5, False),
+        ("supervisor_interleaving_test.py", 5, True),
+        ("supervisor_interleaving_test.py", 1, False),
+    ],
+)
+def test_full_run_starts_each_heavy_scenario_alone_and_then_the_rest(
+    monkeypatch: pytest.MonkeyPatch, failing: str | None, code: int, passed: bool
+) -> None:
+    calls = _fake_pytest(monkeypatch, _HEAVY, lambda arguments: code if failing and arguments[-1].endswith(failing) else 0)
+    assert (checks.main(["run", "--full", "process-loop-supervisor"]) == 0) is passed
+    rest = ["-m", "not heavy_scenario", "agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py"]
+    assert [arguments for arguments, _ in calls] == [[_HEAVY[0]], [_HEAVY[1]], rest]
+
+
+def test_full_run_groups_short_scenarios_into_one_section(monkeypatch: pytest.MonkeyPatch) -> None:
+    """並び直す回数を抑えるため、短いシナリオは決めた件数ずつまとめる。  pyfltr: allow-comment"""
+    heavy = [f"a_test.py::test_a[{number}]" for number in range(5)]
+    calls = _fake_pytest(monkeypatch, heavy, lambda _arguments: 0)
+    assert checks.main(["run", "--full", "git-sync"]) == 0
+    assert [arguments for arguments, _ in calls][:2] == [heavy[:4], heavy[4:]]
+
+
+def test_a_waiting_check_starts_between_the_sections_of_a_full_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """全範囲の終了を待たずに、待っている検査が次の区切りで枠を得る。  pyfltr: allow-comment"""
+    # スレッドを別々のプロセスの代わりに使うため、同じプロセスが持つ枠を継ぐ扱いを外す。  pyfltr: allow-comment
+    monkeypatch.setattr(short_pytest.execution_slot, "_is_ancestor", lambda _owner: False)
+    monkeypatch.setattr(short_pytest.execution_slot, "_local", threading.local())
+    order: list[str] = []
+    queued = threading.Event()
+
+    def wait_for_the_slot() -> None:
+        with short_pytest.hold(directory=tmp_path / "locks", on_wait=lambda _owner: queued.set()):
+            order.append("待っていた検査")
+
+    waiter = threading.Thread(target=wait_for_the_slot)
+
+    def execute(arguments: list[str]) -> int:
+        with short_pytest.hold(directory=tmp_path / "locks"):
+            order.append(arguments[-1])
+            if len(order) == 1:
+                waiter.start()
+                queued.wait()
+        return 0
+
+    _fake_pytest(monkeypatch, _HEAVY, execute)
+    assert checks.main(["run", "--full", "process-loop-supervisor"]) == 0
+    waiter.join()
+    assert order[:3] == [_HEAVY[0], "待っていた検査", _HEAVY[1]]
+
+
+def test_file_option_limits_the_run_and_rejects_an_unknown_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _fake_pytest(monkeypatch, [], lambda _arguments: 0)
+    assert checks.main(["run", "--full", "git-sync", "--file", "message_box_interleaving_test.py"]) == 0
+    assert [arguments[2:] for arguments, _ in calls] == [
+        ["agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py"]
+    ]
+    with pytest.raises(SystemExit):
+        checks.main(["run", "--full", "git-sync", "--file", "missing_test.py"])
