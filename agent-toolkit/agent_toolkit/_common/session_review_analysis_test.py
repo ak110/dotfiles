@@ -32,3 +32,21 @@ def test_unfinished_uses_the_target_state_definition(tmp_path: pathlib.Path) -> 
     path.write_text(text, encoding="utf-8")
     batch = session_review.BatchWriter(tmp_path / "batch.json").load()
     assert set(session_review_analysis.unfinished(tmp_path / "batch.json", batch)) == {"partial", "fresh"}
+
+
+def test_completed_target_names_every_mandatory_candidate(tmp_path: pathlib.Path) -> None:
+    path, text = _template(tmp_path, ("one",))
+    manifest = tmp_path / "batch.json"
+    writer = session_review.BatchWriter(manifest)
+    candidates = ["c0003", "c0011", "c0012", "c0013"]
+    writer.prepare({"host": "claude", "session_id": "one", "mandatory_candidates": candidates})
+    row = next(line for line in text.splitlines() if line.startswith("| one |"))
+
+    def missing(conclusion: str) -> tuple[str, ...]:
+        cells = row.replace("| 未着手 |", "| 完了 |").rpartition("| なし |")[0] + f"| {conclusion} |"
+        path.write_text(text.replace(row, cells), encoding="utf-8")
+        return session_review_analysis.unfinished(manifest, writer.load())
+
+    assert missing("c0003は見送り。c0011〜c0013は採用") == ()
+    [found] = missing("c0003は見送り。c0011は採用")
+    assert "c0012、c0013" in found and "c0011" not in found

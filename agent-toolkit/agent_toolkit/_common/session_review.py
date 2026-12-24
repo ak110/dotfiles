@@ -9,6 +9,7 @@ import logging
 import os
 import pathlib
 import shlex
+import time
 import uuid
 from collections.abc import Generator, Iterable, Iterator, Mapping
 from typing import Any, Literal, Self, cast
@@ -28,6 +29,7 @@ from agent_toolkit._common import (
     session_launchers,
     session_record_paths,
     session_registry,
+    session_review_lines,
     session_review_storage,
     session_state,
     skill_modes,
@@ -289,6 +291,14 @@ class BatchWriter:
                 TargetGeneration(target["host"], target["session_id"]).fail(
                     target["generation"], cast(str, saved["failure_key"]), reported=synced, version=saved.get("failure_version")
                 )
+            if saved.get("line_ids"):
+                session_review_lines.record_failure(
+                    {
+                        "key": cast(str, saved["failure_key"]),
+                        "version": saved.get("failure_version"),
+                        "reported": synced,
+                    }
+                )
             return saved
 
     def pause_for_usage_limit(self, resume_at: float, exit_code: int) -> None:
@@ -317,7 +327,7 @@ class BatchWriter:
     def analyze(self) -> session_review_storage.SavedBatch:
         with locked():
             value = self._active()
-            if not value.get("prepared") or any(
+            if not (value.get("prepared") or value.get("line_ids")) or any(
                 item.get("unconfirmed_scope") and item.get("partial_analysis") is not True for item in value["prepared"]
             ):
                 raise ValueError("未準備または未確認範囲のあるbatchは完了できない")
@@ -327,6 +337,10 @@ class BatchWriter:
         with locked():
             value = self._active()
             return self._save({**value, "prepared": [*value.get("prepared", []), prepared]})
+
+    def add_lines(self, line_ids: list[str]) -> session_review_storage.SavedBatch:
+        with locked():
+            return self._save({**self._active(), "line_ids": line_ids})
 
     def select(
         self, targets: list[session_review_storage.PendingTarget], target_repo: str
@@ -354,6 +368,9 @@ class BatchWriter:
                 raise ValueError("analysis-incomplete: session-review-state finishの実行が必要")
             for prepared in value["prepared"]:
                 complete(prepared, allow_partial_analysis=True)
+            if line_ids := value.get("line_ids"):
+                session_review_lines.settle(batch_analysis_path(self.path), line_ids, now=time.time())
+                session_review_lines.clear_failure()
             saved = self._save({**value, "status": BatchStatus.COMPLETED, "report_committed": True})
             for prepared in saved["prepared"]:
                 cleanup_prepared(prepared, allow_partial_analysis=True)

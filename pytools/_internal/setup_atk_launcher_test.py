@@ -49,6 +49,15 @@ def test_installs_release_matching_crate_and_repairs_stale_destination(launcher_
         installed.write_bytes(b"older launcher")
         assert mod.setup_atk_launcher(launcher_tree, client=client).changed
         assert installed.read_bytes() == _CONTENT
+        atk = mod.atk_executable(launcher_tree)
+        assert atk.is_file() is (sys.platform == "win32")
+        if sys.platform == "win32":
+            assert atk.read_bytes() == _CONTENT
+            atk.write_bytes(b"older launcher")
+            with atk.open("rb"):
+                assert mod.setup_atk_launcher(launcher_tree, client=client).deferred
+            assert mod.setup_atk_launcher(launcher_tree, client=client).changed
+            assert atk.read_bytes() == _CONTENT
 
     assert requests == [f"https://github.com/ak110/dotfiles/releases/download/atk-launcher-{git_tree}/{_ASSET}"] * 2
 
@@ -85,6 +94,7 @@ def test_unavailable_release_never_runs_cargo(
     assert not outcome.changed and outcome.failure is None
     assert len(requests) == {"missing": 1, "dirty": 0, "connect": 4}[failure]
     assert destination.exists() is existing
+    assert not mod.atk_executable(launcher_tree).exists()
     if existing:
         assert destination.read_bytes() == _CONTENT
     else:

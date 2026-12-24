@@ -10,7 +10,14 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
 
 1. 起動入力の`batch_manifest`に列挙された対象セッションについて`agent-toolkit:review-session/SKILL.md`に従い一次選別と原因分析する。
    `atk run-script session-review-state -- prepare-analysis`の示す分析記録に、対象ごとの状態と結論、横断の集計を埋める。
+   結論には、`mandatory_candidates`の扱いを候補IDで書く（続く番号は`c0012〜c0020`のようにまとめてよい）。
    範囲の確定は起動元に任せる。
+   分析記録の「改善点と振り返り候補の行」の表は、全行に採否と理由を書く。
+   この表には、対象の会話の行と、process-loopが起動した担当の会話のうち受付に入っていない行が載る（後者は行だけが集められ、会話は対象に入らない）。
+   会話の待ちがなく、この表だけの回もある。
+   同じ事象を言い換えた行は、1行を代表にして残りの理由に代表の行IDを書く。
+   `採用`の行は、本書「報告と終了」1でAWIを登録した後に、理由へWI名を書く。
+   採否か理由が空の行、WI名のない`採用`の行、結論に扱いのない必須候補が残る間は、`finish`が完了を断り、足りないものを示す。
 2. 当期と前期の比較として、実行レビュー採否（`atk run-script review-adoption -- --since <開始日時> --until <終了日時>`）を集計する。
    公開CIは`atk run-script cost-metrics -- --only ci --previous-since <前期開始> --since <当期開始> --until <次期開始の1マイクロ秒前>`で集計する。
    MCPは各期に`--only mcp --since <開始> --until <次期開始>`を使う。
@@ -47,5 +54,6 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
 
 1. 対策ごとに採否を決め、`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」の基準に当たるものをAWI（`source: session-review`）に登録する。
 2. 分析結果、登録したAWIのファイル名、見送った対策と理由を、報告用UWI（`--source run-skill`）へ保存する。
+   「改善点と振り返り候補の行」は、採否ごとの件数を書く。
 3. そのUWIへ`atk wi attach`で`process-loop-quality.json`を添付する。
 4. `atk run-script session-review-state -- finish`を実行して回答を待たずに終了する。

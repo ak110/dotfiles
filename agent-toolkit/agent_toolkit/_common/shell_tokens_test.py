@@ -49,7 +49,7 @@ def test_agents_wait_help_is_not_a_wait(option: str) -> None:
     assert not shell_tokens.is_agents_wait_command(("atk", "agents", "wait", option))
 
 
-@pytest.mark.parametrize("name", ["atk", "atk.ps1", "atk.cmd", "atk.py"])
+@pytest.mark.parametrize("name", ["atk", "atk.ps1", "atk.cmd", "atk.exe", "atk.py"])
 @pytest.mark.parametrize("prefix", ["", "C:/Users/x/", "C:\\Users\\x\\"])
 def test_atk_launchers_accept_windows_paths(name: str, prefix: str) -> None:
     assert shell_tokens.is_agents_wait_command((prefix + name, "agents", "wait"))

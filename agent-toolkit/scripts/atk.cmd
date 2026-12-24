@@ -2,7 +2,7 @@
 setlocal
 for /f "delims=" %%A in ('cd /d "%~dp0.." ^& cd') do set "SCRIPT_DIR=%%A"
 set "SCRIPT=%SCRIPT_DIR%\agent_toolkit\atk.py"
-rem cmd.exe cuts the arguments at a newline and expands percent signs. batch_arguments.py restores them from this.
+rem cmd.exe cuts the arguments at a newline and expands percent signs. batch_arguments.py refuses such calls by comparing with this.
 setlocal EnableDelayedExpansion
 set "AGENT_TOOLKIT_BATCH_COMMAND_LINE=!CMDCMDLINE!"
 setlocal DisableDelayedExpansion

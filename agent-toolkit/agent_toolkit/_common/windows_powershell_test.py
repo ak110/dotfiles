@@ -48,6 +48,8 @@ def test_native_uv_looks_past_mise_shim(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("policy", "marked", "expected"),
     [
+        ("Restricted", False, "atk.exe"),
+        ("RemoteSigned", True, "atk.exe"),
         ("RemoteSigned", False, "atk.ps1"),
         ("Unrestricted", False, "atk.ps1"),
         ("Bypass", False, "atk.ps1"),
@@ -65,12 +67,15 @@ def test_windows_cli_instructions(
     scripts.mkdir(parents=True)
     script = scripts / "atk.ps1"
     script.touch()
+    if expected == "atk.exe":
+        (scripts / expected).touch()
     if marked:
         Path(f"{script}:Zone.Identifier").write_bytes(b"[ZoneTransfer]\r\nZoneId=3\r\n")
     monkeypatch.setattr(windows_powershell, "_execution_policy", lambda: policy)
     command, note = plugin_environment.cli_instructions(scripts.parent, windows=True).split("\n", 1)
     assert command == "起動部分: & '" + str(scripts / expected).replace("'", "''") + "'"
-    assert ("UTF-8のファイルで渡す" in note) is (expected == "atk.cmd")
+    assert ("UTF-8のファイルで渡す" in note) is (expected != "atk.ps1")
+    assert ("改行・%" in note) is (expected == "atk.cmd")
     assert ("wi grep -F '--' '--needle'" in note) is (expected == "atk.ps1")
     assert "ExecutionPolicy" not in command + note
 

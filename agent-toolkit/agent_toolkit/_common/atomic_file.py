@@ -11,7 +11,7 @@ from pathlib import Path
 _REPLACE_RETRY_DELAYS = (0.01, 0.02, 0.04, 0.08, 0.16)
 
 
-def replace(source: str | Path, destination: Path) -> None:
+def replace_file(source: str | Path, destination: Path) -> None:
     for attempt in range(len(_REPLACE_RETRY_DELAYS) + 1):
         try:
             os.replace(source, destination)
@@ -49,7 +49,7 @@ def atomic_write(
             os.chmod(tmp_name, mode)
         if before_replace is not None:
             before_replace()
-        replace(tmp_name, path)
+        replace_file(tmp_name, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp_name)

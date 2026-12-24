@@ -396,11 +396,18 @@ def launcher_command(root: Path, *, windows: bool | None = None) -> tuple[str, s
                 "\n空白や記号を含む値は単一引用符で囲み、値の中の ' は '' と書く。"
                 "atkに渡す区切りも '--' と入力する（例: wi grep -F '--' '--needle'）。"
             )
+        elif (executable := scripts / shell_tokens.ATK_EXECUTABLE).is_file():
+            entry = executable
+            argument_note = (
+                "\n空白・改行・記号を含む値は単一引用符で囲む。"
+                '" を含む値と、日本語の標準入力は、PowerShellが別の値に変えるため、UTF-8のファイルで渡す。'
+            )
         else:
             entry = scripts / shell_tokens.ATK_BATCH
             argument_note = (
-                "\n空白や改行を含む値は単一引用符で囲む。"
-                '|・&・<・>・" を含む値と、日本語の標準入力は、cmd.exeかPowerShellが別の値に変えるため、UTF-8のファイルで渡す。'
+                "\n空白を含む値は単一引用符で囲む。"
+                '改行・%・^・|・&・<・>・" を含む値と、日本語の標準入力は、cmd.exeかPowerShellが別の値に変えるため、'
+                "UTF-8のファイルで渡す。"
             )
         return "& '" + str(entry).replace("'", "''") + "'", argument_note
     return shlex.quote(str(scripts / shell_tokens.ATK_POSIX)), argument_note

@@ -9,11 +9,12 @@ import pathlib
 import subprocess
 import sys
 import time
+from typing import Any
 
 import filelock
-from agent_toolkit._atk import config, review_quality_sources, run_skill_batch
+from agent_toolkit._atk import config, review_quality_sources, run_skill_batch, run_skill_batch_lines
 from agent_toolkit._atk.wi import add_reports
-from agent_toolkit._common import next_action, session_review, session_review_analysis
+from agent_toolkit._common import next_action, session_review, session_review_analysis, session_review_lines
 from agent_toolkit._common.next_action import for_error
 
 
@@ -138,6 +139,19 @@ def _finish() -> dict[str, str | bool]:
     return {"run_id": manifest["run_id"], "analysis_succeeded": True}
 
 
+def _decide_lines(prepared: dict[str, Any]) -> None:
+    line_ids = run_skill_batch_lines.select([prepared], backlog=False, now=time.time())
+    if not line_ids:
+        return
+    analysis = pathlib.Path(str(prepared["work_dir"])) / "lines.md"
+    if missing := session_review_lines.undecided_in(analysis, line_ids):
+        raise _AnalysisIncomplete(
+            "改善点と振り返り候補の行に、採否が決まっていないものがある: " + "、".join(missing),
+            next_action=f"{analysis}の表に採否と理由を書いてから、同じcompleteを再実行する",
+        )
+    session_review_lines.settle(analysis, line_ids, now=time.time())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True, help="待ちの照会、範囲の成功確定、batch分析完了の記録。")
@@ -164,7 +178,9 @@ def main(argv: list[str] | None = None) -> int:
             writer = session_review.BatchWriter(pathlib.Path(value))
             result = {"batch_analysis": str(session_review_analysis.ensure(writer))}
         elif args.command == "complete":
-            result = session_review.complete(session_review.read(pathlib.Path(args.prepared)))
+            prepared = session_review.read(pathlib.Path(args.prepared))
+            _decide_lines(prepared)
+            result = session_review.complete(prepared)
             try:
                 session_review.sweep_reviewed(now=time.time())
             except (OSError, ValueError, KeyError, TypeError) as error:

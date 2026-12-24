@@ -5,7 +5,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server import claude_plugins, plugin_root, role_runtime
-from agent_toolkit._atk import info, lane_worktree_cleanup, run_skill_batch, run_skill_batch_evidence
+from agent_toolkit._atk import info, lane_worktree_cleanup, run_skill_batch_evidence, run_skill_batch_failures
 from agent_toolkit._atk.loop import children, failure_questions
 from agent_toolkit._common import delegated_session, full_reads, plugin_environment, plugin_roots, task_documents
 from agent_toolkit._hooks import plugin_resources
@@ -119,11 +119,11 @@ def test_record_source_keeps_absent_manifest_and_rejects_broken_one(
 
 
 def _required_readers(root: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> list:
-    monkeypatch.setattr(run_skill_batch, "PLUGIN_ROOT", root)
+    monkeypatch.setattr(run_skill_batch_failures, "PLUGIN_ROOT", root)
     monkeypatch.setattr(children, "PLUGIN_ROOT", root)
     return [
         lambda: run_skill_batch_evidence.plugin_version(root),
-        run_skill_batch._plugin_repository,
+        run_skill_batch_failures.plugin_repository,
         failure_questions._repository,
     ]
 

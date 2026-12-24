@@ -470,6 +470,7 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
             releases = snapshot.collect()["next_release"]
         except OSError, ValueError, subprocess.SubprocessError:
             releases = None
+        bare_wi_name = re.search(r"(?<![0-9])(?<!lane-)\d{8}-\d{6}-\d{3,}(?![0-9]|\.md)", text)
         text = lane_presence.report(text, *lane_presence.collect())
         report_history.record(directory, session, int(checked.timestamp()), text, next_release=releases)
         outcome.report_success("process-loop画面の点検報告を記録した")
@@ -481,7 +482,7 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
                 next_action="次の点検では## に続けて" + "、".join(headings) + "の順に書く",
                 source="process-loop-report-format",
             )
-        if re.search(r"(?<![0-9])\d{8}-\d{6}-\d{3,}(?![0-9]|\.md)", text):
+        if bare_wi_name:
             outcome.report_warning(
                 "点検報告に拡張子のないWI名がある",
                 next_action="次の点検ではWI名を.mdまで書き、表題を添える",

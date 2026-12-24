@@ -15,6 +15,7 @@ from check_rejection import Check
 _SOURCES = ("pytest-root-junit-", "pytest-toolkit-junit-", "pytest-windows-junit-", "linux-vm-junit")
 _CODEX = "Codex CLIが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
 _CMD = "cmd.exeかWindows PowerShellが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
+_LAUNCHER = "ビルドしたatk-launcher.exeが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
 _TOOLKIT = "agent-toolkit.agent_toolkit."
 _EXCLUDED = {
     f"{_TOOLKIT}_agents_server.codex_rpc_test::test_initialize_request_matches_installed_codex_cli_schema": _CODEX,
@@ -24,6 +25,8 @@ _EXCLUDED = {
         "Codex CLIとPOSIXのシェルが要るが、CIでCodexを導入するのはWindowsのjobだけである。"
         "Codexの接続と利用上限の処理を変えた担当が、手元のLinuxで確かめる"
     ),
+    f"{_TOOLKIT}_common.batch_arguments_test::test_executable_receives_every_value_given_by_powershell": _LAUNCHER,
+    f"{_TOOLKIT}_common.batch_arguments_test::test_executable_never_runs_with_a_cut_or_ambiguous_value": _LAUNCHER,
     f"{_TOOLKIT}_atk.ssh.remote_ssh_quoting_test::test_windows_ssh_preserves_space_free_greater_than_when_host_reachable": (
         "SSHで届くホストを設定した実機のWindowsだけで確かめる"
     ),
