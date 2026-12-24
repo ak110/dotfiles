@@ -72,6 +72,11 @@ def stop_leftovers(run_id: str | None) -> list[str]:
     return [process_tree.describe(process) for process in process_tree.reclaim_processes(targets)]
 
 
+def _ensure_stopped(run_id: str | None) -> None:
+    if residual := stop_leftovers(run_id):
+        raise RuntimeError(f"前のプロセスが止まったことを確かめられない: {'、'.join(residual)}")
+
+
 class Runner(RequestHandler):
     """依頼を受け取り、落ちた担当を続け、仕事がなくなるまで周回する。  pyfltr: allow-comment"""
 
@@ -300,7 +305,20 @@ class Runner(RequestHandler):
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            await self._stop_engine()
+
+    async def _stop_engine(self) -> None:
+        """エンジンを止める。停止が失敗しても、この実行のプロセスが残らなければ止まったものとする。  pyfltr: allow-comment
+
+        例外で終わると、終わったturnの結果が記録されず、次のrunnerが同じ会話のturnをもう1回動かす。
+        """
+        try:
             await self.manager.close()
+        except Exception:  # noqa: BLE001 -- 失敗の種類によらず、残ったプロセスで判定する
+            _LOG.warning("runner_close_failed agent=%s stopped=%s", self.agent_id, self.stopped, exc_info=True)
+            if not self.stopped:
+                await asyncio.to_thread(_ensure_stopped, self.run_id)
+        self.stopped = True
 
     def _all_tasks(self) -> list[asyncio.Task[None]]:
         return [*self.tasks.values(), *([] if self.switching is None else [self.switching])]
@@ -331,6 +349,8 @@ class Runner(RequestHandler):
         if session is not None and not session.result_available:
             return False
         if session is not None and self.unread:
+            # 記録を書き終え、残った追送で勝手に次のturnを始めないよう、先にエンジンを止める。  # pyfltr: allow-comment
+            await self._stop_engine()
             await self._confirm_read(session)
             return True
         waiting = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.answers]
@@ -340,7 +360,7 @@ class Runner(RequestHandler):
             return False
         if session is not None:
             # 起動した側が続ける時に前のエンジンが書いていないよう、止めてから終わりを見せる。  # pyfltr: allow-comment
-            await self.manager.close()
+            await self._stop_engine()
             self.finish(session)
         elif self.closing:
             self._close(self._take_answers())
@@ -394,8 +414,7 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
             runner: Runner | None = None
             try:
                 # 残りが止まったと確かめるまで前の印を保ち、次のrunnerも調べられるようにする。  # pyfltr: allow-comment
-                if residual := stop_leftovers(agent["run_id"]):
-                    raise RuntimeError(f"前のプロセスが止まったことを確かめられない: {'、'.join(residual)}")
+                _ensure_stopped(agent["run_id"])
                 agent = agents_db.begin_run(connection, agent_id, run_id, reruns=reruns)
                 if agent is None:
                     return 0

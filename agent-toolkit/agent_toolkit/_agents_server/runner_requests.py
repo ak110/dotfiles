@@ -108,6 +108,8 @@ class RequestHandler:
         処理を始める前に読んだ中断も待たせるため、受けた時に決める。
         """
         self.closing = False
+        self.stopped = False
+        """エンジンが止まったと確かめたか。この後の後始末の失敗は、記録した結果に影響させない。  pyfltr: allow-comment"""
         self.yields = False
         """残りの依頼を次のrunnerに任せるか。交代と、資格情報の不足で真にする。  pyfltr: allow-comment"""
         self.unread: set[int] = set()
@@ -372,11 +374,10 @@ class RequestHandler:
     async def _confirm_read(self, session: SessionState) -> None:
         """終わったturnへ届けた追送が読まれたかを確かめ、読まれていなければ次の実行で同じ会話を続ける。  pyfltr: allow-comment
 
+        エンジンを止めた後に呼ぶ。
         止めた担当と失敗で終わった担当は続けず、記録にない追送の未配送を送った側へ返す。
         交代で止めた担当では、記録にない追送を残し、新しい会話へ渡す。
         """
-        # 記録を書き終え、残った追送で勝手に次のturnを始めないよう、先にエンジンを止める。  # pyfltr: allow-comment
-        await self.manager.close()
         continues = session.status == "completed" and not self.answers and not self.closing and not self.yields
         left = False
         for message_id, outcome in (await unread_sends.outcomes(session, self.unread)).items():

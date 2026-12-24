@@ -144,6 +144,7 @@ MUTANTS = (
         for name, expected, scene in (
             ("carry-earlier-generations", "性質7: 前の会話の追送の、後任への載せ方が違う", "renew-ended"),
             ("refuse-unread-on-replacement", "性質2: ", "renew-unread"),
+            ("fail-on-close", "性質5: runnerが例外で終わった", "send-unclosed"),
             ("serve-late-replacement", "性質8: ", "renew"),
         )
     ),

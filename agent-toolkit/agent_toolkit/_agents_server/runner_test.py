@@ -331,6 +331,47 @@ class _CompletingBackend(FakeBackend):
         return session
 
 
+class _UnclosableBackend(_CompletingBackend):
+    async def close(self) -> None:
+        await super().close()
+        raise TimeoutError("停止taskが期限内に終了しませんでした")
+
+
+@pytest.mark.parametrize("stoppable", [True, False])
+def test_finished_turn_survives_an_engine_that_is_slow_to_stop(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stoppable: bool
+) -> None:
+    """残りを止められれば結果を1回だけ記録し、止められなければ見せずに次の実行へ任せる。  pyfltr: allow-comment"""
+    reclaimed: list[tuple[str | None, int, bool]] = []
+
+    def stop_leftovers(run_id: str | None) -> list[str]:
+        if run_id is None:
+            return []
+        with agents_db.connect() as connection:
+            reports = len(agents_db.pending_reports(connection, [_AGENT]))
+        reclaimed.append((run_id, reports, threading.current_thread() is threading.main_thread()))
+        # 結果を記録した後の後始末の失敗が、記録した結果に影響しないことも確かめる。  # pyfltr: allow-comment
+        return [] if stoppable and len(reclaimed) == 1 else ["pid 1"]
+
+    monkeypatch.setattr(runner, "stop_leftovers", stop_leftovers)
+    monkeypatch.setattr(
+        runner_manager.RunnerManager,
+        "_backend",
+        lambda self, engine: self._backends.setdefault(engine, _UnclosableBackend(self.sessions, engine)),
+    )
+    _create(tmp_path)
+    assert runner.run(_AGENT) == (0 if stoppable else 1)
+    with agents_db.connect() as connection:
+        reports = [json.loads(report["body"]) for report in agents_db.pending_reports(connection, [_AGENT])]
+        remaining = agents_db.runnable(connection, float("inf"))
+    agent = _state()
+    assert [(report["turn_seq"], report["status"]) for report in reports] == ([(1, "completed")] if stoppable else [])
+    assert (agent["state"], agent["fail_count"], len(remaining)) == (("done", 0, 0) if stoppable else ("active", 1, 1))
+    assert reclaimed[0][1:] == (0, False)
+    if not stoppable:
+        assert agent["run_id"] == reclaimed[0][0]
+
+
 def _refuse_the_first_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
     """最初の候補は始まる前に利用上限で断り、次の候補は1回で終える。  pyfltr: allow-comment"""
     limited = {"message": "上限", "codexErrorInfo": "usageLimitExceeded", "configuredModelChanged": True}

@@ -32,6 +32,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 | すぐ読まれる追送、預かる追送 | 各2,280 |
 | しばらく読まれない追送 | 2,568 |
 | 読まれずに残る追送 | 2,628 |
+| 停止が期限を過ぎる追送 | 2,568（推定） |
 | 交代 | 2,352 |
 | process-loopの交代の5つ | TODO |
 | 止める依頼の3つ | 各766 |
@@ -39,9 +40,9 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 
 ## 範囲と前提
 
-- 場面は次の17個である。
+- 場面は次の18個である。
   - 最初の依頼だけの1個。
-  - 追送の4個: すぐ読まれる、実行中に渡せないエンジンで預かる、受け取った後しばらく読まれない、読まれずに残って次のturnが始まりかける。
+  - 追送の5個: すぐ読まれる、実行中に渡せないエンジンで預かる、受け取った後しばらく読まれない、読まれずに残って次のturnが始まりかける、受け取った後しばらく読まれず、エンジンの停止が毎回期限を過ぎる。
   - 交代の1個。
   - process-loopの交代の5個: 追送と同時、追送を受け取った後、受け取った追送をまだ読まない間、後任も最初のturnの途中で替える、後任がturnを終えてから替える。
   - 止める依頼の3個: 中断、中断と同時の破棄（`kill`の`stop`）、破棄。
@@ -72,7 +73,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 - 強制終了は、以後の書き込みとエンジンの操作をしない例外で表す。
   ディスクへの同期は検査では省くため、電源断は扱わない。
 - 前のrunnerが残したCLIは止まったものとする（`runner.stop_leftovers`は差し替える）。
-  残りを確かめ直す順序は`runner_test.py`が扱う。
+  残りを確かめ直す順序と、停止が期限を過ぎて残りも止まらない時の扱いは`runner_test.py`が扱う。
 - 引き受ける者のない起動の取り下げ（`agents_db.withdraw`・`settle_unstarted`）と、runnerの引き受け（`begin_run`）の重なりは、範囲の外である（`launches_test.py`が両方の順を確かめる）。
   `withdraw`は`run_id`が空で`state`が`starting`であることを、`begin_run`は破棄済みでなく仕事が残ることを、それぞれ1回のトランザクションで確かめる。
   `begin_run`は前の`run_id`を確かめないため、二重の引き受けは担当のOSロックが防ぐ。
@@ -124,6 +125,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   期待する失敗は性質2である。
 - `serve-late-replacement`: 後から届いた交代を、次のrunnerに任せずに始める。
   期待する失敗は性質8である。
+- `fail-on-close`: エンジンの停止が期限を過ぎたら、残りを止められるかを見ずに例外で終わる。
+  期待する失敗は性質5である。
 
 交代で終わるrunnerの後を、資格情報を渡されたrunnerが常駐より先に継ぐことは、プロセスをまたぐ待ちなので範囲の外である（`agents_db_test.py`と`runner_replacement_test.py`が確かめる）。
 

@@ -55,12 +55,13 @@ _MUTANT = interleaving_mutants.selected(
         "carry-earlier-generations",
         "refuse-unread-on-replacement",
         "serve-late-replacement",
+        "fail-on-close",
     ),
 )
 _AGENT = "a2-model"
 _MAX_RUNS = 16
 """届ける操作も1回に数える。交代を2回行う場面は、止まらなくても9回を使う。  pyfltr: allow-comment"""
-_UNREAD = ("send-unread", "send-unread-left")
+_UNREAD = ("send-unread", "send-unread-left", "send-unclosed")
 """実行中のturnへ足した追送を、エンジンがすぐには読まない場面。  pyfltr: allow-comment"""
 _WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
 _TOKENS = ("依頼その1", "依頼その2", "依頼その3", "依頼その4")
@@ -167,6 +168,7 @@ class _World:
             "send-held": ("send", {"prompt": _TOKENS[1]}),
             "send-unread": ("send", {"prompt": _TOKENS[1]}),
             "send-unread-left": ("send", {"prompt": _TOKENS[1]}),
+            "send-unclosed": ("send", {"prompt": _TOKENS[1]}),
             "send": ("send", {"prompt": _TOKENS[1]}),
             "interrupt": ("interrupt", {"timeout": 1.0}),
             "stop": ("interrupt", {"timeout": 1.0, "stop": True}),
@@ -432,6 +434,12 @@ class _Engine(FakeBackend):
         return response
 
     @override
+    async def close(self) -> None:
+        await super().close()
+        if self.world.operation == "send-unclosed":
+            raise TimeoutError("停止が期限を過ぎた")
+
+    @override
     async def interrupt(self, session: state.SessionState) -> None:
         self.world.alive()
         await super().interrupt(session)
@@ -665,6 +673,10 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
             )
         case "serve-late-replacement":
             interleaving_mutants.replace(monkeypatch, runner.Runner, "_give_way", _MUTANT, _serve_late)
+        case "fail-on-close":
+            interleaving_mutants.replace(
+                monkeypatch, runner.Runner, "_stop_engine", _MUTANT, lambda _original: lambda self: self.manager.close()
+            )
         case "consume-before-print":
             interleaving_mutants.replace(monkeypatch, runner_wait, "collect", _MUTANT, _consume_first)
 
