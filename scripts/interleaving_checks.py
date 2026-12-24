@@ -209,7 +209,13 @@ CHECKS = (
             f"{_SERVER}/runner_interleaving_test.py",
         ),
         candidate=(Run((f"{_SERVER}/runner_interleaving_test.py",)),),
-        audit=(Run((f"{_SERVER}/runner_interleaving_test.py",), ("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "all")),),
+        audit=(
+            Run(
+                (f"{_SERVER}/runner_interleaving_test.py",),
+                ("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "all"),
+                heavy_per_section=2,
+            ),
+        ),
     ),
 )
 
