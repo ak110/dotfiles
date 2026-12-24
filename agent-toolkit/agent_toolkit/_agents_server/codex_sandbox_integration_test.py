@@ -30,8 +30,6 @@ async def test_explore_start_reaches_normal_commands(
 ) -> None:
     """モデルを呼ばず、実thread開始とcommand/execで得た本文を入力資料と比べる。
 
-    保存済みthreadの再開は実turnの履歴を使うagents_server_live_test.pyの
-    test_live_explore_common_investigationで検収する。
     開始・再開への設定配送の両経路はcodex_test.pyで検証する。
     """
     restore_host_environment(monkeypatch)

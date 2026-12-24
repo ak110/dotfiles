@@ -53,7 +53,8 @@ turnの終わりに読まれずに残った追送の記録の形は、実例が�
 Codexの委譲先（`codex:sol/medium`）とClaudeの委譲先（`claude:sonnet[1m]/medium`）のいずれも、待機表明の結果は呼び出し元へ配送されず、孫の終了後に同じsessionが手動の指示なしに再開した。
 再開したターンは`atk agents wait`で孫の結果を回収し、呼び出し元は`AUTO_RESUME_COMPLETED`と`turn_seq`2の完了結果を受け取った。
 2件とも成功し、所要時間は141秒だった。
-再検証は`make test-agents-live`と同じpytest引数（`-m live_agents`）を指定して同じテストを実行する。
+この試験は2026年12月24日に撤去した（理由は[重要経路の設計記録](design-golden-paths.md#載せた流れと外した流れ)）。
+再検証は、実際の委譲先へ同じ指示を渡し、待機表明が配送されずに同じsessionの`turn_seq`が2へ進むことを確かめる。
 
 ## agent-toolkit/agent_toolkit/_agents_server/codex_resume_state.py：会話状態の生成先：2026年10月23日
 
@@ -62,6 +63,14 @@ Codex担当がCLI 0.164.0の同日rolloutで、先頭`session_meta.model_provide
 値を再掲せず、フィールドの所在と型を確認した。
 再確認時は観測対象のバージョンでの実会話で生成したrolloutの`session_meta`と不透明状態を持つ応答のキーを読み、接続先選択と生成先の記録を分けて照合する。
 元障害の別ホストの原記録を再現したという証拠には用いない。
+
+## agent-toolkit/agent_toolkit/_agents_server/codex_connections.py：接続先の変更の拒否：2026年12月24日
+
+codex-cli 0.179.0と0.180.0の`codex app-server`へ、loopbackの擬似APIを指す2つのproviderを設定し、1つ目で1turnを終えたthreadを2つ目で続けた。
+`thread/resume`へ別の`modelProvider`を渡すと、どちらの版も`Cannot change this thread's model provider from <元> to <先> on resume.`（code -32600）で拒否した。
+`thread/fork`は別の`modelProvider`を受理し、新しいthread IDの最初の要求に元の入力と応答を含めた。
+拒否が始まった版は確かめていない。
+再検証は`codex_usage_limit_integration_test.py`を実行する。
 
 ## agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：委譲先のベース指示：2026年10月23日
 
