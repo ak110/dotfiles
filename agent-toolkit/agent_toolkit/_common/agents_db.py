@@ -7,7 +7,7 @@ PIDの再利用、心拍の遅れ、別の名前空間からの照会で判定�
 `agents`の状態を変えるのは、その担当のロックを持つrunnerだけとする（作成の挿入を除く）。
 例外は、引き受けのない起動の取り下げ（`withdraw`）と、終わった担当への追送（`post`）・交代（`request_replacement`）で、
 次のrunnerの始め方（`retry_at`と版。交代では呼出元と結果の届け先も）を決める列である。
-終わった会話の担当の引き取り（`take_over`）は、runnerが書かない所有者と起動元の列だけを替える。
+終わった会話の担当の引き取り（`take_over`）は、runnerが書かない所有者・起動元・親の列だけを替える。
 ほかの主体は`messages`へ1行を足し、依頼を失うような状態での分岐をしないため、終わりと追送が重なっても依頼を失わない。
 トランザクションの中ではファイル・Git・ネットワーク・子プロセスを使わない。
 
@@ -407,18 +407,23 @@ def take_over(
     owner_root: str,
     owner_writer: str,
     launcher: str | None,
-) -> list[str]:
+    parent_id: str | None,
+) -> list[str] | None:
     """終わった会話が起動した担当の、所有と結果の届け先を替える。担当の実行は止めない。  pyfltr: allow-comment
 
-    runnerはこの3列を書かず、結果は届け先を持たないので、受け取っていない結果も新しい届け先へ届く。
+    runnerはこの4列を書かず、結果は届け先を持たないので、受け取っていない結果も新しい届け先へ届く。
+    呼び出し側が終わりを確かめた後に前任が追送で動き出していれば、替えずにNoneを返す。
     """
     with transaction(connection):
-        taken = launched_by(connection, launchers, agent_id)
+        taken = launched_by(connection, launchers, agent_id, successor=parent_id)
+        parents = [agent(connection, parent) for parent in {row["parent_id"] for row in taken} - {None}]
+        if any(parent is not None and working(connection, parent) for parent in parents):
+            return None
         connection.executemany(
-            "UPDATE agents SET owner_root=?, owner_writer=?, launcher=? WHERE id=?",
-            [(owner_root, owner_writer, launcher, identifier) for identifier in taken],
+            "UPDATE agents SET owner_root=?, owner_writer=?, launcher=?, parent_id=? WHERE id=?",
+            [(owner_root, owner_writer, launcher, parent_id, row["id"]) for row in taken],
         )
-    return taken
+    return [row["id"] for row in taken]
 
 
 def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None:

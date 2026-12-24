@@ -952,7 +952,14 @@ def test_runner_agent_received_by_another_conversation_is_not_pending(
             assert replacement is not None
             agents_db.answer(connection, replacement, {})
         else:
-            agents_db.take_over(connection, ["before"], owner_root="after", owner_writer="root.json", launcher="after")
+            agents_db.take_over(
+                connection,
+                ["before"],
+                owner_root="after",
+                owner_writer="root.json",
+                launcher="after",
+                parent_id=None,
+            )
         if left == "running":
             agents_db.update(connection, "a2-child", state="active")
         assert receivers() == ["after"]

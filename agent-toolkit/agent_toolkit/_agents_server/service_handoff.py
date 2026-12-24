@@ -8,7 +8,14 @@ from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import retained_results, shared_layout
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk.loop import orchestrator_identity
-from agent_toolkit._common import registry_index, session_activity, session_launchers, session_registry, status_reader
+from agent_toolkit._common import (
+    agents_db,
+    registry_index,
+    session_activity,
+    session_launchers,
+    session_registry,
+    status_reader,
+)
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
@@ -42,14 +49,28 @@ class ServiceHandoff:
         self.directory = directory
         self.start_requests = requests
 
+    def _activity(self, previous: str) -> Literal["不明", "稼働中", "終了"]:
+        """前任が動いているかを返す。活動記録では分からないrunnerの担当は、担当のDBで決める。  pyfltr: allow-comment"""
+        root = self.directory.parent.parent
+        if agents_db.seat(previous, root) is None:
+            return session_activity.root_activity(previous, state_root=root)["status"]
+        record = session_registry.resolve_conversation(previous, state_root=root)
+        if record.state is session_registry.Resolution.MISSING:
+            return "不明"
+        return "稼働中" if record.phase in session_registry.ACTIVE_PHASES else "終了"
+
+    @staticmethod
+    def running(previous: str) -> ActionableError:
+        return ActionableError(
+            Check.OWNER.explain(f"前任の会話 {previous} が稼働中です"),
+            next_action="前任の会話を終了し、同じ前任を指定して再実行する",
+        )
+
     async def _require_predecessor(self, previous: str) -> None:
-        status = await run_file_operation(session_activity.root_activity, previous, state_root=self.directory.parent.parent)
-        if status["status"] == "稼働中":
-            raise ActionableError(
-                Check.OWNER.explain(f"前任の会話 {previous} が稼働中です"),
-                next_action="前任の会話を終了し、同じ前任を指定して再実行する",
-            )
-        if status["status"] != "終了":
+        status = await run_file_operation(self._activity, previous)
+        if status == "稼働中":
+            raise self.running(previous)
+        if status != "終了":
             raise ActionableError(
                 Check.OWNER.explain(f"前任の会話 {previous} の終了を確認できません"),
                 next_action="前任の会話の終了を確かめ、同じ前任を指定して再実行する",
@@ -96,12 +117,11 @@ class ServiceHandoff:
         retired = await run_file_operation(orchestrator_identity.retired_orchestrators, successor, root)
         if predecessor not in retired:
             await self._require_predecessor(predecessor)
-            return frozenset({predecessor})
+            return await run_file_operation(agents_db.same_worker, predecessor, root)
         # 退いた世代の活動記録は保持期限で消える。退いたことはスーパーバイザーの記録で分かるため、  # pyfltr: allow-comment
         # 稼働中の会話だけを除く。  # pyfltr: allow-comment
-        activity = await run_file_operation(session_activity.root_activity, predecessor, state_root=root)
-        if activity["status"] == "稼働中":
-            await self._require_predecessor(predecessor)
+        if await run_file_operation(self._activity, predecessor) == "稼働中":
+            raise self.running(predecessor)
         return retired
 
     def _outstanding(self, identifier: str) -> bool:

@@ -178,12 +178,17 @@ class Conversation:
     async def transfer(self, predecessor: str | None, session_id: str | None, *, inspect: bool = False) -> dict[str, Any]:
         handoff = ServiceHandoff(self.requests.directory.parent, self.requests)
         target = None if session_id is None else await run_file_operation(agents_db.seat, session_id) or session_id
-        if agents_db.is_agent_id(target):
-            response: dict[str, Any] = {"sessions": [], "skipped": []}
-            if (previous := predecessor or await run_file_operation(session_launchers.launcher_of, target)) is None:
-                raise runner_client.unknown(str(target))
-        else:
-            previous = predecessor
+        previous = predecessor
+        if previous is None and target is not None and agents_db.is_agent_id(target):
+            previous = await run_file_operation(session_launchers.launcher_of, target)
+            if previous is None:
+                raise runner_client.unknown(target)
+        own = runtime_environment.environment().get(agents_db.AGENT_ENV)
+        if own is not None and previous is not None and await run_file_operation(agents_db.seat, previous) == own:
+            # 同じ担当のまま会話が替わった後任で、子は既に自分に属す。  # pyfltr: allow-comment
+            return {"sessions": [], "skipped": [{"session_id": target, "reason": "自分が起動した子"}]}
+        response: dict[str, Any] = {"sessions": [], "skipped": []}
+        if not agents_db.is_agent_id(target):
             response = dict(
                 await handoff._handoff_sessions(
                     self.identifier, self.caller, predecessor=predecessor, identifier=session_id, inspect=inspect
@@ -191,6 +196,7 @@ class Conversation:
             )
             if session_id is not None or previous is None:
                 return response
+        assert previous is not None
         await self._take_over_agents(handoff, previous, target, response, inspect=inspect)
         return response
 
@@ -206,12 +212,13 @@ class Conversation:
             return
         predecessors = await handoff._predecessors(owner, previous)
 
-        def move() -> list[str]:
+        def move() -> list[str] | None:
             if not agents_db.exists():
                 return []
             with agents_db.connect() as connection:
                 if inspect:
-                    return agents_db.launched_by(connection, predecessors, target)
+                    found = agents_db.launched_by(connection, predecessors, target, successor=place.parent_id)
+                    return [row["id"] for row in found]
                 return agents_db.take_over(
                     connection,
                     predecessors,
@@ -219,9 +226,11 @@ class Conversation:
                     owner_root=place.owner_root,
                     owner_writer=place.owner_writer,
                     launcher=place.launcher,
+                    parent_id=place.parent_id,
                 )
 
-        taken = await run_file_operation(move)
+        if (taken := await run_file_operation(move)) is None:
+            raise handoff.running(previous)
         response["sessions"] += [{"session_id": agent_id, "owner": previous if inspect else owner} for agent_id in taken]
         if target is not None and not taken:
             response["skipped"].append({"session_id": target, "reason": "前任が起動した担当ではない"})

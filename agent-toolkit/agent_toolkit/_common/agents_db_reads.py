@@ -28,15 +28,29 @@ def is_agent_id(value: object) -> bool:
     return isinstance(value, str) and value.startswith(ID_PREFIX)
 
 
-def launched_by(connection: sqlite3.Connection, launchers: Iterable[str], agent_id: str | None = None) -> list[str]:
-    """会話が起動し、別の担当の子ではない、破棄していない担当のIDを返す。  pyfltr: allow-comment"""
+def launched_by(
+    connection: sqlite3.Connection, launchers: Iterable[str], agent_id: str | None = None, *, successor: str | None = None
+) -> list[sqlite3.Row]:
+    """会話か担当が起動した、破棄していない担当を返す。  pyfltr: allow-comment
+
+    担当が起動した子は、会話が替わっても変わらない親のIDで選ぶ。
+    `successor`は引き取る側の担当で、自身とその親は、親子の対応が輪にならないよう除く。
+    """
     names = sorted(set(launchers))
-    rows = connection.execute(
-        f"SELECT id FROM agents WHERE launcher IN ({','.join('?' * len(names))}) AND parent_id IS NULL AND state<>'closed'"  # noqa: S608
-        " ORDER BY created_at",
-        names,
-    )
-    return [row["id"] for row in rows if agent_id in {None, row["id"]}]
+    parents = [name for name in names if is_agent_id(name)]
+    parents += [row["id"] for name in names if (row := agent_of_conversation(connection, name)) is not None]
+    marks = ",".join("?" * len(names))
+    found = connection.execute(
+        f"SELECT * FROM agents WHERE (launcher IN ({marks}) AND parent_id IS NULL"  # noqa: S608
+        f" OR parent_id IN ({','.join('?' * len(parents))})) AND state<>'closed' ORDER BY created_at",
+        (*names, *parents),
+    ).fetchall()
+    lineage: set[str] = set()
+    while successor is not None and successor not in lineage:
+        lineage.add(successor)
+        selected = agent(connection, successor)
+        successor = None if selected is None else selected["parent_id"]
+    return [row for row in found if row["id"] not in lineage and agent_id in {None, row["id"]}]
 
 
 def stop_requested(connection: sqlite3.Connection, agent_id: str) -> bool:
