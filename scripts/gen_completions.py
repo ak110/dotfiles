@@ -12,6 +12,7 @@
 
 使い方:
     scripts/gen_completions.py    # 生成または更新する（既存と同一なら書き換えない）
+pyfltr: allow-comment(外部制約)
 """
 
 import argparse
@@ -35,25 +36,15 @@ _AGENT_TOOLKIT_SCRIPTS = _REPO_ROOT / "agent-toolkit" / "scripts"
 _MARKER = "# PYTHON_ARGCOMPLETE_OK"
 
 _HEADER_PYTOOLS = """\
-# 自動生成ファイル。scripts/gen_completions.py が出力する。手編集禁止。
-# 再生成: `uv run --frozen python scripts/sync_generated_files.py`
-#
-# argcomplete対応の`pytools`系コマンドにbash補完を提供する。
-# 補完起動時に`_ARGCOMPLETE=1`等の環境変数を渡してコマンド本体を再起動し、
-# argcomplete側で候補を生成・出力する。
+# 自動生成ファイル。`scripts/gen_completions.py`を直し、`uv run --frozen python scripts/sync_generated_files.py`で作り直す。
+# 手編集禁止。 pyfltr: allow-comment(連動先)
 """
 
 _HEADER_ATK = """\
-# 自動生成ファイル。scripts/gen_completions.py が出力する。手編集禁止。
-# 再生成: `uv run --frozen python scripts/sync_generated_files.py`
-#
-# argcomplete対応の`atk`コマンドにbash補完を提供する。
-# 補完起動時に`_ARGCOMPLETE=1`等の環境変数を渡してコマンド本体を再起動し、
-# argcomplete側で候補を生成・出力する。
+# 自動生成ファイル。`scripts/gen_completions.py`を直し、`uv run --frozen python scripts/sync_generated_files.py`で作り直す。
+# 手編集禁止。 pyfltr: allow-comment(連動先)
 """
 
-# argcompleteの公開プロトコルを使う。POSIXはfd、WindowsのGit Bash/Cygwinは
-# ネイティブプロセスにも渡せる出力ファイルで候補を受け取る。
 _DISPATCHER = r"""
 _python_argcomplete_run() {
     if [[ "$OSTYPE" == msys* || "$OSTYPE" == cygwin* ]]; then
@@ -146,11 +137,6 @@ def _collect_agent_toolkit_commands() -> list[str]:
 
 
 def _resolve_module_path(module: str) -> pathlib.Path | None:
-    """`pytools.foo`形式のモジュール名から実体ファイルを返す。
-
-    単一ファイルモジュール（`pytools/foo.py`）とパッケージ
-    （`pytools/foo/__init__.py`）の両方を解決対象にする。
-    """
     base = _REPO_ROOT / pathlib.Path(*module.split("."))
     candidates = (base.with_suffix(".py"), base / "__init__.py")
     for candidate in candidates:
