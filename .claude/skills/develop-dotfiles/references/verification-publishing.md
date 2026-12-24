@@ -257,7 +257,9 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 分けたjobの結果を集約する5件（`test-windows`、`python-lint (3.15)`、`pytest (3.15)`、`pytest-toolkit (3.15)`、`browser-e2e`）は、`master`向けPRとrelease branchへのpushだけで動く。
 他のpushではスキップされるため、合否はrunの結論と、分けた各jobの結果で読む。
 
-CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`）の失敗を集約する。
+CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci`）の失敗を集約する。
+外す検査は`.github/workflows/ci.yaml`の`--disable`にある。
+PowerShellの静的検査は、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
 Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
 どれもコンテナーのGitで各テストを1回実行する。
 作業ブランチへのpushでは前のrunのtestscopeの記録から影響する試験だけを実行し（`scripts/ci_pytest_impact.sh`）、全件はdevelop・master・release・統合候補へのpushとPRが実行する。

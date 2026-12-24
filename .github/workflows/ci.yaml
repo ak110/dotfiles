@@ -126,8 +126,8 @@ jobs:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (non-owner)' || 'test-linux' }}
     runs-on: ubuntu-latest
-    # 旧版の更新（上限6分）と新規導入・確認（上限2分45秒）を順に実行する。
-    timeout-minutes: 12
+    # 旧版の更新（上限6分）、新規導入・確認（上限2分45秒）、PowerShellの静的検査（上限2分）を順に実行する。
+    timeout-minutes: 13
     steps:
       - name: 共通CI非所有経路
         if: needs.common-ci-owner.outputs.owns == 'false'
