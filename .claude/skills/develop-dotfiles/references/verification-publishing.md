@@ -144,12 +144,14 @@ git revert --no-commit <commit> <commit> ...; echo "終了$?"
 C=<一番新しいcommit>
 for M in $(git rev-list --first-parent --reverse $C..origin/develop); do git merge-base --is-ancestor $C $M && break; done
 git log -1 --format='%H %s' $M
+atk wi show <WI> | grep -xF "先端: $(git rev-parse -q --verify $M^2)"; echo "先端$?"
 git merge-base --is-ancestor $C $M^1; echo "終了$?"
 ```
 
-表題が「Merge commit '…' into HEAD」（末尾が`into HEAD`）で、`終了1`の時だけ、列が枝を入れたmergeである。
+`先端0`かつ`終了1`の時だけ、列が枝を入れたmergeである（列は、WIの本文の`先端:`のcommitをmergeする）。
 どちらかが違えば止まる。
-末尾がレーンの枝の名前なら`develop`を枝へ取り込んだmergeで、取り消すと無関係な変更まで消える。
+`先端1`のmergeは`develop`を枝へ取り込んだもののことがあり、取り消すと無関係な変更まで消える。
+表題では見分けられない。
 
 `<merge>`に、上で出た完全OIDを書いて取り消す。
 
