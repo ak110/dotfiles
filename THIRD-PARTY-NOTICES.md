@@ -59,7 +59,7 @@ SOFTWARE.
   Chromiumが承認後の多段のOAuthリダイレクトにも`form-action`を適用し、Geminiの接続が承認から先へ進まなくなるためである。
   上流のMCPサーバーへの中継を`pytools/desktop_commander_mcp/_sessions.py`に移し、再起動などで失われたセッションを作り直すようにした。
   `owner_code`の失敗を送信元ごとに数え、他人の失敗で所有者の承認が止まらないようにした。
-  同時に扱う接続の数に上限を設け、ログへ時刻と重大度を付け、承認画面のリダイレクト先の文字を14pxにした。
+  同時に扱う接続の数に上限を設け、ログへ時刻と重大度を付け、承認画面の文字を14px以上にし、承認の失敗を同じ画面に示すようにした。
   先頭に出所と許諾表示のコメントを加えた。
   起動用のスクリプト（上流の`windows/start-bridge.ps1`・`start-proxy.ps1`に相当）は取り込まず、`pytools/desktop_commander_mcp/_launch.py`として書き直した。
 - 許諾: [MIT License](https://github.com/kuraneko1/gemini-desktop-commander-mcp/blob/c47a6a8496ab16252b587a8db16ce51964c2d896/LICENSE)。

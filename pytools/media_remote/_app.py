@@ -25,10 +25,11 @@ def create_app(token: str, send_key: Callable[[str], None] | None = None) -> qua
         # クエリ`?t=`はホーム画面追加用の初回URL、Cookie`mrt`はその後の常用経路。
         provided = quart.request.args.get("t") or quart.request.cookies.get(COOKIE_NAME)
         if provided != token:
-            return quart.Response(
-                ("認証に失敗しました。Windows側でdotfiles-media-remote urlを実行し、表示されたURLを開いてください。"),
-                status=401,
-            )
+            message = "認証が切れています。PCでdotfiles-media-remote urlを実行し、表示されたURLを開いてください。"
+            if quart.request.method == "GET":
+                # 開き直した画面そのものになるため、スマートフォンで縮小されない形で返す。  pyfltr: allow-comment
+                message = _assets.MESSAGE_HTML.format(message=message)
+            return quart.Response(message, status=401)
         # 同じPCの別のポートで開いた画面からの操作は、CookieのSameSiteでは断れない。  pyfltr: allow-comment
         # 平文のHTTPではブラウザーがSec-Fetch-Siteを付けないため、OriginとHostを比べる。  pyfltr: allow-comment
         origin = quart.request.headers.get("Origin")

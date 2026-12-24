@@ -1,6 +1,7 @@
 import collections.abc
 import concurrent.futures
 import contextlib
+import html
 import http.client
 import http.server
 import json
@@ -353,10 +354,7 @@ def test_conflicting_get_stream_returns_method_not_allowed(gateway: _Gateway, cl
     assert client.send("GET", session)[0] == 405
 
 
-def test_owner_can_approve_while_others_keep_failing(
-    client: _Client, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    redirect = "https://client.example/callback"
+def _register_client(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, redirect: str) -> None:
     (tmp_path / "owner_code").write_text("correct", encoding="utf-8")
     (tmp_path / "cookie_secret").write_text("secret", encoding="utf-8")
     (tmp_path / "store.json").write_text(
@@ -368,6 +366,51 @@ def test_owner_can_approve_while_others_keep_failing(
     monkeypatch.setattr(server, "OWNER_CODE_FILE", str(tmp_path / "owner_code"))
     monkeypatch.setattr(server, "COOKIE_SECRET_FILE", str(tmp_path / "cookie_secret"))
     monkeypatch.setattr(server, "_auth_fails", {})
+
+
+def test_failed_approval_keeps_the_form_and_tells_what_to_do(
+    client: _Client, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    redirect = "https://client.example/callback"
+    _register_client(monkeypatch, tmp_path, redirect)
+    fields = {
+        "client_id": "cli",
+        "redirect_uri": redirect,
+        "state": "state<1>",
+        "code_challenge": "challenge",
+        "code_challenge_method": "S256",
+        "resource": "https://pc.example/mcp",
+    }
+
+    def approve(code: str, **changes: str) -> tuple[int, str]:
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", client.port, timeout=10)) as connection:
+            form = urllib.parse.urlencode({**fields, "owner_code": code, **changes})
+            connection.request("POST", "/oauth/authorize", form, {"Content-Type": "application/x-www-form-urlencoded"})
+            response = connection.getresponse()
+            return response.status, html.unescape(response.read().decode())
+
+    status, page = approve("wrong")
+    assert status == 403
+    assert "owner_codeが違います" in page
+    assert 'name="owner_code"' in page
+    assert "wrong" not in page
+    for name, value in fields.items():
+        assert f'name="{name}" value="{value}"' in page
+    # 登録のない接続先は画面に出さない。  pyfltr: allow-comment
+    assert approve("wrong", redirect_uri="https://evil.example/") == (403, '{"error": "access_denied"}')
+    for _ in range(server.AUTH_FAIL_MAX):
+        approve("wrong")
+    status, page = approve("correct")
+    assert status == 429
+    assert f"約{server.AUTH_FAIL_WINDOW // 60}分後に入力し直してください" in page
+    assert 'name="owner_code"' in page
+
+
+def test_owner_can_approve_while_others_keep_failing(
+    client: _Client, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    redirect = "https://client.example/callback"
+    _register_client(monkeypatch, tmp_path, redirect)
     clock = [1000.0]
     monkeypatch.setattr(server, "time", types.SimpleNamespace(time=time.time, monotonic=lambda: clock[0]))
 

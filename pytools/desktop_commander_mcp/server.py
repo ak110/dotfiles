@@ -3,7 +3,7 @@
 # dotfilesでの変更は、承認画面のCSPからform-actionを外したことと、複数接続を1つの上流セッションへ集約し
 # JSON-RPCのidを中継の間だけ一意な値へ置き換え、失われたセッションを作り直す（_sessions.py）ことと、
 # owner_codeの失敗を送信元ごとに数えることと、同時に扱う接続の数に上限を設けることと、
-# ログへ時刻と重大度を付けることと、承認画面の文字を14px以上にすることの6つで、該当箇所にコメントを付けた。  pyfltr: allow-comment
+# ログへ時刻と重大度を付けることと、承認画面の文字を14px以上にして承認の失敗を同じ画面に示すことの6つで、該当箇所にコメントを付けた。  pyfltr: allow-comment
 # 許諾表示（MIT License）:
 #
 # MIT License
@@ -124,7 +124,7 @@ DCR_WINDOW = int(os.environ.get("MCP_DCR_WINDOW", "3600"))
 DCR_MAX_PER_WINDOW = int(os.environ.get("MCP_DCR_MAX_PER_WINDOW", "30"))
 DCR_MAX_CLIENTS = int(os.environ.get("MCP_DCR_MAX_CLIENTS", "200"))
 CLIENT_SOCKET_TIMEOUT = float(os.environ.get("MCP_CLIENT_TIMEOUT", "30"))
-MAX_CONNECTIONS = int(os.environ.get("MCP_MAX_CONNECTIONS", "128"))
+MAX_CONNECTIONS = 128
 
 _HEX_CHUNK_RE = re.compile(rb"^[0-9a-fA-F]{1,8}$")
 _rate_lock = threading.Lock()
@@ -737,6 +737,21 @@ class Handler(BaseHTTPRequestHandler):
                     "error": "invalid_request",
                     "error_description": "PKCE (S256) is required for public clients",
                 })
+        self._send_authorize_page(200, cli, {
+            "client_id": client_id, "redirect_uri": redirect_uri, "state": state, "scope": scope,
+            "code_challenge": challenge, "code_challenge_method": method, "resource": resource,
+        })
+
+    # dotfilesでの変更: 承認の失敗をJSONだけで返すと入力欄が消え、理由も待つ時間も分からないため、同じ画面に示す。
+    def _refuse_approval(self, status, error, message, form, headers=None):
+        with _lock:
+            cli = _load_store()["clients"].get(form["client_id"])
+        if cli is None or form["redirect_uri"] not in cli.get("redirect_uris", []):
+            return _send_json(self, status, {"error": error}, headers)
+        return self._send_authorize_page(status, cli, form, message, headers)
+
+    def _send_authorize_page(self, status, cli, form, message="", headers=None):
+        client_id, redirect_uri = form["client_id"], form["redirect_uri"]
         esc = lambda v: _htmlmod.escape(v or "", quote=True)
         cli_name = (cli.get("name") or "").strip()
         who = f"{esc(cli_name)}（<code>{esc(client_id)}</code>）" if cli_name \
@@ -744,15 +759,18 @@ class Handler(BaseHTTPRequestHandler):
         cookie_val = _get_valid_owner_cookie(self)
         trusted = _redirect_trusted(redirect_uri)
         rhost = _redirect_host(redirect_uri)
+        alert = f'<p id="error" class="alert" role="alert">{esc(message)}</p>' if message else ""
         if cookie_val and trusted:
-            auth_block = "<p>ログイン済みです。ボタンを押すだけで承認できます。</p>"
+            auth_block = alert + "<p>ログイン済みです。ボタンを押すだけで承認できます。</p>"
         else:
-            auth_block = """<p><label for="owner_code">承認するにはこのマシンの <code>owner_code</code> を入力してください。</label></p>
-<p><input type="password" id="owner_code" name="owner_code" required style="box-sizing:border-box;width:100%;padding:8px;font-size:1rem"></p>"""
+            invalid = 'aria-invalid="true" aria-describedby="error" autofocus' if message else ""
+            auth_block = f"""<p><label for="owner_code">承認するにはこのマシンの <code>owner_code</code> を入力してください。</label></p>
+{alert}
+<p><input type="password" id="owner_code" name="owner_code" autocomplete="current-password" required {invalid}></p>"""
         if trusted:
             warn = ""
         else:
-            warn = (f'<p style="border:2px solid #c00;padding:8px;color:#900">'
+            warn = (f'<p class="alert">'
                     f'⚠ リダイレクト先 <b>{esc(rhost)}</b> は信頼リスト'
                     f'（MCP_TRUSTED_REDIRECT_HOSTS）にありません。'
                     f'心当たりがなければ承認しないでください。承認すると、'
@@ -760,26 +778,37 @@ class Handler(BaseHTTPRequestHandler):
         csrf = _csrf_token(cookie_val, client_id, redirect_uri)
         page = f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MCP 接続の承認</title></head><body style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px 16px;overflow-wrap:anywhere">
+<title>MCP 接続の承認</title>
+<style>
+body {{ font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 24px 16px; overflow-wrap: anywhere; }}
+code {{ font-family: ui-monospace, monospace; font-size: 1em; }}
+input, button {{ box-sizing: border-box; font: inherit; }}
+input {{ width: 100%; padding: 8px; }}
+button {{ padding: 8px 24px; }}
+.uri {{ font-size: 0.875em; color: #555; }}
+.alert {{ border: 2px solid #c00; padding: 8px; color: #900; }}
+</style></head><body>
 <h2>MCP 接続の承認</h2>
 <p>クライアント {who}（名前は自己申告で未検証）が <code>/mcp</code> へのアクセスを求めています。</p>
-<p style="word-break:break-all">リダイレクト先: <b>{esc(rhost)}</b><br><span style="font-size:0.875em;color:#555"><code>{esc(redirect_uri)}</code></span></p>
+<p style="word-break:break-all">リダイレクト先: <b>{esc(rhost)}</b><br><span class="uri"><code>{esc(redirect_uri)}</code></span></p>
 {warn}
 <form method="post" action="/oauth/authorize">
 {auth_block}
 <input type="hidden" name="csrf_token" value="{esc(csrf)}">
 <input type="hidden" name="client_id" value="{esc(client_id)}">
 <input type="hidden" name="redirect_uri" value="{esc(redirect_uri)}">
-<input type="hidden" name="state" value="{esc(state)}">
-<input type="hidden" name="scope" value="{esc(scope)}">
-<input type="hidden" name="code_challenge" value="{esc(challenge)}">
-<input type="hidden" name="code_challenge_method" value="{esc(method)}">
-<input type="hidden" name="resource" value="{esc(resource)}">
-<p><button type="submit" style="padding:8px 24px">承認する</button></p>
+<input type="hidden" name="state" value="{esc(form["state"])}">
+<input type="hidden" name="scope" value="{esc(form["scope"])}">
+<input type="hidden" name="code_challenge" value="{esc(form["code_challenge"])}">
+<input type="hidden" name="code_challenge_method" value="{esc(form["code_challenge_method"])}">
+<input type="hidden" name="resource" value="{esc(form["resource"])}">
+<p><button type="submit">承認する</button></p>
 </form></body></html>""".encode()
         # dotfilesでの変更: form-actionを外した。Chromiumは承認後の多段のOAuthリダイレクトにもform-actionを適用し、
         # Geminiの接続が承認から先へ進まなくなるため。
-        self.send_response(200)
+        self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(page)))
         self.send_header("Cache-Control", "no-store")
@@ -800,17 +829,22 @@ class Handler(BaseHTTPRequestHandler):
         client_id, redirect_uri = g("client_id"), g("redirect_uri")
         state, scope = g("state"), g("scope") or " ".join(SCOPES)
         challenge, method, resource = g("code_challenge"), g("code_challenge_method") or "S256", g("resource")
+        retry = {"client_id": client_id, "redirect_uri": redirect_uri, "state": state, "scope": scope,
+                 "code_challenge": challenge, "code_challenge_method": method, "resource": resource}
         cookie_val = _get_valid_owner_cookie(self)
         one_click = bool(cookie_val) and _redirect_trusted(redirect_uri)
         if one_click:
             if not _valid_csrf_token(g("csrf_token"), cookie_val, client_id, redirect_uri):
-                return _send_json(self, 403, {"error": "invalid_csrf"})
+                return self._refuse_approval(
+                    403, "invalid_csrf", "画面を開いてから時間がたったため、承認できませんでした。もう一度押してください。", retry)
         else:
             source = _request_source(self)
             limited, retry_after = _auth_rate_limited(source)
             if limited:
-                return _send_json(self, 429, {"error": "too_many_requests"},
-                                  {"Retry-After": str(retry_after)})
+                return self._refuse_approval(
+                    429, "too_many_requests",
+                    f"失敗が続いたため、いまは承認できません。約{-(-retry_after // 60)}分後に入力し直してください。",
+                    retry, {"Retry-After": str(retry_after)})
             try:
                 owner = _read_secret(OWNER_CODE_FILE)
             except FileNotFoundError:
@@ -822,7 +856,10 @@ class Handler(BaseHTTPRequestHandler):
                 _record_auth_fail(source)
                 if AUTH_FAIL_DELAY > 0:
                     time.sleep(AUTH_FAIL_DELAY)
-                return _send_json(self, 403, {"error": "access_denied"})
+                return self._refuse_approval(
+                    403, "access_denied",
+                    "owner_codeが違います。確かめて入力し直してください。" if g("owner_code")
+                    else "ログインの期限が切れました。owner_codeを入力してください。", retry)
         with _lock:
             data = _load_store()
             cli = data["clients"].get(client_id)

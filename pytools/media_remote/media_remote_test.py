@@ -38,10 +38,16 @@ def _make_client(
 
 
 @pytest.mark.asyncio
-async def test_index_without_token_returns_401():
+async def test_missing_token_tells_how_to_reopen():
     client, _ = _make_client()
-    resp = await client.get("/")
-    assert resp.status_code == 401
+    opened = await client.get("/")
+    pressed = await client.post("/api/key/mute")
+    assert (opened.status_code, pressed.status_code) == (401, 401)
+    message = await pressed.get_data(as_text=True)
+    assert message.startswith("認証が切れています。")
+    page = await opened.get_data(as_text=True)
+    assert f"<p>{message}</p>" in page
+    assert 'name="viewport"' in page
 
 
 @pytest.mark.asyncio

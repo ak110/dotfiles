@@ -28,9 +28,10 @@ input[type=checkbox] { width: 24px; min-height: 24px; margin-inline-end: 10px; }
 table { border-collapse: collapse; width: 100%; background: white; }
 th, td { padding: 12px; text-align: start; border-bottom: 1px solid #c4ced4; vertical-align: top; }
 th { background: #e9eff2; } td { font-variant-numeric: tabular-nums; }
-td:first-child { min-width: 160px; } .num { white-space: nowrap; }
+td:first-child { min-width: 128px; } .num { white-space: nowrap; }
+.note { margin-top: 4px; font-size: 0.875rem; color: #526371; }
 #treemap { position: relative; height: 320px; background: #e4eaed; }
-.tile { position: absolute; box-sizing: border-box; border: 1px solid #f5f7f8; overflow: hidden; background: #24647b; color: white; padding: 6px; font-size: 0.875rem; }
+.tile { position: absolute; box-sizing: border-box; border: 1px solid #f5f7f8; overflow: hidden; overflow-wrap: anywhere; background: #24647b; color: white; padding: 6px; font-size: 0.875rem; }
 .tile:nth-child(2n) { background: #4a637d; } .tile:nth-child(3n) { background: #306b5b; }
 .skip { position: absolute; top: -60px; } .skip:focus { top: 0; background: white; padding: 12px; }
 #candidate { border: 1px solid #a4b6bf; padding: 16px; background: white; }
@@ -48,23 +49,26 @@ details { margin: 16px 0; } li { overflow-wrap: anywhere; margin-block: 8px; }
 <section class="summary" aria-label="集計結果">
 <div id="total"></div><p id="status"></p><p id="comparison"></p><p id="time"></p>
 </section>
-<p>通常ファイルの論理サイズを集計した。親ディレクトリの容量は子を含むため、一覧の各行は合算しない。
-取得中にもファイルは変化し得る。リンク・junction・reparse point・別ファイルシステムは追跡しない。</p>
-<details><summary>除外パスと走査の制約</summary>
-<p>ホーム直下のPictures・Photos・OneDrive・Dropbox・iCloudDrive、OneDrive系環境変数の対象、指定パスと出力先を除外する。
-任意配置・名称変更した写真・同期領域は自動発見しない。指定されない通常ディレクトリは走査されるため、必要なパスを--excludeで指定して再生成する。</p>
-<ul id="exclusions"></ul></details>
 <h2>容量の分布</h2>
-<p>ファイルだけを面積へ割り当て、親子の二重加算を避けている。小さな項目と取得状態は下の一覧で確認できる。</p>
 <div id="treemap" role="img" aria-label="通常ファイルの容量に比例したツリーマップ"></div>
 <p id="map-empty"></p>
-<h2>パス別の容量と影響</h2>
+<details><summary>集計の方法・除外パス・履歴</summary>
+<p>通常ファイルの論理サイズを集計した。親ディレクトリの容量は子を含むため、一覧の各行は合算しない。分布図はファイルだけを面積へ割り当て、親子の二重加算を避けている。
+取得中にもファイルは変化し得る。リンク・junction・reparse point・別ファイルシステムは追跡しない。</p>
+<p>ホーム直下のPictures・Photos・OneDrive・Dropbox・iCloudDrive、OneDrive系環境変数の対象、指定パスと出力先を除外する。
+任意配置・名称変更した写真・同期領域は自動発見しない。指定されない通常ディレクトリは走査されるため、必要なパスを--excludeで指定して再生成する。</p>
+<ul id="exclusions"></ul>
+<p>同じ出力先のhistory.csvへUTF-8 BOM付きで追記する。同一対象・同一除外条件の直近の完全取得と比較し、部分取得は比較しない。
+履歴は出力先を保有する期間だけ保持される。自動削除・容量上限は設けず、空き容量不足は保存エラーとなる。</p>
+</details>
+<h2>パス別の容量</h2>
+<p>整理する前に、用途・保持期間・再取得への影響を確かめる。</p>
 <div class="controls">
 <label for="search">パスを検索<input id="search" type="search" placeholder="パスの一部" autocomplete="off"></label>
 <label for="scope">表示範囲<select id="scope"><option value="all">すべて</option><option value="directory">ディレクトリ</option><option value="file">ファイル</option><option value="issues">除外・未取得</option></select></label>
 </div>
 <p id="count" role="status"></p>
-<div class="table-wrap" role="region" aria-label="パス別の容量と影響の表" tabindex="0"><table><thead><tr><th scope="col">パス / 種類</th><th scope="col">サイズ</th><th scope="col">前回比</th><th scope="col">取得状態 / 整理の影響</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="table-wrap" role="region" aria-label="パス別の容量の表" tabindex="0"><table><thead><tr><th scope="col">パス / 種類</th><th scope="col">サイズ</th><th scope="col" id="delta-heading">前回比</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="pager"><button id="prev" type="button">前のページ</button><span id="page"></span><button id="next" type="button">次のページ</button></div>
 <h2>整理候補とスクリプト</h2>
 <p class="candidate-intro">uvキャッシュ全体を選んだ場合だけ、<code>uv cache prune</code>のスクリプトを生成できる。
@@ -76,9 +80,6 @@ details { margin: 16px 0; } li { overflow-wrap: anywhere; margin-block: 8px; }
 <div class="controls"><button id="shell" type="button" disabled>Shellをダウンロード</button><button id="powershell" type="button" disabled>PowerShellをダウンロード</button></div>
 <p id="download-status" role="status">候補を選択するとダウンロードできる。HTMLとdirsizeは整理処理を実行しない。</p>
 <pre id="preview" aria-label="生成コマンドのプレビュー" hidden></pre>
-<h2>履歴</h2>
-<p>同じ出力先のhistory.csvへUTF-8 BOM付きで追記する。同一対象・同一除外条件の直近の完全取得と比較し、部分取得は比較しない。
-履歴は出力先を保有する期間だけ保持される。自動削除・容量上限は設けず、空き容量不足は保存エラーとなる。</p>
 <noscript>一覧と候補選択にはJavaScriptを有効にする必要がある。</noscript>
 </main>
 <script id="report-data" type="application/json">__REPORT_DATA__</script>
@@ -90,6 +91,15 @@ const sizes = value => value === null ? "未取得" : new Intl.NumberFormat("ja-
 const delta = value => value === null ? "比較なし" : (value > 0 ? "+" : "") + sizes(value);
 const labels = {success: "取得済み", excluded: "除外", missing: "走査中に消失", unavailable: "取得不能", partial: "部分取得"};
 const kinds = {file: "ファイル", directory: "ディレクトリ", unknown: "種類未取得"};
+const comparable = report.nodes.some(n => n.delta !== null);
+function relative(path, target = report.target) {
+  if (!path.startsWith(target)) return path;
+  const rest = path.slice(target.length);
+  if (rest && !/[\\/]$/.test(target) && !/^[\\/]/.test(rest)) return path;
+  return rest.replace(/^[\\/]/, "");
+}
+const shown = path => relative(path) || "対象全体";
+byId("delta-heading").hidden = !comparable;
 byId("target").textContent = report.target;
 byId("total").textContent = sizes(report.nodes[0].size) + (report.status === "partial" ? "（取得できた分）" : "");
 byId("status").textContent = report.status === "partial" ? "部分取得。未取得パスは一覧の「除外・未取得」で確認し、アクセス可能な対象で再実行する。" : "取得完了（除外した領域を除く）";
@@ -99,17 +109,23 @@ for (const path of report.excluded) { const li = document.createElement("li"); l
 let page = 0;
 const pageSize = 100;
 function renderRows() {
-  const search = byId("search").value.toLowerCase();
+  const search = relative(byId("search").value.toLowerCase(), report.target.toLowerCase());
   const scope = byId("scope").value;
-  const nodes = report.nodes.filter(n => n.path.toLowerCase().includes(search) && (scope === "all" || (scope === "issues" ? n.status !== "success" : n.kind === scope)));
+  const nodes = report.nodes.filter(n => shown(n.path).toLowerCase().includes(search) && (scope === "all" || (scope === "issues" ? n.status !== "success" : n.kind === scope)));
   const maxPage = Math.max(0, Math.ceil(nodes.length / pageSize) - 1);
   page = Math.min(page, maxPage);
   byId("rows").replaceChildren();
   for (const node of nodes.slice(page * pageSize, (page + 1) * pageSize)) {
     const tr = document.createElement("tr");
-    const impact = report.candidate && node.path === report.candidate.path ? "uvルート全体: 未使用キャッシュ・キャッシュ内のPython実行環境の整理。再取得が必要になる場合あり" : "要確認: 用途・保持期間・再取得への影響を確認";
-    for (const [index, text] of [node.path + " / " + kinds[node.kind], sizes(node.size), delta(node.delta), labels[node.status] + (node.detail ? ": " + node.detail : "") + " / " + impact].entries()) {
-      const td = document.createElement("td"); td.textContent = text; if (index === 1 || index === 2) td.className = "num"; tr.append(td);
+    const notes = [];
+    if (node.status !== "success") notes.push(labels[node.status] + (node.detail ? ": " + node.detail : ""));
+    if (report.candidate && node.path === report.candidate.path) notes.push("uvルート全体: 未使用キャッシュ・キャッシュ内のPython実行環境の整理。再取得が必要になる場合あり");
+    const cells = [shown(node.path) + " / " + kinds[node.kind], sizes(node.size), ...(comparable ? [delta(node.delta)] : [])];
+    for (const [index, text] of cells.entries()) {
+      const td = document.createElement("td"); td.textContent = text;
+      if (index) td.className = "num"; else td.title = node.path;
+      if (!index) for (const note of notes) { const div = document.createElement("div"); div.className = "note"; div.textContent = note; td.append(div); }
+      tr.append(td);
     }
     byId("rows").append(tr);
   }
@@ -143,7 +159,7 @@ function drawMap() {
     if (r.items.length === 1) {
       const n = r.items[0], tile = document.createElement("div"); tile.className = "tile";
       Object.assign(tile.style, {left:r.x+"%", top:r.y+"%", width:r.w+"%", height:r.h+"%"});
-      tile.textContent = (n.path.startsWith(report.target) ? n.path.slice(report.target.length).replace(/^[\\/]/, "") || n.path : n.path) + " " + sizes(n.size); tile.title = n.path + " " + sizes(n.size); tile.setAttribute("aria-hidden", "true"); map.append(tile); continue;
+      tile.textContent = shown(n.path) + " " + sizes(n.size); tile.title = n.path + " " + sizes(n.size); tile.setAttribute("aria-hidden", "true"); map.append(tile); continue;
     }
     const mid = Math.ceil(r.items.length / 2), left = r.items.slice(0,mid), right = r.items.slice(mid);
     const sum = items => items.reduce((s,n) => s+n.size,0), ratio = sum(left) / sum(r.items);
