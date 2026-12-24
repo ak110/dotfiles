@@ -7,11 +7,20 @@ import pathlib
 import sys
 import time
 import typing
+from collections.abc import Iterable
 
-from agent_toolkit._atk import lane_deferred, lane_records, lane_run_merge, outcome
+from agent_toolkit._atk import (
+    lane_deferred,
+    lane_merge_preflight,
+    lane_merge_queue,
+    lane_records,
+    merge_queue_settings,
+    outcome,
+)
 from agent_toolkit._atk.help_workflow import REVIEWED_HEAD_RULE
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
+from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError
@@ -39,15 +48,26 @@ def _verify_commits(tree: pathlib.Path, base: str, head: str, finished: set[str]
         raise ValueError(f"完了分とWI trailerが一致しない。未完分を外して再レビューする: {sorted(traced.keys() ^ finished)}")
 
 
-def _publish(tree: pathlib.Path, ref: str, head: str, text: str) -> str:
+def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue_settings.Settings | None) -> str:
+    if queue is not None:
+        lane_merge_queue.verify(tree, queue.verification, head)
+        _send(tree, ref, head)
+        return f"検証コマンドに合格: {' '.join(queue.verification)}"
+    results = []
+    for text in texts:
+        _send(tree, ref, head)
+        verified = _wait_ci(text, ref, head)
+        if verified.info is not None:
+            raise ActionableError(f"一時枝のCI成功が必要: {verified.message}", next_action=_unconfirmed_ci_action(ref))
+        results.append(verified.message)
+    return "、".join(results)
+
+
+def _send(tree: pathlib.Path, ref: str, head: str) -> None:
     if not _remote_head(tree, ref):
         lane_records.git(tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}")
     if _remote_head(tree, ref) != head:
         raise ValueError("一時枝の先端がレビュー済みのOIDと異なる。上書きせずに由来を確認する")
-    verified = _wait_ci(text, ref, head)
-    if verified.info is not None:
-        raise ActionableError(f"一時枝のCI成功が必要: {verified.message}", next_action=_unconfirmed_ci_action(ref))
-    return verified.message
 
 
 def _unconfirmed_ci_action(ref: str) -> str:
@@ -107,6 +127,28 @@ def _completed(record: dict[str, typing.Any], notes: pathlib.Path) -> bool:
         return all(_head_line(pending["head"]) in p.read_text(encoding="utf-8").splitlines() for p in paths)
 
 
+def _was_returned(previous: dict[str, typing.Any], notes: pathlib.Path) -> bool:
+    with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes, push_pending=True):
+        texts = [entries.entry_path(notes, wi).read_text(encoding="utf-8") for wi in previous["finished"]]
+    return any(lane_merge_queue.was_returned(text, previous["merge_branch"], previous["head"]) for text in texts)
+
+
+def _settled(names: set[str], record: dict[str, typing.Any], head: str, notes: pathlib.Path) -> set[str]:
+    handed = {
+        wi
+        for value in (record.get("handoff"), record.get("handoff_pending"))
+        if value is not None and value["head"] == head
+        for wi in value["finished"]
+    }
+    with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes, push_pending=True):
+        texts = {wi: entries.entry_path(notes, wi).read_text(encoding="utf-8") for wi in names - handed}
+    return {
+        wi
+        for wi, text in texts.items()
+        if (frontmatter.parse_frontmatter(text) or ({}, ""))[0]["state"] not in WI_ACTIVE_STATES
+    }
+
+
 def _head_line(head: str) -> str:
     return f"先端: {head}"
 
@@ -124,23 +166,27 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
             or lane_records.git(tree, "status", "--porcelain")
         ):
             raise ValueError(f"登録のレーンの作業ツリーをcleanにし、レビュー済みの先端を指定する。{REVIEWED_HEAD_RULE}")
-        current = lane_records.allocation(record)
-        names = set(current["remaining_wis"])
+        phase = (record.get("integration") or {}).get("phase", "finalized")
+        if phase not in {"prepared", "finalized"} or not record["ready"]:
+            raise ValueError("統合の途中でない、準備済みのレーンを指定する")
+        notes = locations.private_notes_root()
+        remaining = set(lane_records.allocation(record)["remaining_wis"])
+        settled = _settled(remaining, record, head, notes)
+        names = remaining - settled
         unfinished = set(args.unfinished)
         finished = names - unfinished
-        if not unfinished <= names or record.get("integration") or not record["ready"]:
-            raise ValueError("統合前の準備済みレーンと、割当内の未完のWIを指定する")
+        if not unfinished <= names:
+            raise ValueError("未完のWIには、割当内の終えていないWIを指定する")
         branch = f"handoff/{record['lane']}-{head}"
         ref = f"refs/heads/{branch}"
         result = {"head": head, "merge_branch": branch, "finished": sorted(finished), "unfinished": sorted(unfinished)}
         base = record["base_branch"]
         published = _published_base(tree, base)
-        if previous := record.get("handoff"):
+        if (previous := record.get("handoff")) and not _was_returned(previous, notes):
             if previous == result:
                 return result
             if not lane_records.is_ancestor(tree, previous["head"], published):
                 raise ValueError(f"前の引き渡し（{previous['merge_branch']}）が未公開。公開された後に、同じ引数で再実行する")
-        notes = locations.private_notes_root()
         if record.get("handoff_pending") == result and _completed(record, notes):
             record["handoff"] = record.pop("handoff_pending")
             lane_records.save(path, record)
@@ -168,7 +214,7 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
                 raise ValueError(f"同じリポジトリで処理中の通常AWIだけを渡せる: {wi}")
             if wi in finished:
                 text = frontmatter.serialize_frontmatter({**data, "merge_branch": branch}, body)
-                lane_run_merge.preflight(f"{text}\n\n{report}\n", tree, base)
+                lane_merge_preflight.preflight(f"{text}\n\n{report}\n", tree, base)
                 inputs = merge_verification.merge_input(text)
                 assert inputs is not None
                 _, _, local, workflow = merge_verification.validate_input(inputs)
@@ -177,8 +223,11 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
                 checks[workflow] = text
         lane_records.git(tree, "check-ref-format", ref)
         record["handoff_pending"] = result
+        record["treatments"] = record.get("treatments", {}) | dict.fromkeys(settled, "done")
+        if phase == "prepared":
+            del record["integration"]
         lane_records.save(path, record)
-        ci = "、".join(_publish(tree, ref, head, text) for text in checks.values())
+        ci = _publish(tree, ref, head, checks.values(), lane_merge_queue.settings(tree, published))
         now = datetime.datetime.now().astimezone()
         timestamp = display_time.format_display_time_with_offset(now.replace(microsecond=0))
         section = f"## 実装と検証の結果（{timestamp}）\n\n{report}\n\n{_head_line(head)}\nCI: {ci}\n"

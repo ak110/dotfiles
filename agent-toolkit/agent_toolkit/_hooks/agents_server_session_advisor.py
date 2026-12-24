@@ -10,7 +10,7 @@ from agent_toolkit._hooks.notice import _WARN_TAG, NoticeText, resolve_notice, s
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._agents_server.continuation_wait import continuation_wait_snapshot
 lazy from agent_toolkit._agents_server.result_contract import wait_statement_target
-lazy from agent_toolkit._atk.loop import orchestrator_identity
+lazy from agent_toolkit._atk.loop_state import orchestrator_identity
 lazy from agent_toolkit._common import agents_db
 lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common.completion_exit import conversation_tool_blocks

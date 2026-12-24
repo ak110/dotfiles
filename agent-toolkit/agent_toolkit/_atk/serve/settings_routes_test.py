@@ -9,9 +9,10 @@ import pytest
 import quart
 
 from agent_toolkit._atk import git_sync
-from agent_toolkit._atk.loop import service as loop_service
-from agent_toolkit._atk.serve import settings_routes, shell_routes, ssh_transport
+from agent_toolkit._atk.loop_state import service as loop_service
+from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve.config import ServeConfig
+from agent_toolkit._atk.ssh import config_access, ssh_transport
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import network_retry, usage_settings
 
@@ -40,7 +41,7 @@ def test_posix_probe_keeps_snapshot_show_and_update_on_ssh(monkeypatch, legacy):
             return subprocess.CompletedProcess(command, 0, b"serve_host old\n", b"")
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
     settings_routes._remote_update("host", {"action": "set", "key": "serve_host", "value": "localhost"})  # noqa: SLF001
     assert calls == ["uname -s", "atk config snapshot"] + (
         ["atk config show", "atk config set serve_host localhost"] if legacy else ["atk config update"]
@@ -69,7 +70,7 @@ def test_windows_runs_snapshot_and_update_only_on_the_unelevated_route(monkeypat
         assert json.loads(base64.b64decode(marker[1])) == payload
         return subprocess.CompletedProcess(command, update_status, b"", b"")
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
     if update_status:
         with pytest.raises(ValueError, match="保存"):
             settings_routes._remote_update("windows-host", payload)  # noqa: SLF001
@@ -94,7 +95,7 @@ def test_unrecognized_host_runs_legacy_operations_only_on_the_unelevated_route(m
             return subprocess.CompletedProcess(command, 0, b"serve_host old\n", b"")
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
     settings_routes._remote_update("host", {"action": "set", "key": "serve_host", "value": "localhost"})  # noqa: SLF001
     assert operations == [
         b"$atkArgs = @('config', 'snapshot')",
@@ -121,8 +122,8 @@ async def test_remote_save_timeout_only_instructs_to_read_the_current_value(monk
             return subprocess.CompletedProcess(command, 124, b"", b"")
         raise subprocess.TimeoutExpired(command, kwargs["timeout"])
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda **_: ("host",))
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "remote_hosts", lambda **_: ("host",))
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
@@ -145,12 +146,12 @@ def test_ssh_probe_connection_failure_does_not_try_unelevated(monkeypatch, save)
         assert command[-1] == "uname -s"
         return subprocess.CompletedProcess(command, 255, b"", b"Connection refused")
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
     with pytest.raises(settings_routes.WebInputError) as result:
         if save:
             settings_routes._remote_update("host", {"action": "set", "key": "serve_host", "value": "localhost"})  # noqa: SLF001
         else:
-            settings_routes._remote_snapshot("host")  # noqa: SLF001
+            config_access.remote_snapshot("host")  # noqa: SLF001
     assert result.value.next_action == "接続先とSSHの接続を確認する"
 
 
@@ -175,7 +176,7 @@ def test_remote_settings_limit_covers_shared_git_update_without_extending_reads(
             return subprocess.CompletedProcess(command, 0, b'{"settings":{"claude_code_mode":{},"serve_port":{}}}', b"")
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
     settings_routes._remote_update("host", payload)  # noqa: SLF001
     assert len(calls) == 2
     assert calls[0] == 20
@@ -197,7 +198,7 @@ def test_remote_process_loop_service_save_waits_for_the_service_and_returns_its_
         stderr = "失敗: process-loopが既に端末から稼働している（PID 7）\n次の操作: atk wi process-loop stopで止める\n"
         return subprocess.CompletedProcess(command, 2, b"", stderr.encode("utf-8"))
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
     payload = {"action": "set", "key": "process_loop_service", "value": "true"}
     with pytest.raises(WebInputError) as caught:
         settings_routes._remote_update("host", payload)  # noqa: SLF001
@@ -220,20 +221,20 @@ def test_background_snapshot_never_falls_back_to_legacy_reads(monkeypatch, suppo
         assert operation == "atk config snapshot --read-only"
         return subprocess.CompletedProcess(command, 0 if supported else 2, b'{"settings":{}}', b"")
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
     if supported:
-        snapshot, _runner = settings_routes._remote_snapshot("host", read_only=True)  # noqa: SLF001
+        snapshot, _runner = config_access.remote_snapshot("host", read_only=True)  # noqa: SLF001
         assert snapshot == {"settings": {}}
     else:
-        with pytest.raises(settings_routes._ReadOnlyUnsupported):  # noqa: SLF001
-            settings_routes._remote_snapshot("host", read_only=True)  # noqa: SLF001
+        with pytest.raises(config_access.ReadOnlyUnsupported):  # noqa: SLF001
+            config_access.remote_snapshot("host", read_only=True)  # noqa: SLF001
     assert calls == ["uname -s", "atk config snapshot --read-only"] + ([] if supported else ["atk config snapshot --help"])
 
 
 @pytest.mark.asyncio
 async def test_startup_prefetches_unselected_hosts_without_migrating_them(monkeypatch):
     calls = []
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("current", "legacy"))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("current", "legacy"))
     monkeypatch.setattr(settings_routes.config_screen, "settings_snapshot", lambda *_args, **_kwargs: {"settings": {}})
 
     def run(command, **_kwargs):
@@ -246,7 +247,7 @@ async def test_startup_prefetches_unselected_hosts_without_migrating_them(monkey
         assert operation == "atk config snapshot --read-only"
         return subprocess.CompletedProcess(command, 0 if host == "current" else 2, b'{"settings":{}}', b"")
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
@@ -283,14 +284,14 @@ async def test_selection_joins_one_read_and_saves_only_over_the_displayed_value(
     reads: list[str] = []
     saved = {"serve_host": "shown"}
     updates: list[dict] = []
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: (host,))
 
     def snapshot(target, *, read_only=False):
         reads.append(target)
         if read_only:
             loop.call_soon_threadsafe(started.set)
             assert release.wait()
-        return {"settings": {"serve_host": {"saved": saved["serve_host"]}}}, settings_routes._ssh  # noqa: SLF001
+        return {"settings": {"serve_host": {"saved": saved["serve_host"]}}}, config_access.run_posix  # noqa: SLF001
 
     def run(command, **kwargs):
         payload = json.loads(kwargs["input"])
@@ -298,8 +299,8 @@ async def test_selection_joins_one_read_and_saves_only_over_the_displayed_value(
         saved["serve_host"] = payload["value"]
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
@@ -331,12 +332,12 @@ async def test_selection_joins_one_read_and_saves_only_over_the_displayed_value(
 
 @pytest.mark.asyncio
 async def test_remote_read_failure_reason_is_returned_for_the_host_row(monkeypatch):
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("offline",))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("offline",))
 
     def snapshot(_target, **_kwargs):
         raise WebInputError("SSH先に接続できません", next_action="接続先とSSHの接続を確認する")
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
@@ -397,8 +398,8 @@ async def test_settings_save_distinguishes_unsent_from_unconfirmed_and_never_rep
         )
 
     monkeypatch.setattr(ssh_transport, "control_path", connect)
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("host",))
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
@@ -439,15 +440,15 @@ def test_settings_ssh_passes_creationflags(monkeypatch):
         seen.append(kwargs.get("creationflags"))
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
     monkeypatch.setattr(
-        settings_routes,
+        config_access,
         "_run_setting_attempts",
         lambda host, operation, payload, timeout, launch: launch(None, timeout),
     )
 
-    assert settings_routes._ssh("host", "uname -s").returncode == 0  # noqa: SLF001
-    assert seen == [settings_routes.SSH_CREATIONFLAGS]
+    assert config_access.run_posix("host", "uname -s").returncode == 0  # noqa: SLF001
+    assert seen == [config_access.SSH_CREATIONFLAGS]
 
 
 @pytest.mark.parametrize(("uname", "expected"), [(b"Linux\n", "ssh"), (b"", "unelevated")], ids=["posix", "windows"])
@@ -462,9 +463,9 @@ def test_run_remote_atk_writes_unelevated_on_windows(monkeypatch: pytest.MonkeyP
         calls.append(("unelevated", host, operation, timeout))
         return subprocess.CompletedProcess([], 0, b"", b"")
 
-    monkeypatch.setattr(settings_routes, "_ssh", ssh)
-    monkeypatch.setattr(settings_routes, "_ssh_unelevated", unelevated)
-    assert settings_routes.run_remote_atk("host", "atk wi list --count", timeout=180).returncode == 0
+    monkeypatch.setattr(config_access, "run_posix", ssh)
+    monkeypatch.setattr(config_access, "run_unelevated", unelevated)
+    assert config_access.run_remote_atk("host", "atk wi list --count", timeout=180).returncode == 0
     assert calls[-1] == (expected, "host", "atk wi list --count", 180)
 
 
@@ -487,7 +488,7 @@ def test_remote_temporary_remove_never_becomes_clear_all(monkeypatch, tmp_path, 
         settings_routes.config_screen.update_settings(payload)
         return subprocess.CompletedProcess(operation, 0)
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda _host: (snapshot, run))
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host: (snapshot, run))
     edit = {"action": "temporary-value", "key": key, "value": "false"}
     remove = {"action": "temporary-remove", "key": key}
     if version != "current":
@@ -506,7 +507,7 @@ def test_remote_temporary_remove_never_becomes_clear_all(monkeypatch, tmp_path, 
 @pytest.mark.asyncio
 async def test_temporary_actions_do_not_allow_retired_keys_or_account_writes(monkeypatch):
     sent = []
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("host",))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
     monkeypatch.setattr(settings_routes, "_remote_update", lambda *args: sent.append(args))
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
@@ -547,9 +548,9 @@ async def test_stage_model_save_reports_only_the_destination_diagnosis(monkeypat
             err = f"内部の診断\n警告: {key} の {candidate} は未確認です\n次の操作: モデル名を確認する"
         return subprocess.CompletedProcess(operation, 2 if reject else 0, b"", err.encode())
 
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("peer",))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("peer",))
     monkeypatch.setattr(
-        settings_routes, "_remote_snapshot", lambda host: ({"settings": {key: {}}, "temporary": {"individual": True}}, run)
+        config_access, "remote_snapshot", lambda host: ({"settings": {key: {}}, "temporary": {"individual": True}}, run)
     )
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
@@ -568,7 +569,7 @@ async def test_stage_model_save_reports_only_the_destination_diagnosis(monkeypat
 
 @pytest.mark.asyncio
 async def test_retry_remote_snapshot_does_not_replay_previous_timeout(monkeypatch, caplog):
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("host",))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
     app = quart.Quart(__name__)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
     observations = settings_routes.retained.for_app(app)
@@ -580,14 +581,14 @@ async def test_retry_remote_snapshot_does_not_replay_previous_timeout(monkeypatc
     def timeout(*_args, **_kwargs):
         raise subprocess.TimeoutExpired(["ssh-unelevated", "--interpret-result", "private-input"], 30)
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", timeout)
+    monkeypatch.setattr(config_access, "remote_snapshot", timeout)
     await observations.refresh("settings", "host", sample)
     assert "非昇格の結果受信" in caplog.text and "private-input" not in caplog.text
     assert (await (await client.get(url)).get_json())["settings_state"] == "error"
     await client.post("/api/settings/refresh?host=host")
     assert sample.wake.is_set()
     assert (await (await client.get(url)).get_json())["settings_state"] == "pending"
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda *_args, **_kwargs: ({"settings": {}}, None))
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda *_args, **_kwargs: ({"settings": {}}, None))
     await observations.refresh("settings", "host", sample)
     assert (await (await client.get(url)).get_json())["settings_state"] == "ready"
 
@@ -599,16 +600,16 @@ async def test_snapshot_timeout_logs_stage_without_payload(monkeypatch, caplog, 
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
     observations = settings_routes.retained.for_app(app)
     sample = settings_routes.retained.Sample()
-    monkeypatch.setattr(settings_routes, "_posix_runner", lambda _host: False)
+    monkeypatch.setattr(config_access, "is_posix_host", lambda _host: False)
 
     def timeout(*_args, **_kwargs):
         raise subprocess.TimeoutExpired(["ssh", "private-input"], 5)
 
     if stage == "SSH接続の準備":
-        monkeypatch.setattr(settings_routes.ssh_transport, "control_path", timeout)
+        monkeypatch.setattr(config_access.ssh_transport, "control_path", timeout)
     else:
         failure = subprocess.CompletedProcess([], 124, b"private-input", b"private-input")
-        monkeypatch.setattr(settings_routes, "_ssh_unelevated", lambda *_args: failure)
+        monkeypatch.setattr(config_access, "run_unelevated", lambda *_args: failure)
     await observations.refresh("settings", "host", sample)
     assert sample.error is not None
     assert f"{stage}で時間切れ" in caplog.text and "private-input" not in caplog.text
@@ -616,7 +617,7 @@ async def test_snapshot_timeout_logs_stage_without_payload(monkeypatch, caplog, 
 
 @pytest.mark.asyncio
 async def test_single_periodic_failure_keeps_the_previous_settings(monkeypatch, caplog):
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("host",))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
     app = quart.Quart(__name__)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
     observations = settings_routes.retained.for_app(app)
@@ -635,7 +636,7 @@ async def test_single_periodic_failure_keeps_the_previous_settings(monkeypatch, 
             raise subprocess.TimeoutExpired(["ssh", "uname -s"], 5)
         return {"settings": {"serve_host": {"saved": value}}}, None
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     caplog.set_level("INFO")
     states = []
     for _ in range(4):
@@ -650,7 +651,7 @@ async def test_single_periodic_failure_keeps_the_previous_settings(monkeypatch, 
 
 @pytest.mark.asyncio
 async def test_refresh_after_a_hidden_failure_keeps_the_displayed_value(monkeypatch):
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("host",))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
     app = quart.Quart(__name__)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
     observations = settings_routes.retained.for_app(app)

@@ -9,7 +9,7 @@ import typing
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.loop import drain as _drain
+from agent_toolkit._atk.loop_state import drain as _drain
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import bulk as _bulk
 from agent_toolkit._atk.wi import entries as _wi_entries

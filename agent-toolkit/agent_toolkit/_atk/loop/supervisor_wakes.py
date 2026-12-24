@@ -5,8 +5,7 @@ import uuid
 from collections.abc import Container
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import intake_status, periodic, publication_scope
-from agent_toolkit._atk.loop.orchestrator_identity import WORK_DIRECTORY
+from agent_toolkit._atk.loop import intake_status, periodic
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import (
     clock,
@@ -28,6 +27,8 @@ from agent_toolkit._atk.loop.supervisor_records import (
     WakeAttempt,
     deliverable,
 )
+from agent_toolkit._atk.loop_state import publication_scope
+from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
 from agent_toolkit._atk.wi import process_loop_release, provisional
 from agent_toolkit._common import context_policy
 from agent_toolkit._common.atomic_file import atomic_write
@@ -253,9 +254,8 @@ class Wakes(Inbox):
         accepted = [item for item in st.pending if item["id"] in delivered]
         self._apply_kept(accepted, now)
         for item in accepted:
-            if item.get("periodic") == "queue" or item.get("merge_wait"):
-                key = "merge_wait" if item.get("merge_wait") else "queue"
-                st.delivered_queue[key] = item.get("queue_counts") or {}
+            if item.get("periodic") == "queue":
+                st.delivered_queue["queue"] = item.get("queue_counts") or {}
         if attempt["cutoff"] is not None:
             st.cutoff_delivered = max(st.cutoff_delivered or 0.0, attempt["cutoff"])
         if (

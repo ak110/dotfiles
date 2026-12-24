@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_activity
+from agent_toolkit._atk import worktree_usage
 from agent_toolkit._atk.run_command import atk_script
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_publication_support import _observation_resume as _observation_resume
@@ -74,7 +74,7 @@ def _stored(record: dict[str, Any]) -> dict[str, Any]:
 
 @pytest.mark.cpu_limit(3.0, reason="部分統合・延期adopt・観測の引き渡し・残りの統合・回収を公開CLIで通す。")
 def test_partial_integration_observation_handoff_and_delete(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
     first, second = (_add_awi(flow, name) for name in ("first", "second"))
     record = _create_lane(flow, "lane-01", first, second)
     head = _implement(flow, record, first)

@@ -10,9 +10,10 @@ from unittest import mock
 import pytest
 
 from agent_toolkit._atk import config, help_text, place
-from agent_toolkit._atk.loop import cli, orchestrator_status, runner, service, state_file
-from agent_toolkit._atk.serve import entry_index, process_loop_remote, process_loop_status
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.loop import cli, orchestrator_status, runner
+from agent_toolkit._atk.loop_state import place_status, service, state_file
+from agent_toolkit._atk.serve import process_loop_status
+from agent_toolkit._atk.wi import entry_index, frontmatter
 from agent_toolkit._common import display_time, status_reader
 from agent_toolkit._testing.wi_entry_files import write_awi
 
@@ -29,10 +30,10 @@ def _status(
 ) -> list[tuple[str, ...]]:
     asked: list[tuple[str, ...]] = []
 
-    def query(hosts: tuple[str, ...]) -> dict[str, process_loop_remote.Answer]:
+    def query(hosts: tuple[str, ...]) -> dict[str, place_status.Answer]:
         asked.append(tuple(hosts))
         given = {host: None if answers[host] is None else (names or {}).get(host, host) for host in hosts}
-        return {host: process_loop_remote.Answer(answers[host], name) for host, name in given.items()}
+        return {host: place_status.Answer(answers[host], name) for host, name in given.items()}
 
     monkeypatch.setattr(runner, "root", lambda: tmp_path)
     monkeypatch.setattr(service, "status_line", lambda: None)
@@ -42,7 +43,7 @@ def _status(
     monkeypatch.setattr(
         config, "resolve_mutable_setting", lambda key: json.dumps(list(answers)) if key == "remote_hosts" else ""
     )
-    monkeypatch.setattr(process_loop_remote, "query_running", query)
+    monkeypatch.setattr(place_status, "query_running", query)
     return asked
 
 

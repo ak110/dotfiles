@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._atk.loop_state import orchestrator_identity
 
 _HOOK = pathlib.Path(__file__).resolve().parent / "hook.py"
 _MODULE_BUDGETS = {"PreToolUse": 250, "PostToolUse": 250, "UserPromptSubmit": 410, "Stop": 480}

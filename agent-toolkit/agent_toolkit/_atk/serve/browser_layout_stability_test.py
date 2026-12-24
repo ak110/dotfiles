@@ -9,7 +9,8 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_screen
-from agent_toolkit._atk.serve import settings_routes, usage_routes
+from agent_toolkit._atk.serve import usage_routes
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import payg_budget
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
@@ -646,7 +647,7 @@ async def test_retained_host_order_and_late_update(
     week_start = payg_budget.week_start_jst()
     now = week_start + datetime.timedelta(hours=40)
     week = week_start.isoformat()
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: hosts)
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: hosts)
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
 
     async def ssh(_host, _op, _args):

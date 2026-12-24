@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit._agents_server import session_errors, state
 from agent_toolkit._atk import lane_records, lane_run, lane_workers
-from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import delivery_class, session_registry, task_documents
 from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.agents_server_support import _manager_with_fake

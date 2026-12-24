@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from agent_toolkit._atk import lane_activity, trial_worktree
+from agent_toolkit._atk import trial_worktree, worktree_usage
 from agent_toolkit._atk.managed_temp import paths, sweep_lock, trial_registry
 from agent_toolkit._common import process_identity
 from agent_toolkit._git import worktrees
@@ -14,8 +14,8 @@ from agent_toolkit._testing import git_repository
 
 @pytest.fixture(autouse=True, name="scan_processes")
 def scan_processes_fixture(monkeypatch: pytest.MonkeyPatch):
-    original = lane_activity._external_process_paths
-    monkeypatch.setattr(lane_activity, "_external_process_paths", lambda **_kwargs: iter(()))
+    original = worktree_usage._external_process_paths
+    monkeypatch.setattr(worktree_usage, "_external_process_paths", lambda **_kwargs: iter(()))
     return original
 
 

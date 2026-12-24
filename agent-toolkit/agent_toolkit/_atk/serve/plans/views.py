@@ -36,7 +36,7 @@ from agent_toolkit._atk.serve.plans.roots import (
     deliver_root_status,
     logger,
 )
-from agent_toolkit._atk.serve.remote import read_failure_payload
+from agent_toolkit._atk.ssh.remote import read_failure_payload
 from agent_toolkit._common import watch_observer as _watch_observer
 from agent_toolkit._common.async_operations import run_sync_operation
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter

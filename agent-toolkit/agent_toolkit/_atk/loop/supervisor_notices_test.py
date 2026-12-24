@@ -7,9 +7,10 @@ import time
 import pytest
 
 from agent_toolkit._atk import lane_report
-from agent_toolkit._atk.loop import publication_scope, supervisor_inbox, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_inbox, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
+from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._common import display_time
 
 
@@ -247,7 +248,7 @@ def test_one_wake_quotes_the_same_report_once(tmp_path: pathlib.Path) -> None:
     assert "通知の全文" not in long and "通知のファイルも読み" in long
 
 
-@pytest.mark.parametrize("key", ["queue", "merge_wait", "publication", "operations"])
+@pytest.mark.parametrize("key", ["queue", "publication", "operations"])
 def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Path, key: str) -> None:
     body = tmp_path / "body.md"
     counts: dict[str, int] = {
@@ -266,10 +267,7 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
         "queue_counts": {**counts, **capacity},
         "previous": previous,
     }
-    if key == "merge_wait":
-        item["merge_wait"] = True
-    else:
-        item["periodic"] = key
+    item["periodic"] = key
     text = "x" * supervisor_lines.INLINE_LIMIT_BYTES
     body.write_text(text, encoding="utf-8")
     small = supervisor_lines.item_line(item)
@@ -279,8 +277,8 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
     if key == "queue":
         assert "使用中4、上限6、未割当40" in small and large.count("使用中4、上限6、未割当40") == 2
     assert text not in large and str(body) in large and "全文を読む" in large
-    if key in {"queue", "merge_wait"}:
-        assert ("3時間の採用は今回4件" in large) is (key == "queue")
+    if key == "queue":
+        assert "3時間の採用は今回4件" in large
         for label, value in counts.items():
             if label != "処理量":
                 assert f"{label}{value}件（{value - 3:+d}）" in large

@@ -4,15 +4,16 @@ import argparse
 import datetime
 import pathlib
 
-from agent_toolkit._atk import git_sync, outcome
+from agent_toolkit._atk import config_settings, git_sync, outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import add, entries, filenames, frontmatter, lease, sections, sync, waits
+from agent_toolkit._atk.wi import add, deferred_merge, entries, filenames, frontmatter, lease, sections, sync, waits
 from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
     RECHECK_PROCEDURE_HEADING,
     WI_ACTIVE_STATES,
     WI_COOLDOWN_RECHECK_KEY,
     WI_OBSERVED_BY_KEY,
+    WI_OBSERVES_BRANCH_KEY,
     WI_OBSERVES_KEY,
     WI_PRIORITY_KEY,
     WI_STATE_INBOX,
@@ -39,6 +40,18 @@ def _due(raw: str) -> str:
     if parsed is None or parsed.tzinfo is None:
         raise _rejected(f"--atが時差付きのISO 8601ではない: {raw}", "--atを2027-01-06T09:00:00+09:00の形で指定する")
     return parsed.isoformat()
+
+
+def _check_branch(target_repo: str, branch: str) -> None:
+    """誤った系統の名前では公開を待たずに候補へ出るため、手元のリポジトリで確かめられる時は断る。
+    pyfltr: allow-comment(判断の理由)
+    """
+    path = config_settings.repository_settings(check_paths=False, read_only=True).get(target_repo, {}).get("path")
+    if path and pathlib.Path(path).is_dir() and not deferred_merge.base_known(pathlib.Path(path), branch):
+        raise _rejected(
+            f"--branchの系統が{path}の取得済みのリモート追跡refにない: {branch}",
+            "`git fetch`してから、`git branch -r`にある系統の名前を指定する",
+        )
 
 
 def _procedure(path: pathlib.Path) -> str:
@@ -76,7 +89,9 @@ def _body(name: str, original: str, procedure: str) -> str:
     )
 
 
-def split(private_notes: pathlib.Path, name: str, *, procedure: str, due: str, now: datetime.datetime) -> str:
+def split(
+    private_notes: pathlib.Path, name: str, *, procedure: str, due: str, now: datetime.datetime, branch: str | None = None
+) -> str:
     inbox = private_notes / WI_STATE_INBOX
     filenames.validate_filenames_only([name], inbox)
     with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(private_notes, push_pending=True) as mutation:
@@ -100,6 +115,8 @@ def split(private_notes: pathlib.Path, name: str, *, procedure: str, due: str, n
                 f"公開後の確認は`{existing}`へ分けてある: {path.name}",
                 f"{save}条件を足すなら`atk wi edit {existing}`で本文を直す",
             )
+        if branch is not None:
+            _check_branch(str(data.get("target_repo")), branch)
         verify = lease.guard(private_notes, [path], claiming=False) if is_agent_environment() else None
         timestamp = now.strftime("%Y%m%d-%H%M%S")
         created_name = f"{timestamp}-{filenames.next_seq(private_notes, timestamp):03d}.md"
@@ -111,6 +128,7 @@ def split(private_notes: pathlib.Path, name: str, *, procedure: str, due: str, n
             "state": WI_STATE_INBOX,
             DETAILED_KEY: True,
             WI_OBSERVES_KEY: path.name,
+            **({} if branch is None else {WI_OBSERVES_BRANCH_KEY: branch}),
             "depends_on": [path.name],
         }
         waits.set_known_deadline(created, due, "公開後の確認を始める期日")
@@ -150,6 +168,8 @@ def _repoint(private_notes: pathlib.Path, original: str, observing: str) -> list
 
 
 def cmd_check_after_release(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    name = split(private_notes, args.filename, procedure=_procedure(args.body_file), due=_due(args.at), now=now)
+    name = split(
+        private_notes, args.filename, procedure=_procedure(args.body_file), due=_due(args.at), now=now, branch=args.branch
+    )
     outcome.report_success(f"公開後の確認を{name}へ分けた。{args.filename}は、残りの完成条件を満たせば採用できる")
     print(entries.entry_path(private_notes, name))

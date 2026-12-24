@@ -24,7 +24,8 @@ from agent_toolkit._common import atomic_file, process_identity, session_activit
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command, worktrees
 from agent_toolkit._git.environment import REPOSITORY_NAMES
-lazy from agent_toolkit._atk import help_text, lane_activity, lane_records, outcome
+lazy from agent_toolkit._atk import help_text, outcome, worktree_procedures, worktree_usage
+lazy from agent_toolkit._atk.wi import assignments
 
 _PROOF = "atk-trial-owner"
 _PREPARE_TIMEOUT = 600
@@ -229,7 +230,7 @@ class _InvocationReferences:
 def _external_references(path: pathlib.Path) -> str | None:
     resolved = path.resolve()
     own = _InvocationReferences()
-    for observed, reason in lane_activity._external_process_paths(trial=True):
+    for observed, reason in worktree_usage._external_process_paths(trial=True):
         if observed.is_relative_to(resolved) and reason not in own:
             return reason
     return None
@@ -239,7 +240,7 @@ def _ensure_unused(record: registry.Record) -> None:
     path = record.trial.path
     if pathlib.Path.cwd().resolve().is_relative_to(path.resolve()):
         raise ValueError(Check.DATA.explain("呼出元が試行worktree内にいる"))
-    resources = lane_records.list_resources()
+    resources = assignments.list_resources()
     if resources["errors"]:
         raise ValueError(Check.DATA.explain("レーンの所有登録を確認できない"))
     listed = worktrees.list_worktrees(path)
@@ -247,7 +248,7 @@ def _ensure_unused(record: registry.Record) -> None:
     protected.update(item["record"]["worktree"] for item in resources["records"])
     if any(pathlib.Path(other).resolve().is_relative_to(path.resolve()) for other in protected):
         raise ValueError(Check.DATA.explain("レーン・統合先のworktreeは回収しない"))
-    inspection = lane_activity.observe_read_only_activity(listed, trial=True)
+    inspection = worktree_usage.observe_read_only_activity(listed, trial=True)
     target = worktrees.owning_resolved_worktree(path, inspection.owners)
     reference = inspection.processes.get(target) if target is not None else None
     own = _InvocationReferences()
@@ -255,7 +256,7 @@ def _ensure_unused(record: registry.Record) -> None:
         inspection.processes.pop(target)
         if reason := _external_references(path):
             inspection.processes[target] = reason
-    if reason := lane_activity.worktree_activity(path, wait_release=False, read_only=True, inspection=inspection):
+    if reason := worktree_usage.worktree_activity(path, wait_release=False, read_only=True, inspection=inspection):
         raise ValueError(Check.DATA.explain(reason))
 
 
@@ -330,7 +331,7 @@ def _prepare(repo: pathlib.Path, trial: registry.Trial, argv: list[str]) -> dict
         "branch": (trial.ref or "").removeprefix("refs/heads/"),
         "lane": trial.id,
     }
-    observed, code, failure = lane_records.run_procedure(argv, fields, _PREPARE_TIMEOUT)
+    observed, code, failure = worktree_procedures.run_procedure(argv, fields, _PREPARE_TIMEOUT)
     if code:
         raise ValueError(
             f"prepare手順が終了{code}: {failure or observed['record_path']}。試行{trial.id}は{trial.path}に残した。"
@@ -868,7 +869,7 @@ def dispatch(args: argparse.Namespace) -> int:
     try:
         if args.trial_worktree_subcommand == "create":
             repo = (args.repo if args.repo is not None else pathlib.Path.cwd()).resolve()
-            argv = lane_records.commands(args.commands_file).get("prepare")
+            argv = worktree_procedures.commands(args.commands_file).get("prepare")
             trial = create(
                 repo,
                 args.path,

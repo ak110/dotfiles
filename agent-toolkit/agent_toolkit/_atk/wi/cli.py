@@ -3,6 +3,7 @@ import datetime
 import pathlib
 import subprocess
 import sys
+from collections.abc import Callable
 
 from agent_toolkit._atk.wi.cli_mutation_parsers import _add_mq_edit_parsers, _add_mq_transition_parsers, _add_wi_add_parser
 from agent_toolkit._atk.wi.cli_process_parsers import _add_mq_process_loop_parser
@@ -12,9 +13,6 @@ lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import git_sync as _atk_git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk import outcome as _outcome
-lazy from agent_toolkit._atk.loop import cli as _loop_cli
-lazy from agent_toolkit._atk.loop import glatasks_cli as _loop_glatasks_cli
-lazy from agent_toolkit._atk.loop import tell_cli as _tell_cli
 lazy from agent_toolkit._atk.wi import add_cli
 lazy from agent_toolkit._atk.wi import attachments as _attachments
 lazy from agent_toolkit._atk.wi import background_sync as _background_sync
@@ -43,10 +41,12 @@ lazy from agent_toolkit._atk.wi.mutations import transition_cli as _transition_c
 lazy from agent_toolkit._common import private_notes as _private_notes
 
 
-def build_parser(mq: argparse.ArgumentParser, subcommand: str | None = None) -> None:
-    """`subcommand`を渡すと、`process-loop`と`glatasks`の引数は、それを使う時だけ登録する。
-
-    この2つの登録は、集計・従量課金・HTTPのモジュールを読み込み、他のサブコマンドの起動の大半を占めるためである。
+def build_parser(
+    mq: argparse.ArgumentParser, subcommand: str | None = None, *, process_loop: Callable[[argparse.ArgumentParser], None]
+) -> None:
+    """`process-loop`と`glatasks`の引数の登録は、集計・従量課金・HTTPのモジュールを読み込み、
+    他のサブコマンドの起動の大半を占めるため、使う時だけ行う。
+    `process-loop`の引数は、このモジュールの上に載る常駐の処理が登録するため、起動側が`process_loop`で渡す。
     pyfltr: allow-comment(判断の理由)
     """
     sub = _atk_help.add_subcommands(
@@ -63,7 +63,7 @@ def build_parser(mq: argparse.ArgumentParser, subcommand: str | None = None) -> 
         _add_mq_search_and_answer_parsers,
     ):
         register(sub)
-    _add_mq_process_loop_parser(sub, subcommand)
+    _add_mq_process_loop_parser(sub, subcommand, process_loop)
     for name in ("attach", "attachments", "detach"):
         parser = _atk_help.add_command(sub, name, **_atk_help.HELP[f"atk wi {name}"])
         parser.add_argument("filename", help="保存済みWIのファイル名")
@@ -344,14 +344,6 @@ def validate_args(args: argparse.Namespace) -> None:
         _validate_uwi_add_args(args)
 
 
-def _process_loop_status(args: argparse.Namespace, home: pathlib.Path) -> int:
-    if args.json:
-        _loop_cli.print_status_json(_private_notes.default_private_notes(home), args)
-    else:
-        _loop_cli.print_status(_private_notes.default_private_notes(home), local=args.local)
-    return 0
-
-
 def _convert_observations(private_notes: pathlib.Path) -> None:
     try:
         count = _observation_convert.run_once(private_notes)
@@ -371,31 +363,6 @@ def dispatch(
     now: datetime.datetime,
 ) -> int:
     sub = args.wi_subcommand
-    if sub == "process-loop":
-        process_loop_dispatch = {
-            "run": lambda: _loop_cli.cmd_run(args),
-            "status": lambda: _process_loop_status(args, home),
-            "logs": lambda: _loop_cli.cmd_logs(args.since, args.priority),
-            "snapshot": lambda: _loop_cli.cmd_snapshot(args),
-            "candidates": lambda: _loop_cli.cmd_candidates(args, home),
-            "tell": lambda: _tell_cli.cmd_tell(args, home),
-            "judgment": lambda: _loop_cli.cmd_judgment(args, home),
-            "periodic-done": lambda: _loop_cli.cmd_periodic_done(args),
-            "dotfiles-candidate": lambda: _loop_cli.cmd_dotfiles_candidate(args),
-            "handoff": lambda: _loop_cli.cmd_handoff(args),
-            "stop": lambda: _loop_cli.cmd_stop(args),
-            "glatasks": lambda: _loop_glatasks_cli.cmd_glatasks(),
-        }
-        try:
-            return process_loop_dispatch[args.process_loop_subcommand]()
-        except (OSError, ValueError) as error:
-            _outcome.report_failure(
-                str(error),
-                next_action=(
-                    "理由に示された指定か状態を直して再実行する。稼働の状態が原因なら`atk wi process-loop status`で確かめる"
-                ),
-            )
-            return 1
     if sub == "glatasks":
         from agent_toolkit._atk.wi import glatasks_cli as _glatasks_cli  # noqa: PLC0415
 

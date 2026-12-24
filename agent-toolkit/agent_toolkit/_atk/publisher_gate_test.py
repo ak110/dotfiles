@@ -5,7 +5,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import lane_integration, publisher, publisher_gate
-from agent_toolkit._atk.loop import place_status
+from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,

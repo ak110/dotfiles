@@ -6,8 +6,7 @@ import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
 
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._atk.serve import entry_index
-from agent_toolkit._atk.wi import archive
+from agent_toolkit._atk.wi import archive, entry_index
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import filters as _wi_filters

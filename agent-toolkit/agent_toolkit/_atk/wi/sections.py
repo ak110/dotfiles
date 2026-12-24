@@ -1,4 +1,5 @@
 import collections.abc
+import re
 import sys
 from typing import NotRequired, TypedDict
 
@@ -63,3 +64,10 @@ def summary_record(filename: str, text: str, state: str, entry_type: str | None)
                 note = line.removeprefix("- メモ:").strip()
         record["outcome"] = note[:120]
     return record
+
+
+_COMMIT_LINE = re.compile(r"^- 対応commit: ([0-9a-f]{7,64})$", re.MULTILINE)
+
+
+def adopted_commits(text: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(_COMMIT_LINE.findall(h2_sections(text).get("処理結果", ""))))

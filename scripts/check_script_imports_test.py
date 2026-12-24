@@ -125,6 +125,50 @@ def test_optional_import_try_does_not_bypass_internal_layer_rules(
     assert check_script_imports.main() == expected
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from agent_toolkit._atk import lane\n",
+        "from agent_toolkit._atk import help_text, lane_records\n",
+        "from agent_toolkit._atk.loop.runner import root\n",
+        "import agent_toolkit._atk.serve.app\n",
+        "lazy from agent_toolkit._atk.loop import runner\n",
+        "def call():\n    from agent_toolkit._atk.serve import app\n    return app\n",
+        "import typing\nif typing.TYPE_CHECKING:\n    from agent_toolkit._atk.loop import runner\n",
+        'import importlib\nimportlib.import_module("agent_toolkit._atk.loop.runner")\n',
+    ],
+)
+@pytest.mark.parametrize("name", ["wi/entries.py", "config.py", "managed_temp/sweep.py"])
+def test_atk_foundation_cannot_call_upper_parts(
+    _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str], name: str, source: str
+) -> None:
+    path = f"agent-toolkit/agent_toolkit/_atk/{name}"
+    target = _isolate_repo_root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(source, encoding="utf-8")
+
+    assert check_script_imports.main() == 1
+    assert f"{path}:" in (error := capsys.readouterr().err) and "`_atk`の土台から" in error
+
+
+@pytest.mark.parametrize(
+    ("name", "source"),
+    [
+        ("lane_create.py", "from agent_toolkit._atk.loop import runner\n"),
+        ("loop/runner.py", "from agent_toolkit._atk import lane_records\n"),
+        ("serve/app.py", "from agent_toolkit._atk.wi import entries\n"),
+        ("wi/entries.py", "from agent_toolkit._atk.loop_state import state_file\n"),
+        ("wi/entries_test.py", "from agent_toolkit._atk.loop import runner\n"),
+    ],
+)
+def test_atk_upper_parts_and_tests_may_use_either_side(_isolate_repo_root: pathlib.Path, name: str, source: str) -> None:
+    target = _isolate_repo_root / f"agent-toolkit/agent_toolkit/_atk/{name}"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(source, encoding="utf-8")
+
+    assert check_script_imports.main() == 0
+
+
 def test_private_module_directly_under_agent_toolkit_is_reported(
     _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -36,7 +36,7 @@ def payload() -> dict[str, typing.Any]:
 
 
 async def _run(context: SessionsContext) -> str:
-    from agent_toolkit._atk.loop import publication_scope
+    from agent_toolkit._atk.loop_state import publication_scope
     from agent_toolkit._atk.serve import process_loop_remote
 
     if await read_thread.run(publication_scope.publishing_place):

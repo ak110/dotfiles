@@ -10,7 +10,8 @@ import pytest
 import quart
 
 from agent_toolkit._atk import config, config_resolution, config_usage, payg_peers
-from agent_toolkit._atk.serve import remote_reads, settings_routes, ssh_mux, ssh_transport, usage_routes
+from agent_toolkit._atk.serve import remote_reads, usage_routes
+from agent_toolkit._atk.ssh import config_access, ssh_mux, ssh_transport
 from agent_toolkit._common import payg_budget, payg_spending
 
 
@@ -32,7 +33,7 @@ def _remote(
             raise value
         return {"settings": {}, "payg_budget": {engine: value}}, None
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     return contacted
 
 
@@ -308,7 +309,7 @@ async def test_peer_usage_in_serve_uses_the_shared_connection(
         body = json.dumps({"settings": {}, "payg_budget": {"claude": _budget("team", 5.0)}}).encode()
         return subprocess.CompletedProcess(command, 0, b"Linux\n" if command[-1] == "uname -s" else body, b"")
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
     monkeypatch.setattr(ssh_mux, "run", run)
     monkeypatch.setattr(transport_type, "path", lambda _self, _host, _timeout: socket)
     app = quart.Quart(__name__)

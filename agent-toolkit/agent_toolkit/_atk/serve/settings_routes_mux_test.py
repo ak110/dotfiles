@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from agent_toolkit._atk.serve import settings_routes, ssh_mux, ssh_transport
+from agent_toolkit._atk.ssh import config_access, ssh_mux, ssh_transport
 from agent_toolkit._common import process_tree
 
 _TOKEN = f"{ssh_mux.TOKEN_PREFIX}1"
@@ -44,12 +44,12 @@ def test_ssh_operation_runs_on_a_mux_channel(monkeypatch: pytest.MonkeyPatch) ->
         return subprocess.CompletedProcess(command, 0, b"{}", b"")
 
     monkeypatch.setattr(ssh_mux, "run", run)
-    monkeypatch.setattr(settings_routes, "run_with_timeout", lambda *_args, **_kwargs: pytest.fail("直接のsshを起動した"))
-    assert settings_routes._ssh("host", "atk config update", {"action": "set"}).returncode == 0  # noqa: SLF001
+    monkeypatch.setattr(config_access, "run_with_timeout", lambda *_args, **_kwargs: pytest.fail("直接のsshを起動した"))
+    assert config_access.run_posix("host", "atk config update", {"action": "set"}).returncode == 0  # noqa: SLF001
     [(command, packet, timeout)] = channels
     assert ssh_mux.route(command) == (_TOKEN, "host", "atk config update")
     assert json.loads(packet) == {"action": "set"}
-    assert 0 < timeout <= settings_routes._setting_timeout("atk config update", {"action": "set"})  # noqa: SLF001
+    assert 0 < timeout <= config_access.setting_timeout("atk config update", {"action": "set"})  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
@@ -70,8 +70,8 @@ def test_unelevated_operation_keeps_the_ssh_unelevated_contract_on_a_mux_channel
         return subprocess.CompletedProcess(command, 0, _remote_stdout(input, b'{"settings":{}}', result), b"")
 
     monkeypatch.setattr(ssh_mux, "run", channel)
-    monkeypatch.setattr(settings_routes, "run_with_timeout", _real_ssh_unelevated(commands))
-    completed = settings_routes._ssh_unelevated("windows-host", "atk config snapshot --read-only")  # noqa: SLF001
+    monkeypatch.setattr(config_access, "run_with_timeout", _real_ssh_unelevated(commands))
+    completed = config_access.run_unelevated("windows-host", "atk config snapshot --read-only")  # noqa: SLF001
     assert completed.returncode == returncode
     assert completed.stdout == b'{"settings":{}}'
     assert stderr_part.encode() in completed.stderr
@@ -84,8 +84,8 @@ def test_unelevated_timeout_on_a_mux_channel_reports_the_same_unknown_result(mon
         raise subprocess.TimeoutExpired(command, timeout)
 
     monkeypatch.setattr(ssh_mux, "run", channel)
-    monkeypatch.setattr(settings_routes, "run_with_timeout", _real_ssh_unelevated([]))
-    completed = settings_routes._ssh_unelevated("windows-host", "atk config update", {"action": "set"})  # noqa: SLF001
+    monkeypatch.setattr(config_access, "run_with_timeout", _real_ssh_unelevated([]))
+    completed = config_access.run_unelevated("windows-host", "atk config update", {"action": "set"})  # noqa: SLF001
     assert completed.returncode == 124
     assert "実行結果は不明" in completed.stderr.decode("utf-8")
 
@@ -100,7 +100,7 @@ def test_old_ssh_unelevated_without_split_execution_falls_back_to_direct_ssh(mon
         return subprocess.CompletedProcess(command, 0, b"ok", b"")
 
     monkeypatch.setattr(ssh_mux, "run", lambda *_args, **_kwargs: pytest.fail("集約した接続で実行した"))
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
-    assert settings_routes._ssh_unelevated("windows-host", "atk config snapshot --read-only").stdout == b"ok"  # noqa: SLF001
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
+    assert config_access.run_unelevated("windows-host", "atk config snapshot --read-only").stdout == b"ok"  # noqa: SLF001
     assert commands[1][:2] == ["ssh-unelevated", "--timeout"]
     assert "--control-path" not in commands[1]

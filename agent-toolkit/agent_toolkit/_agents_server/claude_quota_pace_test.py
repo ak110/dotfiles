@@ -15,7 +15,8 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
 from agent_toolkit._atk import antigravity_usage, claude_connection, config_resolution
 from agent_toolkit._atk import config as atk_config
-from agent_toolkit._atk.loop import cli, orchestrator_identity, state_file
+from agent_toolkit._atk.loop import cli
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import claude_quota_guard
 from agent_toolkit._testing import legacy_registry, limit_policies
 

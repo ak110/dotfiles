@@ -8,7 +8,7 @@ from pathlib import Path
 from agent_toolkit._atk import config_repositories, config_settings, environment, place
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_shared_migration, detached_commit, git_sync
-lazy from agent_toolkit._atk.loop import place_status
+lazy from agent_toolkit._atk.loop_state import place_status
 lazy from agent_toolkit._atk.wi import background_sync, sync
 lazy from agent_toolkit._git import command as git
 

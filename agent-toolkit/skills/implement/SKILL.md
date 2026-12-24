@@ -32,6 +32,10 @@ description: >
      原稿先頭のfrontmatterに`merge_branch: <ブランチ名>`を書く。
      押さえたAWIの本文に`## 実装と検証の結果（<OS観測の時差付き日時>）`を`atk wi edit <WI> --append --body-file <原稿>`で追記する。
      送った完全OID、検証・レビュー結果、CIの状態と、失敗時は今回の変更の外に原因があるかの判断と根拠を残す。
+   - 対象リポジトリの`pyproject.toml`に`[tool.agent-toolkit.merge-queue]`があれば、追記に`先端: <レビューを通した完全OID>`だけの行を足し、`atk wi return-to-inbox`で戻して隔離worktreeを回収する。
+     列（マージキュー）の担当が検証して統合先へ入れるので、自分では取り込まず、`atk wi verify-merge`も要らない。
+     先端の行がないか、枝の先端と違う変更は、理由を付けて戻される。
+     以下は、列を使わないリポジトリの手順である。
    - 戻す前に`atk wi verify-merge <WI> --head <完全OID>`を実行する。
      CIの未完了・失敗だけなら非0でも戻せる。
      入力不正・ブランチ不在は直し、CI対象外で同等検証の記録を求められたら補って再検査する。

@@ -62,6 +62,8 @@ WI_MERGE_KEYS = frozenset({"merge_branch", "merge_local_verification", "merge_ci
 
 WI_OBSERVES_KEY = "observes"
 
+WI_OBSERVES_BRANCH_KEY = "observes_branch"
+
 WI_OBSERVED_BY_KEY = "observed_by"
 
 WI_OWNER_KEY = "owner"

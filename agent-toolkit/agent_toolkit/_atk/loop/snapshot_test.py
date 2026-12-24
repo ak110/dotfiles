@@ -12,10 +12,10 @@ import pytest
 from agent_toolkit import atk as atk_cli
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
-from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import periodic, publication_scope, snapshot, supervisor_records
-from agent_toolkit._atk.serve import entry_index, process_loop_status
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.loop import periodic, snapshot, supervisor_records
+from agent_toolkit._atk.loop_state import publication_scope
+from agent_toolkit._atk.serve import process_loop_status
+from agent_toolkit._atk.wi import assignments, entry_index, frontmatter
 from agent_toolkit._testing.process_loop_snapshot_support import (
     configure_repository,
     init_notes,
@@ -168,8 +168,6 @@ def test_merge_items_of_another_publisher_wait_apart(tmp_path: pathlib.Path, mon
     assert before is not None and after is not None
     assert before["unassigned"] is not None and after["unassigned"] is not None
     assert after["unassigned"]["マージ用"]["count"] == before["unassigned"]["マージ用"]["count"] + 1
-    assert after["merge_wait_entries"] is not None and "20261207-140000-001.md" not in after["merge_wait_entries"]
-    assert "20261207-140000-002.md" in after["merge_wait_entries"]
     assert after["merge_elsewhere"] == {"count": 1, "oldest": "20261207-140000-001.md"}
     assert "公開担当の取り込み待ち: マージ用 1件（最古 20261207-140000-001.md）" in snapshot.format_text(data)
 
@@ -466,7 +464,7 @@ def test_partially_integrated_lane_with_remaining_wis_is_counted_as_active(
     assert sorted(lane["lane"] for lane in data["lanes"]) == ["lane-01", "lane-05"]
     lane = next(lane for lane in data["lanes"] if lane["lane"] == "lane-05")
     assert lane["wi_count"] == 2
-    judged = loop_judgment.lane_wis()
+    judged = assignments.lane_wis()
     assert judged is not None
     judged_lanes = {pathlib.Path(key.rsplit(":", 1)[0]).stem for key in judged}
     assert "lane-05" in judged_lanes

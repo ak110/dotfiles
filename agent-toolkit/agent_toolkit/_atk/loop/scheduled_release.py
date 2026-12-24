@@ -8,14 +8,8 @@ import re
 from typing import Any
 
 from agent_toolkit._atk import publisher
-from agent_toolkit._atk.loop import (
-    children,
-    launches,
-    publication_scope,
-    publication_workers,
-    report_history,
-    supervisor_records,
-)
+from agent_toolkit._atk.loop import children, launches, publication_workers, report_history, supervisor_records
+from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import process_loop_release
 from agent_toolkit._common import display_time
 from agent_toolkit._common.atomic_file import atomic_write

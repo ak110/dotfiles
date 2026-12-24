@@ -23,13 +23,6 @@ from agent_toolkit._git import remote as git_remote
 _SHA = re.compile(r"[a-f0-9]{40}")
 _TIMEOUT = 15.0
 _TEST_JOB = re.compile(r"test", re.IGNORECASE)
-# dotfilesのCIは、結果をまとめるだけの次のjobをmasterへのリリース以外で飛ばし、名前は式のまま返る。
-# pyfltr: allow-comment(外部制約)
-_SKIPPED_RESULT_JOB = re.compile(
-    r"needs\.[\w-]+\.outputs\.\w+ == 'false' && '(?P<name>"
-    r"test-linux|test-windows|browser-e2e|(?:python-lint|pytest|pytest-toolkit) \(\d+\.\d+\)"
-    r") \(non-owner\)' \|\| '(?P=name)'"
-)
 _RETRY = (
     "対象ブランチと完全OIDのCIを確認する。"
     "保留されていないマージ用WIでは、CIの失敗・未確認を取り込みを止める理由にせず、"
@@ -118,9 +111,6 @@ def _check_local_evidence(reference: object, repository: str, sha: str) -> str:
 
 
 def _configured_checks_executed(jobs: Sequence[JobRecord]) -> bool:
-    jobs = [
-        job for job in jobs if not (job.get("conclusion") == "skipped" and _SKIPPED_RESULT_JOB.fullmatch(str(job.get("name"))))
-    ]
     if not jobs or any(not isinstance(name := job.get("name"), str) or "(non-owner)" in name for job in jobs):
         return False
     return all(

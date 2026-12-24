@@ -19,7 +19,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._atk import lane_records, lane_workers, managed_temp
-from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import (
     agents_db,
     agents_db_storage,
@@ -74,6 +74,27 @@ async def test_start_followup_wait_and_stop(
             await mcp_tools.send_message(agent_id, "まだ続ける")
         assert len(place.prompts) == 2
         assert (await mcp_tools.list_sessions(include_terminated=True))["sessions"] == []
+
+
+@pytest.mark.asyncio
+async def test_send_reads_agents_saved_by_a_version_with_more_fields(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    place.release.set()
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agents = [(await start_explore(asker, caller))["session_id"] for _ in range(2)]
+        for agent_id in agents:
+            await ended(agent_id)
+        with agents_db.connect() as connection:
+            for agent_id in agents:
+                saved = agents_db.agent(connection, agent_id)
+                assert saved is not None
+                resume = json.loads(saved["resume"])
+                resume["fields"]["added_later"] = {"kind": "value", "value": 1}
+                agents_db.update(connection, agent_id, resume=resume)
+        assert (await mcp_tools.send_message(agents[0], "続けて"))["delivery"] == "reply_started"
+        await ended(agents[0])
+    assert len(place.prompts) == 3
 
 
 @pytest.mark.asyncio

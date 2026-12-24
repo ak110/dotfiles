@@ -18,6 +18,7 @@ from agent_toolkit._atk import (
     usage_refresh,
 )
 from agent_toolkit._atk.serve import agent_routes, plans, sessions, settings_routes
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import model_catalog
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
@@ -517,7 +518,7 @@ async def test_settings_temporary_repository_and_array_operations(
     monkeypatch.setattr(agent_routes, "_remote_call", agents)
     monkeypatch.setattr(plans, "start_remote_watchers", lambda _documents: None)
     monkeypatch.setattr(sessions, "start_remote_clients", lambda _records: None)
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda *_args, **_kwargs: ({"settings": {}}, None))
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda *_args, **_kwargs: ({"settings": {}}, None))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
 
@@ -635,7 +636,7 @@ class _FakeRemotes:
             attributes.update({name: payload[name] for name in ("path", "process_loop") if name in payload})
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(settings_routes, "_remote_snapshot", self.snapshot)
+        monkeypatch.setattr(config_access, "remote_snapshot", self.snapshot)
         monkeypatch.setattr(settings_routes, "_remote_update", self.update)
 
 

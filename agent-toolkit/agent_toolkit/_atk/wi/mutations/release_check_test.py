@@ -5,9 +5,9 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.serve.entry_index import EntryIndex
 from agent_toolkit._atk.wi import frontmatter, readiness
 from agent_toolkit._atk.wi.constants import WI_STATES
+from agent_toolkit._atk.wi.entry_index import EntryIndex
 from agent_toolkit._atk.wi.mutations import release_check
 from agent_toolkit._testing.atk_support import _make_subprocess_fake, _setup_notes, _write_awi_file
 
@@ -204,3 +204,18 @@ def test_check_waits_for_the_adoption(notes: pathlib.Path, tmp_path: pathlib.Pat
     assert _NEW not in readiness.calculate_readiness(notes, None).ready
     assert _run(tmp_path, "adopt", "entry.md") == 0
     assert _NEW in readiness.calculate_readiness(notes, None).ready
+
+
+def test_unknown_branch_is_refused_and_a_known_one_is_saved(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = str(_read(_find(notes, "entry.md"))[0]["target_repo"])
+    monkeypatch.setattr(release_check.config_settings, "repository_settings", lambda **_: {repo: {"path": str(tmp_path)}})
+    monkeypatch.setattr(release_check.deferred_merge, "base_known", lambda _tree, branch: branch == "master")
+    draft = tmp_path / "check.md"
+    draft.write_text(_PROCEDURE, encoding="utf-8")
+    command = ("check-after-release", "entry.md", "--body-file", str(draft), "--at", _DUE, "--branch")
+    assert _run(tmp_path, *command, "mster") != 0
+    assert not list(notes.rglob(_NEW))
+    assert _run(tmp_path, *command, "master") == 0
+    assert _read(_find(notes, _NEW))[0]["observes_branch"] == "master"

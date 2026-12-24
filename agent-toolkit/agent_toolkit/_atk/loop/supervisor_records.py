@@ -13,11 +13,9 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
 
 from agent_toolkit._atk import candidate_exclusions
-from agent_toolkit._atk.loop import place_status, state_file
-from agent_toolkit._atk.loop.merge_wait import History as MergeWaitHistory
-from agent_toolkit._atk.loop.merge_wait import Observation as MergeWaitObservation
 from agent_toolkit._atk.loop.neglect import History as NeglectHistory
 from agent_toolkit._atk.loop.neglect import Observation as NeglectObservation
+from agent_toolkit._atk.loop_state import place_status, state_file
 from agent_toolkit._common import claude_quota_guard, quota_failure
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_diagnostic_values
 
@@ -210,7 +208,6 @@ class CommandResult:
     handoff: bool
     text: str = ""
     urgent: bool = False
-    merge_wait: MergeWaitObservation | None = None
     neglect: NeglectObservation | None = None
     queue_counts: dict[str, int | None] | None = None
     subject: str | None = None
@@ -261,7 +258,13 @@ class AuditArguments(_StartArguments):
     params: dict[str, str]
 
 
-type LaunchArguments = OrchestratorArguments | AuditArguments
+class QueueArguments(_StartArguments):
+    mode: Literal["delegate"]
+    model_type: Literal["chores_fast"]
+    prompt: str
+
+
+type LaunchArguments = OrchestratorArguments | AuditArguments | QueueArguments
 
 
 class Operations(Protocol):
@@ -392,7 +395,6 @@ class PendingItem(TypedDict, total=False):
     quiet: bool
     periodic: str
     urgent: bool
-    merge_wait: bool
     queue_counts: dict[str, int | None]
     previous: dict[str, int | None] | None
     last_throughput: dict[str, int] | None
@@ -496,7 +498,6 @@ class State:
     launch_wait_candidates: list[str] | None = None
     periodic_runs: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     periodic_handed: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
-    merge_wait: MergeWaitHistory | None = None
     neglect: NeglectHistory | None = None
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     reported: list[str] = dataclasses.field(default_factory=list)

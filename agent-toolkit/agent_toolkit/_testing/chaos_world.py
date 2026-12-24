@@ -308,6 +308,10 @@ class World:
                 stderr=subprocess.STDOUT,
             )
 
+    def stopped(self, seconds: float) -> int:
+        assert self._supervisor is not None
+        return self._supervisor.wait(seconds)
+
     def restart_supervisor(self) -> None:
         assert self._supervisor is not None
         with contextlib.suppress(psutil.Error):

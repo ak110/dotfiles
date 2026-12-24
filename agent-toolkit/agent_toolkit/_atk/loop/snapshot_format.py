@@ -2,11 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import (
-    drain,
-    lane_timeline,
-    neglect,
-)
+from agent_toolkit._atk.loop import lane_timeline, neglect
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import display_time
 
@@ -114,7 +111,7 @@ def _capacity_lines(data: Snapshot) -> list[str]:
         lines += [f"- {row['line']}" for row in queue["repositories"] or []]
         if elsewhere := queue.get("merge_elsewhere", {}).get("count"):
             oldest = queue["merge_elsewhere"]["oldest"]
-            lines.append(f"公開担当の取り込み待ち: マージ用 {elsewhere}件（最古 {oldest}）。公開担当の場所が取り込む")
+            lines.append(f"公開担当の取り込み待ち: マージ用 {elsewhere}件（最古 {oldest}）。公開担当の場所か列の担当が取り込む")
     res = data["resources"]
     vq = res["verification_queue"]
     cpu = res["cpu_load"]

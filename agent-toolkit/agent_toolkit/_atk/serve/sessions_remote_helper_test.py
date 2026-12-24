@@ -16,8 +16,8 @@ import pytest
 import quart
 
 from agent_toolkit._atk import place, public_model_prices
-from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve import sessions, sessions_local, sessions_models, shell_routes
+from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._common import model_pricing, session_record_paths
 from agent_toolkit._testing import session_tree
 from agent_toolkit._testing.serve_sessions_support import (

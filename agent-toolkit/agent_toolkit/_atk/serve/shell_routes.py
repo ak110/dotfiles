@@ -20,7 +20,7 @@ from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.serve.notice_queue import NoticeQueue
-from agent_toolkit._atk.serve.remote import read_failure_payload, read_failure_status
+from agent_toolkit._atk.ssh.remote import read_failure_payload, read_failure_status
 from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._common.next_action import ActionableError

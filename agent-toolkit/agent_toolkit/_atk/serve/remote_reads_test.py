@@ -12,6 +12,7 @@ from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, remote_reads, retained, settings_routes, state, usage_routes
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import codex_models, process_tree
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -53,9 +54,9 @@ def _app(tmp_path: pathlib.Path) -> quart.Quart:
 async def _start_settings_read(app: quart.Quart, read: _SlowRead, monkeypatch: pytest.MonkeyPatch) -> None:
     def snapshot(_host: str, **_kwargs: typing.Any) -> tuple[dict[str, typing.Any], typing.Any]:
         read.block()
-        return {"settings": {}}, settings_routes._ssh
+        return {"settings": {}}, config_access.run_posix
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     store = retained.for_app(app)
     store.sources = {"settings": store.sources["settings"]}
     await app.startup()
@@ -125,7 +126,7 @@ _STARTS = {
 async def test_shutdown_waits_for_remote_reads_started_apart_from_requests(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (_HOST,))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: (_HOST,))
     read = _SlowRead(asyncio.get_running_loop())
     app = _app(tmp_path)
     try:
@@ -144,7 +145,7 @@ async def test_shutdown_gives_up_unfinished_remote_reads_at_the_limit(
 ) -> None:
     limit = 0.5
     monkeypatch.setattr(remote_reads, "STOP_SECONDS", limit)
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (_HOST,))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: (_HOST,))
     read = _SlowRead(asyncio.get_running_loop(), child=False)
     app = _app(tmp_path)
     try:

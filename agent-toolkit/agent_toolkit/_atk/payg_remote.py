@@ -137,9 +137,9 @@ def _call(target: str, message: _Message) -> Mapping[str, Any]:
     host = _routes(_hosts()).get(target)
     if not host:
         raise ValueError(Check.AUTHORITY.explain("共有先を照合できない"))
-    from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415
+    from agent_toolkit._atk.ssh import config_access  # noqa: PLC0415
 
-    return settings_routes.wallet_rpc(host, data)
+    return config_access.wallet_rpc(host, data)
 
 
 def _same_turn(first: wallet.Request, second: wallet.Request) -> bool:

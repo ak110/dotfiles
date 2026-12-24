@@ -6,7 +6,7 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
-from agent_toolkit._atk.loop import state_file
+from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._common import file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check

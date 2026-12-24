@@ -9,11 +9,11 @@ import typing
 import pytest
 
 from agent_toolkit._atk.serve import plans
-from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve.plans import local_scan as plans_local_scan
 from agent_toolkit._atk.serve.plans import remote as plans_remote
 from agent_toolkit._atk.serve.plans import rendering as plans_rendering
 from agent_toolkit._atk.serve.plans import views as plans_views
+from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._plan import viewer_files as plan_viewer_files
 from agent_toolkit._testing import serve_remote_support
 from agent_toolkit._testing.serve_plans_support import _context, _plan, _read_payload

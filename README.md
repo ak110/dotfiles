@@ -88,15 +88,12 @@ WindowsでDesktop Commander MCPを利用中の場合、旧版の更新コマン�
 | dotnet・node・pnpm・rust・gcloud・aws-cdk、開発用linter・formatter | 導入 | 導入を省く |
 
 Windows x64のfullモードでシンボリックリンクを作る特権がない場合、通常の更新はgcloudの導入・更新だけを見送り、使えるgcloudが導入済みなら残す。
-`gcloud`が見つからない場合は、`update-dotfiles`の案内に従う（使えるバージョンがあれば、そのバージョンを指定した`mise exec`を示す）。
 開発者モードなどでシンボリックリンクを作れるようにすると、その後の`update-dotfiles`がgcloudを導入する。
 mise以外で導入したgcloudが使える端末では、そのまま使い続けられる。
 私用端末では許可されている場合に[Google公式のユーザー単位の導入](https://docs.cloud.google.com/sdk/docs/downloads-interactive)を検討する。
 組織管理端末では承認済みの導入経路を利用するか、管理者に相談する。
 更新は端末の権限やOS設定を変更しない。
 
-Linuxでは、Gitが2.47未満なら`update-dotfiles`が最後に知らせる。
-Ubuntuでは、示されたコマンドを1回実行する。
 Windowsでは、WinGetで入れたGitを`update-dotfiles`が更新し、管理者の確認の画面が出ることがある。
 
 モードはagent-toolkitの設定ファイルの`dotfiles_mode`へ保存され、次回以降の更新にも引き継がれる。
@@ -111,7 +108,7 @@ update-dotfiles --mode full
 どちらのモードでも、通常の`update-dotfiles`のたびに不要なツールと整理可能なキャッシュを削除する。
 fullでは共有Python依存環境と、他プロジェクトの設定や稼働中プロセスが必要とするツールのバージョンを保持する。
 minimalでは対象外の導入済みツールに加え、共有ランタイム領域とAIエージェントの実体も削除対象になる。
-どちらのモードでもClaude CodeとCodexの設定・会話履歴は保持し、使用中のエージェントや旧Python環境は削除しない（検出時は終了後に`update-dotfiles`を再実行すると整理する旨を案内する）。
+どちらのモードでもClaude CodeとCodexの設定・会話履歴は保持し、使用中のエージェントや旧Python環境は削除しない。
 
 dotfiles外で導入したコマンドと同名のコマンドをmiseが解決できる場合、`update-dotfiles`は導入元の手順で削除する。
 対象はWinGetのportable導入、npmのグローバル導入、pnpmのstandalone導入（`PNPM_HOME`とその環境変数・PATHの登録）である。

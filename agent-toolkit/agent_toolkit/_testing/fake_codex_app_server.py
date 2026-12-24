@@ -166,6 +166,8 @@ class _Server:
         scenario = self.reply_scenario()
         if scenario == "exit":
             os._exit(1)
+        if scenario == "hang":
+            return []
         if scenario == "rpc_rejection":
             self.send({"id": request_id, "error": {"code": -32600, "message": "turn/start rejected"}})
             return []

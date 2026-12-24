@@ -166,24 +166,6 @@ def test_skips_are_allowed_only_for_non_test_jobs():
 
 
 @pytest.mark.parametrize(
-    ("name", "ignored"),
-    [
-        *((name, True) for name in ("test-linux", "test-windows", "browser-e2e")),
-        *((name, True) for name in ("python-lint (3.15)", "pytest (3.15)", "pytest-toolkit (3.15)")),
-        *((name, False) for name in ("test-linux (install)", "test-windows (tests)", "update-dotfiles-upgrade (windows)")),
-        *((name, False) for name in ("pytest (3.15, 1/2)", "pytest-toolkit (3.15, 2/8)", "browser-e2e (1/3)")),
-        *((name, False) for name in ("python-lint-other (3.15)", "rust-lint")),
-    ],
-)
-def test_only_skipped_summary_jobs_are_ignored(name: str, *, ignored: bool):
-    expression = f"needs.common-ci-owner.outputs.owns == 'false' && '{name} (non-owner)' || '{name}'"
-    skipped = _job(expression, "skipped")
-    executed = _job("pytest (3.15, 2/2)", "success")
-    assert merge_verification._configured_checks_executed([executed, skipped]) is ignored
-    assert not merge_verification._configured_checks_executed([skipped])
-
-
-@pytest.mark.parametrize(
     ("on", "might_push"),
     [
         ("push", True),

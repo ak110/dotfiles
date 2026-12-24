@@ -15,6 +15,7 @@ import quart
 from agent_toolkit._atk import antigravity_usage, config, config_settings, usage_refresh
 from agent_toolkit._atk.serve import retained, settings_routes, shell_routes, usage_exchange, usage_routes
 from agent_toolkit._atk.serve.config import ServeConfig
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import (
     network_retry,
     payg_budget,
@@ -558,7 +559,7 @@ async def test_remote_usage_reads_each_host_and_keeps_failures_per_host(usage_cl
         return snapshots[host], None
 
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("new-host", "old-host", "down-host"))
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", remote_snapshot)
 
     async def read(host: str) -> dict:
         await _tick(usage_client, "usage", host)
@@ -584,7 +585,7 @@ async def test_account_setting_is_saved_for_the_hosts_account(usage_client, monk
     usage_settings.record_metadata("codex", {"account": "mail-org", "contract": "pro"})
     key = hashlib.sha256(b"codex:mail-org").hexdigest()
     remote_updates = []
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("remote-host",))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("remote-host",))
     monkeypatch.setattr(
         settings_routes, "_remote_update", lambda host, payload, _expected: remote_updates.append((host, payload))
     )
@@ -639,7 +640,7 @@ async def test_remote_account_setting_is_not_shown_with_a_read_started_before_sa
     def remote_update(_host: str, payload: dict, _expected: object) -> None:
         saved["value"] = payload["value"]
 
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: (host,))
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: (host,))
     monkeypatch.setattr(usage_routes, "_remote_usage", remote_usage)
     monkeypatch.setattr(settings_routes, "_remote_update", remote_update)
@@ -728,8 +729,8 @@ async def test_periodic_settings_failure_is_shown_and_warned_from_the_second_tim
 
     retry = network_retry.retry_call
     monkeypatch.setattr(network_retry, "retry_call", functools.partial(retry, initial_delay=0.001))
-    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
-    monkeypatch.setattr(settings_routes, "_posix_runner", lambda _host: True)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "is_posix_host", lambda _host: True)
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("host",))
     caplog.set_level("INFO")
     shown = []

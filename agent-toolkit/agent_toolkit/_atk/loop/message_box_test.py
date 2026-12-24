@@ -11,7 +11,7 @@ from agent_toolkit._atk import config, place
 from agent_toolkit._atk.loop import message_box, runner, supervisor_inbox, supervisor_lines, supervisor_records, tell_cli
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
-from agent_toolkit._atk.serve import process_loop_remote
+from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.message_box_support import clone
@@ -331,13 +331,13 @@ def test_an_address_is_checked_against_the_names_places_give(
     sender = hosts("aki@circe")[0]
     queried: list[tuple[str, ...]] = []
 
-    def query(names: list[str]) -> dict[str, process_loop_remote.Answer]:
+    def query(names: list[str]) -> dict[str, place_status.Answer]:
         assert len(message_box.read_messages(sender.notes)) == 1, "照会の前に伝言を保存する"
         queried.append(tuple(names))
-        return {name: process_loop_remote.Answer(*_PLACES[name]) for name in names}
+        return {name: place_status.Answer(*_PLACES[name]) for name in names}
 
     monkeypatch.setattr(config, "resolve_mutable_setting", lambda _key: json.dumps(list(_PLACES)))
-    monkeypatch.setattr(process_loop_remote, "query_running", query)
+    monkeypatch.setattr(place_status, "query_running", query)
     code, out = sender.tell("この場所の依頼", "--to", target)
     assert code == 0 and "private-notesへpushした" in out
     assert queried == ([] if asked is None else [asked])

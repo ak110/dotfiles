@@ -1,12 +1,11 @@
 import bisect
-import re
 import subprocess
 from collections.abc import Sequence
 from typing import TypedDict
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.serve.entry_index import IndexedEntry
 from agent_toolkit._atk.wi import sections
+from agent_toolkit._atk.wi.entry_index import IndexedEntry
 from agent_toolkit._git import command
 
 
@@ -67,8 +66,7 @@ def collect(entries: Sequence[IndexedEntry]) -> dict[str, list[ReleaseItem]] | N
             commits = pending[repo]
             if "対応commit:" not in entry.body:
                 continue
-            result = sections.h2_sections(entry.text).get("処理結果", "")
-            for oid in re.findall(r"^- 対応commit: ([0-9a-f]{7,64})$", result, re.MULTILINE):
+            for oid in sections.adopted_commits(entry.text):
                 index = bisect.bisect_left(commits, oid)
                 if index < len(commits) and commits[index].startswith(oid):
                     items[repo].append({"filename": entry.path.name, "title": sections.title(entry.text)})

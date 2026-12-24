@@ -19,7 +19,7 @@ from agent_toolkit._common import delegated_session
 from agent_toolkit._common.display_time import format_display_time
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._git import command as _git_command
-lazy from agent_toolkit._atk.loop import state_file as _loop_state
+lazy from agent_toolkit._atk.loop_state import orchestrator_identity
 lazy from agent_toolkit._atk.wi import attachments
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
 lazy from agent_toolkit._common import session_activity, session_launchers, session_state
@@ -216,11 +216,7 @@ def _own(kind: Kind, session: str | None, process: ProcessIdentity | None, acqui
 
 
 def _supervisor_id() -> str | None:
-    from agent_toolkit._atk.loop import runner as _loop_runner  # noqa: PLC0415
-
-    state = _loop_state.read(_loop_runner.root())
-    value = state.get("supervisor_id") if state is not None else None
-    return value if isinstance(value, str) and value else None
+    return orchestrator_identity.supervisor()
 
 
 def _conversation_process(session: str | None) -> ProcessIdentity | None:

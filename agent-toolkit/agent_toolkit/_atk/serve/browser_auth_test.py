@@ -10,8 +10,7 @@ from collections.abc import AsyncGenerator
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config
-from agent_toolkit._atk.serve import auth_store
+from agent_toolkit._atk import auth_store, config
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,

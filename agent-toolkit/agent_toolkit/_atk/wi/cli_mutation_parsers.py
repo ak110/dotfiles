@@ -373,6 +373,11 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     check.add_argument(
         "--at", metavar="DATETIME", required=True, help="確かめ始める期日（時差付きISO 8601）。この時刻まで選定されない。"
     )
+    check.add_argument(
+        "--branch",
+        metavar="NAME",
+        help="元の実装がこの系統へ公開されるまで選定しない。既定は元のAWIの系統（リリースを待つ時は`master`など）。",
+    )
     check.set_defaults(subparser=check)
 
     record = _atk_help.add_command(sub, "record-observation", **_atk_help.HELP["atk wi record-observation"])

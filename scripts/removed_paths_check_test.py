@@ -37,6 +37,16 @@ def test_merged_reference_to_a_file_removed_by_the_other_lane_is_found(tmp_path:
     assert removed_paths_check.references(repo, target) == {"skills/review/references/verdicts.md": ["tests/verdict_test.py:1"]}
 
 
+def test_renamed_file_with_a_prefix_is_not_a_reference_to_the_old_name(tmp_path: pathlib.Path) -> None:
+    repo, target = _merge_two_lanes(
+        tmp_path,
+        {"pkg/queue.py": "x = 1\n"},
+        {"pkg/queue.py": None, "pkg/lane_queue.py": "x = 1\n"},
+        {"note.md": "`pkg/lane_queue.py`を読む\n", "stale.md": "旧いqueue.pyを読む\n"},
+    )
+    assert removed_paths_check.references(repo, target) == {"pkg/queue.py": ["stale.md:1"]}
+
+
 def test_merge_without_references_passes_and_history_docs_are_ignored(tmp_path: pathlib.Path) -> None:
     base = {"skills/old.md": "旧\n", "skills/keep.md": "残す\n"}
     repo, target = _merge_two_lanes(

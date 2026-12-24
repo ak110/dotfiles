@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import agents_exit_session, lane, lane_activity, managed_temp
+from agent_toolkit._atk import agents_exit_session, lane, managed_temp, worktree_usage
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, partially_integrated, settle
 
@@ -27,7 +27,7 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
 
 
 @pytest.mark.parametrize("operation", ["delete", "exit"])

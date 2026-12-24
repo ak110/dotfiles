@@ -3,7 +3,7 @@ from __future__ import annotations
 import pathlib
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import glatasks_request, merge_wait, neglect, periodic
+from agent_toolkit._atk.loop import glatasks_request, neglect, periodic
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Operations, PendingItem, State
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -28,17 +28,15 @@ class Commands:
         periodic.record_command(self.directory, key, at)
 
     def _advance_commands(self, now: float) -> None:
+        """前の結果が届いていない仕事は、届くまで次を動かさない（同じ仕事の項目を溜めないため）。
+        pyfltr: allow-comment(判断の理由)
+        """
         st = self.state
         for key in list(st.periodic_runs):
             self._collect_command(key, now)
         self._take_glatasks_request()
         waiting = {item["periodic"] for item in st.pending if "periodic" in item}
         done = self._periodic_done()
-        merge_due = (
-            merge_wait.overdue(st.merge_wait, now) is not None
-            and st.drain is None
-            and not (self.directory / "stop.json").exists()
-        )
         due = [
             item.job.key
             for item in periodic.due_jobs(
@@ -52,14 +50,9 @@ class Commands:
             )
             if item.job.command
         ]
-        if merge_due and "queue" not in due:
-            due.append("queue")
         for key in due:
-            merge_check_only = key == "queue" and merge_due and key in waiting
-            if key not in st.periodic_runs and (key not in waiting or merge_check_only):
-                self._start_command(
-                    key, now, done.get(key, st.periodic_origin or now), lost=False, merge_check_only=merge_check_only
-                )
+            if key not in st.periodic_runs and key not in waiting:
+                self._start_command(key, now, done.get(key, st.periodic_origin or now), lost=False)
 
     def _take_glatasks_request(self) -> None:
         st, key = self.state, glatasks_request.JOB
@@ -82,11 +75,9 @@ class Commands:
         self.state.pending.append(item)
         return item
 
-    def _start_command(self, key: str, now: float, since: float, *, lost: bool, merge_check_only: bool = False) -> None:
+    def _start_command(self, key: str, now: float, since: float, *, lost: bool) -> None:
         ident = f"{key}-{int(now)}"
         self.state.periodic_runs[key] = {"id": ident, "at": now, "since": since, "lost": lost}
-        if merge_check_only:
-            self.state.periodic_runs[key]["merge_check_only"] = True
         self._save()
         try:
             self.ops.start_command(ident, key, since)
@@ -102,7 +93,7 @@ class Commands:
             return
         if result is CommandState.LOST:
             if not run["lost"]:
-                self._start_command(key, now, run["since"], lost=True, merge_check_only=run.get("merge_check_only", False))
+                self._start_command(key, now, run["since"], lost=True)
                 return
             result = CommandResult(True, "コマンドが結果を残さずに2回続けて終わった。")
         elif result is CommandState.RUNNING:
@@ -132,10 +123,8 @@ class Commands:
     def _finish_command(self, key: str, result: CommandResult) -> None:
         st = self.state
         run = st.periodic_runs[key]
-        merge_check_only = run.get("merge_check_only", False)
-        if not merge_check_only:
-            self._record_command(key, run["at"])
-        handed = not merge_check_only and self._hands_over(key, result, run["at"])
+        self._record_command(key, run["at"])
+        handed = self._hands_over(key, result, run["at"])
         if handed:
             item = self._queue_result(key, run["id"], result.text)
             if result.urgent:
@@ -151,18 +140,5 @@ class Commands:
                     st.pending[-1]["last_throughput"] = st.last_throughput
             if result.neglect is not None:
                 st.neglect = neglect.advance(st.neglect, result.neglect)
-            st.merge_wait = (
-                merge_wait.failed(st.merge_wait)
-                if result.merge_wait is None
-                else merge_wait.advance(st.merge_wait, result.merge_wait)
-            )
-            if st.merge_wait is not None and (notice := merge_wait.notice(st.merge_wait)) is not None:
-                ident = f"merge-wait-{run['id']}"
-                body = self.directory / "events" / f"{ident}.md"
-                body.parent.mkdir(exist_ok=True)
-                atomic_write(body, notice)
-                st.pending.append({"id": ident, "body": str(body), "urgent": True, "merge_wait": True})
-                if result.queue_counts is not None:
-                    st.pending[-1].update(queue_counts=result.queue_counts, previous=st.delivered_queue.get("merge_wait"))
         del st.periodic_runs[key]
         self._save()

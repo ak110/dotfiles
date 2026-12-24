@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import io
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -41,17 +42,16 @@ def references(root: pathlib.Path, base: str) -> dict[str, list[str]]:
     for path in removed:
         name = pathlib.PurePosixPath(path).name
         needles = [path] if name in remaining else [path, name]
+        # 改名で前に語を足したファイル（`queue.py`から`lane_queue.py`）を、旧い名前の参照と数えない。
+        # pyfltr: allow-comment(判断の理由)
+        pattern = re.compile(rf"(?<![\w.-])(?:{'|'.join(map(re.escape, needles))})", re.ASCII)
         hits = []
         for relative in changed:
             try:
                 lines = (root / relative).read_text(encoding="utf-8").splitlines()
             except UnicodeDecodeError, FileNotFoundError:
                 continue
-            hits.extend(
-                f"{relative}:{number}"
-                for number, line in enumerate(lines, start=1)
-                if any(needle in line for needle in needles)
-            )
+            hits.extend(f"{relative}:{number}" for number, line in enumerate(lines, start=1) if pattern.search(line))
         if hits:
             found[path] = hits
     return found

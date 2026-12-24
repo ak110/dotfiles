@@ -29,8 +29,14 @@ export function entryStateText(entry) {
   return STATE_LABELS[displayState(entry)] || STATE_LABELS.unknown;
 }
 
-const DISPLAY_REASONS = {'dependency-unmet-internal': 'blocked', 'dependency-unmet-external': 'blocked'};
+const DISPLAY_REASONS = {
+  'dependency-unmet-internal': 'blocked',
+  'dependency-unmet-external': 'blocked',
+  'release-pending': 'blocked',
+};
 
+// UWIの回答待ちと、公開後の確認の公開待ちも、依存の未充足と同じく、ユーザーが一覧で区別する必要はないため`blocked`にまとめる。
+// pyfltr: allow-comment(判断の理由)
 function blockedLabel(entry) {
   if (!entry.blocked_reason || entry.blocked_reason === 'cooldown-until') return '';
   if (entry.startable_together) return '一括着手可';
@@ -342,7 +348,8 @@ function renderEffectiveConditions() {
   }
   const status = byId('wi-effective-conditions');
   status.textContent = labels.join('、');
-  status.hidden = !labels.length;
+  // 条件の欄が開いている間は、選択欄が同じ条件を示しているため出さない。 pyfltr: allow-comment(判断の理由)
+  status.hidden = !labels.length || !byId('wi-filter-options').hidden;
 }
 
 export function setDisplayMode(mode, {openOptions = true} = {}) {

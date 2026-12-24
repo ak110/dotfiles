@@ -4,7 +4,7 @@
 # dependencies = []
 # ///
 r"""スクリプトをimportまたは実行する方式は採らない。
-生成処理・ファイル書き込みなどの副作用を実行し得るうえ、`--help`への対応も保証されていないため。
+生成処理・ファイル書き込みなどの副作用を 実行し得るうえ、`--help`への対応も保証されていないため。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -35,6 +35,9 @@ _DEPENDENCY_IMPORT_NAMES = {
     "pyyaml": "yaml",
 }
 _LAYER_ORDER = ("_common", "_git", "_plan", "_atk", "_agents_server", "_hooks")
+_ATK_UPPER = r"(?:lane(?:_\w+)?|loop|serve)"
+_ATK_UPPER_MODULE_RE = re.compile(rf"agent_toolkit\._atk\.({_ATK_UPPER})(?:\.|$)")
+_ATK_UPPER_STRING_RE = re.compile(rf"[\"']agent_toolkit\._atk\.({_ATK_UPPER})(?=[.:\"'])")
 # 公開スクリプトの集合は`.claude/skills/agent-toolkit-edit/references/implementation.md`
 # 「agent_toolkitパッケージの配置と層」が定める。 pyfltr: allow-comment(連動先)
 _AGENT_TOOLKIT_ROOT_MODULES = frozenset(
@@ -446,6 +449,35 @@ def _check_agent_toolkit_layers() -> list[str]:
     return problems
 
 
+def _check_atk_foundation() -> list[str]:
+    atk_root = _REPO_ROOT / "agent-toolkit/agent_toolkit/_atk"
+    problems: list[str] = []
+    for path in sorted(atk_root.rglob("*.py")):
+        if "__pycache__" in path.parts or path.name.endswith("_test.py") or path.name == "conftest.py":
+            continue
+        module = _module_of(path, atk_root.parent)
+        if _ATK_UPPER_MODULE_RE.match(module):
+            continue
+        text = path.read_text(encoding="utf-8")
+        found = {
+            (reference.lineno, match.group(1))
+            for reference in _extract_imports(_parse(path, text), include_optional=True)
+            if (match := _ATK_UPPER_MODULE_RE.match(reference.name))
+        }
+        found |= {
+            (lineno, match.group(1))
+            for lineno, line in enumerate(text.splitlines(), start=1)
+            for match in _ATK_UPPER_STRING_RE.finditer(line)
+        }
+        problems.extend(
+            f"{_display_path(path)}:{lineno}: `_atk`の土台から、上に載る`{upper}`を呼んでいる。"
+            "次の操作: 両方が使う処理を土台へ移すか、呼ぶ側の処理を上へ移す"
+            "（関数の中のimportや遅延読み込みに変えても向きは残る）"
+            for lineno, upper in sorted(found)
+        )
+    return problems
+
+
 def _is_test_support_module(source_path: pathlib.Path, scripts_root: pathlib.Path) -> bool:
     if source_path.name.endswith("_test.py") or source_path.name == "conftest.py":
         return True
@@ -814,6 +846,7 @@ def main() -> int:
         _check_script_directories()
         + _check_project_scripts()
         + _check_agent_toolkit_layers()
+        + _check_atk_foundation()
         + _check_agent_toolkit_root_modules()
         + _check_agent_toolkit_sources()
         + _check_project_modules_have_no_pep723()

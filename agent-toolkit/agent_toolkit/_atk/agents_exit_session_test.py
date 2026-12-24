@@ -9,7 +9,7 @@ import typing
 import psutil
 import pytest
 
-from agent_toolkit._atk import agents_exit_session, lane
+from agent_toolkit._atk import agents_exit_session, lane_cleanup, lane_records
 from agent_toolkit._common import completion_exit
 from agent_toolkit._testing.helpers import repl_send_to_user_entries
 
@@ -99,7 +99,7 @@ def test_unsupported_host_reports_invocation_without_stopping(
     monkeypatch.setattr(agents_exit_session, "identify_current_host", lambda: None)
     monkeypatch.setattr(agents_exit_session.os, "kill", lambda *_args: pytest.fail("停止してはならない"))
 
-    assert agents_exit_session.main() == 0
+    assert agents_exit_session.main(lane_cleanup=lane_cleanup.cleanup_for_exit) == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out)["status"] == "unsupported"
     assert "対話CLIで実行している場合は" in captured.err
@@ -115,24 +115,24 @@ def test_exit_cleanup_warns_with_the_retry_command_for_each_resource(
     registered: bool,
     orphan: bool,
 ) -> None:
-    monkeypatch.setattr(lane, "current_session_id", lambda: "session-test")
+    monkeypatch.setattr(lane_records, "current_session_id", lambda: "session-test")
     monkeypatch.setattr(
-        agents_exit_session.lane_cleanup,
+        lane_cleanup,
         "cleanup",
         lambda *_args, **_kwargs: {"retained": ["lane-01"] if registered else [], "result_path": "/saved-result"},
     )
-    monkeypatch.setattr(agents_exit_session, "is_delegated", lambda _environ: False)
+    monkeypatch.setattr(lane_cleanup.delegated_session, "is_delegated", lambda _environ: False)
 
-    monkeypatch.setattr(agents_exit_session.lane_cleanup, "exit_orphan_target", lambda *_args: (tmp_path, "refs/heads/main"))
+    monkeypatch.setattr(lane_cleanup, "exit_orphan_target", lambda *_args: (tmp_path, "refs/heads/main"))
     monkeypatch.setattr(
-        agents_exit_session.lane_cleanup,
+        lane_cleanup,
         "cleanup_orphans",
         lambda *_args: {"retained": ["orphan"] if orphan else []},
     )
-    monkeypatch.setattr(agents_exit_session.lane_records, "save", lambda *_args: None)
+    monkeypatch.setattr(lane_records, "save", lambda *_args: None)
     monkeypatch.setattr(agents_exit_session, "request_termination", lambda **_kwargs: ("unsupported", None))
 
-    assert agents_exit_session.main() == 0
+    assert agents_exit_session.main(lane_cleanup=lane_cleanup.cleanup_for_exit) == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out)["status"] == "unsupported"
     assert ("/saved-resultの理由を解消し、`atk lane delete`を実行" in captured.err) is registered
@@ -146,7 +146,7 @@ def test_changed_target_names_rerun_and_exit_command(
     monkeypatch.setattr(agents_exit_session, "_same_process", lambda _target: False)
     monkeypatch.setattr(agents_exit_session.os, "kill", lambda *_args: pytest.fail("停止してはならない"))
 
-    assert agents_exit_session.main() == 0
+    assert agents_exit_session.main(lane_cleanup=lane_cleanup.cleanup_for_exit) == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out)["status"] == "changed"
     next_action_lines = [line for line in captured.err.splitlines() if line.startswith("次の操作: ")]
@@ -176,7 +176,7 @@ def test_exit_requested_with_current_marker(
     monkeypatch.setattr(agents_exit_session, "_same_process", lambda _target: True)
     monkeypatch.setattr(agents_exit_session.os, "kill", lambda *_args: pytest.fail("停止してはならない"))
 
-    assert agents_exit_session.main() == 0
+    assert agents_exit_session.main(lane_cleanup=lane_cleanup.cleanup_for_exit) == 0
 
     output = capsys.readouterr()
     result = json.loads(output.out)
@@ -209,7 +209,7 @@ def test_missing_or_stale_marker_keeps_signal_path(
     killed: list[int] = []
     monkeypatch.setattr(agents_exit_session.os, "kill", lambda pid, _sig: killed.append(pid))
 
-    assert agents_exit_session.main() == 0
+    assert agents_exit_session.main(lane_cleanup=lane_cleanup.cleanup_for_exit) == 0
 
     assert killed == [target.pid]
     assert json.loads(capsys.readouterr().out)["status"] == "terminating"

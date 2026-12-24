@@ -76,7 +76,12 @@ class Storm:
         code, out = self._call("start", {**arguments, "prompt": self._text(request.number, seconds)})
         request.accepted, request.answer = code == 0, out
         if code == 0:
-            request.worker = json.loads(out)["session_id"]
+            answer = json.loads(out)
+            request.worker = answer["session_id"]
+            if answer["status"] == "failed":
+                # 起動の失敗は呼び出し元へ知らせ済みで、依頼が実行されたかだけが決まらない。
+                # pyfltr: allow-comment(判断の理由)
+                request.accepted = None
             with self._lock:
                 self.workers.append(str(request.worker))
         self.note(f"起動{request.number}: {request.worker or out[-200:]}")

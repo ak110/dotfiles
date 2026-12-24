@@ -7,9 +7,9 @@ import pytest
 
 from agent_toolkit._atk.loop import snapshot
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.serve.entry_index import EntryIndex
 from agent_toolkit._atk.wi import add_drafts, alerts, entries, filenames, frontmatter, listing, readiness
 from agent_toolkit._atk.wi.constants import WI_STATES
+from agent_toolkit._atk.wi.entry_index import EntryIndex
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_archive import Record, encode, ledger_path

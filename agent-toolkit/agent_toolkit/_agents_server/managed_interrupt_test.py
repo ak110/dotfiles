@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import managed_interrupt, service_owner_lookup, service_rpc, service_transport
-from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import (
     agents_db,
     runtime_environment,

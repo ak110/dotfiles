@@ -259,6 +259,7 @@ def _place_serve_records(workdir: pathlib.Path, size: int) -> tuple[pathlib.Path
 
 
 def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
+    import importlib  # noqa: PLC0415
     import logging  # noqa: PLC0415
     import subprocess  # noqa: PLC0415
 
@@ -278,9 +279,16 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
         subprocess.run(["git", *command], check=True)  # noqa: S603, S607
 
     from agent_toolkit._atk.serve import app as serve_app  # noqa: PLC0415
-    from agent_toolkit._atk.serve import config, entry_index, runtime, state, web_push  # noqa: PLC0415
+    from agent_toolkit._atk.serve import config, runtime, state, web_push  # noqa: PLC0415
     from agent_toolkit._atk.serve.plans import views  # noqa: PLC0415
     from agent_toolkit._atk.wi import background_sync, observation_record, readiness, sync  # noqa: PLC0415
+
+    # 比べる基点の版では、索引が`serve/`にある。基点が移動後の版だけになったら、except側を消す。
+    # pyfltr: allow-comment(判断の理由)
+    try:
+        from agent_toolkit._atk.wi import entry_index  # noqa: PLC0415
+    except ImportError:
+        entry_index = importlib.import_module("agent_toolkit._atk.serve.entry_index")
     from agent_toolkit._common import payg_budget  # noqa: PLC0415
 
     # 試験の環境は裏の同期を止めている。この測定では、送受信先の一時のリポジトリを照会させる。

@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_activity, lane_records
+from agent_toolkit._atk import lane_records, worktree_usage
 from agent_toolkit._atk.wi import lease as wi_lease
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
@@ -225,7 +225,7 @@ def test_manual_merge_then_report_force_allows_normal_lane_delete(
     assert lane_records.allocation(stored)["integrated"] is True
 
     wi_entry_files.entry_path(notes, wi, state="processing").unlink()
-    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_kw: None)
+    monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_kw: None)
     code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
 
@@ -290,7 +290,7 @@ def test_lane_delete_force_releases_corrupted_record_and_keeps_foreign_lease_gua
 
     dirty_file = worktree / "uncommitted.txt"
     dirty_file.write_text("未保存の作業", encoding="utf-8")
-    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_kw: None)
+    monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_kw: None)
     code, held_dirty, stderr = _invoke(
         capsys, "delete", "--record", str(record_path), "--force", "--reason", "未commit保護テスト"
     )
@@ -321,7 +321,7 @@ def test_lane_delete_force_detach_preserves_unmerged_branch_without_discard(
     twin_path.write_text(json.dumps(twin, ensure_ascii=False), encoding="utf-8")
     git_repository.run_git(worktree, "checkout", "--detach", "HEAD")
 
-    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_kw: None)
+    monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_kw: None)
     code, deleted, stderr = _invoke(capsys, "delete", "--record", str(record_path), "--force", "--reason", "共有登録解除テスト")
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
     assert record["branch"] in lane_records.branches(repo)

@@ -6,7 +6,7 @@ from typing import Any, TypedDict
 
 import quart
 
-from agent_toolkit._atk.loop import state_file
+from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._atk.serve import process_loop_remote as remote
 from agent_toolkit._atk.serve import read_thread, retained
 from agent_toolkit._atk.serve.process_loop_transcript import MAX_PAGE_LIMIT, Cursor

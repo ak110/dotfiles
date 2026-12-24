@@ -8,8 +8,9 @@ from collections.abc import Sequence
 import pytest
 
 from agent_toolkit._atk import config_usage_view, place
-from agent_toolkit._atk.loop import judgment, neglect, publication_scope, snapshot, state_file
-from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.loop import neglect, snapshot
+from agent_toolkit._atk.loop_state import publication_scope, state_file
+from agent_toolkit._atk.wi import assignments, lease
 from agent_toolkit._testing.process_loop_snapshot_support import configure_repository, git, write_wi
 from agent_toolkit._testing.wi_entry_files import with_observation
 
@@ -69,7 +70,7 @@ def _owner(host: str, kind: str) -> str:
 @pytest.fixture(name="notes")
 def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     configure_repository(tmp_path, monkeypatch)
-    monkeypatch.setattr(judgment, "lane_wis", dict)
+    monkeypatch.setattr(assignments, "lane_wis", dict)
     monkeypatch.setattr(config_usage_view, "startable", lambda _stage: True)
     notes = tmp_path / "private-notes"
     rows = {

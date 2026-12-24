@@ -7,7 +7,7 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk import lane_activity, lane_records
+from agent_toolkit._atk import lane_records, worktree_usage
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, allow_lanes, hold_leases, lane_wi, settle
 
@@ -16,12 +16,12 @@ pytestmark = pytest.mark.cpu_limit(3.0, reason="実Gitの隔離したレーン�
 
 @pytest.fixture(autouse=True)
 def _no_delegate_leftovers(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lane_activity, "released_delegate_leftovers", lambda _worktree: [])
+    monkeypatch.setattr(worktree_usage, "released_delegate_leftovers", lambda _worktree: [])
 
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
 
 
 def _wi(lane: str) -> str:
@@ -111,7 +111,7 @@ def test_discard_keeps_in_use_and_shared_resources(tmp_path, monkeypatch, capsys
     worktree = pathlib.Path(record["worktree"])
     (worktree / "unfinished.txt").write_text("成果", encoding="utf-8")
     activity = "使用中の担当" if guard == "in-use" else None
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: activity)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: activity)
     if guard == "upstream":
         git_repository.run_git(repo, "config", f"branch.{record['branch']}.remote", ".")
         git_repository.run_git(repo, "config", f"branch.{record['branch']}.merge", "refs/heads/main")
@@ -219,7 +219,7 @@ def test_discard_keeps_resource_whose_use_starts_before_removal(tmp_path, monkey
         observed.append(path)
         return None if len(observed) == 1 else "利用を始めた担当"
 
-    monkeypatch.setattr(lane_activity, "process_activity", start_use_after_first_check)
+    monkeypatch.setattr(worktree_usage, "process_activity", start_use_after_first_check)
 
     code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01", "--discard")
 
@@ -272,7 +272,7 @@ def test_two_users_keep_the_resource_until_both_end(tmp_path, monkeypatch, capsy
     settle(record)
     active = set(users)
     monkeypatch.setattr(
-        lane_activity, "process_activity", lambda _worktree: "、".join(f"{user}が利用中" for user in sorted(active)) or None
+        worktree_usage, "process_activity", lambda _worktree: "、".join(f"{user}が利用中" for user in sorted(active)) or None
     )
     extra = ("--lane", "lane-01", "--discard") if discard else ()
 

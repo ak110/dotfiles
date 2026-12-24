@@ -36,7 +36,9 @@ def _rejection(words: list[str]) -> str | None:
         except SystemExit as error:
             if error.code not in (0, None):
                 return "atk " + " ".join(words)
-    if missing := [option for option in options if option not in output.getvalue()]:
+    # 説明文はほかの操作のオプションにも触れるため、使い方の行だけで確かめる。 pyfltr: allow-comment(判断の理由)
+    accepted = re.findall(r"--[a-z][a-z-]*", output.getvalue().partition("\n\n")[0])
+    if missing := [option for option in options if option not in accepted]:
         return f"atk {' '.join(words)}（無いオプション: {', '.join(missing)}）"
     return None
 

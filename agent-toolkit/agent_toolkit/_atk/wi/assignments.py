@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import pathlib
+import typing
+from collections.abc import Generator
+
+from agent_toolkit._atk import prepare_outputs
+from agent_toolkit._common import atomic_file, file_lock, state_paths
+from agent_toolkit._common.rejection import Check
+
+
+def lanes_root(state_root: pathlib.Path | None = None) -> pathlib.Path:
+    return (state_paths.state_dir() if state_root is None else state_root) / "lanes"
+
+
+class LaneLock:
+    def __init__(self) -> None:
+        self.retired = False
+
+    def retire(self) -> None:
+        self.retired = True
+
+
+def _same_file(stream: typing.IO[str], path: pathlib.Path) -> bool:
+    try:
+        return os.path.samestat(os.fstat(stream.fileno()), path.stat())
+    except FileNotFoundError:
+        return False
+
+
+@contextlib.contextmanager
+def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generator[LaneLock]:
+    """回収した登録のロックは消すため、取得後にパスと開いたファイルが同じ実体かを確かめ、違えば取り直す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    lock_path = record_path.with_suffix(".lock")
+    while True:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            stream = lock_path.open("a+", encoding="utf-8")
+        except FileNotFoundError:
+            continue
+        handle = LaneLock()
+        with stream:
+            try:
+                file_lock.acquire_lock(stream, blocking=blocking)
+            except OSError as error:
+                if blocking:
+                    raise
+                raise ValueError(
+                    Check.OWNER.explain(f"{record_path.stem}の統合が実行中。統合の終了後に同じ操作を再実行する")
+                ) from error
+            try:
+                if not _same_file(stream, lock_path):
+                    continue
+                yield handle
+                if handle.retired and os.name != "nt":
+                    lock_path.unlink(missing_ok=True)
+            finally:
+                file_lock.release_lock(stream)
+        if handle.retired:
+            if os.name == "nt":
+                with contextlib.suppress(OSError):
+                    lock_path.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                lock_path.parent.rmdir()
+        return
+
+
+def save(path: pathlib.Path, record: dict[str, typing.Any]) -> None:
+    prepare_outputs.compact(record)
+    atomic_file.atomic_write(path, json.dumps(record, ensure_ascii=False) + "\n")
+
+
+SETTLED_TREATMENTS = frozenset({"adopt", "reject", "return", "done"})
+
+
+def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    """処置を終えたWIは、着手し直した後に`atk lane create`で割り当て直すと扱いを外す（`lane_create._reopen`）。
+    WIの状態だけでは、このレーンが着手し直したのか、別のレーンが引き取ったのかを区別できないためである。
+    pyfltr: allow-comment(判断の理由)
+    """
+    legacy = record.pop("selection", None)
+    processed = record.pop("processed_wis", [])
+    if isinstance(legacy, dict) and "wis" not in record:
+        record["wis"] = list(legacy.get("lane_wis", []))
+        processed = [*processed, *legacy.get("processed_wis", [])]
+    if processed:
+        record["treatments"] = dict.fromkeys(processed, "done") | record.get("treatments", {})
+    treatments = record.get("treatments", {})
+    finalized = (record.get("integration") or {}).get("phase") == "finalized"
+    wis = sorted(record.get("wis", []))
+    remaining = [name for name in wis if treatments.get(name) not in SETTLED_TREATMENTS]
+    return {"lane_wis": wis, "remaining_wis": remaining, "integrated": finalized and not remaining}
+
+
+RETURNED_KEY = "returned_wis"
+
+
+def record_returns(names: set[str], at: float) -> list[str]:
+    recorded: list[str] = []
+    for row in list_resources()["records"]:
+        if not names & set(allocation(dict(row["record"]))["lane_wis"]):
+            continue
+        path = pathlib.Path(row["record_path"])
+        with lane_locked(path, blocking=False):
+            record = json.loads(path.read_text(encoding="utf-8"))
+            returned = names & set(allocation(dict(record))["lane_wis"])
+            if not returned:
+                continue
+            kept = [entry for entry in record.get(RETURNED_KEY, []) if entry.get("wi") not in returned]
+            record[RETURNED_KEY] = [*kept, *({"wi": name, "at": at} for name in sorted(returned))]
+            save(path, record)
+        recorded.append(str(record.get("lane")))
+    return recorded
+
+
+def list_resources() -> dict[str, typing.Any]:
+    root = lanes_root()
+    records: list[dict[str, typing.Any]] = []
+    errors: list[dict[str, typing.Any]] = []
+    for directory in sorted(root.iterdir()) if root.is_dir() else []:
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("lane-*.json")):
+            try:
+                value = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(value, dict):
+                    raise ValueError(Check.MISTAKE.explain("登録はJSON objectである必要がある"))
+                prepare_outputs.compact(value)
+                records.append({"record_path": str(path), "record": value})
+            except FileNotFoundError:
+                continue
+            except (OSError, UnicodeError, ValueError) as error:
+                errors.append({"record_path": str(path), "reason": str(error)})
+    return {"records": records, "errors": errors}
+
+
+def lane_wis() -> dict[str, frozenset[str]] | None:
+    try:
+        registrations = list_resources()
+        if registrations["errors"]:
+            return None
+        return {
+            f"{row['record_path']}:{row['record'].get('created_at', '')}": frozenset(
+                map(str, allocation(dict(row["record"]))["lane_wis"])
+            )
+            for row in registrations["records"]
+            if row["record"].get("ready") is True and not allocation(dict(row["record"]))["integrated"]
+        }
+    except OSError, ValueError, AttributeError:
+        return None

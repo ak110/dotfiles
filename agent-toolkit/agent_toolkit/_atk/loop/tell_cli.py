@@ -13,7 +13,8 @@ import filelock
 
 from agent_toolkit._atk import outcome, place
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.loop import message_box, orchestrator_identity, place_status, runner, state_file
+from agent_toolkit._atk.loop import message_box, runner
+from agent_toolkit._atk.loop_state import orchestrator_identity, place_status, state_file
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import delegated_session, display_time
 from agent_toolkit._common import private_notes as notes_location

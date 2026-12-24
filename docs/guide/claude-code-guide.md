@@ -35,7 +35,6 @@
 `opus`、`sonnet`、`fable`、`poteto-mode`は、それぞれ既定モデルでClaude Codeを起動するランチャーである。
 
 - モデルの上書き: `--model VALUE`または`--model=VALUE`を指定すると既定モデルを渡さない（`fable`のfallbackと`poteto-mode`のプラグイン設定は維持）
-- ヘルプ表示: `opus --help`などはランチャーのヘルプ、`claude --help`は本体のヘルプを表示する
 - 自動連携の抑制と解除: 手動導入の開発機能を保ったままclaude.ai自動連携とChrome連携を止める。
   先頭に`--full`を置くと停止せずに起動する
 - 完了後の自動終了: 対話端末で`opus`・`sonnet`・`fable`から`/agent-toolkit:atk-mode`の`add-awi-by-user`・`implement`・`process-user-comments`を終えると、完了報告と再開コマンドを残して自動終了する。

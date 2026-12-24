@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_activity, lane_cleanup, lane_records, lane_report, status_resources
+from agent_toolkit._atk import lane_cleanup, lane_records, lane_report, status_resources, worktree_usage
 from agent_toolkit._atk.loop import retired_lane_metrics, runner, snapshot
 from agent_toolkit._common import atomic_file, session_launchers, state_paths
 from agent_toolkit._testing import git_repository
@@ -166,7 +166,7 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
     monkeypatch.setattr(snapshot.wi_private_notes, "default_private_notes", lambda _home=None: notes)
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
     monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _path: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _path: None)
     _repo, result, worktree, head = _finalize_lane_for_cleanup(
         tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済み成果"
     )

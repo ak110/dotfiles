@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from agent_toolkit._atk.loop import drain
 from agent_toolkit._atk.loop.supervisor_handoff import Handoffs
 from agent_toolkit._atk.loop.supervisor_records import (
     DELIVERY_DEADLINE_SECONDS,
@@ -8,6 +7,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     DrainState,
     deliverable,
 )
+from agent_toolkit._atk.loop_state import drain
 
 CHECK_SECONDS = 60.0
 REMIND_SECONDS = 3600.0

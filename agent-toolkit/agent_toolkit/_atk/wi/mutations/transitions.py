@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
+    WI_MERGE_KEYS,
     WI_NEXT_STEP_KEY,
     WI_NEXT_STEP_MISSING_KEY,
     WI_OBSERVED_BY_KEY,
@@ -38,6 +39,7 @@ from agent_toolkit._atk.wi.mutations.targets import (
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk.wi import assignments
 
 
 @dataclasses.dataclass(frozen=True)
@@ -155,6 +157,11 @@ def _apply_transition(
         data, body = parsed
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             body = _wi_entries.without_last_result_section(body)
+            if _wi_entries.entry_state_of(path) == WI_STATE_ADOPTED:
+                # 入った枝の指定を残すと、取り込む担当が、直していないWIをまた採用する。
+                # pyfltr: allow-comment(判断の理由)
+                for key in WI_MERGE_KEYS:
+                    data.pop(key, None)
         if handoff and path.name in handoff:
             data["merge_branch"], result = handoff[path.name]
             body = body.rstrip() + "\n\n" + result
@@ -212,10 +219,8 @@ def _returned_from_processing(action: str, states: dict[pathlib.Path, str]) -> l
 def _record_lane_returns(names: list[str]) -> None:
     if not names:
         return
-    from agent_toolkit._atk import lane_records  # noqa: PLC0415
-
     try:
-        lane_records.record_returns(set(names), time.time())
+        assignments.record_returns(set(names), time.time())
     except (OSError, ValueError) as error:
         _outcome.report_warning(
             f"差し戻しは成立したが、レーンの登録へ返却として残せなかった（{', '.join(names)}: {error}）",

@@ -12,8 +12,8 @@ import watchdog.observers
 import watchdog.observers.api
 from pygments.formatters.html import HtmlFormatter
 
-from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve.notice_queue import NoticeQueue
+from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._common import display_time
 
 if typing.TYPE_CHECKING:

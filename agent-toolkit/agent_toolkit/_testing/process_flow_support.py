@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import io
 import json
 import pathlib
 import re
@@ -35,11 +34,6 @@ class _Flow:
         output = self.capsys.readouterr()
         code = ended.value.code
         return (code if isinstance(code, int) else 1), output.out, output.err
-
-    def atk_with_stdin(self, stdin: str, *argv: str) -> tuple[int, str, str]:
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(sys, "stdin", io.StringIO(stdin))
-            return self.atk(*argv)
 
     def ok(self, *argv: str) -> str:
         code, out, err = self.atk(*argv)
@@ -259,7 +253,7 @@ def _claim(data: dict[str, Any], body: str) -> str:
     return body
 
 
-def _edit_elsewhere(flow: _Flow, name: str, edit: Callable[[dict[str, Any], str], str]) -> None:
+def _edit_elsewhere(flow: _Flow, name: str, edit: Callable[[dict[str, Any], str], str], *, pull: bool = True) -> None:
     other = flow.tmp / "second-host"
     if not other.exists():
         _other_notes(flow)
@@ -272,7 +266,8 @@ def _edit_elsewhere(flow: _Flow, name: str, edit: Callable[[dict[str, Any], str]
     path.write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")
     git_repository.commit_all(other, "chore: 別の場所の更新")
     git_repository.run_git(other, "push", "--quiet")
-    flow.ok("wi", "pull")
+    if pull:
+        flow.ok("wi", "pull")
 
 
 def _push_wi_update(other: pathlib.Path, name: str) -> None:

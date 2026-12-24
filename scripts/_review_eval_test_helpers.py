@@ -9,7 +9,7 @@ import sys
 import psutil
 import pytest
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_activity
+from agent_toolkit._atk import worktree_usage
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._testing import isolation
 
@@ -35,7 +35,7 @@ import runpy
 import sys
 
 import psutil
-from agent_toolkit._atk import lane_activity
+from agent_toolkit._atk import worktree_usage
 
 every = psutil.process_iter
 listed = os.environ.get({_OWNED_PIDS!r}, "")
@@ -50,7 +50,7 @@ class OwnedProcesses:
         return (process for process in every(*args, **kwargs) if process.pid in owned)
 
 
-lane_activity.psutil = OwnedProcesses()
+worktree_usage.psutil = OwnedProcesses()
 script = sys.argv[1]
 sys.argv[:] = sys.argv[1:]
 runpy.run_path(script, run_name="__main__")
@@ -62,7 +62,7 @@ def _trial_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "cache"))
     monkeypatch.delenv(_OWNED_PIDS, raising=False)
-    monkeypatch.setattr(lane_activity, "psutil", _OwnedProcesses())
+    monkeypatch.setattr(worktree_usage, "psutil", _OwnedProcesses())
 
 
 def _cleanup_argv(prepared: dict) -> list[str]:

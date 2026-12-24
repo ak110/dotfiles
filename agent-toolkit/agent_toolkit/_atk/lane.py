@@ -18,15 +18,15 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import lane_report as _lane_report
 from agent_toolkit._atk import trial_worktree as _trial_worktree
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.lane_activity import process_activity as _process_activity
-from agent_toolkit._atk.lane_activity import session_activity as _session_activity
-from agent_toolkit._atk.lane_activity import worktree_activity as _worktree_activity
 from agent_toolkit._atk.lane_create import prepare as _prepare
 from agent_toolkit._atk.lane_integration_steps import RESUME_WITHOUT_RESTART_REVIEW, IntegrationStepError, verification_summary
 from agent_toolkit._atk.lane_records import SESSION_ENV, current_session_id, list_resources
 from agent_toolkit._atk.lane_records import git as _git
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._atk.run_command import atk_script as _atk_script
+from agent_toolkit._atk.worktree_usage import process_activity as _process_activity
+from agent_toolkit._atk.worktree_usage import session_activity as _session_activity
+from agent_toolkit._atk.worktree_usage import worktree_activity as _worktree_activity
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wait_schedule import get_wait_timeout
@@ -244,6 +244,26 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     handoff.add_argument("--unfinished", action="append", default=[], help="変更を外した未完のWI名。複数回指定可。")
     handoff.set_defaults(session_id=None)
+    for name in ("queue", "land", "unqueue"):
+        queued = help_text.add_command(children, name, **help_text.HELP[f"atk lane {name}"])
+        queued.add_argument(
+            "--worktree",
+            type=pathlib.Path,
+            default=None,
+            help="対象リポジトリの作業ツリー。landでは候補をcheckoutした作業ツリー。省略すると現在の場所。",
+        )
+        queued.add_argument("--target-branch", required=True, help="統合先branch。")
+        queued.set_defaults(session_id=None)
+        if name == "land":
+            queued.add_argument("--base", required=True, help="候補を作った時の統合先の完全OID（atk lane queueのbase）。")
+            queued.add_argument(
+                "--branch", action="append", required=True, help="候補に入れた枝。列のentriesのbranch。複数回指定可。"
+            )
+        elif name == "unqueue":
+            queued.add_argument("--branch", required=True, help="列から外して担当へ戻す枝。")
+            queued.add_argument(
+                "--reason-file", type=pathlib.Path, required=True, help="戻す理由と、失敗の説明・証拠の所在を書いたファイル。"
+            )
     integrate_parser = help_text.add_command(children, "integrate", **help_text.HELP["atk lane integrate"])
     integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="atk lane createが返した登録の絶対パス。")
     integrate_parser.add_argument(
@@ -396,6 +416,17 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             from agent_toolkit._atk import lane_handoff
 
             result = lane_handoff.handoff(args, callers)
+        elif args.lane_subcommand in {"queue", "land", "unqueue"}:
+            from agent_toolkit._atk import lane_merge_queue
+
+            tree = (args.worktree or pathlib.Path.cwd()).resolve(strict=True)
+            if args.lane_subcommand == "queue":
+                result = typing.cast(dict[str, typing.Any], lane_merge_queue.queue(tree, args.target_branch))
+            elif args.lane_subcommand == "land":
+                result = lane_merge_queue.land(tree, args.target_branch, base=args.base, chosen=args.branch)
+            else:
+                reason = args.reason_file.read_text(encoding="utf-8")
+                result = lane_merge_queue.return_entry(tree, args.target_branch, branch=args.branch, reason=reason)
         elif args.lane_subcommand == "integrate":
             if not getattr(args, "force", False) and getattr(args, "reason", None) is not None:
                 raise ValueError(Check.MISTAKE.explain("--reasonは--forceと併せて指定する"))

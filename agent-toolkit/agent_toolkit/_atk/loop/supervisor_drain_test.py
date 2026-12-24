@@ -5,10 +5,11 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import place
-from agent_toolkit._atk.loop import drain, message_box, periodic, supervisor_drain
+from agent_toolkit._atk.loop import message_box, periodic, supervisor_drain
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import Remains
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._common import quota_failure
 from agent_toolkit._testing.message_box_support import boxed, put
 

@@ -99,8 +99,10 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk lane delete",
         "atk lane handoff",
         "atk lane integrate",
+        "atk lane land",
         "atk lane merge-release",
         "atk lane recover",
+        "atk lane unqueue",
         "atk trial-worktree create",
         "atk trial-worktree finish",
     }
@@ -138,6 +140,7 @@ READ_ONLY_COMMANDS = frozenset(
         "atk review-audit pending",
         "atk wait-background",
         "atk lane list",
+        "atk lane queue",
     }
 )
 

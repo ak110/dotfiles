@@ -7,7 +7,6 @@ import typing
 
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.serve import process_loop_remote, resident_client
-from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve.sessions_events import _relay_remote_notification, deliver_refresh
 from agent_toolkit._atk.serve.sessions_models import (
     _NO_FALLBACK_ON_RPC_TIMEOUT,
@@ -22,6 +21,7 @@ from agent_toolkit._atk.serve.sessions_models import (
     _isoformat,
     failure_level,
 )
+from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._common import display_time, stream_lines
 
 logger = logging.getLogger("agent_toolkit._atk.serve.sessions")

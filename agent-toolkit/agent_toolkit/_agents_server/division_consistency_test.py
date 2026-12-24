@@ -11,8 +11,10 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import progress_status
 from agent_toolkit._atk import lane_records
-from agent_toolkit._atk.loop import cli, lane_presence, publication_scope, runner, service, snapshot
+from agent_toolkit._atk.loop import cli, lane_presence, runner, snapshot
+from agent_toolkit._atk.loop_state import publication_scope, service
 from agent_toolkit._atk.serve import process_loop_status, wi_operations
+from agent_toolkit._atk.wi import assignments
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
 from agent_toolkit._testing.wi_entry_files import HELD_LEASE, entry_path
@@ -67,7 +69,8 @@ def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
         {"lane": path.stem, "record_path": str(path), "delegate_sessions": [], "remaining_wis": record["wis"], **row}
         for path, record, row in records
     ]
-    monkeypatch.setattr(lane_records, "list_resources", lambda: {"records": listed, "errors": []})
+    for module in (lane_records, assignments):
+        monkeypatch.setattr(module, "list_resources", lambda: {"records": listed, "errors": []})
     monkeypatch.setattr(lane_presence, "resources", lambda: (rows, False))
 
     directory = tmp_path / "supervisor"
@@ -143,7 +146,8 @@ def test_lane_limit_with_no_candidates_matches_lane_create(
     notes = _setup_notes(tmp_path)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     git_repository.init_repository(notes, initial_branch="main", files={"README.md": "notes\n"})
-    monkeypatch.setattr(lane_records, "list_resources", lambda: {"records": [], "errors": []})
+    for module in (lane_records, assignments):
+        monkeypatch.setattr(module, "list_resources", lambda: {"records": [], "errors": []})
     monkeypatch.setattr(lane_presence, "resources", lambda: ([], False))
     monkeypatch.setattr(progress_status, "_coordinator", lambda: (None, {}))
     monkeypatch.setenv("AI_AGENT", "1")

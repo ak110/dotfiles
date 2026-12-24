@@ -1,6 +1,7 @@
 import contextlib
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 from typing import Any
@@ -253,6 +254,23 @@ class TestFiveStepsInOrder:
         output = capsys.readouterr().out
         assert "=== [4/4] chezmoi apply" in output
         assert "=== [4/4] chezmoi diff" not in output
+
+    @pytest.mark.real_host
+    @pytest.mark.skipif(shutil.which("chezmoi") is None, reason="本物のchezmoiで引数を確かめる")
+    def test_installed_chezmoi_accepts_every_argument(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+        calls: list[list[str]] = []
+        with monkeypatch.context() as faked:
+            faked.setattr(subprocess, "Popen", _fake_popen({}, calls))
+            faked.setattr(subprocess, "run", _fake_run({}, calls))
+            faked.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+            assert update_dotfiles.main() == 0
+        # `chezmoi git`の引数はgitへ渡り、chezmoiは解釈しない。 pyfltr: allow-comment(外部制約)
+        checked = [call for call in calls if call[0] == "chezmoi" and call[1] != "git"]
+        assert {call[1] for call in checked} == {"init", "status", "diff", "apply"}
+        for call in checked:
+            command = [shutil.which("chezmoi") or "", *call[1:], "--help"]
+            result = subprocess.run(command, capture_output=True, text=True, check=False)
+            assert result.returncode == 0, (call, result.stderr)
 
     def test_diff_precedes_forced_apply(
         self,

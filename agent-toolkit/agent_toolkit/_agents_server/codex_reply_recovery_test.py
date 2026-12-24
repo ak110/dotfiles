@@ -2,14 +2,15 @@ import asyncio
 import contextlib
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import codex, codex_replies, mcp_tools, state
+from agent_toolkit._agents_server import codex, codex_replies, codex_rpc, codex_turns, mcp_tools, state
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing.codex_app_server_support import FakeAppServer
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
 
 pytestmark = [
@@ -180,22 +181,52 @@ async def test_late_lifecycle_recovers_non_reply_turn(caller: str, tmp_path: Pat
         assert session.status == "completed" and session.turn_id == turn_id
 
 
+def _lose_turn_start_response(monkeypatch: pytest.MonkeyPatch, fake: FakeAppServer, *, by_caller: bool) -> None:
+    original = JsonRpcProcess.request
+
+    async def request(self: JsonRpcProcess, method: str, params: dict[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
+        if method != "turn/start":
+            return await original(self, method, params, **kwargs)
+        monkeypatch.setattr(JsonRpcProcess, "request", original)
+        if not by_caller:
+            with monkeypatch.context() as limited:
+                limited.setattr(codex_rpc, "RESPONSE_TIMEOUT", 0.1)
+                return await original(self, method, params, **kwargs)
+        sent = len(fake.events("turn/start"))
+        waiting = asyncio.create_task(original(self, method, params, **kwargs))
+        while len(fake.events("turn/start")) == sent:
+            await asyncio.sleep(0.01)
+        waiting.cancel()
+        await asyncio.gather(waiting, return_exceptions=True)
+        raise TimeoutError
+
+    monkeypatch.setattr(JsonRpcProcess, "request", request)
+
+
+@pytest.mark.parametrize("failure", ["exit", "hang", "hang_after_caller_gave_up"])
 @pytest.mark.parametrize("caller", ["initial", "cold_resume", "reply"])
 @pytest.mark.usefixtures("subscription_only_backend")
-async def test_turn_ends_when_its_app_server_exits_before_responding(
-    caller: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_turn_ends_when_its_app_server_never_responds(
+    caller: str, failure: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, _backend, fake):
+        monkeypatch.setattr(codex_turns, "SILENT_START_LIMIT", 0.1)
         case = fake.log_path.with_suffix(".reply-scenario")
+
+        def break_server() -> None:
+            case.write_text(failure.partition("_")[0], encoding="utf-8")
+            if failure != "exit":
+                _lose_turn_start_response(monkeypatch, fake, by_caller=failure != "hang")
+
         if caller == "initial":
-            case.write_text("exit", encoding="utf-8")
+            break_server()
             session_id = (await manager.start("plan", "初回の要求", str(tmp_path)))["session_id"]
         else:
             session_id = (await manager.start("plan", "初回の要求", str(tmp_path)))["session_id"]
             await _wait_terminal(manager, session_id, fake)
             if caller == "cold_resume":
                 await manager_conversation.release(manager, session_id)
-            case.write_text("exit", encoding="utf-8")
+            break_server()
             assert (await manager.send_message(session_id, "追送"))["delivery"] == "reply_ambiguous"
         session = manager.sessions[session_id]
         async with asyncio.timeout(30):
@@ -206,6 +237,64 @@ async def test_turn_ends_when_its_app_server_exits_before_responding(
         assert (await manager.send_message(session_id, "続き"))["delivery"] == "reply_started"
         await _wait_terminal(manager, session_id, fake)
         assert session_id in manager.sessions and manager.sessions[session_id].status == "completed"
+
+
+@pytest.mark.parametrize("interruption", ["lookup_failed", "caller_cancelled"])
+@pytest.mark.parametrize("server", ["silent", "ends_during_lookup", "early_completed", "hang"])
+@pytest.mark.usefixtures("subscription_only_backend")
+async def test_reply_settles_after_its_first_lookup_is_lost(
+    server: str, interruption: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, backend, fake):
+        monkeypatch.setattr(codex_turns, "SILENT_START_LIMIT", 0.1)
+        session_id = (await manager.start("plan", "初回", str(tmp_path)))["session_id"]
+        await _wait_terminal(manager, session_id, fake)
+        fake.log_path.with_suffix(".reply-scenario").write_text(
+            "silent" if server == "ends_during_lookup" else server, encoding="utf-8"
+        )
+        _lose_turn_start_response(monkeypatch, fake, by_caller=True)
+        looking_up = asyncio.Event()
+        client = backend._clients[session_id]
+        request = client.request
+
+        async def end_during_lookup(method, params=None, **kwargs):
+            response = await request(method, params, **kwargs)
+            turn = {"id": fake.events("turn/start")[-1]["turn"], "status": "completed", "error": None, "items": []}
+            await backend._handle_notification({"method": "turn/completed", "params": {"threadId": session_id, "turn": turn}})
+            return response
+
+        async def lose_lookup(method, params=None, **kwargs):
+            if method != "thread/read":
+                return await JsonRpcProcess.request(client, method, params, **kwargs)
+            monkeypatch.setattr(client, "request", end_during_lookup if server == "ends_during_lookup" else request)
+            looking_up.set()
+            if interruption == "lookup_failed":
+                raise TimeoutError
+            return await asyncio.Future()
+
+        monkeypatch.setattr(client, "request", lose_lookup)
+        reply = asyncio.create_task(manager.send_message(session_id, "追送"))
+        await looking_up.wait()
+        if interruption == "caller_cancelled":
+            reply.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await reply
+        else:
+            assert (await reply)["delivery"] == "reply_ambiguous"
+        session = manager.sessions[session_id]
+        if server != "hang":
+            async with asyncio.timeout(30):
+                while not (session.turn_id if server == "silent" else session.result_available):
+                    await asyncio.sleep(0.01)
+            assert session.turn_id == fake.events("turn/start")[-1]["turn"]
+            if server == "silent":
+                await _wait_terminal(manager, session_id, fake)
+            assert session.status == "completed"
+        else:
+            async with asyncio.timeout(30):
+                while not session.result_available:
+                    await asyncio.sleep(0.01)
+            assert session.status == "failed" and "App Server" in str(session.error)
 
 
 @pytest.mark.parametrize("observed", ["active", "completed", "slow_setup"])

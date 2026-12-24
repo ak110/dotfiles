@@ -6,7 +6,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import antigravity_usage, config_settings, usage_refresh
-from agent_toolkit._atk.serve import settings_routes
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -358,7 +358,7 @@ async def test_main_navigation_opens_local_usage_without_duplicate_settings_link
         "paths": {},
         "usage": [{"engine": "codex", "window_id": "fixture-remote-window", "used_percent": 57}],
     }
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda _host, **_kwargs: (snapshot, None))
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host, **_kwargs: (snapshot, None))
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")

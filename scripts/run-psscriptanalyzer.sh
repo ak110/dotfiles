@@ -1,4 +1,7 @@
 #!/bin/bash
+# python-lint-other のコンテナーには pwsh が無く、このスクリプトは検査を省いて成功する。
+# 全件は、pwshを持つtest-linuxがscripts/ci_powershell_lint.shで検査する。
+# pyfltr: allow-comment(外部制約)
 set -eu
 
 if ! command -v pwsh >/dev/null 2>&1; then

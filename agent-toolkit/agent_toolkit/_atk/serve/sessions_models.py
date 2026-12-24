@@ -11,10 +11,11 @@ import time
 import typing
 
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._atk.serve import remote as _atk_serve_remote
+from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve import session_watch
 from agent_toolkit._atk.serve.notice_queue import NoticeQueue
+from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._common import (
     agents_server_tools,
     display_time,
@@ -77,7 +78,7 @@ OPERATION_TIMEOUT_SEC = {
     "search": 30.0,
     "agents-list": 15.0,
     "agents-list-all": 15.0,
-    "process-loop-running": 5.0,
+    place_status.RUNNING_OPERATION: place_status.RUNNING_SECONDS,
     "process-loop-status": 60.0,
     "process-loop-transcript": 30.0,
     "process-loop-reports": 30.0,
@@ -111,7 +112,7 @@ def failure_level(failures: int) -> int:
     return logging.WARNING if failures >= SHOWN_FAILURES else logging.INFO
 
 
-REMOTE_BOOTSTRAP = _atk_serve_remote.remote_bootstrap("atk_serve_sessions_remote_helper.py")
+REMOTE_BOOTSTRAP = _atk_serve_remote.SESSIONS_BOOTSTRAP
 
 
 SshRunner = typing.Callable[[str, str, list[str]], typing.Awaitable[str]]

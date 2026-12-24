@@ -13,8 +13,16 @@ import quart
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config, place
-from agent_toolkit._atk.loop import orchestrator_identity
-from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, process_loop_transcript, retained, shell_routes
+from agent_toolkit._atk.loop_state import orchestrator_identity, place_status
+from agent_toolkit._atk.serve import (
+    process_loop_remote,
+    process_loop_status,
+    process_loop_transcript,
+    resident_client,
+    retained,
+    sessions,
+    shell_routes,
+)
 from agent_toolkit._common import host_homes
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing.serve_sessions_support import _context, _load_remote_helper
@@ -92,9 +100,8 @@ async def _until(ready: typing.Callable[[], object]) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("resident", [True, False])
 async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, resident: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     local = _supervisor(tmp_path / "local", running=False, utterances=1)
     remote = _supervisor(tmp_path / "remote", running=True, utterances=3)
@@ -108,8 +115,7 @@ async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
         return json.dumps(process_loop_remote.payload(op, process_loop_remote.cli_args(op, argv), directory=remote))
 
     context = _context(tmp_path, remote_hosts=["idle", "down", "busy"], ssh_runner=ssh)
-    answer = (lambda op, args: process_loop_remote.payload(op, args, directory=remote)) if resident else None
-    peers = {"idle": _Peer(), "down": _Peer(connected=False, running=True), "busy": _Peer(running=True, answer=answer)}
+    peers = {"idle": _Peer(), "down": _Peer(connected=False, running=True), "busy": _Peer(running=True)}
     context.state.clients.update(typing.cast(typing.Any, peers))
     client = _transcript_app(context, local)
 
@@ -131,7 +137,52 @@ async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
     assert first["events"][0]["html"] == "<p>応答1</p>\n"
     assert [event["text"] for event in second["events"]] == ["応答0"] and second["before"] is None
     assert peers["down"].ops == []
-    assert sorted(single) == ([] if resident else [[], [], ["-", str(process_loop_transcript.MAX_PAGE_LIMIT)]])
+    assert sorted(single) == [[], [], ["-", str(process_loop_transcript.MAX_PAGE_LIMIT)]]
+
+
+@pytest.mark.asyncio
+async def test_transcript_pages_are_read_through_the_resident_helper(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = tmp_path / "remote-state" / "agent-toolkit" / "process-loop"
+    _supervisor(remote, running=True, utterances=3)
+    helper = pathlib.Path(process_loop_remote.__file__).parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
+    environment = os.environ | {
+        "HOME": str(tmp_path / "home"),
+        "USERPROFILE": str(tmp_path / "home"),
+        "XDG_STATE_HOME": str(tmp_path / "remote-state"),
+        "LOCALAPPDATA": str(tmp_path / "remote-state"),
+        "CLAUDE_CONFIG_DIR": str(remote / "claude"),
+        "CODEX_HOME": str(remote / "codex"),
+    }
+
+    async def start(_bootstrap: str, _host: str, *, stream_limit: int, **_options: object) -> typing.Any:
+        pipe = asyncio.subprocess.PIPE
+        process = await asyncio.create_subprocess_exec(
+            *(sys.executable, str(helper), "serve"),
+            stdin=pipe,
+            stdout=pipe,
+            stderr=pipe,
+            limit=stream_limit,
+            env=environment,
+        )
+        assert process.stderr is not None
+        return process, asyncio.create_task(process.stderr.read())
+
+    monkeypatch.setattr(resident_client.remote, "start_resident_helper", start)
+    context = _context(tmp_path, remote_hosts=["busy"])
+    client = _transcript_app(context, _supervisor(tmp_path / "local", running=False))
+    sessions.start_remote_clients(context)
+    try:
+        async with serving(client.app):
+            await _until(lambda: retained.for_app(client.app).get("loop-log", "busy").value)
+            latest = await (await client.get("/api/process-loop/transcript?limit=2")).get_json()
+            older = await (await client.get(f"/api/process-loop/transcript?limit=2&before={latest['before']}")).get_json()
+    finally:
+        await sessions.stop_remote_clients(context)
+    assert latest["host"] == "busy" and latest["running"] is True
+    assert [event["text"] for event in latest["events"]] == ["応答1", "応答2"]
+    assert [event["text"] for event in older["events"]] == ["応答0"]
 
 
 @pytest.mark.asyncio
@@ -330,13 +381,13 @@ def test_cli_query_reads_each_host_with_the_helpers_running_answer(tmp_path: pat
             return json.dumps({"read_failure": 503, "read_failure_kind": "timeout"})
         return json.dumps(process_loop_remote.payload(op, process_loop_remote.cli_args(op, argv), directories[host]))
 
-    result = process_loop_remote.query_running(["busy", "idle", "down", "failed"], runner)
+    result = place_status.query_running(["busy", "idle", "down", "failed"], runner)
 
     here = (str(place.current()), place.current().system)
-    nothing = process_loop_remote.Answer()
+    nothing = place_status.Answer()
     assert result == {
-        "busy": process_loop_remote.Answer(True, *here),
-        "idle": process_loop_remote.Answer(False, *here),
+        "busy": place_status.Answer(True, *here),
+        "idle": place_status.Answer(False, *here),
         "down": nothing,
         "failed": nothing,
     }

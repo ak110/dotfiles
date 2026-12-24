@@ -11,8 +11,9 @@ from collections.abc import Collection, Mapping
 
 from filelock import Timeout
 
-from agent_toolkit._atk.loop import assignment, drain, judgment, periodic, selection_lanes, selection_low, state_file
-from agent_toolkit._atk.wi import filters, listing_candidates, sections, sync
+from agent_toolkit._atk.loop import assignment, judgment, periodic, selection_lanes, selection_low
+from agent_toolkit._atk.loop_state import drain, state_file
+from agent_toolkit._atk.wi import assignments, filters, listing_candidates, sections, sync
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.frontmatter import is_observation
@@ -334,7 +335,7 @@ class Observer:
 
 
 def observer(directory: pathlib.Path) -> Observer:
-    lanes = judgment.lane_wis()
+    lanes = assignments.lane_wis()
     supervisor = (state_file.read(directory) or {}).get("supervisor_id")
     return Observer(
         frozenset().union(*(lanes or {}).values()), supervisor if isinstance(supervisor, str) else None, lanes is not None
@@ -506,6 +507,8 @@ def table(
         lines += [row.line for row in found.entrusted]
     if found.waiting:
         lines += ["", f"{WAITING}: {len(found.waiting)}件（先行: {'、'.join(found.waiting_for)}）"]
+    if unreleased := sorted({name for item in snapshots for name in item.readiness.release_waits}):
+        lines += ["", f"元の実装の公開待ち: {len(unreleased)}件（{'、'.join(unreleased)}）"]
     if current is not None:
         rows = [*found.queue, *found.immediate, *found.entrusted, *found.waiting]
         judged = {name: row for name, row in record.judged.items() if name in digests}

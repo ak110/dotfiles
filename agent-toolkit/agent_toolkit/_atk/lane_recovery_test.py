@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane, lane_activity, lane_integration_input, lane_retirement, lane_worktree_cleanup
+from agent_toolkit._atk import lane, lane_integration_input, lane_retirement, lane_worktree_cleanup, worktree_usage
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import paths as temp_paths
 from agent_toolkit._common import session_registry
@@ -132,7 +132,7 @@ def test_retired_lane_only_removes_covered_changes(
         if kind == "cache-note":
             (cache / "notes.txt").write_text("保持するデータ", encoding="utf-8")
     if kind == "running":
-        monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_k: "使用中")
+        monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: "使用中")
     git_repository.run_git(repo, "branch", "user-owned")
 
     mode = ("--lane", "lane-01") if kind == "nested" else ("--repo", str(repo))

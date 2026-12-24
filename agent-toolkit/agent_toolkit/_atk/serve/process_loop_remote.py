@@ -13,17 +13,18 @@ import shutil
 import subprocess
 import time
 import typing
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import orchestrator_identity, report_history, state_file
+from agent_toolkit._atk.loop import report_history
+from agent_toolkit._atk.loop_state import orchestrator_identity, place_status, state_file
 lazy from agent_toolkit._atk.serve import process_loop_transcript, sessions_remote
 lazy from agent_toolkit._atk.serve.sessions_models import SessionsContext
 lazy from agent_toolkit._common import host_homes
 lazy from agent_toolkit._common.process_tree import run_with_timeout
 
-RUNNING = "process-loop-running"
+RUNNING = place_status.RUNNING_OPERATION
 STATUS = "process-loop-status"
 TRANSCRIPT = "process-loop-transcript"
 REPORTS = "process-loop-reports"
@@ -79,38 +80,6 @@ def select(places: Sequence[RunningPlace], requested: str | None) -> str | None:
     if requested is not None and requested in hosts:
         return requested or None
     return next((item.host for item in places if item.answered), hosts[0] if hosts else "") or None
-
-
-class Answer(typing.NamedTuple):
-    running: bool | None = None
-    name: str | None = None
-    system: str | None = None
-    audit: dict[str, typing.Any] | None = None
-
-
-def query_running(
-    hosts: Sequence[str], runner: Callable[[str, str, list[str]], Awaitable[str]] | None = None
-) -> dict[str, Answer]:
-    call = sessions_remote.default_ssh_runner if runner is None else runner
-
-    async def one(host: str) -> Answer:
-        try:
-            data = json.loads(await call(host, RUNNING, cli_argv(RUNNING, {})))
-        except Exception as error:  # noqa: BLE001
-            logger.debug("process-loopのスーパーバイザーの単発照会に失敗 host=%s: %s", host, error)
-            return Answer()
-        if not isinstance(data, dict) or not isinstance(running := data.get("running"), bool) or "read_failure" in data:
-            return Answer()
-        return Answer(
-            running,
-            *(value if isinstance(value := data.get(key), str) else None for key in ("place", "system")),
-            audit=data["audit"] if isinstance(data.get("audit"), dict) else None,
-        )
-
-    async def gather() -> list[Answer]:
-        return list(await asyncio.gather(*(one(host) for host in hosts)))
-
-    return dict(zip(hosts, asyncio.run(gather()), strict=True))
 
 
 async def read(context: SessionsContext, host: str, op: str, args: Mapping[str, typing.Any]) -> dict[str, typing.Any]:

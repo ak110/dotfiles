@@ -21,9 +21,10 @@ from agent_toolkit._agents_server import (
     steward,
     wait_journal,
 )
-from agent_toolkit._atk.loop import orchestrator_identity, supervisor
+from agent_toolkit._atk.loop import supervisor
 from agent_toolkit._atk.loop.supervisor_records import Delivery
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import agents_db, delivery_class, runtime_environment, session_record_paths
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller

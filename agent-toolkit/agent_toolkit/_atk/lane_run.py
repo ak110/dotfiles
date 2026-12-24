@@ -1,6 +1,4 @@
-"""レーンの通常AWI1件の下調べから統合までか、マージ用AWIの取り込みから統合までを順に進める。
-
-工程の順序とモデルの根拠は`docs/development/design-process-loop.md`「1件を進めるコマンド」にある。
+"""工程の順序とモデルの根拠は`docs/development/design-process-loop.md`「1件を進めるコマンド」にある。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -29,10 +27,8 @@ from agent_toolkit._atk import (
     lane_integration_input,
     lane_integration_legacy,
     lane_integration_steps,
-    lane_merge_groups,
     lane_records,
     lane_report,
-    lane_run_merge,
     lane_treatments,
     lane_workers,
     run_command,
@@ -45,13 +41,12 @@ from agent_toolkit._common import (
     file_lock,
     host_homes,
     mcp_environment,
-    private_notes,
     state_paths,
 )
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as git_remote
-lazy from agent_toolkit._atk import publisher_gate
+lazy from agent_toolkit._atk import lane_merge_queue, publisher_gate
 
 _MANUALS = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-wi" / "references" / "lane-run"
 _RETENTION_SECONDS = 30 * 24 * 60 * 60
@@ -233,7 +228,7 @@ class _Run:
         self.resumed = path.is_file()
         self.data: dict[str, typing.Any]
         if self.resumed:
-            self.data = {"merge": None, **json.loads(path.read_text(encoding="utf-8"))}
+            self.data = json.loads(path.read_text(encoding="utf-8"))
         else:
             self.data = {
                 "version": 1,
@@ -242,7 +237,6 @@ class _Run:
                 "repo": registration["repo"],
                 "worktree": registration["worktree"],
                 "wi": None,
-                "merge": None,
                 "model": args.model,
                 "started_at": _now(),
                 "quota_overrides": [],
@@ -289,29 +283,32 @@ class _Run:
             if frontmatter.has_merge_branch(parsed[0]):
                 merging.append(wi)
             followup = followup or parsed[0].get("source") == PERIODIC_FOLLOWUP_SOURCE
-        if merging and len(merging) < len(self.wis):
-            raise _Refused(Check.MISTAKE.explain(f"merge_branchを持つ項目と持たない項目が混ざる: {', '.join(merging)}"))
         if merging:
-            self.check_merge_startable()
-        elif len(self.wis) != 1:
+            raise _Refused(Check.MISTAKE.explain(f"merge_branchを持つ項目は実装済みで、lane-runの対象外: {', '.join(merging)}"))
+        if len(self.wis) != 1:
             raise _Refused(Check.MISTAKE.explain(f"割当のWIが1件でない（{len(self.wis)}件）"))
-        elif self.data["model"] is None:
-            raise _Refused(Check.MISTAKE.explain("通常AWIには--modelが要る"))
-        elif followup and not self.resumed:
+        if followup and not self.resumed:
             raise _Refused(
                 Check.MISTAKE.explain(
                     "定期追従のAWIは、作業ツリーの外の確認記録へ判定を保存するため、lane-runでは完了できない。execで担当を起動する"
                 )
             )
-        else:
-            self.data["wi"] = self.wis[0]
-            if not self.resumed:
-                self.check_integrable()
+        self.data["wi"] = self.wis[0]
+        if not self.resumed:
+            self.check_integrable()
         if not self.resumed and self.git("status", "--porcelain"):
             raise _Refused(Check.DATA.explain("このコマンドの記録がないのに、作業ツリーに未commitの変更がある"))
 
     def check_integrable(self) -> None:
-        repo = git_remote.resolve_repo_identifier(str(self.registration["repo"]))
+        root = pathlib.Path(self.registration["repo"])
+        if lane_merge_queue.settings(root, f"refs/heads/{self.registration['base_branch']}") is not None:
+            raise _Refused(
+                Check.AUTHORITY.explain(
+                    "このリポジトリの変更は列（マージキュー）が統合先へ入れるため、lane-runは統合の直前で止まる。"
+                    "execで担当を起動し、レビューの後にatk lane handoffで渡す"
+                )
+            )
+        repo = git_remote.resolve_repo_identifier(str(root))
         if repo is not None and not publisher_gate.can_publish(repo):
             raise _Refused(
                 Check.AUTHORITY.explain(
@@ -319,16 +316,6 @@ class _Run:
                     "execで担当を起動し、レビューの後にatk lane handoffで公開担当へ渡す"
                 )
             )
-
-    def check_merge_startable(self) -> None:
-        if self.data["model"] is not None:
-            raise _Refused(Check.MISTAKE.explain("マージ用AWIはモデルを起動しないため、--modelを受け付けない"))
-        if self.completed("select") is None:
-            self.data["merge"] = {"included": [], "excluded": []}
-            return
-        included, excluded = ({item["wi"] for item in self.data["merge"][key]} for key in ("included", "excluded"))
-        if not included <= set(self.wis) <= included | excluded:
-            raise _Refused(Check.OWNER.explain("取り込む項目を選んだ後に、割当が変わった"))
 
     def wi_text(self) -> str:
         return lane_integration_steps.local_wi_text(self.wi)
@@ -673,43 +660,6 @@ class _Run:
         self.git("merge", "--abort")
         return True
 
-    def take_in(self) -> str:
-        if verified := self.completed("verify"):
-            return verified["head"]
-        self.abort_merge()
-        selection: lane_run_merge.Selection = self.data["merge"]
-        if self.completed("select") is None:
-            if not self.verification().argv:
-                raise _Blocked(
-                    "select",
-                    "other",
-                    Check.MISTAKE.explain("pyproject.tomlの[tool.agent-toolkit.lane-run]にverificationの定めがない"),
-                )
-            with self.command_step("select"):
-                repo = pathlib.Path(self.registration["repo"])
-                selection = self.data["merge"] = lane_run_merge.select(
-                    {wi: lane_integration_steps.local_wi_text(wi) for wi in self.wis},
-                    self.worktree,
-                    self.registration["base_branch"],
-                    lambda wi, head: self.atk(repo, "wi", "verify-merge", wi, "--head", head),
-                )
-                if not selection["included"]:
-                    raise _Blocked(
-                        "select",
-                        "other",
-                        Check.MISTAKE.explain("取り込める項目がない。" + lane_run_merge.excluded_text(selection)),
-                    )
-        if self.completed("merge") is None or not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
-            with self.command_step("merge"):
-                if changes := self.git("status", "--porcelain"):
-                    raise _Blocked("merge", "other", Check.DATA.explain(f"未commitの変更が残っている:\n{changes}"))
-                self.merge("merge", self.target, "統合先")
-                for item in {row["branch"]: row for row in selection["included"]}.values():
-                    self.merge("merge", item["head"], f"{item['wi']}（{item['branch']}）")
-        if (failure := self.verify()) is not None:
-            raise _Blocked("verify", "other", failure)
-        return self.git("rev-parse", "HEAD")
-
     def integrate(self, approved: str, notes: dict[str, str]) -> dict[str, typing.Any]:
         self.abort_merge()
         target = lane_integration_input.default_target_worktree(
@@ -747,10 +697,6 @@ class _Run:
                     reviewed.append("--restart-review")
                 self.atk(target, *command, *options, *reviewed, "--check-only", "--omit-check-names")
             try:
-                if self.data["merge"]:
-                    lane_merge_groups.require_complete(
-                        private_notes.default_private_notes(), {wi: lane_integration_steps.local_wi_text(wi) for wi in notes}
-                    )
                 self.atk(target, *command, *options, *reviewed, "--run-verification", "--without-merge")
             except _TargetAdvanced:
                 continue
@@ -764,7 +710,7 @@ class _Run:
 
     def report(self, values: dict[str, typing.Any]) -> pathlib.Path:
         branch = f"refs/heads/{self.registration['branch']}"
-        values = {"lane_id": self.registration["lane"], "head": self.git("rev-parse", branch), "wis": self.handled(), **values}
+        values = {"lane_id": self.registration["lane"], "head": self.git("rev-parse", branch), "wis": self.wis, **values}
         draft = self.directory / "report.json"
         draft.write_text(json.dumps(values, ensure_ascii=False), encoding="utf-8")
         args = argparse.Namespace(record=self.record_path, file=str(draft), schema=False, force=False, reason=None)
@@ -777,29 +723,13 @@ class _Run:
         self.save()
         return path
 
-    def handled(self) -> list[str]:
-        included = [item["wi"] for item in self.data["merge"]["included"]] if self.data["merge"] else []
-        return included or self.wis
-
     def summary(self, result: str) -> str:
-        handled = self.handled()
-        subject = handled[0] if len(handled) == 1 else f"{len(handled)}件"
-        excluded = lane_run_merge.excluded_text(self.data["merge"]) if self.data["merge"] else ""
-        return f"{subject}を{result}。記録: {self.directory / 'record.json'}。{excluded}"[:_SUMMARY_LENGTH]
+        return f"{self.wi}を{result}。記録: {self.directory / 'record.json'}。"[:_SUMMARY_LENGTH]
 
     def finish(self) -> pathlib.Path:
-        values: dict[str, typing.Any] = {}
-        if self.data["merge"] is None:
-            written, verdict = self.develop()
-            approved = written["head"]
-            notes = {self.wi: self.implementation_note(verdict)}
-            values["review"] = {"verdict": "pass", "record": verdict["output"], "head": approved}
-        else:
-            approved = self.take_in()
-            notes = {
-                item["wi"]: lane_run_merge.adoption_note(item, lane_integration_steps.local_wi_text(item["wi"]))
-                for item in self.data["merge"]["included"]
-            }
+        written, verdict = self.develop()
+        approved = written["head"]
+        notes = {self.wi: self.implementation_note(verdict)}
         with self.command_step("integrate"):
             state = self.integrate(approved, notes)
             documents = json.loads(
@@ -810,7 +740,7 @@ class _Run:
             )
         return self.report(
             {
-                **values,
+                "review": {"verdict": "pass", "record": verdict["output"], "head": approved},
                 "phase": "integrated",
                 "summary": self.summary("lane-runで統合した"),
                 "integrated_head": state["integrated_head"],
@@ -844,13 +774,11 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="atk run-script lane-run",
         description=(
             "レーンに割り当てた通常AWI1件を、下調べ・実装・検証・レビュー・直し・統合の順に終わりまで進める。"
-            "割当の全件がmerge_branchを持つマージ用AWIなら、モデルを使わずに、選ぶ・取り込む・検証・統合の順に進める。"
-            "そのまま取り込めない項目は、理由を報告に載せて外す。"
             "検証は、作業ツリーのpyproject.tomlの[tool.agent-toolkit.lane-run]のverification（argv配列）の末尾に"
             "統合先との分岐点のOIDを付けて実行する。{target_branch}は統合先に展開する。"
             "integration-verificationがあれば、統合先を取り込んだ後はverificationの代わりにそれを実行する。"
             "verification-retry-exit-codeに指定した終了値は判定待ちとして同じHEADを再検証する。"
-            "検証の定めがなければ、通常AWIでは省き、マージ用AWIでは取り込まずに止まる。"
+            "検証の定めがなければ省く。"
             "止まった後に同じコマンドを実行すると、終えた工程を繰り返さずに続ける。"
             "標準出力の最後の行は、報告を保存した時は`報告: <JSONの絶対パス>`、"
             "何も起動せずに断った時は`続行できない区分: 未起動（<理由>）`になる。"
@@ -863,7 +791,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--model",
         choices=("opus", "sonnet"),
         metavar="MODEL",
-        help="実装に使うモデル（opusかsonnet）。通常AWIでは必須で、マージ用AWIでは指定できない。",
+        required=True,
+        help="実装に使うモデル（opusかsonnet）。",
     )
     parser.add_argument(
         "--quota-override",

@@ -17,7 +17,7 @@ from agent_toolkit._agents_server import (
     shared_layout,
 )
 from agent_toolkit._agents_server.state import SessionResumeState
-from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import agents_db, process_identity, session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import ActionableError

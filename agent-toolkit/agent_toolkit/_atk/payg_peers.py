@@ -135,9 +135,11 @@ def _save(
 
 
 def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_budget.PeerUsage | float:
-    from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415
+    # SSH先の設定の取得処理は設定の解決から循環して読み込まれるため、使うときに読み込む。
+    # pyfltr: allow-comment(判断の理由)
+    from agent_toolkit._atk.ssh import config_access  # noqa: PLC0415
 
-    snapshot, _runner = settings_routes._remote_snapshot(host, read_only=True)
+    snapshot, _runner = config_access.remote_snapshot(host, read_only=True)
     budgets = snapshot.get("payg_budget")
     budget: Any = budgets.get(engine) if isinstance(budgets, dict) else None
     if not isinstance(budget, dict) or not isinstance(budget.get("account"), str):

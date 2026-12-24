@@ -197,9 +197,9 @@ def test_scale_judges_ignore_environment_dependent_import_opens() -> None:
 
 
 def test_archived_dependency_needs_no_history(tmp_path: pathlib.Path) -> None:
-    from agent_toolkit._atk.serve.entry_index import EntryIndex
     from agent_toolkit._atk.wi import add_drafts, entries, readiness
     from agent_toolkit._atk.wi.constants import WI_STATES
+    from agent_toolkit._atk.wi.entry_index import EntryIndex
     from agent_toolkit._common.wi_archive import Record, encode, ledger_path
 
     name = "20260101-000000-001.md"

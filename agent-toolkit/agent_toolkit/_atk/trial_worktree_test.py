@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
-from agent_toolkit._atk import lane_activity, trial_worktree
+from agent_toolkit._atk import trial_worktree, worktree_usage
 from agent_toolkit._atk.managed_temp import paths, trial_registry
 from agent_toolkit._common import commit_hook_environment, plugin_environment, process_identity, session_activity
 from agent_toolkit._common.rejection import Check
@@ -122,7 +122,7 @@ def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(rep
         return iter([(target, "作成中のGit子プロセス")])
 
     with monkeypatch.context() as patch:
-        patch.setattr(lane_activity, "_external_process_paths", observe)
+        patch.setattr(worktree_usage, "_external_process_paths", observe)
         patch.setattr(session_activity, "host_process", lambda: None)
         patch.setattr(session_activity, "host_processes", lambda: ())
         result = _one_retry()
@@ -314,7 +314,7 @@ def test_owner_consumer_hold_and_external_use_each_protect(repo, scan_processes,
             consumer.terminate()
     _wait_gone(identity)
     with monkeypatch.context() as patch:
-        patch.setattr(lane_activity, "_external_process_paths", scan_processes)
+        patch.setattr(worktree_usage, "_external_process_paths", scan_processes)
         argv = [sys.executable, "-c", "import time; print('ready', flush=True); time.sleep(60)", str(trial.path)]
         with subprocess.Popen(argv, cwd=trial.path, stdout=subprocess.PIPE, text=True, encoding="utf-8") as reader:
             try:
@@ -366,7 +366,7 @@ def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_process
     unrelated = SimpleNamespace(pid=41, info=info, cwd=lambda: str(repo), cmdline=list)
     unknown = SimpleNamespace(pid=42, info=info, cwd=unreadable, cmdline=unreadable)
     monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((unrelated, unknown)))
-    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    monkeypatch.setattr(worktree_usage, "_external_process_paths", scan_processes)
     assert trial_worktree.finish(trial.id) == trial_worktree.Result(trial.path, True)
 
 
@@ -452,7 +452,7 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
         cwd=lambda: str(trial.path if reference == "cwd" else repo),
         cmdline=lambda: argv,
     )
-    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    monkeypatch.setattr(worktree_usage, "_external_process_paths", scan_processes)
     iterations = 0
 
     def processes(_attrs):
@@ -534,7 +534,7 @@ def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processe
         cwd=lambda: str(repo),
         cmdline=lambda: ["/bin/bash", "-c", body],
     )
-    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    monkeypatch.setattr(worktree_usage, "_external_process_paths", scan_processes)
     monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((observed,)))
 
     result = trial_worktree.finish(trial.id)

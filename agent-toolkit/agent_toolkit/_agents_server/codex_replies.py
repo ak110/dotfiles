@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
 import typing
 import uuid
@@ -311,7 +312,8 @@ class CodexRepliesMixin:
             if session.codex_start_requested:
                 begin_reply(session, preserve_waits=held is not None)
                 await self._mark_turn_start_ambiguous(session, exc, client, notified_sent=reply.notified_sent)
-                await self._fail_stopped_start(session, client)
+                lookup = functools.partial(self._read_started_reply, session, client, reply.correlation, prompt)
+                await self._fail_stopped_start(session, client, (reply, lookup))
             elif held is not None:
                 held.restore(session)
             elif switched:
@@ -333,9 +335,14 @@ class CodexRepliesMixin:
                 return "reply_failed", _pre_send_status(session, exc), exc
             begin_reply(session, preserve_waits=held is not None)
             await self._mark_turn_start_ambiguous(session, exc, client, notified_sent=reply.notified_sent)
-            turn = await self._read_started_reply(session, client, reply.correlation, prompt)
+            lookup = functools.partial(self._read_started_reply, session, client, reply.correlation, prompt)
+            try:
+                turn = await lookup()
+            except asyncio.CancelledError:
+                await self._fail_stopped_start(session, client, (reply, lookup))
+                raise
             if turn is None:
-                await self._fail_stopped_start(session, client)
+                await self._fail_stopped_start(session, client, (reply, lookup))
                 return "reply_ambiguous", _reply_status(session), None
             await self._record_started_reply(session, client, reply, turn["id"], turn)
         else:

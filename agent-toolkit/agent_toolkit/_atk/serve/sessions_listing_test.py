@@ -4,8 +4,8 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve import sessions, sessions_local
+from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._testing import session_tree
 from agent_toolkit._testing.serve_sessions_support import _claude_record, _codex_record, _context, _no_user_corpus, _write
 

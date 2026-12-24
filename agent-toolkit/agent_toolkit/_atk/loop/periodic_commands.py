@@ -26,21 +26,18 @@ from agent_toolkit._atk.loop import (
     children,
     dotfiles_update,
     glatasks_request,
-    merge_wait,
     neglect,
-    publication_scope,
     publication_workers,
     report_history,
     snapshot,
-    state_file,
 )
 from agent_toolkit._atk.loop.followup_records import FOLLOWUP_RECORDS, read_record, record_path
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
-from agent_toolkit._atk.serve import entry_index
+from agent_toolkit._atk.loop_state import publication_scope, state_file
 from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import lease, listing_candidates, process_loop_alerts, uwi_scan
+from agent_toolkit._atk.wi import entry_index, lease, listing_candidates, process_loop_alerts, uwi_scan
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import inherited_venv, json_lines, private_notes, service_distribution, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
@@ -340,8 +337,6 @@ def _queue(context: Context) -> CommandResult:
             actual = _count_adoptions(context, counts, revision=revision)
         shown = "未確認" if actual is None else f"{actual}件"
         report.outputs.append(f"3時間の採用 {shown}")
-        state = state_file.read(context.directory)
-        report.outputs.append(merge_wait.previous_line(None if state is None else state.get("merge_wait"), context.now))
         report.outputs.append("WIキューの参考値（ローカル確定記録）: " + json.dumps(local_reference, ensure_ascii=False))
         return dataclasses.replace(report.result(), queue_counts=counts)
     entries = snapshot.scan_entries(context.notes)
@@ -367,7 +362,6 @@ def _queue(context: Context) -> CommandResult:
     if not any(row["divisions"][name] for row in queue["repositories"] or [] for name in startable):
         _review_audits(context, report)
     confirmed = not status.returncode
-    observed = queue.get("merge_wait_entries") if confirmed else None
     state = state_file.read(context.directory)
     idle = snapshot.observe_neglect(context.directory, entries, queue, rows, observed_at) if confirmed else None
     if (summary := snapshot.neglect_summary(state, idle)) is not None:
@@ -379,10 +373,8 @@ def _queue(context: Context) -> CommandResult:
                 f"{neglect.names_text(summary.neglected)}。担当を付けるか、付けない理由を決める"
             )
     if report.reasons:
-        merge_line = snapshot.merge_wait_line(queue, state, observed_at, observed=observed is not None)
-        report.outputs += snapshot.queue_lines(context.directory, queue, entries, merge_line)
-    result = dataclasses.replace(report.result(urgent=bool(high)), queue_counts=counts, neglect=idle)
-    return dataclasses.replace(result, merge_wait={"at": observed_at, "entries": observed}) if observed is not None else result
+        report.outputs += snapshot.queue_lines(context.directory, queue, entries)
+    return dataclasses.replace(report.result(urgent=bool(high)), queue_counts=counts, neglect=idle)
 
 
 def _happened(context: Context, since: float) -> str | None:

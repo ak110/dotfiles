@@ -13,11 +13,11 @@ from typing import Literal, TypedDict
 
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import config_settings as _config_settings
-from agent_toolkit._atk import git_sync_lock, lane_records
+from agent_toolkit._atk import git_sync_lock
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync import has_remote
-from agent_toolkit._atk.wi import archive, background_sync
+from agent_toolkit._atk.wi import archive, assignments, background_sync
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
@@ -83,7 +83,11 @@ from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
 
-_DISPLAY_REASONS = {"dependency-unmet-internal": "blocked", "dependency-unmet-external": "blocked"}
+_DISPLAY_REASONS = {
+    "dependency-unmet-internal": "blocked",
+    "dependency-unmet-external": "blocked",
+    _wi_readiness.RELEASE_WAIT: "blocked",
+}
 
 
 class OwnerDescription(TypedDict):
@@ -141,7 +145,7 @@ class OwnerView:
 def _lane_wis() -> frozenset[str]:
     found: set[str] = set()
     with contextlib.suppress(OSError):
-        for path in lane_records.lanes_root().glob("*/*.json"):
+        for path in assignments.lanes_root().glob("*/*.json"):
             wis = (json_file.read_object(path) or {}).get("wis")
             found.update(name for name in wis or () if isinstance(name, str))
     return frozenset(found)

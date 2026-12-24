@@ -8,13 +8,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import (
-    lane,
-    lane_activity,
-    lane_publication,
-    lane_records,
-    place,
-)
+from agent_toolkit._atk import lane, lane_publication, lane_records, place, worktree_usage
 from agent_toolkit._atk.loop import snapshot as loop_snapshot
 from agent_toolkit._atk.wi import lease as wi_lease
 from agent_toolkit._testing import git_repository, wi_entry_files
@@ -65,8 +59,8 @@ def _setup_two_wi_lane(
 ) -> tuple[pathlib.Path, dict[str, Any]]:
     monkeypatch.setenv(lane.SESSION_ENV, "owner-session")
     monkeypatch.setattr(lane_records, "lane_limit", lambda *_args, **_kwargs: 4)
-    monkeypatch.setattr(lane_activity, "released_delegate_leftovers", lambda _worktree: [])
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "released_delegate_leftovers", lambda _worktree: [])
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
     repo = _repo(tmp_path, with_origin=with_origin)
     code, created, stderr = _create_lane(capsys, repo, "--wi", _WI_A, "--wi", _WI_B)
     assert code == 0, stderr
@@ -197,11 +191,11 @@ def test_local_host_foreign_lease_requires_force_and_idle_worktree_to_shrink(
     code, _res, stderr = _create_lane(capsys, repo, "--wi", _WI_B, "--force")
     assert code == 2 and "別の会話が所有するWIが残る" in stderr
 
-    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_k: "別の担当が稼働中")
+    monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: "別の担当が稼働中")
     code, _res, stderr = _create_lane(capsys, repo, "--wi", _WI_A, "--force", "--reason", "縮小理由")
     assert code == 2 and "稼働中" in stderr
 
-    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_k: None)
+    monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: None)
     code, shrunk, stderr = _create_lane(capsys, repo, "--wi", _WI_A, "--force", "--reason", "縮小理由")
     assert code == 0 and shrunk["reused"] is True, stderr
     assert "縮小理由" in stderr

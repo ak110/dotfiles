@@ -38,8 +38,6 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 
 Claude・Codex・agyは `<engine>:<model>[/<effort>]`、OpenCodeは `opencode:<provider>/<model>[@<effort>]` と書く。
 推論強度（effort）を省くと `medium` を使う。
-通常の設定と一時指定のどちらも、保存先で非対応と分かった候補があれば、候補列全体を保存せずに使える値を示す。
-モデルが未知の場合や一覧を取得できない場合などは、未確認の理由を知らせて入力を受け付ける。
 「設定を削除」を押して保存すると、その工程を再び期間配分の判断に任せる。
 待機・取り置き・速度は引き続きエージェントが決める。
 
@@ -136,7 +134,6 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 すでに特典用の値があればそれを保ち、旧キーだけを削除する。
 画面を使わない場合は `atk config set gemini_credits_api_key <値>` で登録し、`atk config set gemini_credits_api_key --clear` で解除する。
 コマンド履歴に値を残さない場合は設定画面を使う。
-設定画面と `atk config get` は値を `[REDACTED]` と表示する。
 保存値は設定ファイルに平文では書かず、他のホストとは共有しない。
 特典用も従量課金用も、利用をやめるには該当するキーの欄を空にして保存する。
 モデルの単価や`agy`の使用量を確認できないときは、従量課金を使わず、利用枠画面の週予算欄に理由を表示する。

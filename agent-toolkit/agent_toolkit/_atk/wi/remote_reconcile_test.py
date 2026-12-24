@@ -8,8 +8,8 @@ import subprocess
 import pytest
 
 from agent_toolkit._atk import config
+from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._atk.place import Place
-from agent_toolkit._atk.serve import process_loop_remote
 from agent_toolkit._atk.wi import lease, remote_reconcile
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 
@@ -45,16 +45,16 @@ type _Given = str | tuple[str, str] | None
 def _answer(monkeypatch: pytest.MonkeyPatch, given: dict[str, _Given]) -> list[tuple[str, ...]]:
     asked: list[tuple[str, ...]] = []
 
-    def one(value: _Given) -> process_loop_remote.Answer:
+    def one(value: _Given) -> place_status.Answer:
         if value is None:
-            return process_loop_remote.Answer()
-        return process_loop_remote.Answer(False, *((value, None) if isinstance(value, str) else value))
+            return place_status.Answer()
+        return place_status.Answer(False, *((value, None) if isinstance(value, str) else value))
 
-    def query(hosts: list[str]) -> dict[str, process_loop_remote.Answer]:
+    def query(hosts: list[str]) -> dict[str, place_status.Answer]:
         asked.append(tuple(hosts))
         return {host: one(given[host]) for host in hosts}
 
-    monkeypatch.setattr(process_loop_remote, "query_running", query)
+    monkeypatch.setattr(place_status, "query_running", query)
     return asked
 
 

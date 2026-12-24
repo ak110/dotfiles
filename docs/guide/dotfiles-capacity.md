@@ -5,23 +5,12 @@
 ## 開発環境の容量レポート
 
 通常実行ではテキストで容量を表示し、`--report-dir`を指定するとローカルHTML（`report.html`）と増減履歴（`history.csv`）を保存する。
-読めないディレクトリがあれば、通常実行でもその場所をstderrへ表示し、終了コード1で終わる。
 
 ```bash
 dirsize --report-dir ./capacity-report --exclude ./private-data .
 ```
 
-### レポートの見方と履歴
-
-- `report.html`をブラウザーで開くと、容量分布、パス別サイズ、同一対象・同一除外条件の直近成功値からの増減を確認できる（ファイル本文は収集せず、HTMLも通信しない）
-- 除外・取得不能・消失・部分取得の状態もHTMLで確認できる（部分取得時は前回比を計算しない）
 - 履歴は出力先の`history.csv`へUTF-8 BOM付きで蓄積する（自動削除や容量上限はなく、不正履歴や空き容量不足は保存エラーになる）
-
-### 除外ルール
-
-- 自動除外: ホーム直下のPictures・Photos・OneDrive・Dropbox・iCloudDrive、OneDrive系環境変数の対象、出力先ディレクトリ
-- 追跡しない対象: シンボリックリンク・junction・reparse point・別ファイルシステム
-- 手動除外: 任意配置や別名の写真・同期領域は`--exclude <path>`を反復指定する（相対パスはtarget基準で、存在しないパスは走査前にエラー）
 
 ### uvキャッシュ整理スクリプトの取得
 

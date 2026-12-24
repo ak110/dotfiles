@@ -7,14 +7,16 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Literal
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.serve.entry_index import IndexedEntry
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import deferred_merge, observation_record
 from agent_toolkit._atk.wi import entries as _wi_entries
+from agent_toolkit._atk.wi import sections as _wi_sections
 from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
     WI_COOLDOWN_RECHECK_KEY,
     WI_OBSERVED_BY_KEY,
+    WI_OBSERVES_BRANCH_KEY,
+    WI_OBSERVES_KEY,
     WI_PROCESSABLE_STATES,
     WI_STATE_ADOPTED,
     WI_STATE_INBOX,
@@ -23,6 +25,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_AWI,
     WI_TYPE_UWI,
 )
+from agent_toolkit._atk.wi.entry_index import IndexedEntry
 from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
 from agent_toolkit._atk.wi.uwi_scan import is_report as _is_uwi_report
 from agent_toolkit._atk.wi.uwi_scan import is_uwi_answered as _is_uwi_answered
@@ -30,6 +33,12 @@ from agent_toolkit._common import display_time, wi_archive
 from agent_toolkit._git import remote as _git_remote
 
 type RepairKind = Literal["frontmatter"]
+
+RELEASE_WAIT_LIMIT = datetime.timedelta(days=7)
+"""別の場所からの公開を取得していない時や、公開の前にcommitを作り直した時は、手元の判定が公開待ちのまま変わらない。
+pyfltr: allow-comment(判断の理由)
+"""
+RELEASE_WAIT = "release-pending"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -65,6 +74,7 @@ class ReadinessResult:
     unconfirmed_branches: frozenset[str] = frozenset()
     unconfirmed_dependency_waits: tuple[tuple[str, str], ...] = ()
     unanswered_uwi_waits: frozenset[str] = frozenset()
+    release_waits: frozenset[str] = frozenset()
     internal_prerequisites: tuple[tuple[str, tuple[str, ...]], ...] = ()
     startable_together: frozenset[str] = frozenset()
 
@@ -77,6 +87,7 @@ class ReadinessResult:
             if filename not in self.unconfirmed_branches
         }
         reasons.update(self.unconfirmed_dependency_waits)
+        reasons.update(dict.fromkeys(self.release_waits, RELEASE_WAIT))
         for reason, filenames in (
             ("cooldown-until", self.cooldown_pending),
             ("cyclic-dependency", self.cyclic_dependencies),
@@ -443,6 +454,26 @@ class _PublishedPrecedents:
             worktree, target.text, base_branch=_wi_branches.effective(entry.text, repo, self._branches)
         )
 
+    def awaits_release(self, entry: QueueEntry, source: QueueEntry | None, now: datetime.datetime) -> bool:
+        """手元で確かめられない時まで待たせると、確認が候補に出なくなる。 pyfltr: allow-comment(判断の理由)"""
+        if source is None:
+            return False
+        original = (parse_frontmatter(source.text) or ({}, ""))[0]
+        metadata = (parse_frontmatter(entry.text) or ({}, ""))[0]
+        if original.get("state") != WI_STATE_ADOPTED:
+            return False
+        due = display_time.parse_aware(metadata.get("cooldown_until")) or display_time.parse_aware(original.get("adopted_at"))
+        if due is not None and now - due > RELEASE_WAIT_LIMIT:
+            return False
+        repo = _normalized_repo_or_none(source.target_repo, self._resolver_cache)
+        worktree = None if repo is None else self._worktrees.get(repo)
+        commits = _wi_sections.adopted_commits(source.text)
+        if repo is None or worktree is None or not worktree.is_dir() or not commits:
+            return False
+        branch = metadata.get(WI_OBSERVES_BRANCH_KEY)
+        base = branch if isinstance(branch, str) else _wi_branches.effective(source.text, repo, self._branches)
+        return deferred_merge.awaits_release(worktree, commits, base_branch=base)
+
 
 def _repository_comparison_names(
     all_active: tuple[QueueEntry, ...],
@@ -636,6 +667,7 @@ def calculate_readiness(
     ready: set[tuple[str, str | None]] = set()
     blocked: list[str] = []
     unanswered_uwi_waits: set[str] = set()
+    release_waits: set[str] = set()
     published = _PublishedPrecedents(branch_settings, resolver_cache)
     internal_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     unconfirmed_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
@@ -668,6 +700,15 @@ def calculate_readiness(
             )
         key = (entry.filename, entry.target_repo)
         unconfirmed = entry.filename in unconfirmed_branches
+        observed = (parse_frontmatter(entry.text) or ({}, ""))[0].get(WI_OBSERVES_KEY)
+        if (
+            not waiting
+            and isinstance(observed, str)
+            and published.awaits_release(entry, all_entries_by_name.get(observed), now_utc)
+        ):
+            blocked.append(entry.filename)
+            release_waits.add(entry.filename)
+            continue
         if not waiting:
             if unconfirmed:
                 blocked.append(entry.filename)
@@ -717,6 +758,7 @@ def calculate_readiness(
             for (name, repo), targets in unconfirmed_wait_targets.items()
         ),
         unanswered_uwi_waits=frozenset(unanswered_uwi_waits),
+        release_waits=frozenset(release_waits),
         internal_prerequisites=tuple(
             sorted(
                 (name, tuple(dict.fromkeys(target.filename for target in targets)))

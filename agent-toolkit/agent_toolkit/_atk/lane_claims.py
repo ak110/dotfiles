@@ -15,7 +15,7 @@ import typing
 from agent_toolkit._atk import lane_merge_groups, outcome
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.loop import drain
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.wi import branches, deferred_merge, entries, readiness
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync

@@ -9,7 +9,6 @@ import pathlib
 import random
 import typing
 
-from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve import resident_client
 from agent_toolkit._atk.serve.plans.local_scan import REMOTE_BOOTSTRAP
 from agent_toolkit._atk.serve.plans.roots import (
@@ -31,6 +30,7 @@ from agent_toolkit._atk.serve.plans.roots import (
     logger,
     make_file_entry,
 )
+from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._common import stream_lines
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 

@@ -24,7 +24,7 @@ _EXCLUDED = {
         "Codex CLIとPOSIXのシェルが要るが、CIでCodexを導入するのはWindowsのjobだけである。"
         "Codexの接続と利用上限の処理を変えた担当が、手元のLinuxで確かめる"
     ),
-    f"{_TOOLKIT}_atk.serve.remote_ssh_quoting_test::test_windows_ssh_preserves_space_free_greater_than_when_host_reachable": (
+    f"{_TOOLKIT}_atk.ssh.remote_ssh_quoting_test::test_windows_ssh_preserves_space_free_greater_than_when_host_reachable": (
         "SSHで届くホストを設定した実機のWindowsだけで確かめる"
     ),
     f"{_TOOLKIT}_hooks.stop_intermission_test::test_runtime_stop_then_function_hook": (

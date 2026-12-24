@@ -8,10 +8,10 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config as serve_config
-from agent_toolkit._atk.serve import entry_index, wi_operations
 from agent_toolkit._atk.serve import state as serve_state
+from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import entries as _wi_entries
-from agent_toolkit._atk.wi import frontmatter, sections
+from agent_toolkit._atk.wi import entry_index, frontmatter, sections
 from agent_toolkit._atk.wi import sync as _wi_sync
 
 _REPO = "github.com/example/repo"

@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_steps, lane_records, lane_report, lane_run
+from agent_toolkit._atk import lane_integration_steps, lane_records, lane_report, lane_run, merge_queue_settings
 from agent_toolkit._atk.loop import supervisor_lines, supervisor_wakes
 from agent_toolkit._atk.loop.supervisor_records import PendingItem
 from agent_toolkit._atk.run_command import atk_script
@@ -413,13 +413,6 @@ def _refuse_merge(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lane_integration_steps, "local_wi_text", lambda _name: merged)
 
 
-def _refuse_mixed(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
-    _refuse_second(lane, monkeypatch)
-    original = lane_integration_steps.local_wi_text
-    merged = original(lane.wi).replace("---\n", "---\nmerge_branch: feat/x\n", 1)
-    monkeypatch.setattr(lane_integration_steps, "local_wi_text", lambda name: merged if name == lane.wi else original(name))
-
-
 def _refuse_followup(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
     text = lane_integration_steps.local_wi_text(lane.wi)
     followup = re.sub("(?m)^source: .*$", "source: periodic-followup", text, count=1)
@@ -439,17 +432,22 @@ def _refuse_elsewhere(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(lane_run.publisher_gate, "can_publish", lambda repo: repo != "github.com/example/app")
 
 
+def _refuse_queue(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = merge_queue_settings.Settings(["check"], "guide.md")
+    monkeypatch.setattr(lane_run.lane_merge_queue, "settings", lambda _tree, _commit: config)
+
+
 @pytest.mark.parametrize(
     ("prepare", "reason"),
     [
         (_refuse_dirty, "未commitの変更"),
         (_refuse_second, "1件でない（2件）"),
-        (_refuse_merge, "--modelを受け付けない"),
-        (_refuse_mixed, "merge_branchを持つ項目と持たない項目が混ざる"),
+        (_refuse_merge, "lane-runの対象外"),
         (_refuse_followup, "execで担当を起動する"),
         (_refuse_quota, "週次枠 次の操作: 待つ"),
         (_refuse_integrated, "統合済み"),
         (_refuse_elsewhere, "atk lane handoffで公開担当へ渡す"),
+        (_refuse_queue, "列（マージキュー）が統合先へ入れる"),
     ],
 )
 def test_refuses_to_start(lane: _Lane, monkeypatch: pytest.MonkeyPatch, prepare: Any, reason: str) -> None:
@@ -460,11 +458,6 @@ def test_refuses_to_start(lane: _Lane, monkeypatch: pytest.MonkeyPatch, prepare:
     assert re.fullmatch(rf"続行できない区分: 未起動（.*{re.escape(reason)}.*）", out.strip())
     _assert_urgent(out)
     assert not lane.calls()
-
-
-def test_regular_item_requires_a_model(lane: _Lane) -> None:
-    code, out, _err = lane.flow.atk("run-script", "lane-run", "--", "--record", lane.record["record_path"])
-    assert code != 0 and "--modelが要る" in _last(out)
 
 
 def _finish_by_exec(lane: _Lane, *extra: str) -> None:

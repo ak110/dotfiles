@@ -3,6 +3,7 @@ import dataclasses
 import datetime
 import json
 import pathlib
+import subprocess
 import sys
 from collections.abc import Callable, Collection
 from typing import Literal, NotRequired, TypedDict
@@ -39,8 +40,8 @@ from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import selection as _plan_selection
 lazy from agent_toolkit._atk import place as _place
-lazy from agent_toolkit._atk.loop import judgment as _judgment
-lazy from agent_toolkit._atk.loop import publication_scope as _publication_scope
+lazy from agent_toolkit._atk.loop_state import publication_scope as _publication_scope
+lazy from agent_toolkit._atk.wi import assignments
 lazy from agent_toolkit._atk.wi import lease as _lease
 lazy from agent_toolkit._atk.wi import unattended_returns as _unattended_returns
 
@@ -72,10 +73,18 @@ class Divisions:
         return "、".join(f"{division}{count}件" for division, count in self.counts().items() if count or division == UNASSIGNED)
 
 
-def publishable_here(repo: str) -> bool:
+def responsible_here(repo: str) -> bool:
+    """公開担当を読めない時は、待ちを見落とさないよう担当に数える。 pyfltr: allow-comment(判断の理由)"""
     try:
         return _publication_scope.responsible(repo)
     except OSError, ValueError:
+        return True
+
+
+def publishable_here(repo: str) -> bool:
+    try:
+        return responsible_here(repo) and _publication_scope.merge_queue_of(repo) is None
+    except OSError, ValueError, subprocess.SubprocessError:
         return True
 
 
@@ -347,7 +356,7 @@ def print_candidates(snapshots: tuple[RepositorySnapshot, ...]) -> None:
     for record in sorted(records, key=lambda row: (WI_PRIORITIES.index(row.get("priority", "normal")), row["filename"])):
         public = {key: value for key, value in record.items() if key != "body"}
         print(json.dumps(public, ensure_ascii=False, separators=(",", ":")))
-    _unattended_returns.warn(snapshots, frozenset().union(*(_judgment.lane_wis() or {}).values()))
+    _unattended_returns.warn(snapshots, frozenset().union(*(assignments.lane_wis() or {}).values()))
 
 
 def validate_candidate_branch(args: argparse.Namespace) -> None:
