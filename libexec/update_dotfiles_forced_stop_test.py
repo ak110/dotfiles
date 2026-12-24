@@ -128,6 +128,27 @@ def test_forced_stop_at_any_step_keeps_unrelated_changes_in_place(
         shutil.rmtree(local)
 
 
+def test_worktree_left_half_created_by_a_stopped_git_does_not_block_the_next_update(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    local, seed, _remote = _create_git_pair(tmp_path)
+    for repository, name in ((local, "local"), (seed, "upstream")):
+        (repository / f"{name}.txt").write_text(f"{name}\n", encoding="utf-8")
+        _git(repository, "add", ".")
+        _git(repository, "commit", "-m", name)
+    _git(seed, "push")
+    scratch = local / ".git" / "update-dotfiles-worktree"
+    _git(local, "worktree", "add", "--quiet", "--detach", str(scratch))
+    (local / ".git" / "worktrees" / scratch.name / "locked").write_text("initializing", encoding="utf-8")
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+    _patch_real_pull(monkeypatch, local)
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
+
+    assert _git(local, "log", "--format=%s").splitlines()[:2] == ["local", "upstream"]
+    assert len(_git(local, "worktree", "list").splitlines()) == 1
+
+
 @pytest.mark.windows
 def test_files_written_by_a_stopped_update_do_not_block_the_next_one(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path

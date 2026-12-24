@@ -165,7 +165,8 @@ def _temporary_worktree(commit: str) -> Generator[pathlib.Path]:
     path = pathlib.Path(git_dir) / "update-dotfiles-worktree"
     shutil.rmtree(path, ignore_errors=True)
     change = update_dotfiles_process.run_git_change
-    if not change("worktree", "add", "--quiet", "--force", "--detach", str(path), commit, worktree=root):
+    # 作成の途中でGitが止まった登録は錠が残り、`--force`を2回付けた時だけ作り直せる。 pyfltr: allow-comment(外部制約)
+    if not change("worktree", "add", "--quiet", "--force", "--force", "--detach", str(path), commit, worktree=root):
         raise _Stopped(f"合成に使う作業ツリーを作れません。{path}の書込権限と空き容量を確認してください。")
     try:
         yield path
