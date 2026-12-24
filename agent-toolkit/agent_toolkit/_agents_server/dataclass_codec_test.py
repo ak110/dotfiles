@@ -24,7 +24,7 @@ def test_codec_preserves_types_and_all_fields() -> None:
         codec.decode({"kind": "dataclass", "type": "untrusted", "fields": {}})
 
 
-def test_codec_reads_events_saved_before_defaulted_fields_were_added() -> None:
+def test_codec_reads_values_saved_by_another_version() -> None:
     codec = DataclassCodec(_TYPES)
     original = AssistantMessage(content=[TextBlock(text="旧版")], model="model", parent_tool_use_id=None)
     encoded = codec.encode(original)
@@ -39,8 +39,7 @@ def test_codec_reads_events_saved_before_defaulted_fields_were_added() -> None:
     unknown = codec.encode(original)
     assert unknown["kind"] == "dataclass"
     unknown["fields"]["unknown_field"] = {"kind": "value", "value": None}
-    with pytest.raises(ValueError):
-        codec.decode(unknown)
+    assert codec.decode(unknown) == original
     missing_required = codec.encode(original)
     assert missing_required["kind"] == "dataclass"
     del missing_required["fields"]["model"]

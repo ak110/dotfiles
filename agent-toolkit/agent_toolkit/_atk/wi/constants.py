@@ -80,6 +80,9 @@ WI_MERGE_KEYS = frozenset({"merge_branch", "merge_local_verification", "merge_ci
 WI_OBSERVES_KEY = "observes"
 """公開後にしか確かめられない完成条件だけを確かめるAWIが、元のAWIを指す。  pyfltr: allow-comment"""
 
+WI_OBSERVES_BRANCH_KEY = "observes_branch"
+"""元のAWIの系統と違う系統への公開を待つ時だけ、その系統を書く。  pyfltr: allow-comment"""
+
 WI_OBSERVED_BY_KEY = "observed_by"
 """公開後の確認を分けた元のAWIが、分けた先のAWIを指す。採用の処理結果に未確認の条件が残ると書く。  pyfltr: allow-comment"""
 

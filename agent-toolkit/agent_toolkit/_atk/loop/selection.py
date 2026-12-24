@@ -545,6 +545,8 @@ def table(
         lines += [row.line for row in found.entrusted]
     if found.waiting:
         lines += ["", f"{WAITING}: {len(found.waiting)}件（先行: {'、'.join(found.waiting_for)}）"]
+    if unreleased := sorted({name for item in snapshots for name in item.readiness.release_waits}):
+        lines += ["", f"元の実装の公開待ち: {len(unreleased)}件（{'、'.join(unreleased)}）"]
     if current is not None:
         rows = [*found.queue, *found.immediate, *found.entrusted, *found.waiting]
         judged = {name: row for name, row in record.judged.items() if name in digests}

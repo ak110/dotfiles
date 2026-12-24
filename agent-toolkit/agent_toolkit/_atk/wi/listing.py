@@ -83,7 +83,11 @@ from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
 
-_DISPLAY_REASONS = {"dependency-unmet-internal": "blocked", "dependency-unmet-external": "blocked"}
+_DISPLAY_REASONS = {
+    "dependency-unmet-internal": "blocked",
+    "dependency-unmet-external": "blocked",
+    _wi_readiness.RELEASE_WAIT: "blocked",
+}
 
 
 class OwnerDescription(TypedDict):
