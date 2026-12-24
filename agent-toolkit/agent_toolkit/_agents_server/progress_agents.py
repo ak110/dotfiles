@@ -43,13 +43,12 @@ def read() -> list[RunnerAgent]:
         return []
     with agents_db.connect() as connection, agents_db.snapshot(connection):
         rows = connection.execute(
-            "SELECT id, parent_id, cwd, state, conv_id, row, engine_pid, engine_start, updated_at FROM agents"
+            "SELECT id, owner_writer, parent_id, cwd, state, conv_id, row, engine_pid, engine_start, updated_at FROM agents"
             " ORDER BY created_at"
         ).fetchall()
-        waiting = {row["id"] for row in rows if agents_db.result_waiting(connection, row["id"])}
         working = {row["id"] for row in rows if agents_db.working(connection, row)}
         needed = working | _last_results(rows, working)
-        return [_agent(connection, row, row["id"] in working, row["id"] in waiting, row["id"] in needed) for row in rows]
+        return [_agent(connection, row, row["id"] in working, row["id"] in needed) for row in rows]
 
 
 _COMPANION_SECONDS = 60.0
@@ -81,13 +80,9 @@ def _last_results(rows: Iterable[sqlite3.Row], working: set[str]) -> set[str]:
     return {agent_id for _, agent_id in latest.values()}
 
 
-def _agent(
-    connection: sqlite3.Connection, selected: sqlite3.Row, active: bool, result_waiting: bool, needed: bool
-) -> RunnerAgent:
-    row = json.loads(selected["row"])
-    row.update(parent_session_id=selected["parent_id"], result_available=result_waiting, updated_at=selected["updated_at"])
-    if active and row.get("status") not in {"starting", "running"}:
-        row["status"] = "running"
+def _agent(connection: sqlite3.Connection, selected: sqlite3.Row, active: bool, needed: bool) -> RunnerAgent:
+    row = agents_db.public_row(connection, selected)
+    row.update(parent_session_id=selected["parent_id"], updated_at=selected["updated_at"])
     agent = RunnerAgent(
         selected["id"],
         active,

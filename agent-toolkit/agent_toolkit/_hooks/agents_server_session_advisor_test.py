@@ -889,17 +889,19 @@ def test_runner_agent_is_pending_until_the_wait_hands_over_its_result(monkeypatc
 
 
 @pytest.mark.parametrize("by_replacement", [True, False])
-@pytest.mark.parametrize("running", [True, False])
+@pytest.mark.parametrize("left", ["running", "result", "reply"])
 def test_runner_agent_received_by_another_conversation_is_not_pending(
-    monkeypatch: pytest.MonkeyPatch, by_replacement: bool, running: bool
+    monkeypatch: pytest.MonkeyPatch, by_replacement: bool, left: str
 ) -> None:
     """別の会話が交代か引き取りで受け取る担当は、起動した会話へ案内せず、待機の対象とそろえる。  pyfltr: allow-comment"""
     monkeypatch.setattr(advisor, "_notice", lambda item, **_kwargs: item.body)
     record = {"agents_server_sessions": {"a2-child": {"owner_agent_id": "main", "pending_observation": False}}}
     monkeypatch.setattr(advisor, "read_state", lambda _: record)
     monkeypatch.setattr(agents_server_observations, "_registered_wait_targets", lambda *_: {"a2-child"})
-    if not running:
+    if left == "reply":
         monkeypatch.setattr(advisor, "continuation_wait_snapshot", lambda _: (1, 42))
+
+    active = session_registry.ACTIVE_PHASES
 
     def receivers() -> list[str]:
         found = []
@@ -911,7 +913,7 @@ def test_runner_agent_received_by_another_conversation_is_not_pending(
             pending = agents_server_observations.has_pending_owned_observation(record, "main", conversation_id=conversation)
             assert pending is waits
             retained = agents_server_observations.retained_running_session_ids(record, "main", conversation_id=conversation)
-            assert retained == (["a2-child"] if waits else [])
+            assert retained == (["a2-child"] if waits and session_registry.resolve("a2-child").phase in active else [])
             if decision == "notify":
                 found.append(conversation)
         return found
@@ -931,7 +933,10 @@ def test_runner_agent_received_by_another_conversation_is_not_pending(
             row={"turn_seq": 1},
         )
         assert receivers() == ["before"]
-        agents_db.update(connection, "a2-child", state="done", resume={}, answers={opening: {}})
+        result = {"status": "completed"} if left == "result" else None
+        agents_db.update(connection, "a2-child", resume={})
+        agents_db.finish_turn(connection, "a2-child", turn_seq=1, row={"turn_seq": 1}, result=result, answers={opening: {}})
+        assert receivers() == ([] if left == "running" else ["before"])
         if by_replacement:
             replacement = agents_db.request_replacement(
                 connection,
@@ -948,6 +953,6 @@ def test_runner_agent_received_by_another_conversation_is_not_pending(
             agents_db.answer(connection, replacement, {})
         else:
             agents_db.take_over(connection, ["before"], owner_root="after", owner_writer="root.json", launcher="after")
-        if running:
+        if left == "running":
             agents_db.update(connection, "a2-child", state="active")
         assert receivers() == ["after"]

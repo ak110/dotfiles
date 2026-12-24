@@ -67,6 +67,20 @@ fn runner_agents_are_shown_with_status_file_agents_until_collected() {
     );
     insert(
         &connection,
+        "a2-sent",
+        None,
+        "done",
+        &row("a2-sent", "completed", 7),
+    );
+    insert(
+        &connection,
+        "a2-replaced",
+        None,
+        "done",
+        &row("a2-replaced", "completed", 8),
+    );
+    insert(
+        &connection,
         "a2-closed",
         None,
         "closed",
@@ -74,7 +88,9 @@ fn runner_agents_are_shown_with_status_file_agents_until_collected() {
     );
     connection
         .execute(
-            "INSERT INTO messages(agent_id, kind, body, created_at) VALUES('a2-unread', 'result', '{}', '')",
+            "INSERT INTO messages(agent_id, kind, body, created_at, consumed_at) VALUES
+             ('a2-unread', 'result', '{}', '', NULL), ('a2-sent', 'send', '{}', '', NULL),
+             ('a2-replaced', 'replace', '{}', '', NULL), ('a2-read', 'send', '{}', '', '')",
             [],
         )
         .unwrap();
@@ -94,6 +110,8 @@ fn runner_agents_are_shown_with_status_file_agents_until_collected() {
         ("a2-child", 1, "running"),
         ("legacy", 0, "running"),
         ("a2-unread", 0, "completed"),
+        ("a2-sent", 0, "running"),
+        ("a2-replaced", 0, "running"),
     ];
     assert_eq!(
         shown,
