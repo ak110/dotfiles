@@ -180,7 +180,7 @@ def finalize_plan_file(source: pathlib.Path, destination: pathlib.Path, content:
             f"保存処理中に作業ファイルが変更されたため回収しません: {source}",
             next_action=_plans_bundle.CHANGED_DURING_SAVE_NEXT_ACTION,
         )
-    atomic_file.replace(source, destination)
+    atomic_file.replace_file(source, destination)
 
 
 def plan_display_name(relative_main: pathlib.Path) -> str:
