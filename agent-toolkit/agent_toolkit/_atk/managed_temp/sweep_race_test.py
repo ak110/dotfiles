@@ -17,7 +17,7 @@ pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("own_process_tree")]
 @pytest.fixture(name="descriptor_walk", params=[True, False], ids=["fd", "path"])
 def _descriptor_walk(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> bool:
     use_fd = bool(request.param)
-    if use_fd and (os.scandir not in os.supports_fd or os.open not in os.supports_dir_fd):
+    if use_fd and not sweep._DESCRIPTOR_WALK:
         pytest.skip("記述子による相対名の走査を提供しない環境")
     monkeypatch.setattr(sweep, "_DESCRIPTOR_WALK", use_fd)
     monkeypatch.setenv(sweep.MIN_FREE_RATIO_ENV, "0")
