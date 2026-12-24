@@ -172,7 +172,7 @@ def candidates(
             api_files[kind] = path
         if warning and kind in order:
             warnings.append(warning)
-    if "payg" in api_files and "payg" not in order:
+    if effective_mode != "exclude" and "payg" in api_files and "payg" not in order:
         budget = payg_budget_status("claude")
         if budget.budget_usd is not None and budget.budget_usd > 0:
             diagnostics.append(

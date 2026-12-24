@@ -209,17 +209,18 @@ def has_other_pass1_candidate(session: SessionState) -> bool:
             session.launch_kind,
             now=datetime.datetime.now(datetime.UTC),
         )
+        for candidate in candidates:
+            engine = candidate[0]
+            if engine == session.engine:
+                continue
+            if candidate in recorded and not (
+                (engine == "claude" and recorded[candidate] == candidate_exclusions.LEGACY_CLAUDE_RATE_LIMIT_REASON)
+                or (engine == "codex" and candidate_exclusions.codex_quota_exclusion(recorded[candidate]))
+            ):
+                continue
+            if _engine_pass1_available(engine, model_type, model=candidate[1], new_work=session_new_work(session)):
+                return True
     except OSError, ValueError:
+        # 観測を読めない間は、動いている会話を失敗させず、別の候補がないものとして扱う。  pyfltr: allow-comment
         return False
-    for candidate in candidates:
-        engine = candidate[0]
-        if engine == session.engine:
-            continue
-        if candidate in recorded and not (
-            (engine == "claude" and recorded[candidate] == candidate_exclusions.LEGACY_CLAUDE_RATE_LIMIT_REASON)
-            or (engine == "codex" and candidate_exclusions.codex_quota_exclusion(recorded[candidate]))
-        ):
-            continue
-        if _engine_pass1_available(engine, model_type, model=candidate[1], new_work=session_new_work(session)):
-            return True
     return False

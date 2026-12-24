@@ -7,6 +7,7 @@ import contextvars
 import dataclasses
 import datetime
 import logging
+import sqlite3
 import time
 from collections.abc import Iterable
 from typing import Any, Literal, NotRequired, TypedDict, cast
@@ -390,6 +391,33 @@ def _default_role(session: SessionState) -> Literal["orchestrator", "delegate"]:
     return "orchestrator" if session.model_type == "cli" else "delegate"
 
 
+def _connection_choices(role: str) -> claude_connection.Candidates:
+    """失敗した会話が次に使える接続を返す。  pyfltr: allow-comment
+
+    週予算を確かめられない間は従量課金だけを外し、ほかの接続で仕事を続ける。
+    """
+    try:
+        return claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="all")
+    except (OSError, ValueError, sqlite3.Error) as error:
+        _LOG.warning("利用枠の観測を読めないため、従量課金を除いて次の接続を選びます: %s", error)
+        return claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="exclude")
+
+
+def _subscription_blocked(session: SessionState) -> bool:
+    """残高不足の会話を移す先のサブスクリプションが、週次枠で使えないか。観測を読めなければ使う。  pyfltr: allow-comment"""
+    # 起動の判定はmanagerの部品を読み、先頭でimportすると循環する。  pyfltr: allow-comment
+    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
+
+    try:
+        block = launch_admission.claude_subscription_block(
+            session.model_type or "delegate", new_work=configured_model.session_new_work(session)
+        )
+    except (OSError, ValueError, sqlite3.Error) as error:
+        _LOG.warning("週次枠の観測を読めないため、サブスクリプションで続けます: %s", error)
+        return False
+    return block is not None
+
+
 def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> bool:
     """利用枠・API残高・認証の失敗を、次の接続・解除待ち・別の候補への引き継ぎへ進める。  pyfltr: allow-comment
 
@@ -440,7 +468,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     elif current == "inherit":
         choices = claude_connection.Candidates((claude_connection.Connection("inherit"),))
     else:
-        choices = claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="all")
+        choices = _connection_choices(role)
     session.claude_connection_failures[current] = str(original_error or result.get("agent_message") or "利用不能")
     order = [connection.kind for connection in choices.connections]
     connections = choices.connections
@@ -460,18 +488,12 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     wait_for_subscription = reason == "usage_limit" and current in {"subscription", "inherit"}
     session.claude_connection_failure_details[current] = dict(_connection_detail(reason, limit, original_error))
     payg_reason = next((message for message in choices.diagnostics if message.startswith("payg:")), None)
-    # 起動の判定はmanagerの部品を読み、先頭でimportすると循環する。  pyfltr: allow-comment
-    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
-
     if (
         role == "delegate"
         and current == "credits"
         and following
         and following[0].kind == "subscription"
-        and launch_admission.claude_subscription_block(
-            session.model_type or "delegate", new_work=configured_model.session_new_work(session)
-        )
-        is not None
+        and _subscription_blocked(session)
     ):
         following = following[1:]
         if following and following[0].kind == "payg" and configured_model.has_other_pass1_candidate(session):

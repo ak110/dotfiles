@@ -294,14 +294,26 @@ def _open_read_only_connection(path: Path, *, wait_seconds: float) -> sqlite3.Co
     return _open_connection(uri, _begin_read, wait_seconds=wait_seconds, uri=True)
 
 
+def _use_wal(db: sqlite3.Connection) -> None:
+    """読み取りと書き込みが互いを待たない形へ切り替える。  pyfltr: allow-comment
+
+    ほかの接続がある間は切り替えられない。元の形のまま書き、次の書き込みで切り替える。
+    """
+    with contextlib.suppress(sqlite3.OperationalError):
+        if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+            db.execute("PRAGMA journal_mode=WAL")
+
+
 def _begin_write(db: sqlite3.Connection) -> None:
+    _use_wal(db)
     db.execute("PRAGMA foreign_keys=ON")
     db.execute("BEGIN IMMEDIATE")
 
 
 def _open_write_connection(path: Path, *, wait_seconds: float) -> sqlite3.Connection:
     db = _open_connection(path, _begin_write, wait_seconds=wait_seconds)
-    # commitは読み手の終わりを待つ。接続の試行ごとの短い待ちでは、長い読み取り1つで保存が失敗する。  pyfltr: allow-comment
+    # WALへ切り替える前のcommitは、読み手の終わりを待つ。  pyfltr: allow-comment
+    # 接続の試行ごとの短い待ちでは、長い読み取り1つで保存が失敗する。  pyfltr: allow-comment
     db.execute(f"PRAGMA busy_timeout={round(wait_seconds * 1000)}")
     return db
 
@@ -468,7 +480,8 @@ def allocation_database(root: Path, *, write: bool, best_effort: bool = False) -
                 stack.close()
                 yield None
                 return
-            # 読み手がいる間はcommitできない。できれば保存する記録で、担当の起動などを失敗させない。  pyfltr: allow-comment
+            # WALへ切り替える前は、読み手がいる間はcommitできない。  pyfltr: allow-comment
+            # できれば保存する記録で、担当の起動などを失敗させない。  pyfltr: allow-comment
             with contextlib.suppress(_DatabaseLockedError), stack:
                 yield db
             return

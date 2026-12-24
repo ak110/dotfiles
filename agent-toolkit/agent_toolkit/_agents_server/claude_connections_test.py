@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import pathlib
+import sqlite3
 import threading
 from types import SimpleNamespace
 from typing import Any
@@ -23,7 +24,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import claude_connection, config, config_env
+from agent_toolkit._atk import claude_connection, config, config_env, config_settings
 from agent_toolkit._common import connection_limit, file_lock, payg_spending, runtime_environment, usage_observation
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing import manager_conversation
@@ -272,6 +273,45 @@ async def test_credit_shortage_switch_does_not_wait_for_observation_db(
         await holder
     await finished.wait()
     assert (usage_observation.read_credit_shortage("claude") is not None) is writable
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize(("blocked", "expected"), [(False, ["subscription", "payg"]), (True, ["subscription"])])
+def test_credit_shortage_moves_on_while_observation_db_is_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    blocked: bool,
+    expected: list[str],
+) -> None:
+    """観測DBが塞がっていても、残高不足の会話はサブスクリプションで続け、従量課金は選ばない。  pyfltr: allow-comment
+
+    2026-12-24、次の接続を選ぶ間に「database is locked」が起き、担当の仕事がfailedで終わった。
+    """
+    config.save_mutable_settings(
+        {"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n", "claude_payg_env": "ANTHROPIC_API_KEY=payg-test\n"}
+    )
+    monkeypatch.setenv(config_settings.config_env_name("claude_payg_weekly_budget_usd"), "100")
+    monkeypatch.setattr(usage_observation, "READ_LOCK_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
+    usage_observation.record_credit_shortage("other", 1.0)
+    session = state.SessionState("blocked", str(tmp_path), engine="claude", claude_connection="credits", model_type="execute")
+    session.availability_checked = True
+    kinds = []
+    path = usage_observation.state_dir() / "usage-observations.sqlite3"
+    with contextlib.closing(sqlite3.connect(path, isolation_level=None)) as holder:
+        if blocked:
+            holder.execute("PRAGMA locking_mode=EXCLUSIVE")
+            holder.execute("BEGIN EXCLUSIVE")
+            holder.execute("CREATE TABLE blocking(value)")
+        for _ in range(2):
+            result = {"status": "failed", "error": {"message": "credit balance is too low"}, "agent_message": ""}
+            if resume_waits.begin_usage_limit_wait(session, result):
+                kinds.append(session.claude_connection)
+                session.claude_connection_failures["subscription"] = "上限"
+                session.claude_connection = "credits"
+    assert kinds == expected
+    assert ("従量課金を除いて" in caplog.text) is blocked
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

@@ -1,3 +1,4 @@
+import contextlib
 import json
 import sqlite3
 import subprocess
@@ -253,12 +254,13 @@ def _open_reader(path, seconds):
 
 
 def test_writes_finish_after_a_long_reader(tmp_path, monkeypatch):
-    """読み取りが長く続いても、書き込みは終わりを待って保存する。  pyfltr: allow-comment
+    """切り替え前のDBでは、読み取りが長く続いても、書き込みは終わりを待って保存する。  pyfltr: allow-comment
 
     2026-12-22、起動の前の保存がcommitの0.5秒の待ちで「database is locked」になり、担当の同時起動が失敗した。
     """
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     subject.record_credit_shortage("claude", 100.0)
+    _leave_unconverted(tmp_path / "usage-observations.sqlite3")
     with _open_reader(tmp_path / "usage-observations.sqlite3", 1.0), subject.allocation_database(tmp_path, write=True) as db:
         assert db is not None
         db.execute("CREATE TABLE kept(value)")
@@ -267,12 +269,58 @@ def test_writes_finish_after_a_long_reader(tmp_path, monkeypatch):
         assert db.execute("SELECT count(*) FROM kept").fetchone()[0] == 0
 
 
+def test_readers_and_writers_do_not_wait_for_each_other(tmp_path, monkeypatch):
+    """読み取りを続けたまま書き込みが確定し、その間に始めた読み取りも待たない。  pyfltr: allow-comment
+
+    2026-12-24、書き込みの確定と読み取りが待ち合い、担当の仕事が「database is locked」で失敗した。
+    """
+    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(subject, "READ_LOCK_WAIT_SECONDS", 0.0)
+    subject.record_credit_shortage("claude", 100.0)
+    with subject.allocation_database(tmp_path, write=False) as reader:
+        assert reader is not None
+        with subject.allocation_database(tmp_path, write=True) as db:
+            assert db is not None
+            db.execute("CREATE TABLE kept(value)")
+            assert subject.read_credit_shortage("claude") == 100.0
+        subject.record_credit_shortage("claude", 200.0)
+        assert subject.read_credit_shortage("claude") == 200.0
+        assert reader.execute("SELECT 1 FROM sqlite_schema WHERE name='kept'").fetchone() is None
+
+
+def _leave_unconverted(path):
+    """旧版が作ったDBと同じ記録の形へ戻す。  pyfltr: allow-comment"""
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete"
+
+
+def _journal_mode(path):
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        return db.execute("PRAGMA journal_mode").fetchone()[0]
+
+
+def test_existing_database_is_converted_when_no_reader_is_open(tmp_path, monkeypatch):
+    """既にあるDBは、読み手がいれば元の形のまま書き、いない時の書き込みで切り替える。  pyfltr: allow-comment"""
+    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    path = tmp_path / "usage-observations.sqlite3"
+    subject.record_credit_shortage("claude", 100.0)
+    _leave_unconverted(path)
+    with _open_reader(path, 1.0):
+        subject.record_credit_shortage("claude", 200.0)
+    assert _journal_mode(path) == "delete"
+    assert subject.read_credit_shortage("claude") == 200.0
+    subject.record_credit_shortage("claude", 300.0)
+    assert _journal_mode(path) == "wal"
+    assert subject.read_credit_shortage("claude") == 300.0
+
+
 @pytest.mark.parametrize("explicit_commit", [False, True])
 def test_best_effort_write_is_dropped_while_a_reader_is_open(tmp_path, monkeypatch, explicit_commit):
-    """できれば保存する記録は、読み取り中でcommitできなくても呼出元を失敗させず、書き残しも作らない。  pyfltr: allow-comment"""
+    """できれば保存する記録は、切り替え前のDBでcommitできなくても呼出元を失敗させず、何も残さない。  pyfltr: allow-comment"""
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     subject.record_credit_shortage("claude", 100.0)
     path = tmp_path / "usage-observations.sqlite3"
+    _leave_unconverted(path)
     with _open_reader(path, 0.3), subject.allocation_database(tmp_path, write=True, best_effort=True) as db:
         assert db is not None
         db.execute("CREATE TABLE dropped(value)")

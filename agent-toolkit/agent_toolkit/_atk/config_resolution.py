@@ -214,9 +214,6 @@ def allocation_kinds(engine: str) -> frozenset[str]:
 def allocation_with_reason(engine: str) -> tuple[frozenset[str], usage_permissions.Reason | None]:
     from agent_toolkit._atk import billing_connection
 
-    snapshot = _allocation_snapshot()
-    if snapshot is None:
-        return frozenset(), usage_permissions.Reason.PERMISSION_UNKNOWN
     try:
         profile = billing_connection.profile_for_launch(engine)
     except OSError, ValueError:
@@ -677,12 +674,12 @@ def _configured_connection_order(
     payg_mode: PaygMode | None,
 ) -> tuple[ConnectionKind, ...]:
     effective_mode = PAYG_MODE.get() if payg_mode is None else payg_mode
+    if effective_mode == "exclude":
+        return ("credits", "subscription") if role == "delegate" else ("subscription",)
     budget = payg_budget_status(engine)
     if effective_mode == "only":
         return ("payg",) if budget.allowed else ()
     if role in {"cli", "orchestrator"}:
-        if effective_mode == "exclude":
-            return ("subscription",)
         if orchestrator_prefer_payg is not None:
             prefer_payg = budget.allowed and orchestrator_prefer_payg
         else:
@@ -693,12 +690,8 @@ def _configured_connection_order(
             return ("payg", "subscription")
         return ("subscription", "payg") if budget.allowed else ("subscription",)
     if role == "orchestrate":
-        if effective_mode == "exclude":
-            return ("subscription",)
         return ("subscription", "payg") if budget.allowed else ("subscription",)
     base: tuple[ConnectionKind, ...] = ("credits", "subscription")
-    if effective_mode == "exclude":
-        return base
     return (*base, "payg") if budget.allowed else base
 
 
