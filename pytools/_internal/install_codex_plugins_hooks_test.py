@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import psutil
 import pytest
 from agent_toolkit._common import process_tree
 
@@ -50,6 +51,40 @@ for line in sys.stdin:
     assert child.poll() == 0
     assert child.stdout is not None and child.stdout.closed
     assert child.stdin is not None and child.stdin.closed
+
+
+@pytest.mark.windows
+def test_hooks_list_goes_on_when_app_server_exits_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_popen = subprocess.Popen
+
+    def popen(_argv: list[str], **kwargs: Any) -> subprocess.Popen[str]:
+        process = real_popen([sys.executable, "-c", "raise SystemExit(1)"], **kwargs)
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    assert _REAL_HOOKS_LIST() is None
+
+
+@pytest.mark.windows
+def test_hooks_list_stops_a_child_left_by_an_exited_app_server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    real_popen = subprocess.Popen
+    recorded = tmp_path / "pid"
+    child_code = """
+import pathlib, subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL)
+pathlib.Path(sys.argv[1]).write_text(str(child.pid))
+sys.stdin.readline()
+print("{}", flush=True)
+sys.stdin.read()
+"""
+
+    def popen(_argv: list[str], **kwargs: Any) -> subprocess.Popen[str]:
+        return real_popen([sys.executable, "-c", child_code, str(recorded)], **kwargs)
+
+    monkeypatch.setattr(install_codex_plugins, "_TIMEOUT", 5)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    assert _REAL_HOOKS_LIST() is None
+    assert not psutil.pid_exists(int(recorded.read_text(encoding="utf-8")))
 
 
 def test_hooks_list_reports_unreclaimed_app_server_instead_of_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
