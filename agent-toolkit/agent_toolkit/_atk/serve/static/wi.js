@@ -18,9 +18,15 @@ import {
   refreshCooldownDisplays, setDisplayMode
 } from "./wi_list_render.js";
 import {
-  closeDeleteDialog, closeDetailDialog, closeIdleDetailForNotification, enterDecision, enterEdit, enterUserComment,
-  reloadEditFromLatest, reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncPriorityButton
+  closeDeleteDialog, closeDetailDialog, closeIdleDetailForNotification, detailRead, reloadOpenDetailFromExternalChange,
+  restoreEntryFromUrl
 } from "./wi_detail.js";
+import {
+  enterDecision, enterEdit, enterUserComment, reloadEditFromLatest
+} from "./wi_detail_inputs.js";
+import {
+  syncPriorityButton
+} from "./wi_detail_view.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
   changeCreateKind, clearCreateTargetError, closeCreateDialog, createEntry, openCreateDialog, storeCreateDraft, updateCreateBranchChoices,
@@ -132,12 +138,12 @@ export function reloadFromExternalChange(trigger = 'resync', event = null) {
 async function reloadFromExternalChangeOnce(timing = {}) {
   // 通知用の既知集合の更新は表示に関わらないため待たず、取得の記録だけを同じ操作へ対応付ける。
   void refreshKnownEntries({notify: true, timing}).catch(() => {});
-  if (wiState.userListOperationPending) {
+  if (wiState.userListOperation) {
     wiState.externalListReloadPending = true;
     return;
   }
   await (loadTargetRepos({timing}));
-  if (wiState.userListOperationPending) {
+  if (wiState.userListOperation) {
     wiState.externalListReloadPending = true;
     return;
   }
@@ -380,7 +386,7 @@ async function init() {
   initializeApp();
   await initialization;
   // 初期取得中のユーザー操作で変わったURLを復元すると、回答保存中の詳細を再選択してしまう。
-  if (wiState.detailSessionGeneration === 0) await restoreEntryFromUrl();
+  if (!detailRead.used) await restoreEntryFromUrl();
 }
 
 registerScreen('wi', {init});

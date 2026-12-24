@@ -1,5 +1,5 @@
-import {orderedRepositories, readFailure} from "./common.js";
-import {recordUpdateSuccess, setUpdateError, setDisplayedReadError} from "./common.js";
+import {orderedRepositories} from "./common.js";
+import {createCurrentRead} from "./current_read.js";
 import {showPageNotifications} from "./wi_push.js";
 import {
   ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, entryKey, repositoryName, wiState
@@ -31,26 +31,22 @@ function captureListLoadingView() {
 }
 
 export function renderListLoading(view = captureListLoadingView()) {
-  view.indicator.hidden = !(wiState.listLoadingVisible || wiState.userListOperationPending || wiState.detailRequestPending);
-  view.list.setAttribute('aria-busy', String(wiState.listRequestPending || wiState.userListOperationPending));
+  view.indicator.hidden = !(wiState.listLoadingVisible || wiState.userListOperation || wiState.detailRequestPending);
+  view.list.setAttribute('aria-busy', String(Boolean(wiState.listRequestPending || wiState.userListOperation)));
   renderPagination(view);
 }
 
 export function beginUserListOperation() {
   // 一覧条件を変える操作が始まった時点で、それより前に始めた一覧取得の応答を無効にする。
   // 検索欄のデバウンス中も旧取得の一覧反映を防ぐため。
-  // 無効にした取得のendListRequestは世代不一致で何もしないので、その処理中表示もここで解く。
-  wiState.listRequestGeneration += 1;
-  wiState.listRequestPending = false;
-  wiState.listLoadingVisible = false;
-  wiState.userListOperationPending = true;
-  renderListLoading();
-  return ++wiState.userListOperationGeneration;
+  wiState.userListOperation = {};
+  listRead.leave();
+  return wiState.userListOperation;
 }
 
-export function endUserListOperation(generation) {
-  if (generation !== wiState.userListOperationGeneration) return;
-  wiState.userListOperationPending = false;
+export function endUserListOperation(operation) {
+  if (!isCurrentUserListOperation(operation)) return;
+  wiState.userListOperation = null;
   renderListLoading();
   if (wiState.externalListReloadPending) {
     wiState.externalListReloadPending = false;
@@ -58,26 +54,13 @@ export function endUserListOperation(generation) {
   }
 }
 
-export function isCurrentUserListOperation(generation) {
-  return generation === wiState.userListOperationGeneration;
+export function isCurrentUserListOperation(operation) {
+  return operation === wiState.userListOperation;
 }
 
 export function cancelSearchTimer() {
   if (wiState.searchTimer !== null) clearTimeout(wiState.searchTimer);
   wiState.searchTimer = null;
-}
-
-function beginListRequest(view, showLoading = true) {
-  wiState.listRequestPending = true;
-  wiState.listLoadingVisible = wiState.listLoadingVisible || showLoading;
-  renderListLoading(view);
-}
-
-function endListRequest(view, generation) {
-  if (generation !== wiState.listRequestGeneration) return;
-  wiState.listLoadingVisible = false;
-  wiState.listRequestPending = false;
-  renderListLoading(view);
 }
 
 export function renderPagination(view = captureListLoadingView()) {
@@ -86,7 +69,7 @@ export function renderPagination(view = captureListLoadingView()) {
   const page = wiState.pagination.page || wiState.currentPage;
   const pageCount = wiState.pagination.page_count || 1;
   status.textContent = `ページ ${page} / ${pageCount}（全${wiState.pagination.total_count}件）`;
-  const busy = wiState.listRequestPending || wiState.userListOperationPending;
+  const busy = Boolean(wiState.listRequestPending || wiState.userListOperation);
   for (const [button, unavailable] of [[previous, busy || page <= 1], [next, busy || page >= pageCount]]) {
     button.disabled = false;
     if (unavailable) button.setAttribute('aria-disabled', 'true');
@@ -97,7 +80,7 @@ export function renderPagination(view = captureListLoadingView()) {
 }
 
 export async function movePage(offset) {
-  if (wiState.listRequestPending || wiState.userListOperationPending) return;
+  if (wiState.listRequestPending || wiState.userListOperation) return;
   const targetPage = Math.min(
     Math.max(1, wiState.currentPage + offset),
     wiState.pagination.page_count || 1
@@ -131,9 +114,34 @@ export function applyPagination(payload) {
   };
 }
 
-let listScope;
 let countScope;
-let repoScope;
+
+const listRead = createCurrentRead({
+  screen: 'wi', key: 'list', message: 'WI一覧を取得できません。',
+  read: async (query, {signal, options}) => {
+    const lists = wiState.keptLists;
+    return {lists, payload: await api(`/api/entries?${query}`, {signal, timing: options.timing})};
+  },
+  show: ({lists, payload}) => {
+    resolveFailure('list');
+    showList(payload);
+    keepList(lists, listRead.target, payload);
+  },
+  refuse: error => {
+    wiState.pendingListAnnouncement = false;
+    setGlobalError(error.message, 'list');
+  },
+  beforeNotice: (_error, {options}) => {
+    // 失敗の後に表示できた一覧は、件数を伝える。 pyfltr: allow-comment
+    wiState.pendingListAnnouncement = true;
+    return keepClearButtonVisible(options.visibleClearOrigin);
+  },
+  onBusy: ({reading, options, queued}) => {
+    wiState.listRequestPending = reading;
+    wiState.listLoadingVisible = reading && Boolean(wiState.listLoadingVisible || options?.showLoading || queued?.showLoading);
+    renderListLoading();
+  }
+});
 
 function listViewportShift(control, scrollArea, margin = 0) {
   const bounds = control.getBoundingClientRect();
@@ -142,17 +150,18 @@ function listViewportShift(control, scrollArea, margin = 0) {
   return top < 0 ? Math.floor(top) : Math.max(0, Math.ceil(bounds.bottom + margin - viewport.bottom));
 }
 
-function reportTemporaryListError(visibleClearOrigin) {
+// 失敗の表示で下がった「条件を消す」を、表示の後に見える位置へ戻す処理を返す。 pyfltr: allow-comment
+function keepClearButtonVisible(visibleClearOrigin) {
   const origin = document.activeElement;
   const scrollArea = origin?.id === 'empty-clear-button' && origin.closest('.wi-screen-scroll');
-  const keepVisible = scrollArea && (origin === visibleClearOrigin || listViewportShift(origin, scrollArea) === 0);
-  setDisplayedReadError("wi", "list", "WI一覧を取得できません。", () => loadEntries({announce: true}));
-  if (keepVisible && document.activeElement === origin) {
+  if (!scrollArea || (origin !== visibleClearOrigin && listViewportShift(origin, scrollArea) !== 0)) return undefined;
+  return () => {
+    if (document.activeElement !== origin) return;
     const style = getComputedStyle(origin);
     const margin = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
     const shift = listViewportShift(origin, scrollArea, margin);
     if (shift) scrollArea.scrollBy({top: shift, behavior: 'instant'});
-  }
+  };
 }
 
 function countScopeOf(query) {
@@ -224,36 +233,21 @@ export async function prepareOtherLists() {
   }
 }
 
-export async function loadEntries({announce = false, showLoading = true, timing = {}, visibleClearOrigin = null} = {}) {
+export async function loadEntries({announce = false, showLoading = true, timing, visibleClearOrigin} = {}) {
   wiState.pendingListAnnouncement = wiState.pendingListAnnouncement || announce;
   const query = buildQuery(wiState.currentPage);
   if (countScope !== countScopeOf(query)) byId('wi-state-counts').hidden = true;
   countScope = countScopeOf(query);
-  if (listScope !== query.toString()) setUpdateError("wi", "list");
-  listScope = query.toString();
-  const generation = ++wiState.listRequestGeneration;
-  const lists = wiState.keptLists;
-  const loadingView = captureListLoadingView();
-  beginListRequest(loadingView, showLoading);
-  const pending = (async () => {
-    try {
-      const payload = await api(`/api/entries?${query.toString()}`, {timing});
-      if (generation !== wiState.listRequestGeneration) return wiState.entries;
-      recordUpdateSuccess("wi", "list");
-      resolveFailure('list');
-      showList(payload);
-      keepList(lists, query.toString(), payload);
-      return wiState.entries;
-    } catch (error) {
-      if (generation === wiState.listRequestGeneration) {
-        wiState.pendingListAnnouncement = false;
-        if (readFailure(error.status) !== "temporary") setGlobalError(error.message, 'list');
-        else reportTemporaryListError(visibleClearOrigin);
-      }
-      return wiState.entries;
-    }
-  })();
-  return pending.finally(() => endListRequest(loadingView, generation));
+  const target = query.toString();
+  const options = {timing, visibleClearOrigin, ...(showLoading ? {showLoading} : {})};
+  await (listRead.target === target ? listRead.refresh(options) : listRead.open(target, options));
+  return wiState.entries;
+}
+
+// 操作の結果を一覧に出す。操作の前に始めた取得の応答は使わない。 pyfltr: allow-comment
+export function loadEntriesAfterChange(options) {
+  listRead.outdate();
+  return loadEntries(options);
 }
 
 export function syncNotificationButton() {
@@ -261,19 +255,21 @@ export function syncNotificationButton() {
   button.hidden = typeof Notification === 'undefined' || Notification.permission !== 'default';
 }
 
+const noticesRead = createCurrentRead({
+  target: 'notices',
+  // 通知の対象は新規の処理待ち項目だけのため、未終了の項目に限って取得する。全状態の一覧は数MBに及び、
+  // 変更通知のたびに取得すると参照の実行枠を占めて画面の操作を待たせる。
+  read: (_target, {signal, options}) => api('/api/uwi-notices', {signal, timing: options.timing}),
+  show: (payload, {options}) => updateKnownEntries(payload, Boolean(options.notify))
+});
+
+export async function refreshKnownEntries({notify = false, timing} = {}) {
+  const {error} = await noticesRead.refresh({timing, ...(notify ? {notify} : {})});
+  if (error) throw error;
+}
+
 // 既知集合はファイル名（スレッド形式のUWIは投稿の鍵も）で持ち、削除後の同名の再登録を通知しない。 pyfltr: allow-comment
-export async function refreshKnownEntries({notify = false, timing = {}} = {}) {
-  const generation = ++wiState.knownEntryRequestGeneration;
-  let payload;
-  try {
-    // 通知の対象は新規の処理待ち項目だけのため、未終了の項目に限って取得する。全状態の一覧は数MBに及び、
-    // 変更通知のたびに取得すると参照の実行枠を占めて画面の操作を待たせる。
-    payload = await (api('/api/uwi-notices', {timing}));
-  } catch (error) {
-    if (generation !== wiState.knownEntryRequestGeneration) return;
-    throw error;
-  }
-  if (generation !== wiState.knownEntryRequestGeneration) return;
+async function updateKnownEntries(payload, notify) {
   const rows = Array.isArray(payload.entries) ? payload.entries : [];
   const warnings = payload.warnings ?? [];
   const dirs = new Set(warnings.filter(w => w.unreadable_directory).map(w => w.unreadable_directory));
@@ -367,18 +363,18 @@ function renderBranchFilter() {
   replaceOptions(select, registered ? branches : [], 'all');
 }
 
-export async function loadBranchRegistry({timing = {}} = {}) {
-  try {
-    const payload = await api('/api/branches', {timing});
-    setUpdateError("wi", "branches");
+const branchesRead = createCurrentRead({
+  screen: 'wi', key: 'branches', message: 'ブランチ候補を取得できません。', target: 'branches',
+  read: (_target, {signal, options}) => api('/api/branches', {signal, timing: options.timing}),
+  show: payload => {
     wiState.branchRegistry = payload.repositories ?? {};
     renderBranchFilter();
     updateCreateBranchChoices();
-    return true;
-  } catch (error) {
-    setDisplayedReadError("wi", "branches", "ブランチ候補を取得できません。", loadBranchRegistry);
-    return false;
   }
+});
+
+export function loadBranchRegistry({timing} = {}) {
+  return branchesRead.refresh({timing});
 }
 
 function renderCreateRepoOptions({registered_repos = [], repo_names = {}}) {
@@ -389,18 +385,12 @@ function renderCreateRepoOptions({registered_repos = [], repo_names = {}}) {
 
 document.addEventListener("atk-repository-order", () => void loadTargetRepos());
 
-export async function loadTargetRepos({timing = {}} = {}) {
-  const generation = ++wiState.targetRepoRequestGeneration;
-  const requestedState = byId('state-filter').value;
-  const scope = requestedState;
-  if (repoScope !== scope) setUpdateError("wi", "repos");
-  repoScope = scope;
-  try {
-    const status = encodeURIComponent(requestedState);
-    const payload = await (api(`/api/repos?status=${status}`, {timing}));
-    if (generation !== wiState.targetRepoRequestGeneration) return false;
+const reposRead = createCurrentRead({
+  screen: 'wi', key: 'repos', message: 'リポジトリ候補を取得できません。',
+  read: (state, {signal, options}) => api(`/api/repos?status=${encodeURIComponent(state)}`, {signal, timing: options.timing}),
+  show: payload => {
     renderCreateRepoOptions(payload);
-    if (byId('state-filter').value !== requestedState) return false;
+    if (byId('state-filter').value !== reposRead.target) return false;
     const repos = Array.isArray(payload.repos) ? payload.repos : [];
     wiState.repoNames = payload.repo_names ?? {};
     wiState.repoCandidates = repos;
@@ -410,18 +400,17 @@ export async function loadTargetRepos({timing = {}} = {}) {
       for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);
       return labels.map((label, i) => counts.get(label) > 1 ? values[i] : label);
     });
-    setUpdateError("wi", "repos");
     refreshRepositoryDisplays();
     return true;
-  } catch (error) {
-    const isCurrent = generation === wiState.targetRepoRequestGeneration &&
-      byId('state-filter').value === requestedState;
-    if (isCurrent) setDisplayedReadError("wi", "repos", "リポジトリ候補を取得できません。", loadTargetRepos);
-    return isCurrent;
   }
+});
+
+export function loadTargetRepos({timing} = {}) {
+  const state = byId('state-filter').value;
+  return reposRead.target === state ? reposRead.refresh({timing}) : reposRead.open(state, {timing});
 }
 
-export async function clearFilters({timing = {}, mode = 'normal'} = {}) {
+export async function clearFilters({timing, mode = 'normal'} = {}) {
   const origin = document.activeElement;
   const scrollArea = origin?.id === 'empty-clear-button' && origin.closest('.wi-screen-scroll');
   const visibleClearOrigin = scrollArea && listViewportShift(origin, scrollArea) === 0 ? origin : null;

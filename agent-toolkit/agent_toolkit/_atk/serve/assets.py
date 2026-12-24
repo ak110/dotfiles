@@ -72,6 +72,7 @@ SCRIPTS = {
     for filename in (
         "shell.js",
         "common.js",
+        "current_read.js",
         "write_request.js",
         "copy_button.js",
         "confirm_dialog.js",
@@ -86,6 +87,8 @@ SCRIPTS = {
         "wi_metadata.js",
         "wi_drafts.js",
         "wi_detail.js",
+        "wi_detail_view.js",
+        "wi_detail_inputs.js",
         "wi_detail_controls.js",
         "wi_reference.js",
         "wi_waiting.js",

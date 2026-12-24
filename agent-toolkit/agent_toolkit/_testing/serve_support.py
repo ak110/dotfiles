@@ -92,6 +92,8 @@ def _run_node_ui(scenario: str, *, environment: typing.Mapping[str, str] | None 
         + _module_body(assets.SCRIPTS["common.js"])
         + "\n"
         + _module_body(assets.SCRIPTS["write_request.js"])
+        + "\n"
+        + _module_body(assets.SCRIPTS["current_read.js"])
         + "\nfunction registerScreen() {}\n"
         + f"const {{{reference_exports}}} = (() => {{\n"
         + _module_body(assets.SCRIPTS["wi_reference.js"])
@@ -114,6 +116,8 @@ def _run_node_ui(scenario: str, *, environment: typing.Mapping[str, str] | None 
                 "wi_metadata.js",
                 "wi_drafts.js",
                 "wi_detail.js",
+                "wi_detail_view.js",
+                "wi_detail_inputs.js",
                 "wi_detail_controls.js",
                 "wi_waiting.js",
                 "wi_mutations.js",

@@ -1,4 +1,5 @@
-import {SERVE_HOST, formatDisplayTime, identifierElement, recordUpdateSuccess, recoverRead, setDisplayedReadError, setUpdateError, textWithIdentifiers} from "./common.js";
+import {SERVE_HOST, formatDisplayTime, identifierElement, recoverRead, setUpdateError, textWithIdentifiers} from "./common.js";
+import {createCurrentRead} from "./current_read.js";
 import {registerScreen} from "./shell.js";
 import "./process_loop_drain.js";
 import {failDirectives, refreshDirectives, showDirectivesCount} from "./process_loop_directives.js";
@@ -29,8 +30,6 @@ const statusAtText = document.getElementById("process-loop-status-at");
 const SUPERVISOR_STOPPED = "スーパーバイザーの停止";
 let lastOrchestrator = null;
 let statusHost = null;
-let statusPending = false;
-let statusChanged = false;
 let statusAt = null;
 let sampleTime = null;
 let sampleUnavailable = false;
@@ -87,16 +86,16 @@ function selectPlace(host) {
   view.switching ??= {selection: view.selected};
   view.selected = host;
   placeSelect.value = host;
-  if (statusPending) statusChanged = true;
   if (host === view.wanted) {
     restorePlace();
+    void statusRead.open(host);
     return;
   }
   const data = keptFor("status", host);
   if (data) {
     endSwitching();
     applyStatus({...data, places: lastStatus?.places ?? data.places}, true);
-    if (!statusPending) void refreshStatus();
+    void statusRead.open(host);
     return;
   }
   statusAtText.hidden = true;
@@ -105,7 +104,7 @@ function selectPlace(host) {
   scroller.setAttribute("aria-busy", "true");
   showDirectivesCount();
   document.dispatchEvent(new CustomEvent("atk-loop-place", {detail: {switching: true}}));
-  if (!statusPending) void refreshStatus();
+  void statusRead.open(host);
 }
 placeSelect.addEventListener("change", () => selectPlace(placeSelect.value));
 
@@ -232,40 +231,36 @@ function applyStatus(data, switched) {
   const previous = view.wanted;
   view.wanted = host;
   followHost(host, previous);
-  void refreshReports(host);
-  void refreshDirectives(host);
-  void refreshRepositories(host);
+  refreshReports(host);
+  refreshDirectives(host);
+  refreshRepositories(host);
   prepareOtherPlaces();
 }
 
-async function refreshStatus() {
-  if (statusPending || document.hidden) return;
-  statusPending = true;
-  const requested = view.selected;
-  try {
-    const response = await recoverRead(SCREEN, placeUrl("status", requested));
+const statusRead = createCurrentRead({
+  screen: SCREEN, key: "status", message: error => error.message, target: null,
+  // pyfltr: allow-comment 選んだ場所が止まると、開いた時の場所でなくサーバーが選ぶ場所へ戻る。
+  read: async (_target, {signal, opening}) => {
+    const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {signal, fresh: !opening});
     if (!response.ok) throw new Error(`オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
-    const data = await response.json();
-    // pyfltr: allow-comment 応答を待つ間に別の場所が選ばれたら、前の場所の応答は使わない。
-    if (requested !== view.selected) {
-      statusChanged = true;
-      return;
-    }
+    return response.json();
+  },
+  show: data => {
     if (view.selected !== null && view.selected !== (data.host ?? "")) view.selected = null;
     const switched = view.switching !== null;
     if (switched) endSwitching();
     kept.set(`status ${data.host ?? ""}`, data);
     applyStatus(data, switched);
-    recordUpdateSuccess(SCREEN, "status");
-  } catch (error) {
-    if (requested !== view.selected) return;
-    if (view.switching) {
-      view.selected = view.switching.selection;
-      const name = view.names.get(requested);
-      restorePlace();
-      setUpdateError(SCREEN, "place", `${name}へ切り替えられません。${error.message}`, () => selectPlace(requested));
-      return;
-    }
+  },
+  failureKind: () => view.switching ? "restricted" : "temporary",
+  refuse: error => {
+    const requested = view.selected;
+    view.selected = view.switching.selection;
+    const name = view.names.get(requested);
+    restorePlace();
+    setUpdateError(SCREEN, "place", `${name}へ切り替えられません。${error.message}`, () => selectPlace(requested));
+  },
+  beforeNotice: () => {
     showSampleTime(true);
     // pyfltr: allow-comment 場所の一覧が残る間は、選択表示と違う場所の発話を採らない。
     if (!view.names.size) view.wanted = null;
@@ -273,20 +268,17 @@ async function refreshStatus() {
     failDirectives();
     repositoriesUnavailable("");
     loadIfEmpty();
-    setDisplayedReadError(SCREEN, "status", error.message, refreshStatus);
-  } finally {
-    statusPending = false;
-    if (statusChanged) {
-      statusChanged = false;
-      void refreshStatus();
-    }
-  }
+  },
+});
+
+function refreshStatus() {
+  if (!document.hidden) void statusRead.refresh();
 }
 
 let updatedAt = 0;
 function update() {
   updatedAt = Date.now();
-  void refreshStatus();
+  refreshStatus();
   void refresh();
 }
 
@@ -307,7 +299,7 @@ document.addEventListener("atk-observation", ({detail}) => {
   if (detail.kind === "resync") {
     if (view.wanted === null) return;
     // pyfltr: allow-comment 購読が切れていた間の変更は知らせが届いていないため、手元の内容を取り直す。
-    void refreshRepositories(view.wanted, true);
+    refreshRepositories(view.wanted, true);
     for (const host of view.names.keys()) {
       if (host !== view.wanted) for (const kind of KEPT_KINDS) void prepare(kind, host, {fresh: true});
     }
@@ -315,17 +307,16 @@ document.addEventListener("atk-observation", ({detail}) => {
   }
   const kind = OBSERVED[detail.kind];
   if (kind && detail.host !== undefined && detail.host !== view.wanted && view.names.has(detail.host)) {
+    // pyfltr: allow-comment 切り替えの応答を待っている場所の変更は、その応答の後に読み直す。
+    if (kind === "status" && view.switching && detail.host === view.selected) refreshStatus();
     void prepare(kind, detail.host, {fresh: true});
     return;
   }
   if (detail.kind === "loop-log") void refresh();
-  if (kind === "reports") void refreshReports(view.wanted);
-  if (kind === "directives") void refreshDirectives(view.wanted);
-  if (kind === "repositories" && view.wanted !== null) void refreshRepositories(view.wanted, true);
-  if (kind === "status") {
-    if (statusPending) statusChanged = true;
-    else void refreshStatus();
-  }
+  if (kind === "reports") refreshReports(view.wanted);
+  if (kind === "directives") refreshDirectives(view.wanted);
+  if (kind === "repositories" && view.wanted !== null) refreshRepositories(view.wanted, true);
+  if (kind === "status") refreshStatus();
 });
 window.addEventListener("popstate", restoreTabFromUrl);
 registerScreen(SCREEN, {init: () => {

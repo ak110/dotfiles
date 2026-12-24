@@ -206,7 +206,7 @@ function remoteState(host, engine) {
   if (!host) return "ready";
   const entry = remoteEntries.get(host);
   if (!entry) return hostListFailed ? "unknown" : "loading";
-  if (entry.pending || !entry.generation) return "loading";
+  if (entry.pending || !entry.received) return "loading";
   const value = entry.values[engine];
   return entry.failed.has(engine) || !(value && value.end > Date.now()) ? "failed" : "ready";
 }
@@ -227,7 +227,7 @@ function makeRemoteEntry(host) {
     view.querySelector(`[data-payg-engine="${engine}"] .payg-remote-statuses`).append(status);
     statuses[engine] = status;
   }
-  return {host, statuses, values: {}, accounts: {}, pending: false, generation: 0, failed: new Set(), legacy: false, error: ""};
+  return {host, statuses, values: {}, accounts: {}, pending: false, received: false, failed: new Set(), legacy: false, error: ""};
 }
 
 function renderRemoteStatus(entry, now = Date.now()) {
@@ -242,7 +242,7 @@ function renderRemoteStatus(entry, now = Date.now()) {
       text = !current && Object.keys(entry.values).length ? `${entry.host}の従量課金を取得中` : "";
     } else if (entry.failed.has(engine)) {
       text = `${entry.host}の従量課金の額を取得できません。${reason}${action}`;
-    } else if (entry.generation && !failed && !current && !entry.values[engine]?.weekMismatch) {
+    } else if (entry.received && !failed && !current && !entry.values[engine]?.weekMismatch) {
       text = `${entry.host}の今週の値がありません。`;
     }
     status.textContent = text;
@@ -284,7 +284,6 @@ export function updateRemotePaygHosts(hosts, snapshots) {
   const names = orderedHosts(hosts).slice(1);
   for (const [host, entry] of remoteEntries) {
     if (!names.includes(host)) {
-      entry.generation++;
       for (const status of Object.values(entry.statuses)) status.remove();
       remoteEntries.delete(host);
     }
@@ -302,7 +301,7 @@ export function updateRemotePaygHosts(hosts, snapshots) {
     const sample = snapshots?.[host];
     entry.pending = !sample || sample.pending;
     if (entry.pending) continue;
-    entry.generation++;
+    entry.received = true;
     entry.legacy = Boolean(sample.legacy);
     entry.error = entry.legacy ? "" : sample.error ?? "";
     acceptRemote(entry, sample, Object.keys(engines));

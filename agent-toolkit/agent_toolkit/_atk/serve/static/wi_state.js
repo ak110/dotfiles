@@ -28,17 +28,11 @@ export const FRONTMATTER_EXCLUDED_KEYS = new Set(['type', 'origin_session', 'ori
 export const wiState = {
   entries: [],
   currentEntry: null,
-  detailOrigin: null,
   detailOriginKey: '',
-  detailRequestGeneration: 0,
-  detailSessionGeneration: 0,
-  listRequestGeneration: 0,
-  targetRepoRequestGeneration: 0,
   // 系統を登録したrepositoryの識別子から`{branches, default_branch}`への対応。系統を登録しなければ空。
   branchRegistry: {},
   repoCandidates: [],
   repoNames: null,
-  knownEntryRequestGeneration: 0,
   // 通常表示と判断待ちの1ページ目の直前の応答。クエリ文字列で引き、切り替えた瞬間に表示する。 pyfltr: allow-comment
   keptLists: new Map(),
   listLoadingVisible: false,
@@ -46,16 +40,14 @@ export const wiState = {
   detailRequestPending: false,
   // 詳細を取得中の行の項目ごとの件数。取得中に一覧を描き直しても、新しい行へ取得中の表示を引き継ぐ。 pyfltr: allow-comment
   detailPendingKeys: new Map(),
-  userListOperationGeneration: 0,
-  userListOperationPending: false,
+  // 一覧の条件を変える操作のうち、まだ終えていない最後のもの。なければ`null`。 pyfltr: allow-comment
+  userListOperation: null,
   externalListReloadPending: false,
   pendingListAnnouncement: false,
   detailRefreshRequired: false,
   unconfirmedDetailSave: null,
   // 詳細から送信し、応答を待っている変更操作。項目のファイル名から、押したボタンと操作の名前への対応。 pyfltr: allow-comment
   detailMutations: new Map(),
-  // 開いている詳細の再読込を、操作の応答か詳細の取得を待つ間、保留したか。 pyfltr: allow-comment
-  detailReloadDeferred: false,
   deleteDialogEntrySnapshot: '',
   searchTimer: null,
   searchComposing: false,

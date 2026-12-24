@@ -1,4 +1,5 @@
 import {identifierElement, orderedRepositories, repositoryShortName} from "./common.js";
+import {createCurrentRead} from "./current_read.js";
 import {READING, UNKNOWN, keptFor, readPlace, tabTops} from "./process_loop_places.js";
 
 // pyfltr: allow-comment ワークアイテム画面の一覧の上にある件数（wi_list.js）と同じ名前・順・数え方にする。並びはindex.htmlの表の列と合わせる。
@@ -7,8 +8,6 @@ const LANE_STATE_LABELS = {"担当が動作中": "動作中"};
 const repositoriesState = document.getElementById("process-loop-repositories-state");
 const repositoryTable = document.getElementById("process-loop-repositories");
 const repositoryRows = document.getElementById("process-loop-repositories-body");
-let repositoriesHost = null;
-let repositoriesRead = new AbortController();
 let repositoriesKey = null;
 let repositoriesCurrent = false;
 
@@ -85,30 +84,32 @@ function applyRepositories(data) {
   renderRepositories(data.repositories);
 }
 
-// pyfltr: allow-comment 件数はserveが集計し、変わった時に知らせる（changed）。知らせのない更新では、読めていない時だけ読む。
-export async function refreshRepositories(host, changed = false) {
-  if (repositoriesHost !== host) {
-    repositoriesRead.abort();
-    repositoriesRead = new AbortController();
-    repositoriesHost = host;
-    repositoriesKey = null;
-    repositoriesCurrent = false;
-    tabTops.repositories = 0;
-    const data = keptFor("repositories", host);
-    if (data) applyRepositories(data);
-    else {
-      repositoryTable.hidden = true;
-      repositoriesState.hidden = false;
-      repositoriesState.textContent = READING;
-    }
-  } else if (repositoriesCurrent && !changed) return;
-  const {signal} = repositoriesRead;
-  try {
-    const data = await readPlace("repositories", host, {signal, fresh: changed});
-    if (signal.aborted || data.state === "reading") return;
+const repositoriesRead = createCurrentRead({
+  // pyfltr: allow-comment 知らせがなければ読み直さないため、裏で先に読んでいる応答に相乗りせず、最新を読む。
+  read: (host, {signal}) => readPlace("repositories", host, {signal, fresh: true}),
+  show: data => {
+    if (data.state === "reading") return;
     repositoriesCurrent = true;
     applyRepositories(data);
-  } catch {
-    if (!signal.aborted) repositoriesUnavailable(host);
+  },
+  refuse: () => repositoriesUnavailable(repositoriesRead.target),
+});
+
+// pyfltr: allow-comment 件数はserveが集計し、変わった時に知らせる（changed）。知らせのない更新では、読めていない時だけ読む。
+export function refreshRepositories(host, changed = false) {
+  if (repositoriesRead.target === host) {
+    if (changed || !(repositoriesCurrent || repositoriesRead.reading)) void repositoriesRead.refresh();
+    return;
   }
+  repositoriesKey = null;
+  repositoriesCurrent = false;
+  tabTops.repositories = 0;
+  const data = keptFor("repositories", host);
+  if (data) applyRepositories(data);
+  else {
+    repositoryTable.hidden = true;
+    repositoriesState.hidden = false;
+    repositoriesState.textContent = READING;
+  }
+  void repositoriesRead.open(host);
 }

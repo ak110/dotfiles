@@ -26,6 +26,7 @@ export const kept = new Map();
 export const KEPT_KINDS = ["status", "reports", "directives", "repositories", "transcript"];
 export const keptFor = (kind, host) => kept.get(`${kind} ${host}`);
 
+// pyfltr: allow-comment 場所を開く時は、裏で先に読んでいる応答（prepare）に相乗りして待ちを減らす。その間の変更は、読み直し（fresh）が受け取る。
 export async function readPlace(kind, host, options = {}) {
   const response = await recoverRead(SCREEN, placeUrl(kind, host), options);
   const data = await response.json();
@@ -79,13 +80,13 @@ export function placeUrl(path, host) {
   return `${BASE_PATH}/api/process-loop/${path}${host === null ? "" : `?${new URLSearchParams({place: host})}`}`;
 }
 
-export async function fetchPage(cursor, {limit = PAGE_SIZE, after, host = "", place = view.wanted ?? view.selected, signal} = {}) {
+export async function fetchPage(cursor, {limit = PAGE_SIZE, after, host = "", place = view.wanted ?? view.selected, ...options} = {}) {
   const query = new URLSearchParams({limit: String(limit)});
   if (cursor) query.set("before", cursor);
   if (cursor) query.set("host", host);
   if (after) query.set("after", after.join(":"));
   if (place !== null) query.set("place", place);
-  const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`, {signal});
+  const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`, options);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(body?.error ?? `オーケストレーターの発話を取得できません（HTTP ${response.status}）。`);

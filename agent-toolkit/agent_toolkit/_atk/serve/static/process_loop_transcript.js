@@ -1,4 +1,5 @@
-import {formatDisplayTime, recordUpdateSuccess, setDisplayedReadError, setUpdateError} from "./common.js";
+import {formatDisplayTime} from "./common.js";
+import {createCurrentRead} from "./current_read.js";
 import {PAGE_SIZE, REFRESH_SIZE, SCREEN, fetchPage, keepTranscript, keptFor, tabTops, view} from "./process_loop_places.js";
 import {renderSessionEvent} from "./session_event.js";
 
@@ -9,17 +10,12 @@ const FOLLOW_TAIL_PX = 48;
 // 先頭からこの距離以内まで読み進めたら、古いページを読み足す。  // pyfltr: allow-comment
 const LOAD_AHEAD_PX = 400;
 let before = null;
-let loading = false;
-let generation = 0;
 let rendered = 0;
 let newest = null;
 // pyfltr: allow-comment 表示中の発話を読んだホスト（serveのホストは空文字列）。発話の位置とbeforeはこのホストの記録の中の位置である。
 let shownHost = null;
 // pyfltr: allow-comment 読みたいホストと違うホストの応答が続いた時は、すぐの読み直しを1回に限り、以降は10秒ごとの更新で読み直す。
 let mismatchRetried = false;
-// pyfltr: allow-comment 同じURLの読み取りは進行中の応答を共有するため、ホストが替わったら旧ホストへの読み取りを中止して新しい要求を出す。
-let pageReads = new AbortController();
-let refreshing = false;
 // 最新の発話へ追従しているか。状況欄や通知の表示で発話の欄の高さが変わっても、ユーザーが上へ戻すまで追従を保つ。  // pyfltr: allow-comment
 let followingTail = true;
 let lastScrollTop = 0;
@@ -76,10 +72,6 @@ function renderEvents(events) {
   return fragment;
 }
 
-function showPage(page) {
-  before = page.before;
-}
-
 // pyfltr: allow-comment 旧ホストの発話を新しいホストのものと読めないよう、読み直しの間は旧ホストの発話を外して読み込み中と示す。
 function showSwitching(host) {
   shownHost = null;
@@ -98,18 +90,13 @@ function showSwitching(host) {
 
 function switchHost(host) {
   mismatchRetried = false;
-  pageReads.abort();
-  pageReads = new AbortController();
   const page = keptFor("transcript", host);
   if (!page) {
     showSwitching(host);
-    void loadLatest();
+    loadLatest();
     return;
   }
-  generation += 1;
-  setUpdateError(SCREEN, "older");
-  loading = refreshing = false;
-  transcript.removeAttribute("aria-busy");
+  latestRead.leave();
   showLatest(page);
   loadOlderNearTop();
   void refresh();
@@ -129,47 +116,44 @@ function showLatest(page) {
     empty.textContent = "オーケストレーターの発話はまだありません。";
     transcript.append(empty);
   }
-  showPage(page);
+  before = page.before;
   shownHost = page.host ?? "";
+  olderRead.adopt(shownHost);
+  tailRead.adopt(shownHost);
   newest = page.events.at(-1)?.position ?? null;
   followingTail = true;
   tabTops.log = 0;
   followTail();
 }
 
-async function loadLatest() {
-  const current = ++generation;
-  // pyfltr: allow-comment 前の表示の続きを読む再取得を残すと、読み直した発話へ重ねて足す。
-  setUpdateError(SCREEN, "older");
-  loading = true;
-  refreshing = false;
-  transcript.setAttribute("aria-busy", "true");
-  try {
-    const page = await fetchPage(null, {signal: pageReads.signal});
-    if (current !== generation) return;
+const latestRead = createCurrentRead({
+  screen: SCREEN, key: "transcript", message: error => error.message,
+  read: (_target, {signal, opening}) => fetchPage(null, {signal, fresh: !opening}),
+  show: page => {
     // pyfltr: allow-comment 状況欄が示すホストと違うホストの応答は採らず、読み直し中の表示のまま読みたいホストで読み直す。
     if (!acceptable(page)) {
       showSwitching(view.wanted);
-      if (!mismatchRetried) {
-        mismatchRetried = true;
-        queueMicrotask(() => void loadLatest());
-      }
+      if (mismatchRetried) return;
+      mismatchRetried = true;
+      void latestRead.refresh();
       return;
     }
     mismatchRetried = false;
     keepTranscript(page.host ?? "", page);
     showLatest(page);
-    recordUpdateSuccess(SCREEN, "transcript");
-  } catch (error) {
-    if (current === generation) setDisplayedReadError(SCREEN, "transcript", error.message, loadLatest);
-    return;
-  } finally {
-    if (current === generation) {
-      loading = false;
-      transcript.removeAttribute("aria-busy");
-    }
-  }
-  loadOlderNearTop();
+    loadOlderNearTop();
+  },
+  onBusy: ({reading}) => {
+    if (reading) transcript.setAttribute("aria-busy", "true");
+    else transcript.removeAttribute("aria-busy");
+  },
+});
+
+function loadLatest() {
+  // pyfltr: allow-comment 前の表示の続きを読む取得を残すと、読み直した発話へ重ねて足す。
+  olderRead.leave();
+  tailRead.leave();
+  void latestRead.open("latest");
 }
 
 // pyfltr: allow-comment 表示中のホストへ足せない応答なら真を返す。表示するホストが替わっていれば、新しいホストの発話へ替える。
@@ -180,54 +164,32 @@ function leavesShownHost(page) {
   return true;
 }
 
-async function loadOlder() {
-  const current = generation;
-  let page;
-  loading = true;
-  try {
-    page = await fetchPage(before, {host: shownHost, signal: pageReads.signal});
-  } catch (error) {
-    if (current === generation) {
-      loading = false;
-      setDisplayedReadError(SCREEN, "older", error.message, loadOlder);
-    }
-    return;
-  }
-  if (current !== generation) return;
-  loading = false;
-  if (leavesShownHost(page)) return;
-  // 足した分だけ下へずらし、読んでいる発話を画面の同じ位置に保つ。  // pyfltr: allow-comment
-  if (transcript.hidden) return;
-  const height = scroller.scrollHeight;
-  transcript.prepend(renderEvents(page.events));
-  scroller.scrollTop += scroller.scrollHeight - height;
-  showPage(page);
-  recordUpdateSuccess(SCREEN, "older");
-  loadOlderNearTop();
-}
+const olderRead = createCurrentRead({
+  screen: SCREEN, key: "older", message: error => error.message,
+  read: (_target, {signal}) => fetchPage(before, {host: shownHost, signal, fresh: true}),
+  show: page => {
+    if (leavesShownHost(page) || transcript.hidden) return;
+    // 足した分だけ下へずらし、読んでいる発話を画面の同じ位置に保つ。  // pyfltr: allow-comment
+    const height = scroller.scrollHeight;
+    transcript.prepend(renderEvents(page.events));
+    scroller.scrollTop += scroller.scrollHeight - height;
+    before = page.before;
+    if (needsOlder()) void olderRead.refresh();
+  },
+});
 
-export async function refresh() {
-  if (loading || refreshing || document.hidden) return;
-  // pyfltr: allow-comment 読みたいホストの応答をまだ採れていなければ、差分でなく最新のページから読み直す。
-  if (shownHost === null) {
-    void loadLatest();
-    return;
-  }
-  const current = generation;
-  refreshing = true;
-  try {
-    const page = await fetchPage(null, {limit: REFRESH_SIZE, after: newest, signal: pageReads.signal});
-    if (current !== generation || loading) return;
+const tailRead = createCurrentRead({
+  screen: SCREEN, key: "refresh", message: error => error.message,
+  read: (_target, {signal}) => fetchPage(null, {limit: REFRESH_SIZE, after: newest, signal, fresh: true}),
+  show: page => {
     if (leavesShownHost(page)) return;
-    // pyfltr: allow-comment 新しい発話が無くても取得は成功しているため、前の失敗の表示を消す。
-    recordUpdateSuccess(SCREEN, "refresh");
     const fresh = page.events;
     if (!fresh.length) return;
     // 空の表示から初めて発話が届いた時と、前回から読み足しの件数を超えて増えた時は、  // pyfltr: allow-comment
     // 初回と同じく最新のページから読み直し、古い側を読む位置を保存する。  // pyfltr: allow-comment
     if (newest && !page.joined && !followingTail) return;
     if (!newest || !page.joined) {
-      void loadLatest();
+      loadLatest();
       return;
     }
     transcript.querySelector(":scope > .empty-state")?.remove();
@@ -235,11 +197,17 @@ export async function refresh() {
     keepTranscript(shownHost, page);
     newest = fresh.at(-1).position;
     if (followingTail) followTail();
-  } catch (error) {
-    if (current === generation) setDisplayedReadError(SCREEN, "refresh", error.message, refresh);
-  } finally {
-    if (current === generation) refreshing = false;
-  }
+  },
+});
+
+export async function refresh() {
+  if (document.hidden) return;
+  // pyfltr: allow-comment 最新のページを読んでいる間に届いた求めは、そのページを表示した後の差分として読む。
+  while (latestRead.reading) await latestRead.settled();
+  if (shownHost !== null) void tailRead.refresh();
+  // pyfltr: allow-comment 読みたいホストの応答をまだ採れていなければ、差分でなく最新のページから読み直す。
+  else if (latestRead.target) void latestRead.refresh();
+  else loadLatest();
 }
 
 export function keepTail() {
@@ -252,7 +220,7 @@ export function followHost(host, previous) {
 }
 
 export function loadIfEmpty() {
-  if (shownHost === null && !loading) void loadLatest();
+  if (shownHost === null && !latestRead.reading) void refresh();
 }
 
 function followTail() {
@@ -270,9 +238,12 @@ function trackTail() {
   lastScrollTop = scroller.scrollTop;
 }
 
+function needsOlder() {
+  return !transcript.hidden && before && document.body.dataset.screen === SCREEN && scroller.scrollTop <= LOAD_AHEAD_PX;
+}
+
 export function loadOlderNearTop() {
-  if (transcript.hidden || loading || !before || document.body.dataset.screen !== SCREEN) return;
-  if (scroller.scrollTop <= LOAD_AHEAD_PX) void loadOlder();
+  if (needsOlder() && !olderRead.reading) void olderRead.refresh();
 }
 
 scroller.addEventListener("scroll", trackTail, {passive: true});

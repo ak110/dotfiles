@@ -1,8 +1,9 @@
 import {bindSearchScopeTooltip, readFailure} from "./common.js";
 import {
   BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
-  resyncWhenVisible, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
+  resyncWhenVisible, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery
 } from "./common.js";
+import {createCurrentRead, responseFailure} from "./current_read.js";
 import {createPlanPreview} from "./plans_preview.js";
 import {registerScreen} from "./shell.js";
 
@@ -10,9 +11,6 @@ import {registerScreen} from "./shell.js";
 // ホスト名 -> 保存元ID -> {portable_root, home, os_type, os_name}。旧単一root形式の
 // {root, home, os_type, os_name}も受理し、保存元IDは画面へ表示しない。
 let ROOT_DIRS = {};
-// `host_info_update`受信のたびに加算するカウンタ。`refreshHostInfo`がfetch中に発生した
-// SSE更新を検出し、古いスナップショットで新しい状態を上書きしないようにするために使う。
-let hostInfoEventCounter = 0;
 
 let files = [];
 let listLoaded = false;
@@ -260,19 +258,26 @@ function setupSentinelObserver() {
   sentinelObserver.observe(sentinel);
 }
 
-async function refreshFiles(timing = {}) {
-  try {
-    const res = await timedFetch("plans", BASE_PATH + "/api/plans/files", {fresh: true}, timing);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    files = await res.json();
+const filesRead = createCurrentRead({
+  screen: "plans", key: "list", message: "処理対象WI一覧を取得できません。", target: "files",
+  read: async (_target, {signal, options}) => {
+    try {
+      const response = await timedFetch("plans", BASE_PATH + "/api/plans/files", {fresh: true, signal}, options.timing);
+      if (!response.ok) throw responseFailure(response);
+      return await response.json();
+    } finally {
+      document.getElementById("plans-list-loading").hidden = true;
+    }
+  },
+  show: next => {
+    files = next;
     listLoaded = true;
-    recordUpdateSuccess("plans", "list");
     renderFiles();
-  } catch (error) {
-    if (error.name !== "AbortError") setDisplayedReadError("plans", "list", "処理対象WI一覧を取得できません。", refreshFiles);
-  } finally {
-    document.getElementById("plans-list-loading").hidden = true;
-  }
+  },
+});
+
+function refreshFiles(timing) {
+  return filesRead.refresh({timing});
 }
 
 let searchController;
@@ -353,55 +358,37 @@ function scheduleFullTextSearch() {
   searchTimer = setTimeout(run, SEARCH_DEBOUNCE_MS);
 }
 
-async function readPlanState(key, retry, fallback) {
-  try {
-    let response = await timedFetch("plans", BASE_PATH + "/api/plans/" + key);
-    if (response.status === 404 && fallback) response = await timedFetch("plans", BASE_PATH + "/api/plans/" + fallback);
-    if (readFailure(response.status) === "temporary") throw new Error();
-    setUpdateError("plans", key);
-    return response.ok ? await response.json() : null;
-  } catch {
-    setDisplayedReadError("plans", key, "処理対象WI一覧の取得元を更新できません。", retry);
-    return null;
+// 変更の通知が値そのものを運ぶ状態。読んでいる間に通知を表示へ反映したら`outdate`で読み直し、古い値で上書きしない。 pyfltr: allow-comment
+function createStateRead(key, show, fallback) {
+  return createCurrentRead({
+    screen: "plans", key, message: "処理対象WI一覧の取得元を更新できません。", target: key,
+    read: async (_target, {signal}) => {
+      const read = path => timedFetch("plans", BASE_PATH + "/api/plans/" + path, {fresh: true, signal});
+      let response = await read(key);
+      if (response.status === 404 && fallback) response = await read(fallback);
+      if (readFailure(response.status) === "temporary") throw responseFailure(response);
+      return response.ok ? response.json() : null;
+    },
+    show: info => { if (info) show(info); },
+  });
+}
+
+const hostStatusRead = createStateRead("host-status", info => {
+  for (const [host, status] of Object.entries(info)) updateHostState(host, status);
+});
+
+const rootInfoRead = createStateRead("root-info", info => {
+  for (const host of Object.keys(ROOT_DIRS)) {
+    if (!(host in info)) delete ROOT_DIRS[host];
   }
-}
+  Object.assign(ROOT_DIRS, info);
+  if (planPreview.selection.host) planPreview.updateCopyPathButton(planPreview.selection.host, planPreview.selection.source);
+}, "host-info");
 
-async function refreshHostStatus() {
-  const info = await readPlanState("host-status", refreshHostStatus);
-  for (const [host, status] of Object.entries(info ?? {})) updateHostState(host, status);
-}
-
-// fetch中に届いたSSE更新を検出したときに適用を1回見送るだけだと、その更新が別ホストのものでも
-// スナップショット全体を捨てることになり、取りこぼしの補正が1回で終わらない場合に表示が最新になるまで
-// 遅れる。カウンタが安定するまで最大でこの回数だけfetchを繰り返す。
-const HOST_INFO_REFRESH_MAX_ATTEMPTS = 3;
-
-async function refreshHostInfo() {
-  // SSE取りこぼし対策。接続時／再接続時に必ず一度ずつ呼ぶ。
-  // fetch開始前後でhostInfoEventCounterを比較し、変化していればそのフェッチによるスナップショットは
-  // 新しいSSE更新より古い可能性があるため、カウンタが安定するまで取得し直す。上限到達時は
-  // 適用を見送る。ROOT_DIRSはSSE側の処理で既に正しく更新済みであり、次回呼び出し時に整合を取る。
-  for (let attempt = 0; attempt < HOST_INFO_REFRESH_MAX_ATTEMPTS; attempt++) {
-    const counterBefore = hostInfoEventCounter;
-    const info = await readPlanState("root-info", refreshHostInfo, "host-info");
-    if (!info) return;
-    if (hostInfoEventCounter !== counterBefore) continue;
-    for (const host of Object.keys(ROOT_DIRS)) {
-      if (!(host in info)) delete ROOT_DIRS[host];
-    }
-    Object.assign(ROOT_DIRS, info);
-    if (planPreview.selection.host) planPreview.updateCopyPathButton(planPreview.selection.host, planPreview.selection.source);
-    return;
-  }
-}
-
-async function refreshRootStatus() {
-  const info = await readPlanState("root-status", refreshRootStatus);
-  if (info) {
-    rootStatus = info;
-    renderRootWarnings();
-  }
-}
+const rootStatusRead = createStateRead("root-status", info => {
+  rootStatus = info;
+  renderRootWarnings();
+});
 
 // 所要は契機（変更通知・再接続・表示復帰）の受信から、一覧とプレビューの再描画までを1件の操作として残す。
 async function resyncFromServer({trigger = "resync", event = null, receivedAt} = {}) {
@@ -412,7 +399,7 @@ async function resyncFromServer({trigger = "resync", event = null, receivedAt} =
     await refreshFiles(operation.timing);
     if (!planPreview.selection.path || !planPreview.selection.host) return;
     // 更新時刻は同じ時刻刻み内の連続した書き換えで変わらないため、本文の変化の判定には使わない。
-    // 本文を毎回取り直し、変化の有無は`updatePreview`が適用済みHTMLとの比較で判定する。
+    // 本文を毎回取り直し、変化の有無は`current_read.js`が表示済みの内容との比較で判定する。 pyfltr: allow-comment
     if (files.some(isSelectedFile)) await (planPreview.updatePreview(operation.timing));
   } finally {
     operation.end();
@@ -420,7 +407,7 @@ async function resyncFromServer({trigger = "resync", event = null, receivedAt} =
 }
 
 function applyRootInfoUpdate(payload) {
-  hostInfoEventCounter++;
+  rootInfoRead.outdate();
   if (payload.info === null) {
     delete ROOT_DIRS[payload.host];
   } else {
@@ -433,12 +420,14 @@ function applyRootInfoUpdate(payload) {
 // JSONとして解析できない本文は、取りこぼしを避けるため再同期する。
 const SSE_MESSAGE_HANDLERS = {
   "host-status": (payload) => {
+    hostStatusRead.outdate();
     updateHostState(payload.host, payload.status);
     renderFiles();
   },
   host_info_update: applyRootInfoUpdate,
   root_info_update: applyRootInfoUpdate,
   "root-status": (payload) => {
+    rootStatusRead.outdate();
     rootStatus[payload.host] = payload.status || {};
     renderRootWarnings();
   },
@@ -471,9 +460,9 @@ function subscribeEvents() {
 
 // 強制再同期の本体。ホスト別接続状態とファイル一覧を順に取り直し、即時に追従させる。
 async function forceResync() {
-  await (refreshHostStatus());
-  await (refreshHostInfo());
-  await (refreshRootStatus());
+  await hostStatusRead.refresh();
+  await rootInfoRead.refresh();
+  await rootStatusRead.refresh();
   await (resyncFromServer());
 }
 
@@ -517,13 +506,11 @@ async function restoreFileFromUrl() {
 }
 
 async function init() {
-  const initialPreviewGeneration = planPreview.generation;
   const bootstrap = JSON.parse(document.getElementById("plans-bootstrap").textContent);
   ROOT_DIRS = bootstrap.root_dirs;
   bindScreenEvents();
   const preview = document.getElementById("preview");
   const main = preview.closest("main");
-  main.addEventListener("scroll", planPreview.followReader, {passive: true});
   attachScrollEdges(main, main.querySelector(".plan-actions"), preview, {icons: true});
   // バックグラウンドthrottling対策。Chromium系のバックグラウンドタブはタイマー・SSEコールバックを
   // 抑制するため、通知のみに依存するとタブ復帰時に溜まったイベントの処理が数秒遅れる。
@@ -535,23 +522,23 @@ async function init() {
   await Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
   initialLoadStarted = true;
   let explicitPreview;
-  if (selection && planPreview.generation === initialPreviewGeneration) {
+  if (selection && !planPreview.used) {
     document.getElementById("plans-app").dataset.view = "detail";
     if (selection.source) {
       explicitPreview = planPreview.openFile(selection.host, selection.path, selection.source, false);
     } else {
       // 保存元を省いた直リンクは、同じパスが複数の保存元にあると本文を取得できない。 pyfltr: allow-comment
       preview.replaceChildren();
-      planPreview.beginPreviewLoading(initialPreviewGeneration);
+      planPreview.showLoading();
     }
   }
-  await (refreshHostStatus());
-  await (refreshHostInfo());
-  await (refreshRootStatus());
+  await hostStatusRead.refresh();
+  await rootInfoRead.refresh();
+  await rootStatusRead.refresh();
   await (refreshFiles());
   setupSentinelObserver();
   // 初期取得より先に始まった閲覧を、自動選択で開き直さない。
-  if (explicitPreview || planPreview.generation !== initialPreviewGeneration) {
+  if (explicitPreview || planPreview.used) {
     await explicitPreview;
     return;
   }

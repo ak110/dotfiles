@@ -1,5 +1,6 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {BASE_PATH, attachScrollEdges, beginOperation, isSelected, timedFetch, readFailure, recordUpdateSuccess, setUpdateError, setDisplayedReadError, formatUsd} from "./common.js";
+import {BASE_PATH, attachScrollEdges, beginOperation, isSelected, timedFetch, formatUsd} from "./common.js";
+import {createCurrentRead, responseFailure} from "./current_read.js";
 import {renderSessionEvent} from "./session_event.js";
 
 export const MISSING_REASON = "削除されたか、移動先を特定できません。一覧から記録を選び直してください。";
@@ -7,11 +8,11 @@ export const MISSING_REASON = "削除されたか、移動先を特定できま�
 export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTime, getSessions, onSelect, onMove, onMissing}) {
   // サブエージェントの記録は左ペインの一覧に現れないため、委譲元の記録を古い順に保持して戻れるようにする。  // pyfltr: allow-comment
   let parentTrail = [];
-  // 詳細の取得の世代。選択の切り替えや再取得の後に届いた古い応答を反映しないために使う。  // pyfltr: allow-comment
-  let detailGeneration = 0;
   let renderLimit = 0;
   const DETAIL_PAGE_SIZE = 100;
   let currentDetail = null;
+  // 記録の本文の応答は費用を含まず、別に取得する費用があることだけを示すか。  // pyfltr: allow-comment
+  let costDeferred = false;
   let waitingForList = true;
   const FOLLOW_TAIL_PX = 48;
   // 描画済みの末尾からこの距離以内まで読み進めたら、続きのイベントを描画する。左ペインの番兵の`rootMargin`と同じ値とする。  // pyfltr: allow-comment
@@ -170,64 +171,32 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
 
   // 推定費用は子孫の全記録を読むため、本文の表示を待たせないよう別のリクエストで取得する。  // pyfltr: allow-comment
-  // 子孫の多い記録では算出に十数秒かかり、追記のたびに詳細を取り直す記録では、取り直しごとに結果を捨てると  // pyfltr: allow-comment
-  // 金額が表示されないまま算出だけが重なる。そのため算出中のリクエストは記録ごとに1件へまとめ、届いた結果は  // pyfltr: allow-comment
-  // その時点で表示している同じ記録の詳細へ反映する。算出中に記録が追記された場合は、届いた後にもう1回だけ取り直す。  // pyfltr: allow-comment
-  // 別の記録を開いた時点で前の記録のリクエストは中止する。ブラウザーの同じホストへの同時接続数は限られ（HTTP/1.1で6本、  // pyfltr: allow-comment
-  // うち3本はSSEが使う）、算出の長いリクエストが残ると次の詳細の取得が接続の空きを待つためである。  // pyfltr: allow-comment
-  let costRequest = null;
-
-  function costKey(detail) {
-    return `${detail.host}\n${detail.engine}\n${detail.path}`;
-  }
-
-  function cancelOtherCost(host, engine, path) {
-    if (!costRequest || costRequest.key === costKey({host, engine, path})) return;
-    costRequest.controller.abort();
-    costRequest = null;
-  }
-
-  async function loadDeferredCost(detail) {
-    if (!detail.cost_pending) return;
-    const key = costKey(detail);
-    if (costRequest?.key === key) {
-      costRequest.stale = true;
-      return;
-    }
-    costRequest?.controller.abort();
-    const request = {key, stale: false, controller: new AbortController()};
-    costRequest = request;
-    const {host, engine, path} = detail;
-    let cost = null;
-    let failed = false;
-    try {
+  // 子孫の多い記録では算出に十数秒かかるため、算出中に記録が追記されても結果を捨てず、表示中の同じ記録へ反映する。  // pyfltr: allow-comment
+  const costRead = createCurrentRead({
+    screen: "sessions", key: "cost", message: "費用を取得できません。",
+    read: async ({host, engine, path}, {signal}) => {
       const response = await timedFetch(
-        "sessions", `${BASE_PATH}/api/sessions/cost?${new URLSearchParams({host, engine, path}).toString()}`,
-        {signal: request.controller.signal}
+        "sessions", `${BASE_PATH}/api/sessions/cost?${new URLSearchParams({host, engine, path}).toString()}`, {fresh: true, signal}
       );
-      failed = readFailure(response.status) === "temporary";
-      if (response.ok) cost = (await response.json()).cost;
-    } catch {
-      failed = true;
-    }
-    if (costRequest !== request) return;
-    costRequest = null;
-    const shown = currentDetail;
-    if (!shown || costKey(shown) !== key) return;
-    if (!failed) {
-      if (cost) shown.cost = cost;
-      setUpdateError("sessions", "cost");
-    } else if (!request.stale) {
-      setDisplayedReadError("sessions", "cost", "費用を取得できません。", () => {
-        if (currentDetail && costKey(currentDetail) === key) {
-          currentDetail.cost_pending = true;
-          void loadDeferredCost(currentDetail);
-        }
-      });
-    }
-    shown.cost_pending = request.stale;
-    renderCost(shown);
-    if (request.stale) void loadDeferredCost(shown);
+      if (!response.ok) throw responseFailure(response);
+      return (await response.json()).cost;
+    },
+    show: cost => {
+      if (cost && currentDetail) currentDetail.cost = cost;
+      return false;
+    },
+    refuse: () => {},
+    onBusy: ({reading}) => {
+      if (!currentDetail) return;
+      currentDetail.cost_pending = reading;
+      renderCost(currentDetail);
+    },
+  });
+
+  function loadDeferredCost() {
+    if (!costDeferred) return;
+    if (isSelected(costRead.target, selected)) void costRead.refresh();
+    else void costRead.open({...selected});
   }
 
   let conversationOnly = true;
@@ -309,7 +278,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
   function moveToUrlEvent() {
     const linkTarget = linkTargetFromUrl();
-    if (!linkTarget) return;
+    if (!linkTarget) return false;
     const matches = currentDetail.events.flatMap((event, index) => matchesLinkTarget(event, linkTarget) ? [index] : []);
     // pyfltr: allow-comment `view`の無い古いリンクは全件表示で作られたため、指す項目が会話だけの表示に無ければ全件表示で開く。
     const url = new URL(location.href);
@@ -323,6 +292,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
     const target = matches.map(moveToEvent).filter(Boolean);
     if (target[0]) scrollToEvent(target[0]);
+    return target.length > 0;
   }
   function currentSearch() { return document.getElementById("session-search").value.trim(); }
   function refreshSearch(move = false, previousMatch = null) {
@@ -490,17 +460,21 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_TAIL_PX;
   }
 
-  function showDetailFailure(status, kind) {
-    setUpdateError("sessions", "detail");
+  function refuseDetail(error, {first, failure}) {
+    // 開いた後に見つからなくなった場合は、失敗の表示を`onMissing`へ任せる。  // pyfltr: allow-comment
+    if (failure === "missing" && !first) {
+      onMissing(selected);
+      return;
+    }
+    costRead.leave();
     currentDetail = null;
     setReadingControlsVisible(false);
     detailEl.replaceChildren();
     const alert = document.createElement("p");
     alert.setAttribute("role", "status");
-    const failure = readFailure(status, kind);
     const message = failure === "missing" ? `記録が見つかりません。${MISSING_REASON}` :
       failure === "unknown" ? "記録を読む処理に不具合があり、表示できません。「atk serve」のログに原因が残っています。" :
-      status === 403 ? "アクセスが拒否されました。接続先の認証または読み取り権限を確認してください。" :
+      error.status === 403 ? "アクセスが拒否されました。接続先の認証または読み取り権限を確認してください。" :
       "記録を取得できません。";
     alert.textContent = `${message} ${sessionDiagnostic(selected, "")}`;
     detailEl.append(alert);
@@ -518,56 +492,60 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     onMove(selected);
   }
 
+  const detailRead = createCurrentRead({
+    screen: "sessions", key: "detail", message: "セッションの詳細を取得できません。",
+    // 記録の移動に追従するため、開いた時の場所でなく選択中の場所を読む。  // pyfltr: allow-comment
+    read: async (_target, {signal, options}) => {
+      const response = await timedFetch(
+        "sessions", `${BASE_PATH}/api/sessions/detail?${new URLSearchParams(selected).toString()}`, {fresh: true, signal}, options.timing
+      );
+      if (!response.ok) throw responseFailure(response);
+      return response.text();
+    },
+    identity: text => text,
+    show: showDetail,
+    // 一覧から決まる見出しと、子孫の記録で変わる費用は、記録の本文が同じでも変わる。  // pyfltr: allow-comment
+    unchanged: () => {
+      renderHeading(currentDetail);
+      loadDeferredCost();
+    },
+    refuse: refuseDetail,
+    beforeNotice: () => { detailEl.querySelector(":scope > .inline-loading")?.remove(); },
+    scroller: () => detailScroller(),
+  });
+
   // 末尾を読んでいた場合は追記の末尾へ追従し、それ以外は位置を保つ。末尾より上を読んでいる間に届いた追記は、  // pyfltr: allow-comment
   // エンドユーザーが末尾まで読み進めた時点で`renderEventsNearEnd`が描画する。  // pyfltr: allow-comment
-  // 表示していた記録が見つからなくなった場合は、失敗の表示を`onMissing`へ任せる。  // pyfltr: allow-comment
-  async function refreshSelectedDetail(timing = {}) {
-    if (!selected) return;
-    const {host, engine, path} = selected;
-    const generation = ++detailGeneration;
-    try {
-      const response = await timedFetch(
-        "sessions", `${BASE_PATH}/api/sessions/detail?${new URLSearchParams({host, engine, path}).toString()}`, {fresh: true}, timing
-      );
-      if (!response.ok) {
-        const kind = response.headers.get("X-Atk-Read-Failure");
-        if (readFailure(response.status, kind) === "temporary") throw new Error("取得失敗");
-        if (generation !== detailGeneration) return;
-        if (readFailure(response.status, kind) === "missing") onMissing(selected);
-        else showDetailFailure(response.status, kind);
-        return;
-      }
-      const detail = await response.json();
-      if (generation !== detailGeneration || !isSelected(selected, {host, engine, path})) return;
-      followPath(detail.path);
-      recordUpdateSuccess("sessions", "detail");
-      const previousCount = currentDetail ? currentDetail.events.length : detail.events.length;
-      const readingTail = isReadingTail();
-      // 追記のたびに見出しが「算出中」へ戻らないよう、新しい費用が届くまで前回の値を表示する。  // pyfltr: allow-comment
-      if (detail.cost_pending && currentDetail?.cost && currentDetail.path === detail.path && currentDetail.host === detail.host) {
-        detail.cost = currentDetail.cost;
-      }
-      if (currentDetail) {
-        renderDetail(detail, {...captureDetailState(), renderLimit: readingTail ? detail.events.length : renderLimit});
-      } else {
-        renderDetail(detail);
-        moveToUrlEvent();
-      }
-      void loadDeferredCost(detail);
-      if (readingTail && detail.events.length > previousCount) {
-        const scroller = detailScroller();
-        scroller.scrollTop = scroller.scrollHeight;
-      }
-    } catch {
-      if (generation === detailGeneration) {
-        setDisplayedReadError("sessions", "detail", "セッションの詳細を取得できません。", refreshSelectedDetail);
-      }
+  function showDetail(text, context) {
+    const detail = JSON.parse(text);
+    followPath(detail.path);
+    costDeferred = Boolean(detail.cost_pending);
+    if (!currentDetail) {
+      renderDetail(detail);
+      context.positioned = moveToUrlEvent();
+      loadDeferredCost();
+      return;
+    }
+    const added = detail.events.length > currentDetail.events.length;
+    const readingTail = isReadingTail();
+    // 追記のたびに見出しが「算出中」へ戻らないよう、新しい費用が届くまで前回の値を表示する。  // pyfltr: allow-comment
+    if (detail.cost_pending && currentDetail.cost && currentDetail.path === detail.path && currentDetail.host === detail.host) {
+      detail.cost = currentDetail.cost;
+    }
+    renderDetail(detail, {...captureDetailState(), renderLimit: readingTail ? detail.events.length : renderLimit});
+    loadDeferredCost();
+    if (readingTail && added) {
+      const scroller = detailScroller();
+      scroller.scrollTop = scroller.scrollHeight;
+      context.positioned = true;
     }
   }
 
   // `trail`は開こうとする記録の委譲元を古い順に並べる。左ペインから選んだ記録には委譲元が無いため、省略した場合は空とする。  // pyfltr: allow-comment
   async function openSession(host, engine, path, trail = [], updateUrl = true, focusDetail = true) {
-    cancelOtherCost(host, engine, path);
+    // ブラウザーの同じホストへの同時接続数は限られ（HTTP/1.1で6本、うち3本はSSEが使う）、  // pyfltr: allow-comment
+    // 別の記録の算出の長いリクエストを残すと、次の詳細の取得が接続の空きを待つ。  // pyfltr: allow-comment
+    if (!isSelected(costRead.target, {host, engine, path})) costRead.leave();
     selected = { host, engine, path };
     if (updateUrl && location.pathname.endsWith("/sessions")) {
       const url = new URL(location.href);
@@ -576,8 +554,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
     parentTrail = trail;
     currentDetail = null;
-    setUpdateError("sessions", "detail");
-    setUpdateError("sessions", "cost");
     conversationOnly = new URLSearchParams(location.search).get("view") !== "all";
     document.getElementById("session-conversation").checked = conversationOnly;
     recordFacts.replaceChildren();
@@ -596,43 +572,8 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     pendingStatus.setAttribute("role", "progressbar");
     pendingStatus.setAttribute("aria-label", "記録を読み込み中");
     detailEl.append(pendingStatus);
-    const query = new URLSearchParams({ host, engine, path });
-    const generation = ++detailGeneration;
     const operation = beginOperation("sessions", "open-session", {trigger: "click"});
-    let outcome = "ok";
-    try {
-      const response = await (timedFetch("sessions", `${BASE_PATH}/api/sessions/detail?${query.toString()}`, {}, operation.timing));
-      if (!response.ok) {
-        const error = new Error(`記録を取得できません (${response.status})`);
-        error.status = response.status;
-        error.kind = response.headers.get("X-Atk-Read-Failure");
-        throw error;
-      }
-      const detail = await (response.json());
-      if (generation !== detailGeneration) {
-        outcome = "superseded";
-        return;
-      }
-      recordUpdateSuccess("sessions", "detail");
-      followPath(detail.path);
-      renderDetail(detail);
-      moveToUrlEvent();
-      void loadDeferredCost(detail);
-    } catch (error) {
-      outcome = "error";
-      if (generation !== detailGeneration) {
-        outcome = "superseded";
-        return;
-      }
-      if (readFailure(error.status, error.kind) === "temporary") {
-        pendingStatus.remove();
-        setDisplayedReadError("sessions", "detail", "セッションの詳細を取得できません。", refreshSelectedDetail);
-        return;
-      }
-      showDetailFailure(error.status, error.kind);
-    } finally {
-      operation.end(outcome);
-    }
+    operation.end((await detailRead.open({host, engine, path}, {timing: operation.timing})).outcome);
   }
   // pyfltr: allow-comment 読み込み中は記録の情報と読む操作の行の場所を残し、読み込みの前後で本文の始まりを動かさない。
   function setReadingControlsVisible(visible, {reserve = false} = {}) {
@@ -666,11 +607,10 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailScroller().addEventListener("scroll", renderEventsNearEnd, {passive: true});
   }
   function clear() {
-    setUpdateError("sessions", "detail");
-    setUpdateError("sessions", "cost");
+    detailRead.leave();
+    costRead.leave();
     selected = currentDetail = null;
     parentTrail = [];
-    detailGeneration++;
     detailTitleEl.textContent = "セッションを選ぶ";
     detailUsageEl.textContent = "";
     setOrigin("", "");
@@ -678,5 +618,11 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailEl.replaceChildren();
     setReadingControlsVisible(false);
   }
-  return {init, clear, initialListReady, openSession, refreshSelectedDetail, followPath, isChild: () => parentTrail.length > 0};
+  return {init, clear, initialListReady, openSession, isChild: () => parentTrail.length > 0,
+    refreshSelectedDetail: timing => detailRead.refresh({timing}),
+    // 一覧が示した移動先へ合わせる。移動する前の場所を読んでいる応答は使わない。  // pyfltr: allow-comment
+    followPath: path => {
+      if (selected && selected.path !== path) detailRead.outdate();
+      followPath(path);
+    }};
 }
