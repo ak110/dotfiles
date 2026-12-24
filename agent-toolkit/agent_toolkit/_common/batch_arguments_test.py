@@ -183,7 +183,9 @@ def test_powershell_entry_keeps_values_piped_input_and_output_after_a_diagnostic
 ) -> None:
     value = "'1行目 100%OS% \"q\" a&b\n2行目'"
     entry = f"'日本語','2行目' | & '{plugin}/scripts/atk.ps1' --stdin {value} 2>&1"
-    status, lines = _run(shell, f"$before = $OutputEncoding\n{entry}\n$before -eq $OutputEncoding", tmp_path)
+    # UTF-8のコンソールの5.1は、パイプの先頭へBOMを足す。端末の設定によらず、その条件で確かめる。  # pyfltr: allow-comment
+    console = "[Console]::InputEncoding = [Text.Encoding]::UTF8"
+    status, lines = _run(shell, f"{console}\n$before = $OutputEncoding\n{entry}\n$before -eq $OutputEncoding", tmp_path)
     arguments, stdin = json.loads(next(line for line in lines if line.startswith("[[")))
     assert status == 7
     assert arguments == ["--stdin", '1行目 100%OS% "q" a&b\n2行目']

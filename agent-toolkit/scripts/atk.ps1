@@ -28,6 +28,10 @@ $callerEncoding = $global:OutputEncoding
 $global:OutputEncoding = New-Object Text.UTF8Encoding $false
 $ErrorActionPreference = 'Continue'
 try {
+    # In a UTF-8 console, 5.1 puts a BOM before the piped text. Same code page, so it is not restored. pyfltr: allow-comment
+    if ($hasInput -and [Console]::InputEncoding.GetPreamble().Length) {
+        [Console]::InputEncoding = New-Object Text.UTF8Encoding $false
+    }
     $launcher = Join-Path $env:USERPROFILE '.local/bin/atk-launcher.exe'
     if (Test-Path -LiteralPath $launcher -PathType Leaf) {
         $launchArguments = @('--prepare-if-missing', $scriptPath) + $arguments
