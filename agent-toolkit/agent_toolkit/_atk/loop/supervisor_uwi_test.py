@@ -83,7 +83,7 @@ def test_an_answer_waiting_for_delivery_reaches_the_successor(tmp_path: pathlib.
     ops.status[orchestrator] = "failed"
     supervisor.step(NOW + 10, "gen-1")
     successor = supervisor.state.orchestrator
-    assert successor not in (None, orchestrator)
+    assert successor == orchestrator and supervisor.state.generation == 2
     ops.status[successor] = "completed"
     supervisor.step(NOW + 20, "gen-1")
     assert [target for target, text in ops.sent if f"UWI {answered}" in text] == [successor]

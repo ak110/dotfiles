@@ -65,7 +65,7 @@ def _environment() -> dict[str, str]:
     environment = mcp_environment.shared_service_environment(
         environment, retained=(*storage_locations.RESOLUTION_ENVIRONMENT_NAMES, "AGENT_TOOLKIT_RUNTIME_DATA")
     )
-    for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV, agents_db.WITHHELD_ENV):
+    for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV, agents_db.REPLACES_ENV, agents_db.WITHHELD_ENV):
         environment.pop(name, None)
     return environment
 

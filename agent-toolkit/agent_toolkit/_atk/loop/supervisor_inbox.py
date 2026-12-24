@@ -14,7 +14,7 @@ from agent_toolkit._atk.loop import intake_status, message_box, retention
 from agent_toolkit._atk.loop.supervisor_audit import Audits
 from agent_toolkit._atk.loop.supervisor_records import KeptInstruction, PendingItem
 from agent_toolkit._atk.wi import uwi_answers
-from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
+from agent_toolkit._common import agents_db, delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.requirement_units import without_fenced_blocks
@@ -42,6 +42,14 @@ class Inbox(Audits):
             request = None
         return request if isinstance(request, dict) else {}
 
+    def _keeps_judgment(self, session: object) -> bool:
+        """待機が記録した利用上限などの判定を控えるか。  pyfltr: allow-comment
+
+        古い管理サービスの会話は、結果を回収した後の照会に判定が残らないため控える。
+        runnerの担当は照会が今の会話の判定を持つため控えない。交代の後もIDが同じで、前の会話の判定を後任に使ってしまう。
+        """
+        return isinstance(session, str) and session in self.orchestrator_sessions() and not agents_db.is_agent_id(session)
+
     def _ingest(self, now: float) -> None:
         """待機記録の新しい行と、共有の受付で配達の印を取った伝言を、項目として状態へコピーする。
 
@@ -64,8 +72,8 @@ class Inbox(Audits):
             raw = entry.get("row")
             row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
             session = row.get("session_id")
-            if session in own and isinstance(judged := row.get(quota_failure.JOURNAL_KEY), Mapping) and _turn_end(entry):
-                # 結果を回収した後の照会には判定が残らないため、回収した待機が記録した判定を控える。  # pyfltr: allow-comment
+            judged = row.get(quota_failure.JOURNAL_KEY)
+            if self._keeps_judgment(session) and isinstance(judged, Mapping) and _turn_end(entry):
                 st.quota_seen[str(session)] = dict(judged)
             if session is not None and session == st.audit_session:
                 if _turn_end(entry):
@@ -74,7 +82,6 @@ class Inbox(Audits):
                 # 受け付けた後に届かなかった追送の知らせは、オーケストレーター宛てでも残す。  # pyfltr: allow-comment
                 # 失敗した会話の知らせは、終わりと同じ行に載る。終わりは項目にせず、知らせだけを残す。  # pyfltr: allow-comment
                 (row.get("undelivered_reply") if session in own else not _turn_end(entry))
-                and session not in st.audit_discarded
                 and entry.get("recipient") == st.supervisor_id
                 and _notice(entry)
             ):
@@ -87,12 +94,7 @@ class Inbox(Audits):
                 if unsaved := _capture_improvements(session, notices=item["body"]):
                     item["unsaved_improvements"] = unsaved
                 st.pending.append(item)
-            elif (
-                session not in own
-                and session not in st.audit_discarded
-                and entry.get("recipient") == st.supervisor_id
-                and _turn_end(entry)
-            ):
+            elif session not in own and entry.get("recipient") == st.supervisor_id and _turn_end(entry):
                 item = {
                     "id": f"end-{self._entry_name(entry['seq'])}",
                     "session": session,
@@ -164,14 +166,6 @@ class Inbox(Audits):
             if row.get("session_id") == session_id and _turn_end(entry):
                 return seq, row
         return None
-
-    def _discard(self, session_id: str) -> None:
-        """見限った起動から後で現れた会話を止め、その会話の行を担当の項目として渡さない。  pyfltr: allow-comment"""
-        st = self.state
-        self._claim_early_end(session_id)
-        st.audit_discarded = [*st.audit_discarded, session_id][-10:]
-        self._save()
-        self.ops.stop(session_id)
 
     def _claim_messages(self, now: float) -> bool:
         """共有の受付を`MESSAGE_POLL_SECONDS`ごとに取得し、自分が届ける伝言を項目にする。

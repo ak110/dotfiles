@@ -28,10 +28,12 @@ class _Ops(FakeOps):
         self.early_end = False
         """監査役の起動に`pending`と答え、次の照会までに監査役が失敗で終わる。  pyfltr: allow-comment"""
 
-    def start(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch:
+    def start(
+        self, key: str, arguments: supervisor_records.LaunchArguments, replaces: str | None = None
+    ) -> supervisor_records.Launch:
         if self.refused:
             raise ConnectionRefusedError(111, "Connection refused")
-        launch = super().start(key, arguments)
+        launch = super().start(key, arguments, replaces)
         if key.startswith("audit:") and self.early_end and launch.session_id:
             self.early_end = False
             self.status[launch.session_id] = "failed"
@@ -298,3 +300,18 @@ def test_a_broken_state_is_set_aside_before_starting_over(
     (kept,) = directory.glob("state.broken-*.json")
     assert kept.read_text(encoding="utf-8") == content and str(kept) in capsys.readouterr().err
     assert json.loads((directory / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
+
+
+@pytest.mark.parametrize(("orchestrator", "kept"), [("a2-orchestrator", False), ("managed-orchestrator", True)])
+def test_a_judgment_of_the_previous_conversation_is_not_used_for_the_successor(
+    tmp_path: pathlib.Path, ops: _Ops, orchestrator: str, kept: bool
+) -> None:
+    """交代の後もIDが変わらない担当では、遅れて届いた前の会話の利用上限を、後任の停止の理由にしない。  pyfltr: allow-comment"""
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW, "gen-1")
+    supervisor.state.orchestrator = supervisor.state.orchestrators[-1]["session_id"] = orchestrator
+    ops.status[orchestrator] = "running"
+    ops.end(orchestrator, "failed")
+    ops.entries[-1]["row"][quota_failure.JOURNAL_KEY] = {"kind": quota_failure.USAGE_LIMIT, "waits": True, "engine": "claude"}
+    supervisor.step(NOW + 5, "gen-1")
+    assert (orchestrator in supervisor.state.quota_seen) is kept

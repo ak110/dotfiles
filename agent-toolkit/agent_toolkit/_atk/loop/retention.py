@@ -1,6 +1,6 @@
 """process-loopが状態ディレクトリへ書く記録の片付け。  pyfltr: allow-comment
 
-スーパーバイザーが、起動時に旧方式（旧スケジューラーと巡回の所有）の記録を消し、起こしの周期で現行の記録の期限切れを消す。
+スーパーバイザーが、起こしの周期で期限切れの記録を消す。
 状態ディレクトリの位置を知り、process-loopを動かしたホストで常駐するのはスーパーバイザーだけなので、片付けもスーパーバイザーが持つ。
 保持期間と対象の理由は`docs/development/design-process-loop.md`の「記録の保持」にある。
 公開の担当の稼働は照会せず、担当が実行中に書き直すファイルの最終更新で守る。
@@ -18,51 +18,10 @@ RETENTION_SECONDS = 7 * 86400.0
 """現行の記録を最終更新から残す期間。  pyfltr: allow-comment"""
 SWEEP_INTERVAL_SECONDS = 3600.0
 
-LEGACY_LOOP_ENTRIES = (
-    "events.jsonl",
-    "state.json",
-    "cursor.json",
-    "wait.log",
-    "run.lock",
-    "runner.json",
-    "judgments",
-    "reports",
-    "requests",
-    "responses",
-    "inbox",
-    "supervisor/inbox",
-)
-"""`process-loop/`配下の旧方式の記録。  pyfltr: allow-comment
-
-直下で現行なのは`service.lock`・`lanes/`・`publications/`・`supervisor/`だけである。
-`supervisor/inbox`は`tell`の旧受付箱で、伝言はprivate-notesの共有の受付へ移った（`message_box.py`）。
-"""
-LEGACY_STATE_ENTRIES = (
-    "process-loop.s7-trial1",
-    "process-loop-predecessors",
-    "process-loop-ownership",
-    "process-loop-alerts.log",
-    "process-loop-inspection.log",
-    "process-loop-review.log",
-    "process-loop-schedule-baseline.json",
-    "process-loop-schedule.json",
-    "process-loop-schedule.lock",
-)
-"""状態ディレクトリ直下の旧方式の記録。  pyfltr: allow-comment"""
 SUPERVISOR_EXPIRING = ("events", "launch", "handoffs", "work", "commands")
 """スーパーバイザーの記録のうち、ファイルごとに最終更新から期限で消すディレクトリ。  pyfltr: allow-comment"""
 
 Report = Callable[[str], None]
-
-
-def remove_legacy(state_dir: pathlib.Path, report: Report) -> list[pathlib.Path]:
-    """旧方式の記録を消し、消したパスを返す。なければ何もしない。  pyfltr: allow-comment"""
-    loop = state_dir / "process-loop"
-    removed = []
-    for path in [loop / name for name in LEGACY_LOOP_ENTRIES] + [state_dir / name for name in LEGACY_STATE_ENTRIES]:
-        if _remove(path, report):
-            removed.append(path)
-    return removed
 
 
 def sweep(

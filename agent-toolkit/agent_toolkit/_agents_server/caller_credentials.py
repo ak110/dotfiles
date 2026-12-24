@@ -41,7 +41,7 @@ def without_agent(environment: Mapping[str, str]) -> dict[str, str]:
     """
     rerun_caller = environment.get(delegated_session.RERUN_CALLER)
     in_runner = agents_db.AGENT_ENV in environment or rerun_caller is not None and agents_db.seat(rerun_caller) is not None
-    removed = {agents_db.AGENT_ENV, agents_db.RUN_ENV}
+    removed = {agents_db.AGENT_ENV, agents_db.RUN_ENV, agents_db.REPLACES_ENV}
     if in_runner and claude_settings.managed():
         removed |= _authentication_names()
     return {name: value for name, value in environment.items() if name not in removed}

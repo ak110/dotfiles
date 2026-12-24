@@ -2,7 +2,7 @@
 name: runner-agent-interleavings
 user-invocable: false
 description: >
-  runnerで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB（`agent-toolkit/agent_toolkit/_common/agents_db.py`）、
+  runnerで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB（`agent-toolkit/agent_toolkit/_common/agents_db.py`と、会話を替える`agents_replacement.py`）、
   担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、依頼ごとの処理（`runner_requests.py`）、渡す本文と子の終わりを扱うmanager（`runner_manager.py`）、依頼への返答（`runner_answers.py`）、追送の配送の状態の判定（`agent-toolkit/agent_toolkit/_common/agents_replies.py`）、会話の記録の照合（`conversation_inputs.py`・`unread_sends.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序か照合の判定を変える時と、
   それらへ触れた変更を検査せずに統合した後に、追送・交代・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
@@ -23,7 +23,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 
 環境変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS`がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として約55秒で終わる（依頼のない場面は間引かない）。
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
-全範囲は16,230組で、約1,200秒かかる。
+全範囲の組の数は次のとおりである。
+所要は、負荷のないホストで40分ほどを見込む（推定）。
 
 | 場面 | 組 |
 | --- | --- |
@@ -32,20 +33,26 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 | しばらく読まれない追送 | 2,568 |
 | 読まれずに残る追送 | 2,628 |
 | 交代 | 2,352 |
+| process-loopの交代の5つ | TODO |
 | 止める依頼の3つ | 各766 |
 | 待機の3つ | 各600 |
 
 ## 範囲と前提
 
-- 場面は次の12個である。
+- 場面は次の17個である。
   - 最初の依頼だけの1個。
   - 追送の4個: すぐ読まれる、実行中に渡せないエンジンで預かる、受け取った後しばらく読まれない、読まれずに残って次のturnが始まりかける。
   - 交代の1個。
+  - process-loopの交代の5個: 追送と同時、追送を受け取った後、受け取った追送をまだ読まない間、後任も最初のturnの途中で替える、後任がturnを終えてから替える。
   - 止める依頼の3個: 中断、中断と同時の破棄（`kill`の`stop`）、破棄。
   - 待機の3個: 最後まで進む、出力の直前に止まる、出力の直後に止まる。
 
+  process-loopの交代の後ろの4個は、交代が追送か1回目の交代の後に届くため、最初に届く位置を、全範囲でも5か所おき、通常の範囲では20か所おきにする。
+  全部の位置にすると、毎日のAuditの上限（90分）を超える。
+  追送と同時の1個は、通常の範囲でも、止まったrunnerの次のrunnerが担当を引き受けた直後に届く組を全て調べる。
   動作中の担当の交代は断られるため、交代の場面は、担当が終わってから受け付けられるまで頼み直す。
-  この場面は、起動したのと同じ会話が頼む交代だけを扱う。
+  process-loopの交代（`agents_replacement.request_replacement`の`fresh`）は、動作中の担当にも届く。
+  交代の場面は、起動したのと同じ会話が頼む交代だけを扱う。
   起動と交代は、どちらも応答を待たない受付（`start_submit`）で頼んだものとする。
   結果と所有が別の会話へ移る交代と、前の所有者の待機との重なりは範囲の外である。
   終わった会話の担当の引き取り（`agents_db.take_over`）も範囲の外である。
@@ -66,7 +73,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   ディスクへの同期は検査では省くため、電源断は扱わない。
 - 前のrunnerが残したCLIは止まったものとする（`runner.stop_leftovers`は差し替える）。
   残りを確かめ直す順序は`runner_test.py`が扱う。
-- 引き受ける者のない起動の取り下げ（`agents_db.withdraw`）と、runnerの引き受け（`begin_run`）の重なりは、範囲の外である。
+- 引き受ける者のない起動の取り下げ（`agents_db.withdraw`・`settle_unstarted`）と、runnerの引き受け（`begin_run`）の重なりは、範囲の外である（`launches_test.py`が両方の順を確かめる）。
   `withdraw`は`run_id`が空で`state`が`starting`であることを、`begin_run`は破棄済みでなく仕事が残ることを、それぞれ1回のトランザクションで確かめる。
   `begin_run`は前の`run_id`を確かめないため、二重の引き受けは担当のOSロックが防ぐ。
 - 候補の枠切れなどで失敗した交代と、続けて失敗した担当・落ちている間に中断した担当の交代と追送は、`runner_client_test.py`が扱う。
@@ -84,6 +91,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 | 性質4: runnerを起動し直せば必ず仕事がなくなり、破棄した担当は残らない | 担当が止まったまま残るか、止めたはずの担当が動き出す |
 | 性質5: runnerが例外で終わらない | 担当が失敗として終わる |
 | 性質6: 待機は結果を失わず、2回出すのは出力の直後に止まった時だけとする。終わった担当は待機の対象に残らず、始まる前の交代を持つ担当は、実行中と数えられて一覧に残る | 結果が届かないか、`atk agents wait`が終わらない。受け付けた交代を失敗と読んで取り消す |
+| 性質7: process-loopの交代では、前の会話の最後のturnが受け取った追送だけが新しい会話の依頼に載り、受け取らなかった追送は載らずに渡る。前の会話も引き継いだ追送は、前の会話がturnを1つも終えずに止まった時だけ、分けて載る | 前任が処置せずに止まった指示を失うか、同じ指示を2回処理する |
+| 性質8: 交代は、受け付けた後に始まったrunnerが始める | 後任が、前の版と前の資格情報で動き続ける |
 
 ## 検査が働く証拠
 
@@ -107,6 +116,16 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   期待する失敗は性質2である。
 - `consume-before-print`: 待機が、出力の前に受け取りの印を付ける。
   期待する失敗は性質6である。
+- `drop-last-turn`: 前の会話の最後のturnの追送を、新しい会話の依頼に載せない。
+  期待する失敗は性質7である。
+- `carry-earlier-generations`: 会話の替わり目を見ずに、担当が受け取った全ての追送を載せる。
+  期待する失敗は性質7である。
+- `refuse-unread-on-replacement`: 交代で止めたturnが読まなかった追送を、新しい会話へ渡さずに断る。
+  期待する失敗は性質2である。
+- `serve-late-replacement`: 後から届いた交代を、次のrunnerに任せずに始める。
+  期待する失敗は性質8である。
+
+交代で終わるrunnerの後を、資格情報を渡されたrunnerが常駐より先に継ぐことは、プロセスをまたぐ待ちなので範囲の外である（`agents_db_test.py`と`runner_replacement_test.py`が確かめる）。
 
 ## 追従
 

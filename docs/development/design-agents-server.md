@@ -102,15 +102,27 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
 以下、この動かし方を「runnerの側」、更新の前から残る管理サービスの中で動いている担当を「管理サービスの側」と書く。
 並行の性質は`.claude/skills/runner-agent-interleavings/SKILL.md`で確かめる。
 
-- 状態の置き場所: 担当の状態・依頼・結果は、ホストに1つのSQLite（`_common/agents_db.py`、`state_dir()/agents-runner/state.db`）だけに置き、登録簿や状態ファイルへ写さない。
+- 状態の置き場所: 担当の状態・依頼・結果は、ホストに1つのSQLite（`_common/agents_db.py`と、会話を替える`_common/agents_replacement.py`、`state_dir()/agents-runner/state.db`）だけに置く。
+  登録簿や状態ファイルへは写さない。
   写すと、管理サービスの復旧処理が動作中の担当を「持ち主のない会話」とみなし、止めて再開する。
   読む側（一覧、`atk serve`、statusLine、同時数、`atk status`と進捗点検の判定、commitの保護、Stop hook）は、IDが`a2-`で始まる担当をDBから読む。
 - 書く主体: 担当の状態を変えるのは、その担当のOSロックを持つrunnerだけとする。
   例外は次の4つで、どれも前提の状態を同じトランザクションで確かめる。
-  - どのrunnerも引き受けていない起動の取り下げ（`agents_db.withdraw`）: `run_id`が空で`starting`なら閉じる。
+  - どのrunnerも引き受けていない起動と交代の取り下げ（`agents_db.withdraw`・`settle_unstarted`）: 起動は`run_id`が空で`starting`なら閉じ、交代は引き受けの印がなければ失敗で終えて呼出元を戻す。
   - 終わった担当への追送とeffortの変更（`agents_db.post`）: `done`への追送で資格情報を渡し直す時は、直接始めるrunnerより先に常駐が始めないよう`retry_at`を書く。
     契約の変更、新しい割り当て、effortの変更を渡す時は、起動した時の版がそれを読まない場合があるため、版（`plugin_root`）も書き換える。
-  - 終わった担当の交代（`agents_db.request_replacement`）: `done`で依頼が残っていなければ、版、呼出元、起動元、親、結果の届け先、`retry_at`を書き換える。
+  - 担当の会話の交代（`agents_replacement.request_replacement`）: 版、呼出元、起動元、親、結果の届け先、`retry_at`を書き換える。
+    普段の交代は`done`で依頼が残っていない時だけ受け付ける。
+    process-loopの交代（`fresh`）は、動作中の担当と、まだ渡っていない追送が残る担当でも受け付ける。
+    動作中のrunnerはturnを止めて終わり、新しい会話は、頼んだ側の版と環境で始まる次のrunnerが始める。
+    依頼を受け付ける前から動くrunnerは、会話が動いていなくても始めない。
+    前の版と環境のまま後任を動かすためである。
+    頼んだ側が直接始めたrunnerは、前のrunnerがturnを止め終えるまで待ち、その間は常駐に始めさせない（`retry_at`）。
+    先に始まると、DBに残さない値を持たない後任になる。
+    渡っていない追送と、届けたが読まれなかった追送は、同じ宛先に残って新しい会話へ渡る。
+    止めたturnが受け取った追送は、処置の前に止まった場合があるため新しい依頼の末尾に載せる（`agents_replacement.carried`）。
+    新しい会話を始められない時は、前の会話へ戻す。
+    動作中の交代を知らない版のrunnerはturnを止めないため、扱える版は`run_id`の先頭の`fresh-`で見分ける。
   - 終わった会話が起動した担当の引き取り（`agents_db.take_over`）: runnerが書かない3列（所有者2列と起動元）だけを替えるため、担当の状態によらず行える。
 
   新しい行の作成（起動の`agents_db.create`と、下の取り込みの`agents_db.adopt`）は、runnerがまだいないため頼んだ側が行う。

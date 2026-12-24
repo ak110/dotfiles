@@ -35,6 +35,7 @@ from agent_toolkit._agents_server.session_state import SessionState
 from agent_toolkit._agents_server.state_resume import SessionResumeState, terminal_result_payload
 from agent_toolkit._common import (
     agents_db,
+    agents_replacement,
     delivery_class,
     runtime_environment,
     startup_features,
@@ -95,6 +96,8 @@ class RequestHandler:
         self.opening: int | None = None
         """今の会話を始めている依頼の番号。  pyfltr: allow-comment"""
         self.conv_id: str | None = agent["conv_id"]
+        self.newest_message: int = dict(agent).get("newest_message") or 0
+        """この実行を始めた時の最後の依頼。後から届いた交代は次のrunnerに任せる。  pyfltr: allow-comment"""
         self.tasks: dict[int, asyncio.Task[None]] = {}
         self.switching: asyncio.Task[None] | None = None
         """始まる前に断られた担当を、次の候補で始め直す処理。  pyfltr: allow-comment"""
@@ -106,7 +109,7 @@ class RequestHandler:
         """
         self.closing = False
         self.yields = False
-        """交代を取り消したか、値がなくて断ったか。残りの依頼は、正しい値で始める次のrunnerに任せる。  pyfltr: allow-comment"""
+        """残りの依頼を次のrunnerに任せるか。交代と、資格情報の不足で真にする。  pyfltr: allow-comment"""
         self.unread: set[int] = set()
         """動作中の担当へ届けて、読まれたと確かめていない追送。確かめるまでDBでは済みにしない。  pyfltr: allow-comment"""
         self.reruns = False
@@ -246,37 +249,40 @@ class RequestHandler:
             self._close({message_id: {"error": self._refusal(refused)}})
             return
         agents_db.take(self.connection, message_id, self.run_id)
-        profile = launch.get("startup_profile")
-        document = launch.get("startup_document")
         self.opening = message_id
         try:
-            with (
-                self._new_conversation(message_id),
-                startup_features.selection(profile),
-                state.MODEL_OVERRIDE_RECORD.set(launch.get("model_override_record")),
-                manager_start.CLAUDE_QUOTA_OVERRIDE.set(launch.get("claude_quota_override")),
-                manager_start.PAYG_ONLY_ENGINES.set(frozenset(launch.get("payg_only_engines") or ())),
-                admission.REPLY_AWAITED.set(launch.get("reply_awaited", True)),
-            ):
-                response = await self.manager.start(
-                    launch["model_type"],
-                    launch["prompt"],
-                    self.agent["cwd"],
-                    launch_kind=launch["mode"],
-                    label=launch.get("label"),
-                    excluded_candidates={
-                        (engine, model, effort): reason
-                        for engine, model, effort, reason in launch.get("excluded_candidates") or ()
-                    },
-                    startup_document=None if document is None else pathlib.Path(document),
-                    startup_inputs=launch.get("startup_inputs"),
-                    explicit_role_model=bool(launch.get("explicit_role_model")),
-                )
+            response = await self._launch(message_id, launch)
         except Exception as error:  # noqa: BLE001 -- 失敗は起動した側へ返す
             _LOG.warning("runner_start_failed agent=%s error=%s", self.agent_id, type(error).__name__)
             self._close({message_id: {"error": runner_answers.error_payload(error)}})
             return
         self._opened(message_id, response, self.agent["cwd"])
+
+    async def _launch(self, message_id: int, launch: Mapping[str, Any]) -> Mapping[str, Any]:
+        """起動の依頼どおりに、新しい会話を始める。  pyfltr: allow-comment"""
+        profile = launch.get("startup_profile")
+        document = launch.get("startup_document")
+        with (
+            self._new_conversation(message_id),
+            startup_features.selection(profile),
+            state.MODEL_OVERRIDE_RECORD.set(launch.get("model_override_record")),
+            manager_start.CLAUDE_QUOTA_OVERRIDE.set(launch.get("claude_quota_override")),
+            manager_start.PAYG_ONLY_ENGINES.set(frozenset(launch.get("payg_only_engines") or ())),
+            admission.REPLY_AWAITED.set(launch.get("reply_awaited", True)),
+        ):
+            return await self.manager.start(
+                launch["model_type"],
+                launch["prompt"],
+                self.agent["cwd"],
+                launch_kind=launch["mode"],
+                label=launch.get("label"),
+                excluded_candidates={
+                    (engine, model, effort): reason for engine, model, effort, reason in launch.get("excluded_candidates") or ()
+                },
+                startup_document=None if document is None else pathlib.Path(document),
+                startup_inputs=launch.get("startup_inputs"),
+                explicit_role_model=bool(launch.get("explicit_role_model")),
+            )
 
     def _opened(self, message_id: int, response: Mapping[str, Any], cwd: str) -> None:
         self.conv_id = response["session_id"]
@@ -287,29 +293,59 @@ class RequestHandler:
             {**response, "session_id": self.agent_id, "root_session_id": self.agent["owner_root"], "cwd": cwd},
         )
 
-    async def _replace(self, message_id: int, body: Mapping[str, Any]) -> None:
+    async def _replace(self, message_id: int) -> None:
         """終わった会話を新しい会話へ替える。担当のIDと、起動した子との対応は変わらない。  pyfltr: allow-comment"""
         self._restore()
         previous = self.conv_id
         assert previous is not None
+        if (body := agents_replacement.take_replacement(self.connection, message_id, self.run_id)) is None:
+            return
         if (refused := self._missing_credentials()) is not None:
             self._revert(message_id, body, self._refusal(refused))
             return
-        agents_db.take(self.connection, message_id, self.run_id)
         self.opening = message_id
+        options = dict(body["options"])
+        cwd = self.agent["cwd"]
         try:
-            options = dict(body["options"])
-            with (
-                self._new_conversation(message_id),
-                admission.REPLY_AWAITED.set(options.pop("reply_awaited", True)),
-            ):
-                response = await self.manager.start_handoff(previous, **options)
+            if body.get("fresh"):
+                options["prompt"] += agents_replacement.carried_section(self.connection, body["carried"])
+                response = await self._launch(message_id, options)
+            else:
+                with (
+                    self._new_conversation(message_id),
+                    admission.REPLY_AWAITED.set(options.pop("reply_awaited", True)),
+                ):
+                    response = await self.manager.start_handoff(previous, **options)
+                cwd = response["cwd"]
         except Exception as error:  # noqa: BLE001 -- 失敗は交代を頼んだ側へ返す
             _LOG.warning("runner_replacement_failed agent=%s error=%s", self.agent_id, type(error).__name__)
             self._revert(message_id, body, runner_answers.error_payload(error))
             return
         self.manager.expired_sessions.pop(previous, None)
-        self._opened(message_id, response, response["cwd"])
+        self._opened(message_id, response, cwd)
+
+    async def _give_way(self, message_id: int) -> None:
+        """この実行の間に届いた交代を、次のrunnerに任せて終わる。動作中のturnは先に止める。
+
+        次のrunnerは頼んだ側の版と環境で始まるため、新しい会話はここでは始めない。  pyfltr: allow-comment
+        """
+        session = self.session
+        if session is not None:
+            # 利用上限で断られた会話を、次の候補で始め直さない。  # pyfltr: allow-comment
+            session.unstarted_switch_attempted = True
+        if session is not None and not session.result_available:
+            try:
+                await self.manager.kill(session.session_id, state.DEFAULT_KILL_TIMEOUT)
+            except Exception as error:  # noqa: BLE001 -- 失敗は交代を頼んだ側へ返す
+                if session.result_available:
+                    # turnは止まり、返答を作る所だけが失敗した。返答は使わない。  # pyfltr: allow-comment
+                    self.yields = True
+                    return
+                previous = json.loads(agents_db.message(self.connection, message_id)["body"])["previous"]
+                answers = {message_id: {"error": runner_answers.error_payload(error)}}
+                agents_db.update(self.connection, self.agent_id, caller=previous["caller"], answers=answers)
+                return
+        self.yields = True
 
     def _revert(self, message_id: int, body: Mapping[str, Any], error: Mapping[str, Any]) -> None:
         """失敗を返す交代で、途中まで始めた会話を捨て、前の会話で終わった担当へ戻す。  pyfltr: allow-comment"""
@@ -337,6 +373,7 @@ class RequestHandler:
         """終わったturnへ届けた追送が読まれたかを確かめ、読まれていなければ次の実行で同じ会話を続ける。  pyfltr: allow-comment
 
         止めた担当と失敗で終わった担当は続けず、記録にない追送の未配送を送った側へ返す。
+        交代で止めた担当では、記録にない追送を残し、新しい会話へ渡す。
         """
         # 記録を書き終え、残った追送で勝手に次のturnを始めないよう、先にエンジンを止める。  # pyfltr: allow-comment
         await self.manager.close()
@@ -345,6 +382,8 @@ class RequestHandler:
         for message_id, outcome in (await unread_sends.outcomes(session, self.unread)).items():
             if outcome != "read" and continues:
                 left = True
+            elif outcome == "missing" and self.yields:
+                agents_db.untake(self.connection, message_id)
             elif outcome == "missing":
                 reason = runner_answers.FAILED if session.status == "failed" else runner_answers.STOPPED
                 self.answers[message_id] = runner_answers.undelivered(self.agent_id, reason)
