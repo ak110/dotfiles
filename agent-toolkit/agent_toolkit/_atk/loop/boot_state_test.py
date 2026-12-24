@@ -164,15 +164,14 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
     operations = runner.AgentsOperations(directory)
 
     class ReviewArguments(supervisor_records.AuditArguments):
-        model_type: str
+        step: str
         prompt: str
 
     arguments: supervisor_records.OrchestratorArguments | ReviewArguments
     if model_type == "orchestrate":
         arguments = {
-            "model_type": model_type,
+            "step": model_type,
             "prompt": "動く",
-            "mode": "delegate",
             "cwd": str(directory),
             "whole_contract_path": str(directory / "contract.md"),
             "label": "orchestrator",
@@ -180,15 +179,14 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
         }
     else:
         arguments = {
-            "model_type": model_type,
+            "step": model_type,
             "prompt": "動く",
-            "mode": "task",
             "cwd": str(directory),
             "whole_contract_path": str(directory / "contract.md"),
             "label": "audit",
             "claude_quota_override": "試験",
-            "subagent_md_path": "audit.subagent.md",
-            "extra_params": {},
+            "role": "audit",
+            "params": {},
         }
     for _ in range(2):
         operations.start("key", arguments)

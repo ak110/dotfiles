@@ -302,19 +302,18 @@ class Audits(FailureStreaks):
         last = directory / AUDIT_LAST
         arguments: AuditArguments = {
             "cwd": str(directory),
-            "mode": "task",
-            "subagent_md_path": AUDIT_ROLE,
+            "role": AUDIT_ROLE,
             "whole_contract_path": str(self._write_contract()),
             "label": AUDIT_LABEL,
             "claude_quota_override": FINISHING_REASON,
-            "extra_params": {
+            "params": {
                 "スーパーバイザーの記録": str(self.directory),
                 "前回の監査結果": str(last) if last.is_file() else "なし",
             },
         }
         targets = self.state.audit_places if places is None else places
         if targets:
-            arguments["extra_params"]["点検する場所"] = json.dumps(targets, ensure_ascii=False, sort_keys=True)
+            arguments["params"]["点検する場所"] = json.dumps(targets, ensure_ascii=False, sort_keys=True)
         if history := scheduled_release.history(self.directory):
             atomic_write(directory / "releases.txt", "\n".join(history))
         if payg:

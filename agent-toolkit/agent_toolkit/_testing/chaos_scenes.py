@@ -29,7 +29,7 @@ def _work(**plan: object) -> str:
 
 
 def _launch(directory: pathlib.Path | str, **plan: object) -> dict[str, str]:
-    return {"cwd": str(directory), "mode": "delegate", "prompt": _work(**plan), "model_type": "execute"}
+    return {"cwd": str(directory), "prompt": _work(**plan), "step": "execute"}
 
 
 def _started(answer: Mapping[str, Any]) -> str:

@@ -8,7 +8,7 @@
 
 ## 起動
 
-`agents_server`の`start`で`subagent_md_path`に`exec-review`を指定して起動する。
+`agents_server`の`start`で`role`に`exec-review`を指定して起動する。
 
 ## 入力
 

@@ -220,24 +220,20 @@ async def test_startup_request_can_be_read_before_first_turn(monkeypatch: pytest
 
 
 @pytest.mark.asyncio
-async def test_followup_rejects_extra_lines_before_delivery(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+async def test_followup_delivers_extra_lines_after_a_named_instruction(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
     manager, backend, started = await _start_exec_review_session(monkeypatch, tmp_path)
     session = manager.sessions[started["session_id"]]
-    count = len(backend.prompts)
     try:
-        for extra in ("検証結果: 成功", "担当別の根拠を説明します", "レビュー基準: 計画"):
-            with pytest.raises(ToolError, match="入力|行") as raised:
-                await mcp_tools.mcp.call_tool(
-                    "send_message",
-                    {
-                        "session_id": session.session_id,
-                        "prompt": "再レビューせよ\nround: 2\n" + extra,
-                    },
-                )
-            assert extra.partition(": ")[0] in str(raised.value)
-            assert "最小の再実行形" in str(raised.value)
-            assert len(backend.prompts) == count
-            assert not session.followup_prompts
+        for body in (
+            "再レビューせよ\nround: 2\n検証結果: 成功",
+            "再レビューせよ\nround: 2\n担当別の根拠を説明します\n理由: 前提が変わった",
+            "再レビューせよ\n今回は2回目。",
+        ):
+            await mcp_tools.mcp.call_tool("send_message", {"session_id": session.session_id, "prompt": body})
+            delivered = backend.prompts[-1]
+            assert all(line in delivered.splitlines() for line in body.splitlines())
     finally:
         await manager.close()
 
@@ -251,10 +247,7 @@ async def test_named_continuation_delivers_supplement_once_without_using_it_as_i
     extra = "依頼元からの詳しい説明\n" * 60 + "レビュー基準: WI"
     try:
         rejected = (
-            ({"session_id": session_id, "supplement": extra}, "supplement"),
-            ({"session_id": session_id, "message": "自由文", "supplement": extra}, "supplement"),
-            ({**named, "supplement": extra}, "必須欠落"),
-            ({**named, "extra_params": {"round": "2", "未宣言": "値"}, "supplement": extra}, "宣言外"),
+            ({**named, "supplement": extra}, "入力がありません: round"),
             (
                 {**named, "extra_params": {"round": "2", "rewrite_map": str(tmp_path / "absent")}, "supplement": extra},
                 "rewrite_map: 通常ファイルを参照できない",
@@ -271,6 +264,9 @@ async def test_named_continuation_delivers_supplement_once_without_using_it_as_i
         assert backend.send_calls == count + 1
         assert delivery_payload(backend.prompts[-1]) == f"再レビューせよ\nround: 2\n\n## 補足\n\n{extra}"
         assert manager.sessions[session_id].followup_prompts[-1].endswith(extra)
+        await mcp_tools.mcp.call_tool("send_message", {**named, "params": {"round": 2, "未宣言": "値"}, "prompt": extra})
+        assert delivery_payload(backend.prompts[-1]) == f"再レビューせよ\nround: 2\n未宣言: 値\n\n## 補足\n\n{extra}"
+        count += 1
         freeform = "レビュー基準: WI\nこの入力で確認してください。"
         await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, "prompt": freeform})
         assert backend.send_calls == count + 2
@@ -289,11 +285,8 @@ async def test_continuation_input_errors_return_reason_and_next_action(
     freeform: dict[str, str] = {}
     forms: list[dict[str, Any]] = []
     cases = [
-        ("send_message", {"session_id": session_id, "prompt": "続行する", "instruction": "再レビューせよ"}, "排他的"),
-        ("send_message", {"session_id": session_id}, "排他的"),
-        ("send_message", {"session_id": session_id, "message": "続行する", "instruction": "再レビューせよ"}, "排他的"),
-        ("send_message", {"session_id": session_id, "message": "続行する", "prompt": "続行する"}, "別名"),
-        ("send_message", {"session_id": session_id, "prompt": "続行する", "extra_params": {}}, "排他的"),
+        ("send_message", {"session_id": session_id}, "どちらかが必要"),
+        ("send_message", {"session_id": session_id, "prompt": "続行する", "instruction": "再レビューせよ"}, "入力がありません"),
         ("send_message", {"session_id": session_id, "instruction": "宣言されていない指示"}, "宣言された継続指示ではありません"),
         ("send_message", {"session_id": session_id, "prompt": "   "}, "prompt must be a non-empty string"),
         ("send_message", {"session_id": "", "prompt": "続行する"}, "invalid session_id"),
@@ -308,16 +301,16 @@ async def test_continuation_input_errors_return_reason_and_next_action(
             assert NEXT_ACTION_PREFIX in message, (tool, arguments, message)
             assert len(backend.prompts) == count
             assert not manager.sessions[session_id].followup_prompts
-            if reason in {"排他的", "宣言された継続指示ではありません"}:
+            if reason in {"どちらかが必要", "宣言された継続指示ではありません"}:
                 freeform, _ = json.JSONDecoder().raw_decode(message.split("自由文の再実行形: ", 1)[1])
                 forms = json.loads(message.split("定型指示の最小の再実行形: ", 1)[1])
                 assert freeform == {"prompt": "<今回の指示と新しい入力>"}
-                assert {"instruction": "再レビューせよ", "extra_params": {"round": "<round>"}} in forms
+                assert {"instruction": "再レビューせよ", "params": {"round": "<round>"}} in forms
         assert freeform and forms
         await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, **freeform})
         assert "<今回の指示と新しい入力>" in backend.prompts[-1]
         retry = next(item for item in forms if item["instruction"] == "再レビューせよ")
-        retry["extra_params"]["round"] = "2"
+        retry["params"]["round"] = "2"
         await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, **retry})
         assert "再レビューせよ\nround: 2" in backend.prompts[-1]
         await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, "message": "別名で続行する"})
@@ -481,7 +474,7 @@ async def test_continuation_recovery_without_readable_declaration(
     count = len(backend.prompts)
     retry: dict[str, str] = {}
     try:
-        for args in ({}, {"instruction": "未知の指示"}, {"prompt": "続行", "extra_params": {}}):
+        for args in ({}, {"instruction": "未知の指示"}):
             with pytest.raises(ToolError) as raised:
                 await mcp_tools.mcp.call_tool("send_message", {"session_id": session.session_id, **args})
             message = str(raised.value)
@@ -662,28 +655,15 @@ async def test_declared_role_continuations_keep_required_inputs(
             received = len(backend.prompts)
             history = session.followup_prompts
             missing = str(tmp_path / "存在しない表.tsv")
-            for invalid_params in (
-                {**params, "レビュー指摘管理表": json.dumps([str(table), missing])},
-                {**params, "round": "1"},
-            ):
-                with pytest.raises(ToolError) as raised:
-                    await mcp_tools.mcp.call_tool(
-                        "send_message",
-                        {"session_id": started["session_id"], "instruction": instruction, "extra_params": invalid_params},
-                    )
-                assert "最小の再実行形" in str(raised.value)
-                assert missing in str(raised.value) if "round" not in invalid_params else "round" in str(raised.value)
-                assert len(backend.prompts) == received
-                assert session.followup_prompts == history
-            for extra in ("検証結果: 成功", "担当別根拠を補足する"):
-                with pytest.raises(ToolError) as raised:
-                    await mcp_tools.mcp.call_tool(
-                        "send_message", {"session_id": started["session_id"], "prompt": expected + "\n" + extra}
-                    )
-                assert extra.partition(": ")[0] in str(raised.value)
-                assert "最小の再実行形" in str(raised.value)
-                assert len(backend.prompts) == received
-                assert session.followup_prompts == history
+            invalid_params = {**params, "レビュー指摘管理表": json.dumps([str(table), missing])}
+            with pytest.raises(ToolError) as raised:
+                await mcp_tools.mcp.call_tool(
+                    "send_message",
+                    {"session_id": started["session_id"], "instruction": instruction, "params": invalid_params},
+                )
+            assert "最小の再実行形" in str(raised.value) and missing in str(raised.value)
+            assert len(backend.prompts) == received
+            assert session.followup_prompts == history
 
 
 @pytest.mark.asyncio

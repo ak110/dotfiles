@@ -93,7 +93,10 @@ atk lane integrate --record <所有登録> --check-only
 実装者と別の担当に、原要求と実物を比べさせる。
 
 ```sh
-atk agents start --arguments '{"cwd":"<作業ツリー>","subagent_md_path":"exec-review","extra_params":{"レビュー基準":"WI","WI記録":"<WIのファイル名（複数は「、」区切り）>","開始時のHEAD":"<完全OID>","対象HEAD":"<完全OID>","検証結果の返却原本":"<検証結果の絶対パス>"}}'
+atk agents start --role exec-review -C '<作業ツリー>' \
+  --param レビュー基準=WI --param WI記録='<WIのファイル名（複数は「、」区切り）>' \
+  --param 開始時のHEAD='<完全OID>' --param 対象HEAD='<完全OID>' \
+  --param 検証結果の返却原本='<検証結果の絶対パス>'
 atk agents wait
 ```
 
@@ -118,7 +121,7 @@ atk agents wait
 atk review-table respond <表> --row-id=<N> --decision=<採用|不採用|移管> --decision-file=<理由のファイル。省略可>
 atk review-table respond <表> --row-id=<N> --response-file=<応答のファイル>
 atk review-table respond <表> --row-id=<N> --no-response-reason-file=<不採用・移管の理由のファイル>
-atk agents send-message --arguments '{"session_id":"<レビュー担当>","instruction":"再レビューせよ","extra_params":{"round":"<今回の回数>","対象HEAD":"<完全OID>"}}'
+atk agents send-message '<レビュー担当>' --instruction 再レビューせよ --param round='<今回の回数>' --param 対象HEAD='<完全OID>'
 ```
 
 統合先を取り込んだだけなら再レビューしない。

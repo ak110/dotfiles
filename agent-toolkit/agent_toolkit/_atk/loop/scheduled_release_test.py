@@ -42,10 +42,10 @@ def test_publication_retries_after_busy_and_failure(tmp_path: Path, monkeypatch:
     for offset in (0, 1, 3, 4):
         schedule.advance(tmp_path, ops, "owner", 1797779137 + offset * 61)
     assert ops.start.call_count == 2
-    assert ops.start.call_args.args[1]["subagent_md_path"] == "publication"
+    assert ops.start.call_args.args[1]["role"] == "publication"
     assert ops.start.call_args.args[1]["claude_quota_override"]
     assert "判定中" in schedule.history(tmp_path)[0]
-    args = ops.start.call_args.args[1]["extra_params"]
+    args = ops.start.call_args.args[1]["params"]
     assert "developへの取り込みの許可" in (task := args["プロジェクト固有の公開後の操作"]) and "--accepted-head" in task
     receipt = Path(args["引き継ぎ記録先"]).with_name("candidate.json")
     cutoff = schedule._iso(schedule.process_loop_release.release_cutoff(1797779137)[0])
@@ -270,7 +270,7 @@ def _ending_publisher(directory: Path, progress: dict[str, str]) -> Mock:
     """起動のたびに、中断の理由を書いて結果なしで終わる公開担当。  pyfltr: allow-comment"""
 
     def start(key: str, arguments: dict[str, dict[str, str]]) -> supervisor_records.Launch:
-        base = Path(arguments["extra_params"]["引き継ぎ記録先"]).parent
+        base = Path(arguments["params"]["引き継ぎ記録先"]).parent
         assert base == directory / key
         (base / "progress.json").write_text(json.dumps(progress), encoding="utf-8")
         return supervisor_records.Launch("started", key)

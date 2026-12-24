@@ -14,8 +14,8 @@ from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import logging_config, mcp_transport, tool_call_metrics
 from agent_toolkit._agents_server.session_errors import CandidatesQuotaExhausted
-from agent_toolkit._agents_server.tool_descriptions import StartMode
 from agent_toolkit._common import file_lock, process_tree
+from agent_toolkit._common.agents_server_tools import StartMode
 from agent_toolkit._common.next_action import ActionableError
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")

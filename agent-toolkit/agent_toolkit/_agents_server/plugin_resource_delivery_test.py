@@ -23,9 +23,8 @@ from agent_toolkit._agents_server import (
     opencode,
     plugin_root,
     state,
-    tool_descriptions,
 )
-from agent_toolkit._common import plugin_roots, session_registry, task_documents
+from agent_toolkit._common import agents_server_tools, plugin_roots, session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
@@ -238,7 +237,7 @@ def _assert_resources(body: str, resources: ResourceInventory, host: str, projec
 
 async def _start(
     monkeypatch: pytest.MonkeyPatch,
-    mode: tool_descriptions.StartMode,
+    mode: agents_server_tools.StartMode,
     resources: ResourceInventory,
     project: pathlib.Path,
     candidates: str,
@@ -268,7 +267,7 @@ async def _start(
 @pytest.mark.parametrize("mode", ["task", "delegate", "explore", "shell", "write"])
 @pytest.mark.asyncio
 async def test_public_start_delivers_both_resource_roots(
-    resources: ResourceInventory, monkeypatch: pytest.MonkeyPatch, host: str, mode: tool_descriptions.StartMode
+    resources: ResourceInventory, monkeypatch: pytest.MonkeyPatch, host: str, mode: agents_server_tools.StartMode
 ) -> None:
     project = resources.root / "project-b"
     async with manager.AgentsServerManager(None) as current:

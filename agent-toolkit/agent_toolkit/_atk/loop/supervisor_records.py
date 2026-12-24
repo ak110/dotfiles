@@ -318,16 +318,14 @@ class _StartArguments(TypedDict):
 
 
 class OrchestratorArguments(_StartArguments):
-    mode: Literal["delegate"]
-    model_type: Literal["orchestrate"]
+    step: Literal["orchestrate"]
     prompt: str
     excluded_engines: NotRequired[list[str]]
 
 
 class AuditArguments(_StartArguments):
-    mode: Literal["task"]
-    subagent_md_path: str
-    extra_params: dict[str, str]
+    role: str
+    params: dict[str, str]
 
 
 type LaunchArguments = OrchestratorArguments | AuditArguments

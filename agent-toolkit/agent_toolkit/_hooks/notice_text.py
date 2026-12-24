@@ -119,7 +119,7 @@ USER_OUTPUT_MAIN_ONLY = NoticeText(
 )
 SUBAGENT_KILL_MAIN_ONLY = NoticeText(
     "サブエージェントからの`atk agents kill`で、対象が`process-loop`の会話か、対象を読み取れないため実行していない。",
-    "自分が起動した会話なら、`--arguments`に会話IDを直接書いて再実行してください。"
+    "自分が起動した会話なら、`atk agents kill <会話ID>`のように会話IDを直接書いて再実行してください。"
     "`process-loop`の会話の中断が要るなら、理由と会話IDを最終応答でメインの会話へ返してください。",
 )
 USER_OUTPUT_CONFLICTING_BODY = NoticeText(

@@ -2,6 +2,7 @@ r"""PreToolUse統合フックで、委譲先の起動・操作を判定する。
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pathlib
@@ -12,7 +13,7 @@ from agent_toolkit._agents_server import (
     tool_names as _agents_server_tool_names,
 )
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._agents_server import managed_interrupt
+lazy from agent_toolkit._agents_server import managed_interrupt, tool_arguments
 lazy from agent_toolkit._common import delegated_session, session_launchers
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
@@ -90,16 +91,20 @@ def _is_subagent(payload: dict) -> bool:
 
 def _kill_arguments(tokens: Sequence[str]) -> dict | None:
     """`atk agents kill`へ渡る引数を返す。実行前に対象を確かめられなければ`None`を返す。  pyfltr: allow-comment"""
-    options = {name: value for token in tokens for name, _, value in [token.partition("=")] if value}
-    options |= dict(zip(tokens, tokens[1:], strict=False))
-    text = options.get("--arguments")
+    parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    tool_arguments.add_flags(parser, tool_arguments.KILL)
+    parser.add_argument("--arguments")
+    parser.add_argument("--arguments-file", type=pathlib.Path)
     try:
-        if text is None:
-            text = pathlib.Path(options["--arguments-file"]).read_text(encoding="utf-8")
-        arguments = json.loads(text)
-    except KeyError, OSError, ValueError:
+        args, unknown = parser.parse_known_args(list(tokens))
+        text = args.arguments if args.arguments_file is None else args.arguments_file.read_text(encoding="utf-8")
+        written = {} if text is None else json.loads(text)
+    except argparse.ArgumentError, OSError, ValueError, SystemExit:
         return None
-    if not isinstance(arguments, dict) or not session_launchers.valid_launcher(arguments.get("session_id")):
+    if unknown or not isinstance(written, dict):
+        return None
+    arguments = {**written, **tool_arguments.given(args, tool_arguments.KILL)}
+    if not session_launchers.valid_launcher(arguments.get("session_id")):
         return None
     return arguments
 

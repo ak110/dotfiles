@@ -734,7 +734,7 @@ def test_timeout_and_progress(tmp_path, monkeypatch):
     label = launch_requests.normalize_start_label(args["label"])
     launch_requests.validate_start_label(label)
     assert label is not None and re.fullmatch(r"定時公開-\d{4}-\d{2}-\d{2}-\d{2}", label)
-    assert "定時便" in launch_requests.builtin_task_prompt(args["subagent_md_path"], args["extra_params"], cwd=args["cwd"])
+    assert "定時便" in launch_requests.builtin_task_prompt(args["role"], args["params"], cwd=args["cwd"])
     base = tmp_path / third.args[0]
     (base / "progress.json").write_text(
         json.dumps({"reason": "CI修正待ち", "step": "工程8", "wait_for": "a" * 40}), encoding="utf-8"
@@ -745,7 +745,7 @@ def test_timeout_and_progress(tmp_path, monkeypatch):
     assert ops.start.call_count == 3 and "CI修正待ち" in schedule.history(tmp_path)[0]
     monkeypatch.setattr(schedule, "_ancestor", lambda *a: True)
     tick(1027)
-    follow = ops.start.call_args.args[1]["extra_params"]["プロジェクト固有の公開後の操作"]
+    follow = ops.start.call_args.args[1]["params"]["プロジェクト固有の公開後の操作"]
     assert "工程8" in follow and str(base) in follow
 
 
@@ -795,7 +795,7 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     stale = tmp_path / ops.start.call_args.args[0]
     tick(783)
     tick(1024)
-    task = ops.start.call_args.args[1]["extra_params"]["プロジェクト固有の公開後の操作"]
+    task = ops.start.call_args.args[1]["params"]["プロジェクト固有の公開後の操作"]
     assert str(receipt) in task and "工程8" in task
     second = tmp_path / ops.start.call_args.args[0]
     monkeypatch.chdir(repo)

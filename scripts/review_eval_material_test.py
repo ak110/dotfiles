@@ -35,7 +35,7 @@ _SMALL_CASES = (
 def test_prepare_body_review_extracts_the_opening_of_the_same_draft(tmp_path, capsys, case_id) -> None:
     assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "out"), "--case", case_id]) == 0
     (prepared,) = _results(capsys)
-    params = prepared["start"]["extra_params"]
+    params = prepared["start"]["params"]
     assert params["確認段階"] == "本文"
     draft = pathlib.Path(params["原稿"])
     source = pathlib.Path(params["要求原本"])
@@ -55,7 +55,7 @@ def test_prepare_body_review_requires_inputs_before_creating_worktree(tmp_path, 
     collection = pathlib.Path(review_eval.__file__).with_name("review_eval_draft_cases.json")
     cases = json.loads(collection.read_text(encoding="utf-8"))["cases"]
     case = next(case for case in cases if case["id"] == "intent-fixed-defect")
-    params = case["extra_params"]
+    params = case["params"]
     if failure == "unreadable-file":
         params["要求原本"] = "{worktree}/missing.md"
     else:
@@ -143,7 +143,7 @@ def test_prepare_builds_small_case_from_material(tmp_path, capsys, case_id) -> N
     assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "out"), "--case", case_id]) == 0
     (prepared,) = _results(capsys)
     worktree = pathlib.Path(prepared["start"]["cwd"])
-    extra_params = prepared["start"]["extra_params"]
+    extra_params = prepared["start"]["params"]
     assert _git(worktree, "rev-parse", "HEAD^") == extra_params["開始時のHEAD"]
     assert _git(worktree, "diff", "--name-only", "HEAD^", "HEAD")
     plan_text = pathlib.Path(extra_params["計画"]).read_text(encoding="utf-8")
@@ -229,7 +229,7 @@ def test_prepare_accepts_output_path_with_backslashes(tmp_path, capsys) -> None:
     (prepared,) = _results(capsys)
     worktree = prepared["start"]["cwd"]
     assert "\\U" in worktree
-    plan_text = pathlib.Path(prepared["start"]["extra_params"]["計画"]).read_text(encoding="utf-8")
+    plan_text = pathlib.Path(prepared["start"]["params"]["計画"]).read_text(encoding="utf-8")
     assert f"- 対象リポジトリ: `{worktree}`" in plan_text
     subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
 
@@ -245,9 +245,9 @@ def _reviewer_view(prepared: dict, out: pathlib.Path) -> dict:
     assert contract.parent == worktree.parent
     return {
         "cwd": shown(start["cwd"]),
-        "subagent_md_path": start["subagent_md_path"],
+        "role": start["role"],
         "whole_contract": contract.read_text(encoding="utf-8"),
-        "extra_params": {key: shown(value) for key, value in start["extra_params"].items()},
+        "params": {key: shown(value) for key, value in start["params"].items()},
         "files": sorted(path.name for path in worktree.parent.iterdir()),
         "subjects": _git(worktree, "log", "--format=%s").splitlines(),
     }
@@ -267,7 +267,7 @@ def test_prepare_hides_case_identity_from_reviewer(tmp_path, capsys, material) -
         cues = {case.id, case.kind, case.material.change, case.material.plan, "defect", "control"}
         assert not [cue for cue in cues if cue in text], text
         case_name = pathlib.Path(prepared["start"]["cwd"]).parent.name
-        comparable.append(text.replace(case_name, "<case>").replace(view["extra_params"]["開始時のHEAD"], "<base>"))
+        comparable.append(text.replace(case_name, "<case>").replace(view["params"]["開始時のHEAD"], "<base>"))
         subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
     assert len(set(comparable)) == 1, comparable
 

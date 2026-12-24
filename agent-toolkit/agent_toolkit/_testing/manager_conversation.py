@@ -140,7 +140,6 @@ class ManagerConversation:
                 "model_type": response["model_type"],
             }
         assert tool == "send_message"
-        given.pop("previous_result_body", None)
         session_id, prompt, timeout = given.pop("session_id"), given.pop("prompt", None), given.pop("timeout")
         response = await self.manager.send_message(session_id, prompt, timeout, **given)
         public = responses.public_send_message_response(response)

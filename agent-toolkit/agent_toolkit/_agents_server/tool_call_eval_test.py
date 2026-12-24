@@ -75,13 +75,13 @@ async def test_isolated_client_rates_follow_known_series(monkeypatch: pytest.Mon
 
 
 def start_series(cwd: pathlib.Path, contract: pathlib.Path) -> list[tuple[str | None, dict[str, object]]]:
-    # 実記録の入力不正の上位（model_type欠落、labelの形式）と型の誤り・宣言外の引数を代表させる。 pyfltr: allow-comment
-    explore = {"cwd": str(cwd), "mode": "explore", "prompt": "調べる"}
-    delegate = {"cwd": str(cwd), "mode": "delegate", "prompt": "直す", "whole_contract_path": str(contract)}
+    # 実記録の入力不正の上位（本文の欠落、labelの形式）と型の誤り・宣言外の引数を代表させる。 pyfltr: allow-comment
+    explore = {"cwd": str(cwd), "role": "explore", "prompt": "調べる"}
+    delegate = {"cwd": str(cwd), "whole_contract_path": str(contract)}
     return [
         ("explore", explore),
-        ("delegate-model-type", delegate),
-        ("delegate-model-type", {**delegate, "model_type": "execute"}),
+        ("body", delegate),
+        ("body", {**delegate, "prompt": "直す"}),
         ("label", {**explore, "label": "Bad Label"}),
         ("label", {**explore, "label": "explore-eval"}),
         ("cwd-type", {**explore, "cwd": 5}),

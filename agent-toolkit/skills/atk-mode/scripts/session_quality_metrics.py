@@ -5,6 +5,7 @@ import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from agent_toolkit._common import agents_server_tools
 from agent_toolkit._common.codex_execution_inputs import command_input_observations
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.shell_segments import ExecutionSegment, extract_execution_pipelines
@@ -348,9 +349,9 @@ def _ci_cell_fields(tokens: list[str], depth: int = 0) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in fields.items():
         key = key.replace(r"\u8a08\u753b", "計画")
-        if key in {"arguments", "extra_params"}:
+        if key in {"arguments", "extra_params", "params"}:
             result[key] = _ci_cell_fields(value, depth + 1)
-        elif key in {"subagent_md_path", "request_id", "計画"} and len(value) == 1:
+        elif key in {"role", "subagent_md_path", "request_id", "計画"} and len(value) == 1:
             result[key] = _ci_literal(value[0])
     return result
 
@@ -391,6 +392,7 @@ def _ci_launch_input(tool: str, command: str, inputs: dict[str, Any]) -> tuple[s
 
 
 def _ci_review_launch_table(inputs: dict[str, Any]) -> str | None:
+    inputs = agents_server_tools.canonical_arguments(inputs)
     role, extra = inputs.get("subagent_md_path"), inputs.get("extra_params")
     if not isinstance(role, str) or re.split(r"[/\\]", role)[-1] not in {"exec-review", "exec-review.subagent.md"}:
         return None
@@ -476,7 +478,7 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
             None,
         )
         for call in calls:
-            if any(marker in call.text for marker in ("extra_params", "review-table", "plan-progress")):
+            if any(marker in call.text for marker in ("params", "review-table", "plan-progress")):
                 active_tables = (
                     sorted({token for token in re.findall(r"[^\s/\\\"'`<>]+", call.text) if token.endswith(".exec-review.tsv")})
                     or active_tables

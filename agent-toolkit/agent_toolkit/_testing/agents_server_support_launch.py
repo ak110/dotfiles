@@ -202,31 +202,12 @@ def _recording_candidates(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return requested
 
 
-_MODE_INPUT_CASES = [
-    pytest.param("task", {}, "subagent_md_path", id="task-missing-document"),
-    pytest.param("task", {"subagent_md_path": "/abs/x.subagent.md", "prompt": "本文"}, "prompt", id="task-mixed-prompt"),
-    pytest.param("delegate", {"prompt": "本文"}, "model_type", id="delegate-missing-model-type"),
-    pytest.param(
-        "delegate",
-        {"prompt": "本文", "model_type": "execute", "extra_params": {}},
-        "extra_params",
-        id="delegate-mixed-extra-params",
-    ),
-    pytest.param("explore", {}, "prompt", id="explore-missing-prompt"),
-    pytest.param("write", {"prompt": "本文", "command": "ls"}, "command", id="write-mixed-command"),
-    pytest.param("shell", {"command": "make test"}, "summary_policy", id="shell-missing-policy"),
-    pytest.param(
-        "shell",
-        {"command": "make test", "summary_policy": "終了状態", "prompt": "本文"},
-        "prompt",
-        id="shell-mixed-prompt",
-    ),
-    pytest.param(
-        "explore",
-        {"prompt": "本文", "subagent_md_path": "/abs/x.subagent.md"},
-        "subagent_md_path",
-        id="explore-mixed-document",
-    ),
+_REJECTED_START_CASES = [
+    pytest.param({}, "prompt", id="nothing"),
+    pytest.param({"role": "explore"}, "prompt", id="light-role-without-prompt"),
+    pytest.param({"role": "shell"}, "prompt", id="shell-without-command"),
+    pytest.param({"role": "write", "prompt": "本文", "command": "ls"}, "command", id="command-without-shell"),
+    pytest.param({"role": "exec"}, "必須入力が欠けています", id="role-without-inputs-or-prompt"),
 ]
 
 

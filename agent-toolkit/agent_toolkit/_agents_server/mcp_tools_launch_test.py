@@ -12,17 +12,18 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, tool_descriptions
+from agent_toolkit._agents_server import launch_requests, mcp_tools
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import task_documents
+from agent_toolkit._common import agents_server_tools, task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
-    _MODE_INPUT_CASES,
+    _REJECTED_START_CASES,
     _manager_with_fake,
     _observed_input_params,
     _recording_candidates,
 )
+from agent_toolkit._testing.launch_requests_support import TaskManager
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -222,26 +223,23 @@ async def test_start_rejects_invalid_label_before_preparing_session(
         await mcp_tools.mcp.call_tool("start", {"cwd": str(tmp_path), "mode": mode, "label": label, **inputs[mode]})
 
 
-@pytest.mark.parametrize(("mode", "inputs", "named"), _MODE_INPUT_CASES)
+@pytest.mark.parametrize(("inputs", "named"), _REJECTED_START_CASES)
 @pytest.mark.asyncio
-async def test_start_rejects_missing_and_mixed_mode_inputs_before_creating_session(
+async def test_start_without_a_request_is_rejected_before_creating_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
-    mode: str,
     inputs: dict[str, Any],
     named: str,
 ) -> None:
-    manager = SimpleNamespace(start=AsyncMock())
+    manager = TaskManager(start=AsyncMock())
     manager_conversation.use(monkeypatch, manager)
 
     with pytest.raises(ToolError) as raised:
-        await mcp_tools.mcp.call_tool("start", {"cwd": str(tmp_path), "mode": mode, **inputs})
+        await mcp_tools.mcp.call_tool("start", {"cwd": str(tmp_path), **inputs})
 
     body = str(raised.value)
     assert named in body
-    assert "委譲先は起動していない" in body
     assert NEXT_ACTION_PREFIX in body
-    assert "最小の呼び出し例" in body
     manager.start.assert_not_awaited()
 
 
@@ -266,17 +264,15 @@ async def test_start_rejects_role_only_model_types_for_freeform_modes(
         await mcp_tools.mcp.call_tool("start", {"cwd": str(tmp_path), "mode": mode, **inputs, "model_type": model_type})
 
     body = str(raised.value)
-    assert f"mode={mode}" in body
-    assert f"model_type={model_type.strip()}" in body
+    assert ("役割のない委譲" if mode == "delegate" else f"`role={mode}`") in body
+    assert f"`step={model_type.strip()}`" in body
     assert "委譲先は起動していない" in body
     for name in (
         "`review`",
         "`review_fast`",
         "`chores`",
         "`chores_fast`",
-        "`mode=delegate, model_type=execute`",
-        "`exec`",
-        "subagent_md_path",
+        "`step=execute`",
     ):
         assert name in body
     assert "`write`" not in body
@@ -286,7 +282,7 @@ async def test_start_rejects_role_only_model_types_for_freeform_modes(
 @pytest.mark.parametrize("mode", ["delegate", "explore", "write", "shell"])
 @pytest.mark.asyncio
 async def test_start_freeform_modes_keep_lightweight_stages_and_explicit_candidates(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, mode: tool_descriptions.StartMode
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, mode: agents_server_tools.StartMode
 ) -> None:
     requested = _recording_candidates(monkeypatch)
     models = ["review", "review_fast", "chores", "chores_fast", "write", "codex:model/high"]

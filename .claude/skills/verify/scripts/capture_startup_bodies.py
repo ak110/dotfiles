@@ -8,7 +8,7 @@ agent-toolkitのpytestのfixture（`agents_server_isolation`、`engine_env`な�
 
 - hook: SessionStart（Claude Codeの`startup`・`compact`、Codexの`startup`）とUserPromptSubmitの追加本文
 - `atk run-skill`: 偽の`claude`・`codex`が受け取る目的文と、その起動入力で開始したSessionStartの追加本文
-- agents_serverの公開`start`: 全役割のtask起動と、delegate・explore・writeをclaude・codexで起動した本文
+- agents_serverの公開`start`: 全役割の起動と、役割のない起動・explore・writeをclaude・codexで起動した本文
 
 採取した本文と検査の結果は環境変数`VERIFY_OUT`のディレクトリへ保存し、不成立の参照があれば一覧を添えて失敗する。
 試験の一時パスは試験の終了で消えるため、参照の検査は各試験の中で行う。
@@ -360,24 +360,24 @@ async def test_task_start_body(tmp_path, monkeypatch, record_body, engine, role)
         record_body,
         engine,
         f"start-task-{role}-{engine}",
-        subagent_md_path=str(ROLES_DIR / f"{role}{task_documents.TASK_DOCUMENT_SUFFIX}"),
-        extra_params=_task_inputs(role, tmp_path),
+        role=role,
+        params=_task_inputs(role, tmp_path),
     )
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.parametrize("engine", sorted(CANDIDATES))
-@pytest.mark.parametrize("mode", ["delegate", "explore", "write"])
+@pytest.mark.parametrize("role", [None, "explore", "write"])
 @pytest.mark.asyncio
-async def test_free_start_body(tmp_path, monkeypatch, record_body, engine, mode):
+async def test_free_start_body(tmp_path, monkeypatch, record_body, engine, role):
     await _start_and_record(
         tmp_path,
         monkeypatch,
         record_body,
         engine,
-        f"start-{mode}-{engine}",
-        mode=mode,
+        f"start-{role or 'delegate'}-{engine}",
+        role=role,
         prompt="検証用の依頼",
-        model_type="chores",
-        whole_contract=mode == "delegate",
+        step="chores",
+        whole_contract=role is None,
     )

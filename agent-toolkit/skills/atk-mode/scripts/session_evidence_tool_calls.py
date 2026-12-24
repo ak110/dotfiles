@@ -39,6 +39,8 @@ def comparison_material_events(collected: list[_CollectedRecord]) -> list[dict[s
             if not (delegate or explicit_read or opaque):
                 continue
             inputs = _recorded_input(entries[call.line], call.call_id)
+            if delegate:
+                inputs = _agents_server_tool_names.canonical_arguments(inputs)
             body = next(
                 (inputs[key] for key in ("prompt", "message", "instructions") if isinstance(inputs.get(key), str)),
                 None,
