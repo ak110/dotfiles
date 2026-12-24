@@ -14,10 +14,11 @@ def occupying(state_root: pathlib.Path | None = None) -> list[dict[str, Any]]:
     if not agents_db.exists(state_root):
         return []
     with agents_db.connect(state_root) as connection:
-        selected = connection.execute(
-            "SELECT id, conv_id, row FROM agents WHERE state IN ('starting','active') OR state='done' AND EXISTS("
-            "SELECT 1 FROM messages WHERE agent_id=agents.id AND consumed_at IS NULL AND kind IN ('send','replace'))"
-        ).fetchall()
+        selected = [
+            row
+            for row in connection.execute("SELECT * FROM agents WHERE state<>'closed'").fetchall()
+            if agents_db.working(connection, row)
+        ]
     return [
         {**json.loads(row["row"]), "session_id": row["id"], "conversation_id": row["conv_id"], "status": "running"}
         for row in selected
