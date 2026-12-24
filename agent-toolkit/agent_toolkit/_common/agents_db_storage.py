@@ -115,14 +115,19 @@ def _create_database(path: pathlib.Path) -> None:
 
 
 def _migrate(connection: sqlite3.Connection) -> None:
-    """表を今の形へ進める。同時に開いたプロセスのうち、先に書いた1つだけが進める。  pyfltr: allow-comment"""
+    """表を今の形へ進める。同時に開いたプロセスのうち、先に書いた1つだけが進める。  pyfltr: allow-comment
+
+    順番を待つ間に進んでいれば何も書かない。同じ番号でも書くと、待つプロセスの数だけディスクへの同期が並ぶ。
+    """
     if _schema_version(connection) >= SCHEMA_VERSION:
         return
     with transaction(connection):
-        for script in _MIGRATIONS[_schema_version(connection) :]:
+        if (version := _schema_version(connection)) >= SCHEMA_VERSION:
+            return
+        for script in _MIGRATIONS[version:]:
             for statement in script.split(";"):
                 connection.execute(statement)
-        connection.execute(f"PRAGMA user_version={max(SCHEMA_VERSION, _schema_version(connection))}")
+        connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 
 def _schema_version(connection: sqlite3.Connection) -> int:
@@ -160,6 +165,19 @@ def transaction(connection: sqlite3.Connection) -> Generator[sqlite3.Connection]
         connection.execute("ROLLBACK")
         raise
     connection.execute("COMMIT")
+
+
+@contextlib.contextmanager
+def snapshot(connection: sqlite3.Connection) -> Generator[None]:
+    """この中の読み取りを全て同じ時点のDBに対して行う。書き込みは待たせず、この中では書かない。  pyfltr: allow-comment
+
+    担当の行と依頼を別々に読むと、間に追送が渡った担当を、古い行と渡った後の依頼から「終わって何も残らない」と答える。
+    """
+    connection.execute("BEGIN")
+    try:
+        yield
+    finally:
+        connection.execute("ROLLBACK")
 
 
 def lock_name(agent_id: str) -> str:

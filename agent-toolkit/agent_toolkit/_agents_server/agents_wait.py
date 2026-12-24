@@ -45,7 +45,6 @@ from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     agents_db,
-    delegated_session,
     delivery_diagnostic,
     quota_failure,
     service_distribution,
@@ -212,11 +211,7 @@ def wait_for_result(
     route = _Route(
         root_session_id=identity.root_session_id,
         writer=identity.file_name,
-        recipient=(
-            delegated_session.current_conversation_session_id(env)
-            or env.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
-            or (identity.root_session_id if not identity.root_session_id.startswith(shared_roots.PROCESS_ROOT_PREFIX) else None)
-        ),
+        recipient=shared_roots.wait_recipient(env, identity.root_session_id),
         state_root=state_root,
         scope=env.get(service_distribution.SCOPE_ENV),
         runner_agent=env.get(agents_db.AGENT_ENV),

@@ -41,7 +41,7 @@ def read() -> list[RunnerAgent]:
     """どの会話が起動したかによらず、全ての担当を起動した順に返す。  pyfltr: allow-comment"""
     if not agents_db.exists():
         return []
-    with agents_db.connect() as connection:
+    with agents_db.connect() as connection, agents_db.snapshot(connection):
         rows = connection.execute(
             "SELECT id, parent_id, cwd, state, conv_id, row, engine_pid, engine_start, updated_at FROM agents"
             " ORDER BY created_at"

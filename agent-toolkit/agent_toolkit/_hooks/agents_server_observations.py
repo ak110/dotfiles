@@ -826,7 +826,9 @@ def _pending_owned_observations(state: dict, owner_agent_id: str, conversation_i
         if isinstance(session_id, str) and isinstance(record, dict) and record.get("owner_agent_id") == owner_agent_id
     }
     runner_agents = {session_id for session_id in owned if agents_db.is_agent_id(session_id)}
-    yield from agents_db.awaited_ids(runner_agents)
+    if runner_agents:
+        receivable = receivable_runner_agents(conversation_id)
+        yield from (session_id for session_id in runner_agents if receivable.get(session_id))
     for session_id, record in owned.items():
         if session_id in runner_agents or record.get("pending_observation") is not True:
             continue
@@ -840,12 +842,32 @@ def _pending_owned_observations(state: dict, owner_agent_id: str, conversation_i
         yield session_id
 
 
-def retained_running_session_ids(state: dict, owner_agent_id: str) -> list[str]:
+def receivable_runner_agents(conversation_id: str | None) -> dict[str, bool]:
+    """結果がこの会話の`atk agents wait`へ届く担当と、受け取るものが残るかを、待機と同じ条件で返す。  pyfltr: allow-comment
+
+    別の会話が交代か引き取りで受け取る担当は、待っても届かないため含めない。
+    """
+    try:
+        identity = shared_roots.resolve_wait_identity(os.environ, None)
+    except ValueError:
+        identity = None
+    if identity is None:
+        root, writer, recipient = None, None, conversation_id
+    else:
+        root, writer = identity.root_session_id, identity.file_name
+        recipient = conversation_id or shared_roots.wait_recipient(os.environ, root)
+    return agents_db.receivable(root, writer, recipient, parent=os.environ.get(agents_db.AGENT_ENV))
+
+
+def retained_running_session_ids(state: dict, owner_agent_id: str, *, conversation_id: str | None = None) -> list[str]:
     """観測を試みた後にも登録されている実行中の待機対象だけを返す。"""
     identity = shared_roots.resolve_wait_identity(os.environ, None)
     if identity is None:
         return []
     registered = _registered_wait_targets(identity.root_session_id, identity.file_name)
+    if any(map(agents_db.is_agent_id, registered)):
+        receivable = receivable_runner_agents(conversation_id)
+        registered = {name for name in registered if not agents_db.is_agent_id(name) or name in receivable}
     return sorted(
         identifier
         for identifier in registered

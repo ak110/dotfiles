@@ -173,7 +173,7 @@ def _resolve_runner_agent(agent_id: str, state_root: pathlib.Path | None) -> Ses
     """runnerで動く担当は登録簿に書かれないため、同じ形の解決結果をDBの状態から返す。  pyfltr: allow-comment"""
     if not agents_db.exists(state_root):
         return SessionResolution(Resolution.MISSING)
-    with agents_db.connect(state_root) as connection:
+    with agents_db.connect(state_root) as connection, agents_db.snapshot(connection):
         selected = agents_db.agent(connection, agent_id)
         if selected is None:
             return SessionResolution(Resolution.MISSING)

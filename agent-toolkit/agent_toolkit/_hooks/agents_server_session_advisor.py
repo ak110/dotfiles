@@ -80,9 +80,14 @@ def _observation_status(
     state: dict, owner_agent_id: str, session_id: str
 ) -> tuple[list[str], list[str], dict[str, tuple[int, int]]]:
     pending_session_ids = _observations.pending_session_ids(state, owner_agent_id, conversation_id=session_id)
-    continued = _observations.retained_running_session_ids(state, owner_agent_id)
+    continued = _observations.retained_running_session_ids(state, owner_agent_id, conversation_id=session_id)
     pending_session_ids = sorted(set(pending_session_ids) | set(continued))
     sessions = state.get("agents_server_sessions")
+    receivable = (
+        _observations.receivable_runner_agents(session_id)
+        if isinstance(sessions, dict) and any(map(agents_db.is_agent_id, sessions))
+        else {}
+    )
     awaiting = {
         identifier: snapshot
         for identifier, record in (sessions.items() if isinstance(sessions, dict) else ())
@@ -90,6 +95,7 @@ def _observation_status(
         and isinstance(record, dict)
         and record.get("owner_agent_id") == owner_agent_id
         and not record.get("kill_requested")
+        and (not agents_db.is_agent_id(identifier) or identifier in receivable)
         and (snapshot := continuation_wait_snapshot(identifier)) is not None
     }
     return pending_session_ids, continued, awaiting

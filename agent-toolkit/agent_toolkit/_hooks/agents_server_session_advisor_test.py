@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from agent_toolkit._agents_server import continuation_wait
+from agent_toolkit._agents_server import continuation_wait, runner_wait, shared_roots
 from agent_toolkit._common import agents_db, session_registry, session_state, state_paths, task_documents
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._hooks import agents_server_observations, notice, stop
@@ -765,7 +765,7 @@ def test_recovered_results_only_warn_for_child_still_awaiting_reply(monkeypatch:
             }
         },
     )
-    monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_: [])
+    monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_, **_kwargs: [])
     monkeypatch.setattr(advisor, "_notice", lambda item, **_kwargs: item.body)
 
     assert continuation_wait.continuation_wait_seconds("answered") is None
@@ -777,7 +777,7 @@ def test_recovered_results_only_warn_for_child_still_awaiting_reply(monkeypatch:
 
 
 def test_stop_delivers_reply_notice_once_per_return(tmp_path, monkeypatch):
-    monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_: [])
+    monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_, **_kwargs: [])
     turn_seq = 1
     monkeypatch.setattr(advisor, "continuation_wait_snapshot", lambda _: (turn_seq, 42))
     session_state.update_state(
@@ -851,3 +851,68 @@ def test_runner_agent_is_pending_until_the_wait_hands_over_its_result(monkeypatc
         assert not warned()
         attempted = False
         assert not warned()
+
+
+@pytest.mark.parametrize("by_replacement", [True, False])
+@pytest.mark.parametrize("running", [True, False])
+def test_runner_agent_received_by_another_conversation_is_not_pending(
+    monkeypatch: pytest.MonkeyPatch, by_replacement: bool, running: bool
+) -> None:
+    """別の会話が交代か引き取りで受け取る担当は、起動した会話へ案内せず、待機の対象とそろえる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(advisor, "_notice", lambda item, **_kwargs: item.body)
+    record = {"agents_server_sessions": {"a2-child": {"owner_agent_id": "main", "pending_observation": False}}}
+    monkeypatch.setattr(advisor, "read_state", lambda _: record)
+    monkeypatch.setattr(agents_server_observations, "_registered_wait_targets", lambda *_: {"a2-child"})
+    if not running:
+        monkeypatch.setattr(advisor, "continuation_wait_snapshot", lambda _: (1, 42))
+
+    def receivers() -> list[str]:
+        found = []
+        for conversation in ("before", "after"):
+            identity = shared_roots.StatusFileIdentity(conversation, "root.json", None)
+            monkeypatch.setattr(shared_roots, "resolve_wait_identity", lambda *_, identity=identity: identity)
+            decision, _ = advisor.evaluate(json.dumps({"session_id": conversation}))
+            waits = runner_wait.targets(conversation, "root.json", conversation) != []
+            pending = agents_server_observations.has_pending_owned_observation(record, "main", conversation_id=conversation)
+            assert pending is waits
+            retained = agents_server_observations.retained_running_session_ids(record, "main", conversation_id=conversation)
+            assert retained == (["a2-child"] if waits else [])
+            if decision == "notify":
+                found.append(conversation)
+        return found
+
+    with agents_db.connect() as connection:
+        opening = agents_db.create(
+            connection,
+            agent_id="a2-child",
+            owner_root="before",
+            owner_writer="root.json",
+            launcher="before",
+            parent_id=None,
+            cwd="/work",
+            caller={"environment": {}},
+            plugin_root="/plugin",
+            launch={"mode": "explore"},
+            row={"turn_seq": 1},
+        )
+        assert receivers() == ["before"]
+        agents_db.update(connection, "a2-child", state="done", resume={}, answers={opening: {}})
+        if by_replacement:
+            replacement = agents_db.request_replacement(
+                connection,
+                "a2-child",
+                {},
+                owner_root="after",
+                owner_writer="root.json",
+                launcher="after",
+                parent_id=None,
+                caller=None,
+                plugin_root="/plugin",
+            )
+            assert replacement is not None
+            agents_db.answer(connection, replacement, {})
+        else:
+            agents_db.take_over(connection, ["before"], owner_root="after", owner_writer="root.json", launcher="after")
+        if running:
+            agents_db.update(connection, "a2-child", state="active")
+        assert receivers() == ["after"]

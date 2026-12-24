@@ -26,25 +26,9 @@ class _Announced:
         return agents_db.setting(self._connection, f"announced:{key}") is not None
 
 
-def _owned(
-    connection: sqlite3.Connection, root: str, writer: str, recipient: str | None, parent: str | None
-) -> list[sqlite3.Row]:
-    if parent is not None:
-        # runnerの担当は、エンジンごとの会話の印によらず、自分が起動した子だけを待つ。  # pyfltr: allow-comment
-        return agents_db.children(connection, parent)
-    selected = {row["id"]: row for row in agents_db.owned(connection, root, writer)}
-    if recipient is not None:
-        # 起動の後に会話のルートが替わっても、起動した会話そのものが受け取れる。  # pyfltr: allow-comment
-        for row in connection.execute("SELECT * FROM agents WHERE launcher=? ORDER BY created_at", (recipient,)):
-            selected.setdefault(row["id"], row)
-    return list(selected.values())
-
-
 def targets(root: str, writer: str, recipient: str | None, state_root: Any = None, *, parent: str | None = None) -> list[str]:
-    if not agents_db.exists(state_root):
-        return []
-    with agents_db.connect(state_root) as connection:
-        return [row["id"] for row in _owned(connection, root, writer, recipient, parent) if agents_db.awaited(connection, row)]
+    found = agents_db.receivable(root, writer, recipient, state_root, parent=parent)
+    return [agent_id for agent_id, awaited in found.items() if awaited]
 
 
 def collect(agent_ids: list[str], result_row: ResultRow, record: Record, state_root: Any = None) -> int | None:
