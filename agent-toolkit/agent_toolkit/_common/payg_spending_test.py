@@ -5,6 +5,7 @@ import datetime
 import itertools
 import json
 import pathlib
+import sqlite3
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -34,6 +35,17 @@ class _Clock:
 
     def __call__(self) -> datetime.datetime:
         return self.now
+
+
+@pytest.fixture(autouse=True)
+def _without_fsync(monkeypatch: pytest.MonkeyPatch) -> None:
+    begin_write = usage_observation._begin_write
+
+    def begin_write_without_fsync(db: sqlite3.Connection) -> None:
+        db.execute("PRAGMA synchronous=OFF")
+        begin_write(db)
+
+    monkeypatch.setattr(usage_observation, "_begin_write", begin_write_without_fsync)
 
 
 @pytest.fixture(name="clock")
@@ -680,6 +692,7 @@ _MEMBERS = ("a", "b")
 _STEPS = ("claim", "observe-a", "observe-b", "issue", "finish")
 
 
+@pytest.mark.cpu_limit(4.0, reason="2端末の操作の全順序を実DBで確かめる。負荷の高いホストで最大3.04秒。")
 @pytest.mark.parametrize("finish", ["started", "lost-reply", "crashed"])
 def test_every_order_of_two_hosts_stays_within_the_shared_budget(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, finish: str

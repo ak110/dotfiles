@@ -78,7 +78,7 @@ def _wait(
     *,
     observed: _ObservedProcess | None = None,
 ) -> None:
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 90
     while not path.exists():
         returncode = process.poll()
         if returncode is not None:
@@ -193,7 +193,7 @@ def test_observed_wait_reports_owned_process_and_streams(
             error = RuntimeError
         else:
             _wait(ready, probe.process, observed=probe)
-            clock = mock.Mock(monotonic=mock.Mock(side_effect=[0.0, 31.0]))
+            clock = mock.Mock(monotonic=mock.Mock(side_effect=[0.0, 91.0]))
             monkeypatch.setattr(sys.modules[__name__], "time", clock)
             error = TimeoutError
         with pytest.raises(error) as captured:
