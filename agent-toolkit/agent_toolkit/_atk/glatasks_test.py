@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import pathlib
 import time
+import typing
 from typing import Any
 
 import httpx
@@ -121,6 +122,33 @@ def test_oauth_start_finish_and_list_update_tasks(tmp_path: pathlib.Path, monkey
     assert updated_calls[1]["status"] == "completed"
     assert updated_calls[1]["text"] == "https://x.com/example/status/1\nメモ\nUWI: 20261216-090000-001.md"
     assert deleted_sessions == ["sess-1"] * 6
+
+
+def test_material_wait_counts_only_while_it_is_the_last_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    task: dict[str, typing.Any] = {"id": 1, "text": "投稿", "status": "active"}
+
+    def call(_url: str, tool: str, arguments: dict[str, typing.Any], **_kwargs: object) -> dict[str, typing.Any]:
+        if tool == "tasks.update":
+            task.update({key: arguments[key] for key in ("text", "status") if key in arguments})
+        return {"lists": [{"id": 10, "title": "AI依頼"}], "tasks": [task]}
+
+    monkeypatch.setattr(glatasks, "call_mcp_tool", call)
+    note = f"{glatasks.MATERIAL_WAIT}写真"
+
+    def waits() -> bool:
+        return glatasks.list_open_tasks("https://tasks.example.com", "AI依頼")["tasks"][0]["waits_for_material"]
+
+    def mark() -> None:
+        glatasks.update_task_status("https://tasks.example.com", 10, 1, status="active", append_note=note)
+
+    assert waits() is False
+    mark()
+    mark()
+    assert task["text"] == f"投稿\n{note}" and waits() is True
+    task["text"] += "\n写真の中身"
+    assert waits() is False
+    mark()
+    assert task["text"].endswith(f"写真の中身\n{note}") and waits() is True
 
 
 def test_discover_oauth_rejects_non_http_metadata_and_handles_invalid_json(tmp_path: pathlib.Path) -> None:
