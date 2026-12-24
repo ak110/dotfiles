@@ -14,38 +14,6 @@ from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._testing import git_repository
 
 
-def test_transfer_reconciles_contract_decision_with_end_and_receipt(tmp_path):
-    target = "github.com/example/foo"
-    wi = "20261129-022850-001.md"
-    previous, successor = "prior-session", "next-session"
-    source = tmp_path / "work-contract.md"
-
-    def write(**decision):
-        row = {"対象": target, "WI": wi, "旧担当": previous, **decision}
-        source.write_text(f"## 完遂事項\n\n- 移管: {json.dumps(row, ensure_ascii=False)}\n\n## 守る制約\n", encoding="utf-8")
-
-    def details():
-        return progress_self_check.transfers(tmp_path, assigned, frozenset({target}), 1800.0)
-
-    assigned = progress_evidence.Assignments(complete=True, live_sessions=frozenset({previous}))
-    write(**{"新担当": None})
-    assert "未実行" in details()[0]
-    write(**{"新担当": successor, "再確認時刻": "1970-01-01T01:00:00+00:00", "待機理由": "既存の正式検証が終了するまで"})
-    assert "待機中" in details()[0]
-    write(**{"新担当": successor})
-    assigned.live_sessions = frozenset({previous, successor})
-    assert "起動受付のみ" in details()[0]
-    assigned.receipts.add((successor, target, wi))
-    assert "旧担当の終了待ち" in details()[0]
-    assigned.terminal_sessions.add(previous)
-    assigned.live_sessions = frozenset({successor})
-    assert not details()
-    assigned.terminal_sessions.clear()
-    assigned.receipts.clear()
-    assigned.live_sessions = None
-    assert "根拠未確認" in details()[0]
-
-
 def test_elapsed_uses_wi_clock_and_adoption_history_for_same_target(tmp_path):
     names = tuple(f"20261129-000000-{index:03}.md" for index in range(1, 8))
     target = "github.com/example/foo"

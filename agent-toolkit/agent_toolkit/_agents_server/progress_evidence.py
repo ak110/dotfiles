@@ -64,7 +64,6 @@ class Assignments:
     complete: bool = False
     missing: str = "委譲した担当の一部を、受領記録と照合できない"
     """`complete`でない理由。  pyfltr: allow-comment"""
-    terminal_sessions: set[str] = dataclasses.field(default_factory=set)
     live_sessions: frozenset[str] | None = None
     receipts: set[tuple[str, str, str]] = dataclasses.field(default_factory=set)
     last_activity: dict[str, str] = dataclasses.field(default_factory=dict)
@@ -313,8 +312,6 @@ def _runner_agents(scan: _AssignmentScan, agents: list[RunnerAgent]) -> None:
             # 配下の担当が動いている間は、起動した担当も進んでいる。  # pyfltr: allow-comment
             for session in (agent.session, *ancestors):
                 result.last_activity[session] = max(agent.activity, result.last_activity.get(session, ""))
-        else:
-            result.terminal_sessions.add(agent.session)
         if agent.active or agent.result_waiting:
             result.session_rows[agent.session] = agent.row
         if (info := agent.info) is None:
@@ -411,8 +408,6 @@ def _assigned_session(
     ):
         uncertain()
         return
-    if terminal:
-        result.terminal_sessions.add(session)
     if active:
         result.executor_pids.update(process.pid for process in current.live_executors)
     info = current.resume_info or current.handoff_info

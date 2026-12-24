@@ -14,8 +14,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from agent_toolkit._agents_server import progress_evidence, progress_findings
-from agent_toolkit._atk import lane_cleanup, managed_temp
+from agent_toolkit._atk import lane_cleanup
 from agent_toolkit._atk.wi import listing
 from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._common import session_state
@@ -217,50 +216,6 @@ def test_expired_progress_reservation_cannot_change_new_reservation(monkeypatch,
     assert _entries(sid)["main"] == held
     notice_module.record_delivery(new_text)
     assert _entries(sid)["main"] == {"started_at": 1.0, "last_notified_at": new_at}
-
-
-def test_progress_recheck_distinguishes_transfer_receipt_wait_and_lost_evidence(tmp_path, monkeypatch) -> None:
-    target = "github.com/example/first"
-    previous = "11111111-2222-4333-8444-555555555555"
-    successor = "11111111-2222-4333-8444-666666666666"
-    wi = "20261123-144500-001.md"
-    contract = tmp_path / "work-contract.md"
-    decision = {"対象": target, "WI": wi, "旧担当": previous, "新担当": successor}
-
-    def save(extra: dict) -> None:
-        line = json.dumps({**decision, **extra}, ensure_ascii=False)
-        contract.write_text(f"# 巡回\n\n## 完遂事項\n\n- 移管: {line}\n", encoding="utf-8")
-
-    save({})
-    assigned = progress_evidence.Assignments(complete=True, live_sessions=frozenset({previous}))
-    scope = frozenset({target, "github.com/example/other"})
-    session = _session_id()
-    monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
-    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
-    monkeypatch.setattr(managed_temp, "find_session_temp", lambda sid: tmp_path if sid == session else None)
-
-    def recheck(at: float = 1000.0) -> tuple[str, ...]:
-        return progress_findings.transfers(tmp_path, assigned, scope, at)
-
-    (first,) = recheck()
-    assert f"{target} {wi}" in first and "未実行" in first
-
-    save({"再確認時刻": "1970-01-01T00:20:00Z", "待機理由": "旧担当が実行中"})
-    (waiting,) = recheck()
-    assert "待機中" in waiting and "旧担当が実行中" in waiting
-    assert recheck() == (waiting,)
-    assert "未実行" in recheck(1200.0)[0]
-
-    assigned.live_sessions = frozenset({successor})
-    assigned.terminal_sessions.add(previous)
-    assert "起動受付のみ・実受領未確認" in recheck(1200.0)[0]
-    assigned.receipts.add((successor, target, wi))
-    assert not recheck(1201.0)
-    assigned.receipts.clear()
-    assigned.live_sessions = None
-    assert "根拠未確認" in recheck(1202.0)[0]
-    save({"対象": "github.com/example/not-registered"})
-    assert "対象・担当の対応を確かめる" in recheck(1202.0)[0]
 
 
 def _due_notice(sid: str, *, agent: str | None = None) -> str:

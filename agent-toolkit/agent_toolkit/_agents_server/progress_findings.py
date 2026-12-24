@@ -35,7 +35,6 @@ CATEGORY_LABELS: dict[str, str] = {
     "handoff": "担当の引継・途中終了",
     "lane_issue": "公開・検証・レビューの要確認",
     "stalled": "レーンの停滞・遊休候補",
-    "transfer": "移管の要照合",
     "unconfirmed": "未確認",
 }
 VALID_CATEGORIES: tuple[str, ...] = tuple(CATEGORY_LABELS.keys())
@@ -100,95 +99,6 @@ def start_status(
     if ready_since is None or not math.isfinite(ready_since) or ready_since > now:
         return "unknown"
     return "action" if now - ready_since >= SELF_CHECK_INTERVAL_SECONDS else "clear"
-
-
-type TransferStatus = Literal[
-    "完了",
-    "待機中",
-    "操作・終了の根拠未確認",
-    "新担当が実受領済み・旧担当の終了待ち",
-    "起動受付のみ・実受領未確認",
-    "未実行",
-    "旧担当は終了・新担当の実受領なし",
-]
-
-
-def transfer_status(
-    assigned: progress_evidence.Assignments, *, target: str, wi: str, previous: str, successor: str | None, waiting: bool
-) -> TransferStatus:
-    live = assigned.live_sessions
-    received = successor is not None and (successor, target, wi) in assigned.receipts
-    ended = previous in assigned.terminal_sessions
-    if ended and received:
-        return "完了"
-    if waiting:
-        return "待機中"
-    if live is None:
-        return "操作・終了の根拠未確認"
-    if successor is not None and successor in live:
-        return "新担当が実受領済み・旧担当の終了待ち" if received else "起動受付のみ・実受領未確認"
-    if not assigned.complete or (previous not in live and not ended):
-        return "操作・終了の根拠未確認"
-    return "未実行" if previous in live else "旧担当は終了・新担当の実受領なし"
-
-
-def transfers(
-    root: pathlib.Path,
-    assigned: progress_evidence.Assignments,
-    targets: frozenset[str],
-    now: float,
-) -> tuple[str, ...]:
-    import json
-    from functools import partial
-
-    from agent_toolkit._agents_server import progress_evidence_lifecycle, progress_history
-    from agent_toolkit._agents_server.shared_layout import valid_session_id
-    from agent_toolkit._atk.wi import headings
-    from agent_toolkit._common.wi_layout import DATED_NAME
-
-    contract = root / "work-contract.md"
-    if not contract.is_file():
-        return ()
-    body = progress_history.checked(partial(progress_evidence_lifecycle.read_evidence, contract), None)
-    if body is None:
-        return ("オーケストレーターが決めた移管の根拠未確認（作業契約を読めない）",)
-    prefix = "- 移管: "
-    details: list[str] = []
-    scheduled: dict[tuple[str, str, str], str] = {}
-    for line in headings.last_h2_section_lines(body, "完遂事項") or ():
-        if not line.startswith(prefix):
-            continue
-        row = progress_history.checked(partial(json.loads, line.removeprefix(prefix)), None)
-        if not isinstance(row, dict):
-            details.append("オーケストレーターが決めた移管の根拠未確認（作業契約の移管行が不正）")
-            continue
-        target, wi, previous, successor = (row.get(key) for key in ("対象", "WI", "旧担当", "新担当"))
-        if (
-            not isinstance(target, str)
-            or not isinstance(wi, str)
-            or not isinstance(previous, str)
-            or target not in targets
-            or not DATED_NAME.fullmatch(wi)
-            or previous == successor
-            or not valid_session_id(previous)
-            or (successor is not None and (not isinstance(successor, str) or not valid_session_id(successor)))
-        ):
-            details.append("オーケストレーターが決めた移管の根拠未確認（対象・担当の対応を確かめる）")
-            continue
-        deadline = progress_history.checked(
-            partial(progress_history.read_timestamp, row.get("再確認時刻"), now, future=True), None
-        )
-        reason = row.get("待機理由")
-        waiting = deadline is not None and deadline > now and isinstance(reason, str) and bool(reason.strip())
-        status = transfer_status(assigned, target=target, wi=wi, previous=previous, successor=successor, waiting=waiting)
-        if status == "待機中" and deadline is not None:
-            scheduled[(previous, target, wi)] = f"{row['再確認時刻']}、{reason}"
-        if status != "完了":
-            suffix = f"（{scheduled[(previous, target, wi)]}）" if (previous, target, wi) in scheduled else ""
-            details.append(
-                f"{target} {wi}: オーケストレーターが決めた移管（{status}）{suffix}。作業契約と担当の操作・受領を照合する"
-            )
-    return tuple(details)
 
 
 def time_overruns(
@@ -439,7 +349,6 @@ def collect_progress_findings(
     from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_history
     from agent_toolkit._agents_server.progress_history import processing_times
     from agent_toolkit._atk.loop import lane_presence
-    from agent_toolkit._atk.managed_temp import find_session_temp
     from agent_toolkit._atk.wi import constants, uwi_scan
 
     assigned = progress_evidence.assignments(session_id, progress, state, now)
@@ -453,7 +362,6 @@ def collect_progress_findings(
     handoff_rows: list[tuple[str, str, str]] = []
     lane_issue_rows: list[tuple[str, str, str]] = []
     stalled_rows: list[tuple[float, str, str, str, float, float]] = []
-    transfer_rows: list[str] = []
     answered_uwi_rows: list[tuple[str, str]] = []
     unconfirmed_rows: list[tuple[str, str]] = []
 
@@ -583,12 +491,6 @@ def collect_progress_findings(
             continue
         label = "停滞" if received else "遊休"
         stalled_rows.append((-(now - activity), key, session, label, now - activity, now - latest))
-    if (root := find_session_temp(session_id)) is not None:
-        for line in transfers(root, assigned, frozenset(row.key for row in progress.registered), now):
-            if "根拠未確認" in line:
-                unconfirmed_rows.append(("", line))
-            else:
-                transfer_rows.append(line)
 
     categories: dict[str, ProgressCategory] = {}
 
@@ -627,7 +529,6 @@ def collect_progress_findings(
             for _, target, session, label, act, com in sorted(stalled_rows)
         ),
     )
-    register("transfer", tuple(sorted(transfer_rows)))
     register(
         "unconfirmed",
         tuple(f"{target}: {summary}" if target else summary for target, summary in sorted(set(unconfirmed_rows))),

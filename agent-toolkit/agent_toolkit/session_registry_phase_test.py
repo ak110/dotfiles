@@ -131,7 +131,7 @@ def _assignment(scene: _Scene) -> object:
     live: dict[str, str | None] = {_ID: "lane"} if scene.resolution.phase is Phase.RUNNING else {}
     scan = progress_evidence._AssignmentScan(result, "root", live, {}, 0.0)
     progress_evidence._assigned_session(scan, _ID, {"owner_agent_id": "main"}, scene.root)
-    return "終了" if result.terminal_sessions else "稼働" if result.complete else "不明"
+    return "不明" if not result.complete else "稼働" if result.executor_pids else "終了"
 
 
 def _listed(scene: _Scene) -> object:
