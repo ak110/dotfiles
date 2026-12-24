@@ -102,37 +102,37 @@ def test_a_different_reason_restarts_the_count(tmp_path: pathlib.Path) -> None:
     assert len(_messages(supervisor, ops)) == 1
 
 
-def test_send_failing_for_thirty_minutes_notifies_once_and_again_after_a_delivery(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_an_unsaved_message_notifies_once_and_again_after_a_delivery(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     """turnの途中の送信は交代しないため、失敗が続けば通知の上限まで続く。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     supervisor.step(NOW + 10, "gen-1")
     start = NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS
-    ops.replies = [sv.SEND_FAILED] * 1000
+    ops.replies = ["refused"] * 1000
     at = start
     while at <= start + LIMIT:
         supervisor.step(at, "gen-1")
-        at += supervisor_records.IN_TURN_RETRY_SECONDS
+        at += 60
     assert supervisor.state.orchestrator == orchestrator and not ops.stopped
     assert len(_messages(supervisor, ops)) == 1 and "オーケストレーターへの送信" in _messages(supervisor, ops)[0]
-    assert sv.SEND_FAILED not in _messages(supervisor, ops)[0], "照合用の内部の識別子を題名に出さない"
+    assert "OSError" not in _messages(supervisor, ops)[0], "照合用の内部の識別子を題名に出さない"
     for _ in range(5):
         supervisor.step(at, "gen-1")
-        at += supervisor_records.IN_TURN_RETRY_SECONDS
+        at += 60
     assert len(_messages(supervisor, ops)) == 1
 
-    ops.replies = ["steered"]
+    ops.replies = []
     supervisor.step(at, "gen-1")
     assert "send" not in supervisor.state.failure_streaks, "届いたら数え直す"
 
     ops.end("worker-b")
     supervisor.step(at + 1, "gen-1")
-    ops.replies = [sv.SEND_FAILED] * 1000
+    ops.replies = ["refused"] * 1000
     again = at + 1 + supervisor_records.DELIVERY_DEADLINE_SECONDS
-    end = again + LIMIT + supervisor_records.IN_TURN_RETRY_SECONDS
+    end = again + LIMIT + 60
     while again <= end:
         supervisor.step(again, "gen-1")
-        again += supervisor_records.IN_TURN_RETRY_SECONDS
+        again += 60
     assert len(_messages(supervisor, ops)) == 2
 
 

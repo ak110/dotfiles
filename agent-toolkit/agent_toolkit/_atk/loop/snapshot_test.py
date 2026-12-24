@@ -583,7 +583,7 @@ def test_unresolved_wake_is_not_an_overdue_unsent_item(tmp_path):
     summary = snapshot._supervisor_summary(tmp_path, state, 100)
     assert summary["pending_count"] == 1 and summary["oldest_pending_age_seconds"] == 10
     assert summary["held_wakes"] == [
-        {"delivery_id": "wake", "session": "dest", "items": ["a"], "reason": "受理・未配送の確証待ち"}
+        {"delivery_id": "wake", "session": "dest", "items": ["a"], "reason": "担当へ渡るのを待っている"}
     ]
     state["wake_attempts"] = {}
     assert not snapshot._supervisor_summary(tmp_path, state, 100)["held_wakes"]

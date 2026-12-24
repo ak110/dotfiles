@@ -1,4 +1,4 @@
-"""スーパーバイザーの起こしの組み立て・送信・確証待ちの調停。  pyfltr: allow-comment"""
+"""スーパーバイザーの起こしの組み立てと、担当へ渡るまでの追跡。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -20,22 +20,21 @@ from agent_toolkit._atk.loop.supervisor_lines import (
 )
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_URGENT,
-    DELIVERED,
     DELIVERY_DEADLINE_SECONDS,
-    IN_TURN_RETRY_SECONDS,
-    SEND_FAILED,
-    SEND_FAILURE_LIMIT_SECONDS,
+    UNDELIVERED_LIMIT,
+    WAKE_TIMEOUT_SECONDS,
+    Delivery,
     Outcome,
     PendingItem,
     SessionInfo,
     WakeAttempt,
-    WakeResult,
     deliverable,
 )
 from agent_toolkit._atk.wi import process_loop_release, provisional
 from agent_toolkit._common import context_policy
+from agent_toolkit._common.atomic_file import atomic_write
 
-WAKE_RECEIPT = "wake_receipt"
+SEND = "send"
 _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MULTILINE)
 
 
@@ -70,7 +69,7 @@ def _can_wait(item: PendingItem, now: float, reported: Container[str]) -> bool:
 
 
 class Wakes(Inbox):
-    """起こしの組み立て・送信・受理の照会。`Supervisor`が継承する。  pyfltr: allow-comment"""
+    """起こしの組み立てと配送。`Supervisor`が継承する。  pyfltr: allow-comment"""
 
     _accepted_policies: tuple[str, str] | None = None
 
@@ -85,16 +84,6 @@ class Wakes(Inbox):
 
     if TYPE_CHECKING:
 
-        def _begin_handoff(
-            self,
-            now: float,
-            distribution: str,
-            reason: str,
-            *,
-            failure: bool = False,
-            info: SessionInfo | None = None,
-        ) -> Outcome: ...
-        def _handoff_requested(self) -> bool: ...
         def _stalled_handoff(self, now: float, info: SessionInfo) -> float | None: ...
 
     def _stamp_pending(self, now: float) -> None:
@@ -108,82 +97,71 @@ class Wakes(Inbox):
             self._save()
 
     def _overdue(self, now: float) -> bool:
-        held = self.state.held_wake_items()
-        stamps = [
-            float(item["queued_at"])
-            for item in self.state.pending
-            if item["id"] not in held and deliverable(item) and "queued_at" in item
-        ]
+        stamps = [float(item["queued_at"]) for item in self.state.pending if deliverable(item) and "queued_at" in item]
         return bool(stamps) and now - min(stamps) >= DELIVERY_DEADLINE_SECONDS
 
-    def _release_finished_periodic_wakes(self) -> None:
-        st = self.state
-        changed = False
-        for attempt in st.wake_attempts.values():
-            if attempt["session"] == st.orchestrator and attempt["periodic"]:
-                attempt["periodic"].clear()
-                changed = True
-        if changed:
-            self._save()
-
-    def _wake_receipt_expired(self, now: float) -> bool:
-        return any(
-            attempt["session"] == self.state.orchestrator and now - attempt["at"] >= SEND_FAILURE_LIMIT_SECONDS
-            for attempt in self.state.wake_attempts.values()
-        )
-
-    def _reconcile_wakes(self, now: float) -> None:
-        st = self.state
-        for ident, attempt in list(st.wake_attempts.items()):
-            if attempt["session"] != st.orchestrator:
-                items = set(attempt["items"])
-                for item in st.pending:
-                    if item["id"] in items and item["id"].startswith(("end-", "notice-", "periodic-", "merge-wait-")):
-                        item["unconfirmed_predecessor"] = attempt["session"]
-                print(
-                    f"退いたオーケストレーター宛ての確証待ちを打ち切る（宛先: {attempt['session']}、配送ID: {ident}、"
-                    f"項目: {', '.join(attempt['items']) or 'なし'}、理由: 宛先が今のオーケストレーターと異なる）",
-                    flush=True,
+    def _settle_wakes(self, now: float) -> None:
+        """待っている伝言を担当のDBへ1回だけ足し、渡ったか渡らなかったかが決まったものを反映する。  pyfltr: allow-comment"""
+        for ident, attempt in list(self.state.wake_attempts.items()):
+            try:
+                delivery = self.ops.deliver(attempt["session"], ident, attempt["text"])
+            except OSError as error:
+                self._failure_continues(
+                    now, SEND, "オーケストレーターへの送信", type(error).__name__, str(error), show_reason=False
                 )
-                del st.wake_attempts[ident]
-                self._drop_superseded()
-                self._save()
                 continue
-            if ident == "legacy":
-                continue
-            result = self.ops.wake_status(attempt["session"], ident)
-            if result == WakeResult.UNCONFIRMED and self._merge_wait_replay_due(attempt, now):
-                result = self.ops.send_wake(attempt["session"], attempt["merge_wait_text"], ident)
-                attempt["merge_wait_replayed"] = True
-                self._save()
-            if result != WakeResult.UNCONFIRMED:
-                self._settle_wake(ident, result, attempt, now=now)
-        if st.wake_attempts:
-            attempts = ", ".join(
-                f"{attempt['session']} / {ident} / {', '.join(attempt['items']) or '項目なし'}"
-                for ident, attempt in st.wake_attempts.items()
-            )
-            self._failure_continues(
-                now,
-                WAKE_RECEIPT,
-                "オーケストレーターを起こす伝言の受理照会",
-                "配送の成否を確定できない",
-                attempts,
-                notify_user=False,
-                hint="当該の宛先と配送IDの受理か、確定未配送の記録を次の点検で確認する。時刻やセッションの状態だけで新しい配送IDを発行しない",
-            )
+            self._failure_ended(SEND)
+            if delivery != Delivery.WAITING:
+                self._settle_wake(ident, attempt, delivery, now)
+
+    def _settle_wake(self, ident: str, attempt: WakeAttempt, delivery: Delivery, now: float) -> None:
+        st = self.state
+        if delivery in (Delivery.ACCEPTED, Delivery.UNCONFIRMED):
+            st.undelivered = 0
+            self._accept_wake(attempt)
         else:
-            self._failure_ended(WAKE_RECEIPT)
+            # 項目は残っているので、次の伝言が運ぶ。  # pyfltr: allow-comment
+            st.undelivered = UNDELIVERED_LIMIT if delivery == Delivery.GONE else st.undelivered + 1
+            print(f"WARNING process-loop: 伝言を{attempt['session']}へ渡せなかった（{delivery}、配送ID: {ident}）", flush=True)
+        if delivery == Delivery.UNCONFIRMED:
+            # 送り直すと2回処理されうるため、処置の有無をオーケストレーターに確かめさせる。  # pyfltr: allow-comment
+            name = f"unconfirmed-{ident.rpartition('-')[2][:12]}"
+            item: PendingItem = {
+                "id": name,
+                "session": attempt["session"],
+                "unconfirmed": attempt["items"],
+                "queued_at": now,
+            }
+            if attempt["text"] is not None:
+                body = self.directory / "events" / f"{name}.md"
+                body.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write(body, attempt["text"])
+                item["body"] = str(body)
+            st.pending.append(item)
+        del st.wake_attempts[ident]
+        self._drop_superseded()
+        self._save()
 
-    def _wake(self, now: float, distribution: str, info: SessionInfo, *, in_turn: bool = False) -> Outcome:
-        """`in_turn`は会話が実行中（モデルのturnの途中か結果の保留中）の送信。  pyfltr: allow-comment
+    def _wake_expired(self, now: float) -> bool:
+        """動いていない会話が、伝言を受け取らないまま期限に達したか。  pyfltr: allow-comment"""
+        expired = False
+        for attempt in self.state.wake_attempts.values():
+            if attempt["idle_since"] is None:
+                attempt["idle_since"] = now
+                self._save()
+            expired |= now - attempt["idle_since"] >= WAKE_TIMEOUT_SECONDS
+        return expired
 
-        届かなくても交代せずに送り直しを待つ。
+    def _wake(self, now: float, info: SessionInfo, *, in_turn: bool = False) -> Outcome:
+        """前の伝言が渡るまでは足さない。  pyfltr: allow-comment
+
+        `in_turn`は会話が実行中（モデルのturnの途中か結果の保留中）の送信。
         """
         st = self.state
         assert st.orchestrator is not None
-        held = st.held_wake_items()
-        items = [item for item in st.pending if item["id"] not in held]
+        if st.wake_attempts:
+            return "continue"
+        items = list(st.pending)
         # 監査役の結果は返却の本文を含むので末尾に置く。  # pyfltr: allow-comment
         # 画面は最初の監査の行より前の行を他の項目として数える。  # pyfltr: allow-comment
         # 伝言のない結果だけでは起こさない。  # pyfltr: allow-comment
@@ -195,16 +173,8 @@ class Wakes(Inbox):
         audits = [item_line(item) for item in items if "audit" in item]
         loud = any("audit" in item and not item.get("quiet") and item not in waiting for item in items)
         rotation = st.rotation_notice
-        if rotation is not None and any(
-            attempt["rotation"] == rotation["predecessor"] for attempt in st.wake_attempts.values()
-        ):
-            rotation = None
         cutoff, slot = process_loop_release.release_cutoff(now)
-        cutoff_due = (
-            st.drain is None
-            and (st.cutoff_delivered or 0.0) < cutoff <= now
-            and not any(attempt["cutoff"] == cutoff for attempt in st.wake_attempts.values())
-        )
+        cutoff_due = st.drain is None and (st.cutoff_delivered or 0.0) < cutoff <= now
         if cutoff_due:
             cutoff_due = publication_scope.release_due_here()
         if cutoff_due:
@@ -220,27 +190,14 @@ class Wakes(Inbox):
                 sent_periodic[job.key] = done
                 lines.append(periodic_line(job, done))
         tokens_over = context_policy.orchestrator_boundary_due(info.tokens, info.engine)
-        token_notice = (
-            (bool(lines) or loud)
-            and tokens_over
-            and not st.token_notice
-            and not any(
-                attempt["session"] == st.orchestrator and attempt["token_notice"] for attempt in st.wake_attempts.values()
-            )
-        )
+        token_notice = (bool(lines) or loud) and tokens_over and not st.token_notice
         if token_notice:
             limit = context_policy.orchestrator_boundary_tokens(info.engine)
             lines.append(
                 f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{limit}を超えた。"
                 "作業の区切りで引き継ぎを書き、atk wi process-loop handoff --file <ファイル>で交代を求める。"
             )
-        probe = (
-            not lines
-            and not loud
-            and not any(deliverable(item) for item in waiting)
-            and info.status is None
-            and not any(attempt["session"] == st.orchestrator for attempt in st.wake_attempts.values())
-        )
+        probe = not lines and not loud and not any(deliverable(item) for item in waiting) and info.status is None
         if probe:
             lines.append("- 確認: 解放されたセッションが送信で再開できるかを確かめるために起こした。新しい契機は無い。")
         if not lines and not loud:
@@ -275,146 +232,30 @@ class Wakes(Inbox):
         lines += [item_line(item, shown) for item in waiting if "audit" not in item] + audits
         attempt = WakeAttempt(
             session=st.orchestrator,
+            text=None,
             items=[item["id"] for item in items],
             at=now,
             periodic=sent_periodic,
             rotation=rotation["predecessor"] if rotation is not None else None,
             cutoff=cutoff if cutoff_due else None,
             token_notice=token_notice,
+            in_turn=in_turn,
+            idle_since=None,
         )
         delivered_jobs = {*sent_periodic, *(item["periodic"] for item in items if "periodic" in item)}
         if delivered_jobs & periodic.INTAKE_JOBS and (count := intake_status.unsorted_count()):
             lines.append(unsorted_line(count))
         text = f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines)
-        if in_turn:
-            return self._steer(text, attempt)
-        return self._send_wake(text, attempt, distribution, info)
-
-    def _merge_wait_replay_due(self, attempt: WakeAttempt, now: float) -> bool:
-        """受理の有無が不明な通知は、予約で重複を防げる同じ宛先・ID・本文で一度だけ再提出する。  pyfltr: allow-comment"""
-        return (
-            "merge_wait_text" in attempt
-            and not attempt.get("merge_wait_replayed")
-            and now - attempt["at"] >= IN_TURN_RETRY_SECONDS
-            and self.state.pending_handoff is None
-            and not (self.directory / "stop.json").exists()
-            and not self._handoff_requested()
-        )
-
-    def _steer_merge_wait(self, now: float) -> Outcome:
-        """進行中のturnには滞留の知らせだけを渡し、定期の仕事や公開の締切の時計を進めない。  pyfltr: allow-comment"""
-        st = self.state
-        assert st.orchestrator is not None
-        held = st.held_wake_items()
-        items = [item for item in st.pending if item.get("merge_wait") and item["id"] not in held]
-        if not items:
-            return "continue"
-        attempt = WakeAttempt(
-            session=st.orchestrator,
-            items=[item["id"] for item in items],
-            at=now,
-            periodic={},
-            rotation=None,
-            cutoff=None,
-            token_notice=False,
-        )
-        text = f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(item_line(item) for item in items)
-        return self._steer(text, attempt, merge_only=True)
-
-    def _includes_merge_wait(self, attempt: WakeAttempt) -> bool:
-        ids = set(attempt["items"])
-        return any(item.get("merge_wait") and item["id"] in ids for item in self.state.pending)
-
-    def _steer(self, text: str, attempt: WakeAttempt, *, merge_only: bool = False) -> Outcome:
-        text = self._with_policies(text, attempt)
-        now = attempt["at"]
-        if self._includes_merge_wait(attempt):
-            attempt["merge_wait_in_turn"] = "only" if merge_only else "mixed"
-            ident = self._register_wake(attempt, text)
-            self._save()
-            result = self.ops.send_wake(attempt["session"], text, ident)
-            self._track_send_failure(now, result == WakeResult.RETRY)
-            if result != WakeResult.UNCONFIRMED:
-                self._settle_wake(ident, result, attempt, now=now)
-            return "continue"
-        delivery = self.ops.send(attempt["session"], text)
-        self._track_send_failure(now, delivery == SEND_FAILED)
-        if delivery in DELIVERED:
-            self._accept_wake(attempt, in_turn=True)
-        else:
-            self.state.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
-            print(
-                "WARNING process-loop: "
-                f"実行中のオーケストレーターへ伝言を届けられなかった（{delivery}）。送り直すかturnの区切りで送る",
-                flush=True,
-            )
-        self._save()
-        return "continue"
-
-    def _register_wake(self, attempt: WakeAttempt, text: str) -> str:
-        if self._includes_merge_wait(attempt):
-            attempt["merge_wait_text"] = text
-        st = self.state
+        attempt["text"] = self._with_policies(text, attempt)
+        # 足す前に保存し、途中で落ちても同じ配送IDで足し直して1行にする。  # pyfltr: allow-comment
         st.wake_sequence += 1
-        ident = f"{st.supervisor_id}-wake-{st.wake_sequence}-{uuid.uuid4().hex}"
-        st.wake_attempts[ident] = attempt
-        return ident
-
-    def _send_wake(self, text: str, attempt: WakeAttempt, distribution: str, info: SessionInfo) -> Outcome:
-        text = self._with_policies(text, attempt)
-        st = self.state
-        now = attempt["at"]
-        ident = self._register_wake(attempt, text)
-        prior_release_required = st.wake_release_required
-        st.wake_release_required = True
+        st.wake_attempts[f"{st.supervisor_id}-wake-{st.wake_sequence}-{uuid.uuid4().hex}"] = attempt
         self._save()
-        result = self.ops.send_wake(attempt["session"], text, ident)
-        self._track_send_failure(now, result == WakeResult.RETRY)
-        if result == WakeResult.UNCONFIRMED:
-            print(
-                f"起こす伝言の成否を保留する（宛先: {attempt['session']}、配送ID: {ident}）。次の点検で同じ配送を照会する",
-                flush=True,
-            )
-            return "continue"
-        st.wake_release_required = prior_release_required
-        self._settle_wake(ident, result, attempt, now=now)
-        if result == WakeResult.HANDOFF:
-            return self._begin_handoff(
-                now, distribution, "オーケストレーターへ起こす伝言を届けられない（未配送確定）", failure=True, info=info
-            )
-        if result == WakeResult.RETRY:
-            if st.send_failed_since is None:
-                st.send_failed_since = now
-                self._save()
-            if now - st.send_failed_since >= SEND_FAILURE_LIMIT_SECONDS:
-                minutes = SEND_FAILURE_LIMIT_SECONDS // 60
-                return self._begin_handoff(
-                    now,
-                    distribution,
-                    f"オーケストレーターへの送信が{minutes}分失敗し続けた（再開できない）",
-                    failure=True,
-                    info=info,
-                )
+        self._settle_wakes(now)
         return "continue"
 
-    def _track_send_failure(self, now: float, failed: bool) -> None:
-        if failed:
-            self._failure_continues(now, "send", "オーケストレーターへの送信", SEND_FAILED, show_reason=False)
-        else:
-            self._failure_ended("send")
-
-    def _settle_wake(self, ident: str, result: WakeResult, attempt: WakeAttempt, *, now: float) -> None:
-        merge_in_turn = attempt.get("merge_wait_in_turn")
-        if result == WakeResult.ACCEPTED:
-            self._accept_wake(attempt, in_turn=merge_in_turn is not None, record_wake_time=merge_in_turn != "only")
-        elif merge_in_turn is not None:
-            self.state.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
-        del self.state.wake_attempts[ident]
-        self._drop_superseded()
-        self._save()
-
-    def _accept_wake(self, attempt: WakeAttempt, *, in_turn: bool = False, record_wake_time: bool = True) -> None:
-        """配送の確定を反映する。`in_turn`はturnの途中の送信で、それ以外の起こしは新しいturnを始める。  pyfltr: allow-comment"""
+    def _accept_wake(self, attempt: WakeAttempt) -> None:
+        """渡った伝言を反映する。turnの途中の送信でなければ、新しいturnが始まっている。  pyfltr: allow-comment"""
         st = self.state
         if "policies" in attempt:
             self._accepted_policies = (attempt["session"], attempt["policies"])
@@ -436,20 +277,15 @@ class Wakes(Inbox):
             st.last_decision_at = max(st.last_decision_at or now, now)
         elif attempt["periodic"] or any("periodic" in item for item in accepted):
             st.last_periodic_at = max(st.last_periodic_at or now, now)
-        if attempt["session"] == st.orchestrator:
-            received = [
-                {"id": item["id"], **({"body": body} if (body := item.get("body")) else {"inline": item_line(item)})}
-                for item in accepted
-            ]
-            st.turn_items = [*st.turn_items, *received] if in_turn else received
+        received = [
+            {"id": item["id"], **({"body": body} if (body := item.get("body")) else {"inline": item_line(item)})}
+            for item in accepted
+        ]
+        st.turn_items = [*st.turn_items, *received] if attempt["in_turn"] else received
         st.pending = [item for item in st.pending if item["id"] not in delivered]
         for key in attempt["periodic"]:
             st.periodic_sent[key] = max(st.periodic_sent.get(key, now), now)
-        if record_wake_time:
-            st.last_wake_at = max(st.last_wake_at, now)
-        if attempt["session"] == st.orchestrator:
-            st.send_failed_since = None
-            st.in_turn_retry_at = None
-            if st.rotation_notice is not None and st.rotation_notice["predecessor"] == attempt["rotation"]:
-                st.rotation_notice = None
-            st.token_notice = st.token_notice or attempt["token_notice"]
+        st.last_wake_at = max(st.last_wake_at, now)
+        if st.rotation_notice is not None and st.rotation_notice["predecessor"] == attempt["rotation"]:
+            st.rotation_notice = None
+        st.token_notice = st.token_notice or attempt["token_notice"]

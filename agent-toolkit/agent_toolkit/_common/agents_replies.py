@@ -20,7 +20,7 @@ def delivery_mark(request: sqlite3.Row, response: Mapping[str, Any]) -> Delivery
         return "accepted"
     refused = (
         request["taken_by"] is None
-        or error.get("type") in {"Closed", "Revoked"}
+        or error.get("type") == "Closed"
         or error.get("delivery_class") in {delivery_class.RESENDABLE, delivery_class.REJECTED}
         or delivery not in {None, "reply_ambiguous"}
     )

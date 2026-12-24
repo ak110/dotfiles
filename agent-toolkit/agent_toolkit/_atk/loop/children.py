@@ -120,7 +120,8 @@ class AgentsServer:
     """agents_serverの層の部品。`_atk`からimportできないため、起動層（`atk.py`）が渡す。  pyfltr: allow-comment"""
 
     journal: Callable[[str], Iterable[Mapping[str, Any]]]
-    delivery: Callable[[str, str, str], dict[str, str] | None]
+    deliver: Callable[[str, str, str, str | None], str]
+    """root・担当・配送ID・本文を受け、担当へ1回だけ渡す伝言の状態を返す（`runner_client.deliver`）。  pyfltr: allow-comment"""
     backlog: Callable[[str, str], tuple[str, ...]]
     """rootと書込主体を受け、その書込主体の宛先に残る待機の材料の識別を返す（空なら待っても回収できない）。
 
