@@ -45,6 +45,7 @@ _MUTANT = interleaving_mutants.selected(
     (
         "launch-query-uncaught",
         "launch-left-behind",
+        "handoff-starts-agent",
         "stop-ignored",
         "stage-candidate-return-ignored",
         "command-result-dropped",
@@ -145,15 +146,25 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
 
         def uncaught(_real: Any) -> Any:
             def query_launch(
-                supervisor: sv.Supervisor, _now: float, key: str, arguments: supervisor_records.LaunchArguments
+                supervisor: sv.Supervisor,
+                _now: float,
+                key: str,
+                arguments: supervisor_records.LaunchArguments,
+                replaces: str | None,
             ) -> supervisor_records.Launch | None:
-                return supervisor.ops.start(key, arguments)
+                return supervisor.ops.start(key, arguments, replaces)
 
             return query_launch
 
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_query_launch", _MUTANT, uncaught)
     elif _MUTANT == "launch-left-behind":
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_withdraw_launch", _MUTANT, lambda _real: lambda *_args: True)
+    elif _MUTANT == "handoff-starts-agent":
+
+        def forgets_predecessor(real: Any) -> Any:
+            return lambda supervisor, now, key, arguments, _replaces: real(supervisor, now, key, arguments, None)
+
+        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_query_launch", _MUTANT, forgets_predecessor)
     elif _MUTANT == "wake-timeout-ignored":
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_wake_expired", _MUTANT, lambda _real: lambda *_args: False)
     elif _MUTANT == "remote-audit-ignored":
@@ -358,7 +369,7 @@ def test_wake_deadline(
     world = World()
     node = Node(explorer.supervisor.state, world, ())
     explorer.step(node)
-    original = node.state.orchestrator
+    original, generation = node.state.orchestrator, node.state.generation
     assert original
     world.sessions[original].status = "completed"
     world.end("worker", "failed")
@@ -371,7 +382,7 @@ def test_wake_deadline(
     explorer.step(node)
     world.now += duration
     explorer.step(node)
-    changed = node.state.orchestrator != original or node.state.pending_handoff is not None
+    changed = node.state.generation != generation or node.state.pending_handoff is not None
     assert changed == (duration == 900), "性質14: 渡らない伝言が期限で交代に至らない"
     monkeypatch.setattr(world, "_pick", pick)
     for _ in range(4):

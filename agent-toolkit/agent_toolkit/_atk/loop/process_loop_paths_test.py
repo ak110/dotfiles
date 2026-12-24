@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
@@ -47,11 +46,13 @@ class _Agents:
         self.remains = [supervisor_records.Remains(0)]
         self.disabled = 0
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+    def start(self, key: str, arguments: Mapping[str, Any], replaces: str | None = None) -> supervisor_records.Launch:
+        """会話を替える時は同じIDを返し、替えた担当の会話のIDだけを変える。  pyfltr: allow-comment"""
         known = [k for k, _ in self.launches]
         if key not in known:
             self.launches.append((key, dict(arguments)))
-        return supervisor_records.Launch("started", f"orch-{[k for k, _ in self.launches].index(key) + 1}")
+        number = [k for k, _ in self.launches].index(key) + 1
+        return supervisor_records.Launch("started", replaces or f"orch-{number}", f"conversation-{number}")
 
     def stop(self, session_id: str) -> None:
         self.stopped.append(session_id)
@@ -66,14 +67,6 @@ class _Agents:
         if self.turns:
             self.turns.pop(0)(session_id)
         return supervisor_records.Delivery.ACCEPTED
-
-    def release_predecessor(self, session_id: str) -> bool:
-        self.stop(session_id)
-        return True
-
-    def take_over_children(self, predecessor: str) -> str | None:
-        del predecessor
-        return None
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         # 待機記録の行はスーパーバイザーの待機が案内した宛先を持つ。  pyfltr: allow-comment
@@ -349,16 +342,13 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
         "エージェント種別の判定は呼出元のまま"
     )
     assert [key for key, _ in agents.launches] == ["orchestrator:0", "orchestrator:1"]
-    assert [session for session, _ in agents.sent] == ["orch-1", "orch-2"]
-    successor_text = agents.sent[1][1]
-    assert "交代: 前任 orch-1 から引き継いだ（理由: オーケストレーターの求め）" in successor_text
-    note_path = re.search(r"引き継ぎ（起動の依頼に載せた記録）: (\S+)", successor_text)
-    assert note_path is not None and pathlib.Path(note_path.group(1)).read_text(encoding="utf-8") == "lane-02はCI待ち"
-    assert "worker-2" in successor_text and intake_status.unsorted_count() == 1
+    assert [session for session, _ in agents.sent] == ["orch-1", "orch-1"], "交代の後も宛先は変わらない"
+    assert "worker-2" in agents.sent[1][1] and intake_status.unsorted_count() == 1
     successor_prompt = agents.launches[1][1]["prompt"]
+    assert "前任 orch-1 から交代した（理由: オーケストレーターの求め）" in successor_prompt
     assert "lane-02はCI待ち" in successor_prompt, "引き継ぎの全文を起動の依頼で渡す"
     assert "improvement-intake -- list" in successor_prompt and "処置済み" in successor_prompt
-    assert agents.stopped == ["orch-1"]
+    assert not agents.stopped, "会話を替えるだけで、担当は破棄しない"
 
 
 def test_a_new_distribution_restarts_the_supervisor_through_the_launcher(

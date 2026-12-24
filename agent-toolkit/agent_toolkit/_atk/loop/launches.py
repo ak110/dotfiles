@@ -1,6 +1,7 @@
-"""スーパーバイザーが起こす会話の起動を、鍵ごとに1回だけ行い、成否を担当のDBの行だけで決める。  pyfltr: allow-comment
+"""スーパーバイザーが起こす会話の起動と交代を、鍵ごとに1回だけ行い、成否を担当のDBの行だけで決める。  pyfltr: allow-comment
 
 要求IDはスーパーバイザーの会話IDと起動の鍵（試行番号など）から決まるUUID v4で、担当のIDも同じ値から決まる。
+交代では担当のIDが変わらず、同じ要求IDを持つ依頼の行で成否を決める。
 受け付けた起動は担当のDBに1行として残り、子のコマンドの応答を失っても、同じ行から担当を特定する。
 点検は行を1回読んで返し、確定を待たない。
 """
@@ -37,6 +38,7 @@ class Launch:
 
     state: State
     session_id: str | None = None
+    conversation_id: str | None = None
     detail: str = ""
     failure: dict[str, Any] | None = None
     """failedの時、起動候補が残らなかった構造（返答の`start_failure`）。  pyfltr: allow-comment"""
@@ -52,16 +54,29 @@ def session_id(supervisor_id: str, key: str) -> str:
     return agents_db.submitted_agent_id(request_id(supervisor_id, key))
 
 
-def ensure(supervisor_id: str, key: str, arguments: Callable[[], LaunchArguments], directory: pathlib.Path) -> Launch:
-    """鍵の起動を1回だけ受け付けさせ、今の状態を返す。  pyfltr: allow-comment"""
+def ensure(
+    supervisor_id: str,
+    key: str,
+    arguments: Callable[[str | None], LaunchArguments],
+    directory: pathlib.Path,
+    replaces: Callable[[], str | None] = lambda: None,
+) -> Launch:
+    """鍵の起動を1回だけ受け付けさせ、今の状態を返す。  pyfltr: allow-comment
+
+    `replaces`が担当のIDを返せば、新しい担当を作らず、その担当の会話を替える。
+    """
     rid = request_id(supervisor_id, key)
     if (known := _read(rid)) is not None:
         return known
+    replaced = replaces()
     path = directory / f"start-{rid}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"request_id": rid, "arguments": arguments()}, ensure_ascii=False), encoding="utf-8")
+    path.write_text(json.dumps({"request_id": rid, "arguments": arguments(replaced)}, ensure_ascii=False), encoding="utf-8")
     submitted = children.atk(
-        ["agents", "start-submit", "--arguments-file", str(path)], session_id=supervisor_id, timeout=_SUBMIT_SECONDS
+        ["agents", "start-submit", "--arguments-file", str(path)],
+        session_id=supervisor_id,
+        timeout=_SUBMIT_SECONDS,
+        variables=None if replaced is None else {agents_db.REPLACES_ENV: replaced},
     )
     if (known := _read(rid)) is not None:
         return known
@@ -79,12 +94,12 @@ def settled(supervisor_id: str, key: str) -> Launch:
 
 def withdraw(supervisor_id: str, key: str, reason: str) -> bool:
     """担当のプロセスが引き受けていない起動を取り下げる。引き受けた後なら偽を返す。  pyfltr: allow-comment"""
-    with _database() as connection:
+    with database() as connection:
         return agents_db.settle_unstarted(connection, request_id(supervisor_id, key), {"message": reason})
 
 
 @contextlib.contextmanager
-def _database() -> Generator[sqlite3.Connection]:
+def database() -> Generator[sqlite3.Connection]:
     try:
         with agents_db.connect() as connection:
             yield connection
@@ -95,7 +110,7 @@ def _database() -> Generator[sqlite3.Connection]:
 def _read(rid: str) -> Launch | None:
     if not agents_db.exists():
         return None
-    with _database() as connection:
+    with database() as connection:
         request = agents_db.submission(connection, rid)
         if request is None:
             return None
@@ -103,7 +118,8 @@ def _read(rid: str) -> Launch | None:
             return Launch("pending")
         response = json.loads(request["response"])
         if (error := response.get("error")) is None or "session_id" in response:
-            return Launch("started", request["agent_id"])
+            selected = agents_db.agent(connection, request["agent_id"])
+            return Launch("started", request["agent_id"], None if selected is None else selected["conv_id"])
         reason, _action = agents_replies.failed_opening(error, stopped=agents_db.stopped_after(connection, request))
     failure = error.get("start_failure")
     return Launch("failed", detail=redact_secrets(reason), failure=failure if isinstance(failure, dict) else None)
@@ -113,7 +129,7 @@ def _settled(rid: str, reason: str, failure: dict[str, Any] | None = None) -> La
     error: dict[str, Any] = {"message": reason}
     if failure is not None:
         error["start_failure"] = failure
-    with _database() as connection:
+    with database() as connection:
         agents_db.settle_unstarted(connection, rid, error)
     # 受付の途中だった子が先に足していれば、その行に従う。  # pyfltr: allow-comment
     settled_now = _read(rid)

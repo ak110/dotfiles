@@ -46,11 +46,13 @@ def test_deliver_hands_the_message_to_the_agents_layer(tmp_path: pathlib.Path) -
     assert calls == [("root", "a2-orch", "d-1", "起こす"), ("root", "a2-orch", "d-1", None)]
 
 
-def test_release_is_confirmed_by_the_record_after_the_kill(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_predecessor_that_cannot_change_conversations_is_closed_before_the_successor(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     info = session_registry.ResumeInfo("codex", str(tmp_path), None, None, None, "delegate", 2, "completed")
     ended = session_registry.SessionResolution(session_registry.Resolution.TERMINAL, info)
     stopped = dataclasses.replace(ended, state=session_registry.Resolution.RELEASED, released_reason="stopped")
-    rows = iter((ended, ended, ended, stopped, stopped, stopped))
+    rows = iter((ended, ended, ended, stopped, stopped))
     monkeypatch.setattr(runner.session_registry, "resolve", lambda _: next(rows))
     calls: list[str] = []
 
@@ -60,8 +62,12 @@ def test_release_is_confirmed_by_the_record_after_the_kill(tmp_path: pathlib.Pat
 
     monkeypatch.setattr(runner.children, "atk", kill)
     ops = runner.AgentsOperations(tmp_path)
-    assert [ops.release_predecessor("orch") for _ in range(3)] == [False, True, True]
-    assert calls == ["kill", "stop"] * 2, "破棄を確かめられなければ、次の点検でもう一度破棄する"
+    with pytest.raises(OSError, match="確かめられない"):
+        ops._replaceable("orch")  # noqa: SLF001
+    assert ops._replaceable("orch") is None  # noqa: SLF001
+    assert calls == ["kill", "stop", "kill", "stop", "transfer-ownership"], "破棄を確かめられなければ、次の点検で破棄し直す"
+    assert ops._replaceable("orch") is None, "破棄済みなら何もしない"  # noqa: SLF001
+    assert len(calls) == 5
 
 
 def _orchestrator_arguments(root: pathlib.Path) -> supervisor_records.OrchestratorArguments:
@@ -137,7 +143,7 @@ def test_a_closed_orchestrator_is_replaced_by_a_successor(tmp_path: pathlib.Path
     fake.end("worker")
     ops = runner.AgentsOperations(tmp_path)
     ops.supervisor_id = supervisor.supervisor_id
-    for name in ("info", "deliver", "release_predecessor"):
+    for name in ("info", "deliver"):
         monkeypatch.setattr(fake, name, getattr(ops, name))
 
     def child(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:

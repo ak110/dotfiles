@@ -198,7 +198,11 @@ def _predecessor_release(scene: _Scene) -> object:
         return subprocess.CompletedProcess([], 0, "", "")
 
     scene.set(runner.children, "atk", stop)
-    return runner.AgentsOperations(scene.root).release_predecessor(_ID), bool(stopped)
+    try:
+        runner.AgentsOperations(scene.root)._replaceable(_ID)
+    except OSError:
+        return False, bool(stopped)
+    return True, bool(stopped)
 
 
 def _lane_worker(scene: _Scene) -> object:

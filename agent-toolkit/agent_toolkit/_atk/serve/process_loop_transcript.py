@@ -2,7 +2,7 @@
 
 歴代のオーケストレーターはスーパーバイザーの`state.json`の`orchestrators`（採用と同じ1回の保存で書く）にあり、各世代の記録はセッションの記録の探索で引く。
 ページの位置は（世代の番号, 記録内のバイト位置）の組で、記録は追記だけなので後から読んでも同じ発話を指す。
-runnerの担当が会話を替えた世代では、前の会話の記録に今の会話の記録を続けた1本とみなして位置を決める。
+交代の後も担当のIDは変わらないため、世代の会話は`orchestrator_identity.generations`が決める。1世代の中で会話が替わった時は、前の会話の記録に今の会話の記録を続けた1本とみなして位置を決める。
 1ページは指定の位置より前を末尾から逆向きに読み、必要な世代の必要な範囲だけを読む。
 発話の形はセッション画面の詳細のイベントと同じにし、画面は同じ部品で描画する。send_to_userの呼び出しの`message`もアシスタントの発話として含める（送達の成否は区別しない）。
 """
@@ -25,7 +25,6 @@ from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._atk.serve.sessions_models import SessionsContext, report_message
 from agent_toolkit._common.compaction_copies import recorded_before
 from agent_toolkit._common.session_record_paths import find_session_record
-lazy from agent_toolkit._common import agents_db
 
 if typing.TYPE_CHECKING:
     import quart
@@ -62,26 +61,17 @@ class Page:
     """さらに古い発話を読む位置。無ければ`None`。  pyfltr: allow-comment"""
 
 
-def generations(directory: pathlib.Path) -> list[tuple[int, str]]:
-    """歴代のオーケストレーターの（世代の番号, 担当か会話のID）を古い順に返す。  pyfltr: allow-comment"""
-    records = (state_file.read(directory) or {}).get("orchestrators")
-    found: dict[int, str] = {}
-    for value in records if isinstance(records, list) else []:
-        if not isinstance(value, dict):
-            continue
-        number, session_id = value.get("generation"), value.get("session_id")
-        if isinstance(number, int) and isinstance(session_id, str):
-            found[number] = session_id
+def generations(directory: pathlib.Path) -> list[tuple[int, tuple[str, ...]]]:
+    """歴代のオーケストレーターの（世代の番号, 会話のIDの並び）を古い順に返す。  pyfltr: allow-comment"""
+    rows = orchestrator_identity.generations(state_file.read(directory), directory.parent.parent)
+    found = {row["generation"]: names for row, names in rows if isinstance(row.get("generation"), int)}
     return sorted(found.items())
 
 
 def _records(
-    session_id: str, directory: pathlib.Path, claude_home: pathlib.Path, codex_home: pathlib.Path
+    names: tuple[str, ...], claude_home: pathlib.Path, codex_home: pathlib.Path
 ) -> list[tuple[str, pathlib.Path, int]]:
     """1世代の会話の記録を、（エンジン, 記録, 世代の中での先頭の位置）で古い順に返す。  pyfltr: allow-comment"""
-    names = [session_id]
-    if agents_db.is_agent_id(session_id):
-        names = [name for name in agents_db.with_conversations(names, directory.parent.parent) if name != session_id]
     records = [find_session_record(name, claude_home=claude_home, codex_home=codex_home) for name in names]
     found = []
     for record in records:
@@ -114,8 +104,8 @@ def read_page(
     numbers = [number for number, _ in history]
 
     @functools.cache
-    def records_of(session_id: str) -> list[tuple[str, pathlib.Path, int]]:
-        return _records(session_id, directory, claude_home, codex_home)
+    def records_of(names: tuple[str, ...]) -> list[tuple[str, pathlib.Path, int]]:
+        return _records(names, claude_home, codex_home)
 
     floor = None if after is None else _floor(history, after, records_of)
     if before is not None and before.generation not in numbers:
@@ -124,10 +114,10 @@ def read_page(
     pages: list[list[dict[str, typing.Any]]] = []
     count = 0
     for position in range(last, -1, -1):
-        number, session_id = history[position]
+        number, names = history[position]
         end = before.offset if before is not None and number == before.generation else None
         lower = floor.offset if floor is not None and number == floor.generation else None
-        for engine, path, base in reversed(records_of(session_id)):
+        for engine, path, base in reversed(records_of(names)):
             if end is not None and end <= base:
                 continue
             first = 0 if lower is None else max(0, lower - base)
@@ -149,16 +139,16 @@ def read_page(
 
 
 def _floor(
-    history: list[tuple[int, str]],
+    history: list[tuple[int, tuple[str, ...]]],
     after: Sequence[int],
-    records_of: Callable[[str], list[tuple[str, pathlib.Path, int]]],
+    records_of: Callable[[tuple[str, ...]], list[tuple[str, pathlib.Path, int]]],
 ) -> Cursor | None:
     """`after`の発話が今も同じ位置にあれば、その行頭を返す。  pyfltr: allow-comment"""
     generation, target, ordinal = after
-    session_id = dict(history).get(generation)
-    if session_id is None:
+    names = dict(history).get(generation)
+    if names is None:
         return None
-    for engine, path, base in reversed(records_of(session_id)):
+    for engine, path, base in reversed(records_of(names)):
         if target < base:
             continue
         with contextlib.suppress(FileNotFoundError), path.open("rb") as stream:

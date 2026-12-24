@@ -48,6 +48,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | 時間の経過 | 30秒、30分余り、1時間余り | 点検の間隔、起動の待ち、監査役の間隔 |
 | 出来事 | なし、担当の失敗（すぐに起こす）、担当の正常な終了（期限まで他の契機を待つ）、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち（残り10分・1時間）、呼出元の除外だけで待つ間に他の候補が復帰 | 待機記録の行、`atk agents show`の状態、工程の候補列 |
 | 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、呼出元の除外だけで候補なし、接続拒否、起動した後の応答の消失。受け付けた記録の無い監査役の起動では、従量課金の指定（`payg_only_engines`）を受け取る | `Operations.start` |
+| 交代の受付 | 同じIDのまま会話を替える、替えられない前任を破棄して別の担当を起動する、破棄を確かめられない。会話の交代が失敗すれば、前の会話で終わった担当へ戻る | `Operations.start`の`replaces` |
 | 起動の取り下げ | 取り下げた、直前に担当のプロセスが引き受けた、DBへ書き込めない | `Operations.withdraw` |
 | 照会 | 成功（会話の接続は、起動の最初の要求がClaudeの従量課金を指定していれば`payg`、なければ`subscription`）、照会不能（`UNREACHABLE`） | `Operations.info` |
 | 伝言を足す時 | 足せない、足した後の応答の消失、待ち、受け取った、渡らなかった、確かめられない（会話が受け取っていた場合と受け取っていない場合） | `Operations.deliver` |
@@ -56,8 +57,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | 定期の仕事のコマンド | 起動の成功と失敗。結果は、渡すものなし、渡す、実行中、結果を残さず消失 | `Operations.start_command`・`Operations.command_result` |
 | 別の場所の監査 | なし、この場所を点検中、照会不能 | `Operations.audit_remotes` |
 | 残る仕事の照会と、サービスの無効化 | 照会は担当の有無と照会不能、無効化は成功と失敗 | `Operations.drain_remains`・`Operations.disable_service` |
-| 前任の破棄 | 破棄済み（待っている伝言は、渡らなかったか確かめられないに決まる）、失敗 | `Operations.release_predecessor` |
-| 前任が起動した担当の引き取り | 済み、失敗（次の点検で試し直す） | `Operations.take_over_children` |
+| 担当の破棄 | 破棄済み（待っている伝言は、渡らなかったか確かめられないに決まる） | `Operations.stop` |
 
 - 範囲は、点検の回数と、出来事と成功以外の結果を合わせた数の上限で決める。
   従量課金を使える場合と使えない場合を別に調べる。
@@ -114,7 +114,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | 性質7: 外部の操作が成功するようになれば、4時間以内に動くオーケストレーターへ項目が届く | 原因が消えた後もprocess-loopが止まり続ける |
 | 性質8: 従量課金で起動できる間は、使える候補がないとして待たない | 予算が残るのに週次の解除まで止まる |
 | 性質9: 同じ項目を、どの会話にも合わせて2回渡さない。渡ったか確かめられない項目は送り直さずに知らせる。前の伝言が渡るまで次の伝言を足さない | 同じ指示を2回実行するか、届いたか分からない項目に誰も気付かない |
-| 性質10: 動ける前任に、渡るのを待つ伝言が残る間は後任を起動しない | 前任と後任が同時に書き込む |
+| 性質10: 前任を破棄する前に、別の担当を後任として起動しない | 前任と後任が同時に書き込む |
 | 性質11: 受付に記録の無い監査役の起動へ渡す従量課金の指定は、その時点の`supervisor_payg.usable`（監査役の工程）と一致する | 週次枠が尽きた間に監査役が毎回上限で失敗して監査が欠けるか、予算が尽きたか拒否された従量課金で監査役を起動する |
 | 性質12: 候補を再点検する回で他の候補が復帰したら、期限前でも後任の起動を試す | 使える別の候補が戻った後も週次上限の解除まで巡回が止まる |
 | 性質13: 定期の仕事のコマンドを重ねて動かさず、渡すと決まった結果は届くまで項目に残り、渡すものがない結果を項目にしない | CI失敗や未公開の変更に誰も気付かないか、判断の要らない仕事でオーケストレーターの費用を使う |
@@ -129,7 +129,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 
 ユーザーの伝言、取消・置換は`supervisor_messages_test.py`が確かめる。
 実際のDBの行と、伝言を足す前後の強制終了は`_agents_server/process_loop_scope_test.py`・`runner_receipt_test.py`、runnerが行を渡す順序は`runner-agent-interleavings`が確かめる。
-自主交代、配布物の更新、コンテキスト上限の交代は、待つ伝言がない時だけ始まるため、性質10の条件に当たらない。
+動作中の会話を止めて替える処理と、残る伝言を新しい会話へ渡す処理は、実際のDBとrunnerを使う`runner-agent-interleavings`の`renew`の場面が確かめる。
 
 ## 範囲
 
@@ -166,10 +166,10 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   交代を求めた会話が保留を続けた時の起こしの再開と、停止を求められた時に止めることを含む（`supervisor_handoff_continuity_test.py`、`supervisor_delivery_test.py`）。
 - 代用は常に公開担当の場所を返す（`periodic_scope_test.py`、`supervisor_delivery_test.py`）。
 - 定期の起こしの期限と再通知の間隔（`supervisor_delivery_test.py`、`supervisor_audit_test.py`）。
-- 知らせの種類ごとの扱いと交代の知らせ（`supervisor_batching_test.py`、`supervisor_test.py`、`supervisor_delivery_test.py`）。
-- 前の版が送った伝言の引き継ぎ（`supervisor_delivery_test.py`）。
+- 知らせの種類ごとの扱い（`supervisor_batching_test.py`、`supervisor_test.py`、`supervisor_delivery_test.py`）。
+- 前の版が送った伝言と、前の版が届けていない交代の知らせの引き継ぎ（`supervisor_delivery_test.py`）。
 - 続けて渡せないか確かめられない時と、担当がない時の交代、区切りの来ない会話への送り直し（`supervisor_released_test.py`、`supervisor_delivery_test.py`）。
-- 交代の保留と取り消し、長い引き継ぎからの項目の追跡（`supervisor_handoff_continuity_test.py`）。
+- 交代の保留と、長い引き継ぎからの項目の追跡（`supervisor_handoff_continuity_test.py`）。
 - 作業契約の段取りと`judgment.json`の失敗時の案内（`supervisor_messages_test.py`）。
 - 出力の伏せ字と失敗の抜粋（`failure_redaction_test.py`、`runner_test.py`）。
 - UWIの実際の保存・応答喪失と復旧時の終了（`failure_questions_test.py`）。
@@ -186,6 +186,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   `test_remote_audit_retry`が進行中・成功・失敗、この場所を含むか、起動からの経過0秒・3599秒・3600秒を組み合わせ、見送りと再照会の期限を確かめる。
 - `launch-query-uncaught`: `supervisor.Supervisor._query_launch`を、起動の照会の例外を捕まえない版へ差し替える。
   期待する失敗は、通常の範囲（`short`）で本書「性質と害」の性質1・2・5・7が破れることである。
+- `handoff-starts-agent`: 交代で前任の会話を替えず、前任を残したまま別の担当を起動する。
+  期待する失敗は、`short`で性質2と性質10が破れることである。
 - `launch-left-behind`: 引き受けられた起動も取り下げたとみなして、次を起動する。
   期待する失敗は、`short`で性質2が破れることである。
 - `stop-ignored`: `supervisor.Supervisor._take_stop`を、停止要求を読まず常に偽を返す版へ差し替える。

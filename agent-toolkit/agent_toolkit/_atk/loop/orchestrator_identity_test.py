@@ -8,8 +8,8 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import children
-from agent_toolkit._common import plugin_environment, storage_locations
+from agent_toolkit._atk.loop import children, orchestrator_identity
+from agent_toolkit._common import agents_db, plugin_environment, storage_locations
 from agent_toolkit._testing import dependency_only_python, subprocess_diagnostics
 
 
@@ -56,3 +56,28 @@ def test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath(tmp_path: 
 
     assert "No module named 'agent_toolkit'" not in result.stderr, result.stderr
     assert result.returncode == 0, result.stderr
+
+
+def test_generations_split_the_conversations_of_an_unchanged_agent(tmp_path: pathlib.Path) -> None:
+    """担当のIDが同じ世代は、世代を始めた会話で区切る。前の版の世代や刈り込んだ世代と混ざらない。  pyfltr: allow-comment"""
+    columns = dict.fromkeys(("owner_root", "owner_writer", "launcher", "cwd", "plugin_root"), "x")
+    with agents_db.connect(tmp_path) as connection:
+        agent_id = agents_db.adopt(connection, "c0", caller={}, resume={}, row={"turn_seq": 1}, **columns)
+        for conversation in ("c1", "c2", "c3"):
+            agents_db.update(connection, agent_id, conv_id=conversation, opening=None)
+    rows = [
+        {"generation": 1, "session_id": "legacy"},
+        {"generation": 3, "session_id": agent_id, "conversation_id": "c1"},
+        {"generation": 4, "session_id": agent_id, "conversation_id": "c3"},
+    ]
+    state = {"supervisor_id": "sup", "orchestrator": agent_id, "orchestrators": rows}
+    assert [names for _, names in orchestrator_identity.generations(state, tmp_path)] == [("legacy",), ("c1", "c2"), ("c3",)]
+    directory = orchestrator_identity.supervisor_directory(tmp_path)
+    directory.mkdir(parents=True)
+    (directory / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    retired = orchestrator_identity.retired_orchestrators("sup", tmp_path)
+    assert retired == {"legacy", "c0", "c1", "c2"}, "今の会話だけを現役とする"
+    for conversation, expected in (("c3", True), ("c2", False), (None, True)):
+        request = {"session_id": agent_id, "conversation_id": conversation}
+        assert orchestrator_identity.requested_by_current(request, state, tmp_path) is expected, conversation
+    assert not orchestrator_identity.requested_by_current({"session_id": "legacy"}, state, tmp_path)

@@ -177,8 +177,10 @@ class _Server:
             )
             agents_db.answer(connection, message_id, {"session_id": agent_id})
 
-    def atk(self, args: Sequence[str], *, session_id: str | None, timeout: float) -> subprocess.CompletedProcess[str]:
-        del session_id, timeout
+    def atk(
+        self, args: Sequence[str], *, session_id: str | None, timeout: float, variables: Mapping[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        del session_id, timeout, variables
         command = list(args)
         if command[:2] == ["agents", "show"]:
             value = self.show(command[2])
@@ -208,6 +210,13 @@ class _ServedOps(FakeOps):
         self.server_start = self._serve
         self.served: dict[str, str] = {}
         """起動の鍵から、実際のagents_serverが起動した会話ID。  pyfltr: allow-comment"""
+
+    def start(
+        self, key: str, arguments: supervisor_records.LaunchArguments, replaces: str | None = None
+    ) -> supervisor_records.Launch:
+        """この試験の会話はrunnerを通らないため、会話を替えられない前任として扱う。  pyfltr: allow-comment"""
+        self.writers |= {replaces} if replaces else set()
+        return super().start(key, arguments, replaces)
 
     def _serve(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch | None:
         self.real.supervisor_id = self._supervisor_id()

@@ -122,7 +122,7 @@ class Explorer:
         if world.overlapping_wake or any(count > 1 for count in world.wake_deliveries.values()):
             self.violate("性質9: 同じ項目を2回渡した、又は前の伝言が渡る前に次の伝言を足した", node)
         if world.conflicting_launch:
-            self.violate("性質10: 前任が残る伝言で動き出しうる間に後任を起動した", node)
+            self.violate("性質10: 前任を破棄する前に、別の担当を後任として起動した", node)
         if world.wrong_audit_payg:
             self.violate("性質11: 監査役の起動の従量課金の指定が、その時点の判定と一致しない", node)
         items = {item["id"] for item in st.pending} | doubted
@@ -180,10 +180,10 @@ class Explorer:
         self.violate("性質7: 環境が回復しても、オーケストレーターへ項目が届かなかった", child)
 
     def _probe_handoff_recovery(self, node: Node) -> None:
-        """渡るのを待つ伝言を抱えたまま交代した時、前任宛ての伝言を決着させて後任へ届け終えること。  pyfltr: allow-comment"""
+        """渡るのを待つ伝言を抱えたまま交代した時、残る伝言を後任へ届け終えること。  pyfltr: allow-comment"""
         if not node.state.wake_attempts or node.state.orchestrator is None:
             return
-        predecessor = node.state.orchestrator
+        predecessor, generation = node.state.orchestrator, node.state.generation
         child = copy.deepcopy(node)
         child.world.hidden.clear()
         handoff = self.directory / "handoff.json"
@@ -202,7 +202,7 @@ class Explorer:
                     attempt["session"] != child.state.orchestrator for attempt in child.state.wake_attempts.values()
                 )
                 if (
-                    child.state.orchestrator not in (None, predecessor)
+                    child.state.generation > generation
                     and not retired_wakes
                     and (not has_worker or "worker" in child.world.delivered)
                     and child.world.owed_items() <= child.world.received_items
@@ -213,7 +213,7 @@ class Explorer:
         finally:
             handoff.unlink(missing_ok=True)
         child.trace = (*node.trace, f"交代({predecessor}→後任)後に以後の外部の操作は全て成功")
-        self.violate("性質7: 交代の後に前任宛ての伝言が決着せず、後任へ項目が届かなかった", child)
+        self.violate("性質7: 交代の後に、残る伝言の項目が後任へ届かなかった", child)
 
     def probe_all(self, node: Node) -> None:
         self._probe_stop(node)
@@ -299,6 +299,7 @@ def fingerprint(node: Node) -> str:
             sessions,
             world.keys,
             world.payg_requests,
+            world.replacing,
             sorted(world.hidden),
             rows,
             sorted(world.delivered),

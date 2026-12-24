@@ -29,6 +29,8 @@ class Session:
     status: str | None = "running"
     quota: quota_failure.Failure | None = None
     turn: int = 1
+    conversation: int = 1
+    """同じIDの担当の、何番目の会話か。  pyfltr: allow-comment"""
     payg: bool = False
     """従量課金だけで試す指定で起動したか。  pyfltr: allow-comment"""
 
@@ -77,6 +79,8 @@ class World:
         """起動の鍵から、起動した会話ID・`pending`・`failed`。  pyfltr: allow-comment"""
         self.hidden: set[str] = set()
         """担当のプロセスが引き受けて会話が動いているが、返答がまだない起動の鍵。  pyfltr: allow-comment"""
+        self.replacing: dict[str, str | None] = {}
+        """起動の鍵ごとの、同じIDのまま会話を替える担当。新しい担当を起動する時はNone。  pyfltr: allow-comment"""
         self.entries: list[dict[str, Any]] = []
         self.delivered: set[str] = set()
         self.rows: dict[str, Row] = {}
@@ -120,30 +124,53 @@ class World:
         return options[0] if self.choices is None else self.choices.pick(label, options)
 
     def _launch(self, key: str) -> str:
-        session = f"s{len(self.sessions)}"
-        self.sessions[session] = Session(key.partition(":")[0], payg=self.payg_requests.get(key, False))
+        role, payg = key.partition(":")[0], self.payg_requests.get(key, False)
+        session = self.replacing.get(key)
+        if session is None:
+            session = f"s{len(self.sessions)}"
+            self.conflicting_launch |= role == "orchestrator" and any(
+                other.role == role and other.status is not None for other in self.sessions.values()
+            )
+            self.sessions[session] = Session(role, payg=payg)
+        else:
+            self.sessions[session] = Session(role, payg=payg, conversation=self.sessions[session].conversation + 1)
         self.keys[key] = session
         return session
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+    def _fail(self, key: str) -> None:
+        """失敗した交代は、前の会話で終わった担当へ戻る。  pyfltr: allow-comment"""
+        self.keys[key] = "failed"
+        previous = self.sessions.get(self.replacing.get(key) or "")
+        if previous is not None and previous.status == "running":
+            previous.status, previous.quota = "interrupted", None
+
+    def _replaced(self, predecessor: str | None) -> str | None:
+        """会話を替える担当を返す。替えられない前任は、破棄を確かめてから新しい担当へ替える。  pyfltr: allow-comment"""
+        if predecessor is None or self.sessions[predecessor].status is None:
+            return None
+        result = self._pick("replace", "conversation", "agent", "unclosed")
+        if result == "conversation":
+            return predecessor
+        if result == "unclosed":
+            raise OSError("前任を破棄できたか確かめられない")
+        self.stop(predecessor)
+        return None
+
+    def start(self, key: str, arguments: Mapping[str, Any], replaces: str | None = None) -> supervisor_records.Launch:
         self.excluded = list(arguments.get("excluded_engines") or ())
         known = self.keys.get(key)
         self.new_work |= known is None and self.draining and key.startswith("audit:")
         if known is None and key.startswith("audit:"):
             self._check_audit_payg(list(arguments.get("payg_only_engines") or ()))
         if known is None:
-            if key.startswith("orchestrator:"):
-                self.conflicting_launch |= any(
-                    row.state == Delivery.WAITING and self.sessions[row.session].status is not None
-                    for row in self.rows.values()
-                )
+            self.replacing[key] = self._replaced(replaces)
             options = ("started", "pending", "pending-running", "failed", "quota", "refused", "lost-response")
             skipped = list(arguments.get("excluded_engines") or ())
             if key.startswith("orchestrator:") and skipped and not self.other_candidate:
                 options += ("caller-excluded",)
             result = self._pick(f"start {key}", *options)
             if result == "caller-excluded":
-                self.keys[key] = "failed"
+                self._fail(key)
                 reasons = [{"engine": engine, "reason": "呼出元が外した"} for engine in skipped]
                 return supervisor_records.Launch("failed", failure={"kind": "no_candidates", "excluded": reasons})
             if result == "refused":
@@ -153,7 +180,7 @@ class World:
                 self._launch(key)
                 raise ValueError("起動の記録を照会できない")
             if result in ("failed", "quota"):
-                self.keys[key] = "failed"
+                self._fail(key)
                 return supervisor_records.Launch("failed", failure=self._quota_failure() if result == "quota" else None)
             if result == "pending":
                 self.keys[key] = "pending"
@@ -172,7 +199,7 @@ class World:
             if result == "pending":
                 return supervisor_records.Launch("pending")
             if result == "failed":
-                self.keys[key] = "failed"
+                self._fail(key)
                 return supervisor_records.Launch("failed")
             return supervisor_records.Launch("started", self._launch(key))
         if key in self.hidden:
@@ -209,7 +236,7 @@ class World:
         return sv.SessionInfo(
             session.status,
             quota=session.quota,
-            started_at=str(session.turn),
+            started_at=f"{session.conversation}-{session.turn}",
             engine="claude",
             connection="payg" if session.payg else "subscription",
         )
@@ -266,16 +293,6 @@ class World:
         if result in ("accepted", "unconfirmed-received"):
             for ident in self._receive(row.session, row.text):
                 self.wake_deliveries[ident] = self.wake_deliveries.get(ident, 0) + 1
-
-    def release_predecessor(self, session_id: str) -> bool:
-        if self._pick("release", "released", "failed") == "failed":
-            return False
-        self.stop(session_id)
-        return True
-
-    def take_over_children(self, predecessor: str) -> str | None:
-        del predecessor
-        return "service_unreachable" if self._pick("take_over", "done", "failed") == "failed" else None
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)

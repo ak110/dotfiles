@@ -120,6 +120,13 @@ MUTANTS = (
         ("test_every_kill_and_arrival_keeps_requests_and_results[none]",),
     ),
     Mutant(
+        f"{_SERVER}/runner_interleaving_test.py",
+        "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+        "drop-last-turn",
+        "性質7: 前の会話が受け取った追送の、後任への載せ方が違う",
+        ("test_every_kill_and_arrival_keeps_requests_and_results[renew-received]",),
+    ),
+    Mutant(
         f"{_ATK}/git_sync_interleaving_test.py",
         "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
         "rebase-prefers-local",
@@ -284,6 +291,12 @@ MUTANTS = (
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "launch-left-behind",
         "性質2: 誰も持たないorchestratorの会話が残った",
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "handoff-starts-agent",
+        "性質10: 前任を破棄する前に、別の担当を後任として起動した",
     ),
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",

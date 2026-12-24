@@ -50,6 +50,8 @@ from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.state_file import read_heartbeat
 from agent_toolkit._common import (
     agents_db,
+    agents_replacement,
+    agents_replies,
     display_time,
     plugin_environment,
     process_tree,
@@ -230,13 +232,38 @@ class AgentsOperations:
         self._reported_usage_wait: tuple[str, str, str] | None = None
         self._commands: dict[str, subprocess.Popen[bytes]] = {}
 
-    def start(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch:
-        launch = launches.ensure(self.supervisor_id, key, lambda: self._submission(arguments), self.directory / "launch")
-        return supervisor_records.Launch(launch.state, launch.session_id, launch.detail, launch.failure)
+    def start(
+        self, key: str, arguments: supervisor_records.LaunchArguments, replaces: str | None = None
+    ) -> supervisor_records.Launch:
+        launch = launches.ensure(
+            self.supervisor_id,
+            key,
+            lambda replaced: self._submission(arguments, None if replaced == replaces else replaces),
+            self.directory / "launch",
+            lambda: self._replaceable(replaces),
+        )
+        return supervisor_records.Launch(**vars(launch))
+
+    def _replaceable(self, predecessor: str | None) -> str | None:
+        """会話を替えられる前任を返す。替えられない前任は破棄し、Noneを返す。  pyfltr: allow-comment
+
+        替えられないのは、破棄済みの前任と、動作中の交代を扱えない前の版で動く前任である。
+        """
+        if predecessor is None or self._inert(predecessor):
+            return None
+        if agents_db.is_agent_id(predecessor):
+            with launches.database() as connection:
+                if agents_replacement.replaceable(connection, predecessor):
+                    return predecessor
+        self.stop(predecessor)
+        if not self._inert(predecessor):
+            raise OSError(f"前任オーケストレーターを破棄できたか確かめられない: {predecessor}")
+        if not agents_db.is_agent_id(predecessor):
+            self._take_over_children(predecessor)
+        return None
 
     def launch_status(self, key: str) -> supervisor_records.Launch:
-        launch = launches.settled(self.supervisor_id, key)
-        return supervisor_records.Launch(launch.state, launch.session_id, launch.detail, launch.failure)
+        return supervisor_records.Launch(**vars(launches.settled(self.supervisor_id, key)))
 
     def withdraw(self, key: str, reason: str) -> bool:
         return launches.withdraw(self.supervisor_id, key, reason)
@@ -264,10 +291,13 @@ class AgentsOperations:
             return " ".join(redact_secrets(str(error)).split())
         return None
 
-    def _submission(self, arguments: supervisor_records.LaunchArguments) -> supervisor_records.LaunchArguments:
+    def _submission(
+        self, arguments: supervisor_records.LaunchArguments, stopped: str | None = None
+    ) -> supervisor_records.LaunchArguments:
         """受け付けさせる引数。オーケストレーターの依頼には、この時点の状態を足す。  pyfltr: allow-comment
 
         照会のたびに集めないよう、受付に記録がない時だけ呼ばれる。
+        `stopped`は破棄した前任で、その最後のturnの伝言を載せる。会話を替える時はrunnerが載せる（`runner.py`の`_replace`）。
         """
         submission = arguments.copy()
         if _is_orchestrator(submission):
@@ -280,6 +310,11 @@ class AgentsOperations:
             submission["prompt"] = f"{submission['prompt']}\n{state}"
             if policies := provisional.orchestrator_notice(notes, submission["cwd"]):
                 submission["prompt"] += f"\n\n## AWIの先行適用（全件）\n{policies}"
+            if stopped is not None and agents_db.exists():
+                with launches.database() as connection:
+                    submission["prompt"] += agents_replies.unhandled_section(
+                        agents_replacement.last_turn_sends(connection, stopped)
+                    )
         return submission
 
     def stop(self, session_id: str) -> None:
@@ -299,29 +334,23 @@ class AgentsOperations:
             if not ok:
                 _report_failure(f"セッション{session_id}を{command}できない（後任・次の監査は続ける）: {detail}")
 
-    def release_predecessor(self, session_id: str) -> bool:
-        if not self._inert(session_id):
-            self.stop(session_id)
-        return self._inert(session_id)
-
     @staticmethod
     def _inert(session_id: str) -> bool:
         # 記録ごと消えた担当は、残る伝言もないため動き出さない。  # pyfltr: allow-comment
         return session_registry.resolve(session_id).phase in {session_registry.Phase.STOPPED, session_registry.Phase.MISSING}
 
-    def take_over_children(self, predecessor: str) -> str | None:
-        if agents_db.is_agent_id(predecessor):
-            # runnerで動くオーケストレーターの担当は、始めからスーパーバイザーに属す。  # pyfltr: allow-comment
-            return None
+    def _take_over_children(self, predecessor: str) -> None:
+        """古い管理サービスの前任が起動した担当の結果を、スーパーバイザーで受け取れるようにする。  pyfltr: allow-comment"""
         arguments = json.dumps({"predecessor_session_id": predecessor})
         try:
             result = children.atk(
                 ["agents", "transfer-ownership", "--arguments", arguments], session_id=self.supervisor_id, timeout=120
             )
+            ok, detail = children.outcome(result)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            return str(error)
-        ok, detail = children.outcome(result)
-        return None if ok else detail
+            ok, detail = False, str(error)
+        if not ok:
+            _report_failure(f"前任オーケストレーター{predecessor}の担当を引き取れない（担当のWIは所有の確認で戻る）: {detail}")
 
     def info(self, session_id: str) -> sv.SessionInfo:
         try:

@@ -54,7 +54,8 @@ _AGENT = "a2-model"
 _MAX_RUNS = 8
 _WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
 _TOKENS = ("依頼その1", "依頼その2", "依頼その3")
-_REPLACING = ("replace", "renew")
+_RENEWING = ("renew", "renew-received")
+_REPLACING = ("replace", *_RENEWING)
 _OVERRIDE = "モデル設定の上書き: 工程=explore; 指定値=claude:haiku/low; 区分=user_instruction。"
 
 
@@ -105,14 +106,16 @@ class _World:
         self.boundary += 1
 
     def arrive(self) -> None:
-        if self.operation == "renew" and not self.sent:
+        if self.operation in _RENEWING and not self.sent:
             self.sent = True
             with _writes_uncounted(), agents_db.connect() as connection:
                 agents_db.post(connection, _AGENT, "send", {"prompt": _TOKENS[2]})
+        if self.operation == "renew-received" and _message_waits():
+            return
         if self.operation in _REPLACING:
             # 受け付けられない状態の間は断られるので、頼み直す。  # pyfltr: allow-comment
             # 始まらずに閉じた担当の交代は、断られたままになる。  # pyfltr: allow-comment
-            self.posted = _request_replacement(fresh=self.operation == "renew")
+            self.posted = _request_replacement(fresh=self.operation in _RENEWING)
             with _writes_uncounted(), agents_db.connect() as connection:
                 agent = agents_db.agent(connection, _AGENT)
             self.arrived = self.posted is not None or agent is not None and agent["state"] == "closed"
@@ -160,6 +163,14 @@ class _World:
 
 
 _CARRIED = agents_replies.unhandled_section([""]).strip().splitlines()[0]
+
+
+def _message_waits() -> bool:
+    """追送が、受け取られるのを待っているか。閉じた担当は、もう受け取らない。  pyfltr: allow-comment"""
+    with _writes_uncounted(), agents_db.connect() as connection:
+        agent = agents_db.agent(connection, _AGENT)
+        waits = connection.execute("SELECT 1 FROM messages WHERE kind='send' AND consumed_at IS NULL").fetchone()
+    return agent is not None and agent["state"] != "closed" and waits is not None
 
 
 def _launch(prompt: str) -> dict[str, Any]:
@@ -374,7 +385,7 @@ def _violations(world: _World) -> list[str]:
         token = _TOKENS[1] if row["kind"] == "replace" else json.loads(row["body"])["prompt"]
         if "message" not in (json.loads(row["response"]).get("error") or {}) and world.executed[token] != 1:
             found.append(f"性質2: 受け付けた依頼を実行していない {token}")
-    if world.operation == "renew" and world.executed[_TOKENS[1]]:
+    if world.operation in _RENEWING and world.executed[_TOKENS[1]]:
         found += _lost_message(world)
     if world.hidden:
         found.append("性質6: 始まる前の交代を持つ担当が、終わった担当に見えた")
@@ -405,7 +416,7 @@ def _violations(world: _World) -> list[str]:
         if missing := [token for token in world.executed if token not in shown]:
             found.append(f"性質3: 実行した依頼の結果が届かない {missing}")
         # 結果を残す前に落ち、続きを始めずに交代したturnは、中断として届く。  # pyfltr: allow-comment
-        replaced = world.operation == "renew" and any(result["status"] == "interrupted" for result in results)
+        replaced = world.operation in _RENEWING and any(result["status"] == "interrupted" for result in results)
         lost = Counter(world.finished) - Counter(result["agent_message"] for result in results)
         if lost and not replaced:
             found.append(f"性質3: 次のturnの前に終わったturnの結果が届かない {sorted(lost)}")

@@ -50,7 +50,7 @@ def test_child_output_tails_are_redacted() -> None:
     _clean(children.outcome(_completed(1, stderr=_LEAK))[1])
 
 
-def _no_arguments() -> supervisor_records.LaunchArguments:
+def _no_arguments(_replaced: str | None) -> supervisor_records.LaunchArguments:
     return typing.cast("supervisor_records.LaunchArguments", {})
 
 
@@ -181,7 +181,7 @@ def test_step_and_launch_query_errors_are_redacted_in_the_journal(
 
     monkeypatch.setattr(ops, "start", broken)
     arguments = typing.cast("supervisor_records.OrchestratorArguments", {})
-    assert supervisor._query_launch(NOW + 60, "orchestrator:9", arguments) is None  # noqa: SLF001
+    assert supervisor._query_launch(NOW + 60, "orchestrator:9", arguments, None) is None  # noqa: SLF001
     _clean(capsys.readouterr().out)
 
 

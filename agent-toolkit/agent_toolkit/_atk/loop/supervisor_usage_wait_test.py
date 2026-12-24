@@ -46,7 +46,7 @@ def test_running_orchestrator_past_the_reset_is_replaced(tmp_path: pathlib.Path,
 
     assert supervisor.step(resets + sv.USAGE_LIMIT_RESUME_GRACE_SECONDS, "gen-1") == "continue"
     successor = supervisor.state.orchestrator
-    assert ops.stopped == [orchestrator] and successor not in (None, orchestrator)
+    assert successor == orchestrator and supervisor.state.generation == 2 and not ops.stopped
     assert supervisor.state.orchestrators[-1]["reason"] == "利用上限の解除予定を過ぎても再開しない"
     assert "excluded_engines" not in ops.arguments[-1], "解除後の上限では候補を変えない"
     assert not supervisor.state.failures, "利用上限の待ちは停止の回数に数えない"
@@ -58,8 +58,8 @@ def test_long_usage_wait_hands_off_to_another_engine(tmp_path: pathlib.Path, ops
     now = NOW + 10
     ops.quota[orchestrator] = _waiting(None if remaining is None else now + remaining)
     assert supervisor.step(now, "gen-1") == "continue"
-    assert supervisor.state.orchestrator not in (None, orchestrator)
-    assert ops.stopped == [orchestrator]
+    assert supervisor.state.generation == 2
+    assert supervisor.state.generation == 2 and not ops.stopped
     assert ops.arguments[-1]["excluded_engines"] == ["claude"]
     assert supervisor.state.rejected_engines == {"claude": now + (remaining or sv.USAGE_LIMIT_WAIT_SECONDS)}
     assert not supervisor.state.failures
@@ -92,7 +92,7 @@ def test_long_wait_keeps_predecessor_until_a_successor_can_start(tmp_path: pathl
 
     ops.server_start = None
     assert supervisor.step(retry, "gen-1") == "continue"
-    assert ops.stopped == [orchestrator] and ops.arguments[-1]["excluded_engines"] == ["claude"]
+    assert supervisor.state.generation == 2 and ops.arguments[-1]["excluded_engines"] == ["claude"]
 
 
 def test_a_long_wait_does_not_replace_the_orchestrator_while_a_message_is_waiting(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -107,7 +107,7 @@ def test_a_long_wait_does_not_replace_the_orchestrator_while_a_message_is_waitin
     assert supervisor.state.pending_handoff is None and not ops.stopped
     ops.settle(supervisor_records.Delivery.ACCEPTED)
     supervisor.step(NOW + 70, "gen-1")
-    assert supervisor.state.orchestrator != orchestrator and ops.stopped == [orchestrator]
+    assert supervisor.state.generation == 2 and not ops.stopped
 
 
 def test_running_without_usage_wait_is_not_read_as_quota() -> None:
@@ -130,7 +130,7 @@ def _no_candidates(*items: tuple[str, str, str]) -> supervisor_records.Launch:
 
 
 def test_wait_retries_when_another_stage_candidate_returns(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     candidate = "codex:gpt-6.3-astra"
     original = "claude:opus"
@@ -149,27 +149,17 @@ def test_wait_retries_when_another_stage_candidate_returns(
     now = NOW + 10
     release = now + 3600
     ops.quota[predecessor] = _waiting(release)
-    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", "呼出元が外した"))
-    assert supervisor.step(now, "gen-1") == "continue"
-    assert supervisor.state.launch_wait_until == release
-    assert supervisor.state.rejected_engines == {"claude": release}
-    assert supervisor.state.launch_wait_candidates == []
-    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
-    assert supervisor.state.launch_wait_candidates == []
-    journal = capsys.readouterr().out
-    assert "理由: 呼出元が外した" in journal
-    assert "利用できる接続がない設定候補: " + candidate in journal
-
     starts = len(ops.arguments)
+    assert supervisor.step(now, "gen-1") == "continue"
+    assert supervisor.state.rejected_engines == {"claude": release}
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     assert supervisor.step(now + intervals, "gen-1") == "continue"
-    assert len(ops.arguments) == starts and "理由:" not in capsys.readouterr().out
+    assert len(ops.arguments) == starts and supervisor.state.pending_handoff is None, "会話を替えずに、前任の再開を待つ"
+    assert supervisor.state.exhaustion[-1]["causes"] == ["claude: 利用上限"]
     current += "," + candidate
-    assert supervisor.step(now + 2 * intervals - 1, "gen-1") == "continue"
-    assert len(ops.arguments) == starts
-    ops.server_start = None
     assert supervisor.step(now + 2 * intervals, "gen-1") == "continue"
     assert len(ops.arguments) == starts + 1 and ops.arguments[-1]["excluded_engines"] == ["claude"]
-    assert supervisor.state.orchestrator not in (None, predecessor)
+    assert supervisor.state.orchestrator == predecessor and supervisor.state.generation == 2
     assert supervisor.state.rejected_engines == {"claude": release}
     assert supervisor.state.launch_wait_until is None and supervisor.state.launch_wait_candidates is None
 
@@ -195,7 +185,7 @@ def test_stage_candidates_do_not_override_a_candidate_quota_wait(
     assert supervisor.step(now, "gen-1") == "continue"
     assert supervisor.state.launch_wait_until is not None
     assert supervisor.state.launch_wait_candidates is None
-    starts = len(ops.arguments)
+    starts, observed = len(ops.arguments), False
     assert supervisor.step(now + sv.supervisor_payg.CHECK_SECONDS, "gen-1") == "continue"
     assert len(ops.arguments) == starts and not observed
 
@@ -272,7 +262,7 @@ def test_candidate_absence_is_saved_but_failed_reads_keep_the_last_observation(
     ops.server_start = None
     assert supervisor.step(now + 3 * interval, "gen-1") == "continue"
     assert len(ops.arguments) == starts + 1
-    assert supervisor.state.orchestrator not in (None, predecessor)
+    assert supervisor.state.orchestrator == predecessor and supervisor.state.generation == 2
     assert supervisor.state.rejected_engines == {"claude": now + 3600}
 
 
@@ -444,7 +434,7 @@ def test_agy_quota_after_start_hands_off_without_waiting_or_excluding_agy(tmp_pa
     assert supervisor.step(NOW + 10, "gen-1") == "continue"
     assert "agy" not in supervisor.state.rejected_engines
     assert supervisor.state.usage_limit_until is None, "agyの他のモデルが使えるため、解除まで待たない"
-    assert supervisor.state.orchestrator not in (None, orchestrator), "後任を起動する"
+    assert supervisor.state.generation == 2, "後任を起動する"
     assert not supervisor.state.failures
 
 

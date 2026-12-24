@@ -66,12 +66,13 @@ def atk(
     session_id: str | None,
     timeout: float,
     cwd: pathlib.Path | None = None,
+    variables: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """atkを子で呼ぶ。上限（timeout）は必須にする。  pyfltr: allow-comment"""
     result = process_tree.run_with_timeout(
         argv(args),
         cwd=cwd,
-        env=environment(session_id),
+        env={**environment(session_id), **(variables or {})},
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

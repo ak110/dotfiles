@@ -34,7 +34,7 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.wi import formatters, listing_candidates, unattended_returns
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import display_time, prevention_kinds, private_notes, storage_locations
+from agent_toolkit._common import agents_db, display_time, prevention_kinds, private_notes, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_usage_view
@@ -264,7 +264,7 @@ def handoff_request_line(directory: pathlib.Path, state: dict[str, Any], *, supe
     """今のオーケストレーターが求めて、まだ成立していない交代を示す。  pyfltr: allow-comment"""
     try:
         request = json.loads((directory / "handoff.json").read_text(encoding="utf-8"))
-        if request["session_id"] != state.get("orchestrator"):
+        if not orchestrator_identity.requested_by_current(request, state, directory.parent.parent):
             return None
         at = display_time.format_display_time(request["at"])
     except OSError, ValueError, KeyError, TypeError:
@@ -371,12 +371,15 @@ def cmd_handoff(args: argparse.Namespace) -> int:
         outcome.report_failure(f"引き継ぎを読めない: {error}", next_action="引き継ぎを書いたファイルの絶対パスを渡す")
         return USAGE_ERROR
     current = state["orchestrator"]
-    target = directory / "handoffs" / f"{current}.md"
+    conversation = (agents_db.read(current, directory.parent.parent) or {}).get("conversation_id")
+    target = directory / "handoffs" / f"{conversation or current}.md"
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(target, note)
     atomic_write(
         directory / "handoff.json",
-        json.dumps({"session_id": current, "note": str(target), "at": time.time()}, ensure_ascii=False),
+        json.dumps(
+            {"session_id": current, "conversation_id": conversation, "note": str(target), "at": time.time()}, ensure_ascii=False
+        ),
     )
     outcome.report_success(
         "交代の求めを受け付けた。残るバックグラウンドの処理を止めてturnを終えると、スーパーバイザーが後任を起動する。"

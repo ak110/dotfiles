@@ -161,11 +161,8 @@ class Wakes(Inbox):
             expired |= now - attempt["idle_since"] >= WAKE_TIMEOUT_SECONDS
         return expired
 
-    def _wake(self, now: float, info: SessionInfo, *, in_turn: bool = False) -> Outcome:
-        """前の伝言が渡るまでは足さない。  pyfltr: allow-comment
-
-        `in_turn`は会話が実行中（モデルのturnの途中か結果の保留中）の送信。
-        """
+    def _wake(self, now: float, info: SessionInfo) -> Outcome:
+        """前の伝言が渡るまでは足さない。  pyfltr: allow-comment"""
         st = self.state
         assert st.orchestrator is not None
         if st.wake_attempts:
@@ -181,7 +178,6 @@ class Wakes(Inbox):
         lines = [item_line(item, shown) for item in items if "audit" not in item and item not in waiting]
         audits = [item_line(item) for item in items if "audit" in item]
         loud = any("audit" in item and not item.get("quiet") and item not in waiting for item in items)
-        rotation = st.rotation_notice
         cutoff, slot = process_loop_release.release_cutoff(now)
         cutoff_due = st.drain is None and (st.cutoff_delivered or 0.0) < cutoff <= now
         if cutoff_due:
@@ -211,21 +207,7 @@ class Wakes(Inbox):
             lines.append("- 確認: 解放されたセッションが送信で再開できるかを確かめるために起こした。新しい契機は無い。")
         if not lines and not loud:
             return "continue"
-        if rotation is not None:
-            # 引き継ぎの全文は起動の依頼に載せたので、この行だけでは起こさない。  # pyfltr: allow-comment
-            note = rotation.get("note") or "（無し）"
-            if delivered := rotation.get("delivered"):
-                lines.insert(
-                    0,
-                    f"- 前任の最後のturnへ届けた伝言: {delivered}。"
-                    "このうち引き継ぎの処理済みの伝言IDに無いものは、前任が処置していないものとして本文を読んで処置する。",
-                )
-            lines.insert(
-                0,
-                f"- 交代: 前任 {rotation['predecessor']} から引き継いだ（理由: {rotation['reason']}）。"
-                f"引き継ぎ（起動の依頼に載せた記録）: {note}",
-            )
-        elif (requested_at := self._stalled_handoff(now, info)) is not None:
+        if (requested_at := self._stalled_handoff(now, info)) is not None:
             lines.insert(
                 0,
                 f"- 交代は未成立: {clock(requested_at)}に求めた交代は、"
@@ -245,10 +227,8 @@ class Wakes(Inbox):
             items=[item["id"] for item in items],
             at=now,
             periodic=sent_periodic,
-            rotation=rotation["predecessor"] if rotation is not None else None,
             cutoff=cutoff if cutoff_due else None,
             token_notice=token_notice,
-            in_turn=in_turn,
             idle_since=None,
         )
         delivered_jobs = {*sent_periodic, *(item["periodic"] for item in items if "periodic" in item)}
@@ -285,15 +265,8 @@ class Wakes(Inbox):
             st.last_decision_at = max(st.last_decision_at or now, now)
         elif attempt["periodic"] or any("periodic" in item for item in accepted):
             st.last_periodic_at = max(st.last_periodic_at or now, now)
-        received = [
-            {"id": item["id"], **({"body": body} if (body := item.get("body")) else {"inline": item_line(item)})}
-            for item in accepted
-        ]
-        st.turn_items = [*st.turn_items, *received] if attempt["in_turn"] else received
         st.pending = [item for item in st.pending if item["id"] not in delivered]
         for key in attempt["periodic"]:
             st.periodic_sent[key] = max(st.periodic_sent.get(key, now), now)
         st.last_wake_at = max(st.last_wake_at, now)
-        if st.rotation_notice is not None and st.rotation_notice["predecessor"] == attempt["rotation"]:
-            st.rotation_notice = None
         st.token_notice = st.token_notice or attempt["token_notice"]

@@ -43,6 +43,7 @@ ACTIVE_STATUSES = frozenset({"pending", "starting", "running"})
 class Launch:
     state: launches.State
     session_id: str | None = None
+    conversation_id: str | None = None
     detail: str = ""
     failure: Mapping[str, Any] | None = None
     """起動候補が残らず起動できなかった時の構造（`start_status`の`start_failure`）。他の失敗ではNone。  pyfltr: allow-comment
@@ -292,10 +293,8 @@ class WakeAttempt(TypedDict):
     items: list[str]
     at: float
     periodic: dict[str, float | None]
-    rotation: str | None
     cutoff: float | None
     token_notice: bool
-    in_turn: bool
     idle_since: float | None
     """伝言が渡らないまま、会話が動いていないと初めて見た時刻。  pyfltr: allow-comment"""
     policies: NotRequired[str]
@@ -334,7 +333,13 @@ type LaunchArguments = OrchestratorArguments | AuditArguments | QueueArguments
 class Operations(Protocol):
     """スーパーバイザーが外部（agents_server）へ行う操作。試験では偽物に差し替える。  pyfltr: allow-comment"""
 
-    def start(self, key: str, arguments: LaunchArguments) -> Launch: ...
+    def start(self, key: str, arguments: LaunchArguments, replaces: str | None = None) -> Launch:
+        """鍵の起動を1回だけ受け付けさせ、今の状態を返す。  pyfltr: allow-comment
+
+        `replaces`の担当は、同じIDのまま新しい会話へ替える。会話を替えられない担当は、破棄してから新しい担当を起動する。
+        """
+        ...
+
     def stop(self, session_id: str) -> None: ...
     def info(self, session_id: str) -> SessionInfo: ...
     def deliver(self, session_id: str, delivery_id: str, text: str | None) -> Delivery:
@@ -343,13 +348,6 @@ class Operations(Protocol):
         同じ配送IDで何度呼んでも、足すのは1回である。
         """
         ...
-
-    def release_predecessor(self, session_id: str) -> bool:
-        """前任を破棄し、残る伝言で動き出さないと確かめられたかを返す。  pyfltr: allow-comment"""
-        ...
-
-    def take_over_children(self, predecessor: str) -> str | None:
-        """交代したオーケストレーターの全世代の未回収の担当を引き取る。失敗したら理由を返す。  pyfltr: allow-comment"""
 
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str: ...
@@ -433,10 +431,9 @@ HANDOFF_RETRY_SECONDS = 600
 """
 HANDOFF_REQUEST = "request"
 HANDOFF_DISTRIBUTION = "distribution"
-HANDOFF_USAGE = "usage"
 """交代の種類（`pending_handoff`の`kind`）。後任の起動が成立しない間、前任へ配送を戻せる。  pyfltr: allow-comment
 
-`request`はオーケストレーターの求め、`distribution`は配布物の更新、`usage`は利用上限の解除待ちによる交代。
+`request`はオーケストレーターの求め、`distribution`は配布物の更新による交代。
 """
 HANDOFF_STALL_SECONDS = 600
 """交代を求めた会話が結果を保留したままでも、伝言を届けずに区切りを待つ秒数。  pyfltr: allow-comment
@@ -596,18 +593,12 @@ class State:
     token_notice: bool = False
     orchestrators: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     pending_handoff: dict[str, str] | None = None
-    rotation_notice: dict[str, str] | None = None
     handoff_suspended: dict[str, str] | None = None
     """後任の起動が成立せず、前任へ配送を戻した交代（`pending_handoff`の理由・注記・種類）。  pyfltr: allow-comment
 
     前任のturnの区切りで`handoff_retry_at`を過ぎていれば、同じ理由で交代を試し直す。
     """
     handoff_retry_at: float | None = None
-    turn_items: list[dict[str, str]] = dataclasses.field(default_factory=list)
-    """今のオーケストレーターの最後のturn（区切りで起こした後）へ配送が確定した項目のIDと本文の所在。  pyfltr: allow-comment
-
-    交代の後、後任の最初の起こしの交代の行に載せ、前任が処置しなかった伝言を後任が特定できるようにする。
-    """
     failures: list[float] = dataclasses.field(default_factory=list)
     failure_pause_until: float | None = None
     """停止の上限に達した時、オーケストレーターの起動を休む期限。  pyfltr: allow-comment"""
@@ -744,8 +735,6 @@ class State:
     """担当へ渡るのを待つ伝言。この版が足すのは同時に1つだけである。  pyfltr: allow-comment"""
     wake_sequence: int = 0
     drain: DrainState | None = None
-    children_from: str | None = None
-    """担当の引き取りが済んでいない前任のオーケストレーター。成功するまで点検のたびに試す。  pyfltr: allow-comment"""
 
     def held_wake_items(self) -> set[str]:
         return {item for attempt in self.wake_attempts.values() for item in attempt["items"]}
@@ -777,10 +766,16 @@ def load(directory: pathlib.Path) -> State:
     state.legacy_launches += [*raw.get("abandoned", ()), *raw.get("audit_abandoned", ())]
     if "cutoff_delivered" not in raw and state.last_wake_at:
         state.cutoff_delivered = state.last_wake_at
+    if notice := raw.get("rotation_notice"):
+        # 前の版が後任へまだ届けていない引き継ぎを、1回だけ知らせにする。  # pyfltr: allow-comment
+        note = notice.get("note") or "（無し）"
+        text = f"前任 {notice['predecessor']} から交代した（理由: {notice['reason']}）。引き継ぎ: {note}"
+        if delivered := notice.get("delivered"):
+            text += f"。前任の最後のturnへ届けた伝言: {delivered}"
+        state.pending.insert(0, {"id": f"rotation-{state.generation}", "note": text})
     for attempt in state.wake_attempts.values():
         # 前の版は、マージ待ちの知らせを含む伝言だけに本文を残した。  # pyfltr: allow-comment
         attempt.setdefault("text", None)
-        attempt.setdefault("in_turn", False)
         attempt.setdefault("idle_since", None)
     return state
 

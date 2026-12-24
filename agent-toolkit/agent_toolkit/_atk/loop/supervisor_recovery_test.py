@@ -28,10 +28,12 @@ class _Ops(FakeOps):
         self.early_end = False
         """監査役の起動に`pending`と答え、次の照会までに監査役が失敗で終わる。  pyfltr: allow-comment"""
 
-    def start(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch:
+    def start(
+        self, key: str, arguments: supervisor_records.LaunchArguments, replaces: str | None = None
+    ) -> supervisor_records.Launch:
         if self.refused:
             raise ConnectionRefusedError(111, "Connection refused")
-        launch = super().start(key, arguments)
+        launch = super().start(key, arguments, replaces)
         if key.startswith("audit:") and self.early_end and launch.session_id:
             self.early_end = False
             self.status[launch.session_id] = "failed"

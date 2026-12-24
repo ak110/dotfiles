@@ -70,7 +70,7 @@ def _submissions(monkeypatch: pytest.MonkeyPatch) -> _Submissions:
 
 def _ensure(tmp_path: pathlib.Path) -> launches.Launch:
     arguments = typing.cast("supervisor_records.LaunchArguments", {})
-    return launches.ensure(_OWNER, _KEY, lambda: arguments, tmp_path / "launch")
+    return launches.ensure(_OWNER, _KEY, lambda _replaced: arguments, tmp_path / "launch")
 
 
 def test_a_lost_reply_is_recovered_from_the_same_row(tmp_path: pathlib.Path, submissions: _Submissions) -> None:
