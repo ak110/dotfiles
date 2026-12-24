@@ -2,14 +2,18 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::process::{self, Command, Stdio};
 
 use anyhow::{bail, Context, Result};
+
+#[cfg(windows)]
+mod windows_caller;
 
 #[cfg(windows)]
 const UV: &str = "uv.exe";
 #[cfg(not(windows))]
 const UV: &str = "uv";
+const UV_FAILURE: &str = "uvの起動に失敗しました。PATHにあるuvを確認して再実行してください";
 
 fn absolute_env(name: &str) -> Option<PathBuf> {
     env::var_os(name)
@@ -79,8 +83,85 @@ fn execute(mut command: Command, hook: bool) -> Result<i32> {
     })
 }
 
+fn git_paths(directory: &Path, queries: &[&str], errors: Stdio) -> Vec<PathBuf> {
+    let output = Command::new("git")
+        .args(["rev-parse", "--path-format=absolute"])
+        .args(queries)
+        .current_dir(directory)
+        .stdin(Stdio::null())
+        .stderr(errors)
+        .output();
+    output
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(|line| Path::new(line).components().collect())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn same_directory(left: &Path, right: &Path) -> bool {
+    matches!((fs::canonicalize(left), fs::canonicalize(right)), (Ok(left), Ok(right)) if left == right)
+}
+
+/// `bin/atk`・`bin/atk.cmd`と同じ決まりで起動先を選ぶ。 pyfltr: allow-comment(連動先)
+fn checkout_root(installed: &Path, cwd: &Path) -> Option<PathBuf> {
+    let installed_paths = git_paths(installed, &["--git-common-dir"], Stdio::inherit());
+    let [installed_common] = installed_paths.as_slice() else {
+        return None;
+    };
+    // Git外のcwdは通常の呼び出しなので、gitの診断を表示しない。 pyfltr: allow-comment(判断の理由)
+    let current = git_paths(cwd, &["--git-common-dir", "--show-toplevel"], Stdio::null());
+    Some(match current.as_slice() {
+        [common, worktree] if same_directory(common, installed_common) => worktree.clone(),
+        _ => installed.to_path_buf(),
+    })
+}
+
+fn run_atk(entry: &Path, args: impl Iterator<Item = OsString>) -> Result<i32> {
+    let directory = entry.parent().context("atkの置き場所を特定できません")?;
+    let above = directory
+        .parent()
+        .context("atkの置き場所を特定できません")?;
+    let root = if directory.join("launch.py").is_file() {
+        above.to_path_buf()
+    } else if let Some(checkout) = checkout_root(above, &env::current_dir()?) {
+        checkout.join("agent-toolkit")
+    } else {
+        eprintln!("atkの所属Git管理先を解決できません。Gitの導入とdotfilesの配置を確かめて再実行してください。");
+        eprintln!("次の操作: git --versionでGitの導入を確認し、dotfilesの作業ツリーでgit statusを実行してからatkを再実行してください。");
+        return Ok(127);
+    };
+    let launch = root.join("scripts").join("launch.py");
+    if !launch.is_file() {
+        eprintln!("atkの起動先がありません: {}", launch.display());
+        eprintln!(
+            "次の操作: 対象worktreeのagent-toolkit\\scripts\\launch.pyを復元してから再実行する。"
+        );
+        return Ok(127);
+    }
+    let mut options = vec![
+        OsString::from("--prepare-if-missing"),
+        root.join("agent_toolkit").join("atk.py").into_os_string(),
+    ];
+    options.extend(args);
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let (mut command, hook) = launch_command(&root, &launch_cache()?, &options)?;
+    #[cfg(windows)]
+    windows_caller::prepare(&mut command);
+    execute(command, hook).context(UV_FAILURE)
+}
+
 fn run() -> Result<i32> {
     let mut args = env::args_os().skip(1);
+    let entry = env::current_exe()?;
+    if entry
+        .file_stem()
+        .is_some_and(|name| name.eq_ignore_ascii_case("atk"))
+    {
+        return run_atk(&entry, args);
+    }
     let root = args
         .next()
         .context("使い方: atk-launcher <配布root> [--hook] <launch.pyの引数>...")?;
@@ -110,8 +191,7 @@ fn run() -> Result<i32> {
         args => args,
     };
     let (command, hook) = launch_command(&root, &launch_cache()?, options)?;
-    execute(command, hook)
-        .context("uvの起動に失敗しました。PATHにあるuvを確認して再実行してください")
+    execute(command, hook).context(UV_FAILURE)
 }
 
 fn main() {

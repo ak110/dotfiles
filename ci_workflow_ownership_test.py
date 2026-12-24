@@ -101,6 +101,8 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                     expected = f"${{{{ failure() && steps.{checked['id']}.outcome == 'failure'{junit} }}}}"
                 elif step.get("name") == "atk-launcherの検証":
                     expected = "${{ !cancelled() && needs.common-ci-owner.outputs.rust == 'true' }}"
+                elif step.get("name") == "atk.exeの検証":
+                    expected = "needs.common-ci-owner.outputs.rust == 'true'"
                 elif step.get("id") == "perf":
                     expected = "${{ !cancelled() && " + owns + " }}"
                 elif "steps.perf.outputs.record" in str(workflow_mapping(step.get("with", {})).get("path", "")):
