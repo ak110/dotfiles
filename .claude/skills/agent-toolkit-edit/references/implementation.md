@@ -34,16 +34,16 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
   両ヘルパーは同じチェックアウトの`agent_toolkit`を`sys.path`経由で読み、SSH接続先には標準ライブラリと`platformdirs`、`watchdog`だけがあるため、両ヘルパーが読むモジュールもこれらだけに依存させる。
 - 実装モジュールは`_common`、`_git`、`_plan`、`_atk`、`_agents_server`、`_hooks`のサブパッケージに置く。
   循環依存を防ぐためこの順を依存階層とし、importは後の層から前の層または同一層内に限定する（逆方向が必要な共通部品は前の層へ切り出す）。
+  新しいモジュールはそれを読む主体のサブパッケージに置き、hook以外からも使うモジュールは`_hooks`以外の層に置く。
   例外は、起動の判定と担当の記録を`_atk`が`_agents_server`から受け取る口（`_atk/launch_admission_port.py`・`_atk/runner_records_port.py`）だけで、使う時に`importlib`で読み込む。
   入口に取得元を登録させると、`atk.py`を通らずに始まるプロセス（定時の仕事など）で登録が漏れて失敗するためである。
-  層の検査は文字列の読み込みを検出しないので、ほかの箇所では同じ書き方をしない。
+  サブパッケージの順の検査は文字列の読み込みを検出しないので、ほかの箇所では同じ書き方をしない。
 - `_atk`の中は2層にする。
   上は、レーン（`lane*.py`）、process-loopの常駐（`loop/`）、画面（`serve/`）で、残りの全部（`wi/`、`managed_temp/`、`loop_state/`、`ssh/`、直下のほかのモジュール）を土台とする。
   土台から上は呼ばない（試験を除き、関数の中のimport・遅延読み込み・型の注釈だけのimportも同じ）。
   - 土台と上の両方が使う処理は土台へ置く。
     常駐の記録・設定・稼働の照会は`loop_state/`、SSHの接続とSSH先のatkの操作は`ssh/`、レーンへの割当の登録の読み書きは`wi/assignments.py`にある。
   - 土台のコマンドが上の処理を要する時は、起動する`atk.py`が関数を引数で渡す（`atk agents-exit-session`のレーンの回収、`atk wi process-loop`の引数の登録）。
-  新しいモジュールはそれを読む主体のサブパッケージに置き、hook以外からも使うモジュールは`_hooks`以外の層に置く。
 - 直下の公開スクリプトと`agent-toolkit/skills/*/scripts/`は全層をimportできるが、hook層の肥大化を防ぐため`_hooks`のimportは`hook.py`だけに限定する（共用部品は前の層へ置く）。
 - 配布先での開発依存欠落エラーを防ぐため、テスト専用ヘルパーは`_testing`に置き、importは`*_test.py`・`conftest.py`・`_testing`内だけに限定する。
 - サブパッケージの中では絶対importを使う。

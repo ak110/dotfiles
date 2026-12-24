@@ -73,7 +73,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 
 ### マージキュー
 
-`agent-toolkit/agent_toolkit/_atk/lane_merge_queue_interleaving_test.py`は、実際の`merge_queue.land`を、統合先・WI・検証をメモリーに置いて動かす。
+`agent-toolkit/agent_toolkit/_atk/lane_merge_queue_interleaving_test.py`は、実際の`lane_merge_queue.land`を、統合先・WI・検証をメモリーに置いて動かす。
 常に全範囲を通常の試験で動かす（1秒ほど）。
 
 - 主体は、同じ`develop`から別々の候補を作った担当AとB（公開担当の交代や、2か所のスーパーバイザーで二重に起動した場合に当たる）と、WIを保留にするユーザーUである。
