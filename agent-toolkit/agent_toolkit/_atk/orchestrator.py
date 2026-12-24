@@ -11,7 +11,13 @@ import time
 import typing
 from collections.abc import Callable, Iterable, Mapping
 
-from agent_toolkit._atk import claude_code_mode, config_resolution, usage_limit_policy
+from agent_toolkit._atk import (
+    claude_code_mode,
+    claude_connection_plan,
+    claude_release,
+    config_resolution,
+    usage_limit_policy,
+)
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk import config as _config
@@ -521,12 +527,21 @@ def _claude_limited(
 
 
 def _wait_for_usage_limit(candidate: str, usage_limit: UsageLimitState, context: ProbeContext) -> None:
-    delay = usage_limit.delay_seconds(time.time())
+    now = time.time()
+    delay = usage_limit.delay_seconds(now)
+    block = None
+    if isinstance(usage_limit, _claude_usage_limit.UsageLimitState):
+        block = claude_connection_plan.refused("subscription", "usage_limit", now, limit=usage_limit)
+        assert block.retry_at is not None
+        delay = block.retry_at - now
     _notify(context, f"{usage_limit.describe()}。{int(delay)}秒後に同じ候補で可用性を確かめ直します: {candidate}")
     _notify(context, "解除後に自動で本作業へ進むため、手動での再送や再起動は不要です。")
     if context.record_wait is not None:
         context.record_wait(candidate, usage_limit, delay)
-    time.sleep(delay)
+    if block is None:
+        time.sleep(delay)
+    else:
+        claude_release.wait(block, time, context.role)
 
 
 def _probe_candidate(

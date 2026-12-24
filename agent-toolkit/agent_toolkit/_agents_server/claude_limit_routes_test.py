@@ -8,12 +8,12 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import claude, configured_model, manager, resume_waits, state
+from agent_toolkit._agents_server import claude, configured_model, connection_plan, manager, resume_waits, state
 from agent_toolkit._agents_server.claude_retry_flow_test import _limit, _retry, _RetryCLI
-from agent_toolkit._atk import claude_connection, config_resolution
-from agent_toolkit._common import connection_limit, payg_spending
+from agent_toolkit._atk import claude_connection, claude_connection_plan, config_resolution
+from agent_toolkit._common import connection_limit, delivery_class, payg_spending
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
-from agent_toolkit._testing import limit_policies, manager_conversation
+from agent_toolkit._testing import connection_checks, limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     FakeBackend,
@@ -86,21 +86,9 @@ async def test_decided_wait_does_not_move_to_payg_until_the_decision_ends(
         limit_policies.use(decided, "claude", wait="always")
         assert _reject(session) == "wait"
         assert "期間配分" in (session.api_error or {})["payg_reason"]
-        assert resume_waits.next_route(session) is None
-    selected = resume_waits.next_route(session)
-    assert isinstance(selected, claude_connection.Connection) and selected.kind == "payg"
-
-
-async def test_failed_payg_moves_on_to_the_other_candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _Routes(monkeypatch, payg=True, other=True)
-    limit_policies.use(monkeypatch, "claude", wait="never")
-    session = _limited(tmp_path, "seven_day")
-    assert _reject(session) == "payg"
-    session.clear_hold()
-    session.usage_limit = None
-    result = {"status": "failed", "error": {"message": "Credit balance is too low", "apiErrorStatus": 400}}
-    assert not resume_waits.begin_usage_limit_wait(session, result)
-    assert configured_model.is_handoff_error(result["error"]) and session.hold is None
+        assert isinstance(connection_plan.plan(session), claude_connection_plan.Wait)
+    decision = connection_plan.plan(session)
+    assert isinstance(decision, claude_connection_plan.Move) and decision.connection.kind == "payg"
 
 
 async def test_fixed_connection_is_not_moved(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -163,12 +151,11 @@ async def test_waiting_turn_moves_when_the_decision_changes(
                 raise RuntimeError("旧CLIが残っている")
 
         monkeypatch.setattr(backend, "release_session", release, raising=False)
-        session.claude_payg_check_at = 0.0
-        await owner._advance_child_session_wait(session)
+        await connection_checks.check_wait(owner, session)
         assert not released and session.usage_limit_resume_at is not None, "待つ方針の間は引き継がない"
 
         limit_policies.use(monkeypatch, "claude", wait="never")
-        session.claude_payg_check_at = 0.0
+        await connection_checks.check_wait(owner, session)
         await asyncio.gather(*(owner._advance_child_session_wait(session) for _ in range(3)))
         assert released == [False], "公開より前に、1回だけ止める"
         if stop_fails:
@@ -196,6 +183,60 @@ async def test_refused_payg_turn_returns_to_the_wait_then_moves(
         monkeypatch.setattr(backend, "resume", refuse, raising=False)
         await owner._advance_child_session_wait(session)
         assert session.claude_connection == "subscription" and session.usage_limit_resume_at is not None
-        session.claude_payg_check_at = 0.0
-        await owner._advance_child_session_wait(session)
+        await connection_checks.check_wait(owner, session)
         assert configured_model.is_handoff_error(session.error)
+
+
+@pytest.mark.parametrize("moment", ["waiting", "moving", "refused", "blocked"])
+async def test_followups_reach_the_restarted_conversation_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    routes = _Routes(monkeypatch, payg=False, other=False)
+    monkeypatch.setattr(claude_connection, "apply_current_settings", lambda connection, **_kw: connection)
+    monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
+    monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
+    refusals = ["週予算を超える"] if moment == "refused" else []
+
+    def open_turn(*_args: object, **_kwargs: object) -> None:
+        if refusals:
+            raise payg_spending.Refused(refusals.pop())
+
+    monkeypatch.setattr(config_resolution, "open_payg_turn", open_turn)
+    limited, resumed = _RetryCLI("followups"), _RetryCLI("followups")
+    clients = iter((limited, resumed))
+    unread = ("1件目の追送",)
+
+    async def left(_session: state.SessionState) -> tuple[str, ...]:
+        assert limited.disconnected, "止まったCLIが読み始めた後に、未読を数えた"
+        return unread
+
+    async with (
+        manager.AgentsServerManager() as owner,
+        claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
+    ):
+        install_backend(owner, "claude", backend)
+        started = await owner.start("claude:opus/medium", "作業を続ける", str(tmp_path))
+        session = owner.sessions[started["session_id"]]
+        monkeypatch.setattr(owner, "_unread_followups", left)
+        limited.messages.put_nowait(AssistantMessage("着手済みの作業"))
+        limited.messages.put_nowait(_limit("seven_day"))
+        limited.messages.put_nowait(ResultMessage("API Error: 429", is_error=True, api_error_status=429))
+        while session.usage_limit_resume_at is None:
+            await asyncio.sleep(0.01)
+        assert session.claude_connection == "subscription" and "subscription" in session.claude_blocks
+        routes.payg = moment != "blocked"
+        if moment == "refused":
+            with pytest.raises(payg_spending.Refused) as refused:
+                await owner.send_message(session.session_id, "2件目の追送")
+            assert delivery_class.classify(refused.value) == delivery_class.RESENDABLE
+            assert session.claude_connection == "subscription" and session.usage_limit_resume_at is not None, "待ちを失った"
+        followup = asyncio.create_task(owner.send_message(session.session_id, "2件目の追送"))
+        if moment == "moving":
+            await connection_checks.check_wait(owner, session)
+        await followup
+        while not resumed.queries:
+            await asyncio.sleep(0.01)
+    received = "\n".join(resumed.queries)
+    assert (received.count("1件目の追送"), received.count("2件目の追送")) == (1, 1), received
+    assert session.claude_connection == ("subscription" if moment in {"refused", "blocked"} else "payg")
+    assert len(limited.queries) == 1

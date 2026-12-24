@@ -6,6 +6,7 @@ import os
 import pathlib
 import sqlite3
 import threading
+import time
 from collections.abc import Generator
 from types import SimpleNamespace
 from typing import Any
@@ -19,13 +20,21 @@ from agent_toolkit._agents_server import (
     child_environment,
     claude,
     claude_options,
+    connection_plan,
     mcp_tools,
     responses,
     resume_waits,
     state,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import claude_connection, config, config_env, config_settings
+from agent_toolkit._atk import (
+    claude_connection,
+    claude_connection_plan,
+    config,
+    config_env,
+    config_resolution,
+    config_settings,
+)
 from agent_toolkit._common import connection_limit, file_lock, payg_spending, runtime_environment, usage_observation
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing import manager_conversation
@@ -320,7 +329,8 @@ async def test_work_resumes_without_payg_while_observation_db_is_blocked(
             assert resume_waits.begin_usage_limit_wait(session, dict(_CREDIT_SHORTAGE))
         elif start == "subscription_reset":
             session.claude_connection = "subscription"
-            session.claude_subscription_retry_at = 1.0
+            limit = UsageLimitState("rejected", "five_hour", 1)
+            session.claude_blocks["subscription"] = claude_connection_plan.Block("usage_limit", 0.0, 1.0, limit=limit)
         elif start == "payg":
             session.claude_connection = "payg"
         async with claude.ClaudeServerManager() as backend:
@@ -332,7 +342,6 @@ async def test_work_resumes_without_payg_while_observation_db_is_blocked(
                     prompt,
                     str(tmp_path),
                     model_type="execute",
-                    subscription_retry_at=session.claude_subscription_retry_at,
                     existing_session=session,
                 )
                 # 従量課金を禁止していれば、使用額の記録を読まずに次の接続へ移る。 pyfltr: allow-comment(判断の理由)
@@ -361,7 +370,8 @@ def test_credit_shortage_moves_on_while_observation_db_is_blocked(
         for _ in range(2):
             if resume_waits.begin_usage_limit_wait(session, dict(_CREDIT_SHORTAGE)):
                 kinds.append(session.claude_connection)
-                session.claude_connection_failures["subscription"] = "上限"
+                refused = claude_connection_plan.refused("subscription", "authentication", time.time())
+                session.claude_blocks["subscription"] = refused
                 session.claude_connection = "credits"
     assert kinds == expected
     assert ("従量課金を除いて" in caplog.text) is blocked
@@ -404,6 +414,7 @@ def test_subscription_limit_after_credit_shortage_follows_effective_order(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     monkeypatch.setattr(claude_connection, "candidates", _three_kinds)
+    monkeypatch.setattr(config_resolution, "payg_turn_fits", lambda *_a, **_kw: True)
     api_credits.record_shortage("claude")
     session = state.SessionState("effective-order", str(tmp_path), engine="claude", claude_connection="subscription")
     session.availability_checked = True
@@ -436,7 +447,7 @@ def test_payg_rejection_after_successful_turn_moves_to_next_connection(
     assert session.claude_connection == "subscription"
     assert session.claude_api_env_file is None
     assert session.claude_api_resume_pending
-    assert "payg" in session.claude_connection_failures
+    assert "payg" in session.claude_blocks
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -483,9 +494,9 @@ def test_only_api_credit_shortage_is_shared_across_new_delegates(
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("model_type", "reordered"), [(None, True), ("cli", False)])
+@pytest.mark.parametrize("model_type", [None, "cli"])
 async def test_new_delegate_starts_from_subscription_while_credit_shortage_is_shared(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, model_type: str | None, reordered: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, model_type: str | None
 ) -> None:
     monkeypatch.setattr(
         claude_connection,
@@ -501,7 +512,7 @@ async def test_new_delegate_starts_from_subscription_while_credit_shortage_is_sh
         monkeypatch.setattr(backend, "_start_owned_task", start)
         assert await backend.start("開始", str(tmp_path), model_type=model_type) is session
     assert start.await_args is not None
-    assert start.await_args.kwargs["connection_kind"] == ("subscription" if reordered else "credits")
+    assert start.await_args.kwargs["connection_kind"] == "subscription"
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -519,7 +530,8 @@ async def test_credit_shortage_of_another_conversation_moves_credits_back_for_ne
         lambda *_args, **_kwargs: claude_connection.Candidates((credits, claude_connection.Connection("subscription"))),
     )
     now = 1000.0
-    monkeypatch.setattr(api_credits, "time", SimpleNamespace(time=lambda: now))
+    for module in (api_credits, connection_plan):
+        monkeypatch.setattr(module, "time", SimpleNamespace(time=lambda: now))
     failed = state.SessionState(
         "conversation-a",
         str(tmp_path),

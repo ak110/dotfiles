@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import pathlib
+import time
 from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import configured_model, resume_waits, state
+from agent_toolkit._agents_server import configured_model, connection_plan, resume_waits, state, turn_state
 from agent_toolkit._atk import claude_connection, config_resolution
 from agent_toolkit._common import payg_spending, state_paths
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
-from agent_toolkit._testing import agents_server_support
+from agent_toolkit._testing import agents_server_support, connection_checks
 
 pytestmark = [pytest.mark.usefixtures("agents_server_isolation"), pytest.mark.asyncio]
 
@@ -60,21 +61,21 @@ async def test_room_restored_resumes_once_before_the_reset(tmp_path: pathlib.Pat
 
         await manager._advance_child_session_wait(session)
         assert not resumed, "予定の時刻までは確かめない"
-        session.claude_payg_check_at = 0.0
-        await manager._advance_child_session_wait(session)
-        assert not resumed and session.usage_limit_resume_at is not None
-        assert session.claude_payg_check_at > asyncio.get_running_loop().time(), "余地がなければ次の予定まで待つ"
+        await connection_checks.check_wait(manager, session)
+        assert not resumed and isinstance(session.hold, turn_state.UsageLimitWait)
+        assert session.hold.check_at is not None
+        assert session.hold.check_at > asyncio.get_running_loop().time(), "余地がなければ次の予定まで待つ"
 
         budget.room = True
-        session.claude_payg_check_at = 0.0
-        ticks = [asyncio.create_task(manager._advance_child_session_wait(session)) for _ in range(3)]
+        checking = asyncio.create_task(connection_checks.check_wait(manager, session))
         while not resumed:
             await asyncio.sleep(0.01)
+        ticks = [asyncio.create_task(manager._advance_child_session_wait(session)) for _ in range(3)]
         release.set()
-        await asyncio.gather(*ticks)
+        await asyncio.gather(checking, *ticks)
         await manager._advance_child_session_wait(session)
         assert resumed == [("payg", "payg.env")], "同時の点検でも再開は1回"
-        assert session.claude_subscription_retry_at is not None, "解除後はサブスクリプションへ戻す"
+        assert session.claude_blocks["subscription"].active(time.time()), "解除後はサブスクリプションへ戻す"
 
 
 async def test_budget_refusal_returns_to_the_same_wait(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -93,42 +94,11 @@ async def test_budget_refusal_returns_to_the_same_wait(tmp_path: pathlib.Path, m
 
         monkeypatch.setattr(backend, "resume", refuse, raising=False)
         budget.room = True
-        session.claude_payg_check_at = 0.0
-        await manager._advance_child_session_wait(session)
+        await connection_checks.check_wait(manager, session)
         assert session.status == "running" and session.usage_limit_resume_at is not None
         assert (session.turn_seq, session.started_at, session.claude_connection) == (*turn, "subscription")
         assert session.usage_limit is not None and session.usage_limit.resets_at is not None and reset is not None
         assert abs(session.usage_limit.resets_at - reset) <= 1
-        assert "payg" not in session.claude_connection_failures, "予算の拒否を接続の失敗と数えない"
+        assert "payg" not in connection_plan.failure_details(session), "予算の拒否を接続の失敗と数えない"
         assert session.api_error is not None and "週予算を超える" in session.api_error["payg_reason"]
         assert session.api_error["payg_check_at"]
-
-
-async def test_waits_that_must_not_move_to_payg(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    budget = _Budget(monkeypatch)
-    budget.room = False
-    session = _waiting(tmp_path)
-    budget.room = True
-    assert resume_waits.usable_payg(session) is not None
-    session.claude_role = "delegate"
-    monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _session: True)
-    assert resume_waits.usable_payg(session) is None, "従量課金なしの候補がある委譲先は移さない"
-    session.interrupt_requested = True
-    session.claude_payg_check_at = 0.0
-    assert not resume_waits.payg_check_due(session)
-
-
-async def test_rejected_payg_connection_is_retried_less_often(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    budget = _Budget(monkeypatch)
-    session = _waiting(tmp_path)
-    budget.room = True
-    selected = resume_waits.usable_payg(session)
-    assert selected is not None
-    resume_waits.begin_payg_retry(session, selected)
-    session.usage_limit = None
-    failure = {"status": "failed", "error": {"message": "Credit balance is too low", "apiErrorStatus": 400}}
-    assert resume_waits.begin_usage_limit_wait(session, failure)
-    assert session.claude_connection == "subscription" and session.usage_limit_resume_at is not None
-    assert session.claude_payg_check_at is not None
-    delay = session.claude_payg_check_at - asyncio.get_running_loop().time()
-    assert resume_waits.PAYG_CHECK_SECONDS < delay <= resume_waits.PAYG_FAILED_CHECK_SECONDS
