@@ -292,10 +292,12 @@ class AgentsOperations:
                 _report_failure(f"セッション{session_id}を{command}できない（後任・次の監査は続ける）: {detail}")
 
     def release_predecessor(self, session_id: str) -> bool:
-        if session_registry.resolve(session_id).phase is session_registry.Phase.STOPPED:
+        # 記録ごと消えた担当は、残る伝言もないため動き出さない。  # pyfltr: allow-comment
+        inert = {session_registry.Phase.STOPPED, session_registry.Phase.MISSING}
+        if session_registry.resolve(session_id).phase in inert:
             return True
         self.stop(session_id)
-        return session_registry.resolve(session_id).phase is session_registry.Phase.STOPPED
+        return session_registry.resolve(session_id).phase in inert
 
     def take_over_children(self, predecessor: str) -> str | None:
         if agents_db.is_agent_id(predecessor):
