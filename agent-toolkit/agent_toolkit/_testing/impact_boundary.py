@@ -1,14 +1,5 @@
-"""testscopeが記録しないものを記録の実行で`.testscope/`へ残す。  pyfltr: allow-comment
-
-testscopeは子プロセスの依存を、子が`sitecustomize`で読む記録器が終了時に書く記録から得る。
-環境変数を引き継いでも、隔離オプション（`-I`・`-S`・`-E`）、別の仮想環境、`atexit`を実行せずに終わった子（シグナルでの停止など）は記録を書かない。
-本プラグインは試験ごとの起動記録（`impact_launches`）を子孫へ環境変数で引き継ぎ、pytestと子孫の各Pythonに自分の起動を書かせる。
-試験の終わりにpytestから子孫をたどり、記録できない起動（記録の環境変数を外した、隔離オプション、別の仮想環境、multiprocessing、
-シェル・fork・別のプログラム）があるか、たどれたPythonの子孫に起動記録かtestscopeの記録がなければ、その試験を
-`.testscope/boundary.json`へ残す。Gitの子は本リポジトリのPythonを実行しないため数えない。
-testscopeはファイルの内容だけを比べるため、記録時のGitのファイルモードを`.testscope/modes.json`へ残す。
-CIの記録の実行は`-p agent_toolkit._testing.impact_boundary`で本プラグインを読み、選定（`scripts/ci_pytest_select.py`）は
-境界の試験のファイルを変更があれば常に選び、モードが記録と違えば全件にする。
+"""環境変数を引き継いでも、隔離オプション（`-I`・`-S`・`-E`）、別の仮想環境、`atexit`を実行せずに終わった子（シグナルで
+の停止など）は記録を書かない。 pyfltr: allow-comment(外部制約)
 """
 
 import json
@@ -24,7 +15,6 @@ from agent_toolkit._testing import impact_launches
 
 BOUNDARY_FILE = pathlib.Path(".testscope") / "boundary.json"
 MODES_FILE = pathlib.Path(".testscope") / "modes.json"
-# 境界の記録方式の版。版の違う記録（子孫をたどらない旧方式など）は読まず、選定を全件の記録に戻す。  pyfltr: allow-comment
 BOUNDARY_VERSION = 2
 
 
@@ -42,7 +32,6 @@ def load(root: pathlib.Path) -> set[str] | None:
 
 
 def git_modes(root: pathlib.Path) -> dict[str, str] | None:
-    """Gitのインデックスにある各ファイルのモードを返す。読めなければNone。  pyfltr: allow-comment"""
     completed = subprocess.run(["git", "ls-files", "-s", "-z"], cwd=root, capture_output=True, check=False)
     if completed.returncode != 0:
         return None
@@ -73,7 +62,6 @@ class _BoundaryRecorder:
 
     @pytest.hookimpl(wrapper=True, trylast=True)
     def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> object:
-        # testscopeの外側の包みが試験ごとの記録先を設定し、内側の本処理の後に子の記録を消す。  pyfltr: allow-comment
         del nextitem
         out = os.environ.get("TESTSCOPE_OUT")
         saved = {key: os.environ.get(key) for key in (impact_launches.ENVIRON, "PYTHONPATH")}
@@ -113,7 +101,6 @@ class _BoundaryRecorder:
 
 
 def _recorded_pids(out: str | None) -> set[int]:
-    """testscopeの子の記録器が試験の記録先へ`<PID>-<id>.json`として書いた記録のPID。  pyfltr: allow-comment"""
     if not out:
         return set()
     try:
@@ -124,7 +111,6 @@ def _recorded_pids(out: str | None) -> set[int]:
 
 
 def _descendants_recorded(launches: pathlib.Path, recorded: set[int]) -> bool:
-    """pytestから子孫をたどり、すべてに起動記録とtestscopeの記録があり、記録の届かない起動がないか。  pyfltr: allow-comment"""
     root = os.getpid()
     pending, seen = [root], set()
     while pending:

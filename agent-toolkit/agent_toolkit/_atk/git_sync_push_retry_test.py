@@ -127,10 +127,8 @@ def test_retry_stops_inside_lock_deadline_with_first_diagnostic(
 
 
 def _pad_status_column(local: pathlib.Path) -> None:
-    """省略したOIDを9桁にし、Gitが拒否行の状態の列を空白で揃える形にする。
-
-    private-notesは省略したOIDが9桁になる大きさで、拒否行は`! [remote rejected]     master -> master (...)`になる
-    （2026年12月8日の`atk wi adopt`の保存出力）。  pyfltr: allow-comment
+    """private-notesは省略したOIDが9桁になる大きさで、拒否行は`! [remote rejected]     master -> master (...)`になる（
+    2026年12月8日の`atk wi adopt`の保存出力）。 pyfltr: allow-comment(外部制約)
     """
     git_repository.run_git(local, "config", "core.abbrev", "9")
 
@@ -146,11 +144,6 @@ def test_cannot_lock_ref_rejection_ends_with_remote_holding_head(
     delivered: bool,
     padded: bool,
 ) -> None:
-    """GitHubが参照の更新の競合を`cannot lock ref ...: is at <OID> but expected <OID>`で返しても、1回の実行で終える。
-
-    remoteが拒否の時点で手元のHEADを既に持つ場合は追加のpushをせず、持たない場合は待って送り直す。
-    拒否行の状態の列が空白で揃えられていても同じ扱いにする。  pyfltr: allow-comment
-    """
     remote, local, _peer = _clones(tmp_path)
     if padded:
         _pad_status_column(local)
@@ -166,10 +159,6 @@ def test_cannot_lock_ref_rejection_ends_with_remote_holding_head(
 
 
 def _race_once(remote: pathlib.Path, advanced: str) -> None:
-    """次のpushの参照の通知と更新の間に他の主体のpushを1回だけ成立させる。
-
-    標準のGitは送信側へ`! [remote rejected] main -> main (failed to update ref)`を返す。  pyfltr: allow-comment
-    """
     hook = remote / "hooks" / "pre-receive"
     hook.write_text(
         "#!/bin/sh\n"
@@ -182,10 +171,6 @@ def _race_once(remote: pathlib.Path, advanced: str) -> None:
 
 
 def _race_each_push(remote: pathlib.Path, advances: list[str]) -> None:
-    """次のpushから順に、参照の通知と更新の間に他の主体のpushを1回ずつ成立させる（`advances`の順に上流を進める）。
-
-    pyfltr: allow-comment
-    """
     queue = remote / "race-queue"
     queue.write_text("".join(f"{oid}\n" for oid in advances), encoding="utf-8")
     hook = remote / "hooks" / "pre-receive"
@@ -203,11 +188,6 @@ def _race_each_push(remote: pathlib.Path, advances: list[str]) -> None:
 
 
 def _lock_ref_once(remote: pathlib.Path) -> pathlib.Path:
-    """最初のpushの間だけ他の主体がmainの参照をロックしている状態を作る。
-
-    上流は進まず、Gitは送信側へ`failed to update ref`か`reference already exists`（2.56.1）を返す。
-    次のpushの前にロックを外す。  pyfltr: allow-comment
-    """
     record = remote / "pre-receive.log"
     hook = remote / "hooks" / "pre-receive"
     lock = remote / "refs" / "heads" / "main.lock"
@@ -266,10 +246,6 @@ def test_concurrent_push_on_another_file_keeps_both_updates(
 def test_upstream_advancing_on_every_resend_keeps_every_actors_update(
     tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], guarded: bool, padded: bool
 ) -> None:
-    """並行する2つの主体が続けて採否をpushし、自分の送り直しのたびに上流が進んでも、取り込んで送り直して全ての更新を残す。
-
-    pyfltr: allow-comment
-    """
     remote, local, peer = _clones(tmp_path)
     if padded:
         _pad_status_column(local)
@@ -348,10 +324,6 @@ def test_other_push_failures_send_no_second_push(
 def test_permanent_remote_rejection_fails_with_first_diagnostic_after_all_resends(
     tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], guarded: bool
 ) -> None:
-    """保護ブランチやhookの恒久的な拒否は、上限まで送り直した後に、最初の診断を1回だけ出して失敗する。
-
-    pyfltr: allow-comment
-    """
     remote, local, _peer = _clones(tmp_path)
     start = git_repository.git_output(local, "rev-parse", "HEAD")
     log = reject_pushes(remote, _DECLINED, times=99)

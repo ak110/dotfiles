@@ -1,7 +1,8 @@
 """ローカル導入用marketplaceの配布物を公開ごとの不変ディレクトリへ置き、旧版を回収する。
 
 commitのGitオブジェクトからの配布物の原本の読み取りと、追跡先との関係の判定も持つ。
-設計は`docs/development/design-hosts.md`「ローカル導入用marketplaceの公開」にある。pyfltr: allow-comment
+設計は`docs/development/design-hosts.md`「ローカル導入用marketplaceの公開」にある。
+pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -31,11 +32,9 @@ CODEX_PLUGIN_ROOT_TARGET = Path("agent-toolkit-codex")
 LOCAL_MARKETPLACE = ".local-plugin-marketplace"
 LOCAL_RELEASES = Path("releases")
 _LEGACY_LOCAL_ROOTS = (Path("agent-toolkit"), Path("agent-basics"), CODEX_PLUGIN_ROOT_TARGET)
-# 以前の版が置き換えた時刻を記録していたファイル。残っていれば消す。  pyfltr: allow-comment
 _LEGACY_RETIREMENTS = Path("retired-releases.json")
 _PUBLISHED_SOURCE = Path("published-source.json")
 _LOCAL_CATALOGS = (MARKETPLACE_TARGET, MARKETPLACE_SOURCE)
-# 配布物の原本としてcommitから読む範囲。  pyfltr: allow-comment
 _SOURCE_PATHS = (Path("agent-toolkit"), Path("agent-basics"), MARKETPLACE_SOURCE.parent)
 
 
@@ -69,14 +68,9 @@ def local_release(root: Path) -> Path | None:
 
 
 def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit: str) -> bool:
-    """配布物を公開ごとの不変ディレクトリへ置き、marketplaceの参照先をそこへ切り替える。
-
-    Claude Codeはdirectory型marketplaceのpluginをcacheへ複製せず、sourceのディレクトリからhookとMCPを起動する。
+    """Claude Codeはdirectory型marketplaceのpluginをcacheへ複製せず、sourceのディレクトリからhookとMCPを起動する。
     公開済みのディレクトリを書き換えると、更新の途中で起動したhookが新旧の混ざったモジュールを読む。
-    そのため完成した配布物を別名で用意してから、1ファイルのmarketplace記述を原子的に置き換えて切り替える。
-    起動中の会話は開始時の参照先を使い続けるため、旧版は使うプロセスがなくなるまで残し、なければ切り替えのたびに消す。
-    切り替えた後に配布物の元commit（`source_commit`）を記録し、`newer_release_reason`が古い版へ戻すかの判定に使う。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(外部制約)
     """
     local = root / LOCAL_MARKETPLACE
     files = {path: item for path, item in outputs.items() if path not in _LOCAL_CATALOGS}
@@ -87,9 +81,9 @@ def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit
     if not _release_is_complete(release, files):
         _stage_release(release, files, previous=previous)
         changed = True
-    # 再び公開する旧版に残る保持者の記録は、参照先を切り替える前に消す。  pyfltr: allow-comment
     claude_plugin_references.mark_current(release)
-    # local_marketplace()はClaude Code向けの存在を完成とみなすため、Claude Code向けを後に置く。  pyfltr: allow-comment
+    # local_marketplace()はClaude Code向けの存在を完成とみなすため、Claude Code向けを後に置く。
+    # pyfltr: allow-comment(判断の理由)
     for path in _LOCAL_CATALOGS:
         content, mode = outputs[path]
         content = _point_catalog(path, content, release_id)
@@ -155,12 +149,7 @@ def _stage_release(release: Path, files: dict[Path, tuple[bytes, int]], *, previ
 
 
 def _rename_after_diagnosis(staging: Path, release: Path) -> bool:
-    """Windowsで改名が拒否されたときに使用者を診断し、もう一度だけ改名して成否を返す。
-
-    診断の後に改名が通れば、拒否が一時的だったと分かる。
-    原因が一時的な使用だと示せるまで、待ち時間と回数は増やさない。
-    1件の拒否の記録を1回の検索で読めるよう、診断と結果を1行にまとめて残す。pyfltr: allow-comment
-    """
+    """原因が一時的な使用だと示せるまで、待ち時間と回数は増やさない。 pyfltr: allow-comment(判断の理由)"""
     denied = time.monotonic()
     release_existed = os.path.lexists(release)
     diagnosis_started = time.monotonic()
@@ -216,7 +205,6 @@ def _point_catalog(path: Path, content: bytes, release_id: str) -> bytes:
 
 
 def _remove_unused_releases(local: Path, current: Path) -> None:
-    """今の版を除き、使うプロセスがない版をすべて消す。pyfltr: allow-comment"""
     releases = local / LOCAL_RELEASES
     replaced = [path for name in _LEGACY_LOCAL_ROOTS if (path := local / name).exists()]
     for path in releases.iterdir():
@@ -236,7 +224,6 @@ def _remove_unused_releases(local: Path, current: Path) -> None:
 
 
 def _discard(path: Path, releases: Path) -> bool:
-    # Windowsで使用中の配布物は改名できないため、次の回収まで残す。  pyfltr: allow-comment
     trash = releases / f".trash-{path.name}-{os.getpid()}-{time.monotonic_ns()}"
     try:
         path.rename(trash)
@@ -253,7 +240,6 @@ def head_commit(root: Path) -> str:
 
 
 def uncommitted_files(root: Path, *, excluded: Iterable[Path]) -> int:
-    """配布物の範囲で、commitと内容が違うファイルの数を返す。`excluded`の派生物は数えない。  pyfltr: allow-comment"""
     pathspecs = (*(path.as_posix() for path in _SOURCE_PATHS), *(f":(exclude){path.as_posix()}" for path in excluded))
     status = subprocess.run(  # noqa: S603
         ["git", "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all", "--", *pathspecs],
@@ -265,7 +251,6 @@ def uncommitted_files(root: Path, *, excluded: Iterable[Path]) -> int:
 
 
 def unpublished_commits(root: Path, commit: str) -> int | None:
-    """`commit`までのうち、追跡先にないcommitの数を返す。追跡先がなければ`None`を返す。  pyfltr: allow-comment"""
     upstream = subprocess.run(  # noqa: S603
         ["git", "rev-parse", "--verify", "--quiet", "@{upstream}"], cwd=root, check=False, capture_output=True, text=True
     )
@@ -284,11 +269,6 @@ def published_source(root: Path) -> str | None:
 
 
 def precedes(root: Path, commit: str, head: str) -> bool:
-    """`commit`が追跡先に含まれ、`head`の祖先で`head`と異なる（手元の統合が先行している）かを返す。
-
-    古い公開OIDで今より古い版の配布物を作らないことは、呼び出し元が`newer_release_reason`で先に確かめる。
-    pyfltr: allow-comment
-    """
     upstream = _upstream_head(root)
     if upstream is None or head == commit:
         return False
@@ -296,12 +276,6 @@ def precedes(root: Path, commit: str, head: str) -> bool:
 
 
 def newer_release_reason(root: Path, commit: str) -> str | None:
-    """公開中の配布物が公開OID`commit`より新しい版のときに、作り直さない理由を返す。
-
-    環境変数の残留や古い候補での再実行で古い公開OIDが指定されても、古い版へ戻さないためにある。
-    元commitを読めないときは新旧を比べられないため、追跡先が公開OIDと一致するときだけ作り直してよいとする。
-    pyfltr: allow-comment
-    """
     if not (root / LOCAL_MARKETPLACE / MARKETPLACE_SOURCE).is_file():
         return None
     source = published_source(root)
@@ -345,13 +319,11 @@ def _is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:
 
 
 def committed_files(root: Path, commit: str) -> dict[Path, tuple[bytes, int]]:
-    """`commit`のGitオブジェクトから、配布物の原本の内容とmodeを読む。
-
-    作業ツリーに触れず、読む間に始まった別のGit操作の影響も受けずに、1つのcommitの内容を読むためにある。
-    ファイルへ書き出すと、Windowsでは変更のない更新でも毎回約18秒かかるため、メモリー上に置く。
-    `git archive`は`commit`の`.gitattributes`の改行変換（`*.cmd`のCRLFなど）を作業ツリーへのcheckoutと同じく適用する。
-    tarのmodeは`tar.umask`に依存するため、実行ビットの有無から0755か0644に決め、同じcommitなら同じ`release_id`にする。
-    pyfltr: allow-comment
+    """ファイルへ書き出すと、Windowsでは変更のない更新でも毎回約18秒かかるため、メモリー上に置く。
+    `git archive`は`commit`の`.gitattributes`の改行変換（`*.cmd`のCRLFなど）を作業ツリーへのcheckoutと同じく
+    適用する。
+    tarのmodeは`tar.umask`に依存するため、実行ビットの有無から0755か0644に決め、同じcommitなら同じ
+    `release_id`にする。 pyfltr: allow-comment(判断の理由)
     """
     archive = subprocess.run(  # noqa: S603
         ["git", "archive", "--format=tar", commit, "--", *(path.as_posix() for path in _SOURCE_PATHS)],

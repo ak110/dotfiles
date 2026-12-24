@@ -1,5 +1,3 @@
-//! 状態ファイルの親子順序とstatusline行の描画。
-
 use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
@@ -30,15 +28,11 @@ pub(crate) fn render_state_files(
         .iter()
         .zip(names)
         .map(|(item, name)| {
-            // 最後に観測した行動を優先する。テキスト出力の無い区間でもツール名が進み、
-            // 稼働しているかを1行で読み取れる。
-            // ClaudeのAPI再試行とCodexの過負荷による自動継続の待機は、どちらも実行中の`api_error`で表す。
             let api_error = if item.session.status == "running" {
                 item.session.api_error.as_ref()
             } else {
                 None
             };
-            // 利用上限の解除待ちは解除まで待てば同じsessionで続くため、API再試行と別の表示にする。
             let usage_limit = api_error.filter(|error| error.error_type == USAGE_LIMIT_ERROR_TYPE);
             let description = if let Some(usage_limit) = usage_limit {
                 format!(

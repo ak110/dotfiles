@@ -1,5 +1,3 @@
-"""工程列の機能だけを採点し、対話行動は仲介採点へ分離する。"""
-
 import pathlib
 import runpy
 import sys

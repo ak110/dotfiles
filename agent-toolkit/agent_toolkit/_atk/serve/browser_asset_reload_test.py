@@ -1,5 +1,3 @@
-"""画面の資産が変わった後の読み直しと、書きかけの入力の保持を実ブラウザーで確かめる。  pyfltr: allow-comment"""
-
 import playwright.async_api
 import pytest
 
@@ -15,12 +13,10 @@ from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [pytest.mark.browser]
 
-# 版が違う応答を受けるたびに、画面は読み直してよいかを決める。 pyfltr: allow-comment
 _FETCH = "fetch('/api/branches').then(response => response.headers.get('X-Atk-Assets'))"
 
 
 async def _serve_newer_assets(page: playwright.async_api.Page) -> None:
-    """読み直すまでの応答だけを、新しい資産を配るサーバーのものにする。  pyfltr: allow-comment"""
     await page.evaluate("window.beforeReload = true")
     loaded: list[bool] = []
     page.on("domcontentloaded", lambda _page: loaded.append(True))
@@ -42,7 +38,6 @@ async def _assert_kept(page: playwright.async_api.Page) -> None:
 async def _assert_reloaded(page: playwright.async_api.Page) -> None:
     await page.evaluate(f"void {_FETCH}")
     await page.wait_for_function("window.beforeReload === undefined")
-    # 読み直した画面の取得に応答しきってから終える。残すと、終了で消えた応答を返そうとして失敗する。 pyfltr: allow-comment
     await page.unroute_all(behavior="wait")
 
 
@@ -93,7 +88,6 @@ async def test_search_and_discarded_dialog_do_not_block_new_assets(browser_harne
 async def test_unsent_answer_survives_new_assets_until_the_dialog_closes(
     browser_harness: _BrowserHarness, operation: str
 ) -> None:
-    """編集へ切り替えて隠れた回答と、選択肢で入れた回答は、詳細を閉じるまで読み直しで失わない。  pyfltr: allow-comment"""
     page = browser_harness.page
     _entry_path(browser_harness.root, "target.md").write_text(
         "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\nquestion_type: yes-no\n---\n\n## 質問\n\n続けますか？\n\n"
@@ -126,7 +120,6 @@ async def test_unsent_answer_survives_new_assets_until_the_dialog_closes(
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_attachment_left_without_text_waits_until_the_edit_is_cancelled(browser_harness: _BrowserHarness) -> None:
-    """投稿の書き換えは本文だけでなく添付も書きかけとして守り、やめた後は読み直す。  pyfltr: allow-comment"""
     page = browser_harness.page
     _write(browser_harness.root, "Aで。")
     detail = await _open(browser_harness)

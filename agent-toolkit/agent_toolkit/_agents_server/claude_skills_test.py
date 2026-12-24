@@ -10,6 +10,7 @@ import pytest
 from agent_toolkit._agents_server import claude, claude_skills, launch_requests, result_projection, session_handoff, wait_output
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import host_homes, session_registry, task_documents
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.agents_server_support import _observed_input_params
 from agent_toolkit._testing.agents_server_support_claude import QueueClaudeClient, ResultMessage
 
@@ -98,9 +99,9 @@ def test_declared_skills_exist_in_the_distribution() -> None:
 def test_receipt_asks_only_other_recipients_to_open_documents(tmp_path: pathlib.Path, label: str) -> None:
     worker, orchestrator = "6e52e871-44ac-4011-a502-97e16b3a7b0b", "3f74bbd3-197f-4df8-85d1-a4b9c258d840"
     for session_id, prompt in ((worker, _exec_prompt(tmp_path)), (orchestrator, "WIを処理せよ")):
-        session_registry.publish(
+        legacy_registry.publish(
             session_id,
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             cwd=str(tmp_path),
             turn_seq=1,
             launch_info=session_registry.LaunchInfo(prompt=prompt),

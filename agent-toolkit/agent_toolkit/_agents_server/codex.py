@@ -1,5 +1,3 @@
-"""Codex App Serverと共有session状態を管理する公開入口。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -72,20 +70,21 @@ class AppServerManager(
     codex_replies.CodexRepliesMixin,
     codex_notifications.CodexNotificationsMixin,
 ):
-    """Codex App Serverと共有session状態を管理する。  pyfltr: allow-comment
+    """Codex App Serverと共有session状態を管理する。
 
     App Serverは委譲sessionごとに起動し、そのsessionの開始・継続・再開・中断を所有する接続へ送る。
     App Serverはthreadごとのstdio MCPサーバーを子孫として起動し、購読解除の後も猶予の間は生存させる
     （2026-10-16にCodex CLI 0.163.0で観測）。
     このためsessionの資源解放は、所有するApp Serverと子孫の終了を確認して完了とする。
+    pyfltr: allow-comment(判断の理由)
     """
 
     START_FAILURE_EXCLUDES_CANDIDATE: typing.ClassVar[bool] = False
-    """起動の例外は候補を変えても結果が変わらないため、次の候補へ進まずに委譲元へ返す。"""
     ACCEPTS_INPUT_WHILE_RUNNING: typing.ClassVar[bool] = True
     INTERRUPT_REQUIRES_TURN_ID: typing.ClassVar[bool] = True
-    """`turn/interrupt`はturnの識別子を要するため、中断の要求はturnの開始を待ってから送る。"""
-    """所有者のいない`running`の登録簿の記録を、`thread/read`の結果から終了として引き継げる。"""
+    """`turn/interrupt`はturnの識別子を要するため、中断の要求はturnの開始を待ってから送る。
+    pyfltr: allow-comment(外部制約)
+    """
 
     async def __aenter__(self) -> typing.Self:
         return self
@@ -95,11 +94,6 @@ class AppServerManager(
 
     @staticmethod
     def unavailable_reason(session: SessionState) -> str | None:
-        """終了したsessionがengineの可用性を理由に失敗した場合、その除外理由を返す。
-
-        接続先がモデルIDを受け付けなかった失敗も、別の候補なら結果が変わるため除外理由にする。
-        """
-
         def model_rejected(error: Mapping[str, Any]) -> str | None:
             if engine_availability.rejected_parameter(error) == "model":
                 return engine_availability.ENGINE_MODEL_REJECTED_REASON
@@ -111,18 +105,14 @@ class AppServerManager(
         self,
         sessions: dict[str, SessionState] | None = None,
         condition: asyncio.Condition | None = None,
-        publish_registry: bool = False,
         *,
         root_session_id: str | None = None,
         validate_session_id: session_identity.IdentityValidator | None = None,
     ) -> None:
         self._clients: dict[str, JsonRpcProcess] = {}
-        """委譲session（親thread）の識別子から、そのsessionが所有するApp Server接続への対応。"""
         self._unassigned_clients: dict[int, JsonRpcProcess] = {}
-        """sessionへの所有移譲前と、短命な照会中の接続。解放失敗後も再試行できるよう保持する。"""
         self.sessions = sessions if sessions is not None else {}
         self._condition = condition if condition is not None else asyncio.Condition()
-        self._publish_registry = publish_registry
         self._root_session_id = root_session_id
         self._validate_session_id = validate_session_id or session_identity.identity_validator(self.sessions, root_session_id)
         self._lock = asyncio.Lock()

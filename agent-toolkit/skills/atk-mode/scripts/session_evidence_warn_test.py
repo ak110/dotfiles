@@ -98,11 +98,6 @@ def test_warn_excludes_quoted_warning_inside_code_fence_of_command_output(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """コマンドが表示した文書のコードフェンス内の警告は、実行時警告として扱わない。
-
-    `sed`や`cat -n`で過去の振り返りのAWIなどのMarkdownを表示すると、過去の警告の引用がフェンス内に現れる。
-    これを候補にすると、対象セッションで発生していない警告が`candidates.md`へ載る。フェンス外の警告は保持する。
-    """
     shown_document = "\n".join(
         [
             "### c0071 warning",
@@ -166,7 +161,6 @@ def test_warn_collects_codex_item_completed_command_output(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Codexの完了したコマンド実行から通常の実行時警告を返す。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -199,7 +193,6 @@ def test_warn_excludes_hook_marker_in_codex_command_output(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Codexのコマンド出力に現れたフック通知標識を警告として返さない。"""
     notice = "[auto-generated: agent-toolkit/pretooluse][warn] 文書中の例示"
     transcript = _write_transcript(
         tmp_path,
@@ -323,7 +316,6 @@ def test_warn_mode_excludes_plain_warning_lines_from_codex_web_output(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Codexの外部検索結果に含まれる警告語も実行時警告へ数えない。"""
     transcript = _write_transcript(
         tmp_path,
         [

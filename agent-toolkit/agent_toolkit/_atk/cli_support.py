@@ -1,5 +1,3 @@
-"""`atk`の各サブコマンドのCLIが共有する、引数の型エラーと拒否・Git失敗の報告。"""
-
 import argparse
 import pathlib
 import subprocess
@@ -22,7 +20,6 @@ _SUBCOMMAND_DESTS = (
     "review_table_subcommand",
     "review_audit_subcommand",
 )
-"""リーフサブコマンドの表記を組み立てるときに、トップレベルコマンドへ続けて読むdest名。"""
 
 
 def command_label(args: argparse.Namespace) -> str:
@@ -35,12 +32,6 @@ def command_label(args: argparse.Namespace) -> str:
 
 
 def report_rejected(args: argparse.Namespace, error: ValueError | _atk_git_sync.RebaseInProgressError) -> None:
-    """入力・状態のエラーを失敗行と次の操作の行で出力する。
-
-    共通の例外型と`RebaseInProgressError`は発生源が決めた次の操作を使う。
-    それ以外の`ValueError`は受理形式の確認と認可内の是正を案内する。
-    pyfltr: allow-comment
-    """
     if isinstance(error, (_next_action.ActionableError, _atk_git_sync.RebaseInProgressError)):
         next_action = error.next_action
     else:
@@ -54,7 +45,6 @@ def report_rejected(args: argparse.Namespace, error: ValueError | _atk_git_sync.
 
 
 def report_git_failure(error: subprocess.CalledProcessError, private_notes: pathlib.Path) -> None:
-    """Git操作の失敗を出力する。同期基盤が原因と次の操作を出力済みなら重ねない。"""
     if _atk_git_sync.is_reported(error):
         return
     _outcome.report_failure(
@@ -64,7 +54,6 @@ def report_git_failure(error: subprocess.CalledProcessError, private_notes: path
 
 
 def run_rejecting_value_error(args: argparse.Namespace, dispatch: Callable[[argparse.Namespace], int]) -> int:
-    """`dispatch`を実行し、`ValueError`を失敗行と次の操作の行で報告して終了コード1を返す。"""
     try:
         return dispatch(args)
     except ValueError as error:

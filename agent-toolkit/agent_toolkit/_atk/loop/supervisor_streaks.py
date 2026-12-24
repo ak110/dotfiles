@@ -1,9 +1,3 @@
-"""同じ失敗が続く場合は伝言で対処を促し、担当の不在時だけUWIを起こす。  pyfltr: allow-comment
-
-別の操作が同じ障害で止まっても、最初の失敗が続く間はjournalにだけ記録する。
-失敗の記録が途絶えたときも、最後の時刻から操作ごとの期限が過ぎればUWIを閉じる。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -23,29 +17,20 @@ from agent_toolkit._atk.loop.supervisor_records import (
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 AGENTS_HINT = "状態ディレクトリのagents-runner/runner.logとsteward.logで、担当のプロセスが始まらない理由を確かめる"
-"""失敗が続いた時に確認手順の既定。journalと伝言に出す。  pyfltr: allow-comment"""
 
-# 止んだとみなすまでの時間は、操作ごとの失敗の記録の間隔の最長から導き、ここに集める。  # pyfltr: allow-comment
 FAILURE_STALE_SECONDS = FAILURE_NOTICE_SECONDS + LAUNCH_TIMEOUT_SECONDS
-"""既定（送信と監査役の照会）。失敗は点検ごとに記録されるため、通知の上限と起動の待ちの和にする。  pyfltr: allow-comment"""
 LAUNCH_FAILURE_STALE_SECONDS = FAILURE_WINDOW_SECONDS + FAILURE_PAUSE_SECONDS
-"""起動の失敗の間隔は最長で休止の長さになる。余裕を停止の窓で取る。  pyfltr: allow-comment"""
 STOPS_FAILURE_STALE_SECONDS = 2 * (FAILURE_WINDOW_SECONDS + FAILURE_PAUSE_SECONDS)
-"""止まり続ける失敗は停止の上限に届いた時だけ記録され、間隔が最長で休止と窓の和になるため2倍にする。  pyfltr: allow-comment"""
 SAVE_INTERVAL_SECONDS = 60
-"""同じ失敗が続く間に最後の失敗の時刻を保存する間隔。止んだとみなす時間より十分短くする。  pyfltr: allow-comment"""
 
 
 def alive(streak: FailureStreak, now: float) -> bool:
-    """失敗の記録が今も続いている失敗を表すか。最後の失敗（旧版の記録は最初の失敗）の時刻で判定する。  pyfltr: allow-comment"""
     last = streak.get("last", streak.get("since"))
     limit = streak.get("stale_after", FAILURE_STALE_SECONDS)
     return isinstance(last, (int, float)) and isinstance(limit, (int, float)) and now - float(last) <= float(limit)
 
 
 class FailureStreaks:
-    """`Supervisor`が継承する。  pyfltr: allow-comment"""
-
     ops: Operations
     state: State
 
@@ -68,13 +53,6 @@ class FailureStreaks:
         stale_after: float = FAILURE_STALE_SECONDS,
         auth: Mapping[str, Any] | None = None,
     ) -> None:
-        """`key`の操作が`reason`で失敗した。同じ理由の失敗が上限の時間続いたら1回だけ通知する。  pyfltr: allow-comment
-
-        `reason`は同じ失敗が続くかの照合に使う。内部の識別子なら`show_reason`を偽にし、伝言とUWIの題名に出さない。
-        `hint`は確認手順で、journalと伝言に出す。
-        `stale_after`は失敗の呼び出しの間隔の上限で、これを過ぎた記録は止んだとみなす（`alive`）。
-        `reason`と`detail`は例外文や子の出力を含みうるため、状態・journal・UWIの題名へ渡す前に秘匿値を伏せる。
-        """
         reason, detail = redact_secrets(reason), redact_secrets(detail)
         streaks = self.state.failure_streaks
         streak: FailureStreak | None = streaks.get(key)
@@ -87,7 +65,6 @@ class FailureStreaks:
             streak = streaks[key] = {"reason": reason, "since": now, "notified": False, "last": now, **shown}
             self._save()
         else:
-            # 表示の項目が変わった時と、最後の失敗の時刻が保存の間隔だけ進んだときだけ保存する。  # pyfltr: allow-comment
             changed = any(streak.get(name) != value for name, value in shown.items())
             if changed or now - float(streak.get("last", streak["since"])) >= SAVE_INTERVAL_SECONDS:
                 streak.update(last=now, **shown)

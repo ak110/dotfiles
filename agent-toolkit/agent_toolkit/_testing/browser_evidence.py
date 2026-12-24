@@ -1,5 +1,3 @@
-"""実ブラウザーの試験の、共有のブラウザーと失敗の証拠。hookは`pytest_plugin`が呼ぶ。  pyfltr: allow-comment"""
-
 import asyncio
 import collections
 import contextlib
@@ -33,10 +31,7 @@ _BROWSER_PHASES = {"setup": "準備", "call": "試験中", "teardown": "後始�
 
 
 _SERVED_REQUESTS: collections.deque[dict[str, Any]] = collections.deque(maxlen=2000)
-"""試験用サーバーが受けた要求の送信の記録。画面の遅れが、サーバー・接続・ブラウザーのどこで起きたかを分ける。
-pyfltr: allow-comment"""
 
-# pyfltr: allow-comment 画像の状態と、画像の要求の時刻。時刻はサーバーの記録と同じepochミリ秒にそろえる。
 _IMAGE_STATE_SCRIPT = """() => ({
   images: [...document.images].map(image => ({
     src: image.currentSrc || image.src, loading: image.loading, complete: image.complete,
@@ -50,7 +45,6 @@ _IMAGE_STATE_SCRIPT = """() => ({
 
 
 def record_served_requests(app: Any) -> None:
-    """要求ごとに、開始・応答の先頭・本文の送信の終わりの時刻と、開始時に応答中だった要求を記録する。  pyfltr: allow-comment"""
     respond = app.asgi_app
     active: dict[int, str] = {}
 
@@ -98,7 +92,6 @@ def root_for_session(pytestconfig: pytest.Config) -> pathlib.Path:
         or (uid is not None and (metadata.st_uid != uid or metadata.st_mode & 0o077))
     ):
         raise pytest.UsageError(f"ブラウザー証拠の保存先には、自分だけが使う通常のディレクトリを指定してください: {root}")
-    # pyfltr: allow-comment 既定の試験用 basetemp はセッション終了時に回収されるため、証拠の保持だけを分ける。
     cleanup = contextlib.ExitStack()
     pytestconfig.add_cleanup(cleanup.close)
     return make_numbered_dir_with_cleanup(
@@ -116,10 +109,6 @@ def clear(item: pytest.Item) -> None:
 
 
 def _uses_browser(item: pytest.Item) -> bool:
-    """証拠の対象の試験か。ブラウザーのfixtureの名前には依存させない。  pyfltr: allow-comment
-
-    `browser`の印だけで証拠を取らない試験も対象にし、失敗の一覧の「証拠なし」で気付けるようにする。
-    """
     return "browser" in getattr(item, "keywords", ()) or "browser_evidence_root" in getattr(item, "fixturenames", ())
 
 
@@ -141,10 +130,8 @@ def _browser_evidence_root_fixture(request: pytest.FixtureRequest) -> pathlib.Pa
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", name="shared_serve_browser")
 async def _shared_serve_browser_fixture() -> Any:
-    # pyfltr: allow-comment 既定ではスクロールバーが描かれず、位置と幅の不備が画像と判定に出ない。
     launch: dict[str, Any] = {"ignore_default_args": ["--hide-scrollbars"]}
     if sys.platform.startswith("linux"):
-        # pyfltr: allow-comment 文字幅に依存する判定を手元とCIで同じにするため、固定したフォントだけで描く。
         fonts = browser_fonts.cache_root(
             storage_locations.user_directory("XDG_CACHE_HOME", ".cache", isolation.build_host_environ())
         )
@@ -160,7 +147,7 @@ async def _shared_serve_browser_fixture() -> Any:
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", name="shared_notification_browser")
 async def _shared_notification_browser_fixture() -> AsyncGenerator[playwright.async_api.Browser]:
-    # 通知の権限はChromium Headless Shellでは常にdeniedになる。 pyfltr: allow-comment
+    # 通知の権限はChromium Headless Shellでは常にdeniedになる。 pyfltr: allow-comment(外部制約)
     async with playwright.async_api.async_playwright() as instance:
         browser = await instance.chromium.launch(channel="chromium")
         try:
@@ -183,10 +170,6 @@ async def _notification_browser_fixture(
 async def recorded(
     request: pytest.FixtureRequest, browser: playwright.async_api.Browser, root: pathlib.Path
 ) -> AsyncGenerator[playwright.async_api.Browser]:
-    """区間の中で`browser`から作ったコンテキストの画像とtraceを、`root`の中の試験ごとの保存先へ残す。  pyfltr: allow-comment
-
-    別に起動したブラウザーを使う試験も、この区間を通せば失敗の一覧に証拠の所在が出る。成功した試験の分は`finish`が消す。
-    """
     evidence = pathlib.Path(tempfile.mkdtemp(prefix="browser-failure-", dir=root))
     request.node.stash[_BROWSER_EVIDENCE] = evidence
     _SERVED_REQUESTS.clear()
@@ -199,8 +182,8 @@ async def recorded(
             context = await create_context(**kwargs)
             contexts.append(context)
             request.node.stash[_BROWSER_CONTEXTS] = len(contexts)
-            # 連続した画像の記録は試験のCPU時間の約3分の1を使う。  pyfltr: allow-comment
-            # 操作ごとのDOMの写しと終了時の画面が残るため、画像は記録しない。  pyfltr: allow-comment
+            # 連続した画像の記録は試験のCPU時間の約3分の1を使う。
+            # 操作ごとのDOMの写しと終了時の画面が残るため、画像は記録しない。 pyfltr: allow-comment(判断の理由)
             await context.tracing.start(snapshots=True, sources=True)
             close = context.close
             index = len(contexts)
@@ -210,7 +193,6 @@ async def recorded(
                 try:
                     images = []
                     for number, page in enumerate(context.pages):
-                        # pyfltr: allow-comment evaluateには期限がなく、画面が確認の窓などで止まっていると戻らない。
                         with contextlib.suppress(playwright.async_api.Error, TimeoutError):
                             images.append(await asyncio.wait_for(page.evaluate(_IMAGE_STATE_SCRIPT), 30))
                         png = f"{index}-{number}.png"
@@ -233,7 +215,6 @@ async def recorded(
                     request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
                 finally:
                     try:
-                        # 残った差し替えの失敗は、ブラウザーを共有する次の試験の操作で例外になる。  pyfltr: allow-comment
                         for target in (*context.pages, context):
                             await target.unroute_all(behavior="ignoreErrors")
                     except Exception as error:  # noqa: BLE001  # 差し替えを外せなくても記録し、終了と残りのcontextの後始末を続ける

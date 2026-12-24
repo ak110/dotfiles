@@ -1,8 +1,3 @@
-"""更新の前の版の管理サービスが書いた、受付世代の記録（`generations.json`）を読む。  pyfltr: allow-comment
-
-この版は世代を予約も公開もしない。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -35,7 +30,6 @@ class GenerationRegistry:
         )
 
     def current(self) -> service_types.PublishedGeneration | None:
-        """現行受付先を読み、接続先の生存・認証は通信境界で確かめる。"""
         return cast("service_types.PublishedGeneration | None", agents_generation_index.current_generation(self.directory))
 
     def generations(self) -> dict[str, service_types.GenerationEntry]:
@@ -43,12 +37,6 @@ class GenerationRegistry:
             return {name: entry.copy() for name, entry in data["generations"].items()}
 
     def forget_exited(self) -> int:
-        """退役を記録できずに終了した世代の発見・負荷情報を消し、件数を返す。  pyfltr: allow-comment
-
-        世代と順序（epoch）の記録は消さない。消すと、古い版の接続が旧世代を新しい順序で予約し直し、受付先を旧コードへ戻せる。
-        受付先は対象にしない。受付先でなく、まだ`ready`でない世代は、古い版が次に始める候補として残す。
-        公開されずに終わった予約（`process`のない世代）は、受付記録のプロセスが終了していれば、その受付記録と負荷記録を消す。
-        """
         removed = 0
         with self._locked(write=False) as data:
             entries = data["generations"]

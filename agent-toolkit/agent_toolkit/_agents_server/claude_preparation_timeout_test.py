@@ -1,8 +1,3 @@
-"""Claude起動前のプラグイン準備を初期化タイムアウトから分離し、準備失敗を接続失敗と分ける検証。
-
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -41,10 +36,6 @@ def _single_turn_client(session_id: str) -> type[QueueClaudeClient]:
 async def test_slow_plugin_prepare_does_not_trigger_init_timeout_for_start_and_resume(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """完成条件1: 起動前準備が初期化上限を超えても新規起動・再開が成功し、CLI初期化遅延だけは上限で失敗する。
-
-    pyfltr: allow-comment
-    """
     monkeypatch.setattr(state, "SESSION_INITIALIZATION_TIMEOUT", 0.15)
     monkeypatch.setattr(claude_plugins, "PLUGIN_PREPARATION_TIMEOUT", 2.0)
 
@@ -84,10 +75,6 @@ async def test_slow_plugin_prepare_does_not_trigger_init_timeout_for_start_and_r
 async def test_plugin_prepare_failure_reports_stage_and_is_not_recorded_as_connection_failure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """完成条件2: 起動前準備の失敗は止まった段を記録し、claude_connection_failedとして記録しない。
-
-    pyfltr: allow-comment
-    """
     monkeypatch.setattr(claude_plugins, "PLUGIN_PREPARATION_TIMEOUT", 2.0)
 
     class FailingPrepareReloader(claude_plugins.ClaudePluginReloader):

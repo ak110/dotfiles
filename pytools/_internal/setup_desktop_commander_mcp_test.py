@@ -111,7 +111,6 @@ def test_same_definitions_are_kept_and_running_tasks_are_not_restarted(monkeypat
 
 @pytest.mark.usefixtures("stheno")
 def test_tasks_stopped_by_update_are_left_to_common_resume(monkeypatch: pytest.MonkeyPatch) -> None:
-    """更新の間に止めたタスクは、更新を終える共通の再開だけが起動し、post-applyの工程は起動しない。  pyfltr: allow-comment"""
     host = _Host(monkeypatch, _desired())
     _mark(setup.PROXY_TASK)
     outcome = setup.run()

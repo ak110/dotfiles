@@ -1,5 +1,3 @@
-"""工程別モデルの候補の書式を解釈し、実行系のモデル一覧を取得する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import subprocess
@@ -125,7 +123,6 @@ def _can_fetch(engine: str, kind: ConnectionKind) -> bool:
 
 
 def _catalogs(engine: str) -> Iterator[model_catalog.Catalog | None]:
-    """全接続のキャッシュを先に使い、判定に足りないときだけ未取得の一覧を補う。  pyfltr: allow-comment"""
     missing: list[ConnectionKind] = []
     for kind in ("subscription", "credits", "payg"):
         try:
@@ -163,7 +160,6 @@ def _connection_levels(engine: str, model: str, requested: str) -> tuple[list[st
 
 
 def check_new_candidates(key: str, value: str, *, temporary: bool = False) -> None:
-    """書式検査済みの新しい入力だけを、保存するホストで照合する。  pyfltr: allow-comment"""
     if key not in usage_settings.STAGE_MODEL_KEYS or not value:
         return
     candidates = value.split(",")

@@ -21,7 +21,6 @@ class StartedBackend(FakeBackend):
     async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
         session = await super().start(*args, **kwargs)
         session.observe_model_output()
-        session.publish_registry = True
         return session
 
 

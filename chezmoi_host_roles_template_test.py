@@ -1,8 +1,3 @@
-"""chezmoiテンプレートのホスト別の展開結果が、役割データ`.chezmoi-source/.chezmoidata.toml`の定義と一致することを検証する。
-
-テンプレートの配置先`.chezmoi-source/`は配布元であり、テストを置くと配布対象に混ざるため、包含するリポジトリ直下へ置く。
-"""
-
 import json
 import shutil
 import subprocess
@@ -15,8 +10,6 @@ SOURCE = REPO_ROOT / ".chezmoi-source"
 
 pytestmark = pytest.mark.skipif(shutil.which("chezmoi") is None, reason="chezmoi未インストール")
 
-# 役割を持つホスト名と、大文字・ドメイン付き・役割を持たない名前を含める。
-# chezmoiの`.chezmoi.hostname`は短縮名だが、テンプレートは小文字化だけで比べるため、ドメイン付きの名前は一致しない。
 _HOSTNAMES = ["euryale", "EURYALE.example.com", "euryale-container", "stheno", "Stheno", "other"]
 
 
@@ -45,7 +38,6 @@ def _execute(template: Path, hostname: str) -> str:
 
 @pytest.mark.parametrize("hostname", _HOSTNAMES)
 def test_myprojects_selects_section_by_role(hostname: str) -> None:
-    """Windowsアプリの環境（stheno）と全プロジェクトの環境（euryale）で本文を切り替える。"""
     text = _execute(SOURCE / "dot_claude" / "rules" / "myprojects.md.tmpl", hostname)
     assert ("D:\\VC\\_Develop\\gv" in text) is (hostname.lower() == "stheno")
     assert ("## プロジェクト間の同期" in text) is (hostname.lower() == "euryale")
@@ -63,7 +55,6 @@ _SSH_REFERENCE = Path("dot_claude/skills/operate-ak110-projects/references/ssh-p
 
 @pytest.mark.parametrize("hostname", [*_HOSTNAMES, "circe", "Circe"])
 def test_ssh_rule_sources_list_other_targets_and_stheno_rules_only_with_stheno(hostname: str) -> None:
-    """規則は接続先と資料の所在だけを示し、接続方法と認可の範囲は同じ接続元だけに配る資料が持つ。  pyfltr: allow-comment"""
     rule = _execute(SOURCE / "dot_claude" / "rules" / "ssh-peer-hosts.local.md.tmpl", hostname)
     text = _execute(SOURCE / _SSH_REFERENCE.with_name(f"{_SSH_REFERENCE.name}.tmpl"), hostname)
     expected = _SSH_RULE_EXPECTED.get(hostname.lower())
@@ -86,7 +77,6 @@ def test_ssh_rule_sources_do_not_widen_reflection_authorization() -> None:
 
 
 def test_ssh_peer_hosts_rule_target_is_local_md() -> None:
-    """配布先が`~/.claude/rules/`直下の`*.local.md`になり、Codexの読込指示とagents_serverの連結の対象に入る。"""
     completed = subprocess.run(
         [
             "chezmoi",

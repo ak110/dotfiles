@@ -118,7 +118,6 @@ async def test_outside_detail_toast_keeps_api_location_prefix(browser_harness: _
 async def test_save_failure_notice_wraps_at_body_width_without_scroll(
     browser_harness: _BrowserHarness, width: int, height: int
 ) -> None:
-    """保存失敗の通知は本文の幅で折り返し、低い画面でも通知の中をスクロールせずに次の操作まで読める。 pyfltr: allow-comment"""
     page = browser_harness.page
     await page.set_viewport_size({"width": width, "height": height})
     path = _entry_path(browser_harness.root, "target.md")
@@ -162,12 +161,9 @@ async def test_save_failure_notice_wraps_at_body_width_without_scroll(
     )
     assert not metrics["scrolls"], metrics
     assert metrics["inside"], metrics
-    # 閉じる操作の下の行も含め、文は通知の内側の幅のほぼ全てを使って折り返す。 pyfltr: allow-comment
     assert metrics["widest"] >= metrics["content"] * 0.9, metrics
     await playwright.async_api.expect(alert.get_by_role("button", name="操作通知を閉じる")).to_be_visible()
     await _screenshot(page, f"wi-save-failure-{width}x{height}")
-    # 本文を下へ送って通知が上端に留まっても、通知の上の余白から下の内容が透けない。 pyfltr: allow-comment
-    # 余白を本文の背景色の影で覆う。 pyfltr: allow-comment
     cover = await alert.evaluate(
         """alert => {
           const body = alert.closest('.dialog-body');
@@ -179,7 +175,6 @@ async def test_save_failure_notice_wraps_at_body_width_without_scroll(
         }"""
     )
     assert cover["covered"] >= cover["gap"], cover
-    # 閉じた後は、閉じる操作へ移る前に操作していた要素へ戻り、本文の領域へ落ちない。 pyfltr: allow-comment
     await alert.get_by_role("button", name="操作通知を閉じる").click()
     await playwright.async_api.expect(alert).to_be_hidden()
     assert await page.evaluate("document.activeElement.id") in {"edit-content", "save-entry-button"}

@@ -30,11 +30,6 @@ def default_pid_path() -> pathlib.Path:
 
 
 def detect_local_ip() -> str:
-    """LAN内のローカルIPアドレスをUDPソケット経由で推定する。
-
-    `connect`は実通信を行わずカーネルのルーティング選択結果だけを取得するため
-    オフライン環境でも動作するが、`OSError`が発生した場合は`127.0.0.1`を返す。
-    """
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
             s.connect(("8.8.8.8", 80))
@@ -48,7 +43,6 @@ def build_access_url(host: str, port: int, token: str) -> str:
 
 
 def render_qr_ansi(text: str) -> str:
-    """ANSIブロック文字でQRコードを描画した文字列を返す。"""
     qr = qrcode.QRCode(border=1)
     qr.add_data(text)
     qr.make(fit=True)
@@ -139,7 +133,6 @@ def _write_pid(pid_path: pathlib.Path) -> None:
 
 
 def _ps(script: str) -> tuple[str, int]:
-    """PowerShellを実行して`(stdout, returncode)`を返す。失敗時は`("", -1)`。"""
     result = common.run_subprocess(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
         timeout=30.0,
@@ -281,11 +274,6 @@ def _url_command(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """エントリポイント。
-
-    `pyproject.toml`の`[project.scripts]`から
-    `dotfiles-media-remote = "pytools.media_remote:main"`の形で参照される。
-    """
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = _build_parser()
     args = parser.parse_args(argv)

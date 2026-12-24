@@ -42,7 +42,6 @@ def _repositories(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
 
 
 def _gate(root: pathlib.Path, notes: pathlib.Path, stage: str) -> None:
-    """`stage`のGitを、`release`ができるまで止める。止まったことは`entered`で示す。  pyfltr: allow-comment"""
     wait = f"""
 touch {shlex.quote((root / "entered").as_posix())}
 i=0
@@ -52,7 +51,7 @@ while test ! -f {shlex.quote((root / "release").as_posix())} && test "$i" -lt 30
 done
 """
     if stage == "rebase":
-        # shは子を待つ間に合図の保留を外すため、保留を引き継ぐPythonで書く。  # pyfltr: allow-comment
+        # shは子を待つ間に合図の保留を外すため、保留を引き継ぐPythonで書く。 pyfltr: allow-comment(外部制約)
         script = notes / ".git/hooks/reference-transaction"
         content = f"""#!{sys.executable}
 import pathlib, time
@@ -83,7 +82,7 @@ if (root / "notes/.git/rebase-merge").exists():
 
 
 def _stop_service(workers: list[subprocess.Popen[bytes]]) -> None:
-    """systemdがcgroupを止める時と同じく、裏の同期の子孫の全てへSIGTERMを送る。  pyfltr: allow-comment"""
+    """systemdがcgroupを止める時と同じく、裏の同期の子孫の全てへSIGTERMを送る。 pyfltr: allow-comment(外部制約)"""
     for worker in workers:
         with contextlib.suppress(psutil.NoSuchProcess):
             process = psutil.Process(worker.pid)
@@ -102,7 +101,6 @@ def test_stop_and_restart_periodic_sync(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """同期の途中でサービスを止めても上限の内に終わり、次の起動が人の操作なしで送受信を終える。  pyfltr: allow-comment"""
     notes, remote = _repositories(tmp_path)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     _gate(tmp_path, notes, stage)
@@ -156,7 +154,6 @@ def test_stop_and_restart_periodic_sync(
 def test_periodic_sync_starts_worker_only_for_changes(
     tmp_path: pathlib.Path, sync_workers: list[subprocess.Popen[bytes]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """送受信するものがない周期は、先端を1回照会するだけで、最終取得の時刻を進める。  pyfltr: allow-comment"""
     notes, remote = _repositories(tmp_path)
     stop = threading.Event()
     assert background_sync.follow_upstream(notes, stop) is True
@@ -186,7 +183,6 @@ def test_periodic_sync_starts_worker_only_for_changes(
 def test_explicit_sync_finishes_integration_when_children_are_stopped(
     tmp_path: pathlib.Path, sync_workers: list[subprocess.Popen[bytes]]
 ) -> None:
-    """画面の更新ボタンの同期も、取り込みの途中の停止で、人が直すrebaseを残さない。  pyfltr: allow-comment"""
     notes, remote = _repositories(tmp_path)
     _gate(tmp_path, notes, "rebase")
     thread = threading.Thread(target=wi_operations.Operations(notes).sync)
@@ -220,7 +216,6 @@ def test_explicit_sync_finishes_integration_when_children_are_stopped(
 def test_periodic_sync_reports_only_its_own_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, state_name: str, code: int, expected: Any
 ) -> None:
-    """続く保存で残った分、ほかのworkerに任せた周期、停止の合図は、同期の失敗ではない。  pyfltr: allow-comment"""
     notes, _remote = _repositories(tmp_path)
     monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV)
     _, status = background_sync._files(notes)

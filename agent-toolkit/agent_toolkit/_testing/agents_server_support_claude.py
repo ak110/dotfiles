@@ -1,8 +1,5 @@
-"""Claude SDKを再現する共有クライアントと利用上限の補助。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import contextlib
 import pathlib
@@ -25,10 +22,6 @@ from agent_toolkit._testing.agents_server_support_common import FakeBackend, _in
 async def claude_manager(
     monkeypatch: pytest.MonkeyPatch, client: Any, *, client_factory: Callable[[Any], Any] | None = None
 ) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, claude_backend.ClaudeServerManager]]:
-    """指定clientを使うClaude backendとManagerを生成直後から所有する。
-
-    CLIプロセスの起動し直しを再現する試験は、接続ごとのclientを`client_factory`で渡す。
-    """
     async with (
         server_manager.AgentsServerManager() as manager,
         claude_backend.ClaudeServerManager(
@@ -44,8 +37,6 @@ async def claude_manager(
 
 
 class SystemMessage:
-    """Claude SDK initメッセージの偽型。"""
-
     subtype = "init"
 
     def __init__(self, session_id: str) -> None:
@@ -53,37 +44,27 @@ class SystemMessage:
 
 
 class AssistantMessage:
-    """Claude SDK assistantメッセージの偽型。"""
-
     def __init__(self, text: str) -> None:
         self.content = [SimpleNamespace(text=text)]
 
 
 class MultipleBlockAssistantMessage:
-    """複数TextBlockを持つClaude assistantメッセージの偽型。"""
-
     def __init__(self, *texts: str) -> None:
         self.content = [SimpleNamespace(text=text) for text in texts]
 
 
 class StreamEvent:
-    """Claude SDKの部分出力イベントの偽型。"""
-
     def __init__(self, event_type: str) -> None:
         self.event = {"type": event_type}
 
 
 class ErrorAssistantMessage(AssistantMessage):
-    """API失敗を表すClaude assistantメッセージの偽型。"""
-
     def __init__(self, text: str) -> None:
         super().__init__(text)
         self.error = "rate_limit"
 
 
 class ResultMessage:
-    """Claude SDK resultメッセージの偽型。"""
-
     def __init__(
         self,
         result: str,
@@ -100,8 +81,6 @@ class ResultMessage:
 
 
 class FakeClaudeClient:
-    """ClaudeSDKClientの最小互換。"""
-
     def __init__(self, streams: list[list[Any]]) -> None:
         self.streams = [list(stream) for stream in streams]
         self.queries: list[str] = []
@@ -224,8 +203,6 @@ class FailingClaudeClient(FakeClaudeClient):
 
 
 class SynchronizedFailingClaudeClient(FakeClaudeClient):
-    """同じ待機バッチでmessage stream例外を発生させる偽クライアント。"""
-
     def __init__(self) -> None:
         super().__init__([])
         self.message_waiting = asyncio.Event()
@@ -303,7 +280,6 @@ class BlockingResumeClaudeClient(FakeClaudeClient):
 async def _blocking_resume_claude_manager(
     monkeypatch: pytest.MonkeyPatch, client: BlockingResumeClaudeClient
 ) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, claude_backend.ClaudeServerManager]]:
-    """保留したClaude queryを持つ再開テストの共通入力を作成する。"""
     async with claude_manager(monkeypatch, client) as (manager, backend):
         yield manager, backend
 
@@ -329,7 +305,6 @@ async def _start_claude_until_available(
     messages: list[Any],
     availability_timeout: float,
 ) -> tuple[manager_types.Started, float, bool]:
-    """指定メッセージの後に結果を返さないClaude sessionを`start`で起動し、応答、所要秒数、モデル出力の観測を返す。"""
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", availability_timeout)
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("claude", "model", "high")]
@@ -349,7 +324,6 @@ async def _start_claude_until_available(
 
 
 def _rate_limit_event(status: str, limit_type: str | None, resets_at: int | None = None) -> Any:
-    """Claude Agent SDKが利用枠の報告として返すイベント。"""
     info = claude_agent_sdk.RateLimitInfo(status=cast(Any, status), rate_limit_type=cast(Any, limit_type), resets_at=resets_at)
     return claude_agent_sdk.RateLimitEvent(rate_limit_info=info, uuid="rate-limit", session_id="")
 
@@ -370,7 +344,6 @@ def _rejected_stream(limit_type: str, resets_at: int | None, *, before_init: boo
 async def _usage_limited_manager(
     monkeypatch: pytest.MonkeyPatch, streams: list[list[Any]]
 ) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, FakeClaudeClient, FakeBackend]]:
-    """先頭のClaude候補が利用上限で拒否され、後続にCodex候補を持つ起動条件のManagerを返す。"""
     candidates = [("claude", "opus", "high"), ("codex", "gpt-6.1-sol", "high")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _m, **_kwargs: candidates)
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 5.0)
@@ -380,7 +353,6 @@ async def _usage_limited_manager(
     )
     if session_id is None:
         raise ValueError("利用上限の受信列に初期化済みsessionの識別子が必要である")
-    # 利用上限の解除後は所有CLIを交換して同じ会話をresumeするため、各接続の受信列にinitを含める。
     owned_streams = [
         list(stream) if any(isinstance(message, SystemMessage) for message in stream) else [SystemMessage(session_id), *stream]
         for stream in streams

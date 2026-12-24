@@ -43,19 +43,15 @@ SSH_TIMEOUT_SEC = 30.0
 STDERR_EXCERPT_MAX_CHARS = _atk_serve_remote.STDERR_EXCERPT_MAX_CHARS
 
 RPC_REQUEST_TIMEOUT_SEC = 30.0
-# SSHによる代替の検索を同時に実行する上限（全ホスト合計）。
 DEFAULT_REMOTE_SEARCH_LIMIT = 4
 
 REMOTE_BACKOFF_INITIAL_SEC = 1.0
 REMOTE_BACKOFF_MAX_SEC = 30.0
 REMOTE_BACKOFF_JITTER_RANGE = (0.8, 1.2)
-# リモートwatch subprocessのstdout用bufferのフロー制御閾値（バイト）。
-# JSONの行長はこの閾値と独立に扱い、chunkからLF区切りのrecordを復元する。
 REMOTE_STREAM_LIMIT_BYTES = 8 * 1024 * 1024
 
 
 SshRunner = typing.Callable[[str, str, list[str]], typing.Awaitable[str]]
-# 行ジェネレーターのプロトコル。テストではメモリー上のリストから供給する。
 LineSource = typing.AsyncIterator[str]
 
 
@@ -132,11 +128,6 @@ async def unsubscribe(state: BroadcastState, queue: NoticeQueue) -> None:
 
 
 async def schedule_broadcast(state: BroadcastState) -> None:
-    """debounce窓を使って`deliver_refresh`を遅延実行する。
-
-    既にdebounceタスクが実行中の場合は何もしない。
-    待機中の追加イベントを無視するため、時間窓内のイベントは1回の配信にまとまる。
-    """
     async with state.lock:
         if state.loop is None or state.stop_requested.is_set():
             return

@@ -1,8 +1,5 @@
-"""統合時の検証が選ぶ検査の名前を、検査を起動せずに集める。
-
-`pyfltr_precommit.py --integration`の選択処理をそのまま通し、検査を起動する箇所だけを名前の記録に替える。
-選択を別に書くと、一覧と実行する検査が一致しなくなるためである。
-pyfltr: allow-comment
+"""`pyfltr_precommit.py --integration`の選択処理をそのまま通し、検査を起動する箇所だけを名前の記録に替える。
+選択を別に書くと、一覧と実行する検査が一致しなくなるためである。 pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -26,10 +23,6 @@ def active() -> bool:
 
 
 def run(select: Callable[[], int]) -> int:
-    """`select`が起動するはずだった検査の名前を、標準出力へJSONの配列で出す。選択の途中の表示は標準エラーへ出す。
-
-    pyfltr: allow-comment
-    """
     names: list[str] = []
     token = _LISTED.set(names)
     try:
@@ -43,7 +36,6 @@ def run(select: Callable[[], int]) -> int:
 
 
 def add_preconditions(root: pathlib.Path, base: str, *, ci_passed: bool, timeout: float) -> None:
-    """pyfltrより前に照合する項目のうち、差分に当たるものを加える。  pyfltr: allow-comment"""
     output = git_command.run(
         ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"],
         root,
@@ -59,7 +51,6 @@ def add_preconditions(root: pathlib.Path, base: str, *, ci_passed: bool, timeout
 
 
 def add_pyfltr(root: pathlib.Path, argv: list[str], disabled: list[str], *, timeout: float) -> int:
-    """`pyfltr ci`の起動引数を`--plan`で解決し、対象のある検査を加える。  pyfltr: allow-comment"""
     planned = process_tree.run_with_timeout(
         [argv[0], argv[1], "--plan", *argv[2:]], cwd=root, stdout=subprocess.PIPE, timeout=timeout
     )
@@ -69,7 +60,6 @@ def add_pyfltr(root: pathlib.Path, argv: list[str], disabled: list[str], *, time
         item = json.loads(line)
         if item.get("kind") == "static_check_plan":
             _add([name for name, stages in item["tools"].items() if any(stage["outcome"] == "planned" for stage in stages)])
-    # `--plan`は静的検査だけを返す。  pyfltr: allow-comment
     if "pytest" not in disabled:
         _add(["pytest"])
     return 0

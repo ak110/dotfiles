@@ -1,8 +1,7 @@
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any, Literal, Never, NotRequired, ReadOnly, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, ReadOnly, TypedDict
 
 if TYPE_CHECKING:
-    from agent_toolkit._agents_server.state_resume import PreviousResult
     from agent_toolkit._agents_server.turn_state import CodexReplyStart
     from agent_toolkit._common.status_reader import EndStatus
 
@@ -128,7 +127,7 @@ class ObservedTurn(TypedDict):
 type LateReply = tuple[CodexReplyStart, Callable[[], Awaitable[ObservedTurn | None]]]
 type SteerOutcome = Literal["completed", "client_failure", "turn_changed", "timeout"]
 type ReplyDelivery = Literal["reply_started", "reply_failed", "reply_ambiguous"]
-type CapturedResult = PreviousResult | dict[str, Never]
+type CapturedResult = dict[str, Any]
 
 
 class ReplyStatus(TypedDict):

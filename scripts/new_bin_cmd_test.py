@@ -1,5 +1,3 @@
-"""LinuxとWindowsのラッパーの生成・再実行と引数の受け渡し。"""
-
 import json
 import os
 import pathlib

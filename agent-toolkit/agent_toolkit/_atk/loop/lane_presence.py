@@ -1,9 +1,3 @@
-"""レーンの担当が動いているかの判定と、対象ごとのレーン数。
-
-レーン数を出すコマンド（`atk status`・`atk wi process-loop status`・`snapshot`）は`usage`の結果だけを出す。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import collections
@@ -28,7 +22,6 @@ STATES = (RUNNING, STOPPED, RECOVERY)
 
 
 def state(row: dict[str, Any]) -> str:
-    """`resources`の1行（`lane_cleanup.summarize_resources`の要約）から、レーンの担当の状態を返す。  pyfltr: allow-comment"""
     if row.get("delete_action") == "removable":
         return RECOVERY
     if "worker_running" not in row:
@@ -57,11 +50,6 @@ def classify(rows: list[dict[str, Any]], ready: set[str]) -> tuple[list[str], li
 
 @dataclasses.dataclass(frozen=True)
 class Usage:
-    """対象のレーンの使用と上限。使用中は`atk lane create`が空き番号を探す時に使用中とする割当を数える。
-
-    pyfltr: allow-comment
-    """
-
     states: tuple[str, ...]
     limit: int
 
@@ -82,11 +70,8 @@ class Usage:
 
 
 def usage(scope: RepositorySnapshot, rows: list[dict[str, Any]]) -> Usage:
-    """`rows`は`resources`の結果を対象をまたいで使い回す。統合を終えて回収していない割当は回収待ちとする。
-
-    pyfltr: allow-comment
-    """
-    # lane_createはWIのCLIを通じてこのモジュールの呼び出し元へ戻るため、使う時に読み込む。  pyfltr: allow-comment
+    # lane_createはWIのCLIを通じてこのモジュールの呼び出し元へ戻るため、使う時に読み込む。
+    # pyfltr: allow-comment(判断の理由)
     from agent_toolkit._atk import lane_create, lane_records  # noqa: PLC0415
 
     by_path = {str(row.get("record_path")): row for row in rows}
@@ -111,7 +96,6 @@ def collect(notes: pathlib.Path | None = None) -> tuple[list[str], list[str]]:
 
 
 def resources() -> tuple[list[dict[str, Any]], bool]:
-    """形の壊れた登録があっても、件数を出すコマンドを止めず、照合できない分として返す。  pyfltr: allow-comment"""
     from agent_toolkit._atk import lane_cleanup  # noqa: PLC0415
 
     try:
@@ -138,7 +122,6 @@ def from_queue(
 
 
 def unreadable(rows: list[dict[str, Any]]) -> list[str]:
-    """照合できない分ごとの、読めない登録・理由・次の操作。  pyfltr: allow-comment"""
     return [
         f"レーン{row.get('display_lane') or row['lane']}を照合できない: {row['reason']}"
         f"（登録: {row['record_path']}）。{row['next_action']}"
@@ -148,10 +131,6 @@ def unreadable(rows: list[dict[str, Any]]) -> list[str]:
 
 
 def _has_worker(entry: Any, rows: list[dict[str, Any]], *, in_lane: bool) -> bool:
-    """この場所のprocess-loopが動かす項目に担当がいるか。別の場所とユーザーの会話の項目は、担当がいるものとする。
-
-    pyfltr: allow-comment
-    """
     if entry.state != WI_STATE_PROCESSING:
         return False
     holder = lease_owner.holder_of(entry.metadata)
@@ -171,14 +150,11 @@ def _has_worker(entry: Any, rows: list[dict[str, Any]], *, in_lane: bool) -> boo
 
 
 def in_lane_worker(name: str, rows: list[dict[str, Any]], *, in_lane: bool) -> bool:
-    """割り当てたレーンの担当が動いているか。確かめられないレーンは動いているものとする。  pyfltr: allow-comment"""
     lanes = [row for row in rows if name in row.get("remaining_wis", [])]
-    # レーンの残りにない割り当て済みのWIは、処置を終えて公開を待っている。  # pyfltr: allow-comment
     return in_lane if not lanes else any(state(row) != STOPPED for row in lanes)
 
 
 def unattended(entries: list[Any], divisions: dict[str, str], rows: list[dict[str, Any]]) -> list[str]:
-    """`divisions`（名前と区分）のWIのうち、担当が動いていないもの。  pyfltr: allow-comment"""
     return sorted(
         entry.path.name
         for entry in entries

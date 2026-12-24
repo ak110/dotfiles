@@ -1,5 +1,3 @@
-"""shell_checks_outputの契約テスト。"""
-
 import re
 
 import pytest
@@ -13,11 +11,6 @@ from agent_toolkit._testing.shell_checks_support import _existing_work_contract 
 
 
 class TestBashOptionAfterTerminator:
-    """オプション終端`--`の後ろへCLI自身のオプションを置いたコマンドの遮断（block）。
-
-    `--`の後ろのオプションは`rg`・`grep`系では存在しないパスとして失敗し、`git log`などではエラーを出力せずにパス指定になる。
-    """
-
     @pytest.mark.parametrize(
         ("command", "expected_token"),
         [
@@ -120,7 +113,6 @@ def test_search_guidance_shortens_after_delivery_and_keeps_changed_diagnosis() -
 
 
 def test_atk_output_loss_shows_the_repeat_count_for_another_command() -> None:
-    """`atk`の出力を後段へ渡す操作を別のコマンドで繰り返すと、2回目の警告が回数と未処置を示す。  pyfltr: allow-comment"""
     session_id = "atk-output-loss-repeat"
     base = {"session_id": session_id, "turn_id": "codex-turn", "tool_name": "Bash"}
     first = _additional_context(_run({**base, "tool_input": {"command": "atk wi list | head"}}))
@@ -260,7 +252,6 @@ class TestBashAtkOutputLoss:
         assert "結果と終了状態を直接受領できない入力" not in _additional_context(result)
 
     def test_corrected_atk_invocation_is_allowed(self) -> None:
-        """通知が案内するホスト管理の背景待機へ書き直すと通過する。"""
         blocked = _run({"tool_name": "Bash", "tool_input": {"command": "atk agents wait >/dev/null &"}})
         assert blocked.returncode == 0
         context = _additional_context(blocked)
@@ -329,6 +320,5 @@ class TestBashAtkOutputLoss:
     )
     @pytest.mark.parametrize("fields", [{}, {"turn_id": "codex-turn"}], ids=["claude-code", "codex"])
     def test_claude_code_destination_keeps_the_full_output(self, command, warned, fields):
-        """Claude Codeのパイプとファイルでは警告せず、結果を失う接続と他のホストでは警告する。  pyfltr: allow-comment"""
         result = _run({"tool_name": "Bash", "tool_input": {"command": command}, **fields}, env_overrides={"CLAUDECODE": "1"})
         assert ("直接受領できない" in _additional_context(result)) is (warned or bool(fields))

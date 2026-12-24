@@ -1,5 +1,3 @@
-"""送達後の終了応答と、未送達の本文への切替をStop入力で確かめる。"""
-
 import json
 import pathlib
 
@@ -161,7 +159,6 @@ def test_originless_command_starts_its_own_delivery_turn(
     ],
 )
 def test_machine_command_record_does_not_reset_delivery(extra: dict, tmp_path: pathlib.Path) -> None:
-    """機械側のコマンド記録やpromptIdの変化で、同じターンの送達を消さない。"""
     command = {
         "type": "user",
         "promptId": "machine-prompt",
@@ -443,10 +440,6 @@ def test_scope_notice_is_not_repeated_after_a_different_receipt(tmp_path, monkey
 
 
 def test_scope_notice_shows_the_repeat_count_and_the_treatment_after_a_confirmed_receipt(tmp_path, monkeypatch, capsys):
-    """範囲の送達を確かめないままの編集を繰り返すと2回目に回数を示し、確かめた後の編集を処置として扱う。
-
-    pyfltr: allow-comment
-    """
     monkeypatch.setattr(session_state, "state_path", lambda _, *, state_root=None: (state_root or tmp_path) / "state.json")
     path = tmp_path / "transcript.jsonl"
     entries = [_SEND_NOTICE, _HUMAN, _call(_SEND_TO_USER, "scope", {"message": _SCOPE_BODY}), _result("scope", error=True)]

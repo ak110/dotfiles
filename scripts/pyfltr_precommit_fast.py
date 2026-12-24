@@ -1,5 +1,3 @@
-"""hookのpyfltrで、少数のファイルに閉じる検査だけを共有枠の外へ出す。pyfltr: allow-comment"""
-
 import contextlib
 import functools
 import os
@@ -24,7 +22,7 @@ _SCOPED_CHECKS = frozenset(
         "ty",
         "arid",
         "typos",
-        "comment-check",
+        "dotfiles-comments",
         "colloquial-check",
         "agent-doc-tone",
         "check-templates",
@@ -42,7 +40,8 @@ _run_stages = stage_runner.run_stages
 
 
 def _scoped(command: str, context: core_.ExecutionBaseContext) -> bool:
-    # ファイル名を受け取らないが、ステージした差分だけを読むため、共有枠を待たせない。  pyfltr: allow-comment
+    # ファイル名を受け取らないが、ステージした差分だけを読むため、共有枠を待たせない。
+    # pyfltr: allow-comment(判断の理由)
     if command in pyfltr_precommit._STAGED_LINTERS:
         return True
     configs = (context.config, *context.subproject_configs.values())
@@ -87,7 +86,6 @@ def _split_stages(
         include_fix_stage=include_fix_stage,
         subproject_configs=base_ctx.subproject_configs,
     )
-    # 枠が必要な書き換えより前にlintを移すと、整形後の内容を検査できない。  # pyfltr: allow-comment
     if not short or any(not executor.has_no_candidate_targets(command, base_ctx) for command in (*fixers, *formatters)):
         return stages(commands, results=results)
 
@@ -116,7 +114,6 @@ if __name__ == "__main__":
     sys.argv[0] = "pyfltr"
     if os.environ.get(pyfltr_precommit.WHOLE_TREE_ENV) == "1":
         _enable_whole_tree_mode()
-    # ディレクトリ・全体指定や広い型検査は従来のpyfltrをそのまま使う。  # pyfltr: allow-comment
     files = sys.argv[1 + len(pyfltr_precommit.FAST_ARGUMENTS) :]
     if (
         tuple(sys.argv[1 : 1 + len(pyfltr_precommit.FAST_ARGUMENTS)]) == pyfltr_precommit.FAST_ARGUMENTS

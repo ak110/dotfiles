@@ -1,8 +1,3 @@
-"""Claude・Codex・agyのGemini系が尽きた時に、工程の既定候補の末尾のagyのClaude系で起動することを検証する。
-
-2026-12-15、agyのClaude/GPT系の枠が残っていたのに既定候補がGemini系だけで、レーンが0〜1本に落ちた。  pyfltr: allow-comment
-"""
-
 import pathlib
 import time
 

@@ -1,10 +1,3 @@
-"""自動コードレビュー監査の未判定対象を取得し、判定済みの識別子を記録する。
-
-対象はGitHub Copilot由来のreviewとthread、およびDependabotアラートである。
-Dependabotアラートはprocess-wiの実行ごとの監査で取得するため、process-loopの常駐オーケストレーターが選定の前と定期の仕事`queue`で行う監査も同じ取得と判定を使う。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -12,6 +5,7 @@ import contextlib
 import datetime
 import json
 import re
+import sys
 import urllib.parse
 from collections.abc import Generator
 from pathlib import Path
@@ -26,14 +20,13 @@ from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk.wi.repo import resolve_repo_id
 
 _REPOSITORY_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _IDENTIFIER_RE = re.compile(r"^(?:dependabot:)?[1-9][0-9]*$")
 _REVISION_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 DEPENDABOT_PREFIX = "dependabot:"
-"""判定済み記録でDependabotアラート番号をreviewの`databaseId`と区別する接頭辞。"""
 _DEPENDABOT_DISABLED_MESSAGE = "Dependabot alerts are disabled for this repository."
-"""Dependabotアラート機能が無効なリポジトリへGitHub APIがHTTP 403で返す本文。実際の応答で確認した文言をそのまま用いる。"""
 _GH_TIMEOUT = 30.0
 _PULL_REQUESTS_QUERY = (
     "query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){"
@@ -60,11 +53,9 @@ _GRAPHQL_NEXT_ACTION = recover_from_failure(
     first_step="`gh auth status`で認証を確かめる",
     retry="認証や接続を回復してから照会を再実行する",
 )
-"""GitHub GraphQLの取得失敗と応答不正に添える次の操作。"""
 
 
 def _graphql_error(reason: str) -> _next_action.ActionableError:
-    """GitHub GraphQLの取得失敗と応答不正を次の操作付きの例外へ変換する。"""
     return _next_action.ActionableError(reason, next_action=_GRAPHQL_NEXT_ACTION)
 
 
@@ -123,7 +114,6 @@ def _print_identifiers(records: dict[str, Any]) -> None:
 
 @contextlib.contextmanager
 def _record_lock() -> Generator[None]:
-    """記録ファイルの固定ロックを取得し、離脱時に解放する。"""
     lock_path = _state_paths.lock_dir() / "review-audit" / "review-audit.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+", encoding="utf-8") as lock_file:
@@ -160,7 +150,6 @@ def _list(repository: str, revision: str | None = None) -> int:
 
 
 def _query_graphql(owner: str, name: str, query: str, *, number: int | None = None, cursor: str | None = None) -> dict:
-    """GraphQL応答を取得し、失敗と部分応答を0件から区別する。"""
     command = ["gh", "api", "graphql", "-F", f"owner={owner}", "-F", f"name={name}"]
     if number is not None:
         command.extend(("-F", f"number={number}"))
@@ -195,7 +184,6 @@ def _connection(data: dict, field: str, number: int | None) -> dict:
 
 
 def _pages(owner: str, name: str, query: str, field: str, *, number: int | None = None) -> list[dict]:
-    """接続の全ページを列挙し、cursorの反復も失敗として扱う。"""
     nodes: list[dict] = []
     cursor: str | None = None
     visited: set[str] = set()
@@ -219,10 +207,6 @@ def _copilot_author(author: Any) -> bool:
 
 
 def _error_body(stdout: str) -> dict:
-    """`gh api`が失敗時に標準出力へ書いた応答本文を返す。解釈できない場合は空の辞書を返す。
-
-    `--slurp`付きの呼び出しは本文を配列で包むため、要素1件の配列も本文として扱う。
-    """
     try:
         payload = json.loads(stdout)
     except json.JSONDecodeError:
@@ -247,7 +231,6 @@ class _Forbidden(Exception):
 
 
 def _gh_rest(path: str, *, operation: str, paginate: bool = False, not_found_ok: bool = False) -> Any:
-    """REST APIの応答を返す。`not_found_ok`ではHTTP 404を`None`で返し、それ以外の失敗は非0終了の例外にする。"""
     command = ["gh", "api", *(("--paginate", "--slurp") if paginate else ()), path]
 
     def failure(error: _json_command.Failure) -> Exception:
@@ -264,7 +247,6 @@ def _gh_rest(path: str, *, operation: str, paginate: bool = False, not_found_ok:
 
 
 def _mapping(value: Any) -> dict[str, Any]:
-    """辞書でない値（GitHub APIがnullを返す項目など）を空の辞書として扱う。"""
     return value if isinstance(value, dict) else {}
 
 
@@ -290,13 +272,6 @@ class DependabotPending(TypedDict):
 
 
 def dependabot_pending(repository: str) -> DependabotPending:
-    """未判定のopenなDependabotアラートを判定区分付きで返す。
-
-    戻り値の`status`は`available`・`disabled`（機能が無効）・`unauthorized`（権限不足。`message`に応答本文）のいずれかとする。
-    `category`はマニフェストがGitHub APIの`default_branch`で指定されたbranchに実在しなければ`inaccurate`、
-    実在すれば`manifest_present`とする。
-    機能無効と権限不足以外の取得失敗は`ActionableError`を送出する。
-    """
     _validate_repository(repository)
     try:
         pages = _gh_rest(
@@ -375,10 +350,6 @@ def _default_branch(repository: str) -> str:
 
 
 def _manifest_exists(repository: str, manifest_path: str, branch: str) -> bool:
-    """GitHub APIの`default_branch`で指定されたbranchにマニフェストが実在するかを返す。
-
-    HTTP 404だけを不在とし、他の失敗は例外にする。
-    """
     path = urllib.parse.quote(manifest_path, safe="/")
     ref = urllib.parse.quote(branch, safe="")
     try:
@@ -485,6 +456,15 @@ def _mark(repository: str, identifiers: list[str], revision: str | None = None) 
     return 0
 
 
+_REPO_HELP = "対象リポジトリ。<owner>/<repo>形式。省略するとカレントディレクトリの作業ツリーのoriginを使う。"
+
+
+def _repository_of_cwd() -> str:
+    repository = resolve_repo_id(None).partition("/")[2]
+    print(f"対象: {repository}（作業ツリーから決めた）", file=sys.stderr)
+    return repository
+
+
 def build_parser(parent: argparse._SubParsersAction) -> None:
     review_audit = _atk_help.add_command(parent, "review-audit", **_atk_help.HELP["atk review-audit"])
     subcommands = _atk_help.add_subcommands(
@@ -494,12 +474,12 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
         show_help_when_missing=True,
     )
     list_parser = _atk_help.add_command(subcommands, "list", **_atk_help.HELP["atk review-audit list"])
-    list_parser.add_argument("--repo", required=True, help="対象リポジトリ。<owner>/<repo>形式で指定する。")
+    list_parser.add_argument("--repo", help=_REPO_HELP)
     list_parser.add_argument("--revision", help="このcommit SHAで有効なDependabot判定だけを列挙する。")
     pending_parser = _atk_help.add_command(subcommands, "pending", **_atk_help.HELP["atk review-audit pending"])
-    pending_parser.add_argument("--repo", required=True, help="対象リポジトリ。<owner>/<repo>形式で指定する。")
+    pending_parser.add_argument("--repo", help=_REPO_HELP)
     mark_parser = _atk_help.add_command(subcommands, "mark", **_atk_help.HELP["atk review-audit mark"])
-    mark_parser.add_argument("--repo", required=True, help="対象リポジトリ。<owner>/<repo>形式で指定する。")
+    mark_parser.add_argument("--repo", help=_REPO_HELP)
     mark_parser.add_argument("--revision", help="Dependabotの監査で確認したdefault_branchのcommit SHA。")
     mark_parser.add_argument(
         "identifiers",
@@ -509,6 +489,8 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
 
 
 def dispatch(args: argparse.Namespace) -> int:
+    if args.repo is None:
+        args.repo = _repository_of_cwd()
     if args.review_audit_subcommand == "list":
         return _list(args.repo, args.revision)
     if args.review_audit_subcommand == "pending":

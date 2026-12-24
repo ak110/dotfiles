@@ -322,9 +322,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "統合先を取り込み済みなら、先に実行する検証をproject_verificationで返す。"
         ),
     )
-    # `atk lane run`だけが使う。検査を続けて実行し、名前を読む担当がいない。  # pyfltr: allow-comment
     integrate_parser.add_argument("--omit-check-names", action="store_true", help=argparse.SUPPRESS)
-    # `atk lane run`だけが使う。取り込んだ候補を自身の検証に通すため、統合の中では取り込まない。  # pyfltr: allow-comment
+    # `atk lane run`だけが使う。取り込んだ候補を自身の検証に通すため、統合の中では取り込まない。
+    # pyfltr: allow-comment(判断の理由)
     integrate_parser.add_argument("--without-merge", action="store_true", help=argparse.SUPPRESS)
     integrate_parser.add_argument("--session-id", help="操作するセッション。省略すると実行環境から解決する。")
     integrate_parser.add_argument(
@@ -373,7 +373,6 @@ def _without_execution_conditions(value: object) -> object:
 
 
 def _with_verification_summary(result: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    """検査ごとの終了コードの行を、統合の結果の先頭に置く。  pyfltr: allow-comment"""
     lines = verification_summary(result)
     return {"verification_summary": lines, **result} if lines else result
 
@@ -468,7 +467,6 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
                 callers, target=target, discard=args.discard, force=force, reason=reason, early=args.early
             )
             if target is None:
-                # レーンの下位担当が残した試行も、同じ機会に試行の判定で回収する。  # pyfltr: allow-comment
                 result["trials"] = _trial_worktree.retry()
                 if args.repo is not None:
                     repo = args.repo.resolve()

@@ -22,7 +22,6 @@ import update_dotfiles
 
 def main() -> int:
     request = json.load(sys.stdin)
-    # ランナーの起動・importを除き、端末内の待機と子孫回収を計測する。
     started = time.monotonic()
     returncode, output, descendant_running = _run_in_terminal(request["timeout"], request["input_text"])
     elapsed = time.monotonic() - started
@@ -33,7 +32,6 @@ def main() -> int:
 
 
 def _run_in_terminal(timeout: float | None, input_text: str | None) -> tuple[int, str, bool]:
-    # xdistワーカーには受信スレッドがあるため、新しい単一スレッドプロセスだけがforkする。
     pid, terminal_fd = pty.fork()
     if pid == 0:
         returncode = 1
@@ -92,7 +90,6 @@ def _run_in_terminal(timeout: float | None, input_text: str | None) -> tuple[int
                     psutil.STATUS_DEAD,
                 )
     finally:
-        # forkptyが作成した専用セッションの子孫も回収する。pytestや他のテストはこの群に属さない。
         with contextlib.suppress(ProcessLookupError):
             os.killpg(pid, signal.SIGKILL)
         if status is None:

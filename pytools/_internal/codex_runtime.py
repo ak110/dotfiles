@@ -1,8 +1,5 @@
-"""導入済みのCodex公式実行体を選ぶ。
-
-補助入口からの非対話実行は、復旧用の中継を起動せずに公式の実行体に渡すため、
-起動管理（`pytools/codex_launcher.py`）が実行体を選ぶ処理は復旧用の依存（psutil・pydanticなど）を読み込まない。
-導入処理（`setup_codex_cli.py`）も同じ選択を使い、導入先と起動先の判定を1か所に保つ。
+"""補助入口からの非対話実行は、復旧用の中継を起動せずに公式の実行体に渡すため、起動管理（`pytools/codex_launcher.py`）が
+実行体を選ぶ処理は復旧用の依存（psutil・pydanticなど）を読み込まない。 pyfltr: allow-comment(判断の理由)
 """
 
 import errno
@@ -18,18 +15,16 @@ from pytools._internal import common
 
 
 def codex_home() -> Path:
-    """公式インストーラーと同じ実効CODEX_HOMEを返す。"""
+    """公式インストーラーと同じ実効CODEX_HOMEを返す。 pyfltr: allow-comment(判断の理由)"""
     value = os.environ.get("CODEX_HOME")
     return Path(value) if value else Path.home() / ".codex"
 
 
 def shared_daemon_environment(environment: Mapping[str, str] | None = None) -> dict[str, str]:
-    """共有の管理daemonを起動・再起動する子へ渡す完全な環境を返す。  pyfltr: allow-comment
-
-    daemonは後から接続する全ての会話のツールへ自分の環境を引き継ぐため、起動した会話だけの値
-    （委譲の印・所有者・会話ID）を共通層の`strip_conversation_context`と同じ名前で除く。
-    Codexのホーム・ロケール・プロキシなど他の値は残す。
+    """daemonは後から接続する全ての会話のツールへ自分の環境を引き継ぐため、起動した会話だけの値（委譲の印・所有者・会話
+    ID）を共通層の`strip_conversation_context`と同じ名前で除く。
     `run_subprocess`の`env_overrides`は元の環境へ足すため、除いた値が戻らないよう`env`に渡す。
+    pyfltr: allow-comment(判断の理由)
     """
     result = dict(os.environ if environment is None else environment)
     mcp_environment.strip_conversation_context(result)
@@ -41,7 +36,6 @@ def standalone_root() -> Path:
 
 
 def visible_bin_dir() -> Path:
-    """公式インストーラーが可視コマンドを置くディレクトリを返す。"""
     value = os.environ.get("CODEX_INSTALL_DIR")
     if value:
         return Path(value)
@@ -56,10 +50,6 @@ def wrapper_launchers() -> set[Path]:
 
 
 def find_standalone_launcher() -> Path | None:
-    """管理対象の公式パッケージのランチャーを返す。
-
-    公式インストーラーが導入済みのCodexの判定に使う`current/bin/codex`と`current/codex`を同じ順で確認する。
-    """
     if sys.platform == "win32":
         return _find_windows_standalone_launcher(standalone_root())
     current = standalone_root() / "current"
@@ -67,7 +57,6 @@ def find_standalone_launcher() -> Path | None:
 
 
 def _find_windows_standalone_launcher(root: Path) -> Path | None:
-    """指定した公式packageルートのcurrentから検証済み実体を選ぶ。"""
     current = root / "current"
     try:
         try:
@@ -77,7 +66,6 @@ def _find_windows_standalone_launcher(root: Path) -> Path | None:
                 raise
             stored = None
         if stored is None:
-            # 旧公式配置はcurrent自体が通常ディレクトリで、直下にも本体を置く。
             if not stat.S_ISDIR(current.lstat().st_mode):
                 return None
             current = current.resolve(strict=True)
@@ -114,7 +102,6 @@ def _find_windows_standalone_launcher(root: Path) -> Path | None:
 
 
 def _find_visible_windows_launcher() -> Path | None:
-    """可視binの格納先を公式packageのcurrentと照合し、別設定ホームからも選ぶ。"""
     visible = visible_bin_dir()
     try:
         stored = visible.readlink()
@@ -124,7 +111,6 @@ def _find_visible_windows_launcher() -> Path | None:
         return None
     try:
         target = stored if stored.is_absolute() else visible.parent / stored
-        # 任意PATHや単なるexeの存在を信頼せず、公式配置とactive currentの両方を要求する。
         for root in target.parents:
             if root.name.lower() != "standalone" or root.parent.name.lower() != "packages":
                 continue
@@ -147,7 +133,6 @@ def _find_visible_windows_launcher() -> Path | None:
 
 
 def find_runtime_launcher(*, windows: bool) -> Path | None:
-    """Windowsでは所有currentの実体、POSIXでは既存のnative参照を選ぶ。"""
     if windows:
         return find_standalone_launcher() or _find_visible_windows_launcher()
     wrappers = wrapper_launchers()

@@ -48,7 +48,6 @@ def test_collect_reports_unresolved_delegation(
 
 
 def test_collect_reports_unresolved_event_msg_delegation(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """Codexのitem_completedから識別子を得られない場合は未確認範囲を返す。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -188,7 +187,6 @@ def test_stats_does_not_discover_session_from_claude_plugin_kill_tool_call(
     tmp_path: pathlib.Path,
     capsys,
 ) -> None:
-    """Claude transcriptの`kill`入力は新しい委譲先の発見元にしない。"""
     session_id = "claude-session-kill-11111111"
     transcript = _write_transcript(
         tmp_path,
@@ -223,7 +221,6 @@ def test_stats_recursively_discovers_native_subagent_activity_without_cycles(
     monkeypatch,
     capsys,
 ) -> None:
-    """native `SubAgentActivity`の子孫を重複なく再帰集計し、循環参照で停止しない。"""
     root_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     child_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
     grandchild_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"

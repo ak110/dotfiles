@@ -18,10 +18,6 @@ CODEX_ROLLOUT_PREFIX = "rollout-"
 
 
 def stop_log_path(session_id: str) -> pathlib.Path:
-    """Stop hookの判定根拠の常時ログのパスを返す。  pyfltr: allow-comment
-
-    書き込みはStop hook（`_hooks/stop_session.py`）が行い、振り返りの失敗報告が同じパスから読む。
-    """
     return pathlib.Path(tempfile.gettempdir()) / f"claude-agent-toolkit-stop-{session_id}.log"
 
 
@@ -47,7 +43,8 @@ def payg_record_paths(
 ) -> Iterable[tuple[str, pathlib.Path]]:
     if engine == "claude":
         projects = (claude_home if claude_home is not None else host_homes.claude_config_dir()) / "projects"
-        # 登録簿にあるのは親の会話だけなので、サブエージェントの記録は親の会話IDで返す。  pyfltr: allow-comment
+        # 登録簿にあるのは親の会話だけなので、サブエージェントの記録は親の会話IDで返す。
+        # pyfltr: allow-comment(判断の理由)
         patterns = ("*/*.jsonl", f"*/*/{SUBAGENT_DIRECTORY}/*.jsonl")
         return (
             (path.parent.parent.name if is_subagent_record(path) else path.stem, path)
@@ -63,26 +60,16 @@ def payg_record_paths(
 
 
 RECORD_ENGINES: frozenset[str] = frozenset({"claude", "codex", "agy", "opencode"})
-"""記録を探索できる実行系の名前。"""
 
 _SESSION_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 
 
 _CODEX_AGENT_PATH = re.compile(r"/root(?:/[A-Za-z0-9_.-]+)+")
-"""Codexの組み込み委譲`spawn_agent`が起動結果の`task_name`として返すagentのパス（例: `/root/reader_review`）。"""
 
 
 def is_launch_identifier(value: object) -> bool:
-    """規範が認める起動手段が起動結果として返す識別子を受理する。
-
-    受理する形式と、それを返す起動手段は次のとおり。形式は各起動手段で実際に観測した値から定める。
-
-    - UUID: `agents_server`の`start`が返す`session_id`
-    - `ses_`付き英数字列: OpenCode backendが返す`session_id`
-    - 16進列と`agent-`付き16進列: Claude Codeの`Agent`ツールが返すagent ID
-    - `/root`で始まり`/`区切りの空でない名前を続けるパス: Codexの組み込み委譲`spawn_agent`が返す`task_name`
-
-    任意の名前（`label`など）、`/root`で始まらないパス、空の区間を含むパスは、起動結果と取り違えないよう拒否する。
+    """任意の名前（`label`など）、`/root`で始まらないパス、空の区間を含むパスは、起動結果と取り違えないよう拒否する。
+    pyfltr: allow-comment(判断の理由)
     """
     if not isinstance(value, str):
         return False
@@ -107,17 +94,6 @@ def find_session_record(
     claude_home: pathlib.Path | None = None,
     state_root: pathlib.Path | None = None,
 ) -> SessionRecord | None:
-    """記録をClaude Codeの親・サブエージェント、Codex、Antigravityの順に探す。
-
-    Args:
-        session_id: 委譲先のsession識別子。英数字・`_`・`-`以外を含む場合は探索しない。
-        codex_home: Codexの記録の保存先。省略時は空でない`CODEX_HOME`、`~/.codex`の順で決める。
-        claude_home: Claudeの設定root。省略時はホスト共通の解決結果を使う。
-        state_root: turn型CLIのログがある状態root。省略時は通常の状態ディレクトリを使う。
-
-    Returns:
-        最初に一致した実行系とその全候補。一致がない場合は`None`。
-    """
     if _SESSION_ID_PATTERN.fullmatch(session_id) is None:
         return None
     claude_paths = find_claude_records(session_id, claude_home=claude_home)
@@ -130,11 +106,6 @@ def find_session_record(
 
 
 def find_claude_records(session_id: str, *, claude_home: pathlib.Path | None = None) -> tuple[pathlib.Path, ...]:
-    """Claude Codeの親会話の記録を全projectから、なければサブエージェントの記録をproject名の順で返す。
-
-    `find_session_record`のうちClaude Codeの部分だけを行う。Claude Codeの記録だけを使う呼び出しは、
-    一致しない場合に続くCodexの全ロールアウトの列挙を省ける。
-    """
     if _SESSION_ID_PATTERN.fullmatch(session_id) is None:
         return ()
     claude_projects = (claude_home if claude_home is not None else host_homes.claude_config_dir()) / "projects"
@@ -159,7 +130,6 @@ def antigravity_record(session_id: str) -> pathlib.Path | None:
 
 
 def _find_agy_or_opencode_record(session_id: str, state_root: pathlib.Path | None) -> SessionRecord | None:
-    """AntigravityとOpenCodeの記録を`find_session_record`と同じ順で探す。識別子の検査は呼出側が済ませている。"""
     if (record := antigravity_record(session_id)) is not None:
         return SessionRecord("agy", (record,))
     for engine in ("agy", "opencode"):
@@ -173,14 +143,8 @@ def _find_agy_or_opencode_record(session_id: str, state_root: pathlib.Path | Non
 
 
 class RecordLocator:
-    """多数の識別子を続けて探す呼び出し向けに、保存先の一覧を1回だけ読み`find_session_record`と同じ結果を返す。
-
-    子孫の多い記録の推定費用は数十件の委譲先を解決する。1件ごとにClaude Codeの全projectとCodexの全ロールアウトを
-    列挙すると、解決だけで数秒かかる。一覧は最初の解決時に読み、同じ探索の間だけ使う。
-    UUIDv7のCodexのthread IDは`find_codex_records`と同じく作成日の日付ディレクトリだけを探し、Codexの一覧は読まない。
-    一覧にない識別子は、先にAntigravityとOpenCodeの記録を探し、なければ`find_session_record`へ委ねる
-    （一覧の後に作られた記録とサブエージェント）。識別子は実行系をまたいで一意であるため、探す順を変えても結果は同じである。
-    Antigravityの委譲先を数十件持つ家族で、1件ごとにClaude CodeとCodexの保存先を走査し直さないためである。
+    """1件ごとにClaude Codeの全projectとCodexの全ロールアウトを列挙すると、解決だけで数秒かかる。
+    pyfltr: allow-comment(判断の理由)
     """
 
     def __init__(
@@ -227,7 +191,6 @@ class RecordLocator:
         return found
 
     def index_codex(self) -> set[str]:
-        """配置の変化を呼出側が検査する一括集計では、UUIDv7も含めて一覧を共有する。  pyfltr: allow-comment"""
         home = self._codex_home if self._codex_home is not None else host_homes.codex_home()
         self._codex = self._codex_records(home)
         self._bulk_codex = True
@@ -253,7 +216,6 @@ class RecordLocator:
         found: dict[str, list[pathlib.Path]] = {}
         for path in sorted(codex_rollouts(codex_home)):
             session_id = codex_session_id(path)
-            # `find_codex_records`の検索パターン（`rollout-*-<thread-id>.jsonl`）に一致する記録だけを数える。
             if path.name.endswith(f"-{session_id}{RECORD_SUFFIX}") and path.is_file():
                 found.setdefault(session_id, []).append(path)
         return found
@@ -279,14 +241,6 @@ def agy_session_records(gemini_home: pathlib.Path) -> tuple[pathlib.Path, ...]:
 
 
 def find_codex_records(session_id: str, *, codex_home: pathlib.Path | None = None) -> tuple[pathlib.Path, ...]:
-    """Codexのthread IDに一致するロールアウト記録をファイル名順で返す。
-
-    UUIDv7のthread IDは、作成日の前後1日の日付ディレクトリで見つかればその記録だけを返し、全期間を列挙しない。
-
-    Args:
-        session_id: Codexのthread ID。英数字・`_`・`-`以外を含む場合は探索しない。
-        codex_home: Codexの記録の保存先。省略時は空でない`CODEX_HOME`、`~/.codex`の順で決める。
-    """
     if _SESSION_ID_PATTERN.fullmatch(session_id) is None:
         return ()
     sessions, archive = codex_record_roots(codex_home if codex_home is not None else host_homes.codex_home())
@@ -304,7 +258,6 @@ def has_archived_codex_record(session_id: str) -> bool:
 
 
 def find_codex_rollout_copies(session_id: str, name: str, *, codex_home: pathlib.Path) -> tuple[pathlib.Path, ...]:
-    """移動先が一意か判定するため、優先順で打ち切らず両方の保存先を探す。 pyfltr: allow-comment"""
     if (
         _SESSION_ID_PATTERN.fullmatch(session_id) is None
         or pathlib.Path(name).name != name
@@ -318,10 +271,8 @@ def find_codex_rollout_copies(session_id: str, name: str, *, codex_home: pathlib
 
 
 def moved_codex_record(path: pathlib.Path, codex_home: pathlib.Path) -> pathlib.Path | None:
-    """読めなかったロールアウト記録の、`sessions`と`archived_sessions`の間の現在の所在を返す。  pyfltr: allow-comment
-
-    Codexはthreadのアーカイブと解除で記録をファイル名を保ったまま両方の保存先の間で移す。
-    探す間に元の場所へ戻っていれば元のパスを返す。所在がないか一意でなければ`None`を返す。
+    """Codexはthreadのアーカイブと解除で記録をファイル名を保ったまま両方の保存先の間で移す。
+    pyfltr: allow-comment(外部制約)
     """
     found = find_codex_rollout_copies(codex_session_id(path), path.name, codex_home=codex_home)
     return found[0] if len(found) == 1 else None
@@ -333,11 +284,7 @@ _MOVED_RECORD_ATTEMPTS = 3
 def read_codex_record[T](
     path: pathlib.Path, codex_home: pathlib.Path, read: Callable[[pathlib.Path], T]
 ) -> tuple[pathlib.Path, T]:
-    """Codexのロールアウト記録を読み、読んだパスと結果を返す。元のパスになければ移動先を読む。  pyfltr: allow-comment
-
-    アーカイブと解除は記録を保存先の間で移し、移動先を探す間にも戻り得る。
-    このため元のパスと移動先を数回読み直し、すべて見つからないときだけ`FileNotFoundError`を送出する。
-    """
+    """アーカイブと解除は記録を保存先の間で移し、移動先を探す間にも戻り得る。 pyfltr: allow-comment(外部制約)"""
     for _ in range(_MOVED_RECORD_ATTEMPTS):
         try:
             return path, read(path)
@@ -357,10 +304,10 @@ def _codex_rollout_name(session_id: str) -> str:
 
 
 def codex_thread_directories(sessions: pathlib.Path, session_id: str) -> tuple[pathlib.Path, ...] | None:
-    """UUIDv7のthread IDから、作成時刻のUTC日付と前後1日の日付ディレクトリを返す。UUIDv7でなければ`None`を返す。
-
-    Codexは記録をthread作成時のローカル日付のディレクトリ（`sessions/YYYY/MM/DD`）へ置き、resumeでも同じファイルへ追記する。
+    """Codexは記録をthread作成時のローカル日付のディレクトリ（`sessions/YYYY/MM/DD`）へ置き、resumeでも同じファ
+    イルへ追記する。
     ローカル日付はUTC日付の前後1日に収まるため、3日分ですべてのタイムゾーンを含む。
+    pyfltr: allow-comment(外部制約)
     """
     try:
         value = uuid.UUID(session_id)

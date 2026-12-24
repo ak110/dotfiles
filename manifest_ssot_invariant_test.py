@@ -1,11 +1,3 @@
-"""Claude Code向けmanifestの定義元間でSSOTの整合性を確かめる。
-
-version / description / nameを各プラグインの`.claude-plugin/plugin.json`と
-`.claude-plugin/marketplace.json`の2箇所で重複管理しているため、
-片方だけ更新したために変更が配布されない事態を防ぐ。
-Codex向け派生manifestは`scripts/sync_codex_plugin_manifests.py`が検証する。
-"""
-
 import json
 import pathlib
 
@@ -24,7 +16,6 @@ def test_plugin_manifest_matches_marketplace(plugin_name: str) -> None:
     assert len(entries) == 1, f"marketplace.json に {plugin_manifest['name']} のエントリが 1 件ではない"
     entry = entries[0]
 
-    # 不一致が出たら両側のversion・description・nameを揃える。
     assert entry["version"] == plugin_manifest["version"], (
         f"version 不一致: plugin.json={plugin_manifest['version']} marketplace.json={entry['version']}"
     )

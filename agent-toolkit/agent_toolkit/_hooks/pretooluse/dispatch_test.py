@@ -1,5 +1,3 @@
-"""dispatchの契約テスト。"""
-
 import io
 import json
 import pathlib
@@ -286,7 +284,6 @@ def test_host_decision_controls_actual_local_model_save(tmp_path, monkeypatch, c
 @pytest.mark.parametrize("host", ["claude-code", "codex"])
 @pytest.mark.parametrize("tool_name", sorted(agent_checks.AGENTS_SERVER_HOOK_TOOL_NAMES))
 def test_agents_server_pass_uses_host_output_contract(tmp_path: pathlib.Path, host: str, tool_name: str) -> None:
-    """全agents_server通過の生成箇所が、ホスト別の公開hook契約へ到達する。"""
     _write_session_state(
         tmp_path,
         "host-pass",

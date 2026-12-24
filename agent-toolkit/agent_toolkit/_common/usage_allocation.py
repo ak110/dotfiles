@@ -19,7 +19,6 @@ type Stage = Literal["orchestrate", "execute", "review", "review_fast", "chores"
 
 
 class _Record(pydantic.BaseModel):
-    # 以前の版が保存した、撤去した欄は読み捨てる。  pyfltr: allow-comment
     model_config = pydantic.ConfigDict(frozen=True, extra="ignore", strict=True, revalidate_instances="always")
 
 
@@ -95,11 +94,9 @@ class Candidate(_Record):
 
 
 class ResetHold(_Record):
-    """Codexのリセット権を温存する判断。同じアカウントの同じ週窓の間、上限に届いても自動では使わない。  pyfltr: allow-comment
-
-    担当は温存するかだけを選び、アカウントと週窓は保存するコマンドが今の観測から埋める。
-    温存をやめる時刻は持たない。時刻で解けると、週枠が上限のまま見直しより先に起動前の自動消費が走るためである。
-    週窓の切り替わり（解除予定の変化）と、温存を含まない新しい判断の保存で解ける。
+    """温存をやめる時刻は持たない。
+    時刻で解けると、週枠が上限のまま見直しより先に起動前の自動消費が走るためである。
+    pyfltr: allow-comment(判断の理由)
     """
 
     account: Identifier
@@ -117,7 +114,6 @@ class LimitPolicy(_Record):
     )
     continue_with: Literal["connection", "candidate"] | None = pydantic.Field(
         default=None,
-        # pyfltr: allow-comment 指定が無い時は欄を出力せず、この欄を知らない旧世代も保存済みの判断を読めるようにする。
         exclude_if=lambda value: value is None,
         description=(
             "待たない上限で先に試す続け方。connectionは同じ会話を別の許可済み接続（従量課金は週予算の内）で続け、"
@@ -143,7 +139,6 @@ class LimitPolicy(_Record):
 
 
 NO_REVIEW_TIME = 4_102_444_800.0
-"""見直す時刻を指定しない判断の`next_review_at`。以前の版も読めるよう、欄を省かず遠い時刻を保存する。  pyfltr: allow-comment"""
 
 
 class Decision(_Record):
@@ -155,7 +150,6 @@ class Decision(_Record):
     candidates: tuple[Candidate, ...] = ()
     reset_hold: ResetHold | None = pydantic.Field(
         default=None,
-        # pyfltr: allow-comment 温存が無い時は欄を出力せず、この欄を知らない旧世代も保存済みの判断を読めるようにする。
         exclude_if=lambda value: value is None,
     )
     limits: tuple[LimitPolicy, ...] = pydantic.Field(
@@ -203,18 +197,12 @@ class Snapshot(_Record):
 
 
 _PACE_POINTS = 15.0
-"""週以上の枠の使用率が、経過に見合う値から判断の時よりこれだけずれたら見直す。  pyfltr: allow-comment
-
-2026-12-22から24日の記録へ当てると、使っている週の枠1つで1日に0〜1回になる。5ポイントでは2〜3回だった。
-"""
 
 
 class WindowMaterial(_Record):
     resets_at: pydantic.FiniteFloat | None = None
-    """週以上の枠の解除予定。未使用の枠は観測のたびに先へ動くため`None`にする。  pyfltr: allow-comment"""
     exhausted: bool = False
     pace: pydantic.FiniteFloat | None = None
-    """使用率から、枠の経過の割合を引いた値（ポイント）。  pyfltr: allow-comment"""
 
     def differs(self, now: WindowMaterial) -> bool:
         if self.exhausted != now.exhausted:
@@ -227,17 +215,11 @@ class WindowMaterial(_Record):
 
 
 class Materials(_Record):
-    """見直しを始めるかを決める値。通常の利用で動き続ける値は含めない。  pyfltr: allow-comment
-
-    観測できなかった項目は`None`にし、比べる時に飛ばす。
-    """
-
     at: pydantic.FiniteFloat
     facts: dict[str, str | None] = {}
     windows: dict[str, WindowMaterial] = {}
 
     def changes(self, now: Materials) -> tuple[str, ...]:
-        """この材料で判断した後に変わった項目の名前を返す。  pyfltr: allow-comment"""
         facts = [
             name
             for name, value in now.facts.items()
@@ -251,7 +233,6 @@ class Materials(_Record):
         return (*facts, *windows)
 
     def over(self, previous: Materials | None) -> Materials:
-        """観測できなかった項目を、前の値で補う。  pyfltr: allow-comment"""
         if previous is None:
             return self
         seen = {name: value for name, value in self.facts.items() if value is not None}
@@ -259,7 +240,6 @@ class Materials(_Record):
 
 
 def failure_excerpt(reason: str) -> str:
-    """見直しの失敗の理由を、通知と画面に出せる形（秘匿値を伏せた200字まで）にする。  pyfltr: allow-comment"""
     return diagnostic_redaction.diagnostic_excerpt(reason, prefix_chars=_FAILURE_REASON_CHARS, collapse_whitespace=True)
 
 
@@ -271,17 +251,16 @@ class ReviewFailure(_Record):
 
 class ReviewState(_Record):
     materials: Materials | None = None
-    """最後に始めた見直しか、最後に保存した判断が読んだ材料。同じ材料では見直しを始めない。  pyfltr: allow-comment"""
     process: str | None = None
     failure: ReviewFailure | None = None
     read_id: str | None = None
-    """最後の判断の温存を決めた読み取り。同じ読み取りからの保存し直しを、別の判断と区別する。  pyfltr: allow-comment
+    """最後の判断の温存を決めた読み取り。同じ読み取りからの保存し直しを、別の判断と区別する。
 
     以前の版は`allocation_state`の知らない欄を拒むため、以前の版が読まないこの表に置く。
+    pyfltr: allow-comment(判断の理由)
     """
 
     def observed(self, alive: Callable[[str], bool]) -> ReviewState:
-        """プロセスが途中で止まった見直しを、失敗として返す。  pyfltr: allow-comment"""
         if self.process is None or alive(self.process):
             return self
         at = self.materials.at if self.materials is not None else 0.0
@@ -367,10 +346,6 @@ class Store:
             yield db
 
     def begin_review(self, current: Materials, process: str, alive: Callable[[str], bool]) -> bool:
-        """見直しが動いておらず、材料が変わっていれば、この材料で始めたと記録する。  pyfltr: allow-comment
-
-        途中で止まっても、同じ材料では始め直さない。
-        """
         with self._writing() as db:
             review = _read_review(db, self._environment).observed(alive)
             if review.process is not None:
@@ -418,7 +393,6 @@ class Store:
             else:
                 rows.append(observation)
             _write(db, self._environment, current.model_copy(update={"observations": tuple(rows)}))
-            # 接続の世代交代と確定を直列化する。外側の自動COMMITまで保留しない。  pyfltr: allow-comment
             with commit_guard() as current_generation:
                 if current_generation:
                     db.commit()
@@ -462,11 +436,6 @@ class Store:
         read_id: str | None = None,
         materials: Materials | None = None,
     ) -> SavedDecision:
-        """判断を保存する。判断の間に材料が変わっていても断らず、次の見直しの契機に残す。  pyfltr: allow-comment
-
-        `base`は判断の材料を読んだ時の版、`read_id`はその読み取りの識別子、`materials`はその材料。
-        読んだ後に別の読み取りからの判断が保存されていたら、リセット権を温存するかは、後の判断を残す。
-        """
         decision = Decision.model_validate(decision)
         with self._writing() as db:
             snapshot = _read(db, self._environment).snapshot

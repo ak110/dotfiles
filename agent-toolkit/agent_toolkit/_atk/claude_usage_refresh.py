@@ -1,5 +1,3 @@
-"""Claudeの利用枠を`/usage`で取得し、同じ接続の同時の取得を1回にまとめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -61,7 +59,7 @@ def _claude_identity(
 
 
 def claude_account_key(profile: Mapping[str, Any]) -> str:
-    # pyfltr: allow-comment 設定ディレクトリを含めず、別のホストの同じアカウントと同じ鍵にする。
+    # 設定ディレクトリを含めず、別のホストの同じアカウントと同じ鍵にする。 pyfltr: allow-comment(判断の理由)
     return hashlib.sha256(
         json.dumps(["claude-account", profile.get("email"), profile.get("organization")]).encode()
     ).hexdigest()

@@ -1,10 +1,5 @@
-"""途中の本文の送り方を案内する。  pyfltr: allow-comment
-
-端末modの送達の案内が記録にある会話では、ツール呼び出しより前に通常本文を置いた場合と、
-通常本文だけの応答の後、ユーザーの発話がないままツール呼び出しが続いた場合に通知する。
-最後の回答は、途中の送達の有無や成否に関係なく通常本文で書ける。
-
-委譲先での実行可否: ユーザーへ送達するメインだけを対象とし、サブエージェントと委譲先、`send_to_user`のないCodexは判定しない。
+"""委譲先での実行可否: ユーザーへ送達するメインだけを対象とし、サブエージェントと委譲先、`send_to_user`のない
+Codexは判定しない。 pyfltr: allow-comment(実行時に参照)
 """
 
 import json
@@ -262,11 +257,6 @@ def _unconfirmed_scope_attempt(entries: list[dict]) -> str | None:
 
 
 def _awaits_answer(filenames: list[str]) -> bool:
-    """監視中のUWIに回答待ちがあるかを返す。報告だけを監視している会話を回答待ちと案内しない。
-
-    読めない項目は回答待ちとして扱い、案内を落とさない。
-    pyfltr: allow-comment
-    """
     if not filenames:
         return False
     root = uwi_scan.private_notes_root()

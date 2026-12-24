@@ -1,5 +1,3 @@
-"""codex_plugin_manifestsの基本動作の試験。"""
-
 import json
 import os
 import subprocess
@@ -285,7 +283,6 @@ def test_failed_rename_diagnosis_keeps_original_error(
 
 @pytest.mark.windows
 def test_published_release_is_never_rewritten(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # 参照先の分からない会話を置き、置き換えた版を残させる。  pyfltr: allow-comment
     unknown = claude_plugin_references.ReferencingProcess(1, "不明 (pid 1)", claude=True, values=(), complete=False)
     monkeypatch.setattr(claude_plugin_references, "scan", lambda: (unknown,))
     assert _install(manifest_root)
@@ -328,7 +325,6 @@ def test_replaced_release_is_kept_only_while_claude_or_referencing_process_runs(
     claude = tmp_path / "bin/claude"
     claude.parent.mkdir()
     claude.symlink_to(sys.executable)
-    # 旧版で始まりMCPサーバーが止まった会話と、旧版のパスを起動引数に持つプロセスを置く。  pyfltr: allow-comment
     session = _waiting_process([str(claude)])
     user = _waiting_process([sys.executable, str(first / "agent-toolkit"), str(legacy)])
     _scan_only(monkeypatch, {session.pid, user.pid})
@@ -415,7 +411,6 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
 
 
 def _scan_only(monkeypatch: pytest.MonkeyPatch, pids: set[int]) -> None:
-    # 試験を実行するホストの会話を除き、試験が起動したプロセスだけを走査結果に残す。  pyfltr: allow-comment
     scan = claude_plugin_references.scan
     monkeypatch.setattr(claude_plugin_references, "scan", lambda: tuple(item for item in scan() if item.pid in pids))
 
@@ -436,7 +431,6 @@ def _tree(root: Path) -> dict[str, bytes]:
 
 
 def test_basics_outputs_are_generated_without_claude_dependencies(manifest_root: Path) -> None:
-    """basicsはskillsだけを持つAgent Plugins/Codex manifestへ投影する。"""
     basics = _basics_plugin_data()
     (manifest_root / subject.BASICS_PLUGIN_SOURCE).parent.mkdir(parents=True, exist_ok=True)
     (manifest_root / subject.BASICS_PLUGIN_SOURCE).write_text(json.dumps(basics), encoding="utf-8")
@@ -656,7 +650,6 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
 
 
 def test_sync_ignores_tracked_file_deleted_from_worktree(manifest_root: Path) -> None:
-    """commit前の追跡ファイル削除をCodex pluginの原本集合から除く。"""
     deleted = manifest_root / "agent-toolkit/deleted.md"
     deleted.write_text("deleted\n", encoding="utf-8")
     subprocess.run(["git", "add", "agent-toolkit/deleted.md"], cwd=manifest_root, check=True)
@@ -667,7 +660,6 @@ def test_sync_ignores_tracked_file_deleted_from_worktree(manifest_root: Path) ->
 
 
 def test_sync_includes_readme_and_license(manifest_root: Path) -> None:
-    """既存の原本列挙で導入文書・ライセンスをCodex配布物へ同梱し、更新にも追随する。"""
     originals = {"README.md": "# toolkit\n\n[ライセンス](LICENSE)\n", "LICENSE": "MIT toolkit\n"}
     for name, body in originals.items():
         (manifest_root / "agent-toolkit" / name).write_text(body, encoding="utf-8")
@@ -779,7 +771,6 @@ def test_install_publishes_published_head_while_head_is_ahead(manifest_root: Pat
     assert subject.sync_install(manifest_root).held_commits == 0
     assert subject.local_release(manifest_root) != expected_release
     _git(manifest_root, "branch", "-f", "upstream", published)
-    # 元commitを読めない配布物は、追跡先が公開OIDと一致する時だけ公開OIDから作り直す。  pyfltr: allow-comment
     (manifest_root / subject.LOCAL_MARKETPLACE / "published-source.json").unlink()
 
     result = subject.sync_install(manifest_root, published_head=published)
@@ -834,7 +825,6 @@ def test_install_keeps_release_newer_than_published_head(manifest_root: Path) ->
     assert catalog.read_bytes() == catalog_bytes
     assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "新しい公開"
 
-    # 元commitの記録が無い配布物は新旧を比べられないため、追跡先が先へ進んでいれば作り直さない。  pyfltr: allow-comment
     (manifest_root / subject.LOCAL_MARKETPLACE / "published-source.json").unlink()
     unknown = subject.sync_install(manifest_root, published_head=stale)
     assert unknown.kept_reason is not None
@@ -867,7 +857,6 @@ def test_install_publishes_published_head_newer_than_release(manifest_root: Path
     assert version == f"1.2.3.{_commit_count(manifest_root, published)}"
     assert _rev(manifest_root, "HEAD") == head
 
-    # 同じ公開OIDでの再実行は、記録した元commitと一致するので配布物を保つ。  pyfltr: allow-comment
     assert subject.sync_install(manifest_root, published_head=published).kept_reason is None
     assert subject.local_release(manifest_root) == release
 
@@ -876,7 +865,6 @@ def test_install_publishes_published_head_newer_than_release(manifest_root: Path
 def test_install_publishes_one_commit_while_another_process_merges(
     manifest_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """gitはファイルを書いてからHEADを動かす。その間に公開しても、配布物に新旧を混ぜない。  pyfltr: allow-comment"""
     sources = [manifest_root / "agent-toolkit" / name for name in ("a_first.txt", "z_last.txt")]
     for source in sources:
         source.write_text("旧", encoding="utf-8")

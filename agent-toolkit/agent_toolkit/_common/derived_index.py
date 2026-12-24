@@ -17,9 +17,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 
 _INDEX_VERSION = 2
 _RECENT_NS = 2_000_000_000
-"""これより新しい更新時刻のファイルは、派生値を保存せず次回も解析する（ナノ秒）。"""
 _PROGRESS_SECONDS = 10
-"""解析が続く間、途中の結果を保存する間隔。時間の上限で打ち切られても、次の実行が続きから解析する。  pyfltr: allow-comment"""
 _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _IMPORT_PREFIXES = tuple(f"{lazy}{keyword} agent_toolkit" for lazy in ("", "lazy ") for keyword in ("from", "import"))
 
@@ -29,7 +27,6 @@ def identity(stat: os.stat_result) -> list[int]:
 
 
 def executable_tree(source: bytes) -> ast.Module:
-    """記録の抽出が参照しないコメント、位置、文書文字列を版の比較から除く。  pyfltr: allow-comment"""
     tree = ast.parse(source)
     for node in ast.walk(tree):
         if (

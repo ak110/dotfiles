@@ -67,7 +67,6 @@ _SAVED = "/cache/atk-output-example/output.txt"
     ],
 )
 def test_bundle_classifies_executed_processing_only(tmp_path: pathlib.Path, capsys, tool, command, expected) -> None:
-    """同じ語形を入力の実行位置と文字列位置へ置き、元の呼び出し単位を保持する。"""
     entry = {
         "type": "assistant",
         "message": {
@@ -218,7 +217,6 @@ def test_shell_execution_roles_reach_public_queries(tmp_path, capsys, argv, visi
 def test_compound_shell_self_calls_keep_quoted_data_visible(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], runtime: str, command: str, visible: bool
 ) -> None:
-    """外側の実自己呼出しを除き、本文・位置引数の引用データは保持する。"""
     output = "warning: probe-visible"
     if runtime == "claude":
         entries = [

@@ -1,16 +1,3 @@
-"""フック・CLI・管理サービスの仕事量を、時間に左右されない回数で数える性能回帰検査の計測部。
-
-数えるのは、ファイルを開いた回数（`/proc`以外）、ディレクトリの列挙の回数と列挙した項目数、子プロセスの生成の回数と、
-Linuxの`/proc`のうち自プロセス以外（ホスト全体の走査）を開いた回数・列挙した回数である。
-自プロセスの`/proc/self`の読み取りはスレッド数で揺れるため、別プロセスの入口では数えず、同じプロセス内の操作では記録だけする。Pythonの監査フック（`sys.addaudithook`）で数えるので、
-ホストの負荷や速さに左右されず、同じ入力なら同じ値になる。時間は参考として別に記録する。
-
-別プロセスの入口は、`sitecustomize`を置いたディレクトリを`PYTHONPATH`の先頭へ足して起動し、
-起動されたPythonのプロセスごとに数えた結果をファイルへ書かせて合計する。子のPythonにも同じ環境が届けば数え、
-届かない子（`PYTHONPATH`を外す起動やPython以外のプログラム）は、親が生成した回数としてだけ数える。
-同じプロセス内の操作（管理サービスの起動・イベントなど）は`work_scenarios.py`を別プロセスで起動して数える。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -23,13 +10,10 @@ import time
 from collections.abc import Mapping, Sequence
 
 COUNT_KEYS = ("open", "open_import", "open_proc", "list", "list_import", "list_proc", "list_entries", "spawn")
-"""監査フックで数える、時間とホストの負荷に左右されない仕事量の項目。"""
 
 _ENVIRONMENT_KEYS = ("open_import", "list_import")
-"""件数ではなく実行環境（`.pyc`の有無など）で決まる項目。基点との比較だけに使う。  pyfltr: allow-comment"""
 
 PROBE_DIR_ENV = "AGENT_TOOLKIT_WORK_PROBE_DIR"
-"""数えた結果を書くディレクトリ。設定された時だけ`sitecustomize`が監査フックを入れる。"""
 
 _SITECUSTOMIZE = """
 import os as _os
@@ -138,8 +122,6 @@ if _os.environ.get("{env}"):
 
 @dataclasses.dataclass(frozen=True)
 class Work:
-    """1回の入口の実行で数えた仕事量。`processes`は数えられたPythonのプロセス数。"""
-
     open: int
     open_import: int
     open_proc: int
@@ -152,12 +134,11 @@ class Work:
     seconds: float
 
     def counts(self) -> dict[str, int]:
-        """時間に左右されない仕事量。起動されたPythonのプロセス数（子孫の生成）を含む。"""
         return {key: getattr(self, key) for key in (*COUNT_KEYS, "processes")}
 
 
 class MissingMeasurement(AssertionError):
-    """入口が数えた結果を残さなかった。必須の測定の欠落として不合格にする。"""
+    pass
 
 
 def _sitecustomize(directory: pathlib.Path) -> pathlib.Path:
@@ -177,7 +158,6 @@ def run(
     timeout: float = 120,
     expect_returncode: int | None = 0,
 ) -> Work:
-    """入口を別プロセスで起動し、生成されたPythonのプロセス全体の仕事量を合計する。"""
     output = workdir / f"probe-{time.monotonic_ns()}"
     output.mkdir(parents=True)
     site = _sitecustomize(workdir)
@@ -216,35 +196,21 @@ class Verdict:
 
 
 Series = Mapping[int, Mapping[str, float]]
-"""規模（件数）ごとの仕事量。"""
 
 _BYTE_SLACK = 4096
 _ENVIRONMENT_RATIO = 3.0
-"""基点との比較で`_ENVIRONMENT_KEYS`に許す倍率。  pyfltr: allow-comment
-
-`.pyc`を作り直した実行では、importの`open`が約2.3倍になる（2026-12-08の模擬で582回が1332回）。
-これを許しつつ、読み込むモジュールが大きく増える退行は止める。
-"""
 _STRICT = ("spawn", "processes", "list_proc")
-"""基点より1つでも増えたら止める項目。子孫の生成とホスト全体のプロセスの走査（`/proc`直下などの列挙）。"""
 
 
 def _slack(key: str, slack: int) -> float:
-    """項目ごとの許容差。バイト数は書式の小さな揺れを許し、回数は`slack`回までを許す。"""
     return _BYTE_SLACK if key.endswith("_bytes") else slack
 
 
 def _judged(row: Mapping[str, float]) -> list[str]:
-    """判定に使う決定的な項目。CPU時間とI/O回数は参考値として記録だけする。"""
     return [key for key in row if key in COUNT_KEYS or key in ("processes", "read_bytes", "write_bytes")]
 
 
 def judge_constant(series: Series, *, slack: int = 2, allow: Sequence[str] = ()) -> Verdict:
-    """無関係な件数を増やしても仕事量が増えないこと（全件の走査・子の生成の混入がないこと）を判定する。
-
-    `slack`は、件数と無関係に揺れうる小さな差（一時ファイルの名前の衝突回避など）を許す回数である。
-    `allow`は、入口の機能に必要で件数に比例してよい項目（期限の候補を探すディレクトリ1つの列挙など）である。
-    """
     sizes = sorted(series)
     smallest, largest = series[sizes[0]], series[sizes[-1]]
     grown = {
@@ -256,10 +222,6 @@ def judge_constant(series: Series, *, slack: int = 2, allow: Sequence[str] = ())
 
 
 def judge_linear(series: Series, *, ratio: float = 1.5, slack: int = 4) -> Verdict:
-    """必要な全件の処理（件数に比例する仕事）は許し、1件あたりの増分が規模とともに伸びる（二次以上）ことを検出する。
-
-    小→中の1件あたりの増分に対し、中→大の1件あたりの増分が`ratio`倍を超えた項目を不合格にする。
-    """
     sizes = sorted(series)
     if len(sizes) < 3:
         raise ValueError("線形の判定には3段階の規模が要る")
@@ -278,11 +240,6 @@ def judge_linear(series: Series, *, ratio: float = 1.5, slack: int = 4) -> Verdi
 
 
 def judge_against_base(base: Series, candidate: Series, *, ratio: float = 1.25, slack: int = 4) -> Verdict:
-    """同じ件数での単価の悪化（基点の版より仕事量が意味のある幅で多い）を検出する。
-
-    基点と候補を同じ合成環境で数えた結果を、規模ごとに比べる。子孫の生成（`spawn`・`processes`）は1つでも増えれば
-    不合格にする。ホスト全体の`/proc`の列挙（`list_proc`）も同じく1回の増加で止める。基点にない項目は比べない（旧版の起動不能や計測項目の追加を退行に数えない）。
-    """
     worse = {}
     for size in sorted(set(base) & set(candidate)):
         for key in _judged(candidate[size]):
@@ -297,11 +254,9 @@ def judge_against_base(base: Series, candidate: Series, *, ratio: float = 1.25, 
 
 
 def judge_time(base: Sequence[float], candidate: Sequence[float], *, ratio: float = 1.5, slack: float = 0.0) -> Verdict:
-    """交互に測った基点と候補の時間から、同じ負荷の下での単価の悪化を判定する。
-
-    基点の反復の揺れ（最大/最小）を見積もり、候補の中央値が基点の中央値の`ratio`倍と揺れの大きい方を超えたときだけ
-    不合格にする。別の負荷で両方が遅くなった場合は比が変わらないため合格する。
-    `slack`は、1回が短い入口でスケジューリングの遅れを許す絶対の差（秒）である。
+    """基点の反復の揺れ（最大/最小）を見積もり、候補の中央値が基点の中央値の`ratio`倍と揺れの大きい方を超えたときだけ不
+    合格にする。
+    別の負荷で両方が遅くなった場合は比が変わらないため合格する。 pyfltr: allow-comment(判断の理由)
     """
     if len(base) < 2 or len(candidate) < 2:
         raise ValueError("時間の判定には揺れを見積もる2回以上の反復が要る")
@@ -316,7 +271,6 @@ def judge_time(base: Sequence[float], candidate: Sequence[float], *, ratio: floa
 
 
 def judge_rate(counts: Mapping[str, float], seconds: float, budgets: Mapping[str, float]) -> Verdict:
-    """常駐する周期処理の、監視時間あたりの仕事量を予算と比べる（ホスト全体の走査の頻度の回帰を検出する）。"""
     rates = {key: counts[key] / seconds for key in budgets}
     over = {key: round(rate, 2) for key, rate in rates.items() if rate > budgets[key]}
     return Verdict(not over, f"{seconds}秒の仕事量 {dict(counts)}、毎秒 {rates}、予算 {dict(budgets)}、超過 {over}")

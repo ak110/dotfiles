@@ -20,7 +20,6 @@ def _md5_name(content: bytes, suffix: str) -> str:
 
 
 def test_exit_code_one_when_read_fails_and_continues(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """1件の読み込みが失敗しても残りを改名し、終了コード1で終える。"""
     (tmp_path / "unreadable.txt").write_bytes(b"a")
     (tmp_path / "readable.txt").write_bytes(b"b")
     real_md5 = rename2hash._md5_of_file
@@ -39,7 +38,6 @@ def test_exit_code_one_when_read_fails_and_continues(tmp_path: pathlib.Path, mon
 
 
 def test_exit_code_zero_without_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """失敗が無ければ全ファイルを改名して終了コード0で終える。"""
     (tmp_path / "a.txt").write_bytes(b"a")
 
     assert _run_main(monkeypatch, str(tmp_path)) == 0

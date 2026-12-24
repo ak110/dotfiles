@@ -1,5 +1,3 @@
-"""`atk wi process-loop`の引数の登録と、各操作への振り分け。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -51,7 +49,6 @@ def _status(args: argparse.Namespace, home: pathlib.Path) -> int:
 
 
 def dispatch(args: argparse.Namespace, *, home: pathlib.Path) -> int:
-    """操作を実行する。private-notesを必要としない操作もあるため、環境の用意より前に呼ぶ。  pyfltr: allow-comment"""
     commands = {
         "run": lambda: _loop_cli.cmd_run(args),
         "status": lambda: _status(args, home),

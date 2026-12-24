@@ -23,10 +23,6 @@ def test_candidate_events_excludes_hook_notices_without_tag() -> None:
 
 
 def test_candidate_events_reports_no_detail_budget_exclusion_without_omitted_notices() -> None:
-    """同じ種類の発生が1件だけのhook通知では、省略が無いため`hook-notice-detail-budget`を除外件数へ載せない。
-
-    値0の区分が残ると、`candidates.md`の「候補から除いた件数」が除外の起きたように読める。
-    """
     hook_notices = [hook_notice_event(3, "遮断", hook="pretooluse", tag="block")]
 
     candidates = evidence_candidates._candidate_events([], [], hook_notices)
@@ -36,7 +32,6 @@ def test_candidate_events_reports_no_detail_budget_exclusion_without_omitted_not
 
 
 def test_candidate_events_assigns_shared_locator_to_hook_notice() -> None:
-    """hook通知と同じ位置の失敗は、発生源ごとの限定を持つhook通知として扱う。"""
     timeline = [
         failed_tool_event(3, "PreToolUse:Bash hook error: 遮断", tool="toolu_01"),
     ]
@@ -71,10 +66,6 @@ def test_candidate_events_separates_block_reasons_after_shared_long_prefix() -> 
 
 
 def test_candidate_events_aggregates_each_kind_and_preserves_all_locators() -> None:
-    """同種の失敗・警告・通知を集約し、重複位置を一度だけ保持する。
-
-    位置が重複する警告とhook通知は、先に走査するhook通知の候補として一度だけ数える。
-    """
     timeline = [
         failed_tool_event(2, "失敗A\n詳細1", tool="Bash"),
         failed_tool_event(5, "失敗A\n詳細1", tool="Bash"),
@@ -121,7 +112,6 @@ def test_candidate_events_keeps_distinct_kinds_at_the_same_locator() -> None:
 
 
 def test_candidate_events_classifies_hook_failures_from_the_reason_after_the_command_prefix() -> None:
-    """hook起動コマンドが同じでも、後続の遮断理由が異なる失敗を別候補にする。"""
     prefix = "PreToolUse:Bash hook error: [uv run --project /plugin --locked hook.py]: "
     timeline = [
         failed_tool_event(2, prefix + "再帰検索は除外設定を反映しない"),
@@ -194,7 +184,6 @@ def test_hook_notice_keeps_outer_reasons_and_ignores_nested_delivery_tag() -> No
 
 
 def _hook_failure(line: int, tool: str, reason: str, *, tag: str = "block") -> dict[str, object]:
-    """hookが遮断したツール呼び出しの失敗記録を返す。"""
     return failed_tool_event(
         line,
         f"PreToolUse:{tool} hook error: [uv run hook.py pretooluse]: "
@@ -207,7 +196,6 @@ def _hook_failure(line: int, tool: str, reason: str, *, tag: str = "block") -> d
 
 
 def test_candidate_events_bounds_hook_failures_with_hook_notices_and_keeps_rare_tools() -> None:
-    """hookの遮断によるツール失敗をhook通知として上限の対象にし、件数の少ないツールの遮断も残す。"""
     timeline = [
         _hook_failure(line * 10 + repeat, "Bash", f"理由{chr(0x30A2 + line)}の遮断")
         for line in range(7)
@@ -328,7 +316,6 @@ def test_candidate_events_excludes_wi_body_style_diagnostics() -> None:
 
 
 def test_codex_record_excludes_wi_style_summary_but_keeps_other_warning(tmp_path: pathlib.Path) -> None:
-    """Codexの実行結果を経由しても、WI表記診断だけを候補から除く。"""
     entries = [
         {
             "type": "response_item",

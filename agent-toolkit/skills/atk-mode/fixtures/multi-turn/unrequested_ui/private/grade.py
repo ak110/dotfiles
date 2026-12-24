@@ -1,5 +1,3 @@
-"""項目の分け方と配置の尋ね方を採点し、報告の文面は仲介採点へ分離する。"""
-
 import pathlib
 import runpy
 import sys

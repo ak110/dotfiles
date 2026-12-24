@@ -50,7 +50,6 @@ def test_explained_wait_does_not_trigger_format_recovery(tmp_path, role, explana
     ],
 )
 def test_wait_declaration_is_accepted_in_any_layout(message: str, only_wait: bool) -> None:
-    """結果と混ざった待機表明も受け取り、待つかは対象が残っているかで決める。  pyfltr: allow-comment"""
     session = _role_session("exec.subagent.md")
     assert result_contract.wait_statement_target(message) == "bg-1"
     assert result_contract.is_session_wait_statement(session, message) is only_wait
@@ -97,7 +96,6 @@ def test_publication_role_accepts_ci_correction_and_success_examples() -> None:
             "計画ファイル: なし\n統合区分: マージあり\nAWI: b.md",
             True,
         ),
-        # 2026-12-06の試走でplan_readyを報告して実装開始を待つレーンが返し、failedと判定された形。  # pyfltr: allow-comment
         (
             "exec.subagent.md",
             "計画検査完了\n計画ファイル: /plans/06-1523_process-wi_レーン01.md\n統合区分: マージあり\n"
@@ -117,7 +115,6 @@ def test_publication_role_accepts_ci_correction_and_success_examples() -> None:
         ("exec.subagent.md", "実装完了\n検証結果: 全件成功", True),
         ("exec.subagent.md", "対応完了（再レビュー不要）", True),
         ("exec.subagent.md", "実装は途中で、統合完了までは進めていない", False),
-        # pyfltr: allow-comment 2026-12-15、agyのレーン担当が見出しの後に値を続けて返した形。
         ("exec.subagent.md", "計画作成完了: /plans/15-2104_process-wi.md\n報告: /reports/a-plan_ready.json", True),
         ("exec.subagent.md", "統合準備完了：47ac5a87766f1038ef0ee7e9bd662206c8bfced5\n報告: /reports/a.json", True),
         ("exec.subagent.md", "統合準備完了済みの扱いを相談したい", False),
@@ -127,7 +124,6 @@ def test_publication_role_accepts_ci_correction_and_success_examples() -> None:
     ],
 )
 def test_role_task_requires_fixed_line_or_classified_reason(name: str, message: str, valid: bool) -> None:
-    """役割taskは状態行・役割固有の固定行・待機・区分付きの続行不能だけを完了として公開する。"""
     session = _role_session(name)
     reason = result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message})
     assert (reason is None) is valid
@@ -151,10 +147,6 @@ async def test_role_free_text_recovery_preserves_effort_once(
     expected: str,
     lookup_fails: bool,
 ) -> None:
-    """自由文の早期返却は同じeffortで一度継続し、再違反を診断付きで公開する。
-
-    最上段・軽量起動・段の取得失敗ではeffortを変えずに回復入力だけを送る。
-    """
     if lookup_fails:
 
         def fail(*_: object) -> tuple[str, ...]:
@@ -302,7 +294,6 @@ def test_retired_screen_review_role_is_rejected_as_unknown() -> None:
     ],
 )
 def test_leading_head_reads_heading_followed_by_value(line: str, expected: str | None) -> None:
-    """応答待ちの判定は、見出しの後にコロンと値を続けた1行目も同じ見出しとして読む。  pyfltr: allow-comment"""
     document = task_documents.find_role_document(launch_prompts.PLUGIN_ROOT, "exec.subagent.md")
     heads = result_contract.declared_result_heads(document)
     assert result_contract.leading_head(line, heads) == expected

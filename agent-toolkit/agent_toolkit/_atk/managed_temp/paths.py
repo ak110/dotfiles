@@ -13,28 +13,21 @@ from agent_toolkit._common import storage_locations as _storage_locations
 from agent_toolkit._common.rejection import Check
 
 MAX_AGE_DAYS = 7
-"""一時root直下の対象を自動削除するまでの日数。配下を含む最終更新からの経過で判定する。"""
 
 PLUGIN_ROOT_MAX_AGE_SECONDS = 24 * 60 * 60
-"""保持配布物の複製を、最終使用（完成markerの更新時刻）から日次の掃引で回収するまでの秒数。  pyfltr: allow-comment
+"""保持配布物の複製を、最終使用（完成markerの更新時刻）から日次の掃引で回収するまでの秒数。
 
 起動したサーバーの世代の終了では消さない。担当はその世代より長く生き、起動本文が指す実体を使い続けるためである。
+pyfltr: allow-comment(判断の理由)
 """
 
 FINISHED_SESSION_MAX_AGE_SECONDS = 24 * 60 * 60
-"""終了を確かめた会話の領域を、配下を含む最終更新から回収するまでの秒数。
-
-終了を確かめられない領域は`MAX_AGE_DAYS`に従う。
-pyfltr: allow-comment
-"""
 
 AUTOMATED_SESSION_MAX_AGE_SECONDS = 60 * 60
-"""終了を確かめた自動起動の会話・作業契約・振り返り準備の領域を、最終更新から回収するまでの秒数。  pyfltr: allow-comment"""
 
 AUTOMATED_SESSION_MARKER = ".automated-session"
 
 LEGACY_MARKER_NAME = ".agent-toolkit-managed-temp.json"
-"""領域の内側へ書かれていた管理情報のファイル名。旧形式を使うプロセスとの混在期間の判定にだけ読む。"""
 
 _PREFIX_RULES = (
     ("空にできない", lambda value: value != ""),
@@ -42,7 +35,6 @@ _PREFIX_RULES = (
     ("先頭と末尾をハイフンにできない", lambda value: not value.startswith("-") and not value.endswith("-")),
     ("ハイフンを連続させられない", lambda value: "--" not in value),
 )
-"""prefixの受理条件と、条件ごとの説明文。"""
 
 
 def require_valid_prefix(prefix: str) -> None:
@@ -61,7 +53,6 @@ def _temp_root_path() -> pathlib.Path:
 
 
 def _state_root_path() -> pathlib.Path:
-    """旧形式の登録簿・参照・ロックと、前回の掃引時刻の記録を置く状態ディレクトリ配下の`managed-temp`を返す。"""
     return _state_paths.state_dir() / "managed-temp"
 
 
@@ -74,7 +65,6 @@ def state_root_path() -> pathlib.Path:
 
 
 def _ensure_private_directory(path: pathlib.Path, label: str, *, create: bool = True) -> pathlib.Path:
-    """POSIXでは同一ユーザー所有で0700、Windowsでは継承するACLのディレクトリとして準備する。リンクと他者所有は拒否する。"""
     try:
         if create:
             path.mkdir(mode=private_directory.MODE, parents=True, exist_ok=True)
@@ -118,7 +108,6 @@ def prepare_sweep_directory(root: pathlib.Path) -> pathlib.Path:
 
 
 def is_link(metadata: os.stat_result) -> bool:
-    """シンボリックリンクとWindowsのreparse point（junctionなど）を真とする。"""
     return stat.S_ISLNK(metadata.st_mode) or bool(
         getattr(metadata, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
     )

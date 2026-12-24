@@ -56,11 +56,10 @@ _WITHOUT_EDITOR = {
 
 
 def defers_all_imports(argv: list[str]) -> bool:
-    """全importを使う時まで遅らせてよい、すぐ終わる操作かを返す。  pyfltr: allow-comment
-
-    人の入力か、ほかのプロセスの完了を待つ操作では、待つ間に配布物が置き換わると、後の読み込みが新旧の混在や欠落になる。
+    """人の入力か、ほかのプロセスの完了を待つ操作では、待つ間に配布物が置き換わると、後の読み込みが新旧の混在や
+    欠落になる。
     `httpx`は全importの遅延の下で初期化に失敗するため、使う操作（`wi glatasks`）も登録しない。
-    足し忘れても遅くなるだけで済むよう、待たないと確かめた操作だけを登録する。
+    pyfltr: allow-comment(判断の理由)
     """
     if not argv:
         return False

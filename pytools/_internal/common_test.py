@@ -38,8 +38,6 @@ def test_process_scope_reports_residual_identifier_and_recovery(monkeypatch: pyt
 
 
 class TestResolveUvPath:
-    """``resolve_uv_path``の公式導入先優先とPATHフォールバックを検証する。"""
-
     def test_prefers_local_bin(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         uv = tmp_path / ".local" / "bin" / "uv"
         monkeypatch.setattr(common.Path, "home", lambda: tmp_path)
@@ -134,7 +132,6 @@ class TestResolveExecutable:
 
 class TestRunSubprocess:
     def test_explicit_code_page_preserves_powershell_diagnostic(self) -> None:
-        """PowerShell 5.1相当のCP932診断を文字化けさせずに受け取る。"""
         message = "失効の関数は証明書の失効を確認できませんでした。"
         script = f"import sys; sys.stderr.buffer.write({message!r}.encode('cp932'))"
         result = common.run_subprocess([sys.executable, "-c", script], encoding="cp932")
@@ -184,7 +181,6 @@ class TestRunSubprocess:
 
 
 def test_run_subprocess_timeout_stops_grandchildren(monkeypatch, tmp_path):
-    """時間上限の失敗を返す時点で、準備済みの子孫が解放されている。"""
     ready = tmp_path / "child.ready"
     started: list[psutil.Process] = []
 
@@ -232,7 +228,6 @@ def _ready_timeout_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list
 def test_run_subprocess_timeout_reports_limit_and_network_check(
     caplog: pytest.LogCaptureFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """時間上限の診断は上限秒数とネットワーク到達などの確認を示し、起動失敗向けのアクセス権の確認を案内しない。"""
     argv = _ready_timeout_argv(tmp_path, monkeypatch)
     with caplog.at_level("INFO"):
         assert common.run_subprocess(argv, timeout=0.05, tag="fixture") is None
@@ -307,7 +302,6 @@ class TestCollectValueOnlyUpdates:
         assert common._collect_value_only_updates({"a": {"b": 1}}, {"a": "string"}) is None  # noqa: SLF001
 
     def test_multiple_scalar_changes(self):
-        """複数のスカラー変更が同時に検出される。"""
         result = common._collect_value_only_updates(  # noqa: SLF001
             {"a": 1, "b": 2, "c": {"d": 3}},
             {"a": 10, "b": 2, "c": {"d": 30}},
@@ -316,8 +310,6 @@ class TestCollectValueOnlyUpdates:
 
 
 class TestAtomicWriteBytes:
-    """`atomic_write_bytes()`の原子的置換・パーミッション設定・失敗時温存を検証する。"""
-
     def test_writes_content_and_sets_executable_mode(self, tmp_path: Path):
         target = tmp_path / "bin" / "tool"
         assert common.atomic_write_bytes(target, b"BINARY", mode=0o755) is True
@@ -344,8 +336,6 @@ class TestEditJsoncValues:
 
 
 class TestWriteSettingsHybrid:
-    """`write_settings_hybrid` の分岐と失敗経路のテスト。"""
-
     def test_insert_key_preserves_equivalent_values(self, tmp_path: Path):
         path = tmp_path / "settings.json"
         path.write_bytes(b'{ /* keep */ "n": 2.0 }')
@@ -390,7 +380,6 @@ class TestWriteSettingsHybrid:
 
 
 def test_process_scope_reclaim_failure_is_not_absorbed_by_run_subprocess(monkeypatch, tmp_path):
-    """子を回収できない結果は、run_subprocessの任意失敗（None）へ変換されず呼出元へ届く。"""
     argv = _ready_timeout_argv(tmp_path, monkeypatch)
     with late_descendant.held_process(tmp_path) as survivor:
         try:
@@ -413,11 +402,7 @@ def test_process_scope_reclaim_failure_is_not_absorbed_by_run_subprocess(monkeyp
 
 
 def test_reclaim_retry_keeps_unreaped_direct_child(monkeypatch: pytest.MonkeyPatch) -> None:
-    """zombie表示で生存判定から外れた直接の子は、回収を待てるまで再試行の残存に残る。"""
-
     class _StuckChild:
-        """回収の待機が時間切れになり続ける直接の子。``reaped``を立てると回収できる。"""
-
         pid = 4321
         args = ["fixture-child"]
 

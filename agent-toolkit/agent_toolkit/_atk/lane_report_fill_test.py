@@ -1,5 +1,3 @@
-"""担当が省いた報告の欄を、実際に統合した所有登録とGitから補うことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json

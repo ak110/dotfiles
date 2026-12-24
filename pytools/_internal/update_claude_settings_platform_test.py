@@ -1,5 +1,3 @@
-"""update_claude_settingsのplatformの試験。"""
-
 import json
 import logging
 from pathlib import Path
@@ -74,8 +72,6 @@ class TestPlatformOverride:
 
 
 class TestCodexMcpTimeout:
-    """`run()`経由で旧Codex MCP timeoutの一回限りの除去を検証する。"""
-
     def test_production_config_does_not_manage_codex_mcp(self) -> None:
         managed = json.loads(_PROD_MANAGED_CONFIG.read_text(encoding="utf-8"))
         assert "mcpServers" not in managed
@@ -154,7 +150,6 @@ class TestCodexMcpTimeout:
         monkeypatch: pytest.MonkeyPatch,
         existing_codex: dict,
     ) -> None:
-        """旧定義と一致しない同名serverのtimeoutを保持する。"""
         _setup_run_paths(tmp_path, monkeypatch, {})
         config_path = tmp_path / "claude.json"
         config_path.write_text(json.dumps({"mcpServers": {"codex": existing_codex}}), encoding="utf-8")
@@ -192,7 +187,6 @@ class TestCodexMcpTimeout:
         monkeypatch: pytest.MonkeyPatch,
         existing: dict,
     ) -> None:
-        """Codex定義が不在または不完全な場合はtimeoutを追加しない。"""
         _setup_run_paths(
             tmp_path,
             monkeypatch,
@@ -209,7 +203,6 @@ class TestCodexMcpTimeout:
 
 class TestPlatformOverrideSelection:
     def test_linux_applies_posix_override(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-        """Linux (posix) 環境では `managed_settings.posix.json` が適用される。"""
         settings_path = _setup_run_paths(tmp_path, monkeypatch, {"language": "english"})
         (tmp_path / "dotfiles-root" / "share" / "claude_settings_json_managed.posix.json").write_text(
             json.dumps({"os": "posix"}, ensure_ascii=False), encoding="utf-8"
@@ -226,7 +219,6 @@ class TestPlatformOverrideSelection:
         assert result["language"] == "english"
 
     def test_darwin_applies_posix_override(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-        """macOS (darwin) 環境でも `managed_settings.posix.json` が適用される。"""
         settings_path = _setup_run_paths(tmp_path, monkeypatch, {"language": "english"})
         (tmp_path / "dotfiles-root" / "share" / "claude_settings_json_managed.posix.json").write_text(
             json.dumps({"os": "posix"}, ensure_ascii=False), encoding="utf-8"
@@ -239,7 +231,6 @@ class TestPlatformOverrideSelection:
         assert result["os"] == "posix"
 
     def test_win32_applies_win32_override(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-        """Windows (win32) 環境では `managed_settings.win32.json` が適用される。"""
         settings_path = _setup_run_paths(tmp_path, monkeypatch, {"language": "english"})
         (tmp_path / "dotfiles-root" / "share" / "claude_settings_json_managed.posix.json").write_text(
             json.dumps({"os": "posix"}, ensure_ascii=False), encoding="utf-8"
@@ -265,12 +256,6 @@ class TestPlatformOverrideSelection:
 
 
 class TestDiffLogging:
-    """update_claude_settings の差分ログ出力を公開経路経由で検証する。
-
-    値の要約・リスト差分・再帰差分は内部実装のため、設定更新時に logger へ
-    出力される差分行を通じてまとめて検証する。
-    """
-
     @staticmethod
     def _update_and_capture(
         tmp_path: Path,

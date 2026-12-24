@@ -1,5 +1,3 @@
-"""plans metadataの契約を検証する。"""
-
 from __future__ import annotations
 
 import datetime
@@ -161,7 +159,6 @@ def test_commit_plan_prefers_creation_time_over_mtime(
 
 
 def test_checkout_records_owning_session_without_saving_it(tmp_path: pathlib.Path) -> None:
-    """取得は計画の所有記録を`~/.claude/plans`へ作成し、`private-notes/plans/`へは含めない。"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     _init_local_notes(notes)
@@ -213,7 +210,6 @@ def test_commit_removes_owner_record_of_direct_working_plan(tmp_path: pathlib.Pa
 
 
 def test_commit_removes_working_residue_and_reclaims_parent_directories(tmp_path: pathlib.Path) -> None:
-    """保存確定はstemに対応するロック・退避・一時ファイルを回収し、親ディレクトリも空にする。"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     _init_local_notes(notes)
@@ -241,7 +237,6 @@ def test_commit_removes_working_residue_and_reclaims_parent_directories(tmp_path
 
 
 def test_commit_keeps_shared_plan_creation_lock_in_working_root(tmp_path: pathlib.Path) -> None:
-    """保存確定は他計画の残骸と`~/.claude/plans`直下の共有ロックを削除しない。"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     _init_local_notes(notes)
@@ -265,7 +260,6 @@ def test_commit_keeps_shared_plan_creation_lock_in_working_root(tmp_path: pathli
 
 
 def test_commit_removes_working_residue_of_checked_out_plan(tmp_path: pathlib.Path) -> None:
-    """取得した計画の保存確定でも作業側のロックを残さない。"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     _init_local_notes(notes)

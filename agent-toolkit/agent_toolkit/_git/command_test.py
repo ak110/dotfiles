@@ -1,5 +1,3 @@
-"""Gitコマンド共通ラッパーの出力契約を検証する。"""
-
 import os
 import pathlib
 import subprocess
@@ -26,7 +24,6 @@ pytestmark = pytest.mark.windows
     ],
 )
 def test_run_quiet_preserves_output_and_failure(monkeypatch, tmp_path, capsys, code, stdout, stderr, forward, expected):
-    """成功・失敗と転送指定を対比し、例外の診断を失わず標準出力を抑止する。"""
     monkeypatch.setattr(
         subject, "run", lambda *_args, **_kwargs: subprocess.CompletedProcess(["git", "status"], code, stdout, stderr)
     )
@@ -42,7 +39,6 @@ def test_run_quiet_preserves_output_and_failure(monkeypatch, tmp_path, capsys, c
 
 
 def test_optional_helpers_return_none_on_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """非0終了では`None`を返し、`optional_stdout`は起動の失敗でも`None`を返すこと。"""
     monkeypatch.setattr(subject, "run", lambda *_args, **_kwargs: subprocess.CompletedProcess(["git"], 128, "", "診断"))
     assert subject.optional_stdout(["rev-parse", "--verify", "missing"], tmp_path, timeout=30) is None
     assert subject.optional_output(["rev-parse", "--verify", "missing"], tmp_path, timeout=30) is None
@@ -65,7 +61,6 @@ def test_optional_helpers_return_none_on_failure(tmp_path: pathlib.Path, monkeyp
     ),
 )
 def test_run_passes_text_input_without_newline_conversion(tmp_path: pathlib.Path) -> None:
-    """`text=True`の文字列の入力は、改行を変えずにUTF-8のバイト列として子プロセスへ届く。"""
     received = tmp_path / "received.bin"
     script = tmp_path / "read_stdin.py"
     script.write_text(
@@ -151,7 +146,6 @@ def test_scoped_deadline_preserves_defaults_explicit_limits_and_restores_context
 def test_run_applies_default_timeout_by_subcommand_kind(
     monkeypatch: pytest.MonkeyPatch, args: list[str], expected: float
 ) -> None:
-    """時間上限を指定しない呼び出しは、大域オプションを除いたサブコマンドの区分のデフォルト値を受ける。"""
     limits: list[float] = []
 
     def record(command: list[str], *, timeout: float, **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
@@ -208,9 +202,8 @@ def test_fetch_from_unresponsive_remote_stops_at_default_timeout(
     pid_file = tmp_path / "grandchild.pid"
     remote_command = f'"{pathlib.Path(sys.executable).as_posix()}" "{script.as_posix()}" "{pid_file.as_posix()}"'
 
-    # 子孫の回収を観測するには、上限の到達前にリモートの代役が孫を起動している必要がある。
-    # 負荷の高いWindowsのrunnerでは代役の起動が3秒の上限に間に合わないことがあるため、
-    # 孫の起動を確かめられなかった場合だけ、長い上限で取り直す。
+    # 負荷の高いWindowsのrunnerでは代役の起動が3秒の上限に間に合わないことがあるため、孫の起動を確かめられなかった場合
+    # だけ、長い上限で取り直す。 pyfltr: allow-comment(外部制約)
     for timeout in (3.0, 10.0):
         monkeypatch.setattr(subject, "TRANSFER_TIMEOUT_SECONDS", timeout)
         started = time.monotonic()
@@ -239,7 +232,6 @@ def test_fetch_from_unresponsive_remote_stops_at_default_timeout(
 
 @pytest.fixture(name="stale_lock_repo")
 def _stale_lock_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """追跡対象のファイルを持つリポジトリを返す。実行環境のプロセスを走査せず、待機は短くする。"""
     repo = tmp_path / "repo"
     git_repository.init_repository(repo, initial_branch="main")
     (repo / "file.txt").write_text("content\n", encoding="utf-8")
@@ -271,7 +263,6 @@ def _hold_with_live_owner(repo: pathlib.Path) -> pathlib.Path:
 def test_run_reclaims_orphan_lock_and_retries_once(stale_lock_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     lock = stale_lock_repo / ".git" / "index.lock"
     lock.write_bytes(b"")
-    # 回収と再実行を検査する。短い待機予算へ、対象外の実Git・OSの走査を含めない。
     context = stale_lock.LockContext(
         git_operation=lambda: False,
         scan_git=stale_lock.ProcessScan,
@@ -295,7 +286,6 @@ def test_run_reclaims_orphan_lock_and_retries_once(stale_lock_repo: pathlib.Path
     ),
 )
 def test_run_keeps_lock_of_live_owner_and_reports_decision(stale_lock_repo: pathlib.Path) -> None:
-    """生存中の所有者のロックは回収せず、元のエラーに判定結果を添えて返す。"""
     lock = _hold_with_live_owner(stale_lock_repo)
 
     result = _add(stale_lock_repo)
@@ -316,7 +306,6 @@ def test_run_keeps_lock_of_live_owner_and_reports_decision(stale_lock_repo: path
     ),
 )
 def test_run_keeps_lock_while_git_is_running(stale_lock_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """記録の無いロックでも、対象を操作中のgitが居れば回収せず候補を示す。"""
     lock = stale_lock_repo / ".git" / "index.lock"
     lock.write_bytes(b"")
     monkeypatch.setattr(
@@ -334,7 +323,6 @@ def test_run_keeps_lock_while_git_is_running(stale_lock_repo: pathlib.Path, monk
 
 @pytest.mark.parametrize("retry", [False, True])
 def test_run_wait_is_bounded_by_timeout_scope(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, retry: bool) -> None:
-    """初回実行で消費した時間を回収の待機へ渡さず、期限後は再実行しない。"""
     clock = [100.0]
     launch_limits = []
     wait_limits = []
@@ -394,7 +382,6 @@ def test_run_can_disable_stale_lock_recovery(stale_lock_repo: pathlib.Path) -> N
     ),
 )
 def test_run_leaves_unrelated_failure_unchanged(stale_lock_repo: pathlib.Path) -> None:
-    """ロックと無関係の失敗には判定結果を添えない。"""
     result = subject.run(["rev-parse", "--verify", "missing"], stale_lock_repo, capture_output=True, text=True)
 
     assert result.returncode != 0
@@ -411,7 +398,6 @@ def test_run_leaves_unrelated_failure_unchanged(stale_lock_repo: pathlib.Path) -
     ),
 )
 def test_run_does_not_reclaim_lock_named_file_outside_git_directory(stale_lock_repo: pathlib.Path) -> None:
-    """Gitのエラーに引用された、管理ディレクトリの外の`foo.lock`（ユーザーが作ったファイル）は回収せず、排他ファイルも作らない。"""
     subject.run(
         ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-m", "init"],
         stale_lock_repo,

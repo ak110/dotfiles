@@ -1,10 +1,6 @@
-"""`scripts/launch.py`から始めたMCPの、起動・応答・終了を実プロセスで検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import json
 import os
 import pathlib
@@ -58,8 +54,6 @@ class _LaunchedServer:
         direct: bool = False,
         arguments: tuple[str, ...] = (),
     ) -> None:
-        # 準備済み依存環境は呼出側の一時runtimeを使い、依存取得のcacheは実行ホストと共有する。
-        # `UV_FROZEN`は起動ランチャーが実行するlock固定の依存同期と重なるため、CIのjob環境から引き継がない。
         env = {
             key: value
             for key, value in host_environment.items()
@@ -159,7 +153,6 @@ class _LaunchedServer:
         self.process.stdin.flush()
 
     def initialize(self) -> None:
-        """initializeの応答を同期点とし、シグナルの記録handlerの設置後に操作を始める。"""
         response = self.request(
             1,
             "initialize",
@@ -194,7 +187,6 @@ class _LaunchedServer:
 @pytest.mark.cpu_limit(3.0, reason="中継とツールの2つの実プロセスで、初期化から終了の記録までを確かめる。")
 @pytest.mark.timeout(60)
 def test_mcp_serves_tools_without_a_management_service(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
-    """新しいセッションのMCPは、管理サービスを起動せず、世代の記録も作らない。  pyfltr: allow-comment"""
     with _LaunchedServer(tmp_path, launcher_environment) as server:
         server.initialize()
         tools = {tool["name"]: tool for tool in server.request(2, "tools/list", {})["result"]["tools"]}
@@ -270,13 +262,11 @@ def test_recovery_checks_status_only_for_processes_owned_by_the_test(
             cmdline=lambda: ["python", "agent_toolkit/_agents_server/service.py", str(namespace), "socket"],
             status=lambda: status(2),
         ),
-        # pyfltr: allow-comment 試験がモジュール指定で起動する管理サービスも回収の対象にする。
         3: SimpleNamespace(
             pid=3,
             cmdline=lambda: ["python", "-m", "agent_toolkit._agents_server.service", str(namespace), "G2"],
             status=lambda: status(3),
         ),
-        # pyfltr: allow-comment 旧世代を動かす試験用スクリプトは、名前空間の後にも引数を持つ。
         4: SimpleNamespace(
             pid=4,
             cmdline=lambda: ["python", "previous_generation.py", str(namespace), "parent", "normal"],
@@ -287,7 +277,6 @@ def test_recovery_checks_status_only_for_processes_owned_by_the_test(
             cmdline=lambda: ["python", "service.py", str(namespace.parent.parent / "other" / namespace.name), "G2"],
             status=lambda: status(5),
         ),
-        # pyfltr: allow-comment 名前空間を別の位置の引数に持つ試験の起動元は止めない。
         6: SimpleNamespace(
             pid=6,
             cmdline=lambda: ["python", "-c", "worker", "marker", str(namespace)],
@@ -329,7 +318,6 @@ def test_a_killed_tool_process_is_replaced_and_recorded(tmp_path: pathlib.Path, 
         psutil.Process(server.server_pid()).kill()
         listed = server.request(11, "tools/call", {"name": "list", "arguments": {}})
         while "error" in listed:
-            # 終わりを見る前に渡した要求は、成否が分からないと答える。  # pyfltr: allow-comment
             assert "再送せず" in listed["error"]["message"]
             listed = server.request(12, "tools/call", {"name": "list", "arguments": {}})
         assert not listed["result"].get("isError", False)
@@ -347,7 +335,6 @@ def test_launched_server_reclaims_resources_on_failure(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """reader開始途中、本文、待機の失敗でも獲得済み子・thread・全pipeを回収する。"""
     original_scope = process_tree.process_scope
     original_start = threading.Thread.start
     processes: list[subprocess.Popen] = []

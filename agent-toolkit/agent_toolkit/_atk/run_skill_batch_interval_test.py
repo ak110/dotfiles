@@ -25,7 +25,6 @@ from agent_toolkit._common import (
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -208,7 +207,6 @@ def test_manual_meta_with_invalid_work_dir_leaves_auto_due(monkeypatch, tmp_path
 
 
 def test_meta_failure_keeps_auto_suppressed_after_interval(monkeypatch, tmp_path):
-    """失敗を別スコープで報告し、間隔経過後も未完了の是正があればmetaだけを見送る。"""
     monkeypatch.setattr(session_activity, "living_root_session_ids", frozenset)
     saved = []
 
@@ -269,7 +267,6 @@ def test_auto_meta_uses_registered_worktree_from_repository_url(monkeypatch, tmp
 
 
 def test_auto_meta_unregistered_worktree_reports_registration_lookup(monkeypatch):
-    """モデル起動前の失敗は、手動の別作業ツリーを使わず登録元の診断を案内する。"""
     _automatic_launch(monkeypatch, "a" * 32)
     monkeypatch.setattr(session_activity, "living_root_session_ids", frozenset)
     monkeypatch.setattr(run_skill_batch.config_settings, "repository_settings", lambda **_args: {})
@@ -336,7 +333,6 @@ def test_meta_failed_report_save_explains_next_action(monkeypatch, tmp_path, cap
 
 @pytest.mark.parametrize("manual", [False, True])
 def test_meta_retries_unsynced_failure_report_without_rerunning(monkeypatch, manual):
-    """是正報告を保存できなかった回は、次の実行機会に保存だけを再試行する。"""
     start = weekly_schedule.record_path("meta")
     elapsed = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=8)
     session_review.write(
@@ -698,7 +694,6 @@ def _run_cli():
 
 @pytest.mark.usefixtures("leaf_git_commands", "hosted_review")
 def test_public_cli_concurrent_launches_create_one_run(tmp_path, monkeypatch):
-    """hookの2要求をCLIへ接続し、自身を含む準備・確定と競合時の未処理保持を確認する。"""
     notes = git_repository.init_repository(tmp_path / "reports")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
 
@@ -750,15 +745,12 @@ def test_public_cli_concurrent_launches_create_one_run(tmp_path, monkeypatch):
         assert {prepared["session_id"] for prepared in manifest["prepared"]} == {"batch", "ordinary"}
         assert all(pathlib.Path(prepared["scope_path"]).is_file() for prepared in manifest["prepared"])
         record("later")
-        # 第1回の排他区間内で第2要求を受付し、終了後の間隔判定との混同を避ける。
         assert invoke(requests[1]) == 1
         with monkeypatch.context() as context:
             context.setenv(session_review.BATCH_ENV, str(path))
             add.add_entries(
                 notes,
-                messages=[
-                    f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n確認した。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
-                ],
+                messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n確認した。"],
                 target_repo="example.com/team/repo",
                 source="run-skill",
                 now=datetime.datetime.now(datetime.UTC),
@@ -804,7 +796,6 @@ def test_public_cli_concurrent_launches_create_one_run(tmp_path, monkeypatch):
 
 @pytest.mark.usefixtures("hosted_review")
 def test_public_failed_run_defers_automatic_retry_but_accepts_manual(tmp_path, monkeypatch):
-    """失敗した実行の開始から6時間未満は自動起動せず、手動は即時に受け付ける。見送りは失敗報告を作らない。"""
     _pending("ordinary")
     scope = tmp_path / "scope.json"
     session_review.write(scope, {})
@@ -832,7 +823,6 @@ def test_public_failed_run_defers_automatic_retry_but_accepts_manual(tmp_path, m
     _automatic_launch(monkeypatch, "a" * 32)
     assert _run_cli() == 3
     assert len(failures) == 1
-    # 失敗の直後の開始イベントは、公開hookから起動しない。
     monkeypatch.delenv(session_review.LAUNCH_ENV)
     spawned = _capture_batch_launches(monkeypatch)
     payload = {"hook_event_name": "SessionStart", "source": "startup", "session_id": "next", "cwd": str(tmp_path)}
@@ -843,7 +833,6 @@ def test_public_failed_run_defers_automatic_retry_but_accepts_manual(tmp_path, m
     assert hook.main(["rules_context"]) == 0
     assert not spawned
     assert len(failures) == 1
-    # 手動の再試行は間隔によらず準備へ進む。
     reached = []
 
     def manual_prepare(target, **kwargs):
@@ -855,5 +844,4 @@ def test_public_failed_run_defers_automatic_retry_but_accepts_manual(tmp_path, m
     with pytest.raises(LookupError, match="準備まで到達"):
         atk.main(["run-skill", "--args", "batch", "agent-toolkit:review-session"])
     assert reached
-    # 失敗した対象は未処理のまま保持し、手動の再試行の対象に残る。
     assert "ordinary" in {target["session_id"] for target in session_review.pending()}

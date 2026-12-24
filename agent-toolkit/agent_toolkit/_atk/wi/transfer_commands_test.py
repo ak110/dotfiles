@@ -1,10 +1,3 @@
-"""別環境へWIを移すbatのコマンドの組を、そのままの形でCLIの入口から確かめる。
-
-batの組（2026-12-07のユーザーの要望）は`atk wi list --pull`、`show --all --skip-pull`、`rm --all --skip-pull`に、
-等号付きの`--target-repo`を3つ付けて実行する。
-pyfltr: allow-comment
-"""
-
 import io
 import pathlib
 import sys
@@ -31,7 +24,6 @@ class _TtyInput(io.StringIO):
 
 @pytest.fixture(name="notes")
 def _notes(tmp_path: pathlib.Path) -> pathlib.Path:
-    """別の環境が最後のWIを足して送った後の、まだ取り込んでいないprivate-notesを返す。  pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, _MOVED[0], target_repo=_REPOSITORIES[0], body="dotfilesの本文")
     _write_awi_file(notes, _MOVED[1], target_repo=_REPOSITORIES[1], body="pyfltrの本文")
@@ -72,7 +64,8 @@ def test_transfer_commands_select_only_the_listed_repositories(
 
     assert [entry_path(notes, name).exists() for name in (*_MOVED, _LATE)] == [False] * 4
     assert entry_path(notes, _KEPT).exists()
-    # 作業ツリーだけで消えていると、次の同期で戻る。送り先へ渡るcommitに削除が入ることまで確かめる。  pyfltr: allow-comment
+    # 作業ツリーだけで消えていると、次の同期で戻る。送り先へ渡るcommitに削除が入ることまで確かめる。
+    # pyfltr: allow-comment(判断の理由)
     assert git_repository.git_output(notes, "status", "--porcelain") == ""
     saved = {path.rsplit("/", 1)[-1] for path in git_repository.git_output(notes, "ls-files").splitlines()}
     assert _KEPT in saved and not saved.intersection((*_MOVED, _LATE))

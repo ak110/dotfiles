@@ -6,28 +6,19 @@ import enum
 
 class Role(enum.Enum):
     MAIN = "main"
-    """メイン計画。"""
     ATTACHMENT = "attachment"
-    """同じstemのメイン計画に属する付属ファイル。"""
     STANDALONE = "standalone"
-    """計画rootに置くが、メイン計画に属さないファイル。"""
 
 
 @dataclasses.dataclass(frozen=True)
 class BundleKind:
     key: str
-    """種別の識別名。"""
     suffix: str
-    """ファイル名の末尾。メイン計画は拡張子`.md`だけを持つ。"""
     role: Role
     current: bool
-    """現行形式の計画が作成する種別か。偽の種別は保存済みの旧形式を読むためだけに残す。"""
     display_name: str = ""
-    """計画ファイル画面が付属計画間のリンクに使う表示名。空の種別はリンクに載せない。"""
     stored: bool = True
-    """計画バンドルとしてprivate-notesへ保存する種別か。偽の種別は`~/.claude/plans`の局所状態に限る。"""
     review_table: bool = False
-    """レビュー指摘管理表の種別か。"""
 
     def matches(self, name: str) -> bool:
         return name.endswith(self.suffix)
@@ -70,17 +61,14 @@ ALL_KINDS: tuple[BundleKind, ...] = (
     WORKAROUND_CHECK,
     CODEX_LOG,
 )
-"""全種別。"""
 
 LINKED_ATTACHMENTS: tuple[BundleKind, ...] = tuple(
     kind for kind in ALL_KINDS if kind.role is Role.ATTACHMENT and kind.display_name
 )
-"""計画ファイル画面がメイン計画と相互にリンクする付属ファイルの種別。並びはリンクの表示順とする。"""
 
 STORED_ATTACHMENTS: tuple[BundleKind, ...] = tuple(
     kind for kind in ALL_KINDS if kind.role is Role.ATTACHMENT and kind.current and kind.stored
 )
-"""現行形式の計画バンドルとしてメイン計画と一緒に取得・保存する付属ファイルの種別。"""
 
 _VIEWABLE_EXTENSIONS = (".md", ".tsv")
 

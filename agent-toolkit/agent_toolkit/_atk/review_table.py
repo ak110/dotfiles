@@ -1,14 +1,3 @@
-"""レビュー指摘管理表の7列TSVを排他更新する。 pyfltr: allow-comment
-
-列とラベルの書式は`review_table_format`、`atk review-table`の引数の解析は`review_table_cli`が扱う。
-
-排他ロックはロックファイルのディレクトリ（`agent_toolkit._common.state_paths.lock_dir`）へ置く。
-表と同じディレクトリにロックファイルを生成すると、処理対象WI一覧と付属記録の回収後も
-ロックだけが作業先に残り、一覧と親ディレクトリの回収を妨げる。
-表の本体ファイル自身へのロックには移行できない。更新は一時ファイルの原子的置換で行い、
-置換のたびにinodeが変わるため、本体を開いて取得したロックは後続の更新と同じ実体を指さない。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -43,7 +32,6 @@ from agent_toolkit._review.review_table_format import (
     _cell,
     _is_carried_row,
     _key,
-    _label_values,
     _normalize_track,
     _normalized,
     _parse_text,
@@ -58,11 +46,10 @@ from agent_toolkit._review.review_table_format import (
     issue_digest,
     issue_with_decision,
     mark_issue,
-    reject_recheck_label,
+    matches_response,
     require_decision,
     requires_acceptance_result,
     response_content,
-    response_disposition,
     response_with_history,
     uses_versioned_response,
     withdrawn_reason,
@@ -146,13 +133,6 @@ def _write_atomic(path: Path, rows: list[list[str]]) -> None:
 
 
 def lock_path(path: str | Path) -> Path:
-    """レビュー指摘管理表の排他に使うロックファイルのパスを返す。
-
-    格納先を表と同じディレクトリから分離し、対象の絶対パスのダイジェストで名前を一意にする。
-    分離の理由と本体ファイル自身をロックできない理由はモジュールのdocstringが述べる。
-    ロックファイルは解放後も削除しない。削除してから再取得するまでの間に別の主体が同名のファイルを
-    生成した場合、別々の実体へロックを取得した2主体が同時に表を更新する。
-    """
     target = Path(path).expanduser().resolve(strict=False)
     digest = hashlib.sha256(target.as_posix().encode("utf-8")).hexdigest()[:32]
     return _state_paths.lock_dir() / "review-table" / f"{digest}.lock"
@@ -160,7 +140,6 @@ def lock_path(path: str | Path) -> Path:
 
 @contextlib.contextmanager
 def _table_lock(path: Path) -> Generator[None]:
-    """レビュー指摘管理表の排他ロックを取得し、離脱時に解放する。"""
     target_lock = lock_path(path)
     target_lock.parent.mkdir(parents=True, exist_ok=True)
     with target_lock.open("a+", encoding="utf-8") as lock_file:
@@ -177,7 +156,6 @@ def _locked_update(
     *,
     verify: Callable[[list[list[str]], list[list[str]]], None] | None = None,
 ) -> list[list[str]]:
-    """ロック内で再読込・検証・更新・原子的置換を実行する。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     with _table_lock(path):
         rows = _read(path) if path.exists() else []
@@ -224,7 +202,6 @@ def _require_current_round(rows: list[list[str]], track: str, round_number: int)
 
 
 def _add_rows(target: Path, additions: list[list[str]]) -> int:
-    """全入力を検証して1回追記し、ロック内で保存した全行を読み戻す。"""
     _validate_rows(additions)
 
     def updater(rows: list[list[str]]) -> list[list[str]]:
@@ -330,7 +307,6 @@ def respond(
             next_action="--response-fileか--no-response-reason-fileのどちらか一方を指定する",
         )
     needed = "yes" if replacement else "no"
-    reject_recheck_label(replacement or reason, "--response-file" if replacement else "--no-response-reason-file")
     track = _normalize_track(track)
     given = [
         (index, _normalized(value)) for index, value in enumerate((round_value, track, location, issue)) if _normalized(value)
@@ -369,8 +345,7 @@ def respond(
         decision = decision_content(row)
         column = 5 if replacement else 6
         if _valid_verdicts(rows, position):
-            # レビュー担当が判定した応答は変えない。変えると、古い判定のまま完了として数えられるため。
-            # 同じ本文の再記録は、結果の分からない実行の再試行として表を変えずに受け付ける。
+            # 変えると、古い判定のまま完了として数えられるため。 pyfltr: allow-comment(判断の理由)
             if response_content(row[column]).strip() != (replacement or reason) or (
                 corrected_decision is not None and corrected_decision.strip() != decision
             ):
@@ -396,17 +371,16 @@ def respond(
             ):
                 raise _ActionableError(
                     Check.MISTAKE.explain(f"{_row_position(position)}は前のroundで採否を記録済みのため、採否を変更できない"),
-                    next_action="記録済みの採否に合う応答だけを、--decision-fileを付けずに記録する",
+                    next_action="記録済みの採否に合う応答だけを、--decisionも--decision-fileも付けずに記録する",
                 )
             decision = corrected_decision.strip()
             final_issue = issue_with_decision(row[3], decision)
         if decision:
             disposition = require_decision(position, decision)
-            actual = "採用" if replacement else "移管" if _label_values(reason, "移管先:") else "不採用"
-            if actual != disposition:
+            if not matches_response(disposition, adopted=bool(replacement)):
                 raise _ActionableError(
                     Check.MISTAKE.explain(f"{_row_position(position)}の応答は記録した採否（{disposition}）と一致しない"),
-                    next_action="採否と応答を照合する。記録済みの採否も訂正する場合は--decision-fileと応答を同時に指定する",
+                    next_action="採否と応答を照合する。記録済みの採否も訂正する場合は--decision=<採用|不採用|移管>と応答を同時に指定する",
                 )
         body = response_with_history(replacement or reason, row[5], row[6])
         expected.append(body)
@@ -452,13 +426,6 @@ def respond(
 
 
 def record_decision(path: str | Path, row_id: int, body: str) -> int:
-    """実行レビューの指摘へ採否を記録し、続く応答に要る項目を成功の出力へ添える。  pyfltr: allow-comment
-
-    採否が空の行には、roundと応答の有無によらず初めての採否を記録できる。
-    別の行の再確認で現在のroundが進んでも、採否のない指摘を残さないため。
-    応答がある行は、応答に合う採否だけを受け付ける。記録済みの採否の書き換えは、
-    応答のない現在のroundの行に限る。前のroundの記録と、応答と組になった採否を変えさせないため。
-    """
     target = _path(str(path))
     recorded: list[tuple[list[str], str]] = []
 
@@ -466,13 +433,13 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
         index = _row_index(row_id, len(rows))
         row = rows[index]
         _require_repair_finding(row, row_id)
-        answered = response_disposition(row)
+        answered = bool(row[5].strip() or row[6].strip())
         if decision_content(row):
-            if answered is not None:
+            if answered:
                 raise _ActionableError(
                     Check.MISTAKE.explain(f"{_row_position(row_id)}は採否と応答を記録済みのため、採否だけを変更できない"),
                     next_action=(
-                        "判定前に訂正する場合は、--decision-fileと対応する応答（--response-fileか"
+                        "判定前に訂正する場合は、--decision=<採用|不採用|移管>と対応する応答（--response-fileか"
                         "--no-response-reason-file）を同時に指定する"
                     ),
                 )
@@ -492,11 +459,9 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
                     ),
                 )
         disposition = require_decision(row_id, body)
-        if answered is not None and answered != disposition:
+        if answered and not matches_response(disposition, adopted=bool(row[5].strip())):
             raise _ActionableError(
-                Check.MISTAKE.explain(
-                    f"{_row_position(row_id)}の採否（{disposition}）は記録済みの応答（{answered}）と一致しない"
-                ),
+                Check.MISTAKE.explain(f"{_row_position(row_id)}の採否（{disposition}）は記録済みの応答と一致しない"),
                 next_action="記録済みの応答に合う採否（対応内容なら採用、対応不要理由なら不採用か移管）を記録する",
             )
         updated = rows.copy()
@@ -507,15 +472,15 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
     _locked_update(target, update)
     _outcome.report_success(f"修正前の採否を記録した: {target}・{_row_position(row_id)}")
     row, disposition = recorded[0]
-    if response_disposition(row) is None:
+    if not (row[5].strip() or row[6].strip()):
         print(_response_requirements(disposition))
     return 0
 
 
 def _response_requirements(disposition: str) -> str:
     option = "--response-file" if disposition == "採用" else "--no-response-reason-file"
-    transfer = "（移管は`移管先: <WIファイル名>`を添える）" if disposition == "移管" else ""
-    return f"次の応答は{option}へ対応内容または理由を記す{transfer}"
+    transfer = "と移管先のWIのファイル名" if disposition == "移管" else ""
+    return f"次の応答は{option}へ対応内容または理由{transfer}を記す"
 
 
 def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remaining_issue: str = "") -> int:

@@ -27,7 +27,6 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
 
 
 def test_run_step_passes_declared_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    """chezmoi工程へは宣言表の待機上限を渡し、上限の無い段にはNoneを渡す。"""
     timeouts: list[float | None] = []
 
     def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -55,7 +54,6 @@ def test_run_step_passes_stage_deadline_only_when_requested() -> None:
 
 
 def test_run_step_timeout_kills_descendants_and_fails(tmp_path: pathlib.Path) -> None:
-    """待機上限を超えた段は、親を失った孫も回収して失敗（終了コード1）にし、再試行対象から外す。"""
     marker = tmp_path / "grandchild.pid"
     grandchild_code = f"import os,time,pathlib; pathlib.Path({str(marker)!r}).write_text(str(os.getpid())); time.sleep(60)"
     code = f"import subprocess, sys, time\np = subprocess.Popen([sys.executable, '-c', {grandchild_code!r}])\ntime.sleep(60)\n"
@@ -68,7 +66,6 @@ def test_run_step_timeout_kills_descendants_and_fails(tmp_path: pathlib.Path) ->
 
 
 def test_run_step_disables_mise_auto_install(monkeypatch: pytest.MonkeyPatch) -> None:
-    """工程2以降のサブプロセス起動が`MISE_AUTO_INSTALL=0`を含む環境で実行される。"""
     calls: list[list[str]] = []
     environments: list[dict[str, str]] = []
     monkeypatch.setattr(subprocess, "run", _fake_run({}, calls, environments=environments))
@@ -80,7 +77,6 @@ def test_run_step_disables_mise_auto_install(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_run_step_decodes_captured_output_as_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
-    """工程2以降の取得出力をUTF-8でデコードする。"""
     calls: list[list[str]] = []
     encodings: list[str | None] = []
     monkeypatch.setattr(subprocess, "run", _fake_run({}, calls, encodings=encodings))
@@ -98,7 +94,6 @@ def test_run_step_decodes_captured_output_as_utf8(monkeypatch: pytest.MonkeyPatc
 
 
 def test_run_step_decodes_utf8_bytes(capsys: pytest.CaptureFixture[str]) -> None:
-    """CP932ではデコードできないUTF-8出力を文字列として転送する。"""
     code = "import sys; sys.stdout.buffer.write('日本語—'.encode('utf-8')); sys.stderr.buffer.write('警告—'.encode('utf-8'))"
 
     returncode, output = update_dotfiles._run_step(

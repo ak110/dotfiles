@@ -1,9 +1,5 @@
-"""このディレクトリ配下のテストが共有するヘルパー。
-
-セッション状態ファイルの読込、transcriptファイルの生成、配送本文の出所標識の検証、置換で公開した記録の読込を提供する。
-fixtureは`conftest.py`に置き、テストからimportして使うヘルパーは本ファイルへ置く
-（リポジトリ内に`conftest.py`が複数あるとモジュール名が衝突し、
-型チェッカーがimport元を一意に解決できないため）。
+"""fixtureは`conftest.py`に置き、テストからimportして使うヘルパーは本ファイルへ置く（リポジトリ内に`conftest.py`が複数あ
+るとモジュール名が衝突し、型チェッカーがimport元を一意に解決できないため）。 pyfltr: allow-comment(外部制約)
 """
 
 import json
@@ -33,10 +29,8 @@ _RESOURCE_PREFIX_PATTERN = re.compile(
 
 
 def read_published(path: pathlib.Path) -> str | None:
-    """別プロセスが一時ファイルからの置換で公開した記録の本文を返す。まだ読めなければNoneを返す。
-
-    Windowsでは置換した直後の名前を、置換したプロセスが閉じるまで開けない（PermissionError）。
-    存在だけを待って読むと、この共有違反で失敗する。
+    """Windowsでは置換した直後の名前を、置換したプロセスが閉じるまで開けない（PermissionError）。
+    pyfltr: allow-comment(外部制約)
     """
     try:
         return path.read_text(encoding="utf-8")
@@ -81,7 +75,8 @@ def _write_transcript(directory: pathlib.Path, entries: list[dict]) -> pathlib.P
 def repl_send_to_user_entries(call: str, args: dict, *, ok: bool) -> list[dict]:
     """Claude CodeのREPLからMCPのsend_to_userを呼んだ実記録の構造を再現する。
 
-    応答は別IDのPollの結果と、同じIDの仮想tool_resultのエントリーのtoolUseResultにだけ現れる。pyfltr: allow-comment
+    応答は別IDのPollの結果と、同じIDの仮想tool_resultのエントリーのtoolUseResultにだけ現れる。
+    pyfltr: allow-comment(外部制約)
     """
     response = json.dumps({"id": "x", "ok": ok, "reason": "理由"})
     return [

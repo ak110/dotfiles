@@ -12,7 +12,7 @@ from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
 from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_notes, _write_awi_file
 
 _PROSE = "{{REVIEW}} と <要約> の未置換を含む行。"
-_REJECTED = "未置換のプレースホルダーが残っています"
+_WARNED = "未置換のプレースホルダーらしい語がある"
 
 
 def _awi(extra: str, *, sections: str = "", source: str | None = "agent") -> str:
@@ -30,7 +30,6 @@ def _add_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Cal
     def add(message: str, *options: str) -> int:
         path = tmp_path / "draft.md"
         path.write_text(message, encoding="utf-8")
-        # 質問の入力（JSON）は--question-file、それ以外の原稿は--body-fileで渡す。  pyfltr: allow-comment
         file_option = "--question-file" if message.startswith("{") else "--body-file"
         argv = ["wi", "add", "--target-repo=github.com/example/repo", "--dry-run", *options, file_option, str(path)]
         with pytest.raises(SystemExit) as result:
@@ -41,11 +40,10 @@ def _add_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Cal
     return add
 
 
-def test_add_dry_run_rejects_placeholder_in_prose(add: Callable[..., int], capsys: pytest.CaptureFixture[str]) -> None:
-    assert add(_awi(_PROSE)) == 1
+def test_add_dry_run_warns_once_about_placeholder_in_prose(add: Callable[..., int], capsys: pytest.CaptureFixture[str]) -> None:
+    assert add(_awi(_PROSE)) == 0
     err = capsys.readouterr().err
-    assert _REJECTED in err and "{{REVIEW}}" in err and "行目" in err
-    assert "コードブロックで囲む" in err
+    assert err.count(_WARNED) == 1 and "行目の{{REVIEW}}" in err
 
 
 @pytest.mark.parametrize(
@@ -71,7 +69,7 @@ def test_key_references_keep_their_current_resolution(
     assert add(_awi(extra)) == 1
     err = capsys.readouterr().err
     assert "本文に指定したキーが無い: missing" in err
-    assert _REJECTED not in err
+    assert _WARNED not in err
 
 
 @pytest.mark.parametrize(
@@ -93,36 +91,30 @@ def _stored_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> 
     return notes
 
 
-def test_edit_rejects_placeholder_in_replaced_body(
+def test_edit_saves_and_warns_about_placeholder_in_replaced_body(
     stored: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = _write_awi_file(stored, "edit.md", body=AGENT_AWI_BODY, source="agent")
-    before = path.read_bytes()
 
     with pytest.raises(SystemExit) as result:
         atk.main(_edit_body_args(tmp_path, "edit.md", f"{AGENT_AWI_BODY}\n\n{_PROSE}"), home=tmp_path)
 
-    assert result.value.code == 1
-    assert _REJECTED in capsys.readouterr().err
-    assert path.read_bytes() == before
+    assert result.value.code == 0
+    assert capsys.readouterr().err.count(_WARNED) == 1
+    assert _PROSE in path.read_text(encoding="utf-8")
 
 
-def test_append_judges_only_the_appended_body(
+def test_append_warns_only_about_the_appended_body(
     stored: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = _write_awi_file(stored, "append.md", body=f"{AGENT_AWI_BODY}\n\n保存済みの{{{{TODO}}}}", source="agent")
-    before = path.read_bytes()
 
-    with pytest.raises(SystemExit) as rejected:
-        atk.main(_edit_body_args(tmp_path, "append.md", _PROSE, append=True), home=tmp_path)
-    assert rejected.value.code == 1
-    assert "追記する本文に未置換のプレースホルダーが残っています: 1行目の{{REVIEW}}" in capsys.readouterr().err
-    assert path.read_bytes() == before
-
-    with pytest.raises(SystemExit) as accepted:
-        atk.main(_edit_body_args(tmp_path, "append.md", "問題の無い追記", append=True), home=tmp_path)
-    assert accepted.value.code == 0
-    assert path.read_text(encoding="utf-8").endswith("問題の無い追記")
+    for message, warned in ((_PROSE, True), ("問題の無い追記", False)):
+        with pytest.raises(SystemExit) as result:
+            atk.main(_edit_body_args(tmp_path, "append.md", message, append=True), home=tmp_path)
+        assert result.value.code == 0
+        assert (f"追記する本文に{_WARNED}: 1行目の{{{{REVIEW}}}}" in capsys.readouterr().err) == warned
+        assert path.read_text(encoding="utf-8").endswith(message)
 
 
 def test_key_references_resolve_in_prose_and_code(add: Callable[..., int], tmp_path: pathlib.Path) -> None:
@@ -135,25 +127,12 @@ def test_key_references_resolve_in_prose_and_code(add: Callable[..., int], tmp_p
     assert add(first, "--body-file", str(other)) == 0
 
 
-def test_append_rejects_appendix_requirement_heading_outside_the_decided_names(
-    stored: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_append_accepts_any_requirement_heading(stored: pathlib.Path, tmp_path: pathlib.Path) -> None:
     path = _write_awi_file(stored, "append.md", body=AGENT_AWI_BODY, source="agent")
-    before = path.read_bytes()
+    appendix = "## 追記: 足す\n\n### 反映内容3への追加: 理由\n\n- 足す。"
 
-    with pytest.raises(SystemExit) as rejected:
-        atk.main(
-            _edit_body_args(tmp_path, "append.md", "## 追記: 足す\n\n### 反映内容3への追加: 理由\n\n- 足す。", append=True),
-            home=tmp_path,
-        )
-    assert rejected.value.code == 1
-    error = capsys.readouterr().err
-    assert "「## 追記: 足す」の下の「### 反映内容3への追加: 理由」" in error
-    assert "### 反映内容と反映先（追加）・### 完成条件（追加）・### ユーザー発言の逐語引用（追加）" in error
-    assert path.read_bytes() == before
-
-    appendix = "## 追記: 足す\n\n### 反映内容と反映先（追加）\n\n3. 足す。\n\n### 原因分析（追加）\n\n- 原因。"
     with pytest.raises(SystemExit) as accepted:
         atk.main(_edit_body_args(tmp_path, "append.md", appendix, append=True), home=tmp_path)
+
     assert accepted.value.code == 0
-    assert path.read_text(encoding="utf-8").endswith("- 原因。")
+    assert path.read_text(encoding="utf-8").endswith(appendix)

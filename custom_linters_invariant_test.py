@@ -53,9 +53,8 @@ def test_custom_commands_declare_fast() -> None:
 
 
 def test_custom_command_error_patterns_capture_severity() -> None:
-    # pyfltrは`error-pattern`の`severity`グループを任意とし、無い場合は診断の重大度を持たない。
-    # JSONL・SARIF・GitHub Actionsの注釈は重大度の無い診断を各自の省略時の値で分類するため、
-    # 終了コードに影響しない警告と失敗の原因を本文の文言でしか区別できなくなる。
+    # JSONL・SARIF・GitHub Actionsの注釈は重大度の無い診断を各自の省略時の値で分類するため、終了コードに影響しない警告
+    # と失敗の原因を本文の文言でしか区別できなくなる。 pyfltr: allow-comment(外部制約)
     config = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     commands = config["tool"]["pyfltr"]["custom-commands"]
 
@@ -71,10 +70,8 @@ def test_custom_command_error_patterns_capture_severity() -> None:
     )
 
 
-# agent-doc-toneの対象は欠けても失敗として現れにくい。pyfltrはtargetsとパスの一致をpathlib.Path.matchで判定して
-# `**`を任意階層として扱わず、サブプロジェクト配下を別設定で実行し、symlink越しに同一実体へ
-# 到達する2つのパスのうち片方だけを残す。いずれが崩れてもlinterは登録されたまま成功し続ける。
-# 代表を個々のファイル名で固定すると、資料の移動・削除のたびにこの表を直すことになるため、形だけを固定する。
+# pyfltrはtargetsとパスの一致をpathlib.Path.matchで判定して`**`を任意階層として扱わず、サブプロジェクト配下を別設定で実
+# 行し、symlink越しに同一実体へ到達する2つのパスのうち片方だけを残す。 pyfltr: allow-comment(外部制約)
 AGENT_DOC_TONE_SHAPES = (
     "AGENTS.md",
     "agent-toolkit/skills/*/roles/*.parent.md",

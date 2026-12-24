@@ -85,7 +85,6 @@ def test_remove_rejects_changed_and_unreadable_expected_content(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """確認後の内容変更とUTF-8読取り不能を競合として削除しない。"""
     notes = _setup_notes(tmp_path)
     _disable_transition_git(monkeypatch)
     original = "---\nstate: inbox\ntype: awi\n---\n\n確認時本文\n"
@@ -142,7 +141,6 @@ def test_set_dependencies_cli_rejects_cycle(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """直接CLI呼び出しも循環拒否をユーザー向け終了状態へ変換する。"""
     notes = _setup_notes(tmp_path)
     first = _write_convert_awi(notes, "first.md")
     _write_convert_awi(notes, "second.md")
@@ -162,7 +160,6 @@ def test_set_dependencies_cli_rejects_cycle(
     assert captured.value.code == 1
     err = capsys.readouterr().err
     assert "循環する依存" in err
-    # 受信側が外す依存先を特定できるよう、循環する依存先の並びと確認に使うコマンドを示すこと。
     assert "second.md → first.md → second.md" in err
     next_actions = [line for line in err.splitlines() if line.startswith("次の操作: ")]
     assert len(next_actions) == 1
@@ -434,13 +431,11 @@ class TestSkipPush:
         notes = env.notes
         held_lock = _wi_sync.repo_lock(notes, timeout=0)
 
-        # workerを同期の最初のロック取得で止める。  # pyfltr: allow-comment
         env.before_launch = held_lock.acquire
         try:
             launched = env.run_transition("adopt", "held.md")
             env.before_launch = None
             assert len(launched) == 1
-            # 試験のGit操作でrefだけを一致させる。  # pyfltr: allow-comment
             git_repository.run_git(notes, "push", "origin", "HEAD:main")
             assert env.local_head() == env.remote_head()
             assert launched[0].poll() is None
@@ -521,14 +516,11 @@ def test_edit_cli_rejects_removed_plan_file_option_without_changes(
 
 
 class TestStartProcessingFailureBoundaries:
-    """一括移動後のcommit・push失敗と限定復旧の境界を検証する。"""
-
     def test_commit_failure_leaves_only_requested_moves_and_commit_recovers_once(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """commit前失敗後は指定移動だけを`atk wi commit`で1回復旧できる。"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md")
         _write_awi_file(notes, "fb-002.md")
@@ -583,11 +575,6 @@ class TestStartProcessingFailureBoundaries:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """着手のpushをremoteが拒否したら、完了扱いせず、着手のcommitを取り消してinboxのまま残す。
-
-        拒否された着手のcommitが残ると、後の別の操作のpushで公開され、失敗を受け取った担当の知らない処理中の項目になる。
-        pyfltr: allow-comment
-        """
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md")
         _write_awi_file(notes, "fb-002.md")

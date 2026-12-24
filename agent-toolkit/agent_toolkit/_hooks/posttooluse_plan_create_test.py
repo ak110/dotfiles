@@ -1,5 +1,3 @@
-"""公開された計画ファイル作成コマンドのPostToolUse記録を検証する。"""
-
 import json
 import pathlib
 

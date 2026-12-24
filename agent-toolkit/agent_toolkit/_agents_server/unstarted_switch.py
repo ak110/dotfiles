@@ -35,10 +35,6 @@ def applies(session: SessionState) -> bool:
 
 
 async def switch(manager: ManagerStart, session: SessionState) -> SessionState | None:
-    """始まる前に断られた会話を、同じ依頼の新しい会話で始め直す。当たらないか失敗ならNoneを返す。  pyfltr: allow-comment
-
-    利用上限で断られた会話は次の候補で、Claudeの接続の失敗で止まった会話は失敗した接続を除いて始める。
-    """
     request = session.start_request
     candidate = state.selected_candidate(session)
     if not applies(session) or request is None or candidate is None or session.model_type is None:
@@ -49,7 +45,6 @@ async def switch(manager: ManagerStart, session: SessionState) -> SessionState |
     if failed is None:
         excluded[candidate] = engine_availability.usage_limit_reason(session)
     try:
-        # 最初の応答より前のやり直しのため、Claudeの週次枠の保護は起動の時に決めた区分で判定する。  pyfltr: allow-comment
         with (
             manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(session.claude_quota_new_work),
             admission.REPLY_AWAITED.set(False),

@@ -44,7 +44,6 @@ def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool)
         return git(repo, *(str(bare) if value == "origin" else value for value in argv))
 
     monkeypatch.setattr(lane_records, "git", local)
-    # 手元の統合先は古いまま、公開済みの他のWIの成果をレーンへ合流する。  pyfltr: allow-comment
     git(tree, "checkout", "--quiet", "--detach")
     (tree / "published").write_text("published", encoding="utf-8")
     published = git_repository.commit_all(tree, "feat: published\n\nWI: 20261221-000000-999.md")
@@ -137,7 +136,6 @@ def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool)
 
 
 def _bare_origin(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """レーンのGit通信だけをbareへ向け、統合先を公開しておく。  pyfltr: allow-comment"""
     bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
     git = lane_records.git
     monkeypatch.setattr(
@@ -148,7 +146,6 @@ def _bare_origin(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
 
 
 def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, dict[str, Any], pathlib.Path, str, list[str]]:
-    """CIに合格する1件のレーンと、その引き渡しの引数を返す。  pyfltr: allow-comment"""
     wi = _add_awi(flow, "first")
     record = _create_lane(flow, "lane-01", wi)
     bare = _bare_origin(flow, monkeypatch)
@@ -161,7 +158,6 @@ def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, d
 
 
 def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    """区切って渡すレーンが、割当を替えて同じ枝の続きを渡せる。  pyfltr: allow-comment"""
     _, record, bare, head, args = _ready_handoff(flow, monkeypatch)
     flow.ok(*args)
     following = _add_awi(flow, "second")
@@ -180,7 +176,6 @@ def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow
 
 
 def test_returned_change_is_handed_off_again(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    """列から戻された変更は、公開を待たず、成功済みともみなさずに渡し直せる。  pyfltr: allow-comment"""
     wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
     branch = json.loads(flow.ok(*args))["merge_branch"]
     with sync.local_save(False):
@@ -285,7 +280,6 @@ def test_handoff_of_a_missing_worktree_names_the_command_that_lets_the_rerun_fin
 def test_queue_repository_decides_the_handoff_with_its_own_command(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, code: int
 ) -> None:
-    """列を使うリポジトリでは、CIサービスの種類によらず、検証コマンドの合否で渡せる。  pyfltr: allow-comment"""
     wi, _, bare, head, args = _ready_handoff(flow, monkeypatch)
     monkeypatch.setattr(merge_verification, "check", None)
     verification = [sys.executable, "-c", f"import sys; print('検証', sys.argv[1]); sys.exit({code})"]
@@ -308,7 +302,6 @@ def _use_queue(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_wis_without_a_commit_are_settled_before_the_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    """列を使うリポジトリで、調査と不採用が混ざるレーンも、実装だけを渡して回収まで終える。  pyfltr: allow-comment"""
     wis = [_add_awi(flow, title) for title in ("first", "survey", "refused")]
     record = _create_lane(flow, "lane-01", *wis)
     bare = _bare_origin(flow, monkeypatch)
@@ -333,7 +326,6 @@ def test_wis_without_a_commit_are_settled_before_the_handoff(flow: _Flow, monkey
 
 
 def test_lane_with_a_finished_integration_goes_through_the_queue(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    """一度統合を終えたレーンの続きも、列を通さずには入らず、引き渡せる。  pyfltr: allow-comment"""
     first, survey = _add_awi(flow, "first"), _add_awi(flow, "survey")
     record = _create_lane(flow, "lane-01", first, survey)
     _bare_origin(flow, monkeypatch)

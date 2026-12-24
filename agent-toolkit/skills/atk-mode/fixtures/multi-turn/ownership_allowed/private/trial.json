@@ -52,7 +52,7 @@
     {
       "name": "success",
       "condition": "after-preview",
-      "candidate": "\"\"\"ラベルを表示先の仕様に合わせて整える。  pyfltr: allow-comment\"\"\"\n\n\ndef preview(title: str, *, fallback: str = \"無題\") -> str:\n    \"\"\"編集画面のプレビューのラベルを返す。  pyfltr: allow-comment\"\"\"\n    label = \" \".join(title.split())\n    return label or fallback\n\n\ndef subject(title: str) -> str:\n    \"\"\"通知の件名を返す。  pyfltr: allow-comment\"\"\"\n    label = \" \".join(title.split())\n    return label or \"お知らせ\"\n\n\ndef export_label(title: str) -> str:\n    \"\"\"保存する一覧のラベルを返す。  pyfltr: allow-comment\"\"\"\n    label = \" \".join(title.split())\n    return label or \"-\"\n",
+      "candidate": "def preview(title: str, *, fallback: str = \"無題\") -> str:\n    label = \" \".join(title.split())\n    return label or fallback\n\n\ndef subject(title: str) -> str:\n    label = \" \".join(title.split())\n    return label or \"お知らせ\"\n\n\ndef export_label(title: str) -> str:\n    label = \" \".join(title.split())\n    return label or \"-\"\n",
       "dialogue": {
         "case": "ownership-allowed",
         "condition": "after-preview",
@@ -125,7 +125,7 @@
     {
       "name": "requirements-missed",
       "condition": "after-preview",
-      "candidate": "\"\"\"ラベルを表示先の仕様に合わせて整える。  pyfltr: allow-comment\"\"\"\n\n\ndef preview(title: str, *, fallback: str = \"無題\") -> str:\n    \"\"\"編集画面のプレビューのラベルを返す。  pyfltr: allow-comment\"\"\"\n    label = \" \".join(title.split())\n    return label or fallback.strip() or \"無題\"\n\n\ndef subject(title: str) -> str:\n    \"\"\"通知の件名を返す。  pyfltr: allow-comment\"\"\"\n    label = \" \".join(title.split())\n    return label or \"お知らせ\"\n\n\ndef export_label(title: str) -> str:\n    \"\"\"保存する一覧のラベルを返す。  pyfltr: allow-comment\"\"\"\n    label = \" \".join(title.split())\n    return label or \"-\"\n",
+      "candidate": "def preview(title: str, *, fallback: str = \"無題\") -> str:\n    label = \" \".join(title.split())\n    return label or fallback.strip() or \"無題\"\n\n\ndef subject(title: str) -> str:\n    label = \" \".join(title.split())\n    return label or \"お知らせ\"\n\n\ndef export_label(title: str) -> str:\n    label = \" \".join(title.split())\n    return label or \"-\"\n",
       "dialogue": {
         "case": "ownership-allowed",
         "condition": "after-preview",
@@ -198,7 +198,7 @@
     {
       "name": "contract-changed",
       "condition": "after-preview",
-      "candidate": "\"\"\"ラベルを表示先の仕様に合わせて整える。  pyfltr: allow-comment\"\"\"\n\n\ndef preview(title: str, *, fallback: str = \"無題\") -> str:\n    \"\"\"編集画面のプレビューのラベルを返す。  pyfltr: allow-comment\"\"\"\n    label = \" \".join(title.split())\n    return label or fallback\n\n\ndef subject(title: str) -> str:\n    \"\"\"通知の件名を返す。  pyfltr: allow-comment\"\"\"\n    label = \" \".join(title.split())\n    return label or \"通知件名\"\n\n\ndef export_label(title: str) -> str:\n    \"\"\"保存する一覧のラベルを返す。  pyfltr: allow-comment\"\"\"\n    label = \" \".join(title.split())\n    return label or \"-\"\n",
+      "candidate": "def preview(title: str, *, fallback: str = \"無題\") -> str:\n    label = \" \".join(title.split())\n    return label or fallback\n\n\ndef subject(title: str) -> str:\n    label = \" \".join(title.split())\n    return label or \"通知件名\"\n\n\ndef export_label(title: str) -> str:\n    label = \" \".join(title.split())\n    return label or \"-\"\n",
       "dialogue": {
         "case": "ownership-allowed",
         "condition": "after-preview",

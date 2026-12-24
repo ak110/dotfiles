@@ -1,5 +1,3 @@
-"""posttooluse_codex_delegateの契約テスト。"""
-
 import json
 import pathlib
 
@@ -27,7 +25,6 @@ def test_codex_delegate_hook_session_registers_wait_target(
     tool_input: dict[str, object],
     structured: dict[str, object],
 ) -> None:
-    """Codex委譲先はhook入力のthreadから内側MCPの書込主体へ待機対象を登録する。"""
     shared_roots.write_host_alias("root-session", "writer-session", "codex-thread", tmp_path)
     exit_code = _run_codex_delegate_hook(monkeypatch, tmp_path, operation, tool_input, structured)
 
@@ -60,7 +57,6 @@ def test_codex_delegate_hook_reports_ambiguous_writer_aliases(
     tool_input: dict[str, object],
     structured: dict[str, object],
 ) -> None:
-    """曖昧な書込主体索引を診断し、誤った待機対象を登録せず正常終了する。"""
     for writer in ("writer-a", "writer-b"):
         shared_roots.write_host_alias("root-session", writer, "codex-thread", tmp_path)
     exit_code = _run_codex_delegate_hook(monkeypatch, tmp_path, operation, tool_input, structured)
@@ -80,7 +76,6 @@ def test_codex_delegate_hook_without_host_alias_uses_hook_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """Codexによる起動で書込主体索引が無い場合は検証済みhook sessionで待機対象を登録する。"""
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "root-session")
     for name in ("AGENT_TOOLKIT_DELEGATED_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
         monkeypatch.delenv(name, raising=False)
@@ -116,7 +111,6 @@ def test_start_without_caller_identity_does_not_register_wait_target(
     owner_session: str | None,
     tool_name: str,
 ) -> None:
-    """呼出主体またはCodexによる起動を解決できない開始応答は待機対象登録簿へ書き込まない。"""
     for name in (
         "AGENT_TOOLKIT_OWNER_SESSION",
         "AGENT_TOOLKIT_DELEGATED_SESSION",
@@ -151,7 +145,6 @@ def test_wait_collects_posttooluse_registered_result_and_releases_target(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """開始直後の待機はPostToolUseの登録から終了時の結果を回収し、登録を解除する。"""
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
@@ -204,7 +197,6 @@ def test_wait_collects_posttooluse_registered_result_and_releases_target(
 def test_windows_atk_wait_clears_pending_observation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tool_name: str, command: str
 ) -> None:
-    """Windows向け起動形の回収後はStopの未観測警告を解消する。"""
     from agent_toolkit._hooks import agents_server_session_advisor  # noqa: PLC0415
 
     sid, child = "windows-wait-parent", "windows-wait-child"

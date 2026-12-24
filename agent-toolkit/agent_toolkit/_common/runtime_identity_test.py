@@ -36,17 +36,15 @@ def test_runtime_identity_keeps_source_and_machine_value() -> None:
 
 
 def _claude_line(model: str, effort: str | None) -> dict:
-    """Claude Code 2.1.291の記録のassistant行（`message.model`と最上位の`effort`）を返す。"""
     return {"type": "assistant", "version": "2.1.291", "effort": effort, "message": {"model": model, "content": []}}
 
 
 def _codex_turn_context(model: str, effort: str) -> dict:
-    """Codex 0.160.1の記録の`turn_context`行を返す。最上位の`type`が`turn_context`で、`payload`は`type`を持たない。"""
+    """最上位の`type`が`turn_context`で、`payload`は`type`を持たない。 pyfltr: allow-comment(外部制約)"""
     return {"type": "turn_context", "payload": {"cwd": "/work", "model": model, "effort": effort, "summary": "auto"}}
 
 
 def test_claude_record_observations_pair_message_model_with_top_level_effort() -> None:
-    """Claude Codeの記録から組を取り、合成した応答の行（`<synthetic>`、`effort`がnull）を除く。"""
     records = [
         {"type": "user", "message": {"content": "依頼"}},
         _claude_line("claude-opus-5-5", "medium"),

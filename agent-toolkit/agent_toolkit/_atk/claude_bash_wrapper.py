@@ -1,9 +1,7 @@
-"""Claude CodeのBashツールが本文へ付ける前置きと後置きを、作る側と同じ形に限って分ける。pyfltr: allow-comment
-
-Bashツールは`bash -c`の本文を、shell-snapshotの`source`、SessionStartのhookが書いた環境の`export`行、
-本体の初期化、`eval`したユーザーのコマンド、cwdの記録（`pwd -P >|`）の順に組み立てる。
+"""Bashツールは`bash -c`の本文を、shell-snapshotの`source`、SessionStartのhookが書いた環境の`export`行、本体の初期化、
+`eval`したユーザーのコマンド、cwdの記録（`pwd -P >|`）の順に組み立てる。
 agent-toolkitの`export`行は`$PATH`などの展開を含むため、本文全体を走査すると参照先を確定できない語になる。
-試行worktreeの回収はこの関数で前置きを外し、前置きの静的な値と、残りの本文・ユーザーのコマンドを走査する。
+pyfltr: allow-comment(外部制約)
 """
 
 import dataclasses
@@ -12,7 +10,6 @@ import shlex
 
 from agent_toolkit._common import commit_hook_environment, plugin_environment
 
-# `shlex.quote`が返す静的な語。展開を含む語は一致しない。  # pyfltr: allow-comment
 _STATIC_WORD = r"""(?:[\w@%+=:,./-]+|'[^']*'(?:"'"'[^']*')*)"""
 _HEAD = re.compile(rf"source (?P<snapshot>{_STATIC_WORD}) 2>/dev/null \|\| true && ", re.ASCII)
 _TAIL = re.compile(

@@ -1,9 +1,3 @@
-"""公開範囲のcommitが示すWIの処置が全て終わっているかと、基点が公開先の先端かを照合する。
-
-どのcommitがどのWIのものかは`WI:` trailerだけから、処置はWIの状態と本文の記録だけから読む。
-所有登録と統合報告は読まない。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -31,11 +25,6 @@ _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 @dataclasses.dataclass(frozen=True)
 class TrailerWi:
-    """範囲のcommitの`WI:` trailerが示すWI。
-
-    `state`は原本が無ければNone、`settlement`は処置を終えていなければNone。  pyfltr: allow-comment
-    """
-
     name: str
     commits: frozenset[str]
     state: str | None
@@ -49,7 +38,6 @@ def _settlement(
     work: pathlib.Path, commits: frozenset[str], state: str, text: str, planned: lane_deferred.Disposition | None
 ) -> lane_deferred.Disposition | None:
     def recorded(heads: set[str]) -> bool:
-        # pyfltr: allow-comment 別のリポジトリのcommitを示す記録は、この範囲を含まないものとして読み飛ばす。
         rest = lane_records.git(work, "rev-list", "--ignore-missing", *sorted(commits), *(f"^{head}" for head in sorted(heads)))
         return commits.isdisjoint(rest.splitlines())
 
@@ -81,11 +69,6 @@ def trailer_wis(
     for_publication: bool = False,
     planned: Mapping[str, lane_deferred.Disposition | None] | None = None,
 ) -> list[TrailerWi]:
-    """`base`から`head`までのcommitのtrailerが示すWIと、その処置を名前順に返す。
-
-    統合の前は、これから行う処置を`planned`へWI名ごとに渡す。
-    `published`（`published_heads`の結果）に含まれるcommitは、新たに送る作業ではないため数えない。  pyfltr: allow-comment
-    """
     traced = lane_deferred.wi_commits(work, base, head, published)
     if for_publication:
         traced = _publication_names(traced)
@@ -133,11 +116,6 @@ def _observe(work: pathlib.Path, ref: str) -> str | None:
 
 
 def _destination(work: pathlib.Path, args: argparse.Namespace, ref: str, tracking: str) -> tuple[str, str | None]:
-    """統合先と異なる送信先refを照会し、指定した観測と基点に結び付ける。  pyfltr: allow-comment
-
-    既存のrefは照会した先端を基点とする。新規のrefは、統合先の取得済み追跡refの先端を基点とし、
-    その基点が実リポジトリの統合先refに含まれることを確かめる。取得済みrefが無いだけでは不存在としない。
-    """
     destination = f"refs/heads/{args.destination}"
     if destination == ref:
         raise ValueError(
@@ -172,7 +150,6 @@ def _destination(work: pathlib.Path, args: argparse.Namespace, ref: str, trackin
 
 
 def published_head(work: pathlib.Path, branch: str) -> str | None:
-    """統合先branchの取得済み追跡refの先端を返す。追跡refが無ければNoneを返す。  pyfltr: allow-comment"""
     result = git_command.run(
         ["rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}^{{commit}}"], work, capture_output=True, check=False
     )
@@ -194,11 +171,6 @@ def _published_line(work: pathlib.Path, branch: str, settings: config_repositori
 
 
 def published_heads(work: pathlib.Path, branch: str) -> tuple[str, ...]:
-    """統合先の系統と、その取り込み元の系統（登録の`merge_from`）の、取得済み追跡refの先端を返す。
-
-    登録した系統でない統合先（ローカルの統合branch）の系統は、`origin`のupstreamから決める。
-    どちらの系統の追跡refも無ければ空になり、呼び出し側は公開済みのcommitを区別しない。  pyfltr: allow-comment
-    """
     settings = branches.registry().get(git_remote.resolve_repo_identifier(str(work)) or "")
     line = _published_line(work, branch, settings)
     source = settings.merge_from.get(line) if settings is not None else None
@@ -238,7 +210,6 @@ def check(args: argparse.Namespace) -> Publication:
     observed_tips = tips()
     if observed_tips[0] != ref:
         raise ValueError(Check.AUTHORITY.explain(f"公開先branchの作業ツリーを指定する: {ref}"))
-    # 公開先branchは後続のレーンの統合で進むため、先端との一致は求めない。  pyfltr: allow-comment
     if not lane_records.is_ancestor(work, args.candidate, observed_tips[1]):
         raise ValueError(
             Check.AUTHORITY.explain(f"公開先branchの先端（{observed_tips[1]}）が検収候補（{args.candidate}）を含まない")
@@ -253,7 +224,6 @@ def check(args: argparse.Namespace) -> Publication:
     if args.base == args.candidate or not lane_records.is_ancestor(work, args.base, args.candidate):
         raise ValueError(Check.AUTHORITY.explain("候補は公開先の基点から進んだ統合結果ではない"))
 
-    # 別の送信先へは、統合先で公開済みのcommitも新たに送るため除かない。  pyfltr: allow-comment
     published = published_heads(work, args.branch) if args.destination is None else ()
     wis = trailer_wis(work, args.base, args.candidate, published, for_publication=True)
     if unsettled := [wi for wi in wis if wi.settlement is None]:
@@ -298,7 +268,6 @@ def _branch_name(value: str) -> str:
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    """`check`が読む引数を加える。  pyfltr: allow-comment"""
     parser.add_argument(
         "--work-dir",
         type=pathlib.Path,

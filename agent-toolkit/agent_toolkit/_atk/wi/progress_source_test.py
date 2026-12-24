@@ -85,7 +85,6 @@ def test_timed_out_first_read_resumes_from_what_was_read(
     read_counts.clear()
 
     assert len(_summary(notes)) == 7
-    # 残りの3件と、依存先の本文1件だけを読む。  # pyfltr: allow-comment
     assert sum(read_counts) == 4
 
 

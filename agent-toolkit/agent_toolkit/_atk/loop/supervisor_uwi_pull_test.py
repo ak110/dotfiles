@@ -1,10 +1,3 @@
-"""別の複製で付いたUWIへの回答を、スーパーバイザーが受付の取得で取り込み、次のturnの区切りで届けること。
-
-095347の完成条件1を、既存の取得（`message_box.claim`のpull）を通して確かめる。定期の`queue`やpullを新たに起動しない。
-ホストは、同じbareのremoteを共有するprivate-notesの複製と、別々の状態ディレクトリで模す。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import pathlib

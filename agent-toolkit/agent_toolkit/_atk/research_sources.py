@@ -1,4 +1,4 @@
-"""外部情報の調査で読む情報源を、前回読んだ位置より後の分だけ取得する。  pyfltr: allow-comment
+"""外部情報の調査で読む情報源を、前回読んだ位置より後の分だけ取得する。
 
 取得した投稿・記事・変更履歴の本文は標準出力でモデルへ渡すだけにし、本モジュールが書く状態ファイルには
 情報源ごとの読んだ位置（投稿ID、バージョン番号、日時）とアカウントIDの対応を残す。
@@ -10,6 +10,7 @@
 
 X APIは従量課金であり、利用開始の設定と認証がそろうまで呼ばない。1回の件数には上限を置く。
 資格情報は読み取り専用のBearer Token（app-only認証）だけを使い、値は出力・状態・ログへ出さない。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -155,7 +156,6 @@ def mark_unreadable(slot: str, reasons: dict[str, str]) -> list[str]:
 
 
 def unread_sources(slot: str) -> list[str]:
-    """取得できたのに、読了も読めなかった理由も記録していない情報源を返す。  pyfltr: allow-comment"""
     pending = _read(pending_path())
     if pending.get("slot") != slot:
         return []
@@ -168,7 +168,6 @@ def commit_positions(slot: str) -> bool:
     if pending.get("slot") != slot:
         return False
     state = load_state()
-    # 読めなかったXの投稿は、位置も未読区間も進めず次回に読み直す。  # pyfltr: allow-comment
     skipped = {source for source in pending.get("unreadable", {}) if source.startswith("x:")}
     state["positions"].update({key: value for key, value in pending.get("positions", {}).items() if key not in skipped})
     state["positions"].update({key: value for key, value in pending.get("read", {}).items() if value is not None})
@@ -235,7 +234,6 @@ def _changelog_sections(body: bytes) -> list[tuple[str, str]]:
 
 
 def _claude_code_baseline(fetch: Fetch, now: datetime.datetime) -> str | None:
-    """日付を持たない変更履歴の、収集の7日前の時点で先頭に記載されていたバージョンを返す。  pyfltr: allow-comment"""
     until = api_time_text(now - datetime.timedelta(days=INITIAL_DAYS))
     query = urllib.parse.urlencode({"path": "CHANGELOG.md", "until": until, "per_page": "1"})
     commits = _get_json(
@@ -266,7 +264,6 @@ def read_claude_code(fetch: Fetch, position: str | None, *, now: datetime.dateti
     reason = ""
     stop = position
     if position is None or position not in versions:
-        # 前回のバージョンがないか履歴に残っていなければ、7日前の先頭より後の変更を読む。  # pyfltr: allow-comment
         stop = _claude_code_baseline(fetch, now)
         if position is not None:
             reason = f"前回のバージョン {position} が変更履歴にないため、7日前のバージョンより新しい項目を読んだ"
@@ -317,7 +314,6 @@ def read_github_releases(
             latest = max(latest, published_at)
         if reached:
             return SourceResult(f"changelog:{name}", "read", items=items, position=latest.astimezone().isoformat())
-    # 前回の位置まで届かないまま上限のページに達した回は、位置を進めず未読の区間を残す。  # pyfltr: allow-comment
     raise SourceError(f"前回の位置より後のリリースが{GITHUB_PAGES * 100}件を超え、全てを読めなかった")
 
 
@@ -362,7 +358,6 @@ def _reference_texts(notes: pathlib.Path, registered: config_repositories.Reposi
             text = path.read_text(encoding="utf-8")
         except FileNotFoundError:
             continue
-        # 過去の調査結果の再引用で自分の提案を押し上げない。  # pyfltr: allow-comment
         entry = parse_frontmatter(text) if root == notes else None
         if entry is None or not str(entry[0].get("weekly_slot", "")).startswith("research@"):
             yield text
@@ -408,7 +403,6 @@ def select_x_sources(
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     timeline, search = X_MIN_RESULTS["timeline"], X_MIN_RESULTS["search"]
     max_accounts = min(len(accounts), budget.max_users)
-    # 満杯でも両方の種別が進むよう、検索へ最小枠を半分まで先に取る。  # pyfltr: allow-comment
     reserved_queries = min(len(queries), budget.max_posts // (2 * search)) if max_accounts else 0
     account_count = min(max_accounts, (budget.max_posts - search * reserved_queries) // timeline)
     query_count = min(len(queries), (budget.max_posts - timeline * account_count) // search)
@@ -485,7 +479,6 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
         **MODEL_SOURCES,
         **{f"web:tools:{repository}": f"{repository}が使う主要なツールと言語処理系の変更履歴" for repository in registered},
     }
-    # 指針を更新できない環境では評判を読まないため、読了も求めない。  # pyfltr: allow-comment
     reputation_updatable = registered.get("github.com/ak110/dotfiles", {"edit": "deny"}).get("edit") != "deny"
     initial = (now - datetime.timedelta(days=INITIAL_DAYS)).astimezone().isoformat()
     baselines = {

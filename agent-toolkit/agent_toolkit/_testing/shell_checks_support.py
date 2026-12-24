@@ -15,7 +15,6 @@ from agent_toolkit._testing.pretooluse_support import (
 
 @pytest.fixture(autouse=True)
 def _existing_work_contract(tmp_path, monkeypatch):
-    """シェル固有の無通知契約を、作業契約を作成済みの状態で検証する。"""
     path = tmp_path / "work-contract.md"
     path.write_text("目的: シェル操作の検証\n", encoding="utf-8")
     monkeypatch.setattr(work_contract, "record_path", lambda *_args, **_kwargs: path)

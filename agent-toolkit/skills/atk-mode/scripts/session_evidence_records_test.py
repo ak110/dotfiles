@@ -1,5 +1,3 @@
-"""証拠抽出の対象記録の解決と付随記録の収集（`session_evidence_records.py`）を、`session_review_evidence.py`の起動で検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -140,7 +138,6 @@ def test_main_requires_exactly_one_transcript_source(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """メイン記録のパスとthread IDは同時指定も同時省略も拒否する。"""
     transcript = _write_transcript(tmp_path, [{"type": "user", "message": {"role": "user", "content": "入力"}}])
     thread_id = "44444444-4444-4444-8444-444444444444"
 
@@ -240,11 +237,6 @@ def test_user_events_resolves_claude_session_id(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """セッション識別子から親transcriptを解決し、パスを渡した場合と同じユーザーイベントを返す。
-
-    呼び出し元は自身の`CLAUDE_CODE_SESSION_ID`から記録を指定するため、
-    `projects`配下の作業ディレクトリを符号化した名前を組み立てずに同じ原文を得られる必要がある。
-    """
     session_id = "11111111-2222-4333-8444-555555555555"
     home = tmp_path / "home"
     transcript = home / ".claude" / "projects" / "-repo" / f"{session_id}.jsonl"
@@ -279,7 +271,6 @@ def test_user_events_resolves_claude_session_id(
     ],
 )
 def test_execution_tool_kind_follows_start_mode_and_legacy_name(name: str, arguments: dict[str, str], expected: bool) -> None:
-    """コマンド実行の結果として警告を走査するかを、`start`のmodeと統合前のツール名の双方から判定する。"""
     kind = evidence_warn._execution_kind_name(name, arguments)
     assert evidence_warn._is_execution_tool_name(kind) is expected
 
@@ -746,11 +737,6 @@ def test_bundle_preserves_improvement_lines_of_every_runtime(
 def test_long_completed_return_keeps_trailing_escalation_candidate(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], runtime: str
 ) -> None:
-    """正常形式で始まる長い返却の末尾にある続行不能の行と想定外事象を、短縮後も候補まで通す。
-
-    2,000文字を超える成果物列挙の後に`続行できない理由:`を置いた実際の返却が、短縮で理由行を失い
-    `escalation`候補にならなかった（2026年10月29日、Codexの探索担当の返却）。
-    """
     tail = [
         "続行できない区分: inaccessible_input",
         "続行できない理由: 対象文書の全文確認が未完了。必要な入力はなく、"

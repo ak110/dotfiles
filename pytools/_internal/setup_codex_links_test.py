@@ -1,5 +1,3 @@
-"""pytools._internal.setup_codex_links のテスト。"""
-
 import errno
 import logging
 import sys
@@ -14,7 +12,6 @@ _TOOLKIT_PREFIX = "agent-" + "toolkit"
 
 @pytest.mark.parametrize("error_number", [errno.EACCES, errno.EIO])
 def test_readlink_failure_does_not_scan_or_replace(monkeypatch, tmp_path: Path, error_number: int) -> None:
-    """格納情報の取得失敗を残し、走査や置換で隠さない。"""
     dest = tmp_path / "alias"
     dest.symlink_to("target", target_is_directory=True)
 
@@ -53,7 +50,6 @@ def test_stored_destination_is_kept_without_target_access(monkeypatch: pytest.Mo
 
 @pytest.fixture(name="env")
 def env_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
-    """`find_dotfiles_root`と`CODEX_HOME`を一時ディレクトリ配下へ振り向ける。"""
     dotfiles_root = tmp_path / "dotfiles"
     codex_home = tmp_path / "home" / ".codex"
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: dotfiles_root)
@@ -118,7 +114,6 @@ def test_recreates_link_when_target_mismatched(
 
 
 def test_sync_directory_link_uses_relative_target(tmp_path: Path) -> None:
-    """POSIXリンクは移動可能な相対参照先で作成する。"""
     target = tmp_path / "cache" / "2.0.0"
     target.mkdir(parents=True)
     dest = tmp_path / "cache" / "1.0.0"
@@ -169,7 +164,6 @@ def test_fails_when_regular_directory_exists(
     env: tuple[Path, Path],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """配布先に通常ディレクトリが存在するならリンクを作成せず、失敗と数える。"""
     dotfiles_root, codex_home = env
     _set_single_link(monkeypatch, "skills/foo", f"{_TOOLKIT_PREFIX}/skills/foo")
     (dotfiles_root / "agent-toolkit" / "skills" / "foo").mkdir(parents=True)
@@ -205,7 +199,6 @@ def test_os_error_fails_only_affected_link(
     monkeypatch: pytest.MonkeyPatch,
     failure_side: str,
 ) -> None:
-    """配布元または配布先の検査失敗を失敗と数え、残るリンクは処理する。"""
     dotfiles_root, codex_home = env
     monkeypatch.setattr(
         setup_codex_links,
@@ -258,8 +251,6 @@ def test_windows_recreates_link_when_junction_like_dangling(
     env: tuple[Path, Path],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Windows相当環境でリンク切れジャンクション（`is_symlink`は偽だが`is_link_like`が真）を
-    検出した場合、`remove_link_like`実行後に`CreateJunction`を呼ぶこと。  pyfltr: allow-comment"""
     dotfiles_root, codex_home = env
     _set_single_link(monkeypatch, "skills/foo", f"{_TOOLKIT_PREFIX}/skills/foo")
     src = dotfiles_root / "agent-toolkit" / "skills" / "foo"
@@ -291,7 +282,6 @@ def test_windows_creates_junction(
     env: tuple[Path, Path],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Windows相当環境では`_winapi.CreateJunction`が期待引数で呼ばれ`True`返却。"""
     dotfiles_root, codex_home = env
     _set_single_link(monkeypatch, "skills/foo", f"{_TOOLKIT_PREFIX}/skills/foo")
     src = dotfiles_root / "agent-toolkit" / "skills" / "foo"

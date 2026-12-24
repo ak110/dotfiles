@@ -1,8 +1,4 @@
 # PYTHON_ARGCOMPLETE_OK
-"""モデルごとに決めた引数を付けてClaude CodeまたはCodexを起動する。
-
-公式の claude・codex を置き換えず、独自処理は補助入口に置く（docs/development/concepts-environment.md、pyfltr: allow-comment）。
-"""
 
 import argparse
 import contextlib
@@ -75,7 +71,6 @@ def _resolve_executable(name: str, preferred_directories: tuple[pathlib.Path, ..
 
 
 def _resolve_command(name: str, home: pathlib.Path, resolve: ExecutableResolver) -> str | None:
-    """公式導入先を優先し、実行名を保ったCLIのパスを返す。"""
     resolved = resolve(name, (home / ".local" / "bin",))
     return str(resolved) if resolved is not None else None
 
@@ -112,7 +107,6 @@ def _wait_for_claude(command: list[str], env: dict[str, str]) -> int:
             try:
                 return child.wait()
             except KeyboardInterrupt:
-                # pyfltr: allow-comment -- 同じ端末の子にもCtrl+Cは届く。親から送り直さず、子の終了を待つ。
                 continue
 
 
@@ -128,7 +122,7 @@ def _run_completion_launcher(
     """Claude Codeを起動し、完了報告の後の自動終了を待つ。
 
     自動終了の確認でセッションに残り、後で手動終了しても完了報告は表示されるため、報告の表示だけでは自動終了したか分からない。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     launch = uuid.uuid4().hex
     env = {**(os.environ if environment is None else environment), completion_exit.LAUNCH_ENV: launch}
@@ -385,19 +379,16 @@ def _main(
 
 
 def main_sonnet(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
-    """SonnetモデルでClaude Codeを起動する。"""
     _main("claude", ("--permission-mode=auto", "--model=sonnet[1m]"), argv, wrapper="sonnet", **options)
 
 
 def main_opus(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
-    """OpusモデルでClaude Codeを起動する。"""
     _main("claude", ("--permission-mode=auto", "--model=opus[1m]"), argv, wrapper="opus", **options)
 
 
-# poteto-modeではagent-basics・agent-toolkitを無効にし、pstackを有効にする。
 # `--settings`は起動単位の設定として、ユーザー設定の`enabledPlugins`より優先して読まれる。
-# pyfltr: allow-comment claude.aiのアカウントから同期されたコピー（`@synced`）は、同名の`@ak110-dotfiles`を無効にすると
-# 代わりに読み込まれるため、併せて無効にする。
+# claude.aiのアカウントから同期されたコピー（`@synced`）は、同名の`@ak110-dotfiles`を無効にすると代わりに読み込まれるた
+# め、併せて無効にする。 pyfltr: allow-comment(外部制約)
 _POTETO_MODE_SETTINGS = json.dumps(
     {
         "enabledPlugins": {
@@ -413,30 +404,23 @@ _POTETO_MODE_SETTINGS = json.dumps(
 
 
 def main_poteto_mode(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
-    """agent-basics・agent-toolkitを無効にしpstackを有効にしてClaude Codeを起動する。"""
     model_args = ("--permission-mode=auto", "--model=opus[1m]", f"--settings={_POTETO_MODE_SETTINGS}")
     _main("claude", model_args, argv, wrapper="poteto-mode", **options)
 
 
 def main_fable(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
-    """FableモデルでClaude Codeを起動する。
-
-    `--fallback-model`は`--print`を伴う実行でだけ有効である。
-    """
+    """`--fallback-model`は`--print`を伴う実行でだけ有効である。 pyfltr: allow-comment(外部制約)"""
     model_args = ("--permission-mode=auto", "--model=fable", "--fallback-model=opus[1m]")
     _main("claude", model_args, argv, wrapper="fable", **options)
 
 
 def main_astra(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
-    """AstraモデルでCodexを起動する。"""
     _main("codex", (), argv, wrapper="astra", family="astra", **options)
 
 
 def main_sol(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
-    """SolモデルでCodexを起動する。"""
     _main("codex", (), argv, wrapper="sol", family="sol", **options)
 
 
 def main_terra(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
-    """TerraモデルでCodexを起動する。"""
     _main("codex", (), argv, wrapper="terra", family="terra", **options)

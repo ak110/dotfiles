@@ -7,11 +7,6 @@ from agent_toolkit._atk.session_record_format import SessionEvent, claude_events
 
 
 class Progress:
-    """stderrが端末の実行だけ会話の進捗を表示し、ログでは生診断と区別する。  pyfltr: allow-comment
-
-    readerからの呼出は生診断の書込と同じロックの内側で行い、ログと表示の順序を保つ。
-    """
-
     def __init__(self, log: typing.TextIO, stderr: typing.TextIO) -> None:
         self.log = log
         self.stderr = stderr
@@ -66,7 +61,6 @@ def _projected_messages(events: list[SessionEvent], seen_tools: set[str]) -> typ
 
 
 def legacy_projection(payload: str, seen_tools: set[str]) -> list[str]:
-    """旧ログでモデルの構造化行に直結していた端末用の派生表示を返す。  pyfltr: allow-comment"""
     try:
         record = json.loads(payload)
     except json.JSONDecodeError:

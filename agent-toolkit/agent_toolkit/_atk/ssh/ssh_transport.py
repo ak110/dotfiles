@@ -65,9 +65,8 @@ def _runtime_directory() -> pathlib.Path | None:
 
 
 def install(app: quart.Quart) -> None:
-    """接続元のOSに合う集約の方式を登録する。イベントループの中で呼ぶ。  pyfltr: allow-comment
-
-    POSIXはOpenSSHの`ControlMaster`、`ControlMaster`を使えないWindowsは`ssh_mux`の多重化を使う。
+    """POSIXはOpenSSHの`ControlMaster`、`ControlMaster`を使えないWindowsは`ssh_mux`の多重化を使う。
+    pyfltr: allow-comment(外部制約)
     """
     if (runtime := _runtime_directory()) is not None:
         app.extensions[_APP_KEY] = _Transport(runtime)
@@ -92,7 +91,6 @@ def enabled() -> bool:
 
 
 def track_resident(socket: str | None, process: asyncio.subprocess.Process) -> None:
-    # pyfltr: allow-comment 多重化した接続は実行中のチャネルを数えて保つため、常駐の登録は要らない。
     if socket is not None and isinstance(transport := _active_transport(), _Transport):
         transport.track_resident(socket, process.wait)
 
@@ -105,7 +103,6 @@ def close(app: quart.Quart) -> None:
 def client_options(socket: str | None) -> tuple[str, ...]:
     if socket is None:
         return ()
-    # pyfltr: allow-comment 接続口の消失後に同じ要求を別のSSH接続で実行しない。新規要求だけが再接続できる。
     return ("-S", socket.replace("%", "%%"), "-o", "ControlMaster=no", "-o", "ProxyCommand=false")
 
 

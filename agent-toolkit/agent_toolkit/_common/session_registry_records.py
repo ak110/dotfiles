@@ -1,8 +1,3 @@
-"""セッション登録簿の記録を読み、解決結果と再開情報へ変換する。  pyfltr: allow-comment
-
-書き込みとロックは`session_registry`が持ち、ここは記録の内容だけから値を導く。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -60,7 +55,6 @@ INTERRUPTION_MESSAGES: dict[str, str] = {
 
 
 INTERRUPTED_TURNS_LIMIT = 16
-"""登録簿が保持する中断turnの履歴の件数。新しい順に保ち、超えた古い要素は参照ごと失う。"""
 
 
 ConnectionLabel = Literal["subscription", "credits", "payg", "unknown"]
@@ -81,10 +75,7 @@ class ConnectionRecord(Protocol):
 
 
 def connection_label(record: ConnectionRecord) -> ConnectionLabel:
-    """課金の接続の種別。確かめた記録がなければ`unknown`とする。  pyfltr: allow-comment
-
-    agyは、サブスクリプションの時だけ接続を記録せずに起動する。
-    """
+    """agyは、サブスクリプションの時だけ接続を記録せずに起動する。 pyfltr: allow-comment(外部制約)"""
     recorded = record.confirmed_connection
     if record.engine == "agy":
         recorded = record.gemini_connection or "subscription"
@@ -196,8 +187,6 @@ class ResumeInfo:
 
     started_at: str | None = None
     session_updated_at: str | None = None
-    # 最後に公開した時点のturnを表すengine固有の識別子（Codexのturn id）。
-    # 再起動後に残存記録の終了を委譲先CLIの記録と照らすために使う。項目を持たない記録とCodex以外では`None`とする。
     turn_id: str | None = None
     fast_mode: bool | None = None
     codex_model_provider: str | None = None
@@ -212,7 +201,6 @@ class ResumeInfo:
     startup_profile: StartupProfile | None = None
 
     def connection_fields(self) -> dict[str, Any]:
-        """記録から同じ接続の状態を作り直すための項目。  pyfltr: allow-comment"""
         return {
             "codex_model_provider": self.codex_model_provider,
             "codex_subscription_provider": self.codex_subscription_provider,
@@ -225,7 +213,6 @@ class ResumeInfo:
         }
 
     def resume_fields(self) -> dict[str, Any]:
-        """終わった会話の再開の状態を記録から作り直すための、turnの結果によらない項目。  pyfltr: allow-comment"""
         return {
             "cwd": self.cwd,
             "model": self.model,
@@ -270,10 +257,8 @@ class SessionResolution:
     recorded_turn_seq: int | None = None
 
     interrupted_turns: tuple[InterruptedTurn, ...] = ()
-    # 記録プロセス。`processes`の先頭が所有サーバー、以降が委譲先CLIである。項目を持たない記録では空とする。
     owner_process: ProcessIdentity | None = None
     executor_processes: tuple[ProcessIdentity, ...] = ()
-    # `running`の記録で、解決の時点で実在した委譲先CLI。終了の記録では照会しないため空とする。
     live_executors: tuple[ProcessIdentity, ...] = ()
 
     owner_root_session_id: str | None = None
@@ -394,8 +379,6 @@ def resolve_payload(session_id: str, payload: Any) -> SessionResolution:
                 owner_root_session_id=owner_root,
             ),
         )
-    # 起点が終了しても回収待ちの子孫が残る委譲先CLIは、停止の再試行で回収するまで生存中として扱い、
-    # 終了の推定と公開を止める（停止側は`recorded_process.stop_recorded_executor`）。
     alive = [process for process in processes if process.exists() or reclaim_records.pending(process.pid, process.create_time)]
     if processes and not alive:
         return SessionResolution(
@@ -558,6 +541,7 @@ def parse_resume_info(payload: dict[str, Any]) -> ResumeInfo | None:
         if payload["engine"] == "claude" and isinstance(payload.get("claude_api_env_file"), str)
         else None,
         # `api`は課金方式を区別する前の保存値で、Claudeバックエンドが再開時に`credits`か`payg`へ読み替える。
+        # pyfltr: allow-comment(判断の理由)
         gemini_connection=payload.get("gemini_connection") if payload.get("gemini_connection") in ("credits", "payg") else None,
         claude_connection=payload.get("claude_connection")
         if payload.get("claude_connection") in {"api", "credits", "payg", "subscription", "inherit"}

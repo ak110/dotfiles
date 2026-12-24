@@ -62,10 +62,6 @@ def test_prepare_conversation_summarizes_main_and_delegate_records(
 def test_prepare_lists_compactions_per_record(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """統計からCodexの各圧縮の記録位置へ到達できる。
-
-    compactedの形は2026年10月10日のCodexの記録のtypeとtimestampを使う。
-    """
     threads = delegated_threads.write_delegated_threads(tmp_path)
     monkeypatch.setenv("HOME", str(threads.home))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(threads.home / ".claude"))

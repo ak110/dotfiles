@@ -1,5 +1,3 @@
-"""codex_plugin_manifestsのproxyの試験。"""
-
 import asyncio
 import contextlib
 import json
@@ -41,7 +39,8 @@ def _copy_distribution_sources(root: Path) -> None:
         destination = root / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(origin, destination)
-    # 複製先はWindowsでtmp_pathの深さとfixtureの相対パスを合わせて260文字を超えるため、長いパスを許す。  pyfltr: allow-comment
+    # 複製先はWindowsでtmp_pathの深さとfixtureの相対パスを合わせて260文字を超えるため、長いパスを許す。
+    # pyfltr: allow-comment(外部制約)
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)  # noqa: S603
     subprocess.run(["git", "config", "core.longpaths", "true"], cwd=root, check=True)  # noqa: S603
 
@@ -57,10 +56,6 @@ async def test_codex_registers_all_agent_toolkit_hooks_independent_of_project_tr
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """実Codexは原本から生成した`agent-toolkit-codex/`の全hookを登録し、project trustの有無で集合を変えない。
-
-    pyfltr: allow-comment
-    """
     isolation.restore_host_environment(monkeypatch)
     root = tmp_path / "dotfiles"
     root.mkdir()
@@ -132,12 +127,6 @@ async def test_proxy_contract_is_shared_with_codex_backend(manifest_root: Path, 
 async def test_codex_stdio_inherits_proxy_variables(
     manifest_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, proxy_endpoint: tuple[str, list[str]], index: int
 ) -> None:
-    """実Codexの起動・再開で保存先と公開overrideを保持し、専用proxyへHTTPリクエストが届く。
-
-    実Codexの起動は1件あたり2回かかるため、設定ごとに試験を分ける。各設定は試験の既定の打ち切りを個別に持ち、
-    起動から再開までの応答待ちは60秒で打ち切る。App Serverの正常終了の手順はこの試験の対象でないため、
-    MCPサーバーを接続したApp Serverが猶予付き終了で約2秒残る待ちを`FORCE_STOP`で除く。 pyfltr: allow-comment
-    """
     isolation.restore_host_environment(monkeypatch)
     proxy_url, requests = proxy_endpoint
     inherited = {

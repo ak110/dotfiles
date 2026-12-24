@@ -1,6 +1,5 @@
 """`lane-run`の記録の読取と、応答の費用を進め方（`exec`の担当、`lane-run`、マージ用の取り込み）へ分ける処理。
-
-pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -21,7 +20,7 @@ METHODS = {
     "merge": "マージ用の取り込み",
     "other": "作業項目に付かない役割",
 }
-"""進め方の識別子と表の見出し。  pyfltr: allow-comment"""
+"""進め方の識別子と表の見出し。 pyfltr: allow-comment(判断の理由)"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -35,17 +34,19 @@ class _Step:
 
 @dataclasses.dataclass(frozen=True)
 class LaneRun:
-    """`lane-run`の1回分の記録。`steps`は会話を持つ工程だけを開始の順に並べる。  pyfltr: allow-comment"""
+    """`lane-run`の1回分の記録。`steps`は会話を持つ工程だけを開始の順に並べる。 pyfltr: allow-comment(判断の理由)"""
 
     wis: tuple[str, ...]
     lane: str
     model: str | None
     phase: str | None
     merge_record: str | None
-    """マージ用AWIを取り込んだ時だけ、起動で渡した所有登録のパスを持つ。  pyfltr: allow-comment"""
+    """マージ用AWIを取り込んだ時だけ、起動で渡した所有登録のパスを持つ。 pyfltr: allow-comment(判断の理由)"""
     steps: tuple[_Step, ...]
     record: str | None = None
-    """起動で渡した所有登録のパス。起動した会話を、`--record`を渡した`shell`の担当から引くために使う。  pyfltr: allow-comment"""
+    """起動で渡した所有登録のパス。起動した会話を、`--record`を渡した`shell`の担当から引くために使う。
+    pyfltr: allow-comment(判断の理由)
+    """
 
 
 def _lane_run(raw: dict[str, Any]) -> LaneRun:
@@ -78,7 +79,9 @@ def load_lane_runs(state_dir: pathlib.Path, warnings: list[str]) -> list[LaneRun
 
 
 def integrated_wis(runs: list[LaneRun]) -> set[str]:
-    """`lane-run`が統合まで終えた作業項目。止まって`exec`の担当が引き継いだ分は`exec`の採用に数える。  pyfltr: allow-comment"""
+    """`lane-run`が統合まで終えた作業項目。止まって`exec`の担当が引き継いだ分は`exec`の採用に数える。
+    pyfltr: allow-comment(判断の理由)
+    """
     return {wi for run in runs if run.phase == "integrated" for wi in run.wis}
 
 
@@ -86,7 +89,7 @@ class RunCosts:
     """`lane-run`の会話の応答を、時刻で工程の役割へ対応付けて足す。
 
     直しは実装の会話、直しの確認はレビューの会話の続きで、1つの会話に複数の工程が入る。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
 
     def __init__(self, runs: list[LaneRun], since: datetime.datetime, until: datetime.datetime) -> None:
@@ -99,14 +102,16 @@ class RunCosts:
         return session_id in self._of_session
 
     def takes_in(self, prompts: list[str]) -> bool:
-        """`shell`の担当への指示が、マージ用AWIを取り込んだ記録の所有登録を渡しているか。  pyfltr: allow-comment"""
+        """`shell`の担当への指示が、マージ用AWIを取り込んだ記録の所有登録を渡しているか。
+        pyfltr: allow-comment(判断の理由)
+        """
         return any(run.merge_record and run.merge_record in text for run in self._runs for text in prompts)
 
     def _steps(self, session_id: str) -> list[_Step]:
         return [step for step in self._runs[self._of_session[session_id]].steps if step.session_id == session_id]
 
     def sessions(self) -> list[str]:
-        """期間より前に終わった会話を除く。  pyfltr: allow-comment"""
+        """期間より前に終わった会話を除く。 pyfltr: allow-comment(判断の理由)"""
         since = self._period[0]
         return [sid for sid in self._of_session if any(s.ended_at is None or s.ended_at >= since for s in self._steps(sid))]
 
@@ -124,7 +129,9 @@ class RunCosts:
         self._roles[self._of_session[session_id]][role] += usd
 
     def report(self) -> list[dict[str, Any]]:
-        """期間内に費用のある記録。`recorded_usd`は期間内に始めた工程の`cost_usd`の合計。  pyfltr: allow-comment"""
+        """期間内に費用のある記録。`recorded_usd`は期間内に始めた工程の`cost_usd`の合計。
+        pyfltr: allow-comment(判断の理由)
+        """
         since, until = self._period
         rows = []
         for run, roles in zip(self._runs, self._roles, strict=True):
@@ -146,7 +153,7 @@ class RunCosts:
 
 
 def merge_shares(instances: list[dict[str, Any]], processed: list[dict[str, Any]]) -> dict[str, float]:
-    """レーン担当ごとに、割り当てた作業項目のうちマージ用の割合を返す。  pyfltr: allow-comment"""
+    """レーン担当ごとに、割り当てた作業項目のうちマージ用の割合を返す。 pyfltr: allow-comment(判断の理由)"""
     merge = {wi["name"]: wi["merge"] for wi in processed}
     shares = {}
     for instance in instances:
@@ -157,7 +164,9 @@ def merge_shares(instances: list[dict[str, Any]], processed: list[dict[str, Any]
 
 
 def method_shares(session_id: str, sessions: dict[str, _Session], merge: dict[str, float], runs: RunCosts) -> dict[str, float]:
-    """会話の費用を進め方へ分ける割合。配下の担当は、最も上のレーンの進め方に入れる。  pyfltr: allow-comment"""
+    """会話の費用を進め方へ分ける割合。配下の担当は、最も上のレーンの進め方に入れる。
+    pyfltr: allow-comment(判断の理由)
+    """
     if session_id in runs:
         return {"lane-run": 1.0}
     top: _Session | None = None
@@ -182,7 +191,7 @@ def method_costs(
     """進め方ごとの採用と1件あたりの額、そこから求めた週`target`件の総額の見込み。
 
     見込みは、全役割の費用を全採用で割った額に件数を掛ける。マージ用の取り込みも、期間の実際の割合のまま含む。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     merge = {wi["name"] for wi in processed if wi["merge"]}
     counts = collections.Counter(

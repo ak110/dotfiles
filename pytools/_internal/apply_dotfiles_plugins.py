@@ -15,7 +15,6 @@ _APPLY_COMMAND_TIMEOUT = 180.0
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """プラグインごとの失敗を集約し、残るプラグインの反映を続ける。"""
     deadline = time.monotonic() + _APPLY_STAGE_TIMEOUT
     root = common.find_dotfiles_root()
     if root is None:

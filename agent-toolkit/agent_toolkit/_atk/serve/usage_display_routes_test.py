@@ -26,7 +26,7 @@ from agent_toolkit._common import (
     usage_observation,
     usage_settings,
 )
-from agent_toolkit._testing import isolation, limit_policies
+from agent_toolkit._testing import isolation, legacy_registry, limit_policies
 
 
 @pytest.fixture(name="usage_client")
@@ -621,7 +621,6 @@ async def test_account_setting_is_saved_for_the_hosts_account(usage_client, monk
 async def test_remote_account_setting_is_not_shown_with_a_read_started_before_saving(
     usage_client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """保存前に始まった遠隔の取得の結果を、保存後の再取得の結果として返さない。  pyfltr: allow-comment"""
     host = "remote-host"
     saved = {"value": "true"}
     started = asyncio.Event()
@@ -690,9 +689,9 @@ async def test_display_payg_budget_reports_zero_without_sessions_and_unknown_whe
     missing_registry = await (await usage_client.get("/api/usage/payg-budget")).get_json()
     assert missing_registry["claude"]["usage_state"] == "unknown"
 
-    session_registry.publish(
+    legacy_registry.publish(
         "subscription-only",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd=".",
         claude_connection="subscription",

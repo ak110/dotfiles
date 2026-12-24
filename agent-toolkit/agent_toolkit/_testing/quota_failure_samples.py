@@ -1,8 +1,5 @@
-"""利用上限・残高不足の失敗の`error`を、agents_serverの生成コード（`resume_waits.begin_usage_limit_wait`）で作る試験補助。
-
-process-loopのスーパーバイザーと判定の試験は、手で組んだ`error`ではなくこの補助の値を入力にする。
-文言は2026-12-08に観測したオーケストレーターの失敗（第39〜41世代、AWI 20261208-093446-001.md）に合わせる。
-pyfltr: allow-comment
+"""文言は2026-12-08に観測したオーケストレーターの失敗（第39〜41世代、AWI 20261208-093446-001.md）に合わせる。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -32,7 +29,6 @@ INVALID_REQUEST_MESSAGE = (
     'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long"}}'
 )
 WEEKLY_RESETS_AT = int(datetime.datetime(2026, 12, 12, 17, tzinfo=datetime.UTC).timestamp())
-"""`resets Dec 13, 2am (Asia/Tokyo)`の時刻。  pyfltr: allow-comment"""
 
 
 def _connections(*kinds: claude_connection.ConnectionKind) -> claude_connection.Candidates:
@@ -52,13 +48,6 @@ def compound_error(
     *,
     subscription_first: bool = True,
 ) -> dict[str, Any]:
-    """週次の上限（サブスクリプション）と残高不足（クレジット）が続いた、Claudeの全接続候補の不成立の`error`。
-
-    `subscription_first`なら観測どおりサブスクリプションが先に失敗し、429は`connectionFailures`の文字列にだけ残る。
-    偽ならクレジットが先に失敗し、429は`cause`に残る。
-    待機せず終了していた旧版の複合エラーを再現する。
-    pyfltr: allow-comment
-    """
     order = ("subscription", "credits") if subscription_first else ("credits", "subscription")
     monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: _connections(*order))
     session = state.SessionState("orchestrator", str(cwd), engine="claude", claude_connection=order[0])
@@ -77,7 +66,6 @@ def compound_error(
 
 
 def unrelated_error(monkeypatch: pytest.MonkeyPatch, cwd: pathlib.Path, message: str, status: int) -> dict[str, Any]:
-    """利用上限・残高不足と無関係な失敗。生成側は接続を切り替えず、`error`をそのまま残す。  pyfltr: allow-comment"""
     monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: _connections("subscription", "credits"))
     session = state.SessionState("orchestrator", str(cwd), engine="claude", claude_connection="subscription")
     session.availability_checked = True
@@ -90,12 +78,6 @@ def unrelated_error(monkeypatch: pytest.MonkeyPatch, cwd: pathlib.Path, message:
 def waiting_error(
     monkeypatch: pytest.MonkeyPatch, cwd: pathlib.Path, *, resets_at: int | None = WEEKLY_RESETS_AT
 ) -> dict[str, Any]:
-    """`compound_error`と同じ形で、サブスクリプションの接続のアカウントが週次の上限も待つ設定（`always`）だった失敗。
-
-    生成側はこの設定ではturnを失敗させずに自ら解除を待つため、全不成立の`error`の接続ごとの判定だけを
-    失敗の時点の判断（`resume_waits._connection_detail`）で作り直す。待つ上限が残高不足と同居する場合の読取側の試験に使う。
-    pyfltr: allow-comment
-    """
     error = compound_error(monkeypatch, cwd)
     limit_policies.use(monkeypatch, "claude", wait="always")
     limit = UsageLimitState("rejected", "seven_day", resets_at)

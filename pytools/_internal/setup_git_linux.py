@@ -8,7 +8,6 @@ _UBUNTU_COMMAND = "sudo add-apt-repository ppa:git-core/ppa && sudo apt install 
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """sudoが要るコマンドは動かさず、知らせるだけにする。  pyfltr: allow-comment"""
     result = common.run_subprocess(["git", "--version"], timeout=30, tag="git")
     match = re.search(r"(\d+)\.(\d+)[.\d]*", result.stdout) if result is not None else None
     if match is None or (int(match[1]), int(match[2])) >= _REQUIRED:

@@ -47,7 +47,6 @@ GENERATORS = (
 
 
 def sync_input_contracts(root: Path = REPO_ROOT) -> None:
-    """起動対象の宣言から全入力一覧を同期し、境界不正時は書き込まない。"""
     plugin = root / "agent-toolkit"
     updated: dict[Path, str] = {}
     for path, role in task_documents.launch_contract_documents(plugin):
@@ -79,11 +78,8 @@ def quality_marker(key: str) -> str:
 
 
 def sync_quality_principles(root: Path = REPO_ROOT) -> None:
-    """`QUALITY_SOURCES`が挙げるファイルの指定節だけを、既存の配置先へ同期する。
-
-    同梱した本文で判断できるよう生成時に取り込み、配布先ではtoolkit内の本文だけで品質判断を完結させる。
-    後続のCodex・Antigravity生成は更新後の本文を使う。
-    pyfltr: allow-comment
+    """同梱した本文で判断できるよう生成時に取り込み、配布先ではtoolkit内の本文だけで品質判断を完結させる。
+    pyfltr: allow-comment(判断の理由)
     """
     updated: dict[Path, str] = {}
     for relative, key, title, target_level in QUALITY_TARGETS:
@@ -100,7 +96,6 @@ def sync_quality_principles(root: Path = REPO_ROOT) -> None:
         level, body = sections[title]
 
         def shift_heading(match: re.Match[str], shift: int = target_level - level) -> str:
-            """配置先の見出し階層へそろえる。"""
             return "#" * (len(match[1]) + shift)
 
         body = re.sub(
@@ -145,12 +140,10 @@ def sync_context_settings(root: Path = REPO_ROOT) -> None:
 
 
 def run_generator(path: str) -> int:
-    """個別生成器を現在のPythonで実行する。"""
     return subprocess.run([sys.executable, "-E", path], cwd=REPO_ROOT, check=False).returncode
 
 
 def _worktree_changes(root: Path) -> dict[str, bytes | str | None]:
-    """状態の差分だけでは書き換え前後とも変更済みのファイルを判別できない。  pyfltr: allow-comment"""
     status = git_command.run(
         ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"],
         root,
@@ -197,7 +190,6 @@ def _changes_after_sync(before: dict[str, bytes | str | None]) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """全生成器を固定順で実行し、失敗を集約する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fail-on-change", action="store_true", help="同期で生成物を更新したときは変更したパスを示して終了1")
     args = parser.parse_args(argv)

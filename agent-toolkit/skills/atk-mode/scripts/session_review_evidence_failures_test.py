@@ -44,7 +44,6 @@ def test_codex_failed_command_without_output_keeps_failure_event(tmp_path: pathl
 
 @pytest.mark.parametrize("command", [["git", "status"], ["tool", "one", "two"], []])
 def test_codex_failed_command_keeps_structured_command_and_exit_code(tmp_path: pathlib.Path, command: list[str]) -> None:
-    """失敗CommandExecutionは配列構造と終了コードを本文とは別に保持する。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -138,7 +137,6 @@ def test_bundle_treats_quoted_operator_shaped_search_terms_as_data(
 def test_bundle_excludes_wait_continuations_but_keeps_real_failures(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """終了3の待機継続を出力の表記によらず除外し、別の契約の失敗は残す。"""
     cases = [
         (["atk", "agents", "wait"], 3, '{"status": "running"}'),
         (["/repo/agent-toolkit/bin/atk", "agents", "wait"], 3, "待機継続"),
@@ -255,7 +253,6 @@ def test_codex_failed_command_clips_only_long_structured_command(tmp_path: pathl
 def test_bundle_excludes_atk_no_match_without_hiding_real_failures(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """結果行の契約を持つ終了1を除き、警告・失敗・連結・別コード・切り詰めは候補へ残す。"""
     no_match = outcome.NO_MATCH_PREFIX + "検索は正常に完了した"
     cases = [
         (["atk", "wi", "grep", "needle"], 1, no_match),

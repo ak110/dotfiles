@@ -16,7 +16,7 @@ def enable_completion(parser: argparse.ArgumentParser) -> None:
     通常実行ではno-opとなる。`argcomplete`未導入環境でもImportErrorを無視してno-op化するため、
     extrasを欠いた状態でも動作できる。
     補完スクリプトの実体は`completions/_pytools.bash`で、将来的に
-    `argcomplete`から別実装（shtab等）へ切り替える際は本関数のみ差し替える。
+    `argcomplete`から別実装（shtab等）へ切り替える際は本関数のみ差し替える。 pyfltr: allow-comment(外部制約)
     """
     if "_ARGCOMPLETE" not in os.environ:
         return

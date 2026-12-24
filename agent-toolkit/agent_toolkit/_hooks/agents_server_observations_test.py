@@ -1,6 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/agents_server_observations.py のテスト。"""
-
-import asyncio
 import contextlib
 import copy
 import io
@@ -13,9 +10,9 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import manager, mcp_tools, shared_layout, shared_roots, status_file
+from agent_toolkit._agents_server import mcp_tools, shared_layout, shared_roots
 from agent_toolkit._agents_server import state as server_state
-from agent_toolkit._common import atomic_file, session_registry, session_state, state_paths, task_documents
+from agent_toolkit._common import atomic_file, session_state, state_paths, task_documents
 from agent_toolkit._hooks import (
     agents_server_observations,
     agents_server_session_advisor,
@@ -23,7 +20,7 @@ from agent_toolkit._hooks import (
     pretooluse,
 )
 from agent_toolkit._hooks.pretooluse import dispatch
-from agent_toolkit._testing import agents_server_support, manager_conversation
+from agent_toolkit._testing import agents_server_support, legacy_registry, legacy_status_files, manager_conversation
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
 
@@ -44,7 +41,6 @@ def _session_cwd(saved: dict[str, Any], child: str) -> str | None:
     ],
 )
 def test_new_work_resolves_notice_in_same_state_update(monkeypatch, operation, pending, previous_owner, delivery, resolved):
-    """同主体の観測済み記録から新作業を保存する更新だけが、同じロック内で通知を解除する。"""
     key = "stop|main|agents_server_session_advisor|evaluate"
     other = "stop|other|agents_server_session_advisor|evaluate"
     state: dict[str, Any] = {
@@ -71,8 +67,6 @@ def test_new_work_resolves_notice_in_same_state_update(monkeypatch, operation, p
 
 
 class _WindowsAccessDenied(PermissionError):
-    """Windowsの`os.replace`が返すWinError 5と同じ識別値を持つ置換拒否。"""
-
     winerror = 5
 
 
@@ -80,12 +74,10 @@ class _RegisteredBackend(agents_server_support.FakeBackend):
     async def start(self, *args: Any, **kwargs: Any) -> server_state.SessionState:
         session = await super().start(*args, **kwargs)
         session.observe_model_output()
-        session.publish_registry = True
         return session
 
 
 def _refuse_replace_into(monkeypatch: pytest.MonkeyPatch, destination: pathlib.Path) -> Callable[..., None]:
-    """`atomic_file`が指定先へ置換するときだけ、Windowsで続くアクセス拒否と同じ例外で失敗させ、差し替え前の`os.replace`を返す。"""
     original = os.replace
 
     def replace(source: Any, target: Any) -> None:
@@ -105,70 +97,60 @@ def _hook(hook: Callable[[str], int], payload: dict[str, Any]) -> int:
 
 
 @pytest.mark.asyncio
-async def test_public_start_after_projection_failure_reaches_hook_records_and_send_message(
+async def test_public_start_reaches_hook_records_and_send_message(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """表示保存に失敗した公開start応答から、PostToolUseが所有・cwd・待機登録を記録し、同じsessionへの追送が受理される。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
     for key in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "observed-root")
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
-        status_file.StatusFileIdentity("observed-root", "root.json", None),
+        shared_roots.StatusFileIdentity("observed-root", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
-    async with manager.AgentsServerManager(writer) as current:
+    async with legacy_status_files.serving(writer) as current:
         backend = _RegisteredBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
-        writer.activate()
-        writer.path.unlink(missing_ok=True)
-        original_replace = _refuse_replace_into(monkeypatch, writer.path)
+        writer.flush()
         tool_name = "mcp__plugin_agent-toolkit_agents_server__start"
         start_input = {"mode": "delegate", "prompt": "処理", "cwd": str(tmp_path), "model_type": "chores"}
-        try:
-            started = await mcp_tools.start(
-                mode="delegate", prompt=start_input["prompt"], cwd=str(tmp_path), model_type="chores"
-            )
-            assert started["persistence_warnings"] and not writer.path.exists()
-            child = started["session_id"]
-            payload = {
-                "session_id": "observed-root",
-                "tool_name": tool_name,
-                "tool_use_id": "start-call",
-                "transcript_path": str(tmp_path / "transcript.jsonl"),
-                "cwd": str(tmp_path),
-                "tool_input": start_input,
-            }
-            assert _hook(pretooluse.main, payload) == 0
-            assert _hook(posttooluse.main, {**payload, "tool_response": {"structuredContent": started}}) == 0
+        started = await mcp_tools.start(mode="delegate", prompt=start_input["prompt"], cwd=str(tmp_path), model_type="chores")
+        child = started["session_id"]
+        payload = {
+            "session_id": "observed-root",
+            "tool_name": tool_name,
+            "tool_use_id": "start-call",
+            "transcript_path": str(tmp_path / "transcript.jsonl"),
+            "cwd": str(tmp_path),
+            "tool_input": start_input,
+        }
+        assert _hook(pretooluse.main, payload) == 0
+        assert _hook(posttooluse.main, {**payload, "tool_response": {"structuredContent": started}}) == 0
 
-            recorded = session_state.read_state("observed-root")
-            assert _session_cwd(recorded, child) == str(tmp_path)
-            record = agents_server_observations.session_record(recorded, child)
-            assert record is not None and record["owner_agent_id"] == "main" and record["pending_observation"] is True
-            assert agents_server_observations.pending_session_ids(recorded, "main") == [child]
-            assert (shared_layout.wait_targets_directory("observed-root", "root.json", tmp_path) / f"{child}.json").is_file()
+        recorded = session_state.read_state("observed-root")
+        assert _session_cwd(recorded, child) == str(tmp_path)
+        record = agents_server_observations.session_record(recorded, child)
+        assert record is not None and record["owner_agent_id"] == "main" and record["pending_observation"] is True
+        assert agents_server_observations.pending_session_ids(recorded, "main") == [child]
+        assert (shared_layout.wait_targets_directory("observed-root", "root.json", tmp_path) / f"{child}.json").is_file()
 
-            send_input = {"session_id": child, "prompt": "続ける"}
-            send_payload = {
-                **payload,
-                "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_message",
-                "tool_use_id": "send-call",
-                "tool_input": send_input,
-            }
-            assert _hook(pretooluse.main, send_payload) == 0
-            sent = await mcp_tools.send_message(child, "続ける")
-            assert sent["delivery"] == "steered" and backend.send_calls == 1
-            assert _hook(posttooluse.main, {**send_payload, "tool_response": {"structuredContent": sent}}) == 0
-            after_send = agents_server_observations.session_record(session_state.read_state("observed-root"), child)
-            assert after_send is not None and after_send["status"] == "running"
-            assert len(backend.start_calls) == 1
-        finally:
-            monkeypatch.setattr(atomic_file.os, "replace", original_replace)
+        send_input = {"session_id": child, "prompt": "続ける"}
+        send_payload = {
+            **payload,
+            "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_message",
+            "tool_use_id": "send-call",
+            "tool_input": send_input,
+        }
+        assert _hook(pretooluse.main, send_payload) == 0
+        sent = await mcp_tools.send_message(child, "続ける")
+        assert sent["delivery"] == "steered" and backend.send_calls == 1
+        assert _hook(posttooluse.main, {**send_payload, "tool_response": {"structuredContent": sent}}) == 0
+        after_send = agents_server_observations.session_record(session_state.read_state("observed-root"), child)
+        assert after_send is not None and after_send["status"] == "running"
+        assert len(backend.start_calls) == 1
 
 
 _CONVERSATION_ENVS = (
@@ -178,7 +160,6 @@ _CONVERSATION_ENVS = (
     "CODEX_THREAD_ID",
 )
 _CODEX_PROCESS_ROOT = "mcp-0123456789abcdef0123456789abcdef"
-# 会話ごとの環境変数と、その会話のMCPが書く状態ファイルに残る委譲先のsession。
 _CONVERSATIONS = {
     "codex-top-level": ({"CODEX_THREAD_ID": "codex-thread"}, "codex-child"),
     "claude-top-level": ({"CLAUDE_CODE_SESSION_ID": "claude-session"}, "claude-child"),
@@ -198,21 +179,16 @@ def _use_conversation(monkeypatch: pytest.MonkeyPatch, environment: dict[str, st
 
 async def _observe_public_list_response(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, name: str
-) -> status_file.StatusFileIdentity:
-    """会話のMCPが返す公開`list`応答を、その会話のPostToolUseフックへ渡し、MCPが書く状態ファイルの主体を返す。
-
-    MCPの状態ファイルの主体は、会話の環境から解決できればその主体とし、
-    解決できないownerなしのCodex最上位ではプロセス専用ルートの`root.json`とする。
-    """
+) -> shared_roots.StatusFileIdentity:
     environment, _child = _CONVERSATIONS[name]
     _use_conversation(monkeypatch, environment)
-    identity = shared_roots.resolve_status_owner_identity(os.environ, tmp_path) or status_file.StatusFileIdentity(
+    identity = shared_roots.resolve_status_owner_identity(os.environ, tmp_path) or shared_roots.StatusFileIdentity(
         _CODEX_PROCESS_ROOT, "root.json", None
     )
-    writer = status_file.StatusFileWriter({}, identity, state_root=tmp_path, aggregate_seconds=0)
-    async with manager.AgentsServerManager(writer) as current:
+    writer = legacy_status_files.StatusFile({}, identity, state_root=tmp_path)
+    async with legacy_status_files.serving(writer) as current:
         manager_conversation.use(monkeypatch, current)
-        writer.activate()
+        writer.flush()
         listed = await mcp_tools.list_sessions()
     assert listed["root_session_id"] == identity.root_session_id
     conversation = environment.get("CLAUDE_CODE_SESSION_ID") or environment["CODEX_THREAD_ID"]
@@ -235,12 +211,6 @@ async def _observe_public_list_response(
 async def test_public_list_response_through_hook_reaches_cli_list_and_wait(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], name: str
 ) -> None:
-    """3種の会話が同じ状態ディレクトリを共有する条件で、公開MCPの`list`応答をフックへ渡した生成物から、
-    引数なしの`atk agents list`と`wait`が自分の会話の状態ファイルのsessionだけを扱う。
-
-    ownerを持たないCodex最上位の会話はフックが別名索引を書いてプロセス専用ルートへ到達する。
-    ownerを持つ委譲先はフックが索引を書かず、ownerのルートにある自身の状態ファイルを使う。
-    """
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     identities = {each: await _observe_public_list_response(monkeypatch, tmp_path, each) for each in _CONVERSATIONS}
     aliases = {path.stem for path in (tmp_path / "agents-server" / "aliases").iterdir()}
@@ -253,7 +223,6 @@ async def test_public_list_response_through_hook_reaches_cli_list_and_wait(
         shared_layout.results_directory(identity.root_session_id, tmp_path).mkdir(parents=True, exist_ok=True)
     environment, child = _CONVERSATIONS[name]
     _use_conversation(monkeypatch, environment)
-    # エージェント環境の一覧はJSONを返すため、`AI_AGENT`を立てて構造化した一覧で比べる。
     monkeypatch.setenv("AI_AGENT", "1")
     capsys.readouterr()
 
@@ -263,10 +232,8 @@ async def test_public_list_response_through_hook_reaches_cli_list_and_wait(
 
     result = {"session_id": child, "status": "completed"}
     results = shared_layout.results_directory(identities[name].root_session_id, tmp_path)
-    # MCPは終了時の結果へ書込主体の状態ファイル名を残し、待機は自分の状態ファイルの結果だけを回収する。
     recorded = {**result, "owner_status_file": identities[name].file_name}
     (results / f"{child}.json").write_text(json.dumps(recorded), encoding="utf-8")
-    # エージェント環境の待機は本文を保存先へ書くため、結果のJSONを標準出力で比べる人間の実行形にする。
     monkeypatch.delenv("AI_AGENT")
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
@@ -327,10 +294,6 @@ def test_predecessor_list_records_root_alias_or_warns(
     ),
 )
 def test_agents_server_model_type_matches_server_defaults(operation: str, tool_input: dict, expected: str | None) -> None:
-    """記録する工程種別は、サーバーが各modeの省略時に使う種別と一致する。
-
-    writeで種別を省略すると`write`を使うため、shellと同じ`chores_fast`を記録すると工程を別の種別に加算してしまう。
-    """
     model_type = agents_server_observations._agents_server_model_type(tool_input, operation)
     assert model_type == expected
 
@@ -359,24 +322,22 @@ async def test_public_handoff_start_registers_successor_for_wait_and_followup(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """前任IDだけの公開start応答から後任のcwdと待機対象を登録し、後任への追送を通す。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
     for key in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "handoff-root")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
-        status_file.StatusFileIdentity("handoff-root", "root.json", None),
+        shared_roots.StatusFileIdentity("handoff-root", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
-    async with manager.AgentsServerManager(writer) as current:
+    async with legacy_status_files.serving(writer) as current:
         backend = _RegisteredBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
-        writer.activate()
+        writer.flush()
         started = await mcp_tools.start(
             str(tmp_path),
             mode="delegate",
@@ -458,9 +419,9 @@ def test_response_cwd_is_accepted_only_for_handoff_start(
 @pytest.mark.parametrize("actor", ["main", "agent-a"])
 def test_owned_show_recovers_missing_cwd(tmp_path, monkeypatch, namespace, operation, actor):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    session_registry.publish(
+    legacy_registry.publish(
         "owned-child",
-        state=session_registry.PublicationState.PENDING_RUNNING,
+        state=legacy_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd=str(tmp_path),
         launcher_session_id="local",
@@ -525,88 +486,15 @@ def test_owned_show_recovers_missing_cwd(tmp_path, monkeypatch, namespace, opera
     assert after.allow and after.block is None
 
 
-@pytest.mark.asyncio
-async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path, monkeypatch):
-    """公開startの起動後に応答を止め、同じ呼出主体だけがshowで回復することを確かめる。"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
-    for key in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
-        monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "local")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    cwd = str(tmp_path)
-    payload = {"session_id": "local", "agent_id": "agent-a", "cwd": cwd}
-    start = {
-        **payload,
-        "tool_name": "mcp__agents_server__start",
-        "tool_input": {"cwd": cwd, "mode": "delegate", "prompt": "処理", "model_type": "chores"},
-    }
-    with contextlib.redirect_stdout(io.StringIO()) as output:
-        assert pretooluse.main(json.dumps(start, ensure_ascii=False)) == 0
-    launch = json.loads(output.getvalue())["hookSpecificOutput"]["updatedInput"]
-    writer = status_file.StatusFileWriter(
-        {}, status_file.StatusFileIdentity("local", "root.json", None), state_root=tmp_path, aggregate_seconds=0
-    )
-    async with manager.AgentsServerManager(writer) as current:
-        agents_server_support.install_backend(current, "claude", _RegisteredBackend(current.sessions, "claude"))
-        manager_conversation.use(monkeypatch, current)
-        writer.activate()
-        started = asyncio.Event()
-
-        async def drop_response():
-            result = await mcp_tools.start(**launch)
-            started.set()
-            await asyncio.Future()
-            return result
-
-        request = asyncio.create_task(drop_response())
-        try:
-            await started.wait()
-            with pytest.raises(TimeoutError):
-                await asyncio.wait_for(request, timeout=0)
-        finally:
-            if not request.done():
-                request.cancel()
-                await asyncio.gather(request, return_exceptions=True)
-        child = next(iter(current.sessions))
-        shown = await manager_conversation.show(current, child)
-    error = {"isError": True, "content": [{"type": "text", "text": "tools/callの応答が時間切れ"}]}
-    assert (
-        _hook(
-            posttooluse.main,
-            {**payload, "tool_name": "mcp__agents_server__start", "tool_input": launch, "tool_response": error},
-        )
-        == 0
-    )
-    show = {
-        **payload,
-        "tool_name": "mcp__agents_server__show",
-        "tool_input": {"session_id": child},
-        "tool_response": shown,
-    }
-    assert _hook(posttooluse.main, {**show, "agent_id": "agent-b"}) == 0
-    assert _session_cwd(session_state.read_state("local"), child) is None
-    assert _hook(posttooluse.main, show) == 0
-    assert _session_cwd(session_state.read_state("local"), child) == cwd
-    for operation in ("send_message", "kill"):
-        decision = dispatch._decide_agents_server_tool(
-            {"agent_id": "agent-a"}, "mcp__agents_server__" + operation, {"session_id": child}, "local"
-        )
-        assert decision.allow and decision.block is None
-        other = dispatch._decide_agents_server_tool(
-            {"agent_id": "agent-b"}, "mcp__agents_server__" + operation, {"session_id": child}, "local"
-        )
-        assert other.block is not None
-
-
 @pytest.mark.parametrize(
     "failure", ["foreign", "unknown", "mismatched", "relative", "empty", "other-actor", "missing-actor", "start-timeout"]
 )
 def test_foreign_show_does_not_recover_cwd(tmp_path, monkeypatch, failure):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     if failure != "unknown":
-        session_registry.publish(
+        legacy_registry.publish(
             "child",
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             cwd=str(tmp_path),
             launcher_session_id="foreign" if failure == "foreign" else "local",
@@ -659,7 +547,6 @@ def test_foreign_show_does_not_recover_cwd(tmp_path, monkeypatch, failure):
 )
 @pytest.mark.parametrize("shape", ["isError", "json", "ToolError", "content"])
 def test_error_response_preserves_observation_state(tmp_path, monkeypatch, tool_name, shape):
-    """全観測操作の失敗は状態、別名、待機登録とStopの未観測警告を保持する。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     shared_layout.status_directory("wrong-root", tmp_path).mkdir(parents=True)
     initial = {

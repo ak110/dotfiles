@@ -35,7 +35,6 @@ def _history(tmp_path: pathlib.Path) -> pathlib.Path:
     _commit(repository, _DAY0 + hours, f"feat: Bを足す\n\n{_OPUS}", {"agent-toolkit/b.txt": "b1\nb2\n"})
     _commit(repository, _DAY0 + 2 * hours, "feat: Cを足す", {"agent-toolkit/c.txt": "c1\n"})
     _commit(repository, _DAY0 + 3 * hours, "docs: 対象外を足す", {"docs/other.txt": "x\n"})
-    # 同じ作業内のレビュー対応にあたる、書かれて1時間後の書き換え。  # pyfltr: allow-comment
     _commit(repository, _DAY0 + 2 * hours, f"fix: Aを直す\n\n{_FIXER}", {"agent-toolkit/a.txt": "a1\nA2\na3\n"})
     _commit(repository, _DAY0 + 2 * days, f"fix: Bを直す\n\n{_FIXER}", {"agent-toolkit/b.txt": "B1\nb2\n"})
     _commit(repository, _DAY0 + 9 * days, f"fix: Cを直す\n\n{_FIXER}", {"agent-toolkit/c.txt": "C1\n"})
@@ -57,7 +56,6 @@ def test_counts_rework_only_between_min_age_and_window(history: pathlib.Path) ->
     result = _collect(history)
     models = {entry["model"]: entry for entry in result["models"]}
 
-    # Aは1時間後の書き換えだけで数えず、Bは2日後を数え、Cは9日後で観測期間を超える。  # pyfltr: allow-comment
     assert models["GPT-6.2 Sol"]["reworked_commits"] == 0
     assert models["Claude Opus 5.5"] == {
         "model": "Claude Opus 5.5",
@@ -73,7 +71,6 @@ def test_excludes_commits_without_full_window_and_other_paths(history: pathlib.P
     result = _collect(history)
     models = {entry["model"]: entry for entry in result["models"]}
 
-    # Cの修正（9日後）とD（11日後）は観測期間を経ていない。対象外パスだけのcommitは母集団に入らない。  # pyfltr: allow-comment
     assert result["excluded_unobserved_commits"] == 2
     assert models["GPT-6.2 Sol"]["commits"] == 1
     assert models["Fixer Model"]["commits"] == 2

@@ -1,4 +1,4 @@
-"""統合の有無に依存しない、応答時刻で区切ったAPI換算額。  pyfltr: allow-comment"""
+"""統合の有無に依存しない、応答時刻で区切ったAPI換算額。 pyfltr: allow-comment(判断の理由)"""
 
 from __future__ import annotations
 
@@ -28,15 +28,17 @@ WEEKLY_TARGET = 900
 """1週間に処理し続ける採用の目標（マージ用を含む）。週の枠で続けられる1件あたりの費用の分母。
 
 2026年のW44〜W51に投入されたAWIの最多が週889件（W50）、落ち着いていたW44〜W47が351〜429件だったことから決めた。
-pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 
 FIRST_TURN = "起動した最初のturn"
-"""オーケストレーターの会話の最初のturn。前任の作業を読み直す、交代の立ち上げの費用を示す。  pyfltr: allow-comment"""
+"""オーケストレーターの会話の最初のturn。前任の作業を読み直す、交代の立ち上げの費用を示す。
+pyfltr: allow-comment(判断の理由)
+"""
 
 
 def _wake_of(usage: _Usage, at: datetime.datetime) -> tuple[int, str]:
-    """応答が属するturnの番号と、そのturnを始めた契機。  pyfltr: allow-comment"""
+    """応答が属するturnの番号と、そのturnを始めた契機。 pyfltr: allow-comment(判断の理由)"""
     number = max((n for n, turn in enumerate(usage.turns) if turn.started_at and turn.started_at <= at), default=0)
     if number == 0:
         return 0, FIRST_TURN
@@ -44,7 +46,9 @@ def _wake_of(usage: _Usage, at: datetime.datetime) -> tuple[int, str]:
 
 
 def _wake_costs(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """契機ごとのturn数・応答数・消費（費用の大きい順）。`mean_context_tokens`は1応答の文脈の平均。  pyfltr: allow-comment"""
+    """契機ごとのturn数・応答数・消費（費用の大きい順）。`mean_context_tokens`は1応答の文脈の平均。
+    pyfltr: allow-comment(判断の理由)
+    """
     ordered = sorted(rows.items(), key=lambda item: -item[1]["known_usd"])
     return {
         kind: {
@@ -62,7 +66,7 @@ def _outside(session_id: str, sessions: dict[str, _Session], anchors: set[str]) 
     """起動元をたどって、スーパーバイザーの配下でない会話（process-loopの外の対話など）に着くか。
 
     登録のない起動元に着けば外とする。起動元の記録がない登録に着いた時は、起点が分からないので外としない。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     seen: set[str] = set()
     current: str | None = session_id
@@ -79,8 +83,7 @@ def _outside(session_id: str, sessions: dict[str, _Session], anchors: set[str]) 
 
 def _outside_run(session_id: str, sessions: dict[str, _Session], anchors: set[str], runs: RunCosts) -> bool:
     """`lane-run`の工程の会話は登録を持たないため、同じ所有登録を`--record`で渡した`shell`の担当の起点で決める。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     record = runs.record_of(session_id)
     shells = [
@@ -111,8 +114,6 @@ def period_price(
     runs = RunCosts(lane_runs, since, until)
     anchors = orchestrators | supervisor_ids
     launchers = {item.launcher for item in sessions.values() if item.role in (_LANE_ROLE, _LANE_RUN_ROLE)} - {None}
-    # `exec`や`lane-run`を起動した会話のうち、スーパーバイザーの配下だけをオーケストレーターに数える。  pyfltr: allow-comment
-    # process-loopの外の対話が起動した分は、合計に入れずに別に示す。  pyfltr: allow-comment
     roots = orchestrators | {
         sid
         for sid in launchers
@@ -234,7 +235,7 @@ def period_price(
                 }
     unmeasured = incomplete.keys() - counted
     missing.update(incomplete[key] for key in unmeasured)
-    adopted = {wi["name"] for wi in processed if wi["state"] == "adopted" and since <= wi["at"] < until}
+    adopted = {wi["name"] for wi in processed if wi["counted"] and since <= wi["at"] < until}
     accepted = adopted - unassigned
     uncertain = adopted & unassigned
     known = sum(roles.values())
@@ -269,9 +270,10 @@ def period_price(
 
 
 def _quota_rows(api_cost: dict[str, Any], weekly_used: dict[str, float]) -> list[str]:
-    """週枠ごとに、目標の件数を1週間続けられる1件あたりの費用と、期間の実績を並べる。  pyfltr: allow-comment
+    """週枠ごとに、目標の件数を1週間続けられる1件あたりの費用と、期間の実績を並べる。
 
     枠の大きさは期間の費用と消費から求めるため、契約を変えた後も値を直さずに使える。
+    pyfltr: allow-comment(判断の理由)
     """
     spent: dict[str, float] = collections.defaultdict(float)
     for model, stats in api_cost["by_model"].items():
@@ -303,7 +305,9 @@ def _quota_rows(api_cost: dict[str, Any], weekly_used: dict[str, float]) -> list
 
 
 def _all_adopted(api_cost: dict[str, Any]) -> int | None:
-    """期間内の全ての採用。代表へまとめた分など、レーンを1つに決められない採用も費用の成果に数える。  pyfltr: allow-comment"""
+    """期間内の全ての採用。代表へまとめた分など、レーンを1つに決められない採用も費用の成果に数える。
+    pyfltr: allow-comment(判断の理由)
+    """
     return None if api_cost["adopted"] is None else api_cost["adopted"] + len(api_cost["unassigned_adoptions"])
 
 
@@ -314,7 +318,7 @@ def place_summary(
     since: datetime.datetime,
     until: datetime.datetime,
 ) -> dict[str, Any]:
-    """別の場所の集計へ`--remote`で渡す、この場所の費用・利用枠の消費・採用。  pyfltr: allow-comment"""
+    """別の場所の集計へ`--remote`で渡す、この場所の費用・利用枠の消費・採用。 pyfltr: allow-comment(判断の理由)"""
     spent: dict[str, float] = collections.defaultdict(float)
     for model, stats in api_cost["by_model"].items():
         if bucket := _quota_bucket_for_model(str(model)):
@@ -346,7 +350,7 @@ def _combined_quota(places: list[dict[str, Any]]) -> tuple[dict[str, float], dic
     同じアカウントを使う場所どうしは、ドルを足し、消費の割合は1つ分（大きい方）として数える。
     アカウントを記録していない消費は、場所ごとに別のアカウントとして数える。
     返す値は、週枠ごとのドル、消費の割合、目標の件数を1週間続けられる1件あたりの額（消費が分からない分があれば None）。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     groups: dict[tuple[str, str], list[float]] = {}
     for place in places:
@@ -373,8 +377,7 @@ def _combined_quota(places: list[dict[str, Any]]) -> tuple[dict[str, float], dic
 
 def _places_lines(api_cost: dict[str, Any], places: list[dict[str, Any]], excluded: dict[str, str]) -> list[str]:
     """全部の場所を合わせた週枠別の表と、場所ごとの行。受け取れない場所があれば、採用1件あたりと倍率を不明にする。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     spent, used_by_bucket, limits = _combined_quota(places)
     names: set[str] = set()
@@ -431,11 +434,11 @@ def cost_table(
     places: list[dict[str, Any]] | None = None,
     excluded: dict[str, str] | None = None,
 ) -> str:
-    """週枠別・進め方別・役割別・使い道別・契機別の費用を、費用の大きい順の表にする。  pyfltr: allow-comment
+    """週枠別・進め方別・役割別・使い道別・契機別の費用を、費用の大きい順の表にする。
 
     JSONの全体は数百KBになり、一部の値だけを読んで他の役割の費用を見落とせるため、全役割を1画面に収める。
     `places`（この場所を先頭に、`--remote`で受け取った場所の`place_summary`）を渡すと、週枠別の表を全部の場所の合計にし、
-    場所ごとの行を足す。進め方別以降の表はこの場所の分である。
+    場所ごとの行を足す。進め方別以降の表はこの場所の分である。 pyfltr: allow-comment(判断の理由)
     """
     known = api_cost["known_usd"]
     adopted = _all_adopted(api_cost)
@@ -536,8 +539,7 @@ def weekly_quota_percent_used(
     warnings: list[str],
 ) -> dict[str, float]:
     """`usage-observations.sqlite3`から期間内の週枠消費量（%）をバケット別に集計する（アカウントを足す）。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     by_account = weekly_quota_percent_by_account(state_dir, since, until, warnings)
     return {bucket: round(sum(values.values()), 3) for bucket, values in by_account.items()}
@@ -553,7 +555,7 @@ def weekly_quota_percent_by_account(
 
     同じアカウントの同じ枠を別の識別子で読んだ値は、重ねて数えないよう大きい方を使う。
     期間の途中で枠が回復した時は、回復の前と後に使った分を足す。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     if state_dir is None:
         return {}
@@ -571,7 +573,6 @@ def weekly_quota_percent_by_account(
                     "観測履歴が残っている期間に絞って再集計してください。"
                 )
                 return {}
-            # 期間より前に始まった行も、まとめた最後の観測が期間に入ることがある。  pyfltr: allow-comment
             rows = db.execute(
                 "SELECT identity, payload FROM history WHERE stamp >= ? AND stamp <= ? ORDER BY stamp ASC, seq ASC",
                 (since.timestamp() - usage_observation.HISTORY_SLOT_SECONDS, until.timestamp()),
@@ -617,7 +618,9 @@ def quota_efficiency(
     integration_ready_count: int,
     warnings: list[str],
 ) -> dict[str, Any]:
-    """モデル別の週枠1%あたり採用件数、3時間あたり採用件数、統合準備1回あたりWI数を集計する。  pyfltr: allow-comment"""
+    """モデル別の週枠1%あたり採用件数、3時間あたり採用件数、統合準備1回あたりWI数を集計する。
+    pyfltr: allow-comment(判断の理由)
+    """
     adopted = api_cost.get("adopted")
     period_3h = (until - since).total_seconds() / 10800.0
     adopted_per_3h = round(adopted / period_3h, 3) if isinstance(adopted, int) and period_3h > 0 else None

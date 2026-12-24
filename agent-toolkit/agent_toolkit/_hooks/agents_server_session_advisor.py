@@ -1,35 +1,5 @@
-"""観測を試みていないagents_serverの作業をStop時に警告する。  pyfltr: allow-comment
-
-`start`（全mode）と新しいturnを起こす`send_message`は、委譲先に
-新しい作業を発生させる。実行中turnへの`steered`配送は新しい作業の発生に含めない。
-PostToolUseがその応答と呼出主体を`agents_server_sessions`へ記録し、
-本フックは`pending_observation`が真で、呼出主体が一致する記録を警告対象にする。
-観測を試みた後にも同じ主体の待機対象登録へ残る実行中sessionは、既存の登録簿から別に解決する。
-有効なCLI待機も同sessionの自動再開もなければ、現在の待機を継続する非遮断の案内を返す。
-応答待ちの警告は同じ返却について1回だけ届ける。
-
-観測の試みと現在の継続主体は別に判定する。
-`pending_observation`を解消するのは、実際に観測・破棄した証拠だけとする。
-`atk agents wait`の終了と`kill`の受理（実行環境が呼び出しをバックグラウンドタスクへ移し、
-構造化応答を伴わない移行通知だけを返した場合を含む）をPostToolUseが記録する。
-`send_message`の受理と待機表明は観測ではないため解消しない。
-一度解消したsessionでも、`send_message`が新しい作業を配送すれば再び警告対象になる。
-
-保存状態を変えずに、そのStopの判定に限って警告から除く場合は次の2つとする。
-第1に、`atk agents wait`が待機所有権を保持し、そのsessionを待機対象として登録している間は観測中として扱う。
-第2に、直前の応答が`待機中: <session識別子>`の形でそのsessionを指し、かつ現在のセッションが
-agents_serverのClaude・Codex委譲先である場合は除く。agents_serverはこのセッションが起動した子を追跡し、
-全終了後に同じセッションを自動再開するため、結果を回収する主体が残る。
-継続を担う主体を確認できない起動形態（`atk run-skill`の単一入力起動やメインなど）では、待機表明だけでは除かない。
-Antigravityの委譲先は子の起動結果を追跡へ接続しないため、委譲先であっても除かない。
-第3に、呼出元が今のオーケストレーターで、スーパーバイザーが動いている時は、未観測の作業を除く。
-担当の終了は、スーパーバイザーが本文つきの伝言で届けるためである。
-
-警告は`hookSpecificOutput.additionalContext`でそのターンを継続させる。
-`stop_hook_active`が真の再呼び出し、payload不正、状態不在・破損時は何も出力せず
-終了を許可し、警告の反復で終了不能になることを避ける。
-
-委譲先での実行可否: 委譲先も`wait`と`kill`を実行できるため、除外せず警告できる。
+"""委譲先での実行可否: 委譲先も`wait`と`kill`を実行できるため、除外せず警告できる。
+pyfltr: allow-comment(実行時に参照)
 """
 
 import json
@@ -62,8 +32,8 @@ _HOOK_ID = "agents_server_session_advisor"
 _REPLY_NOTICES = "agents_server_reply_notified"
 _notice = _notice_formatter(_HOOK_ID, default_tag=_WARN_TAG)
 
-# session識別子に現れない文字。待機対象の記述を識別子の語へ区切る。
 # 前方一致による判定は別のsessionを指す待機表明でそのsessionの警告まで抑止するため用いない。
+# pyfltr: allow-comment(判断の理由)
 _TARGET_SEPARATOR_PATTERN = re.compile(r"[^0-9A-Za-z_-]+")
 
 
@@ -74,7 +44,6 @@ def _declared_waiting_target_ids(last_assistant_message: object) -> set[str]:
 
 
 def _continuation_owned(payload: dict) -> bool:
-    """待機表明の後に、同じセッションを自動再開して子の結果を回収させる主体が起動形態から確かめられるかを返す。"""
     return _delegated_session.is_delegated(os.environ) and not is_antigravity_payload(payload)
 
 
@@ -82,9 +51,14 @@ def _observation_status(
     state: dict, owner_agent_id: str, session_id: str
 ) -> tuple[list[str], list[str], dict[str, tuple[int, int]]]:
     pending_session_ids = _observations.pending_session_ids(state, owner_agent_id, conversation_id=session_id)
-    continued = _observations.retained_running_session_ids(state, owner_agent_id)
+    continued = _observations.retained_running_session_ids(state, owner_agent_id, conversation_id=session_id)
     pending_session_ids = sorted(set(pending_session_ids) | set(continued))
     sessions = state.get("agents_server_sessions")
+    receivable = (
+        _observations.receivable_runner_agents(session_id)
+        if isinstance(sessions, dict) and any(map(agents_db.is_agent_id, sessions))
+        else {}
+    )
     awaiting = {
         identifier: snapshot
         for identifier, record in (sessions.items() if isinstance(sessions, dict) else ())
@@ -92,18 +66,17 @@ def _observation_status(
         and isinstance(record, dict)
         and record.get("owner_agent_id") == owner_agent_id
         and not record.get("kill_requested")
+        and (not agents_db.is_agent_id(identifier) or identifier in receivable)
         and (snapshot := continuation_wait_snapshot(identifier)) is not None
     }
     return pending_session_ids, continued, awaiting
 
 
 def _ends_are_delivered(session_id: str) -> bool:
-    """起動した直後のオーケストレーターは会話のIDで見分けられないため、担当のIDも渡す。  pyfltr: allow-comment"""
     return orchestrator_identity.ends_are_delivered(session_id, os.environ.get(agents_db.AGENT_ENV))
 
 
 def compact_wait_notice(session_id: str, owner_agent_id: str) -> str:
-    """圧縮後に、自分の待機と他の主体の待機を取り違えないようにする。"""
     pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id, session_id)
     if pending and owner_agent_id == MAIN_AGENT_ID and _ends_are_delivered(session_id):
         pending = []
@@ -217,7 +190,7 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
     if not item:
         return "approve", ""
     identity = json.dumps([item.body, item.fix, sorted((child, seq) for child, (seq, _) in awaiting.items())])
-    text = _notice(item, removable_cause=True, summary=item.body, repeat_identity=identity if awaiting else None)
+    text = _notice(item, repeat_identity=identity if awaiting else None)
     for child, (turn_seq, _) in awaiting.items():
         stage_delivery(text, session_id, _REPLY_NOTICES, f"{owner_agent_id}:{child}", str(turn_seq), replace=True)
     return "notify", text
@@ -233,10 +206,9 @@ def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[NoticeText |
         if isinstance(sessions, dict) and any(
             isinstance(record, dict)
             and record.get("owner_agent_id") == owner_agent_id
-            and record.get("pending_observation") is False
-            for record in sessions.values()
+            and (record.get("pending_observation") is False or agents_db.is_agent_id(identifier))
+            for identifier, record in sessions.items()
         ):
-            # 観測・破棄の証拠でだけ解除し、下の一時的な観測所有・待機表明では保持する。
             resolve_notice(session_id, _HOOK_ID, "evaluate", subject=owner_agent_id)
         return None, {}
     if pending_session_ids and owner_agent_id == MAIN_AGENT_ID and _ends_are_delivered(session_id):

@@ -1,5 +1,3 @@
-"""期間配分の見直しを、担当の起動から始める条件を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -42,7 +40,6 @@ def test_a_due_review_runs_outside_the_starting_process(spawned: list[Any]) -> N
 def test_the_review_is_not_work_of_the_agent_that_triggered_it(
     spawned: list[Any], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, managed: bool
 ) -> None:
-    """担当の接続が足した鍵とオーケストレーターの印を引き継ぐと、見直しが親の課金先と仕事に混ざる。  pyfltr: allow-comment"""
     monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: managed)
     inherited = {agents_db.AGENT_ENV: "a2-1", delegated_session.RERUN_CALLER: "orchestrator", "ANTHROPIC_API_KEY": "dummy"}
     _start({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path), **inherited})

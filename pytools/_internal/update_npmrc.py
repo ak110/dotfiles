@@ -1,9 +1,5 @@
-"""npmとpnpmの公開待機（サプライチェーン対策）の設定を管理するモジュール。
-
-npmとpnpmは公開待機のキー名と単位が異なる。npmは`~/.npmrc`の`min-release-age`（日数）を読み、
-pnpmのキー`minimum-release-age`（分）を`~/.npmrc`へ書くとnpmが未知の設定として警告する。
-このためnpmのキーは`~/.npmrc`へ、pnpmのキーはpnpmのグローバル設定へ書き分ける。
-詳細は`docs/guide/security.md`を参照。
+"""npmは`~/.npmrc`の`min-release-age`（日数）を読み、pnpmのキー`minimum-release-age`（分）を`~/.npmrc`へ書くとnpmが未知
+の設定として警告する。 pyfltr: allow-comment(外部制約)
 """
 
 import logging
@@ -27,19 +23,11 @@ _PNPM_TIMEOUT = 60.0
 
 
 def run(npmrc_path: Path | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """`~/.npmrc`へnpmの公開待機を設定する。
-
-    Args:
-        npmrc_path: 対象パス。None の場合は `~/.npmrc` を使用 (テスト時に差し替え可能)。
-
-    pnpmの設定はNodeとshimを準備した後に`configure_pnpm`で実行する。
-    """
     path = npmrc_path if npmrc_path is not None else Path.home() / ".npmrc"
     return post_apply_outcome.PostApplyOutcome(changed=_update_npmrc(path))
 
 
 def configure_pnpm() -> post_apply_outcome.PostApplyOutcome:
-    """miseがNodeとshimを整えた後にpnpmの公開待機を設定する。"""
     try:
         return post_apply_outcome.PostApplyOutcome(changed=_update_pnpm_global())
     except _PnpmConfigError as error:
@@ -50,7 +38,7 @@ def configure_pnpm() -> post_apply_outcome.PostApplyOutcome:
 
 
 class _PnpmConfigError(Exception):
-    """pnpmのグローバル設定の取得または書き換えの失敗。"""
+    pass
 
 
 def _update_npmrc(path: Path) -> bool:
@@ -58,7 +46,7 @@ def _update_npmrc(path: Path) -> bool:
     source = common.read_settings_text(path)
     existed = source is not None
     content = source or ""
-    # npmはBOMを先頭のキーの一部として読むため、残さない。  pyfltr: allow-comment
+    # npmはBOMを先頭のキーの一部として読むため、残さない。 pyfltr: allow-comment(外部制約)
     new_content = _LEGACY_NPMRC_PATTERN.sub("", content.removeprefix("\ufeff"))
     if _NPM_PATTERN.search(new_content):
         new_content = _NPM_PATTERN.sub(_NPM_LINE, new_content)
@@ -74,15 +62,14 @@ def _update_npmrc(path: Path) -> bool:
         logger.info(log_format.format_status(short, f"{_NPM_LINE} を設定しました"))
     else:
         # 「作成し」の目的語をファイルにするため`<対象>: <状態>`の形を使わず、字下げだけを`format_status`とそろえる。
+        # pyfltr: allow-comment(判断の理由)
         logger.info(f"    {short} を作成し {_NPM_LINE} を設定しました")
     return True
 
 
 def _update_pnpm_global() -> bool:
-    """pnpmのグローバル設定へ公開待機を設定する。
-
-    `pnpm config set`の終了コードからは変更の有無を判定できないため、事前に現在値を取得して比べる。
-    設定ファイルの場所はOSごとにpnpm自身が解決する。
+    """`pnpm config set`の終了コードからは変更の有無を判定できないため、事前に現在値を取得して比べる。
+    pyfltr: allow-comment(外部制約)
     """
     pnpm = shutil.which("pnpm")
     if pnpm is None:

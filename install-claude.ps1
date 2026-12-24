@@ -3,13 +3,11 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# install-claude.ps1 - dotfiles 全体を導入できない環境へ agent-basics を導入・更新する。
-#
-# 会社マシンなど dotfiles 全体を導入できない環境向け。Claude Code と Codex へ agent-basics プラグインを導入・更新する。
+# Claude Code と Codex へ agent-basics プラグインを導入・更新する。
 # agent-toolkit はローカルでは dotfiles と一緒に使う前提のため、このスクリプトでは導入しない。
 # そのため -BasicsOnly が必須であり、無しで呼ぶと何も変更せず終了コード2で終わる。
 # 黙って agent-basics だけを入れると、agent-toolkit も更新されたと誤解するためである。
-# Claude Code クラウドは install-claude-cloud.sh、claude.ai・Cowork は公開 marketplace を使う。
+# pyfltr: allow-comment(判断の理由)
 
 $basicsPluginId = 'agent-basics@ak110-dotfiles'
 $script:codexMarketplaceReady = $false
@@ -35,12 +33,10 @@ function Invoke-RequiredNativeCommand {
     }
 }
 
-# 失敗すると導入を続けられない Claude CLI の更新を実行する。
-# 成功時は出力を抑え、失敗時は捕捉した標準出力・標準エラーの元診断、失敗したコマンド、終了コード、次の操作を例外へ含める。
 function Invoke-RequiredClaudeCommand {
     param([string]$failureMessage, [string[]]$arguments)
-    # Windows PowerShell 5.1では、Stopのまま標準エラーを`2>&1`で受けると最初の1行が終了エラーになり、
-    # 残りの診断と終了コードを取得できない。この関数の中だけContinueへ下げて全出力を受け取る。
+    # Windows PowerShell 5.1では、Stopのまま標準エラーを`2>&1`で受けると最初の1行が終了エラーになり、残りの診断と終了コ
+    # ードを取得できない。 pyfltr: allow-comment(外部制約)
     $ErrorActionPreference = 'Continue'
     $output = & claude @arguments 2>&1
     $nativeExitCode = $LASTEXITCODE
@@ -98,7 +94,7 @@ function Get-CodexPluginState {
 
 # 期待するバージョンはGitHubのmarketplace（ak110/dotfiles）を登録したCodexが取得したmanifestから読む。
 # dotfilesのpost-applyはローカルの作業ツリーをmarketplaceとして登録し、そのバージョンを期待値にする。
-# 単体インストーラーは作業ツリーを前提にできないため、配布元の違いをそのまま残す。
+# 単体インストーラーは作業ツリーを前提にできないため、配布元の違いをそのまま残す。 pyfltr: allow-comment(判断の理由)
 function Invoke-CodexMarketplaceScopeMigration {
     $application = (Get-Command codex -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     $start = New-Object System.Diagnostics.ProcessStartInfo
@@ -112,7 +108,8 @@ function Invoke-CodexMarketplaceScopeMigration {
     $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = $true
     $start.StandardOutputEncoding = $script:utf8NoBom
-    # 5.1は、コンソールの入力がUTF-8だと、起動と同時に標準入力へBOMを書く。Codexは、BOMの付いた最初の要求を読めず応答しない。 pyfltr: allow-comment
+    # 5.1は、コンソールの入力がUTF-8だと、起動と同時に標準入力へBOMを書く。Codexは、BOMの付いた最初の要求を読めず応答しない。
+    # pyfltr: allow-comment(外部制約)
     if ([Console]::InputEncoding.GetPreamble().Length -gt 0) { [Console]::InputEncoding = $script:utf8NoBom }
     $process = [Diagnostics.Process]::Start($start)
     try {
@@ -184,7 +181,8 @@ function Initialize-CodexMarketplace {
     $useLongPaths = $env:OS -eq 'Windows_NT'
     try {
         if ($useLongPaths) {
-            # CodexのGit stagingに深いパスができる。Git for Windowsの判定だけを当該呼び出し中に変更する。 pyfltr: allow-comment
+            # CodexのGit stagingに深いパスができる。Git for Windowsの判定だけを当該呼び出し中に変更する。
+            # pyfltr: allow-comment(外部制約)
             [Environment]::SetEnvironmentVariable('GIT_CONFIG_COUNT', [string]($count + 1), 'Process')
             [Environment]::SetEnvironmentVariable($key, 'core.longpaths', 'Process')
             [Environment]::SetEnvironmentVariable($value, 'true', 'Process')
@@ -245,17 +243,15 @@ function Get-CodexExpectedPluginVersion {
     throw 'ak110-dotfilesマーケットプレイスの登録先を取得できません。'
 }
 
-# 旧versionはCODEX_HOME直下の固定の退避先へ移動し、使用中や別ボリュームで移動できないキャッシュだけ複製する。
-# 中断した実行が残した退避は、次回の実行がRestore-CodexPluginCacheSnapshotで戻す。
 # 目標versionはCLIが置き換えるため元の場所に残して複製し、plugin addの失敗時に戻せるようにする。
 # 移動できない旧versionも元の場所に残して複製し、CLIが途中まで消した場合に復元で補えるよう~copiedの印を付ける。
+# pyfltr: allow-comment(判断の理由)
 function Move-CodexPluginCacheSnapshot {
     param([string]$codexPluginCacheRoot, [string]$destination, [string]$targetVersion, [bool]$copyOnly = $false)
     if (-not (Test-Path -LiteralPath $codexPluginCacheRoot -PathType Container)) { return }
     New-Item -ItemType Directory -Path $destination -Force | Out-Null
     foreach ($cache in @(Get-ChildItem -LiteralPath $codexPluginCacheRoot -Directory)) {
         if ($cache.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-        # 復元途中の複製（~restoring）など、バージョン番号でない名前は退避しない。
         if ($cache.Name.Contains('~')) { continue }
         $saved = Join-Path $destination $cache.Name
         if ($cache.Name -ne $targetVersion) {
@@ -272,9 +268,6 @@ function Move-CodexPluginCacheSnapshot {
     }
 }
 
-# 退避したキャッシュにあって元のパスに無いファイルとディレクトリを補う。
-# 元のパスに残るファイルはCLIが消せなかった使用中のファイルであり、置き換えずに残す。
-# 各ファイルは隣で複製を仕上げてから名前の変更で置き、途中で止まっても欠けたファイルを元の名前で残さない。
 function Complete-CodexPluginCacheFromSnapshot {
     param([string]$saved, [string]$destination)
     $savedFull = (Get-Item -LiteralPath $saved -Force).FullName
@@ -297,9 +290,7 @@ function Restore-CodexPluginCacheSnapshot {
     if (-not (Test-Path -LiteralPath $savedRoot -PathType Container)) { return }
     foreach ($saved in @(Get-ChildItem -LiteralPath $savedRoot -Directory)) {
         $destination = Join-Path $codexPluginCacheRoot $saved.Name
-        # キャッシュの置き換えに失敗した場合は印を残し、次回の実行も途中まで消えた元のパスより退避した内容を優先する。
         $replaceMarker = Join-Path $savedRoot "$($saved.Name)~replace"
-        # 複製で退避した使用中のプラグインキャッシュは使用中のファイルが残って置き換えられないため、元のパスに無いファイルだけを補う。
         $copiedMarker = Join-Path $savedRoot "$($saved.Name)~copied"
         $copied = Test-Path -LiteralPath $copiedMarker
         $staging = "$destination~restoring"
@@ -321,17 +312,13 @@ function Restore-CodexPluginCacheSnapshot {
             [IO.Directory]::Move($saved.FullName, $destination)
             Remove-Item -LiteralPath $replaceMarker, $copiedMarker -Force -ErrorAction SilentlyContinue
         } catch {
-            # cacheが別ボリュームへのリンクやjunctionの配下にあると移動できないため、
-            # 複製を仕上げてから元のパスへ置き、その後に退避を削除する。
             Copy-Item -LiteralPath $saved.FullName -Destination $staging -Recurse
             [IO.Directory]::Move($staging, $destination)
             Remove-Item -LiteralPath $replaceMarker, $copiedMarker -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $saved.FullName -Recurse -Force
         }
     }
-    # プラグインキャッシュを元のパスへ戻した直後に中断すると、対応する退避の無い印だけが残る。
     Get-ChildItem -LiteralPath $savedRoot -File -Force | Where-Object { $_.Name -like '*~replace' -or $_.Name -like '*~copied' } | Remove-Item -Force
-    # 退避先は名前が.で始まり、Linux・macOSのPowerShellでは隠し項目になるため-Forceで削除する。
     Remove-Item -LiteralPath $savedRoot -Force
     foreach ($parent in @((Split-Path -Parent $savedRoot), (Split-Path -Parent (Split-Path -Parent $savedRoot)))) {
         if (-not (Get-ChildItem -LiteralPath $parent -Force)) { Remove-Item -LiteralPath $parent -Force }
@@ -341,8 +328,9 @@ function Restore-CodexPluginCacheSnapshot {
 function Invoke-CodexMarketplaceUpgrade {
     $restored = $false
     try {
-        # marketplace upgrade は無効なプラグインのcacheも入れ替える。 pyfltr: allow-comment
+        # marketplace upgrade は無効なプラグインのcacheも入れ替える。
         # agent-toolkitは更新しないが、導入済みの端末の起動中セッションが旧versionのパスを参照し続けるため同様に守る。
+        # pyfltr: allow-comment(判断の理由)
         $plugins = @('agent-basics', 'agent-toolkit') | ForEach-Object {
             [pscustomobject]@{
                 Cache = Join-Path (Split-Path -Parent $codexPluginCacheRoot) $_
@@ -366,7 +354,6 @@ function Invoke-CodexMarketplaceUpgrade {
     }
 }
 
-# 旧versionのcacheを退避して復元するのは、起動中のCodexのセッションが旧versionのskillsを参照し続けるためである。
 function Install-CodexBasicsPlugin {
     Write-Output 'Codex側のagent-basics プラグインを設定します...'
     try {
@@ -414,7 +401,6 @@ function Install-CodexBasicsPlugin {
         if ($skills.Count -eq 0) { throw 'Codex plugin更新後のskills実体を確認できません。' }
     } finally {
         try {
-            # 既存セッションが参照する全旧パスを関数の終了時に成立させるため、復旧は保護区間の終端で行う。
             Restore-CodexPluginCacheSnapshot $codexPluginCacheRoot $savedCacheRoot $expectedVersion $false
         } catch {
             throw "Codex plugin更新後の旧cache復旧に失敗しました。退避先を保持します: $savedCacheRoot。$($_.Exception.Message) $savedCacheRetry"

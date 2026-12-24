@@ -1,10 +1,4 @@
-"""作業を終える本文を共通の言語判定へ渡す。  pyfltr: allow-comment
-
-Claude Codeでは非同期待機中も判定し、本文の書き直しを求めずに次の応答時に用いる助言を保存する。
-
-委譲先での実行可否: 内部返却の言語判定は行わない。
-
-"""
+"""委譲先での実行可否: 内部返却の言語判定は行わない。 pyfltr: allow-comment(実行時に参照)"""
 
 import json
 
@@ -69,10 +63,8 @@ def evaluate(payload_text: str) -> tuple[str, str]:
             return "notify_user", _notice(
                 LANGUAGE_FINAL_REPLY,
                 tag="warn",
-                removable_cause=True,
             )
     return "notify_user", _notice(
         language_completion(plain_text=response_language_check._plain_text(text)),
         tag="warn",
-        removable_cause=True,
     )

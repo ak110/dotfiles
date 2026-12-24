@@ -32,7 +32,6 @@ export function control(choices, multiline, labels = {}) {
   return input;
 }
 
-// 既に正しい位置にある要素を付け直すと、入力中のフォーカスが外れる。  pyfltr: allow-comment
 export function place(parent, node, index) {
   if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] ?? null);
 }
@@ -54,8 +53,6 @@ export function arrayText(saved) {
   }
 }
 
-// 保存に成功した値を、読み直す前の取得結果へ重ねる。保存値と違う実効値は、読み直しに任せる。 pyfltr: allow-comment
-// 秘匿値の設定はサーバーが伏せた値（publicValue）を重ね、送った値を画面へ残さない。  pyfltr: allow-comment
 export function withSaved(data, payload, publicValue) {
   const {action, key} = payload;
   const value = publicValue ?? payload.value;
@@ -93,7 +90,6 @@ export function joinList(text) {
   return text.split(",").map(part => part.trim()).filter(Boolean).join(",");
 }
 
-// pyfltr: allow-comment 値の右端をそろえるため、未保存にならない行にも未保存の印の幅を置く。
 export function createRowSummary(title) {
   const summary = element("summary");
   const label = element("strong", title, "settings-row-label");
@@ -117,7 +113,6 @@ export function createSettingsHostRow(host, caption) {
   return {wrapper, label, value};
 }
 
-// pyfltr: allow-comment 複数の端末をまとめた見出しは端末名の間で折り返し、全ての名前を読めるようにする。1つの端末名は途中で折らず、列に収まらなければ省略する。
 export function setHostCaption(label, names) {
   label.title = names.join("・");
   if (names.length < 2) label.textContent = label.title;
@@ -142,7 +137,6 @@ export function rowDirty(row) {
   return Boolean(row.pending) || row.inputs.some(input => input.value !== input.dataset.initialValue);
 }
 
-// 行の書きかけを、変えた欄と書き始めた時の保存値の組で残す。秘密の値は残さない。 pyfltr: allow-comment
 export function storeRowDraft(row) {
   if (!row.secret) storeValues(row.draftKey, row.inputs, row.saved);
 }
@@ -158,7 +152,6 @@ export function restoreRowDraft(row) {
       forgetDraft(other.draftKey);
       other.result.textContent = "";
     }
-    // 未保存の印と保存ボタンを、戻した値に合わせる。 pyfltr: allow-comment
     row.item.block.dispatchEvent(new Event("change", {bubbles: true}));
     row.inputs[0]?.focus();
   });

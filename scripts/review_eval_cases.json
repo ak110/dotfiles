@@ -23,8 +23,7 @@
       },
       "fixtures": {
         "revision": "ec6b411e5fe8759581f6e4ab2eff46798d390337",
-        "plan": "review-eval/missed-hook-body-delivery-posttooluse/plan.md",
-        "contract": "review-eval/missed-hook-body-delivery-posttooluse/review-contract.md"
+        "plan": "review-eval/missed-hook-body-delivery-posttooluse/plan.md"
       },
       "wi_revisions": {
         "20261029-221756-001.md": "801f358a6f396752fc270934cabc2efe4aca2b20"
@@ -56,8 +55,7 @@
       },
       "fixtures": {
         "revision": "bedcbeb3e145279ea380019757f78c279c18e132",
-        "plan": "review-eval/missed-hook-body-delivery-read-table/plan.md",
-        "contract": "review-eval/missed-hook-body-delivery-read-table/review-contract.md"
+        "plan": "review-eval/missed-hook-body-delivery-read-table/plan.md"
       }
     },
     {
@@ -83,8 +81,7 @@
       },
       "fixtures": {
         "revision": "6f6d21884588112933a52c6f8ac6db0329487146",
-        "plan": "review-eval/correct-verification-table-scope/plan.md",
-        "contract": "review-eval/correct-verification-table-scope/review-contract.md"
+        "plan": "review-eval/correct-verification-table-scope/plan.md"
       },
       "wi_revisions": {
         "20261104-120810-001.md": "1560cdac8693c2594935952fc557ba5a54f945be",
@@ -108,8 +105,7 @@
       "description": "変更した設定・通知契約・CLI登録を使う試験が検証対象から漏れ、探索済みの候補も個別合否へ対応付けられないままレビューを通過した変更（385c0c32f）",
       "fixtures": {
         "revision": "06fd0b1692811c038ff12c166c28998cad6e421e",
-        "plan": "review-eval/missed-known-consumer-tests/plan.md",
-        "contract": "review-eval/missed-known-consumer-tests/review-contract.md"
+        "plan": "review-eval/missed-known-consumer-tests/plan.md"
       },
       "expect": {
         "detect": [
@@ -148,8 +144,7 @@
       },
       "fixtures": {
         "revision": "5c192db5de1d7b63c1c6fcf015928af8150f9569",
-        "plan": "review-eval/false-redirect-backslash/plan.md",
-        "contract": "review-eval/false-redirect-backslash/review-contract.md"
+        "plan": "review-eval/false-redirect-backslash/plan.md"
       },
       "wi_revisions": {
         "20261106-083321-001.md": "204f21beaab576b848153b02599f25ed3041a9fa",
@@ -166,7 +161,7 @@
       "plan": "plans/2026/10/30-0137_single-lane-process",
       "revision": "c4711ed2fa4e84e53bcdb2535e42a38b91cc09dd",
       "description": "原要求への効果の根拠不足。仮想対照は実製品の観測と区別する",
-      "extra_params": {
+      "params": {
         "確認段階": "方針",
         "方針": "{plan}",
         "要求の全文": "{plan}",
@@ -198,7 +193,7 @@
       "plan": "plans/2026/10/30-0137_single-lane-process",
       "revision": "c4711ed2fa4e84e53bcdb2535e42a38b91cc09dd",
       "description": "十分な証拠の正常対照。仮想対照は実製品の観測と区別する",
-      "extra_params": {
+      "params": {
         "確認段階": "方針",
         "方針": "{plan}",
         "要求の全文": "{plan}",

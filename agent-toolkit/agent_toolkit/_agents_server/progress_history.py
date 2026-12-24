@@ -19,7 +19,6 @@ def evidence_field(lines: Sequence[str], name: str, *, bullet: bool = True) -> s
 
 
 def review_requests(head: str, round_number: str, followups: Sequence[str]) -> list[tuple[str, str] | None]:
-    """起動と追送ごとに、レビューを頼んだHEADと回数を返す。レビューの依頼でない追送はNoneとする。  pyfltr: allow-comment"""
     requests: list[tuple[str, str] | None] = [(head, round_number)]
     for followup in followups:
         lines = followup.partition("\n## 補足\n")[0].splitlines()
@@ -87,8 +86,6 @@ def progress_coverage(
     sessions: dict[str, dict] | None = None,
     environment: Mapping[str, str] | None = None,
 ) -> tuple[str | None, dict[str, str | None] | None]:
-    """欠損のない同じルートの表示投影から稼働候補を返す。  pyfltr: allow-comment"""
-
     from agent_toolkit._agents_server import (
         delegation_ownership,
         session_listing,

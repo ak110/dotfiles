@@ -1,9 +1,3 @@
-"""commitと更新後のhook起動をまたぐCodex plugin利用シナリオを検証する。
-
-生成、Codexの自動導入、cache削除およびhook消費が複数領域にまたがるため、
-公開操作に最も近い本ファイルをCodex plugin導入実装の隣へ置く。
-"""
-
 import json
 import os
 import shutil
@@ -23,7 +17,6 @@ with temporary_sys_path(Path(__file__).resolve().parents[2] / "libexec"):
 
 
 def _write_plugin(root: Path, version: str) -> None:
-    """Claude Code側に保持される最小の完全なplugin配布物を作成する。"""
     (root / ".codex-plugin").mkdir(parents=True)
     (root / ".codex-plugin/plugin.json").write_text(json.dumps({"name": "agent-toolkit", "version": version}), encoding="utf-8")
     (root / "agent_toolkit").mkdir()
@@ -171,7 +164,6 @@ for child in tuple(cache.iterdir()):
     pinned.mkdir(parents=True)
     (pinned / "deleted-by-app-server").write_text("old session", encoding="utf-8")
 
-    # Codex 0.163.0のApp Server plugin/listで観測した非同期refreshを、別processと共有cacheで模す。
     subprocess.run(
         [sys.executable, str(repository / "fake_app_server.py"), str(manifest), str(pinned.parent)],
         check=True,

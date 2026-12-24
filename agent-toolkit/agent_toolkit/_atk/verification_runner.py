@@ -74,7 +74,6 @@ def main() -> int:
         return subprocess.call([*command, *arguments])  # noqa: S603
     path = create_output_temp("verification").resolve() / "pytest"
     if _requests_short_checks(options.mode, arguments):
-        # 検査別引数で枠待ちを起こさず、別名で起動するpytestの一時領域も分ける。  pyfltr: allow-comment
         addopts = shlex.join([f"--basetemp={path.as_posix()}"])
         env = {**os.environ, "PYTEST_ADDOPTS": f"{os.environ.get('PYTEST_ADDOPTS', '')} {addopts}"}
         return subprocess.call([*command, *arguments], env=env)  # noqa: S603

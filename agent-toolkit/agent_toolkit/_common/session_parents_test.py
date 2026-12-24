@@ -1,5 +1,3 @@
-"""表示と活動取得が共有する親子解決の契約を検証する。"""
-
 from agent_toolkit._common import session_parents
 
 
@@ -22,7 +20,6 @@ def test_loop_descendants() -> None:
 
 
 def test_parent_precedence_and_cycles() -> None:
-    """実記録の親を古いlauncherで上書きせず、循環を含む入力でも有限で終了する。"""
     sources = [
         session_parents.ParentSource("parent", "claude", "parent", None, None),
         session_parents.ParentSource("old", "claude", "old", None, None),

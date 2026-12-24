@@ -1,5 +1,3 @@
-"""Codexのnotificationsを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -26,8 +24,8 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.codex_manager_contract import CodexManager
-from agent_toolkit._common import session_registry, usage_observation, usage_settings
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._common import usage_observation, usage_settings
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, ServerRequestClient, install_backend
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _item_started
 
@@ -47,27 +45,7 @@ if TYPE_CHECKING:
     incomplete: SendResult = {"delivery": "reply_ambiguous", "status": "running"}  # ty: ignore[invalid-assignment]
 
 
-# backendの内部境界を直接検証する。
-
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "codex_stable_plugin_roots")
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
-async def test_registration_publishes_turn_identity_even_when_turn_sequence_and_status_are_unchanged(
-    tmp_path: pathlib.Path,
-) -> None:
-    session = state.SessionState("owned", str(tmp_path), engine="codex", status="running", publish_registry=True)
-    session.touch()
-    await session.drain_registration()
-    previous = session_registry.resolve(session.session_id)
-    assert previous.resume_info is not None and previous.resume_info.turn_id is None
-    session.record_turn_started("current")
-    session.touch()
-    await session.drain_registration()
-    current = session_registry.resolve(session.session_id)
-    assert current.recorded_turn_seq == previous.recorded_turn_seq
-    assert current.resume_info is not None and current.resume_info.turn_id == "current"
 
 
 @pytest.mark.asyncio
@@ -148,7 +126,6 @@ async def test_model_output_is_observed_only_after_non_input_item(tmp_path: path
 
 @pytest.mark.asyncio
 async def test_completed_turn_with_live_child_holds_result_for_auto_resume(tmp_path: pathlib.Path) -> None:
-    """未観測の子sessionが残るturnは、待機表明を完了報告として公開せず、自動再開まで結果を保留する。"""
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
     session.live_child_session_ids.add("child-1")
     session.agent_message = "待機中: child-1"
@@ -173,9 +150,8 @@ async def test_completed_turn_with_live_child_holds_result_for_auto_resume(tmp_p
 async def test_send_message_child_reactivation_holds_parent_until_child_terminates(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, turn_status: str, release: bool
 ) -> None:
-    """再開した子が残る親の完了・失敗・中断をshowで保留し、子の終了後の再開結果をwaitへ公開する。"""
     async with (
-        server_manager.AgentsServerManager(None) as manager,
+        server_manager.AgentsServerManager() as manager,
         subject.AppServerManager(manager.sessions, manager._condition) as backend,
     ):
         install_backend(manager, "codex", backend)
@@ -183,7 +159,7 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
         monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
         session = await backend.start("親の作業", str(tmp_path))
         session.terminal_child_session_ids.add("child")
-        session_registry.publish("child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
+        legacy_registry.publish("child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
         item = {
             "type": "mcpToolCall",
             "id": "reply-child",
@@ -209,19 +185,18 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
                     "arguments": {"session_id": "child"},
                     "result": stop_result,
                 }
-                # stopの失敗は空の構造化結果が付いていても解放の観測に使わない。
                 stop_result["isError"] = True
                 await backend._handle_notification(
                     {"method": "item/completed", "params": {"threadId": session.session_id, "item": stopped}}
                 )
                 assert session.live_child_session_ids == {"child"}
-                session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
+                legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
                 stop_result.pop("isError")
                 await backend._handle_notification(
                     {"method": "item/completed", "params": {"threadId": session.session_id, "item": stopped}}
                 )
 
-                session_registry.release("child", reason="stopped")
+                legacy_registry.release("child", reason="stopped")
                 final_item = {"type": "agentMessage", "id": "parent-final", "text": "状態: completed\n結果: 親の最終結果"}
                 await backend._handle_notification(
                     {"method": "item/completed", "params": {"threadId": session.session_id, "item": final_item}}
@@ -249,7 +224,7 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
             assert (await manager_conversation.show(manager, session.session_id))["status"] == "running"
             assert session.live_child_session_ids == {"child"}
             assert not session.result_available
-            session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
+            legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
             pending = await manager_conversation.wait(manager, once=True)
             assert pending["status"] in {"starting", "running"}
             await backend._handle_notification(_completed_turn(session))
@@ -267,7 +242,7 @@ async def test_async_start_results_hold_parent_until_both_children_finish(
 ) -> None:
     monkeypatch.setattr(service_start_requests, "process_alive", lambda _identity: True)
     async with (
-        server_manager.AgentsServerManager(None) as manager,
+        server_manager.AgentsServerManager() as manager,
         subject.AppServerManager(manager.sessions, manager._condition) as backend,
     ):
         install_backend(manager, "codex", backend)
@@ -312,7 +287,7 @@ async def test_async_start_results_hold_parent_until_both_children_finish(
         await observe("start_status", "failed-start", "failed")
         assert not parent.live_child_session_ids
         for child, operation in (("child-a", "start_status"), ("child-b", "start_submit")):
-            session_registry.publish(child, state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
+            legacy_registry.publish(child, state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
             await observe(operation, child, "started")
         assert parent.live_child_session_ids == {"child-a", "child-b"}
 
@@ -320,14 +295,14 @@ async def test_async_start_results_hold_parent_until_both_children_finish(
         await backend._handle_notification(_completed_turn(parent))
         original_turns = sum(method == "turn/start" for method, _ in client.requests)
 
-        session_registry.publish(finish_first, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
+        legacy_registry.publish(finish_first, state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
         await manager._process_auto_resume()
         assert parent.awaiting_auto_resume and not parent.result_available
         assert sum(method == "turn/start" for method, _ in client.requests) == original_turns
 
         await observe("start_submit" if finish_first == "child-a" else "start_status", finish_first, "started")
         finish_last = "child-b" if finish_first == "child-a" else "child-a"
-        session_registry.publish(finish_last, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
+        legacy_registry.publish(finish_last, state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
         await manager._process_auto_resume()
         await manager._process_auto_resume()
         assert sum(method == "turn/start" for method, _ in client.requests) == original_turns + 1
@@ -358,7 +333,6 @@ async def test_async_start_results_hold_parent_until_both_children_finish(
     ),
 )
 async def test_cli_wait_updates_observed_child_sessions(tmp_path: pathlib.Path, delivery: str) -> None:
-    """CLI待機が回収した子だけを観測済みにし、失敗時は未観測として残す。"""
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
     session.live_child_session_ids.add("child-1")
     async with _InspectableAppServerManager({session.session_id: session}) as manager:
@@ -380,7 +354,6 @@ async def test_cli_wait_updates_observed_child_sessions(tmp_path: pathlib.Path, 
             command = '/bin/sh -c "timeout 300 atk agents wait"'
         if delivery == "shell-unrelated":
             command = '/bin/bash -lc "printf unrelated"'
-        # 引用した待機コマンドは出力するデータであり、実際の連結の後ろにある待機だけを回収する。
         if delivery == "quoted-data":
             command = "printf '%s' 'atk agents wait'"
         if delivery == "chained":
@@ -433,7 +406,6 @@ async def test_codex_server_request_marks_target_failed_and_replies(tmp_path: pa
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["reader", "unknown-request"])
 async def test_codex_connection_failure_preserves_other_engines(tmp_path: pathlib.Path, failure: str) -> None:
-    """共有一覧に他engineと保留中Claudeがあっても、Codex接続の失敗はCodexだけを変更する。"""
     async with subject.AppServerManager() as manager:
         active = state.SessionState("codex-active", str(tmp_path), engine="codex")
         completed = state.SessionState(
@@ -483,7 +455,6 @@ async def test_codex_connection_failure_preserves_other_engines(tmp_path: pathli
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_codex_progress_notification_is_shared(tmp_path: pathlib.Path) -> None:
-    """Codexのdelta通知を共有SessionStateのprogressへ反映する。"""
     async with subject.AppServerManager() as manager:
         session = state.SessionState("thread-codex", str(tmp_path), engine="codex")
         session.turn_id = "turn-1"
@@ -527,7 +498,6 @@ async def test_codex_progress_notification_is_shared(tmp_path: pathlib.Path) -> 
 
 @pytest.mark.asyncio
 async def test_context_usage_notification_is_session_scoped(tmp_path: pathlib.Path) -> None:
-    # codex-cli 0.162.1 generate-json-schemaのThreadTokenUsageUpdatedNotification。
     session = state.SessionState("usage-thread", str(tmp_path), engine="codex", turn_id="usage-turn")
     other = state.SessionState("other-thread", str(tmp_path), engine="codex", turn_id="other-turn")
     async with _InspectableAppServerManager({session.session_id: session, other.session_id: other}) as manager:
@@ -722,7 +692,6 @@ async def test_simultaneous_mcp_failures_recheck_after_the_first_global_reload(
 
 
 _STOP_CASES = {
-    # 事象: (追送後の通知, turnの状態とerror, 中断要求, 期待する状態・stopReason)  pyfltr: allow-comment
     "steered-then-completed": ([], "completed", None, False, "completed", None),
     "precompact-hook": (["hook-stop"], "interrupted", None, False, "failed", "precompactHook"),
     "during-compaction": (["compaction-started"], "failed", None, False, "failed", "compaction"),
@@ -747,14 +716,9 @@ _STOP_CASES = {
 async def test_turn_end_after_steer_records_stop_reason_matching_evidence(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    """追送の後の同じturnの終了通知を照合し、観測した事実に見合う停止理由だけを`error`へ残す。  pyfltr: allow-comment
-
-    2026-11-29のレーンの失敗は、追送の直後でも圧縮前フックによる交代（撤去済み）が原因だった。
-    時間の前後しか分からない終了は理由を不明とし、根拠を残す。
-    """
     events, turn_status, turn_error, requested, expected_status, expected_reason = _STOP_CASES[case]
     async with (
-        server_manager.AgentsServerManager(None) as manager,
+        server_manager.AgentsServerManager() as manager,
         subject.AppServerManager(manager.sessions, manager._condition) as backend,
     ):
         install_backend(manager, "codex", backend)

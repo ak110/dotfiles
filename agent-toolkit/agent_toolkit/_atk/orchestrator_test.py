@@ -120,10 +120,6 @@ def test_codex_probe_fallback_and_all_candidates_retry(
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
 ) -> None:
-    """次候補を優先し、全候補が失敗した上限だけを待って先頭から再判定する。
-
-    可用性判定は候補によらずengineの軽量段位のモデルで起動するため、偽のCLIは呼び出し順で候補を識別する。
-    """
     limit_policies.use(monkeypatch, "codex", wait="always")
     binary = tmp_path / "codex"
     calls = tmp_path / "calls"
@@ -160,7 +156,6 @@ def test_codex_probe_fallback_and_all_candidates_retry(
         "PROBE_MODE": mode,
         "CODEX_HOME": str(tmp_path / "codex-home"),
     }
-    # 系列名の解決で`codex`のモデル一覧を取得しないよう、軽量段位へ完全IDを与える。
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", "codex:gpt-6-luna/medium,claude:haiku/medium")
     sleeps: list[float] = []
     monkeypatch.setattr(orchestrator, "time", types.SimpleNamespace(time=lambda: 1000, sleep=sleeps.append))
@@ -183,11 +178,6 @@ def test_codex_probe_fallback_and_all_candidates_retry(
 def test_probe_uses_low_tier_model_and_lightweight_startup(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str
 ) -> None:
-    """可用性判定は候補のモデルとeffortによらず、engineの軽量段位のモデル・effort `low`・軽量起動で起動する。
-
-    応答内容を使わない判定へ本作業と同じ起動形を使うと、ユーザー設定・規範・MCPの読込とセッション記録の分だけ消費が増える。
-    Claudeの固定プロンプトは`--tools ""`の値として消費されないよう`--`の後ろへ置く。選ばれる候補は本作業用の3値のままとする。
-    """
     binary = tmp_path / engine
     argv_file = tmp_path / "argv.json"
     binary.write_text(

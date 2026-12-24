@@ -1,12 +1,7 @@
-"""対話の会話から、process-loopが管理する会話の実行中のturnを中断する経路。  pyfltr: allow-comment
-
-`agent-toolkit:intervene`で介入した会話は、オーケストレーターと別の管理領域・別の親の会話にいるため、
-呼出元の会話を基準にする通常の`kill`では拒否される。
-2026-12-18、介入した会話が、利用上限の解除を待つオーケストレーターのturnを中断できず、週次のリセットまで止まり続けた。
-
-中断だけを、対話の会話からprocess-loopの配下の会話に限って、所有する管理サービスへ直接渡す。
-呼出元の会話の状態は作らず、終了の結果と通知も回収しない（起動した親が`atk agents wait`で受け取る）。
-runnerの担当は所有する管理サービスを持たないため、依頼をDBへ足す前に`check_agent`で同じ範囲に限る。
+"""`agent-toolkit:intervene`で介入した会話は、オーケストレーターと別の管理領域・別の親の会話にいるため、呼出元の会話を基
+準にする通常の`kill`では拒否される。
+2026-12-18、介入した会話が、利用上限の解除を待つオーケストレーターのturnを中断できず、週次のリセットまで止ま
+り続けた。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -37,14 +32,9 @@ from agent_toolkit._common.rejection import Check
 OPERATION = "interrupt_managed"
 _CODEX_INTERACTIVE_SOURCES = frozenset({"cli", "vscode"})
 _FIRST_INPUT_SECONDS = 5
-"""Antigravityの入力の履歴と会話の記録で、同じ最初の入力とみなす時刻の差。実記録の差は最大1秒だった。  pyfltr: allow-comment"""
 
 
 def interactive_caller(environment: Mapping[str, str]) -> bool:
-    """人が操作する対話の会話からの呼び出しか。確かめられない呼び出しは偽を返す。  pyfltr: allow-comment
-
-    同じ会話の中のサブエージェントは環境変数で区別できないため、PreToolUseのhookが止める。
-    """
     if delegated_session.is_delegated(environment) or environment.get("AGENT_TOOLKIT_RUN_SKILL_ID"):
         return False
     present = [(name, value) for name in delegated_session.CURRENT_CONVERSATION_ENVS if (value := environment.get(name))]
@@ -75,11 +65,9 @@ def _interactive_codex(thread_id: str) -> bool:
 
 
 def interactive_antigravity(conversation_id: str) -> bool:
-    """人が入力した会話か。画面のない実行とサブエージェントの会話は、入力の履歴に載らない。  pyfltr: allow-comment
-
-    会話の最初の入力の行には会話IDがまだ無いため、本文と時刻が会話の記録の最初の入力と一致するかで判定する。
-    2026-12-21にeuryaleとcirceで、最初の入力の記録が残り、同じ時刻の行がある対話の会話32件は全て本文も一致し、
-    ほかの会話997件に時刻の近い行は無かった。
+    """会話の最初の入力の行には会話IDがまだ無いため、本文と時刻が会話の記録の最初の入力と一致するかで判定する。
+    2026-12-21にeuryaleとcirceで、最初の入力の記録が残り、同じ時刻の行がある対話の会話32件は全て本文も一致し、ほかの
+    会話997件に時刻の近い行は無かった。 pyfltr: allow-comment(判断の理由)
     """
     path = storage_locations.process_home() / ".gemini" / "antigravity-cli" / "history.jsonl"
     try:
@@ -103,7 +91,6 @@ def interactive_antigravity(conversation_id: str) -> bool:
 
 
 def _antigravity_first_input(conversation_id: str) -> tuple[str, float] | None:
-    """会話の記録の先頭が人の入力なら、その本文と時刻。サブエージェントの記録は別の種類の行で始まる。  pyfltr: allow-comment"""
     record = session_record_paths.antigravity_record(conversation_id)
     if record is None:
         return None
@@ -162,12 +149,6 @@ def _supervisor() -> str | None:
 
 
 def launched_by_supervisor(caller: str | None, *, rerun_caller: str | None = None) -> bool:
-    """会話`caller`が、process-loopのスーパーバイザーが起動したオーケストレーターか。  pyfltr: allow-comment
-
-    Claudeの週次枠の保護が、process-loopの新しい作業（オーケストレーターが始める起動）を見分けるのに使う。
-    スーパーバイザーが起動する監査役・定時便の公開担当と、レーンの担当など、オーケストレーターから先の会話は含めない。
-    オーケストレーターは、`model_type`が`orchestrate`の登録か、スーパーバイザーの記録の今と歴代のオーケストレーターで見分ける。
-    """
     if not session_launchers.valid_launcher(caller):
         return False
     state = state_file.read(orchestrator_identity.supervisor_directory()) or {}
@@ -190,7 +171,6 @@ def launched_by_supervisor(caller: str | None, *, rerun_caller: str | None = Non
 
 
 def covers(arguments: Mapping[str, Any]) -> bool:
-    """`kill`の引数が、対話の会話ならこの経路で中断できる会話を指しているか。  pyfltr: allow-comment"""
     session_id = arguments.get("session_id")
     if not session_launchers.valid_launcher(session_id) or arguments.get("stop") or arguments.get("force"):
         return False
@@ -199,7 +179,6 @@ def covers(arguments: Mapping[str, Any]) -> bool:
 
 
 def check_agent(arguments: Mapping[str, Any], environment: Mapping[str, str]) -> None:
-    """process-loopの配下のrunnerの担当を止める操作を、起動した側と、対話の会話の中断に限る。  pyfltr: allow-comment"""
     session_id, supervisor = str(arguments["session_id"]), _supervisor()
     if supervisor is None or not _managed(session_id, supervisor):
         return
@@ -222,11 +201,6 @@ def check_agent(arguments: Mapping[str, Any], environment: Mapping[str, str]) ->
 
 
 def target(arguments: Mapping[str, Any], environment: Mapping[str, str]) -> service_types.ReadyTarget | None:
-    """`kill`をこの経路で渡す所有側の管理サービスを返す。対象外なら`None`を返し、呼び出し側は通常の経路を使う。
-
-    `stop`（資源の破棄）と`force`（強制停止）は広げない。
-    pyfltr: allow-comment
-    """
     if (
         delegated_session.current_conversation_session_id(environment) == _supervisor()
         or not covers(arguments)

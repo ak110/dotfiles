@@ -10,14 +10,12 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import remote as _git_remote
 
 _ANSWER_HEADING = "\n## 回答\n"
-"""UWI本文の回答節を示す見出し。`add`が投入時に付与する。"""
 
 
 class ActiveUwi(typing.NamedTuple):
     filename: str
     answered: bool
     submitter_session: str | None = None
-    """投入したセッションの識別子。frontmatterの`submitter_session`が文字列でない場合は`None`。"""
 
 
 class ActiveUwiScan(typing.NamedTuple):
@@ -26,12 +24,6 @@ class ActiveUwiScan(typing.NamedTuple):
 
 
 def is_report(text: str) -> bool:
-    """回答を求めない報告（`question_type: report`）かを返す。
-
-    報告は回答の有無の判定と未回答の集計から外す。
-    スレッド形式で返信の後にエージェントが聞き直した報告は、問いを持つため質問と同じく扱う。
-    pyfltr: allow-comment
-    """
     parsed = parse_frontmatter(text)
     if parsed is None or parsed[0].get("question_type") != QUESTION_TYPE_REPORT:
         return False
@@ -41,19 +33,12 @@ def is_report(text: str) -> bool:
 
 
 def answer_label(text: str) -> str:
-    """一覧と詳細の見出しに付けるUWIの回答の区分（`report`・`answered`・`unanswered`）を返す。  pyfltr: allow-comment"""
     if is_report(text):
         return "report"
     return "answered" if is_uwi_answered(text) else "unanswered"
 
 
 def is_uwi_answered(text: str) -> bool:
-    """回答待ちでないUWIかを返す（依存の`blocked`、`--answered`、未回答の通知の判定）。
-
-    スレッド形式では、最新のエージェントの問いの後にユーザーの投稿があれば回答済みとする（問いのない報告は返信の有無）。
-    標識はあるのに解析できないスレッドは未回答として扱う。
-    pyfltr: allow-comment
-    """
     body = _thread_body(text)
     if body is not None:
         thread = uwi_thread.parse_or_none(body)
@@ -62,11 +47,6 @@ def is_uwi_answered(text: str) -> bool:
 
 
 def has_pending_user_post(text: str) -> bool:
-    """未処理のユーザー投稿があるUWIかを返す（処理候補への取り込みと、回答到着の通知の判定）。
-
-    スレッド形式では最後のエージェントの投稿より後のユーザーの投稿、旧形式では回答済みかで判定する。
-    pyfltr: allow-comment
-    """
     body = _thread_body(text)
     if body is not None:
         thread = uwi_thread.parse_or_none(body)
@@ -75,12 +55,10 @@ def has_pending_user_post(text: str) -> bool:
 
 
 def is_thread_text(text: str) -> bool:
-    """スレッド形式のUWIの全文かを返す。  pyfltr: allow-comment"""
     return _thread_body(text) is not None
 
 
 def has_user_post(text: str) -> bool:
-    """ユーザーの投稿（旧形式では回答）を含むUWIかを返す。  pyfltr: allow-comment"""
     body = _thread_body(text)
     if body is not None:
         thread = uwi_thread.parse_or_none(body)
@@ -89,11 +67,6 @@ def has_user_post(text: str) -> bool:
 
 
 def pending_delivery_key(filename: str, text: str) -> str | None:
-    """届けていない未処理のユーザー投稿を表す鍵を返す。なければ`None`。
-
-    スレッド形式は最新の未処理のユーザー投稿ごとに`<ファイル名>#<投稿ID>`、旧形式は回答済みならファイル名とする。
-    pyfltr: allow-comment
-    """
     body = _thread_body(text)
     if body is not None:
         thread = uwi_thread.parse_or_none(body)
@@ -103,7 +76,6 @@ def pending_delivery_key(filename: str, text: str) -> str | None:
 
 
 def _thread_body(text: str) -> str | None:
-    """スレッド形式なら本文を返す。標識のない旧形式ではfrontmatterを解析し直さない。  pyfltr: allow-comment"""
     if not uwi_thread.is_thread(text):
         return None
     body = uwi_thread.body_of(text)
@@ -129,23 +101,11 @@ def _legacy_answered(text: str) -> bool:
 
 
 def private_notes_root() -> pathlib.Path | None:
-    """WI保存ディレクトリのrootを返す。解決できない場合はNoneを返す。
-
-    環境変数`AGENT_TOOLKIT_PRIVATE_NOTES`を優先する。未設定時はCLIと同じ順序で
-    `~/private-notes`、platformdirsのユーザーデータディレクトリを参照する。
-    """
     root = _private_notes.default_private_notes()
     return root if root.is_dir() else None
 
 
 def scan_active_uwis(root: pathlib.Path, target_repo: str) -> ActiveUwiScan:
-    """指定リポジトリのactive状態UWIを走査して回答状態とともに返す。  pyfltr: allow-comment
-
-    回答を求めない報告は回答を待つ対象にならないため含めない。
-
-    ディレクトリ列挙、ファイル読み取り、frontmatter解析のいずれかが失敗した場合は
-    `complete=False`を返す。呼び出し側は不完全な走査結果で状態を更新してはならない。
-    """
     found: list[ActiveUwi] = []
     complete = True
     resolver_cache: dict[str, str | None] = {}

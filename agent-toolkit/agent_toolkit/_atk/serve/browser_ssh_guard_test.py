@@ -37,7 +37,6 @@ async def _wait_for_calls(log: pathlib.Path, host: str) -> list[str]:
 async def test_browser_fixture_blocks_real_ssh(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """browser試験の共有fixtureの下では、serveのどの経路のSSHも実ホストへ届かない。  pyfltr: allow-comment"""
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda *, force=False: {})
     guard = shutil.which("ssh")
     assert guard is not None
@@ -52,7 +51,6 @@ async def test_browser_fixture_blocks_real_ssh(
 
 
 def test_manual_fixture_mode_serves_behind_the_ssh_guard(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """手動確認のfixtureモードは、アプリを動かす間ずっとSSHを代わりへ向ける。  pyfltr: allow-comment"""
     observed: list[str | None] = []
 
     def run_instead(coroutine: typing.Coroutine[typing.Any, typing.Any, None]) -> None:

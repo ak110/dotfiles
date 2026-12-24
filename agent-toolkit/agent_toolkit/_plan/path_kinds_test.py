@@ -1,5 +1,3 @@
-"""計画rootの配下にあるパスの種別判定（`_plan/path_kinds.py`）を検証する。"""
-
 import pathlib
 
 import pytest
@@ -9,7 +7,6 @@ from agent_toolkit._plan import path_kinds as _path_kinds
 
 @pytest.fixture
 def _plans_home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """`~/.claude/plans/`を`tmp_path`配下に振り替える。"""
     home = tmp_path / "home"
     plans = home / ".claude" / "plans"
     plans.mkdir(parents=True)
@@ -18,7 +15,6 @@ def _plans_home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> path
 
 
 def test_is_plan_main_file_normal_md_returns_true(_plans_home: pathlib.Path) -> None:
-    """`~/.claude/plans/`直下の`.md`は計画ファイル（メイン）として真になる。"""
     plan = _plans_home / "sample.md"
     plan.write_text("# t\n", encoding="utf-8")
     assert _path_kinds.is_plan_main_file(str(plan)) is True
@@ -37,21 +33,18 @@ def test_is_plan_main_file_bugs_md_returns_false(_plans_home: pathlib.Path) -> N
 
 
 def test_is_plan_main_file_review_md_excluded(_plans_home: pathlib.Path) -> None:
-    """`.review.md`サフィックスは副次ファイルとして除外される。"""
     path = _plans_home / "sample.review.md"
     path.write_text("x\n", encoding="utf-8")
     assert _path_kinds.is_plan_main_file(str(path)) is False
 
 
 def test_is_plan_main_file_codex_log_excluded(_plans_home: pathlib.Path) -> None:
-    """`.codex.log`サフィックスは副次ファイルとして除外される。"""
     path = _plans_home / "sample.codex.log"
     path.write_text("x\n", encoding="utf-8")
     assert _path_kinds.is_plan_main_file(str(path)) is False
 
 
 def test_is_plan_main_file_workaround_check_excluded(_plans_home: pathlib.Path) -> None:
-    """`-workaround-check.md`サフィックスは副次ファイルとして除外される。"""
     path = _plans_home / "sample-workaround-check.md"
     path.write_text("x\n", encoding="utf-8")
     assert _path_kinds.is_plan_main_file(str(path)) is False
@@ -70,7 +63,6 @@ def test_is_plan_main_file_empty_path_returns_false() -> None:
 
 
 def test_is_plan_adjunct_file_bugs_md_returns_true(_plans_home: pathlib.Path) -> None:
-    """`~/.claude/plans/`直下の`.bugs.md`は計画付属ファイルとして真になる。"""
     path = _plans_home / "sample.bugs.md"
     path.write_text("# t\n", encoding="utf-8")
     assert _path_kinds.is_plan_adjunct_file(str(path)) is True
@@ -84,7 +76,6 @@ def test_is_plan_adjunct_file_non_bugs_files_return_false(_plans_home: pathlib.P
 
 
 def test_is_plan_adjunct_file_subdirectory_excluded(_plans_home: pathlib.Path) -> None:
-    """サブディレクトリ配下の`.bugs.md`は対象外。"""
     subdir = _plans_home / "sub"
     subdir.mkdir()
     path = subdir / "sample.bugs.md"

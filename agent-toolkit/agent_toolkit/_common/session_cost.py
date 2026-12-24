@@ -234,14 +234,12 @@ class ChargeLedger:
     snapshot: tuple[datetime.datetime | None, float] | None = None
     unseparated: bool = False
     covered_until: datetime.datetime | None = None
-    """`snapshot`の累計が、同じ会話のサブエージェントの応答をどこまで含むか。  pyfltr: allow-comment"""
 
 
 def _covered_until(entries: list[dict[str, Any]], snapshot: _Snapshot) -> datetime.datetime | None:
-    """累計が確実に含む時刻を返す。時刻のない累計では、その前の行の最後の時刻を使う。  pyfltr: allow-comment
-
-    累計の後の応答を含むと見なすと使用額を少なく見積もるため、時刻が確かな範囲だけを含むとする。
+    """累計の後の応答を含むと見なすと使用額を少なく見積もるため、時刻が確かな範囲だけを含むとする。
     2026-12-21、この端末でサブエージェントを使った59会話では、この時刻より後の子の応答は0件だった。
+    pyfltr: allow-comment(判断の理由)
     """
     if snapshot.timestamp is not None:
         return snapshot.timestamp
@@ -271,7 +269,6 @@ def _weekly_charge_identity(
     short_write = _number(creation.get("ephemeral_5m_input_tokens")) if isinstance(creation, dict) else 0
     key = ("usage", moment, model, parts, short_write)
     occurrences[key] += 1
-    # 同じ時刻・単価・量の別の利用を残し、非課金行の位置には依存しない。  pyfltr: allow-comment
     return (*key, occurrences[key])
 
 
@@ -287,12 +284,7 @@ def _identified_samples(
 def weekly_record_ledger(
     record: CostRecord, start: datetime.datetime, end: datetime.datetime, *, itemize_untimed: bool = False
 ) -> ChargeLedger:
-    """期間内の明細を返す。
-
-    `itemize_untimed`は、時刻のない`cost-state`の累計を使わず、時刻とメッセージIDを持つ応答の明細だけで金額を出す。
-    累計と明細の両方は数えない。累計には期間外の応答も含まれうるため、turnの期間の精算はこちらを使う。
-    pyfltr: allow-comment
-    """
+    """累計には期間外の応答も含まれうるため、turnの期間の精算はこちらを使う。 pyfltr: allow-comment(判断の理由)"""
     ledger = ChargeLedger()
     snapshot = _snapshot(record.entries) if record.engine == "claude" else None
     if itemize_untimed and snapshot is not None and snapshot.timestamp is None:
@@ -348,7 +340,6 @@ def legacy_record_ledger(record: CostRecord) -> ChargeLedger:
 def estimate_record(
     record: CostRecord, *, covered_by: _Snapshot | None = None, ledger: ChargeLedger | None = None
 ) -> CostEstimate:
-    """Claude累積額を優先し、その後の応答か未収録部分だけを単価で補う。"""
     result = CostEstimate()
     snapshot = _snapshot(record.entries) if record.engine == "claude" and covered_by is None else None
     if snapshot is not None:
@@ -405,7 +396,6 @@ def estimate_record(
 
 
 def estimate_family(records: list[CostRecord], *, incomplete: bool = False) -> FamilyCost:
-    """先頭をルートとして、各物理記録を1回だけ数え、親のClaude算出額との重複を除く。"""
     if not records:
         raise ValueError("費用集計にはルート記録が必要である")
     by_id = {record.record_id: record for record in records}
@@ -449,11 +439,9 @@ class ResponsePrice:
     short_write: int
     usd: float | None
     index: int
-    """消費量を読んだ行の、`entries`の中の位置。  pyfltr: allow-comment"""
 
 
 def response_prices(engine: str, entries: list[dict[str, Any]]) -> Iterator[ResponsePrice]:
-    """累積の請求額ではなく、応答ごとのAPI換算額と重複照合用の鍵を返す。  pyfltr: allow-comment"""
     samples = (
         _claude_usages(entries, include_missing=True)
         if engine == "claude"

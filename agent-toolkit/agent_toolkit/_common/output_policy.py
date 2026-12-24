@@ -44,17 +44,13 @@ GUIDANCE_STATE = "output_guidance_presented"
 def rules() -> OutputPolicy:
     path = pathlib.Path(__file__).with_name("output-policy.ts")
     source = path.read_text(encoding="utf-8").strip()
-    # Claude Function hooksはコードだけをimportできるため、定義はJSON互換のTSとして共有する。  # pyfltr: allow-comment
+    # Claude Function hooksはコードだけをimportできるため、定義はJSON互換のTSとして共有する。
+    # pyfltr: allow-comment(外部制約)
     data, _ = json.JSONDecoder().raw_decode(source.removeprefix("const outputPolicy = "))
     return cast(OutputPolicy, data)
 
 
 def guidance_text(state: dict, subject: str, name: str) -> tuple[str, bool]:
-    """案内の全文を主体ごとに初回だけ返し、以後は短縮文を返す。2つ目の値は全文かどうか。  pyfltr: allow-comment
-
-    全文の既出は配送の成否に合わせて`GUIDANCE_STATE`の主体の一覧へ名前を加えて記録する
-    （hookは`notice.stage_delivery`へ`GUIDANCE_STATE`・主体・名前を渡し、出力後に記録させる）。
-    """
     presented = state.get(GUIDANCE_STATE)
     names = presented.get(subject, []) if isinstance(presented, dict) else []
     first = not (isinstance(names, list) and name in names)

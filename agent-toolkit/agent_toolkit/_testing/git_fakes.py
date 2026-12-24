@@ -1,10 +1,3 @@
-"""`atk wi`系テストが共有するgitリモート応答フェイクのヘルパー。
-
-`atk_test.py`・`_atk/wi/extras_test.py`・`_atk/wi/add_test.py`の複数テストが、
-`git -C <myrepo> remote get-url origin`・`git rev-parse --show-toplevel`への
-固定応答パターンを個別に定義していたため本モジュールへ集約する。
-"""
-
 import pathlib
 import subprocess
 from collections.abc import Callable

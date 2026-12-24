@@ -1,4 +1,4 @@
-"""試験を実行せず、文言・定数のコピーだけの関数を構造的な候補として返す。  pyfltr: allow-comment
+"""試験を実行せず、文言・定数のコピーだけの関数を構造的な候補として返す。
 
 PythonはASTで固定値、ソース読取、help/説明/通知、定数属性を追跡する。
 代入、for、parametrize、同じファイルと作業ツリー内で静的に解決できる補助も追跡する。
@@ -168,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
             paths = [path for path in paths if _language(path)]
         paths = sorted({path if path.is_absolute() else root / path for path in paths})
         _LOADED.clear()
-        # 全件の解析は1プロセスでは1分を超えるため、件数が多い時だけ分担する。  pyfltr: allow-comment
+        # 全件の解析は1プロセスでは1分を超えるため、件数が多い時だけ分担する。 pyfltr: allow-comment(判断の理由)
         workers = min(4, os.process_cpu_count() or 1) if len(paths) >= _PARALLEL_FILES else 1
         inspect = functools.partial(_inspect, root)
         if workers > 1:
@@ -202,6 +202,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    # 構文木を最後まで保持するため、循環参照の回収は木全体を何度も調べるだけになる。  pyfltr: allow-comment
     gc.disable()
     raise SystemExit(main())

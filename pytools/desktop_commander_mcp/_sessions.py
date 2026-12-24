@@ -1,11 +1,7 @@
-"""上流のsupergatewayへの複数接続を1つの共有セッションへ集約し、消失時は作り直して再送する。  pyfltr: allow-comment
-
-supergatewayはセッションをメモリだけに持つため、再起動と無操作の時間切れで失い、以後の要求へ404を返す。
+"""supergatewayはセッションをメモリだけに持つため、再起動と無操作の時間切れで失い、以後の要求へ404を返す。
 加えてGeminiなどの外部MCPクライアントは複数のワーカー接続から個別にinitializeを送るため、そのまま中継すると
 desktop-commanderの子プロセスが接続ごとに分かれ、start_processのPIDを別接続から参照できなくなる。
-そのため有効な上流セッションを1つだけ共有してクライアント別名を対応付け、消失時は共有セッションを作り直す。
-上流は1つのセッションの中で応答先をJSON-RPCの`id`だけから決める。接続ごとに同じ番号から始まる`id`が重なると
-応答が別の接続へ届くため、中継する間だけ一意な値へ置き換える。
+上流は1つのセッションの中で応答先をJSON-RPCの`id`だけから決める。 pyfltr: allow-comment(外部制約)
 """
 
 import collections
@@ -13,23 +9,22 @@ import collections.abc
 import http.client
 import itertools
 import json
+import logging
 import os
 import pathlib
 import secrets
 import threading
 
+LOGGER = logging.getLogger("mcp-auth-proxy")
 SESSION_HEADER = "Mcp-Session-Id"
 _VERSION_HEADER = "MCP-Protocol-Version"
-# 仕様は、ヘッダーがない要求をこの版とみなすよう定めている。  pyfltr: allow-comment
 _DEFAULT_VERSION = "2025-03-26"
 _LOST_MESSAGE = b"Session not found"
 _REQUEST_TIMEOUT = 120
 _RENEW_TIMEOUT = 60
 _PROBE_TIMEOUT = 5
-# 消えても次の404で作り直せる対応表なので、古いものから捨ててよい。  pyfltr: allow-comment
 _ALIAS_LIMIT = 256
 _ALIAS_PREFIX = "proxy-"
-# 取り消しの対象を引くための対応表で、消えた要求の取り消しは上流が無視する。  pyfltr: allow-comment
 _REQUEST_LIMIT = 1024
 
 
@@ -49,8 +44,6 @@ class _LocalExchange:
 
 
 class _Names:
-    """1回のPOSTで上流へ渡した一意な値と、クライアントの`id`・`progressToken`の対応。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self.ids: dict[str, object] = {}
         self.tokens: dict[str, object] = {}
@@ -94,7 +87,6 @@ class _RestoredResponse:
         return self._response.getheaders()
 
     def read(self, _amt: int | None = None) -> bytes:
-        # SSEは1件の応答が複数回の読み取りへ分かれないよう、行ごとに戻す。  pyfltr: allow-comment
         if self._events:
             return self._names.restore_event_line(self._response.readline())
         return self._names.restore_bytes(self._response.read())
@@ -150,7 +142,6 @@ class UpstreamSessions:
         self._init_result: object = {}
         self._upstream_initialized = False
         self._renewing = threading.Lock()
-        # 再起動の前後で同じ上流を使うため、前のプロセスの実行中の要求とも重ならない値にする。  pyfltr: allow-comment
         self._id_prefix = f"mcp-auth-proxy-{secrets.token_hex(8)}"
         self._serial = itertools.count(1)
         self._requests: collections.OrderedDict[tuple[str, str], str] = collections.OrderedDict()
@@ -158,10 +149,6 @@ class UpstreamSessions:
         self._record: pathlib.Path | None = None
 
     def restore(self, record: pathlib.Path) -> None:
-        """共有セッションを`record`へ残し、前回の記録があれば引き継ぐ。  pyfltr: allow-comment
-
-        このプロセスだけが再起動した時も、上流に残る同じ子プロセスを使い続けるため。
-        """
         with self._renewing:
             self._record = record
             try:
@@ -169,7 +156,7 @@ class UpstreamSessions:
             except FileNotFoundError:
                 return
             except OSError as error:
-                print(f"session record unreadable: {error}")
+                LOGGER.warning("session record unreadable: %s", error)
                 return
             if saved is not None and isinstance(session := saved.get("session"), str) and "result" in saved:
                 self._shared_session = session
@@ -185,16 +172,14 @@ class UpstreamSessions:
             pending.write_text(json.dumps({"session": session, "result": init_result}), encoding="utf-8")
             os.replace(pending, self._record)
         except OSError as error:
-            print(f"session record not saved: {error}")
+            LOGGER.warning("session record not saved: %s", error)
 
     def _resolve_locked(self, session: str) -> str:
-        # 再起動か上限で対応を失った別名も、上流のセッションは1つだけなので共有中のものを指す。  pyfltr: allow-comment
         if session not in self._aliases and session.startswith(_ALIAS_PREFIX) and self._shared_session is not None:
             return self._shared_session
         return self._aliases.get(session, session)
 
     def forward(self, method: str, body: bytes, headers: dict[str, str]) -> Forwarded:
-        # 3つ目は判定のために先に読んだ応答本文で、接続は呼び出し元が閉じる。  pyfltr: allow-comment
         session = next((value for key, value in headers.items() if key.lower() == SESSION_HEADER.lower()), None)
         message = _parse_json_object(body) if method == "POST" else None
         if session is None:
@@ -212,7 +197,6 @@ class UpstreamSessions:
         connection, response = self._send(method, body, _with_session(headers, current))
         if method == "GET":
             return self._handle_get_response(current, connection, response)
-        # 作り直すのはPOSTだけにする。GETの待ち受けで作ると、使われない会話の分まで子プロセスが残る。  pyfltr: allow-comment
         if method != "POST" or response.status != http.HTTPStatus.NOT_FOUND:
             return connection, _RestoredResponse(response, names) if names.ids else response, b""
         payload = names.restore_bytes(response.read())
@@ -329,7 +313,6 @@ class UpstreamSessions:
         if response.status == http.HTTPStatus.CONFLICT:
             response.read()
             connection.close()
-            # 共有セッションで別接続が既にSSEのGETを開いている場合は仕様に沿い405を返す。  pyfltr: allow-comment
             return _local_response(http.HTTPStatus.METHOD_NOT_ALLOWED, {"Allow": "POST, DELETE"}, b"")
         if response.status == http.HTTPStatus.NOT_FOUND:
             payload = response.read()
@@ -347,14 +330,12 @@ class UpstreamSessions:
             if not alive:
                 self._clear_lost_locked(current)
                 return _local_response(http.HTTPStatus.NOT_FOUND, {"Content-Type": "text/plain"}, _LOST_MESSAGE)
-            # 単一クライアント接続の終了で他の接続が共有中のdesktop-commanderを止めない。  pyfltr: allow-comment
             return _local_response(http.HTTPStatus.OK, {}, b"")
 
     def _probe_alive_locked(self, upstream: str, headers: dict[str, str]) -> bool:
         try:
             connection, response = self._send("GET", b"", _ensure_session(headers, upstream), _PROBE_TIMEOUT)
         except TimeoutError:
-            # 高負荷で応答が遅いだけのセッションを捨てない。消えていれば次のPOSTの404で作り直す。  pyfltr: allow-comment
             return True
         except OSError, http.client.HTTPException:
             return False
@@ -381,7 +362,6 @@ class UpstreamSessions:
     def _renew_locked(self, session: str, lost: str, headers: dict[str, str]) -> str | None:
         current = self._resolve_locked(session)
         if current != lost:
-            # 並行する別の要求が先に作り直した。  pyfltr: allow-comment
             return current
         if self._shared_session is not None and self._shared_session != lost:
             self._record_alias_locked(session, self._shared_session)
@@ -389,17 +369,17 @@ class UpstreamSessions:
         try:
             renewed, init_result = self._initialize(headers)
         except (OSError, http.client.HTTPException) as error:
-            print(f"session renewal failed: {error}")
+            LOGGER.error("session renewal failed: %s", error)
             return None
         if renewed is None:
-            print("session renewal failed: upstream rejected initialize")
+            LOGGER.error("session renewal failed: upstream rejected initialize")
             return None
         self._share_locked(renewed, init_result)
         self._upstream_initialized = True
         for key in [alias for alias, target in self._aliases.items() if target == lost]:
             self._aliases[key] = renewed
         self._record_alias_locked(session, renewed)
-        print(f"session renewed: {session[:8]} -> {renewed[:8]}")
+        LOGGER.info("session renewed: %s -> %s", session[:8], renewed[:8])
         return renewed
 
     def _initialize(self, headers: dict[str, str]) -> tuple[str | None, object]:

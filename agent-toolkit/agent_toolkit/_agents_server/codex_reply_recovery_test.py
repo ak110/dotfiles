@@ -9,7 +9,6 @@ import pytest
 
 from agent_toolkit._agents_server import codex, codex_replies, codex_rpc, codex_turns, mcp_tools, state
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
-from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.codex_app_server_support import FakeAppServer
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
@@ -21,26 +20,25 @@ pytestmark = [
 
 
 @pytest.mark.parametrize(
-    ("scenario", "delivery", "mark"),
+    ("scenario", "delivery"),
     [
-        ("direct_unsent", "reply_failed", "not_delivered"),
-        ("matched", "reply_started", "accepted"),
-        ("other_body", "reply_ambiguous", "unconfirmed"),
-        ("other_body_before_read", "reply_ambiguous", "unconfirmed"),
-        ("other_body_after_read", "reply_ambiguous", "unconfirmed"),
-        ("lookup_failure", "reply_ambiguous", "unconfirmed"),
-        ("other_id", "reply_ambiguous", "unconfirmed"),
-        ("rpc_rejection", "reply_ambiguous", "unconfirmed"),
-        ("duplicate", "reply_ambiguous", "unconfirmed"),
-        ("early_completed", "reply_started", "accepted"),
-        ("silent", "reply_started", "accepted"),
+        ("direct_unsent", "reply_failed"),
+        ("matched", "reply_started"),
+        ("other_body", "reply_ambiguous"),
+        ("other_body_before_read", "reply_ambiguous"),
+        ("other_body_after_read", "reply_ambiguous"),
+        ("lookup_failure", "reply_ambiguous"),
+        ("other_id", "reply_ambiguous"),
+        ("rpc_rejection", "reply_ambiguous"),
+        ("duplicate", "reply_ambiguous"),
+        ("early_completed", "reply_started"),
+        ("silent", "reply_started"),
     ],
 )
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_codex_reply_delivery(
     scenario: str,
     delivery: str,
-    mark: str | None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -73,23 +71,18 @@ async def test_codex_reply_delivery(
         else:
             case.write_text(scenario, encoding="utf-8")
 
-        body = {"prompt": "同じ指示は2回送らない。", "delivery_id": "recovery-proof"}
+        body = {"prompt": "同じ指示は2回送らない。"}
         response = await mcp_tools.send_message(session_id, **body)
         assert response["delivery"] == delivery
-        assert manager._deliveries().known(session_id, body["delivery_id"]) == mark
         turns = fake.events("turn/start")
         if scenario == "direct_unsent":
-            assert response["delivery_evidence"]["stage"] == "before_send"
             assert len(turns) == original_count
             assert session.status == "completed" and session.turn_id == original_turn
             assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_started"
             assert len(fake.events("turn/start")) == original_count + 1
-            assert manager._deliveries().known(session_id, body["delivery_id"]) == "accepted"
-            assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_duplicate"
             await _wait_terminal(manager, session_id, fake)
         elif delivery == "reply_started":
             assert len(turns) == original_count + 1 and session.turn_id == turns[-1]["turn"]
-            assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_duplicate"
             if scenario != "early_completed":
                 await _wait_terminal(manager, session_id, fake)
             assert session.status == "completed"
@@ -97,11 +90,7 @@ async def test_codex_reply_delivery(
             assert len(turns) == original_count + 1
             assert (await mcp_tools.show_session(session_id))["status"] == "running"
             assert session.codex_turn_start_fields() == {"turn_start": "ambiguous", "turn_id_known": False}
-            with pytest.raises(ActionableError, match="session is running"):
-                await mcp_tools.stop_session(session_id)
             assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_ambiguous"
-            other = {**body, "delivery_id": "different-id"}
-            assert (await mcp_tools.send_message(session_id, **other))["delivery"] == "reply_ambiguous"
             assert "書き込みの解放" in response["next_action"] and "本文が見つからないだけ" in response["next_action"]
         assert len(fake.events("turn/start")) == original_count + 1
 
@@ -135,7 +124,7 @@ async def test_caller_cancelled_in_each_delivery_stage(stage: str, tmp_path: Pat
 
             monkeypatch.setattr(client, "request", hold_read)
 
-        body = {"prompt": "完了前に応答を待つのをやめる指示", "delivery_id": "cancel-during-delivery"}
+        body = {"prompt": "完了前に応答を待つのをやめる指示"}
         request = asyncio.create_task(mcp_tools.send_message(session_id, **body))
 
         async def reached() -> None:
@@ -154,8 +143,6 @@ async def test_caller_cancelled_in_each_delivery_stage(stage: str, tmp_path: Pat
             marker.result()
             shown = await mcp_tools.show_session(session_id)
             assert shown["status"] == ("running" if stage == "during_read" else "starting")
-            with pytest.raises(ActionableError, match="session is running"):
-                await mcp_tools.stop_session(session_id)
         finally:
             marker.cancel()
             request.cancel()
@@ -166,11 +153,7 @@ async def test_caller_cancelled_in_each_delivery_stage(stage: str, tmp_path: Pat
             assert manager.sessions[session_id].status == "completed"
             assert len(fake.events("turn/start")) == 1
         else:
-            assert manager._deliveries().known(session_id, body["delivery_id"]) == "unconfirmed"
             assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_ambiguous"
-            assert (await mcp_tools.send_message(session_id, **{**body, "delivery_id": "other"}))[
-                "delivery"
-            ] == "reply_ambiguous"
             assert len(fake.events("turn/start")) == 2
 
 
@@ -185,7 +168,7 @@ async def test_late_lifecycle_recovers_non_reply_turn(caller: str, tmp_path: Pat
         else:
             session_id = (await manager.start("plan", "初回の要求", str(tmp_path)))["session_id"]
             await _wait_terminal(manager, session_id, fake)
-            assert await manager.stop(session_id) == {}
+            await manager_conversation.release(manager, session_id)
             case.write_text("late_lifecycle", encoding="utf-8")
             assert (await manager.send_message(session_id, "保持外から再開"))["delivery"] == "reply_ambiguous"
 
@@ -242,7 +225,7 @@ async def test_turn_ends_when_its_app_server_never_responds(
             session_id = (await manager.start("plan", "初回の要求", str(tmp_path)))["session_id"]
             await _wait_terminal(manager, session_id, fake)
             if caller == "cold_resume":
-                assert await manager.stop(session_id) == {}
+                await manager_conversation.release(manager, session_id)
             break_server()
             assert (await manager.send_message(session_id, "追送"))["delivery"] == "reply_ambiguous"
         session = manager.sessions[session_id]
@@ -376,10 +359,9 @@ async def test_evidence_with_disconnected_reader(
             return result
 
         monkeypatch.setattr(client, "request", lose_reader)
-        prompt, delivery_id = "応答と元のreaderを失う追送", "lost-reader"
-        assert (await manager.send_message(session_id, prompt, delivery_id=delivery_id))["delivery"] == "reply_started"
+        prompt = "応答と元のreaderを失う追送"
+        assert (await manager.send_message(session_id, prompt))["delivery"] == "reply_started"
         assert session.turn_id == fake.events("turn/start")[-1]["turn"]
-        assert manager._deliveries().known(session_id, delivery_id) == "accepted"
         if disconnect == "after_lookup":
             await stop_reader()
         await backend._handle_client_failure(reader_error, client)
@@ -389,7 +371,6 @@ async def test_evidence_with_disconnected_reader(
         assert deadlines[1:recovery_start] == expected_lookup_deadlines
         assert session.status == ("running" if scenario == "active" else "completed")
         assert session.turn_completed == (observed == "completed")
-        assert (await manager.send_message(session_id, prompt, delivery_id=delivery_id))["delivery"] == "reply_duplicate"
         if scenario == "active":
             await asyncio.wait_for(ready.wait(), state.SESSION_INITIALIZATION_TIMEOUT + 5)
             assert readers and not finished.is_set()
@@ -433,7 +414,6 @@ async def test_disconnected_started_reply_separates_setup_read_and_cleanup_timeo
                 active_limits.pop()
 
         async def connect():
-            # 接続準備が5秒超・初期化上限未満である状況を実時間待ちなしで再現する。  pyfltr: allow-comment
             if case == "slow_setup" and min(active_limits, default=0) <= codex_replies.REPLY_EVIDENCE_TIMEOUT:
                 raise TimeoutError
             return await ensure()
@@ -457,7 +437,7 @@ async def test_disconnected_started_reply_separates_setup_read_and_cleanup_timeo
         monkeypatch.setattr(backend, "_discard_client", cleanup)
         monkeypatch.setattr(client, "request", lose_reader)
 
-        result = await manager.send_message(session_id, "切断後の追送", delivery_id=f"disconnected-{case}")
+        result = await manager.send_message(session_id, "切断後の追送")
         assert deadlines[:3] == [
             codex_replies.REPLY_START_RESPONSE_TIMEOUT,
             state.SESSION_INITIALIZATION_TIMEOUT,

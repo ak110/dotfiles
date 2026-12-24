@@ -1,15 +1,3 @@
-"""ユーザー側 PATH を整理する（Windows のみ）。
-
-WindowsのPATHはシステム（HKLM）側とユーザー（HKCU）側に分かれて格納される。
-本ステップでは以下を整理する:
-
-- フルパスを `%LOCALAPPDATA%` / `%APPDATA%` / `%USERPROFILE%` プレースホルダーへ置換する
-- システム側 PATH と重複するエントリーをユーザー側から除外する
-- ユーザー側 PATH 内で重複するエントリーを除外する
-- 現在のdotfiles作業ツリーに対応する、廃止済みagent-toolkit/binの消失したエントリーを除外する
-- その他の存在しないディレクトリを指すエントリーは警告ログを出力して保持する
-"""
-
 import logging
 import ntpath
 import os
@@ -23,24 +11,15 @@ logger = logging.getLogger(__name__)
 _PATH_SEPARATOR = ";"
 _LOG_LABEL = "PATH 整理"
 
-# winreg.REG_SZ / REG_EXPAND_SZ の値。Linux で winreg をインポートできないため値を埋め込む。
 _REG_SZ = 1
 _REG_EXPAND_SZ = 2
 
-# 最長一致優先で評価する環境変数名。長いパス (LOCALAPPDATA / APPDATA) を
-# USERPROFILE より先に評価し、前方一致が成立した時点で確定する順序とする。
 _PLACEHOLDER_VAR_ORDER: tuple[str, ...] = ("LOCALAPPDATA", "APPDATA", "USERPROFILE")
 _RETIRED_WINGET_IDS = frozenset({"burntsushi.ripgrep.msvc", "twpayne.chezmoi"})
 _WINGET_SOURCE_MARKER = "_microsoft.winget.source_"
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """ユーザー側 PATH を整理する。
-
-    プレースホルダー化・システム側およびユーザー側の重複除外・存在チェック警告をまとめて処理する。
-    既知の廃止済みパスを除き、存在しないエントリーは警告ログを出力して保持する。
-    PATH の読み書きの失敗は失敗と数える。
-    """
     user_value, reg_type = winutils.read_user_env_var("Path")
     if not user_value:
         return post_apply_outcome.PostApplyOutcome()
@@ -89,7 +68,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             ),
         )
 
-    # (4) 値型判定: 書き戻し値に % を含み、かつ既存が REG_SZ なら REG_EXPAND_SZ へ昇格する。
     needs_type_promotion = reg_type == _REG_SZ and "%" in new_value
     new_reg_type = _REG_EXPAND_SZ if needs_type_promotion else reg_type
 
@@ -170,11 +148,6 @@ def _filter_retired_winget_paths(
 
 
 def _collect_userprofile_env(environ: Mapping[str, str]) -> dict[str, str]:
-    """プレースホルダー化に使う環境変数を最長一致順で収集する。
-
-    `_PLACEHOLDER_VAR_ORDER` の順で `environ` から値を取得し、空値（未定義含む）は除外した
-    `"%NAME%" -> 展開値` の順序付き辞書を返す。
-    """
     result: dict[str, str] = {}
     for name in _PLACEHOLDER_VAR_ORDER:
         value = environ.get(name, "")
@@ -184,14 +157,6 @@ def _collect_userprofile_env(environ: Mapping[str, str]) -> dict[str, str]:
 
 
 def _replace_placeholders(entry: str, env_map: Mapping[str, str]) -> str:
-    r"""前方一致でユーザー系プレースホルダーへ置換する。
-
-    元エントリーを `ntpath.expandvars` で展開した結果を `PureWindowsPath.parts` で分解し、
-    `env_map` の各環境変数展開値の `parts` と小文字化キーで先頭一致するか判定する。
-    最初にマッチしたプレースホルダーで置換した文字列を返す。マッチしなければ元エントリーを返す。
-
-    マッチ後の残部成分は元の大文字小文字を保持し `\\` 区切りで連結する。
-    """
     expanded = ntpath.expandvars(entry)
     if not expanded:
         return entry
@@ -229,15 +194,6 @@ def _obsolete_toolkit_bin_key() -> str | None:
 
 
 def _filter_user_path(user_value: str, system_value: str, *, obsolete_key: str | None = None) -> tuple[str, list[str]]:
-    """ユーザー側PATHから既知の廃止済みパスと、システム側またはユーザー側で重複するエントリーを除く。
-
-    比較は各エントリーを `ntpath.expandvars` で環境変数展開し `PureWindowsPath`
-    で表記正規化したキーで行う。ユーザー側の重複は先頭を残す。残すエントリーは
-    元の生値（プレースホルダーを含む）のまま保持する。
-
-    Returns:
-        `(整理後のPATH文字列, 削除した元エントリー一覧)` のタプル。
-    """
     system_keys = {key for key in (winutils.path_key(entry) for entry in _split(system_value)) if key}
     seen_user_keys: set[str] = set()
     kept: list[str] = []

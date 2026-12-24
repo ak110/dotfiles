@@ -1,8 +1,5 @@
-"""`_agents_server/tool_descriptions.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import json
 import pathlib
@@ -15,7 +12,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import manager_send, mcp_tools, state
+from agent_toolkit._agents_server import manager_send, mcp_tools, state, tool_arguments
+from agent_toolkit._common.agents_server_tools import LIGHT_ROLES
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _manager_with_fake,
@@ -32,9 +30,9 @@ async def test_start_description_selects_mode_and_lists_minimal_calls(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     tool = _start_tool()
-    description = tool.description + tool.parameters["properties"]["mode"]["description"]
+    description = tool.description + tool.parameters["properties"]["role"]["description"]
     examples = dict(re.findall(r"^- ([^:]+): `(\{[^`]+\})`", description, re.MULTILINE))
-    assert set(examples) == {"通常task", "軽量task", "delegate", "explore", "write", "shell"}
+    assert set(examples) == {"通常の委譲", "役割", "レーン", "explore", "write", "shell"}
     contract = tmp_path / "work-contract.md"
     contract.write_text("# 全体作業契約\n", encoding="utf-8")
     _recording_candidates(monkeypatch)
@@ -48,29 +46,34 @@ async def test_start_description_selects_mode_and_lists_minimal_calls(
             arguments["cwd"] = str(tmp_path)
             if "whole_contract_path" in arguments:
                 arguments["whole_contract_path"] = str(contract)
-            if name.endswith("task"):
-                role = "exec" if name == "通常task" else "external-write-review"
-                arguments["subagent_md_path"] = role
-                arguments["extra_params"] = _observed_input_params(f"{role}.subagent.md", tmp_path)
+            if "params" in arguments:
+                arguments.pop("lane", None)
+                arguments["role"] = "external-write-review"
+                arguments["params"] = _observed_input_params("external-write-review.subagent.md", tmp_path)
             response = await mcp_tools.mcp.call_tool("start", arguments)
             assert isinstance(response, CallToolResult)
             assert response.structured_content is not None
             shown = await manager_conversation.show(manager, response.structured_content["session_id"])
-            assert shown["launch_kind"] == ({"通常task": "delegate", "軽量task": "explore"}.get(name, name))
+            assert shown["launch_kind"] == ({"通常の委譲": "delegate"}.get(name, name if name in LIGHT_ROLES else "explore"))
 
 
 @pytest.mark.asyncio
 async def test_tool_descriptions_fit_claude_code_truncation_and_describe_every_argument() -> None:
-    """Claude Codeが初期送信で切り詰める4,096文字に説明を収め、全引数へ説明を付けて単体で呼び出せるようにする。
-
-    初期送信の上限内なら、ツール検索で後から読む説明の上限16,384文字も満たす。
-    出典はClaude Codeのv2.1.295（検索後16,384文字）とv2.1.296（初期送信とinstructions4,096文字）のリリースノート。
-    """
     assert len(mcp_tools.mcp.instructions or "") <= 4096
     for tool in await mcp_tools.mcp.list_tools():
         assert len(tool.description or "") <= 4096, tool.name
         for name, schema in tool.input_schema.get("properties", {}).items():
             assert schema.get("description"), f"{tool.name}.{name}"
+
+
+@pytest.mark.asyncio
+async def test_tools_show_choices_and_effects() -> None:
+    tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
+    targets = tools["apply_runtime_changes"].input_schema["properties"]["targets"]
+    assert targets["items"]["enum"] == ["plugins", "agents_server"]
+    assert tools["send_to_user"].input_schema["properties"]["kind"]["enum"] == ["completion", None]
+    assert all(tool.annotations is not None for tool in tools.values())
+    assert tools["collect_handoff"].annotations is not None and tools["collect_handoff"].annotations.read_only_hint
 
 
 @pytest.mark.asyncio
@@ -81,14 +84,14 @@ async def test_mcp_introductions_distinguish_handoff_from_fresh_start() -> None:
     intro = (tools["start"].description or "").splitlines()[1]
     assert '"handoff_from"' in intro and "終了した前任" in intro
     assert "作業場" in intro and "進捗を復元" in intro
-    assert all(argument in intro for argument in ("cwd", "mode", "label"))
+    assert all(argument in intro for argument in ("handoff_from", "step", "model_override"))
 
 
 @pytest.mark.asyncio
 async def test_mcp_input_guidance_points_to_the_role_input_command() -> None:
     tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
     example = "atk run-script delegation-prompt -- --kind inputs <役割名>"
-    for tool_name, parameter in (("start", "extra_params"), ("send_message", "instruction"), ("send_message", "extra_params")):
+    for tool_name, parameter in (("start", "params"), ("send_message", "instruction"), ("send_message", "params")):
         guidance = tools[tool_name].input_schema["properties"][parameter]["description"]
         assert example in guidance
 
@@ -151,10 +154,10 @@ async def test_shared_mcp_does_not_designate_a_conversation_delivery_tool() -> N
 async def test_public_timeout_description_matches_effective_wait(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, operation: str
 ) -> None:
-    """公開操作の省略時に実装が使う待機予算が、schemaと説明の秒数に一致する。"""
     tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
     tool = tools[operation]
-    timeout_schema = tool.input_schema["properties"]["timeout"]
+    arguments = tool_arguments.SEND if operation == "send_message" else tool_arguments.KILL
+    limit = next(item for item in arguments if item.name == "timeout")
     observed: list[float] = []
     real_wait_for = asyncio.wait_for
     real_timeout = asyncio.timeout
@@ -168,7 +171,6 @@ async def test_public_timeout_description_matches_effective_wait(
         observed.append(timeout)
         return await real_wait_for(awaitable, timeout=0.001)
 
-    # 期限の減算だけを固定し、実際のロック待ちと取消・公開エラーへの変換は動かす。
     proxy = SimpleNamespace(
         **{
             **vars(asyncio),
@@ -192,7 +194,7 @@ async def test_public_timeout_description_matches_effective_wait(
         assert backend.send_calls == backend.interrupt_calls == 0
         assert session.session_id in manager.sessions
 
-    assert observed == [timeout_schema["default"]]
-    for description in (tool.description or "", timeout_schema["description"]):
+    assert observed == [limit.default]
+    for description in (tool.description or "", limit.text):
         seconds = {float(value) for value in re.findall(r"(\d+(?:\.\d+)?)秒", description)}
         assert observed[0] in seconds, (operation, description, observed)

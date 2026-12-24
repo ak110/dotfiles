@@ -1,5 +1,3 @@
-"""run skillの契約を検証する。"""
-
 from __future__ import annotations
 
 import datetime
@@ -32,11 +30,6 @@ __all__ = ["_engine_env", "_records", "_run", "_startup_input"]
 def test_claude_session_runs_skill_with_goal_and_reports_log(
     engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Claude候補を採用した起動はホストの`/goal`を付けない目的文で対象リポジトリのrootから始まり、成功行でログの場所を示す。
-
-    目的文に報告用UWIの保存と過去の実行のUWIの適用が欠けると、定期実行の結果がユーザーへ届かず、
-    回答済みの対応も実施されない。
-    """
     monkeypatch.delenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", raising=False)
     monkeypatch.setenv("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS", "600000")
     code, out, err = _run(
@@ -51,7 +44,6 @@ def test_claude_session_runs_skill_with_goal_and_reports_log(
     assert sessions[0]["env"]["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] == "0"
     assert sessions[0]["env"]["CLAUDE_CODE_PROMPT_CACHE_TTL"] == "5m"
     assert sessions[0]["settings_env"]["CLAUDE_CODE_PROMPT_CACHE_TTL"] == "5m"
-    # 画面を扱わない担当へPlaywright MCPを起動させない。  pyfltr: allow-comment
     assert sessions[0]["settings_plugins"] == {startup_features.PLAYWRIGHT_PLUGIN: False}
     assert argv[:2] == ["claude", "-p"]
     for option, value in (
@@ -105,7 +97,6 @@ def test_regular_run_skill_preserves_background_setting(engine_env, monkeypatch,
 def test_codex_session_receives_goal_without_slash_command(
     engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Codexにも`atk-auto`要素の目的文だけを渡す。"""
     set_orchestrate_environment(monkeypatch, "codex:gpt-5.6-sol/low")
 
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "my-skill"], capsys)
@@ -159,7 +150,6 @@ def test_report_success_does_not_require_remote_push(
     push_fails: bool,
     answered: bool,
 ) -> None:
-    """報告用UWIのローカルcommitがあれば、bare remoteが送信を拒否しても成功する。  pyfltr: allow-comment"""
     set_orchestrate_environment(monkeypatch, f"{engine}:test-model/low")
     notes = pathlib.Path(os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"])
     origin = git_repository.init_bare_repository(tmp_path / "origin.git")
@@ -232,7 +222,6 @@ def test_wi_save_and_edit_bind_report_to_run(
 
 @pytest.mark.parametrize("collision", ["none", "branch-tag", "remote-current", "remote-ref"])
 def test_report_sync_uses_current_branch_config_with_ref_collisions(tmp_path: pathlib.Path, collision: str) -> None:
-    """同名の別refがあっても、現在branchの送信先へ到達した報告だけを同期済みとする。"""
     notes = git_repository.init_repository(
         tmp_path / "notes", initial_branch="review/reports", files={"README": "base\n"}, commit_message="base"
     )

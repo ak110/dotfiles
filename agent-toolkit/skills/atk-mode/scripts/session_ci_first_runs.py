@@ -1,10 +1,7 @@
-"""公開CIの初回の実行と成否を、GitHub Actionsの実行一覧から決める。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import collections
 import datetime
-import re
 import subprocess
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -14,19 +11,11 @@ from session_ci_failure_evidence import _github
 GithubFn = Callable[..., Any]
 
 LOOKBACK = datetime.timedelta(days=7)
-"""同じcommit・workflow・ブランチの先行runを探すため、期間の開始より前へ広げて列挙する幅。  pyfltr: allow-comment"""
 
 _LIST_LIMIT = 1000
-"""条件を付けた実行一覧の照会でGitHubが返す件数の上限。超える時は期間を分けて照会する。  pyfltr: allow-comment"""
 
 _PAGE_SIZE = 100
 _MIN_WINDOW = datetime.timedelta(hours=1)
-_RUN_URL = re.compile(r"https://github\.com/([^/\s]+/[^/\s]+)/actions/runs/([0-9]+)")
-
-
-def run_key(url: str) -> tuple[str, int] | None:
-    match = _RUN_URL.match(url)
-    return (match[1].lower(), int(match[2])) if match else None
 
 
 def github_repositories(repo_ids: Iterable[str]) -> list[str]:
@@ -47,7 +36,6 @@ def _list_window(
     endpoint = f"repos/{repo}/actions/runs?event=push&created={_stamp(start)}..{_stamp(end)}&per_page={_PAGE_SIZE}"
     pages: list[dict[str, Any]] = []
     total = 0
-    # 1回の照会の上限時間に収めるため、`--paginate`で全ページをまとめて取らず1ページずつ照会する。  # pyfltr: allow-comment
     while len(pages) * _PAGE_SIZE < min(total, _LIST_LIMIT) or not pages:
         page = github(f"{endpoint}&page={len(pages) + 1}")
         if not isinstance(page, dict) or not isinstance(page.get("total_count"), int):
@@ -100,7 +88,9 @@ def _outcome(status: Any, conclusion: Any) -> str:
 
 
 def _first_attempt_outcome(repo: str, run: dict[str, Any], github: GithubFn) -> tuple[str, str | None]:
-    """一覧の値は最新の試行のため、再試行されたrunは試行1を照会して最初の試行の結論を返す。  pyfltr: allow-comment"""
+    """一覧の値は最新の試行のため、再試行されたrunは試行1を照会して最初の試行の結論を返す。
+    pyfltr: allow-comment(外部制約)
+    """
     if run.get("run_attempt") == 1:
         return _outcome(run.get("status"), run.get("conclusion")), None
     try:
@@ -115,13 +105,6 @@ def _first_attempt_outcome(repo: str, run: dict[str, Any], github: GithubFn) -> 
 def first_runs(
     repo: str, since: datetime.datetime, until: datetime.datetime, github: GithubFn | None = None
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """期間内に作られた初回のrunと、その最初の試行の成否を返す。
-
-    commit・workflow・ブランチ・起動元リポジトリが同じrunのうち実行番号が最小のrunを初回とする。
-    先行runは期間の開始の`LOOKBACK`前から探す。
-    照会の失敗・上限到達・値の欠落で初回か成否を確定できないrunは、
-    `rerun_comparison_missing`に理由を示す。  pyfltr: allow-comment
-    """
     github = github or _github
     runs, issues = _list_window(repo, since - LOOKBACK, until, github)
     groups: dict[tuple[Any, ...], list[dict[str, Any]]] = collections.defaultdict(list)
@@ -163,23 +146,18 @@ def first_pass_groups(
     units: list[dict[str, Any]],
     since: datetime.datetime,
     until: datetime.datetime,
-    sources: dict[tuple[str, int], dict[str, Any]],
     week_of: Callable[[datetime.datetime], str],
 ) -> list[dict[str, Any]]:
-    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    groups: dict[str, dict[str, Any]] = {}
     for unit in units:
         if not since <= unit["timestamp"] <= until:
             continue
-        key = run_key(unit["run_url"])
-        source = sources.get(key) if key is not None else None
-        workflow = source["workflow"] if source else "unknown"
         week = week_of(unit["timestamp"])
         group = groups.setdefault(
-            (week, workflow),
+            week,
             {
                 "kind": "cost-metrics-first-pass",
                 "week": week,
-                "workflow": workflow,
                 "stage": "ci",
                 "since": since.astimezone().isoformat(),
                 "until": until.astimezone().isoformat(),
@@ -201,10 +179,7 @@ def first_pass_groups(
         group["cancelled_count"] += outcome == "cancelled"
         group["incomplete_count"] += outcome == "incomplete"
         group["unresolved_count"] += unit["latest_outcome"] != "success"
-        row = {name: value for name, value in unit.items() if name != "timestamp"}
-        row["source"] = source["source"] if source else None
-        row["review_tables"] = source["review_tables"] if source else []
-        group["units"].append(row)
+        group["units"].append({name: value for name, value in unit.items() if name != "timestamp"})
     for group in groups.values():
         count = group["observed_count"]
         group["first_success_ratio"] = group["first_success_count"] / count if count else None

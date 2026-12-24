@@ -1,5 +1,3 @@
-"""Codexのplugin照会（設定済みmarketplaceの一覧とmarketplaceごとの導入一覧）を差し替える偽CLI。"""
-
 import json
 import pathlib
 import subprocess
@@ -16,13 +14,8 @@ def codex_plugin_cli(
     calls: list[list[str]] | None = None,
     other: Runner | None = None,
 ) -> Runner:
-    """`process_tree.run_with_timeout`の代わりに渡す関数を返す。
-
-    `codex plugin marketplace list --json`には`marketplaces`を返す。省略時は`installed`の`marketplaceName`から作る。
-    `codex plugin list --json --marketplace <名前>`には`marketplaceName`が一致する項目を返す。
-    どの設定済みmarketplaceにも一致しない項目（値の欠落や不正値）は、Codexの出力の形式異常を模すため最初のmarketplaceの応答に含める。
-    marketplaceを指定しない`codex plugin list`はリモートカタログへ接続するため、呼ばれたら失敗させる。
-    codex以外の起動は`other`へ渡す。
+    """marketplaceを指定しない`codex plugin list`はリモートカタログへ接続するため、呼ばれたら失敗させる。
+    pyfltr: allow-comment(外部制約)
     """
     items = list(installed)
     names = list(marketplaces) if marketplaces is not None else _marketplace_names(items)

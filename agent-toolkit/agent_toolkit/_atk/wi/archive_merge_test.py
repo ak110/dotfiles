@@ -42,7 +42,6 @@ def _awi(number: int) -> str:
 
 @pytest.fixture(name="clones")
 def _clones(tmp_path: Path) -> tuple[Path, Path]:
-    """5件のAWIと1件のUWIを持つ2つのclone。全件が閉じて30日を超えている。  pyfltr: allow-comment"""
     origin = init_bare_repository(tmp_path / "remote")
     thread = uwi_thread.new_report_thread("# 報告: 結果\n\n確認済み").render()
     files = {f"2026/01/{_name(number)}": _awi(number) for number in range(1, 6)}
@@ -80,7 +79,6 @@ def _live(notes: Path) -> dict[str, str]:
 
 
 def _assert_shared(first: Path, second: Path) -> None:
-    """両方のcloneが同じ先端を持ち、どのWIもファイルか台帳のどちらか一方だけにある。  pyfltr: allow-comment"""
     assert background_sync.run(first)
     assert git_output(first, "rev-parse", "HEAD") == git_output(second, "rev-parse", "HEAD")
     for clone in (first, second):
@@ -96,7 +94,6 @@ def _worker(notes: Path) -> None:
 
 @pytest.mark.parametrize("synchronize", [_worker, sync.synchronize], ids=["worker", "explicit"])
 def test_changes_made_before_receiving_the_archive(clones: tuple[Path, Path], synchronize: Callable[[Path], object]) -> None:
-    """退避を受信する前の再開・返信・訂正は、退避より優先して元のパスに残る。  pyfltr: allow-comment"""
     first, second = clones
     assert archive_writer.run(first, _NOW)
     _reopen(second, _name(1))
@@ -115,7 +112,6 @@ def test_changes_made_before_receiving_the_archive(clones: tuple[Path, Path], sy
 
 
 def test_reopen_is_not_written_into_a_similar_new_item(clones: tuple[Path, Path]) -> None:
-    """退避で消えたWIと似た新しいWIが同時に届いても、再開の変更を別のWIへ書き込まない。  pyfltr: allow-comment"""
     first, second = clones
     assert archive_writer.run(first, _NOW)
     new, content = _add_similar_item(first)
@@ -145,7 +141,6 @@ def test_two_clones_reopen_different_items_of_one_month(clones: tuple[Path, Path
 
 
 def test_reopen_overlaps_a_new_archive_of_the_month(clones: tuple[Path, Path]) -> None:
-    """同じ月の別のWIが退避で台帳へ加わる間に、退避済みのWIを再開する。  pyfltr: allow-comment"""
     first, second = clones
     _append(first, _name(2), "期限より後に閉じる")
     text = _path(first, _name(2)).read_text(encoding="utf-8")
@@ -194,7 +189,6 @@ def test_same_archived_item_reopened_twice_keeps_both_appends(clones: tuple[Path
 
 
 def test_reopen_survives_closing_and_archiving_again(clones: tuple[Path, Path]) -> None:
-    """手元の再開が届く前に、上流で同じWIが再開・追記・再退避されても、両方の内容を残す。  pyfltr: allow-comment"""
     first, second = clones
     assert archive_writer.run(first, _NOW)
     _worker(second)
@@ -232,10 +226,6 @@ def test_reopen_wins_over_removal_of_the_archived_item(clones: tuple[Path, Path]
 
 
 def test_two_replies_to_one_archived_item_stop_with_the_name(clones: tuple[Path, Path]) -> None:
-    """両方の返事が残る順を決められない時は、退避していないUWIと同じく、返事を保ったまま止めて対象を示す。
-
-    pyfltr: allow-comment
-    """
     first, second = clones
     assert archive_writer.run(first, _NOW)
     _worker(second)
@@ -254,7 +244,6 @@ def test_two_replies_to_one_archived_item_stop_with_the_name(clones: tuple[Path,
 
 
 def _add_similar_item(notes: Path) -> tuple[Path, str]:
-    """退避で消える`_name(1)`と似た、新しいWIを追加して送る。  pyfltr: allow-comment"""
     path = notes / "2027/01/20270103-000000-001.md"
     path.parent.mkdir(parents=True)
     content = _awi(1).replace("# 項目1", "# 新しい項目")
@@ -265,7 +254,6 @@ def _add_similar_item(notes: Path) -> tuple[Path, str]:
 
 
 def _keep_both(path: Path) -> None:
-    """競合した所の本文は両方、frontmatterは手元の内容を残す。  pyfltr: allow-comment"""
     header, separator, body = path.read_text(encoding="utf-8").partition("\n---\n")
     assert "<<<<<<< HEAD\n" in body and "\n>>>>>>> " in body
     header = re.sub(r"<<<<<<< HEAD\n.*?=======\n(.*?)>>>>>>> [^\n]*(?:\n|$)", r"\1", header, flags=re.DOTALL)
@@ -274,7 +262,6 @@ def _keep_both(path: Path) -> None:
 
 
 def _conflicting_replies(first: Path, second: Path) -> None:
-    """上流の返事が退避された後に、手元の別の返事を同期して止める。  pyfltr: allow-comment"""
     _reply(second, "手元の返事")
     _reply(first, "上流の返事")
     mutations.transition_entries(first, action="adopt", filenames=[_UWI], now=_NOW.replace(year=2026, month=11), storage=_LOCAL)
@@ -284,7 +271,6 @@ def _conflicting_replies(first: Path, second: Path) -> None:
 
 
 def test_dirty_divergence_guidance_keeps_similar_item(clones: tuple[Path, Path], capsys: pytest.CaptureFixture[str]) -> None:
-    """未保存の変更で止まった同期の案内どおりに進めても、再開の変更を別のWIへ書き込まない。  pyfltr: allow-comment"""
     first, second = clones
     assert archive_writer.run(first, _NOW)
     new, content = _add_similar_item(first)
@@ -308,10 +294,6 @@ def test_dirty_divergence_guidance_keeps_similar_item(clones: tuple[Path, Path],
 
 @pytest.mark.parametrize("staged", [False, True])
 def test_commit_continues_after_editing_the_conflict(clones: tuple[Path, Path], staged: bool) -> None:
-    """競合を直した後は`atk wi commit`だけで続きまで終わり、WIは元のパスだけに残り、別のWIは変わらない。
-
-    pyfltr: allow-comment
-    """
     first, second = clones
     _conflicting_replies(first, second)
     new, content = _add_similar_item(first)
@@ -342,7 +324,6 @@ def test_commit_continues_after_editing_the_conflict(clones: tuple[Path, Path], 
 
 @pytest.mark.parametrize("attachment", [True, False], ids=["image", "quoted-marker"])
 def test_guidance_finishes_a_conflict_that_cannot_be_judged_by_markers(clones: tuple[Path, Path], attachment: bool) -> None:
-    """競合の印で直したかを見分けられないファイルは、知らせてから、案内の操作で残した内容を送る。  pyfltr: allow-comment"""
     first, second = clones
     quoted = "\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> 0123abc (件名)\n"
     name = f"attachments/{_name(1)[:-3]}/image.png" if attachment else f"2026/01/{_name(1)}"
@@ -369,7 +350,6 @@ def test_guidance_finishes_a_conflict_that_cannot_be_judged_by_markers(clones: t
 
 
 def test_commit_keeps_the_text_edited_before_the_ledger_was_merged(clones: tuple[Path, Path]) -> None:
-    """人が手のrebaseで直していた途中の内容を、競合の印で上書きしない。  pyfltr: allow-comment"""
     first, second = clones
     _conflicting_replies(first, second)
     run_git(second, "fetch")
@@ -385,7 +365,6 @@ def test_commit_keeps_the_text_edited_before_the_ledger_was_merged(clones: tuple
 
 
 def test_adopting_the_upstream_text_drops_the_local_commit(clones: tuple[Path, Path]) -> None:
-    """上流と同じ内容へ直した時も、`atk wi commit`だけで続きまで終わる。  pyfltr: allow-comment"""
     first, second = clones
     for notes, text in ((first, "上流"), (second, "手元")):
         path = _path(notes, _name(1))
@@ -402,7 +381,6 @@ def test_adopting_the_upstream_text_drops_the_local_commit(clones: tuple[Path, P
 
 
 def test_other_items_of_the_month_are_merged_beside_a_conflict(clones: tuple[Path, Path]) -> None:
-    """両方が再開して違う内容にしたWIだけが競合で残り、同じcommitのほかのWIの再開は合成される。  pyfltr: allow-comment"""
     first, second = clones
     assert archive_writer.run(first, _NOW)
     _worker(second)

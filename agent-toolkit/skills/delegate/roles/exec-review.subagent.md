@@ -8,7 +8,6 @@ optional_inputs:
 - 計画
 - CI記録
 - WI記録
-- review_contract
 - 評価用WIの一覧
 - 修正系列の開始時のHEAD
 - 原因commitOID
@@ -31,7 +30,7 @@ continuations:
   - round
   optional:
   - 対象HEAD
-  - review_contract
+  - WI記録
   - rewrite_map
   - 検証結果のファイル
   paths:
@@ -39,8 +38,8 @@ continuations:
   path_lists:
   - 検証結果のファイル
   references:
-  - review_contract
-  condition: 計画外の認可が更新された場合はreview_contract、前回レビュー後の履歴書換えではrewrite_map、検証結果が更新された場合は今回の対象HEADと検証結果のファイルを渡す
+  - WI記録
+  condition: WIにない認可や基準が加わった場合はWI記録、前回レビュー後の履歴書換えではrewrite_map、検証結果が更新された場合は今回の対象HEADと検証結果のファイルを渡す
 startup_documents:
 - agent-toolkit:exec-review/references/reviewer.md
 ---

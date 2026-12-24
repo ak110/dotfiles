@@ -1,5 +1,3 @@
-"""一時ブランチの変更を、読まずに統合先へ入れてよいAWIかを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib

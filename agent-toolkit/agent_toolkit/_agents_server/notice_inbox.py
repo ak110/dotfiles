@@ -25,10 +25,6 @@ def recipient_matches(
     transfers: Mapping[str, delegation_ownership.Transfer] | None = None,
     load_registry: Callable[[pathlib.Path], Any] | None = None,
 ) -> bool | None:
-    """`transfers`を渡すと、移譲を照会せずにそのコピー（`lookup_many`の結果）から引く。
-
-    `load_registry`を渡すと、起動元の読取で登録簿の記録をそれから読む。  pyfltr: allow-comment
-    """
     transfer = delegation_ownership.lookup(session_id, state_root) if transfers is None else transfers.get(session_id)
     if transfer is not None:
         return (
@@ -163,27 +159,7 @@ def consume_notices(pending: list[PendingNotice]) -> list[dict[str, str]]:
     return taken
 
 
-def take_notices(
-    root_session_id: str,
-    session_id: str,
-    state_root: pathlib.Path | None = None,
-    *,
-    recipient_session_id: str | None,
-    owner_status_file: str | None,
-) -> list[dict[str, str]]:
-    return consume_notices(
-        read_notices(
-            root_session_id,
-            session_id,
-            state_root,
-            recipient_session_id=recipient_session_id,
-            owner_status_file=owner_status_file,
-        )
-    )
-
-
 def wait_notice(notice: PendingNotice) -> dict[str, str]:
-    """`atk agents wait`が案内する通知。案内の記録の鍵に使う通知IDを持つ。  pyfltr: allow-comment"""
     return _taken_notice(notice, action="削除", retain_identity=True)
 
 

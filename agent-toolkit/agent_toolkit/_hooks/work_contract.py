@@ -26,12 +26,10 @@ SHORT_NOTICE = "作業契約のファイルを読み取りツールで全文読�
 
 
 def short_notice(path: pathlib.Path) -> str:
-    """本文の代わりに、既知の契約原本を読む操作を示す。"""
     return SHORT_NOTICE + f"`{path}`"
 
 
 def exists(session_id: str) -> bool:
-    """メインの作業契約が実在するかを返す。"""
     path = record_path(session_id)
     return path is not None and path.is_file()
 
@@ -51,24 +49,17 @@ def record_path(session_id: str) -> pathlib.Path | None:
 
 
 def own_records(session_id: str) -> list[pathlib.Path]:
-    """委譲先が圧縮後に読み直す、自分の起動依頼と、自分で作った作業契約のうち実在するものを返す。  pyfltr: allow-comment"""
     record = record_path(session_id)
     return [] if record is None else [path for path in (record.with_name(STARTUP_REQUEST_NAME), record) if path.is_file()]
 
 
 @dataclasses.dataclass(frozen=True)
 class DelegatedLaunch:
-    """委譲先の起動本文が渡した、全体作業契約と引き継ぎ記録の所在。"""
-
     whole_contract: pathlib.Path | None = None
     handoff: str | None = None
 
 
 def delegated_launch(session_id: str) -> DelegatedLaunch | None:
-    """`agents_server`の登録簿にある起動本文から、委譲先が受け取った全体作業契約と引き継ぎ記録の所在を返す。
-
-    登録簿にないsession（組み込みの委譲機能の子や、登録前の起動）は`None`とする。
-    """
     resolution = _resolve(session_id)
     return None if resolution is None else _launch_of(resolution)
 
@@ -94,11 +85,8 @@ def _launch_of(resolution: session_registry.SessionResolution) -> DelegatedLaunc
 
 
 def write_error(session_id: str, tool_input: dict, *, writes: bool) -> str | None:
-    """会話のメインが自分の作業契約を書いた直後に、上限を超えていれば直し方を返す。
-
-    書くか読むか分からない操作（`writes`が偽）では、前に見た時から更新された契約だけを対象にする。
-    初めて見た契約は、サーバーが作ったものを読んだだけの場合があるため、更新時刻だけを控える。
-    pyfltr: allow-comment
+    """初めて見た契約は、サーバーが作ったものを読んだだけの場合があるため、更新時刻だけを控える。
+    pyfltr: allow-comment(判断の理由)
     """
     if RECORD_NAME not in json.dumps(tool_input, ensure_ascii=False):
         return None
@@ -134,7 +122,6 @@ def owned_delegations(session_id: str) -> set[str]:
 
 
 def notice(session_id: str) -> tuple[str, str] | None:
-    """圧縮後の作業契約の案内と、長さが変わる詳細（読めなかったときの診断）を返す。 pyfltr: allow-comment"""
     path = record_path(session_id)
     if path is None or not path.is_file():
         return None

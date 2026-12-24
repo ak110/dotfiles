@@ -96,12 +96,6 @@ def test_prepare_preserves_main_utterances_over_budget(tmp_path, capsys):
 def test_prepare_writes_conversation_candidates_and_stats_without_queue_changes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """1回の実行で文書を作業ディレクトリへ書き、所在と件数を1行JSONで返し、キューを変更しない。
-
-    振り返りはメインが同じセッション内で分析する。
-    `atk run-script session-review-prepare`がAWIを投入すると、キューへ未分析の項目が残る。
-    `atk`を起動できない環境でも成功することで、キュー操作を呼ばないことを確かめる。
-    """
     monkeypatch.setenv("PATH", str(tmp_path / "no-atk"))
     work_dir = _work_dir(tmp_path)
     transcript = _write_claude_transcript(tmp_path)
@@ -137,7 +131,6 @@ def test_prepare_writes_conversation_candidates_and_stats_without_queue_changes(
     assert "hook_additional_context" not in conversation
     assert _LONG_INTERVENTION in conversation
     assert f"claude:{transcript.stem}:5" in conversation
-    # 照会コマンドはシェルへ渡せる形で示すため、Windowsのパスは引用符付きで現れる。
     quoted = shlex.quote(str(transcript.resolve()))
     assert f"atk run-script session-review-evidence -- {quoted} --detail <記録位置>" in conversation
 
@@ -217,7 +210,6 @@ def test_prepare_lists_offered_answer_as_mandatory_confirmation(
 def test_prepare_reads_codex_thread(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Codexのthread IDからも同じ文書を書き、全文を照会するコマンドをthread IDの形で示す。"""
     codex_home = tmp_path / "codex-home"
     rollout_dir = codex_home / "sessions" / "2026" / "09" / "06"
     rollout_dir.mkdir(parents=True)
@@ -303,7 +295,6 @@ def test_prepare_conversation_only_preserves_failure_ledger(
     *,
     existing_ledger: bool,
 ) -> None:
-    """引き継ぎ用の会話生成は、候補文書・統計と共有の失敗署名を更新せず終わる。"""
     transcript = _write_claude_transcript(tmp_path)
     work = _work_dir(tmp_path)
     ledger = tmp_path / "state" / "session-review" / "failure-signatures.jsonl"
@@ -416,11 +407,6 @@ def test_digest_distinguishes_delivered_replies_from_attempts_and_clarification(
 def test_prepare_omits_tool_result_bodies_in_claude_conversation(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """全呼出の入力・失敗・記録位置を個別行へ載せ、ツール結果本文を除く。
-
-    会話の流れは作業の流れを振り返る入力であり、結果の本文は記録位置から照会する。
-    ファイル表示、パイプを含む加工、失敗、ホストの長文保存の通知のいずれの結果も本文を載せない。
-    """
     persisted = "<persisted-output>\nOutput too large (73.7KB). Full output saved to: /tmp/saved.txt\n" + _file_body("saved")
     calls: list[tuple[str, str, dict[str, Any], str, bool]] = [
         ("read", "Read", {"file_path": "/repo/read.md", "offset": 3}, _file_body("read"), False),
@@ -467,11 +453,6 @@ def test_prepare_omits_tool_result_bodies_in_claude_conversation(
 def test_prepare_summarizes_codex_tool_activity(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CodexのCommandExecutionと`exec_command`も入力順・位置・非0終了を個別行へ示す。
-
-    CommandExecutionの`item_completed`の形と、`exec_command`の結果の先頭の`Chunk ID:`から`Output:`までの行の形は、
-    2026年10月19日のCodex CLI 0.163.0の記録を写す。
-    """
     thread_id = "019a0000-1111-7222-8333-444444444444"
     rollout_dir = tmp_path / "codex-home" / "sessions" / "2026" / "10" / "19"
 
@@ -599,11 +580,6 @@ def _digest(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], transcri
 def test_digest_after_compaction_shows_arrived_results_and_later_operations(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """委譲先の結果が届いて処理し始めた直後に圧縮された会話でも、要約から到着と処理の進み具合を読み取れる。
-
-    Agentツールの完了報告、バックグラウンドの処理の完了、セッション間の連絡、シェル経由とMCPの`atk agents wait`の
-    各経路の到着が届いた位置に載り、最後のエージェント発話より後の編集が末尾に載る。  pyfltr: allow-comment
-    """
     stamp = "2026-12-01T05:52:00Z"
     wait_summary = (
         "終了: 1件\n"

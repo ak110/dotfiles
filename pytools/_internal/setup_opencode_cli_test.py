@@ -1,5 +1,3 @@
-"""OpenCodeの導入有無、失敗時の案内、導入後確認を検証する。"""
-
 import logging
 import os
 import stat
@@ -14,7 +12,6 @@ _SUFFIX = ".cmd" if os.name == "nt" else ""
 
 
 def _executable(path: Path) -> Path:
-    """実行権限付きの空の実行ファイルを作る。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("stub", encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
@@ -87,7 +84,6 @@ def test_stale_shim_triggers_install(monkeypatch: pytest.MonkeyPatch, tmp_path: 
 def test_opencode_install_failure_is_warning(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, failure: str
 ) -> None:
-    """導入前提・取得・導入後の解決・実行確認の失敗をスキップし、失敗ごとの診断と次の操作を伝える。"""
     calls: list[list[str]] = []
 
     def which(name: str) -> str | None:

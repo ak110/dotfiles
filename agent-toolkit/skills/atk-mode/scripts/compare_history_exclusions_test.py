@@ -12,7 +12,6 @@ _SIMILAR_PATH = "data a.txt"
 
 
 def _separated_series(repo: pathlib.Path, violation: str) -> tuple[tuple[str, str, str, str], str, str]:
-    """複数パスを変更する旧commitから1パスだけを外した新系列を作り、比較の端点・旧commit・対応先を返す。"""
     base = _git(repo, "rev-parse", "HEAD")
     first = _commit_files(repo, {"keep.txt": "保持\n", _EXCLUDED_PATH: "除外\n", _SIMILAR_PATH: "類似名\n"}, "一つ目")
     old_head = _commit(repo, "second.txt", "通常変更", "二つ目")
@@ -71,7 +70,6 @@ def test_exclude_path_accepts_only_explicit_literal_exclusion(
     elif violation == "all-paths":
         exclusions += ["--exclude-path", first, "keep.txt", "--exclude-path", first, _SIMILAR_PATH]
     elif violation == "followed":
-        # 競合解消の明示は残るパスの内容差だけを認め、除外指定のある対応では変更パスの増加を認めない。
         exclusions += ["--resolved-conflict", first]
     capsys.readouterr()
     result = _compare(repo, output, "rebase", bases, *exclusions)
@@ -85,7 +83,6 @@ def test_exclude_path_accepts_only_explicit_literal_exclusion(
     assert not output.exists()
     assert expected in reported.err and "次の操作:" in reported.err
     if violation == "content":
-        # 残る内容の変更は除外指定だけでは受理せず、競合解消の明示を併用した場合に限り検収する。
         assert _compare(repo, output, "rebase", bases, *exclusions, "--resolved-conflict", first) == 0
         assert json.loads(output.read_text(encoding="utf-8")) == {first: target, bases[1]: bases[3]}
 

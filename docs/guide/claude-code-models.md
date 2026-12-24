@@ -182,21 +182,13 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   止める新しい作業は、オーケストレーターが始める起動だけである。
   対話から頼んだ作業、後任、レーンの担当などが自分の作業のために起動するレビュー・調査・検証、理由を添えて着手済みの作業を仕上げる起動は止めない。
   5時間枠の有無、APIクレジットの設定、期間配分の方針はこの判定を変えない。
-  急ぎの不良の修正には`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で次回リセットまで外せる。
+  急ぎの不良の修正には`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で次回リセットまで外せる（日時の求め方は[Claudeの後回しを次回リセットまで外す](#claudeの後回しを次回リセットまで外す)）。
   Codexは週次の使用率が「100 − 取り置き」に達したときに、サブスクリプションによる委譲の新規起動を止め、次の候補へ進み、既存のセッションの次turnも止める。
   5時間枠はこの判定に含めない。
   Codexの取り置きは週の経過に合わせて直線で減らし、週の90%経過で0にする。
   他のモデル候補と予算内の従量課金による起動は止めない。
   `codex_auto_reset`がONのアカウントでは、方針が取り置きを決めていてもCodexは取り置かず、週次の利用上限まで続けて上限到達時にリセット権を使う。
-  ただし、エージェントが温存を選んだ週の期間は使わない（下の「リセット権」）。
-  5時間枠の無い契約で、Claudeの見込みによる後回しを外したい場合は、`atk config usage --json`で`metadata.claude.account`を確認する。
-  `usage.windows`から同じ`account`で`engine`が`claude`、`window_id`が`weekly_all`か`seven_day`の全体の週の利用枠を選ぶ。
-  `resets_at`のUNIX秒を時差付きの日時に変換し、`atk config temporary set claude_weekly_reserve off --until 2030-01-01T12:00:00+09:00`の日時をその時刻に置き換える。
-  この期限は他の一時指定の期限とは別で、互いに変わらない（`atk config temporary show --json`では`claude_weekly_reserve_until`）。
-  `atk config temporary show --json`の`effective.claude_weekly_reserve`が`off`、`atk config usage --json`の`claude_weekly_quota_guard.enabled`が`false`になったことを確かめる。
-  残りの枠を使うよう指示されたときは、エージェントも同じ操作で次回リセットまで外し、作業が終わったら戻して報告する。
-  `atk config temporary clear claude_weekly_reserve`か期限の到来で通常の判断に戻す。
-  契約上の上限や課金の許可は変わらない
+  ただし、エージェントが温存を選んだ週の期間は使わない（下の「リセット権」）
 - 上限での待機と自動再開: 方針の待機の範囲（待たない・5時間枠の上限だけ待つ・すべての上限で待つ）に入る上限では、`agents_server`の委譲先と`atk run-skill`が待機理由と予定時刻を表示し、解除後に同じセッションで再開する。
   方針の判断が待つと決めた上限では、従量課金などの別の接続が許可されていても移らない。
   判断がない間のClaudeは、許可済みの別の接続（週予算の内の従量課金を含む）があれば先に使い、なければ待つ。
@@ -218,6 +210,17 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   温存はホストごとに保存され、同じアカウントを使う別のホストでは、そのホストの見直しが判断する。
   別のホストは、そのホストの見直しが温存を保存するまでは、上限に届くと権利を使う。
   週の期間ごとの最初の判断と、温存するかどうかを変えた判断は、判断とは別のセッションの確認担当が確かめる
+
+#### Claudeの後回しを次回リセットまで外す
+
+Claudeの見込みによる後回しを外したい場合は、`atk config usage --json`で`metadata.claude.account`を確認する。
+`usage.windows`から同じ`account`で`engine`が`claude`、`window_id`が`weekly_all`か`seven_day`の全体の週の利用枠を選ぶ。
+`resets_at`のUNIX秒を時差付きの日時に変換し、`atk config temporary set claude_weekly_reserve off --until 2030-01-01T12:00:00+09:00`の日時をその時刻に置き換える。
+この期限は他の一時指定の期限とは別で、互いに変わらない（`atk config temporary show --json`では`claude_weekly_reserve_until`）。
+`atk config temporary show --json`の`effective.claude_weekly_reserve`が`off`、`atk config usage --json`の`claude_weekly_quota_guard.enabled`が`false`になったことを確かめる。
+残りの枠を使うよう指示されたときは、エージェントも同じ操作で次回リセットまで外し、作業が終わったら戻して報告する。
+`atk config temporary clear claude_weekly_reserve`か期限の到来で通常の判断に戻す。
+契約上の上限や課金の許可は変わらない。
 
 ### アカウント別の設定と主な設定キー
 

@@ -56,7 +56,6 @@ lazy from agent_toolkit._common import session_review_analysis
 
 TIMEOUT_EXIT_CODE = 124
 USAGE_LIMIT_PAUSE_EXIT_CODE = 86
-"""時間上限を超えた場合の終了コード。`timeout`コマンドと同じ値とする。"""
 
 _TITLE = "atk run-skill"
 _CACHE_TTL_ENV = "CLAUDE_CODE_PROMPT_CACHE_TTL"
@@ -71,7 +70,6 @@ _PATH_ACTION = (
 
 
 StartObserver = typing.Callable[[str, dict[str, typing.Any]], None]
-"""`args.observe_start`の型。事象は`usage_limit_wait`、`launched`、`resumed`。  pyfltr: allow-comment"""
 
 
 def _resume_prompt(*, batch: bool, batch_run_id: str | None) -> str:
@@ -91,16 +89,6 @@ def _resume_prompt(*, batch: bool, batch_run_id: str | None) -> str:
 
 
 def build_goal(skill: str, skill_args: str | None) -> str:
-    """起動したセッション自身が担当するスキルとモードの工程の完遂と、その始め方を目的にする。  pyfltr: allow-comment
-
-    工程・終了条件を目的文へ加えるとスキルと定義が二重化するため、起動データと終了契約の参照先はSessionStartで渡す。
-    完了はStop hookが報告用UWIの保存で判定するため、主語をセッション自身に限り、
-    子の終了後に起動元が行う検収と確定を担当範囲から外すことを短く示す。
-
-    始め方はすべてのホストで目的文が示す（SessionStartは起動を差し込まない）。
-    入口`atk-mode`の作業の名前（`skill_modes.ENTRY_WORKS`。修飾名と接頭辞のない名前）は、入口を作業と引数で起動させ、
-    それ以外はそのスキルの起動を書く。入口の起動は`dispatch`が作業の名前へ読み替えてから渡す。
-    """
     scope = skill_modes.invocation_scope(skill, skill_args)
     if (name := skill_modes.entry_work(skill)) is not None:
         work = skill_modes.invocation_scope(name, skill_args).removeprefix("agent-toolkit:")
@@ -112,7 +100,6 @@ def build_goal(skill: str, skill_args: str | None) -> str:
 
 RESUME_GUIDE_LEAD = "報告用UWIには、このセッションを対話で再開する手順として"
 _CONVERSATION_ENVS = {"codex": "CODEX_THREAD_ID", "agy": "ANTIGRAVITY_CONVERSATION_ID"}
-"""起動前に会話の識別子が決まらないエンジンで、セッション自身がシェルから識別子を読む環境変数。  pyfltr: allow-comment"""
 
 
 def resume_guide(
@@ -124,12 +111,6 @@ def resume_guide(
     opus_available: bool | None = None,
     os_name: str = os.name,
 ) -> str:
-    """報告用UWIへコピーする、この会話を対話で再開する手順の指示を返す。
-
-    報告を読むユーザーが、定期実行などの報告からその会話を開いて続きを頼めるようにする。
-    Claudeの`--resume`は起動した作業ディレクトリの会話を探すため、作業ディレクトリへの移動を含める。
-    CodexとAntigravityは起動の前に識別子が決まらないため、セッション自身が環境変数から読んで組み立てる。  pyfltr: allow-comment
-    """
     host = socket.gethostname() if host is None else host
     directory = f'"{work_dir}"' if os_name == "nt" else shlex.quote(str(work_dir))
     if engine == "claude":
@@ -148,7 +129,6 @@ def resume_guide(
 
 
 def _predecessor_notice(engine: str, session_id: str | None) -> str:
-    """利用上限で止まった前任の作業を、最初からやり直さずに続けるための案内を返す。  pyfltr: allow-comment"""
     record = session_record_paths.find_session_record(session_id) if session_id is not None else None
     where = "、".join(f"`{path}`" for path in record.paths) if record is not None else "見つからない"
     return (
@@ -168,7 +148,6 @@ def run_locked(
     wait_session: typing.Callable[..., int],
     clock: typing.Any,
 ) -> int:
-    """ロックを取得した状態で候補を選び、子セッションを実行する。"""
     record = _run_state.load(args.run_id) if getattr(args, "resume_record", None) is not None else None
     resume_cli = record is not None and (not record.launch_deferred or record.session_id is not None)
     notes: pathlib.Path | None = getattr(args, "isolated_private_notes", None)
@@ -234,7 +213,6 @@ def run_locked(
             )
 
     def notify(message: str, next_action: str | None) -> None:
-        # 標準出力は成功行1行だけとし、cronが標準出力を捨てても失敗時だけ通知が届くよう、判定の経過はログへ書く。
         log_line(log, message if next_action is None else f"{message}（次の操作: {next_action}）")
 
     context = _orchestrator.ProbeContext(
@@ -308,9 +286,9 @@ def run_locked(
     resume_prompt = _resume_prompt(batch=bool(manifest) and scope == session_review.BATCH_SCOPE, batch_run_id=batch_run_id)
     launch_prompt = resume_prompt if resume_cli else goal
     if orchestrator == "claude":
-        # 数分で終わり要求の間隔も5分未満のため、単価の低い5分を選ぶ。 pyfltr: allow-comment
-        # ユーザー設定の`env`より優先させるため、`--settings`の層にも同じ値を渡す。 pyfltr: allow-comment
-        # 前提の崩れは、要求間隔が5分を超えるか最初の要求の読み取りが減る形で`message.usage`に現れる。 pyfltr: allow-comment
+        # 数分で終わり要求の間隔も5分未満のため、単価の低い5分を選ぶ。
+        # 前提の崩れは、要求間隔が5分を超えるか最初の要求の読み取りが減る形で`message.usage`に現れる。
+        # pyfltr: allow-comment(判断の理由)
         env[_CACHE_TTL_ENV] = "5m"
         if getattr(args, "batch_manifest", None):
             env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
@@ -379,7 +357,6 @@ def run_locked(
     refused = False
 
     def follow_limit(usage_limit: _orchestrator.UsageLimitState, routes: tuple[usage_limit_policy.Route, ...]) -> int | None:
-        """上限の後の続け方を順に試す。同じ実行を続けるならNone、終えるなら終了コードを返す。  pyfltr: allow-comment"""
         nonlocal connection, switched
         alternatives = (
             tuple(
@@ -415,7 +392,6 @@ def run_locked(
                 except _orchestrator.NoAvailableCandidateError:
                     continue
                 log_line(log, f"利用上限のため別の候補へ引き継ぐ: {candidate} → {successor[0]}:{successor[1]}/{successor[2]}")
-                # 旧CLIの終了は待機側が確かめてから戻るため、後任と同時には動かない。  # pyfltr: allow-comment
                 args.resume_record = None
                 args.resume_usage_limited = False
                 args.run_id = run_id
@@ -645,7 +621,6 @@ def run_locked(
             record = _run_state.load(run_id)
             if record.isolated_private_notes != notes:
                 raise ValueError(Check.DATA.explain("再開するrun-skillの隔離先が保存した指定と一致しない"))
-        # 接続を切り替えたClaudeは、方針が扱わない種類の上限でも同じ接続の判定で続ける。  # pyfltr: allow-comment
         exit_code = follow_limit(
             usage_limit, usage_limit_policy.routes(orchestrator, usage_limit.limit_type) or ("connection", "wait")
         )
@@ -736,7 +711,6 @@ def _open_payg_turn(
     provider: str | None,
     session_id: str | None,
 ) -> payg_spending.Turn | None:
-    """従量課金で起動するときだけ、起動の直前に見込み額を仮計上する。 pyfltr: allow-comment"""
     if orchestrator == "claude":
         kind = connection.kind if connection is not None else None
     elif orchestrator == "codex" and provider:
@@ -756,11 +730,6 @@ def _open_payg_turn(
 
 
 def _settle_payg_turn(turn: payg_spending.Turn, launched: list[bool], writer: _run_state.RecordWriter) -> None:
-    """起動できなければ仮計上を外し、終了したら実績で精算する。
-
-    run-skillのプロセスは終了するため、終了の記録を次の判定へ持ち越さずにその場で精算する。
-    pyfltr: allow-comment
-    """
     spending = payg_spending.default()
     if launched:
         spending.end(turn, "finished", session_id=writer.record.session_id)

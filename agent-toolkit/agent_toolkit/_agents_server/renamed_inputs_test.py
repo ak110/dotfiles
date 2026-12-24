@@ -10,7 +10,6 @@ from agent_toolkit._common.next_action import ActionableError
 
 
 def _role_document(root: pathlib.Path, role: str, *, former: bool) -> pathlib.Path:
-    """配布物のコピーに役割文書を置く。`former`では入力の名前を改名の前へ戻す。  pyfltr: allow-comment"""
     source = plugin_root.SERVER_PLUGIN_ROOT
     plugin = root / "agent-toolkit"
     shutil.copytree(source / ".claude-plugin", plugin / ".claude-plugin", dirs_exist_ok=True)
@@ -58,7 +57,7 @@ def test_rereview_uses_the_name_the_running_reviewer_knows(tmp_path, former_docu
     )
 
     assert body == f"再レビューせよ\nround: 2\n{old if former_document else current}: {result}"
-    # 担当のプロセスは、受け取った本文を同じ検査へもう一度通す。  pyfltr: allow-comment
+    # 担当のプロセスが、受け取った本文を同じ検査へもう一度通すため。 pyfltr: allow-comment(判断の理由)
     assert launch_requests.continuation_prompt(launch, prompt=body) == body
 
 

@@ -80,8 +80,6 @@ def notice_next_action(label: object, recipient: str | None = None) -> str:
 
 
 class BodyFileWriter:
-    """終了時の本文を、受け取る会話のmanaged-tempへ1件1ファイルで書く。  pyfltr: allow-comment"""
-
     def __init__(self, conversation_session_id: str | None = None) -> None:
         self._directory: pathlib.Path | None = None
         self._conversation_session_id = conversation_session_id
@@ -125,11 +123,6 @@ def public_wait_response(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def print_rows(rows: list[dict[str, Any]]) -> None:
-    """待機の行を前景へ書く。  pyfltr: allow-comment
-
-    エージェント環境では、通知・終了の内訳と上限内の本文の要約を書き、終了以外の行を1行のJSONとして続ける。
-    人の端末では本文を含むJSON Linesを書く。
-    """
     public = [
         public_wait_response(row) | ({"agent_message": row["agent_message"]} if "agent_message" in row else {}) for row in rows
     ]
@@ -162,10 +155,6 @@ def _write_notices(text: str) -> pathlib.Path:
 
 
 def with_result_next_action(result: dict[str, Any], state_root: pathlib.Path | None = None) -> dict[str, Any]:
-    """委譲先が失敗または中断で終了した結果へ、受領した主体の次の操作を加える。  pyfltr: allow-comment
-
-    後任が確定した前任の結果は、本文を保ったまま既存の後任を示し、継続や引き継ぎの案内を出さない。
-    """
     result = result_projection.with_result_next_action(result, result.get("label"))
     if (successor := handoff_next_action.successor_next_action(result.get("session_id"), state_root)) is not None:
         return result_projection.append_result_next_action(result, successor)

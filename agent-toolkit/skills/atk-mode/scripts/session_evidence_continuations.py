@@ -1,10 +1,3 @@
-"""委譲先へ継続の入力を送る必要が生じた委譲を、事象が帰属するturnのモデル・effortと役割別に数える。  pyfltr: allow-comment
-
-週次のメタ分析で工程別の既定のモデル・effortを選び直す材料にするための読み取り専用の集計であり、
-閾値の判定や警告は持たない。
-会話の本文と識別子は出力せず、件数・母数・欠測だけを返す。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -40,23 +33,20 @@ from session_evidence_stats import _parse_cli_timestamp
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
-# 自動の回復の文面は`manager_resume.py`が送る本文の先頭で、試験が一致を確かめる。  # pyfltr: allow-comment
-# 文面が示すのは形式の診断か不足申告の有無だけで、担当内で続けられる作業を残した返却かは  # pyfltr: allow-comment
-# どの文面でも判別できない。このため回復は全件をその点で理由不明として別に数える。  # pyfltr: allow-comment
+# 文面が示すのは形式の診断か不足申告の有無だけで、担当内で続けられる作業を残した返却かはどの文面でも判別できない。
+# このため回復は全件をその点で理由不明として別に数える。 pyfltr: allow-comment(判断の理由)
 AUTO_FORMAT_PREFIX = "直前の返却は返却形式の契約に適合しない。"
 AUTO_RECHECK_PREFIX = "直前の不足申告の前提を一度再確認する。"
 AUTO_RECOVERY_MARKER = "担当内で補える作業を完遂した上で所定の返却形式を返せ。"
-# 障害や待機の解除による自動の再開は、委譲先が途中で返した事象ではないため継続に数えない。  # pyfltr: allow-comment
 CHILD_RESUME_PREFIX = "あなたが起動した子は終了した。"
 INFRA_RESUME_PATTERN = re.compile(
     r"\A(?:直前のturnはモデルの過負荷|直前のturnは\S+の利用上限|"
     r"直前のturnはClaudeの接続の失敗|" + re.escape(_CODEX_PROVIDER_CONTINUE) + ")"
 )
-# 完了を示した返却の後の追送は、継続を求める語を含むときだけ新しい作業と区別できない。  # pyfltr: allow-comment
 CONTINUATION_CUE = re.compile(r"続け|続行|完遂|再開|最後まで|残り|残工程|未完了|途中")
 _CUE_NEGATION = re.compile(r"(?:続け|続行|再開)(?:せず|ず|ないで|しないで|不要)|だけ教えて|状況だけ|進捗だけ")
-# 未完了の返却への追送は、本文全体が対象を特定しない継続の命令だけのときに継続指示とする。  # pyfltr: allow-comment
-# 継続の語を含んでも別の対象や引用を伴う追送は前の返却の続きと確かめられないため判別不能へ倒す。  # pyfltr: allow-comment
+# 継続の語を含んでも別の対象や引用を伴う追送は前の返却の続きと確かめられないため判別不能へ倒す。
+# pyfltr: allow-comment(判断の理由)
 _PURE_CONTINUE = re.compile(
     r"(?:(?:では|じゃあ|はい|了解|OK)[、。,]?)?"
     r"(?:(?:残り|続き|残りの作業|残工程|作業|未完了の作業|未完了の部分|途中の作業)(?:を|は)?)?(?:最後まで)?"
@@ -65,11 +55,9 @@ _PURE_CONTINUE = re.compile(
 )
 _INQUIRY = re.compile(r"教えて|知らせて|報告して|示して|ですか|ますか|[？?]|状況|進捗")
 _CONTINUE_VERB = re.compile(r"続け|続行|再開|完遂|進め")
-# 作業契約の更新を伴う追送は、記録した原文の後に更新の通知が付いて届く。  # pyfltr: allow-comment
 _CONTRACT_UPDATE_OPENING = '\n\n<atk-auto source="agents-server" kind="work-contract-update">'
 _CLASSIFICATION_PREFIX = "続行できない区分:"
 _REASON_PREFIX = "続行できない理由:"
-# 判断・入力・認可か外部の待ちの解除を求めた返却への追送は、途中で止まった事象ではない。  # pyfltr: allow-comment
 _ANSWER_CLASSIFICATIONS = frozenset({"user_decision", "owner_input", "authorization", "external_wait"})
 
 CONTINUATION_REASONS = ("auto_format", "auto_insufficiency_recheck", "auto_unknown", "owner_continue")
@@ -114,7 +102,6 @@ def _role(info: session_registry.ResumeInfo) -> Role:
     if document is None:
         return Role(info.launch_kind)
     name = document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
-    # 起動時の配布物が後始末で消えた委譲は、同じ役割名の現行の文書で照合する。  # pyfltr: allow-comment
     if not document.is_file():
         document = task_documents.find_role_document(_PLUGIN_ROOT, document.name) or document
     try:
@@ -146,11 +133,9 @@ def return_state(text: str | None, role: Role) -> str:
         if _paired_reason(line, following)
     ]
     if classes:
-        # 区分の値は返却本文の一部のため、出力へは定義済みの値だけを通す。  # pyfltr: allow-comment
         return "cannot_continue:" + (classes[0] if classes[0] in _VALID_CLASSIFICATIONS else "invalid")
     if has_completed_line(lines) or any(lines[0].startswith(head) for head in role.result_heads):
         return "completed"
-    # 役割の結果の固定行は役割文書の改訂で変わるため、照合できなくても未完了と断定しない。  # pyfltr: allow-comment
     return "unknown" if role.task or role.name == "shell" else "no_success_line"
 
 
@@ -179,7 +164,6 @@ def _owner_input_after_incomplete(body: str) -> str:
 
 
 def classify_input(body: str, previous: str | None, delegation: Delegation, *, occurrences: int = 1) -> str:
-    """`occurrences`は同じ本文で始まるturnの数で、追送の記録より多ければ出所を決められない。  pyfltr: allow-comment"""
     state = return_state(previous, delegation.role)
     if state == "wait" or body.startswith(CHILD_RESUME_PREFIX):
         return "after_wait"
@@ -245,13 +229,6 @@ def _codex_turns(path: pathlib.Path) -> list[Turn]:
 
 
 def _claude_turns(path: pathlib.Path, turn_seq: int) -> list[Turn] | None:
-    """配送ごとの区間を、前の区間の終わりの観測で新しいturnか実行中の追加指示へ分ける。  pyfltr: allow-comment
-
-    終わりの観測は直前のassistant行の`end_turn`の停止理由かAPIエラーの行とする。
-    ツールの結果を待つ間とその直後の配送は追加指示とし、どちらの観測もない配送はturn数が合う側へ寄せる。
-    どちらに寄せてもturn数が合わなければ境界を確定できないとしてNoneを返す。
-    ツールを待つ間に終わったturnの後の配送は追加指示と区別できないため、turn数が合わない限り除外される。
-    """
     segments: list[tuple[Turn, str]] = []
     pending_tools: set[str] = set()
     after_tool_result = False
@@ -293,7 +270,6 @@ def _claude_turns(path: pathlib.Path, turn_seq: int) -> list[Turn] | None:
                 if entry.get("isApiErrorMessage") is True:
                     ended = True
                 elif model is not None:
-                    # 停止理由を持たない合成の通知行は、観測済みの終わりを取り消さない。  # pyfltr: allow-comment
                     ended = message.get("stop_reason") == "end_turn"
                 if model is not None:
                     effort = entry.get("effort")
@@ -346,7 +322,6 @@ def load_delegation(
         turns = _codex_turns(record.paths[0]) if info.engine == "codex" else _claude_turns(record.paths[0], info.turn_seq) or []
     except OSError:
         return None, "record_unreadable"
-    # 実行中の追加指示や記録の欠けでturn境界を確定できない委譲は、入力を取り違えないよう母数から外す。  # pyfltr: allow-comment
     if len(turns) != info.turn_seq or not turns or turns[0].delivery is None:
         return None, "turn_boundary_unresolved"
     finals = dict(info.launch_info.final_responses)
@@ -379,11 +354,6 @@ def _empty_group() -> dict[str, Any]:
 
 
 def tally(delegations: list[Delegation]) -> tuple[dict[tuple, dict[str, Any]], dict[str, int]]:
-    """継続は直前の返却、継続なしの未完了は最終の返却のturnの値で数える。  pyfltr: allow-comment
-
-    組の値に加え、モデルやeffortが途中で変わった委譲を重ねて数えない委譲単位の件数を返す。
-    継続の有無を判別できない入力を持つ委譲は、継続なしと断定せず別に数える。
-    """
     groups: dict[tuple, dict[str, Any]] = collections.defaultdict(_empty_group)
     summary: dict[str, int] = dict.fromkeys(
         (

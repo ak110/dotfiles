@@ -1,5 +1,3 @@
-"""plans checkoutの契約を検証する。"""
-
 from __future__ import annotations
 
 import datetime
@@ -35,7 +33,6 @@ def _saved_files(notes: pathlib.Path, relative: pathlib.Path) -> dict[str, bytes
 
 
 def test_checkout_copies_saved_bundle_into_working_root(tmp_path: pathlib.Path) -> None:
-    """保存済みバンドルをbytes保持で`~/.claude/plans`へ取得し、取得時点を記録する。"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     _init_local_notes(notes)
@@ -127,12 +124,11 @@ def test_commit_accepts_legacy_dated_working_absolute_path(tmp_path: pathlib.Pat
     listed = _atk_plans.list_working_plans(home)
     result = _atk_plans.commit_plan(notes, str(listed[0]["path"]), home=home, skip_push=True)
     assert result["plan_file"] == relative.as_posix()
-    assert (_plan_file.new_plans_root(notes) / relative).read_text(encoding="utf-8") == "# 旧計画\n"
+    assert (notes / _plan_file.NEW_PLANS_DIRECTORY / relative).read_text(encoding="utf-8") == "# 旧計画\n"
     assert not working.exists()
 
 
 def test_checkout_syncs_remote_before_reading_saved_bundle(tmp_path: pathlib.Path) -> None:
-    """remoteだけが新しい場合も同期後の保存元を取得する。"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     remote = tmp_path / "origin.git"
@@ -208,7 +204,6 @@ def test_commit_rejects_checked_out_plan_when_saved_bundle_changed(
     tmp_path: pathlib.Path,
     saved_change: str,
 ) -> None:
-    """取得後の保存側の変更とファイル追加を競合として扱い、双方を変更せずに拒否する。"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     _init_local_notes(notes)
@@ -240,7 +235,6 @@ def test_commit_rejects_remote_saved_bundle_change_after_checkout(
     tmp_path: pathlib.Path,
     remote_change: str,
 ) -> None:
-    """最後の取得で判明した同一ファイルの更新と付属ファイルの追加をローカルで拒否する。  pyfltr: allow-comment"""
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     remote = tmp_path / "origin.git"

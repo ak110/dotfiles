@@ -4,8 +4,12 @@
 
 ## 構成
 
-- **報告・通知UWI**: 報告は`--question-type=post-approval --body-file`、回答不要の通知は`--question-type=report --body-file`で1行目を`# 報告: <要点>`として保存する。
-- **質問UWI**: `atk wi add --type=uwi --question-file <JSON絶対パス> --source=<source>`で1問1件のJSON（`question`・2択以上の`choices`・`[出所: ...]`付きの`reason`・`verification`・任意の`body`）を渡す。
+- **報告・通知UWI**: 報告は`--question-type=post-approval --body-file`、回答不要の通知は`--question-type=report --body-file`で保存する。
+  1行目が表題になる（`# 報告: <要点>`の形でなければ`atk`が補う）。
+- **質問UWI**: `atk wi add --type=uwi --question-file <JSON絶対パス> --source=<source>`で1問1件のJSONを渡す。
+  書くのは、`question`、2択以上の`choices`、尋ねる理由の`reason`、確かめ方の`verification`と、任意の`body`である。
+  ユーザーの以前の要件を変える問いでは、`reason`に出典と変更点を書く。
+  `verification`には、ユーザーが環境の状態を確かめて答える問いなら、実行できるコマンドと各選択肢に当たる出力を、ほかは確かめる操作が要らない理由を書く。
 - **スレッドでの往復**: 追加確認は`atk wi reply <UWI> --question-file`、連絡は`atk wi reply <UWI> --body-file`を使う（ユーザーの投稿があれば`--post`も要る）。
   完了時は`atk wi adopt <UWI> --reply "<一言>" --answer-dispositions <JSON>`で閉じる。
   ユーザーの質問への答えは、残る判断がなければ閉じる時の`--reply`で、続きがあれば`atk wi reply`で返す。

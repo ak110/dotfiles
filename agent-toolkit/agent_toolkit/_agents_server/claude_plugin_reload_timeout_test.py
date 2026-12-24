@@ -38,7 +38,6 @@ class _Reloader(claude_plugins.ClaudePluginReloader):
 
 @pytest.mark.asyncio
 async def test_timed_out_reload_is_retried_without_another_change() -> None:
-    """時間切れでは保留を戻し、間隔の後に追加の変更なしで同じ版を読み込む。  pyfltr: allow-comment"""
     reloader = _Reloader([_timeout()])
     session = SessionState("reload-timeout", ".", engine="claude")
     session.cli_turn_state = "idle"
@@ -61,7 +60,6 @@ async def test_timed_out_reload_is_retried_without_another_change() -> None:
 
 @pytest.mark.asyncio
 async def test_repeated_timeouts_stop_at_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """同じ会話で時間切れが続けば上限で保留を外し、次の変更の契機まで要求しない。  pyfltr: allow-comment"""
     monkeypatch.setattr(claude_plugins, "RELOAD_TIMEOUT_RETRY_INTERVAL", 0.0)
     reloader = _Reloader([_timeout() for _ in range(claude_plugins.RELOAD_TIMEOUT_RETRY_LIMIT)])
     session = SessionState("reload-timeout-limit", ".", engine="claude")
@@ -80,7 +78,6 @@ async def test_repeated_timeouts_stop_at_the_limit(monkeypatch: pytest.MonkeyPat
 
 @pytest.mark.asyncio
 async def test_mismatched_reload_is_not_retried() -> None:
-    """応答の不一致は再試行しても直らないため、従来どおり保留を戻さない。  pyfltr: allow-comment"""
     reloader = _Reloader([claude_plugins.PluginReloadError("応答に必要なプラグインがない")])
     session = SessionState("reload-mismatch", ".", engine="claude")
     session.cli_turn_state = "idle"
@@ -93,11 +90,6 @@ async def test_mismatched_reload_is_not_retried() -> None:
 
 @pytest.mark.asyncio
 async def test_messages_are_read_while_reload_waits(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """再読み込みの応答を待つ間も会話のメッセージを読み続ける。  pyfltr: allow-comment
-
-    CLIはバックグラウンドタスクの完了などで、こちらが`idle`と見ている間に出力の送信を始める。
-    その出力を読まないと受信の上限が埋まり、同じ経路で届く制御応答が読まれず時間切れになる。
-    """
     changed = asyncio.Event()
     drained = asyncio.Event()
 
@@ -110,7 +102,6 @@ async def test_messages_are_read_while_reload_waits(monkeypatch: pytest.MonkeyPa
             changed.clear()
 
         async def reload(self, client: Any) -> dict[str, Any]:
-            # 要求と同時にCLIが再開turnの出力を送り、それが読まれた後で応答が届く状況を作る。  # pyfltr: allow-comment
             client.messages.put_nowait(claude_agent_sdk.SystemMessage("session_state_changed", {"state": "running"}))
             for index in range(20):
                 client.messages.put_nowait(AssistantMessage(f"再開turnの出力{index}"))

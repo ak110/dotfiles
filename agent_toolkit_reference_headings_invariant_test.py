@@ -43,7 +43,6 @@ _QUALIFIED_SKILL_SECTION_PATTERN = re.compile(
 )
 
 
-# スキル名と「節名」の間に置く語（例: 公開工程）。句読点・括弧・空白・引用符を含まない。  pyfltr: allow-comment
 _SECTION_QUALIFIER = r"[^\s、。，,（）()「」『』`]+"
 
 
@@ -95,7 +94,6 @@ def _resolve_heading_reference_target(
     return None, len(suffix_matches) > 1
 
 
-# 「<節名>」の直後で段落番号により位置を指す記法。節の改訂で番号がずれても検査を通るため失敗にする。
 _PARAGRAPH_NUMBER_PATTERN = re.compile(r"の?(?:第?\d+段落|段落\d+)")
 
 
@@ -114,13 +112,8 @@ def _unresolved_pathless_section_references(
     content: str,
     documents: dict[tuple[str, str], list[pathlib.Path]],
 ) -> list[tuple[str, pathlib.Path]]:
-    """パスを持たない3つの形の参照先を確かめる。  pyfltr: allow-comment
-
-    形は<スキル名>の「節名」、<スキル名>の<語>の「節名」、`<plugin>:<skill>`「節名」である。
-
-    参照先のスキルの.mdのどれかに、節名の見出しか本文の文字列があれば合格とする。
-    「節名」の直前にパス（`*.md`）がある参照は、パス付きの検査が扱うので対象に入れない。
-    スキル名の直前で除く文字は英数字と記号に限る。`\\w`は日本語の文字も含み、助詞の直後のスキル名を拾えなくなるため。
+    r"""スキル名の直前で除く文字は英数字と記号に限る。
+    `\w`は日本語の文字も含み、助詞の直後のスキル名を拾えなくなるため。 pyfltr: allow-comment(外部制約)
     """
     skill_names = sorted({skill for _, skill in documents}, key=len, reverse=True)
     found: list[tuple[str, str | None, str, str]] = [
@@ -150,11 +143,6 @@ def _unresolved_pathless_section_references(
 
 
 def _reference_lines(content: str) -> str:
-    """節の参照を持ちうる行だけを返す。
-
-    どの参照の形も行をまたがず、「か見出し記号の引用を含む。全行へ正規表現を当てると、大半の行で前方の一致を試す時間がかかる。
-    pyfltr: allow-comment
-    """
     return "\n".join(line for line in content.split("\n") if "「" in line or "`#" in line)
 
 
@@ -163,11 +151,6 @@ def _unresolved_heading_references(
     sources: list[pathlib.Path],
     markdown_paths: list[pathlib.Path],
 ) -> list[tuple[str, pathlib.Path]]:
-    """見出し名参照の不備を、参照と参照元の対で返す。
-
-    不備は、参照先に同名の見出しも本文の文字列も無いこと、参照先を一意に解決できないこと、
-    節名の後に段落番号で位置を指すこと、参照より前の同じ文で名指しした識別子が参照先の節に無いことである。
-    """
     unresolved: list[tuple[str, pathlib.Path]] = []
     documents = _skill_documents(markdown_paths)
     for source in sources:
@@ -195,7 +178,6 @@ def _unresolved_heading_references(
     3.75, reason="規範Markdown全量と各参照先の現物を照合する。局所fixtureでは参照撤去を検出できない（Linux CI CPU1.628秒）"
 )
 def test_normative_heading_references_resolve() -> None:
-    """規範Markdownの見出し名参照が、参照先に残る見出しまたは本文の文字列へ解決する。"""
     root = pathlib.Path(__file__).resolve().parent
     tracked = _tracked_source_paths(root)
     markdown_paths = [path for path in tracked if path.suffix == ".md"]
@@ -210,7 +192,6 @@ def test_normative_heading_references_resolve() -> None:
     reason="追跡Pythonと設計文書全量の節参照を照合する。元データの走査を省くと追随漏れを検出できない（Linux CI CPU0.902秒）",
 )
 def test_code_and_design_heading_references_resolve() -> None:
-    """テスト以外のPythonと設計文書の見出し名参照が、参照先に残る見出しまたは本文の文字列へ解決する。"""
     root = pathlib.Path(__file__).resolve().parent
     tracked = _tracked_source_paths(root)
     markdown_paths = [path for path in tracked if path.suffix == ".md"]
@@ -222,7 +203,6 @@ def test_code_and_design_heading_references_resolve() -> None:
 
 
 def test_heading_symbol_reference_fails_after_heading_removal(tmp_path: pathlib.Path) -> None:
-    """見出し記号付きで節を指す参照も、参照先から節が消えると未解決として報告する。"""
     standard = tmp_path / "docs" / "standard.md"
     standard.parent.mkdir(parents=True)
     standard.write_text("# 基準\n\n### 受入シナリオ\n", encoding="utf-8")
@@ -268,7 +248,6 @@ def test_extended_heading_reference_sources_exclude_tests_and_records() -> None:
 
 
 def test_heading_reference_fails_after_heading_removal(tmp_path: pathlib.Path) -> None:
-    """参照先の見出しを削除すると、その見出しを名前で指す全ての参照を未解決として報告する。"""
     rules = tmp_path / _PLUGIN_PREFIX / "skills" / "atk-mode" / "references" / "conduct.md"
     rules.parent.mkdir(parents=True)
     rules.write_text("# 規範\n\n### 調査と検証\n\n観測で主張を支える。\n", encoding="utf-8")
@@ -313,10 +292,6 @@ def test_heading_reference_resolves_skill_qualified_path(tmp_path: pathlib.Path)
 
 
 def test_ambiguous_heading_reference_is_reported(tmp_path: pathlib.Path) -> None:
-    """候補が複数ある参照を未解決として報告し、候補0件の生成物名と一意な参照は報告しない。
-
-    `share/`配下から「本スキルの`SKILL.md`「<節名>」」と書くと、どのSKILL.mdも参照先として一意に決まらない。
-    """
     for skill in ("first", "second"):
         document = tmp_path / _PLUGIN_PREFIX / "skills" / skill / "SKILL.md"
         document.parent.mkdir(parents=True)
@@ -351,7 +326,6 @@ def test_paragraph_number_reference_is_reported(tmp_path: pathlib.Path) -> None:
 
 
 def test_named_identifier_in_same_sentence_does_not_fail_heading_reference(tmp_path: pathlib.Path) -> None:
-    """同じ文に識別子があっても参照先の見出し・ファイルが実在すれば合格とする。  pyfltr: allow-comment"""
     target = tmp_path / "docs" / "integration.md"
     target.parent.mkdir(parents=True)
     target.write_text("# 統合\n\n## 履歴統合\n\n履歴を照合する。\n", encoding="utf-8")
@@ -362,7 +336,6 @@ def test_named_identifier_in_same_sentence_does_not_fail_heading_reference(tmp_p
 
 
 def test_pathless_section_reference_must_exist_in_skill(tmp_path: pathlib.Path) -> None:
-    """パスを持たない2つの形は節名の不在を名指しで報告し、パス付きの参照は報告しない。  pyfltr: allow-comment"""
     documents = {
         "agent-basics/skills/bugfix/SKILL.md": "# 不具合\n",
         "agent-basics/skills/bugfix/references/cause.md": "## 所要の原因調査\n",

@@ -1,10 +1,3 @@
-"""単価表にないモデルの推定費用を、公開の単価データで補う。
-
-画面に示す推定費用だけに使い、従量課金の予算の判定には使わない（`model_pricing.supplemented`）。
-単価のないモデルを見つけた時だけ、1日1回まで公開ファイルの全体を取得する。使ったモデル名は送らない。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -31,7 +24,6 @@ _MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 _VERSION = 1
 
 _PROVIDERS = {"claude-": ("anthropic", ""), "gpt-": ("openai", ""), "gemini-": ("gemini", "gemini/")}
-"""モデル名の先頭ごとの、公開データの提供元と、名前の前に付く文字列。  pyfltr: allow-comment"""
 
 _RATE_KEY = re.compile(
     r"(input_cost_per_token|cache_creation_input_token_cost|cache_read_input_token_cost|output_cost_per_token)(_above_.+)?"
@@ -46,7 +38,6 @@ class Prices:
 
     @property
     def identity(self) -> str:
-        """この単価で計算した結果を見分ける値。補う単価がなければ空にする。  pyfltr: allow-comment"""
         return hashlib.sha256(repr(sorted(self.models.items())).encode()).hexdigest()[:16] if self.models else ""
 
 
@@ -61,7 +52,6 @@ def _rate(value: Any) -> float | None:
 
 
 def parse_price(name: str, data: dict[str, Any]) -> model_pricing.ModelPrice | None:
-    """標準の処理の単価を返す。形が分からず読めない単価があるモデルは`None`とする。  pyfltr: allow-comment"""
     provider = _provider(name)
     row = data.get(provider[1] + name) if provider else None
     if provider is None or not isinstance(row, dict) or row.get("litellm_provider") != provider[0] or "tiered_pricing" in row:
@@ -107,7 +97,6 @@ def parse_price(name: str, data: dict[str, Any]) -> model_pricing.ModelPrice | N
     if claude and short_write is None:
         return None
     if short_write is not None and long_rates is not None:
-        # 長い入力の5分書込は、入力の単価と同じ比で上がるものとして計算する。違う形なら読まない。  pyfltr: allow-comment
         long_short = rates.get(("cache_creation_input_token_cost", None, long_after))
         if long_short is None or not math.isclose(long_short, short_write * long_rates[0] / base[0]):
             return None
@@ -133,7 +122,6 @@ def _fetch() -> dict[str, Any] | None:
 
 
 def load(path: pathlib.Path | None) -> Prices:
-    """保存した単価を返す。読めない保存結果は、補う単価がないものとして扱う。  pyfltr: allow-comment"""
     if path is None:
         return Prices()
     try:
@@ -143,7 +131,6 @@ def load(path: pathlib.Path | None) -> Prices:
 
 
 def dumps(prices: Prices) -> str:
-    """保存と、リモートのホストへの受け渡しに使う文字列にする。  pyfltr: allow-comment"""
     models = {name: dataclasses.asdict(price) for name, price in sorted(prices.models.items())}
     return json.dumps({"version": _VERSION, "attempted_at": prices.attempted_at, "models": models})
 
@@ -169,7 +156,6 @@ def loads(text: str) -> Prices:
 
 
 def missing_names(models: Iterable[str], prices: Prices) -> set[str]:
-    """公開データで探す提供元のモデルのうち、表にも保存結果にも単価がない名前を返す。  pyfltr: allow-comment"""
     return {
         name
         for name in models
@@ -180,8 +166,6 @@ def missing_names(models: Iterable[str], prices: Prices) -> set[str]:
 
 
 class PublicPrices:
-    """保存した単価を返し、足りない単価を画面を待たせずに取り直す。  pyfltr: allow-comment"""
-
     def __init__(self, path: pathlib.Path | None, *, fetch: Callable[[], dict[str, Any] | None] = _fetch) -> None:
         self._path = path
         self._fetch = fetch
@@ -203,7 +187,6 @@ class PublicPrices:
         return loaded[1]
 
     def request(self, models: Iterable[str]) -> threading.Thread | None:
-        """単価のないモデルを見つけた時に呼ぶ。前の取得から1日たっていれば、背景で取得を始める。  pyfltr: allow-comment"""
         if self._path is None:
             return None
         from agent_toolkit._atk import usage_refresh  # noqa: PLC0415  # 依存の入っていないリモートのホストでは、ここへ来ない
@@ -227,7 +210,6 @@ class PublicPrices:
         now = time.time()
         if 0 <= now - previous.attempted_at < _INTERVAL_SEC:
             return
-        # 取得の途中で終わっても1日1回を守るため、取得の前に時刻を保存する。  pyfltr: allow-comment
         if not self._save(Prices(previous.models, now)):
             return
         data = self._fetch()

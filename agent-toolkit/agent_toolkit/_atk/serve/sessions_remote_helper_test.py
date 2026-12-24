@@ -126,7 +126,6 @@ def test_helper_imports_only_remote_runtime_dependencies(operation: list[str]) -
 async def test_remote_large_record_matches_local_tail(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, compress: bool
 ) -> None:
-    """圧縮した本文と古いヘルパーの非圧縮の本文のどちらからも、ローカルと同じ詳細を返す。 pyfltr: allow-comment"""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     helper = _load_remote_helper()
@@ -164,7 +163,6 @@ async def test_remote_large_record_matches_local_tail(
     )
     local = sessions.read_local_detail(context, engine, str(path))
     remote = await sessions.session_detail(context, engine, "remote", str(path))
-    # 遠隔のsession_idはCodexでもファイル名の語幹とする既存の挙動であり、本試験の対象外とする。 pyfltr: allow-comment
     assert {key: value for key, value in remote.items() if key not in {"host", "cost", "session_id"}} == {
         key: value for key, value in local.items() if key not in {"host", "cost", "cost_pending", "session_id"}
     }
@@ -289,7 +287,6 @@ def test_remote_helper_listing_links_recorded_delegation(tmp_path: pathlib.Path)
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("future", "priced"), [(False, False), (True, False), (True, True)])
 async def test_local_and_remote_detail_use_same_family_cost(tmp_path: pathlib.Path, future: bool, priced: bool) -> None:
-    """表にないモデルの単価を画面のホストだけが持つ時も、別のホストの記録の推定費用は同じ額になる。  pyfltr: allow-comment"""
     unknown = future and not priced
     if priced:
         saved = tmp_path / "state/agent-toolkit/serve" / public_model_prices.FILENAME
@@ -407,12 +404,6 @@ async def test_local_and_remote_detail_use_same_family_cost(tmp_path: pathlib.Pa
 def test_local_and_remote_listing_link_children_from_every_launch_source(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """ローカルの一覧とリモート補助が、親子の全情報源と件数上限で外れた親について同じ親子を返す。
-
-    実行系の異なる親子、Codexの親thread、登録簿の委譲元だけで親が決まる委譲先が親を持たないと、
-    画面の第1階層へ並ぶ。親の記録に起動結果がある委譲先では、登録簿の委譲元より起動結果を優先する。
-    件数上限で外れた親を戻さないと、その子が親を持たない項目として並ぶ。
-    """
     state_dir = tmp_path / "state" / "agent-toolkit"
     tree = session_tree.write_session_tree(tmp_path / ".claude", tmp_path / "codex", state_dir)
     monkeypatch.setattr(sessions_local, "MAX_LIST_ENTRIES", session_tree.TOTAL_ENTRIES - 1)
@@ -550,7 +541,6 @@ def test_remote_helper_serve_mode_reuses_unchanged_records(tmp_path: pathlib.Pat
 def test_remote_helper_gives_root_rows_the_first_message_as_title(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """他のホストの根の行にも、serveのホストの根と同じく会話の最初の発話を題名として付ける。  pyfltr: allow-comment"""
     home = tmp_path / "home"
     _write(
         home / ".claude" / "projects" / "proj" / "root-session.jsonl",
@@ -605,7 +595,6 @@ def test_remote_helper_serve_mode_answers_agents_list_during_a_long_scan(monkeyp
 def test_remote_helper_serve_mode_answers_reads_while_process_loop_status_is_collected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """process-loopの集計中も、稼働の照会・発話・記録の読み取りが集計の終わりを待たずに応答する。  pyfltr: allow-comment"""
     helper = _load_remote_helper()
     answered = {2: threading.Event(), 3: threading.Event(), 4: threading.Event()}
 
@@ -646,11 +635,6 @@ def test_remote_helper_serve_mode_answers_reads_while_process_loop_status_is_col
 
 @pytest.mark.asyncio
 async def test_remote_detail_session_name_follows_local_rules(tmp_path: pathlib.Path) -> None:
-    """実際のremote helperのreadを経由し、リモートの記録にもローカルと同じ規則でセッション名を付ける。
-
-    Claude Codeは記録本文の`custom-title`から、Codexはリモートホストの`session_index.jsonl`からヘルパーが返す
-    `thread_name`から得る。
-    """
     remote_home = tmp_path / "remote-home"
     codex_home = remote_home / "codex"
     claude = _write(
@@ -876,10 +860,6 @@ async def test_session_ssh_255_does_not_retry_auth_rejection(tmp_path, monkeypat
 async def test_codex_detail_follows_a_record_moved_by_archive(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str, moved_to: str | None
 ) -> None:
-    """Codexがthreadのアーカイブと解除で記録を移しても、元のパスの詳細要求は移動先を読んで返す。  pyfltr: allow-comment
-
-    両方の保存先に無い記録だけを見つからない（404）とする。
-    """
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     helper = _load_remote_helper()
@@ -916,7 +896,6 @@ async def test_codex_detail_follows_a_record_moved_by_archive(
 async def test_codex_detail_succeeds_when_the_record_moves_right_after_reading(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str, archive: bool
 ) -> None:
-    """本文を読んだ直後に記録がアーカイブ・解除で移っても、詳細は読んだ本文で成功する。  pyfltr: allow-comment"""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     helper = _load_remote_helper()
@@ -958,7 +937,6 @@ async def test_codex_detail_succeeds_when_the_record_moves_right_after_reading(
 async def test_codex_detail_succeeds_when_the_record_returns_while_searching(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str
 ) -> None:
-    """移動先を探す間に記録が元の保存先へ戻っても、記録が在る限り詳細は成功する。  pyfltr: allow-comment"""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     helper = _load_remote_helper()

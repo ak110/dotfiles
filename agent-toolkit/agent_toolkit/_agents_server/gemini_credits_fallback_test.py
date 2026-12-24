@@ -1,9 +1,3 @@
-"""Gemini系のagyの候補が、サブスクリプションの枯渇で特典の経路へ切り替わることを確かめる。
-
-2026-12-15、euryaleで特典用キーを登録していても、期間配分の判断がagyを`payment: subscription`だけにし、
-枯渇した候補が事前の観測・除外の記録・起動時の通知のどれでも外れて、特典で起動した記録が1件もなかった。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -26,7 +20,6 @@ from agent_toolkit._atk import candidate_exclusions, config_resolution, config_s
 from agent_toolkit._common import (
     antigravity_cli,
     model_catalog,
-    session_registry,
     stop_reasons,
     storage_locations,
     usage_observation,
@@ -39,8 +32,8 @@ __all__ = ["_isolate_platformdirs"]
 _GEMINI = ("agy", "gemini-4-neon", "medium")
 _CLAUDE = ("agy", "claude-sonnet-5-5", "medium")
 _KEY = "dummy-credits"
-# サブスクリプションの起動にだけ上限の通知を返し、APIの起動（ACPの`authenticate`とキー）では通常に終える。 pyfltr: allow-comment
-# 特典の残高が無い時は、実機（2026-12-16のACPログ）と同じ`Error 402`の警告文を`end_turn`で返す。 pyfltr: allow-comment
+# 特典の残高が無い時は、実機（2026-12-16のACPログ）と同じ`Error 402`の警告文を`end_turn`で返す。
+# pyfltr: allow-comment(外部制約)
 _DEPLETED_NOTICE = (
     "⚠ agent executor error: generating and executing: Error 402, Message: Your prepayment credits are depleted. "
     "Please go to AI Studio to manage your project and billing. Status: RESOURCE_EXHAUSTED"
@@ -149,7 +142,6 @@ def _use_candidates(monkeypatch: pytest.MonkeyPatch, source: str, candidates: st
         config_settings.save_config({**config_settings.load_config(), "execute_models": candidates})
     else:
         monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_args: candidates)
-        # 判断がagyを`payment: subscription`だけにした状態（2026-12-15のeuryaleの版40）。  pyfltr: allow-comment
         real = config_resolution._decided_payments
         monkeypatch.setattr(
             config_resolution, "_decided_payments", lambda engine: ("subscription",) if engine == "agy" else real(engine)
@@ -178,7 +170,6 @@ class _StartedBackend(FakeBackend):
 
 @contextlib.asynccontextmanager
 async def _manager() -> AsyncGenerator[server_manager.AgentsServerManager]:
-    """agyだけを実際に起動し、他の製品は起動したことだけを残す代役にする。  pyfltr: allow-comment"""
     async with server_manager.AgentsServerManager() as manager:
         for engine in ("claude", "codex"):
             _install_backend(manager, engine, _StartedBackend(manager.sessions, engine, "reply_started"))
@@ -186,7 +177,6 @@ async def _manager() -> AsyncGenerator[server_manager.AgentsServerManager]:
 
 
 def _reject_credits() -> None:
-    """特典の経路が402で拒否された後の状態にする。観測は判断の記録先が作られた後にだけ残る。  pyfltr: allow-comment"""
     usage_materials.synchronize(usage_control.local_store())
     usage_materials.observe_gemini_rejection(_KEY)
     assert not usage_materials.credits_available(_KEY)
@@ -196,7 +186,6 @@ async def _finished(manager: server_manager.AgentsServerManager, response: manag
     session = manager.sessions[response["session_id"]]
     while not session.terminal:
         await asyncio.sleep(0.01)
-    await session.drain_registration()
     return session
 
 
@@ -211,7 +200,6 @@ _EXHAUSTIONS = pytest.mark.parametrize("how", ["observation", "record", "notice"
 async def test_exhausted_gemini_candidate_starts_with_credits(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str, how: str
 ) -> None:
-    """完成条件1: 判断の内容によらず、元の候補順の位置で特典の経路で起動し、登録簿に残す。  pyfltr: allow-comment"""
     agy = _Agy(tmp_path, monkeypatch)
     _register_key()
     _use_candidates(monkeypatch, source, "agy:gemini-4-neon/medium")
@@ -222,8 +210,6 @@ async def test_exhausted_gemini_candidate_starts_with_credits(
         session = await _finished(manager, response)
     assert session.status == "completed", session.error
     assert session.gemini_connection == "credits"
-    info = session_registry.resolve(session.session_id).resume_info
-    assert info is not None and info.gemini_connection == "credits"
     launches = agy.launches()
     assert launches[-1]["api"] and launches[-1]["key"] == _KEY
     expected = [False, True] if how == "notice" else [True]
@@ -237,7 +223,6 @@ async def test_exhausted_gemini_candidate_starts_with_credits(
 async def test_without_usable_credits_exhausted_candidate_is_still_excluded(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, how: str, credits: str
 ) -> None:
-    """完成条件2: キー未登録と402の除外中は、今どおり候補から外れて特典の経路を起動しない。  pyfltr: allow-comment"""
     agy = _Agy(tmp_path, monkeypatch)
     if credits == "rejected":
         _register_key()
@@ -246,7 +231,6 @@ async def test_without_usable_credits_exhausted_candidate_is_still_excluded(
     _exhaust(agy, how)
     async with _manager() as manager:
         if how != "observation":
-            # 記録だけで外れた唯一の候補は、記録の巡で試し直して上限の通知を受ける（既存の扱い）。  pyfltr: allow-comment
             response = await manager.start("execute", "作業", str(tmp_path))
             session = await _finished(manager, response)
             assert session.status == "failed" and session.gemini_connection is None
@@ -260,7 +244,6 @@ async def test_without_usable_credits_exhausted_candidate_is_still_excluded(
 
 @pytest.mark.usefixtures("agents_server_isolation")
 def test_rejection_is_released_after_six_hours(monkeypatch: pytest.MonkeyPatch) -> None:
-    """完成条件2: 402の除外は6時間で解け、特典の経路を再び並べる。  pyfltr: allow-comment"""
     config_settings.save_config({"gemini_credits_api_key": _KEY})
     now = time.time()
     _reject_credits()
@@ -277,7 +260,6 @@ def test_rejection_is_released_after_six_hours(monkeypatch: pytest.MonkeyPatch) 
 async def test_gemini_candidate_after_exhausted_non_gemini_starts(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, how: str
 ) -> None:
-    """完成条件3: Gemini系以外の候補が尽きても、後ろのGemini系の候補は特典の経路で起動する。  pyfltr: allow-comment"""
     agy = _Agy(tmp_path, monkeypatch)
     _register_key()
     _use_candidates(monkeypatch, "decision", "agy:claude-sonnet-5-5/medium,agy:gemini-4-neon/medium")
@@ -294,7 +276,6 @@ async def test_gemini_candidate_after_exhausted_non_gemini_starts(
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_busy_credit_slot_moves_to_the_next_candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """完成条件4: 特典の経路で1担当が動いている時、2件目は特典の経路で起動せず次の候補へ進む。  pyfltr: allow-comment"""
     agy = _Agy(tmp_path, monkeypatch)
     _register_key()
     _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium,claude:opus/medium")
@@ -311,7 +292,6 @@ async def test_busy_credit_slot_moves_to_the_next_candidate(tmp_path: pathlib.Pa
 async def test_successor_of_a_limited_session_starts_with_credits(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """完成条件4: 上限に達した担当の後任は、新規起動として特典の経路で起動する。  pyfltr: allow-comment"""
     agy = _Agy(tmp_path, monkeypatch)
     _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium")
     agy.exhaust_subscription()
@@ -319,7 +299,6 @@ async def test_successor_of_a_limited_session_starts_with_credits(
         predecessor = await _finished(manager, await manager.start("execute", "作業", str(tmp_path)))
         assert predecessor.status == "failed" and predecessor.gemini_connection is None
         _register_key()
-        # 偽のagyは会話の記録を残さないため、前任の会話の抽出だけを代える。  pyfltr: allow-comment
         monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_kwargs: "前任の作業を引き継ぐ")
         response = await manager.start_handoff(predecessor.session_id)
         assert response["engine"] == "agy"
@@ -333,7 +312,6 @@ async def test_successor_of_a_limited_session_starts_with_credits(
 async def test_remaining_subscription_starts_unchanged(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
-    """完成条件5: サブスクリプションが残る時は、判断がなくても今と同じ引数と環境で起動する。  pyfltr: allow-comment"""
     agy = _Agy(tmp_path, monkeypatch)
     _register_key()
     _use_candidates(monkeypatch, source, "agy:gemini-4-neon/medium")
@@ -363,10 +341,6 @@ async def test_remaining_subscription_starts_unchanged(
 def test_agy_payment_order(
     monkeypatch: pytest.MonkeyPatch, model: str | None, decided: tuple[str, ...], registered: bool, expected: tuple[str, ...]
 ) -> None:
-    """完成条件1・5: Gemini系はサブスクリプションの後ろに特典を並べ、判断は順序だけを変える。  pyfltr: allow-comment
-
-    従量課金は判断が先頭に選んだ時だけ使う。
-    """
     if registered:
         config_settings.save_config({"gemini_credits_api_key": _KEY})
     monkeypatch.setattr(config_resolution, "_decided_payments", lambda _engine: decided)
@@ -380,11 +354,6 @@ def test_agy_payment_order(
 async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, subscription: str
 ) -> None:
-    """20261216-110703-001の完成条件1・2: 特典の402を残高不足として記録し、同じ候補をサブスクリプションで起動し直す。
-
-    判断が`payment: credits`のまま残る間の後続の起動もサブスクリプションで起動する。
-    サブスクリプションも枯渇していれば、起動し直さずに次の候補へ進む。  pyfltr: allow-comment
-    """
     agy = _Agy(tmp_path, monkeypatch)
     _register_key()
     _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium,claude:opus/medium")

@@ -1,5 +1,3 @@
-"""プロジェクト規範と共有スキルをClaude CodeとCodexで共用できる形へ整える。"""
-
 from __future__ import annotations
 
 import argparse
@@ -101,10 +99,6 @@ def _is_link(path: Path) -> bool:
 
 
 def _is_managed_skills_link(link: Path, source: Path) -> bool:
-    r"""`.agents/skills`のリンクが`.claude/skills`を共有するものかを返す。
-
-    Windowsのジャンクションは絶対パスを格納し、Gitが展開したリンクは区切りが`\`になるため、参照先の実体でも比べる。
-    """
     if os.readlink(link) == _SKILLS_LINK_TARGET:
         return True
     return sys.platform == "win32" and link.exists() and link.resolve() == source.resolve()
@@ -124,15 +118,16 @@ def _ensure_skills_link(target: Path) -> None:
         if link.exists():
             return
         # 以前の設定処理がWindowsで作ったリンクは、相対パスの区切り`/`を解決できず壊れているため作り直す。
+        # pyfltr: allow-comment(判断の理由)
         link.unlink()
     elif link.exists():
         raise ValueError(Check.DATA.explain(f"シンボリックリンクではない項目を検出: {link}"))
     if sys.platform == "win32":
-        # シンボリックリンクは開発者モードか管理者権限が要る（WinError 1314）。ジャンクションは要らない。
         import _winapi  # noqa: PLC0415 -- Windows専用
 
         _winapi.CreateJunction(str(source), str(link))
         # Git for Windowsはジャンクションを辿り、共有した中身を未追跡の複製として並べる。
+        # pyfltr: allow-comment(外部制約)
         _exclude_from_git(target, link)
     else:
         link.symlink_to(_SKILLS_LINK_TARGET)

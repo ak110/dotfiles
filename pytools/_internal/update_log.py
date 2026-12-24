@@ -9,7 +9,7 @@ import platformdirs
 
 from pytools._internal import log_format
 
-# 更新とpost-applyと独立プロセスが共有する永続ログ。`libexec/update_dotfiles_runtime.py`の`LOG_PATH`と同じパス。
+# `libexec/update_dotfiles_runtime.py`の`LOG_PATH`と同じパス。 pyfltr: allow-comment(連動先)
 LOG_PATH = Path(platformdirs.user_state_dir("agent-toolkit", appauthor=False)) / "update-dotfiles.log"
 
 RECORD_HEADER = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} run=(\S+) \S+ ")
@@ -36,13 +36,10 @@ def has_step_diagnostic(path: Path, backup_count: int, run_id: str) -> bool:
 
 
 def is_step_diagnostic(record: logging.LogRecord) -> bool:
-    """工程が表示先を指定した診断（LOG_ONLY・SHOW）だけを数え、後の失敗件数の要約は含めない。"""
     return record.levelno >= logging.WARNING and hasattr(record, log_format.LOG_ONLY_ATTR)
 
 
 class ProcessSafeRotatingFileHandler(logging.handlers.RotatingFileHandler):
-    """書込と世代移動を排他し、Windowsで他writerのrenameを妨げない。"""
-
     def __init__(
         self, filename: Path, *, max_bytes: int, backup_count: int, encoding: str = "utf-8", diagnostic_hint: str | None = None
     ) -> None:
@@ -54,7 +51,6 @@ class ProcessSafeRotatingFileHandler(logging.handlers.RotatingFileHandler):
         super().__init__(
             filename, maxBytes=max_bytes, backupCount=backup_count, encoding=encoding, delay=True, errors="backslashreplace"
         )
-        # 開始時の書込可否は従来どおり確認するが、待機中にファイルを開いたままにしない。
         with self._file_lock, self._open():
             pass
 
@@ -69,7 +65,6 @@ class ProcessSafeRotatingFileHandler(logging.handlers.RotatingFileHandler):
                         stream, self.stream = self.stream, None
                         stream.close()
         except OSError, filelock.Timeout:
-            # 満杯時には同じレコードのflushとcloseが両方失敗する。
             if not self.write_failed:
                 self.handleError(record)
         if self._post_apply_hint and not self.write_failed and is_step_diagnostic(record):
@@ -77,7 +72,6 @@ class ProcessSafeRotatingFileHandler(logging.handlers.RotatingFileHandler):
             self._post_apply_hint = ""
 
     def handleError(self, record: logging.LogRecord) -> None:  # noqa: N802 -- logging.Handlerの契約
-        """画面から省いた失敗の詳細は、開始後に追記・世代移動できなくなっても失わない。"""
         self.write_failed = True
         if self._post_apply_hint is not None and not is_step_diagnostic(record):
             return

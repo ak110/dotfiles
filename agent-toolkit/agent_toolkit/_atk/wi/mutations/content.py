@@ -22,10 +22,8 @@ from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
-from agent_toolkit._atk.wi import headings as _headings
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
-from agent_toolkit._atk.wi import uwi as _uwi
 from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import waits as _waits
@@ -38,7 +36,6 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.mutations.entry_edit import (
     _BROKEN_STORED_NEXT_ACTION,
     _USER_COMMENT_BROKEN_NEXT_ACTION,
-    _check_edited_awi,
     _message_starts_result_heading,
     _move_user_comment,
     _normalize_agent_edit_source,
@@ -48,6 +45,7 @@ from agent_toolkit._atk.wi.mutations.entry_edit import (
     _require_interactive_awi_metadata,
     _require_unchanged_draft_retry_fingerprint,
     _validate_merge_settings,
+    reject_incomplete_policy,
     result_heading_offset,
 )
 from agent_toolkit._atk.wi.mutations.entry_edit import (
@@ -74,7 +72,6 @@ from agent_toolkit._atk.wi.repo import (
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._common.quotation_heading import current_heading
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.wi import history as _history
 lazy from agent_toolkit._atk.wi import observation_record
@@ -91,18 +88,11 @@ def _resolve_edit_message(args: argparse.Namespace) -> str | None:
 
 
 _RECHECK = "\0recheck"
-"""`atk wi edit --recheck`を期限の編集として同じ経路へ通す内部の値。  pyfltr: allow-comment"""
 
 
 def _apply_cooldown_edit(
     content: str, value: str, filename: str, reason: str | None = None, *, processing: bool = False
 ) -> str:
-    """冷却期限をAWIのfrontmatterへ設定し、空文字列では種別によらず期限・根拠・再確認の回数を削除する。  pyfltr: allow-comment
-
-    期限を適用するのはAWIだけであり、他の種別へ保存すると着手可否判定が不正期限として扱う。
-    空文字列による削除は、保存済みの不正期限を修復できるよう種別と保存値の妥当性を問わず受理する。
-    既知の時刻は根拠を必須とし、再確認（`_RECHECK`）はツールが期限と回数を書く。
-    """
     parsed = _frontmatter.parse_frontmatter(content)
     if parsed is None:
         raise WebInputError(
@@ -151,7 +141,6 @@ def _mark_detailed(content: str, filename: str) -> str:
 
 
 def _print_cooldown_result(content: str) -> None:
-    """確定本文に保存した期限だけを表示する。"""
     parsed = _frontmatter.parse_frontmatter(content)
     assert parsed is not None
     until = parsed[0].get("cooldown_until")
@@ -291,7 +280,6 @@ def _cmd_edit(
     if message is None and deadline is None:
         assert editor is not None
         tmp_path = _wi_cli_input.copy_to_tempfile(snapshot)
-        # 時間上限なし: 対話型のエディターであり、ユーザーが終了させる。共有ロックは保持していない。
         editor_result = subprocess.run([editor, str(tmp_path)], check=False)
         if editor_result.returncode != 0:
             _outcome.report_failure(
@@ -376,15 +364,14 @@ def _cmd_edit(
         else:
             invalidate_repo_bound_metadata(original, edited)
         if message is not None or tmp_path is not None:
-            _check_edited_awi(edited, path.name, previous=original)
-            parsed_edited = _frontmatter.parse_frontmatter(edited)
-            if parsed_edited is not None:
-                metadata, body = parsed_edited
-                if is_uwi and not _uwi_scan.is_thread_text(original) and not _uwi_scan.is_uwi_answered(original):
-                    question = body.rpartition(f"\n{_uwi.ANSWER_HEADING}")[0] or body
-                    _uwi_body.require_question_grounds(
-                        question, source=metadata.get("source"), question_type=metadata.get("question_type"), metadata=metadata
-                    )
+            reject_incomplete_policy(original, edited)
+            metadata, body = _frontmatter.parse_frontmatter(edited) or ({}, edited)
+            _add_validation.warn_unfilled_placeholders(
+                body,
+                metadata,
+                entry_type=_wi_entries.entry_type_of(path, original),
+                target=f"{path.name}の本文",
+            )
     except WebInputError as error:
         _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
         sys.exit(1)
@@ -465,10 +452,6 @@ def _cmd_edit(
 
 
 def _replaces_requirements(args: argparse.Namespace, edited: str, *, is_uwi: bool, message: str | None) -> bool:
-    """エージェントによるAWIの本文の置換のうち、要件を変えうるものかを返す。
-
-    マージ用への更新と詳細化は後続の実行レビューが本文と照合するため除く。  pyfltr: allow-comment
-    """
     if is_uwi or message is None or getattr(args, "detail", False) or not is_agent_environment():
         return False
     parsed = _frontmatter.parse_frontmatter(edited)
@@ -480,28 +463,6 @@ def _print_append_review_notice(message: str, filename: str, entry_type: str | N
         return
     if (heading := _add_reports.appended_requirement_heading(message)) is not None:
         _add_reports.print_requirement_review_notice(f"追記の見出し「## {heading}」", filename)
-
-
-def _duplicate_leading_h2(body: str, message: str) -> str | None:
-    """追記の最初の行が本文の既存のH2と同じ見出しなら、その見出しを返す。 pyfltr: allow-comment
-
-    同じ見出しの節が2つあると、最後の節だけを読む照合（完成条件、逐語引用など）が前の節を照合の対象から外す。
-    `## 処理結果`と反映後の観測の再開記録は、追記を重ねて最後の節を現在値として読む節なので除く。
-    途中成果の統合記録は、全ての節を読むので除く。
-    """
-    first = next((line.strip() for line in message.splitlines() if line.strip()), "")
-    if not first.startswith("## ") or first in (
-        "## 処理結果",
-        f"## {_constants.OBSERVATION_RESUME_HEADING}",
-        f"## {_constants.PARTIAL_INTEGRATION_HEADING}",
-    ):
-        return None
-    name = current_heading(first.removeprefix("## ").strip())
-    text = (_frontmatter.parse_frontmatter(body) or ({}, body))[1]
-    if _history.is_history(name) or name.startswith("追記:"):
-        return None
-    existing = {heading.strip() for _token, heading in _headings.parse_h2_headings(text)}
-    return name if name in existing else None
 
 
 def _prepare_awi_append(original: str, message: str, filename: str) -> tuple[str, str]:
@@ -547,7 +508,6 @@ def cmd_append(
     dry_run: bool = False,
     prepare: Callable[[str], tuple[str, str]] | None = None,
 ) -> None:
-    """`prepare`は保存済みの内容から、frontmatterを更新した内容と追記する再開記録の表示を作る。  pyfltr: allow-comment"""
     assert args.filename is not None
     if _reject_agent_user_comment_message(message):
         sys.exit(1)
@@ -576,20 +536,14 @@ def cmd_append(
         base, message = _prepare_awi_append(original, message, path.name)
         if _reject_agent_user_comment_message(message):
             sys.exit(1)
-    _add_validation.reject_appended_placeholders(normalized, message, entry_type=entry_type)
-    _add_validation.reject_appendix_headings(message)
+    _add_validation.warn_unfilled_placeholders(
+        message,
+        (_frontmatter.parse_frontmatter(normalized) or ({}, normalized))[0],
+        entry_type=entry_type,
+        target="追記する本文",
+    )
     if entry_type == WI_TYPE_AWI and prepare is None:
         _add_validation.reject_appended_observation(message, path.name)
-    if entry_type == WI_TYPE_AWI and (duplicate := _duplicate_leading_h2(normalized, message)) is not None:
-        _outcome.report_failure(
-            f"追記を拒否した: 追記の見出し「## {duplicate}」は本文の既存の節と同じです: {path.name}",
-            next_action=(
-                "要件を足すなら`## 追記: <主題>`、経緯だけを残すなら`## 経緯: <主題>`で追記し、既存の節を直すなら"
-                "該当の節を直した本文全体を`atk wi edit <ファイル名> --body-file <原稿>`で置き換える"
-            ),
-            check=Check.MISTAKE,
-        )
-        sys.exit(1)
     archived: list[str] = []
     draft = message.encode("utf-8")
     if entry_type == WI_TYPE_AWI:

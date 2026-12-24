@@ -1,5 +1,3 @@
-"""対話的なupdate-dotfilesからだけ、通常掃引で権限不足だった対象をまとめて再処理する。"""
-
 from __future__ import annotations
 
 import base64
@@ -20,7 +18,6 @@ def _encoded(value: str, encoding: str = "utf-8") -> str:
 
 
 def _windows_command(names: list[str]) -> list[str]:
-    # 候補はデータとして渡し、PowerShellやPythonの式へ展開しない。
     payload = _encoded(json.dumps(names, ensure_ascii=True))
     deletion = f"""
 import base64, json, os, shutil, sys
@@ -59,10 +56,9 @@ def _command(names: list[str]) -> list[str]:
 def sweep_for_update(*, no_sudo: bool, logger: logging.Logger) -> None:
     if not sys.stdin.isatty() or os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1":
         return
-    # pyfltr: allow-comment 旧親のsys.modulesには更新前のモジュールが残るため、掃引は新プロセスへ引き継ぐ。
+    # 旧親のsys.modulesには更新前のモジュールが残るため、掃引は新プロセスへ引き継ぐ。 pyfltr: allow-comment(判断の理由)
     root = pathlib.Path(__file__).resolve().parents[4]
     script = root / "libexec" / "update_dotfiles.py"
-    # pyfltr: allow-comment 旧ランチャーはPATHを使わず、ホーム直下の導入先を指定して起動する。
     uv = os.environ.get("UV") or str(
         storage_locations.home_in(os.environ) / ".local/bin" / ("uv.exe" if os.name == "nt" else "uv")
     )

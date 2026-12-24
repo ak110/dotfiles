@@ -99,7 +99,6 @@ async def test_public_start_names_lane_role_from_owner_record_even_with_explicit
 async def test_public_delegate_in_lane_worktree_keeps_the_given_name_with_the_lane_number(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, in_lane: bool, given: str | None, expected: str
 ) -> None:
-    """レーンでの自由本文の委譲は、付けた名前に今の表示番号を付け、省けば`lane-NN-exec`にする。  pyfltr: allow-comment"""
     worktree = tmp_path / "wt"
     if in_lane:
         _register(worktree, "lane-20261201-100000-001", "lane-02")
@@ -112,10 +111,6 @@ async def test_public_delegate_in_lane_worktree_keeps_the_given_name_with_the_la
 
 
 def test_named_lane_delegates_keep_their_name_and_guidance_across_handoff(tmp_path: pathlib.Path) -> None:
-    """名前を付けたレーンの委譲は後任でも役割の部分を保つ。  pyfltr: allow-comment
-
-    `-review`で終わる名前には、レビューの採否を確定する案内が付く。
-    """
     _register(tmp_path / "wt", "lane-01", "lane-04")
     assert session_handoff.successor_label(str(tmp_path / "wt"), "lane-02-premr-security-review") == (
         "lane-04-premr-security-review"

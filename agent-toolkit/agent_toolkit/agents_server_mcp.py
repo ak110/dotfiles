@@ -1,10 +1,3 @@
-"""CodexとClaudeの委譲先を非同期MCPとして公開するagents_serverの起動スクリプト。
-
-MCPホストの設定（`mcp.json`など）が`scripts/launch.py`を通して本ファイルのパスを起動する。
-`launch.py`は、引数のない起動を軽い中継（`_agents_server.mcp_door`）に替え、
-中継が必要な時だけ`--serve`で本ファイルを動かす。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import argparse

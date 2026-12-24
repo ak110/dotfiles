@@ -1,5 +1,3 @@
-"""役割別接続の選択と、認証環境を持たない候補の除外を検証する。"""
-
 import json
 import pathlib
 import subprocess
@@ -185,7 +183,6 @@ def test_subscription_login_without_environment_token(
     monkeypatch: pytest.MonkeyPatch,
     platform: str,
 ) -> None:
-    """ファイル保存とKeychainをCLIが解決するmacOSのログインを認証ありとして扱う。"""
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     monkeypatch.setenv("CUSTOM_CONNECTION", "parent")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))

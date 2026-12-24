@@ -1,5 +1,3 @@
-"""モデル一覧・接続先の拒否を代役から返し、委譲の起動結果まで確認する。  pyfltr: allow-comment"""
-
 import datetime
 import time
 
@@ -202,7 +200,6 @@ def test_missing_effort_is_not_model_rejection(field):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("first", ["agy:gemini-4-neon/medium", "claude:missing/medium"])
 async def test_exhausted_host_override_uses_decision_on_same_start(tmp_path, monkeypatch, first):
-    # 旧版で保存した単一候補が使えなくなった場合を再現する。  pyfltr: allow-comment
     config_settings.save_config({**config_settings.load_config(), "execute_models": first})
     decision = "agy:gemini-4-hydrogen/medium"
     monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: decision)
@@ -215,7 +212,6 @@ async def test_exhausted_host_override_uses_decision_on_same_start(tmp_path, mon
         _install_backend(owner, "claude", UnavailableStartBackend(owner.sessions, "claude", error))
         result = await owner.start("execute", "調査", str(tmp_path))
         assert result["model"] == "gemini-4-hydrogen"
-        # 判断に載らない既定の系列のうち、使えるものが末尾に補われる。  pyfltr: allow-comment
         assert config_resolution.stage_model_candidates("execute") == (
             f"{decision},codex:astra/medium,claude:opus[1m]/medium",
             "decision",

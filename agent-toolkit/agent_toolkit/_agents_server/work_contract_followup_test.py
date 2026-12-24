@@ -1,9 +1,3 @@
-"""全体契約の参照を公開startで配送する。
-
-起動時に保持する会話識別子、Managerが解決する委譲元、session登録簿と保存領域を組み合わせ、
-明示入力、委譲元の受領済み参照、所有会話の記録の解決順と、解決できない起動の拒否を検証する。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -17,7 +11,7 @@ import pytest
 from agent_toolkit._agents_server import launch_requests, mcp_tools
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import _role_document_text
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -57,7 +51,6 @@ async def test_public_start_delivers_whole_contract_reference(
     mode: Literal["task", "delegate"],
     handoff_input: str | None,
 ) -> None:
-    """作業契約が未作成なら全体契約なしで起動でき、作成後は同じ全体記録を配送する。  pyfltr: allow-comment"""
     whole = tmp_path / "work-contract.md"
     own = tmp_path / "child-handoff.md"
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", ("whole-session",))
@@ -108,7 +101,6 @@ def test_codex_contract_reference_survives_environment_stripping(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Codexメインの識別子を起動時に保持し、会話context除去後も同じ全体記録へ届く。"""
     whole = tmp_path / "work-contract.md"
     whole.write_text("目的: A全体\n", encoding="utf-8")
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", None)
@@ -204,7 +196,6 @@ async def test_explicit_whole_contract_path_rejects_invalid_target(
     monkeypatch: pytest.MonkeyPatch,
     mode: Literal["task", "delegate"],
 ) -> None:
-    """明示した記録の不在・ディレクトリ・UTF-8で読めない内容・相対パスを起動前に拒否し、用意後の再発行で起動する。"""
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", ("mcp-generated",))
     allocate = Mock(return_value=tmp_path / "child-handoff.md")
     monkeypatch.setattr(launch_requests, "_default_handoff_path", allocate)
@@ -281,19 +272,19 @@ async def test_registered_launcher_reference_is_inherited(
     whole_ref = launch_requests.whole_contract_reference(whole_contract_path=str(whole))
     assert whole_ref is not None
     delivered = "依頼本文の例示: 全体作業契約: /not/the/reference.md\n\n" + whole_ref
-    session_registry.publish(
+    legacy_registry.publish(
         "lane-session",
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         engine="claude",
         cwd=str(tmp_path),
         launch_info=session_registry.LaunchInfo(prompt=delivered),
     )
     if released:
-        session_registry.release("lane-session", reason="retention_expired")
+        legacy_registry.release("lane-session", reason="retention_expired")
     legacy = "全体作業契約: 未解決。担当の成果が全体の要求を満たすことを確認する工程では、委譲元へ記録の所在を求める。"
-    session_registry.publish(
+    legacy_registry.publish(
         "legacy-session",
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         engine="claude",
         cwd=str(tmp_path),
         launch_info=session_registry.LaunchInfo(

@@ -1,5 +1,3 @@
-"""文体検査の主題別契約を検証する。"""
-
 from __future__ import annotations
 
 import json

@@ -1,19 +1,5 @@
-"""`atk run-skill`が起動したセッションの報告保存Stopフック。  pyfltr: allow-comment
-
-環境変数`AGENT_TOOLKIT_RUN_SKILL_ID`と起動入力（`AGENT_TOOLKIT_SESSION_START_INPUT`のskill）を持つ最上位のセッションを対象とする。
-対象セッションで、この実行の報告用UWIがリモートまで送られたことを確かめられなければ、警告だけを出し、会話を続行させない。
-起動元は手元のcommitだけを確かめ（`has_committed_run_report`）、なければ失敗として扱う。
-
-判定順序は以下のとおり。
-
-1. run-skillが起動したセッションでない、または起動入力からskillを得られない: approve
-2. hookの呼出主体が最上位でない（`Agent`ツールの委譲先、agents_serverの委譲先）: approve
-3. `is_pending_async_work`が真: 非同期処理または未回収の結果が残るためapprove
-   （再開後のStopで改めて判定する。Codexでは判定せず偽とする）
-4. 報告用UWIの保存を確認できる: approve
-5. それ以外: 警告する。
-
-委譲先での実行可否: 委譲先は最上位セッションの報告を保存しないため、hook入力と環境印で除外する。
+"""委譲先での実行可否: 委譲先は最上位セッションの報告を保存しないため、hook入力と環境印で除外する。
+pyfltr: allow-comment(実行時に参照)
 """
 
 import datetime
@@ -57,7 +43,6 @@ def _reserves_compaction(payload: dict) -> bool:
 
 _HOOK_ID = "run_skill_report_gate"
 
-# run-skillの起動元が渡す実行識別子の環境変数。
 RUN_ID_ENV = "AGENT_TOOLKIT_RUN_SKILL_ID"
 
 _notice = formatter(_HOOK_ID)
@@ -115,7 +100,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         notes = run_skill_isolation.report_destination(_private_notes.default_private_notes())
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         append_stop_log(session_id, "run_skill_report_check_error", {**checked, "error": str(error)})
-        return "notify_user", _notice(SKILL_TRIAL_SAVE_TARGET_MISSING, tag="warn", removable_cause=True)
+        return "notify_user", _notice(SKILL_TRIAL_SAVE_TARGET_MISSING, tag="warn")
     confirmed_unsynced = False
     name = ""
     try:
@@ -137,6 +122,5 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     reason = _notice(
         skill_report_unsaved(playbook=str(completion_playbook_path())),
         tag="warn",
-        removable_cause=True,
     )
     return "notify_user", reason

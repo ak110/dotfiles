@@ -1,10 +1,3 @@
-"""plugin cache の版ディレクトリから開発用生成物を除く処理のテスト。
-
-directory型marketplaceからの`claude plugin install`は主作業ツリーのgitignore対象（`.venv`など）ごと
-版ディレクトリへ複製する。導入後処理`install_claude_plugins.run()`を通して、cacheの内側では生成物だけを除き、
-配布物・cacheの外・symlink・参照中の生成物を残すことを確かめる。
-"""
-
 import itertools
 import json
 import logging
@@ -41,7 +34,6 @@ def _cache_dir(tmp_path: pathlib.Path) -> pathlib.Path:
 
 
 def _write_plugin_copy(install_path: pathlib.Path, name: str = _NAME, *, missing: tuple[str, ...] = ()) -> None:
-    """Claude Codeが主作業ツリーから複製した版ディレクトリを再現する（配布物と開発用生成物）。"""
     for relative in _install_claude_plugins._plugin_cache_required_files(name):
         if relative in missing:
             continue
@@ -72,10 +64,6 @@ def _register(tmp_path: pathlib.Path, name: str, install_path: pathlib.Path | No
 
 @pytest.fixture(name="install_into")
 def _install_into(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> typing.Callable[..., list[list[str]]]:
-    """未導入のpluginを1件導入する後処理を準備し、導入先と複製処理を指定できる関数を返す。
-
-    `claude plugin install`の代わりに、`installed_plugins.json`の登録と版ディレクトリの複製を作成する。
-    """
     installed = tmp_path / "plugins" / "installed_plugins.json"
     installed.parent.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(_claude_common, "INSTALLED_PLUGINS_PATH", installed)
@@ -186,7 +174,6 @@ def test_defers_artifact_referenced_by_process(
 def test_removal_failure_is_reported_as_failure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, install_into: typing.Callable[..., list[list[str]]]
 ) -> None:
-    """削除に失敗した生成物があれば残りを処理し、後処理の失敗として件数を返す。"""
     cache_dir = _cache_dir(tmp_path)
     install_into(cache_dir)
     real_rmtree = shutil.rmtree
@@ -413,12 +400,6 @@ def test_keeps_referenced_stale_source_environment(
 def test_keeps_stale_source_environment_while_activated_python_runs(
     tmp_path: pathlib.Path, install_into: typing.Callable[..., list[list[str]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """有効化した仮想環境から名前で起動したPythonが動く間は削除を延期し、そのPythonは環境の依存を読み続けられる。
-
-    Linuxの仮想環境のPythonは本体へのsymlinkであり、OSが示す実行ファイルは本体、command lineの先頭は`python`になる。
-    2026-11-19、この参照を検出できずに削除し、そのプロセスの次のimportが失敗した。
-    Windowsの仮想環境の`python.exe`は本体を子として起動する別の実行ファイルであり、同じ条件で参照を検出できることも確かめる。
-    """
     environment = tmp_path / "agent-toolkit" / ".venv"
     venv.EnvBuilder(with_pip=False, symlinks=os.name != "nt").create(environment)
     site_packages = sysconfig.get_path("purelib", scheme="venv", vars={"base": str(environment), "platbase": str(environment)})

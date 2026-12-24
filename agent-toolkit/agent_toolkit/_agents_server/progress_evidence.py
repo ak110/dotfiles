@@ -1,5 +1,3 @@
-"""通常の点検に使うWIの所属と実行担当を確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -63,8 +61,6 @@ class Assignments:
     started: dict[tuple[str, str], tuple[float, bool]] = dataclasses.field(default_factory=dict)
     complete: bool = False
     missing: str = "委譲した担当の一部を、受領記録と照合できない"
-    """`complete`でない理由。  pyfltr: allow-comment"""
-    terminal_sessions: set[str] = dataclasses.field(default_factory=set)
     live_sessions: frozenset[str] | None = None
     receipts: set[tuple[str, str, str]] = dataclasses.field(default_factory=set)
     last_activity: dict[str, str] = dataclasses.field(default_factory=dict)
@@ -74,7 +70,6 @@ class Assignments:
     lane_records: dict[tuple[str, str], LaneEvidence] = dataclasses.field(default_factory=dict)
     executor_pids: set[int] = dataclasses.field(default_factory=set)
     latest_review: dict[pathlib.Path, tuple[float, str, str | None, str | None]] = dataclasses.field(default_factory=dict)
-    """レビューした場所ごとの、時刻・対象HEAD・問題・頼んだレーンの担当。  pyfltr: allow-comment"""
     lane_verification: dict[tuple[str, str], tuple[pathlib.Path, str, str]] = dataclasses.field(default_factory=dict)
     pending_handoffs: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
     publication_results: dict[pathlib.Path, tuple[float, str | None, str | None]] = dataclasses.field(default_factory=dict)
@@ -96,7 +91,6 @@ class _LaneAssignment:
     initial_head: str | None = None
     allocated_at: str | None = None
     begun: bool = False
-    """割り当てたWIのどれかを処理し終えた。  pyfltr: allow-comment"""
 
 
 def _verification_failure(record: dict, root: pathlib.Path) -> tuple[str, str] | None:
@@ -160,7 +154,6 @@ def _current_lane(info: ResumeInfo, inputs: dict[str, str]) -> _LaneAssignment |
 
 
 def _ended_before_allocation(info: ResumeInfo, lane: _LaneAssignment, now: float) -> bool:
-    """同じ番号のレーンを使い回す前の割り当てで終わった担当かを返す。  pyfltr: allow-comment"""
     ended, allocated = (
         checked(partial(read_timestamp, value, now), None) for value in (info.session_updated_at, lane.allocated_at)
     )
@@ -182,10 +175,6 @@ def assignments(
     *,
     environment: Mapping[str, str] | None = None,
 ) -> Assignments:
-    """担当の割り当てを読む。`session_id`は管理サービスの担当を持つ会話で、runnerの担当は会話によらず全て読む。
-
-    pyfltr: allow-comment
-    """
     from agent_toolkit._atk import managed_temp
     from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 
@@ -207,7 +196,6 @@ def assignments(
     if live is None:
         result.missing = "担当の稼働の記録を読めない" if session_id else "オーケストレーターの会話を1つに決められない"
     if live is None and not _managed_workers():
-        # 管理サービスの担当が全て終わっていれば、読めない投影や終わった担当の記録は判定を妨げない。  # pyfltr: allow-comment
         live = {}
         result.complete = settled = True
     else:
@@ -256,7 +244,6 @@ def assignments(
 
 
 def _managed_workers() -> bool:
-    """管理サービスで動く担当が残っているかを返す。  pyfltr: allow-comment"""
     from agent_toolkit._common import registry_index, session_registry
 
     for name, entry in registry_index.entries().items():
@@ -288,38 +275,29 @@ class _AssignmentScan:
 
 @dataclasses.dataclass(frozen=True)
 class _Worker:
-    """記録の置き場所によらず、判定に使う担当の事実。  pyfltr: allow-comment"""
-
     session: str
     info: ResumeInfo
     active: bool
     received: Callable[[frozenset[str]], frozenset[str]]
-    """割り当てたWIのうち、担当が受け取ったもの。  pyfltr: allow-comment"""
     result_waiting: Callable[[], bool]
     conversation: str | None = None
     ancestors: tuple[str, ...] = ()
-    """起動した担当から順にたどった先。  pyfltr: allow-comment"""
 
 
 def _runner_agents(scan: _AssignmentScan, agents: list[RunnerAgent]) -> None:
     result = scan.result
     known = {agent.session: agent for agent in agents}
     occupied = {(_role(agent.info), agent.info.cwd) for agent in agents if agent.active and agent.info is not None}
-    # レビューの結果を頼んだレーンへ結び付けるため、レーンの担当を先に読む。  # pyfltr: allow-comment
     for agent in sorted(agents, key=lambda agent: agent.info is not None and _role(agent.info) == "exec-review"):
         ancestors = _ancestors(agent, known)
         if agent.active:
             result.executor_pids.update(progress_agents.engine_processes(agent.engine))
-            # 配下の担当が動いている間は、起動した担当も進んでいる。  # pyfltr: allow-comment
             for session in (agent.session, *ancestors):
                 result.last_activity[session] = max(agent.activity, result.last_activity.get(session, ""))
-        else:
-            result.terminal_sessions.add(agent.session)
         if agent.active or agent.result_waiting:
             result.session_rows[agent.session] = agent.row
         if (info := agent.info) is None:
             continue
-        # 同じ場所を後の担当が引き継いでいれば、終わったレーン担当の割り当ては残っていない。  # pyfltr: allow-comment
         if not agent.active and _role(info) == "exec" and ("exec", info.cwd) in occupied:
             continue
         _project(
@@ -411,8 +389,6 @@ def _assigned_session(
     ):
         uncertain()
         return
-    if terminal:
-        result.terminal_sessions.add(session)
     if active:
         result.executor_pids.update(process.pid for process in current.live_executors)
     info = current.resume_info or current.handoff_info
@@ -443,7 +419,6 @@ def _project(scan: _AssignmentScan, worker: _Worker) -> None:
     inputs = checked(partial(task_documents.task_prompt_inputs, info.launch_info.prompt), None)
     if inputs is None:
         return
-    # 旧名は改名前に起動した公開担当の記録を読むために受ける。  # pyfltr: allow-comment
     if role in {"publication", "session-termination"}:
         record_publication(result, info, terminal, scan.now)
         if terminal:
@@ -461,7 +436,6 @@ def _project(scan: _AssignmentScan, worker: _Worker) -> None:
             lane=next((name for name in worker.ancestors if any(name == lane for _, lane in result.lane_worktrees)), None),
         )
         return
-    # ほかの役割は、割り当てのWIを処理しない。  # pyfltr: allow-comment
     if role != "exec" or inputs.get("担当種別") != "レーン担当":
         return
     lane = checked(partial(_current_lane, info, inputs), None)
@@ -482,7 +456,6 @@ def _project(scan: _AssignmentScan, worker: _Worker) -> None:
         ),
         default=None,
     )
-    # 1件でも着手していれば、残りは順番を待っている。  # pyfltr: allow-comment
     begun = lane.begun or any((key, name) in scan.processing for _, key in scan.target_keys for name in pending)
     lane_targets = {key for common, key in scan.target_keys if common == lane.common_dir}
     if active and len(lane_targets) == 1:

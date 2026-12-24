@@ -1,9 +1,3 @@
-"""`atk serve`の引数の登録と実行の振り分け。
-
-起動処理（`cli.py`）はWebサーバーの依存を読み込むため、引数の登録だけを行う`atk`の起動ごとに読み込まないよう、
-実行するときだけ遅延importする。
-"""
-
 from __future__ import annotations
 
 import argparse

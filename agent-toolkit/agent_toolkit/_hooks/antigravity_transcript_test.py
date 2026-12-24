@@ -1,5 +1,3 @@
-"""原本読取の診断が公開hookの応答とfail-openを保ち、復旧後はquietになることを確かめる。"""
-
 import io
 import json
 import pathlib

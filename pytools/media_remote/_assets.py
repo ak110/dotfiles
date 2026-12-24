@@ -56,32 +56,49 @@ def build_manifest(base_path: str = "") -> dict[str, object]:
     }
 
 
-# 単一HTML。トークンはCookieまたはクエリで認証され、ボタン押下はfetchで`/api/key/<name>`へPOSTする。
+MESSAGE_HTML = """\
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Media Remote</title>
+</head>
+<body>
+<p>{message}</p>
+</body>
+</html>
+"""
+
 INDEX_HTML = """\
 <!doctype html>
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Media Remote</title>
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#4f46e5">
 <style>
-  html, body { height: 100%; margin: 0; background: #1f2937; color: #f9fafb;
+  :root { --radius-button: 16px; --shadow-button: 0 2px 6px rgba(0,0,0,0.3); }
+  html { height: 100%; }
+  html, body { margin: 0; background: #1f2937; color: #f9fafb;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-  body { display: flex; flex-direction: column; padding: 16px; box-sizing: border-box; }
+  body { display: flex; flex-direction: column; min-height: 100%; padding: 16px; box-sizing: border-box; }
   h1 { font-size: 18px; margin: 0 0 12px; text-align: center; color: #c7d2fe; }
   #grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; flex: 1; }
   button {
     font-size: 20px; font-weight: 600; color: #f9fafb;
-    background: #4338ca; border: 0; border-radius: 16px; padding: 24px 8px;
+    background: #4338ca; border: 0; border-radius: var(--radius-button); padding: 24px 8px;
     cursor: pointer; touch-action: manipulation;
-    box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+    box-shadow: var(--shadow-button);
   }
   button:active { background: #3730a3; transform: translateY(1px); }
   button.wide { grid-column: 1 / span 2; }
-  #status { margin-top: 12px; min-height: 1.5em; text-align: center; font-size: 13px; color: #a5b4fc; }
+  #status { position: sticky; bottom: 0; margin-top: 12px; min-height: 4.5em; line-height: 1.5;
+    text-align: center; text-wrap: balance; font-size: 14px; color: #c7d2fe; background: #1f2937; }
+  #status:empty { background: none; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -95,16 +112,19 @@ INDEX_HTML = """\
   <button data-key="mute">&#128263; Mute</button>
   <button data-key="stop">&#9209; Stop</button>
 </div>
-<div id="status"></div>
+<div id="status" role="status"></div>
 <script>
 const status = document.getElementById("status");
 async function sendKey(name) {
   status.textContent = "";
   try {
     const res = await fetch("api/key/" + encodeURIComponent(name), { method: "POST" });
-    if (!res.ok) status.textContent = "失敗: " + res.status;
-  } catch (e) {
-    status.textContent = "通信エラー: " + e;
+    if (res.ok) return;
+    status.textContent = [401, 403].includes(res.status)
+      ? await res.text()
+      : `PCでの操作に失敗しました（${res.status}）。もう一度押してください。`;
+  } catch {
+    status.textContent = "PCに接続できません。PCの電源とこの端末の通信を確かめて、もう一度押してください。";
   }
 }
 for (const btn of document.querySelectorAll("button[data-key]")) {

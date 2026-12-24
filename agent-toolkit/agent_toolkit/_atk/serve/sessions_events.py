@@ -41,13 +41,11 @@ async def unsubscribe(state: SessionsState, queue: NoticeQueue) -> None:
 
 
 def _notify_refresh(queue: NoticeQueue) -> None:
-    # 一覧の再取得は選択中の記録も取り直すため、送る前の記録1件ずつの通知を含む。  pyfltr: allow-comment
     queue.discard("record:")
     queue.notify("refresh", json.dumps({"type": "refresh"}, ensure_ascii=False))
 
 
 async def deliver_refresh(state: SessionsState) -> None:
-    # 通知より前に始めた一覧の取得は変更を含まないことがあり、通知を受けた画面へ共有しない。  pyfltr: allow-comment
     state.list_task = None
     async with state.lock:
         targets = list(state.subscribers)

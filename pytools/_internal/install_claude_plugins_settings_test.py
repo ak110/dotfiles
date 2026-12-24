@@ -1,9 +1,3 @@
-"""pytools._internal.install_claude_plugins の設定ファイル読み取りテスト。
-
-installed_plugins.json・known_marketplaces.json の直接読み取りパスと
-directory 型健全環境での統合動作を検証する。
-"""
-
 import json
 import pathlib
 
@@ -36,8 +30,6 @@ def _enabled_target_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("enabled_target_plugins")
 class TestReadInstalledFromFile:
-    """installed_plugins.json の直接読み取りが run() のインストール判定に反映されること。"""
-
     @pytest.mark.parametrize(
         "entries",
         [
@@ -55,11 +47,6 @@ class TestReadInstalledFromFile:
         tmp_path: pathlib.Path,
         entries: list[dict[str, str]],
     ):
-        """正常な installed_plugins.json を読み取り、user scope の version 一致で何も発行しない。
-
-        project scope のエントリはバージョン確認の対象外で、除去もしない。
-        project scope の登録はプロジェクトの共有設定が意図して有効化した結果であるため。
-        """
         path = tmp_path / "installed_plugins.json"
         path.write_text(
             json.dumps(
@@ -125,7 +112,6 @@ class TestReadInstalledFromFile:
 
         changed = _install_claude_plugins.run().changed
         assert changed is True
-        # CLI フォールバックとして plugin list が呼ばれている
         assert any(command_matches(c, ["claude", "plugin", "list"]) for c in calls)
 
 
@@ -136,19 +122,11 @@ class TestReadInstalledFromFile:
     "enabled_target_plugins",
 )
 class TestHappyPathDirectoryType:
-    """directory 型登録が健全かつ全プラグイン最新の環境での挙動を検証する統合テスト。
-
-    directory 型ではバージョン一致時も dotfiles 側編集を反映するため
-    ``plugin install`` を再実行する (キャッシュ同期目的)。
-    ``marketplace list``・``plugin list``・``plugin update`` などの余計な CLI は呼ばれない。
-    """
-
     def test_directory_type_healthy_resyncs_via_install(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ):
-        # installed_plugins.json: 全プラグインが最新
         installed_path = tmp_path / "installed_plugins.json"
         installed_path.write_text(
             json.dumps(
@@ -165,7 +143,6 @@ class TestHappyPathDirectoryType:
         )
         monkeypatch.setattr(_claude_common, "INSTALLED_PLUGINS_PATH", installed_path)
 
-        # known_marketplaces.json: directory 型 + dotfiles 絶対パスで正常登録済み
         dotfiles_root = _common.find_dotfiles_root()
         assert dotfiles_root is not None
         marketplace_path = tmp_path / "known_marketplaces.json"
@@ -182,9 +159,6 @@ class TestHappyPathDirectoryType:
             encoding="utf-8",
         )
         monkeypatch.setattr(_claude_marketplace, "_KNOWN_MARKETPLACES_PATH", marketplace_path)
-        # 実環境の settings.json を参照しないよう、存在しないパスへ差し替える。
-        # `_claude_marketplace._SETTINGS_JSON_PATH` は `_check_marketplace_from_file` の参照先、
-        # `_claude_common.SETTINGS_JSON_PATH` は `read_enabled_plugins` の参照先
         monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", tmp_path / "settings.json")
         monkeypatch.setattr(_claude_common, "SETTINGS_JSON_PATH", tmp_path / "settings.json")
 

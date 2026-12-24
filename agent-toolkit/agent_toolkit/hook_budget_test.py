@@ -9,12 +9,7 @@ import pytest
 from agent_toolkit._atk.loop_state import orchestrator_identity
 
 _HOOK = pathlib.Path(__file__).resolve().parent / "hook.py"
-# 2026-11-23のBash lsの実測はPreToolUse 230件、PostToolUse 231件
-# （活動記録と`managed_temp`の読込から登録簿本体の読込を外した後）。
-# 予算を引き上げる変更は、増えた依存と必要な理由をここへ記録する。
 _MODULE_BUDGETS = {"PreToolUse": 250, "PostToolUse": 250, "UserPromptSubmit": 410, "Stop": 480}
-# 登録簿の本体と期限掃引は、登録簿の照会と一時領域の回収だけが使う。通常のツール呼び出しの活動記録は、
-# 定義元の`process_identity`だけでホスト祖先を記録する。
 _UNUSED_ON_PLAIN_CALLS = (
     "agent_toolkit._common.session_registry",
     "agent_toolkit._atk.managed_temp.sweep",
@@ -30,7 +25,6 @@ _UNUSED_ON_PLAIN_USER_PROMPT = (
 def _loaded_modules(
     tmp_path: pathlib.Path, arguments: list[str], payload: dict, variables: dict[str, str] | None = None
 ) -> list[str]:
-    # 実際のhookの起動と同じく、試験の実行が子へ足す読込（PYTHONPATH経由の計測など）を外して数える。  pyfltr: allow-comment
     environment = {
         name: value for name, value in os.environ.items() if name != "PYTHONPATH" and not name.startswith("TESTSCOPE_")
     }
@@ -59,10 +53,6 @@ _SESSION = "00000000-0000-4000-8000-000000000001"
 
 
 def _conversation(kind: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dict, dict[str, str]]:
-    """会話の種類ごとの、フックの入力と環境変数。
-
-    どの種類も1回の操作ごとにフックが動くため、同じ予算を守る。  pyfltr: allow-comment
-    """
     payload = {"session_id": _SESSION, "transcript_path": str(tmp_path / "none.jsonl"), "cwd": str(tmp_path)}
     if kind == "interactive":
         return payload, {}
@@ -107,7 +97,6 @@ def test_plain_command_hook_stays_within_module_budget(
 @pytest.mark.skipif(os.name == "nt", reason="読込数の予算はLinuxの実測で定める")
 @pytest.mark.parametrize("event", ["PreToolUse", "PostToolUse"])
 def test_antigravity_plain_command_hook_stays_within_module_budget(tmp_path: pathlib.Path, event: str) -> None:
-    """agyの通常のコマンド実行のPre・PostToolUseも、Claude Codeと同じ予算と読まない依存の制約を守る。"""
     call: dict[str, object] = {"name": "run_command", "args": {"CommandLine": "ls"}}
     if event == "PostToolUse":
         call["result"] = '{"stdout":"a"}'

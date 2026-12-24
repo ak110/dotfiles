@@ -1,5 +1,3 @@
-"""同期操作をworkerで完了させ、状態の反映とキャンセルの通知をイベントループで行う。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -13,7 +11,6 @@ async def run_sync_operation[T](
     on_success: Callable[[T], None] | None = None,
     **kwargs: Any,
 ) -> T:
-    """同期操作の終了を待ち、workerを残さず呼出元へ戻る。"""
     task = asyncio.create_task(asyncio.to_thread(operation, *args, **kwargs))
     return await finish_task(task, on_success=on_success)
 

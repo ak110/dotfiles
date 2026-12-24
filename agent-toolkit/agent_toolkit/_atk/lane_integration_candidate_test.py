@@ -1,5 +1,3 @@
-"""lane integrationが、候補と統合先の状態を確かめて進むか止まるかを検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -15,8 +13,7 @@ from agent_toolkit._atk import (
     lane_integration_input,
     lane_records,
 )
-from agent_toolkit._common import session_registry
-from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing import git_repository, legacy_registry, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
@@ -176,10 +173,9 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
     elif condition == "review-head":
         head = old_head
     elif condition == "foreign-owner":
-        # 割当のWIを別の会話がリース中なら、統合を拒否する。  pyfltr: allow-comment
         hold_leases(monkeypatch, {"20261023-000000-001.md": "foreign"})
     else:
-        session_registry.publish("child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree))
+        legacy_registry.publish("child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree))
     code, _result, _stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 2
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == old_head
@@ -318,7 +314,8 @@ def test_integrate_defaults_target_worktree_and_branch_from_record(
 
 
 @pytest.mark.windows
-# Windowsの実機では子の起動とGitの操作だけで12秒ほどかかる（上限を外した実測で両形式とも合格）。  # pyfltr: allow-comment
+# Windowsの実機では子の起動とGitの操作だけで12秒ほどかかる（上限を外した実測で両形式とも合格）。
+# pyfltr: allow-comment(外部制約)
 @pytest.mark.timeout(60)
 @pytest.mark.parametrize("ref_format", ["files", "reftable"])
 @pytest.mark.cpu_limit(4.0, reason="実Gitのref形式ごとに、作成からロックでの拒否、最終化までを通す。")

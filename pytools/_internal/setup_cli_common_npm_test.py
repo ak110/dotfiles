@@ -18,10 +18,6 @@ from pytools._internal.setup_cli_common_npm_test_helpers import (
 
 @pytest.mark.parametrize("stderr", ["npm ERR! permission denied", ""])
 def test_migrate_preserves_npm_failure_diagnostic(monkeypatch, tmp_path, caplog, stderr):
-    """npmの導入先の照会に失敗した場合は移行を見送り、失敗した照会のコマンドとnpmのパスと診断を示す。
-
-    空出力の失敗には終了コードを示す。
-    """
     old = tmp_path / "old"
     old.mkdir()
     launcher = old / "codex"
@@ -127,7 +123,6 @@ def test_migrate_excludes_canonical_prefix_and_launcher(monkeypatch, tmp_path: P
 def test_windows_judges_npm_package_whose_only_launcher_left_is_ps1(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, ps1: str
 ) -> None:
-    """PowerShell用の起動先しかなくても、対処を案内する。"""
     npm = _install_global_npm(monkeypatch, tmp_path, windows=True)
     for launcher in npm.launchers[:2]:
         launcher.unlink()
@@ -146,7 +141,6 @@ def test_windows_judges_npm_package_whose_only_launcher_left_is_ps1(
 
 
 def test_migrate_windows_mise_shim_resolving_to_npm_package(monkeypatch, tmp_path: Path) -> None:
-    """npmの起動スクリプトの外にある`codex.exe`は、miseの解決先がnpm版のパッケージ配下の場合に移行の根拠とする。"""
     monkeypatch.setattr(setup_cli_common.sys, "platform", "win32")
     old_bin = tmp_path / "old"
     old_bin.mkdir()
@@ -181,13 +175,6 @@ def test_migrate_windows_mise_shim_resolving_to_npm_package(monkeypatch, tmp_pat
 
 
 def test_known_npm_shim_forms_cover_npm_6_to_12() -> None:
-    """既知の生成形式は、npm 6.0.0からnpm 12までが同梱したcmd-shimの形を含む。
-
-    npm 6.0.0は2.0.2、npm 6.14は3.0.3、npm 11.20.0は8.0.0、npm 12.2.3は9.0.2を同梱する。
-    データの全ての形で、移行は`test_windows_reports_unedited_shims_of_every_known_npm`、
-    本体の無い起動スクリプトの警告は`setup_cli_common_npm_held_test.py`の
-    `test_windows_warns_about_unedited_shims_left_without_package`が確かめる。
-    """
     versions = {version for version, _ in npm_cmd_shim_kinds()}
     assert {"2.0.2", "3.0.3", "8.0.0", "9.0.2"} <= versions
 
@@ -213,7 +200,6 @@ def test_windows_reports_unedited_shims_of_every_known_npm(
 def test_windows_keeps_link_placed_where_npm_writes_launcher(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, suffix: str
 ) -> None:
-    """Windowsのnpmは起動先にリンクを作らないため、package.jsonのbinを指すリンクでもユーザーのものとして残す。"""
     npm = _install_global_npm(monkeypatch, tmp_path, windows=True)
     link = npm.bin_dir / f"codex{suffix}"
     link.unlink()
@@ -234,11 +220,6 @@ def test_windows_keeps_link_placed_where_npm_writes_launcher(
 def test_posix_keeps_npm_link_repointed_to_other_script(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, target: str
 ) -> None:
-    """リンク先がpackage.jsonのbinと異なれば、npmの生成物とみなさない。
-
-    npmで導入したCLIを自動では削除しない。
-    パッケージと一緒に消えるリンク先のスクリプトも、退避の対象として警告に示す。
-    """
     npm = _install_global_npm(monkeypatch, tmp_path, windows=False)
     script = npm.package / "bin" / "work.js" if target == "inside-package" else tmp_path / "work.js"
     script.write_text("#!/usr/bin/env node\n// work profile\n", encoding="utf-8")
@@ -261,7 +242,6 @@ def test_posix_keeps_npm_link_repointed_to_other_script(
 def test_posix_keeps_npm_link_routed_through_users_selection_link(
     monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """POSIXの`bin/codex`を、版の切替用のユーザーのリンクを経由してbinへ着くよう変えたものは、npmの生成物とみなさない。"""
     npm = _install_global_npm(monkeypatch, tmp_path, windows=False)
     selection = tmp_path / "versions" / "current"
     selection.parent.mkdir()
@@ -282,7 +262,6 @@ def test_posix_keeps_npm_link_routed_through_users_selection_link(
 
 
 def test_posix_reports_npm_link_through_linked_prefix(monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """npmのprefixがディレクトリのリンク先でも、npmが作った`bin/codex`を認識して案内する。"""
     npm = _install_global_npm(monkeypatch, tmp_path, windows=False)
     (tmp_path / "npm-link").symlink_to(npm.prefix)
     npm.npm = tmp_path / "npm-link" / "bin" / "npm"
@@ -300,16 +279,13 @@ _NPM_SHIMS = npm_windows_shims("node_modules/@openai/codex/bin/codex.js")
 
 
 _USER_FILES: dict[str, tuple[bool, str, str | bytes]] = {
-    # npmの形のまま、参照先をpackage.jsonのbinとは別の、パッケージ内のファイルに変えたもの。
     **{
         f"windows-user-entry{suffix or '-sh'}": (True, f"codex{suffix}", content)
         for suffix, content in npm_windows_shims("node_modules/@openai/codex/bin/work.js").items()
     },
-    # ユーザーが正規のCodexを`--profile work`で起動するよう置いたラッパー。
     "windows-wrapper-cmd": (True, "codex.cmd", '@echo off\r\n"%USERPROFILE%\\.local\\bin\\codex.exe" --profile work %*\r\n'),
     "windows-edited-cmd": (True, "codex.cmd", _NPM_SHIMS[".cmd"].replace('codex.js" %*', 'codex.js" --profile work %*')),
     "windows-option-after-arguments": (True, "codex.cmd", _NPM_SHIMS[".cmd"].replace("%*", "%* --profile work")),
-    # npmが生成した起動スクリプトに、ユーザーが環境変数の設定を1行足したもの。
     "windows-added-line-cmd": (
         True,
         "codex.cmd",
@@ -465,7 +441,6 @@ def test_migrate_windows_mise_shim_rejects_wrong_target(monkeypatch, tmp_path: P
 
 @pytest.mark.skipif(sys.platform == "win32", reason="拡張子なしの起動ファイルでPOSIXの照会経路を確かめる")
 def test_query_failure_asks_to_repair_the_failed_command(tmp_path, monkeypatch, caplog):
-    """導入先の照会のうち失敗したコマンドの修復を案内し、成功したコマンドの修復は案内しない。"""
     old = tmp_path / "old"
     old.mkdir()
     for name in ("codex", "npm"):
@@ -489,7 +464,6 @@ def test_query_failure_asks_to_repair_the_failed_command(tmp_path, monkeypatch, 
 
 
 def test_query_failure_shows_runnable_powershell_command(monkeypatch):
-    """Windowsで照会の失敗を示すコマンドは、PowerShellでそのまま実行できる表記にする。"""
     monkeypatch.setattr(setup_cli_common.sys, "platform", "win32")
 
     def npm(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -502,7 +476,6 @@ def test_query_failure_shows_runnable_powershell_command(monkeypatch):
     with pytest.raises(setup_cli_common._NpmQueryError) as raised:
         setup_cli_common._npm_global_root(npm_path)
 
-    # Windowsでは入力のPathがバックスラッシュへ正規化されるため、期待値も同じPathから組み立てる。
     expected = setup_cli_common.format_command([str(npm_path), "prefix", "--global"])
     assert expected.startswith("PowerShellで`& '")
     assert expected in str(raised.value)

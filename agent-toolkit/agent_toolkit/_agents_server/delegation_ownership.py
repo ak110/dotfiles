@@ -16,7 +16,7 @@ lazy from agent_toolkit._agents_server import wait_journal
 lazy from agent_toolkit._agents_server.file_operations import run_file_operation
 
 _LOOKUP_CHUNK = 500
-"""`lookup_many`が1文で照会するsessionの上限。SQLiteの変数の上限（古い版で999）より小さく取る。  pyfltr: allow-comment"""
+"""SQLiteの変数の上限（古い版で999）より小さく取る。 pyfltr: allow-comment(外部制約)"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -65,7 +65,6 @@ def _connect(root: pathlib.Path | None, *, write: bool = False) -> Generator[sql
 
 
 def _transfer(row: tuple) -> Transfer:
-    """列名を明示して選んだ行を読む。過去の版が足した列を持つ表でも同じ列だけを読む。  pyfltr: allow-comment"""
     return Transfer(*row)
 
 
@@ -91,10 +90,6 @@ def lookup(session_id: str, root: pathlib.Path | None = None) -> Transfer | None
 
 
 def lookup_many(session_ids: Iterable[str], root: pathlib.Path | None = None) -> dict[str, Transfer]:
-    """複数のsessionの移譲を1回の接続で引く。移譲のないsessionは結果に含めない。  pyfltr: allow-comment
-
-    待機の1周で対象ごとに`lookup`を繰り返すと、対象数に比例してデータベースを開くため、1周の照会をこれへまとめる。
-    """
     identifiers = sorted(set(session_ids))
     if not identifiers:
         return {}
@@ -152,7 +147,6 @@ def refresh_statusline(root: pathlib.Path) -> bool:
     try:
         with _connect(root, write=True) as connection:
             assert connection is not None
-            # 所有の更新と直列化し、古い一覧で上書きしない。pyfltr: allow-comment
             connection.execute("BEGIN IMMEDIATE")
             rows = connection.execute("SELECT session_id, owner, source_root, source_writer FROM ownership ORDER BY session_id")
             keys = ("session_id", "owner", "source_root", "source_writer")
@@ -174,10 +168,6 @@ def move(
     source: tuple[str, str],
     root: pathlib.Path | None = None,
 ) -> Transfer | None:
-    """所有を移す。未案内の項目を読む待ち行列（`source`）は最初の移譲で決まり、以後の移譲でも変えない。  pyfltr: allow-comment
-
-    待ち行列のrootの案内の記録と同じロックの下で書き換え、待機が所有を確かめて案内を確定する区間と直列化する。
-    """
     source_root, source_writer = source
     if not all(session_layout.valid_session_id(value) for value in (session_id, previous, successor, source_root)):
         raise ValueError(Check.MISTAKE.explain("所有を移す会話・sessionまたは配信ルートの識別子が不正"))

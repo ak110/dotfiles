@@ -1,10 +1,12 @@
 import importlib
+import sys
 
 import pytest
 
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _TIMEOUT, _CPU_LIMIT, _HEAVY = HEAVY_SCENARIO_MARKS
+_GIT_SYNC_MODE = "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS"
 
 
 def _parameters(module_name: str, function_name: str) -> list:
@@ -43,6 +45,16 @@ def test_heavy_scenarios_disable_whole_test_timeout_and_light_ones_keep_default(
             assert "cpu_limit" not in names, parameter.id
 
 
-def test_git_sync_interleavings_disable_whole_test_timeout_for_every_test():
-    module = importlib.import_module("agent_toolkit._atk.git_sync_interleaving_test")
+@pytest.mark.parametrize(
+    "module_name",
+    ["agent_toolkit._atk.git_sync_interleaving_test", "agent_toolkit._atk.loop.message_box_interleaving_test"],
+)
+def test_git_sync_interleavings_run_only_when_selected(module_name, monkeypatch):
+    for name in ("agent_toolkit._atk.git_sync_interleaving_test", module_name):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.delenv(_GIT_SYNC_MODE, raising=False)
+    with pytest.raises(pytest.skip.Exception):
+        importlib.import_module(module_name)
+    monkeypatch.setenv(_GIT_SYNC_MODE, "all")
+    module = importlib.import_module(module_name)
     assert _TIMEOUT in module.pytestmark and _CPU_LIMIT in module.pytestmark

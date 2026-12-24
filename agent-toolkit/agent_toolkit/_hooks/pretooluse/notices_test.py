@@ -1,8 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/pretooluse/notices.py のテスト。
-
-資料配送を対象外の境界へ差し替え、公開hookのexit code・stderr・stdoutを検証する。
-"""
-
 import pathlib
 
 import pytest
@@ -20,15 +15,12 @@ from agent_toolkit._testing.pretooluse_support import (
 
 @pytest.fixture(autouse=True)
 def _existing_work_contract(tmp_path, monkeypatch):
-    """編集固有の通知を、作業契約を作成済みの状態で検証する。"""
     path = tmp_path / "work-contract.md"
     path.write_text("目的: 編集通知の検証\n", encoding="utf-8")
     monkeypatch.setattr(work_contract, "record_path", lambda *_args, **_kwargs: path)
 
 
 class TestCodexApplyPatchEditChecks:
-    """Codexの`apply_patch`入力に対するホスト共通の編集内容の判定。"""
-
     @staticmethod
     def _ready_env(tmp_path: pathlib.Path) -> dict[str, str]:
         _write_session_state(tmp_path, "codex-edit", {})

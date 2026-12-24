@@ -1,10 +1,5 @@
-"""同じ従量課金のアカウント名を設定した他端末の、今週の自端末分の使用額と週次上限を集める。
-
-他端末の値は、利用枠の画面が端末ごとの値を読むのと同じ`atk config snapshot --read-only`をSSHで実行して得る。
-接続先の値は接続先自身の使用額だけを使い、接続先が合算した値は使わない。合算を重ねて数えないためである。
-取得に成功した値は取得時刻とともに状態ディレクトリへ保存し、取得できない間は最後に取得できた値で合算する。
-使用額の算出と同じ間隔（`payg_budget.SPEND_CACHE_SECONDS`）で結果を再利用し、判定のたびにSSHを繰り返さない。
-pyfltr: allow-comment
+"""接続先の値は接続先自身の使用額だけを使い、接続先が合算した値は使わない。
+合算を重ねて数えないためである。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -45,7 +40,6 @@ def _read_store() -> dict[str, Any] | None:
 
 
 def stored_peers(engine: str, account: str, week_start: str) -> dict[str, payg_budget.PeerUsage]:
-    """最後に取得できた同じアカウント名の端末の値を、今週分だけ返す。 pyfltr: allow-comment"""
     accounts = (_read_store() or {}).get(engine)
     entries = accounts.get(account) if isinstance(accounts, dict) else None
     peers: dict[str, payg_budget.PeerUsage] = {}
@@ -100,12 +94,6 @@ def _save(
     fetched: list[payg_budget.PeerUsage],
     left: tuple[tuple[str, float], ...],
 ) -> None:
-    """取得できた値を保存し、別のアカウント名へ移った端末の値を移った記録へ置き換える。
-
-    並行する照会は取得の順と保存の順が逆になり得るため、保存済みの記録より新しい観測だけを書く。
-    移った記録（`left_at`）も観測時刻を持ち、それより古い取得で値を戻さない。
-    pyfltr: allow-comment
-    """
     if not fetched and not left:
         return
     path = store_path()
@@ -147,8 +135,8 @@ def _save(
 
 
 def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_budget.PeerUsage | float:
-    """同じアカウント名の端末の値を返す。別のアカウント名の端末は、その観測時刻を返す。 pyfltr: allow-comment"""
-    # pyfltr: allow-comment SSH先の設定の取得処理は設定の解決から循環して読み込まれるため、使うときに読み込む。
+    # SSH先の設定の取得処理は設定の解決から循環して読み込まれるため、使うときに読み込む。
+    # pyfltr: allow-comment(判断の理由)
     from agent_toolkit._atk.ssh import config_access  # noqa: PLC0415
 
     snapshot, _runner = config_access.remote_snapshot(host, read_only=True)
@@ -178,11 +166,6 @@ def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_b
 def peer_usage(
     engine: str, account: str, week_start: str, hosts: tuple[str, ...], *, refresh: bool = False
 ) -> tuple[list[payg_budget.PeerUsage], tuple[str, ...]]:
-    """同じアカウント名の端末の値と、一度も取得できていない端末を返す。
-
-    今回取得できなかった端末は、保存済みの今週の値があれば`stale`の値として返す。
-    pyfltr: allow-comment
-    """
     key = (engine, account, week_start, hosts)
     current = time.monotonic()
     with _cache_lock:
@@ -193,8 +176,7 @@ def peer_usage(
     left: list[tuple[str, float]] = []
     failures: list[str] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(hosts))) as pool:
-        # `atk serve`の集約したSSH接続はアプリの文脈から選ぶ。  # pyfltr: allow-comment
-        # 文脈を引き継がないと、取得のたびに新しいSSH接続を作る。  # pyfltr: allow-comment
+        # 文脈を引き継がないと、取得のたびに新しいSSH接続を作る。 pyfltr: allow-comment(判断の理由)
         futures = {
             host: pool.submit(contextvars.copy_context().run, _peer_usage, host, engine, account, week_start) for host in hosts
         }
@@ -208,7 +190,6 @@ def peer_usage(
                     fetched.append(peer)
                 else:
                     left.append((host, peer))
-    # pyfltr: allow-comment 保存できなくても今回取得できた値で判定できるため、判定は止めない。次の取得で保存し直す。
     with contextlib.suppress(OSError, ValueError, sqlite3.Error):
         _save(engine, account, week_start, fetched, tuple(left))
     stored = stored_peers(engine, account, week_start) if failures else {}
@@ -222,7 +203,6 @@ def peer_usage(
 def shared_status(
     status: payg_budget.PaygBudgetStatus, hosts: tuple[str, ...], *, refresh: bool = False
 ) -> payg_budget.PaygBudgetStatus:
-    """アカウント名を設定した判定へ、同じ名前の端末の使用額と週次上限を合わせる。 pyfltr: allow-comment"""
     if not status.account or status.budget_usd == 0.0:
         return status
     peers = []

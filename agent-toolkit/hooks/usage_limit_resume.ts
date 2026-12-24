@@ -4,7 +4,7 @@ import { formatDisplayTime } from "./display_time.ts";
 import { pluginLaunchRoot } from "./plugin_launch.ts";
 import { exitStatePath } from "./session_exit.ts";
 
-// Python側のclaude_usage_limit.RECHECK_SECONDSと同じ再確認間隔を使う。
+// Python側の`claude_usage_limit.RECHECK_SECONDS`と同じ再確認間隔を使う。 pyfltr: allow-comment(連動先)
 const RECHECK_MS = 300_000;
 const SERVER_RETRY_MS = [60_000, 300_000, 900_000];
 const REQUEST_POLL_MS = 250;
@@ -24,7 +24,6 @@ function maximumWindow(windows: SessionRateLimit[]): SessionRateLimit | undefine
       maximum === undefined || window.percentUsed > maximum.percentUsed ? window : maximum, undefined);
 }
 
-// 委譲先の判定はregister.tsのsession.startが初期化する。環境変数の所有者を同じ初期化処理で設定する。
 export function register(on: On, session: { delegated: boolean }): void {
   const state: Reservation = { turnsStarted: 0, generation: 0, serverRetries: 0, stopped: false };
 
@@ -39,18 +38,17 @@ export function register(on: On, session: { delegated: boolean }): void {
     return next(e);
   });
 
-  // session_exit.tsのmatcherなしの登録と区別する。全turnのIDを受け取り、agentIdは本文で除外する。
   on("turn.complete", { turnId: /^/ }, async ($, e, next) => {
     const turn = state.turnsStarted;
     const identity = mainTurn;
     const result = await next(e);
     if (session.delegated || e.agentId !== undefined || (identity !== undefined && identity.id !== e.turnId)) return result;
-    // run-skillが旧プロセスの終了後に接続を選ぶため、ホスト内の予約を重ねない。 pyfltr: allow-comment
     if (await $.env.get("AGENT_TOOLKIT_RUN_SKILL_ID")) return result;
     const sessionId = await $.session.id();
     const configured = await $.env.get("CLAUDE_CONFIG_DIR");
     const home = (await $.env.get("HOME")) || (await $.env.get("USERPROFILE"));
-    // 要求はプロンプトIDごとのファイルにし、このターンの分だけを消費する。旧ターンの要求が遅れて届いても新しいターンで消費しない。 pyfltr: allow-comment
+    // 要求はプロンプトIDごとのファイルにし、このターンの分だけを消費する。旧ターンの要求が遅れて届いても新しいターンで消費しない。
+    // pyfltr: allow-comment(判断の理由)
     const promptId = await identity?.promptId;
     const ratePath = promptId === undefined ? undefined : exitStatePath(sessionId, configured, home, "rate-limit", promptId);
     const serverPath = promptId === undefined ? undefined : exitStatePath(sessionId, configured, home, "server-error", promptId);
@@ -71,7 +69,6 @@ export function register(on: On, session: { delegated: boolean }): void {
       } else if (serverRequested) {
         await schedule($, state, "server-error");
       } else if (e.reason === "error" && serverPath !== undefined && attempt < REQUEST_POLL_COUNT) {
-        // StopFailureのコマンドhookがturn.completeより後に書く場合がある。 pyfltr: allow-comment
         state.timer = $.clock.after(REQUEST_POLL_MS * 2 ** attempt, async () => {
           if (turn !== state.turnsStarted) return;
           state.timer = undefined;
@@ -112,7 +109,6 @@ function cancel($: EngineInterface, state: Reservation): void {
   $.ui.status(undefined);
 }
 
-// TZ環境変数がIANA名なら表示に使い、無いか解釈できなければmodランタイムのローカル時刻にする。 pyfltr: allow-comment
 async function statusTimeZone($: EngineInterface): Promise<string | undefined> {
   const zone = (await $.env.get("TZ")) || undefined;
   if (zone === undefined) return undefined;

@@ -5,7 +5,7 @@
 生存を確かめられた委譲元を持つ担当、処理中のAWIを着手した会話、待機中のオーケストレーター、未完了のrun-skillは回収しない。
 稼働中の担当の依頼、レーンの記録と報告、終わっていないWIが参照する領域も、後任が引き継ぎ記録や証拠を読むため回収しない。
 持ち主を登録簿から引けない作業契約は、起動の途中の担当が使っている場合があるため、早期に回収せず7日の期限に従わせる。
-pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -62,7 +62,6 @@ def _root_process_alive(session_id: str | None) -> bool | None:
 
 
 def session_finished(area: pathlib.Path, recorded: SessionAreas, registered: SessionAreas) -> tuple[bool, bool]:
-    """会話の終了を確かめられたかと、その判定が登録簿によるかを返す。  pyfltr: allow-comment"""
     session_id = registered().get(area)
     if session_id is not None:
         phase = session_registry.resolve_conversation(session_id).phase
@@ -99,10 +98,6 @@ def _ancestor_alive(session_id: str, entries: Mapping[str, registry_index.Entry]
 
 
 def _wi_records(notes: pathlib.Path) -> tuple[set[str], list[str]]:
-    """processingのWIの所有が指す会話IDと、終わっていないWIの全文を返す。
-
-    読めなければ`OSError`か`ValueError`を送出する。  pyfltr: allow-comment
-    """
     try:
         notes.stat()
     except FileNotFoundError:
@@ -124,17 +119,12 @@ def _wi_records(notes: pathlib.Path) -> tuple[set[str], list[str]]:
 
 
 def processing_sessions(notes: pathlib.Path) -> set[str]:
-    """processingのWIの所有（`owner`と旧版の`lease`）が指す会話IDを返す。
-
-    読めなければ`OSError`か`ValueError`を送出する。  pyfltr: allow-comment
-    """
     return _wi_records(notes)[0]
 
 
 def _state_and_owner(text: str) -> tuple[str | None, str | None]:
-    """frontmatterの`state`と、所有（`owner`か旧版の`lease`）の`session`を行から読む。  pyfltr: allow-comment
-
-    YAMLの解析器は`update-dotfiles`など掃引を呼ぶ起動部分の依存にないため、書き手（`atk wi start-processing`）の形だけを読む。
+    """YAMLの解析器は`update-dotfiles`など掃引を呼ぶ起動部分の依存にないため、書き手（`atk wi start-processing`
+    ）の形だけを読む。 pyfltr: allow-comment(判断の理由)
     """
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
@@ -162,7 +152,6 @@ def _areas_for_sessions(sessions: set[str]) -> set[pathlib.Path]:
 
 
 def _strings(value: object) -> list[str]:
-    """記録の全ての文字列。本文の欄は記録の状態ごとに置き場所が違うため、欄の名前で選ばない。  pyfltr: allow-comment"""
     if isinstance(value, str):
         return [value]
     if isinstance(value, Mapping):
@@ -186,18 +175,14 @@ _FOLLOWED_SUFFIXES = frozenset({".json", ".md", ".txt"})
 
 
 def _referenced_areas(texts: Iterable[str], temp_root: pathlib.Path) -> set[pathlib.Path]:
-    """本文が絶対パスで参照する一時領域と、参照先の文書がさらに参照する領域を返す。
-
-    後任への引き継ぎ記録は前任の証拠の領域を指すため、参照先の文書もたどる。
-    文書を読めなければ`OSError`を送出する。  pyfltr: allow-comment
-    """
-    # 一時領域の中に同名のルートを作る試験があるため、重なる一致も拾う。  # pyfltr: allow-comment
+    """後任への引き継ぎ記録は前任の証拠の領域を指すため、参照先の文書もたどる。 pyfltr: allow-comment(判断の理由)"""
+    # 一時領域の中に同名のルートを作る試験があるため、重なる一致も拾う。 pyfltr: allow-comment(判断の理由)
     pattern = re.compile(rf"(?=/{re.escape(temp_root.name)}/([A-Za-z0-9_.-]+)((?:/[A-Za-z0-9_.-]+)*))")
     areas: set[pathlib.Path] = set()
     followed: set[pathlib.Path] = set()
     queue = list(texts)
     while queue:
-        # Windowsのパスは区切りが`\\`で、引用の中では重なる。  # pyfltr: allow-comment
+        # Windowsのパスは区切りが`\\`で、引用の中では重なる。 pyfltr: allow-comment(外部制約)
         for name, rest in pattern.findall(re.sub(r"\\+", "/", queue.pop())):
             if name in {".", ".."}:
                 continue
@@ -213,7 +198,6 @@ def _referenced_areas(texts: Iterable[str], temp_root: pathlib.Path) -> set[path
 
 
 def _record_texts(state_root: pathlib.Path) -> list[str]:
-    """レーンの登録と報告、オーケストレーターの契約と状態の全文。読めなければ`OSError`を送出する。  pyfltr: allow-comment"""
     supervisor = state_root / "process-loop" / "supervisor"
     paths_ = [
         *(state_root / "lanes").glob("*/*.json"),
@@ -231,10 +215,6 @@ def _record_texts(state_root: pathlib.Path) -> list[str]:
 
 
 def protected_state_sessions() -> set[str]:
-    """hook状態を早期回収しない会話（処理中のWIの所有者と、生存する会話から続けられる担当）を返す。
-
-    読めなければ`OSError`か`ValueError`を送出する。  pyfltr: allow-comment
-    """
     entries = registry_index.conversation_entries()
     return processing_sessions(private_notes.default_private_notes()) | {
         session_id for session_id in entries if _ancestor_alive(session_id, entries)
@@ -253,8 +233,6 @@ def _extract_prompts(payload: Mapping[str, object]) -> list[str]:
 
 
 class FinishedSessions:
-    """判定の材料（登録簿、処理中のAWI、自動再開対象の記録）を最初に要るときに1回だけ読む。  pyfltr: allow-comment"""
-
     def __init__(self, recorded: SessionAreas) -> None:
         self._recorded = recorded
         self._loaded = False
@@ -282,7 +260,6 @@ class FinishedSessions:
         try:
             self._entries = registry_index.conversation_entries()
         except OSError, ValueError:
-            # 委譲元を辿れないと、生存する会話が読む委譲先の領域を見分けられないため早期回収を止める。  # pyfltr: allow-comment
             return
         self._registry_ok = True
         self._registered = {creation.session_temp_path(session_id): session_id for session_id in self._entries}
@@ -306,7 +283,6 @@ class FinishedSessions:
             prompts, finished_contracts = self._requests(temp_root, protected_ids, self._leased | protected_areas)
             referenced = _referenced_areas([*wi_texts, *_record_texts(state_paths.state_dir()), *prompts], temp_root)
         except OSError, ValueError:
-            # 参照先を調べ切れないと、後任が読む記録を見分けられないため早期回収を止める。  # pyfltr: allow-comment
             return
         self._protected_areas = protected_areas | referenced
         self._finished_contracts = finished_contracts
@@ -323,7 +299,6 @@ class FinishedSessions:
         )
 
     def reclaim_window(self, area: pathlib.Path) -> tuple[int | None, bool]:
-        """早期回収に当てる秒数（手動1日・自動1時間、対象外はNone）と、登録簿判定かを返す。  pyfltr: allow-comment"""
         self._load()
         if (
             not self._registry_ok
@@ -347,18 +322,12 @@ class FinishedSessions:
         return paths.FINISHED_SESSION_MAX_AGE_SECONDS, by_registry
 
     def reclaimable(self, area: pathlib.Path) -> tuple[bool, bool]:
-        """早期回収の期限を当ててよいかと、領域自身の`.owner-process`を保護から外すかを返す。  pyfltr: allow-comment"""
         window, by_registry = self.reclaim_window(area)
         return window is not None, by_registry
 
     def _requests(
         self, temp_root: pathlib.Path, protected_ids: set[str], protected_areas: set[pathlib.Path]
     ) -> tuple[list[str], set[pathlib.Path]]:
-        """続きのある担当の依頼の本文と、続きのない担当だけが使った作業契約の領域を返す。
-
-        登録から持ち主を引けない作業契約は、起動の途中の担当が使っている場合があるため、どちらにも含めない。
-        pyfltr: allow-comment
-        """
         pending_ids = registry_index.pending_conversations()
         registry_dir = session_registry.registry_directory()
         runner = registry_index.runner_conversations()
@@ -423,7 +392,6 @@ class FinishedSessions:
         return self._reclaimable_batches
 
     def automated_reclaimable(self, child: pathlib.Path, temp_root: pathlib.Path) -> tuple[bool, bool]:
-        """自動起動の領域として1時間の早期回収を当ててよいかと、登録簿判定かを返す。  pyfltr: allow-comment"""
         if child.name.startswith(f"{creation.SESSION_TEMP_PREFIX}-"):
             window, by_registry = self.reclaim_window(child)
             return window == paths.AUTOMATED_SESSION_MAX_AGE_SECONDS, by_registry

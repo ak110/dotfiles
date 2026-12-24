@@ -19,7 +19,7 @@ _PLUGIN_ROOT = pathlib.Path(plugin_environment.__file__).resolve().parents[2]
 
 @pytest.fixture(name="prepared_environment", scope="module")
 def _prepared_environment(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
-    # WindowsのDLL読み込みが260文字のパス上限を超えないよう、短い領域へ準備する。  # pyfltr: allow-comment
+    # WindowsのDLL読み込みが260文字のパス上限を超えないよう、短い領域へ準備する。 pyfltr: allow-comment(外部制約)
     runtime = tmp_path_factory.mktemp("rt")
     uv_cache = isolation.host_package_cache_environ()["UV_CACHE_DIR"]
     with isolation.isolated_development_state(runtime):
@@ -36,7 +36,6 @@ def _prepared_environment(tmp_path_factory: pytest.TempPathFactory) -> dict[str,
 def test_real_distributions_start_together_without_a_resident_service(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prepared_environment: dict[str, str]
 ) -> None:
-    """導入済みの配布物のMCPは、管理サービスを起動せず、確認の接続を閉じるとプロセスを残さない。  pyfltr: allow-comment"""
     for key, value in prepared_environment.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(_warmup, "_STARTUP_TIMEOUT", 120.0)

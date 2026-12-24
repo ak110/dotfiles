@@ -1,7 +1,5 @@
-"""設定ファイルの資格情報を難読化して書いてよいかを、旧版の読み手が残っていないかで決める。  pyfltr: allow-comment
-
-難読化した値を読めない旧版のコードは、稼働中の旧版の管理サービスと、使用中の旧版の配布物の複製から
-起動した`apiKeyHelper`が設定ファイルを直接読む。どちらかが残る間は平文で書き、両方がなくなってから難読化する。
+"""難読化した値を読めない旧版のコードは、稼働中の旧版の管理サービスと、使用中の旧版の配布物の複製から起動した
+`apiKeyHelper`が設定ファイルを直接読む。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -24,7 +22,6 @@ def _reads_obfuscated(version: object) -> bool:
 
 
 def _registry_directories() -> list[pathlib.Path]:
-    # process-loopが使う隔離領域とWindowsの権限別の領域も、同じ設定ファイルを読む。  pyfltr: allow-comment
     services = state_paths.state_dir() / "services"
     return sorted(path.parent for path in services.glob("agents-server*/generations.json"))
 
@@ -54,7 +51,6 @@ def _legacy_plugin_copy_in_use() -> bool:
 
 
 def ready() -> bool:
-    """旧版の読み手が残っていないと確かめられたときだけ真を返す。判定できないときは偽を返す。  pyfltr: allow-comment"""
     try:
         return not _legacy_generation_running() and not _legacy_plugin_copy_in_use()
     except OSError, ValueError, KeyError, TypeError:

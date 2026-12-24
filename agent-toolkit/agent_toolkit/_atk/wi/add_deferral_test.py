@@ -1,8 +1,3 @@
-"""`atk wi add`・`atk wi edit`が示す先送りの候補（`情報:`の行）の試験。
-
-候補の行は、過去に投入前レビューを合格したAWIの本文から抜き出した実例（先送り14行、処理へ残してよい記述4行）で組み立てる。
-"""
-
 import pathlib
 import subprocess
 
@@ -224,7 +219,6 @@ def test_settled_records_and_questions_are_not_candidates(line: str) -> None:
     assert add_reports.deferral_candidates(f"# AWI\n\n{line}\n") == []
 
 
-# `20261207-195607-001.md`で確認の動詞だけで候補になった5行（処置が確定した記述）。  # pyfltr: allow-comment
 _SETTLED_LINES = [
     "- 現行の「メインは、ユーザー向けの発話へ識別子と原文を行頭に保って書き写し、確かめていない主張は委譲先からの"
     "未検証の報告と分かる形にする（書式はreport-to-userスキルの「作業中の改善点の報告」）。」を、次の趣旨に置き換える。",
@@ -252,7 +246,6 @@ def test_confirmation_verb_alone_is_not_a_candidate(line: str) -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        # `20261129-023714-002.md`が根拠に挙げた先送り  # pyfltr: allow-comment
         "この方針が検討されたかを処理時に確かめる",
         "手順は未確認であり、処理時に確かめ、複製するなら同じ入口で扱う",
         "経路の有無は未確認であり、処理の最初に確かめる",

@@ -1,5 +1,3 @@
-"""試験の終了時に残った通信の差し替えが、次の試験を失敗させないことを実ブラウザーで確かめる。  pyfltr: allow-comment"""
-
 import asyncio
 
 import playwright.async_api

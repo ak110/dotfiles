@@ -2,7 +2,7 @@
 
 2026年12月24日に、中身が分かる名前へ改めた。改名の前に始まった会話は古い役割文書を読んだまま続き、
 過去の会話の記録にも古い名前が残るため、入力でも返却でも両方を読む。
-pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -31,11 +31,8 @@ def other_name(name: str) -> str | None:
 
 
 def with_accepted_names(params: Mapping[str, str], accepted: Collection[str]) -> dict[str, str]:
-    """入力名を、役割文書が宣言する側の名前へそろえる。
-
-    役割文書は改名の前と後のどちらもありうるため、宣言にある方を選ぶ。どちらも宣言にない名前は変えない。
-    同じ項目を両方の名前で渡した時は、値が同じなら1つにまとめ、違えばどちらが正しいか決められないため拒否する。
-    pyfltr: allow-comment
+    """役割文書は改名の前と後のどちらもありうるため、宣言にある方の名前を選ぶ。
+    両方の名前で違う値を渡されると、どちらが正しいか決められないため拒否する。 pyfltr: allow-comment(判断の理由)
     """
     result: dict[str, str] = {}
     source: dict[str, str] = {}
@@ -53,12 +50,10 @@ def with_accepted_names(params: Mapping[str, str], accepted: Collection[str]) ->
 
 
 def value(params: Mapping[str, str], name: str) -> str | None:
-    """今の名前で項目を読む。改名前の役割文書で受け取った入力なら、古い名前から読む。  pyfltr: allow-comment"""
     return params.get(name, params.get(FORMER_NAMES.get(name, name)))
 
 
 def labeled_value(lines: Sequence[str], labels: Collection[str]) -> str | None:
-    """`<見出し>: <値>`の行の値を返す。値が違う行が複数あれば、決められないためNoneを返す。  pyfltr: allow-comment"""
     prefixes = tuple(f"{label}: " for label in labels)
     values = {line.partition(": ")[2].strip() for line in lines if line.startswith(prefixes)}
     return values.pop() if len(values) == 1 else None

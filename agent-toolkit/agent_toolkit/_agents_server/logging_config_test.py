@@ -16,10 +16,6 @@ def test_configure_logging_reuses_handlers_and_rotation(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """設定を繰り返しても同じ保存先へログを一度だけ記録する。
-
-    loggerのhandlerの退避と回収は`pytest_plugin`の自動fixtureが行い、試験は空のhandler一覧から始まる。
-    """
     logger = logging.getLogger("agent-toolkit.agents-server")
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     first = logging_config.configure_logging()

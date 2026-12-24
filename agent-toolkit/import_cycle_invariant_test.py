@@ -1,5 +1,3 @@
-"""agent_toolkitの起動時のモジュール依存を非循環に保つ。"""
-
 from __future__ import annotations
 
 import ast
@@ -55,7 +53,6 @@ def _source_tree(source: bytes, filename: str) -> ast.Module:
             ):
                 return tree
 
-    # モジュール直下の定義は直前の複合文の節にならないため、その手前までに再束縛が残る。 pyfltr: allow-comment
     definition = _NEXT_DEFINITION.search(source, end + 1) if end >= 0 else None
     if definition:
         try:
@@ -132,7 +129,6 @@ def _eager_imports(node: ast.AST, bindings: dict[str, str]) -> Iterator[ast.Impo
         for statement in node.body:
             yield from _eager_imports(statement, bindings)
         return
-    # 型検査ガードの名前を別の値へ束縛し直しうる文は、その名前をガードとみなさない（安全側に倒す）。
     if bindings:
         for name in _rebound_names(node) & bindings.keys():
             del bindings[name]

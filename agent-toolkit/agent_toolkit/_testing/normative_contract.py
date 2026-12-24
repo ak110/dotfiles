@@ -22,11 +22,6 @@ def read_table_rows(text: str) -> list[tuple[str, str]]:
 
 
 def read_trigger_rows(text: str) -> list[tuple[str, str]]:
-    """読込表の行と、読む時機と資料のパスを1行に書いた箇条を、（条件, 資料）の組で返す。  pyfltr: allow-comment
-
-    箇条は資料のパスを持つ行だけを対象にし、条件は最初の資料のパスより前の文（末尾の助詞と読点を除く）とする。
-    資料の欄には箇条の本文全体を返す。
-    """
     rows = read_table_rows(text)
     for line in text.splitlines():
         item = _LIST_ITEM.match(line)
@@ -50,12 +45,6 @@ def resolve_reference(reference: str, source: pathlib.Path, plugin_root: pathlib
 
 
 def read_contract(source: pathlib.Path, plugin_root: pathlib.Path, *materials: tuple[str, str]) -> str:
-    """入口の読込表の行または読む時機の箇条が指定の条件で資料を指すことを確かめ、入口と資料の全文を返す。  pyfltr: allow-comment
-
-    資料は`agent-toolkit:<スキル>/<相対パス>`の形で指定し、スキルの移動を参照の一括置換だけで追従できるようにする。
-    呼出側が検証する判断単位を列挙する。参照先の再帰探索や全規範の連結は行わない。
-    節（`#見出し`）を指す参照は資料の全文の経路に数えない。
-    """
     text = source.read_text(encoding="utf-8")
     rows = read_trigger_rows(text)
     bodies = [text]

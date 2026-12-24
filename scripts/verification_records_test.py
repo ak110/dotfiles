@@ -1,5 +1,3 @@
-"""候補のCIと--review-staticの成功記録の保存・照合を実Gitリポジトリで確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -158,7 +156,6 @@ def test_integration_inherits_impact_record_across_clean_non_overlapping_target_
     _stub_precommit_checks(monkeypatch, repo)
     assert pyfltr_precommit.main(["--integration", develop_1]) == 0, capsys.readouterr().err
 
-    # 連続する非重複・手編集なしの取り込みマージでも第一親側をたどって成功記録を引き継ぐ。  # pyfltr: allow-comment
     run_git(repo, "checkout", "develop")
     (repo / "README.md").write_text("# develop advance 2\n", encoding="utf-8")
     develop_2 = commit_all(repo, "develop advance 2")

@@ -93,7 +93,10 @@ atk lane integrate --record <所有登録> --check-only
 実装者と別の担当に、原要求と実物を比べさせる。
 
 ```sh
-atk agents start --arguments '{"cwd":"<作業ツリー>","subagent_md_path":"exec-review","extra_params":{"レビュー基準":"WI","WI記録":"<WIのファイル名（複数は「、」区切り）>","開始時のHEAD":"<完全OID>","対象HEAD":"<完全OID>","検証結果のファイル":"<検証結果の絶対パス>"}}'
+atk agents start --role exec-review -C '<作業ツリー>' \
+  --param レビュー基準=WI --param WI記録='<WIのファイル名（複数は「、」区切り）>' \
+  --param 開始時のHEAD='<完全OID>' --param 対象HEAD='<完全OID>' \
+  --param 検証結果のファイル='<検証結果の絶対パス>'
 atk agents wait
 ```
 
@@ -115,10 +118,10 @@ atk agents wait
    直しが返却の示した前提を変えた時は、変えた前提を同じ担当に伝えて要否を尋ねる。
 
 ```sh
-atk review-table respond <表> --row-id=<N> --decision-file=<採否のファイル>
+atk review-table respond <表> --row-id=<N> --decision=採用
 atk review-table respond <表> --row-id=<N> --response-file=<応答のファイル>
 atk review-table respond <表> --row-id=<N> --no-response-reason-file=<不採用・移管の理由のファイル>
-atk agents send-message --arguments '{"session_id":"<レビュー担当>","instruction":"再レビューせよ","extra_params":{"round":"<今回の回数>","対象HEAD":"<完全OID>"}}'
+atk agents send-message '<レビュー担当>' --instruction 再レビューせよ --param round='<今回の回数>' --param 対象HEAD='<完全OID>'
 ```
 
 統合先を取り込んだだけなら再レビューしない。
@@ -128,9 +131,10 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 <!-- references:review-response:start -->
 <!-- 生成元: agent-toolkit/skills/exec-review/references/fix.md「採否と応答の記録」。手動編集しない。 -->
 `atk review-table show <表> --round <N>`の`row-id`ごとに、修正の前に採否を記録する。
-採否のファイルは`採否: <採用|不採用|移管>`を1行とし、理由を別の行に書く。
-採用した指摘の応答には`採用する修正範囲:`と`検収結果: <修正後の短縮OID> <コマンドと結果>`を書く。
-不採用・移管の理由には`根拠の所在:`と`判断主体:`、移管ではさらに`移管先: <WI>`を書く。
+採否は`--decision=<採用|不採用|移管>`で指定し、理由を残す時は`--decision-file`のファイルに書く。
+採用した指摘の応答には、直した範囲、修正後の短縮OID、検証のコマンドと結果を書く。
+不採用・移管の理由は`--no-response-reason-file`のファイルに、根拠の所在と一緒に書き、移管では移管先のWIのファイル名も書く。
+レビュー担当の前提の誤りを理由に不採用とする時は、同じファイルに`判断主体: レビュー担当`の行を足す（集計で、指摘の誤りとほかの見送りを分けるため）。
 同じ論点の指摘が2回出たら、部分的な修正を重ねずに方式を見直し、その結論と理由を書く。
 <!-- references:review-response:end -->
 

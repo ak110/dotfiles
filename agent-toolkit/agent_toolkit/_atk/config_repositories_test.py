@@ -164,7 +164,6 @@ def test_repair_missing_process_loop_path(tmp_path: pathlib.Path, capsys: pytest
     ],
 )
 def test_reject_invalid_attributes(item: dict, tmp_path: pathlib.Path) -> None:
-    """専用操作と同じ検証を全体setに適用し、失敗時には保存しない。"""
     assert _main(tmp_path, "config", "set", "repositories", json.dumps({"example.test/team/repo": item})) == 2
     assert not config_settings.config_file_path().exists()
 

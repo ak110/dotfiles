@@ -1,5 +1,3 @@
-"""同じ働きの操作（戻る・閉じる・コピー・URL・確認）が、どの画面でも同じ動きをする。  pyfltr: allow-comment"""
-
 import json
 import pathlib
 
@@ -45,14 +43,12 @@ async def test_back_and_cancel_treat_the_create_dialog_like_escape(screen_harnes
     await opener.click()
     await expect(dialog).to_be_visible()
 
-    # pyfltr: allow-comment 入力がなければ、戻ると閉じて前の画面を操作できる。
     await page.go_back()
     await expect(page.locator("#screen-settings")).to_be_visible()
     await expect(dialog).to_be_hidden()
     await navigation.get_by_role("link", name="ワークアイテム").click()
     await expect(page.locator("#screen-wi")).to_be_visible()
 
-    # pyfltr: allow-comment 書きかけがあっても戻れ、開き直すと続きから書ける。
     await opener.click()
     content = dialog.locator("#create-content")
     await content.fill("書きかけ")
@@ -102,7 +98,6 @@ async def test_agent_name_opens_the_session_without_reloading(
         await page.locator("#agents-hosts").get_by_role("link", name="claude", exact=True).click()
         await expect(page.locator("#screen-sessions").get_by_text("Claudeの発話", exact=True).first).to_be_visible()
         assert await _is_same_document(page)
-        # pyfltr: allow-comment 一覧の項目はリンクなので、新しいタブでも同じ会話を開ける。
         item = page.locator('#sessions .session-item[aria-current="true"]')
         async with page.context.expect_page() as opened:
             await item.click(modifiers=["ControlOrMeta"])
@@ -135,7 +130,6 @@ async def test_group_heading_text_is_vertically_centered(browser_harness: _Brows
 async def test_user_instructions_appear_as_user_utterances_in_the_log(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """伝言に埋もれたユーザーの指示を、注記を除いた本文だけの発話で、自動挿入の行の直前に出す。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     record = tmp_path / "claude" / "projects" / "-orchestrator" / f"{_SESSIONS[-1]}.jsonl"
     lines = [

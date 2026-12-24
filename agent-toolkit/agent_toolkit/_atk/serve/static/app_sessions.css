@@ -1,8 +1,4 @@
-/* セッションの画面。記録の一覧の行（木）・サブエージェントの行・補足・読む操作の帯は部品（app_ui.css）で間隔を持ち、 pyfltr: allow-comment
-   画面の側は格子の配置・表示の切替・色だけを書く。発話の一覧は共有の部品（app_events.css）で描く。 */
 @layer components {
-/* 記録の一覧の行（木）。 pyfltr: allow-comment
-   字下げは行の深さ（data-depth）から部品（ui-indent）が決める。 */
 .session-tree-row {
   display: flex;
   align-items: stretch;
@@ -26,7 +22,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
 }
-/* 題は項目の外の見出し（pane-item-head）として、項目と同じ字下げで置く。 pyfltr: allow-comment */
 .session-tree-row > .session-cwd {
   grid-column: 1;
   white-space: normal;
@@ -42,8 +37,6 @@
   color: var(--color-warning);
   font-size: var(--font-size-small);
 }
-/* pyfltr: allow-comment 一覧の行は計画の一覧と同じく、1段目に題名、2段目にホストと、その直後に日時を置く。
-   右端の展開ボタンの列で日時の右端が画面ごとにずれないよう、右寄せにはしない。 */
 .session-tree-row[data-compact="true"] .session-item .session-directory {
   direction: rtl;
   text-align: left;
@@ -60,7 +53,6 @@
   text-overflow: ellipsis;
 }
 .session-tree-row[data-compact="true"] .session-open-action { display: none; }
-/* pyfltr: allow-comment 題名をリンクとして項目の外に置く行も、他の行と同じ2段・同じ高さに組む。 */
 .session-tree-row[data-compact="true"] > .session-cwd {
   box-sizing: border-box;
   block-size: calc(var(--space-2) + 1lh);
@@ -70,26 +62,18 @@
 }
 .session-tree-row[data-compact="true"]:has(> .session-cwd) > .session-item { min-block-size: 0; }
 
-/* 記録の補足（作業ディレクトリ・コストなど）は「·」で区切って並べる（ui-separated）。 pyfltr: allow-comment */
 .session-detail-meta { overflow-wrap: anywhere; }
 
-/* 読む操作の帯（ui-toolbarのui-split。記録内検索・発話の移動・表示の切替・先頭へ末尾へ）。 pyfltr: allow-comment
-   狭い幅で折り返した行は、見出しの操作群と同じく行頭から並べる（data-narrow-start）。 */
-/* 一致の件数と前後の移動（ui-cluster）は折り返しで離さず、1つの塊として操作群に並べる。 pyfltr: allow-comment */
-.reading-matches {
-  display: inline-flex;
-  flex: none;
-  flex-wrap: nowrap;
-}
+/* 一致の件数と前後の移動（ui-cluster）は、検索語を入れても上の操作が動かないよう、帯の下の行（ui-toolbarの
+   data-continued）に置く。 pyfltr: allow-comment(判断の理由) */
 
 .subagents > summary {
   min-block-size: var(--control-height);
   align-content: center;
   color: var(--color-secondary-text);
-  font-size: var(--font-size-secondary);
+  font-size: var(--font-size-base);
   cursor: pointer;
 }
-/* サブエージェントの行（ui-barの余白・ui-rowの間隔）。起動の深さだけ行の余白の後ろから字下げする（ui-indent）。 pyfltr: allow-comment */
 .subagent-item {
   display: flex;
   align-items: baseline;
@@ -169,8 +153,6 @@
   flex: 1 1 20ch;
   min-inline-size: 0;
 }
-.reading-tools > .reading-search:has(output:not(:empty)) { flex-basis: min(100%, 20rem); }
-/* pyfltr: allow-comment 狭い幅でも、記録内検索と発話の移動を1段に並べる。 */
 @media (width <= 38rem) {
   .reading-tools > .reading-search { flex-basis: 8rem; }
 }
@@ -178,13 +160,11 @@
   flex: 1 1 10ch;
   min-inline-size: 0;
 }
-.reading-search:has(output:not(:empty)) input { min-inline-size: min(100%, 11ch); }
 .reading-matches:has(output:empty) { display: none; }
-.reading-search .browse-icon-action { min-inline-size: var(--control-height); }
-.reading-search output, .reading-filter, .reading-navigation { white-space: nowrap; }
+.reading-matches .browse-icon-action { min-inline-size: var(--control-height); }
+.reading-matches output, .reading-filter, .reading-navigation { white-space: nowrap; }
 .reading-navigation .app-icon { transform: rotate(90deg); }
 .session-search-count { font-variant-numeric: tabular-nums; }
-/* pyfltr: allow-comment 詳細だけを表示する幅では題名と一覧へ戻る操作を1行目に置き、補足を全幅の2行目に回す。 */
 @media (width <= 48rem) {
   .session-origin:not(:empty) { display: inline; }
   .sessions-screen .session-heading { display: contents; }

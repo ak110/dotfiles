@@ -1,5 +1,3 @@
-"""繰り返す更新失敗を、利用可能なWIキューへ重複なく記録する。"""
-
 import hashlib
 import html
 import json
@@ -18,8 +16,6 @@ from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redac
 
 @dataclass(frozen=True)
 class BootstrapFailure:
-    """起動前の段が通知する失敗と、明細の保存結果。"""
-
     title: str
     detail: str
     saved: bool = False
@@ -99,7 +95,6 @@ def advance_state(
 
 
 def report(failures: list[tuple[str, str]], state: pathlib.Path, root: pathlib.Path) -> None:
-    """同じ失敗が3回続いた場合だけ起票する。起票不能のホストでは更新を妨げない。"""
     try:
         state.parent.mkdir(parents=True, exist_ok=True)
         with filelock.FileLock(str(state.with_suffix(".lock")), timeout=1):

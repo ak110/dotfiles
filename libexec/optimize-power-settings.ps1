@@ -47,7 +47,6 @@ function Get-RegistryValue {
         [Parameter(Mandatory = $true)] [string]$Path,
         [Parameter(Mandatory = $true)] [string]$Name
     )
-    # 値がなければ何も返さない。結果の属性を直接読むと、StrictModeでは値のない機器で例外になる。  pyfltr: allow-comment
     Get-ItemProperty -Path $Path -Name $Name -ErrorAction SilentlyContinue | Select-Object -ExpandProperty $Name
 }
 
@@ -70,7 +69,8 @@ function Disable-FastStartup {
 function Get-UsbSelectiveSuspendIndex {
     $subgroup = '2a737441-1930-4402-8d77-b2bebba308a3'
     $setting = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
-    # Windows PowerShell 5.1ではStopのまま標準エラーをリダイレクトすると最初の1行で止まるため、呼び出しの範囲だけContinueにする。  pyfltr: allow-comment
+    # Windows PowerShell 5.1ではStopのまま標準エラーをリダイレクトすると最初の1行で止まるため、呼び出しの範囲だけContinueにする。
+    # pyfltr: allow-comment(外部制約)
     $output = & { $ErrorActionPreference = 'Continue'; & powercfg /query SCHEME_CURRENT $subgroup $setting 2>&1 | Out-String }
     if ($LASTEXITCODE -ne 0) {
         throw ("powercfg /query が失敗しました (exit={0})。次の操作: 管理者権限の端末でpowercfg /queryを実行してエラーを確認し、optimize-power-settingsを再実行してください。" -f $LASTEXITCODE)

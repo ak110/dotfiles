@@ -1,7 +1,5 @@
-"""`~/.codex/`配下にdotfiles固有スキル・参照文書・agent-toolkit補助資料へのリンクを生成する。
-
-chezmoiの`symlink_`はWindowsで`CreateSymbolicLinkW`の特権不足により失敗するため採用しない。
-Linux/macOSではシンボリックリンクを、Windowsではディレクトリジャンクションを生成する。
+"""chezmoiの`symlink_`はWindowsで`CreateSymbolicLinkW`の特権不足により失敗するため採用しない。
+pyfltr: allow-comment(外部制約)
 """
 
 import logging
@@ -16,8 +14,6 @@ logger = logging.getLogger(__name__)
 
 CODEX_HOME = Path.home() / ".codex"
 
-# 配布先（`~/.codex/`起点）→配布元（dotfilesルート起点）のマップ。
-# 配布先はすべてディレクトリで、Windowsではディレクトリジャンクションで実現する。
 _LINKS: dict[str, str] = {
     "skills/apply-followup-ledger": ".chezmoi-source/dot_claude/skills/apply-followup-ledger",
     "skills/operate-ak110-projects": ".chezmoi-source/dot_claude/skills/operate-ak110-projects",
@@ -26,7 +22,6 @@ _LINKS: dict[str, str] = {
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """`~/.codex/`配下のリンクを冪等に生成する。リンクを作成できない場合は失敗と数える。"""
     dotfiles_root = common.find_dotfiles_root()
     if dotfiles_root is None:
         logger.info(
@@ -80,8 +75,6 @@ def _process_link(dest: Path, target: Path) -> bool:
 
 
 def sync_directory_link(dest: Path, target: Path) -> bool:
-    """ディレクトリリンクを期待する参照先へ収束させる。"""
-
     if common.is_link_like(dest):
         stored = dest.readlink()
         stored = stored if stored.is_absolute() else dest.parent / stored
@@ -99,7 +92,6 @@ def sync_directory_link(dest: Path, target: Path) -> bool:
 
 
 def _normalized_link_path(path: Path) -> str:
-    """参照先へアクセスせず、リンクに格納された絶対パスを比較する。"""
     value = os.path.abspath(path)
     if sys.platform == "win32":
         if value.startswith("\\\\?\\UNC\\"):

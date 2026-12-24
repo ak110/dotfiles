@@ -23,7 +23,6 @@ from agent_toolkit._common import shell_cwd
     ],
 )
 def test_invocation_cwds_preserve_shell_scope(tmp_path: pathlib.Path, command: str, expected: str | None) -> None:
-    """シェルの子環境から移動を持ち越さず、不明の位置から相対パスを推定しない。"""
     base = tmp_path / "base"
     next_dir = tmp_path / "next"
     source = command.format(next=shlex.quote(next_dir.as_posix()))

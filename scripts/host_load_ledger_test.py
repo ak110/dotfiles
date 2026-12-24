@@ -52,7 +52,6 @@ sys.stdin.read()
         keys = [key for key in ledger.own if any(marker in command for command in ledger.chain(key))]
         counted = sum(ledger.own[key] + ledger.unseen[key] for key in keys) / host_load_ledger._TICKS
         child.stdin.close()
-    # 起動から最初の標本までの使用と、1/100秒単位の切り捨てだけを許す。  pyfltr: allow-comment
     assert counted == pytest.approx(used, abs=0.25)
 
 
@@ -62,7 +61,6 @@ def test_child_reaped_during_a_scan_is_not_counted_as_unseen(monkeypatch: pytest
         return host_load_ledger._Process(1, parent, 3000 if parent else 0, children)
 
     alive = {1: process(0), 2: process(1)}
-    # 親を先に読むと子の消滅だけが、子を先に読むと親の増加だけが、先の標本に現れる。  pyfltr: allow-comment
     torn = {1: process(0)} if parent_first else {1: process(0, 3000), 2: process(1)}
     reaped = {1: process(0, 3000)}
     short_child = {1: process(0, 3007)}
@@ -77,7 +75,6 @@ def test_child_reaped_during_a_scan_is_not_counted_as_unseen(monkeypatch: pytest
 def test_orphan_reaped_by_systemd_is_not_counted_as_unseen(monkeypatch: pytest.MonkeyPatch) -> None:
     init = host_load_ledger._Process(1, 0, 0, 0)
     alive = {1: init, 2: host_load_ledger._Process(1, 1, 5, 0), 3: host_load_ledger._Process(1, 2, 3000, 0)}
-    # 親2と子3が同じ標本の間に終わり、孤児の3を1が回収した。  pyfltr: allow-comment
     scans = iter([alive, {1: host_load_ledger._Process(1, 0, 0, 3005)}, {1: host_load_ledger._Process(1, 0, 0, 6005)}])
     monkeypatch.setattr(host_load_ledger.Ledger, "_scan", lambda _self: next(scans))
     ledger = host_load_ledger.Ledger()

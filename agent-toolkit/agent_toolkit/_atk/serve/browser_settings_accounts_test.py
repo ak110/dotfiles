@@ -1,5 +1,3 @@
-"""従量課金のアカウント名でまとめる週予算の欄と、設定の行の値の位置を実ブラウザーで検証する。  pyfltr: allow-comment"""
-
 import asyncio
 import json
 import pathlib
@@ -28,8 +26,6 @@ _ROW = "claude-payg:team"
 
 
 class _SharedRemotes(_FakeRemotes):
-    """peer-aは共有先と名前が自端末と同じ、peer-bは名前なし、oldは旧版、outsideは共有先が違う端末。  pyfltr: allow-comment"""
-
     def snapshot(self, host: str, **_kwargs: object):
         data, warning = super().snapshot(host)
         data["shared_identity"] = "elsewhere" if host == "outside" else "notes"
@@ -73,7 +69,6 @@ async def test_hosts_of_one_account_share_one_budget_field(
     await screen_harness.prepare_values()
     item = await _open_usage(page, screen_harness.base_url, width)
     summary = item.locator(".settings-current-values")
-    # pyfltr: allow-comment 行が無い間は、判定に使っている最小値を1つの値として示す。
     await expect(summary).to_contain_text("browser-test・peer-a: 1600")
     await _open_setting(item)
     shared = item.get_by_label("browser-test・peer-a", exact=True)
@@ -99,8 +94,6 @@ async def test_hosts_of_one_account_share_one_budget_field(
 
 
 class _OneAccountRemotes(_FakeRemotes):
-    """全端末が同じ共有先と同じアカウント名を持つ。  pyfltr: allow-comment"""
-
     def snapshot(self, host: str, **_kwargs: object):
         data, warning = super().snapshot(host)
         data["shared_identity"] = "notes"
@@ -180,7 +173,6 @@ async def test_closed_rows_align_their_values_in_every_category(
             await page.locator("#settings-group-picker").select_option(group)
         else:
             await page.locator(f'[data-group="{group}"]').click()
-        # pyfltr: allow-comment 値の欄の右端（折り返す幅では左端も）を、同じ分類の全ての行で比べる。
         edges = await page.locator("#settings-content .settings-row:visible > summary > .settings-current-values").evaluate_all(
             """values => values.filter(value => value.textContent).map(value => {
                 const summary = value.parentElement.getBoundingClientRect();
@@ -194,7 +186,6 @@ async def test_closed_rows_align_their_values_in_every_category(
         checked += len(edges)
         assert len({tuple(edge) for edge in edges}) == 1, (group, edges)
         if width > 600 and group == "usage":
-            # pyfltr: allow-comment 閉じた行の値と、開いた行の入力欄は同じ右端にそろえる。
             row = page.locator('[data-setting="claude_payg_account"]')
             await row.locator("summary").first.click()
             field = await row.locator(".settings-host-value > input").first.bounding_box()

@@ -137,8 +137,6 @@ class _PytestOptions(TypedDict):
 
 
 class _VerificationInput(TypedDict):
-    """pyfltrの実行記録が持つ検証の入力。公開に使う検証と同じ指定で実行されたかの照合に使う。  pyfltr: allow-comment"""
-
     mode: Literal["run"]
     targets: list[str]
     commands: list[str]
@@ -155,7 +153,7 @@ class _VerificationInput(TypedDict):
 
 
 def _records(output: str) -> Iterator[dict[str, Any]]:
-    """pyfltrの外部のJSONLを読む。項目はpyfltrのバージョンで増えるため固定しない。  pyfltr: allow-comment"""
+    """項目はpyfltrのバージョンで増えるため固定しない。 pyfltr: allow-comment(外部制約)"""
     for line in json_lines.split_lines(output):
         record = json.loads(line)
         if not isinstance(record, dict):

@@ -1,5 +1,3 @@
-"""送達した報告への警告を、PostToolUseのhookが同じ呼出しの添付として届けることを確かめる。 pyfltr: allow-comment"""
-
 import json
 import pathlib
 import tempfile
@@ -21,7 +19,6 @@ def _redirect_tempdir(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -
 
 
 def test_posttooluse_delivers_stashed_warning_outside_tool_result(tmp_path: pathlib.Path) -> None:
-    """PostToolUseのhookが、預けた警告を同じ呼出しの添付（additionalContext）として届ける。 pyfltr: allow-comment"""
     sent_warnings.stash("relay", "toolu_send", [_WARN])
     payload = {
         "hook_event_name": "PostToolUse",

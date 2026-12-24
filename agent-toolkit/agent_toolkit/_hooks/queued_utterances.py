@@ -1,5 +1,3 @@
-"""ターン途中の人発話へ通常発話と同じ注記を届ける（Claude Codeのメインだけ）。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -31,7 +29,6 @@ class QueuedCommand(NamedTuple):
 
 
 def read_queued_commands(path: str, start: int) -> tuple[list[QueuedCommand], int]:
-    """セッション記録から位置`start`より後の`queued_command`入力と読了位置を返す。  pyfltr: allow-comment"""
     queued: list[tuple[int, bytes]] = []
     position = start
     with pathlib.Path(path).open("rb") as stream:

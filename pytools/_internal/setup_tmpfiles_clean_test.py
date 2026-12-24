@@ -90,7 +90,6 @@ def test_post_apply_removes_old_units_and_state_before_enabling_tmpfiles(
 def test_post_apply_reports_removal_failure_and_next_action(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], failure: str
 ) -> None:
-    """撤去失敗を終了1と診断で返し、停止できない場合はユニットと状態を保持する。"""
     unit = tmp_path / ".config/systemd/user/dotfiles-autoupdate.timer"
     unit.parent.mkdir(parents=True)
     unit.touch()
@@ -139,7 +138,6 @@ def test_tmpfiles_enabled_without_old_units(monkeypatch: pytest.MonkeyPatch, ena
 
 
 def test_removal_retries_after_only_timer_was_removed(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """timer削除後にservice削除が拒否されても、権限回復後の再実行で撤去を完了する。"""
     directory = tmp_path / ".config/systemd/user"
     directory.mkdir(parents=True)
     timer = directory / "dotfiles-autoupdate.timer"

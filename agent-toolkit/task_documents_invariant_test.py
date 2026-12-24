@@ -21,7 +21,6 @@ def test_distributed_frontmatter_is_valid(path: Path) -> None:
 
 @pytest.mark.parametrize("path", task_documents.role_documents(_PLUGIN_ROOT), ids=lambda path: path.name)
 def test_distributed_outputs_use_shared_result_contract(path: Path) -> None:
-    """将来の役割も共通契約へ接続し、理由の区分欠落・集合外・インデント違反を検出する。"""
     body = role_body_with_output(path).split("## 出力", 1)[1]
     assert "起動時に届いた「返却形式の受け渡し」" in body
     declaration = task_documents.read_declaration(path)

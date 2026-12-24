@@ -1,5 +1,3 @@
-"""旧Codex User scope MCP移行のテスト。"""
-
 import json
 import pathlib
 
@@ -16,7 +14,6 @@ def _write(path: pathlib.Path, value: object) -> None:
 
 
 def _legacy_codex_mcp_cases() -> list[object]:
-    """旧Codex MCP定義の判定ケース表（legacy_codex_mcp_cases.json）をpytestのパラメータへ読み込む。"""
     data = json.loads((pathlib.Path(__file__).parent / "legacy_codex_mcp_cases.json").read_text(encoding="utf-8"))
     return [pytest.param(case["definition"], case["legacy"], id=case["name"]) for case in data["cases"]]
 
@@ -28,7 +25,6 @@ def test_is_legacy_definition_matches_case_table(value: dict[str, object], legac
 
 def test_run_removes_only_exact_user_definition(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     path = tmp_path / ".claude.json"
-    # 旧installerの`claude mcp add`が生成する形をそのまま入力にする。
     _write(path, {"mcpServers": {"codex": {"type": "stdio", "command": "codex", "args": ["mcp-server"], "env": {}}}})
     monkeypatch.setattr(subject, "_CLAUDE_CONFIG_PATH", path)
     monkeypatch.setattr(common, "resolve_executable", lambda *_args, **_kwargs: pathlib.Path("claude"))

@@ -7,7 +7,6 @@ npm.cmd install --global --no-audit --no-fund @openai/codex@0.163.0
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $npmRoot = npm.cmd root --global
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-# asyncioの子プロセス起動は、npmのcmd shimを介さず同じ配布物のnative executableを使う。
 $binaries = @(Get-ChildItem -Path (Join-Path $npmRoot '@openai') -Filter codex.exe -File -Recurse)
 if ($binaries.Count -ne 1) { throw "codex.exeを一意に解決できません: $($binaries.Count)件" }
 $version = & $binaries[0].FullName --version

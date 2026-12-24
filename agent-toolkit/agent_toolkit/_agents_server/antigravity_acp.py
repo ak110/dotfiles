@@ -1,4 +1,6 @@
-"""通信条件の実測と再検証は audit-records-antigravity.md「委譲先のACP切替」に記録する。  pyfltr: allow-comment"""
+"""通信条件の実測と再検証は audit-records-antigravity.md「委譲先のACP切替」に記録する。
+pyfltr: allow-comment(判断の理由)
+"""
 
 from __future__ import annotations
 
@@ -21,7 +23,6 @@ _CANCELLED = {"outcome": {"outcome": "cancelled"}}
 
 
 def _offered_values(option: dict[str, Any]) -> set[str]:
-    """設定の選択肢（グループ分けを含む）が示す値を返す。  pyfltr: allow-comment"""
     values: set[str] = set()
     for choice in option.get("options") or ():
         if not isinstance(choice, dict):
@@ -33,10 +34,6 @@ def _offered_values(option: dict[str, Any]) -> set[str]:
 
 
 def _permission_outcome(params: object) -> dict[str, Any]:
-    """承認要求へ許可の選択肢で答える。委譲先は起動の引数で全ツールの自動承認を受けている。  pyfltr: allow-comment
-
-    許可の選択肢が無い要求は取り消しとして答え、ツールを実行させない。
-    """
     options = params.get("options") if isinstance(params, dict) else None
     for kind in _ALLOW_KINDS:
         for option in options if isinstance(options, list) else ():
@@ -52,8 +49,6 @@ class AcpRequestError(DelegateBackendError):
 
 
 class AutoModeRejected(ActionableError, DelegateBackendError):
-    """ACPが自動承認（`mode=auto`）の指定を拒否した。同じ入力では起動し直しても成立しない。  pyfltr: allow-comment"""
-
     def __init__(self, reason: str) -> None:
         super().__init__(
             reason,
@@ -93,8 +88,9 @@ class AcpSession:
                 continue
             if "method" in message:
                 if "id" in message and message["method"] == "session/request_permission":
-                    # pyfltr: allow-comment ACPは`session/cancel`の送信後に届いた承認要求へ`cancelled`で答えるよう定める。
-                    # pyfltr: allow-comment https://agentclientprotocol.com/protocol/prompt-turn （Cancellation）
+                    # ACPは`session/cancel`の送信後に届いた承認要求へ`cancelled`で答えるよう定める。
+                    # https://agentclientprotocol.com/protocol/prompt-turn （Cancellation）
+                    # pyfltr: allow-comment(外部制約)
                     outcome = _CANCELLED if self._cancel_sent else _permission_outcome(message.get("params"))
                     await self._send({"id": message["id"], "result": outcome})
                 elif "id" in message:
@@ -132,8 +128,6 @@ class AcpSession:
                 raise DelegateBackendError("Antigravity ACP does not offer Gemini API key authentication")
             await self._request("authenticate", {"methodId": _GEMINI_API_KEY_AUTH})
         elif _GOOGLE_LOGIN_AUTH in methods:
-            # pyfltr: allow-comment ACPは保存済みのGoogleログインを自動では読み込まないことがあり、その時はsession/newを
-            # pyfltr: allow-comment Authentication requiredで拒否する。この方式の認証要求で保存済みのログインを読み込ませる。
             await self._request("authenticate", {"methodId": _GOOGLE_LOGIN_AUTH})
         options: dict[str, Any] = {"cwd": cwd, "mcpServers": []}
         if existing is None:
@@ -141,7 +135,6 @@ class AcpSession:
             session = await self._request("session/new", options)
             identifier = session.get("sessionId")
         else:
-            # pyfltr: allow-comment ACPは`loadSession`を示さないAgentへの`session/load`を禁じる（session-setupの節）。
             capabilities = server.get("agentCapabilities")
             if not isinstance(capabilities, dict) or capabilities.get("loadSession") is not True:
                 raise DelegateBackendError("Antigravity ACP does not offer loadSession to continue the conversation")
@@ -157,8 +150,6 @@ class AcpSession:
             if isinstance(item, dict) and isinstance(item.get("id"), str)
         }
         values = {name: item.get("currentValue") for name, item in configs.items()}
-        # pyfltr: allow-comment Auto modeは端末サンドボックスと配布状況で選択肢から消える。
-        # pyfltr: allow-comment 無い時は起動の引数の自動承認に任せる。
         mode = "auto" if "auto" in _offered_values(configs.get("mode", {})) else None
         for name, value in (("model", model), ("thought_level", effort), ("mode", mode)):
             if value is not None and value != values.get(name):

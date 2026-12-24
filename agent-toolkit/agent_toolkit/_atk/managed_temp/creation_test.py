@@ -26,7 +26,6 @@ def _tree(root: pathlib.Path) -> list[str]:
 
 
 def test_new_session_resolves_deterministic_area_without_legacy_state() -> None:
-    """同じ会話は同じ決定的パスへ解決し、登録簿・marker・参照・ロックを作成しない。"""
     assert managed_temp.find_session_temp("session-a") is None
     first = managed_temp.resolve_session_temp("session-a")
     digest = hashlib.sha256(b"session-a").hexdigest()[:16]

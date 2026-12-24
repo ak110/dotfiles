@@ -1,5 +1,3 @@
-"""文体検査の主題別契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -19,7 +17,6 @@ def test_naming_caution(term: str) -> None:
 
 
 def test_split_sentences_excludes_non_prose_blocks() -> None:
-    """frontmatter・コードブロック・見出し・表・HTMLコメントを文数から除く。"""
     text = (
         "---\n"
         "title: メタ情報\n"
@@ -81,7 +78,6 @@ def test_report_counts_markdown_blocks_and_preserves_physical_positions(
     lines: list[int],
     negative: int,
 ) -> None:
-    """公開reportの文数と否定形終端にブロック末を含め、折返しの文末は物理行を指す。"""
     path = _write(tmp_path, body, name="AGENTS.md")
     arguments = [sys.executable, str(pathlib.Path(check_agent_doc_tone.__file__)), "--report", str(path)]
 

@@ -1,16 +1,6 @@
-"""この会話が投入したUWIへの回答を検出し、通知本文を組み立てる。  pyfltr: allow-comment
-
-PostToolUseフックから毎回呼ばれる。確かめる対象は、`atk wi add`が投入時にセッション状態へ記録したUWI
-（`_common/uwi_watch.py`）だけであり、記録が空の会話はprivate-notesを読まない。
-回答が付いたUWIは通知し、通知を出力した後に届けた回答の鍵を残す（`finish_notice`）。
-採用・不採用で終了したUWIは通知せずに記録から外す。
-
-投入元の会話は`atk wi add`が解決する。委譲先が投入したUWIは委譲の最上位の会話へ記録される。
-投入元を解決できずに投入されたUWIは、どの会話へも通知しない。
-
-`git pull`は実行しない。同一ホストのWeb UIおよびCLIからの回答はローカルファイルを
-直接更新するため、pullなしで観測できる。他端末からの回答は、このホストで次にpullが
-実行されるまで観測できない。
+"""`git pull`は実行しない。
+同一ホストのWeb UIおよびCLIからの回答はローカルファイルを直接更新するため、pullなしで観測できる。
+pyfltr: allow-comment(判断の理由)
 """
 
 from typing import NamedTuple
@@ -25,26 +15,23 @@ lazy from agent_toolkit._hooks import notice_render
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID
 
 _SCAN_ANSWERED_KEYS = ("uwi_answered_by_repo", "tbd_answered_by_repo")
-"""全WIを走査して回答を検出していた実装が残した、通知済みの基準値の状態キー。後ろは改名前のキー。  pyfltr: allow-comment
-
+"""後ろは改名前のキー。
 値は`{エージェント識別子: {対象リポジトリID: 回答済みのファイル名一覧}}`の2段辞書である。
 配布をまたいで稼働し続ける会話は、投入時の記録を持たずにこのキーだけを持つ。
 その会話が投入済みのUWIも通知の対象に保つため、`_adopt_scan_state`が1回だけ走査して記録へ引き継ぐ。
-状態ファイルの回収期限（`session_state.STALE_STATE_MAX_AGE_SECONDS`）を過ぎた後のバージョン更新以降に、引き継ぎごと撤去できる。
+状態ファイルの回収期限（`session_state.STALE_STATE_MAX_AGE_SECONDS`）を過ぎた後のバージョン更新以降に、引き継
+ぎごと撤去できる。 pyfltr: allow-comment(判断の理由)
 """
 
 _SCAN_FINGERPRINT_KEYS = ("uwi_fingerprint_by_repo", "tbd_fingerprint_by_repo")
-"""同じ実装が残した、変化検出用の指紋の状態キー。引き継ぎの時に基準値と併せて消す。"""
 
 _ADOPT_RETRY_KEY = "uwi_adopt_retry_at"
 """引き継ぎをやり直してよい時刻（エポック秒）の状態キー。
-
 引き継ぎを終えられなかった会話が、ツール実行のたびに全WIを走査し直さないために持つ。
-引き継ぎの完了時に基準値と併せて消す。
+pyfltr: allow-comment(判断の理由)
 """
 
 _ADOPT_RETRY_SECONDS = 60.0
-"""引き継ぎを終えられなかった後、次に走査するまで空ける秒数。"""
 
 
 def _baseline(state: dict) -> dict | None:
@@ -57,13 +44,10 @@ def _baseline(state: dict) -> dict | None:
 
 
 def _adopt_scan_state(session_id: str, state: dict) -> list[str]:
-    """走査方式の基準値を持つ会話が投入した未通知のUWIを、1回だけ走査して記録へ引き継ぐ。
-
-    基準値を記録済みの対象リポジトリごとに、未回答のUWIと、回答済みで基準値にないUWIを引き継ぐ。
-    保存先を解決できない場合と走査が不完全な場合は、基準値を保って投入時の記録だけを返し、
-    `_ADOPT_RETRY_SECONDS`秒が過ぎた後の呼び出しでやり直す。
+    """保存先を解決できない場合と走査が不完全な場合は、基準値を保って投入時の記録だけを返し、`_ADOPT_RETRY_SECONDS`秒が
+    過ぎた後の呼び出しでやり直す。
     読めた分だけで引き継ぎを終えると、読めなかったUWIの回答を通知する機会を失うためである。
-    状態を書けなかった場合は空の一覧を返し、次の呼び出しでやり直す。
+    pyfltr: allow-comment(判断の理由)
     """
     recorded = _uwi_watch.awaiting(state)
     now = time.time()
@@ -101,10 +85,8 @@ def _adopt_scan_state(session_id: str, state: dict) -> list[str]:
 
 
 _CLAIMS_KEY = "uwi_answer_claims"
-"""通知を組み立てたが、出力の完了を記録していない回答の鍵と、組み立てた時刻（エポック秒）の状態キー。  pyfltr: allow-comment"""
 
 _CLAIM_SECONDS = 120.0
-"""出力の完了を待つ秒数。過ぎても記録がなければ、hookが止まったとみなして通知し直す。  pyfltr: allow-comment"""
 
 
 class AnswerNotice(NamedTuple):
@@ -140,10 +122,6 @@ def _store_claims(state: dict, claims: dict[str, float]) -> None:
 
 
 def _claim(session_id: str, keys: list[str]) -> bool:
-    """並行して動くhookが同じ回答を重ねて通知しないよう、出力の前に回答を押さえる。  pyfltr: allow-comment
-
-    別のhookが押さえているか、届け終えた回答を含むときは押さえずに偽を返し、次の呼び出しで判定し直す。
-    """
     now = time.time()
     claimed = False
 

@@ -1,9 +1,3 @@
-"""公開CLIから、レーンの統合が統合先HEADの更新だけを直列にし、準備・検証・記録の確定を並行させることを確かめる。
-
-一方のレーンを別プロセスで起動し、その検証か最終化の途中で他方のレーンの統合が終わることを印ファイルで観測する。
-統合の全区間を共通の排他で直列にする実装では、他方が先行の終了を待つため、先行の待機が時間切れで失敗する。
-"""
-
 from __future__ import annotations
 
 import json
@@ -32,7 +26,6 @@ _WIS = {
 }
 _PASS = [sys.executable, "-c", "pass"]
 _WAIT_SECONDS = 20
-"""印ファイルを待つ上限秒数。正常時は数秒で揃う。試験全体の時間上限（60秒）より短くし、待機の失敗を診断として返す。"""
 
 
 def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, dict[str, Any], str]:
@@ -52,7 +45,6 @@ def _prepare(
 ) -> tuple[pathlib.Path, dict[str, dict[str, Any]]]:
     monkeypatch.setenv(lane.SESSION_ENV, _SESSION)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-    # WIの所属と統合先の識別子を揃え、模擬remoteへの外部fetchは行わない。
     git_repository.run_git(repo, "remote", "add", "origin", "https://github.com/test/repo.git")
     git_repository.run_git(repo, "config", "remote.origin.skipFetchAll", "true")
     notes = tmp_path / "notes"
@@ -71,7 +63,6 @@ def _prepare(
         (worktree / f"{lane_id}.txt").write_text(lane_id, encoding="utf-8")
         record["reviewed_head"] = git_repository.commit_all(worktree, f"{lane_id}の成果")
         records[lane_id] = record
-    # 並列の上限は処理中の件数で決まるため、レーンを作った後に終わったWIへ変える。  # pyfltr: allow-comment
     for name in (wi for wis in _WIS.values() for wi in wis):
         state = first_state if name == _WIS["lane-01"][0] else "adopted"
         path = wi_entry_files.entry_path(notes, name, state="processing")
@@ -92,8 +83,6 @@ def _barrier(started: pathlib.Path, released: pathlib.Path) -> list[str]:
 
 
 def _start_first(arguments: tuple[str, ...], started: pathlib.Path, tmp_path: pathlib.Path) -> subprocess.Popen[bytes]:
-    """先行レーンの統合を別プロセスで起動し、待機の区間へ入ったことを確かめる。"""
-
     with (tmp_path / "first.stdout").open("wb") as stdout, (tmp_path / "first.stderr").open("wb") as stderr:
         process = subprocess.Popen(
             [sys.executable, str(pathlib.Path(atk.__file__).resolve()), "lane", *arguments],
@@ -176,7 +165,6 @@ def test_second_lane_updates_target_while_first_lane_finalizes(
 ) -> None:
     repo, records = _prepare(tmp_path, monkeypatch, capsys, first_state="processing")
     started, released = tmp_path / "first-finalization.started", tmp_path / "second.done"
-    # 待つ操作を採否の代わりに置くため、argvを保存した旧い版の記録から始める。  # pyfltr: allow-comment
     record, first_wi = records["lane-01"], _WIS["lane-01"][0]
     manifest = {
         "plans": [],
@@ -204,7 +192,6 @@ def test_second_lane_updates_target_while_first_lane_finalizes(
         code, first, stderr = _finish_first(process, tmp_path)
     assert code == 0 and first["phase"] == "finalized", stderr
     assert first["integrated_head"] == records["lane-01"]["reviewed_head"]
-    # メインの受領条件（exec-parent-integration.md「統合の受領」の2と7）を、統合先が先へ進んだ状態の両レーンへ当てはめる。
     target_head = git_repository.git_output(repo, "rev-parse", "main")
     assert target_head == second["integrated_head"] != first["integrated_head"]
     for result, lane_id in ((first, "lane-01"), (second, "lane-02")):
@@ -275,14 +262,12 @@ def test_target_advance_before_short_update_keeps_target(
 def test_lane_starts_while_other_lane_updates_target(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_merge: bool
 ) -> None:
-    """他レーンの短い更新が統合先のロックファイルを作っている間に始めた統合が、中断状態と誤判定せずに更新を待つ。"""
     repo, records = _prepare(tmp_path, monkeypatch, capsys)
     record = records["lane-02"]
     index_lock = pathlib.Path(
         git_repository.git_output(repo, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
     )
     outcome: list[tuple[int, dict[str, Any], str]] = []
-    # --no-mergeは統合先を書かないが、統合先の作業ツリーと中断状態を確かめるため同じ待機を観測する。
     extra = ("--no-merge",) if no_merge else ()
     contended = threading.Event()
     acquire_lock = file_lock.acquire_lock
@@ -297,14 +282,12 @@ def test_lane_starts_while_other_lane_updates_target(
         acquire_lock(stream, blocking=blocking)
 
     monkeypatch.setattr(file_lock, "acquire_lock", observe_contention)
-    # 他レーンのfast-forwardの途中（統合先単位の排他を保持し、統合先にindex.lockがある状態）を作る。
     with lane_records.target_locked(record, "main"):
         index_lock.write_text("", encoding="utf-8")
         thread = threading.Thread(
             target=lambda: outcome.append(_invoke(capsys, *_integration_args(record, repo, record["reviewed_head"]), *extra))
         )
         thread.start()
-        # 統合が統合先の排他の取得を試みて待機したことを観測してから、他レーンの更新を終える。  # pyfltr: allow-comment
         assert contended.wait(_WAIT_SECONDS), outcome
         assert thread.is_alive() and not outcome
         index_lock.unlink()
@@ -329,7 +312,6 @@ def test_lane_starts_while_other_lane_updates_target(
 def test_residual_target_state_is_still_rejected(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], residual: str
 ) -> None:
-    """排他を保持する統合が無いのに残る統合先の中断状態と未commitの変更は、短い更新で拒否して統合先を変えない。"""
     repo, records = _prepare(tmp_path, monkeypatch, capsys)
     record = records["lane-02"]
     if residual == "index.lock":

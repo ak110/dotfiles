@@ -52,7 +52,6 @@ def _separate_git_recovery(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Pa
         monkeypatch.setattr(update_dotfiles_runtime, name, value)
     monkeypatch.setattr(update_dotfiles_runtime, "continued_failures", [])
     monkeypatch.setattr(update_dotfiles.process_tree, "run_with_timeout", _run_with_test_double)
-    # 呼出順と回復の回数を確認する単体試験では、本番の再試行待機を実時間で繰り返さない。
     monkeypatch.setattr(
         update_dotfiles.update_dotfiles_stages,
         "run_stages",
@@ -69,35 +68,22 @@ def _separate_git_recovery(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Pa
 
 @pytest.fixture(autouse=True)
 def _skip_agent_toolkit_prepare(monkeypatch: pytest.MonkeyPatch) -> None:
-    """段階順の単体テストでは、共有依存環境の準備をchezmoiの段の呼び出し列から分離する。
-
-    準備の位置と失敗時の続行は専用の試験が実際の関数へ戻して確かめる。
-    """
     monkeypatch.setattr(update_dotfiles, "_prepare_agent_toolkit_environment", lambda _total, **_kwargs: None)
 
 
 @pytest.fixture(autouse=True)
 def _own_git_process_scan(monkeypatch: pytest.MonkeyPatch, own_process_tree: None) -> None:
-    """進行中Git操作の走査を、試験自身が起動したプロセスへ限定する。
-
-    OSのプロセス表は試験間・実行環境と共有され、無関係なgitプロセスや照会を拒否するプロセスで
-    実ガードが更新を見送ると、回復処理を検証する試験の合否が環境で変わる。
-    照合と走査例外の扱い自体は製品の判定を通し、専用試験が走査結果を個別に差し替えて確かめる。
-    """
-
     monkeypatch.setattr(update_dotfiles_git, "_PROCESS_EXIT_GRACE_SECONDS", 0.3)
 
 
 @pytest.fixture(autouse=True)
 def _no_codex_processes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """実行環境のCodexを分類対象から外し、実在する管理daemonを停止・起動しないようにする。"""
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: ())
 
 
 @pytest.fixture(autouse=True, name="sync_report_path")
 def _isolate_update_reports(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
     report_path = redirect_sync_report(monkeypatch, tmp_path)
-    # 更新の段の試験はキューへ作用させない。起票は専用試験で公開CLIの呼び出しまで確かめる。
     monkeypatch.setattr(update_dotfiles_runtime.update_dotfiles_report, "report", lambda *_args: None)
     return report_path
 
@@ -171,7 +157,6 @@ class _FakePopen:
             encodings.append(cast(str | None, kwargs.get("encoding")))
 
     def communicate(self, timeout: int | None = None) -> tuple[str, str]:
-        """設定済みの出力を返し、待機上限を記録する。"""
         if self._communicate_timeouts is not None:
             self._communicate_timeouts.append(timeout)
         return self._stdout, self._stderr
@@ -276,7 +261,6 @@ def _logs_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -
         "PROGRAMDATA",
     ):
         monkeypatch.setenv(variable, str(tmp_path / variable))
-    # WindowsのKnownFolder APIも子へ継承する公開overrideで隔離する。
     monkeypatch.setenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", os.environ["LOCALAPPDATA"])
     state_dir = pathlib.Path(platformdirs.user_state_dir("agent-toolkit", appauthor=False))
     assert state_dir.is_relative_to(tmp_path)
@@ -392,7 +376,6 @@ def _git(repo: pathlib.Path, *arguments: str) -> str:
 
 
 def _create_git_pair(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
-    """ローカル作業ツリー、上流更新用作業ツリー、bare上流を作成する。"""
     remote = tmp_path / "remote.git"
     seed = tmp_path / "seed"
     local = tmp_path / "local"
@@ -412,7 +395,6 @@ def _create_git_pair(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path
 
 
 def _push_upstream_change(local: pathlib.Path, seed: pathlib.Path) -> str:
-    """上流へ1件のcommitを送り、ローカルの追跡refへ取り込んで、そのOIDを返す。  pyfltr: allow-comment"""
     (seed / "tracked.txt").write_text("upstream\n", encoding="utf-8")
     _git(seed, "commit", "-am", "upstream")
     _git(seed, "push")
@@ -421,12 +403,6 @@ def _push_upstream_change(local: pathlib.Path, seed: pathlib.Path) -> str:
 
 
 class _PacedTime:
-    """Git更新の待機の経過を`sleep`の累計だけで数える仮想の時計。  pyfltr: allow-comment
-
-    実時間の遅さで期限を早めないよう、生成時に固定した基点に累計を足す。
-    `on_sleep`は各`sleep`の前に呼ぶ。待機に入った時点で試験が実プロセスを終了させる契機に使う。
-    """
-
     def __init__(self, on_sleep: Any = None) -> None:
         self.base = time.monotonic()
         self.offset = 0.0
@@ -445,7 +421,6 @@ class _PacedTime:
 
 
 def _patch_real_pull(monkeypatch: pytest.MonkeyPatch, local: pathlib.Path) -> None:
-    """競合回復テストのpullだけを一時Gitリポジトリへ向ける。"""
     monkeypatch.setenv("PATH", os.pathsep.join((str(_REPOSITORY_ATK_BIN), os.environ.get("PATH", ""))))
 
     def _pull(_step_no: int, _total: int, *, timeout: int | None, **_kwargs: object) -> int:
@@ -495,7 +470,6 @@ def _assert_saved_changes_survive_gc(
 
 
 def _track_mise_lock(local: pathlib.Path, seed: pathlib.Path) -> None:
-    """上流へ`mise.lock`を追加し、ローカルへ取り込んでから上流側で更新する。"""
     (seed / "mise.lock").write_text("lock v1\n", encoding="utf-8")
     _git(seed, "add", "mise.lock")
     _git(seed, "commit", "-m", "lock v1")
@@ -535,7 +509,6 @@ def _prepare_dirty(local: pathlib.Path) -> None:
 
 
 def _wait_process_ready(process: subprocess.Popen[str], ready: pathlib.Path) -> None:
-    """起動したプロセスが有限時間で同期点へ到達したことを確かめる。"""
     deadline = time.monotonic() + 15
     while not ready.exists():
         assert process.poll() is None

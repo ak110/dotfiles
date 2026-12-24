@@ -22,17 +22,10 @@ def _conflict(path: Path) -> ActionableError:
 
 
 def _interrupted(path: Path, body: str) -> bool:
-    """`path`が、再開の途中で終わった操作の書き残し（本文の全部か先頭）かを返す。  pyfltr: allow-comment"""
     return path.is_file() and not path.is_symlink() and body.encode().startswith(path.read_bytes())
 
 
 def resolve_duplicates(notes: Path, months: set[str] | None = None) -> set[str]:
-    """ファイルと台帳の両方にあるWIを片方へそろえ、そのWIの名前を返す。`repo_lock`を取得して呼び出す。
-
-    再開の途中で終わった書き残しは消して台帳を残し、変更のあるファイルは残して台帳から除く。
-    `months`を指定した時は、その月だけを対象とし、WIとして読めないファイルには触れない。
-    pyfltr: allow-comment
-    """
     items = {name: item for name, item in wi_archive.records(notes).items() if months is None or name[:6] in months}
     duplicates = {name: item for name, item in items.items() if (notes / item.path).exists()}
     settled, dropped = set(), set()
@@ -60,11 +53,8 @@ def _is_entry(path: Path) -> bool:
 
 
 def save_interrupted(notes: Path) -> None:
-    """再開・返信・訂正・削除が途中で終わって残った変更を保存する。`repo_lock`を取得し、取り込みより前に呼び出す。
-
-    台帳は`atk`の操作だけが書くため、未保存の台帳と、台帳にあるWIの未保存のファイルは、その操作の書き残しである。
-    書き終えた変更は保存し、元のパスへ戻しただけのファイルは消す。読めない台帳などは残し、対象を使う操作が理由を示す。
-    pyfltr: allow-comment
+    """台帳は`atk`の操作だけが書くため、未保存の台帳と、台帳にあるWIの未保存のファイルは、その操作の書き残しである。
+    書き終えた変更は保存し、元のパスへ戻しただけのファイルは消す。 pyfltr: allow-comment(判断の理由)
     """
     if not (notes / ".git").exists() or not (notes / "wi-archive").is_dir():
         return

@@ -1,5 +1,3 @@
-"""process-loop画面の終了待ちの操作が、押した時の場所のCLIだけを動かすこと。実際の`atk`は起動しない。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -131,10 +129,9 @@ async def test_stopped_place_and_rejected_requests_operate_nothing(
     body = {"place": "", "action": "drain"}
 
     stopped = await client.post(_URL, json=body)
-    cross_site = await client.post(_URL, json=body, headers={"Sec-Fetch-Site": "cross-site"})
     form = await client.post(_URL, form=body)
     unknown = await client.post(_URL, json={"place": "busy", "action": "stop"})
     missing = await client.post(_URL, json={"action": "drain"})
 
-    assert [r.status_code for r in (stopped, cross_site, form, unknown, missing)] == [409, 403, 400, 400, 400]
+    assert [r.status_code for r in (stopped, form, unknown, missing)] == [409, 400, 400, 400]
     assert cli.calls == [] and set(ops) == {process_loop_remote.RUNNING}

@@ -12,8 +12,6 @@ FailureKind = Literal["timeout", "not-found", "decode", "exit", "json"]
 
 @dataclasses.dataclass(frozen=True)
 class Failure:
-    """JSONコマンド失敗を呼び出し側の例外へ変換するための構造化情報。"""
-
     kind: FailureKind
     command: tuple[str, ...]
     timeout: float
@@ -32,7 +30,6 @@ def run(
     env: Mapping[str, str] | None = None,
     retry_read: bool = False,
 ) -> Any:
-    """コマンドを実行してJSONを返し、失敗は呼び出し側指定の例外へ変換する。"""
     try:
         if retry_read:
             result = network_retry.retry_result(

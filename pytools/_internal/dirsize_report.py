@@ -30,7 +30,6 @@ class _Node:
 
 
 def write_report(target: pathlib.Path, output: pathlib.Path, excludes: list[pathlib.Path]) -> int:
-    """入力を検証し、HTMLとBOM付きCSV履歴を保存する。部分取得は終了1。"""
     target = target.expanduser().absolute()
 
     for part in (target, *target.parents):
@@ -80,7 +79,6 @@ def write_report(target: pathlib.Path, output: pathlib.Path, excludes: list[path
     template = pathlib.Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     output.mkdir(parents=True, exist_ok=True)
     _save(output / "report.html", template.replace("__REPORT_DATA__", payload).encode("utf-8"))
-    # 読み取った履歴を置換保存し、途中の失敗でCSVの末尾を破損させない。
     existing = history.read_text(encoding="utf-8-sig") if history.exists() else ""
     stream = io.StringIO(newline="")
     stream.write(existing)
@@ -105,7 +103,6 @@ def write_report(target: pathlib.Path, output: pathlib.Path, excludes: list[path
 
 
 def _history_path(path: str) -> str:
-    """CSVへ書ける形のパスを返す。Unicodeで表せないファイル名のバイトは、`\\udcff`の形の文字列にする。  pyfltr: allow-comment"""
     return path.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
@@ -207,7 +204,6 @@ def _uv_candidate(target: pathlib.Path, nodes: list[_Node]) -> tuple[dict[str, s
         return None, f"uvキャッシュの場所の照会が時間内に完了しませんでした: {exc}"
     if result.returncode:
         return None, f"uvキャッシュの場所を取得できません: {format_cli_error(result)}"
-    # CLI出力の終端だけを除き、POSIXパスに含まれる末尾空白・改行は保持する。
     root = pathlib.Path(result.stdout.removesuffix("\n"))
     if not root.is_absolute():
         return None, "uvが絶対パスを返しませんでした"

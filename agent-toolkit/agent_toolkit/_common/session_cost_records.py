@@ -60,14 +60,8 @@ class DetailCost:
     cost: session_cost.FamilyCost
     members: tuple[Path, ...]
     complete: bool
-    """全ての子孫を解決し、全行を解析できたか。  pyfltr: allow-comment"""
     reusable: bool
-    """結果が家族の記録の内容だけで決まり、記録が変わらない間は再利用できるか。  pyfltr: allow-comment
-
-    解析できない行や読み残した範囲による不完全は再利用できるが、未解決の子孫による不完全は記録の外の変化で変わるため再利用できない。
-    """
     prices: str = ""
-    """補った公開の単価の識別子。補う単価がなければ空にする。  pyfltr: allow-comment"""
 
 
 def estimate_detail_family(

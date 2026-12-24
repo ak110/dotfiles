@@ -41,8 +41,6 @@ class StartupInput(pydantic.BaseModel):
 
 
 class RunRecord(pydantic.BaseModel):
-    """認証値を含めず、元の公開入力と実行条件を同じrun IDへ保存する。"""
-
     model_config = pydantic.ConfigDict(extra="forbid", frozen=True, strict=True, allow_inf_nan=False)
 
     input: StartupInput
@@ -115,11 +113,6 @@ def load_if_present(run_id: str) -> RunRecord | None:
 
 
 def sweep_records(*, cutoff: float) -> set[pathlib.Path]:
-    """期限を過ぎた完了記録を回収し、未完了が参照するログを返す。
-
-    読めない記録は残して診断し、参照先を特定できないためrun-skillの全ログを保護する。
-    回収の失敗で新しい実行の起動を止めないためである。
-    """
     protected: set[pathlib.Path] = set()
     unreadable: list[str] = []
     for path in (state_paths.state_dir() / "run-skill/runs").glob("*.json"):
@@ -193,8 +186,6 @@ class RecordWriter:
             self._check_isolated_record()
             executor = self.record.executor
             if executor is not None and (executor.exists() or reclaim_records.pending(executor.pid, executor.create_time)):
-                # 終了処理が失敗して旧CLIか回収待ちの子孫が残る場合は、次のresumeにもPID世代と元deadlineを渡す。
-                # resumeは記録したPID世代から回収待ちを引き当てて回収を再試行する。
                 self.record = self.record.model_copy(update={"remaining": remaining, "status": "running"})
                 save(self.record)
                 return

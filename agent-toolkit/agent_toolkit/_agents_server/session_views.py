@@ -1,8 +1,3 @@
-"""呼出元が見てよい委譲先の一覧と、1件の詳細を、保存済みの状態から読む。  pyfltr: allow-comment
-
-`atk agents`とMCPのツールが同じ関数を使う。担当や管理サービスのプロセスには問い合わせない。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -25,8 +20,6 @@ lazy from agent_toolkit._agents_server import runner_client
 
 
 class Viewer(NamedTuple):
-    """一覧の範囲を決める、呼出元の会話とroot。  pyfltr: allow-comment"""
-
     resolution: shared_roots.ConversationRootResolution | None
     logical_owner: str | None
 
@@ -46,7 +39,6 @@ def viewer(environment: Mapping[str, str]) -> Viewer:
 
 
 def groups(selected: Viewer, *, human: bool, include_terminated: bool) -> tuple[session_listing.Groups, int]:
-    """一覧と、解放が古いため省いた件数を返す。  pyfltr: allow-comment"""
     found = session_listing.list_groups(
         human=human,
         root_session_id=selected.root,
@@ -87,7 +79,7 @@ def details(selected: Viewer, session_id: str, *, delivery_id: str | None = None
             if transfer is not None
             else (selected.root or shared_roots.find_root_session_id_for_session(session_id))
         )
-        public["delivery"] = delivery_records.DeliveryRecords.under(root, None).lookup(session_id, delivery_id)
+        public["delivery"] = delivery_records.lookup(root, session_id, delivery_id)
     return public
 
 
@@ -134,7 +126,6 @@ def public_session(session: Mapping[str, Any], *, detailed: bool = False, human:
 
 
 _OWNER_LOST_FIELDS = ("ownership", "recorded_processes", "owner_root_session_id", "stranded_notice_count", "next_action")
-"""所有サーバーを失った実行中のsessionだけが持つ診断と案内の項目。  pyfltr: allow-comment"""
 
 
 def _registry_interrupted_turns(session_id: str) -> list[result_projection.InterruptedTurn]:

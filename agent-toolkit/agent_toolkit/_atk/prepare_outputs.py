@@ -64,9 +64,10 @@ def absent_roots(worktree: pathlib.Path, raw_roots: Iterable[str]) -> list[pathl
 
 
 def compact(record: dict[str, Any]) -> None:
-    """準備で新しくできた宣言先だけを登録に残す。  pyfltr: allow-comment
+    """準備で新しくできた宣言先だけを登録に残す。
 
     旧い版の登録は、宣言先の全部と、準備の前になかった宣言先の全ファイルの一覧を持つ。
+    pyfltr: allow-comment(判断の理由)
     """
     outputs = record.get("prepare_outputs")
     if isinstance(outputs, dict) and isinstance(outputs.get("roots"), list) and isinstance(outputs.get("entries"), dict):
@@ -87,7 +88,6 @@ def recorded_roots(record: dict[str, Any]) -> list[pathlib.Path]:
 
 
 def siblings(worktree: pathlib.Path, status_path: pathlib.Path, roots: list[pathlib.Path]) -> set[pathlib.Path]:
-    # Gitが出力と兄弟を同じディレクトリにまとめても、兄弟は準備の所有ではない。  # pyfltr: allow-comment
     ancestors = {parent for root in roots for parent in root.parents if parent.is_relative_to(status_path)}
     blocked: set[pathlib.Path] = set()
     pending = [status_path]

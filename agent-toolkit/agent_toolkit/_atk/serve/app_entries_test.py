@@ -53,10 +53,6 @@ async def test_entries_cooldown_conditions(
     deadline: str | None,
     awi_expected: str | None,
 ) -> None:
-    """一覧と詳細APIは冷却期限をAWIの有効な日時だけで返し、保存値と保存状態は詳細から読める。
-
-    UWIや種別不明（`type`欠落）の項目へ有効な日時を返すと、着手可否判定が不正期限とする項目を画面が冷却中と示す。
-    """
     type_line = f"type: {kind}\n" if kind is not None else ""
     cooldown_line = f"cooldown_until: '{deadline}'\n" if deadline is not None else ""
     original = f"---\nstate: {state_name}\n{type_line}{cooldown_line}---\n\n# 冷却\n"

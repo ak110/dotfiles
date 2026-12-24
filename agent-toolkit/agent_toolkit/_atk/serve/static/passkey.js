@@ -1,4 +1,4 @@
-// パスキーの登録と確認。ログイン画面も読み込むため、画面の部品（common.jsなど）には依存しない。 pyfltr: allow-comment
+// ログイン画面も読み込むため、画面の部品（common.jsなど）には依存しない。 pyfltr: allow-comment(判断の理由)
 
 async function post(url, payload) {
   let response;
@@ -18,7 +18,6 @@ async function post(url, payload) {
   throw error;
 }
 
-// このURLでパスキーを使えない理由。使えれば空文字列を返す。 pyfltr: allow-comment
 export function unusableReason() {
   if (/^[\d.]+$|^\[/.test(location.hostname)) return "IPアドレスのURLではパスキーを使えません。";
   if (!globalThis.isSecureContext) return "パスキーはHTTPSのURLか、localhostのURLで使えます。";
@@ -26,7 +25,6 @@ export function unusableReason() {
   return "";
 }
 
-// このPC自身を指すIPアドレスで開いた時に、パスキーを使えるlocalhostのURLを返す。 pyfltr: allow-comment
 export function localhostUrl() {
   if (!/^127\.|^\[::1\]$/.test(location.hostname)) return "";
   const url = new URL(location.href);
@@ -51,7 +49,6 @@ export async function signIn(basePath) {
   await post(`${basePath}/api/auth/login`, {attempt, credential: credential.toJSON()});
 }
 
-// 直前のパスキーでの確認を求められたら、確かめてからやり直す。 pyfltr: allow-comment
 export async function withRecentSignIn(basePath, action) {
   try {
     return await action();

@@ -1,10 +1,3 @@
-"""レーン担当が相の区切りの報告を保存する`atk lane report`と、オーケストレーターが報告を読み直す関数。  pyfltr: allow-comment
-
-報告は所有登録（`atk lane create`の`record_path`）と同じディレクトリの`reports/`へ1件1ファイルで置く。
-CLIは形とGitの事実（`head`がレーンのbranchの先端であること、`integrated_head`を統合先branchが含むこと）を確かめてから保存する。
-完了の根拠は、この報告とGitの事実だけである。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -35,17 +28,8 @@ _PHASE_REQUIRED: dict[str, tuple[str, ...]] = {
     "integrated": ("integrated_head", "outcome"),
     "blocked": ("blocker",),
 }
-"""phaseごとの必須欄。報告の検査と`--schema`の条件付きの必須の両方がこの表を使う。  pyfltr: allow-comment"""
 _PHASE_REQUIRED_WHEN_MERGE: dict[str, tuple[str, ...]] = {"integration_ready": ("review",)}
-"""キーは常に必須で、値は`merge: true`の時だけ必須とする欄。  pyfltr: allow-comment
-
-マージなしで実行レビューが無ければ`null`を明示し、省略と区別する。
-自己照合や直接観測の根拠は`verification`の記録に置き、`review.verdict: pass`で代用させない。
-報告の検査と`--schema`の両方がこの表を使う。
-pyfltr: allow-comment
-"""
 _PHASE_NON_EMPTY: dict[str, tuple[str, ...]] = {"plan_ready": ("wis",)}
-"""phaseごとに空の配列を受け付けない欄。  pyfltr: allow-comment"""
 
 
 GitOid = Annotated[str, pydantic.Field(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")]
@@ -54,7 +38,6 @@ Text = Annotated[str, pydantic.Field(min_length=1, max_length=2000)]
 
 
 class _Strict(pydantic.BaseModel):
-    # 型の変換を許すと`true`が`1`、`"1"`が`1`になり、誤った報告を別の意味で保存する。  # pyfltr: allow-comment
     model_config = pydantic.ConfigDict(extra="forbid", frozen=True, strict=True)
 
 
@@ -177,7 +160,6 @@ class ReportFacts(_Strict):
     head_is_tip: bool
     integrated_contained: bool = False
     detached_head: str | None = None
-    """レーンの作業ツリーがbranchを外れている（detached HEAD）時の、その作業ツリーのHEAD。  pyfltr: allow-comment"""
 
 
 def _unwrap(annotation: Any, metadata: tuple[Any, ...]) -> tuple[Any, tuple[Any, ...]]:
@@ -203,7 +185,6 @@ def _constraints(metadata: tuple[Any, ...]) -> list[Any]:
 
 
 def _shape(annotation: Any, metadata: tuple[Any, ...] = (), depth: int = 0) -> str:
-    """型注釈から欄が求める形の説明を作る。モデルの変更に追随するよう、欄ごとの説明を手書きしない。  pyfltr: allow-comment"""
     annotation, metadata = _unwrap(annotation, metadata)
     constraints = _constraints(metadata)
     if any(getattr(item, "pattern", None) for item in constraints):
@@ -228,7 +209,6 @@ def _shape(annotation: Any, metadata: tuple[Any, ...] = (), depth: int = 0) -> s
 
 
 def expected_shape(location: tuple[str | int, ...]) -> str | None:
-    """報告の中の位置（pydanticの誤りの位置）の欄が求める形を返す。モデルにない位置は`None`を返す。  pyfltr: allow-comment"""
     if not location:
         return None
     annotation: Any = LaneReport
@@ -351,7 +331,6 @@ def problems(
                 "統合先branchがintegrated_headを含むため--forceにより受理し所有登録をfinalizedへ整合させた"
             )
         else:
-            # WIの採否と統合の記録は`atk lane integrate`が書く。  # pyfltr: allow-comment
             found.append(
                 "所有登録の統合が完了していない（`atk lane integrate`で統合とWIの採否を済ませてから報告する。"
                 "コマンドの不具合で手動統合した場合は`--force`を付ける）"
@@ -364,11 +343,9 @@ _REVIEW_NEXT_ACTION = (
     "自己照合では代えない）。次の操作: 同じ節のコマンドで実行レビューを起動し、合格の証拠をreviewへ入れて"
     "同じコマンドで報告し直す。マージせずに最終化する報告ならmergeをfalseにする"
 )
-"""マージありの統合準備で実行レビューの証拠が欠けた時に、拒否の行へ足す根拠と次の操作。  pyfltr: allow-comment"""
 
 
 def required_problems(phase: str, values: Mapping[str, Any]) -> list[str]:
-    """phaseごとの必須欄の欠落を、欄が求める形とともに返す。形の検査に失敗した報告の生のJSONにも使う。  pyfltr: allow-comment"""
     found = []
     for name in _PHASE_REQUIRED.get(phase, ()):
         if values.get(name) is None:
@@ -396,7 +373,6 @@ def required_problems(phase: str, values: Mapping[str, Any]) -> list[str]:
 
 
 def field_problems(report: LaneReport) -> list[str]:
-    # 省略と明示したnullを分けるため、報告が指定した欄だけを渡す。  pyfltr: allow-comment
     found = required_problems(report.phase, {name: getattr(report, name) for name in report.model_fields_set})
     if report.outcome is not None and not set(report.outcome.agent_docs) <= set(report.outcome.agent_docs_total):
         found.append("outcome.agent_docs_totalがoutcome.agent_docsを含まない（累積は今回分と前回までの和集合）")
@@ -466,7 +442,6 @@ def report_notice_body(report: LaneReport, path: pathlib.Path) -> str:
 
 
 def _manual_verified_base(current: dict[str, Any], target: pathlib.Path, base_branch: str, integrated_head: str) -> str:
-    """手動統合の--force整合で記録する統合の基点（verified_base）を返す。  pyfltr: allow-comment"""
     from agent_toolkit._atk import lane_publication as _lane_publication
     from agent_toolkit._atk import lane_records as _lane_records
 
@@ -486,7 +461,6 @@ def _manual_verified_base(current: dict[str, Any], target: pathlib.Path, base_br
 
 
 def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport, reason: str | None) -> None:
-    """手動統合後の--force報告に合わせて、所有登録の統合状態とWIごとの扱いを整合させる。  pyfltr: allow-comment"""
     from agent_toolkit._atk import lane_records as _lane_records
 
     with _lane_records.lane_locked(record_path):
@@ -564,7 +538,6 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | None = None) -> int:
-    """`notify_owner`は委譲先の中で委譲元への通知を保存する部品で、層をまたぐため起動層が渡す。  pyfltr: allow-comment"""
     if args.schema:
         print(json.dumps(LaneReport.model_json_schema(), ensure_ascii=False))
         return 0
@@ -612,7 +585,6 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         report = LaneReport.model_validate_json(text)
     except pydantic.ValidationError as error:
         lines = list(validation_problems(error))
-        # 形の誤りと必須欄の欠落を1回の拒否で返し、直しては出し直す往復を減らす。  pyfltr: allow-comment
         if isinstance(raw, dict) and raw.get("phase") in _PHASE_REQUIRED:
             lines.extend(required_problems(raw["phase"], raw))
         outcome.report_failure(
@@ -629,7 +601,6 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             check=Check.MISTAKE,
         )
         return 1
-    # 延期WIの照合は手動統合と関係なく担当が直せるため、`--force`でも降格しない。  pyfltr: allow-comment
     from agent_toolkit._atk import lane_deferred as _lane_deferred
 
     if deferred := _lane_deferred.reported_deferred_problems(record, report):
@@ -649,7 +620,6 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         )
     path = save(args.record, report)
     try:
-        # 計画と統合準備は保存だけにし、担当は返事を待たずに進む。  # pyfltr: allow-comment
         if notify_owner is not None and report.phase in _NOTIFIED_PHASES:
             notify_owner(report_notice_body(report, path))
     except OSError as error:

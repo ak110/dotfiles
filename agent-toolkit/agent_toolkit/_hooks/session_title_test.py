@@ -1,5 +1,3 @@
-"""UserPromptSubmitとPostToolUseを経由して自動名の保存・手動名の保持を確かめる。"""
-
 import json
 import pathlib
 

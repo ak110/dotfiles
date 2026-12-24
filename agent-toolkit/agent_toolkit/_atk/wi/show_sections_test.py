@@ -43,7 +43,6 @@ def test_show_sections_preserves_repeated_sections_and_fenced_headings(
 
 
 def test_show_section_and_summary_are_exclusive(tmp_path: pathlib.Path) -> None:
-    """要約と指定節の照会は同時指定を拒否する。"""
     with pytest.raises(SystemExit) as result:
         atk.main(["wi", "show", "awi.md", "--summary-only", "--section", "完成条件"], home=tmp_path)
     assert result.value.code == 2

@@ -1,10 +1,10 @@
-"""process-loopが状態ディレクトリへ書く記録の片付け。  pyfltr: allow-comment
+"""process-loopが状態ディレクトリへ書く記録の片付け。
 
 スーパーバイザーが、起動時に旧方式（旧スケジューラーと巡回の所有）の記録を消し、起こしの周期で現行の記録の期限切れを消す。
 状態ディレクトリの位置を知り、process-loopを動かしたホストで常駐するのはスーパーバイザーだけなので、片付けもスーパーバイザーが持つ。
 保持期間と対象の理由は`docs/development/design-process-loop.md`の「記録の保持」にある。
 公開の担当の稼働は照会せず、担当が実行中に書き直すファイルの最終更新で守る。
-消せないファイルは表示して進行を止めない。次の起動か周期で消し直す。
+消せないファイルは表示して進行を止めない。次の起動か周期で消し直す。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ import shutil
 from collections.abc import Callable, Iterable
 
 RETENTION_SECONDS = 7 * 86400.0
-"""現行の記録を最終更新から残す期間。  pyfltr: allow-comment"""
 SWEEP_INTERVAL_SECONDS = 3600.0
 
 LEGACY_LOOP_ENTRIES = (
@@ -32,11 +31,6 @@ LEGACY_LOOP_ENTRIES = (
     "inbox",
     "supervisor/inbox",
 )
-"""`process-loop/`配下の旧方式の記録。  pyfltr: allow-comment
-
-直下で現行なのは`service.lock`・`lanes/`・`publications/`・`supervisor/`だけである。
-`supervisor/inbox`は`tell`の旧受付箱で、伝言はprivate-notesの共有の受付へ移った（`message_box.py`）。
-"""
 LEGACY_STATE_ENTRIES = (
     "process-loop.s7-trial1",
     "process-loop-predecessors",
@@ -48,15 +42,12 @@ LEGACY_STATE_ENTRIES = (
     "process-loop-schedule.json",
     "process-loop-schedule.lock",
 )
-"""状態ディレクトリ直下の旧方式の記録。  pyfltr: allow-comment"""
 SUPERVISOR_EXPIRING = ("events", "launch", "handoffs", "work", "commands")
-"""スーパーバイザーの記録のうち、ファイルごとに最終更新から期限で消すディレクトリ。  pyfltr: allow-comment"""
 
 Report = Callable[[str], None]
 
 
 def remove_legacy(state_dir: pathlib.Path, report: Report) -> list[pathlib.Path]:
-    """旧方式の記録を消し、消したパスを返す。なければ何もしない。  pyfltr: allow-comment"""
     loop = state_dir / "process-loop"
     removed = []
     for path in [loop / name for name in LEGACY_LOOP_ENTRIES] + [state_dir / name for name in LEGACY_STATE_ENTRIES]:
@@ -72,12 +63,6 @@ def sweep(
     registered_lanes: set[str] | None,
     report: Report,
 ) -> list[pathlib.Path]:
-    """`process-loop/`配下の現行の記録のうち、最終更新から保持期間を過ぎたものを消し、消したパスを返す。
-
-    `keep`（未配達の項目と今の世代の引き継ぎ）は期限を過ぎても消さない。
-    `process-loop/lanes/`は、レーンの登録に名前がなく、中の最新の更新も期限を過ぎたディレクトリだけを消す。
-    登録を読めない時（`registered_lanes`がNone）は`lanes/`に触れない。  pyfltr: allow-comment
-    """
     cutoff = now - RETENTION_SECONDS
     kept = {_key(path) for path in keep}
     removed: list[pathlib.Path] = []
@@ -85,7 +70,6 @@ def sweep(
     for name in SUPERVISOR_EXPIRING:
         removed += _expire_files(supervisor / name, cutoff, kept, report)
     for directory in supervisor.glob("release-*"):
-        # 定時便の試行は、再開と検収で続けて読むため、中の最新の更新で期限を数える。  # pyfltr: allow-comment
         if _key(directory) not in kept and _latest_mtime(directory) < cutoff and _remove(directory, report):
             removed.append(directory)
     publications = loop / "publications"
@@ -137,10 +121,6 @@ def _latest_mtime(directory: pathlib.Path) -> float:
 
 
 def _expire_files(directory: pathlib.Path, cutoff: float, kept: set[str], report: Report) -> list[pathlib.Path]:
-    """ディレクトリ配下のファイルを最終更新で消し、空になった下位のディレクトリも消す。  pyfltr: allow-comment
-
-    起点のディレクトリは残す。
-    """
     if not directory.is_dir() or directory.is_symlink():
         return []
     removed = []

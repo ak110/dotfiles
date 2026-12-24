@@ -1,4 +1,4 @@
-"""統合候補の検証が選んだmiseツールを用意し、同じ環境で検証する。pyfltr: allow-comment"""
+"""統合候補の検証が選んだmiseツールを用意し、同じ環境で検証する。"""
 
 import argparse
 import json
@@ -46,7 +46,6 @@ def _resolve(mise: str, tool: str, binary: str, cwd: pathlib.Path, environment: 
     rows = json.loads(listing.stdout)
     if not isinstance(rows, list):
         raise ValueError(f"{tool}のmise lsが配列を返さなかった")
-    # --currentには未導入のバージョンも含まれる。その項目はactive=falseでも候補に残す。  # pyfltr: allow-comment
     candidates = [
         row
         for row in rows
@@ -130,7 +129,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if specs:
             _prepare(specs, cwd, environment)
-            # Windowsではsubprocessに渡す環境のPATHは親が実行ファイルを探す際に使われない。  # pyfltr: allow-comment
+            # Windowsではsubprocessに渡す環境のPATHは親が実行ファイルを探す際に使われない。
+            # pyfltr: allow-comment(外部制約)
             executable = shutil.which(command[0], path=environment["PATH"])
             if executable is None:
                 raise ValueError(f"検証の実行ファイルがPATHに無い: {command[0]}")

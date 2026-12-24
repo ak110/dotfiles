@@ -1,5 +1,3 @@
-"""退避出力と書込先の解析が共有する、静的な読取引数の境界を確かめる。  pyfltr: allow-comment"""
-
 import pathlib
 import shlex
 
@@ -27,7 +25,6 @@ from agent_toolkit._common.shell_file_reads import bash_read_paths, sed_read_ran
     ],
 )
 def test_sed_read_range_accepts_only_static_line_ranges(command, expected):
-    """終了の有無によらず静的な行範囲だけを読取として解析し、書込や複数ファイルを含む形を除く。"""
     assert sed_read_range(shlex.split(command)) == expected
 
 

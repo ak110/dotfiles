@@ -1,8 +1,3 @@
-"""スーパーバイザーがオーケストレーターを起こす伝言に添える、担当の終了の次の操作と報告。  pyfltr: allow-comment
-
-外部（agents_server）は`supervisor_test`の偽物の操作で置き換え、レーンの所有登録と報告は隔離した領域に置く。
-"""
-
 from __future__ import annotations
 
 import json
@@ -41,7 +36,6 @@ def test_the_next_action_of_a_worker_end_reaches_the_orchestrator(tmp_path: path
 def test_each_release_cutoff_wakes_the_orchestrator_just_after_it_passes(
     tmp_path: pathlib.Path, cutoff_hour: int, slot_hour: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """スーパーバイザーは締切の直前に起こさず、締切の直後に便の締切を送る。  pyfltr: allow-comment"""
     monkeypatch.setattr(publication_scope, "release_due_here", lambda: False)
     cutoff = time.mktime((2026, 12, 9, cutoff_hour, 0, 0, 0, 0, -1))
     ops = FakeOps(tmp_path)
@@ -79,7 +73,6 @@ def _rotate(supervisor: sv.Supervisor, now: float, ops: FakeOps) -> str:
 def test_a_release_cutoff_survives_a_rotation_until_its_delivery_is_confirmed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, lost_delivery: bool
 ) -> None:
-    """締切の後に、伝言より先に後任が立っても、伝言を渡せなくても、後任へ1回届く。  pyfltr: allow-comment"""
     monkeypatch.setattr(publication_scope, "release_due_here", lambda: True)
     cutoff = time.mktime((2026, 12, 9, 11, 0, 0, 0, 0, -1))
     line = f"の締切（{supervisor_lines.clock(cutoff)}）を過ぎた"
@@ -136,7 +129,6 @@ def _report(tmp_path: pathlib.Path, name: str, summary: str = "計画") -> pathl
 
 
 def test_short_bodies_and_the_reports_they_point_to_ride_the_wake(tmp_path: pathlib.Path) -> None:
-    """担当の本文と報告は伝言だけで読め、伝言の項目の行と見分けられる。大きいものは所在だけを示す。  pyfltr: allow-comment"""
     ops = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, ops)
     small, large = _report(tmp_path, "small", "短い報告"), _report(tmp_path, "large", "長い報告" * 2000)
@@ -286,7 +278,7 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
         assert "使用中4、上限6、未割当40" in small and large.count("使用中4、上限6、未割当40") == 2
     assert text not in large and str(body) in large and "全文を読む" in large
     if key == "queue":
-        assert "3時間の非マージ採用は今回4件" in large
+        assert "3時間の採用は今回4件" in large
         for label, value in counts.items():
             if label != "処理量":
                 assert f"{label}{value}件（{value - 3:+d}）" in large

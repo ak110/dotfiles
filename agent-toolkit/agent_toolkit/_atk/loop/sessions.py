@@ -1,10 +1,3 @@
-"""担当とオーケストレーターのturnの終了をagents_serverの待機記録へ案内させる`atk agents wait`の子。  pyfltr: allow-comment
-
-スーパーバイザーはオーケストレーターがいる間`atk agents wait`を子として動かし続け、
-案内された終了を待機記録から読む（読み位置はスーパーバイザーの`state.json`）。
-agents_serverの状態はオーケストレーターを起こすきっかけで、完了の根拠にはしない（完了はレーンの報告とGitの事実で判定する）。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -20,17 +13,10 @@ _RETRY_SECONDS = 30.0
 _WAIT = ("agents", "wait")
 UNKNOWN = "unknown session"
 ABSENT = 10
-"""`atk agents wait`が待機対象を0件と判定した時の終了コード（`WaitExit.ABSENT`）。  pyfltr: allow-comment"""
 _ABSENT_MARK = "待機対象の登録が0件"
 
 
 class Waiter:
-    """担当がいる間だけ`atk agents wait`を動かす。終了したら待機記録に新しい行がありうる。  pyfltr: allow-comment
-
-    `status_host`を渡すと、agents_serverの状態の書込主体を`<status_host>.json`にして待つ（既定は`root.json`）。
-    `retry_absent`が偽なら、0件の終了（`ABSENT`）に再起動の待ちを掛けない。起動するかを呼び出し側が材料の変化で決める時に使う。
-    """
-
     def __init__(self, log: pathlib.Path, *, status_host: str | None = None, retry_absent: bool = True) -> None:
         self.log = log
         self.status_host = status_host
@@ -43,7 +29,6 @@ class Waiter:
         return self.process is not None and self.process.poll() is None
 
     def exit_code(self) -> int | None:
-        """終わったがまだ回収していない子の終了コード。子が無いか動いていればNone。  pyfltr: allow-comment"""
         return None if self.process is None else self.process.poll()
 
     def poll(self, session_id: str, wanted: bool) -> bool:
@@ -90,10 +75,6 @@ class Waiter:
         print(f"ERROR process-loop: atk agents waitの{operation}できなかった: {code}{detail}", flush=True)
 
     def _report_absent(self) -> None:
-        """0件と判定した理由と判定値をjournald（標準出力）へ1行で残す。前回と同じ行なら出さない。  pyfltr: allow-comment
-
-        `wait.log`は子を起動するたびに上書きされるため、判定した時の状態を後から確かめられるよう別に残す。
-        """
         try:
             text = self.log.read_text(encoding="utf-8", errors="replace")
         except OSError:

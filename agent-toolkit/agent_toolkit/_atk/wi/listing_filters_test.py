@@ -39,7 +39,7 @@ def _git_succeeds(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
 
 @pytest.fixture
 def real_git() -> None:
-    """実Gitを使う試験が要求し、Gitを成功させる既定の代役を外す。 pyfltr: allow-comment"""
+    pass
 
 
 @pytest.mark.parametrize(
@@ -436,15 +436,6 @@ class TestListTypeFilter:
 
 
 class TestMultipleFiltersCombinedAsAnd:
-    """target-repo・source・type・status・answeredの同時指定がAND条件で対象を限定する。
-
-    `--answered`はAWIを無条件除外する仕様（`_answered_matches`が`entry_type != WI_TYPE_UWI`時に
-    `False`を返す）のため、`--answered=no`とtype不一致（awi）を1回の呼び出しで同時に指定すると
-    type条件の除外効果がanswered条件の除外効果と区別できなくなる。
-    target-repo・source・type・statusの4条件は`--answered=all`（無効化）の下で検証し、
-    answered条件は同一の4条件（uwiのみ）を満たすエントリ同士の回答有無差分で別途検証する。
-    """
-
     def test_target_repo_source_type_status_combined_narrows_to_intersection(
         self,
         tmp_path: pathlib.Path,

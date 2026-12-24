@@ -1,8 +1,3 @@
-"""`atk agents wait`が、runnerで動く担当の結果と通知をDBから受け取る処理。  pyfltr: allow-comment
-
-受け取りの印は出力の後に付ける。出力の後・印の前に止まった時だけ、次の待機が同じ行を再び案内する。
-"""
-
 from __future__ import annotations
 
 import json
@@ -15,7 +10,6 @@ from agent_toolkit._common import agents_db
 
 type ResultRow = Callable[[str, dict[str, Any], list[dict[str, str]]], dict[str, Any] | int]
 type Record = Callable[[list[tuple[list[str], dict[str, Any]]]], None]
-"""出力した行を、鍵と共に待機記録へ残す。process-loopのスーパーバイザーが担当の終わりをここから読む。  pyfltr: allow-comment"""
 
 
 class _Announced:
@@ -26,29 +20,9 @@ class _Announced:
         return agents_db.setting(self._connection, f"announced:{key}") is not None
 
 
-def _owned(
-    connection: sqlite3.Connection, root: str, writer: str, recipient: str | None, parent: str | None
-) -> list[sqlite3.Row]:
-    if parent is not None:
-        # runnerの担当は、エンジンごとの会話の印によらず、自分が起動した子だけを待つ。  # pyfltr: allow-comment
-        return agents_db.children(connection, parent)
-    selected = {row["id"]: row for row in agents_db.owned(connection, root, writer)}
-    if recipient is not None:
-        # 起動の後に会話のルートが替わっても、起動した会話そのものが受け取れる。  # pyfltr: allow-comment
-        for row in connection.execute("SELECT * FROM agents WHERE launcher=? ORDER BY created_at", (recipient,)):
-            selected.setdefault(row["id"], row)
-    return list(selected.values())
-
-
 def targets(root: str, writer: str, recipient: str | None, state_root: Any = None, *, parent: str | None = None) -> list[str]:
-    if not agents_db.exists(state_root):
-        return []
-    with agents_db.connect(state_root) as connection:
-        return [
-            row["id"]
-            for row in _owned(connection, root, writer, recipient, parent)
-            if agents_db.working(connection, row) or agents_db.pending_reports(connection, [row["id"]])
-        ]
+    found = agents_db.receivable(root, writer, recipient, state_root, parent=parent)
+    return [agent_id for agent_id, awaited in found.items() if awaited]
 
 
 def collect(agent_ids: list[str], result_row: ResultRow, record: Record, state_root: Any = None) -> int | None:

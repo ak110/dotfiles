@@ -1,10 +1,3 @@
-"""Antigravityの6イベントを共通hookへ接続し、ホストの応答形式へ変換する。
-
-protojsonのcamelCaseとJSON文字列のツール引数は受信時に正規化する。
-SessionStartとツールイベントの通知は排他更新付きセッション状態へ保存し、
-InvocationでephemeralMessageとして配送する。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -101,7 +94,6 @@ class InjectStepsResponse(TypedDict, total=False):
 
 
 def normalize_payload(payload: dict[str, Any], event: str) -> NormalizedAgyPayload:
-    """Antigravity入力を共有hookの入力へ変換する。元のpayloadは変更しない。"""
     workspace = payload.get("workspacePaths")
     cwd = next((value for value in workspace if isinstance(value, str)), "") if isinstance(workspace, list) else ""
     call = payload.get("toolCall")
@@ -293,7 +285,6 @@ def _native_subagent_context(payload: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _injections(contexts: list[str]) -> InjectStepsResponse:
-    # agy 1.4.4の公開hook契約のephemeralMessageを使う。
     return {"injectSteps": [{"ephemeralMessage": text} for text in contexts]} if contexts else {}
 
 
@@ -392,7 +383,7 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
                 ),
             }
         overwrite = _native_subagent_context(payload)
-        # 公開契約でdecisionは必須。省略した空objectは実ホストで理由のないdenyになる。
+        # 公開契約でdecisionは必須。省略した空objectは実ホストで理由のないdenyになる。 pyfltr: allow-comment(外部制約)
         return {"decision": "allow", "overwrite": overwrite} if overwrite else {"decision": "allow"}
     if event == "PostToolUse":
         if payload.get("error"):

@@ -1,8 +1,3 @@
-"""更新の前から動いている管理サービスへ、1回の操作を渡す。  pyfltr: allow-comment
-
-この版は管理サービスを起動しない。古い版の管理サービスは、持っている担当が終わるまで残り、その担当の操作だけを受ける。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -17,11 +12,11 @@ from agent_toolkit._common import renamed_fields, runtime_environment, service_d
 from agent_toolkit._common.next_action import ActionableError
 
 RESPONSE_SECONDS = 900.0
-"""古い側での担当の起動は、終わるまで応答しない。  pyfltr: allow-comment"""
 
 
 def _caller(caller: runtime_environment.CallerContext) -> runtime_environment.CallerContext:
-    # 値がないと、受け取った古い版が配布物を照合して隔離した領域を選ぶため、通常の領域を明示する。  # pyfltr: allow-comment
+    # 値がないと、受け取った古い版が配布物を照合して隔離した領域を選ぶため、通常の領域を明示する。
+    # pyfltr: allow-comment(判断の理由)
     environment = dict(caller.environment)
     environment.setdefault(service_distribution.SCOPE_ENV, service_distribution.NORMAL_SCOPE)
     return dataclasses.replace(caller, environment=environment)
@@ -32,10 +27,6 @@ def directory(caller: runtime_environment.CallerContext) -> pathlib.Path:
 
 
 def targets(caller: runtime_environment.CallerContext, session_id: object) -> list[GenerationTarget]:
-    """操作を渡す古い管理サービスを、担当を持つもの、受付先の順に返す。動いているものがなければ空。  pyfltr: allow-comment
-
-    更新の直後は世代が2つ残ることがあり、受付先は、ほかの世代が状態を書いている会話の操作を断る。
-    """
     found: list[GenerationTarget] = []
     area = directory(caller)
     if session_launchers.valid_launcher(session_id):
@@ -52,7 +43,7 @@ def targets(caller: runtime_environment.CallerContext, session_id: object) -> li
 
 
 def _with_former_input_names(arguments: Mapping[str, Any]) -> Mapping[str, Any]:
-    """入力の項目を改名前の名前へ戻す。ここで渡す相手は必ず改名の前の版で、新しい名前を拒否する。  pyfltr: allow-comment"""
+    # ここで渡す相手は必ず改名の前の版で、新しい項目名を拒否する。 pyfltr: allow-comment(判断の理由)
     if not isinstance(params := arguments.get("extra_params"), Mapping):
         return arguments
     former = renamed_fields.with_accepted_names(params, renamed_fields.CURRENT_NAMES)
@@ -65,7 +56,6 @@ def call(
     tool: str,
     arguments: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """ツールの応答をそのまま返す。どこへも送れなかった時と、成否が分からない時は例外を送出する。  pyfltr: allow-comment"""
     selected = _caller(caller)
     arguments = _with_former_input_names(arguments)
     requested = arguments.get("timeout")

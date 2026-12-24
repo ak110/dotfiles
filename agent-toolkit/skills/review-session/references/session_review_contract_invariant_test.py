@@ -1,8 +1,3 @@
-"""手順書の`atk run-script`の起動例の検査が、受け手の必須入力の追加を検出することを確かめる。
-
-全スキルの起動例の検査は`agent_toolkit/_atk/run_script_invariant_test.py`が行う。
-"""
-
 import pathlib
 
 import pytest

@@ -173,7 +173,6 @@ def x_token() -> str | None:
 
 
 def _x_time(post_id: str) -> datetime.datetime:
-    """投稿IDに含まれる生成時刻を返す（X APIの投稿IDは上位ビットにミリ秒の時刻を持つ）。  pyfltr: allow-comment"""
     return datetime.datetime.fromtimestamp(((int(post_id) >> 22) + _X_EPOCH_MS) / 1000, datetime.UTC)
 
 
@@ -199,7 +198,6 @@ def _x_page(
     minimum: int,
     link: Callable[[dict[str, Any]], str],
 ) -> _XPage | None:
-    """残りの件数で読める範囲だけを要求する。要求の最小件数に満たない残りでは送信せずNoneを返す。  pyfltr: allow-comment"""
     maximum = min(100, available)
     if maximum < minimum:
         return None
@@ -231,7 +229,6 @@ _X_PARTIAL_REASON = "投稿の読取の件数上限か1回の取得の範囲に�
 
 
 def _x_lower(lower: dict[str, str], *, search: bool, now: datetime.datetime) -> tuple[dict[str, str], str]:
-    """検索は直近7日だけを読めるため、範囲の下端が7日より前なら7日前へ移し、その旨を返す。  pyfltr: allow-comment"""
     if not search:
         return lower, ""
     floor = now - X_SEARCH_WINDOW
@@ -258,11 +255,6 @@ def _read_x_source(
     link: Callable[[dict[str, Any]], str],
     now: datetime.datetime,
 ) -> SourceResult:
-    """読み残しの区間（gap）を先に読み、すべて読めたときだけ前回位置より新しい分へ進む。  pyfltr: allow-comment
-
-    1回の要求は新しい側から返るため、件数の上限で止まったときは古い側の未読区間を`gap`として残す。
-    未読区間をすべて読むまで新しい分を読まないため、情報源ごとの未読区間は常に1つ以下になる。
-    """
     minimum = X_MIN_RESULTS["search" if search else "timeline"]
     position = state["positions"].get(source)
     gap = state["gaps"].get(source)
@@ -297,11 +289,9 @@ def _read_x_source(
     except SourceError as error:
         if source not in state["gaps"]:
             raise
-        # 読み終えた未読区間と読めた投稿は確定させ、新しい分は前回位置のまま次回へ残す。  # pyfltr: allow-comment
         failure = f"新しい分を読めなかった: {_scrub(str(error), token)}"
         return SourceResult(source, "read", "。".join([*reasons, failure]), items, position, gap)
     if page is None:
-        # すべて読んだ未読区間は確定させ、新しい分は前回位置のまま次回へ残す。  # pyfltr: allow-comment
         status: _Status = "read" if source in state["gaps"] else "skipped"
         return SourceResult(source, status, "。".join([*reasons, _X_LIMIT_REASON]), items, position, gap)
     items += page.posts
@@ -320,7 +310,6 @@ def _search_link(post: dict[str, Any]) -> str:
 
 
 def _x_source_limit(available: int, minimum: int, *, later_accounts: int, later_queries: int) -> int:
-    """後続の最小枠を取得順に確保し、余りを枠を持つ情報源に配分する。  pyfltr: allow-comment"""
     if available < minimum:
         return 0
     surplus = available - minimum

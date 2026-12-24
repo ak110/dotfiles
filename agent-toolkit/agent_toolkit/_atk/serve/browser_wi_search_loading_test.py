@@ -80,7 +80,6 @@ async def test_user_filter_announcement_survives_same_state_sse_repo_request(
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_manual_sync_stays_busy_until_entries_render(browser_harness: _BrowserHarness) -> None:
-    """一覧の新着が描画されるまで同期ボタンと結果表示を完了させない。"""
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
     await _wait_connected(page)

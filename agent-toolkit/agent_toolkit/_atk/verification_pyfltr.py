@@ -23,11 +23,7 @@ NON_NARROWING_FLAGS = frozenset(
         "--no-always-targets",
     }
 )
-# 値を取る引数のうち、試験の対象を変えないもの。`--commands`はpytestの成功を別に確かめるため受け入れる。  pyfltr: allow-comment
-# `--short-static`は共有実行枠の外で実行するかだけを変え、対象と検査を変えない。  pyfltr: allow-comment
 NEUTRAL_VALUE_OPTIONS = frozenset({"--output-format", "--commands", "--short-static"})
-# 並列数と打ち切り数だけを変える `--pytest-args`（`-n 2 --maxfail=10` など）を受け入れる。  pyfltr: allow-comment
-# 打ち切り数は失敗時だけ作用し、pytestの成功を要件とする再利用の判定では対象を狭めない。  pyfltr: allow-comment
 _NEUTRAL_PYTEST_OPTIONS = frozenset({"-n", "--numprocesses", "--maxfail"})
 
 

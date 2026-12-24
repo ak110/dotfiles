@@ -1,5 +1,3 @@
-"""review table readbackの契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -147,7 +145,6 @@ def test_respond_reports_body_mismatch_when_saved_response_is_altered(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """応答を保存する処理中に本文が改変された場合、CLIは差異の診断を出力して失敗する。"""
     path = tmp_path / "review.tsv"
     response = review_bodies.response_body("送信元の対応本文")
     response_file = tmp_path / "response.md"

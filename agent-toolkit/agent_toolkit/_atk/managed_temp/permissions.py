@@ -1,5 +1,3 @@
-"""所有するディレクトリを記述子で固定して、走査と回収に必要な権限を補う。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -53,7 +51,6 @@ def directory(
             yield opened
         return
     _require_owner(before, display)
-    # O_PATHは読取権限がない実体も固定できる。procfsのfd参照は保持した実体だけを指す。
     if not hasattr(os, "O_PATH"):
         raise ManagedTempError(
             f"記述子による権限回復を利用できない: {path}", next_action=ManagedTempError.PERMISSION_NEXT_ACTION
@@ -92,7 +89,6 @@ def _require_owner(metadata: os.stat_result, path: pathlib.Path | str) -> None:
 
 
 def prepare_tree(root: pathlib.Path, *, skip: Callable[[pathlib.Path], bool] | None = None) -> None:
-    """撤去する所有木のディレクトリに権限を補い、gitの再判定と撤去に備える。"""
     if os.name != "posix":
         return
     _require_owner(root.lstat(), root)

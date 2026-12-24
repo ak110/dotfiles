@@ -53,7 +53,6 @@ def _start_worker() -> None:
 def _collect_diagnostics() -> str:
     stream = io.StringIO()
     try:
-        # 試行の回収はレーンの判定に依存するため、上位のatkの起動経路から渡す。  # pyfltr: allow-comment
         result = sweep.sweep_managed_temp(now=datetime.datetime.now().astimezone(), retry_trials=trial_worktree.retry_for_sweep)
     except Exception as error:  # noqa: BLE001  # CLIから切り離した自動掃引の例外も診断に残す
         result = sweep.SweepResult([], ((paths.temp_root_path(), str(error)),))

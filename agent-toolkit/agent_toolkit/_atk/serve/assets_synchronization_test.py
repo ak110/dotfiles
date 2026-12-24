@@ -114,7 +114,6 @@ def test_stop_cancels_pending_notification_timer(tmp_path: pathlib.Path) -> None
         pending.append(timer)
         return timer
 
-    # pyfltr: allow-comment 同じworkerの先行試験が残したTimerを数えないよう、この状態が作ったTimerだけを見る。
     current = state.ServeState(tmp_path, debounce_seconds=30.0, timer_factory=make_timer)
     current.on_modified(watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md")))
     assert pending

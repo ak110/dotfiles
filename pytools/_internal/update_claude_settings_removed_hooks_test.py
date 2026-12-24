@@ -1,5 +1,3 @@
-"""update_claude_settingsのremoved_hooksの試験。"""
-
 import json
 import sys
 from pathlib import Path
@@ -112,7 +110,6 @@ class TestStripRemovedHooks:
         assert result["hooks"]["PreToolUse"][0]["matcher"] == "Write"
 
     def test_legacy_windows_common_entry_is_dropped_from_existing(self, tmp_path: Path):
-        """旧Windows共通hookの起動設定が既存設定に残っていても、除去対象の引数を省略した更新で除去する。"""
         managed_path = tmp_path / "managed.json"
         managed_path.write_text("{}", encoding="utf-8")
         target_path = tmp_path / "target.json"
@@ -135,7 +132,6 @@ class TestStripRemovedHooks:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """実ホーム絶対パスへ置換された旧Windows自律終了hookの起動設定を、除去対象の引数を省略した更新で除去する。"""
         home = Path("C:/Users/Aki User")
         monkeypatch.setattr(sys, "platform", "win32")
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
@@ -202,7 +198,6 @@ class TestStripRemovedHooks:
         monkeypatch: pytest.MonkeyPatch,
         old_command: str,
     ) -> None:
-        """配布済みの旧Windows hookの起動設定とscripts/を指す`-File`の起動設定を、libexec/を指す現行の起動設定1件へ移行する。"""
         home = Path("C:/Users/Aki User")
         monkeypatch.setattr(sys, "platform", "win32")
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
@@ -330,7 +325,6 @@ class TestStripRemovedHooks:
         ],
     )
     def test_no_project_substrings_default(self, tmp_path: Path, command: str, should_be_removed: bool):
-        """`removed_hook_substrings`を省略した場合の除去パターンが廃止形式を除去し、現行の共通エントリポイントを保持する。"""
         managed_path = tmp_path / "managed.json"
         managed_path.write_text("{}", encoding="utf-8")
         target_path = tmp_path / "target.json"

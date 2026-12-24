@@ -672,10 +672,6 @@ _RELATED = [
 
 
 def test_index_follows_only_extraction_code_changes(tmp_path, capsys, copied_sources):
-    """抽出に使わないコードの変更は値を再利用し、使うコード（推移的importを含む）の変更は再解析する。
-
-    pyfltr: allow-comment
-    """
     log = _Log(tmp_path / "records" / "source.jsonl")
     log.path.parent.mkdir()
     log.start("reviewer", subagent_md_path=_ROLE)
@@ -734,11 +730,6 @@ def test_index_follows_only_extraction_code_changes(tmp_path, capsys, copied_sou
 
 
 def test_index_version_tracks_every_import_used_for_extraction():
-    """抽出モジュールのimportを加えたら、抽出に使うかを判定してこの一覧と`_index_version`を直す。
-
-    抽出に使うモジュールは`_EXTRACTION_MODULES`へ、値だけを使う定数は`_index_version`の定数へ加える。
-    pyfltr: allow-comment
-    """
     tree = ast.parse(Path(draft_review_records.__file__).read_text(encoding="utf-8"))
     imported = {
         f"{node.module}.{alias.name}" if isinstance(node, ast.ImportFrom) else alias.name
@@ -751,7 +742,7 @@ def test_index_version_tracks_every_import_used_for_extraction():
         for name in imported
         if name.startswith("agent_toolkit.") or (draft_review_rounds._SCRIPT_ROOT / f"{name.split('.')[0]}.py").is_file()
     }
-    constants = {"agent_toolkit._agents_server.wait_summary", "agent_toolkit._common.agents_server_tools.MCP_NAMESPACES"}
+    constants = {"agent_toolkit._agents_server.wait_summary"}
     roots = draft_review_rounds._EXTRACTION_MODULES
     extraction = {name for name in local if any(name == root or name.startswith(root + ".") for root in roots)}
     assert local - extraction == constants

@@ -18,12 +18,6 @@ from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup
 
 
 class TestExtractPluginVersionMap:
-    """`claude plugin list --json` のパース結果が run() の install/update 判定に正しく反映される。
-
-    各形式の出力を ``_read_installed_plugins_from_file`` を None 返しにして CLI フォールバックから
-    注入し、実際の install/update/skip 挙動で検証する。
-    """
-
     @pytest.fixture(autouse=True)
     def _setup(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
@@ -33,7 +27,6 @@ class TestExtractPluginVersionMap:
         monkeypatch.setattr(_install_claude_plugins, "_verify_target_plugins", lambda _targets, _failed, _disabled: None)
         monkeypatch.setattr(_install_claude_plugins, "_auto_disable_plugins", lambda _raw, _enabled: (0, 0))
         monkeypatch.setattr(_install_claude_plugins, "compute_recommended_commands", lambda _raw, _enabled: [])
-        # テストを実際の marketplace.json から切り離す
         monkeypatch.setattr(
             _install_claude_plugins,
             "_read_target_info",
@@ -168,8 +161,6 @@ class TestExtractPluginVersionMap:
 
 
 class TestReadTargetInfo:
-    """marketplace.json の読み込みが run() の install 対象選択に反映されること。"""
-
     def test_reads_actual_marketplace_json(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -188,7 +179,6 @@ class TestReadTargetInfo:
         monkeypatch.setattr(_claude_common, "SETTINGS_JSON_PATH", settings)
         monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", settings)
         monkeypatch.setattr(_claude_marketplace, "_KNOWN_MARKETPLACES_PATH", installed.with_name("known_marketplaces.json"))
-        # ファイル直接読み取りは無効化して CLI フォールバックを通す
         monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
         monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # 引数注入では到達不能（グローバル状態の差し替え）
         monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
@@ -214,10 +204,8 @@ class TestReadTargetInfo:
         tmp_path: pathlib.Path,
         caplog: pytest.LogCaptureFixture,
     ):
-        """marketplace.json がない場合は対象 plugin なしでスキップし、claude CLI を一切呼ばない。"""
         monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
         monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
-        # dotfiles_root を marketplace.json が存在しない tmp_path に差し替える
         monkeypatch.setattr(_common, "find_dotfiles_root", lambda: tmp_path)
         calls: list[list[str]] = []
 

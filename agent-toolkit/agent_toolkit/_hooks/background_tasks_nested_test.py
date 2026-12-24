@@ -1,5 +1,3 @@
-"""background_tasks_nestedの契約テスト。"""
-
 import json
 import os
 import pathlib
@@ -50,30 +48,7 @@ _GRANDCHILD_ENTRIES = [
 
 
 class TestIsPendingAsyncWork:
-    """`is_pending_async_work` の判定を網羅するテスト。
-
-    tool_use 種別 × {Agent / ScheduleWakeup / CronCreate / Monitor / Bash背景 / Bash前景 / その他 / なし}
-    と未完了background task（Agent・Bash双方）× {なし / 起動のみ / 起動と通知ペア} の
-    同値分割で組み合わせを検証する。
-
-    SendMessage背景再開テスト群は以下の観点を網羅する。
-
-    - SendMessage呼び出しと背景再開tool_resultが存在する場合に`True`を返す（誤発動防止のコア）
-    - 現行形式（`toolUseResult.resumedAgentId`を持ち本文に旧マーカーを含まない）でも`True`を返し、
-      同`tool_use_id`の完了通知で`False`へ相殺される
-    - `resumedAgentId`を持たない旧形式は本文マーカーとの一致判定へフォールバックして`True`を返す（後方互換）
-    - `resumedAgentId`が非文字列の場合は構造化フィールド判定が成立せず本文マーカーの有無で決まる
-    - 現行形式でもSendMessage呼び出し由来でない`tool_use_id`は加算しない（誤検知防止）
-    - 同`tool_use_id`の旧形式完了通知（user textブロック内`<task-notification>`）で`False`へ相殺される
-    - 同`tool_use_id`の新形式完了通知（`type=="attachment"`・`commandMode=="task-notification"`）でも`False`へ相殺される
-    - tool_result contentが文字列形式でも`True`を返す（content形式バリエーション）
-    - マーカーを含まない同期SendMessage tool_resultのみの場合は`False`を返す（過剰抑止防止）
-    - SendMessage呼び出しなしでマーカー文字列が他ツール出力に含まれる場合は`False`を返す（誤検知防止）
-    - sidechain内のSendMessage呼び出し・背景再開tool_resultは対象外で`False`を返す
-    """
-
     def test_pending_grandchild_from_direct_child_transcript(self, tmp_path: pathlib.Path) -> None:
-        """直接の子が完了済みでも、子transcriptの未完了な孫Agentを待機中と判定する。"""
         entries = [
             _user_entry("hello"),
             _user_async_launched_entry("toolu_child", agent_id="child-id"),
@@ -106,7 +81,6 @@ class TestIsPendingAsyncWork:
         assert stop_hook() is True
 
     def test_corrupt_child_metadata_is_not_cached(self, tmp_path: pathlib.Path) -> None:
-        """破損した子metadataは保存せず、同じサイズ・mtime_nsの正しいmetadataへ置き換わった次の判定で孫Agentを待機中と判定する。"""
         transcript = _write_nested_subagent_fixture(tmp_path, _COMPLETED_CHILD_ENTRIES, _GRANDCHILD_ENTRIES)
         metadata_path = transcript.with_suffix("") / "subagents" / "agent-child-id.meta.json"
         valid = metadata_path.read_text(encoding="utf-8")
@@ -125,7 +99,6 @@ class TestIsPendingAsyncWork:
         assert stop_hook() is True
 
     def test_transient_child_read_failure_is_not_cached(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """子transcriptの一時的な読取失敗は同じ鍵で保存せず、次の判定で読めたら孫Agentを待機中と判定する。"""
         transcript = _write_nested_subagent_fixture(tmp_path, _COMPLETED_CHILD_ENTRIES, _GRANDCHILD_ENTRIES)
         real_read = background_tasks_entries._transcript.read_transcript_lines
         child_name = "agent-child-id.jsonl"

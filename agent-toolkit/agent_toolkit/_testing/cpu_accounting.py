@@ -47,7 +47,6 @@ _original_pool_init = concurrent.futures.ThreadPoolExecutor.__init__
 
 @contextlib.contextmanager
 def activate(budget: CpuBudget) -> Generator[None]:
-    """各段階で使う試験の所有者を、同期処理と非同期taskへ伝える。"""
     token = _budget.set(budget)
     try:
         yield
@@ -194,10 +193,9 @@ _GC_TIMEOUT_RETRY = 0.01
 
 
 def defer_timeout_alarm_outside_gc() -> None:
-    """SIGALRMのハンドラーを、GCの計測処理の実行中は時間切れを届けずにタイマーを掛け直すハンドラーで包む。
-
-    pytest-timeoutのsignal方式はハンドラーから例外を投げて試験を打ち切る。GCが呼ぶ`_gc_event`の中で投げると、
-    例外はGCに捨てられて試験が打ち切られず、終了時に`PytestUnraisableExceptionWarning`として報告される。pyfltr: allow-comment
+    """pytest-timeoutのsignal方式はハンドラーから例外を投げて試験を打ち切る。
+    GCが呼ぶ`_gc_event`の中で投げると、例外はGCに捨てられて試験が打ち切られず、終了時に
+    `PytestUnraisableExceptionWarning`として報告される。 pyfltr: allow-comment(外部制約)
     """
     if not hasattr(signal, "SIGALRM") or threading.current_thread() is not threading.main_thread():
         return

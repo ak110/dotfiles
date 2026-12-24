@@ -4,7 +4,6 @@
 負荷を直す前と反映した後に、同じ条件で動かして比べる（`docs/development/design-performance-regression.md`
 「稼働中のホストの負荷を直すとき」）。Linuxの`/proc`だけを読み、標準ライブラリだけで動くため、
 別のホストでは`ssh <ホスト> 'python3 -I - --windows 5' < scripts/host_load_ledger.py`で測る。
-pyfltr: allow-comment
 """
 
 import argparse
@@ -28,18 +27,14 @@ _SOURCES = (
     ("スーパーバイザー", r"process-loop run"),
     ("atk CLI", r"agent_toolkit/atk\.py|scripts/atk( |$)"),
 )
-"""出どころの名前と、起動コマンドの正規表現。祖先を含めて照合し、上にあるものを優先する。  pyfltr: allow-comment"""
 _ENGINES = (("Codex", r"codex.* app-server"), ("Claude", r"(^|/)claude( |$)"))
-"""エージェントの本体。祖先の照合はここで止め、その子孫を起動元の道具の分に数えない。  pyfltr: allow-comment"""
 _ADOPTER = re.compile(r"(^|/)(systemd|init)( |$)")
-"""孤児を引き取って回収するプロセス。孤児のCPUは、動いていた間にそのプロセスの分として数えてある。  pyfltr: allow-comment"""
 _SAMPLE_SECONDS = 0.3
 _YOUNG_SECONDS = 1.5
-"""起動からこの時間は`exec`で起動コマンドが変わりうるため、読み直す。  pyfltr: allow-comment"""
+"""起動からこの時間は`exec`で起動コマンドが変わりうるため、読み直す。 pyfltr: allow-comment(外部制約)"""
 _TICKS = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 
 Key = tuple[int, int]
-"""PIDと起動時刻。PIDの再利用を見分ける。  pyfltr: allow-comment"""
 
 
 def source_of(commands: list[str]) -> str:
@@ -79,8 +74,6 @@ class _Process:
 
 
 class Ledger:
-    """標本の間に生まれて消えたプロセスの分も、残った祖先の子のCPU時間から数える。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self._commands: dict[Key, tuple[str, float]] = {}
         self._parents: dict[Key, Key] = {}
@@ -137,7 +130,8 @@ class Ledger:
     def _count_unseen(self, key: Key, balance: int) -> int:
         """走査の途中で子が回収されると、子の消滅と親の子のCPU時間の増加が隣の標本に分かれるため、打ち消し合う分を除く。
 
-        除かないと、長く動いた子の一生分のCPUを、標本の間に消えた子の分に数える。  pyfltr: allow-comment
+        除かないと、長く動いた子の一生分のCPUを、標本の間に消えた子の分に数える。
+        pyfltr: allow-comment(判断の理由)
         """
         if _ADOPTER.search(self._commands.get(key, ("", 0.0))[0]):
             return 0
@@ -155,7 +149,6 @@ class Ledger:
 
 
 def _threads() -> dict[tuple[str, str], tuple[int, int]]:
-    """スレッドごとの、CPUの順番を待った時間（ナノ秒）と動いた回数を返す。  pyfltr: allow-comment"""
     found: dict[tuple[str, str], tuple[int, int]] = {}
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:

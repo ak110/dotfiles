@@ -18,7 +18,6 @@ from pytools._internal import sync_report
 
 
 def git_timeout() -> int | None:
-    """Git pullの待機上限を環境変数から返す。`0`は上限なしを表す。"""
     return parse_git_timeout(os.environ.get(update_dotfiles_runtime.GIT_TIMEOUT_ENV))
 
 
@@ -35,10 +34,8 @@ def parse_git_timeout(raw_value: str | None) -> int | None:
 
 
 class GitReclaimError(RuntimeError):
-    """更新段が起動したGitの子プロセスを回収できない。
-
-    残ったGit操作がindexや作業ツリーを書き換え得るため、任意プラグイン更新の失敗として続行せず、
-    chezmoiの適用へ進まずに更新全体を止める。
+    """残ったGit操作がindexや作業ツリーを書き換え得るため、任意プラグイン更新の失敗として続行せず、chezmoiの適用へ進まず
+    に更新全体を止める。 pyfltr: allow-comment(判断の理由)
     """
 
     def __init__(self, message: str, *, reclaim: process_tree.ReclaimError | None = None) -> None:
@@ -79,7 +76,6 @@ def run_git_pull(
     remote_url: str | None = None,
     original_head: str | None = None,
 ) -> int:
-    """取得の瞬断は同じHEADでrebaseが始まっていない場合だけ再試行する。 pyfltr: allow-comment"""
     deadline = None if timeout is None else time.monotonic() + timeout
 
     def remaining() -> float | None:
@@ -127,12 +123,7 @@ def run_git_pull(
 
 
 def _rebase_plugin(step_no: int, total: int, plugin: pathlib.Path, remaining: Callable[[], float | None]) -> int:
-    """取得済みの上流をプラグインへ取り込む。
-
-    自動退避は他の編集者の未commitの変更と競合しうるため使わない。取り込むcommitがなければ作業ツリーに触れず、
-    未commitの変更があるときは作業ツリーとstageを変えずに失敗とする。
-    pyfltr: allow-comment
-    """
+    """自動退避は他の編集者の未commitの変更と競合しうるため使わない。 pyfltr: allow-comment(判断の理由)"""
     behind = _retry_git_value("rev-list", "--count", "HEAD..@{upstream}", plugin=plugin, timeout=remaining())
     if behind == "0":
         return 0
@@ -227,11 +218,6 @@ def github_https_url(remote_url: str) -> str | None:
 
 
 def _github_transport_recovery(remote_url: str | None, *, timeout: float | None) -> tuple[str, str] | None:
-    """非対話のGitHub SSH取得が停滞したときだけ、同じrepoのHTTPS取得を選ぶ。
-
-    変更を始める前の読取で経路を選ぶ。pullの時間切れをそのまま再試行するとrebase途中の副作用を引き継ぐ。
-    認証拒否を含む非0終了は切替対象にせず、対話端末と明示された無期限待機も維持する。
-    """
     if not remote_url or timeout is None or sys.stdin.isatty():
         return None
     https = github_https_url(remote_url)
@@ -292,18 +278,10 @@ def _run_git_pull_once(
     url_override: tuple[str, str] | None = None,
     rebase: bool = False,
 ) -> _GitPullAttempt:
-    """Git更新段を1回実行し、正常終了時の出力を標準出力へ正規化する。
-
-    `submodule.recurse=false`は、dotfilesリポジトリがsubmoduleを持たないため不要な再帰を無効化する。
-    ユーザー設定でこの再帰が有効な場合、`git pull`が`git-submodule`を起動する。`git-submodule`は
-    POSIX shで実行され、PATH上の`gettext.sh`を読み込むため、そのファイルがbash専用構文を含むと
-    構文エラーで終了し、更新処理が最初の工程で止まる。
-    `_child_env`の`MISE_AUTO_INSTALL=0`と同じく、工程がユーザー環境の設定を引き継いで停止する経路を抑止する。
-
-    子のセッションとプロセスグループは変更せず、SSH鍵のパスフレーズを制御端末から入力できる状態を保つ。
-    `timeout=None`は待機上限を設けない。上限超過時は子を終了する前に子孫を列挙してすべて強制終了し、
-    出力回収にも上限を設ける。POSIXでは回収に失敗しても呼出側が両pipeを閉じる。
-    Windowsではcommunicateのreader threadが閉じるため、読み取りロックを待ち得る主スレッドのcloseは行わない。
+    """`submodule.recurse=false`は、dotfilesリポジトリがsubmoduleを持たないため不要な再帰を無効化する。
+    ユーザー設定でこの再帰が有効な場合、`git pull`が`git-submodule`を起動する。
+    `git-submodule`はPOSIX shで実行され、PATH上の`gettext.sh`を読み込むため、そのファイルがbash専用構文を含むと構文エ
+    ラーで終了し、更新処理が最初の工程で止まる。 pyfltr: allow-comment(外部制約)
     """
     title = "git pull" if plugin is None else f"dotfilesプラグイン {plugin.name}: git pull"
     update_dotfiles_runtime.current_stage_title = title
@@ -313,6 +291,7 @@ def _run_git_pull_once(
     update_dotfiles_runtime.logger.info("stage開始: %d/%d %s", step_no, update_dotfiles_runtime.LOG_STAGE_TOTAL, title)
     started_at = time.monotonic()
     # Windowsではreader threadがpipeを閉じる。主スレッドでpipeのロックを待つPopen.__exit__を避ける。
+    # pyfltr: allow-comment(外部制約)
     transport_options: list[str] = []
     environment = update_dotfiles_runtime.git_env() if plugin is None else update_dotfiles_runtime.child_env()
     if url_override is not None:
@@ -443,7 +422,6 @@ def _git_capture(
     env = update_dotfiles_runtime.git_env() if plugin is None else update_dotfiles_runtime.child_env()
     if local_only:
         env["GIT_NO_LAZY_FETCH"] = "1"
-        # 最初の導入で使うGit 2.34.1にはGIT_NO_LAZY_FETCHがないため、照会の子だけ転送を止める。  pyfltr: allow-comment
         env["GIT_ALLOW_PROTOCOL"] = ""
     known: list[psutil.Process] = []
     with (
@@ -477,7 +455,6 @@ def git_value(
     timeout: float | None = None,
     local_only: bool = False,
 ) -> str | None:
-    """Gitの成功した単一値を返し、失敗時は診断を転送する。"""
     if local_only:
         result = _git_capture(*arguments, plugin=plugin, timeout=timeout, local_only=True)
     elif plugin is not None or timeout is not None:
@@ -492,7 +469,6 @@ def git_value(
 
 
 def run_git_change(*arguments: str) -> bool:
-    """単一のGit状態変更を実行し、失敗時の診断を転送する。"""
     update_dotfiles_runtime.logger.info("Git状態変更開始: git %s", " ".join(arguments))
     result = _git_capture(*arguments)
     update_dotfiles_runtime.logger.info(

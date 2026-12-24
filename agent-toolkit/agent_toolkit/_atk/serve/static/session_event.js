@@ -1,6 +1,5 @@
 import {decorateWiReferences} from "./wi_reference.js";
 
-// セッション画面とprocess-loop画面が共有する、記録の1件（発話・操作）の描画。  // pyfltr: allow-comment
 const KIND_LABELS = {
   user: "ユーザー",
   developer: "開発者",
@@ -34,7 +33,6 @@ function toolInputSummary(event) {
   return Object.values(input).find((value) => typeof value === "string") || "";
 }
 
-// scope: 開いた操作の本文を1つに保つ範囲。link: {href}。renderResult: 整形した本文の後に入れ子で置く結果を返す。  // pyfltr: allow-comment
 export function renderSessionEvent(event, index, {formatTime, scope, linked = false, link = null, nested = false, renderResult = null, openInitialWork = true}) {
   const block = document.createElement("details");
   block.className = `event kind-${event.kind}`;
@@ -125,7 +123,6 @@ export function renderSessionEvent(event, index, {formatTime, scope, linked = fa
     summary.append(anchor);
   }
   block.append(summary);
-  // pyfltr: allow-comment 狭い幅の見出しは時刻だけを示すため、開いた本文の先頭に日付付きの時刻を置き、別の日の発話を区別できるようにする（表示はCSSが狭い幅に限る）。
   if (full) {
     const date = document.createElement("p");
     date.className = "event-date";
@@ -133,8 +130,6 @@ export function renderSessionEvent(event, index, {formatTime, scope, linked = fa
     block.append(date);
   }
 
-  // アシスタントの発言はサーバーが生HTMLを無効にして整形したHTMLを持ち、本文の装飾で表示する。  // pyfltr: allow-comment
-  // 他の種別はツールの入出力や挿入本文の記号をそのまま読めるよう、等幅の`<pre>`で表示する。  // pyfltr: allow-comment
   if (typeof event.html === "string") {
     const formatted = document.createElement("div");
     formatted.className = "markdown-body event-markdown";

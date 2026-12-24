@@ -1,8 +1,3 @@
-"""委譲先が圧縮・交代の後に読み直す起動依頼を保存し、追送で変わった要求を反映する。
-
-作業契約（`work-contract.md`）は、残す値がある担当だけが同じディレクトリへ自分で作る。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import logging

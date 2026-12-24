@@ -65,7 +65,6 @@ _ALLOWED_UNRESOLVED_REFERENCES = {
 
 
 def _codex_snapshot_path(source: pathlib.Path) -> pathlib.Path | None:
-    """agent-toolkit配下の原本に対応するCodex生成snapshotのパスを返す。"""
     if not source.parts or source.parts[0] != _PLUGIN_PREFIX:
         return None
     return pathlib.Path(f"{_PLUGIN_PREFIX}-codex", *source.parts[1:])
@@ -130,11 +129,6 @@ _REFERENCE_SHARDS = 4
 )
 @pytest.mark.parametrize("shard", range(_REFERENCE_SHARDS))
 def test_agent_toolkit_references_resolve(shard: int) -> None:
-    """追跡する全ファイルの参照が実在する資源へ解決する。参照元を分けた1片を検査する。  pyfltr: allow-comment
-
-    全量を1つの試験で検査すると約1,300のテストのAST解析で単独3〜4秒かかり、負荷下で10秒の上限を超えた。
-    既知の失効参照の数を含めて判定は参照元のファイルごとに閉じるため、参照元を分けても検査する内容は変わらない。
-    """
     root = pathlib.Path(__file__).resolve().parent
     all_sources = _tracked_source_paths(root)
     assert any(path.parts[0] == ".claude" for path in all_sources)
@@ -253,7 +247,6 @@ def _is_test_code(relative: pathlib.Path) -> bool:
 
 
 def _statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
-    """入れ子の文を全て返す。docstringを持つ定義は文にしか現れないため、式の部分木は辿らない。  pyfltr: allow-comment"""
     for node in body:
         yield node
         for field in ("body", "orelse", "finalbody"):
@@ -271,15 +264,12 @@ def _docstrings(content: str) -> str:
     )
 
 
-# 解釈後のdocstringに、本文に無い文字の並びを生じうるエスケープ。  pyfltr: allow-comment
 _ESCAPE_PATTERN = re.compile(r"\\[xuUN0-7]")
 
 
 def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list[tuple[str, pathlib.Path]]:
     references: list[tuple[str, pathlib.Path]] = []
     for relative in sources:
-        # キーは実行案内ではなく、旧入力や架空の起動名も含むpytest node IDである。
-        # 試験ファイルの所要の記録も、改名と削除の前のパスを次の記録まで残す。  pyfltr: allow-comment
         if relative.parent == pathlib.Path("agent-toolkit/agent_toolkit/_testing") and relative.name in {
             "test_durations.json",
             "test_file_seconds.json",
@@ -287,10 +277,8 @@ def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list
             continue
         content = (root / relative).read_text(encoding="utf-8")
         if _is_test_code(relative):
-            # 参照は必ずプラグイン名を含む。本文にも文字列のエスケープにも現れなければ、構文解析を省く。  pyfltr: allow-comment
             if _PLUGIN_PREFIX not in content.replace("\\\n", "") and _ESCAPE_PATTERN.search(content) is None:
                 continue
-            # テストは架空の配置を作るため、本文のパスは検査せず、説明（docstring）の参照だけを検査する。
             content = _docstrings(content)
         if _PLUGIN_PREFIX not in content:
             continue

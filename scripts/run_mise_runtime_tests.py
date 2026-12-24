@@ -1,10 +1,3 @@
-"""miseのshimを使うことを確かめ、同じプロセスから対象のpytestを起動する。
-
-リポジトリの開発環境で`uv run --frozen python scripts/run_mise_runtime_tests.py
-<runtime> -- <pytest引数...>`として使う。pytestの終了コードをそのまま返し、
-miseの照会・応答・runtime解決に問題があれば試験を起動せず終了コード2で終える。
-"""
-
 from __future__ import annotations
 
 import argparse

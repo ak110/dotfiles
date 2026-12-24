@@ -1,5 +1,3 @@
-"""共通の保存処理で置換が失敗したときに、旧本文が残ることと、`fsync`を指定した書込の契約が保たれることを確かめる。"""
-
 import errno
 import os
 import pathlib
@@ -12,8 +10,6 @@ from agent_toolkit._common import atomic_file
 
 
 class ReplaceFailure(PermissionError):
-    """Windowsが置換を拒否したときの`winerror`付きの例外を、実行ホストによらず再現する。"""
-
     def __init__(self, winerror: int | None, message: str) -> None:
         super().__init__(errno.EACCES, message)
         self.winerror = winerror
@@ -60,7 +56,6 @@ def test_windows_replace_retry_contract(
 def test_retry_preserves_fsync_and_previous_content(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, winerror: int | None
 ) -> None:
-    """継続するWindows拒否と対象外の失敗は有限回で返り、旧本文と元の例外を保持する。"""
     destination = tmp_path / "state.json"
     destination.write_text("旧本文", encoding="utf-8")
     error = ReplaceFailure(winerror, "置換を拒否")
@@ -93,7 +88,6 @@ def test_retry_preserves_fsync_and_previous_content(
 def test_encode_failure_keeps_previous_content_without_opening_temp_file(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """符号化できない文字列は一時ファイルを確保する前に失敗し、記述子と一時ファイルを残さず旧本文を保つ。"""
     destination = tmp_path / "state.json"
     destination.write_text("旧本文", encoding="utf-8")
     opened: list[str] = []

@@ -1,9 +1,3 @@
-"""保存記録のAPI相当額に使う、基準日付きのUSD/100万トークン単価。
-
-請求書の支払額とは区別する。価格はこの表だけに置き、CLIと画面は同じ解決処理を使う。
-ClaudeのTTLが記録にないcache creationは、1時間単価で見積もる。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -44,15 +38,11 @@ def _openai(input_rate: float, read_rate: float, output_rate: float, *, source: 
 
 
 def _claude(input_rate: float, read_rate: float, output_rate: float) -> ModelPrice:
-    """Claudeの1時間書込と、明記された5分書込の単価を持つ。"""
     return ModelPrice((input_rate, input_rate * 2, read_rate, output_rate), CLAUDE_SOURCE, short_write_rate=input_rate * 1.25)
 
 
-# 2026年12月13日確認。Gemini 4 Neonの標準API単価。キャッシュは暗黙の読取のみ。  pyfltr: allow-comment
 _NEON = ModelPrice((3, 0, 0.15, 15), f"{GEMINI_SOURCE}#gemini-4-neon")
-# 2026年12月14日確認。Gemini 4 Hydrogenの標準API単価。キャッシュは暗黙の読取のみ。  pyfltr: allow-comment
 _HYDROGEN = ModelPrice((1.5, 0, 0.075, 7.5), f"{GEMINI_SOURCE}#gemini-4-hydrogen")
-# 2026年12月23日確認。Gemini Heliumの標準API単価。推論の分は出力に含まれる。キャッシュは暗黙の読取のみ。  pyfltr: allow-comment
 _HELIUM = ModelPrice((1.5, 0, 0.075, 7.5), f"{GEMINI_SOURCE}#gemini-helium")
 
 
@@ -89,10 +79,6 @@ MODEL_PRICES = {
 
 
 def price_table_id(prices: dict[str, ModelPrice]) -> str:
-    """保存した推定費用の算出に使った単価表の識別子を返す。
-
-    行を足す・変えると値が変わるため、古い単価で算出した保存結果を手作業なしで捨てられる。  pyfltr: allow-comment
-    """
     return f"{PRICE_DATE}:" + hashlib.sha256(repr(sorted(prices.items())).encode()).hexdigest()[:16]
 
 
@@ -104,7 +90,7 @@ def _undated(name: str) -> str:
 
 
 def name_candidates(model: str) -> Iterator[str]:
-    """単価を引く名前を、記録の名前に近い順に返す。agyの記録は、モデル名の末尾に推論強度を付ける。  pyfltr: allow-comment"""
+    """agyの記録は、モデル名の末尾に推論強度を付ける。 pyfltr: allow-comment(外部制約)"""
     yield model
     name = _undated(model)
     yield name
@@ -114,7 +100,6 @@ def name_candidates(model: str) -> Iterator[str]:
 
 
 def priced_name(model: str | None, prices: Mapping[str, ModelPrice]) -> str | None:
-    """`prices`の中で単価が決まる名前を返す。日付と推論強度の違いは、元のモデルと同じ名前にそろえる。  pyfltr: allow-comment"""
     return next((name for name in name_candidates(model or "") if name in prices), None)
 
 
@@ -125,12 +110,6 @@ _supplement: contextvars.ContextVar[Mapping[str, ModelPrice]] = contextvars.Cont
 
 @contextlib.contextmanager
 def supplemented(prices: Mapping[str, ModelPrice]) -> Generator[None]:
-    """この区間だけ、表にないモデルの単価を`prices`で補う。
-
-    画面に示す推定費用だけに使う。従量課金の予算の判定は、外部のデータの誤った安い単価で上限を超えないよう、
-    この区間の外で計算し、表の単価だけを使う。
-    pyfltr: allow-comment
-    """
     token = _supplement.set(prices)
     try:
         yield
@@ -151,7 +130,6 @@ TOKEN_COMPONENTS = ("input_tokens", "cache_creation_input_tokens", "cache_read_i
 def component_prices(
     model: str | None, tokens: dict[str, int], *, short_write_tokens: int = 0
 ) -> tuple[float, float, float, float] | None:
-    """1応答の費用を、`TOKEN_COMPONENTS`の順に分けて返す。単価が不明なら`None`。  pyfltr: allow-comment"""
     price = _price(model)
     if price is None:
         return None

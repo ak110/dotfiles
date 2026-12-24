@@ -1,5 +1,3 @@
-"""validate-claude-pluginsの複数ファイル処理を確かめる。"""
-
 from __future__ import annotations
 
 import os

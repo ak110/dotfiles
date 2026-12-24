@@ -124,7 +124,6 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
 def test_resuming_a_merged_lane_with_nothing_to_verify_is_refused(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """初回と同じく、検証が1つもないmerge後のHEADを`--run-verification`で統合しない。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
@@ -235,7 +234,6 @@ def test_manual_merge_then_report_force_allows_normal_lane_delete(
 def test_next_integration_follows_manual_integration(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], legacy: bool
 ) -> None:
-    """手動の統合を整合させた記録の後も、旧い版の記録を含めて、次の統合の検査を通る。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])

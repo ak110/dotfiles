@@ -26,7 +26,6 @@ def _state(*repositories: pathlib.Path) -> list[str]:
 
 @pytest.fixture(name="notes_from_public")
 def _notes_from_public(tmp_path, monkeypatch):
-    """公開リポジトリの未公開commitを持つlinked worktreeで、commit hookが動いた時の環境にする。  pyfltr: allow-comment"""
     notes, notes_remote = _published(tmp_path, "notes")
     public, public_remote = _published(tmp_path, "public")
     worktree = tmp_path / "worktree"
@@ -96,7 +95,6 @@ def test_only_calls_that_name_a_repository_leave_the_callers_one(notes_from_publ
     assert read(["-C", str(notes), *subject]) == "非公開"
     assert read([f"--git-dir={notes / '.git'}", *subject]) == "非公開"
     assert read(["--git-dir", str(notes / ".git"), *subject]) == "非公開"
-    # hookの検査は、cwdを省くか環境を明示して、今のcommitが使うリポジトリとindexを読む。  # pyfltr: allow-comment
     assert read(subject) == "未公開"
     assert read(subject, notes, dict(os.environ)) == "未公開"
 

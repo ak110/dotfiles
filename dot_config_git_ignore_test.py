@@ -1,5 +1,3 @@
-"""配布するグローバルなgit ignoreが、コアダンプだけを無視しソースを無視しないことを検証する。  pyfltr: allow-comment"""
-
 import pathlib
 
 from agent_toolkit._testing import git_repository

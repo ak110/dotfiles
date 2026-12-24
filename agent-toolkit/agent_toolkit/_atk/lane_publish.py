@@ -1,9 +1,3 @@
-"""公開すると決めた候補を、公開前の照合、push、レーンの早期回収、CIの待機の順に進め、終わりか失敗を1回だけ返す。
-
-各工程の判定は、`lane_publication.check`、`wait_ci`、`lane_cleanup.cleanup`が持つ。
-済んだ工程を記録へ残し、同じ引数で動かし直すと続きから進む。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -36,29 +30,23 @@ from agent_toolkit._plan import locations
 
 _ERRORS = (OSError, ValueError, subprocess.SubprocessError)
 _RERUN = "同じコマンドを再実行する（済んだ工程は繰り返さない）"
-# Claude Codeの背景実行の上限（7200秒）より先に、待機の結果を返す。  pyfltr: allow-comment
+# Claude Codeの背景実行の上限（7200秒）より先に、待機の結果を返す。 pyfltr: allow-comment(外部制約)
 _CI_TIMEOUT = 6600.0
 _CI_QUERY_TIMEOUT = 60.0
 _PASSED_CI = frozenset({wait_ci.EXIT_SUCCESS, wait_ci.EXIT_NO_CI_CONFIG, wait_ci.EXIT_CI_EXCLUDED})
-"""公開を完了してよい`wait-ci`の終了値。監視するCIがない公開は、手元の検証の成功と組で受理する。  pyfltr: allow-comment"""
 _CI_PREFIX = "ci-candidate/"
-"""CIだけを動かす一時branchの接頭辞。WIを持たないものもあるため、CIの終了で使い終わりを判定する。  pyfltr: allow-comment"""
 _TEMPORARY_PREFIXES = (_CI_PREFIX, "handoff/")
 _SETTLED_STATES = frozenset({WI_STATE_ADOPTED, WI_STATE_REJECTED})
 _RECORDED_OID = re.compile(r"(?<![0-9a-f])[0-9a-f]{10,40}(?![0-9a-f])")
 
 
 class _Stopped(Exception):
-    """工程を終えられず、`stage`で止まった。案内は出力済みである。  pyfltr: allow-comment"""
-
     def __init__(self, stage: str) -> None:
         super().__init__(stage)
         self.stage = stage
 
 
 class _Publication:
-    """1つの候補の公開の進みを`path`の記録と合わせて持つ。  pyfltr: allow-comment"""
-
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
         self.work: pathlib.Path = args.work_dir.resolve(strict=True)
@@ -73,7 +61,6 @@ class _Publication:
         if self.path.exists():
             self.state: dict[str, Any] = json.loads(self.path.read_text(encoding="utf-8"))
             if self.state["wis"] is None:
-                # 照合を通る前は何も送っていないため、直した基点と候補へ差し替える。  pyfltr: allow-comment
                 self.state.update(target)
             elif {key: self.state.get(key) for key in target} != target:
                 raise ValueError(
@@ -110,8 +97,6 @@ class _Publication:
                 raise _Stopped("check") from error
             self.save()
         else:
-            # 照合を通った候補は、統合先が先へ進んでも送る。宛先の変化はpushの条件で拒む。  pyfltr: allow-comment
-            # pushの成立後、記録の前に止まった場合は、送り直さずに続ける。  pyfltr: allow-comment
             try:
                 sent = self._sent()
             except _ERRORS as error:
@@ -126,7 +111,6 @@ class _Publication:
         self.save()
 
     def _send(self) -> None:
-        # 照合した時の先端（新規なら不存在）から変わった宛先へは送らない。  pyfltr: allow-comment
         expected = "" if self.args.destination_absent else self.args.base
         target = [f"--force-with-lease={self.ref}:{expected}", "origin", f"{self.args.candidate}:{self.ref}"]
         for options in (["--dry-run", "--porcelain"], []):
@@ -149,13 +133,11 @@ class _Publication:
                 raise _Stopped("push")
 
     def reclaim(self) -> None:
-        """残るレーンを早期回収する。保持の理由は記録に残し、公開は止めない。  pyfltr: allow-comment"""
         for name, lane in self.state["lanes"].items():
             path = pathlib.Path(name)
             if lane["removed"]:
                 continue
             reason = None
-            # 登録は記録を作る時に確かめたため、今なければ回収は済んでいる。  pyfltr: allow-comment
             if path.exists():
                 try:
                     result = lane_cleanup.cleanup(lane_records.caller_sessions(None), target=path, early=True)
@@ -172,13 +154,11 @@ class _Publication:
         )
 
     def _wait_ci(self, mode: str, *options: str) -> int:
-        # 標準出力は最後の結果だけにするため、待機の経過は標準エラーへ出す。  pyfltr: allow-comment
         with contextlib.chdir(self.work), contextlib.redirect_stdout(sys.stderr):
             return wait_ci.main([mode, str(self.baseline), *options])
 
     def wait(self) -> None:
         pipeline = self.args.pipeline_id
-        # 通過の後に実行IDを足した時は、その実行を改めて待つ。  pyfltr: allow-comment
         waited = self.state["ci_exit"] in _PASSED_CI and pipeline in (None, self.state.get("pipeline_id"))
         if self.args.skip_ci or waited:
             return
@@ -202,10 +182,6 @@ def _records_head(body: str, head: str) -> bool:
 
 
 def _contains(work: pathlib.Path, branch: str, head: str, candidate: str) -> bool:
-    """候補が、一時branchの先端か、その全てのcommitと同じ変更を含むかを返す。  pyfltr: allow-comment
-
-    mergeのcommitは同じ変更があるかを`git cherry`が比べないため、含まれないものとして扱う。
-    """
     if git_command.run(["cat-file", "-e", f"{head}^{{commit}}"], work, capture_output=True, check=False).returncode:
         lane_records.git(work, "fetch", "--no-tags", "origin", f"refs/heads/{branch}")
     if lane_records.is_ancestor(work, head, candidate):
@@ -216,7 +192,6 @@ def _contains(work: pathlib.Path, branch: str, head: str, candidate: str) -> boo
 
 
 def _ci_in_use(args: argparse.Namespace, work: pathlib.Path, branch: str, head: str) -> str | None:
-    """CIの一時branchを、待っている作業が使っていないと確かめられない理由を返す。  pyfltr: allow-comment"""
     try:
         forge, repository = wait_ci_forge._resolve_forge(args.forge, args.repository, work)
         runs = wait_ci_forge._default_run_list_fn(forge, repository, f"refs/heads/{branch}", _CI_QUERY_TIMEOUT)(head)
@@ -246,8 +221,6 @@ def _released_handoff(args: argparse.Namespace, work: pathlib.Path, branch: str,
     if not lane_records.is_ancestor(work, head, args.candidate):
         return f"未統合（先端を公開していない）。{hint}"
     notes = locations.private_notes_root()
-    # 現在の一覧から消えたWIや、一部だけが処置済みの組を見落とさないようにする。  # pyfltr: allow-comment
-    # 枝名に入る先端の作成より前には引き渡せない。ホスト間の時刻差に1日の余裕を取る。  # pyfltr: allow-comment
     since = int(lane_records.git(work, "show", "-s", "--format=%ct", head)) - 86400
     history = lane_records.git(
         notes, "log", f"--since=@{since}", "--format=", "--name-only", f"-Smerge_branch: {branch}", "--", "20*/*/*.md"
@@ -277,7 +250,6 @@ def _released_handoff(args: argparse.Namespace, work: pathlib.Path, branch: str,
 def _retention_reason(
     args: argparse.Namespace, work: pathlib.Path, branch: str, head: str, group: list[tuple[str, str, str]]
 ) -> str | None:
-    """一時branchを残す理由を返す。消してよければNone。  pyfltr: allow-comment"""
     ci_branch = branch.startswith(_CI_PREFIX)
     if not group and not ci_branch:
         return _released_handoff(args, work, branch, head)
@@ -291,10 +263,6 @@ def _retention_reason(
 
 
 def _remove_published_branches(publication: _Publication) -> None:
-    """役目を終えた一時branchを先端の照合付きで削除し、残すものは理由をまとめて警告する。  pyfltr: allow-comment
-
-    一時branchは、WIの`merge_branch`が示すものと、`_TEMPORARY_PREFIXES`で始まるものに限る。
-    """
     args, work = publication.args, publication.work
     if args.destination and args.destination != args.branch:
         return
@@ -343,7 +311,6 @@ def _run(publication: _Publication) -> str | None:
         publication.push()
         publication.reclaim()
         publication.wait()
-        # 送信の直後に担当が残っていたレーンを、CIの後にもう一度判定する。  pyfltr: allow-comment
         publication.reclaim()
         try:
             _remove_published_branches(publication)

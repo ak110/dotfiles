@@ -27,11 +27,11 @@
 `書込担当一覧`は起動時に必ず渡す。
 統合の入力（`統合区分`、`実行レビュー済みHEAD`、`AWI終了区分`、起動後に加わった書込担当を含む`書込担当一覧`、任意の`完成条件証拠`・`プロジェクト固有の公開後の操作の順序`）はレーン担当が統合の時に自分で決めるため、委譲元は統合の前に追送しない。
 
-`atk lane create`で用意した専用worktreeを`cwd`とし、`subagent_md_path: "exec"`で起動する（対象リポジトリのpushは委譲元が担い、`atk lane handoff`の一時ブランチのpushとprivate-notesのWI/計画更新はレーン担当が行う）。
+`atk lane create`で用意した専用worktreeを`cwd`とし、`role: "exec"`で起動する（対象リポジトリのpushは委譲元が担い、`atk lane handoff`の一時ブランチのpushとprivate-notesのWI/計画更新はレーン担当が行う）。
 
 ## 起動
 
-`agents_server`の`start`で`subagent_md_path`に`exec`を指定して起動する。
+`agents_server`の`start`で`role`に`exec`を指定して起動する。
 
 ## 読込表
 

@@ -94,7 +94,6 @@ def test_launched_task_document_ignores_other_first_lines(first_line: str) -> No
 
 @pytest.mark.parametrize("frontmatter", [False, True])
 def test_path_lists_declaration_preserves_both_document_formats(tmp_path: pathlib.Path, frontmatter: bool) -> None:
-    """frontmatterと保持された旧宣言から同じ複数パスの契約を取得する。"""
     entry = {"instruction": "修正せよ", "required": ["表"], "path_lists": ["表"]}
     path = _document(
         tmp_path,
@@ -148,7 +147,6 @@ def test_result_heads_require_complete_values(tmp_path, heads, valid):
 def test_unchanged_declaration_is_parsed_once_and_an_edited_one_is_read_again(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """待ちの確認のたびに読む宣言は、本文が同じ間は解析し直さない。  pyfltr: allow-comment"""
     path = tmp_path / "role.subagent.md"
     body = "---\nmode: explore\nwrites_worktree: false\nmodel_type: explore\nrequired_inputs: [対象]\nresult_heads: [{}]\n---\n"
     path.write_text(body.format("調査完了"), encoding="utf-8")

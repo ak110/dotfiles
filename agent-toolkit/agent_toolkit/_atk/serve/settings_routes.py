@@ -29,7 +29,6 @@ class _SettingConflict(Exception):
 
 
 def _check_expected(payload: dict[str, typing.Any], expected: typing.Any, saved: typing.Callable[[str], typing.Any]) -> None:
-    """画面が表示した保存値と現在の保存値が異なれば、別の主体の変更を上書きせず保存を拒む。  pyfltr: allow-comment"""
     key = payload.get("key")
     if payload.get("action") not in ("set", "clear") or not isinstance(expected, str) or not isinstance(key, str):
         return
@@ -70,7 +69,6 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         if action != "set" or payload.get("key") in env_values.GEMINI_KEYS:
             raise ValueError("この操作を設定画面から行うにはSSH先のatkを更新してください")
         key, value = config_screen.operation_text(payload, "key"), config_screen.operation_text(payload, "value")
-        # pyfltr: allow-comment 接続先のCLIが標準入力に対応しないため、cmd.exe・POSIXシェルの両方で引用が不要な1引数に限る。
         if action != "set" or key is None or value is None or not config_access.LEGACY_TOKEN.fullmatch(value):
             raise ValueError("この値を設定画面から保存するにはSSH先のatkを更新してください")
         config_settings.validate_mutable_setting(key, value)
@@ -82,7 +80,6 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         raise _unsent_remote_save() from error
     except subprocess.TimeoutExpired as error:
         raise _unconfirmed_remote_save() from error
-    # pyfltr: allow-comment SSHの255は相手の開始通知を失った切断でも返る。起動後は未送信と断定しない。
     if result.returncode == 255 or (runner is config_access.run_unelevated and result.returncode in {124, 125}):
         raise _unconfirmed_remote_save()
     if result.returncode != 0:
@@ -94,7 +91,6 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
 
 
 def _remote_failure(stderr: bytes | None) -> tuple[str, str] | None:
-    """SSH先のatkが標準エラーへ書いた`失敗:`と`次の操作:`の行を、画面へ出す理由と次の操作として返す。  pyfltr: allow-comment"""
     lines = iter((stderr or b"").decode("utf-8", errors="replace").splitlines())
     reason = next((line.removeprefix("失敗: ") for line in lines if line.startswith("失敗: ")), None)
     action = next((line.removeprefix("次の操作: ") for line in lines if line.startswith("次の操作: ")), None)
@@ -134,7 +130,8 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
 
     async def read_local(host: str) -> LocalSettings:
         async with locks.setdefault(host, asyncio.Lock()):
-            # 利用枠の確認でclaudeやcodexを起動することがあり、終わりを待つと停止の上限を超える。  # pyfltr: allow-comment
+            # 利用枠の確認でclaudeやcodexを起動することがあり、終わりを待つと停止の上限を超える。
+            # pyfltr: allow-comment(判断の理由)
             snapshot = await remote_reads.run(app, config_screen.settings_snapshot, storage_locations.process_home())
             listen: dict[str, list[str | int]] = {
                 "serve_host": [serve.host, serve.host_source],
@@ -147,7 +144,6 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
 
     async def read_remote(host: str) -> dict[str, typing.Any]:
         sample = observations.get("settings", host)
-        # 前回の値がなければ、1回目の失敗から画面に示す。  # pyfltr: allow-comment
         level = logging.WARNING if sample.value is None else sessions_models.failure_level(sample.failures + 1)
         async with locks.setdefault(host, asyncio.Lock()):
             try:
@@ -262,7 +258,6 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             host = await read_thread.run(_request_host)
             async with locks.setdefault(host, asyncio.Lock()):
                 if host:
-                    # 失敗時も遠隔で変更が行われたか分からないため、保存前の値を再利用しない。 pyfltr: allow-comment
                     try:
                         warnings.append(await asyncio.to_thread(_remote_update, host, payload, expected) or "")
                     finally:
@@ -270,7 +265,6 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                         observations.request("usage", host, invalidate=True)
                 else:
                     await read_thread.run(_check_expected, payload, expected, _local_saved_value)
-                    # 保存は済んでいて優先元は行の注記が示すため、保存の失敗と同じ警告にしない。 pyfltr: allow-comment
                     with (
                         outcome.recording_stderr_warnings(warnings.append),
                         contextlib.suppress(config_defaults.SettingOverriddenError),
@@ -289,7 +283,6 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             observations.request("budget")
             observations.request("local-usage", invalidate=True)
         if payload.get("key") in config_settings.PAYG_BUDGET_KEYS:
-            # 同じアカウント名の端末は1つの値を共有するため、保存した端末以外の値も読み直す。 pyfltr: allow-comment
             for name in await read_thread.run(config_access.remote_hosts):
                 observations.request("settings", name, invalidate=True)
                 observations.request("usage", name, invalidate=True)
@@ -302,7 +295,6 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             and isinstance(value, str)
             and (public := env_values.public(key, value)) != value
         ):
-            # 画面が読み直す前に示す値にも、秘匿値を残さない。 pyfltr: allow-comment
             return json_no_store({"saved": True, "public_value": public})
         if key in usage_settings.STAGE_MODEL_KEYS:
             prefix = f"{outcome.WARNING_PREFIX}{key} の "

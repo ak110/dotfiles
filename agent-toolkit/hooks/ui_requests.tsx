@@ -1,12 +1,11 @@
 import type { EngineInterface, On } from "claude-code";
 import { exitStatePath } from "./session_exit.ts";
-import { reportWarnings } from "./send_to_user.tsx";
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import { compactionRequestNotices, uiRequestCleanupNotice } from "./automated_message.ts";
 import { reserveRuntimeChange } from "./runtime_changes.ts";
 import { guidanceText, recordGuidance, type GuidanceSubjects } from "../agent_toolkit/_common/output-policy.ts";
 
-type Request = { id: string; operation: string; input: { message?: string; body_ref?: unknown; tool_use_id?: unknown; misdetection_checks?: unknown; targets?: unknown; receiptProtocol?: unknown; resume?: unknown; id?: unknown; command?: unknown; ids?: unknown; expires?: unknown }; expires: number; created?: string; detached?: boolean };
+type Request = { id: string; operation: string; input: { message?: string; body_ref?: unknown; tool_use_id?: unknown; targets?: unknown; receiptProtocol?: unknown; resume?: unknown; id?: unknown; command?: unknown; ids?: unknown; expires?: unknown }; expires: number; created?: string; detached?: boolean };
 import type { BackgroundWait, RuntimeChange } from "./state.d.ts";
 export type { BackgroundWait, RuntimeChange } from "./state.d.ts";
 
@@ -78,10 +77,8 @@ export function register(on: On): void {
         let flagAutoModePresent: boolean | undefined;
         let reason = "未対応のセッション操作";
         let notDelivered: true | undefined;
-        let warnings: string[] | undefined;
         let applyBy: number | undefined;
         let deliveredGuidance: GuidanceSubjects | undefined;
-        const skipped = Array.isArray(request.input.misdetection_checks) ? request.input.misdetection_checks : [];
         if (request.operation === "send_to_user" &&
             (typeof request.input.message !== "string" || request.input.body_ref != null)) {
           reason = "検査済みの本文がない。報告は未送信です。";
@@ -93,7 +90,6 @@ export function register(on: On): void {
           try {
             placed = await $.ui.place({ id: request.id });
           } catch {
-            // 配置された可能性があるため、表示に使う本文は保持する。 pyfltr: allow-comment
           }
           if (placed?.isPlaced === false) {
             notDelivered = true;
@@ -101,18 +97,10 @@ export function register(on: On): void {
             await $.state.set({ plugin: "agent-toolkit", key: "uiMessages" }, messages);
           } else if (placed?.isPlaced === true) {
             ok = true;
-            // 呼出しを識別できる時は、警告を送信結果の本文（データとして読まれる）に入れず応答の別欄で返す。 pyfltr: allow-comment
-            // MCPが呼出しごとに預け、PostToolUseのhookが結果の外の添付として届ける（`_hooks/posttooluse.py`）。 pyfltr: allow-comment
-            // `tool.call`への登録はCode Modeの結果待ちを無効にするため使わない（design-hooks.md「ユーザーへの本文送達」）。 pyfltr: allow-comment
-            const found = reportWarnings(request.input.message, request.id, skipped);
-            if (found.length > 0) warnings = found;
             const subjects = (await $.state.get(guidanceKey).catch(() => undefined))?.value ?? {};
             const guidance = guidanceText(subjects, "main", "send");
             if (guidance.first) deliveredGuidance = recordGuidance(subjects, "main", "send");
-            reason = [
-              guidance.text,
-              ...(typeof request.input.tool_use_id === "string" ? [] : found),
-            ].join("\n");
+            reason = guidance.text;
             if (typeof request.input.tool_use_id === "string") {
               const calls = (await $.state.get({ plugin: "agent-toolkit", key: "uiCalls" })).value ?? {};
               await $.state.set({ plugin: "agent-toolkit", key: "uiCalls" }, { ...calls, [request.input.tool_use_id]: request.id });
@@ -185,7 +173,7 @@ export function register(on: On): void {
           }
         }
         if (request.expires * 1000 > Date.now() && await $.fs.exists(source)) {
-          await $.fs.write(response, JSON.stringify({ id: request.id, ok, reason, notDelivered, warnings, interactive, version, auto_mode: autoMode, flag_auto_mode_present: flagAutoModePresent, applyBy, expires: request.expires }));
+          await $.fs.write(response, JSON.stringify({ id: request.id, ok, reason, notDelivered, interactive, version, auto_mode: autoMode, flag_auto_mode_present: flagAutoModePresent, applyBy, expires: request.expires }));
           if (deliveredGuidance) await $.state.set(guidanceKey, deliveredGuidance).catch(() => undefined);
           if (request.detached) cleanupNeeded = true;
         }
@@ -208,7 +196,6 @@ export function register(on: On): void {
     const stored = (await $.state.get({ plugin: "agent-toolkit", key: "uiMessages" })).value?.[e.props.id];
     if (stored === undefined) return next(e);
     const { Markdown, Box } = $.ui.resolve(e);
-    // 前後の会話行と区別しやすいよう、本文の上下に1行の余白を置く。
     return (
       <Box flexDirection="column" marginTop={1} marginBottom={1}>
         <Markdown text={placedMessage(stored)} />
@@ -243,7 +230,6 @@ export function register(on: On): void {
   });
 }
 
-// agents_server MCPのsend_to_userだけを対象にし、他のツールの行は描き替えない。
 function isSendToUser(tool: string): boolean {
   return /agents_server__send_to_user$/.test(tool);
 }

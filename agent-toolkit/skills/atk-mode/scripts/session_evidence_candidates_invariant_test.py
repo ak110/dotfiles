@@ -1,5 +1,3 @@
-"""候補抽出と`<役割名>.subagent.md`の横断契約を検証する。"""
-
 import pathlib
 import re
 

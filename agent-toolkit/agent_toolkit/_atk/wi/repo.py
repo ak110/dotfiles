@@ -22,7 +22,6 @@ lazy from agent_toolkit._atk.wi.formatters import parse_target_repo, parse_type
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
 
 TARGET_REPO_ALL = "all"
-"""`--target-repo`へ指定すると対象リポジトリを限定しない値。"""
 
 _TARGET_REPO_NEXT_ACTION = "`--target-repo`へローカルworktreeのパスかremote URLを指定して再実行する"
 
@@ -45,12 +44,6 @@ def _entry_in_directory(private_notes: pathlib.Path, directory: pathlib.Path, fi
 
 
 def resolve_local_worktree(value: str | None) -> pathlib.Path:
-    """ローカル作業ツリーのパスを解決して返す。
-
-    - `value`が実在するローカルパスなら`expanduser().resolve()`した結果を返す
-    - `value`が実在しないパスやURL文字列なら、実在するローカルパスの指定を求めるエラーをstderrへ出力してexit 2
-    - `value`省略時は`git rev-parse --show-toplevel`の出力を返す。失敗時もexit 2
-    """
     if value is not None:
         local_path = _git_remote.existing_local_path(value)
         if local_path is None:
@@ -121,15 +114,6 @@ def _warn_non_origin_remote(repo_id: str, cwd: pathlib.Path | None) -> None:
 
 
 def resolve_repo_id_or_raise(value: str | None, *, cwd: pathlib.Path | None = None, warn_non_origin: bool = False) -> str:
-    """リポジトリ識別子（正規化リモートURL）を解決して返す。
-
-    - `value`がURLらしい文字列（スキームを持つ・`@`を含む・スラッシュ2個以上の3要素）なら直接正規化する
-    - ローカルパスとして判定した場合は`git -C <path> remote get-url origin`の出力を正規化する
-    - `value`省略時は`cwd`（省略時は`resolve_local_worktree`で取得した作業ツリー）を使う
-    - `warn_non_origin`指定時はURL入力とcwdの登録リモートを比べ、origin以外だけへの一致を警告する
-    - パス不在・git未管理・remote未設定は理由と次の操作を持つ`WebInputError`を送出する。
-      失敗行の出力は呼び出し元が担当する。`warn_non_origin`の警告は標準エラーへ書く
-    """
     if value is not None:
         local_path = _git_remote.existing_local_path(value)
         if local_path is not None:
@@ -158,7 +142,6 @@ def resolve_repo_id_or_raise(value: str | None, *, cwd: pathlib.Path | None = No
 
 
 def resolve_repo_id(value: str | None, *, cwd: pathlib.Path | None = None, warn_non_origin: bool = False) -> str:
-    """リポジトリ識別子を解決して返す。解決できない場合は失敗行と次の操作を書いてexit 2で終了する。"""
     try:
         return resolve_repo_id_or_raise(value, cwd=cwd, warn_non_origin=warn_non_origin)
     except WebInputError as error:
@@ -203,11 +186,6 @@ def resolve_add_target(value: str | None) -> tuple[str, pathlib.Path | None]:
 
 
 def _worktree_origin_repo_id(worktree: pathlib.Path) -> str:
-    """解決済みの作業ツリーのoriginから対象リポジトリの識別子を得る。
-
-    作業ツリーは特定できているため、失敗はパスの再指定ではなくoriginの設定で直すと案内する。
-    pyfltr: allow-comment
-    """
     url = _git_remote.origin_url(worktree)
     if url is None:
         _outcome.report_failure(
@@ -235,10 +213,8 @@ def _worktree_origin_repo_id(worktree: pathlib.Path) -> str:
 
 
 def _in_worktree(worktree: pathlib.Path, command: str) -> str:
-    """案内に載せる操作を、作業ツリーのパスとパスを含まないコマンドに分けて返す。
-
-    パスをコマンドへ埋め込むと、空白や`&`を含むパスで実行するシェル（POSIXシェル・PowerShell・cmd.exe）ごとに引用が要るため。
-    pyfltr: allow-comment
+    """パスをコマンドへ埋め込むと、空白や`&`を含むパスで実行するシェル（POSIXシェル・PowerShell・cmd.exe）ごとに
+    引用が要るため。 pyfltr: allow-comment(判断の理由)
     """
     return f"作業ツリー（{worktree}）の中で`{command}`"
 
@@ -326,18 +302,6 @@ def edit_entry(
     finalized_content: dict[str, str] | None = None,
     attachment_changes: attachments.Changes | None = None,
 ) -> bool:
-    """AWI・UWI共通の平引数編集操作。ロック内でpull・検証・書き込み・commitまでを完結する。
-
-    `mutations.edit_entry_content`が呼び出す。
-    編集後の本文frontmatterの`type`が編集前から変更・欠落していないかも検証する
-    （`verify_target_repo_content`と同じくexit 2で拒否する。種別は平坦化後の唯一の
-    分類情報であり、編集で書き換わると警告なしに一覧・集計から外れるため）。
-    `finalized_content`を渡した場合は、変換後の確定本文を`content`キーへ格納する。
-    呼び出し元が保存本文との一致判定へ用いる。
-    `attachment_changes`は本文と同じcommitで保存し、本文が同じでも添付だけを更新する。
-
-    pyfltr: allow-comment
-    """
     with (
         storage.mutation(private_notes, push_pending=True) as mutation,
         restore.restored(private_notes, [filename]) as restoration,
@@ -434,11 +398,6 @@ def append_entry(
     dry_run: bool = False,
     history: list[str] | None = None,
 ) -> bool:
-    """AWI本文をraw bytesのまま追記し、競合を検出してcommitまで行う。
-
-    `finalized_content`を渡した場合は、追記後の確定本文を`content`キーへ格納する。
-    """
-
     def check(path: pathlib.Path) -> bool:
         if not path.is_file():
             raise FileNotFoundError(filename)

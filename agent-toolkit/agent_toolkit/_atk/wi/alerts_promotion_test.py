@@ -1,5 +1,3 @@
-"""昇格MRの`allow_failure`のジョブの失敗を、GitLab APIの応答から登録する流れを確かめる。  pyfltr: allow-comment"""
-
 import datetime
 import pathlib
 import urllib.parse
@@ -25,8 +23,6 @@ def _request(iid: int, source: str = "develop", target: str = "release/next", **
 
 
 class _GitLab:
-    """MRの番号をパイプラインの番号にも使う、読み取りだけのAPI。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self.opened: list[dict[str, Any]] = []
         self.merged: list[dict[str, Any]] = []

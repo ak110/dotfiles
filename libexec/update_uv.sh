@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# 公式installerでuvの導入先の記録を現在の実体に合わせる。
 set -euo pipefail
 uv_path=$1
 unset UV_UNMANAGED_INSTALL

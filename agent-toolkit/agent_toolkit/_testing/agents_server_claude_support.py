@@ -1,8 +1,5 @@
-"""claudeの分割試験が共有する準備処理。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import contextlib
 import os
@@ -28,11 +25,8 @@ from agent_toolkit._testing.agents_server_support import (
 
 
 class _SilentClient:
-    """接続を保ったままinitメッセージを送らないSDKクライアントのスタブ。
-
-    切断でCLIの子プロセスを終了する実クライアントの契約を模す。
-    実クライアントは取り消された実行での切断では子プロセスの終了処理へ到達しないため、
-    取り消し要求が残るtaskからの切断では、終了を記録せず例外を送出する。
+    """実クライアントは取り消された実行での切断では子プロセスの終了処理へ到達しないため、取り消し要求が残るtaskからの切
+    断では、終了を記録せず例外を送出する。 pyfltr: allow-comment(外部制約)
     """
 
     def __init__(self) -> None:
@@ -93,10 +87,6 @@ class _TransportClient(FakeClaudeClient):
 async def _finished_failed_claude_session(
     tmp_path: pathlib.Path,
 ) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, claude.ClaudeServerManager, state.SessionState]]:
-    """所有タスクが失敗で終わったClaude sessionと、そのbackendを保持するmanagerを返す。
-
-    同じsessionへの次のturnは、失敗しないクライアントで始まる。
-    """
     async with server_manager.AgentsServerManager() as manager:
         continuation = BlockingContinuationClaudeClient()
         continuation.streams = [[SystemMessage("claude-failed")]]

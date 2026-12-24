@@ -176,7 +176,6 @@ def test_repeated_read_refreshes_the_observation_only_in_the_current_generation(
 
 
 def test_state_saved_by_an_older_version_is_read(tmp_path: Path) -> None:
-    """以前の版が保存した、撤去した欄は読み捨てる。  pyfltr: allow-comment"""
     store = allocation.Store(tmp_path, "test")
     _seed(store)
     store.commit(_DECISION)
@@ -194,7 +193,6 @@ def test_state_saved_by_an_older_version_is_read(tmp_path: Path) -> None:
 
 
 def test_state_with_a_read_mark_has_only_fields_an_older_version_knows(tmp_path: Path) -> None:
-    """2026-12-23までの版は、判断の保存に知らない欄があると委譲の許可を確かめられない。  pyfltr: allow-comment"""
     store = allocation.Store(tmp_path, "test")
     _seed(store)
     store.commit(_DECISION, base=0, read_id="read")

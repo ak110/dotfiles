@@ -1,9 +1,3 @@
-"""agent-toolkit/agent_toolkit/_atk/check_dash.py のテスト。
-
-禁止されたダッシュ文字を検出するスクリプトをfork-server経由（フォールバック時はsubprocess）で起動し、
-違反検出・除外・出力形式・ディレクトリ再帰・拡張子フィルタを検証する。
-"""
-
 import pathlib
 import re
 import subprocess
@@ -134,7 +128,6 @@ def test_diagnostic_format_and_next_action(tmp_path: pathlib.Path) -> None:
 
 @pytest.mark.parametrize("invalid_kind", ["missing", "invalid-utf8"])
 def test_batch_with_unreadable_target_fails(tmp_path: pathlib.Path, invalid_kind: str) -> None:
-    """正常な対象と未読取の対象を同時に指定した場合は、バッチ全体の未完了を終了コードで伝える。"""
     good = _write(tmp_path / "good.md", "正常な本文。\n")
     invalid = tmp_path / "unreadable.md"
     if invalid_kind == "invalid-utf8":

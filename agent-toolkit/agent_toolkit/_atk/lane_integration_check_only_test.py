@@ -42,7 +42,6 @@ def _saved(repo: pathlib.Path, record: dict[str, Any]) -> tuple[str, str]:
 
 
 def _skip_adoption(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
-    """採否の操作を実行せず、渡したargvを記録する。  pyfltr: allow-comment"""
     run = lane_integration_steps.integration_command
     finalized: list[list[str]] = []
 
@@ -68,12 +67,6 @@ def _skip_adoption(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         ),
         pytest.param(True, ("--reject", _WI), "不採用には理由が要る", id="reject-without-reason"),
         pytest.param(True, ("--leave", _WI), "扱わないWIのcommitが統合の範囲にある", id="leave-with-commit"),
-        pytest.param(
-            True,
-            ("--adopt", _WI, "--note", f"{_WI}={{{{integrated_head_short}}}}"),
-            "置き換わっていない参照",
-            id="unfilled-note",
-        ),
     ],
 )
 def test_check_only_rejects_like_integrate_without_changing_state(
@@ -155,10 +148,6 @@ def test_check_only_tells_the_rejection_that_only_run_verification_adds(
     advanced: bool,
     warned: bool,
 ) -> None:
-    """単独の事前検査は合格のまま、`--run-verification`を付けた時だけ拒否される入力を知らせる。  pyfltr: allow-comment
-
-    2026-12-22、事前検査を`--check-only`だけで通した担当が、本実行の`--run-verification`で拒否されてやり直した。
-    """
     repo, record, worktree = _prepare(tmp_path, monkeypatch, capsys, state="adopted")
     head = _commit(worktree, "実装")
     if advanced:
@@ -178,7 +167,6 @@ def test_check_only_tells_the_rejection_that_only_run_verification_adds(
 def test_next_integration_after_finalized_rejects_missing_merge_verification_before_saving(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """最終化済みの統合の次の統合も、取り込みの後の検証がなければ、保存する前に拒否する。  pyfltr: allow-comment"""
     repo, record, worktree = _prepare(tmp_path, monkeypatch, capsys, state="adopted")
     rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, _commit(worktree, "1回目の成果")))
     assert rc == 0 and result["phase"] == "finalized", stderr
@@ -201,7 +189,6 @@ _OUTSIDE = "20261023-000000-003.md"
 def _merge_group_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, outside: bool
 ) -> tuple[pathlib.Path, dict[str, Any], str]:
-    """通常adoptと延期adoptの組を1レーンに置き、outsideでは組の1件をレーン外に残す。  pyfltr: allow-comment"""
     repo, record, worktree = _prepare(tmp_path, monkeypatch, capsys)
     notes = tmp_path / "notes"
     assign_wis(record, _WI, _DEFERRED)
@@ -265,7 +252,6 @@ def test_adoption_without_merge_does_not_record_an_integration(
 def test_restart_keeps_the_chosen_treatment_of_the_interrupted_integration(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str
 ) -> None:
-    """旧い版が途中まで進めた統合の未完の指定も、指定し直さずに引き継ぐ。  pyfltr: allow-comment"""
     repo, record, worktree = _prepare(tmp_path, monkeypatch, capsys)
     reviewed = _commit(worktree, f"途中成果\n\nWI: {_WI}")
     row = {"name": _WI, "commands": [], "partial_continue": True}

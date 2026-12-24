@@ -1,5 +1,3 @@
-"""画面試験のサーバーが、ポートの割当からbindまでの間に他の試験へポートを取られないことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -21,7 +19,6 @@ async def test_held_port_cannot_be_taken_before_the_server_listens() -> None:
         return "ok"
 
     with _held_port() as (held, port):
-        # 並列の他の試験が同じポートを先に取ろうとする条件。保持しているので取れない。  pyfltr: allow-comment
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as intruder, pytest.raises(OSError):
             intruder.bind(("127.0.0.1", port))
         for _ in range(2):

@@ -1,5 +1,3 @@
-"""監視開始に失敗したserveの後始末を検証する。"""
-
 import asyncio
 import contextlib
 import queue

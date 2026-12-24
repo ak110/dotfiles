@@ -1,8 +1,3 @@
-"""計画ファイル画面のHTTPの応答を組み立てる処理（一覧、検索、本文とレビュー指摘管理表の描画、付属計画間のリンク、監視の開始と停止）。
-
-URLと処理の対応付けは`_atk/serve/app.py`が行い、本モジュールは応答の組み立てだけを持つ。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -90,13 +85,6 @@ def create_context(
     ssh_runner: SshRunner | None = None,
     remote_search_limit: int = DEFAULT_REMOTE_SEARCH_LIMIT,
 ) -> PlansContext:
-    """計画ファイル画面の依存と初期接続状態を生成する。
-
-    `root`を指定するとそのrootだけを対象にし、`roots`を指定すると指定されたroot群を対象にする。
-    いずれも渡さない場合はprivate-notesと`~/.claude/plans`の2rootを解決する。
-    `hostname`はローカル分のファイルエントリに`host`ラベルとして付与し、リモートホストと重複しないことの確認にも使う。
-    """
-
     cleanup_creation_time_temporaries()
     renderer = make_md_renderer()
     markdown_cache = MarkdownCache()
@@ -161,11 +149,6 @@ async def create_context_async(**kwargs: typing.Any) -> PlansContext:
 
 
 def _oldest_host_per_file(entries: list[FileEntry]) -> list[FileEntry]:
-    """共有の保存先だけ集約する。 pyfltr: allow-comment
-
-    更新の起点とする作成ホストを残し、新旧の保存先が異なる同名ファイルは区別する。
-    ローカルの作業先と設定した独自の参照先はホスト間で同期される前提がない。
-    """
     kept: list[FileEntry] = []
     oldest: dict[tuple[str, str], FileEntry] = {}
     for entry in entries:
@@ -180,8 +163,6 @@ def _oldest_host_per_file(entries: list[FileEntry]) -> list[FileEntry]:
 
 
 async def all_entries(context: PlansContext) -> list[FileEntry]:
-    """ローカルとリモートの一覧を、同期で重複した分を1件へ絞ってから作成日時の降順で返す。"""
-
     local_results = await asyncio.gather(*(read_thread.run(_scan_local_root, context, spec) for spec in context.roots))
     local_entries = [entry for entries, _ in local_results for entry in entries]
     local_status = {
@@ -265,7 +246,6 @@ async def _search_remote(context: PlansContext, host: str, query: str) -> tuple[
             coordinator=context.search_coordinator,
         )
     except RemoteSearchSuperseded:
-        # 打ち切りは失敗として扱わず、別の検索語の結果で埋めないため呼び出し元へ伝える。
         raise
     except Exception as error:  # noqa: BLE001  # 警告に残して読取エラーへ変換し再送出する
         logger.warning("リモート本文検索失敗 host=%s: %s", host, error)
@@ -309,12 +289,6 @@ async def resolve_source_id(context: PlansContext, host: str, source_id: str, re
 
 
 def _review_row_html(values: dict[str, str]) -> str:
-    """レビュー指摘管理表の1行を、箇所・指摘内容・対応の3列で返す。
-
-    ラウンド・系統・指摘レベルは短い値のため、箇所の下へ1行にまとめる。
-    対応内容と対応不要理由は同時に持てないため、同じ列に置き、対応不要理由には見出しを付ける。
-    pyfltr: allow-comment
-    """
     escape = html_lib.escape
     meta = " · ".join(
         part
@@ -413,8 +387,6 @@ async def _plan_exists(context: PlansContext, host: str, source_id: str, plan_re
 
 
 class PlanFileError(Exception):
-    """計画ファイルの取得に失敗したことを、HTTPステータスとともに示す。"""
-
     def __init__(self, status: int, message: str, *, kind: str | None = None) -> None:
         super().__init__(message)
         self.status = status
@@ -440,7 +412,6 @@ async def resolve_text(
         target = await run_sync_operation(resolve_under_root, spec.path, rel, spec.source_id) if spec is not None else None
         if target is None:
             if spec is not None:
-                # 画面は直後に一覧を取り直し、監視の通知はその後に届くことがある。  pyfltr: allow-comment
                 context.local_scans.mark_changed(spec.path)
             raise PlanFileError(404, "not found")
         return await read_thread.run(_read_text, target)
@@ -506,12 +477,9 @@ async def render_file_html(context: PlansContext, host: str, source_id: str, rel
 
 
 def start_local_watchers(context: PlansContext) -> None:
-    """ローカルrootのファイルシステム監視を開始する。
-
-    計画ファイル画面の更新通知は、ローカルrootを本関数が、リモートホストを`start_remote_watchers`が担う。
-    実在するrootだけをwatchdogへ登録する。private-notesを解決できなかった場合のrootのように、
-    実体を持たないrootを`schedule`へ渡すと監視の起動自体が失敗するためである。
-    観測したイベントは`PlansEventHandler`が`BroadcastState`のSSE購読者へ通知する。
+    """実在するrootだけをwatchdogへ登録する。
+    private-notesを解決できなかった場合のrootのように、実体を持たないrootを`schedule`へ渡すと監視の起動自体が失敗する
+    ためである。 pyfltr: allow-comment(外部制約)
     """
     context.state.loop = asyncio.get_running_loop()
     context.state.local_observer = _start_local_observer(context)
@@ -527,7 +495,7 @@ def _start_local_observer(context: PlansContext) -> watchdog.observers.api.BaseO
             handler = PlansEventHandler(spec.path, context.state, spec.source_id, context.local_scans)
             observer.schedule(handler, str(spec.path), recursive=True)
 
-    # ポーリング監視は変更の通知が数秒遅れるため、走査の結果を使い回さない。  pyfltr: allow-comment
+    # ポーリング監視は変更の通知が数秒遅れるため、走査の結果を使い回さない。 pyfltr: allow-comment(判断の理由)
     polling: list[OSError] = []
     observer = _watch_observer.start_observer(schedule, on_fallback=polling.append)
     if polling:

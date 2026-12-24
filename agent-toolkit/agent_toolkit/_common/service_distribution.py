@@ -20,11 +20,9 @@ SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
 NAMESPACE_NAME = re.compile(r"agents-server(?:-(?:standard|elevated))?(?:-isolated-[0-9a-f]{64})?")
 DISTRIBUTION_SCOPE_PREFIX = "distribution:"
 NORMAL_SCOPE = "normal"
-"""`SCOPE_ENV`で通常の管理領域を明示する値。値がない時、古い版は隔離領域を選ぶことがある。  pyfltr: allow-comment"""
 _MARKER = ".agent-toolkit-plugin-root.json"
-# pyfltr: allow-comment `.orphaned_at`（Claude Code）と`.dotfiles-retired-holders.json`（dotfilesのcache回収）は
-# pyfltr: allow-comment 保持済みの配布物へ後から置く標識で、配布物の内容ではない。
-# pyfltr: allow-comment post_apply_cache.pyの`_IGNORED`はpytools側で、agent_toolkitを読み込まず対象も違うため共有しない。
+# post_apply_cache.pyの`_IGNORED`はpytools側で、agent_toolkitを読み込まず対象も違うため共有しない。
+# pyfltr: allow-comment(判断の理由)
 CONTENT_EXCLUDED = frozenset(
     {
         ".orphaned_at",
@@ -38,7 +36,9 @@ CONTENT_EXCLUDED = frozenset(
         plugin_environment.LAUNCH_UV_CACHE,
     }
 )
-"""内容の指紋に数えない名前。保持配布物の複製も同じ名前を写さず、複製の内容を指紋と一致させる。  pyfltr: allow-comment"""
+"""内容の指紋に数えない名前。保持配布物の複製も同じ名前を写さず、複製の内容を指紋と一致させる。
+pyfltr: allow-comment(判断の理由)
+"""
 
 
 def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
@@ -51,7 +51,6 @@ def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
 
 
 def targets_normal_namespace(scope: str | None) -> bool:
-    """`SCOPE_ENV`の値が通常の管理領域を指すか（値がないか`NORMAL_SCOPE`）を返す。  pyfltr: allow-comment"""
     return not scope or scope == NORMAL_SCOPE
 
 
@@ -95,10 +94,6 @@ class _Distribution:
     files: dict[pathlib.Path, tuple[int, ...]]
 
     def changes(self, *, limit: int = 8, digests: Mapping[pathlib.Path, bytes] | None = None) -> list[str]:
-        """変化したパスを返す。`digests`を渡すと、`st_ctime_ns`だけが違うファイルは内容で比べる。  pyfltr: allow-comment
-
-        別の版の公開と削除は、共有するハードリンクの数を変えて`st_ctime_ns`を進めるが、内容は変えない。
-        """
         found: list[str] = []
         for path, directory in self.directories.items():
             try:

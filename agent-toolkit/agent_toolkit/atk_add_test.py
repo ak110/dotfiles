@@ -1,5 +1,3 @@
-"""atk addの契約を検証する。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -94,12 +92,6 @@ def test_wi_commands_report_only_their_results_with_pending_questions(
 
 
 class TestPrivateNotesMissing:
-    """`AGENT_TOOLKIT_PRIVATE_NOTES`で明示指定したパスが不在の場合にexit 1とディレクトリ不在案内を返すこと。
-
-    conftestが適用する隔離（`agent_toolkit._testing.isolation`）が全テストへ`AGENT_TOOLKIT_PRIVATE_NOTES=tmp_path/private-notes`を
-    設定するため、このディレクトリを作成しない限り「明示指定パスが不在」の分岐（自動生成の対象外）を検証できる。
-    """
-
     def test_exits_with_directory_missing_guide(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
         body_path = tmp_path / "body.md"
         body_path.write_text("dummy message", encoding="utf-8")
@@ -316,14 +308,10 @@ class TestAddRepoPathExpansion:
 
 
 class TestAddBatchOption:
-    """`mq add --batch`のCLI分岐と併用制約を検証する。"""
-
     _ENTRY = "### keep.md [inbox]\n---\ntarget_repo: github.com/example/foo\ntype: awi\n---\n\n取り込む本文\n\n"
 
     @staticmethod
     def _patch_batch_repo_operations(monkeypatch: pytest.MonkeyPatch) -> None:
-        """一括取り込み側のロック・remote同期・commitを無効化する。"""
-
         monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
         monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
         monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)

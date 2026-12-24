@@ -66,7 +66,6 @@ def test_real_stash_runtime_keeps_development_state_isolated(tmp_path: pathlib.P
 
 @pytest.mark.usefixtures("real_stash_runtime")
 def test_alternate_index_is_passed_only_to_update_git(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """本体Gitと退避だけが代替indexを受け取り、pluginとchezmoiは通常環境を使う。"""
     local, _seed, remote = _create_git_pair(tmp_path)
     (local / "tracked.txt").write_text("dirty\n", encoding="utf-8")
     plugin = local / "plugins" / "sample"
@@ -105,7 +104,6 @@ def test_alternate_index_is_passed_only_to_update_git(monkeypatch: pytest.Monkey
 
 
 def test_save_worktree_reports_launcher_failure(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    """ランチャー起動不能はtracebackを抑止して文脈付き失敗にする。"""
     real_popen = subprocess.Popen
 
     def popen(argv: list[str], **kwargs: Any) -> Any:
@@ -129,7 +127,6 @@ def test_old_stash_timeout_continues_update_and_records_diagnostics(
     capsys: pytest.CaptureFixture[str],
     always_timeout: bool,
 ) -> None:
-    """旧退避の保護が停止しても有限回の回収で戻り、失敗を記録してpullへ進み、終了コード1で終える。"""
     ref = "refs/worktree/update-dotfiles-old"
     calls: list[list[str]] = []
     process = _TimeoutPopen(
@@ -186,8 +183,6 @@ def test_old_stash_timeout_continues_update_and_records_diagnostics(
 
 @pytest.mark.usefixtures("real_stash_runtime")
 class TestGitConflictRecovery:
-    """一時Git上流でcommit競合と未コミット復元競合からの回復を検証する。"""
-
     @pytest.mark.cpu_limit(
         1.0,
         reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.376秒。"),
@@ -376,7 +371,6 @@ class TestStashLifecycle:
     def test_interrupt_outside_the_pull_keeps_uncommitted_changes_in_the_worktree(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, stage: str
     ) -> None:
-        """退避か復元の間のCtrl+Cは、変更を作業ツリーへ戻してから届く。  pyfltr: allow-comment"""
         local, _seed, _remote = _create_git_pair(tmp_path)
         (local / "tracked.txt").write_text("unstaged\n", encoding="utf-8")
         (local / "日本語 space.txt").write_text("untracked\n", encoding="utf-8")
@@ -410,7 +404,6 @@ class TestStashLifecycle:
     def test_interrupt_after_failed_pull_restores_or_guides(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], command: str
     ) -> None:
-        """取得の失敗後の復元と競合の回復は、間に中断が届いても最後まで行う。  pyfltr: allow-comment"""
         local, seed, _remote = _create_git_pair(tmp_path)
         conflicting = command != "stash"
         if conflicting:
@@ -511,7 +504,6 @@ class TestMiseLockDiscard:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """`mise.lock`だけの差分では退避用refを作成せず、更新後の`mise.lock`が上流と一致する。"""
         local, seed, _remote = _create_git_pair(tmp_path)
         _track_mise_lock(local, seed)
         (local / "mise.lock").write_text("rewritten by mise\n", encoding="utf-8")
@@ -673,7 +665,6 @@ def test_update_pending_operation_explains_completion_and_abort(
     state: str,
     command: str,
 ) -> None:
-    """操作状態による見送りが作業を保持し、手動の完了・中止手順を保存する。"""
     local, _seed, _remote = _create_git_pair(tmp_path)
     _prepare_dirty(local)
     before = _dirty_snapshot(local)
@@ -701,7 +692,6 @@ def test_update_restore_overwrite_refusal_records_recovery(
     sync_report_path: pathlib.Path,
     pull_code: int,
 ) -> None:
-    """実Gitの上書き拒否から、保存ログと失敗同期結果で診断・退避先へ到達できる。"""
     local, _seed, _remote = _create_git_pair(tmp_path)
     (local / "tracked.txt").write_text("保存対象\n", encoding="utf-8")
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)

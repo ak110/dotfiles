@@ -1,5 +1,3 @@
-"""会話を開かずに、起動待ちとAWIの構成・見送りを集計する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import collections
@@ -81,19 +79,19 @@ def metrics(
     stalled = []
     undated = []
     headers = {path.name: data for path in layout.iter_entry_paths(notes) if (data := _header(path)).get("type") == "awi"}
-    bundled = frontmatter.bundled_adoptions({name: data for name, data in headers.items() if data.get("state") == "adopted"})
+    adopted = {name: data for name, data in headers.items() if data.get("state") == "adopted"}
+    counted = frontmatter.counted_adoptions(adopted, adopted)
     for name, data in headers.items():
         status = data.get("state")
         if status in ("inbox", "processing", "hold"):
             value = waits.deferral_count(data)
             if value >= 2:
                 stalled.append({"wi": name, "state": status, "cooldown_count": value})
-        if status != "adopted" or name in bundled or frontmatter.is_observation(data):
+        if name not in counted:
             continue
         try:
             at = datetime.datetime.fromisoformat(str(data["adopted_at"]))
         except KeyError, ValueError:
-            # 導入前のWIは原調査と同じ起票日時で区切る。  pyfltr: allow-comment
             if not wi_layout.DATED_NAME.fullmatch(name):
                 undated.append(name)
                 continue
@@ -123,7 +121,7 @@ def metrics(
         "kind": "efficiency",
         "since": since.isoformat(),
         "until": until.isoformat(),
-        "scope": "採用日時（記録前は起票日時）、複数のAWIを束ねた代表を除く。見送りは現在未処理の全期間。",
+        "scope": "採用日時（記録前は起票日時）、複数のAWIを束ねた代表と公開後の確認を除く。見送りは現在未処理の全期間。",
         "exhaustion": exhaustion(
             supervisor.get("exhaustion", []), since.timestamp(), until.timestamp(), block_intervals=blocks
         ),

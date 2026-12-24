@@ -13,7 +13,6 @@ def _fake_client(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.Cl
 
 
 def test_run_skips_when_the_launcher_already_exists(monkeypatch, tmp_path: Path) -> None:
-    """導入済みの環境ではインストーラーを取得しない（更新はAntigravity CLIが自動で行う）。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_agy_cli.sys, "platform", "linux")
     launcher = tmp_path / ".local" / "bin" / "agy"
@@ -29,7 +28,6 @@ def test_run_skips_when_the_launcher_already_exists(monkeypatch, tmp_path: Path)
 
 
 def test_run_installs_and_prepends_path(monkeypatch, tmp_path: Path) -> None:
-    """未導入の環境では公式インストーラーを実行し、ランチャーの位置をPATHの先頭へ加える。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_agy_cli.sys, "platform", "linux")
     launcher = tmp_path / ".local" / "bin" / "agy"
@@ -61,7 +59,6 @@ def test_run_installs_and_prepends_path(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_run_installs_with_powershell_file_on_windows(monkeypatch, tmp_path: Path) -> None:
-    """Windowsではローカル配下のランチャーを対象とし、PowerShellでインストーラーを実行する。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_agy_cli.sys, "platform", "win32")
     monkeypatch.setattr(setup_agy_cli.setup_cli_common, "find_powershell", lambda: "pwsh")
@@ -115,7 +112,6 @@ def test_run_warns_instead_of_raising_when_the_installer_is_unreachable(
 
 
 def test_run_warns_when_the_verification_fails(monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """導入後の確認が失敗した場合も例外を送出せず、PATHへ追加しない。"""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_agy_cli.sys, "platform", "linux")
     launcher = tmp_path / ".local" / "bin" / "agy"

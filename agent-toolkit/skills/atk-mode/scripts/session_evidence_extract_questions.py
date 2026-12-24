@@ -7,7 +7,6 @@ from agent_toolkit._common.session_family import _json_object
 from session_evidence_extract_common import _clip, _event, _OfferedOption
 
 _CodexPendingQuestions = dict[str, tuple[int, dict[str, tuple[str, list[_OfferedOption]]]]]
-"""Codexのcall_idごとの質問行と質問文・選択肢。非同期質問のキーはquestionItemIdのJSON配列とする。"""
 
 
 class _AnsweredQuestion(NamedTuple):
@@ -18,12 +17,6 @@ class _AnsweredQuestion(NamedTuple):
 
 
 def _question_answers_event(pairs: list[_AnsweredQuestion]) -> dict[str, Any] | None:
-    """質問側の文面とユーザーが入力した値を由来別に分けたuserイベントへ変換する。
-
-    選択肢のlabelと一致しない回答と、自由記述を伴う回答は従来の判断を是正した介入であるため、
-    `answer_intervention`を付けて問題候補の母集団へ残す。Claude CodeとCodexの両方の回答をこの関数が処理するため、
-    介入の判定をここへ置き、どちらの回答でも是正を含む回答を同じ条件で候補に残す。
-    """
     user_text: list[str] = []
     assistant_context: list[dict[str, Any]] = []
     user_response: list[dict[str, Any]] = []
@@ -91,9 +84,8 @@ def _claude_offered_options(payload: Any) -> dict[str, list[_OfferedOption]]:
 
 
 def _offered_options(choices: Any) -> list[_OfferedOption]:
-    """質問の`options`配列から、labelを持つ選択肢のlabelとdescriptionを取得する。
-
-    Claude Codeの`AskUserQuestion`とCodexの`request_user_input`は同じ形の`options`配列を持つ。
+    """Claude Codeの`AskUserQuestion`とCodexの`request_user_input`は同じ形の`options`配列を持つ。
+    pyfltr: allow-comment(外部制約)
     """
     if not isinstance(choices, list):
         return []
@@ -154,7 +146,6 @@ def _claude_answers_event(
 def _codex_question_call(
     payload: dict[str, Any],
 ) -> tuple[str, dict[str, tuple[str, list[_OfferedOption]]]] | None:
-    """同期・非同期の質問定義から、回答が参照する識別子と質問文・選択肢を取得する。"""
     name = payload.get("name")
     if name not in {"request_user_input", "request_user_input_async"}:
         return None
@@ -260,7 +251,6 @@ def _codex_async_reply_events(text: str, line: int, pending_questions: _CodexPen
             unmatched.append(reply)
             continue
         if not options:
-            # 非同期APIでoptionsを省いた質問は自由記述であり、候補から選択回答として除かない。
             event["answer_intervention"] = True
         event.update(
             line=line,

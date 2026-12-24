@@ -1,8 +1,5 @@
-"""`_agents_server/launch_requests.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import hashlib
 import pathlib
 import re
@@ -16,9 +13,9 @@ from agent_toolkit._agents_server import launch_requests, mcp_tools
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.role_runtime import RuntimeCode
 from agent_toolkit._agents_server.session_errors import StartInputError
-from agent_toolkit._common import startup_documents, task_documents
+from agent_toolkit._common import agents_server_tools, startup_documents, task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import git_repository, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _actionable_message,
     _manager_with_fake,
@@ -43,7 +40,6 @@ def test_task_document_label_uses_mode_when_default_is_too_long() -> None:
 async def test_public_start_distinguishes_loaded_code_from_updated_role(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str, updated: bool, form: str
 ) -> None:
-    """起動時版を固定し、資源更新後の検査失敗と本来の入力不備を公開startから区別する。"""
     document = _write_declared_task_document(tmp_path, model_type="chores")
     root = task_documents.document_plugin_root(document)
     manifest = root / ".claude-plugin/plugin.json"
@@ -97,7 +93,6 @@ async def test_start_rejects_prompt_missing_required_input(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """startは`<役割名>.subagent.md`の必須入力が欠けた委譲プロンプトをbackendへ渡さない。"""
     task_document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
     (tmp_path / ".claude-plugin").mkdir(parents=True)
     (tmp_path / ".claude-plugin" / "plugin.json").write_text('{"name":"agent-toolkit"}', encoding="utf-8")
@@ -142,34 +137,25 @@ async def test_start_accepts_exec_review_prompt_with_documented_input_names(
 
 
 @pytest.mark.asyncio
-async def test_start_rejects_undeclared_input_name(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """宣言外の入力名を渡した`start`は委譲先を起動せず、宣言外の項目名と受理する項目名の一覧を返す。
-
-    受理すると、`<役割名>.subagent.md`が定める手順を委譲元が委譲プロンプトへ書き足して起動できてしまう。
-    """
+async def test_start_delivers_undeclared_input_with_a_warning(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     task_document = launch_requests.resolve_task_document_path("exec")
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
     manager_conversation.use(monkeypatch, manager)
     extra_params = _observed_input_params(task_document.name, tmp_path) | {"追加指示": "検証はpytestで行う"}
 
-    with pytest.raises(ValueError, match="`<役割名>.subagent.md`が宣言していない入力です: 追加指示") as raised:
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
+    response = await mcp_tools.start(str(tmp_path), role="exec", params=extra_params)
 
-    assert "受理する入力名:" in str(raised.value)
-    assert "環境構築" in str(raised.value)
-    assert str(task_document) in str(raised.value)
-    assert "宣言した入力へ収める" in _actionable_message(raised.value)
-    manager.start.assert_not_awaited()
+    (warning,) = [item["message"] for item in response["warnings"] if item["scope"] == "startup-input"]
+    assert "追加指示" in warning and "環境構築" in warning
+    assert "追加指示: 検証はpytestで行う" in manager.start.await_args.args[1]
 
 
 @pytest.mark.parametrize("role", ["exec", "add-wi"])
-@pytest.mark.parametrize("defect", ["missing", "undeclared"])
 @pytest.mark.parametrize("placement", ["current", "alternate", "unresolved", "sectionless"])
 @pytest.mark.asyncio
 async def test_start_input_rejection_points_to_owning_contract(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, role: str, defect: str, placement: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, role: str, placement: str
 ) -> None:
-    """公開startの入力拒否から同じ版の説明節へ到達でき、解決失敗でも元の不備を保つ。"""
     source = launch_requests.plugin_root.SERVER_PLUGIN_ROOT
     root = source
     role_relative = task_documents.require_role_document(source, role).relative_to(source)
@@ -185,7 +171,6 @@ async def test_start_input_rejection_points_to_owning_contract(
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source / contract_relative, target)
             if placement == "sectionless":
-                # 入力説明の節が実際に欠けた親契約。元の拒否と説明解決失敗を区別して返す。
                 text = (
                     target.read_text(encoding="utf-8")
                     .replace("\n## 渡す入力\n", "\n## 引数\n")
@@ -195,10 +180,7 @@ async def test_start_input_rejection_points_to_owning_contract(
     document = root / role_relative
     params = _observed_input_params(document.name, tmp_path)
     missing_name = {"exec": "担当種別", "add-wi": "投入する要求"}[role]
-    if defect == "missing":
-        params.pop(missing_name)
-    else:
-        params["宣言外の項目"] = "補足"
+    params.pop(missing_name)
     backend = TaskManager(start=AsyncMock())
     manager_conversation.use(monkeypatch, backend)
 
@@ -206,9 +188,7 @@ async def test_start_input_rejection_points_to_owning_contract(
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=params)
 
     message = _actionable_message(raised.value)
-    assert (
-        "必須入力が欠けています: " + missing_name if defect == "missing" else "宣言していない入力です: 宣言外の項目"
-    ) in message
+    assert "必須入力が欠けています: " + missing_name in message
     assert "`start`を再発行" in message
     if placement in {"unresolved", "sectionless"}:
         assert "入力説明の起動・受領契約を解決できません" in message
@@ -228,8 +208,8 @@ async def test_start_input_rejection_points_to_owning_contract(
 @pytest.mark.parametrize(
     ("document", "extra_params", "operation"),
     [
-        ("relative.subagent.md", {}, "task"),
-        ("/nonexistent/missing.subagent.md", {}, "task"),
+        ("relative.subagent.md", {}, "`role`"),
+        ("/nonexistent/missing.subagent.md", {}, "`role`"),
         ("exec.subagent.md", {"不正 な名前": "値"}, "空白"),
     ],
     ids=["relative-path", "missing-file", "invalid-input-name"],
@@ -250,10 +230,6 @@ async def test_start_rejects_invalid_task_document_request_with_next_action(
 
     assert operation in _actionable_message(raised.value).split(NEXT_ACTION_PREFIX, 1)[1]
     assert "`delegate`" not in _actionable_message(raised.value).split(NEXT_ACTION_PREFIX, 1)[1]
-    if document == "exec.subagent.md":
-        next_action = _actionable_message(raised.value).split(NEXT_ACTION_PREFIX, 1)[1]
-        assert "呼び元の起動・受領契約" in next_action
-        assert "`## 入力`" not in next_action
     manager.start.assert_not_awaited()
 
 
@@ -262,11 +238,6 @@ async def test_start_rejects_invalid_task_document_request_with_next_action(
 async def test_start_resolves_role_name_to_own_plugin_root(
     form: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """役割名はサーバー自身のplugin rootの役割文書の置き場所にある`<役割名>.subagent.md`へ解決し、絶対パスと同じ起動になる。
-
-    役割名を受理しないと、委譲元はplugin rootを探してから起動する必要がある。
-    委譲プロンプトの1行目の出所が別のrootを指すと、委譲元と委譲先が別の版の文書を使う。
-    """
     task_document = (launch_requests.resolve_task_document_path("add-wi")).resolve()
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
     manager_conversation.use(monkeypatch, manager)
@@ -291,9 +262,8 @@ async def test_start_resolves_role_name_to_own_plugin_root(
         ("share/add-wi", "区切り文字"),
         ("share\\add-wi", "区切り文字"),
         ("add-wi.subagent.md", "区切り文字"),
-        ("", "対応する文書が無い"),
     ],
-    ids=["unknown-role", "slash", "backslash", "suffix", "empty"],
+    ids=["unknown-role", "slash", "backslash", "suffix"],
 )
 async def test_start_rejects_unresolvable_role_name_with_accepted_roles(
     subagent_md_path: str,
@@ -314,7 +284,7 @@ async def test_start_rejects_unresolvable_role_name_with_accepted_roles(
     assert "add-wi" in accepted
     assert "exec-review" in accepted
     assert "役割名" in next_action
-    assert "task" in next_action
+    assert "`role`" in next_action
     manager.start.assert_not_awaited()
 
 
@@ -407,7 +377,7 @@ async def test_start_accepts_declared_optional_inputs(monkeypatch: pytest.Monkey
 @pytest.mark.asyncio
 @pytest.mark.parametrize("file_input", [False, True])
 @pytest.mark.parametrize("normalized_remote", [False, True])
-async def test_add_wi_start_rejects_unsettled_destination_before_backend(
+async def test_add_wi_start_fills_a_missing_destination_from_the_working_directory(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, file_input: bool, normalized_remote: bool
 ) -> None:
     requirement = tmp_path / "request.md"
@@ -423,24 +393,20 @@ async def test_add_wi_start_rejects_unsettled_destination_before_backend(
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        params = {"投入する要求": request("調査で確定"), "引き継ぎ記録先": str(tmp_path / "handoff.md")}
-        with pytest.raises(ActionableError, match="投入先に絶対パスか正規化したリモートURL") as rejected:
-            await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert "調査で確定" in rejected.value.message
-        assert "github.com/OWNER/REPO" in rejected.value.next_action
-        assert "atk config repos list" in rejected.value.next_action
-        params["投入する要求"] = request(None)
-        with pytest.raises(ActionableError, match="投入先に絶対パスか正規化したリモートURL"):
-            await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert not backend.start_calls
-        target = "github.com/example/repository" if normalized_remote else str(tmp_path)
-        params["投入する要求"] = request(target)
-        await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert len(backend.start_calls) == 1
+        target = str(tmp_path)
+        if normalized_remote:
+            git_repository.init_repository(tmp_path)
+            git_repository.run_git(tmp_path, "remote", "add", "origin", "git@github.com:example/repository.git")
+            target = "github.com/example/repository"
+        for written, filled in ((None, True), ("調査で確定", False), ("github.com/example/other", False)):
+            response = await mcp_tools.start(str(tmp_path), role="add-wi", params={"投入する要求": request(written)})
+            messages = [item["message"] for item in response.get("warnings", []) if item["scope"] == "startup-input"]
+            assert [message.endswith(target) for message in messages] == [True] * filled
+            assert (f"投入先: {target}" in backend.prompts[-1].splitlines()) == filled
 
 
 @pytest.mark.asyncio
-async def test_add_wi_requires_destination_for_each_request_or_shared_input(
+async def test_add_wi_destination_is_filled_unless_every_request_has_one(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     common = tmp_path / "common.md"
@@ -450,12 +416,11 @@ async def test_add_wi_requires_destination_for_each_request_or_shared_input(
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
-        with pytest.raises(ActionableError, match="投入先に絶対パスか正規化したリモートURL"):
-            await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert not backend.start_calls
+        await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
+        assert f"投入先: {tmp_path}" in backend.prompts[-1].splitlines()
         params["投入する要求"] = f"共通入力: `{common}`\n\n{text}"
         await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert len(backend.start_calls) == 1
+        assert f"投入先: {tmp_path}" not in backend.prompts[-1].splitlines()
 
 
 @pytest.mark.asyncio
@@ -469,7 +434,7 @@ async def test_add_wi_requires_destination_for_each_request_or_shared_input(
     ],
     ids=["fence", "unclosed-fence", "quote", "comment"],
 )
-async def test_add_wi_start_ignores_requirements_and_destinations_in_examples(
+async def test_add_wi_destination_ignores_requirements_and_destinations_in_examples(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, example: str
 ) -> None:
     _recording_candidates(monkeypatch)
@@ -477,27 +442,27 @@ async def test_add_wi_start_ignores_requirements_and_destinations_in_examples(
         manager_conversation.use(monkeypatch, manager)
         text = "## 要求 本文\n- 種別: AWI\n\n" + example
         params = {"投入する要求": text, "引き継ぎ記録先": str(tmp_path / "handoff.md")}
-        with pytest.raises(ActionableError, match="投入先に絶対パスか正規化したリモートURL"):
-            await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert not backend.start_calls
+        await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
+        assert f"投入先: {tmp_path}" in backend.prompts[-1].splitlines()
         params["投入する要求"] = text.replace("- 種別:", "- 投入先: github.com/example/repository\n- 種別:")
         await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert len(backend.start_calls) == 1
+        assert f"投入先: {tmp_path}" not in backend.prompts[-1].splitlines()
 
 
 @pytest.mark.asyncio
-async def test_add_wi_start_requires_unfenced_compact_input(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_add_wi_destination_is_read_only_from_an_unfenced_compact_input(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     compact = "request=github.com/example/repository=awi=検証する"
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
         params = {"投入する要求": f"```text\n{compact}\n```", "引き継ぎ記録先": str(tmp_path / "handoff.md")}
-        with pytest.raises(ActionableError, match="投入先に絶対パスか正規化したリモートURL"):
-            await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert not backend.start_calls
+        await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
+        assert f"投入先: {tmp_path}" in backend.prompts[-1].splitlines()
         params["投入する要求"] = compact + "\n発話: 依頼の原文"
         await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert len(backend.start_calls) == 1
+        assert f"投入先: {tmp_path}" not in backend.prompts[-1].splitlines()
 
 
 @pytest.mark.parametrize(
@@ -521,9 +486,7 @@ def test_start_input_checks_carry_recorded_kind() -> None:
         assert "うっかり防止" in caught.value.reason and "自分で進めて" in caught.value.reason
         return caught.value.kind
 
-    assert kind(launch_requests.validate_start_inputs, "delegate", prompt="直す", whole_contract_path="/c") == (
-        "missing_required"
-    )
+    assert kind(launch_requests.validate_start_inputs, "delegate", whole_contract_path="/c") == "missing_required"
     assert kind(launch_requests.validate_start_inputs, "explore", prompt="調べる", command="ls") == "other"
     assert kind(launch_requests.require_start_cwd) == "missing_required"
     assert kind(launch_requests.validate_start_label, "a--b") == "type_mismatch"
@@ -531,15 +494,14 @@ def test_start_input_checks_carry_recorded_kind() -> None:
 
 
 def test_freeform_orchestrate_is_accepted_only_for_the_supervisor_launch(tmp_path: pathlib.Path) -> None:
-    """`orchestrate`は上限の数と待ちから外れるため、自由本文ではスーパーバイザーの起動だけに許す。pyfltr: allow-comment"""
     from agent_toolkit._atk.loop import supervisor
 
     arguments: dict[str, Any] = dict(supervisor.Supervisor(tmp_path / "supervisor", AsyncMock())._arguments())
-    mode = arguments.pop("mode")
+    arguments = agents_server_tools.canonical_arguments(arguments)
+    assert agents_server_tools.start_mode("start", arguments) == "delegate"
     arguments.pop("cwd")
-    # 週次枠の保護の理由はmodeの入力ではなく、どのmodeでも受け付ける。  pyfltr: allow-comment
     arguments.pop("claude_quota_override")
-    launch_requests.validate_start_inputs(mode, **arguments)
+    launch_requests.validate_start_inputs("delegate", **arguments)
     for label in (None, "delegate", "audit"):
         with pytest.raises(StartInputError):
             launch_requests.validate_model_type_for_mode("delegate", "orchestrate", label=label)

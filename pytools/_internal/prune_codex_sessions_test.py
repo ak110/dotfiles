@@ -7,7 +7,7 @@ import filelock
 
 from pytools._internal import common, prune_codex_sessions, prune_installation
 
-_OLD = time.time() - 61 * 86_400  # 保持期間60日の要求を本体の定数に依存せず固定する。 pyfltr: allow-comment
+_OLD = time.time() - 61 * 86_400
 _RECENT = time.time() - 59 * 86_400
 _ID_OLD = "01a22a59-6ac1-7742-bfc6-0df3fce52c49"
 _ID_ARCHIVED = "01a22a5a-b233-72d3-9952-9f344ae6b8d9"

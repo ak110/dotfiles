@@ -1,8 +1,5 @@
-"""`_agents_server/manager.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import pathlib
 from typing import TYPE_CHECKING, Any, assert_type
@@ -134,7 +131,6 @@ async def test_start_marks_only_failures_before_a_delegate_can_be_created(
     tmp_path: pathlib.Path,
     before_creation: bool,
 ) -> None:
-    """候補の準備で抜けた例外だけに作成前の印を付け、backendの起動後の例外には付けない。  pyfltr: allow-comment"""
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("codex", "first", "high")]
     )
@@ -162,7 +158,6 @@ async def test_start_retries_same_candidate_when_initialization_times_out(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """初期化の上限超過では次候補へ進めず、同じ候補の再試行で起動を返す。"""
     candidates = [("codex", "first", "high"), ("codex", "second", "high")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     async with _manager_with_fake("codex") as (manager, backend):
@@ -369,7 +364,6 @@ async def test_start_rejects_candidate_independent_input_before_any_backend(
 
 @pytest.mark.asyncio
 async def test_explore_uses_first_available_agy_candidate(tmp_path: pathlib.Path) -> None:
-    """探索でも通常の候補順でAntigravityを開始する。"""
     async with _manager_with_fake("claude") as (manager, claude):
         agy = FakeBackend(manager.sessions, "agy")
         _install_backend(manager, "agy", agy)
@@ -385,11 +379,6 @@ async def test_explore_uses_first_available_agy_candidate(tmp_path: pathlib.Path
 
 # test-copy-contract: 初期化の試行予算と可用性待機の合計が、ホストの背景移行期限より短いことを守る。
 def test_initialization_failure_resolves_before_host_moves_call_to_background() -> None:
-    """初期化の失敗は、ホストが呼び出しをバックグラウンドタスクへ移す閾値より前に確定する。
-
-    この関係が成立しなくなると、委譲元は`start`の失敗を受け取らないまま待機へ進む。
-    上限値を0などへ置換せずに、現行の定数どうしの関係だけを判定する。
-    """
     failure_path = (
         state.SESSION_INITIALIZATION_TIMEOUT * state.SESSION_INITIALIZATION_ATTEMPTS
         + state.SESSION_INITIALIZATION_RETRY_INTERVAL

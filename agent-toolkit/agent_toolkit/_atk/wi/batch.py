@@ -1,23 +1,3 @@
-"""`atk wi add --batch`による一括取り込み。
-
-`atk wi show --all`の出力形式を入力として、複数エントリをinboxへ原文保持で取り込む。
-別環境からの移行・復元用途であり、通常の投入を担う`add.add_entries`が行う
-`target_commit`の再取得・UWI見出しと回答欄の再生成・予約frontmatterキーの破棄を適用しない。
-取り込みが保存内容へ加える変更は次の3点だけとする。
-
-1. 改行の正規化（CRLF・単独CRをLFへ揃え、`show`が付加する区切りの空行を除去して末尾改行1つへ揃える）。
-2. 再採番が生じたエントリを参照する`depends_on`要素行の値の差し替え。
-3. 各エントリ先頭のBOMの除去（単体投入と同じ扱い）。
-
-見出しに添付の件数を持つエントリは、`show`が本文の後に付けた添付一覧を件数の分だけ除く（保存内容の変更ではなく表示の除去）。
-pyfltr: allow-comment
-
-`show --all`の出力は可逆な直列化ではないため、次の限界がある（ユーザー確認済み）。
-
-- 本文が完全な`show`形式エントリの引用を含む場合、エントリ境界を誤って分割し得る。
-- 元ファイル末尾の改行の有無、末尾の連続空行、および構造見出しと同形の末尾行は復元できない。
-"""
-
 import argparse
 import collections
 import dataclasses
@@ -43,7 +23,6 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.add import body_is_effectively_empty, read_body_files, validate_report_destination
-from agent_toolkit._atk.wi.add_validation import check_agent_awi_sections
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI, WI_TYPES
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
@@ -58,32 +37,19 @@ from agent_toolkit._git import remote as _git_remote
 _ENTRY_HEADING_RE = re.compile(
     r"### (?P<name>\S+\.md)(?: \[[^\]]*\])?(?: target_branch=\S+)?" + _show_attachments.HEADING_SUFFIX_PATTERN
 )
-"""エントリ境界となる`show`の見出し行。
-
-角括弧内の状態ラベルと`show`が付ける`target_branch=`は無視し、添付の件数は本文の後の添付一覧を除くのに使う。
-pyfltr: allow-comment
-"""
 
 _TYPE_HEADING_RE = re.compile("# (?:" + "|".join(WI_TYPES) + ")")
 _REPO_HEADING_RE = re.compile(r"## target_repo: .*")
 _DEPENDS_ON_HEADING_RE = re.compile(r"depends_on:(?P<inline>.*)")
 _DEPENDS_ON_ELEMENT_RE = re.compile(r"(?P<indent>[ \t]*)- (?P<value>.*)")
 _DEPENDS_ON_VALUE_RE = re.compile(r"(?P<scalar>.*?)(?P<trailing>\s+#.*|\s*)")
-"""`depends_on`の見出し行と要素行の値部分を、YAMLのプレーンスカラーと以降の空白・コメントへ分ける。
-
-YAMLでは空白に続く`#`だけがコメントの開始となるため、最初の「空白＋`#`」以降と末尾の空白を
-`trailing`へ分離する。分離結果が解析済みの依存先名と一致しない値（引用符付きなど）は
-境界を一意に特定できないものとして扱う。
+"""YAMLでは空白に続く`#`だけがコメントの開始となるため、最初の「空白＋`#`」以降と末尾の空白を`trailing`へ分離する。
+pyfltr: allow-comment(外部制約)
 """
 
 
 @dataclasses.dataclass(frozen=True)
 class BatchEntry:
-    """`show`形式から取り出した1エントリ。
-
-    `raw_text`は先頭BOMの除去と改行の正規化を適用した保存対象の全文とする。
-    """
-
     original_name: str
     raw_text: str
     frontmatter: dict[str, typing.Any]
@@ -129,9 +95,6 @@ def _validate_entry(name: str, raw_text: str) -> BatchEntry:
         _wi_repo.resolve_repo_id_or_raise(target_repo, warn_non_origin=True)
     if entry_type == WI_TYPE_AWI and body_is_effectively_empty(body):
         raise WebInputError(Check.MISTAKE.explain(f"AWI本文が実質空です: {name}"), next_action="本文を記入して再投入する")
-    check_agent_awi_sections(
-        body, frontmatter, entry_type=str(entry_type), source=None, intake_name=name, allow_legacy=True, check_layout=False
-    )
     return BatchEntry(original_name=name, raw_text=raw_text, frontmatter=frontmatter, body=body)
 
 
@@ -152,7 +115,6 @@ _DEPENDS_ON_BLOCK_NEXT_ACTION = "depends_onを`- <ファイル名>`を1行ずつ
 
 
 def _normalized_lines(text: str) -> list[str]:
-    """入力先頭のBOMを除き、CRLF・単独CRをLFへ揃えて行へ分割する。"""
     return text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
@@ -172,26 +134,11 @@ def _structure_error(lines: list[str], boundaries: list[int]) -> tuple[str, str]
 
 
 def is_show_batch_format(text: str) -> bool:
-    """テキストが`parse_show_batch`の受理する構造（エントリ境界と先頭前の構造行）を持つかを返す。
-
-    各エントリのfrontmatterと本文の検証は含めない。構造に該当して検証に失敗する入力は
-    `parse_show_batch`が`WebInputError`で拒否する。
-    """
     lines = _normalized_lines(text)
     return _structure_error(lines, _entry_boundaries(lines)) is None
 
 
 def parse_show_batch(text: str) -> list[BatchEntry]:
-    """`atk wi show --all`の出力形式のテキストからエントリ列を取り出す。
-
-    エントリ境界は`### <ファイル名>[ [状態]]`行のうち直後の行がfrontmatter開始区切りのものとする。
-    先頭境界より前には空行と`show`の構造見出し（`# awi`・`# uwi`・`## target_repo: ...`）だけを許し、
-    それ以外を含む入力と境界が1件もない入力は`WebInputError`で拒否する。
-    各エントリの生テキストは境界の次行から次境界の前までとし、末尾の構造見出しと空行を除去してから
-    先頭BOMを除いて末尾改行1つへ正規化する。frontmatterと本文はこの生テキストのまま保持する。
-    行分割の前にCRLF・単独CRをLFへ正規化し、別環境（Windowsなど）から持ち込んだ入力でも
-    境界行を検出できるようにする（保存内容の改行もLFへ揃う）。
-    """
     lines = _normalized_lines(text)
     boundaries = _entry_boundaries(lines)
     structure_error = _structure_error(lines, boundaries)
@@ -214,12 +161,6 @@ def parse_show_batch(text: str) -> list[BatchEntry]:
 
 
 def _without_attachment_list(name: str, entry_lines: list[str], count: int) -> list[str]:
-    """エントリ見出しの件数が示す、本文の後の添付一覧（見出し1行と添付の行）を除いた行を返す。
-
-    本文の末尾に同じ形の行を著者が書いていても、除くのは`show`が本文の後に書いた行数だけにする。
-    形が合わなければ本文を推測で削らず拒否する。
-    pyfltr: allow-comment
-    """
     remaining = _show_attachments.without_list(entry_lines, count)
     if remaining is None:
         raise WebInputError(
@@ -235,7 +176,6 @@ def _without_attachment_list(name: str, entry_lines: list[str], count: int) -> l
 
 
 def _inbox_content(content: str) -> str:
-    """取り込み先の保存状態をinboxへそろえ、本文の字面を保持する。"""
     parsed = _frontmatter.parse_frontmatter(content)
     assert parsed is not None
     metadata, body = parsed
@@ -374,16 +314,6 @@ def _has_inline_value(inline: str) -> bool:
 
 
 def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sensitive: bool) -> str:
-    """再採番された元ファイル名を参照する`depends_on`要素行だけを差し替える。
-
-    差し替えはfrontmatter内の`depends_on`ブロック（行頭`depends_on:`行と直後に続く
-    シーケンス要素行）に限定し、他のキー・コメント・本文の字面を保持する。
-    差し替えは要素行の値部分だけを対象とし、値より後ろの空白・コメントは字面ごと残す。
-    `depends_on`は本CLIの`serialize_frontmatter`が生成するブロック形式シーケンスを正準形とし、
-    flow形式など読み替え位置を行単位で確定できない形式と、引用符付きなど値とコメントの境界を
-    一意に特定できない要素行は`WebInputError`で拒否する。
-    見出し行末尾のYAMLコメントは値と見なさず、後続の要素行をブロックとして受理する。
-    """
     key = functools.partial(_wi_filenames.comparison_key, case_sensitive=case_sensitive)
     renames_by_key = {key(original): saved for original, saved in renames.items()}
     raw_dependencies = entry.frontmatter.get("depends_on")
@@ -451,11 +381,6 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sens
 
 
 def _declared_dependencies(entry: BatchEntry) -> list[str]:
-    """`depends_on`が宣言する依存先名を列として返す。
-
-    ブロック形式・flow形式のシーケンスに加え、`_rewrite_depends_on`が読み替え不要時に受理する
-    スカラー（文字列1件）形式も1要素の依存として扱う。
-    """
     declared = entry.frontmatter.get("depends_on")
     if isinstance(declared, str):
         return [declared]
@@ -656,11 +581,6 @@ def cmd_add_batch(
     *,
     prepare_storage: Callable[[], pathlib.Path] | None = None,
 ) -> None:
-    """`atk wi add --batch`: `show`形式のテキストを一括でinboxへ取り込む。
-
-    入力は`--body-file`群、$EDITORのいずれか一方だけから収集する。
-    remote同期失敗時は確定済みの入力をstderrへ再表示し、内容の消失を防ぐ。
-    """
     texts = _collect_batch_texts(args)
     resolutions = _cli_resolutions(args)
     if is_agent_environment() and any(_user_comment.has_reserved_heading(text) for text in texts):
@@ -712,13 +632,13 @@ def cmd_add_batch(
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION)
     saved_names = dict(mapping)
     for entry in entries:
-        # 移送を止めないため、保存済みの項目が持つ誤りは拒否せずに知らせる。  pyfltr: allow-comment
         if (
             entry.original_name in saved_names
             and entry.frontmatter["type"] == WI_TYPE_AWI
-            and _provisional.misplaced(entry.frontmatter, entry.body)
+            and _provisional.undeliverable(entry.frontmatter, entry.body)
         ):
             _outcome.report_warning(
-                f"{saved_names[entry.original_name]}の`### 先行適用`は、位置か書式が誤っているためどの担当にも配られない",
+                f"{saved_names[entry.original_name]}の`### 先行適用`は、"
+                "要る項目が欠けているか2つ以上あるため、どの担当にも配られない",
                 next_action=_provisional.FORMAT_GUIDANCE,
             )

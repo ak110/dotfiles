@@ -1,5 +1,3 @@
-"""公開前照合の通し試験（`agent_toolkit/_atk/process_flow_*e2e_test.py`）が共有する操作。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -15,7 +13,6 @@ def _check_publication(flow: _Flow, base: str, candidate: str, *args: str) -> tu
 
 
 def _published(flow: _Flow, base: str, candidate: str, *args: str) -> dict[str, str]:
-    """照合を通し、範囲のWIの処置をWI名から引ける形で返す。同じWIが2件出れば失敗させる。  pyfltr: allow-comment"""
     code, out, err = _check_publication(flow, base, candidate, *args)
     assert code == 0, err
     result = json.loads(out)
@@ -26,7 +23,6 @@ def _published(flow: _Flow, base: str, candidate: str, *args: str) -> dict[str, 
 
 
 def _track(flow: _Flow, commit: str | None = None) -> str:
-    """統合先の取得済み追跡refを`commit`（省くと現在の先端）へ置き、そのOIDを返す。  pyfltr: allow-comment"""
     oid = commit or git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", oid)
     return oid
@@ -38,14 +34,12 @@ def _start(flow: _Flow, *wis: str) -> None:
 
 
 def _finalize(flow: _Flow, lane: dict[str, Any], head: str, *options: str) -> str:
-    """統合・最終化し、統合結果のOIDを返す。  pyfltr: allow-comment"""
     code, result, err = _integrate(flow, lane, head, *options)
     assert code == 0 and result["phase"] == "finalized", err
     return result["integrated_head"]
 
 
 def _fix(lane: dict[str, Any], *wis: str, value: int = 2) -> str:
-    """レーンへ修正commitを1件足し、`wis`のtrailerを付けてOIDを返す。  pyfltr: allow-comment"""
     worktree = pathlib.Path(lane["worktree"])
     (worktree / "src" / "fix.py").write_text(f"VALUE = {value}\n", encoding="utf-8")
     trailers = "".join(f"\nWI: {wi}" for wi in wis)
@@ -106,10 +100,6 @@ def _integrated_report(
     *others: tuple[str, str],
     integrated: str | None = None,
 ) -> pathlib.Path:
-    """延期だけを持つ統合報告を保存する。
-
-    `deferred`を省くと、処置も延期もない（CI修正だけの）統合の報告にする。  pyfltr: allow-comment
-    """
     payload = {
         "lane_id": lane,
         "phase": "integrated",

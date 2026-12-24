@@ -1,5 +1,3 @@
-"""prune_installation_test.py、prune_installation_npm_test.py、prune_installation_maintenance_test.pyが共有する、隔離したホームと副作用の代替。"""
-
 import json
 import subprocess
 from pathlib import Path
@@ -12,7 +10,6 @@ from pytools import post_apply
 from pytools._internal import common, prune_installation, setup_mise
 
 UV_CACHE_MAINTENANCE = ["uv-cache-maintenance"]
-"""`prepare`が`calls`へ記録する、キャッシュ整理の独立プロセスの起動。"""
 
 
 def state_path(name: str) -> Path:

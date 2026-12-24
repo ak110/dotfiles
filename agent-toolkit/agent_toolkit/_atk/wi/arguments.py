@@ -79,7 +79,6 @@ def _absolute_note_path(raw_path: str) -> pathlib.Path:
 
 
 def add_note_args(parser: argparse.ArgumentParser, *, help_text: str) -> None:
-    """文字列またはUTF-8ファイルからメモを受け取る排他引数を登録する。"""
     note = parser.add_mutually_exclusive_group()
     note.add_argument("--note", metavar="TEXT", default=None, help=help_text)
     note.add_argument(
@@ -95,7 +94,6 @@ def add_note_args(parser: argparse.ArgumentParser, *, help_text: str) -> None:
 
 
 def add_reply_args(parser: argparse.ArgumentParser) -> None:
-    """閉じるUWIのスレッドへ残す、ユーザーへの最後の一言を受け取る排他引数を登録する。  pyfltr: allow-comment"""
     reply = parser.add_mutually_exclusive_group()
     reply.add_argument(
         "--reply",
@@ -237,7 +235,6 @@ def add_adopt_parser(sub: Any) -> None:
         help="管理リポジトリへのpushを省略する。",
     )
     add_force_lease_arg(adopt)
-    # 撤去したWIの版の照合の引数。旧い手順のargvを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     adopt.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
     add_bulk_transition_args(adopt, action_label="採用")
     finish_transition_parser(adopt)

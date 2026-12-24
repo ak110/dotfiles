@@ -1,5 +1,3 @@
-"""process-loopのsnapshotが示すレーンの行（稼働中と、直近に統合した分）の集計。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -65,10 +63,6 @@ def _active_wis(record: dict[str, Any], callers: frozenset[str], worker_lanes: s
 
 
 def _fully_processed(record: dict[str, Any]) -> bool:
-    """統合を終え、割当の全WIを処置したレーンかを返す。部分統合の後も作業が続くレーンは偽とする。
-
-    割当を読めない登録は、統合段階だけで判定する。  pyfltr: allow-comment
-    """
     try:
         return bool(lane_records.allocation(dict(record))["integrated"])
     except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主も判定できないため、統合段階で振り分ける
@@ -108,17 +102,10 @@ def _lane_row(
 
 
 _EVENT_REPORT = re.compile(r"^報告: (\S+\.json)\s*$", re.MULTILINE)
-# 回収済みのレーンの段階を探すevents/の範囲。直近3時間に統合したレーンの起動と計画の報告まで含める。  pyfltr: allow-comment
 _EVENT_SCAN_SECONDS = retired_lane_metrics.RETENTION_SECONDS
 
 
 def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list[tuple[float, str, pathlib.Path]]]:
-    """スーパーバイザーがコピーした担当の返却（`events/`）の「報告:」の行から、レーンごとの段階の時刻を返す。
-    pyfltr: allow-comment
-
-    レーンを回収すると所有登録と報告のファイルが消えるが、返却のコピーは保持期間まで残る。
-    報告のファイル名がレーン・時刻・段階を持つため、ファイルが消えた後も段階を復元できる。
-    """
     found: dict[str, set[tuple[float, str, pathlib.Path]]] = {}
     try:
         paths = list((directory / "events").glob("*.md"))
@@ -139,10 +126,6 @@ def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list
 
 
 def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now: float) -> LaneRow:
-    """所有登録が回収されたレーンの行。  pyfltr: allow-comment
-
-    同じ統合報告の回収時点の集計を読み、記録がない時は従来の表示を保つ。
-    """
     saved = retired_lane_metrics.read(entries, now)
     metrics = saved[0] if saved is not None else None
     started = metrics.started_at if metrics is not None else None
@@ -153,7 +136,6 @@ def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now:
         ]
     latest_stamp, latest_phase, _path = entries[-1]
     timeline = lane_timeline.collect({"lane": lane, "lane_started_at": started}, pathlib.Path(), now, entries)
-    # 統合準備の報告が残らないときは、統合準備とレビューの回数を0回でなく未記録とする。  # pyfltr: allow-comment
     ready_count: int | None = sum(phase == "integration_ready" for _stamp, phase, _path in entries) or None
     if ready_count is None:
         timeline["integration_ready_count"] = None
@@ -184,13 +166,11 @@ def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now:
 def _collect_lanes(
     supervisor_id: object, now: float, directory: pathlib.Path | None = None
 ) -> tuple[list[LaneRow] | None, list[LaneRow] | None]:
-    # 統合を終えたレーンは割当のWIのリースを返していて持ち主を判定できないため、登録をすべて数える。  # pyfltr: allow-comment
     try:
         registrations = lane_records.list_resources()
     except OSError, ValueError:
         return None, None
     if registrations.get("errors"):
-        # 読めない登録は持ち主を判定できず、本数を確定できないので取得不能とする。  # pyfltr: allow-comment
         return None, None
     callers = frozenset({supervisor_id}) if isinstance(supervisor_id, str) and supervisor_id else frozenset()
     active: list[tuple[dict[str, Any], pathlib.Path, list[str]]] = []

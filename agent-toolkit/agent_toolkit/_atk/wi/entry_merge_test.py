@@ -1,5 +1,3 @@
-"""2つのホストの同時の変更を、判断が要らない形だけ合成して同期を続けることを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -66,7 +64,6 @@ def test_entry_is_merged_only_when_no_judgment_is_needed(upstream: str, local: s
 @pytest.mark.parametrize("comment_first", [True, False])
 @pytest.mark.parametrize("noted", [False, True])
 def test_append_stays_out_of_a_user_comment(added: str, comment_first: bool, noted: bool) -> None:
-    """一方が書いたユーザーコメントへ、他方の追記を混ぜない。  pyfltr: allow-comment"""
     commented = user_comment.update_user_comment(f"{_BASE}\n前の補足\n" if noted else _BASE, "ユーザーの要求")
     appended = f"{_BASE}\n{added}"
     pair = (commented, appended) if comment_first else (appended, commented)
@@ -96,7 +93,6 @@ def test_reply_added_during_confirmation_stays_unconfirmed(confirm_first: bool) 
     replied = base + "\n次の返事\n"
     sides = (confirmed, replied) if confirm_first else (replied, confirmed)
     assert entry_merge.merge(_PATH, base, *sides) == replied
-    # 投稿が増えていなければ、確認だけを残す。  pyfltr: allow-comment
     held = base.replace("state: processing", "state: hold")
     assert entry_merge.merge(_PATH, base, confirmed, held) == confirmed.replace("state: processing", "state: hold")
 
@@ -176,7 +172,6 @@ class _Hosts:
         self.ok(notes, "edit", name, "--append", "--body-file", str(draft))
 
     def sync(self) -> None:
-        """Aが先に送り、Bが取り込んで送る。その後、両方のホストで次の操作を通す。  pyfltr: allow-comment"""
         self.ok(self.a, "commit")
         self.ok(self.b, "commit")
         self.ok(self.a, "pull")

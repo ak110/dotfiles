@@ -1,23 +1,3 @@
-"""Claude Code・Codexのシェルと編集ツールの入力を共通の形へ正規化する。  pyfltr: allow-comment
-
-シェルは`normalize_shell_payload`が、ツール名を`Bash`か`PowerShell`、コマンドを`tool_input.command`、
-実行位置を`cwd`へそろえる。PreToolUseは入口でこれを1回だけ通し、各判定はホストの別名を扱わない。
-
-Claude Codeの`Write` / `Edit` / `MultiEdit`と、Codexの`apply_patch`は、
-同じ「ファイルをどう変えるか」を別々の入力形式で表す。
-本モジュールは両者を1つの操作記録（`EditOperation`）へ変換し、
-PreToolUseとPostToolUseの双方が同じ単位を判定・記録できるようにする。
-
-層は2つに分ける。
-
-- 解析層（`parse_operations`）: 入力だけから操作種別・対象パス・順序付き編集断片を求める純粋処理。
-  ファイルを読まないためPostToolUse（適用後）からも安全に呼べる
-- 具体化層（`materialize`）: 対象ファイルの現在内容を読み、変更前後の全文像を組み立てる。
-  PreToolUse（適用前）だけが呼ぶ
-
-Codexのpatch構文はシェル構文として評価せず、公式の`*** Begin Patch`〜`*** End Patch`形式だけを対象とする。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -25,18 +5,17 @@ import pathlib
 
 from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
 
-# Codexが版と経路により使うシェルのツール名。入力は`cmd`と任意の`workdir`で届く。  # pyfltr: allow-comment
+# Codexが版と経路により使うシェルのツール名。入力は`cmd`と任意の`workdir`で届く。 pyfltr: allow-comment(外部制約)
 _CODEX_SHELL_ALIASES: frozenset[str] = frozenset({"exec_command", "functions.exec_command"})
 
-# Codexの編集ツール名。matcher上は`Edit`・`Write`の別名に一致するが、payloadの`tool_name`は`apply_patch`のまま届く。
+# matcher上は`Edit`・`Write`の別名に一致するが、payloadの`tool_name`は`apply_patch`のまま届く。
+# pyfltr: allow-comment(外部制約)
 CODEX_APPLY_PATCH_TOOL = "apply_patch"
 
-# Claude Codeの編集ツール名。
 CLAUDE_EDIT_TOOLS: frozenset[str] = frozenset({"Write", "Edit", "MultiEdit"})
 
 EDIT_TOOLS: frozenset[str] = CLAUDE_EDIT_TOOLS | {CODEX_APPLY_PATCH_TOOL}
 
-# 操作種別。`write`はClaudeの`Write`（全文書き込み）、残りはCodex patchの4形式に対応する。
 KIND_WRITE = "write"
 KIND_ADD = "add"
 KIND_UPDATE = "update"
@@ -54,12 +33,6 @@ _MOVE_PREFIX = "*** Move to: "
 
 @dataclasses.dataclass(frozen=True)
 class EditFragment:
-    """1つの編集単位に対応する変更前断片と変更後断片。
-
-    `label`は入力中の位置を識別する安定した名前とし、警告文へそのまま載せる。
-    `replace_all`はClaudeの同名引数に対応し、行単位断片では使わない。
-    """
-
     label: str
     before: str
     after: str
@@ -68,12 +41,6 @@ class EditFragment:
 
 @dataclasses.dataclass(frozen=True)
 class EditOperation:
-    """1ファイルに対する1操作の記録。ファイル内容は読まない。
-
-    `line_based`はCodex patchのhunkのように断片が行単位で完結することを示す。
-    Claudeの`old_string`は行内の部分文字列を取り得るため偽とし、文字列置換で適用する。
-    """
-
     kind: str
     path: str
     display_path: str
@@ -95,10 +62,8 @@ class MaterializedEdit:
 
 
 def normalize_shell_payload(payload: dict) -> dict:
-    """シェルの入力を、ツール名が`Bash`か`PowerShell`、コマンドが`command`、実行位置が`cwd`の形で返す。  pyfltr: allow-comment
-
-    判定ごとにホストの別名を扱うと、扱い漏れた判定（書き込みの遮断など）だけが働かなくなる。
-    シェル以外のツールの入力はそのまま返す。
+    """判定ごとにホストの別名を扱うと、扱い漏れた判定（書き込みの遮断など）だけが働かなくなる。
+    pyfltr: allow-comment(判断の理由)
     """
     name = payload.get("tool_name")
     tool_input = payload.get("tool_input")
@@ -114,12 +79,6 @@ def normalize_shell_payload(payload: dict) -> dict:
 
 
 def parse_operations(tool_name: str, tool_input: object, cwd: str) -> list[EditOperation] | None:
-    """編集ツール入力を操作記録の一覧へ変換する。
-
-    対象外のツールではNoneを返す。
-    Codexのpatch構文を認識できない場合は空リストを返し、呼び出し側は内容を判定せずに通過させる
-    （patchの妥当性判定は`apply_patch`本体へ委ねる）。
-    """
     if not isinstance(tool_input, dict):
         return None
     if tool_name in CLAUDE_EDIT_TOOLS:
@@ -140,11 +99,6 @@ def new_content_fields(tool_name: str, tool_input: object, cwd: str = "") -> lis
 
 
 def materialize(operation: EditOperation) -> MaterializedEdit | None:
-    """操作記録へ現在のファイル内容を適用し、変更後の全文像を返す。
-
-    現在内容の取得に失敗した場合、またはpatchのhunkを現在内容へ適用できない場合はNoneを返す。
-    `Write`は、対象が存在しないと確定した場合にも全文像を返す。  pyfltr: allow-comment
-    """
     if operation.kind == KIND_ADD:
         return MaterializedEdit(operation, operation.whole_after_text or "")
     read_path = operation.source_path if operation.kind == KIND_MOVE else operation.path
@@ -174,13 +128,8 @@ def _read_text(path: str | None) -> str | None:
 
 
 def _read_text_for_overwrite(path: str | None) -> tuple[str | None, bool]:
-    """全文上書き前の内容と、対象が存在しないと確定できたかを返す。
-
-    変更後全文が入力で確定することと、変更前像を復元できることは独立した条件である。
-    `FileNotFoundError`だけを対象不在の確定として扱う。
-    権限不足・文字コードエラー・パス種別の不一致などは、対象の有無を確定できない読み取り失敗とする。
-    `pathlib.Path.exists()`はOSErrorとValueErrorを偽として扱い、親ディレクトリへ到達できない場合に
-    既存ファイルと未作成パスを区別できないため、存在確認関数は用いない。
+    """`pathlib.Path.exists()`はOSErrorとValueErrorを偽として扱い、親ディレクトリへ到達できない場合に既存ファイルと未作
+    成パスを区別できないため、存在確認関数は用いない。 pyfltr: allow-comment(外部制約)
     """
     if not path:
         return None, True
@@ -190,9 +139,6 @@ def _read_text_for_overwrite(path: str | None) -> tuple[str | None, bool]:
         return None, True
     except OSError, UnicodeDecodeError, ValueError:
         return None, False
-
-
-# --- Claude Code入力の解析 ---
 
 
 def _parse_claude_operations(tool_name: str, tool_input: dict, cwd: str) -> list[EditOperation]:
@@ -250,9 +196,6 @@ def _parse_claude_operations(tool_name: str, tool_input: dict, cwd: str) -> list
             fragments=tuple(fragments),
         )
     ]
-
-
-# --- Codex patchの解析 ---
 
 
 def _parse_codex_operations(patch_text: str, cwd: str) -> list[EditOperation]:

@@ -1,12 +1,8 @@
-"""エージェントのcommitの開始前に、同じ作業ツリーで稼働中の自分の委譲先を検出する。  pyfltr: allow-comment
-
-commitのpre-commit hook（prekなど）は未stageの変更を退避し、hookの間だけ作業ツリーをindexの内容へ戻す。
+"""commitのpre-commit hook（prekなど）は未stageの変更を退避し、hookの間だけ作業ツリーをindexの内容へ戻す。
 同じ作業ツリーで稼働中の委譲先は、その間に古い内容で試験やアプリを動かし、偽の失敗になる。
-止めるのは、commitする会話の子孫だと共有状態の親子関係で確かめられた、稼働中（turnの実行中）の委譲先だけとする。
 共有状態の全体か一部を読めない時と、commitする会話を識別できないか親子関係へ対応付けられないときは止めずに警告する。
 止めると、委譲先であるレーン担当の自分のcommitまで止まり、元の害より重くなるためである。
-
-2026-12-10、レーン担当が実装担当の稼働中に同じ作業ツリーでcommitし、実装担当の試験と配備が古い内容を読んだ。
+pyfltr: allow-comment(外部制約)
 """
 
 from __future__ import annotations
@@ -41,7 +37,6 @@ def _chain(session_id: str, directory: pathlib.Path) -> list[str]:
 
 
 def _inside(cwd: pathlib.Path, top: pathlib.Path) -> bool:
-    """作業場所が作業ツリーの中にあり、入れ子の別の作業ツリー（下位の`.git`）に属さないかを返す。  pyfltr: allow-comment"""
     if not cwd.is_relative_to(top):
         return False
     return not any(
@@ -50,7 +45,6 @@ def _inside(cwd: pathlib.Path, top: pathlib.Path) -> bool:
 
 
 def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
-    """作業ツリー`worktree`で稼働中の、commitする会話の委譲先（子孫）を返す。  pyfltr: allow-comment"""
     own = next((value for name in _SESSION_ENVS if (value := environment.get(name))), None)
     top = worktree.resolve()
     try:

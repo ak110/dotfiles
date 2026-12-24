@@ -24,10 +24,10 @@
 
 ## 起動
 
-`agent-toolkit:implement/references/pre-check.md`「順序を変える時」に当たる変更で、実行レビューと一緒に、`subagent_md_path`に`order-review`を指定して1回起動する。
+`agent-toolkit:implement/references/pre-check.md`「順序を変える時」に当たる変更で、実行レビューと一緒に、`role`に`order-review`を指定して1回起動する。
 
 ```sh
-atk agents start --arguments '{"cwd":"<作業ツリー>","subagent_md_path":"order-review","extra_params":{"開始時のHEAD":"<完全OID>","対象HEAD":"<完全OID>"}}'
+atk agents start --role order-review -C '<作業ツリー>' --param 開始時のHEAD='<完全OID>' --param 対象HEAD='<完全OID>'
 ```
 
 ## 受領

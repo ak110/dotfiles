@@ -1,5 +1,3 @@
-"""run-skillのセッションの報告保存Stopフックの判定を検証する。"""
-
 import datetime
 import json
 import pathlib

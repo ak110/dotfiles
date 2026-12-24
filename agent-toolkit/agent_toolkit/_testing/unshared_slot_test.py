@@ -1,5 +1,3 @@
-"""共通pytestプラグインを外した実行が、起動の指定によらずホスト全体で1つずつ動くことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -40,7 +38,6 @@ def _locks(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.P
 
 
 def _forget_own_slot(monkeypatch: pytest.MonkeyPatch) -> None:
-    """同じthreadが持つ枠を継ぐ扱いを外し、別のプロセスの実行として枠を取らせる。  pyfltr: allow-comment"""
     monkeypatch.setattr(short_pytest.execution_slot, "_local", threading.local())
 
 
@@ -83,7 +80,6 @@ def test_nested_run_uses_the_slot_of_its_ancestor(locks: pathlib.Path, monkeypat
 
 
 def test_documented_exhaustive_checks_load_a_conftest_that_registers_the_slot() -> None:
-    """手順書が共通プラグインを外して起動する試験は、枠を登録したconftestの下にある。  pyfltr: allow-comment"""
     targets = []
     for skill in sorted((_ROOT / ".claude/skills").glob("*-interleavings/SKILL.md")):
         for line in skill.read_text(encoding="utf-8").splitlines():
@@ -100,7 +96,6 @@ def test_documented_exhaustive_checks_load_a_conftest_that_registers_the_slot() 
 def test_exhaustive_run_with_the_shared_plugin_leaves_the_shared_slot_free(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, exhaustive: bool
 ) -> None:
-    """共通プラグインを読む起動形の網羅検査も、短い検査の枠でなく網羅検査の枠を取る。  pyfltr: allow-comment"""
     probe = tmp_path / "probe_test.py"
     probe.write_text(
         "from pyfltr.command import execution_slot\n"
@@ -136,10 +131,6 @@ def test_wrapped_exhaustive_run_uses_the_same_slot(
     environment: dict[str, str],
     directory: str | None,
 ) -> None:
-    """`verify-command`などで包んで起動しても、網羅検査は同じ枠に並ぶ。区切りごとに取り直す起動では外側が取らない。
-
-    pyfltr: allow-comment
-    """
     held: list[pathlib.Path] = []
 
     def hold(*, lock_dir: pathlib.Path | None = None, **_options: Any) -> contextlib.AbstractContextManager[None]:

@@ -1,9 +1,3 @@
-"""統合でのWI 1件ごとの扱い。
-
-commitの`WI:`の行とWIの状態から決め、違う時だけ担当が`atk lane integrate`のオプションで指定する。
-1つに決まらない時は、推測で採用せずに止める。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -14,7 +8,7 @@ from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import lane_deferred, lane_integration_steps, lane_records
 from agent_toolkit._atk.run_command import atk_script
-from agent_toolkit._atk.wi import add_validation, entries
+from agent_toolkit._atk.wi import entries
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_PROCESSING, WI_STATE_REJECTED
 from agent_toolkit._common import atomic_file
 from agent_toolkit._common.rejection import Check
@@ -38,7 +32,6 @@ PLANNED: dict[Treatment, lane_deferred.Disposition] = {
     "return": "partial",
     "continue": "partial",
 }
-"""統合の最終化を終えた時の処置。差し戻すWIは、統合したcommitを途中成果として記録する。  pyfltr: allow-comment"""
 
 _FINISHED: dict[str, Treatment] = {WI_STATE_ADOPTED: "adopt", WI_STATE_REJECTED: "reject"}
 
@@ -50,8 +43,6 @@ CHOICES = (
 
 
 class Row(TypedDict):
-    """統合が登録へ記録するWI 1件の扱い。`chosen`は担当が指定した扱いを示し、やり直しの時も引き継ぐ。  pyfltr: allow-comment"""
-
     name: str
     treatment: Treatment
     chosen: NotRequired[bool]
@@ -59,22 +50,15 @@ class Row(TypedDict):
     upstream: NotRequired[list[str]]
     note: NotRequired[str]
     commands: NotRequired[list[list[str]]]
-    """旧い版が保存した最終化のargv。`lane_integration_legacy`だけが書く。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
 class Facts:
-    """扱いを決めるために読む、WI 1件の事実。  pyfltr: allow-comment"""
-
     state: str | None = WI_STATE_PROCESSING
-    """原本が無ければNone。  pyfltr: allow-comment"""
     text: str = ""
     commits: int = 0
-    """今回の範囲で`WI:`の行が示すcommitの数。  pyfltr: allow-comment"""
     unlanded: bool = False
-    """Gitを変えない統合で、commitが統合先に入っていないか。  pyfltr: allow-comment"""
     landed: bool = False
-    """今回の範囲にはなく、統合先に入って未公開のcommitがあるか。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -82,11 +66,9 @@ class Decision:
     rows: list[Row]
     problems: list[str]
     unlabeled: str | None = None
-    """付け忘れの疑い。`--force`で警告にできる。  pyfltr: allow-comment"""
 
 
 def _automatic(facts: Facts) -> tuple[Treatment, str | None]:
-    """指定がない時の扱いと、1つに決まらない時の理由を返す。  pyfltr: allow-comment"""
     if facts.state in _FINISHED:
         return "done", None
     if facts.state is None:
@@ -127,7 +109,6 @@ def _chosen(row: Row, facts: Facts) -> tuple[Row, str | None]:
 def decide(
     names: Iterable[str], chosen: Mapping[str, Row], facts: Mapping[str, Facts], unlabeled: Sequence[str] = ()
 ) -> Decision:
-    """割当の全件の扱いを決める。`unlabeled`は`WI:`の行が実在するWIを示さないcommit。  pyfltr: allow-comment"""
     rows: list[Row] = []
     problems = [f"{name}: 割当に無いWIには扱いを指定できない" for name in sorted(set(chosen) - set(names))]
     for name in names:
@@ -139,8 +120,6 @@ def decide(
         rows.append(row)
         if problem is not None:
             problems.append(f"{name}: {problem}")
-    # 終了済み・不採用・観測待ちと、commitを示した採用は、commitがないことを付け忘れの疑いにしない。  pyfltr: allow-comment
-    # 担当が扱わないと指定したWIも、付け忘れではないと確かめた結果として除く。  pyfltr: allow-comment
     unlabeled_wis = [
         row["name"]
         for row in rows
@@ -161,7 +140,6 @@ def decide(
 
 
 def requested(args: argparse.Namespace) -> dict[str, Row]:
-    """`atk lane integrate`のオプションから、担当が指定した扱いを読む。  pyfltr: allow-comment"""
     rows: dict[str, Row] = {}
     problems: list[str] = []
 
@@ -214,8 +192,6 @@ def requested(args: argparse.Namespace) -> dict[str, Row]:
     for row in rows.values():
         if row["treatment"] == "reject" and not row.get("note"):
             problems.append(f"{row['name']}: 不採用には理由が要る（`--reject <WI>=<理由>`か`--note-file <WI>=<ファイル>`）")
-        elif (note := row.get("note")) and (problem := add_validation.note_placeholder_problem(note)):
-            problems.append(f"{row['name']}: {problem}")
     require(problems)
     return rows
 
@@ -230,7 +206,6 @@ def require(problems: Sequence[str]) -> None:
 
 
 def resolve(rows: Mapping[str, Row], tree: pathlib.Path, reviewed: str, target_head: str, *, no_merge: bool) -> None:
-    """指定したcommitを完全OIDにし、統合の後に統合先に入ることと、待つWIの実在を確かめる。  pyfltr: allow-comment"""
     problems = []
     for name, row in rows.items():
         if "commit" in row:
@@ -258,11 +233,6 @@ def read_facts(
     *,
     no_merge: bool,
 ) -> tuple[dict[str, Facts], list[str]]:
-    """WIごとの事実と、実在するWIを示さないcommitを返す。
-
-    `target_head`から`reviewed`までの未公開のcommitを数える。Gitを変えない統合では、レーンの始点`initial`から数える。
-    pyfltr: allow-comment
-    """
     base = initial if no_merge else target_head
     published = () if no_merge else published
     traced = lane_deferred.wi_commits(tree, base, reviewed, published)
@@ -270,7 +240,6 @@ def read_facts(
     wanted = {*names, *traced}
     found = entries.read_named_entries(notes, [(wi, wi) for wi in wanted], target_repo=None)[0] if notes.is_dir() else []
     known = {path.name: (state, text) for path, _, text, state, _ in found}
-    # 更新の直後に止まった統合や、ほかのレーンが統合したcommitを、手を付けていないと見なさない。  pyfltr: allow-comment
     landed = {} if no_merge else lane_deferred.wi_commits(tree, initial, base, published)
     facts = {}
     for name in names:
@@ -288,7 +257,6 @@ def read_facts(
 
 
 def commands(row: Row, directory: pathlib.Path, default_note: str) -> list[list[str]]:
-    """統合先へ取り込んだ後に、WIの状態を変えるargvを返す。  pyfltr: allow-comment"""
     name, treatment = row["name"], row["treatment"]
     if treatment == "return":
         waits = [argument for wi in row.get("upstream", ()) for argument in ("--add", wi)]
@@ -306,7 +274,6 @@ def commands(row: Row, directory: pathlib.Path, default_note: str) -> list[list[
 
 
 def same_choice(requested: Row, saved: Row | None) -> bool:
-    """担当の指定が、保存した扱いと同じか。commitは保存した完全OIDの短縮でもよい。  pyfltr: allow-comment"""
     if saved is None or not saved.get("chosen"):
         return False
     if (commit := requested.get("commit")) is not None and not saved.get("commit", "").startswith(commit):
@@ -321,7 +288,6 @@ def of(rows: Iterable[Row], treatments: Collection[str]) -> list[str]:
 
 
 def observable(rows: Iterable[Row]) -> list[str]:
-    """反映後の観測の記録があれば観測待ちとして扱うWI。統合の後に記録を書いたWIを含む。  pyfltr: allow-comment"""
     return of(rows, {"observe", "untouched", "done"})
 
 

@@ -13,7 +13,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import lane, run_command
 from agent_toolkit._common import session_registry, task_documents
-from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing import git_repository, legacy_registry, wi_entry_files
 from agent_toolkit._testing.lane_support import _create, _invoke
 
 
@@ -57,8 +57,6 @@ def _verify_with(argv: list[str]) -> tuple[str, str]:
 def _integration_setup(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, *, state: str = "adopted"
 ) -> None:
-    """既定では終わった作業項目を置き、採否の操作を伴わないGitの統合だけを試す。  pyfltr: allow-comment"""
-    # WIの所属と統合先の識別子を揃え、模擬remoteへの外部fetchは行わない。
     git_repository.run_git(repo, "remote", "add", "origin", "https://github.com/test/repo.git")
     git_repository.run_git(repo, "config", "remote.origin.skipFetchAll", "true")
     notes = tmp_path / "notes"
@@ -76,7 +74,6 @@ def prepare_lane_verification(
     capsys: pytest.CaptureFixture[str],
     verification_argv: list[str],
 ) -> list[str]:
-    """共有実行枠の競合試験へ、公開createで準備したlane integrateのargvを渡す。"""
     tmp_path.mkdir(parents=True, exist_ok=True)
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
@@ -115,7 +112,6 @@ def _merged_integration(
 def _timed_integration(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, rebased: bool
 ) -> tuple[pathlib.Path, dict[str, Any], str, list[str]]:
-    # 実Gitの準備の余裕は保ち、対象argvだけ準備通知後に短い期限を開始する。
     repo, record = _create(tmp_path, monkeypatch, capsys, "--timeout", "5")
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
@@ -159,7 +155,6 @@ _PLUGIN_ROOT = pathlib.Path(lane.__file__).resolve().parents[2]
 
 
 def _role_document(role: str) -> pathlib.Path:
-    """役割名に対応する配布物の`<役割名>.subagent.md`を、役割文書の置き場所から返す。"""
     return task_documents.require_role_document(_PLUGIN_ROOT, role)
 
 
@@ -184,11 +179,11 @@ def _running(
 ) -> None:
     if role is not None:
         prompt = task_documents.task_prompt_header(_role_document(role)) + "\n本文"
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.RESULT_COMPLETED
+        state=legacy_registry.PublicationState.RESULT_COMPLETED
         if terminal
-        else session_registry.PublicationState.PENDING_RUNNING,
+        else legacy_registry.PublicationState.PENDING_RUNNING,
         cwd=str(cwd),
         launch_kind=kind,
         launch_info=session_registry.LaunchInfo(label=f"{session_id}-label", prompt=prompt),

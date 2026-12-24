@@ -1,5 +1,3 @@
-"""`atk lane create`が割り当てたWIに着手し、割り当てをやめたWIをinboxへ戻すことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -193,7 +191,6 @@ def test_adding_narrowing_and_discarding_move_wis_with_the_allocation(
 def test_delegate_takes_over_and_keeps_its_wis(
     notes: pathlib.Path, repo: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """担当は割り当てた会話の所有を引き継ぎ、割り当てた会話は引き継がれた後もWIを足せる。  pyfltr: allow-comment"""
     write_awi(notes, _FIRST)
     write_awi(notes, _SECOND)
     git_repository.commit_all(notes, "WI")
@@ -223,10 +220,6 @@ def test_delegate_takes_over_and_keeps_its_wis(
 def test_wi_left_by_an_ended_delegate_is_assigned_and_operated(
     notes: pathlib.Path, repo: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """「再開」に出るWI（終わった担当の所有）は、所有のidを控えていないスーパーバイザーの会話からも割り当てて操作できる。
-
-    pyfltr: allow-comment
-    """
     write_awi(notes, _FIRST)
     git_repository.commit_all(notes, "WI")
     _converse(monkeypatch, "ended")
@@ -299,7 +292,6 @@ def test_claim_rechecks_wait_after_sync(notes: pathlib.Path, monkeypatch: pytest
 
 
 def test_claim_refuses_wi_of_unregistered_branch(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """未登録の系統を指すWIは、選定候補の表と同じ理由（branch-unregistered）で着手しない。  pyfltr: allow-comment"""
     path = write_awi(notes, _FIRST)
     path.write_text(path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\ntarget_branch: removed\n"))
     write_awi(notes, _SECOND)
@@ -313,7 +305,6 @@ def test_claim_refuses_wi_of_unregistered_branch(notes: pathlib.Path, monkeypatc
 
 
 def _group(notes: pathlib.Path, name: str, *, state: str, observing: bool = False) -> None:
-    """同じmerge_branchの組のWIを置く。observingは反映後の観測だけを残す再開記録を足す。  pyfltr: allow-comment"""
     path = write_awi(notes, name, state=state)
     text = path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nmerge_branch: handoff/group\n", 1)
     if observing:
@@ -325,7 +316,6 @@ def _group(notes: pathlib.Path, name: str, *, state: str, observing: bool = Fals
 def test_adding_wi_beside_group_member_handed_to_observation(
     notes: pathlib.Path, repo: pathlib.Path, capsys: pytest.CaptureFixture[str], observing: bool
 ) -> None:
-    """観測担当へ移った延期adoptは組の不足と数えず、観測記録の無い残りは従来どおり拒否する。  pyfltr: allow-comment"""
     _group(notes, _FIRST, state="adopted")
     _group(notes, _SECOND, state="inbox", observing=observing)
     write_awi(notes, _THIRD)

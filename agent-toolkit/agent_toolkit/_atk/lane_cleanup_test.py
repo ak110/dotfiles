@@ -1,5 +1,3 @@
-"""lane cleanupの契約を検証する。"""
-
 from __future__ import annotations
 
 import datetime
@@ -58,9 +56,7 @@ def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize("branch", (False, True))
 def test_lane_orphan_cleanup_keeps_registered_trials(tmp_path, monkeypatch, capsys, branch):
-    # 自動掃引と明示回収は同じ掃引ロックを使う。  # pyfltr: allow-comment
     monkeypatch.setattr(auto_sweep, "schedule", lambda _now: None)
-    # 試行の走査は共用ホストの無関係なプロセスを見ない。実OS走査はtrial_worktree_testが検証する。  # pyfltr: allow-comment
     monkeypatch.setattr(worktree_usage, "_external_process_paths", lambda **_kwargs: iter(()))
     repo, _registered = _create(tmp_path, monkeypatch, capsys)
     settle(_registered)
@@ -197,10 +193,6 @@ def test_list_orphans_retains_locked_worktree(
 def test_exit_uses_only_the_explicit_or_recorded_integration_target(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    """終了時の登録外回収の判定先を確かめる。
-
-    明示の統合先か、呼出元が登録のある統合先branchを持つ時だけ、その統合先で判定する。  pyfltr: allow-comment
-    """
     repo, _registered = _create(tmp_path, monkeypatch, capsys)
     _published_main(repo)
     feature = repo.parent / "feature"
@@ -214,7 +206,6 @@ def test_exit_uses_only_the_explicit_or_recorded_integration_target(
     if case == "detached-caller":
         git_repository.run_git(feature, "checkout", "--detach")
     elif case in {"caller-target", "explicit-wins"}:
-        # 試験の上流は解析できないパスのため、上限の算出を与える。  # pyfltr: allow-comment
         allow_lanes(monkeypatch, 2)
         code, _record, stderr = _invoke(
             capsys,
@@ -240,7 +231,6 @@ def test_exit_uses_only_the_explicit_or_recorded_integration_target(
     assert ended.value.code == 0
     cleanup = json.loads(capsys.readouterr().out)["lane_cleanup"]
     if case == "caller-target":
-        # 呼出元のbranchが登録のある統合先なら、そこへ取り込まれた登録外資源を回収する。  # pyfltr: allow-comment
         assert not retained.exists()
         assert "orch/unmerged" not in git_repository.git_output(repo, "branch", "--format=%(refname:short)").split()
         return
@@ -264,7 +254,6 @@ def test_exit_uses_only_the_explicit_or_recorded_integration_target(
 def test_recover_retains_resources_and_explains_retry_after_ignore_check_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """中断の中身の判定でignore判定が失敗した時は、原診断と再開条件を返して成果を保持する。  pyfltr: allow-comment"""
     _repo, record = _create(tmp_path, monkeypatch, capsys)
     partially_integrated(record)
     worktree = pathlib.Path(record["worktree"])
@@ -501,7 +490,6 @@ def test_missing_worktree_cleanup_distinguishes_branch_state(
     worktree = pathlib.Path(record["worktree"])
     record_path = pathlib.Path(record["record_path"])
     if branch == "unmerged":
-        # 内容の完全一致も統合済みと認めるため、統合先と内容が異なるcommitを作る。  # pyfltr: allow-comment
         (worktree / "unmerged.txt").write_text("保持する未統合成果", encoding="utf-8")
         git_repository.commit_all(worktree, "保持する未統合成果")
     branch_head = git_repository.git_output(repo, "rev-parse", record["branch"])
@@ -547,7 +535,6 @@ def test_missing_worktree_cleanup_distinguishes_branch_state(
 def test_missing_worktree_query_error_keeps_owned_resources(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Git照会の失敗は未統合の説明へ混ぜず、所有登録と残ったbranchを保持する。"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     record_path = pathlib.Path(record["record_path"])
@@ -612,10 +599,6 @@ def _settle_later(
     capsys: pytest.CaptureFixture[str],
     states: dict[str, str],
 ) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, pathlib.Path]:
-    """統合入力で採否を省いた割当のWIを、最終化の後に別の入口で`states`の状態にしたレーンを作る。
-
-    private-notesはGitで、各WIは処理の回の着手（`chore: start processing`）を1000秒前にcommitしてある。 pyfltr: allow-comment
-    """
     repo, record, worktree, _head = _finalize_lane_for_cleanup(
         tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="統合済みの成果"
     )
@@ -653,10 +636,6 @@ def test_delete_collects_finalized_lane_whose_omitted_wis_were_decided_later(
     capsys: pytest.CaptureFixture[str],
     idle_lane: None,
 ) -> None:
-    """統合入力で採否を省いた2件を後から採用・不採用にしたレーンを、強制なしの回収が片付け、採否を保つ。
-
-    pyfltr: allow-comment
-    """
     repo, record, worktree, notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _REJECTED: "rejected"})
     before = _entries(notes)
 
@@ -716,7 +695,6 @@ def _return_from_processing(notes: pathlib.Path, entry: str, how: str) -> list[s
 def test_delete_collects_lane_after_return_from_any_entry_point(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, how: str
 ) -> None:
-    """Web・個別・一括のどの差し戻しも共通の遷移で返却を残し、WIをinboxのまま通常の回収を通す。  pyfltr: allow-comment"""
     _repo, record, _worktree, notes = _settle_later(
         tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "processing"}
     )
@@ -735,7 +713,6 @@ def test_delete_collects_lane_after_return_from_any_entry_point(
 def test_edit_after_return_keeps_the_return_as_the_last_transition(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
 ) -> None:
-    """差し戻しの後の内容の編集は状態遷移でないため、返却を処置済みに数えたまま通常の回収を通す。  pyfltr: allow-comment"""
     _repo, record, _worktree, notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"})
     lane_records.record_returns({_RETURNED}, time.time())
     path = wi_entry_files.entry_path(notes, _RETURNED)
@@ -752,7 +729,6 @@ def test_edit_after_return_keeps_the_return_as_the_last_transition(
 def test_reopening_a_decided_wi_is_not_recorded_as_a_return(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
 ) -> None:
-    """採否済みのWIをinboxへ再オープンしても、レーンからの返却に数えず回収を保持する。  pyfltr: allow-comment"""
     _repo, record, worktree, notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _REJECTED: "rejected"})
 
     assert wi_operations.Operations(notes).transition("return-to-inbox", [_ADOPTED], state="adopted") == [_ADOPTED]
@@ -774,10 +750,6 @@ def test_delete_keeps_settled_later_lane_with_uncommitted_changes(
     returned: bool,
     change: str,
 ) -> None:
-    """後からの採否か返却で処置を確かめた割当でも、統合で取り込んでいない未commit・未追跡の変更は消さずに保持する。
-
-    pyfltr: allow-comment
-    """
     other = _RETURNED if returned else _REJECTED
     _repo, record, worktree, _notes = _settle_later(
         tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", other: "inbox" if returned else "rejected"}
@@ -811,10 +783,6 @@ def test_delete_keeps_settled_later_lane_with_uncommitted_changes(
 def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, case: str
 ) -> None:
-    """返却の根拠が無い、古い、成果が元のレーンにだけ残る、状態か着手の履歴を読めないinboxのWIがあれば、従来どおり保持する。
-
-    pyfltr: allow-comment
-    """
     _repo, record, worktree, notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"})
     if case != "返却の記録なし":
         lane_records.record_returns({_RETURNED}, time.time() - 100)
@@ -844,7 +812,6 @@ def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
 def test_delete_keeps_finalized_lane_with_omitted_wi_still_undecided(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
 ) -> None:
-    """最終化と統合入力の省略だけでは回収を許さない。  pyfltr: allow-comment"""
     _repo, record, _worktree, _notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "processing"})
     monkeypatch.setattr(lane_records, "processing_wis", lambda _record: [])
 

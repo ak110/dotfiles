@@ -1,18 +1,7 @@
-"""起動ターミナルのウィンドウタイトル制御。
-
-長時間稼働するコマンドが起動したターミナルを占有する場合、
-そのターミナルを一覧から識別しやすいよう、稼働中だけウィンドウタイトルを設定する。
-
-設計上の判断:
-
-- ターミナルへ接続されているときだけ設定する。パイプ・リダイレクト・非PTY起動では
-  制御文字が出力先へそのまま記録・転送されて表示が乱れるため、`isatty`で接続を判定する。
-- Windowsはコンソールタイトル設定API、それ以外はOSC制御シーケンスで設定方式を分ける。
-- `console_title`は終了時にタイトルを元へ戻す。Windowsは設定前のタイトルをAPIで取得して復元する。
-  OSC方式の端末は現在のタイトルを問い合わせる確実な手段がないため空タイトルへ戻し、
-  シェルが次のプロンプト描画で自身のタイトルを再設定するのに委ねる。
-- `set_console_title`は復元を行わない単発設定であり、配下プロセスが書き換えたタイトルを
-  呼び出し側の意図した値へ再設定する用途に使う。
+"""パイプ・リダイレクト・非PTY起動では制御文字が出力先へそのまま記録・転送されて表示が乱れるため、`isatty`で接続
+を判定する。
+OSC方式の端末は現在のタイトルを問い合わせる確実な手段がないため空タイトルへ戻し、シェルが次のプロンプト描画で自身のタ
+イトルを再設定するのに委ねる。 pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -65,26 +54,17 @@ _WINDOWS_TITLE_BUFFER_LEN = 1024
 
 
 def _windows_kernel32() -> typing.Any:
-    """`ctypes.windll.kernel32`を取得する。
-
-    `ctypes.windll`はWindows専用属性のため`getattr`経由で取得して型解析を回避する。
-    """
     import ctypes  # noqa: PLC0415
 
     return getattr(ctypes, "windll").kernel32  # noqa: B009
 
 
 def _set_windows_console_title(title: str) -> None:
-    """Windowsコンソールのタイトルを設定する（復元は行わない）。"""
     _windows_kernel32().SetConsoleTitleW(title)
 
 
 @contextlib.contextmanager
 def _windows_console_title(title: str) -> typing.Generator[None]:
-    """Windowsコンソールのタイトルを設定し、終了時に設定前のタイトルへ戻す。
-
-    `ctypes.windll`はWindows専用属性のため`getattr`経由で取得して型解析を回避する。
-    """
     import ctypes  # noqa: PLC0415
 
     kernel32 = _windows_kernel32()

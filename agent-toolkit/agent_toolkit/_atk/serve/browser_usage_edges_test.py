@@ -122,7 +122,6 @@ async def test_antigravity_shows_forecast_and_reached_like_other_engines(
     buckets = [
         {"group": "Gemini Models", "name": name, "remaining_fraction": fraction, "resets_at": resets_at}
         for name, fraction, resets_at in (
-            # pyfltr: allow-comment 週の3日経過で80%を使ったペースは、リセット前に上限へ達する見込みになる。
             ("Weekly Remaining", 0.2, now + 4 * day),
             ("Five Hour Limit Remaining", 0.0, now + 3600),
             ("Daily Requests", 0.0, now + 3600),
@@ -144,7 +143,6 @@ async def test_antigravity_shows_forecast_and_reached_like_other_engines(
     short = rows.filter(has=page.get_by_role("heading", name="5時間", exact=True))
     await expect(short.locator("p.metric-warning")).to_have_text("上限に到達")
     await expect(short.get_by_role("progressbar")).to_have_attribute("data-warning", "")
-    # pyfltr: allow-comment 期間の分からない枠は見込みを計算できないため、見込みと到達の表示を出さない。
     unknown = rows.filter(has=page.get_by_role("heading", name="Daily Requests", exact=True))
     await expect(unknown.locator(".metric-percent")).to_have_text("100%")
     await expect(unknown.locator("p.metric-warning")).to_have_count(0)
@@ -199,7 +197,6 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
         await expect(row.locator('.metric-track[data-period="five-hour"]')).to_have_count(1)
     unscheduled = rows.filter(has=page.locator('h5[id*="%22unscheduled%22"]'))
     await expect(unscheduled.locator(".metric-percent")).to_have_text("不明")
-    # pyfltr: allow-comment 期間のある枠は時刻が分からなくても次回リセットの行を残し、不明と示す。
     await expect(unscheduled.get_by_text("次回リセット", exact=True)).to_be_visible()
     await expect(unscheduled.locator(".metric-details dd")).to_have_text("不明")
 

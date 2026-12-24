@@ -1,5 +1,3 @@
-"""Antigravityの実機記録形式から、逐語本文・ツール・使用量を取得する。"""
-
 import json
 from pathlib import Path
 
@@ -51,10 +49,6 @@ def test_acp_and_legacy_events_render_in_the_same_log() -> None:
 
 
 def test_lines_without_speech_keep_their_place(tmp_path: Path) -> None:
-    """発話でないACPの行を落とすと、行と対応付ける呼出元が記録全体を読めない。
-
-    2026年12月17日、この形の委譲ログがある期間で、`wi-stage-costs`の期間の集計が終了2で止まった。  pyfltr: allow-comment
-    """
     plan = {"jsonrpc": "2.0", "method": "session/update", "params": {"update": {"sessionUpdate": "plan", "entries": []}}}
     said = {
         "jsonrpc": "2.0",
@@ -155,7 +149,6 @@ def test_usage_and_identity_only_use_explicit_observations() -> None:
 
 
 def test_hook_tool_arguments_decode_once() -> None:
-    """編集本文のJSON文字列を数値へ再解釈せず、hookの標準引数名へそろえる。"""
     entry = {
         "step_index": 1,
         "source": "MODEL",

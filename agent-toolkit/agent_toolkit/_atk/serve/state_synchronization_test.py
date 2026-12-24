@@ -17,10 +17,6 @@ async def test_state_publishes_at_max_wait_deadline_and_restarts_debounce(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """閾値未満の間隔で変更が続いても最大待機時間で1回通知し、以降は新しい保留期間を開始する。
-
-    実時間のスケジューリング遅延で結果が変わらないよう、単調時計とタイマーを注入して検証する。
-    """
     debounce = 0.05
     max_wait = debounce * state.ServeState._MAX_DEBOUNCE_FACTOR
     clock = [1_000.0]
@@ -42,17 +38,14 @@ async def test_state_publishes_at_max_wait_deadline_and_restarts_debounce(
     monkeypatch.setattr(current, "publish", lambda: published.append("changed"))
     event = watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md"))
 
-    # 閾値未満の間隔で変更を送り続け、期限に到達するまで発行されないことを確認する。
     deadline = clock[0] + max_wait
     while clock[0] < deadline:
         current.on_modified(event)
-        # 直前に設定したタイマーの発火時刻が期限を超えないこと（期限が上界であること）。
         assert clock[0] + timers[-1].interval <= deadline
         await asyncio.sleep(0)
         assert not published
         clock[0] += 0.02
 
-    # 期限に到達した変更はタイマーを介さず直ちに発行する。
     pending_before = len(timers)
     current.on_modified(event)
     await asyncio.sleep(0)
@@ -75,7 +68,6 @@ async def test_cancelled_sync_request_does_not_cancel_shared_sync(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """開始要求のキャンセル後も共有同期が継続し、別要求へ同じ結果を返す。"""
     operations = wi_operations.Operations(tmp_path)
     sync = _BlockingSync()
     monkeypatch.setattr(operations, "sync", sync)
@@ -120,7 +112,6 @@ async def test_serve_state_watches_all_queue_states(tmp_path: pathlib.Path) -> N
     reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.768秒。"),
 )
 def test_sync_ignores_rate_limit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """連続した明示同期も未送信commitを送信し、直後の遠隔変更を取り込む。"""
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     notes = git_repository.init_repository(
         tmp_path / "notes", initial_branch="main", origin=str(remote), files={"seed.md": "初期本文"}, commit_message="初期化"

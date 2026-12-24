@@ -36,7 +36,6 @@ def process_ended(identity: str) -> bool:
 
 
 def lookup(directory: pathlib.Path, instance: str) -> service_types.ReadyTarget | None:
-    """接続時の相手確認と操作の認可は別に行う。  pyfltr: allow-comment"""
     try:
         target = json.loads(_record_path(directory, instance).read_text(encoding="utf-8"))
         if not isinstance(target, dict) or target.get("server_instance") != instance:

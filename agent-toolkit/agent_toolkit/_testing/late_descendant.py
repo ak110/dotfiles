@@ -1,14 +1,5 @@
-"""終了処理の最初の列挙の後に、資源を保持する子孫を起動させる持ち込み試験の補助。
-
-模擬CLIは補助プロセス（spawner）を起動してから本来の処理を続ける。
-spawnerは`trigger`ファイルが現れると、`held/held.txt`を開いたまま待つholderを起動する。
-`arm`は`process_tree`の子孫列挙を包み、終了処理の最初の列挙が返った直後に`trigger`を作ってholderの準備を待つ。
-これにより、終了対象の列挙と終了要求の間に子孫が増える順序を決定的に発生させる。
-
-Windowsでは、spawnerがholderの起動後に終了し、親を失ったholderを再現する。
-Codex App Serverの終了時に観測した、親が終了した後も一時領域を保持し続けた孫と同じ形である。
-POSIXでは親を失った子がinitへ付け替わり、どの列挙方式でも起点から辿れない（`process_tree`の保証境界）。
-このためPOSIXのspawnerはholderの親のまま残る。
+"""POSIXでは親を失った子がinitへ付け替わり、どの列挙方式でも起点から辿れない（`process_tree`の保証境界）。
+pyfltr: allow-comment(外部制約)
 """
 
 import contextlib
@@ -84,7 +75,6 @@ else:
 """
 
 READY_TIMEOUT_SECONDS = 30.0
-"""spawnerとholderの起動を待つ上限（秒）。CIの高負荷時でもPythonの起動が収まる値とする。"""
 
 
 def held_source(release: pathlib.Path) -> str:
@@ -98,7 +88,6 @@ def held_source(release: pathlib.Path) -> str:
 
 @contextlib.contextmanager
 def held_process(directory: pathlib.Path, *extra: str, **kwargs: Any) -> Generator[subprocess.Popen]:
-    """準備済みの実子を所有し、正常終了・失敗の両方で解放と子孫回収を終える。"""
     with tempfile.TemporaryDirectory(dir=directory, prefix="held-") as temporary:
         release = pathlib.Path(temporary) / "child.release"
         with process_tree.process_scope([sys.executable, "-c", held_source(release), *extra], **kwargs) as process:
@@ -120,26 +109,16 @@ def prepare(directory: pathlib.Path) -> pathlib.Path:
 
 
 def cli_command(directory: pathlib.Path, *inner: str) -> list[str]:
-    """spawnerを起動してから`inner`のスクリプトを実行する（省略時は待機する）模擬CLIの起動コマンドを返す。"""
     return [sys.executable, str(prepare(directory)), "cli", str(directory), *inner]
 
 
 def wait_spawner(directory: pathlib.Path) -> None:
-    """spawnerの起動を待つ。上限までに起動しない場合は失敗させる。"""
     _wait_file(directory / "spawner.pid", "spawnerの起動を確認できませんでした", directory / "spawner.err")
 
 
 def arm(
     directory: pathlib.Path, setattr_: Callable[[Any, str, Any], None], *, thread_name: str | None = None
 ) -> threading.Event:
-    """`process_tree`の子孫列挙（`process_scan.scan_descendants`）を包み、最初の列挙の直後にholderを起動させる。
-
-    pyfltr: allow-comment
-
-    `thread_name`を指定すると、そのスレッドからの列挙だけを対象にする。
-    holderが起動しない場合（列挙より先に生成が止められた場合）は上限まで待って処理を続ける。
-    戻り値のEventは同期点を通過したときに設定される。
-    """
     original = process_scan.scan_descendants
     fired = threading.Event()
 
@@ -172,11 +151,6 @@ def trigger(directory: pathlib.Path) -> None:
 
 
 def assert_released(directory: pathlib.Path) -> None:
-    """holderが起動し、終了処理の後に終了してファイルを解放したことを確かめる。
-
-    holderが起動していなければ同期点を通過していないため失敗させる。
-    解放の観測は上限付きで待つ（POSIXの強制終了後、親を失った子の後始末は非同期に進むため）。
-    """
     holder_file = directory / "holder.pid"
     observation = directory / "trigger-observation.json"
     detail = observation.read_text(encoding="utf-8") if observation.exists() else "同期点の観測なし"
@@ -187,7 +161,6 @@ def assert_released(directory: pathlib.Path) -> None:
     while _holds(holder, created, start_id):
         time.sleep(0.05)
     released = not _holds(holder, created, start_id)
-    # 観測記録として、生成したholderのPID・起動時刻と最終結果を残す（pytestの`-s`や`-rP`で表示される）。
     print(f"late_descendant: holder pid={holder} created_at={created} released={released}")
     try:
         assert released, f"列挙の後に起動したholder（pid {holder}、起動時刻 {created}）が残っています: {detail}"

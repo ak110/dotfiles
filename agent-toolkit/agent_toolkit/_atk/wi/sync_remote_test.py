@@ -12,11 +12,8 @@ from agent_toolkit._testing.wi_sync_support import _remote_sync as _remote_sync
 
 @pytest.mark.usefixtures("remote_sync")
 class TestCommitAndPushRetry:
-    """`commit_and_push`のpush失敗時再試行動作を検証する。"""
-
     @pytest.fixture(autouse=True)
     def _isolate_lock_dir(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """ロックファイル配置先を実環境の`user_state_dir`から隔離する。"""
         replace_user_directories(monkeypatch, state=tmp_path / "state")
 
     def test_rebases_divergent_commits_and_pushes_both_results(self, tmp_path: pathlib.Path) -> None:
@@ -32,7 +29,6 @@ class TestCommitAndPushRetry:
         assert git_repository.git_output(local, "status", "--porcelain") == ""
 
     def test_reraises_when_push_keeps_failing(self, tmp_path: pathlib.Path) -> None:
-        """remoteがpushを拒否し続ける場合は、再試行後も例外を送出して成果をローカルに残す。 pyfltr: allow-comment"""
         remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)
         hook = remote / "hooks" / "pre-receive"
         hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
@@ -49,7 +45,6 @@ class TestCommitAndPushRetry:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """実rebaseの競合状態と双方のcommitを保持し、自動abortせず復旧を案内する。"""
         remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)
         (local / "queue.md").write_text("ローカル競合\n", encoding="utf-8")
         before_remote = git_repository.git_output(remote, "rev-parse", "main")
@@ -70,8 +65,6 @@ class TestCommitAndPushRetry:
 
 
 class TestExplicitUpstreamIntegration:
-    """実Gitで共有`FETCH_HEAD`とユーザー設定から独立した同期対象を検証する。"""
-
     def _make_remote_and_clones(
         self,
         tmp_path: pathlib.Path,
@@ -106,7 +99,6 @@ class TestExplicitUpstreamIntegration:
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """複数fetch候補ではpullによる再現は失敗し、明示upstream同期は成功する。"""
         _remote, old_copy, new_copy = self._make_remote_and_clones(tmp_path)
 
         old_result = git_repository.run_git(
@@ -139,7 +131,6 @@ class TestExplicitUpstreamIntegration:
         )
 
     def test_sync_is_local_when_upstream_is_unset(self, tmp_path: pathlib.Path) -> None:
-        """upstream未設定では別refを使わずローカルの状態を保って同期を省く。"""
         _remote, old_copy, _new_copy = self._make_remote_and_clones(tmp_path)
         git_repository.run_git(old_copy, "branch", "--unset-upstream")
         original = git_repository.git_output(old_copy, "rev-parse", "HEAD")
@@ -152,7 +143,6 @@ class TestExplicitUpstreamIntegration:
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """直近のFETCH_HEADだけでは再利用せず、upstreamがHEADの祖先の場合だけ再利用する。"""
         _remote, behind, ahead = self._make_remote_and_clones(tmp_path)
         git_repository.run_git(behind, "fetch")
         git_repository.run_git(ahead, "config", "user.email", "test@example.com")
@@ -177,7 +167,6 @@ class TestExplicitUpstreamIntegration:
         monkeypatch: pytest.MonkeyPatch,
         kind: str,
     ) -> None:
-        """ローカル管理・upstream解決不能のリポジトリはFETCH_HEADが直近でも再利用しない。 pyfltr: allow-comment"""
         repo = tmp_path / kind
         git_repository.init_repository(repo, initial_branch="main", files={"entry.md": "entry\n"}, commit_message="initial")
         fetch_head = repo / ".git" / "FETCH_HEAD"
@@ -190,7 +179,6 @@ class TestExplicitUpstreamIntegration:
 
 class TestHasRemote:
     def test_legacy_marker_does_not_override_upstream(self, tmp_path: pathlib.Path) -> None:
-        """マーカーが残る既存リポジトリも、upstreamの設定で同期対象になる。"""
         notes, remote = tmp_path / "notes", tmp_path / "remote.git"
         git_repository.init_repository(notes, initial_branch="main", files={"entry.md": "本文\n"}, commit_message="initial")
         marker = notes / ".agent-toolkit-local-only"
@@ -204,7 +192,6 @@ class TestHasRemote:
 
 class TestPullAndCommitPushSkipWithoutRemote:
     def test_pull_is_noop_without_remote(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """upstreamの無いディレクトリでは`pull`がremote同期を実行しない。"""
         calls: list[list[str]] = []
         monkeypatch.setattr(_wi_sync, "run_git", lambda args, cwd, **_kwargs: calls.append(args))  # noqa: ARG005
         with _wi_sync.repo_lock(tmp_path):  # noqa: SLF001
@@ -250,7 +237,6 @@ class TestPullIfStale:
     def test_pulls_only_when_stale(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fetched_at: float | None, now: float, pulled: bool
     ) -> None:
-        """直近のpullは省き、期限後と`FETCH_HEAD`不在（経過時間を判定できない）ではpullする。 pyfltr: allow-comment"""
         calls = self._record_git(tmp_path, monkeypatch, fetched_at, now)
         with _wi_sync.repo_lock(tmp_path):  # noqa: SLF001
             assert _wi_sync.pull_if_stale(tmp_path) is pulled
@@ -265,8 +251,6 @@ class TestPullIfStale:
 
 @pytest.mark.usefixtures("remote_sync")
 class TestPullWithRecentNotice:
-    """読み取り専用操作の同期再利用・強制同期・移行契約を検証する。"""
-
     @pytest.mark.parametrize("mode", ["recent", "forced", "expired"])
     def test_recent_and_forced_reads_preserve_or_refresh_saved_entries(
         self,
@@ -274,7 +258,6 @@ class TestPullWithRecentNotice:
         monkeypatch: pytest.MonkeyPatch,
         mode: str,
     ) -> None:
-        """直近同期は保存済みsnapshotを使い、強制指定と期限後はremoteの新しい本文を取り込む。"""
         remote, local, peer = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)
         with _wi_sync.repo_lock(local):
             _wi_sync.pull(local)
@@ -304,7 +287,6 @@ class TestPullWithRecentNotice:
         monkeypatch: pytest.MonkeyPatch,
         failing: list[str],
     ) -> None:
-        """fetch・merge失敗時は後続のgit操作へ進まず例外を送出する。 pyfltr: allow-comment"""
         calls: list[list[str]] = []
 
         def run_git(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
@@ -327,7 +309,6 @@ class TestPullWithRecentNotice:
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """fetch後のff-only統合失敗直後は、直近mtimeでも再試行して分岐をrebaseする。"""
         integration = TestExplicitUpstreamIntegration()
         _remote, local, _other = integration._make_remote_and_clones(tmp_path)
         git_repository.run_git(local, "config", "user.email", "test@example.com")

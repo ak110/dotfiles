@@ -1,5 +1,3 @@
-"""SSH先のatkの設定の取得と操作。設定画面、従量課金の共有、WIの所有の照合が同じ経路を使う。  pyfltr: allow-comment"""
-
 import base64
 import json
 import logging
@@ -31,7 +29,6 @@ def setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> in
             and key in config_settings.SHARED_SETTING_KEYS
         )
         if action in ("set", "clear") and key == config_settings.PROCESS_LOOP_SERVICE_SETTING:
-            # 保存の前にサービスをそろえ、失敗時は戻し終えるため、その上限に応答の余裕を足して待つ。  # pyfltr: allow-comment
             return int(_loop_service.SAVE_SECONDS) + 60
         if action in ("set", "temporary", "temporary-value") and key in usage_settings.STAGE_MODEL_KEYS:
             return (int(git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS) if writes_shared else 0) + 100
@@ -54,7 +51,6 @@ def _settings_control_path(host: str, timeout: float) -> str | None:
 def run_posix(
     host: str, operation: str, payload: dict[str, typing.Any] | None = None, *, timeout: int | None = None
 ) -> subprocess.CompletedProcess[bytes]:
-    # pyfltr: allow-comment Windowsのcmd.exeとPOSIXシェルで同じコマンドを使えるように、自由入力は標準入力で渡す。
     timeout = setting_timeout(operation, payload) if timeout is None else timeout
     packet = json.dumps(payload).encode("ascii") if payload is not None else b""
 
@@ -118,7 +114,6 @@ def _run_setting_attempts(
             isinstance(error, subprocess.CalledProcessError)
             and network_failures.is_transient_process_failure(error.returncode, error.stderr, ssh=True)
         ),
-        # 再試行の後も失敗した時は、定期の取得が連続した回数に応じて記録する。 pyfltr: allow-comment
         loglevel=logging.INFO,
     )
 
@@ -126,7 +121,6 @@ def _run_setting_attempts(
 def run_unelevated(
     host: str, operation: str, payload: dict[str, typing.Any] | None = None, *, timeout: int | None = None
 ) -> subprocess.CompletedProcess[bytes]:
-    # pyfltr: allow-comment 配列の引数とbase64の本文は、PowerShellのコードとして展開しない。
     arguments = ", ".join("'" + arg.replace("'", "''") + "'" for arg in operation.removeprefix("atk ").split())
     script = "$env:PYTHONIOENCODING = 'utf-8'\n$global:LASTEXITCODE = 1\n"
     script += f"$atkArgs = @({arguments})\n"
@@ -169,13 +163,6 @@ _UNELEVATED_LOCAL_TIMEOUT = 30
 def _ssh_unelevated_multiplexed(
     host: str, socket: str, script: str, remaining: float, *, retry: bool
 ) -> subprocess.CompletedProcess[bytes] | None:
-    """ssh-unelevatedの接続先での実行だけを集約した接続のチャネルで行い、同じ終了コード・出力・診断を返す。
-
-    pyfltr: allow-comment
-
-    ssh-unelevatedに要求の組み立て（`--emit-request`）と結果の解釈（`--interpret-result`）を任せ、その間のsshだけを置き換える。
-    ssh-unelevatedがこの2つに対応しなければ`None`を返し、呼び出し側は直接のsshで実行する。
-    """
     timeout = str(math.ceil(remaining))
     prepared = run_with_timeout(
         ["ssh-unelevated", "--emit-request", "--timeout", timeout, "--", host, "-"],
@@ -229,7 +216,6 @@ class ReadOnlyUnsupported(Exception):
 
 
 def is_posix_host(host: str) -> bool:
-    """SSH先がPOSIXシェルのホストか。Windowsなど判別できないホストは非昇格で操作する。  pyfltr: allow-comment"""
     platform = run_posix(host, "uname -s")
     if platform.returncode == 255:
         raise WebInputError("SSH先に接続できません", next_action="接続先とSSHの接続を確認する")
@@ -237,7 +223,6 @@ def is_posix_host(host: str) -> bool:
 
 
 def run_remote_atk(host: str, operation: str, *, timeout: int) -> subprocess.CompletedProcess[bytes]:
-    """SSH先でatkの操作を実行する。Windowsでは昇格したSSHのセッションで書かず、非昇格で実行する。  pyfltr: allow-comment"""
     runner = run_posix if is_posix_host(host) else run_unelevated
     return runner(host, operation, None, timeout=timeout)
 
@@ -255,7 +240,6 @@ def wallet_rpc(host: str, payload: dict[str, typing.Any]) -> dict[str, typing.An
 def remote_snapshot(
     host: str, *, read_only: bool = False, observe_usage: bool = False
 ) -> tuple[dict[str, typing.Any], ConfigRunner]:
-    # pyfltr: allow-comment 接続先のsnapshot・showが旧設定を移行して書き込む実装の場合があるため、OSを判別してから実行する。
     runner: ConfigRunner = run_posix if is_posix_host(host) else run_unelevated
     operation = "atk config snapshot --read-only" if read_only else "atk config snapshot"
     if observe_usage and read_only:

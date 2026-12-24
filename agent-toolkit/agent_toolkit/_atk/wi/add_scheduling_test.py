@@ -147,7 +147,6 @@ def test_add_rejects_dependencies_for_uwi(tmp_path: pathlib.Path, capsys: pytest
 def test_public_add_cooldown_first_save_and_readiness(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], deadline: str | None
 ) -> None:
-    """公開CLIの複数本文が初回から同じ期限を持ち、期限ちょうどに着手可能となる。"""
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     args = _cmd_add_args(tmp_path, "1件目")
@@ -203,7 +202,6 @@ def test_public_add_legacy_confirmation_is_saved_without_blocking_readiness(
 def test_public_add_rejects_invalid_cooldown_without_saving(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], deadline: str, dry_run: bool
 ) -> None:
-    """期限の空・構文不正・timezone欠落は通常投入とdry-runの双方で拒否する。"""
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     args = _cmd_add_args(tmp_path, "本文")
@@ -263,7 +261,6 @@ def test_registration_rejects_reserved_metadata_before_any_save(
 def test_public_add_rejects_cooldown_for_unsupported_mode(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mode: str
 ) -> None:
-    """UWIとbatchには期限オプションを適用しない。"""
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     args = _cmd_add_args(tmp_path, "本文")
@@ -286,7 +283,6 @@ def test_public_add_rejects_cooldown_without_reason(
     dry_run: bool,
     reason_args: list[str],
 ) -> None:
-    """解除の契機の無い期限は保存せず、作業で解ける条件の代わりの操作を示す。  pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     args = _cmd_add_args(tmp_path, "本文")
@@ -340,7 +336,6 @@ def test_public_add_hold_saves_awi_outside_readiness(
 def test_public_add_start_processing_saves_awi_already_owned_by_the_caller(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], agent: bool
 ) -> None:
-    """保存と同時に着手した項目はprocessingで所有を持ち、着手した会話が所有を控える。  pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     if agent:

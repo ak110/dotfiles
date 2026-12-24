@@ -25,5 +25,4 @@ def test_settings_keep_hooks_and_ownership_but_not_the_callers_remote(monkeypatc
 
 def test_names_cover_every_variable_git_clears_for_another_repository() -> None:
     listed = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True, check=True).stdout
-    # 上位のリポジトリの表示だけに使う名前で、Git 2.41より前だけが示す。  # pyfltr: allow-comment
     assert set(listed.split()) - {"GIT_INTERNAL_SUPER_PREFIX"} <= environment.LOCAL_NAMES

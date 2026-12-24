@@ -1,5 +1,3 @@
-"""runtimeの解決先、pytest引数と前提失敗の受け渡しを公開CLIから確かめる。"""
-
 import json
 import os
 import pathlib
@@ -80,7 +78,6 @@ def test_cli_rejects_runtime_outside_shims_before_pytest(
 def test_cli_reports_mise_failures_without_starting_pytest(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], doctor: subprocess.CompletedProcess[str] | OSError
 ) -> None:
-    """miseの起動・応答の失敗を試験結果と分け、診断を保持して終了する。"""
     run = Mock(side_effect=doctor) if isinstance(doctor, OSError) else Mock(return_value=doctor)
     monkeypatch.setattr(run_mise_runtime_tests.subprocess, "run", run)
     pytest_main = Mock()

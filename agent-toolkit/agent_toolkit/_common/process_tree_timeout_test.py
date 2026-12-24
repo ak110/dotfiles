@@ -48,7 +48,8 @@ def test_cancelled_run_reclaims_owned_child_before_returning(tmp_path):
         for process in known:
             with contextlib.suppress(psutil.NoSuchProcess):
                 if sys.platform == "win32":
-                    # Windowsのpsutilは終了直後を実行中と報告するため、handleの待機で確かめる。  # pyfltr: allow-comment
+                    # Windowsのpsutilは終了直後を実行中と報告するため、handleの待機で確かめる。
+                    # pyfltr: allow-comment(外部制約)
                     process.wait()
                 else:
                     assert not process.is_running() or process.status() == psutil.STATUS_ZOMBIE
@@ -60,7 +61,6 @@ def test_cancelled_run_reclaims_owned_child_before_returning(tmp_path):
 
 
 def _start_root_that_leaves_holder(tmp_path: pathlib.Path) -> tuple[str, pathlib.Path]:
-    """出力を継承した孫を起動して先に終了する起点のプログラムと、起点・孫のPIDを書くファイルを返す。  pyfltr: allow-comment"""
     pids = tmp_path / "pids"
     holder = "import time; time.sleep(60)"
     root = (
@@ -73,8 +73,6 @@ def _start_root_that_leaves_holder(tmp_path: pathlib.Path) -> tuple[str, pathlib
 
 
 def _cancel_after_root_exits(pids: pathlib.Path, cancelled: threading.Event, holders: list[psutil.Process]) -> threading.Thread:
-    """起点の終了（POSIXはzombie、Windowsは保持中のhandleでの終了）を観測してから取消の合図を出す。  pyfltr: allow-comment"""
-
     def run() -> None:
         try:
             deadline = time.monotonic() + 20
@@ -101,7 +99,6 @@ def _cancel_after_root_exits(pids: pathlib.Path, cancelled: threading.Event, hol
 
 @pytest.mark.cpu_limit(3.0, reason="起点が先に終わり出力を保持する孫が残る実プロセス2つで、取消が孫まで止めることを確かめる。")
 def test_cancel_after_root_exits_stops_the_output_holder(tmp_path):
-    """再レビュー#10-1: 起点が先に終わって親から離れた孫も、取消で止めてから`ProcessCancelled`を返す。  pyfltr: allow-comment"""
     root, pids = _start_root_that_leaves_holder(tmp_path)
     cancelled = threading.Event()
     holders: list[psutil.Process] = []
@@ -114,7 +111,8 @@ def test_cancel_after_root_exits_stops_the_output_holder(tmp_path):
         trigger.join(25)
         (holder,) = holders
         if sys.platform == "win32":
-            # Windowsのpsutilは終了した直後のプロセスを実行中と報告しうるので、終了の待機で確かめる。  pyfltr: allow-comment
+            # Windowsのpsutilは終了した直後のプロセスを実行中と報告しうるので、終了の待機で確かめる。
+            # pyfltr: allow-comment(外部制約)
             holder.wait()
         else:
             assert _exited(holder), "取消の後も出力を保持する孫が動いている"
@@ -127,7 +125,6 @@ def test_cancel_after_root_exits_stops_the_output_holder(tmp_path):
 @pytest.mark.skipif(sys.platform == "win32", reason="プロセスグループへの終了要求を差し替える。WindowsはJobの終了で止める")
 @pytest.mark.cpu_limit(3.0, reason="起点が先に終わり孫が止まらない実プロセス2つで、取消の完了と回収不能を区別する。")
 def test_cancel_that_cannot_stop_the_holder_is_not_a_plain_cancel(tmp_path, monkeypatch):
-    """再レビュー#10-1: 孫の終了を確かめられなければ、`ProcessCancelled`ではなく`ReclaimError`で戻る。  pyfltr: allow-comment"""
     root, pids = _start_root_that_leaves_holder(tmp_path)
     cancelled = threading.Event()
     holders: list[psutil.Process] = []
@@ -154,7 +151,6 @@ def test_cancel_that_cannot_stop_the_holder_is_not_a_plain_cancel(tmp_path, monk
 
 
 def _exited(process: psutil.Process) -> bool:
-    """終了したか。zombieを回収しないinitの下でも判定できるよう、スレッドの無いzombieは終了とみなす。  pyfltr: allow-comment"""
     try:
         return process.status() == psutil.STATUS_ZOMBIE and process.num_threads() <= 1
     except psutil.NoSuchProcess:
@@ -162,7 +158,6 @@ def _exited(process: psutil.Process) -> bool:
 
 
 def _cancel_and_expect_empty_group(root: str, pids: pathlib.Path) -> int:
-    """起点の終了を待って取消し、戻った時点で起点のプロセスグループが空であることを確かめる。  pyfltr: allow-comment"""
     cancelled = threading.Event()
     holders: list[psutil.Process] = []
     trigger = _cancel_after_root_exits(pids, cancelled, holders)
@@ -191,7 +186,6 @@ def _cancel_and_expect_empty_group(root: str, pids: pathlib.Path) -> int:
     3.0, reason="次の子を起動して自分は終わる孫の連鎖を実プロセスで回し、取消が連鎖の全世代を止めることを確かめる。"
 )
 def test_cancel_stops_grandchildren_that_keep_replacing_themselves(tmp_path):
-    """再レビュー#11-1: 次の子を起動して終わる孫が続いても、取消はグループ全体を止めてから戻る。  pyfltr: allow-comment"""
     pids = tmp_path / "pids"
     generations = tmp_path / "generations"
     chain = f'echo $$ >> {shlex.quote(str(generations))}; sh -c "$CHAIN" &'
@@ -219,7 +213,6 @@ def test_cancel_stops_grandchildren_that_keep_replacing_themselves(tmp_path):
     3.0, reason="リーダースレッドだけが終わり別のスレッドが出力を保持する孫を実プロセスで作り、取消が止めることを確かめる。"
 )
 def test_cancel_stops_grandchild_whose_leader_thread_exited(tmp_path):
-    """再レビュー#11-2: zombieと表示されても別のスレッドが動く孫を、回収済みと誤らずに止める。  pyfltr: allow-comment"""
     pids = tmp_path / "pids"
     holder = (
         "import ctypes, threading, time; "
@@ -324,18 +317,15 @@ def test_run_with_timeout_skips_rescan_after_normal_exit(monkeypatch):
 
 
 def _python_without_launcher() -> str:
-    """子を直接起動するPython本体のパスを返す。
-
-    Windowsの仮想環境の`python.exe`は本体を子として起動する中継役であり、`Popen.pid`が子を起動した本体にならない。
+    """Windowsの仮想環境の`python.exe`は本体を子として起動する中継役であり、`Popen.pid`が子を起動した本体にならない。
+    pyfltr: allow-comment(外部制約)
     """
     return getattr(sys, "_base_executable", sys.executable)
 
 
 def _observe_exited_parent_like_windows(monkeypatch: pytest.MonkeyPatch, pids: pathlib.Path) -> None:
-    """POSIXで、Windowsが終了した起点について示す観測を与える。
-
-    Windowsは保持したhandleで終了後の起点の世代を確かめられ（PIDと起動時刻で識別する）、子の親PIDを書き換えない。
-    POSIXでは親を失った子がinitへ付け替わって起点から辿れないため、`pids`に記録された起点と子の観測だけをWindowsにそろえる。
+    """Windowsは保持したhandleで終了後の起点の世代を確かめられ（PIDと起動時刻で識別する）、子の親PIDを書き換えない。
+    pyfltr: allow-comment(外部制約)
     """
     parent_pids = process_scan._parent_pids
     retain = process_tree.ProcessIdentityPins.retain

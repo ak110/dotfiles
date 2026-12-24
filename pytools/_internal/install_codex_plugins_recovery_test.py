@@ -1,5 +1,3 @@
-"""install_codex_pluginsのrecoveryの試験。"""
-
 import contextlib
 import errno
 import shutil
@@ -67,7 +65,6 @@ def test_invalid_before_state_stops_before_plugin_add(
 def test_plugin_add_failure_keeps_legacy_link(
     plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """plugin addの失敗は旧cacheを復旧し、導入失敗として扱ってlegacy linkを除去しない。"""
     destination = _legacy_link(plugin_env)
     previous = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.2"
     previous.mkdir(parents=True)
@@ -97,7 +94,6 @@ def test_plugin_add_failure_keeps_legacy_link(
 def test_cache_restore_failure_is_reported_and_recovered_by_next_run(
     plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """CLI失敗後に旧cacheも復旧できない場合は両方の失敗を診断し、次回の実行が退避先から戻す。"""
     previous = _cache() / "1.2.2"
     previous.mkdir(parents=True)
     (previous / "marker").write_text("previous", encoding="utf-8")
@@ -219,7 +215,6 @@ def _update_with_locked_version(
 
 
 def test_version_that_cannot_be_moved_is_copied_and_restored(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """移動できない版（Windowsで使用中など）は複製して退避し、CLIが削除した後に同じパスへ戻す。"""
     _update_with_locked_version(plugin_env, monkeypatch, [], copy_fails=False)
 
     assert {path.name for path in _cache().iterdir()} == {"1.2.1", "1.2.2", "1.2.3"}
@@ -229,7 +224,6 @@ def test_version_that_cannot_be_moved_is_copied_and_restored(plugin_env: Path, m
 
 
 def test_snapshot_failure_returns_moved_versions(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """退避の途中で失敗した場合は、移動済みの版を元へ戻してから失敗を伝え、`plugin add`を実行しない。"""
     calls: list[list[str]] = []
     with pytest.raises(OSError, match="injected copy failure"):
         _update_with_locked_version(plugin_env, monkeypatch, calls, copy_fails=True)
@@ -279,10 +273,6 @@ def test_cache_on_other_volume_is_copied_back(plugin_env: Path, monkeypatch: pyt
 def test_interrupted_rollback_keeps_saved_version_for_next_run(
     plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """plugin add失敗後の巻き戻しが元のパスを途中まで消して失敗しても、次回の実行が退避した内容で置き換える。
-
-    移動で退避した版の元のパスへ別の内容が作られていた場合、巻き戻しはその内容を退避した内容で置き換える。
-    """
     previous = _cache() / "1.2.1"
     previous.mkdir(parents=True)
     (previous / "marker").write_text("1.2.1", encoding="utf-8")
@@ -320,9 +310,8 @@ def test_interrupted_rollback_keeps_saved_version_for_next_run(
 
 
 def _update_with_partially_removed_copy(plugin_env: Path, monkeypatch: pytest.MonkeyPatch, *, add_succeeds: bool) -> Path:
-    """使用中の1.2.1を複製で退避して1.2.2から1.2.3へ更新し、CLIが1.2.1を途中まで消す。
-
-    Windowsでは使用中のファイルを含むディレクトリを移動も削除もできず、削除は使用中でないファイルだけを消して止まる。
+    """Windowsでは使用中のファイルを含むディレクトリを移動も削除もできず、削除は使用中でないファイルだけを消して止まる。
+    pyfltr: allow-comment(外部制約)
     """
     locked = _cache() / "1.2.1"
     (locked / "skills/coding").mkdir(parents=True)
@@ -355,7 +344,6 @@ def _update_with_partially_removed_copy(plugin_env: Path, monkeypatch: pytest.Mo
     def command(args: list[str]) -> bool:
         if args[:2] != ["plugin", "add"]:
             return True
-        # CLIは目標以外の全versionを削除し、削除できないファイルを残して続行する。
         for path in list(_cache().iterdir()):
             if path.name != "1.2.3":
                 with contextlib.suppress(OSError):
@@ -396,7 +384,6 @@ def test_copied_version_partially_removed_by_cli_is_completed(
 def test_interrupted_completion_is_finished_by_next_run(
     plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """複製で退避した版の補完が途中で失敗しても、次回の実行が退避した内容から残りを補う。"""
     original_copy2 = shutil.copy2
 
     def copy2(source: Any, destination: Any, *, follow_symlinks: bool = True) -> Any:
@@ -454,7 +441,6 @@ def test_interrupted_restore_leftovers_are_cleaned_by_next_run(plugin_env: Path,
 def test_post_install_verification_failure_keeps_legacy_link(
     plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """導入後の状態検証に失敗した場合はスキップと数え、legacy linkを除去しない。"""
     destination = _legacy_link(plugin_env)
     calls: list[list[str]] = []
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), {"installed": []}, None])
@@ -471,7 +457,6 @@ def test_post_install_verification_failure_keeps_legacy_link(
 
 
 def test_legacy_removal_failure_does_not_restore_links(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """導入済みpluginのlegacy link除去失敗時も削除済みlinkを復元しない。"""
     destination = _legacy_link(plugin_env)
     state = _installed_state()
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), state])
@@ -514,7 +499,6 @@ def test_removes_broken_legacy_link_and_keeps_unrelated_entries(
 
 
 def test_codex_home_environment_controls_legacy_cleanup(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """CODEX_HOME指定時は指定先のlegacy linkを除去する。"""
     codex_home = plugin_env.parent / "custom-codex"
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
     source = plugin_env / f"{_TOOLKIT_PREFIX}/skills/coding"
@@ -546,7 +530,6 @@ def test_rejects_mismatched_marketplace_root(plugin_env: Path, monkeypatch: pyte
 
 
 def test_marketplace_local_origin_is_distinct_from_cached_root(plugin_env: Path) -> None:
-    """Codexの表示rootが複製先でも、公開local sourceで登録元を照合する。"""
     data = {
         "marketplaces": [
             {
@@ -556,12 +539,10 @@ def test_marketplace_local_origin_is_distinct_from_cached_root(plugin_env: Path)
             }
         ]
     }
-    # 公開一覧の登録元を抽出する境界を検査する。
     assert install_codex_plugins._marketplace_root(data, "ak110-dotfiles") == plugin_env.resolve()
 
 
 def test_migrates_codex_git_copy_to_local_marketplace(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Git導入の複製を使う登録を、更新するdotfilesのlocal sourceへ自動的にそろえる。"""
     cache = _git_marketplace_config()
     _set_json_responses(monkeypatch, [{"marketplaces": [{"name": "ak110-dotfiles", "root": str(cache)}]}, _installed_state()])
     calls: list[list[str]] = []
@@ -577,7 +558,6 @@ def test_migrates_codex_git_copy_to_local_marketplace(plugin_env: Path, monkeypa
 def test_marketplace_migration_failure_preserves_recoverable_source(
     plugin_env: Path, monkeypatch: pytest.MonkeyPatch, remove_success: bool
 ) -> None:
-    """追加失敗では元のGit URL・ref・sparseを復元し、除去失敗では追加へ進まない。"""
     cache = _git_marketplace_config()
     calls: list[list[str]] = []
     responses = iter([True, False, True] if remove_success else [False])
@@ -588,7 +568,6 @@ def test_marketplace_migration_failure_preserves_recoverable_source(
 
     monkeypatch.setattr(install_codex_plugins, "_command", command)
     with pytest.raises(RuntimeError, match="復元済み" if remove_success else "変更できなかった"):
-        # 移行失敗時の原本保持を直接検査する。
         install_codex_plugins._migrate_cached_marketplace(plugin_env, "ak110-dotfiles", cache)
     if remove_success:
         assert calls[-1] == [
@@ -608,7 +587,6 @@ def test_marketplace_migration_failure_preserves_recoverable_source(
 
 
 def test_removes_installed_unused_plugin_and_returns_notice(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """導入済みの不要pluginを公式CLIで除去し、daemon再起動を案内する。"""
     unused_state = {
         "installed": [
             {"pluginId": "compact-plus@compact-plus", "version": "1.3.2", "enabled": True},
@@ -633,10 +611,6 @@ def test_removes_installed_unused_plugin_and_returns_notice(plugin_env: Path, mo
 
 
 def test_running_codex_session_defers_unused_plugin_removal(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """不要pluginも稼働中のCodexセッションが参照し得る間は除去せず、延期として案内する。
-
-    除去は古いキャッシュの回収と同じくplugin実体を消すため、更新と同じ参照の判定（`session`の役割）に従う。
-    """
     unused_state = {
         "installed": [
             {"pluginId": "compact-plus@compact-plus", "version": "1.3.2", "enabled": True},
@@ -672,7 +646,6 @@ def test_skips_uninstalled_unused_plugin(plugin_env: Path, monkeypatch: pytest.M
 
 
 def test_skips_unused_plugin_when_list_fails(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """不要pluginの一覧取得失敗時は除去せず、ローカルplugin処理を継続する。"""
     calls: list[list[str]] = []
     monkeypatch.setattr(install_codex_plugins, "_UNUSED_PLUGINS", ("compact-plus@compact-plus",))
     _set_json_responses(monkeypatch, [None, _local_marketplace(plugin_env), _installed_state()])
@@ -690,7 +663,6 @@ def test_continues_when_unused_plugin_remove_fails(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """不要pluginの除去失敗時もローカルplugin処理を継続する。"""
     unused_state = {
         "installed": [
             {"pluginId": "compact-plus@compact-plus", "version": "1.3.2", "enabled": True},
@@ -719,8 +691,6 @@ def test_continues_when_unused_plugin_remove_fails(
 
 
 def test_windows_junction_detection_and_removal_use_rmdir() -> None:
-    """Windows junction相当ではis_junction判定後にrmdirを使う。"""
-
     class JunctionPath:
         def __init__(self) -> None:
             self.removed = False

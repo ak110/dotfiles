@@ -1,5 +1,3 @@
-"""lane integrateの中断からの再開と、他レーンが統合した成果の--no-mergeの最終化を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -23,7 +21,6 @@ _OTHER = "20261023-000000-099.md"
 def test_composed_lane_verifies_once_and_both_lanes_finalize(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fast_forward: bool
 ) -> None:
-    """代表以外のレーンは、HEADを承認HEADのままでも合成候補へ進めても、--no-mergeで最終化できる。  pyfltr: allow-comment"""
     repo, first = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     notes = tmp_path / "notes"
@@ -67,7 +64,6 @@ def _commit(tree: pathlib.Path, name: str, wi: str) -> str:
 def _failed_merged_verification(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *options: str
 ) -> tuple[pathlib.Path, dict[str, Any], dict[str, Any], str]:
-    """自レーンと他レーンの成果を含む候補を統合先とmergeし、検証の失敗で止めた状態を作る。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     worktree = pathlib.Path(record["worktree"])
@@ -187,7 +183,6 @@ def test_ancestor_check_failure_reports_git_diagnostic_and_next_step(tmp_path: p
 def test_resume_before_git_integration_follows_the_allocation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str | None
 ) -> None:
-    """Git統合の前の再開は、割当のWIの扱いを決め直し、足したWIを手を付けていないとする。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     worktree = pathlib.Path(record["worktree"])
@@ -230,7 +225,6 @@ def test_restart_review_stopped_after_git_integration_guides_resume_without_flag
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     head = _commit(pathlib.Path(record["worktree"]), "feature.txt", _WI)
-    # 印のファイルがあるまで失敗する操作で、採用の途中の停止を作る。  pyfltr: allow-comment
     marker = tmp_path / "finalization-retried"
     finalize = [sys.executable, "-c", "import pathlib,sys; sys.exit(not pathlib.Path(sys.argv[1]).exists())", str(marker)]
     monkeypatch.setattr(lane_treatments, "commands", lambda *_args: [finalize])
@@ -250,7 +244,6 @@ def test_restart_review_stopped_after_git_integration_guides_resume_without_flag
 
 
 def _notes_with_remote(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, str]:
-    """統合の選定が書いたprivate-notesを、upstreamを持つGitリポジトリにする。  pyfltr: allow-comment"""
     remote = git_repository.init_bare_repository(tmp_path / "remote", initial_branch="main")
     notes = tmp_path / "notes"
     git_repository.run_git(notes, "init", "--quiet", "--initial-branch=main")
@@ -274,7 +267,6 @@ def test_resume_completes_adoption_saved_locally_by_failed_previous_attempt(
     head = _commit(pathlib.Path(record["worktree"]), "feature.txt", _WI)
     args = _integration_args(record, repo, head)
     if previous_attempt:
-        # 以前の同期の失敗が未回復でも、採用はローカルに保存して警告だけを出し、統合を最終化する。  pyfltr: allow-comment
         _, status = background_sync._files(notes)
         status.parent.mkdir(parents=True, exist_ok=True)
         status.write_text(json.dumps({"state": "failed", "at": 0, "last_fetch": None, "reason": "push拒否"}), encoding="utf-8")
@@ -282,7 +274,6 @@ def test_resume_completes_adoption_saved_locally_by_failed_previous_attempt(
         assert code == 0 and stopped["phase"] == "finalized", stderr
         assert "state: adopted" in (notes / item).read_text(encoding="utf-8")
         return
-    # 他の主体が先に採用した状態を、この統合の実行記録を持たずに作る。  pyfltr: allow-comment
     entry = notes / item
     entry.write_text(entry.read_text(encoding="utf-8").replace("state: processing", "state: adopted"), encoding="utf-8")
     git_repository.commit_all(notes, "他の主体の採用")

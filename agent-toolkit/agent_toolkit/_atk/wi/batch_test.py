@@ -163,7 +163,6 @@ def test_parse_ignores_answered_label_of_uwi() -> None:
 
 
 def test_parse_accepts_crlf_line_endings() -> None:
-    """CRLF改行の入力でも境界を検出し、保存対象の生テキストをLFへ正規化する。"""
     text = ("# awi\n## target_repo: github.com/example/foo\n" + _entry_text("a.md")).replace("\n", "\r\n")
 
     entries = batch.parse_show_batch(text)
@@ -182,7 +181,6 @@ def test_batch_cli_bom_matches_plain_import(
     file_bom: bool,
     body_bom: bool,
 ) -> None:
-    """ファイルと各本文の先頭BOMを受理し、再採番と依存先の読替えを同じ保存結果へ導く。"""
     _patch_repo_operations(monkeypatch)
     body = "表\ufeff題" if kind == "awi" else "## 質問\n\n表\ufeff題\n\n## 回答\n"
     first = _entry_text("dep.md", body=body).replace("type: awi", f"type: {kind}")
@@ -280,10 +278,6 @@ def test_batch_restore_keeps_free_form_question_type(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """新規作成で受理しないfree-formの回答形式も、移行・復元では保存済みの値のまま取り込む。
-
-    廃止前に保存したUWIを別環境へ移すと、取り込みで拒否された項目だけが失われる。
-    """
     notes = _setup_notes(tmp_path)
     _patch_repo_operations(monkeypatch)
     raw = (

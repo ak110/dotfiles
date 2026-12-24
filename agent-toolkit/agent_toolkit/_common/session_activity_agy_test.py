@@ -34,7 +34,6 @@ def test_agy_hook_activity_and_stop_continue(tmp_path: pathlib.Path, monkeypatch
 
 
 def test_agy_native_log_remains_uncertain_without_stop(tmp_path: pathlib.Path) -> None:
-    """PLANNER_RESPONSE/DONEはtool前にも現れるため、開いた記録だけでは応答待ちにしない。"""
     path = tmp_path / "brain/native-conversation/.system_generated/logs/transcript_full.jsonl"
     path.parent.mkdir(parents=True)
     path.write_text('{"type":"PLANNER_RESPONSE","status":"DONE","content":"調査する"}\n', encoding="utf-8")

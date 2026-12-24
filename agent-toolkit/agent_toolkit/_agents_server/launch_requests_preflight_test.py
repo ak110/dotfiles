@@ -1,8 +1,5 @@
-"""`_agents_server/launch_requests.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import json
 import pathlib
 import shutil
@@ -28,11 +25,6 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 def test_preflight_covers_plugin_launch_commands() -> None:
-    """事前確認は、プラグインのMCP設定とhookが委譲先で起動するコマンドの先頭語を全て含む。
-
-    起動コマンドを追加した変更で事前確認を追加しないと、未trustの設定などで起動が失敗する状態を
-    子の起動前に検出できず、ホスト共通の接続失敗記録を生じさせる。
-    """
     plugin_root = pathlib.Path(entry_script.__file__).resolve().parent.parent
     launch_words: set[str] = set()
 
@@ -56,7 +48,6 @@ def test_preflight_covers_plugin_launch_commands() -> None:
 
 @pytest.mark.asyncio
 async def test_start_rejects_cwd_where_plugin_commands_fail(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """起動コマンドが失敗する作業ディレクトリでは子を起動せず、cwdと標準エラーを含む例外を返す。"""
     _use_real_plugin_preflight(monkeypatch)
     _recording_candidates(monkeypatch)
     bin_dir = tmp_path / "bin"
@@ -84,10 +75,6 @@ async def test_start_rejects_cwd_where_plugin_commands_fail(monkeypatch: pytest.
 async def test_start_reports_path_check_when_plugin_commands_are_missing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """起動コマンドの実行ファイルが無い場合は、mise以外の原因としてPATHの確認を次の操作に示す。
-
-    miseの案内だけを返すと、委譲元は無関係な`mise trust`を試して同じ失敗を繰り返す。
-    """
     _use_real_plugin_preflight(monkeypatch)
     _recording_candidates(monkeypatch)
     empty_bin = tmp_path / "bin"
@@ -112,7 +99,6 @@ def test_preflight_passes_where_plugin_commands_succeed(tmp_path: pathlib.Path) 
 
 
 def test_every_parent_contract_has_one_input_section() -> None:
-    """全ての共有親契約が、拒否時に案内できる入力節を1つだけ持つ。"""
     contracts = task_documents.role_documents(launch_requests.plugin_root.SERVER_PLUGIN_ROOT, ".parent.md")
     assert contracts
     for contract in contracts:

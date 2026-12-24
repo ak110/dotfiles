@@ -1,5 +1,3 @@
-"""登録されたhookと出力スキーマ・テストコードの対応を検証する。"""
-
 import ast
 import pathlib
 import re

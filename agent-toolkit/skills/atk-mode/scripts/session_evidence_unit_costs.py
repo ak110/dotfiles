@@ -1,8 +1,3 @@
-"""所要の悪化を基準の時期と比べるための、1手あたりの費用・手数・並行数の集計。
-
-`session_evidence_stats.py`の`--stats`が`stats-unit-costs`イベントとして出力する。
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -19,7 +14,6 @@ _TIMEOUT_MARKERS = ("timed out", "timeout", "タイムアウト", "時間上限"
 
 
 def _timeout_result_count(records: list[_Record]) -> int:
-    """ツール結果のうち、時間上限による失敗を示す文言を含むものを数える。文言による推定であり厳密な分類ではない。"""
     count = 0
     for record in records:
         entry = record.entry
@@ -42,7 +36,6 @@ def _timeout_result_count(records: list[_Record]) -> int:
 
 
 def _max_concurrency(intervals: list[tuple[datetime.datetime, datetime.datetime]]) -> int:
-    """区間の集合で同時に開いていた区間の最大数を返す。"""
     points = sorted([(start, 1) for start, _ in intervals] + [(end, -1) for _, end in intervals])
     current = peak = 0
     for _, delta in points:
@@ -52,7 +45,6 @@ def _max_concurrency(intervals: list[tuple[datetime.datetime, datetime.datetime]
 
 
 def _merge(intervals: list[tuple[datetime.datetime, datetime.datetime]]) -> list[tuple[datetime.datetime, datetime.datetime]]:
-    """同じ記録の中で重なる作業区間を1つにまとめ、記録の同時数を二重に数えないようにする。"""
     merged: list[tuple[datetime.datetime, datetime.datetime]] = []
     for start, end in sorted(intervals):
         if merged and start <= merged[-1][1]:
@@ -63,7 +55,6 @@ def _merge(intervals: list[tuple[datetime.datetime, datetime.datetime]]) -> list
 
 
 def _report_lengths(records: list[_Record]) -> list[int]:
-    """`send_to_user`の呼び出しごとの入力の長さを、ClaudeとCodexの両形式から集める。"""
     lengths: list[int] = []
     for record in records:
         message = record.entry.get("message")
@@ -105,14 +96,6 @@ def unit_cost_event(
     response_usages: Callable[[list[_Record], _Runtime], list[dict[str, int]]],
     record_timestamp: Callable[[_Record], datetime.datetime | None],
 ) -> dict[str, Any]:
-    """所要の悪化を基準の時期と比べるため、1手あたりの費用・手数・並行数を全記録から集計する。
-
-    応答1回の所要は、応答のusageを持つ記録と、それより前で最も近い依頼の記録（人の依頼かツールの結果）との時刻差とする。
-    応答本文や通知などの中間の記録は区間の始点にしない。人の入力待ちは応答の後から次の依頼までに現れるため含まれない。
-    始点の依頼を記録から特定できない応答は`responses_unmeasured`へ数え、0秒として平均へ入れない。
-    同時数は、応答とツール実行の区間を記録ごとにまとめた作業区間の重なりの最大とする。
-    WI 1件あたりの所要はセッション記録に無く、計画ファイルの進捗ログから求めるため`unmeasured`へ示す。
-    """
     call_seconds: list[float] = []
     usages: list[dict[str, int]] = []
     response_seconds: list[float] = []

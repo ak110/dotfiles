@@ -1,9 +1,3 @@
-"""世代を切り替えるログファイルへ、秘匿値を伏せて書く部品。agents_serverと`atk serve`が共有する。
-
-依存の導入前に動く起動ランチャーも読み込むため、標準ライブラリと`_common`の同じ条件のモジュールだけに依存する。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -23,10 +17,7 @@ _failure = threading.local()
 
 
 def lock_path(path: pathlib.Path) -> pathlib.Path:
-    """書き込みと世代の切り替えの排他に使うファイル。Windowsでは読み取り側も、切り替えを妨げないよう同じロックを取る。
-
-    pyfltr: allow-comment
-    """
+    """Windowsでは読み取り側も、切り替えを妨げないよう同じロックを取る。 pyfltr: allow-comment(外部制約)"""
     return pathlib.Path(f"{path}.lock")
 
 
@@ -35,7 +26,6 @@ class _RedactingFileHandler(logging.handlers.RotatingFileHandler):
         return redact_secrets(super().format(record))
 
     def emit(self, record: logging.LogRecord) -> None:
-        # 本体のhandleを排他区間外へ残すと、別プロセスの回転後も旧世代へ書き続ける。  # pyfltr: allow-comment
         try:
             with lock_path(pathlib.Path(self.baseFilename)).open("a+", encoding="utf-8") as lock_file:
                 acquire_lock(lock_file)
@@ -113,7 +103,7 @@ class LogFileHandler(logging.Handler):
 
 
 def journal_connected(stream: TextIO) -> bool:
-    """出力先がsystemdのjournalか。子プロセスも環境変数を継ぐため、実際の出力先と照合する。  pyfltr: allow-comment"""
+    """子プロセスも環境変数を継ぐため、実際の出力先と照合する。 pyfltr: allow-comment(判断の理由)"""
     try:
         stat = os.fstat(stream.fileno())
     except OSError, ValueError:
@@ -122,7 +112,9 @@ def journal_connected(stream: TextIO) -> bool:
 
 
 def journal_lines(text: str, level: int) -> str:
-    """journalは1行を1件として重大度を読むため、全ての行に接頭辞（sd-daemonの`<3>`など）を付ける。  pyfltr: allow-comment"""
+    """journalは1行を1件として重大度を読むため、全ての行に接頭辞（sd-daemonの`<3>`など）を付ける。
+    pyfltr: allow-comment(外部制約)
+    """
     severity = next(
         (
             number
@@ -140,8 +132,6 @@ class JournalFormatter(logging.Formatter):
 
 
 class StderrRecorder(io.TextIOBase):
-    """標準エラーへ直接書かれた文を、元の出力先とログファイルの両方へ書く。  pyfltr: allow-comment"""
-
     def __init__(self, stream: TextIO, handler: logging.Handler, *, journal: bool = False) -> None:
         super().__init__()
         self._stream = stream
@@ -159,7 +149,6 @@ class StderrRecorder(io.TextIOBase):
         return True
 
     def write(self, text: str, /) -> int:
-        # ログの書き込みの失敗の報告をログへ書くと、失敗を繰り返して終わらない。  pyfltr: allow-comment
         reporting = getattr(_failure, "reporting", False)
         if reporting or not self._journal:
             self._stream.write(text)

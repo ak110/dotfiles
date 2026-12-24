@@ -9,10 +9,6 @@ lazy from agent_toolkit._atk.managed_temp import trial_registry
 
 
 def handed_off(record: dict[str, typing.Any], head: str) -> bool:
-    """この先端の成果を公開担当へ引き渡し終えたかを、引き渡しの記録だけで返す。
-
-    送信とCIの成功は記録の前に確かめてある。WIと一時枝は公開担当が後で変えるため見ない。  pyfltr: allow-comment
-    """
     handoff = record.get("handoff")
     if not handoff or handoff["head"] != head:
         return False
@@ -22,10 +18,6 @@ def handed_off(record: dict[str, typing.Any], head: str) -> bool:
 
 
 def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
-    """レーンbranchの成果が統合先から辿れることを確かめる。
-
-    最終化で記録した先端、祖先、内容の完全一致か、引き渡しの記録で認める。  pyfltr: allow-comment
-    """
     if _lane_records.common(repo) != record["common_dir"]:
         raise ValueError(Check.DATA.explain("repoのGit共通ディレクトリが所有記録と異なる"))
     branch = f"refs/heads/{record['branch']}"

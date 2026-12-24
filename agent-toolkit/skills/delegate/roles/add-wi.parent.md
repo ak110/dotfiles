@@ -28,9 +28,9 @@
 
 ## 起動
 
-`agents_server`の`start`で`subagent_md_path`に`add-wi`を指定して起動する。
+`agents_server`の`start`で`role`に`add-wi`を指定して起動する。
 
 ## 起動方法
 
-1. `agent-toolkit:draft-wi/SKILL.md`「AWIの粒度と統合」に従い、関連する要求組は同一担当へまとめて`agents_server.start`（`subagent_md_path: "add-wi"`、`cwd`: 投入先worktree）で起動する。
+1. `agent-toolkit:draft-wi/SKILL.md`「AWIの粒度と統合」に従い、関連する要求組は同一担当へまとめて`agents_server.start`（`role: "add-wi"`、`cwd`: 投入先worktree）で起動する。
 2. 返却された原稿・既存WIの扱い・未決の点・保存したファイル名とpushの反映を確かめ、付随型では検収合格分へ`instruction: 保存開始`を送る。
