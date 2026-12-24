@@ -19,13 +19,15 @@ pullとpushの失敗も呼び出し元の実行主体が次の操作を決めら
 from __future__ import annotations
 
 import contextlib
+import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Generator, Iterable
 from typing import Protocol
 
 from agent_toolkit._atk import config_shared_merge as _shared_merge
@@ -36,6 +38,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._git import command as _git_command
+lazy from agent_toolkit._atk import config_settings as _config_settings
 
 GIT_TIMEOUT_NEXT_ACTION = _diagnostics.GIT_TIMEOUT_NEXT_ACTION
 GitSyncError = _diagnostics.GitSyncError
@@ -61,7 +64,37 @@ class CommitIdentityError(subprocess.CalledProcessError):
     pass
 
 
-def keep_remote_initial_file(notes: pathlib.Path, filename: str, migration_message: str) -> bool:
+@contextlib.contextmanager
+def _uninterrupted() -> Generator[None]:
+    """作業ツリーを変える間、子のGitも含めて終了の合図を保留する。
+
+    `atk serve`のサービスの停止は、サーバーと裏の同期の子孫の全てへSIGTERMを送る。
+    rebaseの途中で止まると、人の操作なしには続けられない。  pyfltr: allow-comment
+    """
+    if os.name != "posix":
+        yield
+        return
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
+class DivergenceError(subprocess.CalledProcessError):
+    """分岐した履歴を1つにできない。`dirty`は未commitの変更が理由で、偽ならrebaseが途中で止まった。
+
+    `conflicts`は止まった時に競合していたファイルである。ロックを放した後に読むと、別の操作が解いた後の状態を示す。
+    pyfltr: allow-comment
+    """
+
+    def __init__(self, error: subprocess.CalledProcessError, *, dirty: bool, conflicts: tuple[str, ...] = ()) -> None:
+        super().__init__(error.returncode, error.cmd, error.output, error.stderr)
+        self.dirty = dirty
+        self.conflicts = conflicts
+
+
+def _keep_remote_initial_file(notes: pathlib.Path, filename: str, migration_message: str) -> bool:
     """排他中に競合した初回移行だけを除き、後続のローカルcommitを共有先に対して適用する。  pyfltr: allow-comment"""
     commits = _git_command.output(["rev-list", "--reverse", "--parents", "@{u}..HEAD"], notes).splitlines()
     parents = [line.split() for line in commits]
@@ -183,6 +216,7 @@ def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
     _interrupted_save.settle(private_notes)
 
 
+@_uninterrupted()
 def continue_mergeable_rebase(private_notes: pathlib.Path) -> bool:
     """以前の同期処理が競合で止めたrebaseを、ロックの保持中に限り、合成できれば続けて終える。  pyfltr: allow-comment"""
     try:
@@ -198,16 +232,6 @@ def finish_edited_rebase(private_notes: pathlib.Path) -> None:
         assert_repo_lock_held(private_notes)
         _shared_merge.continue_rebase(private_notes, rebasing=is_rebase_in_progress, edited=True)
     ensure_not_rebasing(private_notes)
-
-
-def _rebase_onto_upstream(private_notes: pathlib.Path, *, run_git: _GitRunner) -> None:
-    """upstreamへrebaseし、内容の判断が要らない競合は合成して続ける。  pyfltr: allow-comment"""
-    try:
-        run_git([*REBASE, "@{u}"], private_notes, forward_error_output=False)
-    except subprocess.CalledProcessError as error:
-        if not _shared_merge.continue_rebase(private_notes, rebasing=is_rebase_in_progress):
-            _forward_error_output(error)
-            raise
 
 
 def pull(
@@ -256,44 +280,66 @@ def _pull_impl(
     if before_update is not None:
         before_update()
     try:
+        integrate_upstream(
+            private_notes, run_git=run_git, result_runner=result_runner, redundant_divergence=redundant_divergence
+        )
+    except DivergenceError as error:
+        if error.dirty:
+            _forward_error_output(error)
+            _diagnostics.report_divergence(private_notes, result_runner=result_runner)
+        else:
+            _diagnostics.report_rebase_failure(private_notes, result_runner=result_runner)
+        mark_reported(error)
+        raise
+
+
+@_uninterrupted()
+def integrate_upstream(
+    private_notes: pathlib.Path,
+    *,
+    run_git: _GitRunner = _run_git,
+    result_runner: _GitResultRunner = _run_git_result,
+    redundant_divergence: _DivergenceRecovery | None = None,
+) -> None:
+    """取得済みの上流を手元の履歴へ取り込む。同期の全ての経路がこの関数を使う。
+
+    分岐を解けなければ`DivergenceError`を、分岐以外の理由で取り込めなければmergeの失敗を送出する。
+    競合で止まったrebaseは、人が続けられるように残す。
+    pyfltr: allow-comment
+    """
+    assert_repo_lock_held(private_notes)
+    try:
         run_git(["merge", "--ff-only", "@{u}"], private_notes, forward_error_output=False)
         return
     except subprocess.CalledProcessError as error:
         merge_error = error
-
     try:
         diverged = _history_has_diverged(private_notes, run_git=run_git)
     except subprocess.CalledProcessError:
-        _forward_error_output(merge_error)
-        raise merge_error from None
+        diverged = False
     if not diverged:
         _forward_error_output(merge_error)
         raise merge_error
-    if _recover_matching_tree_divergence(
-        private_notes,
-        run_git=run_git,
-        result_runner=result_runner,
-    ):
-        return
-    if _recover_redundant_divergence(
-        private_notes,
-        redundant_divergence=redundant_divergence,
-        run_git=run_git,
-        result_runner=result_runner,
-    ):
+    if _recover_matching_tree_divergence(private_notes, run_git=run_git, result_runner=result_runner):
         return
     if is_worktree_dirty(private_notes, result_runner=result_runner):
-        _forward_error_output(merge_error)
-        _diagnostics.report_divergence(private_notes, result_runner=result_runner)
-        mark_reported(merge_error)
-        raise merge_error
+        raise DivergenceError(merge_error, dirty=True)
+    if redundant_divergence is not None and redundant_divergence(private_notes):
+        run_git(["-c", "submodule.recurse=false", "reset", "--keep", "@{u}"], private_notes)
+        return
     try:
-        _rebase_onto_upstream(private_notes, run_git=run_git)
-    except subprocess.CalledProcessError:
-        _forward_error_output(merge_error)
-        _diagnostics.report_rebase_failure(private_notes, result_runner=result_runner)
-        mark_reported(merge_error)
-        raise merge_error from None
+        if not _keep_remote_initial_file(
+            private_notes, _config_settings.SHARED_SETTINGS_FILENAME, _config_settings.SHARED_SETTINGS_MIGRATION_MESSAGE
+        ):
+            run_git([*REBASE, "@{u}"], private_notes, forward_error_output=False)
+    except subprocess.CalledProcessError as error:
+        if not is_rebase_in_progress(private_notes):
+            _forward_error_output(error)
+            raise
+        if not _shared_merge.continue_rebase(private_notes, rebasing=is_rebase_in_progress):
+            _forward_error_output(error)
+            conflicts = tuple(_shared_merge.conflicts(private_notes) or ())
+            raise DivergenceError(error, dirty=False, conflicts=conflicts) from None
 
 
 def _is_ancestor(
@@ -347,22 +393,6 @@ def pending_commit_count(
         return int(result.stdout.strip())
     except ValueError:
         return None
-
-
-def _recover_redundant_divergence(
-    private_notes: pathlib.Path,
-    *,
-    redundant_divergence: _DivergenceRecovery | None,
-    run_git: _GitRunner,
-    result_runner: _GitResultRunner,
-) -> bool:
-    """cleanかつ呼び出し元が冗長性を証明した分岐だけをupstreamへ揃える。"""
-    if redundant_divergence is None or is_worktree_dirty(private_notes, result_runner=result_runner):
-        return False
-    if not redundant_divergence(private_notes):
-        return False
-    run_git(["-c", "submodule.recurse=false", "reset", "--keep", "@{u}"], private_notes)
-    return True
 
 
 def _recover_matching_tree_divergence(
@@ -444,8 +474,10 @@ def upstream_advanced(private_notes: pathlib.Path, *, run_git: _GitRunner = _run
 def push_with_retry(
     push: Callable[[], None],
     advanced: Callable[[], bool],
-    integrate: Callable[[subprocess.CalledProcessError], bool],
+    integrate: Callable[[], bool],
     delivered: Callable[[], bool],
+    *,
+    wait: Callable[[float, subprocess.CalledProcessError], None] | None = None,
 ) -> None:
     """pushの拒否の後、remoteを取り直した上流の状態で、成功・取り込み・待っての送り直し・失敗を分ける。
 
@@ -461,6 +493,7 @@ def push_with_retry(
     保護ブランチ・hook・権限による恒久的な拒否も、送り直しを使い切った後に最初の診断で失敗する。
     `advanced`はremoteを取り直して上流の前進を返し、`integrate`は上流を取り込んで送り直しが要るかを返す。
     `delivered`は取り直した上流が手元のHEADを含むかを返し、送り直しを使い切った後の拒否でも確かめる。
+    `wait`は送り直しまでの待ちを受け持ち、待つ間に排他を外す呼び出し元が渡す（省略時は排他を保って待つ）。
     判断の経緯は`docs/development/design-wi.md`「pushの拒否」に記す。
     回数と期限はすべての経路で共有し、回復しなければ最初のpushの例外を送出する。  pyfltr: allow-comment
     """
@@ -475,7 +508,7 @@ def push_with_retry(
             contextlib.nullcontext() if remaining is None else _git_command.timeout_scope(remaining - _ROLLBACK_RESERVE_SECONDS)
         )
         with scope:
-            if _retry_push(original, push, advanced, integrate, delivered):
+            if _retry_push(original, push, advanced, integrate, delivered, wait=wait):
                 return
     _forward_error_output(original)
     raise original from None
@@ -485,8 +518,10 @@ def _retry_push(
     original: subprocess.CalledProcessError,
     push: Callable[[], None],
     advanced: Callable[[], bool],
-    integrate: Callable[[subprocess.CalledProcessError], bool],
+    integrate: Callable[[], bool],
     delivered: Callable[[], bool],
+    *,
+    wait: Callable[[float, subprocess.CalledProcessError], None] | None = None,
 ) -> bool:
     error = original
     for delay in (*_REMOTE_PUSH_RETRY_DELAYS, None):
@@ -494,7 +529,7 @@ def _retry_push(
             if advanced():
                 if delay is None:
                     return False
-                if not integrate(original):
+                if not integrate():
                     return True
             elif push_refused(error) and delivered():
                 return True
@@ -502,12 +537,15 @@ def _retry_push(
                 remaining = _git_command.remaining_timeout()
                 if remaining is not None and remaining <= delay:
                     return False
-                time.sleep(delay)
+                if wait is None:
+                    time.sleep(delay)
+                else:
+                    wait(delay, error)
             else:
                 return False
             push()
         except subprocess.CalledProcessError as next_error:
-            if is_reported(next_error):
+            if is_reported(next_error) or isinstance(next_error, DivergenceError):
                 raise
             error = next_error
         except subprocess.TimeoutExpired:
@@ -534,20 +572,22 @@ def _push_pending_commits_impl(
     count = pending_commit_count(private_notes, result_runner=result_runner)
     _SYNC_ATTEMPT.sync_attempted = True
 
-    def integrate(original_error: subprocess.CalledProcessError) -> bool:
+    def integrate() -> bool:
         nonlocal count
-        if _is_ancestor("HEAD", "@{u}", private_notes, run_git=run_git):
-            run_git(["merge", "--ff-only", "@{u}"], private_notes)
+        try:
+            integrate_upstream(
+                private_notes, run_git=run_git, result_runner=result_runner, redundant_divergence=redundant_divergence
+            )
+        except DivergenceError as error:
             count = 0
-            return True
-        needs_push, count = _recover_push_divergence(
-            private_notes,
-            original_error,
-            run_git=run_git,
-            result_runner=result_runner,
-            redundant_divergence=redundant_divergence,
-        )
-        return needs_push
+            if not error.dirty:
+                _diagnostics.report_rebase_failure(private_notes, result_runner=result_runner)
+                mark_reported(error)
+                raise
+            _report_deferred_push(private_notes, result_runner=result_runner)
+            return False
+        count = pending_commit_count(private_notes, result_runner=result_runner)
+        return count != 0
 
     push_with_retry(
         lambda: run_git(["push"], private_notes, forward_error_output=False),
@@ -558,48 +598,15 @@ def _push_pending_commits_impl(
     return count
 
 
-def _recover_push_divergence(
-    private_notes: pathlib.Path,
-    original_error: subprocess.CalledProcessError,
-    *,
-    run_git: _GitRunner,
-    result_runner: _GitResultRunner,
-    redundant_divergence: _DivergenceRecovery | None,
-) -> tuple[bool, int | None]:
-    if _recover_matching_tree_divergence(
-        private_notes,
-        run_git=run_git,
-        result_runner=result_runner,
-    ):
-        return False, 0
-
-    if is_worktree_dirty(private_notes, result_runner=result_runner):
-        _forward_error_output(original_error)
-        count = pending_commit_count(private_notes, result_runner=result_runner)
-        count_text = "取得できない" if count is None else f"{count}件"
-        _outcome.report_warning(
-            f"{PUSH_DEFERRED_MESSAGE}。未push commit: {count_text}\n"
-            + _diagnostics.divergence_details(private_notes, result_runner=result_runner),
-            next_action=_diagnostics.push_deferred_next_action(private_notes),
-        )
-        _SYNC_ATTEMPT.push_deferred.add(private_notes.resolve())
-        return False, 0
-
-    if _recover_redundant_divergence(
-        private_notes,
-        redundant_divergence=redundant_divergence,
-        run_git=run_git,
-        result_runner=result_runner,
-    ):
-        return False, 0
-
-    try:
-        _rebase_onto_upstream(private_notes, run_git=run_git)
-    except subprocess.CalledProcessError as error:
-        _diagnostics.report_rebase_failure(private_notes, result_runner=result_runner)
-        mark_reported(error)
-        raise
-    return True, pending_commit_count(private_notes, result_runner=result_runner)
+def _report_deferred_push(private_notes: pathlib.Path, *, result_runner: _GitResultRunner) -> None:
+    count = pending_commit_count(private_notes, result_runner=result_runner)
+    count_text = "取得できない" if count is None else f"{count}件"
+    _outcome.report_warning(
+        f"{PUSH_DEFERRED_MESSAGE}。未push commit: {count_text}\n"
+        + _diagnostics.divergence_details(private_notes, result_runner=result_runner),
+        next_action=_diagnostics.push_deferred_next_action(private_notes),
+    )
+    _SYNC_ATTEMPT.push_deferred.add(private_notes.resolve())
 
 
 def _target_has_staged_changes(

@@ -91,7 +91,7 @@ def test_push_pending_defers_diverged_history_when_worktree_is_dirty(
         calls.append(args)
         if args == ["push"]:
             raise subprocess.CalledProcessError(1, ["git", *args], stderr=_HISTORY_REJECTION)
-        if args == ["merge-base", "--is-ancestor", "HEAD", "@{u}"]:
+        if args in (["merge", "--ff-only", "@{u}"], ["merge-base", "--is-ancestor", "HEAD", "@{u}"]):
             raise subprocess.CalledProcessError(1, ["git", *args])
         if args == ["merge-base", "--is-ancestor", "@{u}", "HEAD"]:
             raise subprocess.CalledProcessError(1, ["git", *args])
@@ -115,8 +115,7 @@ def test_push_pending_defers_diverged_history_when_worktree_is_dirty(
     stderr = capsys.readouterr().err
     assert "Git履歴が分岐している" in stderr
     lines = stderr.splitlines()
-    assert lines[0] == _HISTORY_REJECTION.rstrip()
-    assert lines[1].startswith(f"警告: {_atk_git_sync.PUSH_DEFERRED_MESSAGE}")
+    assert lines[0].startswith(f"警告: {_atk_git_sync.PUSH_DEFERRED_MESSAGE}")
     assert "ローカルのみ1件、upstreamのみ1件" in stderr
     assert "未push commit: 1件" in stderr
     assert "失敗: " not in stderr
@@ -197,7 +196,7 @@ def test_push_suppresses_output_of_recovered_first_push(
         _atk_git_sync.push_pending_commits(repo, run_git=run_git)
 
     assert calls[0] == (["push"], False)
-    assert calls[-2:] == [(["merge", "--ff-only", "@{u}"], True), (["push"], False)]
+    assert calls[-2:] == [(["merge", "--ff-only", "@{u}"], False), (["push"], False)]
     assert capsys.readouterr().err == ""
 
 
@@ -268,6 +267,7 @@ def test_next_sync_keeps_one_update_after_failed_push(tmp_path: pathlib.Path, re
 def test_pull_suppresses_output_of_recovered_first_merge(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """最初のff-only失敗をrebaseで解消した場合はその出力を表示しない。"""
     repo = tmp_path / "repo"
@@ -291,12 +291,31 @@ def test_pull_suppresses_output_of_recovered_first_merge(
         del cwd
         return subprocess.CompletedProcess(["git", *args], 1 if args[:2] == ["diff", "--quiet"] else 0, "", "")
 
+    monkeypatch.setattr(_atk_git_sync, "_keep_remote_initial_file", lambda *_args: False)
     with _atk_git_sync.repo_lock(repo):
         _atk_git_sync.pull(repo, run_git=run_git, result_runner=result_runner)
 
     assert (["merge", "--ff-only", "@{u}"], False) in calls
     assert calls[-1] == ([*_atk_git_sync.REBASE, "@{u}"], False)
     assert capsys.readouterr().err == ""
+
+
+@REAL_GIT_CPU
+def test_rebase_that_does_not_start_is_reported_as_failure(tmp_path: pathlib.Path) -> None:
+    local, peer = _init_diverged_mq_repos(tmp_path)
+    for repo, name in ((local, "local.md"), (peer, "peer.md")):
+        (repo / name).write_text(name, encoding="utf-8")
+        git_repository.commit_all(repo, name)
+    git_repository.run_git(peer, "push")
+    hook = local / ".git" / "hooks" / "pre-rebase"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+
+    with _atk_git_sync.repo_lock(local), pytest.raises(subprocess.CalledProcessError):
+        _wi_sync.pull(local)
+
+    assert not (local / "peer.md").exists()
 
 
 @pytest.mark.parametrize("operation", ["pull", "push"])
@@ -465,7 +484,7 @@ def test_mq_pull_reports_rebase_failure_and_preserves_state(
     with _atk_git_sync.repo_lock(local), pytest.raises(subprocess.CalledProcessError) as exc_info:
         _wi_sync.pull(local)
 
-    assert exc_info.value.cmd[-3:] == ["merge", "--ff-only", "@{u}"]
+    assert exc_info.value.cmd[-4:] == ["rebase", "-s", "recursive", "@{u}"]
     assert _atk_git_sync.is_rebase_in_progress(local)
     assert git_repository.run_git(local, "rev-parse", "ORIG_HEAD").stdout.strip() == local_head
     stderr = capsys.readouterr().err

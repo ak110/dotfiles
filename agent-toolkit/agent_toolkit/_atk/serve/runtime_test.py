@@ -4,7 +4,6 @@ import asyncio
 import json
 import pathlib
 import threading
-from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -27,9 +26,7 @@ async def test_failed_sync_retries_and_clears_error_without_remote_changes(
     def fail() -> bool:
         raise OSError("一時的な通信失敗")
 
-    def retry(begin: Callable[[], bool]) -> bool | None:
-        if not begin():
-            return None
+    def retry(*_args: object, **_options: object) -> bool:
         calls.append("retry")
         if len(calls) <= failures:
             raise OSError("一時的な通信失敗")
@@ -67,7 +64,7 @@ async def test_background_sync_loop_does_not_sync_after_stop_request(
 ) -> None:
     operations = wi_operations.Operations(tmp_path)
     started: list[str] = []
-    monkeypatch.setattr(operations, "background_sync", lambda _begin: started.append("sync"))
+    monkeypatch.setattr(operations, "background_sync", lambda *_args, **_options: started.append("sync"))
     current_state = state.ServeState(tmp_path)
     current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), current_state)
     task = asyncio.create_task(current.background_sync_loop())
@@ -90,8 +87,7 @@ async def test_background_sync_loop_does_not_notify_after_stop_request(
     notifications: list[str] = []
     monkeypatch.setattr(current_state, "publish", notifications.append)
 
-    def sync(begin: Callable[[], bool]) -> bool | None:
-        assert begin()
+    def sync(*_args: object, **_options: object) -> bool:
         current_state.stop_requested.set()
         if outcome == "failed":
             raise OSError("通信失敗")
@@ -273,18 +269,22 @@ async def test_shutdown_during_response_start_ends_the_body_after_the_start_is_s
     assert sent == ["http.response.start", "http.response.body"]
 
 
-def test_archive_only_after_success_until_daily_pass_completes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_daily_archive_is_requested_until_recorded_and_its_failure_is_logged(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     operations = wi_operations.Operations(tmp_path)
     current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), state.ServeState(tmp_path))
-    outcomes = iter([None, False, True, True, True])
-    calls: list[pathlib.Path] = []
+    requested: list[bool] = []
+    due = iter([True, True, False])
 
-    def archive(notes: pathlib.Path, _now: object) -> bool:
-        calls.append(notes)
-        return len(calls) == 2
+    def sync(_stop: threading.Event, *, archive: bool) -> bool | None:
+        requested.append(archive)
+        return None if len(requested) == 1 else True
 
-    monkeypatch.setattr(operations, "background_sync", lambda _begin: next(outcomes))
-    monkeypatch.setattr(runtime.archive_writer, "run", archive)
-    for count in (0, 0, 1, 2, 2):
-        current._periodic_sync(lambda: True)
-        assert calls == [tmp_path] * count
+    monkeypatch.setattr(operations, "background_sync", sync)
+    monkeypatch.setattr(runtime.archive_writer, "due", lambda _notes: next(due))
+    monkeypatch.setattr(runtime.archive_writer, "failure_today", lambda _notes: "退避できない")
+    for logged in (0, 1, 1):
+        current._periodic_sync()
+        assert sum("退避できない" in record.getMessage() for record in caplog.records) == logged
+    assert requested == [True, True, False]

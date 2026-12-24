@@ -43,7 +43,7 @@ Markdownの軽量検査は `markdownlint-fast` と `textlint-fast` が担う。
 
 ## 依存差分チェックの対象
 
-dotfilesで直接比較される定義は `uv.lock`、 `rust/claude-statusline/Cargo.lock`、workflowのaction、miseロック配下の `package.json`。
+dotfilesで直接比較される定義は `uv.lock`、 `pnpm-lock.yaml`（文書とJavaScriptの検査ツール）、 `rust/claude-statusline/Cargo.lock`、workflowのaction、miseロック配下の `package.json`。
 `agent-toolkit/scripts/launch.py.lock` は直接対象外で、 `agent_toolkit_dependencies_invariant_test.py::test_locked_versions_match_root_lock` とルートの監査によって間接的に覆う。
 `mise.lock` と `.chezmoi-source/dot_config/mise/mise.lock` のツール版はPRチェック・既存定期監査とも対象外。
 定期監査の `audit.yaml` では、後から判明した `uv.lock` とGit管理下のすべての `Cargo.lock`（`rust/atk-launcher` と `rust/claude-statusline`）の脆弱性も対象となる。
