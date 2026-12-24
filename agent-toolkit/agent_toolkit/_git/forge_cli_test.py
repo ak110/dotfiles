@@ -141,6 +141,7 @@ def test_inferred_gitlab_log_guidance_on_windows(monkeypatch: pytest.MonkeyPatch
         assert "'https://gitlab.example.org/group/repo'" in action
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(sys.platform != "linux", reason="模擬glabはLinuxのshスクリプト")
 def test_inferred_gitlab_child_powershell_inherits_api_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path

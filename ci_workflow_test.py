@@ -395,7 +395,7 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
     assert "ref" not in workflow_mapping(checkout["with"])
     steps = expanded_workflow_steps(job)
     names = [str(step.get("name", "")) for step in steps]
-    placement, upgrade, install, verify, lint = (
+    placement, upgrade, install, verify, lint, vm_tests = (
         names.index(name)
         for name in (
             "検証の準備",
@@ -403,9 +403,10 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
             "install.sh 実行",
             "主要ファイルの存在確認",
             "PowerShellスクリプトの静的検査",
+            "コンテナーで動かせない試験",
         )
     )
-    assert placement < upgrade < install < verify < lint
+    assert placement < upgrade < install < verify < lint < vm_tests
     assert 'echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"' in str(steps[placement]["run"])
     assert "continue-on-error" not in steps[upgrade]
     assert steps[install]["id"] == "install"
@@ -415,7 +416,28 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
     assert ["ci_linux_phase.sh upgrade 6m" in limits[0], "ci_linux_phase.sh install 2m" in limits[1]] == [True, True]
     assert "ci_linux_phase.sh verify-install 45s" in limits[2]
     assert "ci_linux_phase.sh powershell-lint 2m bash scripts/ci_powershell_lint.sh" in str(steps[lint]["run"])
-    assert int(str(job["timeout-minutes"])) * 60 >= 6 * 60 + 2 * 60 + 45 + 2 * 60 + 60
+    assert steps[vm_tests]["if"] == "${{ !cancelled() && steps.prepared.outcome == 'success' }}"
+    assert "ci_linux_phase.sh vm-tests 5m" in str(steps[vm_tests]["run"])
+    assert int(str(job["timeout-minutes"])) * 60 >= 6 * 60 + 2 * 60 + 45 + 2 * 60 + 5 * 60 + 120
+
+
+def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dict[str, object]) -> None:
+    """`skip`の照合が、全件を実行するrunで、JUnit XMLを出す全jobの成果物を受け取る。  pyfltr: allow-comment"""
+    jobs = workflow_jobs(workflow_data)
+    job = workflow_mapping(jobs["skipped-tests"])
+    assert job["needs"] == ["common-ci-owner", "test-linux", "test-windows-tests", "pytest-root", "pytest-toolkit"]
+    assert job["if"] == f"{_OWNS} && needs.common-ci-owner.outputs.pytest_impact == 'false'"
+    vm_steps = expanded_workflow_steps(workflow_mapping(jobs["test-linux"]))
+    command = next(str(step["run"]) for step in vm_steps if step.get("id") == "vm-tests")
+    assert "pytest -v -m linux_vm --maxfail=0" in command
+    names = [
+        str(workflow_mapping(step["with"])["name"])
+        for step in vm_steps
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    download = str(workflow_steps(job)[-1]["run"])
+    assert "linux-vm-junit" in names
+    assert "--pattern 'pytest-*-junit-*' --pattern linux-vm-junit" in download
 
 
 @pytest.mark.parametrize(
@@ -458,8 +480,8 @@ def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, obje
     for name, value in workflow_jobs(workflow_data).items():
         job = workflow_mapping(value)
         # 版・集約のjobは候補とdevelopでは動かず、配布物のjobは同じソースのReleaseが無い時だけ動く。  pyfltr: allow-comment
-        # interleavingは、common-ci-ownerの終了後に入れ替わりで動く。  pyfltr: allow-comment
-        if name == "interleaving" or name.endswith(("-result", "-build", "-version")):
+        # interleavingはcommon-ci-ownerの、skipped-testsは試験の各jobの終了後に、入れ替わりで動く。  pyfltr: allow-comment
+        if name in {"interleaving", "skipped-tests"} or name.endswith(("-result", "-build", "-version")):
             continue
         matrix = workflow_mapping(workflow_mapping(job.get("strategy", {})).get("matrix", {}))
         shards = matrix.get("shard", [""])

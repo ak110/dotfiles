@@ -76,6 +76,7 @@ def _make_stubbed_setup(
     return result, calls
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("make") is None, reason="make未インストール")
 @pytest.mark.parametrize(("distribution", "version"), (("ubuntu", "24.04"), ("debian", "12"), ("debian", "13")))
 def test_setup_pwsh_selects_distribution_repository(tmp_path: pathlib.Path, distribution: str, version: str) -> None:
@@ -91,6 +92,7 @@ def test_setup_pwsh_selects_distribution_repository(tmp_path: pathlib.Path, dist
         assert "apt-transport-https" not in packages
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("make") is None, reason="make未インストール")
 @pytest.mark.parametrize(
     ("target", "pyfltr_arguments"), (("format", "run --frozen pyfltr fast"), ("test", "run --frozen pyfltr run --no-fix"))
@@ -111,6 +113,7 @@ def test_check_entry_does_not_pass_parent_uv_python(tmp_path: pathlib.Path, targ
     assert f"uv {pyfltr_arguments} UV_PYTHON=<unset> UV_PROJECT_ENVIRONMENT={tmp_path / '.venv'}" in calls
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("make") is None, reason="make未インストール")
 @pytest.mark.parametrize("installed", ({"pyfltr", "pytilpack"}, {"pyfltr"}, {"pytilpack"}, set()))
 def test_sync_repairs_packages_removed_with_their_old_distribution(tmp_path: pathlib.Path, installed: set[str]) -> None:
@@ -133,6 +136,7 @@ def test_sync_repairs_packages_removed_with_their_old_distribution(tmp_path: pat
     )
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("make") is None, reason="make未インストール")
 @pytest.mark.parametrize("target", ("sync", "format", "test", "test-browser", "test-agents-live"))
 def test_check_entries_override_parent_project_environment(tmp_path: pathlib.Path, target: str) -> None:
@@ -224,6 +228,7 @@ def _external_venv_with_sentinel(path: pathlib.Path) -> tuple[pathlib.Path, path
     return python, marker
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(
     any(shutil.which(command) is None for command in ("make", "mise", "uv")),
     reason="実Makefile検証に必要なmake、mise、uvが未導入",

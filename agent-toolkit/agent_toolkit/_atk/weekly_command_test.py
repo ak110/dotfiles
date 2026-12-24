@@ -49,6 +49,7 @@ def test_install_registers_periodic_user_timer(monkeypatch, tmp_path, atk_comman
     assert calls[0] == ["systemctl", "--user", "disable", "--now", "atk-weekly.timer"]
 
 
+@pytest.mark.linux_vm
 @_linux
 @pytest.mark.skipif(shutil.which("systemd-analyze") is None, reason="systemd-analyzeが無い環境")
 def test_generated_units_are_valid_for_systemd(tmp_path, atk_command):

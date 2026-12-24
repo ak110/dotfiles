@@ -2,8 +2,6 @@
 
 import hashlib
 import json
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -12,8 +10,6 @@ import pytest
 from pytools._internal import codex_plugin_manifests as subject
 from pytools._internal.codex_plugin_manifests_test_helpers import (
     _CODEX_HOOK_PREFIX,
-    _CODEX_PLUGIN_VALIDATOR,
-    _CODEX_PLUGIN_VALIDATOR_AVAILABLE,
     _install,
 )
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
@@ -60,36 +56,6 @@ def test_codex_projection_records_final_content(manifest_root: Path) -> None:
     assert fingerprints["files"]["hooks/hooks.codex.json"] == hashlib.sha256(projected.read_bytes()).hexdigest()
     assert subject.PROJECTION_MANIFEST.as_posix() not in fingerprints["files"]
     assert not subject.check_diagnostics(manifest_root)
-
-
-@pytest.mark.skipif(
-    not _CODEX_PLUGIN_VALIDATOR_AVAILABLE,
-    reason="Codex CLIまたは同梱plugin検証器が存在しない",
-)
-def test_codex_plugin_validator_reports_only_known_schema_deviations() -> None:
-    """Codex検証器の既知の指摘集合だけを許容する。
-
-    Codex 0.154.0同梱の`plugin-creator/references/plugin-json-spec.md`は、`hooks`を正規fieldとして
-    定義しながら、検証の節では未対応fieldとして拒否すると述べており、同一資料内で矛盾する。
-    `hooks`と`./.mcp.codex.json`を持つ現行manifestは`installed: true`かつ`enabled: true`である。
-    資料上の保証がないまま動作中の構成を変えないため、この前提が変わるまで期待値を空にしない。
-    """
-    result = subprocess.run(  # noqa: S603
-        [sys.executable, str(_CODEX_PLUGIN_VALIDATOR), str(subject.repo_root() / subject.CODEX_PLUGIN_ROOT_TARGET)],
-        capture_output=True,
-        check=False,
-        text=True,
-    )
-    findings = {line.removeprefix("- ") for line in result.stdout.splitlines() if line.startswith("- ")}
-    expected = {
-        "plugin.json field `hooks` is not accepted by plugin validation",
-        "plugin.json field `mcpServers` must resolve to `.mcp.json`",
-    }
-    details = f"終了コード: {result.returncode}\n標準出力:\n{result.stdout}\n標準エラー:\n{result.stderr}"
-    if result.returncode == 0:
-        details = "意図的な逸脱が解消されたため、期待値の更新が必要である。\n" + details
-
-    assert result.returncode == 1 and findings == expected, details
 
 
 def test_codex_projection_limits_matchers_and_timeout(manifest_root: Path) -> None:

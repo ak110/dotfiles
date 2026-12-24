@@ -22,6 +22,7 @@ _LAST_WARNING = "\x1b[33mwarning\x1b[0m: last diagnostic before interrupt"
 _ERROR = "error: cannot install the tool"
 
 
+@pytest.mark.linux_vm
 @pytest.mark.windows
 @pytest.mark.parametrize("shell", ["bash", "powershell"])
 @pytest.mark.parametrize(("code", "save"), [(0, True), (19, True), (0, False), (19, False), (130, True), (130, False)])

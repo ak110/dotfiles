@@ -1,5 +1,5 @@
 name: ci-test-linux
-description: Linuxの旧版からの更新と新規導入を検証する
+description: Linuxの旧版からの更新と新規導入を検証し、コンテナーで動かせない試験を実行する
 # 旧版の更新は隔離した検証homeで動くため、同じrunnerで先に実行しても、続く新規導入は導入前のhomeから始まる。
 # 一方の失敗や時間切れでもう一方の結果を失わないよう、工程ごとに上限を持ち、更新が失敗しても新規導入を実行する。
 runs:
@@ -35,6 +35,36 @@ runs:
       working-directory: ${{ env.DOTFILES_DIR }}
       run: bash scripts/ci_linux_phase.sh powershell-lint 2m bash scripts/ci_powershell_lint.sh
       shell: bash
+    - name: コンテナーで動かせない試験
+      # コンテナーのpytestに無い道具（pwsh・make・vim・tmuxなど）か一般ユーザーの権限が要る試験を、このVMで動かす。
+      # 試験の状態が導入前のhomeへ混ざらないよう、導入の確認の後に置く。どのjobでも動かない試験はskipped-testsのjobが検出する。
+      id: vm-tests
+      if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+      working-directory: ${{ github.workspace }}/dotfiles
+      env:
+        TESTSCOPE: 'off'
+        UV_FROZEN: '1'
+        UV_PYTHON: '3.15'
+      run: |
+        junit="$RUNNER_TEMP/linux-vm-junit.xml"
+        echo "junit=$junit" >> "$GITHUB_OUTPUT"
+        bash scripts/ci_linux_phase.sh vm-tests 5m \
+          uv run --all-groups --all-extras pytest -v -m linux_vm --maxfail=0 --junitxml="$junit"
+      shell: bash
+    - name: 失敗した試験を注釈に出す
+      if: ${{ failure() && steps.vm-tests.outcome == 'failure' }}
+      working-directory: ${{ github.workspace }}/dotfiles
+      env:
+        JUNIT: ${{ steps.vm-tests.outputs.junit }}
+      run: uv run --frozen --python 3.15 python scripts/ci_annotations.py junit "$JUNIT"
+      shell: bash
+    - name: 試験のJUnit XMLを保存
+      if: ${{ !cancelled() && steps.vm-tests.outputs.junit != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: linux-vm-junit
+        path: ${{ steps.vm-tests.outputs.junit }}
+        if-no-files-found: error
     - name: 工程の診断ログを保存
       if: ${{ always() }}
       uses: ./dotfiles/.github/actions/upload-diagnostic-logs

@@ -152,7 +152,7 @@ def _run(shell: str, script: str, cwd: Path) -> tuple[int, list[str]]:
 
 @pytest.mark.windows
 @pytest.mark.skipif(os.name != "nt", reason="cmd.exeが引数を読み替える動作を確かめる")
-@pytest.mark.parametrize("shell", _shells())
+@pytest.mark.parametrize("shell", _shells(), ids=lambda shell: shell.removesuffix(".exe"))
 def test_batch_entry_keeps_values_given_by_powershell(plugin: Path, tmp_path: Path, shell: str) -> None:
     long = "x" * 7000
     status, lines = _run(
@@ -175,9 +175,10 @@ def test_batch_entry_never_runs_with_a_cut_value_and_leaves_cmd_syntax_alone(plu
     assert json.loads((tmp_path / "out.txt").read_text(encoding="utf-8")) == [["wi", "list"], None]
 
 
+@pytest.mark.linux_vm
 @pytest.mark.windows
 @pytest.mark.skipif(os.name != "nt" and not shutil.which("pwsh"), reason="PowerShellが必要")
-@pytest.mark.parametrize("shell", _shells())
+@pytest.mark.parametrize("shell", _shells(), ids=lambda shell: shell.removesuffix(".exe"))
 def test_powershell_entry_keeps_values_piped_input_and_output_after_a_diagnostic(
     plugin: Path, tmp_path: Path, shell: str
 ) -> None:
@@ -195,7 +196,7 @@ def test_powershell_entry_keeps_values_piped_input_and_output_after_a_diagnostic
 
 @pytest.mark.windows
 @pytest.mark.skipif(os.name != "nt", reason="Linuxのpwshは、実行できないファイルを例外にせずxdg-openへ渡す")
-@pytest.mark.parametrize("shell", _shells())
+@pytest.mark.parametrize("shell", _shells(), ids=lambda shell: shell.removesuffix(".exe"))
 def test_powershell_entry_fails_when_the_launcher_cannot_start(plugin: Path, tmp_path: Path, shell: str) -> None:
     entry = f"& '{plugin}/scripts/atk.ps1' wi"
     launcher = tmp_path / "home/.local/bin/atk-launcher.exe"
