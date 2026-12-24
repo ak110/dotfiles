@@ -21,15 +21,7 @@ import sys
 import traceback
 
 from agent_toolkit._atk import candidate_exclusions
-from agent_toolkit._atk.loop import (
-    drain,
-    state_file,
-    supervisor_budget,
-    supervisor_limits,
-    supervisor_payg,
-    supervisor_records,
-)
-from agent_toolkit._atk.loop.service import LOGS_COMMAND
+from agent_toolkit._atk.loop import supervisor_budget, supervisor_limits, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop.supervisor_commands import Commands
 from agent_toolkit._atk.loop.supervisor_drain import Drains
 from agent_toolkit._atk.loop.supervisor_handoff import (
@@ -66,6 +58,8 @@ from agent_toolkit._atk.loop.supervisor_records import (
     SessionInfo,
     load,
 )
+from agent_toolkit._atk.loop_state import drain, state_file
+from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
 from agent_toolkit._atk.wi import process_loop_release
 from agent_toolkit._common import claude_usage_limit, context_policy, quota_failure
 from agent_toolkit._common.atomic_file import atomic_write
@@ -174,6 +168,11 @@ class Supervisor(Commands, Drains):
 
     def _save(self) -> None:
         atomic_write(self.directory / state_file.NAME, json.dumps(dataclasses.asdict(self.state), ensure_ascii=False))
+
+    def add_note(self, ident: str, text: str) -> None:
+        """オーケストレーターの次の区切りに届ける知らせを足す。  pyfltr: allow-comment"""
+        self.state.pending.append({"id": ident, "note": text})
+        self._save()
 
     def step(self, now: float, distribution: str) -> Outcome:
         """1回の点検。想定外の例外でもプロセスを終えず、保存済みの状態へ戻して次の点検でやり直す。  pyfltr: allow-comment
@@ -351,12 +350,7 @@ class Supervisor(Commands, Drains):
             if (
                 info.status == "running"
                 and (st.undelivered < UNDELIVERED_LIMIT or now - (st.undelivered_at or 0.0) >= DELIVERY_DEADLINE_SECONDS)
-                and (
-                    info.result_held
-                    or self._overdue(now)
-                    or any(item.get("merge_wait") for item in st.pending)
-                    or any(item.standalone for item in self._due_jobs(now))
-                )
+                and (info.result_held or self._overdue(now) or any(item.standalone for item in self._due_jobs(now)))
                 and (not self._handoff_requested() or self._stalled_handoff(now, info) is not None)
             ):
                 return self._wake(now, info, in_turn=True)

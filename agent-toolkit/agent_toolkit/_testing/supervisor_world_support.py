@@ -12,9 +12,10 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
-from agent_toolkit._atk.loop import periodic, place_status, supervisor_audit, supervisor_payg, supervisor_records
+from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Delivery
+from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure
 
 NOW = 1_800_000_000.0

@@ -27,9 +27,51 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "\n対象と出力: originへpushしてCIの完了を最長30分待ち、成功したら結果とmerge_branchを記録して全件を1回のcommitでinboxへ戻す。"
             "ブランチ名、完全OIDと各WI名をJSONで返す。"
             "\n前提: 未完分の変更をレビュー前に外し、未完のWIは--unfinishedで指定する。未完分は結果と枝を付けずに戻す。"
+            "調査だけのWIと不採用のWIは、先にatk wi adoptかatk wi rejectで終える（渡すWIに数えない）。"
             "\n復元・後始末: 途中で切れたら同じ引数で再実行する（pushを繰り返さず続きを待つ）。成功後は担当が作業を終え、委譲元がatk lane deleteで回収する。"
         ),
         "epilog": "実行例:\n\n  atk lane handoff --record <登録> --reviewed-head <完全OID> --result <結果のファイル>",
+    },
+    "atk lane queue": {
+        "summary": "渡された変更を、入れる順に並べて返す",
+        "description": (
+            "渡された変更を、入れる順に並べて返す。\n\n目的: 列の担当が、次に入れる変更を決める。"
+            "\n利用場面: マージキューを使う設定のリポジトリで、候補を作る前と、入れるのを断られた後。"
+            "\n対象と出力: 統合先の先端（base）と、入れられる変更（entries。取り消し、high、古い順）、"
+            "担当へ戻す変更（unfit）、割り当て中・保留・待ちのある変更（waiting）をJSONで返す。"
+            "entriesのlandedは、統合先に入ったがWIの採用が残る変更を示し、landで終える。"
+            "\n前提: originから取得できる。何も変えない。"
+            "\n取り消しの渡し方: 公開済みの変更を取り消すcommitを専用のAWIで渡す時は、"
+            "atk lane handoffの--resultのファイルに`取り消すcommit: <完全OID>`を行頭から1行で書く。"
+            "列の先頭に並び、revertがtrueになる。レビュー済みの先端（`先端: <完全OID>`の行）はhandoffが書く。"
+        ),
+        "epilog": "実行例:\n\n  atk lane queue --target-branch develop",
+    },
+    "atk lane land": {
+        "summary": "検証に合格した候補だけを、統合先へ入れてWIを採用にする",
+        "description": (
+            "検証に合格した候補だけを、統合先へ入れてWIを採用にする。"
+            "\n\n目的: 確かめていない変更が統合先へ入ることを防ぐ。"
+            "\n利用場面: 作業ツリーのHEADに、最新の統合先へ列の枝をmergeした候補がある時。"
+            "\n対象と出力: 枝とWIの状態、mergeが自動の結果と同じか、含まれるWIを確かめ、"
+            "[tool.agent-toolkit.merge-queue]の検証コマンドを候補に対して実行する。"
+            "合格すればoriginの統合先へpushし、入れたWIを採用にする。結果をJSONで返す。"
+            "\n前提: 公開担当の場所で、未commitの変更がない作業ツリーから実行する。条件を外す指定はない。"
+            "\n復元・後始末: 途中で止まったら同じ引数で再実行する。pushまで済んでいれば、採用だけを続ける。"
+        ),
+        "epilog": "実行例:\n\n  atk lane land --target-branch develop --base <base> --branch <枝1> --branch <枝2>",
+    },
+    "atk lane unqueue": {
+        "summary": "入れられない変更を列から外し、理由を付けて担当へ戻す",
+        "description": (
+            "入れられない変更を列から外し、理由を付けて担当へ戻す。"
+            "\n\n目的: 壊れた変更だけを外し、残りを進める。"
+            "\n利用場面: 競合した枝、1本で検証に落ちた枝、列のunfitの枝。"
+            "\n対象と出力: 枝のWI全件からmerge_branchを外し、枝の名前と理由を本文に書いて優先度をhighにする。"
+            "戻した回数（returns）をJSONで返す。"
+            "\n前提: 公開担当の場所で実行する。枝は消さないので、次のレーンが続きから直せる。"
+        ),
+        "epilog": "実行例:\n\n  atk lane unqueue --target-branch develop --branch <枝> --reason-file <理由のファイル>",
     },
     "atk lane integrate": {
         "summary": "レビュー済みレーンを統合し最終化する",

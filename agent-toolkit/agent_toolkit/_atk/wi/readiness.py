@@ -7,7 +7,6 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Literal
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.serve.entry_index import IndexedEntry
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import deferred_merge, observation_record
 from agent_toolkit._atk.wi import entries as _wi_entries
@@ -26,6 +25,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_AWI,
     WI_TYPE_UWI,
 )
+from agent_toolkit._atk.wi.entry_index import IndexedEntry
 from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
 from agent_toolkit._atk.wi.uwi_scan import is_report as _is_uwi_report
 from agent_toolkit._atk.wi.uwi_scan import is_uwi_answered as _is_uwi_answered

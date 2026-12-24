@@ -5,34 +5,25 @@ import pathlib
 import socket
 import subprocess
 import sys
-import time
 
-import integration_turn
 import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import lane_records, publisher_gate, wait_ci_records
+from agent_toolkit._atk import lane_records, wait_ci_records
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
-from agent_toolkit._git import remote as git_remote
 
 _PREFIX = "ci-candidate/"
 _RELEASED = "master"
 _REQUIRED_FILE_COUNT = 200
 _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
-_TURN_POLL_SECONDS = 15.0
-_KEEPS_TURN = frozenset({wait_ci.EXIT_SUCCESS, wait_ci.EXIT_TIMEOUT, wait_ci.EXIT_GH_ERROR, wait_ci.EXIT_NO_RUNS})
-"""統合まで順番を保つ結果。これ以外は候補の失敗で、直す間は順番を次のレーンへ返す。  pyfltr: allow-comment"""
 _DESCRIPTION = (
     "HEADのcommitをoriginの一時ブランチへpushし、GitHub ActionsのCI全体の結果を返す。"
     "一時ブランチは作業ツリーごとに1つで、新しい候補は前の候補を置き換え、前の候補の実行中のCIは取り消される。"
-    "レーンの作業ツリーでは、CI全体が要る変更だけを、統合先ごとに1レーンずつの順番で通す。"
-    "順番は、統合先へ入った時、CIが失敗した時、候補を直すcommitを足した時、blockedを報告した時、担当が終わった時に次のレーンへ移る。"
-    "順番が来た時に統合先が進んでいれば終了2を返すので、統合先を取り込んでから再実行する。"
     "候補がorigin/masterを含まない時は、pushせずに終了2を返す。"
     "手元の検査（pyfltr_precommit.py --review-static）の成功記録がない候補は、pushの前に検査し、落ちたらpushせずに終了1を返す。"
-    "--required-onlyは実行レビューの前に使い、手元で確かめられない変更がある時だけ、順番に並ばずに候補のCIを待つ。"
+    "--required-onlyは実行レビューの前に使い、手元で確かめられない変更がある時だけ候補のCIを待つ。"
     "時間内に終わらない時は終了2、CIの結果を照会できない時は終了3を返し、どちらも一時ブランチを残す。"
     "同じ引数で再実行すると同じrunの待機を再開する。"
     "待つ間に新しい候補へ置き換わった時も終了2を返し、再実行すると今のHEADを確かめる。"
@@ -191,7 +182,15 @@ def _delete(branch: str, candidate: str) -> None:
         print(f"ci-candidate: 一時ブランチ {branch} は別のcommit {remote} を指すため削除しなかった。")
 
 
-def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool = False, share: bool = True) -> int:
+def verify(
+    base: str | None,
+    *,
+    prefix: str,
+    timeout: float,
+    required_only: bool = False,
+    share: bool = True,
+    local_check: bool = True,
+) -> int:
     candidate = _run("git", "rev-parse", "HEAD")
     if (
         base is not None
@@ -226,7 +225,7 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
             print(f"ci-candidate: 候補 {candidate} はCI全体に成功済み: {url}")
             verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
             return 0
-        if code := _check_locally(candidate):
+        if local_check and (code := _check_locally(candidate)):
             return code
         # 手元の検査は順番待ちを含めて数分かかりうるので、その間のリリースも見る。  pyfltr: allow-comment
         if (released := _missing_released(candidate)) is not None:
@@ -274,7 +273,7 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
     baseline.unlink(missing_ok=True)
     if code == wait_ci.EXIT_NO_RUNS and branch != own:
         print(f"ci-candidate: 別の作業ツリーの {branch} ではCIが登録されなかった。{own} へpushして確かめる。", flush=True)
-        return verify(base, prefix=prefix, timeout=timeout, share=False)
+        return verify(base, prefix=prefix, timeout=timeout, share=False, local_check=local_check)
     # 別の作業ツリーのブランチは、その作業ツリーの待機が消す。  pyfltr: allow-comment
     if branch == own:
         _delete(branch, candidate)
@@ -288,63 +287,11 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
     return code
 
 
-def _wait_turn(lane: integration_turn.Lane, candidate: str, timeout: float) -> bool:
-    deadline = time.monotonic() + timeout
-    shown = None
-    while ahead := integration_turn.enter(lane, candidate):
-        if ahead != shown:
-            print(f"ci-candidate: {lane.base_branch}へ統合する順番を待つ。前に{ahead}レーン。", flush=True)
-            shown = ahead
-        if time.monotonic() >= deadline:
-            print("ci-candidate: 順番はまだ来ていない。次の操作: 同じ引数で再実行すると、同じ位置で待ち続ける。")
-            return False
-        time.sleep(_TURN_POLL_SECONDS)
-    return True
-
-
-def verify_in_turn(lane: integration_turn.Lane, *, prefix: str, timeout: float) -> int:
-    """統合へ進むレーンの候補を、順番が来てから、最新の統合先を取り込んだ形でCI全体に通す。  pyfltr: allow-comment"""
-    changed = _run("git", "diff", "--name-only", "--no-renames", f"{lane.target}...HEAD").splitlines()
-    if not (reasons := required_reasons(changed)):
-        print(
-            f"ci-candidate: {lane.base_branch}からの変更{len(changed)}件はCI全体が要る条件に当たらない。順番なしで統合へ進む。"
-        )
-        return 0
-    repository = git_remote.resolve_repo_identifier(str(lane.worktree))
-    if repository is not None and not publisher_gate.can_publish(repository):
-        print(
-            "ci-candidate: 公開担当は別の場所のため、候補のCIを動かさない。CI全体は`atk lane handoff`の一時ブランチで確かめる。"
-            "次の操作: 統合の検証（`--integration`）は実行せず、`atk lane handoff`へ進む。"
-        )
-        return 0
-    print(f"ci-candidate: CI全体が要る条件に当たる: {'、'.join(reasons)}", flush=True)
-    candidate = _run("git", "rev-parse", "HEAD")
-    if not _wait_turn(lane, candidate, timeout):
-        return wait_ci.EXIT_TIMEOUT
-    base = _run("git", "rev-parse", lane.target)
-    if not lane_records.is_ancestor(lane.worktree, base, candidate):
-        print(
-            f"ci-candidate: 統合の順番が来た。{lane.base_branch}が{base}へ進んでいる。順番は保っている。"
-            f"次の操作: `git merge {lane.base_branch}`で取り込み、合成後の検査を通してから、同じ引数で再実行する。"
-        )
-        return wait_ci.EXIT_TIMEOUT
-    if verification_records.ci_passed(lane.worktree, base):
-        print(f"ci-candidate: 候補 {candidate} はCI全体に成功済み。順番を保ったまま統合へ進む。")
-        return 0
-    code = verify(None, prefix=prefix, timeout=timeout)
-    if code not in _KEEPS_TURN:
-        integration_turn.leave(lane, "CIの失敗")
-        print("ci-candidate: 順番を次のレーンへ返した。直したcommitで再実行すると並び直す。")
-    return code
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=_DESCRIPTION)
     parser.add_argument("base", nargs="?", help="統合先のcommit。指定するとHEADがこれを含むことを確かめる。")
     parser.add_argument("--branch-prefix", default=_PREFIX, help=f"一時ブランチ名の接頭辞。既定は{_PREFIX}。")
-    parser.add_argument(
-        "--timeout", type=float, default=1800.0, help="1回の起動で、統合の順番とCIをそれぞれ待つ秒数。既定は1800秒。"
-    )
+    parser.add_argument("--timeout", type=float, default=1800.0, help="1回の起動でCIを待つ秒数。既定は1800秒。")
     parser.add_argument(
         "--required-only",
         action="store_true",
@@ -355,10 +302,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        if not args.required_only:
-            root = pathlib.Path(_run("git", "rev-parse", "--show-toplevel"))
-            if (lane := integration_turn.current_lane(root)) is not None:
-                return verify_in_turn(lane, prefix=args.branch_prefix, timeout=args.timeout)
         return verify(args.base, prefix=args.branch_prefix, timeout=args.timeout, required_only=args.required_only)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         detail = error.stderr if isinstance(error, subprocess.CalledProcessError) and error.stderr else error

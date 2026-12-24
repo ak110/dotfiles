@@ -18,7 +18,10 @@ r"""PEP 723スクリプトと`[project.scripts]`のimport解決可能性を検�
   成立しないため対象外とする
 - 対象種別3: `agent-toolkit/agent_toolkit/`配下の責務別サブパッケージを再帰走査し、
   層の順序に反する絶対importと、テスト側のモジュール（`*_test.py`・`conftest.py`・`_testing`配下）以外から
-  `_testing`へのimportを検出する
+  `_testing`へのimportを検出する。
+  `_atk`の中は、土台（`wi/`と、直下のうち`lane*`以外など）と、その上に載るレーン・`loop/`・`serve/`の2層とし、
+  土台の非テストのモジュールから上へのimportを、関数の中のimport・遅延読み込み・型の注釈だけのimportも含めて検出する。
+  モジュール名の文字列（`importlib`や`python -m`へ渡す形）も同じに扱う
 - 対象種別4: `agent-toolkit/agent_toolkit/`と`agent-toolkit/skills/*/scripts/`を走査し、
   uvプロジェクトへ集約したPythonからPEP 723宣言が除去されていることを検査する
 - 対象種別5: `agent-toolkit/agent_toolkit/`直下の`*.py`（`*_test.py`を除く）が、配布物の外部から
@@ -55,6 +58,8 @@ r"""PEP 723スクリプトと`[project.scripts]`のimport解決可能性を検�
 
 error・warning区分: 本スクリプトが報告する全項目は`error`区分（exit code 1）とする。
 importが解決できない状態は起動時に確実に失敗する致命的な問題であり、警告に留める余地がないため。
+
+pyfltr: allow-comment
 """
 
 from __future__ import annotations
@@ -84,6 +89,10 @@ _DEPENDENCY_IMPORT_NAMES = {
     "pyyaml": "yaml",
 }
 _LAYER_ORDER = ("_common", "_git", "_plan", "_atk", "_agents_server", "_hooks")
+# `_atk`の中で、残り（土台）の上に載る部分。ここに当たらない置き場所は土台として扱う。  # pyfltr: allow-comment
+_ATK_UPPER = r"(?:lane(?:_\w+)?|loop|serve)"
+_ATK_UPPER_MODULE_RE = re.compile(rf"agent_toolkit\._atk\.({_ATK_UPPER})(?:\.|$)")
+_ATK_UPPER_STRING_RE = re.compile(rf"[\"']agent_toolkit\._atk\.({_ATK_UPPER})(?=[.:\"'])")
 # 直下へ置ける名前。公開スクリプトの集合は
 # `.claude/skills/agent-toolkit-edit/references/implementation.md`「agent_toolkitパッケージの配置と層」が定める。
 _AGENT_TOOLKIT_ROOT_MODULES = frozenset(
@@ -507,6 +516,36 @@ def _check_agent_toolkit_layers() -> list[str]:
     return problems
 
 
+def _check_atk_foundation() -> list[str]:
+    """`_atk`の土台のモジュールが、上に載るレーン・`loop`・`serve`を呼ぶ箇所を返す。  pyfltr: allow-comment"""
+    atk_root = _REPO_ROOT / "agent-toolkit/agent_toolkit/_atk"
+    problems: list[str] = []
+    for path in sorted(atk_root.rglob("*.py")):
+        if "__pycache__" in path.parts or path.name.endswith("_test.py") or path.name == "conftest.py":
+            continue
+        module = _module_of(path, atk_root.parent)
+        if _ATK_UPPER_MODULE_RE.match(module):
+            continue
+        text = path.read_text(encoding="utf-8")
+        found = {
+            (reference.lineno, match.group(1))
+            for reference in _extract_imports(_parse(path, text), include_optional=True)
+            if (match := _ATK_UPPER_MODULE_RE.match(reference.name))
+        }
+        found |= {
+            (lineno, match.group(1))
+            for lineno, line in enumerate(text.splitlines(), start=1)
+            for match in _ATK_UPPER_STRING_RE.finditer(line)
+        }
+        problems.extend(
+            f"{_display_path(path)}:{lineno}: `_atk`の土台から、上に載る`{upper}`を呼んでいる。"
+            "次の操作: 両方が使う処理を土台へ移すか、呼ぶ側の処理を上へ移す"
+            "（関数の中のimportや遅延読み込みに変えても向きは残る）"
+            for lineno, upper in sorted(found)
+        )
+    return problems
+
+
 def _is_test_support_module(source_path: pathlib.Path, scripts_root: pathlib.Path) -> bool:
     """`_testing`をimportできるテスト側のモジュール（`*_test.py`・`conftest.py`・`_testing`配下）かを返す。"""
     if source_path.name.endswith("_test.py") or source_path.name == "conftest.py":
@@ -881,6 +920,7 @@ def main() -> int:
         _check_script_directories()
         + _check_project_scripts()
         + _check_agent_toolkit_layers()
+        + _check_atk_foundation()
         + _check_agent_toolkit_root_modules()
         + _check_agent_toolkit_sources()
         + _check_project_modules_have_no_pep723()

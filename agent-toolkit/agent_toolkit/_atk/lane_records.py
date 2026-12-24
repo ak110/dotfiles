@@ -13,13 +13,27 @@ import shutil
 import subprocess
 import sys
 import typing
-from collections.abc import Generator, Mapping
+from collections.abc import Generator
 
 lazy import psutil
 
-from agent_toolkit._atk import config_repositories, config_settings, lane_prepare_outputs, managed_temp, outcome, run_command
+from agent_toolkit._atk import config_repositories, config_settings, managed_temp, outcome
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._atk.wi.assignments import (
+    RETURNED_KEY,
+    SETTLED_TREATMENTS,
+    LaneLock,
+    allocation,
+    lane_locked,
+    lanes_root,
+    save,
+)
+from agent_toolkit._atk.wi.assignments import list_resources as list_resources
+from agent_toolkit._atk.wi.assignments import record_returns as record_returns
+from agent_toolkit._atk.worktree_procedures import RECEIPT_MEASUREMENTS as RECEIPT_MEASUREMENTS
+from agent_toolkit._atk.worktree_procedures import command_receipt, run_procedure
+from agent_toolkit._atk.worktree_procedures import commands as commands
 from agent_toolkit._common import atomic_file, delegated_session, file_lock, private_notes, state_paths, unused_locks
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -72,10 +86,6 @@ def caller_sessions(explicit: str | None = None) -> frozenset[str]:
     """操作する会話として、割当のWIのリースと照合する会話IDの集合を返す。  pyfltr: allow-comment"""
     found = {*_lease.holder_sessions(os.environ), *(value for value in (explicit, current_session_id()) if value)}
     return frozenset(found)
-
-
-def lanes_root(state_root: pathlib.Path | None = None) -> pathlib.Path:
-    return (state_paths.state_dir() if state_root is None else state_root) / "lanes"
 
 
 def record_directory(common_dir: str, base_branch: str) -> pathlib.Path:
@@ -157,64 +167,6 @@ def record_path(common_dir: str, base_branch: str, lane: str) -> pathlib.Path:
             )
         )
     return found[0] if found else record_directory(common_dir, base_branch) / f"{lane}.json"
-
-
-class LaneLock:
-    def __init__(self) -> None:
-        self.retired = False
-
-    def retire(self) -> None:
-        """回収した登録のロックを、解放のときに消す。待つ側は取得後に同じ実体かを確かめて取り直す。  pyfltr: allow-comment"""
-        self.retired = True
-
-
-def _same_file(stream: typing.IO[str], path: pathlib.Path) -> bool:
-    try:
-        return os.path.samestat(os.fstat(stream.fileno()), path.stat())
-    except FileNotFoundError:
-        return False
-
-
-@contextlib.contextmanager
-def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generator[LaneLock]:
-    """同じ割当の登録を変える操作（統合・作成・回収）を互いに排他する。
-
-    統合はrebase・検証・最終化の間この排他を保持する。取得順はレーン単位、統合先単位、作成先の番号の順に固定する。
-    回収した登録のロックは消すため、取得後にパスと開いたファイルが同じ実体かを確かめ、違えば取り直す。 pyfltr: allow-comment
-    """
-    lock_path = record_path.with_suffix(".lock")
-    while True:
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            stream = lock_path.open("a+", encoding="utf-8")
-        except FileNotFoundError:
-            continue
-        handle = LaneLock()
-        with stream:
-            try:
-                file_lock.acquire_lock(stream, blocking=blocking)
-            except OSError as error:
-                if blocking:
-                    raise
-                raise ValueError(
-                    Check.OWNER.explain(f"{record_path.stem}の統合が実行中。統合の終了後に同じ操作を再実行する")
-                ) from error
-            try:
-                if not _same_file(stream, lock_path):
-                    continue
-                yield handle
-                if handle.retired and os.name != "nt":
-                    lock_path.unlink(missing_ok=True)
-            finally:
-                file_lock.release_lock(stream)
-        if handle.retired:
-            if os.name == "nt":
-                # Windowsは保持中に消せない。解放後に他が開いていれば消せずに残り、sweepが片付ける。  pyfltr: allow-comment
-                with contextlib.suppress(OSError):
-                    lock_path.unlink(missing_ok=True)
-            with contextlib.suppress(OSError):
-                lock_path.parent.rmdir()
-        return
 
 
 def retire_record(path: pathlib.Path, lock: LaneLock, *, receipt: pathlib.Path | None = None) -> None:
@@ -310,11 +262,6 @@ def _keyed_locked(name: str) -> Generator[None]:
             yield
         finally:
             file_lock.release_lock(stream)
-
-
-def save(path: pathlib.Path, record: dict[str, typing.Any]) -> None:
-    lane_prepare_outputs.compact(record)
-    atomic_file.atomic_write(path, json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def git(repo: pathlib.Path, *argv: str) -> str:
@@ -532,33 +479,8 @@ def lane_limit(repo: pathlib.Path, base_branch: str) -> int:
     return listing.configured_repo_snapshot(private_notes.default_private_notes(), (target,))[0].lane_limit
 
 
-SETTLED_TREATMENTS = frozenset({"adopt", "reject", "return", "done"})
-"""割当のWIの処置を終えたとみなす扱い（`lane_treatments.Treatment`）。  pyfltr: allow-comment"""
-
 FINALIZED_TREATMENTS = SETTLED_TREATMENTS - {"done"}
 """その統合が自分でWIの処置を終えた扱い。前の統合や別の操作で終えた`done`を含めない。  pyfltr: allow-comment"""
-
-
-def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    """割当のWI（`lane_wis`）・処置を終えていないWI（`remaining_wis`）・すべて処置済みか（`integrated`）を返す。
-
-    登録の`wis`と、統合が最終化で記録した扱い`treatments`から導く。
-    処置を終えたWIは、着手し直した後に`atk lane create`で割り当て直すと扱いを外す（`lane_create._reopen`）。
-    WIの状態だけでは、このレーンが着手し直したのか、別のレーンが引き取ったのかを区別できないためである。
-    旧い版が書いた処置済みWIの一覧は、終了済みの扱いへ移す。 pyfltr: allow-comment
-    """
-    legacy = record.pop("selection", None)
-    processed = record.pop("processed_wis", [])
-    if isinstance(legacy, dict) and "wis" not in record:
-        record["wis"] = list(legacy.get("lane_wis", []))
-        processed = [*processed, *legacy.get("processed_wis", [])]
-    if processed:
-        record["treatments"] = dict.fromkeys(processed, "done") | record.get("treatments", {})
-    treatments = record.get("treatments", {})
-    finalized = (record.get("integration") or {}).get("phase") == "finalized"
-    wis = sorted(record.get("wis", []))
-    remaining = [name for name in wis if treatments.get(name) not in SETTLED_TREATMENTS]
-    return {"lane_wis": wis, "remaining_wis": remaining, "integrated": finalized and not remaining}
 
 
 def drop_selection_file(record: dict[str, typing.Any]) -> None:
@@ -667,31 +589,7 @@ def handoff_observations(record_path: pathlib.Path, names: set[str]) -> list[str
     return sorted(names)
 
 
-RETURNED_KEY = "returned_wis"
 _SETTLED_STATES = frozenset({"adopted", "rejected"})
-
-
-def record_returns(names: set[str], at: float) -> list[str]:
-    """明示的にinboxへ戻したWIを、そのWIを割り当てた登録へ返却として残し、残した割当識別子を返す。
-
-    回収の判定（`settled_wis`）が、成果を残さずに返したWIを割当の処置済みと見分けるための記録である。
-    統合中で登録を書けない割当では例外になり、記録の無い割当は回収が従来どおり保持する。 pyfltr: allow-comment
-    """
-    recorded: list[str] = []
-    for row in list_resources()["records"]:
-        if not names & set(allocation(dict(row["record"]))["lane_wis"]):
-            continue
-        path = pathlib.Path(row["record_path"])
-        with lane_locked(path, blocking=False):
-            record = json.loads(path.read_text(encoding="utf-8"))
-            returned = names & set(allocation(dict(record))["lane_wis"])
-            if not returned:
-                continue
-            kept = [entry for entry in record.get(RETURNED_KEY, []) if entry.get("wi") not in returned]
-            record[RETURNED_KEY] = [*kept, *({"wi": name, "at": at} for name in sorted(returned))]
-            save(path, record)
-        recorded.append(str(record.get("lane")))
-    return recorded
 
 
 def _returned_at(record: dict[str, typing.Any]) -> dict[str, float]:
@@ -805,64 +703,6 @@ def integration_receipt(state: dict[str, typing.Any]) -> dict[str, typing.Any]:
     }
 
 
-# 受領記録へ後から足した欄。旧版が保存した受領記録には無い。  pyfltr: allow-comment
-RECEIPT_MEASUREMENTS = ("timing", "argv_digest", "failed_tests", "running")
-
-
-def command_receipt(observed: Mapping[str, object]) -> dict[str, typing.Any]:
-    return {
-        key: observed[key]
-        for key in (
-            "record_path",
-            "stdout_path",
-            "stderr_path",
-            "child_exit_code",
-            "wrapper_exit_code",
-            "timed_out",
-            "signal",
-            "failure",
-            "reused_from",
-            "narrowed_from",
-            "wi_transition",
-            *RECEIPT_MEASUREMENTS,
-        )
-        if key in observed
-    }
-
-
-def commands(path: pathlib.Path | None) -> dict[str, list[str]]:
-    if path is None:
-        return {}
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict) or set(value) - {"create", "prepare", "delete", "prepare_outputs"}:
-        raise ValueError(
-            Check.MISTAKE.explain(
-                "手順ファイルはcreate・prepare・deleteのargvと任意のprepare_outputsを持つJSON objectで指定する"
-            )
-        )
-    for key, argv in value.items():
-        if key == "prepare_outputs":
-            if not isinstance(argv, list) or not all(isinstance(path, str) for path in argv):
-                raise ValueError(Check.MISTAKE.explain("prepare_outputsはworktree相対パスの文字列配列で指定する"))
-            for raw in argv:
-                lane_prepare_outputs.relative_path(raw)
-            continue
-        if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
-            raise ValueError(Check.MISTAKE.explain("各手順は空でない文字列のargv配列で指定する"))
-    return value
-
-
-def run_procedure(argv: list[str], fields: Mapping[str, str], timeout: float) -> tuple[dict[str, typing.Any], int, str | None]:
-    """手順のargvの差込欄を埋め、元の作業ツリーで実行する。  pyfltr: allow-comment"""
-    expanded = []
-    for argument in argv:
-        for name, value in fields.items():
-            argument = argument.replace("{" + name + "}", value)
-        expanded.append(argument)
-    observed, code, failure = run_command.execute(expanded, pathlib.Path(fields["repo"]), timeout, capture_inputs=False)
-    return command_receipt(observed), code, failure
-
-
 def procedure(record: dict[str, typing.Any], phase: str) -> None:
     argv = record["commands"].get(phase)
     if argv is None:
@@ -892,24 +732,3 @@ def positive_timeout(value: str) -> float:
     if not math.isfinite(seconds) or seconds <= 0:
         raise argparse.ArgumentTypeError(Check.MISTAKE.explain("上限秒数は有限の正の値で指定する"))
     return seconds
-
-
-def list_resources() -> dict[str, typing.Any]:
-    root = lanes_root()
-    records: list[dict[str, typing.Any]] = []
-    errors: list[dict[str, typing.Any]] = []
-    for directory in sorted(root.iterdir()) if root.is_dir() else []:
-        if not directory.is_dir():
-            continue
-        for path in sorted(directory.glob("lane-*.json")):
-            try:
-                value = json.loads(path.read_text(encoding="utf-8"))
-                if not isinstance(value, dict):
-                    raise ValueError(Check.MISTAKE.explain("登録はJSON objectである必要がある"))
-                lane_prepare_outputs.compact(value)
-                records.append({"record_path": str(path), "record": value})
-            except FileNotFoundError:
-                continue
-            except (OSError, UnicodeError, ValueError) as error:
-                errors.append({"record_path": str(path), "reason": str(error)})
-    return {"records": records, "errors": errors}

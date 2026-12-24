@@ -23,6 +23,7 @@ from agent_toolkit._atk.serve import (
 )
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.notice_queue import NoticeQueue
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._testing.serve_sessions_support import _context
 
 
@@ -57,8 +58,8 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
     monkeypatch.setattr(process_loop_remote, "running_places", locate)
     monkeypatch.setattr(process_loop_remote, "read", read)
     monkeypatch.setattr(process_loop_status, "repositories", lambda *_args: [])
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: context.remote_hosts)
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: context.remote_hosts)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: context.remote_hosts)
     monkeypatch.setattr(usage_routes, "_display_data", lambda *_args: {"windows": []})
     agent_routes.register_agent_routes(app, context, None)

@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-from agent_toolkit._atk.loop import drain
 from agent_toolkit._atk.loop.supervisor_handoff import Handoffs
 from agent_toolkit._atk.loop.supervisor_records import (
     DELIVERY_DEADLINE_SECONDS,
@@ -14,6 +13,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     DrainState,
     deliverable,
 )
+from agent_toolkit._atk.loop_state import drain
 
 CHECK_SECONDS = 60.0
 """残る仕事を照会する間隔。止まる直前は、間隔によらず照会し直す。  pyfltr: allow-comment"""

@@ -5,9 +5,9 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.serve.entry_index import EntryIndex
 from agent_toolkit._atk.wi import frontmatter, readiness
 from agent_toolkit._atk.wi.constants import WI_STATES
+from agent_toolkit._atk.wi.entry_index import EntryIndex
 from agent_toolkit._atk.wi.mutations import release_check
 from agent_toolkit._testing.atk_support import _make_subprocess_fake, _setup_notes, _write_awi_file
 

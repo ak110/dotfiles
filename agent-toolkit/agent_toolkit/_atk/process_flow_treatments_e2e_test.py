@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_activity, lane_create, lane_records
+from agent_toolkit._atk import lane_create, lane_records, worktree_usage
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_support import allow_lanes
 from agent_toolkit._testing.process_flow_publication_support import _finalize as _finalize
@@ -203,7 +203,7 @@ def test_returned_wi_counts_only_in_the_lane_that_restarted_it(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, taker: str
 ) -> None:
     allow_lanes(monkeypatch, 2)
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
     returned, adopted, upstream, added = (_add_awi(flow, title) for title in ("差し戻し", "採用", "上流", "後から足す"))
     lane = _create_lane(flow, "lane-01", returned, adopted)
     head = _implement(flow, lane, adopted)
@@ -241,7 +241,7 @@ def test_overlapping_assignments_leave_returned_wi_in_one_lane(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, restarted: bool
 ) -> None:
     allow_lanes(monkeypatch, 2)
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
     returned, adopted = (_add_awi(flow, title) for title in ("差し戻し", "採用"))
     lane = _create_lane(flow, "lane-01", returned, adopted)
     _finalize(flow, lane, _implement(flow, lane, adopted), "--return", returned)

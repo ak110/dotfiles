@@ -15,7 +15,7 @@ import quart
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config, place
-from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._atk.loop_state import orchestrator_identity, place_status
 from agent_toolkit._atk.serve import (
     process_loop_remote,
     process_loop_status,
@@ -401,13 +401,13 @@ def test_cli_query_reads_each_host_with_the_helpers_running_answer(tmp_path: pat
             return json.dumps({"read_failure": 503, "read_failure_kind": "timeout"})
         return json.dumps(process_loop_remote.payload(op, process_loop_remote.cli_args(op, argv), directories[host]))
 
-    result = process_loop_remote.query_running(["busy", "idle", "down", "failed"], runner)
+    result = place_status.query_running(["busy", "idle", "down", "failed"], runner)
 
     here = (str(place.current()), place.current().system)
-    nothing = process_loop_remote.Answer()
+    nothing = place_status.Answer()
     assert result == {
-        "busy": process_loop_remote.Answer(True, *here),
-        "idle": process_loop_remote.Answer(False, *here),
+        "busy": place_status.Answer(True, *here),
+        "idle": place_status.Answer(False, *here),
         "down": nothing,
         "failed": nothing,
     }

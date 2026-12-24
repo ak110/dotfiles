@@ -10,7 +10,6 @@ import time
 import typing
 
 from agent_toolkit._atk import public_model_prices, session_record_format
-from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve import session_parents, session_watch
 from agent_toolkit._atk.serve.sessions_events import deliver_refresh, schedule_delivery
@@ -28,6 +27,7 @@ from agent_toolkit._atk.serve.sessions_models import (
     build_detail,
     read_record_tail,
 )
+from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._common import (
     agents_db,
     display_time,

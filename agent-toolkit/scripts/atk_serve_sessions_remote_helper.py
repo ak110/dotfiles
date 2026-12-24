@@ -39,7 +39,7 @@ from agent_toolkit._atk.serve import (  # noqa: E402
     session_watch,
     sessions_models,
 )
-from agent_toolkit._atk.serve.remote import ReadFailure, read_failure_diagnostic, read_failure_payload, read_failure_status  # noqa: E402
+from agent_toolkit._atk.ssh.remote import ReadFailure, read_failure_diagnostic, read_failure_payload, read_failure_status  # noqa: E402
 from agent_toolkit._common import (  # noqa: E402
     host_homes,
     model_pricing,

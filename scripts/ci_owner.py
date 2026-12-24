@@ -192,10 +192,18 @@ def main() -> None:
     if os.environ["RELEASE_PULL_REQUEST"] == "true":
         owns = False
         reason = "release PR: release branchのpushが共通CIを所有します。release branchのCI結果を確認してください。"
-    elif os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF"] in {"refs/heads/master", "refs/heads/develop"}:
+    elif os.environ["GITHUB_EVENT_NAME"] == "push" and (
+        os.environ["GITHUB_REF"] in {"refs/heads/master", "refs/heads/develop"}
+        or os.environ["GITHUB_REF"].startswith("refs/heads/handoff/")
+    ):
         try:
             repository, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
-            if os.environ["GITHUB_REF"] == "refs/heads/master":
+            if os.environ["GITHUB_REF"].startswith("refs/heads/handoff/"):
+                # 渡した変更は、列の担当がまとめた候補でもう一度確かめる。比較元の違いは見ない。  # pyfltr: allow-comment
+                if (found := _reusable_candidate_run(repository, sha, "")) is not None:
+                    owns = False
+                    reason = f"同じ内容を全体検証済み: 引き渡し前のCI {found[0]['html_url']} を再利用する。"
+            elif os.environ["GITHUB_REF"] == "refs/heads/master":
                 if (run := _reusable_release_run(repository, sha)) is not None:
                     owns = False
                     reason = f"同じ内容を全体検証済み: release branchのCI {run['html_url']} を再利用する。"

@@ -17,8 +17,9 @@ from collections.abc import Collection, Mapping
 
 from filelock import Timeout
 
-from agent_toolkit._atk.loop import assignment, drain, judgment, periodic, selection_lanes, selection_low, state_file
-from agent_toolkit._atk.wi import filters, listing_candidates, sections, sync
+from agent_toolkit._atk.loop import assignment, judgment, periodic, selection_lanes, selection_low
+from agent_toolkit._atk.loop_state import drain, state_file
+from agent_toolkit._atk.wi import assignments, filters, listing_candidates, sections, sync
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.frontmatter import is_observation
@@ -362,7 +363,7 @@ class Observer:
 
 def observer(directory: pathlib.Path) -> Observer:
     """レーンの登録を読めない時は、割り当て済みのWIも未割当などに数え、`lanes_readable`で示す。  pyfltr: allow-comment"""
-    lanes = judgment.lane_wis()
+    lanes = assignments.lane_wis()
     supervisor = (state_file.read(directory) or {}).get("supervisor_id")
     return Observer(
         frozenset().union(*(lanes or {}).values()), supervisor if isinstance(supervisor, str) else None, lanes is not None

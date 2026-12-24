@@ -15,9 +15,10 @@ from collections.abc import Callable, Iterable
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import place as _place
-from agent_toolkit._atk.loop import place_status as _place_status
+from agent_toolkit._atk.loop_state import place_status as _place_status
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk.ssh import config_access
 
 REMOTE_OPERATION = "atk wi list --count"
 """所有者のホストで照合を起こす操作。`atk wi list`は一覧の前に所有の照合を行い、件数だけを返す。  pyfltr: allow-comment"""
@@ -58,9 +59,7 @@ def match_hosts(
 
 def _default_runner(host: str, operation: str, timeout: int) -> subprocess.CompletedProcess[bytes]:
     # pyfltr: allow-comment 接続とWindowsでの非昇格の実行は、設定画面が他のホストのatkを操作する経路と同じものを使う。
-    from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415
-
-    return settings_routes.run_remote_atk(host, operation, timeout=timeout)
+    return config_access.run_remote_atk(host, operation, timeout=timeout)
 
 
 def cmd_reconcile_remote(
