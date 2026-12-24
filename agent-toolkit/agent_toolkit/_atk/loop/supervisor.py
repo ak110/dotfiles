@@ -399,7 +399,7 @@ class Supervisor(Commands, Drains):
             and engine not in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES
             and (resets is None or resets - now >= USAGE_LIMIT_HANDOFF_SECONDS)
         ):
-            self._note_usage_wait(now, engine, quota, info)
+            self._note_usage_wait(now, engine, quota)
             if not self._can_launch(now):
                 # 会話を替えると、解除で再開する会話も失うため、使える候補が戻るまで前任の再開を待つ。
                 # pyfltr: allow-comment(判断の理由)
@@ -414,13 +414,13 @@ class Supervisor(Commands, Drains):
         print(f"オーケストレーターが利用上限の解除予定（{clock(resets)}）を過ぎても再開しない。後任を起動する", flush=True)
         return self._begin_handoff(now, distribution, "利用上限の解除予定を過ぎても再開しない", kind=HANDOFF_USAGE)
 
-    def _note_usage_wait(self, now: float, engine: str, quota: quota_failure.Failure, info: SessionInfo) -> None:
+    def _note_usage_wait(self, now: float, engine: str, quota: quota_failure.Failure) -> None:
         """会話を残して待つ間は、同じ拒否が点検のたびに見える。
         そのたびに記録すると、回復を確かめる起点と試し直す期限が先へ進み続け、どちらも始まらない。
         pyfltr: allow-comment(判断の理由)
         """
         st = self.state
-        seen = [st.generation, info.started_at, engine, quota.limit_type, quota.resets_at]
+        seen = [st.generation, engine, quota.limit_type, quota.resets_at]
         if seen == st.usage_wait_seen:
             return
         until = _retry_at(now, quota)

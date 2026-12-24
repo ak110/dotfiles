@@ -180,9 +180,10 @@ def test_every_claude_wait_ends_soon_after_an_early_recovery(
     assert supervisor.state.orchestrator is not None and "excluded_engines" not in ops.arguments[-1]
 
 
+@pytest.mark.parametrize("sent", [False, True])
 @pytest.mark.parametrize("limit_type", ["five_hour", "seven_day_overage_included"])
 def test_a_kept_conversation_ends_the_claude_wait_when_claude_is_the_only_candidate(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, limit_type: str
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, limit_type: str, sent: bool
 ) -> None:
     monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
     supervisor, _ = _started(tmp_path, ops)
@@ -192,6 +193,10 @@ def test_a_kept_conversation_ends_the_claude_wait_when_claude_is_the_only_candid
         lambda at, *_args: [] if supervisor.state.rejected_engines.get("claude", 0.0) > at else ["claude:opus/medium"],
     )
     ops.quota["orch-1"] = dataclasses.replace(_waiting(NOW + 4 * 86400), limit_type=limit_type)
+    info = ops.info
+    monkeypatch.setattr(
+        ops, "info", lambda session: dataclasses.replace(info(session), started_at=str(now) if sent else "一定")
+    )
     now = NOW + 10
     observable = limit_type == "five_hour"
     recovered = now + (900 if observable else 0)
