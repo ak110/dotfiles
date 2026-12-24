@@ -286,6 +286,30 @@ def test_lane_splits_phases_and_maps_turns_to_starting_prompts(
     assert lane["review_reruns"]["unmatched"]["count"] == 2
 
 
+def _adopt(state: pathlib.Path, conversation: str) -> str:
+    columns = {"owner_root": SUPERVISOR, "owner_writer": "root.json", "cwd": "/", "plugin_root": "/"}
+    with agents_db.connect(state) as connection:
+        agent_id = agents_db.adopt(connection, conversation, caller={}, resume={}, row={"turn_seq": 1}, **columns)
+        connection.execute("UPDATE agents SET resume=NULL")
+    return agent_id
+
+
+def test_lane_accepts_the_id_of_the_agent(homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]) -> None:
+    by_conversation = _run(homes, capsys, "lane", "--agents-session-id", SUCCESSOR)
+    agent_id = _adopt(homes["state"], SUCCESSOR)
+    assert _run(homes, capsys, "lane", "--agents-session-id", agent_id, "--agents-session-id", LANE) == by_conversation
+
+
+@pytest.mark.parametrize("unknown", ["a2-00000000-0000-4000-8000-000000000000", "no-such-conversation"])
+def test_lane_fails_for_an_id_without_records(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], unknown: str
+) -> None:
+    paths = ["--state-dir", str(homes["state"]), "--codex-home", str(homes["codex"]), "--claude-home", str(homes["claude"])]
+    assert main(["lane", *paths, "--agents-session-id", LANE, "--agents-session-id", unknown]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and unknown in captured.err
+
+
 def test_registry_prefers_the_record_of_the_runner_agent(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _register(tmp_path, "conversation", label="前の側")
     record = {
@@ -328,10 +352,7 @@ def test_period_counts_launcher_sessions_modes_and_orchestrator_wakes(
     homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], runner: bool
 ) -> None:
     if runner:
-        columns = {"owner_root": SUPERVISOR, "owner_writer": "root.json", "cwd": "/", "plugin_root": "/"}
-        with agents_db.connect(homes["state"]) as connection:
-            agent_id = agents_db.adopt(connection, ORCHESTRATOR, caller={}, resume={}, row={"turn_seq": 1}, **columns)
-            connection.execute("UPDATE agents SET resume=NULL")
+        agent_id = _adopt(homes["state"], ORCHESTRATOR)
         path = homes["state"] / "process-loop" / "supervisor" / "state.json"
         path.write_text(path.read_text(encoding="utf-8").replace(ORCHESTRATOR, agent_id), encoding="utf-8")
     result = _run(homes, capsys, "period", "--since", "2026-12-05T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")

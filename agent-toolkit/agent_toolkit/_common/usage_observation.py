@@ -260,7 +260,15 @@ def _open_read_only_connection(path: Path, *, wait_seconds: float) -> sqlite3.Co
     return _open_connection(uri, _begin_read, wait_seconds=wait_seconds, uri=True)
 
 
+def _use_wal(db: sqlite3.Connection) -> None:
+    """ほかの接続がある間は切り替えられない。元の形のまま書き、次の書き込みで切り替える。 pyfltr: allow-comment(外部制約)"""
+    with contextlib.suppress(sqlite3.OperationalError):
+        if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+            db.execute("PRAGMA journal_mode=WAL")
+
+
 def _begin_write(db: sqlite3.Connection) -> None:
+    _use_wal(db)
     db.execute("PRAGMA foreign_keys=ON")
     db.execute("BEGIN IMMEDIATE")
 

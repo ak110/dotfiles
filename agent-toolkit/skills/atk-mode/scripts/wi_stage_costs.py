@@ -24,7 +24,7 @@ import wi_review_findings
 from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._atk.wi import bundle_origins
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
-from agent_toolkit._common import background_priority, display_time, host_homes, private_notes, session_record_paths
+from agent_toolkit._common import agents_db, background_priority, display_time, host_homes, private_notes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_lane_run import integrated_wis, load_lane_runs, merge_shares
@@ -741,6 +741,43 @@ def _places(
     return places, excluded
 
 
+def _conversations(session_id: str, state_dir: pathlib.Path) -> list[str]:
+    return [
+        value for value in sorted(agents_db.with_conversations([session_id], state_dir)) if not agents_db.is_agent_id(value)
+    ]
+
+
+def _requested_lanes(args: argparse.Namespace) -> list[dict[str, Any]]:
+    sessions = load_registry(args.state_dir)
+    homes = _homes(args)
+    cache: dict[str, _Usage] = {}
+    lanes = []
+    done: set[str] = set()
+    missing = []
+    for requested in args.agents_session_id:
+        conversations = _conversations(requested, args.state_dir)
+        measured = bool(done.intersection(conversations))
+        for session_id in conversations:
+            if session_id in done:
+                continue
+            instances = lane_instances(sessions, homes, cache, only=session_id) if session_id in sessions else []
+            chain = next(
+                (item["sessions"] for item in instances if session_id in item["sessions"]), lane_chain(sessions, session_id)
+            )
+            if not any(_cached(cache, member, homes).turns for member in chain):
+                continue
+            measured = True
+            done.update(chain)
+            lane = lane_costs(sessions, chain, homes, cache)
+            lane["review_reruns"] = review_reruns([dict(review, lane=chain[0]) for review in lane["reviews"]])
+            lanes.append(lane)
+        if not measured:
+            missing.append(requested)
+    if missing:
+        raise ValueError(f"担当の会話の記録が見つからない: {', '.join(missing)}")
+    return lanes
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "period" and (args.remote or args.exclude) and not args.table:
@@ -751,21 +788,7 @@ def main(argv: list[str] | None = None) -> int:
     args.state_dir = args.state_dir or _state_paths.state_dir()
     try:
         if args.command == "lane":
-            sessions = load_registry(args.state_dir)
-            homes = _homes(args)
-            cache: dict[str, _Usage] = {}
-            lanes = []
-            done: set[str] = set()
-            for session_id in args.agents_session_id:
-                if session_id in done:
-                    continue
-                instances = lane_instances(sessions, homes, cache, only=session_id) if session_id in sessions else []
-                chain = next((item["sessions"] for item in instances if session_id in item["sessions"]), [session_id])
-                done.update(chain)
-                lane = lane_costs(sessions, chain, homes, cache)
-                lane["review_reruns"] = review_reruns([dict(review, lane=chain[0]) for review in lane["reviews"]])
-                lanes.append(lane)
-            result: dict[str, Any] = {"kind": "wi-stage-costs-lane", "lanes": lanes}
+            result: dict[str, Any] = {"kind": "wi-stage-costs-lane", "lanes": _requested_lanes(args)}
         else:
             args.supervisor_dir = args.supervisor_dir or args.state_dir / "process-loop" / "supervisor"
             args.scheduler_state = args.scheduler_state or args.state_dir / "process-loop" / "state.json"

@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import user_comment as user_comment_mutations
 from agent_toolkit._atk.wi import uwi as uwi_mutations
+from agent_toolkit._atk.wi import uwi_body as wi_uwi_body
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi.formatters import uwi_question_line
@@ -176,13 +177,12 @@ class BatchResult(typing.TypedDict):
     warnings: list[str]
 
 
-def _notification_fields(kind: str, body: str, thread: wi_uwi_thread.Thread | None) -> _Notifications:
+def _notification_fields(kind: str, body: str, thread: wi_uwi_thread.Thread | None, *, report: bool) -> _Notifications:
     if thread is None:
-        return (
-            {"notify_posts": [], "notice_unreadable": True}
-            if kind == wi_constants.WI_TYPE_UWI and wi_uwi_thread.is_thread(body)
-            else {}
-        )
+        # Gitの受信などが書いている途中の内容を、問いのない項目として通知済みに数えない。 pyfltr: allow-comment(判断の理由)
+        legacy = kind == wi_constants.WI_TYPE_UWI and not wi_uwi_thread.is_thread(body)
+        complete = kind == wi_constants.WI_TYPE_AWI or legacy and (report or wi_uwi_body.ANSWER_HEADING in body)
+        return {} if complete else {"notify_posts": [], "notice_unreadable": True}
     return {
         "notify_posts": [post.id for post in thread.notifiable_agent_posts()],
         "question_posts": [post.id for post in thread.posts if post.is_agent and post.kind == wi_uwi_thread.KIND_QUESTION],
@@ -228,7 +228,7 @@ def _entry(
         "target_repo": _json_compatible(metadata.get("target_repo")),
         "source": _json_compatible(metadata.get("source")),
         "summary": _summary(body, kind),
-        **_notification_fields(kind, body, thread),
+        **_notification_fields(kind, body, thread, report=report),
         "updated_at": updated_at
         if updated_at is not None
         else datetime.datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(),
