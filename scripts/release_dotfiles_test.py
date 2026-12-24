@@ -712,8 +712,8 @@ def test_timeout_and_progress(tmp_path, monkeypatch):
     monkeypatch.setattr(schedule.publication_workers.session_registry, "resolve", lambda session: Mock(resume_info=None))
     ops = Mock()
     ops.start.side_effect = [
-        supervisor_records.Launch("unknown"),
-        supervisor_records.Launch("unknown"),
+        supervisor_records.Launch("pending"),
+        supervisor_records.Launch("failed"),
         supervisor_records.Launch("started", "owner"),
         supervisor_records.Launch("started", "next"),
     ]
@@ -769,8 +769,8 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     ops = Mock()
     ops.start.side_effect = [
         supervisor_records.Launch("started", "first"),
-        supervisor_records.Launch("unknown"),
-        supervisor_records.Launch("unknown"),
+        supervisor_records.Launch("pending"),
+        supervisor_records.Launch("failed"),
         supervisor_records.Launch("started", "second"),
     ]
     ops.info.return_value = supervisor_records.SessionInfo("completed")

@@ -69,10 +69,10 @@ def _rotate(supervisor: sv.Supervisor, now: float, ops: FakeOps) -> str:
     assert previous is not None
     ops.status[previous] = "completed"
     (supervisor.directory / "handoff.json").write_text(json.dumps({"session_id": previous}), encoding="utf-8")
+    generation = supervisor.state.generation
     supervisor.step(now, "gen-1")
-    successor = supervisor.state.orchestrator
-    assert successor not in (None, previous)
-    return str(successor)
+    assert supervisor.state.generation == generation + 1
+    return previous
 
 
 @pytest.mark.parametrize("lost_delivery", [False, True])

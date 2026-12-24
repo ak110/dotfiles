@@ -58,7 +58,6 @@
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_a_passed_release_cutoff_wakes_the_orchestrator",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_delivery_test.py::test_a_crash_after_delivery_recovers_the_receipt_without_repeating_items",
         "agent-toolkit/agent_toolkit/_atk/loop/retention_test.py::test_records_past_the_retention_are_removed_but_pending_and_current_handoff_stay",
-        "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_run_removes_the_legacy_records_and_keeps_the_current_ones",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit_test.py::test_audit_findings_reach_the_orchestrator_and_the_next_audit",
         "agent-toolkit/agent_toolkit/atk_commands_test.py::test_tell_reaches_the_shared_box_only_from_a_user_conversation",
         "agent-toolkit/agent_toolkit/_atk/loop/message_box_test.py::test_a_message_from_another_host_reaches_exactly_one_of_two_supervisors",
@@ -201,6 +200,7 @@
       "owners": [
         "agent-toolkit/agent_toolkit/_agents_server/**",
         "agent-toolkit/agent_toolkit/_common/agents_db.py",
+        "agent-toolkit/agent_toolkit/_common/agents_replacement.py",
         "agent-toolkit/agent_toolkit/_common/agents_replies.py",
         "agent-toolkit/agent_toolkit/_common/opencode_records.py",
         "agent-toolkit/agent_toolkit/agents_server_mcp.py",

@@ -21,7 +21,7 @@ from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failu
 NOW = 1_800_000_000.0
 _GUARD_RELEASE = 600.0
 AUDIT_PAYG_SUBMISSIONS: collections.Counter[str] = collections.Counter()
-"""監査役の起動の送信を、従量課金の指定の有無と見限った鍵の照会で数える。全枝を数える。  pyfltr: allow-comment"""
+"""監査役の起動の送信を、従量課金の指定の有無で数える。全枝を数える。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass
@@ -30,6 +30,8 @@ class Session:
     status: str | None = "running"
     quota: quota_failure.Failure | None = None
     turn: int = 1
+    conversation: int = 1
+    """同じIDの担当の、何番目の会話か。  pyfltr: allow-comment"""
     payg: bool = False
     """従量課金だけで試す指定で起動したか。  pyfltr: allow-comment"""
 
@@ -77,7 +79,9 @@ class World:
         self.keys: dict[str, str] = {}
         """起動の鍵から、起動した会話ID・`pending`・`failed`。  pyfltr: allow-comment"""
         self.hidden: set[str] = set()
-        """会話は動いているが、照会にはまだ`pending`と答える起動の鍵。  pyfltr: allow-comment"""
+        """担当のプロセスが引き受けて会話が動いているが、返答がまだない起動の鍵。  pyfltr: allow-comment"""
+        self.replacing: dict[str, str | None] = {}
+        """起動の鍵ごとの、同じIDのまま会話を替える担当。新しい担当を起動する時はNone。  pyfltr: allow-comment"""
         self.entries: list[dict[str, Any]] = []
         self.delivered: set[str] = set()
         self.rows: dict[str, Row] = {}
@@ -86,6 +90,10 @@ class World:
         """項目ごとの、会話が受け取った回数。  pyfltr: allow-comment"""
         self.overlapping_wake = False
         self.conflicting_launch = False
+        self.seen_running: set[str] = set()
+        """最後の照会で、解除を待たずに動いていると分かった会話。  pyfltr: allow-comment"""
+        self.replaced_resumed = False
+        """解除で再開したと照会で分かった前任へ、交代を頼んだか。  pyfltr: allow-comment"""
         self.supervisor_id = ""
         self.choices: Choices | None = None
         self.excluded: list[str] = []
@@ -127,30 +135,59 @@ class World:
         return options[0] if self.choices is None else self.choices.pick(label, options)
 
     def _launch(self, key: str) -> str:
-        session = f"s{len(self.sessions)}"
-        self.sessions[session] = Session(key.partition(":")[0], payg=self.payg_requests.get(key, False))
+        role, payg = key.partition(":")[0], self.payg_requests.get(key, False)
+        session = self.replacing.get(key)
+        if session is None:
+            session = f"s{len(self.sessions)}"
+            self.conflicting_launch |= role == "orchestrator" and any(
+                other.role == role and other.status is not None for other in self.sessions.values()
+            )
+            self.sessions[session] = Session(role, payg=payg)
+        else:
+            self.sessions[session] = Session(role, payg=payg, conversation=self.sessions[session].conversation + 1)
         self.keys[key] = session
         return session
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+    def _fail(self, key: str) -> None:
+        """失敗した交代は、前の会話で終わった担当へ戻る。  pyfltr: allow-comment"""
+        self.keys[key] = "failed"
+        previous = self.sessions.get(self.replacing.get(key) or "")
+        if previous is not None and previous.status == "running":
+            previous.status, previous.quota = "interrupted", None
+
+    def _replaced(self, predecessor: str | None) -> str | None:
+        """会話を替える担当を返す。替えられない前任は、破棄を確かめてから新しい担当へ替える。  pyfltr: allow-comment"""
+        if predecessor is None or self.sessions[predecessor].status is None:
+            return None
+        result = self._pick("replace", "conversation", "agent", "unclosed")
+        if result == "conversation":
+            return predecessor
+        if result == "unclosed":
+            raise OSError("前任を破棄できたか確かめられない")
+        self.stop(predecessor)
+        return None
+
+    def start(self, key: str, arguments: Mapping[str, Any], replaces: str | None = None) -> supervisor_records.Launch:
         self.excluded = list(arguments.get("excluded_engines") or ())
         known = self.keys.get(key)
         self.new_work |= known is None and self.draining and key.startswith("audit:")
         if known is None and key.startswith("audit:"):
-            self._check_audit_payg(key, list(arguments.get("payg_only_engines") or ()))
+            self._check_audit_payg(list(arguments.get("payg_only_engines") or ()))
         if known is None:
-            if key.startswith("orchestrator:"):
-                self.conflicting_launch |= any(
-                    row.state == Delivery.WAITING and self.sessions[row.session].status is not None
-                    for row in self.rows.values()
-                )
+            pending = None if self.state is None else self.state.pending_handoff
+            self.replaced_resumed |= (
+                replaces in self.seen_running
+                and pending is not None
+                and pending.get("kind") == supervisor_records.HANDOFF_USAGE
+            )
+            self.replacing[key] = self._replaced(replaces)
             options = ("started", "pending", "pending-running", "failed", "quota", "refused", "lost-response")
             skipped = list(arguments.get("excluded_engines") or ())
             if key.startswith("orchestrator:") and skipped and not self.other_candidate:
                 options += ("caller-excluded",)
             result = self._pick(f"start {key}", *options)
             if result == "caller-excluded":
-                self.keys[key] = "failed"
+                self._fail(key)
                 reasons = [{"engine": engine, "reason": "呼出元が外した"} for engine in skipped]
                 return supervisor_records.Launch("failed", failure={"kind": "no_candidates", "excluded": reasons})
             if result == "refused":
@@ -160,7 +197,7 @@ class World:
                 self._launch(key)
                 raise ValueError("起動の記録を照会できない")
             if result in ("failed", "quota"):
-                self.keys[key] = "failed"
+                self._fail(key)
                 return supervisor_records.Launch("failed", failure=self._quota_failure() if result == "quota" else None)
             if result == "pending":
                 self.keys[key] = "pending"
@@ -179,7 +216,7 @@ class World:
             if result == "pending":
                 return supervisor_records.Launch("pending")
             if result == "failed":
-                self.keys[key] = "failed"
+                self._fail(key)
                 return supervisor_records.Launch("failed")
             return supervisor_records.Launch("started", self._launch(key))
         if key in self.hidden:
@@ -188,16 +225,12 @@ class World:
             self.hidden.discard(key)
         return supervisor_records.Launch("started", known)
 
-    def _check_audit_payg(self, key: str, payg: list[str]) -> None:
-        """受付に記録の無い監査役の起動が、その時点で従量課金を使えるengineだけに従量課金を指定するか。
-
-        見限った鍵の照会から現れた監査役は破棄するため、従量課金を指定しない。  pyfltr: allow-comment
-        """
+    def _check_audit_payg(self, payg: list[str]) -> None:
+        """受付に記録の無い監査役の起動が、その時点で使えるengineだけに従量課金を指定するか。  pyfltr: allow-comment"""
         assert self.state is not None
-        abandoned = key in self.state.audit_abandoned
-        expected = [] if abandoned else supervisor_payg.usable(self.state, self.now, supervisor_audit.AUDIT_MODEL_TYPE)
+        expected = supervisor_payg.usable(self.state, self.now, supervisor_audit.AUDIT_MODEL_TYPE)
         self.wrong_audit_payg |= payg != expected
-        AUDIT_PAYG_SUBMISSIONS["見限り" if abandoned else ("従量課金あり" if payg else "従量課金なし")] += 1
+        AUDIT_PAYG_SUBMISSIONS["従量課金あり" if payg else "従量課金なし"] += 1
 
     def _quota_failure(self) -> dict[str, Any]:
         release = datetime.datetime.fromtimestamp(self.now + _GUARD_RELEASE, datetime.UTC).isoformat()
@@ -214,13 +247,16 @@ class World:
         self.sessions[session_id].status = None
 
     def info(self, session_id: str) -> sv.SessionInfo:
+        self.seen_running.discard(session_id)
         if self._pick("info", "ok", "unreachable") == "unreachable":
             return sv.SessionInfo(sv.UNREACHABLE)
         session = self.sessions[session_id]
+        if session.status == "running" and session.quota is None:
+            self.seen_running.add(session_id)
         return sv.SessionInfo(
             session.status,
             quota=session.quota,
-            started_at=str(session.turn),
+            started_at=f"{session.conversation}-{session.turn}",
             engine="claude",
             connection="payg" if session.payg else "subscription",
         )
@@ -277,16 +313,6 @@ class World:
         if result in ("accepted", "unconfirmed-received"):
             for ident in self._receive(row.session, row.text):
                 self.wake_deliveries[ident] = self.wake_deliveries.get(ident, 0) + 1
-
-    def release_predecessor(self, session_id: str) -> bool:
-        if self._pick("release", "released", "failed") == "failed":
-            return False
-        self.stop(session_id)
-        return True
-
-    def take_over_children(self, predecessor: str) -> str | None:
-        del predecessor
-        return "service_unreachable" if self._pick("take_over", "done", "failed") == "failed" else None
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
@@ -373,6 +399,25 @@ class World:
     def launch_status(self, key: str) -> supervisor_records.Launch:
         return self.start(key, {}) if key in self.keys else supervisor_records.Launch("failed")
 
+    def withdraw(self, key: str, reason: str) -> bool:
+        """引き受けられていない起動だけを取り下げる。照会の直後に引き受けられることもある。  pyfltr: allow-comment"""
+        del reason
+        if self.keys.get(key, "pending") != "pending":
+            return False
+        # 受け付けていない起動は、引き受けられることもない。  # pyfltr: allow-comment
+        result = self._pick("withdraw", "withdrawn", *(("taken",) if key in self.keys else ()), "refused")
+        if result == "refused":
+            raise OSError("担当のDBへ書き込めない")
+        if result == "taken":
+            self._launch(key)
+            self.hidden.add(key)
+            return False
+        self.keys[key] = "failed"
+        return True
+
+    def retire(self, key: str) -> None:
+        raise AssertionError(key)
+
     def drain_remains(self) -> supervisor_records.Remains:
         if self._pick("remains", "ok", "unreachable") == "unreachable":
             return supervisor_records.Remains(None, ("担当を照会できない",))
@@ -450,7 +495,16 @@ def events(world: World) -> dict[str, Callable[[World], None]]:
         # 失敗はすぐに起こし、正常な終了は期限まで他の契機を待つ。  # pyfltr: allow-comment
         found["担当の失敗"] = worker("failed")
         found["担当の正常な終了"] = worker("completed")
+
+    def resume(session_id: str) -> Callable[[World], None]:
+        def act(target: World) -> None:
+            target.sessions[session_id].quota = None
+
+        return act
+
     for session_id, session in world.sessions.items():
+        if session.status == "running" and session.quota is not None:
+            found[f"{session_id}が解除で再開"] = resume(session_id)
         if session.status != "running" or session.quota is not None:
             continue
         found[f"{session_id}({session.role})のturnの完了"] = finish(session_id, "completed")

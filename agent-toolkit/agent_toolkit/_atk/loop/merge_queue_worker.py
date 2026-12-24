@@ -118,7 +118,7 @@ def _advance_one(
         row.pop("notified", None)
     elif launch.state == "pending":
         row["since"] = now
-    elif launch.state == "failed" or now - row["since"] >= supervisor_records.LAUNCH_TIMEOUT_SECONDS:
+    else:
         row["attempt"] += 1
         _forget_launch(row)
         reason = supervisor_records.launch_failure_reason(launch)

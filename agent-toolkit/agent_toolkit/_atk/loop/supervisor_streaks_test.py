@@ -30,10 +30,12 @@ class _FailingAudits(FakeOps):
         super().__init__(tmp_path)
         self.error: Exception | None = None
 
-    def start(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch:
+    def start(
+        self, key: str, arguments: supervisor_records.LaunchArguments, replaces: str | None = None
+    ) -> supervisor_records.Launch:
         if key.startswith("audit:") and self.error is not None:
             raise self.error
-        return super().start(key, arguments)
+        return super().start(key, arguments, replaces)
 
 
 def _started(tmp_path: pathlib.Path, ops: FakeOps) -> tuple[sv.Supervisor, str]:

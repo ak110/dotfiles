@@ -127,6 +127,28 @@ MUTANTS = (
         ("test_every_kill_and_arrival_keeps_requests_and_results[none]",),
     ),
     Mutant(
+        f"{_SERVER}/runner_interleaving_test.py",
+        "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+        "drop-last-turn",
+        "性質7: 前の会話の追送の、後任への載せ方が違う",
+        ("test_every_kill_and_arrival_keeps_requests_and_results[renew-received]",),
+    ),
+    *(
+        Mutant(
+            f"{_SERVER}/runner_interleaving_test.py",
+            "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+            name,
+            expected,
+            (f"test_every_kill_and_arrival_keeps_requests_and_results[{scene}]",),
+        )
+        for name, expected, scene in (
+            ("carry-earlier-generations", "性質7: 前の会話の追送の、後任への載せ方が違う", "renew-ended"),
+            ("refuse-unread-on-replacement", "性質2: ", "renew-unread"),
+            ("fail-on-close", "性質5: runnerが例外で終わった", "send-unclosed"),
+            ("serve-late-replacement", "性質8: ", "renew"),
+        )
+    ),
+    Mutant(
         f"{_ATK}/git_sync_interleaving_test.py",
         "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
         "rebase-prefers-local",
@@ -317,6 +339,25 @@ MUTANTS = (
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "stop-ignored",
         "性質6: 停止要求に従わなかった",
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "launch-left-behind",
+        "性質2: 誰も持たないorchestratorの会話が残った",
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "handoff-starts-agent",
+        "性質10: 前任を破棄する前に、別の担当を後任として起動した",
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "resumed-predecessor-replaced",
+        "性質19: 利用上限の解除で再開した前任を、交代で止めた",
+        ("test_a_predecessor_that_resumed_is_not_replaced",),
     ),
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",

@@ -33,15 +33,14 @@ def _old(path: pathlib.Path, at: float, text: str = "") -> pathlib.Path:
     return path
 
 
-def _rotate(supervisor: sv.Supervisor, ops: FakeOps, now: float) -> str:
+def _rotate(supervisor: sv.Supervisor, ops: FakeOps, now: float) -> None:
     current = supervisor.state.orchestrator
     assert current is not None
     (supervisor.directory / "handoff.json").write_text(json.dumps({"session_id": current, "note": ""}), encoding="utf-8")
     ops.status[current] = "completed"
+    generation = supervisor.state.generation
     supervisor.step(now, "gen-1")
-    successor = supervisor.state.orchestrator
-    assert successor not in (None, current)
-    return successor
+    assert supervisor.state.generation == generation + 1
 
 
 def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_stay(tmp_path: pathlib.Path) -> None:
@@ -51,7 +50,7 @@ def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_
     """
     loop = tmp_path / "state" / "process-loop"
     ops = FakeOps(loop)
-    supervisor = sv.Supervisor(loop / "supervisor", ops, state_dir=tmp_path / "state")
+    supervisor = sv.Supervisor(loop / "supervisor", ops)
     supervisor.step(NOW, "gen-1")
     first = supervisor.state.orchestrator
     assert first is not None

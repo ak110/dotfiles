@@ -42,7 +42,7 @@ async def prompts(connection: sqlite3.Connection, session: SessionState, message
 
 
 async def outcomes(session: SessionState, message_ids: Iterable[int]) -> dict[int, Outcome]:
-    """エンジンを止めた後に、追送ごとの扱いを返す。確かめられない追送は、読まれたものとする。  pyfltr: allow-comment"""
+    """追送ごとの扱いを返す。確かめられない追送は、読まれたものとする。  pyfltr: allow-comment"""
     found: dict[int, Outcome] = {}
     for message_id in sorted(message_ids):
         arguments = (session.engine, session.session_id, message_id)

@@ -27,6 +27,7 @@ from agent_toolkit._agents_server import (
     backends,
     logging_config,
     runner_answers,
+    state,
     unread_sends,
     unstarted_switch,
 )
@@ -46,6 +47,8 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
 POLL_SECONDS = 0.2
 MAX_FAILURES = 5
 HANDOVER_SECONDS = 30.0
+REPLACEMENT_SECONDS = state.DEFAULT_KILL_TIMEOUT + 120.0
+MAX_SWEEPS = 5
 WRITE_WAIT_SECONDS = 300.0
 """DBの書き込みの順番を待つ上限。待ち切れずに終わると、動作中のエンジンとその作業を失う。  pyfltr: allow-comment"""
 _CONTINUE = (
@@ -62,12 +65,27 @@ def stop_leftovers(run_id: str | None) -> list[str]:
     """
     if not run_id:
         return []
-    targets = []
+    # 列挙した後、止まる前に始まった子も止めるため、見つからなくなるまで列挙し直す。  # pyfltr: allow-comment
+    for _ in range(MAX_SWEEPS):
+        if not (targets := _marked_processes(run_id)):
+            return []
+        if residual := process_tree.reclaim_processes(targets):
+            return [process_tree.describe(process) for process in residual]
+    return [process_tree.describe(process) for process in _marked_processes(run_id)]
+
+
+def _marked_processes(run_id: str) -> list[psutil.Process]:
+    found = []
     for process in psutil.process_iter():
         with contextlib.suppress(psutil.Error, OSError):
             if process.pid != os.getpid() and process.environ().get(agents_db.RUN_ENV) == run_id:
-                targets.append(process)
-    return [process_tree.describe(process) for process in process_tree.reclaim_processes(targets)]
+                found.append(process)
+    return found
+
+
+def _ensure_stopped(run_id: str | None) -> None:
+    if residual := stop_leftovers(run_id):
+        raise RuntimeError(f"前のプロセスが止まったことを確かめられない: {'、'.join(residual)}")
 
 
 class Runner(RequestHandler):
@@ -85,8 +103,16 @@ class Runner(RequestHandler):
             match request["kind"]:
                 case "start":
                     work = self._start(request["id"], body)
+                case "replace" if self.switching is not None or self._busy("send"):
+                    # 許可を待つ会話だけを取り消し、動き始めた会話は、その依頼を渡し終えてから止める。  # pyfltr: allow-comment
+                    if self.switching is not None or self.reopening:
+                        self.gone.set()
+                    continue
+                case "replace" if self.yields:
+                    continue
                 case "replace":
-                    work = self._replace(request["id"], body)
+                    late = request["id"] > self.newest_message
+                    work = self._give_way(request["id"]) if late else self._replace(request["id"])
                 case "send" | "effort" if self.yields or self._ends_with_unread():
                     continue
                 case "effort" if not held and not self.closing and not self._busy("send") and not self._busy("effort"):
@@ -148,6 +174,10 @@ class Runner(RequestHandler):
         unread: dict[int, str] = {}  # 届いたと答えたが読まれる前に止まり、続きの指示に添える追送  # pyfltr: allow-comment
         if continuing and self._stops():
             self._stop_unresumed()
+            continuing = False
+        elif continuing and self._replacing():
+            # 前の会話は、続きを始めても交代で止まる。  # pyfltr: allow-comment
+            self._end_unresumed(reports=True)
             continuing = False
         for request in agents_db.open_requests(self.connection, self.agent_id):
             if request["taken_by"] is None or request["kind"] not in {"start", "replace", "send"}:
@@ -220,6 +250,13 @@ class Runner(RequestHandler):
     def _stops(self) -> list[sqlite3.Row]:
         return [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["kind"] in agents_db.STOPS]
 
+    def _replacing(self) -> bool:
+        """動作中に頼まれ、まだ始めていない交代が残るか。  pyfltr: allow-comment"""
+        return any(
+            row["kind"] == "replace" and row["taken_by"] is None
+            for row in agents_db.open_requests(self.connection, self.agent_id)
+        )
+
     async def _watch_stops(self) -> None:
         """再開の許可を待つ間に止める依頼が届いたら、待つのをやめさせる。  pyfltr: allow-comment"""
         while not self._stops():
@@ -232,8 +269,6 @@ class Runner(RequestHandler):
         止める依頼より前の追送も同じ書き込みで確定する。残すと、止めたと返した後に会話を開き直す。
         次のturnで渡すと答えて預かった追送だけは、動いている担当の中断と同じく、破棄でなければ残して中断の後に渡す。
         """
-        row = json.loads(self.agent["row"])
-        row.update(status="interrupted", updated_at=agents_db.now(), finalized_at=agents_db.now())
         stops = self._stops()
         for request in stops:
             self.closing |= request["kind"] == "close" or bool(json.loads(request["body"]).get("stop"))
@@ -250,13 +285,18 @@ class Runner(RequestHandler):
                     runner_answers.DELIVERED if recorded else runner_answers.undelivered(self.agent_id, runner_answers.STOPPED)
                 )
         # 受け付けた旨だけを既に返した中断（`timeout`が0）では、終わりは待機でしか届かない。  # pyfltr: allow-comment
-        acknowledged = all(request["response"] is not None for request in stops)
+        self._end_unresumed(reports=all(request["response"] is not None for request in stops))
+
+    def _end_unresumed(self, *, reports: bool) -> None:
+        """落ちた時に動作中だった会話を、起こさずに中断で終える。  pyfltr: allow-comment"""
+        row = json.loads(self.agent["row"])
+        row.update(status="interrupted", updated_at=agents_db.now(), finalized_at=agents_db.now())
         agents_db.finish_turn(
             self.connection,
             self.agent_id,
             turn_seq=row["turn_seq"],
             row=row,
-            result=runner_answers.without_session(row) if acknowledged else None,
+            result=runner_answers.without_session(row) if reports else None,
             state="closed" if self.closing else "done",
             answers=self._take_answers(),
         )
@@ -276,7 +316,24 @@ class Runner(RequestHandler):
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            await self._stop_engine()
+
+    async def _stop_engine(self) -> bool:
+        """エンジンを止め、自分で終わったかを返す。  pyfltr: allow-comment
+
+        停止が失敗しても、この実行のプロセスが残らなければ止まったものとする。
+        例外で終わると、終わったturnの結果が記録されず、次のrunnerが同じ会話のturnをもう1回動かす。
+        """
+        try:
             await self.manager.close()
+        except Exception:  # noqa: BLE001 -- 失敗の種類によらず、残ったプロセスで判定する
+            _LOG.warning("runner_close_failed agent=%s stopped=%s", self.agent_id, self.stopped, exc_info=True)
+            if not self.stopped:
+                await asyncio.to_thread(_ensure_stopped, self.run_id)
+            self.stopped = True
+            return False
+        self.stopped = True
+        return True
 
     def _all_tasks(self) -> list[asyncio.Task[None]]:
         return [*self.tasks.values(), *([] if self.switching is None else [self.switching])]
@@ -307,7 +364,11 @@ class Runner(RequestHandler):
         if session is not None and not session.result_available:
             return False
         if session is not None and self.unread:
-            await self._confirm_read(session)
+            # 記録を書き終え、残った追送で勝手に次のturnを始めないよう、先にエンジンを止める。  # pyfltr: allow-comment
+            before = await unread_sends.outcomes(session, self.unread)
+            stopped_itself = await self._stop_engine()
+            # 停止が長引く間に始まった次のturnは途中で止めたので、その応答を読んだ証拠にしない。  # pyfltr: allow-comment
+            await self._confirm_read(session, None if stopped_itself else before)
             return True
         waiting = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.answers]
         if waiting and not self.closing and not self.yields:
@@ -316,7 +377,7 @@ class Runner(RequestHandler):
             return False
         if session is not None:
             # 起動した側が続ける時に前のエンジンが書いていないよう、止めてから終わりを見せる。  # pyfltr: allow-comment
-            await self.manager.close()
+            await self._stop_engine()
             self.finish(session)
         elif self.closing:
             self._close(self._take_answers())
@@ -340,26 +401,38 @@ class Runner(RequestHandler):
         return agents_db.message(self.connection, message_id)["consumed_at"] is None
 
 
+def _await_previous(agent_id: str) -> None:
+    """前のrunnerがロックを放すまで待つ。待たずに終わると、渡された値がなくなる。
+
+    交代では、前のrunnerが渡す途中の追送とturnの停止を終えるまで放さないため、長く待つ。  pyfltr: allow-comment
+    """
+    started = time.monotonic()
+    with agents_db.connect() as connection:
+        while agents_db.held(agents_db.lock_name(agent_id)):
+            requests = agents_db.open_requests(connection, agent_id)
+            replacing = any(row["kind"] == "replace" and row["taken_by"] is None for row in requests)
+            if time.monotonic() - started >= (REPLACEMENT_SECONDS if replacing else HANDOVER_SECONDS):
+                return
+            time.sleep(POLL_SECONDS)
+
+
 def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
     if withheld:
-        # 終わりかけのrunnerがロックを放すまで待つ。待たずに終わると、渡された値がなくなる。  # pyfltr: allow-comment
-        deadline = time.monotonic() + HANDOVER_SECONDS
-        while agents_db.held(agents_db.lock_name(agent_id)) and time.monotonic() < deadline:
-            time.sleep(POLL_SECONDS)
+        _await_previous(agent_id)
     with agents_db.hold(agents_db.lock_name(agent_id)) as handle, agents_db.connect(wait=WRITE_WAIT_SECONDS) as connection:
         if handle is None:
             return 0
+        reruns = False
         while True:
             agent = agents_db.agent(connection, agent_id)
             if agent is None:
                 return 0
-            run_id = uuid.uuid4().hex
+            run_id = f"{agents_db.FRESH_RUN}{uuid.uuid4().hex}"
             runner: Runner | None = None
             try:
                 # 残りが止まったと確かめるまで前の印を保ち、次のrunnerも調べられるようにする。  # pyfltr: allow-comment
-                if residual := stop_leftovers(agent["run_id"]):
-                    raise RuntimeError(f"前のプロセスが止まったことを確かめられない: {'、'.join(residual)}")
-                agent = agents_db.begin_run(connection, agent_id, run_id)
+                _ensure_stopped(agent["run_id"])
+                agent = agents_db.begin_run(connection, agent_id, run_id, reruns=reruns)
                 if agent is None:
                     return 0
                 runner = Runner(connection, agent, run_id, withheld)
@@ -369,7 +442,8 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
                 _LOG.exception("runner_failed agent=%s", agent_id)
                 _record_failure(connection, agent_id, runner, error)
                 return 1
-            if not runner.reruns:
+            reruns = runner.reruns
+            if not reruns:
                 return 0
 
 

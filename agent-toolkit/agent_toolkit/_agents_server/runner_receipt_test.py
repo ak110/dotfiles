@@ -129,15 +129,9 @@ def test_a_message_lost_unread_reaches_the_successor_once(
     loop.state.last_wake_at = NOW
     ops.status[_ID] = "completed"
     caller = runtime_environment.CallerContext(dict(os.environ), pathlib.Path.cwd())
-    sent: list[str] = []
-
-    def deliver(session: str, ident: str, text: str | None) -> Delivery:
-        if session == _ID:
-            return Delivery(runner_client.deliver(session, ident, text, caller))
-        sent.append(text or "")
-        return Delivery.ACCEPTED
-
-    monkeypatch.setattr(ops, "deliver", deliver)
+    monkeypatch.setattr(
+        ops, "deliver", lambda session, ident, text: Delivery(runner_client.deliver(session, ident, text, caller))
+    )
     loop.state.pending.append({"id": "end-9", "session": "worker", "status": "failed", "body": None, "queued_at": NOW})
     loop.step(NOW + 10, "gen-1")
     with agents_db.connect() as connection:
@@ -165,11 +159,13 @@ def test_a_message_lost_unread_reaches_the_successor_once(
     ops.status[_ID] = "failed"
     for index in range(3, 8):
         loop.step(NOW + 10 * index, "gen-1")
-        if (successor := loop.state.orchestrator) not in (None, _ID):
-            ops.status[successor] = "completed"
-    assert loop.state.orchestrator != _ID and not loop.state.pending
+        if loop.state.generation:
+            ops.status[_ID] = "completed"
+    assert loop.state.orchestrator == _ID and ops.replaced == [_ID]
     lost = json.loads(request["body"])["prompt"].splitlines()[-1]
-    assert "".join(sent).count(lost) == 1
+    with agents_db.connect() as connection:
+        sent = connection.execute("SELECT body FROM messages WHERE kind='send' AND id>?", (request["id"],)).fetchall()
+    assert "".join(json.loads(row["body"])["prompt"] for row in sent).count(lost) == 1
 
 
 @pytest.mark.parametrize(("record", "sent_again"), [("", True), ("atk m2 ", False), (None, False)])
@@ -221,7 +217,7 @@ def test_start_still_running_after_its_receiver_stopped_stays_pending(tmp_path: 
     with agents_db.connect() as connection:
         agents_db.create(
             connection,
-            agent_id=runner_client.submitted_agent_id(request_id),
+            agent_id=agents_db.submitted_agent_id(request_id),
             owner_root="root-session",
             owner_writer="root.json",
             launcher=None,
@@ -262,7 +258,7 @@ async def test_submission_is_answered_after_the_agent_is_saved(
     async with conversation(tmp_path, monkeypatch):
         receipt = await requests.call("root-session", submission, start)
         assert receipt.structured_content is not None and receipt.structured_content["request_status"] == "pending"
-        agent_id = runner_client.submitted_agent_id(request_id)
+        agent_id = agents_db.submitted_agent_id(request_id)
         assert agents_db.read(agent_id) is not None, "担当を保存する前に受付済みと答えた"
         await requests.close()
         path = requests.directory / request_id
@@ -285,7 +281,7 @@ def test_start_whose_receiver_stopped_is_settled_from_the_database(tmp_path: pat
     pending: Any = {"owner": "root-session", "digest": "d", "process": "1:0", "state": "pending", "cwd": "/"}
     path.write_text(json.dumps(pending), encoding="utf-8")
     assert service_start_requests._settle_from_runner(path, pending)["state"] == "pending"
-    agent_id = runner_client.submitted_agent_id(request_id)
+    agent_id = agents_db.submitted_agent_id(request_id)
     _ended_agent(agent_id)
     failure = {"kind": "candidates_exhausted", "excluded": []}
     if failed:
@@ -327,3 +323,13 @@ def test_known_sessions_include_every_conversation_of_the_orchestrator() -> None
     state = {"supervisor_id": "root-session", "orchestrator": _ID, "orchestrators": [{"session_id": "earlier"}]}
     expected = {"root-session", _ID, "conversation-1", "conversation-2", "earlier"}
     assert orchestrator_identity.known_sessions(state) == expected
+
+
+def test_the_judgment_of_a_failed_conversation_is_shown() -> None:
+    """process-loopのスーパーバイザーが、結果の回収と関係なく利用上限を読めるようにする。  pyfltr: allow-comment"""
+    judgment = {"kind": "usage_limit", "waits": True, "engine": "claude"}
+    with agents_db.connect() as connection:
+        columns = dict.fromkeys(("owner_root", "owner_writer", "launcher", "cwd", "plugin_root"), "x")
+        row = {"turn_seq": 1, "status": "failed", "quota_failure": judgment}
+        agent_id = agents_db.adopt(connection, "conversation", caller={}, resume={}, row=row, **columns)
+    assert runner_client.shown(agent_id, False, None)["quota_failure"] == judgment

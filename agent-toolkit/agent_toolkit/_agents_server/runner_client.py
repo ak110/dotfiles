@@ -39,6 +39,7 @@ from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import (
     agents_db,
+    agents_replacement,
     agents_replies,
     delegated_session,
     delivery_class,
@@ -207,7 +208,8 @@ async def start(
     }
     moment = agents_db.now()
     submitted = REQUEST_ID.get()
-    agent_id = agents_db.new_agent_id() if submitted is None else submitted_agent_id(submitted)
+    replaces = runtime_environment.environment().get(agents_db.REPLACES_ENV)
+    agent_id = replaces or (agents_db.new_agent_id() if submitted is None else agents_db.submitted_agent_id(submitted))
     row = {
         "session_id": agent_id,
         "turn_seq": 1,
@@ -230,7 +232,7 @@ async def start(
     root = await asyncio.to_thread(_own_root)
     creation = asyncio.ensure_future(
         asyncio.to_thread(
-            _create,
+            _create if replaces is None else _create_conversation,
             withheld,
             agent_id=agent_id,
             owner_root=place.owner_root,
@@ -281,10 +283,6 @@ def _accepted() -> None:
         notify()
 
 
-def submitted_agent_id(request_id: str) -> str:
-    return f"{agents_db.ID_PREFIX}{request_id}"
-
-
 class Submitted(NamedTuple):
     """非同期の受付で保存した起動か交代の、今の結果。返答がまだなら全てNoneとする。  pyfltr: allow-comment"""
 
@@ -300,10 +298,7 @@ def submitted_outcome(request_id: str) -> Submitted | None:
     if not agents_db.exists():
         return None
     with agents_db.connect() as connection:
-        request = connection.execute(
-            "SELECT * FROM messages WHERE agent_id=? AND kind='start'", (submitted_agent_id(request_id),)
-        ).fetchone() or agents_db.sent(connection, agents_db.submission_key(request_id))
-        if request is None:
+        if (request := agents_db.submission(connection, request_id)) is None:
             return None
         if request["consumed_at"] is None:
             return Submitted()
@@ -368,7 +363,7 @@ async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) 
     def request() -> int:
         root = _own_root()
         with agents_db.connect() as connection:
-            message_id = agents_db.request_replacement(
+            message_id = agents_replacement.request_replacement(
                 connection,
                 agent_id,
                 options,
@@ -379,7 +374,7 @@ async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) 
                 caller=payload,
                 plugin_root=root,
                 steward_after=_steward_after(withheld, payload) or time.time() + DIRECT_SECONDS,
-                dedup_key=None if submitted is None else agents_db.submission_key(submitted),
+                request_id=submitted,
             )
             if message_id is None:
                 raise _not_replaceable(connection, agent_id)
@@ -435,6 +430,27 @@ def _create(withheld: Mapping[str, str], **values: Any) -> int:
     with agents_db.connect() as connection:
         message_id = agents_db.create(connection, **values, steward_after=_steward_after(withheld, values["caller"]))
     _spawn_runner(values["agent_id"], values["plugin_root"], withheld)
+    return message_id
+
+
+def _create_conversation(withheld: Mapping[str, str], **values: Any) -> int:
+    """新しい担当を作る代わりに、同じIDの担当の会話を、同じ依頼の新しい会話へ替える。  pyfltr: allow-comment"""
+    agent_id, plugin_root = values["agent_id"], values["plugin_root"]
+    place = {name: values[name] for name in ("owner_root", "owner_writer", "launcher", "parent_id", "caller")}
+    with agents_db.connect() as connection:
+        message_id = agents_replacement.request_replacement(
+            connection,
+            agent_id,
+            values["launch"],
+            **place,
+            plugin_root=plugin_root,
+            steward_after=_steward_after(withheld, values["caller"]) or time.time() + DIRECT_SECONDS,
+            request_id=REQUEST_ID.get(),
+            fresh=True,
+        )
+        if message_id is None:
+            raise _not_replaceable(connection, agent_id)
+    _spawn_directly(agent_id, plugin_root, withheld)
     return message_id
 
 
@@ -823,6 +839,7 @@ _SHOW_FIELDS = (
     "result_held",
     "result_available",
     "error",
+    "quota_failure",
 )
 _VERBOSE_FIELDS = ("created_at", "started_at", "updated_at", "turn_seq", "launch_preference", "conversation_id")
 

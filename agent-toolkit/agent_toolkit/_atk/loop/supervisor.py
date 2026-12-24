@@ -19,6 +19,7 @@ import pathlib
 import subprocess
 import sys
 import traceback
+from collections.abc import Callable
 
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import supervisor_budget, supervisor_limits, supervisor_payg, supervisor_records
@@ -37,7 +38,6 @@ from agent_toolkit._atk.loop.supervisor_handoff import (
     STOPS,
     STOPS_LABEL,
     USAGE_LIMIT_WAIT_SECONDS,
-    WAKE_RELEASE,
     WORK_DIRECTORY,
 )
 from agent_toolkit._atk.loop.supervisor_lines import clock
@@ -93,7 +93,6 @@ __all__ = [
     "USAGE_LIMIT_HANDOFF_SECONDS",
     "USAGE_LIMIT_RESUME_GRACE_SECONDS",
     "USAGE_LIMIT_WAIT_SECONDS",
-    "WAKE_RELEASE",
     "WORK_DIRECTORY",
     "Supervisor",
     "process_loop_release",
@@ -137,17 +136,14 @@ class Supervisor(Commands, Drains):
         directory: pathlib.Path,
         ops: Operations,
         *,
-        state_dir: pathlib.Path | None = None,
         box: pathlib.Path | None = None,
     ) -> None:
-        """`state_dir`を渡すと、最初の点検でその配下の旧方式の記録を消す。  pyfltr: allow-comment
+        """`directory`は`<状態ディレクトリ>/process-loop/supervisor`である。  pyfltr: allow-comment
 
-        `directory`は`<state_dir>/process-loop/supervisor`である。
         `box`は`tell`の伝言の共有の受付を持つprivate-notesで、Noneなら伝言を扱わない。
         """
         self.directory = directory
         self.ops = ops
-        self.state_dir = state_dir
         self.box = box
         self._box_polled_at = None
         self._payg_checked_at = float("-inf")
@@ -158,7 +154,6 @@ class Supervisor(Commands, Drains):
         if self.state.periodic_origin is None and self.state.orchestrators:
             self.state.periodic_origin = float(self.state.orchestrators[0].get("started_at") or 0) or None
         self._save()
-        self._legacy_done = False
         self._swept_at = None
         self._reload = False
 
@@ -248,7 +243,7 @@ class Supervisor(Commands, Drains):
 
     def retries_at_check_interval(self) -> bool:
         """照会か点検が失敗し続けている間は、起動の途中でも通常の点検の間隔で試し直す。  pyfltr: allow-comment"""
-        return any(key in self.state.failure_streaks for key in (LAUNCH_QUERY, STEP, WAKE_RELEASE))
+        return any(key in self.state.failure_streaks for key in (LAUNCH_QUERY, STEP))
 
     def _take_stop(self) -> bool:
         path = self.directory / "stop.json"
@@ -292,8 +287,7 @@ class Supervisor(Commands, Drains):
         self._settle_wakes(now)
         self._ingest(now)
         self._housekeep(now)
-        self._reap_abandoned(now)
-        self._take_over_children(now)
+        self._retire_legacy_launches(now)
         self._observe_distribution(now, distribution)
         self._advance_commands(now)
         self._audit(now)
@@ -353,7 +347,7 @@ class Supervisor(Commands, Drains):
                 and (info.result_held or self._overdue(now) or any(item.standalone for item in self._due_jobs(now)))
                 and (not self._handoff_requested() or self._stalled_handoff(now, info) is not None)
             ):
-                return self._wake(now, info, in_turn=True)
+                return self._wake(now, info)
             return "continue"
         if st.wake_attempts and self._stop_waiting_orchestrator():
             return "stop"
@@ -380,7 +374,7 @@ class Supervisor(Commands, Drains):
         if (suspended := st.handoff_suspended) is not None and self._handoff_retry_due(now):
             return self._begin_handoff(now, distribution, suspended["reason"], kind=suspended.get("kind", ""))
         if (request := self._read_request("handoff.json")) is not None:
-            if request.get("session_id") == st.orchestrator:
+            if self._requested_now(request):
                 outcome = self._begin_handoff(now, distribution, "オーケストレーターの求め", kind=HANDOFF_REQUEST)
                 (self.directory / "handoff.json").unlink(missing_ok=True)
                 return outcome
@@ -459,8 +453,7 @@ class Supervisor(Commands, Drains):
         resets = quota.resets()
         engine = quota.engine
         if (
-            not self.state.wake_attempts
-            and engine is not None
+            engine is not None
             and engine not in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES
             and (resets is None or resets - now >= USAGE_LIMIT_HANDOFF_SECONDS)
         ):
@@ -469,6 +462,11 @@ class Supervisor(Commands, Drains):
             rejected[engine] = max(until, rejected.get(engine, 0.0))
             self._note_claude_rejection(now, quota)
             supervisor_payg.record_failure(self.state, quota, until)
+            if not self._can_launch(now):
+                # 会話を替えると、解除で再開する会話も失う。使える候補が戻るまで前任の再開を待つ。  # pyfltr: allow-comment
+                supervisor_records.record_exhaustion(self.state, now, [f"{engine}: 利用上限"])
+                self._save()
+                return None
             return self._begin_handoff(
                 now, distribution, f"利用上限の解除まで15分以上または予定不明（{engine}）", kind=HANDOFF_USAGE
             )
@@ -476,6 +474,31 @@ class Supervisor(Commands, Drains):
             return None
         print(f"オーケストレーターが利用上限の解除予定（{clock(resets)}）を過ぎても再開しない。後任を起動する", flush=True)
         return self._begin_handoff(now, distribution, "利用上限の解除予定を過ぎても再開しない", kind=HANDOFF_USAGE)
+
+    def _cancel_usage_handoff(self, now: float) -> Outcome | None:
+        """利用上限で決めた交代の途中に前任が再開したら、後任を始めずに前任へ配送を戻す。  pyfltr: allow-comment
+
+        起動の失敗による休止かスーパーバイザーの停止の間に解除されると、前任は次のturnを進めている。
+        担当のプロセスが交代を引き受けた後なら、`running`は後任のturnなので、交代を続ける。
+        """
+        st = self.state
+        pending = st.pending_handoff
+        assert pending is not None
+        info = self._orchestrator_info()
+        if info.status != "running" or info.quota is not None:
+            return None
+        withdrawn = self._withdraw_launch(now, f"orchestrator:{st.launch_attempt}", "前任が利用上限の解除で再開した")
+        if not withdrawn:
+            return "continue" if withdrawn is None else None
+        st.launch_attempt += 1
+        st.launch_since = st.launch_payg = None
+        if info.engine is not None:
+            st.rejected_engines.pop(info.engine, None)
+        st.pending_handoff = None
+        st.launch_wait_until = st.launch_wait_candidates = None
+        self._save()
+        print(f"前任 {pending['predecessor']} が利用上限の解除で再開した。交代を取り消し、前任へ配送を戻す", flush=True)
+        return "continue"
 
     def _note_claude_rejection(self, now: float, quota: quota_failure.Failure) -> None:
         if quota.engine == "claude" and quota.kind == quota_failure.USAGE_LIMIT:
@@ -524,12 +547,12 @@ class Supervisor(Commands, Drains):
     def _handoff_requested(self) -> bool:
         """今のオーケストレーターが交代を求めたか。求めた後の伝言はturnの途中で届けない。  pyfltr: allow-comment"""
         request = self._read_request("handoff.json")
-        return request is not None and request.get("session_id") == self.state.orchestrator
+        return self._requested_now(request)
 
     def _stalled_handoff(self, now: float, info: SessionInfo) -> float | None:
         """求めた交代が、残るバックグラウンドの処理のために始まらずにいれば、求めた時刻を返す。  pyfltr: allow-comment"""
         request = self._read_request("handoff.json") if info.result_held else None
-        if request is None or request.get("session_id") != self.state.orchestrator:
+        if not self._requested_now(request):
             return None
         at = request.get("at")
         return at if isinstance(at, (int, float)) and now - at >= HANDOFF_STALL_SECONDS else None
@@ -541,34 +564,14 @@ class Supervisor(Commands, Drains):
             return False
         return st.launch_wait_until is None or self._await_launch_wait(now) is None
 
-    def _cancel_usage_handoff(self, now: float) -> Outcome | None:
-        """利用上限で決めた交代の途中に前任が再開したら、後任を起動せずに前任へ配送を戻す。  pyfltr: allow-comment
-
-        起動の結果を待つ要求は放棄の扱いにし、後から現れた後任は止める（`_reap_abandoned`）。
-        """
-        st = self.state
-        pending = st.pending_handoff
-        assert pending is not None
-        if pending.get("release") == "waiting":
-            return None
-        info = self._orchestrator_info()
-        if info.status != "running" or info.quota is not None:
-            return None
-        # 要求済みの起動（`record_request`が今の番号を残す）だけを放棄の対象にする。  # pyfltr: allow-comment
-        # 要求していない番号を照会すると起動してしまう。  # pyfltr: allow-comment
-        if st.launch_payg is not None and st.launch_payg["attempt"] == st.launch_attempt:
-            st.abandoned[f"orchestrator:{st.launch_attempt}"] = now
-            st.launch_attempt += 1
-            st.launch_since = None
-            st.launch_payg = None
-        if info.engine is not None:
-            st.rejected_engines.pop(info.engine, None)
-        st.pending_handoff = None
-        st.launch_wait_until = None
-        st.launch_wait_candidates = None
-        self._save()
-        print(f"前任 {pending['predecessor']} が利用上限の解除で再開した。交代を取り消し、前任へ配送を戻す", flush=True)
-        return "continue"
+    def _can_launch(self, now: float) -> bool:
+        """外していない候補か、使える従量課金があるか。確かめられない時は、起動を試す。  pyfltr: allow-comment"""
+        if supervisor_payg.usable(self.state, now):
+            return True
+        try:
+            return bool(self._stage_candidates(now))
+        except OSError, ValueError:
+            return True
 
     def _await_launch_wait(self, now: float) -> Outcome | None:
         """使える候補がない間は起動しない。期限を過ぎたらNoneを返して保留した交代か起動を続ける。  pyfltr: allow-comment"""
@@ -642,11 +645,17 @@ class Supervisor(Commands, Drains):
             print(f"停止の上限による休止を終え、オーケストレーターの起動を再び試す（{why}）", flush=True)
 
     def _query_launch(
-        self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments | None
+        self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments, replaces: str | None
     ) -> supervisor_records.Launch | None:
-        """起動の結果を照会する。`arguments`がNoneなら、記録がなくても新しく起動しない。  pyfltr: allow-comment"""
+        return self._launch_operation(now, key, lambda: self.ops.start(key, arguments, replaces))
+
+    def _withdraw_launch(self, now: float, key: str, reason: str) -> bool | None:
+        """起動を取り下げたら真、担当のプロセスが引き受けた後なら偽、確かめられなければNoneを返す。  pyfltr: allow-comment"""
+        return self._launch_operation(now, key, lambda: self.ops.withdraw(key, reason))
+
+    def _launch_operation[T](self, now: float, key: str, operation: Callable[[], T]) -> T | None:
         try:
-            launch = self.ops.launch_status(key) if arguments is None else self.ops.start(key, arguments)
+            result = operation()
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(
                 "WARNING process-loop: "
@@ -656,7 +665,16 @@ class Supervisor(Commands, Drains):
             self._failure_continues(now, LAUNCH_QUERY, LAUNCH_QUERY_LABEL, type(error).__name__, str(error), show_reason=False)
             return None
         self._failure_ended(LAUNCH_QUERY)
-        return launch
+        return result
+
+    def _retire_legacy_launches(self, now: float) -> None:
+        """前の版が見限ったまま照会を続けていた起動を、1回だけ取り下げるか止める。  pyfltr: allow-comment"""
+        st = self.state
+        for key in list(st.legacy_launches):
+            if self._launch_operation(now, key, lambda key=key: self.ops.retire(key) or True) is None:
+                return
+            st.legacy_launches.remove(key)
+            self._save()
 
     def _record_failure(self, now: float, info: SessionInfo | None = None) -> bool:
         """停止か起動の失敗を数え、窓の中で上限に達したかを返す。`info`は止まった会話の照会。  pyfltr: allow-comment"""
