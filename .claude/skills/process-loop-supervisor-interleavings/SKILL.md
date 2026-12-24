@@ -128,7 +128,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 
 ユーザーの伝言、取消・置換は`supervisor_messages_test.py`が確かめる。
 実際のDBの行と、伝言を足す前後の強制終了は`_agents_server/process_loop_scope_test.py`・`runner_receipt_test.py`、runnerが行を渡す順序は`runner-agent-interleavings`が確かめる。
-性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
+自主交代、配布物の更新、コンテキスト上限の交代は、待つ伝言がない時だけ始まるため、性質10の条件に当たらない。
 
 ## 範囲
 
@@ -167,6 +167,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 - 定期の起こしの期限と再通知の間隔（`supervisor_delivery_test.py`、`supervisor_audit_test.py`）。
 - 知らせの種類ごとの扱いと交代の知らせ（`supervisor_batching_test.py`、`supervisor_test.py`、`supervisor_delivery_test.py`）。
 - 前の版が送った伝言の引き継ぎ（`supervisor_delivery_test.py`）。
+- 続けて渡せないか確かめられない時と、担当がない時の交代、区切りの来ない会話への送り直し（`supervisor_released_test.py`、`supervisor_delivery_test.py`）。
 - 交代の保留と取り消し、長い引き継ぎからの項目の追跡（`supervisor_handoff_continuity_test.py`）。
 - 作業契約の段取りと`judgment.json`の失敗時の案内（`supervisor_messages_test.py`）。
 - 出力の伏せ字と失敗の抜粋（`failure_redaction_test.py`、`runner_test.py`）。

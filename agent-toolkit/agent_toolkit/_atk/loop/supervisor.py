@@ -336,7 +336,7 @@ class Supervisor(Commands, Drains):
             # 交代は保留中のバックグラウンドの処理も止めるので、turnの区切りまで待つ。  # pyfltr: allow-comment
             if (
                 info.status == "running"
-                and st.undelivered < UNDELIVERED_LIMIT
+                and (st.undelivered < UNDELIVERED_LIMIT or now - (st.undelivered_at or 0.0) >= DELIVERY_DEADLINE_SECONDS)
                 and (
                     info.result_held
                     or self._overdue(now)

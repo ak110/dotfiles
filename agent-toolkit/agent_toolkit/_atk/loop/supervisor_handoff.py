@@ -539,7 +539,7 @@ class Handoffs(Wakes):
         st.distribution_seen = st.distribution_first_at = st.distribution_changed_at = None
         st.distribution_update_status = None
         st.token_notice = False
-        st.undelivered = 0
+        st.undelivered, st.undelivered_at = 0, None
         st.last_wake_at = now
         if st.cutoff_delivered is None:
             st.cutoff_delivered = now

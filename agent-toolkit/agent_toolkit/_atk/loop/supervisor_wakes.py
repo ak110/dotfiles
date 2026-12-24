@@ -116,31 +116,40 @@ class Wakes(Inbox):
 
     def _settle_wake(self, ident: str, attempt: WakeAttempt, delivery: Delivery, now: float) -> None:
         st = self.state
-        if delivery in (Delivery.ACCEPTED, Delivery.UNCONFIRMED):
-            st.undelivered = 0
+        if delivery == Delivery.ACCEPTED:
+            st.undelivered, st.undelivered_at = 0, None
             self._accept_wake(attempt)
         else:
-            # 項目は残っているので、次の伝言が運ぶ。  # pyfltr: allow-comment
+            # 確かめられない結果が続く会話も、伝言を受け取れないとみなす。  # pyfltr: allow-comment
             st.undelivered = UNDELIVERED_LIMIT if delivery == Delivery.GONE else st.undelivered + 1
+            st.undelivered_at = now
             print(f"WARNING process-loop: 伝言を{attempt['session']}へ渡せなかった（{delivery}、配送ID: {ident}）", flush=True)
         if delivery == Delivery.UNCONFIRMED:
-            # 送り直すと2回処理されうるため、処置の有無をオーケストレーターに確かめさせる。  # pyfltr: allow-comment
-            name = f"unconfirmed-{ident.rpartition('-')[2][:12]}"
-            item: PendingItem = {
-                "id": name,
-                "session": attempt["session"],
-                "unconfirmed": attempt["items"],
-                "queued_at": now,
-            }
-            if attempt["text"] is not None:
-                body = self.directory / "events" / f"{name}.md"
-                body.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write(body, attempt["text"])
-                item["body"] = str(body)
-            st.pending.append(item)
+            # 知らせだけは繰り返しても害がないため残し、元の項目と本文を直接示し続ける。  # pyfltr: allow-comment
+            notices = {item["id"] for item in st.pending if "unconfirmed" in item}
+            attempt["items"] = [item for item in attempt["items"] if item not in notices]
+            self._accept_wake(attempt)
+            if attempt["items"] or attempt["periodic"] or attempt["cutoff"] is not None:
+                self._report_unconfirmed(ident, attempt, now)
         del st.wake_attempts[ident]
         self._drop_superseded()
         self._save()
+
+    def _report_unconfirmed(self, ident: str, attempt: WakeAttempt, now: float) -> None:
+        """送り直すと2回処理されうるため、処置の有無をオーケストレーターに確かめさせる。  pyfltr: allow-comment"""
+        name = f"unconfirmed-{ident.rpartition('-')[2][:12]}"
+        item: PendingItem = {
+            "id": name,
+            "session": attempt["session"],
+            "unconfirmed": attempt["items"],
+            "queued_at": now,
+        }
+        if attempt["text"] is not None:
+            body = self.directory / "events" / f"{name}.md"
+            body.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(body, attempt["text"])
+            item["body"] = str(body)
+        self.state.pending.append(item)
 
     def _wake_expired(self, now: float) -> bool:
         """動いていない会話が、伝言を受け取らないまま期限に達したか。  pyfltr: allow-comment"""

@@ -188,6 +188,38 @@ def test_an_unconfirmed_message_is_reported_instead_of_repeated(tmp_path: pathli
     assert not supervisor.state.pending and not supervisor.state.wake_attempts and not ops.stopped
 
 
+def test_repeatedly_unconfirmed_messages_replace_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """終わった会話を再開できない間も、同じ会話へ足し続けず、後任が元の項目と本文を直接読める。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.end("worker-a")
+    ops.status[orchestrator] = "completed"
+    ops.replies = ["unconfirmed"] * 100
+    for offset in range(1, 4):
+        supervisor.step(NOW + offset * 30, "gen-1")
+    successor = supervisor.state.orchestrator
+    assert successor not in (None, orchestrator)
+    assert len(ops.wakes) == supervisor_records.UNDELIVERED_LIMIT
+    ops.replies = []
+    ops.status[successor] = "completed"
+    supervisor.step(NOW + 200, "gen-1")
+    ((session, text),) = ops.sent
+    assert session == successor and text.count("前の伝言（") == 1 and "前の伝言（end-1）" in text
+    (path,) = re.findall(r"本文 (\S+\.md)", text)
+    assert "worker-a" in pathlib.Path(path).read_text(encoding="utf-8")
+
+
+def test_a_held_conversation_receives_the_message_after_it_recovers(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """バックグラウンドの処理を待つ会話は区切りが来ないため、続けて渡せなくても送り直しを続ける。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.end("worker-a")
+    ops.held.add(orchestrator)
+    ops.replies = ["not_delivered"] * supervisor_records.UNDELIVERED_LIMIT
+    for offset in range(0, int(supervisor_records.DELIVERY_DEADLINE_SECONDS) + 120, 30):
+        supervisor.step(NOW + 10 + offset, "gen-1")
+    assert [_ids(text) for _, text in ops.sent] == [["end-1"]] and not ops.stopped
+    assert len(ops.wakes) == supervisor_records.UNDELIVERED_LIMIT + 1
+
+
 def test_a_message_of_the_previous_version_is_only_checked(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     """前の版が送った伝言は、渡っていれば消し込み、渡っていなければ新しい伝言で運ぶ。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)

@@ -709,7 +709,12 @@ class State:
     交代の後も同じ理由の失敗なら続きとして数える。  pyfltr: allow-comment
     """
     undelivered: int = 0
-    """今のオーケストレーターへ続けて渡せなかった伝言の数。渡るか交代したら0へ戻す。  pyfltr: allow-comment"""
+    """今のオーケストレーターへ続けて渡せなかったか、確かめられなかった伝言の数。渡るか交代したら0へ戻す。
+
+    pyfltr: allow-comment
+    """
+    undelivered_at: float | None = None
+    """最後に渡せなかった時刻。区切りの来ない会話へは、上限の後も間隔を空けて送り直す。  pyfltr: allow-comment"""
     journal_restarts: int = 0
     """待機記録が消えて番号が1から始まり直した回数。項目のIDと本文のファイル名を前の記録と分ける。  pyfltr: allow-comment"""
     legacy_scheduler_id: str | None = None
