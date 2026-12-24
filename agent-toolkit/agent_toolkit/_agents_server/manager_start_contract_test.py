@@ -36,8 +36,8 @@ from agent_toolkit._common import (
     display_time,
     runtime_environment,
     session_registry,
+    stop_reasons,
     task_documents,
-    unavailable_candidates,
 )
 from agent_toolkit._testing import agents_server_support, manager_conversation
 from agent_toolkit._testing.helpers import delivery_payload
@@ -346,9 +346,7 @@ async def test_start_advances_only_for_confirmed_prelaunch_candidate_failure(
         assert probe.probe_calls == 1
         assert not probe.start_calls
         assert len(selected.start_calls) == 1
-        assert unavailable_candidates.load_unavailable_candidates(
-            "chores_fast", "explore", now=datetime.datetime.now(datetime.UTC)
-        )
+        assert stop_reasons.load("chores_fast", "explore", now=datetime.datetime.now(datetime.UTC))
 
         async with manager.AgentsServerManager(None) as second:
             second_probe = UnavailableProbeBackend(second.sessions, "codex")
@@ -387,9 +385,7 @@ async def test_engine_dependency_exhaustion_is_request_local(tmp_path: pathlib.P
         assert raised.value.next_action
         assert probe.calls == 1
         assert not current.sessions
-        assert not unavailable_candidates.load_unavailable_candidates(
-            "chores_fast", "explore", now=datetime.datetime.now(datetime.UTC)
-        )
+        assert not stop_reasons.load("chores_fast", "explore", now=datetime.datetime.now(datetime.UTC))
 
 
 async def _start_chores_task(cwd: pathlib.Path) -> dict[str, Any]:
@@ -424,9 +420,7 @@ async def test_prelaunch_candidate_exhaustion(tmp_path: pathlib.Path, monkeypatc
         assert [probe.probe_calls for probe in probes.values()] == [1, 1]
         assert not current.sessions
         assert all(not probe.start_calls for probe in probes.values())
-        recorded = unavailable_candidates.load_unavailable_candidates(
-            "chores", "delegate", now=datetime.datetime.now(datetime.UTC)
-        )
+        recorded = stop_reasons.load("chores", "delegate", now=datetime.datetime.now(datetime.UTC))
         assert set(recorded.values()) == {"candidateDependencyUnavailable"}
         assert {candidate[0] for candidate in recorded} == {"codex", "claude"}
 

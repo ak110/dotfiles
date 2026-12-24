@@ -8,7 +8,7 @@ import re
 import time
 from typing import Any
 
-from agent_toolkit._agents_server import child_environment, configured_model, resume_waits, wait_output_tracking
+from agent_toolkit._agents_server import child_environment, configured_model, engine_types, resume_waits, wait_output_tracking
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import claude_connection
 
@@ -127,14 +127,19 @@ def is_model_less_task_notification(message: Any) -> bool:
 
 def _returns_to_subscription(session: SessionState) -> bool:
     retry_at = session.claude_subscription_retry_at
-    if retry_at is None or session.claude_connection not in claude_connection.API_KINDS or session.claude_role != "delegate":
-        return False
-    if time.time() < retry_at:
-        return False
-    kinds = [item.kind for item in claude_connection.candidates("delegate", env=child_environment.inherited()).connections]
-    if "subscription" not in kinds:
-        return False
-    return session.claude_connection not in kinds or kinds.index("subscription") < kinds.index(session.claude_connection)
+    role = engine_types.claude_connection_role(session.model_type)
+    return subscription_connection(session.claude_connection, retry_at, role) is not None
+
+
+def subscription_connection(current: str | None, retry_at: float | None, role: str) -> claude_connection.Connection | None:
+    """利用上限でAPIへ移した会話が、解除予定時刻を過ぎて戻れるサブスクリプションの接続を返す。  pyfltr: allow-comment"""
+    if retry_at is None or time.time() < retry_at or current not in claude_connection.API_KINDS:
+        return None
+    connections = claude_connection.candidates(role, env=child_environment.inherited()).connections
+    kinds = [item.kind for item in connections]
+    if "subscription" not in kinds or current in kinds and kinds.index(current) < kinds.index("subscription"):
+        return None
+    return connections[kinds.index("subscription")]
 
 
 def _connection_kind(connection: claude_connection.Connection) -> str:

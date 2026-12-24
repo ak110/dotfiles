@@ -180,7 +180,67 @@ def test_credit_shortage_moves_to_subscription_in_the_runner(tmp_path: pathlib.P
         (report,) = agents_db.pending_reports(connection, [_AGENT])
     assert json.loads(report["body"])["status"] == "completed"
     assert options_seen[0].env["ANTHROPIC_API_KEY"] == "test-api-key"
-    assert not options_seen[1].env.get("ANTHROPIC_API_KEY") and options_seen[1].resume == _state()["conv_id"]
+    assert not options_seen[1].env.get("ANTHROPIC_API_KEY") and options_seen[1].resume is None
+
+
+@pytest.mark.parametrize("moment", ["before_start", "after_failure", "while_restarting"])
+def test_followup_around_a_credit_shortage_reaches_the_restarted_conversation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    observe_stopping_subscriptions()
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=test-api-key\n")
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
+    clients: list[tuple[Any, FakeClaudeClient]] = []
+
+    def followup() -> None:
+        with agents_db.connect() as connection:
+            agents_db.post(connection, _AGENT, "send", {"prompt": "追加の依頼"})
+
+    def factory(options: Any) -> FakeClaudeClient:
+        identifier = options.resume or f"conversation-{len(clients)}"
+        if options.env.get("ANTHROPIC_API_KEY"):
+            shortage = [SystemMessage(identifier), ResultMessage("Credit balance is too low", is_error=True)]
+            client = FakeClaudeClient([list(shortage), list(shortage)])
+        else:
+            if moment == "while_restarting":
+                followup()
+            answers = [ResultMessage("状態: completed\n結果: 完了")]
+            client = FakeClaudeClient([[SystemMessage(identifier), AssistantMessage("応答"), *answers] for _ in range(2)])
+        clients.append((options, client))
+        return client
+
+    def backend(self: runner.RunnerManager, engine: str) -> Any:
+        if engine not in self._backends:
+            self._backends[engine] = claude.ClaudeServerManager(
+                self.sessions, self._condition, client_factory=factory, publish_registry=False
+            )
+        return self._backends[engine]
+
+    if moment == "after_failure":
+        switchable = runner.Runner._switchable
+        posted: list[bool] = []
+
+        def observe(self: runner.Runner, session: Any) -> bool:
+            found = switchable(self, session)
+            if found and not posted:
+                posted.append(True)
+                followup()
+            return found
+
+        monkeypatch.setattr(runner.Runner, "_switchable", observe)
+    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    _create(tmp_path)
+    if moment == "before_start":
+        followup()
+    assert runner.run(_AGENT) == 0
+    (_, failed), (restarted, client) = clients
+    assert restarted.resume is None and not restarted.env.get("ANTHROPIC_API_KEY")
+    assert not any("追加の依頼" in query for query in failed.queries)
+    assert len(client.queries) == 2 and sum("追加の依頼" in query for query in client.queries) == 1
+    with agents_db.connect() as connection:
+        reports = agents_db.pending_reports(connection, [_AGENT])
+    assert {json.loads(report["body"])["status"] for report in reports} == {"completed"}
 
 
 _CALLER = {"environment": {}, "cwd": "/", "withheld": ["ANTHROPIC_API_KEY"], "required": ["ANTHROPIC_API_KEY"]}

@@ -7,7 +7,7 @@ import pytest
 
 from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.serve import plans as serve_plans
-from agent_toolkit._testing import serve_browser_manual, serve_browser_support
+from agent_toolkit._testing import browser_evidence, serve_browser_manual, serve_browser_support
 from agent_toolkit._testing.serve_browser_support import _browser_app, _isolate_screen_server, _serve
 
 
@@ -90,7 +90,7 @@ async def test_served_requests_record_when_the_body_left_and_what_was_active(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _isolate_screen_server(tmp_path, monkeypatch)
-    serve_browser_support._SERVED_REQUESTS.clear()
+    browser_evidence._SERVED_REQUESTS.clear()
     release = asyncio.Event()
     app = _browser_app(tmp_path, tmp_path / "plans")
 
@@ -101,10 +101,10 @@ async def test_served_requests_record_when_the_body_left_and_what_was_active(
 
     client = app.test_client()
     waiting = asyncio.create_task(client.get("/held"))
-    while not serve_browser_support._SERVED_REQUESTS:
+    while not browser_evidence._SERVED_REQUESTS:
         await asyncio.sleep(0)
     assert (await client.get("/static/login.js")).status_code == 200
-    slow, fast = serve_browser_support._SERVED_REQUESTS
+    slow, fast = browser_evidence._SERVED_REQUESTS
     assert (slow["path"], slow["active"], "body_sent" in slow) == ("/held", [], False)
     assert (fast["path"], fast["active"]) == ("/static/login.js", ["/held"])
     assert fast["started"] <= fast["head_sent"] <= fast["body_sent"]

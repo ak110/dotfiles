@@ -47,25 +47,19 @@ SSHの`ConnectTimeout`を渡す案は、接続後の応答停止とHTTPSを覆�
   2026年12月7日、同じcloneの直前のpushを受けたGitHubが、続くpushを反映前の値と比べ`cannot lock ref 'refs/heads/master': is at <OID> but expected <OID>`で拒否した（`20261207-102602-001.md`）。
   拒否行のない失敗（通信の途切れなど）は、最初の失敗を返して次の同期でそろえる。
 - 排他的な着手では、取得時の根拠を確かめ直せないため再送しない。
-- 上流が進まず手元のHEADも含まない時は、拒否行の括弧内の理由が一時的な競合の時だけ、間隔を空けて再送する。
-  `remote:`行の説明だけでは再送しない。
-  Gitは拒否行の状態の列を省略OIDの桁数に合わせて空白で埋めるため、`]`の後の空白は1つとは限らない（2026年12月8日、9桁のprivate-notesで一時的な拒否と判定できなかった、`20261208-051836-004`）。
+- 上流が進まず手元のHEADも含まない時は、拒否行がすべて`! [remote rejected]`なら、理由の文言によらず間隔（2・4・8秒）を空けて再送する。
+  拒否行のない失敗（認証・通信・remote不在）と`! [rejected]`は再送しない。
 
-再送する理由は次のとおりである。
+以前は、一時的な競合を示す理由の一覧に当たる時だけ再送していた。
+同じ競合でも文言はGitの版とホスティングで変わり、一覧から漏れて失敗が繰り返した。
 
-- `incorrect old value provided`: 社内GitLabが、直前のpushの数秒後のpushに返した（`20261204-132810-001.md`）。
-  Git 2.47の`receive-pack`にはない。
-- `unable to migrate objects to permanent storage`: 同じGitLabの観測で返された。
-- `failed to update ref`: `receive-pack`が、他の主体が参照をロック中の時などに返す。
-- `cannot lock ref '<ref>':`に続く`is at <OID> but expected <OID>`・`reference already exists`・`reference is missing but expected <OID>`: 期待した値との不一致である。
-  reftableが同じ3形で返す`cannot update ref`も含む。
+- 社内GitLabは`incorrect old value provided`と`unable to migrate objects to permanent storage`を返した（`20261204-132810-001.md`）。
+- 拒否行の状態の列が空白で揃えられた時に、一致しなかった（`20261208-051836-004.md`）。
+- Git 2.56.1の`receive-pack`は、参照がロック中の時に`cannot lock ref '<ref>':`を付けず`reference already exists`だけを返す（`20261224-012507-282.md`）。
 
-次は、待っても回復を見込めないか観測がないため再送しない（Git 2.47の`git-receive-pack`の文字列から、参照の更新とロックに関わる理由を母集団とした）。
-
-- `cannot lock ref`の他の理由、`cannot lock references`、`transaction failed to start`: 権限やディスクの恒久的な失敗と区別できない。
-- `atomic push failure`、`atomic transaction failed`: `--atomic`を使わない。
-- `verifying symref target ...`、`expected symref with target ...`: 通常のbranchのpushでは返らない。
-- 保護ブランチやhookの拒否: 恒久的な失敗である。
+代わりに、保護ブランチ・hook・権限による恒久的な拒否も、最大約14秒の待ちと3回の追加のpushの後に、最初の診断で失敗する。
+その間は排他ロックを持つため、同じホストの他の`atk wi`の書き込みも待つ。
+設定を直すまで失敗する操作で、遅れても失われるものはないため、漏れて失敗する害より軽いと判断した。
 
 ### 完了したWIの退避
 

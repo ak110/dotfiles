@@ -197,6 +197,34 @@ async def test_late_lifecycle_recovers_non_reply_turn(caller: str, tmp_path: Pat
         assert session.status == "completed" and session.turn_id == turn_id
 
 
+@pytest.mark.parametrize("caller", ["initial", "cold_resume", "reply"])
+@pytest.mark.usefixtures("subscription_only_backend")
+async def test_turn_ends_when_its_app_server_exits_before_responding(
+    caller: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, _backend, fake):
+        case = fake.log_path.with_suffix(".reply-scenario")
+        if caller == "initial":
+            case.write_text("exit", encoding="utf-8")
+            session_id = (await manager.start("plan", "初回の要求", str(tmp_path)))["session_id"]
+        else:
+            session_id = (await manager.start("plan", "初回の要求", str(tmp_path)))["session_id"]
+            await _wait_terminal(manager, session_id, fake)
+            if caller == "cold_resume":
+                assert await manager.stop(session_id) == {}
+            case.write_text("exit", encoding="utf-8")
+            assert (await manager.send_message(session_id, "追送"))["delivery"] == "reply_ambiguous"
+        session = manager.sessions[session_id]
+        async with asyncio.timeout(30):
+            while not session.result_available:
+                await asyncio.sleep(0.01)
+        assert session.status == "failed" and "App Server" in str(session.error)
+        case.unlink()
+        assert (await manager.send_message(session_id, "続き"))["delivery"] == "reply_started"
+        await _wait_terminal(manager, session_id, fake)
+        assert session_id in manager.sessions and manager.sessions[session_id].status == "completed"
+
+
 @pytest.mark.parametrize("observed", ["active", "completed", "slow_setup"])
 @pytest.mark.parametrize("disconnect", ["before_lookup", "after_lookup"])
 @pytest.mark.usefixtures("subscription_only_backend")

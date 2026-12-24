@@ -2,11 +2,9 @@ import asyncio
 import base64
 import json
 import pathlib
-from collections.abc import AsyncIterator
 
 import playwright.async_api
 import pytest
-import pytest_asyncio
 import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -27,19 +25,8 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
 pytestmark = [pytest.mark.browser]
 
 
-@pytest_asyncio.fixture(scope="session", loop_scope="session", name="notification_browser")
-async def _notification_browser() -> AsyncIterator[playwright.async_api.Browser]:
-    # 通知の権限はChromium Headless Shellでは常にdeniedになる。 pyfltr: allow-comment
-    async with playwright.async_api.async_playwright() as runner:
-        browser = await runner.chromium.launch(channel="chromium")
-        try:
-            yield browser
-        finally:
-            await browser.close()
-
-
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.cpu_limit(0.8, reason="実ブラウザーでサービスワーカーを登録し、通知の表示と後片付けまで確認する。")
+@pytest.mark.cpu_limit(1.0, reason="実ブラウザーで通知の表示と後片付けまで確認し、失敗時の証拠も記録する。")
 async def test_worker_displays_notification_without_work_item_page(
     notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

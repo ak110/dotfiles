@@ -67,8 +67,8 @@ from agent_toolkit._common import (
     session_launchers,
     startup_documents,
     startup_features,
+    stop_reasons,
     task_documents,
-    unavailable_candidates,
 )
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
@@ -93,10 +93,10 @@ def _clear_started_candidate(
     """起動できた候補の除外の記録を消す。特典で起動した時は、サブスクリプションの枯渇の記録を残す。  pyfltr: allow-comment"""
     now = datetime.datetime.now(datetime.UTC)
     if connection == "credits":
-        recorded = unavailable_candidates.load_unavailable_candidates(model_type, launch_kind, now=now).get(candidate)
+        recorded = stop_reasons.load(model_type, launch_kind, now=now).get(candidate)
         if recorded is not None and candidate_exclusions.quota_exclusion(candidate[0], recorded):
             return
-    unavailable_candidates.clear_unavailable_candidate(model_type, launch_kind, candidate, now=now)
+    stop_reasons.clear(model_type, launch_kind, candidate, now=now)
 
 
 def quota_new_work(launcher: str | None) -> bool:
@@ -546,9 +546,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                                 excluded_resets[candidate] = exc.retain_until
                             if exc.next_action:
                                 candidate_actions[candidate] = exc.next_action
-                            if engine != "codex" or not candidate_exclusions.codex_quota_exclusion(exc.reason):
+                            if not candidate_exclusions.quota_exclusion(engine, exc.reason):
                                 await run_file_operation(
-                                    unavailable_candidates.record_unavailable_candidate,
+                                    stop_reasons.record,
                                     model_type,
                                     launch_kind,
                                     candidate,

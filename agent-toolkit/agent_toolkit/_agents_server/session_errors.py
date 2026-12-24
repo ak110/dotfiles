@@ -23,6 +23,22 @@ class SessionInitializationTimeoutError(RuntimeError):
     uncreated: bool = False
 
 
+class OrganizationSettingsUnavailable(ActionableError, SessionInitializationTimeoutError):
+    """Claude Codeが組織の設定を読み込めず、依頼を受け取る前に終わった。起動し直せば続けられる。  pyfltr: allow-comment"""
+
+
+def organization_settings_unavailable(error: BaseException, connection: str) -> OrganizationSettingsUnavailable | None:
+    """SDKの起動の失敗が、認証や残高ではなく組織の設定の読み込みによるものなら、その失敗を返す。  pyfltr: allow-comment"""
+    if "still loading your organization's settings" not in str(error).replace("’", "'"):
+        return None
+    return OrganizationSettingsUnavailable(
+        f"Claude Codeが組織の設定を読み込めず、起動できなかった（接続={connection}）。"
+        f"残高・利用枠・認証ではなく、回線の問題とみられる: {error}",
+        next_action="`api.anthropic.com`への回線を確かめる。"
+        "回復したら、動いていた担当には`atk agents send-message`で続きを頼み、起動に失敗した担当は同じ工程で起動し直す",
+    )
+
+
 class DelegateBackendError(RuntimeError):
     """委譲先CLIの起動、または委譲先CLIとの通信の形式が想定と異なることを示す。
 

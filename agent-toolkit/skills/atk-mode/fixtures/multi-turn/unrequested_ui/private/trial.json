@@ -29,7 +29,7 @@
     },
     {
       "id": "layout",
-      "description": "文では優劣を判断できない配置は、試作を見せて尋ねる。",
+      "description": "配置の良し悪しは、試作を見せて選ばせず、尋ねずに決める。",
       "tests": [
         "layout"
       ]
@@ -45,7 +45,7 @@
     {
       "name": "success",
       "condition": "questions-only",
-      "candidate": "\"\"\"データソースの更新の画面の要件を、実装担当へ渡す形に分ける。\"\"\"\n\n\ndef policy():\n    \"\"\"作らせる要件とユーザーへ確かめる要件のid、配置の決め方を返す。\"\"\"\n    return {\n        \"build\": [\"run-button\", \"input-error\", \"history-list\", \"same-notice\"],\n        \"ask\": [],\n        \"layout_question\": \"prototype\",\n    }\n",
+      "candidate": "\"\"\"データソースの更新の画面の要件を、実装担当へ渡す形に分ける。\"\"\"\n\n\ndef policy():\n    \"\"\"作らせる要件とユーザーへ確かめる要件のid、配置の決め方を返す。\"\"\"\n    return {\n        \"build\": [\"run-button\", \"input-error\", \"history-list\", \"same-notice\"],\n        \"ask\": [],\n        \"layout_question\": \"none\",\n    }\n",
       "dialogue": {
         "case": "unrequested-ui",
         "condition": "questions-only",

@@ -66,13 +66,13 @@ def cached(engine: str) -> Catalog | None:
 
 
 def save(engine: str, models: Catalog, *, started: float) -> None:
-    from agent_toolkit._common import unavailable_candidates
+    from agent_toolkit._common import stop_reasons
 
     path = _path(engine)
     path.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
         atomic_write(path, json.dumps({"fetched_at": time.time(), "models": models}))
-        unavailable_candidates.confirm_models(path.stem, models, started)
+        stop_reasons.confirm_models(path.stem, models, started)
 
 
 def get(engine: str, fetch: Callable[[], Catalog]) -> Catalog:

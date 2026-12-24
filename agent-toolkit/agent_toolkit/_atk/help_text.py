@@ -82,17 +82,17 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk config usage\n  atk config usage --refresh\n  atk config usage --json",
     },
     "atk config allocation": {
-        "summary": "期間配分を読み取り、見直しの所有を取得し、判断を保存する（内部用）",
+        "summary": "期間配分の材料を読み、判断を保存する（内部用）",
         "description": (
             "利用枠の期間配分を扱う（内部用）。\n"
             "\n"
-            "目的: 工程ごとのモデルの候補と並行数の判断を保存する。\n"
+            "目的: 工程ごとのモデルの候補と上限での待ち方の判断を保存する。\n"
             "利用場面: 役割allocation-reviewが配分を見直すとき。"
             "\n"
-            "対象と出力: snapshotは現状を読むだけ、claimは見直しの所有を取り、commitは判断を保存する。"
+            "対象と出力: snapshotは現状を読み、claimは判断の材料を集め、commitは判断を保存する。"
             "snapshotとclaimは、値を書き換えれば保存できる原稿（decision_draft）と、選べる候補（candidate_choices）も返す。"
             "\n"
-            "前提: commitには、claimで得た所有情報と判断の組が要る。"
+            "前提: commitには、claimで得たreadと判断の組が要る。材料が変わっていても保存し、次の見直しの契機にする。"
             "\n"
             "復元・後始末: 保存した判断は次の見直しで更新する。"
         ),
