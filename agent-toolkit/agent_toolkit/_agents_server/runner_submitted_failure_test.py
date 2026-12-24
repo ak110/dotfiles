@@ -115,9 +115,8 @@ async def test_submitted_replacement_is_accepted_before_a_slot_opens_and_settles
         accepted = asyncio.create_task(call("start_submit", **submission))
         try:
             await until(lambda: list(admission.admission_directory(None).glob("*.json")))
-            done, _ = await asyncio.wait({accepted}, timeout=5)
-            assert done, "空きが出るまで受け付けを返さない"
-            assert accepted.result()["request_status"] == "pending"
+            # 空きを待たずに返る。返らなければ、試験の打ち切りで止まる。  # pyfltr: allow-comment
+            assert (await accepted)["request_status"] == "pending"
             if receiver_stops:
                 await requests.close()
                 path = requests.directory / request_id
