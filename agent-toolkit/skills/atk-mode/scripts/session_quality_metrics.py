@@ -5,7 +5,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+from agent_toolkit._common.bash_invocations import bash_commands
+from agent_toolkit._common.codex_execution_inputs import command_inputs
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.shell_tokens import is_agents_wait_command
 from session_evidence_extract import _CollectedRecord, _parse_timestamp, _record_timestamp
 from session_evidence_tool_calls_records import _record_tool_calls, _recorded_input, _recorded_result
 
@@ -127,7 +130,7 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
     events: list[dict[str, Any]] = []
     reviewed_heads: dict[tuple[str, str], str] = {}
     for item in collected:
-        pending: dict[str, str] = {}
+        pending: dict[str, tuple[str, str]] = {}
         entries = {record.line: record.entry for record in item.records}
         calls = _record_tool_calls(item.records)
         active_tables: list[str] = []
@@ -158,16 +161,16 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
             handle = inputs.get("session_id", inputs.get("cell_id"))
             if handle is None and (match := re.search(r"(?:session_id|cell_id)\s*:\s*[\"']?(\d+)", call.text)):
                 handle = match[1]
-            command = pending.get(str(handle), call.text)
+            tool, command = pending.get(str(handle), (call.tool, call.text))
             raw = _recorded_result(entries[call.result_line], call.call_id) or ""
             result_sessions = re.findall(r'"session_id"\s*:\s*"([0-9a-f-]{36})"', raw)
             if len(active_tables) == 1 and "start" in command and "agents_server" in command:
                 for session in result_sessions:
                     review_sessions[session] = active_tables.copy()
             for handle in re.findall(r'"session_id"\s*:\s*(\d+)', raw):
-                pending[handle] = command
+                pending[handle] = tool, command
             if match := re.search(r"Script running with cell ID (\S+)", raw):
-                pending[match[1]] = command
+                pending[match[1]] = tool, command
             body = _result_text(raw)
             common: dict[str, Any] = {
                 "work": f"table:{active_tables[0]}" if len(active_tables) == 1 else item.record_id,
@@ -210,7 +213,10 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                             },
                         }
                     )
-            if "agents wait" in command or "agents_server" in call.tool and call.tool.endswith("wait"):
+            waits = any(
+                is_agents_wait_command(tokens) for source in command_inputs(tool, command) for tokens in bash_commands(source)
+            )
+            if waits or "agents_server" in call.tool and call.tool.endswith("wait"):
                 mapped_tables = {table for session in result_sessions for table in review_sessions.get(session, [])}
                 result_tables = (
                     sorted(mapped_tables) if len(mapped_tables) == 1 else active_tables if not review_sessions else []

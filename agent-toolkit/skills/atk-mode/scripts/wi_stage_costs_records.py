@@ -12,21 +12,19 @@ import json
 import os
 import pathlib
 import re
-import shlex
 import stat
 from typing import Any
 
 from agent_toolkit._agents_server import peer_sessions
 from agent_toolkit._atk.lane_records import FINALIZED_TREATMENTS
 from agent_toolkit._common import background_priority, display_time, session_cost, session_record_paths
+from agent_toolkit._common.bash_invocations import extract_bash_effects
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
+from session_evidence_execution import read_operands
 from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _compaction_event, _latest_claude_usages
 from wi_stage_costs_history import historical_records
 from wi_stage_costs_use import (
-    _COMMAND_SPLIT,
     _EXEC_CELL_COMMAND,
-    _PATH_WORD,
-    _READ_COMMAND,
     _text_of,
     _tool_output,
     response_uses,
@@ -420,7 +418,7 @@ def _user_text(record: _Record, runtime: str) -> str | None:
 
 
 def _is_read(command: str) -> bool:
-    return any(_READ_COMMAND.match(part) for part in _COMMAND_SPLIT.split(command))
+    return any(read_operands(item) is not None for item in extract_bash_effects(command))
 
 
 def _read_paths(read_input: str) -> set[str]:
@@ -433,17 +431,12 @@ def _read_paths(read_input: str) -> set[str]:
         try:
             value = json.loads(read_input)
         except ValueError:
-            return {read_input}
-        return {str(value.get("file_path"))} if isinstance(value, dict) and value.get("file_path") else {read_input}
+            value = None
+        if isinstance(value, dict):
+            return {str(value["file_path"])} if value.get("file_path") else {read_input}
     paths: set[str] = set()
-    for part in _COMMAND_SPLIT.split(read_input):
-        if not _READ_COMMAND.match(part):
-            continue
-        try:
-            words = shlex.split(part)
-        except ValueError:
-            words = part.split()
-        paths.update(word for word in words[1:] if not word.startswith("-") and _PATH_WORD.search(word))
+    for item in extract_bash_effects(read_input):
+        paths.update(read_operands(item) or ())
     return paths or {read_input}
 
 

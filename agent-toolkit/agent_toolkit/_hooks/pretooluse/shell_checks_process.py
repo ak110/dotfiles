@@ -345,7 +345,7 @@ def _loop_conditions_and_kill_arguments(items: Sequence[BashInvocation]) -> list
     found: list[BashInvocation] = []
     variables: dict[str, list[BashInvocation]] = {}
     for item in items:
-        variables.update((name, captured_in(scopes, items)) for name, scopes in item.bindings)
+        variables.update((binding.name, captured_in(binding.scopes, items)) for binding in item.bindings)
         names = {pathlib.PurePosixPath(token).name for token in item.variable_tokens}
         if _name(item) == "read":
             variables[item.variable_tokens[-1]] = [source for source in items if is_upstream(source, item)]

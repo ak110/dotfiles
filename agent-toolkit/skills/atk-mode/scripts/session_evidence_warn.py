@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
-from agent_toolkit._common import background_priority, host_homes, session_record_paths, shell_segments, shell_tokens
+from agent_toolkit._common import background_priority, host_homes, session_record_paths, shell_tokens
 from agent_toolkit._common import message_format as _message_format
+from agent_toolkit._common.bash_invocations import extract_bash_effects
 from agent_toolkit._common.git_invocation import git_subcommand_tokens
 from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTPUT_PREFIX
 from session_evidence_detail import (
@@ -426,19 +427,16 @@ def _warning_collection_events(collected: list[_CollectedRecord], unresolved: li
 
 
 def _warning_issuer(command: str) -> str | None:
-    commands = shell_segments.extract_execution_segments(command)
+    commands = [item for item in extract_bash_effects(command) if not item.captured]
     if not commands or any(
-        not segment.resolved
-        or not (
-            segment.tokens in {("set", "-o", "pipefail"), ("set", "-euo", "pipefail")}
-            or len(segment.tokens) == 2
-            and segment.tokens[0] == "cd"
-            and not segment.tokens[1].startswith("-")
+        item.variable_tokens not in {("set", "-o", "pipefail"), ("set", "-euo", "pipefail")}
+        and not (
+            len(item.variable_tokens) == 2 and item.variable_tokens[0] == "cd" and not item.variable_tokens[1].startswith("-")
         )
-        for segment in commands[:-1]
+        for item in commands[:-1]
     ):
         return None
-    segment = commands[-1]
+    segment = commands[-1].segment
     if not segment.resolved or not (tokens := segment.tokens):
         return None
     if shell_tokens.is_atk_command(tokens) and tokens[1:3] in {("wi", "add"), ("wi", "edit")}:

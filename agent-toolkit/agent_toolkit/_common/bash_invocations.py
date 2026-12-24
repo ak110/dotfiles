@@ -6,7 +6,6 @@ import enum
 import functools
 import pathlib
 import re
-import shlex
 from collections.abc import Iterable, Iterator, Sequence
 
 from agent_toolkit._common.bash_tokens import (
@@ -46,6 +45,13 @@ class SubstitutionScope:
 @dataclasses.dataclass(frozen=True, eq=False)
 class StdoutConnection:
     append: bool
+
+
+@dataclasses.dataclass(frozen=True)
+class Binding:
+    name: str
+    scopes: tuple[SubstitutionScope, ...]
+    sources: tuple[str, ...]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -97,13 +103,25 @@ class BashInvocation:
 
     pipelines: tuple[tuple[object, int], ...] = ()
 
-    bindings: tuple[tuple[str, tuple[SubstitutionScope, ...]], ...] = ()
+    bindings: tuple[Binding, ...] = ()
+
+    sources: tuple[str, ...] = ()
+
+    literals: tuple[str, ...] = ()
 
     references: tuple[str, ...] = ()
 
     @property
     def standalone_assignments(self) -> tuple[str, ...]:
         return () if self.segment.tokens else self.assignments
+
+    @property
+    def displayed_tokens(self) -> tuple[str, ...]:
+        """値を決められない語（`*`や未定義の変数）は、書かれた綴りで返す。 pyfltr: allow-comment(判断の理由)"""
+        return tuple(
+            literal if STATIC_UNKNOWN in resolved else resolved
+            for literal, resolved in zip(self.literals, self.variable_tokens, strict=True)
+        )
 
     @property
     def output_pipe(self) -> bool:
@@ -223,6 +241,8 @@ def _forget_modified_variables(tokens: tuple[str, ...], values: dict[str, str]) 
     if not tokens or not values:
         return
     command, *args = tokens
+    if appended := re.match(r"([A-Za-z_]\w*)\+=", command):
+        values.pop(appended[1], None)
     if command in {"source", ".", "eval", "let"}:
         values.clear()
     elif command in {"unset", "read", "export", "declare", "local", "typeset", "readonly", "readarray", "mapfile"} or (
@@ -541,7 +561,7 @@ def _bash_compound(tokens: Sequence[BashToken], start: int) -> tuple[list[BashIn
     kind = tokens[start].value
     index = start + 1
     result: list[BashInvocation] = []
-    bindings: tuple[tuple[str, tuple[SubstitutionScope, ...]], ...] = ()
+    bindings: tuple[Binding, ...] = ()
     if kind in {"for", "select", "case"}:
         boundary = "in" if kind == "case" else "do"
         sources: list[SubstitutionScope] = []
@@ -555,7 +575,8 @@ def _bash_compound(tokens: Sequence[BashToken], start: int) -> tuple[list[BashIn
         if index == len(tokens):
             raise ValueError("閉じない複合文の前置部")
         if kind != "case":
-            bindings = ((tokens[start + 1].value, tuple(sources)),)
+            words = [token.source for token in tokens[start + 3 : index] if not token.operator]
+            bindings = (Binding(tokens[start + 1].value, tuple(sources), tuple(words)),)
         index += 1
     if kind == "case":
         while index < len(tokens):
@@ -599,16 +620,14 @@ def _bash_compound(tokens: Sequence[BashToken], start: int) -> tuple[list[BashIn
 
 def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
     result: list[BashInvocation] = []
-    scopes = [tuple(SubstitutionScope(word.unknown_word_source.startswith("<(")) for _ in word.nested) for word in words]
-    values: list[str] = [
-        ShellWord(word.value, expansion=not word.known, raw=shlex.quote(word.value), unquoted=word.unquoted) for word in words
-    ]
+    scopes = [tuple(SubstitutionScope(word.source.startswith("<(")) for _ in word.nested) for word in words]
+    values: list[str] = [ShellWord(word.value, unquoted=word.unquoted) for word in words]
     prefix = 0
     while prefix < len(words) and words[prefix].assignment:
         prefix += 1
     declared = prefix < len(words) and words[prefix].known and words[prefix].value in _DECLARATION_COMMANDS
     bindings = tuple(
-        (word.value.partition("=")[0], scopes[position])
+        Binding(word.value.partition("=")[0], scopes[position], (word.source.partition("=")[2],))
         for position, word in enumerate(words)
         if word.assignment and (prefix == len(words) or declared and position > prefix)
     )
@@ -650,6 +669,8 @@ def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
                     static_tokens=tuple(word.static_value for word in words[-len(segment.tokens) :]),
                     variable_tokens=tuple(word.variable_value for word in words[-len(segment.tokens) :]),
                     token_substitutions=tuple(scopes[-len(segment.tokens) :]),
+                    sources=tuple(word.source for word in words[-len(segment.tokens) :]),
+                    literals=tuple(word.literal for word in words[-len(segment.tokens) :]),
                     environment_assignments=assignments,
                     function_call=body is not None,
                     assignments=assigned,
@@ -667,6 +688,8 @@ def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
                 static_tokens=tuple(word.static_value for word in words[start:]),
                 variable_tokens=tuple(word.variable_value for word in words[start:]),
                 token_substitutions=tuple(scopes[start:]),
+                sources=tuple(word.source for word in words[start:]),
+                literals=tuple(word.literal for word in words[start:]),
                 execution_known=False,
                 environment_assignments=tuple(values[:prefix]),
                 assignments=assigned,
@@ -730,7 +753,7 @@ def _replace_reference(token: BashToken, replacement: str | None) -> None:
 
 def _replace_self_appending_assignment(token: BashToken) -> None:
     name = token.value.partition("=")[0]
-    source = token.unknown_word_source
+    source = token.source
     self_expansion = _SELF_EXPANSION.format(name=re.escape(name))
     allowed = re.compile(rf"{self_expansion}|\$\{{{re.escape(name)}:?[-+](?:\s|{self_expansion})*\}}")
     if "`" in source or "$" not in source or "$" in allowed.sub("", source):
@@ -837,20 +860,16 @@ def _inherit_bash_outputs(
 
 
 def heredoc_command_substitutions(command: str) -> list[str]:
-    return list(dict.fromkeys(display for display, _ in _heredoc_substitutions(command)))
+    return list(dict.fromkeys(_heredoc_substitutions(command)))
 
 
-def heredoc_substitution_commands(command: str) -> Iterator[str]:
-    return (source for _, source in _heredoc_substitutions(command) if source)
-
-
-def _heredoc_substitutions(command: str) -> Iterator[tuple[str, str]]:
+def _heredoc_substitutions(command: str) -> Iterator[str]:
     if "<<" not in command:
         return
     for body in heredoc_bodies(command):
         if body.expands:
             for display, source in active_substitutions(command[body.start : body.end]):
-                yield display, source
+                yield display
                 if source:
                     yield from _heredoc_substitutions(source)
     try:

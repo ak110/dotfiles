@@ -7,7 +7,7 @@ lazy from agent_toolkit._atk import config_approvals
 lazy from agent_toolkit._common.bash_invocations import extract_bash_effects
 lazy from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN
 lazy from agent_toolkit._common.powershell_commands import powershell_commands
-lazy from agent_toolkit._common.shell_tokens import is_atk_command, strip_redirections
+lazy from agent_toolkit._common.shell_tokens import is_atk_command
 
 
 def unapproved(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -38,7 +38,7 @@ def is_plain(command: str) -> bool:
 
 
 def _change(tokens: tuple[str, ...], stdin: str | None) -> dict[str, Any] | None:
-    arguments = strip_redirections(tokens[2:])
+    arguments = tokens[2:]
     if (
         not is_atk_command(tokens)
         or tokens[1:2] != ("config",)

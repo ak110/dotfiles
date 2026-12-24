@@ -3,8 +3,7 @@ from __future__ import annotations
 import pathlib
 import sys
 
-from agent_toolkit._common.shell_segments import extract_execution_pipelines
-from agent_toolkit._common.shell_tokens import strip_redirections
+from agent_toolkit._common.bash_invocations import extract_bash_effects
 
 
 def _early_reader(tokens: tuple[str, ...]) -> str | None:
@@ -38,17 +37,18 @@ def _early_reader(tokens: tuple[str, ...]) -> str | None:
 def _pipefail_candidate(source: str) -> str | None:
     if "pipefail" not in source:
         return None
-    enabled = False
-    for pipeline in extract_execution_pipelines(source, expand_shell=False):
-        segments = [strip_redirections(part.tokens) for part in pipeline]
-        if len(segments) == 1:
-            tokens = segments[0]
-            if len(tokens) == 3 and tokens[0] == "set" and tokens[1].endswith("o") and tokens[2] == "pipefail":
-                enabled = tokens[1].startswith("-")
-        elif enabled:
-            for tokens in segments[1:]:
-                if reader := _early_reader(tokens):
-                    return reader
+    enabled: tuple[object, ...] | None = None
+    for item in extract_bash_effects(source):
+        tokens = item.variable_tokens
+        if len(tokens) == 3 and tokens[0] == "set" and tokens[1].endswith("o") and tokens[2] == "pipefail":
+            enabled = item.cwd_scope if tokens[1].startswith("-") else None
+        elif (
+            enabled is not None
+            and item.cwd_scope[: len(enabled)] == enabled
+            and any(stage for _, stage in item.pipelines)
+            and (reader := _early_reader(tokens))
+        ):
+            return reader
     return None
 
 

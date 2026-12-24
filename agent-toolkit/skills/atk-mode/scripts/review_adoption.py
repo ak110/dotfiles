@@ -12,11 +12,11 @@ import collections
 import datetime
 import json
 import re
-import shlex
 from pathlib import Path, PureWindowsPath
 from typing import Any, NamedTuple
 
 from agent_toolkit._common import host_homes, private_notes, session_record_paths, task_documents
+from agent_toolkit._common.bash_invocations import extract_bash_effects
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.runtime_identity import distinct_identities
 from agent_toolkit._review import review_table_format
@@ -190,14 +190,12 @@ def _reported_paths(pattern: re.Pattern[str], body: str) -> set[str]:
 
 
 def _read_original_name(command: str) -> str | None:
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
+    commands = extract_bash_effects(command)
+    if len(commands) != 1 or commands[0].output_redirected or commands[0].variable_tokens[:1] != ("cat",):
         return None
-    if tokens[:2] == ["cat", "--"]:
-        tokens.pop(1)
-    if len(tokens) == 2 and tokens[0] == "cat" and (Path(tokens[1]).is_absolute() or PureWindowsPath(tokens[1]).is_absolute()):
-        return tokens[1].replace("\\", "/")
+    paths = [token for token in commands[0].displayed_tokens[1:] if token != "--"]
+    if len(paths) == 1 and (Path(paths[0]).is_absolute() or PureWindowsPath(paths[0]).is_absolute()):
+        return paths[0].replace("\\", "/")
     return None
 
 
