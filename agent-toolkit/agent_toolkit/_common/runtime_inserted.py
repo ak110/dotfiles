@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from agent_toolkit._common import message_format as _message_format
+from agent_toolkit._common.requirement_units import without_fenced_blocks
 
 IMPROVEMENT_MARKER = "気付いた改善点:"
 
@@ -169,6 +170,26 @@ def improvement_entries(text: str) -> Iterator[tuple[int, int, str]]:
 def reported_improvement_lines(text: str, *, deduplicate: bool = True) -> list[str]:
     found = [line for _, _, line in improvement_entries(text)]
     return list(dict.fromkeys(found)) if deduplicate else found
+
+
+def notice_improvements(session: object, text: str) -> list[str]:
+    prefix = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session}">'
+    if not isinstance(session, str) or not session or not text.startswith('<atk-auto source="agents-notify" '):
+        return reported_improvement_lines(text)
+    body = without_fenced_blocks(text.splitlines())
+    lines: list[str] = []
+    depth = 0
+    start = 0
+    for index, line in enumerate(body):
+        if line.startswith("<atk-auto ") and line.endswith(">") and line.count(">") == 1:
+            if not depth:
+                start = index
+            depth += 1
+        elif line == "</atk-auto>" and depth:
+            depth -= 1
+            if not depth and body[start] == prefix:
+                lines.extend(reported_improvement_lines("\n".join(body[start + 1 : index])))
+    return lines
 
 
 REFLECTION_CANDIDATE_MARKER = "振り返り候補:"

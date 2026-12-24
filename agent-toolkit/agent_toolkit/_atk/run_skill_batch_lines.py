@@ -8,14 +8,13 @@ import sqlite3
 from collections.abc import Iterable, Iterator
 from typing import Any
 
-from agent_toolkit._agents_server import launch_requests
-from agent_toolkit._atk.loop import supervisor_inbox
 from agent_toolkit._atk.wi import layout
 from agent_toolkit._common import (
     agents_db,
     agy_records,
     private_notes,
     runtime_inserted,
+    session_launchers,
     session_record_data,
     session_record_paths,
     session_review,
@@ -56,7 +55,7 @@ def _legacy_sessions() -> Iterator[tuple[str, str | None, bool]]:
         info = raw.get("handoff_info")
         info = info if isinstance(info, dict) else raw
         root = info.get("owner_root_session_id") or raw.get("owner_root_session_id")
-        orchestrator = info.get("cwd") == work and info.get("label") == launch_requests.SUPERVISOR_LABEL
+        orchestrator = info.get("cwd") == work and info.get("label") == session_launchers.SUPERVISOR_LABEL
         if isinstance(session_id := raw.get("session_id"), str):
             yield session_id, root if isinstance(root, str) else None, orchestrator
 
@@ -101,7 +100,7 @@ def _process_loop_sessions(ledger: session_review_lines.Ledger) -> tuple[list[st
                 body = str(json.loads(row["body"]).get("body") or "")
                 notices += [
                     session_review_lines.Found(line, row["agent_id"])
-                    for line in supervisor_inbox.notice_improvements(row["agent_id"], body)
+                    for line in runtime_inserted.notice_improvements(row["agent_id"], body)
                 ]
                 last = row["id"]
             ledger["notice_id"] = last
