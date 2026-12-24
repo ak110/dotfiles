@@ -131,7 +131,7 @@ def test_copy_worktree_reports_launcher_failure(monkeypatch: pytest.MonkeyPatch,
 
     assert update_dotfiles_stashing.copy_worktree("test") is None
     captured = capsys.readouterr()
-    assert "未コミット内容の退避操作を開始できませんでした" in captured.err
+    assert "未コミット変更の写しの操作を開始できませんでした" in captured.err
     assert "Traceback" not in captured.err
 
 
@@ -183,11 +183,11 @@ def test_old_stash_timeout_continues_update_and_records_diagnostics(
     report = json.loads(sync_report_path.read_text(encoding="utf-8"))
     assert pulls == [1]
     assert [call[1] for call in chezmoi_calls] == ["init", "status", "diff", "apply"]
-    assert report["failed_stage"] == "過去の退避データの整理"
+    assert report["failed_stage"] == "過去の写しの整理"
     assert "120秒以内" in report["stderr_tail"]
     captured = capsys.readouterr()
     assert "worktree-stash" not in captured.out
-    assert "過去の退避データを確認できませんでしたが、更新を続けます" in captured.err
+    assert "過去の写しを確認できませんでしたが、更新を続けます" in captured.err
     assert "git statusとupdate-dotfiles logs" in captured.err
     log = update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")
     assert "退避操作開始" in log
@@ -231,19 +231,21 @@ class TestGitConflictRecovery:
             line.split() for line in recovery_refs if line.startswith("refs/heads/update-dotfiles-recovery-")
         )
         recovery_branch = recovery_ref.removeprefix("refs/heads/")
-        recovery_line = next(line for line in capsys.readouterr().err.splitlines() if f"git switch {recovery_branch}" in line)
+        guidance = capsys.readouterr().err
+        commit_line = next(line for line in guidance.splitlines() if "手元のcommitが更新と競合した" in line)
+        assert f"{_git(local, 'log', '-1', '--format=%h %s', recovery_branch)}" in commit_line
+        assert "競合したファイル: tracked.txt。" in commit_line
+        assert f"`git cherry-pick origin/master..{recovery_branch}`" in commit_line
         assert result == 0
         assert _git(local, "rev-parse", "HEAD") == _git(local, "rev-parse", "@{upstream}")
         assert recovery_head == original_head
-        assert recovery_line.count(recovery_branch) == 1
         assert (local / "tracked.txt").read_text(encoding="utf-8") == "upstream\n"
         if dirty:
             saved = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree")
-            assert f"git stash apply --index {saved}" in recovery_line
-            assert recovery_line.count(saved) == 1
+            assert f"`git switch {recovery_branch}`の後に`git stash apply --index {saved}`" in guidance
             _assert_saved_changes_survive_gc(local, tmp_path)
         else:
-            assert "git stash apply" not in recovery_line
+            assert "git stash apply" not in guidance
 
     @pytest.mark.cpu_limit(
         1.0,
@@ -437,7 +439,7 @@ class TestStashLifecycle:
         monkeypatch.setattr(update_dotfiles_stashing, "_run_worktree_stash", run_stash)
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
 
-        assert "通知から7日を過ぎた退避" in capsys.readouterr().out
+        assert "通知から7日を過ぎた写し" in capsys.readouterr().out
         assert not _git(local, "for-each-ref", "refs/worktree/", "refs/atk/worktree-stash/")
         branches = _git(local, "for-each-ref", "--format=%(refname)", "refs/heads/update-dotfiles-*")
         assert branches.splitlines() == [ref for ref in left.splitlines() if ref.startswith("refs/heads/")]
@@ -464,7 +466,7 @@ class TestMiseLockDiscard:
         assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree") == ""
         assert _git(local, "status", "--porcelain=v1") == ""
         assert (local / "mise.lock").read_text(encoding="utf-8") == "lock v2\n"
-        assert "未コミット内容" not in capsys.readouterr().out
+        assert "未コミット変更" not in capsys.readouterr().out
 
     def test_other_changes_are_stashed_and_restored_without_mise_lock(
         self,
@@ -538,8 +540,7 @@ class TestMiseLockDiscard:
         assert _git(local, "for-each-ref", "--format=%(refname)", "refs/heads/update-dotfiles-recovery-*") == ""
         assert _git(local, "status", "--porcelain=v1") == ""
         assert (local / manifest).read_text(encoding="utf-8") == '{"mcpServers": {"agents_server": {"env": {"NEW": "2"}}}}\n'
-        assert "未コミット内容の復元に失敗" not in captured.err
-        assert "競合から回復" not in captured.err
+        assert "競合した" not in captured.err
 
     def test_other_changes_are_stashed_and_restored_without_generated_manifest(
         self,

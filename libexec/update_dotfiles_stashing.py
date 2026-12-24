@@ -17,9 +17,10 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
     display_title = {
         "copy": "未コミット変更の写しの作成",
         "drop": "使い終えた写しの回収",
-        "sweep": "過去の退避データの整理",
-    }.get(arguments[0], "退避データの操作")
-    update_dotfiles_runtime.current_stage_title = title
+        "sweep": "過去の写しの整理",
+    }.get(arguments[0], "写しの操作")
+    stage = update_dotfiles_runtime.current_stage_title
+    update_dotfiles_runtime.current_stage_title = display_title
     update_dotfiles_runtime.last_stderr_tail = None
     if arguments[0] != "sweep":
         print(f"{display_title}を行っています。", flush=True)
@@ -40,7 +41,7 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
             "worktree-stashの起動に失敗: worktree=%s launcher=%s", update_dotfiles_runtime.DOTFILES_ROOT, launcher
         )
         print(
-            f"未コミット内容の退避操作を開始できませんでした ({update_dotfiles_runtime.DOTFILES_ROOT}): {error}。"
+            f"未コミット変更の写しの操作を開始できませんでした ({update_dotfiles_runtime.DOTFILES_ROOT}): {error}。"
             f"{launcher}の実在と読取権限を確認し、update-dotfilesを再実行してください。",
             file=sys.stderr,
         )
@@ -60,7 +61,7 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
             )
             message = (
                 f"{display_title}が{update_dotfiles_runtime.WORKTREE_STASH_TIMEOUT_SEC}秒以内に完了しなかったため、"
-                f"{outcome}update-dotfiles logsで停止した操作と退避先を確認してください。"
+                f"{outcome}update-dotfiles logsで停止した操作と写しの所在を確認してください。"
             )
             update_dotfiles_runtime.last_stderr_tail = sync_report.truncate_tail(f"{stdout}\n{stderr}\n{message}")
             update_dotfiles_runtime.logger.error(
@@ -100,6 +101,7 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
         if result.stderr:
             sys.stderr.write(result.stderr)
         return None
+    update_dotfiles_runtime.current_stage_title = stage
     return result
 
 
@@ -110,7 +112,7 @@ def copy_worktree(label: str) -> tuple[str, str] | None:
     if result.stderr:
         sys.stderr.write(result.stderr)
     ref, tree = result.stdout.split()
-    update_dotfiles_runtime.logger.info("未コミット内容の写し: %s", ref)
+    update_dotfiles_runtime.logger.info("未コミット変更の写し: %s", ref)
     return ref, tree
 
 

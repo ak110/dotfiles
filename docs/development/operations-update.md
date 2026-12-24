@@ -45,9 +45,10 @@ OSのGit（2.34.1）でも動かすため、2.38で入った`git merge-tree --wr
 
 `mise.lock`と派生JSONは生成物なので、手で編集していても退避せずに戻す。
 
-`update-dotfiles`が「更新前の写しの回収は未完了です」と表示した場合は、作業ツリーとindexの内容を写しと比べて確かめる。
-確かめられたら、その実行が表示した完全なrefだけを`atk worktree-stash drop <ref>`で回収し、`update-dotfiles`を再実行する。
-内容を確認できない場合はrefを保持して原因を調べる。
+`update-dotfiles`が「使い終えた写しを削除できませんでした」と表示した場合、更新と変更の合成は終わっている。
+写しは更新前の内容なので、作業ツリーとは更新の分だけ違うのが正常である。
+`git stash show -p --include-untracked <ref>`に出る自分の変更が、`git diff HEAD`と未追跡のファイルに残っていれば、`atk worktree-stash drop <ref>`で削除する。
+写しは最初の通知から7日で自動削除され、更新前のcommitを残したブランチは自動では消えない。
 
 ## dotfilesプラグインの適用と更新
 

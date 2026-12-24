@@ -1,6 +1,7 @@
 import pathlib
 import re
 import shlex
+import subprocess
 from collections.abc import Callable
 from typing import Any
 
@@ -125,11 +126,16 @@ def test_conflicting_edit_during_the_pull_is_kept_in_the_copy(
     assert ("+更新前の変更" in _saved(local)) is dirty
     guidance = capsys.readouterr().err
     copied = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree")
-    assert "変更の採否がユーザーにしか決められない競合は、退避を保持したまま判断を求める" in guidance
-    line = next(line for line in guidance.splitlines() if "競合から回復し" in line)
-    for command in re.findall(r"`([^`]+)`", line):
+    assert "全部を作業ツリーから外し" in guidance
+    onto_new, *back = re.findall(r"`(git [^`]+)`", guidance)
+    assert copied in onto_new
+    applied = subprocess.run(shlex.split(onto_new), cwd=local, check=False, capture_output=True)  # noqa: S603
+    assert applied.returncode == 1
+    assert "<<<<<<<" in (local / "tracked.txt").read_text(encoding="utf-8")
+    _git(local, "reset", "--quiet", "--hard")
+    _git(local, "clean", "--quiet", "-fd")
+    for command in back:
         _git(local, *shlex.split(command)[1:])
-    assert copied in line
     assert (local / "tracked.txt").read_text(encoding="utf-8") == "取得の間の編集\n"
 
 
@@ -202,7 +208,7 @@ def test_ignored_file_is_not_overwritten_while_recovering_from_a_conflict(
     assert _git(local, "rev-parse", "HEAD") == head
     assert _git(local, "status", "--porcelain") == ("?? memo.txt" if dirty else "")
     assert not _left(local)
-    assert "無視対象のファイルは別の場所へ移してから" in capsys.readouterr().err
+    assert "無視対象のファイル（ignored.txt）" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("failed", ["copy", "branch"])
