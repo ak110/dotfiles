@@ -23,7 +23,9 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _CountedRoute,
     _observe_screen_requests,
     _open_filters,
+    _pause_clock,
     _serve,
+    _step_read_retry,
     _wait_read_retry,
     _wait_wi_initial_load,
 )
@@ -305,15 +307,17 @@ async def test_detail_retry_preserves_unsaved_input(browser_harness: _BrowserHar
             await route.continue_()
 
     await page.route("**/api/entries/awi.md", fail_twice)
+    await _pause_clock(page)
     browser_harness.current_state.publish()
     notice = detail.locator("#update-status")
     expect = playwright.async_api.expect
     await expect(notice).to_be_hidden()
-    await _wait_read_retry(lambda: attempts)
+    await _step_read_retry(page, lambda: attempts)
     await expect(notice).to_contain_text("WIの詳細を取得できません。")
     assert attempts == 2
     await expect(field).to_have_value("編集途中の本文")
     await notice.get_by_role("button", name="再取得").press("Enter")
+    await page.clock.run_for(100)
     await expect(notice).to_be_hidden()
     await expect(field).to_be_focused()
     await expect(detail.locator("#detail-alert")).to_have_text("既存の保存結果")
@@ -337,7 +341,10 @@ async def test_shared_failure_notice_has_one_sentence_and_one_action(screen_harn
 @pytest.mark.asyncio(loop_scope="session")
 async def test_normal_detail_deleted_after_retry_clears_common_notice(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
+    await _observe_screen_requests(page)
     await page.goto(browser_harness.base_url + "/")
+    # 遅れた購読の読み直しが重なると、再取得がその完了を待つ。 pyfltr: allow-comment(判断の理由)
+    await _wait_wi_initial_load(page)
     await page.locator('.entry-select[data-key="awi.md"]').click()
     attempts = 0
 
@@ -347,12 +354,14 @@ async def test_normal_detail_deleted_after_retry_clears_common_notice(browser_ha
         await route.fulfill(status=503 if attempts <= 2 else 404)
 
     await page.route("**/api/entries/awi.md", fail_then_missing)
+    await _pause_clock(page)
     browser_harness.current_state.publish()
     notice = page.locator("#update-status")
     expect = playwright.async_api.expect
-    await _wait_read_retry(lambda: attempts)
+    await _step_read_retry(page, lambda: attempts)
     await expect(notice).to_contain_text("WIの詳細を取得できません。")
     await notice.get_by_role("button", name="再取得").click()
+    await page.clock.run_for(100)
     await expect(notice).to_be_hidden()
     await expect(page.locator("#detail-dialog")).to_be_hidden()
     await expect(page.locator("#operation-notice")).to_contain_text("削除されたため")

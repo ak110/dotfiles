@@ -522,17 +522,16 @@ def _released(lock: pathlib.Path) -> Callable[[], bool | None]:
     return lambda: True if not os.path.lexists(lock) else None
 
 
+def remaining_locks(stderr: str, cwd: pathlib.Path | str | None) -> list[pathlib.Path]:
+    base = pathlib.Path(cwd) if cwd is not None else pathlib.Path.cwd()
+    paths = dict.fromkeys(base / match for match in _LOCK_PATH_PATTERN.findall(stderr))
+    return [path for path in paths if os.path.lexists(path)]
+
+
 def recover_after_failure(
     stderr: str, cwd: pathlib.Path | str | None, *, wait_seconds: float, context: LockContext | None = None
 ) -> Recovery:
-    base = pathlib.Path(cwd) if cwd is not None else pathlib.Path.cwd()
-    candidates: list[pathlib.Path] = []
-    for match in _LOCK_PATH_PATTERN.findall(stderr):
-        candidate = pathlib.Path(match)
-        if not candidate.is_absolute():
-            candidate = base / candidate
-        if candidate not in candidates and os.path.lexists(candidate):
-            candidates.append(candidate)
+    candidates = remaining_locks(stderr, cwd)
     if not candidates:
         return Recovery(False)
     # 作業ツリー内のユーザーのファイル（例: pathspecに指定した`foo.lock`）は、Gitのロックではないため回収しない。

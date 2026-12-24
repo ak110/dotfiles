@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import state
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane
+from agent_toolkit._common import storage_locations
 from agent_toolkit._testing import codex_app_server_support, git_repository, manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
 from agent_toolkit._testing.lane_support import _create_args, settle
@@ -259,6 +260,7 @@ async def _fake_app_server_manager(
     tuple[server_manager.AgentsServerManager, subject.AppServerManager, codex_app_server_support.FakeAppServer]
 ]:
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.05)
+    storage_locations.home().mkdir(parents=True, exist_ok=True)
     fake = codex_app_server_support.install(monkeypatch, tmp_path)
     monkeypatch.setattr(
         _atk_config,

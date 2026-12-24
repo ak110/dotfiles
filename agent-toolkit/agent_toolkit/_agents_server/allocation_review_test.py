@@ -7,7 +7,7 @@ import uuid
 import pytest
 from mcp.types import CallToolResult
 
-from agent_toolkit._agents_server import allocation_review, caller_credentials
+from agent_toolkit._agents_server import allocation_review, caller_credentials, session_errors
 from agent_toolkit._atk import usage_control
 from agent_toolkit._common import agents_db, delegated_session, runtime_environment, usage_allocation
 from agent_toolkit._testing.config_support import _isolate_platformdirs
@@ -39,7 +39,10 @@ def test_every_order_of_starts_ends_and_changes_keeps_one_review(tmp_path):
             value = str(current)
             if event == "起動":
                 expected = running is None and reviewed != value
-                started = store.begin_review(_materials(work=value), str(step), lambda process, live=running: process == live)
+                started = (
+                    store.begin_review(_materials(work=value), str(step), lambda process, live=running: process == live)
+                    is not None
+                )
                 assert started is expected, sequence[: step + 1]
                 if started:
                     running, reviewed = str(step), value
@@ -82,6 +85,32 @@ async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
         result = await allocation_review._run(dispatch)  # noqa: SLF001
     assert [request.name for request in requests] == ["start"]
     assert result.reason == "見直しのstart要求が拒否された: 起動できる候補がない: claude: Claude週次枠の保護（閾値=50%）"
+
+
+@pytest.mark.parametrize("refused_role", ["allocation-review", "allocation-reset-check"])
+@pytest.mark.asyncio
+async def test_review_refused_while_full_is_due_again_without_new_materials(tmp_path, monkeypatch, refused_role):
+    store = usage_allocation.Store(tmp_path, "env", clock=lambda: 0.0)
+    materials = _materials(work="1")
+    monkeypatch.setattr(allocation_review.usage_control, "local_store", lambda: store)
+    monkeypatch.setattr(allocation_review, "_begin", lambda process: store.begin_review(materials, process, lambda _: True))
+    monkeypatch.setattr(allocation_review, "_reset_choice", lambda: ("a", _W, False))
+    monkeypatch.setattr(allocation_review, "_checked", lambda: None)
+    caller = runtime_environment.CallerContext({"HOME": str(tmp_path)}, tmp_path)
+
+    async def dispatch(_context, request):
+        if request.arguments["role"] == refused_role:
+            return CallToolResult(
+                content=[], is_error=True, structured_content={session_errors.START_NOT_CREATED_KEY: session_errors.FULL_STAGE}
+            )
+        store.commit(usage_allocation.Decision(reason="判断"), materials=materials)
+        return CallToolResult(content=[], structured_content={"status": "completed"})
+
+    with runtime_environment.bind(caller):
+        await allocation_review._review("first", dispatch)  # noqa: SLF001
+    state = store.review_state()
+    assert state.process is None and state.failure is None
+    assert store.begin_review(materials, "second", lambda _: True) is not None
 
 
 @pytest.mark.parametrize("role", ["allocation-review", "allocation-reset-check"])
@@ -153,7 +182,7 @@ async def test_reset_check_runs_for_the_first_and_changed_choice_of_a_window(tmp
     async def dispatch(_context, _request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
 
-    monkeypatch.setattr(allocation_review, "_begin", lambda _process: True)
+    monkeypatch.setattr(allocation_review, "_begin", lambda _process: usage_allocation.ReviewState())
     monkeypatch.setattr(allocation_review, "_finish", lambda _process, _failure, _session: None)
     monkeypatch.setattr(allocation_review, "_run", run)
     monkeypatch.setattr(allocation_review, "_reset_choice", lambda: after)
@@ -176,7 +205,7 @@ async def test_failed_reset_check_is_retried_by_the_next_review(tmp_path, monkey
     async def dispatch(_context, _request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
 
-    monkeypatch.setattr(allocation_review, "_begin", lambda _process: True)
+    monkeypatch.setattr(allocation_review, "_begin", lambda _process: usage_allocation.ReviewState())
     monkeypatch.setattr(allocation_review, "_finish", lambda _process, _failure, _session: None)
     monkeypatch.setattr(allocation_review, "_run", run)
     monkeypatch.setattr(allocation_review, "_reset_choice", lambda: ("a", _W, False))
@@ -210,7 +239,7 @@ async def test_reset_check_is_recorded_only_when_the_checker_confirmed_the_windo
     async def dispatch(_context, _request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
 
-    monkeypatch.setattr(allocation_review, "_begin", lambda _process: True)
+    monkeypatch.setattr(allocation_review, "_begin", lambda _process: usage_allocation.ReviewState())
     monkeypatch.setattr(allocation_review, "_finish", lambda _process, _failure, _session: None)
     monkeypatch.setattr(allocation_review, "_run", run)
     monkeypatch.setattr(allocation_review, "_reset_choice", lambda: choice["value"])
@@ -270,7 +299,7 @@ async def test_finished_review_is_discarded_by_its_owner(tmp_path, monkeypatch, 
     owners = {}
     stops = []
     checked = []
-    monkeypatch.setattr(allocation_review, "_begin", lambda _process: True)
+    monkeypatch.setattr(allocation_review, "_begin", lambda _process: usage_allocation.ReviewState())
     monkeypatch.setattr(allocation_review, "_revision", lambda: next(revisions))
     monkeypatch.setattr(allocation_review, "_reset_choice", lambda: choice)
     monkeypatch.setattr(allocation_review, "_checked", lambda: None)

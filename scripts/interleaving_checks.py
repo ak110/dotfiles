@@ -1,5 +1,7 @@
 """毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-full`）は、候補のCIに収まらない全範囲（`audit`）を動かす。
 対象のファイルを足す・改名する・消す変更では、同じ変更でこの一覧を直す。
+そこで`run --full`は、全範囲の重いシナリオを何件かずつ区切って別のpytestで動かし、合間に、待っている別の検査を通す。
+シナリオを足すうちに長くなっても枠を持ち続けないよう、全範囲には区切らない指定を設けない。
 `select`と`audit-names`は依存を入れる前のjobで動くため、標準ライブラリだけを使う。 pyfltr: allow-comment(連動先)
 """
 
@@ -19,7 +21,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 class Run:
     tests: tuple[str, ...]
     variable: tuple[str, str] | None = None
-    heavy_per_section: int | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class SectionedRun(Run):
+    heavy_per_section: int = dataclasses.field(kw_only=True)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -27,7 +33,7 @@ class Check:
     name: str
     targets: tuple[str, ...]
     candidate: tuple[Run, ...]
-    audit: tuple[Run, ...] = ()
+    audit: tuple[SectionedRun, ...] = ()
 
 
 _SERVER = "agent-toolkit/agent_toolkit/_agents_server"
@@ -84,7 +90,7 @@ CHECKS = (
             ),
         ),
         audit=(
-            Run(
+            SectionedRun(
                 (f"{_ATK}/git_sync_interleaving_test.py", f"{_ATK}/loop/message_box_interleaving_test.py"),
                 ("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "all"),
                 heavy_per_section=4,
@@ -168,7 +174,7 @@ CHECKS = (
         ),
         candidate=(Run((f"{_ATK}/loop/supervisor_interleaving_test.py",)),),
         audit=(
-            Run(
+            SectionedRun(
                 (f"{_ATK}/loop/supervisor_interleaving_test.py",),
                 ("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS", "all"),
                 heavy_per_section=1,
@@ -182,6 +188,7 @@ CHECKS = (
             "agent-toolkit/agent_toolkit/_common/agents_db_reads.py",
             "agent-toolkit/agent_toolkit/_common/agents_db_storage.py",
             "agent-toolkit/agent_toolkit/_common/agents_replies.py",
+            f"{_SERVER}/opening_guard.py",
             f"{_SERVER}/runner.py",
             f"{_SERVER}/runner_answers.py",
             f"{_SERVER}/runner_manager.py",
@@ -192,7 +199,13 @@ CHECKS = (
             f"{_SERVER}/runner_interleaving_test.py",
         ),
         candidate=(Run((f"{_SERVER}/runner_interleaving_test.py",)),),
-        audit=(Run((f"{_SERVER}/runner_interleaving_test.py",), ("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "all")),),
+        audit=(
+            SectionedRun(
+                (f"{_SERVER}/runner_interleaving_test.py",),
+                ("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "all"),
+                heavy_per_section=2,
+            ),
+        ),
     ),
 )
 
@@ -260,8 +273,11 @@ def _run(names: list[str], *, full: bool, file: str | None = None) -> int:
                 continue
             print(f"網羅検査: {check.name} {' '.join(tests)}", flush=True)
             environment = {**os.environ, **dict([run.variable] if run.variable else [])}
-            size = run.heavy_per_section
-            if not (_run_sections(tests, environment, size) if size else _pytest(tests, environment).returncode == 0):
+            if isinstance(run, SectionedRun):
+                passed = _run_sections(tests, environment, run.heavy_per_section)
+            else:
+                passed = _pytest(tests, environment).returncode == 0
+            if not passed:
                 failed.append(check.name)
     if failed:
         skills = "、".join(f".claude/skills/{name}-interleavings/SKILL.md" for name in dict.fromkeys(failed))

@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._common import (
+    agents_capacity,
     agents_db,
     agents_db_reads,
     agents_db_storage,
@@ -433,13 +434,16 @@ def test_waiting_reads_no_more_when_ended_agents_pile_up(tmp_path: pathlib.Path)
             assert sorted(row["id"] for row in unsettled) == ["a2-unread", "a2-working"]
             assert [row["id"] for row in agents_db.runnable(connection, 0.0)] == ["a2-working"]
 
+    def admission_once(state_root: pathlib.Path) -> None:
+        assert [row["session_id"] for row in agents_capacity.occupying(state_root)] == ["a2-working"]
+
     read: dict[tuple[str, int], int] = {}
     for count in (50, 5000):
         state_root = tmp_path / str(count)
         _with_ended(state_root, count)
-        for turn in (wait_once, runner_once):
+        for turn in (wait_once, runner_once, admission_once):
             before = _bytes_read()
             turn(state_root)
             read[turn.__name__, count] = _bytes_read() - before
-    for name in ("wait_once", "runner_once"):
+    for name in ("wait_once", "runner_once", "admission_once"):
         assert read[name, 5000] < read[name, 50] * 2, read

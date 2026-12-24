@@ -13,6 +13,7 @@ from contextlib import ExitStack
 from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
 
 from agent_toolkit._agents_server import (
+    admission,
     continuation_wait,
     delegation_ownership,
     logging_config,
@@ -53,6 +54,13 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.wait")
 _POLL_SCHEDULE = ((30.0, 1.0), (120.0, 2.0))
 _POLL_MAX_SECONDS = 5.0
 _LOCK_WAIT_SECONDS = 0.5
+
+_VACANCY_SECONDS = 10.0
+"""1回ごとに全会話の状態を数えるため、結果の確認より長くする。 pyfltr: allow-comment(判断の理由)"""
+_VACANCY_NEXT_ACTION = (
+    "満員で断られていた担当を始められる。その時に始めたい順に、断られるまで続けて頼む。断られたら、もう一度待つ"
+)
+_STILL_FULL_NEXT_ACTION = "満員で断られた起動は、まだ始められない。同じ`atk agents wait`を再発行し、空きを待つ"
 
 
 def _poll_seconds(elapsed: float) -> float:
@@ -196,7 +204,12 @@ def wait_for_result(
         return fail(message, code, next_action=next_action)
     ordered_ids = sorted(origins)
     own_sessions = wait_status.read_sessions(route.own_status_path)
-    if not ordered_ids and not route.runner_targets() and (not route.own_status_path.exists() or own_sessions is not None):
+    if (
+        not ordered_ids
+        and not route.runner_targets()
+        and (not route.own_status_path.exists() or own_sessions is not None)
+        and not route.refused()
+    ):
         if (
             root_resolution is not None
             and root_resolution.root_session_id == route.root_session_id
@@ -270,6 +283,8 @@ class _Route:
         self.writer = writer
         self.recipient = recipient
         self.runner_agent = runner_agent
+        self.asker = runner_agent or recipient
+        self.vacancy_due = 0.0
         self.state_root = state_root
         self.own_status_path = shared_layout.status_directory(root_session_id, state_root) / writer
         self.result_directory = shared_layout.results_directory(root_session_id, state_root)
@@ -291,6 +306,18 @@ class _Route:
             recipient_session_id=self.recipient,
             memo=self.memo,
         )
+
+    def refused(self) -> bool:
+        return admission.refused(self.asker, self.state_root)
+
+    def announce_vacancy(self, now: float) -> bool:
+        if self.asker is None or now < self.vacancy_due:
+            return False
+        self.vacancy_due = now + _VACANCY_SECONDS
+        with admission.vacancy(self.asker, self.state_root) as vacant:
+            if vacant:
+                print(json.dumps({"status": "vacancy", "next_action": _VACANCY_NEXT_ACTION}, ensure_ascii=False), flush=True)
+        return vacant
 
     def runner_targets(self) -> list[str]:
         return runner_wait.targets(self.root_session_id, self.writer, self.recipient, self.state_root, parent=self.runner_agent)
@@ -388,6 +415,7 @@ class _Route:
                     session_registry.resolve(session_id, state_root=self.state_root).phase in session_registry.END_PHASES
                     for session_id in ordered_ids
                 )
+                and not self.refused()
             ):
                 released_interruptions.extend(
                     item
@@ -426,6 +454,9 @@ class _Route:
                 _LOG.info("wait_return reason=collected runner_count=%d", delivered)
                 return WaitExit.COLLECTED
             now = time.monotonic()
+            if self.announce_vacancy(now):
+                _LOG.info("wait_return reason=vacancy asker=%s", self.asker)
+                return WaitExit.COLLECTED
             remaining = deadline - now
             if remaining <= 0:
                 return self.timeout([*ordered_ids, *runner_ids])
@@ -466,7 +497,12 @@ class _Route:
             if elapsed.get(selected) is not None:
                 response["seconds_since_start"] = elapsed[selected]
         running = self.running_sessions(ordered_ids)
-        response["next_action"] = _timeout_next_action(elapsed, running)
+        if self.refused():
+            response["next_action"] = _STILL_FULL_NEXT_ACTION
+            if ordered_ids:
+                response["next_action"] += f"。{_timeout_next_action(elapsed, running)}"
+        else:
+            response["next_action"] = _timeout_next_action(elapsed, running)
         session_listing.add_activity_summary(response, _activity_summary(running.values()))
         awaiting = self.awaiting_replies(ordered_ids)
         print(

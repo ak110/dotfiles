@@ -117,6 +117,10 @@ def children(connection: sqlite3.Connection, parent_id: str, *, unsettled: bool 
     return _places(connection, "parent_id=?", (parent_id,), source=_UNSETTLED if unsettled else _LISTED)
 
 
+def unsettled(connection: sqlite3.Connection) -> list[sqlite3.Row]:
+    return _places(connection, "state<>'closed'", source=_UNSETTLED)
+
+
 def _places(
     connection: sqlite3.Connection, condition: str, values: Iterable[object] = (), *, source: str = _LISTED
 ) -> list[sqlite3.Row]:
@@ -143,7 +147,7 @@ def public_status(
     if selected["state"] == "done" and any(
         request["kind"] == "replace" for request in open_requests(connection, selected["id"])
     ):
-        # 新しい会話が空きを待つ間に、前の会話の終わりを担当の終わりと見せない。 pyfltr: allow-comment(判断の理由)
+        # 新しい会話が始まる前に、前の会話の終わりを担当の終わりと見せない。 pyfltr: allow-comment(判断の理由)
         return "starting"
     return "running" if working(connection, selected) and not live else recorded
 

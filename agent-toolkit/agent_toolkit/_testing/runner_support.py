@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     direct,
     direct_context,
     mcp_tools,
+    opening_guard,
     runner,
     runner_client,
     runner_manager,
@@ -143,6 +144,41 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
     place.release.set()
     for thread in place.threads:
         thread.join()
+
+
+class Hold:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.entered = threading.Event()
+        self.opened = threading.Event()
+        self.opened.set()
+        self.stop: asyncio.Event | None = None
+        for name in ("start", "start_handoff", "send_message"):
+            monkeypatch.setattr(runner_manager.RunnerManager, name, self._held(getattr(runner_manager.RunnerManager, name)))
+
+    def close(self) -> None:
+        self.entered.clear()
+        self.opened.clear()
+
+    def stopped(self) -> bool:
+        return self.stop is not None and self.stop.is_set()
+
+    def _held(self, operation: Any) -> Any:
+        async def held(*args: Any, **options: Any) -> Any:
+            self.stop = opening_guard.STOPPED.get()
+            self.entered.set()
+            while not self.opened.is_set():
+                await asyncio.sleep(0.01)
+            return await operation(*args, **options)
+
+        return held
+
+
+@pytest.fixture(name="hold")
+def _hold(monkeypatch: pytest.MonkeyPatch, place: Place) -> Generator[Hold]:
+    del place
+    hold = Hold(monkeypatch)
+    yield hold
+    hold.opened.set()
 
 
 @contextlib.asynccontextmanager

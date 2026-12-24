@@ -14,8 +14,8 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 if TYPE_CHECKING:
     from agent_toolkit._atk.loop.supervisor_records import LaunchArguments
 
-State = Literal["not_found", "pending", "started", "failed", "unknown"]
-_STATES: frozenset[State] = frozenset({"not_found", "pending", "started", "failed", "unknown"})
+State = Literal["not_found", "pending", "full", "started", "failed", "unknown"]
+_RECORDED: frozenset[State] = frozenset({"not_found", "pending", "started", "failed", "unknown"})
 _QUERY_SECONDS = 60
 
 
@@ -44,6 +44,8 @@ def ensure(supervisor_id: str, key: str, arguments: Callable[[], LaunchArguments
             ["agents", "start-submit", "--arguments-file", str(path)], session_id=supervisor_id, timeout=_QUERY_SECONDS
         )
         current = _status(supervisor_id, rid)
+        if current.state == "not_found" and _full(submitted.stdout):
+            return Launch("full", rid)
         if current.state == "not_found":
             return Launch("failed", rid, detail=f"起動を受け付けなかった: {children.tail(submitted, 400)}")
     return current
@@ -63,8 +65,16 @@ def _status(supervisor_id: str, rid: str) -> Launch:
     return _parse(rid, children.json_output(result))
 
 
+def _full(output: str) -> bool:
+    try:
+        value = json.loads(output)
+    except ValueError:
+        return False
+    return isinstance(value, dict) and value.get("request_status") == "full"
+
+
 def _known_state(value: object) -> TypeGuard[State]:
-    return value in _STATES
+    return value in _RECORDED
 
 
 def _parse(rid: str, value: dict[str, Any]) -> Launch:

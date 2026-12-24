@@ -70,6 +70,15 @@ def test_launch_details_and_query_errors_are_redacted(tmp_path: pathlib.Path, mo
     _clean(str(failed.value))
 
 
+def test_a_launch_refused_while_full_is_not_a_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_atk(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        state = "not_found" if args[1] == "start-status" else "full"
+        return _completed(args[1] == "start-submit", stdout=json.dumps({"request_status": state}))
+
+    monkeypatch.setattr(children, "atk", fake_atk)
+    assert launches.ensure("sup", "audit:0", _no_arguments, tmp_path).state == "full"
+
+
 @pytest.mark.parametrize("failing", ["upstream", "fetch", "gh", "update"])
 def test_distribution_update_reasons_are_redacted(tmp_path: pathlib.Path, failing: str) -> None:
     head = "a" * 40

@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import traceback
 import typing
 from collections.abc import Callable, Generator, Iterable, Mapping
@@ -28,6 +29,7 @@ from agent_toolkit._common import isolated_environment, storage_locations
 from agent_toolkit._git import environment as git_environment_names
 lazy from agent_toolkit._atk import usage_refresh
 lazy from agent_toolkit._atk.managed_temp import auto_sweep
+lazy from agent_toolkit._atk.serve import read_thread
 lazy from agent_toolkit._atk.wi import background_sync
 lazy from agent_toolkit._atk.wi import filenames as wi_filenames
 lazy from agent_toolkit._common import session_activity
@@ -142,6 +144,7 @@ def isolate_development_state(
     with pytest.MonkeyPatch.context() as patch:
         apply_development_state_isolation(tmp_path, patch, _isolated_path_value)
         yield
+        _finish_serve_reads()
         monkeypatch.undo()
 
 
@@ -391,6 +394,15 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
         monkeypatch.undo()
     if refused:
         pytest.fail("\n".join(refused), pytrace=False)
+
+
+def _finish_serve_reads() -> None:
+    """製品は、サーバーを止めても読み取りの途中のスレッドを待たない。
+    先に環境変数を戻すと、残った読み取りが実ホストの記録を読む。 pyfltr: allow-comment(判断の理由)
+    """
+    for thread in threading.enumerate():
+        if thread.name == read_thread.THREAD_NAME:
+            thread.join()
 
 
 def _own_pids() -> list[int]:
