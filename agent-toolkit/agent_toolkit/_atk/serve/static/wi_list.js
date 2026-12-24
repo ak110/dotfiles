@@ -51,7 +51,15 @@ export function endUserListOperation(operation) {
   if (wiState.externalListReloadPending) {
     wiState.externalListReloadPending = false;
     void reloadFromExternalChange();
+  } else if (listRead.target === undefined) {
+    // 操作の始めに中断した取得と再試行を、操作が一覧を読まずに終わった時（移動の失敗など）に引き継ぐ。 pyfltr: allow-comment
+    void loadEntries({showLoading: false});
   }
+}
+
+// 操作が自分で読んだ一覧を表示した時に、その後の読み直しの対象にする。 pyfltr: allow-comment
+export function adoptDisplayedList() {
+  listRead.adopt(buildQuery(wiState.currentPage).toString());
 }
 
 export function isCurrentUserListOperation(operation) {

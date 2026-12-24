@@ -280,6 +280,57 @@ async def test_waiting_move_failure_keeps_input_and_can_be_retried(browser_harne
     assert harness.operations.answer_calls == 0
 
 
+@pytest.mark.parametrize("ending", ["failed", "closed"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_list_failure_recovers_after_an_unfinished_move(browser_harness: _BrowserHarness, ending: str) -> None:
+    harness, page = browser_harness, browser_harness.page
+    first = _question(harness.root, "20200101-000000-001.md")
+    second = _question(harness.root, "20200101-000000-002.md")
+    expect = playwright.async_api.expect
+    warning = page.locator("#update-status")
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{first.name}"]').click()
+    list_reads = detail_reads = 0
+    moving, release = asyncio.Event(), asyncio.Event()
+
+    async def fail_list(route: playwright.async_api.Route) -> None:
+        nonlocal list_reads
+        list_reads += 1
+        # 移動は始めの一覧を読めて、次の項目の取得で終わり方が決まる。  pyfltr: allow-comment
+        if moving.is_set():
+            await route.continue_()
+        else:
+            await route.fulfill(status=503, json={"error": "一時的な失敗"})
+
+    async def hold_detail(route: playwright.async_api.Route) -> None:
+        nonlocal detail_reads
+        detail_reads += 1
+        if ending == "closed":
+            await release.wait()
+        await route.fulfill(status=503, json={"error": "一時的な失敗"})
+
+    await page.route("**/api/entries?*", fail_list)
+    await page.route(f"**/api/entries/{second.name}", hold_detail)
+    third = _question(harness.root, "20200101-000000-003.md")
+    harness.current_state.publish()
+    await _wait_read_retry(lambda: list_reads)
+    await expect(warning).to_contain_text("WI一覧を取得できません")
+    moving.set()
+    await page.locator("#waiting-next-button").click()
+    await _wait_read_retry(lambda: detail_reads, count=1)
+    if ending == "closed":
+        await page.locator("#detail-close-button").click()
+        release.set()
+    await _wait_read_retry(lambda: detail_reads)
+    if ending == "failed":
+        await expect(page.locator("#detail-alert")).to_contain_text("次へ移れませんでした")
+        await page.locator("#detail-close-button").click()
+    await expect(page.locator(f'.entry-select[data-key="{third.name}"]')).to_be_visible()
+    await expect(warning).to_be_hidden()
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_save_failure_and_external_change_keep_current_input(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness

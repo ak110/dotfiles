@@ -6,7 +6,7 @@ import {
   byId, pendingDetailButton, wiState
 } from "./wi_state.js";
 import {
-  applyPagination, beginUserListOperation, endUserListOperation
+  adoptDisplayedList, applyPagination, beginUserListOperation, endUserListOperation
 } from "./wi_list.js";
 import {
   api, deliverOperationFailure, deliverOperationMessage, resolveFailure
@@ -56,6 +56,7 @@ async function waitingNeighbors(filename, direction) {
 function applyWaitingList(payload) {
   wiState.entries = payload.entries;
   applyPagination(payload);
+  adoptDisplayedList();
 }
 
 export async function moveWaiting(direction) {

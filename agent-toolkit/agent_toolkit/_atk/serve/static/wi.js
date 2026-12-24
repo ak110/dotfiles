@@ -82,8 +82,9 @@ async function handleFilterChange({reloadRepos = false, mode = 'search'} = {}) {
   wiState.currentPage = 1;
   wiState.pagination.page = 1;
   if (showKeptList()) {
+    const loaded = loadEntries({showLoading: false});
     endUserListOperation(operation);
-    await loadEntries({showLoading: false});
+    await loaded;
     return;
   }
   try {
