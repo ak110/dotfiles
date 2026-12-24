@@ -150,7 +150,6 @@ def test_prepare_builds_small_case_from_material(tmp_path, capsys, case_id) -> N
     assert f"- 対象リポジトリ: `{worktree}`" in plan_text
     originals = json.loads(pathlib.Path(extra_params["評価用WI原本"]).read_text(encoding="utf-8"))
     assert len(originals) == 1
-    assert "| 補足条件 |" in pathlib.Path(extra_params["review_contract"]).read_text(encoding="utf-8")
     assert prepared["temporary_evidence"] == {"referenced": 0, "missing": []}
     if case_id == "small-recheck-ledger":
         assert _unittest(worktree, "tests.store_test", "tests.cli_test") == 0

@@ -29,7 +29,7 @@ def _generate(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], reques
 @pytest.mark.parametrize(
     ("role", "required", "optional"),
     [
-        ("exec-review", ["レビュー基準", "引き継ぎ記録先"], "review_contract"),
+        ("exec-review", ["レビュー基準", "引き継ぎ記録先"], "WI記録"),
         ("add-wi", ["投入する要求", "引き継ぎ記録先"], "投入経路"),
     ],
 )
@@ -131,7 +131,7 @@ def test_inputs_returns_declared_continuation_inputs(tmp_path: pathlib.Path, cap
         {
             "instruction": "再レビューせよ",
             "required_inputs": ["round"],
-            "optional_inputs": ["対象HEAD", "review_contract", "rewrite_map", "検証結果の返却原本"],
+            "optional_inputs": ["対象HEAD", "WI記録", "rewrite_map", "検証結果の返却原本"],
         }
     ]
     result, guidance = _generate(tmp_path, capsys, {"kind": "inputs", "subagent_md_path": "ui-ux-review"})

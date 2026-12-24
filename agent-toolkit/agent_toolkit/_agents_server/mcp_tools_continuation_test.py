@@ -402,7 +402,7 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
                 {
                     "session_id": started["session_id"],
                     "instruction": "再レビューせよ",
-                    "extra_params": {"round": round_number, "review_contract": str(contract)},
+                    "extra_params": {"round": round_number, "WI記録": str(contract)},
                 },
             )
             assert f"round: {round_number}" in backend.prompts[-1]
@@ -417,9 +417,9 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
         await mcp_tools.send_message(
             started["session_id"],
             instruction="再レビューせよ",
-            extra_params={"round": "6", "review_contract": direct_contract},
+            extra_params={"round": "6", "WI記録": direct_contract},
         )
-        expected = "再レビューせよ\nround: 6\nreview_contract:\n  目的: 必要な入力を保持する\n  \n  対象: 現在の差分"
+        expected = "再レビューせよ\nround: 6\nWI記録:\n  目的: 必要な入力を保持する\n  \n  対象: 現在の差分"
         assert delivery_payload(backend.prompts[-1]) == expected
         await mcp_tools.send_message(started["session_id"], expected.replace("round: 6", "round: 7"))
         assert delivery_payload(backend.prompts[-1]) == expected.replace("round: 6", "round: 7")
@@ -446,7 +446,7 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
         for params in (
             {},
             {"round": "8", "rewrite_map": str(tmp_path / "missing.json")},
-            {"round": "8", "review_contract": str(tmp_path / "missing.yaml") + " 説明"},
+            {"round": "8", "WI記録": str(tmp_path / "missing.yaml") + " 説明"},
             {"round": "8", "対象HEAD": target_head, "検証結果の返却原本": "relative.md"},
             {"round": "8", "対象HEAD": target_head, "検証結果の返却原本": str(tmp_path / "missing.md")},
         ):

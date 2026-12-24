@@ -8,7 +8,7 @@ from agent_toolkit._atk.wi.batch import parse_show_batch
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import display_time
 from agent_toolkit._common import wi_show_attachments as show_attachments
-from agent_toolkit._plan import review_contract
+from agent_toolkit._plan import wi_originals
 from agent_toolkit._testing.atk_support import _make_subprocess_fake
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
@@ -60,7 +60,7 @@ def test_show_output_round_trips_to_the_stored_body(
     entries = parse_show_batch(out)
     assert [entry.raw_text for entry in entries] == [stored]
     if not listing:
-        assert review_contract.normalize_wi_original(out, _NAME) == stored
+        assert wi_originals.normalize_wi_original(out, _NAME) == stored
 
 
 def test_target_branch_label_is_an_entry_heading(
@@ -76,7 +76,7 @@ def test_target_branch_label_is_an_entry_heading(
 
     assert f"### {_NAME} [inbox] target_branch=develop attachments=1" in out.splitlines()
     assert [entry.raw_text for entry in parse_show_batch(out)] == [stored]
-    assert review_contract.normalize_wi_original(out, _NAME) == stored
+    assert wi_originals.normalize_wi_original(out, _NAME) == stored
 
 
 @pytest.mark.parametrize(
@@ -94,7 +94,7 @@ def test_declared_count_mismatch_is_rejected_without_trimming(tail: str) -> None
     with pytest.raises(WebInputError, match="添付の件数"):
         parse_show_batch(text)
     with pytest.raises(ValueError, match="添付の件数"):
-        review_contract.normalize_wi_original(f"## target_repo: github.com/example/foo\n{text}", _NAME)
+        wi_originals.normalize_wi_original(f"## target_repo: github.com/example/foo\n{text}", _NAME)
 
 
 def test_old_output_without_count_keeps_attachment_lines_in_the_body() -> None:
@@ -120,7 +120,7 @@ def test_show_history_is_separate_from_the_original(
     assert "過去の記録" not in out
     assert parse_show_batch(out)[0].raw_text == stored
     if selection == (_NAME,):
-        assert review_contract.normalize_wi_original(out, _NAME) == stored
+        assert wi_originals.normalize_wi_original(out, _NAME) == stored
     expanded = _show(tmp_path, capsys, *selection, "--history")
     assert (
         expanded.index("現在の本文")

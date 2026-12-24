@@ -18,12 +18,12 @@ from agent_toolkit._atk import review_material_history, review_table, trial_work
 from agent_toolkit._atk.managed_temp import cleanup_managed_temp, resources
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._atk.wi import add_reports, headings, sync
+from agent_toolkit._atk.wi import add_reports, sync
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
-from agent_toolkit._plan import related_wis, review_contract
+from agent_toolkit._plan import related_wis
 
 _DESCRIPTION = """レビュー評価セットの事例を準備し、レビュー担当の返却した指摘を期待と照合して採点する。
 
@@ -109,8 +109,7 @@ class _Case:
 
     extra_params: dict[str, str] | None = None
     wi_revisions: dict[str, str] = dataclasses.field(default_factory=dict)
-    # 評価用の資料の保存版。`revision`はprivate-notesの完全OID、`plan`と`contract`はそのcommitでのパス（どちらも省略可）。
-    # `plan`は保存版の計画の代わりにレビュー担当へ渡す評価用の計画、`contract`は自動生成の代わりに渡す確かめた条件表である。
+    # 評価用の計画。`revision`はprivate-notesの完全OID、`plan`はそのcommitでのパス。  pyfltr: allow-comment
     fixtures: dict[str, str] = dataclasses.field(default_factory=dict)
 
     material: _Material | None = None
@@ -202,11 +201,10 @@ def load_cases(path: pathlib.Path | None = None) -> list[_Case]:
                 raise _invalid_input(f"{case.id}: wi_revisionsにはWI名と保存revisionの辞書が必要")
             if (
                 not isinstance(case.fixtures, dict)
-                or not set(case.fixtures) <= {"revision", "plan", "contract"}
+                or (case.fixtures and set(case.fixtures) != {"revision", "plan"})
                 or any(not isinstance(value, str) or not value for value in case.fixtures.values())
-                or (case.fixtures and "revision" not in case.fixtures)
             ):
-                raise _invalid_input(f"{case.id}: fixturesにはrevisionと、planかcontractの保存パスの辞書が必要")
+                raise _invalid_input(f"{case.id}: fixturesにはrevisionと、planの保存パスの辞書が必要")
             if case.material is not None:
                 missing = [
                     name
@@ -308,51 +306,6 @@ def _git(repo: pathlib.Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def _contract_rows(texts: dict[str, str]) -> list[str]:
-    rows: list[str] = []
-    for name, (_count, reflections) in review_contract.condition_requirements(texts).items():
-        text = texts[name]
-        sections = {name for name, _body in headings.h2_sections(text)}
-        items = review_contract.completion_conditions(text)
-        for number, item in items:
-            rows.append(f"| {name} | {number} | 補足条件 | {_cell(item)} | 完成条件 {number} |")
-        for number, passage in enumerate(review_contract.quoted_passages(text), 1):
-            rows.append(f"| {name} | 引用{number} | 原文照合 | {_cell(passage)} | 引用{number} |")
-        if reflections is None:
-            continue
-        last_number = max((number for number, _ in items), default=0)
-        excluded = review_contract.excluded_reflections(text)
-        reflection_items = review_contract.numbered_items(text, "反映内容と反映先")
-        for number, item, _label in reflection_items:
-            if number in excluded:
-                item = f"除外: 本文「採らないもの」により実施しない。{item}"
-            rows.append(f"| {name} | {last_number + number} | 主要完成状態 | {_cell(item)} | {name} 反映内容{number} |")
-        if not reflection_items and "反映内容と反映先" not in sections:
-            rows.append(f"| {name} | {last_number + 1} | 主要完成状態 | {_cell(_opening(text))} | H1と冒頭 |")
-    return rows
-
-
-def _opening(text: str) -> str:
-    lines = text.splitlines()
-    for index, line in enumerate(lines):
-        if line.startswith("# "):
-            paragraph: list[str] = []
-            for following in lines[index + 1 :]:
-                if following.startswith("#"):
-                    break
-                if not following.strip():
-                    if paragraph:
-                        break
-                    continue
-                paragraph.append(following.strip())
-            return " ".join([line[2:].strip(), *paragraph])
-    return ""
-
-
-def _cell(value: str) -> str:
-    return " ".join(value.split()).replace("|", "\\|")
-
-
 def _saved_text(notes: pathlib.Path, revision: str, path: str) -> str:
     if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
         raise _invalid_input(f"保存revisionが不正: {revision!r}。評価セットのrevisionを完全なcommit OIDへ直す")
@@ -401,33 +354,25 @@ _TARGET_REPOSITORY_LINE = re.compile(r"^(- 対象リポジトリ: )`[^`\n]*`", r
 _TEMPORARY_PATH = re.compile(r"/[A-Za-z0-9_./@+-]*/managed-temp/[A-Za-z0-9_./@+-]*[A-Za-z0-9_@+-]")
 
 
-def store(
-    case: _Case, *, private_notes: pathlib.Path, plan: pathlib.Path | None, contract: pathlib.Path | None
-) -> _StoreResult:
-    """評価用の計画と確かめた条件表をprivate-notesへ保存し、事例定義の`fixtures`へ書く値を返す。
+def store(case: _Case, *, private_notes: pathlib.Path, plan: pathlib.Path) -> _StoreResult:
+    """評価用の計画をprivate-notesへ保存し、事例定義の`fixtures`へ書く値を返す。
 
-    AWIと計画の本文を含むため、公開リポジトリには置かない。保持期限のある一時領域にも置かない。
+    計画の本文を含むため、公開リポジトリには置かない。保持期限のある一時領域にも置かない。  pyfltr: allow-comment
     """
     if case.material is not None:
         raise _invalid_input(
             f"{case.id}は合成素材の事例で、保存版を使わない。計画は{case.material.root / case.material.plan}を直接直す"
         )
-    if plan is None and contract is None:
-        raise _invalid_input("--planか--contractの少なくとも一方を指定する")
-    saved: dict[str, str] = {}
     with sync.repo_lock(private_notes):
         sync.ensure_mutation_allowed(private_notes)
         sync.pull(private_notes)
         directory = private_notes / "review-eval" / case.id
         directory.mkdir(parents=True, exist_ok=True)
-        for key, source, name in (("plan", plan, "plan.md"), ("contract", contract, "review-contract.md")):
-            if source is None:
-                continue
-            (directory / name).write_bytes(source.read_bytes())
-            saved[key] = f"review-eval/{case.id}/{name}"
-        sync.commit_and_push(private_notes, f"chore: レビュー評価セットの資料を保存（{case.id}）", list(saved.values()))
+        (directory / "plan.md").write_bytes(plan.read_bytes())
+        saved = f"review-eval/{case.id}/plan.md"
+        sync.commit_and_push(private_notes, f"chore: レビュー評価セットの資料を保存（{case.id}）", [saved])
         revision = _git(private_notes, "rev-parse", "HEAD")
-    return {"case": case.id, "fixtures": {"revision": revision, **saved}}
+    return {"case": case.id, "fixtures": {"revision": revision, "plan": saved}}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -452,7 +397,7 @@ def _saved_inputs(case: _Case, case_dir: pathlib.Path, repos: dict[str, pathlib.
         raise _invalid_input(f"対象リポジトリの指定が必要: --repo {case.repo}=<絶対パス>")
     repo = repos[case.repo]
     plan_text = _saved_text(private_notes, case.revision, f"{case.plan}.md")
-    if "plan" in case.fixtures:
+    if case.fixtures:
         plan_text = _saved_text(private_notes, case.fixtures["revision"], case.fixtures["plan"])
     commits_text = _saved_text(private_notes, case.revision, f"{case.plan}.wi-commits.jsonl")
     names = related_wis.plan_related_wis(plan_text, pathlib.Path(f"{case.plan}.md")) if case.extra_params is None else set()
@@ -469,9 +414,7 @@ def _saved_inputs(case: _Case, case_dir: pathlib.Path, repos: dict[str, pathlib.
         plan_text=plan_text,
         texts=texts,
         retarget_repair=(
-            f"評価セットのfixtures.plan（{case.fixtures['plan']}）を直し、storeで保存し直す"
-            if "plan" in case.fixtures
-            else None
+            f"評価セットのfixtures.plan（{case.fixtures['plan']}）を直し、storeで保存し直す" if case.fixtures else None
         ),
     )
 
@@ -608,7 +551,6 @@ def _prepare_case(
                 next_action=inputs.retarget_repair,
             )
     plan.write_bytes(plan_text.encode("utf-8"))
-    delivered = [plan_text]
     if case.extra_params is not None:
         values = {"plan": str(plan), "base": base_oid, "case_dir": str(case_dir), "worktree": str(worktree)}
         extra_params = {key: value.format(**values) for key, value in case.extra_params.items()}
@@ -627,41 +569,6 @@ def _prepare_case(
         manifest = case_dir / "wi-originals.json"
         manifest.write_text(json.dumps(originals, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         extra_params["評価用WI原本"] = str(manifest)
-        if "contract" in case.fixtures:
-            # 要求の最終形と読み比べて確かめた条件表。自動生成は、後の節で置き換えられた要求を見分けられない。
-            # 出典が指す保存時のWI原本の複製は保持期限で消えるため、今回の準備で書き出した同名の原本へ付け替える。
-            contract_text = _TEMPORARY_PATH.sub(
-                lambda match: originals.get(pathlib.PurePosixPath(match[0]).name, match[0]),
-                _saved_text(private_notes, case.fixtures["revision"], case.fixtures["contract"]),
-            )
-
-            deliver = True
-            repair = f"評価セットのfixtures.contract（{case.fixtures['contract']}）を直し、storeで保存し直して再準備する"
-        else:
-            rows = _contract_rows(texts)
-            deliver = bool(rows)
-            header = [
-                "## 新形式AWIの条件表",
-                "",
-                "| WI | 条件番号 | 区分 | 内容 | 出典 |",
-                "| --- | --- | --- | --- | --- |",
-            ]
-            contract_text = "\n".join([*header, *rows, ""])
-            repair = "scripts/review_eval.pyの条件表生成と評価セットの保存WI原本を直して再準備する"
-        try:
-            review_contract.validate(
-                contract_text,
-                review_contract.condition_requirements(texts),
-                originals=texts,
-                original_paths={name: pathlib.Path(path) for name, path in originals.items()},
-            )
-        except ValueError as error:
-            raise ActionableError(Check.MISTAKE.explain(f"条件表が不完全: {case.id}: {error}"), next_action=repair) from error
-        if deliver:
-            contract = case_dir / "review-contract.md"
-            contract.write_bytes(contract_text.encode("utf-8"))
-            extra_params["review_contract"] = str(contract)
-            delivered.append(contract_text)
     continuation = _prepare_recheck(case, case_dir, extra_params)
     contract_path = case_dir / _WORK_CONTRACT_FILE
     contract_path.write_text(_WORK_CONTRACT, encoding="utf-8")
@@ -683,14 +590,12 @@ def _prepare_case(
                 ),
             ) from error
         raise
-    referenced = sorted(
-        {path for text in delivered for path in _TEMPORARY_PATH.findall(text) if not path.startswith(str(case_dir))}
-    )
+    referenced = sorted({path for path in _TEMPORARY_PATH.findall(plan_text) if not path.startswith(str(case_dir))})
     result: _PrepareResult = {
         "case": case.id,
         "kind": case.kind,
-        # 渡す計画と条件表が参照する一時領域の証拠は保持期限で消える。
-        # 評価を始める前に、欠けた入力を持つ事例を把握できるようにする。
+        # 渡す計画が参照する一時領域の証拠は保持期限で消える。  pyfltr: allow-comment
+        # 評価を始める前に、欠けた入力を持つ事例を把握できるようにする。  pyfltr: allow-comment
         "temporary_evidence": {
             "referenced": len(referenced),
             "missing": [path for path in referenced if not pathlib.Path(path).exists()],
@@ -905,12 +810,9 @@ def main(argv: list[str] | None = None) -> int:
         help="<事例ID>=<絶対パス>（反復指定）。投入前レビューは単一原稿の返却原文、他の役割は指摘管理表を指定する",
     )
     sc.add_argument("--retain-worktree", action="store_true", help="後続参照のため評価worktreeを保持する")
-    st = sub.add_parser(
-        "store", help="評価用の計画と確かめた条件表をprivate-notesへ保存し、事例定義のfixturesへ書く値をJSONで出す"
-    )
+    st = sub.add_parser("store", help="評価用の計画をprivate-notesへ保存し、事例定義のfixturesへ書く値をJSONで出す")
     st.add_argument("--case", required=True, help="対象の事例ID")
-    st.add_argument("--plan", type=pathlib.Path, help="評価用の計画の絶対パス")
-    st.add_argument("--contract", type=pathlib.Path, help="確かめた条件表の絶対パス")
+    st.add_argument("--plan", required=True, type=pathlib.Path, help="評価用の計画の絶対パス")
     st.add_argument("--private-notes", type=pathlib.Path, default=pathlib.Path.home() / "private-notes")
     ch = sub.add_parser(
         "changes",
@@ -941,7 +843,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "store":
             case = _select(cases, [args.case])[0]
-            result = store(case, private_notes=args.private_notes, plan=args.plan, contract=args.contract)
+            result = store(case, private_notes=args.private_notes, plan=args.plan)
             print(json.dumps(result, ensure_ascii=False))
             return 0
         totals = {"detected": 0, "missed": 0, "false_findings": 0, "unclassified": 0}

@@ -134,10 +134,8 @@ async def test_exec_review_without_any_target_is_rejected(tmp_path: pathlib.Path
 
 
 @pytest.mark.asyncio
-async def test_single_awi_exec_review_launches_without_plan_or_review_contract(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """単独AWIの実行レビューが計画・review_contract・指摘管理表なしで起動できることを検証する。  pyfltr: allow-comment"""
+async def test_single_awi_exec_review_launches_without_plan(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """単独AWIの実行レビューが計画・指摘管理表なしで起動できることを検証する。  pyfltr: allow-comment"""
     params = {
         "レビュー基準": "WI",
         "WI記録": _WI_FIRST,

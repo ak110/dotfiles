@@ -161,16 +161,6 @@ _RETIRED_TERMS = (
                 line_exact=f'_AMBIGUOUS_USER_TERM = "{_AMBIGUOUS_USER_TERM}"',
             ),
             _AllowedLocation(
-                "agent-toolkit/agent_toolkit/_plan/review_contract.py",
-                line_exact=(
-                    rf'_LEGACY_QUOTE_LABEL = re.compile(r"(?:{_AMBIGUOUS_USER_TERM}|ユーザー)の発話（統括会話 [^\n]+）[:：]")'
-                ),
-            ),
-            _AllowedLocation(
-                "agent-toolkit/agent_toolkit/_plan/review_contract_test.py",
-                line_exact=f'@pytest.mark.parametrize("label", ["{_AMBIGUOUS_USER_TERM}の発話", "ユーザーの発話"])',
-            ),
-            _AllowedLocation(
                 "agent-toolkit/skills/atk-mode/fixtures/multi-turn/protection_removal_agent/private/comparisons.jsonl",
                 line_substring=(
                     "既存validateの同じ完成条件を根拠に、"
@@ -776,7 +766,6 @@ def test_role_names_absent_outside_allowed_locations() -> None:
         ("docs/guide/example.md", "複数リポジトリを統括する会話は計画名を連結しない。\n", False),
         ("docs/guide/example.md", "作業全体を統括し、配下を起動する。\n", False),
         ("example_test.py", 'rows[0]["判断主体"] = "統括"\n', False),
-        ("agent-toolkit/agent_toolkit/_plan/review_contract.py", 'if "の発話（統括会話 " not in original:\n', False),
         ("scripts/review_eval_materials/session-behavior/rubric.md", "元の場面の統括へ届いた通知\n", False),
         ("docs/development/audit-records-norm-review.md", "巡回の統括の指す範囲\n", False),
     ],
