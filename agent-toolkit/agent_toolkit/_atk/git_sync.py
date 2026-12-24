@@ -82,11 +82,16 @@ def _uninterrupted() -> Generator[None]:
 
 
 class DivergenceError(subprocess.CalledProcessError):
-    """分岐した履歴を1つにできない。`dirty`は未commitの変更が理由で、偽ならrebaseが途中で止まった。  pyfltr: allow-comment"""
+    """分岐した履歴を1つにできない。`dirty`は未commitの変更が理由で、偽ならrebaseが途中で止まった。
 
-    def __init__(self, error: subprocess.CalledProcessError, *, dirty: bool) -> None:
+    `conflicts`は止まった時に競合していたファイルである。ロックを放した後に読むと、別の操作が解いた後の状態を示す。
+    pyfltr: allow-comment
+    """
+
+    def __init__(self, error: subprocess.CalledProcessError, *, dirty: bool, conflicts: tuple[str, ...] = ()) -> None:
         super().__init__(error.returncode, error.cmd, error.output, error.stderr)
         self.dirty = dirty
+        self.conflicts = conflicts
 
 
 def _keep_remote_initial_file(notes: pathlib.Path, filename: str, migration_message: str) -> bool:
@@ -333,7 +338,8 @@ def integrate_upstream(
             raise
         if not _shared_merge.continue_rebase(private_notes, rebasing=is_rebase_in_progress):
             _forward_error_output(error)
-            raise DivergenceError(error, dirty=False) from None
+            conflicts = tuple(_shared_merge.conflicts(private_notes) or ())
+            raise DivergenceError(error, dirty=False, conflicts=conflicts) from None
 
 
 def _is_ancestor(

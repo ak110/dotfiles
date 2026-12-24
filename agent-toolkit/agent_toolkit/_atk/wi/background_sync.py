@@ -16,7 +16,7 @@ from collections.abc import Generator
 
 import filelock
 
-from agent_toolkit._atk import config_shared_merge, detached_commit, git_sync, git_sync_diagnostics, outcome
+from agent_toolkit._atk import detached_commit, git_sync, git_sync_diagnostics, outcome
 from agent_toolkit._atk.wi import restore, sync
 from agent_toolkit._common import display_time, inherited_venv, network_failures, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
@@ -220,17 +220,17 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path, lock: filelock.BaseF
     except git_sync.RebaseInProgressError as error:
         _report(status, "recovery-required", last_fetch=last_fetch, reason=str(error))
     except git_sync.DivergenceError as error:
-        _report(status, "recovery-required", last_fetch=last_fetch, reason=_divergence_reason(notes, error))
+        _report(status, "recovery-required", last_fetch=last_fetch, reason=_divergence_reason(error))
     except subprocess.CalledProcessError as error:
         _record_git_failure(status, error, last_fetch)
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         _report(status, "failed", last_fetch=last_fetch, reason=str(error))
 
 
-def _divergence_reason(notes: pathlib.Path, error: git_sync.DivergenceError) -> str:
+def _divergence_reason(error: git_sync.DivergenceError) -> str:
     if error.dirty:
         return "未保存の変更があるため履歴の分岐を解消できない"
-    names = "、".join(config_shared_merge.conflicts(notes) or ())
+    names = "、".join(error.conflicts)
     return "private-notesのrebaseを完了できない" + (f"（競合: {names}）" if names else "")
 
 
