@@ -12,6 +12,7 @@ from typing import Any
 
 from agent_toolkit import wait_ci
 from agent_toolkit._atk import (
+    commit_ci,
     lane_cleanup,
     lane_merge_preflight,
     lane_publication,
@@ -191,15 +192,19 @@ def _contains(work: pathlib.Path, branch: str, head: str, candidate: str) -> boo
     return not any(line.startswith("+") for line in lane_records.git(work, "cherry", candidate, head).splitlines())
 
 
+def _branch_ci(args: argparse.Namespace, work: pathlib.Path, branch: str, head: str) -> commit_ci.CommitCi:
+    forge, repository = wait_ci_forge._resolve_forge(args.forge, args.repository, work)
+    return commit_ci.query(forge, repository, f"refs/heads/{branch}", head, _CI_QUERY_TIMEOUT)
+
+
 def _ci_in_use(args: argparse.Namespace, work: pathlib.Path, branch: str, head: str) -> str | None:
     try:
-        forge, repository = wait_ci_forge._resolve_forge(args.forge, args.repository, work)
-        runs = wait_ci_forge._default_run_list_fn(forge, repository, f"refs/heads/{branch}", _CI_QUERY_TIMEOUT)(head)
+        ci = _branch_ci(args, work, branch, head)
     except (*_ERRORS, wait_ci_records.RunListError) as error:
         return f"判定不能（CIの状態を照会できない: {error}）"
-    if not runs:
+    if ci.state is commit_ci.State.UNREGISTERED:
         return "判定不能（先端のCIの記録がない）"
-    if any(run["status"] != "completed" for run in runs):
+    if ci.running:
         return "使用中（CIが未完了）"
     return None
 
@@ -210,13 +215,12 @@ def _released_handoff(args: argparse.Namespace, work: pathlib.Path, branch: str,
         return missing
     hint = f"gh run list --branch {branch}"
     try:
-        forge, repo = wait_ci_forge._resolve_forge(args.forge, args.repository, work)
-        runs = wait_ci_forge._default_run_list_fn(forge, repo, f"refs/heads/{branch}", _CI_QUERY_TIMEOUT)(head)
+        ci = _branch_ci(args, work, branch, head)
     except (*_ERRORS, wait_ci_records.RunListError) as error:
         return f"判定不能（CIの照会失敗: {error}。{hint}）"
-    ids = "、".join(str(run.get("databaseId", "?")) for run in runs)
+    ids = "、".join(str(run.get("databaseId", "?")) for run in ci.runs)
     hint = f"CI: {ids or hint}。WI候補は git log -1 --format=%B {head} のWI欄を確認"
-    if not runs or any(run["status"] != "completed" or run.get("conclusion") != "success" for run in runs):
+    if ci.state is not commit_ci.State.SUCCESS:
         return f"{missing}。CI未完了か成功を確認できない。{hint}"
     if not lane_records.is_ancestor(work, head, args.candidate):
         return f"未統合（先端を公開していない）。{hint}"

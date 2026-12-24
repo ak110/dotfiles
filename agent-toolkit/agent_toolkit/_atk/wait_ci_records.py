@@ -9,6 +9,7 @@ import sys
 from collections.abc import Callable
 from typing import Any, Literal, NotRequired, TypedDict
 
+from agent_toolkit._atk import commit_ci
 from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.rejection import Check
@@ -74,9 +75,6 @@ class JobRecord(TypedDict):
 
 
 type Failure = tuple[RunRecord | JobRecord, _failed_tests.FailureKind]
-
-
-RunListFn = Callable[[str], list[RunRecord]]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -340,27 +338,14 @@ def _logs_next_action(
     return [_NEXT_ACTION_SAVED_LOGS, "それ以外の失敗は次で取得する: " + "。".join(fetch)]
 
 
-_GITHUB_EARLY_FAILURE_CONCLUSIONS = frozenset({"failure", "timed_out", "action_required"})
+def _stopped(conclusion: object) -> bool:
+    return commit_ci.conclusion_state(conclusion) in {commit_ci.State.FAILURE, commit_ci.State.HELD}
 
 
-_GITHUB_EARLY_FAILURE_RUN_CONCLUSIONS = _GITHUB_EARLY_FAILURE_CONCLUSIONS | frozenset({"startup_failure", "stale"})
-
-
-def _failures(runs: list[RunRecord], jobs: list[JobRecord], forge: str) -> list[Failure]:
-    failures: list[Failure] = [
-        (run, "run")
-        for run in runs
-        if run.get("status") == "completed" and run.get("conclusion") in _GITHUB_EARLY_FAILURE_RUN_CONCLUSIONS
-    ]
-    for job in jobs:
-        failed = (
-            job.get("status") == "failed" and job.get("allowFailure") is False
-            if forge == "gitlab"
-            else job.get("status") == "completed" and job.get("conclusion") in _GITHUB_EARLY_FAILURE_CONCLUSIONS
-        )
-        if failed:
-            failures.append((job, "job"))
-    return failures
+def _failures(runs: list[RunRecord], jobs: list[JobRecord]) -> list[Failure]:
+    failed_runs = [run for run in runs if run.get("status") == "completed" and _stopped(run.get("conclusion"))]
+    failed_jobs = [job for job in jobs if _stopped(job.get("conclusion")) and not job.get("allowFailure")]
+    return [*((run, "run") for run in failed_runs), *((job, "job") for job in failed_jobs)]
 
 
 def _snapshot_completed(runs: list[RunRecord], jobs: list[JobRecord]) -> bool:
@@ -379,7 +364,7 @@ def _report_new_failures(
     if _snapshot_completed(runs, jobs):
         return None
     new: list[Failure] = []
-    for record, kind in _failures(runs, jobs, forge):
+    for record, kind in _failures(runs, jobs):
         identifier = record.get("databaseId")
         if not isinstance(identifier, int) or isinstance(identifier, bool) or identifier < 0:
             print(f"[wait_ci] 失敗{kind}のdatabaseIdが不正: {identifier!r}", file=sys.stderr)
@@ -402,7 +387,7 @@ def _report_new_failures(
         if save is not None
         else "`--failure-record <記録ファイル>`を付けて呼び直し、以降は同じ引数で残りのjobの終了まで待つ"
     )
-    actions = _logs_next_action(new, saved_logs, repository, forge, known_jobs=_failures(runs, jobs, forge))
+    actions = _logs_next_action(new, saved_logs, repository, forge, known_jobs=_failures(runs, jobs))
     return _finish(EXIT_NEW_FAILURE, "。".join([*actions, resume]))
 
 

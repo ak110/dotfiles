@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-import functools
 import os
 import pathlib
 import re
 import subprocess
 import time
+from collections.abc import Callable
 from typing import Any, Literal, NotRequired, TypedDict
 from urllib.parse import quote, urlsplit
 
-from agent_toolkit._atk import config_settings, wait_ci_unrelated
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wait_ci_records import (
     _GH_JSON_FIELDS,
     _INFERRED_GITLAB_HOST,
@@ -19,9 +19,7 @@ from agent_toolkit._atk.wait_ci_records import (
     RepositoryTarget,
     RunDiscovery,
     RunListError,
-    RunListFn,
     RunRecord,
-    WaitRunListFn,
 )
 from agent_toolkit._common import json_command as _json_command
 from agent_toolkit._common.rejection import Check
@@ -318,7 +316,7 @@ def _gh_wait_suite_runs(
     return RunDiscovery([dict(run) for run in validated.values()], tuple(dict.fromkeys(issues)), pending_registration)
 
 
-def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_unpublished: bool) -> RunDiscovery:
+def gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_unpublished: bool) -> RunDiscovery:
     target = _parse_repository(repository)
     deadline = time.monotonic() + timeout
     if target.project_path.count("/") != 1:
@@ -336,8 +334,6 @@ def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_
         run_id = item.get("databaseId")
         if type(run_id) is not int or run_id <= 0:
             issues.append("gh run list: workflow runのIDを確認できない")
-            continue
-        if item.get("event") in wait_ci_unrelated.GITHUB_EVENTS:
             continue
         candidates.setdefault(run_id, item)
     try:
@@ -366,16 +362,6 @@ def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_
         issues.extend(result.issues)
         pending_registration.extend(result.pending_registration)
     return RunDiscovery(list(candidates.values()), tuple(dict.fromkeys(issues)), tuple(dict.fromkeys(pending_registration)))
-
-
-def _waiting_run_list_fn(
-    forge: str, repository: str, ref: str, subprocess_timeout: float, *, allow_unpublished: bool = False
-) -> WaitRunListFn:
-    if forge == "github":
-        return functools.partial(
-            _gh_wait_runs, repository, ref, timeout=subprocess_timeout, allow_unpublished=allow_unpublished
-        )
-    return _default_run_list_fn(forge, repository, ref, subprocess_timeout)
 
 
 def _gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> list[JobRecord]:
@@ -471,7 +457,14 @@ def _normalize_gitlab_pipeline(pipeline: dict[str, Any]) -> _Pipeline:
     }
 
 
-def _glab_pipeline_list(repository: str, ref: str, sha: str, subprocess_timeout: float) -> list[RunRecord]:
+def _glab_pipeline_list(
+    repository: str,
+    ref: str,
+    sha: str,
+    subprocess_timeout: float,
+    *,
+    select: Callable[[list[RunRecord]], list[RunRecord]] = list,
+) -> list[RunRecord]:
     env = _glab_environment(repository)
     payload = _run_forge_json_command(
         [
@@ -495,7 +488,7 @@ def _glab_pipeline_list(repository: str, ref: str, sha: str, subprocess_timeout:
     )
     if not isinstance(payload, list) or not all(isinstance(item, dict) for item in payload):
         raise RunListError(f"glab ci list returned unexpected JSON shape: {payload!r}")
-    return _glab_expand_pipelines(repository, wait_ci_unrelated.without_scheduled(payload), subprocess_timeout)
+    return _glab_expand_pipelines(repository, select(payload), subprocess_timeout)
 
 
 def _glab_published_pipelines(repository: str, ref: str, sha: str, subprocess_timeout: float) -> list[dict[str, Any]]:
@@ -518,7 +511,7 @@ def _glab_published_pipelines(repository: str, ref: str, sha: str, subprocess_ti
         for item in payload
     ):
         raise RunListError("GitLabの実行一覧が不完全か、公開先ref・SHAと異なります")
-    return wait_ci_unrelated.without_scheduled(payload)
+    return payload
 
 
 def _glab_named_pipeline(
@@ -808,16 +801,6 @@ def _remote_hostnames(project_path: str, cwd: pathlib.Path | None) -> list[str]:
         if remote.hostname is not None and remote.project_path.lower() == project_path.lower():
             hostnames.append(remote.hostname)
     return hostnames
-
-
-def _default_run_list_fn(
-    forge: str,
-    repository: str,
-    ref: str,
-    subprocess_timeout: float,
-) -> RunListFn:
-    fetcher = _glab_pipeline_list if forge == "gitlab" else _gh_run_list
-    return functools.partial(fetcher, repository, ref, subprocess_timeout=subprocess_timeout)
 
 
 def _resolve_sha(revision: str, subprocess_timeout: float) -> str | None:

@@ -13,12 +13,12 @@ import sys
 from collections.abc import Callable, Generator
 from typing import NoReturn
 
+from agent_toolkit._atk import commit_ci
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
 from agent_toolkit._atk.managed_temp import creation as _managed_temp_creation
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError as _ManagedTempError
 from agent_toolkit._atk.wait_ci_forge import (
-    _default_run_list_fn,
     _follow_target,
     _gh_job_list,
     _gh_run_list,
@@ -30,13 +30,9 @@ from agent_toolkit._atk.wait_ci_forge import (
     _resolve_forge,
     _resolve_sha,
     _run_forge_json_command,
-    _waiting_run_list_fn,
 )
 from agent_toolkit._atk.wait_ci_polling import (
     _all_cancelled,
-    _all_success,
-    _discover,
-    _run_ids,
     _wait_for_completion,
     wait_for_ci,
 )
@@ -86,8 +82,6 @@ __all__ = [
     "RunListError",
     "RunRecord",
     "_all_cancelled",
-    "_all_success",
-    "_default_run_list_fn",
     "_follow_target",
     "_gh_job_list",
     "_gh_run_list",
@@ -323,8 +317,8 @@ def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None,
             print(f"[wait_ci] {revision}のcommit解決に失敗（git rev-parse）", file=sys.stderr)
             return _finish(EXIT_GH_ERROR, _NEXT_ACTION_SHA_RESOLUTION)
         try:
-            discover_runs = _waiting_run_list_fn(forge, args.repo, args.ref, args.subprocess_timeout, allow_unpublished=True)
-            discovery = _discover(discover_runs(sha))
+            discover_runs = commit_ci.run_list_fn(forge, args.repo, args.ref, args.subprocess_timeout, allow_unpublished=True)
+            discovery = commit_ci.as_discovery(discover_runs(sha))
             if problems := discovery.issues + discovery.pending_registration:
                 raise RunListError("run候補の取得が不完全: " + "; ".join(problems))
             baseline = CiBaseline(
@@ -333,7 +327,7 @@ def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None,
                 ref=args.ref,
                 source_ref=args.source_ref,
                 sha=sha,
-                run_ids=frozenset(_run_ids(discovery.runs)),
+                run_ids=frozenset(commit_ci.run_ids(discovery.runs)),
                 inferred_from=inferred_from,
             )
             _write_baseline(args.write_baseline, baseline)

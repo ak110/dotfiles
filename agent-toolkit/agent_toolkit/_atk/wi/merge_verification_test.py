@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import wait_ci_forge
+from agent_toolkit._atk import commit_ci, wait_ci_forge
 from agent_toolkit._atk.wait_ci_records import JobRecord
 from agent_toolkit._atk.wi import merge_verification
 from agent_toolkit._common import process_tree
@@ -53,7 +53,7 @@ def test_ci_success_requires_exact_oid_and_execution(monkeypatch, runs, jobs, al
             else []
         )
 
-    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", list_for)
+    monkeypatch.setattr(commit_ci, "run_list_fn", list_for)
     monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: jobs)
     monkeypatch.setattr(wait_ci_forge, "_github_ci_configured", lambda *_args: True)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
@@ -68,7 +68,7 @@ def test_ci_success_requires_exact_oid_and_execution(monkeypatch, runs, jobs, al
 
 @pytest.mark.parametrize("configured", [False, True])
 def test_equivalent_evidence_is_only_for_proven_non_ci_target(tmp_path, monkeypatch, configured):
-    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [])
+    monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [])
     monkeypatch.setattr(wait_ci_forge, "_github_ci_configured", lambda *_args: configured)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
     report = tmp_path / "verify.out"
@@ -130,7 +130,7 @@ def test_does_not_count_unrelated_or_skipped_ci(monkeypatch, workflow, jobs, all
         "event": "push",
         "workflowName": workflow,
     }
-    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [run])
+    monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [run])
     monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: jobs)
     monkeypatch.setattr(wait_ci_forge, "_github_ci_configured", lambda *_args: True)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
@@ -193,7 +193,7 @@ def test_cmd_edit_checks_merge_metadata_before_persisting_it(tmp_path, monkeypat
     def unexpected(*_args):
         pytest.fail("形式が不正なブランチで照会した")
 
-    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", unexpected)
+    monkeypatch.setattr(commit_ci, "run_list_fn", unexpected)
     with pytest.raises(SystemExit) as exit_info:
         atk.main(["wi", "edit", name, "--target-repo", _REPO, "--body-file", str(proposal)], home=tmp_path)
     assert exit_info.value.code != 0
@@ -253,7 +253,7 @@ def test_failed_ci_reports_failed_jobs_and_tests_without_the_full_log(monkeypatc
         requested.append(command)
         return subprocess.CompletedProcess(command, 0, stdout=log.encode(), stderr=b"")
 
-    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [run])
+    monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [run])
     monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: jobs)
     monkeypatch.setattr(process_tree, "run_with_timeout", fake_run)
 
@@ -279,7 +279,7 @@ def test_github_dispatch_cannot_fall_back_to_publication_ci(monkeypatch, status,
         "event": "workflow_dispatch",
         "workflowName": "CI",
     }
-    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [run])
+    monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [run])
     monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: [{"name": "test", "conclusion": "success"}])
 
     def unexpected(*_args):
@@ -305,7 +305,7 @@ def test_github_dispatch_cannot_fall_back_to_publication_ci(monkeypatch, status,
 )
 def test_github_publication_needs_the_selected_workflow(monkeypatch, alternatives, expected):
     body = _body().replace("merge_branch: fix/demo", "merge_branch: fix/demo\ntarget_branch: develop")
-    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [])
+    monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [])
     monkeypatch.setattr(merge_verification, "_github_workflows", lambda sha: alternatives if sha == _COMMIT else None)
     if expected:
         assert "公開工程のCI成功" in (merge_verification.check(body, head=_COMMIT).info or "")
@@ -345,7 +345,7 @@ def test_gitlab_publication_queries_target_ref_at_candidate_oid(monkeypatch, tar
     body = _body().replace(_REPO, "gitlab.example.com/group/project")
     body = body.replace("merge_branch: fix/demo", "merge_branch: fix/demo\ntarget_branch: develop")
     refs = []
-    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [])
+    monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [])
 
     def response(command, *_args, **_kwargs):
         query = parse_qs(urlsplit(command[2]).query)

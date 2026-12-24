@@ -70,9 +70,10 @@ class _Site:
         if ci is None:
             raise RunListError("gh: 接続できない")
         sent = self.published() == self.candidate
+        head = command[command.index("--commit") + 1] if "--commit" in command else ""
         runs = [
             {"databaseId": number, "name": f"ci-{number}", "workflowName": f"ci-{number}", "event": "push", "url": ""}
-            | {"status": status, "conclusion": conclusion, "headSha": self.candidate, "createdAt": "2026-12-18T00:00:00Z"}
+            | {"status": status, "conclusion": conclusion, "headSha": head, "createdAt": "2026-12-18T00:00:00Z"}
             for number, (status, conclusion) in enumerate(ci, 1)
         ]
         return (runs if sent else []) if command[:3] == ["gh", "run", "list"] else [{"total_count": 0, "jobs": []}]

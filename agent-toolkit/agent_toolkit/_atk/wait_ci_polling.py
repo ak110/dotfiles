@@ -5,6 +5,7 @@ import json
 import time
 from collections.abc import Callable
 
+from agent_toolkit._atk import commit_ci
 from agent_toolkit._atk.wait_ci_forge import (
     _follow_target,
     _gh_job_list,
@@ -15,7 +16,6 @@ from agent_toolkit._atk.wait_ci_forge import (
     _glab_named_pipeline,
     _glab_published_pipelines,
     _parse_repository,
-    _waiting_run_list_fn,
 )
 from agent_toolkit._atk.wait_ci_records import (
     _MAX_CONSECUTIVE_SNAPSHOT_FAILURES,
@@ -36,11 +36,9 @@ from agent_toolkit._atk.wait_ci_records import (
     FollowTargetFn,
     JobListFn,
     JobRecord,
-    RunDiscovery,
     RunListError,
     RunRecord,
     WaitRunListFn,
-    _all_completed,
     _emit_cancelled_jobs,
     _emit_failures,
     _emit_summary,
@@ -61,10 +59,6 @@ def _snapshot_jobs(runs: list[RunRecord], job_list_fn: JobListFn) -> list[JobRec
     return [{**job, "runId": run["databaseId"]} for run in runs for job in job_list_fn(run)]
 
 
-def _discover(result: list[RunRecord] | RunDiscovery) -> RunDiscovery:
-    return result if isinstance(result, RunDiscovery) else RunDiscovery(result)
-
-
 def _fetch_snapshot(
     sha: str,
     run_list_fn: WaitRunListFn,
@@ -72,13 +66,9 @@ def _fetch_snapshot(
     expected_ids: set[int] | None = None,
     excluded_ids: frozenset[int] = frozenset(),
 ) -> _WaitSnapshot:
-    discovery = _discover(run_list_fn(sha))
-    candidates = discovery.runs
-    _run_ids(candidates)
-    superseded_ids = _superseded_cancelled_ids(candidates)
-    new_runs = [
-        run for run in candidates if run["databaseId"] not in excluded_ids and not _is_excluded_run(run, superseded_ids)
-    ]
+    discovery = commit_ci.as_discovery(run_list_fn(sha))
+    superseded_ids = commit_ci.superseded_ids(discovery.runs)
+    new_runs = [run for run in commit_ci.counted(discovery.runs) if run["databaseId"] not in excluded_ids]
     runs = new_runs if expected_ids is None else [run for run in new_runs if run["databaseId"] in expected_ids]
     return runs, _snapshot_jobs(runs, job_list_fn), superseded_ids, discovery.issues, discovery.pending_registration
 
@@ -90,16 +80,13 @@ def _fetch_follow_snapshot(
     expected_ids: set[int] | None = None,
     excluded_ids: frozenset[int] = frozenset(),
 ) -> _WaitSnapshot:
-    discoveries = [_discover(run_list_fn(follow_sha)) for follow_sha in sorted(follow_shas)]
+    discoveries = [commit_ci.as_discovery(run_list_fn(follow_sha)) for follow_sha in sorted(follow_shas)]
     candidates = [run for discovery in discoveries for run in discovery.runs]
-    _run_ids(candidates)
-    superseded_ids = _superseded_cancelled_ids(candidates) | _replaced_by_later_commit_ids(candidates)
+    superseded_ids = commit_ci.superseded_ids(candidates, later_commits=True)
     new_runs = [
         run
-        for run in candidates
-        if run.get("headSha") in follow_shas
-        and run["databaseId"] not in excluded_ids
-        and not _is_excluded_run(run, superseded_ids)
+        for run in commit_ci.counted(candidates, later_commits=True)
+        if run.get("headSha") in follow_shas and run["databaseId"] not in excluded_ids
     ]
     runs = new_runs if expected_ids is None else [run for run in new_runs if run["databaseId"] in expected_ids]
     return (
@@ -111,85 +98,8 @@ def _fetch_follow_snapshot(
     )
 
 
-def _is_excluded_run(run: RunRecord, superseded_ids: set[int]) -> bool:
-    return _is_dynamic_dependabot_run(run) or run["databaseId"] in superseded_ids
-
-
-def _is_dynamic_dependabot_run(run: RunRecord) -> bool:
-    return run.get("event") == "dynamic" and run.get("workflowName") == "Dependabot Updates"
-
-
-def _supersede_key(run: RunRecord) -> tuple[str, str] | None:
-    workflow_name = run.get("workflowName")
-    head_sha = run.get("headSha")
-    if not isinstance(workflow_name, str) or not workflow_name:
-        return None
-    if not isinstance(head_sha, str) or not head_sha:
-        return None
-    return workflow_name, head_sha
-
-
-def _superseded_cancelled_ids(runs: list[RunRecord]) -> set[int]:
-    """GitHubは同じworkflow・同じcommitへ複数のrunを登録することがあり、workflowの`concurrency`設定により先に登録された
-    runが`cancelled`で打ち切られる。
-    GitHubの`databaseId`は登録順に増加するため、登録時刻を別途取得せずに先行・後続を決められる。
-    pyfltr: allow-comment(外部制約)
-    """
-    latest_ids: dict[tuple[str, str], int] = {}
-    for run in runs:
-        key = _supersede_key(run)
-        if key is not None:
-            latest_ids[key] = max(latest_ids.get(key, run["databaseId"]), run["databaseId"])
-    superseded: set[int] = set()
-    for run in runs:
-        key = _supersede_key(run)
-        if key is not None and run.get("conclusion") == "cancelled" and run["databaseId"] < latest_ids[key]:
-            superseded.add(run["databaseId"])
-    return superseded
-
-
-def _replaced_by_later_commit_ids(runs: list[RunRecord]) -> set[int]:
-    """GitLabの子パイプラインは起動元で親を区別できないため、取り消された親と一緒に外す。
-    pyfltr: allow-comment(外部制約)
-    """
-    groups: dict[tuple[object, object], list[RunRecord]] = {}
-    for run in runs:
-        workflow_name = run.get("workflowName")
-        if workflow_name or "downstreamPipelineIds" in run:
-            groups.setdefault((workflow_name, run.get("event")), []).append(run)
-    replaced: set[int] = set()
-    for group in groups.values():
-        latest = max(group, key=lambda run: run["databaseId"])
-        for run in group:
-            if run.get("conclusion") == "cancelled" and run.get("headSha") != latest.get("headSha"):
-                replaced |= {run["databaseId"], *run.get("downstreamPipelineIds", ())}
-    return {run["databaseId"] for run in runs if run["databaseId"] in replaced and run.get("conclusion") == "cancelled"}
-
-
-def _run_ids(runs: list[RunRecord]) -> set[int]:
-    identifiers: set[int] = set()
-    for run in runs:
-        run_id = run.get("databaseId")
-        if not isinstance(run_id, int) or isinstance(run_id, bool):
-            raise RunListError(f"CI run databaseId is invalid: {run_id!r}")
-        identifiers.add(run_id)
-    return identifiers
-
-
-def _all_success(runs: list[RunRecord]) -> bool:
-    return _all_completed(runs) and all(r.get("conclusion") == "success" for r in runs)
-
-
 def _all_cancelled(runs: list[RunRecord]) -> bool:
-    return _all_completed(runs) and all(r.get("conclusion") == "cancelled" for r in runs)
-
-
-def _cancelled_without_failure(runs: list[RunRecord]) -> bool:
-    return (
-        _all_completed(runs)
-        and not _all_success(runs)
-        and all(run.get("conclusion") in {"success", "cancelled"} for run in runs)
-    )
+    return bool(runs) and all(commit_ci.run_state(run) is commit_ci.State.CANCELLED for run in runs)
 
 
 def _wait_for_completion(
@@ -225,7 +135,7 @@ def _wait_for_completion(
             sleep_fn(poll_interval)
             continue
         elapsed = now_fn() - start
-        if added := _run_ids(candidates) - expected_ids:
+        if added := commit_ci.run_ids(candidates) - expected_ids:
             _print(elapsed, f"追加登録されたrunを待機対象へ追加（{len(added)}件）")
             expected_ids |= added
         runs = select_fn(candidates)
@@ -253,16 +163,17 @@ def _wait_for_completion(
             return early, runs, elapsed
         if _snapshot_completed(runs, jobs):
             _emit_summary(runs)
-            failures = _failures(runs, jobs, forge)
+            failures = _failures(runs, jobs)
             saved_logs = _emit_failures(failures, forge)
-            if _all_success(runs):
+            state = commit_ci.judge(runs)
+            if state is commit_ci.State.SUCCESS:
                 return _finish(EXIT_SUCCESS, _NEXT_ACTION_SUCCESS), runs, elapsed
 
-            only_cancelled = _cancelled_without_failure(runs) if follow_mode else _all_cancelled(runs)
+            only_cancelled = state is commit_ci.State.CANCELLED if follow_mode else _all_cancelled(runs)
             if not only_cancelled or not follow_cancelled:
                 _emit_cancelled_jobs(runs, jobs, forge, repository)
             if not only_cancelled or (follow_mode and not follow_cancelled):
-                failed_run = next(run for run in runs if run.get("conclusion") != "success")
+                failed_run = next(run for run in runs if commit_ci.run_state(run) is not commit_ci.State.SUCCESS)
                 actions = _logs_next_action(failures, saved_logs, repository, forge, known_jobs=failures)
                 if not any(kind == "run" and record is failed_run for record, kind in failures) and not any(
                     kind == "job" and record.get("runId") == failed_run.get("databaseId") for record, kind in failures
@@ -315,7 +226,7 @@ def wait_for_ci(
         follow_cancelled = False
         registration_grace = 0
     elif run_list_fn is None:
-        run_list_fn = _waiting_run_list_fn(forge, repository, ref, subprocess_timeout)
+        run_list_fn = commit_ci.run_list_fn(forge, repository, ref, subprocess_timeout)
     if job_list_fn is None:
         job_fetcher = _glab_job_list if forge == "gitlab" else _gh_job_list
         job_list_fn = functools.partial(job_fetcher, repository, subprocess_timeout=subprocess_timeout)
@@ -328,7 +239,9 @@ def wait_for_ci(
         errors = _gitlab_ci_exclusion(repository, sha, ref, subprocess_timeout)
         if errors is not None:
             try:
-                listed = _glab_published_pipelines(repository, ref, sha, subprocess_timeout)
+                listed = commit_ci.related(
+                    _glab_published_pipelines(repository, ref, sha, subprocess_timeout), forge, key="source"
+                )
             except RunListError as exc:
                 _print(0.0, f"GitLabの監視対象の照会に失敗: {exc}")
                 return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc))
@@ -340,7 +253,7 @@ def wait_for_ci(
 
             def list_excluded_ref_pipelines(selected: str) -> list[RunRecord]:
                 pipelines = _glab_published_pipelines(repository, ref, selected, subprocess_timeout)
-                roots = [item for item in pipelines if item["id"] not in baseline_ids]
+                roots = [item for item in commit_ci.related(pipelines, forge, key="source") if item["id"] not in baseline_ids]
                 return _glab_expand_pipelines(repository, roots, subprocess_timeout)
 
             run_list_fn = list_excluded_ref_pipelines
@@ -367,7 +280,7 @@ def wait_for_ci(
                 sha, run_list_fn, job_list_fn, excluded_ids=baseline_ids
             )
             expected_ids -= superseded_ids
-            expected_ids |= _run_ids(runs)
+            expected_ids |= commit_ci.run_ids(runs)
             early = _report_new_failures(runs, jobs, forge, repository, reported, save_failures)
             if early is not None:
                 return early
@@ -493,7 +406,7 @@ def _follow_cancelled(
                     excluded_ids=excluded_ids,
                 )
                 expected_ids.difference_update(superseded_ids)
-                expected_ids.update(_run_ids(candidates))
+                expected_ids.update(commit_ci.run_ids(candidates))
                 early = _report_new_failures(candidates, jobs, forge, repository, reported, save)
                 if early is not None:
                     return early
@@ -564,7 +477,7 @@ def _follow_cancelled(
             reported=reported,
             save=save,
         )
-        if not may_continue or result != EXIT_CI_FAILED or not _cancelled_without_failure(runs):
+        if not may_continue or result != EXIT_CI_FAILED or commit_ci.judge(runs) is not commit_ci.State.CANCELLED:
             return result
         grace_start = now_fn()
         _print(grace_start - start, f"後続runも取り消された。置き換えたcommitを登録猶予{registration_grace:.0f}秒の間確かめる")

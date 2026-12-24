@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import wait_ci_forge, wait_ci_polling
+from agent_toolkit._atk import commit_ci, wait_ci_forge, wait_ci_polling
 from agent_toolkit._testing.wait_ci_support import (
     _follow_target,
     _git_repository,
@@ -597,7 +597,7 @@ class TestFollowFromPushDestination:
             base_sha: [_run(conclusion="cancelled", db_id=1, head_sha=base_sha)],
             merge_sha: [_run(conclusion=follow_conclusion, db_id=2, head_sha=merge_sha)],
         }
-        monkeypatch.setattr(wait_ci_polling, "_waiting_run_list_fn", lambda *_a, **_k: lambda sha: runs.get(sha, []))
+        monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_a, **_k: lambda sha: runs.get(sha, []))
         monkeypatch.setattr(wait_ci_polling, "_github_ci_configured", lambda *_a: True)
         monkeypatch.setattr(wait_ci_polling, "_gh_job_list", lambda *_a, **_k: [])
         calls: list[str] = []

@@ -10,7 +10,7 @@ from unittest import mock
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import config_settings, wait_ci_forge, wait_ci_polling
+from agent_toolkit._atk import commit_ci, config_settings, wait_ci_forge
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._testing import git_repository as _git_repository_support
 from agent_toolkit._testing.config_support import _isolate_platformdirs
@@ -127,7 +127,7 @@ class TestMainEntrypoint:
         repository, commit_sha = git_repository
         baseline = tmp_path / f"{source_ref}.json"
         monkeypatch.chdir(repository)
-        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
+        monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
 
         result = wait_ci.main(
             [
@@ -162,7 +162,7 @@ class TestMainEntrypoint:
             calls.append(sha)
             return []
 
-        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: list_runs)
+        monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args, **_kwargs: list_runs)
         args = [
             "--write-baseline",
             str(baseline),
@@ -205,7 +205,7 @@ class TestMainEntrypoint:
         monkeypatch.chdir(repository)
         baseline = tmp_path / "baseline.json"
         _git_repository_support.run_git(repository, "remote", "set-url", "--push", "upstream", f"{push_url}/owner/repository")
-        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
+        monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
         assert (
             wait_ci.main(
                 [
@@ -238,7 +238,7 @@ class TestMainEntrypoint:
         for name in ("GITLAB_HOST", "GITLAB_URI", "GL_HOST", "GITLAB_API_HOST"):
             monkeypatch.delenv(name, raising=False)
         monkeypatch.setenv(host_variable, "gitlab.example")
-        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
+        monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
         result = wait_ci.main(
             [
                 "--write-baseline",
@@ -265,7 +265,7 @@ class TestMainEntrypoint:
             repository, "remote", "set-url", "--push", "upstream", "https://gitlab.example/owner/repository"
         )
         monkeypatch.setenv("GITLAB_API_HOST", "gitlab.example:9443")
-        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: pytest.fail("接続先の比較前に照会した"))
+        monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args, **_kwargs: pytest.fail("接続先の比較前に照会した"))
         result = wait_ci.main(
             [
                 "--write-baseline",
@@ -289,7 +289,7 @@ class TestMainEntrypoint:
         repository, _commit_sha = git_repository
         baseline = tmp_path / "baseline.json"
         monkeypatch.chdir(repository)
-        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
+        monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
 
         result = wait_ci.main(
             [
@@ -315,7 +315,7 @@ class TestMainEntrypoint:
         repository, baseline_sha = git_repository
         baseline = tmp_path / "baseline.json"
         monkeypatch.chdir(repository)
-        monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
+        monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args, **_kwargs: lambda _sha: [])
         write_args = [
             "--write-baseline",
             str(baseline),
@@ -415,7 +415,7 @@ class TestBaselineOnlyAndUsageErrors:
                 return mock.Mock(stdout=b"[]", returncode=0, stderr=b"")
             raise AssertionError(cmd)
 
-        monkeypatch.setattr(wait_ci_polling, "_waiting_run_list_fn", fake_run_list_fn)
+        monkeypatch.setattr(commit_ci, "run_list_fn", fake_run_list_fn)
         with mock.patch("subprocess.run", side_effect=fake_run):
             result = wait_ci.main(["--baseline", str(baseline), "--registration-grace", "0", "--timeout", "5"])
         assert result == wait_ci.EXIT_SUCCESS

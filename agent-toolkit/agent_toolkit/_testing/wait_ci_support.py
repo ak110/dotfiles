@@ -35,9 +35,6 @@ _follow_target = wait_ci._follow_target
 _all_cancelled = wait_ci._all_cancelled
 
 
-_all_success = wait_ci._all_success
-
-
 _github_ci_configured = wait_ci._github_ci_configured
 
 

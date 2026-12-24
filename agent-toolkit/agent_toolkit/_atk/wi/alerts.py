@@ -17,6 +17,7 @@ import urllib.parse
 from collections.abc import Callable, Collection, Iterator
 from typing import Any
 
+from agent_toolkit._atk import commit_ci, wait_ci_forge
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import wait_ci_failed_tests as _wait_ci_failed_tests
 from agent_toolkit._atk.wi import add as _add
@@ -38,7 +39,6 @@ from agent_toolkit._git import remote as _git_remote
 GH_SUBPROCESS_TIMEOUT = 30.0
 _GLAB_SUBPROCESS_TIMEOUT = 30.0
 _GIT_SUBPROCESS_TIMEOUT = 10.0
-_FAILURE_CONCLUSIONS = frozenset({"failure", "timed_out", "startup_failure"})
 _PROMOTION_DAYS = 7
 _API_PAGE = 100
 _DIAGNOSTIC_JOBS = 3
@@ -118,6 +118,14 @@ class RunContext:
             "失敗の原因がブランチHEADに残るか判定する。原因が残らない場合は、原因をなくしたcommitを記録して完了とし、"
             "追加の変更や後続の実行を要しない。"
         )
+
+
+def _failed(record: dict) -> bool:
+    return commit_ci.conclusion_state(record.get("conclusion")) is commit_ci.State.FAILURE
+
+
+def _pipeline_state(pipeline: dict) -> commit_ci.State:
+    return commit_ci.run_state(dict(wait_ci_forge._normalize_gitlab_pipeline(pipeline)))
 
 
 def _run_context(created_at: str, sha: str, repo: str, branch: str, head_fn: HeadFn) -> RunContext:
@@ -254,13 +262,13 @@ def _github_failure_diagnostics(repo: str, run_id: str) -> str:
         failed = [
             job
             for job in payload.get("jobs") or []
-            if isinstance(job, dict) and job.get("conclusion") in _FAILURE_CONCLUSIONS and job.get("databaseId") is not None
+            if isinstance(job, dict) and _failed(job) and job.get("databaseId") is not None
         ]
     except AlertCollectError as exc:
         return _unavailable_diagnostics(exc)
 
     def job_entry(job: dict) -> tuple[str, str, Callable[[], str]]:
-        steps = [str(step.get("name")) for step in job.get("steps") or [] if step.get("conclusion") in _FAILURE_CONCLUSIONS]
+        steps = [str(step.get("name")) for step in job.get("steps") or [] if _failed(step)]
         summary = f"{job.get('conclusion')}。失敗したstep: {', '.join(steps) or '不明'}"
         command = list(_forge_cli.failure_log_commands("github", repo, str(job["databaseId"]), job=True)[0])
         return (
@@ -351,13 +359,13 @@ def _github_run_alerts(repo: str, runs: list[tuple[str, dict]], head_fn: HeadFn)
         if not isinstance(name, str):
             continue
         trigger = (name, run.get("event"))
-        if trigger in latest_by_trigger or run.get("status") != "completed":
+        if trigger in latest_by_trigger or commit_ci.run_state(run) not in commit_ci.CONCLUSIVE:
             continue
         latest_by_trigger[trigger] = (branch, run)
     alerts: list[Alert] = []
     context_by_branch: dict[str, RunContext] = {}
     for (name, _event), (branch, run) in latest_by_trigger.items():
-        if run.get("conclusion") not in _FAILURE_CONCLUSIONS:
+        if not _failed(run):
             continue
         run_id = run.get("databaseId")
         if run_id is None:
@@ -415,10 +423,10 @@ def _run_glab_ci_list(repo: str, ref: str) -> list[dict]:
 def collect_gitlab_ci_failures(
     repo: str, branch: str, *, ci_list_fn: GlabCiListFn = _run_glab_ci_list, head_fn: HeadFn | None = None
 ) -> list[Alert]:
-    pipelines = ci_list_fn(repo, branch)
-    if not pipelines or pipelines[0].get("status") != "failed" or pipelines[0].get("id") is None:
+    pipelines = commit_ci.related(ci_list_fn(repo, branch), "gitlab", key="source")
+    pipeline = next((item for item in pipelines if _pipeline_state(item) in commit_ci.CONCLUSIVE), None)
+    if pipeline is None or _pipeline_state(pipeline) is not commit_ci.State.FAILURE or pipeline.get("id") is None:
         return []
-    pipeline = pipelines[0]
     context = _run_context(
         str(pipeline.get("created_at", "")), str(pipeline.get("sha", "")), repo, branch, head_fn or _gitlab_head
     )
@@ -485,7 +493,9 @@ def collect_gitlab_schedule_failures(
             continue
         detail = api_fn(api_target, f"{project}/{schedule['id']}")
         pipeline = detail.get("last_pipeline") if isinstance(detail, dict) else None
-        if not isinstance(pipeline, dict) or pipeline.get("status") != "failed" or pipeline.get("id") is None:
+        if not isinstance(pipeline, dict) or pipeline.get("id") is None:
+            continue
+        if _pipeline_state(pipeline) is not commit_ci.State.FAILURE:
             continue
         ref = str(pipeline.get("ref") or schedule.get("ref") or "")
         description = schedule.get("description") or schedule["id"]
