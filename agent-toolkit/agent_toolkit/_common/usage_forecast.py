@@ -224,14 +224,6 @@ def same_window(first: float, second: float) -> bool:
     return abs(first - second) <= SAME_WINDOW_SECONDS
 
 
-def reset_mark(resets_at: float) -> int:
-    """解除予定を`same_window`の幅で丸めた値。並べて比べられない、版やダイジェストの材料に使う。  pyfltr: allow-comment
-
-    丸めの境目をまたぐ揺れだけは別の値になる。窓の切り替わりは幅より大きくずれるため、必ず別の値になる。
-    """
-    return round(resets_at / SAME_WINDOW_SECONDS)
-
-
 def codex_weekly_window(
     observed: Mapping[str, Any],
     profile: Mapping[str, Any],

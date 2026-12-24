@@ -145,6 +145,22 @@ SCANS: dict[str, dict[str, Scan]] = {
         "source": Scan(names=("*_test.py", "*_test_helpers.py", "conftest.py"), mode="tracked"),
         "testing": Scan((f"{_TOOLKIT}/_testing",), ("*.py",), ("*_test.py",), mode="tracked"),
     },
+    "agent-toolkit/unused_definition_invariant_test.py": {
+        "definitions": Scan(
+            (_TOOLKIT, "pytools"),
+            ("*.py",),
+            ("*_test.py", "conftest.py", "*_test_helpers.py", "*_test_support.py"),
+            ("_testing",),
+            mode="tracked-and-untracked",
+        ),
+        "source": Scan(
+            ("",),
+            ("*.py", "*.toml", "*.json", "*.yaml", "*.yml", "*.tmpl", "*.sh", "*.ps1", "*.cmd", "*.ts", "*.tsx", "*.js"),
+            ("*_test.py", "conftest.py", "*_test_helpers.py", "*_test_support.py", "*.test.ts", "*.test.tsx"),
+            ("_testing", "review_eval_materials"),
+            mode="tracked",
+        ),
+    },
     "agent-toolkit/subprocess_encoding_invariant_test.py": {
         "source": _python(_TOOLKIT, "agent-toolkit/scripts", "agent-toolkit/skills", excluded_directories=("tests",)),
     },
