@@ -26,7 +26,10 @@
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_drain_stops_the_run_after_the_work_and_the_next_run_starts_normally",
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundary",
-        "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_a_new_distribution_restarts_the_supervisor_through_the_launcher"
+        "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_a_new_distribution_restarts_the_supervisor_through_the_launcher",
+        "agent-toolkit/agent_toolkit/_atk/loop/process_loop_real_test.py::test_worker_end_and_tell_reach_the_orchestrator_through_real_processes",
+        "agent-toolkit/agent_toolkit/_atk/loop/runner_operations_test.py::test_supervisor_reads_the_ended_orchestrator_then_wakes_it",
+        "agent-toolkit/agent_toolkit/_atk/loop/runner_test.py::test_a_new_published_distribution_restarts_through_its_launcher"
       ],
       "formal_verification": []
     },
@@ -58,7 +61,8 @@
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_run_removes_the_legacy_records_and_keeps_the_current_ones",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit_test.py::test_audit_findings_reach_the_orchestrator_and_the_next_audit",
         "agent-toolkit/agent_toolkit/atk_commands_test.py::test_tell_reaches_the_shared_box_only_from_a_user_conversation",
-        "agent-toolkit/agent_toolkit/_atk/loop/message_box_test.py::test_a_message_from_another_host_reaches_exactly_one_of_two_supervisors"
+        "agent-toolkit/agent_toolkit/_atk/loop/message_box_test.py::test_a_message_from_another_host_reaches_exactly_one_of_two_supervisors",
+        "agent-toolkit/agent_toolkit/_atk/loop/process_loop_real_test.py::test_worker_end_and_tell_reach_the_orchestrator_through_real_processes"
       ],
       "formal_verification": [
         "process-loop-supervisor-interleavings"
@@ -120,7 +124,9 @@
         "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_start_processing_writes_an_owner_without_deadline",
         "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_holder_loses_when_the_item_is_reclaimed_between_check_and_push",
         "agent-toolkit/agent_toolkit/_atk/wi/merge_verification_test.py::test_cmd_edit_checks_merge_metadata_before_persisting_it",
-        "agent-toolkit/agent_toolkit/_atk/wi/transfer_commands_test.py::test_transfer_commands_select_only_the_listed_repositories"
+        "agent-toolkit/agent_toolkit/_atk/wi/transfer_commands_test.py::test_transfer_commands_select_only_the_listed_repositories",
+        "agent-toolkit/agent_toolkit/_atk/wi/lease_release_race_test.py::test_release_loses_to_a_concurrent_progress_note",
+        "agent-toolkit/agent_toolkit/_atk/wi/merge_verification_test.py::test_ci_success_requires_exact_oid_and_execution"
       ],
       "formal_verification": [
         "git-sync-interleavings"
@@ -139,7 +145,8 @@
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/serve/process_loop_remote_test.py::test_transcript_comes_from_the_host_where_the_supervisor_runs",
-        "agent-toolkit/agent_toolkit/_atk/serve/process_loop_transcript_test.py::test_api_returns_pages_and_supervisor_state"
+        "agent-toolkit/agent_toolkit/_atk/serve/process_loop_transcript_test.py::test_api_returns_pages_and_supervisor_state",
+        "agent-toolkit/agent_toolkit/_atk/serve/process_loop_remote_test.py::test_transcript_pages_are_read_through_the_resident_helper"
       ],
       "formal_verification": []
     },
@@ -158,6 +165,7 @@
       "tests": [
         "bin/update_dotfiles_launcher_test.py::test_prune_invokes_post_apply_after_successful_update",
         "libexec/update_dotfiles_test.py::TestFiveStepsInOrder::test_all_steps_succeed",
+        "libexec/update_dotfiles_test.py::TestFiveStepsInOrder::test_installed_chezmoi_accepts_every_argument",
         "pytools/post_apply_integration_test.py::test_normal_main_reports_failure_and_runs_successor"
       ],
       "formal_verification": []
@@ -178,7 +186,8 @@
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/git_sync_test.py::test_notes_cli_with_upstream_states",
         "agent-toolkit/agent_toolkit/_atk/git_environment_test.py::test_worker_sends_private_notes_only_to_their_remote",
-        "agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py::test_worker_pushes_locally_committed_changes_without_holding_git_lock_during_network"
+        "agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py::test_worker_pushes_locally_committed_changes_without_holding_git_lock_during_network",
+        "agent-toolkit/agent_toolkit/_atk/wi/mutations/targets_test.py::TestSkipPush::test_real_git_transitions_push_and_recover_after_remote_advances"
       ],
       "formal_verification": [
         "git-sync-interleavings",
@@ -205,7 +214,8 @@
         "agent-toolkit/agent_toolkit/_agents_server/runner_client_test.py::test_process_loop_agents_belong_to_the_supervisor",
         "agent-toolkit/agent_toolkit/_agents_server/adoption_test.py::test_ended_conversation_continues_on_the_new_side",
         "agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_mcp_serves_tools_without_a_management_service",
-        "agent-toolkit/agent_toolkit/_agents_server/direct_test.py::test_an_agent_outlives_the_connection_that_started_it"
+        "agent-toolkit/agent_toolkit/_agents_server/direct_test.py::test_an_agent_outlives_the_connection_that_started_it",
+        "agent-toolkit/agent_toolkit/_agents_server/steward_test.py::test_real_steward_and_runner_answer_a_request"
       ],
       "formal_verification": [
         "runner-agent-interleavings"

@@ -83,6 +83,28 @@ async def test_start_followup_wait_and_stop(
 
 
 @pytest.mark.asyncio
+async def test_send_reads_agents_saved_by_a_version_with_more_fields(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """続ける担当か、同じ会話のほかの担当を、項目の多い新しい版が保存した後も追送できる。  pyfltr: allow-comment"""
+    place.release.set()
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agents = [(await start_explore(manager, caller))["session_id"] for _ in range(2)]
+        for agent_id in agents:
+            await ended(agent_id)
+        with agents_db.connect() as connection:
+            for agent_id in agents:
+                saved = agents_db.agent(connection, agent_id)
+                assert saved is not None
+                resume = json.loads(saved["resume"])
+                resume["fields"]["added_later"] = {"kind": "value", "value": 1}
+                agents_db.update(connection, agent_id, resume=resume)
+        assert (await mcp_tools.send_message(agents[0], "続けて"))["delivery"] == "reply_started"
+        await ended(agents[0])
+    assert len(place.prompts) == 3
+
+
+@pytest.mark.asyncio
 async def test_kill_returns_to_the_caller_and_the_agent_can_continue(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
