@@ -17,6 +17,8 @@ from typing import Any
 import psutil
 import pytest
 
+from agent_toolkit._agents_server import mcp_answers, mcp_door
+
 pytestmark = [pytest.mark.real_host, pytest.mark.timeout(60)]
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -237,6 +239,38 @@ def test_a_handshake_after_a_saved_discovery_does_not_refuse_the_following_calls
         _wait_ended(handshaken)
         host.send("tools/call", 4, name="echo", _meta=envelope)
         assert host.receive()["result"]["pid"] == worker
+
+
+def test_a_call_sent_as_soon_as_the_handshake_is_answered_is_not_refused(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """中継が`initialize`の応答を片付け終える前に次の要求が来ても、その要求は断られない。  pyfltr: allow-comment"""
+    worker = tmp_path / "worker.py"
+    worker.write_text(_WORKER, encoding="utf-8")
+    answers = mcp_answers.Answers(tmp_path / "plugin", {}, tmp_path / "answers.json")
+    door = mcp_door.Door([sys.executable, str(worker), str(tmp_path / "worker.jsonl")], answers=answers)
+    written: queue.Queue[dict[str, Any]] = queue.Queue()
+    envelope = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
+    call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "echo", "_meta": envelope}}
+
+    def write(line: bytes) -> None:
+        answer = json.loads(line)
+        written.put(answer)
+        if answer["id"] == 1:
+            door._receive(json.dumps(call).encode())  # noqa: SLF001
+
+    monkeypatch.setattr(door, "_write", write)
+    before = set(threading.enumerate())
+    try:
+        door._receive(b'{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}')  # noqa: SLF001
+        assert written.get(timeout=_WAIT)["id"] == 1
+        answer = written.get(timeout=_WAIT)
+        assert answer["id"] == 2 and "result" in answer
+    finally:
+        if (running := door._worker) is not None:  # noqa: SLF001
+            running.stop()
+        for thread in set(threading.enumerate()) - before:
+            thread.join(_WAIT)
 
 
 def test_a_running_request_keeps_the_worker_beyond_the_idle_limit(tmp_path: pathlib.Path) -> None:

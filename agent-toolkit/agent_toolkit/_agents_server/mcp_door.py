@@ -49,6 +49,8 @@ class _Worker:
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.replayed: set[str] = set()
         self.answered = False
+        self.answering: str | int | None = None
+        """応答をホストへ渡している途中の要求。渡し終えるまで、応答待ちの一覧にも残る。  pyfltr: allow-comment"""
         self.handshake_free: bool | None = None
         """初期化を使わない方式の接続か。最初の要求で決まり、それまでは空にする。  pyfltr: allow-comment"""
 
@@ -179,7 +181,8 @@ class Door:
         ホストが試した`initialize`で実装が始まると起こる。
         """
         worker = self._worker
-        if worker is None or worker.handshake_free is not False or self._pending:
+        # ホストは、応答待ちの一覧から外れる前に応答を読み、次の要求を送ることがある。  # pyfltr: allow-comment
+        if worker is None or worker.handshake_free is not False or self._pending.keys() - {worker.answering}:
             return
         self._worker = None
         threading.Thread(target=worker.stop, daemon=True).start()
@@ -200,15 +203,18 @@ class Door:
 
     def _relay(self, worker: _Worker) -> None:
         assert worker.process.stdout is not None
-        with contextlib.suppress(OSError, ValueError):
+        with contextlib.suppress(OSError, ValueError), worker.process.stdout:
             for line in worker.process.stdout:
                 worker.answered = True
                 answer = _answered(line)
                 identifier = answer.get("id")
                 if identifier in worker.replayed:
                     continue
+                with self._state:
+                    worker.answering = identifier
                 self._write(line)
                 with self._state:
+                    worker.answering = None
                     self._used_at = time.monotonic()
                     request = self._pending.pop(identifier, None)
                     self._state.notify_all()
