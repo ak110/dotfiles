@@ -51,7 +51,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 応答は、サーバーの側（隔離したデータや、関数の差し替え）で用意する。
 ブラウザーの`route`でしか作れない応答の遅れや失敗を試す時だけ`@routed_responses`を、ほかの理由で暗号化できない時は`@pytest.mark.plain_transport("<理由>")`を付け、暗号化なしで動かす。
 `再取得`を押して失敗から回復する試験では、画面の自動の読み直しでボタンが先に消えないよう、`serve_browser_support.py`の`retry_pressed`で、押した後の要求から応答を回復させる。
-レーンは本書「レーンのブラウザー受入」を使い、全量と統合の判定はCIの`browser-e2e`に任せる。
+レーンは本書「レーンのブラウザー受入」を使い、ファイル全体・全量・統合の判定はCIの`browser-e2e`に任せる。
 
 - Linuxの実ブラウザー試験はCIと同じ固定のフォント（`agent_toolkit/_testing/browser_fonts.py`）だけで描き、取得できないときに試験が示す取得のコマンドを実行してから再実行する。
 - ホスト環境の無断変更を防ぐため、`make setup-browser`と`make setup-pwsh`は端末所有者の初期セットアップに任せ、エージェントは認可なしにシステム設定を変えない。
@@ -65,11 +65,13 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 
 ### レーンのブラウザー受入
 
-レーンの実ブラウザー受入は、変更した操作・共通部品の利用側に関わるファイルかpytestのnode IDを指定する。
+手元では、直している操作の試験だけを、pytestのnode ID（5件まで）か`-k`で指定して動かす。
+ファイル全体は、commitして`uv run --frozen python scripts/ci_candidate.py`を実行し、CIの`browser-e2e`で確かめる。
+並んだ担当がファイルごと動かすとホストのCPUを使い切るため、レーンでファイルかディレクトリだけを指定すると、共通プラグインが断る。
+確かめたcommitのまま`atk lane submit`へ渡すと、CIは同じ結果を使い、やり直さない。
 ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
 
 操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
-レーンは選んだ試験を実ブラウザーで実行し、統合で再利用するなら同じargv・cwdの`verify-command`で実行した`record_path`を渡す。
 
 ## 試験と代表操作
 

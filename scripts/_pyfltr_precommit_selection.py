@@ -11,17 +11,6 @@ QUERY_TIMEOUT_SECONDS = 60
 # pyfltr: allow-comment(判断の理由)
 _SCREEN_SCRIPT_DIRECTORY = "agent-toolkit/agent_toolkit/_atk/serve/static/"
 _SCREEN_SCRIPT_RUNNER = "_run_node_ui"
-_SCREEN_BROWSER_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
-    (("agents",), ("browser_agents*_test.py",)),
-    (("plans", "app_plans"), ("browser_plans*_test.py",)),
-    (("process_loop",), ("browser_process_loop*_test.py",)),
-    (("session", "sessions", "app_sessions"), ("browser_session*_test.py",)),
-    (("settings", "app_settings"), ("browser_settings*_test.py",)),
-    (("usage",), ("browser_usage*_test.py",)),
-    (("wi_push",), ("browser_wi*_test.py", "browser_web_push*_test.py")),
-    (("wi", "app_wi"), ("browser_wi*_test.py",)),
-    (("shell",), ("browser_shell*_test.py", "browser_preload_test.py", "browser_layout_stability_test.py")),
-)
 
 
 def _module_name(root: pathlib.Path, relative: str) -> str:
@@ -116,31 +105,6 @@ def importing_tests(root: pathlib.Path, base: str) -> list[str]:
         if any(_used_modules(root, supports[name], cache) & modules for name in used if name in supports):
             selected.append(path)
     return selected
-
-
-def screen_browser_tests(root: pathlib.Path, paths: list[str]) -> list[str]:
-    directory = root / _SCREEN_SCRIPT_DIRECTORY
-    static_files = [pathlib.Path(path) for path in paths if pathlib.Path(path).is_relative_to(directory)]
-    if not static_files:
-        return []
-    serve_dir = directory.parent
-    patterns: set[str] = set()
-    for path in static_files:
-        stem = path.stem
-        matched = next(
-            (
-                globs
-                for prefixes, globs in _SCREEN_BROWSER_GROUPS
-                if any(stem == p or stem.startswith(p + "_") for p in prefixes)
-            ),
-            None,
-        )
-        if matched is None:
-            patterns = {"browser_*_test.py"}
-            break
-        patterns.update(matched)
-    found = {str(test_path) for pattern in patterns for test_path in serve_dir.glob(pattern) if test_path.is_file()}
-    return sorted(found)
 
 
 def screen_script_tests(root: pathlib.Path, paths: list[str]) -> list[str]:
