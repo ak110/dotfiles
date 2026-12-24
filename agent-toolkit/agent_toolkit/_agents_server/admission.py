@@ -1,88 +1,73 @@
 """同時数を役割や担当ごとに分けて定めると合計を止める主体がなく、CPUが飽和して全操作の応答が遅れた（2026年11月15日の巡回
 で作業中のCodexセッションが39まで増え、hookの所要が6倍を超えた）。
-`atk agents wait`で子を待っている最中の委譲元（待機runの記録が実行中）と、子の起動の許可を待っている委譲元は、子を待
-つだけとして数えない。
-待つだけの親が枠を持つと子や孫を起動できずに全体が止まるためである。
-担当の終了を取り込み統合を許して枠を空ける制御役が、担当で埋まった枠の空きを待つと、起こしが届かず全体が止まる（2026
-年12月7日に約80分）。 pyfltr: allow-comment(判断の理由)
+起動を列に並べて待たせていた時は、列の先頭が全員を止める不具合が続き、仕上げの仕事が新しい調査の後ろに並んだ。
+`atk agents wait`で子か空きを待つ親が枠を持つと、子や孫を起動できずに全体が止まるため、その親は数えない。
+オーケストレーターが枠の空きを待つと、担当の終了を取り込んで枠を空ける者がいなくなる（2026年12月7日に約80分）。
+レビューや公開などの仕上げを負荷で断ると、高い負荷が続くホストで仕上げが始まらない（2026年12月24日のeuryale）。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
-import contextvars
 import dataclasses
-import json
 import math
 import os
 import pathlib
+import sqlite3
 import sys
 import time
-import uuid
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 
-import psutil
-
-from agent_toolkit._agents_server import manager_types, shared_layout
+from agent_toolkit._agents_server import session_errors, shared_layout
 from agent_toolkit._atk import config_settings, status_resources
-from agent_toolkit._common import agents_db, atomic_file, delivery_class, file_lock, status_reader, storage_locations
+from agent_toolkit._common import agents_capacity, agents_db, delivery_class, file_lock, status_reader, storage_locations
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import ActionableError
 
 CONFIG_KEY = "agents_concurrency"
-POLL_SECONDS = 1.0
-
-ADMITTED_GRACE_SECONDS = 60.0
-WAITING_STALE_SECONDS = 30.0
 LOAD_FACTOR = 1.5
 LOAD_RAMP_SECONDS = 60.0
 """1分の負荷平均には、始めた担当の分がこの程度遅れて表れる。
-足さないと、負荷が下がった時に待っていた起動が一度に通り、また負荷が跳ね上がる。 pyfltr: allow-comment(判断の理由)
+足さないと、負荷が下がった時に多くの起動が一度に通り、また負荷が跳ね上がる。 pyfltr: allow-comment(判断の理由)
 """
 LOAD_INTERVAL_SECONDS = 180.0
-START_WAIT_SECONDS = 230.0
-_RECENT_STARTS = "recent-starts"
+"""担当のほかの仕事で負荷が高いままの時に、新しい作業が永久に止まらないようにする。 pyfltr: allow-comment(判断の理由)"""
+CLAIM_SECONDS = 60.0
+"""一度に全員を起こすと、起きた親どうしが互いを作業中と数え、全員がまた断られ続けうる。 pyfltr: allow-comment(判断の理由)"""
 _WORKING_STATUSES = frozenset({"starting", "running"})
 EXEMPT_MODEL_TYPE = "orchestrate"
+_WAIT_NEXT_ACTION = (
+    "担当は作られていない。`atk agents wait`で空きを待ち（process-loopのオーケストレーターは待たずにturnを終えれば、"
+    "空いた時に起こされる）、空いたら、その時に始めたい順に、断られるまで続けて頼む"
+)
+_LOAD_NEXT_ACTION = (
+    "公開・統合・実行レビューなどの仕上げか`high`の仕事なら、`claude_quota_override`に理由を書いて、すぐ頼み直す。"
+    f"それ以外の新しい作業なら、{_WAIT_NEXT_ACTION}"
+)
 
 
 def exempt(model_type: object) -> bool:
     return model_type == EXEMPT_MODEL_TYPE
 
 
-CALLER_GONE: contextvars.ContextVar[asyncio.Event | None] = contextvars.ContextVar("admission_caller_gone", default=None)
-
-REPLY_AWAITED: contextvars.ContextVar[bool] = contextvars.ContextVar("admission_reply_awaited", default=True)
-
-
-DEADLINE: contextvars.ContextVar[asyncio.Timeout | None] = contextvars.ContextVar("admission_deadline", default=None)
-
-
-AGENT: contextvars.ContextVar[str | None] = contextvars.ContextVar("admission_agent", default=None)
-
-
-_GONE = "依頼元が起動の許可を待つ間に応答を待たなくなったため、担当を起動していない"
-
-
-class CallerGone(Exception):
-    pass
-
-
-class AdmissionTimeout(ActionableError):
-    def __init__(self, waited: float, reason: str) -> None:
+class Full(ActionableError):
+    def __init__(self, block: Block) -> None:
         super().__init__(
-            f"起動の許可を{waited:.0f}秒待っても空きが出なかったため、担当を起動していない: {reason}",
-            next_action=(
-                "担当は作られていないので、同じ依頼をもう一度出せる。"
-                "`start`で出し直すと列の最後に並ぶので、`start_submit`（CLIは`atk agents start-submit`）で頼み、"
-                "空くまで順番を保って待つ"
-            ),
+            f"満員のため、担当を起動していない: {block.reason}",
+            next_action=_LOAD_NEXT_ACTION if block.load else _WAIT_NEXT_ACTION,
         )
         delivery_class.mark(self, delivery_class.RESENDABLE)
+        session_errors.mark_start_not_created(self, session_errors.FULL_STAGE)
 
 
-def _waiting_on_children(root_session_id: str, owner_status_file: str, state_root: pathlib.Path | None) -> bool:
+@dataclasses.dataclass(frozen=True)
+class Block:
+    reason: str
+    load: bool = False
+
+
+def _wait_running(root_session_id: str, owner_status_file: str, state_root: pathlib.Path | None) -> bool:
     """コマンド文字列や表示用の要約ではなく実際の待機の排他を使い、検索語・引用・要約の省略による誤判定を避ける。
     pyfltr: allow-comment(判断の理由)
     """
@@ -122,19 +107,13 @@ def configured_limit() -> Limit:
     """`atk config`の設定（環境変数を含む）から上限を求める。
 
     旧設定の移行を伴う`config.resolve_mutable_setting`は使わず、保存値を読むだけにする。
-    起動のたびに設定ファイルの書換えを起こさず、イベントループ上で書込を行わないためである。
-    pyfltr: allow-comment(判断の理由)
+    起動のたびに設定ファイルの書換えを起こさないためである。 pyfltr: allow-comment(判断の理由)
     """
     return resolve_limit(config_settings.raw_mutable_setting(CONFIG_KEY))
 
 
-def admission_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
-    root = _state_paths.state_dir() if state_root is None else state_root
-    return root / "agents-server" / "admission"
-
-
 def gates_load() -> bool:
-    """負荷で起動を待たせるホストか。測って決めたLinuxだけで働かせる。 pyfltr: allow-comment(判断の理由)"""
+    """負荷で起動を断るホストか。測って決めたLinuxだけで働かせる。 pyfltr: allow-comment(判断の理由)"""
     return sys.platform.startswith("linux")
 
 
@@ -144,86 +123,51 @@ def host_load() -> tuple[float, int] | None:
     return status_resources.load_pressure()
 
 
-def _recent_starts(directory: pathlib.Path, now: float) -> list[float]:
-    try:
-        values = json.loads((directory / _RECENT_STARTS).read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return []
-    if not isinstance(values, list):
-        return []
-    return [value for value in values if isinstance(value, (int, float)) and 0 <= now - value < LOAD_INTERVAL_SECONDS]
-
-
-def _load_block(observation: Observation, starts: list[float], waited: float, now: float) -> str | None:
-    if (load := host_load()) is None:
+def _load_block(working: int, state_root: pathlib.Path | None, now: float) -> Block | None:
+    if working == 0 or (load := host_load()) is None:
         return None
     average, cores = load
-    ramping = sum(now - started < LOAD_RAMP_SECONDS for started in starts)
-    if average + ramping < LOAD_FACTOR * cores:
+    starts = agents_capacity.recent_starts(now - LOAD_INTERVAL_SECONDS, state_root)
+    ramping = sum(now - started < LOAD_RAMP_SECONDS for started, _new_work in starts)
+    if average + ramping < LOAD_FACTOR * cores or not any(new_work for _started, new_work in starts):
         return None
-    if observation.working + observation.admitted == 0:
-        return None
-    if not starts and waited >= LOAD_INTERVAL_SECONDS:
-        return None
-    return f"ホストの負荷が高い（1分の負荷平均{average:.1f}、直近1分の起動{ramping}件、論理CPU {cores}の{LOAD_FACTOR}倍以上）"
+    return Block(
+        f"ホストの負荷が高い（1分の負荷平均{average:.1f}、直近1分の起動{ramping}件、論理CPU {cores}の{LOAD_FACTOR}倍以上）",
+        load=True,
+    )
+
+
+@dataclasses.dataclass(frozen=True)
+class Asker:
+    """オーケストレーターの`key`は、交代の後の会話へも知らせられるよう、スーパーバイザーのIDとする。
+    pyfltr: allow-comment(判断の理由)
+    """
+
+    key: str | None
+    root: str = ""
+    writer: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
 class Observation:
-    working: int
-    admitted: int
-    waiting: int
-    failures: tuple[str, ...] = ()
     working_sessions: tuple[str, ...] = ()
+    failures: tuple[str, ...] = ()
+
+    @property
+    def working(self) -> int:
+        return len(self.working_sessions)
 
 
-def _live(pid: object) -> bool:
-    if not isinstance(pid, int) or pid <= 0:
-        return False
-    try:
-        return psutil.pid_exists(pid)
-    except psutil.Error, OSError:
-        return True
+def observe(state_root: pathlib.Path | None = None, *, excluding: str | None = None) -> Observation:
+    return _observe(state_root, _refusals(state_root), time.time(), excluding)
 
 
-def _read_tickets(directory: pathlib.Path, now: float) -> list[tuple[pathlib.Path, dict[str, object]]]:
-    tickets: list[tuple[pathlib.Path, dict[str, object]]] = []
-    try:
-        paths = sorted(directory.glob("*.json"))
-    except OSError:
-        return tickets
-    for path in paths:
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            continue
-        except OSError, UnicodeError, ValueError:
-            payload = None
-        admitted_at = payload.get("admitted_at") if isinstance(payload, dict) else None
-        refreshed_at = payload.get("requested_at") if isinstance(payload, dict) else None
-        expired = (isinstance(admitted_at, (int, float)) and now - admitted_at > ADMITTED_GRACE_SECONDS) or (
-            admitted_at is None and isinstance(refreshed_at, (int, float)) and now - refreshed_at > WAITING_STALE_SECONDS
-        )
-        if not isinstance(payload, dict) or not _live(payload.get("pid")) or expired:
-            with contextlib.suppress(OSError):
-                path.unlink()
-            continue
-        tickets.append((path, payload))
-    return tickets
-
-
-def observe(state_root: pathlib.Path | None = None, *, now: float | None = None) -> Observation:
-    now = time.time() if now is None else now
-    tickets = _read_tickets(admission_directory(state_root), now)
-    waiting_hosts = {
-        str(payload["host_session_id"])
-        for _path, payload in tickets
-        if payload.get("admitted_at") is None and isinstance(payload.get("host_session_id"), str)
-    }
-    waiting_agents = {payload.get("agent_id") for _path, payload in tickets}
+def _observe(
+    state_root: pathlib.Path | None, refusals: dict[str, agents_capacity.Refusal], now: float, excluding: str | None
+) -> Observation:
     sessions: dict[str, dict[str, object]] = {}
     failures: list[str] = []
-    waiting_parents: set[str] = set()
+    only_waiting: set[object] = set()
     cutoff = status_reader.heartbeat_cutoff()
     for root_session_id in shared_layout.list_root_session_ids(state_root):
         snapshot = status_reader.load_root(root_session_id, state_root, cutoff=cutoff)
@@ -234,46 +178,51 @@ def observe(state_root: pathlib.Path | None = None, *, now: float | None = None)
             for value in snapshot.sessions.values()
             if isinstance(value.get("owner_status_file"), str) and isinstance(value.get("host_session_id"), str)
         }
-        waiting_parents.update(host for owner, host in owners if _waiting_on_children(root_session_id, owner, state_root))
+        only_waiting.update(host for owner, host in owners if _wait_running(root_session_id, owner, state_root))
+    for key, refusal in refusals.items():
+        if refusal["claimed_at"] is None:
+            if _wait_running(refusal["root"], refusal["writer"], state_root):
+                only_waiting.add(key)
+        elif now - refusal["claimed_at"] < CLAIM_SECONDS:
+            # 空きを知らせた会話は、待機の排他を放す前から作業中に戻ったと数える。 pyfltr: allow-comment(判断の理由)
+            only_waiting.discard(key)
+    if excluding is not None:
+        only_waiting.add(excluding)
     sessions = {key: value for key, value in sessions.items() if not agents_db.is_agent_id(key)}
-    sessions.update((row["session_id"], row) for row in agents_db.rows(state_root=state_root, states=("active",)))
-    active = {
-        key: value
+    sessions.update((row["session_id"], row) for row in agents_capacity.occupying(state_root))
+    working = sorted(
+        key
         for key, value in sessions.items()
-        if value.get("status") in _WORKING_STATUSES and not exempt(value.get("model_type")) and key not in waiting_agents
-    }
-    only_waiting = waiting_hosts | waiting_parents
-    working_sessions = tuple(
-        sorted(
-            key for key, value in active.items() if key not in only_waiting and value.get("conversation_id") not in only_waiting
-        )
+        if value.get("status") in _WORKING_STATUSES
+        and not exempt(value.get("model_type"))
+        and key not in only_waiting
+        and value.get("conversation_id") not in only_waiting
     )
-
-    admitted = sum(1 for _path, payload in tickets if payload.get("admitted_at") is not None)
-    waiting = sum(1 for _path, payload in tickets if payload.get("admitted_at") is None)
-    return Observation(len(working_sessions), admitted, waiting, tuple(failures), working_sessions)
+    return Observation(tuple(working), tuple(failures))
 
 
-@dataclasses.dataclass
-class Admission:
-    path: pathlib.Path | None
-    waited_seconds: float
-    limit: Limit
-    reason: str | None = None
+def _refusals(state_root: pathlib.Path | None) -> dict[str, agents_capacity.Refusal]:
+    if not agents_db.exists(state_root):
+        return {}
+    with agents_db.connect(state_root) as connection:
+        return agents_capacity.refusals(connection)
 
-    def release(self) -> None:
-        if self.path is not None:
-            with contextlib.suppress(OSError):
-                self.path.unlink()
 
-    def response_fields(self) -> manager_types.Empty | manager_types.AdmissionWait:
-        if self.waited_seconds < POLL_SECONDS:
-            return {}
-        return {"admission_wait_seconds": round(self.waited_seconds, 1), "admission_limit": self.reason or self.limit.source}
+def _block(asker: str | None, *, new_work: bool, reserved: int, state_root: pathlib.Path | None) -> Block | None:
+    limit = configured_limit()
+    if limit.value is None:
+        return None
+    now = time.time()
+    working = _observe(state_root, _refusals(state_root), now, asker).working
+    if working + reserved >= limit.value:
+        return Block(f"作業中の担当が上限に達している（{working}件、{limit.source}）")
+    return _load_block(working, state_root, now) if new_work else None
 
 
 @contextlib.contextmanager
-def _locked(directory: pathlib.Path) -> Generator[None]:
+def _locked(state_root: pathlib.Path | None) -> Generator[None]:
+    root = _state_paths.state_dir() if state_root is None else state_root
+    directory = root / "agents-server" / "admission"
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / ".lock").open("a+b") as handle:
         file_lock.acquire_lock(handle)
@@ -283,109 +232,66 @@ def _locked(directory: pathlib.Path) -> Generator[None]:
             file_lock.release_lock(handle)
 
 
-def _atomic_write(path: pathlib.Path, payload: manager_types.WaitingTicket | manager_types.AdmittedTicket) -> None:
-    atomic_file.atomic_write(path, json.dumps(payload, ensure_ascii=False))
+@contextlib.contextmanager
+def seat(asker: Asker, *, model_type: str | None, new_work: bool, state_root: pathlib.Path | None = None) -> Generator[None]:
+    if exempt(model_type):
+        yield
+        return
+    with _locked(state_root):
+        block = _block(asker.key, new_work=new_work, reserved=0, state_root=state_root)
+        if asker.key is not None:
+            with agents_db.connect(state_root) as connection:
+                _remember(connection, asker, refused=block is not None, new_work=new_work)
+        if block is not None:
+            raise Full(block)
+        yield
 
 
-def _is_next(ticket: pathlib.Path, tickets: list[tuple[pathlib.Path, dict[str, object]]], *, new: bool) -> bool:
-    ahead = [payload for path, payload in tickets if path < ticket and payload.get("admitted_at") is None]
-    if not ahead:
-        return True
-    return not new and bool(ahead[0].get("load_wait")) and all(payload.get("new") for payload in ahead)
+def _remember(connection: sqlite3.Connection, asker: Asker, *, refused: bool, new_work: bool) -> None:
+    assert asker.key is not None
+    previous = agents_capacity.refusals(connection).get(asker.key)
+    if not refused:
+        # まだ空きを知らせていなければ、断られたほかの仕事が残るので消さない。 pyfltr: allow-comment(判断の理由)
+        if previous is not None and previous["claimed_at"] is not None:
+            agents_capacity.forget_refusal(connection, asker.key)
+        return
+    if previous is not None and previous["claimed_at"] is None:
+        # 仕上げと新しい作業の両方を断られていれば、先に始められる仕上げの空きで知らせる。 pyfltr: allow-comment(判断の理由)
+        new_work = new_work and previous["new_work"]
+    agents_capacity.remember_refusal(
+        connection,
+        asker.key,
+        {
+            "root": asker.root,
+            "writer": asker.writer,
+            "new_work": new_work,
+            "claimed_at": None,
+            "at": agents_db.now(),
+        },
+    )
 
 
-async def acquire(
-    host_session_id: str | None,
-    *,
-    limit: Limit | None = None,
-    state_root: pathlib.Path | None = None,
-    sleep: Callable[[float], object] | None = None,
-    model_type: str | None = None,
-    new: bool = False,
-    wait_limit: float | None = None,
-) -> Admission:
-    """待ち始めた時の値を使い続けると、上限を上げた後も先頭の待ちが古い上限のまま残り、後ろの起動を全部止める（2026年12
-    月23日に約6分）。 pyfltr: allow-comment(判断の理由)
-    """
-    fixed = limit
-    limit = await asyncio.to_thread(configured_limit) if fixed is None else fixed
-    gone = CALLER_GONE.get()
-    if gone is not None and gone.is_set():
-        raise CallerGone(_GONE)
-    if limit.value is None or exempt(model_type):
-        return Admission(None, 0.0, limit)
-    reason: str | None = None
-    load_wait = False
-    directory = admission_directory(state_root)
-    started = time.monotonic()
-    ticket = directory / f"{time.time_ns():020d}-{os.getpid()}-{uuid.uuid4().hex}.json"
-    agent_id = AGENT.get()
-    with _locked(directory):
-        _atomic_write(
-            ticket,
-            {
-                "pid": os.getpid(),
-                "host_session_id": host_session_id,
-                "agent_id": agent_id,
-                "requested_at": time.time(),
-                "new": new,
-            },
+def refused(key: str | None, state_root: pathlib.Path | None = None) -> bool:
+    return key is not None and (found := _refusals(state_root).get(key)) is not None and found["claimed_at"] is None
+
+
+@contextlib.contextmanager
+def vacancy(key: str, state_root: pathlib.Path | None = None) -> Generator[bool]:
+    if not refused(key, state_root):
+        yield False
+        return
+    with _locked(state_root):
+        refusals = _refusals(state_root)
+        found = refusals.get(key)
+        if found is None or found["claimed_at"] is not None:
+            yield False
+            return
+        now = time.time()
+        reserved = sum(
+            other["claimed_at"] is not None and now - other["claimed_at"] < CLAIM_SECONDS for other in refusals.values()
         )
-    deadline = DEADLINE.get()
-    ends = None if deadline is None else deadline.when()
-    try:
-        while True:
-            if gone is not None and gone.is_set():
-                raise CallerGone(_GONE)
-            if deadline is not None and ends is not None:
-                deadline.reschedule(ends + time.monotonic() - started)
-            with _locked(directory):
-                now, waited = time.time(), time.monotonic() - started
-                if _is_next(ticket, _read_tickets(directory, now), new=new):
-                    if fixed is None:
-                        limit = configured_limit()
-                    observation = observe(state_root, now=now)
-                    starts = _recent_starts(directory, now)
-                    block, load_wait = None, False
-                    if limit.value is not None:
-                        if observation.working + observation.admitted >= limit.value:
-                            block = limit.source
-                        elif new:
-                            block = _load_block(observation, starts, waited, now)
-                            load_wait = block is not None
-                    if block is None:
-                        if new:
-                            atomic_file.atomic_write(directory / _RECENT_STARTS, json.dumps([*starts, now]))
-                        _atomic_write(
-                            ticket,
-                            {
-                                "pid": os.getpid(),
-                                "host_session_id": host_session_id,
-                                "agent_id": agent_id,
-                                "admitted_at": now,
-                            },
-                        )
-                        return Admission(ticket, waited, limit, reason)
-                    reason = block
-                elif reason is None:
-                    reason = f"先に頼まれた起動が待っている（{limit.source}）"
-                if wait_limit is not None and waited >= wait_limit:
-                    raise AdmissionTimeout(waited, reason or limit.source)
-                _atomic_write(
-                    ticket,
-                    {
-                        "pid": os.getpid(),
-                        "host_session_id": host_session_id,
-                        "agent_id": agent_id,
-                        "requested_at": now,
-                        "new": new,
-                        "load_wait": load_wait,
-                    },
-                )
-            result = (sleep or asyncio.sleep)(POLL_SECONDS)
-            if asyncio.iscoroutine(result):
-                await result
-    except BaseException:
-        with contextlib.suppress(OSError):
-            ticket.unlink()
-        raise
+        block = _block(key, new_work=found["new_work"], reserved=reserved, state_root=state_root)
+        yield block is None
+        if block is None:
+            with agents_db.connect(state_root) as connection:
+                agents_capacity.remember_refusal(connection, key, {**found, "claimed_at": now})

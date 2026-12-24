@@ -12,11 +12,11 @@ from collections.abc import Generator, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
-    admission,
     caller_credentials,
     conversation_inputs,
     effort_control,
     manager_start,
+    opening_guard,
     peer_sessions,
     result_projection,
     runner_answers,
@@ -87,7 +87,7 @@ class RequestHandler:
         self._saved_conversation = self.conv_id
         self.tasks: dict[int, asyncio.Task[None]] = {}
         self.switching: asyncio.Task[None] | None = None
-        self.gone = asyncio.Event()
+        self.stopped = asyncio.Event()
         self.reopening = False
         self.closing = False
         self.yields = False
@@ -209,16 +209,16 @@ class RequestHandler:
 
     @contextlib.contextmanager
     def _new_conversation(self, message_id: int | None) -> Generator[None]:
-        token = admission.CALLER_GONE.set(self.gone)
+        token = opening_guard.STOPPED.set(self.stopped)
         self.manager.request_id = message_id
         self.manager.opening = True
         try:
             yield
         finally:
-            admission.CALLER_GONE.reset(token)
+            opening_guard.STOPPED.reset(token)
             self.manager.request_id = None
             self.manager.opening = False
-            self.gone.clear()
+            self.stopped.clear()
 
     async def _start(self, message_id: int, launch: Mapping[str, Any]) -> None:
         if (refused := self._missing_credentials()) is not None:
@@ -235,7 +235,6 @@ class RequestHandler:
                 state.MODEL_OVERRIDE_RECORD.set(launch.get("model_override_record")),
                 manager_start.CLAUDE_QUOTA_OVERRIDE.set(launch.get("claude_quota_override")),
                 manager_start.PAYG_ONLY_ENGINES.set(frozenset(launch.get("payg_only_engines") or ())),
-                admission.REPLY_AWAITED.set(launch.get("reply_awaited", True)),
             ):
                 response = await self.manager.start(
                     launch["model_type"],
@@ -277,10 +276,8 @@ class RequestHandler:
         self.opening = message_id
         try:
             options = dict(body["options"])
-            with (
-                self._new_conversation(message_id),
-                admission.REPLY_AWAITED.set(options.pop("reply_awaited", True)),
-            ):
+            options.pop("reply_awaited", None)
+            with self._new_conversation(message_id):
                 response = await self.manager.start_handoff(previous, **options)
         except Exception as error:  # noqa: BLE001 -- 失敗は交代を頼んだ側へ返す
             _LOG.warning("runner_replacement_failed agent=%s error=%s", self.agent_id, type(error).__name__)
@@ -342,7 +339,7 @@ class RequestHandler:
         self.reopening = session is None or session.result_available
         if self.reopening:
             agents_db.update(self.connection, self.agent_id, state="active")
-        token = admission.CALLER_GONE.set(self.gone)
+        token = opening_guard.STOPPED.set(self.stopped)
         self.manager.request_id = message_id
         try:
             response = await self.manager.send_message(
@@ -350,7 +347,6 @@ class RequestHandler:
                 body["prompt"],
                 contract_changes=body.get("contract_changes"),
                 new_assignment=bool(body.get("new_assignment")),
-                excludes_admission_wait=True,
             )
         except TimeoutError:
             if self.session is None:
@@ -358,7 +354,7 @@ class RequestHandler:
             self.unread.add(message_id)
             return
         except Exception as error:  # noqa: BLE001 -- 失敗は送った側へ返す
-            stopped = isinstance(error.__cause__, admission.CallerGone)
+            stopped = isinstance(error.__cause__, opening_guard.OpeningStopped)
             refusal = {
                 message_id: runner_answers.undelivered(self.agent_id, runner_answers.STOPPED)
                 if stopped
@@ -370,9 +366,9 @@ class RequestHandler:
                 agents_db.answer(self.connection, message_id, refusal[message_id])
             return
         finally:
-            admission.CALLER_GONE.reset(token)
+            opening_guard.STOPPED.reset(token)
             self.manager.request_id = None
-            self.gone.clear()
+            self.stopped.clear()
         if response.get("delivery") == "reply_handoff_required":
             response["handoff_from"] = self.agent_id
         previous = response.pop("previous_result", None)
@@ -417,7 +413,8 @@ class RequestHandler:
         turn = session.turn_seq
         self.returned_turn = turn
         if self._busy("send"):
-            self.gone.set()
+            # 届ける途中の追送に、止めた会話を開き直させない。 pyfltr: allow-comment(判断の理由)
+            self.stopped.set()
         try:
             response = await self.manager.kill(
                 session.session_id, body.get("timeout", state.DEFAULT_KILL_TIMEOUT), force=bool(body.get("force"))

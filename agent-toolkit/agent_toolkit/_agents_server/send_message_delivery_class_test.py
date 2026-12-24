@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import (
-    admission,
     claude,
     claude_channels,
     codex,
@@ -15,7 +14,7 @@ from agent_toolkit._agents_server import (
     mcp_tools,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._common import delivery_class, state_paths
+from agent_toolkit._common import delivery_class
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import agents_server_support, manager_conversation
 
@@ -78,27 +77,6 @@ async def test_rejections_carry_the_delivery_class(monkeypatch: pytest.MonkeyPat
         assert entered.is_set()
         assert deadline.expired()
         assert delivery_class.parse(message) == delivery_class.UNDETERMINED
-
-
-@pytest.mark.asyncio
-async def test_admission_timeout_is_resendable(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    state_root = tmp_path / "state"
-    monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "1")
-    monkeypatch.setattr(admission, "POLL_SECONDS", 0.02)
-    async with agents_server_support._manager_with_fake("claude") as (manager, backend):
-        manager_conversation.use(monkeypatch, manager)
-        session = server_manager.SessionState("5d3c2b1a-0f9e-4d8c-b7a6-958473625140", str(tmp_path), engine="claude")
-        agents_server_support._complete(session)
-        manager.sessions[session.session_id] = session
-        holder = await admission.acquire("other", state_root=state_root)
-        try:
-            message = await _rejection(session_id=session.session_id, prompt="続行", timeout=0.5)
-        finally:
-            holder.release()
-    assert "waiting for a slot" in message
-    assert delivery_class.parse(message) == delivery_class.RESENDABLE
-    assert backend.send_calls == 0
 
 
 def test_unclassified_and_deferred_errors() -> None:
