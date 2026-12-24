@@ -4,7 +4,7 @@ import time
 import pytest
 
 from agent_toolkit._atk import config_settings, usage_control, usage_refresh
-from agent_toolkit._common import model_catalog, usage_allocation, usage_demand, usage_observation
+from agent_toolkit._common import model_catalog, usage_allocation, usage_observation
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.config_support import _main
 from agent_toolkit._testing.limit_policies import review_fields
@@ -65,19 +65,9 @@ def _save(tmp_path, capsys, review, reason, engine, model):
     assert next(row for row in saved["limits"] if row["engine"] == "claude")["reserve_percent"] == reserve
 
 
-def test_manual_demand_and_rework_change_the_next_launch(engine_env, tmp_path, monkeypatch, capsys):
+def test_changed_work_and_rework_change_the_next_launch(engine_env, tmp_path, monkeypatch, capsys):
     _prepare(monkeypatch, 95)
-    monkeypatch.setattr(
-        usage_demand,
-        "forecast",
-        lambda: {
-            "manual_half_hours_last_day": 3,
-            "matching_half_hours": 2,
-            "manual_window_percent": 24.5,
-        },
-    )
     review = _review(tmp_path, capsys, "claim", "--work-revision", "週前半・小修正")
-    assert "suggested_reserve_percent" not in review["demand"]["claude"]
     assert review["snapshot"]["observations"][0]["windows"][0]["used_percent"] == 95
     _save(
         tmp_path,

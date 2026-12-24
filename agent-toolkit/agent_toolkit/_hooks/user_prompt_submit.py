@@ -24,7 +24,6 @@ from agent_toolkit._hooks.posttooluse import content_notices  # noqa: E402
 lazy from agent_toolkit._common import (
     automated_prompt,  # noqa: E402
     skill_modes,  # noqa: E402
-    usage_demand,
 )
 lazy from agent_toolkit._common.delegated_session import (
     is_delegated,  # noqa: E402
@@ -181,9 +180,6 @@ def main(payload_text: str) -> int:
     if policy:
         notices.append(policy)
     if is_normal_prompt:
-        if not is_codex and not payload.get("agent_id") and not is_antigravity_payload(payload):
-            with contextlib.suppress(OSError, ValueError):
-                usage_demand.record_manual()
         notices.extend(content_notices(prompt, "user_prompt_submit"))
         notices.append(_utterance_notice())
     if self_check_notice is not None:

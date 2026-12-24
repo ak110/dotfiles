@@ -19,7 +19,6 @@ from agent_toolkit._common import (
     model_catalog,
     stop_reasons,
     usage_allocation,
-    usage_demand,
     usage_observation,
     usage_settings,
 )
@@ -247,7 +246,6 @@ def test_ordinary_use_starts_no_review(tmp_path: Path, monkeypatch):
     _seed()
     _reached()
     submit(tmp_path, usage_control.claim())
-    monkeypatch.setattr(usage_demand, "activity", lambda: ["手動の利用"])
     for percent in (12, 15, 20):
         _reached(percent=percent)
         assert not usage_control.review_due()
@@ -603,46 +601,6 @@ def test_explicit_payg_choice_is_scoped_to_current_account_and_stage(tmp_path, m
     assert not config_resolution.prefer_metered("execute", ("codex", "other", "high"))
     usage_settings.record_metadata("codex", {"account": "other", "contract": "pro"})
     assert not config_resolution.prefer_metered("execute", model)
-
-
-@pytest.mark.parametrize(("budget", "covered"), [(0, False), (9, False), (10, True)])
-def test_manual_reserve_checks_claude_budget_after_holds_and_delay(tmp_path, monkeypatch, budget, covered):
-    from agent_toolkit._atk import config_resolution
-    from agent_toolkit._common import payg_budget, payg_spending, usage_demand
-
-    now = time.time()
-    usage_settings.record_metadata("claude", {"account": "fixture", "account_key": "fixture"})
-    usage_observation.observe(
-        [usage_observation.QuotaWindow("claude", "fixture", "weekly_all", 25, now + 3600, now)],
-    )
-    _write_config(
-        tmp_path,
-        {
-            "claude_payg_weekly_budget_usd": str(budget),
-            "claude_payg_env": "ANTHROPIC_API_KEY=fake\n",
-            "codex_payg_weekly_budget_usd": "100",
-        },
-    )
-    monkeypatch.setattr(
-        usage_demand,
-        "forecast",
-        lambda: {
-            "manual_half_hours_last_day": 1,
-            "matching_half_hours": 2,
-            "manual_window_percent": 17.5,
-        },
-    )
-    monkeypatch.setattr(payg_spending.Spending, "estimate_usd", lambda *_: 2)
-
-    def status(engine):
-        assert engine == "claude" and budget
-        return payg_budget.PaygBudgetStatus(
-            engine, str(budget), budget, False, 1, payg_budget.week_start_jst(), True, reserved_usd=2, margin_usd=1
-        )
-
-    monkeypatch.setattr(config_resolution, "payg_budget_status", status)
-    forecast = usage_control.claim()["demand"]["claude"]
-    assert forecast["payg_covers_history"] is covered
 
 
 def test_changed_work_starts_a_review_once(tmp_path, capsys):
