@@ -70,7 +70,7 @@ def require_caller_facing(text: str, source: pathlib.Path, region: str) -> None:
         raise ValueError(
             f"{source}: {region}に担当の作業手順がある: {found[0]}。"
             "次の操作: 担当が返却までに行う作業は`<役割名>.subagent.md`の手順の節へ移し、"
-            f"{region}には返却の形式か委譲元が決める入力だけを残してください。"
+            f"{region}には委譲元が決める入力だけを残してください。"
         )
 
 
@@ -118,7 +118,7 @@ def role_documents(plugin_root: pathlib.Path, suffix: str = TASK_DOCUMENT_SUFFIX
 
 
 def launch_contract_documents(plugin_root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
-    """起動対象を宣言した全契約と役割名を返す。返却生成の対象表には依存しない。"""
+    """起動対象を宣言した全契約と役割名を返す。  pyfltr: allow-comment"""
     contracts: list[tuple[pathlib.Path, str]] = []
     markdown = markdown_it.MarkdownIt()
     for path in sorted((plugin_root / "skills").rglob("*.md")):

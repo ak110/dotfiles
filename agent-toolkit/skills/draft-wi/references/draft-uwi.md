@@ -76,28 +76,6 @@ GLATasksの取り込みで方針を確かめるUWIは、`agent-toolkit:confirm-w
   機能や仕組みを足す方針確認では、同じ目的を果たす既存の仕組みを調べた資料の所在を含める。
   承認を求める質問では、承認を求める条文かユーザーの指示の所在と、その計画で実際に誰に何が起きるかを含める。
 
-<!-- return-contract:uwi-question-review:start -->
-<!-- 生成元: skills/delegate/roles/uwi-question-review.subagent.md「出力」。手動編集しない。 -->
-### 質問の事前判定の返却契約
-
-起動時に届いた「返却形式の受け渡し」に従い、次のいずれかの形式のみを返す。
-
-```text
-判定: ask_user
-理由: <ユーザーにしかできない決定・操作、外部仕様の認識合わせ、または明示された一案の方針確認が必要な理由と根拠。承認が要る操作では、実際に起きることと、承認を求める条文かユーザーの指示>
-```
-
-```text
-判定: agent_decides
-理由: <起草者が判断する事項と根拠。根拠から分からないことがあれば、起草者が操作の前に確かめる事項>
-```
-
-```text
-判定: rewrite
-理由: <画面だけでは分からないことと、足すか書き直す箇所>
-```
-<!-- return-contract:uwi-question-review:end -->
-
 `process-wi`・`process-loop`・`atk run-skill`で質問UWIを新しく保存する前と聞き直す前（`atk wi reply --question-file`）は、GLATasksの方針確認を除いて質問ごとに`uwi-question-review`を起動する。
 認可の状態が違う対象（ホストや操作）は、起動の前に別の質問へ分ける。
 まとめて判定すると、認可済みの対象まで`ask_user`になるためである。

@@ -44,107 +44,6 @@ GENERATORS = (
     "scripts/sync_codex_agents.py",
     "scripts/sync_antigravity_plugin.py",
 )
-RETURN_TARGETS = (
-    ("exec", "skills/delegate/roles/exec.parent.md", "レーン担当の返却契約", 2),
-    ("reader-fit-review", "skills/delegate/roles/reader-fit-review.parent.md", "読者別探索の返却契約", 2),
-    ("wi-draft-review", "skills/delegate/roles/wi-draft-review.parent.md", "投入前レビューの返却契約", 2),
-    ("uwi-question-review", "skills/draft-wi/references/draft-uwi.md", "質問の事前判定の返却契約", 3),
-    ("add-wi", "skills/delegate/roles/add-wi.parent.md", "WI投入担当の返却契約", 2),
-    ("copilot-review-audit", "skills/delegate/roles/copilot-review-audit.parent.md", "監査担当の返却契約", 2),
-    ("refine-prompt", "skills/refine-prompt/SKILL.md", "評価担当の返却契約", 3),
-    ("defect-investigation", "skills/delegate/roles/defect-investigation.parent.md", "調査担当の返却契約", 2),
-    ("external-write-review", "skills/review-external-writes/SKILL.md", "投稿前レビューの返却契約", 3),
-    ("bulk-replace-review", "skills/delegate/roles/bulk-replace-review.parent.md", "一括置換後レビューの返却契約", 2),
-    ("ui-ux-review", "skills/delegate/roles/ui-ux-review.parent.md", "UI/UXレビューの返却契約", 2),
-    ("order-review", "skills/delegate/roles/order-review.parent.md", "順序のレビューの返却契約", 2),
-    ("usage-trial", "skills/delegate/roles/usage-trial.parent.md", "使い手の試行の返却契約", 2),
-)
-
-RETURN_SOURCES = {"exec": "skills/delegate/references/exec-worker.md"}
-
-
-def _return_body(source: str, role: str) -> str:
-    """フェンス外の見出し境界で出力節全体を抽出する。"""
-    lines: list[str] = []
-    selected = False
-    fence = ""
-    found = 0
-    for line in source.splitlines():
-        marker = re.match(r"^(`{3,}|~{3,})", line)
-        if marker:
-            if not fence:
-                fence = marker[1]
-            elif marker[1][0] == fence[0] and len(marker[1]) >= len(fence):
-                fence = ""
-        if not fence and line == "## 出力":
-            selected = True
-            found += 1
-            continue
-        if not fence and re.match(r"^#{1,2} ", line):
-            selected = False
-        if selected:
-            lines.append(line)
-    if found != 1:
-        raise ValueError(Check.MISTAKE.explain(f"{role}: 出力節がない"))
-    return "\n".join(lines).strip()
-
-
-def sync_return_contracts(root: Path = REPO_ROOT) -> None:
-    """`<役割名>.subagent.md`の返却契約だけを、既存の呼出側文書へ同期する。"""
-    plugin = root / "agent-toolkit"
-    updated: dict[Path, str] = {}
-    for role, relative, title, level in RETURN_TARGETS:
-        separate = RETURN_SOURCES.get(role)
-        source = plugin / separate if separate else task_documents.require_role_document(plugin, role)
-        path = plugin / relative
-        body = _return_body(source.read_text(encoding="utf-8"), role)
-        task_documents.require_caller_facing(body, source, "「出力」")
-        # コード例の見出しは出力リテラルなので、フェンス外だけ階層を変える。
-        lines = []
-        fenced = False
-        for line in body.splitlines():
-            if line.startswith("```"):
-                fenced = not fenced
-            if not fenced and re.match(r"^#{3,} ", line):
-                line = "#" * (level - 2) + line
-            lines.append(line)
-        body = "\n".join(lines)
-
-        def relocate(match: re.Match[str], source: Path = source, path: Path = path) -> str:
-            value = match[1]
-            reference, separator, heading = value.partition("#")
-            if reference.startswith(("/", "${")) or ":" in reference:
-                return match[0]
-            target = root / reference if reference.startswith("agent-toolkit/") else source.parent / reference
-            if not target.is_file():
-                return match[0]
-            return "`" + Path(os.path.relpath(target, path.parent)).as_posix() + separator + heading + "`"
-
-        body = re.sub(r"`([^`\n]+\.md(?:#[^`\n]*)?)`", relocate, body)
-
-        def relocate_link(match: re.Match[str], source: Path = source, path: Path = path) -> str:
-            """リンク先だけを相対化し、ラベルと節の指定を保つ。"""
-            return relocate_path(match[0], source, path)
-
-        body = re.sub(
-            r"(?<=\]\()([^\s()]+\.md(?:#[^\s()]*)?)(?=\))",
-            relocate_link,
-            body,
-        )
-        start = f"<!-- return-contract:{role}:start -->"
-        end = f"<!-- return-contract:{role}:end -->"
-        text = updated.get(path, path.read_text(encoding="utf-8"))
-        if text.count(start) != 1 or text.count(end) != 1:
-            raise ValueError(Check.MISTAKE.explain(f"{relative}: {role}の生成境界が一意でない"))
-        before, rest = text.split(start)
-        _, after = rest.split(end)
-        updated[path] = (
-            f"{before}{start}\n<!-- 生成元: {source.relative_to(plugin).as_posix()}「出力」。手動編集しない。 -->\n"
-            f"{'#' * level} {title}\n\n{body}\n{end}{after}"
-        )
-    for path, text in updated.items():
-        if path.read_text(encoding="utf-8") != text:
-            atomic_write_text(path, text)
 
 
 def sync_input_contracts(root: Path = REPO_ROOT) -> None:
@@ -169,14 +68,6 @@ def sync_input_contracts(root: Path = REPO_ROOT) -> None:
     for path, text in updated.items():
         if path.read_text(encoding="utf-8") != text:
             atomic_write_text(path, text)
-
-
-def relocate_path(reference: str, source: Path, target: Path) -> str:
-    """Markdownリンクの相対参照を配置先から解決できる形にする。"""
-    name, separator, heading = reference.partition("#")
-    if name.startswith(("/", "${")) or ":" in name:
-        return reference
-    return Path(os.path.relpath(source.parent / name, target.parent)).as_posix() + separator + heading
 
 
 def quality_source_path(key: str) -> str:
@@ -316,7 +207,6 @@ def main(argv: list[str] | None = None) -> int:
         return _worktree_check_failed(error)
     try:
         sync_quality_principles()
-        sync_return_contracts()
         sync_input_contracts()
         sync_context_settings()
     except (OSError, KeyError, ValueError) as error:
