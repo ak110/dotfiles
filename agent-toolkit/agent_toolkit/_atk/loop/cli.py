@@ -370,7 +370,7 @@ def build_stop_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="終了待ちにする。新しい仕事を受け付けず、着手済みの仕事が終わったら止まり、PCの再起動後も起動しない",
     )
-    mode.add_argument("--resume", action="store_true", help="終了待ちを解除し、通常の巡回に戻す")
+    mode.add_argument("--resume", action="store_true", help="終了待ちを解除し、通常の動作に戻す")
 
 
 def _cmd_drain(directory: pathlib.Path) -> int:
@@ -409,7 +409,7 @@ def _cmd_resume(directory: pathlib.Path) -> int:
     if result is drain.Resumed.ABSENT:
         outcome.report_success("終了待ちではないため、何も変えなかった")
     else:
-        outcome.report_success("終了待ちを解除した。動いているスーパーバイザーは通常の巡回に戻る")
+        outcome.report_success("終了待ちを解除した。動いているスーパーバイザーは通常の動作に戻る")
     return 0
 
 
@@ -446,7 +446,7 @@ def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "field",
         choices=("lane-reason", "report", "selection"),
-        help="その場所の段取り（lane-reason）、画面への点検報告（report）、割り当てなかったWIごとの判断（selection）",
+        help="その場所の段取り（lane-reason）、点検報告（report）、割り当てなかったWIごとの判断（selection）",
     )
     value = parser.add_mutually_exclusive_group(required=True)
     value.add_argument("--text", help="本文。lane-reasonでは記録を置き換える")
@@ -560,7 +560,9 @@ def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
     listing.refresh(notes, skip_pull=False, force_pull=args.pull)
     snapshots = listing_candidates.configured_repo_snapshot(notes)
     if not snapshots:
-        outcome.report_warning("巡回の対象として登録したリポジトリがない", next_action="atk config repos listで登録を確かめる")
+        outcome.report_warning(
+            "process-loopの対象として登録したリポジトリがない", next_action="atk config repos listで登録を確かめる"
+        )
     lanes = assignments.lane_wis()
     if lanes is None:
         outcome.report_warning(

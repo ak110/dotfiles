@@ -408,11 +408,9 @@ def test_rebase_in_progress_error_keeps_reason_and_next_action(tmp_path: pathlib
     with pytest.raises(_atk_git_sync.RebaseInProgressError) as exc_info:
         _atk_git_sync.ensure_not_rebasing(repo)
 
-    assert "atk wi commit" not in str(exc_info.value)
-    assert "`atk wi commit`" in exc_info.value.next_action
     commands = [shlex.split(text) for text in re.findall(r"`(git -C [^`]+)`", exc_info.value.next_action)]
     assert [(argv[:3], argv[-1]) for argv in commands] == [
-        (["git", "-C", str(repo)], "<ファイル>"),
+        (["git", "-C", str(repo)], "status"),
         (["git", "-C", str(repo)], "--abort"),
     ]
 

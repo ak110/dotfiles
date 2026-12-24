@@ -40,7 +40,7 @@ def _project(worktree: pathlib.Path, argv: list[str]) -> str:
     return git_repository.commit_all(worktree, "必須検証")
 
 
-@pytest.mark.cpu_limit(3.0, reason="同じHEADの統合時検証を4回やり直し、段の実行と失敗の表示を回ごとに比べる。")
+@pytest.mark.cpu_limit(3.0, reason="同じHEADの統合時の検証を4回やり直し、段の実行と失敗の表示を回ごとに比べる。")
 def test_rerun_skips_passed_stage_and_reports_changing_failures(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

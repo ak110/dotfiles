@@ -340,7 +340,7 @@ def test_first_ci_failure_evidence_is_opt_in_and_ci_only_reads_no_conversation(
     claude_root, codex_root, notes = map(str, dataset)
 
     def unexpected(*_args: Any, **_kwargs: Any) -> None:
-        raise AssertionError("公開CIの集計は会話の記録を開かない")
+        raise AssertionError("公開CIの集計はセッション記録を開かない")
 
     monkeypatch.setattr(cost_metrics, "_session_metrics", unexpected)
     assert (

@@ -252,7 +252,7 @@ def _advance_one(
             "cwd": str(repo),
             "role": "publication",
             "whole_contract_path": str(directory / "contract.md"),
-            "claude_quota_override": "統合済みの変更を定時便で公開する起動",
+            "claude_quota_override": "取り込み済みの変更を定時便で公開する起動",
             "label": f"定時公開-{row['slot'][:10]}-{row['slot'][11:13]}",
             "params": {
                 "bump種別": "工程1の候補から判定",

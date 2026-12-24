@@ -122,7 +122,7 @@ verification = [
 list = ["uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--list-checks", "--integration"]
 
 [tool.agent-toolkit.merge-queue]
-# この設定があると、developへ入れるのは列の担当だけになる。設計は docs/development/design-release.md「マージキュー」。
+# この設定があると、developへ取り込むのはマージキュー担当だけになる。設計は docs/development/design-release.md「マージキュー」。
 # verificationの末尾には、候補の完全OIDが付く。
 verification = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py"]
 guide = ".claude/skills/develop-dotfiles/references/merge-queue.md"
@@ -552,7 +552,7 @@ type = "linter"
 path = "scripts/check_statusline_version.py"
 pass-filenames = false
 # prekのpre-commitが実行する`pyfltr fast`でバージョン更新前の途中commitを遮断しないよう、fastにしない。
-# 統合時検証はstatusline配下に差分がある時だけ同じスクリプトを呼ぶ。
+# 統合時の検証はstatusline配下に差分がある時だけ同じスクリプトを呼ぶ。
 # pyfltrのPath.matchは`**`を任意階層として扱わないため、Git管理下にある深さを明示する。
 targets = ["rust/claude-statusline/*", "rust/claude-statusline/src/*"]
 fast = false

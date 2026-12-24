@@ -108,8 +108,8 @@ def cleanup(
     持ち主の会話に依らず、割当のWIの処理状態とGitの事実で判定するため、終了した会話の割当も回収できる。
     targetを指定すると、その1つの登録だけを同じ条件で判定・回収する。
     自動終了ではwait_release=Falseを渡し、終了資源の解放が未確認なら理由付きで保持する。
-    discardは不要の明示で、未統合の成果と作業ツリーの中身を退避せずに捨てる。利用中と共有の資源は保持する。
-    forceは誤検出・破損登録などで回収が停止したときのバイパス。硬い制約（主・統合先worktree、共有branch、他会話リース）は維持する。
+    discardは不要の明示で、未取り込みの成果と作業ツリーの中身を退避せずに捨てる。利用中と共有の資源は保持する。
+    forceは誤検出・破損登録などで回収が停止したときのバイパス。硬い制約（主・統合先worktree、共有branch、他会話の所有）は維持する。
     pyfltr: allow-comment(判断の理由)
     """
     result: dict[str, typing.Any] = {"removed": [], "retained": [], "recovered": [], "missing": [], "discard": discard}
@@ -328,7 +328,7 @@ def _finish(
     result: dict[str, typing.Any],
     metrics: retired_lane_metrics.Capture | None,
 ) -> None:
-    """Gitの資源を片付けた後の、専用の一時領域・統合の証拠・登録の後始末。 pyfltr: allow-comment(判断の理由)"""
+    """Gitの資源を片付けた後の、専用の一時領域・取り込みの証拠・登録の後始末。 pyfltr: allow-comment(判断の理由)"""
     if record["managed_temp"]:
         managed_temp.cleanup_managed_temp(pathlib.Path(record["managed_temp"]))
     integration = record.get("integration")
@@ -568,7 +568,7 @@ def exit_orphan_target(explicit: pathlib.Path | None) -> tuple[pathlib.Path, str
 
 
 def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
-    """部分統合済みの割当の成果と登録を保ち作業ツリーを外す。 pyfltr: allow-comment(判断の理由)"""
+    """部分取り込み済みの割当の成果と登録を保ち作業ツリーを外す。 pyfltr: allow-comment(判断の理由)"""
     if record.get("recovery") is None:
         current = _lane_records.allocation(record)
         finalized = record.get("integration", {}).get("phase") == "finalized"
@@ -762,7 +762,7 @@ def summarize_resources(
 
 
 def recover(callers: frozenset[str], lane: str, repo: pathlib.Path | None = None) -> dict[str, typing.Any]:
-    """部分統合済みの1割当を中断して番号を空ける。
+    """部分取り込み済みの1割当を中断して番号を空ける。
 
     再開は`atk lane create --integration-worktree`で行う。 pyfltr: allow-comment(判断の理由)
     """

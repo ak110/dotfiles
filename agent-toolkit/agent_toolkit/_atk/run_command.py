@@ -35,7 +35,8 @@ _notify_slot_wait = slot_wait_notice.notifier(
 )
 
 _GIT_STATE_TIMEOUT_SECONDS = 30.0
-# 成功記録の再利用判定で値を比べない環境変数。エージェントの会話・ツール呼び出し・委譲・巡回の識別子と引き継ぎ記録の場所、
+# 成功記録の再利用判定で値を比べない環境変数。
+# エージェントの会話・ツール呼び出し・委譲・process-loopの識別子と引き継ぎ記録の場所、
 # ホストとのメッセージング、端末・SSH・D-Busのセッション、シェルの作業ディレクトリと階層、
 # miseのセッション差分とshimの起動経路（プロセス番号を含む）は、
 # 実行や再開のたびに値が変わるが、同じバージョン・argv・cwdでの検証結果は変わらない。
@@ -310,7 +311,7 @@ def execute(
     descendant_slot: bool = False,
     slot_wait_timeout: float | None = None,
 ) -> tuple[CommandRecord, int, str | None]:
-    """公開の`atk run-command`は撤去したが、`atk lane submit`が統合の各段を記録して再開するために使う。
+    """公開の`atk run-command`は撤去したが、`atk lane submit`が取り込みの各段を記録して再開するために使う。
     `descendant_slot`は、子孫（pyfltrなど）が共有の実行枠を取る検証を示す。
     外側は枠を取らず、枠を子孫以外が埋めている区間を待ちとして`timeout`の計時から除き、`slot_waits`へ残す。
     pyfltr: allow-comment(判断の理由)

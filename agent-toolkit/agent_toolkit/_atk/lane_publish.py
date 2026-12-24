@@ -223,7 +223,7 @@ def _retention_reason(
     if not all(_records_head(body, head) for _, _, body in group):
         return f"判定不能（先端{head[:12]}がWIの記録と違い、別の作業が使っている場合がある）"
     if not _contains(work, branch, head, args.candidate):
-        return "未統合（公開した候補に入っていないcommitがある）"
+        return "未取り込み（公開した候補に入っていないcommitがある）"
     return _ci_in_use(args, work, branch, head) if ci_branch or branch.startswith("handoff/") else None
 
 
@@ -266,7 +266,7 @@ def _remove_published_branches(publication: _Publication) -> None:
     if retained:
         report_warning(
             f"一時branchを{len(retained)}件残した:\n" + "\n".join(retained),
-            next_action="「使用中」と「未統合」は操作が要らない（次の公開で自動で判定し直す）。"
+            next_action="「使用中」と「未取り込み」は操作が要らない（次の公開で自動で判定し直す）。"
             "「判定不能」が続くものだけ、理由の示すWIかCIを確かめる",
         )
 

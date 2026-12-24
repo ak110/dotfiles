@@ -7,7 +7,7 @@
 定期の仕事が単独で起こす期限（`periodic.due_jobs`）を過ぎたときに送る）、
 オーケストレーターが止まったか交代を求めたときに後任を起動するだけである（設計は`docs/development/design-process-loop.md`）。
 スーパーバイザーの記録（`state.json`）は配送の読み位置とオーケストレーターの会話IDだけで、
-レーンとWIの状態は持たない（正はレーンの登録・WIのリース・Git）。
+レーンとWIの状態は持たない（正はレーンの登録・WIの所有・Git）。
 起こしは項目を記録してから担当のDBへ1行だけ足し、担当へ渡ったと行が示した時に消し込む。
 pyfltr: allow-comment(判断の理由)
 """
@@ -387,7 +387,7 @@ class Supervisor(Commands, Drains):
         return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
 
     def _usage_wait_handoff(self, now: float, distribution: str, info: SessionInfo) -> Outcome | None:
-        """2026-12-13、Claudeの週次上限でCodexを使えるのに巡回が84分止まった。 pyfltr: allow-comment(判断の理由)"""
+        """2026-12-13、Claudeの週次上限でCodexを使えるのにprocess-loopが84分止まった。 pyfltr: allow-comment(判断の理由)"""
         quota = info.quota
         if quota is None or quota.kind != quota_failure.USAGE_LIMIT:
             self.state.usage_wait_seen = None
@@ -467,7 +467,7 @@ class Supervisor(Commands, Drains):
 
     def _release_recovered_claude(self, now: float) -> None:
         """ユーザーがリセット権を使うと、解除予定の時刻は変わらずに枠だけが戻る。
-        期限だけを見ると、枠が残るのに週の解除まで巡回が止まる。 pyfltr: allow-comment(判断の理由)
+        期限だけを見ると、枠が残るのに週の解除までprocess-loopが止まる。 pyfltr: allow-comment(判断の理由)
         """
         st = self.state
         rejection = st.claude_rejection

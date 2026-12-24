@@ -1,5 +1,5 @@
 """オーケストレーターと担当の起動・送信・待機・WIの着手はスーパーバイザーの会話ID（`supervisor_id`）を呼出元の会話として
-渡し、agents_serverのルートとWIのリースの所有者を1つにそろえる。 pyfltr: allow-comment(判断の理由)
+渡し、agents_serverのルートとWIの所有者を1つにそろえる。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations

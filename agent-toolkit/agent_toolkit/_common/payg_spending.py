@@ -282,7 +282,7 @@ class Spending:
         return [row for row in rows if row.actual is None or row.counted_after(start)]
 
     def refresh(self, engine: str, *, now: datetime.datetime | None = None, held_only: bool = False) -> bool:
-        """会話の記録から仕事ごとの今週の額を求め直し、全部の記録を読めたかを返す。
+        """セッション記録から仕事ごとの今週の額を求め直し、全部の記録を読めたかを返す。
         記録を読めない間は前に読めた額より下げず、先に測り始めた側の結果で後の結果を上書きしない。
         pyfltr: allow-comment(判断の理由)
         """
@@ -695,7 +695,7 @@ def _boundaries(db: sqlite3.Connection, sessions: set[str]) -> dict[str, list[tu
 
 
 def _attributed(rows: list[_Row], charges: dict[str, payg_ledgers.Charges]) -> dict[str, int]:
-    """複製や引き継ぎで別の会話の記録にも載る同じ応答は1回だけ数える。 pyfltr: allow-comment(判断の理由)"""
+    """複製や引き継ぎで別の会話のセッション記録にも載る同じ応答は1回だけ数える。 pyfltr: allow-comment(判断の理由)"""
     amounts = {row.request: 0.0 for row in rows}
     counted: set[str] = set()
     for row in sorted(rows, key=lambda row: -row.started_at):

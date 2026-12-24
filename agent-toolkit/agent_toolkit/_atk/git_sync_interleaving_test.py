@@ -19,7 +19,7 @@ from typing import Any, Literal, cast
 import pytest
 from pytilpack import modelcheck
 
-from agent_toolkit._atk import git_sync, git_sync_lock
+from agent_toolkit._atk import git_sync, git_sync_lock, notes_merge
 from agent_toolkit._atk.wi import archive_merge, archive_writer, attachments, background_sync, entry_merge, filenames, restore
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._git import command as git_command
@@ -76,7 +76,7 @@ class _Update:
     entry: int
     local_only: bool = False
     via_atk: bool = True
-    kind: Literal["state", "append", "attach", "archive", "reopen"] = "state"
+    kind: Literal["state", "append", "attach", "archive", "reopen", "adopt"] = "state"
     first_seq: int | None = None
 
     @property
@@ -89,6 +89,8 @@ class _Update:
     def content(self) -> str:
         if self.kind == "attach":
             return f"{self.actor}の添付\n"
+        if self.kind == "adopt":
+            return _updated_content(self.entry, self.actor).replace("state: processing", "state: adopted")
         if self.kind == "reopen":
             return _closed_content(self.entry).replace("state: adopted", f"state: inbox\nupdated_by: {self.actor}")
         if self.kind == "append":
@@ -190,6 +192,28 @@ _REOPEN_TWO = _Scenario(
     (_Update("A", "x", 1, local_only=True, kind="reopen"), _Update("B", "y", 2, kind="reopen")),
     conflict=False,
     worker_clone="x",
+    archived=True,
+)
+
+
+_ADOPT_APPEND = _Scenario(
+    "adopt-append",
+    "同じ項目の採用と、裏の同期で送る追記",
+    (_Update("A", "x", 1, local_only=True, kind="append"), _Update("B", "y", 1, kind="adopt")),
+    conflict=True,
+    worker_clone="x",
+)
+_ADOPT_ATTACH = _Scenario(
+    "adopt-attach",
+    "同じ項目の採用と添付",
+    (_Update("A", "x", 1, kind="attach"), _Update("B", "y", 1, kind="adopt")),
+    conflict=True,
+)
+_ATTACH_REOPEN = _Scenario(
+    "attach-reopen",
+    "退避済みの同じ項目の添付と再開",
+    (_Update("A", "x", 1, kind="attach"), _Update("B", "y", 1, kind="reopen")),
+    conflict=False,
     archived=True,
 )
 
@@ -473,11 +497,11 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
     }
     remote_blobs = _reachable_blobs(repositories.remote, "main")
     local_blobs = {clone: _reachable_blobs(repositories.path(clone), "refs/heads/main") for clone in repositories.clones}
-    rebasing = {clone for clone in repositories.clones if git_sync.is_rebase_in_progress(repositories.path(clone))}
-    verdict.end_state = (
-        ", ".join(f"{name}={verdict.outcomes.get(name, '未終了')}" for name in sorted(verdict.outcomes))
-        + f"; rebaseの途中: {','.join(sorted(rebasing)) or 'なし'}"
-    )
+    verdict.end_state = ", ".join(f"{name}={value}" for name, value in sorted(verdict.outcomes.items()))
+    for clone in repositories.clones:
+        path = repositories.path(clone)
+        if git_sync.is_rebase_in_progress(path) or git_repository.git_output(path, "status", "--porcelain"):
+            verdict.violate("途中の状態を残さない", f"{clone}がrebaseの途中か、未保存の変更を残した")
     for update in scenario.updates:
         outcome = verdict.outcomes.get(update.actor)
         if outcome is None:
@@ -501,10 +525,6 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
         outcome_value = run.outcomes.get(update.actor)
         if not update.via_atk or isinstance(outcome_value, str):
             continue
-        if isinstance(outcome_value, git_sync.RebaseInProgressError):
-            if update.clone not in rebasing:
-                verdict.violate("拒否はrebaseの途中に限る", f"{update.actor}は{update.clone}がrebaseの途中でない時に拒否された")
-            continue
         own = [index for index, step in enumerate(run.trace) if step.startswith(f"{update.actor}: ")]
         contended = bool(own) and any(
             written and not run.trace[index].startswith(f"{update.actor}: ")
@@ -513,25 +533,15 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
         )
         if not contended:
             verdict.violate("競合が無い操作は成功する", f"{update.actor}は他の主体がremoteを変えていない間に失敗した")
-    for clone in sorted(rebasing):
-        if not any(
-            update.clone == clone and verdict.outcomes.get(update.actor) in {"CalledProcessError", "DivergenceError"}
-            for update in scenario.updates
-        ) and not (clone == scenario.worker_clone and verdict.outcomes.get("W") == "recovery-required"):
-            verdict.violate("rebaseの停止は報告される", f"{clone}がrebaseの途中だが、失敗を返した主体が無い")
-    if not scenario.conflict:
-        refused = sorted(update.actor for update in writes if update.actor not in accepted)
-        unpushed = sorted(
-            update.actor
-            for update in scenario.updates
-            if update.actor in accepted and not update.local_only and not _kept(update, scenario, remote_blobs)
-        )
-        if refused or unpushed or rebasing:
-            verdict.violate(
-                "性質1（操作の終了時）",
-                f"受理前に失敗: {refused}、受理したがremoteに無い: {unpushed}、rebaseの途中: {sorted(rebasing)}",
-            )
-    unsynced = {clone for clone in repositories.clones if clone in rebasing or local_blobs[clone] - remote_blobs}
+    refused = sorted(update.actor for update in writes if update.actor not in accepted)
+    unpushed = sorted(
+        update.actor
+        for update in scenario.updates
+        if update.actor in accepted and not update.local_only and not _kept(update, scenario, remote_blobs)
+    )
+    if refused or unpushed:
+        verdict.violate("性質1（操作の終了時）", f"受理前に失敗: {refused}、受理したがremoteに無い: {unpushed}")
+    unsynced = {clone for clone in repositories.clones if local_blobs[clone] - remote_blobs}
     _follow_up(repositories, scenario, unsynced, verdict)
     remote_blobs = _reachable_blobs(repositories.remote, "main")
     for update in scenario.updates:
@@ -539,13 +549,17 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
             continue
         if not _kept(update, scenario, remote_blobs | _reachable_blobs(repositories.path(update.clone), "refs/heads/main")):
             verdict.violate("受理した更新を失わない（後続の同期の後）", f"{update.actor}の更新が失われた")
-        elif not scenario.conflict and not _kept(update, scenario, remote_blobs):
+        elif not _kept(update, scenario, remote_blobs):
             verdict.violate("性質1（後続の同期の後）", f"受理した{update.actor}の更新がremoteに無い")
     for actor in sorted(run.added.keys() & accepted):
         entry = git_repository.git_output(repositories.remote, "ls-tree", "main", "--", run.added[actor])
         if _blob_id(next(update.content for update in scenario.updates if update.actor == actor)) not in entry:
             verdict.violate("追加したWIは示した名前で残る", f"{actor}が追加した{run.added[actor]}がremoteに無い")
     _judge_content_conflict(repositories, scenario, run, verdict)
+    if not (scenario.conflict and verdict.content_conflict):
+        files = git_repository.git_output(repositories.remote, "ls-tree", "-r", "--name-only", "main").splitlines()
+        if copies := [name for name in files if name.startswith("conflicts/") or "/conflict-" in name]:
+            verdict.violate("重なっていない変更の写しを作らない", f"共有先に写しがある: {copies}")
     if any(update.kind == "reopen" for update in scenario.updates):
         _judge_archive(repositories, scenario, accepted, verdict)
     return verdict
@@ -557,81 +571,69 @@ def _judge_archive(repositories: _Repositories, scenario: _Scenario, accepted: s
     ledger = git_repository.run_git(remote, "show", "main:wi-archive/202611.json", check=False).stdout
     archived = {record["path"] for record in json.loads(ledger or "{}").values()}
     reopened = {update.path for update in scenario.updates if update.kind == "reopen" and update.actor in accepted}
+    tree = git_repository.git_output(remote, "ls-tree", "-r", "main")
+    for update in scenario.updates:
+        if update.kind == "attach" and update.actor in accepted and _blob_id(update.content) not in tree:
+            verdict.violate("添付は共有先の先端に残る", f"{update.actor}の添付が共有先の先端に無い")
     if files & archived or files | archived != scenario.base_files.keys() or not reopened <= files:
         verdict.violate(
             "再開した項目は元のパスだけにある", f"元のパス: {sorted(files)}、台帳: {sorted(archived)}、再開: {sorted(reopened)}"
         )
 
 
+def _unseen(repositories: _Repositories, run: _Run, update: _Update, other: _Update) -> bool:
+    revision = f"{run.commits[update.actor]}^:{other.path}"
+    seen = git_repository.run_git(repositories.path(update.clone), "show", revision, check=False)
+    return seen.returncode != 0 or seen.stdout != other.content
+
+
 def _judge_content_conflict(repositories: _Repositories, scenario: _Scenario, run: _Run, verdict: _Verdict) -> None:
-    blind = [
+    changed = [
         update
         for update in scenario.updates
-        if update.actor in run.commits
-        and update.kind not in ("attach", "archive", "reopen")
-        and update.first_seq is None
-        and git_repository.git_output(repositories.path(update.clone), "show", f"{run.commits[update.actor]}^:{update.path}")
-        == _base_content(update.entry).strip()
+        if update.actor in run.commits and update.kind not in ("archive", "reopen") and update.first_seq is None
     ]
-    for entry in sorted({update.entry for update in blind}):
-        rivals = [update for update in blind if update.entry == entry]
-        if len(rivals) < 2:
+    tree = git_repository.git_output(repositories.remote, "ls-tree", "-r", "main")
+    for first, second in itertools.combinations(changed, 2):
+        if first.entry != second.entry or not (
+            _unseen(repositories, run, first, second) and _unseen(repositories, run, second, first)
+        ):
             continue
         verdict.content_conflict = True
-        if merged := _merged_contents(tuple(rivals)):
-            tip = git_repository.run_git(repositories.remote, "show", f"main:{_entry(entry)}").stdout
+        tip = git_repository.run_git(repositories.remote, "show", f"main:{_entry(first.entry)}").stdout
+        pair = f"{first.actor}と{second.actor}が項目{first.entry}を互いの更新を見ずに変えた"
+        if merged := _merged_contents((first, second)):
             if tip not in merged:
-                verdict.violate("性質2（合成した時は両方の更新が残る）", f"共有先の項目{entry}が両方の更新を持たない: {tip!r}")
+                verdict.violate("性質2（合成した時は両方の更新が残る）", f"{pair}が、共有先の項目が両方を持たない: {tip!r}")
             continue
-        if not any(
-            git_sync.is_rebase_in_progress(repositories.path(update.clone))
-            and git_repository.git_output(repositories.path(update.clone), "ls-files", "--unmerged", "--", update.path)
-            for update in rivals
-        ):
-            verdict.violate(
-                "性質2（内容の衝突で止まる）",
-                f"{'と'.join(update.actor for update in rivals)}が項目{entry}を互いの更新を見ずに書き換えたが、"
-                "後続の同期の後に競合を保ったrebaseの途中で止まったcloneが無い",
-            )
-
-
-def _tracked_bytes(clone: pathlib.Path) -> tuple[str, dict[str, bytes]]:
-    head = git_repository.git_output(clone, "rev-parse", "HEAD")
-    files = {str(path.relative_to(clone)): path.read_bytes() for path in sorted((clone / _ENTRY_DIRECTORY).glob("*.md"))}
-    return head, files
+        for update in (first, second):
+            if _blob_id(update.content) not in tree:
+                verdict.violate("性質2（重なった時は両方の版が残る）", f"{pair}が、{update.actor}の版が共有先の先端に無い")
+            replayed = git_repository.run_git(
+                repositories.remote, "merge-base", "--is-ancestor", run.commits[update.actor], "main", check=False
+            ).returncode
+            lost = update.kind != "attach" and tip != update.content
+            if replayed and lost and verdict.outcomes.get(update.actor) == "ok":
+                verdict.violate(
+                    "成立しなかった変更を成功と返さない", f"{pair}。{update.actor}の版は写しだけにあるが、成功で終わった"
+                )
+        if "adopt" in (first.kind, second.kind) and "state: adopted" in tip:
+            verdict.violate("性質2（見ていない変更を採用済みにしない）", f"{pair}が、共有先の項目が採用済みになった")
 
 
 def _follow_up(repositories: _Repositories, scenario: _Scenario, unsynced: set[str], verdict: _Verdict) -> None:
     for clone in sorted(unsynced):
         path = repositories.path(clone)
-        if clone == scenario.worker_clone and not git_sync.is_rebase_in_progress(path):
-            reached = background_sync.run(path)
-            if not reached and not (scenario.conflict and git_sync.is_rebase_in_progress(path)):
+        if clone == scenario.worker_clone:
+            if not background_sync.run(path):
                 verdict.violate("後続の同期", f"{clone}の裏の同期が共有先へ到達しなかった")
+            continue
         with wi_sync.repo_lock(path):
-            if clone != scenario.worker_clone and not git_sync.is_rebase_in_progress(path):
-                try:
-                    wi_sync.push_pending_commits(path)
-                    wi_sync.pull(path)
-                except subprocess.CalledProcessError as error:
-                    if not (scenario.conflict and git_sync.is_rebase_in_progress(path)):
-                        verdict.violate("後続の同期", f"{clone}の同期が{error!r}")
-                except Exception as error:  # noqa: BLE001  # 試験の判定。予期しない失敗も性質違反として記録する
-                    verdict.violate("後続の同期", f"{clone}の同期が{error!r}")
-            if not git_sync.is_rebase_in_progress(path):
-                continue
-            before = _tracked_bytes(path)
-            for operation in (wi_sync.pull, wi_sync.push_pending_commits):
-                try:
-                    operation(path)
-                except git_sync.RebaseInProgressError:
-                    pass
-                except Exception as error:  # noqa: BLE001  # 試験の判定。予期しない失敗も性質違反として記録する
-                    verdict.violate("性質2（rebaseの途中は拒否）", f"{clone}の{operation.__name__}が{error!r}")
-                else:
-                    verdict.violate("性質2（rebaseの途中は拒否）", f"{clone}の{operation.__name__}が拒否しなかった")
-                if _tracked_bytes(path) != before:
-                    verdict.violate("性質2（rebaseの途中は拒否）", f"{clone}の{operation.__name__}がHEADか本文を変えた")
+            try:
+                wi_sync.push_pending_commits(path)
+                wi_sync.pull(path)
+            except Exception as error:  # noqa: BLE001  # 試験の判定。予期しない失敗も性質違反として記録する
+                verdict.violate("後続の同期", f"{clone}の同期が{error!r}")
 
 
 @dataclasses.dataclass
@@ -777,6 +779,9 @@ _SCENARIOS = (
     _SAME_SECOND_ADD,
     _ARCHIVE_REOPEN,
     _REOPEN_TWO,
+    _ADOPT_APPEND,
+    _ADOPT_ATTACH,
+    _ATTACH_REOPEN,
 )
 _KNOWN_FINDINGS: dict[str, set[str]] = {}
 
@@ -794,19 +799,6 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
             "全ての順序を実Gitで実行する重い検査のため通常の試験から外す。"
             "実行方法は.claude/skills/git-sync-interleavings/SKILL.md"
         )
-
-
-def _rebase_prefers_local(real: Callable[..., None]) -> Callable[..., None]:
-    def integrate(private_notes: pathlib.Path, *, run_git: Callable[..., None] = git_sync._run_git, **options: Any) -> None:
-        def prefer_local(args: list[str], cwd: pathlib.Path, **kwargs: object) -> None:
-            if "rebase" in args:
-                index = args.index("rebase") + 1
-                args = [*args[:index], "-Xtheirs", *args[index:]]
-            run_git(args, cwd, **kwargs)
-
-        real(private_notes, run_git=prefer_local, **options)
-
-    return integrate
 
 
 def _unlocked_tracking(real: Callable[..., None]) -> Callable[..., None]:
@@ -827,26 +819,22 @@ def _shared_total(real: Callable[..., dict[pathlib.Path, bytes]]) -> Callable[..
     return checked
 
 
-def _keep_ledger(real: Callable[..., dict[str, Any] | None]) -> Callable[..., dict[str, Any] | None]:
-    def merge_month(notes: pathlib.Path, month: str, conflicts: set[str]) -> dict[str, Any] | None:
-        merged = real(notes, month, conflicts)
-        if merged is not None:
-            ledger = f"wi-archive/{month}.json"
-            merged[ledger] = git_repository.run_git(notes, "show", f"HEAD:{ledger}").stdout
-        return merged
-
-    return merge_month
-
-
 MUTANTS = Mutants(
     "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
     (
         Mutant(
-            "rebase-prefers-local",
-            "rebaseで、内容の衝突を手元の内容で自動で解決する。",
-            "性質2（内容の衝突で止まる）",
-            (Swap(git_sync, "integrate_upstream", _rebase_prefers_local),),
-            ("test_every_interleaving_keeps_sync_contract[conflict]",),
+            "overlap-drops-copy",
+            "重なったWIの写しを残さない。",
+            "性質2（重なった時は両方の版が残る）",
+            (Swap(notes_merge._Merge, "_keep_copy", lambda _real: lambda *_args: None),),
+            ("test_every_interleaving_keeps_sync_contract[adopt-append]",),
+        ),
+        Mutant(
+            "settle-ignores-attachment",
+            "採用と添付の重なりを見ない。",
+            "性質2（見ていない変更を採用済みにしない）",
+            (Swap(notes_merge._Merge, "_settles", lambda _real: lambda *_args: False),),
+            ("test_every_interleaving_keeps_sync_contract[adopt-attach]",),
         ),
         Mutant(
             "unlocked-worker-tracking",
@@ -865,7 +853,7 @@ MUTANTS = Mutants(
         Mutant(
             "shared-attachment-total",
             "添付の保存のたびに、全WIで1つのファイルも書き換える。",
-            "性質1（操作の終了時）",
+            "重なっていない変更の写しを作らない",
             (Swap(attachments, "_checked_additions", _shared_total),),
             ("test_every_interleaving_keeps_sync_contract[attach-separate-clones]",),
         ),
@@ -877,17 +865,17 @@ MUTANTS = Mutants(
             ("test_every_interleaving_keeps_sync_contract[same-second-add]",),
         ),
         Mutant(
-            "archive-conflict-stops",
-            "退避と再開が重なった競合を、何も合成しない（裏の同期がrebaseの途中で止まる）。",
-            "性質1（操作の終了時）",
-            (Swap(archive_merge, "resolve", lambda _real: lambda _notes, conflicts: set(conflicts)),),
+            "archive-ignored",
+            "台帳の変更を見ずに合成する。",
+            "再開した項目は元のパスだけにある",
+            (Swap(notes_merge._Merge, "_archived_months", lambda _real: lambda _merge: set()),),
             ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),
         ),
         Mutant(
             "reopened-stays-archived",
-            "再開と退避を合成した後も、上流の台帳をそのまま残す。",
+            "再開と退避を合成した後も、共有先の台帳をそのまま残す。",
             "再開した項目は元のパスだけにある",
-            (Swap(archive_merge, "_merge_month", _keep_ledger),),
+            (Swap(archive_merge, "merge_month", lambda real: lambda *args: (real(*args)[0], None)),),
             ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),
         ),
     ),
@@ -916,7 +904,7 @@ def test_every_interleaving_keeps_sync_contract(tmp_path: pathlib.Path, scenario
     assert not unexpected, _summary(exploration)
     if scenario.conflict or _merged_contents(scenario.updates):
         assert any(verdict.content_conflict for verdict in exploration.verdicts), (
-            "内容が衝突する順序を1つも実行しなかったため、性質2（内容の衝突で止まる）を確かめていない\n" + _summary(exploration)
+            "内容が衝突する順序を1つも実行しなかったため、性質2を確かめていない\n" + _summary(exploration)
         )
 
 

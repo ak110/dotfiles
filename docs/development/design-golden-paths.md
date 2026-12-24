@@ -27,7 +27,7 @@ dotfilesの重要な利用経路を一覧（`scripts/golden_paths.json`）にま
 - スーパーバイザーは状態遷移しか試験がなかったため、公開コマンドからスーパーバイザーの実際のループを通す試験を置いた（外部のagents_serverと`atk agents wait`の子だけを偽物にする）。
 - 記録の片付けは起こしの点検ごとに動き、未配達の項目が指す本文を消すと配送が壊れるため、`process-loop-orchestration`の持ち主へ加えた。
 - オーケストレーターが読むスキルは作り直しのたびに書き直され（修正25件）、指示するコマンドと実装の食い違いを捕まえる守りがなかったため、`process-loop-orchestrator-instructions`でサブコマンドとオプションの実在を確かめる。
-- レーンの統合と回収は修正が最も多いため、公開入口から通す既存の試験を結び付けた。
+- レーンの取り込みと回収は修正が最も多いため、公開入口から通す既存の試験を結び付けた。
 
 ## 偽物に替えた部品を壊す確認
 
@@ -54,9 +54,9 @@ dotfilesの重要な利用経路を一覧（`scripts/golden_paths.json`）にま
 - process-loop-supervisor: 当てない（`run.lock`でスーパーバイザーは1つで、起動し直しも状態をファイルだけに持つ。経路の試験で届く）
 - process-loop-orchestration: 当てる（書き手は1つだが、外部の操作の失敗・待ち・停止要求の組み合わせが多く、12月9日と10日の異常終了と止まり続けは個別の試験が届かない組で起きた）
 - process-loop-orchestrator-instructions・process-loop-screen・hook-delivery・update-dotfiles: 当てない（並行する更新や状態遷移を持たないか、逐次の処理である）
-- process-loop-selection・wi-add-sync: 当てる（リースとWIの同期の競合）
+- process-loop-selection・wi-add-sync: 当てる（所有とWIの同期の競合）
 - agents-delegation: 当てる（委譲の受領、担当のプロセスの終わりと依頼の競合）
-- process-loop-lanes: 当てる（並行する統合と回収で作業を失う害が大きく、修正が最も集中し、試験は順序の一部しか届かない）。
+- process-loop-lanes: 当てる（並行する取り込みと回収で作業を失う害が大きく、修正が最も集中し、試験は順序の一部しか届かない）。
   `.claude/skills/lane-allocation-interleavings`が網羅検査を持つ
 
 ## 載せた流れと外した流れ

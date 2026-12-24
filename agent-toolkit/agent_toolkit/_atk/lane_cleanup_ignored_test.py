@@ -449,7 +449,7 @@ def _testscope_records(root: pathlib.Path) -> pathlib.Path:
         "named-config",
     ],
 )
-@pytest.mark.cpu_limit(2.0, reason="統合済みレーンを実Gitの無視規則と公開CLIで削除か保持する。")
+@pytest.mark.cpu_limit(2.0, reason="取り込み済みレーンを実Gitの無視規則と公開CLIで削除か保持する。")
 def test_integrated_lane_removes_test_records_and_unidentified_data(tmp_path, monkeypatch, capsys, idle_lane, kind):
     repo, record = _create(tmp_path, monkeypatch, capsys)
     settle(record)

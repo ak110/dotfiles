@@ -62,7 +62,7 @@ def _commit(record: dict[str, Any], wi: str) -> str:
 
 
 @pytest.mark.parametrize("change", ["unchanged", "updated", "sync-failed"])
-@pytest.mark.cpu_limit(4.0, reason="計画の保存と取り直しを挟み、同じレーンを実Gitで2回統合する。")
+@pytest.mark.cpu_limit(4.0, reason="計画の保存と取り直しを挟み、同じレーンを実Gitで2回取り込む。")
 def test_lane_with_saved_plan_integrates_twice(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str
 ) -> None:
@@ -92,7 +92,7 @@ def test_lane_with_saved_plan_integrates_twice(
 
 
 @pytest.mark.parametrize("lane", ["plan", "wi-only"])
-@pytest.mark.cpu_limit(5.0, reason="レビューの記録から表の取り直しを経て、同じレーンを実Gitで2回統合する。")
+@pytest.mark.cpu_limit(5.0, reason="レビューの記録から表の取り直しを経て、同じレーンを実Gitで2回取り込む。")
 def test_findings_added_after_save_keep_earlier_findings(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane: str
 ) -> None:
@@ -135,7 +135,7 @@ def test_findings_added_after_save_keep_earlier_findings(
     assert "初回の指摘" in content and "二回目の指摘" in content
 
 
-@pytest.mark.cpu_limit(3.0, reason="未保存の計画を残した統合を、事前の検査と本実行の両方で通す。")
+@pytest.mark.cpu_limit(3.0, reason="未保存の計画を残した取り込みを、事前の検査と本実行の両方で通す。")
 def test_unsaved_plan_is_reported_without_stopping(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -159,7 +159,7 @@ def test_unsaved_plan_is_reported_without_stopping(
 
 
 @pytest.mark.parametrize("phase", ["verified", "git-integrated"])
-@pytest.mark.cpu_limit(3.0, reason="旧い版が途中まで進めた統合の記録を、実Gitで最後まで進める。")
+@pytest.mark.cpu_limit(3.0, reason="旧い版が途中まで進めた取り込みの記録を、実Gitで最後まで進める。")
 def test_integration_started_by_old_version_finishes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str
 ) -> None:
@@ -169,7 +169,7 @@ def test_integration_started_by_old_version_finishes(
     head = _commit(record, _WI)
     save = [*_ATK, "wi-processing-lists", "commit", str(source)]
     note = tmp_path / "note.md"
-    note.write_text("{{integrated_head_short}}で統合した", encoding="utf-8")
+    note.write_text("{{integrated_head_short}}で取り込んだ", encoding="utf-8")
     gone = str(tmp_path / "generation-old" / "scripts" / "atk")
     adopt = [gone, "wi", "adopt", _WI, "--target-repo", str(repo), "--note-file", f"{{{{expand-file:{note}}}}}"]
     manifest = {
@@ -204,12 +204,12 @@ def test_integration_started_by_old_version_finishes(
 
     assert (code, result.get("phase")) == (0, "finalized"), stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
-    assert f"{head[:7]}で統合した" in wi_entry_files.entry_path(notes, _WI, state="adopted").read_text(encoding="utf-8")
+    assert f"{head[:7]}で取り込んだ" in wi_entry_files.entry_path(notes, _WI, state="adopted").read_text(encoding="utf-8")
     assert json.loads(path.read_text(encoding="utf-8"))["treatments"] == {_WI: "adopt"}
     assert source.is_file() and str(source) in stderr
 
 
-@pytest.mark.cpu_limit(3.0, reason="ローカルbare remoteにWIを送る実統合を確かめる。")
+@pytest.mark.cpu_limit(3.0, reason="ローカルbare remoteにWIを送る実取り込みを確かめる。")
 def test_lane_integrate_finalizes_after_one_temporary_wi_push_rejection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

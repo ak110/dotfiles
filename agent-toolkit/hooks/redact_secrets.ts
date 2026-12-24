@@ -3,7 +3,7 @@ import { secretNotices } from "./automated_message.ts";
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 
 // 伏せる値・正規表現・印・順序は agent_toolkit/_atk/secret_values.py が決め、ここは受け取った一覧を当てるだけにする。
-// session.appendの書き換えは保存と送信の前に働くため、モデルも会話の記録も元の値を読まない。
+// session.appendの書き換えは保存と送信の前に働くため、モデルもセッション記録も元の値を読まない。
 // 設計と、PostToolUseを使わない理由はdocs/development/design-hooks.md「秘匿値の置き換え」にある。
 // pyfltr: allow-comment(判断の理由)
 

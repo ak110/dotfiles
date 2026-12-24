@@ -99,15 +99,15 @@ def test_a_message_from_another_host_reaches_exactly_one_of_two_supervisors(host
     sender, first, second = hosts("circe", "euryale", "stheno")
     first.start()
     second.start()
-    code, out = sender.tell("lane-01を先に統合する")
+    code, out = sender.tell("lane-01を先に取り込む")
     assert code == 0 and "private-notesへpushした" in out and "--status" in out
     sent = message_id(out)
     code, out = sender.tell("--status", sent)
     assert code == 0 and "未配達" in out
 
     bodies = [first.deliver(NOW + 10), second.deliver(NOW + 10)]
-    assert _deliveries([first, second], "lane-01を先に統合する") == 1, bodies
-    winner = first if any("lane-01を先に統合する" in body for _, body in first.ops.sent) else second
+    assert _deliveries([first, second], "lane-01を先に取り込む") == 1, bodies
+    winner = first if any("lane-01を先に取り込む" in body for _, body in first.ops.sent) else second
     assert winner.supervisor is not None
     code, out = sender.tell("--status", sent)
     assert code == 0 and "配達の印あり" in out and winner.supervisor.supervisor_id in out

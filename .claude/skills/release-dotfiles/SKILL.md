@@ -11,7 +11,7 @@ description: >
 # dotfilesのリリース運用
 
 守る結果: 必須CIと退行確認を通った変更だけを定時または緊急便でユーザー環境へ届け、不具合配布や認可外公開を防ぐ。
-リリースは`develop`の統合を止めずに進める。
+リリースは`develop`の取り込みを止めずに進める。
 CIが成功した`develop`のcommitを起点に`release/<名前>`を作り、採番のcommitはそのbranchだけに積み、PRは`release/<名前>`から`master`へ出す。
 公開範囲はユーザーの明示の指示に従う。
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
@@ -61,13 +61,13 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
 `rust/claude-statusline/`配下に差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`develop`へpushする前に`rust/claude-statusline/Cargo.toml`の`version`を上げる。
 `release-statusline.yaml`は公開済みの`master`と差分のあるrelease branchごとに、マージより前に`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
 レーン担当は更新の根拠を計画か引き継ぎ記録へ残す。
-配下に差分がある時は統合時検証で版を確かめ、CIでも、`develop`へのpushでは`rust-lint`、リリースPRでは`statusline-version`のジョブで検証する。
+配下に差分がある時は`統合時の検証`で版を確かめ、CIでも、`develop`へのpushでは`rust-lint`、リリースPRでは`statusline-version`のジョブで検証する。
 CIの検証だけでは、masterとのmerge-baseを基点にするため、リリースの候補より後に入った変更の版の据え置きは、リリースでタグが付くまで見つからない。
 依存更新のPRに版上げを必須とする案は、同じ周期で版を上げた後の正しい変更を止めるため採らず、手順の工程2と`merge-pr`の取り込みの直前に候補と`develop`の先端を照合する。
 
 ## 手順
 
-各工程は完了条件を満たしてから次へ進む。
+各工程は完成条件を満たしてから次へ進む。
 失敗した工程は自動で再試行もロールバックもせず、工程8に従う。
 
 1. 候補を選ぶ。
@@ -77,12 +77,12 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
    originに`release/*`が1本でもあれば新しい便を始めず、表示されたbranchとopen PRを照合して工程8から再開する。
    緊急便では判定した時刻を締切に渡し、項目が示すWIごとに`--require-wi <WI名>`を付けて、その修正を含む候補だけを選ぶ。
    修正のCIが未完了なら`candidate`は`null`になり、CIの完了後に判定し直す。
-   - 完了条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指し、下の既知の退行の確認で該当がない。
+   - 完成条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指し、下の既知の退行の確認で該当がない。
    - `candidate`が`null`（終了1）なら、理由を記録してこの便を終える。
      未反映の変更が締切の後に入っただけなら次の便で扱う。
    - 常駐環境の利用停止を防ぐため、定時便・緊急便とも既知の退行を含む状態は`master`へ入れず手前commitの選定・取消・修正待機から選ぶ。
      対象は、候補に含まれるcommitが混入させ、`master`を追跡する常駐環境の通常の利用（`scripts/golden_paths.json`の重要経路を含む）を止めるか誤った結果にする、報告済みの不具合である。
-     WIの状態（inbox・processing）ではなく、その退行を直すcommitが候補に含まれないことで未修正と判定し、処理中のAWIやレーンで完了して未統合の修正も対象に含める。
+     WIの状態（inbox・processing）ではなく、その退行を直すcommitが候補に含まれないことで未修正と判定し、処理中のAWIやレーンで完了して未取り込みの修正も対象に含める。
      報告済みの退行は、dotfilesの未終了のAWI（`atk wi list --summary-only --type awi --target-repo github.com/ak110/dotfiles`。inbox・processing・hold）から探す。
      CIで成否が揺れた試験の未終了のAWIは、候補に含まれる変更が原因の製品の不具合と分かったか、その疑いが証拠に出ているものだけを退行に含める。
      原因の調査が終わっていないことだけでは便を止めず、調査は並行して進める。
@@ -106,7 +106,7 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
      両方のOIDと版、診断を添えて委譲元へ返す（委譲元がいない協調モードでは自分で手配する）。
      リリースは止めずに続け、統合先への取り込みだけを`merge-pr`の2回目の照合が通るまで待たせる。
    - 終了2（前提の操作の失敗）なら工程8に従う。
-   - 完了条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
+   - 完成条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. release branchを作る。
    ツールのcheckoutのルートで`atk trial-worktree create <managed-temp内の絶対パス> --base <候補のOID>`（run-commandsの「試行用worktree」）を実行して作業ツリーを作る。
    作った作業ツリーでは、`.claude/skills/develop-dotfiles/SKILL.md`「作業ツリーの準備」に従ってmiseの信頼登録と`make sync`をする。
@@ -116,7 +116,7 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
    緊急便のbranchは`release/<YYYY-MM-DD>-urgent-<HHMM>`とする。
    このコマンドは公開済み`master`を取り込み、採番と生成物の同期をcommitしてから`plugin-version`を検査する。
    続けて候補の作業ツリーで、`function-hooks-types`と`claude-plugin-validate`を確かめてからpushする。
-   手順は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」に従う。
+   手順は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」に従う。
    検査ごとに同じtree・検査環境の確定成功だけを再利用する。
    stderrに検査名・tree・pyfltrのrun IDと、保存した照合記録の所在が出る。
    壊れたプラグインマニフェストや型不整合の公開を防ぐため、未実行や暫定成功のままではpushせず原因を直して新しい作業ツリーでやり直す。
@@ -124,7 +124,7 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
    pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに`release/*`がないときだけ新しく作る。
    このpushには`agent-toolkit:publish-changes/SKILL.md`「push前」のdry-runと「CIの待機」のbaseline作成を適用しない。
    送信元と宛先はコードが固定するためdry-runで確かめる不確かさがなく、新しいbranchにはpush前のCIのrunがないため、baselineで除くrunがない。
-   - 完了条件: 出力の`head`が`origin/release/<名前>`の先端と一致する。
+   - 完成条件: 出力の`head`が`origin/release/<名前>`の先端と一致する。
    - 一致を確かめた後、`atk trial-worktree finish <ID> --expected-path <作業ツリーの絶対パス> --discard`で回収する（`prepare`がHEADを進めるため、`--discard`がないと保持される）。
      一致しない時と`prepare`が失敗したときは回収せず、工程8に従う。
 4. release branchのCIを待つ。
@@ -132,10 +132,10 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
    工程3のpushにはbaselineがないため、`head`を`--wait-sha`へ渡す。
    `--ref`には`refs/heads/release/<名前>`を、`--source-ref`には工程3の出力の`head`（完全OID）を渡す。
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
-   手元で広域の検証を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
+   手元で`全体検証`を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
    CIの成功を受けて、`release-atk-launcher.yaml`と（statuslineに差分があれば）`release-statusline.yaml`が`head`に対応するリリースをマージ前に公開する。
    `master`を追跡するホストはマージ直後から取り込んだソースに対応するリリースを名指しで取得し、なければ`update-dotfiles`の失敗にするため、公開を確かめてからPRへ進む。
-   - 完了条件: `head`のpush CIが成功し、ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py release-assets --head <head>`が終了0である。
+   - 完成条件: `head`のpush CIが成功し、ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py release-assets --head <head>`が終了0である。
      終了0は、対象のリリースが下書きでもプレリリースでもなく、2つの配布物を持つことを示す。
    - `release-assets`が非0なら、出力が示すワークフローの`workflow_run`のrunを確かめる。
      runの`headBranch`と`headSha`は`master`の先端を示すので、release branchのCIのrunの完了時刻以降に作られたrunから選ぶ。
@@ -147,7 +147,7 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
      ```
 
      実行中なら完了を待って再実行し、数分待ってもrunがないか失敗していれば工程8に従う。
-   - 失敗したら`agent-toolkit:publish-changes/SKILL.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
+   - 失敗したら`agent-toolkit:publish-changes/SKILL.md`「CI修正」で修正を`develop`へ取り込み、次の便か緊急便で新しい候補から作り直す。
      未検収差分の混入を防ぐためrelease branchへは直接修正を積まず、`develop`経由で新しい候補から作り直す。
 5. リリースPRを作る。
    同じheadとbaseを持つopenなPRを確かめ、1件なら再利用し、複数なら番号とURLを報告して止まる。
@@ -157,16 +157,16 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
    - バージョンは末尾の章にまとめる（手本は#209）。
 
    作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含める）、headを`release/<名前>`、baseを`master`としてPRを作る。
-   - 完了条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。
+   - 完成条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。
 6. PRの完全なURLと工程1の候補の完全OID、冒頭の取り込みの許可の条件（受けたとき）を渡して`merge-pr`を起動する。
    `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、release branchの削除、`master`のCIとstatuslineのReleaseの検収まで行う。
-   - 完了条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk run-script merge-release`の結果）、`develop`の公開OIDとCI結果、または未完了の工程と担当・再開条件を返している。
+   - 完成条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk run-script merge-release`の結果）、`develop`の公開OIDとCI結果、または未完了の工程と担当・再開条件を返している。
 7. 利用環境へ反映する。
    `master`を追跡するホストでは`update-dotfiles`から稼働中のバージョンの確認まで行う。
    `develop`を追跡するホストでは、工程6で公開した取り込み込みの`develop`のCIが成功した後、稼働中のバージョンを確かめる。
    手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡系統に対応する公開OID・配布物のバージョンを渡す。
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
-   - 完了条件: 各対象ホスト（同節の手順3で見送ったホストを除く）で、追跡系統に対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービス（ない時は作業ツリー）で一致を返す。
+   - 完成条件: 各対象ホスト（同節の手順3で見送ったホストを除く）で、追跡系統に対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービス（ない時は作業ツリー）で一致を返す。
      同節の手順4で対象外と判定したサービス（`serve_installed=false`の`atk serve`など）は理由を記録する。
      旧世代残留の見逃しを防ぐため、`update-dotfiles`の終了0だけでは反映成功と扱わず`atk serve versions`の一致まで確認する。
 8. 結果を分けて報告する。
@@ -183,7 +183,7 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
      確かめられない場合は消さず、既存の便の未完了の工程に戻る。
      マージ後の工程は、`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」のとおり未完了の工程だけを再開する。
      ユーザーの権限や操作が要る原因のときだけUWIにする。
-   - 完了条件: 下の報告の項目がすべて埋まっている。
+   - 完成条件: 下の報告の項目がすべて埋まっている。
 
 返す報告に含める項目: 便と締切、候補のOIDとCIのrun、release branchと採番の結果、PRのURL、マージコミットの完全OID、`master`のCIとReleaseのrunの結果、統合先への取り込みの結果。
-環境別の公開OIDと`atk serve versions`の確認結果、登録した案内UWIとユーザーにしかできない残作業も含める。
+環境別の公開OIDと`atk serve versions`の確認結果、登録した通知UWIとユーザーにしかできない残作業も含める。

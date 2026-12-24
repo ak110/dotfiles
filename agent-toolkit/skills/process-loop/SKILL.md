@@ -8,10 +8,18 @@ description: >
 
 ## 目的
 
-`atk wi process-loop run`のスーパーバイザー配下で常駐オーケストレーターとして稼働し、複数リポジトリのAWI選定・レーン配分・取り込み・公開・定期点検を自律的に継続する。
-割り当ての順とレーン分けは`agent-toolkit:process-wi/references/selection.md`、定期点検は`agent-toolkit:process-loop/references/upkeep.md`に従う。
+`atk wi process-loop run`のスーパーバイザー配下で常駐オーケストレーターとして稼働し、複数リポジトリのAWI選定・レーン配分・取り込み・公開・定期の仕事を自律的に継続する。
+割り当ての順とレーン分けは`agent-toolkit:process-wi/references/selection.md`、定期の仕事は`agent-toolkit:process-loop/references/upkeep.md`に従う。
 
-会話で名指しされた場合は「会話での一時巡回」に従い、常駐の手順は使わない。
+会話で名指しされた場合は「会話での単回実行」に従い、常駐の手順は使わない。
+
+## 用語
+
+- **process-loop**: スーパーバイザーがオーケストレーターを起こし続けて、WIを常に処理する仕組み。
+- **単回実行**: 常駐を使わず、会話か定期実行から1回だけ処理を進める形。
+- **公開担当の場所**: リポジトリの取り込みと公開を受け持つ、ホストとOSユーザーの組。
+- **定期の仕事**: スーパーバイザーが周期で起こす仕事。
+- **点検報告**: オーケストレーターが点検のたびに残し、画面に出る報告。
 
 ## 目的関数
 
@@ -55,20 +63,20 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
   原因分析と起票は、どの場所も自分のレーンについてだけ行い、起票の前に既存のWIと重ならないか確かめる。
   対処しても止まるなら`agent-basics:bugfix`で分析し直す。
 - 通常のAWIを複数まとめるときは、レーン担当（`exec`）を起動する。
-  `atk run-script lane-run -- --record <所有登録> --model <モデル>`を使えるのは、列（マージキュー）を使わないリポジトリの通常1件を、統合先へ取り込める場所（そのリポジトリの公開担当の場所）で進めるときに限る。
+  `atk run-script lane-run -- --record <所有登録> --model <モデル>`を使えるのは、マージキューを使わないリポジトリの通常1件を、統合先へ取り込める場所（そのリポジトリの公開担当の場所）で進めるときに限る。
   ほかの場所では始める前に断るので、`exec`で起動し、レーン担当がレビューの後に自分で`atk lane submit`で渡す。
-  方針確認の対象（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/references/lane.md`「着手と詳細化」で合意を確かめる。
+  `方針確認`の対象（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/references/lane.md`「着手と詳細化」で合意を確かめる。
   `kind: bug`の通常のAWIも、`lane-run`のレビューは困りごとが残る経路を追わず、モデルも`review_models`に従わないため、`lane-run`を使わず`exec`へ渡す。
   ユーザーコメントのある通常のAWIも、`lane-run`の担当には是正の原因と再発防止を調べる手順が届かないため、`exec`へ渡す。
   常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変える通常のAWIも、`lane-run`を使わず`exec`へ渡す。
   並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える通常のAWIも同じ扱いとする。
-  どちらも、`lane-run`の担当には`agent-toolkit:implement/references/pre-check.md`の確認が届かないためである。
+  どちらも、`lane-run`の担当には`agent-toolkit:implement/references/pre-check.md`の`実装前確認`が届かないためである。
   定期追従のAWI（`source: periodic-followup`）も`lane-run`を使わず`exec`へ渡す。
   完成条件が求める確認記録の保存先が、`lane-run`の実装担当には変更できない作業ツリーの外（private-notes）にあるためである。
   起動の`固有指示`に、`followup-procedure.md`に従い、作業の前に確認記録を読み、全項目の判定を`atk run-script followup-record`で保存して同期するまでが担当の範囲だと書く。
   担当が`followup-record`の読み取りか保存の失敗を報告した時は、オーケストレーターが記録を読んで渡し、返った判定を自分で保存・同期してから取り込みへ進ませる。
 - Claudeの週次枠のペース保護が働く間とホストの負荷が高い間も、待たせるのは新しい作業だけとし、着手済みの作業の仕上げは待たずに起動する。
-  取り込み待ちのレーン、列（マージキュー）の担当、公開は仕上げに当たる。
+  取り込み待ちのレーン、マージキュー担当、公開は仕上げに当たる。
   `high`のAWIは新しい作業でも待たせず、Claude以外の候補があればそれで、なければ仕上げと同じ指定で始める。
   仕上げと`high`の起動には、ペース保護が働いていない時も`claude_quota_override="<理由>"`（`lane-run`では`--quota-override <理由>`）を付ける。
   付け忘れて負荷で断られたら、付けてすぐ頼み直す。
@@ -126,7 +134,7 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
   公開・反映でユーザーだけができる操作を待つと分かったら、担当の「ユーザー操作依頼」を受けた場合も、自分で見つけた場合も、そのturnでオーケストレーターが通知付きの操作依頼UWIを登録する。
   `agent-toolkit:draft-wi/references/draft-uwi.md`に従い、対象ホスト、必要な操作、操作後にどう再開するかを伝える。
   ログや`pending.md`だけではユーザーに届かないため、保存を確かめ、同じ待ちには同じUWIを使う。
-  回答時と巡回時に解除条件を確かめ、解消したら該当工程を自動で再開させ、同じUWIに結果を返信して閉じる。
+  回答時とキューの再判定のたびに解除条件を確かめ、解消したら該当工程を自動で再開させ、同じUWIに結果を返信して閉じる。
   時間の経過だけで解消する待ちには操作を依頼しない。
 - 取り込みのたびと便の締切には`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」を適用する。
 - Copilot・Dependabotの監査通知は`agent-toolkit:delegate/roles/copilot-review-audit.parent.md`で扱う。
@@ -137,10 +145,10 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
 ユーザーがこの場所を終了待ちにした知らせが届いたら、`agent-toolkit:process-loop/references/drain.md`に従う。
 終了待ちの指定と解除はユーザーだけが行う。
 
-### 会話での一時巡回
+### 会話での単回実行
 
 ユーザーが会話で名指しした時は、`agent-toolkit:process-wi`の対象範囲（`all-repos`なら登録全体）で進める。
 取り込み・公開まで進めてよいかは`agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」で決める。
 レーンの終了・取り込み・公開ごとに新着と回答済みの候補を取り直し、取り込みごとに公開してCIと滞留を点検する。
 着手できるWIがなく、起動した担当と公開が済んだら終了する。
-常駐用の定期処理・交代・監査役は使わない。
+常駐用の定期の仕事・交代・監査役は使わない。

@@ -38,7 +38,7 @@ FAILURE_LIMIT = 3
 DISTRIBUTION_QUIET_SECONDS = 600
 DISTRIBUTION_LIMIT_SECONDS = 1800
 DISTRIBUTION_MIN_AGE_SECONDS = 7200
-"""手元の統合は数分おきの塊で起きるのでQUIETで1回にまとめ、30〜60分おきの配布物更新による起動直後の連続交代はMIN_AGE（
+"""手元の取り込みは数分おきの塊で起きるのでQUIETで1回にまとめ、30〜60分おきの配布物更新による起動直後の連続交代はMIN_AGE（
 120分）で抑える。 pyfltr: allow-comment(判断の理由)
 """
 USAGE_LIMIT_WAIT_SECONDS = 1800

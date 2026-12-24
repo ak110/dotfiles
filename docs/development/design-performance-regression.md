@@ -83,7 +83,7 @@ euryaleの負荷は2026年11月から何度も直したが、12月19日の時点
    例えば、12コアの`euryale`なら、使用9.8コア以下、負荷の平均12以下とする。
    出どころごとの合計は見積もりとの比較に使い、閉じる線にはしない。
    実際に測った値は、反映後に判定する時に書き足す。
-   この条件は反映後にしか判定できないため、統合の前に`atk wi check-after-release`で期日付きの別のAWIに分け、元のAWIは採用する（`agent-toolkit:process-wi/references/integration.md`「公開後の確認」）。
+   この条件は反映後にしか判定できないため、取り込みの前に`atk wi check-after-release`で期日付きの別のAWIに分け、元のAWIは採用する（`agent-toolkit:process-wi/references/integration.md`「公開後の確認」）。
    分けたAWIには、手順1で書いたホストごとの値と保存先、手順4の測定、閉じてよい線を書き、測るまで減ったと報告しない。
 4. 反映後に同じ条件で測る: 手順1で測った全部のホストで、同じ区間数と長さで測る。
    測定先で`python3 -I scripts/host_load_ledger.py --windows 60 --baseline <手順1の保存先>`を実行する。

@@ -19,7 +19,7 @@ from agent_toolkit._git import command as git
 PASSED, FAILED, UNKNOWN, PENDING = 0, 1, 3, 75
 _PREFIX = "ci-candidate/"
 _CI_SECONDS = 1200.0
-"""列の担当がこの間隔で進みを記録できるようにする。 pyfltr: allow-comment(判断の理由)"""
+"""マージキュー担当がこの間隔で進みを記録できるようにする。 pyfltr: allow-comment(判断の理由)"""
 _CI_RESULTS = {
     wait_ci.EXIT_SUCCESS: PASSED,
     wait_ci.EXIT_CI_FAILED: FAILED,

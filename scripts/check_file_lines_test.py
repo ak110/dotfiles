@@ -121,7 +121,7 @@ def test_integration_only_exempts_unchanged_overages(
 ) -> None:
     repository = init_repository(tmp_path, files={"known.py": "x\n" * 1001})
     run_git(repository, "add", ".")
-    run_git(repository, "commit", "-m", "統合前")
+    run_git(repository, "commit", "-m", "取り込み前")
     base = git_output(repository, "rev-parse", "HEAD")
     if case == "code-worsened":
         (repository / "known.py").write_bytes(b"x\n" * 1002)
@@ -134,6 +134,6 @@ def test_integration_only_exempts_unchanged_overages(
     assert check_file_lines.check_repository(repository, integration_base=base) == expected
     output = capsys.readouterr().out
     if case == "unrelated":
-        assert "known.py: 統合前から変わらない行数上限超過" in output
+        assert "known.py: 取り込み前から変わらない行数上限超過" in output
     elif case == "code-worsened":
         assert "known.py:1: error: 1002行" in output

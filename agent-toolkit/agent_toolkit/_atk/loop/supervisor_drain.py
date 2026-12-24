@@ -23,7 +23,7 @@ class Drains(Handoffs):
             st.drain = None
             if "start" not in withdrawn:
                 st.pending.append({"id": f"drain-resumed-{int(now)}", "drain": "resumed"})
-            print("終了待ちが解除された。通常の巡回に戻る", flush=True)
+            print("終了待ちが解除された。通常の動作に戻る", flush=True)
         else:
             st.drain = DrainState(
                 at=record.at, checked_at=None, workers=None, working=[], judgments=[], own=[], idle_since=None, reminded_at=None

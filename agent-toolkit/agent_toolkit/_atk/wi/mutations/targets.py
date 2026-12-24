@@ -266,19 +266,21 @@ class CommitEntriesResult:
 
 def commit_entries(private_notes: pathlib.Path, *, lock_timeout: float | None = None) -> CommitEntriesResult:
     with _wi_sync.repo_lock(private_notes, timeout=lock_timeout):
-        _atk_git_sync.finish_edited_rebase(private_notes)
+        _atk_git_sync.ensure_not_rebasing(private_notes)
         has_remote = _atk_git_sync.has_remote(private_notes)
         with contextlib.suppress(ActionableError):
             restore.resolve_duplicates(private_notes)
-        status = _git_command.run(["status", "--porcelain"], private_notes, check=True, capture_output=True, text=True)
-        changed = bool(status.stdout.strip())
+        changed = _atk_git_sync.unsaved_paths(private_notes)
+        if changed:
+            # stage済みの削除は、パスがindexにもなく`git add`へ渡せない。 pyfltr: allow-comment(外部制約)
+            _wi_sync.run_git(["reset", "--quiet", "--", *changed], private_notes)
         pushed = (
-            _wi_sync.commit_and_push(private_notes, "chore: edit private notes externally", ["."])
+            _wi_sync.commit_and_push(private_notes, "chore: edit private notes externally", changed)
             if changed
             else _wi_sync.push_pending_commits(private_notes)
         )
         _wi_sync.pull(private_notes)
-        return CommitEntriesResult(changed, has_remote, pushed)
+        return CommitEntriesResult(bool(changed), has_remote, pushed)
 
 
 def resolve_editable_targets(

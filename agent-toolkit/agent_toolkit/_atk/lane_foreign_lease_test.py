@@ -19,7 +19,9 @@ _WI_A = "20261216-100000-001.md"
 _WI_B = "20261216-100000-002.md"
 _LANE = "lane-20261216-100000-001"
 
-pytestmark = pytest.mark.cpu_limit(3.0, reason="実Gitの隔離レーンで別ホスト・同一ホストのリース保護と縮小・統合を検証する。")
+pytestmark = pytest.mark.cpu_limit(
+    3.0, reason="実Gitの隔離レーンで別ホスト・同一ホストの所有の保護と縮小・取り込みを検証する。"
+)
 
 
 def _repo(tmp_path: pathlib.Path, *, with_origin: bool = False) -> pathlib.Path:
@@ -218,7 +220,7 @@ def test_shrink_rejected_during_unfinished_integration(
     _mock_leases(monkeypatch, {_WI_A: ("owner-session", wi_lease.host_name()), _WI_B: ("remote", "other-host")})
 
     code, _res, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE, "--wi", _WI_A)
-    assert code == 2 and f"統合の途中（{phase}）" in stderr
+    assert code == 2 and f"取り込みの途中（{phase}）" in stderr
 
 
 def test_ownership_and_snapshot_ignore_remote_host_leases(
@@ -266,8 +268,8 @@ def test_manual_integration_report_force_passes_check_lane_publication(
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setattr(lane_publication.locations, "private_notes_root", lambda: notes)
 
-    (worktree / "manual.txt").write_text("手作業統合\n", encoding="utf-8")
-    head = git_repository.commit_all(worktree, f"手作業統合\n\nWI: {_WI_A}")
+    (worktree / "manual.txt").write_text("手作業取り込み\n", encoding="utf-8")
+    head = git_repository.commit_all(worktree, f"手作業取り込み\n\nWI: {_WI_A}")
     git_repository.run_git(repo, "merge", "--ff-only", head)
 
     code, _res, stderr = _invoke(capsys, "submit", "--lane", _LANE)

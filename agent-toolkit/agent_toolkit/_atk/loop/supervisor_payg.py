@@ -41,7 +41,7 @@ def record_stop(state: State, now: float, info: SessionInfo | None) -> None:
 def drop_failing_engine(state: State, now: float) -> bool:
     """数えた停止がすべて同じengineの従量課金によるなら、その従量課金を外して停止を数え直す。
 
-    従量課金の経路の不具合では、休止しても次の起動で同じ接続を選んで止まる（2026-12-14に約1時間の巡回の停止を観測）。
+    従量課金の経路の不具合では、休止しても次の起動で同じ接続を選んで止まる（2026-12-14に約1時間のprocess-loopの停止を観測）。
     除外期限が既に過ぎていれば外さず休止させる。サブスクリプションの候補が戻り、従量課金を外しておく期限がないためである。
     pyfltr: allow-comment(判断の理由)
     """

@@ -159,7 +159,7 @@ def assert_integration_tree(
 def assert_quiescent_tree(tree: pathlib.Path, branch: str, *, untracked: bool = True) -> None:
     tracked, untracked_paths = _worktree_status(tree)
     if tracked or (untracked and untracked_paths):
-        raise ValueError(Check.DATA.explain(f"統合作業ツリーに未commitまたは未追跡の変更がある: {tree}"))
+        raise ValueError(Check.DATA.explain(f"取り込み作業ツリーに未commitまたは未追跡の変更がある: {tree}"))
     for name in (*_lane_records.GIT_OPERATIONS, "index.lock", "HEAD.lock"):
         if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
             raise ValueError(Check.DATA.explain(f"Gitの中断状態がある: {tree}: {name}"))
@@ -184,7 +184,7 @@ def assert_target_untracked_clear(target: pathlib.Path, new_head: str) -> None:
     if conflicts:
         raise ValueError(
             Check.DATA.explain(
-                f"統合先の作業ツリーに、統合の差分のパスと衝突する未追跡ファイルがある: {target}: {conflicts}。"
+                f"統合先の作業ツリーに、取り込みの差分のパスと衝突する未追跡ファイルがある: {target}: {conflicts}。"
                 "統合先を変えずに止めた。担当外のファイルは削除せず統合先の外へ移して退避し、同じ`atk lane submit`を再実行する"
             )
         )

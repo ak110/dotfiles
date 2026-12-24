@@ -147,7 +147,7 @@ def test_snapshot_includes_recent_partial_integration_and_its_verification(
     (latest,) = data["recent_integrated_lanes"]
     assert latest["timeline"]["stages"][-1]["phase"] == "integrated"
     lines = _attached_timeline(data, "lane-05")
-    assert "取り込みの検証 2回・失敗 1回（" in lines[-1]
+    assert "統合時の検証 2回・失敗 1回（" in lines[-1]
 
     event = sup_dir / "events" / "2.md"
     reports = (lanes_dir / "reports").glob("lane-05-*.json")

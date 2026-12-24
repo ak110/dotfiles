@@ -1,13 +1,13 @@
-"""rebaseで競合したWIのファイルと経緯（`history.md`）を、内容の判断が要らない形だけ合成する。
+"""両側で変わったWIのファイルと経緯（`history.md`）を、内容の判断が要らない形だけ合成する。
 
-合成するのは次の形で、ほかは`None`を返して止める。
+合成するのは次の形で、ほかは`None`を返す（残す版は`conflict_copy.py`が決める）。
 
-- 本文と経緯: 片方だけが変えたか、両方が末尾に足しただけ（上流の分、手元の分の順に残す）。
+- 本文と経緯: 片方だけが変えたか、両方が末尾に足しただけか（上流の分、手元の分の順に残す）、離れた行を変えた。
   上流が足したユーザーコメント節は末尾に保つ（節の中へ入った追記は、ユーザーの発話と見分けられない）。
 - frontmatter: キーごとに、片方だけが変えたか、両方が同じ値にした。
   未確認の返事の印は、ユーザーの確認と同時に別の側で投稿が増えたら、その投稿がまだ読まれていないため残す。
 
-次の2つは末尾への追記でも止める。並べる順によって、まだ誰も見ていない投稿や追記が処理済みに見えるためである。
+次の2つは、Gitが行の単位で競合としない形でも合成しない。まだ誰も見ていない投稿や追記が処理済みに見えるためである。
 
 - AWI以外（UWIへの回答と返事）の、両方の本文の変更。
 - 片方が採否を確定し、もう片方が本文を変えた時。 pyfltr: allow-comment(判断の理由)
@@ -17,11 +17,13 @@ from __future__ import annotations
 
 import pathlib
 import re
+import tempfile
 from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi.constants import HISTORY_NAME, WI_ACTIVE_STATES, WI_TYPE_AWI, normalized_wi_type
+from agent_toolkit._git import command as git
 lazy from agent_toolkit._atk.wi import user_comment
 
 _ENTRY = re.compile(r"\d{4}/\d{2}/[^/]+\.md")
@@ -49,7 +51,7 @@ def _merge_entry(base: str, upstream: str, local: str) -> str | None:
         return None
     if old_body not in (current_body, new_body) and normalized_wi_type(old.get("type")) != WI_TYPE_AWI:
         return None
-    if _settles(old, current) and new_body != old_body or _settles(old, new) and current_body != old_body:
+    if settles(old, current) and new_body != old_body or settles(old, new) and current_body != old_body:
         return None
     for confirmed, posted, posted_body in ((current, new, new_body), (new, current, current_body)):
         if _UNCONFIRMED in old and _UNCONFIRMED not in confirmed and _UNCONFIRMED in posted and posted_body != old_body:
@@ -58,6 +60,20 @@ def _merge_entry(base: str, upstream: str, local: str) -> str | None:
 
 
 def _merge_body(old: str, current: str, new: str) -> str | None:
+    merged = _join_appended(old, current, new)
+    return merge_lines(old, current, new) if merged is None else merged
+
+
+def merge_lines(old: str, current: str, new: str) -> str | None:
+    with tempfile.TemporaryDirectory() as directory:
+        names = ("current", "old", "new")
+        for name, text in zip(names, (current, old, new), strict=True):
+            (pathlib.Path(directory) / name).write_bytes(text.encode())
+        result = git.run(["merge-file", "--stdout", "--quiet", *names], directory, capture_output=True)
+    return None if result.returncode else result.stdout.decode()
+
+
+def _join_appended(old: str, current: str, new: str) -> str | None:
     if new in (old, current) or current == old:
         return _merge_text(old, current, new)
     try:
@@ -72,7 +88,7 @@ def _merge_body(old: str, current: str, new: str) -> str | None:
     return None if merged is None else f"{merged.rstrip()}\n\n{comment}"
 
 
-def _settles(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
+def settles(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
     return old.get("state") in WI_ACTIVE_STATES and new.get("state") not in WI_ACTIVE_STATES
 
 
