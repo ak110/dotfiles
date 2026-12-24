@@ -365,7 +365,10 @@ async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness:
     first = _question(harness.root, "20200101-000000-001.md")
     _question(harness.root, "20200101-000000-002.md")
     page = harness.page
+    await _observe_screen_requests(page)
     await page.goto(harness.base_url + "/")
+    # 遅れた購読の読み直しが重なると、再取得がその完了を待つ。  # pyfltr: allow-comment
+    await _wait_wi_initial_load(page)
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     await playwright.async_api.expect(page.locator(".entry-select").first).to_have_attribute("data-key", first.name)
     await page.locator(".entry-select").first.click()

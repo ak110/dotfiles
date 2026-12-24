@@ -334,7 +334,10 @@ async def test_shared_failure_notice_has_one_sentence_and_one_action(screen_harn
 @pytest.mark.asyncio(loop_scope="session")
 async def test_normal_detail_deleted_after_retry_clears_common_notice(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
+    await _observe_screen_requests(page)
     await page.goto(browser_harness.base_url + "/")
+    # 遅れた購読の読み直しが重なると、再取得がその完了を待つ。  # pyfltr: allow-comment
+    await _wait_wi_initial_load(page)
     await page.locator('.entry-select[data-key="awi.md"]').click()
     attempts = 0
 

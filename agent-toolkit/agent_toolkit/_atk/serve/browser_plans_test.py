@@ -860,7 +860,7 @@ async def test_permission_denied_does_not_offer_retry(screen_harness: _ScreenHar
 async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarness, during_first: bool) -> None:
     page = screen_harness.page
     old_attempts = 0
-    release = asyncio.Event()
+    release, answered = asyncio.Event(), asyncio.Event()
 
     async def search(route: playwright.async_api.Route) -> None:
         nonlocal old_attempts
@@ -869,6 +869,7 @@ async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarn
             if during_first:
                 await release.wait()
             await route.fulfill(status=503)
+            answered.set()
         else:
             await route.fulfill(json=[])
 
@@ -887,7 +888,13 @@ async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarn
         await playwright.async_api.expect(page.locator("#plans-empty")).to_be_visible()
     finally:
         release.set()
-    await page.clock.fast_forward(31_000)
+    await answered.wait()
+    # 残った再取得は、応答を読んでから予約され、要求の前にも0秒の待ちを挟む。  # pyfltr: allow-comment
+    # 画面の通信の1往復で、応答の処理と要求の到達を待ちながら進める。  # pyfltr: allow-comment
+    for _ in range(3):
+        await page.evaluate("url => fetch(url).then(response => response.text())", screen_harness.base_url + "/plans")
+        await page.clock.run_for(10_000)
+    await page.evaluate("url => fetch(url).then(response => response.text())", screen_harness.base_url + "/plans")
     assert old_attempts == (1 if during_first else 2)
     await playwright.async_api.expect(notice).to_be_hidden()
 
