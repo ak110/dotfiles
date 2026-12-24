@@ -93,6 +93,9 @@ async def test_payg_week_boundary_corrects_accounting_and_permission(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", provider)
     monkeypatch.setattr(payg_budget, "week_start_jst", lambda _now=None: sunday)
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    # 使用額は測ってからの経過で増えると見込むため、試験の遅さで許可の判定が変わらないよう時計を止める。
+    # pyfltr: allow-comment(判断の理由)
+    monkeypatch.setattr(payg_budget, "monotonic", lambda: 100.0)
     monkeypatch.setattr(config_resolution, "_orchestrator_weekly_high_utilization", lambda _engine: False)
     assert _main(tmp_path, "config", "usage", "--json") == 0
     cli = json.loads(capsys.readouterr().out)["payg_budget"][engine]
