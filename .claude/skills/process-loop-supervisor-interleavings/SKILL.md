@@ -52,14 +52,13 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | 出来事 | なし、担当の失敗（すぐに起こす）、担当の正常な終了（期限まで他の契機を待つ）、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち（残り10分・1時間）、呼出元の除外だけで待つ間に他の候補が復帰、Claudeの枠が解除予定より前に回復 | 待機記録の行、`atk agents show`の状態、工程の候補列 |
 | 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、呼出元の除外だけで候補なし、接続拒否、起動した後の応答の消失。受付に記録の無い監査役の起動では、従量課金の指定（`payg_only_engines`）を受け取る | `Operations.start` |
 | 照会 | 成功（会話の接続は、起動の最初の要求がClaudeの従量課金を指定していれば`payg`、なければ`subscription`）、照会不能（`UNREACHABLE`） | `Operations.info` |
-| 送信 | 受理、失敗、時間切れ、配送の失敗の確定 | `Operations.send` |
-| 起こし | 受理、確定未配送（同じ宛先へ再試行する失敗または後任へ交代する拒否）、応答喪失（受理した場合と受理が分からない場合） | `Operations.send_wake` |
-| 配送の照会 | 宛先と配送IDが一致する受理、その組の未確定と照会不能、解放した宛先に対する永久の未確定 | `Operations.wake_status` |
+| 伝言を足す時 | 足せない、足した後の応答の消失、待ち、受け取った、渡らなかった、確かめられない（会話が受け取っていた場合と受け取っていない場合） | `Operations.deliver` |
+| 待っている伝言の照会 | 待ち、受け取った、渡らなかった、確かめられない（同じ2通り）、照会不能 | `Operations.deliver` |
 | 失敗のUWI | 保存・終了の成功と失敗 | `Operations.open_failure`・`Operations.close_failure` |
 | 定期の仕事のコマンド | 起動の成功と失敗。結果は、渡すものなし、渡す、実行中、結果を残さず消失 | `Operations.start_command`・`Operations.command_result` |
 | 別の場所の監査 | なし、この場所を点検中、照会不能 | `Operations.audit_remotes` |
 | 残る仕事の照会と、サービスの無効化 | 照会は担当の有無と照会不能、無効化は成功と失敗 | `Operations.drain_remains`・`Operations.disable_service` |
-| 前任の解放 | 解放済み、前任が実行中か書き込みが残り未解放 | `Operations.release_predecessor` |
+| 前任の破棄 | 破棄済み（待っている伝言は、渡らなかったか確かめられないに決まる）、失敗 | `Operations.release_predecessor` |
 | 前任が起動した担当の引き取り | 済み、失敗（次の点検で試し直す） | `Operations.take_over_children` |
 
 - 範囲は、点検の回数と、出来事と成功以外の結果を合わせた数の上限で決める。
@@ -76,14 +75,13 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   - 伝言の受付、配布物の更新、レーン、負荷の告知は起こさない。
   - private-notesを渡さない（`box=None`）ため、オーケストレーターが投入したUWIへの回答の判定と項目化は列挙しない。
     UWIの回答の取り込みと送信は`supervisor_uwi_test.py`と`supervisor_uwi_pull_test.py`で確かめる。
-    配送の受理（宛先と配送IDの照合）はUWIに固有でなく、本書の網羅検査と`supervisor_delivery_test.py`の起こしの扱いで確かめる。
+    伝言が渡ったかの判定はUWIに固有でなく、本書の網羅検査と`supervisor_delivery_test.py`で確かめる。
   - 点検には待機記録へ載った行を与え、`root.json`と`<スーパーバイザーの会話ID>.json`の2つの待機（`runner.py`）は扱わない。
     その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
   - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
     仕事ごとの渡す条件は`periodic_*_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
     代用の結果は理由と対象（`subject`）を持たないため、同じ内容を24時間渡さない判定（`_hands_over`）は`supervisor_commands_test.py`で確かめる。
-  - 未割当のマージ用AWIの滞留の知らせは、進行中のturnへ送信キューで渡し、定期の配達時刻や公開の締切を進めない。
-    滞留の知らせを含む送信は配送IDを保存し、再起動後は最初に受理を照会し、成否が不明なら同じ配送IDの予約に従って再提出する。
+  - 未割当のマージ用AWIの滞留の知らせは、進行中のturnの間も、溜まった項目と一緒にすぐに伝言にする。
     前倒しの条件、観測の途絶、再起動、再試行と重複の抑止は`merge_wait_test.py`と`supervisor_commands_test.py`で確かめる。
   - キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
     配送しない回の成功、再起動、連続失敗、復旧は`supervisor_notices_test.py`で確かめる。
@@ -114,17 +112,17 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | 性質2: 動く会話は、今のオーケストレーターか監査役、または結果を確かめ続ける起動のどれかに当たる | 2つのオーケストレーターが並行してWIを処理し、利用枠も二重に使う |
 | 性質3: 起動が確定したオーケストレーターと監査役の終了を、担当の終了の項目に残さない | オーケストレーターが無関係な終了の処置に利用枠を使う |
 | 性質4: 取り込んだ監査役の終了を、監査の終了として受け取る | 数秒で失敗した監査役を1時間待ち、理由も失う |
-| 性質5: 担当の終了は、届くまで項目に残る | 終わった担当の成果が検収されず、レーンが止まる |
+| 性質5: 担当の終了は、届くか、渡ったか確かめられないと知らせるまで項目に残る | 終わった担当の成果が検収されず、レーンが止まる |
 | 性質6: モデルのturnが進む間と1回目の照会の失敗を除き、停止要求に次の点検で従う | 止めたつもりのprocess-loopが後任を起動し続ける |
 | 性質7: 外部の操作が成功するようになれば、4時間以内に動くオーケストレーターへ項目が届く | 原因が消えた後もprocess-loopが止まり続ける |
 | 性質8: 従量課金で起動できる間は、使える候補がないとして待たない | 予算が残るのに週次の解除まで止まる |
-| 性質9: 保留中の担当終了の行を同じ宛先へ二重に届けず、退いた宛先への確証待ちだった行は注記を添えて今のオーケストレーターへ1回だけ届ける | 同じ宛先が重ねて着手するか、退いた宛先の未確定項目が注記なしまたは届かないまま残る |
-| 性質10: 列挙した交代では、スーパーバイザーが起こしを保留したことのある前任を解放するまで後任を起動しない | 前任と後任が同時に書き込む |
+| 性質9: 同じ項目を渡すのは、前任と後任を含む全ての会話を通じて1回までである。渡ったか確かめられない項目は送り直さずに知らせる。前の伝言が渡るまで次の伝言を足さない | 同じ指示を2回実行するか、届いたか分からない項目に誰も気付かない |
+| 性質10: 動ける前任に、渡るのを待つ伝言が残る間は後任を起動しない | 前任と後任が同時に書き込む |
 | 性質11: 受付に記録の無い監査役の起動へ渡す従量課金の指定は、その時点の`supervisor_payg.usable`（監査役の工程）と一致する | 週次枠が尽きた間に監査役が毎回上限で失敗して監査が欠けるか、予算が尽きたか拒否された従量課金で監査役を起動する |
 | 性質12: 候補を再点検する回で他の候補が復帰したら、期限前でも後任の起動を試す | 使える別の候補が戻った後も週次上限の解除まで巡回が止まる |
 | 性質18: Claudeを外しているか解除を待つ間は、枠の回復を300秒ごとに確かめ、回復していれば除外と待ちを終える。待つかは確認の記録によらず期限だけで判定する | ユーザーがリセット権を使っても、週の解除まで巡回が止まる |
 | 性質13: 定期の仕事のコマンドを重ねて動かさず、渡すと決まった結果は届くまで項目に残り、渡すものがない結果を項目にしない | CI失敗や未公開の変更に誰も気付かないか、判断の要らない仕事でオーケストレーターの費用を使う |
-| 性質14: 今の宛先が実行中でなく、未確定か送信前の失敗が900秒続けば、交代して後任へ項目を渡す | 終わった担当の成果がいつまでも届かず、WIの処理が止まる |
+| 性質14: 会話が動かないまま、伝言を足せないか受け取らない状態が900秒続けば、交代して後任へ項目を渡す | 終わった担当の成果がいつまでも届かず、WIの処理が止まる |
 | 性質15: 終了待ちの間は、監査役と新しい作業を生む定期コマンドを始めない | 止めるはずの場所の仕事が増え続ける |
 | 性質16: 担当が残る間と、残る仕事を照会できない間は止まらない | 仕掛かりの仕事と担当の結果を失う |
 | 性質17: 残る仕事がなくなれば、サービスを無効にし、オーケストレーターを残さずに止まる。解除の後は止まらず通常の巡回に戻る | 止まらずに利用枠を使い続けるか、PCの再起動で動き出すか、再開したつもりの場所が止まる |
@@ -133,9 +131,9 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 性質7の「成功するようになれば」は、以後の外部の操作がすべて成功し、動く会話のturnが点検ごとに終わることを指す。
 性質8は、5時間枠など解除を待つ上限を含まない（従量課金より待ちを優先する仕様のため）。
 
-ユーザーの伝言、取消・置換と、応答喪失後の受理や未配送の証拠を使う再開は`supervisor_delivery_test.py`が確かめる。
-網羅モデルで照会から判明するのは受理だけで、未配送の確定はモデル外である。
-性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
+ユーザーの伝言、取消・置換は`supervisor_messages_test.py`が確かめる。
+実際のDBの行と、伝言を足す前後の強制終了は`_agents_server/process_loop_scope_test.py`・`runner_receipt_test.py`、runnerが行を渡す順序は`runner-agent-interleavings`が確かめる。
+自主交代、配布物の更新、コンテキスト上限の交代は、待つ伝言がない時だけ始まるため、性質10の条件に当たらない。
 
 ## 範囲
 
@@ -154,10 +152,10 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 
 成否の分からないまま見限ったオーケストレーターの起動は、1時間の後も照会を続ける。
 やめると、動く会話を見失いオーケストレーターが2つになる（性質2が破れる）。
-起こしの応答を失った後に受理と長い解除待ちを確認する順序では、早期に交代すると前任を解放できず追送も止まる（性質7が破れる）。
-そのため、解放の確認が必要な間は早期の交代に入らない。
+伝言を待つ間に長い解除待ちを確認する順序では、早期に交代すると、受け取った後の会話を止める（性質7が破れる）。
+そのため、伝言を待つ間は早期の交代に入らない。
 
-`test_wake_deadline`は、送信前の失敗と未確定、899秒と900秒、従量課金の可否、途中の再点検の有無を組み合わせる。
+`test_wake_deadline`は、伝言を足せない場合と受け取らない場合、899秒と900秒、従量課金の可否を組み合わせる。
 
 次はモデルが起こさないか固定するか、モデルの外にあるため、括弧内の試験が直接確かめる。
 
@@ -175,14 +173,15 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 - 代用は常に公開担当の場所を返す（`periodic_scope_test.py`、`supervisor_delivery_test.py`）。
 - 定期の起こしの期限と再通知の間隔（`supervisor_delivery_test.py`、`supervisor_audit_test.py`）。
 - 知らせの種類ごとの扱いと交代の知らせ（`supervisor_batching_test.py`、`supervisor_test.py`、`supervisor_delivery_test.py`）。
-- 起こしの試行の照合と台帳の保存失敗（`supervisor_delivery_test.py`、`process_loop_scope_test.py`）。
+- 前の版が送った伝言の引き継ぎ（`supervisor_delivery_test.py`）。
+- 続けて渡せないか確かめられない時と、担当がない時の交代、区切りの来ない会話への送り直し（`supervisor_released_test.py`、`supervisor_delivery_test.py`）。
 - 交代の保留と取り消し、長い引き継ぎからの項目の追跡（`supervisor_handoff_continuity_test.py`）。
 - 作業契約の段取りと`judgment.json`の失敗時の案内（`supervisor_messages_test.py`）。
 - 出力の伏せ字と失敗の抜粋（`failure_redaction_test.py`、`runner_test.py`）。
 - UWIの実際の保存・応答喪失と復旧時の終了（`failure_questions_test.py`）。
 - その場で始めたGLATasksの取り込みの依頼（`glatasks_request.py`）と、定期の回・未配送の結果・終了待ち・途中の異常終了の重なり（`supervisor_commands_test.py`、`glatasks_cli_test.py`）。
 - 終了待ちで残る仕事の集め方（`drain_remains.py`）、CLI、レーンと着手の拒否、伝言の受け取り、起動し直し（`drain_test.py`、`supervisor_drain_test.py`）。
-- 待機記録の作り直し、受理を確かめている伝言の取り消しと置き換え、状態を読めない時の扱い（`supervisor_recovery_test.py`、`supervisor_journal_sweep_test.py`、`supervisor_messages_test.py`）。
+- 待機記録の作り直し、渡るのを待つ伝言の取り消しと置き換え、状態を読めない時の扱い（`supervisor_recovery_test.py`、`supervisor_journal_sweep_test.py`、`supervisor_messages_test.py`）。
 - 効率の点検のWI名の保存とキュー再判定への掲載（`snapshot_queue_test.py`）。
 
 ## 検査が働く証拠
@@ -198,8 +197,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 - `stage-candidate-return-ignored`: 候補の復帰を無視し、性質12が破れる（試験は本節末尾）。
 - `claude-recovery-ignored`: Claudeの枠の回復を確かめない。
   `test_early_recovery_ends_the_claude_wait`で性質18が破れる。
-- `wake-timeout-ignored`: 今の宛先への起こしの期限を無視する。
-  `test_wake_deadline`で未確定のまま900秒たっても交代せず、性質14が破れる。
+- `wake-timeout-ignored`: 伝言を受け取らない会話の期限を無視する。
+  `test_wake_deadline`で900秒たっても交代せず、性質14が破れる。
 - `command-result-dropped`: `supervisor.Supervisor._finish_command`を、渡すと決まった結果も渡すものなしとして扱う版へ差し替える。
   期待する失敗は、`short`で本書「性質と害」の性質13が破れることである。
 - `drain-starts-audit`・`drain-remains-ignored`・`drain-never-stops`: 終了待ちの間も監査役を起動する、残る担当を無視する、残る仕事がなくても止まらない版へ差し替える。

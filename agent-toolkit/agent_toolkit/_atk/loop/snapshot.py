@@ -444,7 +444,7 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
     pending = (state or {}).get("pending")
     attempts = (state or {}).get("wake_attempts")
     held: list[HeldWake] = [
-        {"delivery_id": ident, "session": entry.get("session"), "items": entry["items"], "reason": "受理・未配送の確証待ち"}
+        {"delivery_id": ident, "session": entry.get("session"), "items": entry["items"], "reason": "担当へ渡るのを待っている"}
         for ident, entry in (attempts.items() if isinstance(attempts, Mapping) else ())
         if isinstance(entry, Mapping) and isinstance(entry.get("items"), list)
     ]
