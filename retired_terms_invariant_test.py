@@ -144,6 +144,19 @@ _RETIRED_TERMS = (
             ("終端区分", "終了区分"),
         )
     ),
+    *(
+        _RetiredTerm(
+            term=term,
+            replacement="公開後の確認（`atk wi check-after-release`で分けるAWI）",
+            allowed=(
+                _AllowedLocation(
+                    "docs/development/design-release.md", "`atk wi record-observation`は、2026年12月24日に撤去した"
+                ),
+                _AllowedLocation("retired_terms_invariant_test.py"),
+            ),
+        )
+        for term in ("record-observation", "延期adopt")
+    ),
     _RetiredTerm(
         term="近接検証",
         replacement="変更範囲の検証",

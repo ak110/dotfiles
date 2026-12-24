@@ -581,12 +581,11 @@ def test_contended_queue_counts_adoptions_at_the_reported_revision(
 
 
 def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, queue: _Queue) -> None:
-    queue.status["attention"] = [{"kind": "observation_deadline"}, {"kind": "processing_long"}]
+    queue.status["attention"] = [{"kind": "time_overrun"}, {"kind": "processing_long"}]
     queue.queue["unassigned"].update({"通常": {"count": 7}, "マージ用": {"count": 4}})
     queue.neglect("idle.md")
     assert queue.run(context).queue_counts == {
         "要対応": 2,
-        "観測期限": 1,
         "未割当通常": 7,
         "未割当マージ用": 4,
         "処理量": None,

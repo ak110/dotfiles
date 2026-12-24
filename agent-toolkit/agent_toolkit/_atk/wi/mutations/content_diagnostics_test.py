@@ -5,9 +5,8 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
-from agent_toolkit._atk.wi import uwi
+from agent_toolkit._atk.wi import readiness, uwi
 from agent_toolkit._atk.wi import web_input as _wi_web_input
-from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
@@ -305,35 +304,21 @@ def test_terminal_state_edit_rejection_guides_to_accepted_return_form(tmp_path: 
         parser.parse_args(["wi", "return-to-inbox", "20260930-000000-001.md", "--state"])
 
 
-def test_appended_observation_record_resumes_observation_and_keeps_legacy_metadata(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from agent_toolkit._atk.serve.wi_operations import _awaiting_observation
-
+def test_append_keeps_metadata_of_removed_features(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """撤去した効果確認と観測待ちの値を持つWIへ追記しても、値と本文の記録を失わない。  pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
-    path = _write_awi_file(notes, "fb-001.md", body="旧記録\n\n## ユーザーコメント\n\nユーザーの記入")
-    # 撤去したeffect-checkが書いた旧キーを残す保存済みWIも、拒否せず追記できる。  pyfltr: allow-comment
-    legacy = path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\neffect_check: pending\n")
-    path.write_text(legacy, encoding="utf-8")
+    record = "## 反映後の観測の再開記録\n\n- 残る条件: 配備先で確かめる\n\n<!-- atk:observation-record:end -->"
+    path = _write_awi_file(notes, "fb-001.md", body=f"旧記録\n\n{record}\n\n## ユーザーコメント\n\nユーザーの記入")
+    removed = "effect_check: pending\nobservation:\n  resume: observe\n  deadline: '2099-01-01T00:00+09:00'\n"
+    path.write_text(path.read_text(encoding="utf-8").replace("type: awi\n", f"type: awi\n{removed}"), encoding="utf-8")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     monkeypatch.setenv("CLAUDECODE", "1")
-    details = tmp_path / "observation.md"
-
-    def awaiting(text: str) -> bool:
-        parsed = parse_frontmatter(text)
-        assert parsed is not None
-        return _awaiting_observation("awi", "inbox", parsed[0])
-
-    assert not awaiting(path.read_text(encoding="utf-8"))
-    details.write_text("配備先で新しい挙動を確認する\n", encoding="utf-8")
-    times = ["--earliest", "unknown", "--deadline", "2099-01-01T00:00+09:00"]
-    observing = ["--resume", "observe", "--commit", "a" * 40, "--plan", "計画なし", *times]
-    for options, expected in ((observing, True), (["--resume", "reimplement"], False)):
-        with pytest.raises(SystemExit) as result:
-            atk.main(["wi", "record-observation", path.name, "--remaining-file", str(details), *options], home=tmp_path)
-        assert result.value.code == 0
-        saved = path.read_text(encoding="utf-8")
-        assert awaiting(saved) is expected
-        assert "旧記録" in saved and saved.endswith("## ユーザーコメント\n\nユーザーの記入\n")
-    assert "effect_check: pending" in saved
+    draft = tmp_path / "append.md"
+    draft.write_text("新しい記録\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "edit", path.name, "--append", "--body-file", str(draft)], home=tmp_path)
+    assert result.value.code == 0
+    saved = path.read_text(encoding="utf-8")
+    assert removed in saved and "旧記録" in saved and record in saved and "新しい記録" in saved
+    assert path.name in readiness.calculate_readiness(notes, None).ready, "期限が値にだけあるWIも候補に出る"
+    assert saved.endswith("## ユーザーコメント\n\nユーザーの記入\n")

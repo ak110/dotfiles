@@ -85,8 +85,8 @@ atk wi check-after-release <AWI> --body-file <未確認の条件を元の文の�
   公開された後に2回延ばしても確かめられなければ、上の代わりの確認で判定し、確かめられなかった部分を未確認としてメモと報告に書いて採用する。
 - 元のAWIが不採用で終わっていれば、分けたAWIも不採用で閉じる。
 
-2026年12月23日までの形で、frontmatterの`observation`が`resume: observe`のまま終わっていないAWIは、所有する担当が本文を追記まで読み、次のどちらかにする。
+2026年12月23日までの形で、frontmatterの`observation`が`resume: observe`のまま終わっていないAWIは、期日の前でも通常のAWIとして候補に出る。
+実装をやり直さず、担当が本文を追記まで読み、「反映後の観測の再開記録」の節から次のどちらかにする。
 
-- 確認だけが残る: `残る条件`を`--body-file`に写して分け、元のAWIを採用する。
-- 実装が残るか、確かめて未達だった: 残る作業（未達なら操作と実際の結果も）をファイルに書き、`atk wi record-observation <AWI> --resume reimplement --remaining-file <ファイル>`を実行してから、通常のAWIとして続ける。
-  実行しないと、`inbox`では期日まで選定されず、取り込みでは確認だけが残るAWIとして扱われる。
+- 確認だけが残る: 節の`残る条件`を`--body-file`に写して`atk wi check-after-release`で分け、元のAWIを採用する。
+- 実装が残る: 通常のAWIとして続ける。

@@ -228,7 +228,7 @@ def test_wi_elapsed_uses_same_target_median_without_write_size_bucketing(tmp_pat
     scope = RepositorySnapshot(
         ConfiguredRepository(key, tmp_path, tmp_path / ".git"), (*records, *pending), ReadinessResult(), tmp_path
     )
-    result = progress_self_check.time_overruns(scope, starts, 1800.0, waiting=frozenset({names[6]}))
+    result = progress_self_check.time_overruns(scope, starts, 1800.0, completed=frozenset({names[6]}))
     assert result == (((names[4], 800.0, 300.0, 4), (names[5], 800.0, 300.0, 4)), ())
 
 

@@ -36,7 +36,7 @@ def test_freeform_assignment_does_not_hide_progress_counts(tmp_path, monkeypatch
     monkeypatch.setattr(session_registry, "resolve", resolve)
     monkeypatch.setattr(progress_evidence_lifecycle, "publication_common", lambda _path: common)
     for session in launches:
-        progress_evidence._assigned_session(scan, session, {"owner_agent_id": "main"}, tmp_path)
+        progress_evidence._assigned_session(scan, session, {"owner_agent_id": "main"})
     assert result.complete
     assert {name for name in (first, second, third) if result.for_wi("repo", name)} == {first, second, third}
     assert not (result.targets or result.receipts or result.selection or result.lane_pending)
@@ -77,12 +77,3 @@ def test_progress_uses_prepared_registration_and_branch_settings_without_reloadi
     assert progress is not None and progress.new_wis is None
     assert progress.registered == registered
     assert [tuple(row.readiness.ready) for row in progress.repositories] == [(name,), ()]
-
-
-def test_progress_receipt_uses_formal_fields_not_quoted_lines():
-    from agent_toolkit._agents_server.wait_journal import assignment_wis
-
-    first, second, unrelated = (f"20261129-00325{number}-001.md" for number in range(3))
-    assert assignment_wis(f"受領WI: {first}\n受領WI: `{second}`\n結果: {unrelated}\n受領WI: {unrelated}") == {first, second}
-    assert not assignment_wis(f"```\n受領WI: {first}\n```")
-    assert not assignment_wis(f"結果: 引き継ぎ例\n担当なし: {first}")

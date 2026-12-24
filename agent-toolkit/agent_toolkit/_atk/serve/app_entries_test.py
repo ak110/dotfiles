@@ -10,7 +10,6 @@ from agent_toolkit._atk.serve import config, state, wi_operations, wi_routes
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._testing.serve_app_support import _fixed_path, _serve_app
 from agent_toolkit._testing.serve_support import AWI_TEXT, _write_repo_entry
-from agent_toolkit._testing.wi_entry_files import with_observation
 
 
 def test_operations_read_legacy_type_values_as_current_kinds(tmp_path: pathlib.Path) -> None:
@@ -79,25 +78,21 @@ async def test_entries_cooldown_conditions(
 
 
 @pytest.mark.asyncio
-async def test_entries_exclude_observation_only_awi_before_pagination(
+async def test_entries_exclude_check_after_release_before_pagination(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(wi_routes, "_ENTRY_PAGE_SIZE", 2)
     awi = "---\nstate: inbox\ntype: awi\ntarget_repo: example/repo\n---\n\n# 件名\n\n本文\n\n"
     uwi = "---\nstate: inbox\ntype: uwi\ntarget_repo: example/repo\n---\n\n## 質問\n\n質問？\n\n## 回答\n\n"
-    observing, reimplementing = with_observation(awi, plan="計画なし"), with_observation(awi, "reimplement")
-    renamed = observing.replace("## 反映後の観測の再開記録", "## 残った確認").replace("- 再開区分: ", "- 状態は")
-    assert "再開区分" not in renamed
+    check = awi.replace("type: awi", "type: awi\nobserves: plain.md")
+    removed = awi.replace("type: awi", "type: awi\nobservation:\n  resume: observe")
     cases = {
-        ("inbox", "verify.md"): (observing, True),
-        ("inbox", "renamed.md"): (renamed, True),
-        ("inbox", "check.md"): (awi.replace("type: awi", "type: awi\nobserves: plain.md"), True),
+        ("inbox", "verify.md"): (check, True),
         ("inbox", "plain.md"): (awi, False),
-        ("processing", "processing.md"): (observing, True),
-        ("hold", "hold.md"): (observing, False),
-        ("inbox", "other.md"): (reimplementing, False),
-        ("inbox", "display-only.md"): (awi + observing.split("---\n", 2)[2], False),
-        ("inbox", "uwi.md"): (with_observation(uwi), False),
+        ("processing", "processing.md"): (check, True),
+        ("hold", "hold.md"): (check, False),
+        ("inbox", "removed.md"): (removed, False),
+        ("inbox", "uwi.md"): (uwi, False),
     }
     for (state_name, filename), (text, _expected) in cases.items():
         _fixed_path(tmp_path, filename).write_text(text.replace("state: inbox", f"state: {state_name}"), encoding="utf-8")
@@ -112,14 +107,13 @@ async def test_entries_exclude_observation_only_awi_before_pagination(
     assert ("inbox", "verify.md") in {(item["state"], item["filename"]) for item in inbox["entries"]}
     assert detail["entry"]["awaiting_observation"] is True
     assert detail["entry"]["state"] == "inbox"
-    assert "再開区分: 反映後の観測だけが残る" in detail["entry"]["content"]
     url = "/api/entries?view=normal&status=active&period=all"
     normal = await (await client.get(url)).get_json()
-    expected = {"hold.md", "plain.md", "other.md", "display-only.md", "uwi.md"}
+    expected = {"hold.md", "plain.md", "removed.md", "uwi.md"}
     assert {item["filename"] for item in normal["entries"]} == expected
-    pages = [await (await client.get(f"{url}&page={number}")).get_json() for number in (1, 2, 3)]
-    assert [page["pagination"]["total_count"] for page in pages] == [5, 5, 5]
-    assert [page["pagination"]["page_count"] for page in pages] == [3, 3, 3]
+    pages = [await (await client.get(f"{url}&page={number}")).get_json() for number in (1, 2)]
+    assert [page["pagination"]["total_count"] for page in pages] == [4, 4]
+    assert [page["pagination"]["page_count"] for page in pages] == [2, 2]
     assert [item for page in pages for item in page["entries"]] == normal["entries"]
     processing = await (await client.get("/api/entries?status=processing&period=all")).get_json()
     assert [item["filename"] for item in processing["entries"]] == ["processing.md"]

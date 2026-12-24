@@ -1,8 +1,7 @@
 import datetime
 import pathlib
 
-from agent_toolkit._atk.wi import attachments, frontmatter, observation_record, sync
-from agent_toolkit._atk.wi.constants import OBSERVATION_RESUME_HEADING
+from agent_toolkit._atk.wi import attachments, frontmatter, section_ranges, sync
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._plan.review_contract import APPENDIX_SUBSECTIONS
 
@@ -14,30 +13,18 @@ def is_history(heading: str) -> bool:
     return heading == RELEASE_HEADING or heading.startswith((HISTORY_HEADING_PREFIX, "見送り", "実測と見送り", "延期"))
 
 
-def split(text: str, *, reviewed: frozenset[int] | None = None, superseded: bool = False) -> tuple[str, list[str]]:
-    """経緯に移す節だけを抜き出す。既存の節は原本と照合した開始行だけを移す。
-
-    新しい再開記録が届けば前の再開記録をすべて、届かなければ最新の1件を除いて移す。
-    終端を明示した再開記録の後ろにある本文は移さない。  pyfltr: allow-comment
-    """
-    sections = observation_record.sections(text)
-    latest = next((s for s in reversed(sections) if s.heading == OBSERVATION_RESUME_HEADING), None)
-    lines = observation_record.line_segments(text)
+def split(text: str, *, reviewed: frozenset[int] | None = None) -> tuple[str, list[str]]:
+    """経緯に移す節だけを抜き出す。既存の節は原本と照合した開始行だけを移す。  pyfltr: allow-comment"""
+    lines = section_ranges.line_segments(text)
     archived = []
-    for section in reversed(sections):
-        stop = section.stop
-        if section.heading == OBSERVATION_RESUME_HEADING:
-            if not superseded and section == latest:
-                continue
-            if section.boundaries:
-                stop = section.boundaries[0] + 1
-        elif not is_history(section.heading) or (reviewed is not None and section.start not in reviewed):
+    for section in reversed(section_ranges.sections(text)):
+        if not is_history(section.heading) or (reviewed is not None and section.start not in reviewed):
             continue
-        chunk = "".join(lines[section.start : stop])
+        chunk = "".join(lines[section.start : section.stop])
         if any(name.strip() in APPENDIX_SUBSECTIONS for _, name in top_level_atx_headings(chunk, 3)):
             continue
         archived.append(chunk)
-        del lines[section.start : stop]
+        del lines[section.start : section.stop]
     return "".join(lines), archived[::-1]
 
 

@@ -9,7 +9,7 @@ import time
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import delegation_ownership, shared_layout, shared_roots, wait_journal
+from agent_toolkit._agents_server import delegation_ownership, shared_layout, shared_roots
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import lease, listing, progress_source, snapshot
 from agent_toolkit._common import session_registry, session_state
@@ -115,19 +115,8 @@ def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(pro
         shared_roots.write_root_alias(owner, owner)
     alias = shared_layout.status_directory(predecessor) / f"root-p{process.pid}.json"
     assert delegation_ownership.move(worker, previous=predecessor, successor=_SESSION, source=(predecessor, "root.json"))
-    journal = wait_journal.journal_path(predecessor)
-    (seq,) = wait_journal.record(
-        predecessor,
-        [([f"notice:{worker}:1"], {"session_id": worker, "status": "running", "notice_wis": [_FIRST]})],
-        recipient=_SESSION,
-    )
-    receipt = wait_journal.reference(journal, seq)
     assert session_state.update_state(
-        predecessor,
-        lambda state: {
-            **state,
-            "agents_server_sessions": {worker: {"owner_agent_id": "main", "progress_receipt": {"wis": {_FIRST: receipt}}}},
-        },
+        predecessor, lambda state: {**state, "agents_server_sessions": {worker: {"owner_agent_id": "main"}}}
     )
     monkeypatch.setenv("AI_AGENT", "1")
     known = json.loads(_detail("--json"))
@@ -253,7 +242,7 @@ def test_progress_preserves_independent_counts_until_claim_is_recorded(progress_
     assert recorded["pending_merge"]["count"] == 0
 
 
-def test_progress_preserves_claim_through_observation_but_not_a_different_claim(progress_notes, tmp_path, monkeypatch, capsys):
+def test_progress_preserves_claim_through_append_but_not_a_different_claim(progress_notes, tmp_path, monkeypatch, capsys):
     notes, _ = progress_notes
     first = _write_awi_file(notes, _FIRST, source="implement")
     first.write_text(
@@ -261,12 +250,9 @@ def test_progress_preserves_claim_through_observation_but_not_a_different_claim(
     )
     git_repository.commit_all(notes, "着手前")
     _atk_in_process(capsys, "wi", "start-processing", _FIRST, "--target-repo", _REPO)
-    details = tmp_path / "observation.md"
+    details = tmp_path / "append.md"
     details.write_text("記録だけを追記する。", encoding="utf-8")
-    values = ("--commit", "a" * 40, "--earliest", "unknown", "--deadline", "2099-01-01T00:00+09:00", "--plan", "計画なし")
-    _atk_in_process(
-        capsys, "wi", "record-observation", _FIRST, *values, "--remaining-file", str(details), "--target-repo", _REPO
-    )
+    _atk_in_process(capsys, "wi", "edit", _FIRST, "--append", "--body-file", str(details), "--target-repo", _REPO)
 
     detail_args = ("run-script", "progress-check-detail", "--", "--session-id", _SESSION)
     data = json.loads(_atk_in_process(capsys, *detail_args, "--json"))

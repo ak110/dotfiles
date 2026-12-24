@@ -13,9 +13,8 @@ from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_OWNER_KEY, WI_STATE_INBOX, WI_STATE_PROCESSING
-from agent_toolkit._atk.wi.frontmatter import normalize_newlines, parse_frontmatter, serialize_frontmatter
+from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.display_time import format_display_time
@@ -475,74 +474,3 @@ def launched_from(sessions: Iterable[str], targets: frozenset[str]) -> bool:
             seen.add(launcher)
             current = launcher
     return False
-
-
-def transfer_deferred_owners(
-    private_notes: pathlib.Path,
-    wi_names: Iterable[str],
-    *,
-    now: datetime.datetime,
-    environ: Mapping[str, str] | None = None,
-    context: Context | None = None,
-    storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
-) -> tuple[str, ...]:
-    """延期adoptを確定したprocessingのWIの所有をprocess-loop（または統合を許可した会話）へ移す。
-
-    現在の会話または起動元連鎖がスーパーバイザーへ到達する場合はスーパーバイザーの会話ID（`Kind.PROCESS_LOOP`）へ移し、
-    process-loopの外では統合を許可した会話（委譲元があればその会話、無ければ現在の会話）へ移す。
-    元の所有が`Kind.DELEGATE`の項目だけを対象とし、会話IDが確定しない場合は書き換えない。
-    pyfltr: allow-comment
-    """
-    names = sorted(dict.fromkeys(wi_names))
-    if not names or not private_notes.is_dir():
-        return ()
-    environment = os.environ if environ is None else environ
-    observed = context or Context()
-    stamp = now.astimezone(datetime.UTC).replace(microsecond=0)
-    supervisor = context.supervisor_id() if context is not None else _supervisor_id()
-    if supervisor is not None and _reaches_supervisor(environment, supervisor):
-        new_owner: Owner | None = _own(Kind.PROCESS_LOOP, supervisor, None, stamp)
-    elif (parent := delegated_session.owner_session_id(environment)) is not None:
-        new_owner = _own(Kind.CONVERSATION, parent, observed.conversation_process(parent), stamp)
-    else:
-        acquired = acquire(now, environment, observed)
-        new_owner = acquired if acquired.session is not None else None
-    if new_owner is None:
-        return ()
-
-    def _collect_updates() -> dict[pathlib.Path, bytes]:
-        bodies: dict[pathlib.Path, bytes] = {}
-        for name in names:
-            path = unique_dated_entry_path(private_notes, name)
-            if path is None or not path.is_file():
-                continue
-            parsed = parse_frontmatter(path.read_text(encoding="utf-8"))
-            if parsed is None or parsed[0].get("state") != WI_STATE_PROCESSING:
-                continue
-            data, body = parsed
-            current = holder_of(data)
-            if not isinstance(current, Owner) or current.kind is not Kind.DELEGATE:
-                continue
-            if current.kind is new_owner.kind and current.session == new_owner.session and current.place.same(new_owner.place):
-                continue
-            data.pop(LEGACY_KEY, None)
-            data[KEY] = new_owner.to_frontmatter()
-            bodies[path] = normalize_newlines(serialize_frontmatter(data, body)).encode("utf-8")
-        return bodies
-
-    if (private_notes / ".git").exists():
-        with storage.mutation(private_notes) as mutation:
-            bodies = _collect_updates()
-            if not bodies:
-                return ()
-            for target_path, content in bodies.items():
-                target_path.write_bytes(content)
-            rel_paths = [p.relative_to(private_notes).as_posix() for p in bodies]
-            mutation.commit(f"chore: transfer deferred owner(s) ({len(bodies)})", rel_paths)
-    else:
-        bodies = _collect_updates()
-        for target_path, content in bodies.items():
-            target_path.write_bytes(content)
-    if bodies:
-        remember(private_notes, [p.name for p in bodies], new_owner.id, environment)
-    return tuple(sorted(p.name for p in bodies))

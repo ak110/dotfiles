@@ -62,11 +62,6 @@ PROCESS_LOOP_GOAL_BODY = (
 従来の起動処理は最初のプロンプトを`atk-auto`要素で囲んだため、記録側は本文の包含で判定する。
 """
 
-OBSERVATION_RESUME_HEADING = "反映後の観測の再開記録"
-
-OBSERVATION_KEY = "observation"
-"""再開記録の値を置くfrontmatterのキー。  pyfltr: allow-comment"""
-
 PARTIAL_INTEGRATION_HEADING = "途中成果の統合記録"
 
 WI_STATE_INBOX = "inbox"

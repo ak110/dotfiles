@@ -305,23 +305,6 @@ def test_returned_branch_keeps_the_user_comment_readable(queue: _Queue) -> None:
     assert text.index("## 列から戻した変更") < text.index("## ユーザーコメント")
 
 
-def test_observation_waits_after_landing(queue: _Queue) -> None:
-    wi, branch, head = queue.add("first", {"a": "1"})
-
-    def observing(data: dict[str, Any], body: str) -> str:
-        data["observation"] = {"resume": "observe", "commit": head, "earliest": "2099-01-01T00:00:00+09:00"}
-        return body
-
-    _edit_elsewhere(queue.flow, wi, observing)
-    queue.flow.ok("wi", "pull")
-    queue.merge(head)
-    code, out, err = queue.land(branch)
-    assert code == 0, err
-    assert json.loads(out)["observing"] == [wi]
-    data, _ = queue.wi(wi)
-    assert data["state"] == "inbox" and "merge_branch" not in data and str(data["cooldown_until"]).startswith("2099")
-
-
 def test_repository_without_the_setting_refuses_to_land(queue: _Queue) -> None:
     (queue.repo / "pyproject.toml").write_text("", encoding="utf-8")
     queue.base = git_repository.commit_all(queue.repo, "chore: 設定なし")

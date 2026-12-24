@@ -25,7 +25,7 @@ _REPO = "github.com/example/foo"
 _ROOT = "runner-progress-root"
 _OTHER = "another-conversation"
 _WI = "20261203-050000-001.md"
-_JUDGED = {"review_unresolved", "handoff_pending", "lane_stalled", "observation_unassigned"}
+_JUDGED = {"review_unresolved", "handoff_pending", "lane_stalled"}
 _NOW = datetime.datetime.now(datetime.UTC)
 
 
@@ -36,7 +36,7 @@ def _ago(minutes: float) -> str:
 class _Host:
     """レーン1つを割り当てたリポジトリと、担当のDB。  pyfltr: allow-comment"""
 
-    def __init__(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, observation: dict[str, Any] | None = None):
+    def __init__(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
         self.home = tmp_path
         old = _ago(300)
         environment = {**os.environ, "GIT_COMMITTER_DATE": old, "GIT_AUTHOR_DATE": old}
@@ -44,16 +44,11 @@ class _Host:
         (self.repo / "file").write_text("内容", encoding="utf-8")
         self.head = git_repository.commit_all(self.repo, "レーンの変更", env=environment)
         notes = git_repository.init_repository(_setup_notes(tmp_path), initial_branch="main", commit_message="空のキュー")
-        entry = _write_awi_file(notes, _WI, target_repo=_REPO)
-        if observation is not None:
-            observation = {**observation, "commit": self.head, "reflection": {**observation["reflection"], "head": self.head}}
-            text = entry.read_text(encoding="utf-8")
-            extra = f"state: processing\nobservation: {json.dumps(observation, ensure_ascii=False)}"
-            entry.write_text(text.replace("state: inbox", extra), encoding="utf-8")
+        _write_awi_file(notes, _WI, target_repo=_REPO)
         git_repository.commit_all(notes, "WIを保存")
         self.record = lane_records.record_directory(str(self.repo / ".git"), "develop") / "lane-01.json"
         self.record.parent.mkdir(parents=True)
-        self.allocate([_WI] if observation is None else [])
+        self.allocate([_WI])
         settings = {_REPO: {"path": str(self.repo), "process_loop": True, "edit": "allow"}}
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps(settings))
         monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
@@ -163,7 +158,7 @@ class _Host:
     def judged(self, capsys: pytest.CaptureFixture[str]) -> dict[str, dict[str, Any]]:
         status = self.status(capsys)
         assert status["freshness"]["sessions"] == "live_projection", status["unconfirmed"]
-        assert not [row for row in status["unconfirmed"] if row["source"] in {"sessions", "observation"}]
+        assert not [row for row in status["unconfirmed"] if row["source"] == "sessions"]
         return {row["kind"]: row for row in status["attention"] if row["kind"] in _JUDGED}
 
 
@@ -259,28 +254,6 @@ def test_ended_lane_waits_for_the_next_worker_until_one_takes_over(host: _Host, 
     host.allocate([_WI])
     host.lane()
     assert host.judged(capsys) == {}
-
-
-@pytest.mark.parametrize("observed", [False, True])
-def test_reflected_observation_needs_a_worker(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], observed: bool
-) -> None:
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _ROOT)
-    host = _Host(
-        tmp_path,
-        monkeypatch,
-        {
-            "resume": "observe",
-            "earliest": _ago(200),
-            "deadline": _ago(60),
-            "waiting": "none",
-            "reflection": {"confirmed_at": _ago(180), "result": "更新の出力の所在とHEAD"},
-        },
-    )
-    if observed:
-        host.add(f"{_WI} の反映後の状態を確かめる", None)
-    expected = set() if observed else {"observation_unassigned"}
-    assert set(host.judged(capsys)) == expected
 
 
 def test_companions_started_with_the_cli_are_not_running_commands(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -17,7 +17,6 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_connected,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _state_text
-from agent_toolkit._testing.wi_entry_files import with_observation
 
 pytestmark = [
     pytest.mark.browser,
@@ -80,14 +79,11 @@ async def test_blocked_badge_tracks_unanswered_uwi_dependency(browser_harness: _
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("split", [False, True], ids=["observation", "check-after-release"])
-async def test_observation_awi_is_searchable_without_special_badge(browser_harness: _BrowserHarness, split: bool) -> None:
+async def test_observation_awi_is_searchable_without_special_badge(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
-    text = "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: browser\n---\n\n観測待ちの本文\n"
-    (_entry_path(harness.root, "verify.md")).write_text(
-        text.replace("type: awi", "type: awi\nobserves: working.md") if split else with_observation(text), encoding="utf-8"
-    )
+    text = "---\ntype: awi\nobserves: working.md\nstate: inbox\ntarget_repo: example/repo\n---\n\n観測待ちの本文\n"
+    _entry_path(harness.root, "verify.md").write_text(text, encoding="utf-8")
     (_entry_path(harness.root, "working.md")).write_text(
         "---\ntype: awi\nstate: processing\ntarget_repo: example/repo\nsource: browser\n---\n\n処理中の本文\n", encoding="utf-8"
     )
@@ -169,9 +165,10 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
     page = harness.page
     await page.clock.install(time=datetime.datetime(2099, 1, 2, tzinfo=datetime.UTC))
     deadline = "2099-01-02T00:00:10+00:00"
-    for filename, kind, observing in [("verify.md", "awi", True), ("plain.md", "awi", False), ("question.md", "uwi", False)]:
+    kinds = {"verify.md": "awi\nobserves: plain.md", "plain.md": "awi", "question.md": "uwi"}
+    for filename, kind in kinds.items():
         text = f"---\ntype: {kind}\nstate: inbox\ncooldown_until: '{deadline}'\n---\n\n# 冷却\n"
-        _entry_path(harness.root, filename).write_text(with_observation(text) if observing else text, encoding="utf-8")
+        _entry_path(harness.root, filename).write_text(text, encoding="utf-8")
     (_entry_path(harness.root, "normal.md")).write_text("---\ntype: awi\nstate: inbox\n---\n\n通常\n", encoding="utf-8")
     (_entry_path(harness.root, "unreadable.md")).write_bytes(b"\xff")
     await page.goto(harness.base_url + "/")

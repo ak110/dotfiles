@@ -36,7 +36,7 @@ _SPAWN_BUDGETS = {
 _LINUX_ONLY_BUDGETS = frozenset({"atk_wi_hold"})
 """Linuxの実測で決めた予算。Windowsはcommitのhookの起動形が異なるため、規模の判定と記録だけを行う。"""
 
-_UNCHANGED_BUDGETS = {"serve_idle": ("readiness", "markdown", "plan_scan")}
+_UNCHANGED_BUDGETS = {"serve_idle": ("readiness", "plan_scan")}
 """何も変わらない間は1回も行わない計算。件数の規模の判定は、件数によらず毎回行う計算を通すため別に確かめる。
 
 pyfltr: allow-comment"""

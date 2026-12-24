@@ -12,7 +12,6 @@ from agent_toolkit._atk.loop import neglect, snapshot
 from agent_toolkit._atk.loop_state import publication_scope, state_file
 from agent_toolkit._atk.wi import assignments, lease
 from agent_toolkit._testing.process_loop_snapshot_support import configure_repository, git, write_wi
-from agent_toolkit._testing.wi_entry_files import with_observation
 
 _A = "20261217-090000-001.md"
 _HALF = 1800.0
@@ -83,13 +82,10 @@ def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
         "circe-stopped": f"state: processing\n{_owner('circe', 'process_loop')}",
         "euryale-stopped": f"state: processing\n{_owner('euryale', 'delegate')}",
         "conversation": f"state: processing\n{_owner('euryale', 'conversation')}",
-        "observing": f"state: processing\n{_owner('euryale', 'process_loop')}",
     }
     for index, (label, tail) in enumerate(rows.items(), 1):
         path = notes / "2026" / "12" / f"20261207-010000-{index:03}.md"
         write_wi(path, frontmatter=f"target_repo: github.com/ak110/dotfiles\ntype: awi\n{tail}", body=f"# {label}")
-        if label == "observing":
-            path.write_text(with_observation(path.read_text(encoding="utf-8")), encoding="utf-8")
     git(notes, "init", "-b", "main")
     git(notes, "add", ".")
     git(notes, "commit", "-m", "chore: start")

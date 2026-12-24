@@ -12,7 +12,7 @@ import pytest
 from agent_toolkit._atk import lane_integration, lane_treatments
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._testing import git_repository, wi_entry_files
-from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup, _verify_with
+from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup, _skip_adoption, _verify_with
 from agent_toolkit._testing.lane_support import _create, _create_args, _invoke, allow_lanes, assign_wis
 
 _WI = "20261023-000000-001.md"
@@ -24,6 +24,7 @@ def test_composed_lane_verifies_once_and_both_lanes_finalize(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fast_forward: bool
 ) -> None:
     """代表以外のレーンは、先端がレビューした時のままでも統合先まで進んでいても、採否だけを終える。  pyfltr: allow-comment"""
+    _skip_adoption(monkeypatch)
     repo, first = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     notes = tmp_path / "notes"
@@ -34,9 +35,8 @@ def test_composed_lane_verifies_once_and_both_lanes_finalize(
     code, second, stderr = _invoke(capsys, *_create_args(repo, "lane-02", _OTHER))
     assert code == 0, stderr
     first_tree, second_tree = (pathlib.Path(record["worktree"]) for record in (first, second))
-    wi_entry_files.append_observation_resume(notes, _WI, _commit(first_tree, "first.txt", _WI))
+    _commit(first_tree, "first.txt", _WI)
     second_head = _commit(second_tree, "second.txt", _OTHER)
-    wi_entry_files.append_observation_resume(notes, _OTHER, second_head)
     git_repository.run_git(first_tree, "merge", "--quiet", "--no-edit", second_head)
     composed = git_repository.git_output(first_tree, "rev-parse", "HEAD")
     counter = tmp_path / "calls"
@@ -72,9 +72,7 @@ def _failed_merged_verification(
     _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     worktree = pathlib.Path(record["worktree"])
     base = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    own = _commit(worktree, "own", _WI)
-    if not options:
-        wi_entry_files.append_observation_resume(tmp_path / "notes", _WI, own)
+    _commit(worktree, "own", _WI)
     reviewed = _commit(worktree, "other", _OTHER)
     (repo / "upstream").write_text("先行統合", encoding="utf-8")
     git_repository.commit_all(repo, "先行統合")
@@ -90,11 +88,11 @@ def _failed_merged_verification(
 def test_a_new_attempt_accepts_candidate_without_previous_verified_head(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    _skip_adoption(monkeypatch)
     repo, record, state, base = _failed_merged_verification(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     git_repository.run_git(worktree, "reset", "--quiet", "--hard", base)
     own = _commit(worktree, "own", _WI)
-    wi_entry_files.append_observation_resume(tmp_path / "notes", _WI, own)
     git_repository.run_git(worktree, "merge", "--quiet", "--no-edit", "main")
     reviewed = git_repository.git_output(worktree, "rev-parse", "HEAD")
 

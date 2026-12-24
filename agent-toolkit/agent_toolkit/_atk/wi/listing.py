@@ -22,7 +22,6 @@ from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi import lease as _lease
-from agent_toolkit._atk.wi import observation_record as _wi_observation
 from agent_toolkit._atk.wi import progress_source as _progress_source
 from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._atk.wi import snapshot as _wi_snapshot
@@ -701,17 +700,6 @@ def status_snapshot(private_notes: pathlib.Path, target: str | None, *, pull: bo
     registries = _config.repository_branch_settings(settings=settings)
     registered = tuple(repo for repo in repositories if target is None or repo.repo_id == target)
     return _current_progress(private_notes, registered, branch_settings=registries, sync=pull)
-
-
-def recorded_observation_wis(snapshot: RepositorySnapshot, *, selected: frozenset[str] = frozenset()) -> tuple[str, ...]:
-    names = []
-    for path, _repo, text, state, kind in snapshot.entries:
-        if state != WI_STATE_PROCESSING or kind != WI_TYPE_AWI:
-            continue
-        value = _wi_observation.read(text)
-        if value.observing if value is not None else path.name in selected:
-            names.append(path.name)
-    return tuple(sorted(names))
 
 
 _PROGRESS_CATEGORIES = ("pending_merge", "new_wi", "tracked_merge")

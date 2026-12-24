@@ -26,7 +26,6 @@ lazy from agent_toolkit._atk.wi import filters as _wi_filters
 lazy from agent_toolkit._atk.wi import grep as _grep
 lazy from agent_toolkit._atk.wi import listing as _listing
 lazy from agent_toolkit._atk.wi import merge_verification as _merge_verification
-lazy from agent_toolkit._atk.wi import observation_convert as _observation_convert
 lazy from agent_toolkit._atk.wi import process_loop_alerts as _process_loop_alerts
 lazy from agent_toolkit._atk.wi import remote_reconcile as _remote_reconcile
 lazy from agent_toolkit._atk.wi import repo as _wi_repo
@@ -37,7 +36,6 @@ lazy from agent_toolkit._atk.wi import uwi_reply as _uwi_reply
 lazy from agent_toolkit._atk.wi import wait as _wait
 lazy from agent_toolkit._atk.wi.mutations import content as _mutation_content
 lazy from agent_toolkit._atk.wi.mutations import dependencies as _mutation_dependencies
-lazy from agent_toolkit._atk.wi.mutations import observation as _mutation_observation
 lazy from agent_toolkit._atk.wi.mutations import release_check as _mutation_release_check
 lazy from agent_toolkit._atk.wi.mutations import targets as _mutation_targets
 lazy from agent_toolkit._atk.wi.mutations import transition_cli as _transition_cli
@@ -395,19 +393,6 @@ def validate_args(args: argparse.Namespace) -> None:
         _validate_uwi_add_args(args)
 
 
-def _convert_observations(private_notes: pathlib.Path) -> None:
-    """旧形式の再開記録を変換する。失敗は求められた操作を止めず、次の操作で試し直す。  pyfltr: allow-comment"""
-    try:
-        count = _observation_convert.run_once(private_notes)
-    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
-        _outcome.report_warning(
-            f"旧形式の再開記録を変換できなかった: {error}", next_action="次の`atk wi`の操作が自動で変換し直す"
-        )
-        return
-    if count:
-        print(f"再開記録{count}件をfrontmatterの値へ変換した: {private_notes}", file=sys.stderr)
-
-
 def dispatch(
     args: argparse.Namespace,
     *,
@@ -430,12 +415,7 @@ def dispatch(
     def prepare_storage() -> pathlib.Path:
         nonlocal private_notes
         private_notes = _wi_sync.ensure_environment(home)
-        _convert_observations(private_notes)
         return private_notes
-
-    # 読み取りの操作は同期も書き込みもしない指定があるため、変換は状態を変える操作に任せる。  pyfltr: allow-comment
-    if sub not in {"add", "list", "show", "grep"} and not getattr(args, "dry_run", False):
-        _convert_observations(private_notes)
 
     commands = {
         "add": lambda: (
@@ -457,7 +437,6 @@ def dispatch(
         "verify-merge": lambda: _merge_verification.cmd_verify_merge(args, private_notes),
         "set-dependencies": lambda: _mutation_dependencies.cmd_set_dependencies(args, private_notes),
         "check-after-release": lambda: _mutation_release_check.cmd_check_after_release(args, private_notes, now),
-        "record-observation": lambda: _mutation_observation.cmd_record_observation(args, private_notes, now),
         "grep": lambda: _grep.cmd_grep(args, private_notes),
         "answer": lambda: _uwi.cmd_answer(args, private_notes),
         "reply": lambda: _uwi_reply.cmd_reply(args, private_notes),
@@ -478,7 +457,6 @@ def dispatch(
             "rm",
             "set-dependencies",
             "check-after-release",
-            "record-observation",
             "reply",
         }
         or sub in {"edit", "answer"}

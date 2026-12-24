@@ -142,15 +142,6 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         ),
     )
     delete_parser.add_argument(
-        "--handoff-observation",
-        action="append",
-        metavar="WI",
-        help=(
-            "取り込みを終えた割当で、公開後の観測（延期adopt）を待つWIを割当から外してから回収する。"
-            "--laneか--recordと組で反復指定可。WIの状態・所有・観測の記録は変えない。"
-        ),
-    )
-    delete_parser.add_argument(
         "--repo",
         type=pathlib.Path,
         help=(
@@ -284,7 +275,7 @@ def dispatch(args: argparse.Namespace) -> int:
                 reason = args.reason_file.read_text(encoding="utf-8")
                 result = lane_merge_queue.return_entry(tree, args.target_branch, branch=args.branch, reason=reason)
         elif args.suspend:
-            if args.lane is None or args.discard or args.force or args.early or args.handoff_observation:
+            if args.lane is None or args.discard or args.force or args.early:
                 raise ValueError(Check.MISTAKE.explain("--suspendは--laneと指定し、ほかの回収の指定と併用しない"))
             result = _lane_cleanup.recover(callers, args.lane, args.repo.resolve() if args.repo else None)
         else:
@@ -305,18 +296,8 @@ def dispatch(args: argparse.Namespace) -> int:
             elif args.record is not None:
                 target = _lane_records.registered_path(args.record)
             caller = pathlib.Path.cwd()
-            if args.early and (target is None or args.discard or force or args.handoff_observation):
-                raise ValueError(
-                    Check.MISTAKE.explain(
-                        "--earlyは--laneか--recordで指定し、--discard・--force・--handoff-observationと併用しない"
-                    )
-                )
-            if args.handoff_observation:
-                if target is None:
-                    raise ValueError(
-                        Check.MISTAKE.explain("--handoff-observationには観測を引き取る割当の--laneか--recordが必要")
-                    )
-                _lane_records.handoff_observations(target, set(args.handoff_observation))
+            if args.early and (target is None or args.discard or force):
+                raise ValueError(Check.MISTAKE.explain("--earlyは--laneか--recordで指定し、--discard・--forceと併用しない"))
             result = _lane_cleanup.cleanup(
                 callers, target=target, discard=args.discard, force=force, reason=reason, early=args.early
             )

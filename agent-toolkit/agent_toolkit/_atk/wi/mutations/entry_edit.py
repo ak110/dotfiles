@@ -86,7 +86,7 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "owner": "frontmatterからownerを除いて再実行する（所有は`atk wi start-processing`が記録する）",
     "lease": "frontmatterからleaseを除いて再実行する（旧版の所有の記録で、atkが読み取りにだけ使う）",
     "hold_record": "frontmatterからhold_recordを除いて再実行する（撤去した保留の記録で、新しく書けない）",
-    "observation": "frontmatterのobservationは保存済みの値を保ち、再開記録は`atk wi record-observation <FILE>`で変える",
+    "observation": "frontmatterのobservationは保存済みの値を保つ（撤去した観測待ちの記録で、新しく書けない）",
     "observes": '公開後の確認のAWIは`atk wi check-after-release`が作る。不合格を直すAWIへ変える時だけ、observes: ""と書く',
     "observed_by": "frontmatterからobserved_byを除く（`atk wi check-after-release`が記録する）",
     "effect_check": "frontmatterからeffect_checkを除いて再実行する（effect_checkは廃止した効果確認の記録で、新しく書けない）",

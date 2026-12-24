@@ -22,7 +22,7 @@ from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import deferred_merge, entry_index, lease, lease_owner, listing_candidates
+from agent_toolkit._atk.wi import entry_index, lease, lease_owner, listing_candidates
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import readiness as wi_readiness
@@ -205,7 +205,6 @@ def _may_be_neglected(row: entry_index.IndexedEntry, *, published_here: bool) ->
         row.kind != wi_constants.WI_TYPE_AWI
         or wi_filters.merge_branch(row.kind, row.metadata) is not None
         or wi_constants.priority_of(row.metadata, row.kind) == "low"
-        or deferred_merge.observation_only(row.text)
     ):
         return False
     if row.state == wi_constants.WI_STATE_PROCESSING and lease_owner.holder_of(row.metadata) is not None:

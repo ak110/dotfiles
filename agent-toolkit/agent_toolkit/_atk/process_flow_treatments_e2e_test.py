@@ -13,11 +13,11 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_create, lane_records, worktree_usage
+from agent_toolkit._atk.wi import partial_record
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_support import allow_lanes
 from agent_toolkit._testing.process_flow_publication_support import _finalize as _finalize
 from agent_toolkit._testing.process_flow_publication_support import _fix as _fix
-from agent_toolkit._testing.process_flow_publication_support import _observation_resume as _observation_resume
 from agent_toolkit._testing.process_flow_publication_support import _publication_lane as _publication_lane
 from agent_toolkit._testing.process_flow_publication_support import _published as _published
 from agent_toolkit._testing.process_flow_publication_support import _start as _start
@@ -35,18 +35,17 @@ from agent_toolkit._testing.process_flow_support import _state as _state
 pytestmark = [pytest.mark.timeout(180), pytest.mark.usefixtures("own_process_tree")]
 
 
-@pytest.mark.cpu_limit(12.0, reason="7件の扱いが混ざったレーンの2回の統合を、作成から公開前の照合まで通す。")
+@pytest.mark.cpu_limit(12.0, reason="6件の扱いが混ざったレーンの2回の統合を、作成から公開前の照合まで通す。")
 def test_mixed_treatments_are_integrated_twice_and_published(flow: _Flow) -> None:
-    titles = ("採用", "観測待ち", "続ける", "不採用", "差し戻し", "手を付けていない", "終了済み", "上流")
-    adopted, observed, continued, rejected, returned, untouched, done, upstream = (_add_awi(flow, title) for title in titles)
-    assigned = (adopted, observed, continued, rejected, returned, untouched, done)
+    titles = ("採用", "続ける", "不採用", "差し戻し", "手を付けていない", "終了済み", "上流")
+    adopted, continued, rejected, returned, untouched, done, upstream = (_add_awi(flow, title) for title in titles)
+    assigned = (adopted, continued, rejected, returned, untouched, done)
     base = _track(flow)
     lane = _publication_lane(flow, *assigned)
     _start(flow, *assigned)
-    for wi in (adopted, continued, returned, done):
+    for wi in (adopted, continued, returned):
         _implement(flow, lane, wi)
-    head = _implement(flow, lane, observed)
-    _observation_resume(flow, observed, head)
+    head = _implement(flow, lane, done)
     # 公開を急ぐ担当が、統合の前に採用を済ませた。  pyfltr: allow-comment
     flow.ok("wi", "adopt", done, "--target-repo", str(flow.repo), "--note=先に採用した")
     flow.ok("wi", "commit")
@@ -57,7 +56,6 @@ def test_mixed_treatments_are_integrated_twice_and_published(flow: _Flow) -> Non
     shown = {line.partition(": ")[0]: line.partition(": ")[2].partition("（")[0] for line in checked["treatments"]}
     assert shown == {
         adopted: "採用",
-        observed: "観測待ち",
         continued: "続ける",
         rejected: "不採用",
         returned: "差し戻し",
@@ -71,23 +69,22 @@ def test_mixed_treatments_are_integrated_twice_and_published(flow: _Flow) -> Non
     assert f"{continued}の残りを同じレーンで" in integrated["next_action"] and "終える" not in integrated["next_action"]
     assert {wi: _state(flow, wi) for wi in assigned} == {
         adopted: "adopted",
-        observed: "processing",
         continued: "processing",
         rejected: "rejected",
         returned: "inbox",
         untouched: "processing",
         done: "adopted",
     }
-    settled = {adopted: "adopted", observed: "observation", continued: "partial", returned: "partial", done: "adopted"}
+    settled = {adopted: "adopted", continued: "partial", returned: "partial", done: "adopted"}
     assert _published(flow, base, head) == settled
     # 上流を待って戻したWIは、上流が終わるまで選ばれない。  pyfltr: allow-comment
     ready = _ready(flow)
     assert upstream in ready and returned not in ready
 
-    # 2回目の統合。処置を終えたWIと観測待ちのWIは、未公開のcommitが統合先に残っていても指定を要しない。  pyfltr: allow-comment
+    # 2回目の統合。処置を終えたWIは、未公開のcommitが統合先に残っていても指定を要しない。  pyfltr: allow-comment
     second = _implement(flow, lane, untouched)
     _finalize(flow, lane, second)
-    assert _state(flow, untouched) == "adopted" and _state(flow, observed) == _state(flow, continued) == "processing"
+    assert _state(flow, untouched) == "adopted" and _state(flow, continued) == "processing"
     assert _published(flow, base, second) == settled | {untouched: "adopted"}
     last = _fix(lane, continued)
     _finalize(flow, lane, last, "--adopt", continued)
@@ -257,3 +254,48 @@ def test_overlapping_assignments_leave_returned_wi_in_one_lane(
     ]
     holders = [record["lane"] for record in records if returned in lane_records.allocation(record)["remaining_wis"]]
     assert holders == (["lane-01"] if restarted else ["lane-02"]) and (codes == [0]) is not restarted
+
+
+@pytest.mark.cpu_limit(
+    4.0,
+    reason="今回は扱わないWIの実装commitが統合範囲にある統合を拒否し、外せば通ることを正規CLIで確かめる。",
+)
+def test_integration_rejects_commit_of_left_wi(flow: _Flow) -> None:
+    repo = str(flow.repo)
+    continuing, regular = (_add_awi(flow, title) for title in ("継続", "採用"))
+    lane = _publication_lane(flow, continuing, regular)
+    for wi in (continuing, regular):
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    worktree = pathlib.Path(lane["worktree"])
+    start = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    _implement(flow, lane, continuing)
+    reviewed = _implement(flow, lane, regular)
+    target = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    for extra in (("--check-only",), ()):
+        code, _, err = _integrate(flow, lane, reviewed, "--leave", continuing, *extra)
+        assert code == 2 and f"- {continuing}: 扱わないWIのcommitが統合の範囲にある" in err and f"- {regular}" not in err, err
+    assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target
+    # pyfltr: allow-comment 処理を続けるWIのcommitを統合範囲から外せば、処置済みWIだけで統合できる。
+    git_repository.run_git(worktree, "reset", "--hard", "--quiet", start)
+    reviewed = _implement(flow, lane, regular)
+    code, integrated, err = _integrate(flow, lane, reviewed, "--leave", continuing)
+    assert code == 0 and integrated["phase"] == "finalized", err
+    assert _state(flow, continuing) == "processing"
+
+
+@pytest.mark.parametrize("no_merge", [False, True], ids=["merge", "no-merge"])
+@pytest.mark.cpu_limit(5.0, reason="途中成果と差し戻しを1つの統合で最終化し、記録が示す先端と公開前の照合を見る。")
+def test_partial_and_returned_wis_are_recorded_and_published(flow: _Flow, no_merge: bool) -> None:
+    partial, returned = (_add_awi(flow, title) for title in ("継続", "差し戻し"))
+    base = _track(flow)
+    lane = _publication_lane(flow, partial, returned)
+    _start(flow, partial, returned)
+    _implement(flow, lane, partial)
+    head = _implement(flow, lane, returned)
+    if no_merge:
+        git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", head)
+    _finalize(flow, lane, head, "--continue", partial, "--return", returned)
+    for wi in (partial, returned):
+        assert partial_record.heads(wi_entry_files.entry_path(flow.notes, wi).read_text(encoding="utf-8")) == {head}
+    assert _published(flow, base, head) == {partial: "partial", returned: "partial"}

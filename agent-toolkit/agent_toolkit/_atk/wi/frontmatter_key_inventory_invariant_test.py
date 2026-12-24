@@ -38,10 +38,7 @@ _FIELD_USES = {
     ),
     "next_step": ("処理中から戻す操作の表示", "戻したWIを引き受ける担当へ、次にすることを`--next-step`で残す"),
     "next_step_missing": ("unattended_returns", "続きを書かずに戻したWIを、候補を出す時に知らせる。手入力しない"),
-    "observation": (
-        "readinessとlane_deferred・progress_findings",
-        "公開後の観測の再開区分・期限・反映の事実を、本文の書き方によらず判定する。手入力しない",
-    ),
+    "observation": ("分け直す担当が読む本文の節の元の値", "撤去した観測待ちの記録を、保存済みのまま残す。手入力しない"),
     "observed_by": ("transitionsの採用の処理結果", "元のAWIの採用に、未確認の条件が残ることと分けた先を示す。手入力しない"),
     "observes": (
         "frontmatter.is_observationとis_counted_adoption",

@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from typing import NamedTuple
 
 from agent_toolkit._common import atomic_file, state_paths, wi_layout
-lazy from agent_toolkit._atk.wi import constants, frontmatter, observation_record, user_comment
+lazy from agent_toolkit._atk.wi import constants, frontmatter, user_comment
 lazy from agent_toolkit._common import markdown_headings
 lazy from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 lazy from agent_toolkit._git import command, remote
@@ -43,11 +43,8 @@ def _policy(text: str) -> Policy | None:
     if not parsed:
         return None
     meta, body = parsed
-    # 採用か反映を確かめた方針は正式版が後を継ぐため、全会話が読む一覧に残さない。 pyfltr: allow-comment
+    # 採用した方針は正式版が後を継ぐため、全会話が読む一覧に残さない。 pyfltr: allow-comment
     if meta.get("type") != "awi" or meta.get("state") not in ("inbox", "processing"):
-        return None
-    observation = observation_record.of(meta)
-    if observation is not None and observation.observing and observation.reflection is not None:
         return None
     repo = meta.get("target_repo")
     if not isinstance(repo, str) or not repo or user_comment.has_user_comment(text):

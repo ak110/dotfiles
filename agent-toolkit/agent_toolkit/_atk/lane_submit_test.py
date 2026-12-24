@@ -212,16 +212,16 @@ def test_the_target_advancing_during_submit_is_retried(flow: _Flow, monkeypatch:
     wi, lane, head = _lane(flow)
     _reviewed(lane, head)
     monkeypatch.chdir(lane["worktree"])
-    freeze = lane_integration._freeze_observations  # pylint: disable=protected-access
+    update = lane_integration._update_target  # pylint: disable=protected-access
     advanced = []
 
-    def advance(*args: Any, **kwargs: Any) -> None:
+    def advance(*args: Any) -> Any:
         if not advanced:
             advanced.append(True)
             _advance_target(flow)
-        freeze(*args, **kwargs)
+        return update(*args)
 
-    monkeypatch.setattr(lane_integration, "_freeze_observations", advance)
+    monkeypatch.setattr(lane_integration, "_update_target", advance)
     result = json.loads(flow.ok("lane", "submit", "--run-verification", "git diff --check HEAD"))
     assert result["phase"] == "integrated" and _state(flow, wi) == "adopted"
     assert (flow.repo / "README.md").read_text(encoding="utf-8") == "先行統合\n"
@@ -241,15 +241,15 @@ def test_a_commit_added_while_submitting_is_not_integrated(flow: _Flow, monkeypa
             git_repository.commit_all(tree, f"feat: 後から足した\n\nWI: {wi}")
 
     if moment == "verifying":
-        real_freeze = lane_integration._freeze_observations  # pylint: disable=protected-access
+        real_update = lane_integration._update_target  # pylint: disable=protected-access
 
-        def freeze(*args: Any, **kwargs: Any) -> None:
-            real_freeze(*args, **kwargs)
+        def update(*args: Any) -> Any:
             if not (tree / "late.py").exists():
                 _advance_target(flow)
                 add()
+            return real_update(*args)
 
-        monkeypatch.setattr(lane_integration, "_freeze_observations", freeze)
+        monkeypatch.setattr(lane_integration, "_update_target", update)
     else:
         _advance_target(flow)
         real_git = lane_integration._lane_records.git  # pylint: disable=protected-access

@@ -5,7 +5,6 @@ from __future__ import annotations
 import dataclasses
 import io
 import logging
-import os
 import pathlib
 import subprocess
 import threading
@@ -23,7 +22,6 @@ from agent_toolkit._atk.serve import process_loop_remote, read_thread, wi_operat
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
-from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._common import claude_quota_guard, display_time
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
@@ -87,53 +85,13 @@ def _history_blobs(notes: pathlib.Path, oids: set[bytes]) -> dict[bytes, str] | 
     return matched if matched.keys() == oids else None
 
 
-def _observation_transitions(notes: pathlib.Path, raw: bytes, now: float) -> dict[str, int] | None:
-    events: list[tuple[str, int, bytes | None, bytes]] = []
-    for block in raw.split(b"\x1e")[1:]:
-        stamp, _, changes = block.partition(b"\0")
-        fields = changes.strip(b"\n\0").split(b"\0") if changes.strip(b"\n\0") else []
-        if not stamp.isdigit() or len(fields) % 2:
-            return None
-        if int(stamp) > now:
-            continue
-        for metadata, path in zip(fields[::2], fields[1::2], strict=True):
-            name = pathlib.PurePosixPath(os.fsdecode(path)).name
-            if not DATED_NAME.fullmatch(name):
-                continue
-            parts = metadata.split()
-            if len(parts) != 5 or parts[4] not in {b"A", b"M"}:
-                return None
-            events.append((name, int(stamp), parts[2] if parts[4] == b"M" else None, parts[3]))
-
-    oids = {oid for _, _, before, after in events for oid in (before, after) if oid is not None}
-    blobs = _history_blobs(notes, oids)
-    if blobs is None:
-        return None
-    values = {oid: value for oid, text in blobs.items() if (value := observation_record.read(text)) and value.observing}
-    result: dict[str, int] = {}
-    for name, stamp, before, after in events:
-        # 旧形式の本文から変換した値は記録の時刻を持たず、観測待ちへ移った出来事ではない。  pyfltr: allow-comment
-        if after in values and before not in values and values[after].recorded_at is not None:
-            result[name] = max(stamp, result.get(name, 0))
-    return result
-
-
-def _history(notes: pathlib.Path, now: float, *, revision: str = "HEAD", observations: bool = False) -> History | None:
-    """直近3時間のWIの新規と採用の時刻を返す。`observations`は、採用の代わりに観測待ちへ移った時刻を返す。
-
-    pyfltr: allow-comment
-    """
+def _history(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> History | None:
+    """直近3時間のWIの新規と採用の時刻を返す。  pyfltr: allow-comment"""
     args = ["log", f"--since=@{int(now - WINDOW)}", "--max-count=257", "--no-renames", "--diff-filter=AM"]
-    if observations:
-        args += ["-G", f"^  resume: {observation_record.RESUME_OBSERVE}$", "--format=%x1e%ct", "--raw", "--no-abbrev", "-z"]
-    else:
-        args += ["--format=%x1e%ct%x00%s", "--raw", "--no-abbrev", "-z"]
+    args += ["--format=%x1e%ct%x00%s", "--raw", "--no-abbrev", "-z"]
     raw = _git_read(notes, [*args, revision, "--"])
     if raw is None or len(raw) > 512 * 1024 or raw.count(b"\x1e") > 256:
         return None
-    if observations:
-        waiting = _observation_transitions(notes, raw, now)
-        return None if waiting is None else History({}, waiting)
     added: dict[str, int] = {}
     changed: dict[str, int] = {}
     candidates: dict[str, bytes] = {}

@@ -382,41 +382,6 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     )
     check.set_defaults(subparser=check)
 
-    record = _atk_help.add_command(sub, "record-observation", **_atk_help.HELP["atk wi record-observation"])
-    record.add_argument(
-        "filename", metavar="FILENAME", help="記録する`inbox`・`processing`・`hold`のいずれかにあるAWIファイル名。"
-    ).completer = _active_filename_completer  # type: ignore[attr-defined]
-    record.add_argument(
-        "--resume",
-        choices=("observe", "reimplement"),
-        default=None,
-        help="再開区分。observeは反映後の観測だけが残る（初回の既定）、reimplementは再実装へ戻す。",
-    )
-    record.add_argument("--commit", metavar="OID", default=None, help="承認HEADに含まれる実装commitの完全OID。")
-    record.add_argument(
-        "--remaining-file",
-        metavar="PATH",
-        type=pathlib.Path,
-        default=None,
-        help="残る条件（未達条件・担当・観測先・契機・手段）を書いたUTF-8ファイル。表示だけに使い、判定には使わない。",
-    )
-    record.add_argument(
-        "--earliest",
-        metavar="DATETIME",
-        default=None,
-        help="観測できる最も早い時刻（タイムゾーン付きISO 8601）か、不明ならunknown。",
-    )
-    record.add_argument("--deadline", metavar="DATETIME", default=None, help="確認期限。タイムゾーン付きISO 8601。")
-    record.add_argument("--plan", metavar="NAME", default=None, help="保存した計画の拡張子付きファイル名か「計画なし」。")
-    record.add_argument("--reflected-head", metavar="OID", default=None, help="観測先へ反映した、実装を含む公開済みの完全OID。")
-    record.add_argument(
-        "--reflected-at", metavar="DATETIME", default=None, help="反映を確かめた時刻。タイムゾーン付きISO 8601。"
-    )
-    record.add_argument("--reflected-result", metavar="TEXT", default=None, help="反映の結果の原本の所在と、観測した版。")
-    record.add_argument("--no-wait", action="store_true", help="観測を待つ理由が残っていないことを記録する。")
-    _arguments.add_target_repo_arg(record, help_extra="指定時は対象ファイル名のfrontmatterと一致するか検証する。")
-    record.set_defaults(subparser=record)
-
     set_dependencies = _atk_help.add_command(sub, "set-dependencies", **_atk_help.HELP["atk wi set-dependencies"])
     set_dependencies.add_argument(
         "filename",

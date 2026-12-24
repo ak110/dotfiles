@@ -77,7 +77,6 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.quotation_heading import current_heading
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.wi import history as _history
-lazy from agent_toolkit._atk.wi import observation_record
 
 
 def _resolve_edit_message(args: argparse.Namespace) -> str | None:
@@ -486,13 +485,12 @@ def _duplicate_leading_h2(body: str, message: str) -> str | None:
     """追記の最初の行が本文の既存のH2と同じ見出しなら、その見出しを返す。 pyfltr: allow-comment
 
     同じ見出しの節が2つあると、最後の節だけを読む照合（完成条件、逐語引用など）が前の節を照合の対象から外す。
-    `## 処理結果`と反映後の観測の再開記録は、追記を重ねて最後の節を現在値として読む節なので除く。
+    `## 処理結果`は、追記を重ねて最後の節を現在値として読む節なので除く。
     途中成果の統合記録は、全ての節を読むので除く。
     """
     first = next((line.strip() for line in message.splitlines() if line.strip()), "")
     if not first.startswith("## ") or first in (
         "## 処理結果",
-        f"## {_constants.OBSERVATION_RESUME_HEADING}",
         f"## {_constants.PARTIAL_INTEGRATION_HEADING}",
     ):
         return None
@@ -545,9 +543,7 @@ def cmd_append(
     message: str,
     *,
     dry_run: bool = False,
-    prepare: Callable[[str], tuple[str, str]] | None = None,
 ) -> None:
-    """`prepare`は保存済みの内容から、frontmatterを更新した内容と追記する再開記録の表示を作る。  pyfltr: allow-comment"""
     assert args.filename is not None
     if _reject_agent_user_comment_message(message):
         sys.exit(1)
@@ -566,20 +562,12 @@ def cmd_append(
     original = snapshot.decode("utf-8")
     entry_type = _wi_entries.entry_type_of(path, normalized)
     base = original
-    if prepare is not None:
-        try:
-            base, message = prepare(original)
-        except WebInputError as error:
-            _outcome.report_failure(f"再開記録の保存を拒否した: {error.reason}", next_action=error.next_action)
-            sys.exit(1)
-    elif entry_type == WI_TYPE_AWI:
+    if entry_type == WI_TYPE_AWI:
         base, message = _prepare_awi_append(original, message, path.name)
         if _reject_agent_user_comment_message(message):
             sys.exit(1)
     _add_validation.reject_appended_placeholders(normalized, message, entry_type=entry_type)
     _add_validation.reject_appendix_headings(message)
-    if entry_type == WI_TYPE_AWI and prepare is None:
-        _add_validation.reject_appended_observation(message, path.name)
     if entry_type == WI_TYPE_AWI and (duplicate := _duplicate_leading_h2(normalized, message)) is not None:
         _outcome.report_failure(
             f"追記を拒否した: 追記の見出し「## {duplicate}」は本文の既存の節と同じです: {path.name}",
@@ -594,9 +582,6 @@ def cmd_append(
     draft = message.encode("utf-8")
     if entry_type == WI_TYPE_AWI:
         current, archived = _history.split(message)
-        if observation_record.records(current):
-            base, previous = _history.split(base, reviewed=frozenset(), superseded=True)
-            archived = previous + archived
         draft = current.encode("utf-8")
     if entry_type == WI_TYPE_UWI:
         updated, inserted = _uwi_body.append_progress(original, message)
@@ -661,7 +646,7 @@ def cmd_append(
         _add.print_deferral_candidates([finalized_content["content"]], [path.name], previous=original)
         _print_append_review_notice(message, path.name, entry_type)
         return
-    _outcome.report_success(f"{'追記を反映した' if prepare is None else '再開記録を保存した'}: {path.name}")
+    _outcome.report_success(f"追記を反映した: {path.name}")
     if archived:
         print(f"経緯を{len(archived)}件保存した。`atk wi show {path.name} --history`で確認する。")
     _add.read_saved_entry_details(

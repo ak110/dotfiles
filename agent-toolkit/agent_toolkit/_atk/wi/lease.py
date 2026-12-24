@@ -70,7 +70,6 @@ from agent_toolkit._atk.wi.lease_owner import lease_id as lease_id
 from agent_toolkit._atk.wi.lease_owner import leased as leased
 from agent_toolkit._atk.wi.lease_owner import owns as owns
 from agent_toolkit._atk.wi.lease_owner import remember as remember
-from agent_toolkit._atk.wi.lease_owner import transfer_deferred_owners as transfer_deferred_owners
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.display_time import format_display_time
 from agent_toolkit._common.process_identity import ProcessIdentity

@@ -6,7 +6,7 @@
 このため何代移譲しても同じ記録で案内済みを判定し、移譲と案内が並行しても同じ結果を二度案内しない。
 配送の保証は「失わない（at-least-once）」である。出力の後・追記の前に止まった待機の項目は次の待機が案内し直すため、
 その場合に限り重複する。
-記録は鍵と最小の参照（session、turn、状態、本文ファイルの所在と照合値、通知が示す受領WI）だけを持ち、本文と通知の内容は持たない。
+記録は鍵と最小の参照（session、turn、状態、本文ファイルの所在と照合値）だけを持ち、本文と通知の内容は持たない。
 行数かバイト数が上限を超えると、古い行の鍵をハッシュへ畳んで先頭行に残す。畳んだ鍵も案内済みの判定に使う。
 `seq`は記録の読み位置で、本文の受領や進捗の受領の証拠は`<path>#<seq>`で参照する。
 """
@@ -26,12 +26,10 @@ from agent_toolkit._agents_server import shared_layout
 from agent_toolkit._common import json_lines
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, acquire_until, release_lock
-from agent_toolkit._common.wi_layout import DATED_NAME
 
 FILE_NAME = "journal.jsonl"
 DIRECTORY_NAME = "wait-journal"
 SAVED_BODY_RECEIPT_KEY = "saved_body_receipt"
-NOTICE_WIS_KEY = "notice_wis"
 COMPACT_ENTRIES = 4096
 COMPACT_BYTES = 384 * 1024
 """行数かバイト数がこれを超える追記で、古い行を畳む。
@@ -298,22 +296,3 @@ def previous_completed_body(path: pathlib.Path, session_id: str, turn_seq: int) 
             body = row.get("agent_message_path")
             found = body if isinstance(body, str) and body else found
     return found
-
-
-def assignment_wis(body: str) -> frozenset[str]:
-    """受領の定型欄だけを読む。  pyfltr: allow-comment"""
-    fields = iter(line.rstrip() for line in body.strip("\r\n").splitlines())
-    line = next(fields, "")
-    names: set[str] = set()
-    prefix = "受領WI: "
-    while line.startswith(prefix):
-        names.add(line.removeprefix(prefix).strip("`"))
-        line = next(fields, "")
-    return frozenset(name for name in names if DATED_NAME.fullmatch(name))
-
-
-def assignment_notice_body(session_id: str, body: str) -> str:
-    start = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session_id}">\n'
-    end = "</atk-auto>"
-    body = body.rstrip()
-    return body.removeprefix(start).removesuffix(end) if body.startswith(start) and body.endswith(end) else ""

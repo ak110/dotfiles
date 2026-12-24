@@ -344,7 +344,6 @@ def _queue(context: Context) -> CommandResult:
             }
         attention = [row for row in observed["attention"] if row["kind"] not in _PUBLICATION_ISSUES]
         counts["要対応"] = len(attention)
-        counts["観測期限"] = sum(row["kind"] == "observation_deadline" for row in attention)
         # 委譲の記録の不足はオーケストレーターの操作で解けず、担当の有無はレーンの登録で判定済み。  # pyfltr: allow-comment
         unconfirmed = [row for row in observed["unconfirmed"] if row.get("source") != "sessions"]
         for label, rows in (("要対応", attention), ("未確認", unconfirmed)):

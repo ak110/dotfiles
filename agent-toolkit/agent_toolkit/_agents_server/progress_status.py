@@ -114,32 +114,6 @@ def _repository(
             available=0 if observed.usage is None else observed.usage.limit - len(observed.usage.states),
             wis=observed.available_wis,
         )
-    for wi, (reflected, waiting, available_since) in sorted(observed.reflections.items()):
-        waiting = True if wi in blocked or wi in observed.scheduled_observations else waiting
-        worker = assigned.for_wi(key, wi)
-        result = progress_findings.observation_status(
-            reflected=reflected,
-            waiting=waiting,
-            assigned=worker,
-            available_since=available_since,
-            now=now,
-        )
-        if result == "action":
-            report.issue("observation_unassigned", key, wi=wi)
-        elif result == "unknown":
-            lacking = [
-                text
-                for value, text in (
-                    (reflected, "反映したか（公開したcommitと稼働中の版で確かめる）"),
-                    (waiting, "待つものがあるか（WIの`depends_on`と期限の記録で確かめる）"),
-                    (worker, "観測の担当（`atk agents list`で確かめ、いなければ付ける）"),
-                    (available_since, "観測を始められる時刻（WIの観測の記録で確かめる）"),
-                )
-                if value is None
-            ]
-            report.unknown("observation", f"根拠が不足: {'、'.join(lacking) or '観測を始められる時刻が正しくない'}", key, wi=wi)
-    for wi, reason in observed.observation_deadlines:
-        report.issue("observation_deadline", key, wi=wi, reason=reason)
     if observed.overruns is None:
         report.unknown("duration", "採用実績が不足し、見込み超過を判定できない", key)
     else:
@@ -165,7 +139,7 @@ def _repository(
         report,
         scope,
         owners,
-        waiting=observed.scheduled_observations | {wi for wi, reason in blocked.items() if reason == "cooldown-until"},
+        waiting=frozenset(wi for wi, reason in blocked.items() if reason == "cooldown-until"),
     )
 
 
@@ -640,7 +614,7 @@ def collect(
     if not assigned.complete:
         report.unknown(
             "sessions",
-            f"{assigned.missing}ため、レビューの未収束・引き継ぎ待ち・停滞・観測の担当を判定していない。"
+            f"{assigned.missing}ため、レビューの未収束・引き継ぎ待ち・停滞を判定していない。"
             "対象ごとの担当の有無はレーンの登録で判定した。担当ごとの状態は`atk agents list`で確かめる",
         )
     processing_times = cache(progress_history.processing_times)
@@ -683,8 +657,6 @@ _LABELS = {
     "repository_unassigned": "対象の担当なし",
     "lane_capacity_idle": "追加で配分できるレーンあり",
     "lane_underfilled": "レーンのWIが少なく着手可能なWIが待っている",
-    "observation_unassigned": "反映後の観測担当なし",
-    "observation_deadline": "反映後の観測の確認期限",
     "time_overrun": "見込み超過",
     "review_unresolved": "実行レビュー未収束",
     "handoff_pending": "完了返却・引き継ぎ待ち",
@@ -712,13 +684,6 @@ def format_text(report: Report) -> str:
             if not lanes:
                 lanes = "レーンなし" if item.get("lane_assignment") == "unassigned" else "レーン未確認"
             detail += f"（経過{item['elapsed_seconds']}秒、中央値{item['median_seconds']}秒、{lanes}）"
-        elif item["kind"] == "observation_deadline":
-            reason = {
-                "expired": "期限に到達。観測の結果を確かめ、必要なら代替の観測へ進む",
-                "missing": "未記録。観測担当と確認期限を記録する",
-                "invalid": "記録が不正。再開記録の確認期限を時差付きISO 8601で記録する",
-            }[item["reason"]]
-            detail += f"（{reason}）"
         elif item["kind"] == "lane_capacity_idle":
             count = len(item["wis"])
             detail += f"（空き{item['available']}レーンへ割り当てられるWI {count}件。1レーン8〜12件を目安にまとめて始める）"

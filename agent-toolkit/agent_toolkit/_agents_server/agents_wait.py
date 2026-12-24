@@ -129,7 +129,6 @@ class JournalRow(TypedDict):
     quota_failure: NotRequired[quota_failure.PublicFailure | quota_failure.Authentication]
     delivery_diagnostic: NotRequired[delivery_diagnostic.DeliveryDiagnostic]
     saved_body_receipt: NotRequired[SavedBodyReceipt]
-    notice_wis: NotRequired[list[str]]
     undelivered_reply: NotRequired[bool]
 
 
@@ -879,17 +878,6 @@ class _Route:
                 "recipient": self.recipient,
                 "sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
             }
-        session_id = row.get("session_id")
-        names = sorted(
-            {
-                name
-                for notice in row.get("notices") or ()
-                if isinstance(notice, dict) and isinstance(notice.get("body"), str) and isinstance(session_id, str)
-                for name in wait_journal.assignment_wis(wait_journal.assignment_notice_body(session_id, notice["body"]))
-            }
-        )
-        if names:
-            recorded[wait_journal.NOTICE_WIS_KEY] = names
         if any(isinstance(notice, dict) and notice.get("undelivered") for notice in row.get("notices") or ()):
             recorded["undelivered_reply"] = True
         return recorded

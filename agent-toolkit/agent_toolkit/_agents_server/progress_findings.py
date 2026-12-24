@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from typing import Any
 
-    from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle
+    from agent_toolkit._agents_server import progress_evidence
     from agent_toolkit._atk.loop.lane_presence import Usage
     from agent_toolkit._atk.wi.formatters import NewWorkItem
     from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
@@ -28,7 +28,6 @@ CATEGORY_LABELS: dict[str, str] = {
     "tracked_merge": "取り込み結果待ち（再割当不要）",
     "answered_uwi": "回答済みで未着手のUWI",
     "overrun": "見込み超過",
-    "observation_owner": "反映後観測の担当なし",
     "late_start": "着手・再開待ち",
     "unassigned": "処理可能な担当なし",
     "unassigned_target": "対象担当なし",
@@ -62,25 +61,6 @@ def format_elapsed(seconds: float) -> str:
 def clip_text(text: str, limit: int = REPRESENTATIVE_CHARS) -> str:
     single = " ".join(text.split())
     return single if len(single) <= limit else single[: limit - 1] + "…"
-
-
-def observation_status(
-    *,
-    reflected: bool | None,
-    assigned: bool | None,
-    waiting: bool | None,
-    available_since: float | None,
-    now: float,
-) -> CheckStatus:
-    if waiting is True or reflected is False:
-        return "waiting"
-    if reflected is None or assigned is None or waiting is None:
-        return "unknown"
-    if assigned:
-        return "clear"
-    if available_since is None or not math.isfinite(available_since) or available_since > now:
-        return "unknown"
-    return "action" if now - available_since >= SELF_CHECK_INTERVAL_SECONDS else "clear"
 
 
 def start_status(
@@ -196,7 +176,6 @@ def time_overruns(
     processing: dict[str, float] | None,
     now: float,
     *,
-    waiting: frozenset[str] = frozenset(),
     completed: frozenset[str] = frozenset(),
 ) -> tuple[tuple[Overrun, ...], tuple[str, ...]] | None:
     from functools import partial
@@ -232,7 +211,7 @@ def time_overruns(
         if (
             kind != constants.WI_TYPE_AWI
             or state != constants.WI_STATE_PROCESSING
-            or name in (waiting | completed)
+            or name in completed
             or name in scope.readiness.blocked_reasons
         ):
             continue
@@ -270,8 +249,6 @@ def new_lane_wis(unassigned: tuple[str, ...], *, running: bool) -> tuple[str, ..
 
 @dataclasses.dataclass(frozen=True)
 class ScopeEvidence:
-    observations: frozenset[str]
-    reflections: dict[str, progress_evidence_lifecycle.Reflection]
     ready: set[str]
     unassigned: set[str]
     live_lanes: set[str]
@@ -279,8 +256,6 @@ class ScopeEvidence:
     available_wis: tuple[str, ...]
     overruns: tuple[tuple[Overrun, ...], tuple[str, ...]] | None
     registered_wis: tuple[frozenset[str], ...] = ()
-    scheduled_observations: frozenset[str] = frozenset()
-    observation_deadlines: tuple[tuple[str, str], ...] = ()
     divisions: Divisions | None = None
     usage: Usage | None = None
 
@@ -298,32 +273,6 @@ def elsewhere(scope: RepositorySnapshot) -> frozenset[str]:
         if lease.held_elsewhere((frontmatter.parse_frontmatter(text) or ({}, ""))[0], here=here):
             found.add(path.name)
     return frozenset(found)
-
-
-def observation_deadlines(
-    scope: RepositorySnapshot, observations: frozenset[str], now: float
-) -> tuple[frozenset[str], tuple[tuple[str, str], ...]]:
-    from functools import partial
-
-    from agent_toolkit._agents_server import progress_history
-    from agent_toolkit._atk.wi import constants, observation_record
-
-    scheduled = set()
-    problems = []
-    others = elsewhere(scope)
-    for path, _, text, state, _kind in scope.entries:
-        if state != constants.WI_STATE_PROCESSING or path.name not in observations or path.name in others:
-            continue
-        value = observation_record.read(text)
-        if value is None or not value.observing:
-            continue
-        deadline = progress_history.checked(partial(progress_history.read_timestamp, value.deadline, now, future=True), None)
-        if deadline is not None and now < deadline:
-            scheduled.add(path.name)
-        else:
-            reason = "expired" if deadline is not None else ("invalid" if value.deadline is not None else "missing")
-            problems.append((path.name, reason))
-    return frozenset(scheduled), tuple(sorted(problems))
 
 
 def _unattended(names: set[str], divisions: Divisions, usage: Usage, lane_rows: list[dict[str, Any]]) -> tuple[str, ...]:
@@ -356,16 +305,11 @@ def inspect_scope(
     lane_rows: list[dict[str, Any]] | None = None,
 ) -> ScopeEvidence:
     """`lane_rows`は`lane_presence.resources`の結果で、対象をまたいで使い回す。省略時はその場で読む。  pyfltr: allow-comment"""
-    from agent_toolkit._agents_server import progress_evidence_lifecycle
     from agent_toolkit._atk import lane_create, lane_records
     from agent_toolkit._atk.loop import lane_presence, runner, selection
-    from agent_toolkit._atk.wi import constants, frontmatter, listing, listing_candidates
+    from agent_toolkit._atk.wi import constants, frontmatter, listing_candidates
 
     key = scope.repository.key
-    selected = frozenset(name for target, name in assigned.observation_only if target == key)
-    observations = frozenset(listing.recorded_observation_wis(scope, selected=selected))
-    scheduled_observations, deadline_problems = observation_deadlines(scope, observations, now)
-    reflections = progress_evidence_lifecycle.read_reflections(scope, observations, now)
     others = elsewhere(scope)
     ready = set(scope.readiness.ready).intersection(entry[0].name for entry in scope.candidates) - others
     registered = tuple(
@@ -384,29 +328,19 @@ def inspect_scope(
     usage = lane_presence.usage(scope, rows)
     live_lanes = {session for target, session in assigned.lane_worktrees if target == key}
     # レーンの登録を読めない時は、割り当て済みのWIも未割当と区別できないため判定しない。  # pyfltr: allow-comment
-    unattended = (
-        _unattended(ready - observations, divisions, usage, rows) if here.lanes_readable and key not in assigned.targets else ()
-    )
+    unattended = _unattended(ready, divisions, usage, rows) if here.lanes_readable and key not in assigned.targets else ()
     overruns = ((), ())
     if any(state == constants.WI_STATE_PROCESSING and kind == constants.WI_TYPE_AWI for _, _, _, state, kind in scope.entries):
         overruns = time_overruns(
             scope,
             processing_times(scope.private_notes, now, scope.revision or "HEAD"),
             now,
-            completed=frozenset(wi for wi, (reflected, _, _) in reflections.items() if reflected is True) | others,
-            waiting=scheduled_observations
-            | frozenset(
-                wi
-                for wi, (_, waiting, available) in reflections.items()
-                if waiting is True or (available is not None and available > now)
-            ),
+            completed=others,
         )
     available = ()
     if unassigned and len(usage.states) < usage.limit:
         available = new_lane_wis(tuple(sorted(unassigned)), running=bool(registered))
     return ScopeEvidence(
-        observations,
-        reflections,
         ready,
         unassigned,
         live_lanes,
@@ -414,8 +348,6 @@ def inspect_scope(
         available,
         overruns,
         registered,
-        scheduled_observations,
-        deadline_problems,
         divisions,
         usage,
     )
@@ -433,7 +365,7 @@ def collect_progress_findings(
     progress: ProgressWiSnapshot,
     now: float,
     state: dict,
-) -> tuple[dict[str, ProgressCategory], progress_evidence.Assignments, set[str], set[str], bool]:
+) -> tuple[dict[str, ProgressCategory], progress_evidence.Assignments, set[str], bool]:
     from functools import cache, partial
 
     from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_history
@@ -444,9 +376,7 @@ def collect_progress_findings(
 
     assigned = progress_evidence.assignments(session_id, progress, state, now)
     processing_times_at = cache(processing_times)
-    complete = assigned.complete
     overrun_rows: list[tuple[float, str, str, str]] = []
-    observation_owner_rows: list[tuple[str, str]] = []
     late_start_rows: list[tuple[float, str, str]] = []
     unassigned_rows: list[tuple[str, str, Usage | None, bool]] = []
     unassigned_target_rows: list[tuple[str, Divisions | None, str]] = []
@@ -459,7 +389,6 @@ def collect_progress_findings(
 
     ready_by_target: dict[str, set[str]] = {}
     external_waits: dict[str, set[str]] = {}
-    observation_wait: set[str] = set()
     remarks: set[str] = set()
     verify_capacity = False
     lane_rows: list[dict[str, Any]] | None = None
@@ -471,15 +400,11 @@ def collect_progress_findings(
         if lane_rows is None:
             lane_rows = lane_presence.resources()[0]
         observed = inspect_scope(scope, assigned, now, processing_times_at, lane_rows)
-        observations, records = observed.observations, observed.reflections
-        observation_wait.update(observations)
         external_waits[key] = {
             name
             for name, reason in scope.readiness.blocked_reasons.items()
             if reason in {"dependency-unmet-external", "cooldown-until"}
-        } | {name for name, (_, waiting, _) in records.items() if waiting is True}
-        unknown_observation = []
-        missing: set[str] = set()
+        }
         unknown_start = []
         ready = observed.ready
         ready_by_target[key] = ready
@@ -504,34 +429,8 @@ def collect_progress_findings(
                 for wi, elapsed, expected, samples in overdue:
                     detail = f"processingから{format_elapsed(elapsed)}、採用{samples}件中央値{format_elapsed(expected)}"
                     overrun_rows.append((-elapsed, key, wi, detail))
-        for wi in sorted(observations):
-            reflected, waiting, available = records.get(wi, (None, None, None))
-            if wi in observed.scheduled_observations or (wi not in ready and scope.readiness.blocked_reasons.get(wi)):
-                waiting = True
-            owner = assigned.for_wi(key, wi)
-            if owner is False and not complete:
-                owner = None
-            status = observation_status(
-                reflected=reflected,
-                assigned=owner,
-                waiting=waiting,
-                available_since=available,
-                now=now,
-            )
-            if status == "action":
-                observation_owner_rows.append((key, wi))
-            elif status == "unknown":
-                unknown_observation.append(wi)
-                facts = {"反映": reflected, "待機": waiting, "担当": owner, "観測可能時刻": available}
-                missing.update(label for label, value in facts.items() if value is None)
-        if unknown_observation:
-            missing_text = "、".join(sorted(missing))
-            unconfirmed_rows.append(
-                (key, f"反映後観測の根拠未確認{len(unknown_observation)}件（{missing_text}、例 {unknown_observation[0]}）")
-            )
-
         initial_time, initial_names = progress.initial_readiness.get(key, (None, frozenset()))
-        for wi in sorted(ready - observations):
+        for wi in sorted(ready):
             identity = (key, wi)
             if assigned.for_wi(key, wi) is False:
                 if (handoff := assigned.pending_handoffs.get(identity)) is not None:
@@ -598,7 +497,6 @@ def collect_progress_findings(
 
     register("answered_uwi", tuple(f"{target} {wi}" for target, wi in sorted(set(answered_uwi_rows))))
     register("overrun", tuple(f"{target} {wi}（{detail}）" for _, target, wi, detail in sorted(overrun_rows)))
-    register("observation_owner", tuple(f"{target} {wi}" for target, wi in sorted(set(observation_owner_rows))))
     register(
         "late_start",
         tuple(f"{target} {wi}（着手可能から{format_elapsed(now - stamp)}）" for stamp, target, wi in sorted(late_start_rows)),
@@ -632,4 +530,4 @@ def collect_progress_findings(
         "unconfirmed",
         tuple(f"{target}: {summary}" if target else summary for target, summary in sorted(set(unconfirmed_rows))),
     )
-    return categories, assigned, observation_wait, remarks, verify_capacity
+    return categories, assigned, remarks, verify_capacity

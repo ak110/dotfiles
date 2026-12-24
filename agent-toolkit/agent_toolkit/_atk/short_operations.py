@@ -30,7 +30,6 @@ _SHORT_OPERATIONS = {
         "list",
         "pull",
         "reconcile-remote",
-        "record-observation",
         "reply",
         "set-dependencies",
         "show",

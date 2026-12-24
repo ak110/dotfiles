@@ -15,11 +15,11 @@ import typing
 from collections.abc import Iterable
 
 from agent_toolkit._atk import (
-    lane_deferred,
     lane_integration_steps,
     lane_merge_preflight,
     lane_merge_queue,
     lane_records,
+    lane_settlement,
     lane_treatments,
     merge_queue_settings,
     outcome,
@@ -224,7 +224,7 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
             problems.append(f"{name}: 渡さないWIのcommitが枝にある。そのcommitを除いて再レビューするか、`--adopt {name}`で渡す")
         elif fact.state == WI_STATE_PROCESSING and treatment in {"untouched", "observe"}:
             returned.append(name)
-    traced = lane_deferred.wi_commits(tree, base, head)
+    traced = lane_settlement.wi_commits(tree, base, head)
     if outside := sorted(traced.keys() - set(names)):
         problems.append(f"割当で扱わないWIのcommitが枝にある: {'、'.join(outside)}。そのcommitを除いて再レビューする")
     if not finished and not lane_records.is_ancestor(tree, head, base):

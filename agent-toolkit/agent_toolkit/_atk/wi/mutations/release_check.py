@@ -12,7 +12,7 @@ import pathlib
 
 from agent_toolkit._atk import config_settings, git_sync, outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import add, deferred_merge, entries, filenames, frontmatter, lease, sections, sync, waits
+from agent_toolkit._atk.wi import add, entries, filenames, frontmatter, lease, release_wait, sections, sync, waits
 from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
     RECHECK_PROCEDURE_HEADING,
@@ -51,7 +51,7 @@ def _due(raw: str) -> str:
 def _check_branch(target_repo: str, branch: str) -> None:
     """誤った系統の名前では公開を待たずに候補へ出るため、手元のリポジトリで確かめられる時は断る。  pyfltr: allow-comment"""
     path = config_settings.repository_settings(check_paths=False, read_only=True).get(target_repo, {}).get("path")
-    if path and pathlib.Path(path).is_dir() and not deferred_merge.base_known(pathlib.Path(path), branch):
+    if path and pathlib.Path(path).is_dir() and not release_wait.base_known(pathlib.Path(path), branch):
         raise _rejected(
             f"--branchの系統が{path}の取得済みのリモート追跡refにない: {branch}",
             "`git fetch`してから、`git branch -r`にある系統の名前を指定する",

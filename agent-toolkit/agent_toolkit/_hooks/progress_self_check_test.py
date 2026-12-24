@@ -50,30 +50,6 @@ def _session_id() -> str:
 
 
 @pytest.mark.parametrize(
-    ("reflected", "assigned", "waiting", "at", "expected"),
-    [
-        (True, False, False, 1.0, "action"),
-        (True, False, False, 2.0, "clear"),
-        (True, True, False, 1.0, "clear"),
-        (True, False, True, 1.0, "waiting"),
-        (False, False, False, 1.0, "waiting"),
-        (None, True, False, 1.0, "unknown"),
-        (True, None, False, 1.0, "unknown"),
-        (True, False, None, 1.0, "unknown"),
-        (True, False, False, None, "unknown"),
-        (True, False, False, 1802.0, "unknown"),
-    ],
-)
-def test_observation_requires_delivery_owner_wait_and_elapsed_evidence(reflected, assigned, waiting, at, expected):
-    assert (
-        progress_self_check.observation_status(
-            reflected=reflected, assigned=assigned, waiting=waiting, available_since=at, now=1801.0
-        )
-        == expected
-    )
-
-
-@pytest.mark.parametrize(
     ("selected", "started", "waiting", "at", "expected"),
     [
         (True, False, False, 1.0, "action"),
