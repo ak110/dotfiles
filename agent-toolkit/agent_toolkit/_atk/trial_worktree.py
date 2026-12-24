@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import datetime
 import hashlib
 import json
 import os
@@ -621,7 +620,7 @@ def _archive(file: pathlib.Path, record: registry.Record, head: str) -> dict[str
     expires = int(time.time()) + _ARCHIVE_DAYS * 86400
     saved_location = {
         "ref": ref,
-        "expires": display_time.format_display_iso(datetime.datetime.fromtimestamp(expires, datetime.UTC).isoformat()),
+        "expires": display_time.format_display_time(expires),
         "restore": (
             f"atk trial-worktree create <managed-temp内の未作成のパス> --repo {shlex.quote(str(record.common))} --base {ref}"
         ),
