@@ -36,7 +36,17 @@ _TOOLKIT_DEPENDENCIES = {
 }
 
 
-_PROJECT_FILES = frozenset({"AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"})
+_PROJECT_FILES = frozenset(
+    {
+        "AGENTS.md",
+        "CLAUDE.md",
+        "CLAUDE.local.md",
+        "SECURITY.md",
+        "docs/DESIGN.md",
+        "docs/PRODUCT.md",
+        "docs/SECURITY.md",
+    }
+)
 _PATH_SPAN = re.compile(r"`([^`\n]+?\.md)(?:#[^`\n]*)?`|\]\(([^)\s]+?\.md)(?:#[^)\s]*)?\)")
 
 
