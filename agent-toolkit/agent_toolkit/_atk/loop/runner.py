@@ -28,11 +28,19 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager
 from typing import Any, TypeGuard
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import codex_connection, lane_records, launch_admission_port, outcome, publisher
+from agent_toolkit._atk import (
+    codex_connection,
+    lane_records,
+    launch_admission_port,
+    outcome,
+    publisher,
+    runner_records_port,
+)
 from agent_toolkit._atk.loop import (
     children,
     launches,
@@ -150,9 +158,8 @@ def published_root(running: pathlib.Path) -> pathlib.Path | None:
 
 
 def _launch_files(plugin_root: pathlib.Path) -> list[pathlib.Path]:
-    if os.name == "nt":
-        return [plugin_root / "scripts" / "atk.cmd"]
-    return [plugin_root / "scripts" / "launch.py", plugin_root / "agent_toolkit" / "atk.py"]
+    names = ["scripts/launch.py", "agent_toolkit/atk.py", *(["scripts/atk.cmd"] if os.name == "nt" else [])]
+    return [plugin_root / name for name in names]
 
 
 def restart_target(running: pathlib.Path, current: str, *, launched_code: bool) -> pathlib.Path | None:
@@ -173,9 +180,11 @@ def restart_argv(plugin_root: pathlib.Path, arguments: list[str]) -> list[str]:
     Windowsの`os.execv`は新しいプロセスを起こして今のプロセスを終えるため、親が残らず、通常のランチャーを使う。
     pyfltr: allow-comment(外部制約)
     """
-    if os.name == "nt":
-        return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(plugin_root / "scripts" / "atk.cmd"), *arguments]
     script = plugin_root / "agent_toolkit" / "atk.py"
+    if os.name == "nt":
+        if plugin_environment.native_launcher() is None:
+            return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(plugin_root / "scripts" / "atk.cmd"), *arguments]
+        return plugin_environment.launch_tool_command(plugin_root, "--prepare-if-missing", str(script), *arguments)
     launch = plugin_root / "scripts" / "launch.py"
     return [str(plugin_environment.base_python()), str(launch), "--prepare-if-missing", str(script), *arguments]
 
@@ -424,6 +433,9 @@ class AgentsOperations:
         except (OSError, RuntimeError, ValueError) as error:
             _report_failure(f"Claudeの利用枠の回復を確かめられない: {redact_secrets(str(error))}")
             return False
+
+    def vacancy(self) -> AbstractContextManager[bool]:
+        return runner_records_port.vacancy(self.supervisor_id)
 
     def publishing_place(self) -> bool:
         return publication_scope.publishing_place()

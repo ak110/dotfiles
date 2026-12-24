@@ -16,6 +16,7 @@ _RESULTS = (
     "cancelled",
     "waiting",
     "quota_exhausted",
+    "full",
     "unexpected_error",
     "unknown",
 )

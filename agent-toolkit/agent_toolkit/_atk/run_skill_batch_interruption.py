@@ -8,12 +8,14 @@ from agent_toolkit._common import display_time, session_registry, session_review
 
 def earlier_runs(runs: pathlib.Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
     current = {(item["key"], item["generation"]) for item in manifest["targets"]}
+    lines = set(manifest.get("line_ids") or ()) if not current else set()
     earlier = []
     for path in runs.glob("*.json"):
         other = session_review.read(path)
         if other.get("run_id") == manifest["run_id"] or not other.get("interrupted_retry"):
             continue
-        if current & {(item.get("key"), item.get("generation")) for item in other.get("targets", [])}:
+        targets = {(item.get("key"), item.get("generation")) for item in other.get("targets", [])}
+        if current & targets or (not targets and lines & set(other.get("line_ids") or ())):
             earlier.append(other)
     return sorted(earlier, key=lambda item: display_time.iso_sort_key(item.get("started_at")))
 

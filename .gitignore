@@ -22,6 +22,8 @@
 /agent-toolkit-agy/
 /agent-toolkit/tsconfig.json
 /agent-basics-agy/
+# update-dotfilesがWindowsで置く、`atk-launcher.exe`と同じ内容の入口。
+/bin/atk.exe
 /.config/
 /.ipython/
 /.ssh/

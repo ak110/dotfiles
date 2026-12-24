@@ -8,7 +8,7 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import run_skill_batch, weekly_schedule
+from agent_toolkit._atk import run_skill_batch_failures, weekly_schedule
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._common import session_review, startup_features
@@ -129,7 +129,7 @@ def test_weekly_meta_preserves_report_save_failure_after_child_exits_zero(engine
         reports.append(message())
         return True
 
-    monkeypatch.setattr(run_skill_batch, "_save_failure_report", save_failure)
+    monkeypatch.setattr(run_skill_batch_failures, "save_failure_report", save_failure)
     code, _out, error = _run(["--target-repo", str(engine_env.repo), "--args", "meta", "agent-toolkit:review-session"], capsys)
     assert code == 1 and "報告用UWIのローカル保存を確認できない" in error
     assert len(reports) == 1 and "終了状態: exit code 0" in reports[0]

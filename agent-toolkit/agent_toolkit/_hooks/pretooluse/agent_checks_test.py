@@ -216,7 +216,7 @@ def test_every_generic_launch_is_denied_until_it_states_a_reason(
     tool_input = {"prompt": "担当の作業を進める。"} | ({} if agent_type is None else {"subagent_type": agent_type})
     for _ in range(3):
         reason = _launch(tmp_path, tool_input, tool_name)
-        assert "start_submit" in reason and "Agentを使う理由:" in reason
+        assert "`atk agents wait`で空きを待って" in reason and "Agentを使う理由:" in reason
     assert _launch(tmp_path, {**tool_input, "prompt": "Agentを使う理由:\n作業を進める。"}, tool_name)
     stated = {**tool_input, "prompt": "作業を進める。\nAgentを使う理由: agents_serverに接続できない"}
     assert not _launch(tmp_path, stated, tool_name)
