@@ -393,7 +393,7 @@ def respond(
             ):
                 raise _ActionableError(
                     Check.MISTAKE.explain(f"{_row_position(position)}は前のroundで採否を記録済みのため、採否を変更できない"),
-                    next_action="記録済みの採否に合う応答だけを、--decision-fileを付けずに記録する",
+                    next_action="記録済みの採否に合う応答だけを、--decisionも--decision-fileも付けずに記録する",
                 )
             decision = corrected_decision.strip()
             final_issue = issue_with_decision(row[3], decision)
@@ -402,7 +402,7 @@ def respond(
             if not matches_response(disposition, adopted=bool(replacement)):
                 raise _ActionableError(
                     Check.MISTAKE.explain(f"{_row_position(position)}の応答は記録した採否（{disposition}）と一致しない"),
-                    next_action="採否と応答を照合する。記録済みの採否も訂正する場合は--decision-fileと応答を同時に指定する",
+                    next_action="採否と応答を照合する。記録済みの採否も訂正する場合は--decision=<採用|不採用|移管>と応答を同時に指定する",
                 )
         body = response_with_history(replacement or reason, row[5], row[6])
         expected.append(body)
@@ -468,7 +468,7 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
                 raise _ActionableError(
                     Check.MISTAKE.explain(f"{_row_position(row_id)}は採否と応答を記録済みのため、採否だけを変更できない"),
                     next_action=(
-                        "判定前に訂正する場合は、--decision-fileと対応する応答（--response-fileか"
+                        "判定前に訂正する場合は、--decision=<採用|不採用|移管>と対応する応答（--response-fileか"
                         "--no-response-reason-file）を同時に指定する"
                     ),
                 )
