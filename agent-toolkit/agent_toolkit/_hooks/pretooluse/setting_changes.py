@@ -1,67 +1,54 @@
 from __future__ import annotations
 
-import dataclasses
 import json
-from collections.abc import Iterator
+from typing import Any
 
 lazy from agent_toolkit._atk import config_approvals
-lazy from agent_toolkit._common.bash_invocations import extract_bash_effects, heredoc_substitution_commands
+lazy from agent_toolkit._common.bash_invocations import extract_bash_effects
+lazy from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN
 lazy from agent_toolkit._common.powershell_commands import powershell_commands
-lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_atk_command, strip_redirections
 
 
-@dataclasses.dataclass(frozen=True)
-class SettingChanges:
-    writes: list[tuple[str, ...]]
-    substituted: bool
-
-    def __bool__(self) -> bool:
-        return bool(self.writes) or self.substituted
+def unapproved(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [change for change in changes if config_approvals.approved_by(change) is None]
 
 
-def protected_changes(command: str, *, powershell: bool = False) -> SettingChanges:
+def protected_changes(command: str, *, powershell: bool = False) -> list[dict[str, Any]]:
+    """確認を先に出すために、普通の書き方の変更だけを読む。読めない変更は、実行した`atk config`が断る。
+    pyfltr: allow-comment(判断の理由)
+    """
     if "config" not in command:
-        return SettingChanges([], False)
+        return []
     if powershell:
-        return SettingChanges([write for tokens in powershell_commands(command)[0] for write in _writes(tokens, None)], False)
-    return SettingChanges(
-        list(_bash_writes(command)),
-        any(True for source in heredoc_substitution_commands(command) for _ in _bash_writes(source)),
+        found = [_change(tokens, None) for tokens in powershell_commands(command)[0]]
+    else:
+        found = [
+            _change(item.variable_tokens, None if item.stdin_expands else item.stdin_text)
+            for item in extract_bash_effects(command)
+        ]
+    return [change for change in found if change is not None]
+
+
+def is_plain(command: str) -> bool:
+    invocations = extract_bash_effects(command)
+    return len(invocations) == 1 and not (
+        invocations[0].output_redirected or invocations[0].environment_assignments or invocations[0].background
     )
 
 
-def _bash_writes(command: str) -> Iterator[tuple[str, ...]]:
-    invocations = extract_bash_effects(command, script_bodies=True)
-    if not invocations:
-        # 解析できない構文では、区切りごとの判定へ戻し、読める範囲の変更を通さない。 pyfltr: allow-comment(判断の理由)
-        yield from _segment_writes(command)
-        return
-    for invocation in invocations:
-        operation = _json(invocation.stdin_text) if not invocation.stdin_expands else None
-        yield from _writes(invocation.variable_tokens, operation)
-
-
-def _json(text: str | None) -> object | None:
+def _change(tokens: tuple[str, ...], stdin: str | None) -> dict[str, Any] | None:
+    arguments = strip_redirections(tokens[2:])
+    if (
+        not is_atk_command(tokens)
+        or tokens[1:2] != ("config",)
+        or not config_approvals.CHANGE_SUBCOMMANDS.intersection(arguments[:1])
+        or any(STATIC_UNKNOWN in argument for argument in arguments)
+    ):
+        return None
     try:
-        return json.loads(text) if text is not None else None
+        operation = json.loads(stdin) if stdin is not None else None
     except ValueError:
         return None
-
-
-def _segment_writes(command: str) -> Iterator[tuple[str, ...]]:
-    segments = extract_execution_segments(command)
-    for segment in segments:
-        if segment.resolved:
-            yield from _writes(segment.tokens, config_approvals.update_operation(command) if len(segments) == 1 else None)
-
-
-def _writes(tokens: tuple[str, ...], operation: object | None) -> Iterator[tuple[str, ...]]:
-    if not is_atk_command(tokens) or tokens[1:2] != ("config",):
-        return
-    arguments = strip_redirections(tokens[2:])
-    if arguments[:1] == ("update",) and "--help" not in arguments and "-h" not in arguments:
-        if operation is None or config_approvals.protects_update(operation):
-            yield arguments
-    elif config_approvals.protects_arguments(arguments):
-        yield arguments
+    change = config_approvals.normalize(arguments, operation)
+    return change if change is not None and config_approvals.is_protected(change) else None

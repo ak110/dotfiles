@@ -26,11 +26,10 @@ from agent_toolkit._testing.pretooluse_support import _plan_file_state_env, _run
             "claude-code",
             "パターン一致によるプロセス終了",
         ),
-        ("PowerShell", "atk config temporary clear", "codex", "接続・課金の設定"),
-        ("exec_command", "atk config temporary clear", "codex", "接続・課金の設定"),
-        ("functions.exec_command", "atk config temporary clear", "codex", "接続・課金の設定"),
+        ("exec_command", "pkill pytest", "codex", "パターン一致によるプロセス終了"),
+        ("functions.exec_command", "pkill pytest", "codex", "パターン一致によるプロセス終了"),
     ],
-    ids=["bash", "powershell-classification", "exec_command", "functions.exec_command"],
+    ids=["bash", "exec_command", "functions.exec_command"],
 )
 def test_public_shell_denial_explains_unexecuted_command(
     tool_name: str, command: str, host: str, expected_reason: str, tmp_path: pathlib.Path
@@ -135,11 +134,6 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
                 "! CHANGE",
                 "time CHANGE",
                 "x=$(CHANGE)",
-                "bash <<'E'\nCHANGE\nE",
-                "cat <<'E' | bash -s\nCHANGE\nE",
-                "main() { CHANGE; }; main",
-                "function main { if true; then CHANGE; fi; }\nx=$(main)",
-                "bash -c 'main() { CHANGE; }; main'",
                 "exec CHANGE",
                 'atk() { /x/scripts/atk "$@"; }; CHANGE',
                 'atk() { /x/scripts/atk "$@"; }\nif true; then CHANGE; fi',
@@ -158,7 +152,8 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ),
         ("K=claude_payg_weekly_budget_usd; atk config set $K 10", True),
         ("K=review_models; atk config set $K codex:sol", False),
-        ('atk config set "$K" 10', True),
+        ('atk config set "$K" 10', False),
+        ("for k in a b; do atk config temporary set $k x; done", False),
         ('atk config get "$K"', False),
         ("atk config show", False),
         ("atk config set session_review_auto_start false", False),
@@ -181,10 +176,9 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
             for key, protected in (("review_models", False), ("claude_payg_weekly_budget_usd", True))
         ),
         ('cd work && atk config update <<\'JSON\'\n{"action":"array-add","key":"x","value":"y"}\nJSON', False),
-        ('atk config update <<\'JSON\' < request.json\n{"action":"set","key":"review_models","value":"x"}\nJSON', True),
-        ("atk config update < request.json", True),
-        ("cat request.json | atk config update", True),
-        ('atk config update <<JSON\n{"action":"set","key":"$KEY","value":"auto"}\nJSON', True),
+        ("atk config update < request.json", False),
+        ("cat request.json | atk config update", False),
+        ('atk config update <<JSON\n{"action":"set","key":"$KEY","value":"auto"}\nJSON', False),
     ],
 )
 @pytest.mark.parametrize("is_codex", [False, True])
@@ -195,11 +189,10 @@ def test_model_setting_command_uses_host_permission(command, protected, is_codex
     result = _run(payload)
     assert result.returncode == 0 and not result.stderr
     specific = json.loads(result.stdout)["hookSpecificOutput"] if result.stdout else {}
-    actual = specific.get("permissionDecision")
-    assert actual == (("deny" if is_codex else "ask") if protected else None)
-    if actual == "ask":
+    asked = protected and not is_codex
+    assert specific.get("permissionDecision") == ("ask" if asked else None)
+    if asked:
         assert "接続・課金の設定" in specific["permissionDecisionReason"]
-    if protected:
         assert "atk config approval-request" in specific["permissionDecisionReason"]
 
 
@@ -216,8 +209,8 @@ def test_model_setting_command_uses_host_permission(command, protected, is_codex
                 "& CHANGE 2>&1 | Out-Null",
             )
         ),
-        ('$k="claude_code_mode"; atk config set $k x', True),
-        ("atk config set $k x", True),
+        ('$k="claude_code_mode"; atk config set $k x', False),
+        ("atk config set $k x", False),
         ("atk config set `\n  claude_code_mode false", True),
         ('& "C:\\tools dir\\atk.cmd" config set claude_code_mode false', True),
         ('Write-Output "atk config set claude_code_mode false"', False),
@@ -232,49 +225,25 @@ def test_powershell_setting_change_needs_confirmation(command, protected):
     assert specific.get("permissionDecision") == ("ask" if protected else None)
 
 
-@pytest.mark.parametrize("command", ['atk config set "$K" 10', "for k in a b; do atk config temporary set $k x; done"])
-def test_unread_setting_key_explains_how_to_avoid_the_approval(command):
-    result = _run({"tool_name": "Bash", "tool_input": {"command": command}}, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"})
-    specific = json.loads(result.stdout)["hookSpecificOutput"]
-    assert specific["permissionDecision"] == "deny"
-    assert "キーを直接書いて" in specific["permissionDecisionReason"]
-
-
-@pytest.mark.parametrize(
-    ("command", "protected"),
-    [
-        ("atk config set write_models agy:gemini-4-neon/medium", False),
-        ("atk config temporary set review_models claude:opus/medium", False),
-        ("atk config set claude_payg_weekly_budget_usd 10", True),
-        ("atk config temporary clear", True),
-    ],
-)
-def test_delegated_session_needs_approval_only_for_connection_settings(command, protected):
-    payload = {"tool_name": "Bash", "tool_input": {"command": command}}
-    result = _run(payload, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"})
-    specific = json.loads(result.stdout)["hookSpecificOutput"] if result.stdout else {}
-    assert specific.get("permissionDecision") == ("deny" if protected else None)
-    if protected:
-        assert "atk config approval-request" in specific["permissionDecisionReason"]
-
-
 @pytest.mark.parametrize(("is_codex", "approve", "writes"), [(False, True, True), (False, False, False), (True, True, False)])
 def test_host_decision_controls_actual_local_model_save(tmp_path, monkeypatch, capsys, is_codex, approve, writes):
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "missing"))
+    session = "permission-test"
+    monkeypatch.setenv("CODEX_THREAD_ID" if is_codex else "CLAUDE_CODE_SESSION_ID", session)
     setting = "false"
     payload = {
-        "session_id": "permission-test",
+        "session_id": session,
         "tool_name": "Bash",
         "tool_input": {"command": f"atk config set claude_code_mode {setting}"},
         **({"turn_id": "codex-turn"} if is_codex else {}),
     }
     assert pretooluse.main(json.dumps(payload)) == 0
-    permission = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecision"]
-    assert permission == ("deny" if is_codex else "ask")
-    if permission == "ask" and approve:
+    output = capsys.readouterr().out
+    assert json.loads(output or "{}").get("hookSpecificOutput", {}).get("permissionDecision") == (None if is_codex else "ask")
+    if approve:
         with pytest.raises(SystemExit) as result:
             atk.main(["config", "set", "claude_code_mode", setting], home=tmp_path)
-        assert result.value.code == 0
+        assert result.value.code == (0 if writes else 2)
     with pytest.raises(SystemExit) as result:
         atk.main(["config", "get", "claude_code_mode"], home=tmp_path)
     assert result.value.code == 0

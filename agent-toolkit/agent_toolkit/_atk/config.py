@@ -534,6 +534,8 @@ def dispatch(
 ) -> int:
     sub = getattr(args, "config_subcommand", None) or "show"
     try:
+        operation = json.load(sys.stdin.buffer) if sub == "update" else None
+        config_approvals.authorize(args, operation)
         if sub in {"usage", "allocation", "temporary"}:
             config_usage.dispatch(args, resolve=resolve_mutable_setting, refresh=refresh)
         elif sub in {"show", "list"}:
@@ -551,7 +553,7 @@ def dispatch(
                     observe_usage()
             print(json.dumps(config_screen.settings_snapshot(home)))
         elif sub == "update":
-            payload = config_screen.settings_operation(json.load(sys.stdin.buffer))
+            payload = config_screen.settings_operation(operation)
             if getattr(args, "wallet_rpc", False):
                 print(json.dumps(payg_remote.dispatch(payload)))
                 return 0
