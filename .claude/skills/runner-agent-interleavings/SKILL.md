@@ -21,10 +21,13 @@ description: >
 uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 ```
 
-環境変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS`がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として約55秒で終わる（依頼のない場面は間引かない）。
+環境変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS`がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として動く（依頼のない場面は間引かない）。
+通常の範囲の所要は約3分と推定する（全範囲の1組あたりのCPU時間0.14秒から求めた）。
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
 全範囲の組の数は次のとおりである。
-所要は、負荷のないホストで40分ほどを見込む（推定）。
+全部で26,954組である。
+2026年12月24日に、負荷平均20〜30の12コアのホストで優先度を最も低くして140分、CPU時間は63分だった。
+負荷のないホストの所要は測っておらず、CPU時間に近い1時間余りと推定する。
 
 | 場面 | 組 |
 | --- | --- |
@@ -34,7 +37,10 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 | 読まれずに残る追送 | 2,628 |
 | 停止が期限を過ぎる追送 | 2,568（推定） |
 | 交代 | 2,352 |
-| process-loopの交代の5つ | TODO |
+| process-loopの交代: 追送と同時 | 4,692 |
+| process-loopの交代: 追送を受け取った後 | 1,080 |
+| process-loopの交代: 追送をまだ読まない間 | 1,112 |
+| process-loopの交代: 後任も替える2つ | 各1,920 |
 | 止める依頼の3つ | 各766 |
 | 待機の3つ | 各600 |
 
