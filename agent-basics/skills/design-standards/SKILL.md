@@ -23,6 +23,7 @@ description: >
 | 外部資料の採否、開発運用の見直し | 本書「外部資料に基づく改善案の評価」「開発の進め方の選択」 |
 | 公開契約・認証認可・パスキー・ファイル受理・永続データと移行・法令義務・配布物。対話やWIで案を示す時点から対象とし、契約を変えない内部の改名だけは除く | `agent-basics:design-standards/references/data-contracts.md` |
 | 並行処理（画面の読み直しと操作の重なり、通知で捨てるキャッシュを含む）・非同期ジョブと再試行・構成要素とキャッシュ・常駐サービス・負荷制御・公開前の保護・実利用環境の評価・多段手順・MCPサーバー | `agent-basics:design-standards/references/runtime-services.md` |
+| 作る範囲、備える攻撃、見た目の方針で判断が変わるのに、その製品の方針がどこにも書かれていない | `agent-basics:writing-standards/references/document-types.md`「製品の方針の3つ組」 |
 | 基準データの所在、書込者、要る整合性 | `agent-basics:design-standards/references/runtime-services.md`「並行処理・排他制御の設計観点」、`agent-basics:design-standards/references/data-contracts.md`「状態と業務ルールの条件」 |
 | 確定を同期で返すか受付のみか、複数所有者の更新、メッセージ種別 | `agent-basics:design-standards/references/runtime-services.md`「応答と書込の保証」、`agent-basics:design-standards/references/data-contracts.md`「複数の所有者にまたがる更新」「部品を結ぶメッセージ」 |
 | 重複実行、部分失敗・停止・更新失敗からの回復 | `agent-basics:design-standards/references/runtime-services.md`「非同期ジョブ・リトライ設計」「常駐サービス設計」、`agent-basics:design-standards/references/data-contracts.md`「配布物の点検」 |

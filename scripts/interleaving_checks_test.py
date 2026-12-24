@@ -38,9 +38,9 @@ def _select_in_ci(repo: pathlib.Path, output: pathlib.Path, base: str) -> str:
 @pytest.mark.parametrize(
     ("changed", "deleted", "expected"),
     [
-        ("scripts/integration_turn.py", False, "lane-allocation"),
+        ("agent-toolkit/agent_toolkit/_atk/lane_records.py", False, "lane-allocation"),
         ("agent-toolkit/agent_toolkit/_atk/git_sync.py", True, "git-sync"),
-        ("scripts/integration_turn_test.py", False, ""),
+        ("agent-toolkit/agent_toolkit/_atk/lane_records_test.py", False, ""),
         ("README.md", False, ""),
     ],
 )

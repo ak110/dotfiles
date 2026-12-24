@@ -4,20 +4,34 @@ import re
 
 import ci_candidate
 import pytest
-from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
+import verification_records
+from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
 
 
 def _candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path, str]:
     origin = tmp_path / "origin.git"
     run_git(tmp_path, "init", "--bare", str(origin))
-    repository = init_repository(tmp_path / "repo")
+    repository = init_repository(tmp_path / "repo", commit_message="統合先")
+    run_git(repository, "branch", "develop")
     (repository / "file").write_text("候補\n", encoding="utf-8")
     sha = commit_all(repository, "候補")
     run_git(repository, "remote", "add", "origin", str(origin))
     monkeypatch.chdir(repository)
     monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
     monkeypatch.setattr(ci_candidate, "_succeeded", lambda _repository, _prefix, _sha: None)
+    _fake_local_check(monkeypatch)
     return repository, origin, sha
+
+
+def _fake_local_check(monkeypatch: pytest.MonkeyPatch, code: int = 0) -> list[list[str]]:
+    calls: list[list[str]] = []
+
+    def check(argv: list[str]) -> int:
+        calls.append(argv)
+        return code
+
+    monkeypatch.setattr(ci_candidate.pyfltr_precommit, "main", check)
+    return calls
 
 
 def _own_branch() -> str:
@@ -52,6 +66,36 @@ def test_success_pushes_candidate_waits_for_ci_and_removes_branch(
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
     assert f"refs/heads/{_own_branch()}" in calls[0]
     assert _branches(origin) == ""
+
+
+def test_candidate_that_fails_local_checks_is_not_pushed(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    checks = _fake_local_check(monkeypatch, code=2)
+    calls = _fake_ci(monkeypatch, origin, [])
+    # 基点が統合先に含まれない記録は、検査を省く根拠にしない。  pyfltr: allow-comment
+    verification_records.record_review_static_success(repository, sha, sha)
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
+    assert checks == [["--review-static", git_output(repository, "rev-parse", "develop")]]
+    assert calls == [] and _branches(origin) == ""
+
+
+def test_candidate_with_a_local_success_record_is_pushed_without_checking_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    checks = _fake_local_check(monkeypatch, code=1)
+    calls = _fake_ci(monkeypatch, origin, [0])
+    verification_records.record_review_static_success(repository, sha, git_output(repository, "rev-parse", "develop"))
+    assert ci_candidate.main([]) == 0
+    assert checks == [] and [call[0] for call in calls] == ["--write-baseline", "--baseline"]
+
+
+def test_queue_candidate_is_pushed_without_the_local_check(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, origin, _ = _candidate(tmp_path, monkeypatch)
+    checks = _fake_local_check(monkeypatch, code=1)
+    calls = _fake_ci(monkeypatch, origin, [0])
+    assert ci_candidate.verify(None, prefix="ci-candidate/", timeout=1.0, local_check=False) == 0
+    assert checks == [] and [call[0] for call in calls] == ["--write-baseline", "--baseline"]
 
 
 def test_new_candidate_replaces_the_previous_one_of_the_same_worktree(

@@ -10,7 +10,8 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import antigravity_usage, usage_refresh
-from agent_toolkit._atk.serve import settings_routes, usage_routes
+from agent_toolkit._atk.serve import usage_routes
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
@@ -69,7 +70,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     hosts = ("stheno", "eco@circe", "no-account", "old-host", "old-empty", "down-host")
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: hosts)
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: hosts)
     codex = {"key": _key("codex", "codex-shared")}
 
     def display(claude_key: str, percent: float) -> dict[str, object]:
@@ -101,7 +102,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
             raise subprocess.TimeoutExpired("ssh", 1)
         return snapshots[host], None
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", remote_snapshot)
     page = screen_harness.page
     expect = playwright.async_api.expect
     destination = os.environ.get("ATK_USAGE_SCREENSHOTS")
@@ -188,9 +189,7 @@ async def test_usage_merge_drops_windows_missing_from_the_accounts_latest_comple
         "report_fetch": remote_fetch,
         "refresh_failures": ["Claude: 取得失敗"] if latest == "remote-failed" else [],
     }
-    monkeypatch.setattr(
-        settings_routes, "_remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": remote}, None)
-    )
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": remote}, None))
     page = screen_harness.page
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()
@@ -369,7 +368,7 @@ async def test_value_less_five_hour_event_does_not_hide_the_usage_of_the_same_wi
             "refresh_failures": [],
         }
         monkeypatch.setattr(
-            settings_routes, "_remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": remote}, None)
+            config_access, "remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": remote}, None)
         )
     page = screen_harness.page
     expect = playwright.async_api.expect
@@ -423,7 +422,7 @@ async def test_host_merge_shows_the_most_recently_read_usage_of_the_same_window(
         }
         return {"settings": {}, "usage_display": display}, None
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", remote_snapshot)
     page = screen_harness.page
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()
@@ -466,9 +465,7 @@ async def test_merged_claude_weekly_forecast_comes_from_the_adopted_reading(
         "report_fetch": {"at": now, "windows": [["weekly_all", "all"]]},
         "refresh_failures": [],
     }
-    monkeypatch.setattr(
-        settings_routes, "_remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": remote}, None)
-    )
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": remote}, None))
     page = screen_harness.page
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()

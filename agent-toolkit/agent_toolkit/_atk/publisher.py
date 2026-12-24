@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import tempfile
+import subprocess
 from pathlib import Path
 
 from agent_toolkit._atk import config_repositories, config_settings, environment, place
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import config_shared_migration, git_sync
-lazy from agent_toolkit._atk.loop import place_status
+lazy from agent_toolkit._atk import config_shared_migration, detached_commit, git_sync
+lazy from agent_toolkit._atk.loop_state import place_status
 lazy from agent_toolkit._atk.wi import background_sync, sync
 lazy from agent_toolkit._git import command as git
 
@@ -87,22 +87,6 @@ def registered() -> list[Publisher]:
     return [owner for path in sorted(directory.glob("*.json")) if (owner := _read(path)) is not None]
 
 
-def _candidate(notes: Path, tracked: str, head: str, owner: Publisher) -> str:
-    # 同時に登録した別の場所が先に送信した場合に、負けた候補をローカルの履歴にも残さない。  # pyfltr: allow-comment
-    with tempfile.TemporaryDirectory() as directory:
-        env = git.repository_environment(GIT_INDEX_FILE=str(Path(directory) / "index"))
-
-        def run(args: list[str], data: bytes | None = None) -> str:
-            return git.run(args, notes, check=True, capture_output=True, input=data, env=env).stdout.decode().strip()
-
-        run(["read-tree", head])
-        content = json.dumps(dataclasses.asdict(owner), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-        blob = run(["hash-object", "-w", "--stdin"], content.encode())
-        run(["update-index", "--add", "--cacheinfo", f"100644,{blob},{tracked}"])
-        tree = run(["write-tree"])
-        return run(["commit-tree", tree, "-p", head, "-m", "公開担当を設定"])
-
-
 def _save(settings: Path, repo: str, owner: Publisher, *, initial: bool) -> Publisher:
     path = _path(settings, repo)
     notes = settings.parent
@@ -112,32 +96,42 @@ def _save(settings: Path, repo: str, owner: Publisher, *, initial: bool) -> Publ
         remote = git_sync.has_remote(notes)
         if remote:
             git_sync.pull(notes)
-        for attempt in range(3):
-            if git.output(["status", "--porcelain", "--ignored=matching", "--", tracked], notes):
-                raise ValueError(Check.DATA.explain(f"未保存の変更を確認する: {path}"))
-            current = _read(path)
-            if not remote:
-                if current and (initial or current == owner):
-                    return current
-                config_shared_migration.commit_values(path, dataclasses.asdict(owner), "公開担当を設定", notes_root=notes)
-                return owner
-            target, ref, upstream = background_sync._upstream_refs(notes)
-            head = git.output(["rev-parse", upstream], notes)
-            if git.output(["diff", "--name-only", head, "HEAD", "--", tracked], notes):
-                raise ValueError(Check.DATA.explain("公開担当に未送信の変更がある。private-notesを同期してからやり直す"))
-            if current and (initial or current == owner):
-                return current
-            commit = _candidate(notes, tracked, head, owner)
-            pushed = git.run(["push", "--", target, f"{commit}:{ref}"], notes, capture_output=True)
-            git_sync.pull(notes)
-            if pushed.returncode == 0 or current != _read(path):
-                break
-            if attempt == 2 or git.output(["rev-parse", upstream], notes) == head:
-                raise ValueError(Check.DATA.explain("公開担当を送信できない。private-notesの同期を確認する"))
+        if git.output(["status", "--porcelain", "--ignored=matching", "--", tracked], notes):
+            raise ValueError(Check.DATA.explain(f"未保存の変更を確認する: {path}"))
+        current = _read(path)
+        if remote and git.output(["diff", "--name-only", "@{u}", "HEAD", "--", tracked], notes):
+            raise ValueError(Check.DATA.explain("公開担当に未送信の変更がある。private-notesを同期してからやり直す"))
+        if current and (initial or current == owner):
+            return current
+        if not remote:
+            config_shared_migration.commit_values(path, dataclasses.asdict(owner), "公開担当を設定", notes_root=notes)
+            return owner
+        try:
+            _send(notes, path, current, owner)
+        except subprocess.SubprocessError as error:
+            raise ValueError(Check.DATA.explain("公開担当を送信できない。private-notesの同期を確認する")) from error
+        git_sync.pull(notes)
         saved = _read(path)
         if saved is None or (not initial and saved != owner):
             raise ValueError(Check.DATA.explain("公開担当が競合した。atk config repos listで現在の担当を確認する"))
         return saved
+
+
+def _send(notes: Path, path: Path, current: Publisher | None, owner: Publisher) -> None:
+    """担当が`current`のままの間だけ送る。先に送った場所に負けた候補は、手元の履歴にも残さない。  pyfltr: allow-comment"""
+    target = detached_commit.upstream(notes)
+    content = json.dumps(dataclasses.asdict(owner), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    changes = {path.relative_to(notes).as_posix(): content.encode()}
+
+    def push() -> None:
+        parent = git.output(["rev-parse", target.tracking], notes)
+        detached_commit.send(notes, detached_commit.create(notes, parent, changes, "公開担当を設定"), target)
+
+    def integrate() -> bool:
+        git_sync.integrate_upstream(notes)
+        return _read(path) == current
+
+    git_sync.push_with_retry(push, lambda: git_sync.upstream_advanced(notes), integrate, lambda: False)
 
 
 def claim_publisher(repo: str) -> Publisher:

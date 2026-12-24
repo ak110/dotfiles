@@ -14,9 +14,7 @@ push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「
 
 ## push前のチェックとCIだけが実行するチェック
 
-次の3つを実行し、成功の行を確かめてから公開する。
-CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや統合時の検証の合格では代えられない。
-同じtreeでそのチェック自身が成功した記録があれば省ける。
+次の3つを実行し、成功の行を確かめてから公開する（省ける条件は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」）。
 公開担当の返却の「実行した公開工程」には、それぞれの結果か、再利用した成功記録の所在を書く。
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
@@ -63,17 +61,173 @@ CIへの対策の効果を確かめる時は、対策を含む最初のOIDと反
 同じcommitの再実行で通れば、AWIへ記録して、統合と`develop`への公開を先へ進める。
 `master`への公開は、原因の調査が終わっていないことだけでは止めず、`.claude/skills/release-dotfiles/SKILL.md`工程1の既知の退行の確認に当たる時だけ止める。
 
-それ以外の理由で、レーンや`merge_branch`を取り込んだ`develop`の公開CIが失敗したら、公開担当はオーケストレーターに対象OIDを知らせ、復旧と無関係な統合を分ける。
-初回の失敗ログと差分で原因を調べ、修正を待つ間に他のレーンが失う時間と、変更を取り消して再投入する負担を比べる。
+次のどれかが起きたら、直し方を考える前に、原因の変更を取り消す。
 
-- 他の作業を止めるか修正の見通しが立たず、原因の変更だけを安全に外す方が早いなら、履歴を残す取り消しコミットで復旧する。
-  取り消した変更は別のレーンで直し、修正を含む差分が戻ることを検証して再投入する。
-- 影響が狭くすぐ直せる場合や、取り消すと後続の正常な変更まで壊す場合は追加修正する。
-- 外部障害など、変更も試験も原因でない場合は取り消さず、障害の解消後に再検証する。
+- `develop`のCIが、同じcommitの再実行でも落ちた。
+- 反映したホストで、更新・担当の起動・WIの同期・検証・公開のどれかが止まった。
 
-取り消しも修正と同じレビュー・検証・公開の手順に通し、復旧した先端の公開CI成功を確認して通常の統合を再開する。
+見つけた担当（CIの失敗では、`CI修正待ち`を返す公開担当）は、オーケストレーターへ対象OIDと証拠を知らせる。
+オーケストレーターは、工程`execute`の担当を1つ起動して復旧を任せる（以下「復旧の担当」。会話が公開した時は、その会話が兼ねる）。
+復旧の担当は、次のとおり進める。
+
+1. 原因の変更を、直前に成功したcommitとの差か、外すと直ることで確かめる。
+   外部の障害と、原因の変更が分からない時は取り消さない。
+2. 工程`chores_fast`の担当に、本書「取り消しの手順」を渡して起動する。
+   競合や手順にない事態で止まったら、自分で引き取る。
+   「実行レビューが要る」と返ったら、`atk wi start-processing <取り消しのWI>`で押さえてから、`exec-review`にWIと枝を渡す。
+   合格したら`atk wi return-to-inbox <取り消しのWI>`で戻し、手順5から自分で続ける。
+   不合格なら、取り消しのWIを`atk wi reject`で終え、追加修正へ進む。
+3. 結果を`atk wi show <取り消しのWI>`で5分ごとに見る（列の担当からの知らせは、復旧の担当には届かない）。
+   - 採用済み: 取り消しが`develop`に入った。
+     対象のWIの全部に`## 取り消した変更（<取り消しのWI>）`があることを確かめ、なければ`.claude/skills/develop-dotfiles/references/merge-queue.md`「取り消しが入った時」を自分で行う。
+     それから復旧を報告する。
+   - `## 列から戻した変更`がある: 本書「取り消しが入らなかった時」に従う。
+
+同じWIの変更から2個目の不具合が見つかった時は、工程`execute`の担当が、取り消すか直すかを影響で決める。
+
+追加修正で直すのは、「取り消しの手順」で戻せなかった時と、コードだけを戻すと別の害が出る変更（保存済みのデータの形式を変えた後など）の時に限る。
+追加修正は、レビューを受けて`atk lane handoff`で渡す。
+
 Git上の取り消しだけで稼働環境は戻らない。
 反映済みの障害では稼働環境の復旧の要否と認可を別に確かめる。
+公開中の便に含まれるWIは、`develop`で取り消し、次の便か緊急便で届ける。
+
+### 取り消しの手順
+
+起動の本文で、取り消すWI、原因を確かめた証拠、リポジトリ（以下`REPO`）、記録先のディレクトリを受け取る。
+`<WI>`には`.md`まで含めたファイル名を書く。
+中身は手で直さない。
+止まる時は、作業ツリーを消してから、起きたことと実行したコマンドを報告する。
+手順3で作ったWIがあれば、`atk wi reject <取り消しのWI> --note '<止まった理由>'`で終える。
+
+#### 1. 準備
+
+記録先の下に作業ツリーを作り、以後のコマンドはその中で実行する。
+
+```sh
+git -C <REPO> fetch origin
+git -C <REPO> worktree add --detach <記録先>/tree origin/develop
+```
+
+取り消すcommitを、新しい順に並べる。
+
+```sh
+git log --no-merges --grep='^WI: <WI>$' --format='%H%n%B' origin/develop | grep -E '^[0-9a-f]{40}$|^WI: '
+```
+
+1件も出なければ、WIのファイル名を確かめ直し、それでも出なければ止まる。
+ここに`WI:`の行が出たWIの全部を「対象のWI」とする。
+commitを共有する別のWIも含むが、そのWIだけのcommitは取り消さない。
+
+`atk wi show <WI>`の`処理日時`で、変更が入った時刻を確かめる（採用前で`処理日時`がなければ、入った直後とみなす）。
+24時間を過ぎていれば「レビューが要る取り消し」とし、手順4まで同じように進める。
+
+#### 2. 取り消す
+
+全部のcommitを新しい順に渡し、終了コードを見る。
+
+```sh
+git revert --no-commit <commit> <commit> ...; echo "終了$?"
+```
+
+- `終了0`: 取り消せた。
+  手順3へ進む（次の「枝ごと取り消す」は行わない）。
+- ほか: `git revert --abort`で元へ戻し、「枝ごと取り消す」へ進む。
+
+##### 枝ごと取り消す（競合した時だけ）
+
+同じ枝で入ったWIを、WIの本文の`先端:`の一致で探す。
+
+```sh
+L=$(atk wi show <WI> | grep -E '^先端: [0-9a-f]{40}$' | tail -1); echo "$L"
+atk wi grep --state=all --target-repo=<REPO> -l -F "$L"
+```
+
+`先端:`の行が出ないか、出たWIが`<WI>`だけなら止まる。
+
+出たWIの全部で、手順1のコマンドの`--grep='^WI: <WI>$'`をWIごとに並べてcommitを取り直し、上と同じ`git revert --no-commit`へ全部を渡す。
+
+- `終了0`: `WI:`の行が出たWIの全部を「対象のWI」にして、手順3へ進む。
+- ほか: `git revert --abort`で元へ戻して止まる。
+
+mergeのcommitは取り消さない。
+`develop`を枝へ取り込んだmergeと見分けられず、無関係な変更まで消えるためである。
+
+#### 3. 取り消しのWIを作る
+
+本文に次を書く。
+frontmatterには`kind: bug`と`priority: high`を書く。
+
+- H1の「<元の表題>を取り消す」（元の表題は、`atk wi show <WI>`の本文のH1）
+- `## 反映内容と反映先`
+- `## 調査結果と判断根拠`（次の3行を必ず書く）
+  - `- 原因の証拠: <証拠とrunのURL>`
+  - `- 対象のWI: <全部のファイル名>`
+  - `- 再発防止: 対象のWIを直して入れ直す時に行う`（この行がないと列が断る）
+- `## 完成条件`
+
+```sh
+atk wi add --source revert --target-repo <REPO> --body-file <本文>
+```
+
+#### 4. commitして枝を送る
+
+`<取り消しのWI>`は手順3の出力のファイル名、`<番号>`はその末尾の3桁とする。
+
+```sh
+git commit -m 'revert: <元の表題>を取り消す' -m '<原因を1文で>' -m 'WI: <取り消しのWI>'
+uv sync --frozen
+uv run --frozen python scripts/pyfltr_precommit.py --review-static origin/develop
+git push origin HEAD:refs/heads/handoff/revert-<番号>
+git rev-parse HEAD > <記録先>/revert-commit
+```
+
+commitかpushの前の検査に落ちたら止まる。
+
+「レビューが要る取り消し」なら、WIと枝を残し、作業ツリーを消して、「実行レビューが要る」と、取り消しのWI・枝・手順2で取り消したcommitを返して終える。
+
+#### 5. 列へ渡す
+
+次のとおり原稿を作り、取り消しのWIへ追記する。
+`取り消すcommit:`には手順2で取り消した元のcommitを、1件を1行で書く。
+取り消しのcommitの値は手で書かず、手順4で保存したファイルから入れる。
+レビューを受けた時は、`実行レビュー:`に、省いた理由の代わりに返却の絶対パスを書く。
+
+```sh
+cat > <記録先>/handoff.md <<EOF
+---
+merge_branch: handoff/revert-<番号>
+---
+
+## 実装と検証の結果
+
+先端: $(cat <記録先>/revert-commit)
+取り消すcommit: <元のcommitの完全OID>
+実行レビュー: 省いた（24時間以内の変更で、手編集なしで戻り、原因の証拠がある）
+EOF
+atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
+```
+
+列は取り消しを先頭に置き、CI全体を通してから、ほかの変更より先に入れる。
+対象のWIは、取り消しが入った後に、列の担当が開き直す。
+ここでは変えない。
+
+#### 6. 終える
+
+`git -C <REPO> worktree remove --force <記録先>/tree`で作業ツリーを消す。
+取り消しのWI、取り消したcommit、対象のWIを報告する。
+
+### 取り消しが入らなかった時
+
+列の担当は、入らなかった取り消しのWIを`inbox`へ戻し、理由を書いて知らせる。
+対象のWIは元のままなので、復旧の担当は取り消しのWIだけを`atk wi reject <取り消しのWI> --note '<理由>'`で終え、次のとおり続ける。
+
+- CIが落ちた: 原因の判定が誤っている。
+  `develop`には元の変更が残る。
+  原因を調べるAWIを`priority: high`で作り、調べ直す。
+- `develop`と競合した: 「取り消しの手順」を手順1からやり直す。
+  また競合したら、追加修正へ進む。
+- 列が`unfit`とした: 示された理由を直し、手順1からやり直す。
 
 ## 公開前フックの仕様
 
@@ -85,13 +239,16 @@ Git上の取り消しだけで稼働環境は戻らない。
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`以外のブランチ（implementの一時ブランチ。修正や統合先のmerge後の再pushを含む）: 送るcommitに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
   有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるcommit、ブランチ以外のrefは`--review-static`の照合対象外とする。
+  `ci-candidate/*`は、`scripts/ci_candidate.py`がpushの前に同じ条件で照合し、記録がなければ検査を動かす（列の検証`scripts/merge_queue_verify.py`から呼ぶ時は省く）。
 
 ## CIで持つ検証
 
 分けたjobの結果を集約する5件（`test-windows`、`python-lint (3.15)`、`pytest (3.15)`、`pytest-toolkit (3.15)`、`browser-e2e`）は、`master`向けPRとrelease branchへのpushだけで動く。
 他のpushではスキップされるため、合否はrunの結論と、分けた各jobの結果で読む。
 
-CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`）の失敗を集約する。
+CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci`）の失敗を集約する。
+外す検査は`.github/workflows/ci.yaml`の`--disable`にある。
+PowerShellの静的検査は、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
 Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
 どれもコンテナーのGitで各テストを1回実行する。
 作業ブランチへのpushでは前のrunのtestscopeの記録から影響する試験だけを実行し（`scripts/ci_pytest_impact.sh`）、全件はdevelop・master・release・統合候補へのpushとPRが実行する。
@@ -101,10 +258,10 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
   `test-windows (tests, 1/2)`と`(tests, 2/2)`は`windows` markerの試験を分けて実行する。
   `test-windows (codex, atk-launcher)`はCodex統合・公開ランチャー・`rust/atk-launcher/`の検証、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
-- `test-linux`: 旧版を適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、コンテナーで動かせない試験（`linux_vm` marker）を、1つのjobで順に実行する。
-  先の工程が失敗しても後の工程は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`、`vm-tests`）と終了コードで見分ける。
+- `test-linux`: 旧版を適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的検査、コンテナーで動かせない試験（`linux_vm` marker）を、1つのjobで順に実行する。
+  先の工程が失敗しても後の工程は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`、`powershell-lint`、`vm-tests`）と終了コードで見分ける。
   `common-ci-owner` の理由から実処理を行うrunを特定し、失敗したjobのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
-- `skipped-tests`: 全件を実行するrunで、どのjobでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。
+- `skip-check`: 全件を実行するrunで、どのjobでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。
 - `rust-lint`: `rust/claude-statusline/`と`rust/atk-launcher/`（Linux）のcargoによる検証。
   `develop`へのpushでは、statuslineのバージョンとタグも確かめる。
 - `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていること。

@@ -127,6 +127,7 @@ CLI以外を確かめる場合は、次の表のうち該当する入口で、�
 | `atk status` | `agent-toolkit/agent_toolkit/_agents_server/progress_status_test.py` と、runnerの担当の判定を確かめる `progress_agents_test.py` の公開コマンドの試験を使う。試験内で隔離キューと2つの登録先を作り、対象別件数、既定のローカル読取と対象絞り込みを確かめる |
 | `atk serve` | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
 | hook | `<sandbox> run <S> hook env AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START=false uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py agent_toolkit/hook.py rules_context_codex < <S>/work/hook-input.json`で隔離したSessionStart入力を渡し、終了0と通知JSONを確かめる |
+| process-loopと担当を同時に動かした時の障害 | 下記「障害を重ねた確認」で、守る条件が全部守られることを確かめる |
 | MCP | 下記の隔離したstdioのテストで、公開ランチャーの応答と、終わった後にプロセスが残らないことを確かめる |
 | 委譲先の起動本文とhookの案内の参照 | 下記「委譲先の起動本文とhookの案内の参照の確認」で本文を採取し、不成立の参照が0件であることを確かめる |
 
@@ -140,6 +141,19 @@ uv run --frozen pytest agent-toolkit/agent_toolkit/_agents_server/mcp_transport_
 モデルや業務ツールの実行はこのテストの対象外とする。
 
 hook入力には`hook_event_name: SessionStart`、`source: startup`、合成の`session_id`、`cwd`として`<S>/work`を持つJSONオブジェクトを使う。
+
+### 障害を重ねた確認
+
+process-loop、担当の起動・追送・交代・終了、WIの同期の順序や失敗の扱いを変えた時に、部品ごとの試験では出ない不具合を探す（Linuxだけ）。
+モデルは呼ばず、隔離は起動の入口が行うため、`<sandbox>`の準備は要らない。
+
+- 決まった場面: `uv run --frozen python scripts/run_chaos_scenes.py [場面…]`（省くと全部で約15分）。
+- 障害と操作を乱数で重ねる場面: `uv run --frozen python scripts/run_chaos_scenes.py --storm <回数> --seed <種> --keep`。
+
+終了0なら全部守られ、1は破れたもの、2は確かめられなかったものがある。
+破れた時は、先に場面の判定と偽のエンジンが実物と同じ条件かを確かめてから、製品を直す。
+操作の時刻がずれるため、同じ種で必ず再現するとは限らない。
+`--keep`で残した保存先は、読み終えたら消す。
 
 ### 委譲先の起動本文とhookの案内の参照の確認
 

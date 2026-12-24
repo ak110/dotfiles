@@ -27,7 +27,7 @@ description: >
 
 ## 場面別の基準
 
-- 情報の書き分け先や文書種別を選ぶ時は、`agent-basics:writing-standards/references/document-types.md`の対応表を使う。
+- 情報の書き分け先や文書種別を選ぶ時と、判断に要る製品の方針（目的、見た目、安全）が書かれていない時は、`agent-basics:writing-standards/references/document-types.md`の対応表を使う。
   仕様・使い方は参照用文書、進捗・担当は計画等の作業用文書、再検証事実は検証記録、経緯は由来記録へ分け、参照用文書へチケット状態を写さない。
 - 概念・識別子・工程・役割・表示名を新設・選択・変更する時は、`agent-basics:writing-standards/references/naming.md`を読む。
 - 文章チェック（textlint・口語・ダッシュ・typos）を実行・修正する時や表記の一括置換・書き直しを委譲する時は、`agent-basics:writing-standards/references/text-checks.md`を読む。
@@ -105,7 +105,8 @@ AWIのタイトルとH1直下、UWI本文、採否メモ、PR・MR・Issue・Rel
 ## 読み手別の追加注意点
 
 人への返答・報告は内部推論や生ログを転用せず正式名称を使う（無反応を理解の証拠にしない）。
-エンドユーザー向けは日常の操作語彙で「何ができるか・どう使うか」と料金・上書き注意を優先して内部仕様を開発者資料へ分け、開発者向けは設計理由と注意点を書き、エージェント向けは前置きを省き直接の指示・固有事実・硬い制約に限定する。
+エンドユーザー向けは日常の操作語彙で、何ができるかと、見ても分からない使い方・料金・上書き注意だけを書き、内部仕様を開発者資料へ分ける（条件は`agent-basics:writing-standards/references/document-types.md`の表の「利用ガイド・運用手順」の行）。
+開発者向けは設計理由と注意点を書き、エージェント向けは前置きを省き直接の指示・固有事実・硬い制約に限定する。
 
 ## 改訂・保守
 

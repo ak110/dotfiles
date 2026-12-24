@@ -5,7 +5,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_findings, progress_status
 from agent_toolkit._atk.config_settings import ConfiguredRepository
-from agent_toolkit._atk.wi import listing
+from agent_toolkit._atk.wi import assignments, listing
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 
 
@@ -100,7 +100,7 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
         available_wis=(),
         overruns=(tuple((wi, 50, 10, 3) for wi in (held, vacant, running, released, foreign_live)), ()),
     )
-    monkeypatch.setattr(progress_status.lane_records, "lanes_root", lambda: root)
+    monkeypatch.setattr(assignments, "lanes_root", lambda: root)
     monkeypatch.setattr(progress_status.listing, "status_snapshot", lambda *_args, **_kwargs: queue)
     monkeypatch.setattr(progress_status, "_coordinator", lambda: ("fixture-coordinator", {}))
     monkeypatch.setattr(progress_status.session_state, "read_state", lambda _session: {})

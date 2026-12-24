@@ -5,7 +5,7 @@ description: >
   process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_commands.py`・`supervisor_inbox.py`・
   `supervisor_audit.py`・`audit_requests.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・`supervisor_budget.py`・
   `supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
-  監査役と終了待ちの扱い（`drain.py`・`supervisor_drain.py`）と、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
+  監査役と終了待ちの扱い（`loop_state/drain.py`・`supervisor_drain.py`）と、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 ---
 
@@ -81,8 +81,6 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
     仕事ごとの渡す条件は`periodic_*_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
     代用の結果は理由と対象（`subject`）を持たないため、同じ内容を24時間渡さない判定（`_hands_over`）は`supervisor_commands_test.py`で確かめる。
-  - 未割当のマージ用AWIの滞留の知らせは、進行中のturnの間も、溜まった項目と一緒にすぐに伝言にする。
-    前倒しの条件、観測の途絶、再起動、再試行と重複の抑止は`merge_wait_test.py`と`supervisor_commands_test.py`で確かめる。
   - キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
     配送しない回の成功、再起動、連続失敗、復旧は`supervisor_notices_test.py`で確かめる。
   - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`World`に持たせる。

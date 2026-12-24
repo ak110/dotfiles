@@ -11,7 +11,7 @@ import yaml
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_claims, lane_records
 from agent_toolkit._atk.loop import cli, runner
-from agent_toolkit._atk.wi import frontmatter, lease
+from agent_toolkit._atk.wi import assignments, frontmatter, lease
 from agent_toolkit._common import delegated_session, private_notes
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import git_repository, wi_entry_files
@@ -49,7 +49,8 @@ def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
     _write(notes, _URGENT)
     _write(notes, _NORMAL)
     git_repository.commit_all(notes, "交代前のキュー")
-    monkeypatch.setattr(lane_records, "list_resources", lambda: {"records": [], "errors": []})
+    for module in (lane_records, assignments):
+        monkeypatch.setattr(module, "list_resources", lambda: {"records": [], "errors": []})
     return notes
 
 
@@ -241,9 +242,7 @@ def test_process_loop_candidates_warn_until_the_wi_is_assigned(
     assert _warned(capsys, argv) == {_URGENT}
 
     record = {"lane": "lane-01", "ready": True, "wis": [_URGENT], "base_branch": "main"}
-    monkeypatch.setattr(
-        lane_records,
-        "list_resources",
-        lambda: {"records": [{"record_path": str(tmp_path / "lane-01.json"), "record": record}], "errors": []},
-    )
+    listed = {"records": [{"record_path": str(tmp_path / "lane-01.json"), "record": record}], "errors": []}
+    for module in (lane_records, assignments):
+        monkeypatch.setattr(module, "list_resources", lambda: listed)
     assert _warned(capsys, argv) == set()

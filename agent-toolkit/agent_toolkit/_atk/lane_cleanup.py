@@ -13,17 +13,17 @@ import subprocess
 import time
 import typing
 
-from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import lane_report, lane_retirement, lane_run, lane_worktree_cleanup, managed_temp
+from agent_toolkit._atk import lane_report, lane_retirement, lane_run, lane_worktree_cleanup, managed_temp, outcome
+from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST as PROJECTION_MANIFEST
 from agent_toolkit._atk.lane_worktree_cleanup import _hashed_output_blocker as _hashed_output_blocker
 from agent_toolkit._atk.lane_worktree_cleanup import _matches_projection_file as _matches_projection_file
 from agent_toolkit._atk.lane_worktree_cleanup import _projection_fingerprints as _projection_fingerprints
 from agent_toolkit._atk.lane_worktree_cleanup import projection_manifest as projection_manifest
 from agent_toolkit._atk.loop import retired_lane_metrics
-from agent_toolkit._common import worktree_hooks
+from agent_toolkit._common import delegated_session, worktree_hooks
 from agent_toolkit._common.rejection import Check
 
 
@@ -786,4 +786,43 @@ def recover(callers: frozenset[str], lane: str, repo: pathlib.Path | None = None
             result["recovered"].append({"record_path": str(path), "worktree": value["worktree"], **value["recovery"]})
     except _lane_records.record_errors() as error:
         result["retained"].append(retained_resource(path, error))
+    return result
+
+
+def cleanup_for_exit(repo: pathlib.Path | None) -> dict[str, typing.Any]:
+    """主の会話の終了時に、使い終えた割当のレーン資源と登録外資源を回収する。
+
+    委譲先の終了では回収しない。  pyfltr: allow-comment
+    """
+    if delegated_session.is_delegated(os.environ):
+        return {"removed": [], "retained": [], "recovered": [], "missing": []}
+    orphan_target = None
+    orphan_error = None
+    try:
+        orphan_target = exit_orphan_target(repo)
+    except _lane_records.record_errors() as error:
+        orphan_error = str(error)
+    result = cleanup(_lane_records.caller_sessions(), wait_release=False)
+    if orphan_target is not None:
+        try:
+            result["orphans"] = cleanup_orphans(*orphan_target, pathlib.Path.cwd())
+            _lane_records.save(pathlib.Path(result["result_path"]), result)
+        except _lane_records.record_errors() as error:
+            orphan_error = str(error)
+    if orphan_error is not None:
+        result["orphan_cleanup_error"] = orphan_error
+        outcome.report_warning(
+            f"終了時に登録外資源の回収を確認できない: {orphan_error}",
+            next_action="`atk lane delete --list --repo <統合先worktree>`で残る資源と理由を確認してください",
+        )
+    if result["retained"]:
+        outcome.report_warning(
+            "終了時に回収できない登録済みレーン資源を保持した",
+            next_action=f"{result.get('result_path')}の理由を解消し、`atk lane delete`を実行してください",
+        )
+    if result.get("orphans", {}).get("retained"):
+        outcome.report_warning(
+            "終了時に回収できない登録外資源を保持した",
+            next_action="`atk lane delete --list --repo <統合先worktree>`で保持理由と残る資源を確認してください",
+        )
     return result

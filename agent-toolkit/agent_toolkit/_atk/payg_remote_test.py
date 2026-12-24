@@ -11,7 +11,7 @@ from threading import Barrier
 import pytest
 
 from agent_toolkit._atk import config_resolution, payg_peers
-from agent_toolkit._atk.serve import settings_routes
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import payg_budget, payg_spending, state_paths, usage_observation
 
 
@@ -32,11 +32,11 @@ class _Network:
         monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", self.spend)
         monkeypatch.setattr(payg_spending.Spending, "estimate_usd", lambda *a: 5)
         monkeypatch.setattr(config_resolution, "resolve_mutable_setting", self.setting)
-        monkeypatch.setattr(settings_routes, "_remote_snapshot", self.snapshot)
-        monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: tuple(self.hosts[self.current.get()]))
+        monkeypatch.setattr(config_access, "remote_snapshot", self.snapshot)
+        monkeypatch.setattr(config_access, "remote_hosts", lambda: tuple(self.hosts[self.current.get()]))
         monkeypatch.setattr(payg_budget, "_cached_weekly_spend", lambda *a: (self.used[self.current.get()], 0.0))
-        monkeypatch.setattr(settings_routes, "_posix_runner", lambda host: True)
-        monkeypatch.setattr(settings_routes, "_ssh", self.rpc)
+        monkeypatch.setattr(config_access, "is_posix_host", lambda host: True)
+        monkeypatch.setattr(config_access, "run_posix", self.rpc)
 
     def spend(self, *_args, untracked=None, **_kwargs):
         used = self.used[self.current.get()]
@@ -192,7 +192,7 @@ def test_generation_disagreement_rejects_even_when_all_reachable(network, monkey
             result.stdout = json.dumps(data).encode()
         return result
 
-    monkeypatch.setattr(settings_routes, "_ssh", mismatch)
+    monkeypatch.setattr(config_access, "run_posix", mismatch)
     with pytest.raises(payg_spending.Refused):
         network.launch("a", "second")
 
@@ -235,7 +235,7 @@ def test_misrouted_registered_connection_rejects_request(network, monkeypatch, w
             result.stdout = json.dumps(data).encode()
         return result
 
-    monkeypatch.setattr(settings_routes, "_ssh", mismatch)
+    monkeypatch.setattr(config_access, "run_posix", mismatch)
     with pytest.raises(payg_spending.Refused):
         network.launch("a", "first")
     assert ("a", "b", "inspect") in network.calls
@@ -249,7 +249,7 @@ def test_claim_only_from_reverse_connection(network, monkeypatch):
             payload["nonce"] = "forged"
         return original(host, op, payload, **kw)
 
-    monkeypatch.setattr(settings_routes, "_ssh", mismatch)
+    monkeypatch.setattr(config_access, "run_posix", mismatch)
     with pytest.raises(payg_spending.Refused):
         network.launch("b", "first")
     network.launch("a", "other")
@@ -285,12 +285,12 @@ def test_damaged_membership_cannot_be_overwritten_during_issuance(network):
 
 
 def test_wallet_rpc_uses_unelevated_registered_route_only(network, monkeypatch):
-    monkeypatch.setattr(settings_routes, "_posix_runner", lambda host: False)
-    monkeypatch.setattr(settings_routes, "_ssh_unelevated", network.rpc)
-    monkeypatch.setattr(settings_routes, "_ssh", lambda *a, **kw: pytest.fail("昇格経路を使用"))
+    monkeypatch.setattr(config_access, "is_posix_host", lambda host: False)
+    monkeypatch.setattr(config_access, "run_unelevated", network.rpc)
+    monkeypatch.setattr(config_access, "run_posix", lambda *a, **kw: pytest.fail("昇格経路を使用"))
     network.launch("b", "first")
     with pytest.raises(ValueError, match="登録"):
-        settings_routes.wallet_rpc("other", {})
+        config_access.wallet_rpc("other", {})
 
 
 @pytest.mark.parametrize("lost", [True, False])
@@ -386,8 +386,8 @@ def test_monday_peer_cannot_join_until_weeks_match(network, monkeypatch):
         data["payg_budget"]["claude"]["week_start"] = (payg_budget.week_start_jst() + datetime.timedelta(days=1)).isoformat()
         return data, runner
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", mismatched)
+    monkeypatch.setattr(config_access, "remote_snapshot", mismatched)
     with pytest.raises(payg_spending.Refused):
         network.launch("b", "old-week")
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     network.launch("b", "current-week")

@@ -40,15 +40,13 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 1. 整形: 変更したファイルと整形ツールを明示して実行し、生成物も更新して内容を確定する（全体への適用が要る時だけ`make format`）。
 2. 静的検査: 変更したPythonファイルのコメントは`uv run --frozen python scripts/pyfltr_precommit.py --comment-check -- <ファイル...>`で確かめる。
    同じ書き方を広げる前に代表の1件で検査が届くかを確かめ、全件が除外された成功は検査済みに数えない。
-3. 試験: 変更ファイルと、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
-   広い範囲の試験（`make test`など）を手元で実行しない。
-   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
+3. 試験: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」の範囲で実行する。
 4. commit: 本書「操作例3」で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く。
-5. 関所: 未commitの差分がない状態で本書「操作例4」の`--review-static`を実行し、成功記録を初回の実行レビューへ渡す。
-   レビュー指摘の修正をcommitしたら、統合準備の報告の前に実行し直す。
-   別の検査や別のHEADの成功では代えられず、依頼文が全体検証をCIに任せていても省けない。
+5. 関所: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」のとおり、`--review-static`を実行する。
+   変わった試験（`*_test.py`）もここで動く。
+   成功記録のないHEADを`scripts/ci_candidate.py`へ渡すと、pushの前に同じ検査が動き、落ちればpushされない。
 
-関所の後、統合の順番が来てから、候補をCI全体に1回通す（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」）。
+関所と実行レビューの後、`atk lane handoff`が候補をCI全体に通す（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」）。
 手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路）がありうる時は、レビューへ渡す前にもCIに通す。
 `uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行すると、当たる変更がなければpushせずに終了0で返る。
 
@@ -155,7 +153,7 @@ pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles
 | `--collect-only`のpytest | 使わない |
 | `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
 | `git diff --check`（ラッパー・統合で引数がHEADか完全OIDだけの形） | 使わない |
-| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型検査と横断テストを含む）。変更ファイルの整形とlint（文書の検査を除く）を先に枠外で済ませ、commitの後に1回だけ、自分の統合時検証と重ねずに実行する |
+| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型検査、変わった試験、横断テストを含む）。変更ファイルの整形とlint（文書の検査を除く）を先に枠外で済ませ、commitの後に1回だけ、自分の統合時検証と重ねずに実行する |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。

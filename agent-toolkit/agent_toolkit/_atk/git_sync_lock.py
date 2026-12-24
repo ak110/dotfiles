@@ -122,7 +122,7 @@ LOCK_OBSERVER: contextvars.ContextVar[LockObserver | None] = contextvars.Context
 
 
 LOCK_OPERATION: contextvars.ContextVar[str | None] = contextvars.ContextVar("atk_repo_lock_operation", default=None)
-_RECORDED_OPERATIONS = frozenset({"serve-periodic-sync", "background-sync", "wi-command"})
+_RECORDED_OPERATIONS = frozenset({"background-sync", "wi-command"})
 
 
 def _holder_path(lock_file: str) -> pathlib.Path:

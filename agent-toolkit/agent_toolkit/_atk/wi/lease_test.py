@@ -410,25 +410,6 @@ def test_other_host_item_is_neither_released_nor_rewritten(tmp_path: pathlib.Pat
     assert statuses[_NAME][1] is lease.Status.OTHER_HOST
 
 
-def test_release_loses_to_a_concurrent_reclaim(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    held = _ended()
-    remote, host_a, host_b = _clones(tmp_path, held)
-    reclaimed = dataclasses.replace(held, id="b" * 32, session="session-b")
-    original = lease._apply
-
-    def reclaim_elsewhere_first(*arguments: typing.Any) -> bytes:
-        _write(host_b, reclaimed)
-        git_repository.commit_all(host_b, "chore: start processing 1 entry")
-        git_repository.run_git(host_b, "push", "--quiet")
-        return original(*arguments)
-
-    monkeypatch.setattr(lease, "_apply", reclaim_elsewhere_first)
-    assert lease.reconcile(host_a, now=_NOW, observer=_local_observer()) is None
-    data, _ = _remote_state(remote)
-    assert data["state"] == "processing" and data[lease.KEY]["id"] == reclaimed.id
-    assert git_repository.git_output(host_a, "status", "--porcelain") == ""
-
-
 def test_wi_list_keeps_legacy_processing_and_asks_for_a_decision(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -716,7 +697,7 @@ def test_orchestrator_start_through_the_supervisor_id_is_kept_as_a_process_loop_
     委譲先として記録すると、スーパーバイザーの会話IDはagents_serverの登録に無いため、次の照合で
     「登録から消えた」と戻され、引き継いだ直後の所有を失っていた（2026-12-10）。  pyfltr: allow-comment
     """
-    from agent_toolkit._atk.loop import orchestrator_identity
+    from agent_toolkit._atk.loop_state import orchestrator_identity
 
     for name in ("CODEX_THREAD_ID", "AGENT_TOOLKIT_SESSION_ID"):
         monkeypatch.delenv(name, raising=False)

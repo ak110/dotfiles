@@ -1,0 +1,15 @@
+{
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "devDependencies": {
+    "markdownlint-cli2": "^0.25.0",
+    "oxlint": "^1.99.0",
+    "textlint": "^16.2.0",
+    "textlint-rule-ja-no-abusage": "^3.0.1",
+    "textlint-rule-preset-ai-words-ja": "^1.2.1",
+    "textlint-rule-preset-ja-technical-writing": "^12.1.0",
+    "textlint-rule-preset-jtf-style": "^3.1.1",
+    "textlint-rule-prh": "^6.1.1"
+  }
+}

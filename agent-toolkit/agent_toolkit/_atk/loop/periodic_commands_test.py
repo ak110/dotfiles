@@ -22,16 +22,9 @@ import pytest
 from agent_toolkit._atk import config_settings, config_usage_view, git_sync_lock
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
-from agent_toolkit._atk.loop import (
-    children,
-    dotfiles_update,
-    periodic,
-    periodic_commands,
-    snapshot,
-    state_file,
-)
-from agent_toolkit._atk.serve import entry_index
-from agent_toolkit._atk.wi import listing_candidates
+from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, snapshot
+from agent_toolkit._atk.loop_state import state_file
+from agent_toolkit._atk.wi import entry_index, listing_candidates
 from agent_toolkit._common import inherited_venv, storage_locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _write_awi_file
@@ -525,7 +518,7 @@ def test_contended_queue_reads_the_committed_candidates_then_syncs(
     (repo,) = reference["repositories"]
     assert repo["local_ready_inbox"] == [committed]
     assert not any(row["source"] == "wi_queue" for row in reference["unconfirmed"])
-    assert result.merge_wait is None and not result.urgent
+    assert not result.urgent
     assert "ローカル確定記録" in result.text and committed in result.text
     assert "未割当の回答済みUWI" not in result.text and scratch not in result.text
 
@@ -545,20 +538,14 @@ def test_queue_does_not_turn_a_local_reference_into_an_observation_or_wake(
     queue.status["freshness"] = {"wi_queue": "local_lock_deferred", "wi_queue_revision": "a" * 40}
     queue.status["repositories"] = [{"target": REPO, "local_ready_inbox": ["committed.md"]}]
     queue.queue["unassigned"]["回答済みUWI"].update(count=1)
-    queue.queue["merge_wait_entries"] = {"stale.md": "feat/candidate"}
-    known = {"waiting.md": {"branch": "feat/waiting", "since": context.now - 3600, "notified": True}}
-    (context.directory / state_file.NAME).write_text(
-        json.dumps({"merge_wait": {"at": context.now - 1800, "entries": known}}), encoding="utf-8"
-    )
     queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60)))
     queue.neglect("idle.md")
     result = queue.run(context, reconcile=int(other_failure))
     assert result.handoff is other_failure
-    assert result.merge_wait is None and not result.urgent
+    assert not result.urgent
     assert "committed.md" in result.text
-    assert "最古 waiting.md、経過 60分0秒（最初の未割当観測から）。今回は照会できず、前回の観測による" in result.text
     assert ("reconcile-remote" in result.text) is other_failure
-    for speculative in ("stale.md", "回答済みUWI", "due.md", "idle.md"):
+    for speculative in ("回答済みUWI", "due.md", "idle.md"):
         assert speculative not in result.text
     assert result.queue_counts["処理量"] is None and "未確認" in result.text
 
@@ -580,7 +567,7 @@ def test_contended_queue_counts_adoptions_at_the_reported_revision(
     queue.status["freshness"] = {"wi_queue": "local_lock_deferred", "wi_queue_revision": revision}
     with repo_lock(notes):
         locked = queue.run(context)
-    assert not locked.handoff and locked.merge_wait is None
+    assert not locked.handoff
     assert locked.queue_counts["処理量"] == normal["処理量"]
     assert locked.queue_counts["観測時刻"] == normal["観測時刻"]
     assert "放置" not in locked.queue_counts and locked.neglect is None

@@ -9,8 +9,9 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_records, output_file, place
-from agent_toolkit._atk.loop import cli, judgment, lane_presence, periodic, publication_scope, runner, selection, snapshot
-from agent_toolkit._atk.wi import lease, listing_candidates
+from agent_toolkit._atk.loop import cli, lane_presence, periodic, runner, selection, snapshot
+from agent_toolkit._atk.loop_state import publication_scope
+from agent_toolkit._atk.wi import assignments, lease, listing_candidates
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository
@@ -18,14 +19,14 @@ from agent_toolkit._testing.wi_entry_files import HELD_LEASE
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
 type Run = Callable[..., str]
-_REAL_LANE_WIS = judgment.lane_wis
+_REAL_LANE_WIS = assignments.lane_wis
 
 
 @pytest.fixture(name="notes")
 def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     repo = git_repository.init_repository(tmp_path / "repo", origin="https://github.com/example/foo.git")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({str(repo): {"edit": "allow", "process_loop": True}}))
-    monkeypatch.setattr(judgment, "lane_wis", dict)
+    monkeypatch.setattr(assignments, "lane_wis", dict)
     return _setup_notes(tmp_path)
 
 
@@ -102,7 +103,7 @@ def test_rows_tell_how_each_candidate_can_be_assigned(notes: pathlib.Path, run: 
     for name, prerequisite in ((together, merge), (behind, own), (behind_next, behind)):
         _change(notes, name, "type: awi\n", f"type: awi\ndepends_on: [{prerequisite}]\n")
     _change(notes, merge, "type: awi\n", "type: awi\nmerge_branch: feat/done\n")
-    monkeypatch.setattr(judgment, "lane_wis", lambda: {"lane-01": frozenset({assigned})})
+    monkeypatch.setattr(assignments, "lane_wis", lambda: {"lane-01": frozenset({assigned})})
 
     table = run("candidates")
 
@@ -248,7 +249,7 @@ def test_invalid_input_records_nothing(
 ) -> None:
     for number in (1, 2, 3):
         _write_awi_file(notes, _name(number))
-    monkeypatch.setattr(judgment, "lane_wis", lambda: {"lane-01": frozenset({_name(3)})})
+    monkeypatch.setattr(assignments, "lane_wis", lambda: {"lane-01": frozenset({_name(3)})})
     run("candidates")
     values = {_name(2): "順番待ち", **bad} if isinstance(bad, dict) else bad
     error = _judge(run, tmp_path, values, code=2)
@@ -592,7 +593,7 @@ def test_the_shown_command_assigns_the_oldest_repository_and_then_the_next(
     tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """候補が交互に登録されていても、示されたコマンドの実行で、最も古いWIの側から割り当たる。  pyfltr: allow-comment"""
-    monkeypatch.setattr(judgment, "lane_wis", _REAL_LANE_WIS)
+    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
     monkeypatch.setenv("CLAUDECODE", "1")
@@ -654,7 +655,7 @@ def test_the_shown_command_succeeds_while_a_lane_is_integrating_or_being_edited(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """追加を断られるレーンを示し続けると、着手できるWIが残る。  pyfltr: allow-comment"""
-    monkeypatch.setattr(judgment, "lane_wis", _REAL_LANE_WIS)
+    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
     monkeypatch.setenv("CLAUDECODE", "1")

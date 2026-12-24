@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import context_policy
 from agent_toolkit._hooks.context_boundary import boundary_notice
 

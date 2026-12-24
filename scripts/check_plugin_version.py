@@ -32,6 +32,7 @@ _MARKETPLACE = ".claude-plugin/marketplace.json"
 _MANIFEST = ".claude-plugin/plugin.json"
 _ZERO_OID = re.compile(r"0+")
 _REVIEW_STATIC_EXEMPT_BRANCHES = frozenset({"develop", "master", "main"})
+# `ci-candidate/`は、scripts/ci_candidate.pyが同じ照合をし、記録がなければその場で検査を動かす。  pyfltr: allow-comment
 _REVIEW_STATIC_EXEMPT_PREFIXES = ("release/", "ci-candidate/")
 
 
@@ -192,35 +193,13 @@ def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | No
     return failures
 
 
-def _integration_refs(repo_root: pathlib.Path) -> list[str]:
-    refs: list[str] = []
-    for ref in ("refs/heads/develop", "refs/remotes/origin/develop"):
-        if _git(repo_root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode == 0:
-            refs.append(ref)
-    return refs
-
-
-def _is_ancestor(repo_root: pathlib.Path, ancestor: str, descendant: str) -> bool:
-    return _git(repo_root, "merge-base", "--is-ancestor", ancestor, descendant).returncode == 0
-
-
 def _check_review_static_push(repo_root: pathlib.Path, local_oid: str, remote_ref: str) -> str | None:
     if not remote_ref.startswith("refs/heads/") or _ZERO_OID.fullmatch(local_oid):
         return None
     branch = remote_ref.removeprefix("refs/heads/")
     if branch in _REVIEW_STATIC_EXEMPT_BRANCHES or branch.startswith(_REVIEW_STATIC_EXEMPT_PREFIXES):
         return None
-    integration_refs = _integration_refs(repo_root)
-    if any(_is_ancestor(repo_root, local_oid, ref) for ref in integration_refs):
-        return None
-    bases = verification_records.matching_review_static_bases(repo_root, local_oid)
-    valid = any(
-        base != local_oid
-        and _is_ancestor(repo_root, base, local_oid)
-        and any(_is_ancestor(repo_root, base, ref) for ref in integration_refs)
-        for base in bases
-    )
-    if valid:
+    if not verification_records.needs_review_static(repo_root, local_oid):
         return None
     return (
         f"{remote_ref}: commit {local_oid[:12]} に対する--review-staticの有効な成功記録が無い"
