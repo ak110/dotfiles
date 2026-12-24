@@ -26,6 +26,7 @@ async def test_serve_stops_promptly_while_sse_client_is_connected(
         handlers[sig] = (callback, signal_name)
 
     monkeypatch.setattr(loop, "add_signal_handler", add_signal_handler)
+    monkeypatch.setattr(serve.stop_report, "arm", lambda _loop: None)
     port = _unused_local_port()
     server = asyncio.create_task(serve._serve(tmp_path, config.ServeConfig("127.0.0.1", port)))
     reader: asyncio.StreamReader | None = None

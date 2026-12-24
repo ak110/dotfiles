@@ -18,12 +18,15 @@ def test_a_long_stop_names_what_it_waits_for(monkeypatch: pytest.MonkeyPatch, ca
     write = stop_report._report
 
     def report(loop: asyncio.AbstractEventLoop) -> None:
-        write(loop)
-        reported.set()
+        try:
+            write(loop)
+        finally:
+            reported.set()
 
     monkeypatch.setattr(stop_report, "_report", report)
 
-    def slow_settings_read() -> None:
+    def slow_settings_read(loop: asyncio.AbstractEventLoop) -> None:
+        stop_report.arm(loop)
         assert reported.wait(30)
 
     async def waiting_for_connections() -> None:
@@ -32,8 +35,7 @@ def test_a_long_stop_names_what_it_waits_for(monkeypatch: pytest.MonkeyPatch, ca
     async def serve() -> None:
         connections = asyncio.create_task(waiting_for_connections())
         await asyncio.sleep(0)
-        stop_report.arm(asyncio.get_running_loop())
-        await asyncio.to_thread(slow_settings_read)
+        await asyncio.to_thread(slow_settings_read, asyncio.get_running_loop())
         connections.cancel()
 
     child = subprocess.Popen(
@@ -48,3 +50,18 @@ def test_a_long_stop_names_what_it_waits_for(monkeypatch: pytest.MonkeyPatch, ca
     assert "slow_settings_read" in text and "waiting_for_connections" in text
     assert f"子プロセス {child.pid}: " in text and "ANTHROPIC_API_KEY" in text
     assert "fixture-value" not in text
+
+
+def test_a_task_ending_while_read_does_not_lose_the_report(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def ended(_task: asyncio.Task[object]) -> str:
+        raise AttributeError("'NoneType' object has no attribute 'f_code'")
+
+    async def serve() -> None:
+        stop_report._report(asyncio.get_running_loop())
+
+    monkeypatch.setattr(asyncio, "format_call_graph", ended)
+    asyncio.run(serve())
+    [record] = [record for record in caplog.records if record.name == stop_report.__name__]
+    assert "読めません" in record.getMessage()

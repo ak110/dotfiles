@@ -60,8 +60,11 @@ def _threads() -> list[str]:
 
 
 def _tasks(loop: asyncio.AbstractEventLoop) -> list[str]:
-    """別のスレッドから読むため、読めない時はスレッドの記録だけを残す。  pyfltr: allow-comment"""
-    try:
-        return [f"タスク {task.get_name()}\n{asyncio.format_call_graph(task)}" for task in asyncio.all_tasks(loop)]
-    except RuntimeError as error:
-        return [f"タスクを読めません: {error}"]
+    """別のスレッドから読むため、読む途中で終わったタスクは読めないことがある。  pyfltr: allow-comment"""
+    lines = []
+    for task in asyncio.all_tasks(loop):
+        try:
+            lines.append(f"タスク {task.get_name()}\n{asyncio.format_call_graph(task)}")
+        except (RuntimeError, AttributeError) as error:
+            lines.append(f"タスク {task.get_name()}: 読めません: {error}")
+    return lines
