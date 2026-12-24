@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
+import sqlite3
 import time
 from collections.abc import Generator, Mapping
+from typing import Any, override
 
 import pytest
 
@@ -97,6 +100,32 @@ def _restore_session_listeners() -> Generator[None]:
     state._TERMINAL_LISTENERS.update(terminal_listeners)
     state._LIFECYCLE_LISTENERS.clear()
     state._LIFECYCLE_LISTENERS.update(lifecycle_listeners)
+
+
+synced_connect = sqlite3.connect
+
+
+class _UnsyncedConnection(sqlite3.Connection):
+    """製品が選ぶ同期の設定を無視して、ディスクへの同期を待たない接続。
+
+    同期はOSの停止から守るもので、プロセスの停止や別の接続からの読み取りは、同期しなくても同じ結果になる。
+    ディスクの混んだホストでは、同期だけで試験が時間切れになる。 pyfltr: allow-comment(判断の理由)
+    """
+
+    _sync_disabled = False
+
+    @override
+    def execute(self, sql: str, *parameters: Any) -> sqlite3.Cursor:
+        if not self._sync_disabled and not self.in_transaction:
+            super().execute("PRAGMA synchronous=OFF")
+            self._sync_disabled = True
+        if sql.startswith("PRAGMA synchronous="):
+            sql = "PRAGMA synchronous=OFF"
+        return super().execute(sql, *parameters)
+
+
+def skip_database_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sqlite3, "connect", functools.partial(synced_connect, factory=_UnsyncedConnection))
 
 
 def supply_backend_credentials(monkeypatch: pytest.MonkeyPatch) -> None:

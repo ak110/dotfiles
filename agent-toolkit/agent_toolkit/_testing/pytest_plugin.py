@@ -629,6 +629,11 @@ def _single_execution_slot_in_tests(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _databases_without_disk_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    agents_server_fixtures.skip_database_sync(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
 def _reset_warning_context(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     if not request.path.is_relative_to(_PACKAGE_ROOT):
         return
