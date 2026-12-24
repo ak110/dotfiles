@@ -72,6 +72,16 @@ def test_child_reaped_during_a_scan_is_not_counted_as_unseen(monkeypatch: pytest
     assert ledger.unseen[1, 1] == 7
 
 
+def test_processes_waiting_for_the_disk_are_counted_per_sample(monkeypatch: pytest.MonkeyPatch) -> None:
+    waiting = {1: host_load_ledger._Process(1, 0, 0, 0, blocked=True)}
+    scans = iter([waiting, waiting, {1: host_load_ledger._Process(1, 0, 0, 0)}])
+    monkeypatch.setattr(host_load_ledger.Ledger, "_scan", lambda _self: next(scans))
+    ledger = host_load_ledger.Ledger()
+    ledger.sample()
+    ledger.sample()
+    assert ledger.blocked[1, 1] / ledger.samples == 0.5
+
+
 def test_orphan_reaped_by_systemd_is_not_counted_as_unseen(monkeypatch: pytest.MonkeyPatch) -> None:
     init = host_load_ledger._Process(1, 0, 0, 0)
     alive = {1: init, 2: host_load_ledger._Process(1, 1, 5, 0), 3: host_load_ledger._Process(1, 2, 3000, 0)}
