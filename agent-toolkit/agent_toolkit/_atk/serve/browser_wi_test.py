@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
+    _fetch_json,
     _open_filters,
     _wait_connected,
 )
@@ -405,8 +406,8 @@ async def test_work_item_url_and_selection_survive_state_change(
     await playwright.async_api.expect(detail).to_be_visible()
     stable_url = page.url
     assert urllib.parse.parse_qs(urllib.parse.urlsplit(stable_url).query) == {"filename": ["awi.md"]}
-    response = await page.request.post(harness.base_url + "/api/entries/hold", data={"filenames": ["awi.md"]})
-    assert response.ok
+    status, _ = await _fetch_json(page, "/api/entries/hold", {"filenames": ["awi.md"]})
+    assert status == 200
     assert wi_entries.entry_state_of(_entry_path(harness.root, "awi.md")) == "hold"
     harness.current_state.publish()
     await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("hold")

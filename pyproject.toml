@@ -665,6 +665,7 @@ markers = [
     "windows: Windows CIの「Windows境界テスト」が選択して実行する、Windows実機で確かめる境界の試験",
     "linux_vm: CIのコンテナーに無い道具（pwsh・make・vim・tmuxなど）か一般ユーザーの権限が要り、CIのtest-linuxが選択して実行する試験",
     "real_host: 実OSのプロセス走査、実インストーラー・実配布物の起動、SSH、実ネットワークを使う試験。通常のpytest実行に含め、markerの無い試験からはこれらの起動を拒否する",
+    "plain_transport(理由): 画面試験で、通信の暗号化を無効にして動かす試験。応答をrouteで差し替えるなど、暗号化すると成り立たない時だけ付ける",
     "real_payg_week: 画面試験で、従量課金の週の境界を固定の経過位置へずらさず、実時計の日曜0時（日本時間）のままにする試験",
     "real_observer: OSの通知や監視資源の解放を確かめるため、試験で差し替えるポーリング監視ではなくwatchdogの実Observerを使う試験",
 ]

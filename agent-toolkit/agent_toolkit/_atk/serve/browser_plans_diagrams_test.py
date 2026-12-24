@@ -21,6 +21,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _serve,
     _shift_click_default_prevented,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [
     pytest.mark.browser,
@@ -292,6 +293,7 @@ async def test_mermaid_cdn_without_response_ends_loading_with_error(screen_harne
         await harness.page.unroute_all(behavior="wait")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_forwarded_prefix_uses_cdn_for_mermaid(screen_harness: _ScreenHarness) -> None:
     harness = screen_harness

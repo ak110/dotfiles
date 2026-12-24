@@ -29,6 +29,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _hold_route,
     _serve,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -108,6 +109,7 @@ def _host_records(tmp_path: pathlib.Path, name: str, generation: int, count: int
     return directory, texts
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.0, reason="1ページを超える発話を描画する")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_switching_to_the_screen_shows_prepared_content_without_waiting(
@@ -192,6 +194,7 @@ async def test_switching_the_supervisor_host_replaces_the_utterances(
         await expect(page.locator("#process-loop-transcript")).not_to_contain_text("host-a")
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.0, reason="1ページを超える発話を描画し、古いページの応答を保留したままホストを替える")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_utterances(
@@ -278,6 +281,7 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
         await expect(transcript.locator(".event")).to_have_count(len(hosts["host-b"][1]))
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.0, reason="1ページを超える発話を描画し、読み足しの失敗の後にホストを替える")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_failed_older_page_is_not_retried_for_the_next_host(
@@ -324,6 +328,7 @@ async def test_failed_older_page_is_not_retried_for_the_next_host(
         await expect(events).to_have_count(len(hosts["host-b"][1]))
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.0, reason="1ページを超える発話を描画し、応答を保留・遅延させながらホストを3回替える")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_utterances_follow_the_latest_status_host_across_consecutive_switches(
@@ -409,6 +414,7 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         await expect(transcript).not_to_contain_text("host-a")
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.0, reason="2か所の発話・報告・指示を描画し、場所を切り替えながら読み直す")
 @pytest.mark.parametrize("width", [390, 1280])
 @pytest.mark.asyncio(loop_scope="session")
@@ -560,6 +566,7 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts["aki@euryale"][1][-1])
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.0, reason="2か所の発話・報告・指示・件数を描画し、場所を切り替える")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_switching_places_shows_prepared_content_without_waiting(
@@ -639,6 +646,7 @@ async def test_switching_places_shows_prepared_content_without_waiting(
             release.set()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_the_failure_notice_disappears_after_recovery_without_new_utterances(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -667,6 +675,7 @@ async def test_the_failure_notice_disappears_after_recovery_without_new_utteranc
         await expect(notice).not_to_contain_text("発話を読めません")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_the_reading_notice_names_the_place_as_its_option_does(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -747,6 +756,7 @@ async def test_the_place_choice_shares_the_row_of_the_status(
         assert max(box["top"] for box in row) < min(box["bottom"] for box in row), wide
 
 
+@routed_responses
 @pytest.mark.cpu_limit(2.0, reason="6つの幅で、正常・停止・終了待ち・古い集計の状況欄を描き直して位置を比べる")
 @pytest.mark.parametrize("count", [1, 2])
 @pytest.mark.asyncio(loop_scope="session")

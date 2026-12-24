@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _BrowserHarness,
     _hold_route,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [
@@ -20,6 +21,7 @@ pytestmark = [
 ]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_initial_sync_shows_work_item_loading(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -49,6 +51,7 @@ async def test_initial_sync_shows_work_item_loading(browser_harness: _BrowserHar
     assert not sync_calls
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_external_work_item_refresh_keeps_existing_list(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -78,6 +81,7 @@ async def test_external_work_item_refresh_keeps_existing_list(browser_harness: _
     await page.locator('.entry-select[data-key="background.md"]').wait_for(state="visible")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_switching_between_normal_and_waiting_does_not_wait_for_the_server(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -103,6 +107,7 @@ async def test_switching_between_normal_and_waiting_does_not_wait_for_the_server
         release.set()
 
 
+@routed_responses
 @pytest.mark.cpu_limit(1.0, reason="同期か状態の変更の後に、2つの一覧を描画し直して往復する")
 @pytest.mark.parametrize("operation", ["sync", "hold"])
 @pytest.mark.asyncio(loop_scope="session")
@@ -140,6 +145,7 @@ async def test_switching_does_not_wait_after_an_operation(browser_harness: _Brow
         release.set()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_proxy_page_instead_of_the_list_is_not_shown_as_an_empty_list(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page

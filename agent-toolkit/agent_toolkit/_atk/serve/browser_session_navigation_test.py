@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _isolate_screen_server,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [
     pytest.mark.browser,
@@ -223,6 +224,7 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
         await page.screenshot(path=Path(directory) / "002-conversation-search.png")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.cpu_limit(0.75, reason="セッションとエージェントの両画面から同じWI詳細を開く。CI実測は0.568秒。")
 async def test_sessions_and_agents_share_wi_reference_dialog(screen_harness: _ScreenHarness) -> None:
@@ -328,6 +330,7 @@ async def _subscribe_session_events_at_once(page: playwright.async_api.Page) -> 
     """)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_detail_recovers_without_reopening_the_record(screen_harness: _ScreenHarness) -> None:
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
@@ -358,6 +361,7 @@ async def test_session_detail_recovers_without_reopening_the_record(screen_harne
         await page.unroute(pattern, detail)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("subscription_delay", [0.0, 1.0], ids=["prompt-subscription", "late-subscription"])
 async def test_session_detail_permission_error_is_not_retried(
@@ -402,6 +406,7 @@ async def test_session_detail_permission_error_is_not_retried(
         await page.unroute("**/api/sessions/events*", delayed)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_line_link_survives_record_notification_during_open(screen_harness: _ScreenHarness) -> None:
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")

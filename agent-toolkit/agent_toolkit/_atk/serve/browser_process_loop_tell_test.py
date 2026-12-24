@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _serve,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -67,6 +68,7 @@ async def test_tell_sends_the_request_as_is_and_shows_the_delivery(
         await expect(result).not_to_contain_text("解除:")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_a_late_delivery_check_does_not_overwrite_a_newer_result(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -124,6 +126,7 @@ async def test_the_reach_warning_stays_after_checking_the_delivery(
         await expect(result).to_have_attribute("data-tone", "warning")
 
 
+@routed_responses
 @pytest.mark.parametrize("sent_keep", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_changing_the_keep_box_while_sending_does_not_change_the_sent_message(
