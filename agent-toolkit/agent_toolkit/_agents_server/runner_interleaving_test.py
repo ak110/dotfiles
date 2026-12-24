@@ -30,7 +30,7 @@ from agent_toolkit._agents_server import (
     steward,
     wait_output,
 )
-from agent_toolkit._common import agents_db, session_record_paths
+from agent_toolkit._common import agents_db, agents_replacement, agents_replies, session_record_paths
 from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
@@ -47,12 +47,14 @@ _MUTANT = interleaving_mutants.selected(
         "forget-conversation",
         "hide-waiting-replacement",
         "silent-failed-opening",
+        "drop-last-turn",
     ),
 )
 _AGENT = "a2-model"
 _MAX_RUNS = 8
 _WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
-_TOKENS = ("依頼その1", "依頼その2")
+_TOKENS = ("依頼その1", "依頼その2", "依頼その3")
+_REPLACING = ("replace", "renew")
 _OVERRIDE = "モデル設定の上書き: 工程=explore; 指定値=claude:haiku/low; 区分=user_instruction。"
 
 
@@ -77,6 +79,9 @@ class _World:
     posted: int | None = None
     hidden: bool = False
     """始まる前の交代を持つ担当が、終わった担当に見えたか。  pyfltr: allow-comment"""
+    sent: bool = False
+    carried: list[str] = dataclasses.field(default_factory=list)
+    """新しい会話の依頼に載った、前の会話の最後のturnの追送。  pyfltr: allow-comment"""
     shown: Counter[tuple[int, str]] = dataclasses.field(default_factory=Counter)
     """待機が出力した結果の、turnと返答ごとの回数。交代の後の会話では、turnの番号が1から始まる。  pyfltr: allow-comment"""
 
@@ -87,9 +92,11 @@ class _World:
     def cross(self) -> None:
         """書き込みの直前と直後の1か所を通る。  pyfltr: allow-comment"""
         self.alive()
-        if not self.arrived and (self.boundary == self.arrives or self.operation == "replace" and self.boundary > self.arrives):
+        if not self.arrived and (
+            self.boundary == self.arrives or self.operation in _REPLACING and self.boundary > self.arrives
+        ):
             self.arrive()
-        if self.operation == "replace" and self.posted is not None:
+        if self.operation in _REPLACING and self.posted is not None:
             self.hidden |= _waiting_replacement_is_hidden()
         if self.boundary == self.kill_at:
             self.boundary += 1
@@ -98,10 +105,14 @@ class _World:
         self.boundary += 1
 
     def arrive(self) -> None:
-        if self.operation == "replace":
-            # 動作中の担当の交代は断られるので、終わるまで頼み直す。  # pyfltr: allow-comment
+        if self.operation == "renew" and not self.sent:
+            self.sent = True
+            with _writes_uncounted(), agents_db.connect() as connection:
+                agents_db.post(connection, _AGENT, "send", {"prompt": _TOKENS[2]})
+        if self.operation in _REPLACING:
+            # 受け付けられない状態の間は断られるので、頼み直す。  # pyfltr: allow-comment
             # 始まらずに閉じた担当の交代は、断られたままになる。  # pyfltr: allow-comment
-            self.posted = _request_replacement()
+            self.posted = _request_replacement(fresh=self.operation == "renew")
             with _writes_uncounted(), agents_db.connect() as connection:
                 agent = agents_db.agent(connection, _AGENT)
             self.arrived = self.posted is not None or agent is not None and agent["state"] == "closed"
@@ -141,23 +152,40 @@ class _World:
         self.alive()
         if runner._CONTINUE in prompt:
             self.finished.clear()
+        prompt, _, carried = prompt.partition(_CARRIED)
+        self.carried += [token for token in _TOKENS if token in carried]
         self.executed.update(token for token in _TOKENS if token in prompt)
         with self.record.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps({"type": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n")
+            stream.write(json.dumps({"type": "user", "message": {"content": prompt + carried}}, ensure_ascii=False) + "\n")
 
 
-def _request_replacement() -> int | None:
+_CARRIED = agents_replies.unhandled_section([""]).strip().splitlines()[0]
+
+
+def _launch(prompt: str) -> dict[str, Any]:
+    return {
+        "mode": "explore",
+        "prompt": prompt,
+        "model_type": "claude:haiku/low",
+        "label": "l",
+        "model_override_record": _OVERRIDE,
+        "reply_awaited": False,
+    }
+
+
+def _request_replacement(*, fresh: bool) -> int | None:
     with _writes_uncounted(), agents_db.connect() as connection:
-        return agents_db.request_replacement(
+        return agents_replacement.request_replacement(
             connection,
             _AGENT,
-            {"instruction": _TOKENS[1], "reply_awaited": False},
+            _launch(_TOKENS[1]) if fresh else {"instruction": _TOKENS[1], "reply_awaited": False},
             owner_root="root",
             owner_writer="root.json",
             launcher="launcher",
             parent_id=None,
             caller=None,
             plugin_root="/plugin",
+            fresh=fresh,
         )
 
 
@@ -286,14 +314,7 @@ def _create() -> None:
             cwd=str(pathlib.Path.cwd()),
             caller={"environment": dict(os.environ), "cwd": str(pathlib.Path.cwd()), "parent_settings": None},
             plugin_root="/plugin",
-            launch={
-                "mode": "explore",
-                "prompt": _TOKENS[0],
-                "model_type": "claude:haiku/low",
-                "label": "l",
-                "model_override_record": _OVERRIDE,
-                "reply_awaited": False,
-            },
+            launch=_launch(_TOKENS[0]),
             row={
                 "session_id": _AGENT,
                 "turn_seq": 1,
@@ -353,6 +374,8 @@ def _violations(world: _World) -> list[str]:
         token = _TOKENS[1] if row["kind"] == "replace" else json.loads(row["body"])["prompt"]
         if "message" not in (json.loads(row["response"]).get("error") or {}) and world.executed[token] != 1:
             found.append(f"性質2: 受け付けた依頼を実行していない {token}")
+    if world.operation == "renew" and world.executed[_TOKENS[1]]:
+        found += _lost_message(world)
     if world.hidden:
         found.append("性質6: 始まる前の交代を持つ担当が、終わった担当に見えた")
     failed = sum(
@@ -369,7 +392,7 @@ def _violations(world: _World) -> list[str]:
         if times == 0 or times > (2 if world.operation == "wait-killed-after-print" else 1):
             found.append(f"性質6: turn {result['turn_seq']}の結果を待機が{times}回出力した")
     if len(results) != len(
-        {(result["turn_seq"], world.operation == "replace" and result["agent_message"]) for result in results}
+        {(result["turn_seq"], world.operation in _REPLACING and result["agent_message"]) for result in results}
     ):
         found.append("性質3: 同じturnの結果が2つある")
     stopped = world.posted is not None and world.operation in {"interrupt", "stop", "close"}
@@ -381,13 +404,26 @@ def _violations(world: _World) -> list[str]:
         shown = results[-1]["agent_message"] if results else ""
         if missing := [token for token in world.executed if token not in shown]:
             found.append(f"性質3: 実行した依頼の結果が届かない {missing}")
-        if lost := Counter(world.finished) - Counter(result["agent_message"] for result in results):
+        # 結果を残す前に落ち、続きを始めずに交代したturnは、中断として届く。  # pyfltr: allow-comment
+        replaced = world.operation == "renew" and any(result["status"] == "interrupted" for result in results)
+        lost = Counter(world.finished) - Counter(result["agent_message"] for result in results)
+        if lost and not replaced:
             found.append(f"性質3: 次のturnの前に終わったturnの結果が届かない {sorted(lost)}")
     if agent["state"] not in {"done", "closed"}:
         found.append(f"性質4: runnerなしで{agent['state']}のまま残った")
     if world.operation in {"stop", "close"} and world.posted is not None and agent["state"] != "closed":
         found.append("性質4: 破棄した担当が残った")
     return found
+
+
+def _lost_message(world: _World) -> list[str]:
+    """前の会話が受け取った追送は後任の依頼に載り、受け取らなかった追送は載らずに渡る。  pyfltr: allow-comment"""
+    prompts = [json.loads(line)["message"]["content"] for line in world.record.read_text(encoding="utf-8").splitlines()]
+    opened = next(index for index, prompt in enumerate(prompts) if _TOKENS[1] in prompt)
+    before = any(_TOKENS[2] in prompt for prompt in prompts[:opened])
+    if world.carried == ([_TOKENS[2]] if before else []):
+        return []
+    return [f"性質7: 前の会話が{'受け取った' if before else '受け取らない'}追送の、後任への載せ方が違う {world.carried}"]
 
 
 @pytest.fixture(name="simulated")
@@ -460,6 +496,10 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
             interleaving_mutants.replace(
                 monkeypatch, agents_db, "_report_failed_opening", _MUTANT, lambda _original: lambda *_arguments: None
             )
+        case "drop-last-turn":
+            interleaving_mutants.replace(
+                monkeypatch, agents_replacement, "last_turn_sends", _MUTANT, lambda _original: lambda *_arguments: []
+            )
         case "consume-before-print":
             interleaving_mutants.replace(monkeypatch, runner_wait, "collect", _MUTANT, _consume_first)
 
@@ -497,7 +537,7 @@ def _clear() -> None:
     "operation",
     [
         pytest.param(name, marks=HEAVY_SCENARIO_MARKS)
-        for name in ("none", "send", "send-held", "replace", "interrupt", "stop", "close", *_WAITS)
+        for name in ("none", "send", "send-held", *_REPLACING, "interrupt", "stop", "close", *_WAITS)
     ],
 )
 def test_every_kill_and_arrival_keeps_requests_and_results(
@@ -513,7 +553,7 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
         world.record.touch()
         _clear()
         violations = _run(world)
-        if operation == "replace" and kill_at is None:
+        if operation in _REPLACING and kill_at is None:
             assert world.executed[_TOKENS[1]] == 1, "交代した会話が始まっていない"
         assert not violations, f"{operation} 届く位置={arrives} 止める位置={kill_at}: {'; '.join(violations)}"
         return world.boundary

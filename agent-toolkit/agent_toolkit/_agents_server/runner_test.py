@@ -15,7 +15,7 @@ import pytest
 from agent_toolkit._agents_server import admission, claude, configured_model, manager, runner
 from agent_toolkit._agents_server.claude_retry_flow_test import _limit
 from agent_toolkit._atk import config
-from agent_toolkit._common import agents_db, session_record_paths
+from agent_toolkit._common import agents_db, agents_replacement, session_record_paths
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import AssistantMessage, FakeClaudeClient, ResultMessage, SystemMessage
 from agent_toolkit._testing.agents_server_support_backends import DelayedUnavailableBackend, FakeBackend
@@ -128,7 +128,7 @@ def test_handoff_lost_before_its_input_was_recorded_returns_to_the_previous_conv
         agents_db.update(connection, _AGENT, conv_id="previous", opening=start, resume={"saved": "previous"}, state="done")
         agents_db.answer(connection, start, {})
         before = _state()
-        request = agents_db.request_replacement(
+        request = agents_replacement.request_replacement(
             connection,
             _AGENT,
             {},
@@ -271,7 +271,7 @@ def test_opening_without_the_claude_credentials_is_refused(
             assert message_id is not None
             agents_db.update(connection, _AGENT, conv_id="previous", opening=message_id, resume={}, state="done")
             agents_db.answer(connection, message_id, {})
-            message_id = agents_db.request_replacement(
+            message_id = agents_replacement.request_replacement(
                 connection,
                 _AGENT,
                 {},

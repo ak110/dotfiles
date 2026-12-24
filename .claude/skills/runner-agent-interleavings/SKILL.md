@@ -2,7 +2,7 @@
 name: runner-agent-interleavings
 user-invocable: false
 description: >
-  runnerで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB（`agent-toolkit/agent_toolkit/_common/agents_db.py`）、
+  runnerで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB（`agent-toolkit/agent_toolkit/_common/agents_db.py`と、会話を替える`agents_replacement.py`）、
   担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、会話の記録の照合（`conversation_inputs.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序か照合の判定を変える時と、
   それらへ触れた変更を検査せずに統合した後に、追送・交代・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
@@ -23,13 +23,15 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 
 環境変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS`がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として約20秒で終わる（依頼のない場面は間引かない）。
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
-全範囲は11,034組（最初の依頼だけが24、2種の追送が各2,280、交代が2,352、中断・`stop`付きの中断・破棄が各766、待機の3つが各600）で、約650秒かかる。
+全範囲は、process-loopの交代を除いて11,034組（最初の依頼だけが24、2種の追送が各2,280、交代が2,352、中断・`stop`付きの中断・破棄が各766、待機の3つが各600）で、約650秒かかる。
+process-loopの交代は間引いた範囲で210組ある。
 
 ## 範囲と前提
 
-- 場面は、最初の依頼だけ、追送、実行中に渡せないエンジンへの追送、交代、中断、中断と同時の破棄（`kill`の`stop`）、破棄、待機、出力の直前に止まる待機、出力の直後に止まる待機の10個である。
+- 場面は、最初の依頼だけ、追送、実行中に渡せないエンジンへの追送、交代、process-loopの交代、中断、中断と同時の破棄（`kill`の`stop`）、破棄、待機、出力の直前に止まる待機、出力の直後に止まる待機の11個である。
   動作中の担当の交代は断られるため、交代の場面は、担当が終わってから受け付けられるまで頼み直す。
-  この場面は、起動したのと同じ会話が頼む交代だけを扱う。
+  process-loopの交代（`agents_replacement.request_replacement`の`fresh`）は、追送と同時に頼み、動作中の担当にも届く。
+  2つの場面は、起動したのと同じ会話が頼む交代だけを扱う。
   起動と交代は、どちらも応答を待たない受付（`start_submit`）で頼んだものとする。
   結果と所有が別の会話へ移る交代と、前の所有者の待機との重なりは範囲の外である。
   終わった会話の担当の引き取り（`agents_db.take_over`）も範囲の外である。
@@ -66,6 +68,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 | 性質4: runnerを起動し直せば必ず仕事がなくなり、破棄した担当は残らない | 担当が止まったまま残るか、止めたはずの担当が動き出す |
 | 性質5: runnerが例外で終わらない | 担当が失敗として終わる |
 | 性質6: 待機は結果を失わず、2回出すのは出力の直後に止まった時だけとする。終わった担当は待機の対象に残らず、始まる前の交代を持つ担当は、実行中と数えられて一覧に残る | 結果が届かないか、`atk agents wait`が終わらない。受け付けた交代を失敗と読んで取り消す |
+| 性質7: process-loopの交代では、前の会話が受け取った追送だけが新しい会話の依頼に載り、受け取らなかった追送は載らずに渡る | 前任が処置せずに止まった指示を失うか、同じ指示を2回処理する |
 
 ## 検査が働く証拠
 
@@ -87,6 +90,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   期待する失敗は性質2である。
 - `consume-before-print`: 待機が、出力の前に受け取りの印を付ける。
   期待する失敗は性質6である。
+- `drop-last-turn`: 前の会話の最後のturnの追送を、新しい会話の依頼に載せない。
+  期待する失敗は性質7である。
 
 ## 追従
 

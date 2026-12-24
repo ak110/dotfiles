@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from agent_toolkit._common import delivery_class
@@ -30,6 +30,16 @@ def delivery_mark(request: sqlite3.Row, response: Mapping[str, Any]) -> Delivery
 def sent_mark(request: sqlite3.Row) -> DeliveryMark:
     """保存した追送の、今の配送の状態を返す。  pyfltr: allow-comment"""
     return "reserved" if request["consumed_at"] is None else delivery_mark(request, json.loads(request["response"]))
+
+
+def unhandled_section(sends: Sequence[str]) -> str:
+    """前の会話の最後のturnが受け取った追送を、新しい会話の依頼の末尾へ載せる節にする。  pyfltr: allow-comment"""
+    if not sends:
+        return ""
+    return (
+        "\n\n## 前任の最後のturnへ届いた伝言\n\n前任が処置する前に止まったものを含みうる。"
+        "引き継ぎの処理済みの伝言IDに無いものだけを処置する。\n\n" + "\n\n".join(sends)
+    )
 
 
 def undelivered_notice(request: sqlite3.Row, response: Mapping[str, Any]) -> str | None:

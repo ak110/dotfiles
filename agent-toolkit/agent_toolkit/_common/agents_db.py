@@ -5,8 +5,9 @@
 PIDの再利用、心拍の遅れ、別の名前空間からの照会で判定を誤らない。
 
 `agents`の状態を変えるのは、その担当のロックを持つrunnerだけとする（作成の挿入を除く）。
-例外は、引き受けのない起動と交代の取り下げ（`withdraw`・`settle_unstarted`）と、終わった担当への追送（`post`）・交代（`request_replacement`）で、
+例外は、引き受けのない起動と交代の取り下げ（`withdraw`・`settle_unstarted`）と、終わった担当への追送（`post`）・交代（`agents_replacement.request_replacement`）で、
 次のrunnerの始め方（`retry_at`と版。交代では呼出元と結果の届け先も）を決める列である。
+動作中の担当の交代（`agents_replacement.request_replacement`の`fresh`）も同じ列だけを替え、動作中のrunnerはturnを止めてから次のrunnerに交代を任せる。
 終わった会話の担当の引き取り（`take_over`）は、runnerが書かない所有者と起動元の列だけを替える。
 ほかの主体は`messages`へ1行を足し、依頼を失うような状態での分岐をしないため、終わりと追送が重なっても依頼を失わない。
 トランザクションの中ではファイル・Git・ネットワーク・子プロセスを使わない。
@@ -30,8 +31,13 @@ AGENT_ENV = "AGENT_TOOLKIT_RUNNER_AGENT"
 """runnerが担当のCLIへ、担当自身のIDを渡す環境変数。子の起動と通知の宛先に使う。  pyfltr: allow-comment"""
 RUN_ENV = "AGENT_TOOLKIT_RUNNER_RUN"
 """runnerの1回の実行の識別子。落ちたrunnerが残したプロセスを見分ける印に使う。  pyfltr: allow-comment"""
+REPLACES_ENV = "AGENT_TOOLKIT_RUNNER_REPLACES"
+"""process-loopが起動の受付の子へ、新しい担当を作らずに会話を替える担当のIDを渡す環境変数。  pyfltr: allow-comment"""
 WITHHELD_ENV = "AGENT_TOOLKIT_RUNNER_WITHHELD"
 """DBに残さない資格情報を、起動した側がrunnerへ直接渡す環境変数。JSONの名前と値。  pyfltr: allow-comment"""
+
+FRESH_RUN = "fresh-"
+"""動作中の交代（`agents_replacement`の`fresh`）を扱える版のrunnerが、`run_id`の先頭に付ける印。  pyfltr: allow-comment"""
 
 type State = Literal["starting", "active", "done", "closed"]
 type Kind = Literal["start", "replace", "send", "interrupt", "close", "effort", "result", "notice"]
@@ -247,7 +253,7 @@ def create(
                 moment,
             ),
         )
-        return _insert(connection, agent_id, "start", launch)
+        return insert_message(connection, agent_id, "start", launch)
 
 
 def adopt(
@@ -283,7 +289,7 @@ def adopt(
         return agent_id
 
 
-def _insert(
+def insert_message(
     connection: sqlite3.Connection,
     agent_id: str,
     kind: Kind,
@@ -330,7 +336,9 @@ def post(
             connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (steward_after, agent_id))
         if plugin_root is not None and selected["state"] == "done":
             connection.execute("UPDATE agents SET plugin_root=? WHERE id=?", (plugin_root, agent_id))
-        return _insert(connection, agent_id, kind, body, turn_seq=json.loads(selected["row"])["turn_seq"], dedup_key=dedup_key)
+        return insert_message(
+            connection, agent_id, kind, body, turn_seq=json.loads(selected["row"])["turn_seq"], dedup_key=dedup_key
+        )
 
 
 def submission_key(request_id: str) -> str:
@@ -351,76 +359,32 @@ def submission(connection: sqlite3.Connection, request_id: str) -> sqlite3.Row |
 
 
 def settle_unstarted(connection: sqlite3.Connection, request_id: str, error: Mapping[str, Any]) -> bool:
-    """要求IDの起動を、runnerが引き受けていなければ失敗で確定し、真を返す。引き受けた後なら偽を返す。  pyfltr: allow-comment
+    """要求IDの起動か交代を、runnerが引き受けていなければ失敗で確定し、真を返す。引き受けた後なら偽を返す。
 
-    まだ保存されていない起動も失敗として残すため、受付の途中のプロセスが後から同じ起動を足せない。
+    まだ保存されていない依頼も失敗として残すため、受付の途中のプロセスが後から同じ依頼を足せない。  pyfltr: allow-comment
     """
     agent_id = submitted_agent_id(request_id)
-    if agent(connection, agent_id) is None:
-        with contextlib.suppress(sqlite3.IntegrityError), transaction(connection):
+    with transaction(connection):
+        if (replacement := sent(connection, submission_key(request_id))) is not None:
+            if replacement["taken_by"] is not None or replacement["consumed_at"] is not None:
+                return False
+            previous = json.loads(replacement["body"])["previous"]
+            connection.execute(
+                "UPDATE agents SET caller=? WHERE id=?",
+                (json.dumps(previous["caller"], ensure_ascii=False), replacement["agent_id"]),
+            )
+            _answer(connection, {replacement["id"]: {"error": error}})
+            return True
+        if agent(connection, agent_id) is None:
             moment = now()
             connection.execute(
                 "INSERT INTO agents(id, owner_root, owner_writer, cwd, caller, plugin_root, state, row, created_at, updated_at)"
                 " VALUES(?,'','','','{}','','closed','{}',?,?)",
                 (agent_id, moment, moment),
             )
-            _answer(connection, {_insert(connection, agent_id, "start", {"reply_awaited": True}): {"error": error}})
+            _answer(connection, {insert_message(connection, agent_id, "start", {"reply_awaited": True}): {"error": error}})
             return True
     return withdraw(connection, agent_id, error)
-
-
-def request_replacement(
-    connection: sqlite3.Connection,
-    agent_id: str,
-    body: Mapping[str, Any],
-    *,
-    owner_root: str,
-    owner_writer: str,
-    launcher: str | None,
-    parent_id: str | None,
-    caller: Mapping[str, Any] | None,
-    plugin_root: str,
-    steward_after: float | None = None,
-    dedup_key: str | None = None,
-) -> int | None:
-    """終わった担当へ、会話を新しいものへ替える依頼を足す。動作中か、残りの依頼がある担当ならNoneを返す。  pyfltr: allow-comment
-
-    新しい会話は頼んだ側の版と環境で始め、結果も頼んだ側へ届ける。`caller`がNoneなら、起動した時の環境を使う。
-    依頼には、交代が失敗した時に戻す前の会話の状態も残す。
-    """
-    with transaction(connection):
-        selected = agent(connection, agent_id)
-        if selected is None or selected["state"] != "done" or open_requests(connection, agent_id):
-            return None
-        connection.execute(
-            "UPDATE agents SET owner_root=?, owner_writer=?, launcher=?, parent_id=?, caller=?, plugin_root=?, retry_at=?"
-            " WHERE id=?",
-            (
-                owner_root,
-                owner_writer,
-                launcher,
-                parent_id,
-                selected["caller"] if caller is None else json.dumps(caller, ensure_ascii=False),
-                plugin_root,
-                steward_after,
-                agent_id,
-            ),
-        )
-        row = json.loads(selected["row"])
-        previous = {
-            "conv_id": selected["conv_id"],
-            "resume": json.loads(selected["resume"]),
-            "row": row,
-            "caller": json.loads(selected["caller"]),
-        }
-        return _insert(
-            connection,
-            agent_id,
-            "replace",
-            {"options": body, "previous": previous},
-            turn_seq=row["turn_seq"],
-            dedup_key=dedup_key,
-        )
 
 
 def launched_by(connection: sqlite3.Connection, launchers: Iterable[str], agent_id: str | None = None) -> list[str]:
@@ -590,7 +554,7 @@ def stopped_after(connection: sqlite3.Connection, request: sqlite3.Row) -> bool:
 
 
 def _notify(connection: sqlite3.Connection, agent_id: str, text: str, **marks: bool) -> None:
-    _insert(connection, agent_id, "notice", {"sent_at": now(), "body": text, **marks})
+    insert_message(connection, agent_id, "notice", {"sent_at": now(), "body": text, **marks})
 
 
 def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
@@ -835,6 +799,18 @@ def conversations(connection: sqlite3.Connection, agent_id: str) -> tuple[str, .
             (agent_id, agent_id),
         )
     )
+
+
+def conversation_history(agent_id: str, state_root: pathlib.Path | None = None) -> list[str]:
+    """担当の会話のIDを、始めた順に返す。  pyfltr: allow-comment"""
+    if not exists(state_root):
+        return []
+    with connect(state_root) as connection:
+        known = [
+            row["conv_id"]
+            for row in connection.execute("SELECT conv_id FROM conversations WHERE agent_id=? ORDER BY rowid", (agent_id,))
+        ]
+        return known or list(conversations(connection, agent_id))
 
 
 def records_conversations(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
