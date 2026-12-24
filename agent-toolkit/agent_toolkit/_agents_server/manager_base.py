@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import (
     launcher_records,
     manager_types,
     session_identity,
+    turn_state,
 )
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.state import (
@@ -25,6 +26,7 @@ from agent_toolkit._agents_server.state import (
     selected_candidate,
 )
 from agent_toolkit._agents_server.state_publication import add_lifecycle_listener, add_terminal_listener
+from agent_toolkit._atk import claude_connection_plan
 from agent_toolkit._common import (
     record_rows,
     record_tail,
@@ -72,7 +74,11 @@ class ManagerBase:
         self._resume_locks: dict[str, asyncio.Lock] = {}
         self._backends: dict[str, backends.Backend] = {}
         self._auto_resume_in_flight: set[str] = set()
-        self._recovery_checks: dict[str, tuple[float, asyncio.Task[None]]] = {}
+        self._recovery_checks: dict[
+            str, tuple[turn_state.ResultHold, asyncio.Task[claude_connection_plan.Decision | None]]
+        ] = {}
+        self._waiting_checks: dict[str, float] = {}
+        self._connection_waits: dict[str, float] = {}
         self._retention_timers: dict[str, asyncio.TimerHandle] = {}
         self._resource_release_tasks: dict[str, asyncio.Task[None]] = {}
         self._active_sends: dict[str, set[asyncio.Task[Any]]] = {}

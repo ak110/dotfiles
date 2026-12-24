@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import api_credits, child_environment, launch_requests, state
+from agent_toolkit._agents_server import api_credits, child_environment, connection_plan, launch_requests, state
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
@@ -189,7 +189,9 @@ async def test_api_credit_exhaustion_moves_to_subscription(
             assert not options_seen[-1].env.get("ANTHROPIC_API_KEY")
 
             expired = time.time() + api_credits.CREDIT_SHORTAGE_TTL_SECONDS + 1
-            monkeypatch.setattr(api_credits, "time", types.SimpleNamespace(time=lambda: expired))
+            clock = types.SimpleNamespace(time=lambda: expired)
+            monkeypatch.setattr(api_credits, "time", clock)
+            monkeypatch.setattr(connection_plan, "time", clock)
             later = await manager.start("claude:sonnet/high", "新規2", str(tmp_path))
             assert (await _wait_until_terminal(manager))["status"] == "completed"
             assert later["session_id"] != fresh["session_id"]

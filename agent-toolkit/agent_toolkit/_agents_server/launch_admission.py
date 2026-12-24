@@ -19,7 +19,14 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.session_errors import CALLER_EXCLUDED_REASON
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate
-from agent_toolkit._atk import antigravity_usage, candidate_exclusions, claude_connection, codex_connection, payg_launch
+from agent_toolkit._atk import (
+    antigravity_usage,
+    candidate_exclusions,
+    claude_connection,
+    claude_connection_plan,
+    codex_connection,
+    payg_launch,
+)
 from agent_toolkit._atk import claude_usage_refresh as _claude_usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_resolution as _config_resolution
@@ -48,7 +55,7 @@ CLAUDE_PACE_NEXT_ACTION = (
 )
 
 
-RECOVERY_FRESH_SECONDS = resume_waits.RECOVERY_CHECK_SECONDS / 2
+RECOVERY_FRESH_SECONDS = claude_connection_plan.CHECK_SECONDS / 2
 """点検の間隔と同じにすると、前の点検で取った観測をまだ新しいとみなし、1回おきにしか取り直さない。
 pyfltr: allow-comment(判断の理由)
 """

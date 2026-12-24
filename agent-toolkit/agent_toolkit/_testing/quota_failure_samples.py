@@ -6,12 +6,13 @@ from __future__ import annotations
 
 import datetime
 import pathlib
+import time
 from typing import Any
 
 import pytest
 
 from agent_toolkit._agents_server import resume_waits, state
-from agent_toolkit._atk import claude_connection
+from agent_toolkit._atk import claude_connection, claude_connection_plan
 from agent_toolkit._common import quota_failure
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing import limit_policies
@@ -57,11 +58,15 @@ def compound_error(
     credit = {"message": CREDIT_SHORTAGE_MESSAGE, "apiErrorStatus": 400}
     first, second = (weekly, credit) if subscription_first else (credit, weekly)
     for kind, failure in zip(order, (first, second), strict=True):
-        session.claude_connection_failures[kind] = str(failure)
         reason = "usage_limit" if kind == "subscription" else "api_credits"
-        detail = resume_waits._connection_detail(reason, session.usage_limit, failure)
-        session.claude_connection_failure_details[kind] = {**detail, "waits": False}
-    error = {"message": "Claude接続候補が全て不成立", "cause": second, **resume_waits._connection_failure_fields(session)}
+        limit = session.usage_limit
+        session.claude_blocks[kind] = claude_connection_plan.refused(
+            kind, reason, time.time(), limit=limit, error=failure, text=str(failure)
+        )
+    fields = resume_waits._connection_failure_fields(session)
+    for detail in fields["connectionDetails"].values():
+        detail["waits"] = False
+    error = {"message": "Claude接続候補が全て不成立", "cause": second, **fields}
     return error
 
 
@@ -82,10 +87,10 @@ def waiting_error(
     limit_policies.use(monkeypatch, "claude", wait="always")
     limit = UsageLimitState("rejected", "seven_day", resets_at)
     details = dict(error[quota_failure.CONNECTION_DETAILS_KEY])
-    details["subscription"] = resume_waits._connection_detail(
-        "usage_limit", limit, {"message": WEEKLY_LIMIT_MESSAGE, "apiErrorStatus": 429}
-    )
-    assert details["subscription"]["waits"] is True
+    failure = {"message": WEEKLY_LIMIT_MESSAGE, "apiErrorStatus": 429}
+    detail = claude_connection_plan.refused("subscription", "usage_limit", time.time(), limit=limit, error=failure).detail()
+    assert detail is not None and detail["waits"] is True
+    details["subscription"] = dict(detail)
     return {**error, quota_failure.CONNECTION_DETAILS_KEY: details}
 
 
