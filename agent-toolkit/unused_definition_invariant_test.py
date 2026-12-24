@@ -44,11 +44,6 @@ _CALLED_FROM_TESTS = {
     "basetemps",
     # 更新の途中で、旧版の更新処理が新しい版のこの関数を呼ぶ。  pyfltr: allow-comment
     "sweep_for_update",
-    # 撤去する変更を別に進めている。  pyfltr: allow-comment
-    "validate_commit_path",
-    "source_for_relative_commit",
-    "owned_lane_wis",
-    "find_wi_source",
 }
 
 

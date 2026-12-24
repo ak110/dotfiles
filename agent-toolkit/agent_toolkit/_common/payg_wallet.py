@@ -509,38 +509,6 @@ class Ledger:
             _save_entry(db, _key(topology.wallet), _Entry(receipt=receipt, report=report, mirrored=prior.mirrored))
             return True
 
-    def permits_start(self, receipt: Receipt, *, reachable: frozenset[str] | None, policy_revision: int | None) -> bool:
-        topology = receipt.topology
-        if topology.representative != self._host or reachable != frozenset(topology.members):
-            return False
-        with usage_observation.allocation_database(self._root, write=False) as db:
-            if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='wallet_authority'").fetchone():
-                return False
-            authority = self._owner(db, topology)
-            if authority is None or authority.successor is not None:
-                return False
-            now = self._clock()
-            week = payg_budget.week_start_jst(now).date()
-            if week != receipt.week:
-                return False
-            record = _policy(db, _key(topology.wallet), week)
-            if (
-                record is None
-                or record.generation != topology.generation
-                or record.policy.revision != policy_revision
-                or record.policy.budget == 0
-                or record.policy.other_confirmed is None
-                or now.timestamp() >= record.policy.valid_until
-            ):
-                return False
-            entry = _entry(db, topology, receipt.request)
-            return (
-                entry is not None
-                and entry.receipt == receipt
-                and entry.report is None
-                and _fits(db, _key(topology.wallet), record.policy, additional=0, margin=receipt.request.margin)
-            )
-
     def freeze(self, source: Topology, target: Topology, *, approved: bool | None, idle_only: bool = False) -> bool:
         if approved is not True or not _successor(source, target):
             return False

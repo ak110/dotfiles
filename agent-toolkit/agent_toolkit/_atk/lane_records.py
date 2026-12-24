@@ -608,12 +608,6 @@ def processing_wis(record: dict[str, typing.Any]) -> list[str]:
     return sorted(_lease.current_leases(private_notes.default_private_notes(), allocation(record)["lane_wis"]))
 
 
-def owned_lane_wis(record: dict[str, typing.Any], callers: frozenset[str]) -> list[str] | None:
-    """リースが1件以上ありすべてを呼出元が持つレーンの割当を返す。  pyfltr: allow-comment"""
-    state, wis = lane_wi_ownership(record, callers)
-    return wis if state == "owned" else None
-
-
 def lane_wi_ownership(
     record: dict[str, typing.Any], callers: frozenset[str]
 ) -> tuple[typing.Literal["owned", "unleased", "foreign"], list[str]]:

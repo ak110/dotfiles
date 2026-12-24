@@ -39,25 +39,6 @@ def _plan_commit_input(
     return directory, relative_main, explicit_saved, False
 
 
-def validate_commit_path(private_notes: pathlib.Path, value: str) -> None:
-    if not _bundle_kinds.EXEC_REVIEW.matches(value):
-        _plan_commit_input(private_notes, value, None)
-        return
-    if plans_wi_review.working_review(private_notes, value, None) is None:
-        _ci_review_commit_input(private_notes, value, None)
-
-
-def source_for_relative_commit(private_notes: pathlib.Path, filename: str) -> pathlib.Path:
-    _, relative, _, working = _plan_commit_input(private_notes, filename, None)
-    directory = _commit_directory(private_notes, None, relative, None)
-    root = _plan_file.working_lists_root(None, directory)
-    if working:
-        return root / relative
-    if _plans_checkout.read_checkout_record(relative, directory=directory) is not None:
-        return root / relative.name
-    return root / relative
-
-
 class PlanCommit(TypedDict):
     plan_file: str
     paths: tuple[str, ...]

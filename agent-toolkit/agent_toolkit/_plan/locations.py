@@ -11,7 +11,6 @@ from typing import Literal
 
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import private_notes as _private_notes
-from agent_toolkit._common import wi_layout as _wi_layout
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 
@@ -63,15 +62,6 @@ def private_notes_root(
     if private_notes is not None:
         return pathlib.Path(private_notes).expanduser()
     return _private_notes.default_private_notes(pathlib.Path(home).expanduser() if home is not None else None)
-
-
-def find_wi_source(name: str, root: pathlib.Path) -> pathlib.Path | None:
-    fixed = next((path for path in _wi_layout.iter_entry_paths(root) if path.name == name), None)
-    if fixed is not None:
-        return fixed
-    return next(
-        (directory / name for directory in sorted(root.iterdir()) if directory.is_dir() and (directory / name).is_file()), None
-    )
 
 
 def working_plans_root(home: pathlib.Path | str | None = None) -> pathlib.Path:
