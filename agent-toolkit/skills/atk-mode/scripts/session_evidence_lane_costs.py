@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import display_time, record_rows
+from agent_toolkit._common import display_time, record_operations, record_rows
 from session_evidence_lane_plans import RolloutAssignment, SavedPlan
 from session_evidence_lane_work import plan_costs
 
@@ -122,8 +122,9 @@ class _LaneCalls:
                 effort = payload.get("effort") or payload.get("reasoning_effort") or effort
             if entry.get("type") == "turn_context" or kind in {"turn_aborted", "task_complete"}:
                 last_output = None
-            call_id = payload.get("call_id")
-            if kind in {"function_call", "custom_tool_call"}:
+            call = record_operations.codex_call(payload)
+            result = record_operations.codex_result(payload)
+            if call is not None:
                 stamp = display_time.parse_aware(entry.get("timestamp"))
                 if last_output is not None and stamp is not None:
                     gap = (stamp - last_output).total_seconds()
@@ -132,19 +133,19 @@ class _LaneCalls:
                     else:
                         self.gaps["excluded_thinking_intervals"] += 1
                 last_output = None
-                if not isinstance(call_id, str):
+                if call.identifier is None:
                     self.gaps["calls_without_id"] += 1
                     continue
-                if call_id in pending:
+                if call.identifier in pending:
                     self.gaps["unmatched_calls"] += 1
-                pending[call_id] = stamp, _call_type(payload.get("arguments") or payload.get("input"))
-            elif kind in {"function_call_output", "custom_tool_call_output"}:
+                pending[call.identifier] = stamp, _call_type(call.input)
+            elif result is not None:
                 last_output = display_time.parse_aware(entry.get("timestamp"))
-                pair = pending.pop(call_id, None) if isinstance(call_id, str) else None
+                pair = pending.pop(result.identifier, None) if result.identifier is not None else None
                 if pair is None:
                     self.gaps["unmatched_outputs"] += 1
                     continue
-                self.record_result(pair, last_output, payload.get("output"))
+                self.record_result(pair, last_output, result.output)
         self.gaps["unmatched_calls"] += len(pending)
         match = assignment.pair(cwd[: lane.end()].rstrip("/"), plans)
         if isinstance(match, str):

@@ -7,6 +7,7 @@ from typing import Any, NamedTuple
 
 from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common import next_action, persisted_output_reference
+from agent_toolkit._common.record_operations import codex_result
 from agent_toolkit._common.record_rows import is_codex_item
 from session_evidence_extract import (
     _BODY_KEYS,
@@ -183,16 +184,15 @@ def _result_hook_records(entry: dict[str, Any]) -> list[dict[str, Any]]:
             elif _HOOK_NOTICE_MARKER.match(body):
                 append(body, block.get("tool_use_id"))
 
-    payload = entry.get("payload")
-    if not isinstance(payload, dict) or payload.get("type") not in {"custom_tool_call_output", "function_call_output"}:
+    result = codex_result(entry.get("payload"))
+    if result is None:
         return found
-    output = payload.get("output")
-    elements = output if isinstance(output, list) else [output]
+    elements = result.output if isinstance(result.output, list) else [result.output]
     for index, element in enumerate(elements):
         text = element.get("text") if isinstance(element, dict) else element
         if not isinstance(text, str):
             continue
-        identity = payload.get("call_id") if index == 0 else f"{payload.get('call_id')}:{index}"
+        identity = result.call_id if index == 0 else f"{result.call_id}:{index}"
         if re.match(r"^Script error:\s*\n(?:Command|Tool call) blocked by PreToolUse hook", text):
             append(text.split("hook", 1)[1].lstrip(": \n"), identity)
             continue
@@ -205,10 +205,10 @@ def _result_hook_records(entry: dict[str, Any]) -> list[dict[str, Any]]:
         if isinstance(parsed, dict) and isinstance(parsed.get("results"), list):
             items = parsed["results"]
         for position, item in enumerate(items):
-            result = item.get("result") if isinstance(item, dict) else None
-            if not isinstance(result, dict) or result.get("status") != "rejected":
+            rejection = item.get("result") if isinstance(item, dict) else None
+            if not isinstance(rejection, dict) or rejection.get("status") != "rejected":
                 continue
-            reason = result.get("reason")
+            reason = rejection.get("reason")
             if isinstance(reason, str) and re.match(r"^(?:Command|Tool call) blocked by PreToolUse hook", reason):
                 append(reason.split("hook", 1)[1].lstrip(": \n"), identity if position == 0 else f"{identity}:{position}")
     return found

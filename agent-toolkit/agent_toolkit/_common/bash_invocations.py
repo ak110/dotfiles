@@ -192,14 +192,19 @@ _SELF_EXPANSION = r"\$(?:{name}\b|\{{{name}\}})"
 
 type _Functions = dict[str, tuple[tuple[Sequence[BashToken], int], ...]]
 _FUNCTIONS: contextvars.ContextVar[_Functions | None] = contextvars.ContextVar("functions", default=None)
+_UNREAD: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("unread", default=None)
 
 
 def extract_bash_effects(command: str) -> list[BashInvocation]:
-    return list(_cached_bash_invocations(command) or ())
+    return list(_parsed(command) or ())
 
 
 def is_readable(command: str) -> bool:
-    return _cached_bash_invocations(command) is not None
+    return _parsed(command) is not None
+
+
+def unread_sources(command: str) -> tuple[str, ...]:
+    return _cached_bash_invocations(command)[1]
 
 
 def bash_commands(command: str) -> list[tuple[str, ...]]:
@@ -222,19 +227,29 @@ def extract_bash_invocations(command: str) -> list[BashInvocation]:
     return [item for item in extract_bash_effects(command) if item.execution_known]
 
 
+def _parsed(command: str) -> tuple[BashInvocation, ...] | None:
+    invocations, unread = _cached_bash_invocations(command)
+    if (outer := _UNREAD.get()) is not None:
+        outer.extend(unread)
+    return invocations
+
+
 @functools.lru_cache(maxsize=256)
-def _cached_bash_invocations(command: str) -> tuple[BashInvocation, ...] | None:
+def _cached_bash_invocations(command: str) -> tuple[tuple[BashInvocation, ...] | None, tuple[str, ...]]:
+    unread: list[str] = []
     functions = _FUNCTIONS.set({})
+    collected = _UNREAD.set(unread)
     try:
         tokens = bash_tokens(command)
         invocations, end = _bash_command_list(tokens, 0)
+        if end != len(tokens):
+            return None, (command,)
+        return tuple(_resolve_path_variables(invocations) if "$" in command else invocations), tuple(unread)
     except ValueError:
-        return None
+        return None, (command,)
     finally:
+        _UNREAD.reset(collected)
         _FUNCTIONS.reset(functions)
-    if end != len(tokens):
-        return None
-    return tuple(_resolve_path_variables(invocations) if "$" in command else invocations)
 
 
 def _forget_modified_variables(tokens: tuple[str, ...], values: dict[str, str]) -> None:
@@ -774,9 +789,13 @@ def _captured_invocations(
 
 def _substitution_invocations(source: str) -> list[BashInvocation]:
     try:
-        return _bash_command_list(bash_tokens(source), 0)[0]
+        tokens = bash_tokens(source)
+        invocations, end = _bash_command_list(tokens, 0)
     except ValueError:
-        return []
+        invocations, end, tokens = [], 0, None
+    if (tokens is None or end != len(tokens)) and (unread := _UNREAD.get()) is not None:
+        unread.append(source)
+    return invocations
 
 
 def _isolated_cwd_scope(invocations: list[BashInvocation], scope: object | None = None) -> list[BashInvocation]:

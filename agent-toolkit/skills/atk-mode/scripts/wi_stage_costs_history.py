@@ -7,6 +7,7 @@ import re
 
 from agent_toolkit._common import session_cost
 from agent_toolkit._common.agy_records import normalize_entries
+from agent_toolkit._common.record_operations import may_be_token_count
 from agent_toolkit._common.session_record_data import _Record
 
 _ASSISTANT = re.compile(rb'"type"\s*:\s*"assistant"')
@@ -21,7 +22,7 @@ def historical_records(path: pathlib.Path, runtime: str, since: datetime.datetim
                 if not raw.startswith(b"{") or not raw.rstrip().endswith(b"}"):
                     return None
                 if runtime == "codex":
-                    response = b'"token_count"' in raw
+                    response = may_be_token_count(raw)
                 elif runtime == "claude":
                     response = b'"assistant"' in raw and _ASSISTANT.search(raw) is not None
                 else:

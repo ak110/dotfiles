@@ -76,7 +76,7 @@ def example_argv(command: str) -> list[str]:
     command = command.replace("<40桁のSHA>", "a" * 40)
     command = re.sub(r"<[^<>]*絶対パス>", "/absolute/example", command)
     command = command.replace("<WIのファイル名>", "20260101-000000-001.md")
-    command = command.replace("<リポジトリの識別子>", "github.com/example/repo")
+    command = re.sub(r"<(?:リポジトリの識別子|github\.com/[^<>]*)>", "github.com/example/repo", command)
     command = command.replace("<保存済み計画の相対パス>", "2026/01/example.md")
     command = re.sub(r"<[^<>]+>", "example", command)
 

@@ -6,6 +6,7 @@ from typing import Any, NamedTuple
 
 import session_evidence_execution
 from agent_toolkit._common import agy_records
+from agent_toolkit._common.record_operations import codex_call, codex_result, completed_item
 from agent_toolkit._common.session_record_data import _json_object, _Record, _text_blocks, _with_entries
 
 _APPLY_PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.MULTILINE)
@@ -155,9 +156,8 @@ def _record_tool_calls(records: list[_Record]) -> list[_ToolCall]:
             continue
         if not isinstance(payload, dict):
             continue
-        call_id = payload.get("call_id")
-        item = payload.get("item")
-        if payload_type == "item_completed" and isinstance(item, dict) and item.get("type") == "CommandExecution":
+        item = completed_item(payload)
+        if item is not None and item.get("type") == "CommandExecution":
             identity = item.get("id")
             if isinstance(identity, str) and identity in pending_ids:
                 continue
@@ -169,7 +169,7 @@ def _record_tool_calls(records: list[_Record]) -> list[_ToolCall]:
             if isinstance(identity, str):
                 result_lines.setdefault(identity, []).append(record.line)
             continue
-        if payload_type == "item_completed" and isinstance(item, dict) and item.get("type") == "McpToolCall":
+        if item is not None and item.get("type") == "McpToolCall":
             identity = item.get("id")
             if isinstance(identity, str) and identity in pending_ids:
                 continue
@@ -187,28 +187,17 @@ def _record_tool_calls(records: list[_Record]) -> list[_ToolCall]:
             if isinstance(identity, str):
                 result_lines.setdefault(identity, []).append(record.line)
             continue
-        if payload_type in {"function_call", "custom_tool_call"}:
+        call = codex_call(payload)
+        result = codex_result(payload)
+        if call is not None:
             name = str(payload.get("name", ""))
-            remember(
-                (
-                    record.line,
-                    timestamp,
-                    name,
-                    call_id if isinstance(call_id, str) else None,
-                    turn_id,
-                    _codex_call_input(name, payload),
-                )
-            )
-        elif payload_type in {"function_call_output", "custom_tool_call_output"} and isinstance(call_id, str):
-            result_lines.setdefault(call_id, []).append(record.line)
+            remember((record.line, timestamp, name, call.identifier, turn_id, _codex_call_input(name, payload)))
+        elif result is not None and result.identifier is not None:
+            result_lines.setdefault(result.identifier, []).append(record.line)
         if payload_type in {"task_complete", "turn_aborted"}:
             active_turn_id = None
     calls: list[_ToolCall] = []
-    completed_lines = {
-        record.line
-        for record in records
-        if isinstance(record.entry.get("payload"), dict) and record.entry["payload"].get("type") == "item_completed"
-    }
+    completed_lines = {record.line for record in records if completed_item(record.entry.get("payload")) is not None}
     for line, timestamp, name, call_id, turn_id, text in pending:
         result_line = (
             next((value for value in result_lines.get(call_id, ()) if value >= line), None) if call_id is not None else None

@@ -15,14 +15,22 @@ import re
 from pathlib import Path, PureWindowsPath
 from typing import Any, NamedTuple
 
-from agent_toolkit._common import host_homes, private_notes, record_rows, renamed_fields, session_record_paths, task_documents
+from agent_toolkit._common import (
+    host_homes,
+    private_notes,
+    record_operations,
+    record_rows,
+    renamed_fields,
+    session_record_paths,
+    task_documents,
+)
 from agent_toolkit._common.bash_invocations import extract_bash_effects
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.next_action import for_error, next_action_line
 from agent_toolkit._common.runtime_identity import distinct_identities
 from agent_toolkit._review import review_table_format
 from cost_metrics import _history, saved_review_tables
-from review_registrations import ADD_RECEIPT, CODEX_TOOL_TYPES, receipt_digests, registered_issues, successful_output
+from review_registrations import ADD_RECEIPT, receipt_digests, registered_issues, successful_output
 from session_evidence_execution import command_execution_input
 from session_evidence_stats import _parse_cli_timestamp
 
@@ -31,7 +39,6 @@ _ROLE_MARKER = re.compile(
     + re.escape(task_documents.ROLE_DOCUMENT_DIRECTORY)
     + r")/exec-review\.subagent\.md"
 )
-_CODEX_OUTPUT_TYPES = frozenset({"reasoning", "function_call", "custom_tool_call", "local_shell_call", "web_search_call"})
 _ROLE_DOCUMENT = re.compile(r"(?<![\w.-])roles/exec-review\.subagent\.md(?![\w.-])")
 _ASSIGNED = re.compile(r'<atk-auto source="agents-server" kind="delivery">\s*(.*?)</atk-auto>', re.DOTALL)
 _REVIEW_PATH = re.compile(r'((?:[A-Za-z]:)?[/\\][^\s"\x60]+?)(\.md|\.exec-review\.tsv)(?=\s|$|["\x60])')
@@ -56,7 +63,7 @@ def _input_texts(entry: dict[str, Any]) -> list[str] | None:
     if entry.get("type") == "user" and isinstance(message, dict):
         content = message.get("content")
     elif record_rows.is_codex_item(entry) and isinstance(payload, dict):
-        if payload.get("type") in _CODEX_OUTPUT_TYPES:
+        if payload.get("type") == "reasoning" or record_operations.uses_codex_tool(payload):
             return None
         if payload.get("type") == "message":
             if payload.get("role") == "assistant":
@@ -108,7 +115,8 @@ def _calls_role_document(payload: dict[str, Any]) -> bool:
         action = payload.get("action")
         command = action.get("command") if isinstance(action, dict) else None
         return isinstance(command, list) and any(isinstance(arg, str) and _ROLE_DOCUMENT.search(arg) for arg in command)
-    command = payload.get("arguments") if payload["type"] == "function_call" else payload.get("input")
+    call = record_operations.codex_call(payload)
+    command = None if call is None else call.input
     return isinstance(command, str) and _ROLE_DOCUMENT.search(command) is not None
 
 
@@ -136,7 +144,7 @@ def _record_role(path: Path) -> _RecordRole:
                     parent
                     and record_rows.is_codex_item(entry)
                     and isinstance(payload, dict)
-                    and payload.get("type") in CODEX_TOOL_TYPES
+                    and record_operations.uses_codex_tool(payload)
                 ):
                     return _RecordRole(
                         thread,
@@ -200,9 +208,8 @@ def _confirmed_free_review_tables(text: str, requested: set[str]) -> set[str]:
     completed: set[str] = set()
     inspected: dict[str, set[str]] = collections.defaultdict(set)
     for entry in (row.entry for row in record_rows.rows(text)):
-        event = record_rows.codex_event(entry)
-        command_record = event.get("item") if isinstance(event, dict) and event.get("type") == "item_completed" else None
-        if isinstance(command_record, dict) and command_record.get("type") == "CommandExecution":
+        command_record = record_operations.completed_item(record_rows.codex_event(entry))
+        if command_record is not None and command_record.get("type") == "CommandExecution":
             original = _read_original_name(command_execution_input(command_record.get("command", "")))
             output = command_record.get("aggregated_output")
             if (
@@ -231,15 +238,14 @@ def _confirmed_free_review_tables(text: str, requested: set[str]) -> set[str]:
                 for path in _reported_paths(_RESULT_FILE, message):
                     completed.update(inspected.get(path, set()) & registered)
             continue
-        if not isinstance(call := payload.get("call_id"), str):
-            continue
-        if kind in CODEX_TOOL_TYPES:
-            command = payload.get("input", payload.get("arguments"))
-            if isinstance(command, str):
-                calls[call] = command
-        elif kind in {"custom_tool_call_output", "function_call_output"} and call in calls:
-            command = calls.pop(call)
-            output = successful_output(payload.get("output"))
+        call = record_operations.codex_call(payload)
+        result = record_operations.codex_result(payload)
+        if call is not None and call.identifier is not None:
+            if isinstance(call.input, str):
+                calls[call.identifier] = call.input
+        elif result is not None and result.identifier in calls:
+            command = calls.pop(result.identifier)
+            output = successful_output(result.output)
             if re.search(r"\breview-table add\b[^\n]*\s--track(?:\s+|=)exec-review(?:\s|$)", command):
                 registered.update(match[2].replace("\\", "/") for match in ADD_RECEIPT.finditer(output))
             if _formal_result(output):

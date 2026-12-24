@@ -1,5 +1,5 @@
-import {BASE_PATH, interruptedByShutdown, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
-import {writeRequest} from "./write_request.js";
+import {BASE_PATH, setBusy, textWithIdentifiers} from "./common.js";
+import {settleAnswer, writeRequest} from "./write_request.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
 
 const section = document.getElementById("process-loop-drain");
@@ -43,23 +43,16 @@ function setSending(busy) {
   for (const element of closeButtons) element.disabled = busy;
 }
 
-async function send(host, action, failure, done) {
+async function send(host, operation, action) {
   if (sending) return null;
   setSending(true);
-  try {
-    const response = requireAnswer(await writeRequest(`${BASE_PATH}/api/process-loop/drain`, {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({place: host, action}),
-    }));
-    const body = await response.json().catch(() => ({}));
-    if (response.ok) return {message: body.message};
-    return {error: interruptedByShutdown(body) ? body.error : `${failure}: ${body.error ?? `HTTP ${response.status}`}`};
-  } catch {
-    return {error: unansweredText(done, "この画面で今の状態を確かめてから、必要ならもう一度押してください。")};
-  } finally {
-    setSending(false);
-  }
+  const {state, message} = await settleAnswer(writeRequest(`${BASE_PATH}/api/process-loop/drain`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({place: host, action: operation}),
+  }), {action, check: "この画面で今の状態を確かめてから、必要ならもう一度押してください。"});
+  setSending(false);
+  return {error: state === "done" ? "" : message};
 }
 
 function changed() {
@@ -71,7 +64,7 @@ button.addEventListener("click", async () => {
   setResult("");
   if (status.drain) {
     const {label, host} = place;
-    const outcome = await send(host, "resume", `${label}の受け付けを再開できませんでした`, `${label}の受け付けを再開できた`);
+    const outcome = await send(host, "resume", `${label}の受け付けを再開でき`);
     if (outcome === null) return;
     if (outcome.error) setResult(outcome.error, "error");
     else setResult(`${label}の受け付けを再開しました。`, "success");
@@ -95,7 +88,7 @@ button.addEventListener("click", async () => {
 form.addEventListener("submit", async event => {
   event.preventDefault();
   const asked = confirmed;
-  const outcome = await send(asked.host, "drain", `${asked.label}を終了待ちにできませんでした`, `${asked.label}を終了待ちにできた`);
+  const outcome = await send(asked.host, "drain", `${asked.label}を終了待ちにでき`);
   if (outcome === null) return;
   if (outcome.error) {
     if (dialog.open && confirmed === asked) {

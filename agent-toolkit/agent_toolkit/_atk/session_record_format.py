@@ -11,7 +11,7 @@ import pathlib
 import typing
 from collections.abc import Iterator
 
-from agent_toolkit._common import display_time, message_format, record_rows
+from agent_toolkit._common import display_time, message_format, record_operations, record_rows
 from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common.agy_records import normalize_entries
 from agent_toolkit._common.runtime_inserted import is_runtime_generated, is_runtime_inserted_text
@@ -277,8 +277,8 @@ def codex_events(records: typing.Iterable[dict[str, typing.Any]]) -> tuple[list[
         record_type = record.get("type")
         if record_rows.is_codex_event(record):
             _codex_apply_token_count(payload, totals)
-            item = payload.get("item") if payload.get("type") == "item_completed" else None
-            if isinstance(item, dict) and item.get("type") == "CommandExecution":
+            item = record_operations.completed_item(payload)
+            if item is not None and item.get("type") == "CommandExecution":
                 call_id = item.get("id") if isinstance(item.get("id"), str) else None
                 events.append(
                     SessionEvent(
@@ -345,10 +345,8 @@ def _record_initial_work(event: SessionEvent, startup: bool, *, from_user: bool)
 
 
 def _codex_apply_token_count(payload: dict[str, typing.Any], totals: dict[str, typing.Any]) -> None:
-    if payload.get("type") != "token_count":
-        return
-    info = payload.get("info")
-    usage = info.get("total_token_usage") if isinstance(info, dict) else None
+    count = record_operations.token_count(payload)
+    usage = None if count is None else count.total
     if not isinstance(usage, dict):
         return
     for key, source in (("input_tokens", "input_tokens"), ("output_tokens", "output_tokens")):
@@ -362,21 +360,20 @@ def _codex_payload_event(payload: dict[str, typing.Any], timestamp: str | None) 
     if payload_type == "reasoning":
         summary = payload.get("summary")
         return SessionEvent(kind="thinking", timestamp=timestamp, text=as_text(summary))
-    if payload_type in {"function_call", "custom_tool_call"}:
+    if (call := record_operations.codex_call(payload)) is not None:
         return SessionEvent(
             kind="tool_call",
             timestamp=timestamp,
-            name=payload.get("name") if isinstance(payload.get("name"), str) else None,
-            detail={"input": payload.get("arguments", payload.get("input"))},
-            call_id=payload.get("call_id") if isinstance(payload.get("call_id"), str) else None,
+            name=call.name if isinstance(call.name, str) else None,
+            detail={"input": call.input},
+            call_id=call.identifier,
         )
-    if payload_type in {"function_call_output", "custom_tool_call_output"}:
-        output = payload.get("output")
+    if (result := record_operations.codex_result(payload)) is not None:
         return SessionEvent(
             kind="tool_result",
             timestamp=timestamp,
-            text=as_text(output) or _stringify(output),
-            call_id=payload.get("call_id") if isinstance(payload.get("call_id"), str) else None,
+            text=as_text(result.output) or _stringify(result.output),
+            call_id=result.identifier,
         )
     if payload_type not in (None, "message") or payload_type is None and "content" not in payload:
         return None

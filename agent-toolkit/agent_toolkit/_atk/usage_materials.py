@@ -5,7 +5,7 @@ import dataclasses
 import json
 import time
 from collections.abc import Mapping
-from typing import NotRequired, TypedDict, cast
+from typing import TypedDict, cast
 
 from agent_toolkit._atk import (
     config_resolution,
@@ -22,7 +22,6 @@ from agent_toolkit._common import (
     payg_spending,
     private_notes,
     stop_reasons,
-    usage_demand,
     usage_forecast,
     usage_observation,
     usage_settings,
@@ -396,11 +395,6 @@ def wallet_rows(snapshot: allocation.Snapshot) -> dict[str, payg_budget.PaygBudg
     return result
 
 
-class _DemandForecast(usage_demand.Demand):
-    manual_estimate_with_buffer_usd: NotRequired[float | None]
-    payg_covers_history: NotRequired[bool]
-
-
 class WalletView(TypedDict):
     used_usd: float
     reserved_usd: float
@@ -410,16 +404,13 @@ class WalletView(TypedDict):
 
 
 class DemandView(TypedDict):
-    claude: _DemandForecast
     wallets: dict[str, WalletView]
     windows: dict[str, list[DemandWindow]]
 
 
 def demand_view(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> DemandView:
-    forecast: _DemandForecast = {**usage_demand.forecast()}
     wallets: dict[str, WalletView] = {}
     for engine, status in statuses.items():
-        available = status.allowed and not status.requires_shared_authority
         remaining = status.remaining_usd
         wallets[engine] = {
             "used_usd": status.used_usd,
@@ -430,20 +421,7 @@ def demand_view(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> DemandView
                 max(0.0, remaining - status.margin_usd - status.reserved_usd) if remaining is not None else None
             ),
         }
-        if engine == "claude":
-            estimate = payg_spending.default().estimate_usd("claude", None, "cli")
-            slots = forecast["matching_half_hours"]
-            cost = estimate * (max(slots, forecast["manual_half_hours_last_day"]) + 1) if estimate and slots else None
-            forecast["manual_estimate_with_buffer_usd"] = cost
-            forecast["payg_covers_history"] = bool(
-                available
-                and cost is not None
-                and (
-                    status.unlimited or (remaining is not None and remaining >= cost + status.reserved_usd + status.margin_usd)
-                )
-            )
-    forecast.setdefault("payg_covers_history", False)
-    return {"claude": forecast, "wallets": wallets, "windows": quota_windows()}
+    return {"wallets": wallets, "windows": quota_windows()}
 
 
 def active_wi_rows() -> list[dict[str, str | None]] | None:

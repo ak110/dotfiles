@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+from agent_toolkit._atk import secret_values
 from agent_toolkit._common import context_policy, task_documents
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
@@ -139,6 +141,13 @@ def sync_context_settings(root: Path = REPO_ROOT) -> None:
         atomic_write_text(path, target)
 
 
+def sync_secret_patterns(root: Path = REPO_ROOT) -> None:
+    path = root / "agent-toolkit/hooks/secret_patterns.json"
+    text = json.dumps(secret_values.general_rules(), ensure_ascii=False, indent=2) + "\n"
+    if not path.is_file() or path.read_text(encoding="utf-8") != text:
+        atomic_write_text(path, text)
+
+
 def run_generator(path: str) -> int:
     return subprocess.run([sys.executable, "-E", path], cwd=REPO_ROOT, check=False).returncode
 
@@ -201,6 +210,7 @@ def main(argv: list[str] | None = None) -> int:
         sync_quality_principles()
         sync_input_contracts()
         sync_context_settings()
+        sync_secret_patterns()
     except (OSError, KeyError, ValueError) as error:
         _diagnostic(
             "scripts/sync_generated_files.py",
