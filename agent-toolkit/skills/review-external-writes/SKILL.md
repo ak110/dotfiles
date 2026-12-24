@@ -29,4 +29,5 @@ PR・MR・Issue・Release・外部チャット等の第三者が読む文面に�
 ### 起動と投稿
 
 1. 対象の日本語本文は`agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」に従って起草・改稿し、タイトル込みの確定文面をUTF-8ファイルへ保存する。
-2. `agents_server.start`（`subagent_md_path: "external-write-review"`）へ`文面ファイル`・`投稿先と目的`・`根拠の所在`を渡して起動し、指摘を反映してから認可範囲内で投稿する（事実主張が変わった場合は再レビュー要否を照会する）。
+2. `agents_server.start`（`subagent_md_path: "external-write-review"`）へ`文面ファイル`・`投稿先と目的`・`根拠の所在`を渡して起動し、指摘を反映してから認可範囲内で投稿する。
+   事実の主張が変わった時は、変えた主張と根拠を同じ担当へ`send_message`で送り、再レビューの要否を尋ねる。

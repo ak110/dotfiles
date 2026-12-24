@@ -45,7 +45,7 @@ AUTO_PROVIDED_INPUT = "引き継ぎ記録先"
 SERVER_LAUNCHED_ROLES = frozenset({"allocation-review", "allocation-reset-check", "process-loop-audit"})
 """常駐サービスのコードだけが起動して結果を受け取る役割。委譲元が読む起動契約を持たない。  pyfltr: allow-comment"""
 WORKER_PROCEDURE_PATTERN = re.compile(r"(?:返却|返す|返し)(?:の)?前に|てから返|自分(?:で|でも)|自ら")
-"""委譲元へコピーする範囲（`## 出力`と`caller-input`）に入った担当の作業手順の手掛かり。pyfltr: allow-comment
+"""委譲元へコピーする範囲（`caller-input`）に入った担当の作業手順の手掛かり。pyfltr: allow-comment
 
 担当が返却までに行う作業がコピーする範囲に入ると、生成した起動契約を通じて委譲元のコンテキストを担当の手順で埋めるため、生成の時点で拒否する。
 """

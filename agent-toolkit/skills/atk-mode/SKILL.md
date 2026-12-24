@@ -161,7 +161,7 @@ Git管理外で新規発見した有効な秘匿値だけを値を伏せて所�
 
 1. 最初の返事は、受け取ったことと何を調べるかだけにし、賛成も反対も書かない。
 2. 読み取りだけの担当を起動し、自分の見立てと推す案は渡さない。
-   不具合の原因は役割`defect-investigation`を使い、入力と返却は`agent-toolkit:delegate/roles/defect-investigation.parent.md`に従う。
+   不具合の原因は役割`defect-investigation`を使い、入力と受領は`agent-toolkit:delegate/roles/defect-investigation.parent.md`に従う。
    それ以外は`start(mode="delegate", model_type="review")`の自由本文で、発話の原文、会話の記録の所在、要求の全文の記録先（managed-temp内の絶対パス。ほかへは書かせない）だけを渡す。
    論点、資料の一覧、除外、推す案は書かず、次を調べて返すよう求める。
    - **要求の全文**: 同じ話題の過去と今回の発話を、省略も言い換えもしない全文で、日付と出所を付けて記録先の1つのファイルに集める。
