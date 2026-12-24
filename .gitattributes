@@ -30,6 +30,7 @@ arid-baseline.json linguist-generated
 /agent-toolkit/agent_toolkit/_testing/test_durations.json linguist-generated
 /agent-toolkit/agent_toolkit/_testing/test_file_seconds.json linguist-generated
 
-# 同梱した第三者の文面は自作の規範・ソースと区別する。
+# 同梱した第三者の文面と、上流との差を小さく保つために取り込んだコードは、自作の規範・ソースと区別する。
 /agent-basics/THIRD-PARTY-NOTICES.md linguist-vendored
 /agent-toolkit/THIRD-PARTY-NOTICES.md linguist-vendored
+/pytools/desktop_commander_mcp/server.py linguist-vendored
