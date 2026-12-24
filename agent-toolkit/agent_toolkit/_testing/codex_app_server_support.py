@@ -26,7 +26,9 @@ class FakeAppServer:
     def events(self, event: str | None = None) -> list[dict[str, Any]]:
         if not self.log_path.exists():
             return []
-        records = [json.loads(line) for line in self.log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        # 偽サーバーが書いている途中の、改行で終わらない行は読まない。 pyfltr: allow-comment(判断の理由)
+        written, _, _ = self.log_path.read_text(encoding="utf-8").rpartition("\n")
+        records = [json.loads(line) for line in written.splitlines() if line.strip()]
         return [record for record in records if event is None or record["event"] == event]
 
     async def complete_turn(self, thread_id: str, turn_id: str) -> None:
