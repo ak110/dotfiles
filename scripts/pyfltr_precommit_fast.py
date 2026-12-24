@@ -42,6 +42,9 @@ _run_stages = stage_runner.run_stages
 
 
 def _scoped(command: str, context: core_.ExecutionBaseContext) -> bool:
+    # ファイル名を受け取らないが、ステージした差分だけを読むため、共有枠を待たせない。  pyfltr: allow-comment
+    if command in pyfltr_precommit._STAGED_LINTERS:
+        return True
     configs = (context.config, *context.subproject_configs.values())
     return command in _SCOPED_CHECKS and all(
         command_setting(config.values, command, "pass-filenames", True) for config in configs
