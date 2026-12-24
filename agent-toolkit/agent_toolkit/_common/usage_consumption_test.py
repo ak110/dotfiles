@@ -22,6 +22,11 @@ def _total(*values: tuple[str, float] | tuple[str, float, float | None], restart
         ((50, 49, 50), 0),
         # 揺れが続いて合計が1%を超えても、回復とはみなさない。  pyfltr: allow-comment
         ((50, 49.3, 48.6, 50, 51), 1),
+        # 揺れの幅が観測した最大の1.0を少し超えても、使用率の全部を消費に数えない。  pyfltr: allow-comment
+        ((10, 8.9, 10, 8.9, 10.5), 0.5),
+        ((60, 55, 60, 61), 1),
+        ((3, 0.5, 3, 4), 1),
+        ((99, 0, 2), 2),
         ((97, 99, 0, 2), 4),
         ((97, 99, 1, 3), 5),
         ((99, 0, 50, 0, 3), 53),
@@ -59,4 +64,4 @@ def test_two_names_of_one_window_count_consumption_and_recovery_once():
 
 
 def test_name_whose_recovery_looks_like_wobble_is_used_again():
-    assert _total(("a", 2), ("b", 1), ("a", 0), ("b", 0), ("b", 1), ("b", 6)) == 6
+    assert _total(("a", 4), ("b", 3), ("a", 0), ("b", 3), ("b", 0), ("b", 1), ("b", 6)) == 6
