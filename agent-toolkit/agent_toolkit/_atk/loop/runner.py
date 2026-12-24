@@ -150,9 +150,8 @@ def published_root(running: pathlib.Path) -> pathlib.Path | None:
 
 
 def _launch_files(plugin_root: pathlib.Path) -> list[pathlib.Path]:
-    if os.name == "nt":
-        return [plugin_root / "scripts" / "atk.cmd"]
-    return [plugin_root / "scripts" / "launch.py", plugin_root / "agent_toolkit" / "atk.py"]
+    names = ["scripts/launch.py", "agent_toolkit/atk.py", *(["scripts/atk.cmd"] if os.name == "nt" else [])]
+    return [plugin_root / name for name in names]
 
 
 def restart_target(running: pathlib.Path, current: str, *, launched_code: bool) -> pathlib.Path | None:
@@ -173,9 +172,11 @@ def restart_argv(plugin_root: pathlib.Path, arguments: list[str]) -> list[str]:
     Windowsの`os.execv`は新しいプロセスを起こして今のプロセスを終えるため、親が残らず、通常のランチャーを使う。
     pyfltr: allow-comment(外部制約)
     """
-    if os.name == "nt":
-        return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(plugin_root / "scripts" / "atk.cmd"), *arguments]
     script = plugin_root / "agent_toolkit" / "atk.py"
+    if os.name == "nt":
+        if plugin_environment.native_launcher() is None:
+            return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(plugin_root / "scripts" / "atk.cmd"), *arguments]
+        return plugin_environment.launch_tool_command(plugin_root, "--prepare-if-missing", str(script), *arguments)
     launch = plugin_root / "scripts" / "launch.py"
     return [str(plugin_environment.base_python()), str(launch), "--prepare-if-missing", str(script), *arguments]
 
