@@ -31,7 +31,7 @@ description: >
 
 対象はローカル指示の一覧から作業ツリーの絶対パスを特定できる個人プロジェクトである。
 届く姉妹プロジェクトへは追従AWIで適用し、巡回対象の姉妹以外には巡回が適用AWIを起こし、巡回外やWI未対応の対象（および明示起動時）には`apply-followup-ledger`を使う。
-他プロジェクトの作業中に`agent-toolkit`や`agent-basics`の問題を見つけたら原本のdotfiles側を直す。
+他プロジェクトの作業中に`agent-toolkit`や`agent-basics`の問題を見つけたら、配布先のファイルではなくdotfilesの`agent-toolkit/`・`agent-basics/`を直す。
 
 | プロジェクト | 一括更新コマンド | リリース運用の対象 |
 | --- | --- | --- |
@@ -175,7 +175,7 @@ dotfilesではmaster宛て全PR（ベース変更を含む）を対象にライ�
 
 ## ドキュメントの構成
 
-`README.md`・`AGENTS.md`・`docs/development/development.md`の章順は`operate-ak110-projects/references/doc-structure.md`にそろえ、`ak110/.github`原本からのコピー文面は一字一句一致させる。
+`README.md`・`AGENTS.md`・`docs/development/development.md`の章順は`operate-ak110-projects/references/doc-structure.md`にそろえ、`ak110/.github`のファイルからコピーした文面は一字一句一致させる。
 探しやすさや保守に影響しない言い回し差だけで波及を広げず、1リポジトリだけの章順変更は避けて「同期の手順」で扱う。
 
 - READMEを配布物へ同梱する製品はリンク切れ防止のためGitHub表示で代用せず展開物から相対リンクを実確認し、CI・Release・Deployバッジは参照形式`ci-url`・`release-url`・`deploy-url`にそろえる。
@@ -184,5 +184,5 @@ dotfilesではmaster宛て全PR（ベース変更を含む）を対象にライ�
   Python配布物は`UV_FROZEN=1`を常時有効、glatasksは`exclude-newer`のみ、開発専用ロックのみのライブラリは脆弱性検知なし、実行ツール・アプリはDependabot alerts有効・自動修正PR無効・定期監査配置とする。
 - `docs/development/`は二重保守を防ぐため一般知識や別定義を再掲せず値変化に強い手順を書く（現在値詳細は設定コメントへ置く）。
   自動ナビで一覧を提供するときは `docs/guide/index.md` を任意とし、置く場合は「利用者向けガイド」、開発側は「開発者向けガイド」とする。
-- コミュニティ共通ファイルは原本リポジトリで管理し、製品別`ACCESSIBILITY.md`は共通文面を複製せず対象面・確認版と環境と日付と結果（要素構造と支援技術実測を区別）・既知障壁と回避・`issues/new/choose`・共通方針リンクを載せる。
+- コミュニティ共通ファイルは`ak110/.github`で編集し、製品別`ACCESSIBILITY.md`は共通文面を複製せず対象面・確認版と環境と日付と結果（要素構造と支援技術実測を区別）・既知障壁と回避・`issues/new/choose`・共通方針リンクを載せる。
   公開リポジトリはPrivate vulnerability reportingを有効化する（非公開smprは公開導線不要）。

@@ -129,7 +129,7 @@ function render(payload, reportFailure = lastReportFailure) {
   };
   const body = document.createDocumentFragment();
   const entries = hostEntries(payload, reportFailure);
-  const notices = element("div", "", "usage-host-notices ui-stack");
+  const notices = element("div", "", "usage-host-notices ui-stack ui-nested");
   notices.dataset.density = "compact";
   for (const entry of entries) {
     if (entry.error) notices.append(element("p", `${hostName(entry.host)}の利用枠を取得できません。${entry.error}`, "secondary-text"));

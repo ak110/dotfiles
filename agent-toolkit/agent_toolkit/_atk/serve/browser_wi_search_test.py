@@ -332,6 +332,9 @@ async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
             f"---\ntype: uwi\nstate: {state}\ntarget_repo: fixture/repo\n---\n\n## 質問\n\n対照\n",
             encoding="utf-8",
         )
+    _entry_path(browser_harness.root, "muted-ordinary.md").write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: fixture/repo\n---\n\n# 対照\n", encoding="utf-8"
+    )
     await page.emulate_media(color_scheme=theme)
     await page.goto(browser_harness.base_url + "/")
     await _open_filters(page)
@@ -346,6 +349,8 @@ async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
       }
     }"""
     active_background = await active.evaluate(effective_background)
+    ordinary = page.get_by_role("row").filter(has=page.locator('.entry-select[data-key="muted-ordinary.md"]'))
+    ordinary_background = await ordinary.evaluate(effective_background)
     await playwright.async_api.expect(muted).to_have_count(2)
     await playwright.async_api.expect(page.get_by_text(re.compile(r"^表示中: \d+件"))).to_have_count(0)
     await playwright.async_api.expect(
@@ -359,7 +364,7 @@ async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
         await playwright.async_api.expect(card).to_have_attribute("data-terminal", "true")
         await playwright.async_api.expect(card.locator(".state-badge")).to_have_text(state)
         resting = await card.evaluate(effective_background)
-        assert resting != active_background
+        assert resting not in {active_background, ordinary_background}
         await card.hover()
         hovered = await card.evaluate(effective_background)
         assert hovered != resting
@@ -403,6 +408,29 @@ async def test_clear_conditions_is_only_available_in_search_even_before_initiali
     await page.locator("#clear-filters-button").click()
     await expect(page.locator("#wi-mode-search")).to_be_checked()
     await expect(page.locator("#clear-filters-button")).to_be_visible()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_an_empty_result_offers_one_clear_button_whether_the_conditions_are_open_or_closed(
+    browser_harness: _BrowserHarness,
+) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(browser_harness.base_url + "/")
+    await _wait_connected(page)
+    buttons = page.get_by_role("button", name="条件をクリア", exact=True)
+    search = page.get_by_label("ワークアイテムを検索", exact=True)
+    await search.fill("一致しない語")
+    await expect(page.locator("#empty-state")).to_be_visible()
+    await expect(page.locator("#wi-filter-options")).to_be_hidden()
+    await expect(buttons).to_have_count(1)
+    await expect(page.locator("#empty-clear-button")).to_be_visible()
+    await page.locator("#wi-mode-search").evaluate("input => input.click()")
+    await expect(page.locator("#wi-filter-options")).to_be_visible()
+    await expect(buttons).to_have_count(1)
+    await buttons.click()
+    await expect(page.locator("#entry-list .entry-select").first).to_be_visible()
+    await expect(page.locator("#clear-filters-button")).to_be_focused()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -502,10 +530,10 @@ async def test_clear_search_preserves_keyboard_position(
         await _tab_to_filters(page)
 
 
-@pytest.mark.parametrize(("width", "height", "filters_open"), [(1366, 900, False), (390, 844, True), (320, 450, False)])
+@pytest.mark.parametrize(("width", "height"), [(1366, 900), (390, 844), (320, 450)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
-    browser_harness: _BrowserHarness, width: int, height: int, filters_open: bool
+    browser_harness: _BrowserHarness, width: int, height: int
 ) -> None:
     page = browser_harness.page
     await page.set_viewport_size({"width": width, "height": height})
@@ -528,8 +556,6 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
         else:
             await route.continue_()
 
-    if filters_open:
-        await _open_filters(page)
     await search.focus()
     for _ in range(28):
         if await button.evaluate("element => element === document.activeElement"):
@@ -747,9 +773,9 @@ async def test_detail_focus_falls_back_after_answer_filter_and_delete(
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
     await page.keyboard.press("Escape")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
-    await playwright.async_api.expect(page.locator("#empty-clear-button")).to_be_focused()
+    await playwright.async_api.expect(page.locator("#clear-filters-button")).to_be_focused()
 
-    await page.locator("#empty-clear-button").click()
+    await page.locator("#clear-filters-button").click()
     awi_row = page.locator('#entry-list .entry-select[data-kind="awi"]').filter(has_text="awi.md")
     await awi_row.click()
     detail = page.locator("#detail-dialog")

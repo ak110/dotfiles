@@ -447,7 +447,10 @@ FINALIZED_TREATMENTS = SETTLED_TREATMENTS - {"done"}
 
 def drop_selection_file(record: dict[str, typing.Any]) -> None:
     if record.pop("selection_file", None) is not None:
-        print(f"{outcome.INFO_PREFIX}{record['lane']}は選定原本で始めたレーンのため、登録の割当のWIで続ける", file=sys.stderr)
+        print(
+            f"{outcome.INFO_PREFIX}{record['lane']}は選定の記録ファイルで始めたレーンのため、登録の割当のWIで続ける",
+            file=sys.stderr,
+        )
 
 
 def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str], *, local_only: bool = True) -> list[str]:

@@ -178,7 +178,7 @@ process.stdout.write(JSON.stringify({remainingRow, emptyState: focused}));
     )
     assert result == {
         "remainingRow": "second.md",
-        "emptyState": "empty-clear-button",
+        "emptyState": "clear-filters-button",
     }
 
 

@@ -157,7 +157,7 @@ START = (
     Argument(
         "handoff_record_only",
         bool,
-        "既存の引き継ぎ記録か会話原本から起動し、会話の全文を生成しない。",
+        "既存の引き継ぎ記録か会話の記録から起動し、会話の全文を生成しない。",
         default=False,
         hidden=True,
         flags=("--handoff-record-only",),

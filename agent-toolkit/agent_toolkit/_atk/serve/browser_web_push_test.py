@@ -338,6 +338,20 @@ async def test_open_page_learns_the_result_of_the_first_item(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_unsubscribing_shows_the_item_left_to_web_push(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _open_page_with_undecided_first_item(notification_browser, tmp_path, monkeypatch, 410) as opened:
+        page, _push, decide, item = opened
+        assert await page.evaluate("window.pageNotices") == []
+        await page.get_by_role("button", name="Web Pushを解除").click()
+        await playwright.async_api.expect(page.get_by_role("button", name="閉じていても通知する")).to_be_visible()
+        decide.set()
+        await page.wait_for_function("window.pageNotices.length > 0")
+        assert await page.evaluate("window.pageNotices") == [item]
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_refusal_is_shown_together_with_another_failure(
     notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -434,7 +448,20 @@ async def test_subscribing_again_in_one_tab_clears_the_refusal_in_the_other(
         await other.goto(page.url)
         for tab in (page, other):
             await playwright.async_api.expect(tab.locator("#operation-notice")).to_contain_text("届きません")
+        await page.evaluate(
+            """() => {
+              const subscribe = PushManager.prototype.subscribe;
+              PushManager.prototype.subscribe = async function (options) {
+                await new Promise(resolve => { window.finishSubscribing = resolve; });
+                return subscribe.call(this, options);
+              };
+            }"""
+        )
         await page.get_by_role("button", name="閉じていても通知する").click()
+        await page.wait_for_function("Boolean(window.finishSubscribing)")
+        await other.evaluate("async () => (await import('/static/wi_push.js')).recheckPush()")
+        await playwright.async_api.expect(other.locator("#operation-notice")).to_be_hidden()
+        await page.evaluate("window.finishSubscribing()")
         await playwright.async_api.expect(page.locator("#operation-notice")).not_to_contain_text("届きません")
-        await playwright.async_api.expect(other.locator("#operation-notice")).to_be_hidden(timeout=15_000)
+        await playwright.async_api.expect(other.get_by_role("button", name="Web Pushを解除")).to_be_visible(timeout=15_000)
         await playwright.async_api.expect(other.get_by_role("button", name="閉じていても通知する")).to_be_hidden()

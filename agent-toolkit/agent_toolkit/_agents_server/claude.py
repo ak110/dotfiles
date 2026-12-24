@@ -85,7 +85,7 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 def _avoid_empty_credits(
     selected: connection_settings.Connection, session: SessionState | None, env: Mapping[str, str]
 ) -> connection_settings.Connection:
-    choices = claude_connection.candidates("delegate", env=env).connections
+    choices = resume_waits.connection_choices("delegate", env=env, payg_mode=config_resolution.PAYG_MODE.get()).connections
     first = next(iter(api_credits.order(choices, _connection_kind, engine="claude")), selected)
     if first.kind == "credits" or session is not None and first.kind in session.claude_connection_failures:
         return selected

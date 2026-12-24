@@ -406,3 +406,19 @@ class TestCoverage:
         _warmup.run()
 
         assert str(repository / "agent-toolkit" / "agent_toolkit" / "agents_server_mcp.py") in _warmed(calls)
+
+
+def test_replaced_steward_does_not_keep_values_of_the_update(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    received: list[dict[str, str]] = []
+    monkeypatch.setattr(_warmup.windows_security, "is_elevated_above_user_processes", lambda: False)
+    monkeypatch.setattr(_warmup.steward, "newest_release", lambda _roots: tmp_path)
+    monkeypatch.setattr(_warmup.plugin_root, "resolve_stable_plugin_root", lambda root: root)
+    monkeypatch.setattr(
+        _warmup.steward, "replace_older", lambda _root, *, environment: received.append(dict(environment)) or False
+    )
+    for name in ("UPDATE_DOTFILES_STAGE_DEADLINE", "DOTFILES_PRUNE_READY_FILE", "CHEZMOI_SOURCE_DIR"):
+        monkeypatch.setenv(name, "1")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid")
+    _warmup._replace_steward([str(tmp_path)])
+    assert received[0]["HTTPS_PROXY"] == "http://proxy.invalid"
+    assert not [name for name in received[0] if name.startswith(("UPDATE_DOTFILES_", "DOTFILES_PRUNE_", "CHEZMOI"))]

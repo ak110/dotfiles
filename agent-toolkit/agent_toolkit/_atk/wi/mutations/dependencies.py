@@ -28,7 +28,7 @@ from agent_toolkit._common.rejection import Check
 
 _BROKEN_ENTRY_NEXT_ACTION = recover_from_failure(
     component="WIの依存関係",
-    evidence="保存原本",
+    evidence="保存されたWIのファイル",
     first_step="`atk wi show {name}`で保存内容を確認する",
     retry="元の内容を保持し、破損を修復してから再試行する",
 )

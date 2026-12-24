@@ -96,7 +96,7 @@ atk lane submit --check-only
 atk agents start --role exec-review -C '<作業ツリー>' \
   --param レビュー基準=WI --param WI記録='<WIのファイル名（複数は「、」区切り）>' \
   --param 開始時のHEAD='<完全OID>' --param 対象HEAD='<完全OID>' \
-  --param 検証結果の返却原本='<検証結果の絶対パス>'
+  --param 検証結果のファイル='<検証結果の絶対パス>'
 atk agents wait
 ```
 

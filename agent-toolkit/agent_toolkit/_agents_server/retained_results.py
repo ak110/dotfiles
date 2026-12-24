@@ -99,7 +99,7 @@ def _read(path: pathlib.Path, *, allow_missing_status: bool = False) -> dict[str
 
 @functools.lru_cache(maxsize=128)
 def _warn_unreadable(message: str) -> None:
-    _LOG.warning("終了結果を読めないため原本を保持した: %s。権限と内容を確認してから再回収する", message)
+    _LOG.warning("終了結果を読めないためファイルを残した: %s。権限と内容を確認してから再回収する", message)
 
 
 def _entries(

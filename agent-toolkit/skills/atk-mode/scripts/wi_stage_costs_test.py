@@ -31,9 +31,9 @@ HEAD_A = "a" * 40
 HEAD_B = "b" * 40
 WI_1 = "20261206-000000-001.md"
 WI_2 = "20261206-000000-002.md"
-FIRST_PROMPT = f"役割: 実行レビュー\n入力:\nレビュー基準: 計画,WI\n対象HEAD: {HEAD_A}\n検証結果の返却原本: /v1.md\nround: 1\n"
+FIRST_PROMPT = f"役割: 実行レビュー\n入力:\nレビュー基準: 計画,WI\n対象HEAD: {HEAD_A}\n検証結果のファイル: /v1.md\nround: 1\n"
 RE_REVIEW = f"再レビューせよ\nround: 2\n対象HEAD: {HEAD_B}"
-CORRECTION = "訂正: round 2の検証結果の返却原本は/v2.mdです"
+CORRECTION = "訂正: round 2の検証結果のファイルは/v2.mdです"
 
 
 def _register(state: pathlib.Path, session_id: str, released: bool = False, **fields: Any) -> None:
@@ -286,6 +286,30 @@ def test_lane_splits_phases_and_maps_turns_to_starting_prompts(
     assert lane["review_reruns"]["unmatched"]["count"] == 2
 
 
+def _adopt(state: pathlib.Path, conversation: str) -> str:
+    columns = {"owner_root": SUPERVISOR, "owner_writer": "root.json", "cwd": "/", "plugin_root": "/"}
+    with agents_db.connect(state) as connection:
+        agent_id = agents_db.adopt(connection, conversation, caller={}, resume={}, row={"turn_seq": 1}, **columns)
+        connection.execute("UPDATE agents SET resume=NULL")
+    return agent_id
+
+
+def test_lane_accepts_the_id_of_the_agent(homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]) -> None:
+    by_conversation = _run(homes, capsys, "lane", "--agents-session-id", SUCCESSOR)
+    agent_id = _adopt(homes["state"], SUCCESSOR)
+    assert _run(homes, capsys, "lane", "--agents-session-id", agent_id, "--agents-session-id", LANE) == by_conversation
+
+
+@pytest.mark.parametrize("unknown", ["a2-00000000-0000-4000-8000-000000000000", "no-such-conversation"])
+def test_lane_fails_for_an_id_without_records(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], unknown: str
+) -> None:
+    paths = ["--state-dir", str(homes["state"]), "--codex-home", str(homes["codex"]), "--claude-home", str(homes["claude"])]
+    assert main(["lane", *paths, "--agents-session-id", LANE, "--agents-session-id", unknown]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and unknown in captured.err
+
+
 def test_registry_prefers_the_record_of_the_runner_agent(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _register(tmp_path, "conversation", label="前の側")
     record = {
@@ -300,9 +324,18 @@ def test_registry_prefers_the_record_of_the_runner_agent(tmp_path: pathlib.Path,
     assert (session.engine, session.label, session.launcher, session.prompts) == ("claude", "続き", "lane", ["依頼"])
 
 
-def test_review_reruns_separate_repeats_rotations_and_required_starts() -> None:
+def test_turn_inputs_replace_a_former_name_with_the_current_one() -> None:
+    turns = records._turn_inputs(  # noqa: SLF001
+        ["検証結果の返却原本: /v1.md\nround: 1", "round: 2", "検証結果のファイル: /v3.md\nround: 3"]
+    )
+    assert [turn.get("検証結果の返却原本") for turn in turns] == ["/v1.md", "/v1.md", None]
+    assert turns[2]["検証結果のファイル"] == "/v3.md"
+
+
+@pytest.mark.parametrize("name", ["検証結果の返却原本", "検証結果のファイル"])
+def test_review_reruns_separate_repeats_rotations_and_required_starts(name: str) -> None:
     def start(session: str, turn: int, head: str, premise: str = "/v1.md", **extra: str) -> dict[str, Any]:
-        inputs = {"対象HEAD": head, "検証結果の返却原本": premise, **extra}
+        inputs = {"対象HEAD": head, name: premise, **extra}
         tokens = {"input_tokens": 10, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
         return {"lane": "L", "role": "exec-review", "session_id": session, "turn": turn, "inputs": inputs, "tokens": tokens}
 
@@ -328,10 +361,7 @@ def test_period_counts_launcher_sessions_modes_and_orchestrator_wakes(
     homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], runner: bool
 ) -> None:
     if runner:
-        columns = {"owner_root": SUPERVISOR, "owner_writer": "root.json", "cwd": "/", "plugin_root": "/"}
-        with agents_db.connect(homes["state"]) as connection:
-            agent_id = agents_db.adopt(connection, ORCHESTRATOR, caller={}, resume={}, row={"turn_seq": 1}, **columns)
-            connection.execute("UPDATE agents SET resume=NULL")
+        agent_id = _adopt(homes["state"], ORCHESTRATOR)
         path = homes["state"] / "process-loop" / "supervisor" / "state.json"
         path.write_text(path.read_text(encoding="utf-8").replace(ORCHESTRATOR, agent_id), encoding="utf-8")
     result = _run(homes, capsys, "period", "--since", "2026-12-05T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")

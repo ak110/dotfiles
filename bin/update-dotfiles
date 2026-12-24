@@ -76,6 +76,8 @@ run_exit=0
     finish_bootstrap_handoff
     if [[ ("$run_exit" == 0 || -e "$prune_ready") && "$help_requested" == 0 && "${1:-}" != "logs" ]]; then
         prune_exit=0
+        # 会話のシェルに残った配布物の版と、作業ツリーの版を混ぜて読ませない。整理は、ユーザーのシェルにあった`PYTHONPATH`も使わない。
+        unset PYTHONPATH
         DOTFILES_PRUNE_READY_FILE="$prune_ready" "$HOME/.local/bin/dotfiles-post-apply" --prune-only-if-minimal "$@" ||
             prune_exit=$?
         if [[ "$run_exit" == 0 ]]; then

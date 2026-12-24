@@ -392,7 +392,7 @@ def main(
                 return _print_error(
                     f"対象記録を読み込めない: {transcript_path}（{failure.reason}）",
                     next_action=(
-                        f"`--transcript`の対象の{failure.line}行目のUTF-8とJSONを、原本を変更せず読取専用で確かめる。"
+                        f"`--transcript`の対象の{failure.line}行目のUTF-8とJSONを、会話の記録を変更せず読取専用で確かめる。"
                         "正常部分だけを調査する場合は--allow-partial-recordsを付け、欠測位置とpartialを確認する。"
                         "完全な記録が必要な調査は、欠測範囲を未確認として保持する"
                     ),

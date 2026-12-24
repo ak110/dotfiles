@@ -169,3 +169,17 @@ async def test_changing_the_keep_box_while_sending_does_not_change_the_sent_mess
             await expect(result).to_contain_text(release)
         else:
             await expect(result).not_to_contain_text(release)
+
+
+@pytest.mark.parametrize("running", [True, False])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_stopped_supervisor_is_told_to_deliver_after_the_next_start(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, running: bool
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=running)
+    _steady_status(monkeypatch)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await _open(page, port)
+        await expect(page.locator("#process-loop-status-summary")).to_contain_text("稼働中" if running else "停止")
+        await expect(page.locator("#process-loop-tell-stopped")).to_be_visible(visible=not running)
