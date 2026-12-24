@@ -78,6 +78,9 @@ def test_unknown_does_not_blame_the_change(calls: list[str], monkeypatch: pytest
         ("agent-toolkit/hooks/a.ts", False, 1, verify.UNKNOWN),
         ("agent-toolkit/hooks/a.tsx", True, 1, verify.FAILED),
         ("agent-toolkit/hooks/a.ts", True, 0, verify.PASSED),
+        ("agent-toolkit/agent_toolkit/_common/output-policy.ts", False, 1, verify.UNKNOWN),
+        ("agent-toolkit/agent_toolkit/_common/output-policy.ts", True, 1, verify.FAILED),
+        ("scripts/check_function_hooks_types.py", True, 1, verify.FAILED),
     ],
 )
 def test_missing_hook_types_do_not_blame_the_change(

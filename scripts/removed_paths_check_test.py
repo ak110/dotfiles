@@ -43,7 +43,7 @@ def test_renamed_file_with_a_prefix_is_not_a_reference_to_the_old_name(tmp_path:
         tmp_path,
         {"pkg/queue.py": "x = 1\n"},
         {"pkg/queue.py": None, "pkg/lane_queue.py": "x = 1\n"},
-        {"note.md": "`pkg/lane_queue.py`を読む\n", "stale.md": "`queue.py`を読む\n"},
+        {"note.md": "`pkg/lane_queue.py`を読む\n", "stale.md": "旧いqueue.pyを読む\n"},
     )
     assert removed_paths_check.references(repo, target) == {"pkg/queue.py": ["stale.md:1"]}
 

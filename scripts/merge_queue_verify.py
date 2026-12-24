@@ -52,7 +52,9 @@ def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
 
     pyfltr: allow-comment
     """
-    if not any(path.startswith("agent-toolkit/hooks/") and path.endswith((".ts", ".tsx")) for path in changed):
+    # hooksは`_common`の.tsも読み込むため、hooks/の外の変更も対象にする。  pyfltr: allow-comment
+    checked = [path for path in changed if path.startswith("agent-toolkit/") and path.endswith((".ts", ".tsx"))]
+    if not checked and "scripts/check_function_hooks_types.py" not in changed:
         return PASSED
     if not check_function_hooks_types.worktree_definitions(root):
         found, version = check_function_hooks_types._bundled_types()
