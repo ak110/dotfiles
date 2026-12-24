@@ -26,7 +26,6 @@
 *.lock linguist-generated
 aube-lock.yaml linguist-generated
 arid-baseline.json linguist-generated
-/.pyfltr-comment-baseline.json linguist-generated
 /agent-toolkit/agent_toolkit/_testing/test_durations.json linguist-generated
 /agent-toolkit/agent_toolkit/_testing/test_file_seconds.json linguist-generated
 

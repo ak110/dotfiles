@@ -37,20 +37,18 @@ _TESTS = {
     "text.py": "def shout(s):\n    return s.upper()\n",
     "calc_test.py": "import calc\n\n\ndef test_add():\n    assert calc.add(1, 2) == 3\n",
     "text_test.py": "import text\n\n\ndef test_shout():\n    assert text.shout('a') == 'A'\n",
-    # 環境変数を明示した子のPythonは、testscopeの記録が届かない。  pyfltr: allow-comment
+    # 環境変数を明示した子のPythonは、testscopeの記録が届かない。 pyfltr: allow-comment(外部制約)
     "spawn_test.py": (
         "import os\nimport subprocess\nimport sys\n\n\ndef test_child():\n"
         "    env = {'PATH': os.environ['PATH'], 'PYTHONPATH': os.path.dirname(__file__)}\n"
         "    code = \"import sys, text; sys.exit(text.shout('a') != 'A')\"\n"
         "    subprocess.run([sys.executable, '-c', code], env=env, check=True)\n"
     ),
-    # 試験がshutil.whichを差し替えても、記録は試験を壊さずに子を数える。  pyfltr: allow-comment
     "patched_test.py": (
         "import shutil\nimport subprocess\n\n\ndef test_patched_which(monkeypatch):\n"
         "    monkeypatch.setattr(shutil, 'which', lambda command: command)\n"
         "    subprocess.run(['true'], check=True)\n"
     ),
-    # 環境変数を引き継いだ同じ仮想環境のPythonとGitの子は、境界に数えない。  pyfltr: allow-comment
     "traced_test.py": (
         "import subprocess\nimport sys\n\n\ndef test_inherited_child():\n"
         "    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n\n\n"
@@ -60,7 +58,6 @@ _TESTS = {
         "    subprocess.run([sys.executable, '-c', code], check=True)\n"
     ),
 }
-# 計測を確かめられない子（隔離オプション、spawn）だけが実行するコードと、実行ビットを検査する試験。  pyfltr: allow-comment
 _UNCONFIRMED_TESTS = {
     "child_only.py": "def ok():\n    return True\n",
     "isolated_test.py": (
@@ -69,7 +66,8 @@ _UNCONFIRMED_TESTS = {
         "import child_only; sys.exit(not child_only.ok())'\n"
         "    subprocess.run([sys.executable, '-I', '-S', '-c', code], check=True)\n"
     ),
-    # 結果を返した後に止められたspawnの子は、終了時の記録を残さない（Pool.terminateと同じ）。  pyfltr: allow-comment
+    # 結果を返した後に止められたspawnの子は、終了時の記録を残さない（Pool.terminateと同じ）。
+    # pyfltr: allow-comment(外部制約)
     "spawned_test.py": (
         "import multiprocessing\nimport time\n\n\ndef _child(results):\n    import child_only\n\n"
         "    results.put(child_only.ok())\n    time.sleep(60)\n\n\n"
@@ -78,7 +76,6 @@ _UNCONFIRMED_TESTS = {
         "    try:\n        assert results.get(timeout=30)\n"
         "    finally:\n        process.terminate()\n        process.join(30)\n"
     ),
-    # 記録するラッパーと孫が記録の数を埋めても、記録しない子自身のPIDの記録が無ければ境界に残す。  pyfltr: allow-comment
     "wrapped_test.py": (
         "import os\nimport subprocess\nimport sys\n\n"
         "_CHILD = f'import sys; sys.path.insert(0, {os.path.dirname(os.path.abspath(__file__))!r}); import child_only'\n"
@@ -94,7 +91,6 @@ _UNCONFIRMED_TESTS = {
         "    assert killed.stdout.strip() == 'True'\n"
         "    subprocess.run([sys.executable, '-c', _WRAPPER], check=True)\n"
     ),
-    # 記録する子が隔離オプションで起動した孫は、記録を残さない。  pyfltr: allow-comment
     "grandchild_test.py": (
         "import os\nimport subprocess\nimport sys\n\n\ndef test_isolated_grandchild():\n"
         "    code = f'import sys; sys.path.insert(0, {os.path.dirname(os.path.abspath(__file__))!r}); "
@@ -172,7 +168,6 @@ def _recorded(tmp_path: pathlib.Path) -> pathlib.Path:
 
 
 def _forget_module_import(root: pathlib.Path, test_file: str) -> None:
-    """試験ファイルのimportを試験へ帰属できなかった記録の形にする。  pyfltr: allow-comment"""
     path = root / ".testscope" / "map.json"
     mapping = json.loads(path.read_text(encoding="utf-8"))
     dropped = {index for index, dep in enumerate(mapping["deps"]) if dep == f"f:{test_file}::<module>"}
@@ -215,7 +210,6 @@ def test_records_only_tests_that_start_untraced_children(recorded: pathlib.Path)
 
 @pytest.mark.timeout(60)
 def test_change_run_only_by_an_untraced_child_selects_its_test(recorded: pathlib.Path) -> None:
-    """記録の届かない子だけが実行したコードの変更でも、その子を起動した試験を選ぶ。  pyfltr: allow-comment"""
     (recorded / "text.py").write_text("def shout(s):\n    return s.lower()\n", encoding="utf-8")
     mapping = json.loads((recorded / ".testscope" / "map.json").read_text(encoding="utf-8"))
     spawn_deps = {mapping["deps"][i] for i in mapping["tests"]["spawn_test.py::test_child"]}
@@ -251,7 +245,6 @@ def test_new_parameter_in_unchanged_file_is_selected(recorded: pathlib.Path) -> 
 
 @pytest.mark.timeout(60)
 def test_shard_selects_its_own_nodes_and_nodes_moved_into_it(tmp_path: pathlib.Path) -> None:
-    """分割の選定は自分の分割のnodeだけを出し、他の分割で記録したnodeが移ってきたら選ぶ。  pyfltr: allow-comment"""
     root = init_repository(tmp_path / "repo", files=_files(), commit_message="init")
     _record(root, "--test-shard=1/2")
     recorded = set(json.loads((root / ".testscope" / "map.json").read_text(encoding="utf-8"))["tests"])
@@ -289,7 +282,6 @@ def _with_ledger(tmp_path: pathlib.Path, ledger: Mapping[str, object]) -> pathli
 
 @pytest.mark.timeout(60)
 def test_document_owned_by_a_golden_path_selects_that_paths_tests(tmp_path: pathlib.Path) -> None:
-    """importの依存では選ばれない文書の変更でも、一覧の持ち主のglobに当たった経路の試験を選ぶ。  pyfltr: allow-comment"""
     root = _with_ledger(tmp_path, _LEDGER)
     (root / "guide" / "calc.md").write_text("# calc changed\n", encoding="utf-8")
 
@@ -329,11 +321,8 @@ def test_unchanged_tree_selects_nothing(recorded: pathlib.Path) -> None:
 
 
 @pytest.mark.timeout(60)
-@pytest.mark.parametrize(
-    "relative", [".pyfltr-comment-baseline.json", "agent-toolkit/agent_toolkit/_testing/test_durations.json"]
-)
-def test_generated_files_that_no_test_reads_do_not_request_a_full_run(recorded: pathlib.Path, relative: str) -> None:
-    path = recorded / relative
+def test_generated_file_that_no_test_reads_does_not_request_a_full_run(recorded: pathlib.Path) -> None:
+    path = recorded / "agent-toolkit/agent_toolkit/_testing/test_durations.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("{}\n", encoding="utf-8")
 
@@ -401,7 +390,6 @@ def test_missing_record_requests_a_full_run(recorded: pathlib.Path, record: str)
 
 @pytest.mark.timeout(60)
 def test_boundary_of_another_record_version_requests_a_full_run(recorded: pathlib.Path) -> None:
-    """子孫をたどらない旧方式の境界の記録（試験の配列）が復元されたら、全件の記録に戻す。  pyfltr: allow-comment"""
     (recorded / ".testscope" / "boundary.json").write_text(json.dumps(["spawn_test.py::test_child"]), encoding="utf-8")
 
     assert _select(recorded)[:2] == (3, [])
@@ -440,7 +428,6 @@ def _run_ci_step(
 def test_ci_step_records_then_fails_when_a_test_added_to_a_recorded_file_fails(
     tmp_path: pathlib.Path, job: str, prefix: str, shards: list[str], failing: bool
 ) -> None:
-    """CIのstepが分割ごとに記録を作り、次のpushで既存ファイルへ足した試験をどれかの分割で実行する。  pyfltr: allow-comment"""
     target = f"{prefix}text_test.py"
     runs: list[subprocess.CompletedProcess[str]] = []
     for index, shard in enumerate(shards):
@@ -467,7 +454,6 @@ def test_ci_step_records_then_fails_when_a_test_added_to_a_recorded_file_fails(
 def test_ci_step_on_develop_records_every_test_even_with_a_previous_record(
     tmp_path: pathlib.Path, job: str, prefix: str
 ) -> None:
-    """developのpushのstepは前の記録があっても選定せずに全件を記録し、成果物の保存だけを求める。  pyfltr: allow-comment"""
     root = init_repository(tmp_path / "repo", files=_files(prefix), commit_message="init")
     first = _run_ci_step(root, tmp_path, job, "1/1")
     assert first.returncode == 0, first.stdout + first.stderr
@@ -486,7 +472,6 @@ def test_ci_step_on_develop_records_every_test_even_with_a_previous_record(
 
 @pytest.mark.timeout(60)
 def test_records_children_whose_measurement_is_not_confirmed(tmp_path: pathlib.Path) -> None:
-    """記録を残さなかった子（隔離オプション、spawn、ラッパーと孫の隣の子）の試験を境界に残す。  pyfltr: allow-comment"""
     root = _repository_with_unconfirmed_children(tmp_path / "repo")
     _record(root)
 
@@ -507,7 +492,6 @@ def test_records_children_whose_measurement_is_not_confirmed(tmp_path: pathlib.P
 def test_ci_step_fails_when_a_change_reaches_only_what_the_record_cannot_see(
     tmp_path: pathlib.Path, change: str, failed: list[str]
 ) -> None:
-    """計測を確かめられない子だけが実行するコードの変更と、実行ビットだけの変更でCIが失敗する。  pyfltr: allow-comment"""
     root = _repository_with_unconfirmed_children(tmp_path / "repo")
     recording = _run_ci_step(root, tmp_path, "pytest-root", "1/1")
     assert recording.returncode == 0, recording.stdout + recording.stderr
@@ -526,7 +510,6 @@ def test_ci_step_fails_when_a_change_reaches_only_what_the_record_cannot_see(
 
 @pytest.mark.timeout(120)
 def test_ci_step_fails_when_a_selected_golden_path_test_is_skipped(tmp_path: pathlib.Path) -> None:
-    """CIのstepは、持ち主の変更で選んだ経路の試験がskipされたら、経路の識別子を示して失敗する。  pyfltr: allow-comment"""
     ledger = {"paths": {"calc": {"owners": ["guide/calc.md"], "tests": ["calc_test.py::test_add"]}}}
     extra = {"scripts/golden_paths.json": json.dumps(ledger), "guide/calc.md": "# calc\n"}
     root = init_repository(tmp_path / "repo", files={**_files(), **extra}, commit_message="init")

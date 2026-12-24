@@ -1,4 +1,4 @@
-"""CIのpytestで、testscopeの依存の記録から今回の変更が影響する試験を選ぶ。  pyfltr: allow-comment
+"""CIのpytestで、testscopeの依存の記録から今回の変更が影響する試験を選ぶ。
 
 作業ツリーの内容を`.testscope/map.json`の記録時の内容と比べ、影響する試験のnode IDを標準出力へ1行に1件ずつ出す。
 出力はpytestの引数ファイル（`pytest @FILE`）として渡せる。分割の全nodeを引数へ並べると1MBを超えるため、ファイルで渡す。
@@ -30,23 +30,18 @@ from testscope import selection
 FULL_RUN_EXIT = 3
 GOLDEN_MISSING_EXIT = 1
 _UNSCOPED_NAMES = frozenset({"conftest.py", ".gitignore"})
-# 試験の外（静的検査、分割の配分）だけが読み、合否を変えない生成物。変更されても全件へ戻さない。  pyfltr: allow-comment
-# 重要経路の一覧の変更は、全経路の試験を加える選定（golden_paths）が扱う。  pyfltr: allow-comment
 _RESULT_NEUTRAL = frozenset(
     {
-        ".pyfltr-comment-baseline.json",
         "agent-toolkit/agent_toolkit/_testing/test_durations.json",
         "agent-toolkit/agent_toolkit/_testing/test_file_seconds.json",
         golden_paths.LEDGER_PATH,
     }
 )
-# atk serveの静的資産はNodeやブラウザの子プロセス（boundary.json）か、import時のassets.py経由で読まれる。  pyfltr: allow-comment
 _SERVE_STATIC_PREFIX = "agent-toolkit/agent_toolkit/_atk/serve/static/"
 _SERVE_ASSETS_PATH = "agent-toolkit/agent_toolkit/_atk/serve/assets.py"
 
 
 def select_nodes(root: pathlib.Path, targets: list[str], shard: str | None) -> tuple[list[str] | None, str]:
-    """影響する試験のnode IDと選定の説明を返す。全件が必要なときはnodeの代わりにNoneを返す。  pyfltr: allow-comment"""
     mapping = selection.load_map(str(root))
     if mapping is None or mapping.get("_from"):
         return None, "依存の記録が無い"
@@ -101,7 +96,7 @@ def select_nodes(root: pathlib.Path, targets: list[str], shard: str | None) -> t
 
 
 class GoldenPathError(Exception):
-    """一覧を読めないか、選んだ重要経路の試験を収集できない。  pyfltr: allow-comment"""
+    pass
 
 
 def _golden_nodes(

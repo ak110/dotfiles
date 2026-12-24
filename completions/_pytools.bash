@@ -1,9 +1,5 @@
-# 自動生成ファイル。scripts/gen_completions.py が出力する。手編集禁止。
-# 再生成: `uv run --frozen python scripts/sync_generated_files.py`
-#
-# argcomplete対応の`pytools`系コマンドにbash補完を提供する。
-# 補完起動時に`_ARGCOMPLETE=1`等の環境変数を渡してコマンド本体を再起動し、
-# argcomplete側で候補を生成・出力する。
+# 自動生成ファイル。`scripts/gen_completions.py`を直し、`uv run --frozen python scripts/sync_generated_files.py`で作り直す。
+# 手編集禁止。 pyfltr: allow-comment(連動先)
 
 _python_argcomplete_run() {
     if [[ "$OSTYPE" == msys* || "$OSTYPE" == cygwin* ]]; then

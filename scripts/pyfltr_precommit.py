@@ -1,4 +1,4 @@
-"""commitの軽量な静的検査と、初回実行レビュー前の静的検査を扱う。pyfltr: allow-comment"""
+"""commitの軽量な静的検査と、初回実行レビュー前の静的検査を扱う。"""
 
 import argparse
 import contextlib
@@ -17,23 +17,20 @@ lazy import _pyfltr_precommit_listing as listing
 lazy import _pyfltr_precommit_rerun as rerun
 lazy import _pyfltr_precommit_selection as selection
 lazy import _pyfltr_precommit_static as static_record
+lazy import check_comments
 lazy from agent_toolkit._common import delegated_session, inherited_venv, process_tree
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._testing import pytest_timeout_floor
 lazy from pyfltr.command import execution_slot, targets
-lazy from pyfltr.comment_check import cli as comment_cli
 lazy from pyfltr.config.config import Config, load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
 _COLLECT_TIMEOUT_SECONDS = 600
-# pyfltrの結果キャッシュはtextlintの規則パッケージの更新をキーに含まないため、commit時は使わない。  pyfltr: allow-comment
+# pyfltrの結果キャッシュはtextlintの規則パッケージの更新をキーに含まないため、commit時は使わない。
+# pyfltr: allow-comment(外部制約)
 FAST_ARGUMENTS = ("run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--no-cache", "--")
-# 既定の-mで外れる印のうち、変わった試験にあれば統合時に実行する印の式。  pyfltr: allow-comment
-# live_agentsは実backendを使うため除く。  pyfltr: allow-comment
 _MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
-# 候補のCIが`browser`・`perf_controls`の印の試験を実行する場所。ほかの場所の試験はどのjobも実行しない。  pyfltr: allow-comment
 _CI_MARKED_TESTS = ("agent-toolkit/agent_toolkit/_atk/serve/", "agent-toolkit/agent_toolkit/perf_regression_controls_test.py")
-# 変更していないファイルとの関係（重複、呼び出し元の型）を見るため、作業ツリー全体へかける検査。  pyfltr: allow-comment
 _WHOLE_TREE_LINTERS = ("arid", "ty")
 WHOLE_TREE_ENV = "DOTFILES_PYFLTR_WHOLE_TREE"
 _FAST_ENTRY = str(pathlib.Path(__file__).with_name("pyfltr_precommit_fast.py"))
@@ -93,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(Check.MISTAKE.explain("--comment-checkには対象パスだけを指定する"))
         config = load_config()
         files = [file for file in args.files if targets.excluded(pathlib.Path(file), config) is None]
-        return comment_cli.main(["--", *files]) if files else 0
+        return check_comments.main(["--", *files]) if files else 0
     base = args.review_static or args.integration
     if sum(value is not None for value in (args.static_record, args.review_static, args.integration)) > 1:
         parser.error(Check.MISTAKE.explain("検証方法を同時に指定できない"))
@@ -155,7 +152,6 @@ def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
 
 def _run_fast(files: list[str], *, env: dict[str, str] | None = None) -> int:
     entry = pathlib.Path(__file__).with_name("pyfltr_precommit_fast.py")
-    # fastサブコマンドは形式検証記録を全件照合する。ここでは軽量コマンドの選定だけを使う。  # pyfltr: allow-comment
     return subprocess.run(
         [sys.executable, str(entry), *FAST_ARGUMENTS, *files],
         env=env,
@@ -229,8 +225,6 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     deleted = False
     lint_paths = paths
     if tests:
-        # lintはimportで選ぶ試験まで広げ、pytestは変わった試験と常時対象に限る。  pyfltr: allow-comment
-        # importで選ぶ試験はpush後のCIが実行する。  pyfltr: allow-comment
         selected = selection.importing_tests(root, commit)
         lint_paths = [*paths, *(path for path in selected if path not in paths)]
     else:
@@ -269,9 +263,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     changed_tests += [path for path in selection.screen_script_tests(root, paths) if path not in changed_tests]
     print(f"{rerun.INPUTS_LINE}{rerun.inputs_identity()}", flush=True)
     narrowed = rerun.narrowed_tests(root, os.environ.get(rerun.PREVIOUS_RECORD_ENV), label=label)
-    # lintとpytestで共有実行枠を待ち直さないよう枠を1回取る。子のpyfltrは祖先の枠を引き継ぐ。  pyfltr: allow-comment
     with _integration_slot(label):
-        # 短いlintを先に実行し、失敗したら長いpytestを始めない。  pyfltr: allow-comment
         same_head = narrowed is not None and rerun.previous_head() == rerun.head(root)
         others = [name for name in config.commands if name != "pytest"]
         if same_head:
@@ -287,7 +279,6 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         targets = changed_tests if narrowed is None else narrowed.targets
         if code := _run_tests(root, executable, others, targets, patterns, label=label):
             return code
-        # 前回がpytestの段で落ちたか、HEADが進んだ時は、印付きの試験は絞らずに選ぶ。  pyfltr: allow-comment
         marked_tests = [
             *changed_tests,
             *(path for path in selection.screen_browser_tests(root, paths) if path not in changed_tests),
@@ -304,9 +295,7 @@ def _integration_slot(label: str) -> contextlib.AbstractContextManager[object]:
 
 
 def _run_tests_outside_ci(root: pathlib.Path, executable: str, paths: list[str], *, label: str) -> int:
-    """候補のCIに成功したHEADで、変わった試験のうちCIが実行しない印付きの試験だけを実行する。  pyfltr: allow-comment"""
     outside = [path for path in paths if not pathlib.Path(path).relative_to(root).as_posix().startswith(_CI_MARKED_TESTS)]
-    # 印の名前を本文に含むだけの試験の変更で共有枠を待たないよう、該当する試験がある時だけ枠を取る。  pyfltr: allow-comment
     if not (targets := _marked_tests(root, outside, label=label)):
         return 1 if targets is None else 0
     others = [name for name in load_config(config_dir=root).commands if name != "pytest"]
@@ -317,11 +306,8 @@ def _run_tests_outside_ci(root: pathlib.Path, executable: str, paths: list[str],
 def _run_review_static(
     root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], config: Config, *, label: str
 ) -> int:
-    """変更ファイルのlintに加え、リポジトリ全体の型検査・重複検査と横断の不変条件の試験を、担当の選択によらず実行する。
-
-    変更ファイルだけの型検査・重複検査は呼び出し側の不整合や変更していないファイルとの重複を拾えず、横断の試験は変更名から
-    選ばれないため、push後のCIで初めて落ちていた。統合時検証と同じ常時対象の試験と全体の検査を、初回の実行レビューの前へ前倒しする。
-    pyfltr: allow-comment
+    """変更ファイルだけの型検査・重複検査は呼び出し側の不整合や変更していないファイルとの重複を拾えず、横断の試験は変更
+    名から選ばれないため、push後のCIで初めて落ちていた。 pyfltr: allow-comment(判断の理由)
     """
     with execution_slot.hold(label=label, on_wait=functools.partial(_notify_slot_wait, label)):
         if paths and (lint := _run_pyfltr(root, executable, [*excluded, *_WHOLE_TREE_LINTERS], paths)):
@@ -338,14 +324,13 @@ def _run_review_static(
 
 
 def _run_whole_tree_linters(root: pathlib.Path, executable: str, config: Config) -> int:
-    """`_WHOLE_TREE_LINTERS`だけを作業ツリー全体へかける。
-
-    aridは渡されたファイルの間でしか重複を比べず、tyは渡されたファイルだけを検査する。
-    変更ファイルに絞ると、変更していないファイルとの重複や呼び出し元の型の不整合をpush後のCIで初めて見つけるため、全体へかける。
-    pyfltr: allow-comment
+    """aridは渡されたファイルの間でしか重複を比べず、tyは渡されたファイルだけを検査する。
+    変更ファイルに絞ると、変更していないファイルとの重複や呼び出し元の型の不整合をpush後のCIで初めて見つけるため、全
+    体へかける。 pyfltr: allow-comment(判断の理由)
     """
     excluded = [name for name in config.commands if name not in _WHOLE_TREE_LINTERS]
-    # パスの判定はos.pathで行う。os.nameを差し替えた試験でpathlibがWindows用のパスになるため。  pyfltr: allow-comment
+    # パスの判定はos.pathで行う。os.nameを差し替えた試験でpathlibがWindows用のパスになるため。
+    # pyfltr: allow-comment(判断の理由)
     if os.name == "nt" and os.path.isfile(executable):  # noqa: PTH113
         return _run_pyfltr(
             root,
@@ -364,9 +349,7 @@ def _run_tests(
     env = _integration_test_environment()
     always = [path for path in _always_tests(root, patterns) if path not in paths]
     if always and _collected_files(root, always, []):
-        # 常時対象の試験が1件でも選ばれればpytestは終了5にならない。  pyfltr: allow-comment
-        # マーカー除外の判定を省き、常時対象をpyfltrに加えさせる。  pyfltr: allow-comment
-        # 対象が空ならpyfltrは全体を対象にするため、常時対象を明示する。  pyfltr: allow-comment
+        # 対象が空ならpyfltrは全体を対象にするため、常時対象を明示する。 pyfltr: allow-comment(外部制約)
         if not paths:
             return _run_pyfltr(root, executable, excluded, always, env=env)
         return _run_pyfltr(root, executable, excluded, paths, env=env, always_targets=True)
@@ -386,26 +369,16 @@ def _run_tests(
 
 
 def _run_marked_tests(root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], *, label: str) -> int:
-    """既定の`-m`で外れる`browser`・`perf_controls`の試験を、変わった試験にあれば印を含めて実行する。
-
-    importで選ぶ試験の画面試験・性能の試験は、developへのpush後のCIの`browser-e2e`と`perf_controls`が実行する。
-    `live_agents`は実backendを使うため実行しない。
-    pyfltr: allow-comment
-    """
     if not (targets := _marked_tests(root, paths, label=label)):
         return 1 if targets is None else 0
     return _launch_marked_tests(root, executable, excluded, targets, label=label)
 
 
 def _marked_tests(root: pathlib.Path, paths: list[str], *, label: str) -> list[str] | None:
-    """`browser`・`perf_controls`の印の試験を持つファイルを返す。収集に失敗したらNoneを返す。  pyfltr: allow-comment"""
-    # 印の名前を本文に含まないファイルは収集しない（収集の所要を、印を持ちうるファイルに限る）。  pyfltr: allow-comment
     tests = [path for path in paths if path.endswith("_test.py") and _mentions_marks(pathlib.Path(path))]
     if not tests:
         return []
-    # 式は収集と実行の両方に使い、実backendの試験を実行しない。  pyfltr: allow-comment
     collected = _collected_files(root, tests, [f"-m={_MARKED_EXPRESSION}"])
-    # 収集の失敗（時間切れ・異常終了）は該当なしと区別し、統合時検証の失敗とする。  pyfltr: allow-comment
     if collected is None:
         print(f"{label}: 既定で外れる印（{_MARKED_EXPRESSION}）の試験を収集できなかった: {', '.join(tests)}", file=sys.stderr)
         return None
@@ -421,12 +394,9 @@ def _launch_marked_tests(root: pathlib.Path, executable: str, excluded: list[str
 
 
 def _network_isolation_prefix() -> list[str]:
-    """画面試験を、ホストのリンク・アドレスの変化が届かないloだけのネットワーク名前空間で起動する前置きを返す。
-
-    Chromiumはホストのネットワークの変化を検知すると読み込み中の要求を`net::ERR_NETWORK_CHANGED`で打ち切る。
-    同じホストで他の作業のコンテナがブリッジやvethを増減させると、画面のモジュールの取得が打ち切られて画面が初期化されない。
-    名前空間を作れない環境（Linux以外、非特権のユーザー名前空間が無効）では空を返し、今までどおり起動する。
-    pyfltr: allow-comment
+    """Chromiumはホストのネットワークの変化を検知すると読み込み中の要求を`net::ERR_NETWORK_CHANGED`で打ち切る。
+    同じホストで他の作業のコンテナがブリッジやvethを増減させると、画面のモジュールの取得が打ち切られて画面が
+    初期化されない。 pyfltr: allow-comment(外部制約)
     """
     if not sys.platform.startswith("linux"):
         return []
