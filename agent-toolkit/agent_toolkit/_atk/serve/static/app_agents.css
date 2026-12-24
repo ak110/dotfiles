@@ -23,7 +23,7 @@
   grid-area: metrics;
   align-items: stretch;
   justify-content: end;
-  color: var(--color-secondary-text);
+  color: var(--color-hint-text);
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
@@ -74,7 +74,7 @@ body[data-screen="agents"] .screen > main { scrollbar-gutter: auto; }
   overflow-wrap: anywhere;
 }
 .agent-row[data-depth="0"] .agent-name { font-weight: var(--weight-label); }
-.agent-engine { color: var(--color-secondary-text); font-weight: normal; }
+.agent-engine { color: var(--color-hint-text); font-weight: normal; }
 .agent-list > .list-row:last-child { border-block-end: 0; }
 .agent-metrics > :empty { display: none; }
 @container agents (inline-size >= 42rem) {

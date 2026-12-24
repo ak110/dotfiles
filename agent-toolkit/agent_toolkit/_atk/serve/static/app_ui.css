@@ -217,6 +217,10 @@
   }
   /* 本文の上の操作の帯。 pyfltr: allow-comment */
   .ui-toolbar { padding-block: var(--space-2); }
+  /* 操作の帯に複数の群（検索・移動・表示の切り替え）を並べる時は、群の間を群の中より広く空ける。 pyfltr: allow-comment */
+  @media (width > 48rem) {
+    .ui-toolbar.ui-split { column-gap: var(--space-4); }
+  }
   /* pyfltr: allow-comment 狭い幅で折り返した後ろの操作を、行末ではなく行頭から並べる（ui-split）。 */
   @media (width <= 48rem) {
     .ui-split[data-narrow-start] > :last-child { margin-inline-start: 0; }
@@ -224,12 +228,13 @@
   /* 開閉する一覧の行。見出しの行（summary）と開いた中身（ui-disclosure-row-body）の余白を持ち、 pyfltr: allow-comment
      中身は見出しの開閉の印の後ろから字下げする。狭い幅で見出しの2行目に回る値（ui-disclosure-row-line）も同じだけ字下げする。 */
   .ui-disclosure-row > summary { gap: var(--space-3); padding: var(--space-row) var(--space-2); }
+  .ui-disclosure-row > summary::before { margin-inline: 0; }
   .ui-disclosure-row-body { gap: var(--space-row); padding: var(--space-row) var(--space-2) var(--space-4) var(--space-5); }
   .ui-disclosure-row-body :is(p, ul) { margin: 0; }
   @media (width <= 48rem) {
     .ui-disclosure-row > summary { row-gap: var(--space-1); }
-    /* 開閉の印の幅（文字の大きさの半分）と、印の後ろの間隔の分だけ字下げする。 pyfltr: allow-comment */
-    .ui-disclosure-row > summary > .ui-disclosure-row-line { padding-inline-start: calc(var(--space-3) + 0.5 * var(--font-size-base)); }
+    /* 開閉の印の幅と、印の後ろの間隔の分だけ字下げする。 pyfltr: allow-comment */
+    .ui-disclosure-row > summary > .ui-disclosure-row-line { padding-inline-start: calc(var(--space-3) + var(--disclosure-mark-size)); }
     .ui-disclosure-row-body { padding-inline-start: var(--space-2); }
   }
   /* ラベルの列と値の列の格子。列の幅は使う側が決める。 pyfltr: allow-comment */
@@ -248,18 +253,27 @@
   .ui-fieldset[data-separated] { margin-block-start: var(--space-3); }
   /* 開閉の欄。開いた中身を見出しと後ろの内容から離す。 pyfltr: allow-comment */
   .ui-disclosure > :not(summary) { margin-block: var(--space-2); }
-  /* 開閉の印を文の後ろに置く見出し。文の左端を前の行とそろえる時に使う。 pyfltr: allow-comment */
-  summary[data-marker="end"] { list-style: none; }
-  summary[data-marker="end"]::-webkit-details-marker { display: none; }
-  summary[data-marker="end"]::after {
+  /* 開閉の印。全画面で、ほかのアイコンと同じ線の山形にし、閉じた時は右、開いた時は下を指す。 pyfltr: allow-comment
+     文の左端を前の行とそろえる時は、data-marker="end"で文の後ろに置く。 */
+  summary { list-style: none; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  :where(summary:not([data-marker="end"]))::before,
+  :where(summary[data-marker="end"])::after {
     display: inline-block;
-    margin-inline-start: var(--space-1);
-    border-block: var(--disclosure-mark-half-height) solid transparent;
-    border-inline-start: var(--disclosure-mark-width) solid var(--color-secondary-text);
-    vertical-align: middle;
+    box-sizing: border-box;
+    flex: none;
+    inline-size: var(--disclosure-mark-size);
+    block-size: var(--disclosure-mark-size);
+    margin-inline: var(--space-chip) var(--space-2);
+    border-block-end: 2px solid var(--color-secondary-text);
+    border-inline-end: 2px solid var(--color-secondary-text);
+    transform: rotate(-45deg);
+    vertical-align: baseline;
     content: "";
   }
-  [open] > summary[data-marker="end"]::after { transform: rotate(90deg); }
+  summary[data-marker="end"]::after { margin-inline: var(--space-1) var(--space-chip); }
+  [open] > summary:not([data-marker="end"])::before,
+  [open] > summary[data-marker="end"]::after { transform: rotate(45deg); }
   /* 見出しの下の項目の字下げ。 pyfltr: allow-comment */
   .ui-nested { padding-inline-start: var(--space-3); }
 }
