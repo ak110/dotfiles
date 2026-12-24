@@ -8,7 +8,7 @@ import sys
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import attachments, restore
+from agent_toolkit._atk.wi import attachments, conflict_copy, restore
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
@@ -186,7 +186,7 @@ def answer_uwi(
                 question, saved_answer = body.rsplit(ANSWER_MARKER, maxsplit=1)
                 operation_approvals.bind_answer(metadata, question, saved_answer)
                 content = _frontmatter.serialize_frontmatter(metadata, body)
-        auto_adopt = _is_affirmative_post_approval(text, answer)
+        auto_adopt = _is_affirmative_post_approval(text, answer) and not conflict_copy.pending(private_notes, path.name)
         if text == content and not auto_adopt:
             return False
         if text != content:
@@ -276,6 +276,7 @@ def _post_user_answer(
         and metadata.get("question_type") == QUESTION_TYPE_POST_APPROVAL
         and tuple(choice.label for choice in approval[0].choices) == POST_APPROVAL_CHOICES
         and effective.strip() == POST_APPROVAL_CHOICES[0]
+        and not conflict_copy.pending(private_notes, path.name)
     )
     with saving:
         _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, updated.render()))
@@ -313,7 +314,11 @@ def confirm_reply(
         metadata, body = parsed
         metadata.pop("unconfirmed_reply")
         _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, body))
-        if _wi_uwi_scan.is_report(text) and _wi_entries.entry_state_of(path) in _ANSWER_TARGET_STATES:
+        if (
+            _wi_uwi_scan.is_report(text)
+            and _wi_entries.entry_state_of(path) in _ANSWER_TARGET_STATES
+            and not conflict_copy.pending(private_notes, path.name)
+        ):
             _adopt_answered(path)
         mutation.commit("chore: confirm uwi reply", [str(path.relative_to(private_notes))])
     return True

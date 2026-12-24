@@ -108,7 +108,6 @@ async def test_mutations_reject_rebase_in_progress_with_409(
     assert "rebase中" in body["error"]
     notes_path = str(notes)
     quoted_notes = f"'{notes_path.replace("'", "''")}'" if sys.platform == "win32" else shlex.quote(notes_path)
-    assert "`atk wi commit`" in body["error"]
     assert f"`git -C {quoted_notes} -c submodule.recurse=false rebase --abort`" in body["error"]
     assert _notes_snapshot(notes) == before
 
@@ -179,7 +178,7 @@ async def test_commit_api_keeps_changed_boolean(
     empty = await client.post("/api/entries/commit", json={})
     assert empty.status_code == 200
     assert await empty.get_json() == {"changed": False}
-    (notes / "external.txt").write_text("外部編集\n", encoding="utf-8")
+    setup.write_text("外部編集\n", encoding="utf-8")
     changed = await client.post("/api/entries/commit", json={})
     assert changed.status_code == 200
     assert await changed.get_json() == {"changed": True}

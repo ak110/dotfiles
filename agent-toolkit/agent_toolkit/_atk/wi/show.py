@@ -5,7 +5,7 @@ import sys
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.output_file import save_text
-from agent_toolkit._atk.wi import attachments, background_sync, history_view
+from agent_toolkit._atk.wi import attachments, background_sync, conflict_copy, history_view
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -256,6 +256,7 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                     and not _is_own_run_skill_report(text)
                 ):
                     _warn_unanswered(path.name, pulled=getattr(args, "pull", False))
+            conflict_copy.warn_pending(private_notes, path.name)
             attached = _attachment_entries(private_notes, path.name)
             output.write(f"## target_repo: {target_repo}")
             output.write(

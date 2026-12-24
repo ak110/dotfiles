@@ -467,11 +467,24 @@ Windowsなどで前景起動したときのログは、起動元の端末で読�
 - 送信を待つ: `atk wi commit`を使う（送る範囲は次の段落）
 - 過去の同期エラーが出た場合: 今回のローカル保存とは別に、案内された回復操作を行う
 
-`atk wi commit`は、private-notesの作業ツリーにある未commitの差分（未追跡のファイルを含み、`.gitignore`で除外したファイルを除く）をすべてcommitし、未送信のcommitとまとめてpushする。
+`atk wi commit`は、private-notesの作業ツリーにある未commitの変更をすべてcommitし、未送信のcommitとまとめてpushする。
 別のホストが先に送った変更があれば、取り込んでから送る。
-WIのファイルに限らず、計画（`plans/`配下）、`atk-config.json`、`attachments/`など他のファイルの差分も送る。
+WIのファイルに限らず、計画（`plans/`配下）、`atk-config.json`、`attachments/`など他のファイルの変更も送る。
+`__pycache__`や自分で置いたメモのように、`atk`が管理しない場所にある未追跡のファイルは送らず、同期の妨げにもならない。
 実行前の確認や対象の選択はない。
 private-notesにremoteのupstreamがなければcommitだけを行い、別ホストへは送らない。
 新たにcommitされる差分は、実行前に`git -C "$(atk config get private_notes)" status --short`で確かめられる。
 未送信のcommitはこの表示に含まれない。
 upstreamがあるときは、未送信のcommitの一覧を`git -C "$(atk config get private_notes)" log --oneline '@{u}..'`で確かめられる。
+
+### 2つのホストで同じWIを変えたとき
+
+別々の項目や、同じWIでも離れた行の変更と末尾への追記は、同期が自動で両方を残す。
+片方のホストで採用したWIにもう片方が追記していた時など、自動で決められない重なりでは、そのWIだけが確認待ちになり、ほかのWIの保存と同期は続く。
+
+- WIの本文には片方の版（採用や不採用を決めていない方を優先）が残り、もう片方の版は、同じWIの添付`conflict-<ID>.md`に残る。
+- `atk wi show <WI>`と`atk wi list`が、添付に残った版があることを示す。
+- その添付がある間、そのWIの採用と不採用は断られる（回答、コメント、追記はできる）。
+
+両方を読み、足りない内容を`atk wi edit`か`atk wi reply`で本文へ移してから、`atk wi detach <WI> <添付の名前>`で外す。
+計画など、WIでも添付でもないファイルの重なりでは、使わなかった版が`conflicts/`の下に残り、消すまで`atk wi`の操作が知らせる。

@@ -283,12 +283,12 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi commit": {
         "summary": "外部編集後の未コミット変更を確定してpushする",
-        "description": "外部編集後の未コミット変更を確定してpushする。\n\n目的: 外部のエディターなどで直接編集したprivate-notesの未コミット変更を確定し、pushする。\n利用場面: `atk`以外の手段でキューのファイルや保存済みの処理対象WI一覧を編集した後。push待ちのローカルcommitを送信するとき。競合で止まった同期を、ファイルを直した後に続けるとき。\n対象と出力: private-notesの作業ツリーの変更をcommitしてpushする。差分がない場合も滞留しているcommitをpushする。競合で止まった同期があれば、直した内容で続きを終えてから行う。\n前提: 競合したファイルに競合の印（`<<<<<<<`から`>>>>>>>`まで）が残っていないこと。残っていれば何も変えずに拒否する。\n復元・後始末: commitの後の取り消しはprivate-notesのGit履歴から行う。",
+        "description": "外部編集後の未コミット変更を確定してpushする。\n\n目的: 外部のエディターなどで直接編集したprivate-notesの未コミット変更を確定し、pushする。\n利用場面: `atk`以外の手段でキューのファイルや保存済みの処理対象WI一覧を編集した後。push待ちのローカルcommitを送信するとき。\n対象と出力: private-notesの作業ツリーの変更をcommitしてpushする。差分がない場合も滞留しているcommitをpushする。`atk`が管理しない場所にある未追跡のファイル（`__pycache__`など）はcommitしない。\n前提: private-notesで`git rebase`などが途中でないこと。途中なら何も変えずに拒否する。\n復元・後始末: commitの後の取り消しはprivate-notesのGit履歴から行う。",
         "epilog": "実行例:\n\n  atk wi commit",
     },
     "atk wi pull": {
         "summary": "private-notesを明示的に同期する",
-        "description": "private-notesを明示的に同期する。\n\n目的: private-notesをupstreamと明示的に同期する。\n利用場面: キュー本文を表示せず、後続操作の前に最新状態だけを取得するとき。\n対象と出力: private-notesへfast-forward同期と既存のlegacy予約移行を適用し、成功時は同期対象の絶対パスを1行だけ表示する。キュー項目の本文は表示しない。\n前提: private-notesが有効なGitリポジトリで、upstreamとfast-forward同期できること。\n復元・後始末: fast-forwardで取得した履歴は通常のGit履歴として残る。失敗時は既存のGit回復手順に従う。",
+        "description": "private-notesを明示的に同期する。\n\n目的: private-notesをupstreamと明示的に同期する。\n利用場面: キュー本文を表示せず、後続操作の前に最新状態だけを取得するとき。\n対象と出力: upstreamの変更を取り込み、未送信のcommitと重なればWIごとに合成して、既存のlegacy予約移行を適用する。成功時は同期対象の絶対パスを1行だけ表示する。キュー項目の本文は表示しない。\n前提: private-notesが有効なGitリポジトリで、upstreamを取得できること。\n復元・後始末: 取得した履歴は通常のGit履歴として残る。合成できない重なりでは、片方の版をそのWIの添付に残し、次の操作を示す。",
         "epilog": "実行例:\n\n  atk wi pull",
     },
     "atk wi reconcile-remote": {

@@ -11,7 +11,6 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import (
-    claude_connection,
     config_accounts,
     config_repositories,
     config_repository_readers,
@@ -329,33 +328,6 @@ def test_same_key_keeps_value_that_reached_remote_first_and_hides_values(clones,
     assert _REMOTE_VALUE not in err
 
 
-@pytest.mark.usefixtures("subscription_only_backend")
-def test_shared_settings_stay_readable_while_other_conflict_stops_sync(clones, monkeypatch, capsys) -> None:
-    remote, notes, other = clones
-    git_repository.run_git(notes, "remote", "set-url", "origin", str(remote.parent / "unreachable.git"))
-    (notes / "atk-config.json").write_text(
-        json.dumps({"review_model": _OFFLINE_VALUE, "write_model": "codex:sol/medium"}, indent=2) + "\n", encoding="utf-8"
-    )
-    (notes / "memo.md").write_text("local\n", encoding="utf-8")
-    git_repository.commit_all(notes, "offline change")
-    git_repository.run_git(notes, "remote", "set-url", "origin", str(remote))
-    _push_from_other(other, {"write_model": _REMOTE_VALUE}, {"memo.md": "remote\n"})
-    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
-    capsys.readouterr()
-
-    with wi_sync.repo_lock(notes), pytest.raises(Exception, match="."):
-        wi_sync.push_pending_commits(notes)
-
-    assert git_sync.is_rebase_in_progress(notes)
-    loaded = config_settings.load_shared_settings(notes / "atk-config.json")
-    assert (loaded["review_model"], loaded["write_model"]) == (_OFFLINE_VALUE, _REMOTE_VALUE)
-    assert claude_connection.candidates("delegate", cli=True).require_first().kind == "inherit"
-    assert claude_connection.isolation_env_files() == ()
-    err = capsys.readouterr().err
-    assert "memo.md" in err
-    assert _OFFLINE_VALUE not in err
-
-
 def test_shared_settings_rebase_ignores_parent_editor(clones, monkeypatch: pytest.MonkeyPatch) -> None:
     remote, notes, other = clones
     _save_offline(notes, remote, {"review_model": _OFFLINE_VALUE})
@@ -370,23 +342,6 @@ def test_shared_settings_rebase_ignores_parent_editor(clones, monkeypatch: pytes
     assert git_repository.git_output(remote, "log", "-1", "--format=%B", "main") == original_message
     assert not git_sync.is_rebase_in_progress(notes)
     assert os.environ["GIT_EDITOR"] == "false"
-
-
-def test_rebase_left_by_old_version_on_shared_settings_resumes_on_next_sync(clones) -> None:
-    remote, notes, other = clones
-    _save_offline(notes, remote, {"review_model": _OFFLINE_VALUE})
-    _push_from_other(other, {"write_model": _REMOTE_VALUE})
-    git_repository.run_git(notes, "fetch", "--quiet")
-    assert git_repository.run_git(notes, "rebase", "@{u}", check=False).returncode != 0
-    assert git_sync.is_rebase_in_progress(notes)
-
-    with wi_sync.repo_lock(notes):
-        wi_sync.ensure_mutation_allowed(notes)
-        wi_sync.push_pending_commits(notes)
-
-    shared = _shared(remote)
-    assert (shared["review_model"], shared["write_model"]) == (_OFFLINE_VALUE, _REMOTE_VALUE)
-    assert not git_sync.is_rebase_in_progress(notes)
 
 
 def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> None:

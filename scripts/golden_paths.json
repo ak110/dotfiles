@@ -180,6 +180,8 @@
         "agent-toolkit/agent_toolkit/_atk/wi/background_sync*.py",
         "agent-toolkit/agent_toolkit/_atk/wi/bulk_sync*.py",
         "agent-toolkit/agent_toolkit/_atk/git_sync*.py",
+        "agent-toolkit/agent_toolkit/_atk/notes_merge*.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/conflict_copy.py",
         "agent-toolkit/agent_toolkit/_git/command.py",
         "agent-toolkit/agent_toolkit/_git/environment.py"
       ],

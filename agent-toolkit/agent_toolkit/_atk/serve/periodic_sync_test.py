@@ -50,13 +50,13 @@ while test ! -f {shlex.quote((root / "release").as_posix())} && test "$i" -lt 30
     i=$((i+1))
 done
 """
-    if stage == "rebase":
+    if stage == "integrate":
         # shは子を待つ間に合図の保留を外すため、保留を引き継ぐPythonで書く。 pyfltr: allow-comment(外部制約)
         script = notes / ".git/hooks/reference-transaction"
         content = f"""#!{sys.executable}
-import pathlib, time
+import pathlib, sys, time
 root = pathlib.Path({root.as_posix()!r})
-if (root / "notes/.git/rebase-merge").exists():
+if "refs/heads/main" in sys.stdin.read():
     (root / "entered").touch()
     while not (root / "release").exists():
         time.sleep(0.05)
@@ -93,7 +93,7 @@ def _stop_service(workers: list[subprocess.Popen[bytes]]) -> None:
 
 @pytest.mark.real_host
 @pytest.mark.skipif(os.name != "posix", reason="サービスの停止が裏の同期の子孫へSIGTERMを送るのはsystemdだけである")
-@pytest.mark.parametrize("stage", ["query", "receive", "rebase", "push"])
+@pytest.mark.parametrize("stage", ["query", "receive", "integrate", "push"])
 def test_stop_and_restart_periodic_sync(
     tmp_path: pathlib.Path,
     stage: str,
@@ -126,7 +126,7 @@ def test_stop_and_restart_periodic_sync(
     try:
         start = asyncio.run(cycle(restart=False))
         assert time.monotonic() - start < 5
-        if stage == "rebase":
+        if stage == "integrate":
             assert sync_workers[0].poll() is None, "取り込みの途中で止まった"
             release.touch()
         for worker in sync_workers:
@@ -137,9 +137,8 @@ def test_stop_and_restart_periodic_sync(
             record.message for record in caplog.records if record.name == runtime.__name__ and record.levelno >= logging.WARNING
         ]
         assert not list((notes / ".git").rglob("*.lock"))
-        assert not any((notes / ".git" / path).exists() for path in ("rebase-merge", "rebase-apply", "MERGE_HEAD"))
         assert git_output(notes, "status", "--porcelain") == ""
-        assert (notes / "other").exists() == (stage in {"rebase", "push"})
+        assert (notes / "other").exists() == (stage in {"integrate", "push"})
     finally:
         release.touch()
     asyncio.run(cycle(restart=True))
@@ -184,7 +183,7 @@ def test_explicit_sync_finishes_integration_when_children_are_stopped(
     tmp_path: pathlib.Path, sync_workers: list[subprocess.Popen[bytes]]
 ) -> None:
     notes, remote = _repositories(tmp_path)
-    _gate(tmp_path, notes, "rebase")
+    _gate(tmp_path, notes, "integrate")
     thread = threading.Thread(target=wi_operations.Operations(notes).sync)
     thread.start()
     while not (tmp_path / "entered").exists():
@@ -196,7 +195,6 @@ def test_explicit_sync_finishes_integration_when_children_are_stopped(
                 member.send_signal(signal.SIGTERM)
     (tmp_path / "release").touch()
     thread.join()
-    assert not (notes / ".git/rebase-merge").exists()
     assert not list((notes / ".git").rglob("*.lock"))
     background_sync.follow_upstream(notes, threading.Event())
     assert git_output(notes, "rev-parse", "HEAD") == git_output(remote, "rev-parse", "main")
@@ -237,7 +235,7 @@ def test_periodic_sync_reports_only_its_own_failure(
 
 def test_periodic_sync_reports_worker_failure(tmp_path: pathlib.Path, sync_workers: list[subprocess.Popen[bytes]]) -> None:
     notes, _remote = _repositories(tmp_path)
-    (notes / "local").write_text("未保存", encoding="utf-8")
+    (notes / "other").write_text("未保存", encoding="utf-8")
     with pytest.raises(ValueError, match="未保存の変更があるため"):
         background_sync.follow_upstream(notes, threading.Event())
     assert len(sync_workers) == 1

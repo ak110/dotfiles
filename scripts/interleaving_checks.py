@@ -39,7 +39,14 @@ class Check:
 _SERVER = "agent-toolkit/agent_toolkit/_agents_server"
 _ATK = "agent-toolkit/agent_toolkit/_atk"
 _GIT_SYNC = f"{_ATK}/git_sync_interleaving_test.py::test_every_interleaving_keeps_sync_contract"
-_SHORT_GIT_SYNC = ("shared-clone", "conflict-shared-clone", "attach-separate-clones", "merge", "worker-external")
+_SHORT_GIT_SYNC = (
+    "shared-clone",
+    "conflict-shared-clone",
+    "attach-separate-clones",
+    "merge",
+    "worker-external",
+    "adopt-attach",
+)
 _MESSAGE_BOX = f"{_ATK}/loop/message_box_interleaving_test.py::test_every_interleaving_delivers_each_message_to_its_places"
 _SHORT_MESSAGE_BOX = ("tell-two-supervisors", "addressed-two-supervisors", "keep-two-supervisors")
 
@@ -49,9 +56,12 @@ CHECKS = (
         targets=(
             f"{_ATK}/git_sync.py",
             f"{_ATK}/git_sync_lock.py",
+            f"{_ATK}/notes_merge.py",
+            f"{_ATK}/notes_merge_test.py",
             f"{_ATK}/config_shared_merge.py",
             f"{_ATK}/interrupted_save.py",
             f"{_ATK}/wi/entry_merge.py",
+            f"{_ATK}/wi/conflict_copy.py",
             f"{_ATK}/wi/attachments.py",
             f"{_ATK}/git_sync_diagnostics.py",
             f"{_ATK}/detached_commit.py",

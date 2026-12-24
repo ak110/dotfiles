@@ -9,10 +9,10 @@ import sys
 import typing
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.wi import conflict_copy, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
-from agent_toolkit._atk.wi import uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.constants import (
     BULK_SOURCE_STATES,
     TRANSITION_EXPLICIT_STATES,
@@ -315,6 +315,9 @@ def validate_transition_targets(
             raise RuntimeError("編集中に他プロセスが対象を変更しました") from error
         if current_content != expected_content:
             raise RuntimeError("編集中に他プロセスが対象を変更しました")
+    if action in {"adopt", "reject"}:
+        for path in paths:
+            conflict_copy.reject_closing(path)
     raw_target_repos = (target_repo,) if isinstance(target_repo, str) else tuple(target_repo or ())
     normalized_target_repos = tuple(dict.fromkeys(resolve_repo_id(repo) for repo in raw_target_repos))
     for path in paths:

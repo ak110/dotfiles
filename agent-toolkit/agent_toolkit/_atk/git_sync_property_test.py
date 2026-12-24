@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 import pathlib
-import subprocess
 import tempfile
 
 import pytest
@@ -89,21 +88,14 @@ def test_generated_operations_preserve_history_and_uncommitted_content(tmp_path:
                     dirty = operation == "edit"
                     (local / "base.txt").write_text("uncommitted\n" if dirty else "base\n", encoding="utf-8")
                 else:
-                    diverged = bool(local_changes - remote_changes) and bool(remote_changes - local_changes)
-                    blocked = dirty and diverged
                     if operation == "pull":
-                        if blocked:
-                            with pytest.raises(subprocess.CalledProcessError):
-                                git_sync.pull(local)
-                        else:
-                            git_sync.pull(local)
-                            local_changes |= remote_changes
+                        git_sync.pull(local)
+                        local_changes |= remote_changes
                     else:
                         git_sync.push_pending_commits(local)
-                        if not blocked:
-                            local_changes |= remote_changes
-                            remote_changes = set(local_changes)
-                        assert git_sync.push_was_deferred(local) is blocked
+                        local_changes |= remote_changes
+                        remote_changes = set(local_changes)
+                        assert not git_sync.push_was_deferred(local)
                 observed = set(git_repository.git_output(local, "ls-tree", "--name-only", "HEAD").splitlines())
                 assert observed == local_changes
                 assert (local / "base.txt").read_text(encoding="utf-8") == ("uncommitted\n" if dirty else "base\n")
@@ -127,8 +119,8 @@ def test_sync_operations_keep_rebase_in_progress_unchanged(tmp_path: pathlib.Pat
             (target / "base.txt").write_text(value, encoding="utf-8")
             git_repository.commit_all(target, value.strip())
         git_repository.run_git(actor, "push", "origin", "main")
-        with pytest.raises(subprocess.CalledProcessError):
-            git_sync.pull(local)
+        git_repository.run_git(local, "fetch")
+        git_repository.run_git(local, "rebase", "@{u}", check=False)
         assert git_sync.is_rebase_in_progress(local)
         before = (git_repository.git_output(local, "rev-parse", "HEAD"), (local / "base.txt").read_bytes())
         for operation in (git_sync.pull, git_sync.push_pending_commits):
@@ -137,29 +129,3 @@ def test_sync_operations_keep_rebase_in_progress_unchanged(tmp_path: pathlib.Pat
             assert before == (git_repository.git_output(local, "rev-parse", "HEAD"), (local / "base.txt").read_bytes())
         git_repository.run_git(local, "rebase", "--abort")
         assert not git_sync.is_rebase_in_progress(local)
-
-
-@pytest.mark.parametrize("dirty", [False, True])
-def test_redundant_divergence_is_aligned_to_upstream_only_in_a_clean_worktree(tmp_path: pathlib.Path, dirty: bool) -> None:
-    _, local, actor = _init_synced_repositories(tmp_path)
-    (actor / "remote.txt").write_text("remote\n", encoding="utf-8")
-    git_repository.commit_all(actor, "remote")
-    git_repository.run_git(actor, "push", "origin", "main")
-    (local / "local.txt").write_text("local\n", encoding="utf-8")
-    git_repository.commit_all(local, "local")
-    git_repository.run_git(local, "fetch", "origin")
-    upstream = git_repository.git_output(local, "rev-parse", "@{u}")
-    before = git_repository.git_output(local, "rev-parse", "HEAD")
-    if dirty:
-        (local / "base.txt").write_text("uncommitted\n", encoding="utf-8")
-
-    with git_sync.repo_lock(local):
-        if dirty:
-            with pytest.raises(subprocess.CalledProcessError):
-                git_sync.pull(local, redundant_divergence=lambda _path: True)
-        else:
-            git_sync.pull(local, redundant_divergence=lambda _path: True)
-
-    assert git_repository.git_output(local, "rev-parse", "HEAD") == (before if dirty else upstream)
-    if dirty:
-        assert (local / "base.txt").read_text(encoding="utf-8") == "uncommitted\n"

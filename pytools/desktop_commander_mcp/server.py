@@ -64,6 +64,7 @@ Usability defaults (tuned so MCP clients such as Gemini stay connected):
     redirect target always needs owner_code (client registration is open).
 Stdlib only. No third-party dependencies.
 """
+
 import base64
 import hashlib
 import hmac
@@ -88,8 +89,7 @@ LISTEN_PORT = int(os.environ.get("MCP_PROXY_PORT", "8020"))
 UPSTREAM_HOST = os.environ.get("MCP_UPSTREAM_HOST", "127.0.0.1")
 UPSTREAM_PORT = int(os.environ.get("MCP_UPSTREAM_PORT", "8010"))
 
-CONF_DIR = os.path.expanduser(os.environ.get(
-    "MCP_PROXY_CONF", "~/.config/mcp-auth-proxy"))
+CONF_DIR = os.path.expanduser(os.environ.get("MCP_PROXY_CONF", "~/.config/mcp-auth-proxy"))
 MASTER_BEARER_FILE = os.path.join(CONF_DIR, "master_bearer")
 OWNER_CODE_FILE = os.path.join(CONF_DIR, "owner_code")
 COOKIE_SECRET_FILE = os.path.join(CONF_DIR, "cookie_secret")
@@ -103,16 +103,18 @@ SCOPES = ["mcp:read", "mcp:write"]
 ACCESS_TTL = int(os.environ.get("MCP_ACCESS_TTL", str(30 * 86400)))  # 30 days
 REFRESH_TTL = int(os.environ.get("MCP_REFRESH_TTL", "0"))  # 0 = never expires
 REFRESH_ROTATE = os.environ.get("MCP_REFRESH_ROTATE", "0") == "1"
-CODE_TTL = 600             # 10 minutes
-CSRF_TTL = 900             # 15 minutes
+CODE_TTL = 600  # 10 minutes
+CSRF_TTL = 900  # 15 minutes
 # One-click (cookie-only) approval is allowed ONLY when the client's redirect_uri
 # host is on this list (exact host match, comma separated). Dynamic client
 # registration is open to anyone, so any other redirect target must be approved
 # by typing owner_code every time (an attacker-registered client could otherwise
 # get a one-click approval from a logged-in owner).
 TRUSTED_REDIRECT_HOSTS = {
-    h.strip().lower() for h in os.environ.get(
-        "MCP_TRUSTED_REDIRECT_HOSTS", "oauth-redirect.googleusercontent.com,gemini.google.com").split(",") if h.strip()}
+    h.strip().lower()
+    for h in os.environ.get("MCP_TRUSTED_REDIRECT_HOSTS", "oauth-redirect.googleusercontent.com,gemini.google.com").split(",")
+    if h.strip()
+}
 OWNER_COOKIE_NAME = "mcp_owner"
 OWNER_COOKIE_TTL = int(os.environ.get("MCP_OWNER_COOKIE_TTL", str(30 * 86400)))
 
@@ -129,7 +131,7 @@ MAX_CONNECTIONS = 128
 _HEX_CHUNK_RE = re.compile(rb"^[0-9a-fA-F]{1,8}$")
 _rate_lock = threading.Lock()
 _auth_fails = {}  # request source -> monotonic timestamps of failed owner_code attempts
-_dcr_times = []   # monotonic timestamps of DCR registrations
+_dcr_times = []  # monotonic timestamps of DCR registrations
 
 
 def _ct_eq(a, b):
@@ -157,7 +159,8 @@ def _csrf_token(cookie_val, client_id, redirect_uri):
     key = _read_secret(COOKIE_SECRET_FILE).encode("utf-8")
     payload = json.dumps(
         ["csrf-v2", exp, nonce, _csrf_binding(cookie_val), client_id, redirect_uri],
-        separators=(",", ":"), ensure_ascii=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
     ).encode("utf-8")
     sig = hmac.new(key, payload, hashlib.sha256).hexdigest()
     return f"{exp}.{nonce}.{sig}"
@@ -182,7 +185,8 @@ def _valid_csrf_token(token, cookie_val, client_id, redirect_uri):
         return False
     payload = json.dumps(
         ["csrf-v2", exp, nonce, _csrf_binding(cookie_val), client_id, redirect_uri],
-        separators=(",", ":"), ensure_ascii=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
     ).encode("utf-8")
     expect = hmac.new(key, payload, hashlib.sha256).hexdigest()
     return _ct_eq(sig, expect)
@@ -274,7 +278,7 @@ def _get_valid_owner_cookie(handler):
             part = part.strip()
             if not part.startswith(OWNER_COOKIE_NAME + "="):
                 continue
-            val = part[len(OWNER_COOKIE_NAME) + 1:]
+            val = part[len(OWNER_COOKIE_NAME) + 1 :]
             exp_s, sep, sig = val.partition(".")
             if not sep or not sig:
                 continue
@@ -284,16 +288,23 @@ def _get_valid_owner_cookie(handler):
                 continue
             if exp < now:
                 continue
-            expect = hmac.new(key, f"owner:{exp}".encode("ascii"),
-                              hashlib.sha256).hexdigest()
+            expect = hmac.new(key, f"owner:{exp}".encode("ascii"), hashlib.sha256).hexdigest()
             if _ct_eq(sig, expect):
                 return val
     return None
 
 
 HOP_BY_HOP = {
-    "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
-    "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length",
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+    "host",
+    "content-length",
 }
 
 _lock = threading.Lock()
@@ -314,7 +325,7 @@ def _load_store():
     try:
         with open(STORE_FILE, encoding="utf-8") as f:
             data = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+    except FileNotFoundError, json.JSONDecodeError:
         data = {}
     data.setdefault("clients", {})
     data.setdefault("codes", {})
@@ -358,7 +369,7 @@ def _purge_expired(data):
 def _valid_redirect(uri):
     if not isinstance(uri, str) or not uri or "#" in uri or "\\" in uri:
         return False
-    if any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7f for c in uri):
+    if any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7F for c in uri):
         return False
     try:
         u = urllib.parse.urlsplit(uri)
@@ -435,8 +446,7 @@ def _send_json(handler, status, obj, extra_headers=None):
 def _cors(handler):
     handler.send_header("Access-Control-Allow-Origin", "*")
     handler.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-    handler.send_header("Access-Control-Allow-Headers",
-                        "Content-Type, Authorization, Accept, Mcp-Session-Id")
+    handler.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, Accept, Mcp-Session-Id")
 
 
 # dotfilesでの変更: 認証の前の接続でスレッドが増え続けないよう、同時に扱う数に上限を設ける。
@@ -474,8 +484,13 @@ class ProxyServer(ThreadingHTTPServer):
 
 # dotfilesでの変更: 時刻と重大度で失敗を絞れるよう、標準のloggingで出力する。
 def configure_logging():
-    logging.basicConfig(stream=sys.stdout, level=logging.INFO, force=True,
-                        format="%(asctime)s %(levelname)s %(message)s", datefmt="%Y-%m-%dT%H:%M:%S%z")
+    logging.basicConfig(
+        stream=sys.stdout,
+        level=logging.INFO,
+        force=True,
+        format="%(asctime)s %(levelname)s %(message)s",
+        datefmt="%Y-%m-%dT%H:%M:%S%z",
+    )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -609,25 +624,34 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         elif path == "/.well-known/oauth-protected-resource":
-            _send_json(self, 200, {
-                "resource": RESOURCE_URL,
-                "authorization_servers": [PUBLIC_BASE],
-                "scopes_supported": SCOPES,
-                "bearer_methods_supported": ["header"],
-            }, {"Access-Control-Allow-Origin": "*"})
+            _send_json(
+                self,
+                200,
+                {
+                    "resource": RESOURCE_URL,
+                    "authorization_servers": [PUBLIC_BASE],
+                    "scopes_supported": SCOPES,
+                    "bearer_methods_supported": ["header"],
+                },
+                {"Access-Control-Allow-Origin": "*"},
+            )
         elif path == "/.well-known/oauth-authorization-server":
-            _send_json(self, 200, {
-                "issuer": PUBLIC_BASE,
-                "authorization_endpoint": f"{PUBLIC_BASE}/oauth/authorize",
-                "token_endpoint": f"{PUBLIC_BASE}/oauth/token",
-                "registration_endpoint": f"{PUBLIC_BASE}/oauth/register",
-                "response_types_supported": ["code"],
-                "grant_types_supported": ["authorization_code", "refresh_token"],
-                "code_challenge_methods_supported": ["S256"],
-                "token_endpoint_auth_methods_supported": ["client_secret_basic",
-                                                          "client_secret_post", "none"],
-                "scopes_supported": SCOPES,
-            }, {"Access-Control-Allow-Origin": "*"})
+            _send_json(
+                self,
+                200,
+                {
+                    "issuer": PUBLIC_BASE,
+                    "authorization_endpoint": f"{PUBLIC_BASE}/oauth/authorize",
+                    "token_endpoint": f"{PUBLIC_BASE}/oauth/token",
+                    "registration_endpoint": f"{PUBLIC_BASE}/oauth/register",
+                    "response_types_supported": ["code"],
+                    "grant_types_supported": ["authorization_code", "refresh_token"],
+                    "code_challenge_methods_supported": ["S256"],
+                    "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
+                    "scopes_supported": SCOPES,
+                },
+                {"Access-Control-Allow-Origin": "*"},
+            )
         elif path == "/oauth/register":
             if self.command != "POST":
                 return _send_json(self, 405, {"error": "method_not_allowed"})
@@ -652,42 +676,42 @@ class Handler(BaseHTTPRequestHandler):
     def _dcr(self):
         ok_rate, retry_after = _check_dcr_rate()
         if not ok_rate:
-            return _send_json(self, 429, {"error": "too_many_requests"},
-                              {"Retry-After": str(retry_after)})
+            return _send_json(self, 429, {"error": "too_many_requests"}, {"Retry-After": str(retry_after)})
         raw = self._body()
         if raw is None:
             return _send_json(self, 413, {"error": "too_large"})
         try:
             req = json.loads(raw.decode("utf-8") or "{}")
-        except (ValueError, UnicodeDecodeError):
+        except ValueError, UnicodeDecodeError:
             return _send_json(self, 400, {"error": "invalid_request"})
         redirect_uris = req.get("redirect_uris") or []
         if not isinstance(redirect_uris, list) or not redirect_uris:
             return _send_json(self, 400, {"error": "invalid_redirect_uri"})
         for u in redirect_uris:
             if not _valid_redirect(u):
-                return _send_json(self, 400, {"error": "invalid_redirect_uri",
-                                              "error_description": f"bad redirect_uri: {u}"})
+                return _send_json(self, 400, {"error": "invalid_redirect_uri", "error_description": f"bad redirect_uri: {u}"})
         client_id = _new_id("mcp_cli", 12)
         client_secret = secrets.token_urlsafe(32)
         with _lock:
             data = _load_store()
             _purge_expired(data)
             if len(data["clients"]) >= DCR_MAX_CLIENTS:
-                active_cids = {v.get("client_id") for v in data["access"].values()} | \
-                              {v.get("client_id") for v in data["refresh"].values()}
-                evictable = sorted(
-                    (v.get("created", 0), k)
-                    for k, v in data["clients"].items() if k not in active_cids
-                )
+                active_cids = {v.get("client_id") for v in data["access"].values()} | {
+                    v.get("client_id") for v in data["refresh"].values()
+                }
+                evictable = sorted((v.get("created", 0), k) for k, v in data["clients"].items() if k not in active_cids)
                 while len(data["clients"]) >= DCR_MAX_CLIENTS and evictable:
                     _, old_cid = evictable.pop(0)
                     del data["clients"][old_cid]
                 if len(data["clients"]) >= DCR_MAX_CLIENTS:
-                    return _send_json(self, 429, {
-                        "error": "too_many_requests",
-                        "error_description": "client registration limit reached",
-                    })
+                    return _send_json(
+                        self,
+                        429,
+                        {
+                            "error": "too_many_requests",
+                            "error_description": "client registration limit reached",
+                        },
+                    )
             data["clients"][client_id] = {
                 "secret": client_secret,
                 "redirect_uris": redirect_uris,
@@ -695,15 +719,19 @@ class Handler(BaseHTTPRequestHandler):
                 "created": int(time.time()),
             }
             _save_store(data)
-        _send_json(self, 201, {
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "redirect_uris": redirect_uris,
-            "token_endpoint_auth_method": "client_secret_post",
-            "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"],
-            "scope": " ".join(SCOPES),
-        })
+        _send_json(
+            self,
+            201,
+            {
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "redirect_uris": redirect_uris,
+                "token_endpoint_auth_method": "client_secret_post",
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+                "scope": " ".join(SCOPES),
+            },
+        )
 
     # ---- authorize ----
     def _authorize_form(self, parsed):
@@ -724,23 +752,40 @@ class Handler(BaseHTTPRequestHandler):
         if cli is None:
             # 2026-09-27: 未知の client_id は自動登録しない（GET で未認証にストアへ
             # 書き込める経路だった）。先に /oauth/register で登録されていること。
-            return _send_json(self, 400, {
-                "error": "invalid_client",
-                "error_description": "client is not registered",
-            })
+            return _send_json(
+                self,
+                400,
+                {
+                    "error": "invalid_client",
+                    "error_description": "client is not registered",
+                },
+            )
         if redirect_uri not in cli.get("redirect_uris", []):
             return _send_json(self, 400, {"error": "invalid_redirect_uri"})
         # 秘密を持たない public クライアントは PKCE(S256) 必須
         if not (cli.get("secret") or "").strip():
             if not challenge or (method or "S256") != "S256":
-                return _send_json(self, 400, {
-                    "error": "invalid_request",
-                    "error_description": "PKCE (S256) is required for public clients",
-                })
-        self._send_authorize_page(200, cli, {
-            "client_id": client_id, "redirect_uri": redirect_uri, "state": state, "scope": scope,
-            "code_challenge": challenge, "code_challenge_method": method, "resource": resource,
-        })
+                return _send_json(
+                    self,
+                    400,
+                    {
+                        "error": "invalid_request",
+                        "error_description": "PKCE (S256) is required for public clients",
+                    },
+                )
+        self._send_authorize_page(
+            200,
+            cli,
+            {
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "state": state,
+                "scope": scope,
+                "code_challenge": challenge,
+                "code_challenge_method": method,
+                "resource": resource,
+            },
+        )
 
     # dotfilesでの変更: 承認の失敗をJSONだけで返すと入力欄が消え、理由も待つ時間も分からないため、同じ画面に示す。
     def _refuse_approval(self, status, error, message, form, headers=None):
@@ -754,8 +799,7 @@ class Handler(BaseHTTPRequestHandler):
         client_id, redirect_uri = form["client_id"], form["redirect_uri"]
         esc = lambda v: _htmlmod.escape(v or "", quote=True)
         cli_name = (cli.get("name") or "").strip()
-        who = f"{esc(cli_name)}（<code>{esc(client_id)}</code>）" if cli_name \
-            else f"<code>{esc(client_id)}</code>"
+        who = f"{esc(cli_name)}（<code>{esc(client_id)}</code>）" if cli_name else f"<code>{esc(client_id)}</code>"
         cookie_val = _get_valid_owner_cookie(self)
         trusted = _redirect_trusted(redirect_uri)
         rhost = _redirect_host(redirect_uri)
@@ -770,11 +814,13 @@ class Handler(BaseHTTPRequestHandler):
         if trusted:
             warn = ""
         else:
-            warn = (f'<p class="alert">'
-                    f'⚠ リダイレクト先 <b>{esc(rhost)}</b> は信頼リスト'
-                    f'（MCP_TRUSTED_REDIRECT_HOSTS）にありません。'
-                    f'心当たりがなければ承認しないでください。承認すると、'
-                    f'このマシンの操作権限がそのサイトに渡ります。</p>')
+            warn = (
+                f'<p class="alert">'
+                f"⚠ リダイレクト先 <b>{esc(rhost)}</b> は信頼リスト"
+                f"（MCP_TRUSTED_REDIRECT_HOSTS）にありません。"
+                f"心当たりがなければ承認しないでください。承認すると、"
+                f"このマシンの操作権限がそのサイトに渡ります。</p>"
+            )
         csrf = _csrf_token(cookie_val, client_id, redirect_uri)
         page = f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -812,8 +858,9 @@ button {{ padding: 8px 24px; }}
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(page)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy",
-                         "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+        self.send_header(
+            "Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
+        )
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -829,22 +876,36 @@ button {{ padding: 8px 24px; }}
         client_id, redirect_uri = g("client_id"), g("redirect_uri")
         state, scope = g("state"), g("scope") or " ".join(SCOPES)
         challenge, method, resource = g("code_challenge"), g("code_challenge_method") or "S256", g("resource")
-        retry = {"client_id": client_id, "redirect_uri": redirect_uri, "state": state, "scope": scope,
-                 "code_challenge": challenge, "code_challenge_method": method, "resource": resource}
+        retry = {
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "state": state,
+            "scope": scope,
+            "code_challenge": challenge,
+            "code_challenge_method": method,
+            "resource": resource,
+        }
         cookie_val = _get_valid_owner_cookie(self)
         one_click = bool(cookie_val) and _redirect_trusted(redirect_uri)
         if one_click:
             if not _valid_csrf_token(g("csrf_token"), cookie_val, client_id, redirect_uri):
                 return self._refuse_approval(
-                    403, "invalid_csrf", "画面を開いてから時間がたったため、承認できませんでした。もう一度押してください。", retry)
+                    403,
+                    "invalid_csrf",
+                    "画面を開いてから時間がたったため、承認できませんでした。もう一度押してください。",
+                    retry,
+                )
         else:
             source = _request_source(self)
             limited, retry_after = _auth_rate_limited(source)
             if limited:
                 return self._refuse_approval(
-                    429, "too_many_requests",
+                    429,
+                    "too_many_requests",
                     f"失敗が続いたため、いまは承認できません。約{-(-retry_after // 60)}分後に入力し直してください。",
-                    retry, {"Retry-After": str(retry_after)})
+                    retry,
+                    {"Retry-After": str(retry_after)},
+                )
             try:
                 owner = _read_secret(OWNER_CODE_FILE)
             except FileNotFoundError:
@@ -857,20 +918,24 @@ button {{ padding: 8px 24px; }}
                 if AUTH_FAIL_DELAY > 0:
                     time.sleep(AUTH_FAIL_DELAY)
                 return self._refuse_approval(
-                    403, "access_denied",
-                    "owner_codeが違います。確かめて入力し直してください。" if g("owner_code")
-                    else "ログインの期限が切れました。owner_codeを入力してください。", retry)
+                    403,
+                    "access_denied",
+                    "owner_codeが違います。確かめて入力し直してください。"
+                    if g("owner_code")
+                    else "ログインの期限が切れました。owner_codeを入力してください。",
+                    retry,
+                )
         with _lock:
             data = _load_store()
             cli = data["clients"].get(client_id)
             if cli is None or redirect_uri not in cli.get("redirect_uris", []):
                 return _send_json(self, 400, {"error": "invalid_request"})
             if challenge and method != "S256":
-                return _send_json(self, 400, {"error": "invalid_request",
-                                              "error_description": "only S256 PKCE is supported"})
+                return _send_json(self, 400, {"error": "invalid_request", "error_description": "only S256 PKCE is supported"})
             if not (cli.get("secret") or "").strip() and not challenge:
-                return _send_json(self, 400, {"error": "invalid_request",
-                                              "error_description": "PKCE (S256) is required for public clients"})
+                return _send_json(
+                    self, 400, {"error": "invalid_request", "error_description": "PKCE (S256) is required for public clients"}
+                )
             code = _new_id("mcp_code", 24)
             data["codes"][code] = {
                 "client_id": client_id,
@@ -883,18 +948,28 @@ button {{ padding: 8px 24px; }}
                 "used": False,
             }
             _save_store(data)
-        LOGGER.info("%s approved client=%s redirect_host=%s via=%s", self.address_string(), client_id,
-                    _redirect_host(redirect_uri), "cookie" if one_click else "owner_code")
-        dest = redirect_uri + ("&" if "?" in redirect_uri else "?") + urllib.parse.urlencode(
-            {"code": code, "state": state} if state else {"code": code})
+        LOGGER.info(
+            "%s approved client=%s redirect_host=%s via=%s",
+            self.address_string(),
+            client_id,
+            _redirect_host(redirect_uri),
+            "cookie" if one_click else "owner_code",
+        )
+        dest = (
+            redirect_uri
+            + ("&" if "?" in redirect_uri else "?")
+            + urllib.parse.urlencode({"code": code, "state": state} if state else {"code": code})
+        )
         self.send_response(302)
         self.send_header("Location", dest)
         self.send_header("Cache-Control", "no-store")
         # Remember this browser: later approvals skip the owner_code.
-        self.send_header("Set-Cookie",
-                         f"{OWNER_COOKIE_NAME}={_owner_cookie_value()}; "
-                         f"Max-Age={OWNER_COOKIE_TTL}; Path=/oauth; "
-                         "HttpOnly; Secure; SameSite=Lax")
+        self.send_header(
+            "Set-Cookie",
+            f"{OWNER_COOKIE_NAME}={_owner_cookie_value()}; "
+            f"Max-Age={OWNER_COOKIE_TTL}; Path=/oauth; "
+            "HttpOnly; Secure; SameSite=Lax",
+        )
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -908,7 +983,7 @@ button {{ padding: 8px 24px; }}
             try:
                 dec = base64.b64decode(auth[6:].strip()).decode("utf-8")
                 cid, _, csec = dec.partition(":")
-            except (ValueError, UnicodeDecodeError):
+            except ValueError, UnicodeDecodeError:
                 return "", False
         with _lock:
             data = _load_store()
@@ -929,7 +1004,7 @@ button {{ padding: 8px 24px; }}
         if ctype == "application/json":
             try:
                 j = json.loads(raw.decode("utf-8") or "{}")
-            except (ValueError, UnicodeDecodeError):
+            except ValueError, UnicodeDecodeError:
                 return _send_json(self, 400, {"error": "invalid_request"})
             form = {k: [str(v)] for k, v in j.items()}
         else:
@@ -945,8 +1020,7 @@ button {{ padding: 8px 24px; }}
 
     def _issue_access(self, data, client_id, scope):
         at = _new_id("mcp_at", 32)
-        data["access"][at] = {"client_id": client_id, "scope": scope,
-                              "exp": time.time() + ACCESS_TTL}
+        data["access"][at] = {"client_id": client_id, "scope": scope, "exp": time.time() + ACCESS_TTL}
         return at
 
     def _grant_code(self, form, g):
@@ -970,7 +1044,7 @@ button {{ padding: 8px 24px; }}
                     return _send_json(self, 400, {"error": "invalid_grant"})
                 try:
                     got = _s256(verifier)
-                except (ValueError, UnicodeError):
+                except ValueError, UnicodeError:
                     return _send_json(self, 400, {"error": "invalid_grant"})
                 if not verifier or not _ct_eq(got, chal):
                     return _send_json(self, 400, {"error": "invalid_grant"})
@@ -978,13 +1052,19 @@ button {{ padding: 8px 24px; }}
             del data["codes"][code]
             at = self._issue_access(data, cid, rec.get("scope", " ".join(SCOPES)))
             rt = _new_id("mcp_rt", 32)
-            data["refresh"][rt] = {"client_id": cid, "scope": rec.get("scope", ""),
-                                   "exp": _refresh_exp()}
+            data["refresh"][rt] = {"client_id": cid, "scope": rec.get("scope", ""), "exp": _refresh_exp()}
             _save_store(data)
-        return _send_json(self, 200, {
-            "access_token": at, "token_type": "Bearer", "expires_in": ACCESS_TTL,
-            "refresh_token": rt, "scope": rec.get("scope", ""),
-        })
+        return _send_json(
+            self,
+            200,
+            {
+                "access_token": at,
+                "token_type": "Bearer",
+                "expires_in": ACCESS_TTL,
+                "refresh_token": rt,
+                "scope": rec.get("scope", ""),
+            },
+        )
 
     def _grant_refresh(self, form, g):
         rt = g("refresh_token")
@@ -1002,32 +1082,42 @@ button {{ padding: 8px 24px; }}
             if REFRESH_ROTATE:
                 del data["refresh"][rt]
                 rt = _new_id("mcp_rt", 32)
-                data["refresh"][rt] = {"client_id": cid, "scope": scope,
-                                       "exp": _refresh_exp()}
+                data["refresh"][rt] = {"client_id": cid, "scope": scope, "exp": _refresh_exp()}
             _save_store(data)
-        return _send_json(self, 200, {
-            "access_token": at, "token_type": "Bearer", "expires_in": ACCESS_TTL,
-            "refresh_token": rt, "scope": scope,
-        })
-
-
+        return _send_json(
+            self,
+            200,
+            {
+                "access_token": at,
+                "token_type": "Bearer",
+                "expires_in": ACCESS_TTL,
+                "refresh_token": rt,
+                "scope": scope,
+            },
+        )
 
     # ---- MCP proxy ----
     def _proxy_mcp(self):
         ok, _who = _check_mcp_auth(self)
         if not ok:
-            return _send_json(self, 401, {
-                "jsonrpc": "2.0", "id": None,
-                "error": {"code": -32001, "message":
-                          "missing or invalid Bearer token. Use OAuth flow at "
-                          f"{PUBLIC_BASE}/.well-known/oauth-authorization-server"},
-            }, {"WWW-Authenticate": 'Bearer resource_metadata="'
-               f'{PUBLIC_BASE}/.well-known/oauth-protected-resource"'})
+            return _send_json(
+                self,
+                401,
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {
+                        "code": -32001,
+                        "message": "missing or invalid Bearer token. Use OAuth flow at "
+                        f"{PUBLIC_BASE}/.well-known/oauth-authorization-server",
+                    },
+                },
+                {"WWW-Authenticate": f'Bearer resource_metadata="{PUBLIC_BASE}/.well-known/oauth-protected-resource"'},
+            )
         body = self._body()
         if body is None:
             return _send_json(self, 400, {"error": "invalid_request"})
-        fwd = {k: v for k, v in self.headers.items()
-               if k.lower() not in HOP_BY_HOP and k.lower() != "cookie"}
+        fwd = {k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP and k.lower() != "cookie"}
         fwd["Connection"] = "close"
         session = self.headers.get(SESSION_HEADER)
         try:
@@ -1053,7 +1143,7 @@ button {{ padding: 8px 24px; }}
                     break
                 try:
                     self.wfile.write(chunk)
-                except (BrokenPipeError, ConnectionResetError):
+                except BrokenPipeError, ConnectionResetError:
                     break
         finally:
             conn.close()
@@ -1075,8 +1165,9 @@ def main():
         _save_store(data)
     _upstream.restore(pathlib.Path(CONF_DIR) / "upstream_session.json")
     srv = ProxyServer((LISTEN_HOST, LISTEN_PORT), Handler)
-    LOGGER.info("mcp-auth-proxy listening on %s:%s -> upstream %s:%s/mcp",
-                LISTEN_HOST, LISTEN_PORT, UPSTREAM_HOST, UPSTREAM_PORT)
+    LOGGER.info(
+        "mcp-auth-proxy listening on %s:%s -> upstream %s:%s/mcp", LISTEN_HOST, LISTEN_PORT, UPSTREAM_HOST, UPSTREAM_PORT
+    )
     srv.serve_forever()
 
 

@@ -90,8 +90,8 @@ def _recovery_command(private_notes: pathlib.Path, *args: str) -> str:
 
 def push_deferred_next_action(private_notes: pathlib.Path) -> str:
     return (
-        f"{_recovery_command(private_notes, 'status')}で無関係な差分を確認し、残さない差分を取り除いてください。"
-        "残る差分も保存して分岐を解消し、pushするために`atk wi commit`を実行してください。"
+        f"{_recovery_command(private_notes, 'status')}で未保存の変更を確認し、残さない変更を取り除いてください。"
+        "残る変更も保存して取り込み、pushするために`atk wi commit`を実行してください。"
     )
 
 
@@ -99,43 +99,19 @@ def report_divergence(private_notes: pathlib.Path, *, result_runner: GitResultRu
     _outcome.report_failure(
         divergence_details(private_notes, result_runner=result_runner),
         next_action=(
-            f"{_recovery_command(private_notes, 'status')}で無関係な差分を確認し、"
-            "残す差分は`atk wi commit`で保存して送り、残さない差分は取り除いてから元の操作を再実行してください。"
+            f"{_recovery_command(private_notes, 'status')}で未保存の変更を確認し、"
+            "残す変更は`atk wi commit`で保存して送り、残さない変更は取り除いてから元の操作を再実行してください。"
         ),
         check=Check.DATA,
     )
 
 
 def rebase_next_action(private_notes: pathlib.Path) -> str:
-    """続きを手の`git rebase`に任せると、改名の検出と台帳の合成が自動の同期と食い違うため、続きは`atk wi commit`
-    だけにする。 pyfltr: allow-comment(判断の理由)
-    """
     abort = _recovery_command(private_notes, "-c", "submodule.recurse=false", "rebase", "--abort")
-    add = _recovery_command(private_notes, "add", "--", "<ファイル>")
     return (
-        f"{private_notes}の競合したファイルを残す内容に直し、競合の印（`<<<<<<<`から`>>>>>>>`まで）を消してから"
-        "`atk wi commit`を実行してください（取り込みの続きと送信まで行います）。"
-        "削除と競合したファイルは、残すならそのまま、残さないなら削除してください。\n"
-        "競合の印が付かない画像などと、本文に印を引用したWIは、残す内容にしてから"
-        f"{add}を実行し、その後に`atk wi commit`を実行してください。\n"
-        "WIの回答・コメントが競合したら、現行の本文と状態・処理結果を一緒に確認し、適用できない旧結果は採らないでください。\n"
-        f"中止する場合は{abort}を実行し、元の`atk`操作を再実行してください。"
-    )
-
-
-def report_rebase_failure(private_notes: pathlib.Path, *, result_runner: GitResultRunner) -> None:
-    try:
-        conflicts = result_runner(
-            ["diff", "--name-only", "--diff-filter=U", "-z"],
-            private_notes,
-        )
-        names = [name for name in conflicts.stdout.split("\0") if name]
-    except OSError, subprocess.SubprocessError:
-        names = []
-    _outcome.report_failure(
-        "rebaseに失敗したため、rebase状態を保持した。自動abortは行っていない\n"
-        "競合ファイル: " + ("、".join(names) if names else "取得できなかった"),
-        next_action=rebase_next_action(private_notes),
+        f"{_recovery_command(private_notes, 'status')}で途中のrebaseを確かめ、直しかけの内容があれば"
+        f"{private_notes}の外へ控える。{abort}で中止してから、元の`atk`操作を再実行してください。"
+        "重なった変更は、同期がWIごとに合成します。"
     )
 
 

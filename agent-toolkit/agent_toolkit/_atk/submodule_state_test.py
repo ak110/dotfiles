@@ -1,6 +1,5 @@
 import os
 import pathlib
-import subprocess
 from typing import Any
 
 import pytest
@@ -67,31 +66,26 @@ def test_parent_only_operation_preserves_child(tmp_path: pathlib.Path, operation
     assert git.git_output(parent, "config", "submodule.recurse") == "true"
 
 
-@pytest.mark.parametrize("redundant", [False, True])
-def test_sync_rebase_preserves_child(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, redundant: bool) -> None:
+def test_sync_preserves_child(tmp_path: pathlib.Path) -> None:
     parent, base, _target = _fixture(tmp_path)
+    remote = git.init_bare_repository(tmp_path / "remote.git")
+    git.run_git(parent, "remote", "add", "origin", str(remote))
+    git.run_git(parent, "push", "origin", f"{base}:refs/heads/main")
+    git.run_git(parent, "fetch", "origin")
+    git.run_git(parent, "branch", "--set-upstream-to=origin/main")
+    peer = tmp_path / "peer"
+    git.run_git(tmp_path, "clone", "--branch", "main", str(remote), str(peer))
+    (peer / "other").write_text("other\n", encoding="utf-8")
+    git.commit_all(peer, "other")
+    git.run_git(peer, "push")
     before = _child_state(parent)
-    git.run_git(parent, "update-ref", "refs/remotes/origin/main", base)
-    git.run_git(parent, "config", "branch.main.remote", "origin")
-    git.run_git(parent, "config", "branch.main.merge", "refs/heads/main")
-    git.run_git(parent, "config", "remote.origin.url", str(tmp_path / "unused"))
-    git.run_git(parent, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
-    monkeypatch.setattr(git_sync, "has_remote", lambda _path: True)
-    monkeypatch.setattr(git_sync, "_history_has_diverged", lambda *_args, **_kwargs: True)
-    monkeypatch.setattr(git_sync, "_recover_matching_tree_divergence", lambda *_args, **_kwargs: False)
-    monkeypatch.setattr(git_sync, "is_worktree_dirty", lambda *_args, **_kwargs: False)
-
-    def run(args: list[str], cwd: pathlib.Path, **_kwargs: object) -> None:
-        if args[0] == "fetch":
-            return
-        if args[0] == "merge":
-            raise subprocess.CalledProcessError(1, args)
-        assert args[:2] == ["-c", "submodule.recurse=false"]
-        git.run_git(cwd, *args, env={**os.environ, "GIT_SEQUENCE_EDITOR": ":"})
 
     with git_sync.repo_lock(parent):
-        git_sync.pull(parent, run_git=run, redundant_divergence=(lambda _path: True) if redundant else None)
+        git_sync.pull(parent)
+
     assert _child_state(parent) == before
+    assert (parent / "other").exists()
+    assert git.git_output(parent, "log", "--format=%s", "@{u}..HEAD").splitlines() == ["fixup! advance child", "advance child"]
 
 
 def test_lane_detached_branch_connection_preserves_child(tmp_path: pathlib.Path) -> None:
