@@ -47,7 +47,7 @@ def _commit(revision: str, *, worktree: pathlib.Path | None = None) -> str:
 
 def _apply(branch: str, upstream: str) -> int:
     head, upstream_head = _commit("HEAD"), _commit(upstream)
-    target, conflicted = None, list[str]()
+    target, conflicted = None, None
     try:
         target = _with_local_commits(head, upstream, upstream_head)
     except _LocalConflict as conflict:
@@ -96,14 +96,14 @@ def _apply(branch: str, upstream: str) -> int:
         update_dotfiles_stashing.drop_worktree(ref)
         raise _refused(ignored, recovery_branch if merged is None else None)
     if merged is None:
-        if target is None:
-            _report_local_commits(branch, upstream, recovery_branch, conflicted)
+        _report_local_commits(branch, upstream, recovery_branch, conflicted)
         _report_changes(branch, recovery_branch, ref)
         return 0
     if not update_dotfiles_stashing.drop_worktree(ref):
         raise _Stopped(
-            "更新は終わり、未コミット変更も作業ツリーに残っていますが、使い終えた写しを削除できませんでした。"
-            f"`atk worktree-stash drop {ref}`で削除してください。"
+            "Gitの更新は終わり、未コミット変更も作業ツリーに残っていますが、使い終えた写しを削除できなかったため、"
+            "設定の反映へは進みませんでした。"
+            f"`atk worktree-stash drop {ref}`で削除してから、update-dotfilesを再実行してください。"
         )
     print("更新と同じファイルにある未コミット変更を、更新と合わせました。")
     return 0
@@ -131,20 +131,39 @@ def _keep_original(recovery_branch: str, head: str) -> None:
         )
 
 
-def _report_local_commits(branch: str, upstream: str, recovery_branch: str, conflicted: list[str]) -> None:
-    commits = update_dotfiles_process.git_value("log", "--format=%h %s", f"{upstream}..{recovery_branch}") or ""
-    listed = "、".join(commits.splitlines())
+def _report_local_commits(branch: str, upstream: str, recovery_branch: str, conflicted: list[str] | None) -> None:
+    commits = update_dotfiles_process.git_value("log", "--format=%h %s", f"{upstream}..{recovery_branch}")
+    if not commits:
+        return
+    reason = (
+        "手元のcommitが更新と競合したため、" if conflicted is not None else "未コミット変更が更新と競合したため、手元のcommitも"
+    )
+    files = f"競合したファイル: {'、'.join(conflicted)}。" if conflicted else ""
     update_dotfiles_stashing.record_git_recovery(
-        f"手元のcommitが更新と競合したため、{branch}から外してブランチ{recovery_branch}に残し、"
-        f"{branch}を{upstream}に合わせました。外したcommit: {listed}。競合したファイル: {'、'.join(conflicted)}。"
-        f"{branch}へ入れ直す場合: `git cherry-pick {upstream}..{recovery_branch}`を実行し、競合を直してください。"
+        f"{reason}{branch}から外してブランチ{recovery_branch}に残し、"
+        f"{branch}を{upstream}に合わせました。外したcommit: {'、'.join(commits.splitlines())}。{files}"
+        f"{branch}へ入れ直す場合: `git cherry-pick --no-merges {upstream}..{recovery_branch}`を実行し、"
+        "止まった時は、競合を直すなど`git status`の案内に従ってください。"
     )
 
 
 def _report_changes(branch: str, recovery_branch: str, ref: str) -> None:
+    # `git stash apply`は、同じ名前のファイルがある未追跡のファイルを戻さない。 pyfltr: allow-comment(外部制約)
+    git_value = update_dotfiles_process.git_value
+    untracked = git_value("rev-parse", "--verify", "--quiet", f"{ref}^3")
+    same_names = untracked and git_value(
+        "diff-tree", "-r", "-z", "--no-renames", "--name-only", "--diff-filter=MT", untracked, "HEAD", strip=False
+    )
+    left = "、".join(path for path in (same_names or "").split("\0") if path)
+    by_hand = (
+        f"ただし{left}は、更新で同じ名前のファイルが加わったため、このコマンドでは戻りません。"
+        f"`git show '{ref}^3:<ファイル名>'`で自分の内容を取り出し、更新後のファイルと合わせてください。"
+        if left
+        else ""
+    )
     update_dotfiles_stashing.record_git_recovery(
         f"未コミット変更が更新と競合したため、競合していないファイルの変更も含めて全部を作業ツリーから外し、写し{ref}に残しました。"
-        f"更新後の{branch}へ戻す場合: `git stash apply {ref}`を実行し、競合の印が入ったファイルを直してください。"
+        f"更新後の{branch}へ戻す場合: `git stash apply {ref}`を実行し、競合の印が入ったファイルを直してください。{by_hand}"
         f"更新前の状態へ戻す場合: `git switch {recovery_branch}`の後に`git stash apply --index {ref}`を実行してください。"
         "ほかの人の変更でどちらを残すか決められない時は、写しを残したまま、その人へ確かめてください。"
     )
@@ -228,7 +247,9 @@ def _move(base: str, result: str, *, commit: str, head: str, index: str | None =
             _accept_written(base, result)
             if not _movable(base, result):
                 return False
-        failure = _Stopped("上のGitのエラーが示すファイルの編集・使用・権限の問題を直してください。")
+        failure = _Stopped(
+            "上のGitのエラーが示すファイルの編集・使用・権限の問題を直してから、update-dotfilesを再実行してください。"
+        )
         try:
             if not (
                 change("read-tree", "-m", "-u", base, result) and (index is None or change("read-tree", "-m", "-i", index))
@@ -241,7 +262,7 @@ def _move(base: str, result: str, *, commit: str, head: str, index: str | None =
                 raise failure
         except BaseException:
             update_dotfiles_stashing.record_git_recovery(
-                "作業ツリーへの反映が途中で止まりました。update-dotfilesを再実行してください。続きから反映します。"
+                "作業ツリーへの反映が途中で止まりました。次にupdate-dotfilesを実行すると、続きから反映します。"
                 "それまでは、更新の内容がgit statusに未コミット変更として出るため、消したりcommitしたりしないでください。"
             )
             raise

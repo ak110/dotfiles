@@ -47,7 +47,8 @@ OSのGit（2.34.1）でも動かすため、2.38で入った`git merge-tree --wr
 
 `update-dotfiles`が「使い終えた写しを削除できませんでした」と表示した場合、更新と変更の合成は終わっている。
 写しは更新前の内容なので、作業ツリーとは更新の分だけ違うのが正常である。
-`git stash show -p --include-untracked <ref>`に出る自分の変更が、`git diff HEAD`と未追跡のファイルに残っていれば、`atk worktree-stash drop <ref>`で削除する。
+`git stash show -p --include-untracked <ref>`に出る自分の変更が、`git diff HEAD`と未追跡のファイルに残っているかを確かめ、残っていない内容は`git stash apply <ref>`で取り出す。
+その後、`atk worktree-stash drop <ref>`で写しを削除し、`update-dotfiles`を再実行する（終わったのはGitの更新だけで、設定の反映はまだ動いていない）。
 写しは最初の通知から7日で自動削除され、更新前のcommitを残したブランチは自動では消えない。
 
 ## dotfilesプラグインの適用と更新

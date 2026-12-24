@@ -2,6 +2,8 @@ import datetime
 import json
 import os
 import pathlib
+import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -235,7 +237,7 @@ class TestGitConflictRecovery:
         commit_line = next(line for line in guidance.splitlines() if "手元のcommitが更新と競合した" in line)
         assert f"{_git(local, 'log', '-1', '--format=%h %s', recovery_branch)}" in commit_line
         assert "競合したファイル: tracked.txt。" in commit_line
-        assert f"`git cherry-pick origin/master..{recovery_branch}`" in commit_line
+        assert f"`git cherry-pick --no-merges origin/master..{recovery_branch}`" in commit_line
         assert result == 0
         assert _git(local, "rev-parse", "HEAD") == _git(local, "rev-parse", "@{upstream}")
         assert recovery_head == original_head
@@ -290,6 +292,57 @@ class TestGitConflictRecovery:
         assert {"tracked.txt", "staged.txt", untracked_name} <= set(saved_paths)
         _assert_saved_changes_survive_gc(local, tmp_path, untracked_name=untracked_name)
 
+    @pytest.mark.cpu_limit(1.0, reason="実Gitの状態・履歴を使う結合境界。同じ構成の上の試験に倣う。")
+    @pytest.mark.parametrize("local_commits", ["none", "clean", "merged"])
+    def test_guided_commands_bring_back_everything_taken_out(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+        local_commits: str,
+    ) -> None:
+        local, seed, _remote = _create_git_pair(tmp_path)
+
+        def commit(directory: pathlib.Path, name: str, text: str) -> None:
+            (directory / name).write_text(text, encoding="utf-8")
+            _git(directory, "add", name)
+            _git(directory, "commit", "-m", f"add {name}")
+
+        if local_commits != "none":
+            commit(local, "one.txt", "one\n")
+        if local_commits == "merged":
+            _git(local, "switch", "-c", "side", "HEAD^")
+            commit(local, "two.txt", "two\n")
+            _git(local, "switch", "master")
+            _git(local, "merge", "--no-ff", "--no-edit", "side")
+        (local / "new.txt").write_text("自分の内容\n", encoding="utf-8")
+        (local / "memo.txt").write_text("控え\n", encoding="utf-8")
+        commit(seed, "new.txt", "上流の内容\n")
+        _git(seed, "push")
+        monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+        _patch_real_pull(monkeypatch, local)
+
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 5, timeout=30) == 0
+
+        guidance = capsys.readouterr().err
+        assert "手元のcommitが更新と競合" not in guidance
+        assert ("手元のcommitも" in guidance) == (local_commits != "none")
+        commands = re.findall(r"`git ([^`]+)`", guidance)
+        if local_commits != "none":
+            _git(local, *next(command for command in commands if command.startswith("cherry-pick")).split())
+            assert (local / "one.txt").read_text(encoding="utf-8") == "one\n"
+        assert (local / "two.txt").exists() == (local_commits == "merged")
+        assert "ただしnew.txtは" in guidance
+        applied = git_repository.run_git(
+            local, *next(command for command in commands if command.startswith("stash apply")).split(), check=False
+        )
+        assert applied.returncode != 0
+        assert (local / "memo.txt").read_text(encoding="utf-8") == "控え\n"
+        shown = shlex.split(
+            next(command for command in commands if command.startswith("show")).replace("<ファイル名>", "new.txt")
+        )
+        assert _git(local, *shown) == "自分の内容"
+
 
 @pytest.mark.usefixtures("real_stash_runtime")
 class TestStashLifecycle:
@@ -339,7 +392,10 @@ class TestStashLifecycle:
         if cleanup_failure:
             diagnostic = capsys.readouterr().err
             ref = next(ref for ref in refs if ref.startswith("refs/worktree/"))
-            assert f"atk worktree-stash drop {ref}" in diagnostic
+            assert (
+                f"設定の反映へは進みませんでした。`atk worktree-stash drop {ref}`で削除してから、update-dotfilesを"
+                in diagnostic
+            )
             assert run_stash("drop", ref) is not None
             assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/atk/worktree-stash") == ""
 
