@@ -9,7 +9,7 @@ from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import display_time, model_pricing
 from agent_toolkit._common.agy_records import usage_tokens
-from agent_toolkit._common.compaction_copies import original_id
+from agent_toolkit._common.record_rows import is_codex_event, original_id
 
 
 def _number(value: Any) -> int:
@@ -158,7 +158,7 @@ def _codex_usages(entries: list[dict[str, Any]], *, recover_cumulative: bool = F
         if entry.get("type") == "turn_context":
             value = payload.get("model")
             model = value if isinstance(value, str) else None
-        if entry.get("type") != "event_msg" or payload.get("type") != "token_count":
+        if not is_codex_event(entry) or payload.get("type") != "token_count":
             continue
         info = payload.get("info")
         if not isinstance(info, dict):

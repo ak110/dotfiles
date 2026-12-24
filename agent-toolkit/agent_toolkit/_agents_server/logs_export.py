@@ -71,7 +71,7 @@ def export_logs(
 
     for index, target in enumerate(targets):
         try:
-            records, broken = session_record_format.parse_records(target.path.read_text(encoding="utf-8", errors="replace"))
+            records, broken = session_record_format.parse_records(target.path.read_bytes())
         except OSError as error:
             report_failure(
                 f"sessionの記録を読めません: {target.session_id}: {error}", next_action=UNREADABLE_RECORD_NEXT_ACTION
@@ -133,7 +133,7 @@ def _bulk_targets(project_dir: pathlib.Path | None) -> list[RecordTarget]:
 
 def _target(engine: str, path: pathlib.Path, session_id: str) -> RecordTarget:
     try:
-        with path.open(encoding="utf-8", errors="replace") as stream:
+        with path.open("rb") as stream:
             for line in stream:
                 records, _ = session_record_format.parse_records(line)
                 if not records:
@@ -152,8 +152,8 @@ def _target(engine: str, path: pathlib.Path, session_id: str) -> RecordTarget:
 
 def _first_codex_cwd(path: pathlib.Path) -> str | None:
     try:
-        with path.open(encoding="utf-8", errors="replace") as stream:
-            first_line = next(stream, "")
+        with path.open("rb") as stream:
+            first_line = next(stream, b"")
     except OSError:
         return None
     records, _ = session_record_format.parse_records(first_line)
@@ -190,15 +190,20 @@ def _safe_stem(value: str) -> str:
 
 def _render_text(target: RecordTarget, records: list[dict[str, typing.Any]], *, bulk: bool, verbose: bool) -> str:
     items = [f"### {target.session_id}"] if bulk else []
-    items.extend(text_items(target.engine, records, verbose=verbose))
+    items.extend(text_items(target.engine, records, target.path, verbose=verbose))
     return "".join(f"{item}\n\n" for item in items)
 
 
 def text_items(
-    engine: str, records: typing.Iterable[dict[str, typing.Any]], *, verbose: bool, since: logs_since.Instant | None = None
+    engine: str,
+    records: typing.Iterable[dict[str, typing.Any]],
+    path: pathlib.Path,
+    *,
+    verbose: bool,
+    since: logs_since.Instant | None = None,
 ) -> list[str]:
     items: list[str] = []
-    for event in session_record_format.record_events(engine, records):
+    for event in session_record_format.record_events(engine, records, subagent=session_record_format.is_subagent_record(path)):
         if since is not None and not logs_since.is_later(event.timestamp, since):
             continue
         detail = event.text or event.name or ""

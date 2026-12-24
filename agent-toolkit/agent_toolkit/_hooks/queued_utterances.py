@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import json
 import os
 import pathlib
 from typing import NamedTuple
 lazy from collections.abc import Callable
 
 lazy from agent_toolkit._common import automated_prompt, runtime_inserted
-lazy from agent_toolkit._common.compaction_copies import recorded_before
 lazy from agent_toolkit._common.delegated_session import is_delegated
+lazy from agent_toolkit._common.record_rows import decode_row, is_sidechain, recorded_before
 lazy from agent_toolkit._common.session_state import update_state
 lazy from agent_toolkit._common.transcript import queued_prompt_text
 lazy from agent_toolkit._hooks import notice_render
@@ -41,12 +40,11 @@ def read_queued_commands(path: str, start: int) -> tuple[list[QueuedCommand], in
                 queued.append((position, raw))
     commands: list[QueuedCommand] = []
     for offset, raw in queued:
-        try:
-            entry = json.loads(raw)
-        except ValueError:
+        entry = decode_row(raw)
+        if entry is None or entry.get("type") != "attachment" or is_sidechain(entry):
             continue
-        attachment = entry.get("attachment") if isinstance(entry, dict) and entry.get("type") == "attachment" else None
-        if not isinstance(attachment, dict) or attachment.get("type") != "queued_command" or entry.get("isSidechain"):
+        attachment = entry.get("attachment")
+        if not isinstance(attachment, dict) or attachment.get("type") != "queued_command":
             continue
         if recorded_before(path, entry, offset - len(raw)):
             continue

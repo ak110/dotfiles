@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import contextlib
 import datetime
-import json
 import pathlib
 import time
 from typing import Any, NamedTuple
 
-from agent_toolkit._common import session_record_paths
+from agent_toolkit._common import record_rows, session_record_paths
 lazy from agent_toolkit._common import derived_index, model_pricing, session_cost, state_paths
 
 _CODE_CHARS = 16
@@ -15,23 +14,13 @@ _UNUSED_SECONDS = 24 * 3600.0
 
 
 def read_record(path: pathlib.Path) -> tuple[list[dict[str, Any]], bool]:
-    complete = True
-    entries: list[dict[str, Any]] = []
+    skipped: list[record_rows.Skipped] = []
     try:
-        with path.open(encoding="utf-8") as handle:
-            for line in handle:
-                try:
-                    item = json.loads(line)
-                except json.JSONDecodeError:
-                    complete = False
-                    continue
-                if isinstance(item, dict):
-                    entries.append(item)
-                else:
-                    complete = False
-    except OSError, UnicodeError:
+        with path.open("rb") as stream:
+            entries = [row.entry for row in record_rows.rows(stream, skipped=skipped)]
+    except OSError:
         return [], False
-    return entries, complete
+    return entries, not record_rows.lost(skipped)
 
 
 class Charges(NamedTuple):
@@ -144,9 +133,8 @@ def valid_usage(engine: str, entry: dict[str, Any]) -> bool:
         message = entry.get("message")
         usage = message.get("usage") if isinstance(message, dict) else None
         keys = model_pricing.TOKEN_COMPONENTS
-    elif engine == "codex" and entry.get("type") == "event_msg":
-        payload = entry.get("payload")
-        if not isinstance(payload, dict) or payload.get("type") != "token_count":
+    elif engine == "codex" and (payload := record_rows.codex_event(entry)) is not None:
+        if payload.get("type") != "token_count":
             return True
         info = payload.get("info")
         if not isinstance(info, dict):

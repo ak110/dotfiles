@@ -116,7 +116,7 @@ async def test_half_of_a_cut_emoji_in_one_record_keeps_the_list_readable(tmp_pat
     response = await app.test_client().get("/api/sessions/list")
 
     assert response.status_code == 200
-    assert "やあ?" in await response.get_data(as_text=True)
+    assert "やあ\ufffd" in await response.get_data(as_text=True)
     assert (tmp_path / "state" / "serve" / "session-list.json").is_file()
 
 

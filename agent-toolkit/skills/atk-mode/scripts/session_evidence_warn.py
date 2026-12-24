@@ -16,6 +16,7 @@ from agent_toolkit._common import background_priority, host_homes, session_recor
 from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common.git_invocation import git_subcommand_tokens
 from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTPUT_PREFIX
+from agent_toolkit._common.record_rows import decode_row, is_codex_event
 from session_evidence_detail import (
     _persisted_result,
     _tool_hint,
@@ -231,7 +232,7 @@ def _warning_result_values(entry: dict[str, Any], tool_names: dict[str, str]) ->
         call_id = payload.get("call_id")
         tool_name = tool_names.get(call_id) if isinstance(call_id, str) else None
         values.append((payload.get("output"), False, tool_name is not None and _is_execution_tool_name(tool_name)))
-    if entry.get("type") == "event_msg" and isinstance(payload, dict) and payload.get("type") == "item_completed":
+    if is_codex_event(entry) and isinstance(payload, dict) and payload.get("type") == "item_completed":
         item = payload.get("item")
         if isinstance(item, dict) and item.get("type") == "CommandExecution":
             values.extend((item.get(key), False, True) for key in ("aggregated_output", "output", "stdout", "stderr"))
@@ -622,8 +623,8 @@ _CODEX_STOP_ID = re.compile(r"occurrence=([0-9a-f]{64})")
 def _codex_rollout_start(path: Path) -> datetime.datetime | None:
     try:
         with path.open("rb") as stream:
-            metadata = json.loads(stream.readline())
-        if isinstance(metadata, dict) and metadata.get("type") == "session_meta":
+            metadata = decode_row(stream.readline())
+        if metadata is not None and metadata.get("type") == "session_meta":
             timestamp = metadata.get("timestamp")
             if isinstance(timestamp, str):
                 return _parse_cli_timestamp(timestamp)
@@ -633,14 +634,14 @@ def _codex_rollout_start(path: Path) -> datetime.datetime | None:
 
 
 def _codex_stop_contexts(rollout: Path, occurrences: set[str]) -> tuple[dict[str, tuple[int, str, str | None]], bool]:
-    loaded = _load_records_checked(str(rollout), allow_partial_records=True)
+    loaded = _load_records_checked(str(rollout))
     if loaded.records is None:
         return {}, True
     answers: dict[str, tuple[int, str]] = {}
     repeated: set[str] = set()
     for record in loaded.records:
         payload = record.entry.get("payload")
-        if record.entry.get("type") != "event_msg" or not isinstance(payload, dict):
+        if not is_codex_event(record.entry) or not isinstance(payload, dict):
             continue
         turn_id, item = payload.get("turn_id"), payload.get("item")
         if payload.get("type") != "item_completed" or not isinstance(turn_id, str) or not isinstance(item, dict):
@@ -784,8 +785,6 @@ def warning_count_main(argv: list[str] | None = None) -> int:
             continue
         candidates += 1
         loaded = _load_records_checked(str(path))
-        if loaded.records is None and loaded.failure is not None and loaded.failure.line is not None:
-            loaded = _load_records_checked(str(path), allow_partial_records=True)
         if loaded.records is None:
             unresolved.add(path)
             continue

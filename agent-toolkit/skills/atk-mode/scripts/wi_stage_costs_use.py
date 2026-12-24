@@ -19,6 +19,7 @@ from typing import Any
 
 from agent_toolkit._common import model_pricing, session_cost
 from agent_toolkit._common.agy_records import normalize_tool_call
+from agent_toolkit._common.record_rows import is_codex_item
 from agent_toolkit._common.session_record_data import _Record
 from session_evidence_stats import _compaction_event
 
@@ -262,7 +263,7 @@ def _said(entry: dict[str, Any], runtime: str) -> tuple[object, str]:
 
 def _generated(entry: dict[str, Any]) -> bool:
     payload = entry.get("payload")
-    if entry.get("type") != "response_item" or not isinstance(payload, dict):
+    if not is_codex_item(entry) or not isinstance(payload, dict):
         return False
     kind = str(payload.get("type"))
     return kind == "reasoning" or kind.endswith("_call") or (kind == "message" and payload.get("role") == "assistant")

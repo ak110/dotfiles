@@ -362,14 +362,14 @@ def _scan_sessions(
                     )
                     paths[identity].append((path, "codex" if runtime == "codex" else "agy" if runtime == "agy" else "claude"))
 
-                    if meta.failure is None:
-                        referenced.update(meta.child_ids)
+                    referenced.update(meta.child_ids)
                     continue
             except OSError:
                 by_runtime[runtime]["unreadable_record_count"] += included
                 continue
             if meta.failure is not None or meta.runtime is None:
                 by_runtime[runtime]["unreadable_record_count"] += 1
+            if meta.runtime is None:
                 continue
             item = _CollectedRecord(meta.record_id, path, [], meta.runtime, None, None, None, "main", ("main",))
             start = meta.start

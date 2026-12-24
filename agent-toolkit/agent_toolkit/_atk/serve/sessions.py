@@ -265,8 +265,7 @@ async def session_detail(context: SessionsContext, engine: str, host: str, path:
     if prices.models:
         arguments["prices"] = base64.b64encode(public_model_prices.dumps(prices).encode("utf-8")).decode("ascii")
     payload = await _remote_call(context, host, "read", arguments)
-    text = _remote_record_bytes(payload, host).decode("utf-8", errors="replace")
-    records, broken = session_record_format.parse_records(text, include_positions=True)
+    records, broken = session_record_format.parse_records(_remote_record_bytes(payload, host), include_positions=True)
     subagents, subagents_unavailable = _remote_subagents(engine, payload)
     detail = build_detail(
         engine, records, broken_lines=broken, subagents=subagents, subagents_unavailable=subagents_unavailable

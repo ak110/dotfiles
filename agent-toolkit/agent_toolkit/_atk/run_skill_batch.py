@@ -243,7 +243,6 @@ def _prepare(target: session_review_storage.PendingTarget) -> _Prepared | None:
     except managed_temp.ManagedTempError as error:
         raise ValueError(str(error)) from error
     arguments.extend(["--work-dir", str(work_dir)])
-    arguments.append("--allow-partial-records")
     output = io.StringIO()
     diagnostics = io.StringIO()
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(diagnostics):

@@ -8,13 +8,15 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, cast
 
 from agent_toolkit._common import agents_server_tools as _agents_server_tool_names
-from agent_toolkit._common import json_file
+from agent_toolkit._common import json_file, record_rows
 from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common.agy_records import is_agy_entry, normalize_entries
+from agent_toolkit._common.record_rows import is_codex_event
 from agent_toolkit._common.session_record_data import (
     _analysis_entry,
     _detect_runtime,
-    _iter_record_lines,
+    _gaps,
+    _iter_records,
     _json_object,
     _load_records,
     _load_records_checked,
@@ -25,6 +27,7 @@ from agent_toolkit._common.session_record_data import (
     _RecordLoadFailure,
     _RecordReadError,
     _RecordRecovery,
+    _recoveries,
     _Runtime,
     _text_blocks,
     _timestamp_value,
@@ -93,9 +96,9 @@ class _RecordMetadata(NamedTuple):
     child_references: tuple[tuple[str, int], ...] = ()
 
 
-def _metadata_records(path: Path, recoveries: list[_RecordRecovery]) -> Iterator[_Record]:
+def _metadata_records(path: Path, skipped: list[record_rows.Skipped]) -> Iterator[_Record]:
     pending: deque[dict[str, str]] = deque()
-    for index, record in enumerate(_iter_record_lines(str(path), recoveries)):
+    for index, record in enumerate(_iter_records(path, skipped)):
         entry = record.entry
         if not is_agy_entry(entry) or "_agy_original" in entry:
             yield record
@@ -114,7 +117,7 @@ def _metadata_records(path: Path, recoveries: list[_RecordRecovery]) -> Iterator
 
 
 def _scan_record_metadata(path: Path) -> _RecordMetadata:
-    recoveries: list[_RecordRecovery] = []
+    skipped: list[record_rows.Skipped] = []
     runtime: _Runtime | None = None
     priority: dict[_Runtime | None, int] = {None: 0, "claude": 1, "codex": 2, "agy": 3, "opencode": 4}
     thread_id = None
@@ -125,7 +128,7 @@ def _scan_record_metadata(path: Path) -> _RecordMetadata:
     is_subagent = path.parent.name == "subagents"
     count = 0
     try:
-        for record in _metadata_records(path, recoveries):
+        for record in _metadata_records(path, skipped):
             count += 1
             detected = _detect_runtime([record.entry])
             if priority[detected] > priority[runtime]:
@@ -169,6 +172,7 @@ def _scan_record_metadata(path: Path) -> _RecordMetadata:
             (child, line) for ids, direct, conditional, line in references for child in (conditional if ids & calls else direct)
         )
     )
+    gaps = _gaps(skipped)
     children = tuple(dict.fromkeys(child for child, _line in child_references))
     identity_records = [_Record(0, "", {"type": "session_meta", "payload": {"id": thread_id}})] if thread_id else []
     return _RecordMetadata(
@@ -183,7 +187,8 @@ def _scan_record_metadata(path: Path) -> _RecordMetadata:
         children,
         is_subagent,
         count,
-        tuple(recoveries),
+        _recoveries(path, skipped),
+        gaps[0] if gaps else None,
         child_references=child_references,
     )
 
@@ -266,7 +271,7 @@ def _codex_mcp_start_item(entry: dict[str, Any]) -> dict[str, Any] | None:
     payload = entry.get("payload")
     item = payload.get("item") if isinstance(payload, dict) else None
     if (
-        entry.get("type") == "event_msg"
+        is_codex_event(entry)
         and isinstance(payload, dict)
         and payload.get("type") == "item_completed"
         and isinstance(item, dict)

@@ -31,6 +31,6 @@ def test_request_copy_neither_starts_nor_consumes_delegation() -> None:
         _call("copy", "api-request-blob"),
         _result("copy", "copied-child", "api-request-blob"),
     ]:
-        if collector.wants(json.dumps(record)):
+        if collector.wants(json.dumps(record).encode()):
             collector.feed(record)
     assert collector.children == {"actual-child"}

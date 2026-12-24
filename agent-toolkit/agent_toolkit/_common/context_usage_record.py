@@ -1,9 +1,8 @@
-import json
 import pathlib
 import re
 from typing import NamedTuple
 
-from agent_toolkit._common import json_lines, session_record_paths
+from agent_toolkit._common import json_lines, record_rows, session_record_paths
 
 _TAIL_BYTES = 256 * 1024
 _AGENT_ID = re.compile(r"[A-Za-z0-9_-]+")
@@ -94,7 +93,7 @@ def _latest(
         cursor = data.rfind(b"\n", 0, cursor - 1) + 1
         if sampled and anchored and _marker_word(engine) not in line:
             continue
-        entry = _decode(line)
+        entry = record_rows.decode_row(line)
         if entry is None:
             continue
         if not compacted_at and _is_marker(entry, session_id, engine, agent_id):
@@ -118,8 +117,9 @@ def _latest(
         if not isinstance(payload, dict):
             continue
         kind = entry.get("type")
+        codex_event = record_rows.is_codex_event(entry)
         event = payload.get("type")
-        if kind == "turn_context" or (kind == "event_msg" and event == "task_started"):
+        if kind == "turn_context" or (codex_event and event == "task_started"):
             current = payload.get("turn_id")
             if not sampled or not isinstance(current, str) or not current or (turn_id is not None and current != turn_id):
                 return None, compacted_at
@@ -138,7 +138,7 @@ def _latest(
                 anchored = True
             tokens = _usage_sum(payload.get("usage"), ("input_tokens", "output_tokens"))
             sampled = True
-        elif not sampled and kind == "event_msg" and event == "token_count":
+        elif not sampled and codex_event and event == "token_count":
             info = payload.get("info")
             last_usage = info.get("last_token_usage") if isinstance(info, dict) else None
             tokens = _usage_sum(last_usage, ("input_tokens", "output_tokens"))
@@ -160,21 +160,13 @@ def compaction_in_gap(
                 if not line.endswith(b"\n"):
                     return None
                 if word in line:
-                    entry = _decode(line)
+                    entry = record_rows.decode_row(line)
                     if entry is not None and _is_marker(entry, session_id, engine, agent_id):
                         latest = position + 1
                 position += len(line)
     except OSError:
         return None
     return latest
-
-
-def _decode(line: bytes) -> dict | None:
-    try:
-        entry = json.loads(line)
-    except UnicodeError, ValueError:
-        return None
-    return entry if isinstance(entry, dict) else None
 
 
 def _marker_word(engine: str) -> bytes:
@@ -185,17 +177,13 @@ def _own_claude(entry: dict, session_id: str, agent_id: str | None) -> bool:
     if entry.get("sessionId", session_id) != session_id:
         return False
     if agent_id is None:
-        return not entry.get("isSidechain")
-    return bool(entry.get("isSidechain")) and entry.get("agentId") == agent_id
+        return not record_rows.is_sidechain(entry)
+    return record_rows.is_sidechain(entry) and entry.get("agentId") == agent_id
 
 
 def _is_marker(entry: dict, session_id: str, engine: str, agent_id: str | None) -> bool:
     if engine == "claude":
-        return (
-            _own_claude(entry, session_id, agent_id)
-            and entry.get("type") == "system"
-            and entry.get("subtype") == "compact_boundary"
-        )
+        return _own_claude(entry, session_id, agent_id) and record_rows.is_compact_boundary(entry)
     return entry.get("type") == "compacted"
 
 
