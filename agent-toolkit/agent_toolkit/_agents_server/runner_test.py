@@ -4,13 +4,12 @@ import asyncio
 import json
 import os
 import pathlib
-import threading
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import admission, claude, configured_model, manager, runner, runner_manager, runner_requests
+from agent_toolkit._agents_server import claude, configured_model, manager, runner, runner_manager, runner_requests
 from agent_toolkit._agents_server.claude_retry_flow_test import _limit
 from agent_toolkit._atk import config
 from agent_toolkit._common import agents_db, session_record_paths
@@ -435,23 +434,19 @@ def test_agent_stopped_without_waiting_does_not_start_the_next_candidate(
 
 @pytest.mark.usefixtures("subscription_only_backend")
 @pytest.mark.parametrize("stop", [False, True])
-def test_agent_can_be_stopped_while_the_next_candidate_waits_for_admission(
+def test_agent_can_be_stopped_before_the_next_candidate_opens(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
 ) -> None:
     _refuse_the_first_candidate(monkeypatch)
-    refused = threading.Event()
-    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
-    monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(int(refused.is_set()), 0, 0))
-    monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
     switch = runner.Runner._switch
     requests: list[int | None] = []
 
-    async def stopped_while_waiting(self: runner.Runner, session: Any) -> None:
-        refused.set()
+    async def stopped_before_opening(self: runner.Runner, session: Any) -> None:
         requests.append(agents_db.post(self.connection, _AGENT, "interrupt", {"stop": stop}))
+        await self.stopped.wait()
         await switch(self, session)
 
-    monkeypatch.setattr(runner.Runner, "_switch", stopped_while_waiting)
+    monkeypatch.setattr(runner.Runner, "_switch", stopped_before_opening)
     _create(tmp_path, model_type="plan")
     assert runner.run(_AGENT) == 0
     with agents_db.connect() as connection:

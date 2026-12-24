@@ -197,6 +197,16 @@ def test_a_late_auditor_from_an_abandoned_launch_is_discarded(tmp_path: pathlib.
     assert "worker-a" in ops.sent[-1][1]
 
 
+def test_an_abandoned_launch_refused_while_full_is_not_requested_again(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _orchestrator = _started(tmp_path, ops)
+    ops.launch_results["audit:0"] = "unknown"
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
+    assert "audit:0" in supervisor.state.audit_abandoned
+    ops.launch_results["audit:0"] = "full"
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
+    assert "audit:0" not in supervisor.state.audit_abandoned
+
+
 def test_an_auditor_starting_after_a_long_queue_audits_with_the_full_time_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, _orchestrator = _started(tmp_path, ops)
     ops.launch_results["audit:0"] = "pending"

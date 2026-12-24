@@ -37,6 +37,22 @@ def _write_child(root: pathlib.Path, name: str, status: int) -> None:
     linux.chmod(0o755)
     windows = f'@echo off\r\n"{sys.executable}" "{script}" %*\r\nexit /b %ERRORLEVEL%\r\n'
     (directory / "atk.cmd").write_bytes(windows.encode("cp932"))
+    (directory / "launch.py").write_text(
+        "import pathlib, runpy, sys\n"
+        "assert sys.argv[1] == '--prepare-if-missing'\n"
+        "assert pathlib.Path(sys.argv[2]) == pathlib.Path(__file__).parents[1] / 'agent_toolkit' / 'atk.py'\n"
+        f"sys.argv[1:3] = []\nrunpy.run_path({str(script)!r}, run_name='__main__')\n",
+        encoding="utf-8",
+    )
+
+
+_LAUNCHER = os.environ.get("ATK_LAUNCHER_BINARY")
+_ENTRIES = ["atk.cmd", *(["atk.exe"] if _LAUNCHER else [])] if os.name == "nt" else ["atk"]
+
+
+@pytest.fixture(name="entry", params=_ENTRIES)
+def _entry(request: pytest.FixtureRequest) -> str:
+    return request.param
 
 
 @pytest.fixture(name="repositories")
@@ -50,6 +66,8 @@ def _repositories(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> It
     (main / "bin").mkdir()
     for name in ("atk", "atk.cmd"):
         shutil.copy2(_ROOT / "bin" / name, main / "bin" / name)
+    if _LAUNCHER:
+        shutil.copyfile(_LAUNCHER, main / "bin" / "atk.exe")
     _write_child(main, "installed", 0)
     _git(main, "add", ".")
     _git(main, "commit", "--quiet", "-m", "入口のテスト配置")
@@ -74,11 +92,10 @@ def _decode_output(output: bytes) -> str:
         return output.decode("cp932")
 
 
-def _run(main: pathlib.Path, cwd: pathlib.Path, arguments: list[str]) -> subprocess.CompletedProcess[str]:
-    entry = main / "bin" / ("atk.cmd" if os.name == "nt" else "atk")
+def _run(entry: pathlib.Path, cwd: pathlib.Path, arguments: list[str]) -> subprocess.CompletedProcess[str]:
     command = (
         f'cmd.exe /d /s /c "{subprocess.list2cmdline([str(entry), *arguments])}"'
-        if os.name == "nt"
+        if entry.suffix == ".cmd"
         else [str(entry), *arguments]
     )
     result = subprocess_diagnostics.run_with_timeout_diagnostics(
@@ -96,31 +113,33 @@ def _run(main: pathlib.Path, cwd: pathlib.Path, arguments: list[str]) -> subproc
     [["review-table", "show"], ["run-script", "plan-check", "--", "value with spaces", "日本語", "-value", "a!b", "100%"]],
 )
 def test_worktree_and_subdirectory_use_changed_version_and_preserve_results(
-    repositories: dict[str, pathlib.Path], arguments: list[str]
+    repositories: dict[str, pathlib.Path], entry: str, arguments: list[str]
 ) -> None:
     worktree = repositories["worktree"]
     subdirectory = worktree / "nested"
     subdirectory.mkdir()
     for cwd in (worktree, subdirectory):
-        result = _run(repositories["main"], cwd, arguments)
+        result = _run(repositories["main"] / "bin" / entry, cwd, arguments)
         assert result.returncode == 23
         assert json.loads(result.stdout) == {"entry": "changed", "cwd": str(cwd), "args": arguments}
         assert result.stderr.strip() == "stderr:changed"
 
 
 @pytest.mark.parametrize("location", ["main", "other", "outside"])
-def test_main_and_unrelated_cwd_use_installed_entry(repositories: dict[str, pathlib.Path], location: str) -> None:
+def test_main_and_unrelated_cwd_use_installed_entry(repositories: dict[str, pathlib.Path], entry: str, location: str) -> None:
     cwd = repositories[location]
-    result = _run(repositories["main"], cwd, ["agents", "list"])
+    result = _run(repositories["main"] / "bin" / entry, cwd, ["agents", "list"])
     assert result.returncode == 0
     assert json.loads(result.stdout) == {"entry": "installed", "cwd": str(cwd), "args": ["agents", "list"]}
     assert result.stderr.strip() == "stderr:installed"
 
 
-def test_missing_worktree_entry_fails_without_using_installed_success(repositories: dict[str, pathlib.Path]) -> None:
+def test_missing_worktree_entry_fails_without_using_installed_success(
+    repositories: dict[str, pathlib.Path], entry: str
+) -> None:
     worktree = repositories["worktree"]
-    (worktree / "agent-toolkit" / "scripts" / ("atk.cmd" if os.name == "nt" else "atk")).unlink()
-    result = _run(repositories["main"], worktree, ["agents", "list"])
+    (worktree / "agent-toolkit" / "scripts" / ("launch.py" if entry == "atk.exe" else entry)).unlink()
+    result = _run(repositories["main"] / "bin" / entry, worktree, ["agents", "list"])
     assert result.returncode == 127
     assert not result.stdout
     assert "atkの起動先がありません" in result.stderr

@@ -2,12 +2,14 @@
 
 import argparse
 import contextlib
+import filecmp
 import io
 import logging
 import pathlib
 import re
 import sys
 
+from pytools._internal import file_ops
 from pytools._internal.cli import enable_completion, setup_logging
 
 logger = logging.getLogger(__name__)
@@ -27,7 +29,7 @@ def main() -> None:
     args = parser.parse_args()
     setup_logging()
     with args.log_file.open("a", encoding="utf-8") if args.log_file else contextlib.nullcontext() as log_fp:
-        delete_homonym(
+        failures = delete_homonym(
             args.paths,
             pattern=args.pattern,
             recursive=args.recursive,
@@ -35,7 +37,7 @@ def main() -> None:
             dry_run=args.dry_run,
             log_fp=log_fp,
         )
-    sys.exit(0)
+    sys.exit(1 if failures else 0)
 
 
 def delete_homonym(
@@ -46,7 +48,8 @@ def delete_homonym(
     hash_only: bool = True,
     dry_run: bool = False,
     log_fp: io.TextIOBase | None = None,
-) -> None:
+) -> int:
+    failures = file_ops.Failures()
     registry: dict[str, pathlib.Path] = {}
     for base in paths:
         base = base.resolve()
@@ -64,27 +67,20 @@ def delete_homonym(
                 continue
             if file.resolve() == existing.resolve():
                 continue
-            existing_size = existing.stat().st_size
-            current_size = file.stat().st_size
-            if existing_size != current_size:
-                if hash_only:
-                    logger.warning(
-                        (
-                            "ハッシュ衝突の可能性: %s <> %s。"
-                            "両方を保持して続行します。"
-                            "両ファイルを開いて内容を比較し、不要な方だけ手動で削除してください。"
-                        ),
-                        existing,
+            with failures.keep_going(file):
+                if not filecmp.cmp(existing, file, shallow=False):
+                    failures.add(
                         file,
+                        f"名前は同じで中身が違うため、両方を残した: {existing}。"
+                        "両ファイルを開いて内容を比較し、要らない方だけを消す",
                     )
-                continue
-            existing_mtime = existing.stat().st_mtime
-            current_mtime = file.stat().st_mtime
-            if existing_mtime <= current_mtime:
-                _delete(file, kept=existing, dry_run=dry_run, log_fp=log_fp)
-            else:
-                _delete(existing, kept=file, dry_run=dry_run, log_fp=log_fp)
-                registry[name] = file
+                    continue
+                if existing.stat().st_mtime <= file.stat().st_mtime:
+                    _delete(file, kept=existing, dry_run=dry_run, log_fp=log_fp)
+                else:
+                    _delete(existing, kept=file, dry_run=dry_run, log_fp=log_fp)
+                    registry[name] = file
+    return failures.count
 
 
 def _delete(

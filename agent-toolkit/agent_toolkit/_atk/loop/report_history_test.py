@@ -82,6 +82,7 @@ def test_report_format_warnings_do_not_prevent_recording(
         (headings[:-1], ".md", "見出し"),
         (headings[::-1], ".md", "見出し"),
         (headings, "", "拡張子"),
+        (headings, ".mdはlane-20261224-092319-502の担当へ", ""),
     ):
         text = "\nなし\n".join(titles) + f"\n20261212-192036-001{suffix} 画面"
         body.write_text(text, encoding="utf-8")
@@ -89,6 +90,22 @@ def test_report_format_warnings_do_not_prevent_recording(
         error = capsys.readouterr().err
         assert warning in error if warning else not error
         assert report_history.read(tmp_path)[0]["text"] == text
+
+
+def test_lane_rows_added_to_the_report_do_not_warn_about_wi_names(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "state.json").write_text('{"orchestrator":"first"}', encoding="utf-8")
+    monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
+    monkeypatch.setattr(cli, "_own_session", lambda: "first")
+    monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": None})
+    added = "20261224-092319-502は担当停止"
+    monkeypatch.setattr(cli.lane_presence, "collect", lambda: ([], [added]))
+    parser = argparse.ArgumentParser()
+    cli.build_judgment_parser(parser)
+    assert cli.cmd_judgment(parser.parse_args(["report", "--text", "## 進行中の変更\n20261212-192036-001.md 画面"])) == 0
+    assert "拡張子" not in capsys.readouterr().err
+    assert added in report_history.read(tmp_path)[0]["text"]
 
 
 def test_report_keeps_the_release_snapshot(tmp_path, monkeypatch, capsys):

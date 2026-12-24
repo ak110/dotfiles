@@ -15,6 +15,7 @@ from agent_toolkit._atk import (
     run_skill,
     run_skill_batch,
     run_skill_batch_evidence,
+    run_skill_batch_failures,
     run_skill_batch_test,
 )
 from agent_toolkit._atk.run_skill_progress import Progress
@@ -436,7 +437,7 @@ def test_meta_log_evidence_distinguishes_unavailable_inputs(tmp_path, log_kind, 
         assert log is not None
         log.touch()
     evidence = run_skill_batch_evidence.meta_failure_evidence(
-        run_skill_batch.PLUGIN_ROOT, stage="execution-3", detail=None, log_path=log, report_target=None
+        run_skill_batch_failures.PLUGIN_ROOT, stage="execution-3", detail=None, log_path=log, report_target=None
     )
     diagnostics = evidence["failure_diagnostics"]
     assert diagnostics["log"]["status"] == status
@@ -464,7 +465,7 @@ def test_terminal_progress_is_not_reproduced_in_batch_or_meta_failure(tmp_path, 
     assert text in terminal.getvalue()
     assert "[progress] 転載しない発話の続き" in path.read_text(encoding="utf-8")
     details = run_skill_batch_evidence.meta_failure_evidence(
-        run_skill_batch.PLUGIN_ROOT, stage="execution-3", detail=None, log_path=path, report_target=None
+        run_skill_batch_failures.PLUGIN_ROOT, stage="execution-3", detail=None, log_path=path, report_target=None
     )
     bodies = [
         run_skill_batch_evidence.meta_failure_message({**details, "failure_key": "test", "failure_stage": "execution-3"}),

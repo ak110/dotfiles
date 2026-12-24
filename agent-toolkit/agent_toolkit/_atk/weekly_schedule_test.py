@@ -11,8 +11,10 @@ from agent_toolkit._atk import (
     research_sources,
     run_skill,
     run_skill_batch,
+    run_skill_batch_failures,
     run_skill_batch_hook,
     run_skill_state,
+    run_skill_weekly,
     weekly_account,
     weekly_command,
     weekly_schedule,
@@ -51,11 +53,11 @@ def _weekly(monkeypatch, tmp_path, tokyo):
     del tokyo
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_AUTO_START", "true")
     monkeypatch.setattr(session_activity, "living_root_session_ids", frozenset)
-    monkeypatch.setattr(run_skill_batch, "_plugin_repository", lambda: _REPO)
+    monkeypatch.setattr(run_skill_batch_failures, "plugin_repository", lambda: _REPO)
     monkeypatch.setattr(
-        run_skill_batch.config_settings, "repository_settings", lambda **_args: {_REPO: {"path": str(tmp_path)}}
+        run_skill_weekly.config_settings, "repository_settings", lambda **_args: {_REPO: {"path": str(tmp_path)}}
     )
-    monkeypatch.setattr(run_skill_batch, "_save_failure_report", lambda *_args: True)
+    monkeypatch.setattr(run_skill_batch_failures, "save_failure_report", lambda *_args: True)
     monkeypatch.setattr(
         weekly_schedule,
         "_reset_times",
@@ -94,7 +96,7 @@ def _clock(monkeypatch, value):
 
 
 def _due(now):
-    return [work for work in weekly_schedule.WORKS if run_skill_batch.weekly_auto_start_due(work, now=now)]
+    return [work for work in weekly_schedule.WORKS if run_skill_weekly.weekly_auto_start_due(work, now=now)]
 
 
 @pytest.mark.parametrize(
@@ -419,7 +421,7 @@ def _hook_launch(monkeypatch, tmp_path):
         launched.append((argv, kwargs["env"]))
         return types.SimpleNamespace(pid=None)
 
-    monkeypatch.setattr(run_skill_batch.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: _REPO)
+    monkeypatch.setattr(run_skill_weekly.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: _REPO)
     monkeypatch.setattr(session_activity, "host_process", object)
     monkeypatch.setattr(run_skill_batch_hook.windows_job, "start_independent_process", spawn)
     run_skill_batch_hook.hook_request(

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import logging
 import typing
@@ -56,6 +55,7 @@ START_FAILURE_KINDS = ("no_candidates", "quota_exhausted", "unavailable")
 
 
 START_NOT_CREATED_KEY = "start_not_created"
+FULL_STAGE = "full"
 START_NOT_CREATED_EXCEPTION_KEY = "start_not_created_exception"
 START_NOT_CREATED_NEXT_ACTION_KEY = "start_not_created_next_action"
 
@@ -71,6 +71,10 @@ def confirm_before_creation(stage: str) -> typing.Generator[None]:
     except Exception as error:
         mark_start_not_created(error, stage)
         raise
+
+
+def refused_full(structured: typing.Mapping[str, object] | None) -> bool:
+    return structured is not None and structured.get(START_NOT_CREATED_KEY) == FULL_STAGE
 
 
 def start_not_created_evidence(error: BaseException | None) -> tuple[str, str] | None:
@@ -133,10 +137,6 @@ class StartInputError(ActionableError):
 
 
 class ActionableTimeoutError(ActionableError, TimeoutError):
-    pass
-
-
-class AdmissionWaitCancelled(asyncio.CancelledError):
     pass
 
 

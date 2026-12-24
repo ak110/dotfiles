@@ -12,7 +12,6 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
-    admission,
     mcp_tools,
     mcp_transport,
     runner,
@@ -25,7 +24,8 @@ from agent_toolkit._common import agents_db
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
-from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, ended, start_explore, until
+from agent_toolkit._testing.runner_support import HAIKU, Hold, Place, conversation, ended, start_explore, until
+from agent_toolkit._testing.runner_support import _hold as _hold
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -51,7 +51,7 @@ async def test_failed_start_reaches_the_wait_of_the_caller_that_did_not_wait_for
         place.takes = False
         monkeypatch.setattr(runner_client, "TAKE_SECONDS", 0.0)
     async with conversation(tmp_path, monkeypatch) as asker:
-        with admission.REPLY_AWAITED.set(awaited):
+        with runner_client.REPLY_AWAITED.set(awaited):
             starting = asyncio.create_task(start_explore(asker, caller))
         if cause == "stopped":
             await until(agents_db.rows)
@@ -77,20 +77,17 @@ async def _launch(params: CallToolRequestParams) -> Any:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("receiver_stops", [False, True])
 @pytest.mark.parametrize("fails", [False, True])
-async def test_submitted_replacement_is_accepted_before_a_slot_opens_and_settles_once(
+async def test_submitted_replacement_is_accepted_before_its_conversation_opens_and_settles_once(
     caller: pathlib.Path,
     place: Place,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    hold: Hold,
     fails: bool,
     receiver_stops: bool,
 ) -> None:
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
-    working = 0
-    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
-    monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(working, 0, 0))
-    monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
     place.release.set()
     process = service_transport.process_identity(os.getpid())
     requests = service_start_requests.StartRequests(tmp_path / "submissions", process)
@@ -101,7 +98,7 @@ async def test_submitted_replacement_is_accepted_before_a_slot_opens_and_settles
         agent_id, request_id = started["session_id"], str(uuid.uuid4())
         await ended(agent_id)
         assert (await asyncio.to_thread(_wait, capsys))[0] == 0
-        working = 1
+        hold.close()
 
         async def call(tool: str, **arguments: Any) -> dict[str, Any]:
             params = CallToolRequestParams(name=tool, arguments={"request_id": request_id, **arguments})
@@ -110,7 +107,7 @@ async def test_submitted_replacement_is_accepted_before_a_slot_opens_and_settles
         submission = {"arguments": {"handoff_from": agent_id}}
         accepted = asyncio.create_task(call("start_submit", **submission))
         try:
-            await until(lambda: list(admission.admission_directory(None).glob("*.json")))
+            await until(hold.entered.is_set)
             assert (await accepted)["request_status"] == "pending"
             if receiver_stops:
                 await requests.close()
@@ -124,7 +121,7 @@ async def test_submitted_replacement_is_accepted_before_a_slot_opens_and_settles
                 assert duplicate["next_action"].startswith("交代を頼み直さず、`atk agents wait`で新しい会話の結果を待つ")
             place.start_error = RuntimeError("起動を拒否した") if fails else None
         finally:
-            working = 0
+            hold.opened.set()
         await ended(agent_id)
         settled = await call("start_status")
         code, out = await asyncio.to_thread(_wait, capsys)
@@ -212,7 +209,7 @@ async def test_failed_replacement_reaches_the_wait_of_the_caller_that_did_not_wa
         await ended(started["session_id"])
         assert (await asyncio.to_thread(_wait, capsys))[0] == 0
         place.start_error = RuntimeError("起動を拒否した")
-        with admission.REPLY_AWAITED.set(False), pytest.raises(ActionableError):
+        with runner_client.REPLY_AWAITED.set(False), pytest.raises(ActionableError):
             await mcp_tools.start(handoff_from=started["session_id"])
         await ended(started["session_id"])
         code, out = await asyncio.to_thread(_wait, capsys)

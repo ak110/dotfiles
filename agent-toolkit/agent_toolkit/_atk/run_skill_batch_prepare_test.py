@@ -10,7 +10,15 @@ import sys
 
 import pytest
 
-from agent_toolkit._atk import config, run_script, run_skill_batch, run_skill_batch_hook, run_skill_batch_test
+from agent_toolkit._atk import (
+    config,
+    run_script,
+    run_skill_batch,
+    run_skill_batch_failures,
+    run_skill_batch_hook,
+    run_skill_batch_test,
+    run_skill_weekly,
+)
 from agent_toolkit._atk.wi import add, frontmatter, layout
 from agent_toolkit._common import session_activity, session_review
 from agent_toolkit._testing import late_descendant
@@ -68,7 +76,10 @@ def test_batch_uses_most_common_repo_and_unknown_repo_fallback(tmp_path) -> None
         path.unlink()
     run_skill_batch_test._target(tmp_path, "unknown", None)
     assert run_skill_batch.dispatch(run_skill_batch_test._args("manual"), fail) == 124
-    assert observed[-1] == json.loads((run_skill_batch.PLUGIN_ROOT / ".claude-plugin/plugin.json").read_text())["repository"]
+    assert (
+        observed[-1]
+        == json.loads((run_skill_batch_failures.PLUGIN_ROOT / ".claude-plugin/plugin.json").read_text())["repository"]
+    )
     assert len(list(layout.iter_entry_paths(notes))) == 2
 
 
@@ -125,8 +136,8 @@ def test_prepare_failure_isolates_target_and_runs_model_for_rest(tmp_path, monke
     data, body = frontmatter.parse_frontmatter(failures[0].read_text(encoding="utf-8")) or ({}, "")
 
     assert data["type"] == "awi" and data["source"] == "session-review"
-    assert data["target_repo"] == run_skill_batch.repo.resolve_repo_id(
-        json.loads((run_skill_batch.PLUGIN_ROOT / ".claude-plugin/plugin.json").read_text())["repository"]
+    assert data["target_repo"] == run_skill_weekly.repo.resolve_repo_id(
+        json.loads((run_skill_batch_failures.PLUGIN_ROOT / ".claude-plugin/plugin.json").read_text())["repository"]
     )
     assert '"session_id": "bad"' in body and "## 完成条件" in body
     assert '"session_id": "one"' not in body
@@ -320,7 +331,7 @@ def test_codex_target_without_rollout_waits_until_record_exists(tmp_path, monkey
     )
     with monkeypatch.context() as hook:
         hook.setattr(session_activity, "host_process", object)
-        hook.setattr(run_skill_batch, "weekly_auto_start_due", lambda *_args, **_kwargs: False)
+        hook.setattr(run_skill_weekly, "weekly_auto_start_due", lambda *_args, **_kwargs: False)
         hook.setattr(
             run_skill_batch_hook.windows_job, "start_independent_process", lambda *_args, **_kw: pytest.fail("batchを起動した")
         )

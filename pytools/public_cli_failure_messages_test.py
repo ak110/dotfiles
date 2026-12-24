@@ -239,7 +239,7 @@ def test_homonym_collision_keeps_both_files_and_explains_comparison(
     monkeypatch.setattr(sys, "argv", ["delete-homonym", "*.bin", *(str(file.parent) for file in files)])
     with pytest.raises(SystemExit) as exit_info:
         delete_homonym.main()
-    assert exit_info.value.code == 0
+    assert exit_info.value.code == 1
     assert all(file.is_file() for file in files)
     assert "両ファイルを開いて内容を比較" in caplog.text
 

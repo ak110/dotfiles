@@ -202,13 +202,13 @@ def test_unprepared_hook_returns_context(monkeypatch, tmp_path, capsys, event):
     assert "未準備" in captured.err
 
 
-@pytest.mark.parametrize(("value", "status"), [('"1行目\n100%OS%"', 5), ('"say "x" y"', 22222), ("R&D", 22222)])
-def test_batch_launch_restores_or_refuses_cut_arguments(monkeypatch, tmp_path, capsys, value, status):
+@pytest.mark.parametrize(("value", "status"), [("1行目", 5), ('"1行目\n100%OS%"', 22222), ('"say "x" y"', 22222)])
+def test_batch_launch_refuses_changed_arguments(monkeypatch, tmp_path, capsys, value, status):
     launch_runtime = _load_launch()
     target = tmp_path / "agent_toolkit" / "atk.py"
     target.parent.mkdir()
     target.touch()
-    line = f'C:\\WINDOWS\\system32\\cmd.exe /c ""C:\\bin\\atk.cmd" agents {value} --last"'
+    line = f'C:\\WINDOWS\\system32\\cmd.exe /c ""C:\\bin\\atk.cmd" agents {value}"'
     monkeypatch.setenv("AGENT_TOOLKIT_BATCH_COMMAND_LINE", line)
     monkeypatch.setattr(sys, "argv", ["launch_runtime.py", "--project", str(tmp_path), str(target), "agents", "1行目"])
     monkeypatch.setattr(launch_runtime.plugin_environment, "project_environment", lambda *_: tmp_path)
@@ -218,7 +218,7 @@ def test_batch_launch_restores_or_refuses_cut_arguments(monkeypatch, tmp_path, c
     monkeypatch.setattr(launch_runtime.dotfiles_mode, "dispatch_arguments", lambda values: received.append(values) or 5)
 
     assert launch_runtime.main() == status
-    assert received == ([["agents", "1行目\n100%OS%", "--last"]] if status == 5 else [])
+    assert received == ([["agents", "1行目"]] if status == 5 else [])
     assert ("次の操作: " in capsys.readouterr().err) is (status != 5)
     assert "AGENT_TOOLKIT_BATCH_COMMAND_LINE" not in os.environ
 

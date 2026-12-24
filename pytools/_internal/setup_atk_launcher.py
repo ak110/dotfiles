@@ -1,4 +1,5 @@
 import contextlib
+import dataclasses
 import os
 import pathlib
 import platform
@@ -18,6 +19,10 @@ _ASSETS = {
     "win32": "atk-launcher-x86_64-pc-windows-msvc.exe",
 }
 _RELEASE_URL = "https://github.com/ak110/dotfiles/releases/download"
+
+
+def atk_executable(repo_root: pathlib.Path) -> pathlib.Path:
+    return repo_root / "bin" / "atk.exe"
 
 
 def setup_atk_launcher(repo_root: pathlib.Path, *, client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
@@ -46,7 +51,7 @@ def setup_atk_launcher(repo_root: pathlib.Path, *, client: httpx.Client | None =
             saved = marker.read_text(encoding="utf-8")
         for release in releases:
             if current is not None and release_binary.is_installed(saved, release, current):
-                return post_apply_outcome.PostApplyOutcome()
+                return _place_atk(repo_root, current, changed=False)
 
         for release in releases:
             content = _download(release, asset, client)
@@ -65,24 +70,43 @@ def setup_atk_launcher(repo_root: pathlib.Path, *, client: httpx.Client | None =
 
     changed = current != content
     if changed and not common.atomic_write_bytes(destination, content, mode=mode, tag=_TAG):
-        if sys.platform == "win32" and destination.is_file():
-            return post_apply_outcome.PostApplyOutcome(
-                deferred=True,
-                notices=(
-                    post_apply_outcome.PostApplyNotice(
-                        message="atk-launcherを置換できなかったため既存のファイルを維持した。"
-                        "起動中のアプリを終了するか書き込み権限を確認してから更新を再実行する。",
-                        command="update-dotfiles",
-                    ),
-                ),
-            )
-        return post_apply_outcome.PostApplyOutcome(
-            failure=f"atk-launcherを配置できなかった: {destination}",
-            next_action=post_apply_outcome.CHECK_UPDATE_LOG,
-        )
+        return _not_replaced(destination)
 
     common.atomic_write_text(marker, release_binary.marker(release, content), tag=_TAG)
-    return post_apply_outcome.PostApplyOutcome(changed=changed)
+    return _place_atk(repo_root, content, changed=changed)
+
+
+def _place_atk(repo_root: pathlib.Path, content: bytes, *, changed: bool) -> post_apply_outcome.PostApplyOutcome:
+    """`atk`の名前での起動を知らない古いランチャーを`atk.exe`にしないため、今のソースのリリースと確かめた内容だけを渡す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if sys.platform != "win32":
+        return post_apply_outcome.PostApplyOutcome(changed=changed)
+    destination = atk_executable(repo_root)
+    with contextlib.suppress(OSError):
+        if destination.read_bytes() == content:
+            return post_apply_outcome.PostApplyOutcome(changed=changed)
+    if common.atomic_write_bytes(destination, content, tag=_TAG):
+        return post_apply_outcome.PostApplyOutcome(changed=True)
+    return dataclasses.replace(_not_replaced(destination), changed=changed)
+
+
+def _not_replaced(destination: pathlib.Path) -> post_apply_outcome.PostApplyOutcome:
+    if sys.platform == "win32" and destination.is_file():
+        return post_apply_outcome.PostApplyOutcome(
+            deferred=True,
+            notices=(
+                post_apply_outcome.PostApplyNotice(
+                    message=f"{destination.name}を置換できなかったため既存のファイルを維持した。"
+                    "起動中のアプリを終了するか書き込み権限を確認してから更新を再実行する。",
+                    command="update-dotfiles",
+                ),
+            ),
+        )
+    return post_apply_outcome.PostApplyOutcome(
+        failure=f"{destination.name}を配置できなかった: {destination}",
+        next_action=post_apply_outcome.CHECK_UPDATE_LOG,
+    )
 
 
 def _not_installed(reason: str, *, existing: bool) -> post_apply_outcome.PostApplyOutcome:

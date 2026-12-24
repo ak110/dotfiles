@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from agent_toolkit._common import message_format as _message_format
+from agent_toolkit._common.requirement_units import without_fenced_blocks
 
 IMPROVEMENT_MARKER = "気付いた改善点:"
 
@@ -82,13 +83,13 @@ def report_line(line: str) -> str | None:
     return matched[1] if matched else None
 
 
-def improvement_line(line: str) -> str | None:
-    body = report_line(line)
-    return body if body is not None and body.startswith(IMPROVEMENT_MARKER) else None
-
-
 def _unfenced_lines(text: str) -> list[str | None]:
-    text = re.sub(rf"<({_message_format.AUTO_ELEMENT_NAME_PATTERN})(?:\s[^>]*)?>.*?</\1>", "", text, flags=re.DOTALL)
+    text = re.sub(
+        rf"<({_message_format.AUTO_ELEMENT_NAME_PATTERN})(?:\s[^>]*)?>.*?</\1>",
+        lambda match: re.sub(r"[^\r\n]", "", match[0]),
+        text,
+        flags=re.DOTALL,
+    )
     found: list[str | None] = []
     fence: str | None = None
     for line in text.splitlines():
@@ -100,8 +101,8 @@ def _unfenced_lines(text: str) -> list[str | None]:
             elif run[0] == fence[0] and len(run) >= len(fence):
                 fence = None
             found.append(None)
-        elif fence is None:
-            found.append(line)
+        else:
+            found.append(line if fence is None else None)
     return found
 
 
@@ -109,9 +110,79 @@ def report_lines(text: str) -> list[str]:
     return [body for line in _unfenced_lines(text) if line is not None and (body := report_line(line)) is not None]
 
 
+_NO_IMPROVEMENT = re.compile(r"(?:特に)?(?:なし|無し|ありません)[。．.]?\s*(?:[（(].*[）)][。．.]?)?")
+
+
+def has_content(text: str) -> bool:
+    return bool(text.strip()) and _NO_IMPROVEMENT.fullmatch(text.strip()) is None
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def _following_items(lines: list[str | None], start: int) -> Iterator[tuple[int, int, str]]:
+    marker = lines[start] or ""
+    outer = _indent(marker) if _LIST_ITEM.match(marker) else -1
+    base = 0
+    item: tuple[int, int, str] | None = None
+    for index in range(start + 1, len(lines)):
+        line = lines[index]
+        if line is None or not (body := line.strip()):
+            continue
+        indent = _indent(line)
+        bullet = re.match(r"(?:[-*+]|\d+[.)])[ \t]+(.*)", body)
+        if item and indent >= base + 2:
+            item = (item[0], index, f"{item[2]} {body}")
+        elif bullet and indent > outer:
+            if item:
+                yield item
+            base, item = indent, (index, index, bullet[1])
+        else:
+            break
+    if item:
+        yield item
+
+
+def improvement_entries(text: str) -> Iterator[tuple[int, int, str]]:
+    lines = _unfenced_lines(text)
+    after = -1
+    for index, line in enumerate(lines):
+        body = report_line(line) if line is not None and index > after else None
+        if body is None or not body.startswith(IMPROVEMENT_MARKER):
+            continue
+        detail = body.removeprefix(IMPROVEMENT_MARKER).strip()
+        entries = [(index, index, detail)] if detail else _following_items(lines, index)
+        for first, last, found in entries:
+            after = last
+            content = found.removeprefix(IMPROVEMENT_MARKER).strip()
+            if has_content(content):
+                yield first, last, body if detail else f"{IMPROVEMENT_MARKER} {content}"
+
+
 def reported_improvement_lines(text: str, *, deduplicate: bool = True) -> list[str]:
-    found = [line for line in report_lines(text) if line.startswith(IMPROVEMENT_MARKER)]
+    found = [line for _, _, line in improvement_entries(text)]
     return list(dict.fromkeys(found)) if deduplicate else found
+
+
+def notice_improvements(session: object, text: str) -> list[str]:
+    prefix = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session}">'
+    if not isinstance(session, str) or not session or not text.startswith('<atk-auto source="agents-notify" '):
+        return reported_improvement_lines(text)
+    body = without_fenced_blocks(text.splitlines())
+    lines: list[str] = []
+    depth = 0
+    start = 0
+    for index, line in enumerate(body):
+        if line.startswith("<atk-auto ") and line.endswith(">") and line.count(">") == 1:
+            if not depth:
+                start = index
+            depth += 1
+        elif line == "</atk-auto>" and depth:
+            depth -= 1
+            if not depth and body[start] == prefix:
+                lines.extend(reported_improvement_lines("\n".join(body[start + 1 : index])))
+    return lines
 
 
 REFLECTION_CANDIDATE_MARKER = "振り返り候補:"

@@ -60,6 +60,7 @@ from agent_toolkit._common import (
     delivery_class,
     renamed_fields,
     runtime_environment,
+    session_launchers,
     session_registry,
     task_documents,
 )
@@ -242,15 +243,12 @@ def append_handoff_instruction(prompt: str, instruction: str) -> str:
     )
 
 
-SUPERVISOR_LABEL = "オーケストレーター"
-"""スーパーバイザーがオーケストレーターの起動に付ける担当名（`_atk/loop/supervisor.py`の`LABEL`）。
-pyfltr: allow-comment(連動先)
-"""
-
-
 def supervisor_launch(mode: StartMode, model_type: Any, label: str | None) -> bool:
     return (
-        mode == "delegate" and isinstance(model_type, str) and model_type.strip() == "orchestrate" and label == SUPERVISOR_LABEL
+        mode == "delegate"
+        and isinstance(model_type, str)
+        and model_type.strip() == "orchestrate"
+        and label == session_launchers.SUPERVISOR_LABEL
     )
 
 
