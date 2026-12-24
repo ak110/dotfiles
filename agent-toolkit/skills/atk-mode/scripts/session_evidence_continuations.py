@@ -17,7 +17,6 @@ import re
 import socket
 from typing import Any
 
-from agent_toolkit._agents_server.codex_providers import CONTINUE_PROMPT as _CODEX_PROVIDER_CONTINUE
 from agent_toolkit._agents_server.result_contract import (
     _VALID_CLASSIFICATIONS,
     has_completed_line,
@@ -50,7 +49,9 @@ AUTO_RECOVERY_MARKER = "担当内で補える作業を完遂した上で所定�
 CHILD_RESUME_PREFIX = "あなたが起動した子は終了した。"
 INFRA_RESUME_PATTERN = re.compile(
     r"\A(?:直前のturnはモデルの過負荷|直前のturnは\S+の利用上限|"
-    r"直前のturnはClaudeの接続の失敗|" + re.escape(_CODEX_PROVIDER_CONTINUE) + ")"
+    r"直前のturnはClaudeの接続の失敗|"
+    # 2026-12-24まで、Codexの接続先を替えた後に送っていた文面。過去の記録の集計に残す。  # pyfltr: allow-comment
+    r"以前の会話と実行結果を確認し、完了済みの操作を繰り返さず、未完了の作業を続けて所定の返却形式を返せ。)"
 )
 # 完了を示した返却の後の追送は、継続を求める語を含むときだけ新しい作業と区別できない。  # pyfltr: allow-comment
 CONTINUATION_CUE = re.compile(r"続け|続行|完遂|再開|最後まで|残り|残工程|未完了|途中")

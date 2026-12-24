@@ -606,13 +606,6 @@
     "合成した拒否のcode・原因を保ち、全記録経路から認証値を取り除く。": 1,
     "構造化dataとその文字列内の認証値を、code・拒否理由を保持して伏せる。": 1
   },
-  "agent-toolkit/agent_toolkit/_agents_server/codex_provider_failover_test.py": {
-    "Codex接続先のfailoverを検証する。": 1,
-    "RPC拒否を実監視から継続し、各API候補を一度だけ試して安全な終了を回収する。": 1,
-    "上限失敗が孫の保留を解除せず、移行後の次turnも追跡を維持する。": 1,
-    "公開startとwaitが内部失敗を返さず、監視後の最終結果だけを回収する。": 1,
-    "公開結果とRPCの内部状態を比較する。": 1
-  },
   "agent-toolkit/agent_toolkit/_agents_server/codex_provider_resume_test.py": {
     "Codex接続先のresumeを検証する。": 1,
     "公開結果とRPCの内部状態を比較する。": 1
