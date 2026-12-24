@@ -15,10 +15,12 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _wait_screen_requests_consumed,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_initial_resync_preserves_earlier_selection_and_scroll(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -74,6 +76,7 @@ async def test_initial_resync_preserves_earlier_selection_and_scroll(screen_harn
         second_release.set()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_late_subscription_resynchronizes_the_initial_session_list(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page

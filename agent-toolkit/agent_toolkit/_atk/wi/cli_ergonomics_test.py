@@ -116,3 +116,31 @@ def test_lane_list_returns_json(tmp_path: pathlib.Path, capsys: pytest.CaptureFi
     assert result.value.code == 0
     payload = json.loads(capsys.readouterr().out)
     assert "records" in payload and "errors" in payload
+
+
+def test_open_state_and_metadata_only_are_read_only_spellings(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="init")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    repo = "github.com/example/repo"
+    path = wi_entry_files.write_awi(notes, "20261201-000000-001.md", state="hold", target_repo=repo)
+    wi_entry_files.write_awi(notes, "20261201-000000-002.md", state="adopted", target_repo=repo)
+
+    def run(*arguments: str) -> tuple[int | str | None, str]:
+        with pytest.raises(SystemExit) as result:
+            atk.main(["wi", *arguments], home=tmp_path)
+        return result.value.code, capsys.readouterr().out
+
+    options = (f"--target-repo={repo}", "--skip-pull")
+    active = run("list", "--state=active", *options)
+    assert run("list", "--state=open", *options) == active
+    assert "20261201-000000-001.md" in active[1] and "20261201-000000-002.md" not in active[1]
+    assert run("rm", "--all", "--yes", "--state=open", *options)[0] == 2
+    assert path.exists()
+
+    code, shown = run("show", path.name, "--meta", *options)
+    parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert code == 0 and parsed is not None
+    assert "state: hold" in shown and f"target_repo: {repo}" in shown
+    assert parsed[1].strip() not in shown

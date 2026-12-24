@@ -31,6 +31,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     retry_pressed,
     watch_retry_presses,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [
     pytest.mark.browser,
@@ -45,10 +46,12 @@ class _MultiRootHarness:
     legacy_plan: Path
     plans_state: serve_plans.BroadcastState
     base_url: str
+    base_path: str
 
 
 @pytest_asyncio.fixture(loop_scope="session", name="multi_root_harness")
 async def _multi_root_harness_fixture(
+    request: pytest.FixtureRequest,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     browser: playwright.async_api.Browser,
@@ -72,7 +75,8 @@ async def _multi_root_harness_fixture(
         ),
     )
     plans_state: serve_plans.BroadcastState = app.config["PLANS_CONTEXT"].state
-    async with _serve(app, browser) as (context, page, port):
+    base_path = getattr(request, "param", "")
+    async with _serve(app, browser, base_path) as (context, page, port):
         yield _MultiRootHarness(
             page=page,
             context=context,
@@ -80,6 +84,7 @@ async def _multi_root_harness_fixture(
             legacy_plan=legacy_plan,
             plans_state=plans_state,
             base_url=f"http://127.0.0.1:{port}",
+            base_path=base_path,
         )
 
 
@@ -191,15 +196,11 @@ async def test_plan_link_resolves_source_before_selecting_file(
 
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("entry_path", ["/plans", "/wi-processing-lists"])
-@pytest.mark.parametrize("base_path", ["", "/atk"])
-async def test_history_restores_the_source_for_same_named_lists(
-    multi_root_harness: _MultiRootHarness, entry_path: str, base_path: str
-) -> None:
+@pytest.mark.parametrize("multi_root_harness", ["", "/atk"], indirect=True)
+async def test_history_restores_the_source_for_same_named_lists(multi_root_harness: _MultiRootHarness, entry_path: str) -> None:
     harness = multi_root_harness
-    page = harness.page
+    page, base_path = harness.page, harness.base_path
     await page.set_viewport_size({"width": 390, "height": 844})
-    if base_path:
-        await page.set_extra_http_headers({"X-Forwarded-Prefix": base_path})
     query = {"host": "browser-multi", "path": "same.md", "source": serve_plans.LEGACY_SOURCE_ID}
     entry_url = harness.base_url + base_path + entry_path
     await page.goto(entry_url)
@@ -235,6 +236,7 @@ async def test_history_restores_the_source_for_same_named_lists(
     await playwright.async_api.expect(selected).to_have_attribute("href", new_href)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("select_during_initial_fetch", [False, True])
 async def test_initial_plan_restore_preserves_earlier_selection(
@@ -290,6 +292,7 @@ async def test_initial_plan_restore_preserves_earlier_selection(
         release.set()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_later_file_selection_wins_when_first_response_arrives_last(
     screen_harness: _ScreenHarness,
@@ -340,6 +343,7 @@ async def test_later_file_selection_wins_when_first_response_arrives_last(
     assert not await harness.page.get_by_role("heading", name="先の選択").is_visible()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHarness) -> None:
     harness = screen_harness
@@ -398,6 +402,7 @@ async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHa
     assert await harness.page.locator("#plan-title").text_content() == "second.md"
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_root_warnings_distinguish_hosts_and_sources(multi_root_harness: _MultiRootHarness) -> None:
     harness = multi_root_harness
@@ -447,6 +452,7 @@ async def test_plan_masthead_actions_are_one_evenly_spaced_group(
     assert set(gaps) == {8}, gaps
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_change_during_a_list_read_is_shown_by_the_next_read(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -476,6 +482,7 @@ async def test_change_during_a_list_read_is_shown_by_the_next_read(screen_harnes
     await playwright.async_api.expect(page.locator("#files .file").filter(has_text="added-later.md")).to_have_count(1)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_notice_during_the_first_read_keeps_the_displayed_plan(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -519,6 +526,7 @@ _READING_POSITION = "document.querySelector('#screen-plans main').scrollTop"
 _NEXT_FRAME = "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
 
 
+@routed_responses
 @pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_retry_after_a_failure_keeps_the_reading_position(screen_harness: _ScreenHarness, width: int) -> None:
@@ -554,6 +562,7 @@ async def _hold(route: playwright.async_api.Route, started: asyncio.Event, relea
     await route.fallback()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_changed_plan_keeps_the_position_read_while_it_was_fetched(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -578,6 +587,7 @@ async def test_changed_plan_keeps_the_position_read_while_it_was_fetched(screen_
     assert await page.evaluate(_READING_POSITION) == 2500
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("interruption", ["empty", "partial", "denied"])
 async def test_plan_unreadable_during_an_update_keeps_the_reading_position(
@@ -638,6 +648,7 @@ async def test_position_moved_in_a_shortened_plan_is_not_overridden(
     assert await page.evaluate(_READING_POSITION) == positions[-1]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("partial_paragraphs", [1, 50])
 @pytest.mark.parametrize("slow", ["partial", "complete"])

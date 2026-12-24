@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _FREE_FORM_UWI, _entry_path
 
 pytestmark = [pytest.mark.browser]
@@ -36,6 +37,7 @@ async def _set_example_storage_label(route: playwright.async_api.Route) -> None:
     await route.fulfill(response=response, body=altered)
 
 
+@routed_responses
 @pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.parametrize("answer", [False, True], ids=["body", "answer"])
 @pytest.mark.asyncio(loop_scope="session")
@@ -97,6 +99,7 @@ async def test_detail_reason_and_action_precede_storage_in_browser(
         assert path.read_text(encoding="utf-8") == _FREE_FORM_UWI
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_outside_detail_toast_keeps_api_location_prefix(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -113,6 +116,7 @@ async def test_outside_detail_toast_keeps_api_location_prefix(browser_harness: _
     )
 
 
+@routed_responses
 @pytest.mark.parametrize(("width", "height"), [(320, 640), (1280, 800)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_save_failure_notice_wraps_at_body_width_without_scroll(

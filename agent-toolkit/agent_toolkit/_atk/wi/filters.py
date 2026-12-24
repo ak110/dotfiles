@@ -37,6 +37,10 @@ def parse_state_filter(value: str) -> str:
     return ",".join(parts)
 
 
+def parse_read_state_filter(value: str) -> str:
+    return parse_state_filter(",".join("active" if part.strip() == "open" else part for part in value.split(",")))
+
+
 def _values(value: str | Iterable[str]) -> tuple[str, ...]:
     return (value,) if isinstance(value, str) else tuple(value)
 

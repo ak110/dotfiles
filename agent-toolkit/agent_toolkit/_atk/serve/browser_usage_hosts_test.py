@@ -18,6 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
@@ -216,6 +217,7 @@ async def _shot(page: playwright.async_api.Page, name: str) -> None:
         await page.screenshot(path=pathlib.Path(destination) / f"{name}.png")
 
 
+@routed_responses
 @pytest.mark.parametrize("registered", [False, True])
 async def test_usage_hides_internal_fields_even_from_older_hosts(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, registered: bool

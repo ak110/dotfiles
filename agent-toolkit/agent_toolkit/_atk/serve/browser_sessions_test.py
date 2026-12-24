@@ -25,12 +25,14 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _pause_clock,
     _step_read_retry,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [
     pytest.mark.browser,
 ]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("pending", ["list", "detail"])
 async def test_mobile_session_keeps_list_visible_after_return_during_fetch(
@@ -588,6 +590,7 @@ async def test_narrow_detail_shows_host_and_start_without_disclosure(screen_harn
         await page.set_viewport_size({"width": 1280, "height": 800})
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_full_text_search_keeps_matches_and_only_retries_temporary_records(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -632,6 +635,7 @@ async def test_full_text_search_keeps_matches_and_only_retries_temporary_records
     await expect(page.locator("#update-status")).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
     screen_harness: _ScreenHarness,
@@ -675,6 +679,7 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
     assert attempts == 2
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_list_refresh_preserves_interrupted_search(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -726,6 +731,7 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     assert attempts == 1
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("width", [320, 1280])
 @pytest.mark.parametrize("failure", ["temporary", "permission", "unknown"])

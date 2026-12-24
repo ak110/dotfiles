@@ -23,6 +23,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_read_retry,
     _wait_wi_initial_load,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _wait_for_detail_reload_deferred
 
 pytestmark = [pytest.mark.browser]
@@ -203,6 +204,7 @@ async def test_waiting_keyboard_save_and_move_across_page_boundary(browser_harne
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_edit_answered_question_saves_once_and_stays(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -244,6 +246,7 @@ async def test_waiting_edit_answered_question_saves_once_and_stays(browser_harne
     assert answered.read_text(encoding="utf-8").endswith("やはり、はい\n")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_move_failure_keeps_input_and_can_be_retried(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -279,6 +282,7 @@ async def test_waiting_move_failure_keeps_input_and_can_be_retried(browser_harne
     assert harness.operations.answer_calls == 0
 
 
+@routed_responses
 @pytest.mark.parametrize("ending", ["failed", "closed"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_list_failure_recovers_after_an_unfinished_move(browser_harness: _BrowserHarness, ending: str) -> None:
@@ -329,6 +333,7 @@ async def test_list_failure_recovers_after_an_unfinished_move(browser_harness: _
     await expect(warning).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_save_failure_and_external_change_keep_current_input(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -360,6 +365,7 @@ async def test_waiting_save_failure_and_external_change_keep_current_input(brows
     assert harness.operations.answer_calls == 0
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
     browser_harness: _BrowserHarness,
@@ -406,6 +412,7 @@ async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
         answer_release.set()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -443,6 +450,7 @@ async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness:
     assert attempts == 3
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("lookup_without_retry", [False, True], ids=["recent-retry", "old-reference"])
 async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
@@ -506,6 +514,7 @@ async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
     assert path.read_text(encoding="utf-8") == saved
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("watch_before_loss", [False, True], ids=["watch-after", "watch-during"])
 async def test_waiting_lost_response_preserves_external_conflict(
@@ -548,6 +557,7 @@ async def test_waiting_lost_response_preserves_external_conflict(
     assert path.read_text(encoding="utf-8").endswith("いいえ\n")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("observation", ["watch-after", "watch-during", "reference"])
 async def test_waiting_save_response_lost_then_watch_shows_saved(browser_harness: _BrowserHarness, observation: str) -> None:

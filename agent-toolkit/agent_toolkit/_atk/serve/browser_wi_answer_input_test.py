@@ -11,6 +11,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [pytest.mark.browser]
@@ -165,6 +166,7 @@ async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _
     assert _names(harness.root) == ["agent.txt"]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_unsaved_attachment_survives_closing_and_lost_response_is_not_posted_twice(
     browser_harness: _BrowserHarness,
@@ -194,6 +196,7 @@ async def test_unsaved_attachment_survives_closing_and_lost_response_is_not_post
     assert _names(harness.root) == ["a.txt", "agent.txt"]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_answer_controls_keep_alignment_focus_and_errors(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page

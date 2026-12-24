@@ -10,7 +10,7 @@ from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
 from agent_toolkit._common import mcp_environment, next_action, plugin_environment
 
-from pytools._internal import common, local_plugin_release
+from pytools._internal import common, local_plugin_release, setup_atk_launcher
 from pytools._internal.codex_hook_projection import CODEX_EVENTS as CODEX_EVENTS
 from pytools._internal.codex_hook_projection import CODEX_HOOK_ALLOWLIST as CODEX_HOOK_ALLOWLIST
 from pytools._internal.codex_hook_projection import CODEX_HOOK_FAILURE_POLICY as CODEX_HOOK_FAILURE_POLICY
@@ -398,6 +398,8 @@ def _develop_revision(root: Path, commit: str) -> str | None:
 
 def _local_marketplace_outputs(root: Path, commit: str) -> _Files:
     files = local_plugin_release.committed_files(root, commit)
+    if (atk := setup_atk_launcher.atk_executable(root)).is_file():
+        files[Path("agent-toolkit/scripts") / atk.name] = (atk.read_bytes(), 0o755)
     generated = _outputs(files)
     marketplace = _load(files, MARKETPLACE_SOURCE)
     revision = _develop_revision(root, commit)

@@ -18,6 +18,7 @@ from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_value, _write_orchestrators
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -51,6 +52,7 @@ async def _shot(page: playwright.async_api.Page, name: str) -> None:
         await page.screenshot(path=pathlib.Path(directory) / f"process-loop-drain-{name}.png")
 
 
+@routed_responses
 @pytest.mark.cpu_limit(3.0, reason="実ブラウザーで2つの幅と配色の確認・失敗・終了待ち・再開を描く")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_drain_is_confirmed_shown_and_resumed(
@@ -166,6 +168,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
         assert cli.calls == ["--drain", "--drain", "--resume"]
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_shutdown_does_not_claim_the_request_failed(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
