@@ -124,27 +124,20 @@ def _indent(line: str) -> int:
 def _following_items(lines: list[str | None], start: int) -> Iterator[tuple[int, int, str]]:
     marker = lines[start] or ""
     outer = _indent(marker) if _LIST_ITEM.match(marker) else -1
-    base: int | None = None
+    base = 0
     item: tuple[int, int, str] | None = None
     for index in range(start + 1, len(lines)):
         line = lines[index]
-        if line is None:
-            continue
-        body = line.strip()
-        if not body:
-            if item and base is None:
-                break
+        if line is None or not (body := line.strip()):
             continue
         indent = _indent(line)
         bullet = re.match(r"(?:[-*+]|\d+[.)])[ \t]+(.*)", body)
-        if item and base is not None and indent >= base + 2:
+        if item and indent >= base + 2:
             item = (item[0], index, f"{item[2]} {body}")
-        elif bullet and indent > outer and (item is None or base is not None):
+        elif bullet and indent > outer:
             if item:
                 yield item
             base, item = indent, (index, index, bullet[1])
-        elif base is None and indent > outer and not body.startswith((">", "#", IMPROVEMENT_MARKER)) and not bullet:
-            item = (item[0], index, f"{item[2]} {body}") if item else (index, index, body)
         else:
             break
     if item:
