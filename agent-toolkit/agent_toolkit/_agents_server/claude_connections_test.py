@@ -335,14 +335,15 @@ async def test_work_resumes_without_payg_while_observation_db_is_blocked(
                     subscription_retry_at=session.claude_subscription_retry_at,
                     existing_session=session,
                 )
-                if start == "payg":
+                # 従量課金を禁止していれば、使用額の記録を読まずに次の接続へ移る。 pyfltr: allow-comment(判断の理由)
+                if start == "payg" and budget != "0":
                     with pytest.raises(ValueError, match="database is locked"):
                         await resuming
                     started.assert_not_awaited()
                     return
                 await resuming
     assert started.await_args is not None
-    assert started.await_args.kwargs["connection_kind"] == ("credits" if start == "credits" else "subscription")
+    assert started.await_args.kwargs["connection_kind"] == ("credits" if start in {"credits", "payg"} else "subscription")
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "_short_lock_wait")
