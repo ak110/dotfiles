@@ -558,6 +558,7 @@ def register_session_tools(
             "その照会を終え、応答に`next_action`があれば従う。"
             "番号を省く旧形式では応答欠落後の再取得はできない。"
         ),
+        annotations=ToolAnnotations(read_only_hint=True),
         structured_output=True,
     )
     async def collect_handoff(

@@ -23,7 +23,7 @@ async def _serve(caller: runtime_environment.CallerContext) -> None:
     server: Server[Any] = Server(
         "agents_server",
         instructions=mcp_tools.instructions_for(caller.environment),
-        on_list_tools=mcp_tools.mcp._list_registered_tools,
+        on_list_tools=lambda _context, _params: mcp_tools.list_tools_for(caller.environment),
         on_call_tool=tools.call,
     )
     tracker = mcp_transport._InitializationLogTracker(caller.connection_id)

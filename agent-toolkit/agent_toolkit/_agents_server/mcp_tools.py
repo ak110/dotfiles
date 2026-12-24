@@ -12,7 +12,7 @@ import pathlib
 from collections.abc import AsyncGenerator, Mapping
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from mcp.types import CallToolRequestParams, ToolAnnotations
+from mcp.types import CallToolRequestParams, ListToolsResult, ToolAnnotations
 from pydantic import Field
 
 from agent_toolkit._agents_server import (
@@ -186,6 +186,18 @@ def instructions_for(environment: Mapping[str, str]) -> str:
     return schema_text(text, kind=KIND_MCP_INSTRUCTIONS)
 
 
+_MAIN_ONLY_TOOLS = frozenset({"send_to_user", "send_to_user_preflight", "compact_conversation", "apply_runtime_changes"})
+"""委譲先が呼ぶと必ず断る、メインの会話の画面を使う操作。  pyfltr: allow-comment"""
+
+
+async def list_tools_for(environment: Mapping[str, str]) -> ListToolsResult:
+    """接続した会話が使える操作だけの一覧を返す。  pyfltr: allow-comment"""
+    listed = await mcp.list_tools()
+    if delegated_session.is_delegated(environment):
+        listed = [tool for tool in listed if tool.name not in _MAIN_ONLY_TOOLS]
+    return ListToolsResult(tools=listed)
+
+
 mcp = AgentsServerMCP(
     "agents_server",
     instructions=instructions_for(os.environ),
@@ -249,7 +261,11 @@ async def send_to_user_preflight(
 async def send_to_user(
     message: Annotated[str | None, Field(description="表示する日本語のMarkdown本文。body_refとは排他的。")] = None,
     kind: Annotated[
-        str | None, Field(description="後にツール呼び出しが続く完了報告では completion。それ以外は省略する。")
+        str | None,
+        Field(
+            description="後にツール呼び出しが続く完了報告では completion。それ以外は省略する。",
+            json_schema_extra={"enum": ["completion", None]},
+        ),
     ] = None,
     misdetection: Annotated[
         list[dict[str, str]] | None,
@@ -442,11 +458,13 @@ async def compact_conversation(
     annotations=ToolAnnotations(destructive_hint=False),
 )
 async def apply_runtime_changes(
-    targets: Annotated[list[str], Field(min_length=1, description="pluginsとagents_serverから重複せず指定")],
+    targets: Annotated[
+        list[Literal["plugins", "agents_server"]], Field(min_length=1, description="pluginsとagents_serverから重複せず指定")
+    ],
 ) -> dict[str, Any]:
-    if len(set(targets)) != len(targets) or not set(targets) <= {"plugins", "agents_server"}:
+    if len(set(targets)) != len(targets):
         raise ValueError(Check.MISTAKE.explain("targetsはpluginsとagents_serverから重複せず指定する"))
-    return await _ui_request("apply_runtime_changes", dict(manager_types.RuntimeChanges(targets=targets)))
+    return await _ui_request("apply_runtime_changes", dict(manager_types.RuntimeChanges(targets=list(targets))))
 
 
 def _prepare_child_environment() -> None:

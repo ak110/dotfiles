@@ -74,6 +74,17 @@ async def test_tool_descriptions_fit_claude_code_truncation_and_describe_every_a
 
 
 @pytest.mark.asyncio
+async def test_tools_show_choices_and_effects() -> None:
+    tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
+    targets = tools["apply_runtime_changes"].input_schema["properties"]["targets"]
+    assert targets["items"]["enum"] == ["plugins", "agents_server"]
+    assert tools["send_to_user"].input_schema["properties"]["kind"]["enum"] == ["completion", None]
+    # 注釈がない操作は、MCPの既定で破壊的な書き込みと読まれる。 pyfltr: allow-comment
+    assert all(tool.annotations is not None for tool in tools.values())
+    assert tools["collect_handoff"].annotations is not None and tools["collect_handoff"].annotations.read_only_hint
+
+
+@pytest.mark.asyncio
 async def test_mcp_introductions_distinguish_handoff_from_fresh_start() -> None:
     instructions = (mcp_tools.mcp.instructions or "").splitlines()
     assert any("start(handoff_from=" in line and "依頼" in line and "進捗" in line for line in instructions[1:3])
