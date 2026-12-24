@@ -52,16 +52,6 @@
 }
 .browse-masthead > .detail-toolbar { position: relative; }
 .detail-toolbar > button { white-space: nowrap; }
-@media (hover: none) {
-  .browse-icon-action:is(.copy-body, .copy-path) {
-    display: inline-flex;
-    gap: var(--space-1);
-    inline-size: auto;
-    padding-inline: var(--space-2);
-  }
-  .copy-body::after { content: "本文"; }
-  .copy-path::after { content: "パス"; }
-}
 @media (width <= 48rem) {
   .browse-workspace.two-pane { grid-template-columns: minmax(0, 1fr); }
   .browse-workspace[data-view="list"] > .browse-detail,

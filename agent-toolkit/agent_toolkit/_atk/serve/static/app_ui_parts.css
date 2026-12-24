@@ -581,6 +581,16 @@
     min-block-size: var(--field-height);
     padding: 0;
   }
+  /* スマホで、アイコンの横に短い名前を並べる操作。並べる名前はdata-touch-labelに書く。 pyfltr: allow-comment(判断の理由) */
+  @media (hover: none) {
+    .browse-icon-action[data-touch-label] {
+      display: inline-flex;
+      gap: var(--space-1);
+      inline-size: auto;
+      padding-inline: var(--space-2);
+    }
+    .browse-icon-action[data-touch-label]::after { content: attr(data-touch-label); }
+  }
   /* コピーのボタン（copy_button.js）。コピーした直後だけ、同じ位置のアイコンをチェックに変える。
      pyfltr: allow-comment(判断の理由) */
   [data-copy-key]:not([data-copied="true"]) [data-copy-done],

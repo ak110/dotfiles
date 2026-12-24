@@ -164,7 +164,11 @@
 }
 @media (width <= 360px) {
   .kind-tool_call > summary { column-gap: var(--space-1); }
-  .event > summary > .event-link { margin-inline-end: calc(-1 * var(--event-gutter)); }
+  .kind-tool_call > summary::after { margin: 0; }
+  .event > summary > .event-link { min-inline-size: 0; inline-size: 1.75rem; margin-inline-end: calc(-1 * var(--space-2) - var(--space-1)); }
+  .event:is(.kind-user, .kind-assistant) > summary .event-time:has(.event-time-short) > :first-child { display: none; }
+  .event:is(.kind-user, .kind-assistant) > summary .event-time-short { display: inline; }
+  .event:is(.kind-user, .kind-assistant) > .event-date { display: block; }
   .kind-user_report > summary .event-kind {
     flex: 0 1 auto;
     min-inline-size: 0;
