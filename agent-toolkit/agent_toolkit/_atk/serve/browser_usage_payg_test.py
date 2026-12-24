@@ -12,8 +12,7 @@ import pytest
 from agent_toolkit._atk import config_screen, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
 from agent_toolkit._atk.ssh import config_access
-from agent_toolkit._common import payg_budget, session_registry, usage_settings
-from agent_toolkit._testing import legacy_registry
+from agent_toolkit._common import payg_budget, payg_spending, usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -439,13 +438,6 @@ async def test_weekly_payg_keeps_the_failed_engines_last_value(
 async def test_weekly_payg_zero_sessions_is_measured_and_merged_with_peers(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    legacy_registry.publish(
-        "subscription-only-session",
-        state=legacy_registry.PublicationState.PENDING_RUNNING,
-        engine="claude",
-        cwd=".",
-        claude_connection="subscription",
-    )
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "20"})
     config_screen.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
@@ -492,8 +484,8 @@ async def test_weekly_payg_zero_sessions_is_measured_and_merged_with_peers(
     await expect(shared.locator(".metric-reading")).to_have_text("USD 14 / 20")
     await expect(shared.locator(".metric-percent")).to_have_text("68%")
 
-    corrupt = session_registry.registry_directory() / "corrupt-entry.json"
-    corrupt.write_text("{bad}\n", encoding="utf-8")
+    status = payg_budget.PaygBudgetStatus("claude", "unlimited", None, True, 0.0, payg_budget.week_start_jst(), True)
+    payg_spending.default().open(status, launch="s", turn="1", model="opus", role="delegate", session_id="no-record")
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     await screen_harness.prepare_values()
     broken_response = await page.request.get(screen_harness.base_url + "/api/usage/payg-budget")
