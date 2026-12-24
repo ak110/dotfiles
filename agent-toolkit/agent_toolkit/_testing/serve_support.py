@@ -273,6 +273,7 @@ class Element {{
     const matches = child => selector.split(',').some(part => {{
       const value = part.trim();
       if (value === '[role=status]') return child.getAttribute('role') === 'status';
+      if (value.startsWith('[data-update-')) return child.getAttribute(value.slice(1, -1)) !== null;
       if (value === '[role="tooltip"]') return child.getAttribute('role') === 'tooltip';
       if (value === 'dialog[open]') return child.tagName === 'DIALOG' && child.open;
       if (value.startsWith('.')) return child.classList.contains(value.slice(1));
