@@ -353,8 +353,13 @@ def test_an_answer_rewritten_after_the_target_changed_is_read_before_closing(
     assert result["phase"] == "integrated" and (_state(flow, wi), _state(flow, uwi)) == ("adopted", "adopted")
 
 
-@pytest.mark.parametrize("command", ["report", "integrate", "handoff", "recover", "merge-release"])
+@pytest.mark.parametrize("command", ["report", "integrate", "handoff", "recover"])
 def test_removed_commands_name_their_replacement(flow: _Flow, command: str) -> None:
     code, _, err = flow.atk("lane", command, "--record", "/tmp/record.json")
     assert code == 2 and "何も変えていない" in err, err
-    assert "atk lane submit" in err or "atk lane delete --suspend" in err or "atk run-script merge-release" in err
+    assert "atk lane submit" in err or "atk lane delete --suspend" in err
+
+
+def test_moved_release_merge_runs_at_its_new_place(flow: _Flow) -> None:
+    code, _, err = flow.atk("lane", "merge-release")
+    assert code == 2 and "atk run-script merge-release" in err, err

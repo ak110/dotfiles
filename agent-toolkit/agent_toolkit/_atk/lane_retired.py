@@ -16,7 +16,6 @@ _NEXT = {
     "WIの扱いの指定と`--check-only`は同じ形で使える",
     "handoff": f"{_SUBMIT}。取り込む担当へ渡すかはコマンドが決める。未完のWIは指定しなくてよい",
     "recover": "`atk lane delete --suspend --lane <名前>`を実行する",
-    "merge-release": "`atk run-script merge-release -- <同じ引数>`を実行する",
 }
 
 
