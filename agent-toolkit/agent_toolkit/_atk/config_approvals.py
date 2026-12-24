@@ -325,7 +325,7 @@ def render_message(
             _uwi_thread.Choice(ALLOW_CHOICE, allow),
             _uwi_thread.Choice(DENY_CHOICE, deny),
         ),
-        reason="[出所: なし] 変更を実行するエージェントは、自分の変更を承認できません。",
+        reason="変更を実行するエージェントは、自分の変更を承認できません。",
         verification="不要（変更の可否を決める判断で、環境の状態を確かめずに答えられる）",
         body=background,
     )

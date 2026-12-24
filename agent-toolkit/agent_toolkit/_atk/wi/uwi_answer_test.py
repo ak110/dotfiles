@@ -483,32 +483,3 @@ def test_answer_uwi_accepts_explicit_hold_state(tmp_path: pathlib.Path, monkeypa
 
     assert uwi_module.answer_uwi(notes, filename="held.md", state="hold", answer="回答") is True
     assert held.read_text(encoding="utf-8").endswith("回答\n")
-
-
-def test_reject_reserved_uwi_markup_allows_plain_body() -> None:
-    uwi_module.reject_reserved_uwi_markup("判定根拠を示したうえで、どちらの案を採用しますか？")
-
-
-def test_reject_reserved_uwi_markup_ignores_inline_heading_text() -> None:
-    uwi_module.reject_reserved_uwi_markup(f"本文中で`{uwi_module.ANSWER_HEADING}`という語に言及するだけの記述は許容しますか？")
-
-
-@pytest.mark.parametrize(
-    ("body", "expected"),
-    [
-        (uwi_module.ANSWER_MARKER, ["回答欄マーカー"]),
-        (uwi_module.QUESTION_HEADING, ["見出し（## 質問）"]),
-        (
-            f"{uwi_module.ANSWER_MARKER}\n{uwi_module.QUESTION_HEADING}\n{uwi_module.ANSWER_HEADING}",
-            ["回答欄マーカー", "見出し（## 質問）", "見出し（## 回答）"],
-        ),
-        (f"{uwi_module.ANSWER_HEADING}\n{uwi_module.ANSWER_HEADING}", ["見出し（## 回答）", "見出し（## 回答）"]),
-    ],
-)
-def test_reject_reserved_uwi_markup_reports_every_violation(body: str, expected: list[str]) -> None:
-    with pytest.raises(uwi_module.WebInputError) as exc_info:
-        uwi_module.reject_reserved_uwi_markup(body)
-    message = str(exc_info.value)
-    assert message.count("見出し（## 回答）") == expected.count("見出し（## 回答）")
-    assert all(item in message for item in expected)
-    assert exc_info.value.next_action == "本文には質問内容のみを書いてください"

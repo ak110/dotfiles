@@ -25,7 +25,6 @@ from agent_toolkit._common import (
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -725,9 +724,7 @@ def test_public_cli_concurrent_launches_create_one_run(tmp_path, monkeypatch):
             context.setenv(session_review.BATCH_ENV, str(path))
             add.add_entries(
                 notes,
-                messages=[
-                    f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n確認した。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
-                ],
+                messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n確認した。"],
                 target_repo="example.com/team/repo",
                 source="run-skill",
                 now=datetime.datetime.now(datetime.UTC),

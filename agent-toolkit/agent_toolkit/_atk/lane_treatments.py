@@ -14,7 +14,7 @@ from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import lane_deferred, lane_integration_steps, lane_records
 from agent_toolkit._atk.run_command import atk_script
-from agent_toolkit._atk.wi import add_validation, entries
+from agent_toolkit._atk.wi import entries
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_PROCESSING, WI_STATE_REJECTED
 from agent_toolkit._common import atomic_file
 from agent_toolkit._common.rejection import Check
@@ -214,8 +214,6 @@ def requested(args: argparse.Namespace) -> dict[str, Row]:
     for row in rows.values():
         if row["treatment"] == "reject" and not row.get("note"):
             problems.append(f"{row['name']}: 不採用には理由が要る（`--reject <WI>=<理由>`か`--note-file <WI>=<ファイル>`）")
-        elif (note := row.get("note")) and (problem := add_validation.note_placeholder_problem(note)):
-            problems.append(f"{row['name']}: {problem}")
     require(problems)
     return rows
 

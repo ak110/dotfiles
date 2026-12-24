@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
+from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import markdown_headings as _markdown_headings
 from agent_toolkit._common.rejection import Check
@@ -49,8 +50,6 @@ QUESTION_HEADING = "## 質問"
 
 ANSWER_HEADING = "## 回答"
 PROGRESS_HEADING = "## 経過"
-
-_RESERVED_MARKUP_HEADINGS = (QUESTION_HEADING, ANSWER_HEADING)
 
 
 def append_progress(previous: str, message: str) -> tuple[str, str]:
@@ -190,46 +189,17 @@ def is_work_report(body: str, *, question_type: object, metadata: Mapping[str, o
     return bool(titles) and _WORK_REPORT_TITLE.match(titles[0][1].strip()) is not None
 
 
+def with_report_title(body: str, *, metadata: Mapping[str, object]) -> str:
+    """報告の表題を、一覧と検査が報告と見分けられる`# 報告: `の形にそろえる。  pyfltr: allow-comment"""
+    if is_work_report(body, question_type="post-approval", metadata=metadata):
+        return body
+    title, rest = _uwi_thread.split_title(body)
+    return f"{REPORT_TITLE_PREFIX}{title}\n\n{rest}\n"
+
+
 def is_report_entry(body: str, *, question_type: object, metadata: Mapping[str, object]) -> bool:
     """回答なしの報告（`report`）か作業完了の報告かを返す。  pyfltr: allow-comment"""
     return question_type == "report" or is_work_report(body, question_type=question_type, metadata=metadata)
-
-
-def require_question_grounds(
-    message: str, *, source: object, question_type: object, metadata: Mapping[str, object] | None = None
-) -> None:
-    """由来のある質問に、ユーザー固有の点、代われない理由、確かめ方があることを確かめる。  pyfltr: allow-comment
-
-    起草者が規範を読まずに保存しても、状態を尋ねる問いに確認手順を書く要件がこの拒否で届く（2026-12-08、
-    手順のないUWIにユーザーが「確認手順も書いて。ユーザーに無駄に考えさせないで。」と回答した）。
-    """
-    if (
-        not isinstance(source, str)
-        or not source.strip()
-        or is_report_entry(message, question_type=question_type, metadata=metadata or {})
-    ):
-        return
-    prose = _markdown_headings.without_literal_blocks(message)
-    material = _markdown_headings.last_h2_section_lines(prose, "判断材料") or []
-    fields = [line.strip().removeprefix("- ") for line in material]
-    missing = []
-    for label in ("ユーザーにしか決められない点", "エージェントが代われない理由", "確かめ方"):
-        prefix = f"{label}:"
-        if not any(line.startswith(prefix) and line[len(prefix) :].strip() for line in fields):
-            missing.append(prefix)
-    if missing:
-        raise WebInputError(
-            Check.MISTAKE.explain("判断材料に値がある行が必要です: " + "、".join(missing)),
-            next_action=(
-                f"{_uwi_thread.SOURCE_MARK_NEXT_ACTION}。" + _uwi_thread.verification_next_action("確かめ方: 不要（<理由>）")
-            ),
-        )
-    reasons = [line.partition(":")[2].strip() for line in fields if line.startswith("エージェントが代われない理由:")]
-    if len(reasons) != 1 or not re.fullmatch(r"\[出所: (?:なし|ユーザー要件: [^\s\]][^\]]*)\]\s*\S.*", reasons[0]):
-        raise WebInputError(
-            Check.MISTAKE.explain("エージェントが代われない理由の出所と説明が必要です。"),
-            next_action=_uwi_thread.SOURCE_MARK_NEXT_ACTION,
-        )
 
 
 def question_opening(body: str) -> str:
@@ -246,20 +216,6 @@ def question_opening(body: str) -> str:
     if (end is not None and start >= end) or any(line.strip() for line in lines[:start]):
         start = 0
     return "".join(lines[start:end])
-
-
-def reject_reserved_uwi_markup(body: str) -> None:
-    violations: list[str] = []
-    if ANSWER_MARKER in body:
-        violations.append("回答欄マーカー")
-    for line in body.splitlines():
-        if line.strip() in _RESERVED_MARKUP_HEADINGS:
-            violations.append(f"見出し（{line.strip()}）")
-    if violations:
-        raise WebInputError(
-            Check.MISTAKE.explain(f"UWI本文にツールが自動付与する要素が含まれています: {', '.join(violations)}"),
-            next_action="本文には質問内容のみを書いてください",
-        )
 
 
 def warn_question_quality(filename: str, message: str) -> None:

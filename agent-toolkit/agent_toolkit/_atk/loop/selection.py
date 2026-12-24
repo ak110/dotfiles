@@ -66,6 +66,11 @@ class Judged:
     labels: str | None = None
     """判断した時の区別。区別を控える前の記録では`None`になる。  pyfltr: allow-comment"""
 
+    @property
+    def shown(self) -> str:
+        """表に出す長さへ縮めた判断。表は会話に残って読み直されるため、全文は記録にだけ残す。  pyfltr: allow-comment"""
+        return self.text if len(self.text) <= TEXT_LIMIT else self.text[: TEXT_LIMIT - 1] + "…"
+
 
 @dataclasses.dataclass(frozen=True)
 class Record:
@@ -189,7 +194,7 @@ def parse_input(text: str) -> dict[str, str]:
             "判断は、WIのファイル名をキー、本文を値とするJSONオブジェクトで渡す",
             next_action='--fileの中身を{"<WIのファイル名>": "<判断>"}の形に直して再実行する',
         )
-    return {name: item.strip() for name, item in value.items()}
+    return {name: " ".join(item.split()) for name, item in value.items()}
 
 
 def judge(
@@ -208,17 +213,13 @@ def judge(
     for name, text in values.items():
         if name not in record.shown:
             problems.append(f"{name}: 最後に出した候補の表にない")
-        if len(text) > TEXT_LIMIT:
-            problems.append(f"{name}: {len(text)}文字ある（{TEXT_LIMIT}文字以内）")
-        if len(text.splitlines()) > 1:
-            problems.append(f"{name}: 改行を含む")
         repeated = name in record.judged and record.judged[name].text == text
         if text.startswith(ENTRUST) and not repeated and (reason := record.kept.get(name)):
             problems.append(f"{name}: {reason}ため、別の場所に任せられない")
     if problems:
         raise InvalidInput(
             "判断を1件も記録していない。" + "、".join(problems),
-            next_action=f"判断は1行{TEXT_LIMIT}文字以内に直す。表にないWIは、atk wi process-loop candidatesを出し直し、"
+            next_action="表にないWIは、atk wi process-loop candidatesを出し直し、"
             "それでも表にない時（割り当て済みなど）は--fileから除く。直したら再実行する",
         )
     now = time.time()
@@ -262,7 +263,7 @@ class _Row:
 
     @property
     def line(self) -> str:
-        note = "" if self.judged is None else f"{display_time.format_display_time(self.judged.at)} {self.judged.text}"
+        note = "" if self.judged is None else f"{display_time.format_display_time(self.judged.at)} {self.judged.shown}"
         return " ".join(
             part for part in (self.name, self.days, self.target, self.labels, self.title, f"〔{self.mark}〕{note}") if part
         )
@@ -329,7 +330,7 @@ def _full(rows: list[_Row]) -> list[str]:
     """会話で最初の表。表題を省く行も、判断とファイル名は全件を出す。  pyfltr: allow-comment"""
     grouped: dict[str, list[str]] = {}
     for row in [row for row in rows if row.settled][OLDEST_LIMIT:]:
-        reason = f"{row.labels} {row.judged.text if row.judged else ''}".strip()
+        reason = f"{row.labels} {row.judged.shown if row.judged else ''}".strip()
         grouped.setdefault(reason, []).append(row.name)
     untitled = {name for names in grouped.values() for name in names}
     lines = [row.line for row in rows if row.name not in untitled]

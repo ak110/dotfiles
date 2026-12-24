@@ -43,7 +43,6 @@ from agent_toolkit._review.review_table_format import (
     _cell,
     _is_carried_row,
     _key,
-    _label_values,
     _normalize_track,
     _normalized,
     _parse_text,
@@ -58,11 +57,10 @@ from agent_toolkit._review.review_table_format import (
     issue_digest,
     issue_with_decision,
     mark_issue,
-    reject_recheck_label,
+    matches_response,
     require_decision,
     requires_acceptance_result,
     response_content,
-    response_disposition,
     response_with_history,
     uses_versioned_response,
     withdrawn_reason,
@@ -330,7 +328,6 @@ def respond(
             next_action="--response-fileか--no-response-reason-fileのどちらか一方を指定する",
         )
     needed = "yes" if replacement else "no"
-    reject_recheck_label(replacement or reason, "--response-file" if replacement else "--no-response-reason-file")
     track = _normalize_track(track)
     given = [
         (index, _normalized(value)) for index, value in enumerate((round_value, track, location, issue)) if _normalized(value)
@@ -402,8 +399,7 @@ def respond(
             final_issue = issue_with_decision(row[3], decision)
         if decision:
             disposition = require_decision(position, decision)
-            actual = "採用" if replacement else "移管" if _label_values(reason, "移管先:") else "不採用"
-            if actual != disposition:
+            if not matches_response(disposition, adopted=bool(replacement)):
                 raise _ActionableError(
                     Check.MISTAKE.explain(f"{_row_position(position)}の応答は記録した採否（{disposition}）と一致しない"),
                     next_action="採否と応答を照合する。記録済みの採否も訂正する場合は--decision-fileと応答を同時に指定する",
@@ -466,9 +462,9 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
         index = _row_index(row_id, len(rows))
         row = rows[index]
         _require_repair_finding(row, row_id)
-        answered = response_disposition(row)
+        answered = bool(row[5].strip() or row[6].strip())
         if decision_content(row):
-            if answered is not None:
+            if answered:
                 raise _ActionableError(
                     Check.MISTAKE.explain(f"{_row_position(row_id)}は採否と応答を記録済みのため、採否だけを変更できない"),
                     next_action=(
@@ -492,11 +488,9 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
                     ),
                 )
         disposition = require_decision(row_id, body)
-        if answered is not None and answered != disposition:
+        if answered and not matches_response(disposition, adopted=bool(row[5].strip())):
             raise _ActionableError(
-                Check.MISTAKE.explain(
-                    f"{_row_position(row_id)}の採否（{disposition}）は記録済みの応答（{answered}）と一致しない"
-                ),
+                Check.MISTAKE.explain(f"{_row_position(row_id)}の採否（{disposition}）は記録済みの応答と一致しない"),
                 next_action="記録済みの応答に合う採否（対応内容なら採用、対応不要理由なら不採用か移管）を記録する",
             )
         updated = rows.copy()
@@ -507,15 +501,15 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
     _locked_update(target, update)
     _outcome.report_success(f"修正前の採否を記録した: {target}・{_row_position(row_id)}")
     row, disposition = recorded[0]
-    if response_disposition(row) is None:
+    if not (row[5].strip() or row[6].strip()):
         print(_response_requirements(disposition))
     return 0
 
 
 def _response_requirements(disposition: str) -> str:
     option = "--response-file" if disposition == "採用" else "--no-response-reason-file"
-    transfer = "（移管は`移管先: <WIファイル名>`を添える）" if disposition == "移管" else ""
-    return f"次の応答は{option}へ対応内容または理由を記す{transfer}"
+    transfer = "と移管先のWIのファイル名" if disposition == "移管" else ""
+    return f"次の応答は{option}へ対応内容または理由{transfer}を記す"
 
 
 def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remaining_issue: str = "") -> int:

@@ -48,31 +48,27 @@ def test_detail_saves_and_marks_processing_awi(agent_env: pathlib.Path, tmp_path
 
 
 @pytest.mark.parametrize(
-    ("heading", "quotation", "expected"),
+    ("heading", "quotation"),
     [
-        ("## 追記: 要求の訂正", "### ユーザー発言の逐語引用（追加）", 0),
-        ("## 追記: 要求の訂正", f"### {FORMER_QUOTATION_HEADING}（追加）", 0),
-        ("## 調査結果と判断根拠", "### ユーザー発言の逐語引用（追加）", 0),
-        ("## 追記: 要求の訂正", "#### ユーザー発言の逐語引用（追加）", 0),
-        ("## 追記: 要求の訂正", "### ユーザー発言の逐語引用", 0),
-        ("## 追記: 要求の訂正", "### {{未置換}}", 1),
+        ("## 追記: 要求の訂正", "### ユーザー発言の逐語引用（追加）"),
+        ("## 追記: 要求の訂正", f"### {FORMER_QUOTATION_HEADING}（追加）"),
+        ("## 調査結果と判断根拠", "### ユーザー発言の逐語引用（追加）"),
+        ("## 追記: 要求の訂正", "#### ユーザー発言の逐語引用（追加）"),
+        ("## 追記: 要求の訂正", "### ユーザー発言の逐語引用"),
+        ("## 追記: 要求の訂正", "### {{未置換}}"),
     ],
 )
-def test_detail_accepts_free_form_quotes_and_rejects_unfilled_placeholder(
-    agent_env: pathlib.Path, tmp_path: pathlib.Path, heading: str, quotation: str, expected: int
+def test_detail_accepts_free_form_headings(
+    agent_env: pathlib.Path, tmp_path: pathlib.Path, heading: str, quotation: str
 ) -> None:
     path = _processing_entry(agent_env)
     body = f"{AGENT_AWI_BODY}\n\n{heading}\n\n{quotation}\n\n> 元の要求を保持する。"
-    original = path.read_bytes()
 
-    assert _detail(tmp_path, body) == expected
-    if expected:
-        assert path.read_bytes() == original
-    else:
-        parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
-        assert parsed is not None
-        assert parsed[0]["detailed"] in (True, "true")
-        assert parsed[1].strip() == body.strip()
+    assert _detail(tmp_path, body) == 0
+    parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert parsed is not None
+    assert parsed[0]["detailed"] in (True, "true")
+    assert parsed[1].strip() == body.strip()
 
 
 @pytest.mark.parametrize("saved_heading", [QUOTATION_HEADING, FORMER_QUOTATION_HEADING])

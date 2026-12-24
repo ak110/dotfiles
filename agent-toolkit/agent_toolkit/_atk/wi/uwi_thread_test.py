@@ -80,18 +80,16 @@ def test_question_validation_requires_choices_reason_and_verification() -> None:
     for choices in ((), ("A",)):
         with pytest.raises(WebInputError, match="選択肢が2つ以上"):
             uwi_thread.validate_question(_question(choices=choices), require_grounds=True)
-    for reason in (None, "出所なしの理由"):
+    for reason in (None, " "):
         question = uwi_thread.QuestionInput("問い？", _question().choices, reason, "不要（選好）")
-        with pytest.raises(WebInputError, match="出所"):
+        with pytest.raises(WebInputError, match="尋ねる理由"):
             uwi_thread.validate_question(question, require_grounds=True)
     with pytest.raises(WebInputError, match="確かめ方"):
         uwi_thread.validate_question(
-            uwi_thread.QuestionInput("問い？", _question().choices, "[出所: なし] 理由", None), require_grounds=True
+            uwi_thread.QuestionInput("問い？", _question().choices, "理由", None), require_grounds=True
         )
-    for reason in ("[出所: なし] 理由", "[出所: ユーザー要件: 2026-12-14の発話] 変更点"):
-        uwi_thread.validate_question(
-            uwi_thread.QuestionInput("問い？", _question().choices, reason, "不要（選好）"), require_grounds=True
-        )
+    question = uwi_thread.QuestionInput("折り返した\n問い？", _question().choices, "選好のため", "貼り付けるコマンドはない")
+    assert uwi_thread.validate_question(question, require_grounds=True).question == "折り返した 問い？"
     uwi_thread.validate_question(uwi_thread.QuestionInput("問い？", _question().choices, None, None), require_grounds=False)
 
 

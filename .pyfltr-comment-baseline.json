@@ -2381,9 +2381,6 @@
     "UTF-8 JSON配列の指摘本文とレベルを、共通round・trackの行へ変換する。": 1,
     "セル本文を記載したファイルをUTF-8で読む。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/review_table_invariant_test.py": {
-    "CLIが検査する必須ラベルと、CLIの案内が名指しする定義文書のラベル一覧を一致させる。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/review_table_parser_test.py": {
     "review table parserの契約を検証する。": 1,
     "記録の手順書が書くオプション集合を、CLIの受理ケースの仕様集合へ固定する。": 1

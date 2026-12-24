@@ -269,7 +269,7 @@ QUESTION_TYPE_REPORT = "report"
 """回答を求めない通知。ユーザーが確認するまで`inbox`に置き、未回答の一覧と選定の対象に入れない。  pyfltr: allow-comment"""
 
 REPORT_TITLE_PREFIX = "# 報告: "
-"""報告の1行目の接頭辞。質問のUWIと一覧で見分けるために必須とする。  pyfltr: allow-comment"""
+"""報告の1行目の接頭辞。一覧で見分けられるよう、エージェントの報告になければ保存時に補う。  pyfltr: allow-comment"""
 
 NEW_QUESTION_TYPES = (QUESTION_TYPE_CHOICE, QUESTION_TYPE_YES_NO, QUESTION_TYPE_POST_APPROVAL, QUESTION_TYPE_REPORT)
 """UWIを新規作成するときと、回答形式を変える本文編集で受理する回答形式。"""

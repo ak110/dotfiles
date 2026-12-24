@@ -16,7 +16,6 @@ from agent_toolkit._atk.wi import add, layout
 from agent_toolkit._common import session_activity, session_review, session_review_storage
 from agent_toolkit._testing import git_repository, session_evidence_support
 from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -41,7 +40,7 @@ def _save_report_and_finish(notes, monkeypatch, args, body):
     monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
     add.add_entries(
         notes,
-        messages=[f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n{body}\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"],
+        messages=[f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n{body}"],
         target_repo=args.target_repo,
         source="run-skill",
         now=datetime.datetime.now(datetime.UTC),

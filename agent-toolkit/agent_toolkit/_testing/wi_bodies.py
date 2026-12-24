@@ -1,27 +1,18 @@
 from typing import Any
 
 AGENT_AWI_SECTIONS = "## 反映内容と反映先\n対象と反映先"
-"""`source`を持つ通常AWIが必須とするH2を規定順序で並べた最小の節群。"""
 
 AGENT_AWI_BODY = f"# 要求の題名\n\n本文\n\n{AGENT_AWI_SECTIONS}"
-"""投入が成立する`source`付き通常AWIの最小本文。"""
 
 
-UWI_DECISION_FIELDS = (
-    "ユーザーにしか決められない点: 選好として、一覧の表示を日付順にするか決める。\n"
-    "エージェントが代われない理由: [出所: なし] どちらも仕様を満たし、作業しやすい順は試験で決まらない。\n"
-    "確かめ方: 不要（選好を尋ねる問いで、環境の状態を確かめずに答えられる）。"
-)
-
-
-__all__ = ["AGENT_AWI_BODY", "AGENT_AWI_SECTIONS", "UWI_DECISION_FIELDS"]
+__all__ = ["AGENT_AWI_BODY", "AGENT_AWI_SECTIONS"]
 
 
 def question_json(
     question: str = "どの案を選びますか？",
     choices: tuple[str, ...] = ("A", "B"),
     *,
-    reason: str | None = "[出所: なし] どちらも仕様を満たし、作業しやすい順は試験で決まらない。",
+    reason: str | None = "どちらも仕様を満たし、作業しやすい順は試験で決まらない。",
     verification: str | None = "不要（選好を尋ねる問いで、環境の状態を確かめずに答えられる）",
     body: str = "",
     **extra: Any,

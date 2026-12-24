@@ -2,11 +2,6 @@
 
 from agent_toolkit._common import skill_modes
 from agent_toolkit._review import table_inputs
-from agent_toolkit._review.review_table_format import (
-    DISPOSITION_VALUES,
-    NO_RESPONSE_REASON_LABELS,
-    RESPONSE_LABELS,
-)
 
 
 def _labels(labels: tuple[str, ...]) -> str:
@@ -101,11 +96,11 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "  atk wi add --body-file=<原稿の絶対パス> --source=<スキル名> --dry-run\n"
             "  atk wi add --body-file=<原稿の絶対パス> --source=<スキル名> --target-repo=<対象の作業ツリー>\n"
             "  atk wi add --type=uwi --question-file=<質問のJSONの絶対パス> --source=<スキル名>\n"
-            "  atk wi add --type=uwi --question-type=post-approval --body-file=<「# 報告: 」で始まる原稿の絶対パス> --source=<スキル名>\n"
+            "  atk wi add --type=uwi --question-type=post-approval --body-file=<報告の原稿の絶対パス。1行目が表題になる> --source=<スキル名>\n"
             "\n"
             "質問のJSONの例:\n"
             "\n"
-            '  {"question": "<問い>", "choices": [{"label": "<案1>", "description": "<選んだ結果>"}, {"label": "<案2>", "description": "<選んだ結果>"}], "reason": "[出所: なし] <尋ねる理由>", "verification": "不要（<理由>）", "body": "<背景。'
+            '  {"question": "<問い>", "choices": [{"label": "<案1>", "description": "<選んだ結果>"}, {"label": "<案2>", "description": "<選んだ結果>"}], "reason": "<尋ねる理由>", "verification": "<確かめ方か、確かめる操作が要らない理由>", "body": "<背景。'
             '省略可>"}'
         ),
     },
@@ -353,7 +348,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "利用場面: 点検を終えたとき、段取りを決めたとき、候補を割り当てなかったとき。"
             "1件のWIに結び付く判断はそのWIへ追記する。\n"
             "対象と出力: reportは直近20件を残す。lane-reasonは1件だけを持ち、後任へ引き継ぐ。"
-            "selectionは、WI名をキー、60文字以内の判断を値とするJSONで複数件を一度に書く（最後に出したcandidatesの表にないWIがあれば何も書かない）。"
+            "selectionは、WI名をキー、判断を値とするJSONで複数件を一度に書く（表に出すのは60文字まで。最後に出したcandidatesの表にないWIがあれば何も書かない）。"
             "判断を「別の場所に任せる」で始めたWIは、次のキューの再判定まで割り当ての列から外れる（1件1回。highなど任せられないものは断る）。"
             "\n"
             "前提: 現在のオーケストレーターのセッションから実行する。\n"
@@ -531,9 +526,9 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "複数件は`--items-file`へUTF-8の非空JSON配列を渡す。"
         "各要素は文字列location・issueが必須で、levelを指定するときは要件・仕様・詳細・実装から選ぶ。"
         "次は--round=2で受け付ける例（round 1では区分の行を省ける）。\n"
-        '  [{"location":"対象の位置","issue":"指摘本文\\n検収: 対象の入力で期待結果を確認する\\n区分: 新しい変更","level":"仕様"}]\n'
+        '  [{"location":"対象の位置","issue":"指摘本文と、直した後に確かめる手順\\n区分: 新しい変更","level":"仕様"}]\n'
         "単数形の3オプションと配列入力は併用できない。"
-        "新しい指摘には問題と`検収:`を書く。2回目からは`区分:`も書く。"
+        "新しい指摘には、問題と、直した後に確かめる手順を書く。2回目からは`区分:`も書く。"
         "前回から残存する指摘はaddで重ねず、`atk review-table recheck`で登録する。"
         "区分の意味は`agent-toolkit:exec-review/references/reviewer.md`「指摘の登録と再レビュー」を参照する。"
         "不正な入力は表を変更せず終了する。"
@@ -543,18 +538,16 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     "atk review-table respond": {
         "summary": "レビューイーの応答を更新する",
         "description": "レビューイーの応答を更新する。\n\n目的: `show`が出力した`row-id`で応答対象を一意に指定し、レビューイーの対応内容または対応不要理由を記録する。レビュー担当と委譲元が、各指摘への対応を確かめてから統合へ進めるようにする。\n利用場面: 指摘への採否を確定し、`show`で確認した短い`row-id`を使って対応内容か対応不要理由を記録するとき。\n対象と出力: 指定した表をロックして該当する行を更新する。保存済みの表から読み直した対応内容と対応不要理由のうち更新した方が、送信した本文（引き継いだ`再確認:`の行を含む）と一致するかを確かめる。有効な判定（`show --format=summary`が数える`atk review-table recheck`の判定）がある行は応答を変更できず、記録済みと同じ本文の場合だけ表を変更せず終了0とし、それ以外は表を変更せず非0で終了する。有効な判定でない`再確認:`の行は、記録する本文の末尾へ引き継ぐ。不一致では非0で終了し、差異の特定に必要な内容を標準エラーへ書く。特定できる行がない場合と複数ある場合は失敗する。\n前提: 応答対象は`show`が出力した`row-id`で指定する。従来の`round`、`track`、`location`、`issue`による部分複合キー指定も互換の指定方法として利用できる。"
-        "修正前に採否を記録するには`--row-id`と`--decision-file`を指定する。"
-        f"採否本文に`採否:`で始まる行を1つだけ置く。値は{_labels(DISPOSITION_VALUES)}のいずれかだけとし、理由は別の行に書く。"
+        "修正前に採否を記録するには`--row-id`と`--decision`を指定し、理由は`--decision-file`へ自由に書く。"
         "採否の記録がなくても応答できる。記録済みなら採否と応答を一致させる。"
-        "採用は`--response-file`、不採用・移管は`--no-response-reason-file`を使い、移管時だけ`移管先: <WIファイル名>`を1行添える。"
-        "判定前に記録済みの採否と応答を訂正するときは、`--decision-file`と訂正後の応答を同時に指定する。"
-        "\n標準ラベル: "
-        f"対応内容は{_labels(RESPONSE_LABELS)}、対応不要理由は{_labels(NO_RESPONSE_REASON_LABELS)}。"
-        "詳細は`agent-toolkit:exec-review/references/fix.md`「採否と応答の記録」を参照する。\n復元・後始末: 判定前の応答は上書きできる。判定後の修正は次の再レビューで前回のレビューHEADとの差分を確かめる。",
+        "採用は`--response-file`、不採用・移管は`--no-response-reason-file`を使い、移管では移管先のWIのファイル名を理由に書く。"
+        "判定前に記録済みの採否と応答を訂正するときは、`--decision`と訂正後の応答を同時に指定する。"
+        "応答の書き方は問わない。"
+        "書く内容は`agent-toolkit:exec-review/references/fix.md`「採否と応答の記録」を参照する。\n復元・後始末: 判定前の応答は上書きできる。判定後の修正は次の再レビューで前回のレビューHEADとの差分を確かめる。",
         "epilog": "実行例:\n\n"
-        "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --decision-file=<採否原稿の絶対パス>\n"
+        "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --decision=<採用|不採用|移管> --decision-file=<理由の絶対パス>\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --response-file=<応答原稿の絶対パス>\n"
-        "  判定前の訂正: atk review-table respond <表の絶対パス> --row-id=<N> --decision-file=<採否原稿の絶対パス> --response-file=<応答原稿の絶対パス>"
+        "  判定前の訂正: atk review-table respond <表の絶対パス> --row-id=<N> --decision=採用 --response-file=<応答原稿の絶対パス>"
         "\n\n実値の取得:\n\n  atk review-table show <レビュー指摘管理表の絶対パス>",
     },
     "atk review-table show": {

@@ -147,7 +147,6 @@ def test_options_are_read_into_rows(tmp_path: pathlib.Path) -> None:
         ({"note": ["a.md=根拠"]}, "指定したWIにだけ"),
         ({"continue_wi": ["a.md=理由"]}, "ファイル名だけを受け取る"),
         ({"note_file": ["a.md=/nonexistent/note.md"]}, "メモのファイルを読めない"),
-        ({"adopt": ["a.md"], "note": ["a.md={{integrated_head_short}}で反映"]}, "置き換わっていない参照"),
     ],
 )
 def test_contradicting_options_are_rejected(options: dict[str, list[str]], message: str) -> None:
