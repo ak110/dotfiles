@@ -125,11 +125,11 @@ class Wakes(Inbox):
             st.undelivered_at = now
             print(f"WARNING process-loop: 伝言を{attempt['session']}へ渡せなかった（{delivery}、配送ID: {ident}）", flush=True)
         if delivery == Delivery.UNCONFIRMED:
-            # 知らせだけは繰り返しても害がないため残し、元の項目と本文を直接示し続ける。  # pyfltr: allow-comment
+            # 知らせと交代の知らせは、繰り返しても害がないため残し、元の項目を直接示し続ける。  # pyfltr: allow-comment
             notices = {item["id"] for item in st.pending if "unconfirmed" in item}
             attempt["items"] = [item for item in attempt["items"] if item not in notices]
-            self._accept_wake(attempt)
             if attempt["items"] or attempt["periodic"] or attempt["cutoff"] is not None:
+                self._accept_wake(attempt)
                 self._report_unconfirmed(ident, attempt, now)
         del st.wake_attempts[ident]
         self._drop_superseded()

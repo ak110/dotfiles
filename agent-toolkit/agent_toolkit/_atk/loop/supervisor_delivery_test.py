@@ -208,6 +208,29 @@ def test_repeatedly_unconfirmed_messages_replace_the_orchestrator(tmp_path: path
     assert "worker-a" in pathlib.Path(path).read_text(encoding="utf-8")
 
 
+def test_a_rotation_notice_survives_an_unconfirmed_first_message(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """後任への最初の伝言が確かめられなくても、前任が受け取った項目を後任へ示す。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a")
+    supervisor.step(NOW + 30, "gen-1")
+    ops.end("worker-b")
+    ops.replies = ["unconfirmed"]
+    ops.held.add(orchestrator)
+    supervisor.step(NOW + 60, "gen-1")
+    ops.held.discard(orchestrator)
+    ops.status[orchestrator] = "failed"
+    supervisor.step(NOW + 90, "gen-1")
+    successor = supervisor.state.orchestrator
+    assert successor not in (None, orchestrator)
+    ops.replies = ["unconfirmed"]
+    ops.status[successor] = "completed"
+    supervisor.step(NOW + 120, "gen-1")
+    supervisor.step(NOW + 150, "gen-1")
+    session, text = ops.sent[-1]
+    assert session == successor and "前任の最後のturnへ届けた伝言" in text and "end-1" in text and "前の伝言（end-2）" in text
+
+
 def test_a_held_conversation_receives_the_message_after_it_recovers(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     """バックグラウンドの処理を待つ会話は区切りが来ないため、続けて渡せなくても送り直しを続ける。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
