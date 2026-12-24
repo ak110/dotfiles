@@ -71,7 +71,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
 )
 from agent_toolkit._atk.loop.supervisor_wakes import WAKE_RECEIPT
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import context_policy, quota_failure
+from agent_toolkit._common import claude_usage_limit, context_policy, quota_failure
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
@@ -130,6 +130,17 @@ STEP = "step"
 STEP_LABEL = "スーパーバイザーの点検"
 UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。オーケストレーターが止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
+
+
+def _retry_at(now: float, quota: quota_failure.Failure) -> float:
+    """止まったengineを外すか、解除を待つ期限を返す。  pyfltr: allow-comment
+
+    回復を観測できない種類のClaudeの枠は、リセット権で早く戻っても分からない。
+    解除予定まで待たず、起動を断られた時と同じ間隔で試し直す。
+    """
+    until = quota.retry_at(now, USAGE_LIMIT_WAIT_SECONDS)
+    unobservable = quota.engine == "claude" and quota.limit_type not in {None, *claude_usage_limit.REPORT_WINDOWS}
+    return min(until, now + USAGE_LIMIT_WAIT_SECONDS) if unobservable else until
 
 
 class Supervisor(Commands, Drains):
@@ -408,7 +419,7 @@ class Supervisor(Commands, Drains):
         engineが分からないときは外す対象を決められないため、待つ上限と同じく待つ。
         """
         st = self.state
-        until = quota.retry_at(now, USAGE_LIMIT_WAIT_SECONDS)
+        until = _retry_at(now, quota)
         label = "利用上限" if quota.kind == quota_failure.USAGE_LIMIT else "残高不足"
         if quota.engine in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
             # 上限は当たったモデルの系統だけで、agents_serverが候補ごとに外す。  # pyfltr: allow-comment
@@ -452,7 +463,7 @@ class Supervisor(Commands, Drains):
             and engine not in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES
             and (resets is None or resets - now >= USAGE_LIMIT_HANDOFF_SECONDS)
         ):
-            until = quota.retry_at(now, USAGE_LIMIT_WAIT_SECONDS)
+            until = _retry_at(now, quota)
             rejected = self.state.rejected_engines
             rejected[engine] = max(until, rejected.get(engine, 0.0))
             self._note_claude_rejection(now, quota)

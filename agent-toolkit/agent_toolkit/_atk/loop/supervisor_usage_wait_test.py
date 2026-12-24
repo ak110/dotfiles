@@ -185,6 +185,30 @@ def test_every_claude_wait_ends_soon_after_an_early_recovery(
     assert supervisor.state.orchestrator is not None and "excluded_engines" not in ops.arguments[-1]
 
 
+@pytest.mark.parametrize("status", ["running", "failed"])
+def test_claude_quota_without_observations_is_retried_before_its_reset(
+    tmp_path: pathlib.Path, ops: FakeOps, status: str
+) -> None:
+    """回復を観測できない種類の枠では、解除予定が数日先でも、起動を断られた時と同じ間隔で試し直す。  pyfltr: allow-comment"""
+    supervisor, predecessor = _started(tmp_path, ops)
+    quota = dataclasses.replace(_waiting(NOW + 4 * 86400), waits=False, limit_type="seven_day_overage_included")
+    ops.quota[predecessor] = quota
+    ops.status[predecessor] = status
+    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", "呼出元が外した"))
+    now = NOW + 10
+    supervisor.step(now, "gen-1")
+    starts = len(ops.arguments)
+    assert supervisor.state.rejected_engines["claude"] == now + sv.USAGE_LIMIT_WAIT_SECONDS
+
+    ops.server_start = None
+    while len(ops.arguments) == starts and now < NOW + 86400:
+        now += 30
+        supervisor.step(now, "gen-1")
+    assert now - NOW <= sv.USAGE_LIMIT_WAIT_SECONDS + 60
+    assert supervisor.state.orchestrator not in (None, predecessor)
+    assert "excluded_engines" not in ops.arguments[-1]
+
+
 def test_a_new_claude_wait_ignores_observations_before_its_rejection(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     """期限が切れて起動を試し、また断られたら、2度目の拒否より後の観測だけで回復を確かめる。  pyfltr: allow-comment"""
     ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", _GUARDED))
