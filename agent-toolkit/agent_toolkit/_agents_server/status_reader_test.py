@@ -174,8 +174,8 @@ async def test_ended_agent_waiting_to_continue_is_running_everywhere(state_root:
             screen = [
                 child for root in session_listing.serve_agent_listing(include_terminated=ended) for child in root["children"]
             ]
-            found.update("running" if child["running"] else "completed" for child in screen)
-            assert len(screen) == sum(len(rows) for _root, rows in groups) == int(ended or "running" in found)
+            found.update(child["status"] for child in screen)
+            assert len(screen) == sum(len(rows) for _root, rows in groups) == int(ended or "completed" not in found)
         return found
 
     with agents_db.connect() as connection:
@@ -211,7 +211,7 @@ async def test_ended_agent_waiting_to_continue_is_running_everywhere(state_root:
             )
         )
         assert request is not None
-        assert seen() == {"running"}
+        assert seen() == {"running" if kind == "send" else "starting"}
         with pytest.raises(ActionableError, match="running turn"):
             await runner_client.stop("a2-one")
         assert [waiting["kind"] for waiting in agents_db.open_requests(connection, "a2-one")] == [kind]

@@ -6,14 +6,16 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "apply_runtime_changes": {
         "annotations": {"destructive_hint": False},
         "input_schema": {
-            "properties": {"targets": {"items": {"type": "string"}, "minItems": 1, "type": "array"}},
+            "properties": {
+                "targets": {"items": {"enum": ["plugins", "agents_server"], "type": "string"}, "minItems": 1, "type": "array"}
+            },
             "required": ["targets"],
             "type": "object",
         },
         "output_schema": {"additionalProperties": True, "title": "apply_runtime_changesDictOutput", "type": "object"},
     },
     "collect_handoff": {
-        "annotations": None,
+        "annotations": {"read_only_hint": True},
         "input_schema": {
             "properties": {
                 "timeout": {"default": 30, "minimum": 0, "maximum": 30, "type": "number"},
@@ -101,7 +103,7 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
             "properties": {
                 "message": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "body_ref": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
-                "kind": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+                "kind": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None, "enum": ["completion", None]},
                 "misdetection": {
                     "anyOf": [
                         {"items": {"additionalProperties": {"type": "string"}, "type": "object"}, "type": "array"},
