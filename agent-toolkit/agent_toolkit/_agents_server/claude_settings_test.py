@@ -266,13 +266,9 @@ async def test_usage_limit_api_migration_and_cold_resume(
             yield manager
 
     async def terminal(manager: server_manager.AgentsServerManager, identifier: str) -> dict[str, Any]:
-        for _ in range(200):
-            result = await manager_conversation.wait(manager)
-            if result["status"] in {"completed", "failed", "interrupted"}:
-                assert result["session_id"] == identifier
-                return result
-            await asyncio.sleep(0)
-        pytest.fail("会話が終了しない")
+        result = await manager_conversation.wait(manager)
+        assert result["session_id"] == identifier
+        return result
 
     async with open_manager() as manager:
         model_type = "claude:sonnet/high"
@@ -381,7 +377,10 @@ async def test_api_migration_holds_result_until_old_connection_closes(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """常駐監視が旧接続の切断を待つ間も、公開waitへ中断前の失敗を渡さない。"""
+    """常駐監視が旧接続の切断を待つ間も、再開に何秒かかっても、公開waitへ途中の状態と中断前の失敗を渡さない。
+
+    pyfltr: allow-comment
+    """
     configure_claude_payg(monkeypatch, "ANTHROPIC_API_KEY=dummy\n")
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
     disconnecting = asyncio.Event()
@@ -393,10 +392,18 @@ async def test_api_migration_holds_result_until_old_connection_closes(
             await release.wait()
             await super().disconnect()
 
+    class SlowClient(FakeClaudeClient):
+        async def connect(self) -> None:
+            # 混んだ計算機で再開に時間がかかった順序を、時計を進めて必ず作る。  # pyfltr: allow-comment
+            monotonic = time.monotonic
+            monkeypatch.setattr(time, "monotonic", lambda: monotonic() + 2)
+            await asyncio.sleep(0.05)
+            await super().connect()
+
     def factory(options: Any) -> FakeClaudeClient:
         if options.resume is None:
             return Client([_rejected_stream("five_hour", None, before_init=False, session_id="migration")])
-        return FakeClaudeClient(
+        return SlowClient(
             [[SystemMessage("migration"), AssistantMessage("再開"), ResultMessage("状態: completed\n結果: 完了")]]
         )
 
@@ -461,12 +468,7 @@ async def test_api_switched_delegate_returns_to_subscription_after_reset(
         return FakeClaudeClient(streams)
 
     async def terminal(manager: server_manager.AgentsServerManager) -> dict[str, Any]:
-        for _ in range(200):
-            result = await manager_conversation.wait(manager)
-            if result["status"] in {"completed", "failed", "interrupted"}:
-                return result
-            await asyncio.sleep(0)
-        pytest.fail("会話が終了しない")
+        return await manager_conversation.wait(manager)
 
     async with server_manager.AgentsServerManager() as manager:
         install_backend(
@@ -570,8 +572,6 @@ async def test_api_switched_delegate_auto_resume_returns_to_subscription_after_r
                     clock["now"] += 150
                 session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
                 result = await manager_conversation.wait(manager)
-                while result["status"] == "running":
-                    result = await manager_conversation.wait(manager)
                 assert result["status"] == "completed"
                 if mode == "after-reset":
                     assert result["agent_message"] == "状態: completed\n結果: サブスクの最終結果"

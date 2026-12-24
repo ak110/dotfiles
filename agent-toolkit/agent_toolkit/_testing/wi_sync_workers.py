@@ -3,7 +3,6 @@ import os
 import pathlib
 import signal
 import subprocess
-import types
 from collections.abc import Iterator
 from typing import Any
 
@@ -21,16 +20,15 @@ def _sync_workers(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> It
     with contextlib.ExitStack() as stack:
         job = stack.enter_context(WindowsJob()) if os.name == "nt" else None
 
-        def start(args: list[str], **kwargs: Any) -> subprocess.Popen:
-            kwargs.pop("start_new_session")
-            kwargs.pop("creationflags")
-            worker = start_owned_process(args, job=job, **kwargs)
+        def start(args: list[str], *, windows: bool, **kwargs: Any) -> tuple[subprocess.Popen, bool]:
+            del windows
+            worker = start_owned_process(
+                args, job=job, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs
+            )
             workers.append(worker)
-            return worker
+            return worker, True
 
-        worker_subprocess = types.SimpleNamespace(**vars(subprocess))
-        worker_subprocess.Popen = start
-        monkeypatch.setattr(background_sync, "subprocess", worker_subprocess)
+        monkeypatch.setattr(background_sync, "start_detached_process", start)
         isolation.allow_owned_background_sync(monkeypatch, tmp_path)
         try:
             yield workers

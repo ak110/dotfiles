@@ -5,12 +5,14 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 
 import pytest
 
+from agent_toolkit._atk import operations
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop import supervisor_records, supervisor_streaks
+from agent_toolkit._atk.loop import supervisor_inbox, supervisor_records, supervisor_streaks
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 
 LIMIT = supervisor_records.FAILURE_NOTICE_SECONDS
@@ -184,3 +186,42 @@ def test_a_continuing_failure_is_saved_only_at_the_save_interval(tmp_path: pathl
     for offset in range(0, 600, 30):
         supervisor._failure_continues(NOW + offset, "send", "オーケストレーターへの送信", "send_failed", show_reason=False)
     assert saves == [NOW + offset for offset in range(0, 600, supervisor_streaks.SAVE_INTERVAL_SECONDS)]
+
+
+def test_failures_written_to_the_journal_are_found_by_the_service_check(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """続く失敗と点検の例外は候補になり、試し直しで直る1回だけの失敗は候補にならない。  pyfltr: allow-comment"""
+    supervisor, _ = _started(tmp_path, ops)
+
+    def broken(*_args: object, **_kwargs: object) -> object:
+        raise ValueError("合成の失敗")
+
+    def candidates(step: int) -> list[str]:
+        lines = capsys.readouterr().out.splitlines()
+        rows = [
+            {"MESSAGE": line, "PRIORITY": "6", "__REALTIME_TIMESTAMP": str((1 + step * index) * 1_000_000)}
+            for index, line in enumerate(lines)
+        ]
+        monkeypatch.setattr(operations, "_run", lambda _argv: "\n".join(map(json.dumps, rows)))
+        return [row["cause"] for row in operations._candidates(operations._events("process-loop", [], 0, 1e9))]  # noqa: SLF001
+
+    monkeypatch.setattr(supervisor_inbox.message_box, "available", lambda _box: True)
+    monkeypatch.setattr(supervisor_inbox.message_box, "claim", broken)
+    supervisor.box = tmp_path / "box"
+    capsys.readouterr()
+    for attempts, expected in ((1, 0), (3, 1)):
+        for _ in range(attempts):
+            supervisor._box_polled_at = None  # noqa: SLF001
+            supervisor._claim_messages(NOW)  # noqa: SLF001
+        assert len(candidates(3600)) == expected
+
+    for at in (NOW, NOW + LIMIT):
+        supervisor._failure_continues(at, "probe", "点検の試験", "OSError")  # noqa: SLF001
+    (streak,) = candidates(3600)
+    assert "失敗し続けている" in streak
+
+    monkeypatch.setattr(supervisor, "_step", broken)
+    supervisor.step(NOW + LIMIT + 30, "gen-1")
+    (crash,) = candidates(3600)
+    assert "点検が例外で終わった: ValueError: 合成の失敗" in crash

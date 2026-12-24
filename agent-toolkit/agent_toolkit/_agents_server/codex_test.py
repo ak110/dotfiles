@@ -264,9 +264,9 @@ def _allocate_fast(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("initial", "expired"), [(True, False), (False, False), (True, True)])
+@pytest.mark.parametrize("initial", [True, False])
 async def test_allocation_changes_apply_to_new_reply_and_restored_turns(
-    initial: bool, expired: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    initial: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(config_settings, "config_dir", lambda: tmp_path / "config")
     usage_settings.record_metadata("codex", {"account": "codex-a", "billing_account": "codex-a", "contract": "pro"})
@@ -291,8 +291,7 @@ async def test_allocation_changes_apply_to_new_reply_and_restored_turns(
         assert all(params["serviceTier"] == ("default" if initial else "priority") for _method, params in client.requests)
         assert session.fast_mode is (not initial)
 
-        instant = datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=6) if expired else None
-        _allocate_fast(monkeypatch, initial, instant=instant)
+        _allocate_fast(monkeypatch, initial)
         restored_client = _TierClient()
         async with subject.AppServerManager({}, asyncio.Condition()) as restarted:
             monkeypatch.setattr(restarted, "_ensure_client", AsyncMock(return_value=restored_client))
@@ -308,11 +307,11 @@ async def test_allocation_changes_apply_to_new_reply_and_restored_turns(
             )
             assert [method for method, _params in restored_client.requests] == ["thread/read", "thread/resume", "turn/start"]
             assert all(
-                params["serviceTier"] == ("default" if expired else tier)
+                params["serviceTier"] == tier
                 for method, params in restored_client.requests
                 if method in {"thread/resume", "turn/start"}
             )
-            assert restored.fast_mode is (initial and not expired)
+            assert restored.fast_mode is initial
 
 
 @pytest.mark.asyncio
@@ -672,11 +671,9 @@ async def test_allocated_speed_applies_only_to_the_decided_connection(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["review", "price"])
-async def test_fast_allocation_expires_at_review_or_price_change(monkeypatch, boundary):
-    end = datetime.datetime.fromisoformat("2027-01-01T00:00:00+09:00")
-    deadline = end if boundary == "price" else end - datetime.timedelta(minutes=5)
-    before = deadline - datetime.timedelta(seconds=1 if boundary == "price" else 300)
+async def test_fast_allocation_expires_only_at_the_price_change(monkeypatch):
+    deadline = datetime.datetime.fromisoformat("2027-01-01T00:00:00+09:00")
+    before = deadline - datetime.timedelta(hours=2)
     _allocate_fast(monkeypatch, True, instant=before)
 
     async def tier(now, effort="medium"):
@@ -688,9 +685,9 @@ async def test_fast_allocation_expires_at_review_or_price_change(monkeypatch, bo
     active = await tier(before)
     assert active.tier == "priority"
     assert (await tier(before, "high")).tier == "default"
+    assert (await tier(deadline - datetime.timedelta(seconds=1))).tier == "priority"
     assert (await tier(deadline)).tier == "default"
     with codex_fast_mode.outgoing_decision("openai", active, deadline) as sent:
         assert sent.tier == "default"
-    if boundary == "price":
-        _allocate_fast(monkeypatch, True, instant=deadline)
-        assert (await tier(deadline)).tier == "priority"
+    _allocate_fast(monkeypatch, True, instant=deadline)
+    assert (await tier(deadline)).tier == "priority"

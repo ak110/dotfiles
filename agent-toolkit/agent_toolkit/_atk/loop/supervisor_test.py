@@ -71,6 +71,8 @@ class FakeOps:
         self.counter = 0
         self.lanes: set[str] | None = set()
         self.pressed = False
+        self.recovered = False
+        self.recovery_checks: list[tuple[str | None, float]] = []
         self.publishing = True
         self.commands: list[tuple[str, float]] = []
         """動かした定期の仕事のコマンドと、渡した前回の実施の時刻。  pyfltr: allow-comment"""
@@ -105,7 +107,7 @@ class FakeOps:
                 self.started.append(key)
                 self.status.setdefault(served.session_id, "running")
             return served
-        if (state := self.launch_results.get(key)) in ("failed", "unknown"):
+        if (state := self.launch_results.get(key)) in ("failed", "unknown", "pending"):
             return supervisor_records.Launch(state, detail="起動の結果")
         if key not in self.started and key not in self.launch_results:
             self.started.append(key)
@@ -197,6 +199,10 @@ class FakeOps:
 
     def quota_pressed(self, now: float) -> bool:
         return self.pressed
+
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
+        self.recovery_checks.append((limit_type, since))
+        return self.recovered
 
     def publishing_place(self) -> bool:
         return self.publishing

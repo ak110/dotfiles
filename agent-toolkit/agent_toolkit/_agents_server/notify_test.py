@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import claude_options, launch_prompts, notice_inbox, notify, shared_layout
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import agents_db, session_registry, state_paths
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_claude_support import _capture_options
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
@@ -244,3 +244,38 @@ def test_claude_launch_environment_routes_real_notify_cli_to_only_its_temporary_
     assert not output.err
     assert owner not in output.out
     assert child not in output.out
+
+
+@pytest.mark.parametrize("state", ["active", "closed", None])
+def test_agents_notify_fails_when_the_agent_record_cannot_receive(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], state: str | None
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setenv(agents_db.AGENT_ENV, "a2-sender")
+    with agents_db.connect() as connection:
+        if state is not None:
+            agents_db.create(
+                connection,
+                agent_id="a2-sender",
+                owner_root="root",
+                owner_writer="writer",
+                launcher=None,
+                parent_id=None,
+                cwd=str(tmp_path),
+                caller={},
+                plugin_root=str(tmp_path),
+                launch={},
+                row={"turn_seq": 0},
+            )
+            connection.execute("UPDATE agents SET state=?", (state,))
+
+    with pytest.raises(SystemExit, match="0" if state == "active" else "4"):
+        atk.main(["agents", "notify", "--body", "通知"])
+
+    captured = capsys.readouterr()
+    with agents_db.connect() as connection:
+        saved = connection.execute("SELECT COUNT(*) FROM messages WHERE kind='notice'").fetchone()[0]
+    assert saved == (1 if state == "active" else 0)
+    assert captured.out.startswith("成功: ") is (state == "active")
+    if state != "active":
+        assert "完了報告へ含める" in captured.err.split(NEXT_ACTION_PREFIX, 1)[1]

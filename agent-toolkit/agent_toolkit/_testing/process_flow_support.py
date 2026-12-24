@@ -215,8 +215,8 @@ def _finalization_stopped(monkeypatch: pytest.MonkeyPatch, wi: str) -> Generator
     """`wi`の状態を変える操作だけを失敗させ、Git統合の後の途中停止を作る。  pyfltr: allow-comment"""
     build = lane_treatments.commands
 
-    def failing(row: lane_treatments.Row, directory: pathlib.Path, head: str) -> list[list[str]]:
-        return [[sys.executable, "-c", "raise SystemExit(3)"]] if row["name"] == wi else build(row, directory, head)
+    def failing(row: lane_treatments.Row, directory: pathlib.Path, note: str) -> list[list[str]]:
+        return [[sys.executable, "-c", "raise SystemExit(3)"]] if row["name"] == wi else build(row, directory, note)
 
     with monkeypatch.context() as patch:
         patch.setattr(lane_treatments, "commands", failing)

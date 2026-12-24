@@ -2,116 +2,68 @@ from __future__ import annotations
 
 import itertools
 import json
-import time
 import uuid
 
 import pytest
 from mcp.types import CallToolResult
 
-from agent_toolkit._agents_server import allocation_review, caller_credentials, service_transport
-from agent_toolkit._atk import usage_control, usage_materials
-from agent_toolkit._atk.loop import periodic_notices
-from agent_toolkit._common import agents_db, delegated_session, runtime_environment, usage_allocation, usage_observation
+from agent_toolkit._agents_server import allocation_review, caller_credentials
+from agent_toolkit._atk import usage_control
+from agent_toolkit._common import agents_db, delegated_session, runtime_environment, usage_allocation
 from agent_toolkit._testing.config_support import _isolate_platformdirs
+from agent_toolkit._testing.limit_policies import submit
 
 __all__ = ["_isolate_platformdirs"]
 
 
 def _save(tmp_path):
-    result = usage_control.review("claim", None)
-    decision = {
-        "reason": "短い枠の回復後に使う",
-        "next_review_at": time.time() + 900,
-        "concurrency": 2,
-        "limits": [{"engine": "codex", "wait": "five-hour"}, {"engine": "claude", "wait": "always", "reserve_percent": 5}],
-    }
-    path = tmp_path / "decision.json"
-    path.write_text(json.dumps({"claim": result["claim"], "decision": decision}))
-    return usage_control.review("commit", path)
+    return submit(tmp_path, usage_control.claim())
 
 
 def _save_again(tmp_path):
-    """確認担当と同じく`--reset-check`で所有を取り、判断を保存し直す。  pyfltr: allow-comment"""
-    result = usage_control.review("claim", None, reset_check=True)
-    saved = usage_control.local_store().snapshot().last_decision
-    assert result["claim"] is not None and saved is not None
-    decision = saved.decision.model_dump(mode="json", exclude={"basis"})
-    decision["next_review_at"] = time.time() + 900
-    path = tmp_path / "decision-again.json"
-    path.write_text(json.dumps({"claim": result["claim"], "decision": decision}))
-    return usage_control.review("commit", path)
+    """確認担当と同じく`--reset-check`で材料を読み、判断を保存し直す。  pyfltr: allow-comment"""
+    return submit(tmp_path, usage_control.claim(reset_check=True))
 
 
-def _review_saves(tmp_path):
-    """見直し担当が判断を保存する。  pyfltr: allow-comment
-
-    保存済みの判断が新しい間も保存できるよう、2回目からは確認担当と同じ所有を使う。
-    """
-    if usage_control.local_store().snapshot().last_decision is None:
-        return _save(tmp_path)
-    return _save_again(tmp_path)
+def _materials(at: float = 0.0, **facts: str) -> usage_allocation.Materials:
+    return usage_allocation.Materials(at=at, facts=dict(facts))
 
 
-def test_short_sequences(tmp_path):
-    for index, sequence in enumerate(itertools.product(("受付", "終了", "更新"), repeat=3)):
-        now = [0.0]
-        store = usage_allocation.Store(tmp_path, str(index), clock=lambda now=now: now[0])
-        active = False
-        failures = 0
-        inputs = "initial"
-
-        def begin(store=store, inputs=inputs):
-            return store.begin_review(inputs, "live", lambda _: True, store.snapshot())
-
-        for _ in range(2):
-            assert begin()
-            store.finish_review("live", inputs, "保存なし")
-            now[0] += 1800
-            failures += 1
-        for event in sequence:
-            if event == "受付":
-                expected = not active and failures < 3
-                assert begin(inputs=inputs) is expected
-                active |= expected
-            elif event == "終了":
-                if active:
-                    store.finish_review("live", inputs, "保存なし")
-                    failures += 1
-                    active = False
-            else:
-                inputs += "x"
-                if failures >= 3:
-                    failures = 0
-            now[0] += 1800
-        assert begin(inputs=inputs) is (not active and failures < 3)
+def test_every_order_of_starts_ends_and_changes_keeps_one_review(tmp_path):
+    """担当の起動、見直しの失敗・保存・途中の停止、材料の変化のどの順でも、同じ材料では1回だけ見直す。  pyfltr: allow-comment"""
+    events = ("起動", "失敗", "保存", "停止", "変化")
+    for index, sequence in enumerate(itertools.product(events, repeat=4)):
+        store = usage_allocation.Store(tmp_path, str(index), clock=lambda: 0.0)
+        running: str | None = None
+        reviewed: str | None = None
+        current = 0
+        for step, event in enumerate(sequence):
+            value = str(current)
+            if event == "起動":
+                expected = running is None and reviewed != value
+                started = store.begin_review(_materials(work=value), str(step), lambda process, live=running: process == live)
+                assert started is expected, sequence[: step + 1]
+                if started:
+                    running, reviewed = str(step), value
+            elif event == "変化":
+                current += 1
+            elif running is not None:
+                if event == "保存":
+                    assert reviewed is not None
+                    store.commit(usage_allocation.Decision(reason="判断"), materials=_materials(work=reviewed))
+                if event != "停止":
+                    store.finish_review(running, "保存なし" if event == "失敗" else None)
+                    assert (store.review_state().failure is not None) is (event == "失敗")
+                running = None
 
 
-def test_active_claim_and_review_owner_fence(tmp_path):
-    now = [100.0]
-    store = usage_allocation.Store(tmp_path, "env", clock=lambda: now[0])
-    snapshot = store.snapshot()
-    claim = store.claim(ttl=300, basis="old")
-    assert claim
-    assert not store.begin_review("new", "first", lambda _: True, snapshot)
-    now[0] += 300
-    assert store.begin_review("new", "first", lambda _: True, snapshot)
-    now[0] += 1800
-    assert not store.begin_review("new", "second", lambda _: True, snapshot)
-    assert store.begin_review("new", "second", lambda _: False, snapshot)
-    store.finish_review("first", "new", "旧世代")
-    assert store.automatic_review().process == "second"
-    assert store.automatic_review().failures == 1
-
-
-def test_reject_missing_limits(tmp_path):
-    ticket = usage_control.review("claim", None)["claim"]
-    path = tmp_path / "incomplete.json"
-    path.write_text(
-        json.dumps({"claim": ticket, "decision": {"reason": "維持", "next_review_at": time.time() + 900, "concurrency": 1}})
-    )
-    with pytest.raises(ValueError, match="配分のJSON"):
-        usage_control.review("commit", path)
-    assert usage_control.local_store().snapshot().last_decision is None
+def test_an_ended_review_does_not_finish_its_successor(tmp_path):
+    store = usage_allocation.Store(tmp_path, "env", clock=lambda: 0.0)
+    assert store.begin_review(_materials(work="1"), "first", lambda _: False)
+    assert store.begin_review(_materials(work="2"), "second", lambda _: False)
+    store.finish_review("first", "旧世代")
+    state = store.review_state()
+    assert state.process == "second" and state.failure is not None and "途中で" in state.failure.reason
 
 
 @pytest.mark.asyncio
@@ -134,9 +86,10 @@ async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
     assert result.reason == "見直しのstart要求が拒否された: 起動できる候補がない: claude: Claude週次枠の保護（閾値=50%）"
 
 
+@pytest.mark.parametrize("role", ["allocation-review", "allocation-reset-check"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
-async def test_review_does_not_belong_to_the_agent_whose_start_triggered_it(tmp_path, monkeypatch):
+async def test_review_does_not_belong_to_the_agent_whose_start_triggered_it(tmp_path, monkeypatch, role):
     """契機になった起動の親の担当、オーケストレーターの印、接続の認証を引き継がない。  pyfltr: allow-comment"""
     monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: True)
     inherited = {
@@ -153,7 +106,7 @@ async def test_review_does_not_belong_to_the_agent_whose_start_triggered_it(tmp_
         return CallToolResult(content=[], is_error=True)
 
     with runtime_environment.bind(caller):
-        await allocation_review._run(dispatch)  # noqa: SLF001
+        await allocation_review._run(dispatch, role)  # noqa: SLF001
     assert seen == [set()]
 
 
@@ -198,14 +151,14 @@ async def test_reset_check_runs_for_the_first_and_changed_choice_of_a_window(tmp
 
     async def run(_dispatch, role="allocation-review"):
         roles.append(role)
-        _review_saves(tmp_path)
+        _save(tmp_path)
         return allocation_review._Result("判断を保存せずに終了（completed）")  # noqa: SLF001
 
     async def dispatch(_context, _request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
 
     monkeypatch.setattr(allocation_review, "_begin", lambda _process: True)
-    monkeypatch.setattr(allocation_review, "_finish", lambda _process, _reason, _session: None)
+    monkeypatch.setattr(allocation_review, "_finish", lambda _process, _failure, _session: None)
     monkeypatch.setattr(allocation_review, "_run", run)
     monkeypatch.setattr(allocation_review, "_reset_choice", lambda: after)
     await allocation_review._review("process", dispatch)  # noqa: SLF001
@@ -222,14 +175,14 @@ async def test_failed_reset_check_is_retried_by_the_next_review(tmp_path, monkey
 
     async def run(_dispatch, role="allocation-review"):
         roles.append(role)
-        _review_saves(tmp_path)
+        _save(tmp_path)
         return allocation_review._Result(f"判断を保存せずに終了（{status if role != 'allocation-review' else 'completed'}）")  # noqa: SLF001
 
     async def dispatch(_context, _request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
 
     monkeypatch.setattr(allocation_review, "_begin", lambda _process: True)
-    monkeypatch.setattr(allocation_review, "_finish", lambda _process, _reason, _session: None)
+    monkeypatch.setattr(allocation_review, "_finish", lambda _process, _failure, _session: None)
     monkeypatch.setattr(allocation_review, "_run", run)
     monkeypatch.setattr(allocation_review, "_reset_choice", lambda: ("a", _W, False))
     for _ in range(2):
@@ -256,7 +209,7 @@ async def test_reset_check_is_recorded_only_when_the_checker_confirmed_the_windo
     async def run(_dispatch, role="allocation-review"):
         roles.append(role)
         if role == "allocation-review":
-            _review_saves(tmp_path)
+            _save(tmp_path)
         else:
             if saves:
                 _save_again(tmp_path)
@@ -267,7 +220,7 @@ async def test_reset_check_is_recorded_only_when_the_checker_confirmed_the_windo
         raise AssertionError("_runを置き換えたので起動要求は送らない")
 
     monkeypatch.setattr(allocation_review, "_begin", lambda _process: True)
-    monkeypatch.setattr(allocation_review, "_finish", lambda _process, _reason, _session: None)
+    monkeypatch.setattr(allocation_review, "_finish", lambda _process, _failure, _session: None)
     monkeypatch.setattr(allocation_review, "_run", run)
     monkeypatch.setattr(allocation_review, "_reset_choice", lambda: choice["value"])
     await allocation_review._review("process", dispatch)  # noqa: SLF001
@@ -285,10 +238,7 @@ async def test_review_that_saved_nothing_keeps_its_failure_and_starts_no_check(t
     _save(tmp_path)
     roles = []
     store = usage_control.local_store()
-
-    def begin(process):
-        snapshot = store.snapshot()
-        return store.begin_review(usage_control.review_inputs(snapshot), process, lambda _: True, snapshot)
+    store.record_work("変わった仕事")
 
     async def run(_dispatch, role="allocation-review"):
         roles.append(role)
@@ -299,22 +249,14 @@ async def test_review_that_saved_nothing_keeps_its_failure_and_starts_no_check(t
     async def dispatch(_context, _request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
 
-    monkeypatch.setattr(allocation_review, "_begin", begin)
     monkeypatch.setattr(allocation_review, "_run", run)
     monkeypatch.setattr(allocation_review, "_reset_choice", lambda: ("a", _W, False))
     await allocation_review._review("process", dispatch)  # noqa: SLF001
     assert roles == ["allocation-review"]
     assert allocation_review._checked() is None  # noqa: SLF001
-    review = store.automatic_review()
-    assert review.failures == 1
-    assert review.failure_reason is not None
-
-
-def test_reset_check_claims_while_the_saved_decision_is_fresh(tmp_path):
-    """確認担当は保存直後の有効な判断にも所有を取れ、通常の見直しは取れない。  pyfltr: allow-comment"""
-    _save(tmp_path)
-    assert usage_control.review("claim", None)["claim"] is None
-    assert usage_control.review("claim", None, reset_check=True)["claim"] is not None
+    failure = store.review_state().failure
+    assert failure is not None and ("拒否" if outcome == "拒否" else "completed") in failure.reason
+    assert not usage_control.review_due(), "同じ材料では始め直さない"
 
 
 @pytest.mark.asyncio
@@ -367,7 +309,8 @@ async def test_finished_review_is_discarded_by_its_owner(tmp_path, monkeypatch, 
     assert len(set(owners.values())) == len(owners)
     assert stops == [("stop", role, owners[role]) for role in owners]
     assert checked == ([choice] if confirmed and status == "completed" else [])
-    assert finished == [("process", f"判断を保存せずに終了（{status}）", "allocation-review")]
+    failure = None if saved else f"判断を保存せずに終了（{status}）"
+    assert finished == [("process", failure, "allocation-review")]
     unconfirmed = [message for message in caplog.messages if message.startswith("リセット権の判断")]
     assert len(unconfirmed) == int(saved and not checked)
     for message in unconfirmed:
@@ -376,132 +319,15 @@ async def test_finished_review_is_discarded_by_its_owner(tmp_path, monkeypatch, 
         assert "hidden-value" not in message
 
 
-def _fail_reviews(monkeypatch, outcomes):
-    """(理由, 会話ID)の順に見直しを失敗させる。理由が無ければ途中で終了したことにする。  pyfltr: allow-comment"""
-    now = [time.time() - 7200]
+@pytest.mark.usefixtures("_isolate_platformdirs")
+def test_the_saved_reason_is_redacted():
     store = usage_control.local_store()
-    monkeypatch.setattr(store, "_clock", lambda: now[0])
-    monkeypatch.setattr(usage_control, "local_store", lambda: store)
-    for index, (reason, session) in enumerate(outcomes):
-        snapshot = store.snapshot()
-        inputs = usage_control.review_inputs(snapshot)
-        assert store.begin_review(inputs, str(index), lambda _: False, snapshot)
-        if reason is not None:
-            store.finish_review(str(index), inputs, reason, session)
-        now[0] += 1800
-    return store, now
-
-
-def _queue_notice():
-    return periodic_notices.periodic_notice("queue")[1]
-
-
-@pytest.mark.usefixtures("_isolate_platformdirs")
-def test_notice_tells_each_failure_before_and_after_the_stop(tmp_path, monkeypatch):
-    first = "見直しのstart要求が拒否された: api_key=hidden-value " + "x" * 3000
-    store, now = _fail_reviews(monkeypatch, [(first, None)])
-    notice = _queue_notice()
-    assert "1回続けて失敗している" in notice and "start要求が拒否された" in notice
-    assert "hidden-value" not in notice and "x" * 200 not in notice
-    assert usage_control.review_notice() is None
-    for reason, session in (("判断を保存せずに終了（completed）", "session-2"), (None, None)):
-        snapshot = store.snapshot()
-        inputs = usage_control.review_inputs(snapshot)
-        assert store.begin_review(inputs, "second", lambda _: False, snapshot)
-        if reason:
-            store.finish_review("second", inputs, reason, session)
-        now[0] += 1800
-    snapshot = store.snapshot()
-    assert not store.begin_review(usage_control.review_inputs(snapshot), "third", lambda _: False, snapshot)
-    notice = _queue_notice()
-    assert "3回続けて失敗して止まっている" in notice and "再開する" in notice
-    parts = [
-        notice.index(text)
-        for text in ("start要求が拒否された", "（completed）」（会話 session-2）", "見直しのプロセスが終了」")
-    ]
-    assert parts == sorted(parts)
-    assert "hidden-value" not in notice
-    startup = usage_control.review_notice()
-    assert startup and startup in notice
-
-
-@pytest.mark.usefixtures("_isolate_platformdirs")
-def test_a_reason_saved_by_an_older_version_is_redacted_everywhere(monkeypatch):
-    """旧版は理由の原文だけを保存し、各回の理由の表を持たない。  pyfltr: allow-comment"""
-    store, _now = _fail_reviews(monkeypatch, [("理由", None)] * 3)
-    raw = "見直しのstart要求が拒否された:\n api_key=hidden-value " + "x" * 3000
-    with usage_observation.allocation_database(store._root, write=True) as db:  # noqa: SLF001
-        assert db is not None
-        db.execute("DELETE FROM review_failures")
-        old = store._automatic(db).model_copy(update={"failure_reason": raw})  # noqa: SLF001
-        store._save_automatic(db, old)  # noqa: SLF001
-    shown = usage_control.projection()["automatic_review"]["failure_reason"]
-    for text in (_queue_notice(), usage_control.review_notice(), shown):
-        assert text and "start要求が拒否された" in text
-        assert "hidden-value" not in text and "x" * 200 not in text
-    assert shown is not None and len(shown) <= 200
-
-
-@pytest.mark.usefixtures("_isolate_platformdirs")
-def test_the_saved_reason_is_redacted(monkeypatch):
-    store, _now = _fail_reviews(monkeypatch, [("拒否: api_key=hidden-value " + "x" * 3000, None)])
-    saved = store.automatic_review().failure_reason
-    assert saved and "拒否" in saved and "hidden-value" not in saved and len(saved) <= 200
-
-
-@pytest.mark.parametrize("resolution", ["入力の変化", "判断の保存"])
-@pytest.mark.usefixtures("_isolate_platformdirs")
-def test_notice_disappears_when_the_stop_is_resolved(tmp_path, monkeypatch, resolution):
-    store, now = _fail_reviews(monkeypatch, [(f"理由{index}", f"session-{index}") for index in range(3)])
-    assert "止まっている" in _queue_notice()
-    if resolution == "入力の変化":
-        row = usage_allocation.Observation(engine="codex", account="test", observed_at=now[0], windows=())
-        assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(row,))
-    else:
-        _save(tmp_path)
-    assert "失敗" not in _queue_notice()
-    assert usage_control.review_notice() is None
-    snapshot = store.snapshot()
-    inputs = usage_control.review_inputs(snapshot)
-    now[0] += 1800
-    assert store.begin_review(inputs, "next", lambda _: False, snapshot)
-    store.finish_review("next", inputs, "解除後の失敗", "session-next")
-    notice = _queue_notice()
-    assert "1回続けて失敗している" in notice and "解除後の失敗" in notice and "理由2" not in notice
-
-
-@pytest.mark.usefixtures("_isolate_platformdirs")
-def test_saved_review_clears_the_failures(tmp_path, monkeypatch):
-    store, _ = _fail_reviews(monkeypatch, [("理由", "session")])
-    snapshot = store.snapshot()
-    inputs = usage_control.review_inputs(snapshot)
-    assert store.begin_review(inputs, "next", lambda _: False, snapshot)
-    _save(tmp_path)
-    store.finish_review("next", inputs, "判断を保存せずに終了（completed）", "session-next")
-    assert store.review_failures() == ()
-
-
-@pytest.mark.usefixtures("_isolate_platformdirs")
-def test_failures_keep_the_state_readable_by_older_versions(monkeypatch):
-    """旧版は未知の欄を拒むため、連続失敗の記録で`automatic_review`の欄を増やさない。  pyfltr: allow-comment"""
-    store, _ = _fail_reviews(monkeypatch, [("旧版の理由", "session")])
-    root = usage_observation.state_dir()
-    with usage_observation.allocation_database(root, write=True) as db:
-        assert db is not None
-        (state,) = db.execute("SELECT state FROM automatic_review").fetchone()
-        db.execute("DROP TABLE review_failures")
-    assert set(json.loads(state)) == {
-        "started_at",
-        "retry_after",
-        "process",
-        "failures",
-        "failure_reason",
-        "stopped_on",
-        "revision",
-        "checked_until",
-    }
-    assert store.review_failures() == ()
-    assert "旧版の理由" in _queue_notice()
+    assert store.begin_review(_materials(), "process", lambda _: False)
+    store.finish_review("process", "拒否: api_key=hidden-value " + "x" * 3000, "session")
+    shown = usage_control.projection()["automatic_review"]
+    assert shown["failure"] is not None and shown["failure"]["session_id"] == "session" and not shown["running"]
+    reason = shown["failure"]["reason"]
+    assert "拒否" in reason and "hidden-value" not in reason and len(reason) <= 200
 
 
 @pytest.mark.usefixtures("_isolate_platformdirs")
@@ -520,7 +346,6 @@ def test_claim_includes_active_wis_at_top_level(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv("CODEX_THREAD_ID", str(uuid.uuid4()))
     claimed = usage_control.save_claim(work_revision=None, reset_check=False)
-    assert claimed["materials"] is not None
     with open(claimed["materials"], encoding="utf-8") as stream:
         materials = json.load(stream)
     assert {"snapshot", "demand", "catalogs", "model_observations", "codex_global_resets", "active_wis"} <= set(materials)
@@ -536,18 +361,13 @@ def test_claim_includes_active_wis_at_top_level(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_isolate_platformdirs")
-async def test_retry_refreshes_inputs_and_records_missing_input_detail(tmp_path, monkeypatch):
+async def test_failed_review_records_the_missing_input_and_is_not_repeated(tmp_path):
     from mcp.types import CallToolResult
 
-    refreshed = []
-    monkeypatch.setattr(usage_materials, "refresh_review_inputs", lambda: refreshed.append(True))
-    monkeypatch.setattr(service_transport, "process_alive", lambda _: False)
-    now = [time.time()]
-    store = usage_control.local_store()
-    monkeypatch.setattr(store, "_clock", lambda: now[0])
-    monkeypatch.setattr(usage_control, "local_store", lambda: store)
+    starts = []
 
-    async def dispatch(_context, _request):
+    async def dispatch(_context, request):
+        starts.append(request.name)
         return CallToolResult(
             content=[],
             structured_content={
@@ -569,13 +389,8 @@ async def test_retry_refreshes_inputs_and_records_missing_input_detail(tmp_path,
     )
     with runtime_environment.bind(caller):
         await allocation_review._review("proc-1", dispatch)  # noqa: SLF001
-        assert refreshed == []
-        failures = store.review_failures()
-        assert len(failures) == 1
-        assert "inaccessible_input" in failures[0].reason and "catalogs.codex" in failures[0].reason
-        now[0] += 1800
+        failure = usage_control.local_store().review_state().failure
+        assert failure is not None
+        assert "inaccessible_input" in failure.reason and "catalogs.codex" in failure.reason
         await allocation_review._review("proc-2", dispatch)  # noqa: SLF001
-        assert refreshed == [True]
-        assert len(store.review_failures()) == 2
-        notice = _queue_notice()
-        assert "2回続けて失敗している" in notice and "inaccessible_input" in notice
+    assert starts.count("start") == 1

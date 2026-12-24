@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import time
 import weakref
 from collections.abc import Mapping
 from typing import Any
@@ -25,13 +24,14 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.manager_types import Started
 
-WAIT_SECONDS: weakref.WeakKeyDictionary[Any, float] = weakref.WeakKeyDictionary()
-"""`wait`が終わりを待つ秒数。指定がなければ1秒とする。  pyfltr: allow-comment"""
 
+async def wait(manager: Any, *, once: bool = False) -> dict[str, Any]:
+    """runnerの周回と同じ処理を進め、最初に終わった担当の結果を1回だけ返す。  pyfltr: allow-comment
 
-async def wait(manager: Any) -> dict[str, Any]:
-    """runnerの周回と同じ処理を進め、最初に終わった担当の結果を1回だけ返す。  pyfltr: allow-comment"""
-    deadline = time.monotonic() + WAIT_SECONDS.get(manager, 1.0)
+    `once`は処理を1周だけ進め、終わった担当がなければ`running`を返す。途中の状態を確かめる試験だけが使う。
+    ほかは終わるまで待つ。実時間で打ち切ると、混んだ計算機で終わりより先に`running`を返し、結果を確かめる試験が失敗する。
+    止まった試験は、pytestの制限時間が止める。
+    """
     while True:
         await manager._process_auto_resume()
         ended = [session for session in manager.sessions.values() if session.result_available and not session.result_delivered]
@@ -47,7 +47,7 @@ async def wait(manager: Any) -> dict[str, Any]:
         working = [session for session in manager.sessions.values() if not session.result_available]
         if not working and not manager._pending_resumes:
             return {"status": "expired"}
-        if time.monotonic() >= deadline:
+        if once:
             session = working[0] if working else next(iter(manager._pending_resumes.values())).state
             return {"session_id": session.session_id, "status": "running"}
         await asyncio.sleep(0.01)
@@ -70,7 +70,7 @@ _MONITORS: weakref.WeakKeyDictionary[Any, asyncio.Task[None]] = weakref.WeakKeyD
 
 
 async def show(manager: Any, session_id: str, *, verbose: bool = False, delivery_id: str | None = None) -> dict[str, Any]:
-    """担当の行を、runnerがDBへ書く形から公開する項目へ絞って返す。  pyfltr: allow-comment"""
+    """担当の行を、runnerがDBへ書く形から公開する項目だけにして返す。  pyfltr: allow-comment"""
     pending = manager._pending_resumes.get(session_id)
     session = (
         manager.sessions.get(session_id)

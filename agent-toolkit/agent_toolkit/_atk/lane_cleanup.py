@@ -58,7 +58,9 @@ def _record_discarded_head(
         )
 
 
-def _last_head(record: dict[str, typing.Any]) -> str | None:
+def _last_head(record: dict[str, typing.Any], repo: pathlib.Path, state: _lane_records.ResourceState) -> str | None:
+    if state.branch:
+        return _lane_records.git(repo, "rev-parse", f"refs/heads/{record['branch']}")
     integration = record.get("integration")
     recovery = record.get("recovery")
     if isinstance(integration, dict) and isinstance(integration.get("new_head"), str):
@@ -175,7 +177,7 @@ def cleanup(
                             "lane": record["lane"],
                             "worktree": record["worktree"],
                             "branch": record["branch"],
-                            "last_head": _last_head(record),
+                            "last_head": _last_head(record, repo, state),
                             "skipped_procedure": "delete" if record["commands"].get("delete") else None,
                         }
                     )

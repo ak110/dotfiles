@@ -12,7 +12,7 @@ import pytest
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import resume_waits
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import claude_usage_limit, unavailable_candidates
+from agent_toolkit._common import claude_usage_limit, stop_reasons
 from agent_toolkit._testing import limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _OVERLOAD_ERROR,
@@ -58,9 +58,7 @@ async def test_overloaded_turn_resumes_same_session_and_publishes_resumed_result
         assert backend.send_calls == 2
         assert all("serverOverloaded" in prompt and "所定の返却形式" in prompt for prompt in backend.prompts[1:])
         assert manager.sessions[started["session_id"]].turn_seq == 3
-        assert not unavailable_candidates.load_unavailable_candidates(
-            "execute", "delegate", now=datetime.datetime.now(datetime.UTC)
-        )
+        assert not stop_reasons.load("execute", "delegate", now=datetime.datetime.now(datetime.UTC))
         await manager.close()
 
 
@@ -119,9 +117,10 @@ async def test_overload_limit_publishes_last_failure_and_excludes_candidate(
         assert response["error"] == _OVERLOAD_ERROR
         assert backend.send_calls == 3
         assert manager.sessions[started["session_id"]].turn_seq == 4
-        assert unavailable_candidates.load_unavailable_candidates(
-            "execute", "delegate", now=datetime.datetime.now(datetime.UTC)
-        ) == {("codex", "gpt-6.1-sol", "high"): "serverOverloaded"}
+        await asyncio.gather(*manager._candidate_tasks)
+        assert stop_reasons.load("execute", "delegate", now=datetime.datetime.now(datetime.UTC)) == {
+            ("codex", "gpt-6.1-sol", "high"): "serverOverloaded"
+        }
         await manager.close()
 
 
@@ -175,9 +174,7 @@ async def test_claude_usage_limit_waits_and_resumes_same_session(
         assert codex.start_calls == []
         assert len(client.queries) == 2
         assert limit_type in client.queries[1] and "所定の返却形式" in client.queries[1]
-        assert not unavailable_candidates.load_unavailable_candidates(
-            "execute", "delegate", now=datetime.datetime.now(datetime.UTC)
-        )
+        assert not stop_reasons.load("execute", "delegate", now=datetime.datetime.now(datetime.UTC))
 
 
 @pytest.mark.asyncio
@@ -197,7 +194,7 @@ async def test_claude_usage_limit_keeps_waiting_while_rejection_continues(
     ]
     async with _usage_limited_manager(monkeypatch, streams) as (manager, client, codex):
         await manager.start("execute", "作業する", str(tmp_path))
-        response = await _wait_until_terminal(manager, attempts=100)
+        response = await _wait_until_terminal(manager)
 
         assert response["status"] == "completed"
         assert response["agent_message"] == "状態: completed\n結果: 解除後の結果"
@@ -240,9 +237,7 @@ async def test_claude_usage_limit_wait_is_visible_and_kill_returns_held_result(
         assert killed["error"]["usageLimit"] == {"type": "seven_day_opus", "resetsAt": expected_reset}
         assert client.disconnected
         assert codex.start_calls == []
-        assert not unavailable_candidates.load_unavailable_candidates(
-            "execute", "delegate", now=datetime.datetime.now(datetime.UTC)
-        )
+        assert not stop_reasons.load("execute", "delegate", now=datetime.datetime.now(datetime.UTC))
 
 
 @pytest.mark.asyncio
@@ -291,9 +286,7 @@ async def test_legacy_claude_rate_limit_record_does_not_skip_candidate(
     tmp_path: pathlib.Path,
 ) -> None:
     """Claudeの429に利用枠の種類を付ける前の除外理由`429`では候補を除外せず、その候補で起動し直す。"""
-    unavailable_candidates.record_unavailable_candidate(
-        "execute", "delegate", ("claude", "opus", "high"), "429", now=datetime.datetime.now(datetime.UTC)
-    )
+    stop_reasons.record("execute", "delegate", ("claude", "opus", "high"), "429", now=datetime.datetime.now(datetime.UTC))
     streams = [[SystemMessage("claude-legacy"), AssistantMessage("進行"), ResultMessage("状態: completed\n結果: 完了")]]
     async with _usage_limited_manager(monkeypatch, streams) as (manager, _client, codex):
         response = await manager.start("execute", "作業する", str(tmp_path))

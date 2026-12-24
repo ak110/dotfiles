@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import logging
+import time
 from collections.abc import Mapping
 from typing import Literal
 
@@ -20,6 +21,7 @@ from agent_toolkit._agents_server import (
     configured_model,
     managed_interrupt,
     manager_start_lifecycle,
+    resume_waits,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.session_errors import CALLER_EXCLUDED_REASON
@@ -35,7 +37,6 @@ from agent_toolkit._common import (
     connection_limit,
     delegated_session,
     runtime_environment,
-    unavailable_candidates,
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -55,6 +56,13 @@ CLAUDE_PACE_NEXT_ACTION = (
 )
 
 
+RECOVERY_FRESH_SECONDS = resume_waits.RECOVERY_CHECK_SECONDS / 2
+"""回復の点検で、観測を取り直さずに使う長さ。  pyfltr: allow-comment
+
+点検の間隔と同じにすると、前の点検で取った観測をまだ新しいとみなし、1回おきにしか取り直さない。
+"""
+
+
 @dataclasses.dataclass(frozen=True)
 class Admission:
     """候補1つの起動の可否。`blocked`がNoneなら起動できる。  pyfltr: allow-comment"""
@@ -65,6 +73,8 @@ class Admission:
     """agyのサブスクリプションが尽き、特典の経路で起動する。  pyfltr: allow-comment"""
     review_at: datetime.datetime | None = None
     """観測から分かる見直しの時刻（解除見込み・リセット）。除外の期限として保存はしない。  pyfltr: allow-comment"""
+    cause: Literal["pace", "reached"] | None = None
+    """Claudeの週次枠で止めた時の区分。  pyfltr: allow-comment"""
     payment: _config_resolution.PaygMode | Literal["recorded"] = "all"
     """起動が試す支払いの巡（`trial_passes`）。`only`は従量課金の巡。  pyfltr: allow-comment"""
 
@@ -113,6 +123,19 @@ def _refresh_claude_quota(role: str) -> bool:
     return _launch_refresh.refresh_for_launch("claude", lambda: _fetch_claude_quota(role))
 
 
+def claude_usage_recovered(limit_type: str | None, since: float, model_type: str) -> bool:
+    """`since`から待っているClaudeの枠が、解除予定より前に回復したかを返す。  pyfltr: allow-comment
+
+    待つ会話だけになると利用枠の通知が届かないため、古い観測は取り直してから判定する。
+    """
+    if resume_waits.usage_recovered(limit_type, since):
+        return True
+    observed_at = resume_waits.usage_observed_at(limit_type)
+    if observed_at is not None and time.time() - observed_at <= RECOVERY_FRESH_SECONDS:
+        return False
+    return _refresh_claude_quota(_claude_role(model_type)) and resume_waits.usage_recovered(limit_type, since)
+
+
 def _claude_subscription_applies(model_type: str) -> bool:
     if _config_resolution.PAYG_MODE.get() == "only":
         return False
@@ -137,26 +160,21 @@ def _timestamp(value: object) -> datetime.datetime | None:
     return datetime.datetime.fromtimestamp(value, datetime.UTC)
 
 
-def _claude_block(
-    model_type: str, *, new_work: bool, refresh: bool, record: bool
-) -> tuple[backends.StartCandidateUnavailable | None, datetime.datetime | None]:
-    """止める理由と見直しの時刻（ペース超過なら解除見込み、上限到達ならリセット）。  pyfltr: allow-comment"""
+def _claude_block(candidate: ModelCandidate, model_type: str, *, new_work: bool, refresh: bool, record: bool) -> Admission:
+    """週次枠で止めるか。見直しの時刻は、ペース超過なら解除見込み、上限到達ならリセットとする。  pyfltr: allow-comment"""
     block = configured_model.claude_quota_block(
         new_work=new_work,
         model_type=model_type,
         refresh=(lambda: _refresh_claude_quota(_claude_role(model_type))) if refresh else None,
     )
     if block is None:
-        return None, None
+        return Admission(candidate, None)
     window, prediction, decision = block
     now = datetime.datetime.now(datetime.UTC)
     released_at = claude_quota_guard.released_at(window, now=now.timestamp()) if decision.reason == "pace" else None
     review_at = _timestamp(released_at if decision.reason == "pace" else window.get("resets_at"))
     if record:
-        try:
-            claude_quota_guard.record_quota_block(now.timestamp(), released_at)
-        except OSError, ValueError:
-            _LOG.warning("claude_quota_block_record_failed", exc_info=True)
+        claude_quota_guard.record_quota_block(now.timestamp(), released_at)
     # 除外の期限（retain_until）は起動の記録だけに使う。表示は保存せずに見直しの時刻（review_at）を出す。  pyfltr: allow-comment
     if not record:
         released_at = None
@@ -170,7 +188,7 @@ def _claude_block(
         scope="launch_engine",
         retain_until=_timestamp(released_at),
     )
-    return blocked, review_at
+    return Admission(candidate, blocked, review_at=review_at, cause="reached" if decision.reason == "reached" else "pace")
 
 
 def check_antigravity_quota(model: str | None, recorded: str | None = None) -> bool:
@@ -222,8 +240,7 @@ def judge(
                     return Admission(candidate, None)
             elif not _claude_subscription_applies(model_type):
                 return Admission(candidate, None)
-            blocked, review_at = _claude_block(model_type, new_work=new_work, refresh=refresh, record=record)
-            return Admission(candidate, blocked, review_at=review_at)
+            return _claude_block(candidate, model_type, new_work=new_work, refresh=refresh, record=record)
         if engine == "codex":
             if entry == "direct" and env is not None and codex_connection.api_key_login(env):
                 return Admission(candidate, None)
@@ -231,9 +248,8 @@ def judge(
             review_at = None if blocked is None else _timestamp(codex_weekly_reserve.block_reset())
             return Admission(candidate, blocked, review_at=review_at)
         if engine == "agy":
-            recorded = unavailable_candidates.load_unavailable_candidates(
-                model_type, launch_kind, now=datetime.datetime.now(datetime.UTC)
-            ).get(candidate)
+            now = datetime.datetime.now(datetime.UTC)
+            recorded = candidate_exclusions.current_reasons(model_type, launch_kind, now=now).get(candidate)
             return Admission(candidate, None, agy_subscription_exhausted=check_antigravity_quota(candidate[1], recorded))
     except backends.StartCandidateUnavailable as error:
         return Admission(candidate, error)
@@ -292,7 +308,7 @@ def claude_subscription_block(model_type: str, *, new_work: bool) -> backends.St
 
     API接続で動く会話がサブスクリプションへ戻る時（`resume_waits`）に使う。
     """
-    return _claude_block(model_type, new_work=new_work, refresh=False, record=False)[0]
+    return _claude_block(("claude", "", ""), model_type, new_work=new_work, refresh=False, record=False).blocked
 
 
 async def check_reply(*, subscription: bool) -> None:
@@ -314,12 +330,13 @@ async def check_reply(*, subscription: bool) -> None:
 
 
 @_config_resolution.budget_preview()
-def claude_new_work_block(model_type: str = "execute") -> backends.StartCandidateUnavailable | None:
-    """表示用。process-loopの新しい作業をClaudeで始める時に、利用枠の保護が止める理由。  pyfltr: allow-comment
+def claude_new_work_block(model_type: str = "execute") -> Admission | None:
+    """表示用。process-loopの新しい作業をClaudeで始める時に、利用枠の保護が止める判定。  pyfltr: allow-comment
 
     観測は取り直さない。
     """
-    return judge(("claude", "", ""), model_type, new_work=True).blocked
+    admission = judge(("claude", "", ""), model_type, new_work=True)
+    return None if admission.blocked is None else admission
 
 
 type Passes = list[tuple[_config_resolution.PaygMode | Literal["recorded"], list[ModelCandidate]]]
@@ -397,6 +414,7 @@ def evaluate(model_type: str, *, launch_kind: LaunchKind = "delegate") -> list[A
     if limit := connection_limit.current():
         candidates = [candidate for candidate in candidates if candidate[0] == limit.engine]
     excluded = manager_start_lifecycle.effective_recorded_exclusions(model_type, launch_kind, candidates, ignore_rejected=False)
+    stops = candidate_exclusions.current_stops(model_type, launch_kind, now=datetime.datetime.now(datetime.UTC))
     recorded = quota_recorded(excluded, candidates)
     passes = trial_passes(model_type, candidates, excluded, recorded, explicit=False)
     regular_skipped = set(excluded) - set(recorded)
@@ -428,8 +446,10 @@ def evaluate(model_type: str, *, launch_kind: LaunchKind = "delegate") -> list[A
                 skipped.add(candidate)
     for candidate in candidates:
         if candidate not in admitted and candidate not in refused:
+            stop = stops.get(candidate) if candidate in excluded else None
             reason = excluded.get(candidate, "起動の順に含まれない")
-            refused[candidate] = Admission(candidate, backends.StartCandidateUnavailable(reason))
+            until = None if stop is None else stop.until
+            refused[candidate] = Admission(candidate, backends.StartCandidateUnavailable(reason, retain_until=until))
     order = [*admitted.values(), *(item for candidate, item in refused.items() if candidate not in admitted)]
     return order
 

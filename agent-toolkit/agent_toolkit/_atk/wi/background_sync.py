@@ -18,13 +18,13 @@ from collections.abc import Generator
 
 import filelock
 
-from agent_toolkit._atk import git_sync, outcome
+from agent_toolkit._atk import config_shared_merge, git_sync, git_sync_diagnostics, outcome
 from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_MIGRATION_MESSAGE
-from agent_toolkit._atk.wi import sync
+from agent_toolkit._atk.wi import restore, sync
 from agent_toolkit._common import display_time, inherited_venv, network_failures, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
-from agent_toolkit._common.windows_job import HIDDEN_DETACHED_CREATIONFLAGS
+from agent_toolkit._common.windows_job import start_detached_process
 from agent_toolkit._git import command as git
 
 PERIODIC_STOP: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar("periodic_stop", default=None)
@@ -33,6 +33,15 @@ _INITIAL_RETRY_SECONDS = 5.0
 _MAX_RETRY_SECONDS = 300.0
 _RETRY_WARNING_AFTER_SECONDS = 1800.0
 DISABLE_BACKGROUND_SYNC_ENV = "AGENT_TOOLKIT_DISABLE_BACKGROUND_SYNC"
+
+
+class _PushRefused(Exception):
+    """remoteが参照の更新を拒否し、送ったcommitを受け取っていない。  pyfltr: allow-comment"""
+
+    def __init__(self, error: subprocess.CalledProcessError, last_fetch: float | None) -> None:
+        super().__init__(str(error))
+        self.error = error
+        self.last_fetch = last_fetch
 
 
 def _files(notes: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
@@ -73,18 +82,34 @@ def run(notes: pathlib.Path, *, retry_transient: bool = False, wait_for_lock: bo
 
 
 def _run_worker(notes: pathlib.Path, lock: pathlib.Path, path: pathlib.Path, *, retry_transient: bool) -> None:
+    """同期を終えるまで繰り返す。  pyfltr: allow-comment
+
+    pushをremoteが拒否したら、理由の文言によらず、上限まで間隔を空けて取り直しから送り直す。
+    同時のpushとの競合と恒久的な拒否は、Gitの版とホスティングで文言が違い区別できないので、上限で失敗として残す。
+    通信の一時失敗（remoteの中の通信の失敗を理由にした拒否を含む）は、`retry_transient`のときだけ回復するまで繰り返す。
+    """
     delay = _INITIAL_RETRY_SECONDS
+    refusal_delays = iter(git_sync._REMOTE_PUSH_RETRY_DELAYS)
     recovering = False
     while True:
-        # workerの所有は保つが、通信復旧待ちの間は明示同期を妨げない。  # pyfltr: allow-comment
+        refusal_delay = None
+        # workerの所有は保つが、復旧と送り直しを待つ間は明示同期を妨げない。  # pyfltr: allow-comment
         try:
             with filelock.FileLock(lock, timeout=delay if recovering else 0):
-                for _ in range(3):
-                    if not _synchronize(notes, path):
-                        break
+                refused = _synchronize_until_settled(notes, path)
+                if refused is not None:
+                    refusal_delay = next(refusal_delays, None)
+                    if refusal_delay is None:
+                        _record_git_failure(path, refused.error, refused.last_fetch)
+                    else:
+                        _report(path, "retry-pending", last_fetch=refused.last_fetch, reason=_failure_reason(refused.error))
         except filelock.Timeout:
             if not recovering:
                 raise
+        if refusal_delay is not None:
+            recovering = True
+            _wait_before_resend(refusal_delay)
+            continue
         if not retry_transient or read_status(notes).get("state") != "retry-pending":
             return
         recovering = True
@@ -92,14 +117,42 @@ def _run_worker(notes: pathlib.Path, lock: pathlib.Path, path: pathlib.Path, *, 
         delay = min(delay * 2, _MAX_RETRY_SECONDS)
 
 
-def _record_git_failure(status: pathlib.Path, error: subprocess.CalledProcessError, last_fetch: float | None) -> bool:
+def _synchronize_until_settled(notes: pathlib.Path, path: pathlib.Path) -> _PushRefused | None:
+    """同期の間に進んだ更新を続けて取り込む。最後のpushをremoteが拒否したままなら、その拒否を返す。  pyfltr: allow-comment"""
+    refused = None
+    for _ in range(3):
+        refused = None
+        try:
+            if not _synchronize(notes, path):
+                break
+        except _PushRefused as error:
+            refused = error
+            # `! [rejected]`は上流が進んだ印なので待たずに取り込み、他は相手の処理の終わりを待つ。  # pyfltr: allow-comment
+            if "[remote rejected]" in _error_text(error.error):
+                break
+    return refused
+
+
+def _wait_before_resend(seconds: float) -> None:
+    stop = PERIODIC_STOP.get()
+    if stop is None:
+        time.sleep(seconds)
+    elif stop.wait(seconds):
+        raise process_tree.ProcessCancelled
+
+
+def _error_text(error: subprocess.CalledProcessError) -> str:
     raw = error.stderr
-    if isinstance(raw, bytes):
-        raw = raw.decode("utf-8", errors="replace")
-    reason = diagnostic_excerpt(raw or str(error), tail_chars=650, collapse_whitespace=True).strip()
-    temporary = network_failures.is_transient_process_failure(error.returncode, raw)
-    _report(status, "retry-pending" if temporary else "failed", last_fetch=last_fetch, reason=reason)
-    return not temporary and any(marker.lower() in (raw or "").lower() for marker in network_failures.NON_FAST_FORWARD_MARKERS)
+    return raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw or ""
+
+
+def _failure_reason(error: subprocess.CalledProcessError) -> str:
+    return diagnostic_excerpt(_error_text(error) or str(error), tail_chars=650, collapse_whitespace=True).strip()
+
+
+def _record_git_failure(status: pathlib.Path, error: subprocess.CalledProcessError, last_fetch: float | None) -> None:
+    temporary = network_failures.is_transient_process_failure(error.returncode, _error_text(error))
+    _report(status, "retry-pending" if temporary else "failed", last_fetch=last_fetch, reason=_failure_reason(error))
 
 
 def _generation(request: pathlib.Path) -> str | None:
@@ -218,6 +271,7 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
         stop = PERIODIC_STOP.get()
         with _worker_lock(notes, stop):
             sync.ensure_mutation_allowed(notes)
+            restore.save_interrupted(notes)
             remote, ref, tracking = _upstream_refs(notes)
             before = git.output(["rev-parse", tracking], notes)
             objects = _ordinary_objects(notes) if stop is not None else None
@@ -293,9 +347,11 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
             # 送信中にHEADが進んでも、排他区間で取得したcommitだけを送る。  # pyfltr: allow-comment
             try:
                 with _periodic_transfer(stop):
-                    git.run(["push", "--", remote, f"{head}:{ref}"], cwd=notes, check=True, capture_output=True)
+                    git.run(["push", "--", remote, f"{head}:{ref}"], cwd=notes, check=True, capture_output=True, text=True)
             except subprocess.CalledProcessError as error:
-                return _record_git_failure(status, error, last_fetch)
+                if git_sync.push_refused(error):
+                    raise _PushRefused(error, last_fetch) from error
+                raise
         with _worker_lock(notes, stop):
             current = git.output(["rev-parse", "HEAD"], notes)
         pending = current != head
@@ -316,13 +372,15 @@ def _rebase(notes: pathlib.Path, status: pathlib.Path, upstream: str, last_fetch
         return False
     try:
         if not git_sync.keep_remote_initial_file(notes, SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_MIGRATION_MESSAGE):
-            git.run(["-c", "submodule.recurse=false", "rebase", upstream], cwd=notes, check=True, capture_output=True)
+            git.run([*git_sync.REBASE, upstream], cwd=notes, check=True, capture_output=True)
     except subprocess.CalledProcessError:
         if not git_sync.is_rebase_in_progress(notes):
             raise
         if git_sync.continue_mergeable_rebase(notes):
             return True
-        _report(status, "recovery-required", last_fetch=last_fetch, reason="private-notesのrebaseを完了できない")
+        names = "、".join(config_shared_merge.conflicts(notes) or ())
+        reason = "private-notesのrebaseを完了できない" + (f"（競合: {names}）" if names else "")
+        _report(status, "recovery-required", last_fetch=last_fetch, reason=reason)
         return False
     return True
 
@@ -433,7 +491,9 @@ def warn_if_unhealthy(notes: pathlib.Path) -> bool:
     problem = "手動回復が必要" if status["state"] == "recovery-required" else "通信または同期に失敗"
     outcome.report_warning(
         f"以前のprivate-notes同期が未回復（{problem}、{when}）: {status.get('reason') or '原因不明'}",
-        next_action=f"git -C {notes} statusで原因を確認し、解消後に atk wi pull または atk wi commit を実行してください",
+        next_action=git_sync_diagnostics.rebase_next_action(notes)
+        if git_sync.is_rebase_in_progress(notes)
+        else f"git -C {notes} statusで原因を確認し、解消後に atk wi pull または atk wi commit を実行してください",
     )
     return True
 
@@ -506,14 +566,10 @@ def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
     previous = environment.get("PYTHONPATH")
     environment["PYTHONPATH"] = root + (os.pathsep + previous if previous else "")
     inherited_venv.record_launch_value(environment, "PYTHONPATH", previous)
-    worker = subprocess.Popen(  # noqa: SIM115
+    worker, _ = start_detached_process(
         [sys.executable, "-P", "-m", __name__, str(notes.resolve()), *(["--once"] if wait_for_worker else [])],
+        windows=os.name == "nt",
         env=environment,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=os.name != "nt",
-        creationflags=HIDDEN_DETACHED_CREATIONFLAGS if os.name == "nt" else 0,
     )
     if wait_for_worker:
         worker.wait()

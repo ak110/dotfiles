@@ -190,10 +190,16 @@ class Inbox(Audits):
             return False
         self._box_polled_at = now
         held = frozenset(str(row["id"]) for row in st.kept)
+        # 停止を求められた後に受け取った伝言は、次の起動まで届かない。  # pyfltr: allow-comment
+        leaving = st.drain is not None or (self.directory / "stop.json").exists()
         try:
-            view = message_box.claim(self.box, st.supervisor_id, now=now, held=held, draining=st.drain is not None)
+            view = message_box.claim(self.box, st.supervisor_id, now=now, held=held, draining=leaving)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, filelock.Timeout) as error:
-            print(f"共有の受付の伝言を確かめられなかった（次の点検で確かめ直す）: {redact_secrets(str(error))}", flush=True)
+            print(
+                "WARNING process-loop: "
+                f"共有の受付の伝言を確かめられなかった（次の点検で確かめ直す）: {redact_secrets(str(error))}",
+                flush=True,
+            )
             return False
         if view is None:
             return False
@@ -362,7 +368,10 @@ def _capture_improvements(session: object, result: str | None = None, notices: s
     try:
         intake_status.capture_unsorted(str(session), found)
     except (OSError, ValueError, filelock.Timeout) as error:
-        print(f"改善点を受付へ保存できない: {type(error).__name__}: {redact_secrets(str(error))}", flush=True)
+        print(
+            f"WARNING process-loop: 改善点を受付へ保存できない: {type(error).__name__}: {redact_secrets(str(error))}",
+            flush=True,
+        )
         return len({line for line, _ in found})
     return 0
 

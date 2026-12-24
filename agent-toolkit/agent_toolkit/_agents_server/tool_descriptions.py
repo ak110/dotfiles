@@ -40,22 +40,24 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、�
 
 完了した担当へ別の仕事を頼む時も、`new_assignment`を付けなければ同じ会話を続ける。
 会話を続けず、後任に記録から引き継がせる時だけ`new_assignment=true`を指定する。
-待つのは配送の確定までで（`timeout`の省略時は270秒）、委譲先の応答の完了は待たない。結果は`atk agents wait`で受け取る。
+待つのは配送の確定までで（`timeout`の省略時は270秒）、委譲先の応答の完了は待たない。結果の受け取り方は、このサーバーの説明に従う。
 
 応答の`delivery`:
 - `steered`: 実行中turnの配送キューへ入れた。既読は示さず、単一の長いコマンドの実行中はturnの区切りまで届かない。
+  読まれる前にturnが終わるか止まった時は、同じ会話へ1回だけ渡し直す。
+  渡せないまま終わった時だけ、未配送の通知が届く。
 - `queued`: 実行中turnを中断せずに預かった（Antigravity。IDが`a2-`で始まる担当ではOpenCodeも）。
   そのturnの終了（中断を含む）の後、預かった順に1つの次のturnとして渡す。
 - `reply_started`: 新しいturnを開始した。
 - `reply_handoff_required`・`reply_failed`・`reply_ambiguous`・`reply_duplicate`: 応答の`next_action`に従う。
 応答の`label`で意図した担当へ届いたかを確かめる。
-前のturnの未回収の結果は、追送の後も`atk agents wait`で受け取る。
+前のturnの未回収の結果は、追送の後も同じ方法で受け取れる。
 IDが`a2-`で始まらない担当（更新の前の版が起動した担当）だけは、消費した結果を応答の`previous_result`で返し、再取得できない。
 その担当で`previous_result_body="path"`を指定すると、1,000文字を超える本文の代わりに`agent_message_path`を返す。
 配送が未確定（`reply_ambiguous`や応答の喪失）なら、未配送と確定するまで再送せず、
 応答の`delivery_id`で`show`を照会する手順を`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」で確かめる。
 Antigravityでは実行中turnを中断せず`queued`で預かる。実行中turnを止めたいときは`kill`で中断する。
-OpenCodeでは、IDが`a2-`で始まる担当を除き、実行中turnへ配送しないため、`atk agents wait`で終了を観測してから送る。
+OpenCodeでは、IDが`a2-`で始まる担当を除き、実行中turnへ配送しないため、終了を確かめてから送る。
 """
 
 
@@ -285,10 +287,10 @@ START_DESCRIPTION = "\n".join(
         "軽量起動は`explore`（調査）、`write`（起草）、`shell`（コマンド）。入力と制約は`mode`を参照。"
         "どのmodeでも、委譲先が他から得られない情報だけを渡し、役割文書や渡した資料の手順は再掲しない。",
         "入力が不足・混在していれば起動せず、修正方法を返す。",
-        "返った`session_id`の終了と結果本文は`atk agents wait`で受け取る。waitはsession_idを引数に取らない。",
+        "返った`session_id`の終了と結果本文の受け取り方は、このサーバーの説明に従う。",
         "Claude Codeでは`start`を他のツール呼び出しと同じ応答に並べず、単独の応答で出す。"
         "hookがstartの入力を書き換えるため、同じ応答の他の呼び出しの判定が取り消される。"
-        "起動後の`atk agents wait`は、startの応答を受け取った後の別の応答で出す。",
+        "起動した担当を待つか中断する操作は、startの応答を受け取った後の別の応答で出す。",
         "",
         "例（`cwd`は全modeで必須）:",
         f"- 通常task: {START_NORMAL_TASK_EXAMPLE}",

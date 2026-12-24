@@ -66,7 +66,11 @@ def test_public_transitions_locate_user_fields(
     assert result.value.code == 0
     output = capsys.readouterr()
     assert output.out.startswith("成功: ")
-    assert not output.err
+    if action == "return-to-inbox":
+        assert "comment.md、fenced.md" in output.err.splitlines()[0]
+        assert "answer.md" not in output.err
+    else:
+        assert not output.err
     fields = [line for line in output.out.splitlines() if line.startswith("記入欄:")]
     assert len(fields) == 2
     assert output.out.count(user_utterance.CORRECTION_GUIDANCE) == (action == "start-processing")
@@ -85,7 +89,8 @@ def test_public_transitions_locate_user_fields(
         if destination == "adopted" and kind == "awi":
             assert added_frontmatter_lines == 2
         else:
-            assert (added_frontmatter_lines > 0) == (destination == "processing")
+            marked = action == "return-to-inbox" and kind == "awi"
+            assert (added_frontmatter_lines > 0) == (destination == "processing" or marked)
         expected_line = (13 if kind == "awi" else 11) + added_frontmatter_lines
         field = next(line for line in fields if line.startswith(f"記入欄: {name} "))
         assert f"## {section} あり 開始行: {expected_line}（保存本文上の1始まり）" in field

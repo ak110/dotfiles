@@ -1,4 +1,4 @@
-import {initializePush} from "./wi_push.js";
+import {initializePush, recheckPush} from "./wi_push.js";
 import {
   beginUserListOperation, cancelSearchTimer, clearFilters, enableNotifications, endUserListOperation,
   isCurrentUserListOperation, loadBranchRegistry, loadEntries, loadTargetRepos, movePage, prepareOtherLists, refreshKnownEntries,
@@ -9,7 +9,7 @@ import {
 } from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {
-  api, closeOperationNotice, keepOperationNoticeSpace, runPending, setGlobalError, setTextMessage
+  api, closeOperationNotice, keepOperationNoticeSpace, resolveFailure, runPending, setGlobalError, showCopyFailure
 } from "./wi_feedback.js";
 import {
   byId, wiState
@@ -19,9 +19,9 @@ import {
 } from "./wi_list_render.js";
 import {
   closeDeleteDialog, closeDetailDialog, closeIdleDetailForNotification, enterDecision, enterEdit, enterUserComment,
-  reloadEditFromLatest, reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncDetailMutationAvailability,
-  syncPriorityButton
+  reloadEditFromLatest, reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncPriorityButton
 } from "./wi_detail.js";
+import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
   changeCreateKind, clearCreateTargetError, closeCreateDialog, createEntry, openCreateDialog, storeCreateDraft, updateCreateBranchChoices,
   updateCreateChoices, updateCreateFields
@@ -51,6 +51,7 @@ async function synchronizeAndLoad() {
       let syncFailure = null;
       try {
         await api('/api/sync', {method: 'POST', body: JSON.stringify(payload), timing, timeoutMs: 300_000});
+        resolveFailure('sync');
       } catch (error) {
         syncFailure = error;
         syncFailed = true;
@@ -60,7 +61,7 @@ async function synchronizeAndLoad() {
       if (!isCurrentUserListOperation(operation)) return;
       await loadEntries({announce: true, timing});
       if (!isCurrentUserListOperation(operation)) return;
-      if (syncFailure) setGlobalError(`${syncFailure.outcomeUnknown ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`);
+      if (syncFailure) setGlobalError(`${syncFailure.outcomeUnknown || syncFailure.message.includes('Git同期に失敗しました') ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`, 'sync');
     }));
   } finally {
     endUserListOperation(operation);
@@ -196,7 +197,7 @@ function bindEvents() {
   const detailFilename = () => byId('detail-filename').textContent;
   bindCopyButton(byId('detail-copy'), {
     key: 'detail', label: detailFilename, read: detailFilename, status: byId('detail-announcement'),
-    fail: message => setTextMessage('detail-alert', message)
+    fail: showCopyFailure
   });
   byId('next-page-button').addEventListener('click', () => { void movePage(1); });
   byId('refresh-button').addEventListener('click', synchronizeAndLoad);
@@ -289,9 +290,9 @@ function bindEvents() {
   byId('create-form').addEventListener('input', () => { storeCreateDraft(); });
   byId('create-branch').addEventListener('change', () => { delete byId('create-branch').dataset.wanted; });
   byId('delete-form').addEventListener('submit', deleteEntry);
-  attachDialogCloseHandlers('detail-dialog', 'detail-close-button', closeDetailDialog);
+  attachDialogCloseHandlers('detail-dialog', 'detail-close-button', () => closeDetailDialog({read: true}));
   attachDialogCloseHandlers('create-dialog', 'create-close-button', closeCreateDialog);
-  attachDialogCloseHandlers('delete-dialog', 'delete-close-button', closeDeleteDialog);
+  attachDialogCloseHandlers('delete-dialog', 'delete-close-button', () => closeDeleteDialog({read: true}));
 }
 
 let initialization = Promise.resolve();
@@ -315,6 +316,7 @@ function subscribeEvents() {
         });
         return;
       }
+      void recheckPush();
       void initialization.then(async () => {
         await reloadFromExternalChange('reconnect');
         byId('connection-status').dataset.connected = 'true';
@@ -327,6 +329,7 @@ function subscribeEvents() {
     changed: (event) => {
       void initialization.then(() => reloadFromExternalChange('sse', event));
     },
+    'web-push': () => { void recheckPush(); },
     'sync-error': () => {
       syncFailures += 1;
       if (syncFailures >= 2) setUpdateError('wi', 'sync', 'WIを同期できません。', synchronizeAndLoad);

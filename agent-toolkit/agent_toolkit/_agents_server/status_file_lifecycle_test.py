@@ -8,13 +8,12 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import codex, commands, manager, shared_layout, shared_roots, state, status_file, turn_state
-from agent_toolkit._common import atomic_file, session_registry, state_paths, unavailable_candidates
+from agent_toolkit._common import atomic_file, session_registry, state_paths, stop_reasons
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, FakeCodexClient, _complete, install_backend
 from agent_toolkit._testing.status_file_checkpoints import (
     StartedBackend,
     TerminalUnavailableBackend,
-    UnavailableBackend,
     WindowsReplaceError,
     wait_for_checkpoint,
 )
@@ -23,7 +22,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 @pytest.mark.parametrize("winerror", [5, 32])
-@pytest.mark.parametrize("route", ["alias-start", "alias-resume", "candidate", "wait-target", "release"])
+@pytest.mark.parametrize("route", ["alias-start", "alias-resume", "wait-target", "release"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_auxiliary_save_retry_runs_outside_loop(
@@ -59,8 +58,6 @@ async def test_auxiliary_save_retry_runs_outside_loop(
             def matches(target: pathlib.Path) -> bool:
                 if route.startswith("alias"):
                     return target.parent.name == "hosts"
-                if route == "candidate":
-                    return target == unavailable_candidates.unavailable_candidates_path(tmp_path)
                 if route == "wait-target":
                     return target == shared_layout.wait_targets_directory("root", "root.json", tmp_path) / "claude-session.json"
                 return target == session_registry.registry_directory(tmp_path) / "claude-session.json"
@@ -93,12 +90,6 @@ async def test_auxiliary_save_retry_runs_outside_loop(
                     await direct.start("処理", str(tmp_path), "gpt-6-sol", "medium")
                 elif route == "alias-resume":
                     await direct.resume("thread-codex", state.ResumePrompt("続ける"), str(tmp_path), "gpt-6-sol", "medium")
-                elif route == "candidate":
-                    install_backend(owner, "codex", UnavailableBackend(owner.sessions, "codex"))
-                    started = await owner.start(
-                        "codex:gpt-6-sol/medium,claude:test/medium", "処理", str(tmp_path), launch_kind="explore"
-                    )
-                    assert started["session_id"] == "claude-session"
                 elif route == "wait-target":
                     monkeypatch.setattr(status_file, "atomic_write", reject_projection)
                     started = await owner.start("claude:test/medium", "処理", str(tmp_path))
@@ -159,14 +150,11 @@ async def test_candidate_save_failure_is_reported_by_started_response(
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     async with manager.AgentsServerManager(None) as owner:
         install_backend(owner, "codex", TerminalUnavailableBackend(owner.sessions, "codex"))
-        replace = atomic_file.os.replace
 
-        def reject_candidate(source: str, destination: pathlib.Path, **_kwargs: Any) -> None:
-            if destination == unavailable_candidates.unavailable_candidates_path(tmp_path):
-                raise PermissionError("候補記録を保存できない")
-            replace(source, destination)
+        def reject_candidate(*_args: Any, **_kwargs: Any) -> None:
+            raise PermissionError("候補記録を保存できない")
 
-        monkeypatch.setattr(atomic_file.os, "replace", reject_candidate)
+        monkeypatch.setattr(stop_reasons, "record", reject_candidate)
         response = await owner.start("codex:gpt-6-sol/medium", "処理", str(tmp_path))
         assert response["session_id"] == "codex-session"
         assert response["status"] == "failed"
@@ -199,13 +187,15 @@ async def test_close_propagates_candidate_failure_without_masking_terminal_failu
         replace = atomic_file.os.replace
 
         def reject(source: str, destination: pathlib.Path, **_kwargs: Any) -> None:
-            if destination == unavailable_candidates.unavailable_candidates_path(tmp_path):
-                raise PermissionError("候補記録を保存できない")
             if terminal_save_fails and destination.parent.name == "results":
                 raise PermissionError("終了時の結果を保存できない")
             replace(source, destination)
 
+        def reject_candidate(*_args: Any, **_kwargs: Any) -> None:
+            raise PermissionError("候補記録を保存できない")
+
         monkeypatch.setattr(atomic_file.os, "replace", reject)
+        monkeypatch.setattr(stop_reasons, "record", reject_candidate)
         session.status = "failed"
         session.record_turn_completed()
         session.error = {"codexErrorInfo": "usageLimitExceeded"}
@@ -302,15 +292,10 @@ async def test_close_waits_for_other_candidate_worker_after_first_save_failure(
         closed = threading.Event()
         wrote_after_close = threading.Event()
         loop = asyncio.get_running_loop()
-        replace = atomic_file.os.replace
-        destination = unavailable_candidates.unavailable_candidates_path(tmp_path)
+        record = stop_reasons.record
 
-        def replace_candidates(source: str, target: pathlib.Path, **_kwargs: Any) -> None:
-            if target != destination:
-                replace(source, target)
-                return
-            payload = json.loads(pathlib.Path(source).read_text(encoding="utf-8"))
-            if payload["entries"][-1]["model"] == "first":
+        def record_candidate(stage: str, kind: str, candidate: stop_reasons.Candidate, *args: Any, **kwargs: Any) -> None:
+            if candidate[1] == "first":
                 loop.call_soon_threadsafe(entered.set)
                 assert fail.wait()
                 raise PermissionError("先行候補の保存失敗")
@@ -319,7 +304,7 @@ async def test_close_waits_for_other_candidate_worker_after_first_save_failure(
                 assert release.wait()
                 if closed.is_set():
                     wrote_after_close.set()
-                replace(source, target)
+                record(stage, kind, candidate, *args, **kwargs)
             finally:
                 later_finished.set()
 
@@ -329,7 +314,7 @@ async def test_close_waits_for_other_candidate_worker_after_first_save_failure(
             draining.set()
             await original_drain()
 
-        monkeypatch.setattr(atomic_file.os, "replace", replace_candidates)
+        monkeypatch.setattr(stop_reasons, "record", record_candidate)
         monkeypatch.setattr(owner, "_drain_candidate_records", observed_drain)
         for model in ("first", "second"):
             session = state.SessionState(

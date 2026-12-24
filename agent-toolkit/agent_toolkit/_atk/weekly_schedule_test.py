@@ -30,6 +30,7 @@ from agent_toolkit._common import (
 
 _JST = zoneinfo.ZoneInfo("Asia/Tokyo")
 _DAY = 24 * 60 * 60
+_CONFIRM_ACCOUNT = weekly_account.confirm_current_account
 _RESULT_MODES = [mode for mode, work in weekly_work.DEFINITIONS.items() if work.require_saved_result]
 _REPO = "github.com/test/package"
 
@@ -233,7 +234,7 @@ def test_due_does_not_start_when_authentication_cannot_be_confirmed(weekly, monk
     _clock(monkeypatch, now)
     assert _due(now) == ["meta", "research"]
     monkeypatch.setattr(weekly_account, "confirm_current_account", lambda: False)
-    assert weekly_command.run_due() == 0
+    assert weekly_command.run_due() == 1
     assert weekly["calls"] == []
 
 
@@ -615,3 +616,67 @@ def test_resumed_failure_does_not_overwrite_week_started_during_execution(weekly
     run_skill.build_parser(parser)
     assert run_skill.dispatch(parser.parse_args(["--resume", "run-1"])) == 5
     assert weekly_schedule.read_record(mode) == current
+
+
+@pytest.mark.parametrize("failure", ["fetch", "reset", "account"])
+def test_continued_skips_are_reported_once_until_they_end(weekly, monkeypatch, failure):
+    """始まる前の見送りは、一時的なら知らせず、1日以上続いた時に1回だけUWIで知らせる。  pyfltr: allow-comment"""
+    reports = []
+    monkeypatch.setattr(weekly_account.add, "add_entries", lambda _notes, **kwargs: reports.append(kwargs))
+    healthy = weekly_schedule._reset_times  # noqa: SLF001
+    start = _at(2026, 11, 22, 15)
+
+    def unavailable(*_args):
+        raise OSError("利用枠を取得できない")
+
+    def judge(seconds, broken):
+        _clock(monkeypatch, start + seconds)
+        monkeypatch.setattr(
+            weekly_command, "_refresh_reset", unavailable if broken and failure == "fetch" else lambda _now: None
+        )
+        monkeypatch.setattr(weekly_schedule, "_reset_times", (lambda _now: ()) if broken and failure == "reset" else healthy)
+        confirm = _CONFIRM_ACCOUNT if broken and failure == "account" else lambda: weekly_account.end_skips() or True
+        monkeypatch.setattr(weekly_account, "confirm_current_account", confirm)
+        assert weekly_command.run_due() == int(broken)
+
+    monkeypatch.setattr(weekly_account, "subscription_connection", unavailable)
+    judge(0, True)
+    judge(900, True)
+    assert not weekly["calls"]
+    if failure != "account":
+        judge(1800, False)
+        judge(_DAY + 900, True)
+        judge(_DAY + 1800, True)
+        assert not reports, "復旧した後の見送りを、前の見送りから続いたものと数えない"
+        base = _DAY + 900
+    else:
+        base = 0
+    judge(base + _DAY - 1, True)
+    assert not reports
+    judge(base + _DAY, True)
+    judge(base + _DAY + 900, True)
+    (report,) = reports
+    assert (report["entry_type"], report["question_type"]) == ("uwi", "report")
+    for action in ("atk config usage --refresh", "claude auth status", "atk config set weekly_meta_auto_start false"):
+        assert action in report["messages"][0]
+
+
+@pytest.mark.parametrize("written", [False, True])
+def test_skip_report_is_retried_without_duplicates(monkeypatch, capsys, written):
+    attempts = []
+
+    def save(notes, *, messages, **_kwargs):
+        attempts.append(True)
+        if len(attempts) == 1:
+            if written:
+                month = notes / "2026" / "12"
+                month.mkdir(parents=True)
+                (month / "20261224-010101-001.md").write_text(messages[0], encoding="utf-8")
+            raise OSError("保存できない")
+
+    monkeypatch.setattr(weekly_account.add, "add_entries", save)
+    for seconds in (0, 900, _DAY, _DAY + 900, _DAY + 1800):
+        _clock(monkeypatch, 1_800_000_000 + seconds)
+        weekly_account.skip("合成の見送り")
+    assert len(attempts) == (1 if written else 2)
+    assert "見送りを報告できない" in capsys.readouterr().err

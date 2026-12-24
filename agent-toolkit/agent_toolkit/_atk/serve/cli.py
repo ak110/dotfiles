@@ -154,6 +154,9 @@ async def _weekly_loop(stop: asyncio.Event) -> None:
             await asyncio.to_thread(launcher.launch)
         except OSError as error:
             logger.warning("週次の作業の判定を起動できない。次の判定で再試行する: %s", error)
+        except Exception:
+            # 想定外の例外でも周期の処理を終えない。終えると、再起動まで週次の作業が始まらない。  # pyfltr: allow-comment
+            logger.exception("週次の作業の判定で想定外の例外が起きた。次の判定で再試行する")
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), _weekly_command.SERVE_CHECK_SECONDS)
 

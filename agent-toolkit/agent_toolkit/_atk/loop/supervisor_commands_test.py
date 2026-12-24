@@ -72,6 +72,46 @@ def test_a_command_result_to_judge_is_delivered_once_with_its_output(
     assert len(ops.sent) == 1
 
 
+def _round(supervisor: sv.Supervisor, ops: FakeOps, orchestrator: str, at: float) -> int:
+    """公開待ちの点検を期日どおりに1回行い、オーケストレーターへ渡した数を返す。  pyfltr: allow-comment"""
+    ops.status[orchestrator] = "completed"
+    before = len(ops.sent)
+    periodic.record(supervisor.directory, orchestrator, list(periodic.KEYS), at=at)
+    periodic.record_command(supervisor.directory, "publication", at - periodic.INTERVAL_SECONDS)
+    supervisor.step(at, "gen-1")
+    supervisor.step(at + 30, "gen-1")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(at + 30 + sv.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    return sum("公開待ちと放置されたレーンの点検" in text for _, text in ops.sent[before:])
+
+
+def test_an_unchanged_publication_check_is_handed_over_once_until_it_changes_or_a_day_passes(
+    tmp_path: pathlib.Path, ops: FakeOps
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    interval = periodic.INTERVAL_SECONDS
+    first, second = CommandResult(True, "理由", subject="A"), CommandResult(True, "理由", subject="B")
+    ops.results["publication"] = first
+    assert _round(supervisor, ops, orchestrator, NOW + interval) == 1
+    ops.results["publication"] = CommandResult(True, "判断を書き足した本文", subject="A")
+    assert _round(supervisor, ops, orchestrator, NOW + 2 * interval) == 0
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    assert _round(supervisor, ops, orchestrator, NOW + 3 * interval) == 0, "再起動で渡し直した"
+    ops.results["publication"] = second
+    assert _round(supervisor, ops, orchestrator, NOW + 4 * interval) == 1, "変わった対象を渡さない"
+    ops.results["publication"] = CommandResult(True, "照会の失敗")
+    assert _round(supervisor, ops, orchestrator, NOW + 5 * interval) == 1, "失敗を渡さない"
+    ops.results["publication"] = second
+    assert _round(supervisor, ops, orchestrator, NOW + 6 * interval) == 0
+    ops.results["publication"] = CommandResult(False, "")
+    assert _round(supervisor, ops, orchestrator, NOW + 7 * interval) == 0
+    ops.results["publication"] = second
+    assert _round(supervisor, ops, orchestrator, NOW + 8 * interval) == 1, "いったん片付いた後の再発を渡さない"
+    day = NOW + 8 * interval + supervisor_commands.REVIEW_SECONDS
+    assert _round(supervisor, ops, orchestrator, day - interval) == 0
+    assert _round(supervisor, ops, orchestrator, day) == 1, "見直しの期限に渡さない"
+
+
 def test_a_registered_ci_failure_wakes_at_the_next_turn_boundary(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.results["alerts"] = CommandResult(True, "CI失敗のAWIを1件登録した", urgent=True)

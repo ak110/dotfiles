@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 from urllib.parse import urlparse
 
+from agent_toolkit._atk import wait_ci_unrelated
 from agent_toolkit._common import network_failures, network_retry
 from agent_toolkit._common.process_tree import run_with_timeout
 from agent_toolkit._git import stale_lock
@@ -458,6 +459,7 @@ class _WorkflowRun(TypedDict, total=False):
     conclusion: str
     workflowName: str
     name: str
+    event: str
 
 
 class _RunState(TypedDict, total=False):
@@ -557,7 +559,7 @@ def _list_runs_for_commit(
             "list",
             f"--repo={repo}",
             f"--commit={sha}",
-            "--json=databaseId,status,conclusion,workflowName,name",
+            "--json=databaseId,status,conclusion,workflowName,name,event",
             "--limit=50",
         ],
         attempts=attempts,
@@ -570,11 +572,23 @@ def _list_runs_for_commit(
     return cast("list[_WorkflowRun]", data)
 
 
+def _select_ci_runs(runs: list[_WorkflowRun], release_name: str) -> list[_WorkflowRun]:
+    """リリース対象のcommitのCIの成否を表すrunを選ぶ。  pyfltr: allow-comment
+
+    定時の監査など、commitのpushと関係なく起動して既定の枝の先端に付くrunは数えない。
+    """
+    return [
+        run
+        for run in runs
+        if run.get("workflowName") != release_name and run.get("event") not in wait_ci_unrelated.GITHUB_EVENTS
+    ]
+
+
 def _wait_for_non_release_runs(target: _ReleaseTarget, release_name: str) -> list[_WorkflowRun] | None:
     deadline = time.monotonic() + _CI_RUN_APPEAR_TIMEOUT_SEC
     while time.monotonic() < deadline:
         runs = _list_runs_for_commit(target.gh_repo, target.sha)
-        non_release = [r for r in runs if r.get("workflowName") != release_name]
+        non_release = _select_ci_runs(runs, release_name)
         if non_release:
             return non_release
         logger.info("CI runの登録待機中...")
@@ -587,7 +601,7 @@ def _wait_for_runs_complete(target: _ReleaseTarget, release_name: str) -> list[_
     deadline = time.monotonic() + _CI_COMPLETE_TIMEOUT_SEC
     while time.monotonic() < deadline:
         runs = _list_runs_for_commit(target.gh_repo, target.sha)
-        non_release = [r for r in runs if r.get("workflowName") != release_name]
+        non_release = _select_ci_runs(runs, release_name)
         in_progress = [r for r in non_release if r.get("status") in _IN_PROGRESS_STATUSES]
         if not in_progress:
             return non_release

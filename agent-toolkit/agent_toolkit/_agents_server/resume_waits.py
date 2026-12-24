@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import dataclasses
 import datetime
 import logging
@@ -69,12 +70,25 @@ OVERLOAD_ERROR_INFO = "serverOverloaded"
 USAGE_LIMIT_ERROR_TYPE = turn_state.USAGE_LIMIT_ERROR_TYPE
 
 
+WAITING_CHECK_SECONDS = 60.0
 PAYG_CHECK_SECONDS = 300.0
 """利用上限の解除待ちの間に、従量課金での再開か別の候補への引き継ぎができるかを確かめる間隔。  pyfltr: allow-comment"""
 
 
 PAYG_FAILED_CHECK_SECONDS = 1800.0
 """従量課金の接続そのものが拒否された後の間隔。残高不足などの間に起動と失敗を繰り返さない長さにする。  pyfltr: allow-comment"""
+
+
+RECOVERY_CHECK_SECONDS = 300.0
+"""利用上限の解除待ちの間に、枠が解除予定より前に回復したかを確かめる間隔。  pyfltr: allow-comment"""
+
+
+RECOVERED_BELOW_PERCENT = 95.0
+"""上限に達した枠が回復したとみなす使用率の境目。  pyfltr: allow-comment
+
+拒否より先に始まった応答の通知は、拒否の後に99%などの値で届く。100%未満を回復とすると、待つ会話を起こしてまた拒否される。
+枠のリセットでは使用率が0%の近くへ戻るため、解除予定が変わらない早いリセットもこの値で見分けられる。
+"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -148,6 +162,33 @@ def has_pending_auto_resume_targets(session: SessionState) -> bool:
 def is_background_completion_wait(session: SessionState) -> bool:
     """期限の有無から独立して、子と背景処理の完了待ちの保留を識別する。"""
     return isinstance(session.hold, turn_state.BackgroundWait)
+
+
+def waits_only_for_children(session: SessionState) -> bool:
+    """子の完了だけを待っているか。背景に残るのは`atk agents wait`だけか、何もない時とする。  pyfltr: allow-comment
+
+    検査などほかのタスクが動くか、CLIが次のturnを始めうる間は偽を返す。
+    CLIが最後に手を空けた後に届いた追送は、まだ読まれていない。止めると失われるため、読み終えるまで偽を返す。
+    """
+    return (
+        is_background_completion_wait(session)
+        and bool(session.live_tasks or session.live_child_session_ids)
+        and all(task.waits_for_children for task in session.live_tasks.values())
+        and not cli_turn_may_continue(session)
+        and session.cli_idle_followups == len(session.followup_prompts)
+    )
+
+
+def stopped_wait_notice(session: SessionState, reason: str) -> str:
+    """接続を替えて止めた`atk agents wait`をやり直させる案内を返す。なければ空にする。  pyfltr: allow-comment"""
+    if not session.live_tasks:
+        return ""
+    outputs = "".join(f"- {path}\n" for path in sorted(session.agents_wait_background_outputs))
+    return (
+        f"{reason}ため、接続先を切り替えて同じ会話を再開した。起動した子は動き続けている。\n"
+        "背景で動いていた`atk agents wait`は止まった。もう一度実行し、子の結果を受け取って続けてください。\n"
+        + (f"前の待機の出力に受け取り済みの結果があれば、それも使ってください:\n{outputs}" if outputs else "")
+    )
 
 
 def is_observation_preserving_reply(session: SessionState) -> bool:
@@ -317,6 +358,34 @@ def _connection_failure_fields(session: SessionState) -> ConnectionFailureFields
     }
 
 
+@dataclasses.dataclass(frozen=True)
+class FailedConnections:
+    """作業を始める前に接続が失敗した会話を捨てて始め直す時に、次の会話へ渡す失敗の記録。  pyfltr: allow-comment"""
+
+    failures: dict[str, str]
+    details: dict[str, dict[str, Any]]
+    subscription_retry_at: float | None
+
+    @classmethod
+    def of(cls, session: SessionState) -> FailedConnections:
+        return cls(
+            dict(session.claude_connection_failures),
+            dict(session.claude_connection_failure_details),
+            session.claude_subscription_retry_at,
+        )
+
+    def apply_to(self, session: SessionState) -> None:
+        session.claude_connection_failures = dict(self.failures)
+        session.claude_connection_failure_details = dict(self.details)
+        session.claude_subscription_retry_at = self.subscription_retry_at
+
+
+FAILED_CONNECTIONS: contextvars.ContextVar[FailedConnections | None] = contextvars.ContextVar(
+    "FAILED_CONNECTIONS", default=None
+)
+"""この起動で試さない接続。同じ依頼を次の接続の新しい会話として始め直す間だけ渡す。  pyfltr: allow-comment"""
+
+
 def _default_role(session: SessionState) -> Literal["orchestrator", "delegate"]:
     return "orchestrator" if session.model_type == "cli" else "delegate"
 
@@ -469,6 +538,8 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
         return False
     if credit_error and limit is None:
         limit = claude_usage_limit.UsageLimitState("rejected", "api_credits", None)
+        if "subscription" not in order:
+            payg_reason = "サブスクリプションの課金先を確認できない。確認できれば残高を待たずに続ける"
     assert limit is not None
     if (handoff := _candidate_handoff(session, limit, original_error)) is not None:
         clear_usage_limit_wait(session)
@@ -530,7 +601,9 @@ def schedule_payg_check(session: SessionState) -> None:
     error = session.api_error or {}
     error.pop("payg_check_at", None)
     session.claude_payg_check_at = None
-    if _waits_for_subscription(session):
+    if _waits_for_credits(session):
+        session.claude_payg_check_at = asyncio.get_running_loop().time() + PAYG_CHECK_SECONDS
+    elif _waits_for_subscription(session):
         delay = PAYG_FAILED_CHECK_SECONDS if "payg" in session.claude_connection_failures else PAYG_CHECK_SECONDS
         session.claude_payg_check_at = asyncio.get_running_loop().time() + delay
         if session.claude_connection == "subscription":
@@ -551,12 +624,32 @@ def _waits_for_subscription(session: SessionState) -> bool:
     )
 
 
+def _waits_for_credits(session: SessionState) -> bool:
+    """残高不足の後、続ける接続が見つからずに待っているか。  pyfltr: allow-comment"""
+    return (
+        session.engine == "claude"
+        and session.claude_connection == "credits"
+        and not session.interrupt_requested
+        and isinstance(session.hold, turn_state.UsageLimitWait)
+    )
+
+
+def waited_limit_type(session: SessionState) -> str | None:
+    """サブスクリプションの解除を待つ会話の、待っている利用枠の種類を返す。待っていなければNoneを返す。  pyfltr: allow-comment
+
+    `session.usage_limit`は、待ち始めた後に別の枠の通知で変わりうるため使わない。
+    """
+    if not _waits_for_subscription(session):
+        return None
+    return session.claude_connection_failure_details[session.claude_connection or "inherit"].get("limitType")
+
+
 def payg_check_due(session: SessionState) -> bool:
-    """解除予定より前に、従量課金で再開できるかを確かめる時刻かを返す。  pyfltr: allow-comment
+    """解除予定より前に、ほかの接続で再開できるかを確かめる時刻かを返す。  pyfltr: allow-comment
 
     世代の移譲で予定を失った待機は、移譲先の最初の点検で確かめる。
     """
-    if not _waits_for_subscription(session):
+    if not _waits_for_subscription(session) and not _waits_for_credits(session):
         return False
     due = session.claude_payg_check_at
     return due is None or asyncio.get_running_loop().time() >= due
@@ -567,6 +660,8 @@ def next_route(session: SessionState) -> claude_connection.Connection | configur
 
     待ち始めた後に、方針か、従量課金・別の候補の余地が変わった時に使う。
     """
+    if _waits_for_credits(session):
+        return _usable_after_credits(session)
     limit = session.usage_limit
     if limit is None:
         return None
@@ -577,6 +672,19 @@ def next_route(session: SessionState) -> claude_connection.Connection | configur
         if route == "candidate" and (handoff := _candidate_handoff(session, limit, cause)) is not None:
             return handoff
     return None
+
+
+def _usable_after_credits(session: SessionState) -> claude_connection.Connection | None:
+    """残高不足で待つ会話を続けられる、まだ失敗していない接続を返す。  pyfltr: allow-comment
+
+    サブスクリプションの課金先の観測を取り直せない間に失敗すると、続ける接続がないと判定して待つ。
+    観測が戻れば残高の回復を待たずに続ける。
+    """
+    if connection_limit.current() is not None:
+        return None
+    role = session.claude_role or _default_role(session)
+    choices = claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="all")
+    return next((choice for choice in choices.connections if choice.kind not in session.claude_connection_failures), None)
 
 
 def usable_payg(session: SessionState) -> claude_connection.Connection | None:
@@ -602,9 +710,13 @@ def usable_payg(session: SessionState) -> claude_connection.Connection | None:
 
 
 def begin_payg_retry(session: SessionState, selected: claude_connection.Connection) -> None:
-    """解除待ちの会話を、選んだ従量課金の接続での再開へ回す。  pyfltr: allow-comment"""
+    """解除待ちの会話を、選んだ接続での再開へ回す。  pyfltr: allow-comment"""
     assert isinstance(session.hold, turn_state.UsageLimitWait)
     result = session.hold.result
+    if session.claude_connection == "credits":
+        session.usage_limit = None
+        _switch_connection(session, selected, result)
+        return
     limit = session.usage_limit
     now = time.time()
     session.claude_subscription_retry_at = (
@@ -614,12 +726,16 @@ def begin_payg_retry(session: SessionState, selected: claude_connection.Connecti
     )
     session.claude_connection_failures.pop("payg", None)
     session.claude_connection_failure_details.pop("payg", None)
+    _switch_connection(session, selected, result)
+    _LOG.info("claude_payg_retry session_id=%s turn=%s", session.session_id, session.turn_seq)
+    state_publication.notify_touch_listeners(session)
+
+
+def _switch_connection(session: SessionState, selected: claude_connection.Connection, result: Any) -> None:
     session.claude_connection = selected.kind
     session.claude_api_env_file = selected.api_env_file
     session.claude_payg_check_at = None
     session.hold_result(turn_state.ClaudeConnectionWait(result))
-    _LOG.info("claude_payg_retry session_id=%s turn=%s", session.session_id, session.turn_seq)
-    state_publication.notify_touch_listeners(session)
 
 
 def hold_after_payg_refusal(session: SessionState, turn: HeldTurn, refusal: payg_spending.Refused) -> bool:
@@ -670,27 +786,52 @@ def _connection_detail(
 
 
 def usage_recovered(limit_type: str | None, since: float) -> bool:
-    """同じアカウントの該当する利用枠が、再試行待ちに入った後の観測で上限未満に戻ったかを返す。  pyfltr: allow-comment
+    """同じアカウントの該当する利用枠が、`since`より後の観測で回復したかを返す。  pyfltr: allow-comment
 
     窓はSDKの利用枠通知（`seven_day`など）と`/usage`の読取（`weekly_all`、モデル別の`weekly_scoped`など）で
     名前と範囲の書き方が異なるため、表示と同じ正規化で照合し、別モデルの窓と混同しない。
-    再試行待ちに入った後の観測だけを根拠にし、使用率を測っていない観測は上限未満に数えない。
-    動いているturnを無用に止めないためである。
+    待ちに入った後の観測だけを根拠にする。動いているturnを無用に止めないためである。
+    使用率も拒否も示さない観測は読まない。5時間枠の通知は使用率を持たないことが多く、
+    数えると、直前の`/usage`が示した回復を隠す。
+    `limit_type`がNone（どの枠で拒否されたか不明）なら、週の枠の回復と、5時間枠が尽きていないことの両方を見る。
     """
+    if limit_type is None:
+        session = _latest_window("five_hour")
+        ended = session is None or not _exhausted(session) or 0 < (session.get("resets_at") or 0.0) <= time.time()
+        return ended and usage_recovered("seven_day", since)
+    latest = _latest_window(limit_type)
+    return latest is not None and (latest.get("observed_at") or 0.0) > since and not _exhausted(latest)
+
+
+def usage_observed_at(limit_type: str | None) -> float | None:
+    """同じアカウントの該当する利用枠を最後に観測した時刻を返す。種類が不明なら古い方を返す。  pyfltr: allow-comment"""
+    if limit_type is None:
+        weekly = usage_observed_at("seven_day")
+        session = usage_observed_at("five_hour")
+        return weekly if weekly is None or session is None else min(weekly, session)
+    latest = _latest_window(limit_type)
+    return None if latest is None else latest.get("observed_at")
+
+
+def _exhausted(window: usage_observation.StoredWindow) -> bool:
+    """拒否されたか、`RECOVERED_BELOW_PERCENT`以上使われているか。  pyfltr: allow-comment"""
+    used = window.get("used_percent")
+    return bool(window.get("rejected")) or not isinstance(used, (int, float)) or used >= RECOVERED_BELOW_PERCENT
+
+
+def _latest_window(limit_type: str) -> usage_observation.StoredWindow | None:
     if limit_type not in claude_usage_limit.REPORT_WINDOWS:
-        return False
+        return None
     target = claude_usage_limit.REPORT_WINDOWS[limit_type]
     account = usage_settings.read_metadata("claude").get("account", "local-claude")
     windows = [
         window
         for window in usage_observation.latest_windows("claude", account)
-        if (normalized := config_usage.normalized_window(window))["window_id"] == target[0] and normalized["scope"] == target[1]
+        if (window.get("rejected") or window.get("used_percent") is not None)
+        and (normalized := config_usage.normalized_window(window))["window_id"] == target[0]
+        and normalized["scope"] == target[1]
     ]
-    latest = max(windows, key=lambda window: window.get("observed_at") or 0.0, default=None)
-    if latest is None or (latest.get("observed_at") or 0.0) <= since or latest.get("rejected"):
-        return False
-    used = latest.get("used_percent")
-    return isinstance(used, (int, float)) and used < 100.0
+    return max(windows, key=lambda window: window.get("observed_at") or 0.0, default=None)
 
 
 def resume_on_usage_recovery(session: SessionState, limit: claude_usage_limit.UsageLimitState) -> bool:

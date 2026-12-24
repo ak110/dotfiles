@@ -25,6 +25,8 @@
 | 事後承認（認可を要する操作を、承認がないまま実施したと後で分かった時だけ。事前承認の代わりには使わない） | その場で構造化質問 | 事後承認型UWIへ保存し作業続行 |
 | 途中経過・完了報告 | 会話本文（後続ツール呼出前はClaude Code `send_to_user`、Codex `commentary`） | `agent-toolkit:report-to-user`に従い報告用UWIへ集約 |
 
+`/implement`を`--uwi`で始めた会話では、方針の事前確認の後の質問と完了報告を、`agent-toolkit:implement/SKILL.md`「`--uwi`で始めた時」に従ってUWIに書く。
+
 認可を要しない変更に事後承認は求めない。
 自律モードの作業全体の報告UWIだけは、`agent-toolkit:report-to-user/references/evidence-and-uwi.md`に従い、内容によらず事後承認型で保存する。
 

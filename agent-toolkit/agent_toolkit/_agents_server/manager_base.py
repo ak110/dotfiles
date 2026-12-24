@@ -39,7 +39,7 @@ from agent_toolkit._common import (
     runtime_environment,
     runtime_identity,
     session_registry,
-    unavailable_candidates,
+    stop_reasons,
 )
 
 
@@ -91,6 +91,8 @@ class ManagerBase:
         self._resume_locks: dict[str, asyncio.Lock] = {}
         self._backends: dict[str, backends.Backend] = {}
         self._auto_resume_in_flight: set[str] = set()
+        self._recovery_checks: dict[str, tuple[float, asyncio.Task[None]]] = {}
+        """解除待ちの会話ごとの、枠の回復を最後に確かめ始めた時刻と、その処理。  pyfltr: allow-comment"""
         self._retention_timers: dict[str, asyncio.TimerHandle] = {}
         self._resource_release_tasks: dict[str, asyncio.Task[None]] = {}
         self._active_sends: dict[str, set[asyncio.Task[Any]]] = {}
@@ -443,7 +445,7 @@ def _record_carried_over(session: SessionState, candidate: ModelCandidate, reaso
     if session.gemini_connection == "credits" and "HTTP 402" in reason:
         return
     now = datetime.datetime.now(datetime.UTC)
-    unavailable_candidates.record_unavailable_candidate(
+    stop_reasons.record(
         session.model_type,
         session.launch_kind,
         candidate,

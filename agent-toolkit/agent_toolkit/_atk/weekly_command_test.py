@@ -93,6 +93,21 @@ def test_windows_registration_uses_periodic_trigger_and_catch_up(atk_command):
     assert f"-Execute '{atk_command}' -Argument 'weekly run'" in script
 
 
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="Windowsのタスクの設定の既定と合わせて確かめる")
+def test_windows_registration_runs_on_batteries(atk_command):
+    register = weekly_command.windows_register_script(atk_command)
+    show = "@($settings.DisallowStartIfOnBatteries, $settings.StopIfGoingOnBatteries) -join ','"
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", register.split("Register-ScheduledTask")[0] + show],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert result.stdout.strip() == "False,False"
+
+
 @pytest.mark.asyncio
 async def test_serve_loop_launches_weekly_run_until_stop(monkeypatch):
     stop = asyncio.Event()
@@ -163,3 +178,22 @@ async def test_serve_loop_retries_on_next_check_after_launch_failure(monkeypatch
     assert len(calls) == 2
     assert calls[0] == calls[1]
     assert not (tmp_path / "weekly" / "serve-run.log").exists()
+
+
+@pytest.mark.asyncio
+async def test_serve_loop_continues_after_an_unexpected_exception(monkeypatch, caplog):
+    stop = asyncio.Event()
+    calls = []
+
+    class Launcher:
+        def launch(self):
+            calls.append(True)
+            if len(calls) == 1:
+                raise RuntimeError("子の停止を確かめられない")
+            stop.set()
+
+    monkeypatch.setattr(weekly_command, "ServeLauncher", Launcher)
+    monkeypatch.setattr(weekly_command, "SERVE_CHECK_SECONDS", 0)
+    await serve_cli._weekly_loop(stop)  # noqa: SLF001
+    assert len(calls) == 2
+    assert [record.levelname for record in caplog.records] == ["ERROR"]

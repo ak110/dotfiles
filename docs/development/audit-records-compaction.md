@@ -82,3 +82,30 @@ Claude Code 2.1.309の`claude plugin test agent-toolkit`で、公開modの登録
   `agent-toolkit:atk-mode`を起動する`Skill`の呼び出しが、作業契約と要約の取得結果より後にあること。
   `attachment.type`が`skill_listing`の行が1つであること。
   順序の指定を外すかを決める時は、指定を外した案内でも同じ試行をして、一覧の回数を比べる。
+
+## agent-toolkit/hooks/compact_conversation.ts：未応答の入力を残す圧縮：2026年12月24日
+
+- 確認した環境: Claude Code 2.1.357、`claude -p`の`stream-json`入力、`--autocompact 100000`。
+  応答は手元に立てた代役のMessages APIが返し、使用量を99,000トークンと答えて自動圧縮を起こした。
+- `session.compact`が受け取る`messages`の行を`handle`の付いたまま返すと、次の要求にその行が原文で入った。
+  最後の応答の後に届いた入力と、バックグラウンドの処理の完了通知は、行としてそのまま残った。
+- ツールの実行中に届いた入力とPostToolUseの`additionalContext`は、`messages`の行に現れない。
+  直前のツール呼び出しと結果の行を`handle`の付いたまま返すと、この2つも次の要求に残った。
+  結果の行を組み直して返すと、2つとも消えた。
+- 圧縮の後のSessionStartのhookが動く時点で、会話の記録には、ツールの実行中に届いた入力の`queued_command`の行がまだなかった。
+  このため、記録から未応答の入力を拾う方式は採らない。
+- 残した行は、会話の記録の`compact_boundary`の後にも、種類・時刻・本文を保って書かれた。
+  書き直した行は`uuid`が新しくなり、元の行の`uuid`を示す`copyOf`が加わる。
+  応答の行では、`message.id`が元の行と同じまま、使用量が0になる。
+  同じIDの最後の行を採る費用の集計では、元の使用量が消えるため、書き直した行を使用量に数えない。
+  `copyOf`は、2.1.355と2.1.357の記録で、書き直した行の全部に付き、ほかの行には付かなかった。
+- 圧縮した会話を`--resume <ID> --fork-session`で分岐すると、新しい記録は`compact_boundary`から始まった。
+  書き直した行は`copyOf`の付いたまま入り、元の行は入らなかった（2.1.357）。
+- 公開文書の[sessions](https://code.claude.com/docs/en/sessions.md)は、記録の行の形式を内部のもので版によって変わるとしており、`copyOf`の記載はない。
+- `/compact`（`manual`）では、`messages`の最後の行は応答で、コマンド自身の行は含まれなかった。
+- 21日間のメインの自動圧縮168回で、最後の応答と、その後の入力・結果の本文の合計は、中央値が4,589文字、164回が10万文字以下、最大が332,048文字だった。
+- 未確認: 対話画面、思考の予算を指定するモデル、実際のMessages APIでの受理。
+- 再検証: 隔離したHOMEで、`ANTHROPIC_BASE_URL`を代役のAPIへ向け、作業ツリーの`agent-toolkit`と`agent-basics`を`--plugin-dir`で読み込む。
+  1回目の応答の使用量を圧縮の上限の近くにし、応答の後とツールの実行中のそれぞれで次の入力を送る。
+  代役が受けた次の要求の`messages`に、その入力があることを確かめる。
+  会話の記録の`compact_boundary`より後で、書き直した行に`copyOf`があり、その値の`uuid`を持つ行が境界の前にあることも確かめる。

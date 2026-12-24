@@ -1,5 +1,3 @@
-lazy from agent_toolkit._atk import usage_control
-
 NOTICES = {
     "dotfiles-update": (
         "自ホストのdotfilesの更新",
@@ -9,7 +7,7 @@ NOTICES = {
     "alerts": ("CI失敗の確認", "登録されたCI失敗は空きレーンを待たずに直す担当へ渡し、取得の失敗は原因を解消する"),
     "publication": (
         "公開待ちと放置されたレーンの点検",
-        "公開担当の起動、前回の反映の完了、レーンの片付けのうち要るものを判断する",
+        "公開担当の起動、前回の反映の完了、レーンの片付けのうち要るものを判断する。理由と対象が変わらなければ、次は24時間後に届く",
     ),
     "report": (
         "画面への点検報告",
@@ -32,7 +30,4 @@ NOTICES = {
 
 
 def periodic_notice(key: str) -> tuple[str, str]:
-    title, action = NOTICES[key]
-    if key == "queue" and (notice := usage_control.review_notice(before_stop=True)):
-        action += "。" + notice
-    return title, action
+    return NOTICES[key]

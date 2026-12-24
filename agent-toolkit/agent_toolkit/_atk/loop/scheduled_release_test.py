@@ -225,6 +225,38 @@ def test_older_slot_with_a_worker_or_an_undecided_launch_is_continued(tmp_path: 
     assert old["session"] != new["session"]
 
 
+def test_a_worker_starting_after_a_long_queue_can_still_publish_the_slot(tmp_path: Path, repo: Path) -> None:
+    """起動が空きを待って期限より遅れても、始まった担当の試行番号と記録先が有効なままである。  pyfltr: allow-comment"""
+    del repo
+    ops = _Submitted(tmp_path, supervisor_records.Launch("pending"))
+    waited = 3 * supervisor_records.LAUNCH_TIMEOUT_SECONDS
+    for second in range(0, waited, 61):
+        schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + second)
+    (line,) = schedule.history(tmp_path)
+    assert "起動待ち" in line and "失敗" not in line
+    assert (tmp_path / ops.keys[0]).is_dir() and len(list((tmp_path / "launch").iterdir())) == 1
+
+    ops.launch = supervisor_records.Launch("started", "publication")
+    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + waited + 61)
+    assert len(set(ops.keys)) == 1, "同じ試行の起動だけを照会する"
+    (row,) = _rows(tmp_path)
+    assert row["session"] == "publication" and row["attempt"] == 0 and "failures" not in row
+
+
+def test_a_queued_launch_with_unknown_outcome_is_retried_after_the_limit(tmp_path: Path, repo: Path) -> None:
+    del repo
+    limit = supervisor_records.LAUNCH_TIMEOUT_SECONDS
+    ops = _Submitted(tmp_path, supervisor_records.Launch("pending"))
+    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW)
+    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + limit)
+    ops.launch = supervisor_records.Launch("unknown")
+    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + limit + 61)
+    assert _rows(tmp_path)[0]["attempt"] == 0
+    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + 2 * limit)
+    (row,) = _rows(tmp_path)
+    assert row["attempt"] == 1 and row["failures"] == 1
+
+
 def test_reason_keeps_the_end_of_a_long_response(tmp_path: Path, repo: Path) -> None:
     del repo
     detail = f"起動を受け付けなかった: 終了1: {'経過の行 ' * 120}RuntimeError: 実際の原因"

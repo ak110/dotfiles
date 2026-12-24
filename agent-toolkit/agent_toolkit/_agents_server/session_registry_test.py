@@ -234,7 +234,7 @@ async def test_observing_wait_keeps_record_and_stop_releases_it(
         )
         manager.sessions[parent.session_id] = parent
 
-        await manager_conversation.wait(manager)
+        await manager_conversation.wait(manager, once=True)
 
         assert subject.resolve("child-session").state is subject.Resolution.TERMINAL
         assert backend.send_calls == 1

@@ -48,6 +48,25 @@ def test_only_the_recorded_input_counts(engine: str, tmp_path: pathlib.Path, mon
     assert [conversation_inputs.recorded(engine, "c", number) for number in (12, 1, 13)] == [True, False, False]
 
 
+def test_claude_followup_is_read_only_when_the_model_answered_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """キューに入っただけの追送は記録に数えず、応答が続くまでは読まれたとしない。  pyfltr: allow-comment"""
+    path = tmp_path / "record.jsonl"
+    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id: (path,))
+    lines = [
+        {"type": "assistant", "message": {"content": "前の応答"}},
+        {"type": "queue-operation", "operation": "enqueue", "content": _ASKED},
+        {"type": "attachment", "attachment": {"type": "queued_command", "prompt": _ASKED}},
+        {"type": "assistant", "message": {"content": "応答"}},
+    ]
+    seen = []
+    for count in range(1, len(lines) + 1):
+        path.write_text("".join(f"{json.dumps(line, ensure_ascii=False)}\n" for line in lines[:count]), encoding="utf-8")
+        seen.append((conversation_inputs.recorded("claude", "c", 12), conversation_inputs.read("claude", "c", 12)))
+    assert seen == [(False, False), (False, False), (True, False), (True, True)]
+
+
 @pytest.mark.parametrize("engine", ["claude", "codex", "agy", "opencode"])
 def test_missing_record_is_unknown(engine: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(opencode_records, "database_path", lambda _environment: tmp_path / "none.db")

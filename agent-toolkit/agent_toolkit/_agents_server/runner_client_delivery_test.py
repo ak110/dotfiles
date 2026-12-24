@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     mcp_tools,
     runner,
     runner_client,
+    runner_manager,
     session_handoff,
     steward,
     turn_state,
@@ -333,7 +334,7 @@ async def test_queued_send_that_cannot_be_delivered_is_reported_by_the_wait(
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
         agent_id = (await start_explore(manager, caller, "agy:test/low"))["session_id"]
         assert (await mcp_tools.send_message(agent_id, "追加の本文"))["delivery"] == "queued"
-        monkeypatch.setattr(runner.RunnerManager, "send_message", refuse)
+        monkeypatch.setattr(runner_manager.RunnerManager, "send_message", refuse)
         place.release.set()
         await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
@@ -347,7 +348,7 @@ async def test_send_asks_for_a_handoff_when_the_preferred_candidate_recovered(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     place.release.set()
-    monkeypatch.setattr(runner.RunnerManager, "_preferred_candidate_recovered", AsyncMock(return_value=True))
+    monkeypatch.setattr(runner_manager.RunnerManager, "_preferred_candidate_recovered", AsyncMock(return_value=True))
     work = tmp_path / "work"
     work.mkdir()
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
@@ -355,7 +356,7 @@ async def test_send_asks_for_a_handoff_when_the_preferred_candidate_recovered(
         await ended(agent_id)
         assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_handoff_required"
         await ended(agent_id)
-        monkeypatch.setattr(runner.RunnerManager, "_preferred_candidate_recovered", AsyncMock(return_value=False))
+        monkeypatch.setattr(runner_manager.RunnerManager, "_preferred_candidate_recovered", AsyncMock(return_value=False))
         work.rmdir()
         with pytest.raises(ActionableError) as refused:
             await mcp_tools.send_message(agent_id, "まだ続けて")
@@ -374,7 +375,7 @@ async def test_send_answered_by_the_time_limit_is_reported_when_it_fails_later(
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
         agent_id = (await start_explore(manager, caller))["session_id"]
         await ended(agent_id)
-        monkeypatch.setattr(runner.RunnerManager, "send_message", AsyncMock(side_effect=RuntimeError("起動できない")))
+        monkeypatch.setattr(runner_manager.RunnerManager, "send_message", AsyncMock(side_effect=RuntimeError("起動できない")))
         place.takes = False
         assert (await mcp_tools.send_message(agent_id, "追加の本文", timeout=0.1))["delivery"] == "reply_queued"
         place.takes = True
@@ -394,13 +395,13 @@ async def test_send_while_waiting_for_a_child_does_not_report_the_waiting_reply(
         "agent_message": "待機中: a2-child",
         "error": {turn_state.HELD_RESULT_FINALIZED_KEY: True},
     }
-    send = runner.RunnerManager.send_message
+    send = runner_manager.RunnerManager.send_message
     previous = [waiting, {"status": "completed", "agent_message": "渡す間に終わった返答"}]
 
-    async def deliver(self: runner.RunnerManager, session_id: str, prompt: str, **options: Any) -> Any:
+    async def deliver(self: runner_manager.RunnerManager, session_id: str, prompt: str, **options: Any) -> Any:
         return {**await send(self, session_id, prompt, **options), "previous_result": previous.pop(0)}
 
-    monkeypatch.setattr(runner.RunnerManager, "send_message", deliver)
+    monkeypatch.setattr(runner_manager.RunnerManager, "send_message", deliver)
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
         agent_id = (await start_explore(manager, caller))["session_id"]
         for body in ("途中の追加", "次の追加"):
@@ -457,14 +458,14 @@ async def test_send_that_meets_the_end_of_the_agent_keeps_who_pays(
     monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: False)
     place.skips_backoff = False
     closing, proceed = threading.Event(), threading.Event()
-    close = runner.RunnerManager.close
+    close = runner_manager.RunnerManager.close
 
-    async def slow_close(self: runner.RunnerManager) -> None:
+    async def slow_close(self: runner_manager.RunnerManager) -> None:
         closing.set()
         await asyncio.to_thread(proceed.wait)
         await close(self)
 
-    monkeypatch.setattr(runner.RunnerManager, "close", slow_close)
+    monkeypatch.setattr(runner_manager.RunnerManager, "close", slow_close)
     async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as (manager, _backend):
         agent_id = (await start_explore(manager, caller))["session_id"]
         place.release.set()
@@ -488,19 +489,19 @@ async def test_send_during_a_failed_handoff_continues_with_the_previous_credenti
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     place.release.set()
     paid: list[str | None] = []
-    resume = runner.RunnerManager.send_message
+    resume = runner_manager.RunnerManager.send_message
 
-    async def record(self: runner.RunnerManager, *arguments: Any, **options: Any) -> Any:
+    async def record(self: runner_manager.RunnerManager, *arguments: Any, **options: Any) -> Any:
         paid.append(runtime_environment.environment().get("ANTHROPIC_API_KEY"))
         return await resume(self, *arguments, **options)
 
-    async def refuse(self: runner.RunnerManager, *_arguments: Any, **_options: Any) -> Any:
+    async def refuse(self: runner_manager.RunnerManager, *_arguments: Any, **_options: Any) -> Any:
         with agents_db.connect() as connection:
             assert agents_db.post(connection, agent_id, "send", {"prompt": "続けて"}) is not None
         raise RuntimeError("始められない")
 
-    monkeypatch.setattr(runner.RunnerManager, "send_message", record)
-    monkeypatch.setattr(runner.RunnerManager, "start_handoff", refuse)
+    monkeypatch.setattr(runner_manager.RunnerManager, "send_message", record)
+    monkeypatch.setattr(runner_manager.RunnerManager, "start_handoff", refuse)
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
         agent_id = (await start_explore(manager, caller))["session_id"]
         await ended(agent_id)
@@ -512,3 +513,37 @@ async def test_send_during_a_failed_handoff_continues_with_the_previous_credenti
         await until(lambda: len(place.prompts) == 2)
         await ended(agent_id)
     assert paid == [None]
+
+
+@pytest.mark.asyncio
+async def test_named_instruction_with_a_supplement_reaches_the_agent_once(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """定型指示と補足は担当のプロセスの検査も通って各1回届き、不正な入力は届ける前に断る。  pyfltr: allow-comment"""
+    place.release.set()
+    named = {"instruction": "保存開始", "extra_params": {"要求識別子": "request-1"}}
+    extra = "既存項目: 読み物であり入力ではない"
+    async with conversation(tmp_path, monkeypatch):
+        started = await mcp_tools.start(
+            str(caller),
+            subagent_md_path="add-wi",
+            extra_params={"投入する要求": "投入先: github.com/ak110/dotfiles\n\n要求の本文"},
+        )
+        agent_id = started["session_id"]
+        await ended(agent_id)
+        for refused in (
+            {"supplement": extra},
+            {"message": "自由文", "supplement": extra},
+            {"instruction": "保存開始", "supplement": extra},
+            {**named, "extra_params": {**named["extra_params"], "未宣言": "値"}, "supplement": extra},
+        ):
+            with pytest.raises(ActionableError):
+                await mcp_tools.send_message(agent_id, **refused)
+        assert len(place.prompts) == 1
+        for given in ({**named, "supplement": extra}, named):
+            assert (await mcp_tools.send_message(agent_id, **given))["delivery"] == "reply_started"
+            await ended(agent_id)
+    with_supplement, without = place.prompts[1:]
+    for delivered in (with_supplement, without):
+        assert delivered.count("保存開始") == 1 and delivered.count("要求識別子: request-1") == 1
+    assert with_supplement.count(extra) == 1 and extra not in without

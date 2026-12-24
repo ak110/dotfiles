@@ -858,24 +858,22 @@ async def test_supervisor_uses_claimed_stage_then_follows_recovery(tmp_path, mon
             observed_at=now,
             windows=(usage_observation.QuotaWindow("codex", "limit-test", "codex:secondary", 95, now + 86400, now),),
         )
-        assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(row,))
+        limit_policies.seed(store, permissions=(), observations=(row,))
         capsys.readouterr()
         command = ("config", "allocation")
         assert _main(tmp_path, *command, "claim") == 0
-        claim = json.loads(capsys.readouterr().out)["claim"]
+        read = json.loads(capsys.readouterr().out)["read"]
         source = tmp_path / "review.json"
         source.write_text(
             json.dumps(
                 {
-                    "claim": claim,
+                    "read": read,
                     "decision": {
                         **limit_policies.review_fields(),
                         "reason": "残り5%も取り置かず、Claudeを手動に残す。拒否されたら回復を待つ",
-                        "next_review_at": now + 900,
                         "candidates": [
                             {
                                 "engine": "codex",
-                                "account": "limit-test",
                                 "payment": "subscription",
                                 "stage": "orchestrate",
                                 "model": "gpt-6-astra",

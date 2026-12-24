@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import functools
 import logging
 import sqlite3
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
@@ -25,6 +27,7 @@ from agent_toolkit._agents_server import (
     resume_waits,
     shared_layout,
     turn_state,
+    unread_sends,
     wait_journal,
 )
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery, child_delivery_error
@@ -49,7 +52,7 @@ from agent_toolkit._agents_server.resume_waits import (
 from agent_toolkit._agents_server.session_errors import AdmissionWaitCancelled
 from agent_toolkit._agents_server.state import PreviousResult, ResumePrompt, SessionResumeState, SessionState
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_wait_background_outputs_async
-from agent_toolkit._atk import claude_connection, codex_connection
+from agent_toolkit._atk import claude_connection, codex_connection, launch_admission_port
 from agent_toolkit._common import (
     connection_limit,
     payg_spending,
@@ -85,8 +88,17 @@ class ResumeClaimBusy(ResumeDeferred):
     """backendの再開より前に、別の処理が再開を確保していた。  pyfltr: allow-comment"""
 
 
+def _continuation(text: str, followups: tuple[str, ...]) -> str:
+    """止まった会話を続ける本文に、まだ読まれていない追送を添える。  pyfltr: allow-comment"""
+    return wrap_delivery_body(unread_sends.attach(text, followups))
+
+
 class ManagerResume(manager_registry.ManagerRegistry):
     """孫sessionの終了と待機の解除を観測して自動で継続し、保存済みsessionを再開する。"""
+
+    async def _unread_followups(self, session: SessionState) -> tuple[str, ...]:
+        """止まったturnへ届いていて、担当がまだ読んでいない追送を返す。  pyfltr: allow-comment"""
+        return resume_waits.retry_followups(session)
 
     async def _effort_catalog(self, engine: str) -> list[dict[str, Any]]:
         """所有backendが公開するモデル一覧で、Codexの実受理段を確認する。
@@ -276,12 +288,10 @@ class ManagerResume(manager_registry.ManagerRegistry):
         if session.claude_api_resume_pending:
             await self._resume_claude_wait(
                 session,
-                wrap_delivery_body(
-                    "直前のturnはClaudeの接続の失敗で止まったため、接続先を切り替えて同じ会話を再開した。"
-                    "この会話に残っている操作と成果物が実際の進み具合である。それを確かめて残る作業を続け、所定の返却形式を返してください。"
-                    "この会話に操作と成果物が残っていなければ、依頼を最初から実行してください。"
-                    "接続の切替と最初からの実行は想定外事象として報告しないでください。"
-                ),
+                "直前のturnはClaudeの接続の失敗で止まったため、接続先を切り替えて同じ会話を再開した。"
+                "この会話に残っている操作と成果物が実際の進み具合である。それを確かめて残る作業を続け、所定の返却形式を返してください。"
+                "この会話に操作と成果物が残っていなければ、依頼を最初から実行してください。"
+                "接続の切替と最初からの実行は想定外事象として報告しないでください。",
             )
             return
         if session.codex_provider_resume_pending:
@@ -289,7 +299,9 @@ class ManagerResume(manager_registry.ManagerRegistry):
             assert pending is not None
             try:
                 await self._send_with_resources(
-                    session, wrap_delivery_body(codex_providers.CONTINUE_PROMPT), codex_provider_retry=True
+                    session,
+                    _continuation(codex_providers.CONTINUE_PROMPT, await self._unread_followups(session)),
+                    codex_provider_retry=True,
                 )
             except Exception:  # noqa: BLE001  # 送信失敗時は保留していた結果へ戻す
                 session.clear_hold()
@@ -306,6 +318,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
         if session.usage_limit_resume_at is not None:
             if asyncio.get_running_loop().time() >= session.usage_limit_resume_at:
                 await self._resume_after_usage_limit(session)
+            elif self._checking_recovery(session):
+                pass
             elif resume_waits.payg_check_due(session):
                 await self._recheck_claude_wait(session)
             elif session.engine == "codex":
@@ -315,6 +329,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
             return
 
         await consume_agents_wait_background_outputs_async(session)
+        if session.engine == "claude" and await self._leave_connection_while_waiting(session):
+            return
 
         own_pending = session.pending_result
         live_children = {child: session.claude_child_completion_tokens.get(child) for child in session.live_child_session_ids}
@@ -480,16 +496,62 @@ class ManagerResume(manager_registry.ManagerRegistry):
             if isinstance(backend, codex.AppServerManager):
                 backend.schedule_archive(session)
 
-    async def _resume_claude_wait(self, session: SessionState, body: str) -> None:
+    async def _leave_connection_while_waiting(self, session: SessionState) -> bool:
+        """`atk agents wait`だけを残して待つ会話を、枠の回復か残高不足の後に次の接続で再開し、真を返す。  pyfltr: allow-comment
+
+        従量課金の会話は、次のturnまで待つと、子が動く何時間もの間そのまま残る。
+        残高のない`credits`の会話は、待機のコマンドが終わるとCLIが次のturnを始めて失敗する。
+        止めるのは待機のコマンドだけで、子は別のプロセスで動き続ける。待機をやり直せば結果を受け取れる。
+        """
+        retry_at = session.claude_subscription_retry_at
+        now = asyncio.get_running_loop().time()
+        if (
+            not session.live_tasks
+            or now < session.claude_waiting_check_at
+            or session.claude_connection != "credits"
+            and (retry_at is None or time.time() < retry_at)
+            or not resume_waits.waits_only_for_children(session)
+        ):
+            return False
+        session.claude_waiting_check_at = now + resume_waits.WAITING_CHECK_SECONDS
+        backend = cast(claude.ClaudeServerManager, self._backend(session.engine))
+        if (change := await backend.connection_change(session)) is None:
+            return False
+        move, reason = change
+        async with session.turn_control_lock:
+            if session.interrupt_requested or not resume_waits.waits_only_for_children(session):
+                return False
+            text = resume_waits.stopped_wait_notice(session, reason)
+            prompt = _continuation(text, await self._unread_followups(session))
+            held = resume_waits.HeldTurn.of(session)
+            try:
+                await move(session, prompt, finish_on_init_error=False)
+            except Exception as error:  # noqa: BLE001  # 移れない時は元の接続で待機を続ける
+                _LOG.warning(
+                    "claude_waiting_connection_change_failed session_id=%s error=%s", session.session_id, type(error).__name__
+                )
+                held.restore(session)
+                if session.claude_subscription_retry_at is not None:
+                    # 戻せない間は、次のturnごとに試し直さない。  # pyfltr: allow-comment
+                    session.claude_subscription_retry_at = time.time() + resume_waits.PAYG_CHECK_SECONDS
+            else:
+                return True
+        await self._resume_claude_wait(session, text)
+        return True
+
+    async def _resume_claude_wait(self, session: SessionState, text: str) -> None:
         """CLI内の再試行を所有単位ごと回収し、killと同じ境界で同じ会話を再開する。"""
         async with session.turn_control_lock:
             if session.interrupt_requested or not session.awaiting_auto_resume or session.pending_result is None:
                 return
             pending = session.pending_result
             held = resume_waits.HeldTurn.of(session)
-            prompt = ResumePrompt(body)
-            prompt.deliveries = session.context_deliveries
+            prompt = None
             try:
+                # 止まったCLIが残りの追送を読み始めた後に照合しないよう、先に止める。  # pyfltr: allow-comment
+                await self._backend(session.engine).release_session(session)
+                prompt = ResumePrompt(_continuation(text, await self._unread_followups(session)))
+                prompt.deliveries = session.context_deliveries
                 prompt.context = await run_file_operation(
                     launch_prompts.resource_prefix, prompt.deliveries, "server", SERVER_PLUGIN_ROOT, session.engine, session.cwd
                 )
@@ -512,16 +574,61 @@ class ManagerResume(manager_registry.ManagerRegistry):
                     await self._notify_waiters()
                     return
                 session.clear_hold()
-                session.status = pending["status"]
-                session.agent_message = pending["agent_message"]
-                session.error = {"message": f"{type(exc).__name__}: {exc}", "cause": pending["error"]}
+                # 前の接続の失敗の文は、担当の回答として残さず、経緯（`cause`）にだけ示す。  # pyfltr: allow-comment
+                session.status = "failed"
+                session.agent_message = ""
+                session.error = {
+                    "message": f"接続`{session.claude_connection}`で会話を続けられなかった: {type(exc).__name__}: {exc}",
+                    **({"next_action": exc.next_action} if isinstance(exc, ActionableError) else {}),
+                    "cause": pending["error"],
+                }
                 session.record_turn_completed()
                 session.touch()
                 await self._notify_waiters()
                 if not isinstance(exc, Exception):
                     raise
             finally:
-                prompt.close()
+                if prompt is not None:
+                    prompt.close()
+
+    def _checking_recovery(self, session: SessionState) -> bool:
+        """解除を待つClaudeの会話で、枠の早い回復を間隔ごとに確かめ始め、確かめている間は真を返す。  pyfltr: allow-comment
+
+        観測の取り直しは秒単位でかかるため、中断と追送の受け付けを止めないよう、周回とは別に進める。
+        確かめ終わるまでは従量課金と別の候補へ移さない。枠が戻ったのに課金しないためである。
+        """
+        limit_type = resume_waits.waited_limit_type(session)
+        hold = session.hold
+        if limit_type is None or not isinstance(hold, turn_state.UsageLimitWait):
+            return False
+        checked_at, check = self._recovery_checks.get(session.session_id, (0.0, None))
+        if check is not None and not check.done():
+            return True
+        now = time.time()
+        if now - max(checked_at, hold.since) < resume_waits.RECOVERY_CHECK_SECONDS:
+            return False
+        check = asyncio.create_task(self._release_on_recovery(session, hold, limit_type))
+        self._recovery_checks[session.session_id] = (now, check)
+        return True
+
+    async def _release_on_recovery(self, session: SessionState, hold: turn_state.UsageLimitWait, limit_type: str) -> None:
+        """回復を観測したら待機を今へ繰り上げる。次の周回が、解除予定を迎えた時と同じ処理で続ける。  pyfltr: allow-comment"""
+        try:
+            recovered = await run_file_operation(
+                launch_admission_port.admissions().claude_usage_recovered,
+                limit_type,
+                hold.since,
+                session.model_type or "delegate",
+            )
+        except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
+            _LOG.warning("claude_recovery_check_failed session_id=%s error=%s", session.session_id, type(error).__name__)
+            return
+        if not recovered or session.hold is not hold or session.interrupt_requested:
+            return
+        session.hold_result(dataclasses.replace(hold, resume_at=asyncio.get_running_loop().time()))
+        _LOG.info(
+            "claude_usage_recovered session_id=%s turn=%s limit_type=%s", session.session_id, session.turn_seq, limit_type
+        )
 
     async def _recheck_claude_wait(self, session: SessionState) -> None:
         """利用上限の解除を待つClaudeの会話を、従量課金か別の候補で続けられれば解除予定の前に続ける。  pyfltr: allow-comment
@@ -540,15 +647,15 @@ class ManagerResume(manager_registry.ManagerRegistry):
         if not isinstance(selected, claude_connection.Connection):
             await self._hand_off_claude_wait(session, selected)
             return
-        followups = resume_waits.retry_followups(session)
+        after_credits = session.claude_connection == "credits"
         resume_waits.begin_payg_retry(session, selected)
+        if after_credits:
+            # 作業の前なら始め直し、途中なら同じ会話を続ける、接続の失敗の処理に任せる。  # pyfltr: allow-comment
+            return
         await self._resume_claude_wait(
             session,
-            wrap_delivery_body(
-                "直前のturnはClaudeの利用上限で中断したが、従量課金の余地が戻ったため、解除を待たずに同じ会話を再開した。\n"
-                + "".join(f"待っている間に届いた追送（未読）:\n{followup}\n" for followup in followups)
-                + "中断前の作業を続け、所定の返却形式を返せ。"
-            ),
+            "直前のturnはClaudeの利用上限で中断したが、従量課金の余地が戻ったため、解除を待たずに同じ会話を再開した。\n"
+            "中断前の作業を続け、所定の返却形式を返せ。",
         )
 
     async def _hand_off_claude_wait(self, session: SessionState, error: configured_model.ChangedModelError) -> None:
@@ -577,10 +684,11 @@ class ManagerResume(manager_registry.ManagerRegistry):
         assert pending_result is not None
         error = pending_result["error"]
         message = error.get("message") if isinstance(error, dict) else None
-        prompt = wrap_delivery_body(
+        prompt = _continuation(
             "直前のturnはモデルの過負荷（serverOverloaded）で中断した。\n"
             f"失敗の内容: {message or 'serverOverloaded'}\n"
             "中断前の作業を続け、所定の返却形式を返せ。",
+            await self._unread_followups(session),
         )
         finalize_pending_result(session, touch=False, keep_resume_chain=True)
         try:
@@ -606,15 +714,14 @@ class ManagerResume(manager_registry.ManagerRegistry):
         error = pending_result["error"]
         usage_limit = error.get("usageLimit") if isinstance(error, dict) else None
         limit_type = usage_limit.get("type") if isinstance(usage_limit, dict) else None
-        followups = resume_waits.retry_followups(session)
-        prompt = wrap_delivery_body(
+        text = (
             f"直前のturnは{session.engine}の利用上限（{limit_type or '不明'}）で中断し、解除を待った。\n"
-            + "".join(f"待っている間に届いた追送（未読）:\n{followup}\n" for followup in followups)
-            + "中断前の作業を続け、所定の返却形式を返せ。",
+            "中断前の作業を続け、所定の返却形式を返せ。"
         )
         if session.engine == "claude":
-            await self._resume_claude_wait(session, prompt)
+            await self._resume_claude_wait(session, text)
             return
+        prompt = _continuation(text, await self._unread_followups(session))
         finalize_pending_result(session, touch=False, keep_resume_chain=True)
         try:
             delivery = await self._send_with_resources(session, prompt)
@@ -672,6 +779,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 provider_args["api_env_file"] = resume_state.claude_api_env_file
             if resume_state.engine == "claude" and resume_state.claude_connection is not None:
                 provider_args["connection_kind"] = resume_state.claude_connection
+            if resume_state.claude_subscription_retry_at is not None:
+                provider_args["subscription_retry_at"] = resume_state.claude_subscription_retry_at
             if resume_state.codex_model_provider is not None:
                 provider_args = {
                     "model_provider": resume_state.codex_model_provider,

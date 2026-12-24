@@ -28,7 +28,7 @@ def enabled() -> bool:
 
 
 def after_start(caller: runtime_environment.CallerContext, role: str | None, root: pathlib.Path) -> None:
-    """担当の起動を受け付けた後、見直しの期限を過ぎていれば、別のプロセスで見直す。  pyfltr: allow-comment
+    """担当の起動を受け付けた後、配分の材料が変わっていれば、別のプロセスで見直す。  pyfltr: allow-comment
 
     見直しの成否は、起動した担当へ影響させない。
     """
@@ -46,5 +46,5 @@ def after_start(caller: runtime_environment.CallerContext, role: str | None, roo
         environment["PYTHONPATH"] = str(root)
         inherited_venv.record_launch_value(environment, "PYTHONPATH", original)
         steward.spawn("allocation_review", str(caller.cwd), plugin_root=root, environment=environment)
-    except Exception as error:  # noqa: BLE001 -- 見直しは次の起動でやり直せる
-        _LOG.warning("期間配分の見直しを始められません: %s", type(error).__name__)
+    except Exception:  # noqa: BLE001 -- 見直しは次の起動でやり直せる
+        _LOG.warning("期間配分の見直しを始められません", exc_info=True)

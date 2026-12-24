@@ -20,7 +20,6 @@ from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_ROLE,
     AUDIT_TIMEOUT_SECONDS,
     FINISHING_REASON,
-    LAUNCH_TIMEOUT_SECONDS,
     AuditArguments,
     Operations,
     SessionInfo,
@@ -63,13 +62,11 @@ def local_key() -> str:
 
 def _paced(now: float) -> bool:
     try:
-        window, prediction = claude_quota_guard.observed(now=now)
-        return (
-            window is not None
-            and not claude_quota_guard.stale(window, now=now)
-            and claude_quota_guard.evaluate(prediction, window=window).reason == "pace"
-            and launch_admission_port.admissions().claude_new_work_block() is not None
-        )
+        window, _ = claude_quota_guard.observed(now=now)
+        if claude_quota_guard.stale(window, now=now):
+            return False
+        block = launch_admission_port.admissions().claude_new_work_block()
+        return block is not None and block.cause == "pace"
     except OSError, ValueError, RuntimeError:
         return False
 
@@ -164,6 +161,7 @@ class Audits(FailureStreaks):
                     # 待機記録が畳まれて終了の行を読めなかったときも、実際の状態を理由に残す。  # pyfltr: allow-comment
                     status = self.ops.info(st.audit_session).status
                     print(
+                        "WARNING process-loop: "
                         f"監査役{st.audit_session}の終了を{AUDIT_TIMEOUT_SECONDS}秒受け取れないため破棄する"
                         f"（照会した状態: {status or '不明'}）",
                         flush=True,
@@ -216,6 +214,7 @@ class Audits(FailureStreaks):
             launch = self.ops.start(key, self._audit_arguments(payg)) if st.drain is None else self.ops.launch_status(key)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(
+                "WARNING process-loop: "
                 f"監査役の起動（{key}）を受け付けさせられない: {redact_secrets(str(error))}。次の点検で同じ起動を照会し直す",
                 flush=True,
             )
@@ -224,16 +223,22 @@ class Audits(FailureStreaks):
         self._failure_ended(AUDIT_QUERY)
         if launch.state == "started" and launch.session_id:
             st.audit_session = launch.session_id
+            st.audit_started_at = now
             if (early := self._claim_early_end(launch.session_id)) is not None:
                 self._receive_audit(*early, now)
-        elif launch.state == "pending" and now - (st.audit_started_at or now) < LAUNCH_TIMEOUT_SECONDS:
+        elif launch.state == "pending":
+            # 受け付けた起動は空きを待った後に始まるので、待った時間では見限らない。  # pyfltr: allow-comment
             return
         else:
             if launch.state != "failed":
                 st.audit_abandoned[key] = now
                 st.audit_abandoned_places[key] = st.audit_places
             self._record_audit_failure(now, f"{launch.state}: {launch.detail}" if launch.detail else launch.state)
-            print(f"監査役を起動できない（{launch.state}）: {redact_secrets(launch.detail)}。次の間隔で起動し直す", flush=True)
+            print(
+                "WARNING process-loop: "
+                f"監査役を起動できない（{launch.state}）: {redact_secrets(launch.detail)}。次の間隔で起動し直す",
+                flush=True,
+            )
         st.audit_attempt += 1
         st.audit_launching = False
         self._save()
@@ -271,6 +276,7 @@ class Audits(FailureStreaks):
                 )
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(
+                    "WARNING process-loop: "
                     f"見限った監査役の起動（{key}）を照会できない: {redact_secrets(str(error))}。次の点検で照会し直す",
                     flush=True,
                 )
@@ -348,7 +354,7 @@ class Audits(FailureStreaks):
                 detail = f"{detail}: 結果を返さずに終了"
             self._record_audit_failure(now, detail)
             print(
-                f"監査役{st.audit_session}が結果を返さずに終わった（状態 {status}）。"
+                f"WARNING process-loop: 監査役{st.audit_session}が結果を返さずに終わった（状態 {status}）。"
                 f"セッションを破棄して次の間隔で起動し直す。原因はatk agents logs {st.audit_session}で確かめる",
                 flush=True,
             )

@@ -88,6 +88,14 @@ def test_blocked_report_keeps_its_kind(lane: dict[str, Any], capsys: pytest.Capt
     assert report.blocker is not None and report.blocker.kind == kind
 
 
+def test_blocked_report_is_saved_after_the_worktree_is_gone(lane: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
+    record = json.loads(lane["record"].read_text())
+    lane["record"].write_text(json.dumps({**record, "worktree": str(lane["tmp"] / "gone")}))
+    code, output, saved = _report(lane, capsys, **_BLOCKED)
+    assert code == 0, output
+    assert len(saved) == 1
+
+
 def test_reads_legacy_other_blocked_report(tmp_path: pathlib.Path) -> None:
     report = tmp_path / "legacy-blocked.json"
     report.write_text(

@@ -371,7 +371,7 @@ def test_breakaway_refusal_is_reported(tmp_path, monkeypatch, caplog):
 
     monkeypatch.setattr(prune_installation, "start_cache_maintenance", _REAL_START_UV_CACHE_MAINTENANCE)
     monkeypatch.setattr(prune_installation, "os", types.SimpleNamespace(name="nt"))
-    monkeypatch.setattr(prune_installation, "subprocess", types.SimpleNamespace(Popen=popen, DEVNULL=subprocess.DEVNULL))
+    monkeypatch.setattr(windows_job, "subprocess", types.SimpleNamespace(Popen=popen, DEVNULL=subprocess.DEVNULL))
     with caplog.at_level(logging.WARNING):
         assert prune_installation.start_cache_maintenance() == 4242
     assert len(started) == 2 and not started[1] & windows_job.CREATE_BREAKAWAY_FROM_JOB

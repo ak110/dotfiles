@@ -11,7 +11,7 @@ import {
   buildQuery, refreshRepositoryDisplays, renderEntries, setDisplayMode
 } from "./wi_list_render.js";
 import {
-  api, setGlobalError
+  api, resolveFailure, setGlobalError
 } from "./wi_feedback.js";
 import {
   renderWaitingNavigation
@@ -240,13 +240,14 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       const payload = await api(`/api/entries?${query.toString()}`, {timing});
       if (generation !== wiState.listRequestGeneration) return wiState.entries;
       recordUpdateSuccess("wi", "list");
+      resolveFailure('list');
       showList(payload);
       keepList(lists, query.toString(), payload);
       return wiState.entries;
     } catch (error) {
       if (generation === wiState.listRequestGeneration) {
         wiState.pendingListAnnouncement = false;
-        if (readFailure(error.status) !== "temporary") setGlobalError(error.message);
+        if (readFailure(error.status) !== "temporary") setGlobalError(error.message, 'list');
         else reportTemporaryListError(visibleClearOrigin);
       }
       return wiState.entries;

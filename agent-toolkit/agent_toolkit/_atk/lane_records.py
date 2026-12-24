@@ -21,6 +21,7 @@ from agent_toolkit._atk import config_repositories, config_settings, lane_prepar
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._common import atomic_file, delegated_session, file_lock, private_notes, state_paths, unused_locks
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktree_exclude
@@ -242,7 +243,9 @@ def mark_ci_fix(worktree: pathlib.Path) -> pathlib.Path | None:
             value = json.loads(record.read_text(encoding="utf-8"))
         except OSError, UnicodeError, ValueError:
             continue
-        if isinstance(value, dict) and value.get("worktree") and pathlib.Path(value["worktree"]).resolve() == resolved:
+        if not isinstance(value, dict) or recovered(value):
+            continue
+        if value.get("worktree") and pathlib.Path(value["worktree"]).resolve() == resolved:
             atomic_file.atomic_write(ci_fix_marker(record), "")
             return record
     return None
@@ -310,13 +313,16 @@ def _keyed_locked(name: str) -> Generator[None]:
 
 
 def save(path: pathlib.Path, record: dict[str, typing.Any]) -> None:
+    lane_prepare_outputs.compact(record)
     atomic_file.atomic_write(path, json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def git(repo: pathlib.Path, *argv: str) -> str:
     result = git_command.run(list(argv), repo, capture_output=True, text=True, check=False, timeout=TIMEOUT)
     if result.returncode:
-        raise ValueError(f"git {argv[0]}が終了{result.returncode}: {result.stderr.strip()}")
+        name = argv[2] if argv[0] == "-c" else argv[0]
+        # `git merge`などは、失敗の理由を標準出力だけに書くことがある。  # pyfltr: allow-comment
+        raise ValueError(f"git {name}が終了{result.returncode}: {result.stderr.strip() or result.stdout.strip()}")
     return result.stdout.strip()
 
 
@@ -356,6 +362,18 @@ def path_absent(path: pathlib.Path) -> bool:
     except FileNotFoundError:
         return True
     return False
+
+
+def require_worktree(record: dict[str, typing.Any]) -> pathlib.Path:
+    """レーンの作業ツリーのパスを返し、実体が無ければ作り直す操作を示して止める。  pyfltr: allow-comment"""
+    worktree = pathlib.Path(record["worktree"])
+    if path_absent(worktree):
+        raise ActionableError(
+            f"レーンの作業ツリーが無い: {worktree}",
+            next_action="レーンを作った時と同じ引数で`atk lane create`を実行し、commit済みの成果から作業ツリーを作り直す。"
+            f"その後に同じ引数で再実行する（割当識別子は{record['lane']}）",
+        )
+    return worktree
 
 
 def repository_gone(record: dict[str, typing.Any]) -> bool:
@@ -700,7 +718,7 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
     今の採否が確定したWI、返却の後に着手し直していないinboxのWI、返却の後に別の場所が着手したWIを数える。
 
     統合入力で採否を省いたWIを後から採否したり、成果を残さずに返したりしたレーンを、強制なしで回収できるようにする。
-    状態・着手の時刻を読めないWIは処置済みに数えず、回収を保持させる。 pyfltr: allow-comment
+    状態か着手の履歴を読めないWIは処置済みに数えず、回収を保持させる。 pyfltr: allow-comment
     """
     notes = private_notes.default_private_notes()
     returned = _returned_at(record)
@@ -717,11 +735,9 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
             settled.add(name)
         elif state == "inbox" and name in returned and path is not None:
             inbox.append(path)
-    starts = _lease.last_start_times(notes, inbox) if inbox else {}
-    for path in inbox:
-        started = starts.get(path.name)
-        if started is not None and started.timestamp() <= returned[path.name]:
-            settled.add(path.name)
+    starts = _lease.starts_since(notes, min(returned[path.name] for path in inbox)) if inbox else None
+    if starts is not None:
+        settled.update(path.name for path in inbox if starts.get(path.name, 0.0) <= returned[path.name])
     return settled
 
 
@@ -878,15 +894,6 @@ def positive_timeout(value: str) -> float:
     return seconds
 
 
-def record_summary(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    if not isinstance(outputs := record.get("prepare_outputs"), dict):
-        return record
-    # 依存ツリーの全ファイルをCLIへ出さず、詳細はrecord_pathの原本に残す。  # pyfltr: allow-comment
-    entries = outputs.get("entries")
-    summary = {"roots": outputs.get("roots", []), "entry_count": len(entries) if isinstance(entries, dict) else 0}
-    return {**record, "prepare_outputs": summary}
-
-
 def list_resources() -> dict[str, typing.Any]:
     root = lanes_root()
     records: list[dict[str, typing.Any]] = []
@@ -899,7 +906,8 @@ def list_resources() -> dict[str, typing.Any]:
                 value = json.loads(path.read_text(encoding="utf-8"))
                 if not isinstance(value, dict):
                     raise ValueError(Check.MISTAKE.explain("登録はJSON objectである必要がある"))
-                records.append({"record_path": str(path), "record": record_summary(value)})
+                lane_prepare_outputs.compact(value)
+                records.append({"record_path": str(path), "record": value})
             except FileNotFoundError:
                 continue
             except (OSError, UnicodeError, ValueError) as error:

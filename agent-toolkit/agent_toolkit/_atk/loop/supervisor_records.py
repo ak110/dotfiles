@@ -244,6 +244,13 @@ def launch_releases(launch: Launch, engines: Iterable[str], now: float, wait: fl
     return {engine: min(values, default=now + wait) for engine, values in times.items()}
 
 
+def claude_launch_limit(launch: Launch) -> str | None:
+    """起動が断られたClaudeの枠の種類を返す。候補により違うか、種類の分からない理由があればNone。  pyfltr: allow-comment"""
+    reasons = {item.reason for item in _launch_exclusions(launch) if item.engine == "claude" and item.quota}
+    status, _, kind = reasons.pop().partition(":") if len(reasons) == 1 else ("", "", "")
+    return kind if status == "429" and kind not in ("", "rate_limit") else None
+
+
 class WakeResult(enum.StrEnum):
     ACCEPTED = "accepted"
     RETRY = "not_delivered_retry"
@@ -262,6 +269,8 @@ class CommandResult:
     merge_wait: MergeWaitObservation | None = None
     neglect: NeglectObservation | None = None
     queue_counts: dict[str, int | None] | None = None
+    subject: str | None = None
+    """渡す理由と対象を表す値。前に渡した時と同じ間は、見直しの期限まで渡さない。`None`は毎回渡す。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -356,6 +365,10 @@ class Operations(Protocol):
 
     def quota_pressed(self, now: float) -> bool:
         """Claudeの週次枠が、新規の起動を止めているか、リセット前に尽きる見込みか。  pyfltr: allow-comment"""
+        ...
+
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
+        """`since`に拒否されたClaudeの利用枠が、解除予定より前に回復したか。  pyfltr: allow-comment"""
         ...
 
     def publishing_place(self) -> bool:
@@ -641,6 +654,12 @@ class State:
 
     期限は拒否された接続のどれかが回復しうる最も早い時刻（解除予定、取れなければ`USAGE_LIMIT_WAIT_SECONDS`後）。
     """
+    claude_rejection: dict[str, Any] | None = None
+    """Claudeを待つ間（`claude_wait_until`）の、回復を確かめる起点の時刻（`at`）と、分かれば枠の種類（`limit_type`）。
+
+    `at`より後の観測だけを回復の根拠にする。
+    pyfltr: allow-comment
+    """
     exhaustion: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     rejected_payg: dict[str, float] = dataclasses.field(default_factory=dict)
     """`rejected_engines`のうち従量課金の接続も使えなかったengineと、従量課金も外しておく期限。  pyfltr: allow-comment"""
@@ -686,6 +705,8 @@ class State:
     """
     periodic_runs: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     """動かしている定期の仕事のコマンド。実行のID、開始と前回の実施の時刻、やり直しかを持つ。  pyfltr: allow-comment"""
+    periodic_handed: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    """定期の仕事ごとに、最後に渡すと決めた結果の理由と対象（`subject`）と時刻（`at`）。  pyfltr: allow-comment"""
     merge_wait: MergeWaitHistory | None = None
     """定期のキュー再判定で連続観測した、未割当のマージ用AWIの履歴。  pyfltr: allow-comment"""
     neglect: NeglectHistory | None = None
@@ -768,6 +789,11 @@ class State:
         return {item for attempt in self.wake_attempts.values() for item in attempt["items"]}
 
 
+def claude_wait_until(state: State) -> float:
+    """Claudeを候補から外しているか、止まった会話の解除を待つ期限。待っていなければ過去の時刻か0。  pyfltr: allow-comment"""
+    return max(state.rejected_engines.get("claude", 0.0), state.usage_limit_until or 0.0)
+
+
 def load(directory: pathlib.Path) -> State:
     """保存済みの状態。記録がない時だけ新しく作り、読めない時は`OSError`を送出する。  pyfltr: allow-comment
 
@@ -782,7 +808,11 @@ def load(directory: pathlib.Path) -> State:
     if broken:
         kept = directory / f"state.broken-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}.json"
         (directory / state_file.NAME).replace(kept)
-        print(f"スーパーバイザーの状態の内容が壊れているため、{kept}へ残して作り直した", file=sys.stderr, flush=True)
+        print(
+            f"ERROR process-loop: スーパーバイザーの状態の内容が壊れているため、{kept}へ残して作り直した",
+            file=sys.stderr,
+            flush=True,
+        )
     if raw is None or broken:
         return State(supervisor_id=str(uuid.uuid4()))
     fields = {field.name for field in dataclasses.fields(State)}

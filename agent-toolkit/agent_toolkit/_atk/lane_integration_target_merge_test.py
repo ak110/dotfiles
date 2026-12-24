@@ -13,7 +13,7 @@ def _prepare(
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(str(record["worktree"]))
-    (worktree / "shared.txt").write_text("レーンの成果\n", encoding="utf-8")
+    (worktree / "共有.txt").write_text("レーンの成果\n", encoding="utf-8")
     approved = git_repository.commit_all(worktree, "レーンの成果")
     (repo / shared).write_text("統合先の変更\n", encoding="utf-8")
     git_repository.commit_all(repo, "統合先の変更")
@@ -34,11 +34,11 @@ def test_merged_head_after_approval_integrates_without_new_approval(
 def test_conflict_resolution_resumes_with_resolved_head(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, worktree, record, approved = _prepare(tmp_path, monkeypatch, capsys, shared="shared.txt")
+    repo, worktree, record, approved = _prepare(tmp_path, monkeypatch, capsys, shared="共有.txt")
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, approved))
-    assert code != 0, stderr
-    (worktree / "shared.txt").write_text("レーンの成果\n統合先の変更\n", encoding="utf-8")
-    git_repository.run_git(worktree, "add", "shared.txt")
+    assert code == 2 and "競合した: 共有.txt" in stderr and "--restart-review" in stderr, stderr
+    (worktree / "共有.txt").write_text("レーンの成果\n統合先の変更\n", encoding="utf-8")
+    git_repository.run_git(worktree, "add", "共有.txt")
     git_repository.run_git(worktree, "commit", "--no-edit")
     resolved = git_repository.git_output(worktree, "rev-parse", "HEAD")
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, approved))

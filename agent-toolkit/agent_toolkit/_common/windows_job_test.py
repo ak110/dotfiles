@@ -1,5 +1,7 @@
 """Windows実APIで、列挙を使わない所属回収と明示離脱を検証する。"""
 
+import ctypes
+import os
 import pathlib
 import subprocess
 import sys
@@ -8,7 +10,7 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._common import windows_job
+from agent_toolkit._common import plugin_environment, windows_job
 from agent_toolkit._common.windows_job import CREATE_SUSPENDED, WindowsJob, start_owned_process
 from agent_toolkit._testing import helpers, late_descendant
 
@@ -110,51 +112,101 @@ def test_job_rejects_mismatched_handle_and_leaves_unrelated_process_alive(tmp_pa
             root.wait()
 
 
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="離脱を許さないWindows Jobの拒否を実APIで確かめる")
+def test_processes_start_inside_a_job_that_refuses_breakaway(tmp_path: pathlib.Path) -> None:
+    log, output = tmp_path / "log", tmp_path / "out"
+    source = (
+        "import subprocess, sys, time\n"
+        "from agent_toolkit._common import windows_job\n"
+        "command = [sys.executable, '-c', 'print(\"started\")']\n"
+        f"with open({str(output)!r}, 'wb') as out, open({str(log)!r}, 'wb') as err:\n"
+        "    process = windows_job.start_independent_process(command, windows=True, stdout=out, stderr=err)\n"
+        "child, left = windows_job.start_detached_process(command, windows=True)\n"
+        "assert child.wait() == 0 and not left\n"
+        "while process.poll() is None: time.sleep(0.01)\n"
+    )
+    with WindowsJob() as job:
+        limits = windows_job._ExtendedLimits()  # noqa: SLF001
+        limits.basic.flags = 0x00002000
+        assert job._kernel.SetInformationJobObject(  # noqa: SLF001
+            job._handle,  # noqa: SLF001
+            9,
+            ctypes.byref(limits),
+            ctypes.sizeof(limits),
+        )
+        # venvのpython.exeが作るJobは子を自動で離脱させるため、拒否が起きる元のPythonで始める。  # pyfltr: allow-comment
+        # 時間上限なし: 所属する子の終了を待つだけで終わる。  # pyfltr: allow-comment
+        environment = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, sys.path))}
+        root = start_owned_process([str(plugin_environment.base_python()), "-c", source], job=job, env=environment)
+        assert root.wait() == 0
+    assert output.read_text(encoding="utf-8").strip() == "started"
+    assert "離脱を許可していない" in log.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("starter", [windows_job.start_detached_process, windows_job.start_independent_process])
 @pytest.mark.parametrize(
-    ("windows", "breakaway", "flags"), [(False, True, 0), (True, True, 0x09000200), (True, False, 0x08000200)]
+    ("windows", "refused", "flags"),
+    [(False, 0, [0]), (True, 0, [0x09000200]), (True, 1, [0x09000200, 0x08000200]), (True, 2, [0x09000200, 0x08000200])],
 )
-def test_independent_process_and_its_intermediary_leave_the_console_group_and_job(
-    monkeypatch: pytest.MonkeyPatch, windows: bool, breakaway: bool, flags: int
+def test_detached_process_stays_in_the_job_only_when_it_refuses_breakaway(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, starter: Any, windows: bool, refused: int, flags: list[int]
 ) -> None:
     """期待する値はWin32のフラグの和とする。  pyfltr: allow-comment
 
     CREATE_NO_WINDOW=0x08000000、CREATE_NEW_PROCESS_GROUP=0x200、CREATE_BREAKAWAY_FROM_JOB=0x01000000。
     """
-    calls: list[tuple[list[str], dict[str, Any]]] = []
+    independent = starter is windows_job.start_independent_process
+    calls: list[dict[str, Any]] = []
+    commands: list[list[str]] = []
+    real_popen = subprocess.Popen
 
     def popen(command: list[str], **options: Any) -> Any:
-        calls.append((command, options))
-        raise PermissionError
+        calls.append(options)
+        commands.append(command)
+        if len(calls) <= refused:
+            raise PermissionError
+        return real_popen([sys.executable, "-c", "print(1)"], stdout=options["stdout"])
 
     monkeypatch.setattr(windows_job.subprocess, "Popen", popen)
-    with pytest.raises(PermissionError):
-        windows_job.start_independent_process(
-            ["tool"], windows=windows, breakaway=breakaway, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        )
-    ((command, options),) = calls
-    assert (options["creationflags"], options["start_new_session"]) == (flags, not windows)
-    assert command[-3:] == ["0", str(flags), "tool"]
+    log = tmp_path / "log"
+    with log.open("wb") as stderr:
+        options = {"stdout": subprocess.DEVNULL, "stderr": stderr} if independent else {}
+        if refused == 2:
+            with pytest.raises(PermissionError):
+                starter(["tool"], windows=windows, **options)
+        else:
+            started = starter(["tool"], windows=windows, **options)
+            if not independent:
+                assert started[0].wait() == 0
+                assert started[1] is not (refused == 1)
+    assert [call["creationflags"] for call in calls] == flags
+    assert all(call["start_new_session"] is not windows for call in calls)
+    if independent:
+        assert [command[-2:] for command in commands] == [[str(value), "tool"] for value in flags]
+        assert ("離脱を許可していない" in log.read_text(encoding="utf-8")) is (refused == 1)
 
 
 @pytest.mark.windows
-def test_independent_process_reports_its_output_exit_code_and_launch_failure(tmp_path: pathlib.Path) -> None:
+def test_independent_process_keeps_its_output_and_reports_its_end_and_launch_failure(tmp_path: pathlib.Path) -> None:
     script = "import os, sys; print(os.getcwd(), sys.argv[1]); print('err', file=sys.stderr); sys.exit(3)"
 
-    def start(command: list[str], watch: float) -> windows_job.IndependentProcess:
+    def start(command: list[str]) -> windows_job.IndependentProcess:
         with (tmp_path / "out").open("wb") as out, (tmp_path / "err").open("wb") as err:
             return windows_job.start_independent_process(
-                command, windows=sys.platform == "win32", cwd=tmp_path, stdout=out, stderr=err, watch=watch
+                command, windows=sys.platform == "win32", cwd=tmp_path, stdout=out, stderr=err
             )
 
-    ended = start([sys.executable, "-X", "utf8", "-c", script, '依頼 "文"\n2行目'], 30)
-    assert (ended.returncode, ended.poll()) == (3, 3)
+    ended = start([sys.executable, "-X", "utf8", "-c", script, '依頼 "文"\n2行目'])
+    while ended.poll() is None:
+        time.sleep(0.02)
     assert (tmp_path / "out").read_text(encoding="utf-8").split(" ", 1)[1] == '依頼 "文"\n2行目\n'
     assert (tmp_path / "err").read_text(encoding="utf-8") == "err\n"
     release = tmp_path / "held.release"
-    held = start([sys.executable, "-c", late_descendant.held_source(release)], 0.1)
-    assert (held.returncode, held.poll()) == (None, None)
+    held = start([sys.executable, "-c", late_descendant.held_source(release)])
+    assert held.poll() is None
     release.touch()
     while held.poll() is None:
         time.sleep(0.02)
     with pytest.raises(FileNotFoundError):
-        start([str(tmp_path / "missing")], 0)
+        start([str(tmp_path / "missing")])

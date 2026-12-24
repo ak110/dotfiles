@@ -92,14 +92,14 @@ def run_due() -> int:
             _refresh_reset(now)
         except (OSError, ValueError, StopIteration, subprocess.SubprocessError) as error:
             weekly_account.warn_reset_unavailable(error)
-            return 0
+            return 1
         if weekly_schedule.latest_scheduled_slot(datetime.datetime.fromtimestamp(now, datetime.UTC)) is None:
-            outcome.report_warning(
-                "Claudeの週間上限のリセット時刻を確認できないため、週次の自動起動を見送った",
-                next_action="`atk config usage --refresh`でClaudeの週間利用枠を取得してください",
-            )
-            return 0
+            weekly_account.skip("Claudeの週間上限のリセット時刻を確認できない")
+            return 1
     due = [work for work in enabled if run_skill_batch.weekly_auto_start_due(work, now=now)]
+    # 起動する作業がある時は、起動の直前の確認も通ってから見送りの終わりとする。  # pyfltr: allow-comment
+    if enabled and not due and not session_review.consultation_open():
+        weekly_account.end_skips()
     if not due:
         outcome.report_success("起動する週次の作業は無い（最新の回は完了済みか、このホストで無効）")
         return 0
@@ -175,7 +175,7 @@ def windows_register_script(atk: pathlib.Path) -> str:
         f"$action = New-ScheduledTaskAction -Execute {_powershell_quote(str(atk))} -Argument 'weekly run'\n"
         "$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) "
         "-RepetitionInterval (New-TimeSpan -Minutes 15)\n"
-        "$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable "
+        "$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries "
         f"-ExecutionTimeLimit (New-TimeSpan -Hours {RUN_LIMIT_HOURS})\n"
         f"Register-ScheduledTask -TaskName {_powershell_quote(TASK_NAME)} -Action $action -Trigger $trigger "
         "-Settings $settings -Force | Out-Null\n"

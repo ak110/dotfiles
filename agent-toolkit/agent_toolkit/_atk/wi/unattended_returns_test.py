@@ -1,9 +1,8 @@
 """処理中から戻ったまま次の一手がないAWIの警告が、2つの選定のコマンドで出ることを確かめる。  pyfltr: allow-comment"""
 
+import datetime
 import json
 import pathlib
-import types
-import typing
 from collections.abc import Callable
 
 import pytest
@@ -12,13 +11,13 @@ import yaml
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_claims, lane_records
 from agent_toolkit._atk.loop import cli, runner
-from agent_toolkit._atk.wi import lease
-from agent_toolkit._atk.wi.mutations import transitions
+from agent_toolkit._atk.wi import frontmatter, lease
 from agent_toolkit._common import delegated_session, private_notes
+from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import git_repository, wi_entry_files
 
 _REPO = "github.com/test/selection"
-_ASSIGNED, _URGENT, _NORMAL, _COOLDOWN, _MERGE = [f"20261023-100000-{index:03d}.md" for index in range(1, 6)]
+_ASSIGNED, _URGENT, _NORMAL, _MERGE = [f"20261023-100000-{index:03d}.md" for index in range(1, 5)]
 _NOTICE = "次の一手も待ちもない未割当WIがある: "
 
 type Flagged = Callable[[], set[str]]
@@ -78,61 +77,124 @@ def _warned(capsys: pytest.CaptureFixture[str], argv: list[str]) -> set[str]:
     return set(lines[0].partition(_NOTICE)[2].split("、")) if lines else set()
 
 
-_STEP = "- 次の一手: 再表示の短縮をやめHTMLを再利用する案を試す。判定: 初回7組の所要が非悪化。担当: 次のレーン。契機: 次の選定"
+def _atk(*argv: str) -> None:
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", *argv, f"--target-repo={_REPO}"])
+    assert result.value.code == 0
 
 
-def _transition(notes: pathlib.Path, name: str, subject: str, *, body: str = "", **metadata: object) -> None:
+def _text(notes: pathlib.Path, name: str) -> str:
+    return wi_entry_files.entry_path(notes, name).read_text(encoding="utf-8")
+
+
+def _rewrite(notes: pathlib.Path, name: str, **metadata: object) -> None:
     path = wi_entry_files.entry_path(notes, name)
-    text = path.read_text(encoding="utf-8")
-    meta = yaml.safe_load(text.split("---\n")[1])
-    meta.update(metadata)
-    path.write_text("---\n" + yaml.safe_dump(meta) + "---\n\n# 対象\n" + body, encoding="utf-8")
-    git_repository.commit_all(notes, subject)
+    parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert parsed is not None
+    path.write_text(frontmatter.serialize_frontmatter({**parsed[0], **metadata}, parsed[1]), encoding="utf-8")
+    git_repository.commit_all(notes, "記録を足す")
 
 
-def _cycle(notes: pathlib.Path, name: str, returned: str, *, body: str = "", **metadata: object) -> None:
-    _transition(notes, name, transitions._transition_commit_message("start-processing", 1, None), body=body, state="processing")
-    _transition(notes, name, returned, body=body, state="inbox", **metadata)
-
-
-def _release_subject(*actions: lease.Action) -> str:
-    changes = [types.SimpleNamespace(verdict=types.SimpleNamespace(action=action)) for action in actions]
-    return lease._commit_message(typing.cast("list[lease.Change]", changes))
-
-
-def test_returned_wi_without_next_step_is_flagged_until_recorded(notes: pathlib.Path, flagged: Flagged) -> None:
-    returned = transitions._transition_commit_message("return-to-inbox", 1, None)
-    _cycle(notes, _URGENT, returned, body="\n## 処理結果\n\n- 設計案Aは不成立\n")
-    _cycle(notes, _NORMAL, _release_subject(lease.Action.RELEASE, lease.Action.UPDATE))
-
-    assert flagged() == {_URGENT, _NORMAL}
-
-    incomplete = "\n## 処理結果\n\n- 設計案Aは不成立\n- 次の一手: 別案を試す\n"
-    _transition(notes, _URGENT, "chore: edit wi item", body=incomplete)
-    _transition(notes, _NORMAL, "chore: edit wi item", body=f"\n## 処理結果\n\n{_STEP}\n")
+def test_return_keeps_the_next_step_and_flags_only_missing_ones(
+    notes: pathlib.Path, flagged: Flagged, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _atk("start-processing", _URGENT, _NORMAL)
+    capsys.readouterr()
+    _atk("return-to-inbox", _URGENT)
+    warned = capsys.readouterr().err
+    assert _URGENT in warned
+    assert "--next-step" in warned
+    _atk("return-to-inbox", _NORMAL, "--next-step=案Aは不成立。次は案Bを試す")
+    assert _NORMAL not in capsys.readouterr().err
+    assert "next_step: 案Aは不成立。次は案Bを試す" in _text(notes, _NORMAL)
     assert flagged() == {_URGENT}
 
-
-def test_next_step_written_before_the_return_counts_but_an_older_cycle_does_not(notes: pathlib.Path, flagged: Flagged) -> None:
-    returned = transitions._transition_commit_message("return-to-inbox", 1, None)
-    body = f"\n## 処理結果\n\n{_STEP}\n"
-    _transition(notes, _URGENT, transitions._transition_commit_message("start-processing", 1, None), state="processing")
-    _transition(notes, _URGENT, "chore: edit wi item", body=body)
-    _transition(notes, _URGENT, returned, body=body, state="inbox")
+    _atk("start-processing", _URGENT)
+    _atk("return-to-inbox", _URGENT, "--next-step=原因を切り分ける")
     assert flagged() == set()
 
-    _cycle(notes, _URGENT, returned, body=body)
+    _atk("start-processing", _NORMAL)
+    _atk("return-to-inbox", _NORMAL)
+    assert "案Aは不成立。次は案Bを試す" in _text(notes, _NORMAL)
+    assert flagged() == {_NORMAL}
+
+    _atk("start-processing", _NORMAL)
+    _atk("adopt", _NORMAL, "--note=済み")
+    assert "next_step" not in _text(notes, _NORMAL)
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"observation": {"resume": "observe"}},
+        {"cooldown_until": "2999-01-01T00:00:00+00:00", "cooldown_reason": "回復時刻"},
+        {"depends_on": [_ASSIGNED]},
+        {"merge_branch": "proposal"},
+    ],
+    ids=["observation", "deadline", "dependency", "merge"],
+)
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_recorded_continuation_is_not_flagged(
+    notes: pathlib.Path, flagged: Flagged, metadata: dict[str, object], when: str
+) -> None:
+    _write(notes, _MERGE, state="adopted")
+    git_repository.commit_all(notes, "依存先")
+    _atk("start-processing", _URGENT)
+    if when == "before":
+        _rewrite(notes, _URGENT, **metadata)
+    _atk("return-to-inbox", _URGENT)
+    if when == "after":
+        assert flagged() == {_URGENT}
+        _rewrite(notes, _URGENT, **metadata)
+    assert flagged() == set()
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"cooldown_until": "2000-01-01T00:00:00+00:00", "cooldown_reason": "回復時刻"},
+        {"depends_on": [_MERGE]},
+        {"next_step": "前の回の案"},
+    ],
+    ids=["deadline", "dependency", "next-step"],
+)
+def test_finished_wait_does_not_count_as_a_next_step(
+    notes: pathlib.Path, flagged: Flagged, metadata: dict[str, object]
+) -> None:
+    _write(notes, _MERGE, state="adopted")
+    _rewrite(notes, _URGENT, **metadata)
+    _atk("start-processing", _URGENT)
+    _atk("return-to-inbox", _URGENT)
     assert flagged() == {_URGENT}
 
 
-def test_external_wait_and_unrelated_release_are_not_flagged(notes: pathlib.Path, flagged: Flagged) -> None:
-    returned = transitions._transition_commit_message("return-to-inbox", 1, None)
-    _cycle(notes, _URGENT, returned, cooldown_until="2000-01-01T00:00:00+00:00", cooldown_recheck=1)
-    _transition(notes, _NORMAL, transitions._transition_commit_message("start-processing", 1, None), state="processing")
-    _transition(notes, _NORMAL, _release_subject(lease.Action.RELEASE, lease.Action.UPDATE))
-    _transition(notes, _NORMAL, returned, state="inbox", depends_on=[_ASSIGNED])
-    _transition(notes, _NORMAL, "chore: edit wi item", depends_on=[])
-    assert flagged() == {_NORMAL}
+def test_dependency_kept_at_the_return_is_not_flagged_after_it_ends(notes: pathlib.Path, flagged: Flagged) -> None:
+    _atk("start-processing", _URGENT)
+    _rewrite(notes, _URGENT, depends_on=[_ASSIGNED])
+    _atk("return-to-inbox", _URGENT)
+    _rewrite(notes, _ASSIGNED, state="adopted")
+    assert flagged() == set()
+
+
+def test_release_of_an_ended_owner_is_flagged_unless_it_waits(notes: pathlib.Path, flagged: Flagged) -> None:
+    now = datetime.datetime(2026, 12, 5, tzinfo=datetime.UTC)
+    process = ProcessIdentity(4242, 1000.0)
+    owner = lease.Owner("a" * 32, lease.host_name(), lease.Kind.CONVERSATION, "ended", process, now)
+    records: dict[str, dict[str, object]] = {_URGENT: {}, _NORMAL: {"depends_on": [_ASSIGNED]}}
+    for name, metadata in records.items():
+        _rewrite(notes, name, state="processing", owner=owner.to_frontmatter(), **metadata)
+    observer = lease.Observer(lease.host_name(), frozenset(), lambda _session: "missing", alive=lambda _process: False)
+    result = lease.reconcile(notes, now=now, observer=observer)
+    assert result is not None and len(result.released) == 2
+    assert flagged() == {_URGENT}
+
+
+def test_reopened_finished_wi_is_not_a_return_from_processing(notes: pathlib.Path, flagged: Flagged) -> None:
+    assert notes.is_dir()
+    _atk("start-processing", _URGENT)
+    _atk("adopt", _URGENT, "--note=済み")
+    _atk("return-to-inbox", _URGENT, "--state=adopted")
+    assert flagged() == set()
 
 
 def test_unassigned_wi_is_flagged_only_after_its_delegate_took_over(
@@ -159,6 +221,9 @@ def test_unassigned_wi_is_flagged_only_after_its_delegate_took_over(
     assert lane_claims.release([_URGENT, _NORMAL], callers) == [_URGENT, _NORMAL]
 
     assert flagged() == {_NORMAL}
+    assert lane_claims.claim([_NORMAL], callers).started == (_NORMAL,)
+    assert lane_claims.release([_NORMAL], callers) == [_NORMAL]
+    assert flagged() == {_NORMAL}
 
 
 def test_process_loop_candidates_warn_until_the_wi_is_assigned(
@@ -171,7 +236,8 @@ def test_process_loop_candidates_warn_until_the_wi_is_assigned(
     monkeypatch.setattr(cli, "_own_session", lambda: "first")
     argv = ["wi", "process-loop", "candidates"]
     assert _warned(capsys, argv) == set()
-    _cycle(notes, _URGENT, _release_subject(lease.Action.RELEASE))
+    _atk("start-processing", _URGENT)
+    _atk("return-to-inbox", _URGENT)
     assert _warned(capsys, argv) == {_URGENT}
 
     record = {"lane": "lane-01", "ready": True, "wis": [_URGENT], "base_branch": "main"}
@@ -181,21 +247,3 @@ def test_process_loop_candidates_warn_until_the_wi_is_assigned(
         lambda: {"records": [{"record_path": str(tmp_path / "lane-01.json"), "record": record}], "errors": []},
     )
     assert _warned(capsys, argv) == set()
-
-
-def test_wis_that_cannot_start_now_are_not_flagged(notes: pathlib.Path, flagged: Flagged) -> None:
-    returned = transitions._transition_commit_message("return-to-inbox", 1, None)
-    _write(notes, _COOLDOWN)
-    _write(notes, _MERGE, source="implement", merge_branch="proposal")
-    git_repository.commit_all(notes, "候補を足す")
-    _cycle(notes, _COOLDOWN, returned)
-    _transition(notes, _COOLDOWN, "chore: edit wi item", cooldown_until="2099-01-01T00:00:00+00:00")
-    _cycle(notes, _MERGE, returned)
-    assert flagged() == set()
-
-
-def test_reopened_finished_wi_is_not_a_return_from_processing(notes: pathlib.Path, flagged: Flagged) -> None:
-    _transition(notes, _URGENT, transitions._transition_commit_message("start-processing", 1, None), state="processing")
-    _transition(notes, _URGENT, transitions._transition_commit_message("adopt", 1, None), state="adopted")
-    _transition(notes, _URGENT, transitions._transition_commit_message("return-to-inbox", 1, None), state="inbox")
-    assert flagged() == set()

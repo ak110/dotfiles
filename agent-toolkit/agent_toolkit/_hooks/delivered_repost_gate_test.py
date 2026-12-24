@@ -255,6 +255,9 @@ def test_pretooluse_notifies_once_per_conversation(
         assert body not in context
 
 
+_KEPT = [{**_SEND, "uuid": "send"}, {**_result(error=True), "uuid": "result"}]
+
+
 @pytest.mark.parametrize(
     ("prefix", "response", "extra", "expected"),
     [
@@ -271,6 +274,12 @@ def test_pretooluse_notifies_once_per_conversation(
         ([_SEND, _result(error=True), _HUMAN], _text("Now …"), {}, True),
         ([_SEND, _result(error=True), _TASK_NOTIFICATION], _text("Now …"), {}, True),
         ([_SEND, _result(error=True), *_COMPACT], _text("Now …"), {}, True),
+        (
+            [*_KEPT, *_COMPACT, *({**entry, "uuid": f"copy-{entry['uuid']}", "copyOf": entry["uuid"]} for entry in _KEPT)],
+            _text("Now …"),
+            {},
+            True,
+        ),
         ([], _text("Now …"), {"tool_use_id": "missing"}, False),
         ([], _text("Now …"), {"tool_use_id": "repl_tool"}, False),
     ],

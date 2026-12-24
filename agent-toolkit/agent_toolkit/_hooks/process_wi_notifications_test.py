@@ -50,6 +50,14 @@ def _record_start(notes: pathlib.Path) -> None:
     )
 
 
+def _receive_answer(session: str) -> str:
+    notice = uwi_completion.build_notice(session)
+    if notice is None:
+        return ""
+    uwi_completion.finish_notice(session, notice.receipt)
+    return notice.text
+
+
 def _direct_notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, session: str) -> pathlib.Path:
     notes = git_repository.init_repository(tmp_path / "notes")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
@@ -76,7 +84,7 @@ def test_process_wi_notifies_new_processable_work_once(
     _save(notes, 2, uwi=True, answer="回答\n")
     _save(notes, 3, uwi=True, answer="別ホストからの回答\n")
     _commit(notes)
-    assert answered_elsewhere in (uwi_completion.build_notice(_SENDER) or "")
+    assert answered_elsewhere in _receive_answer(_SENDER)
     payload = json.dumps({"session_id": _SESSION, "tool_name": "Read", "tool_input": {}, "tool_response": "取得した本文"})
     assert posttooluse.main(payload) == 0
     rendered = capsys.readouterr().out
@@ -139,12 +147,12 @@ def test_circuit_rechecks_suppressed_answer_without_scanning_queue(
         assert notice is not None and answered in notice.text.body and "題名1" in notice.text.body
         process_wi_notifications.finish_notice(_SESSION, notice.receipt)
     elif sender_action == "receive":
-        assert answered in (uwi_completion.build_notice(_SENDER) or "")
+        assert answered in _receive_answer(_SENDER)
         assert process_wi_notifications.build_notice(_SESSION) is None
     else:
 
         def exit_after_receiving() -> frozenset[str]:
-            assert answered in (uwi_completion.build_notice(_SENDER) or "")
+            assert answered in _receive_answer(_SENDER)
             return frozenset()
 
         monkeypatch.setattr(process_wi_notifications.session_activity, "living_root_session_ids", exit_after_receiving)

@@ -18,11 +18,9 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
-    _RESUME_WAIT_TIMEOUT,
     _await_state,
     _codex_parent_with_child,
     _complete_codex_turn_with_child,
-    _wait_with_timeout,
 )
 from agent_toolkit._testing.agents_server_resume_support import _isolate_session_registry as _isolate_session_registry
 from agent_toolkit._testing.agents_server_support import install_backend
@@ -125,7 +123,7 @@ async def test_codex_child_session_holds_result_until_single_auto_resume(
 
         monkeypatch.setattr(backend, "send_message", resume)
         session_registry.publish(child_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
-        result = await _wait_with_timeout(manager, 5)
+        result = await manager_conversation.wait(manager)
         assert result["status"] == "completed"
         assert result["agent_message"] == "AUTO_RESUME_COMPLETED"
         assert session.turn_seq == 2
@@ -250,7 +248,7 @@ async def test_codex_auto_resume_failure_reports_unobserved_child(
         await _complete_codex_turn_with_child(backend, session, child_session_id)
         monkeypatch.setattr(backend, "send_message", AsyncMock(side_effect=RuntimeError("resume unavailable")))
         session_registry.publish(child_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
-        result = await _wait_with_timeout(manager, 5)
+        result = await manager_conversation.wait(manager)
         assert result["status"] == "failed"
         assert result["error"]["unobservedSessions"] == [child_session_id]
         assert "resume unavailable" in result["error"]["message"]
@@ -275,11 +273,11 @@ async def test_codex_live_child_survives_notification_deadline(monkeypatch: pyte
 
         send_message = AsyncMock(side_effect=resume_and_complete)
         monkeypatch.setattr(backend, "send_message", send_message)
-        assert (await _wait_with_timeout(manager, 0))["status"] == "running"
+        assert (await manager_conversation.wait(manager, once=True))["status"] == "running"
         assert session.awaiting_auto_resume
         send_message.assert_not_awaited()
         session_registry.publish(child_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
-        result = await _wait_with_timeout(manager, 5)
+        result = await manager_conversation.wait(manager)
         assert result["status"] == "completed"
         assert result["agent_message"] == "子の成果を反映した最終結果"
         assert "error" not in result
@@ -356,7 +354,7 @@ async def test_send_message_preserves_child_wait_until_completion(
             assert session.awaiting_auto_resume
         if completion_order == "after":
             session_registry.publish(child, state=session_registry.PublicationState.RESULT_COMPLETED)
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         await _await_state(lambda: client.turns == 3)
         await backend._handle_notification(
             {
@@ -375,5 +373,5 @@ async def test_send_message_preserves_child_wait_until_completion(
         assert result["agent_message"] == "状態: completed\n結果: 子の結果を確認した"
         assert "error" not in result, result
         assert client.turns == 3
-        assert "agent_message" not in await _wait_with_timeout(manager, 0)
+        assert "agent_message" not in await manager_conversation.wait(manager, once=True)
         assert session.result_delivered

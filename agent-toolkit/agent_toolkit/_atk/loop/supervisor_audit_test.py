@@ -204,6 +204,23 @@ def test_a_late_auditor_from_an_abandoned_launch_is_discarded(tmp_path: pathlib.
     assert "worker-a" in ops.sent[-1][1]
 
 
+def test_an_auditor_starting_after_a_long_queue_audits_with_the_full_time_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _orchestrator = _started(tmp_path, ops)
+    ops.launch_results["audit:0"] = "pending"
+    requested = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
+    waited = 3 * supervisor_records.LAUNCH_TIMEOUT_SECONDS
+    for offset in range(0, waited, 300):
+        supervisor.step(requested + offset, "gen-1")
+    assert not supervisor.state.audit_failure_count and not supervisor.state.audit_abandoned
+
+    del ops.launch_results["audit:0"]
+    supervisor.step(requested + waited, "gen-1")
+    auditor = supervisor.state.audit_session
+    assert auditor is not None and set(_audits(ops)) == {"audit:0"}
+    supervisor.step(requested + waited + supervisor_records.AUDIT_TIMEOUT_SECONDS - 1, "gen-1")
+    assert auditor not in ops.stopped, "空きを待った時間を監査役の作業の上限に含めない"
+
+
 def test_only_the_nothing_line_itself_makes_an_audit_quiet(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
@@ -505,7 +522,9 @@ def test_pace_protection_also_extends_periodic_interval(tmp_path, ops, monkeypat
 def test_paced_requires_a_fresh_pace_block(monkeypatch, reached, stale, blocked, expected):
     observed_at = NOW - claude_quota_guard.STALE_SECONDS - 1 if stale else NOW
     window = {"observed_at": observed_at, "resets_at": NOW + 7200}
-    prediction = usage_forecast.LimitTime("reached" if reached else "exhausted", at=NOW + 3600)
+    prediction = usage_forecast.LimitTime("exhausted", at=NOW + 3600)
+    launch_admission: typing.Any = launch_admission_port.admissions()
+    block = launch_admission.Admission(("claude", "", ""), None, cause="reached" if reached else "pace")
     monkeypatch.setattr(claude_quota_guard, "observed", lambda *, now: (window, prediction))
-    monkeypatch.setattr(launch_admission_port.admissions(), "claude_new_work_block", lambda: "pace" if blocked else None)
+    monkeypatch.setattr(launch_admission, "claude_new_work_block", lambda: block if blocked else None)
     assert supervisor_audit._paced(NOW) is expected

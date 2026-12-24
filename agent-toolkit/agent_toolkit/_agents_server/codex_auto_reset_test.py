@@ -450,11 +450,9 @@ def _save_hold(window_end: float | None, *, account: str = "known") -> None:
     from agent_toolkit._common import usage_allocation
 
     store = usage_control.local_store()
-    claim = store.claim(ttl=60, earlier_check_at=time.time())
-    assert claim is not None
     hold = usage_allocation.ResetHold(account=account, window_end=window_end) if window_end is not None else None
     decision = usage_allocation.Decision(reason="fixture", next_review_at=time.time() + 600, reset_hold=hold)
-    assert store.commit(claim, decision)
+    store.commit(decision)
 
 
 @pytest.mark.parametrize(
@@ -484,8 +482,7 @@ async def test_hold_keeps_the_right_for_the_same_weekly_window(monkeypatch, case
     if case == "hold_after_observation_changed":
         store = usage_control.local_store()
         row = usage_allocation.Observation(engine="codex", account="known", observed_at=time.time())
-        assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(row,))
-        assert store.snapshot().current is None
+        limit_policies.seed(store, permissions=(), observations=(row,))
     if case == "hold_after_review_expired":
         real = time.time
         monkeypatch.setattr(time, "time", lambda: real() + 3600)

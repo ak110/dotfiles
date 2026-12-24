@@ -96,3 +96,204 @@ def test_option_arity(args: str, default: str, dest: str, tmp_path: Path, monkey
     monkeypatch.setattr(gh_content, "private_repository", lambda repo, _cwd: repo == "org/hidden")
     reason, _ = gh_content.check_posts("gh " + args.replace("DEST", dest), str(tmp_path))
     assert bool(reason) == (dest == "org/public")
+
+
+@pytest.fixture(name="public_post")
+def _public_post(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    (tmp_path / "ok.md").write_text("ok\n", encoding="utf8")
+    (tmp_path / "bad.md").write_text("Qz\n", encoding="utf8")
+    monkeypatch.setattr(gh_content, "saved_private_terms", lambda: ("qz",))
+    monkeypatch.setattr(gh_content, "default_repo", lambda _cwd: "org/public")
+    monkeypatch.setattr(gh_content, "private_repository", lambda repo, _cwd: repo == "org/hidden")
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'd=ROOT; gh pr create --title "$(head -1 $d/ok.md)" --body-file $d/NAME.md',
+        'gh pr create -t t --body "$(cat NAME.md)"',
+        'u=$(gh pr create -t t --body "$(cat NAME.md)")',
+        "cat NAME.md | gh pr create -t t -F -",
+        "gh pr create -t t -F - <<'E'\nNAME\nE",
+        "gh pr create -t t --body \"$(cat <<'E'\nNAME\nE\n)\"",
+        "cat > new.md <<'E'\nNAME\nE\ngh pr create -t t -F new.md",
+        'B=NAME; gh issue comment 1 -b "$B"',
+        "tail -n +1 NAME.md > part.md; gh pr create -t t -F part.md",
+        "gh gist create NAME.md",
+        "gh repo edit org/public --description NAME",
+        "gh label create NAME",
+        "gh gist edit 1 -a NAME.md",
+        "gh gist edit 1 -f x NAME.md",
+        "gh gist edit 1 -d NAME",
+        "cat NAME.md >> ok.md; gh pr create -t t -F ok.md",
+        "echo NAME >> new.md; gh pr create -t t -F new.md",
+        "echo NAME > new.md; echo ok >> new.md; gh pr create -t t -F new.md",
+        "{ cat NAME.md; echo ok; } > new.md; gh pr create -t t -F new.md",
+        "{ cat NAME.md; echo ok; } | gh pr create -t t -F -",
+        "tee ok.md <<'E'\nNAME\nE\ngh pr create -t t -F ok.md",
+        'gh pr create -t t -b "$(cd . && cat ok.md; cat NAME.md | head -5)"',
+        'gh pr create -t t -b "$(cat <<E\n$(cat NAME.md)\nE\n)"',
+        "gh pr create -t t -F <(cat NAME.md)",
+        "gh api graphql -f query='mutation{a}' -f body=NAME",
+        "f() { gh pr create -t t -b NAME; }; f",
+        "f() { gh pr create -t t -F -; }; f <<'E'\nNAME\nE",
+        "f() { gh pr create -t t -b NAME; }; u=$(f)",
+        "bash <<'E'\ngh pr comment 1 -b NAME\nE",
+        "exec gh pr comment 1 -b NAME",
+    ],
+)
+def test_common_post_forms_are_read(command: str, public_post: Path) -> None:
+    command = command.replace("ROOT", str(public_post))
+    refusal, _ = gh_content.check_posts(command.replace("NAME.md", "bad.md").replace("NAME", "Qz"), str(public_post))
+    assert "'qz'" in refusal
+    assert gh_content.check_posts(command.replace("NAME.md", "ok.md").replace("NAME", "ok"), str(public_post)) == ("", None)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat ok.md >> bad.md; gh pr create -t t -F bad.md",
+        "cat >> bad.md <<'E'\nok\nE\ngh pr create -t t -F bad.md",
+        "cat ok.md | tee -a bad.md; gh pr create -t t -F bad.md",
+        'gh api graphql -f query="$(cat bad.md)"',
+        'gh api graphql -f query="$Q" -f body=Qz',
+        "gh pr create -t t -F - <<E\nQz $B\nE",
+        "cat ok.md | tee --append bad.md; gh pr create -t t -F bad.md",
+        "cat ok.md | tee -ia bad.md; gh pr create -t t -F bad.md",
+        "cat ok.md - <<'E' | gh pr create -t t -F -\nQz\nE",
+        'gh() { command gh "$@"; }; gh pr create -t t -F bad.md',
+        'gh() { command gh "$@"; }\ngh pr create -t t -b Qz',
+        'cat bad.md | { gh() { command gh "$@"; }; gh pr create -t t -F bad.md; }',
+        "f() { gh pr create -t t -b Qz; }; if x; then f() { :; }; fi; f",
+        "$TOOL x; gh pr create -t t -F bad.md",
+    ],
+)
+def test_term_next_to_other_content_is_refused(command: str, public_post: Path) -> None:
+    (public_post / "bad.md").write_text('mutation{a(body:"Qz")}\n', encoding="utf8")
+    assert "'qz'" in gh_content.check_posts(command, str(public_post))[0]
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        "[ -s bad.md ] || WRITE; POST",
+        "[ -s bad.md ] || WRITE && POST",
+        "test -s bad.md && WRITE; POST",
+        "if [ ! -f bad.md ]; then WRITE; fi; POST",
+        "if x; then :; elif y && WRITE; then :; fi; POST",
+        "case $x in a) WRITE;; esac; POST",
+        "for i in $L; do WRITE; done; POST",
+        "while x; do WRITE; done; POST",
+        "( [ -s bad.md ] && exit; WRITE ); POST",
+        "f() { [ -s bad.md ] && return; WRITE; }; f; POST",
+        "WRITE & POST",
+    ],
+)
+@pytest.mark.parametrize("write", ["cat ok.md > bad.md", "cat ok.md | tee bad.md"])
+def test_write_that_may_not_run_keeps_the_original_content(form: str, write: str, public_post: Path) -> None:
+    command = form.replace("WRITE", write).replace("POST", "gh pr create -t t -F bad.md")
+    assert "'qz'" in gh_content.check_posts(command, str(public_post))[0]
+
+
+def test_every_branch_that_writes_the_body_is_checked(public_post: Path) -> None:
+    command = "if x; then echo Qz > new.md; else echo ok > new.md; fi; gh pr create -t t -F new.md"
+    assert "'qz'" in gh_content.check_posts(command, str(public_post))[0]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat ok.md > bad.md; POST",
+        "cat ok.md >| bad.md; POST",
+        "cat ok.md | tee bad.md; POST",
+        "cd . && cat ok.md > bad.md && POST",
+        "cat ok.md > bad.md && [ -s bad.md ] && POST",
+        "if x; then cat ok.md > bad.md; POST; fi",
+        "for i in $L; do echo ok; done > bad.md; POST",
+        "f() { echo ok; }; f > bad.md; POST",
+        "f() { cat ok.md > bad.md; POST; }; f",
+    ],
+)
+def test_body_overwritten_before_the_post_is_checked_only_with_new_content(command: str, public_post: Path) -> None:
+    command = command.replace("POST", "gh pr create -t t -F bad.md")
+    assert gh_content.check_posts(command, str(public_post)) == ("", None)
+
+
+@pytest.mark.parametrize(
+    ("command", "location"),
+    [
+        *(
+            (f'gh pr create -t t -b "$({source})"', "-b")
+            for source in (
+                "cat ok.md; git log -1",
+                "cat ok.md && git diff --stat",
+                "cat ok.md; make-body",
+                "cat ok.md | make-body",
+                "cat bad.md | sed s/Qz/x/",
+                "<ok.md",
+            )
+        ),
+        ('gh pr create -t "$(make-title)" -b "$(cat ok.md; cat ok.md)"', "-t"),
+        ('gh pr create -t t -l "$(cat ok.md)" -b "$B"', "-b"),
+        ('gh pr create -t t -F "$(cat ok.md)"', "-F"),
+        ("gh pr create -t t -F - <<E\n$(cat ok.md)\n$B\nE", "-F -"),
+        ('gh api graphql -f query="$Q" -f body=ok', "query"),
+        ('f() { gh pr create -t t -b "$1"; }; f x', "-b"),
+        ('gh pr create -t t --body "$B"', "--body"),
+        ('gh pr create -t "$T" --body "$(cat ok.md)"', "-t"),
+        ("make-body | gh pr create -t t --body-file -", "--body-file -"),
+        ("gh pr create -t t --body-file $D/body.md", "--body-file"),
+        ("make-body > ok.md; gh pr create -t t -F ok.md", "-F"),
+        ("gh pr create -t t -F - <<E\n$B\nE", "-F -"),
+        ("gh api repos/org/public/issues -F body=@$F", "-F body"),
+    ],
+)
+def test_unread_post_is_reported_without_blocking(command: str, location: str, public_post: Path) -> None:
+    decision = dispatch._decide_bash_tool({"cwd": str(public_post)}, {"command": command}, "", is_codex=True)
+    assert decision.block is None
+    assert any("照合していません" in notice and f"`{location}`" in notice for notice in decision.notices)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr merge 1 --merge",
+        "gh issue close $N",
+        "gh pr view $N",
+        "gh api repos/org/public/actions/runs/$ID/rerun -X POST -f ref=$R",
+        "gh api graphql -f query='query{viewer{login}}'",
+        'gh api graphql -f query="query{node(id:\\"$ID\\"){id}}"',
+        "gh gist edit 1 -r bad.md",
+        "f() { gh pr create -t Qz; }; echo f",
+        'gh pr create -R org/hidden -t t -b "$B"',
+    ],
+)
+def test_operation_without_unread_public_text_is_silent(command: str, public_post: Path) -> None:
+    assert gh_content.check_posts(command, str(public_post)) == ("", None)
+
+
+@pytest.mark.parametrize(
+    ("command", "blocked", "warned"),
+    [
+        ("gh issue create -t Qz -b x", True, False),
+        ("gh pr create -t t --body-file .\\bad.md", True, False),
+        ("gh pr create -t t --body-file .\\ok.md", False, False),
+        ("gh pr create -t t --body $body", False, True),
+        ("gh issue create -t t -b (Get-Content bad.md -Raw)", False, True),
+        ("gh issue create `\n  -t t `\n  -b Qz", True, False),
+        ("if ($true) {\n  Write-Host x\n  gh issue create -t t -b Qz\n}", True, False),
+        ("$u = gh issue create -t t -b Qz", True, False),
+        ("gh issue create -t t -b @'\nit's Qz\n'@", True, False),
+        ("gh issue create -t t -b 'costs $5 (a); {b}'", False, False),
+        ("Set-Content ok.md $x; gh issue create -t t -F ok.md", False, True),
+        ('"x" > ok.md; gh issue create -t t -F ok.md', False, True),
+        ("Add-Content bad.md 'x'; gh issue create -t t -F bad.md", True, False),
+        ("Write-Output 'gh issue create -t t -b Qz'", False, False),
+    ],
+)
+def test_powershell_posts_are_checked(command: str, blocked: bool, warned: bool, public_post: Path) -> None:
+    payload = {"cwd": str(public_post)}
+    decision = dispatch._decide(payload, "PowerShell", {"command": command}, "", is_codex=False)
+    assert bool(decision.block) == blocked
+    assert any("照合していません" in notice for notice in decision.notices) == warned

@@ -71,7 +71,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
 )
 from agent_toolkit._atk.loop.supervisor_wakes import WAKE_RECEIPT
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import context_policy, quota_failure
+from agent_toolkit._common import claude_usage_limit, context_policy, quota_failure
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
@@ -132,6 +132,17 @@ UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。オーケストレーターが止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
 
 
+def _retry_at(now: float, quota: quota_failure.Failure) -> float:
+    """止まったengineを外すか、解除を待つ期限を返す。  pyfltr: allow-comment
+
+    回復を観測できない種類のClaudeの枠は、リセット権で早く戻っても分からない。
+    解除予定まで待たず、起動を断られた時と同じ間隔で試し直す。
+    """
+    until = quota.retry_at(now, USAGE_LIMIT_WAIT_SECONDS)
+    unobservable = quota.engine == "claude" and quota.limit_type not in {None, *claude_usage_limit.REPORT_WINDOWS}
+    return min(until, now + USAGE_LIMIT_WAIT_SECONDS) if unobservable else until
+
+
 class Supervisor(Commands, Drains):
     def __init__(
         self,
@@ -152,6 +163,7 @@ class Supervisor(Commands, Drains):
         self.box = box
         self._box_polled_at = None
         self._payg_checked_at = float("-inf")
+        self._recovery_checked_at = float("-inf")
         directory.mkdir(parents=True, exist_ok=True)
         (directory / WORK_DIRECTORY).mkdir(exist_ok=True)
         self.state = load(directory)
@@ -180,12 +192,14 @@ class Supervisor(Commands, Drains):
             return "stop" if self._take_stop() else "continue"
         try:
             outcome = self._step(now, distribution)
+            self._track_claude_wait(now)
             self._failure_ended(STEP)
             if outcome != "stop":
                 self._check_budget_wait(now)
             self._reconcile_failure_questions(now)
         except Exception as error:  # noqa: BLE001  # 常駐を終えないため
             print(redact_secrets(traceback.format_exc()), end="", file=sys.stderr, flush=True)
+            print(f"ERROR process-loop: 点検が例外で終わった: {type(error).__name__}: {redact_secrets(str(error))}", flush=True)
             if not self._reload_state():
                 return "stop" if self._take_stop() else "continue"
             self._failure_continues(
@@ -205,7 +219,11 @@ class Supervisor(Commands, Drains):
             self.state = load(self.directory)
         except OSError as error:
             self._reload = True
-            print(f"スーパーバイザーの状態を読めない。次の点検で読み直す: {error}", file=sys.stderr, flush=True)
+            print(
+                f"WARNING process-loop: スーパーバイザーの状態を読めない。次の点検で読み直す: {error}",
+                file=sys.stderr,
+                flush=True,
+            )
             return False
         self._reload = False
         return True
@@ -290,6 +308,7 @@ class Supervisor(Commands, Drains):
         self._stamp_pending(now)
         if self._without_turn() and (self._take_stop() or self._drained(now, reachable=False)):
             return "stop"
+        self._release_recovered_claude(now)
         if st.failure_pause_until is not None and (paused := self._await_failure_pause(now)) is not None:
             return paused
         if (
@@ -400,7 +419,7 @@ class Supervisor(Commands, Drains):
         engineが分からないときは外す対象を決められないため、待つ上限と同じく待つ。
         """
         st = self.state
-        until = quota.retry_at(now, USAGE_LIMIT_WAIT_SECONDS)
+        until = _retry_at(now, quota)
         label = "利用上限" if quota.kind == quota_failure.USAGE_LIMIT else "残高不足"
         if quota.engine in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
             # 上限は当たったモデルの系統だけで、agents_serverが候補ごとに外す。  # pyfltr: allow-comment
@@ -409,12 +428,14 @@ class Supervisor(Commands, Drains):
             return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
         if quota.waits or quota.engine is None:
             supervisor_records.record_exhaustion(st, now, [f"{quota.engine}: {label}"])
+            self._note_claude_rejection(now, quota)
             st.usage_wait_claude = quota.engine == "claude" and "payg" not in quota.connections
             st.usage_limit_until = until
             self._save()
             print(f"オーケストレーターが{label}で止まった。{clock(until)}まで待ってから後任を起動する", flush=True)
             return "continue"
         st.rejected_engines[quota.engine] = max(until, st.rejected_engines.get(quota.engine, 0.0))
+        self._note_claude_rejection(now, quota)
         supervisor_payg.record_failure(st, quota, until)
         self._save()
         kept = "従量課金の接続だけを残して" if quota.engine in supervisor_payg.usable(st, now) else "外して"
@@ -442,9 +463,10 @@ class Supervisor(Commands, Drains):
             and engine not in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES
             and (resets is None or resets - now >= USAGE_LIMIT_HANDOFF_SECONDS)
         ):
-            until = quota.retry_at(now, USAGE_LIMIT_WAIT_SECONDS)
+            until = _retry_at(now, quota)
             rejected = self.state.rejected_engines
             rejected[engine] = max(until, rejected.get(engine, 0.0))
+            self._note_claude_rejection(now, quota)
             supervisor_payg.record_failure(self.state, quota, until)
             return self._begin_handoff(
                 now, distribution, f"利用上限の解除まで15分以上または予定不明（{engine}）", kind=HANDOFF_USAGE
@@ -453,6 +475,50 @@ class Supervisor(Commands, Drains):
             return None
         print(f"オーケストレーターが利用上限の解除予定（{clock(resets)}）を過ぎても再開しない。後任を起動する", flush=True)
         return self._begin_handoff(now, distribution, "利用上限の解除予定を過ぎても再開しない", kind=HANDOFF_USAGE)
+
+    def _note_claude_rejection(self, now: float, quota: quota_failure.Failure) -> None:
+        if quota.engine == "claude" and quota.kind == quota_failure.USAGE_LIMIT:
+            self.state.claude_rejection = {"at": now, "limit_type": quota.limit_type}
+
+    def _track_claude_wait(self, now: float) -> None:
+        """Claudeを待つ間は、回復を確かめる起点を必ず持たせる。  pyfltr: allow-comment
+
+        待つかは期限だけから決める。待ちを作る箇所の書き忘れと、起点を書かない版が保存した状態でも、確認を始めるためである。
+        """
+        st = self.state
+        waiting = supervisor_records.claude_wait_until(st) > now
+        if waiting != (st.claude_rejection is not None):
+            st.claude_rejection = {"at": now, "limit_type": None} if waiting else None
+            self._save()
+
+    def _release_recovered_claude(self, now: float) -> None:
+        """Claudeの枠が解除予定より前に回復したら、除外と起動の待ちを終える。  pyfltr: allow-comment
+
+        ユーザーがリセット権を使うと、解除予定の時刻は変わらずに枠だけが戻る。
+        期限だけを見ると、枠が残るのに週の解除まで巡回が止まる。
+        """
+        st = self.state
+        rejection = st.claude_rejection
+        if rejection is None:
+            return
+        if supervisor_records.claude_wait_until(st) <= now:
+            # この点検でまた断られた時に、前の拒否からの観測を回復の根拠にしない。  # pyfltr: allow-comment
+            st.claude_rejection = None
+            self._save()
+            return
+        if now - max(rejection["at"], self._recovery_checked_at) < supervisor_payg.CHECK_SECONDS:
+            return
+        self._recovery_checked_at = now
+        if not self.ops.claude_recovered(rejection["limit_type"], rejection["at"]):
+            return
+        st.claude_rejection = None
+        st.rejected_engines.pop("claude", None)
+        st.rejected_payg.pop("claude", None)
+        st.launch_wait_until = st.launch_wait_candidates = None
+        if st.usage_limit_until is not None:
+            st.usage_limit_until = now
+        self._save()
+        print("Claudeの利用枠が解除予定より前に回復した。除外と起動の待ちを終える", flush=True)
 
     def _handoff_requested(self) -> bool:
         """今のオーケストレーターが交代を求めたか。求めた後の伝言はturnの途中で届けない。  pyfltr: allow-comment"""
@@ -558,11 +624,21 @@ class Supervisor(Commands, Drains):
         assert st.failure_pause_until is not None
         if now < st.failure_pause_until:
             return "continue"
+        self.end_failure_pause("休止の時間が過ぎた")
+        return None
+
+    def end_failure_pause(self, why: str) -> None:
+        """停止の上限による休止と、その理由の記録を終える。
+
+        ユーザーが原因を直して起動し直した時に、残りの時間を待たせないよう、起動時にも呼ぶ。  pyfltr: allow-comment
+        """
+        st = self.state
+        paused = st.failure_pause_until is not None
         st.failure_pause_until = st.failure_pause_cause = None
         self._save()
         (self.directory / "stopped.json").unlink(missing_ok=True)
-        print("停止の上限による休止を終え、オーケストレーターの起動を再び試す", flush=True)
-        return None
+        if paused:
+            print(f"停止の上限による休止を終え、オーケストレーターの起動を再び試す（{why}）", flush=True)
 
     def _query_launch(
         self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments | None
@@ -572,6 +648,7 @@ class Supervisor(Commands, Drains):
             launch = self.ops.launch_status(key) if arguments is None else self.ops.start(key, arguments)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(
+                "WARNING process-loop: "
                 f"オーケストレーターの起動（{key}）を照会できない: {redact_secrets(str(error))}。次の点検で照会し直す",
                 flush=True,
             )
@@ -605,7 +682,11 @@ class Supervisor(Commands, Drains):
         )
         # 休止の後は自動で試し直し、ユーザーの操作は変わらないため通知しない。  # pyfltr: allow-comment
         # 同じ理由で起動できない状態が続くときだけ、`_launch`が理由を添えて1回通知する。  # pyfltr: allow-comment
-        print(f"{detail}。{clock(st.failure_pause_until)}までオーケストレーターの起動を休み、その後に再び試す", flush=True)
+        print(
+            "ERROR process-loop: "
+            f"{detail}。{clock(st.failure_pause_until)}までオーケストレーターの起動を休み、その後に再び試す",
+            flush=True,
+        )
         return "continue"
 
     def orchestrator_sessions(self) -> set[str]:

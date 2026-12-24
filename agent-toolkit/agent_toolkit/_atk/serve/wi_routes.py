@@ -658,8 +658,8 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         "return-to-inbox": {"filenames", "target_repo", "state"},
         "hold": {"filenames", "target_repo", "state"},
         "unhold": {"filenames", "target_repo"},
-        "adopt": {"filenames", "note", "commit", "target_repo", "state"},
-        "reject": {"filenames", "note", "commit", "target_repo", "state"},
+        "adopt": {"filenames", "note", "commit", "target_repo", "state", "expected_content"},
+        "reject": {"filenames", "note", "commit", "target_repo", "state", "expected_content"},
         "remove": {"filenames", "note", "target_repo", "force", "state", "expected_content"},
     }
 

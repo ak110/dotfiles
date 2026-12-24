@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import pathlib
 import re
@@ -56,11 +55,26 @@ def request_path(session_id: str, kind: RequestKind, identifier: str) -> pathlib
     return base.with_name(f"{base.stem}-{identifier}.txt")
 
 
-def cleanup(session_id: str) -> None:
-    """期限切れと、応答済みの非同期観測だけを回収する。"""
+def _discard(path: pathlib.Path) -> bool:
+    """使い終えたファイルを消し、残っていないかを返す。  pyfltr: allow-comment
+
+    Windowsでは、並列のhookやmodが開いているファイルを消せない。
+    後始末の失敗で呼び出し元の記録や受け取った応答を失わないよう、残して次へ進む。
+    残ったファイルは、次の`cleanup`か、14日を過ぎたファイルの掃引が消す。
+    """
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        return False
+    return True
+
+
+def cleanup(session_id: str) -> bool:
+    """期限切れと、応答済みの非同期観測だけを回収し、消せずに残ったファイルがないかを返す。  pyfltr: allow-comment"""
 
     if re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:
-        return
+        return True
+    complete = True
     base = state_path(session_id, "ui-request")
     for path in base.parent.glob(f"{base.stem}-*.txt"):
         identifier = path.name[len(base.stem) + 1 : -4]
@@ -68,15 +82,18 @@ def cleanup(session_id: str) -> None:
             continue
         try:
             pending = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(pending, dict) or pending.get("id") != identifier:
-                continue
-            response = request_path(session_id, "ui-response", pending["id"])
-            if pending["expires"] > time.time() and not (pending.get("detached") and response.exists()):
-                continue
-            path.unlink(missing_ok=True)
-            response.unlink(missing_ok=True)
         except FileNotFoundError:
             continue
+        except OSError:
+            complete = False
+            continue
+        if not isinstance(pending, dict) or pending.get("id") != identifier:
+            continue
+        response = request_path(session_id, "ui-response", pending["id"])
+        if pending["expires"] > time.time() and not (pending.get("detached") and response.exists()):
+            continue
+        # 応答を先に消すと、残った要求が応答待ちに戻るため、要求を消せた時だけ応答を消す。 pyfltr: allow-comment
+        complete = _discard(path) and _discard(response) and complete
     response_base = state_path(session_id, "ui-response")
     for path in response_base.parent.glob(f"{response_base.stem}-*.txt"):
         identifier = path.name[len(response_base.stem) + 1 : -4]
@@ -84,10 +101,15 @@ def cleanup(session_id: str) -> None:
             continue
         try:
             response = json.loads(path.read_text(encoding="utf-8"))
-            if response.get("expires", path.stat().st_mtime + 120) <= time.time():
-                path.unlink(missing_ok=True)
+            expired = response.get("expires", path.stat().st_mtime + 120) <= time.time()
         except FileNotFoundError, json.JSONDecodeError:
             continue
+        except OSError:
+            complete = False
+            continue
+        if expired:
+            complete = _discard(path) and complete
+    return complete
 
 
 def enqueue(
@@ -155,8 +177,7 @@ async def request(session_id: str, operation: str, inputs: dict[str, Any], *, ti
         raise TimeoutError("会話内modの確認応答が期限内にない。表示・予約は成功として扱わない。")
     finally:
         for path in (source,) if collected else (source, response):
-            with contextlib.suppress(FileNotFoundError):
-                path.unlink()
+            _discard(path)
 
 
 def interactive_available(
@@ -185,8 +206,8 @@ def interactive_available(
                 time.sleep(0.05)
             return False
         finally:
-            source.unlink(missing_ok=True)
-            response.unlink(missing_ok=True)
+            _discard(source)
+            _discard(response)
     except OSError, ValueError:
         return False
 
@@ -196,9 +217,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cleanup-session", required=True)
     args = parser.parse_args()
-    cleanup(args.cleanup_session)
-    print(json.dumps({"complete": True}))
-    return 0
+    complete = cleanup(args.cleanup_session)
+    print(json.dumps({"complete": complete}))
+    return 0 if complete else 1
 
 
 if __name__ == "__main__":

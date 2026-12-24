@@ -95,6 +95,37 @@ def test_public_hook_launches_initial_meta_only_when_allowed(monkeypatch, event,
     assert len(calls) == int(reason is None)
 
 
+@pytest.mark.parametrize(
+    "state,launched",
+    [("起動中", 1), ("起動の途中のhook", 1), ("別の作業が起動中", 2), ("受付の前に終了", 2), ("受付の後", 2)],
+)
+@pytest.mark.usefixtures("hosted_review")
+def test_sessions_started_together_launch_review_once(monkeypatch, state, launched):
+    monkeypatch.setattr(session_activity, "living_root_session_ids", frozenset)
+    calls = _capture_batch_launches(monkeypatch, mode="meta")
+    payload = {"hook_event_name": "SessionEnd", "session_id": "together"}
+
+    def finish_session() -> None:
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode())))
+        assert hook.main(["session_end_cleanup"]) == 0
+
+    finish_session()
+    alive = ProcessIdentity.of(os.getpid())
+    assert alive is not None
+    path = next((session_review.directory() / "launches").glob("*.json"))
+    value = {**session_review.read(path), "exited": False, "process": alive.payload()}
+    changes = {
+        "起動中": {},
+        "起動の途中のhook": {"process": None, "owner": alive.payload()},
+        "別の作業が起動中": {"mode": "batch"},
+        "受付の前に終了": {"process": {**alive.payload(), "create_time": 1.0, "start_id": "ended"}},
+        "受付の後": {"status": "accepted", "manifest_path": "/runs/finished.json"},
+    }
+    session_review.write(path, {**value, **changes[state]})
+    finish_session()
+    assert len(calls) == launched
+
+
 @pytest.mark.parametrize("with_legacy_reports", [False, True])
 def test_public_meta_cli_selects_report_target_before_running(monkeypatch, tmp_path, with_legacy_reports, capsys):
     notes = private_notes.default_private_notes()

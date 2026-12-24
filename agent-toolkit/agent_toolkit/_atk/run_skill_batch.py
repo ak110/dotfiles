@@ -386,13 +386,15 @@ class _WeeklyRun(TypedDict):
 
 
 def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespace], int], *, manual: bool) -> int:
-    if not manual and (
-        not weekly_auto_start_due(work, now=time.time())
-        or not weekly_account.confirm_current_account()
-        or not weekly_auto_start_due(work, now=time.time())
-    ):
-        session_review.launch_result()
-        return 0
+    if not manual:
+        confirmed = True
+        if (
+            not weekly_auto_start_due(work, now=time.time())
+            or not (confirmed := weekly_account.confirm_current_account())
+            or not weekly_auto_start_due(work, now=time.time())
+        ):
+            session_review.launch_result()
+            return int(not confirmed)
     previous = weekly_schedule.read_record(work)
     start = weekly_schedule.record_path(work)
     definition = weekly_work.DEFINITIONS[work]

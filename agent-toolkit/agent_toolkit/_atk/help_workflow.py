@@ -123,7 +123,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi wait": {
         "summary": "UWIへの回答または処理可能な新着AWIを待つ",
-        "description": "UWIへの回答または処理可能な新着AWIを待つ。\n\n目的: 指定したUWIへの回答、または開始時集合にない対象リポジトリの処理可能なAWIを検知する。\n利用場面: 回答や新着を起床の契機にするとき。起床後はatk wi list --helpの候補取得例で全候補を取り直す。\n対象と出力: 両条件を指定した場合はいずれかの成立で終了する。検知時はtypeとfilenameを含むJSONを標準出力へ書いて0で終了する。時間切れは3、入力エラー（回答を求めない報告を--uwiに指定した場合を含む）は2、内部失敗は1。\n前提: Gitで管理したprivate-notesを使う。--new-sinceには開始時集合のJSONを指定する。\n復元・後始末: 待機自体は項目を編集しない。別ホストの変更は待機中の同期で取り込む。",
+        "description": "UWIへの回答または処理可能な新着AWIを待つ。\n\n目的: 指定したUWIへの回答、または開始時集合にない対象リポジトリの処理可能なAWIを検知する。\n利用場面: 回答や新着を起床の契機にするとき。起床後はatk wi list --helpの候補取得例で全候補を取り直す。\n対象と出力: 両条件を指定した場合はいずれかの成立で終了する。検知時はtypeとfilenameを含むJSONを標準出力へ書いて0で終了する。時間切れは3、private-notesの取得が失敗していて回答や新着の有無を確かめられない時は5、入力エラー（回答を求めない報告を--uwiに指定した場合を含む）は2、内部失敗は1。\n前提: Gitで管理したprivate-notesを使う。--new-sinceには開始時集合のJSONを指定する。\n復元・後始末: 待機自体は項目を編集しない。別ホストの変更は待機中の同期で取り込む。",
         "epilog": "実行例:\n\n  atk wi wait --uwi <WIのファイル名> --timeout 90\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi list": {
@@ -197,8 +197,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi return-to-inbox": {
         "summary": "processingまたは終了した項目をinboxへ戻す",
-        "description": "processingまたは終了した項目をinboxへ戻す。\n\n目的: processing・adopted・rejectedの項目をinboxへ戻し、未処理の状態へ復帰させる。処理をやり直す項目を、終了扱いのまま失わずに再び処理へ回す。\n利用場面: 処理を中断するとき。決まった時刻まで再処理を避けるとき。誤って終了した項目を再処理へ戻すとき（修正するなら戻した後に`atk wi start-processing`で着手する）。\n対象と出力: private-notesの該当ディレクトリからinboxへファイルを移動し、終了からの移動では最後の採否の記録（採否・処理日時・対応commit・メモ）を除いてcommit・pushする。担当がその前に書いた記録は残す。冷却期限は次のどちらかで付け、期限が来れば通常の候補に戻る。既知の時刻（利用枠の回復時刻、公開の予定日など）は`--cooldown-until <時差付き時刻>`と根拠の`--cooldown-reason`で付ける（根拠なしは非0で終了する）。時刻の分からない外部の出来事（上流の版の公開など）は`--recheck`で付け、ツールが期限を24時間後に、`cooldown_recheck`を待ち直した回数にする（本文に`## 再確認の手順`がなければ非0で終了する）。どちらも省くと保存済みの待ちを変えずに戻し、空文字列の`--cooldown-until ''`で期限・根拠・再確認の回数を外す。processingのAWIへの既知の期限はeditとreturn-to-inboxを合わせて2回まで。3回目は保存せずに拒否する。作業で解ける条件は期限で待たせず、担当を割り当てるか`atk wi set-dependencies`で依存を付ける。手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある。\n前提: 対象がprocessingにあること。adoptedまたはrejectedから戻す場合は対応する`--state`を指定する。\n復元・後始末: 処理を再開する場合は`atk wi start-processing`を使う。",
-        "epilog": "実行例:\n\n  atk wi return-to-inbox <WIのファイル名> --cooldown-until=2026-12-10T09:00+09:00 --cooldown-reason='利用枠の回復時刻が12-10 09:00と画面に出ている'\n  atk wi return-to-inbox <WIのファイル名> --recheck\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
+        "description": "processingまたは終了した項目をinboxへ戻す。\n\n目的: processing・adopted・rejectedの項目をinboxへ戻し、未処理の状態へ復帰させる。処理をやり直す項目を、終了扱いのまま失わずに再び処理へ回す。\n利用場面: 処理を中断するとき。決まった時刻まで再処理を避けるとき。誤って終了した項目を再処理へ戻すとき（修正するなら戻した後に`atk wi start-processing`で着手する）。\n対象と出力: private-notesの該当ディレクトリからinboxへファイルを移動し、終了からの移動では最後の採否の記録（採否・処理日時・対応commit・メモ）を除いてcommit・pushする。担当がその前に書いた記録は残す。冷却期限は次のどちらかで付け、期限が来れば通常の候補に戻る。既知の時刻（利用枠の回復時刻、公開の予定日など）は`--cooldown-until <時差付き時刻>`と根拠の`--cooldown-reason`で付ける（根拠なしは非0で終了する）。時刻の分からない外部の出来事（上流の版の公開など）は`--recheck`で付け、ツールが期限を24時間後に、`cooldown_recheck`を待ち直した回数にする（本文に`## 再確認の手順`がなければ非0で終了する）。どちらも省くと保存済みの待ちを変えずに戻し、空文字列の`--cooldown-until ''`で期限・根拠・再確認の回数を外す。processingのAWIへの既知の期限はeditとreturn-to-inboxを合わせて2回まで。3回目は保存せずに拒否する。作業で解ける条件は期限で待たせず、担当を割り当てるか`atk wi set-dependencies`で依存を付ける。処理中のAWIを戻す時は、戻す理由と次にすることを`--next-step`で残す（frontmatterの`next_step`に入る）。次の一手・待ち・観測の記録のどれもなければ、戻した上で知らせ、割り当てるまで候補の一覧で警告する。手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある。\n前提: 対象がprocessingにあること。adoptedまたはrejectedから戻す場合は対応する`--state`を指定する。\n復元・後始末: 処理を再開する場合は`atk wi start-processing`を使う。",
+        "epilog": "実行例:\n\n  atk wi return-to-inbox <WIのファイル名> --cooldown-until=2026-12-10T09:00+09:00 --cooldown-reason='利用枠の回復時刻が12-10 09:00と画面に出ている'\n  atk wi return-to-inbox <WIのファイル名> --next-step='案Aは表示が遅く不採用。次は案Bを試す'\n  atk wi return-to-inbox <WIのファイル名> --recheck\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi adopt": {
         "summary": "採用として終了し対応結果を記録する",
@@ -269,7 +269,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi commit": {
         "summary": "外部編集後の未コミット変更を確定してpushする",
-        "description": "外部編集後の未コミット変更を確定してpushする。\n\n目的: 外部のエディターなどで直接編集したprivate-notesの未コミット変更を確定し、pushする。\n利用場面: `atk`以外の手段でキューのファイルや保存済みの処理対象WI一覧を編集した後。push待ちのローカルcommitを送信するとき。\n対象と出力: private-notesの作業ツリーの変更をcommitしてpushする。差分がない場合も滞留しているcommitをpushする。\n前提: private-notesがrebaseの途中でないこと。\n復元・後始末: commitの後の取り消しはprivate-notesのGit履歴から行う。",
+        "description": "外部編集後の未コミット変更を確定してpushする。\n\n目的: 外部のエディターなどで直接編集したprivate-notesの未コミット変更を確定し、pushする。\n利用場面: `atk`以外の手段でキューのファイルや保存済みの処理対象WI一覧を編集した後。push待ちのローカルcommitを送信するとき。競合で止まった同期を、ファイルを直した後に続けるとき。\n対象と出力: private-notesの作業ツリーの変更をcommitしてpushする。差分がない場合も滞留しているcommitをpushする。競合で止まった同期があれば、直した内容で続きを終えてから行う。\n前提: 競合したファイルに競合の印（`<<<<<<<`から`>>>>>>>`まで）が残っていないこと。残っていれば何も変えずに拒否する。\n復元・後始末: commitの後の取り消しはprivate-notesのGit履歴から行う。",
         "epilog": "実行例:\n\n  atk wi commit",
     },
     "atk wi pull": {
@@ -289,7 +289,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop": {
         "summary": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える",
-        "description": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える。\n\n目的: LLMのオーケストレーターのセッションをスーパーバイザーが起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: スーパーバイザーを起動するとき（run）、稼働を確かめるとき（status）、次のリリースに入るAWIや処理量・滞留・レーン・負荷の集計を読むとき（snapshot）、/interveneからオーケストレーターへ伝えるとき（tell）、オーケストレーターが交代を求めるとき（handoff）、オーケストレーターがatkの操作をスーパーバイザーのセッションIDで行うとき（exec）、オーケストレーターが判断を記録するとき（judgment）、点検報告をprocess-loop画面の概要に表示するとき（judgment report）、オーケストレーターが効率の点検の実施を記録するとき（periodic-done）、自ホストのdotfilesの更新候補を確認するとき（dotfiles-candidate）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
+        "description": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える。\n\n目的: LLMのオーケストレーターのセッションをスーパーバイザーが起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: スーパーバイザーを起動するとき（run）、稼働を確かめるとき（status）、次のリリースに入るAWIや処理量・滞留・レーン・負荷の集計を読むとき（snapshot）、/interveneからオーケストレーターへ伝えるとき（tell）、オーケストレーターが交代を求めるとき（handoff）、オーケストレーターが判断を記録するとき（judgment）、点検報告をprocess-loop画面の概要に表示するとき（judgment report）、オーケストレーターが効率の点検の実施を記録するとき（periodic-done）、自ホストのdotfilesの更新候補を確認するとき（dotfiles-candidate）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
         "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status\n  atk wi process-loop logs\n"
         "  atk wi process-loop snapshot",
     },

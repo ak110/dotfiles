@@ -149,6 +149,19 @@ def test_removed_class_attribute_and_conftest_fixture_stop(tmp_path: pathlib.Pat
     assert blocking["conftest.repo"] == ["tests/sub/a_test.py:1"]
 
 
+@pytest.mark.parametrize("registered", [True, False])
+def test_fixture_moved_to_the_shared_plugin_does_not_stop(tmp_path: pathlib.Path, registered: bool) -> None:
+    fixture = "import pytest\n\n\n@pytest.fixture(name='repo')\ndef _repo():\n    return 1\n"
+    use = "def test_a(repo):\n    assert repo\n"
+    options = '[tool.pytest]\naddopts = [\n    "-p", "pkg.plugin",\n]\n' if registered else ""
+    files = {"pyproject.toml": options, "pkg/plugin.py": "VALUE = 1\n", "pkg/a_test.py": f"{fixture}\n\n{use}"}
+    repo, base = _repo(tmp_path, files)
+    plugin = "from pkg import support\n\nrepo = support.repo\n"
+    _apply(repo, {"pkg/support.py": f"{fixture}\n\nrepo = _repo\n", "pkg/plugin.py": plugin, "pkg/a_test.py": use})
+
+    assert bool(removed_names_check.check(repo, base).blocking) is not registered
+
+
 def test_fixture_moved_to_support_module_and_imported_under_another_name_does_not_stop(tmp_path: pathlib.Path) -> None:
     fixture = "import pytest\n\n\n@pytest.fixture(name='repo')\ndef repo_fixture():\n    return 1\n"
     files = {"pkg/a_test.py": fixture + "\n\ndef test_a(repo):\n    assert repo\n"}

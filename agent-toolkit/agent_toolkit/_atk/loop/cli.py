@@ -1,6 +1,6 @@
 """`atk wi process-loop`のスーパーバイザーの操作。  pyfltr: allow-comment
 
-`run`・`status`・`snapshot`・`candidates`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
+`run`・`status`・`snapshot`・`candidates`・`handoff`・`judgment`・`periodic-done`・`stop`を扱う。
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def _count_text(value: int | None) -> str:
 def print_throughput(private_notes: pathlib.Path, now: float) -> None:
     """process-loop画面と同じ定義の採用件数を書く。
 
-    オーケストレーターと監査役が`exec`なしで読めるようにする。  pyfltr: allow-comment
+    オーケストレーターと監査役が読む。  pyfltr: allow-comment
     """
     from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
 
@@ -197,21 +197,24 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     state = state_file.read(directory) or {}
     if (waiting := drain_line(directory, state)) is not None:
         print(waiting)
+    if running and (line := stop_request_line(directory)) is not None:
+        print(line)
     if state.get("orchestrator") or state.get("pending_handoff"):
         status, entry = orchestrator_status.session_state(state)
         usage_wait = None if entry is None else orchestrator_status.usage_wait(entry)
-        print(orchestrator_line(state, status, usage_wait))
-        if (line := handoff_request_line(directory, state)) is not None:
+        print(orchestrator_line(state, status, usage_wait, supervised=running))
+        if (line := handoff_request_line(directory, state, supervised=running)) is not None:
             print(line)
     if state.get("audit_deferred_to") or isinstance(state.get("audit_started_at"), (int, float)):
-        print(audit_status_line(state, directory))
+        print(audit_status_line(state, directory, supervised=running))
     if state.get("supervisor_id"):
         print(f"スーパーバイザーのセッションID: {state['supervisor_id']}（担当・レーン・処理中のWIの所有者）")
     try:
         stopped = json.loads((directory / "stopped.json").read_text(encoding="utf-8"))
         if isinstance(resume := stopped.get("resume_at"), (int, float)):
-            resume_text = display_time.format_display_time(resume)
-            print(f"オーケストレーターの起動を休止中: {stopped.get('detail')}（{resume_text}に再び試す）")
+            if running:
+                resume_text = display_time.format_display_time(resume)
+                print(f"オーケストレーターの起動を休止中: {stopped.get('detail')}（{resume_text}に再び試す）")
         else:
             print(f"止まった理由: {stopped.get('detail')}")
     except OSError, ValueError, AttributeError:
@@ -246,7 +249,19 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     print(f"記録: {directory}")
 
 
-def handoff_request_line(directory: pathlib.Path, state: dict[str, Any]) -> str | None:
+def stop_request_line(directory: pathlib.Path) -> str | None:
+    """`stop`を受け付けたまま、まだ止まっていないことを示す。  pyfltr: allow-comment"""
+    try:
+        at = display_time.format_display_time(json.loads((directory / "stop.json").read_text(encoding="utf-8"))["at"])
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    return (
+        f"停止の求め: {at}に受け付け、まだ止まっていない（オーケストレーターのturnの区切りで止まる。"
+        "宛先のない新しい伝言は受け取らず、止まる前に受け取った伝言は次の起動で届ける）"
+    )
+
+
+def handoff_request_line(directory: pathlib.Path, state: dict[str, Any], *, supervised: bool = True) -> str | None:
     """今のオーケストレーターが求めて、まだ成立していない交代を示す。  pyfltr: allow-comment"""
     try:
         request = json.loads((directory / "handoff.json").read_text(encoding="utf-8"))
@@ -255,6 +270,8 @@ def handoff_request_line(directory: pathlib.Path, state: dict[str, Any]) -> str 
         at = display_time.format_display_time(request["at"])
     except OSError, ValueError, KeyError, TypeError:
         return None
+    if not supervised:
+        return f"交代の求め: {at}に受け付け、未成立（スーパーバイザーが停止中のため、次の起動まで進まない）"
     return f"交代の求め: {at}に受け付け、未成立（今のセッションのturnとバックグラウンドの処理が終わると後任を起動する）"
 
 
@@ -271,7 +288,7 @@ def claude_guard_line(now: float) -> str:
     return f"Claudeのペース保護: {text}"
 
 
-def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:
+def audit_status_line(state: dict[str, Any], directory: pathlib.Path, *, supervised: bool = True) -> str:
     if remote := state.get("audit_deferred_to"):
         return f"監査役: {remote}の監査に任せて見送り"
     started = state["audit_started_at"]
@@ -284,12 +301,16 @@ def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:
     if isinstance(failures, int) and failures > 0:
         reason = state.get("audit_last_failure_reason") or "理由不明"
         next_try = display_time.format_display_time(started + supervisor_records.AUDIT_INTERVAL_SECONDS)
-        parts.extend([f"失敗 {failures}件", f"最後の理由: {reason}", f"次の試行 {next_try}"])
+        parts.extend([f"失敗 {failures}件", f"最後の理由: {reason}"])
+        if supervised:
+            parts.append(f"次の試行 {next_try}")
     parts.append(f"結果 {last}")
     return f"監査役: {running}（{'、'.join(parts)}）"
 
 
-def orchestrator_line(state: dict[str, Any], status: str | None, usage_wait: str | None = None) -> str:
+def orchestrator_line(
+    state: dict[str, Any], status: str | None, usage_wait: str | None = None, *, supervised: bool = True
+) -> str:
     """オーケストレーターが動いているか、動いていなければ待っている理由と次に起動を試す時刻を1行で示す。  pyfltr: allow-comment
 
     交代の途中や起動の待ちでは、記録上のオーケストレーターの会話が終わっていても後任はまだいない。
@@ -302,6 +323,8 @@ def orchestrator_line(state: dict[str, Any], status: str | None, usage_wait: str
         return f"オーケストレーター: {name}、{usage_wait}"
     if phase == "動作中":
         return f"オーケストレーター: {name}、動作中（turnを実行中）"
+    if not supervised and phase is not None:
+        return f"オーケストレーター: 動いていない（スーパーバイザーが停止中）。直前のセッション: {name}"
     if phase == "起動待ち":
         return f"オーケストレーター: 動いていない（{'。'.join(waits)}）。直前のセッション: {name}"
     if phase == "待機中" and status is not None:

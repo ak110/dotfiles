@@ -362,6 +362,63 @@ def test_ci_queries_the_captured_repo_and_sha(tmp_path: Path) -> None:
         assert f"--commit={_SHA}" in invocation.args[0]
 
 
+def _ci_run(run_id: int, event: str, conclusion: str, name: str = "CI") -> dict[str, object]:
+    status = "completed" if conclusion else "in_progress"
+    return {"databaseId": run_id, "workflowName": name, "status": status, "conclusion": conclusion, "event": event}
+
+
+def _wait_for_ci_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *responses: list[dict[str, object]]) -> list[list[str]]:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "ci.yaml").touch()
+    queries: list[list[str]] = []
+    clock = [0.0]
+
+    def read(cmd: list[str], **_kwargs: object) -> object:
+        queries.append(cmd)
+        return responses[min(len(queries), len(responses)) - 1]
+
+    monkeypatch.setattr(releaser, "_get_release_workflow_name", lambda _target: "Release")
+    monkeypatch.setattr(releaser, "_run_gh_json_read", read)
+    monkeypatch.setattr(releaser.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(releaser.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    _wait_for_ci(tmp_path, _TARGET)
+    return queries
+
+
+@pytest.mark.parametrize("event", ["schedule", "workflow_run"])
+@pytest.mark.parametrize("name", ["CI", "Audit"])
+@pytest.mark.parametrize("conclusion", ["failure", ""])
+def test_ci_ignores_runs_not_started_by_the_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str, name: str, conclusion: str
+) -> None:
+    runs = [_ci_run(2, event, conclusion, name), _ci_run(1, "push", "success")]
+    queries = _wait_for_ci_with(tmp_path, monkeypatch, runs)
+    assert len(queries) == 2
+    assert all("event" in query[-2].removeprefix("--json=").split(",") for query in queries)
+
+
+@pytest.mark.parametrize("event", ["push", "pull_request", "workflow_dispatch", "unknown_event"])
+def test_ci_failure_of_the_commit_stops_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str) -> None:
+    runs = [_ci_run(2, "schedule", "success"), _ci_run(1, event, "failure")]
+    with pytest.raises(_ReleaserError, match="CI: failure"):
+        _wait_for_ci_with(tmp_path, monkeypatch, runs)
+
+
+def test_ci_waits_for_registration_behind_scheduled_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scheduled = _ci_run(1, "schedule", "success")
+    with pytest.raises(_ReleaserError, match="CI: failure"):
+        _wait_for_ci_with(tmp_path, monkeypatch, [scheduled], [scheduled, _ci_run(2, "push", "failure")])
+
+
+def test_ci_with_only_scheduled_run_warns_after_registration_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    queries = _wait_for_ci_with(tmp_path, monkeypatch, [_ci_run(1, "schedule", "success")])
+    assert len(queries) == 12
+    assert "CI runが見つかりません" in caplog.text
+
+
 def test_ci_skip_does_not_resolve_a_new_commit(tmp_path: Path) -> None:
     with patch("pytools.releaser._get_head_sha") as head:
         _wait_for_ci(tmp_path, _TARGET)

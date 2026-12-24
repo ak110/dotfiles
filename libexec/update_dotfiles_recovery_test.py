@@ -106,7 +106,14 @@ def test_alternate_index_is_passed_only_to_update_git(monkeypatch: pytest.Monkey
 
 def test_save_worktree_reports_launcher_failure(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """ランチャー起動不能はtracebackを抑止して文脈付き失敗にする。"""
-    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: (_ for _ in ()).throw(FileNotFoundError("missing")))
+    real_popen = subprocess.Popen
+
+    def popen(argv: list[str], **kwargs: Any) -> Any:
+        if argv[0] == sys.executable:
+            raise FileNotFoundError("missing")
+        return real_popen(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
 
     assert update_dotfiles_stashing.save_worktree("test") is None
     captured = capsys.readouterr()
@@ -399,7 +406,7 @@ class TestStashLifecycle:
         assert _git(local, "status", "--porcelain=v1") == before
         assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/atk/worktree-stash") == ""
 
-    @pytest.mark.parametrize("command", ["stash", "rebase", "reset"])
+    @pytest.mark.parametrize("command", ["stash", "rebase", "checkout"])
     def test_interrupt_after_failed_pull_restores_or_guides(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], command: str
     ) -> None:
@@ -707,7 +714,8 @@ def test_update_restore_overwrite_refusal_records_recovery(
         return pull_code
 
     monkeypatch.setattr(update_dotfiles_process, "run_git_pull", overwrite)
-    assert update_dotfiles.main() == pull_code
+    assert update_dotfiles.main() == (pull_code or 1)
+    assert (local / "tracked.txt").read_text(encoding="utf-8") == "復元を拒否する変更\n"
     ref = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree").splitlines()[0]
     log = update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")
     assert f"git stash apply --index {ref}: exit=1" in log
@@ -715,14 +723,11 @@ def test_update_restore_overwrite_refusal_records_recovery(
     assert "復元に失敗" in log
     assert "変更の採否がユーザーにしか決められない競合は、退避を保持したまま判断を求める" in log
     assert f"git stash apply --index {ref}" in log
-    if pull_code:
-        report = json.loads(sync_report_path.read_text(encoding="utf-8"))
-        assert "would be overwritten" in report["stderr_tail"]
-        assert "復元に失敗" in report["stderr_tail"]
-        assert ref in report["stderr_tail"]
-    else:
-        assert "競合から回復" in log
-        assert "git switch update-dotfiles-recovery-" in log
+    report = json.loads(sync_report_path.read_text(encoding="utf-8"))
+    assert "would be overwritten" in report["stderr_tail"]
+    assert "復元に失敗" in report["stderr_tail"]
+    assert ref in report["stderr_tail"]
+    assert not _git(local, "for-each-ref", "refs/heads/update-dotfiles-recovery-*")
 
 
 @pytest.mark.usefixtures("real_stash_runtime")

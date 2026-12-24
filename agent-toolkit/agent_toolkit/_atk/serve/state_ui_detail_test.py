@@ -29,6 +29,7 @@ const redisplayed = {
   message: elements['operation-notice-message'].textContent,
   hidden: elements['operation-notice'].hidden
 };
+setGlobalError('');
 const readNotices = [];
 const status = elements['update-status'].querySelector('[role=status]');
 fetchHandler = async () => ({
@@ -61,8 +62,10 @@ fetchHandler = async () => ({
 await reloadFromExternalChange();
 await Promise.resolve();
 failures.push(elements['operation-notice-message'].textContent);
+setGlobalError('');
 deliverOperationMessage('ダイアログ外失敗', true);
 failures.push(elements['operation-notice-message'].textContent);
+setGlobalError('');
 refreshKnownEntries = async () => { throw new Error('初期化失敗'); };
 initializeApp();
 await initialization;
@@ -264,7 +267,7 @@ for (const name of ['detail', 'create', 'delete']) {
     status: elements[`${name}-status`].textContent,
     pageHidden: elements['operation-notice'].hidden
   };
-  closeDialog(elements[`${name}-dialog`]);
+  closeDialog(elements[`${name}-dialog`], {read: true});
 }
 deliverOperationMessage('保存完了', true);
 process.stdout.write(JSON.stringify({
@@ -382,4 +385,10 @@ process.stdout.write(JSON.stringify({before, after:snapshot()}));
 """.replace("OPERATION", repr(operation)).replace("NEXT_DETAIL", repr(next_detail))
     )
     assert result["before"]["entry"] == {"closed": None, "different": "b.md", "reopened": "a.md"}[next_detail]
+    # 失敗は、開いている詳細の中か、閉じていれば操作通知に出す。今の項目・入力・操作の可否は変えない。  # pyfltr: allow-comment
+    toast, alert = result["after"].pop("toast"), result["after"].pop("alert")
+    failure, elsewhere = (toast, alert) if next_detail == "closed" else (alert, toast)
+    assert failure.startswith("a.md") and "競合" in failure and "書きかけは残っています" in failure
+    assert elsewhere == ""
+    assert (result["before"].pop("toast"), result["before"].pop("alert")) == ("", "")
     assert result["after"] == result["before"]

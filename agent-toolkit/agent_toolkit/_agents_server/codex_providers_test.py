@@ -142,8 +142,6 @@ async def test_start_projects_authenticated_workspace_only(identity, monkeypatch
         },
     )
     store = usage_allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}")
-    claim = store.claim(ttl=60)
-    assert claim
     before = store.snapshot()
     identified = workspace == "known"
     async with backend_with_client(monkeypatch, client) as backend:
@@ -168,7 +166,6 @@ async def test_start_projects_authenticated_workspace_only(identity, monkeypatch
         ]
     else:
         assert after == before
-        assert store.commit(claim, usage_allocation.Decision(reason="既存", next_review_at=time.time() + 60))
 
 
 @pytest.mark.parametrize(("scenario", "limit_type"), [("exhausted", "seven_day"), ("five-hour-only", "five_hour")])

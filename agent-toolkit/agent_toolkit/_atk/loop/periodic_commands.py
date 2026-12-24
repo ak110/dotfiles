@@ -46,13 +46,14 @@ from agent_toolkit._common import inherited_venv, json_lines, private_notes, ser
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
-lazy from agent_toolkit._atk import usage_control
 lazy from agent_toolkit._atk.loop import lane_presence
 
 _QUERY_SECONDS = 180.0
 _ALERTS_SECONDS = 1200.0
 _PUBLICATION_ISSUES = frozenset({"publication_pending"})
 """`atk status`の要対応のうち、`queue`でなく`publication`が確かめるもの。  pyfltr: allow-comment"""
+_LANE_SUBJECT = ("lane", "repo", "delete_action", "reason", "integration_phase")
+"""レーンの一覧のうち、片付けの判断を変えうる項目。  pyfltr: allow-comment"""
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
 _LEDGER_SKILLS = ("apply-followup-ledger",)
 _LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)
@@ -209,17 +210,17 @@ def _publication(context: Context) -> CommandResult:
     publishers = _running_publishers(context, report)
     ahead_refs, unknown = unpublished_refs()
     report.reasons += [f"{name}の未公開の変更を照会できない" for name in unknown]
-    worktrees = {name: worktree for name, (worktree, _) in _published_refs().items()}
-    unpublished = [
-        f"{name} {ahead}件" for name, ahead in ahead_refs if not publication_workers.covers(publishers, worktrees[name])
-    ]
+    failed = bool(report.reasons)
+    published = _published_refs()
+    refs = {name: published[name] for name, _ in ahead_refs if not publication_workers.covers(publishers, published[name][0])}
+    unpublished = [f"{name} {ahead}件" for name, ahead in ahead_refs if name in refs]
     if unpublished:
         report.reasons.append(f"未公開の変更があるのに公開の担当がいない: {'、'.join(unpublished)}")
     records = boot_state.publication_records(context.directory.parent)
-    unfinished = list(boot_state.publications(path for path in records if not publication_workers.holds(publishers, path)))
+    unfinished = [path for path in records if not publication_workers.holds(publishers, path)]
     if unfinished:
         report.reasons.append(f"前回の反映が終わっていない公開が{len(unfinished)}件ある")
-        report.outputs += unfinished
+        report.outputs += boot_state.publications(unfinished)
     lanes = _atk(context, ["lane", "delete", "--list", "--summary"])
     try:
         rows = [json.loads(line) for line in json_lines.split_lines(lanes.stdout) if line.strip()]
@@ -232,7 +233,19 @@ def _publication(context: Context) -> CommandResult:
     if left:
         report.reasons.append(f"片付いていないレーンが{len(left)}件ある")
         report.outputs += [json.dumps(row, ensure_ascii=False) for row in left]
-    return report.result()
+    result = report.result()
+    if failed or not result.handoff:
+        return result
+    # 公開の記録の本文は、オーケストレーターが判断を書き足すたびに変わるため、比べる対象に入れない。  # pyfltr: allow-comment
+    subject = {
+        "publishers": sorted(str(publisher.cwd) for publisher in publishers),
+        "unpublished": sorted(unpublished),
+        # 点検の間に公開が済んで同じ件数の別の変更が入っても、変化と分かるようにする。  # pyfltr: allow-comment
+        "heads": {name: _git_text(worktree, "rev-parse", f"refs/heads/{branch}") for name, (worktree, branch) in refs.items()},
+        "unfinished": sorted(map(str, unfinished)),
+        "lanes": sorted([str(row.get(name)) for name in _LANE_SUBJECT] for row in left),
+    }
+    return dataclasses.replace(result, subject=json.dumps(subject, ensure_ascii=False))
 
 
 def _cooldowns(entries: list[entry_index.IndexedEntry], context: Context) -> tuple[list[str], list[str]]:
@@ -291,17 +304,6 @@ def _queue_status_failure(report: _Report, args: list[str], result: subprocess.C
     report.reasons.append(_failure(args, result))
 
 
-def _allocation_review_issue(report: _Report) -> None:
-    """見直しが2回以上続けて失敗した時（3回で止まる前を含む）に、原因をオーケストレーターへ届ける。  pyfltr: allow-comment"""
-    try:
-        automatic = usage_control.projection()["automatic_review"]
-    except ValueError, OSError:
-        return
-    if (automatic["failures"] >= 2 or automatic["stopped"]) and (notice := usage_control.review_notice(before_stop=True)):
-        report.reasons.append("期間配分の見直しが続けて失敗している")
-        report.outputs.append(notice)
-
-
 def _count_adoptions(context: Context, counts: dict[str, int | None], *, revision: str = "HEAD") -> int | None:
     """直近3時間の採用件数と内訳を、参考値として伝言へ渡す。  pyfltr: allow-comment"""
     window = snapshot.regular_adoptions(context.notes, context.now, revision=revision)
@@ -314,7 +316,6 @@ def _count_adoptions(context: Context, counts: dict[str, int | None], *, revisio
 
 def _queue(context: Context) -> CommandResult:
     report = _Report()
-    _allocation_review_issue(report)
     counts: dict[str, int | None] = {}
     args = ["wi", "reconcile-remote"]
     if (remote := _atk(context, args, _ALERTS_SECONDS)).returncode:
@@ -386,7 +387,8 @@ def _queue(context: Context) -> CommandResult:
     startable = (listing_candidates.UNASSIGNED, listing_candidates.TOGETHER)
     if not any(row["divisions"][name] for row in queue["repositories"] or [] for name in startable):
         _review_audits(context, report)
-    confirmed = not (status.returncode or remote.returncode)
+    # 別ホストの所有の照合に失敗しても、`atk status --pull`が同期したキューの観測は正しい。  # pyfltr: allow-comment
+    confirmed = not status.returncode
     observed = queue.get("merge_wait_entries") if confirmed else None
     state = state_file.read(context.directory)
     idle = snapshot.observe_neglect(context.directory, entries, queue, rows, observed_at) if confirmed else None

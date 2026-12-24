@@ -9,6 +9,7 @@ from typing import NamedTuple
 lazy from collections.abc import Callable
 
 lazy from agent_toolkit._common import automated_prompt, runtime_inserted
+lazy from agent_toolkit._common.compaction_copies import recorded_before
 lazy from agent_toolkit._common.delegated_session import is_delegated
 lazy from agent_toolkit._common.session_state import update_state
 lazy from agent_toolkit._common.transcript import queued_prompt_text
@@ -49,6 +50,8 @@ def read_queued_commands(path: str, start: int) -> tuple[list[QueuedCommand], in
             continue
         attachment = entry.get("attachment") if isinstance(entry, dict) and entry.get("type") == "attachment" else None
         if not isinstance(attachment, dict) or attachment.get("type") != "queued_command" or entry.get("isSidechain"):
+            continue
+        if recorded_before(path, entry, offset - len(raw)):
             continue
         prompt = queued_prompt_text(attachment.get("prompt"))
         if not prompt:
