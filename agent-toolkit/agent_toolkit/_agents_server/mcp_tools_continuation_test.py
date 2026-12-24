@@ -79,7 +79,7 @@ async def test_new_request_and_handoff_preserve_required_context(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("body", ["計画作成完了", "結果の行\n" * 400])
+@pytest.mark.parametrize("body", ["実装完了", "結果の行\n" * 400])
 async def test_send_message_tool_returns_previous_result(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, body: str
 ) -> None:

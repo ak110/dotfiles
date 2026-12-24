@@ -376,15 +376,15 @@ def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path
         path.write_text(f"{label}\n報告: {gone}/lane-09-{(now - offset) * 1_000_000_000}-{phase}.json\n", encoding="utf-8")
         os.utime(path, (now - offset, now - offset))
 
-    event("2.md", "plan_ready", 7200, "計画作成完了")
-    event("3.md", "integration_ready", 3600, "統合準備完了")
+    event("2.md", "plan_ready", 7200, "計画の報告")
+    event("3.md", "integration_ready", 3600, "統合前の報告")
     event("4.md", "integrated", 600, "統合完了")
     old = sup_dir / "events" / "5.md"
     old.write_text(f"統合完了\n報告: {gone}/lane-08-{(now - 20000) * 1_000_000_000}-integrated.json\n", encoding="utf-8")
     os.utime(old, (now - 20000, now - 20000))
     registered = sup_dir / "events" / "6.md"
     registered.write_text(
-        f"統合準備完了\n報告: {gone}/lane-01-{(now - 300) * 1_000_000_000}-integration_ready.json\n", encoding="utf-8"
+        f"統合前の報告\n報告: {gone}/lane-01-{(now - 300) * 1_000_000_000}-integration_ready.json\n", encoding="utf-8"
     )
 
     data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)

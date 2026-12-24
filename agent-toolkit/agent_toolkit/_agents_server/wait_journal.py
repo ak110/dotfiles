@@ -265,16 +265,10 @@ def assignment_wis(body: str) -> frozenset[str]:
     fields = iter(line.rstrip() for line in body.strip("\r\n").splitlines())
     line = next(fields, "")
     names: set[str] = set()
-    if line == "計画検査完了":
-        from agent_toolkit._atk import lane_report
-
-        report = lane_report.returned_report(list(fields), "plan_ready")
-        names.update(report.wis if report is not None else ())
-    else:
-        prefix = "受領WI: "
-        while line.startswith(prefix):
-            names.add(line.removeprefix(prefix).strip("`"))
-            line = next(fields, "")
+    prefix = "受領WI: "
+    while line.startswith(prefix):
+        names.add(line.removeprefix(prefix).strip("`"))
+        line = next(fields, "")
     return frozenset(name for name in names if DATED_NAME.fullmatch(name))
 
 

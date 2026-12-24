@@ -277,7 +277,7 @@ async def test_send_message_tool_returns_same_root_as_list(monkeypatch: pytest.M
         manager_conversation.use(monkeypatch, manager)
         session = state.SessionState("thread-1", str(tmp_path), engine="codex")
         _install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))
-        _complete(session, message="計画作成完了")
+        _complete(session, message="実装完了")
         manager.sessions[session.session_id] = session
 
         response = await mcp_tools.send_message(session.session_id, "実装開始")

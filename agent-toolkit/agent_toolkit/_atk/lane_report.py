@@ -383,23 +383,6 @@ def read_report(path: pathlib.Path) -> LaneReport:
     return LaneReport.model_validate_json(path.read_text(encoding="utf-8"))
 
 
-RETURN_LINE = "報告: "
-
-
-def returned_report(lines: list[str], phase: str) -> LaneReport | None:
-    paths = [line.removeprefix(RETURN_LINE).strip() for line in lines if line.startswith(RETURN_LINE)]
-    if len(paths) != 1:
-        return None
-    path = pathlib.Path(paths[0])
-    if not path.is_absolute() or path.parent.name != REPORTS:
-        return None
-    try:
-        report = read_report(path)
-    except OSError, ValueError:
-        return None
-    return report if report.phase == phase else None
-
-
 def _previous_agent_docs_total(record_path: pathlib.Path, lane_id: str) -> set[str]:
     found: set[str] = set()
     directory = reports_directory(record_path)
