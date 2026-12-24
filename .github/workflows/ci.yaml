@@ -848,7 +848,7 @@ jobs:
           uv run --frozen python scripts/interleaving_checks.py run "${names[@]}"
   skipped-tests:
     # 全件を実行するrunで、どのjobでもskipだった試験を失敗にする。影響する試験だけを選ぶrunでは、skipの相手のjobがそろわないため動かさない。
-    # 必要なjobはブラウザーE2Eより先に終わるので、runの所要を延ばさない。
+    # 待つ相手のjobはブラウザーE2Eより先に終わる。実行枠の順番待ちが長い時だけ、このjobがrunの最後になる。
     needs:
       - common-ci-owner
       - test-linux
