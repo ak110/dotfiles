@@ -18,8 +18,9 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path, PureWindowsPath
 from typing import cast
 
-from agent_toolkit._common import atomic_file, process_tree
+from agent_toolkit._common import atomic_file
 lazy import pytilpack.jsonc
+lazy from agent_toolkit._common import process_tree
 
 from pytools._internal import log_format
 
