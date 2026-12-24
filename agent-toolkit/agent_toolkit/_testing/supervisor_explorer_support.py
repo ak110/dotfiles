@@ -268,7 +268,6 @@ def fingerprint(node: Node) -> str:
         and node.state.usage_wait_seen
         == [
             node.state.generation,
-            f"{session.conversation}-{session.turn}",
             quota.engine,
             quota.limit_type,
             quota.resets_at,
