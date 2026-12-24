@@ -24,15 +24,18 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 if TYPE_CHECKING:
     from agent_toolkit._atk.loop.supervisor_records import LaunchArguments
 
-State = Literal["not_found", "pending", "started", "failed", "unknown"]
-_STATES: frozenset[State] = frozenset({"not_found", "pending", "started", "failed", "unknown"})
+State = Literal["not_found", "pending", "full", "started", "failed", "unknown"]
+_RECORDED: frozenset[State] = frozenset({"not_found", "pending", "started", "failed", "unknown"})
 # 受付と照会は起動の完了を待たないので、agents_serverの応答の上限を使う。  # pyfltr: allow-comment
 _QUERY_SECONDS = 60
 
 
 @dataclasses.dataclass(frozen=True)
 class Launch:
-    """起動の記録の状態。startedだけがsession_idを持つ。unknownは受付後にサービスが落ちて成否不明。  pyfltr: allow-comment"""
+    """起動の記録の状態。startedだけがsession_idを持つ。unknownは受付後にサービスが落ちて成否不明。
+
+    fullは満員で断られ、担当も受付の記録もない。  pyfltr: allow-comment
+    """
 
     state: State
     request_id: str
@@ -62,7 +65,7 @@ def ensure(supervisor_id: str, key: str, arguments: Callable[[], LaunchArguments
         current = _status(supervisor_id, rid)
         if current.state == "not_found" and _full(submitted.stdout):
             # 次の点検で同じIDを頼み直す。失敗と違い、担当も受付の記録も作られていない。  # pyfltr: allow-comment
-            return Launch("pending", rid, detail="満員のため断られた")
+            return Launch("full", rid)
         if current.state == "not_found":
             return Launch("failed", rid, detail=f"起動を受け付けなかった: {children.tail(submitted, 400)}")
     return current
@@ -92,7 +95,7 @@ def _full(output: str) -> bool:
 
 
 def _known_state(value: object) -> TypeGuard[State]:
-    return value in _STATES
+    return value in _RECORDED
 
 
 def _parse(rid: str, value: dict[str, Any]) -> Launch:

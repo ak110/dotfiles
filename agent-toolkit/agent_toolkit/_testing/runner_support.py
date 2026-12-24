@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     cli_turn,
     direct,
     direct_context,
+    opening_guard,
     runner,
     runner_client,
     runner_manager,
@@ -160,6 +161,7 @@ class Hold:
         self.entered = threading.Event()
         self.opened = threading.Event()
         self.opened.set()
+        self.stop: asyncio.Event | None = None
         for name in ("start", "start_handoff", "send_message"):
             monkeypatch.setattr(runner_manager.RunnerManager, name, self._held(getattr(runner_manager.RunnerManager, name)))
 
@@ -167,8 +169,13 @@ class Hold:
         self.entered.clear()
         self.opened.clear()
 
+    def stopped(self) -> bool:
+        """止めている操作へ、担当のプロセスが中断か破棄を伝えたか。  pyfltr: allow-comment"""
+        return self.stop is not None and self.stop.is_set()
+
     def _held(self, operation: Any) -> Any:
         async def held(*args: Any, **options: Any) -> Any:
+            self.stop = opening_guard.STOPPED.get()
             self.entered.set()
             while not self.opened.is_set():
                 await asyncio.sleep(0.01)

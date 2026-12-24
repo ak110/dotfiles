@@ -295,10 +295,12 @@ def seat(asker: Asker, *, model_type: str | None, new_work: bool, state_root: pa
 
 def _remember(connection: sqlite3.Connection, asker: Asker, *, refused: bool, new_work: bool) -> None:
     assert asker.key is not None
-    if not refused:
-        agents_capacity.forget_refusal(connection, asker.key)
-        return
     previous = agents_capacity.refusals(connection).get(asker.key)
+    if not refused:
+        # まだ空きを知らせていなければ、断られたほかの仕事が残るので消さない。  # pyfltr: allow-comment
+        if previous is not None and previous["claimed_at"] is not None:
+            agents_capacity.forget_refusal(connection, asker.key)
+        return
     if previous is not None and previous["claimed_at"] is None:
         # 仕上げと新しい作業の両方を断られていれば、先に始められる仕上げの空きで知らせる。  # pyfltr: allow-comment
         new_work = new_work and previous["new_work"]

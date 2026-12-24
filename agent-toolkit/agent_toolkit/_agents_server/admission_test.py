@@ -346,6 +346,21 @@ def test_one_vacancy_is_told_to_one_conversation_at_a_time_and_its_request_passe
     assert admission.refused("first", tmp_path), "知らせた後に断られ直した会話へ、次の空きを知らせない"
 
 
+def test_an_accepted_start_does_not_cancel_the_vacancy_another_refused_start_waits_for(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """負荷で断られた新しい作業の後に仕上げが始まっても、負荷が下がれば知らせる。  pyfltr: allow-comment"""
+    clock = _busy_host(tmp_path, monkeypatch, 40.0)
+    asker = admission.Asker("supervisor", "root", "root.json")
+    _ask(tmp_path, "a2-first", asker, new_work=True)
+    with pytest.raises(admission.Full):
+        _ask(tmp_path, "a2-refused", asker, new_work=True)
+    _ask(tmp_path, "a2-review", asker)
+    assert not _told(tmp_path, "supervisor")
+    clock.now += admission.LOAD_INTERVAL_SECONDS + 1
+    assert _told(tmp_path, "supervisor")
+
+
 def test_vacancy_is_told_again_when_telling_it_failed(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _limit(monkeypatch, 0)
     with pytest.raises(admission.Full):

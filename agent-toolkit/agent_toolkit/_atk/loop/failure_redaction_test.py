@@ -75,9 +75,7 @@ def test_launch_details_and_query_errors_are_redacted(tmp_path: pathlib.Path, mo
     _clean(str(failed.value))
 
 
-def test_a_launch_refused_while_full_stays_pending_instead_of_failing(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_launch_refused_while_full_is_not_a_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """満員を失敗に数えると、混雑が続く間に定時公開の再試行が止まり、監査が1時間遅れる。  pyfltr: allow-comment"""
 
     def fake_atk(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -85,7 +83,7 @@ def test_a_launch_refused_while_full_stays_pending_instead_of_failing(
         return _completed(args[1] == "start-submit", stdout=json.dumps({"request_status": state}))
 
     monkeypatch.setattr(children, "atk", fake_atk)
-    assert launches.ensure("sup", "audit:0", _no_arguments, tmp_path).state == "pending"
+    assert launches.ensure("sup", "audit:0", _no_arguments, tmp_path).state == "full"
 
 
 @pytest.mark.parametrize("failing", ["upstream", "fetch", "gh", "update"])
