@@ -4,8 +4,8 @@ import gc
 import json
 import logging
 import threading
-import typing
 import warnings
+from typing import Any
 
 import pytest
 import quart
@@ -79,7 +79,7 @@ def test_only_current_question_retries_pending_recipients(tmp_path, monkeypatch,
     sent = []
     fail = True
 
-    def deliver(endpoint, _subscription, _payload):
+    def deliver(endpoint, _payload):
         sent.append(endpoint)
         if fail and endpoint == endpoints[1]:
             raise web_push._DeliveryPending
@@ -131,7 +131,7 @@ def test_partial_baseline_seeds_only_the_unreadable_filename(tmp_path, monkeypat
     push = web_push.WebPush(tmp_path)
     push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
     sent = []
-    monkeypatch.setattr(push, "_deliver", lambda _ep, _sub, payload: sent.append(json.loads(payload)["url"]) or True)
+    monkeypatch.setattr(push, "_deliver", lambda _ep, payload: sent.append(json.loads(payload)["url"]) or True)
 
     def row(name, question, directory="2026/10"):
         return {
@@ -223,7 +223,7 @@ async def test_shutdown_leaves_remaining_deliveries_to_the_next_start(tmp_path, 
     for endpoint in endpoints:
         push.update_subscription(endpoint, {"endpoint": endpoint})
     push.scan([])
-    entries: typing.Any = [{**UWI, "filename": name} for name in ("a.md", "b.md")]
+    entries: Any = [{**UWI, "filename": name} for name in ("a.md", "b.md")]
     calls = []
     sending = threading.Event()
 
@@ -237,13 +237,60 @@ async def test_shutdown_leaves_remaining_deliveries_to_the_next_start(tmp_path, 
     monkeypatch.setattr(web_push, "_send", send)
     monkeypatch.setattr(web_push, "WebPush", lambda _directory: push)
     app = quart.Quart(__name__)
-    web_push.register(app, lambda: (entries, []), directory=tmp_path)
+    web_push.register(app, lambda: (entries, []), lambda: None, directory=tmp_path)
     await app.startup()
     assert await asyncio.to_thread(sending.wait, 30)
     await app.shutdown()
     assert len(calls) == 1
     restarted.scan(entries)
     assert sorted(calls) == sorted((f"./?filename={name}", endpoint) for name in ("a.md", "b.md") for endpoint in endpoints)
+
+
+@pytest.mark.parametrize("failure", [requests.exceptions.SSLError("証明書を確かめられない"), 406])
+def test_failure_on_the_way_is_sent_again_after_recovery(tmp_path, monkeypatch, failure):
+    """購読のせいではない失敗（TLSの失敗と、WNSが406で知らせる頻度の超過）では、直った後に送り直す。  pyfltr: allow-comment"""
+    _fast_retry(monkeypatch)
+    push = web_push.WebPush(tmp_path)
+    push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
+    outcome = failure
+    delivered = []
+
+    def send(_subscription, payload, _key_path, _timeout):
+        if isinstance(outcome, Exception):
+            raise outcome
+        if outcome == 201:
+            delivered.append(json.loads(payload)["url"])
+        return outcome
+
+    monkeypatch.setattr(web_push, "_send", send)
+    entries = [{**UWI, "filename": "new.md"}]
+    push.scan([])
+    push.scan(entries)
+    outcome = 201
+    push.scan(entries)
+    push.scan(entries)
+    assert delivered == ["./?filename=new.md"]
+
+
+@pytest.mark.parametrize("status", [400, 403, 413, None])
+def test_refusal_stays_on_the_subscription_until_a_delivery_succeeds(tmp_path, monkeypatch, status):
+    push = web_push.WebPush(tmp_path)
+    push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
+    outcome = status
+
+    def send(_subscription, _payload, _key_path, _timeout):
+        if outcome is None:
+            raise ValueError("機密の宛先: " + ENDPOINT)
+        return outcome
+
+    monkeypatch.setattr(web_push, "_send", send)
+    push.scan([])
+    # 1回の走査に2件あっても、1件目で付けた印のために2件目の宛先を見失わない。 pyfltr: allow-comment
+    push.scan([{**UWI, "filename": "a.md"}, {**UWI, "filename": "b.md"}])
+    assert push.update_subscription(ENDPOINT) == {"endpoint": ENDPOINT, "refused": status}
+    outcome = 201
+    assert push.notify("題名", "./") == web_push.Delivery(1, 1)
+    assert push.update_subscription(ENDPOINT) == {"endpoint": ENDPOINT}
 
 
 def test_payload_never_discloses_title_repository_or_body():
@@ -260,7 +307,7 @@ def test_payload_never_discloses_title_repository_or_body():
 async def test_worker_request_cancelled_while_opening_leaves_no_open_file(tmp_path):
     """2026-12-12、画面試験の終了でService Workerの取得が取り消され、未クローズの警告で落ちた。  pyfltr: allow-comment"""
     app = quart.Quart(__name__)
-    web_push.register(app, lambda: ([], []), directory=tmp_path)
+    web_push.register(app, lambda: ([], []), lambda: None, directory=tmp_path)
     await app.startup()
     try:
         client = app.test_client()
@@ -281,9 +328,9 @@ async def test_worker_request_cancelled_while_opening_leaves_no_open_file(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_routes_save_and_remove_subscription_without_disclosing_it(tmp_path):
+async def test_routes_save_and_remove_subscription_without_disclosing_it(tmp_path, monkeypatch):
     app = quart.Quart(__name__)
-    web_push.register(app, lambda: ([], []), directory=tmp_path)
+    web_push.register(app, lambda: ([], []), lambda: None, directory=tmp_path)
     await app.startup()
     try:
         client = app.test_client()
@@ -310,6 +357,12 @@ async def test_routes_save_and_remove_subscription_without_disclosing_it(tmp_pat
         assert await added.get_json() == {"subscribed": True}
         check = await client.post("/api/web-push", json={"endpoint": ENDPOINT, "check": True})
         assert await check.get_json() == {"subscribed": True}
+        monkeypatch.setattr(web_push, "_send", lambda *_args: 403)
+        web_push.WebPush(tmp_path).notify("題名", "./")
+        check = await client.post("/api/web-push", json={"endpoint": ENDPOINT, "check": True})
+        assert await check.get_json() == {"subscribed": True, "refused": 403}
+        added = await client.post("/api/web-push", json=data)
+        assert await added.get_json() == {"subscribed": True}
         removed = await client.delete("/api/web-push", json={"endpoint": ENDPOINT})
         assert await removed.get_json() == {"subscribed": False}
     finally:
@@ -370,3 +423,32 @@ def test_send_tells_no_subscription_apart_from_all_failures(tmp_path, monkeypatc
     monkeypatch.setattr(web_push, "_send", send)
     assert web_push.send("process-loopのオーケストレーターの起動が30分失敗し続けている", "/process-loop") == delivery
     assert delivery.failed == (delivery.subscribed > 0 and delivery.delivered == 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [201, 403, 410])
+async def test_open_pages_are_told_after_each_result_is_decided(tmp_path, monkeypatch, status):
+    """サーバー自身の走査と、別のプロセスからの送信の両方で、結果が決まった後に知らせる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(web_push, "_SCAN_INTERVAL_SECONDS", 0.01)
+    monkeypatch.setattr(web_push, "_send", lambda *_args: status)
+    push = web_push.WebPush(tmp_path)
+    push.scan([])
+    push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
+    entries: list[Any] = []
+    told: asyncio.Queue[dict] = asyncio.Queue()
+    app = quart.Quart(__name__)
+    web_push.register(app, lambda: (entries, []), lambda: told.put_nowait(push.outcomes()), directory=tmp_path)
+    expected = {201: {ENDPOINT: "ok"}, 403: {ENDPOINT: 403}, 410: {}}[status]
+    await app.startup()
+    try:
+        assert await told.get() == {ENDPOINT: "ok"}
+        entries = [{**UWI, "filename": "new.md"}]
+        assert await told.get() == expected
+        push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT, "keys": {}})
+        if status != 201:
+            assert await told.get() == {ENDPOINT: "ok"}
+            web_push.WebPush(tmp_path).notify("題名", "./")
+            assert await told.get() == expected
+    finally:
+        await app.shutdown()
+    assert told.empty()

@@ -1,5 +1,5 @@
 import { pluginLaunchCommand } from "./plugin_launch.ts";
-import type { EngineInterface, On } from "claude-code";
+import type { EngineInterface, On, SessionMessage } from "claude-code";
 import { compactionNotices, startNextTurn } from "./automated_message.ts";
 import { cancelCompletion, completionPath } from "./session_exit.ts";
 
@@ -12,7 +12,35 @@ import { cancelCompletion, completionPath } from "./session_exit.ts";
 // 公開modの結合試験による予約・失敗の観測と再検証は同資料の pyfltr: allow-comment
 // 「agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年10月23日」にある。 pyfltr: allow-comment
 
+// 未応答の入力を残す方式の観測と再検証は同資料の pyfltr: allow-comment
+// 「agent-toolkit/hooks/compact_conversation.ts：未応答の入力を残す圧縮：2026年12月24日」にある。 pyfltr: allow-comment
+
 type CompactState = { pending: boolean; turnRunning: boolean; scheduled: boolean };
+
+// 残した内容だけで再び圧縮の上限に届くのを防ぐ。21日間の自動圧縮168回では、164回がこの範囲に収まった。 pyfltr: allow-comment
+const KEPT_CHARS = 100_000;
+
+function withinLimit(rows: readonly SessionMessage[]): boolean {
+  const size = (row: SessionMessage) => row.text.length + JSON.stringify(row.toolUses.map((use) => use.input)).length +
+    (row.toolResults ?? []).reduce((sum, result) => sum + result.text.length, 0);
+  return rows.reduce((sum, row) => sum + size(row), 0) <= KEPT_CHARS;
+}
+
+// 最後の応答より後の行を、本体が渡したまま返す。`handle`の付いた行を返すと、 pyfltr: allow-comment
+// 実行中に届いた入力とhookの通知（行には現れない添付）も本体が一緒に残すため、本文の形を読み取らない。 pyfltr: allow-comment
+function unansweredRows(messages: readonly SessionMessage[]): { rows: readonly SessionMessage[]; omitted: boolean } {
+  let from = messages.findLastIndex((row) => row.role === "assistant") + 1;
+  const pending = new Set(messages.slice(from).flatMap((row) => (row.toolResults ?? []).map((result) => result.tool_use_id)));
+  if (pending.size > 0) {
+    // ツールの結果は対応する呼び出しがないと要求が拒否されるため、呼び出しと、同じ応答の前半の行まで含める。 pyfltr: allow-comment
+    while (from > 0 && pending.size > 0) messages[--from]?.toolUses.forEach((use) => pending.delete(use.tool_use_id));
+    while (from > 0 && messages[from - 1]?.role === "assistant") from--;
+  }
+  const rows = messages.slice(from).filter((row) => !row.text.startsWith('<atk-auto source="compact-conversation"'));
+  if (withinLimit(rows)) return { rows, omitted: false };
+  const inputs = rows.filter((row) => row.role === "user" && !row.toolResults?.length);
+  return { rows: withinLimit(inputs) ? inputs : [], omitted: true };
+}
 
 function schedule($: EngineInterface, state: CompactState): void {
     if (!state.pending || state.turnRunning || state.scheduled) return;
@@ -72,12 +100,13 @@ export function register(on: On): void {
     const path = typeof record === "object" && record !== null ? (record as { record_path?: unknown }).record_path : undefined;
     if (typeof path !== "string" || !path) return next(e);
     if (e.trigger === "precompute") return { skip: "原本ログを参照する圧縮では要約の先行生成を行わない。" };
+    const { rows, omitted } = unansweredRows(e.messages);
     return {
       messages: [{
         role: "user" as const,
-        text: compactionNotices.restoreContext(),
+        text: compactionNotices.restoreContext({ kept: rows.length > 0, omitted }),
         toolUses: [],
-      }],
+      }, ...rows],
     };
   }).catch(($, e, next) => next(e));
   on("turn.start", { turnId: /^/ }, async ($, e, next) => {

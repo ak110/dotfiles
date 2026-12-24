@@ -24,6 +24,7 @@ from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import locations as _plan_locations
+lazy from agent_toolkit._atk.wi import restore
 
 _LOCAL_SAVE = contextvars.ContextVar("wi-local-save", default=False)
 
@@ -55,6 +56,7 @@ class Storage:
         """検証・変更・commitを同じ排他区間で行う。"""
         with repo_lock(private_notes, timeout=self.lock_timeout):
             ensure_mutation_allowed(private_notes)
+            restore.save_interrupted(private_notes)
             if not self.local_only:
                 if push_pending and not skip_push:
                     push_pending_commits(private_notes)
@@ -451,7 +453,7 @@ def commit_and_push(
     不変条件表明: `repo_lock`保持下でのみ呼び出す。
     pushが他プロセス・他端末による先行pushとの非fast-forwardで拒否された場合は、
     `git fetch`後に明示した`@{u}`へrebaseしてpushを再試行する（上流が進むたびに、回数と期限の内側で取り込む）。rebase自体が
-    失敗した場合はrebase中の状態を保持し、競合解消と`git rebase --continue`の手順を
+    失敗した場合はrebase中の状態を保持し、競合を直して`atk wi commit`で続ける手順を
     stderrへ出力して元の例外を送出する。
     remoteが直前のpushの処理中に一時的に拒否した場合は、間隔を空けて上限内で送り直す。
     送り直しで回復しない場合と、その他の失敗では、最初のpushの例外を送出する。
@@ -497,7 +499,7 @@ def commit_guarded(
     def push_guarded(notes: pathlib.Path) -> None:
         def integrate(_error: subprocess.CalledProcessError) -> bool:
             verify_upstream()
-            run_git(["-c", "submodule.recurse=false", "rebase", "@{u}"], notes, forward_error_output=False)
+            run_git([*_atk_git_sync.REBASE, "@{u}"], notes, forward_error_output=False)
             return True
 
         try:

@@ -269,7 +269,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi commit": {
         "summary": "外部編集後の未コミット変更を確定してpushする",
-        "description": "外部編集後の未コミット変更を確定してpushする。\n\n目的: 外部のエディターなどで直接編集したprivate-notesの未コミット変更を確定し、pushする。\n利用場面: `atk`以外の手段でキューのファイルや保存済みの処理対象WI一覧を編集した後。push待ちのローカルcommitを送信するとき。\n対象と出力: private-notesの作業ツリーの変更をcommitしてpushする。差分がない場合も滞留しているcommitをpushする。\n前提: private-notesがrebaseの途中でないこと。\n復元・後始末: commitの後の取り消しはprivate-notesのGit履歴から行う。",
+        "description": "外部編集後の未コミット変更を確定してpushする。\n\n目的: 外部のエディターなどで直接編集したprivate-notesの未コミット変更を確定し、pushする。\n利用場面: `atk`以外の手段でキューのファイルや保存済みの処理対象WI一覧を編集した後。push待ちのローカルcommitを送信するとき。競合で止まった同期を、ファイルを直した後に続けるとき。\n対象と出力: private-notesの作業ツリーの変更をcommitしてpushする。差分がない場合も滞留しているcommitをpushする。競合で止まった同期があれば、直した内容で続きを終えてから行う。\n前提: 競合したファイルに競合の印（`<<<<<<<`から`>>>>>>>`まで）が残っていないこと。残っていれば何も変えずに拒否する。\n復元・後始末: commitの後の取り消しはprivate-notesのGit履歴から行う。",
         "epilog": "実行例:\n\n  atk wi commit",
     },
     "atk wi pull": {

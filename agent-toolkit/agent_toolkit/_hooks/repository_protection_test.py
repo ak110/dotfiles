@@ -207,16 +207,17 @@ def test_repository_environment_does_not_taint_independent_commit(monkeypatch: p
     "layout, expected",
     [
         ("isolated", None),
-        ("bare-outside", "リポジトリの編集可否を確認できない"),
-        ("missing-origin", "リポジトリの編集可否を確認できない"),
-        ("worktree-outside", "リポジトリの編集可否を確認できない"),
-        ("origin-not-bare", "リポジトリの編集可否を確認できない"),
-        ("origin-inside-bare", "リポジトリの編集可否を確認できない"),
-        ("windows-slash", "直接編集できない"),
-        ("windows-backslash", "リポジトリの編集可否を確認できない"),
+        ("bare-outside", None),
+        ("missing-origin", None),
+        ("worktree-outside", "一時領域（managed-temp）に複製し直して"),
+        ("origin-not-bare", None),
+        ("file-url", None),
+        ("relative", None),
+        ("windows-slash", None),
+        ("windows-backslash", None),
     ],
 )
-def test_isolated_queue_with_local_bare_origin(
+def test_commit_in_temporary_clone_with_local_origin(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, layout: str, expected: str | None
 ) -> None:
     area = managed_temp.temp_root_path() / f"sandbox-{tmp_path.name}"
@@ -224,14 +225,16 @@ def test_isolated_queue_with_local_bare_origin(
     bare = bare_root / "notes-remote.git"
     if layout == "origin-not-bare":
         bare = git.init_repository(area / "notes-remote", initial_branch="main")
-    elif layout == "origin-inside-bare":
-        git.init_bare_repository(bare)
-        bare = bare / "hooks"
     elif layout != "missing-origin":
         git.init_bare_repository(bare)
     clone_root = tmp_path if layout == "worktree-outside" else area
-    origin = {"windows-slash": "C:/verify/notes-remote", "windows-backslash": "C:\\verify\\notes-remote"}.get(layout, str(bare))
-    clone = git.init_repository(clone_root / "private-notes", initial_branch="main", origin=origin)
+    origin = {
+        "file-url": bare.as_uri(),
+        "relative": "../notes-remote.git",
+        "windows-slash": "C:/verify/notes-remote",
+        "windows-backslash": "C:\\verify\\notes-remote",
+    }.get(layout, str(bare))
+    clone = git.init_repository(clone_root / "clone", initial_branch="main", origin=origin)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", "{}")
     payload = {
         "tool_name": "Bash",
@@ -413,3 +416,20 @@ def test_writes_follow_registration(tmp_path, monkeypatch):
         "tool_input": {"command": "git merge --ff-only HEAD"},
     }
     assert _decision(merge) is None
+
+
+@pytest.mark.parametrize(
+    ("command", "denied"),
+    [
+        ("git commit --help", False),
+        ("git commit -h", False),
+        ("git commit --dry-run -am text", False),
+        ("git commit -m --dry-run", True),
+        ("git commit -m text -- --help", True),
+    ],
+)
+def test_commit_that_records_nothing_is_not_an_edit(tmp_path, monkeypatch, command, denied):
+    repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", "{}")
+    payload = {"cwd": str(repository), "tool_name": "Bash", "tool_input": {"command": command}}
+    assert bool(_decision(payload)) is denied

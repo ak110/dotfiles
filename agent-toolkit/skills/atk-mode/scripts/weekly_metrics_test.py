@@ -41,7 +41,10 @@ def test_weekly_metrics(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
     claude.parent.mkdir(parents=True, exist_ok=True)
     codex.parent.mkdir(parents=True, exist_ok=True)
     claude.write_text(
-        json.dumps({"timestamp": _PREVIOUS, "type": "user", "message": {"content": "依頼"}}) + "\n",
+        "".join(
+            json.dumps({"timestamp": _PREVIOUS, "type": "user", "message": {"content": "依頼"}, **identity}) + "\n"
+            for identity in ({"uuid": "original"}, {"uuid": "copy", "copyOf": "original"})
+        ),
         encoding="utf-8",
     )
     monkeypatch.setattr(sys, "argv", [*args, "--sessions-only"])

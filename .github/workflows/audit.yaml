@@ -118,10 +118,10 @@ jobs:
   interleaving-mutants:
     # 網羅検査（*_interleaving_test.pyとrotation_receipt_model_test.py）へ既知の誤り（変異）を1つずつ適用し、
     # 各検査が今も誤りを検出できるかを確かめる。変異ごとに探索を回すためpush毎のCIには載せない。
-    # 上限は手元の実測（変異11件で約42秒、2026年12月13日）に準備と負荷の余裕を見込んだ値で、
-    # 実績が溜まったらdevelop-dotfiles「テストとCIの所要基準」の算出で見直す。
+    # 上限は、変異34件の手元の実測（約6分30秒、2026年12月24日）に準備と負荷の余裕を見込んだ値である。
+    # 変異を足した時は合計の所要を測り、develop-dotfiles「テストとCIの所要基準」の算出で見直す。
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     container:
       image: ghcr.io/ak110/pyfltr:latest
       options: --user root --init

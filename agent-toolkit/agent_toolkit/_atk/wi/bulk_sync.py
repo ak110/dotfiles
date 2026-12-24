@@ -51,6 +51,7 @@ def apply_confirmed_candidates(
     confirmed_keys = set(confirmed)
     with _wi_sync.repo_lock(private_notes):
         _wi_sync.ensure_mutation_allowed(private_notes)
+        restore.save_interrupted(private_notes)
         _wi_sync.pull_remote(private_notes)
         current = select()
         current_keys = {_candidate_key(entry) for entry in current}
@@ -68,8 +69,7 @@ def remove_candidates(
     note: str | None,
 ) -> list[str]:
     removed = [path for path, *_ in candidates]
-    items = wi_archive.records(private_notes, (path.name for path in removed))
-    restoration = restore.Restoration(private_notes, items)
+    restoration = restore.Restoration(private_notes, wi_archive.records(private_notes, (path.name for path in removed)))
     removed.extend(attachments.paths_for_removal(private_notes, removed))
     for path in removed:
         if path not in restoration.paths:

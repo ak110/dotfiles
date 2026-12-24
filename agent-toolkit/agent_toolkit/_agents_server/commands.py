@@ -27,6 +27,7 @@ from agent_toolkit._atk import help_text as _help
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._common import agents_db, effort_requests
+from agent_toolkit._common.compaction_copies import RowHistory
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report, report_failure, with_next_action
 lazy from agent_toolkit._agents_server import agents_wait, runner_client, session_views
 
@@ -357,13 +358,14 @@ def _show_logs(session_id: str, *, follow: bool, verbose: bool, since: logs_sinc
     try:
         with path.open(encoding="utf-8") as stream:
             pending = ""
+            history = RowHistory()
             while True:
                 data = stream.read()
                 if data:
                     pending += data
                     complete, separator, remainder = pending.rpartition("\n")
                     if separator:
-                        records, broken = session_record_format.parse_records(complete)
+                        records, broken = session_record_format.parse_records(complete, history=history)
                         for item in logs_export.text_items(engine, records, verbose=verbose, since=since):
                             print(f"{item}\n", flush=True)
                         if broken:

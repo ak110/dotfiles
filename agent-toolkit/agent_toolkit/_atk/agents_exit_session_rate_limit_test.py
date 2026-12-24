@@ -50,3 +50,28 @@ def test_rate_limit_requests_keep_clear_and_expire(
     agents_exit_session.sweep_function_hook_files(keep_session_id="current", clear=True)
     assert not current.exists()
     assert fresh.exists()
+
+
+@pytest.mark.parametrize("clear", [False, True])
+def test_sweep_continues_past_file_that_cannot_be_removed(monkeypatch: pytest.MonkeyPatch, clear: bool) -> None:
+    # Windowsでは、別のプロセスが開いているファイルの削除が`PermissionError`になる。 pyfltr: allow-comment
+    paths = [function_hook_requests.request_path("ended", "ui-request", digit * 32) for digit in "01"]
+    paths[0].parent.mkdir(parents=True, exist_ok=True)
+    stamp = time.time() - 15 * 24 * 60 * 60
+    for path in paths:
+        path.write_text("{}", encoding="utf-8")
+        os.utime(path, (stamp, stamp))
+    held = next(paths[0].parent.glob("ui-request-*.txt"))
+    unlink = pathlib.Path.unlink
+
+    def deny(path: pathlib.Path, missing_ok: bool = False) -> None:
+        if path == held:
+            raise PermissionError(13, "別のプロセスが使用中", str(path))
+        unlink(path, missing_ok=missing_ok)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pathlib.Path, "unlink", deny)
+        agents_exit_session.sweep_function_hook_files(keep_session_id="ended" if clear else "current", clear=clear)
+    assert [path for path in paths if path.exists()] == [held]
+    agents_exit_session.sweep_function_hook_files(keep_session_id="current")
+    assert not held.exists()

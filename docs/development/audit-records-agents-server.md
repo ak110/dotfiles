@@ -29,6 +29,14 @@ haikuの会話に`sleep 901`と`sleep 902`をバックグラウンド実行さ�
 続いて、`origin.kind`が`task-notification`で本文が空の`ResultMessage`、2つ目の`init`、依頼したturnの`ResultMessage`の順に届いた。
 再検証は同じバージョンの組み合わせで同じ手順を実行し、`receive_messages()`の全メッセージの種別、`task_id`、`status`を到着順に保存して、会話記録の`queue-operation`と比べる。
 
+## agent-toolkit/agent_toolkit/_agents_server/conversation_inputs.py：実行中のturnが読んだ追送の記録：2026年12月24日
+
+2026年12月24日、circeの担当のDB（`agents-runner/state.db`）で`steered`と答えたClaude（Claude Code 2.1.357まで）の担当への追送86件を、会話の記録と照らした。
+86件の全部が、`attachment.type`が`queued_command`の行として入り、その後にモデルの応答の行があった。
+`"type":"user"`の行として入ったものはなかった。
+turnの終わりに読まれずに残った追送の記録の形は、実例がなく確かめていない。
+再検証は、同じDBの`steered`の依頼について、番号の印（`atk m<番号>`）を持つ行の種別と、その後の`"type":"assistant"`の行の有無を集計する。
+
 ## agent-toolkit/agent_toolkit/_agents_server/codex.py：コンパクション計測通知：2026年9月10日
 
 2026年9月10日、Codex CLI 0.153.4の`codex app-server generate-json-schema --out <管理対象一時領域の絶対パス>`が終了コード0で生成したJSON Schemaを検証した。

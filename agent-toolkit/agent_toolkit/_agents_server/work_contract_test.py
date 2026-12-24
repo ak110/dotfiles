@@ -9,6 +9,9 @@ import pytest
 
 from agent_toolkit._agents_server import launch_requests, mcp_tools, session_handoff
 from agent_toolkit._agents_server.state import SessionState
+from agent_toolkit._atk.loop import drain, judgment, supervisor_records
+from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._common import delegated_session, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import manager_conversation
@@ -226,3 +229,43 @@ def test_process_loop_contract_delivers_only_the_kept_user_instructions(tmp_path
     assert "- 先にClaudeで始める。" in reference
     assert "上限3" not in reference and "全文読み" not in reference
     assert delegated_session.prompt_whole_contract_path(f"依頼\n\n{reference}") == contract
+
+
+def test_lane_reason_and_drain_are_in_what_the_successor_receives(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """有効な指示があっても、段取りと終了待ちは後任の受け取る本文にあり、担当への契約の案内にはない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(judgment, "lanes", lambda: frozenset())
+    directory = tmp_path / "supervisor"
+    ops = FakeOps(tmp_path)
+    ops.remains = supervisor_records.Remains(1, ("動いている担当: レーン",), ("処理中のWI: a.md",))
+    supervisor = sv.Supervisor(directory, ops)
+    supervisor.step(NOW, "gen-1")
+    first = supervisor.state.orchestrator
+    assert first is not None
+    supervisor.state.kept.append({"id": "msg-1", "text": "先にClaudeで始める", "at": NOW})
+    judgment.update_lane_reason(directory, first, "lane-01の統合後にレーンを足す")
+
+    def rotate(at: float) -> tuple[str, str]:
+        previous = supervisor.state.orchestrator
+        assert previous is not None
+        ops.status[previous] = "failed"
+        supervisor.step(at, "gen-1")
+        assert supervisor.state.orchestrator not in (None, previous)
+        arguments = ops.arguments[-1]
+        contract = arguments["whole_contract_path"]
+        body, _ = launch_requests.delegate_request(arguments["prompt"], whole_contract_path=contract)
+        reference = launch_requests.whole_contract_reference(whole_contract_path=contract)
+        assert reference is not None and "先にClaudeで始める" in reference and reference in body
+        return body, reference
+
+    body, reference = rotate(NOW + 700)
+    assert body.count(sv.LANE_REASON_HEADING) == 1 and "lane-01の統合後にレーンを足す" in body
+    assert "## 終了待ち" not in body
+    assert sv.LANE_REASON_HEADING not in reference and "lane-01の統合後" not in reference
+
+    assert drain.request(directory, NOW + 705, {"a.md"})
+    supervisor.step(NOW + 710, "gen-1")
+    body, reference = rotate(NOW + 1400)
+    assert "## 終了待ち" in body and "lane-01の統合後にレーンを足す" in body
+    assert "## 終了待ち" not in reference

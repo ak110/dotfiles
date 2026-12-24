@@ -22,7 +22,7 @@ from agent_toolkit._agents_server import (
     wait_journal,
 )
 from agent_toolkit._atk.loop import orchestrator_identity
-from agent_toolkit._common import agents_db, delivery_class
+from agent_toolkit._common import agents_db, delivery_class, session_record_paths
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, until
@@ -76,6 +76,23 @@ def test_receipt_of_a_wake(response: dict[str, Any] | None, mark: str) -> None:
             agents_db.take(connection, message_id, "run")
             agents_db.answer(connection, message_id, response)
     assert runner_client.receipt(_ID, "wake-1")["mark"] == mark
+
+
+@pytest.mark.parametrize(("record", "sent_again"), [("", True), ("atk m2 ", False), (None, False)])
+def test_send_with_an_unknown_outcome_is_sent_again_only_when_it_was_not_recorded(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, record: str | None, sent_again: bool
+) -> None:
+    path = tmp_path / "record.jsonl"
+    path.write_text(json.dumps({"type": "user", "message": {"content": record}}) + "\n", encoding="utf-8")
+    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id: () if record is None else (path,))
+    _ended_agent()
+    key = runner_client._delivery_key(_ID, "hook-1")
+    first = runner_client._post(_ID, "send", {"prompt": "追加"}, key)
+    assert first == 2
+    with agents_db.connect() as connection:
+        agents_db.take(connection, first, "run")
+        agents_db.answer(connection, first, {"error": {"message": "m", "delivery_class": delivery_class.UNDETERMINED}})
+    assert (runner_client._post(_ID, "send", {"prompt": "追加"}, key) != first) is sent_again
 
 
 def test_message_held_for_the_next_turn_is_not_reported_as_undelivered() -> None:

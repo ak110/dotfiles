@@ -51,7 +51,10 @@ class Mutant:
 
     def argv(self) -> list[str]:
         targets = [f"{self.path}::{test}" for test in self.tests] or [self.path]
-        return [sys.executable, "-m", "pytest", "-s", "-n0", "-p", "no:cacheprovider", *targets]
+        # 変異で探索が広がった試験を通常の1件ごとの上限で打ち切らず、検査全体の上限に合わせる。  # pyfltr: allow-comment
+        # 検出には違反が1件あればよいので、最初に落ちた試験で終える。  # pyfltr: allow-comment
+        options = ["-s", "-n0", "-x", "-p", "no:cacheprovider", f"--timeout={TIMEOUT_SECONDS}"]
+        return [sys.executable, "-m", "pytest", *options, *targets]
 
     def environment(self) -> dict[str, str]:
         return {**os.environ, **dict(self.extended), self.variable: self.name}
@@ -103,6 +106,27 @@ MUTANTS = (
         ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
     ),
     Mutant(
+        f"{_SERVER}/runner_interleaving_test.py",
+        "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+        "settle-steered",
+        "性質2: 受け付けた依頼を実行していない",
+        ("test_every_kill_and_arrival_keeps_requests_and_results[send-unread]",),
+    ),
+    Mutant(
+        f"{_SERVER}/runner_interleaving_test.py",
+        "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+        "hide-waiting-replacement",
+        "性質6: 始まる前の交代を持つ担当が、終わった担当に見えた",
+        ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
+    ),
+    Mutant(
+        f"{_SERVER}/runner_interleaving_test.py",
+        "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+        "silent-failed-opening",
+        "を、頼んだ側へ0件知らせた",
+        ("test_every_kill_and_arrival_keeps_requests_and_results[none]",),
+    ),
+    Mutant(
         f"{_ATK}/git_sync_interleaving_test.py",
         "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
         "rebase-prefers-local",
@@ -140,6 +164,22 @@ MUTANTS = (
         "first-seq-always-one",
         "追加したWIは示した名前で残る",
         ("test_every_interleaving_keeps_sync_contract[same-second-add]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
+        f"{_ATK}/git_sync_interleaving_test.py",
+        "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+        "archive-conflict-stops",
+        "性質1（操作の終了時）",
+        ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
+        f"{_ATK}/git_sync_interleaving_test.py",
+        "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+        "reopened-stays-archived",
+        "再開した項目は元のパスだけにある",
+        ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),
         (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
     ),
     Mutant(
@@ -247,6 +287,13 @@ MUTANTS = (
         "stage-candidate-return-ignored",
         "性質12: 他エンジンの候補が復帰しても起動を試さなかった",
         ("test_sequences_from_caller_only_wait_check_candidate_recovery",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "claude-recovery-ignored",
+        "性質18: Claudeの枠が回復しても、除外と起動の待ちを終えなかった",
+        ("test_early_recovery_ends_the_claude_wait",),
     ),
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
