@@ -85,6 +85,8 @@ class _ShowOutput:
     ) -> None:
         for line in _show_attachments.list_lines(entries):
             self.write(line)
+        if skipped := attachments.skipped_names(private_notes, name):
+            print(f"情報: {name}の添付のディレクトリにある、添付でないものは表示しない: {'、'.join(skipped)}", file=sys.stderr)
         if getattr(args, "summary_only", False) or getattr(args, "section", None):
             return
         if not any(filename == attachments.HISTORY_NAME for filename, _ in entries):

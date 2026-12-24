@@ -416,11 +416,11 @@ def test_release_loses_to_a_concurrent_reclaim(tmp_path: pathlib.Path, monkeypat
     reclaimed = dataclasses.replace(held, id="b" * 32, session="session-b")
     original = lease._apply
 
-    def reclaim_elsewhere_first(change: lease.Change, now: datetime.datetime, records: dict[str, list[str]]) -> bytes:
+    def reclaim_elsewhere_first(*arguments: typing.Any) -> bytes:
         _write(host_b, reclaimed)
         git_repository.commit_all(host_b, "chore: start processing 1 entry")
         git_repository.run_git(host_b, "push", "--quiet")
-        return original(change, now, records)
+        return original(*arguments)
 
     monkeypatch.setattr(lease, "_apply", reclaim_elsewhere_first)
     assert lease.reconcile(host_a, now=_NOW, observer=_local_observer()) is None

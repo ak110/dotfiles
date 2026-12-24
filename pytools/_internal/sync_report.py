@@ -3,12 +3,14 @@
 `update-dotfiles`の失敗内容を、次に起動するコーディングエージェントが読んで
 続行と中断を判定できる形で残す。書き手は`libexec/update_dotfiles.py`と
 `pytools/post_apply.py`の2つであり、後者は`chezmoi apply`段の内側で動く。
-両者は`libexec/update_dotfiles.py`が取得するプロセス間排他ロックの内側で
-直列に動作するため、同時書き込みは起きない。
+両者は`libexec/update_dotfiles.py`が取得するプロセス間排他ロックの内側で書く。
+ロックを待ち切れなかった時などの、ロックの外で終わる更新は、
+`write_finish`がほかの更新の実行中の記録を残すことで、動いている側の結果を消さない。
 
 `libexec/update_dotfiles.py`はPEP 723スクリプトとして`--no-project`で起動され、
 リポジトリ直下を`sys.path`へ加えて`pytools._internal`から本モジュールを読み込む。
 そのスクリプトの依存（`filelock`・`platformdirs`・`psutil`）だけで動くよう、本モジュールでは標準ライブラリ、`platformdirs`、標準ライブラリだけで動くリポジトリ内の診断抜粋を使う。
+pyfltr: allow-comment
 """
 
 import contextlib
@@ -92,7 +94,10 @@ def write_finish(
     finished_at: str,
     warnings: list[str] | None = None,
 ) -> None:
+    """更新の終了を記録する。ほかの更新が実行中なら、その記録を残して書かない。  pyfltr: allow-comment"""
     current = read()
+    if current.get("run_id") != run_id and current.get("status") == "running":
+        return
     payload = current if current.get("run_id") == run_id else {"schema": SCHEMA, "run_id": run_id, "post_apply": None}
     payload.update(
         {

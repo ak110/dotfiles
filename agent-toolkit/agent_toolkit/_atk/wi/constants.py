@@ -98,6 +98,9 @@ WI_COOLDOWN_RECHECK_KEY = "cooldown_recheck"
 WI_COOLDOWN_COUNT_KEY = "cooldown_count"
 """着手した項目を既知の時刻の期限付きで戻した見送りの回数。採否とユーザーの解除で外す。  pyfltr: allow-comment"""
 
+WI_NEXT_STEP_KEY = "next_step"
+WI_NEXT_STEP_MISSING_KEY = "next_step_missing"
+
 DEFERRAL_LIMIT = 2
 """見送りを受け付ける回数。超える見送りは保存せず、採否かユーザーへの確認で決着させる。  pyfltr: allow-comment"""
 
