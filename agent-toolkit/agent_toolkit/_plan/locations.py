@@ -3,7 +3,6 @@ from __future__ import annotations
 import datetime
 import glob
 import json
-import os
 import pathlib
 import re
 import subprocess
@@ -20,10 +19,6 @@ NEW_PLANS_DIRECTORY: Literal["plans"] = "plans"
 
 WI_PROCESSING_LISTS_DIRECTORY: Literal["wi-processing-lists"] = "wi-processing-lists"
 type PlanDirectory = Literal["plans", "wi-processing-lists"]
-CREATION_DIRECTORY: PlanDirectory = NEW_PLANS_DIRECTORY
-"""新規の一覧の保存先。両方の保存先を読める版が各ホストへ届いてから`wi-processing-lists`へ切り替える。
-pyfltr: allow-comment(判断の理由)
-"""
 PLAN_DIRECTORIES: tuple[PlanDirectory, ...] = (NEW_PLANS_DIRECTORY, WI_PROCESSING_LISTS_DIRECTORY)
 
 _UNRESOLVED_PRIVATE_NOTES_DIRNAME = ".plans-viewer-private-notes-unresolved"
@@ -31,21 +26,11 @@ _UNRESOLVED_PRIVATE_NOTES_DIRNAME = ".plans-viewer-private-notes-unresolved"
 
 _MAIN_CANDIDATE_KINDS = (_bundle_kinds.MAIN, _bundle_kinds.HANDOFF)
 _FORBIDDEN_NAME_CHARACTERS = set('/\\:*?"<>|')
-PLAN_NAME_FORMAT = "dd-HHmm_<名称>.md（衝突時は名称の後に-<小文字16進数4桁>）"
-_CURRENT_MAIN_RE = re.compile(r"(?P<day>[0-9]{2})-(?P<time>[0-9]{4})_(?P<label>.+)\.md\Z")
-_CANONICAL_MAIN_RE = re.compile(r"(?P<day>[0-9]{2})-(?P<label>.+)-(?P<token>[0-9a-f]{4})\.md\Z")
-_MIGRATED_MAIN_RE = re.compile(r"(?P<day>[0-9]{2})-(?P<legacy_name>.+\.md)\Z")
-_SAVED_PLAN_PATH_NEXT_ACTION = f"保存先からの相対パスをyyyy/MM/{PLAN_NAME_FORMAT}の形式で指定し直す"
-_WORKING_PLAN_PATH_NEXT_ACTION = f"作業先直下の{PLAN_NAME_FORMAT}の形式で指定し直す"
+_LIST_NAME_RE = re.compile(r"(?P<day>[0-9]{2})-.+\.md\Z")
+_LIST_PATH_NEXT_ACTION = "作業先のファイル名（dd-<名称>.md）か、保存先からの相対パス（yyyy/MM/dd-<名称>.md）で指定し直す"
 PLAN_INPUT_NEXT_ACTION = (
-    f"作業先（既定は`~/.claude/{CREATION_DIRECTORY}`）直下の{PLAN_NAME_FORMAT}、"
-    "保存先からの相対パスyyyy/MM/<ファイル名>、"
-    "または作業先か保存先での絶対パスを指定する。作業中の一覧は`atk wi-processing-lists list`で確認できる"
-)
-_MIGRATED_PLAN_PATH_NEXT_ACTION = "保存先からの相対パスをyyyy/MM/dd-{旧ファイル名}の形式で指定し直す"
-_PLAN_FILE_VALUE_NEXT_ACTION = (
-    f"plan_fileを`$(atk config get private_notes)/{CREATION_DIRECTORY}/yyyy/MM/<ファイル名>`の可搬表記か、"
-    "実際の保存先または作業先での絶対パスで指定し直す"
+    "作業先（既定は`~/.claude/plans`）か保存先（既定は`~/private-notes/plans`）にある記録を絶対パスで指定する。"
+    "作業先に残る記録は`atk wi-processing-lists list`で確認できる"
 )
 
 
@@ -62,10 +47,6 @@ def private_notes_root(
 def working_plans_root(home: pathlib.Path | str | None = None) -> pathlib.Path:
     home_path = pathlib.Path(home).expanduser() if home is not None else None
     return _host_homes.claude_config_dir(home=home_path) / "plans"
-
-
-def legacy_plans_root(home: pathlib.Path | str | None = None) -> pathlib.Path:
-    return working_plans_root(home)
 
 
 def unresolved_private_notes_plans_root(home: pathlib.Path | str | None = None) -> pathlib.Path:
@@ -138,86 +119,24 @@ def _relative_to(path: pathlib.Path, root: pathlib.Path) -> pathlib.PurePath | N
         return None
 
 
-def _validate_portable_remainder(remainder: str) -> pathlib.PurePosixPath:
-    if not remainder or "$(" in remainder or "\x00" in remainder:
-        raise ActionableError("可搬パスが空、または別のシェル式を含んでいます", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
-    if "\\" in remainder:
-        raise ActionableError("可搬パスにWindows区切り文字を指定できません", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
-    relative = pathlib.PurePosixPath(remainder)
-    if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
-        raise ActionableError(
-            "可搬パスはprivate-notes配下の相対パスで指定してください", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
-        )
-    return relative
-
-
-def validate_plan_relative_path(relative_path: pathlib.Path | str) -> pathlib.Path:
-    raw = os.fspath(relative_path)
-    if not raw or "$(" in raw or "\x00" in raw or "\\" in raw:
-        raise ActionableError("相対パスが不正です", next_action=_SAVED_PLAN_PATH_NEXT_ACTION)
-    relative = pathlib.PurePosixPath(raw)
-    if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
-        raise ActionableError("相対パスは保存先の配下で指定してください", next_action=_SAVED_PLAN_PATH_NEXT_ACTION)
-    if len(relative.parts) != 3:
-        raise ActionableError("保存先からyyyy/MM/ファイル名の形式で指定してください", next_action=_SAVED_PLAN_PATH_NEXT_ACTION)
-    year_text, month_text, filename = relative.parts
-    if not (re.fullmatch(r"[0-9]{4}", year_text) and re.fullmatch(r"[0-9]{2}", month_text)):
-        raise ActionableError("年月ディレクトリが不正です", next_action=_SAVED_PLAN_PATH_NEXT_ACTION)
-    match = _CURRENT_MAIN_RE.fullmatch(filename) or _CANONICAL_MAIN_RE.fullmatch(filename)
-    if match is None or _bundle_kinds.kind_of_name(filename) not in _MAIN_CANDIDATE_KINDS:
-        raise ActionableError(
-            f"ファイル名は{PLAN_NAME_FORMAT}の形式で指定してください",
-            next_action=_SAVED_PLAN_PATH_NEXT_ACTION,
-        )
-    label = match.group("label")
-    if not label or any(character in _FORBIDDEN_NAME_CHARACTERS or ord(character) < 0x20 for character in label):
-        raise ActionableError("ファイル名に使用できない文字が含まれています", next_action=_SAVED_PLAN_PATH_NEXT_ACTION)
+def validate_list_path(value: str) -> pathlib.Path:
+    relative = pathlib.PurePosixPath(value)
+    match = _LIST_NAME_RE.fullmatch(relative.name)
+    saved = re.fullmatch(r"([0-9]{4})/([0-9]{2})", relative.parent.as_posix())
+    if (
+        match is None
+        or (saved is None and relative.parent != pathlib.PurePosixPath())
+        or _bundle_kinds.kind_of_name(relative.name) not in _MAIN_CANDIDATE_KINDS
+        or any(character in _FORBIDDEN_NAME_CHARACTERS or ord(character) < 0x20 for character in relative.name)
+    ):
+        raise ActionableError(f"処理対象WI一覧のパスが不正です: {value}", next_action=_LIST_PATH_NEXT_ACTION)
+    # 作業先の名前には年月がないため、日が1〜31であることだけを確かめる。 pyfltr: allow-comment(判断の理由)
+    year, month = (int(saved[1]), int(saved[2])) if saved is not None else (2000, 1)
     try:
-        datetime.date(int(year_text), int(month_text), int(match.group("day")))
+        datetime.date(year, month, int(match["day"]))
     except ValueError as error:
-        raise ActionableError("ファイル名の日付が不正です", next_action=_SAVED_PLAN_PATH_NEXT_ACTION) from error
-    return pathlib.Path(*relative.parts)
-
-
-def validate_working_plan_relative_path(relative_path: pathlib.Path | str) -> pathlib.Path:
-    raw = os.fspath(relative_path)
-    if not raw or "$(" in raw or "\x00" in raw or "\\" in raw:
-        raise ActionableError("作業中の相対パスが不正です", next_action=_WORKING_PLAN_PATH_NEXT_ACTION)
-    relative = pathlib.PurePosixPath(raw)
-    if relative.is_absolute() or len(relative.parts) != 1 or relative.parts[0] in ("", ".", ".."):
-        raise ActionableError(
-            "作業中の処理対象WI一覧は作業先直下のファイル名で指定してください",
-            next_action=_WORKING_PLAN_PATH_NEXT_ACTION,
-        )
-    filename = relative.name
-    canonical = _CURRENT_MAIN_RE.fullmatch(filename) or _CANONICAL_MAIN_RE.fullmatch(filename)
-    migrated = _MIGRATED_MAIN_RE.fullmatch(filename)
-    if _bundle_kinds.kind_of_name(filename) not in _MAIN_CANDIDATE_KINDS:
-        raise ActionableError("付属ファイルはメイン計画として指定できません", next_action=_WORKING_PLAN_PATH_NEXT_ACTION)
-    if canonical is not None:
-        label = canonical.group("label")
-        if not label or any(character in _FORBIDDEN_NAME_CHARACTERS or ord(character) < 0x20 for character in label):
-            raise ActionableError(
-                "作業中のファイル名に使用できない文字が含まれています", next_action=_WORKING_PLAN_PATH_NEXT_ACTION
-            )
-        day = int(canonical.group("day"))
-    elif migrated is not None:
-        legacy_name = migrated.group("legacy_name")
-        if _bundle_kinds.kind_of_name(legacy_name) not in _MAIN_CANDIDATE_KINDS or any(
-            character in _FORBIDDEN_NAME_CHARACTERS or ord(character) < 0x20 for character in legacy_name
-        ):
-            raise ActionableError(
-                "作業中の移行済みファイル名に使用できない文字が含まれています", next_action=_WORKING_PLAN_PATH_NEXT_ACTION
-            )
-        day = int(migrated.group("day"))
-    else:
-        raise ActionableError(
-            f"作業中のファイル名は{PLAN_NAME_FORMAT}の形式で指定してください",
-            next_action=_WORKING_PLAN_PATH_NEXT_ACTION,
-        )
-    if not 1 <= day <= 31:
-        raise ActionableError("作業中のファイル名の日が不正です", next_action=_WORKING_PLAN_PATH_NEXT_ACTION)
-    return pathlib.Path(filename)
+        raise ActionableError(f"処理対象WI一覧の日付が不正です: {value}", next_action=_LIST_PATH_NEXT_ACTION) from error
+    return pathlib.Path(relative)
 
 
 def _creation_epoch(path: pathlib.Path) -> float | None:
@@ -251,7 +170,7 @@ def _birth_epoch(path: pathlib.Path) -> float:
     if creation is not None:
         return creation
     modified_epoch = float(path.stat(follow_symlinks=False).st_mtime)
-    match = _MIGRATED_MAIN_RE.fullmatch(path.name)
+    match = _LIST_NAME_RE.fullmatch(path.name)
     if match is None or not 1 <= int(match.group("day")) <= 31:
         return modified_epoch
     day = int(match.group("day"))
@@ -290,129 +209,6 @@ def file_birth_date(path: pathlib.Path) -> datetime.date:
         except (ValueError, KeyError, TypeError) as error:
             raise ActionableError(f"計画の作成日記録が不正です: {record}: {error}", next_action=next_action) from error
     return datetime.datetime.fromtimestamp(_birth_epoch(path)).date()
-
-
-def validate_migrated_plan_relative_path(relative_path: pathlib.Path | str) -> pathlib.Path:
-    raw = os.fspath(relative_path)
-    if not raw or "$(" in raw or "\x00" in raw or "\\" in raw:
-        raise ActionableError("移行済み相対パスが不正です", next_action=_MIGRATED_PLAN_PATH_NEXT_ACTION)
-    relative = pathlib.PurePosixPath(raw)
-    if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
-        raise ActionableError(
-            "移行済み計画ファイルは保存先の配下で指定してください", next_action=_MIGRATED_PLAN_PATH_NEXT_ACTION
-        )
-    if len(relative.parts) != 3:
-        raise ActionableError(
-            "移行済み保存先からyyyy/MM/dd-{旧ファイル名}の形式で指定してください",
-            next_action=_MIGRATED_PLAN_PATH_NEXT_ACTION,
-        )
-    year_text, month_text, filename = relative.parts
-    match = _MIGRATED_MAIN_RE.fullmatch(filename)
-    if not (re.fullmatch(r"[0-9]{4}", year_text) and re.fullmatch(r"[0-9]{2}", month_text) and match):
-        raise ActionableError(
-            "移行済み計画ファイルの年月またはファイル名が不正です", next_action=_MIGRATED_PLAN_PATH_NEXT_ACTION
-        )
-    legacy_name = match.group("legacy_name")
-    if _bundle_kinds.kind_of_name(legacy_name) not in _MAIN_CANDIDATE_KINDS or any(
-        character in _FORBIDDEN_NAME_CHARACTERS or ord(character) < 0x20 for character in legacy_name
-    ):
-        raise ActionableError(
-            "移行済みファイル名に使用できない文字が含まれています", next_action=_MIGRATED_PLAN_PATH_NEXT_ACTION
-        )
-    try:
-        datetime.date(int(year_text), int(month_text), int(match.group("day")))
-    except ValueError as error:
-        raise ActionableError("移行済み計画ファイルの日付が不正です", next_action=_MIGRATED_PLAN_PATH_NEXT_ACTION) from error
-    return pathlib.Path(*relative.parts)
-
-
-def main_candidate_path(path: pathlib.Path) -> pathlib.Path | None:
-    kind = _bundle_kinds.kind_of_name(path.name)
-    if kind in (_bundle_kinds.DETAIL, _bundle_kinds.BUGS):
-        main_name = _bundle_kinds.main_name_of(path.name)
-        return None if main_name is None else path.with_name(main_name)
-    if kind in _MAIN_CANDIDATE_KINDS:
-        return path
-    return None
-
-
-def resolve_plan_file(
-    value: pathlib.Path | str,
-    *,
-    private_notes: pathlib.Path | str | None = None,
-    home: pathlib.Path | str | None = None,
-    allow_legacy_absolute: bool = True,
-    allow_working_fallback: bool = True,
-) -> pathlib.Path:
-    raw = os.fspath(value)
-    if not raw:
-        raise ActionableError("plan_fileが空です", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
-    notes_path = private_notes_root(private_notes)
-    notes = _resolve(notes_path)
-    working_plans = working_plans_root(home)
-    if raw.startswith(PORTABLE_PLAN_PREFIX):
-        relative = _validate_portable_remainder(raw[len(PORTABLE_PLAN_PREFIX) :])
-        candidate = _resolve(notes / relative)
-        directory = relative.parts[0] if relative.parts else None
-        if not candidate.is_relative_to(notes) or (
-            directory in PLAN_DIRECTORIES and not candidate.is_relative_to(notes / directory)
-        ):
-            raise ActionableError(
-                "可搬パスが指定の保存ディレクトリの外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
-            )
-        if candidate.exists():
-            return candidate
-        if allow_working_fallback and directory is not None and directory in PLAN_DIRECTORIES:
-            working_root = _resolve(working_plans.parent) / directory
-            if directory == NEW_PLANS_DIRECTORY:
-                working_root = _resolve(working_root)
-            working_candidate = _resolve(working_root.joinpath(*relative.parts[1:]))
-            if working_candidate.exists():
-                if not working_candidate.is_relative_to(working_root):
-                    raise ActionableError(
-                        "作業パスが指定の作業ディレクトリの外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
-                    )
-                return working_candidate
-            if len(relative.parts) == 4:
-                direct_candidate = _resolve(working_root / relative.name)
-                direct_main = main_candidate_path(direct_candidate)
-                try:
-                    if direct_main is None:
-                        raise ValueError("ファイルの種別が不正です")
-                    validate_working_plan_relative_path(direct_main.name)
-                except ValueError:
-                    pass
-                else:
-                    if direct_candidate.exists() and direct_main.is_file():
-                        if not direct_candidate.is_relative_to(working_root):
-                            raise ActionableError(
-                                "作業パスが指定の作業ディレクトリの外を指しています",
-                                next_action=_PLAN_FILE_VALUE_NEXT_ACTION,
-                            )
-                        if file_birth_date(direct_main).strftime("%Y/%m") == "/".join(relative.parts[1:3]):
-                            return direct_candidate
-        return candidate
-    if "$(" in raw:
-        raise ActionableError(
-            "plan_fileには固定された可搬接頭辞以外のシェル式を指定できません", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
-        )
-    path = pathlib.Path(raw).expanduser()
-    if not path.is_absolute():
-        raise ActionableError("plan_fileは可搬表記または絶対パスで指定してください", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
-    resolved = _resolve(path)
-    working_roots = tuple(working_plans.with_name(directory) for directory in PLAN_DIRECTORIES)
-    saved_roots = tuple(notes_path / directory for directory in PLAN_DIRECTORIES)
-    for root in (*saved_roots, *working_roots):
-        if not _lexically_under(path, root):
-            continue
-        bound = _resolve(root.parent) / root.name if root.name == WI_PROCESSING_LISTS_DIRECTORY else _resolve(root)
-        if not resolved.is_relative_to(bound):
-            raise ActionableError("シンボリックリンクが許可root外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
-    if resolved.is_relative_to(notes) or any(resolved.is_relative_to(_resolve(root)) for root in working_roots):
-        return resolved
-    if allow_legacy_absolute:
-        return resolved
-    raise ActionableError("plan_fileが許可された作業先・保存先の外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
 
 
 def _checkout_name(name: str) -> str:
@@ -468,50 +264,3 @@ def reject_saved_plans_root_write(
         "更新後は`atk wi-processing-lists commit <取得先の絶対パス>`で取得元へ保存する"
     )
     raise ActionableError(f"保存先（{root}）のファイルは直接更新できない", next_action=next_action)
-
-
-def to_portable_plan_file(
-    path: pathlib.Path | str,
-    *,
-    private_notes: pathlib.Path | str | None = None,
-    home: pathlib.Path | str | None = None,
-) -> str:
-    notes = _resolve(private_notes_root(private_notes))
-    resolved = resolve_plan_file(path, private_notes=notes, home=home)
-    relative = _relative_to(resolved, notes)
-    if relative is not None and relative.parts and relative.parts[0] in PLAN_DIRECTORIES:
-        return PORTABLE_PLAN_PREFIX + pathlib.PurePosixPath(*relative.parts).as_posix()
-    working_plans = working_plans_root(home)
-    for directory in PLAN_DIRECTORIES:
-        working_root = working_plans.with_name(directory)
-        working_relative = _relative_to(resolved, working_root)
-        if working_relative is None:
-            continue
-        main_candidate = main_candidate_path(resolved)
-        if main_candidate is None:
-            return str(resolved)
-        try:
-            relative_main = _relative_to(main_candidate, working_root)
-            if relative_main is None:
-                raise ValueError("メインファイルが作業ディレクトリの外にあります")
-            if len(relative_main.parts) == 1:
-                validate_working_plan_relative_path(relative_main.as_posix())
-            else:
-                validate_plan_relative_path(relative_main.as_posix())
-        except ValueError:
-            return str(resolved)
-        if len(relative_main.parts) == 1:
-            birth_date = file_birth_date(main_candidate)
-            portable_parts = (
-                directory,
-                f"{birth_date.year:04d}",
-                f"{birth_date.month:02d}",
-                *working_relative.parts,
-            )
-        else:
-            portable_parts = (directory, *working_relative.parts)
-        return PORTABLE_PLAN_PREFIX + pathlib.PurePosixPath(*portable_parts).as_posix()
-    return str(resolved)
-
-
-portable_path = to_portable_plan_file

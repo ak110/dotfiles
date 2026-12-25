@@ -29,9 +29,9 @@ async def test_navigation_preserves_filters_and_screen_styles(screen_harness: _S
     initial_font_size = await page.locator("body").evaluate("element => getComputedStyle(element).fontSize")
     await page.locator("#search-input").fill("ワークアイテム条件")
 
-    await page.locator("nav.app-nav").get_by_role("link", name="処理対象WI一覧").click()
+    await page.locator("nav.app-nav").get_by_role("link", name="レビューの記録").click()
     await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
-    plan_search = page.get_by_role("searchbox", name="処理対象WI一覧を検索")
+    plan_search = page.get_by_role("searchbox", name="レビューの記録を検索")
     await playwright.async_api.expect(plan_search).to_have_accessible_description("ファイル名・ホスト・本文")
     tooltip = page.locator("#plans-filter-scope")
     await playwright.async_api.expect(tooltip).to_be_hidden()
@@ -47,7 +47,7 @@ async def test_navigation_preserves_filters_and_screen_styles(screen_harness: _S
     )
     await session_search.fill("セッション条件")
 
-    await page.locator("nav.app-nav").get_by_role("link", name="処理対象WI一覧").click()
+    await page.locator("nav.app-nav").get_by_role("link", name="レビューの記録").click()
     assert await page.locator("#plans-filter").input_value() == "計画条件"
     await page.locator("nav.app-nav").get_by_role("link", name="ワークアイテム").click()
     assert await page.locator("#search-input").input_value() == "ワークアイテム条件"
@@ -63,7 +63,7 @@ async def test_plan_search_scope_keyboard_and_pointer(screen_harness: _ScreenHar
         async with _at_viewport(page, width, 700):
             await page.mouse.move(0, 0)
             await page.goto(screen_harness.base_url + "/wi-processing-lists")
-            search = page.get_by_role("searchbox", name="処理対象WI一覧を検索")
+            search = page.get_by_role("searchbox", name="レビューの記録を検索")
             tooltip = page.locator("#screen-plans").get_by_role("tooltip", include_hidden=True)
             expect = playwright.async_api.expect
 
@@ -93,7 +93,7 @@ async def test_plan_search_scope_keyboard_and_pointer(screen_harness: _ScreenHar
 async def test_navigation_uses_one_stylesheet(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/")
-    await page.locator("nav.app-nav").get_by_role("link", name="処理対象WI一覧").click()
+    await page.locator("nav.app-nav").get_by_role("link", name="レビューの記録").click()
     await page.locator("nav.app-nav").get_by_role("link", name="セッション").click()
     await page.locator("nav.app-nav").get_by_role("link", name="ワークアイテム").click()
 
@@ -306,7 +306,7 @@ async def test_mobile_list_detail_labels_titles_and_reduced_motion(screen_harnes
     await page.set_viewport_size({"width": 320, "height": 720})
     await page.emulate_media(reduced_motion="reduce")
     await page.goto(screen_harness.base_url + "/plans")
-    for name, heading in (("plans", "処理対象WI一覧"), ("sessions", "セッション")):
+    for name, heading in (("plans", "レビューの記録"), ("sessions", "セッション")):
         if name == "sessions":
             await page.get_by_role("combobox", name="画面を切り替える").select_option("sessions")
             await playwright.async_api.expect(page.locator("#sessions-app")).to_be_focused()

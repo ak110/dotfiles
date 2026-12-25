@@ -10,9 +10,9 @@ from typing import TypedDict
 lazy import datetime
 
 from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
+lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common import state_paths as _state_paths
 lazy from agent_toolkit._hooks.pretooluse import setting_changes
-lazy from agent_toolkit._plan import owner_records as _owner_records
 
 _LOG_NAME = "permissionrequest.log"
 _ROTATED_LOG_NAME = "permissionrequest.log.1"
@@ -80,7 +80,7 @@ def _build_record(payload_text: str) -> PermissionLogRecord:
         "cwd": payload.get("cwd"),
         "tool_name": payload.get("tool_name"),
         "tool_input": payload.get("tool_input"),
-        "root_session_id": _owner_records.resolve_owner_session_id(),
+        "root_session_id": _delegated_session.resolve_owner_session_id(),
     }
 
 

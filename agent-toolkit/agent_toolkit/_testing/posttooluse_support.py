@@ -107,7 +107,6 @@ def _run(
     *,
     state_dir: pathlib.Path | None = None,
     home_dir: pathlib.Path | None = None,
-    plan_mode_skill_invoked: bool = False,
     extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     text = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
@@ -118,14 +117,6 @@ def _run(
         env["HOME"] = str(home_dir)
     env.update(extra_env or {})
 
-    if plan_mode_skill_invoked and state_dir is not None and isinstance(payload, dict):
-        sid = payload.get("session_id", "")
-        if isinstance(sid, str) and sid:
-            state_dir.mkdir(parents=True, exist_ok=True)
-            _state_path(sid).write_text(
-                json.dumps({"plan_mode_skill_invoked": True}, ensure_ascii=False),
-                encoding="utf-8",
-            )
     return _fork_runner.run_script(_SCRIPT, argv=("posttooluse",), input=text, env=env)
 
 
