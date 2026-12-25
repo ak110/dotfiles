@@ -53,28 +53,39 @@ GITHUB_TOKEN = re.compile(
 
 _ESCAPE = re.compile(r"""\\+[nrtu"']""")
 _EXPRESSION = re.compile(r"(?:[A-Za-z_][\w.]*)?[(\[{]")
+# `<ファイル>:<行番号>:<行>`と`<ファイル>::<試験名>`では、ファイル名に`token`があっても、続きはその値ではない。
+# pyfltr: allow-comment(判断の理由)
+_LOCATION = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,9}:(?:[0-9]{1,6}[:-]|:)")
+_ASCII_VALUE = re.compile(r"[^\w -~]*([ -~]+)")
+_UNQUOTED_HEADER = re.compile(r"""[^\r\n"']{0,1000}""")
 
 
 def _written_values(value: str) -> list[str]:
     for quote in ('\\"', '"', "'"):
         if len(value) >= 2 * len(quote) and value.startswith(quote) and value.endswith(quote):
             return [value[len(quote) : -len(quote)]]
-    # pytestの`<ファイル>::<試験名>`の試験名は、ファイル名に`token`があっても値ではない。 pyfltr: allow-comment(判断の理由)
-    if value.startswith(":"):
-        return []
     value = _ESCAPE.split(value, maxsplit=1)[0]
     return re.split(r"""[()\[\]{}"']""", value) if _EXPRESSION.match(value) else [value]
 
 
-def credential_values(text: str) -> Iterator[str]:
+def _candidates(text: str) -> Iterator[str]:
     for match in _AUTHORIZATION.finditer(text):
-        for value in _written_values(match[0][len(match[1]) :]):
-            yield from value.split()
+        header = match[0][len(match[1]) :]
+        if not header.startswith(('\\"', '"', "'")) and (rest := _UNQUOTED_HEADER.match(text, match.end(1))):
+            header = _ESCAPE.split(rest[0], maxsplit=1)[0]
+        for part in _written_values(header):
+            yield from re.split(r"[\s,;=]+", part)
     for pattern in (_NAMED_SECRET, _SCHEME_CREDENTIAL, _QUERY_CREDENTIAL):
         for match in pattern.finditer(text):
             yield from _written_values(match[0][len(match[1]) :])
     for match in _URL_USERINFO.finditer(text):
         yield from match[0][len(match[1]) : -1].split(":")
+
+
+def credential_values(text: str) -> Iterator[str]:
+    for value in _candidates(_LOCATION.sub(" ", text)):
+        if written := _ASCII_VALUE.match(value):
+            yield written[1]
 
 
 def redact_secrets(text: str) -> str:
