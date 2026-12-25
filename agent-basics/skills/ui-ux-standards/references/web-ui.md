@@ -35,7 +35,7 @@ HTML・CSS・クライアント側JavaScriptによるWeb画面と単体HTMLで�
 | 状態通知 | SC 4.1.3 |
 | モーダルとタブのキーボード操作 | WAI-ARIA APGのDialog (Modal) Pattern、Tabs Pattern |
 
-[WCAG 2.2](https://www.w3.org/TR/WCAG22/)は適合判定の出典であり、原文と訳文は転載していない（[文書の許諾](https://www.w3.org/copyright/document-license-2023/)）。
+[WCAG 2.2](https://www.w3.org/TR/WCAG22/)は適合判定の出典である（[文書の許諾](https://www.w3.org/copyright/document-license-2023/)）。
 
 ## 実装例
 

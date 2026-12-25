@@ -31,7 +31,6 @@ CLIを確かめるときは「起動」から「後始末」までと、対象�
    uvとmiseは、取得し直しとmiseの信頼登録の不足を避けるため、実環境の取得物と状態を使う。
    最後に`atk info`で依存環境を`<S>/home/agent_toolkit_runtime_data`へ準備し（uvのキャッシュからのリンクで数秒）、導入の出力は`<E>`へだけ残す。
 3. 次の「状態確認」が成功したら使える状態とする。
-   CLIはコマンドごとに終わり、常駐するプロセスを起動しない。
 
 ### 隔離保存先でagents_serverを起動する場合の前提
 
@@ -138,7 +137,6 @@ uv run --frozen pytest agent-toolkit/agent_toolkit/_agents_server/mcp_transport_
 ```
 
 公開ランチャーの`initialize`と`tools/list`、管理サービスを起動しないこと、標準入力を閉じた後の終了を確かめるテストである。
-モデルや業務ツールの実行はこのテストの対象外とする。
 
 hook入力には`hook_event_name: SessionStart`、`source: startup`、合成の`session_id`、`cwd`として`<S>/work`を持つJSONオブジェクトを使う。
 
@@ -193,7 +191,6 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 ### WIの添付
 
 添付を試すときだけ、上の投入例とは別に保存した隔離先のWIと、合成した`<S>/work/check.txt`を使う。
-`<E>`の実行記録はWIには添付されない。
 
 1. `<sandbox> run <S> attach atk wi attach <WI名> <S>/work/check.txt`で添付する。
 2. `<sandbox> run <S> attached atk wi attachments <WI名>`の一覧に`check.txt`がある。

@@ -70,7 +70,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           path: dotfiles
       - uses: ./dotfiles/.github/actions/ci-test-windows
         with:
@@ -82,7 +81,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           path: dotfiles
       - uses: ./dotfiles/.github/actions/ci-codex-windows
       # Codexの検査が失敗しても、どちらの失敗かを分けて示すために実行する。
@@ -136,8 +134,6 @@ jobs:
       UV_PYTHON: '3.15'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - name: ブラウザーE2Eの実行
         timeout-minutes: 16
         uses: ./.github/actions/ci-browser-e2e
@@ -150,8 +146,6 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - name: Rust検証の実行
         uses: ./.github/actions/ci-rust-lint
       # statuslineの検証が失敗しても、どちらの失敗かを分けて示すために実行する。

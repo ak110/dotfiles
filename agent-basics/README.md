@@ -48,7 +48,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/ak110/dotfiles/master/instal
 powershell -NoProfile -ExecutionPolicy Bypass -File ./install-claude.ps1 -BasicsOnly
 ```
 
-Bashの単独導入はPython 3を前提とし、agent-basicsを導入する（agent-toolkitは含まない）。
+Bashの単独導入はPython 3を前提とし、agent-basicsを導入する。
 
 ## 適用範囲
 
@@ -71,7 +71,7 @@ agent-toolkitはこれらの運用を提供し、品質判断でagent-basicsを�
 
 ## Web実装の追加ガイド
 
-Web技術の選択基準は本プラグイン単独で利用でき、Nodeやagent-toolkitは必須ではない。
+Web技術の選択基準は本プラグイン単独で利用できる。
 詳細ガイドの検索、Baselineによる互換性判断、実験的機能の保護、古い実装パターンの走査を補う場合は、[GoogleChrome Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)を任意で追加できる。
 導入方法と無効化は同プロジェクトと利用ホストの案内を参照。
 

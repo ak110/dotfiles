@@ -10,7 +10,7 @@
 独立した成果物評価では3構成とも重大欠陥は見つからなかった。
 9月30日時点の規範の成果はテストが最も厚く、比較当時の規範の試行は依頼の解釈が最も指示に沿っていた。
 簡易な構成は公開せずキューも更新していないため、同じ完了状態の速度比較には使えない。
-比べたのは個別作業の成果物と所要であり、長い会話や圧縮直後の手順遵守は計測していない。
+比べたのは個別作業の成果物と所要である。
 当時の構成全体を比べたため、規範の分量だけの効果は分からない。
 一次記録はリポジトリ外にある。
 
@@ -36,7 +36,7 @@ A/B実験の条件Aは`01-agent.md`の「判断指針」と「完遂と先送り
 修正方針の課題で、範囲外の追加要素はA4.67件・B2.00件・C1.67件、過剰設計度はA3.00点・B2.00点・C2.33点だった。
 成果物の否定形終端率はスキル起草でA17.9%・B9.0%・C22.9%、修正方針でA30.5%・B16.5%・C27.6%だった。
 完了報告では条件間の差は現れなかった。
-反復は3回で、統計的な検定は行っていない。
+反復は3回である。
 
 閾値の基準期間は、最初のCodex由来commit `4cef410f8`（2026年8月2日）より前のClaude由来787commitのMarkdown追加行をhunkごとに数え、2026年10月14日に再測定した。
 句点だけの数え方は1400/16182文（8.65%）、本文ブロックの末尾も文境界とする方法は1879/22925文（8.20%）だった。
@@ -49,25 +49,24 @@ A/B実験の条件Aは`01-agent.md`の「判断指針」と「完遂と先送り
 ## agent-basics/skills/agent-document-standards/SKILL.md：語調と現行規則の表現：2026年10月31日
 
 2026年10月31日、[Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)をHTTP 200で取得した。
-実モデルの比較実験は行っていない。
 「Calibrate effort」はeffortを主な調整手段とし、`xhigh`・`max`は品質向上を測定した作業へ留め、思考を減らす場合はeffortを先に下げることを推奨する。
 「Thinking instructions in chat system prompts」は熟考を促す行の削除を検討するよう案内する。
 「Safeguard refusals」は内部推論の再現要求が`reasoning_extraction`で拒否されうる一方、短い説明や実施内容の要約は求められると説明する。
-これを共通規範の努力目標へ採ることは技術判断であり、全モデルでの効果の実証ではない。
+これを共通規範の努力目標へ採ることは技術判断である。
 再検証は同じURLの上記3節を取得し、effortとプロンプト指示の関係、最上位effortの選定条件、内部推論と短い説明の区別を確認する。
 モデル更新時の点検では、[Claudeの共通ガイド](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)や[OpenAIのガイド](https://developers.openai.com/api/docs/guides/prompt-engineering)から使用モデルの資料へ進む。
 
 ## agent-basics/skills/agent-document-standards/SKILL.md：条件と範囲の記述：2026年11月11日
 
 2026年11月11日、[Prompting Claude Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)の公式Markdownを取得し、全文を読んだ。
-対象はClaude Fable 5.2とClaude Mythos 5.2で、実モデルの比較実験は行っていない。
+対象はClaude Fable 5.2とClaude Mythos 5.2である。
 「Approvals」は、承認の規則が対象とする操作を正確に名指しするよう案内する。
 承認者のいない模擬課題で「この会話の外部の人にメッセージを送信すること」を要承認とした規則のもとでは、モデルが日常的な依頼のおよそ半分を控えたと記す。
 「Keep caution from piling up」は、不要な注意書きの削除と承認の要らない操作の名指しを案内する。
 レビュー担当が付ける条件の確認と、例外を規則自体へ書くことも案内する。
 承認済みの手順でも「never」の規則のもとでは実行が約10回に1回で、別の行の許可では大きく変わらず、規則自体に事前承認を得る旨を書くと約10回中9回になったと記す。
 再試行を承認の要らない操作として名指しすると再試行が増え、一般的な自由裁量の指示では変わらず、名指しは繰り返しても安全な呼び出しに限ると記す。
-これを規範の書き方へ採ることは技術判断であり、dotfilesの規範での効果の実証ではない。
+これを規範の書き方へ採ることは技術判断である。
 再検証は同じURLの上記2節を取得し、承認の規則の対象の特定、例外を規則の文へ書くこと、承認の要らない操作の名指しの3点を確認する。
 
 ## agent-basics/skills/agent-document-standards/SKILL.md：語調と現行規則の表現：2026年12月20日
@@ -97,7 +96,6 @@ A/B実験の条件Aは`01-agent.md`の「判断指針」と「完遂と先送り
 ## agent-basics/skills/agent-hook-design/SKILL.md：遮断と警告の選択：2026年12月7日
 
 2026年12月7日、[Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5)をHTTP 200で取得し、全文を読んだ（同日取得した[Haiku 5.5のガイド](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5)には該当の記述がない）。
-実モデルでの比較実験は行っていない。
 「User-facing progress updates」と「Mid-turn user messages」は、Sonnet 5.5がツール結果直後の毎ステップ通知やターン中のユーザー発話を注入された指示とみなして無視するか確認を求めることがあり、その反応が見えたら通知の頻度を下げるよう案内する。
-これをhook作成者の行動として共通規範へ採ることは技術判断であり、dotfilesのhookで誤認を実際に測った結果ではない。
+これをhook作成者の行動として共通規範へ採ることは技術判断である。
 再検証は同ガイドの上記2節を取得し、高頻度通知による注入誤認と頻度引き下げの記述を確認する。

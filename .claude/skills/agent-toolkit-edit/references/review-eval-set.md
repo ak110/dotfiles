@@ -161,7 +161,7 @@
 ## 画面の判定の評価
 
 `ui-ux-review`の役割文書か画面の検収の観点を変えたら、ユーザーが指摘して直した画面10件で、変更の前後の見抜けた件数を比べる。
-題材と正解は`scripts/review_eval_materials/screens/cases.json`にあり、画像は保存せずに毎回作り直す。
+題材と正解は`scripts/review_eval_materials/screens/cases.json`にあり、画像は毎回作り直す。
 
 1. `uv run --frozen python scripts/review_eval_screens.py capture --out <managed-tempの絶対パス>`で、直す前と後の20枚を作る。
    正解の`key.json`と題材は、判定の担当に見せない。

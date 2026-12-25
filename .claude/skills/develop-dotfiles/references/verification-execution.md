@@ -12,7 +12,7 @@
 
 ### 短い検証を共有枠の外で進める
 
-短い検証は次の2つの方法で共有枠の外を使い、長い検証が枠を2つとも持つ間も待たない。
+短い検証は次の2つの方法で共有枠の外を使う。
 条件を満たさない実行は自動で通常の枠を使う。
 
 - 少数の試験を指定したpytest: 試験ファイルかnode IDだけを5件以下指定し、所要の記録（`agent-toolkit/agent_toolkit/_testing/test_durations.json`）の合計が30秒以下で、既定のマーカー選択のまま分割しない実行が対象である。
@@ -73,7 +73,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 - miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で起動する。
 - レーンの検証でstatuslineかClaude Code同梱の型の生成物が要る時は、`uv run --frozen python scripts/capture_lane_generated.py <statusline|claude-types>`で作る（対象ディレクトリがない状態で使う）。
   別の方法で作ると、`atk lane delete --suspend`で中断する時に作業ツリーが残るため、中断の前にその生成物を消す。
-  生成物が要らなければ何もしなくてよく、取り込みを終えたレーンの回収は作り方に依らない。
+  取り込みを終えたレーンの回収は作り方に依らない。
 
 ### 総当たり試験の変異と記録
 
@@ -88,7 +88,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   未検出と判定不能（時間切れなど）を分け、試験のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
 - 対象の順序・ロック・保存の仕方か、試験を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる。
   性質と害、変異の名前・ねらい・破れる性質は`--list`で出す（`--file`で試験のファイルを絞る）。
-- 性質やシナリオを足したときは、それを破る変異を、同じ試験のファイルの`MUTANTS`へ足す（ほかのファイルは変えなくてよい）。
+- 性質やシナリオを足したときは、それを破る変異を、同じ試験のファイルの`MUTANTS`へ足す。
   差し替え先か試験を改名・削除して`MUTANTS`を直し忘れると、変異を当てない普通の実行でも`MissingTarget`で失敗する。
 - 各試験の「止まらない」「いつか届く」の性質は、宣言した範囲と手順数の内側での判定であり、その外は未確認として扱う。
 - 反例が出たら、各手順が実際のコードで起こりうるかを確かめる。
@@ -110,9 +110,11 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   区切りの大きさは`CHECKS`の`heavy_per_section`で決める。
 - 環境変数で動かす重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）が試験全体の打ち切りを外し、CPU上限を列挙の量に合わせる。
   どの起動の形でも打ち切りで落ちず、ハングは手順ごとの上限（`step_timeout`、60秒か30秒）で検出する。
-  通常の試験へ混ぜず、変数がなければ`skip`になる。
-  `git_sync_interleaving_test.py`と`message_box_interleaving_test.py`は、変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS`なしで単独に起動すると、収集0件の終了5になる。
-  何も確かめていないので、`.claude/skills/git-sync-interleavings/SKILL.md`のコマンドで起動し直す。
+  変数がなければ`skip`になる。
+  次の試験は、変数なしで単独に起動すると、収集0件の終了5になる。
+  何も確かめていないので、スキルのコマンドで起動し直す。
+  - `git_sync_interleaving_test.py`と`message_box_interleaving_test.py`（変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS`）: `.claude/skills/git-sync-interleavings/SKILL.md`
+  - `runner_interleaving_test.py`（変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS`）: `.claude/skills/runner-agent-interleavings/SKILL.md`
 
 ## テストとCIの所要基準
 

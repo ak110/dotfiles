@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import datetime
+import os
 import pathlib
 import subprocess
+import time
 import types
 from collections.abc import Callable
 from typing import Any
@@ -114,6 +116,14 @@ def _setup_notes(tmp_path: pathlib.Path, *, legacy_layout: bool = False) -> path
         (notes / "inbox").mkdir()
         (notes / "hold").mkdir()
     return notes
+
+
+def _mark_fetched(notes: pathlib.Path, *, seconds_ago: float = 0) -> None:
+    fetch_head = notes / ".git" / "FETCH_HEAD"
+    fetch_head.parent.mkdir(exist_ok=True)
+    fetch_head.touch()
+    fetched = time.time() - seconds_ago
+    os.utime(fetch_head, (fetched, fetched))
 
 
 def _write_awi_file(

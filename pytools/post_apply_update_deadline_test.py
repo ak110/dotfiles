@@ -58,6 +58,7 @@ def test_endless_update_is_postponed_after_every_required_step(
     postponed = updates if usable else updates[1:]
     assert f"更新を見送ったツール: {'、'.join(postponed)}。" in shown
     assert "次回の`update-dotfiles`で更新する" in shown
+    assert shown.count("上の秒数は打ち切るまでの時間") == len(postponed)
     if not usable:
         assert f"{updates[0]}を使えることを確かめられない" in shown
 

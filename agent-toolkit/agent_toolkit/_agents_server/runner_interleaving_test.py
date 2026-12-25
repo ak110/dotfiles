@@ -42,7 +42,8 @@ from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 from agent_toolkit._testing.interleaving_properties import Property
 
-_EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "") == "all"
+_MODE = os.environ.get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "")
+_EXHAUSTIVE = _MODE == "all"
 _AGENT = "a2-model"
 _MAX_RUNS = 16
 _UNREAD = ("send-unread", "send-unread-left", "send-unclosed")
@@ -53,6 +54,15 @@ _TWICE = ("renew-twice", "renew-ended")
 _RENEWING = ("renew", "renew-received", "renew-unread", *_TWICE)
 _REPLACING = ("replace", *_RENEWING)
 _OVERRIDE = "モデル設定の上書き: 工程=explore; 指定値=claude:haiku/low; 区分=user_instruction。"
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    del metafunc
+    if _MODE not in ("all", "short"):
+        pytest.skip(
+            "全ての重なりを実行する重い検査のため通常の試験から外す。"
+            "実行方法は.claude/skills/runner-agent-interleavings/SKILL.md"
+        )
 
 
 class _Killed(BaseException):
@@ -803,6 +813,7 @@ MUTANTS = Mutants(
             ("test_every_kill_and_arrival_keeps_requests_and_results[renew]",),
         ),
     ),
+    {"AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS": "short"},
 )
 
 
