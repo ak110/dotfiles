@@ -776,13 +776,13 @@ export function createSettingsView({content, navigation, actions}) {
   function renderWarnings() {
     const group = sections.get("connections");
     for (const old of group.querySelectorAll("[data-provider-warning]")) old.remove();
-    const heading = group.querySelector(".settings-section-heading");
+    const above = banner.parentNode === group ? banner : group.querySelector(".settings-section-heading");
     for (const host of [...state.names].reverse()) {
       for (const warning of data(host)?.provider_warnings ?? []) {
         const line = element("p", `${hostLabel(host)}: ${warning.message}`, "ui-notice");
         line.dataset.tone = "warning";
         line.dataset.providerWarning = host;
-        heading.after(line);
+        above.after(line);
       }
     }
   }

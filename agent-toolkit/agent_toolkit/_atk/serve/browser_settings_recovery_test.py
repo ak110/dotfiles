@@ -367,6 +367,33 @@ async def test_failed_refresh_keeps_the_field_being_edited(
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
+async def test_refresh_keeps_the_retry_button_focused_beside_provider_warnings(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path
+) -> None:
+    snapshot = config_screen.settings_snapshot(tmp_path)
+    snapshot["provider_warnings"] = [{"message": "合成の警告1"}]
+
+    async def settings(route: playwright.async_api.Route) -> None:
+        if "host=remote" in route.request.url:
+            await route.fulfill(status=400, json={"error": "合成の失敗"})
+        else:
+            await route.fulfill(json={**snapshot, "hosts": ["remote"]})
+
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.route("**/api/settings**", settings)
+    await page.goto(screen_harness.base_url + "/settings?group=connections")
+    group = page.locator("#settings-group-connections")
+    retry = group.get_by_role("button", name="remoteの設定を再取得")
+    await retry.focus()
+    snapshot["provider_warnings"] = [{"message": "合成の警告2"}]
+    await page.evaluate(_RESYNC)
+    await expect(group.locator("[data-host-failures] + [data-provider-warning]")).to_contain_text("合成の警告2")
+    await expect(retry).to_be_focused()
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
 async def test_focus_moves_to_the_common_row_when_a_peer_row_is_merged(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path
 ) -> None:
