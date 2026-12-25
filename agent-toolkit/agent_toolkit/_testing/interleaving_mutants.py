@@ -3,10 +3,13 @@ from __future__ import annotations
 import dataclasses
 import functools
 import os
+import types
 from collections.abc import Callable, Mapping
 from typing import Any
 
 import pytest
+
+from agent_toolkit._testing.interleaving_properties import Property, defined_in
 
 APPLIED = "網羅検査の変異を適用"
 
@@ -37,10 +40,15 @@ class Swap:
 class Mutant:
     name: str
     aim: str
-    violation: str
-    """例外で落ちた失敗を検出と数えないために照合する。 pyfltr: allow-comment(判断の理由)"""
+    breaks: Property
     swaps: tuple[Swap, ...]
     tests: tuple[str, ...] = ()
+    detail: str = ""
+
+    @property
+    def violation(self) -> str:
+        """例外で落ちた失敗を検出と数えないために照合する。 pyfltr: allow-comment(判断の理由)"""
+        return self.breaks.broken(self.detail)
 
     def covers(self, item: pytest.Function) -> bool:
         return not self.tests or not {item.name, item.originalname}.isdisjoint(self.tests)
@@ -51,6 +59,10 @@ class Mutants:
     variable: str
     mutants: tuple[Mutant, ...]
     extended: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    judged_in: tuple[types.ModuleType, ...] = ()
+
+    def properties(self, module: types.ModuleType) -> tuple[Property, ...]:
+        return defined_in(module, *self.judged_in)
 
     def selected(self) -> Mutant | None:
         name = os.environ.get(self.variable, "")

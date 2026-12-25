@@ -88,6 +88,8 @@ CHECKS = (
             "agent-toolkit/agent_toolkit/_git/environment.py",
             f"{_ATK}/git_sync_interleaving_test.py",
             f"{_ATK}/git_sync_push_retry_bounded_test.py",
+            "agent-toolkit/agent_toolkit/_testing/git_sync_judgment_support.py",
+            "agent-toolkit/agent_toolkit/_testing/git_sync_world_support.py",
             f"{_ATK}/loop/message_box.py",
             f"{_ATK}/loop/message_box_interleaving_test.py",
         ),
@@ -134,6 +136,8 @@ CHECKS = (
             f"{_ATK}/lane_allocation_interleaving_test.py",
             f"{_ATK}/lane_merge_queue.py",
             f"{_ATK}/lane_merge_queue_interleaving_test.py",
+            "agent-toolkit/agent_toolkit/_testing/lane_allocation_judgment_support.py",
+            "agent-toolkit/agent_toolkit/_testing/lane_allocation_world_support.py",
         ),
         candidate=(
             Run(

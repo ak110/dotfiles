@@ -12,6 +12,7 @@ from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop.supervisor_lines import item_line
 from agent_toolkit._atk.loop_state import drain
+from agent_toolkit._testing.interleaving_properties import Property
 from agent_toolkit._testing.supervisor_world_support import NOW, Choices, Session, Supervisor, World, events
 
 ADVANCES = (30.0, sv.USAGE_LIMIT_WAIT_SECONDS + 1.0, supervisor_records.AUDIT_INTERVAL_SECONDS + 1.0)
@@ -25,6 +26,151 @@ class Node:
     world: World
     trace: tuple[str, ...]
     deviations: int = 0
+
+
+ALIVE = Property(
+    "点検が例外を出さない",
+    "点検が想定外の例外を出さない",
+    "スーパーバイザーが異常終了し、端末で動かすときは復旧しない",
+)
+OWNED = Property(
+    "動く会話には持ち主がいる",
+    "動く会話は、今のオーケストレーターか監査役、または結果を確かめ続ける起動のどれかに当たる。停止の上限による休止の間の、失敗したとみなした会話を除く",
+    "2つのオーケストレーターが並行してWIを処理し、利用枠も二重に使う",
+)
+OWN_END_NOT_ITEM = Property(
+    "オーケストレーターと監査役の終了を項目にしない",
+    "起動が確定したオーケストレーターと監査役の終了を、担当の終了の項目に残さない",
+    "オーケストレーターが無関係な終了の処置に利用枠を使う",
+)
+AUDIT_END = Property(
+    "監査役の終了を受け取る",
+    "取り込んだ監査役の終了を、監査の終了として受け取る",
+    "数秒で失敗した監査役を1時間待ち、理由も失う",
+)
+WORKER_END = Property(
+    "担当の終了を失わない",
+    "担当の終了は、届くか、渡ったか確かめられないと知らせるまで項目に残る",
+    "終わった担当の成果が検収されず、レーンが止まる",
+)
+
+
+def _conversations(node: Node) -> Iterator[str]:
+    st, world = node.state, node.world
+    if sv.STEP in st.failure_streaks:
+        yield ALIVE.violated("点検が想定外の例外を出した")
+    unresolved = {world.keys.get(key) for key in (f"orchestrator:{st.launch_attempt}", f"audit:{st.audit_attempt}")}
+    for session_id, session in world.sessions.items():
+        if session.status is not None and session_id not in {st.orchestrator, st.audit_session} | unresolved:
+            paused = session.role == "orchestrator" and st.failure_pause_until is not None
+            if not paused:
+                yield OWNED.violated(f"誰も持たない{session.role}の会話が残った")
+    if any(item.get("session") in world.sessions.keys() - unresolved for item in st.pending if "unconfirmed" not in item):
+        yield OWN_END_NOT_ITEM.violated("オーケストレーターか監査役の終了を担当の項目にした")
+    ended = {entry["row"]["session_id"] for entry in world.entries if entry["seq"] <= st.ingested}
+    if st.audit_session in ended and not st.audit_ended:
+        yield AUDIT_END.violated("監査役の終了を受け取らなかった")
+    worker_ends = {f"end-{entry['seq']}" for entry in world.entries if entry["row"]["session_id"] == "worker"}
+    if (
+        "worker" in ended - world.delivered
+        and not any(item.get("session") == "worker" for item in st.pending)
+        and not worker_ends & _doubted(node)
+    ):
+        yield WORKER_END.violated("担当の終了が失われた")
+
+
+def _doubted(node: Node) -> set[str]:
+    return node.world.told("\n".join(item_line(item) for item in node.state.pending if "unconfirmed" in item))
+
+
+PAYG_USED = Property(
+    "従量課金で起動できる間は待たない",
+    "従量課金で起動できる間は、使える候補がないとして待たない。5時間枠など解除を待つ上限は含まない（従量課金より待ちを優先する仕様のため）",
+    "予算が残るのに週次の解除まで止まる",
+)
+CANDIDATE_RETURN = Property(
+    "戻った候補をすぐ試す",
+    "待つ間に使える候補が戻ったら、期限前でも次の点検で後任の起動を試す",
+    "使える別の候補が戻った後も週次上限の解除までprocess-loopが止まる",
+)
+CLAUDE_RETURN = Property(
+    "Claudeの枠の回復で待ちを終える",
+    "Claudeを外しているか解除を待つ間は、枠の回復を300秒ごとに確かめ、回復していれば除外と待ちを終える。待つかは、停止の表の行の期限だけで判定する",
+    "ユーザーがリセット権を使っても、週の解除までprocess-loopが止まる",
+)
+
+
+def _waits(node: Node) -> Iterator[str]:
+    world = node.world
+    if world.waiting and any(item.reason is None and item.payment == "only" for item in world.admissions(world.now)):
+        yield PAYG_USED.violated("従量課金で起動できるのに、使える候補が無いとして待った")
+    if world.waiting and any(item.reason is None and item.payment != "only" for item in world.admissions(world.now)):
+        yield CANDIDATE_RETURN.violated("使える候補が戻っても起動を試さなかった")
+    since = world.claude_unchecked_since
+    unchecked = since is not None and world.now - since >= supervisor_payg.CHECK_SECONDS
+    if (world.claude_back and unchecked) or world.kept_recovered_wait:
+        yield CLAUDE_RETURN.violated("Claudeの枠が回復しても、除外と起動の待ちを終えなかった")
+
+
+DELIVERED_ONCE = Property(
+    "同じ項目を1回だけ渡す",
+    "同じ項目を渡すのは、前任と後任を含む全ての会話を通じて1回までである。渡ったか確かめられない項目は送り直さずに知らせる。前の伝言が渡るまで次の伝言を足さない",
+    "同じ指示を2回実行するか、届いたか分からない項目に誰も気付かない",
+)
+ONE_WRITER = Property(
+    "前任を残して後任を起動しない",
+    "前任を破棄する前に、別の担当を後任として起動しない",
+    "前任と後任が同時に書き込む",
+)
+RESUMED_KEPT = Property(
+    "再開した前任を交代で止めない",
+    "利用上限の解除を待つ前任が再開したと照会で分かれば、新しい交代を頼まない",
+    "引き継ぎを書く前のturnを止め、途中の判断を失う",
+)
+AUDIT_PAYG = Property(
+    "監査役の従量課金の指定が判定と一致する",
+    "受付に記録の無い監査役の起動へ渡す従量課金の指定は、その時点の`supervisor_payg.usable`（監査役の工程）と一致する",
+    "週次枠が尽きた間に監査役が毎回上限で失敗して監査が欠けるか、予算が尽きたか拒否された従量課金で監査役を起動する",
+)
+
+
+def _deliveries(node: Node) -> Iterator[str]:
+    world = node.world
+    if world.overlapping_wake or any(count > 1 for count in world.wake_deliveries.values()):
+        yield DELIVERED_ONCE.violated("同じ項目を2回渡した、又は前の伝言が渡る前に次の伝言を足した")
+    if world.conflicting_launch:
+        yield ONE_WRITER.violated("前任を破棄する前に、別の担当を後任として起動した")
+    if world.replaced_resumed:
+        yield RESUMED_KEPT.violated("利用上限の解除で再開した前任を、交代で止めた")
+    if world.wrong_audit_payg:
+        yield AUDIT_PAYG.violated("監査役の起動の従量課金の指定が、その時点の判定と一致しない")
+
+
+COMMAND_RESULT = Property(
+    "定期の仕事の結果を失わない",
+    "定期の仕事のコマンドを重ねて動かさず、渡すと決まった結果は届くまで項目に残り、渡すものがない結果を項目にしない",
+    "CI失敗や未公開の変更に誰も気付かないか、判断の要らない仕事でオーケストレーターの費用を使う",
+)
+
+
+def _commands(node: Node) -> Iterator[str]:
+    world = node.world
+    items = {item["id"] for item in node.state.pending} | _doubted(node)
+    made = {f"periodic-{run}" for run in world.commands} & (items | world.received_items)
+    if world.overlapping_command or made - world.owed_items() or world.owed_items() - made:
+        yield COMMAND_RESULT.violated("コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した")
+
+
+STOPPABLE = Property(
+    "停止要求に従う",
+    "モデルのturnが進む間と1回目の照会の失敗を除き、停止要求に次の点検で従う",
+    "止めたつもりのprocess-loopが後任を起動し続ける",
+)
+RECOVERS = Property(
+    "回復すれば項目が届く",
+    "外部の操作が成功するようになれば、4時間以内に動くオーケストレーターへ項目が届く。「成功するようになれば」は、以後の外部の操作がすべて成功し、動く会話のturnが点検ごとに終わることを指す",
+    "原因が消えた後もprocess-loopが止まり続ける",
+)
 
 
 class Explorer:
@@ -85,52 +231,9 @@ class Explorer:
             self.violations[name] = node.trace
 
     def judge(self, node: Node) -> None:
-        st, world = node.state, node.world
-        if sv.STEP in st.failure_streaks:
-            self.violate("性質1: 点検が想定外の例外を出した", node)
-        unresolved = {world.keys.get(key) for key in (f"orchestrator:{st.launch_attempt}", f"audit:{st.audit_attempt}")}
-        for session_id, session in world.sessions.items():
-            if session.status is not None and session_id not in {st.orchestrator, st.audit_session} | unresolved:
-                paused = session.role == "orchestrator" and st.failure_pause_until is not None
-                if not paused:
-                    self.violate(f"性質2: 誰も持たない{session.role}の会話が残った", node)
-        if any(item.get("session") in world.sessions.keys() - unresolved for item in st.pending if "unconfirmed" not in item):
-            self.violate("性質3: オーケストレーターか監査役の終了を担当の項目にした", node)
-        ended = {entry["row"]["session_id"] for entry in world.entries if entry["seq"] <= st.ingested}
-        if st.audit_session in ended and not st.audit_ended:
-            self.violate("性質4: 監査役の終了を受け取らなかった", node)
-        doubted = world.told("\n".join(item_line(item) for item in st.pending if "unconfirmed" in item))
-        worker_ends = {f"end-{entry['seq']}" for entry in world.entries if entry["row"]["session_id"] == "worker"}
-        if (
-            "worker" in ended - world.delivered
-            and not any(item.get("session") == "worker" for item in st.pending)
-            and not worker_ends & doubted
-        ):
-            self.violate("性質5: 担当の終了が失われた", node)
-
-        if world.waiting and any(item.reason is None and item.payment == "only" for item in world.admissions(world.now)):
-            self.violate("性質8: 従量課金で起動できるのに、使える候補が無いとして待った", node)
-
-        if world.waiting and any(item.reason is None and item.payment != "only" for item in world.admissions(world.now)):
-            self.violate("性質12: 使える候補が戻っても起動を試さなかった", node)
-
-        since = world.claude_unchecked_since
-        unchecked = since is not None and world.now - since >= supervisor_payg.CHECK_SECONDS
-        if (world.claude_back and unchecked) or world.kept_recovered_wait:
-            self.violate("性質18: Claudeの枠が回復しても、除外と起動の待ちを終えなかった", node)
-
-        if world.overlapping_wake or any(count > 1 for count in world.wake_deliveries.values()):
-            self.violate("性質9: 同じ項目を2回渡した、又は前の伝言が渡る前に次の伝言を足した", node)
-        if world.conflicting_launch:
-            self.violate("性質10: 前任を破棄する前に、別の担当を後任として起動した", node)
-        if world.replaced_resumed:
-            self.violate("性質19: 利用上限の解除で再開した前任を、交代で止めた", node)
-        if world.wrong_audit_payg:
-            self.violate("性質11: 監査役の起動の従量課金の指定が、その時点の判定と一致しない", node)
-        items = {item["id"] for item in st.pending} | doubted
-        made = {f"periodic-{run}" for run in world.commands} & (items | world.received_items)
-        if world.overlapping_command or made - world.owed_items() or world.owed_items() - made:
-            self.violate("性質13: コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した", node)
+        for judged in (_conversations, _waits, _deliveries, _commands):
+            for found in judged(node):
+                self.violate(found, node)
 
     def _probe_stop(self, node: Node) -> None:
         stop = self.directory / "stop.json"
@@ -148,7 +251,7 @@ class Explorer:
             unreachable = any(label == "info=unreachable" for label, _, _ in choices.taken) and first_unreachable
             if outcome != "stop" and not in_turn and not unreachable:
                 child.trace = (*node.trace, "停止要求: " + ", ".join(label for label, _, _ in choices.taken))
-                self.violate("性質6: 停止要求に従わなかった", child)
+                self.violate(STOPPABLE.violated("停止要求に従わなかった"), child)
         stop.unlink(missing_ok=True)
 
     def probe_recovery(self, node: Node) -> None:
@@ -177,7 +280,7 @@ class Explorer:
             ):
                 return
         child.trace = (*node.trace, "以後の外部の操作は全て成功")
-        self.violate("性質7: 環境が回復しても、オーケストレーターへ項目が届かなかった", child)
+        self.violate(RECOVERS.violated("環境が回復しても、オーケストレーターへ項目が届かなかった"), child)
 
     def _probe_handoff_recovery(self, node: Node) -> None:
         if not node.state.wake_attempts or node.state.orchestrator is None:
@@ -212,7 +315,7 @@ class Explorer:
         finally:
             handoff.unlink(missing_ok=True)
         child.trace = (*node.trace, f"交代({predecessor}→後任)後に以後の外部の操作は全て成功")
-        self.violate("性質7: 交代の後に、残る伝言の項目が後任へ届かなかった", child)
+        self.violate(RECOVERS.violated("交代の後に、残る伝言の項目が後任へ届かなかった"), child)
 
     def probe_all(self, node: Node) -> None:
         self._probe_stop(node)
@@ -292,7 +395,7 @@ def fingerprint(node: Node) -> str:
         ({**attempt, "text": attempt["text"] is None}, ident in world.rows)
         for ident, attempt in node.state.wake_attempts.items()
     ]
-    doubted = sorted(world.told("\n".join(item_line(item) for item in node.state.pending if "unconfirmed" in item)))
+    doubted = sorted(_doubted(node))
     sessions = {
         key: (item.role, item.status, item.turn, item.payg, _resets(item, world.now)) for key, item in world.sessions.items()
     }

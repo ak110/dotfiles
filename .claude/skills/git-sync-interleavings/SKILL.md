@@ -17,28 +17,21 @@ description: >
 
 `agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py`は、実際の`wi/sync.py`・`git_sync.py`と実Gitで、並行する実行主体の操作の順序をすべて列挙して性質を確かめる有界の網羅検査である。
 スレッドの停止・再開と順序の列挙は `pytilpack.modelcheck.ThreadExplorer` が担い、この検査はGit操作の分類と性質の判定を渡す。
+主体と操作の再現は`agent-toolkit/agent_toolkit/_testing/git_sync_world_support.py`、性質と判定は同じ場所の`git_sync_judgment_support.py`にある。
 変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
 
-裏の同期（`wi/background_sync.py`のworkerが、WIの操作とは別にremoteと受信・送信する処理）の停止位置を固定した補助試験も行う。
-一括操作の候補照合は、別cloneが候補の確認中に既存候補を編集して新着を送る順序を固定し、確認済みで変更のない候補だけが反映されることを確かめる。
-いずれの試験も網羅検査を代用しない。
+裏の同期（`wi/background_sync.py`のworkerが、WIの操作とは別にremoteと受信・送信する処理）と一括操作の候補照合は、停止位置を固定した補助試験も動かす。
+どちらも網羅検査を代用しない。
 
 ```bash
 uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/wi/{background_sync_test,background_sync_refused_test,bulk_sync_test}.py
 ```
 
-workerの最初の受信・送信を一時停止し、通信中に別の主体が作業ツリーのロックを取得できることを確かめる。
-受信待ち中のローカルcommit、送信待ち中のローカルcommit、最初の受信後に別cloneが送る更新の有無を独立に振り、8通りすべてでローカルとremoteが最終的に一致し、作った更新が履歴または本文に残ることを確かめる。
-同じinbox項目の着手を2つのcloneで同じ時刻に確定し、送信を競合させる試験では成功が1件だけであることを確かめる。
-共有設定の初回作成が2つのcloneで競合する試験では、裏の同期が先着の共有設定と後発cloneの独立したWIを維持することを確かめる。
-この列挙は、指定した停止位置に各主体が1回だけ更新する場合に限る。
+補助試験は、指定した停止位置に各主体が1回だけ更新する場合に限る。
 別の停止位置、継続的な書き込み、プロセス停止、認証失敗、Windowsでの子プロセス起動順は列挙しない。
-
-`background_sync_refused_test.py`は、裏の同期のpushをremoteが拒否した後の送り直し（参照のロック、上流の連続した前進、恒久的な拒否、一時的な通信障害による拒否）を確かめる。
 `atk serve`の定期の同期は、先端を照会し、変化があれば同じworkerを始めるだけなので列挙しない。
-照会・受信・取り込み・送信の途中でサービスが止まっても次の同期が人の操作なしで終わることは、`serve/periodic_sync_test.py`で確かめる。
 
 ```bash
 cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run --full git-sync --file git_sync_interleaving_test.py
@@ -51,19 +44,19 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   対象を変えた候補のCIは短く終わるシナリオだけを、毎日のAuditは全シナリオを動かす（`scripts/interleaving_checks.py`）。
 - 全シナリオで約50分かかるため、通常のテストから外している。
   網羅検査はホスト全体で1つずつ動くため、プロセスを分けて同時に起動しても速くならない。
-- 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、違反した性質、終了状態の分布、性質ごとの最初の反例（主体ごとの手順の列）である。
-  競合のシナリオで内容が衝突した順序が1つもなければ、性質2を確かめていないためテストは失敗する。
+- 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、終了状態の分布である。
+  失敗した時は、破れた性質と害、最初の反例（主体ごとの手順の列）を示す。
+  競合のシナリオで内容が衝突した順序が1つもなければ、同じ項目を変えた時の性質を確かめていないためテストは失敗する。
 
 ## 対応と前提
 
 - 共有ロックの保持者記録は、取得できなかった照会の診断に使う。
   記録はロックの取得・保持・解放の判断から独立している。
-  定期キューへの伝達は、`periodic_commands_test.py`で実際のGitロックと`atk status --pull --json`を使って確かめる。
 - 1手順は、`agent_toolkit._git.command._launch`を通る1回のGitの起動、`git_sync_lock._RepoLock.acquire`の最初の取得、1つの項目の書き換えである。
 - 止める手順は、remoteへの操作（`ls-remote`、`fetch`、`push`）、複数の主体が使うcloneのロックの取得、そのcloneへのロックの外の操作である。
   共有しないcloneへの操作と、ロックの保持者のそのcloneへの操作は止めずに続けて実行する。
   配置の照会（`rev-parse --git-common-dir`・`--git-path`）と、構成を変更しないシナリオでのupstreamの有無や`core.sshCommand`の照会も停止の対象外とする。
-  ロックの外の操作は性質「共有cloneの操作はロックの内側」の違反として記録する。
+  ロックの外の操作は、性質の違反として記録する。
 - sleep set（入れ替えても結果が変わらない操作の順序を、既に探索した分として省く仕組み）は、別の資源への操作やremoteの読み取り同士の重複探索を省く。
   参照を変えなかった`push`は実行後に読み取りとして報告し、分岐点に戻るときの判定には実行前の操作種別を使う。
   等価と記された実行も最後まで進め、性質を判定して順序数に含める。
@@ -86,43 +79,33 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   - `wi/entry_merge.py`の`merge`（両側で変わったWIの合成）と、`wi/attachments.py`の`Changes`（添付の保存）。
   - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の取り込み、確定したOIDの送信。
 - 項目はWIのファイルと添付で、共有設定`atk-config.json`をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
-  その合成は`config_shared_merge_test.py`が実Gitの順序を固定した試験で確かめる。
 - 前提: Gitの1回の起動は、他の主体の起動が割り込まずに終わる1手順で、pushは参照を1回で更新する。
   参照のロックの競合による失敗、通信・認証の失敗と時間切れ、ロックの待機上限、操作の途中のプロセスの停止は範囲外とする。
   更新回数の上限を超える継続的な書き込みと、Windowsでのプロセス起動の違いも範囲外とする。
   後続の同期は他の主体が動かない状態で1回だけ行う。
   直前のpushの処理中にremoteが返す一時的な拒否はこの列挙に含めず、「pushの送り直しの有界検査」で確かめる。
 
-## 性質と害
+## 性質と害、検査が働く証拠
 
-| 性質 | 破れたときの害 |
-| --- | --- |
-| 受理した更新を失わない（commitした更新は、後続の同期の後もremoteか自分のcloneのmainにある） | WIの状態遷移や結果がエラーも出ずに消える |
-| 同期した操作が成功した更新はremoteにある。非同期操作の成功はローカルのcommitの受理を表す | 同期成功の報告を誤るか、ローカル保存が完了していない |
-| 成功は受理を伴う、受理前の失敗は変更を残さない | 失敗した操作の書きかけが作業ツリーに残り、後の操作のcommitへ混ざる |
-| 競合がない操作は成功する（失敗は、他の主体が操作の間にremoteを変えた場合に限る） | 競合のないWIの操作が失敗し、処理が止まるかやり直しになる（常に失敗する変更は、更新を失わない性質だけでは検出されない） |
-| 性質1（後続の同期の後）: 別々の項目の更新は、受理したものが次の同期ですべてremoteに届く | 未pushのcommitが残り続ける |
-| 性質1（操作の終了時）: 2つの更新と別ホストのcommitが、両方の操作の終了時にすべてremoteにある。非同期の更新は終了時のremote到達を求めない | 更新が他のホストへ届くのが次の操作まで遅れるか、操作をやり直す必要がある |
-| 途中の状態を残さない: 操作の終了時に、どのcloneもrebaseの途中でなく、未保存の変更もない | そのホストの全てのWIの保存と送信が、人が直すまで止まる |
-| 追加したWIは示した名前で残る（`same-second-add`。後続の同期の後、remoteの同じ名前に追加した本文がある） | 2つのホストが同じ秒に追加したWIが同名になり、片方のWIの本文が写しへ移って一覧から見えなくなる |
-| 再開した項目は元のパスだけにある（`archive-reopen`・`reopen-two-archived`・`attach-reopen`。後続の同期の後、remoteの先端で、再開した項目は元のパスだけに、ほかの項目は元のパスか台帳の一方だけにある） | 再開か返信が退避に戻される、WIが消える、または二重に見えて一覧がエラーになる |
-| 添付は共有先の先端に残る（`attach-reopen`。後続の同期の後） | 添付が、エラーも出ずに両方のホストから消える |
-| 停止: すべての主体がロック待ちで止まった状態に至らず、各主体が停止の上限内に終わる（`_schedules`のdeadlockの判定と停止の上限） | WIの操作と同期が止まり、後続の操作も同じロックを待ち続ける |
-| 性質2（合成した時は両方の更新が残る）: 状態の変更と、期限の設定と追記を、2つの主体が同じ項目へ互いの更新を見ずに行った順序では、止まらずに、remoteの先端の項目が両方の更新を持つ | 片方のホストの着手か追記が、エラーも出ずに消える。無関係なWIの操作まで止まる |
-| 性質2（重なった時は両方の版が残る）: 2つの主体が同じ項目を互いの更新を見ずに、合成できない形で変えた順序（それぞれのcommitの親に相手の更新がない）では、後続の同期の後、共有先の先端に両方の版がある | 先の更新か後の更新が、通知なく消える。更新は履歴に残るため、受理した更新を失わない性質では検出されない |
-| 性質2（見ていない変更を採用済みにしない）: 上の順序で片方が採用なら、共有先の項目は採用済みにならない | 誰も読んでいない追記か添付が、処理済みに見える |
-| 成立しなかった変更を成功と返さない: 自分の版が写しだけにある時、その操作は成功で終わらない | 採用や引き渡しが済んだと誤り、次の操作（公開、枝の削除）へ進む |
-| 重なっていない変更の写しを作らない: 別々の項目の更新と、合成できる更新では、共有先に写しがない | 要らない確認待ちが付き、そのWIの採用が断られる |
+検査ごとの性質と破れた時の害、変異の名前・ねらい・期待する違反は、次で出す。
+
+```bash
+uv run --frozen python scripts/run_interleaving_mutants.py --list --file git_sync_interleaving_test.py --file message_box_interleaving_test.py
+```
+
+`--list`と`--file`の代わりに変異の名前を渡すと、その変異を当てて検出を確かめる。
 
 ## シナリオ
 
 シナリオは`_SCENARIOS`にある。
 主体A・B・Dは`atk`の更新（DはAと同じcloneを使う3つ目の主体）、Cは別ホストのcommit、Wは裏の同期で、`x`・`y`・`z`はcloneの名前である。
 
-通信失敗はこの列挙の範囲外で、排他を解放して待ち、次の操作なしに回復する経路は`background_sync_test.py`で確かめる。
+次は列挙の範囲外で、対象の関数の試験が直接確かめる。
 
-合成する形としない形の一覧、両方の追記、経緯の合成は`wi/entry_merge_test.py`で確かめる。
-残す版の選び方（未読の返事、操作の承認、削除、同じ名前の添付、読めないファイル）と、成立しなかった操作の失敗は、順序を固定した実Gitの`notes_merge_test.py`で確かめる。
+- 通信失敗の後に、排他を解放して待ち、次の操作なしに回復する経路。
+- 合成する形としない形の一覧、両方の追記、経緯の合成。
+- 残す版の選び方（未読の返事、操作の承認、削除、同じ名前の添付、読めないファイル）と、成立しなかった操作の失敗。
+
 `same-second-add`は、製品の`filenames.next_seq`で名前を決め、最初の連番を選ぶ乱数だけを、AとBで重ならない固定値へ差し替える。
 乱数が重なった場合の競合は列挙しない。
 
@@ -133,24 +116,16 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 
 ## tellの共有の受付
 
-`agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py`は、`message_box.post`・`message_box.claim`の順序を本書の網羅検査と同じ枠組み（`scheduled_git`、`_Run`）で列挙する。
+`agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py`は、`message_box.post`・`message_box.claim`の順序を本書の網羅検査と同じ枠組み（`scheduled_git`、`Run`）で列挙する。
 2つの関数は、`atk wi process-loop tell`の伝言をprivate-notesの共有の受付で届ける。
 送り手Tと2つのスーパーバイザーS1・S2は別々の複製を使い、各主体は1回ずつ操作する（Tは伝言か取り消しを1件書いてpush、S1・S2は受付を1回取得して印をpush）。
 後続の取得は他の主体が動かない状態でS1・S2の順に2回ずつ行う。
 各スーパーバイザーは別の場所とし、製品の取り込み（`Inbox._claim_messages`）で項目にした伝言と、契約に残る指示（`kept`）を数える。
-3回以上の取得、3つ以上のスーパーバイザー、印のpushの通信失敗、スーパーバイザーの状態保存の前の停止は列挙しない（停止は`supervisor_delivery_test.py`の単体試験で確かめる）。
+3回以上の取得、3つ以上のスーパーバイザー、印のpushの通信失敗、スーパーバイザーの状態保存の前の停止は列挙しない。
 
 ```bash
 cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run --full git-sync --file message_box_interleaving_test.py
 ```
-
-| 性質 | 破れたときの害 |
-| --- | --- |
-| 伝言を失わない（後続の取得の後にremoteにある） | `/intervene`の依頼がどのオーケストレーターにも届かない |
-| 印の順序はすべての複製で同じ | ホストごとに配達者の判定が分かれ、二重配達か未配達になる |
-| 1回限りの伝言は1つのスーパーバイザーからだけ届き、宛先があればその場所に限る | 同じ依頼が2つのオーケストレーターへ届くか、どこにも届かない |
-| 1回限りの伝言の取り消しの知らせは、伝言を受け取ったスーパーバイザーへ1回だけ届く。届く前に取り下げた伝言には出さない | 依頼を進めている場所へ取り消しが伝わらない |
-| 続けて守る指示は、取り消しと置き換えの後の有効な指示だけが、全部の場所の契約に残る。同じ伝言は同じ場所へ2回届かない | 指示が片方の場所にしか効かないか、取り消した指示に従い続ける |
 
 送り手の照会（`tell --status`）は列挙しない。
 待つ照会（`tell --status <ID> --wait <秒数>`）の契約は、`uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/loop/message_box_wait_test.py`の直接試験で確かめる。
@@ -163,9 +138,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   履歴の上の不在そのものは検査しない（未commitの削除などは区別しない）。
 - 同期の失敗、上限内に照会を終えられない時、remoteがあるのにupstreamが無いか未送信のcommitがある時、保存先を読めない時は、確認不能とする。
 
-旧版の印と混在する順序、後から動かし始める場所は列挙せず、`message_box_test.py`の直接試験で確かめる。
-
-列挙する場所はどれも終了待ちでなく、終了待ちの場所の受け取りは`agent-toolkit/agent_toolkit/_atk/loop/supervisor_drain_test.py`で直接確かめる。
+旧版の印と混在する順序、後から動かし始める場所、終了待ちの場所の受け取りは列挙しない。
 
 ## pushの送り直しの有界検査
 
@@ -174,20 +147,14 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 通常のテストに含まれる。
 `git_sync.push_with_retry`とその呼び出し元を変えるときは、範囲・性質・負の対照・実行コマンドを`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`で読んで再実行する。
 
-## 検査が働く証拠
-
-変異の名前・ねらい・破れる性質は、`uv run --frozen python scripts/run_interleaving_mutants.py --list`で出す。
-`--list`を名前に替えると、その変異を当てて検出を確かめる。
-
 ## 追従
 
 - 反例の各行は、主体と、その主体が実行したGitのコマンドである。
-  起こらない手順がある時に疑う検査の枠組みは、`_git_op`の分類、`_atk_update`の流れ、前提である。
+  起こらない手順がある時に疑う検査の枠組みは、`_git_op`の分類、`atk_update`の流れ、前提である。
 - 完了WIの退避は`wi/archive_writer.py`で共有済みの先端から別のindexで月単位のcommitを作り、通常のpushで先着を優先する。
   再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
-  退避と再開の重なりは上のシナリオで列挙し、返信・追記・削除・再退避と重なる形は、順序を固定した実Gitの`wi/archive_merge_test.py`で確かめる。
-  退避のpushの前後の割り込みは`wi/archive_writer_test.py`で確かめる。
-  途中で終わった再開の引き継ぎ（`restore.save_interrupted`）は`wi/restore_test.py`で確かめる。
+  退避と再開の重なりは上のシナリオで列挙する。
+  返信・追記・削除・再退避と重なる形、退避のpushの前後の割り込み、途中で終わった再開の引き継ぎ（`restore.save_interrupted`）は、対象の関数の試験が確かめる。
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
   境界と実Gitの補助試験は`scripts/interleaving_checks.py`の`targets`に含める。
   既に受け取った候補を限定する処理や表示だけを変えたときは、一括CLIの試験で確かめる。
@@ -195,4 +162,4 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行も送信もしない。
 - 過去の追従の記録は`docs/development/audit-records-interleavings.md`「.claude/skills/git-sync-interleavings/SKILL.md：追従：2026年12月1日〜14日」にある。
 - Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で対象に含める。
-  WIの状態遷移の流れ（`push_pending`の有無、commitの単位）を変えたときは`_atk_update`を合わせる。
+  WIの状態遷移の流れ（`push_pending`の有無、commitの単位）を変えたときは`atk_update`を合わせる。
