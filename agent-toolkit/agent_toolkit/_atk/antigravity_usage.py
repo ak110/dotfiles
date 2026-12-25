@@ -80,17 +80,9 @@ def _antigravity_buckets() -> list[dict[str, Any]] | None:
     return buckets
 
 
-def read_antigravity_usage() -> list[dict[str, Any]]:
-    buckets = _antigravity_buckets()
-    return [{key: bucket[key] for key in ("group", "name", "remaining_fraction", "resets_at")} for bucket in buckets or ()]
-
-
-def refresh_antigravity() -> list[usage_observation.QuotaWindow]:
-    buckets = _antigravity_buckets()
-    if not buckets:
-        return []
+def _quota_windows(buckets: list[dict[str, Any]]) -> list[usage_observation.QuotaWindow]:
     now = time.time()
-    windows = [
+    return [
         usage_observation.QuotaWindow(
             "agy",
             antigravity_cli.USAGE_ACCOUNT,
@@ -106,6 +98,20 @@ def refresh_antigravity() -> list[usage_observation.QuotaWindow]:
         )
         for bucket in buckets
     ]
+
+
+def read_antigravity_usage() -> list[dict[str, Any]]:
+    buckets = _antigravity_buckets() or []
+    starts = [window.get("started_at") for window in usage_observation.with_starts(_quota_windows(buckets))]
+    return [
+        {key: bucket[key] for key in ("group", "name", "remaining_fraction", "resets_at")}
+        | ({} if start is None else {"started_at": start})
+        for bucket, start in zip(buckets, starts, strict=True)
+    ]
+
+
+def refresh_antigravity() -> list[usage_observation.QuotaWindow]:
+    windows = _quota_windows(_antigravity_buckets() or [])
     usage_refresh.store_windows(windows)
     return windows
 
