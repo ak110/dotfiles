@@ -74,12 +74,13 @@
 3. 話ごとに、行き先に同じ話の未着手のAWIがあるかを`atk wi grep`で探し、置き場所を決める。
    - ある: そのAWIへ`atk wi edit <既存のWI> --append`で、`## 追記: <主題>`として足す。
    - ない: 最初の1つは元のAWIをそのまま使い、残りは`atk wi add --target-repo=<リポジトリ> --source=user`で足す。
-4. 足したAWIと追記には、担当する話の範囲、元のAWIのファイル名、元の本文の全文の逐語引用、「行き先の判断」（リポジトリか、まとめた先を選んだ理由）を書く。
-   元のAWIの`confirm_plan`は全部の先へ、`priority`と添付はその話に関わる先だけへ引き継ぐ。
-   まとめた先の`confirm_plan`と`priority`は、`--append`では変えられないため、`atk wi edit <WI> --body-file <原稿>`で付ける（添付は`atk wi attach`）。
+4. 足したAWIと追記には、担当する話の範囲、元のAWIのファイル名、「## 行き先の判断」（リポジトリか、まとめた先を選んだ理由）を書き、元の本文の全文を「## ユーザー発言の逐語引用」に写す。
+   元のAWIの`confirm_plan`と添付は全部の先へ、`priority`はその話に関わる先だけへ引き継ぐ。
+   足すAWIでは、`confirm_plan`は`atk wi add --confirm-plan`で付き、添付はファイルを原稿と同じディレクトリに置いておくと付く。
+   まとめた先へは、添付を`atk wi attach`で付け、`confirm_plan`と`priority`を`atk wi edit <WI> --body-file <原稿>`で付ける（`--append`では変えられない）。
 5. 元のAWIは、本文を変えずに、先頭へ担当する話の題名（`# <題名>`）、末尾へ「## 行き先の判断」を足し、原稿の先頭のfrontmatterに決めた`target_repo`を書いて、`atk wi edit <WI> --body-file <原稿>`で保存する。
    この節には、決めたリポジトリと理由、このAWIの担当する話、ほかの話の置き場所のファイル名を書く。
-   全部の話をまとめた時は、`target_repo`をまとめた先と同じにし、`atk wi set-dependencies <WI> --add <まとめた先>`で待たせ、まとめた先が終わった後に採用で閉じると書く。
+   全部の話をまとめた時は、`target_repo`をまとめた先と同じにし、`atk wi set-dependencies <WI> --add <まとめた先> --target-repo=<リポジトリ>`で待たせ、まとめた先が終わった後に採用で閉じると書く。
 6. `atk wi return-to-inbox <WI> --next-step <次の一手>`で戻す。
 
 ユーザーは、決めた後も画面の「target_repoを変更」から行き先を変えられる。
