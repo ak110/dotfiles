@@ -148,6 +148,7 @@ def test_codex_disables_collaboration_before_both_turns(tmp_path: pathlib.Path, 
     trial.run(tmp_path, "example", "WORKTREE", "sample", None, "medium", "codex", 1)
     first, resumed = calls
     assert "resume" in resumed
+    assert "--no-subagents" in first, "再開した会話は最初の指定を引き継ぐ"
     for args in (first, resumed):
         disabled = {value for flag, value in zip(args, args[1:], strict=False) if flag == "--disable"}
         assert {"multi_agent", "multi_agent_v2"} <= disabled
