@@ -48,9 +48,8 @@ rules:
     "1.1.2.見出し": false
   ja-no-abusage: true
   preset-ai-words-ja:
-    # 言い換えの適否は文脈ごとに書き手が判断するため、検査を止めない警告として扱う
-    no-ai-words:
-      severity: warning
+    # 警告では直した後も指摘が増えて戻ったため、エラーで止める。語だけを置き換えず、誰が何をするかを書く
+    no-ai-words: true
     # 主題の後の自然な読点まで指摘するため無効化する。プリセットの説明と異なり、falseを明示しないとerrorで動作する
     no-short-topic-comma: false
   # コーディングエージェントのコンテキスト汚染対策として独自強化する辞書を読み込む

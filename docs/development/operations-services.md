@@ -96,7 +96,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    画面とAPIを観測する時は、先に次のコマンドが終了0になることも確かめ、終了0でなければ反映されるまで延ばす。
    使うコマンドは`~/dotfiles/bin/atk serve versions --published <実装commitの完全OID> --published-branch <追跡系統> --skip-agents-server`である。
    公開担当の検収でHEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
-   `atk serve`を常駐させないホスト（`serve_service`が`false`か、`auto`でunitがない）では、`atk serve`は照合の対象外になる。
+   `atk serve`を常駐させないホスト（`serve_service`が`false`か、`auto`でunitがない）では、`atk serve`の版は確かめない。
    ほかの理由で手動で除外するには`--skip-serve`を使う。
    照会に失敗しただけのサービスは外さない。
    `agents_server`は常駐せず、担当ごとに起動した時の版で動くため、`照合の対象外`と表示される（更新後に起動した担当から新しい版になる）。

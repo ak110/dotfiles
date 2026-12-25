@@ -24,7 +24,7 @@ description: >
 | テストの作成とレビュー | `.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」 |
 | 実装とレビュー | `.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」「実行の記録と検証範囲」「テストとCIの所要基準」 |
 | 画面・通知の設計、委譲、レビュー、実ブラウザーでの検証 | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」 |
-| レーンの取り込み | `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証」。合成・競合解消の直後は「合成直後の短い検査」も使う |
+| レーンの取り込み | `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証」。合成・競合解消の直後は「合成直後の短いチェック」も使う |
 | 公開 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」「公開前チェックとCIだけが実行するチェック」「CI試験の初回結果を確認する」 |
 | 公開した変更でCIが失敗したか、反映したホストが止まった時の復旧 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」 |
 | Windowsでの更新全体の試行 | `.claude/skills/develop-dotfiles/references/worktree.md`「Windowsの更新を最後まで試す」 |
