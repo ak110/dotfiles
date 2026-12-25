@@ -1,6 +1,7 @@
 from agent_toolkit._common import completion_exit, session_registry, uwi_watch
 from agent_toolkit._hooks import delivered_repost_gate, work_contract
 from agent_toolkit._hooks.background_tasks import pending_async_status
+from agent_toolkit._hooks.background_tasks_notifications import queued_contents
 from agent_toolkit._hooks.host import is_codex_payload
 from agent_toolkit._hooks.transcript_scan import read_stop_entries
 
@@ -22,7 +23,8 @@ def waiting(payload: dict, session_id: str, state: dict) -> bool:
         return True
     if is_codex_payload(payload):
         return False
-    if path and completion_exit.turn_reserves_compaction(read_stop_entries(path)):
+    entries = read_stop_entries(path) if path else []
+    if completion_exit.turn_reserves_compaction(entries) or queued_contents(entries):
         return True
     tasks = payload.get("background_tasks")
     return pending_async_status(path, session_id, background_tasks=tasks, session_state=state) != "complete"

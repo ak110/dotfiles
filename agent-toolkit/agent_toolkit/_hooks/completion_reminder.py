@@ -40,7 +40,8 @@ def _unreported_input(payload: dict) -> str | None:
     if start is None:
         return None
     since = entries[start:]
-    if completion_exit.has_delivered_result(since):
+    # 裏の作業の結果が届く前の報告は、その結果を含まない。 pyfltr: allow-comment(判断の理由)
+    if completion_exit.has_delivered_result(entries[max(start, completion_exit.current_turn_start(entries)) :]):
         return None
     # 画面が送信を受け付けない時は、送信の失敗の案内どおり最後の本文で報告する。 pyfltr: allow-comment(判断の理由)
     if COMPLETION_ENDING.removesuffix("。") in text and any(

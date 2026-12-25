@@ -132,7 +132,7 @@ def test_a_headless_or_delegated_session_is_not_urged(
     assert "decision" not in conversation.stop()
 
 
-@pytest.mark.parametrize("wait", ["background", "delegation", "compaction", "question"])
+@pytest.mark.parametrize("wait", ["background", "delegation", "compaction", "question", "queued-input"])
 def test_waiting_neither_urges_nor_exits(conversation: _Conversation, monkeypatch: pytest.MonkeyPatch, wait: str) -> None:
     conversation.submit("/atk-mode")
     payload: dict[str, Any] = {}
@@ -142,6 +142,8 @@ def test_waiting_neither_urges_nor_exits(conversation: _Conversation, monkeypatc
         monkeypatch.setattr(completion_waits, "has_running_delegations", lambda _session: True)
     elif wait == "compaction":
         conversation.rows += _call(_COMPACT, {})
+    elif wait == "queued-input":
+        conversation.rows.append({"type": "queue-operation", "operation": "enqueue", "content": "/implement 続き"})
     else:
         uwi_watch.add(conversation.session, ["20260101-000000-001.md"])
     assert "decision" not in conversation.stop(**payload)
@@ -188,6 +190,25 @@ def test_only_a_delivered_report_of_this_turn_exits(
         monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "run-1")
     conversation.stop()
     assert (completion_exit.read_state(state).get("status") == "approved") is approved
+
+
+@pytest.mark.parametrize("arrived", ["during-the-turn", "next-turn"])
+def test_a_report_sent_before_a_background_result_is_not_enough(conversation: _Conversation, arrived: str) -> None:
+    conversation.submit("/atk-mode")
+    conversation.rows += _report()
+    notice = "<task-notification><task-id>b1</task-id></task-notification>"
+    if arrived == "next-turn":
+        running = [{"id": "b1", "type": "shell", "status": "running"}]
+        assert "decision" not in conversation.stop(background_tasks=running)
+        conversation.rows.append({"type": "user", "uuid": "n1", "message": {"role": "user", "content": notice}})
+    else:
+        queued = {"type": "queued_command", "commandMode": "task-notification", "prompt": notice}
+        conversation.rows.append({"type": "attachment", "attachment": queued})
+    assert conversation.stop()["decision"] == "block"
+    conversation.rows += _report()
+    state = conversation.request_exit()
+    assert "decision" not in conversation.stop()
+    assert completion_exit.read_state(state)["status"] == "approved"
 
 
 def test_an_approval_is_withdrawn_when_the_turn_goes_on(conversation: _Conversation) -> None:
@@ -281,8 +302,15 @@ const $ = {
   ui: { toast: (text) => commands.push(text) },
   command: { run: async ({ command }) => commands.push(command) },
 };
-if (step === "report") await requestCompletionExit($, session);
-else await handlers["turn.complete"]($, { isAborted: false }, async () => ({}));
+if (step !== "turn-end") await requestCompletionExit($, session);
+if (step.startsWith("approve")) {
+  const input = { text: "続き", origin: { kind: "composer" } };
+  if (step === "approve-after-input") await handlers["prompt.submit"]($, input, async () => ({}));
+  const { CLAUDE_CONFIG_DIR: root, AGENT_TOOLKIT_COMPLETION_LAUNCH_ID: launch } = process.env;
+  const path = `${root}/agent-toolkit-function-hooks/completion-exit-${launch}.txt`;
+  fs.writeFileSync(path, JSON.stringify({ status: "approved", session }));
+}
+if (step !== "report") await handlers["turn.complete"]($, { isAborted: false }, async () => ({}));
 process.stdout.write(JSON.stringify(commands));
 """
 
@@ -311,3 +339,9 @@ def test_the_report_alone_closes_the_terminal_after_the_turn(
     assert _screen("report", conversation.session, tmp_path) == []
     conversation.stop(background_tasks=[{"id": "b1", "type": "shell", "status": "running"}] if running else [])
     assert _screen("turn-end", conversation.session, tmp_path) == ([] if running else ["exit"])
+
+
+@pytest.mark.parametrize(("step", "commands"), [("approve", ["exit"]), ("approve-after-input", [])])
+def test_an_approval_written_after_a_new_input_does_not_exit(tmp_path: pathlib.Path, step: str, commands: list[str]) -> None:
+    (tmp_path / "agent-toolkit-function-hooks").mkdir()
+    assert _screen(step, "session", tmp_path) == commands

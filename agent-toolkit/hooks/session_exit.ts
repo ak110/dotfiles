@@ -46,8 +46,12 @@ export async function cancelCompletion($: EngineInterface, path: string | undefi
   if (path && await $.fs.exists(path)) await $.fs.write(path, "{}");
 }
 
+let inputs = 0;
+let inputsAtRequest: number | undefined;
+
 // 表示は済んでいるので、終了の要求を書けなくても送達は成功のまま返す。 pyfltr: allow-comment(判断の理由)
 export async function requestCompletionExit($: EngineInterface, sessionId: string): Promise<void> {
+  inputsAtRequest = inputs;
   try {
     const path = await completionPath($);
     if (path) await $.fs.write(path, JSON.stringify({ status: "requested", session: sessionId }));
@@ -66,7 +70,9 @@ async function completeAndExit(
     if (state?.session !== sessionId || !["requested", "approved"].includes(state.status)) return;
     const surfaces = await $.session.surfaces();
     const terminalOnly = surfaces.includes("terminal") && surfaces.every((surface) => surface === "terminal");
-    if (aborted || state.status !== "approved" || !terminalOnly ||
+    // Stopの判定中に届いた入力の取り消しは、Stopが後から書く承認で消えるため、件数でも確かめる。 pyfltr: allow-comment(判断の理由)
+    const interrupted = inputsAtRequest !== undefined && inputsAtRequest !== inputs;
+    if (aborted || interrupted || state.status !== "approved" || !terminalOnly ||
         Object.keys((await $.state.get({ plugin: "agent-toolkit", key: "backgroundWaits" })).value ?? {}).length > 0 ||
         (await $.state.get({ plugin: "agent-toolkit", key: "compactRequested" })).value ||
         await $.fs.read(path) !== raw || !unchanged()) {
@@ -105,6 +111,7 @@ export function register(on: On): void {
     await cancelCompletion($, await completionPath($));
     if (INPUT_ORIGINS.has(e.origin.kind)) {
       exitCancellations++;
+      inputs++;
       try {
         const request = await pendingExit($);
         if (request) {
@@ -119,6 +126,7 @@ export function register(on: On): void {
   on("turn.start", { turnId: /^/ }, async ($, e, next) => {
     if (e.agentId === undefined) {
       ++inputSequence;
+      inputsAtRequest = undefined;
       await cancelCompletion($, await completionPath($));
     }
     return next(e);
