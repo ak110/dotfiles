@@ -464,6 +464,24 @@ def test_a_verification_the_branch_route_never_runs_is_refused(
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
 
 
+def test_force_hands_off_commits_without_a_wi_trailer_and_reports_it(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "partial.txt").write_text("途中成果", encoding="utf-8")
+    git_repository.commit_all(worktree, f"途中成果\n\nRefs: {second}")
+    head = _implement(flow, record, first)
+    args = _submit(flow, head, "--continue", second)
+    code, _, err = flow.atk(*args)
+    assert code == 2 and "付け忘れと見分けられない" in err, err
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    result = json.loads(flow.ok(*args, "--force", "--reason", "途中成果のcommit"))
+    assert "付け忘れと見分けられない" in result["bypass_warnings"][0] and result["bypass_reason"] == "途中成果のcommit"
+    assert _states(flow, [first, second]) == ["inbox", "processing"]
+
+
 def test_a_lane_without_changes_does_not_push(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     wi = _add_awi(flow, "survey")
     record = _create_lane(flow, "lane-01", wi)

@@ -283,7 +283,8 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
             )
         warnings.append(f"{review}（--forceにより続行した）")
     if pushes:
-        pushed = lane_push.push(lane_push.Request(path, base, chosen, answers, text, args.check_only), callers, head)
+        handoff = lane_push.Request(path, base, chosen, answers, text, args.check_only, args.force, warnings)
+        pushed = lane_push.push(handoff, callers, head)
         output = _output(record, "submitted", head, pushed.get("treatments", []), branch=pushed["merge_branch"])
         if args.check_only:
             return _checked(output, review)

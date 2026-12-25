@@ -126,6 +126,8 @@ class Request:
     answers: typing.Mapping[str, object]
     result: str | None = None
     check_only: bool = False
+    force: bool = False
+    bypass_warnings: list[str] = dataclasses.field(default_factory=list)
 
 
 class Plan(typing.NamedTuple):
@@ -182,7 +184,12 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
     if request.check_only:
         for line in described:
             print(f"{outcome.INFO_PREFIX}{line}", file=sys.stderr)
-    problems = [*decision.problems, *([decision.unlabeled] if decision.unlabeled else [])]
+    problems = list(decision.problems)
+    if decision.unlabeled is not None:
+        if request.force:
+            request.bypass_warnings.append(f"{decision.unlabeled}（--forceにより続行した）")
+        else:
+            problems.append(decision.unlabeled)
     finished, returned = [], []
     for row in decision.rows:
         name, treatment, fact = row["name"], row["treatment"], facts[row["name"]]
