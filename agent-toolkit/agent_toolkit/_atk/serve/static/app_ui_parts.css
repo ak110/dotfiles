@@ -338,7 +338,10 @@
   }
 
   /* 全部の行が1つの格子の列を共有する表（table）。列の幅は使う側がgrid-template-columnsで決める。先頭の列は行頭、値は行末にそろえる。
-     読み上げ用の文字が領域の外へはみ出さないよう、位置の基準を表の中に閉じる。 pyfltr: allow-comment(判断の理由) */
+     読み上げ用の文字が領域の外へはみ出さないよう、位置の基準を表の中に閉じる。
+     狭い幅の配置へは、画面でなく表の親の幅で切り替える（使う側も同じ幅で切り替え、広い幅の列の最小の合計をその幅に収める）。
+     pyfltr: allow-comment(判断の理由) */
+  :has(> .ui-grid-table) { container: ui-grid-table / inline-size; }
   .ui-grid-table {
     position: relative;
     display: grid;
@@ -372,7 +375,7 @@
   }
   .ui-grid-table [data-group] > :nth-child(2) { padding-inline-start: var(--space-4); }
   /* 狭い幅では欄をほどいて、値を行の列に、補足を行の2段目に置けるようにする。 pyfltr: allow-comment(判断の理由) */
-  @media (width <= 42rem) {
+  @container ui-grid-table (inline-size < 44rem) {
     .ui-grid-table { column-gap: var(--space-2); }
     .ui-grid-table > :is(thead, tbody) > tr { row-gap: var(--space-1); }
     .ui-grid-table [data-group] { display: contents; text-align: end; }

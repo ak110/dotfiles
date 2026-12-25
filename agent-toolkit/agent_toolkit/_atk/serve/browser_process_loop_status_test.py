@@ -345,7 +345,7 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
         await expect(table.get_by_text("余り枠")).to_have_count(2)
         tops = await first.locator(".process-loop-lane-states").evaluate_all("els => els.map(el => el.getBoundingClientRect())")
         assert tops[1]["top"] >= tops[0]["bottom"]
-        assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert await page.locator(".process-loop-body").evaluate("el => el.scrollWidth <= el.clientWidth")
         name = await first.get_by_role("rowheader").bounding_box()
         count = await first.get_by_role("cell").first.bounding_box()
         assert name is not None and count is not None and abs(name["y"] - count["y"]) < 1
@@ -373,6 +373,55 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
             await expect(state).to_have_text(message)
             await expect(state).to_be_visible(visible=bool(message))
             await expect(page.locator("#process-loop-repositories-body > tr")).to_have_count(len(restored))
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_every_tab_fits_the_width_of_the_body(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    word = "w" * 300
+    text = f"- {word}\n\n`{word}`\n\n```text\n{word}\n```\n\n| a | b |\n| - | - |\n| {word} | {word} |"
+    for path in (tmp_path / "claude" / "projects" / "-orchestrator").glob("*.jsonl"):
+        message = {"content": [{"type": "text", "text": text}]}
+        with path.open("a", encoding="utf-8") as file:
+            file.write(json.dumps({"type": "assistant", "timestamp": "2026-12-06T00:00:03Z", "message": message}) + "\n")
+    surplus = _lanes(12, 2, 12)
+    rows: list[dict[str, object]] = []
+    monkeypatch.setattr(repository_counts, "repositories", lambda *_args: rows)
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+    expect = playwright.async_api.expect
+    async with _serve(app, browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.get_by_role("tab", name="リポジトリ").click()
+        body = page.locator(".process-loop-body")
+        fits = "el => [el.scrollWidth - el.clientWidth, document.documentElement.scrollWidth - innerWidth]"
+        listed = page.locator("#process-loop-repositories-body")
+        for name, extra in (("alpha", None), ("beta", surplus), ("w" * 31, None), ("x" * 31, surplus)):
+            rows = [_repository(name, (128, 10, 1024), used=12, stopped=2, surplus=extra)]
+            store.request("loop-repositories")
+            await expect(listed).to_contain_text(name)
+            for width in (320, 640, 673, 700, 768, 850, 900, 1280):
+                await page.set_viewport_size({"width": width, "height": 800})
+                over, document = await body.evaluate(fits)
+                assert over <= 0 and document <= 0, (width, name)
+        spoken = page.locator("#process-loop-transcript .event-markdown").last
+        for tab in ("概要", "指示", "ログ", "介入・停止"):
+            await page.get_by_role("tab", name=tab, exact=True).click()
+            if tab == "ログ":
+                await expect(spoken).to_contain_text(word)
+            for width in (320, 640, 673, 700, 768, 850, 900, 1280):
+                await page.set_viewport_size({"width": width, "height": 800})
+                over, document = await body.evaluate(fits)
+                assert over <= 0 and document <= 0, (width, tab)
+                if tab == "ログ":
+                    cut = await spoken.evaluate(
+                        "el => [el, ...el.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth + 1"
+                        " && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).overflowX !== 'auto')"
+                        ".map(e => e.tagName)"
+                    )
+                    assert not cut, (width, cut)
 
 
 @pytest.mark.asyncio(loop_scope="session")
