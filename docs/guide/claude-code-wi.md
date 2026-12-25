@@ -262,7 +262,7 @@ process-loopは、別のPC、同じPCの別のOSユーザー、同じPCのWindow
 - GLATasksの取り込み、公開投稿のチェック、単価表の確認、全体の効率の点検は、公開担当の記録の最初の場所（全部が同じ場所ならその場所）だけが行う。
   ほかの場所の効率の点検は、その場所のClaudeの週の利用枠が尽きる見込みの時だけ行う。
 - 1件あたりのコストは、`atk run-script wi-stage-costs -- period --summary`で別の場所の集計を取り、`--table --remote <JSON>`で全部の場所の合計を出す。
-  process-loopの外の会話（対話から始めた`process-wi`・`exec`・`lane-run`など）のコストは、合計に入れず別の行に示す。
+  process-loopの外の会話（対話から始めた`process-wi`・`exec`など）のコストは、合計に入れず別の行に示す。
 
 別の場所で動かし始めるには、その場所で次を行う。
 

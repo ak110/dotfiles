@@ -20,12 +20,10 @@ dotfilesの規範を変える担当は、ユーザーが確定した目的・要
 | 作業・条件 | 読む資料 |
 | --- | --- |
 | 成果物の品質基準を新設・強化する（起草・実装・`実行レビュー`・採用） | 本書「品質基準を変えた時の規範の追従」 |
-| 規範を追記・新設・移動する置き場所を選ぶ時と、置き場所を`実行レビュー`で判定する時 | `.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`と`agent-basics:agent-document-standards/SKILL.md`「置き場所の選定」、`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「配送範囲表」 |
+| 規範を追記・新設・移動・削除する時と、置き場所と届く先を`実行レビュー`で判定する時 | 判定の手順は`agent-basics:agent-document-standards/SKILL.md`「置き場所の選定」と「既存規範による被覆の判定」、層の選択は`.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`、担当ごとに届く文書は`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「配送範囲表」 |
 | 不具合の原因が過去の対策と同じかを分類する、同じ原因と判定して記録する | 本書「再発の記録」 |
 | 外部スキル・手順書を参考に規範を改訂する | `agent-basics:agent-document-standards/SKILL.md`「条件付きで扱う作業」。取り込む改訂は、既存の比較記録・AWIか実装の変更理由と検証記録へ判断を残し、既存の配布単位の `THIRD-PARTY-NOTICES.md` など必要な表示を同じ差分で直す |
 | 確認するかを決める | `agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」 |
-
-置き場所を選ぶときは、読み手・読む時点に合う層を選び、配送範囲とスキルの`description`・冒頭で実際に届くかと責務を確かめる。
 
 ## 読込表
 
@@ -120,7 +118,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した目的・要
    規範の変更は通常は文書で検収し、実際の効果は公開後に観測する。
    配送や起動の仕組みを変更し、適用時に届くことを文書で確かめられない場合は、その仕組みを実際に動かす。
    言い換えに脆いテストの増殖を防ぐため、テストを足す対象は構造（参照実在・frontmatter・読込表・役割宣言・表の列など）に関わる変更に限定し、文体変更は文書確認で済ませる。
-5. 規定を別の資料へ移す時（常に読む資料から条件付きで読む資料へ移す時を含む）は、移設先の読込条件が、その規定を適用する時点で成立するかを確かめる。
+5. 移した・消した条文の届く先は、`agent-basics:agent-document-standards/SKILL.md`「既存規範による被覆の判定」で確かめる。
    commit `bc4d3d889`では、hook通知の処置規則を衝突時に読む資料へ移し、通知の時点で読まれず無視が再発した。
 6. 技術手段の確認でユーザーを煩わせないため、編集前の確認はユーザー確定の目的・要件・選好・認可や明示要求の喪失、エンドユーザー動作の大幅変更、公開I/Fの破壊、認可・安全境界の変更だけに限定する。
    公開インターフェースに当たるかは`agent-toolkit:confirm-with-user/SKILL.md`「公開操作の利用主体」で判定する。

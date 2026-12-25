@@ -45,6 +45,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: '0'
+          # 判定に使うのは履歴とファイルの一覧だけのため、過去のファイルの中身を取得しない。
+          filter: blob:none
+      - name: 取得していないGitの内容を後から取り寄せない
+        # 取り寄せると、force pushで消えたpush前のcommitも手元にあることになり、比較元の判定が変わる。
+        shell: bash
+        run: echo 'GIT_NO_LAZY_FETCH=1' >> "$GITHUB_ENV"
       - name: 共通CI所有の判定
         id: owner
         env:

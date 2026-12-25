@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from wi_stage_costs import main
-from wi_stage_costs_lane_run_test import PERIOD, _at, _claude, _homes, _record, _step
+from wi_stage_costs_methods_test import PERIOD, _at, _claude, _homes
 from wi_stage_costs_period import PLACE_KIND, cost_table
 from wi_stage_costs_test import _register, _run
 
@@ -16,9 +16,6 @@ __all__ = ["_homes"]
 INTERACTIVE = "40000000-0000-4000-8000-000000000001"
 OUTSIDE_LANE = "40000000-0000-4000-8000-000000000002"
 OUTSIDE_REVIEW = "40000000-0000-4000-8000-000000000003"
-OUTSIDE_SHELL = "40000000-0000-4000-8000-000000000004"
-OUTSIDE_WORK = "40000000-0000-4000-8000-000000000005"
-OUTSIDE_RECORD = "/state/lanes/y/lane-09.json"
 
 
 def _paths(homes: dict[str, pathlib.Path]) -> list[str]:
@@ -32,13 +29,6 @@ def _interactive(homes: dict[str, pathlib.Path]) -> None:
     _claude(claude, OUTSIDE_LANE, (_at(3), 3))
     _register(state, OUTSIDE_REVIEW, engine="claude", task_role="exec-review.subagent.md", launcher_session_id=OUTSIDE_LANE)
     _claude(claude, OUTSIDE_REVIEW, (_at(3, 30), 1))
-    command = f"atk run-script lane-run -- --record {OUTSIDE_RECORD} --model sonnet"
-    _register(state, OUTSIDE_SHELL, engine="claude", launch_kind="shell", prompt=command, launcher_session_id=INTERACTIVE)
-    _claude(claude, OUTSIDE_SHELL, (_at(4), 1))
-    _claude(claude, OUTSIDE_WORK, (_at(4, 10), 4))
-    _record(state, "outside", "20261206-000000-020.md", None, [_step("work", OUTSIDE_WORK, _at(4, 10), _at(4, 50), None)])
-    path = state / "lane-runs" / "outside" / "record.json"
-    path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"record": OUTSIDE_RECORD}), encoding="utf-8")
 
 
 def test_conversations_outside_the_process_loop_are_shown_apart(
@@ -47,15 +37,15 @@ def test_conversations_outside_the_process_loop_are_shown_apart(
     before = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)["api_cost"]
     _interactive(homes)
     after = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)["api_cost"]
-    unit = before["known_usd_by_role"]["lane-run-review"]
+    unit = before["known_usd_by_role"]["exec-review"] / 3
     assert after["known_usd"] == pytest.approx(before["known_usd"])
     assert after["known_usd_by_role"] == pytest.approx(before["known_usd_by_role"])
-    assert after["outside_usd"] == pytest.approx(unit * (2 + 3 + 1 + 1 + 4))
-    assert after["outside_sessions"] == sorted([INTERACTIVE, OUTSIDE_LANE, OUTSIDE_REVIEW, OUTSIDE_SHELL, OUTSIDE_WORK])
+    assert after["outside_usd"] == pytest.approx(unit * (2 + 3 + 1))
+    assert after["outside_sessions"] == sorted([INTERACTIVE, OUTSIDE_LANE, OUTSIDE_REVIEW])
     assert before["outside_usd"] == 0.0
     assert main(["period", *_paths(homes), "--wi-dir", str(homes["notes"]), *PERIOD, "--table"]) == 0
     table = capsys.readouterr().out
-    assert f"process-loopの外の会話が起動した分（合計に含めない）: {unit * 11:.2f}ドル（会話5件）" in table
+    assert f"process-loopの外の会話が起動した分（合計に含めない）: {unit * 6:.2f}ドル（会話3件）" in table
 
 
 def _place(host: str, usd: dict[str, float], accounts: dict[str, dict[str, float]], adopted: list[str]) -> dict[str, Any]:
@@ -85,7 +75,6 @@ _API: dict[str, Any] = {
     "by_model": {"claude-opus-5-5": {"known_usd": 60.0}, "gpt-6.3-astra": {"known_usd": 20.0}},
     "methods": {
         "by_method": {},
-        "regular_usd_per_adopted": None,
         "overhead_usd_per_adopted": None,
         "weekly_forecast_usd": None,
     },

@@ -62,23 +62,15 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
   採用の件数が少ないことは、原因分析・伝言・起票の理由にしない。
   原因分析と起票は、どの場所も自分のレーンについてだけ行い、起票の前に既存のWIと重ならないか確かめる。
   対処しても止まるなら`agent-basics:bugfix`で分析し直す。
-- 通常のAWIを複数まとめるときは、レーン担当（`exec`）を起動する。
-  `atk run-script lane-run -- --record <所有登録> --model <モデル>`を使えるのは、マージキューを使わないリポジトリの通常1件を、統合先へ取り込める場所（そのリポジトリの公開担当の場所）で進めるときに限る。
-  ほかの場所では始める前に断るので、`exec`で起動し、レーン担当がレビューの後に自分で`atk lane submit`で渡す。
-  `方針確認`の対象（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/references/lane.md`「着手と詳細化」で合意を確かめる。
-  `kind: bug`の通常のAWIも、`lane-run`のレビューは困りごとが残る別の箇所を追わず、モデルも`review_models`に従わないため、`lane-run`を使わず`exec`へ渡す。
-  ユーザーコメントのある通常のAWIも、`lane-run`の担当には是正の原因と再発防止を調べる手順が届かないため、`exec`へ渡す。
-  常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変える通常のAWIも、`lane-run`を使わず`exec`へ渡す。
-  並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える通常のAWIも同じ扱いとする。
-  どちらも、`lane-run`の担当には`agent-toolkit:implement/references/pre-check.md`の`実装前確認`が届かないためである。
-  定期追従のAWI（`source: periodic-followup`）も`lane-run`を使わず`exec`へ渡す。
-  完成条件が求める確認記録の保存先が、`lane-run`の実装担当には変更できない作業ツリーの外（private-notes）にあるためである。
+- 通常のAWIは、複数をまとめてレーン担当（`exec`）へ渡す。
+  モデルは`agent-toolkit:process-wi/references/selection.md`「担当を起動するモデル」で決める。
+- 定期追従のAWI（`source: periodic-followup`）は、完成条件が求める確認記録の保存先が作業ツリーの外（private-notes）にある。
   起動の`固有指示`に、`followup-procedure.md`に従い、作業の前に確認記録を読み、全項目の判定を`atk run-script followup-record`で保存して同期するまでが担当の範囲だと書く。
   担当が`followup-record`の読み取りか保存の失敗を報告した時は、オーケストレーターが記録を読んで渡し、返った判定を自分で保存・同期してから取り込みへ進ませる。
 - Claudeの週次枠のペース保護が働く間とホストの負荷が高い間も、待たせるのは新しい作業だけとし、着手済みの作業の仕上げは待たずに起動する。
   取り込み待ちのレーン、マージキュー担当、公開は仕上げに当たる。
   `high`のAWIは新しい作業でも待たせず、Claude以外の候補があればそれで、なければ仕上げと同じ指定で始める。
-  仕上げと`high`の起動には、ペース保護が働いていない時も`claude_quota_override="<理由>"`（`atk agents start`では`--claude-quota-override <理由>`、`lane-run`では`--quota-override <理由>`）を付ける。
+  仕上げと`high`の起動には、ペース保護が働いていない時も`claude_quota_override="<理由>"`（`atk agents start`では`--claude-quota-override <理由>`）を付ける。
   付け忘れて負荷で断られたら、付けてすぐ頼み直す。
   新しい作業が負荷だけで断られた間も、`high`の割り当てと起動は続ける。
   断られた起動は、空いた時にスーパーバイザーが知らせるので、待たずに次の処置へ進む。
@@ -112,7 +104,6 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
 
 - レーン担当や公開担当の起動・追送には`atk agents start --role <役割名> --param <名前>=<値>`や`atk agents send-message <担当のID> '<本文>'`を使う。
   長い本文はファイルに書いて`--prompt-file`で渡す。
-  `lane-run`を使える条件と起動の形は、本書の「通常のAWIを複数まとめるときは」の項に従う。
   レーン担当を自由本文で起動する時は、本文に`所有登録: <絶対パス>`の行を置く。
   動作中の担当がいるレーンへの起動は断られるので、案内された`session_id`の担当を待つか、その担当へ追送する。
 - オーケストレーター自身は長時間`atk agents wait`でブロックせず、必要な起動・指示・状態記録を済ませたら速やかにturnを終え、スーパーバイザーからの次イベント配送で再開する。

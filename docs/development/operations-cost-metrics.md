@@ -86,7 +86,7 @@ JSONを1つ返す。
 | 調べること | 起動 | 計算の定義 |
 | --- | --- | --- |
 | レーン1つの内訳 | `lane --agents-session-id <レーン担当のID>` | `wi_stage_costs_lane.py`・`wi_stage_costs_records.py` |
-| 期間の合計と1件あたり | `period --since <開始> --until <終了> --table` | `wi_stage_costs_period.py`・`wi_stage_costs_lane_run.py` |
+| 期間の合計と1件あたり | `period --since <開始> --until <終了> --table` | `wi_stage_costs_period.py`・`wi_stage_costs_methods.py` |
 | 全部の場所の合計 | 別の場所で`period --summary`、手元で`--table --remote <JSON>`（受け取れない場所は`--exclude`） | `wi_stage_costs_period.py` |
 | 使い道（手順書の読み取り、待つだけの応答など） | `period --table`か`api_cost`の`known_usd_by_use` | `wi_stage_costs_use.py` |
 | 実行レビューの指摘とroundの消費 | `period --private-notes <作業ツリー>` | `wi_review_findings.py` |
@@ -95,7 +95,7 @@ JSONを1つ返す。
 効率の点検の担当と監査役は、JSONの一部だけを読んで一部の役割を読み残さないよう、`--table`の表を使う。
 次の値は、そのまま読むと誤る。
 
-- `lane-run`が止まって`exec`の担当が引き継いだWIと、1つのレーンに特定できない採用は`exec`に入るため、`exec`の1件あたりの額は低めに出る。
+- 1つのレーンに特定できない採用は`exec`に入るため、`exec`の1件あたりの額は低めに出る。
 - 週枠別の表の続けられる額は、同じ枠をprocess-loop以外の会話も使うと小さく出る。
   費用があって消費が進まなかった枠は「不明」で、合計に入らない。
 - 使い道別の額は、応答の入力の増分をツールの結果のバイト数で分けた推定である。

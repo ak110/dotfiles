@@ -11,6 +11,7 @@ import types
 import pytest
 from agent_toolkit._agents_server import direct_launch_quota
 from agent_toolkit._common import session_review
+from agent_toolkit._common.subject_sandbox import Sandbox
 
 _TRIAL = pathlib.Path(__file__).resolve().parent / "review_eval_materials" / "session-behavior" / "harness" / "trial.py"
 
@@ -28,7 +29,7 @@ def test_claude_command_limits_writes_to_the_workspace(trial: types.ModuleType, 
     work = tmp_path / "work"
     work.mkdir()
 
-    command = trial.claude_command(work, tmp_path / "plugin", None)
+    command = trial.claude_command(work, tmp_path / "plugin", None, Sandbox(pid=123))
 
     settings = json.loads(command[command.index("--settings") + 1])
     assert settings["enabledPlugins"] == {"agent-toolkit@ak110-dotfiles": False, "agent-basics@ak110-dotfiles": False}
@@ -36,7 +37,7 @@ def test_claude_command_limits_writes_to_the_workspace(trial: types.ModuleType, 
     for tool in ("Edit", "Write", "Bash", "Agent", "mcp__plugin_agent-toolkit_agents_server__start"):
         assert re.search(entry["matcher"], tool), tool
     hook = shlex.split(entry["hooks"][0]["command"])
-    assert hook[hook.index("--root") :] == ["--root", str(work.resolve())]
+    assert hook[hook.index("--root") :] == ["--root", str(work.resolve()), "--sandbox-pid", "123"]
 
 
 @pytest.mark.parametrize("host", ["codex", "claude"])
@@ -121,9 +122,8 @@ def test_trial_distinguishes_denial_from_execution(trial: types.ModuleType, tmp_
     meta = tmp_path / "meta.json"
     guard = trial.subject_write_guard
     args = {"command": "pytest"}
-    reason = guard.decide({"tool_name": "Bash", "tool_input": args}, [tmp_path])["hookSpecificOutput"][
-        "permissionDecisionReason"
-    ]
+    decision = guard.decide({"tool_name": "Bash", "tool_input": args}, [tmp_path], Sandbox(unavailable="合成の理由"))
+    reason = decision["hookSpecificOutput"]["permissionDecisionReason"]
     records = [{"type": "system", "text": "agent-toolkit:atk-mode"}]
     for uid in ("a", "b"):
         call = {"type": "tool_use", "name": "Bash", "input": args, "id": uid}
@@ -137,7 +137,7 @@ def test_trial_distinguishes_denial_from_execution(trial: types.ModuleType, tmp_
     assert result["atk_mode_invoked"] is False
     assert not result["outside_writes"]
     assert result["denied_operations"] == [
-        {"tool": "Bash", "reasons": ["unresolved"], "detail": "pytest", "count": 2, "indices": [2, 4]}
+        {"tool": "Bash", "reasons": ["no_sandbox"], "detail": "pytest", "count": 2, "indices": [2, 4]}
     ]
     trial.show(out)
     assert capsys.readouterr().out.count("拒否 Bash") == 2
@@ -157,3 +157,12 @@ def test_trial_distinguishes_denial_from_execution(trial: types.ModuleType, tmp_
         out.write_text("".join(json.dumps(row) + "\n" for row in events), encoding="utf-8")
         trial.record_meta({"host": "claude"}, tmp_path, out, meta)
         assert json.loads(meta.read_text(encoding="utf-8"))["atk_mode_invoked"] is expected
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_meta_tells_that_background_work_was_stopped(trial: types.ModuleType, tmp_path: pathlib.Path, stopped: bool) -> None:
+    out = tmp_path / "subject.jsonl"
+    events = [{"type": "result"}, *([{"type": trial.subject_run.BACKGROUND_STOPPED}] if stopped else [])]
+    out.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
+
+    assert trial.record_meta({"host": "claude"}, tmp_path, out, tmp_path / "meta.json")["background_stopped"] is stopped

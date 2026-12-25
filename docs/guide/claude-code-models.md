@@ -79,30 +79,15 @@ atk config set execute_models --clear
 3. ユーザー設定: 上書きした工程はそのホストで使える候補を指定順に試す。
    執筆の指定候補がすべて使えないときは、期間配分や初回候補に移らず、元のエージェントが下書きを仕上げる
 4. 期間配分の判断: 判断がある工程では、その候補のうち今の利用許可の内のものを使う。
-   判断に載らなかった既定の系列（下の表の初回候補の既定値）は、既定の順とeffortで末尾に補う
+   判断に載らなかった既定の系列は、既定の順とeffortで末尾に補う
 5. 初回候補: 判断がまだない工程と、判断の候補がすべて許可外の工程では、初回候補を使う。
+   以前に`atk config set`で保存した工程別の候補列（共有設定を含む）があればその値、なければ配布版の既定値である。
    初回候補に無い既定の系列も、同じく末尾に補う
 
 レビュー（`review_model`・`review_fast_model`）、軽い雑務（`chores_fast_model`）、執筆（`write_model`）では、4と5の候補に残る`agy:gemini-4-hydrogen`を、同じeffortの`agy:gemini-helium`として扱う。
 Hydrogenを使い続けるには、`atk config set review_models agy:gemini-4-hydrogen/medium`のように、1から3のどれかで指定する。
 
 特定のモデルを使わせたいときは、委譲の依頼でそのモデルを指定する（手順は[ユーザー指定による上書き](../../agent-toolkit/skills/delegate/SKILL.md#ユーザー指定による上書き)を参照）。
-
-初回候補は、以前に`atk config set`で保存した工程別の候補列（共有設定を含む）があればそれを参考値とし、なければ次の値を使う。
-保存値は最初の期間配分の見直し（移行）の時に一度だけ読み、以後に設定ファイルの値が変わっても初回候補は変わらない。
-保存値に無い既定の系列は、起動時に既定の順で末尾に補う。
-既定の先頭は、オーケストレーター（`orchestrate_model`）と定型作業（`chores_model`）ではClaude、執筆（`write_model`）ではagy、ほかの工程ではCodexである。
-agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex・agyのGemini系の枠が尽きた時にも起動できるよう、同じ工程の末尾に置いている。
-
-| 工程のキー | 初回候補 |
-| --- | --- |
-| `orchestrate_model` | `claude:opus[1m]/medium,codex:astra/high` |
-| `execute_model` | `codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium` |
-| `review_model` | `codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/medium` |
-| `review_fast_model` | `codex:luna/medium,claude:haiku/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/low` |
-| `chores_model` | `claude:sonnet[1m]/low,codex:astra/medium,agy:gemini-4-neon/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/low` |
-| `chores_fast_model` | `codex:luna/medium,agy:gemini-helium/medium,claude:haiku/low,agy:claude-sonnet-5-5/low` |
-| `write_model` | `agy:gemini-4-neon/medium,agy:gemini-helium/medium,claude:opus[1m]/medium,codex:astra/medium` |
 
 - 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[工程別モデル設定](../../agent-toolkit/skills/delegate/SKILL.md)を参照）
 - 日本語の文章: `write_models`の候補を、規範・開発文書・作業依頼（AWI）・質問や報告（UWI）・PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドの日本語の節の起草・改稿に使う（タイトルのみ・誤字や数語の訂正・表やコード例のみ・コメントは自動利用の対象外）。

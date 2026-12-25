@@ -1,4 +1,4 @@
-"""前提・性質は`.claude/skills/runner-agent-interleavings/SKILL.md`にある。 pyfltr: allow-comment(連動先)"""
+"""前提は`.claude/skills/runner-agent-interleavings/SKILL.md`にある。 pyfltr: allow-comment(連動先)"""
 
 from __future__ import annotations
 
@@ -40,8 +40,10 @@ from agent_toolkit._common import (
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
+from agent_toolkit._testing.interleaving_properties import Property
 
-_EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "") == "all"
+_MODE = os.environ.get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "")
+_EXHAUSTIVE = _MODE == "all"
 _AGENT = "a2-model"
 _MAX_RUNS = 16
 _UNREAD = ("send-unread", "send-unread-left", "send-unclosed")
@@ -53,6 +55,15 @@ _REPLACING = ("replace", *_RENEWING)
 _OVERRIDE = "モデル設定の上書き: 工程=explore; 指定値=claude:haiku/low; 区分=user_instruction。"
 
 
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    del metafunc
+    if _MODE not in ("all", "short"):
+        pytest.skip(
+            "全ての重なりを実行する重い検査のため通常の試験から外す。"
+            "実行方法は.claude/skills/runner-agent-interleavings/SKILL.md"
+        )
+
+
 class _Killed(BaseException):
     pass
 
@@ -61,6 +72,18 @@ class _Killed(BaseException):
 class _Conversation:
     inherited: list[str] = dataclasses.field(default_factory=list)
     received: list[str] = dataclasses.field(default_factory=list)
+
+
+_CARRIED = Property(
+    "引き継ぐ追送を取り違えない",
+    "process-loopの交代では、前の会話の最後のturnが受け取った追送だけが新しい会話の依頼に載り、受け取らなかった追送は載らずに渡る。前の会話も引き継いだ追送は、前の会話がturnを1つも終えずに止まった時だけ、分けて載る",
+    "前任が処置せずに止まった指示を失うか、同じ指示を2回処理する",
+)
+_NEXT_RUNNER = Property(
+    "交代は後のrunnerが始める",
+    "交代は、受け付けた後に始まったrunnerが始める",
+    "後任が、前の版と前の資格情報で動き続ける",
+)
 
 
 @dataclasses.dataclass
@@ -183,11 +206,13 @@ class _World:
         kept = [] if completed else [*previous.inherited]
         if found != _Conversation(kept, previous.received):
             self.wrong.append(
-                f"性質7: 前の会話の追送の、後任への載せ方が違う 載った分={found} 前の会話={previous}"
-                f" 終えた={completed is not None}"
+                _CARRIED.violated(
+                    f"前の会話の追送の、後任への載せ方が違う 載った分={found} 前の会話={previous}"
+                    f" 終えた={completed is not None}"
+                )
             )
         if agent["run_id"] == self.accepted_in and self.accepted_in is not None:
-            self.wrong.append("性質8: 交代を、頼まれる前から動くrunnerが前の版と環境で始めた")
+            self.wrong.append(_NEXT_RUNNER.violated("交代を、頼まれる前から動くrunnerが前の版と環境で始めた"))
         return _Conversation([*found.inherited, *found.received])
 
     def write(self, kind: str, text: str) -> None:
@@ -427,6 +452,18 @@ def _rows(connection: sqlite3.Connection, query: str) -> list[sqlite3.Row]:
     return connection.execute(query).fetchall()
 
 
+_FINISHES = Property(
+    "起動し直せば仕事がなくなる",
+    "runnerを起動し直せば必ず仕事がなくなり、破棄した担当は残らない",
+    "担当が止まったまま残るか、止めたはずの担当が動き出す",
+)
+_NO_CRASH = Property(
+    "runnerが例外で終わらない",
+    "runnerが例外で終わらない",
+    "担当が失敗として終わる",
+)
+
+
 def _run(world: _World) -> list[str]:
     global _world  # noqa: PLW0603 -- 差し替えた`transaction`が今の実行を見る
     _create()
@@ -443,13 +480,35 @@ def _run(world: _World) -> list[str]:
             world.unread.clear()
             with contextlib.suppress(_Killed):
                 if runner.run(_AGENT) != 0:
-                    return ["性質5: runnerが例外で終わった"]
+                    return [_NO_CRASH.violated("runnerが例外で終わった")]
         else:
-            return ["性質4: runnerを起動し直しても仕事がなくならない"]
+            return [_FINISHES.violated("runnerを起動し直しても仕事がなくならない")]
     finally:
         _world = None
     world.wait()
     return _violations(world)
+
+
+_ONCE = Property(
+    "同じ依頼を2回実行しない",
+    "同じ依頼を2回実行しない",
+    "コマンドや書き込みが2回行われる",
+)
+_ANSWERED = Property(
+    "依頼に必ず返答する",
+    "どの依頼にも返答があり、受け付けたと返した依頼は実行されている。応答を待たずに受け付けた起動と交代の失敗は、頼んだ側の待機へ1回だけ知らせる（止める依頼がある実行では、知らせないことがある）",
+    "送った側が待ち続けるか、行われていない作業を済んだと扱う",
+)
+_RESULT_ONCE = Property(
+    "結果が1つだけ届く",
+    "実行した依頼の結果は、会話とturnごとに1つだけ届く（止める依頼がある実行と、起動か交代が失敗を返した実行を除く）",
+    "成果が届かないか、同じ結果へ2回処置する",
+)
+_WAIT = Property(
+    "待機が結果と担当を見失わない",
+    "待機は結果を失わず、2回出すのは出力の直後に止まった時だけとする。終わった担当は待機の対象に残らず、始まる前の交代を持つ担当は、実行中と数えられて一覧に残る",
+    "結果が届かないか、`atk agents wait`が終わらない。受け付けた交代を失敗と読んで取り消す",
+)
 
 
 def _violations(world: _World) -> list[str]:
@@ -460,9 +519,9 @@ def _violations(world: _World) -> list[str]:
         messages = _rows(connection, "SELECT * FROM messages ORDER BY id")
     results = [json.loads(row["body"]) for row in messages if row["kind"] == "result"]
     if doubled := [token for token, count in world.executed.items() if count > 1]:
-        found.append(f"性質1: 同じ依頼を2回実行した {doubled}")
+        found.append(_ONCE.violated(f"同じ依頼を2回実行した {doubled}"))
     if pending := [row["kind"] for row in messages if row["kind"] in agents_db.REQUESTS and row["consumed_at"] is None]:
-        found.append(f"性質2: 返答のない依頼が残った {pending}")
+        found.append(_ANSWERED.violated(f"返答のない依頼が残った {pending}"))
     for row in messages:
         if row["kind"] not in {"start", "replace", "send"} or row["response"] is None:
             continue
@@ -470,32 +529,32 @@ def _violations(world: _World) -> list[str]:
         options = body["options"] if row["kind"] == "replace" else body
         token = options.get("prompt") or options["instruction"]
         if "message" not in (json.loads(row["response"]).get("error") or {}) and world.executed[token] != 1:
-            found.append(f"性質2: 受け付けた依頼を実行していない {token}")
+            found.append(_ANSWERED.violated(f"受け付けた依頼を実行していない {token}"))
     found += world.wrong
     if world.hidden:
-        found.append("性質6: 始まる前の交代を持つ担当が、終わった担当に見えた")
+        found.append(_WAIT.violated("始まる前の交代を持つ担当が、終わった担当に見えた"))
     failed = sum(
         row["kind"] in agents_db.OPENINGS and row["response"] is not None and "error" in json.loads(row["response"])
         for row in messages
     )
     told = sum(row["kind"] == "notice" for row in messages)
     if told > failed or told < failed and world.operation not in {"interrupt", "stop", "close"}:
-        found.append(f"性質2: 失敗した起動と交代{failed}件を、頼んだ側へ{told}件知らせた")
+        found.append(_ANSWERED.violated(f"頼んだ側へ知らせた件数が{told}件で、失敗した起動と交代の{failed}件と違う"))
     if remaining := world.wait():
-        found.append(f"性質6: 終わった担当が待機の対象に残った {remaining}")
+        found.append(_WAIT.violated(f"終わった担当が待機の対象に残った {remaining}"))
     same = Counter((result["turn_seq"], result["agent_message"]) for result in results)
     for result in results:
         times = world.shown[result["turn_seq"], result["agent_message"]]
         limit = same[result["turn_seq"], result["agent_message"]]
         if times == 0 or times > (2 if world.operation == "wait-killed-after-print" else limit):
-            found.append(f"性質6: turn {result['turn_seq']}の結果を待機が{times}回出力した")
+            found.append(_WAIT.violated(f"待機が結果を{times}回出力した（turn {result['turn_seq']}）"))
     ended = [
         (result["turn_seq"], world.operation in _REPLACING and result["agent_message"])
         for result in results
         if world.operation not in _TWICE or result["agent_message"]
     ]
     if len(ended) != len(set(ended)):
-        found.append("性質3: 同じturnの結果が2つある")
+        found.append(_RESULT_ONCE.violated("同じturnの結果が2つある"))
     stopped = world.posted is not None and world.operation in {"interrupt", "stop", "close"}
     refused_start = any(
         row["kind"] in agents_db.OPENINGS and row["response"] is not None and "error" in json.loads(row["response"])
@@ -504,15 +563,15 @@ def _violations(world: _World) -> list[str]:
     if world.executed and not stopped and not refused_start:
         shown = results[-1]["agent_message"] if results else ""
         if missing := [token for token in world.executed if token not in shown]:
-            found.append(f"性質3: 実行した依頼の結果が届かない {missing}")
+            found.append(_RESULT_ONCE.violated(f"実行した依頼の結果が届かない {missing}"))
         replaced = world.operation in _RENEWING and any(result["status"] == "interrupted" for result in results)
         lost = Counter(world.finished) - Counter(result["agent_message"] for result in results)
         if lost and not replaced:
-            found.append(f"性質3: 次のturnの前に終わったturnの結果が届かない {sorted(lost)}")
+            found.append(_RESULT_ONCE.violated(f"次のturnの前に終わったturnの結果が届かない {sorted(lost)}"))
     if agent["state"] not in {"done", "closed"}:
-        found.append(f"性質4: runnerなしで{agent['state']}のまま残った")
+        found.append(_FINISHES.violated(f"runnerなしで{agent['state']}のまま残った"))
     if world.operation in {"stop", "close"} and world.posted is not None and agent["state"] != "closed":
-        found.append("性質4: 破棄した担当が残った")
+        found.append(_FINISHES.violated("破棄した担当が残った"))
     return found
 
 
@@ -585,8 +644,8 @@ def _only_open_states(_real: Any) -> Any:
 
 
 def _phase_by_state_only(_real: Any) -> Any:
-    return lambda _connection, selected: (
-        session_registry.Phase.RUNNING if selected["state"] in agents_db.OPEN_STATES else session_registry.Phase.ENDED
+    return lambda state, _unread: (
+        session_registry.Phase.RUNNING if state in agents_db.OPEN_STATES else session_registry.Phase.ENDED
     )
 
 
@@ -601,7 +660,7 @@ MUTANTS = Mutants(
         Mutant(
             "resend-taken",
             "会話の記録を見ずに、送った後の追送を送り直す。",
-            "性質1: 同じ依頼を2回実行した",
+            _ONCE,
             (
                 Swap(
                     conversation_inputs,
@@ -612,102 +671,115 @@ MUTANTS = Mutants(
                 ),
             ),
             ("test_every_kill_and_arrival_keeps_requests_and_results[send]",),
+            detail="同じ依頼を2回実行した",
         ),
         Mutant(
             "drop-late-send",
             "終わった担当に残る依頼を、仕事と数えない。",
-            "性質4: runnerを起動し直しても仕事がなくならない",
+            _FINISHES,
             (Swap(agents_db, "has_work", _only_open_states),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[send]",),
+            detail="runnerを起動し直しても仕事がなくならない",
         ),
         Mutant(
             "leave-open-on-close",
             "破棄の時に、残りの依頼へ断りを返さない。",
-            "性質2: 返答のない依頼が残った",
+            _ANSWERED,
             (Swap(agents_db, "_refuse_open_requests", _nothing),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[close]",),
+            detail="返答のない依頼が残った",
         ),
         Mutant(
             "consume-before-print",
-            "待機が、出力の前に受け取りの印を付ける（性質6が破れる）。",
-            "結果を待機が0回出力した",
+            "待機が、出力の前に受け取りの印を付ける。",
+            _WAIT,
             (Swap(runner_wait, "collect", _consume_first),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[wait-killed-before-print]",),
+            detail="待機が結果を0回出力した",
         ),
         Mutant(
             "drop-previous-result",
             "次のturnを始める前に、終わったturnの結果を残さない。",
-            "性質3: 次のturnの前に終わったturnの結果が届かない",
+            _RESULT_ONCE,
             (
                 Swap(runner.Runner, "_settle", _nothing),
                 Swap(agents_db, "add_result", _nothing),
             ),
             ("test_every_kill_and_arrival_keeps_requests_and_results[send-held]",),
+            detail="次のturnの前に終わったturnの結果が届かない",
         ),
         Mutant(
             "forget-conversation",
             "交代で替わった会話の一覧を残さない。",
-            "性質3: 実行した依頼の結果が届かない",
+            _RESULT_ONCE,
             (Swap(agents_db, "_remember_conversation", _nothing),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
+            detail="実行した依頼の結果が届かない",
         ),
         Mutant(
             "settle-steered",
             "実行中のturnへ足した追送を、読まれたと確かめる前に済みにする。",
-            "性質2: 受け付けた依頼を実行していない",
+            _ANSWERED,
             (Swap(agents_db, "acknowledge", lambda _real: agents_db.answer),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[send-unread]",),
+            detail="受け付けた依頼を実行していない",
         ),
         Mutant(
             "hide-waiting-replacement",
             "始まる前の交代を持つ担当を、実行中と数えない。",
-            "性質6: 始まる前の交代を持つ担当が、終わった担当に見えた",
-            (Swap(agents_db_reads, "phase", _phase_by_state_only),),
+            _WAIT,
+            (Swap(agents_db_reads, "_phase", _phase_by_state_only),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
+            detail="始まる前の交代を持つ担当が、終わった担当に見えた",
         ),
         Mutant(
             "silent-failed-opening",
-            "応答を待たずに受け付けた起動と交代の失敗を知らせない（性質2が破れる）。",
-            "を、頼んだ側へ0件知らせた",
+            "応答を待たずに受け付けた起動と交代の失敗を知らせない。",
+            _ANSWERED,
             (Swap(agents_db, "_report_failed_opening", _nothing),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[none]",),
+            detail="頼んだ側へ知らせた件数が0件",
         ),
         Mutant(
             "drop-last-turn",
             "前の会話の最後のturnの追送を、新しい会話の依頼に載せない。",
-            "性質7: 前の会話の追送の、後任への載せ方が違う",
+            _CARRIED,
             (Swap(agents_replacement, "carried", lambda _real: lambda *_arguments: {"received": [], "inherited": []}),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[renew-received]",),
+            detail="前の会話の追送の、後任への載せ方が違う",
         ),
         Mutant(
             "carry-earlier-generations",
             "会話の替わり目を見ずに、担当が受け取った全ての追送を載せる。",
-            "性質7: 前の会話の追送の、後任への載せ方が違う",
+            _CARRIED,
             (Swap(agents_replacement, "carried", lambda _real: _all_accepted_sends),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[renew-ended]",),
+            detail="前の会話の追送の、後任への載せ方が違う",
         ),
         Mutant(
             "refuse-unread-on-replacement",
             "交代で止めたturnが読まなかった追送を、新しい会話へ渡さずに断る。",
-            "性質2: ",
+            _ANSWERED,
             (Swap(agents_db, "untake", _refuse_untaken),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[renew-unread]",),
         ),
         Mutant(
             "fail-on-close",
             "エンジンの停止が失敗したら、残りを止められるかを見ずに例外で終わる。",
-            "性質5: runnerが例外で終わった",
+            _NO_CRASH,
             (Swap(runner.Runner, "_stop_engine", lambda _real: lambda self: self.manager.close()),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[send-unclosed]",),
+            detail="runnerが例外で終わった",
         ),
         Mutant(
             "serve-late-replacement",
             "後から届いた交代を、次のrunnerに任せずに始める。",
-            "性質8: ",
+            _NEXT_RUNNER,
             (Swap(runner.Runner, "_give_way", _serve_late),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[renew]",),
         ),
     ),
+    {"AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS": "short"},
 )
 
 

@@ -52,7 +52,10 @@ def retain_windows_process(process: psutil.Process) -> Generator[bool]:
     handle = kernel.OpenProcess(0x1000, False, process.pid)
     if not handle:
         error = ctypes.get_last_error()
-        _LOG.warning(
+        # 87は、調べた後に終わったプロセスで返る。続けてよいかは、保持できなかったことを受け取る呼び出し元が決める。
+        # pyfltr: allow-comment(外部制約)
+        _LOG.log(
+            logging.INFO if error == 87 else logging.WARNING,
             "Windows親世代保持診断: reason=open-process error=%s observed=%s current=%s",
             error,
             key(process),

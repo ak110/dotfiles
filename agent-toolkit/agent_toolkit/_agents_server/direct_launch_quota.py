@@ -10,9 +10,7 @@ from agent_toolkit._common import delegated_session
 _CLAUDE_NEXT_ACTION = "枠のリセット後に同じ入口で起動し直す。agents_serverが新規起動を止めている間は、直接起動で枠を使わない。"
 
 
-def blocked_reason(
-    engine: str, model_type: str = "delegate", *, env: Mapping[str, str] | None = None, finishing: bool = False
-) -> str | None:
+def blocked_reason(engine: str, model_type: str = "delegate", *, env: Mapping[str, str] | None = None) -> str | None:
     if engine not in {"claude", "codex"}:
         raise ValueError(f"未対応のengine: {engine}")
     environment = os.environ if env is None else env
@@ -22,7 +20,7 @@ def blocked_reason(
             launch_admission.check(
                 (engine, "", ""),
                 model_type,
-                new_work=launch_admission.new_work(caller, finishing=finishing, env=environment),
+                new_work=launch_admission.new_work(caller, finishing=False, env=environment),
                 entry="direct",
                 env=environment,
             )

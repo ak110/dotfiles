@@ -5,9 +5,10 @@
 pyfltr: allow-comment(外部制約)
 """
 
+import contextlib
 import json
 import logging
-import shutil
+import uuid
 from pathlib import Path
 
 from pytools._internal import (
@@ -23,12 +24,15 @@ logger = logging.getLogger(__name__)
 
 _TAG = "plugin cache"
 _INSTALLED_PLUGINS_PATH = claude_common.INSTALLED_PLUGINS_PATH
+_MARKETPLACE = "ak110-dotfiles"
+_WRITE_ATTEMPTS = 3
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
+    unregistered = _unregister_vanished_projects()
     current_paths = _current_install_paths()
     if current_paths is None:
-        return post_apply_outcome.PostApplyOutcome()
+        return post_apply_outcome.PostApplyOutcome(changed=unregistered)
     cache_root = _INSTALLED_PLUGINS_PATH.parent / "cache"
     try:
         cache_resolved = cache_root.resolve()
@@ -40,7 +44,10 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 f"キャッシュの整理を見送り、処理は継続します。{cache_root}のアクセス権を確認してupdate-dotfilesを再実行してください。",
             )
         )
-        return post_apply_outcome.PostApplyOutcome()
+        return post_apply_outcome.PostApplyOutcome(changed=unregistered)
+    removing_root = cache_resolved.parent / "dotfiles-removing"
+    for leftover in removing_root.glob("*"):
+        plugin_cache_versions.remove_detached(leftover)
 
     removed = 0
     held = 0
@@ -87,15 +94,19 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                         extra=log_format.LOG_ONLY,
                     )
                     continue
-                try:
-                    if _remove_version_dir(version_dir, cache_resolved):
-                        removed += 1
-                except OSError as error:
-                    failures.append(f"{log_format.home_short(version_dir)} の削除に失敗: {error}")
+                if cache_resolved not in _resolve(version_dir).parents:
+                    continue
+                # 長い名前へ移すと、Windowsのパスの長さの上限を超えて消せないファイルが出る。 pyfltr: allow-comment(外部制約)
+                if plugin_cache_versions.remove_version(version_dir, removing_root / uuid.uuid4().hex[:8]):
+                    removed += 1
+                else:
+                    held += 1
+    with contextlib.suppress(OSError):
+        removing_root.rmdir()
     if held:
         logger.info("plugin cache: 参照中のキャッシュ %d 件を保持。参照終了後の通常更新で自動整理します。", held)
     return post_apply_outcome.PostApplyOutcome(
-        changed=removed > 0,
+        changed=unregistered or removed > 0,
         deferred=held > 0,
         failure=" / ".join(failures) or None,
         next_action=(
@@ -105,6 +116,62 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             else None
         ),
     )
+
+
+def _unregister_vanished_projects() -> bool:
+    """作業ツリーを消した後は、その場所で`claude plugin uninstall --scope project`を実行できないため、一覧を直接直
+    す。 pyfltr: allow-comment(外部制約)
+    """
+    for _ in range(_WRITE_ATTEMPTS):
+        try:
+            source, data = common.read_settings(_INSTALLED_PLUGINS_PATH)
+        except OSError, ValueError:
+            return False
+        plugins = data.get("plugins")
+        if not isinstance(plugins, dict):
+            return False
+        kept: dict[str, object] = {}
+        removed = 0
+        for key, entries in plugins.items():
+            if not key.endswith(f"@{_MARKETPLACE}") or not isinstance(entries, list):
+                kept[key] = entries
+                continue
+            remaining = [entry for entry in entries if not _belongs_to_vanished_project(entry)]
+            removed += len(entries) - len(remaining)
+            if remaining or not entries:
+                kept[key] = remaining
+        if not removed:
+            return False
+        if common.write_settings_hybrid(
+            _INSTALLED_PLUGINS_PATH, data, data | {"plugins": kept}, source=source, check_source=True
+        ):
+            logger.info(log_format.format_status(_TAG, f"存在しない作業ツリーのpluginの登録 {removed} 件を削除"))
+            return True
+    logger.info(
+        log_format.format_status(
+            _TAG,
+            f"{log_format.home_short(_INSTALLED_PLUGINS_PATH)} を更新できないため、存在しない作業ツリーの登録を保持。"
+            "次回のupdate-dotfilesが再び削除するため、対応不要です（処理は継続した）。",
+        ),
+        extra=log_format.LOG_ONLY,
+    )
+    return False
+
+
+def _belongs_to_vanished_project(entry: object) -> bool:
+    if not isinstance(entry, dict) or entry.get("scope") not in ("project", "local"):
+        return False
+    value = entry.get("projectPath")
+    if not isinstance(value, str) or not (project := Path(value)).is_absolute():
+        return False
+    try:
+        project.stat()
+    except FileNotFoundError, NotADirectoryError:
+        # Windowsは、接続していないドライブの中のパスにも「見つからない」を返す。 pyfltr: allow-comment(外部制約)
+        return Path(project.anchor).is_dir()
+    except OSError, ValueError:
+        return False
+    return False
 
 
 def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
@@ -157,22 +224,6 @@ def _retired_versions(plugin_dir: Path, installed: set[Path]) -> list[tuple[Path
     except FileNotFoundError:
         return []
     return plugin_cache_versions.retired(candidates, installed, ".claude-plugin/plugin.json")
-
-
-def _remove_version_dir(version_dir: Path, cache_resolved: Path) -> bool:
-    try:
-        version_dir.resolve().relative_to(cache_resolved)
-    except OSError, ValueError:
-        logger.info(
-            log_format.format_status(
-                log_format.home_short(version_dir),
-                "cache配下ではないため削除をスキップ。保護対象として保持したため対応不要です（処理は継続した）。",
-            )
-        )
-        return False
-    shutil.rmtree(version_dir)
-    logger.info(log_format.format_status(log_format.home_short(version_dir), "回収対象のキャッシュを削除"))
-    return True
 
 
 def _resolve(path: Path) -> Path:

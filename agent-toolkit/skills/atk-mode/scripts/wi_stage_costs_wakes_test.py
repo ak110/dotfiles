@@ -126,12 +126,10 @@ def test_the_table_names_every_role_in_cost_order() -> None:
         },
         "methods": {
             "by_method": {
-                "exec": {"adopted": 6, "known_usd": 30.0, "usd_per_adopted": 5.0},
-                "lane-run": {"adopted": 2, "known_usd": 10.0, "usd_per_adopted": 5.0},
+                "exec": {"adopted": 8, "known_usd": 40.0, "usd_per_adopted": 5.0},
                 "merge": {"adopted": 2, "known_usd": 10.0, "usd_per_adopted": 5.0},
                 "other": {"adopted": 10, "known_usd": 30.0, "usd_per_adopted": 3.0},
             },
-            "regular_usd_per_adopted": 5.0,
             "overhead_usd_per_adopted": 3.0,
             "weekly_forecast_usd": 7200.0,
         },
@@ -141,9 +139,8 @@ def test_the_table_names_every_role_in_cost_order() -> None:
     assert "| claude | 20.0% | 60.00 | 0.33 | 6.00 | 18.0倍 |" in table
     assert "| codex | 不明 | 20.00 | 不明 | 2.00 | 不明 |" in table
     assert "| 合計 |  | 80.00 | 0.33 | 8.00 | 24.0倍 |" in table
-    assert "| lane-run | 2 | 10.00 | 12.5% | 5.00 |" in table
+    assert "| execの担当 | 8 | 40.00 | 50.0% | 5.00 |" in table
     assert "| 作業項目に付かない役割 | 全10 | 30.00 | 37.5% | 3.00 |" in table
-    assert "普通の項目の額（マージ用の取り込みを除く1件あたり）: 5.00ドル" in table
     assert any(line.startswith("週900件の総額の見込み: 7200.00ドル") for line in table)
     assert "| 実装 | 45.00 | 56.2% | 4.50 |" in table
     roles = [line.split(" | ")[0] for line in table if line.startswith(("| 実装", "| オーケストレーター |", "| 監査役"))]

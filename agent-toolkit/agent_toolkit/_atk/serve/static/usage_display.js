@@ -76,17 +76,23 @@ export function quotaName(window) {
   return [period, target || kind].filter(Boolean).join(" · ");
 }
 
-// 見込みは窓の開始からの平均で計算し、サーバーの`usage_forecast.forecast`と同じ値から同じ結果を出す。
+// SSH先の旧版は`started_at`を送らないため、ない時は期間から求める。
+// pyfltr: allow-comment(外部制約)
+function windowStart(window) {
+  return Number.isFinite(window.started_at) ? window.started_at : window.resets_at - window.duration_seconds;
+}
+
+// 見込みは使い始めからの平均で計算し、サーバーの`usage_forecast.forecast`と同じ値から同じ結果を出す。
 // pyfltr: allow-comment(連動先)
 export function forecast(window, now = Date.now() / 1000) {
   const reset = window?.resets_at;
   const percent = window?.used_percent;
   if (Number.isFinite(reset) && reset <= now) return {kind: "expired"};
   if (window?.rejected || percent >= 100) return {kind: "reached", at: now};
-  const duration = window?.duration_seconds;
+  const start = window ? windowStart(window) : NaN;
+  const duration = reset - start;
   if (!Number.isFinite(percent) || !Number.isFinite(reset) || !(duration > 0)) return {kind: "missing"};
   if (percent === 0) return {kind: "zero"};
-  const start = reset - duration;
   const sample = window.usage_observed_at ?? window.observed_at;
   if (!Number.isFinite(sample)) return {kind: "missing"};
   const elapsed = sample - start;
@@ -170,19 +176,22 @@ function scaleLine(className, x) {
   return line;
 }
 
-export function windowTrack(row, title, fraction, duration, resetAt, now, reached = false) {
-  const elapsed = (now - resetAt + duration) / duration;
-  const hasElapsed = Number.isFinite(resetAt) && elapsed >= 0 && elapsed < 1;
+export function windowTrack(row, title, fraction, window, now, reached = false) {
+  const start = windowStart(window);
+  const length = Number.isFinite(window.resets_at) ? window.resets_at - start : window.duration_seconds;
+  const elapsed = (now - start) / length;
+  const hasElapsed = Number.isFinite(window.resets_at) && elapsed >= 0 && elapsed < 1;
   if (!Number.isFinite(fraction) && !hasElapsed) return;
   const track = element("div", "", "metric-track ui-stack");
   track.dataset.density = "tight";
   const bar = element("div", "", "metric-bar");
   if (Number.isFinite(fraction)) bar.append(usageProgress(title, fraction, reached));
-  const segments = duration === 7 * DAY ? 7 : duration === 5 * 3600 ? 5 : 0;
-  if (segments === 5) track.dataset.period = "five-hour";
-  if (segments) {
+  const fiveHour = window.duration_seconds === 5 * 3600;
+  const unit = window.duration_seconds === 7 * DAY ? DAY : fiveHour ? 3600 : 0;
+  if (fiveHour) track.dataset.period = "five-hour";
+  if (unit) {
     const ticks = scaleElement("metric-ticks");
-    for (let index = 1; index < segments; index += 1) ticks.append(scaleLine("metric-tick", `${100 * index / segments}%`));
+    for (let at = unit; at < length; at += unit) ticks.append(scaleLine("metric-tick", `${100 * at / length}%`));
     bar.append(ticks);
   }
   if (hasElapsed) {
