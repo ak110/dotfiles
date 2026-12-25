@@ -197,6 +197,16 @@ textlint-exclude = [
     # Antigravity CLIへ配る外部由来の規範。検査を通すための書き換えは出所の正確さを損なうため、
     # 日本語の表記検査（textlint・colloquial-check）だけを外し、リンク検証などの他の検査は続ける。
     ".chezmoi-source/dot_gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md",
+    # 実モデル試行とレビュー評価へそのまま渡す入力。書き直すと、過去の結果と比べられなくなる。
+    # 評価の説明と判定基準の文書は対象に残す。
+    "agent-toolkit/skills/atk-mode/fixtures",
+    "scripts/review_eval_materials/draft-decisions",
+    "scripts/review_eval_materials/guide-split",
+    "scripts/review_eval_materials/handoff-record",
+    "scripts/review_eval_materials/public-notes",
+    "scripts/review_eval_materials/recheck-ledger",
+    "scripts/review_eval_materials/report-warning",
+    "scripts/review_eval_materials/session-behavior/inputs.md",
 ]
 colloquial-check-exclude = [
     # textlint-excludeと同じ外部由来の規範。
