@@ -16,6 +16,12 @@ def has_running_delegations(session_id: str) -> bool:
     return False
 
 
+def _undelivered_input(entries: list[dict]) -> bool:
+    # REPLの記録（`<event kind="repl-eval" ...>`）は、配送済みでも待ち行列に残ることがあり、担当が扱う入力でもない。
+    # pyfltr: allow-comment(外部制約)
+    return any(not content.lstrip().startswith("<event ") for content in queued_contents(entries))
+
+
 def waiting(payload: dict, session_id: str, state: dict) -> bool:
     source = payload.get("transcript_path")
     path = source if isinstance(source, str) else ""
@@ -24,7 +30,7 @@ def waiting(payload: dict, session_id: str, state: dict) -> bool:
     if is_codex_payload(payload):
         return False
     entries = read_stop_entries(path) if path else []
-    if completion_exit.turn_reserves_compaction(entries) or queued_contents(entries):
+    if completion_exit.turn_reserves_compaction(entries) or _undelivered_input(entries):
         return True
     tasks = payload.get("background_tasks")
     return pending_async_status(path, session_id, background_tasks=tasks, session_state=state) != "complete"

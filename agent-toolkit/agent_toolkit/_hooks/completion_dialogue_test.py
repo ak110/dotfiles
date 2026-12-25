@@ -102,6 +102,8 @@ def _conversation(tmp_path: pathlib.Path) -> _Conversation:
 )
 def test_a_dialogue_continues_once_and_exits_after_the_report(conversation: _Conversation, command: str) -> None:
     conversation.submit(command)
+    settled = '<event kind="repl-eval" at="2026-12-25T00:00:00.000Z" eval="1" ms="1" status="settled"></event>'
+    conversation.rows.append({"type": "queue-operation", "operation": "enqueue", "content": settled})
     forgotten = conversation.stop()
     assert forgotten["decision"] == "block" and "完了報告" in forgotten["reason"]
     assert "decision" not in conversation.stop(stop_hook_active=True), "同じ発話では繰り返さない"

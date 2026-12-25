@@ -9,8 +9,8 @@
 - モデルを替える時は`--model <名前>`を付ける
 - 先頭に`--full`を付けると、止めているclaude.aiの自動連携とChromeの連携を有効にして起動する
 - `opus`・`sonnet`・`fable`では、頼んだことが全部終わると、完了報告を出して自動で終了し、端末に完了報告と再開のコマンドが残る。
-  対象は、`/atk-mode`（作業名なしの依頼や質問も含む）・`/add-awi-by-user`・`/implement`・`/process-user-comments`・`/intervene`で始めた会話である。
-  `/atk-mode process-wi`と`/atk-mode process-loop`は対象外で、終わっても閉じない
+  対象は、`/atk-mode`（作業名なしの依頼や質問も含む）・`/add-awi-by-user`・`/implement`・`/process-user-comments`・`/intervene`で始めた会話と、普通の依頼からWIの起草・実装・UWIの処理へ進んだ会話である。
+  `/atk-mode process-wi`と`/atk-mode process-loop`は対象外で、終わっても閉じない。
   質問への答えを待つ間や、裏の作業が動いている間は終了しない
 - セッションを開いたままにする時は、環境変数`AGENT_TOOLKIT_KEEP_SESSION`に何か値を入れて起動する
 
