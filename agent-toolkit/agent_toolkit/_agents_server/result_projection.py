@@ -99,7 +99,8 @@ def append_result_next_action(result: dict[str, Any], next_action: str) -> dict[
 
 def with_result_next_action(result: dict[str, Any], label: str | None) -> dict[str, Any]:
     if action := child_completion_next_action(result) or refusal_next_action(result):
-        return {**result, "next_action": action}
+        # 出力の直前にもう一度通るため、後から足した案内を残す。 pyfltr: allow-comment(判断の理由)
+        return result if action in str(result.get("next_action")) else {**result, "next_action": action}
     if is_finalized_wait_statement(result):
         result = _without_review_receipt(result)
     guidance = result_guidance(result, label)
@@ -212,17 +213,6 @@ def is_finalized_wait_statement(result: Mapping[str, Any]) -> bool:
     )
 
 
-def has_unobserved_children(result: Mapping[str, Any]) -> bool:
-    error = result.get("error")
-    return (
-        result.get("status") in ("completed", "failed", "interrupted")
-        and not is_finalized_wait_statement(result)
-        and isinstance(error, dict)
-        and isinstance(children := error.get("unobservedSessions"), list)
-        and bool(children)
-    )
-
-
 def visible_result_lines(message: str) -> list[str]:
     lines: list[str] = []
     fence = ""
@@ -299,13 +289,6 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
     message = result.get("agent_message")
     if result.get("status") == "completed" and has_context_handoff(message):
         guidance.append((_CONTEXT_HANDOFF_ACTION, ()))
-    if has_unobserved_children(result):
-        guidance.append(
-            (
-                guidance_variant("unobserved_children"),
-                (),
-            )
-        )
     if isinstance(message, str) and runtime_inserted.reported_improvement_lines(message):
         guidance.append((improvement_result_next_action(), ("agent-toolkit:delegate/SKILL.md#「受領後の扱い」",)))
     return guidance

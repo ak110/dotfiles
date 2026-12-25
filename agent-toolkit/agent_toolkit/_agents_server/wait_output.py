@@ -11,6 +11,7 @@ from agent_toolkit._agents_server import (
     handoff_next_action,
     result_projection,
     state,
+    unsettled_children,
     wait_journal,
     wait_summary,
 )
@@ -157,9 +158,17 @@ def _write_notices(text: str) -> pathlib.Path:
 
 
 def with_result_next_action(result: dict[str, Any], state_root: pathlib.Path | None = None) -> dict[str, Any]:
+    parent = result.get("session_id")
+    if (successor := handoff_next_action.successor_next_action(parent, state_root)) is not None:
+        result = result_projection.with_result_next_action(result, result.get("label"))
+        result = result_projection.append_result_next_action(result, successor)
+        return unsettled_children.with_guidance(result, parent, ())
+    children = unsettled_children.of(result, parent, state_root)
+    return unsettled_children.with_guidance(_with_own_next_action(result, state_root), parent, children)
+
+
+def _with_own_next_action(result: dict[str, Any], state_root: pathlib.Path | None) -> dict[str, Any]:
     result = result_projection.with_result_next_action(result, result.get("label"))
-    if (successor := handoff_next_action.successor_next_action(result.get("session_id"), state_root)) is not None:
-        return result_projection.append_result_next_action(result, successor)
     if (
         (status := result.get("status")) == "failed"
         and not result_projection.child_completion_next_action(result)

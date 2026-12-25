@@ -32,7 +32,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import agent_calls
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
-from agent_toolkit._testing.runner_support import HAIKU, Engine, Place, conversation, ended, start_explore, until
+from agent_toolkit._testing.runner_support import HAIKU, Engine, Place, add_child, conversation, ended, start_explore, until
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -118,10 +118,13 @@ async def test_kill_returns_to_the_caller_and_the_agent_can_continue(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("message", "error", "guidance", "receipt"),
+    ("message", "finalized", "child", "stop", "shown", "receipt"),
     [
-        ("待機中: child", {"heldResultFinalized": True}, "`atk agents show`", False),
-        ("最終結果", {"unobservedSessions": ["child-1"]}, "`atk agents send-message`で元の委譲先に`atk agents wait`", True),
+        ("待機中: child", True, True, False, ("`atk agents show`", "`atk agents wait`で受け取り"), False),
+        ("待機中: child", True, False, False, ("`atk agents show`",), False),
+        ("最終結果", False, True, False, ("`atk agents wait`で受け取り",), True),
+        ("最終結果", False, False, False, (), False),
+        ("最終結果", False, True, True, (), False),
     ],
 )
 async def test_kill_guides_what_to_do_with_the_returned_result(
@@ -130,10 +133,13 @@ async def test_kill_guides_what_to_do_with_the_returned_result(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     message: str,
-    error: dict[str, Any],
-    guidance: str,
+    finalized: bool,
+    child: bool,
+    stop: bool,
+    shown: tuple[str, ...],
     receipt: bool,
 ) -> None:
+    error = {"unobservedSessions": ["a2-received"]} | ({"heldResultFinalized": True} if finalized else {})
     result = {"status": "completed", "agent_message": message, "error": error}
     interrupt = runner_manager.RunnerManager.kill
 
@@ -146,11 +152,17 @@ async def test_kill_guides_what_to_do_with_the_returned_result(
         started = await agent_operations.start(
             str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="scope-review"
         )
-        answer = await agent_operations.kill(started["session_id"])
-        assert answer["error"] == error and answer["agent_message"] == message
-        assert guidance in answer["next_action"]
-        assert ("レビュー結果を受領しました" in answer["next_action"]) is receipt
-        assert ("read_requirements" in answer) is receipt
+        if child:
+            add_child("a2-child", started["session_id"], status="running", label="調べ")
+        answer = await agent_operations.kill(started["session_id"], stop=stop)
+    action = answer.get("next_action", "")
+    assert answer["agent_message"] == message
+    assert all(text in action for text in shown) and bool(action) is bool(shown)
+    assert ("調べ（a2-child、running）" in action) is (child and not stop)
+    assert ("レビュー結果を受領しました" in action) is receipt
+    assert ("read_requirements" in answer) is receipt
+    if not stop:
+        assert answer.get("error") == ({"heldResultFinalized": True} if finalized else None)
     assert len(place.prompts) == 1
 
 

@@ -298,3 +298,53 @@ async def test_a_refused_antigravity_start_names_its_reason_without_values(
     assert reason in refused
     assert not any(value in refused for value in ("conversation-value", "writer-value"))
     assert not agents_db.exists() or not agents_db.rows()
+
+
+@pytest.mark.asyncio
+async def test_the_upstream_conversation_takes_over_a_result_its_ended_agent_left(
+    conversation_id: str, place: Place, tmp_path: pathlib.Path
+) -> None:
+    async with _tools(tmp_path) as tools:
+        parent = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
+        async with _tools(tmp_path, **_agent_environment(parent)) as inner:
+            child = (await _call(inner, "start", **_launch(tmp_path)))["session_id"]
+        place.release.set()
+        for agent_id in (child, parent):
+            await ended(agent_id)
+        assert agents_db.parents_ended() == {child: parent}
+        taken = await _call(tools, "transfer_ownership", predecessor_session_id=parent, session_id=child)
+    assert [row["session_id"] for row in taken["sessions"]] == [child]
+    assert child in runner_wait.targets(conversation_id, "root.json", None)
+    assert agents_db.parents_ended() == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read", [False, True], ids=["unread", "read-by-its-launcher"])
+async def test_a_submitted_start_that_failed_before_its_parent_ended_reaches_the_upstream(
+    conversation_id: str, place: Place, tmp_path: pathlib.Path, read: bool
+) -> None:
+    request_id = str(uuid.uuid4())
+    async with _tools(tmp_path) as tools:
+        parent = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
+        place.start_error = RuntimeError("起動を拒否した")
+        async with _tools(tmp_path, **_agent_environment(parent)) as inner:
+            await _call(inner, "start_submit", request_id=request_id, arguments=_launch(tmp_path))
+            await until(lambda: any(agent.state == "closed" for agent in agents_db.launched()))
+            if read:
+                for _ in range(2):
+                    assert (await _call(inner, "start_status", request_id=request_id))["request_status"] == "failed"
+        place.release.set()
+        await ended(parent)
+        if read:
+            assert agents_db.unsettled_children(parent) == [] == agents_db.orphaned_failures(conversation_id)
+            assert runner_wait.targets("", "", None, parent=parent) == []
+            return
+        [child] = [agent.agent_id for agent in agents_db.launched() if agent.agent_id != parent]
+        assert [row["session_id"] for row in agents_db.unsettled_children(parent)] == [child]
+        assert [row["session_id"] for row in agents_db.orphaned_failures(conversation_id)] == [child]
+        taken = await _call(tools, "transfer_ownership", predecessor_session_id=parent, session_id=child)
+        async with _tools(tmp_path, **_agent_environment(parent)) as inner:
+            assert (await _call(inner, "start_status", request_id=request_id))["request_status"] == "failed"
+    assert [row["session_id"] for row in taken["sessions"]] == [child]
+    assert agents_db.orphaned_failures(conversation_id) == [] == agents_db.unsettled_children(parent)
+    assert child in runner_wait.targets(conversation_id, "root.json", None)

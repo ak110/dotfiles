@@ -133,6 +133,17 @@ def test_stop_names_every_agent_left_without_its_result_once() -> None:
 
 
 @pytest.mark.usefixtures("only_advisor")
+def test_a_replaced_agent_is_told_of_children_started_before_and_after_the_replacement(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(agents_db.AGENT_ENV, "a2-parent")
+    agent_rows.start("a2-parent", "upstream")
+    agent_rows.start("a2-before", "former-conversation", parent_id="a2-parent")
+    agent_rows.start("a2-after", _OWNER, parent_id="a2-parent")
+    agent_rows.finish("a2-before")
+
+    assert "担当: a2-after, a2-before" in _stop()
+
+
+@pytest.mark.usefixtures("only_advisor")
 @pytest.mark.parametrize("intermediate_stop", [False, True])
 def test_a_followup_after_the_receipt_is_announced_again(intermediate_stop: bool) -> None:
     agent_rows.start(_CHILD, _OWNER)

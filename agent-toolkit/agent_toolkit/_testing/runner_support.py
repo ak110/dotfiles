@@ -205,3 +205,49 @@ async def ended(agent_id: str) -> None:
 
 async def start_explore(asker: CallerConversation, cwd: pathlib.Path, model_type: str = HAIKU) -> Any:
     return await runner_client.start(asker, "explore", _REQUEST, str(cwd), label=None, model_type=model_type)
+
+
+def add_failed_start(agent_id: str, parent_id: str | None, *, label: str, owner_root: str = "root-session") -> None:
+    """応答を待たずに受け付けた起動が失敗し、通知が未読のまま閉じた担当。 pyfltr: allow-comment(判断の理由)"""
+    with agents_db.connect() as connection:
+        agents_db.create(
+            connection,
+            agent_id=agent_id,
+            owner_root=owner_root,
+            owner_writer="root.json",
+            launcher=owner_root,
+            parent_id=parent_id,
+            cwd="/",
+            caller={},
+            plugin_root="/",
+            launch={"reply_awaited": False},
+            row={"turn_seq": 1, "status": "starting", "label": label, "prompt": "", "engine": "claude"},
+            steward_after=float("inf"),
+        )
+        assert agents_db.withdraw(connection, agent_id, {"message": "起動を拒否した"})
+
+
+def add_child(agent_id: str, parent_id: str | None, *, status: str, label: str, received: bool = False) -> None:
+    row = {"turn_seq": 1, "status": status, "label": label, "finalized_at": "t", "prompt": "", "engine": "claude"}
+    with agents_db.connect() as connection:
+        agents_db.create(
+            connection,
+            agent_id=agent_id,
+            owner_root="root-session",
+            owner_writer="root.json",
+            launcher="root-session",
+            parent_id=parent_id,
+            cwd="/",
+            caller={},
+            plugin_root="/",
+            launch={},
+            row=row,
+            steward_after=float("inf"),
+        )
+        if status == "running":
+            return
+        agents_db.answer(connection, agents_db.opening_request(connection, agent_id) or 0, {"session_id": agent_id})
+        agents_db.finish_turn(connection, agent_id, turn_seq=1, row=row, result={**row, "agent_message": "結果"})
+        if received:
+            reports = agents_db.pending_reports(connection, [agent_id])
+            agents_db.consume(connection, [report["id"] for report in reports])

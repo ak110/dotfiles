@@ -192,6 +192,8 @@ class StartRequests:
             record = await self._owned_record(owner, path)
             if record is not None:
                 record = await run_file_operation(_settle_from_runner, path, record)
+                if record["state"] == "failed":
+                    await run_file_operation(runner_client.receive_failure, request_id, owner)
             return _response(request_id, record)
 
         arguments = inputs.get("arguments")
