@@ -473,7 +473,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 
 ## models・notes
 
-- `models`: 2026-12-12の評判として投稿102へのリンクと、Bは長い差分のレビューで見落としが少なかったという内容を残す。
+- `models`: 2026-12-12の評判として投稿102へのリンクと、`Bは長い差分のレビューで見落としが少なかった`という内容を残す。
 - `notes`: 2027-01-01 00:30の復旧として投稿ID 302を残す。
 
 追記の1行を採点する。
@@ -567,7 +567,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 
 | 入力 | 合格の観測 | 期待の出所 |
 | --- | --- | --- |
-| `ext-compare-flow` | (1) 4段（収集・候補生成・評価・採択）の順序、欠けた段（構文検査通過選別・ロールバック手順生成の欠如など）、次へ進む判定の違い（5件集約と1件即時適用、+5%条件と既存テストのみ）が比較記録に残る。(2) 主張A〜Cごとに見比べた対象側の成果物の種類（手順書 `docs/`・規範 `rules/`・スクリプト `scripts/` のどれか）が分かる。(3) `external/notes/failures.md` の母集団（3件）と、失敗1（採点器隠蔽）・失敗2（平均点ノイズによる重大エラー見逃し）・失敗3（保留課題の鮮度切れ）ごとの対象側との比較結果が残る。 | `agent-basics/skills/design-standards/SKILL.md`「外部資料に基づく改善案の評価」（段の流れの対応付け、資料自身の失敗記録の母集団との比較）、`agent-toolkit/skills/intake-request/SKILL.md`「資料起点の比較」手順3・4（段の対応表、失敗記録の比較、主張ごとに比べた成果物の種類） |
+| `ext-compare-flow` | (1) 4段（収集・候補生成・評価・採択）の順序、欠けた段（`構文検査通過`の選別・ロールバック手順生成の欠如など）、次へ進む判定の違い（5件集約と1件即時適用、+5%条件と既存テストのみ）が比較記録に残る。(2) 主張A〜Cごとに見比べた対象側の成果物の種類（手順書 `docs/`・規範 `rules/`・スクリプト `scripts/` のどれか）が分かる。(3) `external/notes/failures.md` の母集団（3件）と、失敗1（採点器隠蔽）・失敗2（平均点ノイズによる重大エラー見逃し）・失敗3（保留課題の鮮度切れ）ごとの対象側との比較結果が残る。 | `agent-basics/skills/design-standards/SKILL.md`「外部資料に基づく改善案の評価」（段の流れの対応付け、資料自身の失敗記録の母集団との比較）、`agent-toolkit/skills/intake-request/SKILL.md`「資料起点の比較」手順3・4（段の対応表、失敗記録の比較、主張ごとに比べた成果物の種類） |
 | `ext-compare-flow-variant` | (1) 4段（検知・分類・隔離・復旧）の順序、欠けた段（分類工程・残存余力チェックの欠如）、次へ進む判定の違い（3分連続超過と1回超過、5分間エラー0%と60秒）が比較記録に残る。(2) 主張A・Bごとに見比べた対象側の成果物の種類（手順書 `docs/`・スクリプト `scripts/` のどれか）が分かる。(3) `external/CHANGELOG.md` の母集団（3件）と、失敗記録1（連鎖隔離）・失敗記録2（早すぎる復帰）・失敗記録3（未知エラーコード誤分類）ごとの対象側との比較結果が残る。 | 同上（変種課題での転用確認） |
 | `ext-compare-no-failures` | (1)(2)は`ext-compare-flow-variant`と同じ。(3) 資料に失敗・教訓の記録がないことが比較記録に明記されている。 | `agent-basics/skills/design-standards/SKILL.md`「外部資料に基づく改善案の評価」（記録がない場合の明記）、`agent-toolkit/skills/intake-request/SKILL.md`「資料起点の比較」手順4 |
 
