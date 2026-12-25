@@ -3,9 +3,12 @@ from __future__ import annotations
 import argparse
 import importlib
 import pathlib
+import sys
 from typing import TYPE_CHECKING
 
+from agent_toolkit._atk import child_atk as _child_atk
 from agent_toolkit._atk import cli_support as _cli_support
+from agent_toolkit._common import published_distribution as _published_distribution
 
 if TYPE_CHECKING:
     from agent_toolkit._atk.serve.agent_routes import AgentListing
@@ -55,6 +58,19 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         type=_port_type,
         help="待受ポート（環境変数 AGENT_TOOLKIT_SERVE_PORT、atk configのserve_portからも参照）",
     )
+    parser.add_argument(
+        "--launched-code",
+        action="store_true",
+        help="公開中の配布物へ移らず、起動したコードのまま動く（作業ツリーのコードでの試走用）",
+    )
+
+
+def _move_to_published_distribution() -> None:
+    launched = _child_atk.PLUGIN_ROOT
+    target = _published_distribution.serving_root(launched)
+    if target != launched:
+        print(f"公開中の配布物{target}で起動し直す（起動したコードは{launched}）", file=sys.stderr, flush=True)
+        _published_distribution.restart(target, sys.argv[1:])
 
 
 def dispatch(
@@ -67,6 +83,8 @@ def dispatch(
 ) -> int:
     if args.serve_action != "logs" and (args.since or args.priority):
         args.serve_parser.error("--since・--priorityは`atk serve logs`で指定してください。")
+    if args.serve_action is not None and args.launched_code:
+        args.serve_parser.error("--launched-codeは、logs・versionsを付けない`atk serve`で指定してください。")
     if args.serve_action == "versions":
         if args.follow:
             args.serve_parser.error("--followは`atk serve logs`で指定してください。")
@@ -82,6 +100,8 @@ def dispatch(
         args.serve_parser.error(
             "--published・--published-branch・--skip-serve・--skip-agents-serverは`atk serve versions`で指定してください。"
         )
+    if args.serve_action is None and not args.launched_code:
+        _move_to_published_distribution()
     serve_cli = importlib.import_module("agent_toolkit._atk.serve.cli")
     if args.serve_action == "logs":
         return serve_cli.show_logs(follow=args.follow, since=args.since, priority=args.priority)

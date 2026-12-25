@@ -45,7 +45,7 @@ class TestServeParser:
         serve.__dict__["run"] = run
         monkeypatch.setitem(sys.modules, "agent_toolkit._atk.serve.cli", serve)
         with pytest.raises(SystemExit) as error:
-            atk.main(["serve", "--host", "127.0.0.2", "--port", "28766"], home=tmp_path)
+            atk.main(["serve", "--launched-code", "--host", "127.0.0.2", "--port", "28766"], home=tmp_path)
         assert error.value.code == 0
         assert calls == [
             {

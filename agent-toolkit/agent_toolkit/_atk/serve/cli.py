@@ -13,6 +13,7 @@ import traceback
 lazy import hypercorn.asyncio
 lazy import hypercorn.config
 
+from agent_toolkit._atk import child_atk
 from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.serve import log_file, stop_report
 from agent_toolkit._common import (
@@ -101,12 +102,10 @@ async def _serve_with_state(
     weekly: bool = False,
 ) -> None:
     repo = versions.package_checkout()
-    revision = await asyncio.to_thread(versions.startup_revision, repo) if repo is not None else None
+    running = await asyncio.to_thread(versions.RunningCode, child_atk.PLUGIN_ROOT) if repo is not None else None
     app = await _atk_serve_app.create_app_async(private_notes, config, state, agent_listing=agent_listing)
-    if repo is not None:
-        if revision is not None and revision != await asyncio.to_thread(versions.startup_revision, repo):
-            revision = None
-        _atk_serve_app.register_version_routes(app, repo, revision)
+    if repo is not None and running is not None:
+        _atk_serve_app.register_version_routes(app, repo, running)
     hypercorn_config = hypercorn.config.Config()
     hypercorn_config.bind = [f"{config.host}:{config.port}"]
 

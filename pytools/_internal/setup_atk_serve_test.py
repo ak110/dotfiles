@@ -8,8 +8,11 @@ import typing
 import pytest
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.serve import remote_reads
+from agent_toolkit._atk.service_versions import ServeIdentity
+from agent_toolkit._common import published_distribution
+from agent_toolkit._testing import distribution_files
 
-from pytools._internal import common, host_roles, setup_atk_serve, systemd_user_unit
+from pytools._internal import common, host_roles, post_apply_outcome, setup_atk_serve, systemd_user_unit
 
 
 def _run_linux_euryale(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
@@ -18,12 +21,10 @@ def _run_linux_euryale(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) 
     uv = tmp_path / ".local" / "bin" / "uv"
     uv.parent.mkdir(parents=True, exist_ok=True)
     uv.touch()
-    plugin_manifest = tmp_path / "agent-toolkit" / ".claude-plugin" / "plugin.json"
-    plugin_manifest.parent.mkdir(parents=True)
-    plugin_manifest.write_text('{"version": "2.1.0"}', encoding="utf-8")
+    distribution_files.write_distribution(tmp_path / "agent-toolkit", "2.1.0")
     monkeypatch.setattr(common, "resolve_executable", lambda _name, **_kwargs: uv)
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
-    monkeypatch.setattr(setup_atk_serve.service_versions, "startup_revision", lambda _repo: None)
+    monkeypatch.setattr(setup_atk_serve, "_serve_address", lambda: None)
 
 
 class TestRunPlatformGuard:
@@ -153,7 +154,7 @@ class TestRunLauncherDeployment:
             events.append("unit")
             assert kwargs["executable_path"] == launcher
             assert launcher.stat().st_mode & stat.S_IXUSR
-            assert kwargs["unit_content"] == setup_atk_serve._UNIT_CONTENT + "# agent-toolkit version: 2.1.0\n"
+            assert kwargs["unit_content"] == setup_atk_serve._UNIT_CONTENT
             assert "KillMode=control-group\n" in kwargs["unit_content"]
             assert "CPUWeight=1000\n" in kwargs["unit_content"].partition("[Service]")[2].partition("[Install]")[0]
             assert kwargs["service_name"] == "atk-serve.service"
@@ -197,25 +198,6 @@ class TestRunLauncherDeployment:
         monkeypatch.setattr(systemd_user_unit, "setup", setup)
         assert setup_atk_serve.run().changed
 
-    def test_plugin_version_changes_unit_content(
-        self,
-        prepared: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        observed: list[str] = []
-
-        def setup(**kwargs: typing.Any) -> bool:
-            observed.append(kwargs["unit_content"])
-            return True
-
-        monkeypatch.setattr(systemd_user_unit, "setup", setup)
-        assert setup_atk_serve.run().changed
-        manifest = prepared / "agent-toolkit" / ".claude-plugin" / "plugin.json"
-        manifest.write_text('{"version": "2.1.1"}', encoding="utf-8")
-        assert setup_atk_serve.run().changed
-        assert observed[0] != observed[1]
-        assert observed[1].endswith("# agent-toolkit version: 2.1.1\n")
-
     def test_launcher_invokes_worktree_project_without_plugin_cache(
         self,
         prepared: pathlib.Path,
@@ -226,7 +208,7 @@ class TestRunLauncherDeployment:
 
         content = (prepared / ".local" / "bin" / "atk-serve").read_text(encoding="utf-8")
         assert "run --no-cache --no-config --no-project --python 3.15 python" in content
-        assert f'"{prepared}/agent-toolkit/scripts/launch.py" agent_toolkit/atk.py serve "$@"' in content
+        assert f'"{prepared}/agent-toolkit/scripts/launch.py" --prepare-if-missing agent_toolkit/atk.py serve "$@"' in content
         assert "plugins/cache" not in content
         assert "--script" not in content
         assert "find " not in content
@@ -448,13 +430,13 @@ def _recording_setup(calls: list[dict[str, typing.Any]]) -> typing.Callable[...,
     return setup
 
 
-class TestRunCodeRevision:
-    _HEAD = "a" * 40
-    _OLD = "b" * 40
+class TestRunCodeGeneration:
+    _ADDRESS = ("127.0.0.1", 28766)
 
     @pytest.fixture(name="prepared")
     def _prepared(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
         _run_linux_euryale(monkeypatch, tmp_path)
+        monkeypatch.setattr(setup_atk_serve, "_serve_address", lambda: self._ADDRESS)
         for key in setup_atk_serve._SERVE_SETTINGS:
             monkeypatch.delenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", raising=False)
         launcher = tmp_path / ".local" / "bin" / "atk-serve"
@@ -464,96 +446,98 @@ class TestRunCodeRevision:
         )
         launcher.chmod(0o755)
         toolkit_config.save_mutable_settings(setup_atk_serve._SERVE_SETTINGS)
-        monkeypatch.setattr(setup_atk_serve.service_versions, "startup_revision", lambda _repo: self._HEAD)
         monkeypatch.setattr(setup_atk_serve, "_IDENTITY_POLL_SECONDS", 0.0)
+        for name, module in (("a", "A = 1\n"), ("same", "A = 1\n"), ("changed", "A = 2\n")):
+            self._write_release(tmp_path, name, module)
+        distribution_files.publish(tmp_path, "a")
         return tmp_path
 
-    def _serve(self, monkeypatch: pytest.MonkeyPatch, answers: list[str | None]) -> list[tuple[str, int]]:
-        queried: list[tuple[str, int]] = []
+    @staticmethod
+    def _write_release(dotfiles: pathlib.Path, name: str, module: str) -> None:
+        root = distribution_files.release(dotfiles, name)
+        distribution_files.write_distribution(root, f"2.1.0.{name}")
+        support = root / "agent_toolkit" / "_common" / "published_distribution.py"
+        support.parent.mkdir()
+        for path in (support, *(root / file for file in ("scripts/launch.py", "scripts/atk.cmd", "agent_toolkit/atk.py"))):
+            path.write_text("", encoding="utf-8")
+        (root / "agent_toolkit" / "module.py").write_text(module, encoding="utf-8")
 
-        def serve_running(host: str, port: int) -> str | None:
-            queried.append((host, port))
+    @staticmethod
+    def _running(root: pathlib.Path) -> ServeIdentity:
+        return ServeIdentity("a" * 40, published_distribution.serving_generation(root))
+
+    def _run(
+        self, monkeypatch: pytest.MonkeyPatch, answers: list[ServeIdentity | None]
+    ) -> tuple[post_apply_outcome.PostApplyOutcome, dict[str, typing.Any]]:
+        calls: list[dict[str, typing.Any]] = []
+
+        def serve_identity(host: str, port: int) -> ServeIdentity | None:
+            assert (host, port) == self._ADDRESS
             return answers.pop(0) if len(answers) > 1 else answers[0]
 
-        monkeypatch.setattr(setup_atk_serve.service_versions, "serve_running", serve_running)
-        monkeypatch.setattr(setup_atk_serve.service_versions, "serves_without_revision", lambda _host, _port: False)
-        return queried
+        monkeypatch.setattr(setup_atk_serve.service_versions, "serve_identity", serve_identity)
+        monkeypatch.setattr(systemd_user_unit, "setup", _recording_setup(calls))
+        outcome = setup_atk_serve.run()
+        return outcome, calls[0]
 
-    def test_restarts_when_running_code_differs_from_checkout(
+    @pytest.mark.parametrize(("published", "restarts"), [("a", False), ("same", False), ("changed", True)])
+    def test_restarts_only_when_the_published_content_changes(
+        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch, published: str, restarts: bool
+    ) -> None:
+        old = self._running(distribution_files.release(prepared, "a"))
+        (prepared / "agent-toolkit" / "agent_toolkit" / "module.py").write_text("取り込み\n", encoding="utf-8")
+        distribution_files.publish(prepared, published)
+        target = self._running(distribution_files.release(prepared, published))
+
+        outcome, setup = self._run(monkeypatch, [old, target])
+
+        assert outcome.changed and outcome.failure is None
+        assert setup["restart_needed"] is restarts
+        assert setup["restart_reason"] == ("コード更新" if restarts else "")
+
+    @pytest.mark.parametrize("running", ["checkout", "older-service"])
+    def test_moves_a_service_that_does_not_run_the_published_distribution(
+        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch, running: str
+    ) -> None:
+        target = self._running(distribution_files.release(prepared, "a"))
+        before = self._running(prepared / "agent-toolkit") if running == "checkout" else ServeIdentity("b" * 40)
+
+        outcome, setup = self._run(monkeypatch, [before, target])
+
+        assert outcome.failure is None
+        assert setup["restart_needed"] is True
+
+    def test_checkout_is_expected_until_a_distribution_is_published(
         self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        del prepared
-        queried = self._serve(monkeypatch, [self._OLD, self._HEAD])
-        calls: list[dict[str, typing.Any]] = []
-        monkeypatch.setattr(systemd_user_unit, "setup", _recording_setup(calls))
+        (prepared / published_distribution.LOCAL_MARKETPLACE / ".claude-plugin" / "marketplace.json").unlink()
 
-        result = setup_atk_serve.run()
+        outcome, setup = self._run(monkeypatch, [self._running(prepared / "agent-toolkit")])
 
-        assert result.changed and result.failure is None
-        assert calls[0]["restart_needed"] is True
-        assert calls[0]["restart_reason"] == "コード更新"
-        assert queried[0] == (
-            toolkit_config.resolve_mutable_setting("serve_host"),
-            int(toolkit_config.resolve_mutable_setting("serve_port")),
-        )
-
-    def test_running_checkout_code_is_not_restarted(self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        del prepared
-        self._serve(monkeypatch, [self._HEAD])
-        calls: list[dict[str, typing.Any]] = []
-        monkeypatch.setattr(systemd_user_unit, "setup", _recording_setup(calls))
-
-        result = setup_atk_serve.run()
-
-        assert result.changed and result.failure is None
-        assert calls[0]["restart_needed"] is False
+        assert outcome.failure is None
+        assert setup["restart_needed"] is False
 
     def test_unreachable_service_leaves_restart_to_unit_state(
         self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        del prepared
-        self._serve(monkeypatch, [None, self._HEAD])
-        calls: list[dict[str, typing.Any]] = []
-        monkeypatch.setattr(systemd_user_unit, "setup", _recording_setup(calls))
+        outcome, setup = self._run(monkeypatch, [None, self._running(distribution_files.release(prepared, "a"))])
 
-        result = setup_atk_serve.run()
+        assert outcome.failure is None
+        assert setup["restart_needed"] is False
 
-        assert result.failure is None
-        assert calls[0]["restart_needed"] is False
-
-    def test_restarts_a_service_that_cannot_tell_its_code(
-        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        del prepared
-        self._serve(monkeypatch, [None, self._HEAD])
-        monkeypatch.setattr(setup_atk_serve.service_versions, "serves_without_revision", lambda _host, _port: True)
-        calls: list[dict[str, typing.Any]] = []
-        monkeypatch.setattr(systemd_user_unit, "setup", _recording_setup(calls))
-
-        assert setup_atk_serve.run().failure is None
-        assert calls[0]["restart_needed"] is True
-
+    @pytest.mark.parametrize("answers", [False, True])
     def test_reports_failure_when_restarted_service_keeps_old_code(
-        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answers: bool
     ) -> None:
-        del prepared
-        self._serve(monkeypatch, [self._OLD])
+        old = self._running(distribution_files.release(prepared, "a"))
+        distribution_files.publish(prepared, "changed")
         monkeypatch.setattr(setup_atk_serve, "_IDENTITY_WAIT_SECONDS", 0.0)
-        monkeypatch.setattr(systemd_user_unit, "setup", lambda **kwargs: True)
 
-        result = setup_atk_serve.run()
+        outcome, _setup = self._run(monkeypatch, [old if answers else None])
 
-        assert result.failure is not None
-        assert self._HEAD in result.failure and self._OLD in result.failure
-        assert result.next_action == setup_atk_serve._STALE_NEXT_ACTION
-
-    def test_unknown_checkout_revision_skips_query(self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        del prepared
-        monkeypatch.setattr(setup_atk_serve.service_versions, "startup_revision", lambda _repo: None)
-        monkeypatch.setattr(setup_atk_serve.service_versions, "serve_running", lambda *args: pytest.fail(f"照会した: {args}"))
-        monkeypatch.setattr(systemd_user_unit, "setup", lambda **kwargs: True)
-
-        assert setup_atk_serve.run().failure is None
+        assert outcome.failure is not None
+        assert (str(old.generation) if answers else "取得不能") in outcome.failure
+        assert outcome.next_action == setup_atk_serve._STALE_NEXT_ACTION
 
 
 def test_remote_read_stop_leaves_room_within_the_unit_stop_timeout() -> None:

@@ -13,6 +13,8 @@ import tarfile
 from collections.abc import Callable, Iterator
 from typing import Literal
 
+from agent_toolkit._atk.child_atk import PLUGIN_ROOT
+from agent_toolkit._common import plugin_manifest, published_distribution
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.service_code_identity import code_digest
 from agent_toolkit._git import command as git_command
@@ -39,26 +41,19 @@ class VersionCheck:
     published_label: str | None = None
     unfetched: str | None = None
     contains_published: bool | None = False
-    at_checkout_head: bool | None = None
 
     @property
     def status(self) -> Literal["unavailable", "match", "mismatch"]:
         if self.running is None or self.published is None:
             return "unavailable"
-        match = self.running == self.published or (self.contains_published is True and self.at_checkout_head is True)
-        return "match" if match else "mismatch"
+        return "match" if self.running == self.published or self.contains_published is True else "mismatch"
 
     def message(self, *, explain_serve_oid: bool = False, other_publication: str | None = None) -> str:
         status = {"match": "一致", "mismatch": "公開バージョンと不一致（未反映）", "unavailable": "バージョンを取得できません"}[
             self.status
         ]
         if self.contains_published is True:
-            if self.at_checkout_head is True:
-                status = "公開OIDを含む（手元の統合が先行）"
-            elif self.at_checkout_head is False:
-                status = "公開OIDを含むが、作業ツリーのHEADでは稼働していません"
-            else:
-                status = "公開OIDを含みます。作業ツリーのHEADとの一致は確認できません"
+            status = "公開OIDを含む（より新しい版で稼働）"
         elif self.contains_published is None and self.status == "mismatch":
             status = "公開OIDを含むか確認できません"
         elif explain_serve_oid and self.service == "atk serve":
@@ -84,7 +79,7 @@ def _label(identity: str | None) -> str:
 
 
 def package_checkout() -> pathlib.Path | None:
-    candidate = pathlib.Path(__file__).resolve().parents[3]
+    candidate = published_distribution.checkout(PLUGIN_ROOT)
     return candidate if (candidate / _DOTFILES_MARKER).is_file() else None
 
 
@@ -134,6 +129,55 @@ def startup_revision(repo: pathlib.Path) -> str | None:
     except _GIT_ERRORS:
         pass
     return None
+
+
+@dataclasses.dataclass(frozen=True)
+class ServeIdentity:
+    revision: str | None
+    generation: str | None = None
+    version: str | None = None
+
+
+_published_generation = functools.lru_cache(maxsize=4)(published_distribution.serving_generation)
+
+
+class RunningCode:
+    """起動した`atk serve`のコードの版を答える。
+
+    中身が同じ配布物が公開し直されても再起動しないため、元のcommitと版番号は、公開中の配布物の世代が稼働中と同じ間、
+    照会のたびに読み直す。
+    作業ツリーから動く時は、起動した時のHEADを答える。
+    pyfltr: allow-comment(判断の理由)
+    """
+
+    def __init__(self, root: pathlib.Path) -> None:
+        self._root = root
+        self._dotfiles = published_distribution.checkout(root)
+        self._released = published_distribution.is_released(root)
+        revision = None if self._released else startup_revision(self._dotfiles)
+        generation = published_distribution.serving_generation(root)
+        if revision is not None and revision != startup_revision(self._dotfiles):
+            revision = None
+        self._identity = ServeIdentity(revision, generation, _manifest_version(root) if self._released else None)
+
+    def identity(self) -> ServeIdentity:
+        if self._released:
+            # `pytools/_internal/local_plugin_release.py`の公開は一覧、元のcommitの順に書く。
+            # 逆の順に読めば、次の配布物のcommitを今の版と取り違えない。
+            # pyfltr: allow-comment(連動先)
+            source = full_oid(published_distribution.published_source(self._dotfiles))
+            published = published_distribution.published_root(self._root)
+            try:
+                if source and published and _published_generation(published) == self._identity.generation:
+                    self._identity = dataclasses.replace(self._identity, revision=source, version=_manifest_version(published))
+            except OSError as error:
+                _LOGGER.warning("公開中の配布物を読めないため、前に確かめた版を答える: %s", error)
+        return self._identity
+
+
+def _manifest_version(root: pathlib.Path) -> str | None:
+    version = (plugin_manifest.load(root) or {}).get("version")
+    return version if isinstance(version, str) else None
 
 
 def _origin_tracking_ref(repo: pathlib.Path) -> str | None:
@@ -244,35 +288,37 @@ def _reject_identity_constant(value: str) -> object:
     raise ValueError(f"稼働中の版のJSONに非有限値がある: {value}")
 
 
-def serve_running(host: str, port: int, *, strict: bool = False) -> str | None:
-    _answered, revision, reason = _serve_identity(host, port, strict=strict)
-    if revision is None and strict:
+def serve_running(host: str, port: int) -> str | None:
+    identity = serve_identity(host, port)
+    return None if identity is None else identity.revision
+
+
+def serve_identity(host: str, port: int, *, strict: bool = False) -> ServeIdentity | None:
+    identity, reason = _query_serve(host, port, strict=strict)
+    if strict and (identity is None or identity.revision is None):
         _LOGGER.warning("atk serveの稼働中の版を取得できない: %s", reason)
-    return revision
+    return identity
 
 
-def serves_without_revision(host: str, port: int) -> bool:
-    answered, revision, _reason = _serve_identity(host, port, strict=True)
-    return answered and revision is None
-
-
-def _serve_identity(host: str, port: int, *, strict: bool) -> tuple[bool, str | None, str]:
+def _query_serve(host: str, port: int, *, strict: bool) -> tuple[ServeIdentity | None, str]:
     connection = http.client.HTTPConnection({"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host), port, timeout=5)
     try:
         connection.request("GET", IDENTITY_PATH)
         with connection.getresponse() as response:
             if response.status != 200:
-                return False, None, f"HTTP {response.status}"
+                return None, f"HTTP {response.status}"
             if strict:
                 payload = response.read(4097)
                 if len(payload) > 4096 or response.length not in (None, 0):
-                    return False, None, "応答が大きすぎるか途中で切れた"
+                    return None, "応答が大きすぎるか途中で切れた"
                 result = json.loads(payload, object_pairs_hook=_identity_object, parse_constant=_reject_identity_constant)
             else:
                 result = json.loads(response.read(4096))
-            return True, full_oid(result.get("revision")) if isinstance(result, dict) else None, "応答に版がない"
+            fields = result if isinstance(result, dict) else {}
+            texts = {key: value if isinstance(value := fields.get(key), str) else None for key in ("generation", "version")}
+            return ServeIdentity(full_oid(fields.get("revision")), **texts), "応答に版がない"
     except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
-        return False, None, f"{type(error).__name__}: {error}"
+        return None, f"{type(error).__name__}: {error}"
     finally:
         connection.close()
 
@@ -296,15 +342,6 @@ def _contains_published(repo: pathlib.Path, running: str, published: str) -> boo
     return None
 
 
-def _running_at_head(repo: pathlib.Path, running: str) -> bool | None:
-    try:
-        head = full_oid(_git(repo, "rev-parse", "--verify", "HEAD"))
-    except _GIT_ERRORS as error:
-        _LOGGER.warning("作業ツリーのHEADを取得できない: %s", _failure_reason(error))
-        return None
-    return None if head is None else head == running
-
-
 def check_versions(
     repo: pathlib.Path,
     published: str | None,
@@ -313,26 +350,24 @@ def check_versions(
     serve_revision: str | None,
     include_serve: bool,
     agents: tuple[bool, str | None],
+    serve_version: str | None = None,
 ) -> list[VersionCheck]:
     checks = []
     if include_serve:
         contains_published: bool | None = False
-        at_checkout_head = None
         if serve_revision is not None and published is not None and serve_revision != published:
             if full_oid(serve_revision) is None or full_oid(published) is None:
                 contains_published = None
             else:
                 contains_published = _contains_published(repo, serve_revision, published)
-                if contains_published is True:
-                    at_checkout_head = _running_at_head(repo, serve_revision)
         checks.append(
             VersionCheck(
                 "atk serve",
                 serve_revision,
                 published,
+                running_label=serve_version,
                 published_label=revision_version(repo, published, published_branch),
                 contains_published=contains_published,
-                at_checkout_head=at_checkout_head,
             )
         )
     include_agents, agents_version = agents
@@ -373,13 +408,7 @@ def comparison_checkout(cwd: pathlib.Path) -> pathlib.Path | None:
 
 
 def _comparison_status(checks: list[VersionCheck]) -> Literal["match", "mismatch"] | None:
-    unknown = [
-        check
-        for check in checks
-        if check.status == "unavailable"
-        or check.contains_published is None
-        or (check.contains_published is True and check.at_checkout_head is None)
-    ]
+    unknown = [check for check in checks if check.status == "unavailable" or check.contains_published is None]
     if unknown or not checks:
         print("、".join(check.message() for check in unknown) or "照合する対象がない", file=sys.stderr)
         return None
@@ -414,12 +443,13 @@ def show_versions(
         branch = published_branch
     observed_serve = None
     if serve_address is not None:
-        observed_serve = serve_running(*serve_address, strict=True) if comparison_json else serve_running(*serve_address)
+        observed_serve = serve_identity(*serve_address, strict=comparison_json)
     checks = check_versions(
         repo,
         target,
         published_branch=branch,
-        serve_revision=observed_serve,
+        serve_revision=observed_serve.revision if observed_serve else None,
+        serve_version=observed_serve.version if observed_serve else None,
         include_serve=serve_address is not None,
         agents=agents,
     )
@@ -456,8 +486,6 @@ def show_versions(
             print("検収対象の配布系統を確認してください。")
         elif any(check.unfetched is not None for check in checks):
             print(f"`git -C {repo} fetch origin`で公開commitを取り込んだ後に、同じコマンドで再確認してください。")
-        elif all(check.contains_published is True and check.at_checkout_head is False for check in mismatches):
-            print("作業ツリーのHEADとの差だけでは、指定した公開OIDの反映のための再起動は不要です。")
         else:
             print("接続と稼働状態を確認し、必要な更新・再起動の後に同じコマンドで再確認してください。")
         return 1

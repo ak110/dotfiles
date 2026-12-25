@@ -13,7 +13,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.loop import cli, intake_status, orchestrator_status, runner, supervisor_drain, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop_state import orchestrator_identity, place_status, publication_scope
-from agent_toolkit._common import delegated_session, status_reader
+from agent_toolkit._common import delegated_session, published_distribution, status_reader
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._testing.message_box_support import clone
 
@@ -148,8 +148,8 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
     monkeypatch.setattr(runner, "AgentsOperations", operations)
     monkeypatch.setenv(_private_notes.PRIVATE_NOTES_ENV, str(clone(tmp_path, "host")))
     monkeypatch.setattr(runner.sessions, "Waiter", _Waiter)
-    monkeypatch.setattr(runner, "generation", lambda root: "gen-1")
-    monkeypatch.setattr(runner, "published_root", lambda running: None)
+    monkeypatch.setattr(published_distribution, "generation", lambda root: "gen-1")
+    monkeypatch.setattr(published_distribution, "published_root", lambda running: None)
     monkeypatch.setattr(runner, "_TICK_SECONDS", 0.0)
     monkeypatch.setattr(runner, "_CHECK_SECONDS", 0.0)
     for name in (
@@ -298,7 +298,7 @@ def test_a_new_distribution_restarts_the_supervisor_through_the_launcher(
 ) -> None:
     del agents
     generations = iter(["gen-1", "gen-2"])
-    monkeypatch.setattr(runner, "generation", lambda root: next(generations))
+    monkeypatch.setattr(published_distribution, "generation", lambda root: next(generations))
     monkeypatch.setattr(runner, "_GENERATION_SECONDS", 0.0)
     restarted: list[list[str]] = []
 
@@ -314,7 +314,7 @@ def test_a_new_distribution_restarts_the_supervisor_through_the_launcher(
         atk.main(["wi", "process-loop", "run"])
 
     assert "配布物の世代がgen-1からgen-2へ変わったため起動し直す" in capsys.readouterr().out
-    assert restarted and restarted[0][0] == runner.restart_argv(runner.children.PLUGIN_ROOT, [])[0]
+    assert restarted and restarted[0][0] == published_distribution.restart_argv(runner.children.PLUGIN_ROOT, [])[0]
     assert os.environ.pop(runner.RESTARTED_ENV) == "1"
 
 

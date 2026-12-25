@@ -6,7 +6,7 @@ import time
 
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk import serve_config, service_versions
-from agent_toolkit._common import plugin_environment, plugin_manifest
+from agent_toolkit._common import plugin_environment, published_distribution
 
 from pytools._internal import common, host_roles, log_format, post_apply_outcome, systemd_user_unit
 
@@ -25,9 +25,10 @@ _STALE_NEXT_ACTION = (
     "直してから`update-dotfiles`を再実行する。"
 )
 
-# ランチャー本文のテンプレート。dotfiles 作業ツリーの agent-toolkit を直接参照し、
-# Claude Code のプラグインキャッシュ配置を前提とせず解決先を1点に定める。
-# プラグインはバージョン付きディレクトリへ展開されるため、unitへ絶対パスを固定で書き込めない。
+# ランチャー本文のテンプレート。起動は dotfiles 作業ツリーの agent-toolkit から始め、
+# 起動した`atk serve`が`update-dotfiles`の公開中の配布物へ移って動く。
+# 依存が変わる更新の途中で起動し直しても失敗を繰り返さないよう、依存環境が未準備なら準備してから始める。
+# 配布物の場所は公開のたびに変わり、使われなくなると消えるため、ランチャーにもunitにも書き込まない。
 # uv は systemd user service の PATH に存在しないため、導入時に解決した絶対パスを埋め込む。
 # miseのshimはサービス実行環境でバージョン未解決となり起動しないため使わない。
 # ~/.local/bin/atk は旧 install-claude.sh が生成したラッパーで内容が競合したため、本モジュールは
@@ -36,7 +37,7 @@ _STALE_NEXT_ACTION = (
 _LAUNCHER_TEMPLATE = """#!/bin/sh
 set -eu
 exec "{uv}" run --no-cache --no-config --no-project --python 3.15 python \\
-  "{dotfiles}/agent-toolkit/scripts/launch.py" agent_toolkit/atk.py serve "$@"
+  "{dotfiles}/agent-toolkit/scripts/launch.py" --prepare-if-missing agent_toolkit/atk.py serve "$@"
 """
 
 _SERVE_SETTINGS = {"serve_installed": "true"}
@@ -114,7 +115,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     if native is None:
         content = _LAUNCHER_TEMPLATE.format(uv=uv, dotfiles=dotfiles)
     else:
-        command = shlex.join([str(native), str(dotfiles / "agent-toolkit"), "agent_toolkit/atk.py", "serve"])
+        command = shlex.join(
+            [str(native), str(dotfiles / "agent-toolkit"), "--prepare-if-missing", "agent_toolkit/atk.py", "serve"]
+        )
         uv_directory = shlex.quote(str(pathlib.Path(uv).parent))
         content = f'#!/bin/sh\nset -eu\nPATH={uv_directory}:"$PATH" exec {command} "$@"\n'
     launcher_changed = _read_text(launcher) != content
@@ -122,20 +125,15 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         raise OSError(f"{launcher} の書き込みに失敗")
     launcher.chmod(launcher.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
-    plugin_version = plugin_manifest.required_text(dotfiles / "agent-toolkit", "version")
-
-    unit_content = f"{_UNIT_CONTENT}# agent-toolkit version: {plugin_version}\n"
-    # unitやランチャーに出ない差分があるため、稼働中のコミットOIDとHEADを比べる。
-    # 未commitの変更がある間に始めたサービスは版を返さず、放置すると古いコードで動き続ける。
+    # 文書やほかのツールだけの更新で画面を止めないよう、commitでなく中身の世代を比べる。
+    # 世代を返さないサービスは、作業ツリーから直接動く古い版なので起動し直す。
     # pyfltr: allow-comment(判断の理由)
-    checkout_revision = service_versions.startup_revision(dotfiles)
-    address = _serve_address() if checkout_revision is not None else None
-    running_revision = service_versions.serve_running(*address) if address is not None else None
-    code_changed = (
-        running_revision != checkout_revision
-        if running_revision is not None
-        else address is not None and service_versions.serves_without_revision(*address)
+    generation = published_distribution.serving_generation(
+        published_distribution.serving_root((dotfiles / "agent-toolkit").resolve())
     )
+    address = _serve_address()
+    running = service_versions.serve_identity(*address) if address is not None else None
+    code_changed = running is not None and running.generation != generation
     reasons = [
         reason
         for reason, needed in (
@@ -149,7 +147,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         changed = systemd_user_unit.setup(
             unit_path=_unit_path(),
             executable_path=launcher,
-            unit_content=unit_content,
+            unit_content=_UNIT_CONTENT,
             log_tag="atk-serve",
             service_name=_SERVICE_UNIT,
             restart_needed=bool(reasons),
@@ -160,8 +158,8 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         failure = str(error) if legacy_failure is None else f"{legacy_failure} / {error}"
         return post_apply_outcome.PostApplyOutcome(failure=failure, next_action=error.next_action)
     stale = None
-    if changed and address is not None and checkout_revision is not None:
-        stale = _wait_for_revision(address, checkout_revision)
+    if changed and address is not None:
+        stale = _wait_for_generation(address, generation)
     failures = [failure for failure in (legacy_failure, stale) if failure is not None]
     next_actions = []
     if legacy_failure is not None:
@@ -183,16 +181,17 @@ def _serve_address() -> tuple[str, int] | None:
     return config.host, config.port
 
 
-def _wait_for_revision(address: tuple[str, int], revision: str) -> str | None:
+def _wait_for_generation(address: tuple[str, int], generation: str) -> str | None:
     deadline = time.monotonic() + _IDENTITY_WAIT_SECONDS
-    running = service_versions.serve_running(*address)
-    while running != revision and time.monotonic() < deadline:
+    while (running := service_versions.serve_identity(*address)) is None or running.generation != generation:
+        if time.monotonic() >= deadline:
+            break
         time.sleep(_IDENTITY_POLL_SECONDS)
-        running = service_versions.serve_running(*address)
-    if running == revision:
+    else:
         return None
     return (
-        f"atk serveがcheckoutのコードで動いていない（稼働: {running or '取得不能'}、checkout: {revision}、"
+        f"atk serveが公開中の配布物で動いていない（稼働: {(running and running.generation) or '取得不能'}、"
+        f"配布物: {generation}、"
         f"{int(_IDENTITY_WAIT_SECONDS)}秒待った）"
     )
 

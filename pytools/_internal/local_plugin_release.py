@@ -20,7 +20,7 @@ import time
 from collections.abc import Iterable
 from pathlib import Path
 
-from agent_toolkit._common import json_file, private_directory
+from agent_toolkit._common import private_directory, published_distribution
 
 from pytools._internal import claude_plugin_references, common, winutils
 
@@ -29,11 +29,11 @@ _WINDOWS = os.name == "nt"
 MARKETPLACE_SOURCE = Path(".claude-plugin/marketplace.json")
 MARKETPLACE_TARGET = Path(".agents/plugins/marketplace.json")
 CODEX_PLUGIN_ROOT_TARGET = Path("agent-toolkit-codex")
-LOCAL_MARKETPLACE = ".local-plugin-marketplace"
+LOCAL_MARKETPLACE = published_distribution.LOCAL_MARKETPLACE
 LOCAL_RELEASES = Path("releases")
 _LEGACY_LOCAL_ROOTS = (Path("agent-toolkit"), Path("agent-basics"), CODEX_PLUGIN_ROOT_TARGET)
 _LEGACY_RETIREMENTS = Path("retired-releases.json")
-_PUBLISHED_SOURCE = Path("published-source.json")
+_PUBLISHED_SOURCE = Path(published_distribution.PUBLISHED_SOURCE)
 _LOCAL_CATALOGS = (MARKETPLACE_TARGET, MARKETPLACE_SOURCE)
 _SOURCE_PATHS = (Path("agent-toolkit"), Path("agent-basics"), MARKETPLACE_SOURCE.parent)
 
@@ -95,7 +95,7 @@ def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit
         if not common.atomic_write_bytes(target, content, mode=mode, tag="local plugin marketplace"):
             raise OSError(f"ローカル導入用marketplaceの書き込みに失敗: {path}")
         changed = True
-    if published_source(root) != source_commit:
+    if published_distribution.published_source(root) != source_commit:
         content = (json.dumps({"commit": source_commit}, ensure_ascii=False, indent=2) + "\n").encode()
         if not common.atomic_write_bytes(local / _PUBLISHED_SOURCE, content, mode=0o644, tag="local plugin source"):
             raise OSError(f"配布物の元commitの記録の書き込みに失敗: {local / _PUBLISHED_SOURCE}")
@@ -263,11 +263,6 @@ def unpublished_commits(root: Path, commit: str) -> int | None:
     )
 
 
-def published_source(root: Path) -> str | None:
-    commit = (json_file.read_object(root / LOCAL_MARKETPLACE / _PUBLISHED_SOURCE) or {}).get("commit")
-    return commit if isinstance(commit, str) and commit else None
-
-
 def precedes(root: Path, commit: str, head: str) -> bool:
     upstream = _upstream_head(root)
     if upstream is None or head == commit:
@@ -278,7 +273,7 @@ def precedes(root: Path, commit: str, head: str) -> bool:
 def newer_release_reason(root: Path, commit: str) -> str | None:
     if not (root / LOCAL_MARKETPLACE / MARKETPLACE_SOURCE).is_file():
         return None
-    source = published_source(root)
+    source = published_distribution.published_source(root)
     if source is not None and _is_commit(root, source):
         if source != commit and _is_ancestor(root, commit, source):
             return f"公開中の配布物の元commit（{source}）が公開OID（{commit}）より新しい"
