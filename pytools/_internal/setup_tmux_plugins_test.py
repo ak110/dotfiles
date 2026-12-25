@@ -106,9 +106,9 @@ def test_returns_false_when_subprocess_fails(
 @pytest.mark.parametrize(
     ("pin_is_tag", "failing_subcommand", "warning_prefix"),
     [
-        (False, "pull", "pull失敗"),
-        (True, "fetch", "fetch失敗"),
-        (True, "checkout", "checkout失敗"),
+        (False, "pull", "プル失敗"),
+        (True, "fetch", "フェッチ失敗"),
+        (True, "checkout", "チェックアウト失敗"),
     ],
 )
 def test_update_failure_warning_includes_git_error(
@@ -229,9 +229,9 @@ def test_branch_divergence_preserves_local_commit(tmp_path: Path, monkeypatch: p
 
 
 @pytest.mark.real_host
-@pytest.mark.parametrize("operation", ["clone", "fetch", "pull"])
+@pytest.mark.parametrize(("operation", "label"), [("clone", "クローン"), ("fetch", "フェッチ"), ("pull", "プル")])
 def test_transfer_timeout_warns_and_continues(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, operation: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, operation: str, label: str
 ) -> None:
     plugin = _make_plugin(tmp_path, pin_is_tag=operation == "fetch")
     if operation != "clone":
@@ -251,6 +251,6 @@ def test_transfer_timeout_warns_and_continues(
     with caplog.at_level(logging.INFO):
         result = setup_tmux_plugins.run()
     assert result.failure is None and result.changed
-    assert f"{operation}失敗" in caplog.text
+    assert f"{label}失敗" in caplog.text
     assert "秒以内に終わらず中断した" in caplog.text
     assert str(following.dest) in caplog.text

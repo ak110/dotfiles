@@ -337,7 +337,7 @@ def test_consumed_and_forwarded_options_keep_their_meaning(capsys: pytest.Captur
     capsys.readouterr()
 
 
-# test-copy-contract: 実argvのinfo -- --helpをパーサーへ渡し、後置helpの受理・終了0・stdout表示・stderrなしを検査する。
+# test-copy-contract: 実argvのinfo -- --helpをパーサーへ渡し、後置helpの受理・終了0・標準出力だけへの表示を検査する。
 def test_separator_before_help_displays_help(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as accepted:
         atk._build_parser().parse_args(["info", "--", "--help"])

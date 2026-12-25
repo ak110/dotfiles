@@ -15,14 +15,14 @@ class Diagnostic(NamedTuple):
 
 
 GIT_COMMIT_SEPARATOR_MISSING = Diagnostic(
-    "`commit`の件名と本文の間の空行が欠けている。",
+    "コミットの件名と本文の間の空行が欠けている。",
     "件名の次に空行を1行入れてください。",
 )
 GIT_COMMIT_WI_NOT_TRAILER = Diagnostic(
-    "`WI:`行がGitの`trailer`として読まれない（末尾の段落の外にあるか、`trailer`でない行と同じ段落にある）。"
-    "統合の事前検査は`trailer`でWIと`commit`の対応を読むため、統合の時点で止まる。",
+    "`WI:`行がGitのトレーラーとして読まれない（末尾の段落の外にあるか、トレーラーでない行と同じ段落にある）。"
+    "統合の事前検査はトレーラーでWIとコミットの対応を読むため、統合の時点で止まる。",
     "`WI:`行を末尾の`Co-Authored-By:`行と同じ段落へ、空行を入れずに置いてください。"
-    "`commit`済みなら`git commit --amend`で本文を直してください。",
+    "コミット済みなら`git commit --amend`で本文を直してください。",
 )
 _ZERO_OID = re.compile(r"0+")
 _AGENT_TRAILER = re.compile(r"^Co-Authored-By:.*<noreply@[^>]*>\s*$", re.IGNORECASE | re.MULTILINE)

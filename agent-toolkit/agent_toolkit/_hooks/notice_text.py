@@ -115,13 +115,13 @@ BACKUP_COPY_OUTSIDE_TEMP = NoticeText(
     "一時領域（managed-temp）の外へ退避の複製（名前に`.bak`・`.orig`・`backup`を含む書込先）を作ろうとしている。"
     "`ssh`で別ホストへ渡すスクリプトの中の書込も含む。",
     "作業ツリーへの残存物混入を防ぐため、変更前の内容を`Git`などの履歴から取り戻せる、値が分かっていて書き直せる、生成し直せる、のいずれかなら退避を作らないでください。"
-    "取り戻せない時だけ、その作業の一時領域（managed-temp、別ホストではそのホストの一時`root`）へ置き、"
+    "取り戻せない時だけ、その作業の一時領域（managed-temp、別ホストではそのホストの一時ルート）へ置き、"
     "変更を確かめた後に同じ作業の中で消してください"
     "（`agent-toolkit:run-commands/SKILL.md`「設定領域を変更する前の退避」）。",
 )
 CONTAINER_WRITABLE_HOST_MOUNT = NoticeText(
     "`root`またはユーザー未指定のコンテナーへ、書き込み可能なホストのバインドマウントを渡している。"
-    "生成物が`root`所有でホストに残り、実行中の`OS`アカウントで削除できなくなる可能性がある。",
+    "生成物が`root`所有でホストに残り、実行中のOSアカウントで削除できなくなる可能性がある。",
     '元の起動のマウントを`--mount "type=bind,src=$PWD,dst=/source,readonly" '
     "--mount type=volume,dst=/work`にし、コンテナー内で`cp -a /source/. /work/`として専用領域で作業してください。"
     'ホストへ書く必要があれば`--user "$(id -u):$(id -g)"`で起動してください。'
@@ -317,7 +317,7 @@ ASSEMBLY: dict[str, str] = {
     "ATK_OUTPUT_LOSS_TIMEOUT": "`Claude Code`の`Bash`では`timeout=600000`を指定してください。",
     "ATK_OUTPUT_LOSS_BODY": "`{label}`の結果と終了状態を直接受領できない入力（{causes}）を検出した。",
     "REPOSITORY_EDIT_RESTRICTION_FIX": "直接編集せず、`agent-toolkit:draft-wi/SKILL.md`を全文読んでください。同書の手順に従い"
-    "、対象リポジトリに`{repo_id}`を指定してAWIを投入してください（`clone`は不要）。",
+    "、対象リポジトリに`{repo_id}`を指定してAWIを投入してください（クローンは不要）。",
     "REPOSITORY_EDIT_RESTRICTION_FIX_2": "編集せず、必要な変更をユーザーへ報告してください。",
     "REPOSITORY_EDIT_RESTRICTION_FIX_3": "未登録のため、`agent-toolkit:confirm-with-user/SKILL.md`「未登録リポジトリの編集」"
     "に従って登録を確認してください。承認後に`atk config repos add {repo_id} --edit allow`を実行してください。",
@@ -332,10 +332,10 @@ ASSEMBLY: dict[str, str] = {
     "CLAUDE_CONVERSATION_SOURCE_BODY": "セッションの原文の所在を入力から取得できない。`CLAUDE_CODE_SESSION_ID`を確認し、"
     "`atk run-script session-review-evidence -- --claude-session-id <確認したID> --user-events`で取得してください。",
     "CLAUDE_CONVERSATION_SOURCE_BODY_2": "このセッションの原文が必要な場合は`{command}`で取得してください。",
-    "BATCH_ANALYSIS_RECORD_BODY": "`batch`の分析記録: `{path}`。記録が無ければ "
+    "BATCH_ANALYSIS_RECORD_BODY": "バッチの分析記録: `{path}`。記録が無ければ "
     "`atk run-script session-review-state -- prepare-analysis` を実行してください。",
     "NO_MISSING_BATCH_ANALYSIS_ITEMS": "なし",
-    "BATCH_ANALYSIS_RECORD_BODY_2": "`batch`の分析記録: `{path}`。未完了の対象: {missing}。",
+    "BATCH_ANALYSIS_RECORD_BODY_2": "バッチの分析記録: `{path}`。未完了の対象: {missing}。",
     "SESSION_TEMP_BODY": "このセッションのmanaged-temp: {path}\n一時ファイルは直下へ置いてください。`/tmp`は使わないでくださ"
     "い。テスト・ツールは`TMPDIR`などの一時領域の環境変数を変えずに実行してください。委譲先のmanaged-temp・専用一時領域の通知"
     "を優先してください。未通知ならこの領域を指定してください。指定の入出力ファイルは読み書きしてよい。",

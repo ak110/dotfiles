@@ -77,7 +77,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した目的・要
 4. 委譲元の起動・受領契約と、その`起動対象:`に指定した`<役割名>.subagent.md`は、同じプラグインルートから対で適用する。
    入力宣言と起動設定が委譲元の値の確定・検収と整合する組だけを使う。
    確認できなければ上表のプラグインの配布物にそろえる。
-5. フック、会話イベントを処理するFunction hooks module、プラグインMCPの変更は、配布の後にメインが`mcp__plugin_agent-toolkit_agents_server__apply_runtime_changes`で反映を予約する。
+5. フック、会話イベントを処理するFunction hooksモジュール、プラグインMCPの変更は、配布の後にメインが`mcp__plugin_agent-toolkit_agents_server__apply_runtime_changes`で反映を予約する。
    `targets`へ`plugins`、`agents_server`から必要なものを指定し、ターン終了後の反映結果を確かめてから新しい動作を使う。
    再接続は実行中の委譲先のターンを中断し、既存の復旧で再開する。
    未反映のまま誤動作する害を防ぐため、権限設定や対象外スクリプトはこの操作だけで反映済みと扱わず個別に反映を確かめる。

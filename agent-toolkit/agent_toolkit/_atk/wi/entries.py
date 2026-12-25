@@ -125,7 +125,7 @@ def stamp_result(
         lines.extend(
             (
                 f"- 対応commit: {item.short_oid}",
-                f"- 対応コミット件名: {item.subject}",
+                f"- 対応commit件名: {item.subject}",
             )
         )
     if note:

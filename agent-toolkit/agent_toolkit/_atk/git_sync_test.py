@@ -244,7 +244,7 @@ def test_pull_reports_git_timeout_as_single_sync_failure(
     assert _atk_git_sync.is_reported(raised.value)
     failures = [line for line in capsys.readouterr().err.splitlines() if line.startswith("失敗: ")]
     assert len(failures) == 1
-    assert "private-notesのpullに失敗した" in failures[0]
+    assert "private-notesのプルに失敗した" in failures[0]
     assert "`git fetch`" in failures[0]
     assert "120秒" in failures[0]
     assert str(tmp_path) in failures[0]

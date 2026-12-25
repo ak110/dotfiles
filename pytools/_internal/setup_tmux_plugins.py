@@ -102,10 +102,10 @@ def _clone(plugin: _Plugin) -> bool:
     )
     if result is None or result.returncode != 0:
         logger.warning(
-            log_format.format_status(_TAG, f"clone失敗: {plugin.dest}。`update-dotfiles`を再実行する"),
+            log_format.format_status(_TAG, f"クローン失敗: {plugin.dest}。`update-dotfiles`を再実行する"),
         )
         return False
-    logger.info(log_format.format_status(_TAG, f"clone: {plugin.dest} ({plugin.pin})"))
+    logger.info(log_format.format_status(_TAG, f"クローン: {plugin.dest} ({plugin.pin})"))
     return True
 
 
@@ -125,6 +125,9 @@ def _update(plugin: _Plugin) -> bool:
     return _update_to_branch(plugin)
 
 
+_OPERATION_LABELS = {"fetch": "フェッチ", "checkout": "チェックアウト", "pull": "プル"}
+
+
 def _run_git(plugin: _Plugin, *arguments: str, timeout: float | None = None) -> bool:
     result = git_lock_recovery.run_git_with_lock_recovery(
         ["git", "-C", str(plugin.dest), *arguments], repo=plugin.dest, tag=_TAG, timeout=timeout
@@ -134,7 +137,8 @@ def _run_git(plugin: _Plugin, *arguments: str, timeout: float | None = None) -> 
     logger.warning(
         log_format.format_status(
             _TAG,
-            f"{arguments[0]}失敗: {plugin.dest}: {common.format_cli_error(result)}。`update-dotfiles`を再実行する",
+            f"{_OPERATION_LABELS[arguments[0]]}失敗: {plugin.dest}: {common.format_cli_error(result)}。"
+            "`update-dotfiles`を再実行する",
         ),
     )
     return False

@@ -380,7 +380,7 @@ async def _plan_exists(context: PlansContext, host: str, source_id: str, plan_re
     watcher = context.state.remote_watchers.get(host)
     try:
         await fetch_remote_file(host, plan_rel, context.runner, watcher, source_id=source_id)
-    except Exception as error:  # noqa: BLE001  # 取得不可を偽の戻り値で示し、原因をデバッグに残す
+    except Exception as error:  # noqa: BLE001  # 取得不可を偽の戻り値で示し、原因をdebugログに残す
         logger.debug("付属計画の取得不可 host=%s path=%s: %s", host, plan_rel, error)
         return False
     return True

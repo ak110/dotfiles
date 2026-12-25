@@ -76,7 +76,7 @@ def test_approval_request_keeps_local_commit_when_push_fails(tmp_path, monkeypat
         atk.main(argv, home=tmp_path)
     assert failure.value.code == 1
     output = capsys.readouterr()
-    assert "pushに失敗" in output.err and "ローカルコミットに失敗" not in output.err
+    assert "プッシュに失敗" in output.err and "ローカルコミットに失敗" not in output.err
     assert "承認依頼を出し直さない" in output.out and "成功:" not in output.out
     assert git_repository.git_output(notes, "rev-parse", "HEAD^") == before
     assert git_repository.git_output(origin, "rev-parse", "HEAD") == before

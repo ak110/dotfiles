@@ -542,7 +542,7 @@ def _in_plugin_cache(directory: Path, plugin_dir: Path) -> bool:
     return root in plugin_dir.parents and directory.parent.resolve() == plugin_dir and directory.resolve().parent == plugin_dir
 
 
-def _change_plugin(name: str, operation: str, completed: str, *options: str) -> bool:
+def _change_plugin(name: str, operation: str, label: str, *options: str) -> bool:
     plugin_dir = _plugin_cache_parent(name)
     command = ["plugin", operation, f"{name}@{claude_common.MARKETPLACE_NAME}", "--scope=user"]
     with claude_plugin_references.cache_lock(plugin_dir):
@@ -551,7 +551,7 @@ def _change_plugin(name: str, operation: str, completed: str, *options: str) -> 
             logger.warning(
                 log_format.format_status(
                     name,
-                    f"{operation} に失敗: {common.format_cli_error(result)}。`claude {' '.join(command)}`を実行する",
+                    f"{label}に失敗: {common.format_cli_error(result)}。`claude {' '.join(command)}`を実行する",
                 ),
                 extra=log_format.SHOW,
             )
@@ -559,16 +559,16 @@ def _change_plugin(name: str, operation: str, completed: str, *options: str) -> 
         current = _plugin_cache_directory(name)
         if current is not None and _in_plugin_cache(current, plugin_dir):
             claude_plugin_references.mark_current(current)
-        logger.info(log_format.format_status(name, completed))
+        logger.info(log_format.format_status(name, f"{label}しました"))
         return True
 
 
 def _install_plugin(name: str) -> bool:
-    return _change_plugin(name, "install", "インストールしました", "-y")
+    return _change_plugin(name, "install", "インストール", "-y")
 
 
 def _update_plugin(name: str) -> bool:
-    return _change_plugin(name, "update", "更新しました")
+    return _change_plugin(name, "update", "更新")
 
 
 def _plugin_cache_directory(name: str) -> Path | None:

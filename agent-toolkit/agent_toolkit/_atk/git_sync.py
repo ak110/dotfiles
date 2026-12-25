@@ -183,11 +183,11 @@ def pull(
         )
     except subprocess.CalledProcessError as error:
         if not is_reported(error):
-            _report_sync_failure(private_notes, "pull", error)
+            _report_sync_failure(private_notes, "プル", error)
             mark_reported(error)
         raise
     except subprocess.TimeoutExpired as error:
-        _diagnostics.report_sync_timeout(private_notes, "pull", error)
+        _diagnostics.report_sync_timeout(private_notes, "プル", error)
         raise
 
 
@@ -361,11 +361,11 @@ def push_pending_commits(
         )
     except subprocess.CalledProcessError as error:
         if not is_reported(error):
-            _report_sync_failure(private_notes, "push", error)
+            _report_sync_failure(private_notes, "プッシュ", error)
             mark_reported(error)
         raise
     except subprocess.TimeoutExpired as error:
-        _diagnostics.report_sync_timeout(private_notes, "push", error)
+        _diagnostics.report_sync_timeout(private_notes, "プッシュ", error)
         raise
 
 

@@ -48,7 +48,7 @@ jobs:
         # uv-auditはネットワーク必須で結果が変動するため、pyproject.tomlでは有効化していない。
         # この定期ジョブだけで有効化するため、一時グローバル設定をPYFLTR_GLOBAL_CONFIGで読ませる。
         # load_configはproject未指定キーにglobal値を残すため、uv-auditがtrueになる。
-        # severity未指定（エラー）で、脆弱性検出時はexit 1を返す。
+        # severity未指定（error）で、脆弱性検出時はexit 1を返す。
         # Python依存はuv-audit、Rust依存は後続のcargo-auditで監査する。
         # SARIF出力をファイルへ保存し、後続ステップでCode Scanningへアップロードする。
         run: |

@@ -465,9 +465,9 @@ def test_commit_msg_warns_about_wi_line_outside_trailers(repo: pathlib.Path) -> 
     separated = f"試験\n\n本文\n\nWI: 20261207-014301-001.md\n\n{_TRAILER}"
     warned = _git(repo, "commit", "--allow-empty", "-F", "-", stdin=separated)
     assert warned.returncode == 0, warned.stderr
-    assert "`trailer`として読まれない" in warned.stderr and "git commit --amend" in warned.stderr
+    assert "トレーラーとして読まれない" in warned.stderr and "git commit --amend" in warned.stderr
 
     joined = f"試験\n\n本文\n\nWI: 20261207-014301-001.md\n{_TRAILER}"
     accepted = _git(repo, "commit", "--allow-empty", "-F", "-", stdin=joined)
     assert accepted.returncode == 0, accepted.stderr
-    assert "`trailer`として読まれない" not in accepted.stderr
+    assert "トレーラーとして読まれない" not in accepted.stderr

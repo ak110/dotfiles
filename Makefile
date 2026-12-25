@@ -115,7 +115,7 @@ sync: check-worktree-venv
 
 # CIのコンテナージョブと同じイメージの中で、CIと同じ依存導入と各Python版の`uv sync`を実行する。
 # 作業ツリーは読み取り専用でマウントし、コンテナー内へ仮想環境とビルド生成物を除いて複製してから同期する。
-# 書込みマウントで同期すると、コンテナー内のルートが作業ツリーの所有者を書き換えるためである。
+# 書込みマウントで同期すると、コンテナー内のrootユーザーが作業ツリーの所有者を書き換えるためである。
 ci-deps-check:
 	docker run --rm --user root --entrypoint bash --volume "$(CURDIR):/src:ro" --env UV_FROZEN=1 \
 		"$(CI_CONTAINER_IMAGE)" -euo pipefail -c '\

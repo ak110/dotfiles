@@ -296,7 +296,7 @@ def _newest_for(specifiers: list[str], versions: list[str]) -> str:
 
 def ensure_tools_installed(mise_bin: Path, *, enabled_tools: tuple[str, ...] | None = None) -> bool:
     """miseは実行時のカレントディレクトリから設定ファイルを探索するため、chezmoi後処理のカレントディレクトリ（配布先ホー
-    ム）のままでは working tree の `mise.toml` が対象外になり、そこにだけ定義されたツールが恒久的に未導入のまま残る。
+    ム）のままでは作業ツリーの`mise.toml` が対象外になり、そこにだけ定義されたツールが恒久的に未導入のまま残る。
     lockedモードで失敗しても、ロックの書き戻しを招くためlockedを外した再実行はしない。
     pyfltr: allow-comment(外部制約)
     """

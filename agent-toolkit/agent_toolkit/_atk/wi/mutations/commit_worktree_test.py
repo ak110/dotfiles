@@ -54,9 +54,9 @@ def test_commit_transition_from_outside_worktree(
         assert f"state: {'adopted' if action == 'adopt' else 'rejected'}\n" in text
         short = git_repository.git_output(target, "rev-parse", "--short", oid)
         assert f"- 対応commit: {short}\n" in text
-        assert "- 対応コミット件名: 要求を反映する" in text
+        assert "- 対応commit件名: 要求を反映する" in text
         assert oid not in text
-        assert "- 対応コミット作成者日時:" not in text
+        assert "- 対応commit作成者日時:" not in text
         assert source.exists()
     else:
         assert captured.value.code == 2, output
@@ -97,7 +97,7 @@ def test_adopt_without_commit_records_commit_found_by_wi_trailer(
 
     assert captured.value.code == 0, capsys.readouterr()
     text = source.read_text(encoding="utf-8")
-    assert ("- 対応コミット件名: feat: 要求を反映する" in text) is trailer
+    assert ("- 対応commit件名: feat: 要求を反映する" in text) is trailer
     assert "adopted_at:" in text
     assert ("adopted_components:\n- ." in text) is trailer
     assert "state: processing\n" in other.read_text(encoding="utf-8")

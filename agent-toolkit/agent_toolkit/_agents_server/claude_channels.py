@@ -178,7 +178,7 @@ class _ContextUsageObserver:
             turn_seq = session.turn_seq
             try:
                 usage = await self._client.get_context_usage()
-            except Exception as exc:  # noqa: BLE001  # 補助情報の照会失敗は空で縮退し、デバッグに記録する
+            except Exception as exc:  # noqa: BLE001  # 補助情報の照会失敗は空で縮退し、debugログに記録する
                 _LOG.debug("context_usage_unavailable session_id=%s error=%s", session.session_id, exc)
                 usage = {}
             if revision != self._revision:

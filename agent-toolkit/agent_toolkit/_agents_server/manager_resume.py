@@ -230,7 +230,7 @@ class ManagerResume(responses.ManagerResponses):
                 if owns_recovery():
                     session.result_contract_recovery_consumed = False
                 raise
-            except Exception as exc:  # noqa: BLE001  # 回復入力の失敗をセッションのエラーへ記録する
+            except Exception as exc:  # noqa: BLE001  # 回復入力の失敗をセッションの`error`へ記録する
                 if not owns_recovery():
                     return
                 session.clear_hold()
@@ -361,7 +361,7 @@ class ManagerResume(responses.ManagerResponses):
                     if repair_message:
                         session.codex_self_message_repair_consumed = False
                     return
-            except Exception as exc:  # noqa: BLE001  # 失敗をセッションのエラーへ記録する
+            except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
                 session.clear_hold()
                 session.live_child_session_ids.clear()
                 session.status = "failed"
@@ -470,7 +470,7 @@ class ManagerResume(responses.ManagerResponses):
                     existing_session=session,
                     finish_on_init_error=False,
                 )
-            except BaseException as exc:  # noqa: BLE001  # 失敗・取り消しをセッションのエラーへ記録する
+            except BaseException as exc:  # noqa: BLE001  # 失敗・取り消しをセッションの`error`へ記録する
                 if isinstance(exc, payg_spending.Refused) and resume_waits.hold_after_payg_refusal(session, held, exc):
                     await self._notify_waiters()
                     return
@@ -576,7 +576,7 @@ class ManagerResume(responses.ManagerResponses):
         finalize_pending_result(session, touch=False, keep_resume_chain=True)
         try:
             await self._send_with_resources(session, prompt)
-        except Exception as exc:  # noqa: BLE001  # 失敗をセッションのエラーへ記録する
+        except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
             clear_overload_resume(session)
             session.status = pending_result["status"]
             session.agent_message = pending_result["agent_message"]
@@ -617,7 +617,7 @@ class ManagerResume(responses.ManagerResponses):
         finalize_pending_result(session, touch=False, keep_resume_chain=True)
         try:
             await self._send_with_resources(session, prompt)
-        except Exception as exc:  # noqa: BLE001  # 失敗をセッションのエラーへ記録する
+        except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
             clear_usage_limit_wait(session)
             session.status = pending_result["status"]
             session.agent_message = pending_result["agent_message"]

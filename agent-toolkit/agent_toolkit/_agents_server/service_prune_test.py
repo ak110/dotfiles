@@ -424,7 +424,7 @@ def test_unverifiable_registry_or_result_keeps_old_generation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, damage: str
 ) -> None:
     if damage == "denied" and os.geteuid() == 0:
-        pytest.skip("ルートはアクセス権に関係なく読める")
+        pytest.skip("rootユーザーはアクセス権に関係なく読める")
     directory = _area(tmp_path)
     process = _spawn(_IGNORE_TERM)
     try:

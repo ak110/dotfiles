@@ -163,4 +163,4 @@ euryaleでは作成の2分後に、動いていた21本のCodexのどれも`/etc
 grep -ls "^inotify .*ino:$(printf '%x' "$(stat -c %i /etc)") " $(pgrep -f 'codex.*app-server' | sed 's|.*|/proc/&/fdinfo/*|') /dev/null | cut -d/ -f3 | sort -u | wc -l
 ```
 
-ルート権限が要るため、`update-dotfiles`では作らない。
+`root`の権限が要るため、`update-dotfiles`では作らない。

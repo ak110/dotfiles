@@ -44,10 +44,22 @@ rules:
     pattern: /コンテナ(?!ー)/
   # 日本語に隣り合う英語の開発用語は、定着した片仮名で書く
   # （agent-basics/skills/writing-standards/SKILL.md「日本語の表記ルール」）。
-  # インラインコードの中（コマンド・値）は対象外である。フィールド名や値と同じ字で誤検出しやすい語
+  # インラインコードの中（コマンド・値）は対象外である（特権ユーザーは`root`と書く）。フィールド名や値と同じ字で誤検出しやすい語
   # （error・check・review・agent・patch・token・process・runなど）は足さない。
   - expected: コミット
     pattern: /(?<![A-Za-z0-9_.\/=-]|[A-Za-z0-9] )commit(?=[ぁ-んァ-ヶ一-龠])|(?<=[ぁ-んァ-ヶ一-龠])commit(?![A-Za-z0-9_.\/=-])/
+  - expected: ルート
+    pattern: /(?<![A-Za-z0-9_.\/=-]|[A-Za-z0-9] )root(?=[ぁ-んァ-ヶ一-龠])|(?<=[ぁ-んァ-ヶ一-龠])root(?![A-Za-z0-9_.\/=-])/
+  - expected: リリース
+    pattern: /(?<![A-Za-z0-9_.\/=-]|[A-Za-z0-9] )release(?=[ぁ-んァ-ヶ一-龠])|(?<=[ぁ-んァ-ヶ一-龠])release(?![A-Za-z0-9_.\/=-])/
+  - expected: エンジン
+    pattern: /(?<![A-Za-z0-9_.\/=-]|[A-Za-z0-9] )engine(?=[ぁ-んァ-ヶ一-龠])|(?<=[ぁ-んァ-ヶ一-龠])engine(?![A-Za-z0-9_.\/=-])/
+  - expected: インデックス
+    pattern: /(?<![A-Za-z0-9_.\/=-]|[A-Za-z0-9] )index(?=[ぁ-んァ-ヶ一-龠])|(?<=[ぁ-んァ-ヶ一-龠])index(?![A-Za-z0-9_.\/=-])/
+  - expected: ワークフロー
+    pattern: /(?<![A-Za-z0-9_.\/=-]|[A-Za-z0-9] )workflow(?=[ぁ-んァ-ヶ一-龠])|(?<=[ぁ-んァ-ヶ一-龠])workflow(?![A-Za-z0-9_.\/=-])/
+  - expected: ツリー
+    pattern: /(?<![A-Za-z0-9_.\/=-]|[A-Za-z0-9] )tree(?=[ぁ-んァ-ヶ一-龠])|(?<=[ぁ-んァ-ヶ一-龠])tree(?![A-Za-z0-9_.\/=-])/
   - expected: マージ
     pattern: /(?<![A-Za-z0-9_.\/=-]|[A-Za-z0-9] )merge(?=[ぁ-んァ-ヶ一-龠])|(?<=[ぁ-んァ-ヶ一-龠])merge(?![A-Za-z0-9_.\/=-])/
   - expected: プッシュ
