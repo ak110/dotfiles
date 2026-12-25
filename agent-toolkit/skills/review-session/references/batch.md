@@ -23,7 +23,10 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
    MCPは各期に`--only mcp --since <開始> --until <次期開始>`を使う。
    日時は時差付きで渡す。
    終了コードと保存先の出力を確かめ、欠測と0件を分けて比べる。
-   合わせて2回目合格率（`atk run-script review-second-round -- --since <開始日時> --until <終了日時> --release-date 2026-11-26 --draft-review --other-reviews`）を集計する。
+   合わせて、投入前・計画・読者別・画面・投稿前の各レビューの2回目合格率を集計する。
+   コマンドは`atk run-script review-second-round -- --since <開始日時> --until <終了日時> --release-date 2026-11-26 --draft-review --other-reviews`とする。
+   出力の`draft_review`と`other_reviews`を読む。
+   同じ出力にある実行レビューの率は週次のメタ分析で見るため、ここでは判定も報告もしない。
 3. オーケストレーターの会話が対象になくても、毎回「採用したAWIの不備の率」を集計する。
 
 ### 採用したAWIの不備の率
