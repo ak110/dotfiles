@@ -11,7 +11,7 @@ description: >
 
 # dotfilesの開発手順
 
-守る結果: 作業環境と検証を実環境から適切に分離し、必要な検査だけを無駄なく通して変更を壊さずに取り込み・公開する。
+守る結果: 作業環境と検証を実環境から適切に分離し、必要なチェックとテストだけを無駄なく通して変更を壊さずに取り込み・公開する。
 
 今の作業を下表で選び、操作の前に該当節を1件ずつ開く（既読の資料は再利用し、リリース運用は`release-dotfiles`、配布元と配布先の対応は`dotfiles-repo-layout`が扱う）。
 
@@ -29,12 +29,12 @@ description: >
 | 公開した変更でCIが失敗したか、反映したホストが止まった時の復旧 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」 |
 | Windowsでの更新全体の試行 | `.claude/skills/develop-dotfiles/references/worktree.md`「Windowsの更新を最後まで試す」 |
 | 依存更新、ホストの調査、commit、文書の語調 | 本書の該当節 |
-| 検査や試験の仕組みの不足を探す点検 | `docs/development/audit-records-agent-readiness.md`「8層の判定と観測した根拠：2026年12月24日」（前回の判定と再点検の手順） |
+| チェックや試験の仕組みの不足を探す点検 | `docs/development/audit-records-agent-readiness.md`「8層の判定と観測した根拠：2026年12月24日」（前回の判定と再点検の手順） |
 
 ## 検証で守ること
 
 コマンドと細目は上の表の資料にある。
-検査は、行う時で次の名前に分ける。
+チェックと検証は、行う時で次の名前に分ける。
 
 - **レビュー前チェック**: 初回の`実行レビュー`の前に通す`--review-static`。
 - **候補のCI**: 取り込みの前の枝か候補に対して動くCI。
@@ -48,12 +48,12 @@ description: >
   共通設定・`conftest.py`・依存を変えて全テストが対象になる時も、手元は代表の試験に絞る。
   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
 - 初回の`実行レビュー`の前に、未commitの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`の`レビュー前チェック`を実行し、成功記録をレビューへ渡す。
-  この検査は、別の検査や別のHEADの成功では代えられず、依頼文が`全体検証`をCIに任せていても省けない。
+  このチェックは、別のチェックや別のHEADの成功では代えられず、依頼文が`全体検証`をCIに任せていても省けない。
   レビュー指摘の修正や統合先の取り込みの後は、実行し直さず`atk lane submit`へ進む（pushの前に、`scripts/merge_queue_verify.py`が候補を確かめる）。
   Pythonか役割文書などを変えた候補は、CI全体の成功も待つ（条件は`scripts/ci_candidate.py`の`required_reasons`にある）。
   pushの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで実行し直す。
 - 公開担当は、pushの前に`公開前チェック`を実行する。
-  CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや`統合時の検証`の合格では代えられない。
+  CIのpyfltrがこのチェックを無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや`統合時の検証`の合格では代えられない。
   同じtreeでそのチェック自身が成功した記録があれば省ける。
   `function-hooks-types`は、記録にある版が今の`claude --version`とも同じ時に限る。
 
@@ -83,7 +83,7 @@ GitHub Actionsのハッシュピンだけなら `make update-actions` を使い�
 
 公式資料と提供元のIssueで判断できない挙動は、実体のバイナリを`rg`の固定文字列検索（件数）とエスケープした正規表現（前後の文）で調べ、出力はmanaged-tempへ保存してから読む。
 タイムアウトと該当なしを区別し、文字列テーブルとJavaScriptソースの双方の一致を取りこぼさないため、`-m`で制限せず全件を保存する。
-未記載設定の見落としを防ぐため、公式資料の欄一覧に載っていない事実だけではホストがその設定を読まない根拠にせず、機能がないと判断する前に本体の文字列を同じ方法で調べる（Antigravityは一覧外の`disable-model-invocation`を本体で読んでいた）。
+未記載設定を見逃さないよう、公式資料の欄一覧に載っていない事実だけではホストがその設定を読まない根拠にせず、機能がないと判断する前に本体の文字列を同じ方法で調べる（Antigravityは一覧外の`disable-model-invocation`を本体で読んでいた）。
 Antigravityの観測と再検証は`docs/development/audit-records-antigravity.md`「.claude/skills/develop-dotfiles/SKILL.md：ホスト本体のバイナリの検索：2026年12月8日」にある。
 結果は`agent-basics:bugfix/SKILL.md`「場面ごとの確かめ方」に沿って公式資料・Issueと合わせて判断する。
 
@@ -128,6 +128,6 @@ dotfilesの`develop`向けの新しいレーンは、取得した`origin/develop
 手元が先行している時は、未pushの取り込みを失わないよう戻さず、その先端から作る。
 CIの結果は待たず、失敗が分かっている時だけ、不具合を並行作業へ広げないよう通常の新規作業を保留する。
 既存のレーンは作り直さず独立した作業を続け、オーケストレーターは公開や復旧と結果確認を先に進める。
-壊れた変更の取り消しと復旧は、CIの失敗でも、反映したホストが止まった時でも、同じ節に従う（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」）。
+不具合のある変更の取り消しと復旧は、CIの失敗でも、反映したホストが止まった時でも、同じ節に従う（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」）。
 
 環境を作る前、変更した `atk` を起動する前、試行を回収する前に、作業場所に応じた準備と後始末を `.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」で確認する。

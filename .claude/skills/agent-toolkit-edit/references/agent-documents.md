@@ -11,7 +11,7 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 | 特定ホスト・分岐・書式例など条件付き仕様 | `<スキル名>/references/*.md` | `SKILL.md`の読込条件成立時 |
 | 委譲先の共通制約と役割別契約 | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:delegate/roles/<役割名>.{parent,subagent}.md` | 委譲起動時 |
 
-### 入口を届ける経路
+### 最初に読む規範を届ける方法
 
 - Claude Code・Codex・AntigravityのメインはSessionStart hookと圧縮後通知、OpenCodeは`instructions`設定が`agent-toolkit:atk-mode`の読込を案内する。
 - `agents_server`委譲先は起動の本文で`agent-toolkit:delegate/references/subagent.md`と`<役割名>.subagent.md`を受け取り、ホスト組み込み委譲先は依頼文の絶対パス指定で読む。

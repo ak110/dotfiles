@@ -88,7 +88,7 @@ commitの本文には、使う人の指定だったと書かれていないこ�
   代表的な差分の目安は、手元の静的チェックと単体テストの完了まで30秒、CIの作成から全必須ジョブの終了まで10分である（プロジェクトに基準値があればそれを使う）。
   CIの所要は`agent-basics:check-execution/SKILL.md`「読む出力」に従って測る。
   超える見込みの時は、律速工程と短縮策を記録する。
-  差分で試験を選ぶツールにはpyfltrやmutatorの`select-tests`があり、漏れの懸念がある時は通常の全件へ戻して、定期の全件の履歴を別に保つ。
+  差分で試験を選ぶツールにはpyfltrやmutatorの`select-tests`があり、選び残しの懸念がある時は通常の全件へ戻して、定期の全件の履歴を別に保つ。
 - 網羅範囲の継続管理: 画面・API等の母集団をソースから機械抽出できる場面ではCIで実テスト識別子と比べ、既存不足は件数ではなく項目単位で固定して新規欠落と解消済み残存を検出する（検出隠しの記述変更は行わず理由付き例外で管理する）。
 - private関数: 内部変更での偽失敗を防ぐため直接試験（外部結合を生まないRustの同一モジュール`#[cfg(test)]`は除く）より公開API経由の結合試験・引数での依存注入・再利用価値あるpublic化を先に比べ、他で検出力が不足する場面だけ内部結合を最小化した直接試験を選ぶ。
 - 簡潔さ: 外部ログ・hook入力・API応答の模倣は推測の手作りによる前提誤りを防ぐため実出力か公式スキーマから最小化してバージョンと出所を記録し、既存fixture・ヘルパーの入力構造を確かめてから足す。
@@ -102,5 +102,5 @@ Playwright Test v1系とPythonバインディングで画面結果を安定し�
 - 分離・flaky対策・構成: テスト間の順序依存をなくし（対象外ログインは`storageState`再利用、対象外外部通信はNetwork API代用）、Page Object Modelは保守便益が上回る場面だけ採りCIはシャーディングで分割する。
   CIではトレース採取用に`retries`（ローカル0）と`failOnFlakyTests`および`trace: 'on-first-retry'`を設定する。
 - Pythonとの違い: 対象ブラウザーは、Playwright Testでは`projects`設定、Pythonではランナーのブラウザー指定とfixtureで決まる。
-  pytest-playwrightの`--tracing=retain-on-failure`は標準fixtureだけに効き、自作の`browser.new_context()`では自分で失敗時に保存する。
+  pytest-playwrightの`--tracing=retain-on-failure`は標準fixtureだけに適用され、自作の`browser.new_context()`では自分で失敗時に保存する。
   トレースにはassertionの失敗理由が入らないため、ランナーの出力と対応付ける。

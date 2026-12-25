@@ -31,7 +31,7 @@ commit・workflow・ブランチ・起動元リポジトリが同じrunのうち
 実行一覧そのものを取得できなかったリポジトリのrunは、集計行にも `unknown_count` にも現れない。
 照会したリポジトリ、先行runを探すために期間の開始から前へ広げた日数（`lookback_days`）、取得できなかったリポジトリと理由は `cost-metrics-coverage` の `ci_runs`（`repositories`・`issues`）に示す。
 `--only ci` は進捗を標準エラーへ出し、標準出力の `cost-metrics-ci-period` に各期の初回失敗・初回未確定をまとめる。
-初回失敗の `run_url` は、同じ期の `cost-metrics-week.first_pass[].units[]` の `ci_failure_evidence` を読むための照合キーである。
+初回失敗の `run_url` は、同じ期の `cost-metrics-week.first_pass[].units[]` の `ci_failure_evidence` を引くための対応キーである。
 2期で照会した一覧の共通欠測は `cost-metrics-ci-comparison-coverage` に出す。
 一覧の取得に欠けがあるときは、初回失敗と初回未確定を別々に数える。
 要約の各件数は該当単位を観測していなければ `null`、観測していれば照会できた範囲の件数だけを示す。
@@ -56,7 +56,7 @@ MCPは下限を含み上限を含まないため、連続する2期の比較で�
 `input_errors` は入力不正の種類別件数（`unknown_tool`・`missing_required`・`type_mismatch`・`other`。種類を記録する前の行は数えない）、`calls_with_ignored_fields` は宣言外の引数をSDKが捨てた呼び出しの件数である。
 `start`が入力を拒否した呼び出しは、必須入力の欠落を`missing_required`、`label`の形式違反を`type_mismatch`、それ以外を`other`に数える（この区分より前の版はすべて`other`）ため、版をまたいで比べるときは種類の合計と入力エラー率で比べる。
 呼び出しは開始週に数える。
-所要は期間内の開始と終了を同じサーバー起動・呼び出しIDで照合できたものだけを、ミリ秒で集計する。
+所要は期間内の開始と終了を同じサーバー起動・呼び出しIDで結び付けられたものだけを、ミリ秒で集計する。
 終了だけが残った呼び出しは件数に加えない。
 開始だけが残った呼び出しは結果不明とし、記録の欠落数や対象期間より最古の記録が新しい場合は `cost-metrics-coverage` の `mcp_tool_calls` で区別する。
 `--only mcp` はMCPの計測行とそのカバレッジだけを返し、セッションや作業項目の記録を開かない。
@@ -94,7 +94,7 @@ JSONを1つ返し、永続状態を持たない。
 | 実行レビューの指摘とroundの消費 | `period --private-notes <作業ツリー>` | `wi_review_findings.py` |
 | セルフレビューの指摘と消費 | `period --self-reviews` | `wi_review_findings.py` |
 
-効率の点検の担当と監査役は、JSONの一部だけを読んで役割を見落とさないよう、`--table`の表を使う。
+効率の点検の担当と監査役は、JSONの一部だけを読んで一部の役割を読み残さないよう、`--table`の表を使う。
 次の値は、そのまま読むと誤る。
 
 - `lane-run`が止まって`exec`の担当が引き継いだWIと、1つのレーンに特定できない採用は`exec`に入るため、`exec`の1件あたりの額は低めに出る。

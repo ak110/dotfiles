@@ -25,7 +25,7 @@ description: >
 | 並行処理（画面の読み直しと操作の重なり、通知で捨てるキャッシュを含む）・非同期ジョブと再試行・構成要素とキャッシュ・常駐サービス・負荷制御・公開前の保護・実利用環境の評価・多段手順・MCPサーバー | `agent-basics:design-standards/references/runtime-services.md` |
 | 作る範囲、備える攻撃、見た目の方針で判断が変わるのに、その製品の方針がどこにも書かれていない | `agent-basics:writing-standards/references/document-types.md`「製品の方針の3つ組」 |
 | 基準データの所在、書込者、要る整合性 | `agent-basics:design-standards/references/runtime-services.md`「並行処理・排他制御の設計観点」、`agent-basics:design-standards/references/data-contracts.md`「状態と業務ルールの条件」 |
-| 確定を同期で返すか受付のみか、複数所有者の更新、メッセージ種別 | `agent-basics:design-standards/references/runtime-services.md`「応答と書込の保証」、`agent-basics:design-standards/references/data-contracts.md`「複数の所有者にまたがる更新」「部品を結ぶメッセージ」 |
+| 確定を同期で返すか受付のみか、複数所有者の更新、メッセージ種別 | `agent-basics:design-standards/references/runtime-services.md`「応答と書込の保証」、`agent-basics:design-standards/references/data-contracts.md`「複数の所有者にまたがる更新」「モジュールやサービスを結ぶメッセージ」 |
 | 重複実行、部分失敗・停止・更新失敗からの回復 | `agent-basics:design-standards/references/runtime-services.md`「非同期ジョブ・リトライ設計」「常駐サービス設計」、`agent-basics:design-standards/references/data-contracts.md`「配布物の点検」 |
 | 読取と書込の伸び、キャッシュと元データ負荷、性能 | `agent-basics:design-standards/references/runtime-services.md`「キャッシュ設計」「負荷制御と外部呼び出しの設計」、本書「設計案の予備選別」 |
 | 再配布せずに診断できるか、事象の世代・バージョン | `agent-basics:design-standards/references/runtime-services.md`「常駐サービス設計」「技術仕様と実利用環境の評価」 |
@@ -92,7 +92,7 @@ description: >
 - 足しがちな自作の機構は、独自ハッシュや転記OIDでの変更判定、未検証の「確認した」という申告の保存、計算できる値や本文の複製との比較、予定のない将来用のフラグ、推測による停止条件である。
   開発者がエラーから自分で直せる設定ミスへの専用フォールバックや、内部通信への不要なHMAC署名も同じである（外部契約や標準のCSRF・Cookie・Webhook署名は除く）。
   申告を使う機能では、申告が誤っている時とない時の結果も比べる。
-- 対策自身の失敗・誤判定・期限の誤った失効・既存経路との相互作用を、元の問題の最大の影響と比べる。
+- 対策自身の失敗・誤判定・期限の誤った失効・既存の処理の流れとの相互作用を、元の問題の最大の影響と比べる。
   制限を変える時は、プロダクトが発行するURL・案内文書・未ログインの遷移先から逆にたどって確かめる。
 - 保護の判定自身が失敗した時は、認可・セキュリティ・データ完全性を除いて主な成果を保つ側へ倒し、一般のエンドユーザーに複雑な復旧を負わせない。
 - ライフサイクルの点検は、外部から参照されるID・永続状態・実際に導入した状態遷移に限り、要件のない状態や画面は足さない。
@@ -171,7 +171,7 @@ hook固有条件は`agent-basics:agent-hook-design/SKILL.md`に従う。
 局所修正の積み重ねで章構成・責務・到達性が劣化する害を防ぐため、仕様・構成・責務・導線へ波及する変更では対象ファイル全体と関連成果物（複数WIは全適用後の最終状態）を次の7観点で評価し、劣化や要判断の観点だけを根拠付きで記録する（他は「劣化なし」1行にまとめる）。
 
 - (a)章構成（粒度・主題混在・順序）、(b)責務（設定項目を許す基準とSRPに沿った呼出側負担・比較契機の保持）、(c)所有者（定義元と全利用側）
-- (d)関連性（重複・波及・循環依存・無期限の新旧併存）、(e)到達性（起点から目的の規定・機能までの経路）、(f)分割と統合の比較（読む負担と変える負担）、(g)読む負担（たどる層数と保持状態数）
+- (d)関連性（重複・波及・循環依存・無期限の新旧併存）、(e)到達性（起点から目的の規定・機能までたどれるか）、(f)分割と統合の比較（読む負担と変える負担）、(g)読む負担（たどる層数と保持状態数）
 
 エージェント向け文書ではagent-document-standardsの基準も併用し、生成ファイルは定義元で直す。
 
