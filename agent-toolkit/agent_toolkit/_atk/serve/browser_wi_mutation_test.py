@@ -51,11 +51,16 @@ async def test_cancel_decision_keeps_the_work_item_and_restores_focus(
     detail = page.locator("#detail-dialog")
     await detail.locator("#detail-more").evaluate("node => node.open = true")
     start_decision = detail.locator(f"#{action}-button")
+    expect = playwright.async_api.expect
+    await expect(detail.locator("#decision-panel")).to_be_hidden()
     await start_decision.click()
+    await expect(detail.locator("#decision-heading")).to_have_text(label)
+    await expect(detail.locator("#decision-note")).to_be_focused()
+    for hidden in ("adopt", "reject", "hold", "edit", "delete", "user-comment"):
+        await expect(detail.locator(f"#{hidden}-button")).to_be_hidden()
     await detail.locator("#decision-note").fill("この内容を保存しない")
     await page.route(f"**/api/entries/{action}", lambda route: route.fulfill(status=403, json={"error": f"{label}できません"}))
     await detail.locator(f"#confirm-{action}-button").click()
-    expect = playwright.async_api.expect
     await expect(detail.locator("#detail-alert")).to_contain_text(f"{label}できません")
     await detail.get_by_role("button", name="キャンセル", exact=True).press("Enter")
     await expect(detail.locator("#detail-alert")).to_be_hidden()
@@ -317,6 +322,7 @@ async def _detail_conflict(harness: _BrowserHarness, mode_button: str | None, fi
     await playwright.async_api.expect(alert).to_contain_text(f"target.md{failure}")
     recovery = "コピーして退避してください。" if field == "#edit-content" else "書きかけの入力は残ります。"
     await playwright.async_api.expect(alert).to_contain_text(recovery)
+    await playwright.async_api.expect(page.locator(submit)).to_be_disabled()
     assert await page.locator(field).input_value() == user_input
     assert path.read_text(encoding="utf-8") == _FREE_FORM_UWI.replace("方針はどうするか？", "他プロセスが変えた質問")
 
@@ -711,3 +717,21 @@ async def test_answered_uwi_can_be_returned_to_waiting(browser_harness: _Browser
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     row = page.locator('.entry-select[data-key="previously-answered.md"]')
     await expect(row).to_have_attribute("data-unanswered-uwi", "true")
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_deletion_is_explained_in_the_confirmation(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    await page.route("**/api/entries/remove", lambda route: route.fulfill(status=500, json={"error": "削除処理に失敗しました"}))
+    await page.goto(browser_harness.base_url + "/?filename=awi.md")
+    detail = page.locator("#detail-dialog")
+    await detail.get_by_role("button", name="削除", exact=True).click()
+    dialog = page.get_by_role("dialog", name="削除の確認")
+    await dialog.get_by_role("button", name="削除する").click()
+    await expect(dialog.get_by_role("alert")).to_contain_text("削除処理に失敗しました")
+    await expect(dialog.locator("#delete-close-button")).to_be_focused()
+    await expect(detail.locator("#detail-alert")).to_be_hidden()
+    await expect(page.locator("#operation-notice")).to_be_hidden()
+    assert _entry_path(browser_harness.root, "awi.md").exists()

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from agent_toolkit._atk import config as toolkit_config
-from agent_toolkit._common import mcp_environment, plugin_environment
+from agent_toolkit._common import mcp_environment, plugin_environment, published_distribution
 
 from pytools._internal import claude_plugin_references, local_plugin_release, setup_atk_launcher
 from pytools._internal import codex_plugin_manifests as subject
@@ -901,7 +901,7 @@ def test_install_publishes_one_commit_while_another_process_merges(
     release = _release(manifest_root)
     for root in ("agent-toolkit", subject.CODEX_PLUGIN_ROOT_TARGET):
         assert {(release / root / source.name).read_text(encoding="utf-8") for source in sources} == {"旧"}
-    assert local_plugin_release.published_source(manifest_root) == commit
+    assert published_distribution.published_source(manifest_root) == commit
 
 
 @pytest.mark.windows

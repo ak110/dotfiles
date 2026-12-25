@@ -18,7 +18,6 @@ pyfltr: allow-comment(判断の理由)
 from __future__ import annotations
 
 import datetime
-import hashlib
 import json
 import os
 import pathlib
@@ -58,20 +57,16 @@ from agent_toolkit._common import (
     agents_db,
     agents_replacement,
     display_time,
-    plugin_environment,
     process_tree,
+    published_distribution,
     session_registry,
 )
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._common.service_code_identity import code_digest
 
 RESTARTED_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_RESTARTED"
-LOCAL_MARKETPLACE = ".local-plugin-marketplace"
-_MARKETPLACE_CATALOG = pathlib.Path(".claude-plugin") / "marketplace.json"
-_RELEASES = "releases"
 _ROOT = children.PLUGIN_ROOT
 _RESTART_LOCK_SECONDS = 30.0
 _TICK_SECONDS = 2.0
@@ -102,110 +97,17 @@ def root() -> pathlib.Path:
     return orchestrator_identity.supervisor_directory()
 
 
-def generation(plugin_root: pathlib.Path) -> str:
-    """hook・MCPの設定・画面の資産・スキルの資料も後任へ届けるため、試験と試験補助（`_testing/`）を除く全てのフ
-    ァイルを比べる。
-    版番号は含めない。
-    公開のたびに版だけが変わり内容が同じ配布物でも交代させていたため、`plugin.json`は`version`を除いて比べる。
-    pyfltr: allow-comment(判断の理由)
-    """
-    files = sorted(
-        path
-        for path in plugin_root.rglob("*")
-        if path.is_file()
-        and not path.name.endswith(_TEST_SUFFIXES)
-        and path.name != "conftest.py"
-        and "__pycache__" not in path.parts
-        and "_testing" not in path.parts
-    )
-    code = code_digest("", ((path.relative_to(plugin_root), _without_version(path)) for path in files))
-    lock = plugin_root / "scripts" / "launch.py.lock"
-    dependencies = hashlib.sha256(lock.read_bytes()).hexdigest()[:12] if lock.is_file() else "nolock"
-    return f"code-{code[:12]}+deps-{dependencies}"
-
-
-_TEST_SUFFIXES = ("_test.py", "_test.ts", ".test.ts", ".test.tsx")
-
-
-def _without_version(path: pathlib.Path) -> bytes:
-    content = path.read_bytes()
-    if path.name != "plugin.json":
-        return content
-    try:
-        manifest = json.loads(content)
-    except ValueError:
-        return content
-    if not isinstance(manifest, dict):
-        return content
-    manifest.pop("version", None)
-    return json.dumps(manifest, sort_keys=True, ensure_ascii=False).encode("utf-8")
-
-
-def published_root(running: pathlib.Path) -> pathlib.Path | None:
-    """`pytools/_internal/local_plugin_release.py`の`marketplace_plugin_root`と同じ読み方で、別パッケージなので
-    小さく持つ。 pyfltr: allow-comment(連動先)
-    """
-    parents = running.parents
-    if len(parents) > 2 and parents[1].name == _RELEASES and parents[2].name == LOCAL_MARKETPLACE:
-        marketplace = parents[2]
-    else:
-        marketplace = running.parent / LOCAL_MARKETPLACE
-    try:
-        catalog = json.loads((marketplace / _MARKETPLACE_CATALOG).read_text(encoding="utf-8"))
-        source = next(item["source"] for item in catalog["plugins"] if item["name"] == "agent-toolkit")
-        candidate = (marketplace / source).resolve()
-    except OSError, ValueError, KeyError, TypeError, StopIteration:
-        return None
-    return candidate if all(path.is_file() for path in _launch_files(candidate)) else None
-
-
-def _launch_files(plugin_root: pathlib.Path) -> list[pathlib.Path]:
-    names = ["scripts/launch.py", "agent_toolkit/atk.py", *(["scripts/atk.cmd"] if os.name == "nt" else [])]
-    return [plugin_root / name for name in names]
-
-
 def restart_target(running: pathlib.Path, current: str, *, launched_code: bool) -> pathlib.Path | None:
-    if not launched_code and (published := published_root(running)) is not None:
+    if not launched_code and (published := published_distribution.published_root(running)) is not None:
         if published == running:
             return None
         print(f"公開中の配布物が{published}に変わったため起動し直す（実行中は{running}）", flush=True)
         return published
-    latest = generation(running)
+    latest = published_distribution.generation(running)
     if latest == current:
         return None
     print(f"配布物の世代が{current}から{latest}へ変わったため起動し直す", flush=True)
     return running
-
-
-def restart_argv(plugin_root: pathlib.Path, arguments: list[str]) -> list[str]:
-    """起動器は依存環境のPythonへ`execve`するので、PIDも祖先も変わらない。
-    Windowsの`os.execv`は新しいプロセスを起こして今のプロセスを終えるため、親が残らず、通常のランチャーを使う。
-    pyfltr: allow-comment(外部制約)
-    """
-    script = plugin_root / "agent_toolkit" / "atk.py"
-    if os.name == "nt":
-        if plugin_environment.native_launcher() is None:
-            return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(plugin_root / "scripts" / "atk.cmd"), *arguments]
-        return plugin_environment.launch_tool_command(plugin_root, "--prepare-if-missing", str(script), *arguments)
-    launch = plugin_root / "scripts" / "launch.py"
-    return [str(plugin_environment.base_python()), str(launch), "--prepare-if-missing", str(script), *arguments]
-
-
-def release_inherited_locks(fd_directory: pathlib.Path = pathlib.Path("/proc/self/fd")) -> None:
-    """起動し直し先の起動器は新しい世代の環境のロックを取り直すので、古い環境のロックを持ち越すと、起動し直しのたびに記
-    述子が増え、古い環境を回収できなくなる。 pyfltr: allow-comment(判断の理由)
-    """
-    try:
-        entries = list(fd_directory.iterdir())
-    except OSError:
-        return
-    for entry in entries:
-        try:
-            descriptor = int(entry.name)
-            if descriptor > 2 and os.readlink(entry).endswith(".usage-lock"):
-                os.set_inheritable(descriptor, False)
-        except ValueError, OSError:
-            continue
 
 
 def _is_orchestrator(arguments: supervisor_records.LaunchArguments) -> TypeGuard[supervisor_records.OrchestratorArguments]:
@@ -516,9 +418,9 @@ def _number(value: object) -> float | None:
 
 
 def run(*, launched_code: bool = False) -> int:
-    if not launched_code and (published := published_root(_ROOT)) is not None and published != _ROOT:
+    if not launched_code and (published := published_distribution.published_root(_ROOT)) is not None and published != _ROOT:
         print(f"公開中の配布物{published}で起動し直す（起動したコードは{_ROOT}）", flush=True)
-        _execv(restart_argv(published, sys.argv[1:]))
+        published_distribution.restart(published, sys.argv[1:])
     directory = root()
     directory.mkdir(parents=True, exist_ok=True)
     lock = FileLock(directory / "run.lock")
@@ -542,13 +444,8 @@ def run(*, launched_code: bool = False) -> int:
         lock.release()
     if target is not None:
         os.environ[RESTARTED_ENV] = "1"
-        _execv(restart_argv(target, sys.argv[1:]))
+        published_distribution.restart(target, sys.argv[1:])
     return code
-
-
-def _execv(argv: list[str]) -> None:
-    release_inherited_locks()
-    os.execv(argv[0], argv)
 
 
 class _Loop:
@@ -583,7 +480,7 @@ class _Loop:
         for name in ("SIGTERM", "SIGINT"):
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), self._signal)
-        current = generation(_ROOT)
+        current = published_distribution.generation(_ROOT)
         print(f"スーパーバイザーを起動した（{current}、コード {_ROOT}、記録 {self.directory}）", flush=True)
         from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 

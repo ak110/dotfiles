@@ -1,8 +1,10 @@
 import asyncio
+import base64
 import contextlib
 import dataclasses
 import json
 import logging
+import pathlib
 import re
 import secrets
 import subprocess
@@ -221,8 +223,15 @@ async def _terminate(proc: asyncio.subprocess.Process) -> None:
             await asyncio.shield(proc.wait())
 
 
+_HELPER_LOCATION = base64.b64encode(pathlib.Path(__file__).with_name("helper_location.py").read_bytes()).decode("ascii")
+
+
 def remote_bootstrap(helper_name: str) -> str:
-    """クオートはPOSIXシェル/cmd.exe共通のダブルクォートのみを使うため本文にダブルクォートを含めず、`$`・`%`・`<`・`>`・
+    """接続先の作業ツリーは更新とレーンの取り込みで常駐の稼働中に変わるため、`helper_location.py`が公開中の配布物のヘル
+    パーを選び、なければ作業ツリーのものを選ぶ。
+    接続先の版に頼らずに選べるよう、`helper_location.py`の本文を接続元から送る。
+    稼働中の配布物は、片付けの判定（`pytools/_internal/claude_plugin_references.py`）が作業ディレクトリで見分ける。
+    クオートはPOSIXシェル/cmd.exe共通のダブルクォートのみを使うため本文にダブルクォートを含めず、`$`・`%`・`<`・`>`・
     `|`・`&`・`^`はPOSIXシェル/cmd.exe双方で意味を持つため本文に含めない。
     Windowsはロケールを指定しない場合にUTF-8とは限らないため、ヘルパー本体の読み込みと標準入出力はエンコーデ
     ィングを明示する。
@@ -233,11 +242,11 @@ def remote_bootstrap(helper_name: str) -> str:
     本体の絶対パスを`__file__`へ束縛し、通常のスクリプト実行と同じ属性を与える。 pyfltr: allow-comment(外部制約)
     """
     return (
-        "import os, pathlib, sys; "
+        "import base64, os, sys; "
         "sys.stdout.reconfigure(encoding='utf-8', newline=chr(10)); "
         "sys.stdin.reconfigure(encoding='utf-8'); "
-        "p = pathlib.Path(os.path.expanduser('~')) / "
-        f"'dotfiles/agent-toolkit/scripts/{helper_name}'; "
+        f"exec(base64.b64decode('{_HELPER_LOCATION}')); "
+        f"p = helper_path(os.path.expanduser('~'), '{helper_name}'); "
         "__file__ = str(p); "
         "exec(compile(p.read_text(encoding='utf-8'), str(p), 'exec'))"
     )

@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.serve.agent_routes import AgentListing
+from agent_toolkit._common import published_distribution
 from agent_toolkit._testing.atk_support import _isolate_agent_and_managed_temp_environment
 
 __all__ = ["_isolate_agent_and_managed_temp_environment"]
@@ -45,7 +46,7 @@ class TestServeParser:
         serve.__dict__["run"] = run
         monkeypatch.setitem(sys.modules, "agent_toolkit._atk.serve.cli", serve)
         with pytest.raises(SystemExit) as error:
-            atk.main(["serve", "--host", "127.0.0.2", "--port", "28766"], home=tmp_path)
+            atk.main(["serve", "--launched-code", "--host", "127.0.0.2", "--port", "28766"], home=tmp_path)
         assert error.value.code == 0
         assert calls == [
             {
@@ -55,6 +56,24 @@ class TestServeParser:
                 "agent_listing": atk.serve_agent_listing,
             }
         ]
+
+    def test_returns_the_exit_code_of_the_distribution_it_moved_to(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        target = tmp_path / "release"
+        moved: list[tuple[pathlib.Path, list[str]]] = []
+
+        def restart(root: pathlib.Path, arguments: list[str]) -> int:
+            moved.append((root, arguments))
+            return 7
+
+        monkeypatch.setattr(published_distribution, "serving_root", lambda _launched: target)
+        monkeypatch.setattr(published_distribution, "restart_in_foreground", restart)
+        monkeypatch.setattr(sys, "argv", ["atk.py", "serve", "--port", "28766"])
+        with pytest.raises(SystemExit) as error:
+            atk.main(["serve", "--port", "28766"], home=tmp_path)
+        assert error.value.code == 7
+        assert moved == [(target, ["serve", "--port", "28766"])]
 
     def test_non_serve_import_does_not_load_serve_dependencies(self) -> None:
         script_dir = pathlib.Path(atk.__file__).resolve().parent

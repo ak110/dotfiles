@@ -17,6 +17,7 @@
       "state": "状態領域のprocess-loop/supervisor/（run.lock、runner.json、state.json、stop.json、stopped.json）",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/loop/runner.py",
+        "agent-toolkit/agent_toolkit/_common/published_distribution.py",
         "agent-toolkit/agent_toolkit/_atk/loop/children.py",
         "agent-toolkit/agent_toolkit/_atk/loop/commands.py",
         "agent-toolkit/agent_toolkit/_atk/loop/sessions.py",

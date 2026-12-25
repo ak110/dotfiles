@@ -157,7 +157,7 @@ def _manual_browser_main(argv: list[str]) -> int:
         marker.touch()
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(cli, "_weekly_loop", _wait_without_host_weekly_work)
-            atk.main(["serve", "--host", "127.0.0.1", "--port", str(args.port)])
+            atk.main(["serve", "--launched-code", "--host", "127.0.0.1", "--port", str(args.port)])
         return 0
     plans = root / "plans"
     _seed_manual_browser(root, plans, root)
