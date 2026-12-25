@@ -2,7 +2,7 @@
 name: verify
 user-invocable: false
 description: >
-  dotfilesの`atk`のCLI（WIキュー、計画の保存と取得、設定）を、実ユーザーのデータから隔離した環境で実プロセスとして起動・操作し、
+  dotfilesの`atk`のCLI（WIキュー、レビューの記録の保存と取得、設定）を、実ユーザーのデータから隔離した環境で実プロセスとして起動・操作し、
   証拠を取って後始末する手順と機能一覧。
   `atk`のCLIの挙動（`agent-toolkit/agent_toolkit/_atk/`など）を変えた後、commit前に変えた機能を実際に動かして確かめる時に使う。
   CLIを使わないhook・MCP・画面の確認は、既存の隔離手順へ案内する。
@@ -122,7 +122,7 @@ CLI以外を確かめる場合は、次の表のうち該当する手段で、�
 
 | 機能 | 隔離した代表操作と期待結果 |
 | --- | --- |
-| CLI | 以下のWI・計画・設定を操作し、結果と保存先を比べる |
+| CLI | 以下のWI・レビューの記録・設定を操作し、結果と保存先を比べる |
 | `atk status` | `agent-toolkit/agent_toolkit/_agents_server/progress_status_test.py` と、runnerの担当の判定を確かめる `progress_agents_test.py` の公開コマンドの試験を使う。試験内で隔離キューと2つの登録先を作り、対象別件数、既定のローカル読取と対象絞り込みを確かめる |
 | `atk serve` | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
 | hook | `<sandbox> run <S> hook env AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START=false uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py agent_toolkit/hook.py rules_context_codex < <S>/work/hook-input.json`で隔離したSessionStart入力を渡し、終了0と通知JSONを確かめる |
@@ -198,27 +198,28 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 4. `<sandbox> run <S> detached atk wi attachments <WI名>`の一覧から`check.txt`が消える。
    「操作」の手順6で同期し、`<sandbox> run <S> history git -C <S>/notes-remote.git log --stat`で追加と削除の両方が履歴に残ることを確かめる。
 
-### 処理対象WI一覧の作成・保存・取得
+### レビュー指摘管理表の保存と取得
 
 作業先は`<S>/home/.claude/plans`とする。
 
-1. `<S>/work/list-source.md`にfrontmatterとH1だけの原稿を置く。
-   frontmatterは`launch_route: implement`、`target_repo: <S>/private-notes`、`related_wis: []`とし、`<S>`を隔離領域の絶対パスに替える。
-   次のコマンドで作成する。
+1. `<S>/work/location.txt`と`<S>/work/issue.txt`に合成した箇所と指摘を書き、次のコマンドで表を作る。
+   `<表>`は`<S>/home/.claude/plans/ci-0123456.exec-review.tsv`とする。
 
    ```sh
-   <sandbox> run <S> list-create atk run-script wi-processing-list-create -- --name 19-1030_verify-sample --main-source <S>/work/list-source.md --work-dir <S>/private-notes
+   <sandbox> run <S> table-add atk review-table add <表> --round=1 --track=exec-review --location-file=<S>/work/location.txt --issue-file=<S>/work/issue.txt
    ```
 
-   出力された絶対パスを`<一覧>`とする。
-   内容を比べるため、一覧のコピーを`<S>/work/list-original.md`に置く。
-2. `<sandbox> run <S> list-commit atk wi-processing-lists commit <一覧>`を実行する。
-   `成功:`の行に保存先`<年>/<月>/19-1030_verify-sample.md`が出る。
-   作業先の一覧は回収される。
-3. `<sandbox> run <S> list-checkout atk wi-processing-lists checkout <年>/<月>/19-1030_verify-sample.md`を実行する。
+   内容を比べるため、表のコピーを`<S>/work/table-original.tsv`に置く。
+2. `<sandbox> run <S> table-list atk wi-processing-lists list`の出力に、`<表>`と更新時刻の行がある。
+3. `<sandbox> run <S> table-commit atk wi-processing-lists commit <表>`を実行する。
+   `成功:`の行に保存先`ci/ci-0123456.exec-review.tsv`が出る。
+   作業先の表は回収される。
+4. `<sandbox> run <S> table-checkout atk wi-processing-lists checkout ci/ci-0123456.exec-review.tsv`を実行する。
    `成功:`の行に取得先の絶対パスが出る。
-   `<sandbox> run <S> list-diff diff -- <S>/work/list-original.md <取得先>`は出力なしで終了コード0になる。
-4. `<sandbox> run <S> list-remote-log git -C <S>/notes-remote.git log --stat -1`の出力で、`plans/<年>/<月>/19-1030_verify-sample.md`を足している。
+   `<sandbox> run <S> table-diff diff -- <S>/work/table-original.tsv <取得先>`は出力なしで終了コード0になる。
+5. `<sandbox> run <S> table-remote-log git -C <S>/notes-remote.git log --stat -1`の出力で、`plans/ci/ci-0123456.exec-review.tsv`を足している。
+
+以前の版が作った処理対象WI一覧（`<日>-<名称>.md`）も、手順3と4の操作で保存・取得できる。
 
 ### 設定の取得と変更
 

@@ -4,7 +4,6 @@ import subprocess
 import pytest
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
-from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._testing import git_repository
 
 
@@ -27,5 +26,5 @@ _LEGACY_UWI = "---\ntarget_repo: github.com/example/repo\nquestion_type: free-fo
 
 
 def _init_legacy_repo(root: pathlib.Path, entries: dict[str, str]) -> None:
-    git_repository.init_repository(root, files={".gitignore": f"{_file_lock.PLAN_LOCK_IGNORE_PATTERN}\n", **entries})
+    git_repository.init_repository(root, files=entries)
     git_repository.commit_all(root, "init")

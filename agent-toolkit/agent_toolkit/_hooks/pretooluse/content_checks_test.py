@@ -17,23 +17,15 @@ def _writing_ready_env(tmp_path: pathlib.Path, session_id: str) -> dict[str, str
     return _plan_file_state_env(tmp_path)
 
 
-@pytest.mark.parametrize("suffix", [".py", ".md"])
-def test_trailing_tool_boundary_tags_warn(
-    suffix: str,
-    tmp_path: pathlib.Path,
-) -> None:
-    if suffix == ".md":
-        target = tmp_path / ".claude/plans/example.md"
-        target.parent.mkdir(parents=True)
-    else:
-        target = tmp_path / "example.py"
+def test_trailing_tool_boundary_tags_warn(tmp_path: pathlib.Path) -> None:
+    target = tmp_path / "example.py"
     result = _run(
         {
             "tool_name": "Write",
             "tool_input": {"file_path": str(target), "content": "本文\n</content>\n</invoke>\n"},
-            "session_id": f"boundary-{suffix}",
+            "session_id": "boundary-python",
         },
-        env_overrides={**_writing_ready_env(tmp_path, f"boundary-{suffix}"), "HOME": str(tmp_path)},
+        env_overrides={**_writing_ready_env(tmp_path, "boundary-python"), "HOME": str(tmp_path)},
     )
     assert result.returncode == 0
     assert "ツール境界タグ" in result.stdout
