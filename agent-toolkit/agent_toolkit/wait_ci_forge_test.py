@@ -84,6 +84,88 @@ class TestResolveForge:
                 f"{expected}.{'com' if expected == 'github' else 'example.com'}/owner/repo",
             )
 
+    @pytest.mark.parametrize(
+        ("repository", "gh", "glab", "expected"),
+        [
+            pytest.param("http://192.0.2.7:8080/group/repo", "", "192.0.2.7:8080: {}", "gitlab", id="glab-http-port"),
+            pytest.param("ssh://git@192.0.2.7:2222/group/repo.git", "", "192.0.2.7: {token: x}", "gitlab", id="glab-ssh"),
+            pytest.param("https://code.example.com/o/r", "code.example.com: {user: x}", "", "github", id="gh"),
+            pytest.param("https://code.example.com/o/r", "", "gitlab.com: {}", None, id="other-host"),
+            pytest.param("https://code.example.com/o/r", "code.example.com: {}", "code.example.com: {}", None, id="both"),
+            pytest.param("https://code.example.com/o/r", "code.example.com: {}", "[secret", None, id="unreadable"),
+        ],
+    )
+    def test_auto_uses_hosts_registered_in_forge_clis(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repository: str, gh: str, glab: str, expected: str | None
+    ) -> None:
+        _register_hosts(tmp_path, monkeypatch, gh, glab)
+        if expected is None:
+            with pytest.raises(wait_ci.RunListError, match="判別できない") as raised:
+                _resolve_forge("auto", repository)
+            assert "secret" not in str(raised.value)
+        else:
+            assert _resolve_forge("auto", repository) == (expected, repository)
+
+    def test_auto_follows_the_registered_address_of_an_ssh_or_short_repository(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _register_hosts(tmp_path, monkeypatch, "", "192.0.2.7:8080: {ssh_host: ssh.example.com}")
+        location = ("gitlab", "192.0.2.7:8080/group/repo")
+        assert _resolve_forge("auto", "git@ssh.example.com:group/repo.git") == location
+        assert _resolve_forge("auto", "ssh://git@192.0.2.7:2222/group/repo.git") == location
+        _git_repository_support.init_repository(tmp_path / "repo")
+        _git_repository_support.run_git(tmp_path / "repo", "remote", "add", "origin", "ssh://git@192.0.2.7:2222/group/repo.git")
+        assert _resolve_forge("auto", "group/repo", cwd=tmp_path / "repo") == location
+
+    @pytest.mark.parametrize("short", [False, True], ids=["url", "owner-repo"])
+    @pytest.mark.parametrize(
+        ("gh", "glab", "push_url"),
+        [
+            pytest.param("", "192.0.2.7:8080: {}", "ssh://git@192.0.2.7:2222/group/repo.git", id="glab-port-ssh"),
+            pytest.param("", "192.0.2.7:8080: {}", "git@192.0.2.7:group/repo.git", id="glab-port-scp"),
+            pytest.param(
+                "", "192.0.2.7:8080: {ssh_host: ssh.example.com}", "git@ssh.example.com:group/repo.git", id="glab-ssh"
+            ),
+            pytest.param("code.example.com: {}", "", "ssh://git@code.example.com:2222/group/repo.git", id="gh-port-ssh"),
+            pytest.param("code.example.com: {}", "", "git@code.example.com:group/repo.git", id="gh-scp"),
+        ],
+    )
+    def test_the_push_target_is_matched_through_the_registration(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, gh: str, glab: str, push_url: str, short: bool
+    ) -> None:
+        _register_hosts(tmp_path, monkeypatch, gh, glab)
+        repo = _git_repository_support.init_repository(tmp_path / "repo")
+        _git_repository_support.run_git(repo, "remote", "add", "origin", push_url)
+        monkeypatch.chdir(repo)
+        forge, location = _resolve_forge("auto", "group/repo" if short else push_url)
+        assert wait_ci_forge.matches_local_push_target(forge, location, 30)
+        for other in (
+            push_url.replace("group/repo", "group/other"),
+            "ssh://git@203.0.113.9:2222/group/repo.git",
+            "http://192.0.2.7:9090/group/repo",
+        ):
+            _git_repository_support.run_git(repo, "remote", "set-url", "--push", "origin", other)
+            assert not wait_ci_forge.matches_local_push_target(forge, location, 30), other
+
+    def test_the_push_target_is_not_matched_when_registrations_are_ambiguous(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _register_hosts(tmp_path, monkeypatch, "", "{'192.0.2.7:8080': {}, '192.0.2.7:9090': {}}")
+        repo = _git_repository_support.init_repository(tmp_path / "repo")
+        _git_repository_support.run_git(repo, "remote", "add", "origin", "ssh://git@192.0.2.7:2222/group/repo.git")
+        monkeypatch.chdir(repo)
+        assert not wait_ci_forge.matches_local_push_target("gitlab", "192.0.2.7:8080/group/repo", 30)
+
+
+def _register_hosts(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, gh: str, glab: str) -> None:
+    for name, variable, file, text in (
+        ("gh", "GH_CONFIG_DIR", "hosts.yml", gh),
+        ("glab", "GLAB_CONFIG_DIR", "config.yml", f"hosts:\n    {glab}\n"),
+    ):
+        (directory / name).mkdir()
+        (directory / name / file).write_text(text, encoding="utf-8")
+        monkeypatch.setenv(variable, str(directory / name))
+
 
 class TestNormalizeGitlabPipeline:
     def test_success_maps_to_completed_success(self) -> None:
