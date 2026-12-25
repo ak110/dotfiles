@@ -14,6 +14,7 @@ from agent_toolkit._atk.serve import process_loop_status, retained
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_app,
     _browser_fixture,
     _fetch_json,
@@ -224,13 +225,11 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await expect(report).to_contain_text("Windowsでの検証")
 
 
-@pytest.mark.parametrize("width", (1280, 390, 320))
 @pytest.mark.asyncio(loop_scope="session")
 async def test_publisher_guidance_is_left_to_the_cli(
     browser: playwright.async_api.Browser,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    width: int,
 ) -> None:
     from agent_toolkit._atk import config_settings, publisher, publisher_gate  # noqa: PLC0415
     from agent_toolkit._atk.loop import publisher_status, snapshot  # noqa: PLC0415
@@ -247,50 +246,51 @@ async def test_publisher_guidance_is_left_to_the_cli(
     (guidance,) = publisher_status.notices(lambda: snapshot.scan_entries(tmp_path))
     assert f"publisher {owner} 停止" in guidance and "取り込み待ち 1件" in guidance
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.set_viewport_size({"width": width, "height": 900})
-        await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await playwright.async_api.expect(page.locator("#process-loop-status")).to_contain_text("稼働中")
-        overview = page.locator("#process-loop-overview")
-        await playwright.async_api.expect(overview).to_contain_text("まだ報告はありません。")
-        assert "publisher" not in await page.locator("#process-loop-app").inner_text()
-        _, status = await _fetch_json(page, "/api/process-loop/status")
-        assert "publisher_notices" not in status
+        for width in (1280, 390, 320):
+            async with _at_viewport(page, width, 900):
+                await page.goto(f"http://127.0.0.1:{port}/process-loop")
+                await playwright.async_api.expect(page.locator("#process-loop-status")).to_contain_text("稼働中")
+                overview = page.locator("#process-loop-overview")
+                await playwright.async_api.expect(overview).to_contain_text("まだ報告はありません。")
+                assert "publisher" not in await page.locator("#process-loop-app").inner_text()
+                _, status = await _fetch_json(page, "/api/process-loop/status")
+                assert "publisher_notices" not in status
 
 
 @pytest.mark.cpu_limit(1.5, reason="概要・ログ・指示の空の表示を実ブラウザーで描き、寸法と色を比べる")
-@pytest.mark.parametrize("width", [390, 1280])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_empty_tabs_look_the_same(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     (tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "state.json").unlink()
-    measured = {}
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.set_viewport_size({"width": width, "height": 900})
-        await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        for tab, text in (
-            ("overview", "まだ報告はありません。"),
-            ("log", "オーケストレーターの発話はまだありません。"),
-            ("directives", "登録されている指示はありません。"),
-        ):
-            await page.locator(f"#process-loop-{tab}-button").click()
-            empty = page.get_by_text(text, exact=True)
-            await playwright.async_api.expect(empty).to_be_visible()
-            measured[tab] = await empty.evaluate(
-                """element => {
-                  const style = getComputedStyle(element);
-                  const box = element.getBoundingClientRect();
-                  const panel = element.closest('.ui-panel').getBoundingClientRect();
-                  return {
-                    text: [style.color, style.fontSize, style.lineHeight, box.left],
-                    place: [box.top - panel.top, panel.top, panel.height - box.height],
-                  };
-                }"""
-            )
-    assert measured["overview"] == measured["log"], measured
-    # 指示の空の文は面の見出しの下に置くため、上端と面の高さはそろわない。 pyfltr: allow-comment(判断の理由)
-    assert measured["overview"]["text"] == measured["directives"]["text"], measured
+        for width in [390, 1280]:
+            async with _at_viewport(page, width, 900):
+                await page.goto(f"http://127.0.0.1:{port}/process-loop")
+                measured = {}
+                for tab, text in (
+                    ("overview", "まだ報告はありません。"),
+                    ("log", "オーケストレーターの発話はまだありません。"),
+                    ("directives", "登録されている指示はありません。"),
+                ):
+                    await page.locator(f"#process-loop-{tab}-button").click()
+                    empty = page.get_by_text(text, exact=True)
+                    await playwright.async_api.expect(empty).to_be_visible()
+                    measured[tab] = await empty.evaluate(
+                        """element => {
+                          const style = getComputedStyle(element);
+                          const box = element.getBoundingClientRect();
+                          const panel = element.closest('.ui-panel').getBoundingClientRect();
+                          return {
+                            text: [style.color, style.fontSize, style.lineHeight, box.left],
+                            place: [box.top - panel.top, panel.top, panel.height - box.height],
+                          };
+                        }"""
+                    )
+                assert measured["overview"] == measured["log"], measured
+                # 指示の空の文は面の見出しの下に置くため、上端と面の高さはそろわない。 pyfltr: allow-comment(判断の理由)
+                assert measured["overview"]["text"] == measured["directives"]["text"], measured
 
 
 def _repository(name: str, counts: tuple[int, int, int], used: int = 0, stopped: int = 0) -> dict[str, object]:
@@ -365,40 +365,40 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
             await expect(page.locator("#process-loop-repositories-body > tr")).to_have_count(len(restored))
 
 
-@pytest.mark.parametrize(("width", "height"), ((1280, 800), (320, 640), (320, 200)))
 @pytest.mark.asyncio(loop_scope="session")
 async def test_status_is_limited_to_the_running_states_and_leaves_room_for_the_body(
     browser: playwright.async_api.Browser,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    width: int,
-    height: int,
 ) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     summary = "未割当2件、レーンに割り当て済み3件。レーン 使用中2/上限3（担当が動作中1・担当停止1）"
     rows = [{"name": f"github.com/example/project-{i}", "summary": summary} for i in range(8)]
     monkeypatch.setattr(repository_counts, "repositories", lambda *_args: rows)
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.set_viewport_size({"width": width, "height": height})
-        await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        status = page.locator("#process-loop-status")
-        expect = playwright.async_api.expect
-        await expect(_summary_value(status, "オーケストレーター")).not_to_have_text("取得中…")
-        summary_list = status.locator("#process-loop-status-summary")
-        await expect(summary_list.locator("dt")).to_have_text(["スーパーバイザー", "オーケストレーター"])
-        assert await summary_list.evaluate("el => el.scrollHeight <= el.clientHeight")
-        if height > 200:
-            box = await status.bounding_box()
-            assert box is not None and box["height"] <= 160
-        body = page.locator(".process-loop-body")
-        await body.scroll_into_view_if_needed()
-        await expect(body).to_be_in_viewport()
-        assert await body.evaluate("el => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)")
-        await page.locator("#process-loop-intervene-button").click()
-        submit = page.locator("#process-loop-tell-submit")
-        await expect(submit).to_be_enabled()
-        await submit.focus()
-        await submit.scroll_into_view_if_needed()
-        await expect(submit).to_be_in_viewport(ratio=0.99)
-        overflow = await page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
-        assert overflow <= 0
+        for width, height in ((1280, 800), (320, 640), (320, 200)):
+            async with _at_viewport(page, width, height):
+                await page.goto(f"http://127.0.0.1:{port}/process-loop")
+                status = page.locator("#process-loop-status")
+                expect = playwright.async_api.expect
+                await expect(_summary_value(status, "オーケストレーター")).not_to_have_text("取得中…")
+                summary_list = status.locator("#process-loop-status-summary")
+                await expect(summary_list.locator("dt")).to_have_text(["スーパーバイザー", "オーケストレーター"])
+                assert await summary_list.evaluate("el => el.scrollHeight <= el.clientHeight")
+                if height > 200:
+                    box = await status.bounding_box()
+                    assert box is not None and box["height"] <= 160
+                body = page.locator(".process-loop-body")
+                await body.scroll_into_view_if_needed()
+                await expect(body).to_be_in_viewport()
+                assert await body.evaluate("el => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)")
+                await page.locator("#process-loop-intervene-button").click()
+                submit = page.locator("#process-loop-tell-submit")
+                await expect(submit).to_be_enabled()
+                await submit.focus()
+                await submit.scroll_into_view_if_needed()
+                await expect(submit).to_be_in_viewport(ratio=0.99)
+                overflow = await page.evaluate(
+                    "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+                )
+                assert overflow <= 0

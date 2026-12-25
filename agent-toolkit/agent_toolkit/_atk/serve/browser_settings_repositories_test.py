@@ -16,6 +16,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _open_filters,
 )
@@ -29,13 +30,12 @@ def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
 
 
-@pytest.mark.parametrize("width", (1280, 390))
 @pytest.mark.cpu_limit(
     1.5, reason="設定画面とワークアイテム画面の両方で、リポジトリの並びと削除の操作を実ブラウザーで確かめる。"
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_is_set_apart(
-    screen_harness: _ScreenHarness, width: int
+    screen_harness: _ScreenHarness,
 ) -> None:
     registered = (
         ("github.com/m-owner/repo", "b-name"),
@@ -53,71 +53,72 @@ async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_
         )
     page = screen_harness.page
     expect = playwright.async_api.expect
-    await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(screen_harness.base_url + "/settings")
-    categories = page.get_by_role("navigation", name="設定の分類")
-    picker = categories.get_by_label("分類", exact=True)
-    await expect(categories).to_be_visible()
-    if await picker.is_visible():
-        await picker.select_option("repos")
-    else:
-        await categories.get_by_role("button", name="リポジトリ", exact=True).click()
-    rows = page.locator("#settings-content details[data-repository]")
-    await expect(rows).to_have_count(3)
-    assert await rows.evaluate_all("rows => rows.map(row => row.dataset.repository)") == by_url
-    await expect(rows.locator(":scope > summary .settings-row-label")).to_have_text(["repo", "b-name", "a-name"])
-    await expect(rows.locator(":scope > summary")).to_have_text(["repo", "b-name", "a-name"])
-    named = page.locator('[data-repository="github.com/m-owner/repo"]')
-    await expect(named.locator(".settings-repository-url")).to_be_hidden()
-    search = page.locator("#settings-search")
-    for needle in ("m-owner", "b-name"):
-        await search.fill(needle)
-        await expect(rows.filter(visible=True)).to_have_count(1)
-        await expect(named).to_be_visible()
-    await search.fill("")
+    for width in (1280, 390):
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/settings")
+            categories = page.get_by_role("navigation", name="設定の分類")
+            picker = categories.get_by_label("分類", exact=True)
+            await expect(categories).to_be_visible()
+            if await picker.is_visible():
+                await picker.select_option("repos")
+            else:
+                await categories.get_by_role("button", name="リポジトリ", exact=True).click()
+            rows = page.locator("#settings-content details[data-repository]")
+            await expect(rows).to_have_count(3)
+            assert await rows.evaluate_all("rows => rows.map(row => row.dataset.repository)") == by_url
+            await expect(rows.locator(":scope > summary .settings-row-label")).to_have_text(["repo", "b-name", "a-name"])
+            await expect(rows.locator(":scope > summary")).to_have_text(["repo", "b-name", "a-name"])
+            named = page.locator('[data-repository="github.com/m-owner/repo"]')
+            await expect(named.locator(".settings-repository-url")).to_be_hidden()
+            search = page.locator("#settings-search")
+            for needle in ("m-owner", "b-name"):
+                await search.fill(needle)
+                await expect(rows.filter(visible=True)).to_have_count(1)
+                await expect(named).to_be_visible()
+            await search.fill("")
 
-    await _open_setting(named)
-    await expect(named.locator(".settings-repository-url")).to_have_text("github.com/m-owner/repo")
-    await expect(named.locator(".settings-repository-url")).to_be_visible()
-    await expect(named.get_by_label("short_name", exact=True)).to_have_value("b-name")
-    remove = named.get_by_role("button", name="登録を削除", exact=True)
-    save = named.get_by_role("button", name="保存", exact=True)
-    boxes = await named.locator(".settings-item-form > .form-actions").evaluate(
-        """footer => {
-          const box = node => node.getBoundingClientRect();
-          const remove = [...footer.querySelectorAll("button")].find(node => node.textContent === "登録を削除");
-          const save = footer.querySelector('button[type="submit"]');
-          return {footer: box(footer).left, remove: box(remove).left, removeRight: box(remove).right,
-            removeBottom: box(remove).bottom, save: box(save).left, saveTop: box(save).top};
-        }"""
-    )
-    assert abs(boxes["remove"] - boxes["footer"]) <= 1, boxes
-    assert boxes["save"] - boxes["removeRight"] >= width / 6 or boxes["removeBottom"] <= boxes["saveTop"], boxes
-    await expect(remove).to_have_class(re.compile(r"\bbutton-danger\b"))
-    await expect(save).to_have_class(re.compile(r"\bbutton-primary\b"))
-    await remove.scroll_into_view_if_needed()
-    await _screenshot(page, f"settings-repositories-{width}")
-    await remove.click()
-    confirmation = page.get_by_role("dialog", name="登録の削除の確認")
-    await expect(confirmation).to_contain_text("github.com/m-owner/repoの登録を削除しますか？")
-    await expect(confirmation.get_by_role("button", name="キャンセル")).to_be_focused()
-    await _screenshot(page, f"settings-repositories-confirm-{width}")
-    await page.keyboard.press("Escape")
-    await expect(confirmation).to_be_hidden()
-    await expect(remove).to_be_focused()
-    await expect(rows).to_have_count(3)
+            await _open_setting(named)
+            await expect(named.locator(".settings-repository-url")).to_have_text("github.com/m-owner/repo")
+            await expect(named.locator(".settings-repository-url")).to_be_visible()
+            await expect(named.get_by_label("short_name", exact=True)).to_have_value("b-name")
+            remove = named.get_by_role("button", name="登録を削除", exact=True)
+            save = named.get_by_role("button", name="保存", exact=True)
+            boxes = await named.locator(".settings-item-form > .form-actions").evaluate(
+                """footer => {
+                  const box = node => node.getBoundingClientRect();
+                  const remove = [...footer.querySelectorAll("button")].find(node => node.textContent === "登録を削除");
+                  const save = footer.querySelector('button[type="submit"]');
+                  return {footer: box(footer).left, remove: box(remove).left, removeRight: box(remove).right,
+                    removeBottom: box(remove).bottom, save: box(save).left, saveTop: box(save).top};
+                }"""
+            )
+            assert abs(boxes["remove"] - boxes["footer"]) <= 1, boxes
+            assert boxes["save"] - boxes["removeRight"] >= width / 6 or boxes["removeBottom"] <= boxes["saveTop"], boxes
+            await expect(remove).to_have_class(re.compile(r"\bbutton-danger\b"))
+            await expect(save).to_have_class(re.compile(r"\bbutton-primary\b"))
+            await remove.scroll_into_view_if_needed()
+            await _screenshot(page, f"settings-repositories-{width}")
+            await remove.click()
+            confirmation = page.get_by_role("dialog", name="登録の削除の確認")
+            await expect(confirmation).to_contain_text("github.com/m-owner/repoの登録を削除しますか？")
+            await expect(confirmation.get_by_role("button", name="キャンセル")).to_be_focused()
+            await _screenshot(page, f"settings-repositories-confirm-{width}")
+            await page.keyboard.press("Escape")
+            await expect(confirmation).to_be_hidden()
+            await expect(remove).to_be_focused()
+            await expect(rows).to_have_count(3)
 
-    await page.goto(screen_harness.base_url + "/")
-    await _open_filters(page)
-    options = page.locator("#target-filter option:not([value=''])")
-    for repo in by_url:
-        await expect(page.locator(f'#target-filter option[value="{repo}"]')).to_have_count(1)
-    values = await options.evaluate_all("options => options.map(option => option.value)")
-    assert values == sorted(values) and [value for value in values if value in by_url] == by_url, values
-    await page.locator("#create-button").click()
-    created = page.locator("#create-dialog #create-target option:not([value=''])")
-    await expect(created).to_have_count(3)
-    assert await created.evaluate_all("options => options.map(option => option.value)") == by_url
+            await page.goto(screen_harness.base_url + "/")
+            await _open_filters(page)
+            options = page.locator("#target-filter option:not([value=''])")
+            for repo in by_url:
+                await expect(page.locator(f'#target-filter option[value="{repo}"]')).to_have_count(1)
+            values = await options.evaluate_all("options => options.map(option => option.value)")
+            assert values == sorted(values) and [value for value in values if value in by_url] == by_url, values
+            await page.locator("#create-button").click()
+            created = page.locator("#create-dialog #create-target option:not([value=''])")
+            await expect(created).to_have_count(3)
+            assert await created.evaluate_all("options => options.map(option => option.value)") == by_url
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -331,33 +332,33 @@ async def test_repository_corrects_local_path_while_a_legacy_reader_is_in_use(
     assert (notes / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8") == shared
 
 
-@pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_long_repository_url_is_shown_only_when_opened(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = "github.com/example/" + "very-long-repository-name-" * 12
     _remotes(tmp_path, monkeypatch, ())
     config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
     await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/settings")
-    categories = page.get_by_role("navigation", name="設定の分類")
-    picker = categories.get_by_label("分類", exact=True)
-    await playwright.async_api.expect(categories).to_be_visible()
-    if await picker.is_visible():
-        await picker.select_option("repos")
-    else:
-        await categories.get_by_role("button", name="リポジトリ", exact=True).click()
-    summary = page.locator(f'[data-repository="{repo}"] > summary')
-    short = repo.split("/")[-1]
-    await playwright.async_api.expect(summary).to_have_text(short)
-    await summary.click()
-    url = page.locator(f'[data-repository="{repo}"] .settings-repository-url')
-    await playwright.async_api.expect(url).to_have_text(repo)
-    assert await url.evaluate("url => url.scrollWidth <= url.clientWidth")
-    await _screenshot(page, f"settings-long-repository-{width}")
+    for width in [1280, 390]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/settings")
+            categories = page.get_by_role("navigation", name="設定の分類")
+            picker = categories.get_by_label("分類", exact=True)
+            await playwright.async_api.expect(categories).to_be_visible()
+            if await picker.is_visible():
+                await picker.select_option("repos")
+            else:
+                await categories.get_by_role("button", name="リポジトリ", exact=True).click()
+            summary = page.locator(f'[data-repository="{repo}"] > summary')
+            short = repo.split("/")[-1]
+            await playwright.async_api.expect(summary).to_have_text(short)
+            await summary.click()
+            url = page.locator(f'[data-repository="{repo}"] .settings-repository-url')
+            await playwright.async_api.expect(url).to_have_text(repo)
+            assert await url.evaluate("url => url.scrollWidth <= url.clientWidth")
+            await _screenshot(page, f"settings-long-repository-{width}")
 
 
 @pytest.mark.parametrize("width", (1280, 390))

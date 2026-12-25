@@ -13,7 +13,10 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+    _at_viewport,
+    _browser_fixture,
+)
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
@@ -56,31 +59,31 @@ def _record_scoped_claude_limits(monkeypatch: pytest.MonkeyPatch, *, now: int | 
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
 
 
-@pytest.mark.parametrize("width", [1280, 390])
-async def test_quota_rows_sit_under_their_target(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
-) -> None:
+async def test_quota_rows_sit_under_their_target(screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch) -> None:
     _record_scoped_claude_limits(monkeypatch)
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
     await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    expect = playwright.async_api.expect
-    groups = page.locator("#usage-content .metric-quota-group")
-    await expect(groups).to_have_count(2)
-    await expect(groups.locator("> h4")).to_have_text(["全体", "Fable"])
-    await expect(groups.first).to_be_visible()
-    whole, scoped = await groups.evaluate_all(_GROUP_BOXES)
-    for boxes in (whole, scoped):
-        heading, *rows = boxes
-        assert rows, boxes
-        assert all(row["left"] > heading["left"] + 4 for row in rows), boxes
-        assert len({round(row["left"]) for row in rows}) == 1, boxes
-    inner = whole[2]["top"] - whole[1]["bottom"]
-    between = scoped[0]["top"] - whole[-1]["bottom"]
-    assert between > inner, (inner, between)
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        await page.locator("#usage-content").screenshot(path=pathlib.Path(directory) / f"usage-quota-groups-{width}.png")
+    for width in [1280, 390]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/usage")
+            expect = playwright.async_api.expect
+            groups = page.locator("#usage-content .metric-quota-group")
+            await expect(groups).to_have_count(2)
+            await expect(groups.locator("> h4")).to_have_text(["全体", "Fable"])
+            await expect(groups.first).to_be_visible()
+            whole, scoped = await groups.evaluate_all(_GROUP_BOXES)
+            for boxes in (whole, scoped):
+                heading, *rows = boxes
+                assert rows, boxes
+                assert all(row["left"] > heading["left"] + 4 for row in rows), boxes
+                assert len({round(row["left"]) for row in rows}) == 1, boxes
+            inner = whole[2]["top"] - whole[1]["bottom"]
+            between = scoped[0]["top"] - whole[-1]["bottom"]
+            assert between > inner, (inner, between)
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.locator("#usage-content").screenshot(
+                    path=pathlib.Path(directory) / f"usage-quota-groups-{width}.png"
+                )
 
 
 async def test_same_usage_redraw_keeps_metric_section_node(
@@ -111,9 +114,8 @@ async def test_same_usage_redraw_keeps_metric_section_node(
     assert kept is True
 
 
-@pytest.mark.parametrize("width", [1280, 390])
 async def test_antigravity_five_hour_keeps_an_unknown_reset_row(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = int(time.time())
     buckets = [
@@ -126,22 +128,23 @@ async def test_antigravity_five_hour_keeps_an_unknown_reset_row(
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: buckets)
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
     await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    expect = playwright.async_api.expect
-    card = page.get_by_role("region", name="Antigravity", exact=True)
-    gemini = card.get_by_role("group", name="Gemini Models")
-    weekly = gemini.locator("article.metric-row").filter(has=page.get_by_role("heading", name="週", exact=True))
-    short = gemini.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間", exact=True))
-    await expect(weekly.get_by_text("次回リセット", exact=True)).to_be_visible()
-    await expect(short.get_by_text("次回リセット", exact=True)).to_be_visible()
-    await expect(short.locator(".metric-details dd")).to_have_text("不明")
-    expired = card.get_by_role("group", name="Claude Models").locator("article.metric-row")
-    await expect(expired.locator(".metric-details dd")).to_have_text("不明")
-    positions = await gemini.locator("article.metric-row .metric-details dt").evaluate_all(
-        "nodes => nodes.map(node => node.getBoundingClientRect().left)"
-    )
-    assert len(positions) == 2 and positions[0] > 0 and positions[0] == positions[1], positions
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        await card.screenshot(path=pathlib.Path(directory) / f"usage-antigravity-reset-{width}.png")
+    for width in [1280, 390]:
+        async with _at_viewport(page, width, 900):
+            await page.goto(screen_harness.base_url + "/usage")
+            expect = playwright.async_api.expect
+            card = page.get_by_role("region", name="Antigravity", exact=True)
+            gemini = card.get_by_role("group", name="Gemini Models")
+            weekly = gemini.locator("article.metric-row").filter(has=page.get_by_role("heading", name="週", exact=True))
+            short = gemini.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間", exact=True))
+            await expect(weekly.get_by_text("次回リセット", exact=True)).to_be_visible()
+            await expect(short.get_by_text("次回リセット", exact=True)).to_be_visible()
+            await expect(short.locator(".metric-details dd")).to_have_text("不明")
+            expired = card.get_by_role("group", name="Claude Models").locator("article.metric-row")
+            await expect(expired.locator(".metric-details dd")).to_have_text("不明")
+            positions = await gemini.locator("article.metric-row .metric-details dt").evaluate_all(
+                "nodes => nodes.map(node => node.getBoundingClientRect().left)"
+            )
+            assert len(positions) == 2 and positions[0] > 0 and positions[0] == positions[1], positions
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await card.screenshot(path=pathlib.Path(directory) / f"usage-antigravity-reset-{width}.png")

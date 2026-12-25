@@ -8,6 +8,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _wait_connected,
@@ -27,8 +28,7 @@ pytestmark = [
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [1366, 390])
-async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness: _BrowserHarness, width: int) -> None:
+async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     path = _entry_path(browser_harness.root, "awi.md")
     title = "コメントの配置と本文の読みやすさを確認する項目"
@@ -38,49 +38,51 @@ async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness
         + "隔離した作業項目の本文。\n\n" * 30,
         encoding="utf-8",
     )
-    await page.set_viewport_size({"width": width, "height": 760})
-    await page.goto(browser_harness.base_url + "/")
-    await page.locator('.entry-select[data-key="awi.md"]').click()
-    detail = page.get_by_role("dialog", name="awi.md inbox", exact=True)
-    heading = detail.get_by_role("heading", name="awi.md inbox", exact=True)
-    expect = playwright.async_api.expect
-    await expect(heading).to_have_count(1)
-    await expect(detail.get_by_role("heading", name=title, exact=True)).to_be_visible()
-    await expect(detail.get_by_role("heading", name="本文", exact=True)).to_have_count(0)
-    await expect(detail.get_by_role("heading", name="本来の節", exact=True)).to_be_in_viewport()
-    edges = await detail.evaluate(
-        """dialog => ["#detail-content", "#detail-metadata"].map(selector => {
-          const node = dialog.querySelector(selector), box = node.getBoundingClientRect(), style = getComputedStyle(node);
-          return [box.left + parseFloat(style.paddingLeft), box.right - parseFloat(style.paddingRight)];
-        })"""
-    )
-    assert edges[0] == pytest.approx(edges[1], abs=1)
-    more = detail.locator("#detail-more")
-    if width == 390:
-        await more.locator("summary").click()
-    await detail.get_by_role("button", name="ユーザーコメント", exact=True).click()
-    comment = detail.get_by_role("textbox", name="ユーザーコメント")
-    save = detail.get_by_role("button", name="コメントを保存")
-    await expect(heading.locator("#detail-filename")).to_be_in_viewport()
-    await expect(comment).to_be_focused()
-    await expect(save).to_be_in_viewport()
-    input_box = await comment.bounding_box()
-    save_box = await save.bounding_box()
-    assert input_box is not None and save_box is not None
-    assert input_box["y"] + input_box["height"] <= save_box["y"]
-    assert input_box["x"] + input_box["width"] == pytest.approx(save_box["x"] + save_box["width"], abs=1)
-    await comment.fill("未保存のコメント")
     await page.route(
         "**/api/entries/user-comment",
         lambda route: route.fulfill(status=403, json={"error": "コメントを保存できません"}),
     )
-    await save.click()
-    await expect(detail.locator("#detail-alert")).to_contain_text("コメントを保存できません")
-    await detail.get_by_role("button", name="キャンセル").click()
-    await expect(comment).to_be_hidden()
-    await expect(detail.locator("#detail-alert")).to_be_hidden()
-    await expect(detail.get_by_role("button", name="ユーザーコメント", exact=True)).to_be_focused()
-    assert "未保存のコメント" not in path.read_text(encoding="utf-8")
+    for width in [1366, 390]:
+        async with _at_viewport(page, width, 760):
+            await page.goto(browser_harness.base_url + "/")
+            await page.locator('.entry-select[data-key="awi.md"]').click()
+            detail = page.get_by_role("dialog", name="awi.md inbox", exact=True)
+            heading = detail.get_by_role("heading", name="awi.md inbox", exact=True)
+            expect = playwright.async_api.expect
+            await expect(heading).to_have_count(1)
+            await expect(detail.get_by_role("heading", name=title, exact=True)).to_be_visible()
+            await expect(detail.get_by_role("heading", name="本文", exact=True)).to_have_count(0)
+            await expect(detail.get_by_role("heading", name="本来の節", exact=True)).to_be_in_viewport()
+            edges = await detail.evaluate(
+                """dialog => ["#detail-content", "#detail-metadata"].map(selector => {
+                  const node = dialog.querySelector(selector);
+                  const box = node.getBoundingClientRect(), style = getComputedStyle(node);
+                  return [box.left + parseFloat(style.paddingLeft), box.right - parseFloat(style.paddingRight)];
+                })"""
+            )
+            assert edges[0] == pytest.approx(edges[1], abs=1)
+            more = detail.locator("#detail-more")
+            if width == 390:
+                await more.locator("summary").click()
+            await detail.get_by_role("button", name="ユーザーコメント", exact=True).click()
+            comment = detail.get_by_role("textbox", name="ユーザーコメント")
+            save = detail.get_by_role("button", name="コメントを保存")
+            await expect(heading.locator("#detail-filename")).to_be_in_viewport()
+            await expect(comment).to_be_focused()
+            await expect(save).to_be_in_viewport()
+            input_box = await comment.bounding_box()
+            save_box = await save.bounding_box()
+            assert input_box is not None and save_box is not None
+            assert input_box["y"] + input_box["height"] <= save_box["y"]
+            assert input_box["x"] + input_box["width"] == pytest.approx(save_box["x"] + save_box["width"], abs=1)
+            await comment.fill("未保存のコメント")
+            await save.click()
+            await expect(detail.locator("#detail-alert")).to_contain_text("コメントを保存できません")
+            await detail.get_by_role("button", name="キャンセル").click()
+            await expect(comment).to_be_hidden()
+            await expect(detail.locator("#detail-alert")).to_be_hidden()
+            await expect(detail.get_by_role("button", name="ユーザーコメント", exact=True)).to_be_focused()
+            assert "未保存のコメント" not in path.read_text(encoding="utf-8")
 
 
 @pytest.mark.asyncio(loop_scope="session")

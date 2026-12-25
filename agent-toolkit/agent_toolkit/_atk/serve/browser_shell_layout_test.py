@@ -9,6 +9,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _open_filters,
 )
@@ -55,36 +56,37 @@ async def test_navigation_preserves_filters_and_screen_styles(screen_harness: _S
     assert await page.locator("#sessions-filter").input_value() == "セッション条件"
 
 
-@pytest.mark.parametrize("width", [1366, 390, 320])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_plan_search_scope_keyboard_and_pointer(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_plan_search_scope_keyboard_and_pointer(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 700})
-    await page.goto(screen_harness.base_url + "/wi-processing-lists")
-    search = page.get_by_role("searchbox", name="処理対象WI一覧を検索")
-    tooltip = page.locator("#screen-plans").get_by_role("tooltip", include_hidden=True)
-    expect = playwright.async_api.expect
+    for width in [1366, 390, 320]:
+        async with _at_viewport(page, width, 700):
+            await page.mouse.move(0, 0)
+            await page.goto(screen_harness.base_url + "/wi-processing-lists")
+            search = page.get_by_role("searchbox", name="処理対象WI一覧を検索")
+            tooltip = page.locator("#screen-plans").get_by_role("tooltip", include_hidden=True)
+            expect = playwright.async_api.expect
 
-    await expect(tooltip).to_be_hidden()
-    await search.focus()
-    await expect(tooltip).to_be_visible()
-    await search.fill("初回")
-    await expect(tooltip).to_be_hidden()
-    await page.keyboard.press("Escape")
-    await expect(search).to_have_value("")
-    await expect(tooltip).to_be_visible()
-    await page.keyboard.press("Escape")
-    await expect(tooltip).to_be_hidden()
-    await expect(search).to_be_focused()
-    await expect(search).to_have_accessible_description("ファイル名・ホスト・本文")
+            await expect(tooltip).to_be_hidden()
+            await search.focus()
+            await expect(tooltip).to_be_visible()
+            await search.fill("初回")
+            await expect(tooltip).to_be_hidden()
+            await page.keyboard.press("Escape")
+            await expect(search).to_have_value("")
+            await expect(tooltip).to_be_visible()
+            await page.keyboard.press("Escape")
+            await expect(tooltip).to_be_hidden()
+            await expect(search).to_be_focused()
+            await expect(search).to_have_accessible_description("ファイル名・ホスト・本文")
 
-    await page.keyboard.press("Tab")
-    await search.hover()
-    await expect(tooltip).to_be_visible()
-    await tooltip.hover()
-    await expect(tooltip).to_be_visible()
-    await page.keyboard.press("Escape")
-    await expect(tooltip).to_be_hidden()
+            await page.keyboard.press("Tab")
+            await search.hover()
+            await expect(tooltip).to_be_visible()
+            await tooltip.hover()
+            await expect(tooltip).to_be_visible()
+            await page.keyboard.press("Escape")
+            await expect(tooltip).to_be_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -247,51 +249,55 @@ async def test_plan_and_session_panes_share_the_768px_boundary(screen_harness: _
         assert await page.locator("#sessions-menu-btn").is_visible() is mobile
 
 
-@pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [320, 768, 769, 900, 1000, 1280])
-async def test_plan_toolbar_keeps_actions_in_view_while_scrolling(screen_harness: _ScreenHarness, width: int) -> None:
-    page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 800})
-    screen_harness.plan_path.write_text("# 先頭\n\n" + "計画の段落\n\n" * 100 + "最後の段落\n", encoding="utf-8")
-    await page.goto(screen_harness.base_url + "/plans")
-    main = page.locator("#screen-plans main")
+async def _check_plan_toolbar(
+    main: playwright.async_api.Locator, controls: list[playwright.async_api.Locator], width: int
+) -> float:
     toolbar = main.locator(".reading-toolbar")
-    first = toolbar.get_by_role("button", name="先頭へ", exact=True)
-    last = toolbar.get_by_role("button", name="末尾へ", exact=True)
-    controls = [toolbar.locator(f"#{name}") for name in ("copy-btn", "copy-path-btn")]
-    if width <= 768:
-        await page.locator("#files .file").first.click()
-    controls.extend((first, last))
-    expect = playwright.async_api.expect
-    await expect(last).to_be_enabled()
-    await expect(controls[0]).to_be_enabled()
-    await expect(controls[1]).to_be_enabled()
+    pane = await main.bounding_box()
+    toolbar_box = await toolbar.bounding_box()
+    assert pane is not None and toolbar_box is not None
+    assert await toolbar.evaluate("element => getComputedStyle(element).position") == "sticky"
+    rows = []
+    for control in controls:
+        box = await control.bounding_box()
+        assert box is not None, control
+        assert pane["x"] <= box["x"] and box["x"] + box["width"] <= pane["x"] + pane["width"], (control, box, pane)
+        assert toolbar_box["y"] <= box["y"] < box["y"] + box["height"] <= min(toolbar_box["y"] + toolbar_box["height"], 800)
+        rows.append(box["y"])
+    if width == 1280:
+        assert max(rows) - min(rows) <= 1, rows
+    return toolbar_box["y"]
 
-    async def check_toolbar() -> float:
-        pane = await main.bounding_box()
-        toolbar_box = await toolbar.bounding_box()
-        assert pane is not None and toolbar_box is not None
-        assert await toolbar.evaluate("element => getComputedStyle(element).position") == "sticky"
-        rows = []
-        for control in controls:
-            box = await control.bounding_box()
-            assert box is not None, control
-            assert pane["x"] <= box["x"] and box["x"] + box["width"] <= pane["x"] + pane["width"], (control, box, pane)
-            assert toolbar_box["y"] <= box["y"] < box["y"] + box["height"] <= min(toolbar_box["y"] + toolbar_box["height"], 800)
-            rows.append(box["y"])
-        if width == 1280:
-            assert max(rows) - min(rows) <= 1, rows
-        return toolbar_box["y"]
 
-    await check_toolbar()
-    await last.click()
-    await expect(main.get_by_text("最後の段落")).to_be_in_viewport()
-    await expect(main.locator("#plan-title")).not_to_be_in_viewport()
-    pane_box = await main.bounding_box()
-    assert pane_box is not None
-    assert await check_toolbar() == pytest.approx(pane_box["y"], abs=1)
-    await first.click()
-    assert await main.evaluate("element => element.scrollTop") == 0
+@pytest.mark.asyncio(loop_scope="session")
+async def test_plan_toolbar_keeps_actions_in_view_while_scrolling(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 先頭\n\n" + "計画の段落\n\n" * 100 + "最後の段落\n", encoding="utf-8")
+    for width in [320, 768, 769, 900, 1000, 1280]:
+        async with _at_viewport(page, width, 800):
+            await page.goto(screen_harness.base_url + "/plans")
+            main = page.locator("#screen-plans main")
+            toolbar = main.locator(".reading-toolbar")
+            first = toolbar.get_by_role("button", name="先頭へ", exact=True)
+            last = toolbar.get_by_role("button", name="末尾へ", exact=True)
+            controls = [toolbar.locator(f"#{name}") for name in ("copy-btn", "copy-path-btn")]
+            if width <= 768:
+                await page.locator("#files .file").first.click()
+            controls.extend((first, last))
+            expect = playwright.async_api.expect
+            await expect(last).to_be_enabled()
+            await expect(controls[0]).to_be_enabled()
+            await expect(controls[1]).to_be_enabled()
+
+            await _check_plan_toolbar(main, controls, width)
+            await last.click()
+            await expect(main.get_by_text("最後の段落")).to_be_in_viewport()
+            await expect(main.locator("#plan-title")).not_to_be_in_viewport()
+            pane_box = await main.bounding_box()
+            assert pane_box is not None
+            assert await _check_plan_toolbar(main, controls, width) == pytest.approx(pane_box["y"], abs=1)
+            await first.click()
+            assert await main.evaluate("element => element.scrollTop") == 0
 
 
 @pytest.mark.asyncio(loop_scope="session")

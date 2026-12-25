@@ -112,6 +112,11 @@ def _uses_browser(item: pytest.Item) -> bool:
     return "browser" in getattr(item, "keywords", ()) or "browser_evidence_root" in getattr(item, "fixturenames", ())
 
 
+def _body_succeeded(item: pytest.Item) -> bool:
+    report = item.stash.get(_BROWSER_REPORTS, {}).get("call")
+    return report is not None and not report.failed
+
+
 def finish(item: pytest.Item, tracker_failure: pytest.TestReport | None) -> None:
     if _uses_browser(item):
         reports = item.stash.get(_BROWSER_REPORTS, {})
@@ -192,28 +197,34 @@ async def recorded(
             close = context.close
             index = len(contexts)
 
+            async def save_evidence(errors: dict[str, str]) -> None:
+                images = []
+                for number, page in enumerate(context.pages):
+                    with contextlib.suppress(playwright.async_api.Error, TimeoutError):
+                        images.append(await asyncio.wait_for(page.evaluate(_IMAGE_STATE_SCRIPT), 30))
+                    png = f"{index}-{number}.png"
+                    try:
+                        await page.screenshot(path=evidence / png)
+                    except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
+                        errors[png] = str(error)
+                (evidence / f"{index}-requests.json").write_text(
+                    json.dumps({"served": list(_SERVED_REQUESTS), "pages": images}, ensure_ascii=False, indent=1),
+                    encoding="utf-8",
+                )
+                trace = f"{index}-trace.zip"
+                try:
+                    await context.tracing.stop(path=evidence / trace)
+                except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
+                    errors[trace] = str(error)
+                    request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
+
             async def close_with_evidence(**options: Any) -> None:
                 errors = request.node.stash.setdefault(_BROWSER_SAVE_ERRORS, {})
                 try:
-                    images = []
-                    for number, page in enumerate(context.pages):
-                        with contextlib.suppress(playwright.async_api.Error, TimeoutError):
-                            images.append(await asyncio.wait_for(page.evaluate(_IMAGE_STATE_SCRIPT), 30))
-                        png = f"{index}-{number}.png"
-                        try:
-                            await page.screenshot(path=evidence / png)
-                        except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
-                            errors[png] = str(error)
-                    (evidence / f"{index}-requests.json").write_text(
-                        json.dumps({"served": list(_SERVED_REQUESTS), "pages": images}, ensure_ascii=False, indent=1),
-                        encoding="utf-8",
-                    )
-                    trace = f"{index}-trace.zip"
-                    try:
-                        await context.tracing.stop(path=evidence / trace)
-                    except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
-                        errors[trace] = str(error)
-                        request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
+                    if _body_succeeded(request.node):
+                        await context.tracing.stop()
+                    else:
+                        await save_evidence(errors)
                 except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、終了を続ける
                     errors["PNG"] = str(error)
                     request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
