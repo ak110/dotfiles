@@ -34,7 +34,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 5秒後に終了1を返す背景Bashの直後に12秒待つ前景Bashを重ねると、通知は新規のユーザー入力ではなく、実行中のターンの`queued_command`添付（`origin.kind`は`task-notification`）として記録され、背景Bashの失敗を後続の`Stop`で記録できた。
 ユーザーが手で移す操作とCode ModeのREPL内での発火時点は対象外。
 
-再検証では上の2回を実行し、`hooks.jsonl`と`jobs.jsonl`の時刻をケースごとに比べ、応答の`backgroundTaskId`と通知のタスクID、通知の`tool_use_id`・`status`・`output_file`を照合する。
+再検証では上の2回を実行し、`hooks.jsonl`と`jobs.jsonl`の時刻をケースごとに比べ、応答の`backgroundTaskId`と通知のタスクID、通知の`tool_use_id`・`status`・`output_file`が一致するかを確かめる。
 別ターンの配送は、明示指定のJSONで引数を`timeout-case`に置き換えてBashを追加で起動せずにターンを終え、通知の`prompt_id`と`transcript_path`の記録のユーザー行の`promptId`が一致することを確かめる。
 実行中の配送と失敗記録は、`AGENT_TOOLKIT_STORAGE_ROOT`に空の専用ディレクトリを指定して観測する（`XDG_STATE_HOME`だけを付け替えるとhookが隔離の混在として拒否する）。
 その際、候補の`agent-toolkit/hooks/hooks.json`の`PreToolUse`・`PostToolUse`・`PostToolUseFailure`・`UserPromptSubmit`・`Stop`の登録を専用設定へ足す。

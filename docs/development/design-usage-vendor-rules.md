@@ -27,7 +27,7 @@
 Codex 0.177.3の`codex app-server generate-json-schema`と`--experimental`を付けた出力を比較した。
 `GetAccountResponse`の`workspaceRouting.chatgptAccountId`は後者だけにあるため、起動と観測の初期化で`capabilities.experimentalApi`を指定する。
 メールアドレスや`userId`だけではワークスペースを特定できない。
-利用枠側の`accountId`も省略可能なので、認証先との照合ができなければ、残量をその接続の課金停止の根拠にしない。
+利用枠側の`accountId`も省略可能なので、認証先と一致するかを確かめられなければ、残量をその接続の課金停止の根拠にしない。
 
 `credits`は現在の残高の情報で、残高ゼロは自動購入や追加消費を止める設定ではない。
 `ordinaryUsageAllowed`は同梱分の利用可否であり、追加消費の停止を示さない。

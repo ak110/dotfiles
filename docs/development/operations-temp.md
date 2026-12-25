@@ -11,12 +11,12 @@
 
 ## HOMEを差し替えた隔離の確認
 
-HOMEを差し替えて子プロセスを起動する入口は3つあり、遮断する経路が入口ごとに違う。
+HOMEを差し替えて子プロセスを起動する仕組みは3つあり、遮断する参照先が仕組みごとに違う。
 テストは`agent-toolkit/agent_toolkit/_testing/isolation.py`、手動検証は`scripts/atk_sandbox.py`を使う。
 どちらも保存先の変数を`agent-toolkit/agent_toolkit/_common/isolated_environment.py`から作る。
 旧コミットからの更新検証は`scripts/check_update_dotfiles_environment.py`の`isolated_environment`を使う。
-隔離を変える場合は、各入口の定義を確かめる。
-一時領域が実ホーム配下にあっても実ホームの設定とツール配置を読み書きしないよう、実ホームを探索起点・参照先とする次の経路を考える。
+隔離を変える場合は、各仕組みの定義を確かめる。
+一時領域が実ホーム配下にあっても実ホームの設定とツール配置を読み書きしないよう、実ホームを探索起点・参照先とする次の3点を考える。
 
 - 祖先探索: 一時領域が実ホーム配下にあると、HOMEを差し替えた子のmiseが祖先の`~/.config/mise/config.toml`を未信頼のプロジェクト設定として読んで終了コード1になる。
   テストと旧コミットからの更新検証は`MISE_CEILING_PATHS`で探索を止める。

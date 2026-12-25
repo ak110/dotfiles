@@ -2,7 +2,7 @@
 
 本リポジトリ自体の開発に関するドキュメントである。
 開発の手順と構成、記録の索引、検証と判定の記録の順に並べる。
-索引を現行・理由・経緯の入口に組み替える案を試して採らなかった記録は、[規範の試行の監査記録](audit-records-norm-trials.md)の「docs/development/index.md：開発者向けガイド：2026年12月6日」にある。
+索引を現行・理由・経緯のそれぞれへ案内する形に組み替える案を試して採らなかった記録は、[規範の試行の監査記録](audit-records-norm-trials.md)の「docs/development/index.md：開発者向けガイド：2026年12月6日」にある。
 
 ## 開発
 
@@ -20,7 +20,7 @@
   2026年11月22日に障害事例集（`incidents*.md`）と撤去管理表（`removed-mechanisms*.md`）を削除した。
   本文中の「削除前の障害事例集」「削除前の撤去管理表」は、削除したコミットの親コミット時点の資料を指す。
   そのcommitを`git log -1 --format=%H --diff-filter=D -- docs/development/incidents.md`で得て、`git show <commit>^:docs/development/<ファイル名>`で読む。
-  新しい仕組みを加える前に照合する
+  新しい仕組みを加える前にこれらの記録を確認する
 
 ## 検証と判定の記録
 

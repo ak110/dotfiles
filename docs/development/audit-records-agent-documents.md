@@ -99,5 +99,5 @@ A/B実験の条件Aは`01-agent.md`の「判断指針」と「完遂と先送り
 2026年12月7日、[Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5)をHTTP 200で取得し、全文を読んだ（同日取得した[Haiku 5.5のガイド](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5)には該当の記述がない）。
 実モデルでの比較実験は行っていない。
 「User-facing progress updates」と「Mid-turn user messages」は、Sonnet 5.5がツール結果直後の毎ステップ通知やターン中のユーザー発話を注入された指示とみなして無視するか確認を求めることがあり、その反応が見えたら通知の頻度を下げるよう案内する。
-これをhook作成者の行動として共通規範へ採ることは技術判断であり、dotfilesのhookでの誤認の実測ではない。
+これをhook作成者の行動として共通規範へ採ることは技術判断であり、dotfilesのhookで誤認を実際に測った結果ではない。
 再検証は同ガイドの上記2節を取得し、高頻度通知による注入誤認と頻度引き下げの記述を確認する。
