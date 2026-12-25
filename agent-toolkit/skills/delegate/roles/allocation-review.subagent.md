@@ -21,6 +21,7 @@ skills: []
 - 工程の`candidates`は、その工程の既定のモデル系列（配布版の`agent_toolkit/_atk/config_settings.py`の`MODEL_DEFAULTS`）から選ぶ。
   系列の比べ方は`config_resolution.py`の`model_family`が決め、agyはモデル名の一致で選ぶ。
   一覧にあるだけのモデルは配分できない。
+- `execute`の`claude:sonnet[1m]`は、オーケストレーターが対象のレーンを選んで名指しする候補なので、判断の`candidates`には入れない（省いた既定の系列は末尾へ補われる）。
 - 一時的に枠を使い切った候補は、回復後に使えるよう末尾へ回す（特典で起動できるGemini系のagyの候補を除く）。
   期間配分で省いた既定の系列も、許可内で使えるものは起動時に末尾へ補われる。
 

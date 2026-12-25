@@ -13,7 +13,6 @@
 - 同じ条件でAgentツールの子に読ませた会話: 子の自動圧縮4回で`source=compact`の要約要求が出た（窓100kで1回あたり約12〜18秒）。
 - tmux上の対話会話（同じ窓）: 自動圧縮11回がすべて置き換えで終わり、`source=compact`はなかった。
 - いずれも`routing through reactive`で、先行要約へ進んだ記録は出なかった。
-  hookの`precompute`の`skip`自体は実機で観測していない。
 - 2.1.318の非対話の会話では、直接の`session.compact`がHooksErrorになり、`command.run({command:"compact"})`は圧縮と背景タスクの結果の回収に成功した（2026年11月4日）。
 - 予約の実行方法: 同じpluginからの`$.session.compact()`は、対話会話の2回と、置き換えだけを返す検証用pluginのどちらでも同じ結果になった。
   結果は`session.compact skipped: re-entry (the plugin's own code raised it; origin …)`と`source=compact`の要約要求である。

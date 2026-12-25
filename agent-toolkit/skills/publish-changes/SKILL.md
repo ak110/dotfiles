@@ -75,8 +75,8 @@ git -C <対象リポジトリの絶対パス> log --oneline origin/<取り込む
 
 #### 使い方が変わる変更
 
-操作を減らす方法を先に検討し、利用ガイドとREADMEのうち今の動作と食い違う記述を同じ公開で直すか消して、配備前の準備を済ませる。
-説明を足すのは、`agent-basics:writing-standards/references/document-types.md`の表の「利用ガイド・運用手順」の行の条件に当たることだけにする。
+操作を減らす方法を先に検討し、利用ガイドとREADMEのうち今の動作と食い違う記述は、消す案から考え、残すものだけを同じ公開で直して、配備前の準備を済ませる。
+残すのも足すのも、`agent-basics:writing-standards/references/document-types.md`の表の、その文書の行（「README」「利用ガイド・運用手順」）の条件に当たることだけにする。
 公開後は認可済みの環境で反映と稼働版を確かめ、変更後の使い方・元AWI・環境別の結果と残る操作・ガイドの所在（あれば）を通知UWI（`--question-type=report`）で届ける。
 通知UWIは公開1回につき1件にまとめる。
 

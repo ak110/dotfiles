@@ -47,7 +47,7 @@ GitHubの単回実行の選定前と常駐の監査通知時は、`agent-toolkit
 ### 公開の時機と単位（オーケストレーターの判断基準）
 
 単回実行は選定分のレーン完了後に公開する。
-常駐は取り込みのたびに`publication`で統合先（dotfilesでは`origin/develop`）へpushし、便を待たない。
+常駐は取り込みのたびに`publication`で統合先（dotfilesでは`origin/develop`）へpushする。
 定時便はプロジェクトの公開規範で自動起動の対象を確認する。
 dotfilesでは`docs/development/design-release.md`「定時便の開始と記録」に従う。
 自動起動の対象なら担当を重ねず、記録から未処理の原因を確認する。

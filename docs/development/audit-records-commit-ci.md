@@ -8,7 +8,7 @@
 run `36791008397`が進行中でjob `110143643856`が`completed/success`のとき、job logs APIを`--allow-escape-sequences`付きで取得すると終了コード0で454行の全jobログを保存できた。
 保存直後もrunは`in_progress`で、同runとjobを指定した`gh run view --log-failed`は終了コード1となり、進行中のため取得できない旨を返した。
 終了済みの失敗run `36786321272`とjob `110128462391`への`gh run view --log-failed`は終了コード0で保存できた。
-確認したAPIの成立範囲は進行中runの完了済みjobであり、進行中jobの取得可否は未確認である。
+確認したAPIの成立範囲は進行中runの完了済みjobである。
 
 再検証では`gh version`と両コマンドのヘルプを取得する。
 この節の再検証コマンドでは`<OWNER>/<REPO>`を`ak110/dotfiles`とする。
@@ -53,6 +53,5 @@ Runnerのバージョンを変えた場合は、そのバージョンの`shells/
 2026年12月21日、Linux 5.15、`core_pattern`が`core`のホストで、Node v26.13.1とgdbを使って観測した。
 `ulimit -S -c unlimited`の後に`node --report-on-fatalerror`で起動したプロセスへSIGSEGVを送ると、終了コード139、作業ディレクトリに見かけ588MBのコアが1つ残り、診断レポートは残らなかった。
 gdbは全threadの呼び出し履歴を出した。
-`core_pattern`が`|`で始まるホストでは確かめていない。
 
 再検証では、空のディレクトリで`node --report-on-fatalerror -e 'process.kill(process.pid,"SIGSEGV");setTimeout(()=>{},1e4)'`を同じ設定で実行し、残るファイルとgdbの出力を確かめる。

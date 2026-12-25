@@ -36,7 +36,7 @@ managed-tempに1つのファイルを作り、レビュー担当へ`検証結果
 ### 起動と受領確認
 
 1. `agent-toolkit:delegate/roles/exec-review.parent.md`に従い`agents_server.start`（`role: "exec-review"`）で起動する。
-   - 単一AWIでは`レビュー基準: WI`・`WI記録`・`開始時のHEAD`・`対象HEAD`・`検証結果のファイル`を渡せばよく、レビュー指摘管理表の事前作成は不要。
+   - 単一AWIでは`レビュー基準: WI`・`WI記録`・`開始時のHEAD`・`対象HEAD`・`検証結果のファイル`を渡せばよい。
      レビュー担当は、WIの本文を自分で開いて要求を確かめる。
    - 処理の順序を変えた時（`agent-toolkit:implement/references/pre-check.md`「順序を変える時」）は、`order-review`を並行して1回起動する。
    - 画面・通知の変更がある場合は`ui-ux-review`を並行起動し、公開インターフェースを新設し、自分で使ってみるだけでは初めての人の迷いや誤用が分からない時は`使い手の試行`（`usage-trial`）を起動する（`読者別探索`はレビュー担当側が担う）。

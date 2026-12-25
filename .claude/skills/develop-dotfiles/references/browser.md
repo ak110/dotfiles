@@ -69,7 +69,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 手元では、直している操作の試験だけを、pytestのnode ID（5件まで）か`-k`で指定して動かす。
 ファイル全体は、commitして`uv run --frozen python scripts/ci_candidate.py`を実行し、CIの`browser-e2e`で確かめる。
 並んだ担当がファイルごと動かすとホストのCPUを使い切るため、レーンでファイルかディレクトリだけを指定すると、共通プラグインが断る。
-確かめたcommitのまま`atk lane submit`へ渡すと、CIは同じ結果を使い、やり直さない。
+確かめたcommitのまま`atk lane submit`へ渡すと、CIは同じ結果を使う。
 ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
 
 操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。

@@ -83,7 +83,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    `~/dotfiles/bin/atk info`の`plugin root`がそのホストの`~/dotfiles/agent-toolkit`を指す。
    `git -C ~/dotfiles rev-parse HEAD`が、公開担当の検収では公開OIDと一致し、公開後の確認では元のAWIの実装commitを含む（`git -C ~/dotfiles merge-base --is-ancestor <実装commit> HEAD`が終了0）。
    `git -C ~/dotfiles status --porcelain -- agent-toolkit`が空である。
-   `atk serve`の画面とAPIは、作業ツリーのHEADでなく配布物のコードで動く。
+   `atk serve`の画面とAPIは配布物のコードで動く。
    画面とAPIを観測する時は、先に次のコマンドが終了0になることも確かめ、終了0でなければ反映されるまで延ばす。
    使うコマンドは`~/dotfiles/bin/atk serve versions --published <実装commitの完全OID> --published-branch <追跡系統> --skip-agents-server`である。
    公開担当の検収でHEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
