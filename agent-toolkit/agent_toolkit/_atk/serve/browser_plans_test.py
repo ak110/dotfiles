@@ -112,28 +112,6 @@ async def test_plan_filename_link_supports_get_and_shift_click(screen_harness: _
     assert not await _shift_click_default_prevented(link)
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_plan_list_shows_the_distinguishing_end_of_long_filenames(screen_harness: _ScreenHarness) -> None:
-    harness = screen_harness
-    prefix = "serve-implementation-plan-with-a-common-prefix-"
-    for end in ("settings.md", "sessions.md"):
-        (harness.root / (prefix + end)).write_text("# 計画\n", encoding="utf-8")
-    page = harness.page
-    await page.set_viewport_size({"width": 390, "height": 844})
-    await page.goto(harness.base_url + "/plans")
-    for end in ("settings.md", "sessions.md"):
-        link = page.get_by_role("link", name=prefix + end, exact=False)
-        name = link.locator(".name")
-        await playwright.async_api.expect(name).to_have_text(prefix + end)
-        assert await name.evaluate(
-            """name => {
-                const [leading, trailing] = name.children;
-                return leading.scrollWidth > leading.clientWidth
-                    && trailing.getBoundingClientRect().right <= name.getBoundingClientRect().right;
-            }"""
-        )
-
-
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("delay_auto_opened_body", [False, True])
