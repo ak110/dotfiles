@@ -308,9 +308,11 @@ def test_queue_keeps_capacity_and_waiting_together_per_branch(context: periodic_
         _status_row("repo@develop", 8, 1, 1),
         _status_row("repo@master", 0, 0, 1),
     ]
+    queue.status["repositories"][1]["lanes"]["surplus"] = {"used": 1, "limit": 2}
     counts = queue.run(context).queue_counts
     text = supervisor_lines.item_line({"id": "test", "periodic": "queue", "queue_counts": counts})
-    assert "repo@develop 使用中1、上限1、未割当8。repo@master 使用中0、上限1、未割当0。" in text
+    assert "repo@develop 使用中1、上限1、未割当8。" in text
+    assert "repo@master 使用中0、上限1、未割当0、余り枠のレーンの使用中1、余り枠のレーンの上限2。" in text
 
 
 @pytest.mark.parametrize("label", _QUEUE_CASES)

@@ -38,7 +38,7 @@ export async function api(path, {timing = {}, ...options} = {}) {
     if (state !== 'done') {
       throw Object.assign(new Error(reason), {status, payload, outcomeUnknown: Boolean(options.method) && state === 'unknown'});
     }
-    if (options.method) wiState.keptLists = new Map();
+    if (options.method && (route === '/api/sync' || route.startsWith('/api/entries'))) wiState.keptLists = new Map();
     return payload;
   } catch (error) {
     error.wiReason = error.status === undefined && !error.cause && error.name !== 'AbortError'

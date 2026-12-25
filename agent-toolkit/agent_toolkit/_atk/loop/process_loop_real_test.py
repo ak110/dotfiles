@@ -11,7 +11,7 @@ from agent_toolkit._testing.chaos_world import until, world
 
 @pytest.mark.real_host
 @pytest.mark.timeout(240)
-@pytest.mark.usefixtures("share_package_caches", "share_mise_storage")
+@pytest.mark.usefixtures("share_package_caches")
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="実プロセスの土台はLinuxのシェルとprocfsを使う")
 def test_worker_end_and_tell_reach_the_orchestrator_through_real_processes(tmp_path: pathlib.Path) -> None:
     with world(children.PLUGIN_ROOT, tmp_path / "world") as w:

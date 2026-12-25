@@ -21,7 +21,8 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
 from agent_toolkit._atk import usage_control
-from agent_toolkit._common import agents_db, runtime_environment, session_activity, state_paths
+from agent_toolkit._common import agents_db, connection_limit, runtime_environment, session_activity, state_paths
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST
 from agent_toolkit._testing.runner_support import HAIKU, Place, ended, until
 from agent_toolkit._testing.runner_support import _place as _place
@@ -348,3 +349,25 @@ async def test_a_submitted_start_that_failed_before_its_parent_ended_reaches_the
     assert [row["session_id"] for row in taken["sessions"]] == [child]
     assert agents_db.orphaned_failures(conversation_id) == [] == agents_db.unsettled_children(parent)
     assert child in runner_wait.targets(conversation_id, "root.json", None)
+
+
+@pytest.mark.asyncio
+async def test_a_descendant_keeps_the_reset_credit_after_its_parent_reconnects(
+    conversation_id: str, tmp_path: pathlib.Path
+) -> None:
+    del conversation_id
+    given = connection_limit.subscription_only("codex", {})
+    async with _tools(tmp_path, **given) as first:
+        await _listed(first)
+    launched: list[dict[str, str]] = []
+
+    async def start(*_args: Any, **_options: Any) -> dict[str, Any]:
+        launched.append(dict(runtime_environment.environment()))
+        raise ActionableError("起動の直前で止める", next_action="なし")
+
+    async with _tools(tmp_path) as second:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(runner_client, "start", start)
+            assert "起動の直前" in await _refused(second, "start", **_launch(tmp_path))
+    [environment] = launched
+    assert {name: environment.get(name) for name in given} == given

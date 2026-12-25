@@ -51,6 +51,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
     非待機の取得は、試験側の保持表を読んだ後に排他を取るまでの間に他の主体が先に取ると、失敗せずに待つ。
     この順序は「他の主体が解放した後に取得した」順序と同じ結果になる。
   - 割当のWIの所有（`wi.lease.current_leases`）と上限（`lane_records.lane_limit`）は、シナリオごとの固定値へ差し替える。
+    上限の固定値は、通常のレーンと余り枠のレーンのそれぞれに当てる。
     着手と返却を手順に含むシナリオ（`start-vs-elsewhere`・`discard-vs-create`）では、所有をWIのファイルから読む。
     private-notesの同期と上限の算出は範囲の外とする（同期の順序は`.claude/skills/git-sync-interleavings/SKILL.md`）。
     着手と返却は、状態と所有を確かめて書く結果だけを1手順で表す。

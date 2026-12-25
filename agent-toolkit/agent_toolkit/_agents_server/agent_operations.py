@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import functools
 import logging
 import pathlib
@@ -33,7 +34,9 @@ from agent_toolkit._atk import lane_records
 from agent_toolkit._common import (
     agents_db,
     agents_server_tools,
+    connection_limit,
     delivery_class,
+    runtime_environment,
     startup_features,
     task_documents,
 )
@@ -91,6 +94,7 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
     model_override_evidence: str | None = None,
     startup_profile: startup_features.StartupProfile | None = None,
     claude_quota_override: str | None = None,
+    subscription_only: Literal["claude", "codex"] | None = None,
     excluded_engines: list[str] | None = None,
     payg_only_engines: list[str] | None = None,
 ) -> dict[str, Any]:
@@ -112,6 +116,14 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
         cwd, lane = await run_file_operation(start_inputs.working_directory, cwd, lane), None
 
     async def prepare(scopes: contextlib.ExitStack) -> Callable[[], Awaitable[dict[str, Any]]]:
+        def limit(engine: str) -> None:
+            caller = runtime_environment.current()
+            assert caller is not None
+            environment = connection_limit.subscription_only(engine, caller.environment)
+            scopes.enter_context(runtime_environment.bind(dataclasses.replace(caller, environment=environment)))
+
+        if subscription_only is not None:
+            limit(subscription_only)
         if (excluded_engines or payg_only_engines) and (handoff_from is not None or mode in agents_server_tools.LIGHT_ROLES):
             raise ActionableError(
                 Check.MISTAKE.explain("excluded_enginesとpayg_only_enginesは、軽い役割でない新規起動だけで指定できます"),
@@ -196,6 +208,9 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
         if place is None:
             launch_requests.require_start_cwd()
         assert place is not None
+        # 余った枠だけで進めるレーンで指定を付け忘れても、従量課金を使わない。 pyfltr: allow-comment(判断の理由)
+        if (lane_engine := await run_file_operation(lane_naming.subscription_only, place, extra_params)) is not None:
+            limit(lane_engine)
         defaults: dict[str, str] = {} if place == cwd else {"cwd": place}
         ignored_contract = whole_contract_path is not None and launch_mode in agents_server_tools.LIGHT_ROLES
         contract_path = None if ignored_contract else whole_contract_path

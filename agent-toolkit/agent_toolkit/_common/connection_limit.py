@@ -13,6 +13,7 @@ lazy from agent_toolkit._common import (
 )
 
 ENV = "AGENT_TOOLKIT_CONVERSATION_CONNECTION"
+_CODEX_AUTO_RESET_ENV = "AGENT_TOOLKIT_CONFIG_CODEX_AUTO_RESET"
 
 
 type ConnectionKind = Literal["subscription", "credits", "payg"]
@@ -58,13 +59,30 @@ def preserve(previous: Mapping[str, str], received: Mapping[str, str]) -> dict[s
         if requested := read(received):
             selected.require_match(*requested)
         result[ENV] = selected.to_environment()
+        if _CODEX_AUTO_RESET_ENV in previous:
+            result[_CODEX_AUTO_RESET_ENV] = previous[_CODEX_AUTO_RESET_ENV]
     return result
+
+
+def subscription_only(engine: str, environment: Mapping[str, str]) -> dict[str, str]:
+    """余った枠だけを使う仕事が、リセット権を使って枠を増やさないようにする。 pyfltr: allow-comment(判断の理由)"""
+    selected = ConnectionLimit(engine, "subscription")
+    return preserve({ENV: selected.to_environment(), _CODEX_AUTO_RESET_ENV: "false"}, environment)
+
+
+def _keeps_reset_credit(environment: Mapping[str, str]) -> bool:
+    return environment.get(_CODEX_AUTO_RESET_ENV) == "false"
 
 
 def _path(session_id: str, state_root: Path | None = None) -> Path:
     if not session_launchers.valid_launcher(session_id):
         raise ValueError("接続の制限を記録する会話IDが不正です。")
     return session_registry.registry_directory(state_root) / "connection-limits" / f"{session_id}.txt"
+
+
+def _reset_mark(session_id: str, state_root: Path | None) -> Path:
+    # 接続のファイルへ書き足すと、同時に動く前の版がその登録を読めずに止まる。 pyfltr: allow-comment(判断の理由)
+    return _path(session_id, state_root).with_suffix(".keep-reset-credit")
 
 
 def recorded(session_id: str, state_root: Path | None = None) -> ConnectionLimit | None:
@@ -79,6 +97,7 @@ def bind_session(session_id: str, received: Mapping[str, str], state_root: Path 
     # 別プロセスのMCP再接続や世代交代では元の起動環境を失うため、会話IDで上限を復元する。
     # pyfltr: allow-comment(判断の理由)
     incoming = read(received)
+    mark = _reset_mark(session_id, state_root)
     if incoming is None:
         saved = recorded(session_id, state_root)
     else:
@@ -86,9 +105,15 @@ def bind_session(session_id: str, received: Mapping[str, str], state_root: Path 
             saved = recorded(session_id, state_root)
             if saved is not None:
                 saved.require_match(*incoming)
-            else:
+            # 接続を先に書くと、間で止まった時に、リセット権を使える登録が残る。 pyfltr: allow-comment(判断の理由)
+            if _keeps_reset_credit(received) and not mark.exists():
+                atomic_file.atomic_write(mark, "")
+            if saved is None:
                 atomic_file.atomic_write(_path(session_id, state_root), incoming.to_environment())
-    return preserve({ENV: saved.to_environment()} if saved is not None else {}, received)
+    if saved is None:
+        return preserve({}, received)
+    kept = {_CODEX_AUTO_RESET_ENV: "false"} if mark.exists() else {}
+    return preserve({ENV: saved.to_environment(), **kept}, received)
 
 
 def require_session_scope(session_id: str, state_root: Path | None = None) -> None:

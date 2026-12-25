@@ -429,7 +429,7 @@ def test_summary_shows_the_size_of_each_regular_lane(tmp_path, lane_sizes, merge
         set(lanes),
         (),
         ((), ()),
-        registered_wis=tuple(lanes.values()),
+        ordinary_lane_wis=tuple(lanes.values()),
         divisions=listing_candidates.Divisions(dict.fromkeys(waiting, listing_candidates.UNASSIGNED)),
         usage=lane_presence.Usage(tuple(lane_presence.RUNNING for _ in lanes), scope.lane_limit),
     )
@@ -704,7 +704,7 @@ def test_registered_lane_counts_only_for_its_upstream(tmp_path, monkeypatch, bra
     monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": records, "errors": []})
     monkeypatch.setattr(progress_status.lane_records, "registered_branch", lambda _, base: base.removeprefix("worktree-"))
     observed = progress_findings.inspect_scope(scope, progress_evidence.Assignments(complete=False), 0, lambda *_: {})
-    assert len(observed.registered_wis) == (1 if branch == "develop" else 0)
+    assert len(observed.ordinary_lane_wis) == (1 if branch == "develop" else 0)
 
 
 def test_processing_held_at_another_place_changes_neither_the_limit_nor_the_attention(

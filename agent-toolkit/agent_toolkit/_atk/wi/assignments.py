@@ -192,6 +192,19 @@ def list_resources() -> dict[str, typing.Any]:
     return {"records": records, "errors": errors}
 
 
+def is_surplus(record: dict[str, typing.Any]) -> bool:
+    return record.get("subscription_only") is not None
+
+
+def surplus_lane_wis() -> frozenset[str]:
+    return frozenset(
+        name
+        for row in list_resources()["records"]
+        if is_surplus(row["record"])
+        for name in allocation(dict(row["record"]))["remaining_wis"]
+    )
+
+
 def lane_wis() -> dict[str, frozenset[str]] | None:
     try:
         registrations = list_resources()

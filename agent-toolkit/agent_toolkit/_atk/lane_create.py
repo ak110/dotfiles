@@ -180,10 +180,21 @@ def _require_unshared_wis(common: str, base_branch: str, path: pathlib.Path, wis
         )
 
 
-def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], limit: int) -> tuple[str, pathlib.Path]:
+_SURPLUS_FIRST_NUMBER = 51
+
+
+def _numbers(repo: pathlib.Path, branch: str, subscription_only: str | None, wis: typing.Collection[str]) -> range:
+    # 番号の範囲を分け、通常のレーンと余り枠のレーンが互いの空きを待たないようにする。 pyfltr: allow-comment(判断の理由)
+    if subscription_only is None:
+        return range(1, _lane_records.lane_limit(repo, branch) + 1)
+    limit = _lane_records.lane_limit(repo, branch, surplus_wis=wis)
+    return range(_SURPLUS_FIRST_NUMBER, _SURPLUS_FIRST_NUMBER + limit)
+
+
+def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], numbers: range) -> tuple[str, pathlib.Path]:
     registered = _lane_records.worktrees(repo)
     held = []
-    for number in range(1, limit + 1):
+    for number in numbers:
         slot = f"lane-{number:02d}"
         worktree = _lane_records.fixed_worktree(repo, slot, scope)
         owner = occupied.get(str(worktree)) or occupied.get(_lane_records.resource_name(slot, scope))
@@ -192,7 +203,7 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], 
         held.append(f"{slot}: {owner or '登録の無い作業ツリー'}")
     raise ValueError(
         Check.OWNER.explain(
-            f"上限{limit}の内側に空き番号が無い（{'; '.join(held)}）。上限外の番号では作らない。"
+            f"上限{len(numbers)}の内側に空き番号が無い（{'; '.join(held)}）。上限外の番号では作らない。"
             "`atk lane delete --list --summary`で各割当の保持理由を確かめ、"
             "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する。"
             "取り込みを終えた割当は公開前でも回収できる"
@@ -201,13 +212,13 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], 
 
 
 def _resume_suspended(
-    repo: pathlib.Path, scope: str | None, record: dict[str, typing.Any], path: pathlib.Path, limit: int
+    repo: pathlib.Path, scope: str | None, record: dict[str, typing.Any], path: pathlib.Path, numbers: range
 ) -> None:
     with _lane_records.placement_locked(record["common_dir"], scope):
         branch_head = _lane_records.git(repo, "rev-parse", f"refs/heads/{record['branch']}")
         if branch_head != record["recovery"]["head"]:
             raise ValueError(Check.DATA.explain("中断した専用branchのHEADが変わっている。保存した成果を確認する"))
-        slot, worktree = _free_slot(repo, scope, _occupied(record["common_dir"], path), limit)
+        slot, worktree = _free_slot(repo, scope, _occupied(record["common_dir"], path), numbers)
         _lane_records.exclude_placement(_lane_records.main_worktree(repo))
         worktree.parent.mkdir(parents=True, exist_ok=True)
         record.update(
@@ -265,6 +276,7 @@ def _command_with_procedure(args: argparse.Namespace, procedure: pathlib.Path) -
         "wi",
         "branch",
         "worktree",
+        "subscription_only",
         "session_id",
     ):
         value = getattr(args, name, None)
@@ -288,6 +300,17 @@ def _require_toplevel(repo: pathlib.Path) -> None:
         )
 
 
+def _require_same_subscription(existing: dict[str, typing.Any], requested: str | None) -> None:
+    current = existing.get("subscription_only")
+    if requested is None or requested == current:
+        return
+    state = "付いていない" if current is None else f"{current}である"
+    raise ActionableError(
+        Check.MISTAKE.explain(f"既存の割当{existing['lane']}の--subscription-onlyは{state}。後からは変えられない"),
+        next_action="余った枠だけで進めるWIは、別の--laneで新しいレーンを作って割り当てる",
+    )
+
+
 def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool = False) -> dict[str, typing.Any]:
     force = bool(getattr(args, "force", False))
     reason = (getattr(args, "reason", None) or "").strip() or None
@@ -303,6 +326,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
     for path in (args.repo, args.worktree, args.commands_file):
         if path is not None and not path.is_absolute():
             raise ValueError(Check.MISTAKE.explain("repo・作成先・手順は絶対パスで指定する"))
+    subscription_only = getattr(args, "subscription_only", None)
     repo = args.repo.resolve()
     _require_toplevel(repo)
     common = _lane_records.common(repo)
@@ -313,7 +337,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
     if project_hook and commands.get("create"):
         raise ValueError(Check.MISTAKE.explain("WorktreeCreate hookとcreate手順は同時に指定できない"))
     scope = _lane_records.branch_scope(repo, args.base_branch)
-    limit = _lane_records.lane_limit(repo, getattr(args, "limit_branch", None) or args.base_branch)
+    limit_branch = getattr(args, "limit_branch", None) or args.base_branch
     fixed = None if args.worktree or automatic else _lane_records.fixed_worktree(repo, args.lane, scope)
     if fixed is not None and _held_by_other_allocation(common, fixed, args.lane):
         fixed, automatic = None, True
@@ -323,6 +347,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             existing = json.loads(path.read_text(encoding="utf-8"))
             if not _same_target(existing, repo, common, args.base_branch, bounded):
                 raise ValueError(Check.DATA.explain("既存レーンのrepoまたは統合先が入力と異なる。登録の入力で再実行する"))
+            _require_same_subscription(existing, subscription_only)
             _lane_records.drop_selection_file(existing)
             previous_wis = list(existing.get("wis", []))
             bypass_warnings: list[str] = []
@@ -377,7 +402,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                     path,
                     repo=repo,
                     scope=scope,
-                    limit=limit,
+                    limit_branch=limit_branch,
                     bounded=bounded,
                     commands=commands,
                 )
@@ -399,6 +424,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         if force:
             raise ValueError(Check.MISTAKE.explain("--forceは既存レーンの--wi縮小でのみ指定できる"))
         drain.require_new_lane()
+        numbers = _numbers(repo, limit_branch, subscription_only, args.wi)
         initial_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{args.base_branch}")
         procedure = "scripts/lane-commands.json"
         if args.commands_file is None and _lane_records.git(repo, "ls-tree", "--name-only", initial_head, "--", procedure):
@@ -417,14 +443,17 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         with _lane_records.placement_locked(common, scope):
             display = args.lane
             occupied = _occupied(common, path)
-            if not automatic and not 1 <= int(display[5:]) <= limit:
+            if not automatic and int(display[5:]) not in numbers:
                 if args.worktree is not None:
                     raise ValueError(
-                        Check.MISTAKE.explain(f"指定番号{display}はレーン数の上限{limit}の範囲外。上限内の番号を指定する")
+                        Check.MISTAKE.explain(
+                            f"指定番号{display}はレーン数の上限{len(numbers)}の範囲外。"
+                            f"lane-{numbers.start:02d}から始まる上限内の番号を指定する"
+                        )
                     )
                 fixed, automatic = None, True
             if automatic:
-                display, worktree = _free_slot(repo, scope, occupied, limit)
+                display, worktree = _free_slot(repo, scope, occupied, numbers)
             elif fixed is None:
                 worktree = args.worktree.resolve()
                 if worktree.exists():
@@ -438,7 +467,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             else:
                 worktree = fixed
                 if str(worktree) in occupied or _lane_records.resource_name(display, scope) in occupied:
-                    display, worktree = _free_slot(repo, scope, occupied, limit)
+                    display, worktree = _free_slot(repo, scope, occupied, numbers)
                 elif worktree.exists() or str(worktree) in _lane_records.worktrees(repo):
                     raise ValueError(
                         Check.DATA.explain(
@@ -467,6 +496,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 "teardown_done": False,
                 "project_hook": project_hook,
                 "hook_name": _lane_records.resource_name(display, scope),
+                **({} if subscription_only is None else {"subscription_only": subscription_only}),
             }
             allocated = _lane_records.allocation(record)["lane_wis"]
             _require_unshared_wis(common, args.base_branch, path, allocated)
@@ -552,7 +582,7 @@ def _reuse(
     *,
     repo: pathlib.Path,
     scope: str | None,
-    limit: int,
+    limit_branch: str,
     bounded: bool,
     commands: dict[str, typing.Any],
 ) -> dict[str, typing.Any]:
@@ -584,7 +614,8 @@ def _reuse(
     if _lane_records.recovered(existing):
         if not bounded and not lost_worktree:
             raise ValueError(Check.MISTAKE.explain("中断したレーンは--integration-worktreeで再開する"))
-        _resume_suspended(repo, scope, existing, path, limit)
+        numbers = _numbers(repo, limit_branch, existing.get("subscription_only"), current["remaining_wis"])
+        _resume_suspended(repo, scope, existing, path, numbers)
     if not existing.get("ready"):
         prepare(existing, path)
         return dict(existing, record_path=str(path), reused=True)
