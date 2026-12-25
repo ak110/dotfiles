@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
 from agent_toolkit._testing.serve_browser_shell_support import _NAV_LINK_METRICS, _DelayedResponse
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
@@ -196,10 +197,10 @@ async def test_detail_loading_keeps_list_and_navigation_positions(browser_harnes
     await entry.wait_for(state="visible")
     await playwright.async_api.expect(page.locator("#entry-list")).to_have_attribute("aria-busy", "false")
     nav = page.locator("#screen-wi .app-nav a")
-    before_nav = await nav.evaluate_all(
-        "links => links.map(link => [link.getBoundingClientRect().x, link.getBoundingClientRect().y])"
+    before_nav = await measure_all(
+        nav, "links => links.map(link => [link.getBoundingClientRect().x, link.getBoundingClientRect().y])"
     )
-    before_row = await entry.bounding_box()
+    before_row = await measured_box(entry)
     assert before_row is not None
     started = asyncio.Event()
     release = asyncio.Event()
@@ -208,25 +209,26 @@ async def test_detail_loading_keeps_list_and_navigation_positions(browser_harnes
         await entry.click()
         await started.wait()
         await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_visible()
-        spinner = await page.locator("#loading-indicator").bounding_box()
-        list_toolbar = await page.locator("#screen-wi .entry-columns").bounding_box()
+        spinner = await measured_box(page.locator("#loading-indicator"))
+        list_toolbar = await measured_box(page.locator("#screen-wi .entry-columns"))
         assert spinner is not None and list_toolbar is not None
         assert list_toolbar["y"] <= spinner["y"] < before_row["y"]
         assert list_toolbar["x"] <= spinner["x"] < list_toolbar["x"] + list_toolbar["width"]
 
-        spinner_visible = await page.locator("#loading-indicator").evaluate(
+        spinner_visible = await measure(
+            page.locator("#loading-indicator"),
             "element => { const style = getComputedStyle(element, '::before'); "
             "return style.borderRightStyle !== 'none' && parseFloat(style.borderRightWidth) > 0 "
-            "&& style.animationName !== 'none'; }"
+            "&& style.animationName !== 'none'; }",
         )
         assert spinner_visible
         assert (
-            await nav.evaluate_all(
-                "links => links.map(link => [link.getBoundingClientRect().x, link.getBoundingClientRect().y])"
+            await measure_all(
+                nav, "links => links.map(link => [link.getBoundingClientRect().x, link.getBoundingClientRect().y])"
             )
             == before_nav
         )
-        assert await entry.bounding_box() == before_row
+        assert await measured_box(entry) == before_row
     finally:
         release.set()
     await page.locator("#detail-dialog").wait_for(state="visible")
@@ -283,22 +285,23 @@ async def test_plan_and_session_sidebars_match_and_session_opens_first_detail(
     page = screen_harness.page
     await page.set_viewport_size({"width": 1280, "height": 800})
     await page.goto(screen_harness.base_url + "/plans")
-    plan_width = await page.locator("#screen-plans aside").evaluate("element => element.getBoundingClientRect().width")
+    plan_width = await measure(page.locator("#screen-plans aside"), "element => element.getBoundingClientRect().width")
     plan_link = page.locator("#files .file").first
-    plan_link_width = await plan_link.evaluate("element => element.getBoundingClientRect().width")
+    plan_link_width = await measure(plan_link, "element => element.getBoundingClientRect().width")
     await plan_link.hover(position={"x": plan_link_width - 2, "y": 2})
-    plan_link_highlighted = await plan_link.evaluate(
+    plan_link_highlighted = await measure(
+        plan_link,
         """element => {
           const probe = document.createElement("span");
           probe.style.backgroundColor = "var(--color-primary-quiet)";
           element.append(probe);
           return getComputedStyle(element).backgroundColor === getComputedStyle(probe).backgroundColor;
-        }"""
+        }""",
     )
 
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator("#detail .event").first.wait_for(state="visible")
-    session_width = await page.locator("#screen-sessions aside").evaluate("element => element.getBoundingClientRect().width")
+    session_width = await measure(page.locator("#screen-sessions aside"), "element => element.getBoundingClientRect().width")
 
     assert plan_width == session_width == 320
     assert plan_link_width <= plan_width
@@ -323,7 +326,7 @@ async def test_navigation_links_match_on_all_screens(screen_harness: _ScreenHarn
             for path in ("/", "/wi-processing-lists", "/agents", "/sessions", "/usage", "/settings"):
                 await page.goto(screen_harness.base_url + path)
                 await links.first.wait_for(state="visible")
-                direct[path] = await links.evaluate_all(_NAV_LINK_METRICS)
+                direct[path] = await measure_all(links, _NAV_LINK_METRICS)
             for path, metrics in direct.items():
                 assert len(metrics) == len(direct["/"]), path
                 for link, reference in zip(metrics, direct["/"], strict=True):
@@ -343,7 +346,7 @@ async def test_navigation_links_match_on_all_screens(screen_harness: _ScreenHarn
                 await playwright.async_api.expect(
                     page.locator('.screen:not([hidden]) nav.app-nav a[aria-current="page"]')
                 ).to_have_text(name)
-                clicked[path] = await links.evaluate_all(_NAV_LINK_METRICS)
+                clicked[path] = await measure_all(links, _NAV_LINK_METRICS)
             assert clicked == direct
 
 
@@ -391,7 +394,7 @@ async def test_direct_entry_names_the_current_screen(
     if screen in {"plans", "sessions"}:
         await expect(section.get_by_role("searchbox", name=f"{title}を検索")).to_be_visible()
         await expect(section.locator(".pane-search > label")).to_have_text(f"{title}を検索")
-    assert await heading.evaluate("node => node.getBoundingClientRect().width === 1")
+    assert await measure(heading, "node => node.getBoundingClientRect().width === 1")
     if screen == "wi":
         for width in (390, 320):
             await page.set_viewport_size({"width": width, "height": 844})
@@ -560,14 +563,15 @@ async def test_every_screen_uses_the_same_body_column(screen_harness: _ScreenHar
                 body = page.locator(f".screen:not([hidden]) {first}").first
                 await body.wait_for(state="visible")
                 await page.locator(".screen:not([hidden]) :is(.ui-panel, .ui-pane)").locator("visible=true").first.wait_for()
-                nav, start, end = await body.evaluate(
+                nav, start, end = await measure(
+                    body,
                     """body => {
                       const start = node => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft);
                       const screen = body.closest(".screen");
                       const panels = [...screen.querySelectorAll(".ui-panel, .ui-pane")].filter(node => node.offsetWidth);
                       return [start(screen.querySelector("nav.app-nav a")), start(body),
                         Math.max(...panels.map(node => node.getBoundingClientRect().right))];
-                    }"""
+                    }""",
                 )
                 assert nav == pytest.approx(start, abs=1), path
                 starts[path], ends[path] = start, end

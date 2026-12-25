@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
@@ -93,7 +94,8 @@ async def _render_all_chips(harness: _BrowserHarness) -> playwright.async_api.Lo
 @pytest.mark.asyncio(loop_scope="session")
 async def test_status_cell_keeps_defined_chip_kinds_and_base_width(browser_harness: _BrowserHarness) -> None:
     row = await _render_all_chips(browser_harness)
-    measured = await row.locator(".status-cell").evaluate(
+    measured = await measure(
+        row.locator(".status-cell"),
         """cell => {
           const style = getComputedStyle(cell);
           const chips = [...cell.children].map(chip => chip.getBoundingClientRect());
@@ -106,7 +108,7 @@ async def test_status_cell_keeps_defined_chip_kinds_and_base_width(browser_harne
               + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight),
             width: cell.getBoundingClientRect().width,
           };
-        }"""
+        }""",
     )
     undefined_kinds = [classes for classes in measured["classes"] if not _STATUS_CHIP_CLASSES.intersection(classes)]
     assert not undefined_kinds

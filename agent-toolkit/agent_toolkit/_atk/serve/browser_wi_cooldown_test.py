@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
@@ -138,7 +139,7 @@ async def test_answered_badge_replaces_inbox_for_answered_uwi(browser_harness: _
         page.locator('.entry-row:has(.entry-select[data-key="taken.md"]) .state-badge')
     ).to_have_text("processing")
     style = "element => [getComputedStyle(element).color, getComputedStyle(element).backgroundColor]"
-    assert await badge.evaluate(style) == await unanswered_badge.evaluate(style)
+    assert await measure(badge, style) == await measure(unanswered_badge, style)
 
     await row.click()
     detail = page.locator("#detail-dialog")
@@ -182,7 +183,7 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
         badge = row.locator("..").locator("..").locator(".state-badge")
         await playwright.async_api.expect(badge).to_have_text("cooldown")
         assert await badge.count() == 1
-        assert await badge.evaluate(style) == await normal.evaluate(style)
+        assert await measure(badge, style) == await measure(normal, style)
         assert await badge.get_attribute("title") is None
         entry = page.locator(".entry-row").filter(has=row)
         await playwright.async_api.expect(entry.locator("time")).to_have_count(0)
@@ -197,18 +198,16 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
     assert "解除日時:" not in question_label
     await page.set_viewport_size({"width": 320, "height": 720})
 
-    assert (
-        await question.locator("..")
-        .locator("..")
-        .locator(".status-cell")
-        .evaluate("""status => {
+    assert await measure(
+        question.locator("..").locator("..").locator(".status-cell"),
+        """status => {
         const row = status.closest('.entry-row').getBoundingClientRect();
         return [...status.children].filter(child => !child.hidden).every(child => {
             const bounds = child.getBoundingClientRect();
             return bounds.left >= row.left && bounds.right <= row.right &&
                 child.scrollWidth <= child.clientWidth;
         });
-    }""")
+    }""",
     )
     await question.focus()
     await page.keyboard.press("Enter")

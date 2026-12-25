@@ -304,9 +304,11 @@ def _run_update(spec: _Update) -> post_apply_outcome.PostApplyOutcome:
     return post_apply_outcome.PostApplyOutcome(postponed=spec.target, notices=spec.postponed_notices())
 
 
-def _update_step(name: str, spec: _Update, *, platforms: tuple[str, ...] = (), full_only: bool = True) -> _StepSpec:
+def _update_step(
+    name: str, spec: _Update, *, after: tuple[str, ...] = (), platforms: tuple[str, ...] = (), full_only: bool = True
+) -> _StepSpec:
     return _StepSpec(
-        name, functools.partial(_run_update, spec), after_all_preceding=True, platforms=platforms, full_only=full_only
+        name, functools.partial(_run_update, spec), after=(_DOTFILES_PLUGINS, *after), platforms=platforms, full_only=full_only
     )
 
 
@@ -336,6 +338,7 @@ _CODEX_SNAPSHOT = "Codex plugin snapshot の生成"
 _ATK_SERVE = "atk serve の導入設定"
 _AGENTS_WARMUP = "agents_serverのuv環境ウォームアップ"
 _ATK_ACL = "agent-toolkit 状態ディレクトリのACL修復 (Windows)"
+_DOTFILES_PLUGINS = "dotfilesプラグインの反映"
 _FOREIGN_TOOLS = "mise 管理ツールと重複する導入物の削除"
 
 # 先行工程は、同じ資源（設定ファイルの読み書き、プロセスとユーザーのPATH、npmとmiseの管理領域、plugin cache、Claude
@@ -411,9 +414,10 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("Windowsレジストリ設定", setup_registry.run, platforms=_WINDOWS),
     _StepSpec("SendTo ショートカット (Windows)", setup_sendto_shortcuts.run, platforms=_WINDOWS),
     _StepSpec("メディアリモコン自動起動 (Windows/media_remote)", setup_media_remote.run, platforms=_WINDOWS),
-    _StepSpec("dotfilesプラグインの反映", apply_dotfiles_plugins.run, after_all_preceding=True),
-    # 導入済みのツールの更新は、回線が遅い日にも上の工程が終わるよう、最後に1つずつ期限付きで行う。
-    # 1つずつ行うのは、npmとmiseの管理領域を同時に書き換えないためである。 pyfltr: allow-comment(判断の理由)
+    _StepSpec(_DOTFILES_PLUGINS, apply_dotfiles_plugins.run, after_all_preceding=True),
+    # 導入済みのツールの更新は、回線が遅い日にも上の工程が終わるよう、最後に期限付きで行う。
+    # miseだけCodex CLIを待つのは、Codex CLIの更新がmiseの古い導入物を消して`mise reshim`を呼ぶためである。
+    # pyfltr: allow-comment(判断の理由)
     _update_step(_CODEX_CLI_UPDATE, _cli_update("Codex CLI", setup_codex_cli)),
     _update_step("Claude Code CLI の更新", _cli_update("Claude Code CLI", setup_claude_cli)),
     _update_step("Antigravity CLI の更新", _cli_update("Antigravity CLI", setup_agy_cli), platforms=_WINDOWS),
@@ -421,6 +425,7 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _update_step(
         _MISE_UPDATE,
         replace(_cli_update("miseとmiseが管理するツール", setup_mise), postponed_notices=setup_mise.working_tree_notices),
+        after=(_CODEX_CLI_UPDATE,),
         full_only=False,
     ),
     _StepSpec("dotfiles の commit・push 検査 hook", setup_commit_hook.run, after=(_MISE_UPDATE,)),
@@ -437,11 +442,14 @@ DEFAULT_STEPS: list[_StepSpec] = [
     # Gitを使う他の工程が全て終わってから更新する。
     # 確認の後に動くGitのインストーラーは管理者の権限を持つため、
     # 期限で`winget`を止めても、そのまま終わりうる。 pyfltr: allow-comment(外部制約)
-    _update_step(
+    _StepSpec(
         "Git の更新 (Windows)",
-        _Update("Git for Windows", setup_git_windows.run, setup_git_windows.is_installed, setup_git_windows.is_usable),
+        functools.partial(
+            _run_update,
+            _Update("Git for Windows", setup_git_windows.run, setup_git_windows.is_installed, setup_git_windows.is_usable),
+        ),
+        after_all_preceding=True,
         platforms=_WINDOWS,
-        full_only=False,
     ),
     _StepSpec(
         "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",

@@ -15,6 +15,7 @@ from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.process_identity import ProcessIdentity
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
@@ -147,14 +148,14 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
 
         anchor = events.first
         anchor_text = await anchor.locator(".markdown-body, pre").first.inner_text()
-        top_before = await anchor.evaluate("element => element.getBoundingClientRect().top")
+        top_before = await measure(anchor, "element => element.getBoundingClientRect().top")
         loaded = await events.count()
         await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
         await expect(events).not_to_have_count(loaded)
         same = events.filter(has_text=anchor_text).first
-        top_after = await same.evaluate("element => element.getBoundingClientRect().top")
+        top_after = await measure(same, "element => element.getBoundingClientRect().top")
         assert abs(top_after - top_before) > 0
-        assert await page.locator("#process-loop-app").evaluate("element => element.scrollTop") > 0
+        assert await measure(page.locator("#process-loop-app"), "element => element.scrollTop") > 0
 
         for _ in range(10):
             if await events.count() == len(texts):
@@ -162,11 +163,13 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
             await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
             await page.wait_for_timeout(100)
         assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
-        status = await page.locator("#process-loop-status").evaluate(
+        status = await measure(
+            page.locator("#process-loop-status"),
             "element => ({height: element.getBoundingClientRect().height / innerHeight,"
             " scroll: element.scrollHeight - element.clientHeight,"
             " label: Math.max(...[...element.querySelectorAll('#process-loop-status-summary dt')].map(term => {"
-            " const range = document.createRange(); range.selectNodeContents(term); return range.getClientRects().length; }))})"
+            " const range = document.createRange(); range.selectNodeContents(term);"
+            " return range.getClientRects().length; }))})",
         )
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-status.png")
@@ -196,12 +199,12 @@ async def test_new_utterances_appear_while_screen_is_open(
         scroller = page.locator("#process-loop-app")
         try:
             await expect(events.last).to_contain_text(f"世代3の応答{_PER_GENERATION - 1}")
-            height_before = await scroller.evaluate("element => element.clientHeight")
+            height_before = await measure(scroller, "element => element.clientHeight")
         finally:
             await page.locator("#process-loop-status").evaluate("el => el.style.minHeight = '16rem'")
             status_release.set()
         await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
-        assert height_before - await scroller.evaluate("element => element.clientHeight") > 48
+        assert height_before - await measure(scroller, "element => element.clientHeight") > 48
         await expect(events.last).to_be_in_viewport()
         with record.open("a", encoding="utf-8") as stream:
             stream.write(
@@ -318,7 +321,7 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         await page.set_viewport_size({"width": 320, "height": 640})
         await expect(audits.first.locator("summary .event-kind")).to_be_hidden()
         preview = audits.first.locator("summary .event-input-summary")
-        assert await preview.evaluate("node => node.scrollWidth <= node.clientWidth"), "320pxでも省略されない"
+        assert await measure(preview, "node => node.scrollWidth <= node.clientWidth"), "320pxでも省略されない"
 
 
 @routed_responses

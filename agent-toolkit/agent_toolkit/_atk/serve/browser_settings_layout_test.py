@@ -12,7 +12,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_layout_support import assert_aligned, assert_unmoved, element_boxes
+from agent_toolkit._testing.serve_browser_layout_support import assert_aligned, assert_unmoved, element_boxes, measure_all
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -94,7 +94,7 @@ async def test_inputs_in_each_settings_group_share_left_edge_and_width(
                     controls = section.locator(".settings-repository-shared").locator(_CONTROLS)
                 await playwright.async_api.expect(controls.first).to_be_visible()
                 assert_aligned(await element_boxes(controls), context=f"{group}（幅{width}）")
-                labels = await section.locator(_LABELS).evaluate_all(_LABEL_LINES_SCRIPT)
+                labels = await measure_all(section.locator(_LABELS), _LABEL_LINES_SCRIPT)
                 assert labels, f"{group}（幅{width}）: ラベルがありません"
                 broken = [label for label in labels if label["lines"] != 1 or label["clipped"]]
                 assert not broken, f"{group}（幅{width}）: ラベルが折り返すか省略された: {broken}"

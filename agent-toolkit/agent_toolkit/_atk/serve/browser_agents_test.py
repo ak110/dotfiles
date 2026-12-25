@@ -24,6 +24,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
     _write_session_records,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
@@ -344,12 +345,15 @@ async def test_agent_activity_records_drive_root_states(
         )
         await playwright.async_api.expect(grandchild.locator(".agent-usage .agent-value")).to_have_text("92.5k/11%")
         await page.set_viewport_size({"width": 1280, "height": 900})
-        parent_boxes, child_boxes = await panel.evaluate("""(panel) =>
+        parent_boxes, child_boxes = await measure(
+            panel,
+            """(panel) =>
             ["live", "live-child"].map(id => ["elapsed", "usage"].map(column => {
               const cell = panel.querySelector(`[data-agent-id="${id}"] > .agent-row .agent-${column}`);
               const {x, width} = cell.getBoundingClientRect();
               return [x, width];
-            }))""")
+            }))""",
+        )
         for parent_box, child_box in zip(parent_boxes, child_boxes, strict=True):
             assert parent_box[1] > 0 and child_box[1] > 0
             assert parent_box == pytest.approx(child_box)
@@ -520,7 +524,7 @@ async def _baseline_gap(first: playwright.async_api.Locator, second: playwright.
       probe.remove();
       return bottom;
     }"""
-    return abs(await first.evaluate(script) - await second.evaluate(script))
+    return abs(await measure(first, script) - await measure(second, script))
 
 
 @routed_responses
@@ -550,7 +554,9 @@ async def test_agent_row_values_match_shared_statusline_contract(screen_harness:
             values = row.locator(".agent-value")
             shown = [value for value in case["values"] if value not in {"?", "HTTP ?", "解除時刻確認中", "running"}]
             await playwright.async_api.expect(values).to_have_text(shown)
-            assert await values.evaluate_all("""nodes => {
+            assert await measure_all(
+                values,
+                """nodes => {
               const range = document.createRange();
               if (!nodes.every(node => {
                 range.selectNodeContents(node);
@@ -561,7 +567,8 @@ async def test_agent_row_values_match_shared_statusline_contract(screen_harness:
                 .map(node => node.parentElement.getBoundingClientRect());
               return cells.every((cell, i) => i === 0 || cell.top > cells[i - 1].top ||
                 (cell.top === cells[i - 1].top && cell.left > cells[i - 1].left));
-            }"""), (case["id"], width)
+            }""",
+            ), (case["id"], width)
             status = row.locator(".agent-status .agent-value")
             if await status.count():
                 assert await _baseline_gap(row.locator(".agent-name"), status) <= 1, (case["id"], width)
@@ -599,7 +606,8 @@ async def test_agent_document_scroll_and_compact_values(screen_harness: _ScreenH
         await page.set_viewport_size({"width": width, "height": 450})
         await page.evaluate("window.scrollTo(0, 700)")
         assert await page.evaluate("window.scrollY") > 0
-        assert await panel.evaluate("node => node.closest('main').scrollTop") == 0
-        assert await row.locator(".agent-status, .agent-status .status-chip, .agent-elapsed, .agent-usage").evaluate_all(
-            "cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth)"
+        assert await measure(panel, "node => node.closest('main').scrollTop") == 0
+        assert await measure_all(
+            row.locator(".agent-status, .agent-status .status-chip, .agent-elapsed, .agent-usage"),
+            "cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth)",
         )

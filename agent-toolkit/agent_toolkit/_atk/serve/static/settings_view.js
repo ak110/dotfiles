@@ -55,6 +55,7 @@ function reflection(key, item, data) {
   if (data.listen?.[key] && data.listen[key][1] !== "atk config") return "起動時の指定を外して再起動した後";
   if (key === "remote_hosts") return "保存後。レビューの記録・セッションは次回起動時";
   if (key === "serve_auth") return null;
+  if (key === "serve_service") return "次回のupdate-dotfiles";
   if (key.startsWith("serve_")) return "次回のatk serve起動時";
   return null;
 }

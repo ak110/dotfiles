@@ -9,6 +9,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _at_viewport,
     _browser_fixture,
@@ -141,16 +142,18 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
             await expect(posts.nth(1)).to_be_in_viewport()
             await expect(posts.nth(1)).to_contain_text("名前順に戻せますか？")
             await expect(detail.locator(".uwi-post-kind")).to_have_count(0)
-            weight = await posts.first.evaluate("element => getComputedStyle(element).fontWeight")
+            weight = await measure(posts.first, "element => getComputedStyle(element).fontWeight")
             assert weight == "400"
 
             save = detail.locator("#save-answer-button")
             confirm = detail.locator("#confirm-report-button")
             answer = detail.locator("#answer-input")
             await expect(save).to_have_text("送信")
+            await expect(confirm).to_have_class("button-primary")
+            await expect(save).to_have_class("button-secondary")
+            await answer.fill("やはり日付順のままで。")
             await expect(confirm).to_have_class("button-secondary")
             await expect(save).to_have_class("button-primary")
-            await answer.fill("やはり日付順のままで。")
             await confirm.click()
             await expect(detail.locator("#answer-input-error")).to_contain_text("先に「送信」を押すか")
             await expect(answer).to_have_value("やはり日付順のままで。")
@@ -164,9 +167,10 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
             await expect(detail.locator("#confirm-report-hint")).to_contain_text("返信への返事を待っている")
             await posts.nth(3).get_by_role("button", name="この返信を編集").click()
             await expect(answer).to_have_value("やはり日付順のままで。")
-            lines = await detail.locator("#confirm-report-hint").evaluate(
+            lines = await measure(
+                detail.locator("#confirm-report-hint"),
                 """element =>
-                  Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight))"""
+                  Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight))""",
             )
             assert lines == 1
             await expect(detail.locator("#answer-panel p:visible").filter(has_text="取り消")).to_have_count(1)
@@ -225,15 +229,29 @@ async def test_waiting_mode_saves_reply_to_thread_report(browser_harness: _Brows
     await expect(detail.locator("#uwi-latest-post")).to_be_focused()
     save = detail.get_by_role("button", name="送信", exact=True)
     confirm = detail.get_by_role("button", name="確認した", exact=True)
+    await expect(confirm).to_have_class("button-primary")
+    await expect(save).to_have_class("button-secondary")
     await detail.locator("#answer-input").fill("日付順のままで。")
     await expect(confirm).to_have_class("button-secondary")
     await expect(save).to_have_class("button-primary")
     await confirm.click()
     await expect(detail.locator("#answer-input-error")).to_contain_text("先に「送信」を押すか")
+    await detail.locator("#answer-input").fill("")
+    await expect(confirm).to_have_class("button-primary")
+    await detail.locator("#answer-input").fill("日付順のままで。")
+    await page.keyboard.press("Escape")
+    await page.locator(f'.entry-select[data-key="{filename}"]').click()
+    await expect(confirm).to_have_class("button-primary")
+    await detail.get_by_role("button", name="前回の書きかけを戻す").click()
+    await expect(detail.locator("#answer-input")).to_have_value("日付順のままで。")
+    await expect(save).to_have_class("button-primary")
+    await expect(confirm).to_have_class("button-secondary")
     await save.click()
     await expect(detail.locator(".uwi-post")).to_have_count(4)
     assert "日付順のままで。" in _entry_path(harness.root, filename).read_text(encoding="utf-8")
     await expect(confirm).to_be_disabled()
+    await expect(confirm).to_have_class("button-secondary")
+    await expect(save).to_have_class("button-primary")
     await expect(detail.locator("#confirm-report-hint")).to_be_visible()
 
 
@@ -307,7 +325,7 @@ async def test_edit_rejection_guides_user_to_answer_field(browser_harness: _Brow
             text = await alert.inner_text()
             assert re.search(r"(?<!エージェントは)`atk wi reply", text) is None, text
             assert "--question-file" not in text, text
-            alert_box, input_box = await alert.bounding_box(), await edit_input.bounding_box()
+            alert_box, input_box = await measured_box(alert), await measured_box(edit_input)
             assert alert_box is not None and input_box is not None
             uncovered = input_box["y"] + input_box["height"] - max(input_box["y"], alert_box["y"] + alert_box["height"])
             assert uncovered >= input_box["height"] / 2, f"拒否表示が本文欄を覆う: {alert_box} {input_box}"
@@ -371,7 +389,7 @@ async def test_closing_actions_are_next_to_the_answer(browser_harness: _BrowserH
                 for index in range(len(closing)):
                     await expect(choices.nth(index)).to_have_class("button-secondary")
                 save = detail.locator("#save-answer-button")
-                await expect(save).to_have_class("button-primary")
+                await expect(save).to_have_class("button-secondary" if name == report_name else "button-primary")
                 await expect(detail.locator("#answer-input")).to_be_visible()
                 boxes = await page.evaluate(
                     """() => Object.fromEntries(Object.entries({

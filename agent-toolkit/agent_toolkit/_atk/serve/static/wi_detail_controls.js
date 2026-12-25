@@ -1,4 +1,5 @@
 import {setBusy} from "./common.js";
+import {answerInputChanged} from "./wi_detail_inputs.js";
 import {byId, pendingDetailButton, wiState} from "./wi_state.js";
 import {renderWaitingNavigation} from "./wi_waiting.js";
 
@@ -32,8 +33,18 @@ export function syncDetailMutationAvailability() {
     button.disabled = !button.hidden && (wiState.waitingMovePending || wiState.detailRefreshRequired || userCommentUnavailable ||
       confirmUnavailable || unchanged);
   }
+  emphasizeAnswerAction();
   byId('reload-edit-button').hidden = byId('edit-panel').hidden || !wiState.detailRefreshRequired;
   renderWaitingNavigation();
+}
+
+// 書いた返信が残る間は確認できないので、その時に押せる方だけを主な操作の見た目にする。 pyfltr: allow-comment(判断の理由)
+function emphasizeAnswerAction() {
+  const confirm = byId('confirm-report-button');
+  const entry = wiState.currentEntry;
+  const confirming = !confirm.hidden && !reportAwaitingReply(entry) && !(entry.thread === true && answerInputChanged());
+  confirm.className = confirming ? 'button-primary' : 'button-secondary';
+  byId('save-answer-button').className = confirming ? 'button-secondary' : 'button-primary';
 }
 
 // 会話形式の報告で、最後の投稿がユーザーの返信（エージェントが未処理）の間は確認させない。

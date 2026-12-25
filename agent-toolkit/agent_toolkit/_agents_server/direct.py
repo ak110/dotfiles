@@ -299,9 +299,7 @@ class Operations:
         try:
             return await self._call(request)
         except ActionableError as error:
-            if request.name == "send_message":
-                delivery_class.annotate(error)
-            return OperationResult.refused(error.message, error)
+            return agent_operations.refused(request.name, error)
 
     async def _call(self, request: OperationRequest) -> OperationResult:
         async with self._conversations.environment() as find:

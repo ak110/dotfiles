@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -158,8 +159,8 @@ async def test_shared_budget_field_shows_every_host_name(
             await _open_setting(item)
             field = item.get_by_label("・".join(["browser-test", *names]), exact=True)
             await playwright.async_api.expect(field).to_have_value("5")
-            clipped = await field.evaluate(
-                "input => { const [label] = input.labels; return label.scrollWidth - label.clientWidth; }"
+            clipped = await measure(
+                field, "input => { const [label] = input.labels; return label.scrollWidth - label.clientWidth; }"
             )
             assert clipped <= 1
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -217,9 +218,8 @@ async def test_closed_rows_align_their_values_in_every_category(
                     await page.locator("#settings-group-picker").select_option(group)
                 else:
                     await page.locator(f'[data-group="{group}"]').click()
-                edges = await page.locator(
-                    "#settings-content .settings-row:visible > summary > .settings-current-values"
-                ).evaluate_all(
+                edges = await measure_all(
+                    page.locator("#settings-content .settings-row:visible > summary > .settings-current-values"),
                     """values => values.filter(value => value.textContent).map(value => {
                         const summary = value.parentElement.getBoundingClientRect();
                         const marker = value.parentElement.querySelector(".settings-draft-state").getBoundingClientRect();
@@ -227,15 +227,15 @@ async def test_closed_rows_align_their_values_in_every_category(
                             ? [Math.round(marker.width), Math.round(summary.right - value.getBoundingClientRect().right)]
                             : [Math.round(marker.width), Math.round(summary.right - marker.right),
                                Math.round(value.getBoundingClientRect().left - summary.left)];
-                    })"""
+                    })""",
                 )
                 checked += len(edges)
                 assert len({tuple(edge) for edge in edges}) == 1, (group, edges)
                 if width > 600 and group == "usage":
                     row = page.locator('[data-setting="claude_payg_account"]')
                     await row.locator("summary").first.click()
-                    field = await row.locator(".settings-host-value > input").first.bounding_box()
-                    summary = await row.locator("summary").first.bounding_box()
+                    field = await measured_box(row.locator(".settings-host-value > input").first)
+                    summary = await measured_box(row.locator("summary").first)
                     assert field is not None and summary is not None
                     assert summary["x"] + summary["width"] - field["x"] - field["width"] == pytest.approx(edges[0][1], abs=1)
             assert checked > 20

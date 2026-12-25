@@ -142,7 +142,6 @@ export function setDetailMode(mode) {
   const choices = byId('answer-choices');
   choices.hidden = Array.from(choices.children).every(button => button.hidden);
   byId('confirm-report-hint').hidden = !answering || !mutable || !reportAwaitingReply(wiState.currentEntry);
-  byId('confirm-report-button').className = confirmable && thread ? 'button-secondary' : 'button-primary';
   document.querySelector('.detail-footer-left').hidden = waiting;
   document.querySelector('.detail-footer-right').hidden = waiting;
   byId('user-comment-panel').hidden = !commenting;

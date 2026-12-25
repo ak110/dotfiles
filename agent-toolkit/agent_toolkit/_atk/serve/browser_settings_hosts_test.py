@@ -22,6 +22,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure_all, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -199,8 +200,8 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     await expect(page.get_by_role("button", name="再取得")).to_have_count(2)
     await expect(item.locator('[data-host="offline"] input')).to_have_count(0)
     await failures.scroll_into_view_if_needed()
-    assert await failures.locator("button").evaluate_all(
-        "buttons => new Set(buttons.map(button => button.getBoundingClientRect().right)).size === 1"
+    assert await measure_all(
+        failures.locator("button"), "buttons => new Set(buttons.map(button => button.getBoundingClientRect().right)).size === 1"
     )
     lines = [await line.bounding_box() for line in await failures.locator("[data-failed-host]").all()]
     assert lines[0] and lines[1] and lines[1]["y"] - lines[0]["y"] - lines[0]["height"] >= 8
@@ -269,9 +270,9 @@ async def test_host_summary_groups_nondefault_values(
 ) -> None:
     remotes = _remotes(tmp_path, monkeypatch, ("stheno", "eco@circe"))
     for values in remotes.values.values():
-        values.update(remote_hosts="[]", serve_host="same", serve_installed="true")
+        values.update(remote_hosts="[]", serve_host="same", serve_service="true")
     remotes.values["stheno"].update(
-        serve_installed="false", serve_encrypted_transport="true", weekly_research_x_env="X_BEARER_TOKEN=[REDACTED]"
+        serve_service="false", serve_encrypted_transport="true", weekly_research_x_env="X_BEARER_TOKEN=[REDACTED]"
     )
     candidates = ", ".join(f"agy:fixture-{index}/medium" for index in range(10))
     stage = remotes.local["settings"]["review_models"]["stage"]
@@ -287,7 +288,7 @@ async def test_host_summary_groups_nondefault_values(
     for key, value in (
         ("weekly_research_x_api", "false"),
         ("weekly_research_x_env", "stheno: X_BEARER_TOKEN=[REDACTED]"),
-        ("serve_installed", "stheno: false"),
+        ("serve_service", "stheno: false eco@circe: true"),
         ("serve_encrypted_transport", "browser-test: true（次回起動: false） stheno: true"),
         ("remote_hosts", 'browser-test: ["stheno", "eco@circe"]'),
     ):
@@ -295,11 +296,14 @@ async def test_host_summary_groups_nondefault_values(
     await expect(page.locator('[data-setting="serve_host"] .settings-current-values')).to_contain_text(
         "stheno・eco@circe: same"
     )
+    service = page.locator('[data-setting="serve_service"]')
+    await expect(service).to_contain_text("反映: 次回のupdate-dotfiles")
+    assert (await service.text_content() or "").count("update-dotfiles") == 1
     await _screenshot(page, "settings-grouped")
     await page.get_by_role("button", name="工程別モデル", exact=True).click()
     summaries = page.locator("#settings-group-models .settings-current-values")
     await expect(summaries.first).to_be_visible()
-    assert await summaries.evaluate_all("xs => xs.every(e => e.scrollWidth <= e.clientWidth)")
+    assert await measure_all(summaries, "xs => xs.every(e => e.scrollWidth <= e.clientWidth)")
     review = page.locator('[data-setting="review_models"]')
     summary = review.locator(".settings-current-values")
     await expect(summary).to_contain_text("stheno・eco@circe: " + candidates)
@@ -307,7 +311,7 @@ async def test_host_summary_groups_nondefault_values(
     await _open_setting(review)
     notes = review.locator(".settings-row-note")
     await expect(notes.last).to_contain_text(candidates)
-    assert await notes.evaluate_all("xs => xs.every(e => e.scrollWidth <= e.clientWidth)")
+    assert await measure_all(notes, "xs => xs.every(e => e.scrollWidth <= e.clientWidth)")
 
 
 @routed_responses
@@ -496,7 +500,7 @@ async def test_host_retry_keeps_focus_and_size_while_reading(
             line = page.locator('[data-failed-host="alpha"]')
             retry = line.get_by_role("button", name="alphaの設定を再取得")
             await expect(retry).to_be_visible()
-            before = await retry.bounding_box()
+            before = await measured_box(retry)
             await retry.focus()
             for broken in (True, False):
                 state["broken"] = broken
@@ -506,14 +510,14 @@ async def test_host_retry_keeps_focus_and_size_while_reading(
                 await expect(retry).to_have_attribute("aria-busy", "true")
                 await expect(retry).to_have_attribute("aria-disabled", "true")
                 await expect(retry).to_be_focused()
-                assert await retry.bounding_box() == before
+                assert await measured_box(retry) == before
                 await _screenshot(page, f"settings-retry-busy-{width}")
                 await retry.press("Enter")
                 held.set()
                 if broken:
                     await expect(retry).not_to_have_attribute("aria-busy", "true")
                     await expect(retry).to_be_focused()
-                    assert await retry.bounding_box() == before
+                    assert await measured_box(retry) == before
                 else:
                     await expect(line).to_have_count(0)
                 assert state["retries"] == retries + 1

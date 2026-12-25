@@ -62,15 +62,21 @@ def test_versions_command_passes_published_oid(monkeypatch, tmp_path):
     assert command.dispatch(args, home=tmp_path) == 1
 
 
-@pytest.mark.parametrize(("installed", "expected"), [("false", 0), ("true", 1), (None, 1)])
-def test_versions_excludes_only_configured_non_installation(publication, monkeypatch, capsys, installed, expected):
+@pytest.mark.parametrize(
+    ("service", "unit", "expected"), [("false", True, 0), ("true", False, 1), (None, False, 0), (None, True, 1)]
+)
+def test_versions_covers_only_a_resident_serve(publication, monkeypatch, capsys, tmp_path, service, unit, expected):
     _origin, checkout, published = publication
     shared = versions.published_plugin(checkout, published, "develop")
-    flag = "AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED"
-    if installed is None:
+    flag = "AGENT_TOOLKIT_CONFIG_SERVE_SERVICE"
+    if service is None:
         monkeypatch.delenv(flag, raising=False)
     else:
-        monkeypatch.setenv(flag, installed)
+        monkeypatch.setenv(flag, service)
+    unit_path = tmp_path / "atk-serve.service"
+    if unit:
+        unit_path.touch()
+    monkeypatch.setattr(config, "linux_unit_path", lambda: unit_path)
     monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: checkout)
     calls = []
     monkeypatch.setattr(versions, "serve_identity", lambda *address, **_kwargs: calls.append(address))
@@ -80,8 +86,8 @@ def test_versions_excludes_only_configured_non_installation(publication, monkeyp
     result = command.dispatch(args, home=checkout, agents_version=lambda: (True, shared))
     assert result == expected
     out = capsys.readouterr().out
-    if installed == "false":
-        assert "serve_installed=false" in out and not calls
+    if expected == 0:
+        assert "serve_service" in out and not calls
         assert "バージョンを取得できません" not in out
     else:
         assert "atk serve: バージョンを取得できません" in out and len(calls) == 1
@@ -90,7 +96,7 @@ def test_versions_excludes_only_configured_non_installation(publication, monkeyp
 @pytest.mark.parametrize("skip_serve", (["--skip-serve"], []))
 def test_stopped_agents_server_is_not_a_version_failure(publication, monkeypatch, capsys, skip_serve):
     _origin, checkout, published = publication
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED", "false")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_SERVICE", "false")
     monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: checkout)
     parser = argparse.ArgumentParser()
     command.build_parser(parser)
@@ -105,7 +111,7 @@ def test_stopped_agents_server_is_not_a_version_failure(publication, monkeypatch
 @pytest.mark.parametrize("applied", (True, False))
 def test_comparison_without_a_resident_service_uses_the_checkout(publication, monkeypatch, capsys, applied):
     origin, checkout, published = publication
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED", "false")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_SERVICE", "false")
     monkeypatch.setattr(versions, "comparison_checkout", lambda _cwd: checkout)
     if not applied:
         published = publish(origin, "1.0.1")
@@ -700,6 +706,7 @@ def test_versions_skips_generation_registry_when_not_for_people(publication, mon
 
     _origin, checkout, published = publication
     current = versions.published_plugin(checkout, published, "develop")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_SERVICE", "true")
     monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: checkout)
     monkeypatch.setattr(versions, "comparison_checkout", lambda _cwd: checkout)
     monkeypatch.setattr(versions, "serve_identity", lambda *_args, **_kwargs: versions.ServeIdentity(published))
