@@ -131,6 +131,7 @@ def test_agy_failure_is_not_counted_as_a_review_without_findings(tmp_path, monke
         review_eval_changes._agy(tmp_path, "依頼", reviewer)
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(sys.platform != "linux", reason="隔離はLinuxの名前空間を使う")
 def test_agy_isolation_hides_home_and_protects_the_login(tmp_path) -> None:
     if subprocess.run(["unshare", "-Urm", "true"], capture_output=True, check=False).returncode:
