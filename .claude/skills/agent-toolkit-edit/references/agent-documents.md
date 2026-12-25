@@ -27,8 +27,8 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 | 個人規範（`~/.claude/rules/`等） | 届く（Codexは`*.local.md`読込指示） | 初期指示で届く | 初期指示で届く | 組み込み`Explore`・`Plan`を除き届く |
 | 作業ツリーの`AGENTS.md`等 | 届く | 届く | Claude・Codexは届かない（Antigravityは届く） | 組み込み`Explore`・`Plan`を除き届く |
 
-`agents_server`の`delegate`で起動する担当のうち、規範の置き場所を決める時に外しやすい担当へ起動時に届くものは次のとおりである。
-表にない規範は、担当が自分で開いた時だけ届く。
+上の表に加えて、担当の種類ごとに起動時に届く手順書は次のとおりである。
+両方の表にない規範は、担当が自分で開いた時だけ届く。
 レーン担当は、一覧の説明を見てスキルを開くことがほぼない（2026-12-24〜25のcirceの37会話で、ツールの呼び出し3,125回のうち`Skill`は5回）。
 
 | 担当 | 起動時に届く規範 | 注意 |
@@ -36,9 +36,9 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 | レーン担当（`exec`） | `subagent.md`、`process-wi/references/lane.md` | 9つの原則は、`lane.md`冒頭に抜き出した決まりだけが届く |
 | 実装担当・レビュー修正担当・CI修正担当（`exec`） | `subagent.md`、`delegate/references/exec-worker.md` | `lane.md`は、`exec-worker.md`の読込表の指示で自分で開く |
 | 自由本文の委譲 | `subagent.md` | 品質基準は、依頼文が名指しした分だけが届く |
-| `lane-run`の3担当 | `process-wi/references/lane-run/`の各手順書 | `subagent.md`と`lane.md`は届かない |
-| オーケストレーター | `process-loop/SKILL.md`と起動の案内 | `atk-mode`は案内に名前が出るだけで、開かれないことが多い |
-| マージキュー担当 | スーパーバイザーが作る起動の本文 | `subagent.md`のほかの手順は、起動の本文に書く |
+| `lane-run`の3担当（`agents_server`を通さず直接起動） | `process-wi/references/lane-run/`の各手順書 | `subagent.md`と`lane.md`は届かない |
+| オーケストレーター（スーパーバイザーが起動） | `process-loop/SKILL.md`と起動の案内 | `atk-mode`は案内に名前が出るだけで、開かれないことが多い |
+| マージキュー担当（スーパーバイザーが起動） | `subagent.md`と、手順書の所在を示す起動の本文 | 手順は、`[tool.agent-toolkit.merge-queue]`の`guide`が指す文書に置く（dotfilesは`.claude/skills/develop-dotfiles/references/merge-queue.md`） |
 | 実行レビュー（`exec-review`） | `subagent.md`、`exec-review/references/reviewer.md` | 確かめさせたい条文は`reviewer.md`の手順4に置く |
 
 `~/.claude/CLAUDE.md`はCodexへは`agent-toolkit:host-codex/SKILL.md`「Claude Code向けに配置された規範の読込」経由で届く。
