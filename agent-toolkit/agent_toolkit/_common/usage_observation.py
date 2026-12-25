@@ -6,19 +6,21 @@ import math
 import os
 import sqlite3
 import time
+from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, TypeGuard, overload
 
-from agent_toolkit._common import file_lock, sqlite_sync, state_paths
+from agent_toolkit._common import claude_usage_limit, file_lock, sqlite_sync, state_paths, usage_consumption
 
 CREDIT_SHORTAGE_TTL_SECONDS = 60 * 60
 FRESH_SECONDS = 300.0
 HISTORY_SLOT_SECONDS = 1800
 HISTORY_LIMIT = 30000
 SAME_WINDOW_SECONDS = 600
+_LONGEST_KNOWN_WINDOW_SECONDS = 7 * 86400
 READ_LOCK_WAIT_SECONDS = 15.0
 _READ_ATTEMPT_TIMEOUT_SECONDS = 0.5
 _LOCK_RETRY_PAUSE_SECONDS = 0.05
@@ -61,6 +63,8 @@ class StoredWindow(TypedDict):
     severity: str | None
     is_active: bool | None
     limit_name: str | None
+    # 期間の途中のリセットを観測した枠だけが持つ。保存はせず、読む時に履歴から決める。 pyfltr: allow-comment(判断の理由)
+    started_at: NotRequired[float]
 
 
 class NormalizedWindow(StoredWindow):
@@ -490,20 +494,77 @@ def observed_windows(row: Mapping[str, Any]) -> list[StoredWindow]:
     return [window] if last is None else [window, {**window, "observed_at": last}]
 
 
+def _window_key(window: StoredWindow) -> tuple[str, str, str, str]:
+    kind, scope = window["window_id"], window["scope"]
+    if window["engine"] == "claude":
+        kind, scope = claude_usage_limit.report_window(kind, scope)
+    return window["engine"], window["account"], kind, scope
+
+
+def _with_starts(db: sqlite3.Connection, windows: list[StoredWindow]) -> list[StoredWindow]:
+    now = time.time()
+    live = [(window, reset) for window in windows if _valid(reset := window["resets_at"]) and reset > now]
+    if not live:
+        return windows
+    keys = {_identity(window): _window_key(window) for window, _reset in live}
+    earliest = min(reset - (window.get("duration_seconds") or _LONGEST_KNOWN_WINDOW_SECONDS) for window, reset in live)
+    observations = defaultdict(list)
+    for identity, *values in db.execute(
+        """SELECT identity, stamp, json_extract(payload, '$.window.window_id'),
+                  json_extract(payload, '$.window.resets_at') AS reset, json_extract(payload, '$.window.used_percent') AS used,
+                  json_extract(payload, '$.last_observed_at')
+           FROM history WHERE identity IN (SELECT value FROM json_each(?)) AND stamp >= ?
+               AND reset IS NOT NULL AND used IS NOT NULL
+           ORDER BY stamp, seq""",
+        (_encode(list(keys)), earliest),
+    ):
+        observations[keys[identity]].append(usage_consumption.Observation(*values))
+    for window, reset in live:
+        engine, account, kind, scope = _window_key(window)
+        sources = [(engine, account, kind, scope)]
+        # モデル別の週の枠は全体の週の枠の内数で、使っていないと自分の値からは戻りが分からない。
+        # pyfltr: allow-comment(外部制約)
+        if engine == "claude" and kind == "weekly_scoped":
+            sources.append((engine, account, "weekly_all", "all"))
+        starts = []
+        for source in sources:
+            # 一時的に届く別のリセット予定の値を、同じ枠の低下と取り違えない。 pyfltr: allow-comment(外部制約)
+            same = [
+                row
+                for row in observations[source]
+                if row.resets_at is not None and abs(row.resets_at - reset) <= SAME_WINDOW_SECONDS
+            ]
+            if (started := usage_consumption.restarted_at(same)) is not None:
+                starts.append(started)
+        if starts:
+            window["started_at"] = max(starts)
+    return windows
+
+
+def with_starts(windows: list[QuotaWindow]) -> list[StoredWindow]:
+    stored = [stored_window(window) for window in windows]
+    root = state_dir()
+    if not stored or not _database_path(root).is_file():
+        return stored
+    return _query_read_only(root, lambda db: _with_starts(db, stored))
+
+
 def _read(*, include_history: bool) -> _History:
     root = state_dir()
     if not _database_path(root).is_file():
         return {"observations": [], "latest": {}}
 
     def query(db: sqlite3.Connection) -> _History:
+        latest = {
+            key: _settled_row(json.loads(payload))
+            for key, payload in db.execute("SELECT identity, payload FROM latest ORDER BY rowid")
+        }
+        _with_starts(db, [row["window"] for row in latest.values()])
         return {
             "observations": [_settled_row(json.loads(row[0])) for row in db.execute("SELECT payload FROM history ORDER BY seq")]
             if include_history
             else [],
-            "latest": {
-                key: _settled_row(json.loads(payload))
-                for key, payload in db.execute("SELECT identity, payload FROM latest ORDER BY rowid")
-            },
+            "latest": latest,
         }
 
     return _query_read_only(root, query)
@@ -515,10 +576,13 @@ def latest_windows(engine: str, account: str) -> list[StoredWindow]:
         return []
     return _query_read_only(
         root,
-        lambda db: [
-            _settled(json.loads(row[0])["window"])
-            for row in db.execute("SELECT payload FROM latest WHERE engine=? AND account=?", (engine, account))
-        ],
+        lambda db: _with_starts(
+            db,
+            [
+                _settled(json.loads(row[0])["window"])
+                for row in db.execute("SELECT payload FROM latest WHERE engine=? AND account=?", (engine, account))
+            ],
+        ),
     )
 
 

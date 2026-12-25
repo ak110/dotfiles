@@ -36,7 +36,6 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 | レーン担当（`exec`） | `subagent.md`、`process-wi/references/lane.md` | 9つの原則は、`lane.md`冒頭に抜き出した決まりだけが届く |
 | 実装担当・レビュー修正担当・CI修正担当（`exec`） | `subagent.md`、`delegate/references/exec-worker.md` | `lane.md`は、`exec-worker.md`の読込表の指示で自分で開く |
 | 自由本文の委譲 | `subagent.md` | 品質基準は、依頼文が名指しした分だけが届く |
-| `lane-run`の3担当（`agents_server`を通さず直接起動） | `process-wi/references/lane-run/`の各手順書 | `subagent.md`と`lane.md`は届かない |
 | オーケストレーター（スーパーバイザーが起動） | `process-loop/SKILL.md`と起動の案内 | `atk-mode`は案内に名前が出るだけで、開かれないことが多い |
 | マージキュー担当（スーパーバイザーが起動） | `subagent.md`と、手順書の所在を示す起動の本文 | 手順は、`[tool.agent-toolkit.merge-queue]`の`guide`が指す文書に置く（dotfilesは`.claude/skills/develop-dotfiles/references/merge-queue.md`） |
 | 実行レビュー（`exec-review`） | `subagent.md`、`exec-review/references/reviewer.md` | 確かめさせたい条文は`reviewer.md`の手順4に置く |

@@ -88,11 +88,11 @@ def released_at(window: Mapping[str, Any], *, now: float) -> float | None:
     used = usage_forecast.finite_number(window.get("used_percent"))
     if resets_at is None or resets_at <= now or used is None:
         return None
-    duration = usage_forecast.finite_number(window.get("duration_seconds"))
-    if duration is None or duration <= 0:
+    start = usage_forecast.window_start(window)
+    if start is None:
         fallback = usage_forecast.window_duration_seconds(window.get("window_id"))
-        duration = WEEK_SECONDS if fallback is None else float(fallback)
-    return max(now, min(resets_at, resets_at - duration + duration * min(used, 100.0) / 100.0))
+        start = resets_at - (WEEK_SECONDS if fallback is None else float(fallback))
+    return max(now, min(resets_at, start + (resets_at - start) * min(used, 100.0) / 100.0))
 
 
 def _observed_windows() -> tuple[Mapping[str, Any], Mapping[str, Any]]:

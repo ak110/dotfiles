@@ -20,6 +20,16 @@ def _json_value(value: Any) -> Any:
     raise TypeError(f"JSON互換値ではありません: {type(value).__name__}")
 
 
+def _is_default(field: dataclasses.Field[Any], value: Any) -> bool:
+    if field.default is not dataclasses.MISSING:
+        default = field.default
+    elif field.default_factory in (dict, list, frozenset):
+        default = field.default_factory()
+    else:
+        return False
+    return type(value) is type(default) and value == default
+
+
 class DataclassCodec:
     def __init__(self, types: dict[str, type]) -> None:
         if any(not inspect.isclass(cls) or not dataclasses.is_dataclass(cls) for cls in types.values()):
@@ -32,12 +42,17 @@ class DataclassCodec:
     def _field_names(self, cls: type) -> tuple[str, ...]:
         return tuple(field.name for field in dataclasses.fields(cast(Any, cls)))
 
+    def _saved_names(self, value: Any) -> list[str]:
+        """知らない項目を断る版も同じDBを読むため、既定値の項目は書かない。 pyfltr: allow-comment(判断の理由)"""
+        fields = {field.name: field for field in dataclasses.fields(value)}
+        return [name for name in self._field_names(type(value)) if not _is_default(fields[name], getattr(value, name))]
+
     def encode(self, value: Any) -> service_types.Encoded:
         if type(value) in self._names:
             return {
                 "kind": "dataclass",
                 "type": self._names[type(value)],
-                "fields": {name: self.encode(getattr(value, name)) for name in self._field_names(type(value))},
+                "fields": {name: self.encode(getattr(value, name)) for name in self._saved_names(value)},
             }
         if type(value) is dict:
             if not all(type(key) is str for key in value):
@@ -71,7 +86,9 @@ class DataclassCodec:
                 if field.default is dataclasses.MISSING and field.default_factory is dataclasses.MISSING
             }
             if missing := sorted(required - set(fields)):
-                raise ValueError(f"保存した{value['type']}に必要な項目がない: {', '.join(missing)}")
+                unknown = sorted(set(fields) - allowed)
+                detail = f"。この版にない項目: {', '.join(unknown)}" if unknown else ""
+                raise ValueError(f"保存した{value['type']}に必要な項目がない: {', '.join(missing)}{detail}")
             # 更新の前後の版が同じDBを読むため、知らない項目は使わず、ない項目は既定の値にする。
             # pyfltr: allow-comment(判断の理由)
             return cls(**{key: self.decode(item) for key, item in fields.items() if key in allowed})
