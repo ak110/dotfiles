@@ -119,7 +119,11 @@ _LOGGED_ON = {"status": "completed", "exit_code": 1}
     [
         (b"", {"status": "not_logged_on", "user": "ms"}, "SSH先でユーザーがログオンしていません"),
         (b"", {"status": "not_started", "task_result": 267011}, "予定タスクが30秒以内に開始しなかった"),
-        (b"", {"status": "no_result", "task_result": 1}, "予定タスクが終了コードを残さずに終わった"),
+        (
+            "ssh-unelevated: 予定タスクの外で起動できなかった".encode(),
+            {"status": "no_result", "task_result": 1},
+            "予定タスクの外で起動できなかった",
+        ),
         (b"", {"status": "error", "message": "disk full"}, "準備か後始末に失敗した: disk full"),
         (b"", None, "開始を確認したが、実行結果は不明"),
         (
@@ -128,9 +132,9 @@ _LOGGED_ON = {"status": "completed", "exit_code": 1}
             "設定を読めない。次の操作: 権限を確かめる",
         ),
         (
-            b"ATK_REMOTE_STDERR:" + base64.b64encode(b"private-value") + b"\n",
+            b"ATK_REMOTE_STDERR:" + base64.b64encode(b"Traceback\nRuntimeError: boom") + b"\n",
             _LOGGED_ON,
-            "理由を示しませんでした（終了コード1）",
+            "atkの起動を確認してください（終了コード1、Traceback RuntimeError: boom）",
         ),
     ],
     ids=["not-logged-on", "not-started", "no-result", "error", "unknown", "atk", "atk-without-reason"],
@@ -171,7 +175,18 @@ async def test_settings_failure_shows_and_logs_its_own_reason(
     for shown in (settings_routes._read_failure_reason(sample.error), caplog.text):  # noqa: SLF001
         assert expected in shown
         assert ("ログオン" in shown) == (result is not None and result["status"] == "not_logged_on")
-        assert "private-value" not in shown
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stderr"), [(255, "ssh: connect to host: Connection refused"), (127, "atk: command not found")]
+)
+def test_posix_settings_failure_shows_the_remote_error(monkeypatch: pytest.MonkeyPatch, returncode: int, stderr: str) -> None:
+    monkeypatch.setattr(config_access, "is_posix_host", lambda _host: True)
+    failed = subprocess.CompletedProcess([], returncode, b"", stderr.encode())
+    monkeypatch.setattr(config_access, "run_posix", lambda *_args, **_kwargs: failed)
+    with pytest.raises(ValueError, match="接続とSSH先のatkの起動を確認してください") as caught:
+        config_access.remote_snapshot("host", read_only=True)
+    assert stderr in str(caught.value)
 
 
 def test_unconfirmed_save_and_wallet_show_the_reason(monkeypatch: pytest.MonkeyPatch) -> None:

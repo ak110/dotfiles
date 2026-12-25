@@ -9,7 +9,7 @@ import typing
 
 from agent_toolkit._atk import config, config_screen, config_settings, git_sync
 from agent_toolkit._atk.ssh import ssh_mux, ssh_transport
-from agent_toolkit._atk.ssh.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS
+from agent_toolkit._atk.ssh.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS, stderr_excerpt
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import network_failures, network_retry, usage_settings
 from agent_toolkit._common.process_tree import run_with_timeout
@@ -141,12 +141,12 @@ def remote_failure(stderr: bytes | None) -> tuple[str, str] | None:
 
 
 def known_failure_reason(result: subprocess.CompletedProcess[bytes]) -> str | None:
-    """標準エラーは渡した設定の値を含むことがあるため、`atk`と`ssh-unelevated`が人へ向けて書いた行だけを返す。
-    pyfltr: allow-comment(判断の理由)
+    """予定タスクの中で書いた診断は、標準エラーでなく標準出力に入って戻る（`pytools/ssh_unelevated/runner.ps1`）。
+    pyfltr: allow-comment(連動先)
     """
     if (failure := remote_failure(result.stderr)) is not None:
         return f"{failure[0]}。次の操作: {failure[1]}"
-    lines = (result.stderr or b"").decode("utf-8", errors="replace").splitlines()
+    lines = b"\n".join((result.stdout or b"", result.stderr or b"")).decode("utf-8", errors="replace").splitlines()
     diagnostics = [line.removeprefix(_DIAGNOSTIC_PREFIX) for line in lines if line.startswith(_DIAGNOSTIC_PREFIX)]
     if any(_NOT_LOGGED_ON in line for line in diagnostics):
         return "SSH先でユーザーがログオンしていません。SSH先のWindowsへログオンしてください"
@@ -154,7 +154,9 @@ def known_failure_reason(result: subprocess.CompletedProcess[bytes]) -> str | No
 
 
 def failure_reason(result: subprocess.CompletedProcess[bytes]) -> str:
-    return known_failure_reason(result) or f"SSH先は理由を示しませんでした（終了コード{result.returncode}）"
+    if (known := known_failure_reason(result)) is not None:
+        return known
+    return f"接続とSSH先のatkの起動を確認してください（終了コード{result.returncode}、{stderr_excerpt(result.stderr or b'')}）"
 
 
 def run_unelevated(
