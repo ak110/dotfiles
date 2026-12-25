@@ -1,11 +1,11 @@
-"""重要経路の一覧（`scripts/golden_paths.json`）から経路の試験を選び、実行されたかを確かめる。
+"""重要経路の一覧（`scripts/golden_paths.json`）を読み、経路の試験がCIでskipされていないかを確かめる。
 
 一覧の各経路は、持ち主のファイルのglob（`owners`）と経路を確かめる試験のpytest node ID（`tests`）を持つ。
-`shared`のglobに当たるファイルか一覧そのものを変えたときは全経路、それ以外は持ち主のglobに当たった経路を選ぶ。
-選定はCIの影響選択（`scripts/ci_pytest_select.py`）が呼び、ここは別の選定を持たない。
+複数の経路が使うファイルは`shared`に置く。
 
-`check-junit`はpytestのJUnit XMLから経路の試験の結果を読み、選んだ経路の試験がskipされたか実行されなかったときに、
-経路の識別子と直し方を示して終了1で失敗する。全件の実行では、JUnitに現れた経路の試験のskipを失敗にする。
+`check-junit`はpytestのJUnit XMLから経路の試験の結果を読み、skipされた試験があれば、
+経路の識別子と直し方を示して終了1で失敗する。CIは試験を分割するため、1つのJUnitに現れない試験は問わない。
+一覧が指す試験の不在は、`golden_paths_invariant_test.py`が失敗にする。
 """
 
 import argparse
@@ -17,7 +17,6 @@ import pathlib
 import re
 import sys
 import xml.etree.ElementTree as ET
-from collections.abc import Iterable
 
 if __package__:
     from .check_rejection import Check
@@ -81,62 +80,6 @@ def _compiled(pattern: str) -> re.Pattern[str]:
     return re.compile(glob.translate(pattern, recursive=True, include_hidden=True, seps="/"))
 
 
-def matched_paths(ledger: Ledger, changed: Iterable[str]) -> dict[str, str]:
-    changed = list(changed)
-    everything = [path for path in changed if path == LEDGER_PATH or any(matches(path, glob) for glob in ledger.shared)]
-    if everything:
-        reason = f"一覧か共有のファイルの変更（{everything[0]}）"
-        return {golden.identifier: reason for golden in ledger.paths}
-    found = {}
-    for golden in ledger.paths:
-        hit = next((path for path in changed if any(matches(path, glob) for glob in golden.owners)), None)
-        if hit is not None:
-            found[golden.identifier] = f"持ち主のファイルの変更（{hit}）"
-    return found
-
-
-def spec_matches_node(spec: str, node: str) -> bool:
-    return node == spec or node.startswith((spec + "::", spec + "["))
-
-
-def spec_file(spec: str) -> str:
-    return spec.split("::", 1)[0]
-
-
-def under(path: str, targets: Iterable[str]) -> bool:
-    return any(path == target or path.startswith(target.rstrip("/") + "/") for target in targets)
-
-
-def spec_files(ledger: Ledger, identifiers: Iterable[str], targets: list[str]) -> list[str]:
-    wanted = set(identifiers)
-    files: list[str] = []
-    for golden in ledger.paths:
-        if golden.identifier in wanted:
-            files.extend(f for spec in golden.tests if under(f := spec_file(spec), targets) and f not in files)
-    return files
-
-
-def select(
-    ledger: Ledger, reasons: dict[str, str], collected: list[str], spec_collected: list[str], targets: list[str]
-) -> tuple[list[str], list[str], list[str]]:
-    """分割の収集には他の分割のnodeがないため、収集0件と指定の不在は`spec_collected`で判定する。
-    pyfltr: allow-comment(判断の理由)
-    """
-    nodes: list[str] = []
-    notes: list[str] = []
-    missing: list[str] = []
-    for golden in ledger.paths:
-        if golden.identifier not in reasons:
-            continue
-        found = [node for node in collected if any(spec_matches_node(spec, node) for spec in golden.tests)]
-        nodes.extend(node for node in found if node not in nodes)
-        notes.append(f"{golden.identifier}: {reasons[golden.identifier]}、この分割で{len(found)}件")
-        for spec in golden.tests:
-            if under(spec_file(spec), targets) and not any(spec_matches_node(spec, node) for node in spec_collected):
-                missing.append(f"経路{golden.identifier}の試験{spec}を収集できない（収集0件または指定の不在）。{_FIX}")
-    return nodes, notes, missing
-
-
 @dataclasses.dataclass(frozen=True)
 class _Case:
     classname: str
@@ -166,23 +109,12 @@ def _case_matches(spec: str, case: _Case) -> bool:
     return case.classname == ".".join([module, *classes]) and (case.name == last or case.name.startswith(last + "["))
 
 
-def check_junit(ledger: Ledger, junit: pathlib.Path, selected: list[str] | None) -> list[str]:
+def check_junit(ledger: Ledger, junit: pathlib.Path) -> list[str]:
     cases = _cases(junit)
     problems = []
     for golden in ledger.paths:
         for spec in golden.tests:
-            if selected is not None:
-                if not any(spec_matches_node(spec, entry) or under(spec_file(spec), [entry]) for entry in selected):
-                    continue
-                ran = [case for case in cases if _case_matches(spec, case)]
-                if not ran:
-                    problems.append(
-                        f"経路{golden.identifier}の試験{spec}を選んだがJUnitに結果が無い（実行されなかった）。{_FIX}"
-                    )
-                    continue
-            else:
-                ran = [case for case in cases if _case_matches(spec, case)]
-            skipped = [case.name for case in ran if case.skipped]
+            skipped = [case.name for case in cases if case.skipped and _case_matches(spec, case)]
             if skipped:
                 problems.append(f"経路{golden.identifier}の試験{spec}がskipされた（{', '.join(skipped)}）。{_FIX}")
     return problems
@@ -191,11 +123,8 @@ def check_junit(ledger: Ledger, junit: pathlib.Path, selected: list[str] | None)
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    check = sub.add_parser("check-junit", help="経路の試験がJUnit XMLで実行されたか確かめる")
+    check = sub.add_parser("check-junit", help="経路の試験がJUnit XMLでskipされていないか確かめる")
     check.add_argument("junit", type=pathlib.Path, help="pytestのJUnit XML")
-    check.add_argument(
-        "--selected", type=pathlib.Path, help="影響選択が選んだ試験の指定（node、ファイル、ディレクトリ）の一覧（1行に1件）"
-    )
     args = parser.parse_args()
     root = pathlib.Path.cwd()
     try:
@@ -205,10 +134,7 @@ def main() -> int:
         return 1
     if ledger is None:
         return 0
-    selected = None
-    if args.selected is not None:
-        selected = [line for line in args.selected.read_text(encoding="utf-8").splitlines() if line]
-    problems = check_junit(ledger, args.junit, selected)
+    problems = check_junit(ledger, args.junit)
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:

@@ -50,7 +50,9 @@ async def test_work_item_summary_keeps_both_destinations(browser_harness: _Brows
     await expect(summary.get_by_role("link", name=_SOURCE)).to_have_count(0)
     assert await reference.evaluate("link => !link.parentElement.closest('a, button')")
     if which == "reference":
+        await reference.click(button="right")
         await _assert_middle_click(page, reference, _TARGET)
+        assert len(page.context.pages) == 1
         await reference.click()
         await expect(page.locator(".wi-reference-dialog[open]")).to_contain_text("編集対象の本文")
         await expect(page.locator("#detail-dialog")).to_be_hidden()
@@ -94,7 +96,10 @@ async def test_work_item_creation_notice_links_only_registered_names(browser_har
     await dialog.get_by_role("button", name="追加").click()
     notice = page.locator("#operation-notice-message")
     if batch:
-        await expect(notice).to_contain_text(f"{_UNREGISTERED} -> {_RENAMED}")
+        await expect(notice).to_have_text(
+            f"［WI / browser-test / {browser_harness.root} / 項目登録］1件を取り込みました。"
+            f"改名: {_UNREGISTERED} -> {_RENAMED} 警告: <b>登録結果</b> {_TARGET}"
+        )
         await expect(notice.get_by_role("link", name=_UNREGISTERED)).to_have_count(0)
         await expect(notice.get_by_role("link", name=_TARGET, exact=True)).to_be_visible()
         await expect(notice).to_contain_text("<b>登録結果</b>")

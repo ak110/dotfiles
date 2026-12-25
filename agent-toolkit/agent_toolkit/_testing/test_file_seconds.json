@@ -423,7 +423,6 @@
     "scripts/check_entry_imports_test.py": 3.1,
     "scripts/check_plugin_version_test.py": 5.3,
     "scripts/check_script_imports_test.py": 9.4,
-    "scripts/check_statusline_version_test.py": 4.5,
     "scripts/ci_candidate_test.py": 2.1,
     "scripts/ci_result_test.py": 7.3,
     "scripts/prepare_verification_tools_test.py": 2.5,

@@ -109,10 +109,9 @@ def test_candidate_does_not_worsen_unit_cost_against_base(
 ) -> None:
     revision = _base_revision()
     try:
-        base = work_entries.measure_series(entry, trees(revision), tmp_path)
-    except work_entries.EntryUnavailable:
-        pytest.skip(f"基点{revision}にこの入口が無い（旧版の起動不能は退行に数えない）")
-    candidate = work_entries.measure_series(entry, _CANDIDATE, tmp_path)
+        base, candidate = work_entries.compare_series(entry, trees(revision), _CANDIDATE, tmp_path)
+    except work_entries.EntryUnavailable as error:
+        pytest.skip(f"基点{revision}と比べられない（退行に数えない）: {error}")
     work_entries.record(entry.name, revision, base)
     work_entries.record(entry.name, "candidate", candidate)
     verdict = work_probe.judge_against_base(work_entries.counts_only(base), work_entries.counts_only(candidate))
@@ -134,6 +133,10 @@ def test_candidate_time_against_base(
     entry = next(item for item in work_entries.ENTRIES if item.name == name)
     base_tree = trees(_base_revision())
     size = work_entries.SIZES[1]
+    try:
+        work_entries.require_comparable(entry, base_tree, _CANDIDATE)
+    except work_entries.EntryUnavailable as error:
+        pytest.skip(f"基点と比べられない（退行に数えない）: {error}")
     base: list[float] = []
     candidate: list[float] = []
     for index in range(5):

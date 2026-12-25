@@ -389,8 +389,8 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("Antigravity Web品質ガイド", _install_antigravity_web_guidance, after=(_AGY_CLI,), full_only=True),
     _StepSpec("libarchive (Windows)", install_libarchive.run, after=(_MISE,), platforms=_WINDOWS),
     _StepSpec("claude-statusline バイナリの取得", setup_statusline_binary.run, after=(_CODEX_CLI,), full_only=True),
-    # サービスの再起動は`<dotfiles>/agent-toolkit/scripts/launch.py`から配布物を起動するため、
-    # `claude plugin install`・`update`が同じ`agent-toolkit/`を複製し終えてから実行する。
+    # サービスは、直前の工程が公開した配布物へ移って動く。
+    # `claude plugin install`・`update`が`agent-toolkit/`を複製し終えてから再起動する。
     # pyfltr: allow-comment(判断の理由)
     _StepSpec(
         _ATK_SERVE,

@@ -133,7 +133,6 @@ def test_marked_tests_collection_failure_is_not_treated_as_none(
         "unreadable",
         "maxfail",
         "diagnostics-truncated",
-        "screen",
     ],
 )
 def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
@@ -143,10 +142,6 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
     test = "def test():\n    pass\n"
     for name in ("a_test.py", "b_test.py", "c_test.py"):
         (repo / "src" / name).write_text(test, encoding="utf-8")
-    static = repo / "agent-toolkit/agent_toolkit/_atk/serve/static"
-    static.mkdir(parents=True)
-    (static / "app.js").write_text("const x = 1;\n", encoding="utf-8")
-    (static.parent / "screen_ui_test.py").write_text("def test():\n    _run_node_ui('x')\n", encoding="utf-8")
     if case == "maxfail":
         (repo / "pyproject.toml").write_text('[tool.pytest.ini_options]\naddopts = ["--maxfail=1"]\n', encoding="utf-8")
     commit_all(repo, "init")
@@ -159,8 +154,6 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
         (repo / "src" / "c_test.py").write_text(test + "# H2\n", encoding="utf-8")
         if case == "premise":
             (repo / "src" / "conftest.py").write_text("", encoding="utf-8")
-        if case == "screen":
-            (static / "app.js").write_text("const x = 2;\n", encoding="utf-8")
         commit_all(repo, "H2")
     lint_summary = {"kind": "summary", "exit": 1 if case == "lint-failed" else 0, "completion": "completed"}
     diagnostics = (
@@ -216,10 +209,6 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
     lint, tests = launched
     changed_tests = {"src/a_test.py", "src/b_test.py", "src/c_test.py"}
     assert targets(lint) >= changed_tests
-    screen_test = "agent-toolkit/agent_toolkit/_atk/serve/screen_ui_test.py"
-    if case == "screen":
-        assert targets(tests) == {"src/b_test.py", "src/c_test.py", screen_test}
-        return
     if case in {"narrowed", "still-failing"}:
         assert targets(tests) == {"src/b_test.py", "src/c_test.py"}
         assert code == (1 if case == "still-failing" else 0)
@@ -277,33 +266,6 @@ def test_rerun_after_marked_stage_failure_starts_only_the_failed_marked_tests(
         assert targets == [{"two_test.py"}]
     else:
         assert len(targets) >= 2 and targets[-1] == {"one_test.py", "two_test.py"}
-
-
-@pytest.mark.parametrize("changed", ["static", "other"])
-def test_integration_runs_node_screen_tests_when_screen_scripts_change(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, changed: str
-) -> None:
-    repo = _repository(tmp_path)
-    static = repo / "agent-toolkit/agent_toolkit/_atk/serve/static"
-    static.mkdir(parents=True)
-    (static / "app.js").write_text("const x = 1;\n", encoding="utf-8")
-    (static.parent / "screen_ui_test.py").write_text(
-        "from support import _run_node_ui\n\n\ndef test():\n    _run_node_ui('x')\n", encoding="utf-8"
-    )
-    (static.parent / "plain_test.py").write_text("def test():\n    pass\n", encoding="utf-8")
-    commit_all(repo, "init")
-    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
-    target = static / "app.js" if changed == "static" else repo / "src" / "a.py"
-    target.write_text("const x = 2;\n" if changed == "static" else "x = 2\n", encoding="utf-8")
-    commit_all(repo, "change")
-    monkeypatch.chdir(repo)
-    launched = _record_pyfltr(monkeypatch)
-
-    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
-
-    tests = [path for argv in launched[1:] for path in argv if path.endswith("_test.py")]
-    expected = [str(static.parent / "screen_ui_test.py")] if changed == "static" else []
-    assert tests == expected
 
 
 def test_integration_leaves_browser_tests_that_ci_runs_to_ci(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -12,7 +12,9 @@ from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import command, state
+from agent_toolkit._common import published_distribution
 from agent_toolkit._common.service_code_identity import code_digest
+from agent_toolkit._testing import distribution_files
 
 
 def git(repo: pathlib.Path, *args: str) -> str:
@@ -71,7 +73,7 @@ def test_versions_excludes_only_configured_non_installation(publication, monkeyp
         monkeypatch.setenv(flag, installed)
     monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: checkout)
     calls = []
-    monkeypatch.setattr(versions, "serve_running", lambda *address: calls.append(address))
+    monkeypatch.setattr(versions, "serve_identity", lambda *address, **_kwargs: calls.append(address))
     parser = argparse.ArgumentParser()
     command.build_parser(parser)
     args = parser.parse_args(["versions", "--published", published, "--published-branch", "develop"])
@@ -152,7 +154,7 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
     def start():
         app = serve_app.create_app(notes, config.ServeConfig("127.0.0.1", 28766), state.ServeState(notes))
         serve_app.register_version_routes(
-            app, checkout, versions.startup_revision(checkout), agents_version=lambda: (True, running_agents)
+            app, checkout, versions.RunningCode(checkout / "agent-toolkit"), agents_version=lambda: (True, running_agents)
         )
         return app.test_client()
 
@@ -171,7 +173,7 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
         assert f"公開: {published[:12]}）" in unavailable[1]
         git(checkout, "pull", "--ff-only")
 
-        assert await (await client.get("/api/runtime-identity")).get_json() == {"revision": previous}
+        assert (await (await client.get("/api/runtime-identity")).get_json())["revision"] == previous
         warnings = await (await client.get("/api/runtime-versions")).get_json()
         assert warnings == [
             "atk serve: 公開バージョンと不一致（未反映）（稼働バージョン: 配布バージョン不明、"
@@ -188,7 +190,7 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
         client = start()
         assert await (await client.get("/api/runtime-versions")).get_json() == warnings[1:]
         running_agents = versions.published_plugin(checkout, published, "develop")
-        assert await (await client.get("/api/runtime-identity")).get_json() == {"revision": published}
+        assert (await (await client.get("/api/runtime-identity")).get_json())["revision"] == published
         assert not await (await client.get("/api/runtime-versions")).get_json()
         previous = published
 
@@ -198,11 +200,21 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
     assert not await (await client.get("/api/runtime-versions?view=browser")).get_json()
 
     publish(checkout, "1.0.4")
+    assert not await (await client.get("/api/runtime-versions")).get_json(), (
+        "作業ツリーが先行しても、公開済みの版を含む間は知らせない"
+    )
+
+    publish(origin, "1.0.5")
+    git(checkout, "fetch", "origin")
     details = await (await client.get("/api/runtime-versions")).get_json()
-    assert len(details) == 1
-    assert "公開OIDを含むが、作業ツリーのHEADでは稼働していません" in details[0]
+    assert [detail.partition("（稼働")[0] for detail in details] == [
+        f"{service}: 公開バージョンと不一致（未反映）" for service in ("atk serve", "agents_server")
+    ]
     browser = await (await client.get("/api/runtime-versions?view=browser")).get_json()
-    assert browser == [{"service": "atk serve", "status": "mismatch", "detail": details[0]}]
+    assert browser == [
+        {"service": service, "status": "mismatch", "detail": detail}
+        for service, detail in zip(("atk serve", "agents_server"), details, strict=True)
+    ]
 
     git(checkout, "remote", "set-url", "origin", str(tmp_path / "missing"))
     warnings = await (await client.get("/api/runtime-versions")).get_json()
@@ -248,7 +260,7 @@ def test_comparison_reports_why_a_target_cannot_be_checked(publication, monkeypa
 
     versions._published_plugin.cache_clear()
     monkeypatch.setattr(versions.git_command, "run", fail)
-    monkeypatch.setattr(versions, "serve_running", lambda *_args, **_kwargs: running)
+    monkeypatch.setattr(versions, "serve_identity", lambda *_args, **_kwargs: versions.ServeIdentity(running))
     code = versions.show_versions(
         checkout,
         published=published,
@@ -289,6 +301,82 @@ def test_unbumped_develop_publications_distinguish_runtime_versions(publication)
     git(checkout, "switch", "-c", "master")
     released = versions.published_plugin(checkout, current, "master")
     assert released is not None and released.startswith("1.0.0/")
+
+
+def _release(checkout: pathlib.Path, name: str, version: str, module: str) -> pathlib.Path:
+    marketplace = checkout / published_distribution.LOCAL_MARKETPLACE
+    root = distribution_files.write_distribution(marketplace / "releases" / name / "agent-toolkit", version)
+    for file in ("scripts/launch.py", "scripts/atk.cmd", "agent_toolkit/atk.py", "agent_toolkit/module.py"):
+        (root / file).write_text(module, encoding="utf-8")
+    return root
+
+
+def _publish_release(checkout: pathlib.Path, name: str, commit: str) -> None:
+    distribution_files.publish(checkout, name)
+    source = checkout / published_distribution.LOCAL_MARKETPLACE / published_distribution.PUBLISHED_SOURCE
+    source.write_text(json.dumps({"commit": commit}), encoding="utf-8")
+
+
+def _status(checkout: pathlib.Path, published: str, identity: versions.ServeIdentity) -> str:
+    [check] = versions.check_versions(
+        checkout,
+        published,
+        published_branch="develop",
+        serve_revision=identity.revision,
+        serve_version=identity.version,
+        include_serve=True,
+        agents=(False, None),
+    )
+    return check.status
+
+
+def test_a_served_distribution_reports_the_commit_whose_content_it_runs(publication):
+    _origin, checkout, first = publication
+    running = versions.RunningCode(_release(checkout, "a", "1.0.0.1", "same"))
+    _publish_release(checkout, "a", first)
+    assert (running.identity().revision, running.identity().version) == (first, "1.0.0.1")
+
+    unchanged = publish(checkout, "1.0.1")
+    assert _status(checkout, unchanged, running.identity()) == "mismatch", "公開しただけで、配布物はまだ前の版"
+    _release(checkout, "b", "1.0.1.2", "same")
+    _publish_release(checkout, "b", unchanged)
+    assert (running.identity().revision, running.identity().version) == (unchanged, "1.0.1.2")
+    assert _status(checkout, unchanged, running.identity()) == "match", "中身が同じ配布物は再起動なしで反映済み"
+    assert _status(checkout, first, running.identity()) == "match"
+
+    changed = publish(checkout, "1.0.2")
+    _release(checkout, "c", "1.0.2.3", "changed")
+    _publish_release(checkout, "c", changed)
+    assert running.identity().revision == unchanged
+    assert _status(checkout, changed, running.identity()) == "mismatch"
+
+
+def test_a_served_distribution_knows_its_commit_even_if_first_asked_after_the_next_publication(publication):
+    _origin, checkout, first = publication
+    root = _release(checkout, "a", "1.0.0.1", "old")
+    _publish_release(checkout, "a", first)
+    running = versions.RunningCode(root)
+    changed = publish(checkout, "1.0.1")
+    _release(checkout, "b", "1.0.1.2", "new")
+    _publish_release(checkout, "b", changed)
+
+    assert (running.identity().revision, running.identity().version) == (first, "1.0.0.1")
+    assert _status(checkout, changed, running.identity()) == "mismatch"
+
+
+def test_a_distribution_published_without_its_source_commit_keeps_the_last_answer(publication):
+    _origin, checkout, first = publication
+    running = versions.RunningCode(_release(checkout, "a", "1.0.0.1", "old"))
+    _publish_release(checkout, "a", first)
+    assert running.identity().revision == first
+    _release(checkout, "b", "1.0.1.2", "new")
+    distribution_files.publish(checkout, "b")
+    assert running.identity().revision == first
+
+    source = checkout / published_distribution.LOCAL_MARKETPLACE / published_distribution.PUBLISHED_SOURCE
+    source.unlink()
+    distribution_files.publish(checkout, "a")
+    assert running.identity().revision == first
 
 
 def test_startup_revision_does_not_identify_dirty_package(publication):
@@ -351,7 +439,7 @@ def test_explicit_route_uses_same_oid_labels_independently_of_checkout(
         git(checkout, "switch", "--track", "origin/master")
     identity = versions.published_plugin(checkout, published, "develop")
     assert identity is not None
-    monkeypatch.setattr(versions, "serve_running", lambda *_: published)
+    monkeypatch.setattr(versions, "serve_identity", lambda *_args, **_kwargs: versions.ServeIdentity(published))
     result = versions.show_versions(
         checkout,
         published=published,
@@ -398,7 +486,9 @@ def test_explicit_route_with_only_serve_reports_oid_without_guessing_its_distrib
     if not has_upstream:
         git(checkout, "branch", "--unset-upstream")
     other = "0" * 40 if published != "0" * 40 else "1" * 40
-    monkeypatch.setattr(versions, "serve_running", lambda *_: published if same_oid else other)
+    monkeypatch.setattr(
+        versions, "serve_identity", lambda *_args, **_kwargs: versions.ServeIdentity(published if same_oid else other)
+    )
 
     def unexpected_plugin_check(*_):
         pytest.fail("照合対象外のagents_serverの配布版を取得した")
@@ -439,22 +529,23 @@ def test_serve_ahead_of_publication_contains_published_oid(publication, capsys, 
         running = head
     else:
         running = head
-    monkeypatch.setattr(versions, "serve_running", lambda *_: running)
+    monkeypatch.setattr(versions, "serve_identity", lambda *_args, **_kwargs: versions.ServeIdentity(running))
     result = versions.show_versions(
         checkout, published=published, published_branch="develop", serve_address=("127.0.0.1", 1234), agents=(False, None)
     )
     output = capsys.readouterr().out
-    assert result == (0 if serving == "head" else 1)
+    contained = serving in {"head", "behind_head"}
+    assert result == (0 if contained else 1)
     expected = {
-        "head": "公開OIDを含む（手元の統合が先行）",
-        "behind_head": "公開OIDを含むが、作業ツリーのHEADでは稼働していません",
+        "head": "公開OIDを含む（より新しい版で稼働）",
+        "behind_head": "公開OIDを含む（より新しい版で稼働）",
         "older": "Git OIDが不一致（未反映）",
         "diverged": "Git OIDが不一致（未反映）",
         "missing": "公開OIDを含むか確認できません",
         "shallow": "公開OIDを含むか確認できません",
     }
     assert expected[serving] in output
-    assert ("更新・再起動" in output) is (serving not in {"head", "behind_head"})
+    assert ("更新・再起動" in output) is not contained
     check = versions.check_versions(
         checkout,
         published,
@@ -463,7 +554,7 @@ def test_serve_ahead_of_publication_contains_published_oid(publication, capsys, 
         include_serve=True,
         agents=(False, None),
     )
-    assert [item.status for item in check] == ["match" if serving == "head" else "mismatch"]
+    assert [item.status for item in check] == ["match" if contained else "mismatch"]
 
 
 @pytest.mark.parametrize("advanced", ("develop", "master"))
@@ -611,7 +702,7 @@ def test_versions_skips_generation_registry_when_not_for_people(publication, mon
     current = versions.published_plugin(checkout, published, "develop")
     monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: checkout)
     monkeypatch.setattr(versions, "comparison_checkout", lambda _cwd: checkout)
-    monkeypatch.setattr(versions, "serve_running", lambda *_args, **_kwargs: published)
+    monkeypatch.setattr(versions, "serve_identity", lambda *_args, **_kwargs: versions.ServeIdentity(published))
     monkeypatch.setattr(agents_generation_index, "observe_non_accepting", lambda _directory: pytest.fail("世代索引は読まない"))
     parser = argparse.ArgumentParser()
     command.build_parser(parser)

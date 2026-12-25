@@ -47,7 +47,6 @@ runs:
       if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
       working-directory: ${{ github.workspace }}/dotfiles
       env:
-        TESTSCOPE: 'off'
         UV_FROZEN: '1'
         UV_PYTHON: '3.15'
       run: |

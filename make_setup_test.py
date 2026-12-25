@@ -96,8 +96,7 @@ def test_check_entry_does_not_pass_parent_uv_python(tmp_path: pathlib.Path, targ
     result, calls = _make_stubbed_setup(tmp_path, target, environment_overrides={"UV_PYTHON": "3.13"})
     assert result.returncode == 0, result.stderr
     assert (
-        f"uv sync --all-groups --no-group pytest-impact --all-extras --python 3.15 UV_PYTHON=3.13 "
-        f"UV_PROJECT_ENVIRONMENT={tmp_path / '.venv'}" in calls
+        f"uv sync --all-groups --all-extras --python 3.15 UV_PYTHON=3.13 UV_PROJECT_ENVIRONMENT={tmp_path / '.venv'}" in calls
     )
     assert f"uv {pyfltr_arguments} UV_PYTHON=<unset> UV_PROJECT_ENVIRONMENT={tmp_path / '.venv'}" in calls
 
@@ -230,8 +229,7 @@ def test_make_sync_preserves_external_project_environment(
     shutil.copy2(_REPOSITORY_ROOT / ".python-version", project / ".python-version")
     (project / "mise.toml").write_text("", encoding="utf-8")
     (project / "pyproject.toml").write_text(
-        '[project]\nname = "sync-root"\nversion = "0.0.0"\nrequires-python = ">=3.15"\n'
-        "[dependency-groups]\npytest-impact = []\n",
+        '[project]\nname = "sync-root"\nversion = "0.0.0"\nrequires-python = ">=3.15"\n',
         encoding="utf-8",
     )
     (project / "agent-toolkit" / "scripts").mkdir(parents=True)

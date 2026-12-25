@@ -19,7 +19,6 @@ for (const kind of ["restart", "runtime change"] as const) {
       on("session.start", (_$, e) => ({ cwd: e.cwd }));
       on("session.id", () => ({ value: sessionId }));
       on("session.usage", () => ({ value: { startedAt: 0, context: { tokens: 1000, window: 1_000_000, percent: 1 }, rateLimits: [] } }));
-      on("command.register", (_$, e) => ({ value: { command: e.name } }));
       on("fs.read", (_$, e) => ({
         value: e.path.endsWith(file) && kind === "restart" ? record : "consumed",
       }));

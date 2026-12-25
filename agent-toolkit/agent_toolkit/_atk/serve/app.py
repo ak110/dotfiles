@@ -1,3 +1,5 @@
+import asyncio
+import dataclasses
 import pathlib
 import typing
 
@@ -168,20 +170,22 @@ def create_app(
 
 
 def register_version_routes(
-    app: quart.Quart, repo: pathlib.Path, revision: str | None, *, agents_version: versions.AgentsVersion | None = None
+    app: quart.Quart, repo: pathlib.Path, running: versions.RunningCode, *, agents_version: versions.AgentsVersion | None = None
 ) -> None:
 
     @app.get(versions.IDENTITY_PATH)
     async def identity() -> quart.Response:
-        return _shell_routes.json_no_store({"revision": revision})
+        return _shell_routes.json_no_store(dataclasses.asdict(await asyncio.to_thread(running.identity)))
 
     def checks_for_runtime() -> list[versions.VersionCheck]:
         published, branch = versions.latest_publication(repo)
+        identity = running.identity()
         checks = versions.check_versions(
             repo,
             published,
             published_branch=branch,
-            serve_revision=revision,
+            serve_revision=identity.revision,
+            serve_version=identity.version,
             include_serve=True,
             agents=agents_version() if agents_version else (False, None),
         )

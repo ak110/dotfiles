@@ -25,7 +25,7 @@ from agent_toolkit._atk.wi import lease, listing, listing_candidates
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._atk.wi.listing import RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
-from agent_toolkit._common import session_registry, state_paths, work_holder
+from agent_toolkit._common import published_distribution, session_registry, state_paths, work_holder
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository, legacy_registry, subprocess_diagnostics
@@ -266,7 +266,8 @@ def test_dotfiles_status_checks_atk_serve_only_where_it_is_installed(tmp_path, m
     assert ("atk serve" in services, len(unconfirmed)) == ((False, 0) if installed == "false" else (True, 1))
 
 
-def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("checkout_ahead", [False, True])
+def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, monkeypatch, capsys, checkout_ahead):
     repo_id = "github.com/ak110/dotfiles"
     checkout = git_repository.init_repository(tmp_path / "dotfiles", origin=f"https://{repo_id}.git", initial_branch="develop")
     _setup_notes(tmp_path)
@@ -283,7 +284,12 @@ def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, 
     pending = git_repository.commit_all(checkout, "pending")
     git_repository.run_git(checkout, "update-ref", "refs/remotes/origin/develop", pending)
     git_repository.run_git(checkout, "branch", "--set-upstream-to=origin/develop", "develop")
-    git_repository.run_git(checkout, "reset", "-q", "--hard", applied)
+    if checkout_ahead:
+        source = checkout / published_distribution.LOCAL_MARKETPLACE / published_distribution.PUBLISHED_SOURCE
+        source.parent.mkdir()
+        source.write_text(json.dumps({"commit": applied}), encoding="utf-8")
+    else:
+        git_repository.run_git(checkout, "reset", "-q", "--hard", applied)
     monkeypatch.setenv(
         "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
         json.dumps({repo_id: {"edit": "allow", "path": str(checkout), "process_loop": True}}),

@@ -10,7 +10,7 @@ from agent_toolkit._atk.serve import state
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing import wi_entry_files as wi_files
-from agent_toolkit._testing.serve_support import _disable_wi_git, _patch_comment_edit_dependencies, _run_node_ui
+from agent_toolkit._testing.serve_support import _disable_wi_git, _patch_comment_edit_dependencies
 
 
 @pytest.mark.asyncio
@@ -174,48 +174,6 @@ async def test_add_api_accepts_omitted_target_repo_with_frontmatter(
     content = wi_files.entry_path(tmp_path, body["filenames"][0]).read_text(encoding="utf-8")
     assert "target_repo: github.com/example/repo" in content
     assert "source:" not in content
-
-
-def test_batch_creation_sends_raw_text_and_hides_frontmatter_driven_fields() -> None:
-    result = _run_node_ui(
-        """
-elements['create-dialog'].open = true;
-dialogStack.push('create-dialog');
-elements['create-kind'].value = 'batch';
-updateCreateFields();
-const hiddenRepoFields = elements['create-repo-fields'].hidden;
-const contentLabel = elements['create-content-label'].textContent;
-elements['create-content'].value = '  show形式テキスト  ';
-fetchHandler = async (url) => {
-  if (url.endsWith('/api/entries/batch')) {
-    return {
-      ok: true, status: 201, statusText: 'Created',
-      json: async () => ({filenames: ['new.md'], mapping: {'old.md': 'new.md'}, warnings: ['依存先が不在']})
-    };
-  }
-  if (url.endsWith('/api/repos?status=all')) {
-    return {ok: true, status: 200, statusText: 'OK', json: async () => ({repos: []})};
-  }
-  return {ok: true, status: 200, statusText: 'OK', json: async () => ({entries: [], warnings: []})};
-};
-await createEntry({preventDefault() {}});
-const call = fetchCalls.find(item => item.url.endsWith('/api/entries/batch'));
-process.stdout.write(JSON.stringify({
-  hiddenRepoFields,
-  contentLabel,
-  body: JSON.parse(call.options.body),
-  toast: elements['toast'].textContent,
-  detailOpen: elements['detail-dialog'].open
-}));
-"""
-    )
-    assert result == {
-        "hiddenRepoFields": True,
-        "contentLabel": "show形式テキスト",
-        "body": {"text": "  show形式テキスト  "},
-        "toast": "［WI / node-test / /notes / 項目登録］1件を取り込みました。改名: old.md -> new.md 警告: 依存先が不在",
-        "detailOpen": False,
-    }
 
 
 @pytest.mark.asyncio

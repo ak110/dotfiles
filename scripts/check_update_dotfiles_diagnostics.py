@@ -85,8 +85,10 @@ _UV_HARDLINK_FALLBACK = "warning: Failed to hardlink files; falling back to full
 _SHADOWING_INSTALL = re.compile(r"重複ツールの削除: (?P<found>.+?)がmise管理の\S+より先にPATHへあるため、")
 
 _MISSING_RELEASE = re.compile(
-    r"(?:atk-launcher|statusline): 対応するCI成果物が見つからない（(?P<tags>[^）]+)）。対象タグのCIと公開の状態を確認する。"
-    r"(?:既設のランチャーを維持した。|ランチャーを導入せず、既存のuv経路を使う。|既存のバイナリを維持した。)"
+    r"(?:atk-launcher|claude-statusline): 対応するCI成果物が見つからない（(?P<tags>[^）]+)）。"
+    r"対象タグのCIと公開の状態を確認する。"
+    r"(?:既設のランチャーを維持した。|ランチャーを導入せず、既存のuv経路を使う。"
+    r"|既設のバイナリを維持した。|バイナリを導入しないため、statusLineは空表示になる。)"
 )
 
 

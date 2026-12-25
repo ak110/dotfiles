@@ -4,8 +4,7 @@ user-invocable: false
 description: >
   dotfilesリポジトリでリリースbranchを作り、`master`へのリリースPRを作成・マージするとき、
   定時の便と緊急便の判定と実施を`agent-toolkit:atk-mode`の作業`process-wi`または公開まで認可された協調モードで行うとき、
-  リリース後に常時稼働する`atk serve`へ反映するとき、
-  `rust/claude-statusline/`の変更に伴う`Cargo.toml`のバージョン更新を判定するときに起動する。
+  リリース後に常時稼働する`atk serve`へ反映するときに起動する。
 ---
 
 # dotfilesのリリース運用
@@ -56,14 +55,26 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
 接続元以外で`develop`を追跡するホストへの反映は、`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」の手順3に従う。
 前回の更新に成功して開始から3時間未満なら見送り、前回の失敗、ログで確認できない場合、ユーザーが即時反映を求めた場合は3時間を待たずに反映する。
 
-## 前提: statuslineのバージョン
+## `rust/`のバイナリの公開を切り替える最初の便
 
-`rust/claude-statusline/`配下に差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`develop`へpushする前に`rust/claude-statusline/Cargo.toml`の`version`を上げる。
-`release-statusline.yaml`は公開済みの`master`と差分のあるrelease branchごとに、マージより前に`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
-レーン担当は更新の根拠を計画か引き継ぎ記録へ残す。
-配下に差分がある時は`統合時の検証`で版を確かめ、CIでも、`develop`へのpushでは`rust-lint`、リリースPRでは`statusline-version`のジョブで検証する。
-CIの検証だけでは、masterとのmerge-baseを基点にするため、リリースの候補より後に入った変更の版の据え置きは、リリースでタグが付くまで見つからない。
-依存更新のPRに版上げを必須とする案は、同じ周期で版を上げた後の正しい変更を止めるため採らず、手順の工程2と`merge-pr`の取り込みの直前に候補と`develop`の先端を照合する。
+`rust/`のバイナリの公開を`release-rust-binaries.yaml`へまとめた変更が、初めて`master`へ入る便だけで行う。
+`git ls-tree --name-only origin/master .github/workflows/release-rust-binaries.yaml`が何も出さなければ、この便に当たる。
+出力があれば切り替えは済んでいるので、この節を飛ばす。
+便の途中では消さない（未commitの変更が残ると、`develop`への取り込みが止まる）。
+節の削除は、`develop`への通常の変更として行う。
+
+GitHubは`workflow_run`のワークフローを`master`の内容で動かすため、この便のrelease branchでは、前の2つのワークフローが動く。
+
+- atk-launcherは、前のワークフロー「Release atk-launcher」が公開する。
+  工程4で`release-assets`がatk-launcherの未公開を示した時は、`release-rust-binaries.yaml`の代わりに、このワークフローのrunを確かめる（選び方と表題は同じ）。
+- statusLineは、公開するワークフローがないので、次の手順1で公開する。
+  前のワークフロー「Release statusLine」のrunは、消したスクリプトを呼んで失敗するが、処置は要らない。
+
+1. 工程4でrelease branchのCIが成功したら、ツールのcheckoutのルートで、statusLineのReleaseを公開し、`release-assets`へ進む。
+   コマンドは`python3 scripts/rust_releases.py publish --crate claude-statusline --branch release/<名前> --head <head> --run-id <CIのrun ID>`である。
+   失敗したら、またはその後も`release-assets`がstatusLineの未公開を示したら、工程8に従う。
+2. 工程5でPRを作った後、工程6の前に、`docs/development/development.md`「rulesetの更新手順」に従い、必須checkから`statusline-version`を外して`plugin-version`を足す。
+   外さないと、なくなったcheckを待ち続けて、PRがマージできない。
 
 ## 手順
 
@@ -94,18 +105,6 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
 2. 採番の種別を決める。
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
    それぞれの種別は`.claude/skills/agent-toolkit-edit/references/distribution.md`「配布時の採番」で決める。
-   `statusline_changed`が真なら、statuslineのReleaseの公開を工程4で確かめ、マージ後の検収は工程6で`merge-pr`の手順6が行う。
-   続けて、候補より後に`develop`へ入ったstatuslineの変更の版を照合する（2回目は`merge-pr`の手順5の2）。
-   `git fetch origin develop`の後、ツールのcheckoutのルートで次を実行する。
-
-   ```sh
-   BASE_SHA=<候補の完全OID> CURRENT_SHA=<origin/developの完全OID> uv run --frozen python scripts/check_statusline_version.py
-   ```
-
-   - 終了1なら、このままでは`develop`のCIの`rust-lint`（statuslineの版の検査）がリリース後に失敗するので、`develop`の版を未公開の版へ上げる。
-     両方のOIDと版、診断を添えて委譲元へ返す（委譲元がいない協調モードでは自分で手配する）。
-     リリースは止めずに続け、統合先への取り込みだけを`merge-pr`の2回目の照合が通るまで待たせる。
-   - 終了2（前提の操作の失敗）なら工程8に従う。
    - 完成条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. release branchを作る。
    ツールのcheckoutのルートで`atk trial-worktree create <managed-temp内の絶対パス> --base <候補のOID>`（run-commandsの「試行用worktree」）を実行して作業ツリーを作る。
@@ -133,17 +132,16 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
    `--ref`には`refs/heads/release/<名前>`を、`--source-ref`には工程3の出力の`head`（完全OID）を渡す。
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で`全体検証`を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
-   CIの成功を受けて、`release-atk-launcher.yaml`と（statuslineに差分があれば）`release-statusline.yaml`が`head`に対応するリリースをマージ前に公開する。
+   CIの成功を受けて、`release-rust-binaries.yaml`が、`head`のソースに対応するatk-launcherとstatusLineのリリースをマージ前に公開する（同じソースのリリースがあれば作らない）。
    `master`を追跡するホストはマージ直後から取り込んだソースに対応するリリースを名指しで取得し、なければ`update-dotfiles`の失敗にするため、公開を確かめてからPRへ進む。
    - 完成条件: `head`のpush CIが成功し、ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py release-assets --head <head>`が終了0である。
-     終了0は、対象のリリースが下書きでもプレリリースでもなく、2つの配布物を持つことを示す。
-   - `release-assets`が非0なら、出力が示すワークフローの`workflow_run`のrunを確かめる。
+     終了0は、2つのリリースがどちらも下書きでもプレリリースでもなく、それぞれLinux・Windows用の配布物を持つことを示す。
+   - `release-assets`が非0なら、`release-rust-binaries.yaml`の`workflow_run`のrunを確かめる。
      runの`headBranch`と`headSha`は`master`の先端を示すので、release branchのCIのrunの完了時刻以降に作られたrunから選ぶ。
-     `release-atk-launcher.yaml`は表題が`(release/<名前>, push)`で終わる。
-     `release-statusline.yaml`は表題で見分けられないため、CIの完了の後に最初に作られたrunを選ぶ。
+     表題は`(release/<名前>, push)`で終わる。
 
      ```sh
-     gh run list --workflow <ファイル名> --event workflow_run --created ">=<完了時刻>" --json databaseId,displayTitle,createdAt,status,conclusion
+     gh run list --workflow release-rust-binaries.yaml --event workflow_run --created ">=<完了時刻>" --json databaseId,displayTitle,createdAt,status,conclusion
      ```
 
      実行中なら完了を待って再実行し、数分待ってもrunがないか失敗していれば工程8に従う。
@@ -159,7 +157,7 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
    作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含める）、headを`release/<名前>`、baseを`master`としてPRを作る。
    - 完成条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。
 6. PRの完全なURLと工程1の候補の完全OID、冒頭の取り込みの許可の条件（受けたとき）を渡して`merge-pr`を起動する。
-   `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、release branchの削除、`master`のCIとstatuslineのReleaseの検収まで行う。
+   `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、release branchの削除、`master`のCIと配布物のReleaseの検収まで行う。
    - 完成条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk run-script merge-release`の結果）、`develop`の公開OIDとCI結果、または未完了の工程と担当・再開条件を返している。
 7. 利用環境へ反映する。
    `master`を追跡するホストでは`update-dotfiles`から稼働中のバージョンの確認まで行う。

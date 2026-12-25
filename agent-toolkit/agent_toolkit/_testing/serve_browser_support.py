@@ -105,14 +105,17 @@ async def _step_read_retry(page: playwright.async_api.Page, attempts: Callable[[
         await asyncio.sleep(0.02)
 
 
-async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
+async def _observe_screen_requests(page: playwright.async_api.Page, *paths: str) -> None:
     await page.add_init_script(
+        f"window.__observedPaths = {json.dumps(paths)};\n"
         """(() => {
           // completedByUrlは、同じパスへ並行する別条件の取得と区別して特定の要求の本文消費を待つ試験が使う。
           const probe = window.__screenRequests = {
             pending: 0, completed: {}, completedByUrl: {}, opened: {}, subscribed: {}, heartbeats: {}
           };
-          const observed = new Set(['/api/entries', '/api/repos', '/api/sessions/list', '/api/plans/files']);
+          const observed = new Set([
+            '/api/entries', '/api/repos', '/api/sessions/list', '/api/plans/files', ...window.__observedPaths
+          ]);
           const originalFetch = window.fetch.bind(window);
           window.fetch = async (...args) => {
             const requestUrl = new URL(args[0]?.url || args[0], location.href);

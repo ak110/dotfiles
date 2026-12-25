@@ -7,7 +7,6 @@ test("受理が終わるまで再開記録を送出中に保ち、一度だけ�
   const prompts: string[] = [];
   on("session.start", (_$, e) => ({ cwd: e.cwd }));
   on("session.id", () => ({ value: "restart-main" }));
-  on("command.register", (_$, e) => ({ value: { command: e.name } }));
   on("fs.read", (_$, e) => ({ value: e.path.endsWith("/restart-restart-main.txt") ? record : "consumed" }));
   on("fs.write", (_$, e) => { if (e.path.endsWith("/restart-restart-main.txt")) record = e.text; return { value: undefined }; });
   on("prompt.submit", (_$, e) => {
@@ -34,7 +33,6 @@ test("モデルへの送出前に再開印を保存できなければ、元の�
   const prompts: string[] = [];
   on("session.start", (_$, e) => ({ cwd: e.cwd }));
   on("session.id", () => ({ value: "restart-main" }));
-  on("command.register", (_$, e) => ({ value: { command: e.name } }));
   on("fs.read", (_$, e) => ({ value: e.path.endsWith("/restart-restart-main.txt") ? record : "consumed" }));
   on("fs.write", (_$, e) => {
     if (e.path.endsWith("/restart-restart-main.txt")) {
@@ -71,7 +69,6 @@ test("旧続行の受理が遅れても、新しい再開印と停止済みwait�
   const prompts: string[] = [];
   on("session.start", (_$, e) => ({ cwd: e.cwd }));
   on("session.id", () => ({ value: "restart-main" }));
-  on("command.register", (_$, e) => ({ value: { command: e.name } }));
   on("fs.read", (_$, e) => ({ value: e.path.endsWith(recordPath) ? record : "consumed" }));
   on("fs.write", (_$, e) => { if (e.path.endsWith(recordPath)) record = e.text; return { value: undefined }; });
   on("prompt.submit", async (_$, e) => {

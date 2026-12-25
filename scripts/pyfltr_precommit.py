@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
             f"環境変数{rerun.PREVIOUS_RECORD_ENV}で前回の失敗した実行記録を受けた時は、条件を満たせば試験を"
             "前回の失敗とその後に変わった試験と常時対象に絞る。"
             "HEADそのものが候補のCI全体に成功し、統合先を含み、未commitの変更が無い時は、"
-            "statuslineの版の検査と、CIが実行しない印付きの試験の変更だけを確かめる。"
+            "CIが実行しない印付きの試験の変更だけを確かめる。"
         ),
     )
     parser.add_argument(
@@ -205,14 +205,11 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     )
     ci_record = None
     if tests:
-        import _pyfltr_precommit_statusline  # noqa: PLC0415
         import verification_records  # noqa: PLC0415
 
         ci_record = verification_records.exact_ci_record(root, commit)
         if listing.active():
             listing.add_preconditions(root, commit, ci_passed=ci_record is not None, timeout=_QUERY_TIMEOUT_SECONDS)
-        elif statusline := _pyfltr_precommit_statusline.check(root, commit, timeout=_QUERY_TIMEOUT_SECONDS):
-            return statusline
         elif impact_error := verification_records.check_integration_impact_record(root, commit):
             return impact_error
     changes = git_command.run(
@@ -268,7 +265,6 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             verification_records.record_review_static_for_head(root, commit)
         return code
     changed_tests = [path for path in paths if path.endswith("_test.py")]
-    changed_tests += [path for path in selection.screen_script_tests(root, paths) if path not in changed_tests]
     print(f"{rerun.INPUTS_LINE}{rerun.inputs_identity()}", flush=True)
     narrowed = rerun.narrowed_tests(root, os.environ.get(rerun.PREVIOUS_RECORD_ENV), label=label)
     with _integration_slot(label):
