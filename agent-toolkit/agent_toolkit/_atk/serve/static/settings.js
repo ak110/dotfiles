@@ -1,7 +1,7 @@
 import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
-import {isProtectionSetting, rowDirty, rowSavable, storeRowDraft, withSaved} from "./settings_parts.js";
+import {changesRepositoryField, isProtectionSetting, rowDirty, rowSavable, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
@@ -219,7 +219,7 @@ function saveRows(rows) {
     if (!rowSavable(row)) continue;
     const payload = row.payload();
     const submitted = row.inputs.map(input => input.value);
-    const save = {payload, values: submitted};
+    const save = {payload, values: submitted, changed: row.inputs.map((_input, index) => changesRepositoryField(row, index))};
     row.pending = save;
     void enqueue(row.host, async () => {
       let message, warning, result;
@@ -315,7 +315,7 @@ function updateUnsaved() {
     }
     if (savable && !rows.some(row => row.pending) && record.outcome.getAttribute("role") === "status") record.outcome.textContent = "";
     record.unsaved.hidden = !unsaved;
-    if (!unsaved) record.draftNotice?.hide();
+    syncDraftOffer(record);
   }
 }
 
@@ -356,6 +356,9 @@ async function refreshSettings() {
 }
 
 function init() {
+  document.addEventListener("atk-screen-change", ({detail}) => {
+    if (detail !== "settings") view.closeItems();
+  });
   document.addEventListener("atk-observation", ({detail}) => {
     if (detail.kind === "settings") void loadHost(detail.host, {background: true, fresh: true});
     if (detail.kind === "hosts" || detail.kind === "resync") void refreshSettings();

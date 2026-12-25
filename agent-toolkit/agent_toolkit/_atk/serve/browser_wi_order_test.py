@@ -25,6 +25,7 @@ from agent_toolkit._testing.serve_browser_wi_support import (
     _FREE_FORM_UWI,
     _entry_path,
     _open_detail_more_if_needed,
+    _restore_draft,
     _state_text,
 )
 
@@ -171,6 +172,7 @@ async def test_failure_after_closing_the_detail_is_reported(
         if case.mode_button is not None:
             await _open_detail_more_if_needed(page, case.mode_button)
             await page.locator(case.mode_button).click()
+        await _restore_draft(detail)
         await _expect(page.locator(case.field[0])).to_have_value(typed)
 
 
@@ -193,6 +195,26 @@ async def test_failure_is_shown_in_the_next_detail_and_remains_after_closing_it(
     await _expect(detail.locator("#detail-filename")).to_have_text("next.md")
     await detail.locator("#detail-close-button").click()
     await _expect(page.locator("#operation-notice")).to_contain_text("target.mdへ回答できませんでした。")
+
+
+async def _reopen_while_answering(
+    harness: _BrowserHarness,
+) -> tuple[playwright.async_api.Locator, _Held, pathlib.Path, str]:
+    page = harness.page
+    path = _write(harness, "first.md", _FREE_FORM_UWI)
+    before = path.read_text(encoding="utf-8")
+    await page.goto(harness.base_url + "/")
+    detail = await _open(page, "first.md")
+    held = _Held("POST")
+    await page.route("**/api/entries/answer", held)
+    await _submit(page, "answer")
+    await held.started.wait()
+    saved = path.read_text(encoding="utf-8")
+    assert saved != before
+    await detail.locator("#detail-close-button").click()
+    path.write_text(before, encoding="utf-8")
+    await _open(page, "first.md")
+    return detail, held, path, saved
 
 
 async def _answer_then_hold_next(
@@ -342,27 +364,14 @@ async def test_only_the_entry_being_sent_is_locked(browser_harness: _BrowserHarn
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_reopened_entry_waits_for_its_answer_and_shows_the_result(browser_harness: _BrowserHarness) -> None:
-    harness, page = browser_harness, browser_harness.page
-    path = _write(harness, "first.md", _FREE_FORM_UWI)
-    before = path.read_text(encoding="utf-8")
-    await page.goto(harness.base_url + "/")
-    detail = await _open(page, "first.md")
-    held = _Held("POST")
-    await page.route("**/api/entries/answer", held)
-    await _submit(page, "answer")
-    await held.started.wait()
-    saved = path.read_text(encoding="utf-8")
-    assert saved != before
-    await detail.locator("#detail-close-button").click()
-    path.write_text(before, encoding="utf-8")
-    await _open(page, "first.md")
+    detail, held, path, saved = await _reopen_while_answering(browser_harness)
     path.write_text(saved, encoding="utf-8")
     await _expect(detail.locator("#answer-input")).to_be_disabled()
     await _expect(detail.locator("#save-answer-button")).to_have_attribute("aria-busy", "true")
     held.release.set()
     await _expect(detail.locator("#detail-content")).to_contain_text("自由記述の回答")
     await _expect(detail.locator("#answer-input")).to_be_editable()
-    assert harness.operations.answer_calls == 1
+    assert browser_harness.operations.answer_calls == 1
 
 
 @pytest.mark.parametrize("action", ["confirm", "adopt", "reject"])
@@ -461,7 +470,8 @@ async def test_unsent_answer_names_its_entry_in_the_next_detail(browser_harness:
     await _expect(detail.locator("#detail-filename")).to_have_text("first.md")
     await _expect(alert).to_contain_text(reason)
     await _expect(alert).not_to_contain_text("first.md")
-    await _expect(detail.locator("#answer-input")).to_have_value("書いた答え")
+    await _expect(detail.locator("#answer-input")).to_have_value("")
+    await _expect(detail.get_by_role("button", name="前回の書きかけを戻す")).to_be_visible()
     await detail.locator("#waiting-next-button").click()
     await _expect(detail.locator("#detail-filename")).not_to_have_text("first.md")
     await detail.locator("#detail-close-button").click()
@@ -756,6 +766,8 @@ async def test_conflict_check_ending_after_closing_leaves_the_current_input(
             if next_detail == "reopened" and case.mode_button is not None:
                 await _open_detail_more_if_needed(page, case.mode_button)
                 await page.locator(case.mode_button).click()
+            if next_detail == "reopened":
+                await _restore_draft(detail)
             await _expect(field).to_have_value("新しい入力" if next_detail == "different" else typed)
             await _expect(submit).to_be_enabled()
             await _expect(detail.locator("#detail-status")).to_be_hidden()

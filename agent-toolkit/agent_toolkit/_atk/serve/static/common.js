@@ -58,6 +58,10 @@ export function markEdited(control) {
   originals.set(control, null);
   syncUnloadWarning();
 }
+export function markRestored(control) {
+  originals.set(control, control.type === "checkbox" ? control.defaultChecked : control.dataset.initialValue ?? null);
+  markDraftKept(control, true);
+}
 export function markDraftKept(control, kept) {
   if (kept) control.dataset.draftKept = "";
   else delete control.dataset.draftKept;

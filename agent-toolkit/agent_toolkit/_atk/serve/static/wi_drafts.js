@@ -1,32 +1,38 @@
-import {markDraftKept} from "./common.js";
-import {createDraftNotice, draftKeys, draftSent, draftUndo, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
+import {markDraftKept, markRestored} from "./common.js";
+import {createDraftOffer, draftKeys, draftSent, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
 import {byId, wiState} from "./wi_state.js";
 
-export function bindFieldDraft({control, before = control, attachments = null, key, base, changed, reset, resume}) {
+export function bindFieldDraft({control, before = control, attachments = null, key, base, changed, editingPost = () => undefined, restore}) {
   let filesKept = true;
   let filesGeneration = 0;
-  const notice = createDraftNotice(before, async () => {
-    const target = key();
-    const undo = draftUndo(target, () => {
-      if (key() !== target) return;
-      resume();
-      control.focus();
-    });
-    forgetDraft(target);
-    await reset();
+  let post;
+  const read = () => key() ? readDraft(key()) : null;
+  const offer = createDraftOffer(before, () => {
+    const draft = read();
+    if (draft) restore(draft);
+    else hide();
     control.focus();
-    return key() === target && !changed() ? undo : null;
   });
+  function hide() {
+    post = undefined;
+    offer.hide();
+  }
   function store() {
     const target = key();
     if (!target) return;
     if (!changed()) {
-      notice.hide();
+      if (offer.waiting) return;
+      post = undefined;
+      offer.replaced();
       forgetDraft(target);
       return;
     }
-    notice.written();
-    const kept = writeDraft(target, {text: control.value, base: base(), ...attachments?.draft()});
+    if (offer.waiting) {
+      offer.replaced();
+      void writeDraftFiles(target, []).catch(() => {});
+    }
+    post ??= editingPost();
+    const kept = writeDraft(target, {text: control.value, base: base(), post, ...attachments?.draft()});
     markDraftKept(control, kept && filesKept);
   }
   attachments?.onEdit(async () => {
@@ -46,19 +52,25 @@ export function bindFieldDraft({control, before = control, attachments = null, k
   control.addEventListener('input', store);
   return {
     store,
-    hide: notice.hide,
-    read: () => key() ? readDraft(key()) : null,
+    hide,
+    read,
+    offer: () => offer.show(),
     forget: () => forgetDraft(key()),
-    restore(draft, entry, detail = '') {
+    fill(draft, entry, detail = '') {
       const target = key();
+      post = draft.post;
       control.value = draft.text;
       attachments?.restore(entry, draft, readDraftFiles(target));
       filesKept = true;
-      markDraftKept(control, true);
-      notice.show(detail);
+      markRestored(control);
+      offer.restored(detail);
     },
     sent() {
-      const forget = draftSent(key());
+      const sent = offer.waiting ? null : draftSent(key());
+      const forget = () => {
+        sent?.forget();
+        if (offer.waiting && !read()) offer.replaced();
+      };
       return {
         send: async request => {
           try {
@@ -106,7 +118,7 @@ function newPosts(entry, draft) {
 
 export function answerDraftDetail(entry, draft, editedPost) {
   if (entry.thread !== true) return draft.base === (entry.answer || '') ? '' : '書いた後に、保存済みの回答が変わっています。';
-  if (editedPost && !wiState.editingPostId) return '直していた投稿はもう直せないため、新しい投稿として送れます。';
+  if (editedPost && !wiState.editingPostId && draft.post !== '') return '直していた投稿はもう直せないため、新しい投稿として送れます。';
   return newPosts(entry, draft).some(post => post.author === 'agent') ? '書いた後に、エージェントの新しい投稿が届いています。' : '';
 }
 
@@ -124,8 +136,10 @@ export const commentDraft = bindFieldDraft({
   key: () => wiState.currentEntry && !byId('user-comment-panel').hidden ? `comment:${wiState.currentEntry.filename}` : '',
   base: () => wiState.currentEntry.user_comment || '',
   changed: () => byId('user-comment-input').value !== (wiState.currentEntry.user_comment || ''),
-  reset: () => { byId('user-comment-input').value = wiState.currentEntry.user_comment || ''; },
-  resume: restoreCommentDraft
+  restore: draft => {
+    const {currentEntry: entry} = wiState;
+    commentDraft.fill(draft, entry, draft.base === (entry.user_comment || '') ? '' : '書いた後に、保存済みのコメントが変わっています。');
+  }
 });
 
 export const decisionDraft = bindFieldDraft({
@@ -134,22 +148,23 @@ export const decisionDraft = bindFieldDraft({
     ? `${byId('decision-panel').dataset.action}:${wiState.currentEntry.filename}` : '',
   base: () => '',
   changed: () => byId('decision-note').value !== '',
-  reset: () => { byId('decision-note').value = ''; },
-  resume: restoreDecisionDraft
+  restore: draft => decisionDraft.fill(draft, wiState.currentEntry)
 });
 
-export function restoreCommentDraft() {
-  const {currentEntry: entry} = wiState;
+export function offerCommentDraft() {
+  commentDraft.hide();
   const draft = commentDraft.read();
   if (!draft) return;
-  if (sameText(entry.user_comment, draft.text)) {
-    commentDraft.forget();
-    return;
-  }
-  commentDraft.restore(draft, entry, draft.base === (entry.user_comment || '') ? '' : '書いた後に、保存済みのコメントが変わっています。');
+  if (sameText(wiState.currentEntry.user_comment, draft.text)) commentDraft.forget();
+  else commentDraft.offer();
 }
 
-export function restoreDecisionDraft() {
+export function offerDecisionDraft() {
+  decisionDraft.hide();
   const draft = decisionDraft.read();
-  if (draft) decisionDraft.restore(draft, wiState.currentEntry);
+  const returned = wiState.returnedDecision === byId('decision-panel').dataset.action;
+  wiState.returnedDecision = '';
+  if (!draft) return;
+  if (returned) decisionDraft.fill(draft, wiState.currentEntry);
+  else decisionDraft.offer();
 }
