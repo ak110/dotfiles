@@ -25,7 +25,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _wait_for_detail_reload_deferred
+from agent_toolkit._testing.serve_browser_wi_support import _restore_draft, _wait_for_detail_reload_deferred
 
 pytestmark = [pytest.mark.browser]
 
@@ -353,6 +353,8 @@ async def test_waiting_move_failure_keeps_input_and_can_be_retried(browser_harne
     await expect(answer).to_have_value("")
     await page.locator("#waiting-previous-button").click()
     await expect(page.locator("#detail-filename")).to_have_text(first.name)
+    await expect(answer).to_have_value("")
+    await _restore_draft(page.locator("#detail-dialog"))
     await expect(answer).to_have_value("書きかけ")
     assert harness.operations.answer_calls == 0
 

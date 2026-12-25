@@ -19,7 +19,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _BrowserHarness,
     _serve,
 )
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
 
 pytestmark = [pytest.mark.browser]
 
@@ -57,6 +57,8 @@ async def test_back_and_cancel_treat_the_create_dialog_like_escape(screen_harnes
     await expect(dialog).to_be_hidden()
     await navigation.get_by_role("link", name="ワークアイテム").click()
     await opener.click()
+    await expect(content).to_have_value("")
+    await _restore_draft(dialog)
     await expect(content).to_have_value("書きかけ")
     await dialog.get_by_role("button", name="キャンセル").click()
     await expect(dialog).to_be_hidden()

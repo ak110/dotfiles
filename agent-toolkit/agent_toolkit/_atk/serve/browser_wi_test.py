@@ -19,7 +19,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _open_filters,
     _wait_connected,
 )
-from agent_toolkit._testing.serve_browser_wi_support import _POST_APPROVAL_UWI, _entry_path, _set_entry_state
+from agent_toolkit._testing.serve_browser_wi_support import _POST_APPROVAL_UWI, _entry_path, _restore_draft, _set_entry_state
 from agent_toolkit._testing.serve_support import _disable_wi_git
 
 pytestmark = [
@@ -414,6 +414,8 @@ async def test_changed_detail_inputs_close_without_asking_and_come_back(browser_
         await page.locator(f'.entry-select[data-key="{key}"]').click()
         if mode != "回答":
             await detail.get_by_role("button", name=mode, exact=True).click()
+        await playwright.async_api.expect(field).to_have_value(changed.removesuffix("変更"))
+        await _restore_draft(detail)
         await playwright.async_api.expect(field).to_have_value(changed)
         await detail.locator("#detail-close-button").click()
         await playwright.async_api.expect(detail).to_be_hidden()

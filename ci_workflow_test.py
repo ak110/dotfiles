@@ -430,7 +430,6 @@ def test_interleaving_mutants_run_only_in_scheduled_audit() -> None:
     assert "_INTERLEAVINGS_MUTANT" not in ci_text
 
 
-@pytest.mark.usefixtures("share_mise_storage")
 @pytest.mark.skipif(os.name == "nt", reason="Linux Audit jobのbashで検証する")
 @pytest.mark.parametrize(
     ("report", "audit_rc", "expected_rc", "message"),

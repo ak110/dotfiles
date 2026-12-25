@@ -2,11 +2,10 @@ import {markUnedited} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {REFERENCE, createAttachmentInput} from "./wi_attachments.js";
 import {EDIT_CONFLICT_RECOVERY, detailRead, failureKey, reloadOpenDetailFromExternalChange} from "./wi_detail.js";
-import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {answerableEntry, renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
   answerDraftDetail, answerDraftSaved, answerDraftTarget, bindFieldDraft, commentDraft, decisionDraft, editDraftSaved,
-  restoreCommentDraft, restoreDecisionDraft
+  offerCommentDraft, offerDecisionDraft
 } from "./wi_drafts.js";
 import {api, clearDetailInputFailure, detailFailureMessage, reportFailure, setFieldError, setTextMessage} from "./wi_feedback.js";
 import {MUTABLE_STATES, byId, entryKey, pendingDetailButton, wiState} from "./wi_state.js";
@@ -26,12 +25,7 @@ export const editDraft = bindFieldDraft({
   key: () => wiState.currentEntry && !byId('edit-panel').hidden ? `edit:${wiState.currentEntry.filename}` : '',
   base: () => wiState.currentEntry.content,
   changed: editInputChanged,
-  reset: () => {
-    if (wiState.detailRefreshRequired) return reloadEditFromLatest({discard: true});
-    resetEditInput();
-    return undefined;
-  },
-  resume: () => restoreEditDraft()
+  restore: restoreEditDraft
 });
 
 export const answerDraft = bindFieldDraft({
@@ -39,12 +33,11 @@ export const answerDraft = bindFieldDraft({
   key: () => answerableEntry(wiState.currentEntry) ? answerDraftTarget(wiState.currentEntry).key : '',
   base: () => wiState.currentEntry.thread === true ? wiState.currentEntry.posts?.at(-1)?.id ?? '' : wiState.currentEntry.answer || '',
   changed: answerInputChanged,
-  reset: () => {
-    resetAnswerInput();
-    restoreAnswerDraft();
-    syncDetailMutationAvailability();
-  },
-  resume: () => restoreAnswerDraft()
+  editingPost: () => wiState.editingPostId,
+  restore: draft => {
+    const entry = wiState.currentEntry;
+    answerDraft.fill(draft, entry, answerDraftDetail(entry, draft, answerDraftTarget(entry).post));
+  }
 });
 
 function editingPostAttachments(entry) {
@@ -84,7 +77,7 @@ export function enterEdit() {
   if (!wiState.currentEntry) return;
   resetEditInput();
   setDetailMode('edit');
-  restoreEditDraft();
+  offerEditDraft();
   byId('edit-content').focus();
 }
 
@@ -94,15 +87,16 @@ function resetEditInput() {
   editDraft.hide();
 }
 
-function restoreEditDraft() {
-  const entry = wiState.currentEntry;
+function offerEditDraft() {
   const draft = editDraft.read();
   if (!draft) return;
-  if (editDraftSaved(entry, draft)) {
-    editDraft.forget();
-    return;
-  }
-  editDraft.restore(draft, entry);
+  if (editDraftSaved(wiState.currentEntry, draft)) editDraft.forget();
+  else editDraft.offer();
+}
+
+function restoreEditDraft(draft) {
+  const entry = wiState.currentEntry;
+  editDraft.fill(draft, entry);
   if (draft.base === entry.content) return;
   wiState.currentEntry = {...entry, content: draft.base};
   wiState.detailRefreshRequired = true;
@@ -121,17 +115,18 @@ function editInputChanged() {
   return byId('edit-content').value !== wiState.currentEntry?.content || editAttachments.changed();
 }
 
-export async function reloadEditFromLatest({discard = false} = {}) {
+export async function reloadEditFromLatest() {
   const entry = wiState.currentEntry;
   if (!entry || byId('edit-panel').hidden) return;
   const {visit} = detailRead;
   const current = () => detailRead.isCurrent(visit) && !byId('edit-panel').hidden;
-  if (!discard && byId('edit-content').value !== entry.content) {
+  if (byId('edit-content').value !== entry.content) {
     const confirmed = await confirmAction({
       title: '本文の置き換えの確認', text: '入力した本文を最新の内容に置き換えますか？', action: '本文を置き換える', danger: true,
     });
     if (!confirmed || !current()) return;
   }
+  const replaced = byId('edit-content').value;
   let latest;
   try {
     latest = (await api(`/api/entries/${encodeURIComponent(entry.filename)}`)).entry;
@@ -139,15 +134,13 @@ export async function reloadEditFromLatest({discard = false} = {}) {
     if (current()) reportFailure(detailFailureMessage(error, '最新の内容を読み込めませんでした。 '), {key: failureKey(entry.filename, 'reload-edit'), inputMode: 'edit'});
     return;
   }
-  if (!current()) return;
+  if (!current() || byId('edit-content').value !== replaced) return;
   detailRead.outdate();
   wiState.currentEntry = latest;
   wiState.detailOriginKey = entryKey(latest);
   wiState.detailRefreshRequired = false;
   byId('edit-content').value = latest.content;
-  if (discard) editAttachments.reset(latest);
-  else editAttachments.load(latest);
-  editDraft.hide();
+  editAttachments.load(latest);
   setTextMessage('detail-alert', '');
   clearDetailInputFailure('edit');
   renderDetailView(latest, byId);
@@ -174,17 +167,17 @@ export function resetAnswerInput() {
   answerDraft.hide();
 }
 
-export function restoreAnswerDraft() {
+export function offerAnswerDraft() {
   const entry = wiState.currentEntry;
   const draft = answerDraft.read();
   if (!draft) return;
   const {post} = answerDraftTarget(entry);
   if (answerDraftSaved(entry, draft, post)) {
     answerDraft.forget();
-    if (answerDraftTarget(entry).post !== post) restoreAnswerDraft();
+    if (answerDraftTarget(entry).post !== post) offerAnswerDraft();
     return;
   }
-  answerDraft.restore(draft, entry, answerDraftDetail(entry, draft, post));
+  answerDraft.offer();
 }
 
 // 会話形式では、`base`になかった同じ文の自分の投稿があれば保存済みとみなす。
@@ -205,7 +198,7 @@ export function enterAnswerEdit() {
   if (!entry || entry.answer_editable !== true || wiState.detailRefreshRequired || pendingDetailButton()) return;
   wiState.editingPostId = entry.posts.at(-1).id;
   resetAnswerInput();
-  restoreAnswerDraft();
+  offerAnswerDraft();
   setDetailMode('view');
   byId('answer-input').focus();
 }
@@ -213,7 +206,7 @@ export function enterAnswerEdit() {
 function cancelAnswerEdit() {
   wiState.editingPostId = '';
   resetAnswerInput();
-  restoreAnswerDraft();
+  offerAnswerDraft();
   setDetailMode('view');
   byId('edit-answer-button')?.focus();
 }
@@ -222,8 +215,7 @@ export function enterUserComment() {
   if (!wiState.currentEntry || wiState.currentEntry.user_comment_editable !== true) return;
   byId('user-comment-input').value = wiState.currentEntry.user_comment || '';
   setDetailMode('user-comment');
-  commentDraft.hide();
-  restoreCommentDraft();
+  offerCommentDraft();
   byId('user-comment-input').focus();
 }
 
@@ -232,8 +224,7 @@ export function enterDecision(action) {
   if (action === 'reject' && wiState.currentEntry.kind !== 'awi') return;
   byId('decision-note').value = '';
   setDetailMode(`decide-${action}`);
-  decisionDraft.hide();
-  restoreDecisionDraft();
+  offerDecisionDraft();
   byId('decision-note').focus();
 }
 
