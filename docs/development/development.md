@@ -32,7 +32,7 @@ PowerShellスクリプトのローカル完全検証は`pwsh`と`PSScriptAnalyze
 | --- | --- |
 | `make format` | 整形・軽量lint・自動修正 |
 | `make test` | 全チェック実行（コミット可否判定） |
-| `make update` | 依存更新（リポジトリ直下の`uv.lock`と`agent-toolkit/scripts/launch.py.lock`を含む）、container内での依存導入の検証、Rustの検査と試験。Pythonの検査は含まないため、続けて`make test`を実行する |
+| `make update` | 依存更新（リポジトリ直下の`uv.lock`と`agent-toolkit/scripts/launch.py.lock`を含む）、container内での依存導入の検証、Rustのチェックと試験。Pythonのチェックは含まないため、続けて`make test`を実行する |
 | `make update-lint-tools` | textlint・markdownlint・oxlintと規則の版を更新し、新しい指摘の有無を確認 |
 | `make update-mise-locks` | リポジトリ用と配布用のmise lockfileを更新 |
 | `make update-actions` | GitHub Actionsのハッシュピン更新（pinact経由） |
@@ -108,8 +108,8 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
 
 - ロックファイル尊重: Python依存は`Makefile`とCIが常時有効化する`UV_FROZEN=1`により、`uv.lock`を再resolveせず使用する。
   mise管理ツールはルートと配布用設定に対応する2つの`mise.lock`を優先する。
-  textlint・markdownlint・oxlintは`pnpm-lock.yaml`の版を使い、`pnpm-workspace.yaml`の設定が検査の起動時に導入をそろえる
-- 公開待機: Python依存は`pyproject.toml`の`exclude-newer`、mise管理ツールは`mise.toml`の`minimum_release_age`、検査ツールは`pnpm-workspace.yaml`の`minimumReleaseAge`が定める期間を公開から経たものだけを採用する
+  textlint・markdownlint・oxlintは`pnpm-lock.yaml`の版を使い、`pnpm-workspace.yaml`の設定がチェックの起動時に導入をそろえる
+- 公開待機: Python依存は`pyproject.toml`の`exclude-newer`、mise管理ツールは`mise.toml`の`minimum_release_age`、lintツールは`pnpm-workspace.yaml`の`minimumReleaseAge`が定める期間を公開から経た版だけを採用する
 - ピン留め運用: GitHub Actionsはコミットハッシュで固定し、pinactで更新を管理する
 - 脆弱性検知: dotfilesは実行可能なコマンドラインツール群を配布するため、依存がエンドユーザーの実行環境へ
   波及する。
