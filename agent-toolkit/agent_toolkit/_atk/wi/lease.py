@@ -51,7 +51,7 @@ from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
-lazy from agent_toolkit._atk.loop_state import orchestrator_identity
+lazy from agent_toolkit._atk.loop_state import state_file
 lazy from agent_toolkit._atk.wi import attachments
 lazy from agent_toolkit._atk.wi.history import RELEASE_HEADING
 lazy from agent_toolkit._common import agents_db, session_activity, session_registry, work_holder
@@ -100,7 +100,7 @@ def _ended_reason(answer: work_holder.Answer) -> str:
 
 
 def _supervisor_state() -> tuple[str | None, bool]:
-    return orchestrator_identity.supervisor_state()
+    return state_file.supervisor_state()
 
 
 def _process_alive(identity: ProcessIdentity) -> bool | None:

@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop_state import orchestrator_identity
+from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._atk.managed_temp import finished_sessions
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import agents_db_storage, session_activity, session_launchers, session_registry, work_holder
@@ -101,7 +101,7 @@ def test_every_reader_uses_the_same_answer(  # noqa: PLR0913
     monkeypatch.setattr(session_launchers, "launcher_of", launchers.get)
     monkeypatch.setattr(session_registry, "resolve_conversation", lambda session, **_options: states.get(session, _MISSING))
     monkeypatch.setattr(session_activity, "recorded_root_process", lambda s: _Root(roots[s]) if s in roots else None)
-    monkeypatch.setattr(orchestrator_identity, "supervisor_state", lambda: supervisor)
+    monkeypatch.setattr(state_file, "supervisor_state", lambda: supervisor)
     answer = work_holder.trace("w", supervisor)
     assert (answer.state, answer.holder) == (state, holder)
 

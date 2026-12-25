@@ -16,7 +16,7 @@ import pathlib
 import re
 from collections.abc import Callable, Iterable, Mapping
 
-from agent_toolkit._atk.loop_state import orchestrator_identity
+from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._atk.managed_temp import creation, paths
 from agent_toolkit._atk.managed_temp.ownership import marked_owner_alive
 from agent_toolkit._atk.wi.constants import (
@@ -204,7 +204,7 @@ def _record_texts(state_root: pathlib.Path) -> list[str]:
 
 
 def protected_state_sessions() -> set[str]:
-    supervisor = orchestrator_identity.supervisor_state()
+    supervisor = state_file.supervisor_state()
     return processing_sessions(private_notes.default_private_notes()) | {
         session_id for session_id in registry_index.conversation_entries() if _handed_on(session_id, supervisor)
     }
@@ -243,7 +243,7 @@ class FinishedSessions:
     def _handed_on(self, session_id: str) -> bool:
         if (found := self._handed.get(session_id)) is None:
             if self._supervisor is None:
-                self._supervisor = orchestrator_identity.supervisor_state()
+                self._supervisor = state_file.supervisor_state()
             found = self._handed[session_id] = _handed_on(session_id, self._supervisor)
         return found
 
