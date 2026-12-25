@@ -231,12 +231,12 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
             "対象と出力: ブランチとWIの状態、マージが自動の結果と同じか、含まれるWIを確かめ、[tool.agent-toolkit.merge-queue]の検証コマンドを候補に対して実行する。"
             "合格すればoriginの統合先へプッシュし、入れたWIを採用にする。"
             "結果をJSONで返す。\n"
-            "前提: 公開担当の場所で、未コミットの変更がない作業ツリーから実行する。"
+            "前提: 公開担当の場所で実行し、未コミットの変更がない候補の作業ツリーを--worktreeに指定する。"
             "条件を外す指定はない。\n"
             "復元・後始末: 途中で止まったら同じ引数で再実行する。"
             "プッシュまで済んでいれば、採用だけを続ける。"
         ),
-        "epilog": "実行例:\n\n  atk lane land --target-branch develop --base <base> --branch <ブランチ1> --branch <ブランチ2>",
+        "epilog": "実行例:\n\n  atk lane land --worktree <候補の作業ツリー> --target-branch develop --base <base> --branch <ブランチ1> --branch <ブランチ2>",
     },
     "atk lane unqueue": {
         "summary": "取り込めない変更をマージキューから外し、理由を付けて担当へ戻す",

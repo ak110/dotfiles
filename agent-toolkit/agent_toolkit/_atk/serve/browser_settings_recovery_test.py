@@ -428,7 +428,7 @@ async def test_refresh_keeps_the_retry_button_focused_beside_provider_warnings(
     await page.route("**/api/settings**", settings)
     await page.goto(screen_harness.base_url + "/settings?group=connections")
     group = page.locator("#settings-group-connections")
-    retry = group.get_by_role("button", name="リモートの設定を再取得")
+    retry = group.get_by_role("button", name="remoteの設定を再取得")
     await retry.focus()
     snapshot["provider_warnings"] = [{"message": "合成の警告2"}]
     await page.evaluate(_READ_AGAIN)
